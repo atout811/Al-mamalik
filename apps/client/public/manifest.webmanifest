@@ -1,0 +1,11 @@
+{
+  "name": "الممالك",
+  "short_name": "الممالك",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#3b2a1a",
+  "theme_color": "#3b2a1a",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

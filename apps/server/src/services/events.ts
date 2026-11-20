@@ -1,5 +1,7 @@
 import {
+  BUILDINGS,
   deriveEconomy,
+  type BuildingId,
   settle,
   type ResourceId,
   type ResourceState,
@@ -8,6 +10,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { lockKingdom, promoteQueue, writeResources } from './build.ts';
+import { enqueuePush } from './push.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -72,6 +75,13 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
     economy,
   );
   await promoteQueue(tx, kingdom, firesAt);
+
+  const name = BUILDINGS[entry.building_type as BuildingId]?.nameAr ?? entry.building_type;
+  await enqueuePush(tx, kingdom.player_id, {
+    title: 'الممالك',
+    body: `خلص ${name} (مستوى ${entry.target_level}) في ${kingdom.name}`,
+    url: '/',
+  });
 };
 
 const HANDLERS: Readonly<Record<string, Handler>> = { build_complete: buildComplete };

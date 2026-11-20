@@ -1,0 +1,126 @@
+import webpush from 'web-push';
+import type { Db, Queryable } from '../db.ts';
+
+const MAX_ATTEMPTS = 5;
+
+export interface PushPayload {
+  readonly title: string;
+  readonly body: string;
+  readonly url: string;
+}
+
+export interface SubscriptionInput {
+  readonly endpoint: string;
+  readonly p256dh: string;
+  readonly auth: string;
+  readonly userAgent?: string | undefined;
+}
+
+/** Sends one push. Resolves on success; rejects with `statusCode` 404/410 when the subscription is gone. */
+export type PushSender = (
+  sub: { endpoint: string; p256dh: string; auth: string },
+  payload: PushPayload,
+) => Promise<void>;
+
+export function webPushSender(vapid: { subject: string; publicKey: string; privateKey: string }): PushSender {
+  webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+  return async (sub, payload) => {
+    await webpush.sendNotification(
+      { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+      JSON.stringify(payload),
+      { TTL: 60 * 60 * 12, urgency: 'high' },
+    );
+  };
+}
+
+/** Saves a device. The same endpoint re-subscribing (or another player on the same browser) takes over the row. */
+export async function saveSubscription(db: Db, playerId: string, sub: SubscriptionInput): Promise<void> {
+  await db.query(
+    `insert into push_subscriptions (player_id, endpoint, p256dh, auth, user_agent)
+     values ($1, $2, $3, $4, $5)
+     on conflict (endpoint) do update
+       set player_id = excluded.player_id, p256dh = excluded.p256dh, auth = excluded.auth,
+           user_agent = excluded.user_agent`,
+    [playerId, sub.endpoint, sub.p256dh, sub.auth, sub.userAgent ?? null],
+  );
+}
+
+export async function deleteSubscription(db: Db, playerId: string, endpoint: string): Promise<void> {
+  await db.query('delete from push_subscriptions where player_id = $1 and endpoint = $2', [
+    playerId,
+    endpoint,
+  ]);
+}
+
+/** Queues a notification. Call it inside the same transaction as the change it announces. */
+export async function enqueuePush(tx: Queryable, playerId: string, payload: PushPayload): Promise<void> {
+  await tx.query('insert into push_outbox (player_id, title, body, url) values ($1, $2, $3, $4)', [
+    playerId,
+    payload.title,
+    payload.body,
+    payload.url,
+  ]);
+}
+
+interface OutboxRow {
+  id: string;
+  player_id: string;
+  title: string;
+  body: string;
+  url: string;
+  attempts: number;
+}
+
+const isGone = (err: unknown) => {
+  const code = (err as { statusCode?: unknown }).statusCode;
+  return code === 404 || code === 410;
+};
+
+/**
+ * Sends every waiting notification to all of the player's devices. A dead device (404/410) is
+ * removed. A message is marked sent once at least one device took it, or the player has no devices.
+ * If every device failed for another reason it is retried, up to MAX_ATTEMPTS. Returns how many were sent.
+ */
+export async function drainPushOutbox(db: Db, send: PushSender, now: Date): Promise<number> {
+  const rows = await db.query<OutboxRow>(
+    `select id, player_id, title, body, url, attempts from push_outbox
+     where sent_at is null and attempts < $1 order by id limit 100`,
+    [MAX_ATTEMPTS],
+  );
+  let sent = 0;
+  for (const row of rows) {
+    const subs = await db.query<{ id: string; endpoint: string; p256dh: string; auth: string }>(
+      'select id, endpoint, p256dh, auth from push_subscriptions where player_id = $1',
+      [row.player_id],
+    );
+    let delivered = subs.length === 0;
+    let lastError: string | null = null;
+    for (const sub of subs) {
+      try {
+        await send(sub, { title: row.title, body: row.body, url: row.url });
+        delivered = true;
+      } catch (err) {
+        if (isGone(err)) {
+          await db.query('delete from push_subscriptions where id = $1', [sub.id]);
+        } else {
+          lastError = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+    // Every device that failed was either removed (gone) or hit a transient error.
+    const nothingLeft = lastError === null;
+    if (delivered || nothingLeft) {
+      await db.query('update push_outbox set sent_at = $2, attempts = attempts + 1 where id = $1', [
+        row.id,
+        now.toISOString(),
+      ]);
+      if (delivered) sent += 1;
+    } else {
+      await db.query('update push_outbox set attempts = attempts + 1, last_error = $2 where id = $1', [
+        row.id,
+        lastError,
+      ]);
+    }
+  }
+  return sent;
+}

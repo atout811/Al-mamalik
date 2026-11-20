@@ -77,6 +77,10 @@ type KingdomReply = { kingdom: KingdomView; serverNow: number };
 export const api = {
   me: () => request<Me>('GET', '/me'),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
+  pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    request<unknown>('PUT', '/push/subscription', sub),
+  pushUnsubscribe: (endpoint: string) => request<unknown>('DELETE', '/push/subscription', { endpoint }),
   seasons: () => request<{ seasons: SeasonSummary[]; serverNow: number }>('GET', '/seasons'),
   join: (seasonId: string, kingdomName: string) =>
     request<{ kingdomId: string }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),

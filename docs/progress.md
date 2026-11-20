@@ -9,8 +9,9 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 | 1. Scaffold, lint, tests, CI, first migration           | done                                      | `m1/01-scaffold`    |
 | 2. Magic-link login, join a season, capital + 2 regions | done (login not yet tried by a real user) | `m1/02-join-season` |
 | 3. Lazy resources, build/upgrade, timers, queue         | done (UI not yet tried in a browser)      | `m1/03-build-queue` |
-| 4. Worker + web push "building finished"                | next                                      | —                   |
-| 5–8                                                     | not started                               | —                   |
+| 4. Worker + web push "building finished"                | done (not tried on a real phone yet)      | `m1/04-worker-push` |
+| 5. World map (Phaser)                                   | next                                      | —                   |
+| 6–8                                                     | not started                               | —                   |
 
 `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 
@@ -22,7 +23,7 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.

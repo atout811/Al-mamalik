@@ -17,6 +17,15 @@ export const DISPLAY_NAME_MAX = 40;
 export const UpdateProfileCommand = z.object({ displayName: name(1, DISPLAY_NAME_MAX) });
 export type UpdateProfileCommand = z.infer<typeof UpdateProfileCommand>;
 
+export const PushSubscriptionCommand = z.object({
+  endpoint: z.string().url().max(1000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});
+export type PushSubscriptionCommand = z.infer<typeof PushSubscriptionCommand>;
+
+export const PushUnsubscribeCommand = z.object({ endpoint: z.string().url().max(1000) });
+export type PushUnsubscribeCommand = z.infer<typeof PushUnsubscribeCommand>;
+
 export const JoinSeasonCommand = z.object({ kingdomName: name(KINGDOM_NAME_MIN, KINGDOM_NAME_MAX) });
 export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
 

@@ -4,6 +4,7 @@ import { api, type Me } from './api.ts';
 import { errorMessage } from './format.ts';
 import { Kingdom } from './screens/Kingdom.tsx';
 import { Login } from './screens/Login.tsx';
+import { Notifications } from './screens/Notifications.tsx';
 import { Profile } from './screens/Profile.tsx';
 import { Seasons } from './screens/Seasons.tsx';
 import { supabase } from './supabase.ts';
@@ -72,6 +73,7 @@ export function App() {
         )}
       </header>
       {body}
+      {me?.player && <Notifications />}
     </main>
   );
 }

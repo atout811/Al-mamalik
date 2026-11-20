@@ -2,6 +2,8 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
   JoinSeasonCommand,
+  PushSubscriptionCommand,
+  PushUnsubscribeCommand,
   STORAGE_HOURS,
   UpdateProfileCommand,
   type UtcMillis,
@@ -13,6 +15,7 @@ import { ApiError } from './errors.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { processDueEvents } from './services/events.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
+import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 
 export interface AppDeps {
@@ -20,6 +23,8 @@ export interface AppDeps {
   readonly verifyToken: TokenVerifier;
   /** Injected clock; the server never reads time anywhere else. */
   readonly now?: () => UtcMillis;
+  /** VAPID public key the browser needs to subscribe. Null/absent = push is switched off. */
+  readonly vapidPublicKey?: string | null;
   readonly logger?: boolean;
 }
 
@@ -88,6 +93,30 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       [user.id, body.displayName],
     );
     return { player: { id: user.id, displayName: body.displayName } };
+  });
+
+  app.get('/push/key', () => ({ publicKey: deps.vapidPublicKey ?? null }));
+
+  app.put('/push/subscription', async (req, reply) => {
+    const user = await requireUser(req);
+    const body = PushSubscriptionCommand.parse(req.body);
+    const [player] = await deps.db.query('select 1 from players where id = $1', [user.id]);
+    if (!player) throw new ApiError(404, 'not_found');
+    const ua = req.headers['user-agent'];
+    await saveSubscription(deps.db, user.id, {
+      endpoint: body.endpoint,
+      p256dh: body.keys.p256dh,
+      auth: body.keys.auth,
+      userAgent: typeof ua === 'string' ? ua.slice(0, 300) : undefined,
+    });
+    return reply.status(204).send();
+  });
+
+  app.delete('/push/subscription', async (req, reply) => {
+    const user = await requireUser(req);
+    const body = PushUnsubscribeCommand.parse(req.body);
+    await deleteSubscription(deps.db, user.id, body.endpoint);
+    return reply.status(204).send();
   });
 
   app.get('/seasons', async (req) => {

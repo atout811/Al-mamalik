@@ -5,6 +5,10 @@ const Env = z.object({
   SUPABASE_URL: z.string().url(),
   /** Only for projects still on the legacy shared JWT secret. Leave unset to use JWKS. */
   SUPABASE_JWT_SECRET: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  /** Web Push keys. All three unset = push switched off. */
+  VAPID_PUBLIC_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  VAPID_PRIVATE_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  VAPID_SUBJECT: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   PORT: z.coerce.number().int().positive().default(3000),
 });
 export type Env = z.infer<typeof Env>;

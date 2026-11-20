@@ -223,3 +223,20 @@ Choices made while building, with the reason. Newest at the bottom of each secti
 - **Queue positions are renumbered after every start or cancel**, and a cancelled entry's event is marked
   `cancelled`.
 - **No new migration:** step 1's `build_queue` and `scheduled_events` already had everything needed.
+
+## 2026-11-20 — Milestone 1, step 4 (worker + web push)
+
+- **The worker polls instead of using pg-boss (for now).** `processDueEvents` already takes due
+  `scheduled_events` in `fires_at` order and is idempotent, and the API runs it too before any read or command.
+  A 10 s poll loop in `apps/worker` calls it. pg-boss would add its own schema and a second queue next to
+  `scheduled_events`; revisit if polling load or latency becomes a problem.
+- **The worker imports server code** (`@mamalik/server/events`, `/push`, `/db`, `/env`, exposed through
+  `exports` in the server's `package.json`) instead of duplicating it. If that coupling hurts later, move the
+  services into their own package.
+- **Notifications go through an outbox** (`push_outbox`). Handlers insert a row in their own transaction; the
+  worker sends afterwards. No network call inside a game transaction, and failures retry (5 attempts).
+- **A dead device (HTTP 404/410 from the push service) is deleted.** A message for a player with no devices
+  is marked done, not kept.
+- **Push is optional.** Without the VAPID keys the worker warns and leaves the outbox waiting;
+  `GET /push/key` returns `null` and the client hides the card.
+- **Push text is Egyptian Arabic**: «خلص مزرعة (مستوى 1) في اسم المملكة». Tapping it opens the app.
