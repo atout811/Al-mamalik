@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import type { Db, Queryable } from '../db.ts';
 
 const MAX_ATTEMPTS = 5;
@@ -23,9 +23,9 @@ export type PushSender = (
 ) => Promise<void>;
 
 export function webPushSender(vapid: { subject: string; publicKey: string; privateKey: string }): PushSender {
-  webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+  setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
   return async (sub, payload) => {
-    await webpush.sendNotification(
+    await sendNotification(
       { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
       JSON.stringify(payload),
       { TTL: 60 * 60 * 12, urgency: 'high' },
