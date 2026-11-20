@@ -10,6 +10,7 @@ export * from './time/season.ts';
 export * from './time/truce.ts';
 export * from './army/march.ts';
 export * from './army/training.ts';
+export * from './army/battle.ts';
 export * from './map/generateMap.ts';
 export * from './kingdom/startingKingdom.ts';
 export * from './commands.ts';

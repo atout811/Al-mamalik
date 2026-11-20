@@ -311,3 +311,27 @@ by terrain and slowest unit; only milestone-1 units.
   behind it, cost paid up front and refunded on cancel. An order of N units takes N × the unit's time, shortened
   10 % per building level above 1. Max 500 units per order. Knights, diggers and siege units are blocked until M2.
 - **Truce does not delay training** (GDD: it shifts army, battle and siege times only).
+
+## 2026-11-20 — Milestone 1, step 7 (battles)
+
+- **Simulator:** `simulateBattle(attacker, plan, defender, defenceRules, seed)` in `packages/shared/src/army/battle.ts`,
+  numbers in `config/battle.ts`. Up to 10 simultaneous rounds. Each side's damage = Σ count × attack × counter
+  multiplier (×1.5 when strong against the target, ÷1.5 when weak, weighted by the enemy's hp mix), spread over
+  enemy types by hp pool. Defence raises effective hp. Luck is ±5 % per side per round from the seed.
+  ⚠ All values are first-pass and untuned.
+- **Terrain:** defender damage × the terrain's `defenceMultiplier` (mountain 1.25); defending archers also get
+  the forest bonus. No walls or towers yet.
+- **Result:** attacker wins only when the defence is wiped out (or there is none). Anything else, including the
+  10-round limit, is a defender win. The plan only has `retreatLossShare`; the server does not set it yet.
+- **Who defends:** the owner's stationed army in that region; bandits = `regions.neutral_garrison`. An empty
+  region falls without a fight (still stored as a report).
+- **⚠ Bandit survivors stay weakened:** a failed attack leaves the bandits with their survivors, no regrowth yet.
+- **Win:** survivors station there; region changes owner (garrison cleared); buildings move to the new owner;
+  the old owner's building orders in it are cancelled (⚠ no refund); both economies are recomputed.
+- **⚠ A capital cannot be captured in M1** (needs sieges). Winning there only wipes the garrison; the winner's
+  army then stands in the enemy capital.
+- **⚠ Loss:** the attacker's survivors march home to the origin region (normal march rules, truce included);
+  if no route or the origin fell, they disband.
+- **Both players get a push**, and the kingdom view carries the last 20 battles with the full log; the client
+  renders a text report from it (Army tab).
+- **Seed:** `battle:<army id>`, so a replay of the same army always gives the same fight.

@@ -156,6 +156,7 @@ describe('marching', () => {
   it('moves part of the garrison, takes at least 3 hours, doubles its upkeep, then stations it at the target', async () => {
     const trained = await trainedSpearmen(10);
     const target = await otherRegionId();
+    await db.query("update regions set neutral_garrison = '{}'::jsonb where id = $1", [target]);
     const res = await post('/marches', {
       fromRegionId: trained.capitalRegionId,
       targetRegionId: target,

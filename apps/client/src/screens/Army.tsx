@@ -30,6 +30,58 @@ function UnitList({ units }: { units: Partial<Record<string, number>> }) {
   return <span>{entries.map(([id, n]) => `${n} ${unitName(id)}`).join(' · ')}</span>;
 }
 
+const ENDINGS: Record<string, string> = {
+  no_defenders: 'مفيش حد دافع، والإقليم وقع من غير قتال.',
+  defenders_wiped: 'المدافعين اتمسحوا.',
+  attackers_wiped: 'جيش المهاجم اتمسح.',
+  retreat: 'المهاجم انسحب.',
+  round_limit: 'المعركة خلصت من غير حسم، والمدافع صمد.',
+};
+
+function BattleReports({ battles }: { battles: KingdomView['battles'] }) {
+  if (battles.length === 0) return null;
+  return (
+    <Panel title="تقارير المعارك">
+      <ul className="regions">
+        {battles.map((b) => {
+          const mine = b.role === 'attacker' ? b.result === 'attacker_won' : b.result === 'defender_won';
+          const [before, after] =
+            b.role === 'attacker'
+              ? [b.log.attackerBefore, b.log.attackerAfter]
+              : [b.log.defenderBefore, b.log.defenderAfter];
+          const [eBefore, eAfter] =
+            b.role === 'attacker'
+              ? [b.log.defenderBefore, b.log.defenderAfter]
+              : [b.log.attackerBefore, b.log.attackerAfter];
+          return (
+            <li key={b.id}>
+              <div className="region-head">
+                <strong>
+                  {mine ? 'نصر' : 'هزيمة'} في {b.regionName}
+                </strong>
+                <small className="muted">{formatGameTime(b.foughtAt)}</small>
+              </div>
+              <small>
+                {b.role === 'attacker' ? 'هجمت على' : 'هاجمك'} {b.opponentName ?? 'قطاع طرق'}
+                {b.captured ? (b.role === 'attacker' ? ' · احتليت الإقليم' : ' · الإقليم سقط') : ''}
+              </small>
+              <small>
+                جيشك: <UnitList units={before} /> ← <UnitList units={after} />
+              </small>
+              <small>
+                العدو: <UnitList units={eBefore} /> ← <UnitList units={eAfter} />
+              </small>
+              <small className="muted">
+                {b.log.rounds.length} جولات · {ENDINGS[b.log.ending] ?? ''}
+              </small>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
 function Training({
   state,
   kingdom,
@@ -243,6 +295,7 @@ export function Army({ state, kingdomId }: { state: KingdomState; kingdomId: str
           </ul>
         </Panel>
       )}
+      <BattleReports battles={kingdom.battles} />
       <Training state={state} kingdom={kingdom} kingdomId={kingdomId} />
       <Panel title="الجيوش">
         {stationed.length === 0 && marching.length === 0 && (

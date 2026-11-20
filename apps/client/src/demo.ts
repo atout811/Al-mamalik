@@ -78,6 +78,7 @@ function demoWorld() {
     armies: [],
     training: [],
     incoming: [],
+    battles: [],
     population: 46,
     populationCap: 80,
     regions: mine.map((i) => {

@@ -1,4 +1,4 @@
-import type { ApiErrorCode, KingdomResources, TerrainId } from '@mamalik/shared';
+import type { BattleLog, ApiErrorCode, KingdomResources, TerrainId } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
 
@@ -80,6 +80,16 @@ export interface KingdomView {
     position: number | null;
     startedAt: number | null;
     completesAt: number | null;
+  }[];
+  battles: {
+    id: string;
+    regionName: string;
+    role: 'attacker' | 'defender';
+    opponentName: string | null;
+    result: 'attacker_won' | 'defender_won';
+    captured: boolean;
+    foughtAt: number;
+    log: BattleLog;
   }[];
   incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
   queue: {

@@ -29,6 +29,7 @@ import { ApiError } from '../errors.ts';
 import { lockKingdom, writeResources } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
+import { resolveBattle } from './battle.ts';
 import { enqueuePush } from './push.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -86,7 +87,7 @@ export async function refreshEconomy(tx: Queryable, kingdom: KingdomRow, at: Utc
 }
 
 /** Adds units to the kingdom's stationed army in a region (creating it if needed). */
-async function addUnits(
+export async function addUnits(
   tx: Queryable,
   seasonId: string,
   kingdomId: string,
@@ -435,7 +436,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
   });
 }
 
-/** Event handler: a marching army reached its target. Until battles exist (step 7) it just stays there. */
+/** Event handler: a marching army reached its target. Own land: it stands there. Otherwise: a battle. */
 export async function armyArrive(
   tx: Queryable,
   payload: Record<string, unknown>,
@@ -447,16 +448,22 @@ export async function armyArrive(
   if (!kingdom) return;
   const [army] = await tx.query<{
     units: Record<string, number>;
+    origin_region_id: string | null;
     target_region_id: string;
     target_name: string;
+    owner_kingdom_id: string | null;
   }>(
-    `select a.units, a.target_region_id, r.name as target_name
+    `select a.units, a.origin_region_id, a.target_region_id, r.name as target_name, r.owner_kingdom_id
      from armies a join regions r on r.id = a.target_region_id
      where a.id = $1 and a.kingdom_id = $2 and a.status = 'marching'`,
     [armyId, kingdomId],
   );
   if (!army) return;
 
+  if (army.owner_kingdom_id !== kingdomId) {
+    await resolveBattle(tx, kingdom, { id: armyId, ...army }, firesAt);
+    return;
+  }
   await tx.query('delete from armies where id = $1', [armyId]);
   await addUnits(tx, kingdom.season_id, kingdomId, army.target_region_id, cleanUnits(army.units));
   await refreshEconomy(tx, kingdom, firesAt);

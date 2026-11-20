@@ -3,6 +3,7 @@ import {
   type KingdomResources,
   type ResourceId,
   type ResourceState,
+  type BattleLog,
   type TerrainId,
   type UnitCounts,
   isUnitId,
@@ -44,6 +45,16 @@ export interface KingdomView {
   }[];
   /** Foreign armies marching at one of my regions. Their size is hidden (no watchtower yet). */
   incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
+  battles: {
+    id: string;
+    regionName: string;
+    role: 'attacker' | 'defender';
+    opponentName: string | null;
+    result: 'attacker_won' | 'defender_won';
+    captured: boolean;
+    foughtAt: number;
+    log: BattleLog;
+  }[];
   queue: {
     id: string;
     regionId: string;
@@ -170,6 +181,25 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
      order by a.arrives_at, a.id`,
     [kingdomId],
   );
+  const battleRows = await db.query<{
+    id: string;
+    region_name: string;
+    attacker_kingdom_id: string;
+    attacker_name: string;
+    defender_name: string | null;
+    result: 'attacker_won' | 'defender_won';
+    captured: boolean;
+    fought_at: Date;
+    log: BattleLog;
+  }>(
+    `select b.id, r.name as region_name, b.attacker_kingdom_id, ak.name as attacker_name, dk.name as defender_name,
+            b.result, b.captured, b.fought_at, b.log
+     from battles b join regions r on r.id = b.region_id
+       join kingdoms ak on ak.id = b.attacker_kingdom_id left join kingdoms dk on dk.id = b.defender_kingdom_id
+     where b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1
+     order by b.fought_at desc limit 20`,
+    [kingdomId],
+  );
   let militaryPopulation = 0;
   for (const a of armyRows) militaryPopulation += populationUsed(cleanUnits(a.units));
   for (const t of trainRows) {
@@ -218,6 +248,19 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       targetRegionId: i.target_region_id,
       arrivesAt: i.arrives_at.getTime(),
     })),
+    battles: battleRows.map((b) => {
+      const mine = b.attacker_kingdom_id === kingdomId;
+      return {
+        id: b.id,
+        regionName: b.region_name,
+        role: mine ? ('attacker' as const) : ('defender' as const),
+        opponentName: mine ? b.defender_name : b.attacker_name,
+        result: b.result,
+        captured: b.captured,
+        foughtAt: b.fought_at.getTime(),
+        log: b.log,
+      };
+    }),
     queue: queue.map((q) => ({
       id: q.id,
       regionId: q.region_id,
