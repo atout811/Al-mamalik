@@ -1,5 +1,6 @@
 import type {
   BattleLog,
+  SiegeLog,
   ApiErrorCode,
   FortEdit,
   FortKind,
@@ -14,6 +15,23 @@ import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
 
 const BASE = (import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api';
+
+/** What a share link shows: the report fields only. `log` is a v2 SiegeLog or an M1 BattleLog. */
+export interface SharedBattleView {
+  regionName: string;
+  attackerName: string;
+  defenderName: string | null;
+  result: 'attacker_won' | 'defender_won';
+  captured: boolean;
+  foughtAt: number;
+  log: BattleLog | SiegeLog;
+}
+
+/** The link people paste: the API's /s/:token preview page, which redirects to the app. */
+export const shareUrl = (token: string): string => {
+  const base = BASE.startsWith('http') ? BASE : `${location.origin}${BASE}`;
+  return `${base.replace(/\/+$/, '')}/s/${token}`;
+};
 
 export class ApiRequestError extends Error {
   constructor(
@@ -100,7 +118,7 @@ export interface KingdomView {
     result: 'attacker_won' | 'defender_won';
     captured: boolean;
     foughtAt: number;
-    log: BattleLog;
+    log: BattleLog | SiegeLog;
   }[];
   incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
   fort: {
@@ -164,6 +182,9 @@ const realApi = {
   map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
   journals: (seasonId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/seasons/${seasonId}/journals`),
+  shareBattle: (battleId: string) => request<{ token: string }>('POST', `/battles/${battleId}/share`),
+  unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
+  shared: (token: string) => request<{ battle: SharedBattleView }>('GET', `/shared/${token}`),
   kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
   build: (kingdomId: string, regionId: string, type: string) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),

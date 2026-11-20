@@ -15,6 +15,7 @@ import {
   resolveGarrison,
   validateGarrison,
 } from '@mamalik/shared';
+import { sampleBattle } from './replay/sample.ts';
 import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
 
 export const DEMO: boolean =
@@ -105,7 +106,18 @@ function demoWorld() {
     },
     training: [],
     incoming: [],
-    battles: [],
+    battles: [
+      {
+        id: 'demo-battle',
+        regionName: 'قلعة الشمال',
+        role: 'defender' as const,
+        opponentName: 'سلطنة الصعيد',
+        result: 'defender_won' as const,
+        captured: false,
+        foughtAt: now - 2 * HOUR,
+        log: sampleBattle().log,
+      },
+    ],
     population: 46,
     populationCap: 80,
     regions: mine.map((i) => {
@@ -193,6 +205,20 @@ export const demoApi = {
         },
       ],
       serverNow: Date.now(),
+    }),
+  shareBattle: () => Promise.resolve({ token: 'demo'.padEnd(32, 'x') }),
+  unshareBattle: () => Promise.resolve({}),
+  shared: () =>
+    Promise.resolve({
+      battle: {
+        regionName: 'قلعة الشمال',
+        attackerName: 'سلطنة الصعيد',
+        defenderName: 'مملكة النيل',
+        result: 'defender_won' as const,
+        captured: false,
+        foughtAt: Date.now() - 2 * HOUR,
+        log: sampleBattle().log,
+      },
     }),
   kingdom: reply,
   build: reply,

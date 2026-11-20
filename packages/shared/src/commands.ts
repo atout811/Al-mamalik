@@ -113,5 +113,6 @@ export const API_ERRORS = [
   'garrison_not_enough_units',
   'garrison_wall_full',
   'garrison_gate_full',
+  'rate_limited',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

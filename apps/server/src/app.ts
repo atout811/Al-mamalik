@@ -26,6 +26,7 @@ import { getOwnKingdom } from './services/kingdoms.ts';
 import { getSeasonMap } from './services/map.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
+import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
 
 export interface AppDeps {
   readonly db: Db;
@@ -34,6 +35,8 @@ export interface AppDeps {
   readonly now?: () => UtcMillis;
   /** VAPID public key the browser needs to subscribe. Null/absent = push is switched off. */
   readonly vapidPublicKey?: string | null;
+  /** Where the client lives, for share-link redirects. Default "" = same origin as the API proxy. */
+  readonly appUrl?: string;
   readonly logger?: boolean;
 }
 
@@ -59,6 +62,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!parsed.success) throw new ApiError(404, 'not_found');
     return parsed.data;
   };
+
+  // Public share routes are open to the world: limited per IP. Creating links is limited per user.
+  const publicLimit = rateLimiter(60, 60_000, now);
+  const createLimit = rateLimiter(20, 60_000, now);
+  const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof ApiError) return reply.status(err.status).send({ error: err.code });
@@ -156,6 +164,36 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const journals = await listJournals(deps.db, user.id, param(req, 'seasonId'));
     return { journals, serverNow: now() };
+  });
+
+  app.post('/battles/:battleId/share', async (req) => {
+    const user = await requireUser(req);
+    if (!createLimit(user.id)) throw new ApiError(429, 'rate_limited');
+    return { token: await createShare(deps.db, user.id, param(req, 'battleId')) };
+  });
+
+  app.delete('/battles/:battleId/share', async (req, reply) => {
+    const user = await requireUser(req);
+    await revokeShare(deps.db, user.id, param(req, 'battleId'));
+    return reply.status(204).send();
+  });
+
+  /** Public, read-only, no login: the one battle behind an unguessable token. */
+  app.get('/shared/:token', async (req, reply) => {
+    if (!publicLimit(req.ip)) throw new ApiError(429, 'rate_limited');
+    const battle = await getShared(deps.db, (req.params as { token: string }).token);
+    return reply.header('cache-control', 'no-store').send({ battle });
+  });
+
+  /** The link people paste into WhatsApp: Open Graph preview, then on to the app's share page. */
+  app.get('/s/:token', async (req, reply) => {
+    if (!publicLimit(req.ip)) throw new ApiError(429, 'rate_limited');
+    const token = (req.params as { token: string }).token;
+    const battle = await getShared(deps.db, token);
+    return reply
+      .type('text/html; charset=utf-8')
+      .header('cache-control', 'no-store')
+      .send(previewHtml(battle, appUrl, token));
   });
 
   app.get('/kingdoms/:kingdomId', async (req) => {

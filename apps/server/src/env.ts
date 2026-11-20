@@ -9,6 +9,8 @@ const Env = z.object({
   VAPID_PUBLIC_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   VAPID_PRIVATE_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   VAPID_SUBJECT: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  /** Public URL of the client; share links (/s/:token) redirect there. Unset = same origin as the API proxy. */
+  APP_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
   PORT: z.coerce.number().int().positive().default(3000),
 });
 export type Env = z.infer<typeof Env>;

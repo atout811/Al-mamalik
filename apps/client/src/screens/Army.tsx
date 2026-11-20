@@ -19,6 +19,8 @@ import { api, type KingdomView, type MapView } from '../api.ts';
 import { ERROR_MESSAGES, formatDuration, formatGameTime } from '../format.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Panel } from '../ui/Shell.tsx';
+import { ShareButton } from '../share/ShareButton.tsx';
+import { ENDINGS } from '../share/endings.ts';
 import type { KingdomState } from '../useKingdom.ts';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
@@ -30,15 +32,7 @@ function UnitList({ units }: { units: Partial<Record<string, number>> }) {
   return <span>{entries.map(([id, n]) => `${n} ${unitName(id)}`).join(' · ')}</span>;
 }
 
-const ENDINGS: Record<string, string> = {
-  no_defenders: 'مفيش حد دافع، والإقليم وقع من غير قتال.',
-  defenders_wiped: 'المدافعين اتمسحوا.',
-  attackers_wiped: 'جيش المهاجم اتمسح.',
-  retreat: 'المهاجم انسحب.',
-  round_limit: 'المعركة خلصت من غير حسم، والمدافع صمد.',
-};
-
-function BattleReports({ battles }: { battles: KingdomView['battles'] }) {
+function BattleReports({ battles, myName }: { battles: KingdomView['battles']; myName: string }) {
   if (battles.length === 0) return null;
   return (
     <Panel title="تقارير المعارك">
@@ -72,8 +66,19 @@ function BattleReports({ battles }: { battles: KingdomView['battles'] }) {
                 العدو: <UnitList units={eBefore} /> ← <UnitList units={eAfter} />
               </small>
               <small className="muted">
-                {b.log.rounds.length} جولات · {ENDINGS[b.log.ending] ?? ''}
+                {'rounds' in b.log ? `${b.log.rounds.length} جولات · ` : ''}
+                {ENDINGS[b.log.ending] ?? ''}
               </small>
+              <ShareButton
+                battleId={b.id}
+                battle={{
+                  regionName: b.regionName,
+                  attackerName: b.role === 'attacker' ? myName : (b.opponentName ?? 'قطاع الطرق'),
+                  defenderName: b.role === 'attacker' ? b.opponentName : myName,
+                  result: b.result,
+                  captured: b.captured,
+                }}
+              />
             </li>
           );
         })}
@@ -295,7 +300,7 @@ export function Army({ state, kingdomId }: { state: KingdomState; kingdomId: str
           </ul>
         </Panel>
       )}
-      <BattleReports battles={kingdom.battles} />
+      <BattleReports battles={kingdom.battles} myName={kingdom.name} />
       <Training state={state} kingdom={kingdom} kingdomId={kingdomId} />
       <Panel title="الجيوش">
         {stationed.length === 0 && marching.length === 0 && (

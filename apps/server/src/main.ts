@@ -8,6 +8,7 @@ const app = buildApp({
   db: createPgDb(env.DATABASE_URL),
   verifyToken: supabaseVerifier({ supabaseUrl: env.SUPABASE_URL, jwtSecret: env.SUPABASE_JWT_SECRET }),
   vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
+  appUrl: env.APP_URL ?? '',
   logger: true,
 });
 

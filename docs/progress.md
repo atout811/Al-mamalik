@@ -20,17 +20,17 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 
 ## Milestone 2
 
-Plan and decisions: `docs/m2-plan.md`, `docs/decisions.md`. One fresh session per step, branches `m2/0N-…`.
+**Milestone 2 is finished** (all 7 steps; sim v2 is not yet wired into live fights). Plan and decisions: `docs/m2-plan.md`, `docs/decisions.md`. One fresh session per step, branches `m2/0N-…`.
 
-| Step                                         | Status                                            | Branch                 |
-| -------------------------------------------- | ------------------------------------------------- | ---------------------- |
-| 1. Kingdom scene (capital grid, visual only) | done (not tried on a real phone yet)              | `m2/01-kingdom-scene`  |
-| 2. Fortifications                            | done (not tried on a real phone yet)              | `m2/02-fortifications` |
-| 3. Garrison & rules                          | done (not tried on a real phone yet)              | `m2/03-garrison`       |
-| 4. Sim v2                                    | done (not wired into live fights)                 | `m2/04-sim-v2`         |
-| 5. Replay player                             | done (sample battle; not tried on a real phone)   | `m2/05-replay`         |
-| 6. Learning loop                             | done (sandbox attacks only; not tried on a phone) | `m2/06-learning`       |
-| 7. Share                                     | not started                                       | `m2/07-share`          |
+| Step                                         | Status                                                         | Branch                 |
+| -------------------------------------------- | -------------------------------------------------------------- | ---------------------- |
+| 1. Kingdom scene (capital grid, visual only) | done (not tried on a real phone yet)                           | `m2/01-kingdom-scene`  |
+| 2. Fortifications                            | done (not tried on a real phone yet)                           | `m2/02-fortifications` |
+| 3. Garrison & rules                          | done (not tried on a real phone yet)                           | `m2/03-garrison`       |
+| 4. Sim v2                                    | done (not wired into live fights)                              | `m2/04-sim-v2`         |
+| 5. Replay player                             | done (sample battle; not tried on a real phone)                | `m2/05-replay`         |
+| 6. Learning loop                             | done (sandbox attacks only; not tried on a phone)              | `m2/06-learning`       |
+| 7. Share                                     | done (real links show M1 text report until live fights use v2) | `m2/07-share`          |
 
 ## Environment
 
@@ -40,7 +40,7 @@ Plan and decisions: `docs/m2-plan.md`, `docs/decisions.md`. One fresh session pe
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.

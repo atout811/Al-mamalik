@@ -42,6 +42,7 @@ export function formatDuration(ms: number): string {
 }
 
 export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', string> = {
+  rate_limited: 'كتير أوي، استنى شوية وجرب تاني.',
   unauthorized: 'لازم تسجل دخول تاني.',
   bad_request: 'فيه حاجة ناقصة أو غلط في البيانات.',
   not_found: 'مش لاقيين الحاجة دي.',
