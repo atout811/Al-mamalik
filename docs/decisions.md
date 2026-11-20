@@ -400,3 +400,11 @@ by terrain and slowest unit; only milestone-1 units.
 - **⚠ Balance is first-pass** (`config/siege.ts`). A lazy 1.5× attack never beats the keep or fortress layouts (stone walls need siege); a smart attack (3 catapults, 2 rams, ladders, approaching the side without the gate) beats the starter keep and the wooden ring, but fails against a ring of towers on all four sides at ~0.7×. The starter `keep` is weak on the sides away from its gate; that is the lesson step 6 should surface.
 - **⚠ Log size:** a full battle logs a few hundred events (every cell step is a `move`). Fine for `battles.log jsonb`; step 5 may want to thin it.
 - **⚠ Not done on purpose:** heroes, spies/scouting, per-unit stats beyond ranges in config, real region fort data (needs the region's fort level from the DB when arrivals switch over).
+
+## 2026-11-20 — Milestone 2, step 5 (replay player)
+
+- **Client-only.** `replayAt(log, tick)` (`apps/client/src/replay/state.ts`) rebuilds squads, piece HP/breaches and the phase from the stored `SiegeLog` events; scrubbing is just calling it with another tick, so there is no hidden state. No change to the M1 sim, shared or the server.
+- **Feeds.** The button "معركة تجريبية" on the capital screen runs a fixed sample army (north side, siege wave then troops) through `simulateBattleV2` against the player's own pieces and garrison (starter keep if empty). It is a sandbox, not a real result; works in `?demo`. `battles.log` is still the M1 `rounds` shape, so there is no real-battle entry point yet: `isSiegeLog` (`version === 2`) is the switch for when arrivals move to v2.
+- **Playback.** 1 tick = 0.5 s (120 ticks ≈ 1 min), ×2 toggle, fractional ticks interpolate squad positions between cells. React owns time (rAF); Phaser (`ReplayGrid.tsx`) only draws the tick it is given.
+- **Reuse.** The wall/gate/tower/moat/trap drawing was lifted out of `CapitalGrid` into an exported `drawFortCell` (and `CELL` is exported) so the replay shows the same art. ⚠ This touches `CapitalGrid.tsx`; expect a small merge with Codex's `visuals/kingdom-and-map` changes there.
+- **⚠ Left for step 6/polish:** heat overlay, lessons, real battle entry from the army/battle list, sound, thinning the log (hundreds of `move` events were fine here).

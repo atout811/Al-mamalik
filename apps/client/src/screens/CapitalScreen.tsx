@@ -16,6 +16,8 @@ import { api } from '../api.ts';
 import { CapitalGrid, type CapitalGridHandle, type FortDraw } from '../kingdom/CapitalGrid.tsx';
 import { GarrisonPanel } from '../kingdom/GarrisonPanel.tsx';
 import { layoutCapital } from '../kingdom/layout.ts';
+import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
+import { defaultDefence, sampleBattle } from '../replay/sample.ts';
 import { ERROR_MESSAGES, formatDuration } from '../format.ts';
 import { Loading } from '../ui/Shell.tsx';
 import type { KingdomState } from '../useKingdom.ts';
@@ -34,6 +36,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
   const [garrisonOpen, setGarrisonOpen] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
   const [tool, setTool] = useState<Tool>('wall_wood');
   const [draft, setDraft] = useState<Map<string, FortPiece>>(new Map());
 
@@ -99,6 +102,16 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
     return out;
   }, [kingdom, editing, draft, current]);
 
+  const sample = useMemo(() => {
+    if (!replayOpen || !kingdom) return null;
+    const base = defaultDefence();
+    const own = kingdom.fort.pieces.map((p) => ({ kind: p.kind, col: p.col, row: p.row }));
+    const g = kingdom.garrison;
+    const hasOrders = [g.wall, g.gate, g.reserve].some((u) => Object.values(u).some((n) => (n ?? 0) > 0));
+    const orders = hasOrders ? { wall: g.wall, gate: g.gate, reserve: g.reserve, rule: g.rule } : base;
+    return sampleBattle({ ...orders, pieces: own.length > 0 ? own : base.pieces }, `sample-${kingdom.id}`);
+  }, [replayOpen, kingdom]);
+
   if (!kingdom) return <Loading />;
   const order = kingdom.fort.order;
 
@@ -113,6 +126,14 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
 
   return (
     <div className="world-map-wrap">
+      {sample && (
+        <ReplayPlayer
+          log={sample.log}
+          placed={placed}
+          title="معركة تجريبية على دفاعك"
+          onClose={() => setReplayOpen(false)}
+        />
+      )}
       <CapitalGrid placed={placed} forts={forts} onTap={tap} handle={handle} />
       <div className="map-tools">
         <button className="icon-btn" aria-label="تكبير" onClick={() => handle.current?.zoomBy(1.4)}>
@@ -159,6 +180,9 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
             ) : (
               <>
                 <span className="fort-sum">🏰 تحصينات: {kingdom.fort.pieces.length} قطعة</span>
+                <button className="btn small secondary" onClick={() => setReplayOpen(true)}>
+                  معركة تجريبية
+                </button>
                 <button className="btn small secondary" onClick={() => setGarrisonOpen(true)}>
                   الحامية
                 </button>

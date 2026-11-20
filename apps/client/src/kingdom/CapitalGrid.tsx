@@ -13,7 +13,7 @@ export interface FortDraw {
 }
 
 /** World units per grid cell. */
-const CELL = 48;
+export const CELL = 48;
 const SIZE = GRID * CELL;
 const MARGIN = 40;
 const MAX_ZOOM_FACTOR = 4;
@@ -22,6 +22,70 @@ const shade = (c: number, k: number) => {
   const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
   return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
 };
+
+/** Fortification pieces, one cell each. Draft pieces are translucent, pending ones are dashed-looking ghosts. */
+export function drawFortCell(g: Phaser.GameObjects.Graphics, f: FortDraw) {
+  const x = f.col * CELL;
+  const y = f.row * CELL;
+  const a = f.state === 'built' ? 1 : f.state === 'new' ? 0.72 : 0.45;
+  const c = CELL;
+  const cx = x + c / 2;
+  const cy = y + c / 2;
+  switch (f.kind) {
+    case 'wall_wood':
+      g.fillStyle(0x8a5a2b, a).fillRect(x + 2, y + 2, c - 4, c - 4);
+      g.lineStyle(1.5, 0x4a2c12, a);
+      for (let i = 1; i < 4; i++) g.lineBetween(x + 2, y + (c * i) / 4, x + c - 2, y + (c * i) / 4);
+      break;
+    case 'wall_stone':
+      g.fillStyle(0x9a9488, a).fillRect(x + 1, y + 1, c - 2, c - 2);
+      g.lineStyle(1.5, 0x55504a, a);
+      g.lineBetween(x + 1, cy, x + c - 1, cy)
+        .lineBetween(cx, y + 1, cx, cy)
+        .lineBetween(x + c / 4, cy, x + c / 4, y + c - 1)
+        .lineBetween(x + (c * 3) / 4, cy, x + (c * 3) / 4, y + c - 1);
+      break;
+    case 'gate':
+      g.fillStyle(0x5a3a1c, a).fillRect(x + 1, y + 1, c - 2, c - 2);
+      g.fillStyle(0xd9a93f, a).fillRect(x + 6, y + 6, c - 12, c - 12);
+      g.lineStyle(2, INK, a)
+        .strokeRect(x + 6, y + 6, c - 12, c - 12)
+        .lineBetween(cx, y + 6, cx, y + c - 6);
+      break;
+    case 'tower':
+      g.fillStyle(0x3b2414, 0.3 * a).fillCircle(cx + 3, cy + 4, c / 2 - 2);
+      g.fillStyle(0x7d786c, a).fillCircle(cx, cy, c / 2 - 3);
+      g.fillStyle(0xb5afa0, a).fillCircle(cx, cy, c / 2 - 10);
+      g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 3);
+      break;
+    case 'moat':
+      g.fillStyle(0x2a6f97, 0.85 * a).fillRect(x, y, c, c);
+      g.lineStyle(1.5, 0xbfe3f2, 0.7 * a)
+        .lineBetween(x + 6, cy - 5, x + c - 6, cy - 5)
+        .lineBetween(x + 12, cy + 7, x + c - 12, cy + 7);
+      break;
+    case 'spikes':
+      g.fillStyle(0x3b2414, 0.5 * a).fillRect(x + 4, y + 4, c - 8, c - 8);
+      g.fillStyle(0xe8d9a8, a);
+      for (const [dx, dy] of [
+        [12, 14],
+        [c - 12, 14],
+        [12, c - 12],
+        [c - 12, c - 12],
+        [cx - x, cy - y],
+      ] as const) {
+        g.fillTriangle(x + dx - 5, y + dy + 6, x + dx + 5, y + dy + 6, x + dx, y + dy - 8);
+      }
+      break;
+    case 'oil':
+      g.fillStyle(0x3b2414, a).fillCircle(cx, cy, c / 2 - 5);
+      g.fillStyle(0xe8892a, a).fillCircle(cx, cy, c / 2 - 11);
+      g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 5);
+      break;
+  }
+  if (f.state !== 'built')
+    g.lineStyle(2, f.state === 'new' ? 0xf3d77e : 0xffffff, 0.9).strokeRect(x + 2, y + 2, c - 4, c - 4);
+}
 
 /** Phaser only draws; React owns everything else. Visual only in M2 step 1. */
 class CapitalScene extends Phaser.Scene {
@@ -177,71 +241,7 @@ class CapitalScene extends Phaser.Scene {
     const g = this.add.graphics().setDepth(1);
     this.objects.push(g);
     for (const p of this.placed) this.drawBuilding(g, p);
-    for (const f of this.forts) this.drawFort(g, f);
-  }
-
-  /** Fortification pieces, one cell each. Draft pieces are translucent, pending ones are dashed-looking ghosts. */
-  private drawFort(g: Phaser.GameObjects.Graphics, f: FortDraw) {
-    const x = f.col * CELL;
-    const y = f.row * CELL;
-    const a = f.state === 'built' ? 1 : f.state === 'new' ? 0.72 : 0.45;
-    const c = CELL;
-    const cx = x + c / 2;
-    const cy = y + c / 2;
-    switch (f.kind) {
-      case 'wall_wood':
-        g.fillStyle(0x8a5a2b, a).fillRect(x + 2, y + 2, c - 4, c - 4);
-        g.lineStyle(1.5, 0x4a2c12, a);
-        for (let i = 1; i < 4; i++) g.lineBetween(x + 2, y + (c * i) / 4, x + c - 2, y + (c * i) / 4);
-        break;
-      case 'wall_stone':
-        g.fillStyle(0x9a9488, a).fillRect(x + 1, y + 1, c - 2, c - 2);
-        g.lineStyle(1.5, 0x55504a, a);
-        g.lineBetween(x + 1, cy, x + c - 1, cy)
-          .lineBetween(cx, y + 1, cx, cy)
-          .lineBetween(x + c / 4, cy, x + c / 4, y + c - 1)
-          .lineBetween(x + (c * 3) / 4, cy, x + (c * 3) / 4, y + c - 1);
-        break;
-      case 'gate':
-        g.fillStyle(0x5a3a1c, a).fillRect(x + 1, y + 1, c - 2, c - 2);
-        g.fillStyle(0xd9a93f, a).fillRect(x + 6, y + 6, c - 12, c - 12);
-        g.lineStyle(2, INK, a)
-          .strokeRect(x + 6, y + 6, c - 12, c - 12)
-          .lineBetween(cx, y + 6, cx, y + c - 6);
-        break;
-      case 'tower':
-        g.fillStyle(0x3b2414, 0.3 * a).fillCircle(cx + 3, cy + 4, c / 2 - 2);
-        g.fillStyle(0x7d786c, a).fillCircle(cx, cy, c / 2 - 3);
-        g.fillStyle(0xb5afa0, a).fillCircle(cx, cy, c / 2 - 10);
-        g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 3);
-        break;
-      case 'moat':
-        g.fillStyle(0x2a6f97, 0.85 * a).fillRect(x, y, c, c);
-        g.lineStyle(1.5, 0xbfe3f2, 0.7 * a)
-          .lineBetween(x + 6, cy - 5, x + c - 6, cy - 5)
-          .lineBetween(x + 12, cy + 7, x + c - 12, cy + 7);
-        break;
-      case 'spikes':
-        g.fillStyle(0x3b2414, 0.5 * a).fillRect(x + 4, y + 4, c - 8, c - 8);
-        g.fillStyle(0xe8d9a8, a);
-        for (const [dx, dy] of [
-          [12, 14],
-          [c - 12, 14],
-          [12, c - 12],
-          [c - 12, c - 12],
-          [cx - x, cy - y],
-        ] as const) {
-          g.fillTriangle(x + dx - 5, y + dy + 6, x + dx + 5, y + dy + 6, x + dx, y + dy - 8);
-        }
-        break;
-      case 'oil':
-        g.fillStyle(0x3b2414, a).fillCircle(cx, cy, c / 2 - 5);
-        g.fillStyle(0xe8892a, a).fillCircle(cx, cy, c / 2 - 11);
-        g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 5);
-        break;
-    }
-    if (f.state !== 'built')
-      g.lineStyle(2, f.state === 'new' ? 0xf3d77e : 0xffffff, 0.9).strokeRect(x + 2, y + 2, c - 4, c - 4);
+    for (const f of this.forts) drawFortCell(g, f);
   }
 
   private drawBuilding(g: Phaser.GameObjects.Graphics, p: Placed) {
