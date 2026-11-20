@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { errorMessage, formatAmount, formatGameTime, formatRate } from './format.ts';
+import { errorMessage, formatAmount, formatDuration, formatGameTime, formatRate } from './format.ts';
+
+describe('formatDuration', () => {
+  it('shows the two largest units', () => {
+    expect(formatDuration(45_000)).toBe('45ث');
+    expect(formatDuration(249_000)).toBe('4د 09ث');
+    expect(formatDuration(7_500_000)).toBe('2س 05د');
+    expect(formatDuration(-5)).toBe('0ث');
+  });
+});
 
 describe('format', () => {
   it('floors amounts and adds separators', () => {

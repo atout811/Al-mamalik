@@ -1,0 +1,244 @@
+import {
+  BUILD_SLOTS,
+  buildSeconds,
+  planBuild,
+  RESOURCE_IDS,
+  settle,
+  shortfall,
+  type ResourceAmounts,
+  type ResourceCost,
+  type ResourceId,
+  type ResourceState,
+  type TerrainId,
+  type UtcMillis,
+} from '@mamalik/shared';
+import { pgErrorInfo, type Db, type Queryable } from '../db.ts';
+import { ApiError } from '../errors.ts';
+import { processDueEvents } from './events.ts';
+import { resourcesFromRow, type KingdomRow } from './kingdoms.ts';
+
+const iso = (t: UtcMillis) => new Date(t).toISOString();
+
+/** Locks the kingdom row (every build command and event handler locks it first, so no deadlocks). */
+export async function lockKingdom(tx: Queryable, kingdomId: string): Promise<KingdomRow | undefined> {
+  const [row] = await tx.query<KingdomRow>(
+    `select k.*, s.name as season_name, s.status as season_status, s.starts_at, s.ends_at
+     from kingdoms k join seasons s on s.id = k.season_id
+     where k.id = $1 for update of k`,
+    [kingdomId],
+  );
+  return row;
+}
+
+/** Writes settled resources back. Pass `extra` to change rates/caps/population in the same statement. */
+export async function writeResources(
+  tx: Queryable,
+  kingdomId: string,
+  resources: Readonly<Record<ResourceId, ResourceState>>,
+  updatedAt: UtcMillis,
+  extra?: { rates: ResourceAmounts; caps: ResourceAmounts; populationCap: number },
+): Promise<void> {
+  const sets: string[] = ['resources_updated_at = $2'];
+  const params: unknown[] = [kingdomId, iso(updatedAt)];
+  const add = (col: string, value: unknown) => {
+    params.push(value);
+    sets.push(`${col} = $${params.length}`);
+  };
+  for (const r of RESOURCE_IDS) {
+    add(`${r}_amount`, resources[r].amount);
+    if (extra) {
+      add(`${r}_rate_per_hour`, extra.rates[r]);
+      add(`${r}_cap`, extra.caps[r]);
+    }
+  }
+  if (extra) add('population_cap', extra.populationCap);
+  await tx.query(`update kingdoms set ${sets.join(', ')} where id = $1`, params);
+}
+
+async function scheduleCompletion(
+  tx: Queryable,
+  seasonId: string,
+  kingdomId: string,
+  queueId: string,
+  startedAt: UtcMillis,
+  seconds: number,
+): Promise<void> {
+  const completesAt = startedAt + seconds * 1000;
+  const [event] = await tx.query<{ id: string }>(
+    `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+     values ($1, 'build_complete', $2::jsonb, $3, $4) returning id`,
+    [seasonId, JSON.stringify({ kingdomId, queueId }), iso(completesAt), `build_complete:${queueId}`],
+  );
+  await tx.query(
+    `update build_queue set status = 'in_progress', position = null, started_at = $2, completes_at = $3,
+       scheduled_event_id = $4 where id = $1`,
+    [queueId, iso(startedAt), iso(completesAt), event?.id],
+  );
+}
+
+/** Starts waiting entries while a slot is free, then renumbers the rest. `at` is when the slot freed. */
+export async function promoteQueue(
+  tx: Queryable,
+  kingdom: { id: string; season_id: string },
+  at: UtcMillis,
+): Promise<void> {
+  const [{ n } = { n: 0 }] = await tx.query<{ n: number }>(
+    `select count(*)::int as n from build_queue where kingdom_id = $1 and status = 'in_progress'`,
+    [kingdom.id],
+  );
+  const free = BUILD_SLOTS - n;
+  if (free > 0) {
+    const next = await tx.query<{ id: string; building_type: string; target_level: number }>(
+      `select id, building_type, target_level from build_queue
+       where kingdom_id = $1 and status = 'queued' order by position limit $2`,
+      [kingdom.id, free],
+    );
+    for (const q of next) {
+      const seconds = buildSeconds(q.building_type as never, q.target_level);
+      await scheduleCompletion(tx, kingdom.season_id, kingdom.id, q.id, at, seconds);
+    }
+  }
+  await tx.query(
+    `update build_queue b set position = r.rn
+     from (select id, row_number() over (order by position) as rn
+           from build_queue where kingdom_id = $1 and status = 'queued') r
+     where b.id = r.id`,
+    [kingdom.id],
+  );
+}
+
+export interface BuildInput {
+  readonly userId: string;
+  readonly kingdomId: string;
+  readonly regionId: string;
+  readonly type: string;
+  readonly now: UtcMillis;
+}
+
+/** Validates, charges and starts (or queues) a build or upgrade. */
+export async function startBuild(db: Db, input: BuildInput): Promise<void> {
+  await processDueEvents(db, input.now, { kingdomId: input.kingdomId });
+  try {
+    await db.transaction(async (tx) => {
+      const kingdom = await lockKingdom(tx, input.kingdomId);
+      if (!kingdom || kingdom.player_id !== input.userId) throw new ApiError(404, 'not_found');
+      if (kingdom.season_status === 'ended' || kingdom.ends_at.getTime() <= input.now) {
+        throw new ApiError(409, 'season_closed');
+      }
+      if (kingdom.starts_at.getTime() > input.now) throw new ApiError(409, 'season_not_started');
+
+      const [region] = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
+        'select id, terrain, has_iron from regions where id = $1 and owner_kingdom_id = $2',
+        [input.regionId, input.kingdomId],
+      );
+      if (!region) throw new ApiError(404, 'not_found');
+
+      const buildings = await tx.query<{ region_id: string; type: string; level: number }>(
+        'select region_id, type, level from buildings where kingdom_id = $1',
+        [input.kingdomId],
+      );
+      const queue = await tx.query<{
+        region_id: string;
+        building_type: string;
+        status: 'queued' | 'in_progress';
+        position: number | null;
+      }>(
+        `select region_id, building_type, status, position from build_queue
+         where kingdom_id = $1 and status in ('queued', 'in_progress')`,
+        [input.kingdomId],
+      );
+
+      const plan = planBuild({
+        type: input.type,
+        region: {
+          id: region.id,
+          terrain: region.terrain,
+          hasIron: region.has_iron,
+          isCapital: region.id === kingdom.capital_region_id,
+        },
+        buildings: buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
+        queue: queue.map((q) => ({ regionId: q.region_id, type: q.building_type, status: q.status })),
+      });
+      if (!plan.ok) throw new ApiError(409, plan.error);
+
+      const settled = {} as Record<ResourceId, ResourceState>;
+      const have = {} as Record<ResourceId, number>;
+      for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
+        settled[r] = settle(state, input.now);
+        have[r] = settled[r].amount;
+      }
+      if (shortfall(have, plan.cost).length > 0) throw new ApiError(409, 'not_enough_resources');
+      for (const r of RESOURCE_IDS) {
+        settled[r] = { ...settled[r], amount: have[r] - ((plan.cost as ResourceCost)[r] ?? 0) };
+      }
+      await writeResources(
+        tx,
+        kingdom.id,
+        settled,
+        Math.max(kingdom.resources_updated_at.getTime(), input.now),
+      );
+
+      const waiting = queue.filter((q) => q.status === 'queued').length;
+      const [entry] = await tx.query<{ id: string }>(
+        `insert into build_queue (kingdom_id, region_id, building_type, target_level, status, position, cost_paid)
+         values ($1, $2, $3, $4, 'queued', $5, $6::jsonb) returning id`,
+        [kingdom.id, region.id, plan.type, plan.targetLevel, waiting + 1, JSON.stringify(plan.cost)],
+      );
+      if (!entry) throw new Error('queue insert returned nothing');
+      // Starts it at once if a slot is free (it is the only waiting entry then), else it just waits.
+      await promoteQueue(tx, kingdom, input.now);
+    });
+  } catch (err) {
+    const { code, constraint } = pgErrorInfo(err);
+    if (code === '23505' && constraint === 'build_queue_one_per_building_uq') {
+      throw new ApiError(409, 'already_building');
+    }
+    throw err;
+  }
+}
+
+export interface CancelInput {
+  readonly userId: string;
+  readonly kingdomId: string;
+  readonly queueId: string;
+  readonly now: UtcMillis;
+}
+
+/** Cancels a running or waiting build and refunds everything that was paid. */
+export async function cancelBuild(db: Db, input: CancelInput): Promise<void> {
+  await processDueEvents(db, input.now, { kingdomId: input.kingdomId });
+  await db.transaction(async (tx) => {
+    const kingdom = await lockKingdom(tx, input.kingdomId);
+    if (!kingdom || kingdom.player_id !== input.userId) throw new ApiError(404, 'not_found');
+
+    const [entry] = await tx.query<{ cost_paid: ResourceCost; scheduled_event_id: string | null }>(
+      `select cost_paid, scheduled_event_id from build_queue
+       where id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress')`,
+      [input.queueId, input.kingdomId],
+    );
+    if (!entry) throw new ApiError(404, 'not_found');
+
+    const settled = {} as Record<ResourceId, ResourceState>;
+    for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
+      const s = settle(state, input.now);
+      settled[r] = { ...s, amount: s.amount + (entry.cost_paid[r] ?? 0) };
+    }
+    await writeResources(
+      tx,
+      kingdom.id,
+      settled,
+      Math.max(kingdom.resources_updated_at.getTime(), input.now),
+    );
+
+    await tx.query(`update build_queue set status = 'cancelled', position = null where id = $1`, [
+      input.queueId,
+    ]);
+    if (entry.scheduled_event_id) {
+      await tx.query(
+        `update scheduled_events set status = 'cancelled' where id = $1 and status = 'pending'`,
+        [entry.scheduled_event_id],
+      );
+    }
+    await promoteQueue(tx, kingdom, input.now);
+  });
+}

@@ -20,6 +20,12 @@ export type UpdateProfileCommand = z.infer<typeof UpdateProfileCommand>;
 export const JoinSeasonCommand = z.object({ kingdomName: name(KINGDOM_NAME_MIN, KINGDOM_NAME_MAX) });
 export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
 
+export const BuildCommand = z.object({
+  regionId: z.string().uuid(),
+  type: z.string().min(1).max(40),
+});
+export type BuildCommand = z.infer<typeof BuildCommand>;
+
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
@@ -30,5 +36,14 @@ export const API_ERRORS = [
   'season_full',
   'already_joined',
   'name_taken',
+  'season_not_started',
+  'building_unavailable',
+  'wrong_location',
+  'no_production_here',
+  'already_building',
+  'max_level',
+  'castle_level_too_low',
+  'queue_full',
+  'not_enough_resources',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

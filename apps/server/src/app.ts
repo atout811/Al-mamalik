@@ -1,9 +1,17 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { JoinSeasonCommand, STORAGE_HOURS, UpdateProfileCommand, type UtcMillis } from '@mamalik/shared';
+import {
+  BuildCommand,
+  JoinSeasonCommand,
+  STORAGE_HOURS,
+  UpdateProfileCommand,
+  type UtcMillis,
+} from '@mamalik/shared';
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
+import { cancelBuild, startBuild } from './services/build.ts';
+import { processDueEvents } from './services/events.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 
@@ -102,7 +110,33 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/kingdoms/:kingdomId', async (req) => {
     const user = await requireUser(req);
-    const kingdom = await getOwnKingdom(deps.db, user.id, param(req, 'kingdomId'));
+    const kingdomId = param(req, 'kingdomId');
+    // Finish anything due first, so the answer is never stale even if the worker is behind.
+    await processDueEvents(deps.db, now(), { kingdomId });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
+  });
+
+  app.post('/kingdoms/:kingdomId/builds', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = BuildCommand.parse(req.body);
+    await startBuild(deps.db, {
+      userId: user.id,
+      kingdomId,
+      regionId: body.regionId,
+      type: body.type,
+      now: now(),
+    });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.delete('/kingdoms/:kingdomId/builds/:queueId', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await cancelBuild(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return { kingdom, serverNow: now() };
   });
 

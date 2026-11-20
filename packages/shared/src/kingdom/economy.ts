@@ -1,0 +1,57 @@
+import { BUILDINGS } from '../config/buildings.ts';
+import {
+  CAPITAL_BASE_POPULATION_CAP,
+  CAPITAL_BASE_RATE_PER_HOUR,
+  MIN_STORAGE_CAP,
+  RESOURCE_IDS,
+  type ResourceAmounts,
+  type ResourceId,
+} from '../config/resources.ts';
+import type { TerrainId } from '../config/terrain.ts';
+import { productionPerHour } from '../buildings/levels.ts';
+import { isBuildingId } from '../buildings/plan.ts';
+import { capForRate } from '../resources/currentAmount.ts';
+
+export interface EconomyRegion {
+  readonly id: string;
+  readonly terrain: TerrainId;
+  readonly hasIron: boolean;
+}
+
+export interface Economy {
+  readonly rates: ResourceAmounts;
+  readonly caps: ResourceAmounts;
+  readonly populationCap: number;
+}
+
+/**
+ * Production rates, storage caps and population cap from what a kingdom owns.
+ * Only buildings in regions the kingdom currently owns count (a lost region stops producing).
+ * Cap = max(floor, STORAGE_HOURS × rate); the floor rises with storehouse (all but food) and granary (food).
+ */
+export function deriveEconomy(
+  ownedRegions: readonly EconomyRegion[],
+  buildings: readonly { readonly regionId: string; readonly type: string; readonly level: number }[],
+): Economy {
+  const rates: Record<ResourceId, number> = { ...CAPITAL_BASE_RATE_PER_HOUR };
+  const regionById = new Map(ownedRegions.map((r) => [r.id, r]));
+  let populationCap = CAPITAL_BASE_POPULATION_CAP;
+  let storehouseFloor = MIN_STORAGE_CAP;
+  let granaryFloor = MIN_STORAGE_CAP;
+
+  for (const b of buildings) {
+    const region = regionById.get(b.regionId);
+    if (!region || !isBuildingId(b.type)) continue;
+    const def = BUILDINGS[b.type];
+    const made = productionPerHour(b.type, b.level, region);
+    if (made) rates[made.resource] += made.ratePerHour;
+    populationCap += (def.effects?.populationCapPerLevel ?? 0) * b.level;
+    const floor = (def.effects?.storageFloorPerLevel ?? 0) * b.level;
+    if (def.effects?.storesResources?.includes('food')) granaryFloor += floor;
+    else storehouseFloor += floor;
+  }
+
+  const caps = {} as Record<ResourceId, number>;
+  for (const r of RESOURCE_IDS) caps[r] = capForRate(rates[r], r === 'food' ? granaryFloor : storehouseFloor);
+  return { rates, caps, populationCap };
+}

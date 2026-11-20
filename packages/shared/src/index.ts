@@ -3,6 +3,8 @@ export * from './config/map.ts';
 export * from './random.ts';
 export * from './resources/currentAmount.ts';
 export * from './buildings/levels.ts';
+export * from './buildings/plan.ts';
+export * from './kingdom/economy.ts';
 export * from './time/zoned.ts';
 export * from './time/season.ts';
 export * from './map/generateMap.ts';

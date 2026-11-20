@@ -184,3 +184,42 @@ Choices made while building, with the reason. Newest at the bottom of each secti
 - **The project signs access tokens with ES256 keys** published at `/auth/v1/.well-known/jwks.json`. The server
   verifies against that URL, so `SUPABASE_JWT_SECRET` stays empty.
 - **The client uses the modern publishable key** (`sb_publishable_…`), not the legacy anon JWT.
+
+## 2026-11-20 — Milestone 1, step 3 (build, upgrade, timers, queue)
+
+### ⚠ Game-rule guesses (please confirm)
+
+1. **Costs are paid when you queue, not when the build starts.** A waiting build therefore holds its resources.
+2. **Cancelling refunds 100%**, for both a waiting and a running build. The refund can push stock above the cap
+   (kept, never trimmed). If this gets abused, lower it in one place (`cancelBuild`).
+3. **Every building except the castle is capped at the castle's level.** A new building starts at level 1, so the
+   castle must be level 1 or more (it starts at 1). Upgrading anything to level 2 needs castle 2.
+4. **Only milestone-1 buildings can be built** (`ACTIVE_MILESTONE` in `shared`): castle, houses, storehouse,
+   granary, farm, woodcutter, quarry, mine, barracks, archery range. The rest stay in config until their milestone.
+5. **Production buildings need the right terrain:** farm on plains/river, woodcutter on forest, quarry on mountain,
+   mine on an iron mountain or a gold mine. Houses, storage and military buildings go in the capital only; farms
+   and the like never go in the capital.
+6. **Building waits for the season to start**, and stops when it ends (`season_not_started`, `season_closed`).
+7. **Build timers ignore the night truce** (GDD: production and building continue).
+
+### Technical
+
+- **`planBuild` (shared) is the one place that decides if a build is legal.** The server uses it to enforce, and
+  the client uses it to grey out buttons and say why. Affordability is checked separately by the server after it
+  settles resources.
+- **`deriveEconomy` (shared) computes rates, caps and population cap** from owned regions and finished buildings.
+  The server writes the result into the kingdom row when a build completes. Base capital production counts; so do
+  storehouse/granary floors (+500 per level) and houses (+40 population per level).
+- **Completion is processed lazily as well as by the worker.** `processDueEvents(db, now, { kingdomId? })` runs due
+  `scheduled_events` in `fires_at` order. The API calls it for the kingdom before every read and build command, so
+  results are right even if no worker is running. Step 4 will call the same function from the worker (and add
+  the push notification).
+- **Late processing is exact.** A finished build changes the economy from its `completes_at`, not from the time
+  someone looked: resources are settled up to `completes_at` with the old rates, the new rates apply after, and
+  the next waiting build starts at that moment. A test covers a build discovered 10 days late.
+- **Idempotent handlers.** `build_complete` does nothing unless the queue entry is still `in_progress`, and the
+  event row is only marked done once. No lock is taken on the event row. Every command and handler locks the
+  kingdom row first, so they can't deadlock.
+- **Queue positions are renumbered after every start or cancel**, and a cancelled entry's event is marked
+  `cancelled`.
+- **No new migration:** step 1's `build_queue` and `scheduled_events` already had everything needed.

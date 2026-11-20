@@ -8,8 +8,9 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 | ------------------------------------------------------- | ----------------------------------------- | ------------------- |
 | 1. Scaffold, lint, tests, CI, first migration           | done                                      | `m1/01-scaffold`    |
 | 2. Magic-link login, join a season, capital + 2 regions | done (login not yet tried by a real user) | `m1/02-join-season` |
-| 3. Lazy resources, build/upgrade, timers, queue         | next                                      | —                   |
-| 4–8                                                     | not started                               | —                   |
+| 3. Lazy resources, build/upgrade, timers, queue         | done (UI not yet tried in a browser)      | `m1/03-build-queue` |
+| 4. Worker + web push "building finished"                | next                                      | —                   |
+| 5–8                                                     | not started                               | —                   |
 
 `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 

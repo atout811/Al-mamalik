@@ -23,6 +23,18 @@ export function formatGameTime(utc: number): string {
   }).format(utc);
 }
 
+/** "٢ ساعة و٥ دقيقة" style countdown, in Latin digits: "2س 05د", "4د 09ث", "45ث". */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (h > 0) return `${h}س ${pad(m)}د`;
+  if (m > 0) return `${m}د ${pad(s)}ث`;
+  return `${s}ث`;
+}
+
 export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', string> = {
   unauthorized: 'لازم تسجل دخول تاني.',
   bad_request: 'فيه حاجة ناقصة أو غلط في البيانات.',
@@ -32,6 +44,15 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   season_full: 'الموسم ده اتملى.',
   already_joined: 'انت داخل الموسم ده خلاص.',
   name_taken: 'الاسم ده محجوز، اختار اسم تاني.',
+  season_not_started: 'الموسم لسه ما بدأش.',
+  building_unavailable: 'المبنى ده لسه مش متاح.',
+  wrong_location: 'المبنى ده مينفعش في الأرض دي.',
+  no_production_here: 'الأرض دي مفيهاش إنتاج للمبنى ده.',
+  already_building: 'المبنى ده بيتبني أو مستني في الطابور.',
+  max_level: 'المبنى وصل لأعلى مستوى.',
+  castle_level_too_low: 'ارفع مستوى القلعة الأول.',
+  queue_full: 'الطابور مليان.',
+  not_enough_resources: 'الموارد مش كفاية.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'مفيش اتصال بالسيرفر.',
 };

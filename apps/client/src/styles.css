@@ -173,3 +173,36 @@ button.link {
   background: var(--accent);
   color: var(--accent-ink);
 }
+
+button.secondary {
+  background: none;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+}
+
+.queue,
+.options {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.queue li,
+.options li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+details {
+  margin-top: 6px;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--accent);
+  min-height: 32px;
+}

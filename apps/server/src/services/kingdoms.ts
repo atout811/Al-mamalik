@@ -18,9 +18,19 @@ export interface KingdomView {
   populationCap: number;
   regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
   buildings: { regionId: string; type: string; level: number }[];
+  queue: {
+    id: string;
+    regionId: string;
+    type: string;
+    targetLevel: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    startedAt: number | null;
+    completesAt: number | null;
+  }[];
 }
 
-type KingdomRow = Record<string, unknown> & {
+export type KingdomRow = Record<string, unknown> & {
   id: string;
   name: string;
   player_id: string;
@@ -35,7 +45,7 @@ type KingdomRow = Record<string, unknown> & {
   ends_at: Date;
 };
 
-function resourcesFromRow(row: KingdomRow): KingdomResources {
+export function resourcesFromRow(row: KingdomRow): KingdomResources {
   const out = {} as Record<ResourceId, ResourceState>;
   const updatedAt = row.resources_updated_at.getTime();
   for (const r of RESOURCE_IDS) {
@@ -69,6 +79,22 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     [kingdomId],
   );
 
+  const queue = await db.query<{
+    id: string;
+    region_id: string;
+    building_type: string;
+    target_level: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    started_at: Date | null;
+    completes_at: Date | null;
+  }>(
+    `select id, region_id, building_type, target_level, status, position, started_at, completes_at
+     from build_queue where kingdom_id = $1 and status in ('queued', 'in_progress')
+     order by (status = 'in_progress') desc, completes_at, position`,
+    [kingdomId],
+  );
+
   return {
     id: row.id,
     name: row.name,
@@ -85,5 +111,15 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     populationCap: row.population_cap,
     regions: regions.map((r) => ({ id: r.id, name: r.name, terrain: r.terrain, hasIron: r.has_iron })),
     buildings: buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
+    queue: queue.map((q) => ({
+      id: q.id,
+      regionId: q.region_id,
+      type: q.building_type,
+      targetLevel: q.target_level,
+      status: q.status,
+      position: q.position,
+      startedAt: q.started_at?.getTime() ?? null,
+      completesAt: q.completes_at?.getTime() ?? null,
+    })),
   };
 }

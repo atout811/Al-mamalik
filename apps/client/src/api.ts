@@ -60,7 +60,19 @@ export interface KingdomView {
   populationCap: number;
   regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
   buildings: { regionId: string; type: string; level: number }[];
+  queue: {
+    id: string;
+    regionId: string;
+    type: string;
+    targetLevel: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    startedAt: number | null;
+    completesAt: number | null;
+  }[];
 }
+
+type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
 export const api = {
   me: () => request<Me>('GET', '/me'),
@@ -68,5 +80,9 @@ export const api = {
   seasons: () => request<{ seasons: SeasonSummary[]; serverNow: number }>('GET', '/seasons'),
   join: (seasonId: string, kingdomName: string) =>
     request<{ kingdomId: string }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
-  kingdom: (id: string) => request<{ kingdom: KingdomView; serverNow: number }>('GET', `/kingdoms/${id}`),
+  kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
+  build: (kingdomId: string, regionId: string, type: string) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
+  cancelBuild: (kingdomId: string, queueId: string) =>
+    request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
 };
