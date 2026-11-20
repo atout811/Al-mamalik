@@ -59,6 +59,30 @@ export interface KingdomView {
   }[];
   fort: FortView;
   garrison: GarrisonView;
+  /** Set while this kingdom is somebody's vassal (its capital fell). */
+  vassalage: {
+    overlordId: string;
+    overlordName: string;
+    since: number;
+    rebellionAt: number | null;
+  } | null;
+  /** Rebels' fury (+30% production and training) ends at this time. */
+  furyUntil: number | null;
+  /** Nobody can attack this capital before this time. */
+  protectedUntil: number | null;
+  vassals: { id: string; name: string }[];
+  /** Sieges where I am the besieger or the defender. */
+  sieges: {
+    id: string;
+    regionId: string;
+    regionName: string;
+    role: 'besieger' | 'defender';
+    otherName: string;
+    startedAt: number;
+    foodOutAt: number;
+    famineStartedAt: number | null;
+    famineEndsAt: number;
+  }[];
   queue: {
     id: string;
     regionId: string;
@@ -84,6 +108,9 @@ export type KingdomRow = Record<string, unknown> & {
   season_status: string;
   starts_at: Date;
   ends_at: Date;
+  overlord_kingdom_id: string | null;
+  fury_until: Date | null;
+  protected_until: Date | null;
 };
 
 /** Drops zero entries and anything that is not a known unit. */
@@ -210,6 +237,35 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     if (isUnitId(t.unit_type)) militaryPopulation += populationUsed({ [t.unit_type]: t.count });
   }
 
+  const [overlord] = row.overlord_kingdom_id
+    ? await db.query<{ id: string; name: string }>('select id, name from kingdoms where id = $1', [
+        row.overlord_kingdom_id,
+      ])
+    : [];
+  const vassals = await db.query<{ id: string; name: string }>(
+    'select id, name from kingdoms where overlord_kingdom_id = $1 order by name',
+    [kingdomId],
+  );
+  const siegeRows = await db.query<{
+    id: string;
+    region_id: string;
+    region_name: string;
+    besieger_kingdom_id: string;
+    other_name: string;
+    started_at: Date;
+    food_out_at: Date;
+    famine_started_at: Date | null;
+    famine_ends_at: Date;
+  }>(
+    `select s.id, s.region_id, r.name as region_name, s.besieger_kingdom_id,
+            case when s.besieger_kingdom_id = $1 then dk.name else bk.name end as other_name,
+            s.started_at, s.food_out_at, s.famine_started_at, s.famine_ends_at
+     from sieges s join regions r on r.id = s.region_id
+       join kingdoms bk on bk.id = s.besieger_kingdom_id join kingdoms dk on dk.id = s.defender_kingdom_id
+     where s.status = 'active' and (s.besieger_kingdom_id = $1 or s.defender_kingdom_id = $1)
+     order by s.started_at`,
+    [kingdomId],
+  );
   const fort = await getFortView(db, kingdomId);
   const garrison = await getGarrisonView(db, kingdomId);
   return {
@@ -269,6 +325,29 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     }),
     fort,
     garrison,
+    vassalage:
+      overlord && row.vassal_since
+        ? {
+            overlordId: overlord.id,
+            overlordName: overlord.name,
+            since: new Date(row.vassal_since as string | Date).getTime(),
+            rebellionAt: row.rebellion_at ? new Date(row.rebellion_at as string | Date).getTime() : null,
+          }
+        : null,
+    furyUntil: row.fury_until ? row.fury_until.getTime() : null,
+    protectedUntil: row.protected_until ? row.protected_until.getTime() : null,
+    vassals,
+    sieges: siegeRows.map((x) => ({
+      id: x.id,
+      regionId: x.region_id,
+      regionName: x.region_name,
+      role: x.besieger_kingdom_id === kingdomId ? ('besieger' as const) : ('defender' as const),
+      otherName: x.other_name,
+      startedAt: x.started_at.getTime(),
+      foodOutAt: x.food_out_at.getTime(),
+      famineStartedAt: x.famine_started_at?.getTime() ?? null,
+      famineEndsAt: x.famine_ends_at.getTime(),
+    })),
     queue: queue.map((q) => ({
       id: q.id,
       regionId: q.region_id,

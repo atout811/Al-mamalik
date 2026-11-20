@@ -448,3 +448,13 @@ by terrain and slowest unit; only milestone-1 units.
   unless allies break the siege. ⚠ Famine length is a config guess (2 days).
 - **Scorched earth dropped** (user, 21 Nov): not wanted.
 - **Doctrine can change** (user, 21 Nov). ⚠ Guess: 48 h cooldown between changes and 24 h before a new one kicks in.
+
+## 2026-11-21 — Milestone 3, step 1 (live sim v2 + capital siege)
+
+- **Live fights run sim v2.** uses the defender's real layout: capital = + saved garrison (); owned region = from its building level + terrain; neutral = open ground. Stored is a v2 . Plan is still the empty plan (no attack-plan input until step 3).
+- **Capitals can be taken.** The capital stays with its owner, who becomes a **vassal**: 20% tribute (, added to the overlord's rate on every economy refresh), cannot attack the overlord, the capital is locked against everyone else (). The conqueror's troops stay as the garrison; the overlord may not drop below 10 there.
+- **Rebellion.** : needs troops in the capital; fights the garrison after 3 h (truce-aware, overlord warned) on open ground (no walls). Win → free + 48 h rebels' fury (+30% production via the economy refresh, +30% training speed), a event drops the rates back. Loss → still a vassal.
+- **Decided by the user (21 Nov):** min attacker on a capital 40 troops; a fallen capital is protected 24 h (). Protection is checked against arrival time and again on arrival (the army turns back).
+- **Siege by starvation.** March with on a foreign region: the army settles, a row + events (food stock / (10 + garrison upkeep) per hour, clamped 6–72 h) and (+48 h, ) are booked with (truce stops the clock). The region's food production is cut while it lasts. Famine kills 25% of the garrison; surrender takes the region (or vassalises) with a v2 log ending . The besieger may order an assault any time outside truce (). ⚠ The food stock is the kingdom's food at siege start (kingdoms have one food pool).
+- **Breaking a siege:** the defender's own army marching onto the sieged region fights the besiegers in the open; a win breaks the siege. ⚠ Allies cannot relieve yet (no treaties).
+- **Left out on purpose:** third-party liberation of vassals, attack plans / attack types, preset layouts do not yet use region fields (step 4).

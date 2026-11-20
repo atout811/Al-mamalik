@@ -45,6 +45,8 @@ export const MarchCommand = z.object({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
   units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
+  /** `siege` surrounds a foreign region and starves it out; default is a direct assault. */
+  mode: z.enum(['assault', 'siege']).default('assault'),
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
 
@@ -114,5 +116,15 @@ export const API_ERRORS = [
   'garrison_wall_full',
   'garrison_gate_full',
   'rate_limited',
+  'army_too_small',
+  'capital_protected',
+  'vassal_cannot_attack_overlord',
+  'vassal_capital_locked',
+  'vassal_garrison_required',
+  'siege_not_foreign',
+  'siege_not_found',
+  'not_a_vassal',
+  'rebellion_pending',
+  'truce_hours',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

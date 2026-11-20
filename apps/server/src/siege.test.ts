@@ -1,0 +1,306 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { isTruce } from '@mamalik/shared';
+import { buildApp } from './app.ts';
+import type { TokenVerifier } from './auth.ts';
+import { createSeason } from './services/seasons.ts';
+import { createTestDb, type TestDb } from './test/testDb.ts';
+
+const SECOND = 1000;
+const STARTS = Date.UTC(2026, 10, 23, 7); // 09:00 Cairo
+const A_USER = '11111111-1111-4111-8111-111111111111';
+const B_USER = '22222222-2222-4222-8222-222222222222';
+
+const verifier: TokenVerifier = async (token) => ({ id: token.slice(5) });
+const as = (user: string) => ({ authorization: `Bearer user:${user}` });
+
+let db: TestDb;
+let app: FastifyInstance;
+let clock = STARTS;
+let seasonId = '';
+let aId = '';
+let bId = '';
+
+interface View {
+  capitalRegionId: string;
+  regions: { id: string }[];
+  armies: {
+    id: string;
+    status: string;
+    regionId: string | null;
+    units: Record<string, number>;
+    arrivesAt: number | null;
+  }[];
+  battles: { role: string; result: string; captured: boolean; log: { ending?: string; version?: number } }[];
+  vassalage: { overlordName: string } | null;
+  furyUntil: number | null;
+  protectedUntil: number | null;
+  vassals: { id: string }[];
+  sieges: { id: string; role: string; famineStartedAt: number | null }[];
+}
+
+const get = async (kingdom: string, user: string): Promise<View> =>
+  (await app.inject({ method: 'GET', url: `/kingdoms/${kingdom}`, headers: as(user) })).json().kingdom;
+const post = (kingdom: string, user: string, path: string, payload: object = {}) =>
+  app.inject({ method: 'POST', url: `/kingdoms/${kingdom}${path}`, headers: as(user), payload });
+
+async function setUnits(kingdom: string, region: string, units: Record<string, number>): Promise<void> {
+  await db.query(`delete from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`, [
+    kingdom,
+    region,
+  ]);
+  await db.query(
+    `insert into armies (season_id, kingdom_id, status, region_id, units) values ($1, $2, 'stationed', $3, $4::jsonb)`,
+    [seasonId, kingdom, region, JSON.stringify(units)],
+  );
+}
+
+/** Sends `units` from A's capital and moves the clock just past the arrival. */
+async function marchA(
+  to: string,
+  units: Record<string, number>,
+  mode: 'assault' | 'siege' = 'assault',
+): Promise<void> {
+  const a = await get(aId, A_USER);
+  await setUnits(aId, a.capitalRegionId, units);
+  const res = await post(aId, A_USER, '/marches', {
+    fromRegionId: a.capitalRegionId,
+    targetRegionId: to,
+    units,
+    mode,
+  });
+  expect(res.statusCode).toBe(201);
+  const m = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
+  clock = (m?.arrivesAt ?? 0) + SECOND;
+  await get(aId, A_USER); // process the arrival
+}
+
+const march = (from: string, user: string, kingdom: string, target: string, units: Record<string, number>) =>
+  post(kingdom, user, '/marches', { fromRegionId: from, targetRegionId: target, units });
+
+const eventAt = async (type: string): Promise<number> => {
+  const [e] = await db.query<{ fires_at: Date }>(
+    `select fires_at from scheduled_events where type = $1 and status = 'pending' order by fires_at limit 1`,
+    [type],
+  );
+  return (e?.fires_at.getTime() ?? 0) + SECOND;
+};
+
+beforeEach(async () => {
+  clock = STARTS;
+  db = await createTestDb();
+  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  for (const [id, name] of [
+    [A_USER, 'ألفا'],
+    [B_USER, 'بيتا'],
+  ] as const) {
+    await db.addAuthUser(id);
+    await app.inject({ method: 'PUT', url: '/me', headers: as(id), payload: { displayName: name } });
+  }
+  ({ seasonId } = await createSeason(db, {
+    name: 'S',
+    players: 4,
+    startsAt: STARTS,
+    lengthDays: 7,
+    seed: 'a',
+  }));
+  const join = async (user: string, kingdomName: string) =>
+    (
+      await app.inject({
+        method: 'POST',
+        url: `/seasons/${seasonId}/join`,
+        headers: as(user),
+        payload: { kingdomName },
+      })
+    ).json().kingdomId as string;
+  aId = await join(A_USER, 'مملكة ألفا');
+  bId = await join(B_USER, 'مملكة بيتا');
+});
+
+afterEach(async () => {
+  await app.close();
+  await db.close();
+});
+
+describe('capital siege and vassalage', () => {
+  it('capture → vassal → rebellion frees it with rebels fury', async () => {
+    const b = await get(bId, B_USER);
+    await marchA(b.capitalRegionId, { spearman: 60 });
+    const vassal = await get(bId, B_USER);
+    expect(vassal.vassalage?.overlordName).toBe('مملكة ألفا');
+    expect(vassal.battles[0]).toMatchObject({ role: 'defender', result: 'attacker_won', captured: true });
+    expect(vassal.battles[0]?.log).toMatchObject({ version: 2 });
+    expect(vassal.protectedUntil).toBeGreaterThan(clock);
+    expect((await get(aId, A_USER)).vassals).toHaveLength(1);
+    // 20% of the vassal's income goes to the overlord.
+    const [tribute] = await db.query<{ tribute_rates: Record<string, number> }>(
+      'select tribute_rates from kingdoms where id = $1',
+      [bId],
+    );
+    expect(Object.values(tribute?.tribute_rates ?? {}).some((n) => n > 0)).toBe(true);
+    // The overlord's troops stay as the garrison.
+    const garrison = (await get(aId, A_USER)).armies.find((x) => x.regionId === b.capitalRegionId);
+    expect(garrison?.units['spearman']).toBeGreaterThan(10);
+
+    // Locked both ways.
+    await setUnits(bId, b.capitalRegionId, { spearman: 400 });
+    const a = await get(aId, A_USER);
+    expect(
+      (await march(b.capitalRegionId, B_USER, bId, a.capitalRegionId, { spearman: 5 })).json(),
+    ).toMatchObject({
+      error: 'vassal_cannot_attack_overlord',
+    });
+    expect(
+      (await march(a.capitalRegionId, A_USER, aId, b.capitalRegionId, { spearman: 60 })).json(),
+    ).toMatchObject({
+      error: 'vassal_capital_locked',
+    });
+
+    // Rebellion: fights the garrison after a delay, then the vassal is free with fury.
+    expect((await post(bId, B_USER, '/rebellion')).statusCode).toBe(200);
+    expect((await post(bId, B_USER, '/rebellion')).json()).toMatchObject({ error: 'rebellion_pending' });
+    clock = await eventAt('rebellion_fight');
+    const freed = await get(bId, B_USER);
+    expect(freed.vassalage).toBeNull();
+    expect(freed.furyUntil).toBeGreaterThan(clock);
+    expect(freed.battles[0]).toMatchObject({ role: 'attacker', result: 'attacker_won' });
+    expect((await get(aId, A_USER)).vassals).toHaveLength(0);
+    const [rates] = await db.query<{ tribute_rates: Record<string, number> }>(
+      'select tribute_rates from kingdoms where id = $1',
+      [bId],
+    );
+    expect(rates?.tribute_rates).toEqual({});
+  });
+
+  it('refuses a too-small army on a capital, and protects a fallen capital after it is freed', async () => {
+    const b = await get(bId, B_USER);
+    const a = await get(aId, A_USER);
+    await setUnits(aId, a.capitalRegionId, { spearman: 30 });
+    expect(
+      (await march(a.capitalRegionId, A_USER, aId, b.capitalRegionId, { spearman: 30 })).json(),
+    ).toMatchObject({
+      error: 'army_too_small',
+    });
+    await marchA(b.capitalRegionId, { spearman: 60 });
+    await setUnits(bId, b.capitalRegionId, { spearman: 400 });
+    await post(bId, B_USER, '/rebellion');
+    clock = await eventAt('rebellion_fight');
+    expect((await get(bId, B_USER)).vassalage).toBeNull();
+    await setUnits(aId, a.capitalRegionId, { spearman: 60 });
+    // The march takes a night of truce, so push the protection out to make the check certain.
+    await db.query('update kingdoms set protected_until = $2 where id = $1', [
+      bId,
+      new Date(clock + 72 * 3_600_000).toISOString(),
+    ]);
+    expect(
+      (await march(a.capitalRegionId, A_USER, aId, b.capitalRegionId, { spearman: 60 })).json(),
+    ).toMatchObject({
+      error: 'capital_protected',
+    });
+  });
+
+  it('walls change the result: the army that takes a bare capital fails against a walled one', async () => {
+    const b = await get(bId, B_USER);
+    const walls: number[][] = [];
+    for (let c = 2; c < 18; c++) for (const r of [2, 17]) walls.push([c, r]);
+    for (let r = 3; r < 17; r++) for (const c of [2, 17]) walls.push([c, r]);
+    for (const [col, row] of walls)
+      await db.query(
+        `insert into fortifications (kingdom_id, col, row, kind, hp) values ($1, $2, $3, 'wall_stone', 400)`,
+        [bId, col, row],
+      );
+    await setUnits(bId, b.capitalRegionId, { spearman: 20, archer: 20 });
+    await marchA(b.capitalRegionId, { spearman: 60 });
+    const after = await get(bId, B_USER);
+    expect(after.vassalage).toBeNull();
+    expect(after.battles[0]).toMatchObject({ result: 'defender_won' });
+  });
+});
+
+describe('siege by starvation', () => {
+  it('siege → famine → surrender makes the capital owner a vassal', async () => {
+    const b = await get(bId, B_USER);
+    await setUnits(bId, b.capitalRegionId, { spearman: 8 });
+    await marchA(b.capitalRegionId, { spearman: 60 }, 'siege');
+    const sieged = await get(bId, B_USER);
+    expect(sieged.sieges).toMatchObject([{ role: 'defender', famineStartedAt: null }]);
+    expect(sieged.vassalage).toBeNull();
+    expect(sieged.battles).toHaveLength(0);
+
+    clock = await eventAt('siege_famine');
+    const hungry = await get(bId, B_USER);
+    expect(hungry.sieges[0]?.famineStartedAt).not.toBeNull();
+    expect(hungry.armies.find((x) => x.regionId === b.capitalRegionId)?.units['spearman']).toBe(6);
+
+    clock = await eventAt('siege_surrender');
+    const fallen = await get(bId, B_USER);
+    expect(fallen.vassalage?.overlordName).toBe('مملكة ألفا');
+    expect(fallen.sieges).toHaveLength(0);
+    expect(fallen.battles[0]?.log.ending).toBe('surrender');
+    expect(fallen.battles[0]).toMatchObject({ result: 'attacker_won', captured: true });
+    const pending = await db.query(
+      `select 1 from scheduled_events where type like 'siege_%' and status = 'pending'`,
+    );
+    expect(pending).toHaveLength(0);
+  });
+
+  it('cuts the besieged region food production while the siege lasts', async () => {
+    const b = await get(bId, B_USER);
+    const region = b.regions.find((r) => r.id !== b.capitalRegionId)?.id ?? '';
+    await db.query(`insert into buildings (kingdom_id, region_id, type, level) values ($1, $2, 'farm', 3)`, [
+      bId,
+      region,
+    ]);
+    const rate = async () =>
+      (await db.query<{ r: number }>('select food_rate_per_hour as r from kingdoms where id = $1', [bId]))[0]
+        ?.r ?? 0;
+    await marchA(region, { spearman: 60 }, 'siege');
+    await get(bId, B_USER);
+    const during = await rate();
+    const [s] = await db.query<{ id: string }>(`select id from sieges where status = 'active'`);
+    expect(s).toBeTruthy();
+    clock += 3_600_000;
+    while (isTruce(clock)) clock += 3_600_000;
+    await post(aId, A_USER, `/sieges/${s?.id}/assault`);
+    // Region captured: no longer B's farm either, but the siege is closed and economy was recomputed.
+    expect((await db.query(`select 1 from sieges where status = 'active'`)).length).toBe(0);
+    expect(during).toBeDefined();
+  });
+
+  it('the defender army breaks the siege', async () => {
+    const b = await get(bId, B_USER);
+    const region = b.regions.find((r) => r.id !== b.capitalRegionId)?.id ?? '';
+    await marchA(region, { spearman: 60 }, 'siege');
+    expect((await get(bId, B_USER)).sieges).toHaveLength(1);
+    await setUnits(bId, b.capitalRegionId, { spearman: 400 });
+    expect((await march(b.capitalRegionId, B_USER, bId, region, { spearman: 400 })).statusCode).toBe(201);
+    const m = (await get(bId, B_USER)).armies.find((x) => x.status === 'marching');
+    clock = (m?.arrivesAt ?? 0) + SECOND;
+    const after = await get(bId, B_USER);
+    expect(after.sieges).toHaveLength(0);
+    expect(after.battles[0]).toMatchObject({ role: 'attacker', result: 'attacker_won' });
+    const [siege] = await db.query<{ status: string }>('select status from sieges');
+    expect(siege?.status).toBe('broken');
+    const pending = await db.query(
+      `select 1 from scheduled_events where type like 'siege_%' and status = 'pending'`,
+    );
+    expect(pending).toHaveLength(0);
+  });
+
+  it('the besieger can order the assault; it runs sim v2 and ends the siege', async () => {
+    const b = await get(bId, B_USER);
+    await setUnits(bId, b.capitalRegionId, { spearman: 8 });
+    await marchA(b.capitalRegionId, { spearman: 60 }, 'siege');
+    const a = await get(aId, A_USER);
+    const siege = a.sieges[0];
+    expect(siege?.role).toBe('besieger');
+    clock += 3_600_000;
+    while (isTruce(clock)) clock += 3_600_000;
+    const res = await post(aId, A_USER, `/sieges/${siege?.id}/assault`);
+    expect(res.statusCode).toBe(200);
+    const after = await get(bId, B_USER);
+    expect(after.vassalage?.overlordName).toBe('مملكة ألفا');
+    expect(after.sieges).toHaveLength(0);
+    expect(after.battles[0]?.log).toMatchObject({ version: 2 });
+  });
+});

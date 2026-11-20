@@ -5,6 +5,8 @@ import { lockKingdom, promoteQueue } from './build.ts';
 import { fortComplete } from './fortify.ts';
 import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
+import { siegeFamine, siegeSurrender } from './siege.ts';
+import { furyEnd, rebellionFight } from './vassal.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -60,6 +62,10 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   army_arrive: armyArrive,
   daily_journal: dailyJournal,
   fort_complete: fortComplete,
+  siege_famine: siegeFamine,
+  siege_surrender: siegeSurrender,
+  rebellion_fight: rebellionFight,
+  fury_end: furyEnd,
 };
 
 /**

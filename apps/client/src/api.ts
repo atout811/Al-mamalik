@@ -127,6 +127,22 @@ export interface KingdomView {
   };
   /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
   garrison: { wall: UnitCounts; gate: UnitCounts; reserve: UnitCounts; rule: DefenceRuleId };
+  /** Set while this kingdom is somebody's vassal (its capital fell). */
+  vassalage: { overlordId: string; overlordName: string; since: number; rebellionAt: number | null } | null;
+  furyUntil: number | null;
+  protectedUntil: number | null;
+  vassals: { id: string; name: string }[];
+  sieges: {
+    id: string;
+    regionId: string;
+    regionName: string;
+    role: 'besieger' | 'defender';
+    otherName: string;
+    startedAt: number;
+    foodOutAt: number;
+    famineStartedAt: number | null;
+    famineEndsAt: number;
+  }[];
   queue: {
     id: string;
     regionId: string;

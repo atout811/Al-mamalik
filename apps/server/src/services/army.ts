@@ -13,7 +13,11 @@ import {
   TRAINING_QUEUE_LENGTH,
   UNITS,
   armyUpkeep,
+  CAPITAL_SIEGE,
+  isBuildingId,
+  productionPerHour,
   unitTotal,
+  VASSALAGE,
   type BuildingId,
   type ResourceAmounts,
   type ResourceCost,
@@ -30,6 +34,7 @@ import { lockKingdom, writeResources } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { resolveBattle } from './battle.ts';
+import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { enqueuePush } from './push.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -46,7 +51,12 @@ function assertSeasonOpen(kingdom: KingdomRow, now: UtcMillis): void {
  * owns and from its army upkeep (doubled for armies marching or standing outside its own regions).
  * Call after anything that changes buildings, owned regions or where units are.
  */
-export async function refreshEconomy(tx: Queryable, kingdom: KingdomRow, at: UtcMillis): Promise<void> {
+export async function refreshEconomy(
+  tx: Queryable,
+  kingdom: KingdomRow,
+  at: UtcMillis,
+  cascade = true,
+): Promise<void> {
   const regions = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
     'select id, terrain, has_iron from regions where owner_kingdom_id = $1',
     [kingdom.id],
@@ -73,17 +83,60 @@ export async function refreshEconomy(tx: Queryable, kingdom: KingdomRow, at: Utc
     upkeep,
   );
 
+  const rates = { ...economy.rates } as Record<ResourceId, number>;
+  // A siege cuts the besieged region's food.
+  const sieged = await tx.query<{ region_id: string }>(
+    `select region_id from sieges where defender_kingdom_id = $1 and status = 'active'`,
+    [kingdom.id],
+  );
+  for (const s of sieged) {
+    const region = regions.find((r) => r.id === s.region_id);
+    if (!region) continue;
+    for (const b of buildings) {
+      if (b.region_id !== region.id || !isBuildingId(b.type)) continue;
+      const made = productionPerHour(b.type, b.level, { terrain: region.terrain, hasIron: region.has_iron });
+      if (made?.resource === 'food') rates.food -= made.ratePerHour;
+    }
+  }
+  // Rebels' fury, tribute to an overlord, tribute from vassals.
+  const [meta] = await tx.query<{ overlord_kingdom_id: string | null; fury_until: Date | null }>(
+    'select overlord_kingdom_id, fury_until from kingdoms where id = $1',
+    [kingdom.id],
+  );
+  if (meta?.fury_until && meta.fury_until.getTime() > at) {
+    for (const r of RESOURCE_IDS)
+      if (rates[r] > 0) rates[r] = (rates[r] * (100 + VASSALAGE.furyBonusPct)) / 100;
+  }
+  const tribute: Partial<Record<ResourceId, number>> = {};
+  if (meta?.overlord_kingdom_id) {
+    for (const r of RESOURCE_IDS) {
+      const t = (Math.max(0, rates[r]) * VASSALAGE.tributePct) / 100;
+      if (t > 0) tribute[r] = t;
+      rates[r] -= t;
+    }
+  }
+  const vassals = await tx.query<{ tribute_rates: Record<string, number> }>(
+    'select tribute_rates from kingdoms where overlord_kingdom_id = $1',
+    [kingdom.id],
+  );
+  for (const v of vassals) for (const r of RESOURCE_IDS) rates[r] += Number(v.tribute_rates[r] ?? 0);
+
   const settled = {} as Record<ResourceId, ResourceState>;
   for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
     settled[r] = settle(state, at);
   }
-  await writeResources(
-    tx,
+  await writeResources(tx, kingdom.id, settled, Math.max(kingdom.resources_updated_at.getTime(), at), {
+    ...economy,
+    rates: rates as ResourceAmounts,
+  });
+  await tx.query('update kingdoms set tribute_rates = $2::jsonb where id = $1', [
     kingdom.id,
-    settled,
-    Math.max(kingdom.resources_updated_at.getTime(), at),
-    economy,
-  );
+    JSON.stringify(tribute),
+  ]);
+  if (cascade && meta?.overlord_kingdom_id) {
+    const overlord = await lockKingdom(tx, meta.overlord_kingdom_id);
+    if (overlord) await refreshEconomy(tx, overlord, at, false);
+  }
 }
 
 /** Adds units to the kingdom's stationed army in a region (creating it if needed). */
@@ -207,6 +260,14 @@ export async function startTraining(db: Db, input: TrainInput): Promise<void> {
       populationHeadroom: headroom,
     });
     if (!plan.ok) throw new ApiError(409, plan.error);
+    const [fury] = await tx.query<{ fury_until: Date | null }>(
+      'select fury_until from kingdoms where id = $1',
+      [kingdom.id],
+    );
+    const seconds =
+      fury?.fury_until && fury.fury_until.getTime() > input.now
+        ? Math.max(1, Math.ceil((plan.seconds * 100) / (100 + VASSALAGE.furyBonusPct)))
+        : plan.seconds;
 
     const [{ n } = { n: 0 }] = await tx.query<{ n: number }>(
       `select count(*)::int as n from training_queue
@@ -236,7 +297,7 @@ export async function startTraining(db: Db, input: TrainInput): Promise<void> {
     await tx.query(
       `insert into training_queue (kingdom_id, building_type, unit_type, count, status, position, cost_paid, duration_seconds)
        values ($1, $2, $3, $4, 'queued', $5, $6::jsonb, $7)`,
-      [kingdom.id, plan.building, plan.unit, plan.count, n + 1, JSON.stringify(plan.cost), plan.seconds],
+      [kingdom.id, plan.building, plan.unit, plan.count, n + 1, JSON.stringify(plan.cost), seconds],
     );
     await promoteTraining(tx, kingdom, plan.building, input.now);
   });
@@ -326,6 +387,7 @@ export interface MarchInput {
   readonly fromRegionId: string;
   readonly targetRegionId: string;
   readonly units: Record<string, number>;
+  readonly mode?: 'assault' | 'siege';
   readonly now: UtcMillis;
 }
 
@@ -353,6 +415,27 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       [input.targetRegionId, kingdom.season_id],
     );
     if (!target) throw new ApiError(404, 'not_found');
+    const mode = input.mode ?? 'assault';
+    const foreign = target.owner_kingdom_id !== null && target.owner_kingdom_id !== kingdom.id;
+    if (mode === 'siege' && !foreign) throw new ApiError(409, 'siege_not_foreign');
+    const myOverlord = (kingdom['overlord_kingdom_id'] as string | null) ?? null;
+    if (foreign && target.owner_kingdom_id === myOverlord) {
+      throw new ApiError(409, 'vassal_cannot_attack_overlord');
+    }
+    const [targetOwner] = foreign
+      ? await tx.query<{
+          capital_region_id: string | null;
+          overlord_kingdom_id: string | null;
+          protected_until: Date | null;
+        }>('select capital_region_id, overlord_kingdom_id, protected_until from kingdoms where id = $1', [
+          target.owner_kingdom_id,
+        ])
+      : [];
+    const targetIsCapital = !!targetOwner && targetOwner.capital_region_id === target.id;
+    if (targetIsCapital) {
+      if (targetOwner.overlord_kingdom_id) throw new ApiError(409, 'vassal_capital_locked');
+      if (unitTotal(units) < CAPITAL_SIEGE.minAttackers) throw new ApiError(409, 'army_too_small');
+    }
 
     const [stationed] = await tx.query<{ id: string; units: Record<string, number> }>(
       `select id, units from armies
@@ -382,8 +465,24 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
     );
     if (!route) throw new ApiError(409, 'no_route');
     const arrivesAt = marchArrival(input.now, route.hours, units);
+    if (targetIsCapital && (targetOwner?.protected_until?.getTime() ?? 0) > arrivesAt) {
+      throw new ApiError(409, 'capital_protected');
+    }
 
     const left = cleanUnits(remaining);
+    // An overlord must keep a garrison in the vassal's capital.
+    const [occupied] = await tx.query<{ id: string }>(
+      'select id from kingdoms where capital_region_id = $1 and overlord_kingdom_id = $2',
+      [input.fromRegionId, kingdom.id],
+    );
+    if (occupied && unitTotal(left) < CAPITAL_SIEGE.garrisonMin) {
+      throw new ApiError(409, 'vassal_garrison_required');
+    }
+    const [leaving] = await tx.query<{ id: string }>(
+      `select id from sieges where region_id = $1 and besieger_kingdom_id = $2 and status = 'active'`,
+      [input.fromRegionId, kingdom.id],
+    );
+    if (leaving && unitTotal(left) === 0) await endSiege(tx, leaving.id, 'lifted', input.now);
     if (unitTotal(left) === 0) await tx.query('delete from armies where id = $1', [stationed.id]);
     else
       await tx.query('update armies set units = $2::jsonb where id = $1', [
@@ -392,8 +491,8 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       ]);
 
     const [army] = await tx.query<{ id: string }>(
-      `insert into armies (season_id, kingdom_id, status, units, origin_region_id, target_region_id, path, departs_at, arrives_at)
-       values ($1, $2, 'marching', $3::jsonb, $4, $5, $6::jsonb, $7, $8) returning id`,
+      `insert into armies (season_id, kingdom_id, status, units, origin_region_id, target_region_id, path, departs_at, arrives_at, mode)
+       values ($1, $2, 'marching', $3::jsonb, $4, $5, $6::jsonb, $7, $8, $9) returning id`,
       [
         kingdom.season_id,
         kingdom.id,
@@ -403,6 +502,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
         JSON.stringify(route.path),
         iso(input.now),
         iso(arrivesAt),
+        mode,
       ],
     );
     if (!army) throw new Error('army insert returned nothing');
@@ -452,8 +552,9 @@ export async function armyArrive(
     target_region_id: string;
     target_name: string;
     owner_kingdom_id: string | null;
+    mode: 'assault' | 'siege';
   }>(
-    `select a.units, a.origin_region_id, a.target_region_id, r.name as target_name, r.owner_kingdom_id
+    `select a.units, a.origin_region_id, a.target_region_id, r.name as target_name, r.owner_kingdom_id, a.mode
      from armies a join regions r on r.id = a.target_region_id
      where a.id = $1 and a.kingdom_id = $2 and a.status = 'marching'`,
     [armyId, kingdomId],
@@ -461,7 +562,19 @@ export async function armyArrive(
   if (!army) return;
 
   if (army.owner_kingdom_id !== kingdomId) {
+    // The target may have changed hands or become a vassal's capital while the army marched.
+    if (army.mode === 'siege' && army.owner_kingdom_id) {
+      if (await startSiege(tx, kingdom, { id: armyId, ...army }, firesAt)) return;
+    }
     await resolveBattle(tx, kingdom, { id: armyId, ...army }, firesAt);
+    return;
+  }
+  const [siege] = await tx.query<{ id: string }>(
+    `select id from sieges where region_id = $1 and defender_kingdom_id = $2 and status = 'active'`,
+    [army.target_region_id, kingdomId],
+  );
+  if (siege) {
+    await relieveSiege(tx, kingdom, { id: armyId, ...army }, siege.id, firesAt);
     return;
   }
   await tx.query('delete from armies where id = $1', [armyId]);

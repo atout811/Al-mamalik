@@ -109,6 +109,11 @@ function demoWorld() {
       reserve: { spearman: 24, archer: 12, swordsman: 8 },
       rule: 'reserve_to_breach',
     },
+    vassalage: null,
+    furyUntil: null,
+    protectedUntil: null,
+    vassals: [],
+    sieges: [],
     training: [],
     incoming: [],
     battles: [

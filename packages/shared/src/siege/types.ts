@@ -37,7 +37,13 @@ export type Side = 'attacker' | 'defender';
 export type SquadRole = 'attack' | 'wall' | 'gate' | 'reserve';
 export type Phase = 'approach' | 'siege' | 'assault' | 'inside' | 'result';
 export type SiegeEnding =
-  'no_defenders' | 'defenders_wiped' | 'castle_taken' | 'attackers_wiped' | 'retreat' | 'time_up';
+  | 'no_defenders'
+  | 'defenders_wiped'
+  | 'castle_taken'
+  | 'attackers_wiped'
+  | 'retreat'
+  | 'time_up'
+  | 'surrender';
 
 export interface SquadInfo {
   readonly id: string;

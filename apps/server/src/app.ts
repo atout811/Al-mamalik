@@ -20,6 +20,8 @@ import { cancelTraining, marchArmy, startTraining } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { setGarrison } from './services/garrison.ts';
+import { assaultSiege } from './services/siege.ts';
+import { declareRebellion } from './services/vassal.ts';
 import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
@@ -287,10 +289,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       fromRegionId: body.fromRegionId,
       targetRegionId: body.targetRegionId,
       units: body.units,
+      mode: body.mode,
       now: now(),
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/sieges/:siegeId/assault', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await assaultSiege(deps.db, { userId: user.id, kingdomId, siegeId: param(req, 'siegeId'), now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
+  });
+
+  app.post('/kingdoms/:kingdomId/rebellion', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await declareRebellion(deps.db, { userId: user.id, kingdomId, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
   });
 
   return app;

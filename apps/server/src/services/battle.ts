@@ -1,9 +1,13 @@
 import {
   findRoute,
   marchArrival,
-  simulateBattle,
+  regionDefence,
+  simulateBattleV2,
   unitTotal,
   UNITS,
+  type DefenceGarrison,
+  type SimPiece,
+  type SiegeLog,
   type TerrainId,
   type UnitCounts,
   type UtcMillis,
@@ -11,8 +15,11 @@ import {
 import type { Queryable } from '../db.ts';
 import { addUnits, refreshEconomy } from './army.ts';
 import { lockKingdom } from './build.ts';
+import { loadGarrison } from './garrison.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
 import { enqueuePush } from './push.ts';
+import { endSiege } from './siege.ts';
+import { beginVassalage } from './vassal.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -26,7 +33,7 @@ export interface ArrivingArmy {
 }
 
 /** Sends survivors of a lost battle back to where they came from. Without a route they disband. */
-async function retreat(
+export async function retreat(
   tx: Queryable,
   kingdom: KingdomRow,
   units: UnitCounts,
@@ -79,17 +86,121 @@ async function retreat(
   await tx.query('update armies set scheduled_event_id = $2 where id = $1', [army.id, event?.id]);
 }
 
-const unitsText = (u: UnitCounts): string => {
+export const unitsText = (u: UnitCounts): string => {
   const parts = Object.entries(u)
     .filter(([, n]) => (n ?? 0) > 0)
     .map(([id, n]) => `${n} ${UNITS[id as keyof typeof UNITS].nameAr}`);
   return parts.length ? parts.join('، ') : 'لا أحد';
 };
 
+/** What stands in a region when it is attacked: fort pieces, garrison split and the troops in it. */
+export async function loadDefence(
+  tx: Queryable,
+  regionId: string,
+  terrain: TerrainId,
+  neutralGarrison: Record<string, number>,
+  defender: KingdomRow | undefined,
+): Promise<{ units: UnitCounts; layout: readonly SimPiece[]; garrison: DefenceGarrison }> {
+  if (!defender) {
+    const units = cleanUnits(neutralGarrison);
+    return { units, ...regionDefence({ fortLevel: 0, terrain, stationed: units }) };
+  }
+  const [row] = await tx.query<{ units: Record<string, number> }>(
+    `select units from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`,
+    [defender.id, regionId],
+  );
+  const units = cleanUnits(row?.units ?? {});
+  if (defender.capital_region_id === regionId) {
+    const pieces = await tx.query<SimPiece>(
+      'select kind, col, row, hp from fortifications where kingdom_id = $1 order by row, col',
+      [defender.id],
+    );
+    return { units, layout: pieces, garrison: await loadGarrison(tx, defender.id) };
+  }
+  const [fort] = await tx.query<{ level: number }>(
+    `select level from buildings where region_id = $1 and kingdom_id = $2 and type = 'fort'`,
+    [regionId, defender.id],
+  );
+  return { units, ...regionDefence({ fortLevel: fort?.level ?? 0, terrain, stationed: units }) };
+}
+
+/** Writes a battle row; the log is a v2 SiegeLog. */
+export async function storeBattle(
+  tx: Queryable,
+  row: {
+    seasonId: string;
+    regionId: string;
+    attackerId: string;
+    defenderId: string | null;
+    result: 'attacker_won' | 'defender_won';
+    captured: boolean;
+    seed: string;
+    log: SiegeLog;
+    at: UtcMillis;
+  },
+): Promise<void> {
+  await tx.query(
+    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
+    [
+      row.seasonId,
+      row.regionId,
+      row.attackerId,
+      row.defenderId,
+      row.result,
+      row.captured,
+      row.seed,
+      JSON.stringify(row.log),
+      iso(row.at),
+    ],
+  );
+}
+
 /**
- * A marching army reached a neutral or foreign region: run the simulator once, store the report, apply
- * casualties, and hand the region over on a win. The defence is whatever the owner has stationed there
- * (or the bandit garrison); an empty region falls without a fight.
+ * A region fell (battle won or the defender surrendered). An ordinary region changes hands with its
+ * buildings. A capital stays with its owner, who becomes the attacker's vassal (GDD § التبعية).
+ */
+export async function takeRegion(
+  tx: Queryable,
+  attacker: KingdomRow,
+  defender: KingdomRow | undefined,
+  regionId: string,
+  at: UtcMillis,
+): Promise<'captured' | 'vassalised'> {
+  if (defender && defender.capital_region_id === regionId) {
+    await beginVassalage(tx, attacker, defender, at);
+    return 'vassalised';
+  }
+  await tx.query('update regions set owner_kingdom_id = $2, neutral_garrison = $3::jsonb where id = $1', [
+    regionId,
+    attacker.id,
+    '{}',
+  ]);
+  if (defender) {
+    await tx.query('update buildings set kingdom_id = $2 where region_id = $1 and kingdom_id = $3', [
+      regionId,
+      attacker.id,
+      defender.id,
+    ]);
+    await tx.query(
+      `update scheduled_events set status = 'cancelled' where status = 'pending' and id in (
+         select scheduled_event_id from build_queue
+         where region_id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress'))`,
+      [regionId, defender.id],
+    );
+    await tx.query(
+      `update build_queue set status = 'cancelled', position = null
+       where region_id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress')`,
+      [regionId, defender.id],
+    );
+  }
+  return 'captured';
+}
+
+/**
+ * A marching army reached a neutral or foreign region: run sim v2 once against the defender's real
+ * layout, garrison and rule (a preset from fort level + terrain for regions), store the v2 log, apply
+ * casualties, and hand the region over on a win. A fallen capital makes its owner a vassal.
  */
 export async function resolveBattle(
   tx: Queryable,
@@ -106,27 +217,33 @@ export async function resolveBattle(
   const defenderId = army.owner_kingdom_id;
   const defender = defenderId ? await lockKingdom(tx, defenderId) : undefined;
 
-  let defenderUnits: UnitCounts;
-  if (defender) {
-    const [row] = await tx.query<{ units: Record<string, number> }>(
-      `select units from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`,
-      [defender.id, regionId],
-    );
-    defenderUnits = cleanUnits(row?.units ?? {});
-  } else defenderUnits = cleanUnits(region.neutral_garrison);
+  // A vassal's capital cannot be attacked, and a freshly fallen one is protected: the army turns back.
+  if (defender && defender.capital_region_id === regionId) {
+    const until = defender.protected_until?.getTime() ?? 0;
+    if (defender.overlord_kingdom_id || until > at) {
+      await tx.query('delete from armies where id = $1', [army.id]);
+      await retreat(tx, attacker, cleanUnits(army.units), regionId, army.origin_region_id, at);
+      await enqueuePush(tx, attacker.player_id, {
+        title: 'رجع الجيش',
+        body: `عاصمة ${defender.name} محمية دلوقتي، فرجع جيشك من غير قتال`,
+        url: '/',
+      });
+      return;
+    }
+  }
 
-  const attackerUnits = cleanUnits(army.units);
-  const { result, log } = simulateBattle(
-    attackerUnits,
+  const def = await loadDefence(tx, regionId, region.terrain, region.neutral_garrison, defender);
+  const seed = `battle:${army.id}`;
+  const { result, log } = simulateBattleV2(
+    cleanUnits(army.units),
     {},
-    defenderUnits,
+    def.layout,
+    def.garrison,
     { terrain: region.terrain },
-    `battle:${army.id}`,
+    seed,
   );
   const won = result === 'attacker_won';
-  // ⚠ M1: a capital cannot be taken (that needs sieges). Its garrison can still be wiped out.
-  const isCapital = defender?.capital_region_id === regionId;
-  const captured = won && !isCapital;
+  const isCapital = !!defender && defender.capital_region_id === regionId;
 
   await tx.query('delete from armies where id = $1', [army.id]);
 
@@ -149,69 +266,55 @@ export async function resolveBattle(
     ]);
   }
 
+  let fate: 'captured' | 'vassalised' | null = null;
   if (won) {
     await addUnits(tx, attacker.season_id, attacker.id, regionId, log.attackerAfter);
-    if (captured) {
-      await tx.query('update regions set owner_kingdom_id = $2, neutral_garrison = $3::jsonb where id = $1', [
-        regionId,
-        attacker.id,
-        '{}',
-      ]);
-      if (defender) {
-        await tx.query('update buildings set kingdom_id = $2 where region_id = $1 and kingdom_id = $3', [
-          regionId,
-          attacker.id,
-          defender.id,
-        ]);
-        await tx.query(
-          `update scheduled_events set status = 'cancelled' where status = 'pending' and id in (
-             select scheduled_event_id from build_queue
-             where region_id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress'))`,
-          [regionId, defender.id],
-        );
-        await tx.query(
-          `update build_queue set status = 'cancelled', position = null
-           where region_id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress')`,
-          [regionId, defender.id],
-        );
-      }
-    }
+    fate = await takeRegion(tx, attacker, defender, regionId, at);
   } else {
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at);
   }
 
-  await tx.query(
-    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
-    [
-      attacker.season_id,
-      regionId,
-      attacker.id,
-      defender?.id ?? null,
-      result,
-      captured,
-      `battle:${army.id}`,
-      JSON.stringify(log),
-      iso(at),
-    ],
+  // A siege on this region ends when it falls, or when its own besieger stormed it.
+  const sieges = await tx.query<{ id: string; besieger_kingdom_id: string }>(
+    `select id, besieger_kingdom_id from sieges where region_id = $1 and status = 'active'`,
+    [regionId],
   );
+  for (const s of sieges) {
+    if (s.besieger_kingdom_id === attacker.id) await endSiege(tx, s.id, 'assaulted', at);
+    else if (won) await endSiege(tx, s.id, 'broken', at);
+  }
+
+  await storeBattle(tx, {
+    seasonId: attacker.season_id,
+    regionId,
+    attackerId: attacker.id,
+    defenderId: defender?.id ?? null,
+    result,
+    captured: won,
+    seed,
+    log,
+    at,
+  });
 
   await refreshEconomy(tx, attacker, at);
   if (defender) await refreshEconomy(tx, defender, at);
 
   const lost = (before: UnitCounts, after: UnitCounts) => unitTotal(before) - unitTotal(after);
+  const what = fate === 'vassalised' ? `سقطت عاصمة ${defender?.name ?? ''}` : `احتلّ جيشك ${army.target_name}`;
   await enqueuePush(tx, attacker.player_id, {
     title: won ? 'نصر!' : 'هزيمة',
     body: won
-      ? `${captured ? 'احتلّ جيشك' : 'انتصر جيشك في'} ${army.target_name} (خسرت ${lost(log.attackerBefore, log.attackerAfter)}؛ الباقي ${unitsText(log.attackerAfter)})`
+      ? `${fate ? what : `انتصر جيشك في ${army.target_name}`} (خسرت ${lost(log.attackerBefore, log.attackerAfter)}؛ الباقي ${unitsText(log.attackerAfter)})${fate === 'vassalised' ? '، وبقى تابع ليك' : ''}`
       : `خسر جيشك المعركة في ${army.target_name}${unitTotal(log.attackerAfter) > 0 ? ' وانسحب الباقي' : ' وانمسح'}`,
     url: '/',
   });
   if (defender) {
     await enqueuePush(tx, defender.player_id, {
-      title: won ? 'خسارة إقليم' : 'صدّيت الهجوم',
+      title: won ? (isCapital ? 'سقطت عاصمتك' : 'خسارة إقليم') : 'صدّيت الهجوم',
       body: won
-        ? `${captured ? 'سقط' : 'هُزمت حاميتك في'} ${army.target_name} أمام ${attacker.name}`
+        ? isCapital
+          ? `سقطت عاصمتك أمام ${attacker.name}، وبقيت تابع ليه (20% من إنتاجك). تقدر تعلن الثورة`
+          : `سقط ${army.target_name} أمام ${attacker.name}`
         : `${army.target_name} صمدت أمام هجوم ${attacker.name} (خسرت ${lost(log.defenderBefore, log.defenderAfter)})`,
       url: '/',
     });
