@@ -34,6 +34,8 @@ export interface KingdomView {
     targetRegionId: string | null;
     departsAt: number | null;
     arrivesAt: number | null;
+    /** Region ids walked, while marching. */
+    path: string[] | null;
   }[];
   training: {
     id: string;
@@ -180,8 +182,9 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     target_region_id: string | null;
     departs_at: Date | null;
     arrives_at: Date | null;
+    path: string[] | null;
   }>(
-    `select id, status, region_id, units, target_region_id, departs_at, arrives_at
+    `select id, status, region_id, units, target_region_id, departs_at, arrives_at, path
      from armies where kingdom_id = $1 order by status, arrives_at, id`,
     [kingdomId],
   );
@@ -293,6 +296,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       targetRegionId: a.target_region_id,
       departsAt: a.departs_at?.getTime() ?? null,
       arrivesAt: a.arrives_at?.getTime() ?? null,
+      path: a.status === 'marching' && Array.isArray(a.path) ? a.path : null,
     })),
     training: trainRows.map((t) => ({
       id: t.id,

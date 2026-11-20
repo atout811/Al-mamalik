@@ -21,6 +21,8 @@ export interface March {
   path: readonly string[];
   departsAt: number;
   arrivesAt: number;
+  /** Size of the column, when known (my own armies). */
+  troops?: number;
 }
 
 /** Interpolation for the painted marker on an already published route. */

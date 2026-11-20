@@ -26,6 +26,8 @@ export abstract class AtlasScene extends Phaser.Scene {
   private lastMove = 0;
   private dragged = false;
   private pointers = new Map<number, Pointer>();
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  private holdId: number | null = null;
 
   constructor(
     private host: HTMLDivElement,
@@ -46,6 +48,16 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected abstract tap(x: number, y: number): void;
   protected zoomed(): void {}
   protected animate(_time: number): void {}
+  /** Long-press hooks: return true from holdBegin to take over the finger (no panning) until it lifts. */
+  protected holdBegin(_x: number, _y: number): boolean {
+    return false;
+  }
+  protected holdMove(_x: number, _y: number): void {}
+  protected holdEnd(_x: number, _y: number, _cancelled: boolean): void {}
+  private clearHold() {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+  }
 
   create() {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -79,7 +91,20 @@ export abstract class AtlasScene extends Phaser.Scene {
         this.dragged = this.pointers.size > 0;
         const p = local(e);
         this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y });
-        host.setPointerCapture(e.pointerId);
+        this.clearHold();
+        if (this.pointers.size === 1) {
+          const id = e.pointerId;
+          this.holdTimer = setTimeout(() => {
+            const q = this.pointers.get(id);
+            if (!q || this.dragged || this.pointers.size !== 1) return;
+            if (this.holdBegin(this.worldX(q.x), this.worldY(q.y))) this.holdId = id;
+          }, 420);
+        }
+        try {
+          host.setPointerCapture(e.pointerId);
+        } catch {
+          // Synthetic or already-released pointers cannot be captured; panning still works without it.
+        }
       },
       options,
     );
@@ -89,6 +114,13 @@ export abstract class AtlasScene extends Phaser.Scene {
         const p = this.pointers.get(e.pointerId);
         if (!p) return;
         const q = local(e);
+        if (this.holdId === e.pointerId) {
+          p.x = q.x;
+          p.y = q.y;
+          this.holdMove(this.worldX(q.x), this.worldY(q.y));
+          return;
+        }
+        if (this.holdTimer && Math.hypot(q.x - p.startX, q.y - p.startY) >= 7) this.clearHold();
         const dx = q.x - p.x;
         const dy = q.y - p.y;
         if (this.pointers.size > 1) {
@@ -120,6 +152,16 @@ export abstract class AtlasScene extends Phaser.Scene {
       options,
     );
     const end = (e: PointerEvent) => {
+      this.clearHold();
+      if (this.holdId === e.pointerId) {
+        const q = this.pointers.get(e.pointerId);
+        const at = q ? local(e) : null;
+        this.pointers.delete(e.pointerId);
+        this.holdId = null;
+        this.vx = this.vy = 0;
+        if (at) this.holdEnd(this.worldX(at.x), this.worldY(at.y), e.type !== 'pointerup');
+        return;
+      }
       if (!this.pointers.delete(e.pointerId)) return;
       if (this.pointers.size || this.reduced || e.type !== 'pointerup' || e.timeStamp - this.lastMove > 85) {
         this.vx = this.vy = 0;
@@ -128,6 +170,7 @@ export abstract class AtlasScene extends Phaser.Scene {
       const p = local(e);
       this.tap(this.worldX(p.x), this.worldY(p.y));
     };
+    host.addEventListener('contextmenu', (e) => e.preventDefault(), options);
     host.addEventListener('pointerup', end, options);
     host.addEventListener('pointercancel', end, options);
     host.addEventListener('lostpointercapture', end, options);

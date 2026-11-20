@@ -10,6 +10,7 @@ import type {
   KingdomResources,
   UnitCounts,
   TerrainId,
+  ScoreRow,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -99,6 +100,8 @@ export interface KingdomView {
     targetRegionId: string | null;
     departsAt: number | null;
     arrivesAt: number | null;
+    /** Region ids walked, while marching. */
+    path: string[] | null;
   }[];
   training: {
     id: string;
@@ -164,6 +167,7 @@ export interface MapRegion {
   ownerKingdomId: string | null;
   ownerName: string | null;
   isCapital: boolean;
+  hasIron: boolean;
   banditTroops: number;
 }
 
@@ -172,6 +176,8 @@ export interface MapView {
   myKingdomId: string;
   regions: MapRegion[];
   edges: { a: string; b: string; crossesRiver: boolean }[];
+  scores: ScoreRow[];
+  season: { startsAt: number; endsAt: number };
 }
 
 export interface JournalEntry {

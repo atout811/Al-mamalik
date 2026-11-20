@@ -36,14 +36,14 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 
 ## Milestone 3
 
-**In progress (step 1 done).** Plan: `docs/m3-plan.md` (capital + outposts, living map, drag to march/defend, region
+**In progress (steps 1–2 done).** Plan: `docs/m3-plan.md` (capital + outposts, living map, drag to march/defend, region
 fields, attack styles, standing orders, feedback). Answer its open decisions first. One fresh session per step,
 branches `m3/0N-…`. Playtest with the group after step 2.
 
 | Step                                          | Status                           | Branch                |
 | --------------------------------------------- | -------------------------------- | --------------------- |
 | 1. Live sim v2 + capital siege                | done (see docs/m3-step1-demo.md) | `m3/01-live-siege`    |
-| 2. Living map + drag to march + region card   | not started                      | `m3/02-living-map`    |
+| 2. Living map + drag to march + region card   | done (see docs/m3-step2-demo.md) | `m3/02-living-map`    |
 | 3. Drag to defend + draw the attack + preview | not started                      | `m3/03-plans`         |
 | 4. Region fields                              | not started                      | `m3/04-region-fields` |
 | 5. Attack types, formations, standing orders  | not started                      | `m3/05-orders`        |

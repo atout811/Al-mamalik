@@ -16,6 +16,28 @@ import {
   type Point,
 } from './mapStyle.ts';
 import { atlasBackdrop, herald, paintWorld, WORLD } from './worldArt.ts';
+import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
+import { isRareRegion, type ResourceId } from '@mamalik/shared';
+
+const RESOURCE_GLYPH: Record<ResourceId, string> = {
+  food: '🌾',
+  wood: '🪵',
+  stone: '🪨',
+  iron: '⚙',
+  gold: '🪙',
+  horses: '🐎',
+};
+const GREEN = 0x4f8a3c;
+
+/** What the screen gives the map: the live layer and the drag-to-march hooks. */
+export interface MapOps {
+  live: LiveLayer;
+  /** Can an army be picked up in this region? */
+  canPick: (regionId: string) => boolean;
+  route: (from: string, to: string) => RoutePreview | null;
+  onDrag: (drag: { from: string; to: string | null; preview: RoutePreview | null } | null) => void;
+  onDrop: (from: string, to: string) => void;
+}
 
 interface Label {
   id: string;
@@ -52,6 +74,18 @@ class MapScene extends AtlasScene {
   private selected: string | null = null;
   private lastZoom = 0;
   private tides!: Phaser.GameObjects.Image;
+  private liveObjects: Phaser.GameObjects.GameObject[] = [];
+  private liveText: { text: Phaser.GameObjects.Text; size: number }[] = [];
+  private liveImages: { image: Phaser.GameObjects.Image; scale: number }[] = [];
+  private glows: Phaser.GameObjects.Ellipse[] = [];
+  private fires: Phaser.GameObjects.Arc[] = [];
+  private warnings: Phaser.GameObjects.Text[] = [];
+  private dragLayer!: Phaser.GameObjects.Graphics;
+  private dragLabel!: Phaser.GameObjects.Text;
+  private dragFrom: string | null = null;
+  private dragTo: string | null = null;
+  private dragFinger: [number, number] = [0, 0];
+  private dragRoute: RoutePreview | null = null;
 
   constructor(
     host: HTMLDivElement,
@@ -59,6 +93,7 @@ class MapScene extends AtlasScene {
     atlas: AtlasMap,
     private clockOffset: number,
     private onSelect: (id: string | null) => void,
+    private ops: () => MapOps,
   ) {
     super(host, dpr, WORLD, WORLD, 1015, 1040);
     this.atlas = atlas;
@@ -94,6 +129,8 @@ class MapScene extends AtlasScene {
     });
     this.tides = this.add.image(WORLD / 2, WORLD / 2, 'atlas-tides').setDepth(1.1);
     this.select = this.add.graphics().setDepth(2);
+    this.dragLayer = this.add.graphics().setDepth(8);
+    this.dragLabel = textOnMap(this, 0, 0, '', 16).setDepth(9).setVisible(false);
     const markers = paintTexture(
       this,
       'atlas-markers',
@@ -177,7 +214,10 @@ class MapScene extends AtlasScene {
 
   refresh(atlas: AtlasMap, offset: number) {
     this.clockOffset = offset;
-    if (atlas === this.atlas) return;
+    if (atlas === this.atlas) {
+      if (this.ready) this.drawLive();
+      return;
+    }
     this.atlas = atlas;
     this.geo = buildGeometry(atlas.regions, WORLD);
     if (this.ready) this.draw();
@@ -298,6 +338,7 @@ class MapScene extends AtlasScene {
       this.objects.push(marchIcon, eta);
     }
     this.drawSelection();
+    this.drawLive();
     this.updateLabels();
     this.animate(0);
   }
@@ -313,6 +354,9 @@ class MapScene extends AtlasScene {
       marker.setScale(scale * Math.max(0.55, Math.min(1.15, 0.55 / this.zoom)));
     }
     for (const marker of this.smallMarkers) marker.setVisible(this.zoom >= 0.34);
+    const fit = Math.max(0.55, Math.min(1.15, 0.55 / this.zoom));
+    for (const { image, scale } of this.liveImages) image.setScale(scale * fit);
+    for (const { text, size } of this.liveText) text.setScale(size / (18 * this.zoom));
     for (const label of this.labels) {
       const selected = label.id === this.selected;
       const size = label.priority >= 3 || selected ? 13.5 : 12.5;
@@ -341,6 +385,172 @@ class MapScene extends AtlasScene {
     }
   }
 
+  private regionIndex(id: string) {
+    return this.atlas.regions.findIndex((region) => region.id === id);
+  }
+
+  private hasIron = new Map<string, boolean>();
+  setIron(map: Map<string, boolean>) {
+    this.hasIron = map;
+  }
+
+  /** The layer that changes with game state: garrisons, forts, sieges, fights, supply lines, rare glow. */
+  private drawLive() {
+    for (const o of this.liveObjects) o.destroy();
+    this.liveObjects = [];
+    this.liveText = [];
+    this.liveImages = [];
+    this.glows = [];
+    this.fires = [];
+    this.warnings = [];
+    const { live } = this.ops();
+    const mine = this.atlas.myKingdomId;
+    const keep = <T extends Phaser.GameObjects.GameObject>(o: T): T => {
+      this.liveObjects.push(o);
+      return o;
+    };
+    const text = (x: number, y: number, value: string, size: number, depth: number, colour?: number) => {
+      const t = keep(textOnMap(this, x, y, value, 18, colour)).setDepth(depth);
+      this.liveText.push({ text: t, size });
+      return t;
+    };
+    const image = (key: string, x: number, y: number, size: number, depth: number) => {
+      const im = keep(this.add.image(x, y, key))
+        .setDisplaySize(size, size)
+        .setDepth(depth);
+      this.liveImages.push({ image: im, scale: im.scaleX });
+      return im;
+    };
+
+    // Supply lines: green while a region is joined to the capital through my land, red when cut.
+    const lines = keep(this.add.graphics().setDepth(2.5));
+    for (const { a, b } of this.atlas.edges) {
+      const ia = this.regionIndex(a);
+      const ib = this.regionIndex(b);
+      const ra = this.atlas.regions[ia]?.detail;
+      const rb = this.atlas.regions[ib]?.detail;
+      const ca = this.geo.centres[ia];
+      const cb = this.geo.centres[ib];
+      if (!ra || !rb || !ca || !cb) continue;
+      if (ra.ownerKingdomId !== mine || rb.ownerKingdomId !== mine) continue;
+      const ok = live.supplied.has(a) && live.supplied.has(b);
+      lines.lineStyle(7, p.ink, 0.5).lineBetween(ca[0], ca[1], cb[0], cb[1]);
+      lines.lineStyle(3.4, ok ? GREEN : p.rust, 1).lineBetween(ca[0], ca[1], cb[0], cb[1]);
+    }
+
+    this.atlas.regions.forEach((region, i) => {
+      const centre = this.geo.centres[i];
+      const d = region.detail;
+      if (!centre || !d || region.fog.kind === 'unseen') return;
+      const [x, y] = centre;
+      const ownedByMe = d.ownerKingdomId === mine;
+      const land = { terrain: d.terrain, hasIron: this.hasIron.get(region.id) ?? false };
+      if (isRareRegion(land) && !d.isCapital) {
+        this.glows.push(keep(this.add.ellipse(x, y + 2, 76, 52, p.sun, 0.35)).setDepth(3.4));
+      }
+      const resource = d.isCapital ? null : producedResource(land);
+      if (resource) text(x + 21, y - 18, RESOURCE_GLYPH[resource], 17, 5);
+      if (d.ownerKingdomId && !d.isCapital) image('castle', x, y - 4, 26, 4).setOrigin(0.5, 0.7);
+      if (ownedByMe) {
+        const troops = live.garrison.get(region.id) ?? 0;
+        text(x, y + 26, `⚔ ${troops}`, 13, 6, troops > 0 ? p.cream : p.sun);
+      }
+      if (live.sieged.has(region.id)) {
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + 0.6;
+          const tx = x + Math.cos(a) * 30;
+          const ty = y + Math.sin(a) * 20;
+          image('tent', tx, ty, 24, 5).setOrigin(0.5, 0.72);
+          this.fires.push(keep(this.add.circle(tx + 9, ty + 4, 3.4, 0xff8a2a, 1)).setDepth(6));
+        }
+      }
+      const fight = live.battles.get(d.name);
+      if (fight) text(x - 24, y - 18, '⚔', 18, 7, fight === 'won' ? 0x9fd67a : 0xff8a7a);
+      for (const inc of live.incoming) {
+        if (inc.targetRegionId === region.id) this.warnings.push(text(x + 24, y + 2, '⚠', 20, 8, 0xff6a4a));
+      }
+    });
+  }
+
+  protected override holdBegin(x: number, y: number) {
+    const i = this.geo.regionAt(x, y);
+    const id = i === null ? null : (this.atlas.regions[i]?.id ?? null);
+    if (!id || !this.ops().canPick(id)) return false;
+    this.dragFrom = id;
+    this.dragTo = null;
+    this.dragRoute = null;
+    this.dragFinger = [x, y];
+    this.ops().onDrag({ from: id, to: null, preview: null });
+    this.drawDrag();
+    return true;
+  }
+
+  protected override holdMove(x: number, y: number) {
+    if (!this.dragFrom) return;
+    this.dragFinger = [x, y];
+    const i = this.geo.regionAt(x, y);
+    const id = i === null ? null : (this.atlas.regions[i]?.id ?? null);
+    const to = id && id !== this.dragFrom ? id : null;
+    if (to !== this.dragTo) {
+      this.dragTo = to;
+      this.dragRoute = to ? this.ops().route(this.dragFrom, to) : null;
+      this.ops().onDrag({ from: this.dragFrom, to, preview: this.dragRoute });
+    }
+    this.drawDrag();
+  }
+
+  protected override holdEnd(_x: number, _y: number, cancelled: boolean) {
+    const from = this.dragFrom;
+    const to = this.dragTo;
+    const route = this.dragRoute;
+    this.dragFrom = this.dragTo = null;
+    this.dragRoute = null;
+    this.dragLayer.clear();
+    this.dragLabel.setVisible(false);
+    if (!from || cancelled || !to || !route) this.ops().onDrag(null);
+    else this.ops().onDrop(from, to);
+  }
+
+  /** Lights the road while dragging: the whole route glows, with the travel time at the target. */
+  private drawDrag() {
+    const g = this.dragLayer.clear();
+    if (!this.dragFrom) return;
+    const start = this.geo.centres[this.regionIndex(this.dragFrom)];
+    if (!start) return;
+    const ring = (id: string, colour: number) => {
+      const poly = this.geo.cells[this.regionIndex(id)];
+      const c = this.geo.centres[this.regionIndex(id)];
+      if (!poly || !c) return;
+      const rim = inset(poly, c, 0.94).map(([x, y]) => new Phaser.Math.Vector2(x, y));
+      g.fillStyle(colour, 0.18).fillPoints(rim, true, true);
+      g.lineStyle(4, colour, 1).strokePoints(rim, true, true);
+    };
+    ring(this.dragFrom, p.sun);
+    const route = this.dragRoute;
+    if (!route) {
+      g.lineStyle(3, p.sun, 0.9).lineBetween(start[0], start[1], this.dragFinger[0], this.dragFinger[1]);
+      this.dragLabel.setVisible(false);
+      return;
+    }
+    const pts = route.path.map((id) => this.geo.centres[this.regionIndex(id)]).filter((c): c is Point => !!c);
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1] as Point;
+      const b = pts[k] as Point;
+      g.lineStyle(11, p.ink, 0.75).lineBetween(a[0], a[1], b[0], b[1]);
+      g.lineStyle(6, p.sun, 1).lineBetween(a[0], a[1], b[0], b[1]);
+    }
+    const last = route.stops[route.stops.length - 1];
+    if (last) ring(last.id, last.hostile ? p.rust : GREEN);
+    const end = pts[pts.length - 1];
+    if (end) {
+      this.dragLabel
+        .setText(formatDuration(route.travelMs))
+        .setPosition(end[0], end[1] - 26 / this.zoom)
+        .setScale(13 / (16 * this.zoom))
+        .setVisible(true);
+    }
+  }
+
   private drawSelection() {
     this.select.clear();
     const i = this.atlas.regions.findIndex((region) => region.id === this.selected);
@@ -357,6 +567,13 @@ class MapScene extends AtlasScene {
     this.tides
       .setAlpha(this.reduced ? 0.18 : 0.18 + (0.5 + 0.5 * Math.sin(time / 1400)) * 0.35)
       .setRotation(this.reduced ? 0 : Math.sin(time / 3800) * 0.024);
+    const beat = this.reduced ? 0 : time;
+    for (const [i, glow] of this.glows.entries()) glow.setAlpha(0.28 + 0.2 * Math.sin(beat / 700 + i));
+    for (const [i, fire] of this.fires.entries()) {
+      fire.setAlpha(0.65 + 0.35 * Math.sin(beat / 130 + i * 2.1));
+      fire.setScale(0.85 + 0.3 * Math.sin(beat / 170 + i));
+    }
+    for (const [i, w] of this.warnings.entries()) w.setAlpha(0.55 + 0.45 * Math.sin(beat / 220 + i));
     if (!this.columns.length) return;
     const now = Date.now() + this.clockOffset;
     for (const col of this.columns) {
@@ -381,7 +598,9 @@ class MapScene extends AtlasScene {
       col.icon.setPosition(x, y + lift / this.zoom).setScale(35 / (128 * this.zoom));
       col.eta.setPosition(x, y + 16 / this.zoom).setScale(11 / (16 * this.zoom));
       if (now >= col.nextLabel) {
-        col.eta.setText(formatDuration(march.arrivesAt - now));
+        col.eta.setText(
+          `${march.troops ? march.troops + ' · ' : ''}${formatDuration(march.arrivesAt - now)}`,
+        );
         col.nextLabel = now + 1000;
       }
     }
@@ -399,7 +618,11 @@ export function WorldMap({
   onSelect,
   clockOffset,
   handle,
+  ops,
+  iron,
 }: {
+  ops: MapOps;
+  iron: Map<string, boolean>;
   atlas: AtlasMap;
   selectedId: string | null;
   clockOffset: number;
@@ -409,6 +632,8 @@ export function WorldMap({
   const scene = useRef<MapScene>(null);
   const select = useRef(onSelect);
   select.current = onSelect;
+  const opsRef = useRef(ops);
+  opsRef.current = ops;
   useEffect(() => {
     handle.current = {
       zoomBy: (f) => {
@@ -421,8 +646,9 @@ export function WorldMap({
     };
   }, [handle]);
   useEffect(() => {
+    scene.current?.setIron(iron);
     scene.current?.refresh(atlas, clockOffset);
-  }, [atlas, clockOffset]);
+  }, [atlas, clockOffset, iron, ops.live]);
   useEffect(() => {
     scene.current?.setSelected(selectedId);
   }, [selectedId]);
@@ -431,7 +657,15 @@ export function WorldMap({
       sceneRef={scene}
       label="أطلس الأقاليم والممالك"
       makeScene={(host, dpr) => {
-        const instance = new MapScene(host, dpr, atlas, clockOffset, (id) => select.current(id));
+        const instance = new MapScene(
+          host,
+          dpr,
+          atlas,
+          clockOffset,
+          (id) => select.current(id),
+          () => opsRef.current,
+        );
+        instance.setIron(iron);
         instance.setSelected(selectedId);
         return instance;
       }}

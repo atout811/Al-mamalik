@@ -1,41 +1,58 @@
-import { useEffect, useRef, useState } from 'react';
-import { TERRAINS } from '@mamalik/shared';
-import { api } from '../api.ts';
-import { errorMessage, formatGameTime } from '../format.ts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { unitTotal } from '@mamalik/shared';
+import { api, type MapView } from '../api.ts';
+import { errorMessage, formatDuration } from '../format.ts';
+import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
 import { mapPreview } from '../map/mapPreview.ts';
-import { prepareAtlas, type AtlasMap } from '../map/mapStyle.ts';
-import { WorldMap, type WorldMapHandle } from '../map/WorldMap.tsx';
+import { prepareAtlas, type MapVisualFeed } from '../map/mapStyle.ts';
+import { WorldMap, type MapOps, type WorldMapHandle } from '../map/WorldMap.tsx';
+import type { KingdomState } from '../useKingdom.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
 import { SceneTitle, SceneTools } from '../ui/SceneTools.tsx';
 import { Loading } from '../ui/Shell.tsx';
 import { visualDemo } from '../ui/visualDemo.ts';
+import { Command } from './Command.tsx';
+import { MarchSheet } from './MarchSheet.tsx';
+import { RegionCard } from './RegionCard.tsx';
+import { ScoreBar } from './ScoreBar.tsx';
 
 interface MapData {
-  atlas: AtlasMap;
+  map: MapView;
   clockOffset: number;
   seasonId: string;
 }
 
-export function WorldMapScreen({ seasonId }: { seasonId: string }) {
+export function WorldMapScreen({
+  seasonId,
+  state,
+  onOpenCapital,
+}: {
+  seasonId: string;
+  state: KingdomState;
+  onOpenCapital: () => void;
+}) {
+  const { kingdom, now } = state;
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ from: string; to: string | null; preview: RoutePreview | null } | null>(
+    null,
+  );
+  const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
+  const [command, setCommand] = useState(false);
   const handle = useRef<WorldMapHandle | null>(null);
 
+  // Reload owners when something changed hands (a region count or a new fight report).
+  const changeKey = `${kingdom?.regions.length ?? 0}:${kingdom?.battles.length ?? 0}:${kingdom?.vassals.length ?? 0}`;
   useEffect(() => {
     let active = true;
-    setError(null);
-    setSelectedId(null);
     api
       .map(seasonId)
       .then(({ map, serverNow }) => {
         if (!active) return;
-        setData({
-          atlas: prepareAtlas(visualDemo ? mapPreview(map, serverNow) : map),
-          clockOffset: serverNow - Date.now(),
-          seasonId,
-        });
+        setError(null);
+        setData({ map, clockOffset: serverNow - Date.now(), seasonId });
       })
       .catch((err: unknown) => {
         if (active) setError(errorMessage(err));
@@ -43,12 +60,43 @@ export function WorldMapScreen({ seasonId }: { seasonId: string }) {
     return () => {
       active = false;
     };
-  }, [seasonId]);
+  }, [seasonId, changeKey]);
 
-  if (error) return <p className="panel error">{error}</p>;
-  if (data?.seasonId !== seasonId) return <Loading text="بنفرد الخريطة…" />;
+  const map = data?.map;
+  const live = useMemo(() => (map ? buildLive(kingdom, map, Date.now()) : null), [kingdom, map]);
+  const atlas = useMemo(() => {
+    if (!map || !live) return null;
+    const feed: MapVisualFeed = visualDemo ? mapPreview(map, Date.now()) : map;
+    const marches = visualDemo
+      ? (feed.marches ?? [])
+      : live.marches.map((m) => ({ ...m, ownerKingdomId: map.myKingdomId }));
+    return prepareAtlas({ ...feed, marches });
+  }, [map, live]);
+  const iron = useMemo(() => new Map((map?.regions ?? []).map((r) => [r.id, r.hasIron])), [map]);
 
-  const { atlas, clockOffset } = data;
+  const stationedAt = (id: string) =>
+    kingdom?.armies.find((a) => a.status === 'stationed' && a.regionId === id) ?? null;
+  const ops: MapOps | null = useMemo(() => {
+    if (!map || !live) return null;
+    return {
+      live,
+      canPick: (id) => !!stationedAt(id) && unitTotal(stationedAt(id)?.units ?? {}) > 0,
+      route: (from, to) => routePreview(map, from, to, stationedAt(from)?.units ?? {}, Date.now()),
+      onDrag: setDrag,
+      onDrop: (from, to) => {
+        setDrag(null);
+        setSelectedId(to);
+        setMarch({ from, to });
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, live, kingdom]);
+
+  if (error && !data) return <p className="panel error">{error}</p>;
+  if (!data || data.seasonId !== seasonId || !map || !atlas || !live || !ops)
+    return <Loading text="بنفرد الخريطة…" />;
+
+  const { clockOffset } = data;
   const players = new Map<string, string>();
   for (const { detail } of atlas.regions) {
     if (detail?.ownerKingdomId) players.set(detail.ownerKingdomId, detail.ownerName ?? '');
@@ -57,11 +105,11 @@ export function WorldMapScreen({ seasonId }: { seasonId: string }) {
   const myCapital = atlas.regions.find(
     (r) => r.detail?.isCapital && r.detail.ownerKingdomId === atlas.myKingdomId,
   );
-  const detail = selected?.detail;
   const go = (id: string) => {
     setSelectedId(id || null);
     if (id) handle.current?.flyTo(id);
   };
+  const incoming = live.incoming.length;
 
   return (
     <div className="world-map-wrap world-atlas" style={atlasChrome}>
@@ -71,7 +119,10 @@ export function WorldMapScreen({ seasonId }: { seasonId: string }) {
         onSelect={setSelectedId}
         clockOffset={clockOffset}
         handle={handle}
+        ops={ops}
+        iron={iron}
       />
+      <ScoreBar map={map} now={now} />
       <SceneTitle icon="map" title="أطلس الممالك" subtitle={visualDemo ? 'معرض الخريطة' : 'خريطة الموسم'} />
       <SceneTools zoomBy={(factor) => handle.current?.zoomBy(factor)} fitLabel="الخريطة كلها">
         {myCapital && (
@@ -79,7 +130,56 @@ export function WorldMapScreen({ seasonId }: { seasonId: string }) {
             <Icon name="kingdom" size={21} />
           </button>
         )}
+        <button
+          className="icon-btn command-btn"
+          aria-label="الجيوش والبناء والتقارير"
+          onClick={() => setCommand(true)}
+        >
+          <Icon name="sword" size={21} />
+          {incoming > 0 && <i className="badge">{incoming}</i>}
+        </button>
       </SceneTools>
+
+      {drag && (
+        <div className="drag-banner" role="status" dir="rtl">
+          {drag.preview ? (
+            <>
+              <strong>
+                {formatDuration(drag.preview.travelMs)} · {drag.preview.stops.length} محطة
+              </strong>
+              <small>{drag.preview.stops.map((s) => `${s.name} (${s.label})`).join(' ← ')}</small>
+              <small className="muted">سيب إيدك على الإقليم عشان تأكد</small>
+            </>
+          ) : (
+            <strong>اسحب الجيش على إقليم</strong>
+          )}
+        </div>
+      )}
+      {incoming > 0 && !drag && (
+        <div className="map-alert" role="alert" dir="rtl">
+          ⚠ {incoming} جيش عدو جاي على أراضيك
+        </div>
+      )}
+
+      {march && (
+        <MarchSheet
+          key={`${march.from}-${march.to}`}
+          state={state}
+          map={map}
+          from={march.from}
+          to={march.to}
+          onClose={() => setMarch(null)}
+        />
+      )}
+      {command && (
+        <div className="command-sheet" role="dialog" aria-label="مركز القيادة" dir="rtl">
+          <button className="btn small secondary" onClick={() => setCommand(false)}>
+            ارجع للخريطة
+          </button>
+          {kingdom && <Command state={state} kingdomId={kingdom.id} />}
+        </div>
+      )}
+
       <div className="atlas-dock atlas-map-dock">
         <div className="atlas-inspect">
           <select
@@ -107,56 +207,28 @@ export function WorldMapScreen({ seasonId }: { seasonId: string }) {
                 </li>
               ))}
               <li>
-                <img src="/assets/map/tent.svg" width={18} height={18} alt="" /> قطاع طرق
+                <img src="/assets/map/tent.svg" width={18} height={18} alt="" /> قطاع طرق أو حصار
               </li>
+              <li>🌾🪵🪨 اللي بينتجه الإقليم · وهج دهبي = أرض نادرة</li>
+              <li>⚔ حامية · خط أخضر إمداد متصل · أحمر مقطوع</li>
+              <li>اضغط مطوّل على جيش واسحبه لوجهة</li>
               {atlas.regions.some((r) => r.fog.kind !== 'visible') && (
                 <li>◷ معلومات قديمة · ☁ إقليم مجهول</li>
               )}
-              {atlas.regions.some((r) => r.conflict) && <li>◆ نزاع أو حصار</li>}
             </ul>
           </details>
-          {selected && (
-            <button
-              className="atlas-close"
-              aria-label="اقفل تفاصيل الإقليم"
-              onClick={() => setSelectedId(null)}
-            >
-              ×
-            </button>
-          )}
         </div>
         {selected && (
-          <section className="atlas-selection" aria-live="polite" dir="rtl">
-            <strong>{detail?.name ?? 'إقليم مجهول'}</strong>
-            {detail ? (
-              <>
-                <span>
-                  {TERRAINS[detail.terrain].nameAr}
-                  {detail.isCapital && ' · عاصمة'}
-                  {' · '}
-                  {detail.ownerKingdomId
-                    ? detail.ownerKingdomId === atlas.myKingdomId
-                      ? 'أرضك'
-                      : `ملك ${detail.ownerName ?? ''}`
-                    : detail.banditTroops > 0
-                      ? `قطاع طرق · ${detail.banditTroops} مقاتل`
-                      : 'أرض فاضية'}
-                </span>
-                {selected.fog.kind === 'last-seen' && (
-                  <span>
-                    آخر مشاهدة · <bdi>{formatGameTime(selected.fog.seenAt)}</bdi>
-                  </span>
-                )}
-                {selected.conflict && (
-                  <span className="atlas-warning">
-                    {selected.conflict === 'siege' ? 'تحت الحصار' : 'عليه نزاع'}
-                  </span>
-                )}
-              </>
-            ) : (
-              <span>محجوب بالضباب</span>
-            )}
-          </section>
+          <RegionCard
+            region={selected}
+            info={map.regions.find((r) => r.id === selected.id)}
+            state={state}
+            live={live}
+            myKingdomId={map.myKingdomId}
+            onSend={(from, to) => setMarch({ from, to })}
+            onOpenCapital={onOpenCapital}
+            onClose={() => setSelectedId(null)}
+          />
         )}
       </div>
     </div>

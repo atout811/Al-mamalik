@@ -458,3 +458,15 @@ by terrain and slowest unit; only milestone-1 units.
 - **Siege by starvation.** March with `mode: 'siege'` on a foreign region: the army settles, a `sieges` row plus events `siege_famine` (food stock / (10 + garrison upkeep) per hour, clamped 6–72 h) and `siege_surrender` (+48 h, `STARVATION.famineHours`) are booked with `addAwakeTime` (truce stops the clock). The region's food production is cut meanwhile. Famine kills 25% of the garrison; surrender takes the region (or vassalises) with a v2 log ending `surrender`. The besieger may order an assault outside truce (`POST .../sieges/:id/assault`). ⚠ The food stock is the kingdom's food at siege start (one food pool per kingdom).
 - **Breaking a siege:** the defender's own army marching onto the sieged region fights the besiegers in the open; a win breaks the siege. ⚠ Allies cannot relieve yet (no treaties).
 - **Left out on purpose:** third-party liberation of vassals; attack plans/types; region fields (step 4).
+
+## 2026-11-21 — Milestone 3, step 2 (living map, drag to march, region card)
+
+- **Kingdom tab removed.** Building moved into the region card (`BuildMenu`); builders queue, training, armies, battle reports and the rates panel moved to a "command" sheet opened from the map (`Command.tsx`). Default tab is now the map.
+- **Score:** GDD table in `config/points.ts`, computed by `rankScores` in shared and returned inside the map reply (no extra endpoint). Rare = gold mine, pasture, iron. Capital counts as the 100 independent-capital points (not as a region); a vassal loses them. Great-citadel hours are **not tracked yet** (no hold-time data), so they score 0 and the how-to says so.
+- **Bandit strength** is shown as a rounded range (±25%), never the exact number.
+- **Supply line** is computed on the client: my regions joined to my capital through my own regions. Enemy supply and zone of control wait for step 4.
+- **Drag:** long-press 420 ms to lift an army (any of my regions with a stationed army), release on a region to open the confirm sheet. No edge-pan while dragging; zoom first. Drag-to-defend is step 3.
+- **Region fort** has no data yet (forts per region arrive in step 4): the card shows the `fort` building level, the map shows a small fort sprite on every owned region.
+- Enemy marches are not drawn (only the "incoming" warning with target and time); only my own marches walk the road.
+- Scouting button is shown disabled (spies come later).
+- Production glyphs and garrison banners are Phaser text; kept the existing painted style for ground, forts and tents.

@@ -60,7 +60,7 @@ const costText = (cost: Partial<Record<ResourceId, number>>) =>
     .join(' + ') || 'مجاناً';
 
 /** Playable capital and fortification editor on the same projected grid. */
-export function CapitalScreen({ state }: { state: KingdomState }) {
+export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpenMap?: () => void }) {
   const { kingdom: liveKingdom, run, busy, now, actionError } = state;
   const kingdom = useMemo(
     () => (visualDemo && liveKingdom ? capitalPreview(liveKingdom) : liveKingdom),
@@ -280,7 +280,13 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
         title={capitalName}
         subtitle={visualDemo ? 'معرض العاصمة' : 'عاصمة المملكة'}
       />
-      <SceneTools zoomBy={(factor) => handle.current?.zoomBy(factor)} fitLabel="العاصمة كلها" />
+      <SceneTools zoomBy={(factor) => handle.current?.zoomBy(factor)} fitLabel="العاصمة كلها">
+        {onOpenMap && (
+          <button className="icon-btn" aria-label="ارجع للخريطة" onClick={onOpenMap}>
+            🗺
+          </button>
+        )}
+      </SceneTools>
       <div className="fort-sheet atlas-dock" dir="rtl">
         {!editing && !garrisonOpen && (
           <div className="atlas-inspect">

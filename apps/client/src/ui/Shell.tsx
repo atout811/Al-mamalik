@@ -78,10 +78,9 @@ export function ResourceBar({ kingdom, now }: { kingdom: KingdomView | null; now
   );
 }
 
-export type Tab = 'kingdom' | 'capital' | 'map' | 'journal' | 'alerts' | 'profile';
+export type Tab = 'capital' | 'map' | 'journal' | 'alerts' | 'profile';
 
 const TABS: { id: Tab; icon: IconName; label: string }[] = [
-  { id: 'kingdom', icon: 'kingdom', label: 'المملكة' },
   { id: 'capital', icon: 'house', label: 'العاصمة' },
   { id: 'map', icon: 'map', label: 'الخريطة' },
   { id: 'journal', icon: 'scroll', label: 'الجرنال' },

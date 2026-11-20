@@ -1441,3 +1441,316 @@ details[open] > summary {
   color: var(--atlas-sun);
   font-weight: 800;
 }
+
+/* M3 step 2: score bar, region card, march sheet, drag banner, command sheet. */
+.world-atlas .atlas-title,
+.world-atlas .map-tools {
+  inset-block-start: 56px;
+}
+
+.score-bar {
+  position: absolute;
+  z-index: 6;
+  inset-block-start: 8px;
+  inset-inline: 12px;
+  color: var(--atlas-cream);
+}
+
+.score-summary {
+  inline-size: 100%;
+  min-height: 40px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 9px;
+  background: linear-gradient(112deg, var(--atlas-night), var(--atlas-ink));
+  color: var(--atlas-cream);
+  font: 600 0.85rem var(--font-body);
+  align-items: center;
+}
+
+.score-summary b {
+  color: var(--atlas-sun);
+  font-size: 1.05rem;
+}
+
+.score-detail {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 4px;
+  padding: 8px 12px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 9px;
+  background: var(--atlas-night);
+  font-size: 0.8rem;
+}
+
+.score-detail ul,
+.score-table {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.score-table {
+  list-style: none;
+  padding: 0;
+}
+
+.score-table li {
+  display: grid;
+  grid-template-columns: 1.6em 1fr auto;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.score-table li.me {
+  color: var(--atlas-sun);
+  font-weight: 700;
+}
+
+.region-card {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  padding: 3px 9px 8px;
+  max-block-size: 52vh;
+  overflow: auto;
+}
+
+.region-card > strong {
+  font: 700 1.15rem var(--font-display);
+  padding-inline-end: 44px;
+}
+
+.region-card span,
+.region-card small {
+  color: var(--atlas-parchment);
+  font-size: 0.8rem;
+}
+
+.region-card .ok {
+  color: #9fd67a;
+}
+
+.region-card .error,
+.march-sheet .error {
+  color: #ff9a86;
+}
+
+.region-card .atlas-warning {
+  color: var(--atlas-sun);
+  font-weight: 700;
+}
+
+.card-close {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inline-size: 44px;
+  block-size: 44px;
+  background: none;
+  border: 0;
+  color: var(--atlas-cream);
+  font-size: 1.5rem;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 3px;
+}
+
+.card-build {
+  max-block-size: 34vh;
+  overflow: auto;
+  color: var(--ink, #35241c);
+  background: var(--atlas-parchment);
+  border-radius: 8px;
+  padding: 4px;
+}
+
+.march-sheet {
+  position: absolute;
+  z-index: 8;
+  inset-inline: 12px;
+  inset-block-end: 12px;
+  display: grid;
+  gap: 6px;
+  max-block-size: 70%;
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 11px;
+  background: linear-gradient(137deg, var(--atlas-ink), var(--atlas-night));
+  color: var(--atlas-cream);
+  box-shadow: 0 4px 15px rgb(0 0 0 / 60%);
+}
+
+.march-sheet .sheet-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.march-sheet .icon-btn {
+  inline-size: 44px;
+  block-size: 44px;
+  background: none;
+  border: 0;
+  color: var(--atlas-cream);
+  font-size: 1.5rem;
+}
+
+.sheet-units {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px;
+}
+
+.sheet-units label {
+  display: grid;
+  gap: 2px;
+  font-size: 0.8rem;
+}
+
+.sheet-route ul {
+  margin: 2px 0 0;
+  padding-inline-start: 18px;
+  font-size: 0.78rem;
+}
+
+.drag-banner {
+  position: absolute;
+  z-index: 7;
+  inset-inline: 12px;
+  inset-block-start: 56px;
+  display: grid;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--atlas-sun);
+  border-radius: 9px;
+  background: var(--atlas-night);
+  color: var(--atlas-cream);
+  pointer-events: none;
+}
+
+.drag-banner strong {
+  color: var(--atlas-sun);
+}
+
+.map-alert {
+  position: absolute;
+  z-index: 6;
+  inset-inline: 12px;
+  inset-block-start: 52px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: #7b2b1e;
+  color: var(--atlas-cream);
+  font-size: 0.8rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.world-atlas:has(.map-alert) .atlas-title,
+.world-atlas:has(.map-alert) .map-tools {
+  inset-block-start: 84px;
+}
+
+.command-sheet {
+  position: absolute;
+  z-index: 9;
+  inset: 0;
+  overflow: auto;
+  padding: 10px 12px 80px;
+  background: var(--bg, #f3e3b9);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.command-btn {
+  position: relative;
+}
+
+.command-btn .badge {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-start: -4px;
+  min-inline-size: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #c0392b;
+  color: #fff;
+  font: 700 0.7rem/18px var(--font-body);
+  font-style: normal;
+}
+
+.region-card {
+  max-block-size: 34vh;
+  gap: 2px;
+}
+
+.region-card .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.region-card .chips li {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: none;
+  color: var(--atlas-cream);
+  box-shadow: none;
+}
+
+.card-close {
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.drag-banner small {
+  font-size: 0.7rem;
+  line-height: 1.35;
+}
+
+.march-sheet .icon-btn,
+.march-sheet .sheet-head button {
+  border-radius: 0;
+  box-shadow: none;
+  inline-size: 36px;
+  block-size: 36px;
+}
+
+.sheet-units {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.march-sheet :is(input, select) {
+  min-height: 38px;
+  padding: 2px 8px;
+  font-size: 0.95rem;
+}
+
+.sheet-route ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  list-style: none;
+  padding: 0;
+}

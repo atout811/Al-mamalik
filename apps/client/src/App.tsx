@@ -3,7 +3,6 @@ import type { Session } from '@supabase/supabase-js';
 import { api, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
 import { errorMessage } from './format.ts';
-import { Kingdom } from './screens/Kingdom.tsx';
 import { Login } from './screens/Login.tsx';
 import { Journal } from './screens/Journal.tsx';
 import { Notifications } from './screens/Notifications.tsx';
@@ -55,7 +54,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kingdomId, setKingdomId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('kingdom');
+  const [tab, setTab] = useState<Tab>('map');
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -84,7 +83,7 @@ export function App() {
 
   const openKingdom = (id: string) => {
     setKingdomId(id);
-    setTab('kingdom');
+    setTab('map');
   };
   const changeTab = (t: Tab) => {
     if (t !== tab) play('page');
@@ -140,7 +139,7 @@ export function App() {
   if (tab === 'map') {
     body = k.kingdom ? (
       <Suspense fallback={<Loading text="بنفرد الخريطة…" />}>
-        <WorldMapScreen seasonId={k.kingdom.season.id} />
+        <WorldMapScreen seasonId={k.kingdom.season.id} state={k} onOpenCapital={() => changeTab('capital')} />
       </Suspense>
     ) : (
       <Loading />
@@ -148,7 +147,7 @@ export function App() {
   } else if (tab === 'capital') {
     body = (
       <Suspense fallback={<Loading text="بنفرد العاصمة…" />}>
-        <CapitalScreen state={k} />
+        <CapitalScreen state={k} onOpenMap={() => changeTab('map')} />
       </Suspense>
     );
   } else if (tab === 'journal') {
@@ -158,7 +157,7 @@ export function App() {
   } else if (tab === 'profile') {
     body = <Account me={me} seasons={<Seasons onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />} />;
   } else {
-    body = <Kingdom state={k} kingdomId={kingdomId} />;
+    body = <Loading />;
   }
 
   return (

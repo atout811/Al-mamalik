@@ -78,3 +78,14 @@ describe('GET /seasons/:id/map', () => {
     expect(anon.statusCode).toBe(401);
   });
 });
+
+describe('GET /seasons/:id/map scores', () => {
+  it('ranks every kingdom with GDD points and returns the season dates', async () => {
+    const res = await app.inject({ method: 'GET', url: `/seasons/${seasonId}/map`, headers: as(USER) });
+    const { map } = res.json();
+    expect(map.scores).toHaveLength(1);
+    expect(map.scores[0].rank).toBe(1);
+    expect(map.scores[0].points).toBeGreaterThanOrEqual(140);
+    expect(map.season.endsAt).toBeGreaterThan(map.season.startsAt);
+  });
+});

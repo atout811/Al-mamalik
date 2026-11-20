@@ -20,3 +20,4 @@ export * from './fortify/fortify.ts';
 export * from './fortify/layouts.ts';
 export * from './garrison/garrison.ts';
 export * from './siege/index.ts';
+export * from './season/score.ts';

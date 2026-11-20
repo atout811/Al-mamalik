@@ -28,6 +28,7 @@ const region = (id: string, owner: string | null): MapRegion => ({
   ownerKingdomId: owner,
   ownerName: owner,
   isCapital: false,
+  hasIron: false,
   banditTroops: owner ? 0 : 10,
 });
 
@@ -42,6 +43,8 @@ describe('visibility and political style', () => {
       { a: 'r1', b: 'r2', crossesRiver: false },
       { a: 'r2', b: 'r3', crossesRiver: false },
     ],
+    scores: [],
+    season: { startsAt: 0, endsAt: 1 },
   };
 
   it('exercises fog, a valid live column and both conflicts with the normal demo map', async () => {

@@ -7,7 +7,10 @@ import {
   BUILD_SLOTS,
   currentAmount,
   FORTS,
+  findRoute,
   generateMap,
+  marchArrival,
+  rankScores,
   planBuild,
   planFortEdit,
   RESOURCE_IDS,
@@ -54,12 +57,28 @@ function demoWorld() {
         ownerKingdomId: k === undefined ? null : `k${k}`,
         ownerName: k === undefined ? null : (NAMES[k] ?? null),
         isCapital: capitals.has(r.index),
+        hasIron: r.hasIron,
         banditTroops:
           k === undefined ? Object.values(r.neutralGarrison).reduce((s, n) => s + (n ?? 0), 0) : 0,
       };
     }),
     edges: gen.edges.map((e) => ({ a: regionId(e.a), b: regionId(e.b), crossesRiver: e.crossesRiver })),
+    scores: [],
+    season: { startsAt: now - 30 * HOUR, endsAt: now + 20 * 24 * HOUR },
   };
+  const wins = [2, 1, 0, 0, 3];
+  map.scores = rankScores(
+    NAMES.map((name, k) => ({
+      kingdomId: `k${k}`,
+      name,
+      isVassal: false,
+      vassals: k === 1 ? 1 : 0,
+      battlesWon: wins[k] ?? 0,
+      regions: map.regions
+        .filter((r) => r.ownerKingdomId === `k${k}`)
+        .map((r) => ({ terrain: r.terrain, hasIron: r.hasIron, isCapital: r.isCapital })),
+    })),
+  );
 
   const slot = gen.startSlots[0];
   const mine = slot ? [slot.capital, ...slot.extras] : [];
@@ -101,6 +120,17 @@ function demoWorld() {
         targetRegionId: null,
         departsAt: null,
         arrivesAt: null,
+        path: null,
+      },
+      {
+        id: 'a1',
+        status: 'stationed',
+        regionId: regionId(mine[1] ?? 0),
+        units: { spearman: 14, archer: 6 },
+        targetRegionId: null,
+        departsAt: null,
+        arrivesAt: null,
+        path: null,
       },
     ],
     garrison: {
@@ -169,6 +199,37 @@ function demoWorld() {
       },
     ],
   };
+  // A little life for the map: one column on the road, one siege, one fresh fight.
+  const foe = gen.startSlots[1];
+  const roadTo = foe
+    ? findRoute(map.regions, map.edges, capital, regionId(foe.extras[0] ?? foe.capital))
+    : null;
+  if (roadTo && roadTo.path.length > 1) {
+    kingdom.armies.push({
+      id: 'a2',
+      status: 'marching',
+      regionId: null,
+      units: { spearman: 20 },
+      targetRegionId: roadTo.path[roadTo.path.length - 1] ?? null,
+      departsAt: now - 1 * HOUR,
+      arrivesAt: now + 3 * HOUR,
+      path: roadTo.path,
+    });
+  }
+  const besiegedCapital = gen.startSlots[2] ? regionId(gen.startSlots[2].capital) : null;
+  if (besiegedCapital) {
+    kingdom.sieges.push({
+      id: 's1',
+      regionId: besiegedCapital,
+      regionName: gen.regions[gen.startSlots[2]?.capital ?? 0]?.name ?? '',
+      role: 'besieger',
+      otherName: NAMES[2] ?? '',
+      startedAt: now - 5 * HOUR,
+      foodOutAt: now + 20 * HOUR,
+      famineStartedAt: null,
+      famineEndsAt: now + 68 * HOUR,
+    });
+  }
   const season: SeasonSummary = {
     id: SEASON_ID,
     name: kingdom.season.name,
@@ -333,5 +394,27 @@ export const demoApi = {
   },
   train: reply,
   cancelTraining: reply,
-  march: reply,
+  /** Demo: splits the units off a stationed army and sends them along the shortest road. */
+  march: (_id: string, fromRegionId: string, targetRegionId: string, units: Record<string, number>) => {
+    const { kingdom, map } = w();
+    const now = Date.now();
+    const army = kingdom.armies.find((a) => a.status === 'stationed' && a.regionId === fromRegionId);
+    const route = findRoute(map.regions, map.edges, fromRegionId, targetRegionId);
+    if (!army || !route) return Promise.reject(new ApiRequestError(404, 'not_found'));
+    for (const [id, n] of Object.entries(units)) army.units[id] = Math.max(0, (army.units[id] ?? 0) - n);
+    kingdom.armies = kingdom.armies.filter(
+      (a) => (a === army && Object.values(a.units).some((n) => n)) || a !== army,
+    );
+    kingdom.armies.push({
+      id: `a${nextBuild++}`,
+      status: 'marching',
+      regionId: null,
+      units,
+      targetRegionId,
+      departsAt: now,
+      arrivesAt: marchArrival(now, route.hours, units),
+      path: route.path,
+    });
+    return reply();
+  },
 };
