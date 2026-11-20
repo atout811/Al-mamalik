@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { MapRegion } from '../api.ts';
+import type { MapRegion, MapView } from '../api.ts';
+import { demoApi } from '../demo.ts';
+import { mapPreview } from './mapPreview.ts';
 import {
   buildGeometry,
   inset,
+  marchFraction,
   NEUTRAL_COLOUR,
   ownerColours,
   pointInPolygon,
+  prepareAtlas,
   regionColour,
+  regionView,
   scatter,
+  territoryStyle,
   toPixels,
   wobble,
   type Point,
@@ -23,6 +29,91 @@ const region = (id: string, owner: string | null): MapRegion => ({
   ownerName: owner,
   isCapital: false,
   banditTroops: owner ? 0 : 10,
+});
+
+describe('visibility and political style', () => {
+  const live = { ...region('r1', 'current-owner'), isCapital: true };
+  const old = { ...region('r1', 'old-owner'), name: 'اسم قديم', terrain: 'forest' as const };
+  const map: MapView = {
+    seasonId: 'season',
+    myKingdomId: 'current-owner',
+    regions: [live, region('r2', null), region('r3', 'other-owner')],
+    edges: [
+      { a: 'r1', b: 'r2', crossesRiver: false },
+      { a: 'r2', b: 'r3', crossesRiver: false },
+    ],
+  };
+
+  it('exercises fog, a valid live column and both conflicts with the normal demo map', async () => {
+    const { map: demo, serverNow } = await demoApi.map();
+    const atlas = prepareAtlas(mapPreview(demo, serverNow));
+    expect(new Set(atlas.regions.map((r) => r.fog.kind))).toEqual(
+      new Set(['visible', 'last-seen', 'unseen']),
+    );
+    expect(new Set(atlas.regions.flatMap((r) => r.conflict ?? []))).toEqual(new Set(['contested', 'siege']));
+    expect(atlas.marches).toHaveLength(1);
+    expect(atlas.marches[0]?.arrivesAt).toBeGreaterThan(serverNow);
+  });
+
+  it('keeps the legacy full-map response visible', () => {
+    const atlas = prepareAtlas(map);
+    expect(atlas.regions.every((r) => r.fog.kind === 'visible')).toBe(true);
+    expect(atlas.colours.has('current-owner')).toBe(true);
+  });
+
+  it('hides region details and owner colours under unseen or missing vision', () => {
+    const atlas = prepareAtlas({ ...map, vision: { r2: { kind: 'visible', conflict: 'siege' } } });
+    expect(atlas.regions[0]).toEqual({
+      id: 'r1',
+      x: 0.5,
+      y: 0.5,
+      fog: { kind: 'unseen' },
+      detail: null,
+      conflict: null,
+    });
+    expect(atlas.regions[1]?.conflict).toBe('siege');
+    expect(atlas.colours.size).toBe(0);
+  });
+
+  it('honours the last-seen snapshot and washes out its terrain and border', () => {
+    const remembered = regionView(live, { kind: 'last-seen', seenAt: 900, snapshot: old });
+    const colours = ownerColours([live, old]);
+    expect(remembered.detail).toMatchObject({
+      name: old.name,
+      ownerKingdomId: 'old-owner',
+      isCapital: false,
+    });
+    expect(remembered.fog).toEqual({ kind: 'last-seen', seenAt: 900 });
+    const normal = territoryStyle(regionView(old), colours);
+    const faded = territoryStyle(remembered, colours);
+    expect(faded.brush).toBe('trees');
+    expect(faded.fill).not.toBe(normal.fill);
+    expect(faded.border).not.toBe(normal.border);
+    expect(territoryStyle(regionView(live, { kind: 'unseen' }), colours).border).toBeNull();
+  });
+
+  it('uses distinctive brushes for plains, forest, mountain, river and dunes', () => {
+    const brushes = (['plains', 'forest', 'mountain', 'river', 'ruins'] as const).map(
+      (terrain) => territoryStyle(regionView({ ...live, terrain }), new Map()).brush,
+    );
+    expect(brushes).toEqual(['fields', 'trees', 'hills', 'water', 'dunes']);
+  });
+
+  it('renders published marches only along visible graph edges', () => {
+    const move = { id: 'ok', ownerKingdomId: 'current-owner', departsAt: 100, arrivesAt: 300 };
+    const atlas = prepareAtlas({
+      ...map,
+      vision: { r1: { kind: 'visible' }, r2: { kind: 'visible' }, r3: { kind: 'unseen' } },
+      marches: [
+        { ...move, path: ['r2', 'r1'] },
+        { ...move, id: 'unseen', path: ['r1', 'r2', 'r3'] },
+        { ...move, id: 'wrong-edge', path: ['r1', 'r1'] },
+        { ...move, id: 'bad-clock', path: ['r1', 'r2'], arrivesAt: 100 },
+      ],
+    });
+    expect(atlas.marches.map((m) => m.id)).toEqual(['ok']);
+    expect([25, 100, 200, 300, 900].map((time) => marchFraction(move, time))).toEqual([0, 0, 0.5, 1, 1]);
+  });
 });
 
 describe('mapStyle', () => {

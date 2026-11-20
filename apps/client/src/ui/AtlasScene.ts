@@ -1,0 +1,258 @@
+import Phaser from 'phaser';
+import { hex, pigment } from './sceneArt.ts';
+
+export interface Viewport {
+  readonly width: number;
+  readonly height: number;
+}
+
+interface Pointer {
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+}
+
+export abstract class AtlasScene extends Phaser.Scene {
+  ready = false;
+  protected zoom = 1;
+  protected minZoom = 1;
+  protected reduced = false;
+  private x: number;
+  private y: number;
+  private target: { x: number; y: number; zoom: number } | null = null;
+  private vx = 0;
+  private vy = 0;
+  private lastMove = 0;
+  private dragged = false;
+  private pointers = new Map<number, Pointer>();
+
+  constructor(
+    private host: HTMLDivElement,
+    private dpr: number,
+    private width: number,
+    private height: number,
+    private fitWidth: number,
+    private fitHeight: number,
+    private initialScale = 1,
+  ) {
+    super({});
+    this.x = width / 2;
+    this.y = height / 2;
+  }
+
+  protected abstract paint(): void;
+  protected abstract tap(x: number, y: number): void;
+  protected zoomed(): void {}
+  protected animate(_time: number): void {}
+
+  create() {
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateMotion = () => {
+      this.reduced = motion.matches;
+      if (this.reduced) {
+        this.vx = this.vy = 0;
+        this.finishFlight();
+      }
+      this.animate(this.time.now);
+    };
+    this.reduced = motion.matches;
+    this.cameras.main.setBackgroundColor(hex(pigment.night));
+    this.paint();
+    this.resize(true);
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    motion.addEventListener('change', updateMotion, options);
+    const host = this.host;
+    const local = (e: PointerEvent | WheelEvent) => {
+      const rect = host.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    };
+    host.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.button !== 0 || this.pointers.size >= 2) return;
+        this.target = null;
+        this.vx = this.vy = 0;
+        this.lastMove = e.timeStamp;
+        this.dragged = this.pointers.size > 0;
+        const p = local(e);
+        this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y });
+        host.setPointerCapture(e.pointerId);
+      },
+      options,
+    );
+    host.addEventListener(
+      'pointermove',
+      (e) => {
+        const p = this.pointers.get(e.pointerId);
+        if (!p) return;
+        const q = local(e);
+        const dx = q.x - p.x;
+        const dy = q.y - p.y;
+        if (this.pointers.size > 1) {
+          for (const other of this.pointers.values()) {
+            if (other === p) continue;
+            const dist = Math.max(1, Math.hypot(p.x - other.x, p.y - other.y));
+            const next = Math.max(1, Math.hypot(q.x - other.x, q.y - other.y));
+            this.anchorZoom(
+              (this.zoom * next) / dist,
+              (p.x + other.x) / 2,
+              (p.y + other.y) / 2,
+              dx / 2,
+              dy / 2,
+            );
+          }
+        } else if (this.dragged || Math.hypot(q.x - p.startX, q.y - p.startY) >= 7) {
+          this.dragged = true;
+          this.x -= dx / this.zoom;
+          this.y -= dy / this.zoom;
+          const dt = Math.max(8, e.timeStamp - this.lastMove);
+          this.vx = this.vx * 0.35 - (dx / this.zoom / dt) * 0.65;
+          this.vy = this.vy * 0.35 - (dy / this.zoom / dt) * 0.65;
+          this.apply();
+        }
+        p.x = q.x;
+        p.y = q.y;
+        this.lastMove = e.timeStamp;
+      },
+      options,
+    );
+    const end = (e: PointerEvent) => {
+      if (!this.pointers.delete(e.pointerId)) return;
+      if (this.pointers.size || this.reduced || e.type !== 'pointerup' || e.timeStamp - this.lastMove > 85) {
+        this.vx = this.vy = 0;
+      }
+      if (e.type !== 'pointerup' || this.dragged || this.pointers.size) return;
+      const p = local(e);
+      this.tap(this.worldX(p.x), this.worldY(p.y));
+    };
+    host.addEventListener('pointerup', end, options);
+    host.addEventListener('pointercancel', end, options);
+    host.addEventListener('lostpointercapture', end, options);
+    host.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.target = null;
+        this.vx = this.vy = 0;
+        const p = local(e);
+        this.anchorZoom(this.zoom * (e.deltaY > 0 ? 0.87 : 1.15), p.x, p.y);
+      },
+      { ...options, passive: false },
+    );
+    const observer = new ResizeObserver(() => this.resize());
+    observer.observe(host);
+    this.events.once('shutdown', () => {
+      observer.disconnect();
+      listeners.abort();
+      this.ready = false;
+    });
+    this.ready = true;
+  }
+
+  private view: Viewport = { width: 1, height: 1 };
+
+  private resize(initial = false) {
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    if (!initial && width === this.view.width && height === this.view.height) return;
+    const relative = initial ? this.initialScale : this.zoom / this.minZoom;
+    this.view = { width, height };
+    this.scale.resize(Math.round(width * this.dpr), Math.round(height * this.dpr));
+    this.minZoom = Math.min(width / this.fitWidth, height / this.fitHeight);
+    this.target = null;
+    this.zoom = this.limitZoom(this.minZoom * relative);
+    this.apply();
+  }
+
+  private limitZoom(z: number) {
+    return Phaser.Math.Clamp(z, this.minZoom, Math.max(1.5, this.minZoom * 5));
+  }
+
+  private worldX(x: number) {
+    return this.x + (x - this.view.width / 2) / this.zoom;
+  }
+  private worldY(y: number) {
+    return this.y + (y - this.view.height / 2) / this.zoom;
+  }
+
+  private anchorZoom(zoom: number, x: number, y: number, dx = 0, dy = 0) {
+    const wx = this.worldX(x);
+    const wy = this.worldY(y);
+    this.zoom = this.limitZoom(zoom);
+    this.x = wx - (x + dx - this.view.width / 2) / this.zoom;
+    this.y = wy - (y + dy - this.view.height / 2) / this.zoom;
+    this.apply();
+  }
+
+  zoomBy(factor: number) {
+    if (!factor) this.focus(this.width / 2, this.height / 2, this.minZoom);
+    else
+      this.focus(
+        this.target?.x ?? this.x,
+        this.target?.y ?? this.y,
+        (this.target?.zoom ?? this.zoom) * factor,
+      );
+  }
+
+  protected focus(x: number, y: number, zoom: number) {
+    this.vx = this.vy = 0;
+    this.target = { x, y, zoom: this.limitZoom(zoom) };
+    if (this.reduced) this.finishFlight();
+  }
+
+  protected closeZoom() {
+    return Math.max(1, this.zoom, this.minZoom * 2.4);
+  }
+
+  private finishFlight() {
+    if (!this.target) return;
+    this.x = this.target.x;
+    this.y = this.target.y;
+    this.zoom = this.target.zoom;
+    this.target = null;
+    this.apply();
+  }
+
+  private apply() {
+    // Allow a little overscan for edge structures and the overlaid controls.
+    const halfW = Math.max(this.width * 0.15, (this.width + 100 - this.view.width / this.zoom) / 2);
+    const halfH = Math.max(this.height * 0.15, (this.height + 100 - this.view.height / this.zoom) / 2);
+    this.x = Phaser.Math.Clamp(this.x, this.width / 2 - halfW, this.width / 2 + halfW);
+    this.y = Phaser.Math.Clamp(this.y, this.height / 2 - halfH, this.height / 2 + halfH);
+    this.cameras.main.setZoom(this.zoom * this.dpr).centerOn(this.x, this.y);
+    this.zoomed();
+  }
+
+  override update(time: number, delta: number) {
+    const dt = Math.min(40, delta);
+    if (this.target) {
+      const k = 1 - Math.exp(-dt / 90);
+      const { x, y, zoom } = this.target;
+      // Clamp the destination as well so a flight to the edge always settles.
+      const halfW = Math.max(this.width * 0.15, (this.width + 100 - this.view.width / zoom) / 2);
+      const halfH = Math.max(this.height * 0.15, (this.height + 100 - this.view.height / zoom) / 2);
+      this.target.x = Phaser.Math.Clamp(x, this.width / 2 - halfW, this.width / 2 + halfW);
+      this.target.y = Phaser.Math.Clamp(y, this.height / 2 - halfH, this.height / 2 + halfH);
+      this.x += (this.target.x - this.x) * k;
+      this.y += (this.target.y - this.y) * k;
+      this.zoom += (zoom - this.zoom) * k;
+      if (
+        Math.abs(this.x - this.target.x) + Math.abs(this.y - this.target.y) < 0.6 &&
+        Math.abs(this.zoom - zoom) < 0.003
+      ) {
+        this.finishFlight();
+      } else this.apply();
+    } else if (!this.pointers.size && (this.vx || this.vy)) {
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      const drag = Math.exp(-dt / 105);
+      this.vx *= drag;
+      this.vy *= drag;
+      if (Math.abs(this.vx) + Math.abs(this.vy) < 0.014) this.vx = this.vy = 0;
+      this.apply();
+    }
+    this.animate(time);
+  }
+}

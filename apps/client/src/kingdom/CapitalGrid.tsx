@@ -1,370 +1,409 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import Phaser from 'phaser';
-import { BUILDINGS, createRng, type BuildingId, type FortKind } from '@mamalik/shared';
-import { INK } from '../map/mapStyle.ts';
-import { BUILDING_COLOURS, GRID, type Placed } from './layout.ts';
+import type Phaser from 'phaser';
+import { BUILDINGS, type BuildingId } from '@mamalik/shared';
+import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
+import { AtlasScene } from '../ui/AtlasScene.ts';
+import { hex, paintTexture, pigment as p, textOnMap } from '../ui/sceneArt.ts';
+import { capitalGround, CELL, drawPlot, EDGE, line, palm, scaffold, TOWN } from './capitalArt.ts';
+import { drawFort, fortPositions, guard, type FortDraw } from './fortArt.ts';
+import { constructionProgress, GRID, plotAt, type CapitalPlot } from './layout.ts';
+export type { FortDraw } from './fortArt.ts';
 
-export interface FortDraw {
-  kind: FortKind;
+export interface CapitalCell {
   col: number;
   row: number;
-  /** built = stands now, new = in the editor draft, pending = being built. */
-  state: 'built' | 'new' | 'pending';
 }
 
-/** World units per grid cell. */
-const CELL = 48;
-const SIZE = GRID * CELL;
-const MARGIN = 40;
-const MAX_ZOOM_FACTOR = 4;
-const FONT = '"Aref Ruqaa", "Amiri", serif';
-const shade = (c: number, k: number) => {
-  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
-  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
-};
+interface CapitalData {
+  plots: readonly CapitalPlot[];
+  forts: readonly FortDraw[];
+  upgradable: ReadonlySet<string>;
+  editing: boolean;
+  guards: { wall: number; gate: number };
+}
 
-/** Phaser only draws; React owns everything else. Visual only in M2 step 1. */
-class CapitalScene extends Phaser.Scene {
-  ready = false;
-  private zoom = 1;
-  private minZoom = 1;
-  private focus = { x: SIZE / 2, y: SIZE / 2 };
-  private pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; zoom: number } | null = null;
-  private objects: Phaser.GameObjects.GameObject[] = [];
-  private downAt: { x: number; y: number } | null = null;
-  private multi = false;
-  onTap: ((col: number, row: number) => void) | null = null;
+type Progress = { bar: Phaser.GameObjects.Rectangle; start: number; end: number };
+
+class CapitalScene extends AtlasScene {
+  private town: CapitalData;
+  private surface!: Phaser.GameObjects.Image;
+  private selection!: Phaser.GameObjects.Graphics;
+  private labels: { label: Phaser.GameObjects.Text; caption: string; numeral: string; keyLabel: boolean }[] =
+    [];
+  private progress: Progress[] = [];
+  private decor: Phaser.GameObjects.GameObject[] = [];
+  private smoke: Phaser.GameObjects.Image[] = [];
+  private ripples: Phaser.GameObjects.Image[] = [];
+  private trees: Phaser.GameObjects.Image[] = [];
+  private birds!: Phaser.GameObjects.Image;
+  private grid!: Phaser.GameObjects.Graphics;
+  private now = 0;
+  private timeAt = 0;
+  private selected: CapitalCell | null = null;
 
   constructor(
-    private dpr: number,
-    private view: { w: number; h: number },
-    private placed: Placed[],
-    private forts: FortDraw[],
+    host: HTMLDivElement,
+    dpr: number,
+    data: CapitalData,
+    private onTap: (col: number, row: number) => void,
   ) {
-    super('capital');
+    super(host, dpr, TOWN, TOWN, 1050, 1060);
+    this.town = data;
   }
 
-  create() {
-    this.cameras.main.setBackgroundColor('#22150b');
-    this.drawGround();
-    this.fit();
-    this.zoom = this.minZoom;
-    this.setupInput();
-    this.ready = true;
-    this.draw();
-    this.applyCamera();
-  }
-
-  private fit() {
-    this.minZoom = Math.min(this.view.w / (SIZE + MARGIN * 2), this.view.h / (SIZE + MARGIN * 2));
-  }
-
-  resize(w: number, h: number) {
-    this.view = { w, h };
-    this.scale.resize(Math.round(w * this.dpr), Math.round(h * this.dpr));
-    this.fit();
-    this.zoom = Phaser.Math.Clamp(this.zoom, this.minZoom, this.minZoom * MAX_ZOOM_FACTOR);
-    this.applyCamera();
-  }
-
-  private applyCamera() {
-    const lim = SIZE / 2 + MARGIN;
-    const fit = (v: number, viewSize: number) => {
-      const half = viewSize / 2 / this.zoom;
-      return half >= lim ? SIZE / 2 : Phaser.Math.Clamp(v, SIZE / 2 - lim + half, SIZE / 2 + lim - half);
-    };
-    this.focus.x = fit(this.focus.x, this.view.w);
-    this.focus.y = fit(this.focus.y, this.view.h);
-    this.cameras.main.setZoom(this.zoom * this.dpr).centerOn(this.focus.x, this.focus.y);
-  }
-
-  /** Buttons and wheel. 0 means "show the whole capital". */
-  zoomBy(factor: number) {
-    if (factor === 0) {
-      this.zoom = this.minZoom;
-      this.focus = { x: SIZE / 2, y: SIZE / 2 };
-    } else {
-      this.zoom = Phaser.Math.Clamp(this.zoom * factor, this.minZoom, this.minZoom * MAX_ZOOM_FACTOR);
-    }
-    this.applyCamera();
-  }
-
-  private setupInput() {
-    this.input.addPointer(2);
-    const css = (p: Phaser.Input.Pointer) => ({ x: p.x / this.dpr, y: p.y / this.dpr });
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.pointers.set(p.id, css(p));
-      this.downAt = this.pointers.size === 1 ? css(p) : null;
-      if (this.pointers.size > 1) this.multi = true;
-      if (this.pointers.size === 2) {
-        const [a, b] = [...this.pointers.values()];
-        if (a && b) this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.zoom };
-      }
+  protected paint() {
+    const b = 1750;
+    paintTexture(this, 'capital-backdrop', 128, 128, (ctx) => {
+      const wash = ctx.createRadialGradient(62, 58, 7, 64, 64, 64);
+      wash.addColorStop(0, hex(p.shadow));
+      wash.addColorStop(1, hex(p.night));
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, 128, 128);
     });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      const prev = this.pointers.get(p.id);
-      if (!prev || !p.isDown) return;
-      const now = css(p);
-      this.pointers.set(p.id, now);
-      if (this.pointers.size >= 2 && this.pinch) {
-        const [a, b] = [...this.pointers.values()];
-        if (!a || !b) return;
-        const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-        this.zoom = Phaser.Math.Clamp(
-          (this.pinch.zoom * dist) / this.pinch.dist,
-          this.minZoom,
-          this.minZoom * MAX_ZOOM_FACTOR,
-        );
-      } else {
-        this.focus.x -= (now.x - prev.x) / this.zoom;
-        this.focus.y -= (now.y - prev.y) / this.zoom;
-      }
-      this.applyCamera();
-    });
-    const up = (p: Phaser.Input.Pointer) => {
-      const start = this.downAt;
-      if (start && !this.multi && this.pointers.size === 1) {
-        const end = css(p);
-        if (Math.hypot(end.x - start.x, end.y - start.y) < 8) {
-          const w = this.cameras.main.getWorldPoint(p.x, p.y);
-          const col = Math.floor(w.x / CELL);
-          const row = Math.floor(w.y / CELL);
-          if (col >= 0 && row >= 0 && col < GRID && row < GRID) this.onTap?.(col, row);
-        }
-      }
-      this.downAt = null;
-      if (this.pointers.size <= 1) this.multi = false;
-      this.pointers.delete(p.id);
-      this.pinch = null;
-    };
-    this.input.on('pointerup', up);
-    this.input.on('pointerupoutside', up);
-    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
-      this.zoomBy(dy > 0 ? 0.87 : 1.15);
-    });
-  }
-
-  refresh(placed: Placed[], forts: FortDraw[]) {
-    this.placed = placed;
-    this.forts = forts;
-    this.draw();
-  }
-
-  /** Painted ground, drawn once: sand, stains, faint grid, a worn frame. */
-  private drawGround() {
-    const g = this.add.graphics().setDepth(-2);
-    const rng = createRng('capital-ground');
-    g.fillStyle(0xead7a8, 1).fillRect(-MARGIN, -MARGIN, SIZE + MARGIN * 2, SIZE + MARGIN * 2);
-    for (let i = 0; i < 60; i++) {
-      g.fillStyle(rng.chance(0.5) ? 0xfff6dc : 0xb98a4a, 0.07 + rng.next() * 0.07);
-      g.fillCircle(rng.next() * SIZE, rng.next() * SIZE, 30 + rng.next() * 110);
-    }
-    for (let i = 0; i < 700; i++) {
-      g.fillStyle(0x6e4e26, 0.1 + rng.next() * 0.15).fillRect(rng.next() * SIZE, rng.next() * SIZE, 2, 2);
-    }
-    g.lineStyle(1, 0x8a6a3c, 0.22);
+    this.add.image(TOWN / 2, TOWN / 2, 'capital-backdrop').setDisplaySize(b, b);
+    paintTexture(this, 'capital-ground', TOWN, TOWN, capitalGround, 1.45);
+    this.add.image(0, 0, 'capital-ground').setOrigin(0).setDisplaySize(TOWN, TOWN);
+    this.grid = this.add.graphics().setDepth(0.5);
     for (let i = 0; i <= GRID; i++) {
-      g.lineBetween(i * CELL, 0, i * CELL, SIZE).lineBetween(0, i * CELL, SIZE, i * CELL);
+      const t = EDGE + i * CELL;
+      this.grid
+        .lineStyle(1.6, p.cream, 0.55)
+        .lineBetween(t, EDGE, t, TOWN - EDGE)
+        .lineBetween(EDGE, t, TOWN - EDGE, t);
     }
-    g.lineStyle(4, INK, 0.9).strokeRect(-6, -6, SIZE + 12, SIZE + 12);
-    g.lineStyle(1.5, INK, 0.7).strokeRect(-14, -14, SIZE + 28, SIZE + 28);
+    this.selection = this.add.graphics().setDepth(4);
+    this.makeDetails();
+    this.drawTown();
   }
 
-  private draw() {
-    for (const o of this.objects) o.destroy();
-    this.objects = [];
-    const g = this.add.graphics().setDepth(1);
-    this.objects.push(g);
-    for (const p of this.placed) this.drawBuilding(g, p);
-    for (const f of this.forts) this.drawFort(g, f);
-  }
-
-  /** Fortification pieces, one cell each. Draft pieces are translucent, pending ones are dashed-looking ghosts. */
-  private drawFort(g: Phaser.GameObjects.Graphics, f: FortDraw) {
-    const x = f.col * CELL;
-    const y = f.row * CELL;
-    const a = f.state === 'built' ? 1 : f.state === 'new' ? 0.72 : 0.45;
-    const c = CELL;
-    const cx = x + c / 2;
-    const cy = y + c / 2;
-    switch (f.kind) {
-      case 'wall_wood':
-        g.fillStyle(0x8a5a2b, a).fillRect(x + 2, y + 2, c - 4, c - 4);
-        g.lineStyle(1.5, 0x4a2c12, a);
-        for (let i = 1; i < 4; i++) g.lineBetween(x + 2, y + (c * i) / 4, x + c - 2, y + (c * i) / 4);
-        break;
-      case 'wall_stone':
-        g.fillStyle(0x9a9488, a).fillRect(x + 1, y + 1, c - 2, c - 2);
-        g.lineStyle(1.5, 0x55504a, a);
-        g.lineBetween(x + 1, cy, x + c - 1, cy)
-          .lineBetween(cx, y + 1, cx, cy)
-          .lineBetween(x + c / 4, cy, x + c / 4, y + c - 1)
-          .lineBetween(x + (c * 3) / 4, cy, x + (c * 3) / 4, y + c - 1);
-        break;
-      case 'gate':
-        g.fillStyle(0x5a3a1c, a).fillRect(x + 1, y + 1, c - 2, c - 2);
-        g.fillStyle(0xd9a93f, a).fillRect(x + 6, y + 6, c - 12, c - 12);
-        g.lineStyle(2, INK, a)
-          .strokeRect(x + 6, y + 6, c - 12, c - 12)
-          .lineBetween(cx, y + 6, cx, y + c - 6);
-        break;
-      case 'tower':
-        g.fillStyle(0x3b2414, 0.3 * a).fillCircle(cx + 3, cy + 4, c / 2 - 2);
-        g.fillStyle(0x7d786c, a).fillCircle(cx, cy, c / 2 - 3);
-        g.fillStyle(0xb5afa0, a).fillCircle(cx, cy, c / 2 - 10);
-        g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 3);
-        break;
-      case 'moat':
-        g.fillStyle(0x2a6f97, 0.85 * a).fillRect(x, y, c, c);
-        g.lineStyle(1.5, 0xbfe3f2, 0.7 * a)
-          .lineBetween(x + 6, cy - 5, x + c - 6, cy - 5)
-          .lineBetween(x + 12, cy + 7, x + c - 12, cy + 7);
-        break;
-      case 'spikes':
-        g.fillStyle(0x3b2414, 0.5 * a).fillRect(x + 4, y + 4, c - 8, c - 8);
-        g.fillStyle(0xe8d9a8, a);
-        for (const [dx, dy] of [
-          [12, 14],
-          [c - 12, 14],
-          [12, c - 12],
-          [c - 12, c - 12],
-          [cx - x, cy - y],
-        ] as const) {
-          g.fillTriangle(x + dx - 5, y + dy + 6, x + dx + 5, y + dy + 6, x + dx, y + dy - 8);
-        }
-        break;
-      case 'oil':
-        g.fillStyle(0x3b2414, a).fillCircle(cx, cy, c / 2 - 5);
-        g.fillStyle(0xe8892a, a).fillCircle(cx, cy, c / 2 - 11);
-        g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 5);
-        break;
-    }
-    if (f.state !== 'built')
-      g.lineStyle(2, f.state === 'new' ? 0xf3d77e : 0xffffff, 0.9).strokeRect(x + 2, y + 2, c - 4, c - 4);
-  }
-
-  private drawBuilding(g: Phaser.GameObjects.Graphics, p: Placed) {
-    const colour = BUILDING_COLOURS[p.type] ?? 0x8a7a62;
-    const pad = 3;
-    const x = p.col * CELL + pad;
-    const y = p.row * CELL + pad;
-    const w = p.size * CELL - pad * 2;
-    const isCastle = p.type === 'castle';
-    g.fillStyle(0x3b2414, 0.28).fillRoundedRect(x + 5, y + 6, w, w, 6);
-    g.fillStyle(shade(colour, 0.7), 1).fillRoundedRect(x, y, w, w, 6);
-    const inset = isCastle ? 10 : 7;
-    const inner = w - inset * 2;
-    g.fillStyle(colour, 1).fillRoundedRect(x + inset, y + inset, inner, inner, 4);
-    g.fillStyle(shade(colour, 1.18), 1).fillRoundedRect(x + inset, y + inset, inner, inner / 2, 4);
-    g.lineStyle(2, INK, 0.9).strokeRoundedRect(x, y, w, w, 6);
-    if (isCastle) {
-      const t = 14;
-      for (const [cx, cy] of [
-        [x, y],
-        [x + w - t, y],
-        [x, y + w - t],
-        [x + w - t, y + w - t],
+  private makeDetails() {
+    // Four shared frames in one procedural texture for the ambient actors.
+    const atlas = paintTexture(this, 'capital-ambient', 256, 64, (ctx) => {
+      const puff = ctx.createRadialGradient(32, 30, 1, 32, 30, 18);
+      puff.addColorStop(0, hex(p.cream) + 'ba');
+      puff.addColorStop(1, hex(p.cream) + '00');
+      ctx.fillStyle = puff;
+      ctx.fillRect(12, 10, 40, 40);
+      for (let i = 0; i < 3; i++) {
+        line(ctx, p.foam, 1.1, [
+          [78 + 5 * i, 28 + i * 4],
+          [88 + 5 * i, 26 + i * 4],
+          [95 + 5 * i, 27 + i * 4],
+        ]);
+      }
+      palm(ctx, 156, 54, 1.3);
+      for (const [x, y] of [
+        [206, 29],
+        [223, 22],
+        [231, 40],
       ] as const) {
-        g.fillStyle(0x8a7a62, 1).fillRect(cx, cy, t, t).lineStyle(1.5, INK, 1).strokeRect(cx, cy, t, t);
+        line(ctx, p.ink, 1.6, [
+          [x - 5, y - 2],
+          [x, y + 1],
+          [x + 5, y - 3],
+        ]);
+      }
+    });
+    ['smoke', 'ripples', 'palm', 'birds'].forEach((name, i) => atlas.add(name, 0, i * 64, 0, 64, 64));
+    this.birds = this.add.image(410, 285, 'capital-ambient', 'birds').setDepth(6).setAlpha(0.7);
+    for (const [x, y] of [
+      [245, 554],
+      [339, 369],
+      [761, 451],
+      [944, 758],
+      [369, 855],
+      [829, 309],
+    ] as const) {
+      this.trees.push(this.add.image(x, y, 'capital-ambient', 'palm').setOrigin(0.45, 0.84).setDepth(2));
+    }
+  }
+
+  private drawTown() {
+    this.surface?.destroy();
+    for (const o of this.decor) o.destroy();
+    this.decor = [];
+    this.labels = [];
+    this.progress = [];
+    this.smoke = [];
+    this.ripples = [];
+    if (this.textures.exists('capital-buildings')) this.textures.remove('capital-buildings');
+    const { forts, plots, upgradable, editing, guards } = this.town;
+    const positions = fortPositions(forts);
+    const walls = forts.filter(
+      (f) => f.state === 'built' && (f.kind === 'wall_stone' || f.kind === 'wall_wood' || f.kind === 'tower'),
+    );
+    const gates = forts.filter((f) => f.state === 'built' && f.kind === 'gate');
+    paintTexture(
+      this,
+      'capital-buildings',
+      TOWN,
+      TOWN,
+      (ctx) => {
+        for (const plot of plots) {
+          const x = EDGE + (plot.col + plot.size / 2) * CELL;
+          const y = EDGE + (plot.row + plot.size / 2) * CELL;
+          const w = plot.size * CELL;
+          if (plot.level === 0) {
+            ctx.save();
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = hex(p.wood);
+            ctx.globalAlpha = plot.order ? 0.85 : 0.28;
+            ctx.lineWidth = 1.8;
+            ctx.strokeRect(x - w * 0.36, y - w * 0.28, w * 0.72, w * 0.56);
+            ctx.restore();
+          } else {
+            drawPlot(ctx, plot);
+          }
+          if (plot.order?.status === 'in_progress') scaffold(ctx, x, y + 7, w * 0.78);
+        }
+        for (const f of forts) drawFort(ctx, f, positions);
+        for (const [pieces, count] of [
+          [walls, guards.wall],
+          [gates, guards.gate],
+        ] as const) {
+          const n = Math.min(count, pieces.length, 18);
+          for (let i = 0; i < n; i++) {
+            const f = pieces[Math.floor((i * pieces.length) / n)];
+            if (f)
+              guard(
+                ctx,
+                EDGE + (f.col + 0.5) * CELL + 3,
+                EDGE + (f.row + 0.5) * CELL - (f.kind === 'tower' ? 14 : 7),
+                p.tile,
+              );
+          }
+        }
+      },
+      1.65,
+    );
+    this.surface = this.add
+      .image(0, 0, 'capital-buildings')
+      .setOrigin(0)
+      .setDisplaySize(TOWN, TOWN)
+      .setDepth(1);
+    this.grid.setVisible(editing);
+    for (const plot of plots) {
+      const x = EDGE + (plot.col + plot.size / 2) * CELL;
+      const y = EDGE + (plot.row + plot.size / 2) * CELL;
+      const w = plot.size * CELL;
+      const name = BUILDINGS[plot.type as BuildingId].nameAr;
+      if (plot.level || plot.order) {
+        const numeral = plot.level.toLocaleString('ar-EG');
+        const caption = plot.level ? `${name} · ${numeral}` : name;
+        const label = textOnMap(this, x, y + Math.min(43, w * 0.28), caption, 18).setDepth(5);
+        const keyLabel =
+          plot.type === 'castle' ||
+          plot.type === 'houses' ||
+          plot.type === 'farm' ||
+          plot.order?.status === 'in_progress';
+        this.labels.push({ label, caption, numeral, keyLabel });
+        this.decor.push(label);
+      }
+      if (
+        plot.order?.status === 'in_progress' &&
+        plot.order.startedAt !== null &&
+        plot.order.completesAt !== null
+      ) {
+        const on = y + Math.min(62, w * 0.42);
+        const back = this.add.rectangle(x, on, 62, 8, p.ink).setDepth(5);
+        const bar = this.add
+          .rectangle(x - 29, on, 58, 4, p.sun)
+          .setOrigin(0, 0.5)
+          .setDepth(6);
+        this.progress.push({ bar, start: plot.order.startedAt, end: plot.order.completesAt });
+        this.decor.push(back, bar);
+      } else if (upgradable.has(plot.type)) {
+        const indicator = this.add.graphics().setDepth(3);
+        const px = x + w * 0.24;
+        const py = y - w * 0.25;
+        indicator.lineStyle(3.2, p.sun, 0.42).strokeEllipse(x, y + 13, w * 0.77, w * 0.48);
+        indicator.fillStyle(p.sun, 0.2).fillCircle(px, py, 15);
+        indicator.fillStyle(p.night, 0.9).fillCircle(px, py, 10);
+        indicator.lineStyle(1.6, p.sun).strokeCircle(px, py, 10);
+        indicator
+          .fillStyle(p.sun)
+          .fillTriangle(px, py - 5, px - 5, py + 2, px + 5, py + 2)
+          .fillRect(px - 1.5, py + 1, 3, 4);
+        this.decor.push(indicator);
+      }
+      if (plot.type === 'houses' && plot.level) {
+        for (let i = 0; i < 4; i++) {
+          const cloud = this.add
+            .image(x + 22, y - 27, 'capital-ambient', 'smoke')
+            .setDepth(3)
+            .setData('y', y - 27);
+          this.smoke.push(cloud);
+          this.decor.push(cloud);
+        }
       }
     }
-    // Level pips along the bottom edge (cap 10), so upgrades read at a glance.
-    const pips = Math.min(p.level, 10);
-    const gap = Math.min(9, (w - 12) / Math.max(pips, 1));
-    const px0 = x + w / 2 - ((pips - 1) * gap) / 2;
-    for (let i = 0; i < pips; i++) {
-      g.fillStyle(0xf3d77e, 1).fillCircle(px0 + i * gap, y + w - 7, 3);
-      g.lineStyle(1, INK, 1).strokeCircle(px0 + i * gap, y + w - 7, 3);
+    const moats = forts.filter((f) => f.kind === 'moat' && f.state === 'built');
+    const ripples = Math.min(moats.length, 16);
+    for (let i = 0; i < ripples; i++) {
+      const f = moats[Math.floor((i * moats.length) / ripples)];
+      if (!f) continue;
+      const sheen = this.add
+        .image(EDGE + (f.col + 0.5) * CELL, EDGE + (f.row + 0.5) * CELL, 'capital-ambient', 'ripples')
+        .setDepth(2);
+      this.ripples.push(sheen);
+      this.decor.push(sheen);
     }
-    const name = BUILDINGS[p.type as BuildingId]?.nameAr ?? p.type;
-    const label = this.add
-      .text(x + w / 2, y + w / 2 - 2, `${name}\n${p.level}`, {
-        fontFamily: FONT,
-        fontSize: p.size >= 3 ? '17px' : '13px',
-        fontStyle: 'bold',
-        align: 'center',
-        color: '#fff6dc',
-        stroke: '#3b2414',
-        strokeThickness: 3,
-        resolution: Math.min(this.dpr * 2, 4),
-      })
-      .setOrigin(0.5)
-      .setDepth(2);
-    this.objects.push(label);
+    this.drawSelection();
+    this.zoomed();
+  }
+
+  refresh(data: CapitalData) {
+    this.town = data;
+    if (this.ready) this.drawTown();
+  }
+
+  setSelected(selected: CapitalCell | null) {
+    this.selected = selected;
+    if (this.ready) this.drawSelection();
+  }
+
+  setTime(now: number) {
+    this.now = now;
+    this.timeAt = performance.now();
+  }
+
+  focusCell(col: number, row: number) {
+    if (this.ready) this.focus(EDGE + (col + 0.5) * CELL, EDGE + (row + 0.5) * CELL, this.closeZoom());
+  }
+
+  protected tap(x: number, y: number) {
+    const col = Math.floor((x - EDGE) / CELL);
+    const row = Math.floor((y - EDGE) / CELL);
+    if (col < 0 || row < 0 || col >= GRID || row >= GRID) return;
+    if (this.town.editing && this.zoom * CELL < 44) {
+      this.focusCell(col, row);
+      return;
+    }
+    if (!this.town.editing && !plotAt(this.town.plots, col, row)) {
+      const tapRadius = 22 / this.zoom;
+      let best = tapRadius * tapRadius;
+      let nearest: CapitalPlot | undefined;
+      for (const plot of this.town.plots) {
+        if (!plot.level && !plot.order) continue;
+        const px = EDGE + (plot.col + plot.size / 2) * CELL;
+        const py = EDGE + (plot.row + plot.size / 2) * CELL;
+        const ds = (x - px) ** 2 + (y - py) ** 2;
+        if (ds < best) {
+          best = ds;
+          nearest = plot;
+        }
+      }
+      if (nearest && !this.town.forts.some((f) => f.col === col && f.row === row)) {
+        this.onTap(nearest.col, nearest.row);
+        return;
+      }
+    }
+    this.onTap(col, row);
+  }
+
+  private drawSelection() {
+    this.selection.clear();
+    if (!this.selected) return;
+    const { col, row } = this.selected;
+    const plot = this.town.editing ? undefined : plotAt(this.town.plots, col, row);
+    const x = EDGE + (plot?.col ?? col) * CELL + 2;
+    const y = EDGE + (plot?.row ?? row) * CELL + 2;
+    const w = (plot?.size ?? 1) * CELL - 4;
+    this.selection.fillStyle(p.sun, 0.14).fillRoundedRect(x, y, w, w, 7);
+    this.selection.lineStyle(5, p.umber, 0.8).strokeRoundedRect(x, y, w, w, 7);
+    this.selection.lineStyle(2.7, p.sun, 1).strokeRoundedRect(x, y, w, w, 7);
+  }
+
+  protected override zoomed() {
+    for (const { label, caption, numeral, keyLabel } of this.labels) {
+      const long = this.zoom > 0.68 || keyLabel;
+      const text = long ? caption : numeral;
+      if (label.text !== text) label.setText(text);
+      label.setScale(Math.min(2, (long ? 13 : 11) / (18 * this.zoom)));
+      label.setVisible(this.zoom > 0.28 || keyLabel);
+    }
+  }
+
+  protected override animate(time: number) {
+    const now = this.now + Math.max(0, performance.now() - this.timeAt);
+    for (const b of this.progress) b.bar.setScale(constructionProgress(b.start, b.end, now), 1);
+    this.birds.setVisible(!this.reduced);
+    if (this.reduced) {
+      for (const cloud of this.smoke) cloud.setVisible(false);
+      for (const ripple of this.ripples) ripple.setAlpha(0.35);
+      for (const tree of this.trees) tree.setRotation(0);
+      return;
+    }
+    for (let i = 0; i < this.smoke.length; i++) {
+      const cloud = this.smoke[i];
+      if (!cloud) continue;
+      const t = (time / 3600 + i / 4) % 1;
+      cloud
+        .setVisible(true)
+        .setY(Number(cloud.getData('y')) - t * 52)
+        .setScale(0.35 + t * 0.69)
+        .setAlpha(Math.sin(t * Math.PI) * 0.57);
+    }
+    for (let i = 0; i < this.ripples.length; i++)
+      this.ripples[i]?.setAlpha(0.33 + 0.27 * Math.sin(time / 620 + i));
+    for (let i = 0; i < this.trees.length; i++) this.trees[i]?.setRotation(Math.sin(time / 850 + i) * 0.045);
+    this.birds
+      .setPosition(230 + (time % 20000) / 31, 345 + Math.sin(time / 2100) * 47)
+      .setAlpha(Math.sin(((time % 20000) / 20000) * Math.PI) * 0.85);
   }
 }
 
 export interface CapitalGridHandle {
   zoomBy: (factor: number) => void;
+  focusCell: (col: number, row: number) => void;
 }
 
 export function CapitalGrid({
-  placed,
-  forts,
+  data,
+  selected,
+  now,
   onTap,
   handle,
 }: {
-  placed: Placed[];
-  forts: FortDraw[];
-  onTap?: (col: number, row: number) => void;
-  handle?: RefObject<CapitalGridHandle | null>;
+  data: CapitalData;
+  selected: CapitalCell | null;
+  now: number;
+  onTap: (col: number, row: number) => void;
+  handle: RefObject<CapitalGridHandle | null>;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<CapitalScene | null>(null);
-  const latest = useRef(placed);
-  latest.current = placed;
-  const latestForts = useRef(forts);
-  latestForts.current = forts;
+  const scene = useRef<CapitalScene>(null);
   const tap = useRef(onTap);
   tap.current = onTap;
-
   useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    let game: Phaser.Game | null = null;
-    let observer: ResizeObserver | null = null;
-    let cancelled = false;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const fonts = document.fonts?.load('bold 20px "Aref Ruqaa"').catch(() => undefined) ?? Promise.resolve();
-    void Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]).then(() => {
-      if (cancelled) return;
-      const w = Math.max(1, el.clientWidth);
-      const h = Math.max(1, el.clientHeight);
-      const s = new CapitalScene(dpr, { w, h }, latest.current, latestForts.current);
-      s.onTap = (c, r) => tap.current?.(c, r);
-      scene.current = s;
-      game = new Phaser.Game({
-        type: Phaser.AUTO,
-        parent: el,
-        backgroundColor: '#22150b',
-        scene: s,
-        audio: { noAudio: true },
-        banner: false,
-        scale: {
-          mode: Phaser.Scale.NONE,
-          width: Math.round(w * dpr),
-          height: Math.round(h * dpr),
-          zoom: 1 / dpr,
-        },
-      });
-      observer = new ResizeObserver(() => {
-        if (s.ready && el.clientWidth > 0 && el.clientHeight > 0) s.resize(el.clientWidth, el.clientHeight);
-      });
-      observer.observe(el);
-    });
-    if (handle) handle.current = { zoomBy: (f) => scene.current?.zoomBy(f) };
+    handle.current = {
+      zoomBy: (f) => {
+        if (scene.current?.ready) scene.current.zoomBy(f);
+      },
+      focusCell: (col, row) => scene.current?.focusCell(col, row),
+    };
     return () => {
-      cancelled = true;
-      observer?.disconnect();
-      scene.current = null;
-      game?.destroy(true);
+      handle.current = null;
     };
   }, [handle]);
-
   useEffect(() => {
-    if (scene.current?.ready) scene.current.refresh(placed, forts);
-  }, [placed, forts]);
-
-  return <div ref={host} className="world-map" dir="ltr" />;
+    scene.current?.refresh(data);
+  }, [data]);
+  useEffect(() => {
+    scene.current?.setSelected(selected);
+  }, [selected]);
+  useEffect(() => {
+    scene.current?.setTime(now);
+  }, [now]);
+  return (
+    <AtlasCanvas
+      sceneRef={scene}
+      label="لوحة العاصمة والتحصينات"
+      makeScene={(host, dpr) => {
+        const instance = new CapitalScene(host, dpr, data, (c, r) => tap.current(c, r));
+        instance.setSelected(selected);
+        instance.setTime(now);
+        return instance;
+      }}
+    />
+  );
 }

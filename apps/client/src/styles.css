@@ -810,63 +810,25 @@ details[open] > summary {
 .world-map-wrap {
   position: absolute;
   inset: 0;
-  background: var(--parchment);
+  background: var(--atlas-night);
+  isolation: isolate;
 }
 
 .world-map {
   position: absolute;
   inset: 0;
   touch-action: none;
+  cursor: grab;
 }
 
-.world-map canvas {
+.world-map:active {
+  cursor: grabbing;
+}
+
+.world-map > canvas {
   display: block;
-}
-
-.map-tools {
-  position: absolute;
-  inset-block-start: 10px;
-  inset-inline-end: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.map-tools .icon-btn {
-  width: 42px;
-  height: 42px;
-  color: var(--gold-light);
-  font: 800 1.4rem var(--font-body);
-  line-height: 1;
-}
-
-.map-legend {
-  position: absolute;
-  inset-block-start: 10px;
-  inset-inline-start: 10px;
-  max-width: 62%;
-}
-
-.map-legend > summary {
-  margin: 0;
-}
-
-.map-legend ul {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  list-style: none;
-  border: 2px solid var(--gold-dark);
-  border-radius: 12px;
-  background: var(--grain), var(--parchment-light);
-  box-shadow: 0 6px 12px rgb(0 0 0 / 0.35);
-  font-size: 0.85rem;
-  font-weight: 700;
-}
-
-.map-legend li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .swatch {
@@ -876,26 +838,6 @@ details[open] > summary {
   border: 1.5px solid var(--ink);
   border-radius: 3px;
   transform: rotate(45deg);
-}
-
-.map-info {
-  position: absolute;
-  inset-inline: 8px;
-  inset-block-end: 8px;
-  animation: screen-in 0.25s ease-out;
-}
-
-.map-info .panel-title {
-  margin-bottom: 2px;
-}
-
-.map-info p {
-  margin: 0;
-  text-align: center;
-}
-
-.map-info .owner {
-  font-weight: 800;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -962,20 +904,6 @@ details[open] > summary {
 }
 
 /* ---------- Capital fortification editor ---------- */
-.fort-sheet {
-  position: absolute;
-  inset-inline: 8px;
-  bottom: 8px;
-  z-index: 5;
-  display: grid;
-  gap: 6px;
-  padding: 8px 10px;
-  border: 1.5px solid var(--gold-dark);
-  border-radius: 10px;
-  background: var(--grain), linear-gradient(var(--parchment-light), var(--parchment-dark));
-  box-shadow: 0 3px 10px rgb(0 0 0 / 35%);
-  font-size: 0.9rem;
-}
 .fort-row {
   display: flex;
   align-items: center;
@@ -1045,4 +973,253 @@ details[open] > summary {
 }
 .garrison-reserve {
   opacity: 0.85;
+}
+
+/* Illustrated scenes use the pigments supplied by sceneArt.ts. */
+.screen-capital,
+.screen-map {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+@media (min-width: 700px) {
+  .game:has(.screen-capital, .screen-map) {
+    max-width: min(1180px, calc(100vw - 48px));
+  }
+
+  .game:has(.screen-capital, .screen-map) > :is(.hud, .bottom-nav) {
+    padding-inline: max(10px, calc((100% - 780px) / 2));
+  }
+}
+
+.atlas-title {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
+  max-inline-size: calc(100% - 82px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px 7px 15px;
+  border: 1px solid color-mix(in srgb, var(--atlas-gold) 66%, transparent);
+  border-radius: 9px;
+  background: linear-gradient(112deg, var(--atlas-night), var(--atlas-ink));
+  color: var(--atlas-cream);
+  box-shadow: 0 4px 10px rgb(0 0 0 / 42%);
+  pointer-events: none;
+}
+
+.atlas-seal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--atlas-ink), var(--atlas-tile) 27%);
+}
+
+.atlas-title h2 {
+  margin: 0;
+  color: var(--atlas-cream);
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+
+.atlas-title p {
+  margin: 0;
+  color: var(--atlas-gold);
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+
+.map-tools {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+  gap: 5px;
+}
+
+.map-tools .icon-btn,
+.atlas-close {
+  width: 44px;
+  height: 44px;
+  background: var(--atlas-night);
+  border: 1px solid var(--atlas-gold);
+  border-radius: 8px;
+  color: var(--atlas-cream);
+  display: grid;
+  place-items: center;
+  font: 800 1.25rem/1 var(--font-body);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 38%);
+}
+
+.world-map-wrap :is(button, select, summary):focus-visible {
+  outline: 2px solid var(--atlas-sun);
+  outline-offset: 2px;
+}
+
+.atlas-dock {
+  position: absolute;
+  z-index: 5;
+  inset-inline-start: 12px;
+  inset-inline-end: auto;
+  inset-block-end: 12px;
+  inline-size: min(430px, calc(100% - 24px));
+  padding: 6px 8px;
+  display: grid;
+  gap: 3px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 11px;
+  color: var(--atlas-cream);
+  background: linear-gradient(137deg, var(--atlas-ink), var(--atlas-night));
+  box-shadow: 0 4px 15px rgb(0 0 0 / 50%);
+}
+
+.atlas-dock :is(.btn, .chip, summary) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.atlas-dock .fort-row {
+  gap: 5px;
+}
+
+.atlas-dock .fort-sum {
+  font-size: 0.78rem;
+}
+
+.atlas-dock .fort-err {
+  color: var(--atlas-sun);
+}
+
+.atlas-inspect {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.atlas-inspect select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  border: 1px solid color-mix(in srgb, var(--atlas-gold), transparent 40%);
+  border-radius: 7px;
+  background: var(--atlas-night);
+  color: var(--atlas-cream);
+  padding-inline: 10px;
+  font: 700 0.82rem var(--font-body);
+}
+
+.atlas-close {
+  flex: none;
+  font: 700 1.25rem var(--font-body);
+}
+
+.atlas-selection {
+  display: grid;
+  gap: 1px;
+  padding: 3px 9px 6px;
+}
+
+.atlas-selection strong {
+  font: 700 1.15rem var(--font-display);
+}
+
+.atlas-selection span {
+  color: var(--atlas-parchment);
+  font-size: 0.77rem;
+}
+
+.atlas-selection progress {
+  inline-size: 100%;
+  block-size: 7px;
+  accent-color: var(--atlas-sun);
+}
+
+@media (max-height: 530px) {
+  .atlas-dock {
+    max-block-size: 54%;
+    overflow: auto;
+  }
+}
+
+@media (min-width: 700px) {
+  .atlas-title,
+  .atlas-dock {
+    inset-inline-start: 22px;
+  }
+
+  .atlas-title,
+  .map-tools {
+    inset-block-start: 20px;
+  }
+
+  .map-tools {
+    inset-inline-end: 22px;
+  }
+
+  .atlas-dock {
+    inset-block-end: 20px;
+  }
+}
+
+.atlas-key {
+  position: relative;
+  flex: none;
+}
+
+.atlas-key > summary {
+  display: grid;
+  place-items: center;
+  min-inline-size: 72px;
+  list-style: none;
+  padding-inline: 7px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 7px;
+  color: var(--atlas-cream);
+  background: var(--atlas-night);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.atlas-key > summary::-webkit-details-marker {
+  display: none;
+}
+
+.atlas-key ul {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + 7px);
+  inset-inline-end: 0;
+  inline-size: max-content;
+  max-inline-size: 220px;
+  max-block-size: min(45vh, 360px);
+  overflow: auto;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 9px;
+  background: var(--atlas-night);
+  box-shadow: 0 3px 13px rgb(0 0 0 / 40%);
+  font-size: 0.8rem;
+}
+
+.atlas-key li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.atlas-selection .atlas-warning {
+  color: var(--atlas-sun);
+  font-weight: 800;
 }

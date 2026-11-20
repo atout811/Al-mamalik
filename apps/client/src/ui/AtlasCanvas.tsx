@@ -1,0 +1,52 @@
+import { useEffect, useRef, type RefObject } from 'react';
+import Phaser from 'phaser';
+import type { AtlasScene } from './AtlasScene.ts';
+
+export function AtlasCanvas<T extends AtlasScene>({
+  makeScene,
+  sceneRef,
+  label,
+}: {
+  makeScene: (host: HTMLDivElement, dpr: number) => T;
+  sceneRef: RefObject<T | null>;
+  label: string;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const factory = useRef(makeScene);
+  factory.current = makeScene;
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let game: Phaser.Game | undefined;
+    let stopped = false;
+    const start = () => {
+      if (game || stopped) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = Math.max(1, Math.round(el.clientWidth * dpr));
+      const height = Math.max(1, Math.round(el.clientHeight * dpr));
+      const scene = factory.current(el, dpr);
+      sceneRef.current = scene;
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: el,
+        scene,
+        banner: false,
+        audio: { noAudio: true },
+        input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+        scale: { mode: Phaser.Scale.NONE, width, height },
+      });
+    };
+    // Let Cairo shape the cached canvas labels. Segoe UI and Tahoma cover offline devices.
+    const timeout = window.setTimeout(start, 550);
+    void document.fonts.load('bold 18px Cairo', 'العاصمة').then(start, start);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timeout);
+      sceneRef.current = null;
+      game?.destroy(true);
+    };
+  }, [sceneRef]);
+
+  return <div ref={host} className="world-map" dir="ltr" role="img" aria-label={label} />;
+}
