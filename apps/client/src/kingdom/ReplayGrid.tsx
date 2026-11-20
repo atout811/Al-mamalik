@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
-import { UNITS, type SiegeLog } from '@mamalik/shared';
+import { UNITS, type HeatCell, type SiegeLog } from '@mamalik/shared';
 import { INK } from '../map/mapStyle.ts';
 import { replayAt, type PieceState, type SquadState } from '../replay/state.ts';
 import { BUILDING_COLOURS, GRID, type Placed } from './layout.ts';
@@ -22,6 +22,8 @@ class ReplayScene extends Phaser.Scene {
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: { dist: number; zoom: number } | null = null;
   private dyn!: Phaser.GameObjects.Graphics;
+  private heatG!: Phaser.GameObjects.Graphics;
+  private heat: HeatCell[] = [];
   private labels = new Map<string, Phaser.GameObjects.Text>();
   private tick = 0;
 
@@ -42,11 +44,13 @@ class ReplayScene extends Phaser.Scene {
     this.drawGround();
     this.drawBuildings();
     this.dyn = this.add.graphics().setDepth(5);
+    this.heatG = this.add.graphics().setDepth(7);
     this.fit();
     this.zoom = this.minZoom;
     this.setupInput();
     this.ready = true;
     this.render(this.tick);
+    this.drawHeat();
     this.applyCamera();
   }
 
@@ -156,6 +160,39 @@ class ReplayScene extends Phaser.Scene {
   setTick(tick: number) {
     this.tick = tick;
     if (this.ready) this.render(tick);
+  }
+
+  /** Heat overlay: orange = wall damage, red ring = breach, blue = tower damage (number = kills), purple = traps. */
+  setHeat(heat: HeatCell[]) {
+    this.heat = heat;
+    if (this.ready) this.drawHeat();
+  }
+
+  private drawHeat() {
+    const g = this.heatG;
+    g.clear();
+    const maxWall = Math.max(1, ...this.heat.map((h) => h.wallDamage));
+    const maxTower = Math.max(1, ...this.heat.map((h) => h.towerDamage));
+    const maxTrap = Math.max(1, ...this.heat.map((h) => h.trapDamage));
+    for (const h of this.heat) {
+      const x = h.col * CELL;
+      const y = h.row * CELL;
+      if (h.wallDamage > 0)
+        g.fillStyle(0xe8651a, 0.2 + 0.35 * (h.wallDamage / maxWall)).fillRect(x, y, CELL, CELL);
+      if (h.towerDamage > 0)
+        g.fillStyle(0x2f7bd8, 0.2 + 0.35 * (h.towerDamage / maxTower)).fillCircle(
+          x + CELL / 2,
+          y + CELL / 2,
+          CELL * 0.9,
+        );
+      if (h.trapDamage > 0)
+        g.fillStyle(0x8a2fb8, 0.2 + 0.35 * (h.trapDamage / maxTrap)).fillRect(x, y, CELL, CELL);
+      if (h.breached) g.lineStyle(5, 0xd81b1b, 1).strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
+      if (h.towerKills > 0) {
+        for (let i = 0; i < Math.min(h.towerKills, 6); i++)
+          g.fillStyle(0xfff6dc, 1).fillCircle(x + 7 + i * 7, y + 7, 3);
+      }
+    }
   }
 
   setLog(log: SiegeLog, placed: Placed[]) {
@@ -294,17 +331,19 @@ export function ReplayGrid({
   log,
   placed,
   tick,
+  heat,
   handle,
 }: {
   log: SiegeLog;
   placed: Placed[];
   tick: number;
+  heat?: HeatCell[] | null;
   handle?: RefObject<ReplayGridHandle | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ReplayScene | null>(null);
-  const latest = useRef({ log, placed, tick });
-  latest.current = { log, placed, tick };
+  const latest = useRef({ log, placed, tick, heat });
+  latest.current = { log, placed, tick, heat };
 
   useEffect(() => {
     const el = host.current;
@@ -320,6 +359,7 @@ export function ReplayGrid({
       const h = Math.max(1, el.clientHeight);
       const s = new ReplayScene(dpr, { w, h }, latest.current.log, latest.current.placed);
       s.setTick(latest.current.tick);
+      s.setHeat(latest.current.heat ?? []);
       scene.current = s;
       game = new Phaser.Game({
         type: Phaser.AUTO,
@@ -353,6 +393,10 @@ export function ReplayGrid({
   useEffect(() => {
     scene.current?.setTick(tick);
   }, [tick]);
+
+  useEffect(() => {
+    scene.current?.setHeat(heat ?? []);
+  }, [heat]);
 
   return <div ref={host} className="world-map" dir="ltr" />;
 }

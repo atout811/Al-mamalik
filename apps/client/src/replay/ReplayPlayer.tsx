@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FORTS, siegeReportLines, type Phase, type SiegeLog } from '@mamalik/shared';
+import {
+  attackerHints,
+  defenderLessons,
+  FORTS,
+  rematchLines,
+  siegeHeat,
+  siegeReportLines,
+  type Cell,
+  type Phase,
+  type SiegeLog,
+} from '@mamalik/shared';
 import { ReplayGrid, type ReplayGridHandle } from '../kingdom/ReplayGrid.tsx';
 import type { Placed } from '../kingdom/layout.ts';
 import { replayAt, timelineMarks } from './state.ts';
@@ -27,15 +37,25 @@ export function ReplayPlayer({
   placed,
   title,
   onClose,
+  onFix,
+  before,
+  role = 'defender',
 }: {
   log: SiegeLog;
   placed: Placed[];
   title: string;
   onClose: () => void;
+  /** "Fix it": the player closes the replay and opens the defence editor on this cell. */
+  onFix?: (focus: Cell) => void;
+  /** The same attack against the layout as it was: shows a before/after summary (rematch). */
+  before?: SiegeLog;
+  role?: 'defender' | 'attacker';
 }) {
   const [tick, setTick] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [fast, setFast] = useState(false);
+  const [heatOn, setHeatOn] = useState(false);
+  const [tab, setTab] = useState<'defender' | 'attacker'>(role);
   const handle = useRef<ReplayGridHandle | null>(null);
   const speed = fast ? 2 : 1;
 
@@ -64,9 +84,13 @@ export function ReplayPlayer({
 
   const marks = useMemo(() => timelineMarks(log, LABELS), [log]);
   const lines = useMemo(() => siegeReportLines(log), [log]);
+  const lessons = useMemo(() => defenderLessons(log), [log]);
+  const hints = useMemo(() => attackerHints(log), [log]);
+  const compare = useMemo(() => (before ? rematchLines(before, log) : null), [before, log]);
   const whole = Math.floor(tick);
   const state = useMemo(() => replayAt(log, whole), [log, whole]);
   const atEnd = tick >= log.endTick;
+  const heat = useMemo(() => (heatOn ? siegeHeat(log, whole) : null), [heatOn, log, whole]);
   const pct = (t: number) => `${(t / Math.max(1, log.endTick)) * 100}%`;
   const alive = (side: 'attacker' | 'defender') =>
     state.squads.filter((s) => s.side === side && !s.lost).reduce((n, s) => n + s.count, 0);
@@ -93,7 +117,7 @@ export function ReplayPlayer({
       </header>
 
       <div className="replay-stage">
-        <ReplayGrid log={log} placed={placed} tick={tick} handle={handle} />
+        <ReplayGrid log={log} placed={placed} tick={tick} heat={heat} handle={handle} />
         <div className="map-tools">
           <button className="icon-btn" aria-label="تكبير" onClick={() => handle.current?.zoomBy(1.4)}>
             +
@@ -127,6 +151,14 @@ export function ReplayPlayer({
         >
           ×2
         </button>
+        <button
+          className={heatOn ? 'chip on' : 'chip'}
+          aria-pressed={heatOn}
+          onClick={() => setHeatOn((h) => !h)}
+          aria-label="خريطة الحرارة"
+        >
+          🔥
+        </button>
         <div className="replay-track" dir="ltr">
           <input
             type="range"
@@ -153,6 +185,63 @@ export function ReplayPlayer({
         <span className="replay-time">
           {Math.round(whole / TICKS_PER_SECOND)}/{Math.round(log.endTick / TICKS_PER_SECOND)} ث
         </span>
+      </div>
+
+      {heatOn && (
+        <p className="heat-legend">
+          <span className="wall">ضرر السور</span> <span className="breach">اتهدم</span>{' '}
+          <span className="tower">ضرب الأبراج (نقط = قتلى)</span> <span className="trap">فخاخ</span>
+        </p>
+      )}
+
+      <div className="lessons">
+        {compare && (
+          <ul className="lesson-compare">
+            {compare.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        )}
+        <div className="fort-tools" role="tablist">
+          <button
+            role="tab"
+            aria-selected={tab === 'defender'}
+            className={tab === 'defender' ? 'chip on' : 'chip'}
+            onClick={() => setTab('defender')}
+          >
+            🛡️ دروس للمدافع
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'attacker'}
+            className={tab === 'attacker' ? 'chip on' : 'chip'}
+            onClick={() => setTab('attacker')}
+          >
+            ⚔️ نصايح للمهاجم
+          </button>
+        </div>
+        {tab === 'defender' ? (
+          <ul className="lesson-list">
+            {lessons.map((l) => (
+              <li key={l.id}>
+                <span>{l.textAr}</span>
+                {onFix && l.focus ? (
+                  <button className="btn small" onClick={() => onFix(l.focus as Cell)}>
+                    صلّحها
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="lesson-list">
+            {hints.map((h, i) => (
+              <li key={i}>
+                <span>{h}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <ul className="replay-report">

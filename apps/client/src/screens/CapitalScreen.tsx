@@ -9,7 +9,9 @@ import {
   RESOURCES,
   STARTER_LAYOUTS,
   type FortKind,
+  type Cell,
   type FortPiece,
+  type SiegeLog,
   type ResourceId,
 } from '@mamalik/shared';
 import { api } from '../api.ts';
@@ -17,7 +19,14 @@ import { CapitalGrid, type CapitalGridHandle, type FortDraw } from '../kingdom/C
 import { GarrisonPanel } from '../kingdom/GarrisonPanel.tsx';
 import { layoutCapital } from '../kingdom/layout.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
-import { defaultDefence, sampleBattle } from '../replay/sample.ts';
+import {
+  defaultDefence,
+  PRACTICE_ATTACKS,
+  runAttack,
+  SAMPLE_ATTACK,
+  type Attack,
+  type SampleDefence,
+} from '../replay/sample.ts';
 import { ERROR_MESSAGES, formatDuration } from '../format.ts';
 import { Loading } from '../ui/Shell.tsx';
 import type { KingdomState } from '../useKingdom.ts';
@@ -36,7 +45,9 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
   const [garrisonOpen, setGarrisonOpen] = useState(false);
-  const [replayOpen, setReplayOpen] = useState(false);
+  const [replay, setReplay] = useState<{ log: SiegeLog; before?: SiegeLog; title: string } | null>(null);
+  const [attack, setAttack] = useState<Attack>(SAMPLE_ATTACK);
+  const [focus, setFocus] = useState<Cell | null>(null);
   const [tool, setTool] = useState<Tool>('wall_wood');
   const [draft, setDraft] = useState<Map<string, FortPiece>>(new Map());
 
@@ -102,15 +113,49 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
     return out;
   }, [kingdom, editing, draft, current]);
 
-  const sample = useMemo(() => {
-    if (!replayOpen || !kingdom) return null;
+  /** The garrison as saved (or the sample one) on top of the given pieces. */
+  const defenceWith = (pieces: readonly FortPiece[]): SampleDefence | null => {
+    if (!kingdom) return null;
     const base = defaultDefence();
-    const own = kingdom.fort.pieces.map((p) => ({ kind: p.kind, col: p.col, row: p.row }));
     const g = kingdom.garrison;
     const hasOrders = [g.wall, g.gate, g.reserve].some((u) => Object.values(u).some((n) => (n ?? 0) > 0));
     const orders = hasOrders ? { wall: g.wall, gate: g.gate, reserve: g.reserve, rule: g.rule } : base;
-    return sampleBattle({ ...orders, pieces: own.length > 0 ? own : base.pieces }, `sample-${kingdom.id}`);
-  }, [replayOpen, kingdom]);
+    return { ...orders, pieces: pieces.length > 0 ? pieces : base.pieces };
+  };
+  const seed = `sample-${kingdom?.id ?? ''}`;
+  /** Practice arena: the attack against the built layout (or, in the editor, the draft). Free, never saved. */
+  const fight = (a: Attack, rematch: boolean) => {
+    const was = defenceWith(current);
+    const now = defenceWith(rematch ? [...draft.values()] : current);
+    if (!was || !now) return;
+    const log = runAttack(a, now, seed).log;
+    setReplay(
+      rematch
+        ? { log, before: runAttack(a, was, seed).log, title: `نفس الهجوم على التعديل — ${a.nameAr}` }
+        : { log, title: `معركة تجريبية — ${a.nameAr}` },
+    );
+  };
+  /** "Fix it" from a lesson: close the replay and open the editor on the weak spot. */
+  const fixIt = (cell: Cell) => {
+    setReplay(null);
+    if (!editing) startEdit();
+    setFocus(cell);
+  };
+  const attackChips = (
+    <div className="fort-tools" role="radiogroup" aria-label="الجيش المهاجم">
+      {PRACTICE_ATTACKS.map((a) => (
+        <button
+          key={a.id}
+          role="radio"
+          aria-checked={attack.id === a.id}
+          className={attack.id === a.id ? 'chip on' : 'chip'}
+          onClick={() => setAttack(a)}
+        >
+          {a.nameAr}
+        </button>
+      ))}
+    </div>
+  );
 
   if (!kingdom) return <Loading />;
   const order = kingdom.fort.order;
@@ -126,15 +171,18 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
 
   return (
     <div className="world-map-wrap">
-      {sample && (
+      {replay && (
         <ReplayPlayer
-          log={sample.log}
+          key={replay.title}
+          log={replay.log}
+          {...(replay.before ? { before: replay.before } : {})}
           placed={placed}
-          title="معركة تجريبية على دفاعك"
-          onClose={() => setReplayOpen(false)}
+          title={replay.title}
+          onFix={fixIt}
+          onClose={() => setReplay(null)}
         />
       )}
-      <CapitalGrid placed={placed} forts={forts} onTap={tap} handle={handle} />
+      <CapitalGrid placed={placed} forts={forts} onTap={tap} focus={editing ? focus : null} handle={handle} />
       <div className="map-tools">
         <button className="icon-btn" aria-label="تكبير" onClick={() => handle.current?.zoomBy(1.4)}>
           +
@@ -180,7 +228,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
             ) : (
               <>
                 <span className="fort-sum">🏰 تحصينات: {kingdom.fort.pieces.length} قطعة</span>
-                <button className="btn small secondary" onClick={() => setReplayOpen(true)}>
+                <button className="btn small secondary" onClick={() => fight(attack, false)}>
                   معركة تجريبية
                 </button>
                 <button className="btn small secondary" onClick={() => setGarrisonOpen(true)}>
@@ -230,6 +278,8 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
                 فضّي الكل
               </button>
             </div>
+            <p className="practice-note">ميدان التجربة: اختار جيش وجرّب تعديلك قبل ما تبني (مجاناً).</p>
+            {attackChips}
             <div className="fort-row">
               <span className="fort-sum">
                 {!changed
@@ -238,7 +288,16 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
                     ? `${edit.place.length} جديد، ${edit.remove.length} هدم — ${costText(plan.cost)} — ${formatDuration(plan.seconds * 1000)}`
                     : ERROR_MESSAGES[plan.error]}
               </span>
-              <button className="btn small secondary" onClick={() => setEditing(false)}>
+              <button className="btn small secondary" onClick={() => fight(attack, true)}>
+                جرّب التعديل
+              </button>
+              <button
+                className="btn small secondary"
+                onClick={() => {
+                  setEditing(false);
+                  setFocus(null);
+                }}
+              >
                 إلغاء
               </button>
               <button

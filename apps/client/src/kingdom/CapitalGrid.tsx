@@ -118,6 +118,7 @@ class CapitalScene extends Phaser.Scene {
     this.ready = true;
     this.draw();
     this.applyCamera();
+    if (this.pendingFocus) this.setFocus(this.pendingFocus);
   }
 
   private fit() {
@@ -207,6 +208,26 @@ class CapitalScene extends Phaser.Scene {
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
       this.zoomBy(dy > 0 ? 0.87 : 1.15);
     });
+  }
+
+  private ring: Phaser.GameObjects.Graphics | null = null;
+  pendingFocus: { col: number; row: number } | null = null;
+
+  /** "Fix it": pulse a ring on the weak spot and zoom the camera onto it. Null clears it. */
+  setFocus(cell: { col: number; row: number } | null) {
+    this.ring?.destroy();
+    this.ring = null;
+    if (!cell || !this.ready) return;
+    const cx = cell.col * CELL + CELL / 2;
+    const cy = cell.row * CELL + CELL / 2;
+    const g = this.add.graphics().setDepth(9);
+    g.lineStyle(5, 0xd81b1b, 1).strokeCircle(cx, cy, CELL * 0.95);
+    g.lineStyle(2, 0xfff6dc, 1).strokeCircle(cx, cy, CELL * 1.15);
+    this.tweens.add({ targets: g, alpha: 0.25, duration: 650, yoyo: true, repeat: -1 });
+    this.ring = g;
+    this.zoom = Math.min(this.minZoom * 2.2, this.minZoom * MAX_ZOOM_FACTOR);
+    this.focus = { x: cx, y: cy };
+    this.applyCamera();
   }
 
   refresh(placed: Placed[], forts: FortDraw[]) {
@@ -303,11 +324,13 @@ export function CapitalGrid({
   placed,
   forts,
   onTap,
+  focus,
   handle,
 }: {
   placed: Placed[];
   forts: FortDraw[];
   onTap?: (col: number, row: number) => void;
+  focus?: { col: number; row: number } | null;
   handle?: RefObject<CapitalGridHandle | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -316,6 +339,8 @@ export function CapitalGrid({
   latest.current = placed;
   const latestForts = useRef(forts);
   latestForts.current = forts;
+  const latestFocus = useRef(focus);
+  latestFocus.current = focus;
   const tap = useRef(onTap);
   tap.current = onTap;
 
@@ -333,6 +358,7 @@ export function CapitalGrid({
       const h = Math.max(1, el.clientHeight);
       const s = new CapitalScene(dpr, { w, h }, latest.current, latestForts.current);
       s.onTap = (c, r) => tap.current?.(c, r);
+      s.pendingFocus = latestFocus.current ?? null;
       scene.current = s;
       game = new Phaser.Game({
         type: Phaser.AUTO,
@@ -365,6 +391,12 @@ export function CapitalGrid({
   useEffect(() => {
     if (scene.current?.ready) scene.current.refresh(placed, forts);
   }, [placed, forts]);
+
+  const focusKey = focus ? `${focus.col},${focus.row}` : '';
+  useEffect(() => {
+    scene.current?.setFocus(focus ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey]);
 
   return <div ref={host} className="world-map" dir="ltr" />;
 }

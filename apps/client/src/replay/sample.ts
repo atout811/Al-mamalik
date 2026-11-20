@@ -44,10 +44,49 @@ export const defaultDefence = (): SampleDefence => ({
   rule: 'reserve_to_breach',
 });
 
-export function sampleBattle(defence: SampleDefence = defaultDefence(), seed = 'sample'): SiegeResult {
+/** A repeatable attack: same army, plan and seed give the same battle against any layout. */
+export interface Attack {
+  id: string;
+  nameAr: string;
+  army: UnitCounts;
+  plan: AttackPlanV2;
+}
+
+/** Made-up armies for the practice arena (GDD ميدان التجربة). */
+export const PRACTICE_ATTACKS: readonly Attack[] = [
+  { id: 'sample', nameAr: 'الجيش الذكي (شمال)', army: SAMPLE_ARMY, plan: SAMPLE_PLAN },
+  { id: 'lazy', nameAr: 'هجوم كسول (جنوب)', army: { spearman: 30, swordsman: 30 }, plan: {} },
+  {
+    id: 'east_siege',
+    nameAr: 'حصار من الشرق',
+    army: { catapult: 4, ram: 1, ladders: 3, spearman: 20, archer: 15 },
+    plan: {
+      side: 'E',
+      targetPriority: 'weakest_wall',
+      waves: [
+        ['catapult', 'ram', 'ladders'],
+        ['spearman', 'archer'],
+      ],
+    },
+  },
+  {
+    id: 'west_rush',
+    nameAr: 'اندفاع من الغرب',
+    army: { knight: 15, swordsman: 20, ladders: 3, ram: 2 },
+    plan: { side: 'W', targetPriority: 'towers' },
+  },
+];
+
+export const SAMPLE_ATTACK: Attack = PRACTICE_ATTACKS[0] as Attack;
+
+export function runAttack(
+  attack: Attack,
+  defence: SampleDefence = defaultDefence(),
+  seed = 'sample',
+): SiegeResult {
   return simulateBattleV2(
-    SAMPLE_ARMY,
-    SAMPLE_PLAN,
+    attack.army,
+    attack.plan,
     defence.pieces,
     {
       wall: defence.wall,
@@ -60,3 +99,6 @@ export function sampleBattle(defence: SampleDefence = defaultDefence(), seed = '
     seed,
   );
 }
+
+export const sampleBattle = (defence: SampleDefence = defaultDefence(), seed = 'sample'): SiegeResult =>
+  runAttack(SAMPLE_ATTACK, defence, seed);

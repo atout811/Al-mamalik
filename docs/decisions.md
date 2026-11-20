@@ -408,3 +408,13 @@ by terrain and slowest unit; only milestone-1 units.
 - **Playback.** 1 tick = 0.5 s (120 ticks ≈ 1 min), ×2 toggle, fractional ticks interpolate squad positions between cells. React owns time (rAF); Phaser (`ReplayGrid.tsx`) only draws the tick it is given.
 - **Reuse.** The wall/gate/tower/moat/trap drawing was lifted out of `CapitalGrid` into an exported `drawFortCell` (and `CELL` is exported) so the replay shows the same art. ⚠ This touches `CapitalGrid.tsx`; expect a small merge with Codex's `visuals/kingdom-and-map` changes there.
 - **⚠ Left for step 6/polish:** heat overlay, lessons, real battle entry from the army/battle list, sound, thinning the log (hundreds of `move` events were fine here).
+
+## 2026-11-20 — Milestone 2, step 6 (learning loop)
+
+- **Client + shared only; no server command.** `packages/shared/src/siege/lessons.ts`: `defenderLessons(log)` (≤ 3 rule-based insights, each with a `focus` cell), `attackerHints(log)` (≤ 4), `siegeHeat(log, upTo)` (per-cell wall damage, breach, tower damage/kills, trap damage) and `rematchLines(before, after)`. Pure, tested, no AI. Rules: first breach + whether a tower/archer squad covers it; no tower on the approach side; one tower doing ≥ 40% of tower damage / towers that never fired / no towers; traps that never fired; "held" fallback so a lesson is never empty.
+- **Heat overlay** is a toggle (🔥) on the replay, cumulative up to the current tick (orange = wall damage, red frame = breach, blue = tower damage with dots for kills, purple = traps).
+- **"Fix it"** (صلّحها) closes the replay, opens the defence editor and pulses a ring on the weak cell (camera zooms to it).
+- **Rematch / practice arena (decision 3: free, nothing saved).** In the editor, pick a made-up army (4 presets in `replay/sample.ts`) and press "جرّب التعديل": the same attack + seed runs against the _draft_ layout (not yet built, no cost) and the replay opens with before/after lines. Deterministic sim ⇒ identical attack every time. The garrison used is the saved one.
+- **⚠ Real attacks are not rematchable yet** — battles still run on the M1 sim and store M1 logs; only the sandbox attacks exist. When arrivals move to v2, store the attack (army, plan, seed) next to the log; `fight(attack, rematch)` in `CapitalScreen` already takes exactly that.
+- **⚠ Attacker hints are generic rules**, shown on a second tab of the same card. "Scouting shows walls and towers, not traps" is only text for now (spies are out of scope).
+- **Not done:** the world-map "attacked from" arrows (needs real v2 battle history).

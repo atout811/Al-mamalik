@@ -1165,3 +1165,69 @@ details[open] > summary {
   overflow-y: auto;
   line-height: 1.7;
 }
+
+/* Learning loop (M2 step 6) */
+.lessons {
+  padding: 8px 14px 0;
+}
+.lesson-list,
+.lesson-compare {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lesson-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--gold-dark);
+  line-height: 1.6;
+}
+.lesson-list li span {
+  flex: 1;
+  min-width: 0;
+}
+.lesson-compare {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--gold);
+  font-weight: 700;
+  line-height: 1.7;
+}
+.heat-legend {
+  margin: 0;
+  padding: 4px 14px;
+  font-size: 0.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.heat-legend span {
+  padding: 1px 8px;
+  border-radius: 8px;
+  color: #fff;
+}
+.heat-legend .wall {
+  background: #e8651a;
+}
+.heat-legend .breach {
+  background: #d81b1b;
+}
+.heat-legend .tower {
+  background: #2f7bd8;
+}
+.heat-legend .trap {
+  background: #8a2fb8;
+}
+.practice-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.replay-overlay {
+  overflow-y: auto;
+}
+.replay-overlay .replay-report {
+  flex: none;
+  overflow: visible;
+}
