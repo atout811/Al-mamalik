@@ -17,6 +17,7 @@ import { ApiError } from './errors.ts';
 import { cancelTraining, marchArmy, startTraining } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { processDueEvents } from './services/events.ts';
+import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { getSeasonMap } from './services/map.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
@@ -145,6 +146,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const map = await getSeasonMap(deps.db, user.id, param(req, 'seasonId'));
     return { map, serverNow: now() };
+  });
+
+  app.get('/seasons/:seasonId/journals', async (req) => {
+    const user = await requireUser(req);
+    const journals = await listJournals(deps.db, user.id, param(req, 'seasonId'));
+    return { journals, serverNow: now() };
   });
 
   app.get('/kingdoms/:kingdomId', async (req) => {

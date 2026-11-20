@@ -14,3 +14,4 @@ export * from './army/battle.ts';
 export * from './map/generateMap.ts';
 export * from './kingdom/startingKingdom.ts';
 export * from './commands.ts';
+export * from './journal/journal.ts';

@@ -227,7 +227,7 @@ h3 {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   padding: 2px 4px calc(env(safe-area-inset-bottom) + 4px);
   background: linear-gradient(var(--leather-light), var(--leather));
   border-top: 3px solid var(--gold);
@@ -941,4 +941,22 @@ details[open] > summary {
 
 .army-form input[type='number'] {
   inline-size: 5.5em;
+}
+
+.journal-text {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.8;
+  direction: rtl;
+}
+
+.journal-mine {
+  margin-top: 12px;
+}
+
+.journal-mine summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin-bottom: 8px;
 }

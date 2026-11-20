@@ -78,11 +78,12 @@ export function ResourceBar({ kingdom, now }: { kingdom: KingdomView | null; now
   );
 }
 
-export type Tab = 'kingdom' | 'map' | 'alerts' | 'profile';
+export type Tab = 'kingdom' | 'map' | 'journal' | 'alerts' | 'profile';
 
 const TABS: { id: Tab; icon: IconName; label: string }[] = [
   { id: 'kingdom', icon: 'kingdom', label: 'المملكة' },
   { id: 'map', icon: 'map', label: 'الخريطة' },
+  { id: 'journal', icon: 'scroll', label: 'الجرنال' },
   { id: 'alerts', icon: 'bell', label: 'الإشعارات' },
   { id: 'profile', icon: 'profile', label: 'حسابي' },
 ];

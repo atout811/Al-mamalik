@@ -123,6 +123,15 @@ export interface MapView {
   edges: { a: string; b: string; crossesRiver: boolean }[];
 }
 
+export interface JournalEntry {
+  id: string;
+  day: string;
+  dayNumber: number;
+  publishedAt: number;
+  groupText: string;
+  myText: string | null;
+}
+
 type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
 const realApi = {
@@ -136,6 +145,8 @@ const realApi = {
   join: (seasonId: string, kingdomName: string) =>
     request<{ kingdomId: string }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
   map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
+  journals: (seasonId: string) =>
+    request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/seasons/${seasonId}/journals`),
   kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
   build: (kingdomId: string, regionId: string, type: string) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),

@@ -151,6 +151,21 @@ export const demoApi = {
   seasons: () => Promise.resolve({ seasons: [w().season], serverNow: Date.now() }),
   join: () => Promise.resolve({ kingdomId: 'k0' }),
   map: () => Promise.resolve({ map: w().map, serverNow: Date.now() }),
+  journals: () =>
+    Promise.resolve({
+      journals: [
+        {
+          id: 'j1',
+          day: '2026-11-21',
+          dayNumber: 2,
+          publishedAt: Date.now(),
+          groupText:
+            '📰 جرنال الممالك — اليوم 2\n\n⚔️ مملكة الشمال ضربت قطاع الطرق في الوادي واخدت الإقليم.\n\n👑 الترتيب (بعدد الأقاليم):\n1- الشمال (4)\n2- النهر (3)\n\n🏅 بطل اليوم: مملكة الشمال (1 انتصار)',
+          myText: '📜 ملخص مملكة الشمال — اليوم 2\n\n🗺️ الأقاليم: 4',
+        },
+      ],
+      serverNow: Date.now(),
+    }),
   kingdom: reply,
   build: reply,
   cancelBuild: reply,

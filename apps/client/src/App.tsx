@@ -5,6 +5,7 @@ import { DEMO } from './demo.ts';
 import { errorMessage } from './format.ts';
 import { Kingdom } from './screens/Kingdom.tsx';
 import { Login } from './screens/Login.tsx';
+import { Journal } from './screens/Journal.tsx';
 import { Notifications } from './screens/Notifications.tsx';
 import { Account, Profile } from './screens/Profile.tsx';
 import { Seasons } from './screens/Seasons.tsx';
@@ -141,6 +142,8 @@ export function App() {
     ) : (
       <Loading />
     );
+  } else if (tab === 'journal') {
+    body = k.kingdom ? <Journal seasonId={k.kingdom.season.id} /> : <Loading />;
   } else if (tab === 'alerts') {
     body = <Notifications />;
   } else if (tab === 'profile') {

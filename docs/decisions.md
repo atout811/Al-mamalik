@@ -335,3 +335,18 @@ by terrain and slowest unit; only milestone-1 units.
 - **Both players get a push**, and the kingdom view carries the last 20 battles with the full log; the client
   renders a text report from it (Army tab).
 - **Seed:** `battle:<army id>`, so a replay of the same army always gives the same fight.
+
+## 2026-11-20 — Milestone 1, step 8 (daily journal)
+
+- **Storage:** `chronicle_entries` (new migration `journal`), one row per season, kind and Cairo day. `data` keeps
+  the structured facts, `body` the group text. Written once; a retry inserts nothing and sends no second push.
+- **Schedule:** a `daily_journal` event per season. `createSeason` books the first 09:00 Cairo after the start; each
+  run books the next 09:00 (DST-safe) while it is before the season's end. Window = the 24 h before the firing.
+- **Two texts:** the group text is public facts only (battles, captures, ranking, hero, loser); "ملخص مملكتي" is
+  private (stock, incoming armies, own builds) and is only returned to its owner, never copied.
+- **⚠ Ranking = number of regions.** Real score points are not built yet, so the order is by regions, then name.
+- **⚠ بطل اليوم** = most battles won, **خيبة اليوم** = most battles lost, both in the window. Top 3 battles = most
+  casualties. The GDD's replay links, treaties and betrayals wait for later milestones.
+- **⚠ "Armies arrived"** in the private summary means battles (arrivals always fight in M1). Peaceful arrivals
+  at your own regions are not listed.
+- **Push:** every kingdom's player in the season, when the entry is first written.

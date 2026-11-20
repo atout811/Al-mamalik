@@ -1,0 +1,137 @@
+import { BUILDINGS, type BuildingId } from '../config/buildings.ts';
+import { JOURNAL_LOCAL_HOUR } from '../config/season.ts';
+import { RESOURCES } from '../config/resources.ts';
+import { UNITS, type UnitId } from '../config/units.ts';
+import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
+import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
+
+/** Facts about one battle in the journal window, with names already resolved. */
+export interface JournalBattle {
+  readonly regionName: string;
+  readonly attackerName: string;
+  /** Null = bandits. */
+  readonly defenderName: string | null;
+  readonly attackerWon: boolean;
+  readonly captured: boolean;
+  /** Units lost on both sides together; used to order "the biggest fights". */
+  readonly casualties: number;
+}
+
+/** What one kingdom did in the window, plus its standing at publication time. */
+export interface JournalKingdom {
+  readonly id: string;
+  readonly name: string;
+  readonly regions: number;
+  readonly resources: Readonly<Record<string, number>>;
+  readonly built: readonly { type: string; level: number }[];
+  readonly trained: readonly { unit: string; count: number }[];
+  readonly incoming: readonly { fromName: string; arrivesAt: UtcMillis }[];
+  readonly battlesWon: number;
+  readonly battlesLost: number;
+}
+
+export interface JournalData {
+  /** Season day, 1-based. */
+  readonly dayNumber: number;
+  readonly battles: readonly JournalBattle[];
+  readonly kingdoms: readonly JournalKingdom[];
+}
+
+export const JOURNAL_WINDOW_MS = 24 * MS_PER_HOUR;
+
+/** The next 09:00 Cairo strictly after `after`. Cairo's DST is handled by `fromLocal`. */
+export function nextJournalAt(after: UtcMillis): UtcMillis {
+  const local = { ...toLocal(after), hour: JOURNAL_LOCAL_HOUR, minute: 0 };
+  const today = fromLocal(local);
+  if (today > after) return today;
+  return fromLocal(addLocalDays(local, 1));
+}
+
+/** 'YYYY-MM-DD' of the Cairo calendar day of an instant. */
+export function cairoDayKey(t: UtcMillis): string {
+  const l = toLocal(t);
+  return `${l.year}-${String(l.month).padStart(2, '0')}-${String(l.day).padStart(2, '0')}`;
+}
+
+/** Standings by number of regions. ⚠ Real score points come later (docs/decisions.md). */
+export function rankKingdoms(kingdoms: readonly JournalKingdom[]): JournalKingdom[] {
+  return [...kingdoms].sort((a, b) => b.regions - a.regions || a.name.localeCompare(b.name, 'ar'));
+}
+
+function battleLine(b: JournalBattle): string {
+  const target = b.defenderName ? `مملكة ${b.defenderName}` : 'قطاع الطرق';
+  if (b.attackerWon) {
+    return b.captured
+      ? `⚔️ مملكة ${b.attackerName} ضربت ${target} في ${b.regionName} واخدت الإقليم.`
+      : `⚔️ مملكة ${b.attackerName} كسرت ${target} في ${b.regionName}.`;
+  }
+  return `🛡️ ${target} صدّ مملكة ${b.attackerName} في ${b.regionName}.`;
+}
+
+/** The message for the WhatsApp group: public facts only, nothing about anyone's stock or plans. */
+export function formatGroupJournal(data: JournalData): string {
+  const lines: string[] = [`📰 جرنال الممالك — اليوم ${data.dayNumber}`, ''];
+
+  const top = [...data.battles].sort((a, b) => b.casualties - a.casualties).slice(0, 3);
+  if (top.length === 0) {
+    lines.push('😴 يوم هادي، مفيش معارك إمبارح.');
+  } else {
+    for (const b of top) lines.push(battleLine(b));
+    if (data.battles.length > top.length) {
+      lines.push(`وفيه ${data.battles.length - top.length} معارك تانية أصغر.`);
+    }
+  }
+
+  const captures = data.battles.filter((b) => b.attackerWon && b.captured);
+  if (captures.length > 0) {
+    lines.push('', '🏰 أقاليم غيرت إيدها:');
+    for (const b of captures) lines.push(`• ${b.regionName} ← مملكة ${b.attackerName}`);
+  }
+
+  const ranking = rankKingdoms(data.kingdoms);
+  if (ranking.length > 0) {
+    lines.push('', '👑 الترتيب (بعدد الأقاليم):');
+    ranking.forEach((k, i) => lines.push(`${i + 1}- ${k.name} (${k.regions})`));
+  }
+
+  const hero = [...data.kingdoms].sort((a, b) => b.battlesWon - a.battlesWon)[0];
+  if (hero && hero.battlesWon > 0) {
+    lines.push('', `🏅 بطل اليوم: مملكة ${hero.name} (${hero.battlesWon} انتصار)`);
+  }
+  const loser = [...data.kingdoms].sort((a, b) => b.battlesLost - a.battlesLost)[0];
+  if (loser && loser.battlesLost > 0) {
+    lines.push(`🤦 خيبة اليوم: مملكة ${loser.name} (${loser.battlesLost} هزيمة)`);
+  }
+
+  return lines.join('\n');
+}
+
+function cairoClock(t: UtcMillis): string {
+  const l = toLocal(t);
+  return `${String(l.hour).padStart(2, '0')}:${String(l.minute).padStart(2, '0')}`;
+}
+
+/** One kingdom's private summary of the last 24 hours. */
+export function formatKingdomJournal(data: JournalData, kingdom: JournalKingdom): string {
+  const lines: string[] = [`📜 ملخص مملكة ${kingdom.name} — اليوم ${data.dayNumber}`, ''];
+  const mine = data.battles.filter((b) => b.attackerName === kingdom.name || b.defenderName === kingdom.name);
+  if (mine.length === 0) lines.push('⚔️ مفيش معارك ليك إمبارح.');
+  for (const b of mine) lines.push(battleLine(b));
+
+  for (const b of kingdom.built) {
+    lines.push(`🏗️ خلص ${BUILDINGS[b.type as BuildingId]?.nameAr ?? b.type} (مستوى ${b.level})`);
+  }
+  for (const t of kingdom.trained) {
+    lines.push(`🪖 خلص تدريب ${t.count} ${UNITS[t.unit as UnitId]?.nameAr ?? t.unit}`);
+  }
+  for (const i of kingdom.incoming) {
+    lines.push(`⚠️ جيش من مملكة ${i.fromName} جاي عليك، هيوصل ${cairoClock(i.arrivesAt)} بتوقيت القاهرة`);
+  }
+
+  lines.push('', `🗺️ الأقاليم: ${kingdom.regions}`);
+  const stock = RESOURCES.filter((r) => r.id in kingdom.resources && r.id !== 'horses')
+    .map((r) => `${r.nameAr} ${Math.floor(kingdom.resources[r.id] ?? 0)}`)
+    .join(' | ');
+  if (stock) lines.push(`💰 ${stock}`);
+  return lines.join('\n');
+}

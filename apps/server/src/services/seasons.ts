@@ -1,5 +1,6 @@
 import {
   generateMap,
+  nextJournalAt,
   RESOURCE_IDS,
   seasonEndsAt,
   SEASON_LENGTH_DAYS,
@@ -8,6 +9,7 @@ import {
 } from '@mamalik/shared';
 import { pgErrorInfo, type Db, type Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { scheduleJournal } from './journal.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -99,6 +101,7 @@ export async function createSeason(db: Db, input: CreateSeasonInput): Promise<{ 
       ],
     );
 
+    await scheduleJournal(tx, season.id, nextJournalAt(input.startsAt));
     return { seasonId: season.id };
   });
 }

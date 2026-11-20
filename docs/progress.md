@@ -14,9 +14,9 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 | 5b. Visual overhaul (game shell + painted map)          | done (not tried on a real phone yet)       | `m1/05b-visuals`    |
 | 6. Armies: train, march, arrival warning                | done (UI not yet tried in a browser)       | `m1/06-armies`      |
 | 7. Battle sim + text reports, capture regions           | done (UI not yet tried in a browser)       | `m1/07-battles`     |
-| 8. Daily journal                                        | next                                       | —                   |
+| 8. Daily journal                                        | done (UI not yet tried in a browser)       | `m1/08-journal`     |
 
-`main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
+**Milestone 1 is finished.** `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 
 ## Environment
 
@@ -26,7 +26,7 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.
@@ -40,3 +40,9 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
   command output down to summaries. Delegate only medium, self-contained coding tasks to cheaper models.
 - **A step is finished when** format, lint, typecheck and tests all pass, `docs/decisions.md` is updated, there
   is a demo note in `docs/`, the work is committed on the step branch, and `main` is fast-forwarded to it.
+
+## 2026-11-20 — Milestone 1, step 8 (daily journal)
+
+- `chronicle_entries` table; worker event `daily_journal` (09:00 Cairo, self-rescheduling, idempotent); pushes on publish.
+- API `GET /seasons/:id/journals`; client tab الجرنال with a copy-for-WhatsApp button. Formatter in `packages/shared/src/journal`.
+- The live test season has its first journal booked for 21 Nov 07:00 UTC. Details in `docs/decisions.md`.

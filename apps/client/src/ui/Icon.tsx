@@ -11,6 +11,7 @@ export type IconName =
   | 'house'
   | 'storehouse'
   | 'sword'
+  | 'scroll'
   | 'star';
 
 /** A hand-drawn icon from `public/assets/ui`. Decorative unless given a label. */
