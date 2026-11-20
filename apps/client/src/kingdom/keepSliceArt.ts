@@ -1,11 +1,10 @@
 import { createRng } from '@mamalik/shared';
 import { fill, hex, mix, pigment as p } from '../ui/sceneArt.ts';
 import { line, polygon } from './capitalArt.ts';
-import { keepSpec, projectIso, type IsoPoint, type KeepBlock, type KeepPreviewLevel } from './capitalIso.ts';
-import { COURT_RISE } from './keepSliceGround.ts';
+import { isoQuad, keepSpec, projectIso, type IsoPoint, type KeepBlock } from './capitalIso.ts';
 
 type Pen = CanvasRenderingContext2D;
-type Footprint = readonly [col: number, row: number, width: number, depth: number];
+export type Footprint = readonly [col: number, row: number, width: number, depth: number];
 type Material = KeepBlock['material'];
 
 const materials = {
@@ -13,25 +12,22 @@ const materials = {
   limestone: { roof: p.parchment, left: p.stone, right: mix(p.stone, p.shadow, 0.43) },
 };
 
-function corners([col, row, w, d]: Footprint, z: number) {
-  return [
-    projectIso(col, row, z + COURT_RISE),
-    projectIso(col + w, row, z + COURT_RISE),
-    projectIso(col + w, row + d, z + COURT_RISE),
-    projectIso(col, row + d, z + COURT_RISE),
-  ] as const;
-}
-
-function paintShadow(c: Pen, blocks: ReturnType<typeof keepSpec>) {
+export function castShadow(
+  c: Pen,
+  blocks: readonly Pick<KeepBlock, 'col' | 'row' | 'width' | 'depth' | 'top' | 'crown'>[],
+) {
   c.save();
-  c.fillStyle = hex(p.umber);
-  c.globalAlpha = 0.29;
+  c.fillStyle = hex(p.umber) + '31';
+  c.shadowColor = hex(p.umber) + 'ab';
+  c.shadowBlur = 9;
+  c.shadowOffsetX = 2;
+  c.shadowOffsetY = 2;
   c.beginPath();
   for (const b of blocks) {
     const top = b.top + (b.crown === 'merlons' ? 8 : b.crown ? 5 : 0);
     const dx = top * 0.35;
     const dy = top * 0.2;
-    const [north, east, front, west] = corners([b.col, b.row, b.width, b.depth], 0);
+    const [north, east, front, west] = isoQuad(b.col, b.row, b.width, b.depth);
     c.moveTo(...north);
     c.lineTo(...east);
     c.lineTo(east[0] + dx, east[1] + dy);
@@ -41,13 +37,10 @@ function paintShadow(c: Pen, blocks: ReturnType<typeof keepSpec>) {
     c.closePath();
   }
   c.fill();
-  const base = blocks[0];
-  const [, east, front, west] = corners([base.col, base.row, base.width, base.depth], 0);
-  line(c, p.umber, 3.2, [west, front, east]);
   c.restore();
 }
 
-function arch(c: Pen, x: number, bottom: number, w: number, h: number, pigment: number) {
+export function arch(c: Pen, x: number, bottom: number, w: number, h: number, pigment: number) {
   const shoulder = bottom - h + w * 0.48;
   c.beginPath();
   c.moveTo(x - w / 2, bottom);
@@ -107,6 +100,12 @@ function wall(
       if (rng.next() > 0.7) fill(c, mix(tone, p.cream, 0.32), x + 1, y + 0.8, 5 + rng.next() * 5, 0.75);
     }
     fill(c, mix(colour, p.umber, 0.32), 0, y, w, 0.62);
+    const chip = rng.next() * w;
+    polygon(c, mix(colour, p.umber, 0.33), [
+      [chip, y],
+      [chip + 3.3, y],
+      [chip + 2.3, y + 1.7],
+    ]);
   }
   if (glazed) {
     fill(c, mix(p.tile, colour, 0.16), 0, 2, w, 3.4);
@@ -131,7 +130,7 @@ function wall(
   c.restore();
 }
 
-function prism(
+export function prism(
   c: Pen,
   bounds: Footprint,
   base: number,
@@ -142,8 +141,8 @@ function prism(
   glazed = false,
 ) {
   const colour = materials[material];
-  const [, east, front, west] = corners(bounds, top);
-  const [, lowEast, lowFront, lowWest] = corners(bounds, base);
+  const [, east, front, west] = isoQuad(...bounds, top);
+  const [, lowEast, lowFront, lowWest] = isoQuad(...bounds, base);
   if (detailed) {
     wall(c, west, front, top - base, colour.left, material, entrance, glazed);
     wall(c, front, east, top - base, colour.right, material, undefined, glazed);
@@ -151,7 +150,7 @@ function prism(
     polygon(c, colour.left, [west, front, lowFront, lowWest]);
     polygon(c, colour.right, [front, east, lowEast, lowFront]);
   }
-  polygon(c, colour.roof, corners(bounds, top));
+  polygon(c, colour.roof, isoQuad(...bounds, top));
   line(c, mix(colour.roof, p.cream, 0.43), 0.9, [west, front]);
   line(c, mix(colour.right, p.umber, 0.28), 0.65, [front, lowFront]);
 }
@@ -161,13 +160,13 @@ function crown(c: Pen, block: KeepBlock) {
   const rim = 0.119;
   const height = block.crown === 'merlons' ? 3 : 4.6;
   const topColour = materials[material].roof;
-  const roof = corners([col + rim, row + rim, w - rim * 2, d - rim * 2], top);
+  const roof = isoQuad(col + rim, row + rim, w - rim * 2, d - rim * 2, top);
   polygon(c, mix(topColour, p.wood, 0.13), roof);
   line(c, mix(topColour, p.umber, 0.27), 1.3, [roof[3], roof[0], roof[1]]);
   for (let y = row + rim + 0.27; y < row + d - rim; y += 0.27) {
     line(c, mix(topColour, p.wood, 0.24), 0.65, [
-      projectIso(col + rim, y, top + COURT_RISE),
-      projectIso(col + w - rim, y, top + COURT_RISE),
+      projectIso(col + rim, y, top),
+      projectIso(col + w - rim, y, top),
     ]);
   }
 
@@ -194,26 +193,63 @@ function crown(c: Pen, block: KeepBlock) {
   }
 }
 
-export function paintKeep(c: Pen, level: KeepPreviewLevel) {
-  const blocks = keepSpec(level);
-  paintShadow(c, blocks);
-  for (const block of blocks) {
-    const { col, row, width, depth, base, top, material, entrance } = block;
-    prism(c, [col, row, width, depth], base, top, material, true, entrance, block.crown === 'glazed');
-    if (block.crown) crown(c, block);
-    if (entrance && base > 0) {
-      const stairWidth = entrance === 'gate' ? 1.04 : 0.82;
-      const stairCol = col + (width - stairWidth) / 2;
-      for (let step = 1; step <= 3; step++) {
-        prism(
-          c,
-          [stairCol, row + depth, stairWidth, (4 - step) * 0.13],
-          0,
-          (base * step) / 3,
-          'limestone',
-          false,
-        );
-      }
+export function hangBanner(c: Pen, col: number, row: number, z: number, colour: number, length = 22) {
+  const [x, y] = projectIso(col, row, z);
+  c.save();
+  c.translate(x, y);
+  c.transform(1, 0.5, 0, 1, 0, 0);
+  line(c, p.night, 2.1, [
+    [-7, 1],
+    [8, 1],
+  ]);
+  polygon(c, p.umber, [
+    [-5, 2],
+    [7, 2],
+    [7, length],
+    [1, length - 3],
+    [-5, length],
+  ]);
+  polygon(c, colour, [
+    [-6, 0],
+    [5, 0],
+    [5, length - 2],
+    [0, length - 5],
+    [-6, length - 2],
+  ]);
+  line(c, p.gold, 0.9, [
+    [-5, 1],
+    [-5, length - 4],
+  ]);
+  polygon(c, p.cream, [
+    [-0.5, 5],
+    [2.3, 8],
+    [-0.5, 12],
+    [-3.3, 8],
+  ]);
+  c.restore();
+}
+
+export function paintBlock(c: Pen, block: KeepBlock) {
+  const { col, row, width, depth, base, top, material, entrance } = block;
+  prism(c, [col, row, width, depth], base, top, material, true, entrance, block.crown === 'glazed');
+  if (block.crown) crown(c, block);
+  if (block.banner) hangBanner(c, col + width / 2, row + depth, top - 4, p.tile, 27);
+  if (entrance && base > 0) {
+    const stairWidth = entrance === 'gate' ? 1.04 : 0.82;
+    const stairCol = col + (width - stairWidth) / 2;
+    for (let step = 1; step <= 3; step++) {
+      prism(
+        c,
+        [stairCol, row + depth, stairWidth, (4 - step) * 0.13],
+        0,
+        (base * step) / 3,
+        'limestone',
+        false,
+      );
     }
   }
+}
+
+export function paintKeep(c: Pen, level: number) {
+  for (const block of keepSpec(level)) paintBlock(c, block);
 }

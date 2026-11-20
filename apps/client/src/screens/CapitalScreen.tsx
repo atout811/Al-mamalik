@@ -48,7 +48,7 @@ const costText = (cost: Partial<Record<ResourceId, number>>) =>
     .map(([r, n]) => `${n} ${resName(r)}`)
     .join(' + ') || 'مجاناً';
 
-/** Capital seen from above, with the fortification editor (M2 step 2). */
+/** Playable capital and fortification editor on the same projected grid. */
 export function CapitalScreen({ state }: { state: KingdomState }) {
   const { kingdom: liveKingdom, run, busy, now, actionError } = state;
   const kingdom = useMemo(
@@ -68,26 +68,35 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
     [kingdom],
   );
   const built = kingdom?.fort.pieces;
-  const upgradable = useMemo(() => {
-    const available = new Set<string>();
-    const capital = kingdom?.regions.find((region) => region.id === kingdom.capitalRegionId);
-    if (!kingdom || !capital || now < kingdom.season.startsAt || now >= kingdom.season.endsAt)
-      return available;
-    const resources = Object.fromEntries(
-      RESOURCE_IDS.map((id) => [id, currentAmount(kingdom.resources[id], now)]),
-    ) as ResourceAmounts;
-    for (const plot of plots) {
-      if (!plot.level || plot.order) continue;
-      const plan = planBuild({
-        type: plot.type as BuildingId,
-        region: { ...capital, isCapital: true },
-        buildings: kingdom.buildings,
-        queue: kingdom.queue,
-      });
-      if (plan.ok && !shortfall(resources, plan.cost).length) available.add(plot.type);
+  const capital = kingdom?.regions.find((region) => region.id === kingdom.capitalRegionId);
+  const buildingPlans = useMemo(() => {
+    const plans = new Map<string, ReturnType<typeof planBuild>>();
+    if (!kingdom || !capital) return plans;
+    for (const { type } of plots) {
+      plans.set(
+        type,
+        planBuild({
+          type,
+          region: { ...capital, isCapital: true },
+          buildings: kingdom.buildings,
+          queue: kingdom.queue,
+        }),
+      );
     }
-    return available;
-  }, [kingdom, now, plots]);
+    return plans;
+  }, [kingdom, capital, plots]);
+  const resources = Object.fromEntries(
+    RESOURCE_IDS.map((id) => [id, kingdom ? currentAmount(kingdom.resources[id], now) : 0]),
+  ) as ResourceAmounts;
+  const seasonActive = !!kingdom && now >= kingdom.season.startsAt && now < kingdom.season.endsAt;
+  const upgradable = new Set(
+    plots
+      .filter(({ type, level }) => {
+        const plan = buildingPlans.get(type);
+        return level > 0 && seasonActive && plan?.ok && !shortfall(resources, plan.cost).length;
+      })
+      .map(({ type }) => type),
+  );
   // The resource clock ticks once a second. Repaint only when affordability actually changes.
   const upgradeKey = [...upgradable].join(',');
   const visualUpgrades = useMemo(() => new Set(upgradeKey ? upgradeKey.split(',') : []), [upgradeKey]);
@@ -179,15 +188,13 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
   const capitalName =
     kingdom.regions.find((region) => region.id === kingdom.capitalRegionId)?.name ?? kingdom.name;
   const order = kingdom.fort.order;
+  const selectedBuild = focus ? buildingPlans.get(focus.type) : undefined;
+  const missing = selectedBuild?.ok ? shortfall(resources, selectedBuild.cost) : [];
 
   const submit = async () => {
     await run(() => api.fortify(kingdom.id, edit));
   };
-  const have = (r: string) => {
-    const s = kingdom.resources[r as ResourceId];
-    return s ? Math.min(s.cap, s.amount + (s.ratePerHour * Math.max(0, now - s.updatedAt)) / 3_600_000) : 0;
-  };
-  const affordable = plan.ok && Object.entries(plan.cost).every(([r, n]) => have(r) >= (n ?? 0));
+  const affordable = plan.ok && !shortfall(resources, plan.cost).length;
 
   return (
     <div className="world-map-wrap capital-atlas" style={atlasChrome}>
@@ -211,12 +218,12 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
                   return;
                 }
                 setSelected({ col: plot.col, row: plot.row });
-                handle.current?.focusCell(plot.col + (plot.size - 1) / 2, plot.row + (plot.size - 1) / 2);
+                handle.current?.focusPlot(plot);
               }}
             >
               <option value="">مباني العاصمة</option>
               {plots
-                .filter((p) => p.level || p.order || p === focus)
+                .filter((p) => p.level || p.order || p === focus || buildingPlans.get(p.type)?.ok)
                 .map((p) => (
                   <option key={p.type} value={p.type}>
                     {BUILDINGS[p.type as BuildingId].nameAr}
@@ -240,7 +247,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
           </div>
         )}
         {selected && !editing && !garrisonOpen && (
-          <div className="atlas-selection" aria-live="polite">
+          <div className="atlas-selection capital-selection" aria-live="polite">
             <strong>{selectedName}</strong>
             <span>
               {focus?.order?.status === 'in_progress'
@@ -261,6 +268,21 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
                 max={1}
                 value={constructionProgress(focus.order.startedAt, focus.order.completesAt, now)}
               />
+            )}
+            {!visualDemo && focus && !focus.order && selectedBuild?.ok && capital && (
+              <div className="fort-row">
+                <span className="fort-sum">
+                  {costText(selectedBuild.cost)}
+                  {missing.length > 0 ? ` · ناقص ${missing.map(resName).join('، ')}` : ''}
+                </span>
+                <button
+                  className="btn small"
+                  disabled={busy || !seasonActive || missing.length > 0}
+                  onClick={() => void run(() => api.build(kingdom.id, capital.id, selectedBuild.type))}
+                >
+                  {focus.level ? 'طوّر' : 'ابني'}
+                </button>
+              </div>
             )}
           </div>
         )}

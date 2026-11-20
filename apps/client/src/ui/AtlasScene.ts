@@ -35,6 +35,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     private fitWidth: number,
     private fitHeight: number,
     private initialScale = 1,
+    private zoomLimits?: { opening: number; max: number },
   ) {
     super({});
     this.x = width / 2;
@@ -168,17 +169,22 @@ export abstract class AtlasScene extends Phaser.Scene {
     const height = Math.max(1, this.host.clientHeight);
     if (this.sized && width === this.view.width && height === this.view.height) return;
     const relative = this.sized ? this.zoom / this.minZoom : this.initialScale;
+    const opening = this.sized ? undefined : this.zoomLimits?.opening;
     this.scale.resize(Math.round(width * this.dpr), Math.round(height * this.dpr));
     this.sized = true;
     this.view = { width, height };
     this.minZoom = Math.min(width / this.fitWidth, height / this.fitHeight);
     this.target = null;
-    this.zoom = this.limitZoom(this.minZoom * relative);
+    this.zoom = this.limitZoom(opening ?? this.minZoom * relative);
     this.apply();
   }
 
   private limitZoom(z: number) {
-    return Phaser.Math.Clamp(z, this.minZoom, Math.max(1.5, this.minZoom * 5));
+    return Phaser.Math.Clamp(
+      z,
+      this.minZoom,
+      Math.max(this.minZoom, this.zoomLimits?.max ?? Math.max(1.5, this.minZoom * 5)),
+    );
   }
 
   private worldX(x: number) {
@@ -215,6 +221,13 @@ export abstract class AtlasScene extends Phaser.Scene {
 
   protected closeZoom() {
     return Math.max(1, this.zoom, this.minZoom * 2.4);
+  }
+
+  protected inView(x: number, y: number, radius = 0) {
+    return (
+      Math.abs(x - this.x) <= this.view.width / (2 * this.zoom) + radius &&
+      Math.abs(y - this.y) <= this.view.height / (2 * this.zoom) + radius
+    );
   }
 
   private finishFlight() {

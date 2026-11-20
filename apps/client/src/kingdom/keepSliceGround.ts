@@ -103,7 +103,7 @@ function paintPath(c: Pen) {
   c.restore();
 }
 
-function paintCourtyard(c: Pen) {
+export function paintCourtyard(c: Pen) {
   const low = -COURT_EDGE;
   const high = COURT_EDGE;
   const [, east, front, west] = diamond(low, high, 0);

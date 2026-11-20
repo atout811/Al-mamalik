@@ -1,6 +1,9 @@
 import { cellKey, type FortKind } from '@mamalik/shared';
-import { fill, ellipse, hex, mix, pigment as p } from '../ui/sceneArt.ts';
-import { CELL, EDGE, line, polygon, scaffold } from './capitalArt.ts';
+import { ellipse, mix, pigment as p } from '../ui/sceneArt.ts';
+import { line, polygon } from './capitalArt.ts';
+import { isoQuad, projectIso } from './capitalIso.ts';
+import { paintScaffold } from './capitalBuildings.ts';
+import { arch, castShadow, paintBlock, prism, type Footprint } from './keepSliceArt.ts';
 import { fortHealth } from './layout.ts';
 
 export interface FortDraw {
@@ -17,192 +20,201 @@ const sides = [
   [0, 1],
   [-1, 0],
 ] as const;
-const wall = (kind: FortKind | undefined) =>
+const masonry = (kind?: FortKind) =>
   kind === 'wall_stone' || kind === 'wall_wood' || kind === 'tower' || kind === 'gate';
-
-function merlon(c: CanvasRenderingContext2D, x: number, y: number, width: number) {
-  fill(c, p.umber, x - 0.7, y - 1, width + 1.4, 5.7);
-  fill(c, p.stone, x, y, width, 4);
-  fill(c, p.cream, x, y, width, 1);
-}
 
 export function fortPositions(forts: readonly FortDraw[]) {
   return new Map(forts.map((f) => [cellKey(f.col, f.row), f.kind]));
 }
 
-export function drawFort(c: CanvasRenderingContext2D, f: FortDraw, positions: ReadonlyMap<string, FortKind>) {
-  const x = EDGE + (f.col + 0.5) * CELL;
-  const y = EDGE + (f.row + 0.5) * CELL;
+export function fortSpec(f: FortDraw, positions: ReadonlyMap<string, FortKind>) {
   const neighbours = sides.map(([dx, dy]) => positions.get(cellKey(f.col + dx, f.row + dy)));
-  const wood = f.kind === 'wall_wood';
-  c.save();
-  c.translate(x, y);
-  c.globalAlpha = f.state === 'built' ? 1 : f.state === 'new' ? 0.78 : 0.63;
-  c.lineJoin = 'round';
+  const joins = neighbours.reduce(
+    (mask, kind, i) =>
+      mask | ((f.kind === 'moat' ? kind === 'moat' : masonry(f.kind) && masonry(kind)) ? 1 << i : 0),
+    0,
+  );
+  const health = fortHealth(f.kind, f.hp);
+  const damage = health === 0 ? 3 : health < 0.5 ? 2 : health < 1 ? 1 : 0;
+  return { kind: f.kind, state: f.state, joins, damage };
+}
 
-  if (f.kind === 'moat') {
-    const connected = neighbours.map((n) => n === 'moat');
-    ellipse(c, p.umber, 0, 0, 21, 19);
-    ellipse(c, p.water, 0, 0, 17, 15);
-    connected.forEach((n, i) => {
-      if (!n) return;
-      c.save();
-      c.rotate((i * Math.PI) / 2);
-      fill(c, p.umber, -17, -25, 34, 25);
-      fill(c, p.water, -13, -25, 26, 25);
-      fill(c, p.deepWater, 6, -25, 7, 24);
-      c.restore();
+type FortSpec = ReturnType<typeof fortSpec>;
+
+export function fortRise(spec: FortSpec) {
+  if (spec.damage === 3) return 5;
+  switch (spec.kind) {
+    case 'wall_wood':
+      return 17;
+    case 'wall_stone':
+      return 23;
+    case 'gate':
+      return 36;
+    case 'tower':
+      return 48;
+    default:
+      return 0;
+  }
+}
+
+export function paintFortShadow(c: CanvasRenderingContext2D, spec: FortSpec) {
+  const top = fortRise(spec);
+  if (top) castShadow(c, [{ col: -0.28, row: -0.28, width: 0.56, depth: 0.56, top }]);
+}
+
+function arms(mask: number, span: number): Footprint[] {
+  const half = span / 2;
+  const a = 0.5 - half;
+  const edges: Footprint[] = [
+    [-half, -0.5, span, a],
+    [half, -half, a, span],
+    [-half, half, span, a],
+    [-0.5, -half, a, span],
+  ];
+  return edges.filter((_, i) => mask & (1 << i));
+}
+
+function paintMoat(c: CanvasRenderingContext2D, joins: number) {
+  const bank: Footprint[] = [[-0.35, -0.35, 0.7, 0.7], ...arms(joins, 0.7)];
+  const water: Footprint[] = [[-0.27, -0.27, 0.54, 0.54], ...arms(joins, 0.54)];
+  for (const quad of bank) polygon(c, p.umber, isoQuad(...quad));
+  for (const quad of water) polygon(c, p.water, isoQuad(...quad, -2));
+  for (const [col, row] of [
+    [-0.19, -0.08],
+    [-0.06, 0.08],
+    [0.2, -0.02],
+  ] as const) {
+    line(c, mix(p.water, p.foam, 0.53), 1, [projectIso(col, row, -2), projectIso(col + 0.12, row, -2)]);
+  }
+}
+
+function palisade(c: CanvasRenderingContext2D, bounds: Footprint, height: number) {
+  const [col, row, w, d] = bounds;
+  const alongCol = w >= d;
+  const count = Math.max(2, Math.round(Math.max(w, d) / 0.14));
+  for (let i = 0; i < count; i++) {
+    const x = col + w * (alongCol ? (i + 0.5) / count : 0.5);
+    const y = row + d * (alongCol ? 0.5 : (i + 0.5) / count);
+    const [px, py] = projectIso(x, y);
+    polygon(
+      c,
+      i % 2 ? p.wood : p.walnut,
+      [
+        [px - 3, py],
+        [px - 3, py - height + 5],
+        [px, py - height],
+        [px + 3, py - height + 5],
+        [px + 3, py + 1],
+      ],
+      0.55,
+    );
+    line(c, p.sand, 0.8, [
+      [px - 2, py - 1],
+      [px - 2, py - height + 5],
+      [px, py - height + 1],
+    ]);
+  }
+}
+
+function paintMasonry(c: CanvasRenderingContext2D, spec: FortSpec) {
+  const { kind, joins, damage } = spec;
+  const top = fortRise(spec);
+  if (damage === 3) {
+    prism(c, [-0.36, -0.22, 0.66, 0.45], 0, top, 'limestone', true);
+    prism(c, [0.05, 0.16, 0.25, 0.21], 0, 2, 'limestone', false);
+    return;
+  }
+  const wood = kind === 'wall_wood';
+  const vertical = (joins & 5) !== 0 && (joins & 10) === 0;
+  const bounds: Footprint =
+    kind === 'gate'
+      ? vertical
+        ? [-0.29, -0.5, 0.58, 1]
+        : [-0.5, -0.29, 1, 0.58]
+      : kind === 'tower'
+        ? [-0.4, -0.4, 0.8, 0.8]
+        : !joins
+          ? [-0.36, -0.16, 0.72, 0.32]
+          : [-0.16, -0.16, 0.32, 0.32];
+  const segments = kind === 'gate' ? [] : arms(joins, 0.32);
+  const paintSegment = (bit: Footprint) =>
+    wood ? palisade(c, bit, top) : prism(c, bit, 0, kind === 'wall_stone' ? top - 3 : 20, 'limestone', true);
+  for (const segment of segments.filter(([col, row]) => col === -0.5 || row === -0.5)) paintSegment(segment);
+  if (wood) palisade(c, bounds, top);
+  else {
+    const [col, row, width, depth] = bounds;
+    paintBlock(c, {
+      col,
+      row,
+      width,
+      depth,
+      base: 0,
+      top,
+      material: 'limestone',
+      crown: damage >= 2 ? 'parapet' : 'merlons',
+      ...(kind === 'gate' && !vertical ? { entrance: 'gate' } : {}),
     });
-    for (let j = 0; j < 3; j++) {
-      line(c, j % 2 ? p.foam : p.tile, 1, [
-        [-10 + j * 3, -8 + j * 8],
-        [1 + j * 3, -9 + j * 8],
-        [6 + j * 3, -8 + j * 8],
-      ]);
-    }
-  } else if (wall(f.kind)) {
-    neighbours.forEach((n, i) => {
-      if (!wall(n)) return;
+    if (kind === 'gate' && vertical) {
+      const [x, y] = projectIso(col + width, row + depth / 2);
       c.save();
-      c.rotate((i * Math.PI) / 2);
-      fill(c, p.umber, -10, -25, 22, 28);
-      fill(c, wood ? p.wood : p.adobe, -8, -25, 18, 27);
-      fill(c, wood ? p.adobe : p.stone, -8, -25, 12, 25);
-      if (wood) {
-        for (let j = -21; j < -1; j += 5)
-          line(c, p.walnut, 1, [
-            [-8, j],
-            [8, j + 1],
-          ]);
-      } else {
-        for (let j = -24; j < -4; j += 7) merlon(c, -10, j, 5);
-      }
+      c.translate(x, y);
+      c.transform(1, -0.5, 0, 1, 0, 0);
+      arch(c, 0, 0, 24, 26, p.umber);
+      arch(c, 0, 0, 19, 23, p.night);
       c.restore();
-    });
-    if (f.kind === 'tower') {
-      ellipse(c, p.shadow, 5, 9, 22, 15);
-      ellipse(c, p.umber, 0, 1, 20, 17);
-      ellipse(c, p.adobe, 0, -5, 19, 16);
-      ellipse(c, p.stone, 0, -12, 18, 13);
-      ellipse(c, p.wood, 0, -12, 12, 8);
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        merlon(c, Math.cos(a) * 16 - 3, Math.sin(a) * 10 - 14, 6);
-      }
-      fill(c, p.ink, -2, 1, 4, 7);
-    } else if (f.kind === 'gate') {
-      if ((wall(neighbours[0]) || wall(neighbours[2])) && !wall(neighbours[1]) && !wall(neighbours[3]))
-        c.rotate(Math.PI / 2);
-      polygon(
-        c,
-        p.umber,
-        [
-          [-24, 14],
-          [-24, -16],
-          [23, -16],
-          [23, 14],
-        ],
-        1,
-      );
-      fill(c, p.stone, -23, -14, 46, 27);
-      c.beginPath();
-      c.moveTo(-11, 14);
-      c.lineTo(-11, 1);
-      c.quadraticCurveTo(-11, -5, 0, -12);
-      c.quadraticCurveTo(11, -5, 11, 1);
-      c.lineTo(11, 14);
-      c.fillStyle = hex(p.walnut);
-      c.fill();
-      line(c, p.umber, 1.2, [
-        [0, -9],
-        [0, 14],
-      ]);
-      for (const dx of [-6, 6]) ellipse(c, p.gold, dx, 7, 1.6, 1.6);
-      for (const dx of [-22, -14, -4, 6, 16]) merlon(c, dx, -19, 7);
-      fill(c, p.tile, -23, -11, 46, 2);
-    } else {
-      fill(c, p.umber, -10, -10, 21, 20);
-      fill(c, wood ? p.walnut : p.adobe, -9, -9, 18, 17);
-      if (wood) {
-        for (let j = -11; j <= 10; j += 6)
-          polygon(
-            c,
-            mix(p.wood, p.cream, 0.32),
-            [
-              [j, 8],
-              [j, -8],
-              [j + 2, -14],
-              [j + 5, -8],
-              [j + 5, 8],
-            ],
-            0.7,
-          );
-      } else {
-        for (const dy of [-8, 1]) {
-          fill(c, p.stone, -9, dy, 17, 5);
-          line(c, p.wood, 0.7, [
-            [dy === -8 ? 0 : 4, dy],
-            [dy === -8 ? 0 : 4, dy + 5],
-          ]);
-        }
-        merlon(c, -8, -12, 6);
-        merlon(c, 3, -12, 6);
-      }
     }
-  } else if (f.kind === 'spikes') {
-    ellipse(c, p.wood, 0, 1, 20, 13);
-    ellipse(c, p.umber, 0, 0, 17, 10);
-    for (const [dx, dy] of [
-      [-9, 3],
-      [-3, 5],
-      [3, 1],
-      [9, 4],
-      [0, 8],
+  }
+  for (const segment of segments.filter(([col, row]) => col > -0.5 && row > -0.5)) paintSegment(segment);
+  if (damage > 0) {
+    const [col, row, width, depth] = bounds;
+    const [x, y] = projectIso(col + width * 0.73, row + depth, top * 0.57);
+    line(c, p.umber, 1.5, [
+      [x - 4, y - 5],
+      [x + 1, y - 1],
+      [x - 2, y + 4],
+      [x + 2, y + 6],
+    ]);
+    if (damage === 2)
+      polygon(c, p.shadow, [
+        [x - 9, y + 7],
+        [x + 2, y + 6],
+        [x - 3, y + 11],
+      ]);
+  }
+}
+
+export function paintFort(c: CanvasRenderingContext2D, spec: FortSpec) {
+  if (spec.kind === 'moat') paintMoat(c, spec.joins);
+  else if (masonry(spec.kind)) paintMasonry(c, spec);
+  else if (spec.kind === 'spikes') {
+    polygon(c, p.shadow, isoQuad(-0.34, -0.34, 0.68, 0.68));
+    polygon(c, p.umber, isoQuad(-0.25, -0.25, 0.5, 0.5));
+    for (const [col, row] of [
+      [-0.18, -0.16],
+      [0.09, -0.14],
+      [-0.16, 0.03],
+      [0.03, 0.09],
     ] as const) {
-      polygon(
-        c,
-        p.stone,
-        [
-          [dx - 3, dy],
-          [dx, dy - 13],
-          [dx + 2, dy + 1],
-        ],
-        0.8,
-      );
+      const [x, y] = projectIso(col, row);
+      polygon(c, p.stone, [
+        [x - 2, y],
+        [x + 1, y - 13],
+        [x + 3, y + 1],
+      ]);
     }
   } else {
-    ellipse(c, p.shadow, 3, 10, 17, 8);
-    line(c, p.walnut, 4, [
-      [-13, 12],
-      [0, -13],
-      [13, 12],
+    ellipse(c, p.umber, 2, 2, 11, 5);
+    line(c, p.walnut, 2.7, [
+      [-11, 3],
+      [0, -18],
+      [11, 3],
     ]);
-    ellipse(c, p.ink, 0, 1, 13, 10);
-    ellipse(c, p.ash, 0, -3, 13, 7);
-    ellipse(c, p.umber, 0, -3, 9, 5);
-    ellipse(c, p.gold, -2, -4, 5, 2);
+    ellipse(c, p.ink, 0, -4, 8, 6);
+    ellipse(c, p.adobe, 0, -8, 8.2, 3.5);
+    ellipse(c, p.umber, 0, -8, 6.1, 2.1);
+    ellipse(c, p.gold, -2, -8, 2.8, 1.2);
   }
-
-  const health = fortHealth(f.kind, f.hp);
-  if (health < 1) {
-    line(c, p.ink, 2.1, [
-      [-13, -16],
-      [-6, -4],
-      [-11, 1],
-      [0, 11],
-    ]);
-    for (let i = 0; i < 4; i++) ellipse(c, i % 2 ? p.stone : p.shadow, i * 5 - 12, (i % 2) * 5 + 11, 3, 2);
-    fill(c, p.umber, -14, 19, 28, 4);
-    fill(c, p.rust, -14, 19, 28 * health, 4);
-  }
-  if (f.state === 'pending') scaffold(c, 0, 5, 41);
-  if (f.state === 'new') {
-    c.setLineDash([5, 4]);
-    c.lineWidth = 1.6;
-    c.strokeStyle = hex(p.sun);
-    c.strokeRect(-21, -21, 42, 42);
-  }
-  c.restore();
+  if (spec.state === 'pending') paintScaffold(c, 0.86, 16, false);
 }
 
 export function guard(c: CanvasRenderingContext2D, x: number, y: number, colour: number, flipped = false) {

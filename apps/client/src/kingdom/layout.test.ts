@@ -1,17 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 import { BUILDING_IDS } from '@mamalik/shared';
 import { demoApi } from '../demo.ts';
 import { capitalPreview } from './capitalPreview.ts';
-import {
-  BUILDING_COLOURS,
-  capitalPlots,
-  constructionProgress,
-  fortHealth,
-  GRID,
-  layoutCapital,
-  plotAt,
-  plotLook,
-} from './layout.ts';
+import { capitalPlots, constructionProgress, fortHealth, GRID, layoutCapital, plotAt } from './layout.ts';
 
 const all = BUILDING_IDS.map((type) => ({ regionId: 'c', type, level: 1 }));
 
@@ -45,10 +36,6 @@ describe('layoutCapital', () => {
         }
     }
   });
-
-  it('has a colour for every building', () => {
-    for (const id of BUILDING_IDS) expect(BUILDING_COLOURS[id]).toBeDefined();
-  });
 });
 
 describe('capital art state', () => {
@@ -58,6 +45,7 @@ describe('capital art state', () => {
     const plots = capitalPlots(showcase.buildings, showcase.capitalRegionId, showcase.queue);
     expect(plots).toHaveLength(BUILDING_IDS.length);
     expect(plots.every((plot) => plot.level > 0 || plot.order?.status === 'in_progress')).toBe(true);
+    expect(plots.find((plot) => plot.type === 'farm')?.order?.status).toBe('queued');
     expect(showcase.fort.order?.place).toHaveLength(1);
     expect(showcase.fort.pieces.some((fort) => fortHealth(fort.kind, fort.hp) < 1)).toBe(true);
     expect(showcase.garrison.wall.archer).toBeGreaterThan(0);
@@ -94,10 +82,7 @@ describe('capital art state', () => {
     expect(plots.find((p) => p.type === 'mine')?.order).toBeUndefined();
   });
 
-  it('adds detail and size at visual tiers while using fixed slots', () => {
-    expect([1, 4, 7].map((level) => plotLook(level).tier)).toEqual([1, 2, 3]);
-    expect(plotLook(7).scale).toBeGreaterThan(plotLook(4).scale);
-    expect(plotLook(999).scale).toBe(plotLook(11).scale);
+  it('retains the keep reservation at high levels', () => {
     expect(layoutCapital([{ regionId: 'c', type: 'castle', level: 8 }], 'c')[0]).toMatchObject({
       col: 8,
       row: 8,
@@ -115,4 +100,27 @@ describe('capital art state', () => {
     expect(fortHealth('wall_stone', -1)).toBe(0);
     expect(fortHealth('moat', 0)).toBe(1);
   });
+});
+
+it('takes a demo capital build order through construction and into the finished plot', async () => {
+  vi.resetModules();
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    const start = Date.now();
+    clock.mockReturnValue(start);
+    const { demoApi: freshDemo } = await import('../demo.ts');
+    const { kingdom } = await freshDemo.kingdom();
+    assert(kingdom.capitalRegionId);
+    const pending = await freshDemo.build(kingdom.id, kingdom.capitalRegionId, 'castle');
+    const order = pending.kingdom.queue.find((entry) => entry.type === 'castle');
+    assert(order?.completesAt);
+    expect(order).toMatchObject({ status: 'in_progress', targetLevel: 2, startedAt: start });
+    clock.mockReturnValue(order.completesAt + 1);
+    const finished = await freshDemo.kingdom();
+    const plots = capitalPlots(finished.kingdom.buildings, kingdom.capitalRegionId, finished.kingdom.queue);
+    expect(plotAt(plots, 8, 8)).toMatchObject({ type: 'castle', level: 2, order: undefined });
+    expect(plots.find((plot) => plot.type === 'farm')?.order?.status).toBe('in_progress');
+  } finally {
+    clock.mockRestore();
+  }
 });

@@ -1,6 +1,6 @@
 /** Shared slots retain the full reserved footprint at every visual tier. */
-import { BUILDING_SLOTS, FORTS, type BuildingId, type FortKind } from '@mamalik/shared';
-import { clamp01, pigment } from '../ui/sceneArt.ts';
+import { BUILDING_SLOTS, FORTS, type FortKind } from '@mamalik/shared';
+import { clamp01 } from '../ui/sceneArt.ts';
 
 export { GRID } from '@mamalik/shared';
 
@@ -60,13 +60,6 @@ export function capitalPlots(
     .sort((a, b) => a.row + a.size - (b.row + b.size) || a.col - b.col);
 }
 
-export function plotLook(level: number) {
-  return {
-    scale: Math.min(1.17, 0.82 + 0.035 * Math.max(0, level - 1)),
-    tier: level >= 7 ? 3 : level >= 4 ? 2 : 1,
-  };
-}
-
 export function constructionProgress(start: number | null, end: number | null, now: number) {
   if (start === null || end === null || end <= start) return 0;
   return clamp01((now - start) / (end - start));
@@ -76,27 +69,3 @@ export function fortHealth(kind: FortKind, hp: number | undefined) {
   const max = FORTS[kind].hp;
   return hp === undefined || !max ? 1 : clamp01(hp / max);
 }
-
-export const BUILDING_COLOURS = {
-  castle: pigment.tile,
-  houses: pigment.clay,
-  storehouse: pigment.wood,
-  granary: pigment.wheat,
-  farm: pigment.wheat,
-  woodcutter: pigment.olive,
-  quarry: pigment.ash,
-  mine: pigment.shadow,
-  stud_farm: pigment.adobe,
-  barracks: pigment.rust,
-  archery_range: pigment.olive,
-  stable: pigment.walnut,
-  siege_workshop: pigment.wood,
-  blacksmith: pigment.ink,
-  healer: pigment.tile,
-  market: pigment.gold,
-  embassy: pigment.lapis,
-  spy_den: pigment.violet,
-  hero_hall: pigment.plum,
-  watchtower: pigment.sand,
-  fort: pigment.adobe,
-} satisfies Record<BuildingId, number>;

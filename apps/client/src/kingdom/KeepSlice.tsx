@@ -9,12 +9,13 @@ import {
   KEEP_PREVIEW_LEVELS,
   KEEP_SLOT,
   keepFrontVertex,
+  keepSpec,
   projectIso,
   unprojectGround,
   type IsoPoint,
   type KeepPreviewLevel,
 } from './capitalIso.ts';
-import { paintKeep } from './keepSliceArt.ts';
+import { castShadow, paintKeep } from './keepSliceArt.ts';
 import { COURT_RISE, paintKeepGround } from './keepSliceGround.ts';
 
 const WIDTH = 544;
@@ -61,6 +62,8 @@ class KeepSliceScene extends AtlasScene {
         FRAME_HEIGHT,
         (ctx) => {
           ctx.translate(FRAME_WIDTH / 2, FRAME_TOP);
+          ctx.translate(0, -COURT_RISE);
+          castShadow(ctx, keepSpec(level));
           paintKeep(ctx, level);
         },
         RESOLUTION,

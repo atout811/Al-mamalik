@@ -33,20 +33,41 @@ export function capitalPreview(kingdom: KingdomView): KingdomView {
       (f) => f.kind === 'moat' && f.row === 19 && f.col > 0 && f.col < 19,
     ) ?? [];
   const waterCols = new Set(moat.map((f) => f.col));
-  const build = kingdom.queue.find((q) => q.status === 'in_progress');
+  const anchor = kingdom.resources.wood.updatedAt;
+  const startedAt = anchor - 24 * 60_000;
+  const completesAt = anchor + 36 * 60_000;
   return {
     ...kingdom,
     buildings: Object.entries(levels).map(([type, level]) => ({ regionId, type, level })),
+    queue: [
+      {
+        id: 'showcase-storehouse',
+        regionId,
+        type: 'storehouse',
+        targetLevel: 1,
+        status: 'in_progress',
+        position: 1,
+        startedAt,
+        completesAt,
+      },
+      {
+        id: 'showcase-farm',
+        regionId,
+        type: 'farm',
+        targetLevel: 3,
+        status: 'queued',
+        position: 2,
+        startedAt: null,
+        completesAt: null,
+      },
+    ],
     fort: {
-      order:
-        build?.startedAt != null && build.completesAt != null
-          ? {
-              id: 'fort-showcase',
-              place: [{ kind: 'wall_wood', col: 6, row: 1 }],
-              startedAt: build.startedAt,
-              completesAt: build.completesAt,
-            }
-          : null,
+      order: {
+        id: 'fort-showcase',
+        place: [{ kind: 'wall_wood', col: 6, row: 1 }],
+        startedAt,
+        completesAt,
+      },
       pieces: [
         ...ring.filter((f) => f.row !== 19 || !waterCols.has(f.col) || f.kind !== 'wall_stone'),
         ...moat.filter((f) => !ring.some((r) => r.kind === 'tower' && r.col === f.col && r.row === f.row)),

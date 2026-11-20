@@ -1141,6 +1141,24 @@ details[open] > summary {
   accent-color: var(--atlas-sun);
 }
 
+.capital-atlas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--atlas-gold);
+  pointer-events: none;
+}
+
+.capital-selection {
+  border-block: 1px solid color-mix(in srgb, var(--atlas-gold) 36%, transparent);
+  background: color-mix(in srgb, var(--atlas-ink), var(--atlas-gold) 12%);
+  border-radius: 5px;
+}
+
+.capital-selection > .fort-row {
+  margin-block-start: 3px;
+}
+
 @media (max-height: 530px) {
   .atlas-dock {
     max-block-size: 54%;
