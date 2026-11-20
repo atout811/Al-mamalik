@@ -59,7 +59,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     this.reduced = motion.matches;
     this.cameras.main.setBackgroundColor(hex(pigment.night));
     this.paint();
-    this.resize(true);
+    this.resize();
     const listeners = new AbortController();
     const options = { signal: listeners.signal };
     motion.addEventListener('change', updateMotion, options);
@@ -141,25 +141,36 @@ export abstract class AtlasScene extends Phaser.Scene {
       },
       { ...options, passive: false },
     );
-    const observer = new ResizeObserver(() => this.resize());
-    observer.observe(host);
-    this.events.once('shutdown', () => {
+    const observer = new ResizeObserver(() => {
+      if (this.ready) this.resize();
+    });
+    const stop = () => {
+      this.ready = false;
+      this.sized = false;
       observer.disconnect();
       listeners.abort();
-      this.ready = false;
-    });
+      this.events.off('shutdown', stop);
+      this.events.off('destroy', stop);
+    };
+    this.events.once('shutdown', stop);
+    this.events.once('destroy', stop);
     this.ready = true;
+    observer.observe(host);
   }
 
   private view: Viewport = { width: 1, height: 1 };
+  private sized = false;
 
-  private resize(initial = false) {
+  private resize() {
+    // ScaleManager attaches its canvas at boot and clears it before destroying its Size objects.
+    if (!this.scale?.canvas) return;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    if (!initial && width === this.view.width && height === this.view.height) return;
-    const relative = initial ? this.initialScale : this.zoom / this.minZoom;
-    this.view = { width, height };
+    if (this.sized && width === this.view.width && height === this.view.height) return;
+    const relative = this.sized ? this.zoom / this.minZoom : this.initialScale;
     this.scale.resize(Math.round(width * this.dpr), Math.round(height * this.dpr));
+    this.sized = true;
+    this.view = { width, height };
     this.minZoom = Math.min(width / this.fitWidth, height / this.fitHeight);
     this.target = null;
     this.zoom = this.limitZoom(this.minZoom * relative);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   buildingCells,
   BUILDINGS,
@@ -20,6 +20,7 @@ import {
   type ResourceId,
 } from '@mamalik/shared';
 import { api } from '../api.ts';
+import { DEMO } from '../demo.ts';
 import {
   CapitalGrid,
   type CapitalCell,
@@ -37,6 +38,9 @@ import { Loading } from '../ui/Shell.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 
 type Tool = FortKind | 'erase';
+const KeepSlice = import.meta.env.DEV
+  ? lazy(() => import('../kingdom/KeepSlice.tsx').then((m) => ({ default: m.KeepSlice })))
+  : null;
 const BLOCKED = buildingCells();
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
 const costText = (cost: Partial<Record<ResourceId, number>>) =>
@@ -52,6 +56,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
     [liveKingdom],
   );
   const [selected, setSelected] = useState<CapitalCell | null>(null);
+  const [showKeepSlice, setShowKeepSlice] = useState(false);
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
   const [garrisonOpen, setGarrisonOpen] = useState(false);
@@ -162,6 +167,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
   );
 
   if (!kingdom) return <Loading />;
+  if (DEMO && KeepSlice && showKeepSlice) return <KeepSlice onClose={() => setShowKeepSlice(false)} />;
   const focus = selected && !editing ? plotAt(plots, selected.col, selected.row) : undefined;
   const selectedFort =
     selected && !editing ? forts.find((f) => f.col === selected.col && f.row === selected.row) : undefined;
@@ -217,6 +223,11 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
                   </option>
                 ))}
             </select>
+            {DEMO && (
+              <button className="btn small secondary" onClick={() => setShowKeepSlice(true)}>
+                معاينة القلعة
+              </button>
+            )}
             {selected && (
               <button
                 className="atlas-close"
