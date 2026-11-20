@@ -1,9 +1,16 @@
 import { buildApp } from './app.ts';
+import { supabaseVerifier } from './auth.ts';
+import { createPgDb } from './db.ts';
+import { readEnv } from './env.ts';
 
-const port = Number(process.env['PORT'] ?? 3000);
-const app = buildApp();
+const env = readEnv();
+const app = buildApp({
+  db: createPgDb(env.DATABASE_URL),
+  verifyToken: supabaseVerifier({ supabaseUrl: env.SUPABASE_URL, jwtSecret: env.SUPABASE_JWT_SECRET }),
+  logger: true,
+});
 
-app.listen({ port, host: '0.0.0.0' }).catch((err: unknown) => {
+app.listen({ port: env.PORT, host: '0.0.0.0' }).catch((err: unknown) => {
   console.error(err);
   process.exit(1);
 });

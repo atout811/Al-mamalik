@@ -1,0 +1,72 @@
+import type { ApiErrorCode, KingdomResources, TerrainId } from '@mamalik/shared';
+import { supabase } from './supabase.ts';
+
+const BASE = (import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api';
+
+export class ApiRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: ApiErrorCode | 'internal' | 'network',
+  ) {
+    super(code);
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+  const headers: Record<string, string> = {};
+  if (data.session) headers['authorization'] = `Bearer ${data.session.access_token}`;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw new ApiRequestError(0, 'network');
+  }
+  const json = (await res.json().catch(() => ({}))) as { error?: ApiErrorCode };
+  if (!res.ok) throw new ApiRequestError(res.status, json.error ?? 'internal');
+  return json as T;
+}
+
+export interface Me {
+  player: { id: string; displayName: string } | null;
+  email: string | null;
+  kingdoms: { id: string; seasonId: string; name: string }[];
+}
+
+export interface SeasonSummary {
+  id: string;
+  name: string;
+  status: 'pending' | 'active' | 'ended';
+  startsAt: number;
+  endsAt: number;
+  maxPlayers: number;
+  playerCount: number;
+  myKingdomId: string | null;
+}
+
+export interface KingdomView {
+  id: string;
+  name: string;
+  season: { id: string; name: string; status: string; startsAt: number; endsAt: number };
+  capitalRegionId: string | null;
+  resources: KingdomResources;
+  population: number;
+  populationCap: number;
+  regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
+  buildings: { regionId: string; type: string; level: number }[];
+}
+
+export const api = {
+  me: () => request<Me>('GET', '/me'),
+  saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
+  seasons: () => request<{ seasons: SeasonSummary[]; serverNow: number }>('GET', '/seasons'),
+  join: (seasonId: string, kingdomName: string) =>
+    request<{ kingdomId: string }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
+  kingdom: (id: string) => request<{ kingdom: KingdomView; serverNow: number }>('GET', `/kingdoms/${id}`),
+};

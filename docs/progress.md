@@ -1,0 +1,36 @@
+# Progress
+
+Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
+
+## Milestone 1
+
+| Step                                                    | Status                                    | Branch              |
+| ------------------------------------------------------- | ----------------------------------------- | ------------------- |
+| 1. Scaffold, lint, tests, CI, first migration           | done                                      | `m1/01-scaffold`    |
+| 2. Magic-link login, join a season, capital + 2 regions | done (login not yet tried by a real user) | `m1/02-join-season` |
+| 3. Lazy resources, build/upgrade, timers, queue         | next                                      | —                   |
+| 4–8                                                     | not started                               | —                   |
+
+`main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
+
+## Environment
+
+- **Supabase project:** `veqnaetalbqvvdzthuew` (eu-central-1). The Supabase MCP server is set up in `.mcp.json`.
+- **`.env`** (git-ignored) has everything filled in. `DATABASE_URL` uses the **session pooler**
+  (`aws-0-eu-central-1.pooler.supabase.com:5432`). The direct `db.…` host is IPv6-only, and this machine can't
+  reach it.
+- **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
+- **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
+  `20261120151340_fk_indexes`. When you apply a new one through MCP, rename the local file to the version
+  Supabase records.
+- **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
+  26 Nov 20:00 UTC.
+- **Run:** `.claude/launch.json` has `server` (:3000) and `client` (:5173, which proxies `/api` to the server).
+- **pnpm 10.12.1** is installed globally. Node 25 on this machine has no corepack.
+
+## Working agreement
+
+- **Save tokens.** Start one fresh session per step and ask all questions in one batch at the start. Filter
+  command output down to summaries. Delegate only medium, self-contained coding tasks to cheaper models.
+- **A step is finished when** format, lint, typecheck and tests all pass, `docs/decisions.md` is updated, there
+  is a demo note in `docs/`, the work is committed on the step branch, and `main` is fast-forwarded to it.

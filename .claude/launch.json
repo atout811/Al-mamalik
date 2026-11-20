@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "server",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@mamalik/server", "dev"],
+      "port": 3000
+    },
+    {
+      "name": "client",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@mamalik/client", "dev", "--port", "5173", "--strictPort"],
+      "port": 5173
+    }
+  ]
+}

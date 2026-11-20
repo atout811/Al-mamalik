@@ -67,6 +67,8 @@ Out of scope for M1: animated replays, defence grid, heroes, spies, treaties bey
 
 ## How we work
 
+- **Start of every session: read `docs/progress.md`** (current step, environment, working agreement).
+
 - Small steps: one feature per branch/PR, each ending with passing tests and a short demo note.
 - When a game rule is unclear, check `docs/GDD.md`; if still unclear, ask instead of guessing, and note the decision in `docs/decisions.md`.
 - Keep the UI mobile-first (360–430px wide), Arabic RTL-ready from day one (`dir="rtl"`).

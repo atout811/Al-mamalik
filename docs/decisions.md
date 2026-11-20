@@ -94,3 +94,93 @@ Choices made while building, with the reason. Newest at the bottom of each secti
   rewrites a running season.
 - **RLS is on with no policies.** The server and worker use the service role (server-authoritative), so
   clients can't read or write tables directly. Read policies can be added when the client needs them.
+
+## 2026-11-20 — Milestone 1, step 2 (login, join a season, capital + 2 regions)
+
+### ⚠ Game-rule guesses (please confirm)
+
+1. **The map is generated when a season is created**, sized for the number of players the admin expects
+   (3–16). It has 6 regions per player plus the Great Citadel. Each player gets the same "wedge", rotated
+   around the centre:
+   - an inner rich region next to the citadel;
+   - a middle neutral region;
+   - a frontier region shared with the next player;
+   - the capital, with one starting region in front of it and one behind it.
+
+   Every capital is the same number of hops from the citadel, and 2 hops from the nearest other capital. No
+   player's starting land touches another player's.
+
+2. **Every player starts with one plains and one forest region** besides the capital (which is plains). So
+   everyone can farm and cut wood from day one. Stone and iron mean taking neutral land, which is what the GDD
+   wants the first days to be about.
+3. **Terrain spread:**
+   - Gold mines go in the inner ring, about one per 3 players.
+   - Frontier regions alternate between mountain (stone, no iron) and riverbank.
+   - Mountains in the middle and inner rings have iron.
+   - Every edge that touches a riverbank counts as a river crossing.
+4. **Joining:**
+   - Players can join while a season is pending or running, until it ends.
+   - Slots fill in "spread" order, so the first players to join are spaced out around the map instead of
+     sitting next to each other.
+   - A free slot whose land someone has already captured is skipped.
+5. **Joining early earns nothing.** The production clock starts at the season start or at join time, whichever
+   is later.
+6. **Bandits sit on every neutral region**, with more of them towards the centre:
+   - frontier: 15 spearmen and 6 archers;
+   - Great Citadel: 150 spearmen, 120 swordsmen and 120 archers;
+   - gold mines ×1.5, ruins ×1.25.
+
+   Unclaimed start slots get 8 spearmen, and the bandits are cleared when a player claims the slot.
+
+7. **Kingdom names are 2–24 characters and unique within a season.** Display names are 1–40 characters.
+8. **The UI uses Latin digits** (1,234, not ١٬٢٣٤) with Arabic month and day names. It's a one-line change in
+   `apps/client/src/format.ts` if the group prefers Arabic digits.
+
+### Technical
+
+- **Seeded RNG in `shared`:** mulberry32, with a cyrb53 hash to turn seed strings into numbers. The map seed is
+  stored in `seasons.map_seed`, so a season's map can be regenerated exactly.
+- **Cairo time:**
+  - It's converted with `Intl`. Egypt brought back summer time in 2023, so the offset is +2 or +3, never
+    hard-coded.
+  - A season ends on its last local day at 22:00.
+  - The admin CLI takes `--days` (7 for the test season, 21 by default).
+- **Seasons are created with an admin CLI (`pnpm --filter @mamalik/server season:create`), not an API.** That
+  way there's no admin role to secure yet.
+- **Auth:** the client signs in with a Supabase magic link and sends the access token as a bearer token. The
+  server checks it against the project's JWKS. If `SUPABASE_JWT_SECRET` is set (projects still on the legacy
+  shared secret), it checks HS256 against that secret instead. The token's `sub` becomes `players.id`.
+- **Profile first:**
+  - Supabase knows only the email address, so `PUT /me` creates the `players` row with a display name.
+  - Joining a season without a profile returns `profile_required`.
+- **API errors are `{ error: code }`**, with the codes listed in `shared/commands.ts`. The client maps them to
+  Egyptian Arabic messages. Another player's kingdom returns 404, not 403, so its id reveals nothing.
+- **Command bodies are checked with zod schemas in `shared`.** The client uses the same schemas to validate
+  forms. Names are NFC-normalised and whitespace is collapsed.
+- **Joining is one transaction that locks the season row**, so simultaneous joins to the same season run one
+  after another. Unique-constraint violations are mapped to `already_joined` and `name_taken` as a backstop.
+- **The database adapter is a small interface** (`query` and `transaction`):
+  - production uses node-postgres;
+  - tests use PGlite (Postgres in WebAssembly) with every migration in `supabase/migrations` applied.
+
+  So CI tests the real schema without a database service.
+
+- **The server never reads the clock directly.** `now` is injected, so tests can move time. API responses
+  include `serverNow`, and the client uses it to correct its own clock when it shows resources ticking up.
+- **One root `.env`** serves the server, the CLI and the Vite client (`envDir: '../..'`). Only `VITE_*`
+  variables reach the browser. `.env.example` lists them all.
+- **In development, Vite proxies `/api` to the server on :3000**, so there's no CORS setup yet. A production
+  deploy will need either CORS or the same origin.
+
+### Supabase project setup (2026-11-20)
+
+- **The migrations were applied through the Supabase MCP server.** The local files were renamed to the
+  versions Supabase recorded (`20261120151310_init`, `20261120151318_start_slots`, `20261120151340_fk_indexes`),
+  so the CLI and the project agree on history. New migrations get their version from whatever applies them
+  first; rename the local file to match.
+- **`fk_indexes`** adds covering indexes for the 7 foreign keys the performance advisor flagged.
+- **The advisor's "RLS enabled, no policy" notes are intentional** (see the step 1 notes). Only the server's
+  database connection touches the tables.
+- **The project signs access tokens with ES256 keys** published at `/auth/v1/.well-known/jwks.json`. The server
+  verifies against that URL, so `SUPABASE_JWT_SECRET` stays empty.
+- **The client uses the modern publishable key** (`sb_publishable_…`), not the legacy anon JWT.

@@ -1,10 +1,110 @@
-import Fastify, { type FastifyInstance } from 'fastify';
-import { STORAGE_HOURS } from '@mamalik/shared';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import { JoinSeasonCommand, STORAGE_HOURS, UpdateProfileCommand, type UtcMillis } from '@mamalik/shared';
+import { z, ZodError } from 'zod';
+import type { AuthUser, TokenVerifier } from './auth.ts';
+import type { Db } from './db.ts';
+import { ApiError } from './errors.ts';
+import { getOwnKingdom } from './services/kingdoms.ts';
+import { joinSeason, listSeasons } from './services/seasons.ts';
 
-export function buildApp(): FastifyInstance {
-  const app = Fastify({ logger: false });
+export interface AppDeps {
+  readonly db: Db;
+  readonly verifyToken: TokenVerifier;
+  /** Injected clock; the server never reads time anywhere else. */
+  readonly now?: () => UtcMillis;
+  readonly logger?: boolean;
+}
+
+const Uuid = z.string().uuid();
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const app = Fastify({ logger: deps.logger ?? false });
+  const now = deps.now ?? (() => Date.now());
+
+  async function requireUser(req: FastifyRequest): Promise<AuthUser> {
+    const header = req.headers.authorization;
+    const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+    if (!token) throw new ApiError(401, 'unauthorized');
+    try {
+      return await deps.verifyToken(token);
+    } catch {
+      throw new ApiError(401, 'unauthorized');
+    }
+  }
+
+  const param = (req: FastifyRequest, key: string): string => {
+    const parsed = Uuid.safeParse((req.params as Record<string, unknown>)[key]);
+    if (!parsed.success) throw new ApiError(404, 'not_found');
+    return parsed.data;
+  };
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof ApiError) return reply.status(err.status).send({ error: err.code });
+    if (err instanceof ZodError) {
+      return reply
+        .status(400)
+        .send({ error: 'bad_request', issues: err.issues.map((i) => i.path.join('.')) });
+    }
+    if ((err as { statusCode?: number }).statusCode === 400)
+      return reply.status(400).send({ error: 'bad_request' });
+    req.log.error(err);
+    return reply.status(500).send({ error: 'internal' });
+  });
 
   app.get('/health', () => ({ ok: true, storageHours: STORAGE_HOURS }));
+
+  /** Who am I, and which kingdoms do I have. `player` is null until the profile is set. */
+  app.get('/me', async (req) => {
+    const user = await requireUser(req);
+    const [player] = await deps.db.query<{ id: string; display_name: string }>(
+      'select id, display_name from players where id = $1',
+      [user.id],
+    );
+    const kingdoms = await deps.db.query<{ id: string; season_id: string; name: string }>(
+      'select id, season_id, name from kingdoms where player_id = $1 order by created_at desc',
+      [user.id],
+    );
+    return {
+      player: player ? { id: player.id, displayName: player.display_name } : null,
+      email: user.email ?? null,
+      kingdoms: kingdoms.map((k) => ({ id: k.id, seasonId: k.season_id, name: k.name })),
+    };
+  });
+
+  app.put('/me', async (req) => {
+    const user = await requireUser(req);
+    const body = UpdateProfileCommand.parse(req.body);
+    await deps.db.query(
+      `insert into players (id, display_name) values ($1, $2)
+       on conflict (id) do update set display_name = excluded.display_name`,
+      [user.id, body.displayName],
+    );
+    return { player: { id: user.id, displayName: body.displayName } };
+  });
+
+  app.get('/seasons', async (req) => {
+    const user = await requireUser(req);
+    return { seasons: await listSeasons(deps.db, user.id, now()), serverNow: now() };
+  });
+
+  app.post('/seasons/:seasonId/join', async (req, reply) => {
+    const user = await requireUser(req);
+    const seasonId = param(req, 'seasonId');
+    const body = JoinSeasonCommand.parse(req.body);
+    const result = await joinSeason(deps.db, {
+      userId: user.id,
+      seasonId,
+      kingdomName: body.kingdomName,
+      now: now(),
+    });
+    return reply.status(201).send(result);
+  });
+
+  app.get('/kingdoms/:kingdomId', async (req) => {
+    const user = await requireUser(req);
+    const kingdom = await getOwnKingdom(deps.db, user.id, param(req, 'kingdomId'));
+    return { kingdom, serverNow: now() };
+  });
 
   return app;
 }
