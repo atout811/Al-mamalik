@@ -1,0 +1,82 @@
+/**
+ * Battle sim v2 tuning (GDD § المعارك والحصار, M2 step 4). First-pass values: change here, never in the logic.
+ * All maths in the sim is integer; "permille" values are per 1000, "pct" per 100.
+ */
+import type { UnitId } from './units.ts';
+
+export const SIEGE = {
+  /** One battle = this many ticks (~one minute of replay at 2 ticks per second). */
+  ticks: 120,
+  /** Cells of open ground around the 20×20 grid where the attackers start. */
+  margin: 8,
+  /** Raw attack that lands per tick, per mille. Sets how fast fights end. */
+  damagePermille: 600,
+  /** Luck per side per tick: at most ±5% (GDD). */
+  luckPermille: 50,
+  /** Squad sizes (units per squad). */
+  squadSize: 15,
+  siegeSquadSize: 4,
+  wallSquadSize: 5,
+  gateSquadSize: 10,
+  /** Wave k enters this many ticks after wave k-1. */
+  waveGapTicks: 12,
+  /** Movement: a squad gains speed × this per tick; entering a cell costs `cell*` points. */
+  movePerSpeed: 75,
+  cellOpen: 100,
+  cellMoat: 250,
+  /** Walking over a laddered wall costs this extra. */
+  ladderClimbCost: 200,
+  /** Path cost of a standing wall/gate/tower = open cost + hp × this (per mille of hp). */
+  breakCostPerHpPermille: 1000,
+  /** Path-cost bias per mille by target priority (lower = more attractive). */
+  priorityBias: {
+    gate: { gate: 300, wall: 1000, tower: 1000 },
+    weakest_wall: { gate: 1500, wall: 1000, tower: 1000 },
+    towers: { gate: 1000, wall: 1000, tower: 1000 },
+  },
+  /** Ranges in cells (Manhattan). Defenders standing on a wall or tower add `onWallRange`. */
+  range: {
+    spearman: 1,
+    swordsman: 1,
+    archer: 5,
+    knight: 1,
+    digger: 1,
+    catapult: 6,
+    ram: 1,
+    ladders: 0,
+  } as Readonly<Record<UnitId, number>>,
+  onWallRange: 1,
+  /** Siege units hit enemy squads at this share of their attack (per mille). */
+  siegeVsUnitsPermille: 250,
+  /** Damage to structures: per mille of attack. Infantry can chip walls, siege breaks them. */
+  structInfantryPermille: 40,
+  structSiegePermille: 500,
+  /** Share of siege damage (percent) by structure group. Units not listed are infantry-like (walls/gates only). */
+  structPct: {
+    catapult: { wall: 100, gate: 60, tower: 100 },
+    ram: { wall: 35, gate: 100, tower: 0 },
+  } as Readonly<Partial<Record<UnitId, { wall: number; gate: number; tower: number }>>>,
+  /** Infantry that can chip structures when nothing else can break them. */
+  structInfantry: ['spearman', 'swordsman'] as readonly UnitId[],
+  tower: { range: 5, damage: 20 },
+  /** Spikes: damage per unit in the squad when it steps on the cell; cavalry takes ×2. Charges = squads it can hurt. */
+  spikes: { damagePerUnit: 12, cavalryMultiplier: 2, charges: 2 },
+  /** Boiling oil: hits every attacker squad within `range` of the piece, damage per unit, then cools down. */
+  oil: { range: 3, damagePerUnit: 16, charges: 3, cooldownTicks: 6 },
+  /** Diggers: moat fill points needed, and points per digger per tick. */
+  moat: { fillPoints: 60, fillPerDiggerPerTick: 6 },
+  /** Defenders' reserve chases attackers within this distance. */
+  reserveEngageRange: 6,
+  /** Once the enemy is in, wall and gate troops engage attackers within this distance. */
+  sallyRange: 16,
+  /** The castle falls when attackers stand in it and no defender is near it this many ticks in a row. */
+  captureTicks: 8,
+  /** Cells that count as "the castle" (square from col/row, size). */
+  castle: { col: 8, row: 8, size: 4 },
+  /** How far from the castle a defender still counts as defending it. */
+  castleGuardRange: 8,
+  /** Gate stays open this many ticks after a sortie passes through. */
+  gateOpenTicks: 6,
+  /** Preset garrison for regions: share (percent) of infantry on the wall / at the gate. */
+  presetGarrison: { archersToWallPct: 100, infantryWallPct: 30, infantryGatePct: 20 },
+} as const;

@@ -27,7 +27,7 @@ Plan and decisions: `docs/m2-plan.md`, `docs/decisions.md`. One fresh session pe
 | 1. Kingdom scene (capital grid, visual only) | done (not tried on a real phone yet) | `m2/01-kingdom-scene`  |
 | 2. Fortifications                            | done (not tried on a real phone yet) | `m2/02-fortifications` |
 | 3. Garrison & rules                          | done (not tried on a real phone yet) | `m2/03-garrison`       |
-| 4. Sim v2                                    | not started                          | `m2/04-sim-v2`         |
+| 4. Sim v2                                    | done (not wired into live fights)    | `m2/04-sim-v2`         |
 | 5. Replay player                             | not started                          | `m2/05-replay`         |
 | 6. Learning loop                             | not started                          | `m2/06-learning`       |
 | 7. Share                                     | not started                          | `m2/07-share`          |
