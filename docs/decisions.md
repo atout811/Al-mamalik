@@ -350,3 +350,20 @@ by terrain and slowest unit; only milestone-1 units.
 - **⚠ "Armies arrived"** in the private summary means battles (arrivals always fight in M1). Peaceful arrivals
   at your own regions are not listed.
 - **Push:** every kingdom's player in the season, when the entry is first written.
+
+## 2026-11-20 — Milestone 2, open decisions (answered before step 1)
+
+1. **Free 20×20 grid** with snap-together pieces, plus 3 starter layouts so nobody is punished for not designing.
+2. **Art:** top-down painted, same manuscript style as the world map (no isometric).
+3. **Rematch cost:** free for now; tune after playtests.
+4. **Timing:** the M1 sim stays for the current test season; sim v2 ships for the first real season.
+
+## 2026-11-20 — Milestone 2, step 1 (kingdom scene)
+
+- **Visual only.** New tab العاصمة (6th tab) opens a Phaser capital grid (20×20, 48-unit cells) drawn in code.
+  Each building sits in a fixed slot of the "starter" layout (`apps/client/src/kingdom/layout.ts`), with level
+  pips and an Arabic name + level label. Only buildings in the capital region are drawn.
+- **⚠ Placement is not stored yet.** Free placement, the other 2 starter layouts and walls/gates/towers arrive in
+  step 2 (needs a DB column for positions and server validation).
+- **⚠ Art is flat code-drawn blocks** (shadow, roof, shine) as a placeholder; per-building painted sprites later.
+- Pan by drag, pinch/wheel zoom, +/−/fit buttons. Works in `?demo`.

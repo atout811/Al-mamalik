@@ -1,0 +1,269 @@
+import { useEffect, useRef, type RefObject } from 'react';
+import Phaser from 'phaser';
+import { BUILDINGS, createRng, type BuildingId } from '@mamalik/shared';
+import { INK } from '../map/mapStyle.ts';
+import { BUILDING_COLOURS, GRID, type Placed } from './layout.ts';
+
+/** World units per grid cell. */
+const CELL = 48;
+const SIZE = GRID * CELL;
+const MARGIN = 40;
+const MAX_ZOOM_FACTOR = 4;
+const FONT = '"Aref Ruqaa", "Amiri", serif';
+const shade = (c: number, k: number) => {
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+};
+
+/** Phaser only draws; React owns everything else. Visual only in M2 step 1. */
+class CapitalScene extends Phaser.Scene {
+  ready = false;
+  private zoom = 1;
+  private minZoom = 1;
+  private focus = { x: SIZE / 2, y: SIZE / 2 };
+  private pointers = new Map<number, { x: number; y: number }>();
+  private pinch: { dist: number; zoom: number } | null = null;
+  private objects: Phaser.GameObjects.GameObject[] = [];
+
+  constructor(
+    private dpr: number,
+    private view: { w: number; h: number },
+    private placed: Placed[],
+  ) {
+    super('capital');
+  }
+
+  create() {
+    this.cameras.main.setBackgroundColor('#22150b');
+    this.drawGround();
+    this.fit();
+    this.zoom = this.minZoom;
+    this.setupInput();
+    this.ready = true;
+    this.draw();
+    this.applyCamera();
+  }
+
+  private fit() {
+    this.minZoom = Math.min(this.view.w / (SIZE + MARGIN * 2), this.view.h / (SIZE + MARGIN * 2));
+  }
+
+  resize(w: number, h: number) {
+    this.view = { w, h };
+    this.scale.resize(Math.round(w * this.dpr), Math.round(h * this.dpr));
+    this.fit();
+    this.zoom = Phaser.Math.Clamp(this.zoom, this.minZoom, this.minZoom * MAX_ZOOM_FACTOR);
+    this.applyCamera();
+  }
+
+  private applyCamera() {
+    const lim = SIZE / 2 + MARGIN;
+    const fit = (v: number, viewSize: number) => {
+      const half = viewSize / 2 / this.zoom;
+      return half >= lim ? SIZE / 2 : Phaser.Math.Clamp(v, SIZE / 2 - lim + half, SIZE / 2 + lim - half);
+    };
+    this.focus.x = fit(this.focus.x, this.view.w);
+    this.focus.y = fit(this.focus.y, this.view.h);
+    this.cameras.main.setZoom(this.zoom * this.dpr).centerOn(this.focus.x, this.focus.y);
+  }
+
+  /** Buttons and wheel. 0 means "show the whole capital". */
+  zoomBy(factor: number) {
+    if (factor === 0) {
+      this.zoom = this.minZoom;
+      this.focus = { x: SIZE / 2, y: SIZE / 2 };
+    } else {
+      this.zoom = Phaser.Math.Clamp(this.zoom * factor, this.minZoom, this.minZoom * MAX_ZOOM_FACTOR);
+    }
+    this.applyCamera();
+  }
+
+  private setupInput() {
+    this.input.addPointer(2);
+    const css = (p: Phaser.Input.Pointer) => ({ x: p.x / this.dpr, y: p.y / this.dpr });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      this.pointers.set(p.id, css(p));
+      if (this.pointers.size === 2) {
+        const [a, b] = [...this.pointers.values()];
+        if (a && b) this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.zoom };
+      }
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      const prev = this.pointers.get(p.id);
+      if (!prev || !p.isDown) return;
+      const now = css(p);
+      this.pointers.set(p.id, now);
+      if (this.pointers.size >= 2 && this.pinch) {
+        const [a, b] = [...this.pointers.values()];
+        if (!a || !b) return;
+        const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        this.zoom = Phaser.Math.Clamp(
+          (this.pinch.zoom * dist) / this.pinch.dist,
+          this.minZoom,
+          this.minZoom * MAX_ZOOM_FACTOR,
+        );
+      } else {
+        this.focus.x -= (now.x - prev.x) / this.zoom;
+        this.focus.y -= (now.y - prev.y) / this.zoom;
+      }
+      this.applyCamera();
+    });
+    const up = (p: Phaser.Input.Pointer) => {
+      this.pointers.delete(p.id);
+      this.pinch = null;
+    };
+    this.input.on('pointerup', up);
+    this.input.on('pointerupoutside', up);
+    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
+      this.zoomBy(dy > 0 ? 0.87 : 1.15);
+    });
+  }
+
+  refresh(placed: Placed[]) {
+    this.placed = placed;
+    this.draw();
+  }
+
+  /** Painted ground, drawn once: sand, stains, faint grid, a worn frame. */
+  private drawGround() {
+    const g = this.add.graphics().setDepth(-2);
+    const rng = createRng('capital-ground');
+    g.fillStyle(0xead7a8, 1).fillRect(-MARGIN, -MARGIN, SIZE + MARGIN * 2, SIZE + MARGIN * 2);
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle(rng.chance(0.5) ? 0xfff6dc : 0xb98a4a, 0.07 + rng.next() * 0.07);
+      g.fillCircle(rng.next() * SIZE, rng.next() * SIZE, 30 + rng.next() * 110);
+    }
+    for (let i = 0; i < 700; i++) {
+      g.fillStyle(0x6e4e26, 0.1 + rng.next() * 0.15).fillRect(rng.next() * SIZE, rng.next() * SIZE, 2, 2);
+    }
+    g.lineStyle(1, 0x8a6a3c, 0.22);
+    for (let i = 0; i <= GRID; i++) {
+      g.lineBetween(i * CELL, 0, i * CELL, SIZE).lineBetween(0, i * CELL, SIZE, i * CELL);
+    }
+    g.lineStyle(4, INK, 0.9).strokeRect(-6, -6, SIZE + 12, SIZE + 12);
+    g.lineStyle(1.5, INK, 0.7).strokeRect(-14, -14, SIZE + 28, SIZE + 28);
+  }
+
+  private draw() {
+    for (const o of this.objects) o.destroy();
+    this.objects = [];
+    const g = this.add.graphics().setDepth(1);
+    this.objects.push(g);
+    for (const p of this.placed) this.drawBuilding(g, p);
+  }
+
+  private drawBuilding(g: Phaser.GameObjects.Graphics, p: Placed) {
+    const colour = BUILDING_COLOURS[p.type] ?? 0x8a7a62;
+    const pad = 3;
+    const x = p.col * CELL + pad;
+    const y = p.row * CELL + pad;
+    const w = p.size * CELL - pad * 2;
+    const isCastle = p.type === 'castle';
+    g.fillStyle(0x3b2414, 0.28).fillRoundedRect(x + 5, y + 6, w, w, 6);
+    g.fillStyle(shade(colour, 0.7), 1).fillRoundedRect(x, y, w, w, 6);
+    const inset = isCastle ? 10 : 7;
+    const inner = w - inset * 2;
+    g.fillStyle(colour, 1).fillRoundedRect(x + inset, y + inset, inner, inner, 4);
+    g.fillStyle(shade(colour, 1.18), 1).fillRoundedRect(x + inset, y + inset, inner, inner / 2, 4);
+    g.lineStyle(2, INK, 0.9).strokeRoundedRect(x, y, w, w, 6);
+    if (isCastle) {
+      const t = 14;
+      for (const [cx, cy] of [
+        [x, y],
+        [x + w - t, y],
+        [x, y + w - t],
+        [x + w - t, y + w - t],
+      ] as const) {
+        g.fillStyle(0x8a7a62, 1).fillRect(cx, cy, t, t).lineStyle(1.5, INK, 1).strokeRect(cx, cy, t, t);
+      }
+    }
+    // Level pips along the bottom edge (cap 10), so upgrades read at a glance.
+    const pips = Math.min(p.level, 10);
+    const gap = Math.min(9, (w - 12) / Math.max(pips, 1));
+    const px0 = x + w / 2 - ((pips - 1) * gap) / 2;
+    for (let i = 0; i < pips; i++) {
+      g.fillStyle(0xf3d77e, 1).fillCircle(px0 + i * gap, y + w - 7, 3);
+      g.lineStyle(1, INK, 1).strokeCircle(px0 + i * gap, y + w - 7, 3);
+    }
+    const name = BUILDINGS[p.type as BuildingId]?.nameAr ?? p.type;
+    const label = this.add
+      .text(x + w / 2, y + w / 2 - 2, `${name}\n${p.level}`, {
+        fontFamily: FONT,
+        fontSize: p.size >= 3 ? '17px' : '13px',
+        fontStyle: 'bold',
+        align: 'center',
+        color: '#fff6dc',
+        stroke: '#3b2414',
+        strokeThickness: 3,
+        resolution: Math.min(this.dpr * 2, 4),
+      })
+      .setOrigin(0.5)
+      .setDepth(2);
+    this.objects.push(label);
+  }
+}
+
+export interface CapitalGridHandle {
+  zoomBy: (factor: number) => void;
+}
+
+export function CapitalGrid({
+  placed,
+  handle,
+}: {
+  placed: Placed[];
+  handle?: RefObject<CapitalGridHandle | null>;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<CapitalScene | null>(null);
+  const latest = useRef(placed);
+  latest.current = placed;
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let game: Phaser.Game | null = null;
+    let observer: ResizeObserver | null = null;
+    let cancelled = false;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const fonts = document.fonts?.load('bold 20px "Aref Ruqaa"').catch(() => undefined) ?? Promise.resolve();
+    void Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]).then(() => {
+      if (cancelled) return;
+      const w = Math.max(1, el.clientWidth);
+      const h = Math.max(1, el.clientHeight);
+      const s = new CapitalScene(dpr, { w, h }, latest.current);
+      scene.current = s;
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: el,
+        backgroundColor: '#22150b',
+        scene: s,
+        audio: { noAudio: true },
+        banner: false,
+        scale: {
+          mode: Phaser.Scale.NONE,
+          width: Math.round(w * dpr),
+          height: Math.round(h * dpr),
+          zoom: 1 / dpr,
+        },
+      });
+      observer = new ResizeObserver(() => {
+        if (s.ready && el.clientWidth > 0 && el.clientHeight > 0) s.resize(el.clientWidth, el.clientHeight);
+      });
+      observer.observe(el);
+    });
+    if (handle) handle.current = { zoomBy: (f) => scene.current?.zoomBy(f) };
+    return () => {
+      cancelled = true;
+      observer?.disconnect();
+      scene.current = null;
+      game?.destroy(true);
+    };
+  }, [handle]);
+
+  useEffect(() => {
+    if (scene.current?.ready) scene.current.refresh(placed);
+  }, [placed]);
+
+  return <div ref={host} className="world-map" dir="ltr" />;
+}

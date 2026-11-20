@@ -13,6 +13,9 @@ import { supabase } from './supabase.ts';
 import { BottomNav, Loading, Panel, ResourceBar, SoundToggle, type Tab } from './ui/Shell.tsx';
 import { play } from './ui/sound.ts';
 import { useKingdom } from './useKingdom.ts';
+const CapitalScreen = lazy(() =>
+  import('./screens/CapitalScreen.tsx').then((m) => ({ default: m.CapitalScreen })),
+);
 const WorldMapScreen = lazy(() =>
   import('./screens/WorldMapScreen.tsx').then((m) => ({ default: m.WorldMapScreen })),
 );
@@ -141,6 +144,12 @@ export function App() {
       </Suspense>
     ) : (
       <Loading />
+    );
+  } else if (tab === 'capital') {
+    body = (
+      <Suspense fallback={<Loading text="بنفرد العاصمة…" />}>
+        <CapitalScreen kingdom={k.kingdom} />
+      </Suspense>
     );
   } else if (tab === 'journal') {
     body = k.kingdom ? <Journal seasonId={k.kingdom.season.id} /> : <Loading />;

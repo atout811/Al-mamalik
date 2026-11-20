@@ -227,7 +227,7 @@ h3 {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   padding: 2px 4px calc(env(safe-area-inset-bottom) + 4px);
   background: linear-gradient(var(--leather-light), var(--leather));
   border-top: 3px solid var(--gold);

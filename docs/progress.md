@@ -18,10 +18,19 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 
 **Milestone 1 is finished.** `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 
-## Milestone 2 (planned)
+## Milestone 2
 
-Kingdom view, spatial battle sim v2, animated replays and the learning loop. Full plan, steps and the four open
-decisions: `docs/m2-plan.md`. Not started. Branches will be `m2/0N-…`.
+Plan and decisions: , . One fresh session per step, branches .
+
+| Step                                         | Status                               | Branch |
+| -------------------------------------------- | ------------------------------------ | ------ |
+| 1. Kingdom scene (capital grid, visual only) | done (not tried on a real phone yet) |        |
+| 2. Fortifications                            | not started                          |        |
+| 3. Garrison & rules                          | not started                          |        |
+| 4. Sim v2                                    | not started                          |        |
+| 5. Replay player                             | not started                          |        |
+| 6. Learning loop                             | not started                          |        |
+| 7. Share                                     | not started                          |        |
 
 ## Environment
 

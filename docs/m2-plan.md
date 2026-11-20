@@ -38,34 +38,38 @@ one replay player for everything.
 ## The learning loop
 
 **Defender**
+
 - Heat overlay on the replay: wall damage, breach points, tower kills.
 - Auto "lessons" card: 2–3 rule-based insights from the events ("your east gate fell in 18s, no archers covering
   it", "tower 2 did 40 % of your damage"). No AI.
 - "Fix it" button opens the defence editor focused on the weak spot.
-- **Rematch / practice arena:** rerun the *same real attack* (same army, plan, seed) against the *edited* layout.
+- **Rematch / practice arena:** rerun the _same real attack_ (same army, plan, seed) against the _edited_ layout.
   Free to build because the sim is deterministic. Also lets you test against a made-up army (GDD ميدان التجربة).
 
 **Attacker**
+
 - The replay shows where the army died → change side, bring siege units, scout first. Scouting reveals walls and
   towers, not traps.
 
 **World map**
+
 - "Attacked from" arrows on your regions, nudging you to build forts or watchtowers on the borders that get hit.
 
 **Group (design rule 1)**
+
 - Shareable 60-second replay link for WhatsApp.
 
 ## Steps
 
-| Step | What | Branch |
-| --- | --- | --- |
-| 1. Kingdom scene | Capital grid view (Phaser) drawing current buildings by level. Visual only. | `m2/01-kingdom-scene` |
-| 2. Fortifications | Walls, gates, towers, moat, traps: costs and timers in config, grid editor, server-validated placement. | `m2/02-fortifications` |
-| 3. Garrison & rules | Split troops wall / gate / reserve; 3 preset defence rules from the GDD. | `m2/03-garrison` |
-| 4. Sim v2 | Spatial sim, attack plan, siege units, region preset layouts, golden tests. Replaces the M1 sim. | `m2/04-sim-v2` |
-| 5. Replay player | Phaser replay: play/pause, 2×, scrub, event timeline; text report underneath. | `m2/05-replay` |
-| 6. Learning loop | Lessons card, heat overlay, practice arena, rematch. | `m2/06-learning` |
-| 7. Share | Replay link that opens in the browser for the WhatsApp group. | `m2/07-share` |
+| Step                | What                                                                                                    | Branch                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------- |
+| 1. Kingdom scene    | Capital grid view (Phaser) drawing current buildings by level. Visual only.                             | `m2/01-kingdom-scene`  |
+| 2. Fortifications   | Walls, gates, towers, moat, traps: costs and timers in config, grid editor, server-validated placement. | `m2/02-fortifications` |
+| 3. Garrison & rules | Split troops wall / gate / reserve; 3 preset defence rules from the GDD.                                | `m2/03-garrison`       |
+| 4. Sim v2           | Spatial sim, attack plan, siege units, region preset layouts, golden tests. Replaces the M1 sim.        | `m2/04-sim-v2`         |
+| 5. Replay player    | Phaser replay: play/pause, 2×, scrub, event timeline; text report underneath.                           | `m2/05-replay`         |
+| 6. Learning loop    | Lessons card, heat overlay, practice arena, rematch.                                                    | `m2/06-learning`       |
+| 7. Share            | Replay link that opens in the browser for the WhatsApp group.                                           | `m2/07-share`          |
 
 ## Open decisions (answer before step 1, then record in `docs/decisions.md`)
 
