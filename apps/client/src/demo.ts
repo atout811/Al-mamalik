@@ -4,15 +4,20 @@
  * whenever `import.meta.env.DEV` is, and the bundler drops the code.
  */
 import {
+  BUILD_SLOTS,
+  currentAmount,
   FORTS,
   generateMap,
+  planBuild,
   planFortEdit,
   RESOURCE_IDS,
   type FortEdit,
   type FortPiece,
   type GarrisonCommand,
+  type ResourceAmounts,
   type ResourceId,
   resolveGarrison,
+  shortfall,
   validateGarrison,
 } from '@mamalik/shared';
 import { sampleBattle } from './replay/sample.ts';
@@ -62,9 +67,9 @@ function demoWorld() {
   const stock: Record<ResourceId, number> = {
     food: 640,
     wood: 410,
-    stone: 220,
+    stone: 380,
     iron: 70,
-    gold: 96,
+    gold: 180,
     horses: 24,
   };
   const resources = Object.fromEntries(
@@ -179,9 +184,39 @@ function demoWorld() {
 
 let world: ReturnType<typeof demoWorld> | null = null;
 const w = () => (world ??= demoWorld());
-const reply = () => Promise.resolve({ kingdom: w().kingdom, serverNow: Date.now() });
+const DEMO_BUILD_MS = 14_000;
+let nextBuild = 3;
 
-/** Same shape as `api`, answering from the demo world. Commands are accepted but change nothing. */
+function promoteDemoBuild(kingdom: KingdomView, now: number) {
+  let free = BUILD_SLOTS - kingdom.queue.filter((entry) => entry.status === 'in_progress').length;
+  kingdom.queue = kingdom.queue.map((entry) => {
+    if (entry.status !== 'queued' || free <= 0) return entry;
+    free--;
+    return { ...entry, status: 'in_progress', startedAt: now, completesAt: now + DEMO_BUILD_MS };
+  });
+}
+
+function finishDemoBuilds(kingdom: KingdomView, now: number) {
+  const completed = kingdom.queue.filter((entry) => entry.completesAt !== null && entry.completesAt <= now);
+  if (!completed.length) return;
+  for (const { type, regionId, targetLevel } of completed) {
+    kingdom.buildings = [
+      ...kingdom.buildings.filter((building) => building.type !== type || building.regionId !== regionId),
+      { type, regionId, level: targetLevel },
+    ];
+  }
+  kingdom.queue = kingdom.queue.filter((entry) => !completed.includes(entry));
+  promoteDemoBuild(kingdom, now);
+}
+
+const reply = () => {
+  const kingdom = w().kingdom;
+  const serverNow = Date.now();
+  finishDemoBuilds(kingdom, serverNow);
+  return Promise.resolve({ kingdom: { ...kingdom }, serverNow });
+};
+
+/** Same shape as `api`, with shortened local construction and in-memory defence edits. */
 export const demoApi = {
   me: () => Promise.resolve(w().me),
   saveProfile: () => Promise.resolve({ player: w().me.player }),
@@ -221,7 +256,40 @@ export const demoApi = {
       },
     }),
   kingdom: reply,
-  build: reply,
+  build: (_id: string, regionId: string, type: string) => {
+    const kingdom = w().kingdom;
+    const now = Date.now();
+    finishDemoBuilds(kingdom, now);
+    const region = kingdom.regions.find((region) => region.id === regionId);
+    if (!region) return Promise.reject(new ApiRequestError(404, 'not_found'));
+    const plan = planBuild({
+      type,
+      region: { ...region, isCapital: regionId === kingdom.capitalRegionId },
+      buildings: kingdom.buildings,
+      queue: kingdom.queue,
+    });
+    if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
+    const resources = Object.fromEntries(
+      RESOURCE_IDS.map((id) => [id, currentAmount(kingdom.resources[id], now)]),
+    ) as ResourceAmounts;
+    if (shortfall(resources, plan.cost).length)
+      return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
+    const index = nextBuild++;
+    kingdom.queue = [
+      ...kingdom.queue,
+      {
+        id: `q${index}`,
+        regionId,
+        type,
+        targetLevel: plan.targetLevel,
+        status: plan.startsNow ? 'in_progress' : 'queued',
+        position: index,
+        startedAt: plan.startsNow ? now : null,
+        completesAt: plan.startsNow ? now + DEMO_BUILD_MS : null,
+      },
+    ];
+    return reply();
+  },
   /** Demo: the edit is validated with the real shared rules and applied at once (no cost, no timer). */
   fortify: (_id: string, edit: FortEdit) => {
     const k = w().kingdom;
@@ -248,7 +316,16 @@ export const demoApi = {
     return reply();
   },
   cancelFort: reply,
-  cancelBuild: reply,
+  cancelBuild: (_id: string, queueId: string) => {
+    const kingdom = w().kingdom;
+    const now = Date.now();
+    finishDemoBuilds(kingdom, now);
+    if (!kingdom.queue.some(({ id }) => id === queueId))
+      return Promise.reject(new ApiRequestError(404, 'not_found'));
+    kingdom.queue = kingdom.queue.filter(({ id }) => id !== queueId);
+    promoteDemoBuild(kingdom, now);
+    return reply();
+  },
   train: reply,
   cancelTraining: reply,
   march: reply,

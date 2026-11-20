@@ -1,109 +1,164 @@
 import { useEffect, useRef, useState } from 'react';
 import { TERRAINS } from '@mamalik/shared';
-import { api, type MapView } from '../api.ts';
-import { errorMessage } from '../format.ts';
-import { hex, ownerColours } from '../map/mapStyle.ts';
+import { api } from '../api.ts';
+import { errorMessage, formatGameTime } from '../format.ts';
+import { mapPreview } from '../map/mapPreview.ts';
+import { prepareAtlas, type AtlasMap } from '../map/mapStyle.ts';
 import { WorldMap, type WorldMapHandle } from '../map/WorldMap.tsx';
 import { Icon } from '../ui/Icon.tsx';
-import { Loading, Panel } from '../ui/Shell.tsx';
+import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
+import { SceneTitle, SceneTools } from '../ui/SceneTools.tsx';
+import { Loading } from '../ui/Shell.tsx';
+import { visualDemo } from '../ui/visualDemo.ts';
+
+interface MapData {
+  atlas: AtlasMap;
+  clockOffset: number;
+  seasonId: string;
+}
 
 export function WorldMapScreen({ seasonId }: { seasonId: string }) {
-  const [map, setMap] = useState<MapView | null>(null);
+  const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const handle = useRef<WorldMapHandle | null>(null);
 
   useEffect(() => {
+    let active = true;
+    setError(null);
+    setSelectedId(null);
     api
       .map(seasonId)
-      .then((r) => setMap(r.map))
-      .catch((err: unknown) => setError(errorMessage(err)));
+      .then(({ map, serverNow }) => {
+        if (!active) return;
+        setData({
+          atlas: prepareAtlas(visualDemo ? mapPreview(map, serverNow) : map),
+          clockOffset: serverNow - Date.now(),
+          seasonId,
+        });
+      })
+      .catch((err: unknown) => {
+        if (active) setError(errorMessage(err));
+      });
+    return () => {
+      active = false;
+    };
   }, [seasonId]);
 
   if (error) return <p className="panel error">{error}</p>;
-  if (!map) return <Loading text="بنفرد الخريطة…" />;
+  if (data?.seasonId !== seasonId) return <Loading text="بنفرد الخريطة…" />;
 
-  const colours = ownerColours(map.regions);
-  const players = [
-    ...new Map(
-      map.regions.flatMap((r) => (r.ownerKingdomId ? [[r.ownerKingdomId, r.ownerName ?? ''] as const] : [])),
-    ),
-  ];
-  const selected = map.regions.find((r) => r.id === selectedId);
-  const myCapital = map.regions.find((r) => r.isCapital && r.ownerKingdomId === map.myKingdomId);
+  const { atlas, clockOffset } = data;
+  const players = new Map<string, string>();
+  for (const { detail } of atlas.regions) {
+    if (detail?.ownerKingdomId) players.set(detail.ownerKingdomId, detail.ownerName ?? '');
+  }
+  const selected = atlas.regions.find((r) => r.id === selectedId);
+  const myCapital = atlas.regions.find(
+    (r) => r.detail?.isCapital && r.detail.ownerKingdomId === atlas.myKingdomId,
+  );
+  const detail = selected?.detail;
+  const go = (id: string) => {
+    setSelectedId(id || null);
+    if (id) handle.current?.flyTo(id);
+  };
 
   return (
-    <div className="world-map-wrap">
-      <WorldMap map={map} selectedId={selectedId} onSelect={setSelectedId} handle={handle} />
-
-      <details className="map-legend">
-        <summary className="btn secondary small">الممالك ({players.length})</summary>
-        <ul>
-          {players.map(([id, name]) => (
-            <li key={id}>
-              <span className="swatch" style={{ background: hex(colours.get(id) ?? 0) }} />
-              {id === map.myKingdomId ? `${name} (إنت)` : name}
-            </li>
-          ))}
-          <li>
-            <img src="/assets/map/tent.svg" width={16} height={16} alt="" /> قطاع طرق
-          </li>
-        </ul>
-      </details>
-
-      <div className="map-tools">
-        <button className="icon-btn" aria-label="تكبير" onClick={() => handle.current?.zoomBy(1.6)}>
-          +
-        </button>
-        <button className="icon-btn" aria-label="تصغير" onClick={() => handle.current?.zoomBy(1 / 1.6)}>
-          −
-        </button>
-        <button className="icon-btn" aria-label="الخريطة كلها" onClick={() => handle.current?.zoomBy(0)}>
-          <Icon name="map" size={22} />
-        </button>
+    <div className="world-map-wrap world-atlas" style={atlasChrome}>
+      <WorldMap
+        atlas={atlas}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        clockOffset={clockOffset}
+        handle={handle}
+      />
+      <SceneTitle icon="map" title="أطلس الممالك" subtitle={visualDemo ? 'معرض الخريطة' : 'خريطة الموسم'} />
+      <SceneTools zoomBy={(factor) => handle.current?.zoomBy(factor)} fitLabel="الخريطة كلها">
         {myCapital && (
-          <button
-            className="icon-btn"
-            aria-label="عاصمتك"
-            onClick={() => {
-              setSelectedId(myCapital.id);
-              handle.current?.flyTo(myCapital.id);
-            }}
-          >
-            <Icon name="kingdom" size={22} />
+          <button className="icon-btn" aria-label="عاصمتك" onClick={() => go(myCapital.id)}>
+            <Icon name="kingdom" size={21} />
           </button>
         )}
-      </div>
-
-      {selected && (
-        <div className="map-info" key={selected.id}>
-          <Panel title={selected.name}>
-            <p className="muted">
-              {TERRAINS[selected.terrain].nameAr}
-              {selected.isCapital && ' · عاصمة'}
-            </p>
-            <p className="owner">
-              {selected.ownerKingdomId ? (
-                <>
+      </SceneTools>
+      <div className="atlas-dock atlas-map-dock">
+        <div className="atlas-inspect">
+          <select
+            aria-label="اختار إقليم"
+            value={selectedId ?? ''}
+            onChange={(event) => go(event.target.value)}
+          >
+            <option value="">أقاليم الخريطة</option>
+            {atlas.regions.map((r) => (
+              <option key={r.id} value={r.id} hidden={!r.detail && r.id !== selectedId}>
+                {r.detail?.name ?? 'إقليم مجهول'}
+              </option>
+            ))}
+          </select>
+          <details className="atlas-key">
+            <summary>الممالك</summary>
+            <ul>
+              {[...players].map(([id, name]) => (
+                <li key={id}>
                   <span
                     className="swatch"
-                    style={{
-                      display: 'inline-block',
-                      marginInlineEnd: 6,
-                      background: hex(colours.get(selected.ownerKingdomId) ?? 0),
-                    }}
+                    style={{ background: hex(atlas.colours.get(id) ?? pigment.ash) }}
                   />
-                  {selected.ownerKingdomId === map.myKingdomId ? 'أرضك' : `ملك ${selected.ownerName ?? ''}`}
-                </>
-              ) : selected.banditTroops > 0 ? (
-                `قطاع طرق ماسكينها · ${selected.banditTroops} مقاتل`
-              ) : (
-                'أرض فاضية'
+                  {id === atlas.myKingdomId ? `${name} (إنت)` : name}
+                </li>
+              ))}
+              <li>
+                <img src="/assets/map/tent.svg" width={18} height={18} alt="" /> قطاع طرق
+              </li>
+              {atlas.regions.some((r) => r.fog.kind !== 'visible') && (
+                <li>◷ معلومات قديمة · ☁ إقليم مجهول</li>
               )}
-            </p>
-          </Panel>
+              {atlas.regions.some((r) => r.conflict) && <li>◆ نزاع أو حصار</li>}
+            </ul>
+          </details>
+          {selected && (
+            <button
+              className="atlas-close"
+              aria-label="اقفل تفاصيل الإقليم"
+              onClick={() => setSelectedId(null)}
+            >
+              ×
+            </button>
+          )}
         </div>
-      )}
+        {selected && (
+          <section className="atlas-selection" aria-live="polite" dir="rtl">
+            <strong>{detail?.name ?? 'إقليم مجهول'}</strong>
+            {detail ? (
+              <>
+                <span>
+                  {TERRAINS[detail.terrain].nameAr}
+                  {detail.isCapital && ' · عاصمة'}
+                  {' · '}
+                  {detail.ownerKingdomId
+                    ? detail.ownerKingdomId === atlas.myKingdomId
+                      ? 'أرضك'
+                      : `ملك ${detail.ownerName ?? ''}`
+                    : detail.banditTroops > 0
+                      ? `قطاع طرق · ${detail.banditTroops} مقاتل`
+                      : 'أرض فاضية'}
+                </span>
+                {selected.fog.kind === 'last-seen' && (
+                  <span>
+                    آخر مشاهدة · <bdi>{formatGameTime(selected.fog.seenAt)}</bdi>
+                  </span>
+                )}
+                {selected.conflict && (
+                  <span className="atlas-warning">
+                    {selected.conflict === 'siege' ? 'تحت الحصار' : 'عليه نزاع'}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>محجوب بالضباب</span>
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

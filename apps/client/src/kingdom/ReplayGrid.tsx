@@ -1,10 +1,9 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import { UNITS, type HeatCell, type SiegeLog } from '@mamalik/shared';
-import { INK } from '../map/mapStyle.ts';
 import { replayAt, type PieceState, type SquadState } from '../replay/state.ts';
-import { BUILDING_COLOURS, GRID, type Placed } from './layout.ts';
-import { CELL, drawFortCell } from './CapitalGrid.tsx';
+import { GRID, type Placed } from './layout.ts';
+import { BUILDING_COLOURS, CELL, drawFortCell, INK } from './flatFort.ts';
 
 const FONT = '"Aref Ruqaa", "Amiri", serif';
 const ATTACK = 0xa8321f;

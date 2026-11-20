@@ -1,57 +1,147 @@
 import { Delaunay } from 'd3-delaunay';
 import { createRng, type TerrainId } from '@mamalik/shared';
-import type { MapRegion } from '../api.ts';
+import type { MapRegion, MapView } from '../api.ts';
+import { clamp01, mix, pigment, rulerPigments } from '../ui/sceneArt.ts';
 
-/**
- * Owner colours as manuscript pigments (vermilion, lapis, malachite, saffron…), kept apart in hue so
- * neighbours read differently. Index is stable per kingdom id within a map.
- */
-const OWNER_COLOURS = [
-  0xb5361f, 0x2b4c9b, 0x3f7f4f, 0xd98a1e, 0x6d3a7a, 0x1f8a8a, 0xa8436b, 0x2c2f6b, 0x7a8a2a, 0x8a4a22,
-  0x4f97c2, 0xc8603a, 0x1f5e3b, 0x8e2f5f, 0x5a2a1a, 0x555555,
-] as const;
+export const NEUTRAL_COLOUR = pigment.ash;
+export type MapConflict = 'contested' | 'siege';
+export type Fog = { kind: 'visible' } | { kind: 'unseen' } | { kind: 'last-seen'; seenAt: number };
+export type RegionSnapshot = Pick<
+  MapRegion,
+  'name' | 'terrain' | 'ownerKingdomId' | 'ownerName' | 'isCapital' | 'banditTroops'
+>;
+export type RegionVision =
+  | { kind: 'visible'; conflict?: MapConflict }
+  | { kind: 'unseen' }
+  | { kind: 'last-seen'; seenAt: number; snapshot: RegionSnapshot };
 
-export const NEUTRAL_COLOUR = 0x8a7a62;
-/** Gold leaf: marks your own land. */
-export const MY_RING_COLOUR = 0xf3d77e;
-export const INK = 0x3b2414;
-export const GOLD = 0xd9a93f;
-export const NILE = 0x2a6f97;
-export const LAND_COLOUR = 0xe9d7a6;
-
-/** Colour per owning kingdom, assigned in sorted-id order so every viewer sees the same colours. */
-export function ownerColours(regions: readonly MapRegion[]): Map<string, number> {
-  const ids = [...new Set(regions.flatMap((r) => (r.ownerKingdomId ? [r.ownerKingdomId] : [])))].sort();
-  return new Map(ids.map((id, i) => [id, OWNER_COLOURS[i % OWNER_COLOURS.length] as number]));
+export interface March {
+  id: string;
+  ownerKingdomId: string;
+  path: readonly string[];
+  departsAt: number;
+  arrivesAt: number;
 }
 
-export function regionColour(region: MapRegion, colours: ReadonlyMap<string, number>): number {
+/** Interpolation for the painted marker on an already published route. */
+export function marchFraction(march: Pick<March, 'departsAt' | 'arrivesAt'>, now: number) {
+  const duration = march.arrivesAt - march.departsAt;
+  return duration > 0 ? clamp01((now - march.departsAt) / duration) : 0;
+}
+
+export interface MapVisualFeed extends MapView {
+  vision?: Readonly<Record<string, RegionVision>>;
+  marches?: readonly March[];
+}
+
+interface RegionLocation {
+  id: string;
+  x: number;
+  y: number;
+}
+export type AtlasRegion = RegionLocation & {
+  fog: Fog;
+  detail: RegionSnapshot | null;
+  conflict: MapConflict | null;
+};
+
+export function regionView(
+  { id, x, y, name, terrain, ownerKingdomId, ownerName, isCapital, banditTroops }: MapRegion,
+  vision?: RegionVision,
+): AtlasRegion {
+  const position = { id, x, y };
+  if (vision?.kind === 'unseen')
+    return { ...position, fog: { kind: 'unseen' }, detail: null, conflict: null };
+  if (vision?.kind === 'last-seen') {
+    return {
+      ...position,
+      fog: { kind: 'last-seen', seenAt: vision.seenAt },
+      detail: vision.snapshot,
+      conflict: null,
+    };
+  }
+  return {
+    ...position,
+    fog: { kind: 'visible' },
+    conflict: vision?.conflict ?? null,
+    detail: { name, terrain, ownerKingdomId, ownerName, isCapital, banditTroops },
+  };
+}
+
+export function prepareAtlas(map: MapVisualFeed) {
+  const regions = map.regions.map((r) =>
+    regionView(r, map.vision ? (map.vision[r.id] ?? { kind: 'unseen' }) : undefined),
+  );
+  const colours = ownerColours(regions.flatMap((r) => (r.detail ? [r.detail] : [])));
+  const visible = new Set(regions.filter((r) => r.fog.kind === 'visible').map((r) => r.id));
+  const graph = new Map<string, Set<string>>();
+  for (const { a, b } of map.edges) {
+    if (!graph.has(a)) graph.set(a, new Set());
+    if (!graph.has(b)) graph.set(b, new Set());
+    graph.get(a)?.add(b);
+    graph.get(b)?.add(a);
+  }
+  const marches = (map.marches ?? []).filter(
+    (march) =>
+      Number.isFinite(march.departsAt) &&
+      Number.isFinite(march.arrivesAt) &&
+      march.arrivesAt > march.departsAt &&
+      march.path.length > 1 &&
+      march.path.every((id, i) => {
+        const prev = march.path[i - 1];
+        return visible.has(id) && (prev === undefined || graph.get(prev)?.has(id));
+      }),
+  );
+  return { regions, colours, marches, edges: map.edges, myKingdomId: map.myKingdomId };
+}
+
+export type AtlasMap = ReturnType<typeof prepareAtlas>;
+
+/** Stable across response order. Only current observations and supplied snapshots feed the palette. */
+export function ownerColours(regions: readonly Pick<MapRegion, 'ownerKingdomId'>[]): Map<string, number> {
+  const ids = [...new Set(regions.flatMap((r) => (r.ownerKingdomId ? [r.ownerKingdomId] : [])))].sort();
+  return new Map(ids.map((id, i) => [id, rulerPigments[i % rulerPigments.length] ?? NEUTRAL_COLOUR]));
+}
+
+export function regionColour(
+  region: Pick<MapRegion, 'ownerKingdomId'>,
+  colours: ReadonlyMap<string, number>,
+): number {
   return (region.ownerKingdomId && colours.get(region.ownerKingdomId)) || NEUTRAL_COLOUR;
 }
 
-export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
-
 /** Map 0..1 layout coordinates to pixels inside a square canvas with a margin. */
-export function toPixels(
-  region: Pick<MapRegion, 'x' | 'y'>,
-  size: number,
-  margin = 28,
-): { x: number; y: number } {
+export function toPixels(region: Pick<MapRegion, 'x' | 'y'>, size: number, margin = 28) {
   const inner = size - margin * 2;
   return { x: margin + region.x * inner, y: margin + region.y * inner };
 }
 
-/** Watercolour washes per terrain, painted over the parchment. */
-export const TERRAIN_FILL: Readonly<Record<TerrainId, number>> = {
-  plains: 0xe3cf8f,
-  forest: 0xa3b77f,
-  mountain: 0xc9b08a,
-  river: 0x9ec4d3,
-  gold_mine: 0xe8c463,
-  pasture: 0xbccb8a,
-  ruins: 0xcfb894,
-  great_citadel: 0xe9c978,
+type TerrainBrush = 'fields' | 'trees' | 'hills' | 'water' | 'dunes' | 'scrub' | 'mine' | 'keep';
+const terrainInk: Record<TerrainId, { fill: number; shade: number; brush: TerrainBrush }> = {
+  plains: { fill: pigment.fieldWash, shade: pigment.olive, brush: 'fields' },
+  forest: { fill: pigment.forestWash, shade: pigment.olive, brush: 'trees' },
+  mountain: { fill: pigment.hillWash, shade: pigment.wood, brush: 'hills' },
+  river: { fill: pigment.riverWash, shade: pigment.water, brush: 'water' },
+  gold_mine: { fill: pigment.mineWash, shade: pigment.wood, brush: 'mine' },
+  pasture: { fill: pigment.pastureWash, shade: pigment.olive, brush: 'scrub' },
+  ruins: { fill: pigment.duneWash, shade: pigment.adobe, brush: 'dunes' },
+  great_citadel: { fill: pigment.citadelWash, shade: pigment.wood, brush: 'keep' },
 };
+
+export function territoryStyle(region: AtlasRegion, colours: ReadonlyMap<string, number>) {
+  if (!region.detail) return { fill: pigment.parchment, shade: pigment.ash, border: null, brush: null };
+  const ink = terrainInk[region.detail.terrain];
+  const border = region.detail.ownerKingdomId ? regionColour(region.detail, colours) : null;
+  if (region.fog.kind === 'last-seen') {
+    return {
+      fill: mix(ink.fill, pigment.ash, 0.68),
+      shade: mix(ink.shade, pigment.ash, 0.72),
+      border: border === null ? null : mix(border, pigment.ash, 0.63),
+      brush: ink.brush,
+    };
+  }
+  return { ...ink, border };
+}
 
 export type Point = [number, number];
 

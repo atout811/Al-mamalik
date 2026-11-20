@@ -32,6 +32,8 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 | 6. Learning loop                             | done (sandbox attacks only; not tried on a phone)              | `m2/06-learning`       |
 | 7. Share                                     | done (real links show M1 text report until live fights use v2) | `m2/07-share`          |
 
+| Kingdom and World Map visual polish | implemented, merged; browser captures pending | `visuals/kingdom-and-map` |
+
 ## Environment
 
 - **Supabase project:** `veqnaetalbqvvdzthuew` (eu-central-1). The Supabase MCP server is set up in `.mcp.json`.
