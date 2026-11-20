@@ -61,6 +61,27 @@ export interface KingdomView {
   populationCap: number;
   regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
   buildings: { regionId: string; type: string; level: number }[];
+  militaryPopulation: number;
+  armies: {
+    id: string;
+    status: 'stationed' | 'marching';
+    regionId: string | null;
+    units: Partial<Record<string, number>>;
+    targetRegionId: string | null;
+    departsAt: number | null;
+    arrivesAt: number | null;
+  }[];
+  training: {
+    id: string;
+    buildingType: string;
+    unit: string;
+    count: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    startedAt: number | null;
+    completesAt: number | null;
+  }[];
+  incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
   queue: {
     id: string;
     regionId: string;
@@ -110,6 +131,12 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
   cancelBuild: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
+  train: (kingdomId: string, unit: string, count: number) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/training`, { unit, count }),
+  cancelTraining: (kingdomId: string, queueId: string) =>
+    request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
+  march: (kingdomId: string, fromRegionId: string, targetRegionId: string, units: Record<string, number>) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, { fromRegionId, targetRegionId, units }),
 };
 
 export const api: typeof realApi = DEMO ? (demoApi as unknown as typeof realApi) : realApi;

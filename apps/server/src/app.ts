@@ -2,9 +2,11 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
   JoinSeasonCommand,
+  MarchCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   STORAGE_HOURS,
+  TrainCommand,
   UpdateProfileCommand,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -12,6 +14,7 @@ import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
+import { cancelTraining, marchArmy, startTraining } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { processDueEvents } from './services/events.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
@@ -174,6 +177,45 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     await cancelBuild(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return { kingdom, serverNow: now() };
+  });
+
+  app.post('/kingdoms/:kingdomId/training', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = TrainCommand.parse(req.body);
+    await startTraining(deps.db, {
+      userId: user.id,
+      kingdomId,
+      unit: body.unit,
+      count: body.count,
+      now: now(),
+    });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.delete('/kingdoms/:kingdomId/training/:queueId', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await cancelTraining(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
+  });
+
+  app.post('/kingdoms/:kingdomId/marches', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = MarchCommand.parse(req.body);
+    await marchArmy(deps.db, {
+      userId: user.id,
+      kingdomId,
+      fromRegionId: body.fromRegionId,
+      targetRegionId: body.targetRegionId,
+      units: body.units,
+      now: now(),
+    });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
   return app;

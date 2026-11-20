@@ -282,3 +282,32 @@ Choices made while building, with the reason. Newest at the bottom of each secti
   be checked and screenshotted without a magic link. `DEMO` is false outside `vite dev`, and the code is not in
   the production bundle.
 - **The game ignores the system dark mode.** The manuscript look is the same day and night.
+
+## 2026-11-20 — Milestone 1, step 6 (armies)
+
+Answers from the owner at the start of the step: army waits on arrival; full upkeep and population; march time
+by terrain and slowest unit; only milestone-1 units.
+
+- **Armies are either `stationed` (one row per kingdom per region, units merge) or `marching`** (own row with
+  path, departure and arrival). Trained units appear in the capital garrison. A march splits units off the
+  stationed row; arrival merges them into the target's stationed row.
+- **Arrival at an enemy or neutral region does nothing yet:** the army just stands there (and pays the abroad
+  upkeep). The battle on arrival is step 7.
+- **March time:** cheapest route over the region graph (Dijkstra, ties by region id). Each hop is 3.5 h at speed
+  1, divided by the terrain of the region entered (mountain 0.75) and the river-crossing factor (0.8). Divided
+  again by the slowest unit's speed, never under 3 h. The night truce (01:00–09:00 Cairo) stops the clock, so
+  an army still walking at 01:00 resumes at 09:00. The arrival time is fixed at departure.
+- **⚠ Warning rule:** the owner of the target region gets a push at departure (always at least 3 h before
+  arrival, since marches take at least 3 h). The kingdom view also lists `incoming` armies with arrival time and
+  no size (watchtower and spies are later).
+- **Population:** soldiers (trained, marching, or in a training order) count against the cap:
+  `cap − civilians − soldiers`. We do not yet cut production because of lost workers.
+- **Upkeep:** each unit's `upkeepPerHour` is subtracted from the net production rate, ×2 when the army is
+  marching or outside the kingdom's own regions. Storage caps still follow gross production. `refreshEconomy`
+  recomputes this on every training finish, march start, arrival and build finish.
+- **⚠ Starvation (5 %/h army loss when food runs out) is not built yet.** A negative food rate just drains the
+  stock to 0.
+- **Training:** one running order per training building (barracks or archery range, capital only), up to 5 waiting
+  behind it, cost paid up front and refunded on cancel. An order of N units takes N × the unit's time, shortened
+  10 % per building level above 1. Max 500 units per order. Knights, diggers and siege units are blocked until M2.
+- **Truce does not delay training** (GDD: it shifts army, battle and siege times only).

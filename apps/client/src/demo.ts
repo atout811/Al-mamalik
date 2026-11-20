@@ -74,6 +74,10 @@ function demoWorld() {
     },
     capitalRegionId: capital,
     resources,
+    militaryPopulation: 0,
+    armies: [],
+    training: [],
+    incoming: [],
     population: 46,
     populationCap: 80,
     regions: mine.map((i) => {
@@ -149,4 +153,7 @@ export const demoApi = {
   kingdom: reply,
   build: reply,
   cancelBuild: reply,
+  train: reply,
+  cancelTraining: reply,
+  march: reply,
 };

@@ -46,7 +46,12 @@ export function useKingdom(kingdomId: string | null): KingdomState {
   }, [load]);
 
   // When a timer runs out, ask the server what finished (once per entry, after a short grace period).
-  const dueId = kingdom?.queue.find((q) => q.completesAt !== null && q.completesAt <= now)?.id ?? null;
+  const dueId =
+    kingdom?.queue.find((q) => q.completesAt !== null && q.completesAt <= now)?.id ??
+    kingdom?.training.find((t) => t.completesAt !== null && t.completesAt <= now)?.id ??
+    kingdom?.armies.find((a) => a.status === 'marching' && a.arrivesAt !== null && a.arrivesAt <= now)?.id ??
+    kingdom?.incoming.find((i) => i.arrivesAt <= now)?.armyId ??
+    null;
   useEffect(() => {
     if (!dueId) return;
     const t = setTimeout(() => void load().then(() => play('confirm')), 1200);

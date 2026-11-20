@@ -16,6 +16,7 @@ import { api, type KingdomView } from '../api.ts';
 import { ERROR_MESSAGES, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
 import { buildingIcon, Icon } from '../ui/Icon.tsx';
 import { Loading, Panel } from '../ui/Shell.tsx';
+import { Army } from './Army.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 
 type View = KingdomView['regions'][number];
@@ -143,6 +144,8 @@ export function Kingdom({ state, kingdomId }: { state: KingdomState; kingdomId: 
         )}
         {actionError && <p className="error">{actionError}</p>}
       </Panel>
+
+      <Army state={state} kingdomId={kingdomId} />
 
       <Panel title="أراضيك">
         <ul className="regions">

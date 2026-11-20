@@ -35,6 +35,19 @@ export const BuildCommand = z.object({
 });
 export type BuildCommand = z.infer<typeof BuildCommand>;
 
+export const TrainCommand = z.object({
+  unit: z.string().min(1).max(40),
+  count: z.number().int().min(1).max(10_000),
+});
+export type TrainCommand = z.infer<typeof TrainCommand>;
+
+export const MarchCommand = z.object({
+  fromRegionId: z.string().uuid(),
+  targetRegionId: z.string().uuid(),
+  units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
+});
+export type MarchCommand = z.infer<typeof MarchCommand>;
+
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
@@ -54,5 +67,14 @@ export const API_ERRORS = [
   'castle_level_too_low',
   'queue_full',
   'not_enough_resources',
+  'unit_unavailable',
+  'bad_count',
+  'no_training_building',
+  'not_enough_population',
+  'training_queue_full',
+  'no_army',
+  'not_enough_units',
+  'no_route',
+  'same_region',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

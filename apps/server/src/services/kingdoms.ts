@@ -4,6 +4,9 @@ import {
   type ResourceId,
   type ResourceState,
   type TerrainId,
+  type UnitCounts,
+  isUnitId,
+  populationUsed,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
@@ -18,6 +21,29 @@ export interface KingdomView {
   populationCap: number;
   regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
   buildings: { regionId: string; type: string; level: number }[];
+  /** Soldiers trained, marching, stationed or in training orders, as population. */
+  militaryPopulation: number;
+  armies: {
+    id: string;
+    status: 'stationed' | 'marching';
+    regionId: string | null;
+    units: UnitCounts;
+    targetRegionId: string | null;
+    departsAt: number | null;
+    arrivesAt: number | null;
+  }[];
+  training: {
+    id: string;
+    buildingType: string;
+    unit: string;
+    count: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    startedAt: number | null;
+    completesAt: number | null;
+  }[];
+  /** Foreign armies marching at one of my regions. Their size is hidden (no watchtower yet). */
+  incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
   queue: {
     id: string;
     regionId: string;
@@ -44,6 +70,15 @@ export type KingdomRow = Record<string, unknown> & {
   starts_at: Date;
   ends_at: Date;
 };
+
+/** Drops zero entries and anything that is not a known unit. */
+export function cleanUnits(units: Record<string, unknown>): UnitCounts {
+  const out: Partial<Record<string, number>> = {};
+  for (const [id, n] of Object.entries(units)) {
+    if (isUnitId(id) && typeof n === 'number' && n > 0) out[id] = n;
+  }
+  return out;
+}
 
 export function resourcesFromRow(row: KingdomRow): KingdomResources {
   const out = {} as Record<ResourceId, ResourceState>;
@@ -95,6 +130,52 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     [kingdomId],
   );
 
+  const armyRows = await db.query<{
+    id: string;
+    status: 'stationed' | 'marching';
+    region_id: string | null;
+    units: Record<string, number>;
+    target_region_id: string | null;
+    departs_at: Date | null;
+    arrives_at: Date | null;
+  }>(
+    `select id, status, region_id, units, target_region_id, departs_at, arrives_at
+     from armies where kingdom_id = $1 order by status, arrives_at, id`,
+    [kingdomId],
+  );
+  const trainRows = await db.query<{
+    id: string;
+    building_type: string;
+    unit_type: string;
+    count: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    started_at: Date | null;
+    completes_at: Date | null;
+  }>(
+    `select id, building_type, unit_type, count, status, position, started_at, completes_at
+     from training_queue where kingdom_id = $1 and status in ('queued', 'in_progress')
+     order by building_type, (status = 'in_progress') desc, position`,
+    [kingdomId],
+  );
+  const incoming = await db.query<{
+    id: string;
+    from_name: string;
+    target_region_id: string;
+    arrives_at: Date;
+  }>(
+    `select a.id, k.name as from_name, a.target_region_id, a.arrives_at
+     from armies a join regions r on r.id = a.target_region_id join kingdoms k on k.id = a.kingdom_id
+     where a.status = 'marching' and r.owner_kingdom_id = $1 and a.kingdom_id <> $1
+     order by a.arrives_at, a.id`,
+    [kingdomId],
+  );
+  let militaryPopulation = 0;
+  for (const a of armyRows) militaryPopulation += populationUsed(cleanUnits(a.units));
+  for (const t of trainRows) {
+    if (isUnitId(t.unit_type)) militaryPopulation += populationUsed({ [t.unit_type]: t.count });
+  }
+
   return {
     id: row.id,
     name: row.name,
@@ -111,6 +192,32 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     populationCap: row.population_cap,
     regions: regions.map((r) => ({ id: r.id, name: r.name, terrain: r.terrain, hasIron: r.has_iron })),
     buildings: buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
+    militaryPopulation,
+    armies: armyRows.map((a) => ({
+      id: a.id,
+      status: a.status,
+      regionId: a.region_id,
+      units: cleanUnits(a.units),
+      targetRegionId: a.target_region_id,
+      departsAt: a.departs_at?.getTime() ?? null,
+      arrivesAt: a.arrives_at?.getTime() ?? null,
+    })),
+    training: trainRows.map((t) => ({
+      id: t.id,
+      buildingType: t.building_type,
+      unit: t.unit_type,
+      count: t.count,
+      status: t.status,
+      position: t.position,
+      startedAt: t.started_at?.getTime() ?? null,
+      completesAt: t.completes_at?.getTime() ?? null,
+    })),
+    incoming: incoming.map((i) => ({
+      armyId: i.id,
+      fromKingdomName: i.from_name,
+      targetRegionId: i.target_region_id,
+      arrivesAt: i.arrives_at.getTime(),
+    })),
     queue: queue.map((q) => ({
       id: q.id,
       regionId: q.region_id,

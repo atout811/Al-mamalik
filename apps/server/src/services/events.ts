@@ -1,17 +1,8 @@
-import {
-  BUILDINGS,
-  deriveEconomy,
-  type BuildingId,
-  settle,
-  type ResourceId,
-  type ResourceState,
-  type TerrainId,
-  type UtcMillis,
-} from '@mamalik/shared';
+import { BUILDINGS, type BuildingId, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
-import { lockKingdom, promoteQueue, writeResources } from './build.ts';
+import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
+import { lockKingdom, promoteQueue } from './build.ts';
 import { enqueuePush } from './push.ts';
-import { resourcesFromRow } from './kingdoms.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -50,30 +41,7 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   );
   await tx.query(`update build_queue set status = 'done' where id = $1`, [queueId]);
 
-  const regions = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
-    'select id, terrain, has_iron from regions where owner_kingdom_id = $1',
-    [kingdomId],
-  );
-  const buildings = await tx.query<{ region_id: string; type: string; level: number }>(
-    'select region_id, type, level from buildings where kingdom_id = $1',
-    [kingdomId],
-  );
-  const economy = deriveEconomy(
-    regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
-    buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
-  );
-
-  const settled = {} as Record<ResourceId, ResourceState>;
-  for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
-    settled[r] = settle(state, firesAt);
-  }
-  await writeResources(
-    tx,
-    kingdomId,
-    settled,
-    Math.max(kingdom.resources_updated_at.getTime(), firesAt),
-    economy,
-  );
+  await refreshEconomy(tx, kingdom, firesAt);
   await promoteQueue(tx, kingdom, firesAt);
 
   const name = BUILDINGS[entry.building_type as BuildingId]?.nameAr ?? entry.building_type;
@@ -84,7 +52,11 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   });
 };
 
-const HANDLERS: Readonly<Record<string, Handler>> = { build_complete: buildComplete };
+const HANDLERS: Readonly<Record<string, Handler>> = {
+  build_complete: buildComplete,
+  train_complete: trainComplete,
+  army_arrive: armyArrive,
+};
 
 /**
  * Runs every pending event due at `now`, oldest `fires_at` first (CLAUDE.md rule 3). Handlers are

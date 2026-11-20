@@ -920,3 +920,25 @@ details[open] > summary {
   background: rgb(42 111 151 / 0.12);
   font-weight: 700;
 }
+
+.army-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.army-form select,
+.army-form input,
+.stack > select {
+  min-height: 40px;
+  padding: 4px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: var(--parchment-light);
+  font: inherit;
+}
+
+.army-form input[type='number'] {
+  inline-size: 5.5em;
+}

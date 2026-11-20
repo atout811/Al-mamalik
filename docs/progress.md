@@ -12,8 +12,9 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 | 4. Worker + web push "building finished"                | done (not tried on a real phone yet)       | `m1/04-worker-push` |
 | 5. World map (Phaser)                                   | done (not seen in a logged-in browser yet) | `m1/05-world-map`   |
 | 5b. Visual overhaul (game shell + painted map)          | done (not tried on a real phone yet)       | `m1/05b-visuals`    |
-| 6. Armies: train, march, arrival warning                | next                                       | `m1/06-armies`      |
-| 7–8                                                     | after 6                                    | —                   |
+| 6. Armies: train, march, arrival warning                | done (UI not yet tried in a browser)       | `m1/06-armies`      |
+| 7. Battle sim + text reports, capture regions           | next                                       | `m1/07-battles`     |
+| 8. Daily journal                                        | after 7                                    | —                   |
 
 `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 
@@ -25,7 +26,7 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.

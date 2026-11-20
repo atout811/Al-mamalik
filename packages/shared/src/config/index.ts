@@ -3,3 +3,4 @@ export * from './terrain.ts';
 export * from './buildings.ts';
 export * from './units.ts';
 export * from './season.ts';
+export * from './army.ts';

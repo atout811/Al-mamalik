@@ -32,6 +32,8 @@ export interface Economy {
 export function deriveEconomy(
   ownedRegions: readonly EconomyRegion[],
   buildings: readonly { readonly regionId: string; readonly type: string; readonly level: number }[],
+  /** Army upkeep per hour. Lowers the net rate; storage caps still follow gross production. */
+  upkeep?: ResourceAmounts,
 ): Economy {
   const rates: Record<ResourceId, number> = { ...CAPITAL_BASE_RATE_PER_HOUR };
   const regionById = new Map(ownedRegions.map((r) => [r.id, r]));
@@ -53,5 +55,7 @@ export function deriveEconomy(
 
   const caps = {} as Record<ResourceId, number>;
   for (const r of RESOURCE_IDS) caps[r] = capForRate(rates[r], r === 'food' ? granaryFloor : storehouseFloor);
-  return { rates, caps, populationCap };
+  const net: Record<ResourceId, number> = { ...rates };
+  if (upkeep) for (const r of RESOURCE_IDS) net[r] -= upkeep[r];
+  return { rates: net, caps, populationCap };
 }
