@@ -367,3 +367,14 @@ by terrain and slowest unit; only milestone-1 units.
   step 2 (needs a DB column for positions and server validation).
 - **⚠ Art is flat code-drawn blocks** (shadow, roof, shine) as a placeholder; per-building painted sprites later.
 - Pan by drag, pinch/wheel zoom, +/−/fit buttons. Works in `?demo`.
+
+## 2026-11-20 — Milestone 2, step 2 (fortifications)
+
+- **Pieces:** `wall_wood`, `wall_stone`, `gate`, `tower`, `moat`, `spikes`, `oil`, one per cell of the 20×20 grid. Costs, times, HP, snap rules and limits are in `packages/shared/src/config/fortify.ts`.
+- **Snap-together rules** (checked on the final layout by `planFortEdit`): a gate touches a wall, a tower touches a wall or gate, boiling oil touches a gate; stone wall may replace wood (upgrade), nothing else may be built over a piece.
+- **Building slots are reserved** (`BUILDING_SLOTS` moved to shared) even before the building exists, so no fortification can be planned over one. Starter layouts use only the free border ring and rows next to it.
+- **Limits** per group = base + per castle level (walls 60+20/lvl, gates 1+1, towers 4+2, moat 40+20, traps 6+4).
+- **Timing:** one batch per kingdom (`fort_orders`, event `fort_complete`), not in the 2-slot building queue. Time = 30 s + sum of pieces, capped at 8 h. Cost is paid up front; cancel refunds all of it. **Demolition is instant and free (no refund)** and the edit is rejected while a batch runs (`fort_busy`).
+- **⚠ Starter layouts still cost resources**; they are a design, not a gift. Stone/keep layouts need a mid-game economy.
+- **⚠ Not yet used by battles:** HP is stored (`fortifications.hp`) for sim v2; M1 battles ignore walls.
+- Typecheck baseline fix: `payload: unknown` in two server tests did not compile; now `object`.

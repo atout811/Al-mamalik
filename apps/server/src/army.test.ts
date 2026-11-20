@@ -41,7 +41,7 @@ const fail = (): never => {
 const stock = (v: View, r: string) => v.resources[r] ?? fail();
 const get = async (): Promise<View> =>
   (await app.inject({ method: 'GET', url: `/kingdoms/${kingdomId}`, headers })).json().kingdom;
-const post = (path: string, payload: unknown) =>
+const post = (path: string, payload: object) =>
   app.inject({ method: 'POST', url: `/kingdoms/${kingdomId}${path}`, headers, payload });
 const train = (unit: string, count: number) => post('/training', { unit, count });
 

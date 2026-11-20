@@ -1,4 +1,12 @@
-import type { BattleLog, ApiErrorCode, KingdomResources, TerrainId } from '@mamalik/shared';
+import type {
+  BattleLog,
+  ApiErrorCode,
+  FortEdit,
+  FortKind,
+  FortPiece,
+  KingdomResources,
+  TerrainId,
+} from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
 
@@ -92,6 +100,10 @@ export interface KingdomView {
     log: BattleLog;
   }[];
   incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
+  fort: {
+    pieces: { kind: FortKind; col: number; row: number; hp: number }[];
+    order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
+  };
   queue: {
     id: string;
     regionId: string;
@@ -152,6 +164,10 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
   cancelBuild: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
+  fortify: (kingdomId: string, edit: FortEdit) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/fortifications`, edit),
+  cancelFort: (kingdomId: string) =>
+    request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/fortifications/order`),
   train: (kingdomId: string, unit: string, count: number) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/training`, { unit, count }),
   cancelTraining: (kingdomId: string, queueId: string) =>

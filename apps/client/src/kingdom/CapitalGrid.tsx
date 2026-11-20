@@ -1,8 +1,16 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
-import { BUILDINGS, createRng, type BuildingId } from '@mamalik/shared';
+import { BUILDINGS, createRng, type BuildingId, type FortKind } from '@mamalik/shared';
 import { INK } from '../map/mapStyle.ts';
 import { BUILDING_COLOURS, GRID, type Placed } from './layout.ts';
+
+export interface FortDraw {
+  kind: FortKind;
+  col: number;
+  row: number;
+  /** built = stands now, new = in the editor draft, pending = being built. */
+  state: 'built' | 'new' | 'pending';
+}
 
 /** World units per grid cell. */
 const CELL = 48;
@@ -24,11 +32,15 @@ class CapitalScene extends Phaser.Scene {
   private pointers = new Map<number, { x: number; y: number }>();
   private pinch: { dist: number; zoom: number } | null = null;
   private objects: Phaser.GameObjects.GameObject[] = [];
+  private downAt: { x: number; y: number } | null = null;
+  private multi = false;
+  onTap: ((col: number, row: number) => void) | null = null;
 
   constructor(
     private dpr: number,
     private view: { w: number; h: number },
     private placed: Placed[],
+    private forts: FortDraw[],
   ) {
     super('capital');
   }
@@ -83,6 +95,8 @@ class CapitalScene extends Phaser.Scene {
     const css = (p: Phaser.Input.Pointer) => ({ x: p.x / this.dpr, y: p.y / this.dpr });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.pointers.set(p.id, css(p));
+      this.downAt = this.pointers.size === 1 ? css(p) : null;
+      if (this.pointers.size > 1) this.multi = true;
       if (this.pointers.size === 2) {
         const [a, b] = [...this.pointers.values()];
         if (a && b) this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.zoom };
@@ -109,6 +123,18 @@ class CapitalScene extends Phaser.Scene {
       this.applyCamera();
     });
     const up = (p: Phaser.Input.Pointer) => {
+      const start = this.downAt;
+      if (start && !this.multi && this.pointers.size === 1) {
+        const end = css(p);
+        if (Math.hypot(end.x - start.x, end.y - start.y) < 8) {
+          const w = this.cameras.main.getWorldPoint(p.x, p.y);
+          const col = Math.floor(w.x / CELL);
+          const row = Math.floor(w.y / CELL);
+          if (col >= 0 && row >= 0 && col < GRID && row < GRID) this.onTap?.(col, row);
+        }
+      }
+      this.downAt = null;
+      if (this.pointers.size <= 1) this.multi = false;
       this.pointers.delete(p.id);
       this.pinch = null;
     };
@@ -119,8 +145,9 @@ class CapitalScene extends Phaser.Scene {
     });
   }
 
-  refresh(placed: Placed[]) {
+  refresh(placed: Placed[], forts: FortDraw[]) {
     this.placed = placed;
+    this.forts = forts;
     this.draw();
   }
 
@@ -150,6 +177,71 @@ class CapitalScene extends Phaser.Scene {
     const g = this.add.graphics().setDepth(1);
     this.objects.push(g);
     for (const p of this.placed) this.drawBuilding(g, p);
+    for (const f of this.forts) this.drawFort(g, f);
+  }
+
+  /** Fortification pieces, one cell each. Draft pieces are translucent, pending ones are dashed-looking ghosts. */
+  private drawFort(g: Phaser.GameObjects.Graphics, f: FortDraw) {
+    const x = f.col * CELL;
+    const y = f.row * CELL;
+    const a = f.state === 'built' ? 1 : f.state === 'new' ? 0.72 : 0.45;
+    const c = CELL;
+    const cx = x + c / 2;
+    const cy = y + c / 2;
+    switch (f.kind) {
+      case 'wall_wood':
+        g.fillStyle(0x8a5a2b, a).fillRect(x + 2, y + 2, c - 4, c - 4);
+        g.lineStyle(1.5, 0x4a2c12, a);
+        for (let i = 1; i < 4; i++) g.lineBetween(x + 2, y + (c * i) / 4, x + c - 2, y + (c * i) / 4);
+        break;
+      case 'wall_stone':
+        g.fillStyle(0x9a9488, a).fillRect(x + 1, y + 1, c - 2, c - 2);
+        g.lineStyle(1.5, 0x55504a, a);
+        g.lineBetween(x + 1, cy, x + c - 1, cy)
+          .lineBetween(cx, y + 1, cx, cy)
+          .lineBetween(x + c / 4, cy, x + c / 4, y + c - 1)
+          .lineBetween(x + (c * 3) / 4, cy, x + (c * 3) / 4, y + c - 1);
+        break;
+      case 'gate':
+        g.fillStyle(0x5a3a1c, a).fillRect(x + 1, y + 1, c - 2, c - 2);
+        g.fillStyle(0xd9a93f, a).fillRect(x + 6, y + 6, c - 12, c - 12);
+        g.lineStyle(2, INK, a)
+          .strokeRect(x + 6, y + 6, c - 12, c - 12)
+          .lineBetween(cx, y + 6, cx, y + c - 6);
+        break;
+      case 'tower':
+        g.fillStyle(0x3b2414, 0.3 * a).fillCircle(cx + 3, cy + 4, c / 2 - 2);
+        g.fillStyle(0x7d786c, a).fillCircle(cx, cy, c / 2 - 3);
+        g.fillStyle(0xb5afa0, a).fillCircle(cx, cy, c / 2 - 10);
+        g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 3);
+        break;
+      case 'moat':
+        g.fillStyle(0x2a6f97, 0.85 * a).fillRect(x, y, c, c);
+        g.lineStyle(1.5, 0xbfe3f2, 0.7 * a)
+          .lineBetween(x + 6, cy - 5, x + c - 6, cy - 5)
+          .lineBetween(x + 12, cy + 7, x + c - 12, cy + 7);
+        break;
+      case 'spikes':
+        g.fillStyle(0x3b2414, 0.5 * a).fillRect(x + 4, y + 4, c - 8, c - 8);
+        g.fillStyle(0xe8d9a8, a);
+        for (const [dx, dy] of [
+          [12, 14],
+          [c - 12, 14],
+          [12, c - 12],
+          [c - 12, c - 12],
+          [cx - x, cy - y],
+        ] as const) {
+          g.fillTriangle(x + dx - 5, y + dy + 6, x + dx + 5, y + dy + 6, x + dx, y + dy - 8);
+        }
+        break;
+      case 'oil':
+        g.fillStyle(0x3b2414, a).fillCircle(cx, cy, c / 2 - 5);
+        g.fillStyle(0xe8892a, a).fillCircle(cx, cy, c / 2 - 11);
+        g.lineStyle(2, INK, a).strokeCircle(cx, cy, c / 2 - 5);
+        break;
+    }
+    if (f.state !== 'built')
+      g.lineStyle(2, f.state === 'new' ? 0xf3d77e : 0xffffff, 0.9).strokeRect(x + 2, y + 2, c - 4, c - 4);
   }
 
   private drawBuilding(g: Phaser.GameObjects.Graphics, p: Placed) {
@@ -209,15 +301,23 @@ export interface CapitalGridHandle {
 
 export function CapitalGrid({
   placed,
+  forts,
+  onTap,
   handle,
 }: {
   placed: Placed[];
+  forts: FortDraw[];
+  onTap?: (col: number, row: number) => void;
   handle?: RefObject<CapitalGridHandle | null>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<CapitalScene | null>(null);
   const latest = useRef(placed);
   latest.current = placed;
+  const latestForts = useRef(forts);
+  latestForts.current = forts;
+  const tap = useRef(onTap);
+  tap.current = onTap;
 
   useEffect(() => {
     const el = host.current;
@@ -231,7 +331,8 @@ export function CapitalGrid({
       if (cancelled) return;
       const w = Math.max(1, el.clientWidth);
       const h = Math.max(1, el.clientHeight);
-      const s = new CapitalScene(dpr, { w, h }, latest.current);
+      const s = new CapitalScene(dpr, { w, h }, latest.current, latestForts.current);
+      s.onTap = (c, r) => tap.current?.(c, r);
       scene.current = s;
       game = new Phaser.Game({
         type: Phaser.AUTO,
@@ -262,8 +363,8 @@ export function CapitalGrid({
   }, [handle]);
 
   useEffect(() => {
-    if (scene.current?.ready) scene.current.refresh(placed);
-  }, [placed]);
+    if (scene.current?.ready) scene.current.refresh(placed, forts);
+  }, [placed, forts]);
 
   return <div ref={host} className="world-map" dir="ltr" />;
 }

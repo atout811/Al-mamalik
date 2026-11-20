@@ -1,8 +1,7 @@
-/**
- * Capital grid (GDD: 20×20). Step 1 is visual only: buildings sit in the fixed slots of the
- * "starter" layout. Free placement and the other two starter layouts arrive with step 2.
- */
-export const GRID = 20;
+/** Capital grid view helpers. Slots and GRID live in shared (the server validates fortifications against them). */
+import { BUILDING_SLOTS } from '@mamalik/shared';
+
+export { GRID } from '@mamalik/shared';
 
 export interface Placed {
   type: string;
@@ -14,31 +13,6 @@ export interface Placed {
   size: number;
 }
 
-/** Slots around the castle (cells 8–11), grouped: economy north, military south, civic east/west. */
-const SLOTS: Record<string, { col: number; row: number; size: number }> = {
-  castle: { col: 8, row: 8, size: 4 },
-  houses: { col: 4, row: 8, size: 3 },
-  storehouse: { col: 13, row: 8, size: 3 },
-  granary: { col: 13, row: 12, size: 2 },
-  farm: { col: 3, row: 3, size: 3 },
-  woodcutter: { col: 7, row: 3, size: 2 },
-  quarry: { col: 10, row: 3, size: 2 },
-  mine: { col: 14, row: 3, size: 2 },
-  stud_farm: { col: 16, row: 5, size: 3 },
-  barracks: { col: 4, row: 13, size: 3 },
-  archery_range: { col: 8, row: 14, size: 3 },
-  stable: { col: 12, row: 15, size: 3 },
-  siege_workshop: { col: 16, row: 14, size: 3 },
-  blacksmith: { col: 1, row: 9, size: 2 },
-  healer: { col: 16, row: 9, size: 2 },
-  market: { col: 6, row: 6, size: 2 },
-  embassy: { col: 1, row: 13, size: 2 },
-  spy_den: { col: 1, row: 16, size: 2 },
-  hero_hall: { col: 12, row: 5, size: 2 },
-  watchtower: { col: 17, row: 1, size: 2 },
-  fort: { col: 1, row: 1, size: 2 },
-};
-
 /** Footprint grows slowly with level so upgrades are visible even at a glance. */
 export function layoutCapital(
   buildings: readonly { regionId: string; type: string; level: number }[],
@@ -48,7 +22,7 @@ export function layoutCapital(
   const out: Placed[] = [];
   for (const b of buildings) {
     if (b.regionId !== capitalRegionId || b.level < 1) continue;
-    const slot = SLOTS[b.type];
+    const slot = BUILDING_SLOTS[b.type];
     if (slot) out.push({ type: b.type, level: b.level, ...slot });
   }
   return out.sort((a, b) => a.row + a.size - (b.row + b.size) || a.col - b.col);

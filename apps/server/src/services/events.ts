@@ -2,6 +2,7 @@ import { BUILDINGS, type BuildingId, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
+import { fortComplete } from './fortify.ts';
 import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
 
@@ -58,6 +59,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   train_complete: trainComplete,
   army_arrive: armyArrive,
   daily_journal: dailyJournal,
+  fort_complete: fortComplete,
 };
 
 /**

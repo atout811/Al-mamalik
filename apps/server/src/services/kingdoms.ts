@@ -11,6 +11,7 @@ import {
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { getFortView, type FortView } from './fortify.ts';
 
 export interface KingdomView {
   id: string;
@@ -55,6 +56,7 @@ export interface KingdomView {
     foughtAt: number;
     log: BattleLog;
   }[];
+  fort: FortView;
   queue: {
     id: string;
     regionId: string;
@@ -206,6 +208,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     if (isUnitId(t.unit_type)) militaryPopulation += populationUsed({ [t.unit_type]: t.count });
   }
 
+  const fort = await getFortView(db, kingdomId);
   return {
     id: row.id,
     name: row.name,
@@ -261,6 +264,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
         log: b.log,
       };
     }),
+    fort,
     queue: queue.map((q) => ({
       id: q.id,
       regionId: q.region_id,

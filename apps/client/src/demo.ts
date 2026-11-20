@@ -3,8 +3,16 @@
  * Open the dev server with `?demo` in the URL. Production builds never include this: `DEMO` is false
  * whenever `import.meta.env.DEV` is, and the bundler drops the code.
  */
-import { generateMap, RESOURCE_IDS, type ResourceId } from '@mamalik/shared';
-import type { KingdomView, MapView, Me, SeasonSummary } from './api.ts';
+import {
+  FORTS,
+  generateMap,
+  planFortEdit,
+  RESOURCE_IDS,
+  type FortEdit,
+  type FortPiece,
+  type ResourceId,
+} from '@mamalik/shared';
+import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
 
 export const DEMO: boolean =
   import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
@@ -96,6 +104,7 @@ function demoWorld() {
       { regionId: capital, type: 'farm', level: 1 },
       { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
     ],
+    fort: { pieces: [], order: null },
     queue: [
       {
         id: 'q1',
@@ -168,6 +177,22 @@ export const demoApi = {
     }),
   kingdom: reply,
   build: reply,
+  /** Demo: the edit is validated with the real shared rules and applied at once (no cost, no timer). */
+  fortify: (_id: string, edit: FortEdit) => {
+    const k = w().kingdom;
+    const plan = planFortEdit({
+      current: k.fort.pieces,
+      edit,
+      castleLevel: k.buildings.find((b) => b.type === 'castle')?.level ?? 1,
+    });
+    if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
+    k.fort = {
+      pieces: plan.layout.map((p: FortPiece) => ({ ...p, hp: FORTS[p.kind].hp })),
+      order: null,
+    };
+    return reply();
+  },
+  cancelFort: reply,
   cancelBuild: reply,
   train: reply,
   cancelTraining: reply,

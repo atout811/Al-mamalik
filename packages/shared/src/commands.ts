@@ -48,6 +48,19 @@ export const MarchCommand = z.object({
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
 
+const FortCellSchema = z.object({
+  col: z.number().int().min(0).max(19),
+  row: z.number().int().min(0).max(19),
+});
+export const FortCommand = z.object({
+  remove: z.array(FortCellSchema).max(200).default([]),
+  place: z
+    .array(FortCellSchema.extend({ kind: z.string().min(1).max(20) }))
+    .max(200)
+    .default([]),
+});
+export type FortCommand = z.infer<typeof FortCommand>;
+
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
@@ -76,5 +89,16 @@ export const API_ERRORS = [
   'not_enough_units',
   'no_route',
   'same_region',
+  'fort_busy',
+  'fort_empty_edit',
+  'fort_too_many',
+  'fort_bad_cell',
+  'fort_bad_kind',
+  'fort_cell_taken',
+  'fort_on_building',
+  'fort_nothing_to_remove',
+  'fort_needs_wall',
+  'fort_limit',
+  'fort_castle_level',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

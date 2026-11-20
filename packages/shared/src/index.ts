@@ -15,3 +15,6 @@ export * from './map/generateMap.ts';
 export * from './kingdom/startingKingdom.ts';
 export * from './commands.ts';
 export * from './journal/journal.ts';
+export * from './kingdom/capitalGrid.ts';
+export * from './fortify/fortify.ts';
+export * from './fortify/layouts.ts';

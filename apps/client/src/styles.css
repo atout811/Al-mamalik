@@ -960,3 +960,53 @@ details[open] > summary {
   font-weight: 700;
   margin-bottom: 8px;
 }
+
+/* ---------- Capital fortification editor ---------- */
+.fort-sheet {
+  position: absolute;
+  inset-inline: 8px;
+  bottom: 8px;
+  z-index: 5;
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1.5px solid var(--gold-dark);
+  border-radius: 10px;
+  background: var(--grain), linear-gradient(var(--parchment-light), var(--parchment-dark));
+  box-shadow: 0 3px 10px rgb(0 0 0 / 35%);
+  font-size: 0.9rem;
+}
+.fort-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fort-sum {
+  flex: 1;
+  min-width: 0;
+}
+.fort-tools {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.chip {
+  flex: none;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1.5px solid var(--gold-dark);
+  border-radius: 18px;
+  background: var(--parchment-light);
+  color: var(--ink);
+  font: inherit;
+}
+.chip.on {
+  background: var(--gold);
+  border-color: var(--ink);
+  font-weight: 700;
+}
+.fort-err {
+  margin: 0;
+  color: var(--error);
+}

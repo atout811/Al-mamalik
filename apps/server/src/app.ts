@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
+  FortCommand,
   JoinSeasonCommand,
   MarchCommand,
   PushSubscriptionCommand,
@@ -16,6 +17,7 @@ import type { Db } from './db.ts';
 import { ApiError } from './errors.ts';
 import { cancelTraining, marchArmy, startTraining } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
+import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
@@ -182,6 +184,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await cancelBuild(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
+  });
+
+  app.post('/kingdoms/:kingdomId/fortifications', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const edit = FortCommand.parse(req.body);
+    await startFortify(deps.db, { userId: user.id, kingdomId, edit, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.delete('/kingdoms/:kingdomId/fortifications/order', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await cancelFortOrder(deps.db, { userId: user.id, kingdomId, now: now() });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return { kingdom, serverNow: now() };
   });

@@ -148,7 +148,7 @@ export function App() {
   } else if (tab === 'capital') {
     body = (
       <Suspense fallback={<Loading text="بنفرد العاصمة…" />}>
-        <CapitalScreen kingdom={k.kingdom} />
+        <CapitalScreen state={k} />
       </Suspense>
     );
   } else if (tab === 'journal') {
