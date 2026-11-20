@@ -206,3 +206,17 @@ summary {
   color: var(--accent);
   min-height: 32px;
 }
+
+.world-map {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.world-map canvas {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+}

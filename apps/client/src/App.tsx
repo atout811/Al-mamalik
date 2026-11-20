@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { api, type Me } from './api.ts';
 import { errorMessage } from './format.ts';
@@ -8,12 +8,16 @@ import { Notifications } from './screens/Notifications.tsx';
 import { Profile } from './screens/Profile.tsx';
 import { Seasons } from './screens/Seasons.tsx';
 import { supabase } from './supabase.ts';
+const WorldMapScreen = lazy(() =>
+  import('./screens/WorldMapScreen.tsx').then((m) => ({ default: m.WorldMapScreen })),
+);
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kingdomId, setKingdomId] = useState<string | null>(null);
+  const [mapSeasonId, setMapSeasonId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -53,8 +57,14 @@ export function App() {
     body = <p className="muted">بنحمّل…</p>;
   } else if (!me.player) {
     body = <Profile onSaved={loadMe} />;
+  } else if (kingdomId && mapSeasonId) {
+    body = (
+      <Suspense fallback={<p className="muted">بنحمّل…</p>}>
+        <WorldMapScreen seasonId={mapSeasonId} onBack={() => setMapSeasonId(null)} />
+      </Suspense>
+    );
   } else if (kingdomId) {
-    body = <Kingdom kingdomId={kingdomId} onBack={() => setKingdomId(null)} />;
+    body = <Kingdom kingdomId={kingdomId} onBack={() => setKingdomId(null)} onOpenMap={setMapSeasonId} />;
   } else {
     body = <Seasons onOpenKingdom={setKingdomId} />;
   }

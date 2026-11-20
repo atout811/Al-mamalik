@@ -72,6 +72,24 @@ export interface KingdomView {
   }[];
 }
 
+export interface MapRegion {
+  id: string;
+  name: string;
+  terrain: TerrainId;
+  x: number;
+  y: number;
+  ownerKingdomId: string | null;
+  ownerName: string | null;
+  banditTroops: number;
+}
+
+export interface MapView {
+  seasonId: string;
+  myKingdomId: string;
+  regions: MapRegion[];
+  edges: { a: string; b: string; crossesRiver: boolean }[];
+}
+
 type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
 export const api = {
@@ -84,6 +102,7 @@ export const api = {
   seasons: () => request<{ seasons: SeasonSummary[]; serverNow: number }>('GET', '/seasons'),
   join: (seasonId: string, kingdomName: string) =>
     request<{ kingdomId: string }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
+  map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
   kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
   build: (kingdomId: string, regionId: string, type: string) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),

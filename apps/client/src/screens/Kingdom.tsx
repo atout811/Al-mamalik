@@ -35,7 +35,15 @@ function costText(cost: ResourceCost): string {
     .join(' · ');
 }
 
-export function Kingdom({ kingdomId, onBack }: { kingdomId: string; onBack: () => void }) {
+export function Kingdom({
+  kingdomId,
+  onBack,
+  onOpenMap,
+}: {
+  kingdomId: string;
+  onBack: () => void;
+  onOpenMap: (seasonId: string) => void;
+}) {
   const [kingdom, setKingdom] = useState<KingdomView | null>(null);
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +132,7 @@ export function Kingdom({ kingdomId, onBack }: { kingdomId: string; onBack: () =
       <header>
         <h2>{kingdom.name}</h2>
         <p className="muted">{kingdom.season.name}</p>
+        <button onClick={() => onOpenMap(kingdom.season.id)}>الخريطة</button>
       </header>
 
       {notStarted && (

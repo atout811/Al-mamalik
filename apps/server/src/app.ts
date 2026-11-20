@@ -15,6 +15,7 @@ import { ApiError } from './errors.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { processDueEvents } from './services/events.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
+import { getSeasonMap } from './services/map.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 
@@ -135,6 +136,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       now: now(),
     });
     return reply.status(201).send(result);
+  });
+
+  app.get('/seasons/:seasonId/map', async (req) => {
+    const user = await requireUser(req);
+    const map = await getSeasonMap(deps.db, user.id, param(req, 'seasonId'));
+    return { map, serverNow: now() };
   });
 
   app.get('/kingdoms/:kingdomId', async (req) => {

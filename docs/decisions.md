@@ -240,3 +240,12 @@ Choices made while building, with the reason. Newest at the bottom of each secti
 - **Push is optional.** Without the VAPID keys the worker warns and leaves the outbox waiting;
   `GET /push/key` returns `null` and the client hides the card.
 - **Push text is Egyptian Arabic**: «خلص مزرعة (مستوى 1) في اسم المملكة». Tapping it opens the app.
+
+## 2026-11-20 — Milestone 1, step 5 (world map)
+
+- **No fog of war in M1.** Every player sees the whole map and all owners. The per-player "last seen"
+  snapshot (architecture rule 5) comes with spies and vision, after M1.
+- **Bandit strength is shown as one total number**, not the unit mix. Enough to judge "can I take it", and the
+  exact garrison stays server-side.
+- **Phaser only draws; React owns the info panel.** The scene redraws on data change (≤ 97 regions, so no
+  incremental updates). The map screen is code-split because Phaser makes the bundle about 2.2 MB (534 kB gzipped).

@@ -4,14 +4,14 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 
 ## Milestone 1
 
-| Step                                                    | Status                                    | Branch              |
-| ------------------------------------------------------- | ----------------------------------------- | ------------------- |
-| 1. Scaffold, lint, tests, CI, first migration           | done                                      | `m1/01-scaffold`    |
-| 2. Magic-link login, join a season, capital + 2 regions | done (login not yet tried by a real user) | `m1/02-join-season` |
-| 3. Lazy resources, build/upgrade, timers, queue         | done (UI not yet tried in a browser)      | `m1/03-build-queue` |
-| 4. Worker + web push "building finished"                | done (not tried on a real phone yet)      | `m1/04-worker-push` |
-| 5. World map (Phaser)                                   | next                                      | —                   |
-| 6–8                                                     | not started                               | —                   |
+| Step                                                    | Status                                     | Branch              |
+| ------------------------------------------------------- | ------------------------------------------ | ------------------- |
+| 1. Scaffold, lint, tests, CI, first migration           | done                                       | `m1/01-scaffold`    |
+| 2. Magic-link login, join a season, capital + 2 regions | done (login not yet tried by a real user)  | `m1/02-join-season` |
+| 3. Lazy resources, build/upgrade, timers, queue         | done (UI not yet tried in a browser)       | `m1/03-build-queue` |
+| 4. Worker + web push "building finished"                | done (not tried on a real phone yet)       | `m1/04-worker-push` |
+| 5. World map (Phaser)                                   | done (not seen in a logged-in browser yet) | `m1/05-world-map`   |
+| 6–8                                                     | 6 is next                                  | —                   |
 
 `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 
