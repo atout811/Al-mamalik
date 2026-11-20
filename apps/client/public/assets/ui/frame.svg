@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="72" height="72" viewBox="0 0 72 72">
+  <defs>
+    <g id="s" stroke="#3b2414" stroke-width="1.2" stroke-linejoin="round">
+      <rect x="-4.6" y="-4.6" width="9.2" height="9.2" fill="#d9a93f"/>
+      <rect x="-4.6" y="-4.6" width="9.2" height="9.2" fill="#d9a93f" transform="rotate(45)"/>
+      <circle r="2.4" fill="#2a6f97"/>
+    </g>
+    <path id="d" d="M0-3.8L3.8 0 0 3.8-3.8 0z" fill="#2a6f97" stroke="#3b2414" stroke-width="1"/>
+    <circle id="o" r="1.5" fill="#a8321f"/>
+  </defs>
+  <path fill-rule="evenodd" fill="#d9a93f" d="M1 1h70v70H1zM13 13v46h46V13z"/>
+  <path fill="none" stroke="#f3d77e" stroke-width="1" d="M3 3h66v66H3z"/>
+  <rect x="1" y="1" width="70" height="70" fill="none" stroke="#3b2414" stroke-width="2"/>
+  <rect x="13" y="13" width="46" height="46" fill="none" stroke="#3b2414" stroke-width="1.5"/>
+  <rect x="17" y="17" width="38" height="38" fill="none" stroke="#9c6f1e" stroke-width="1"/>
+  <use xlink:href="#d" x="36" y="7"/><use xlink:href="#d" x="36" y="65"/>
+  <use xlink:href="#d" x="7" y="36"/><use xlink:href="#d" x="65" y="36"/>
+  <use xlink:href="#o" x="24" y="7"/><use xlink:href="#o" x="48" y="7"/>
+  <use xlink:href="#o" x="24" y="65"/><use xlink:href="#o" x="48" y="65"/>
+  <use xlink:href="#o" x="7" y="24"/><use xlink:href="#o" x="7" y="48"/>
+  <use xlink:href="#o" x="65" y="24"/><use xlink:href="#o" x="65" y="48"/>
+  <use xlink:href="#s" x="7" y="7"/><use xlink:href="#s" x="65" y="7"/>
+  <use xlink:href="#s" x="7" y="65"/><use xlink:href="#s" x="65" y="65"/>
+</svg>

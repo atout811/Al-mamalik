@@ -2,8 +2,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { JoinSeasonCommand, KINGDOM_NAME_MAX, KINGDOM_NAME_MIN } from '@mamalik/shared';
 import { api, type SeasonSummary } from '../api.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
+import { Loading } from '../ui/Shell.tsx';
 
-export function Seasons({ onOpenKingdom }: { onOpenKingdom: (kingdomId: string) => void }) {
+export function Seasons({
+  onOpenKingdom,
+  currentKingdomId = null,
+}: {
+  onOpenKingdom: (kingdomId: string) => void;
+  currentKingdomId?: string | null;
+}) {
   const [seasons, setSeasons] = useState<SeasonSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -14,15 +21,20 @@ export function Seasons({ onOpenKingdom }: { onOpenKingdom: (kingdomId: string) 
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
 
-  if (error) return <p className="error">{error}</p>;
-  if (!seasons) return <p className="muted">بنحمّل…</p>;
-  if (seasons.length === 0) return <p className="card">مفيش موسم مفتوح دلوقتي. استنى الأدمن يفتح موسم.</p>;
+  if (error) return <p className="panel error">{error}</p>;
+  if (!seasons) return <Loading />;
+  if (seasons.length === 0) return <p className="panel">مفيش موسم مفتوح دلوقتي. استنى الأدمن يفتح موسم.</p>;
 
   return (
     <div className="stack">
-      <h2>المواسم</h2>
+      <h2 className="section-title">المواسم</h2>
       {seasons.map((s) => (
-        <SeasonCard key={s.id} season={s} onOpenKingdom={onOpenKingdom} />
+        <SeasonCard
+          key={s.id}
+          season={s}
+          current={s.myKingdomId !== null && s.myKingdomId === currentKingdomId}
+          onOpenKingdom={onOpenKingdom}
+        />
       ))}
     </div>
   );
@@ -30,9 +42,11 @@ export function Seasons({ onOpenKingdom }: { onOpenKingdom: (kingdomId: string) 
 
 function SeasonCard({
   season,
+  current,
   onOpenKingdom,
 }: {
   season: SeasonSummary;
+  current: boolean;
   onOpenKingdom: (id: string) => void;
 }) {
   const [name, setName] = useState('');
@@ -56,7 +70,7 @@ function SeasonCard({
   }
 
   return (
-    <section className="card">
+    <section className="panel">
       <h3>{season.name}</h3>
       <p className="muted">
         بيبدأ {formatGameTime(season.startsAt)}
@@ -66,7 +80,13 @@ function SeasonCard({
         اللاعيبة: {season.playerCount} من {season.maxPlayers}
       </p>
       {season.myKingdomId ? (
-        <button onClick={() => onOpenKingdom(season.myKingdomId as string)}>افتح مملكتك</button>
+        current ? (
+          <p className="tag">ده الموسم اللي إنت فيه دلوقتي</p>
+        ) : (
+          <button className="btn" onClick={() => onOpenKingdom(season.myKingdomId as string)}>
+            افتح مملكتك
+          </button>
+        )
       ) : full ? (
         <p className="muted">الموسم اتملى.</p>
       ) : (
@@ -80,7 +100,7 @@ function SeasonCard({
               required
             />
           </label>
-          <button type="submit" disabled={busy}>
+          <button className="btn" type="submit" disabled={busy}>
             {busy ? 'بنأسس…' : 'أسّس مملكتك'}
           </button>
           {error && <p className="error">{error}</p>}

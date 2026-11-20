@@ -18,12 +18,12 @@ export function Login() {
 
   if (state === 'sent') {
     return (
-      <section className="card">
+      <section className="panel">
         <h2>بص على إيميلك</h2>
         <p>
           بعتنالك لينك دخول على <bdi dir="ltr">{email}</bdi>. افتحه من نفس الموبايل.
         </p>
-        <button className="link" onClick={() => setState('idle')}>
+        <button className="btn secondary small" onClick={() => setState('idle')}>
           إيميل تاني؟
         </button>
       </section>
@@ -31,7 +31,7 @@ export function Login() {
   }
 
   return (
-    <form className="card" onSubmit={submit}>
+    <form className="panel" onSubmit={submit}>
       <h2>ادخل المملكة</h2>
       <p>اكتب إيميلك وهنبعتلك لينك تدخل بيه، من غير باسورد.</p>
       <label>
@@ -45,7 +45,7 @@ export function Login() {
           onChange={(e) => setEmail(e.target.value)}
         />
       </label>
-      <button type="submit" disabled={state === 'sending'}>
+      <button className="btn" type="submit" disabled={state === 'sending'}>
         {state === 'sending' ? 'بنبعت…' : 'ابعتلي اللينك'}
       </button>
       {state === 'error' && <p className="error">ماقدرناش نبعت اللينك. جرب تاني.</p>}

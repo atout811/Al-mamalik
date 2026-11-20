@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { errorMessage, formatAmount, formatDuration, formatGameTime, formatRate } from './format.ts';
+import {
+  errorMessage,
+  formatAmount,
+  formatDuration,
+  formatGameTime,
+  formatPerHour,
+  formatRate,
+} from './format.ts';
 
 describe('formatDuration', () => {
   it('shows the two largest units', () => {
@@ -33,5 +40,13 @@ describe('format', () => {
   it('maps API error codes to Arabic, with a fallback', () => {
     expect(errorMessage({ code: 'season_full' })).toBe('الموسم ده اتملى.');
     expect(errorMessage(new Error('boom'))).toContain('مشكلة');
+  });
+});
+
+describe('formatPerHour', () => {
+  it('shows a sign for gains and keeps one decimal', () => {
+    expect(formatPerHour(30)).toBe('+30');
+    expect(formatPerHour(-2.54)).toBe('-2.5');
+    expect(formatPerHour(0)).toBe('0');
   });
 });

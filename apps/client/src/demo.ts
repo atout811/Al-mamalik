@@ -1,0 +1,152 @@
+/**
+ * Dev-only demo data, so the screens can be looked at (and screenshotted) without a magic-link login.
+ * Open the dev server with `?demo` in the URL. Production builds never include this: `DEMO` is false
+ * whenever `import.meta.env.DEV` is, and the bundler drops the code.
+ */
+import { generateMap, RESOURCE_IDS, type ResourceId } from '@mamalik/shared';
+import type { KingdomView, MapView, Me, SeasonSummary } from './api.ts';
+
+export const DEMO: boolean =
+  import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
+
+const HOUR = 3_600_000;
+const SEASON_ID = 'demo-season';
+const NAMES = ['مملكة النيل', 'سلطنة الصعيد', 'إمارة الدلتا', 'بلاد الواحات', 'ثغر الإسكندرية'];
+
+function demoWorld() {
+  const now = Date.now();
+  const gen = generateMap(NAMES.length, 'demo');
+  const owner = new Map<number, number>();
+  const capitals = new Set<number>();
+  gen.startSlots.slice(0, NAMES.length).forEach((slot, k) => {
+    capitals.add(slot.capital);
+    for (const i of [slot.capital, ...slot.extras]) owner.set(i, k);
+  });
+  const regionId = (i: number) => `r${i}`;
+  const map: MapView = {
+    seasonId: SEASON_ID,
+    myKingdomId: 'k0',
+    regions: gen.regions.map((r) => {
+      const k = owner.get(r.index);
+      return {
+        id: regionId(r.index),
+        name: r.name,
+        terrain: r.terrain,
+        x: r.mapX,
+        y: r.mapY,
+        ownerKingdomId: k === undefined ? null : `k${k}`,
+        ownerName: k === undefined ? null : (NAMES[k] ?? null),
+        isCapital: capitals.has(r.index),
+        banditTroops:
+          k === undefined ? Object.values(r.neutralGarrison).reduce((s, n) => s + (n ?? 0), 0) : 0,
+      };
+    }),
+    edges: gen.edges.map((e) => ({ a: regionId(e.a), b: regionId(e.b), crossesRiver: e.crossesRiver })),
+  };
+
+  const slot = gen.startSlots[0];
+  const mine = slot ? [slot.capital, ...slot.extras] : [];
+  const rates: Record<ResourceId, number> = { food: 60, wood: 45, stone: 30, iron: 12, gold: 8, horses: 2 };
+  const stock: Record<ResourceId, number> = {
+    food: 640,
+    wood: 410,
+    stone: 220,
+    iron: 70,
+    gold: 96,
+    horses: 24,
+  };
+  const resources = Object.fromEntries(
+    RESOURCE_IDS.map((id) => [
+      id,
+      { amount: stock[id], ratePerHour: rates[id], cap: id === 'food' ? 720 : 1000, updatedAt: now },
+    ]),
+  ) as KingdomView['resources'];
+  const capital = regionId(mine[0] ?? 0);
+  const kingdom: KingdomView = {
+    id: 'k0',
+    name: NAMES[0] ?? '',
+    season: {
+      id: SEASON_ID,
+      name: 'موسم التجربة',
+      status: 'active',
+      startsAt: now - 30 * HOUR,
+      endsAt: now + 20 * 24 * HOUR,
+    },
+    capitalRegionId: capital,
+    resources,
+    population: 46,
+    populationCap: 80,
+    regions: mine.map((i) => {
+      const r = gen.regions[i];
+      return {
+        id: regionId(i),
+        name: r?.name ?? '',
+        terrain: r?.terrain ?? 'plains',
+        hasIron: r?.hasIron ?? false,
+      };
+    }),
+    buildings: [
+      { regionId: capital, type: 'castle', level: 1 },
+      { regionId: capital, type: 'houses', level: 2 },
+      { regionId: capital, type: 'farm', level: 1 },
+      { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
+    ],
+    queue: [
+      {
+        id: 'q1',
+        regionId: capital,
+        type: 'storehouse',
+        targetLevel: 1,
+        status: 'in_progress',
+        position: 1,
+        startedAt: now - 0.4 * HOUR,
+        completesAt: now + 0.6 * HOUR,
+      },
+      {
+        id: 'q2',
+        regionId: capital,
+        type: 'farm',
+        targetLevel: 2,
+        status: 'queued',
+        position: 2,
+        startedAt: null,
+        completesAt: null,
+      },
+    ],
+  };
+  const season: SeasonSummary = {
+    id: SEASON_ID,
+    name: kingdom.season.name,
+    status: 'active',
+    startsAt: kingdom.season.startsAt,
+    endsAt: kingdom.season.endsAt,
+    maxPlayers: 15,
+    playerCount: NAMES.length,
+    myKingdomId: 'k0',
+  };
+  const me: Me = {
+    player: { id: 'p0', displayName: 'سيف الدين' },
+    email: 'demo@example.test',
+    kingdoms: [{ id: 'k0', seasonId: SEASON_ID, name: kingdom.name }],
+  };
+  return { map, kingdom, season, me };
+}
+
+let world: ReturnType<typeof demoWorld> | null = null;
+const w = () => (world ??= demoWorld());
+const reply = () => Promise.resolve({ kingdom: w().kingdom, serverNow: Date.now() });
+
+/** Same shape as `api`, answering from the demo world. Commands are accepted but change nothing. */
+export const demoApi = {
+  me: () => Promise.resolve(w().me),
+  saveProfile: () => Promise.resolve({ player: w().me.player }),
+  pushKey: () => Promise.resolve({ publicKey: null }),
+  pushSubscribe: () => Promise.resolve({}),
+  pushUnsubscribe: () => Promise.resolve({}),
+  seasons: () => Promise.resolve({ seasons: [w().season], serverNow: Date.now() }),
+  join: () => Promise.resolve({ kingdomId: 'k0' }),
+  map: () => Promise.resolve({ map: w().map, serverNow: Date.now() }),
+  kingdom: reply,
+  build: reply,
+  cancelBuild: reply,
+};

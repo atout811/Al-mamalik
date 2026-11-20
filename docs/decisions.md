@@ -249,3 +249,36 @@ Choices made while building, with the reason. Newest at the bottom of each secti
   exact garrison stays server-side.
 - **Phaser only draws; React owns the info panel.** The scene redraws on data change (≤ 97 regions, so no
   incremental updates). The map screen is code-split because Phaser makes the bundle about 2.2 MB (534 kB gzipped).
+
+## 2026-11-20 — Step 5b planned (visual overhaul)
+
+- **The game must look like a mobile game, not a website.** Feedback after step 5: the map and the screens
+  look plain. Visuals now get their own step (5b), done before step 6, so later screens are built in the new style.
+- **Engine stays the same:** React for menus and panels, Phaser 4 for the map. Switching engines would cost
+  weeks and weaken Arabic RTL text and the PWA/push setup, and wouldn't fix the real gap, which is art.
+- **Art source:** free, licence-safe packs (CC0 first, e.g. Kenney.nl, OpenGameArt) plus textures and effects
+  drawn in code. Every asset's source and licence goes in `apps/client/public/assets/CREDITS.md`.
+- **Style: Mamluk manuscript.** Parchment, ink outlines, gold leaf, Islamic geometric frames, Nile blue.
+
+## 2026-11-20 — Milestone 1, step 5b (visual overhaul)
+
+- **All art is original SVG for now, no third-party packs.** Icons, map sprites, the panel frame and the
+  background tile were drawn by hand as SVG (CC0, about 57 kB). Parchment, water, mountains, fields and
+  banners are drawn in code. This keeps one consistent manuscript style, keeps the download small, and avoided
+  pulling in packs whose look (mostly European medieval) doesn't match. Kenney/OpenGameArt packs can still be
+  added later; `CREDITS.md` has a section ready for them.
+- **Fonts come from Google Fonts at runtime:** Aref Ruqaa (headings, map names) and Cairo (body, numbers).
+  Not self-hosted yet; if offline play matters, cache or self-host them in the service worker.
+- **Sounds are synthesised with Web Audio**, no files. On by default, with a mute toggle in the top bar and
+  in the profile tab, remembered per device (`localStorage`).
+- **One shell, four tabs.** The app opens straight into your (first) kingdom; switching seasons moved to the
+  profile tab. Kingdom data is loaded once at the shell level (`useKingdom`) so the resource bar is on every
+  tab.
+- **The map is a round island on a parchment page** (in the tradition of the old round world maps), with a
+  wavy coast. Decorations are placed with a seeded RNG per region id, so everyone sees the same map.
+- **The map API sends `isCapital`** so capitals get a castle. No migration; it comes from
+  `kingdoms.capital_region_id`.
+- **Dev-only demo mode (`?demo`)** answers API calls from fake data built with `generateMap`, so screens can
+  be checked and screenshotted without a magic link. `DEMO` is false outside `vite dev`, and the code is not in
+  the production bundle.
+- **The game ignores the system dark mode.** The manuscript look is the same day and night.

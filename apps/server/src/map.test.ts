@@ -57,6 +57,8 @@ describe('GET /seasons/:id/map', () => {
     expect(mine).toHaveLength(3);
     expect(mine.every((r: { ownerKingdomId: string }) => r.ownerKingdomId === map.myKingdomId)).toBe(true);
     expect(mine.every((r: { banditTroops: number }) => r.banditTroops === 0)).toBe(true);
+    expect(mine.filter((r: { isCapital: boolean }) => r.isCapital)).toHaveLength(1);
+    expect(map.regions.filter((r: { isCapital: boolean }) => r.isCapital)).toHaveLength(1);
 
     const citadel = map.regions.find((r: { terrain: string }) => r.terrain === 'great_citadel');
     expect(citadel.ownerKingdomId).toBeNull();

@@ -11,6 +11,12 @@ export function formatRate(perHour: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}/ساعة`;
 }
 
+/** Just the signed number of a per-hour rate: "+30", "-2.5", "0". */
+export function formatPerHour(perHour: number): string {
+  const rounded = Math.round(perHour * 10) / 10;
+  return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}`;
+}
+
 /** A date-time in game time (Cairo), Arabic month names, Latin digits. */
 export function formatGameTime(utc: number): string {
   return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {

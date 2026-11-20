@@ -5,7 +5,8 @@
   "dir": "rtl",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#3b2a1a",
-  "theme_color": "#3b2a1a",
+  "orientation": "portrait",
+  "background_color": "#1c120b",
+  "theme_color": "#1c120b",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

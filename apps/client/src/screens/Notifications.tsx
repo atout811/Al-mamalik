@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../format.ts';
 import { currentPushState, disablePush, enablePush, type PushState } from '../push.ts';
+import { Icon } from '../ui/Icon.tsx';
+import { Panel } from '../ui/Shell.tsx';
 
 /** Turns "building finished" notifications on or off, and explains the iPhone install step. */
 export function Notifications() {
@@ -26,34 +28,53 @@ export function Notifications() {
     }
   };
 
-  if (state === null || state === 'unsupported') return null;
+  const intro = (
+    <Panel title="الإشعارات">
+      <p className="center">
+        <Icon name="bell" size={56} />
+        <br />
+        هنبلغك لما البناء يخلص. ولما الجيوش تتحرك، هتعرف قبلها بـ 3 ساعات على الأقل.
+      </p>
+    </Panel>
+  );
+  if (state === null) return intro;
+  if (state === 'unsupported')
+    return (
+      <div className="stack">
+        {intro}
+        <p className="panel muted">المتصفح ده مش بيدعم الإشعارات.</p>
+      </div>
+    );
 
   return (
-    <section className="card">
-      {state === 'needs-install' && (
-        <p>
-          عشان توصلك الإشعارات على الآيفون: افتح الموقع في Safari، اضغط زر المشاركة، واختار «إضافة إلى الشاشة
-          الرئيسية»، وبعدين افتح اللعبة من الأيقونة.
-        </p>
-      )}
-      {state === 'denied' && <p>الإشعارات متقفلة من إعدادات المتصفح. افتحها من هناك لو عايزها.</p>}
-      {state === 'off' && (
-        <>
-          <p>عايز نبلغك لما البناء يخلص؟</p>
-          <button disabled={busy} onClick={() => void run(enablePush)}>
-            فعّل الإشعارات
-          </button>
-        </>
-      )}
-      {state === 'on' && (
-        <>
-          <p>الإشعارات شغالة على الجهاز ده.</p>
-          <button className="link" disabled={busy} onClick={() => void run(disablePush)}>
-            وقّفها
-          </button>
-        </>
-      )}
-      {error && <p className="error">{error}</p>}
-    </section>
+    <div className="stack">
+      {intro}
+      <section className="panel">
+        {state === 'needs-install' && (
+          <p>
+            عشان توصلك الإشعارات على الآيفون: افتح الموقع في Safari، اضغط زر المشاركة، واختار «إضافة إلى
+            الشاشة الرئيسية»، وبعدين افتح اللعبة من الأيقونة.
+          </p>
+        )}
+        {state === 'denied' && <p>الإشعارات متقفلة من إعدادات المتصفح. افتحها من هناك لو عايزها.</p>}
+        {state === 'off' && (
+          <>
+            <p>عايز نبلغك لما البناء يخلص؟</p>
+            <button className="btn" disabled={busy} onClick={() => void run(enablePush)}>
+              فعّل الإشعارات
+            </button>
+          </>
+        )}
+        {state === 'on' && (
+          <>
+            <p>الإشعارات شغالة على الجهاز ده.</p>
+            <button className="btn secondary small" disabled={busy} onClick={() => void run(disablePush)}>
+              وقّفها
+            </button>
+          </>
+        )}
+        {error && <p className="error">{error}</p>}
+      </section>
+    </div>
   );
 }

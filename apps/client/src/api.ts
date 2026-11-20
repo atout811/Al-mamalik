@@ -1,5 +1,6 @@
 import type { ApiErrorCode, KingdomResources, TerrainId } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
+import { DEMO, demoApi } from './demo.ts';
 
 const BASE = (import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api';
 
@@ -80,6 +81,7 @@ export interface MapRegion {
   y: number;
   ownerKingdomId: string | null;
   ownerName: string | null;
+  isCapital: boolean;
   banditTroops: number;
 }
 
@@ -92,7 +94,7 @@ export interface MapView {
 
 type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
-export const api = {
+const realApi = {
   me: () => request<Me>('GET', '/me'),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),
@@ -109,3 +111,5 @@ export const api = {
   cancelBuild: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
 };
+
+export const api: typeof realApi = DEMO ? (demoApi as unknown as typeof realApi) : realApi;

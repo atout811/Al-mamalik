@@ -10,6 +10,8 @@ export interface MapRegion {
   y: number;
   ownerKingdomId: string | null;
   ownerName: string | null;
+  /** True for a kingdom's capital region. */
+  isCapital: boolean;
   /** Total bandit troops while the region is neutral; 0 when cleared or owned. */
   banditTroops: number;
 }
@@ -41,9 +43,11 @@ export async function getSeasonMap(db: Queryable, userId: string, seasonId: stri
     map_y: number;
     owner_kingdom_id: string | null;
     owner_name: string | null;
+    is_capital: boolean;
     neutral_garrison: Record<string, number>;
   }>(
     `select r.id, r.name, r.terrain, r.map_x, r.map_y, r.owner_kingdom_id, k.name as owner_name,
+            coalesce(k.capital_region_id = r.id, false) as is_capital,
             r.neutral_garrison
      from regions r left join kingdoms k on k.id = r.owner_kingdom_id
      where r.season_id = $1 order by r.name`,
@@ -65,6 +69,7 @@ export async function getSeasonMap(db: Queryable, userId: string, seasonId: stri
       y: r.map_y,
       ownerKingdomId: r.owner_kingdom_id,
       ownerName: r.owner_name,
+      isCapital: r.is_capital,
       banditTroops: r.owner_kingdom_id ? 0 : Object.values(r.neutral_garrison).reduce((sum, n) => sum + n, 0),
     })),
     edges: edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),

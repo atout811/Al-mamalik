@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><g transform="translate(80 84)" stroke="#3b2414" stroke-linejoin="round">
+<circle r="58" fill="#ecdcb4" stroke-width="2.5"/>
+<circle r="52" fill="none" stroke="#d9a93f" stroke-width="5"/>
+<circle r="52" fill="none" stroke-width="1"/>
+<circle r="46" fill="none" stroke-width="1"/>
+<g fill="#2a6f97" stroke-width="1.2"><path d="M0-44l6 38-6 6-6-6z" transform="rotate(45)"/><path d="M0-44l6 38-6 6-6-6z" transform="rotate(135)"/><path d="M0-44l6 38-6 6-6-6z" transform="rotate(225)"/><path d="M0-44l6 38-6 6-6-6z" transform="rotate(315)"/></g>
+<g stroke-width="1.5"><path d="M0-72L10-10 0 0z" fill="#d9a93f"/><path d="M0-72l-10 62L0 0z" fill="#9c6f1e"/><path d="M0 56L10 10 0 0z" fill="#9c6f1e"/><path d="M0 56l-10-46L0 0z" fill="#d9a93f"/><path d="M56 0L10 10 0 0z" fill="#d9a93f"/><path d="M56 0L10-10 0 0z" fill="#9c6f1e"/><path d="M-56 0l46 10L0 0z" fill="#9c6f1e"/><path d="M-56 0l46-10L0 0z" fill="#d9a93f"/></g>
+<circle r="6" fill="#a8321f" stroke-width="1.5"/>
+<circle cy="-72" r="3" fill="#a8321f" stroke-width="1"/>
+</g></svg>

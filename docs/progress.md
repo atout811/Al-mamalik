@@ -11,7 +11,9 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 | 3. Lazy resources, build/upgrade, timers, queue         | done (UI not yet tried in a browser)       | `m1/03-build-queue` |
 | 4. Worker + web push "building finished"                | done (not tried on a real phone yet)       | `m1/04-worker-push` |
 | 5. World map (Phaser)                                   | done (not seen in a logged-in browser yet) | `m1/05-world-map`   |
-| 6–8                                                     | 6 is next                                  | —                   |
+| 5b. Visual overhaul (game shell + painted map)          | done (not tried on a real phone yet)       | `m1/05b-visuals`    |
+| 6. Armies: train, march, arrival warning                | next                                       | `m1/06-armies`      |
+| 7–8                                                     | after 6                                    | —                   |
 
 `main` points at the latest finished step. Start each step on a new `m1/0N-…` branch from `main`.
 
@@ -28,6 +30,7 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.
 - **Run:** `.claude/launch.json` has `server` (:3000) and `client` (:5173, which proxies `/api` to the server).
+- **Look without logging in:** open `http://localhost:5173/?demo` (dev server only) for fake data on every screen.
 - **pnpm 10.12.1** is installed globally. Node 25 on this machine has no corepack.
 
 ## Working agreement

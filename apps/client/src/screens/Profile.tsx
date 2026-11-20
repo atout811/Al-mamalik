@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { DISPLAY_NAME_MAX, UpdateProfileCommand } from '@mamalik/shared';
-import { api } from '../api.ts';
+import { api, type Me } from '../api.ts';
+import { supabase } from '../supabase.ts';
+import { Panel, SoundToggle } from '../ui/Shell.tsx';
 import { errorMessage } from '../format.ts';
 
 export function Profile({ onSaved }: { onSaved: () => void }) {
@@ -24,17 +26,46 @@ export function Profile({ onSaved }: { onSaved: () => void }) {
   }
 
   return (
-    <form className="card" onSubmit={submit}>
+    <form className="panel" onSubmit={submit}>
       <h2>أهلاً بيك</h2>
       <p>الشلة هتشوفك بإيه؟</p>
       <label>
         اسمك
         <input value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} required />
       </label>
-      <button type="submit" disabled={busy}>
+      <button className="btn" type="submit" disabled={busy}>
         يلا
       </button>
       {error && <p className="error">{error}</p>}
     </form>
+  );
+}
+
+/** The profile tab: who you are, your seasons, sound, and signing out. */
+export function Account({ me, seasons }: { me: Me; seasons: ReactNode }) {
+  return (
+    <div className="stack">
+      <Panel title="حسابي">
+        <p className="center">
+          <strong className="player-name">{me.player?.displayName}</strong>
+          {me.email && (
+            <>
+              <br />
+              <bdi className="muted" dir="ltr">
+                {me.email}
+              </bdi>
+            </>
+          )}
+        </p>
+        <div className="row">
+          <span>الصوت</span>
+          <SoundToggle />
+        </div>
+        <button className="btn secondary" onClick={() => void supabase?.auth.signOut()}>
+          خروج
+        </button>
+      </Panel>
+      {seasons}
+    </div>
   );
 }
