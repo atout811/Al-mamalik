@@ -12,6 +12,7 @@ import {
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { getFortView, type FortView } from './fortify.ts';
+import { getGarrisonView, type GarrisonView } from './garrison.ts';
 
 export interface KingdomView {
   id: string;
@@ -57,6 +58,7 @@ export interface KingdomView {
     log: BattleLog;
   }[];
   fort: FortView;
+  garrison: GarrisonView;
   queue: {
     id: string;
     regionId: string;
@@ -209,6 +211,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   }
 
   const fort = await getFortView(db, kingdomId);
+  const garrison = await getGarrisonView(db, kingdomId);
   return {
     id: row.id,
     name: row.name,
@@ -265,6 +268,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       };
     }),
     fort,
+    garrison,
     queue: queue.map((q) => ({
       id: q.id,
       regionId: q.region_id,

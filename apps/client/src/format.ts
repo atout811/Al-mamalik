@@ -79,6 +79,11 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   fort_needs_wall: 'البوابة والبرج لازم يلزقوا في سور، والزيت في بوابة.',
   fort_limit: 'وصلت الحد الأقصى للقطع دي. ارفع مستوى القلعة.',
   fort_castle_level: 'محتاج قلعة الأول.',
+  garrison_bad_rule: 'قاعدة الدفاع دي مش معروفة.',
+  garrison_bad_unit: 'وحدة مش معروفة أو عدد غلط.',
+  garrison_not_enough_units: 'مفيش جنود كفاية في العاصمة.',
+  garrison_wall_full: 'السور مش بيشيل الجنود دول. ابني أسوار أو أبراج أكتر.',
+  garrison_gate_full: 'البوابة مش بتشيل الجنود دول. ابني بوابة تانية.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'مفيش اتصال بالسيرفر.',
 };

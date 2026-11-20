@@ -1,0 +1,114 @@
+/**
+ * DefenceGarrison: how the troops stationed in the capital are split into wall / gate / reserve, plus the chosen
+ * defence rule. Pure functions. `resolveGarrison` is what battle sim v2 consumes.
+ */
+import type { UnitCounts } from '../army/march.ts';
+import { isUnitId } from '../army/training.ts';
+import {
+  DEFAULT_DEFENCE_RULE,
+  DEFENCE_RULE_IDS,
+  DEFENCE_RULES,
+  GARRISON_CAPACITY,
+  type DefenceRuleId,
+  type DefenceRuleParams,
+} from '../config/garrison.ts';
+import type { UnitId } from '../config/units.ts';
+import type { FortPiece } from '../fortify/fortify.ts';
+
+/** What the player saves. The reserve is not stored: it is whatever stands in the capital and is not assigned. */
+export interface GarrisonOrders {
+  readonly wall: UnitCounts;
+  readonly gate: UnitCounts;
+  readonly rule: DefenceRuleId;
+}
+
+/** The full split the battle sim reads. wall + gate + reserve always equals the stationed troops. */
+export interface DefenceGarrison {
+  readonly wall: UnitCounts;
+  readonly gate: UnitCounts;
+  readonly reserve: UnitCounts;
+  readonly rule: DefenceRuleId;
+  readonly params: DefenceRuleParams;
+}
+
+export type GarrisonError =
+  | 'garrison_bad_rule'
+  | 'garrison_bad_unit'
+  | 'garrison_not_enough_units'
+  | 'garrison_wall_full'
+  | 'garrison_gate_full';
+
+export const EMPTY_GARRISON_ORDERS: GarrisonOrders = { wall: {}, gate: {}, rule: DEFAULT_DEFENCE_RULE };
+
+export const isDefenceRule = (s: string): s is DefenceRuleId =>
+  (DEFENCE_RULE_IDS as readonly string[]).includes(s);
+
+export const unitsTotal = (u: UnitCounts): number => Object.values(u).reduce((s, n) => s + (n ?? 0), 0);
+
+/** Room for troops on the wall and at the gate, from the built pieces. */
+export function garrisonCapacity(pieces: readonly Pick<FortPiece, 'kind'>[]): { wall: number; gate: number } {
+  let wall = 0;
+  let gate = 0;
+  for (const p of pieces) {
+    if (p.kind === 'wall_wood' || p.kind === 'wall_stone') wall += GARRISON_CAPACITY.perWall;
+    else if (p.kind === 'tower') wall += GARRISON_CAPACITY.perTower;
+    else if (p.kind === 'gate') gate += GARRISON_CAPACITY.perGate;
+  }
+  return { wall, gate };
+}
+
+export type GarrisonCheck = { ok: true; orders: GarrisonOrders } | { ok: false; error: GarrisonError };
+
+/** Validates a player's orders against the stationed troops and the built pieces. Zero counts are dropped. */
+export function validateGarrison(input: {
+  wall: Readonly<Record<string, number>>;
+  gate: Readonly<Record<string, number>>;
+  rule: string;
+  stationed: UnitCounts;
+  pieces: readonly Pick<FortPiece, 'kind'>[];
+}): GarrisonCheck {
+  if (!isDefenceRule(input.rule)) return { ok: false, error: 'garrison_bad_rule' };
+  const clean = (raw: Readonly<Record<string, number>>): UnitCounts | null => {
+    const out: Partial<Record<UnitId, number>> = {};
+    for (const [id, n] of Object.entries(raw)) {
+      if (!isUnitId(id) || !Number.isInteger(n) || n < 0) return null;
+      if (n > 0) out[id] = n;
+    }
+    return out;
+  };
+  const wall = clean(input.wall);
+  const gate = clean(input.gate);
+  if (!wall || !gate) return { ok: false, error: 'garrison_bad_unit' };
+  const ids = new Set<UnitId>([...(Object.keys(wall) as UnitId[]), ...(Object.keys(gate) as UnitId[])]);
+  for (const id of ids) {
+    if ((wall[id] ?? 0) + (gate[id] ?? 0) > (input.stationed[id] ?? 0)) {
+      return { ok: false, error: 'garrison_not_enough_units' };
+    }
+  }
+  const cap = garrisonCapacity(input.pieces);
+  if (unitsTotal(wall) > cap.wall) return { ok: false, error: 'garrison_wall_full' };
+  if (unitsTotal(gate) > cap.gate) return { ok: false, error: 'garrison_gate_full' };
+  return { ok: true, orders: { wall, gate, rule: input.rule } };
+}
+
+/**
+ * Turns saved orders + the troops that are really in the capital now into the split the sim reads.
+ * Orders are clamped (units trained away or killed since saving shrink the groups: wall first, then gate),
+ * and the rest stands in the reserve. Deterministic: units are visited in sorted-id order.
+ */
+export function resolveGarrison(stationed: UnitCounts, orders: GarrisonOrders): DefenceGarrison {
+  const wall: Partial<Record<UnitId, number>> = {};
+  const gate: Partial<Record<UnitId, number>> = {};
+  const reserve: Partial<Record<UnitId, number>> = {};
+  for (const id of (Object.keys(stationed) as UnitId[]).sort()) {
+    let left = stationed[id] ?? 0;
+    const w = Math.min(left, orders.wall[id] ?? 0);
+    left -= w;
+    const g = Math.min(left, orders.gate[id] ?? 0);
+    left -= g;
+    if (w > 0) wall[id] = w;
+    if (g > 0) gate[id] = g;
+    if (left > 0) reserve[id] = left;
+  }
+  return { wall, gate, reserve, rule: orders.rule, params: DEFENCE_RULES[orders.rule].params };
+}

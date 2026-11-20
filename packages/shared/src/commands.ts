@@ -61,6 +61,14 @@ export const FortCommand = z.object({
 });
 export type FortCommand = z.infer<typeof FortCommand>;
 
+const UnitMapSchema = z.record(z.string().max(40), z.number().int().min(0).max(100_000));
+export const GarrisonCommand = z.object({
+  wall: UnitMapSchema.default({}),
+  gate: UnitMapSchema.default({}),
+  rule: z.string().min(1).max(40),
+});
+export type GarrisonCommand = z.infer<typeof GarrisonCommand>;
+
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
@@ -100,5 +108,10 @@ export const API_ERRORS = [
   'fort_needs_wall',
   'fort_limit',
   'fort_castle_level',
+  'garrison_bad_rule',
+  'garrison_bad_unit',
+  'garrison_not_enough_units',
+  'garrison_wall_full',
+  'garrison_gate_full',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

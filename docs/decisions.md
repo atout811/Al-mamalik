@@ -378,3 +378,12 @@ by terrain and slowest unit; only milestone-1 units.
 - **⚠ Starter layouts still cost resources**; they are a design, not a gift. Stone/keep layouts need a mid-game economy.
 - **⚠ Not yet used by battles:** HP is stored (`fortifications.hp`) for sim v2; M1 battles ignore walls.
 - Typecheck baseline fix: `payload: unknown` in two server tests did not compile; now `object`.
+
+## 2026-11-20 — Milestone 2, step 3 (garrison & defence rules)
+
+- **Three groups:** wall, gate, reserve. The player saves only wall + gate (table `garrisons`, jsonb unit counts); the **reserve is derived** = troops stationed in the capital − wall − gate. So the split can never contradict the real army.
+- **Stale orders shrink, never fail:** `resolveGarrison` clamps saved counts to the troops really in the capital (wall first, then gate). Units trained away, sent out or killed just leave the groups.
+- **Capacity** (`GARRISON_CAPACITY`, config): wall group = 4 per wall piece + 8 per tower, gate group = 30 per gate; reserve unlimited. Saving is checked against built pieces (not pending ones). ⚠ A later demolition does not invalidate saved orders; the sim should clamp to capacity too.
+- **Defence rules** (`DEFENCE_RULES`, one chosen, default `reserve_to_breach`), the three GDD examples: reserve runs to a breach; archers/towers hit siege units first; cavalry sorties against siege units when the escort is thin (≤ 5 per siege unit). Each has the same `params` keys so sim v2 never branches on the id.
+- **For sim v2:** `loadGarrison(db, kingdomId)` (server) / `resolveGarrison(stationed, orders)` (shared) return `{ wall, gate, reserve, rule, params }`. Only the capital has a garrison; regions use presets in step 4.
+- **API:** `PUT /kingdoms/:id/garrison {wall, gate, rule}` (instant, free, allowed any time the season runs); `KingdomView.garrison` carries the resolved split. M1 battles ignore it.

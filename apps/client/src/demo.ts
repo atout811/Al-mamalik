@@ -10,7 +10,10 @@ import {
   RESOURCE_IDS,
   type FortEdit,
   type FortPiece,
+  type GarrisonCommand,
   type ResourceId,
+  resolveGarrison,
+  validateGarrison,
 } from '@mamalik/shared';
 import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
 
@@ -83,7 +86,23 @@ function demoWorld() {
     capitalRegionId: capital,
     resources,
     militaryPopulation: 0,
-    armies: [],
+    armies: [
+      {
+        id: 'a0',
+        status: 'stationed',
+        regionId: capital,
+        units: { spearman: 24, archer: 12, swordsman: 8 },
+        targetRegionId: null,
+        departsAt: null,
+        arrivesAt: null,
+      },
+    ],
+    garrison: {
+      wall: {},
+      gate: {},
+      reserve: { spearman: 24, archer: 12, swordsman: 8 },
+      rule: 'reserve_to_breach',
+    },
     training: [],
     incoming: [],
     battles: [],
@@ -190,6 +209,16 @@ export const demoApi = {
       pieces: plan.layout.map((p: FortPiece) => ({ ...p, hp: FORTS[p.kind].hp })),
       order: null,
     };
+    return reply();
+  },
+  /** Demo: validated with the real shared rules, saved in memory. */
+  setGarrison: (_id: string, orders: GarrisonCommand) => {
+    const k = w().kingdom;
+    const stationed = k.armies.find((a) => a.status === 'stationed')?.units ?? {};
+    const check = validateGarrison({ ...orders, stationed, pieces: k.fort.pieces });
+    if (!check.ok) return Promise.reject(new ApiRequestError(409, check.error));
+    const { wall, gate, reserve, rule } = resolveGarrison(stationed, check.orders);
+    k.garrison = { wall, gate, reserve, rule };
     return reply();
   },
   cancelFort: reply,

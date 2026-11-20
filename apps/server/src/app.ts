@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
   FortCommand,
+  GarrisonCommand,
   JoinSeasonCommand,
   MarchCommand,
   PushSubscriptionCommand,
@@ -18,6 +19,7 @@ import { ApiError } from './errors.ts';
 import { cancelTraining, marchArmy, startTraining } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
+import { setGarrison } from './services/garrison.ts';
 import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
@@ -201,6 +203,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await cancelFortOrder(deps.db, { userId: user.id, kingdomId, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
+  });
+
+  app.put('/kingdoms/:kingdomId/garrison', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const orders = GarrisonCommand.parse(req.body);
+    await setGarrison(deps.db, { userId: user.id, kingdomId, orders, now: now() });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return { kingdom, serverNow: now() };
   });

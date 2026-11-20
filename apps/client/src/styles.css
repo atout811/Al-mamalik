@@ -1010,3 +1010,39 @@ details[open] > summary {
   margin: 0;
   color: var(--error);
 }
+
+/* ---------- Garrison panel ---------- */
+.garrison-table {
+  display: grid;
+  gap: 4px;
+  max-height: 32vh;
+  overflow-y: auto;
+}
+.garrison-head,
+.garrison-line {
+  display: grid;
+  grid-template-columns: 1.1fr 1.2fr 1.2fr 0.6fr;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.garrison-head {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.garrison-line > span:first-child {
+  text-align: start;
+}
+.stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.stepper .chip {
+  min-width: 32px;
+  padding: 2px 6px;
+}
+.garrison-reserve {
+  opacity: 0.85;
+}

@@ -4,7 +4,10 @@ import type {
   FortEdit,
   FortKind,
   FortPiece,
+  GarrisonCommand,
+  DefenceRuleId,
   KingdomResources,
+  UnitCounts,
   TerrainId,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
@@ -104,6 +107,8 @@ export interface KingdomView {
     pieces: { kind: FortKind; col: number; row: number; hp: number }[];
     order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
   };
+  /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
+  garrison: { wall: UnitCounts; gate: UnitCounts; reserve: UnitCounts; rule: DefenceRuleId };
   queue: {
     id: string;
     regionId: string;
@@ -166,6 +171,8 @@ const realApi = {
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
   fortify: (kingdomId: string, edit: FortEdit) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/fortifications`, edit),
+  setGarrison: (kingdomId: string, orders: GarrisonCommand) =>
+    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/garrison`, orders),
   cancelFort: (kingdomId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/fortifications/order`),
   train: (kingdomId: string, unit: string, count: number) =>

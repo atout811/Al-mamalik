@@ -26,7 +26,7 @@ Plan and decisions: `docs/m2-plan.md`, `docs/decisions.md`. One fresh session pe
 | -------------------------------------------- | ------------------------------------ | ---------------------- |
 | 1. Kingdom scene (capital grid, visual only) | done (not tried on a real phone yet) | `m2/01-kingdom-scene`  |
 | 2. Fortifications                            | done (not tried on a real phone yet) | `m2/02-fortifications` |
-| 3. Garrison & rules                          | not started                          | `m2/03-garrison`       |
+| 3. Garrison & rules                          | done (not tried on a real phone yet) | `m2/03-garrison`       |
 | 4. Sim v2                                    | not started                          | `m2/04-sim-v2`         |
 | 5. Replay player                             | not started                          | `m2/05-replay`         |
 | 6. Learning loop                             | not started                          | `m2/06-learning`       |
@@ -40,7 +40,7 @@ Plan and decisions: `docs/m2-plan.md`, `docs/decisions.md`. One fresh session pe
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.

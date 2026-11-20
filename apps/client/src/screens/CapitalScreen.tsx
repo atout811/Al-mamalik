@@ -14,6 +14,7 @@ import {
 } from '@mamalik/shared';
 import { api } from '../api.ts';
 import { CapitalGrid, type CapitalGridHandle, type FortDraw } from '../kingdom/CapitalGrid.tsx';
+import { GarrisonPanel } from '../kingdom/GarrisonPanel.tsx';
 import { layoutCapital } from '../kingdom/layout.ts';
 import { ERROR_MESSAGES, formatDuration } from '../format.ts';
 import { Loading } from '../ui/Shell.tsx';
@@ -32,6 +33,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
   const { kingdom, run, busy, now, actionError } = state;
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
+  const [garrisonOpen, setGarrisonOpen] = useState(false);
   const [tool, setTool] = useState<Tool>('wall_wood');
   const [draft, setDraft] = useState<Map<string, FortPiece>>(new Map());
 
@@ -124,7 +126,21 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
         </button>
       </div>
       <div className="fort-sheet" dir="rtl">
-        {!editing ? (
+        {garrisonOpen && !editing ? (
+          <GarrisonPanel
+            stationed={
+              kingdom.armies.find((a) => a.status === 'stationed' && a.regionId === kingdom.capitalRegionId)
+                ?.units ?? {}
+            }
+            pieces={kingdom.fort.pieces}
+            saved={kingdom.garrison}
+            busy={busy}
+            onClose={() => setGarrisonOpen(false)}
+            onSave={(orders) =>
+              void run(() => api.setGarrison(kingdom.id, orders)).then(() => setGarrisonOpen(false))
+            }
+          />
+        ) : !editing ? (
           <div className="fort-row">
             {order ? (
               <>
@@ -143,6 +159,9 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
             ) : (
               <>
                 <span className="fort-sum">🏰 تحصينات: {kingdom.fort.pieces.length} قطعة</span>
+                <button className="btn small secondary" onClick={() => setGarrisonOpen(true)}>
+                  الحامية
+                </button>
                 <button className="btn small" onClick={startEdit}>
                   صمّم الدفاع
                 </button>
