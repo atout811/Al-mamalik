@@ -434,3 +434,17 @@ by terrain and slowest unit; only milestone-1 units.
 - **Defence and lessons.** Use the logged survivor count before describing a wipe and use successful breaches as practice advice. Keep spatial combat in practice pending approval of live inputs, outcomes and legacy report handling. The same army's north-versus-south results give a concrete test for a rollout.
 - **Replay and shares.** Use battle-details wording for both the WhatsApp message and link preview. A live M1 report and an animated v2 replay can each fulfill that wording. Defer any expansion of public v2 layout disclosure or automatic journal links.
 - **Onboarding, journal and alerts.** Let players retry a dismissed permission prompt and reserve the blocked message for an explicit denial. Explain which push events are sent and describe the warning as a dispatch event. Reserve late-join grace, absence protection, comeback rules, diplomacy, deep links and journal cutoff changes for the owner because they affect season policy or cross multiple systems.
+
+## 2026-11-21 — Milestone 3 direction (design talk)
+
+- **Capital = full city, regions = outposts with a small field** (4–5 terrain positions, stance, garrison or a
+  stationed army). One sim and one replay player for both. Reason: playtest showed capital and map felt unrelated,
+  and building had no visible effect.
+- **Live fights move to sim v2 and capitals can be taken** (siege → vassalage). Reason: without it walls do nothing.
+- **Interactions move into Phaser** (drag to march, drag to defend, draw the attack) instead of forms.
+- ⚠ Attack types (raid, conquest, siege, feint, joint), formations, standing orders and a season doctrine are
+  proposed in `docs/m3-plan.md`; the group should confirm them with the open decisions listed there.
+- **Siege ends by starvation** (user, 21 Nov): food runs out → famine (defender weakens) → surrender when it ends,
+  unless allies break the siege. ⚠ Famine length is a config guess (2 days).
+- **Scorched earth dropped** (user, 21 Nov): not wanted.
+- **Doctrine can change** (user, 21 Nov). ⚠ Guess: 48 h cooldown between changes and 24 h before a new one kicks in.
