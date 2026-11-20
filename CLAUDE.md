@@ -21,7 +21,9 @@ All numbers in the GDD are first-pass values; they live in config, never hard-co
   - `packages/shared` — game rules, config tables, types, battle simulator. Pure functions, no I/O.
   - `apps/server` — HTTP API (Fastify) that validates commands and writes state.
   - `apps/worker` — processes due scheduled events (pg-boss on Postgres).
-  - `apps/client` — React + Vite PWA; Phaser 4 only for the world map, battle replays and the capital defence grid.
+  - `apps/client` — Vite PWA. **The whole interface is drawn in Phaser 4** (see "Engine for everything" below).
+    React is only a thin shell: boot, the Phaser canvas, and native inputs the browser must own (text/email
+    fields, clipboard, push permission), styled to match the game.
 - **Database:** Postgres (Supabase for hosting + auth). Migrations in SQL, checked into the repo.
 - **Notifications:** Web Push via service worker. On iPhone it only works after "Add to Home Screen" (iOS 16.4+), so the client shows an install prompt.
 - **Tests:** Vitest. `packages/shared` must have high test coverage; the battle sim gets golden-file tests.
@@ -72,3 +74,15 @@ Out of scope for M1: animated replays, defence grid, heroes, spies, treaties bey
 - Small steps: one feature per branch/PR, each ending with passing tests and a short demo note.
 - When a game rule is unclear, check `docs/GDD.md`; if still unclear, ask instead of guessing, and note the decision in `docs/decisions.md`.
 - Keep the UI mobile-first (360–430px wide), Arabic RTL-ready from day one (`dir="rtl"`).
+- Never discard uncommitted changes you didn't make (`git checkout -- <file>`, `git restore`, `git stash drop`):
+  other sessions and the user may share this checkout. Ask first.
+
+## Engine for everything (user decision, 2026-11-21)
+
+The game must never feel like a website. Every screen, including login, settings, the journal, menus,
+cards, lists, the score bar and dialogs, is a Phaser scene or in-game UI (parchment, seals, icons, motion),
+not HTML panels or forms. Actions happen by touching the world (tap a plot to build, soldiers walk out of the
+barracks, drag an army to march) rather than filling a form. The only DOM allowed is a native input the
+browser must own (email field, clipboard copy, push permission), and it must be overlaid and styled as part of
+the scene. Arabic text in Phaser uses `rtl: true` and must be checked on a real phone, because the preview
+pane does not draw Phaser text.
