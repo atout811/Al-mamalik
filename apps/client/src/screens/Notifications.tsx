@@ -4,7 +4,7 @@ import { currentPushState, disablePush, enablePush, type PushState } from '../pu
 import { Icon } from '../ui/Icon.tsx';
 import { Panel } from '../ui/Shell.tsx';
 
-/** Turns "building finished" notifications on or off, and explains the iPhone install step. */
+/** Turns game notifications on or off and explains the iPhone install step. */
 export function Notifications() {
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,8 @@ export function Notifications() {
       <p className="center">
         <Icon name="bell" size={56} />
         <br />
-        هنبلغك لما البناء يخلص. ولما الجيوش تتحرك، هتعرف قبلها بـ 3 ساعات على الأقل.
+        هنبعت لك إشعار بالجرنال ونتايج المعارك ولما البناء أو التدريب يخلص. ولو جيش اتحرك ناحية أرضك، هيتبعت
+        لك إنذار وقت التحرك. المسير بياخد 3 ساعات على الأقل.
       </p>
     </Panel>
   );
@@ -59,7 +60,7 @@ export function Notifications() {
         {state === 'denied' && <p>الإشعارات متقفلة من إعدادات المتصفح. افتحها من هناك لو عايزها.</p>}
         {state === 'off' && (
           <>
-            <p>عايز نبلغك لما البناء يخلص؟</p>
+            <p>فعّل الإشعارات على الجهاز ده عشان تتابع وإنت برّه اللعبة.</p>
             <button className="btn" disabled={busy} onClick={() => void run(enablePush)}>
               فعّل الإشعارات
             </button>

@@ -72,6 +72,22 @@ describe('learning loop', () => {
     expect(attackerHints(fall)[0]).toContain('نجحت');
   });
 
+  it('describes lost squads without claiming the entire army was wiped when troops survived', () => {
+    const frontal = simulateBattleV2(
+      army,
+      { ...plan, side: 'S', targetPriority: 'gate' },
+      layoutOf('keep'),
+      good,
+      plains,
+      'seed-0',
+    ).log;
+
+    expect(frontal.ending).toBe('time_up');
+    expect(Object.values(frontal.attackerAfter).some((n) => n > 0)).toBe(true);
+    expect(attackerHints(frontal).join(' ')).toContain('خسرت فرق');
+    expect(attackerHints(lazy).join(' ')).toContain('الجيش اتباد');
+  });
+
   it('rematch lines compare the two outcomes', () => {
     const lines = rematchLines(fall, lazy);
     expect(lines).toHaveLength(3);

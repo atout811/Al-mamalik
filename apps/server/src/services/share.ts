@@ -100,7 +100,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 /** Link-preview page for WhatsApp: Open Graph tags, then straight on to the app's share page. */
 export function previewHtml(b: SharedBattle, appUrl: string, token: string): string {
   const title = `معركة ${b.regionName}: ${b.attackerName} ضد ${b.defenderName ?? 'قطاع الطرق'}`;
-  const desc = `${b.result === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع'}${b.captured ? ' واتاخد الإقليم' : ''}. اتفرج على الإعادة في الممالك.`;
+  const desc = `${b.result === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع'}${b.captured ? ' واتاخد الإقليم' : ''}. شوف تفاصيل المعركة في الممالك.`;
   const target = `${appUrl}/?share=${token}`;
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <title>${esc(title)}</title>

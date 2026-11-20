@@ -104,6 +104,7 @@ describe('battle share links', () => {
     const res = await app.inject({ method: 'GET', url: `/s/${t}` });
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('og:title');
+    expect(res.body).toContain('شوف تفاصيل المعركة');
     expect(res.body).toContain(`https://game.example/?share=${t}`);
   });
 

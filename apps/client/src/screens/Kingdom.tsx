@@ -9,11 +9,10 @@ import {
   shortfall,
   TERRAINS,
   type BuildingId,
-  type ResourceAmounts,
   type ResourceCost,
 } from '@mamalik/shared';
 import { api, type KingdomView } from '../api.ts';
-import { ERROR_MESSAGES, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
+import { ERROR_MESSAGES, formatAmount, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
 import { buildingIcon, Icon } from '../ui/Icon.tsx';
 import { Loading, Panel } from '../ui/Shell.tsx';
 import { Army } from './Army.tsx';
@@ -81,7 +80,7 @@ export function Kingdom({ state, kingdomId }: { state: KingdomState; kingdomId: 
           {kingdom.season.name}
           {!notStarted && ` · اليوم ${day}`}
         </p>
-        <p className="rates-title">الإنتاج في الساعة</p>
+        <p className="rates-title">صافي الموارد في الساعة</p>
         <ul className="rates">
           {RESOURCES.map((r) => (
             <li key={r.id}>
@@ -176,11 +175,17 @@ export function Kingdom({ state, kingdomId }: { state: KingdomState; kingdomId: 
                   <summary className="btn secondary small">ابني أو طوّر</summary>
                   <ul className="options">
                     {options(region).map(({ id, plan }) => {
-                      const missing = plan.ok ? shortfall(have as ResourceAmounts, plan.cost) : [];
+                      const missing = plan.ok
+                        ? shortfall(have, plan.cost).map((resource) => {
+                            const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? resource;
+                            const amount = Math.ceil((plan.cost[resource] ?? 0) - have[resource]);
+                            return `${formatAmount(amount)} ${name}`;
+                          })
+                        : [];
                       const reason = !plan.ok
                         ? ERROR_MESSAGES[plan.error]
                         : missing.length > 0
-                          ? ERROR_MESSAGES.not_enough_resources
+                          ? `ناقصك ${missing.join('، ')}`
                           : null;
                       return (
                         <li key={id} className={reason ? 'blocked' : ''}>

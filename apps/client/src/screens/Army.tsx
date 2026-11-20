@@ -216,7 +216,7 @@ function MarchForm({
       : null;
   const targets = (map?.regions ?? []).filter((r) => r.id !== army.regionId);
   const targetRegion = targets.find((r) => r.id === target);
-  const foreign = targetRegion && targetRegion.ownerKingdomId !== kingdom.id;
+  const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== kingdom.id;
 
   return (
     <details>
@@ -247,7 +247,17 @@ function MarchForm({
             هيوصل {formatGameTime(eta)} (بعد {formatDuration(eta - now)})
           </small>
         )}
-        {foreign && <small className="error">الوجهة مش بتاعتك. صاحبها هيتنبه بوصول جيشك.</small>}
+        {enemy ? (
+          <small className="error">
+            لو الأرض فضلت مع صاحبها، هتحاربه عند الوصول. هيتبعت له إنذار لما جيشك يتحرك.
+          </small>
+        ) : targetRegion?.ownerKingdomId === null ? (
+          <small className="muted">
+            {targetRegion.banditTroops > 0
+              ? `أرض محايدة عليها ${targetRegion.banditTroops} من قطاع الطرق.`
+              : 'أرض محايدة مفيهاش حامية دلوقتي.'}
+          </small>
+        ) : null}
         <button
           className="btn small"
           disabled={busy || !target || unitTotal(chosen) === 0}

@@ -10,6 +10,7 @@ describe('shareMessage', () => {
     expect(m).toContain('الوادي');
     expect(m).toContain('قطاع الطرق');
     expect(m).toContain('احتل');
+    expect(m).toContain('شوف تفاصيل المعركة');
     expect(m.endsWith('https://x/s/t')).toBe(true);
   });
   it('defender holding', () => {

@@ -211,8 +211,8 @@ export function attackerHints(log: SiegeLog): string[] {
   if (log.outcome === 'attacker_won') {
     hints.push(
       breach
-        ? `نجحت: ${FORTS[breach.kind].nameAr} (${breach.col},${breach.row}) وقع في ${secs(breach.t)} ث. نفس الخطة هتنجح طول ما الدفاع ما اتغيرش.`
-        : 'نجحت من غير ما تهدم قطعة: كمّل بنفس الخطة.',
+        ? `نجحت: ${FORTS[breach.kind].nameAr} (${breach.col},${breach.row}) وقع في ${secs(breach.t)} ث. جرّب نفس الجهة في الإعادة التدريبية.`
+        : 'نجحت في المعركة دي من غير ما تهدم قطعة.',
     );
     if (allDmg > 0 && towerDmg / allDmg >= 0.3)
       hints.push('الأبراج أكلت جزء كبير منك حتى وانت كسبت: ابدأ بالمنجنيق (مداه أطول من البرج).');
@@ -226,8 +226,9 @@ export function attackerHints(log: SiegeLog): string[] {
       col: Math.round(deaths.reduce((n, c) => n + c.col, 0) / deaths.length),
       row: Math.round(deaths.reduce((n, c) => n + c.row, 0) / deaths.length),
     };
+    const loss = headCount(log, 'attackerAfter') === 0 ? 'الجيش اتباد' : 'خسرت فرق';
     hints.push(
-      `الجيش اتباد حوالين (${mean.col},${mean.row}) على جهة ${SIDE_AR[sideOfCell(mean.col, mean.row)]}: جرب تقرب من جهة تانية غير ${sideName}.`,
+      `${loss} حوالين (${mean.col},${mean.row}) على جهة ${SIDE_AR[sideOfCell(mean.col, mean.row)]}: جرب تقرب من جهة تانية غير ${sideName}.`,
     );
   }
   const gate = log.structures.find((s) => s.kind === 'gate');

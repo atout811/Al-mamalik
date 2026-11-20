@@ -47,7 +47,8 @@ function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
 export async function enablePush(): Promise<PushState> {
   const { publicKey } = await api.pushKey();
   if (!publicKey) return 'unsupported';
-  if ((await Notification.requestPermission()) !== 'granted') return 'denied';
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off';
   const reg = await navigator.serviceWorker.ready;
   const sub =
     (await reg.pushManager.getSubscription()) ??
