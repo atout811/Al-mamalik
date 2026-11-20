@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SIEGE } from '@mamalik/shared';
 import { timelineMarks, isSiegeLog, replayAt } from './state.ts';
 import { sampleBattle } from './sample.ts';
 
@@ -37,6 +38,31 @@ describe('replayAt', () => {
       replayAt(log, t).pieces.find((p) => p.col === breach.col && p.row === breach.row);
     expect(at(breach.t - 1)?.destroyed).toBe(false);
     expect(at(breach.t)?.destroyed).toBe(true);
+  });
+
+  it('reconstructs the gate opening interval after a scrub', () => {
+    const gate = log.structures.find((p) => p.kind === 'gate');
+    expect(gate).toBeDefined();
+    if (!gate) return;
+    const { col, row } = gate;
+    const logWithSortie = { ...log, events: [{ type: 'gate_open' as const, col, row, t: 2, squad: 'D0' }] };
+    const at = (t: number) => {
+      const state = replayAt(logWithSortie, t);
+      return (state.pieces.find((p) => p.col === col && p.row === row)?.openUntil ?? -1) >= state.tick;
+    };
+    expect(at(2)).toBe(true);
+    expect(at(3 + SIEGE.gateOpenTicks)).toBe(false);
+    expect(at(1)).toBe(false);
+    expect(at(2 + SIEGE.gateOpenTicks)).toBe(true);
+  });
+
+  it('retains a movement direction while identifying the tick when it actually moved', () => {
+    const squad = log.squads[0];
+    expect(squad).toBeDefined();
+    if (!squad) return;
+    const { id, col, row } = squad;
+    const state = replayAt({ ...log, events: [{ type: 'move', squad: id, t: 2, col: col + 1, row }] }, 3);
+    expect(state.squads[0]).toMatchObject({ col: col + 1, fromCol: col, movedAt: 2 });
   });
 
   it('recognises v2 logs only', () => {

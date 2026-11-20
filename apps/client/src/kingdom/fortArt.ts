@@ -12,6 +12,7 @@ export interface FortDraw {
   row: number;
   state: 'built' | 'new' | 'pending';
   hp?: number;
+  open?: boolean;
 }
 
 const sides = [
@@ -36,10 +37,10 @@ export function fortSpec(f: FortDraw, positions: ReadonlyMap<string, FortKind>) 
   );
   const health = fortHealth(f.kind, f.hp);
   const damage = health === 0 ? 3 : health < 0.5 ? 2 : health < 1 ? 1 : 0;
-  return { kind: f.kind, state: f.state, joins, damage };
+  return { kind: f.kind, state: f.state, joins, damage, open: f.open ?? false };
 }
 
-type FortSpec = ReturnType<typeof fortSpec>;
+export type FortSpec = ReturnType<typeof fortSpec>;
 
 export function fortRise(spec: FortSpec) {
   if (spec.damage === 3) return 5;
@@ -161,6 +162,41 @@ function paintMasonry(c: CanvasRenderingContext2D, spec: FortSpec) {
       c.transform(1, -0.5, 0, 1, 0, 0);
       arch(c, 0, 0, 24, 26, p.umber);
       arch(c, 0, 0, 19, 23, p.night);
+      c.restore();
+    }
+    if (kind === 'gate') {
+      const [x, y] = vertical
+        ? projectIso(col + width, row + depth / 2)
+        : projectIso(col + width / 2, row + depth);
+      c.save();
+      c.translate(x, y);
+      c.transform(1, vertical ? -0.5 : 0.5, 0, 1, 0, 0);
+      if (spec.open) {
+        line(c, p.sand, 1.7, [
+          [-10, -0.5],
+          [8, -0.5],
+        ]);
+      } else {
+        arch(c, 0, 0, 17, 22, p.walnut);
+        for (const board of [-6, -3, 3, 6]) {
+          line(c, p.wood, 0.85, [
+            [board, -14],
+            [board, -1],
+          ]);
+        }
+        for (const strap of [-12, -5]) {
+          line(c, p.ink, 1.8, [
+            [-8, strap],
+            [8, strap],
+          ]);
+          ellipse(c, p.stone, -4, strap, 0.8, 0.8);
+          ellipse(c, p.stone, 4, strap, 0.8, 0.8);
+        }
+        line(c, p.night, 1.3, [
+          [0, -21],
+          [0, 0],
+        ]);
+      }
       c.restore();
     }
   }

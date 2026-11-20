@@ -46,6 +46,20 @@ stone courtyard. Frame changes are local to the preview.
 The showcase west stone wall includes damaged masonry. The north wall has a pending palisade
 piece, and the south side has a gate, guards and moat. Pass 3 covers the final wall and gate art.
 
+## Isometric battle replay
+
+1. Open [`?demo`](http://localhost:5173/?demo), choose **العاصمة**, and click **معركة تجريبية**.
+2. Pause or use **×2**, then drag the timeline or tap an event mark to inspect a shot or breach.
+   Drag the battlefield to pan and pinch or scroll to zoom. The fit button shows the whole battlefield.
+3. Toggle **خريطة الحرارة** to see damage, breaches, tower kills, and traps on the same diamonds.
+   Use **صلّحها** in a defender lesson to open the defence editor at the suggested cell. Change the layout
+   and click **جرّب التعديل** to see the before/after comparison.
+
+The practice replay uses the capital's current building levels and the selected defence layout.
+An undefended capital uses the starter layout for practice.
+Public share links use the structures and events in the stored battle log. Those logs contain no
+building levels and record moats and traps only when an event identifies them.
+
 ## World Map showcase
 
 The full-map zoom shows the capitals and their crests. Zoom in for ordinary region names, fields,

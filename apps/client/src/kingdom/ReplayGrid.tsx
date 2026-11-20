@@ -1,401 +1,430 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import Phaser from 'phaser';
-import { UNITS, type HeatCell, type SiegeLog } from '@mamalik/shared';
-import { replayAt, type PieceState, type SquadState } from '../replay/state.ts';
+import type Phaser from 'phaser';
+import { cellKey, type HeatCell } from '@mamalik/shared';
+import {
+  battleHeading,
+  battlePoint,
+  effectForEvent,
+  replayField,
+  replayTerrain,
+  squadDepth,
+  type Marker,
+  type ReplayLog,
+} from '../replay/isoReplay.ts';
+import type { ReplayState } from '../replay/state.ts';
+import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
+import { AtlasScene } from '../ui/AtlasScene.ts';
+import { pigment as p } from '../ui/sceneArt.ts';
+import { capitalDepth, KEEP_CENTER, projectIso, type IsoPoint } from './capitalIso.ts';
+import { fortPositions, fortRise, fortSpec, type FortDraw, type FortSpec } from './fortArt.ts';
 import { GRID, type Placed } from './layout.ts';
-import { BUILDING_COLOURS, CELL, drawFortCell, INK } from './flatFort.ts';
+import {
+  EFFECT_ART,
+  EFFECT_FOOT,
+  SQUAD_ART,
+  SQUAD_FOOT,
+  paintEffectAtlas,
+  paintSquadAtlas,
+  squadFrame,
+} from './replayArt.ts';
+import {
+  filledMoatTexture,
+  FORT_FRAME,
+  fortShadowTexture,
+  fortTexture,
+  HEAT_DEPTH,
+  paintReplayBuildings,
+  paintReplayGround,
+  paintReplayHeat,
+} from './replayTown.ts';
 
-const FONT = '"Aref Ruqaa", "Amiri", serif';
-const ATTACK = 0xa8321f;
-const DEFEND = 0x2b4c9b;
-const MAX_ZOOM_FACTOR = 5;
+type Image = Phaser.GameObjects.Image;
+type Rectangle = Phaser.GameObjects.Rectangle;
+type Point = { x: number; y: number };
+type Actor = {
+  group: Phaser.GameObjects.Container;
+  image: Image;
+  label: Phaser.GameObjects.Text;
+  order: number;
+  count: number;
+  from: IsoPoint;
+  to: IsoPoint;
+  fromDepth: number;
+  toDepth: number;
+};
+type Fort = {
+  spec: FortSpec;
+  image: Image;
+  shadow: Image;
+  hpBack: Rectangle;
+  hpFill: Rectangle;
+  depth: number;
+};
+type Effect = { image: Image; source: Actor | null; start: IsoPoint; target: Actor | null; arrow: boolean };
 
-/** Phaser only draws one frame of the battle for a given tick; React owns time. The client never decides outcomes. */
-class ReplayScene extends Phaser.Scene {
-  ready = false;
-  private margin: number;
-  private span: number;
-  private zoom = 1;
-  private minZoom = 1;
-  private focus: { x: number; y: number };
-  private pointers = new Map<number, { x: number; y: number }>();
-  private pinch: { dist: number; zoom: number } | null = null;
-  private dyn!: Phaser.GameObjects.Graphics;
-  private heatG!: Phaser.GameObjects.Graphics;
-  private heat: HeatCell[] = [];
-  private labels = new Map<string, Phaser.GameObjects.Text>();
+const EFFECT_DEPTH = 1100;
+const NO_HEAT: readonly HeatCell[] = [];
+const ZERO: IsoPoint = [0, 0];
+
+/** The player supplies whole-tick state. Between ticks we only move pooled display objects. */
+class ReplayScene extends AtlasScene {
+  private readonly origin: IsoPoint;
+  private readonly actors = new Map<string, Actor>();
+  private readonly movingActors: Actor[] = [];
+  private readonly forts = new Map<string, Fort>();
+  private readonly filledMoats: { image: Image; t: number }[] = [];
+  private readonly effects: Effect[] = [];
+  private usedEffects = 0;
+  private heatTiles!: Phaser.GameObjects.Graphics;
+  private heatPips!: Phaser.GameObjects.Graphics;
+  private heat: readonly HeatCell[] = NO_HEAT;
+  private state: ReplayState | null = null;
   private tick = 0;
+  private drawnFraction = -1;
+  private drawnReduced = false;
 
   constructor(
-    private dpr: number,
-    private view: { w: number; h: number },
-    private log: SiegeLog,
-    private placed: Placed[],
+    host: HTMLDivElement,
+    dpr: number,
+    private readonly field: ReturnType<typeof replayField>,
+    private readonly log: ReplayLog,
+    private readonly placed: readonly Placed[],
   ) {
-    super('replay');
-    this.margin = log.margin;
-    this.span = (GRID + log.margin * 2) * CELL;
-    this.focus = { x: (GRID * CELL) / 2, y: (GRID * CELL) / 2 };
+    super(host, dpr, field.width, field.height, field.width, field.height, 1.4);
+    this.origin = field.origin;
   }
 
-  create() {
-    this.cameras.main.setBackgroundColor('#22150b');
-    this.drawGround();
-    this.drawBuildings();
-    this.dyn = this.add.graphics().setDepth(5);
-    this.heatG = this.add.graphics().setDepth(7);
-    this.fit();
-    this.zoom = this.minZoom;
-    this.setupInput();
-    this.ready = true;
-    this.render(this.tick);
+  protected paint() {
+    paintReplayGround(this, this.field, this.log.margin);
+    paintReplayBuildings(this, this.placed, this.origin);
+    this.paintForts();
+    paintSquadAtlas(this);
+    paintEffectAtlas(this);
+    this.heatTiles = this.add.graphics().setDepth(HEAT_DEPTH);
+    this.heatPips = this.add.graphics().setDepth(EFFECT_DEPTH + 1);
+    this.log.squads.forEach((q, order) => {
+      const image = this.add
+        .image(0, 0, SQUAD_ART, squadFrame(q.side, q.unit, true))
+        .setOrigin(0.5, SQUAD_FOOT);
+      const label = this.add
+        .text(0, 6, '', {
+          fontFamily: 'Cairo, sans-serif',
+          fontSize: 19,
+          fontStyle: 'bold',
+          color: '#fff6dc',
+          stroke: '#35241c',
+          strokeThickness: 4,
+          resolution: 2,
+        })
+        .setOrigin(0.5, 0);
+      const group = this.add.container(0, 0, [image, label]).setVisible(false);
+      this.actors.set(q.id, {
+        group,
+        image,
+        label,
+        order,
+        count: -1,
+        from: ZERO,
+        to: ZERO,
+        fromDepth: 0,
+        toDepth: 0,
+      });
+    });
+    if (this.state) this.applyState(this.state);
+    this.animate();
     this.drawHeat();
-    this.applyCamera();
   }
 
-  private fit() {
-    this.minZoom = Math.min(this.view.w / this.span, this.view.h / this.span);
-  }
+  protected tap() {}
 
-  resize(w: number, h: number) {
-    this.view = { w, h };
-    this.scale.resize(Math.round(w * this.dpr), Math.round(h * this.dpr));
-    this.fit();
-    this.zoom = Phaser.Math.Clamp(this.zoom, this.minZoom, this.minZoom * MAX_ZOOM_FACTOR);
-    this.applyCamera();
-  }
-
-  private applyCamera() {
-    const centre = (GRID * CELL) / 2;
-    const lim = this.span / 2;
-    const fit = (v: number, viewSize: number) => {
-      const half = viewSize / 2 / this.zoom;
-      return half >= lim ? centre : Phaser.Math.Clamp(v, centre - lim + half, centre + lim - half);
-    };
-    this.focus.x = fit(this.focus.x, this.view.w);
-    this.focus.y = fit(this.focus.y, this.view.h);
-    this.cameras.main.setZoom(this.zoom * this.dpr).centerOn(this.focus.x, this.focus.y);
-  }
-
-  zoomBy(factor: number) {
-    if (factor === 0) {
-      this.zoom = this.minZoom;
-      this.focus = { x: (GRID * CELL) / 2, y: (GRID * CELL) / 2 };
-    } else {
-      this.zoom = Phaser.Math.Clamp(this.zoom * factor, this.minZoom, this.minZoom * MAX_ZOOM_FACTOR);
-    }
-    this.applyCamera();
-  }
-
-  private setupInput() {
-    this.input.addPointer(2);
-    const css = (p: Phaser.Input.Pointer) => ({ x: p.x / this.dpr, y: p.y / this.dpr });
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      this.pointers.set(p.id, css(p));
-      if (this.pointers.size === 2) {
-        const [a, b] = [...this.pointers.values()];
-        if (a && b) this.pinch = { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), zoom: this.zoom };
+  private paintForts() {
+    const terrain = replayTerrain(this.log);
+    const layout = [...this.log.structures, ...terrain.pieces].map(({ kind, col, row }): FortDraw => ({
+      kind,
+      col,
+      row,
+      state: 'built',
+    }));
+    const positions = fortPositions(layout);
+    const fillKey = terrain.filledAt.size ? filledMoatTexture(this) : '';
+    for (const piece of layout) {
+      const { col, row, kind } = piece;
+      const key = cellKey(col, row);
+      const spec = fortSpec(piece, positions);
+      const [x, y] = battlePoint(col, row, this.origin);
+      const depth = kind === 'moat' ? 1 : capitalDepth(col + 1, row + 1, 100 + col * GRID + row);
+      const image = this.add
+        .image(x, y, fortTexture(this, spec))
+        .setOrigin(0.5, FORT_FRAME.foot)
+        .setDepth(depth);
+      const filledAt = terrain.filledAt.get(key);
+      if (kind === 'moat' && filledAt !== undefined) {
+        const fill = this.add
+          .image(x, y, fillKey)
+          .setDepth(depth + 0.01)
+          .setVisible(false);
+        this.filledMoats.push({ image: fill, t: filledAt });
       }
-    });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      const prev = this.pointers.get(p.id);
-      if (!prev || !p.isDown) return;
-      const now = css(p);
-      this.pointers.set(p.id, now);
-      if (this.pointers.size >= 2 && this.pinch) {
-        const [a, b] = [...this.pointers.values()];
-        if (!a || !b) return;
-        const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-        this.zoom = Phaser.Math.Clamp(
-          (this.pinch.zoom * dist) / this.pinch.dist,
-          this.minZoom,
-          this.minZoom * MAX_ZOOM_FACTOR,
-        );
-      } else {
-        this.focus.x -= (now.x - prev.x) / this.zoom;
-        this.focus.y -= (now.y - prev.y) / this.zoom;
-      }
-      this.applyCamera();
-    });
-    const up = (p: Phaser.Input.Pointer) => {
-      this.pointers.delete(p.id);
-      this.pinch = null;
-    };
-    this.input.on('pointerup', up);
-    this.input.on('pointerupoutside', up);
-    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
-      this.zoomBy(dy > 0 ? 0.87 : 1.15);
-    });
-  }
-
-  /** Open ground around the capital, painted once. */
-  private drawGround() {
-    const g = this.add.graphics().setDepth(-2);
-    const m = this.margin * CELL;
-    const size = GRID * CELL;
-    g.fillStyle(0xcfb27a, 1).fillRect(-m, -m, size + m * 2, size + m * 2);
-    g.fillStyle(0xead7a8, 1).fillRect(0, 0, size, size);
-    g.lineStyle(1, 0x8a6a3c, 0.22);
-    for (let i = 0; i <= GRID; i++) {
-      g.lineBetween(i * CELL, 0, i * CELL, size).lineBetween(0, i * CELL, size, i * CELL);
-    }
-    g.lineStyle(4, INK, 0.9).strokeRect(-m, -m, size + m * 2, size + m * 2);
-  }
-
-  /** Buildings as plain blocks: the replay is about the walls, not the level pips. */
-  private drawBuildings() {
-    const g = this.add.graphics().setDepth(1);
-    for (const p of this.placed) {
-      const c = BUILDING_COLOURS[p.type] ?? 0x8a7a62;
-      const x = p.col * CELL + 3;
-      const y = p.row * CELL + 3;
-      const w = p.size * CELL - 6;
-      g.fillStyle(0x3b2414, 0.25).fillRoundedRect(x + 4, y + 5, w, w, 6);
-      g.fillStyle(c, 1).fillRoundedRect(x, y, w, w, 6);
-      g.lineStyle(2, INK, 0.9).strokeRoundedRect(x, y, w, w, 6);
+      if (!fortRise(spec)) continue;
+      const shadow = this.add
+        .image(x, y, fortShadowTexture(this, spec))
+        .setOrigin(32 / 84, 24 / 64)
+        .setDepth(0.8);
+      const hpBack = this.add
+        .rectangle(x, y + 8, 39, 6, p.ink, 0.88)
+        .setDepth(depth + 0.0000002)
+        .setVisible(false);
+      const hpFill = this.add
+        .rectangle(x - 17.5, y + 8, 35, 3, p.leaf)
+        .setOrigin(0, 0.5)
+        .setDepth(depth + 0.0000004)
+        .setVisible(false);
+      this.forts.set(key, { spec, image, shadow, hpBack, hpFill, depth });
     }
   }
 
-  setTick(tick: number) {
+  setFrame(state: ReplayState, tick: number) {
     this.tick = tick;
-    if (this.ready) this.render(tick);
+    if (this.state !== state) {
+      this.state = state;
+      if (this.ready) this.applyState(state);
+    }
+    if (this.ready) this.animate();
   }
 
-  /** Heat overlay: orange = wall damage, red ring = breach, blue = tower damage (number = kills), purple = traps. */
-  setHeat(heat: HeatCell[]) {
+  setHeat(heat: readonly HeatCell[]) {
     this.heat = heat;
     if (this.ready) this.drawHeat();
   }
 
   private drawHeat() {
-    const g = this.heatG;
-    g.clear();
-    const maxWall = Math.max(1, ...this.heat.map((h) => h.wallDamage));
-    const maxTower = Math.max(1, ...this.heat.map((h) => h.towerDamage));
-    const maxTrap = Math.max(1, ...this.heat.map((h) => h.trapDamage));
-    for (const h of this.heat) {
-      const x = h.col * CELL;
-      const y = h.row * CELL;
-      if (h.wallDamage > 0)
-        g.fillStyle(0xe8651a, 0.2 + 0.35 * (h.wallDamage / maxWall)).fillRect(x, y, CELL, CELL);
-      if (h.towerDamage > 0)
-        g.fillStyle(0x2f7bd8, 0.2 + 0.35 * (h.towerDamage / maxTower)).fillCircle(
-          x + CELL / 2,
-          y + CELL / 2,
-          CELL * 0.9,
-        );
-      if (h.trapDamage > 0)
-        g.fillStyle(0x8a2fb8, 0.2 + 0.35 * (h.trapDamage / maxTrap)).fillRect(x, y, CELL, CELL);
-      if (h.breached) g.lineStyle(5, 0xd81b1b, 1).strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
-      if (h.towerKills > 0) {
-        for (let i = 0; i < Math.min(h.towerKills, 6); i++)
-          g.fillStyle(0xfff6dc, 1).fillCircle(x + 7 + i * 7, y + 7, 3);
+    paintReplayHeat(this.heatTiles, this.heatPips, this.heat, this.origin);
+  }
+
+  private applyState(state: ReplayState) {
+    this.drawnFraction = -1;
+    for (const piece of state.pieces) {
+      const fort = this.forts.get(cellKey(piece.col, piece.row));
+      if (!fort) continue;
+      const share = piece.maxHp > 0 ? Math.max(0, piece.hp / piece.maxHp) : 1;
+      const damage = piece.destroyed || share === 0 ? 3 : share < 0.5 ? 2 : share < 1 ? 1 : 0;
+      const open = piece.openUntil >= state.tick && damage !== 3;
+      if (damage !== fort.spec.damage || open !== fort.spec.open) {
+        fort.spec = { ...fort.spec, damage, open };
+        fort.image.setTexture(fortTexture(this, fort.spec));
+        fort.shadow.setTexture(fortShadowTexture(this, fort.spec));
+      }
+      const showHp = damage > 0 && damage < 3;
+      fort.hpBack.setVisible(showHp);
+      fort.hpFill
+        .setVisible(showHp)
+        .setScale(share, 1)
+        .setFillStyle(share > 0.5 ? 0x88b76a : share > 0.25 ? p.sun : 0xda5e44);
+    }
+    for (const fill of this.filledMoats) fill.image.setVisible(state.tick >= fill.t);
+    this.movingActors.length = 0;
+    for (const q of state.squads) {
+      const actor = this.actors.get(q.id);
+      if (!actor) continue;
+      const moving = q.movedAt === state.tick;
+      const fromCol = moving ? q.fromCol : q.col;
+      const fromRow = moving ? q.fromRow : q.row;
+      const mounted = q.role === 'wall' ? this.forts.get(cellKey(q.col, q.row)) : undefined;
+      const previous = q.role === 'wall' ? this.forts.get(cellKey(fromCol, fromRow)) : undefined;
+      const rise = mounted && mounted.spec.damage !== 3 ? fortRise(mounted.spec) : 0;
+      const fromRise = previous && previous.spec.damage !== 3 ? fortRise(previous.spec) : 0;
+      actor.from = battlePoint(fromCol, fromRow, this.origin, fromRise);
+      actor.to = battlePoint(q.col, q.row, this.origin, rise);
+      actor.fromDepth = squadDepth(fromCol, fromRow, actor.order, fromRise ? previous?.depth : undefined);
+      actor.toDepth = squadDepth(q.col, q.row, actor.order, rise ? mounted?.depth : undefined);
+      let dc = q.col - q.fromCol;
+      let dr = q.row - q.fromRow;
+      if (!dc && !dr) [dc, dr] = battleHeading(this.log.side, q.side === 'attacker');
+      const frame = squadFrame(q.side, q.unit, dc + dr >= 0);
+      if (actor.image.frame.name !== frame) actor.image.setFrame(frame);
+      actor.image.setFlipX(dc - dr < 0);
+      actor.group.setVisible(q.visible);
+      if (actor.count !== q.count) {
+        actor.count = q.count;
+        actor.label.setText(String(q.count));
+      }
+      if (fromCol !== q.col || fromRow !== q.row) this.movingActors.push(actor);
+      else this.positionActor(actor, 1);
+    }
+    this.setEffects(state);
+  }
+
+  private setEffects(state: ReplayState) {
+    for (let i = 0; i < this.usedEffects; i++) this.effects[i]?.image.setVisible(false);
+    this.usedEffects = 0;
+    for (const event of state.now) {
+      const effect = effectForEvent(event);
+      if (!effect) continue;
+      if (effect.kind === 'arrow') {
+        const target = this.actors.get(effect.to);
+        if (!target) continue;
+        if (typeof effect.from === 'string') {
+          const source = this.actors.get(effect.from);
+          if (source) this.useEffect('arrow', ZERO, source, target);
+        } else {
+          const { col, row } = effect.from;
+          const tower = this.forts.get(cellKey(col, row));
+          this.useEffect(
+            'arrow',
+            battlePoint(col, row, this.origin, (tower ? fortRise(tower.spec) : 48) + 9),
+            null,
+            target,
+          );
+        }
+      } else if ('cell' in effect) {
+        this.useEffect(effect.kind, battlePoint(effect.cell.col, effect.cell.row, this.origin));
+      } else if ('squad' in effect) {
+        const actor = this.actors.get(effect.squad);
+        if (actor) this.useEffect(effect.kind, ZERO, actor);
+      } else {
+        const [dc, dr] = battleHeading(this.log.side, false);
+        const first = this.usedEffects;
+        for (const q of state.squads) {
+          if (q.side !== 'attacker' || !q.visible) continue;
+          const actor = this.actors.get(q.id);
+          if (actor) this.useEffect('retreat', ZERO, actor).setFlipX(dc - dr < 0);
+        }
+        if (this.usedEffects === first) {
+          this.useEffect('retreat', projectIso(KEEP_CENTER.col, KEEP_CENTER.row, 20, this.origin)).setFlipX(
+            dc - dr < 0,
+          );
+        }
       }
     }
   }
 
-  setLog(log: SiegeLog, placed: Placed[]) {
-    this.log = log;
-    this.placed = placed;
-  }
-
-  private cellCentre(col: number, row: number) {
-    return { x: col * CELL + CELL / 2, y: row * CELL + CELL / 2 };
-  }
-
-  private render(tickFloat: number) {
-    const whole = Math.floor(tickFloat);
-    const frac = whole >= this.log.endTick ? 1 : tickFloat - whole;
-    const s = replayAt(this.log, whole);
-    const g = this.dyn;
-    g.clear();
-    for (const p of s.pieces) this.drawPiece(g, p);
-    const pos = new Map<string, { x: number; y: number }>();
-    const live = new Set<string>();
-    for (const q of s.squads) {
-      if (!q.visible) continue;
-      live.add(q.id);
-      const a = this.cellCentre(q.fromCol, q.fromRow);
-      const b = this.cellCentre(q.col, q.row);
-      const at = { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
-      pos.set(q.id, at);
-      this.drawSquad(g, q, at);
-    }
-    for (const [id, t] of this.labels) t.setVisible(live.has(id));
-    for (const e of s.now) this.drawFlash(g, e, pos);
-  }
-
-  private drawPiece(g: Phaser.GameObjects.Graphics, p: PieceState) {
-    if (p.destroyed) {
-      const x = p.col * CELL;
-      const y = p.row * CELL;
-      g.fillStyle(0x5a4630, 0.55).fillRect(x + 4, y + 4, CELL - 8, CELL - 8);
-      g.fillStyle(0x2b1c0e, 0.7)
-        .fillCircle(x + 14, y + 16, 5)
-        .fillCircle(x + 32, y + 30, 6);
-      return;
-    }
-    drawFortCell(g, { kind: p.kind, col: p.col, row: p.row, state: 'built' });
-    if (p.hp < p.maxHp && p.maxHp > 0) {
-      const share = Math.max(0, p.hp / p.maxHp);
-      const x = p.col * CELL + 4;
-      const y = p.row * CELL + CELL - 9;
-      g.fillStyle(0x000000, 0.6).fillRect(x, y, CELL - 8, 6);
-      g.fillStyle(share > 0.5 ? 0x6fae4a : share > 0.25 ? 0xe8b13a : 0xc0392b, 1).fillRect(
-        x,
-        y,
-        (CELL - 8) * share,
-        6,
-      );
-    }
-  }
-
-  private drawSquad(g: Phaser.GameObjects.Graphics, q: SquadState, at: { x: number; y: number }) {
-    const colour = q.side === 'attacker' ? ATTACK : DEFEND;
-    const siege = UNITS[q.unit].class === 'siege';
-    const r = 13;
-    g.fillStyle(0x000000, 0.3).fillCircle(at.x + 2, at.y + 3, r);
-    if (siege) g.fillStyle(colour, 1).fillRect(at.x - r, at.y - r, r * 2, r * 2);
-    else g.fillStyle(colour, 1).fillCircle(at.x, at.y, r);
-    g.lineStyle(2, 0xfff6dc, 1);
-    if (siege) g.strokeRect(at.x - r, at.y - r, r * 2, r * 2);
-    else g.strokeCircle(at.x, at.y, r);
-    let label = this.labels.get(q.id);
-    if (!label) {
-      label = this.add
-        .text(0, 0, '', {
-          fontFamily: FONT,
-          fontSize: '15px',
-          fontStyle: 'bold',
-          color: '#fff6dc',
-          stroke: '#3b2414',
-          strokeThickness: 3,
-          resolution: Math.min(this.dpr * 2, 4),
-        })
-        .setOrigin(0.5)
-        .setDepth(6);
-      this.labels.set(q.id, label);
-    }
-    label.setText(String(q.count)).setPosition(at.x, at.y).setVisible(true);
-  }
-
-  private drawFlash(
-    g: Phaser.GameObjects.Graphics,
-    e: ReturnType<typeof replayAt>['now'][number],
-    pos: Map<string, { x: number; y: number }>,
+  private useEffect(
+    kind: Marker | 'arrow',
+    start: IsoPoint,
+    source: Actor | null = null,
+    target: Actor | null = null,
   ) {
-    switch (e.type) {
-      case 'shoot': {
-        const from = e.tower
-          ? this.cellCentre(e.tower.col, e.tower.row)
-          : e.squad
-            ? pos.get(e.squad)
-            : undefined;
-        const to = pos.get(e.target);
-        if (from && to)
-          g.lineStyle(2.5, e.tower ? 0xf3d77e : 0xffffff, 0.95).lineBetween(from.x, from.y, to.x, to.y);
-        break;
-      }
-      case 'melee': {
-        const to = pos.get(e.target);
-        if (to) g.lineStyle(3, 0xffe27a, 1).strokeCircle(to.x, to.y, 19);
-        break;
-      }
-      case 'wall_hit': {
-        const c = this.cellCentre(e.col, e.row);
-        g.fillStyle(0xe8892a, 0.55).fillCircle(c.x, c.y, CELL / 2);
-        break;
-      }
-      case 'breach': {
-        const c = this.cellCentre(e.col, e.row);
-        g.lineStyle(4, 0xffffff, 0.95).strokeCircle(c.x, c.y, CELL * 0.8);
-        break;
-      }
-      case 'trap': {
-        const c = this.cellCentre(e.col, e.row);
-        g.lineStyle(3, e.kind === 'oil' ? 0xe8892a : 0xc0392b, 1).strokeCircle(c.x, c.y, CELL * 0.6);
-        break;
-      }
-      default:
-        break;
+    let effect = this.effects[this.usedEffects++];
+    if (!effect) {
+      effect = {
+        image: this.add.image(0, 0, EFFECT_ART, kind).setDepth(EFFECT_DEPTH),
+        arrow: false,
+        start: ZERO,
+        source: null,
+        target: null,
+      };
+      this.effects.push(effect);
     }
+    effect.start = start;
+    effect.source = source;
+    effect.target = target;
+    effect.arrow = kind === 'arrow';
+    const image = effect.image;
+    return image
+      .setFrame(kind)
+      .setVisible(true)
+      .setFlipX(false)
+      .setRotation(0)
+      .setScale(1)
+      .setOrigin(effect.arrow ? 1 : 0.5, effect.arrow ? 0.5 : EFFECT_FOOT);
+  }
+
+  protected override animate() {
+    if (!this.state) return;
+    const fraction = this.reduced || this.state.tick >= this.log.endTick ? 1 : this.tick - this.state.tick;
+    if (fraction === this.drawnFraction && this.reduced === this.drawnReduced) return;
+    this.drawnFraction = fraction;
+    this.drawnReduced = this.reduced;
+    // Include the last position of a lost squad so hits and the casualty flash still have an anchor.
+    for (let i = 0; i < this.movingActors.length; i++) {
+      const actor = this.movingActors[i];
+      if (actor) this.positionActor(actor, fraction);
+    }
+    for (let i = 0; i < this.usedEffects; i++) {
+      const effect = this.effects[i];
+      if (!effect) continue;
+      const { image, source, start, target, arrow } = effect;
+      const x = source?.group.x ?? start[0];
+      const y = source?.group.y ?? start[1];
+      if (arrow && target) {
+        this.drawArrow(image, x, y - (source ? 17 : 0), target.group, fraction);
+      } else {
+        image.setPosition(x, y).setAlpha(this.reduced ? 1 : 1 - fraction * 0.38);
+      }
+    }
+  }
+
+  private positionActor({ group, from, to, fromDepth, toDepth }: Actor, fraction: number) {
+    group.setPosition(from[0] + (to[0] - from[0]) * fraction, from[1] + (to[1] - from[1]) * fraction);
+    const depth = fromDepth + (toDepth - fromDepth) * fraction;
+    if (group.visible && group.depth !== depth) group.setDepth(depth);
+  }
+
+  private drawArrow(image: Image, x: number, y: number, target: Point, fraction: number) {
+    const dx = target.x - x;
+    const dy = target.y - 12 - y;
+    const length = Math.hypot(dx, dy);
+    const flight = 0.22 + 0.78 * fraction;
+    image
+      .setPosition(x + dx * flight, y + dy * flight)
+      .setRotation(Math.atan2(dy, dx))
+      .setDisplaySize(Math.max(8, Math.min(this.reduced ? 128 : 56, length * flight)), 10)
+      .setAlpha(0.96);
   }
 }
 
 export interface ReplayGridHandle {
   zoomBy: (factor: number) => void;
+  setFrame: (state: ReplayState, tick: number) => void;
 }
 
 export function ReplayGrid({
   log,
   placed,
-  tick,
+  initialState,
   heat,
   handle,
 }: {
-  log: SiegeLog;
-  placed: Placed[];
-  tick: number;
-  heat?: HeatCell[] | null;
-  handle?: RefObject<ReplayGridHandle | null>;
+  log: ReplayLog;
+  placed: readonly Placed[];
+  initialState: ReplayState;
+  heat?: readonly HeatCell[] | null;
+  handle: RefObject<ReplayGridHandle | null>;
 }) {
-  const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<ReplayScene | null>(null);
-  const latest = useRef({ log, placed, tick, heat });
-  latest.current = { log, placed, tick, heat };
-
+  const scene = useRef<ReplayScene>(null);
+  const currentState = useRef(initialState);
+  const currentTick = useRef(initialState.tick);
+  const currentHeat = useRef(heat);
+  currentHeat.current = heat;
   useEffect(() => {
-    const el = host.current;
-    if (!el) return;
-    let game: Phaser.Game | null = null;
-    let observer: ResizeObserver | null = null;
-    let cancelled = false;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    const fonts = document.fonts?.load('bold 20px "Aref Ruqaa"').catch(() => undefined) ?? Promise.resolve();
-    void Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))]).then(() => {
-      if (cancelled) return;
-      const w = Math.max(1, el.clientWidth);
-      const h = Math.max(1, el.clientHeight);
-      const s = new ReplayScene(dpr, { w, h }, latest.current.log, latest.current.placed);
-      s.setTick(latest.current.tick);
-      s.setHeat(latest.current.heat ?? []);
-      scene.current = s;
-      game = new Phaser.Game({
-        type: Phaser.AUTO,
-        parent: el,
-        backgroundColor: '#22150b',
-        scene: s,
-        audio: { noAudio: true },
-        banner: false,
-        scale: {
-          mode: Phaser.Scale.NONE,
-          width: Math.round(w * dpr),
-          height: Math.round(h * dpr),
-          zoom: 1 / dpr,
-        },
-      });
-      observer = new ResizeObserver(() => {
-        if (s.ready && el.clientWidth > 0 && el.clientHeight > 0) s.resize(el.clientWidth, el.clientHeight);
-      });
-      observer.observe(el);
-    });
-    if (handle) handle.current = { zoomBy: (f) => scene.current?.zoomBy(f) };
-    return () => {
-      cancelled = true;
-      observer?.disconnect();
-      scene.current = null;
-      game?.destroy(true);
+    handle.current = {
+      zoomBy: (factor) => {
+        if (scene.current?.ready) scene.current.zoomBy(factor);
+      },
+      setFrame: (state, tick) => {
+        currentState.current = state;
+        currentTick.current = tick;
+        scene.current?.setFrame(state, tick);
+      },
     };
-    // The scene is built once per log; the player remounts this component for a new battle (key).
+    return () => {
+      handle.current = null;
+    };
   }, [handle]);
-
   useEffect(() => {
-    scene.current?.setTick(tick);
-  }, [tick]);
-
-  useEffect(() => {
-    scene.current?.setHeat(heat ?? []);
+    scene.current?.setHeat(heat ?? NO_HEAT);
   }, [heat]);
 
-  return <div ref={host} className="world-map" dir="ltr" />;
+  return (
+    <AtlasCanvas
+      label="ساحة المعركة"
+      sceneRef={scene}
+      makeScene={(host, dpr) => {
+        const replay = new ReplayScene(host, dpr, replayField(log.margin), log, placed);
+        replay.setFrame(currentState.current, currentTick.current);
+        replay.setHeat(currentHeat.current ?? NO_HEAT);
+        return replay;
+      }}
+    />
+  );
 }

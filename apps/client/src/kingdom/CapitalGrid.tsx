@@ -13,7 +13,7 @@ import {
   paintScaffold,
   plotOutline,
 } from './capitalBuildings.ts';
-import { paintCapitalGround, paintPalm } from './capitalGround.ts';
+import { CAPITAL_PALMS, paintCapitalGround, paintPalm } from './capitalGround.ts';
 import {
   CAPITAL_HEIGHT,
   CAPITAL_ORIGIN,
@@ -83,13 +83,6 @@ const ABOVE_TOWN = 750;
 const FRAME_SCALE = 1.3;
 const GUARD_COLOUR = p.rust;
 const MAX_GUARDS = 10;
-const PALMS: readonly IsoPoint[] = [
-  [3.35, 7.15],
-  [10.2, 6.3],
-  [17.65, 12.7],
-  [3.1, 11.4],
-  [9.3, 18.05],
-];
 const centre = (plot: CapitalPlot): IsoPoint => [plot.col + plot.size / 2, plot.row + plot.size / 2];
 const onGround = (col: number, row: number): IsoPoint => projectIso(col, row, 0, CAPITAL_ORIGIN);
 
@@ -199,7 +192,7 @@ class CapitalScene extends AtlasScene {
       c.translate(24, 46);
       paintPalm(c);
     });
-    for (const [col, row] of PALMS) {
+    for (const [col, row] of CAPITAL_PALMS) {
       const [x, y] = onGround(col, row);
       this.add
         .image(x, y, WORLD + 'palm')

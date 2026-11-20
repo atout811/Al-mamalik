@@ -18,7 +18,6 @@ import {
   type FortKind,
   type Cell,
   type FortPiece,
-  type SiegeLog,
   type ResourceId,
 } from '@mamalik/shared';
 import { api } from '../api.ts';
@@ -36,6 +35,7 @@ import { atlasChrome } from '../ui/sceneArt.ts';
 import { SceneTitle, SceneTools } from '../ui/SceneTools.tsx';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
+import type { ReplayLog } from '../replay/isoReplay.ts';
 import {
   defaultDefence,
   PRACTICE_ATTACKS,
@@ -71,7 +71,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
   const [garrisonOpen, setGarrisonOpen] = useState(false);
-  const [replay, setReplay] = useState<{ log: SiegeLog; before?: SiegeLog; title: string } | null>(null);
+  const [replay, setReplay] = useState<{ log: ReplayLog; before?: ReplayLog; title: string } | null>(null);
   const [attack, setAttack] = useState<Attack>(SAMPLE_ATTACK);
   const [fixFocus, setFixFocus] = useState<Cell | null>(null);
   const [tool, setTool] = useState<Tool>('wall_wood');
@@ -204,7 +204,7 @@ export function CapitalScreen({ state }: { state: KingdomState }) {
     const was = defenceWith(current);
     const now = defenceWith(rematch ? [...draft.values()] : current);
     if (!was || !now) return;
-    const log = runAttack(a, now, seed).log;
+    const log: ReplayLog = { ...runAttack(a, now, seed).log, fieldPieces: now.pieces };
     setReplay(
       rematch
         ? { log, before: runAttack(a, was, seed).log, title: `نفس الهجوم على التعديل — ${a.nameAr}` }

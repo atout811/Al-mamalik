@@ -1,5 +1,14 @@
 /** Pure replay maths: the state of a sim v2 battle at tick t, rebuilt from the stored event log. Never decides anything. */
-import type { FortKind, Phase, Side, SiegeEvent, SiegeLog, SquadRole, UnitId } from '@mamalik/shared';
+import {
+  SIEGE,
+  type FortKind,
+  type Phase,
+  type Side,
+  type SiegeEvent,
+  type SiegeLog,
+  type SquadRole,
+  type UnitId,
+} from '@mamalik/shared';
 
 export interface SquadState {
   id: string;
@@ -15,6 +24,7 @@ export interface SquadState {
   /** Cell one move ago, for smooth drawing between ticks. */
   fromCol: number;
   fromRow: number;
+  movedAt: number;
 }
 
 export interface PieceState {
@@ -24,6 +34,7 @@ export interface PieceState {
   maxHp: number;
   hp: number;
   destroyed: boolean;
+  openUntil: number;
 }
 
 export interface ReplayState {
@@ -56,12 +67,13 @@ export function replayAt(log: SiegeLog, tick: number): ReplayState {
       row: s.row,
       fromCol: s.col,
       fromRow: s.row,
+      movedAt: -1,
     });
   }
   const pieces = new Map<string, PieceState>(
     log.structures.map((p) => [
       `${p.col},${p.row}`,
-      { kind: p.kind, col: p.col, row: p.row, maxHp: p.maxHp, hp: p.maxHp, destroyed: false },
+      { kind: p.kind, col: p.col, row: p.row, maxHp: p.maxHp, hp: p.maxHp, destroyed: false, openUntil: -1 },
     ]),
   );
   let phase: Phase = 'approach';
@@ -90,6 +102,7 @@ export function replayAt(log: SiegeLog, tick: number): ReplayState {
           s.fromRow = s.row;
           s.col = e.col;
           s.row = e.row;
+          s.movedAt = e.t;
         }
         break;
       }
@@ -108,6 +121,11 @@ export function replayAt(log: SiegeLog, tick: number): ReplayState {
       case 'breach': {
         const p = pieces.get(`${e.col},${e.row}`);
         if (p) Object.assign(p, { hp: 0, destroyed: true });
+        break;
+      }
+      case 'gate_open': {
+        const p = pieces.get(`${e.col},${e.row}`);
+        if (p) p.openUntil = e.t + SIEGE.gateOpenTicks;
         break;
       }
       case 'squad_lost': {
