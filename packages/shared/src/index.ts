@@ -21,3 +21,5 @@ export * from './fortify/layouts.ts';
 export * from './garrison/garrison.ts';
 export * from './siege/index.ts';
 export * from './season/score.ts';
+export * from './garrison/drag.ts';
+export * from './siege/plan.ts';

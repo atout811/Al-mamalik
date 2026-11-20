@@ -1754,3 +1754,111 @@ details[open] > summary {
   list-style: none;
   padding: 0;
 }
+
+/* ---- M3 step 3: drag to defend + draw the attack ---- */
+.defence-board {
+  display: grid;
+  gap: 6px;
+}
+.chunk-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.defence-zone {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px dashed var(--atlas-gold);
+  border-radius: 10px;
+  background: rgb(0 0 0 / 25%);
+  min-block-size: 56px;
+}
+.defence-zone.over,
+.defence-zone.pickable {
+  border-style: solid;
+  background: rgb(214 171 79 / 16%);
+}
+.zone-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.zone-full {
+  color: #ff9a86;
+  font-weight: 700;
+}
+.zone-meter {
+  block-size: 5px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 12%);
+  overflow: hidden;
+}
+.zone-meter i {
+  display: block;
+  block-size: 100%;
+  background: var(--atlas-gold);
+}
+.zone-squads {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.squad {
+  min-block-size: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--atlas-gold);
+  border-radius: 8px;
+  background: var(--atlas-night);
+  color: var(--atlas-cream);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.squad.picked {
+  outline: 2px solid var(--atlas-sun);
+}
+.squad.lifted {
+  opacity: 0.4;
+}
+.squad.ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  transform: translate(-50%, -120%);
+  background: var(--atlas-gold);
+  color: var(--atlas-ink);
+  display: grid;
+  place-items: center;
+}
+
+.attack-plan {
+  display: grid;
+  gap: 6px;
+}
+.plan-map {
+  inline-size: 100%;
+  max-inline-size: 220px;
+  margin-inline: auto;
+  touch-action: manipulation;
+}
+.plan-map .side-arrow {
+  cursor: pointer;
+  fill: rgb(255 255 255 / 25%);
+}
+.plan-map .side-arrow.on {
+  fill: var(--atlas-sun);
+}
+.wave-list {
+  display: grid;
+  gap: 4px;
+}
+.wave-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.preview-note {
+  color: var(--atlas-sun);
+}

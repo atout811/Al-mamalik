@@ -1,4 +1,5 @@
 import type {
+  AttackPlanV2,
   BattleLog,
   SiegeLog,
   ApiErrorCode,
@@ -11,6 +12,7 @@ import type {
   UnitCounts,
   TerrainId,
   ScoreRow,
+  ScoutSnapshot,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -222,8 +224,21 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/training`, { unit, count }),
   cancelTraining: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
-  march: (kingdomId: string, fromRegionId: string, targetRegionId: string, units: Record<string, number>) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, { fromRegionId, targetRegionId, units }),
+  scout: (kingdomId: string, regionId: string) =>
+    request<{ scout: ScoutSnapshot | null }>('GET', `/kingdoms/${kingdomId}/scout/${regionId}`),
+  march: (
+    kingdomId: string,
+    fromRegionId: string,
+    targetRegionId: string,
+    units: Record<string, number>,
+    plan?: AttackPlanV2,
+  ) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, {
+      fromRegionId,
+      targetRegionId,
+      units,
+      ...(plan ? { plan } : {}),
+    }),
 };
 
 export const api: typeof realApi = DEMO ? (demoApi as unknown as typeof realApi) : realApi;

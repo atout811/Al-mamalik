@@ -41,6 +41,7 @@ describe('layoutCapital', () => {
 describe('capital art state', () => {
   it('shows construction, all building illustrations, damage and the garrison in the demo showcase', async () => {
     const { kingdom } = await demoApi.kingdom();
+    const before = kingdom.fort.pieces.length;
     const showcase = capitalPreview(kingdom);
     const plots = capitalPlots(showcase.buildings, showcase.capitalRegionId, showcase.queue);
     expect(plots).toHaveLength(BUILDING_IDS.length);
@@ -49,7 +50,7 @@ describe('capital art state', () => {
     expect(showcase.fort.order?.place).toHaveLength(1);
     expect(showcase.fort.pieces.some((fort) => fortHealth(fort.kind, fort.hp) < 1)).toBe(true);
     expect(showcase.garrison.wall.archer).toBeGreaterThan(0);
-    expect(kingdom.fort.pieces).toHaveLength(0);
+    expect(kingdom.fort.pieces).toHaveLength(before); // the showcase never changes the real kingdom
   });
 
   it('shows first construction in the reserved footprint and keeps a queued upgrade at its current level', () => {

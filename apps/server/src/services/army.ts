@@ -16,6 +16,7 @@ import {
   CAPITAL_SIEGE,
   isBuildingId,
   productionPerHour,
+  sanitizeAttackPlan,
   unitTotal,
   VASSALAGE,
   type BuildingId,
@@ -388,6 +389,7 @@ export interface MarchInput {
   readonly targetRegionId: string;
   readonly units: Record<string, number>;
   readonly mode?: 'assault' | 'siege';
+  readonly plan?: unknown;
   readonly now: UtcMillis;
 }
 
@@ -511,7 +513,11 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
        values ($1, 'army_arrive', $2::jsonb, $3, $4) returning id`,
       [
         kingdom.season_id,
-        JSON.stringify({ kingdomId: kingdom.id, armyId: army.id }),
+        JSON.stringify({
+          kingdomId: kingdom.id,
+          armyId: army.id,
+          ...(input.plan ? { plan: sanitizeAttackPlan(input.plan) } : {}),
+        }),
         iso(arrivesAt),
         `army_arrive:${army.id}`,
       ],
@@ -566,7 +572,12 @@ export async function armyArrive(
     if (army.mode === 'siege' && army.owner_kingdom_id) {
       if (await startSiege(tx, kingdom, { id: armyId, ...army }, firesAt)) return;
     }
-    await resolveBattle(tx, kingdom, { id: armyId, ...army }, firesAt);
+    await resolveBattle(
+      tx,
+      kingdom,
+      { id: armyId, ...army, plan: sanitizeAttackPlan(payload['plan']) },
+      firesAt,
+    );
     return;
   }
   const [siege] = await tx.query<{ id: string }>(

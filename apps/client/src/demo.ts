@@ -10,6 +10,7 @@ import {
   findRoute,
   generateMap,
   marchArrival,
+  snapshotFromLog,
   rankScores,
   planBuild,
   planFortEdit,
@@ -23,7 +24,7 @@ import {
   shortfall,
   validateGarrison,
 } from '@mamalik/shared';
-import { sampleBattle } from './replay/sample.ts';
+import { defaultDefence, sampleBattle } from './replay/sample.ts';
 import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
 
 export const DEMO: boolean =
@@ -175,7 +176,10 @@ function demoWorld() {
       { regionId: capital, type: 'farm', level: 1 },
       { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
     ],
-    fort: { pieces: [], order: null },
+    fort: {
+      pieces: defaultDefence().pieces.map((p) => ({ kind: p.kind, col: p.col, row: p.row, hp: 100 })),
+      order: null,
+    },
     queue: [
       {
         id: 'q1',
@@ -395,7 +399,21 @@ export const demoApi = {
   train: reply,
   cancelTraining: reply,
   /** Demo: splits the units off a stationed army and sends them along the shortest road. */
-  march: (_id: string, fromRegionId: string, targetRegionId: string, units: Record<string, number>) => {
+  /** Demo: only the first rival capital has been seen before; the others are "unknown layout". */
+  scout: (_id: string, regionId: string) => {
+    const first = w().map.regions.find((r) => r.isCapital && r.ownerKingdomId === 'k1');
+    return Promise.resolve({
+      scout:
+        first?.id === regionId ? snapshotFromLog(sampleBattle().log, regionId, Date.now() - 6 * HOUR) : null,
+    });
+  },
+  march: (
+    _id: string,
+    fromRegionId: string,
+    targetRegionId: string,
+    units: Record<string, number>,
+    _plan?: unknown,
+  ) => {
     const { kingdom, map } = w();
     const now = Date.now();
     const army = kingdom.armies.find((a) => a.status === 'stationed' && a.regionId === fromRegionId);

@@ -7,6 +7,7 @@ import {
   UNITS,
   type DefenceGarrison,
   type SimPiece,
+  type AttackPlanV2,
   type SiegeLog,
   type TerrainId,
   type UnitCounts,
@@ -30,6 +31,8 @@ export interface ArrivingArmy {
   readonly target_region_id: string;
   readonly target_name: string;
   readonly owner_kingdom_id: string | null;
+  /** The attacker's drawn plan (empty = lazy attack). */
+  readonly plan?: AttackPlanV2;
 }
 
 /** Sends survivors of a lost battle back to where they came from. Without a route they disband. */
@@ -236,7 +239,7 @@ export async function resolveBattle(
   const seed = `battle:${army.id}`;
   const { result, log } = simulateBattleV2(
     cleanUnits(army.units),
-    {},
+    army.plan ?? {},
     def.layout,
     def.garrison,
     { terrain: region.terrain },

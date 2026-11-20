@@ -41,12 +41,25 @@ export const TrainCommand = z.object({
 });
 export type TrainCommand = z.infer<typeof TrainCommand>;
 
+/** The drawn attack. The server cleans it with `sanitizeAttackPlan` before use. */
+export const AttackPlanSchema = z.object({
+  side: z.enum(['N', 'E', 'S', 'W']).optional(),
+  waves: z
+    .array(z.array(z.string().max(40)).max(12))
+    .max(6)
+    .optional(),
+  targetPriority: z.enum(['gate', 'weakest_wall', 'towers']).optional(),
+  retreatLossShare: z.number().min(0).max(1).optional(),
+});
+
 export const MarchCommand = z.object({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
   units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
   /** `siege` surrounds a foreign region and starves it out; default is a direct assault. */
   mode: z.enum(['assault', 'siege']).default('assault'),
+  /** Attack plan for a fight at the target (side, waves, priority, retreat). Optional. */
+  plan: AttackPlanSchema.optional(),
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
 

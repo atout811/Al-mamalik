@@ -470,3 +470,14 @@ by terrain and slowest unit; only milestone-1 units.
 - Enemy marches are not drawn (only the "incoming" warning with target and time); only my own marches walk the road.
 - Scouting button is shown disabled (spies come later).
 - Production glyphs and garrison banners are Phaser text; kept the existing painted style for ground, forts and tents.
+- **Engine for everything** (user, 21 Nov): the whole interface is Phaser in-game UI, not HTML panels or forms.
+  DOM only for native inputs (email, clipboard, push permission), styled as part of the scene. `CLAUDE.md` updated;
+  step 7 added to `docs/m3-plan.md` to move what is still React (incl. step 2's region card and score bar).
+
+## 2026-11-21 — Milestone 3, step 3 (drag to defend, draw the attack, preview)
+
+- **Plan travels in the march command.** `MarchCommand.plan` (side, waves, targetPriority, retreatLossShare) is cleaned with `sanitizeAttackPlan` (shared) and stored in the `army_arrive` event payload (no migration); `resolveBattle` passes it to sim v2. The client builds the plan with `buildAttackPlan(draftFromPlanner(..))`, the server runs the same sanitizer, so a drawn plan equals the served plan (test in `siege/plan.test.ts`, plus an API test in `siege.test.ts`).
+- **Scout = last-seen from the player's own latest fight there** (`GET /kingdoms/:id/scout/:regionId`, `snapshotFromLog`). Spies are not built yet, so a fight is the only way to see a capital. Traps (spikes, oil) and the defence rule are never in the snapshot; defenders are the count at that time. No fight yet → "unknown layout": only the side arrow is offered, no preview. ⚠ Snapshot is never refreshed by scouting; it goes stale until the next fight.
+- **Preview** (`previewAttack`) runs sim v2 in the client on the snapshot, all defenders in the reserve, default rule, fixed seed per target. Always labelled an estimate. It reuses `ReplayPlayer` (role attacker).
+- **Drag to defend** is an HTML pointer-event board (wall / gate / reserve zones, squads as tokens, capacity meter, rule chips) replacing the garrison form, not drawn inside the Phaser iso scene: it needs reliable drag and text on mobile and the iso scene has no free space for squads. Long-press 380 ms lifts a squad on touch (mouse lifts at once); a short tap picks it and a tap on a zone drops it; a move size chip (5 / 10 / whole squad) sets how many move; drops clip to capacity. State logic is pure (`garrison/drag.ts`) and ends in the existing garrison command + `validateGarrison`.
+- **Attack drawing** is an SVG mini grid (N top, E right) with side arrows, a wave picker (tap a unit to cycle its wave 1–3; all in wave 1 = no waves), target priority and retreat share (0/25/50/75 %).

@@ -304,3 +304,47 @@ describe('siege by starvation', () => {
     expect(after.battles[0]?.log).toMatchObject({ version: 2 });
   });
 });
+
+describe('drawn attack plan and scouting', () => {
+  it('the plan sent with the march is the plan the battle uses; the next plan sees the last-seen layout', async () => {
+    const b = await get(bId, B_USER);
+    const a = await get(aId, A_USER);
+    expect(
+      (
+        await app.inject({
+          method: 'GET',
+          url: `/kingdoms/${aId}/scout/${b.capitalRegionId}`,
+          headers: as(A_USER),
+        })
+      ).json().scout,
+    ).toBeNull();
+    const units = { spearman: 45, archer: 10 };
+    await setUnits(aId, a.capitalRegionId, units);
+    const res = await post(aId, A_USER, '/marches', {
+      fromRegionId: a.capitalRegionId,
+      targetRegionId: b.capitalRegionId,
+      units,
+      plan: { side: 'W', targetPriority: 'towers', waves: [['archer'], ['spearman', 'bogus']] },
+    });
+    expect(res.statusCode).toBe(201);
+    const arrives = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching')?.arrivesAt ?? 0;
+    clock = arrives + SECOND;
+    await get(aId, A_USER); // process the arrival
+    const bv = await get(bId, B_USER);
+    expect(bv.battles[0]?.log).toMatchObject({ version: 2, side: 'W' });
+    const scout = (
+      await app.inject({
+        method: 'GET',
+        url: `/kingdoms/${aId}/scout/${b.capitalRegionId}`,
+        headers: as(A_USER),
+      })
+    ).json().scout;
+    expect(scout.pieces.every((p: { kind: string }) => p.kind !== 'spikes' && p.kind !== 'oil')).toBe(true);
+    const other = await app.inject({
+      method: 'GET',
+      url: `/kingdoms/${aId}/scout/${b.capitalRegionId}`,
+      headers: as(B_USER),
+    });
+    expect(other.statusCode).toBe(404);
+  });
+});

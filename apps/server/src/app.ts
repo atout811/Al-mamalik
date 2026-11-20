@@ -26,6 +26,7 @@ import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { getSeasonMap } from './services/map.ts';
+import { getScout } from './services/scout.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
@@ -162,6 +163,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { map, serverNow: now() };
   });
 
+  app.get('/kingdoms/:kingdomId/scout/:regionId', async (req) => {
+    const user = await requireUser(req);
+    const scout = await getScout(deps.db, user.id, param(req, 'kingdomId'), param(req, 'regionId'));
+    return { scout, serverNow: now() };
+  });
+
   app.get('/seasons/:seasonId/journals', async (req) => {
     const user = await requireUser(req);
     const journals = await listJournals(deps.db, user.id, param(req, 'seasonId'));
@@ -290,6 +297,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       targetRegionId: body.targetRegionId,
       units: body.units,
       mode: body.mode,
+      plan: body.plan,
       now: now(),
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);

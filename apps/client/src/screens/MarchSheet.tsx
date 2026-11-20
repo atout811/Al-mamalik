@@ -1,9 +1,19 @@
-import { useMemo, useState } from 'react';
-import { isUnitId, unitTotal, UNITS } from '@mamalik/shared';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  buildAttackPlan,
+  isUnitId,
+  previewAttack,
+  unitTotal,
+  UNITS,
+  type ScoutSnapshot,
+  type SiegeLog,
+} from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
 import { formatDuration, formatGameTime } from '../format.ts';
 import { routePreview } from '../map/mapLive.ts';
+import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import type { KingdomState } from '../useKingdom.ts';
+import { AttackPlanner, draftFromPlanner, initialPlanner, type PlannerState } from './AttackPlanner.tsx';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
 
@@ -41,6 +51,25 @@ export function MarchSheet({
   const targetRegion = map.regions.find((r) => r.id === target);
   const nameOf = (id: string) => map.regions.find((r) => r.id === id)?.name ?? '؟';
   const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== map.myKingdomId;
+  const enemyCapital = !!enemy && !!targetRegion?.isCapital;
+  const kingdomId = kingdom?.id;
+  const [planner, setPlanner] = useState<PlannerState>(initialPlanner);
+  const [scout, setScout] = useState<ScoutSnapshot | null | undefined>(undefined);
+  const [preview, setPreview] = useState<SiegeLog | null>(null);
+  useEffect(() => {
+    setScout(undefined);
+    if (!enemyCapital || !kingdomId) return;
+    let live = true;
+    api
+      .scout(kingdomId, target)
+      .then((r) => live && setScout(r.scout))
+      .catch(() => live && setScout(null));
+    return () => {
+      live = false;
+    };
+  }, [enemyCapital, target, kingdomId]);
+  /** The plan the sheet shows is exactly what `march` sends. */
+  const plan = enemyCapital ? buildAttackPlan(draftFromPlanner(planner, !!scout), chosen) : undefined;
   const bandits = !targetRegion?.ownerKingdomId && (targetRegion?.banditTroops ?? 0) > 0;
 
   return (
@@ -112,13 +141,39 @@ export function MarchSheet({
           </ul>
         </div>
       )}
+      {enemyCapital && scout !== undefined && (
+        <AttackPlanner snapshot={scout} army={chosen} value={planner} onChange={setPlanner} />
+      )}
+      {enemyCapital && scout && (
+        <>
+          <button
+            className="btn small secondary"
+            disabled={unitTotal(chosen) === 0}
+            onClick={() => plan && setPreview(previewAttack(scout, chosen, plan, `preview:${target}`).log)}
+          >
+            معاينة الهجوم
+          </button>
+          <small className="preview-note">تقدير بس: الفخاخ مش باينة، وممكن فيه جنود ما شفناهم.</small>
+        </>
+      )}
+      {preview && (
+        <ReplayPlayer
+          log={preview}
+          placed={[]}
+          role="attacker"
+          title="معاينة (تقدير)"
+          onClose={() => setPreview(null)}
+        />
+      )}
       {enemy && <small className="error">هتحارب صاحب الأرض عند الوصول، وهيجيله إنذار.</small>}
       {bandits && <small className="muted">قطاع طرق: هتحارب الحامية.</small>}
       {actionError && <p className="error">{actionError}</p>}
       <button
         className="btn"
         disabled={busy || !route || unitTotal(chosen) === 0}
-        onClick={() => void run(() => api.march(kingdom?.id ?? '', source, target, chosen)).then(onClose)}
+        onClick={() =>
+          void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan)).then(onClose)
+        }
       >
         يلا
       </button>
