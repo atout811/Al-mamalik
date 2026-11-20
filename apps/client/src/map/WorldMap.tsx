@@ -21,7 +21,10 @@ class MapScene extends Phaser.Scene {
     super('map');
   }
 
+  ready = false;
+
   create() {
+    this.ready = true;
     this.draw();
   }
 
@@ -110,7 +113,7 @@ export function WorldMap({ map, selectedId, onSelect }: Props) {
 
   useEffect(() => {
     // The scene may not have started yet on the first render; it draws itself in create().
-    if (scene.current?.scene.isActive()) scene.current.update_(map, selectedId);
+    if (scene.current?.ready) scene.current.update_(map, selectedId);
   }, [map, selectedId]);
 
   return <div ref={host} className="world-map" dir="ltr" />;
