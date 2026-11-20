@@ -1,7 +1,7 @@
 # Demo — Milestone 2, step 5 (replay player)
 
 ```powershell
-pnpm dev:client   # or the `client` entry in .claude/launch.json
+pnpm --filter @mamalik/client dev
 ```
 
 1. Open `http://localhost:5173/?demo` (a real login works too), tab **العاصمة**.
