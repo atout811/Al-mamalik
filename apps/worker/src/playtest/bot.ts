@@ -38,6 +38,7 @@ import type { Notifications } from './routes.ts';
 const commands = {
   status: 'See clock, economy, queues, military, regions, score and unread alerts',
   map: 'See regions, roads, defenders and supply connections',
+  'wait <gameHours>': 'Wait until this many game hours have passed (max 10 real minutes), then return',
   'scout <region>': 'See the last known enemy defenses in a region',
   'build <building> [plot]': 'Build in the capital or an owned region (plot = region ID)',
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
@@ -434,6 +435,19 @@ async function main() {
         );
   const act = (path: string, method: string, body?: unknown) =>
     request<Reply>(`${base}${path}`, method, body);
+  if (command === 'wait') {
+    const hours = Number(arg(0, 'game hours'));
+    if (!(hours > 0)) throw new Error('game hours must be a positive number');
+    const start = (await request<ClockView>('/dev/clock')).gameNow;
+    const target = start + hours * 3_600_000;
+    const deadline = Date.now() + 10 * 60_000;
+    let now = start;
+    while (now < target && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      now = (await request<ClockView>('/dev/clock')).gameNow;
+    }
+    return console.log(`Waited ${((now - start) / 3_600_000).toFixed(1)} game hours.`);
+  }
   switch (command) {
     case 'status': {
       const [map, clock, notes] = await Promise.all([

@@ -1,0 +1,24 @@
+Season 329a198b-a79a-43a6-8d0b-5029a4fb9412 | 12 Dec, 01:38 Cairo | 360× | truce yes | day 21/21 (ended) | ends 11 Dec, 22:00
+#1 bot1 295pts | 7 regions: مرج السراب, جبل السوسن, سهل العنبر, غابة الغزلان, مرج الندى, مرعى السوسن, واحة الزيتون | armies: 30+49
+  food 2500 | wood 2500 | stone 1735 | iron 1921.4 | gold 1222.2 | horses 0
+#2 bot3 195pts | 5 regions: مرج الأبراج, أحراش الرماح, غابة النسور, مرج السواقي, وادي الزيتون | armies: 45+10+5+5
+  food 1800 | wood 1500 | stone 1500 | iron 1500 | gold 1177.5 | horses 0
+#3 bot5 190pts | 5 regions: سهل القمر, جبل الزيتون, سهل الأرز, غابة الأبراج, وادي الخزامى | armies: 60+13+26
+  food 1800 | wood 2000 | stone 2000 | iron 2000 | gold 628.1 | horses 0
+#4 bot2 180pts | 4 regions: مرج الصقر, أحراش الخزامى, جبل السواقي, سهل الياسمين | armies: 16+22+8+24
+  food 131.3 | wood 1500 | stone 1500 | iron 1500 | gold 0 | horses 0
+#5 bot4 170pts | 4 regions: مرج الزيتون, أحراش الزيتون, سهل الريح, غابة اللؤلؤ | armies: 34+47
+  food 224.2 | wood 1500 | stone 593.2 | iron 1500 | gold 0 | horses 0
+Battles 18 (last 10)
+  5 Dec, 12:23 bot3 vs bot1 at جبل السوسن: defender_won
+  4 Dec, 11:44 bot1 vs bot3 at جبل السوسن: attacker_won
+  2 Dec, 14:50 bot3 vs bot1 at جبل السوسن: attacker_won
+  30 Nov, 13:22 bot1 vs bandits at واحة الزيتون: attacker_won
+  27 Nov, 16:34 bot3 vs bot2 at أحراش الرماح: attacker_won
+  27 Nov, 13:22 bot1 vs bandits at مرعى السوسن: attacker_won
+  26 Nov, 14:50 bot1 vs bandits at جبل السوسن: attacker_won
+  26 Nov, 10:04 bot4 vs bandits at غابة اللؤلؤ: attacker_won
+  25 Nov, 17:17 bot1 vs bandits at سهل العنبر: attacker_won
+  25 Nov, 13:40 bot5 vs bot1 at جبل الزيتون: attacker_won
+Events queued / failed
+  none
