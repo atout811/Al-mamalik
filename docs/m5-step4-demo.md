@@ -1,6 +1,6 @@
 # M5 step 4: popularity (taxes, rations, festivals)
 
-Branch `claude/m5-step4-popularity-401947`. Migration (**not applied**): `supabase/migrations/20261121190000_popularity.sql`
+Branch `claude/m5-step4-popularity-401947`. Migration (applied by hand in the SQL editor): `supabase/migrations/20261121190000_popularity.sql`
 (adds `kingdoms.tax_level, ration_level, settings_at, festival_kind, festival_until, popularity, popularity_updated_at`; makes `population` fractional).
 
 ## The rules (`packages/shared`, config in `config/popularity.ts`)
