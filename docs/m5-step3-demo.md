@@ -1,7 +1,7 @@
 # M5 step 3: Stronghold capital, part 1 (deposits and placement)
 
-Branch `claude/m5-step3-capital-1a07bf`. Migration to apply: `supabase/migrations/20261121120000_capital_deposits.sql`
-(adds `buildings.col/row/outside_walls` and `build_queue.col/row`; not applied by this session).
+Branch `claude/m5-step3-capital-1a07bf`. Migration (applied): `supabase/migrations/20261121172435_capital_deposits.sql`
+(adds `buildings.col/row/outside_walls` and `build_queue.col/row`).
 
 ## What changed
 
