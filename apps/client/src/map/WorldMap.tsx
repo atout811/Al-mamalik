@@ -1,11 +1,24 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import { formatDuration } from '../format.ts';
-import { guard } from '../kingdom/fortArt.ts';
-import { line, polygon } from '../kingdom/capitalArt.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
-import { clamp01, ellipse, fill, hex, paintTexture, pigment as p, textOnMap } from '../ui/sceneArt.ts';
+import { clamp01, pigment as p, textOnMap, hex } from '../ui/sceneArt.ts';
+import {
+  FACTION_HEX,
+  T_FOAM,
+  T_SHADOW,
+  T_WATER,
+  buildingTexture,
+  fxKey,
+  loadTsAssets,
+  registerTsAnimations,
+  tilesetTexture,
+  unitAnim,
+  unitTexture,
+  type Faction,
+  type TsBuilding,
+} from '../ui/tsAssets.ts';
 import {
   buildGeometry,
   inset,
@@ -15,19 +28,36 @@ import {
   type March,
   type Point,
 } from './mapStyle.ts';
-import { atlasBackdrop, herald, paintWorld, WORLD } from './worldArt.ts';
+import {
+  CELL,
+  WORLD,
+  buildGrid,
+  factionMap,
+  cloudsFor,
+  decorFor,
+  groundTile,
+  isShore,
+  roadSegments,
+} from './worldGround.ts';
 import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
 import { isRareRegion, type ResourceId } from '@mamalik/shared';
 
-const RESOURCE_GLYPH: Record<ResourceId, string> = {
-  food: '🌾',
-  wood: '🪵',
-  stone: '🪨',
-  iron: '⚙',
-  gold: '🪙',
-  horses: '🐎',
-};
 const GREEN = 0x4f8a3c;
+const WATER_BG = 0x4a9aa0;
+/** Sprites are drawn from the pack's 64 px grid at half size so one tile is a 32-unit cell. */
+const S = 0.5;
+const depthAt = (y: number) => 100 + y;
+const TOP = 2000;
+
+/** Pack sprite that stands for what a region produces. */
+const PRODUCES: Record<ResourceId, { key: string; scale: number }> = {
+  food: { key: 'ts:meat', scale: 0.62 },
+  wood: { key: 'ts:woodpile', scale: 0.62 },
+  stone: { key: 'ts:rock:3', scale: 0.62 },
+  iron: { key: 'ts:tool:3', scale: 0.62 },
+  gold: { key: 'ts:gold', scale: 0.42 },
+  horses: { key: 'ts:sheep:idle', scale: 0.4 },
+};
 
 /** What the screen gives the map: the live layer and the drag-to-march hooks. */
 export interface MapOps {
@@ -55,11 +85,17 @@ interface Column {
   march: March;
   segments: { from: Point; to: Point; end: number; length: number }[];
   total: number;
-  icon: Phaser.GameObjects.Image;
+  walkers: Phaser.GameObjects.Sprite[];
   eta: Phaser.GameObjects.Text;
   path: Phaser.GameObjects.Graphics;
   nextLabel: number;
 }
+
+const WALKER_OFFSETS: readonly Point[] = [
+  [0, 0],
+  [-11, 6],
+  [11, 7],
+];
 
 class MapScene extends AtlasScene {
   private atlas: AtlasMap;
@@ -68,17 +104,13 @@ class MapScene extends AtlasScene {
   private labels: Label[] = [];
   private columns: Column[] = [];
   private objects: Phaser.GameObjects.GameObject[] = [];
-  private smallMarkers: Phaser.GameObjects.Image[] = [];
-  private landmarkMarkers: { marker: Phaser.GameObjects.Image; scale: number }[] = [];
-  private painting: Phaser.GameObjects.Image | undefined;
+  private clouds: { sprite: Phaser.GameObjects.Image; x: number; y: number; phase: number }[] = [];
   private selected: string | null = null;
   private lastZoom = 0;
-  private tides!: Phaser.GameObjects.Image;
+  private intro = true;
+  private factions = new Map<string, Faction>();
   private liveObjects: Phaser.GameObjects.GameObject[] = [];
   private liveText: { text: Phaser.GameObjects.Text; size: number }[] = [];
-  private liveImages: { image: Phaser.GameObjects.Image; scale: number }[] = [];
-  private glows: Phaser.GameObjects.Ellipse[] = [];
-  private fires: Phaser.GameObjects.Arc[] = [];
   private warnings: Phaser.GameObjects.Text[] = [];
   private dragLayer!: Phaser.GameObjects.Graphics;
   private dragLabel!: Phaser.GameObjects.Text;
@@ -101,114 +133,25 @@ class MapScene extends AtlasScene {
   }
 
   preload() {
-    for (const id of ['castle', 'citadel', 'tent'] as const) {
-      this.load.svg(id, `/assets/map/${id}.svg`, { width: 160, height: 160 });
-    }
+    loadTsAssets(this, {
+      groups: ['buildings', 'units', 'terrain', 'fx'],
+      units: ['warrior'],
+      tilesets: [1],
+    });
   }
 
   protected paint() {
-    const width = 1790;
-    paintTexture(this, 'atlas-paper', width, width, (ctx) => atlasBackdrop(ctx, width));
-    this.add.image(WORLD / 2, WORLD / 2, 'atlas-paper').setDisplaySize(width, width);
-    paintTexture(this, 'atlas-tides', WORLD, WORLD, (ctx) => {
-      const c = WORLD / 2;
-      ctx.translate(c, c);
-      for (let i = 0; i < 21; i++) {
-        const a = (i * Math.PI * 2) / 21;
-        ctx.save();
-        ctx.rotate(a);
-        const r = 462 + (i % 3) * 4;
-        line(ctx, p.foam, 1.6, [
-          [-12, r],
-          [-5, r - 2],
-          [7, r - 2],
-          [16, r],
-        ]);
-        ctx.restore();
-      }
-    });
-    this.tides = this.add.image(WORLD / 2, WORLD / 2, 'atlas-tides').setDepth(1.1);
-    this.select = this.add.graphics().setDepth(2);
-    this.dragLayer = this.add.graphics().setDepth(8);
-    this.dragLabel = textOnMap(this, 0, 0, '', 16).setDepth(9).setVisible(false);
-    const markers = paintTexture(
-      this,
-      'atlas-markers',
-      320,
-      64,
-      (ctx) => {
-        ellipse(ctx, p.ink, 32, 31, 18, 18);
-        ellipse(ctx, p.parchment, 32, 31, 16, 16);
-        ellipse(ctx, p.gold, 32, 31, 12, 12);
-        ellipse(ctx, p.ink, 32, 31, 10, 10);
-        line(ctx, p.parchment, 2, [
-          [32, 24],
-          [32, 31],
-          [37, 34],
-        ]);
-        for (let i = 1; i < 3; i++) {
-          const x = i * 64 + 32;
-          polygon(
-            ctx,
-            p.cream,
-            [
-              [x, 9],
-              [x + 18, 30],
-              [x, 51],
-              [x - 18, 30],
-            ],
-            2.2,
-          );
-          polygon(ctx, p.rust, [
-            [x, 14],
-            [x + 13, 30],
-            [x, 46],
-            [x - 13, 30],
-          ]);
-          if (i === 1) {
-            for (const k of [-1, 1])
-              line(ctx, p.cream, 2.4, [
-                [x - k * 6, 38],
-                [x + k * 8, 22],
-              ]);
-          } else {
-            for (const k of [-1, 1]) fill(ctx, p.cream, x + k * 5 - 2, 23, 4, 3);
-            fill(ctx, p.cream, x - 8, 27, 16, 10);
-            fill(ctx, p.umber, x - 3, 31, 6, 6);
-          }
-        }
-        const x = 224;
-        ellipse(ctx, p.umber, x, 38, 25, 14);
-        ellipse(ctx, p.parchment, x, 36, 23, 12);
-        guard(ctx, x - 10, 34, p.tile);
-        guard(ctx, x + 6, 41, p.clay, true);
-        line(ctx, p.umber, 2, [
-          [x + 7, 38],
-          [x + 7, 10],
-        ]);
-        polygon(
-          ctx,
-          p.rust,
-          [
-            [x + 7, 11],
-            [x + 23, 13],
-            [x + 17, 18],
-            [x + 22, 23],
-            [x + 7, 21],
-          ],
-          1,
-        );
-        ellipse(ctx, p.cream, x + 12, 16, 2.3, 2.3);
-        ellipse(ctx, p.ash, 288, 36, 18, 10);
-        ellipse(ctx, p.cream, 282, 29, 13, 10);
-        ellipse(ctx, p.cream, 295, 31, 11, 8);
-        ellipse(ctx, p.cream, 290, 38, 16, 7);
-      },
-      2,
-    );
-    ['memory', 'contested', 'siege', 'march', 'fog'].forEach((name, i) =>
-      markers.add(name, 0, i * 128, 0, 128, 128),
-    );
+    registerTsAnimations(this);
+    this.cameras.main.setBackgroundColor(WATER_BG);
+    this.add
+      .tileSprite(WORLD / 2, WORLD / 2, WORLD * 2, WORLD * 2, T_WATER)
+      .setTileScale(S, S)
+      .setDepth(0);
+    this.select = this.add.graphics().setDepth(TOP);
+    this.dragLayer = this.add.graphics().setDepth(TOP + 100);
+    this.dragLabel = textOnMap(this, 0, 0, '', 16)
+      .setDepth(TOP + 200)
+      .setVisible(false);
     this.draw();
   }
 
@@ -240,65 +183,226 @@ class MapScene extends AtlasScene {
     this.onSelect(index === null ? null : (this.atlas.regions[index]?.id ?? null));
   }
 
+  /** A pack sprite placed on the map and registered for clean-up on the next redraw. */
+  private put(
+    list: Phaser.GameObjects.GameObject[],
+    key: string,
+    x: number,
+    y: number,
+    o: {
+      scale?: number;
+      oy?: number;
+      flip?: boolean;
+      play?: string | Phaser.Types.Animations.PlayAnimationConfig;
+      alpha?: number;
+      tint?: number;
+      depth?: number;
+      frame?: number;
+    } = {},
+  ) {
+    const sprite = this.add
+      .sprite(x, y, key, o.frame ?? 0)
+      .setOrigin(0.5, o.oy ?? 0.88)
+      .setScale((o.scale ?? 1) * S)
+      .setFlipX(o.flip ?? false)
+      .setDepth(o.depth ?? depthAt(y))
+      .setAlpha(o.alpha ?? 1);
+    if (o.tint !== undefined) sprite.setTint(o.tint);
+    const animKey = typeof o.play === 'string' ? o.play : o.play?.key;
+    if (o.play && typeof animKey === 'string' && this.anims.exists(animKey)) {
+      sprite.play(o.play);
+      if (!this.reduced && typeof o.play === 'string') sprite.anims.setProgress(Math.random());
+    }
+    list.push(sprite);
+    return sprite;
+  }
+
+  private building(
+    list: Phaser.GameObjects.GameObject[],
+    faction: Faction,
+    name: TsBuilding,
+    x: number,
+    y: number,
+    scale: number,
+    look: { alpha: number; tint?: number },
+  ) {
+    const opts = { alpha: look.alpha, ...(look.tint === undefined ? {} : { tint: look.tint }) };
+    this.put(list, T_SHADOW, x, y + 2, {
+      scale: scale * 1.1,
+      oy: 0.55,
+      alpha: 0.55 * look.alpha,
+      depth: depthAt(y) - 1,
+    });
+    return this.put(list, buildingTexture(faction, name), x, y, { scale, ...opts });
+  }
+
   private draw() {
-    this.painting?.destroy();
     for (const o of this.objects) o.destroy();
     this.objects = [];
     this.labels = [];
     this.columns = [];
-    this.smallMarkers = [];
-    this.landmarkMarkers = [];
-    if (this.textures.exists('atlas-world')) this.textures.remove('atlas-world');
-    if (this.textures.exists('atlas-heraldry')) this.textures.remove('atlas-heraldry');
-    paintTexture(this, 'atlas-world', WORLD, WORLD, (ctx) => paintWorld(ctx, this.atlas, this.geo), 1.65);
-    this.painting = this.add.image(0, 0, 'atlas-world').setOrigin(0).setDisplaySize(WORLD, WORLD).setDepth(1);
-    const owners = [...this.atlas.colours];
-    const crest = paintTexture(
-      this,
-      'atlas-heraldry',
-      48 * Math.max(1, owners.length),
-      48,
-      (ctx) => {
-        owners.forEach(([, colour], i) => herald(ctx, colour, 24 + i * 48, 27));
-      },
-      2,
-    );
-    owners.forEach(([id], i) => crest.add(id, 0, i * 96, 0, 96, 96));
+    this.clouds = [];
+    this.factions = factionMap(this.atlas);
+    const grid = buildGrid(this.atlas, this.geo, WORLD);
+    const roads = roadSegments(this.atlas, this.geo);
+    const list = this.objects;
 
-    const icon = (key: string, x: number, y: number, size: number, scale: number, frame?: string) => {
-      const marker = this.add.image(x, y, key, frame).setDisplaySize(size, size).setDepth(4);
-      this.landmarkMarkers.push({ marker, scale: (size / marker.width) * scale });
-      this.objects.push(marker);
-      return marker;
+    // --- ground: baked once at the pack's native 64 px per tile, shown at half size.
+    if (this.textures.exists('atlas-ground')) this.textures.remove('atlas-ground');
+    const side = grid.cols * 64;
+    const dt = this.textures.addDynamicTexture('atlas-ground', side, side);
+    const fogTint = (x: number, y: number) => {
+      const i = this.geo.regionAt(x, y);
+      const kind = i === null ? 'visible' : (this.atlas.regions[i]?.fog.kind ?? 'visible');
+      return kind === 'unseen' ? 0x8f9aa6 : kind === 'last-seen' ? 0xb9c1c9 : 0xffffff;
     };
-    const index = new Map<string, number>();
-    for (let i = 0; i < this.atlas.regions.length; i++) {
-      const r = this.atlas.regions[i];
+    if (dt) {
+      for (let r = 0; r < grid.rows; r++) {
+        for (let c = 0; c < grid.cols; c++) {
+          const tile = groundTile(grid, c, r);
+          if (!tile) continue;
+          dt.stamp(tilesetTexture(1), tile[1] * 9 + tile[0], c * 64, r * 64, {
+            originX: 0,
+            originY: 0,
+            tint: fogTint(c * CELL + CELL / 2, r * CELL + CELL / 2),
+          });
+        }
+      }
+      dt.render();
+      list.push(this.add.image(0, 0, 'atlas-ground').setOrigin(0).setScale(S).setDepth(2));
+    }
+    // Foam breathes along every shore.
+    for (let r = 0; r < grid.rows; r++) {
+      for (let c = 0; c < grid.cols; c++) {
+        if (!isShore(grid, c, r)) continue;
+        this.put(list, T_FOAM, c * CELL + CELL / 2, r * CELL + CELL / 2, {
+          oy: 0.5,
+          depth: 1,
+          play: T_FOAM,
+        });
+      }
+    }
+
+    // --- ownership tint, borders and roads (the only drawn art besides fog and routes)
+    const borders = this.add.graphics().setDepth(3);
+    list.push(borders);
+    this.atlas.regions.forEach((region, i) => {
+      const cell = this.geo.cells[i];
       const centre = this.geo.centres[i];
-      if (!r || !centre) continue;
-      index.set(r.id, i);
+      if (!cell || cell.length < 3 || !centre) return;
+      const pts = cell.map(([x, y]) => new Phaser.Math.Vector2(x, y));
+      borders.lineStyle(1.5, 0xffffff, region.fog.kind === 'unseen' ? 0 : 0.22).strokePoints(pts, true, true);
+      const owner = region.detail?.ownerKingdomId;
+      if (!owner || region.fog.kind === 'unseen') return;
+      const colour = FACTION_HEX[this.factions.get(owner) ?? 'blue'];
+      const rim = inset(cell, centre, 0.965).map(([x, y]) => new Phaser.Math.Vector2(x, y));
+      const faded = region.fog.kind === 'last-seen' ? 0.5 : 1;
+      borders.fillStyle(colour, 0.14 * faded).fillPoints(rim, true, true);
+      borders.lineStyle(7, 0x1e2a30, 0.45 * faded).strokePoints(rim, true, true);
+      borders.lineStyle(4, colour, faded).strokePoints(rim, true, true);
+      if (owner === this.atlas.myKingdomId) {
+        const inner = inset(cell, centre, 0.915).map(([x, y]) => new Phaser.Math.Vector2(x, y));
+        borders.lineStyle(2, p.sun, faded).strokePoints(inner, true, true);
+      }
+    });
+    const road = this.add.graphics().setDepth(4);
+    list.push(road);
+    for (const [a, b] of roads) {
+      road.lineStyle(9, 0x6b4a2c, 0.7).lineBetween(a[0], a[1], b[0], b[1]);
+      road.lineStyle(6, 0xcaa56c, 0.95).lineBetween(a[0], a[1], b[0], b[1]);
+      road.lineStyle(1.5, 0xe6c98f, 0.5).lineBetween(a[0], a[1], b[0], b[1]);
+    }
+
+    // --- what stands in each region
+    const index = new Map<string, number>();
+    this.atlas.regions.forEach((r, i) => index.set(r.id, i));
+    this.atlas.regions.forEach((r, i) => {
+      const centre = this.geo.centres[i];
+      const cell = this.geo.cells[i];
+      if (!centre || !cell) return;
       const [x, y] = centre;
       const d = r.detail;
       if (!d) {
-        icon('atlas-markers', x, y, 36, 1, 'fog').setAlpha(0.74);
-        continue;
+        for (const c of cloudsFor(r.id, cell, centre)) {
+          const sprite = this.add
+            .image(c.x, c.y, c.key)
+            .setScale(0.3)
+            .setAlpha(0.93)
+            .setDepth(TOP - 10 + c.y / 1000);
+          this.clouds.push({ sprite, x: c.x, y: c.y, phase: c.x * 0.013 });
+          list.push(sprite);
+        }
+        return;
       }
+      const old = r.fog.kind === 'last-seen';
+      const look = { alpha: old ? 0.8 : 1, ...(old ? { tint: 0xc4cbd2 } : {}) };
+      for (const dc of decorFor(r.id, d.terrain, cell, centre, grid, roads)) {
+        const frameless = dc.kind === 'rock' || dc.kind === 'goldstone' || dc.kind === 'stump';
+        this.put(list, dc.key, dc.x, dc.y, {
+          scale: dc.kind === 'tree' ? 0.78 : dc.kind === 'goldstone' ? 0.5 : dc.kind === 'rock' ? 1 : 0.7,
+          ...look,
+          ...(frameless ? {} : { play: dc.key }),
+          oy: dc.kind === 'tree' || dc.kind === 'stump' ? 0.85 : 0.7,
+        });
+      }
+      const owned = d.ownerKingdomId !== null;
+      const faction = owned ? (this.factions.get(d.ownerKingdomId ?? '') ?? 'blue') : 'black';
       const isCitadel = d.terrain === 'great_citadel';
+      if (d.isCapital || isCitadel) {
+        this.building(list, faction, 'castle', x, y + 18, isCitadel ? 0.72 : 0.55, look);
+      } else if (owned) {
+        this.building(list, faction, 'tower', x, y + 16, 0.55, look);
+        this.building(list, faction, 'house1', x - 30, y + 22, 0.42, look);
+      } else if (d.banditTroops > 0) {
+        // Bandit camp: a black hut, a fire and two guards.
+        this.building(list, 'black', 'house2', x + 8, y + 12, 0.45, look);
+        this.put(list, fxKey('fire2'), x - 14, y + 18, {
+          scale: 0.7,
+          oy: 0.8,
+          play: fxKey('fire2'),
+          ...look,
+        });
+        for (const [k, [dx, dy]] of (
+          [
+            [-30, 26],
+            [20, 30],
+          ] as const
+        ).entries()) {
+          this.put(list, unitTexture('black', 'warrior', 'idle'), x + dx, y + dy, {
+            scale: 0.55,
+            flip: k === 1,
+            play: unitAnim('black', 'warrior', 'idle'),
+            oy: 0.7,
+            ...look,
+          });
+        }
+      }
+      const resource = d.isCapital
+        ? null
+        : producedResource({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false });
+      if (resource) {
+        const icon = PRODUCES[resource];
+        this.put(list, icon.key, x + 30, y + 14, {
+          scale: icon.scale,
+          oy: 0.6,
+          ...look,
+          ...(resource === 'horses' ? { play: 'ts:sheep:idle' } : {}),
+        });
+      }
+      if (isRareRegion({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false }) && !d.isCapital) {
+        this.put(list, 'ts:goldglow', x, y + 4, {
+          scale: 0.9,
+          oy: 0.5,
+          alpha: 0.75,
+          play: 'ts:goldglow',
+          depth: depthAt(y) - 2,
+        });
+      }
       const important = d.isCapital || isCitadel;
-      if (important) {
-        icon(isCitadel ? 'citadel' : 'castle', x, y - 11, isCitadel ? 73 : 56, 1).setOrigin(0.5, 0.65);
-        if (d.ownerKingdomId) icon('atlas-heraldry', x + 23, y - 14, 50, 1, d.ownerKingdomId);
-      } else if (!d.ownerKingdomId && d.banditTroops > 0 && r.fog.kind === 'visible') {
-        this.smallMarkers.push(icon('tent', x, y - 1, 31, 1).setOrigin(0.5, 0.72));
-      }
-      if (r.fog.kind === 'last-seen') {
-        icon('atlas-markers', x - 14, y - 6, 36, 1, 'memory').setAlpha(0.74);
-      }
-      if (r.conflict) icon('atlas-markers', x - 24, y - 22, 43, 1, r.conflict).setDepth(6);
-      const labelY = y + (important ? 17 : 13);
+      const labelY = y + (important ? 34 : 38);
       const label = textOnMap(this, x, labelY, d.name, 18)
-        .setDepth(5)
-        .setAlpha(r.fog.kind === 'last-seen' ? 0.79 : 1);
+        .setDepth(TOP + 5)
+        .setAlpha(old ? 0.8 : 1);
       this.labels.push({
         id: r.id,
         text: label,
@@ -310,13 +414,16 @@ class MapScene extends AtlasScene {
         top: 0,
         bottom: 0,
       });
-      this.objects.push(label);
-    }
+      list.push(label);
+    });
     this.labels.sort((a, b) => b.priority - a.priority);
+
+    // --- marching columns: real soldiers walking the road
     for (const march of this.atlas.marches.slice(0, 12)) {
       const segments: Column['segments'] = [];
-      const path = this.add.graphics().setDepth(3);
-      this.objects.push(path);
+      const path = this.add.graphics().setDepth(4.2);
+      list.push(path);
+      const faction = this.factions.get(march.ownerKingdomId) ?? 'blue';
       let total = 0;
       for (let i = 1; i < march.path.length; i++) {
         const from = this.geo.centres[index.get(march.path[i - 1] ?? '') ?? -1];
@@ -326,16 +433,26 @@ class MapScene extends AtlasScene {
         if (length <= 0) continue;
         total += length;
         segments.push({ from, to, length, end: total });
-        path.lineStyle(5, p.umber, 0.82).lineBetween(from[0], from[1], to[0], to[1]);
-        path
-          .lineStyle(2.6, this.atlas.colours.get(march.ownerKingdomId) ?? p.sun, 1)
-          .lineBetween(from[0], from[1], to[0], to[1]);
+        path.lineStyle(5, 0x2a1d14, 0.55).lineBetween(from[0], from[1], to[0], to[1]);
+        path.lineStyle(2.6, FACTION_HEX[faction], 1).lineBetween(from[0], from[1], to[0], to[1]);
       }
       if (!segments.length) continue;
-      const marchIcon = this.add.image(0, 0, 'atlas-markers', 'march').setDepth(7);
-      const eta = textOnMap(this, 0, 0, '', 16).setDepth(7).setBackgroundColor(hex(p.ink)).setPadding(6, 1);
-      this.columns.push({ march, segments, total, icon: marchIcon, eta, path, nextLabel: 0 });
-      this.objects.push(marchIcon, eta);
+      const count = !march.troops ? 3 : march.troops < 15 ? 1 : march.troops < 50 ? 2 : 3;
+      const walkers = WALKER_OFFSETS.slice(0, count).map(() => {
+        const s = this.add
+          .sprite(0, 0, unitTexture(faction, 'warrior', 'run'))
+          .setOrigin(0.5, 0.7)
+          .setScale(S);
+        s.play(unitAnim(faction, 'warrior', 'run'));
+        list.push(s);
+        return s;
+      });
+      const eta = textOnMap(this, 0, 0, '', 16)
+        .setDepth(TOP + 7)
+        .setBackgroundColor(hex(p.ink))
+        .setPadding(6, 1);
+      this.columns.push({ march, segments, total, walkers, eta, path, nextLabel: 0 });
+      list.push(eta);
     }
     this.drawSelection();
     this.drawLive();
@@ -350,12 +467,6 @@ class MapScene extends AtlasScene {
   private updateLabels() {
     this.lastZoom = this.zoom;
     const showOrdinary = this.zoom > 0.67 && this.zoom > this.minZoom * 1.23;
-    for (const { marker, scale } of this.landmarkMarkers) {
-      marker.setScale(scale * Math.max(0.55, Math.min(1.15, 0.55 / this.zoom)));
-    }
-    for (const marker of this.smallMarkers) marker.setVisible(this.zoom >= 0.34);
-    const fit = Math.max(0.55, Math.min(1.15, 0.55 / this.zoom));
-    for (const { image, scale } of this.liveImages) image.setScale(scale * fit);
     for (const { text, size } of this.liveText) text.setScale(size / (18 * this.zoom));
     for (const label of this.labels) {
       const selected = label.id === this.selected;
@@ -394,36 +505,25 @@ class MapScene extends AtlasScene {
     this.hasIron = map;
   }
 
-  /** The layer that changes with game state: garrisons, forts, sieges, fights, supply lines, rare glow. */
+  /** The layer that changes with game state: garrisons, sieges, fights, supply lines, incoming warnings. */
   private drawLive() {
     for (const o of this.liveObjects) o.destroy();
     this.liveObjects = [];
     this.liveText = [];
-    this.liveImages = [];
-    this.glows = [];
-    this.fires = [];
     this.warnings = [];
     const { live } = this.ops();
     const mine = this.atlas.myKingdomId;
-    const keep = <T extends Phaser.GameObjects.GameObject>(o: T): T => {
-      this.liveObjects.push(o);
-      return o;
-    };
+    const list = this.liveObjects;
     const text = (x: number, y: number, value: string, size: number, depth: number, colour?: number) => {
-      const t = keep(textOnMap(this, x, y, value, 18, colour)).setDepth(depth);
+      const t = textOnMap(this, x, y, value, 18, colour).setDepth(depth);
+      list.push(t);
       this.liveText.push({ text: t, size });
       return t;
     };
-    const image = (key: string, x: number, y: number, size: number, depth: number) => {
-      const im = keep(this.add.image(x, y, key))
-        .setDisplaySize(size, size)
-        .setDepth(depth);
-      this.liveImages.push({ image: im, scale: im.scaleX });
-      return im;
-    };
 
     // Supply lines: green while a region is joined to the capital through my land, red when cut.
-    const lines = keep(this.add.graphics().setDepth(2.5));
+    const lines = this.add.graphics().setDepth(4.5);
+    list.push(lines);
     for (const { a, b } of this.atlas.edges) {
       const ia = this.regionIndex(a);
       const ib = this.regionIndex(b);
@@ -434,7 +534,7 @@ class MapScene extends AtlasScene {
       if (!ra || !rb || !ca || !cb) continue;
       if (ra.ownerKingdomId !== mine || rb.ownerKingdomId !== mine) continue;
       const ok = live.supplied.has(a) && live.supplied.has(b);
-      lines.lineStyle(7, p.ink, 0.5).lineBetween(ca[0], ca[1], cb[0], cb[1]);
+      lines.lineStyle(7, 0x1e2a30, 0.5).lineBetween(ca[0], ca[1], cb[0], cb[1]);
       lines.lineStyle(3.4, ok ? GREEN : p.rust, 1).lineBetween(ca[0], ca[1], cb[0], cb[1]);
     }
 
@@ -443,33 +543,71 @@ class MapScene extends AtlasScene {
       const d = region.detail;
       if (!centre || !d || region.fog.kind === 'unseen') return;
       const [x, y] = centre;
-      const ownedByMe = d.ownerKingdomId === mine;
-      const land = { terrain: d.terrain, hasIron: this.hasIron.get(region.id) ?? false };
-      if (isRareRegion(land) && !d.isCapital) {
-        this.glows.push(keep(this.add.ellipse(x, y + 2, 76, 52, p.sun, 0.35)).setDepth(3.4));
-      }
-      const resource = d.isCapital ? null : producedResource(land);
-      if (resource) text(x + 21, y - 18, RESOURCE_GLYPH[resource], 17, 5);
-      if (d.ownerKingdomId && !d.isCapital) image('castle', x, y - 4, 26, 4).setOrigin(0.5, 0.7);
-      if (ownedByMe) {
+      if (d.ownerKingdomId === mine) {
         const troops = live.garrison.get(region.id) ?? 0;
-        text(x, y + 26, `⚔ ${troops}`, 13, 6, troops > 0 ? p.cream : p.sun);
+        const guards = Math.min(3, Math.ceil(troops / 30));
+        const faction = this.factions.get(mine) ?? 'blue';
+        for (let k = 0; k < guards; k++) {
+          this.put(list, unitTexture(faction, 'warrior', 'idle'), x - 16 + k * 16, y + 40 + (k % 2) * 5, {
+            scale: 0.5,
+            oy: 0.7,
+            play: unitAnim(faction, 'warrior', 'idle'),
+          });
+        }
+        text(x, y + 56, `⚔ ${troops}`, 13, TOP + 6, troops > 0 ? p.cream : p.sun);
       }
-      if (live.sieged.has(region.id)) {
+      const defender = d.ownerKingdomId ? (this.factions.get(d.ownerKingdomId) ?? 'blue') : 'black';
+      if (live.sieged.has(region.id) || region.conflict === 'siege') {
+        // The pack has no tents: besiegers camp around the walls and the keep burns.
+        const attacker: Faction = defender === 'red' ? 'blue' : 'red';
         for (let k = 0; k < 4; k++) {
           const a = (k / 4) * Math.PI * 2 + 0.6;
-          const tx = x + Math.cos(a) * 30;
-          const ty = y + Math.sin(a) * 20;
-          image('tent', tx, ty, 24, 5).setOrigin(0.5, 0.72);
-          this.fires.push(keep(this.add.circle(tx + 9, ty + 4, 3.4, 0xff8a2a, 1)).setDepth(6));
+          const tx = x + Math.cos(a) * 54;
+          const ty = y + 12 + Math.sin(a) * 34;
+          this.put(list, fxKey('fire1'), tx + 9, ty + 4, { scale: 0.55, oy: 0.8, play: fxKey('fire1') });
+          this.put(list, unitTexture(attacker, 'warrior', 'idle'), tx - 6, ty, {
+            scale: 0.5,
+            oy: 0.7,
+            flip: Math.cos(a) > 0,
+            play: unitAnim(attacker, 'warrior', 'idle'),
+          });
         }
+        this.put(list, fxKey('fire3'), x + 6, y - 10, {
+          scale: 0.8,
+          oy: 0.8,
+          play: fxKey('fire3'),
+          depth: depthAt(y + 30),
+        });
       }
       const fight = live.battles.get(d.name);
-      if (fight) text(x - 24, y - 18, '⚔', 18, 7, fight === 'won' ? 0x9fd67a : 0xff8a7a);
+      if (region.conflict === 'contested' || fight) {
+        const tint = fight === 'won' ? 0xcfe8b0 : fight === 'lost' ? 0xf0b0a8 : 0xffffff;
+        const home: Faction = d.ownerKingdomId ? defender : 'blue';
+        this.put(list, unitTexture(home, 'warrior', 'attack'), x - 20, y + 30, {
+          scale: 0.55,
+          oy: 0.7,
+          play: { key: unitAnim(home, 'warrior', 'attack'), repeat: -1, repeatDelay: 250 },
+        });
+        this.put(list, unitTexture('black', 'warrior', 'attack'), x + 20, y + 30, {
+          scale: 0.55,
+          oy: 0.7,
+          flip: true,
+          play: { key: unitAnim('black', 'warrior', 'attack2'), repeat: -1, repeatDelay: 450 },
+        });
+        this.put(list, fxKey('dust2'), x, y + 28, {
+          scale: 0.9,
+          oy: 0.6,
+          tint,
+          play: { key: fxKey('dust2'), repeat: -1, repeatDelay: 500 },
+          depth: depthAt(y + 40),
+        });
+      }
       for (const inc of live.incoming) {
-        if (inc.targetRegionId === region.id) this.warnings.push(text(x + 24, y + 2, '⚠', 20, 8, 0xff6a4a));
+        if (inc.targetRegionId === region.id)
+          this.warnings.push(text(x + 30, y - 40, '⚠', 20, TOP + 8, 0xff6a4a));
       }
     });
+    this.updateLabels();
   }
 
   protected override holdBegin(x: number, y: number) {
@@ -562,24 +700,29 @@ class MapScene extends AtlasScene {
     this.select.lineStyle(7, p.umber, 0.8).strokePoints(rim, true, true);
     this.select.lineStyle(3.5, p.sun, 1).strokePoints(rim, true, true);
   }
+  private openOnCapital() {
+    const i = this.atlas.regions.findIndex(
+      (r) => r.detail?.isCapital && r.detail.ownerKingdomId === this.atlas.myKingdomId,
+    );
+    const c = this.geo.centres[i];
+    if (c) this.focus(c[0], c[1] + 18, this.closeZoom());
+  }
 
   protected override animate(time: number) {
-    this.tides
-      .setAlpha(this.reduced ? 0.18 : 0.18 + (0.5 + 0.5 * Math.sin(time / 1400)) * 0.35)
-      .setRotation(this.reduced ? 0 : Math.sin(time / 3800) * 0.024);
-    const beat = this.reduced ? 0 : time;
-    for (const [i, glow] of this.glows.entries()) glow.setAlpha(0.28 + 0.2 * Math.sin(beat / 700 + i));
-    for (const [i, fire] of this.fires.entries()) {
-      fire.setAlpha(0.65 + 0.35 * Math.sin(beat / 130 + i * 2.1));
-      fire.setScale(0.85 + 0.3 * Math.sin(beat / 170 + i));
+    if (this.intro && this.ready) {
+      this.intro = false;
+      this.openOnCapital();
     }
+    const beat = this.reduced ? 0 : time;
+    for (const cloud of this.clouds)
+      cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);
     for (const [i, w] of this.warnings.entries()) w.setAlpha(0.55 + 0.45 * Math.sin(beat / 220 + i));
     if (!this.columns.length) return;
     const now = Date.now() + this.clockOffset;
     for (const col of this.columns) {
       const { march } = col;
       const on = now >= march.departsAt && now < march.arrivesAt;
-      col.icon.setVisible(on);
+      for (const w of col.walkers) w.setVisible(on);
       col.eta.setVisible(on);
       col.path.setVisible(on);
       if (!on) continue;
@@ -594,9 +737,19 @@ class MapScene extends AtlasScene {
       const t = clamp01(1 - (segment.end - distance) / segment.length);
       const x = segment.from[0] + (segment.to[0] - segment.from[0]) * t;
       const y = segment.from[1] + (segment.to[1] - segment.from[1]) * t;
-      const lift = this.reduced ? 0 : Math.sin(now / 138) * 1.6;
-      col.icon.setPosition(x, y + lift / this.zoom).setScale(35 / (128 * this.zoom));
-      col.eta.setPosition(x, y + 16 / this.zoom).setScale(11 / (16 * this.zoom));
+      const west = segment.to[0] < segment.from[0];
+      // Soldiers stay readable when the map is zoomed far out.
+      const fit = Math.max(1, Math.min(1.9, 0.7 / this.zoom));
+      col.walkers.forEach((w, k) => {
+        const [ox, oy] = WALKER_OFFSETS[k] ?? [0, 0];
+        w.setPosition(x + ox * fit, y + oy * fit)
+          .setScale(S * fit)
+          .setFlipX(west)
+          .setDepth(depthAt(y + oy) + 30);
+        if (this.reduced && w.anims.isPlaying) w.anims.pause();
+        else if (!this.reduced && w.anims.isPaused) w.anims.resume();
+      });
+      col.eta.setPosition(x, y + 30 * fit).setScale(11 / (16 * this.zoom));
       if (now >= col.nextLabel) {
         col.eta.setText(
           `${march.troops ? march.troops + ' · ' : ''}${formatDuration(march.arrivesAt - now)}`,
@@ -656,6 +809,7 @@ export function WorldMap({
     <AtlasCanvas
       sceneRef={scene}
       label="أطلس الأقاليم والممالك"
+      pixelArt
       makeScene={(host, dpr) => {
         const instance = new MapScene(
           host,

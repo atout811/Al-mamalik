@@ -1,15 +1,19 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import type { AtlasScene } from './AtlasScene.ts';
+import { PIXEL_ART_CONFIG } from './tsAssets.ts';
 
 export function AtlasCanvas<T extends AtlasScene>({
   makeScene,
   sceneRef,
   label,
+  pixelArt = false,
 }: {
   makeScene: (host: HTMLDivElement, dpr: number) => T;
   sceneRef: RefObject<T | null>;
   label: string;
+  /** Crisp nearest-neighbour rendering for pixel art (the Tiny Swords map). */
+  pixelArt?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const factory = useRef(makeScene);
@@ -32,6 +36,7 @@ export function AtlasCanvas<T extends AtlasScene>({
         parent: el,
         scene,
         banner: false,
+        ...(pixelArt ? PIXEL_ART_CONFIG : {}),
         audio: { noAudio: true },
         input: { keyboard: false, mouse: false, touch: false, gamepad: false },
         scale: { mode: Phaser.Scale.NONE, width, height },
@@ -46,7 +51,7 @@ export function AtlasCanvas<T extends AtlasScene>({
       sceneRef.current = null;
       game?.destroy(true);
     };
-  }, [sceneRef]);
+  }, [sceneRef, pixelArt]);
 
   return <div ref={host} className="world-map" dir="ltr" role="img" aria-label={label} />;
 }

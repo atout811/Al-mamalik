@@ -541,3 +541,35 @@ by terrain and slowest unit; only milestone-1 units.
   Phaser hit-tests children of a container against world coordinates, so a scroll-factor-0 container's buttons miss
   taps on a scrolled camera. Later HUD code must follow the same rule.
 - **Demo:** `?demo&kit` (optional `&z=1|2`) mounts `ui/kit/KitDemo.tsx`; dev only, like `?demo`.
+
+## 2026-11-21 — Milestone 4, step 2 (world map in Tiny Swords)
+
+- **Same world, new look:** the map keeps its 1000-unit square, Voronoi regions and picking. Every pack sprite is drawn
+  at 0.5 scale, so a 64 px tile is a 32-unit cell (`CELL`) and pixels stay square. The ground is baked once into one
+  2048 px dynamic texture at native size (no seams at fractional zoom) and shown at 0.5. `AtlasCanvas` got
+  `pixelArt` (nearest-neighbour); only the map uses it so the capital scenes keep their look until step 4.
+- **Ground:** land = cells inside the wobbly coast; autotiled from the pack's 3×3 set plus its single-row, single-column
+  and lone pieces (`worldGround.ts`, tested). Mountain regions get a raised plateau (inner 62 % of the region, trimmed of
+  lone cells) with the pack's cliff face under its south edge. River regions are real water cells with a ford (land)
+  wherever a road crosses. Foam rings animate on every shore. The plan is pure functions of the atlas and seeds, so it
+  looks the same for everyone.
+- **Region contents:** capital = castle, outpost = tower + house (faction colour), neutral with bandits = black hut +
+  fire + two black guards, production = a pack sprite (meat, wood pile, rock, tool, gold, sheep), rare land = animated
+  gold glow, my garrison = up to three idle warriors (one per 30 troops). Terrain decor (trees, rocks, gold stones,
+  sheep, bushes) is seeded per region and kept off roads, water and the centre.
+- **Colours:** on the map, my kingdom is blue and the other kingdoms take red, yellow, purple in id order
+  (`factionMap`). Neutral = black. Borders and a faint tint still show ownership; names remain in labels (colours repeat
+  past four kingdoms).
+- **Marches:** one to three animated warriors (1 under 15 troops, 2 under 50, else 3; 3 when the size is unknown) run
+  along the road at the real interpolated position, flipped to face their direction, with the trail and the ETA label.
+  They scale up when zoomed far out so they stay visible. Reduced motion freezes the animation.
+- **Siege and fights:** the pack has **no tents**, so a siege is besiegers (the opposite colour of the defender) camped
+  around the walls with campfires and the keep burning (fire3). A contested region or a recent fight shows two warriors
+  swinging with dust; the dust is tinted green (won) or red (lost). Fog = the pack's clouds over tinted ground; last
+  seen = greyed ground and sprites.
+- **Code-drawn art left:** roads, region borders/ownership tint, the supply-line overlay, the selection and drag
+  highlights and the text labels. `worldArt.ts` (the painted parchment map) is deleted. `assets/map/*.svg` stays for
+  the other screens that still use it.
+- **Loader:** `loadTsAssets` takes `units` and `tilesets` filters; the map loads only warriors and tileset 1, about 110
+  files.
+- **Opening view:** the map opens flown in on my capital at zoom 1 instead of the whole island.

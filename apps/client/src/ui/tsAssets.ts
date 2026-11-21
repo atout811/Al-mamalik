@@ -315,7 +315,14 @@ export const ICON = {
 
 export type TsGroup = 'ui' | 'units' | 'buildings' | 'terrain' | 'fx';
 export const ALL_GROUPS: readonly TsGroup[] = ['ui', 'units', 'buildings', 'terrain', 'fx'];
-export type LoadOptions = { groups?: readonly TsGroup[]; factions?: readonly Faction[] };
+export type LoadOptions = {
+  groups?: readonly TsGroup[];
+  factions?: readonly Faction[];
+  /** Only these units (default all). The map needs just the warrior, which saves hundreds of requests. */
+  units?: readonly TsUnit[];
+  /** Only these ground tilesets, 1–5 (default all). */
+  tilesets?: readonly number[];
+};
 
 export const TS_BASE = '/assets/ts/';
 const url = (path: string): string => encodeURI(path);
@@ -336,7 +343,7 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
   if (groups.includes('ui')) for (const i of UI_IMAGES) imageOnce(i.key, i.file);
   if (groups.includes('units')) {
     for (const f of factions) {
-      for (const u of TS_UNITS) {
+      for (const u of opts.units ?? TS_UNITS) {
         const def: UnitDef = UNIT_DEFS[u];
         for (const [anim, a] of Object.entries(def.anims)) {
           sheetOnce(
@@ -359,6 +366,7 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
   }
   if (groups.includes('terrain')) {
     for (let n = 1; n <= TILESET_COUNT; n++) {
+      if (opts.tilesets && !opts.tilesets.includes(n)) continue;
       sheetOnce(tilesetTexture(n as 1), `Terrain/Tileset/Tilemap_color${n}.png`, TILE, TILE);
     }
     for (const t of TERRAIN_IMAGES) imageOnce(t.key, t.file);
