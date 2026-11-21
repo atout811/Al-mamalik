@@ -133,7 +133,7 @@ been run against these fixes.
 
 Items B (late game) and G (catch-up). Reasoning and the proposals the GDD leaves open are in
 `docs/decisions.md` ("pass 2"); every number is in `packages/shared/src/config/lateGame.ts`. Migration:
-`supabase/migrations/20261121120000_late_game_catch_up.sql` (table `citadel_hours`, column
+`supabase/migrations/20261121073511_late_game_catch_up.sql` (table `citadel_hours`, column
 `battles.vs_leader`, and the phase and citadel events for seasons already running).
 
 - **Great Citadel.** It is the map's centre castle. From day 8 an hourly event pays its holder 1 point (2 in the
