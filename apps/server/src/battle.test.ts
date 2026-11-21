@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildSeconds } from '@mamalik/shared';
+import {
+  buildSeconds,
+  currentAmount,
+  QUEST_REWARDS,
+  type Completion,
+  type QuestEvidence,
+  type ResourceBreakdown,
+} from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
@@ -25,6 +32,9 @@ interface View {
   militaryPopulation: number;
   regions: { id: string }[];
   battles: { role: string; result: string; captured: boolean }[];
+  quests: QuestEvidence;
+  results: Completion[];
+  resourceBreakdown: ResourceBreakdown;
   armies: {
     id: string;
     status: string;
@@ -141,5 +151,73 @@ describe('battles', () => {
     );
     expect(Object.keys(g[0]?.neutral_garrison ?? {})).toContain('swordsman');
     expect(capital).toBeTruthy();
+  });
+
+  it('validates and grants each historical quest once and returns the completed action lines', async () => {
+    const claim = (quest: string) => post('/quest-claims', { quest });
+    expect((await claim('unknown')).statusCode).toBe(400);
+    expect((await post('/quest-claims', { quest: 'farm', reward: { wood: 9000 } })).statusCode).toBe(400);
+    expect((await claim('farm')).json().error).toBe('quest_incomplete');
+    const outsider = await app.inject({
+      method: 'POST',
+      url: `/kingdoms/${kingdomId}/quest-claims`,
+      headers: { authorization: 'Bearer user:22222222-2222-4222-8222-222222222222' },
+      payload: { quest: 'farm' },
+    });
+    expect(outsider.statusCode).toBe(404);
+
+    const v = await get();
+    const farmLand = v.regions.find((r) => r.id !== v.capitalRegionId) ?? fail();
+    await db.query("update regions set terrain = 'plains' where id = $1", [farmLand.id]);
+    expect((await post('/builds', { regionId: farmLand.id, type: 'farm' })).statusCode).toBe(201);
+    expect((await claim('farm')).json().error).toBe('quest_incomplete');
+    clock += (buildSeconds('farm', 1) + 1) * SECOND;
+    const before = (await get()).resources.wood ?? fail();
+    const [first, retry] = await Promise.all([claim('farm'), claim('farm')]);
+    expect([first.statusCode, retry.statusCode]).toEqual([200, 200]);
+    expect((await get()).resources.wood?.amount).toBeCloseTo(
+      currentAmount(before, clock) + (QUEST_REWARDS.farm.wood ?? 0),
+    );
+    expect((await get()).quests.claimed).toEqual(['farm']);
+    expect((await claim('spearmen')).json().error).toBe('quest_incomplete');
+
+    await buildBarracks();
+    expect((await train('spearman', 10)).statusCode).toBe(201);
+    expect((await claim('spearmen')).json().error).toBe('quest_incomplete');
+    clock += (10 * 60 + 1) * SECOND;
+    expect((await claim('spearmen')).statusCode).toBe(200);
+    expect((await claim('land')).json().error).toBe('quest_incomplete');
+    const target = await otherRegionId();
+    await db.query('update regions set neutral_garrison = \'{"spearman": 1}\'::jsonb where id = $1', [
+      target,
+    ]);
+    expect(
+      (
+        await post('/marches', {
+          fromRegionId: v.capitalRegionId,
+          targetRegionId: target,
+          units: { spearman: 10 },
+        })
+      ).statusCode,
+    ).toBe(201);
+    const march = (await get()).armies.find((a) => a.status === 'marching') ?? fail();
+    clock = (march.arrivesAt ?? 0) + SECOND;
+    expect((await claim('land')).statusCode).toBe(200);
+    const done = await get();
+    expect(done.quests).toMatchObject({
+      builtFarm: true,
+      trainedSpearmen: 10,
+      capturedLand: true,
+      claimed: ['farm', 'spearmen', 'land'],
+    });
+    expect(done.results.map((r) => r.line)).toEqual([
+      expect.stringContaining('احتليت'),
+      expect.stringContaining('التدريب خلص'),
+      expect.stringContaining('ثكنة'),
+      expect.stringContaining('أكل +40/س'),
+    ]);
+    expect(done.resourceBreakdown.food).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: 'upkeep', rate: expect.any(Number) })]),
+    );
   });
 });

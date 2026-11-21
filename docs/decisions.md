@@ -681,3 +681,23 @@ by terrain and slowest unit; only milestone-1 units.
 - **Not verified:** text is drawn at zoom 2 in the preview pane and looked right, but check Arabic wrapping, the native
   input position with the phone keyboard open, and drag-to-defend on a real phone. Drag/long-press and the attack-planner
   arrows were not exercised in the preview.
+
+## M4 step 6: feedback and guidance
+
+- The map dock opens first-day quests, today's moves, and recent results in a Phaser sheet. Suggestions use the
+  earliest incoming army, the weakest visible neighbouring bandits, and the quickest upgrade that passes the build
+  planner and is affordable. Guidance opens the relevant plot or march sheet. The quest explains that spearmen
+  need a barracks and can order the remaining batch with the existing training command.
+- Quest progress uses completed build and training orders and a won capture of a non-capital region. Training is
+  cumulative, so losses do not reset progress. Players may claim a completed step after its prerequisites are
+  complete. The server checks ownership, season dates and eligibility, then awards the configured resources through
+  the normal settlement path. A kingdom-row lock and an array of claimed quest IDs make retries safe.
+- Completion notices and the recent results list share the same lines. Builds save their outcome at completion so
+  the storage estimate uses the cap, stock and net rate at that moment. Training, battles and fortification batches
+  use existing history. The resource sheet sums capital production, building output, army upkeep, siege and tribute
+  against the saved net rate.
+- Defence estimates use troop equivalents from terrain, known troops and completed fortifications, including damage.
+  Other kingdoms' cards show the visible fortification estimate. Foreign troop counts and concealed traps stay
+  private. Visible rare regions use the Tiny Swords gold glow beside their production icon.
+- Plain `?demo` starts with the normal starting stock and castle. The first neutral camp is sized for the onboarding
+  fight, and local timers are shortened. `?demo&visuals` keeps the populated art showcase.

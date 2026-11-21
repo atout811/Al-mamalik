@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { FIELD_STANCES } from './config/regionField.ts';
+import { QUEST_IDS } from './config/guidance.ts';
 
 const name = (min: number, max: number) =>
   z
@@ -41,6 +42,8 @@ export const TrainCommand = z.object({
   count: z.number().int().min(1).max(10_000),
 });
 export type TrainCommand = z.infer<typeof TrainCommand>;
+
+export const ClaimQuestCommand = z.strictObject({ quest: z.enum(QUEST_IDS) });
 
 /** The drawn attack. The server cleans it with `sanitizeAttackPlan` before use. */
 export const AttackPlanSchema = z.object({
@@ -151,5 +154,6 @@ export const API_ERRORS = [
   'not_a_vassal',
   'rebellion_pending',
   'truce_hours',
+  'quest_incomplete',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];

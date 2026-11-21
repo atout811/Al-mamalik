@@ -984,6 +984,12 @@ main.game > .loading-screen,
 .panel-float.panel-float-note {
   pointer-events: none;
 }
+.panel-float.completion-notice {
+  inset-inline: 12px;
+  inset-block-start: 8px;
+  inline-size: auto;
+  z-index: 31;
+}
 .panel-float.map-tools-host {
   inset-block-start: 12px;
   inset-inline-end: 12px;

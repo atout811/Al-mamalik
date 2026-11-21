@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BUILDINGS, productionPerHour, TERRAINS, type BuildingId } from '@mamalik/shared';
+import { BUILDINGS, defenceEstimate, productionPerHour, TERRAINS, type BuildingId } from '@mamalik/shared';
 import type { MapRegion } from '../api.ts';
 import { formatGameTime, formatPerHour } from '../format.ts';
 import {
@@ -14,6 +14,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 import { buildBlocks } from './BuildMenu.tsx';
+import { defenceText } from './Guidance.tsx';
 
 /** The sheet that rises when a region is tapped. Mine: build and send troops. Neutral and enemy: what to expect. */
 export function RegionCard({
@@ -24,7 +25,9 @@ export function RegionCard({
   myKingdomId,
   onSend,
   onOpenCapital,
+  onOpenField,
   onClose,
+  guidedType,
 }: {
   region: AtlasRegion;
   info: MapRegion | undefined;
@@ -33,9 +36,11 @@ export function RegionCard({
   myKingdomId: string;
   onSend: (from: string | null, to: string | null) => void;
   onOpenCapital: () => void;
+  onOpenField: () => void;
   onClose: () => void;
+  guidedType?: BuildingId | undefined;
 }) {
-  const [building, setBuilding] = useState(false);
+  const [building, setBuilding] = useState(!!guidedType);
   const d = region.detail;
   const kingdom = state.kingdom;
   if (!d || !info) {
@@ -61,20 +66,35 @@ export function RegionCard({
   const supplied = live.supplied.has(region.id);
   const headline = `${TERRAINS[d.terrain].nameAr}${d.isCapital ? ' · عاصمة' : ''}${info.hasIron ? ' · فيها حديد' : ''}`;
   const hasArmyElsewhere = (kingdom?.armies ?? []).some((a) => a.status === 'stationed' && a.regionId);
+  const defence = mine
+    ? defenceEstimate({
+        ...land,
+        troops,
+        fortLevel: fort,
+        ...(d.isCapital && kingdom ? { pieces: kingdom.fort.pieces } : {}),
+      })
+    : (info.defence ?? defenceEstimate({ ...land, troops: d.banditTroops, fortLevel: info.fortLevel ?? 0 }));
 
   const blocks: Block[] = [];
   if (mine && building && view) {
-    blocks.push(...buildBlocks(state, view), {
+    blocks.push(...buildBlocks(state, view, guidedType), {
       k: 'button',
       label: 'رجوع',
       color: 'red',
-      onTap: () => setBuilding(false),
+      onTap: guidedType ? onClose : () => setBuilding(false),
     });
     if (state.actionError) blocks.push({ k: 'text', text: state.actionError, tone: 'bad' });
     return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks }} label={d.name} />;
   }
 
   blocks.push({ k: 'text', text: headline, tone: 'muted' });
+  if (region.fog.kind === 'visible') {
+    blocks.push({
+      k: 'text',
+      text:
+        d.ownerKingdomId && !mine ? `التحصينات الظاهرة تحتاج حوالي ${defence} جندي` : defenceText(defence),
+    });
+  }
   if (produces)
     blocks.push({
       k: 'text',
@@ -104,6 +124,7 @@ export function RegionCard({
     if (live.sieged.has(region.id)) blocks.push({ k: 'text', tone: 'bad', text: 'تحت الحصار' });
     const actions: { label: string; color?: 'blue' | 'red'; disabled?: boolean; onTap?: () => void }[] = [];
     if (d.isCapital) actions.push({ label: 'ادخل العاصمة', onTap: onOpenCapital });
+    else actions.push({ label: 'دفاع الإقليم', onTap: onOpenField });
     if (view) actions.push({ label: 'ابني أو طوّر', color: 'red', onTap: () => setBuilding(true) });
     actions.push({
       label: 'ابعت جيش',

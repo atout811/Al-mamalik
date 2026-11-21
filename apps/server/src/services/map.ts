@@ -1,4 +1,4 @@
-import { rankScores, type ScoreRow, type TerrainId } from '@mamalik/shared';
+import { defenceEstimate, rankScores, type FortKind, type ScoreRow, type TerrainId } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
@@ -16,6 +16,8 @@ export interface MapRegion {
   /** Total bandit troops while the region is neutral; 0 when cleared or owned. */
   banditTroops: number;
   fortLevel: number;
+  /** Public estimate based on visible works and neutral bandits. Foreign troops and traps are private. */
+  defence: number;
 }
 
 export interface MapView {
@@ -65,6 +67,11 @@ export async function getSeasonMap(db: Queryable, userId: string, seasonId: stri
     'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
     [seasonId],
   );
+  const works = await db.query<{ kingdom_id: string; kind: FortKind; hp: number }>(
+    `select f.kingdom_id, f.kind, f.hp from fortifications f join kingdoms k on k.id = f.kingdom_id
+     where k.season_id = $1 and f.kind not in ('spikes', 'oil')`,
+    [seasonId],
+  );
 
   const kingdoms = await db.query<{ id: string; name: string; overlord: string | null }>(
     'select id, name, overlord_kingdom_id as overlord from kingdoms where season_id = $1',
@@ -101,19 +108,30 @@ export async function getSeasonMap(db: Queryable, userId: string, seasonId: stri
       endsAt: new Date(season?.ends_at ?? 0).getTime(),
     },
     myKingdomId: mine.id,
-    regions: regions.map((r) => ({
-      id: r.id,
-      name: r.name,
-      terrain: r.terrain,
-      x: r.map_x,
-      y: r.map_y,
-      ownerKingdomId: r.owner_kingdom_id,
-      ownerName: r.owner_name,
-      isCapital: r.is_capital,
-      hasIron: r.has_iron,
-      fortLevel: r.fort_level,
-      banditTroops: r.owner_kingdom_id ? 0 : Object.values(r.neutral_garrison).reduce((sum, n) => sum + n, 0),
-    })),
+    regions: regions.map((r) => {
+      const banditTroops = r.owner_kingdom_id
+        ? 0
+        : Object.values(r.neutral_garrison).reduce((sum, n) => sum + n, 0);
+      return {
+        id: r.id,
+        name: r.name,
+        terrain: r.terrain,
+        x: r.map_x,
+        y: r.map_y,
+        ownerKingdomId: r.owner_kingdom_id,
+        ownerName: r.owner_name,
+        isCapital: r.is_capital,
+        hasIron: r.has_iron,
+        fortLevel: r.fort_level,
+        banditTroops,
+        defence: defenceEstimate({
+          terrain: r.terrain,
+          troops: banditTroops,
+          fortLevel: r.fort_level,
+          ...(r.is_capital ? { pieces: works.filter((p) => p.kingdom_id === r.owner_kingdom_id) } : {}),
+        }),
+      };
+    }),
     edges: edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
   };
 }

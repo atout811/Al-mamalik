@@ -52,7 +52,7 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 
 ## Milestone 4: looks and feels like a game
 
-**Next up: step 6.** Plan: `docs/m4-plan.md` (Tiny Swords art, one screen with no tabs, everything in Phaser, sound and
+**Next up: step 7.** Plan: `docs/m4-plan.md` (Tiny Swords art, one screen with no tabs, everything in Phaser, sound and
 motion, feedback and guidance, animated replays). It also closes M3. Playtest with the group after it.
 Branches `m4/0N-…`.
 
@@ -63,7 +63,7 @@ Branches `m4/0N-…`.
 | 3. One screen, no website     | done (see docs/m4-step3-demo.md; not tried on a real phone)                              | `m4/03-one-screen` |
 | 4. Capital in Tiny Swords     | done (see docs/m4-step4-demo.md; not tried on a real phone)                              | `m4/04-capital`    |
 | 5. Move the rest out of React | done (see docs/m4-step5-demo.md; replay still React → step 8; not tried on a real phone) | `m4/05-engine-ui`  |
-| 6. Feedback and guidance      | not started                                                                              | `m4/06-feedback`   |
+| 6. Feedback and guidance      | done (see docs/m4-step6-demo.md)                                                         | `m4/06-feedback`   |
 | 7. Juice                      | not started                                                                              | `m4/07-juice`      |
 | 8. Replay in Tiny Swords      | not started                                                                              | `m4/08-replay`     |
 
@@ -75,7 +75,7 @@ Branches `m4/0N-…`.
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`, `20261120232639_live_siege`, `20261121001800_region_fields`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`, `20261120232639_live_siege`, `20261121001800_region_fields`, `20261121022317_kingdom_guidance`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.

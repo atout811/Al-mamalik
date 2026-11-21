@@ -225,7 +225,9 @@ export class PanelScene extends Phaser.Scene {
     const group: Phaser.GameObjects.GameObject[] = [];
     if (this.mode === 'modal') {
       const dim = this.add.rectangle(0, 0, w, h, COLORS.shade, 0.55).setOrigin(0, 0).setInteractive();
-      dim.on('pointerup', () => this.model.onClose?.());
+      dim.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+        if (!this.moved && pointer.y / this.zoom < top + this.fixed.y) this.model.onClose?.();
+      });
       this.fixed.add(dim);
       if (!this.opened) {
         dim.setAlpha(0);

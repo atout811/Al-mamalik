@@ -8,12 +8,20 @@ import {
   type UnitCounts,
   isUnitId,
   populationUsed,
+  kingdomUpkeep,
+  resourceBreakdown,
+  type Completion,
+  type QuestEvidence,
+  type QuestId,
+  type ResourceAmounts,
+  type ResourceBreakdown,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { getFortView, type FortView } from './fortify.ts';
 import { getGarrisonView, type GarrisonView } from './garrison.ts';
 import type { RegionFieldOrders } from '@mamalik/shared';
+import { questEvidence, recentResults } from './guidance.ts';
 
 export interface KingdomView {
   id: string;
@@ -21,6 +29,9 @@ export interface KingdomView {
   season: { id: string; name: string; status: string; startsAt: number; endsAt: number };
   capitalRegionId: string | null;
   resources: KingdomResources;
+  resourceBreakdown: ResourceBreakdown;
+  results: Completion[];
+  quests: QuestEvidence;
   population: number;
   populationCap: number;
   regions: {
@@ -120,6 +131,8 @@ export type KingdomRow = Record<string, unknown> & {
   overlord_kingdom_id: string | null;
   fury_until: Date | null;
   protected_until: Date | null;
+  claimed_quests: QuestId[];
+  tribute_rates: Partial<ResourceAmounts>;
 };
 
 /** Drops zero entries and anything that is not a known unit. */
@@ -258,8 +271,8 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
         row.overlord_kingdom_id,
       ])
     : [];
-  const vassals = await db.query<{ id: string; name: string }>(
-    'select id, name from kingdoms where overlord_kingdom_id = $1 order by name',
+  const vassals = await db.query<{ id: string; name: string; tribute_rates: Partial<ResourceAmounts> }>(
+    'select id, name, tribute_rates from kingdoms where overlord_kingdom_id = $1 order by name',
     [kingdomId],
   );
   const siegeRows = await db.query<{
@@ -284,6 +297,26 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   );
   const fort = await getFortView(db, kingdomId);
   const garrison = await getGarrisonView(db, kingdomId);
+  const resources = resourcesFromRow(row);
+  const economyRegions = regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron }));
+  const economyBuildings = buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level }));
+  const armies = armyRows.map((a) => ({
+    id: a.id,
+    status: a.status,
+    regionId: a.region_id,
+    units: cleanUnits(a.units),
+    targetRegionId: a.target_region_id,
+    departsAt: a.departs_at?.getTime() ?? null,
+    arrivesAt: a.arrives_at?.getTime() ?? null,
+    path: a.status === 'marching' && Array.isArray(a.path) ? a.path : null,
+  }));
+  const [quests, results] = await Promise.all([
+    questEvidence(db, kingdomId, row.claimed_quests),
+    recentResults(db, kingdomId, economyRegions),
+  ]);
+  const tributeIn = Object.fromEntries(
+    RESOURCE_IDS.map((r) => [r, vassals.reduce((sum, v) => sum + (v.tribute_rates[r] ?? 0), 0)]),
+  );
   return {
     id: row.id,
     name: row.name,
@@ -295,7 +328,18 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       endsAt: row.ends_at.getTime(),
     },
     capitalRegionId: row.capital_region_id,
-    resources: resourcesFromRow(row),
+    resources,
+    resourceBreakdown: resourceBreakdown({
+      resources,
+      regions: economyRegions,
+      buildings: economyBuildings,
+      upkeep: kingdomUpkeep(economyRegions, armies),
+      sieged: siegeRows.filter((s) => s.besieger_kingdom_id !== kingdomId).map((s) => s.region_id),
+      tributeOut: row.tribute_rates,
+      tributeIn,
+    }),
+    quests,
+    results,
     population: row.population,
     populationCap: row.population_cap,
     regions: regions.map((r) => ({
@@ -305,18 +349,9 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       hasIron: r.has_iron,
       fieldOrders: r.field_orders,
     })),
-    buildings: buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
+    buildings: economyBuildings,
     militaryPopulation,
-    armies: armyRows.map((a) => ({
-      id: a.id,
-      status: a.status,
-      regionId: a.region_id,
-      units: cleanUnits(a.units),
-      targetRegionId: a.target_region_id,
-      departsAt: a.departs_at?.getTime() ?? null,
-      arrivesAt: a.arrives_at?.getTime() ?? null,
-      path: a.status === 'marching' && Array.isArray(a.path) ? a.path : null,
-    })),
+    armies,
     training: trainRows.map((t) => ({
       id: t.id,
       buildingType: t.building_type,
@@ -359,7 +394,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
         : null,
     furyUntil: row.fury_until ? row.fury_until.getTime() : null,
     protectedUntil: row.protected_until ? row.protected_until.getTime() : null,
-    vassals,
+    vassals: vassals.map(({ id, name }) => ({ id, name })),
     sieges: siegeRows.map((x) => ({
       id: x.id,
       regionId: x.region_id,

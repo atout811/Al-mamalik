@@ -1,0 +1,128 @@
+import {
+  applyReward,
+  battleResult,
+  buildResult,
+  dayOneQuests,
+  FIRST_TRAINING,
+  fortResult,
+  RECENT_RESULTS_LIMIT,
+  trainingResult,
+  type Completion,
+  type EconomyRegion,
+  type QuestEvidence,
+  type QuestId,
+} from '@mamalik/shared';
+import type { Db, Queryable } from '../db.ts';
+import { ApiError } from '../errors.ts';
+import { lockKingdom, writeResources } from './build.ts';
+import { processDueEvents } from './events.ts';
+import { resourcesFromRow } from './kingdoms.ts';
+
+export async function questEvidence(db: Queryable, id: string, claimed: QuestId[]): Promise<QuestEvidence> {
+  const [facts] = await db.query<{ farm: boolean; spearmen: number; land: boolean }>(
+    `select
+        exists(select 1 from build_queue where kingdom_id = $1 and status = 'done' and building_type = 'farm') as farm,
+        coalesce((select sum(count) from training_queue where kingdom_id = $1 and status = 'done' and unit_type = $2), 0)::int as spearmen,
+        exists(select 1 from battles b where b.attacker_kingdom_id = $1 and b.captured and b.result = 'attacker_won'
+          and not exists(select 1 from kingdoms k where k.capital_region_id = b.region_id)) as land`,
+    [id, FIRST_TRAINING.unit],
+  );
+  return {
+    builtFarm: facts?.farm ?? false,
+    trainedSpearmen: facts?.spearmen ?? 0,
+    capturedLand: facts?.land ?? false,
+    claimed,
+  };
+}
+
+/** Uses the kingdom lock shared by build, training and battle events. A repeated claim is a no-op. */
+export async function claimQuest(
+  db: Db,
+  input: { kingdomId: string; userId: string; quest: QuestId; now: number },
+) {
+  const { kingdomId, userId, quest, now } = input;
+  const [owner] = await db.query('select 1 from kingdoms where id = $1 and player_id = $2', [
+    kingdomId,
+    userId,
+  ]);
+  if (!owner) throw new ApiError(404, 'not_found');
+  await processDueEvents(db, now, { kingdomId });
+  await db.transaction(async (tx) => {
+    const kingdom = await lockKingdom(tx, kingdomId);
+    if (!kingdom || kingdom.player_id !== userId) throw new ApiError(404, 'not_found');
+    if (kingdom.claimed_quests.includes(quest)) return;
+    if (kingdom.season_status === 'ended' || now >= kingdom.ends_at.getTime())
+      throw new ApiError(409, 'season_closed');
+    if (now < kingdom.starts_at.getTime()) throw new ApiError(409, 'season_not_started');
+
+    const evidence = await questEvidence(tx, kingdomId, kingdom.claimed_quests);
+    const eligible = dayOneQuests(evidence).find((step) => step.id === quest);
+    if (!eligible?.complete || !eligible.unlocked) throw new ApiError(409, 'quest_incomplete');
+    const resources = applyReward(resourcesFromRow(kingdom), eligible.reward, now);
+    await writeResources(tx, kingdomId, resources, resources.food.updatedAt);
+    await tx.query('update kingdoms set claimed_quests = array_append(claimed_quests, $2) where id = $1', [
+      kingdomId,
+      quest,
+    ]);
+  });
+}
+
+type ResultRow = {
+  id: string;
+  kind: 'build' | 'train' | 'fort' | 'battle';
+  at: Date;
+  detail: string;
+  count: number;
+  region_id: string;
+  result_line: string | null;
+  as_attacker: boolean | null;
+  attacker_won: boolean | null;
+  captured: boolean | null;
+};
+
+export async function recentResults(
+  db: Queryable,
+  id: string,
+  regions: readonly EconomyRegion[],
+): Promise<Completion[]> {
+  const rows = await db.query<ResultRow>(
+    `select * from (
+       select id, 'build' as kind, completes_at as at, building_type as detail, target_level::int as count, region_id, result_line,
+         null::boolean as as_attacker, null::boolean as attacker_won, null::boolean as captured
+       from build_queue where kingdom_id = $1 and status = 'done'
+       union all
+       select id, 'train', completes_at, unit_type, count, null, null, null, null, null
+       from training_queue where kingdom_id = $1 and status = 'done'
+       union all
+       select id, 'fort', completes_at, '', jsonb_array_length(place), null, null, null, null, null
+       from fort_orders where kingdom_id = $1 and status = 'done'
+       union all
+       select b.id, 'battle', b.fought_at, r.name, (k.capital_region_id is not null)::int, r.id, null,
+         b.attacker_kingdom_id = $1, b.result = 'attacker_won', b.captured
+       from battles b join regions r on r.id = b.region_id
+       left join kingdoms k on k.id = b.defender_kingdom_id and k.capital_region_id = r.id
+       where b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1
+     ) results order by at desc, id desc limit $2`,
+    [id, RECENT_RESULTS_LIMIT],
+  );
+  return rows.map((result) => {
+    const at = result.at.getTime();
+    const region = regions.find((r) => r.id === result.region_id);
+    const lines = {
+      build: () =>
+        result.result_line ??
+        buildResult({ type: result.detail, level: result.count, at, ...(region ? { region } : {}) }),
+      train: () => trainingResult(result.detail, result.count),
+      fort: () => fortResult(result.count),
+      battle: () =>
+        battleResult(
+          result.detail,
+          !!result.as_attacker,
+          !!result.attacker_won,
+          !!result.captured,
+          result.count > 0,
+        ),
+    };
+    return { id: `${result.kind}:${result.id}`, at, line: lines[result.kind]() };
+  });
+}

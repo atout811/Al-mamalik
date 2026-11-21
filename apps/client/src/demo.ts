@@ -5,11 +5,19 @@
  */
 import {
   BUILD_SLOTS,
+  applyReward,
+  buildResult,
+  battleResult,
   currentAmount,
+  dayOneQuests,
+  deriveEconomy,
+  defenceEstimate,
   FORTS,
   fieldBattleDefence,
   findRoute,
   generateMap,
+  fortResult,
+  kingdomUpkeep,
   marchArrival,
   snapshotFromLog,
   rankScores,
@@ -17,15 +25,30 @@ import {
   simulateBattleV2,
   planBuild,
   planFortEdit,
+  planTraining,
+  populationUsed,
+  RECENT_RESULTS_LIMIT,
   RESOURCE_IDS,
+  resourceBreakdown,
+  settle,
+  startingKingdom,
+  trainingResult,
+  TRAINING_QUEUE_LENGTH,
   type FortEdit,
   type FortPiece,
   type GarrisonCommand,
   type RegionFieldOrders,
   type ResourceAmounts,
   type ResourceId,
+  type ResourceCost,
+  type QuestId,
+  type UnitCounts,
   resolveGarrison,
   shortfall,
+  isUnitId,
+  UNITS,
+  buildCost,
+  isBuildingId,
   validateGarrison,
   validateRegionFieldOrders,
 } from '@mamalik/shared';
@@ -42,6 +65,8 @@ export const DEMO: boolean =
 const HOUR = 3_600_000;
 const SEASON_ID = 'demo-season';
 const NAMES = ['مملكة النيل', 'سلطنة الصعيد', 'إمارة الدلتا', 'بلاد الواحات', 'ثغر الإسكندرية'];
+const showSample = () =>
+  typeof location === 'undefined' || new URLSearchParams(location.search).has('visuals');
 
 function demoWorld() {
   const now = Date.now();
@@ -52,7 +77,9 @@ function demoWorld() {
     capitals.add(slot.capital);
     for (const i of [slot.capital, ...slot.extras]) owner.set(i, k);
   });
-  const fieldIndex = gen.startSlots[0]?.extras[0];
+  const starter = gen.startSlots[0];
+  const fieldIndex = showSample() ? starter?.extras[0] : undefined;
+  const farmIndex = showSample() ? undefined : starter?.extras[1];
   const rivalFort = gen.startSlots[2]?.extras[0];
   const demoOrders = { stance: 'ambush', placements: { north: { archer: 5 } } } as const;
   const regionId = (i: number) => `r${i}`;
@@ -64,7 +91,7 @@ function demoWorld() {
       return {
         id: regionId(r.index),
         name: r.name,
-        terrain: r.index === fieldIndex ? 'forest' : r.terrain,
+        terrain: r.index === farmIndex ? 'plains' : r.index === fieldIndex ? 'forest' : r.terrain,
         x: r.mapX,
         y: r.mapY,
         ownerKingdomId: k === undefined ? null : `k${k}`,
@@ -96,6 +123,17 @@ function demoWorld() {
 
   const slot = gen.startSlots[0];
   const mine = slot ? [slot.capital, ...slot.extras] : [];
+  if (!showSample()) {
+    const owned = new Set(mine.map(regionId));
+    const camp = map.regions.find(
+      (r) =>
+        !r.ownerKingdomId &&
+        !r.isCapital &&
+        !r.fortLevel &&
+        map.edges.some(({ a, b }) => (a === r.id && owned.has(b)) || (b === r.id && owned.has(a))),
+    );
+    if (camp) camp.banditTroops = 3;
+  }
   const rates: Record<ResourceId, number> = { food: 60, wood: 45, stone: 30, iron: 12, gold: 8, horses: 2 };
   const stock: Record<ResourceId, number> = {
     food: 640,
@@ -134,6 +172,14 @@ function demoWorld() {
     },
     capitalRegionId: capital,
     resources,
+    resourceBreakdown: resourceBreakdown({
+      resources,
+      regions: [],
+      buildings: [],
+      upkeep: kingdomUpkeep([], []),
+    }),
+    quests: { builtFarm: false, trainedSpearmen: 0, capturedLand: false, claimed: [] },
+    results: [],
     militaryPopulation: 0,
     armies: [
       {
@@ -203,7 +249,7 @@ function demoWorld() {
       return {
         id: regionId(i),
         name: r?.name ?? '',
-        terrain: i === fieldIndex ? 'forest' : (r?.terrain ?? 'plains'),
+        terrain: i === farmIndex ? 'plains' : i === fieldIndex ? 'forest' : (r?.terrain ?? 'plains'),
         hasIron: r?.hasIron ?? false,
         fieldOrders: i === fieldIndex ? demoOrders : null,
       };
@@ -273,6 +319,19 @@ function demoWorld() {
       famineEndsAt: now + 68 * HOUR,
     });
   }
+  if (!showSample()) {
+    const starting = startingKingdom(now, kingdom.season.startsAt);
+    kingdom.resources = starting.resources;
+    kingdom.population = starting.population;
+    kingdom.populationCap = starting.populationCap;
+    kingdom.buildings = starting.capitalBuildings.map((b) => ({ ...b, regionId: capital }));
+    kingdom.queue = [];
+    kingdom.armies = [];
+    kingdom.battles = [];
+    kingdom.sieges = [];
+    kingdom.fort = { pieces: [], order: null };
+    kingdom.garrison = { wall: {}, gate: {}, reserve: {}, rule: 'reserve_to_breach' };
+  }
   const season: SeasonSummary = {
     id: SEASON_ID,
     name: kingdom.season.name,
@@ -293,7 +352,9 @@ function demoWorld() {
 
 let world: ReturnType<typeof demoWorld> | null = null;
 const w = () => (world ??= demoWorld());
-const DEMO_BUILD_MS = 14_000;
+export const DEMO_BUILD_MS = 14_000;
+const DEMO_TRAIN_MS = 8_000;
+export const DEMO_MARCH_MS = 12_000;
 let nextBuild = 3;
 
 function promoteDemoBuild(kingdom: KingdomView, now: number) {
@@ -308,21 +369,205 @@ function promoteDemoBuild(kingdom: KingdomView, now: number) {
 function finishDemoBuilds(kingdom: KingdomView, now: number) {
   const completed = kingdom.queue.filter((entry) => entry.completesAt !== null && entry.completesAt <= now);
   if (!completed.length) return;
-  for (const { type, regionId, targetLevel } of completed) {
+  for (const { id, type, regionId, targetLevel, completesAt } of completed) {
+    const at = completesAt ?? now;
+    const before = kingdom.resources;
     kingdom.buildings = [
       ...kingdom.buildings.filter((building) => building.type !== type || building.regionId !== regionId),
       { type, regionId, level: targetLevel },
     ];
+    refreshDemoEconomy(kingdom, at);
+    const region = kingdom.regions.find((r) => r.id === regionId);
+    addResult(
+      kingdom,
+      `build:${id}`,
+      at,
+      buildResult({
+        type,
+        level: targetLevel,
+        before,
+        after: kingdom.resources,
+        at,
+        ...(region ? { region } : {}),
+      }),
+    );
+    if (type === 'farm') kingdom.quests = { ...kingdom.quests, builtFarm: true };
+    if (type === 'fort') {
+      const entry = w().map.regions.find((r) => r.id === regionId);
+      if (entry) entry.fortLevel = targetLevel;
+    }
   }
   kingdom.queue = kingdom.queue.filter((entry) => !completed.includes(entry));
   promoteDemoBuild(kingdom, now);
 }
 
+function addResult(kingdom: KingdomView, id: string, at: number, line: string) {
+  kingdom.results = [{ id, at, line }, ...kingdom.results].slice(0, RECENT_RESULTS_LIMIT);
+}
+
+function setStock(kingdom: KingdomView, cost: ResourceCost, now: number, sign: number) {
+  kingdom.resources = Object.fromEntries(
+    RESOURCE_IDS.map((r) => {
+      const state = settle(kingdom.resources[r], now);
+      return [r, { ...state, amount: state.amount + sign * (cost[r] ?? 0) }];
+    }),
+  ) as KingdomView['resources'];
+}
+
+function refreshDemoEconomy(k: KingdomView, at: number) {
+  const upkeep = kingdomUpkeep(k.regions, k.armies);
+  const economy = deriveEconomy(k.regions, k.buildings, upkeep);
+  k.resources = Object.fromEntries(
+    RESOURCE_IDS.map((id) => [
+      id,
+      {
+        ...settle(k.resources[id], at),
+        ratePerHour: economy.rates[id],
+        cap: economy.caps[id],
+      },
+    ]),
+  ) as KingdomView['resources'];
+  k.populationCap = economy.populationCap;
+}
+
+function station(kingdom: KingdomView, regionId: string, units: UnitCounts) {
+  if (!Object.values(units).some((n) => n)) return;
+  const here = kingdom.armies.find((a) => a.regionId === regionId && a.status === 'stationed');
+  if (here) {
+    for (const [u, n] of Object.entries(units)) here.units[u] = (here.units[u] ?? 0) + n;
+  } else {
+    kingdom.armies.push({
+      id: `a${nextBuild++}`,
+      status: 'stationed',
+      regionId,
+      units: { ...units },
+      targetRegionId: null,
+      departsAt: null,
+      arrivesAt: null,
+      path: null,
+    });
+  }
+}
+
+function promoteDemoTraining(kingdom: KingdomView, now: number) {
+  const running = new Set(
+    kingdom.training.filter((t) => t.status === 'in_progress').map((t) => t.buildingType),
+  );
+  kingdom.training = kingdom.training.map((t) => {
+    if (t.status !== 'queued' || running.has(t.buildingType)) return t;
+    running.add(t.buildingType);
+    return { ...t, status: 'in_progress', startedAt: now, completesAt: now + DEMO_TRAIN_MS, position: null };
+  });
+}
+
+function finishDemoTraining(kingdom: KingdomView, now: number) {
+  const done = kingdom.training.filter((t) => t.completesAt !== null && t.completesAt <= now);
+  if (!done.length || !kingdom.capitalRegionId) return;
+  for (const t of done) {
+    station(kingdom, kingdom.capitalRegionId, { [t.unit]: t.count });
+    if (t.unit === 'spearman') {
+      kingdom.quests = { ...kingdom.quests, trainedSpearmen: kingdom.quests.trainedSpearmen + t.count };
+    }
+    refreshDemoEconomy(kingdom, t.completesAt ?? now);
+    addResult(kingdom, `train:${t.id}`, t.completesAt ?? now, trainingResult(t.unit, t.count));
+  }
+  kingdom.training = kingdom.training.filter((t) => !done.includes(t));
+  promoteDemoTraining(kingdom, now);
+}
+
+function finishDemoMarches(kingdom: KingdomView, map: MapView, now: number) {
+  const done = kingdom.armies.filter(
+    (a) => a.status === 'marching' && a.arrivesAt !== null && a.arrivesAt <= now,
+  );
+  if (!done.length) return;
+  kingdom.armies = kingdom.armies.filter((a) => !done.includes(a));
+  for (const a of done) {
+    const target = map.regions.find((r) => r.id === a.targetRegionId);
+    if (!target) continue;
+    if (target.ownerKingdomId === kingdom.id) {
+      station(kingdom, target.id, a.units);
+      continue;
+    }
+    const defenders = { spearman: target.banditTroops };
+    const def = fieldBattleDefence(target.terrain, target.fortLevel ?? 0, defenders);
+    const { log } = simulateBattleV2(
+      a.units,
+      { side: 'N' },
+      def.layout,
+      def.garrison,
+      { terrain: target.terrain, field: def.field },
+      a.id,
+    );
+    const captured = log.outcome === 'attacker_won' && !target.ownerKingdomId;
+    const at = a.arrivesAt ?? now;
+    kingdom.battles = [
+      {
+        id: a.id,
+        role: 'attacker',
+        regionName: target.name,
+        opponentName: target.ownerName,
+        result: log.outcome,
+        captured,
+        foughtAt: at,
+        log,
+      },
+      ...kingdom.battles,
+    ];
+    if (captured) {
+      map.regions = map.regions.map((r) =>
+        r === target
+          ? {
+              ...r,
+              ownerKingdomId: kingdom.id,
+              ownerName: kingdom.name,
+              banditTroops: 0,
+            }
+          : r,
+      );
+      kingdom.regions = [
+        ...kingdom.regions,
+        {
+          id: target.id,
+          name: target.name,
+          terrain: target.terrain,
+          hasIron: target.hasIron,
+          fieldOrders: null,
+        },
+      ];
+      kingdom.quests = { ...kingdom.quests, capturedLand: true };
+    }
+    addResult(
+      kingdom,
+      `battle:${a.id}`,
+      at,
+      battleResult(target.name, true, log.outcome === 'attacker_won', captured, false),
+    );
+    const destination = captured ? target.id : a.path?.[0];
+    if (destination) station(kingdom, destination, log.attackerAfter);
+  }
+  refreshDemoEconomy(kingdom, now);
+}
+
 const reply = () => {
-  const kingdom = w().kingdom;
+  const { kingdom, map } = w();
   const serverNow = Date.now();
   finishDemoBuilds(kingdom, serverNow);
-  return Promise.resolve({ kingdom: { ...kingdom }, serverNow });
+  finishDemoTraining(kingdom, serverNow);
+  finishDemoMarches(kingdom, map, serverNow);
+  if (!showSample()) {
+    kingdom.militaryPopulation =
+      kingdom.armies.reduce((n, a) => n + populationUsed(a.units), 0) +
+      kingdom.training.reduce((n, t) => n + populationUsed({ [t.unit]: t.count }), 0);
+    const orders = kingdom.garrison;
+    const atCapital = kingdom.armies.find((a) => a.regionId === kingdom.capitalRegionId)?.units ?? {};
+    const { wall, gate, reserve, rule } = resolveGarrison(atCapital, orders);
+    kingdom.garrison = { wall, gate, reserve, rule };
+  }
+  kingdom.resourceBreakdown = resourceBreakdown({
+    ...kingdom,
+    upkeep: kingdomUpkeep(kingdom.regions, kingdom.armies),
+  });
+  return Promise.resolve({ kingdom: structuredClone(kingdom), serverNow });
 };
 
 /** Same shape as `api`, with shortened local construction and in-memory defence edits. */
@@ -334,7 +579,24 @@ export const demoApi = {
   pushUnsubscribe: () => Promise.resolve({}),
   seasons: () => Promise.resolve({ seasons: [w().season], serverNow: Date.now() }),
   join: () => Promise.resolve({ kingdomId: 'k0' }),
-  map: () => Promise.resolve({ map: w().map, serverNow: Date.now() }),
+  map: () => {
+    const { kingdom, map } = w();
+    return Promise.resolve({
+      map: {
+        ...structuredClone(map),
+        regions: map.regions.map((r) => ({
+          ...r,
+          defence: defenceEstimate({
+            terrain: r.terrain,
+            troops: r.banditTroops,
+            fortLevel: r.fortLevel ?? 0,
+            ...(r.isCapital && r.ownerKingdomId === kingdom.id ? { pieces: kingdom.fort.pieces } : {}),
+          }),
+        })),
+      },
+      serverNow: Date.now(),
+    });
+  },
   journals: () =>
     Promise.resolve({
       journals: [
@@ -365,6 +627,17 @@ export const demoApi = {
       },
     }),
   kingdom: reply,
+  claimQuest: (_id: string, quest: QuestId) => {
+    const { kingdom } = w();
+    const step = dayOneQuests(kingdom.quests).find((s) => s.id === quest);
+    if (!step?.complete || !step.unlocked)
+      return Promise.reject(new ApiRequestError(409, 'quest_incomplete'));
+    if (!step.claimed) {
+      kingdom.resources = applyReward(kingdom.resources, step.reward, Date.now());
+      kingdom.quests = { ...kingdom.quests, claimed: [...kingdom.quests.claimed, quest] };
+    }
+    return reply();
+  },
   build: (_id: string, regionId: string, type: string) => {
     const kingdom = w().kingdom;
     const now = Date.now();
@@ -383,6 +656,7 @@ export const demoApi = {
     ) as ResourceAmounts;
     if (shortfall(resources, plan.cost).length)
       return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
+    setStock(kingdom, plan.cost, now, -1);
     const index = nextBuild++;
     kingdom.queue = [
       ...kingdom.queue,
@@ -412,6 +686,7 @@ export const demoApi = {
       pieces: plan.layout.map((p: FortPiece) => ({ ...p, hp: FORTS[p.kind].hp })),
       order: null,
     };
+    if (edit.place.length) addResult(k, `fort:${nextBuild++}`, Date.now(), fortResult(edit.place.length));
     return reply();
   },
   /** Demo: validated with the real shared rules, saved in memory. */
@@ -429,14 +704,70 @@ export const demoApi = {
     const kingdom = w().kingdom;
     const now = Date.now();
     finishDemoBuilds(kingdom, now);
-    if (!kingdom.queue.some(({ id }) => id === queueId))
-      return Promise.reject(new ApiRequestError(404, 'not_found'));
+    const order = kingdom.queue.find(({ id }) => id === queueId);
+    if (!order) return Promise.reject(new ApiRequestError(404, 'not_found'));
+    if (isBuildingId(order.type)) setStock(kingdom, buildCost(order.type, order.targetLevel), now, 1);
     kingdom.queue = kingdom.queue.filter(({ id }) => id !== queueId);
     promoteDemoBuild(kingdom, now);
     return reply();
   },
-  train: reply,
-  cancelTraining: reply,
+  train: (_id: string, unit: string, count: number) => {
+    const { kingdom } = w();
+    const now = Date.now();
+    finishDemoTraining(kingdom, now);
+    const trainingBuilding = isUnitId(unit) ? UNITS[unit].trainedAt : undefined;
+    const level =
+      kingdom.buildings.find((b) => b.type === trainingBuilding && b.regionId === kingdom.capitalRegionId)
+        ?.level ?? 0;
+    const plan = planTraining({
+      unit,
+      count,
+      buildingLevel: level,
+      populationHeadroom: kingdom.populationCap - kingdom.population - kingdom.militaryPopulation,
+    });
+    if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
+    if (
+      kingdom.training.filter((t) => t.buildingType === plan.building && t.status === 'queued').length >=
+      TRAINING_QUEUE_LENGTH
+    )
+      return Promise.reject(new ApiRequestError(409, 'training_queue_full'));
+    const have = Object.fromEntries(
+      RESOURCE_IDS.map((r) => [r, currentAmount(kingdom.resources[r], now)]),
+    ) as ResourceAmounts;
+    if (shortfall(have, plan.cost).length)
+      return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
+    setStock(kingdom, plan.cost, now, -1);
+    const index = nextBuild++;
+    kingdom.training.push({
+      id: `t${index}`,
+      unit,
+      count,
+      buildingType: plan.building,
+      status: 'queued',
+      position: index,
+      startedAt: null,
+      completesAt: null,
+    });
+    promoteDemoTraining(kingdom, now);
+    return reply();
+  },
+  cancelTraining: (_id: string, id: string) => {
+    const { kingdom } = w();
+    const now = Date.now();
+    finishDemoTraining(kingdom, now);
+    const order = kingdom.training.find((t) => t.id === id);
+    if (!order) return Promise.reject(new ApiRequestError(404, 'not_found'));
+    const plan = planTraining({
+      unit: order.unit,
+      count: order.count,
+      buildingLevel: 1,
+      populationHeadroom: Infinity,
+    });
+    if (plan.ok) setStock(kingdom, plan.cost, now, 1);
+    kingdom.training = kingdom.training.filter((t) => t.id !== id);
+    promoteDemoTraining(kingdom, now);
+    return reply();
+  },
   /** Demo: splits the units off a stationed army and sends them along the shortest road. */
   /** Demo: only the first rival capital has been seen before; the others are "unknown layout". */
   scout: (_id: string, regionId: string) => {
@@ -458,6 +789,11 @@ export const demoApi = {
     const army = kingdom.armies.find((a) => a.status === 'stationed' && a.regionId === fromRegionId);
     const route = routeToFirstFight(map.regions, map.edges, fromRegionId, targetRegionId, kingdom.id);
     if (!army || !route) return Promise.reject(new ApiRequestError(404, 'not_found'));
+    if (
+      !Object.values(units).some((n) => n > 0) ||
+      Object.entries(units).some(([u, n]) => !Number.isInteger(n) || n < 0 || n > (army.units[u] ?? 0))
+    )
+      return Promise.reject(new ApiRequestError(409, 'not_enough_units'));
     for (const [id, n] of Object.entries(units)) army.units[id] = Math.max(0, (army.units[id] ?? 0) - n);
     kingdom.armies = kingdom.armies.filter(
       (a) => (a === army && Object.values(a.units).some((n) => n)) || a !== army,
@@ -469,9 +805,10 @@ export const demoApi = {
       units,
       targetRegionId: route.blockedAt ?? targetRegionId,
       departsAt: now,
-      arrivesAt: marchArrival(now, route.hours, units),
+      arrivesAt: showSample() ? marchArrival(now, route.hours, units) : now + DEMO_MARCH_MS,
       path: route.path,
     });
+    refreshDemoEconomy(kingdom, now);
     return reply();
   },
   setRegionField: (_id: string, regionId: string, orders: RegionFieldOrders) => {

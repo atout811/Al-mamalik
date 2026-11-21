@@ -14,6 +14,10 @@ import type {
   ScoreRow,
   ScoutSnapshot,
   RegionFieldOrders,
+  Completion,
+  QuestEvidence,
+  QuestId,
+  ResourceBreakdown,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -94,6 +98,9 @@ export interface KingdomView {
   season: { id: string; name: string; status: string; startsAt: number; endsAt: number };
   capitalRegionId: string | null;
   resources: KingdomResources;
+  resourceBreakdown: ResourceBreakdown;
+  results: Completion[];
+  quests: QuestEvidence;
   population: number;
   populationCap: number;
   regions: {
@@ -183,6 +190,7 @@ export interface MapRegion {
   hasIron: boolean;
   banditTroops: number;
   fortLevel?: number;
+  defence?: number;
 }
 
 export interface MapView {
@@ -222,6 +230,8 @@ const realApi = {
   unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
   shared: (token: string) => request<{ battle: SharedBattleView }>('GET', `/shared/${token}`),
   kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
+  claimQuest: (id: string, quest: QuestId) =>
+    request<KingdomReply>('POST', `/kingdoms/${id}/quest-claims`, { quest }),
   build: (kingdomId: string, regionId: string, type: string) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
   cancelBuild: (kingdomId: string, queueId: string) =>

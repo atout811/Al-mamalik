@@ -393,13 +393,17 @@ class MapScene extends AtlasScene {
           ...(resource === 'horses' ? { play: 'ts:sheep:idle' } : {}),
         });
       }
-      if (isRareRegion({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false }) && !d.isCapital) {
-        this.put(list, 'ts:goldglow', x, y + 4, {
-          scale: 0.9,
+      if (
+        r.fog.kind === 'visible' &&
+        isRareRegion({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false }) &&
+        !d.isCapital
+      ) {
+        this.put(list, 'ts:goldglow', x + 30, y + 8, {
+          scale: 1,
           oy: 0.5,
-          alpha: 0.75,
+          alpha: 0.95,
           play: 'ts:goldglow',
-          depth: depthAt(y) - 2,
+          depth: depthAt(y + 14) - 1,
         });
       }
       const important = d.isCapital || isCitadel;

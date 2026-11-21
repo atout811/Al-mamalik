@@ -1,5 +1,4 @@
 import {
-  ARMY_ABROAD_UPKEEP_MULTIPLIER,
   BUILDINGS,
   deriveEconomy,
   firstEnemyFort,
@@ -13,7 +12,7 @@ import {
   shortfall,
   TRAINING_QUEUE_LENGTH,
   UNITS,
-  armyUpkeep,
+  kingdomUpkeep,
   CAPITAL_SIEGE,
   isBuildingId,
   productionPerHour,
@@ -21,6 +20,7 @@ import {
   unitTotal,
   VASSALAGE,
   type BuildingId,
+  type KingdomResources,
   type ResourceAmounts,
   type ResourceCost,
   type ResourceId,
@@ -59,7 +59,7 @@ export async function refreshEconomy(
   kingdom: KingdomRow,
   at: UtcMillis,
   cascade = true,
-): Promise<void> {
+): Promise<KingdomResources> {
   const regions = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
     'select id, terrain, has_iron from regions where owner_kingdom_id = $1',
     [kingdom.id],
@@ -68,18 +68,19 @@ export async function refreshEconomy(
     'select region_id, type, level from buildings where kingdom_id = $1',
     [kingdom.id],
   );
-  const armies = await tx.query<{ units: Record<string, number>; home: boolean }>(
-    `select a.units, coalesce(r.owner_kingdom_id = a.kingdom_id, false) as home
-     from armies a left join regions r on r.id = a.region_id and a.status = 'stationed'
-     where a.kingdom_id = $1`,
+  const armies = await tx.query<{ units: Record<string, number>; region_id: string | null; status: string }>(
+    'select units, region_id, status from armies where kingdom_id = $1',
     [kingdom.id],
   );
 
-  const upkeep = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0, horses: 0 } as Record<ResourceId, number>;
-  for (const a of armies) {
-    const bill = armyUpkeep(cleanUnits(a.units), !a.home, ARMY_ABROAD_UPKEEP_MULTIPLIER);
-    for (const r of RESOURCE_IDS) upkeep[r] += bill[r];
-  }
+  const upkeep = kingdomUpkeep(
+    regions,
+    armies.map((a) => ({
+      status: a.status,
+      regionId: a.region_id,
+      units: cleanUnits(a.units),
+    })),
+  );
   const economy = deriveEconomy(
     regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
     buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
@@ -140,6 +141,16 @@ export async function refreshEconomy(
     const overlord = await lockKingdom(tx, meta.overlord_kingdom_id);
     if (overlord) await refreshEconomy(tx, overlord, at, false);
   }
+  return Object.fromEntries(
+    RESOURCE_IDS.map((r) => [
+      r,
+      {
+        ...settled[r],
+        ratePerHour: rates[r],
+        cap: economy.caps[r],
+      },
+    ]),
+  ) as KingdomResources;
 }
 
 /** Adds units to the kingdom's stationed army in a region (creating it if needed). */

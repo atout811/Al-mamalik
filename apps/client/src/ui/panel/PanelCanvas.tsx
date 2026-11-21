@@ -38,6 +38,8 @@ export function PanelCanvas({
     if (g.scale.width !== w * zoom || g.scale.height !== h * zoom) g.scale.resize(w * zoom, h * zoom);
     g.canvas.style.width = `${w}px`;
     g.canvas.style.height = `${h}px`;
+    // Input coordinates must use the CSS box after sizing the high-DPI canvas.
+    g.scale.refresh();
   };
 
   useEffect(() => {

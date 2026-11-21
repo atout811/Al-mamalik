@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { currentAmount, POINTS, RESOURCES } from '@mamalik/shared';
+import { currentAmount, POINTS, RESOURCES, type ResourceId } from '@mamalik/shared';
 import { api, type MapView, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
 import { errorMessage, formatCompact } from './format.ts';
@@ -18,6 +18,7 @@ import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from './ui/panel/shared.ts';
 import { play } from './ui/sound.ts';
 import { useKingdom } from './useKingdom.ts';
+import { CompletionNotice, ResourceDetails } from './screens/Guidance.tsx';
 const CapitalScreen = lazy(() =>
   import('./screens/CapitalScreen.tsx').then((m) => ({ default: m.CapitalScreen })),
 );
@@ -76,6 +77,7 @@ export function App() {
   const [kingdomId, setKingdomId] = useState<string | null>(null);
   const [view, setView] = useState<HudView>('map');
   const [menu, setMenu] = useState(false);
+  const [resource, setResource] = useState<ResourceId | null>(null);
   const [mapData, setMapData] = useState<MapView | null>(null);
   const [mapDrawn, setMapDrawn] = useState(false);
   const [townDrawn, setTownDrawn] = useState(false);
@@ -110,6 +112,7 @@ export function App() {
     setView('map');
     setMapDrawn(false);
     setMapData(null);
+    setResource(null);
   };
   const go = useCallback((v: HudView) => {
     setView((cur) => {
@@ -117,6 +120,7 @@ export function App() {
       return v;
     });
     setMenu(false);
+    setResource(null);
   }, []);
   const onDrawn = useCallback(() => setMapDrawn(true), []);
   const onTownDrawn = useCallback(() => setTownDrawn(true), []);
@@ -219,7 +223,11 @@ export function App() {
   const actions = {
     onBack: () => go('map'),
     onOpen: go,
-    onMenu: setMenu,
+    onMenu: (open: boolean) => {
+      setResource(null);
+      setMenu(open);
+    },
+    onResource: (id: ResourceId) => setResource((open) => (open === id ? null : id)),
   };
 
   return (
@@ -254,6 +262,15 @@ export function App() {
         )}
         <div key={`fade-${view}`} className="scene-fade" aria-hidden />
         <LoadingOverlay text={loadingText} />
+        {kingdom && <CompletionNotice key={kingdom.id} results={kingdom.results} />}
+        {kingdom && resource && (
+          <ResourceDetails
+            kingdom={kingdom}
+            resource={resource}
+            now={k.now}
+            onClose={() => setResource(null)}
+          />
+        )}
       </div>
     </main>
   );

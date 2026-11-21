@@ -9,6 +9,7 @@ import {
   type SiegeLog,
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
+import { DEMO, DEMO_MARCH_MS } from '../demo.ts';
 import { formatDuration, formatGameTime } from '../format.ts';
 import { routePreview } from '../map/mapLive.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
@@ -16,6 +17,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { pickerBlocks } from '../ui/panel/picker.ts';
 import type { KingdomState } from '../useKingdom.ts';
+import { visualDemo } from '../ui/visualDemo.ts';
 import { draftFromPlanner, initialPlanner, plannerBlocks, type PlannerState } from './AttackPlanner.tsx';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
@@ -133,6 +135,7 @@ export function MarchSheet({
       });
     if (!army) blocks.push({ k: 'text', text: 'مفيش جيش واقف هنا.', tone: 'muted' });
     if (route) {
+      const arrival = DEMO && !visualDemo ? now + DEMO_MARCH_MS : (route.arrivesAt ?? now);
       if (route.blockedAt)
         blocks.push({
           k: 'text',
@@ -143,7 +146,7 @@ export function MarchSheet({
       blocks.push(
         {
           k: 'text',
-          text: `⏳ ${formatDuration((route.arrivesAt ?? now) - now)} · يوصل ${formatGameTime(route.arrivesAt ?? now)}`,
+          text: `⏳ ${formatDuration(arrival - now)} · يوصل ${formatGameTime(arrival)}`,
         },
         { k: 'text', text: 'على الطريق:', tone: 'muted', size: 15 },
         ...route.stops.map((s): Block => ({
@@ -175,7 +178,10 @@ export function MarchSheet({
       k: 'button',
       label: 'يلا',
       disabled: busy || !route || unitTotal(chosen) === 0,
-      onTap: () => void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan)).then(onClose),
+      onTap: () =>
+        void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan)).then((sent) => {
+          if (sent) onClose();
+        }),
     });
   }
 

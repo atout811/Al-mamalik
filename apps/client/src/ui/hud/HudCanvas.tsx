@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
+import type { ResourceId } from '@mamalik/shared';
 import { ICON, PIXEL_ART_CONFIG, iconKey, loadTsAssets } from '../tsAssets.ts';
 import {
   COLORS,
@@ -16,9 +17,9 @@ import {
   setKitText,
   viewSize,
 } from '../kit/index.ts';
-import { isMuted, onMutedChange, setMuted } from '../sound.ts';
+import { isMuted, onMutedChange, play, setMuted } from '../sound.ts';
 
-export type HudResource = { id: string; have: number; cap: number; label: string };
+export type HudResource = { id: ResourceId; have: number; cap: number; label: string };
 export type HudView = 'map' | 'capital' | 'journal' | 'alerts' | 'profile' | 'command';
 export type HudData = {
   name: string;
@@ -36,6 +37,7 @@ export type HudActions = {
   onBack: () => void;
   onOpen: (view: HudView) => void;
   onMenu: (open: boolean) => void;
+  onResource: (id: ResourceId) => void;
 };
 
 export const HUD_H = 82;
@@ -224,6 +226,16 @@ class HudScene extends Phaser.Scene {
       );
       t.setOrigin(0, 0.5).setAlign('left');
       this.chips.set(r.id, t);
+      add(
+        this.add
+          .rectangle(cx, y - 3, cw, 35, 0, 0)
+          .setOrigin(0, 0)
+          .setInteractive(),
+      ).on('pointerup', () => {
+        if (this.menu) return;
+        play('tap');
+        this.actions?.onResource(r.id);
+      });
     });
 
     if (this.menu) this.drawMenu(add, a, d, w);

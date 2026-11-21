@@ -8,8 +8,10 @@ import {
   RESOURCES,
   shortfall,
   type ResourceCost,
+  type BuildingId,
 } from '@mamalik/shared';
 import { api, type KingdomView } from '../api.ts';
+import { DEMO, DEMO_BUILD_MS } from '../demo.ts';
 import { ERROR_MESSAGES, formatAmount, formatDuration } from '../format.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
@@ -23,14 +25,16 @@ const costText = (cost: ResourceCost): string =>
     .join(' · ');
 
 /** What can be built or upgraded in one of my regions, as panel rows. Tapping an enabled row orders the work. */
-export function buildBlocks(state: KingdomState, region: View): Block[] {
+export function buildBlocks(state: KingdomState, region: View, only?: BuildingId): Block[] {
   const { kingdom, busy, now, run } = state;
   if (!kingdom) return [];
   const kingdomId = kingdom.id;
   const notStarted = now < kingdom.season.startsAt;
   const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   for (const id of RESOURCE_IDS) have[id] = currentAmount(kingdom.resources[id], now);
-  const options = BUILDING_IDS.filter((id) => BUILDINGS[id].milestone <= ACTIVE_MILESTONE)
+  const options = BUILDING_IDS.filter(
+    (id) => (!only || id === only) && BUILDINGS[id].milestone <= ACTIVE_MILESTONE,
+  )
     .map((id) => ({
       id,
       plan: planBuild({
@@ -64,7 +68,7 @@ export function buildBlocks(state: KingdomState, region: View): Block[] {
         : null;
     const title = plan.ok ? `${BUILDINGS[id].nameAr} ← مستوى ${plan.targetLevel}` : BUILDINGS[id].nameAr;
     const sub = plan.ok
-      ? `${costText(plan.cost)} · ⏳ ${formatDuration(plan.seconds * 1000)}${plan.startsNow ? '' : ' · هيستنى في الطابور'}${reason ? `\n${reason}` : ''}`
+      ? `${costText(plan.cost)} · ⏳ ${formatDuration(DEMO ? DEMO_BUILD_MS : plan.seconds * 1000)}${plan.startsNow ? '' : ' · هيستنى في الطابور'}${reason ? `\n${reason}` : ''}`
       : (reason ?? '');
     const canBuild = !(busy || notStarted || reason !== null);
     return {

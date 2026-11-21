@@ -11,6 +11,7 @@ import {
   shortfall,
   type ResourceAmounts,
   cellKey,
+  defenceEstimate,
   diffLayout,
   FORT_KINDS,
   FORTS,
@@ -37,6 +38,7 @@ import { capitalPreview } from '../kingdom/capitalPreview.ts';
 import { atlasChrome } from '../ui/sceneArt.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { defenceText } from './Guidance.tsx';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import type { ReplayLog } from '../replay/isoReplay.ts';
@@ -322,7 +324,21 @@ export function CapitalScreen({
   };
   const affordable = plan.ok && !shortfall(resources, plan.cost).length;
 
-  const dock: Block[] = [];
+  const dock: Block[] =
+    capital && !editing
+      ? [
+          {
+            k: 'text',
+            text: defenceText(
+              defenceEstimate({
+                terrain: capital.terrain,
+                troops: Object.values(stationed).reduce((sum, n) => sum + (n ?? 0), 0),
+                pieces: kingdom.fort.pieces,
+              }),
+            ),
+          },
+        ]
+      : [];
   if (selectedFort && !editing)
     dock.push({
       k: 'text',

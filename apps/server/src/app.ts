@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
+  ClaimQuestCommand,
   FortCommand,
   GarrisonCommand,
   JoinSeasonCommand,
@@ -26,6 +27,7 @@ import { declareRebellion } from './services/vassal.ts';
 import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
+import { claimQuest } from './services/guidance.ts';
 import { getSeasonMap } from './services/map.ts';
 import { getScout } from './services/scout.ts';
 import { setRegionField } from './services/regionField.ts';
@@ -229,6 +231,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/quest-claims', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const { quest } = ClaimQuestCommand.parse(req.body);
+    await claimQuest(deps.db, { userId: user.id, kingdomId, quest, now: now() });
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId), serverNow: now() };
   });
 
   app.delete('/kingdoms/:kingdomId/builds/:queueId', async (req) => {

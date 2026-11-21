@@ -15,7 +15,7 @@ export interface KingdomState {
   /** Server time, ticking every second. */
   now: number;
   readNow: () => number;
-  run: (action: () => Promise<Reply>) => Promise<void>;
+  run: (action: () => Promise<Reply>) => Promise<boolean>;
 }
 
 /** Loads one kingdom and keeps it fresh. Shared by the resource bar and the kingdom screen. */
@@ -74,10 +74,17 @@ export function useKingdom(kingdomId: string | null): KingdomState {
   }, []);
 
   useEffect(() => {
-    if (!PLAYTEST_CLIENT || !playtestToken || !kingdomId) return;
-    // Other bots may send an army or change ownership while this tab is idle.
-    const id = setInterval(() => void load(), 3000);
-    return () => clearInterval(id);
+    if (!kingdomId) return;
+    // Foreign orders and completed events can arrive without a local command or timer.
+    const refreshVisible = () => {
+      if (!document.hidden) void load();
+    };
+    const id = setInterval(refreshVisible, PLAYTEST_CLIENT && playtestToken ? 3000 : 30_000);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', refreshVisible);
+    };
   }, [kingdomId, load]);
 
   // When a timer runs out, ask the server what finished (once per entry, after a short grace period).
@@ -101,10 +108,12 @@ export function useKingdom(kingdomId: string | null): KingdomState {
       try {
         apply(await action());
         play('confirm');
+        return true;
       } catch (err) {
         setActionError(errorMessage(err));
         play('error');
         await load();
+        return false;
       } finally {
         setBusy(false);
       }

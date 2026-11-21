@@ -1,4 +1,4 @@
-import { BUILDINGS, type BuildingId, type UtcMillis } from '@mamalik/shared';
+import { buildResult, type TerrainId, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
@@ -7,6 +7,7 @@ import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
 import { siegeFamine, siegeSurrender } from './siege.ts';
 import { furyEnd, rebellionFight } from './vassal.ts';
+import { resourcesFromRow } from './kingdoms.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -44,15 +45,25 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
      on conflict (region_id, type) do update set level = excluded.level, updated_at = excluded.updated_at`,
     [kingdomId, entry.region_id, entry.building_type, entry.target_level, iso(firesAt)],
   );
-  await tx.query(`update build_queue set status = 'done' where id = $1`, [queueId]);
-
-  await refreshEconomy(tx, kingdom, firesAt);
+  const after = await refreshEconomy(tx, kingdom, firesAt);
+  const [land] = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
+    'select id, terrain, has_iron from regions where id = $1',
+    [entry.region_id],
+  );
+  const line = buildResult({
+    type: entry.building_type,
+    level: entry.target_level,
+    before: resourcesFromRow(kingdom),
+    after,
+    at: firesAt,
+    ...(land ? { region: { ...land, hasIron: land.has_iron } } : {}),
+  });
+  await tx.query(`update build_queue set status = 'done', result_line = $2 where id = $1`, [queueId, line]);
   await promoteQueue(tx, kingdom, firesAt);
 
-  const name = BUILDINGS[entry.building_type as BuildingId]?.nameAr ?? entry.building_type;
   await enqueuePush(tx, kingdom.player_id, {
     title: 'الممالك',
-    body: `خلص ${name} (مستوى ${entry.target_level}) في ${kingdom.name}`,
+    body: `${kingdom.name} · ${line}`,
     url: '/',
   });
 };

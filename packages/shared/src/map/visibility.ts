@@ -27,6 +27,7 @@ export function suppliedRegions(map: SupplyMap, capitalId: string | null): Set<s
 export function banditEstimate(troops: number): string {
   if (troops <= 0) return '0';
   const step = troops < 30 ? 5 : 10;
+  if (troops < step) return String(troops);
   const low = Math.max(step, Math.floor((troops * 0.75) / step) * step);
   const high = Math.ceil((troops * 1.25) / step) * step;
   return `${low}–${high}`;
