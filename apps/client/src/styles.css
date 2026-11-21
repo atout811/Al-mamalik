@@ -63,7 +63,7 @@ h3 {
 .game {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100dvh;
   max-width: 430px;
   margin: 0 auto;
@@ -104,191 +104,6 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* ---------- Top HUD ---------- */
-
-.hud {
-  position: relative;
-  z-index: 2;
-  padding: calc(env(safe-area-inset-top) + 6px) 8px 8px;
-  background: linear-gradient(var(--leather-light), var(--leather));
-  border-bottom: 3px solid var(--gold);
-  box-shadow:
-    0 1px 0 var(--ink),
-    0 6px 14px rgb(0 0 0 / 0.45);
-}
-
-.hud-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.hud-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--gold-light);
-  text-shadow:
-    0 2px 0 #000,
-    0 0 12px rgb(217 169 63 / 0.45);
-}
-
-.hud-pop {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px;
-  border-radius: 999px;
-  background: rgb(0 0 0 / 0.35);
-  border: 1px solid var(--gold-dark);
-  color: var(--parchment);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.res-bar {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.res-bar li {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px 3px;
-  overflow: hidden;
-  border: 1.5px solid var(--gold-dark);
-  border-radius: 999px;
-  background: var(--grain), linear-gradient(var(--parchment-light), var(--parchment-dark));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.6),
-    0 2px 0 rgb(0 0 0 / 0.4);
-}
-
-.res-num {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  white-space: nowrap;
-  direction: ltr;
-}
-
-.res-num b {
-  font-size: 0.86rem;
-  font-weight: 800;
-}
-
-.res-num small {
-  font-size: 0.62rem;
-  color: var(--ink-soft);
-}
-
-.res-fill {
-  position: absolute;
-  inset-block-end: 0;
-  inset-inline-start: 0;
-  height: 3px;
-  background: linear-gradient(90deg, var(--gold-dark), var(--gold-light));
-  transition: inline-size 0.6s;
-}
-
-.res-bar li.full {
-  border-color: var(--vermilion);
-  animation: full-glow 1.6s ease-in-out infinite;
-}
-
-.res-bar li.full .res-fill {
-  background: var(--vermilion);
-}
-
-@keyframes full-glow {
-  50% {
-    box-shadow:
-      0 0 0 2px rgb(168 50 31 / 0.45),
-      0 2px 0 rgb(0 0 0 / 0.4);
-  }
-}
-
-/* ---------- Bottom navigation ---------- */
-
-.bottom-nav {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  padding: 2px 4px calc(env(safe-area-inset-bottom) + 4px);
-  background: linear-gradient(var(--leather-light), var(--leather));
-  border-top: 3px solid var(--gold);
-  box-shadow:
-    0 -1px 0 var(--ink),
-    0 -6px 14px rgb(0 0 0 / 0.45);
-}
-
-.bottom-nav button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 2px 0 0;
-  border: 0;
-  background: none;
-  color: var(--parchment-dark);
-  font: 700 0.74rem var(--font-body);
-  cursor: pointer;
-}
-
-.nav-medal {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  transition:
-    transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1),
-    background 0.2s;
-}
-
-.nav-medal img {
-  filter: drop-shadow(0 2px 0 rgb(0 0 0 / 0.5));
-  opacity: 0.8;
-}
-
-.nav-label {
-  transition: transform 0.2s;
-}
-
-.bottom-nav button.active .nav-medal {
-  background: radial-gradient(circle at 50% 35%, var(--gold-light), var(--gold) 60%, var(--gold-dark));
-  border-color: var(--ink);
-  transform: translateY(-12px) scale(1.1);
-  box-shadow:
-    0 4px 0 #5a3a12,
-    0 0 16px rgb(243 215 126 / 0.55);
-}
-
-.bottom-nav button.active .nav-medal img {
-  opacity: 1;
-}
-
-.bottom-nav button.active .nav-label {
-  color: var(--gold-light);
-  transform: translateY(-9px);
-}
-
-.bottom-nav button:active .nav-medal {
-  transform: translateY(-6px) scale(0.94);
 }
 
 /* ---------- Panels ---------- */
@@ -1198,10 +1013,6 @@ details[open] > summary {
   .game:has(.screen-capital, .screen-map) {
     max-width: min(1180px, calc(100vw - 48px));
   }
-
-  .game:has(.screen-capital, .screen-map) > :is(.hud, .bottom-nav) {
-    padding-inline: max(10px, calc((100% - 780px) / 2));
-  }
 }
 
 .atlas-title {
@@ -1454,71 +1265,8 @@ details[open] > summary {
 }
 
 /* M3 step 2: score bar, region card, march sheet, drag banner, command sheet. */
-.world-atlas .atlas-title,
 .world-atlas .map-tools {
-  inset-block-start: 56px;
-}
-
-.score-bar {
-  position: absolute;
-  z-index: 6;
-  inset-block-start: 8px;
-  inset-inline: 12px;
-  color: var(--atlas-cream);
-}
-
-.score-summary {
-  inline-size: 100%;
-  min-height: 40px;
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 12px;
-  border: 1px solid var(--atlas-gold);
-  border-radius: 9px;
-  background: linear-gradient(112deg, var(--atlas-night), var(--atlas-ink));
-  color: var(--atlas-cream);
-  font: 600 0.85rem var(--font-body);
-  align-items: center;
-}
-
-.score-summary b {
-  color: var(--atlas-sun);
-  font-size: 1.05rem;
-}
-
-.score-detail {
-  display: grid;
-  gap: 4px;
-  margin-block-start: 4px;
-  padding: 8px 12px;
-  border: 1px solid var(--atlas-gold);
-  border-radius: 9px;
-  background: var(--atlas-night);
-  font-size: 0.8rem;
-}
-
-.score-detail ul,
-.score-table {
-  margin: 0;
-  padding-inline-start: 18px;
-}
-
-.score-table {
-  list-style: none;
-  padding: 0;
-}
-
-.score-table li {
-  display: grid;
-  grid-template-columns: 1.6em 1fr auto;
-  gap: 6px;
-  padding: 2px 0;
-}
-
-.score-table li.me {
-  color: var(--atlas-sun);
-  font-weight: 700;
+  inset-block-start: 12px;
 }
 
 .region-card {
@@ -1872,4 +1620,105 @@ details[open] > summary {
 }
 .preview-note {
   color: var(--atlas-sun);
+}
+
+/* ---------- One screen: Phaser HUD on top, the stage below (M4 step 3) ---------- */
+
+.hud-slot {
+  position: relative;
+  z-index: 20;
+  block-size: calc(82px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+  background: #1b1410;
+}
+
+.hud-host {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: env(safe-area-inset-top);
+  block-size: 82px;
+}
+
+.hud-host.open {
+  block-size: calc(100dvh - env(safe-area-inset-top));
+}
+
+.hud-host > canvas {
+  display: block;
+}
+
+.stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stage > .screen {
+  position: absolute;
+  inset: 0;
+}
+
+.stage > .screen.page {
+  z-index: 5;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgb(42 111 151 / 0.18), transparent 70%),
+    var(--leather) url('/assets/ui/pattern.svg');
+}
+
+/* The map stays mounted behind other screens so coming back is instant. */
+.stage > .screen.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Scene change: fade up from dark. */
+.scene-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: #140c06;
+  pointer-events: none;
+  animation: scene-fade 0.42s ease-out forwards;
+}
+
+@keyframes scene-fade {
+  from {
+    opacity: 0.92;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.loading-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  transition: opacity 0.4s ease;
+}
+
+.loading-screen.leaving {
+  opacity: 0;
+}
+
+.loading-screen > canvas {
+  display: block;
+}
+
+.loading-fill {
+  position: relative;
+  min-height: 60dvh;
+}
+
+main.game > .loading-screen,
+#root > .loading-screen {
+  position: fixed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-fade {
+    animation: none;
+    opacity: 0;
+  }
 }

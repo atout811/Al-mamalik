@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   errorMessage,
   formatAmount,
+  formatCompact,
   formatDuration,
   formatGameTime,
   formatPerHour,
@@ -48,5 +49,18 @@ describe('formatPerHour', () => {
     expect(formatPerHour(30)).toBe('+30');
     expect(formatPerHour(-2.54)).toBe('-2.5');
     expect(formatPerHour(0)).toBe('0');
+  });
+});
+
+describe('formatCompact', () => {
+  it('shortens big numbers for the HUD', () => {
+    expect([0, 950, 1200, 9999, 12_345, 1_450_000].map(formatCompact)).toEqual([
+      '0',
+      '950',
+      '1.2k',
+      '9.9k',
+      '12k',
+      '1.4M',
+    ]);
   });
 });

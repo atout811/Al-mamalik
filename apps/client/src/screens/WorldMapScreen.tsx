@@ -10,13 +10,10 @@ import { RegionFieldView } from '../map/RegionFieldView.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
-import { SceneTitle, SceneTools } from '../ui/SceneTools.tsx';
-import { Loading } from '../ui/Shell.tsx';
+import { SceneTools } from '../ui/SceneTools.tsx';
 import { visualDemo } from '../ui/visualDemo.ts';
-import { Command } from './Command.tsx';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
-import { ScoreBar } from './ScoreBar.tsx';
 
 interface MapData {
   map: MapView;
@@ -28,12 +25,18 @@ export function WorldMapScreen({
   seasonId,
   state,
   onOpenCapital,
+  onMapData,
+  onDrawn,
 }: {
   seasonId: string;
   state: KingdomState;
   onOpenCapital: () => void;
+  /** The loaded map (for the HUD's score line), or null while it loads. */
+  onMapData: (map: MapView | null) => void;
+  /** The ground is painted and the camera is on the capital (hides the loading screen). */
+  onDrawn: () => void;
 }) {
-  const { kingdom, now } = state;
+  const { kingdom } = state;
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -42,7 +45,6 @@ export function WorldMapScreen({
     null,
   );
   const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
-  const [command, setCommand] = useState(false);
   const handle = useRef<WorldMapHandle | null>(null);
 
   // Reload owners when something changed hands (a region count or a new fight report).
@@ -69,6 +71,11 @@ export function WorldMapScreen({
   }, [seasonId, changeKey]);
 
   const map = data?.map;
+  useEffect(() => {
+    onMapData(map ?? null);
+    // If the map cannot load, drop the loading screen so the error is readable.
+    if (error && !map) onDrawn();
+  }, [map, error, onMapData, onDrawn]);
   const live = useMemo(() => (map ? buildLive(kingdom, map, Date.now()) : null), [kingdom, map]);
   const atlas = useMemo(() => {
     if (!map || !live) return null;
@@ -99,8 +106,8 @@ export function WorldMapScreen({
   }, [map, live, kingdom]);
 
   if (error && !data) return <p className="panel error">{error}</p>;
-  if (!data || data.seasonId !== seasonId || !map || !atlas || !live || !ops)
-    return <Loading text="بنفرد الخريطة…" />;
+  // The painted loading screen (App) covers the wait.
+  if (!data || data.seasonId !== seasonId || !map || !atlas || !live || !ops) return null;
 
   const { clockOffset } = data;
   const players = new Map<string, string>();
@@ -110,6 +117,13 @@ export function WorldMapScreen({
   const selected = atlas.regions.find((r) => r.id === selectedId);
   const fieldRegion = map.regions.find((r) => r.id === fieldId);
   const onTapRegion = (id: string | null) => {
+    const tapped = atlas.regions.find((r) => r.id === id);
+    // Touching your own castle walks you into the capital.
+    if (tapped?.detail?.isCapital && tapped.detail.ownerKingdomId === atlas.myKingdomId) {
+      setSelectedId(null);
+      onOpenCapital();
+      return;
+    }
     setSelectedId(id);
     const region = atlas.regions.find((r) => r.id === id);
     if (region?.fog.kind === 'visible' && region.detail && !region.detail.isCapital) setFieldId(id);
@@ -133,23 +147,18 @@ export function WorldMapScreen({
         handle={handle}
         ops={ops}
         iron={iron}
+        onDrawn={onDrawn}
       />
-      <ScoreBar map={map} now={now} />
-      <SceneTitle icon="map" title="أطلس الممالك" subtitle={visualDemo ? 'معرض الخريطة' : 'خريطة الموسم'} />
       <SceneTools zoomBy={(factor) => handle.current?.zoomBy(factor)} fitLabel="الخريطة كلها">
         {myCapital && (
-          <button className="icon-btn" aria-label="عاصمتك" onClick={() => go(myCapital.id)}>
+          <button
+            className="icon-btn"
+            aria-label="عاصمتك"
+            onClick={() => handle.current?.flyTo(myCapital.id)}
+          >
             <Icon name="kingdom" size={21} />
           </button>
         )}
-        <button
-          className="icon-btn command-btn"
-          aria-label="الجيوش والبناء والتقارير"
-          onClick={() => setCommand(true)}
-        >
-          <Icon name="sword" size={21} />
-          {incoming > 0 && <i className="badge">{incoming}</i>}
-        </button>
       </SceneTools>
 
       {drag && (
@@ -182,14 +191,6 @@ export function WorldMapScreen({
           to={march.to}
           onClose={() => setMarch(null)}
         />
-      )}
-      {command && (
-        <div className="command-sheet" role="dialog" aria-label="مركز القيادة" dir="rtl">
-          <button className="btn small secondary" onClick={() => setCommand(false)}>
-            ارجع للخريطة
-          </button>
-          {kingdom && <Command state={state} kingdomId={kingdom.id} />}
-        </div>
       )}
 
       <div className="atlas-dock atlas-map-dock">

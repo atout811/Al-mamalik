@@ -573,3 +573,30 @@ by terrain and slowest unit; only milestone-1 units.
 - **Loader:** `loadTsAssets` takes `units` and `tilesets` filters; the map loads only warriors and tileset 1, about 110
   files.
 - **Opening view:** the map opens flown in on my capital at zoom 1 instead of the whole island.
+
+## 2026-11-21 — Milestone 4, step 3 (one screen, no website)
+
+- **No tabs.** The bottom bar, `ResourceBar`, `ScoreBar` and page navigation are deleted. `App` has one `view`
+  (`map | capital | command | journal | alerts | profile`); the map is the hub.
+- **HUD in Phaser** (`ui/hud/HudCanvas.tsx`): its own small Phaser game in a 82 px strip above the stage (safe-area aware).
+  Row 1: seal (gear = menu on the map, back arrow elsewhere), kingdom name, rank/points/days left, red bell with the
+  incoming-enemy count (opens notifications). Row 2: the six resources as compact chips (icon, `formatCompact` number,
+  fill meter, gold when full). Tapping name/score opens the "how points are earned" modal with the ranking. The menu is
+  a kit panel in the same scene: while open the canvas grows to full screen (`.hud-host.open`) and dims the stage.
+  Menu rows: capital, command centre, journal, notifications, account and seasons, sound toggle.
+- **Touch the world:** tapping your own castle on the map goes straight into the capital (no region card for it); the
+  back seal returns. Everything else is reachable from the menu. Screens still in React (command, journal, alerts,
+  account) open as full pages under the HUD until step 5 moves them into Phaser.
+- **Map stays mounted** (hidden with `visibility`) while another screen is open, so coming back is instant. Cost: its
+  Phaser loop keeps running; acceptable for now, revisit in step 7 if phones get warm.
+- **Loading:** `ui/LoadingScreen.tsx` is a painted Phaser screen (sea, clouds, island, castle, pacing warrior, title,
+  animated dots, ~20 pack files). It replaces every spinner and blank state (`Loading` in `Shell.tsx` now renders it),
+  and covers the map until the ground is baked and drawn (`MapScene.onDrawn`, fired 700 ms after the first frame so the GPU
+  has the texture), with a 25 s safety timeout. It fades out (0.4 s). Scene change = a 0.42 s fade up from dark
+  (`.scene-fade`); a cloud wipe was not worth the extra art.
+- **Map load trimmed:** the map loads only the faction colours present in the season (mine, other owners, black) instead of
+  all five. The rest of the `?demo` wait is the dev server transforming ~110 files; production serves them cached.
+- **kitRow hit area:** container-level hit areas were not trusted inside the pinned HUD, so the menu puts a flat
+  rectangle over each row for taps (the pattern that works for the dim layer).
+- **Left for later:** the pre-login screens (login, profile, seasons picker) are still React in `TitleScreen` (step 5); the
+  capital still has its HTML title and select dock (step 4/5); the dock's region select and legend on the map are still HTML.

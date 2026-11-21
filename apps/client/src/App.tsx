@@ -1,15 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { api, type Me } from './api.ts';
+import { currentAmount, POINTS, RESOURCES } from '@mamalik/shared';
+import { api, type MapView, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
-import { errorMessage } from './format.ts';
+import { errorMessage, formatCompact } from './format.ts';
+import { Command } from './screens/Command.tsx';
 import { Login } from './screens/Login.tsx';
 import { Journal } from './screens/Journal.tsx';
 import { Notifications } from './screens/Notifications.tsx';
 import { Account, Profile } from './screens/Profile.tsx';
 import { Seasons } from './screens/Seasons.tsx';
 import { supabase } from './supabase.ts';
-import { BottomNav, Loading, Panel, ResourceBar, SoundToggle, type Tab } from './ui/Shell.tsx';
+import { HudCanvas, type HudData, type HudView } from './ui/hud/HudCanvas.tsx';
+import { LoadingScreen } from './ui/LoadingScreen.tsx';
+import { Panel, SoundToggle } from './ui/Shell.tsx';
 import { play } from './ui/sound.ts';
 import { useKingdom } from './useKingdom.ts';
 const CapitalScreen = lazy(() =>
@@ -54,7 +58,10 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kingdomId, setKingdomId] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('map');
+  const [view, setView] = useState<HudView>('map');
+  const [menu, setMenu] = useState(false);
+  const [mapData, setMapData] = useState<MapView | null>(null);
+  const [mapDrawn, setMapDrawn] = useState(false);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -83,12 +90,56 @@ export function App() {
 
   const openKingdom = (id: string) => {
     setKingdomId(id);
-    setTab('map');
+    setView('map');
+    setMapDrawn(false);
+    setMapData(null);
   };
-  const changeTab = (t: Tab) => {
-    if (t !== tab) play('page');
-    setTab(t);
-  };
+  const go = useCallback((v: HudView) => {
+    setView((cur) => {
+      if (cur !== v) play('page');
+      return v;
+    });
+    setMenu(false);
+  }, []);
+  const onDrawn = useCallback(() => setMapDrawn(true), []);
+
+  // Never leave the player on the loading screen if the map is slow or fails.
+  useEffect(() => {
+    if (mapDrawn || !kingdomId) return;
+    const t = window.setTimeout(() => setMapDrawn(true), 25_000);
+    return () => window.clearTimeout(t);
+  }, [mapDrawn, kingdomId]);
+
+  const kingdom = k.kingdom;
+  const hud: HudData | null = useMemo(() => {
+    if (!kingdom) return null;
+    const mine = mapData?.scores.find((s) => s.kingdomId === mapData.myKingdomId);
+    const daysLeft = mapData ? Math.max(0, Math.ceil((mapData.season.endsAt - k.now) / 86_400_000)) : 0;
+    return {
+      name: kingdom.name,
+      scoreLine:
+        mapData && mine
+          ? `المركز ${mine.rank} من ${mapData.scores.length} · ${mine.points} نقطة · باقي ${daysLeft} يوم`
+          : '',
+      population: `السكان ${kingdom.population}/${kingdom.populationCap}`,
+      scoreHelp: [
+        'إزاي بتتكسب النقط',
+        `عاصمتك مستقلة آخر الموسم: ${POINTS.independentCapital}`,
+        `كل تابع عندك: ${POINTS.perVassal}`,
+        `إقليم نادر (دهب، خيول، حديد): ${POINTS.rareRegion}`,
+        `إقليم عادي: ${POINTS.ordinaryRegion}`,
+        `كل معركة تكسبها: ${POINTS.battleWon}`,
+        ...(mapData ? ['', ...mapData.scores.map((s) => `${s.rank}. ${s.name} — ${s.points}`)] : []),
+      ].join('\n'),
+      incoming: kingdom.incoming.length,
+      resources: RESOURCES.map((r) => {
+        const st = kingdom.resources[r.id];
+        const have = currentAmount(st, k.now);
+        return { id: r.id, have, cap: st.cap, label: formatCompact(have) };
+      }),
+      view,
+    };
+  }, [kingdom, mapData, k.now, view]);
 
   if (!supabase && !DEMO) {
     return (
@@ -99,7 +150,7 @@ export function App() {
       </TitleScreen>
     );
   }
-  if (session === undefined) return <TitleScreen>{<Loading />}</TitleScreen>;
+  if (session === undefined) return <LoadingScreen />;
   if (!session) {
     return (
       <TitleScreen>
@@ -119,7 +170,7 @@ export function App() {
       </TitleScreen>
     );
   }
-  if (!me) return <TitleScreen>{<Loading />}</TitleScreen>;
+  if (!me) return <LoadingScreen />;
   if (!me.player) {
     return (
       <TitleScreen>
@@ -135,38 +186,64 @@ export function App() {
     );
   }
 
-  let body: ReactNode;
-  if (tab === 'map') {
-    body = k.kingdom ? (
-      <Suspense fallback={<Loading text="بنفرد الخريطة…" />}>
-        <WorldMapScreen seasonId={k.kingdom.season.id} state={k} onOpenCapital={() => changeTab('capital')} />
-      </Suspense>
-    ) : (
-      <Loading />
-    );
-  } else if (tab === 'capital') {
-    body = (
-      <Suspense fallback={<Loading text="بنفرد العاصمة…" />}>
-        <CapitalScreen state={k} onOpenMap={() => changeTab('map')} />
-      </Suspense>
-    );
-  } else if (tab === 'journal') {
-    body = k.kingdom ? <Journal seasonId={k.kingdom.season.id} /> : <Loading />;
-  } else if (tab === 'alerts') {
-    body = <Notifications />;
-  } else if (tab === 'profile') {
-    body = <Account me={me} seasons={<Seasons onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />} />;
-  } else {
-    body = <Loading />;
-  }
+  const loadingText = !kingdom ? 'بنحمّل' : view === 'map' && !mapDrawn ? 'بنفرد الخريطة' : null;
+  const actions = {
+    onBack: () => go('map'),
+    onOpen: go,
+    onMenu: setMenu,
+  };
 
   return (
     <main className="game">
-      <ResourceBar kingdom={k.kingdom} now={k.now} />
-      <div key={tab} className={`screen screen-${tab}`}>
-        {body}
+      <div className="hud-slot">{hud && <HudCanvas data={hud} actions={actions} menu={menu} />}</div>
+      <div className="stage">
+        {kingdom && (
+          <div className={`screen screen-map${view === 'map' ? '' : ' is-hidden'}`}>
+            <Suspense fallback={null}>
+              <WorldMapScreen
+                seasonId={kingdom.season.id}
+                state={k}
+                onOpenCapital={() => go('capital')}
+                onMapData={setMapData}
+                onDrawn={onDrawn}
+              />
+            </Suspense>
+          </div>
+        )}
+        {view !== 'map' && (
+          <div key={view} className={`screen screen-${view} page`}>
+            <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
+              {view === 'capital' && <CapitalScreen state={k} />}
+              {view === 'command' && kingdom && <Command state={k} kingdomId={kingdom.id} />}
+              {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
+              {view === 'alerts' && <Notifications />}
+              {view === 'profile' && (
+                <Account
+                  me={me}
+                  seasons={<Seasons onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />}
+                />
+              )}
+            </Suspense>
+          </div>
+        )}
+        <div key={`fade-${view}`} className="scene-fade" aria-hidden />
+        <LoadingOverlay text={loadingText} />
       </div>
-      <BottomNav tab={tab} onChange={changeTab} />
     </main>
   );
+}
+
+/** Keeps the loading screen up for a moment after it is done so it fades out instead of cutting. */
+function LoadingOverlay({ text }: { text: string | null }) {
+  const [shown, setShown] = useState<string | null>(text);
+  useEffect(() => {
+    if (text) {
+      setShown(text);
+      return;
+    }
+    const t = window.setTimeout(() => setShown(null), 450);
+    return () => window.clearTimeout(t);
+  }, [text]);
+  if (!shown) return null;
+  return <LoadingScreen text={shown} leaving={!text} />;
 }

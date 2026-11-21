@@ -118,6 +118,8 @@ class MapScene extends AtlasScene {
   private dragTo: string | null = null;
   private dragFinger: [number, number] = [0, 0];
   private dragRoute: RoutePreview | null = null;
+  /** Called once, on the first frame after the ground is baked and the camera is on the capital. */
+  onDrawn: (() => void) | null = null;
 
   constructor(
     host: HTMLDivElement,
@@ -133,8 +135,11 @@ class MapScene extends AtlasScene {
   }
 
   preload() {
+    // Only the colours this season shows (mine, the other owners, black for bandits): fewer files, faster first paint.
+    const factions = [...new Set<Faction>([...factionMap(this.atlas).values(), 'blue', 'black'])];
     loadTsAssets(this, {
       groups: ['buildings', 'units', 'terrain', 'fx'],
+      factions,
       units: ['warrior'],
       tilesets: [1],
     });
@@ -712,6 +717,8 @@ class MapScene extends AtlasScene {
     if (this.intro && this.ready) {
       this.intro = false;
       this.openOnCapital();
+      // Let the baked ground reach the GPU and a few frames draw before the loading screen lifts.
+      this.time.delayedCall(700, () => this.onDrawn?.());
     }
     const beat = this.reduced ? 0 : time;
     for (const cloud of this.clouds)
@@ -773,7 +780,9 @@ export function WorldMap({
   handle,
   ops,
   iron,
+  onDrawn,
 }: {
+  onDrawn?: () => void;
   ops: MapOps;
   iron: Map<string, boolean>;
   atlas: AtlasMap;
@@ -785,6 +794,8 @@ export function WorldMap({
   const scene = useRef<MapScene>(null);
   const select = useRef(onSelect);
   select.current = onSelect;
+  const drawn = useRef(onDrawn);
+  drawn.current = onDrawn;
   const opsRef = useRef(ops);
   opsRef.current = ops;
   useEffect(() => {
@@ -821,6 +832,7 @@ export function WorldMap({
         );
         instance.setIron(iron);
         instance.setSelected(selectedId);
+        instance.onDrawn = () => drawn.current?.();
         return instance;
       }}
     />

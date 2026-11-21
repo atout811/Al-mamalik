@@ -109,3 +109,12 @@ export function errorMessage(err: unknown): string {
     ? ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES]
     : ERROR_MESSAGES.internal;
 }
+
+/** Short number for the HUD chips: 950, 1.2k, 12k, 1.4M. */
+export function formatCompact(n: number): string {
+  const v = Math.floor(n);
+  if (v < 1000) return String(v);
+  if (v < 10_000) return `${Math.floor(v / 100) / 10}k`;
+  if (v < 1_000_000) return `${Math.floor(v / 1000)}k`;
+  return `${Math.floor(v / 100_000) / 10}M`;
+}
