@@ -22,6 +22,7 @@ export interface MapRegion {
   y: number;
   ownerKingdomId: string | null;
   ownerName: string | null;
+  oathbreakerUntil: number | null;
   /** True for a kingdom's capital region. */
   isCapital: boolean;
   hasIron: boolean;
@@ -68,13 +69,14 @@ export async function getSeasonMap(
     map_y: number;
     owner_kingdom_id: string | null;
     owner_name: string | null;
+    oathbreaker_until: Date | null;
     is_capital: boolean;
     has_iron: boolean;
     fort_level: number;
     neutral_garrison: Record<string, number>;
     bandits_since: Date;
   }>(
-    `select r.id, r.name, r.terrain, r.map_x, r.map_y, r.owner_kingdom_id, k.name as owner_name,
+    `select r.id, r.name, r.terrain, r.map_x, r.map_y, r.owner_kingdom_id, k.name as owner_name, k.oathbreaker_until,
             coalesce(k.capital_region_id = r.id, false) as is_capital,
             r.has_iron, r.neutral_garrison, coalesce(b.level, 0) as fort_level,
             coalesce((select max(fought_at) from battles where region_id = r.id and defender_kingdom_id is null), s.starts_at) as bandits_since
@@ -121,6 +123,8 @@ export async function getSeasonMap(
         y: r.map_y,
         ownerKingdomId: r.owner_kingdom_id,
         ownerName: r.owner_name,
+        oathbreakerUntil:
+          r.oathbreaker_until && r.oathbreaker_until.getTime() > now ? r.oathbreaker_until.getTime() : null,
         isCapital: r.is_capital,
         hasIron: r.has_iron,
         fortLevel: r.fort_level,

@@ -21,7 +21,7 @@ import {
 import { audioPreferences, onAudioChange, setAudioPreference } from '../sound.ts';
 
 export type HudResource = { id: ResourceId; have: number; cap: number; label: string };
-export type HudView = 'map' | 'capital' | 'journal' | 'alerts' | 'profile' | 'command';
+export type HudView = 'map' | 'capital' | 'journal' | 'alerts' | 'profile' | 'command' | 'politics';
 export type HudData = {
   name: string;
   /** "المركز 2 من 5 · 180 نقطة · باقي 14 يوم", or empty while the map is not loaded. */
@@ -307,6 +307,12 @@ class HudScene extends Phaser.Scene {
     const pw = Math.min(w - 24, 360);
     const rows: { title: string; sub: string; icon: string; go: () => void }[] = [
       { title: 'العاصمة', sub: 'ابني وجنّد وحصّن', icon: iconKey(ICON.hammer), go: () => a.onOpen('capital') },
+      {
+        title: 'العهود والسوق',
+        sub: 'اتفق وبادل الموارد',
+        icon: iconKey(ICON.gold),
+        go: () => a.onOpen('politics'),
+      },
       {
         title: 'الجيوش والبناء والتقارير',
         sub: 'مركز القيادة',

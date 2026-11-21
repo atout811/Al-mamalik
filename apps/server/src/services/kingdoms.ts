@@ -135,6 +135,7 @@ export type KingdomRow = Record<string, unknown> & {
   ends_at: Date;
   overlord_kingdom_id: string | null;
   fury_until: Date | null;
+  oathbreaker_until: Date | null;
   protected_until: Date | null;
   claimed_quests: QuestId[];
   tribute_rates: Partial<ResourceAmounts>;

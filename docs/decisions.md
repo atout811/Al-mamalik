@@ -753,3 +753,26 @@ by terrain and slowest unit; only milestone-1 units.
   with troops in camp and a border warning when exposed.
 - Journals snapshot the same points leaderboard used on the map and compare it to the previous points
   snapshot. The first report compares against the starting kingdom. Earlier reports keep their stored bodies, and the API omits their old region-count leaderboard.
+
+## 2026-11-21 — Playtest round 1 politics and market
+
+- Non-aggression is the first treaty. Players choose 12–168 game hours, defaulting to 48, and offers
+  expire after 24 hours. Each side pays 20 gold on acceptance. The GDD calls for separate ally
+  defence, vision, joint attacks and safe passage, so defensive and full alliances stay deferred.
+  The first pass makes pacts and market access available from the HUD, with no embassy or market
+  building requirement.
+- Normal exit keeps the pact in force for 12 more game hours or until its agreed end, whichever
+  comes first. A player can confirm a breach when dispatching a march against the pact partner.
+  The public oathbreaker mark lasts 72 game hours and doubles both parties' fees when signing a
+  new pact with the oathbreaker. Satisfaction falls by 20 points, applied as a 20% reduction to
+  civilian output during the mark. Pending enemy marches and sieges must be resolved before signing.
+  An army unexpectedly facing a pact partner after dispatch turns back.
+- Public one-shot offers have a limit of five open offers per kingdom. Posting checks funds and
+  acceptance rechecks both sides and debits them together. Gifts can go to any other kingdom in the
+  season. Each shipment follows the existing weighted capital-to-capital graph route at 1.5×
+  base travel speed with night truce. The route's third-party owners at dispatch each give a seeded
+  15% raid chance. A raid loses the cargo. Delivery fills only available storage. Both parties get
+  the outcome. The journal names the participants. Events at the 09:00 cutoff go into the next issue.
+- The GDD calls for a bad-rate fallback merchant and leaves its prices open. The merchant accepts
+  100-food, wood or stone lots, with gross returns of 25 gold or 15 iron per lot and a 20% fee taken
+  from the return. Exchanges are immediate, with full payment and storage checked in one transaction.

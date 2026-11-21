@@ -5,6 +5,8 @@
 import { z } from 'zod';
 import { FIELD_STANCES } from './config/regionField.ts';
 import { QUEST_IDS } from './config/guidance.ts';
+import { DIPLOMACY, MERCHANT, MERCHANT_INPUTS, MERCHANT_OUTPUTS } from './config/politics.ts';
+import { RESOURCE_IDS } from './config/resources.ts';
 
 const name = (min: number, max: number) =>
   z
@@ -62,6 +64,7 @@ export const MarchCommand = z.object({
   units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
   /** `siege` surrounds a foreign region and starves it out; default is a direct assault. */
   mode: z.enum(['assault', 'siege']).default('assault'),
+  breakPactId: z.string().uuid().optional(),
   /** Attack plan for a fight at the target (side, waves, priority, retreat). Optional. */
   plan: AttackPlanSchema.optional(),
 });
@@ -155,6 +158,17 @@ export const API_ERRORS = [
   'rebellion_pending',
   'truce_hours',
   'quest_incomplete',
+  'same_kingdom',
+  'pact_exists',
+  'pact_unavailable',
+  'pact_hostilities',
+  'pact_partner_cannot_pay',
+  'pact_confirmation_required',
+  'trade_limit',
+  'trade_unavailable',
+  'trade_maker_cannot_pay',
+  'market_storage_full',
+  'caravan_after_season',
   'army_not_marching',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
@@ -166,3 +180,23 @@ export interface RefusalDetails {
   have?: RefusalValue;
   hint: string;
 }
+
+export const TreatyProposalCommand = z.strictObject({
+  recipientId: z.string().uuid(),
+  durationHours: z.number().int().min(DIPLOMACY.pactHours.min).max(DIPLOMACY.pactHours.max),
+});
+export const TreatyActionCommand = z.strictObject({ action: z.enum(['accept', 'reject', 'break']) });
+const CargoCommand = z.strictObject({
+  resource: z.enum(RESOURCE_IDS),
+  amount: z.number().int().positive().max(DIPLOMACY.maxQuantity),
+});
+export const GiftCommand = z.strictObject({ recipientId: z.string().uuid(), cargo: CargoCommand });
+export const TradeOfferCommand = z
+  .strictObject({ give: CargoCommand, want: CargoCommand })
+  .refine(({ give, want }) => give.resource !== want.resource, { path: ['want', 'resource'] });
+export const MarketCommand = z.strictObject({
+  sell: z.enum(MERCHANT_INPUTS),
+  buy: z.enum(MERCHANT_OUTPUTS),
+  lots: z.number().int().positive().max(MERCHANT.maxLots),
+});
+export type MarketCommand = z.infer<typeof MarketCommand>;

@@ -3,14 +3,19 @@ import {
   BuildCommand,
   ClaimQuestCommand,
   FortCommand,
+  GiftCommand,
   GarrisonCommand,
   JoinSeasonCommand,
   MarchCommand,
+  MarketCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   RegionFieldCommand,
   STORAGE_HOURS,
   TrainCommand,
+  TradeOfferCommand,
+  TreatyActionCommand,
+  TreatyProposalCommand,
   UpdateProfileCommand,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -34,6 +39,9 @@ import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
+import { politicsMember } from './services/politicsSupport.ts';
+import { actOnTreaty, politicalKingdoms, proposeTreaty, treatyViews } from './services/treaties.ts';
+import { actOnTrade, exchangeAtMarket, postTrade, sendGift, tradeViews } from './services/trade.ts';
 
 export interface AppDeps {
   readonly db: Db;
@@ -232,6 +240,59 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { kingdom, serverNow: now() };
   });
 
+  const politicalInput = async (req: FastifyRequest) => ({
+    userId: (await requireUser(req)).id,
+    kingdomId: param(req, 'kingdomId'),
+    now: now(),
+  });
+
+  app.get('/kingdoms/:kingdomId/politics', async (req) => {
+    const input = await politicalInput(req);
+    const seasonId = await politicsMember(deps.db, input);
+    await processDueEvents(deps.db, input.now, { kingdomId: input.kingdomId });
+    const [kingdoms, trade] = await Promise.all([
+      politicalKingdoms(deps.db, seasonId, input.now),
+      tradeViews(deps.db, seasonId, input.kingdomId),
+    ]);
+    const treaties = await treatyViews(deps.db, input, kingdoms);
+    return { serverNow: input.now, kingdoms, treaties, ...trade };
+  });
+
+  app.post('/kingdoms/:kingdomId/politics/treaties', async (req, reply) => {
+    const input = await politicalInput(req);
+    const result = await proposeTreaty(deps.db, { ...input, ...TreatyProposalCommand.parse(req.body) });
+    return reply.status(201).send(result);
+  });
+
+  app.post('/kingdoms/:kingdomId/politics/treaties/:treatyId', async (req) => {
+    const input = await politicalInput(req);
+    const { action } = TreatyActionCommand.parse(req.body);
+    return actOnTreaty(deps.db, { ...input, treatyId: param(req, 'treatyId'), action });
+  });
+
+  app.post('/kingdoms/:kingdomId/politics/gifts', async (req, reply) => {
+    const input = await politicalInput(req);
+    const result = await sendGift(deps.db, { ...input, ...GiftCommand.parse(req.body) });
+    return reply.status(201).send(result);
+  });
+
+  app.post('/kingdoms/:kingdomId/politics/trades', async (req, reply) => {
+    const input = await politicalInput(req);
+    const result = await postTrade(deps.db, { ...input, ...TradeOfferCommand.parse(req.body) });
+    return reply.status(201).send(result);
+  });
+
+  app.post('/kingdoms/:kingdomId/politics/trades/:offerId', async (req) => {
+    const input = await politicalInput(req);
+    const { action } = z.strictObject({ action: z.enum(['accept', 'cancel']) }).parse(req.body);
+    return actOnTrade(deps.db, { ...input, offerId: param(req, 'offerId'), action });
+  });
+
+  app.post('/kingdoms/:kingdomId/politics/market', async (req) => {
+    const input = await politicalInput(req);
+    return exchangeAtMarket(deps.db, { ...input, ...MarketCommand.parse(req.body) });
+  });
+
   app.post('/kingdoms/:kingdomId/builds', async (req, reply) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
@@ -348,6 +409,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       targetRegionId: body.targetRegionId,
       units: body.units,
       mode: body.mode,
+      breakPactId: body.breakPactId,
       plan: body.plan,
       now: now(),
     });

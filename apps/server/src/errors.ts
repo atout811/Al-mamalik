@@ -66,6 +66,17 @@ const hints: Record<RefusalDetails['code'], string> = {
   rebellion_pending: 'Wait for the scheduled rebellion.',
   truce_hours: 'Wait until the night truce ends.',
   quest_incomplete: 'Finish the quest objectives before claiming the reward.',
+  same_kingdom: 'Choose another kingdom.',
+  pact_exists: 'Resolve the pending offer or wait for the active pact to end.',
+  pact_unavailable: 'Refresh your treaties and choose a pending offer or an active pact.',
+  pact_hostilities: 'Recall hostile marches and resolve active sieges before making a pact.',
+  pact_partner_cannot_pay: 'Wait until your pact partner can cover the fee.',
+  pact_confirmation_required: 'Preview the march and confirm betrayal, or wait for the pact to end.',
+  trade_limit: 'Close an open offer before posting another.',
+  trade_unavailable: 'Select an open trade offer.',
+  trade_maker_cannot_pay: 'Choose a different offer or try again when the maker has enough stock.',
+  market_storage_full: 'Make room for the received resource or exchange fewer lots.',
+  caravan_after_season: 'Choose a closer partner so the shipment arrives before the season ends.',
   internal: 'Try again shortly.',
 };
 

@@ -163,7 +163,19 @@ export async function collectJournalData(
       return [entry.kingdomId, scoreChanges(entry.breakdown, baseline ?? start)];
     }),
   );
-  return { dayNumber, battles, kingdoms, ranking, pointsChanges };
+  const politics = await tx.query<{ body: string }>(
+    `select body from politics_journal_lines where season_id = $1 and happened_at >= $2 and happened_at < $3
+     order by happened_at, id`,
+    [seasonId, from, to],
+  );
+  return {
+    dayNumber,
+    battles,
+    kingdoms,
+    ranking,
+    pointsChanges,
+    politics: politics.map((line) => line.body),
+  };
 }
 
 /**

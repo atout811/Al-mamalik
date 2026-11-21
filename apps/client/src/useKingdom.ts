@@ -16,6 +16,7 @@ export interface KingdomState {
   now: number;
   serverNow: number;
   readNow: () => number;
+  refresh: () => Promise<void>;
   run: (action: () => Promise<Reply>, confirm?: boolean) => Promise<boolean>;
 }
 
@@ -131,5 +132,5 @@ export function useKingdom(kingdomId: string | null): KingdomState {
     [apply, load],
   );
 
-  return { kingdom, error, actionError, busy, now, serverNow, readNow, run };
+  return { kingdom, error, actionError, busy, now, serverNow, readNow, refresh: load, run };
 }

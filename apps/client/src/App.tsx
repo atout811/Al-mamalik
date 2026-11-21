@@ -27,6 +27,7 @@ const CapitalScreen = lazy(() =>
 const WorldMapScreen = lazy(() =>
   import('./screens/WorldMapScreen.tsx').then((m) => ({ default: m.WorldMapScreen })),
 );
+const Politics = lazy(() => import('./screens/Politics.tsx').then((m) => ({ default: m.Politics })));
 
 /** Full-screen frame used before the player has a kingdom: the screen itself is a Phaser panel. */
 function TitleScreen({ children }: { children: ReactNode }) {
@@ -66,6 +67,7 @@ export function App() {
   const [kingdomId, setKingdomId] = useState<string | null>(null);
   const [view, setView] = useState<HudView>('map');
   const [menu, setMenu] = useState(false);
+  const [politicalRival, setPoliticalRival] = useState<string | null>(null);
   const [resource, setResource] = useState<ResourceId | null>(null);
   const [mapData, setMapData] = useState<MapView | null>(null);
   const [mapDrawn, setMapDrawn] = useState(false);
@@ -210,7 +212,10 @@ export function App() {
         : null;
   const actions = {
     onBack: () => go('map'),
-    onOpen: go,
+    onOpen: (next: HudView) => {
+      if (next === 'politics') setPoliticalRival(null);
+      go(next);
+    },
     onMenu: (open: boolean) => {
       setResource(null);
       setMenu(open);
@@ -235,6 +240,10 @@ export function App() {
                 seasonId={kingdom.season.id}
                 state={k}
                 onOpenCapital={() => go('capital')}
+                onOpenPolitics={(rivalId) => {
+                  setPoliticalRival(rivalId);
+                  go('politics');
+                }}
                 onMapData={setMapData}
                 onDrawn={onDrawn}
                 moment={view === 'map' ? mapMoment : null}
@@ -248,6 +257,14 @@ export function App() {
               {view === 'capital' && <CapitalScreen state={k} onDrawn={onTownDrawn} moment={capitalMoment} />}
               {view === 'command' && kingdom && <Command state={k} kingdomId={kingdom.id} />}
               {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
+              {view === 'politics' && kingdom && (
+                <Politics
+                  key={kingdom.id}
+                  kingdomId={kingdom.id}
+                  initialRival={politicalRival}
+                  refresh={k.refresh}
+                />
+              )}
               {view === 'alerts' && <Notifications />}
               {view === 'profile' && (
                 <Account me={me} onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />

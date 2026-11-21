@@ -591,6 +591,19 @@ const reply = () => {
 
 /** Same shape as `api`, with shortened local construction and in-memory defence edits. */
 export const demoApi = {
+  politics: () =>
+    Promise.resolve({
+      serverNow: Date.now(),
+      kingdoms: w().map.scores.map((k) => ({
+        id: k.kingdomId,
+        name: k.name,
+        oathbreakerUntil: null,
+        satisfaction: 100,
+      })),
+      treaties: [],
+      offers: [],
+      caravans: [],
+    }),
   me: () => Promise.resolve(w().me),
   saveProfile: () => Promise.resolve({ player: w().me.player }),
   pushKey: () => Promise.resolve({ publicKey: null }),

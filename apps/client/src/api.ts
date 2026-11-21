@@ -21,6 +21,9 @@ import type {
   QuestEvidence,
   QuestId,
   ResourceBreakdown,
+  Cargo,
+  MarketCommand,
+  PoliticsView,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -193,6 +196,7 @@ export interface MapRegion {
   y: number;
   ownerKingdomId: string | null;
   ownerName: string | null;
+  oathbreakerUntil?: number | null;
   isCapital: boolean;
   hasIron: boolean;
   banditTroops: number;
@@ -238,6 +242,18 @@ const realApi = {
   unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
   shared: (token: string) => request<{ battle: SharedBattleView }>('GET', `/shared/${token}`),
   kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
+  politics: (id: string) => request<PoliticsView>('GET', `/kingdoms/${id}/politics`),
+  proposePact: (id: string, recipientId: string, durationHours: number) =>
+    request('POST', `/kingdoms/${id}/politics/treaties`, { recipientId, durationHours }),
+  treatyAction: (id: string, treatyId: string, action: 'accept' | 'reject' | 'break') =>
+    request('POST', `/kingdoms/${id}/politics/treaties/${treatyId}`, { action }),
+  sendGift: (id: string, recipientId: string, cargo: Cargo) =>
+    request<{ arrivesAt: number }>('POST', `/kingdoms/${id}/politics/gifts`, { recipientId, cargo }),
+  offerTrade: (id: string, give: Cargo, want: Cargo) =>
+    request('POST', `/kingdoms/${id}/politics/trades`, { give, want }),
+  tradeAction: (id: string, offerId: string, action: 'accept' | 'cancel') =>
+    request('POST', `/kingdoms/${id}/politics/trades/${offerId}`, { action }),
+  market: (id: string, order: MarketCommand) => request('POST', `/kingdoms/${id}/politics/market`, order),
   claimQuest: (id: string, quest: QuestId) =>
     request<KingdomReply>('POST', `/kingdoms/${id}/quest-claims`, { quest }),
   build: (kingdomId: string, regionId: string, type: string) =>
@@ -267,24 +283,30 @@ const realApi = {
     units: Record<string, number>,
     plan?: AttackPlanV2,
   ) =>
-    request<{ estimate: BattleEstimate }>('POST', `/kingdoms/${kingdomId}/marches/preview`, {
-      fromRegionId,
-      targetRegionId,
-      units,
-      ...(plan ? { plan } : {}),
-    }),
+    request<{ estimate: BattleEstimate; breakPactId?: string }>(
+      'POST',
+      `/kingdoms/${kingdomId}/marches/preview`,
+      {
+        fromRegionId,
+        targetRegionId,
+        units,
+        ...(plan ? { plan } : {}),
+      },
+    ),
   march: (
     kingdomId: string,
     fromRegionId: string,
     targetRegionId: string,
     units: Record<string, number>,
     plan?: AttackPlanV2,
+    breakPactId?: string,
   ) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, {
       fromRegionId,
       targetRegionId,
       units,
       ...(plan ? { plan } : {}),
+      ...(breakPactId ? { breakPactId } : {}),
     }),
 };
 

@@ -32,6 +32,7 @@ export function RegionCard({
   myKingdomId,
   onSend,
   onOpenCapital,
+  onOpenPolitics,
   onOpenField,
   onClose,
   guidedType,
@@ -43,6 +44,7 @@ export function RegionCard({
   myKingdomId: string;
   onSend: (from: string | null, to: string | null) => void;
   onOpenCapital: () => void;
+  onOpenPolitics: (rivalId: string) => void;
   onOpenField: () => void;
   onClose: () => void;
   guidedType?: BuildingId | undefined;
@@ -144,7 +146,14 @@ export function RegionCard({
     if (troops > 0)
       blocks.push({ k: 'text', size: 14, tone: 'muted', text: 'أو اضغط مطوّل على الإقليم واسحب لأي وجهة.' });
   } else if (d.ownerKingdomId) {
+    const rivalId = d.ownerKingdomId;
     blocks.push({ k: 'text', text: `ملك ${d.ownerName}${d.isCapital ? ' · عاصمته' : ''}` });
+    if (info.oathbreakerUntil && info.oathbreakerUntil > state.now)
+      blocks.push({
+        k: 'text',
+        tone: 'bad',
+        text: `ناقض العهد لحد ${formatGameTime(info.oathbreakerUntil)}`,
+      });
     blocks.push(
       region.fog.kind === 'last-seen'
         ? { k: 'text', text: `آخر مشاهدة · ${formatGameTime(region.fog.seenAt)}` }
@@ -152,11 +161,11 @@ export function RegionCard({
     );
     if (live.sieged.has(region.id)) blocks.push({ k: 'text', tone: 'bad', text: 'محاصَر' });
     blocks.push({
-      k: 'button',
-      label: 'هاجم',
-      color: 'red',
-      disabled: !hasArmyElsewhere,
-      onTap: () => onSend(null, region.id),
+      k: 'buttons',
+      items: [
+        { label: 'عهود وتجارة', onTap: () => onOpenPolitics(rivalId) },
+        { label: 'هاجم', color: 'red', disabled: !hasArmyElsewhere, onTap: () => onSend(null, region.id) },
+      ],
     });
   } else {
     blocks.push(

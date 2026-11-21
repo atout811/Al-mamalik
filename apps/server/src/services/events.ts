@@ -9,6 +9,8 @@ import { siegeFamine, siegeSurrender } from './siege.ts';
 import { furyEnd, rebellionFight } from './vassal.ts';
 import { economyWatch } from './economyWatch.ts';
 import { resourcesFromRow } from './kingdoms.ts';
+import { betrayalEnd, treatyEnd } from './treaties.ts';
+import { caravanArrive } from './trade.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -85,6 +87,9 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   rebellion_fight: rebellionFight,
   fury_end: furyEnd,
   economy_watch: economyWatch,
+  treaty_end: treatyEnd,
+  betrayal_end: betrayalEnd,
+  caravan_arrive: caravanArrive,
 };
 
 /**
@@ -104,7 +109,7 @@ export async function processDueEvents(
     let filter = '';
     if (opts.kingdomId) {
       params.push(opts.kingdomId);
-      filter = `and payload->>'kingdomId' = $2`;
+      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2)`;
     }
     const [event] = await db.query<EventRow>(
       `select id, type, payload, fires_at from scheduled_events

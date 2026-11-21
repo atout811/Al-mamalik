@@ -10,3 +10,4 @@ export * from './garrison.ts';
 export * from './siege.ts';
 export * from './points.ts';
 export * from './regionField.ts';
+export * from './politics.ts';

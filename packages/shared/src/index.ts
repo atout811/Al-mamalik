@@ -31,3 +31,4 @@ export * from './siege/plan.ts';
 export * from './config/guidance.ts';
 export * from './kingdom/guidance.ts';
 export * from './kingdom/feedback.ts';
+export * from './politics.ts';

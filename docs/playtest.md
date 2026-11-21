@@ -57,6 +57,13 @@ Quote JSON arguments for your shell.
 | `field <region> <orders-json>`                                                  | Set an outpost stance and troop placements by post                                                        |
 | `assault <siege>`                                                               | Storm a region you are besieging                                                                          |
 | `rebellion`                                                                     | Declare rebellion if your capital has fallen and you are a vassal                                         |
+| `treaty list`                                                                   | List kingdom IDs, public oathbreaker marks and your pacts                                                 |
+| `treaty propose <kingdom> [hours]`                                              | Propose non-aggression. Supply a kingdom name or ID; the default duration is 48 game hours                |
+| `treaty accept\|reject\|break <pact>`                                           | Accept, reject or give notice to end a pact                                                               |
+| `gift <kingdom> <resource> <amount>`                                            | Send a gift caravan to another kingdom                                                                    |
+| `trade offer <give-resource> <give-amount> <want-resource> <want-amount>`       | Post a public exchange offer                                                                              |
+| `trade accept\|cancel <offer>`, `trade list`                                    | Accept an offer, cancel your own offer, or list offers and shipment status                                |
+| `market [<sell-resource> <buy-resource> <lots>]`                                | Show merchant rates or convert surplus using those rates                                                  |
 | `reports`                                                                       | Show recent fights, outcomes and losses                                                                   |
 | `journal`                                                                       | Read the latest group journal and your private summary                                                    |
 | `read-alerts`                                                                   | Mark current notifications read                                                                           |
@@ -76,6 +83,7 @@ pnpm -s bot bot1 march <army-id> <region-id>
 ```
 
 Add `--preview` to `march` to get its estimate and ETA without sending the army. Normal marches print the estimate too.
+A preview warns when the march would break a pact. Add `--betray` to confirm and send the army.
 The barracks must finish before training, and the troops must finish before marching. An optional march
 plan can set `side` (`N`, `E`, `S`, `W`), `waves` (arrays of unit names), `targetPriority` (`gate`,
 `weakest_wall`, `towers`) and `retreatLossShare` (0–1). Pass `{}` as the plan if you only want to set
@@ -108,13 +116,39 @@ Connected friendly regions form your supply line and forts can intercept hostile
 - **Time.** Cairo’s 01:00–09:00 truce halts armies and postpones fights, while production, construction
   and training continue. Incoming hostile marches have at least three game hours of warning. The
   journal publishes at 09:00 Cairo.
-- **Diplomacy.** The GDD defines non-aggression pacts, defensive alliances, full alliances (at most
-  three players), recurring trade and temporary armistices. It specifies 12 hours' notice to exit a
-  treaty and a 72-hour public penalty for betrayal. Treaty and trade routes are planned. Coordinate
-  bot diplomacy outside the API during this playtest.
+- **Diplomacy.** Each party pays 20 gold on accepting a non-aggression pact. Give 12 game hours'
+  notice to end it early. Attacking before the pact ends requires explicit confirmation and gives
+  the attacker a public oathbreaker mark for 72 game hours, with lower satisfaction and doubled
+  fees on new pacts involving that kingdom. Use **العهود والسوق** in the HUD menu or open **عهود وتجارة**
+  on a rival's region or capital card.
+- **Trade.** A gift books one caravan. Accepting a public offer debits both sides and sends two
+  caravans. Caravans follow the map roads, pause during truce, and risk raids in third-party
+  territory. Destination stock caps apply on arrival. Keep enough stock on hand if you have posted
+  an open offer. The 09:00 journal records pacts, betrayals, trades and caravan outcomes.
+- **Game merchant.** Exchange any 100 food, wood or stone for 20 gold or 12 iron after a 20% fee.
+  Open **تاجر اللعبة** under **العهود والسوق** or run `market`. The merchant checks that you have
+  sufficient stock and room for the full payout before charging you.
 - **Other GDD features.** Stud farms raise horses in pasture and forts add permanent outpost defenses.
   Stables train fast knights that counter archers and siege equipment.
   Siege workshops train ditch-filling diggers, wall-breaking catapults, gate-breaking rams and wall-scaling
   ladders. Blacksmiths upgrade units, healers recover wounded troops, and watchtowers improve warnings.
-  Markets support trade, embassies manage diplomacy, spy dens handle covert actions, and hero halls support
-  heroes and secondary commanders. These buildings and trainable units are reserved for later milestones.
+  Market and embassy buildings, defensive and full alliances, spy dens, and hero halls are reserved for later milestones.
+
+## Two-bot politics smoke test
+
+Start a fresh playtest with three slots, the map generator's minimum, and play as `bot1` and `bot2`.
+Pause the clock while swapping commands. Copy the short IDs printed by the CLI into the next commands.
+
+```sh
+pnpm -s bot bot1 treaty propose bot2 48
+pnpm -s bot bot2 treaty accept <pact>
+pnpm -s bot bot1 market food gold 1
+pnpm -s bot bot1 gift bot2 gold 25
+pnpm -s bot bot1 trade offer wood 100 iron 12
+pnpm -s bot bot2 trade accept <offer>
+pnpm -s bot bot2 trade list
+pnpm -s bot bot1 treaty break <pact>
+```
+
+Advance the clock past the caravan ETAs and the end of the notice period. Check `trade list`,
+`treaty list`, and `status` on both sides. Advance past 09:00 Cairo for `journal`.

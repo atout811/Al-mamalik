@@ -37,6 +37,7 @@ export interface JournalData {
   readonly battles: readonly JournalBattle[];
   readonly kingdoms: readonly JournalKingdom[];
   readonly ranking?: readonly ScoreRow[];
+  readonly politics?: readonly string[];
   readonly pointsChanges?: Readonly<Record<string, ReturnType<typeof scoreChanges>>>;
 }
 
@@ -129,6 +130,9 @@ export function formatGroupJournal(data: JournalData): string {
     lines.push('', '🏰 أقاليم غيرت إيدها:');
     for (const b of captures) lines.push(`• ${b.regionName} ← مملكة ${b.attackerName}`);
   }
+
+  if (data.politics?.length)
+    lines.push('', '🤝 العهود والتجارة', ...data.politics.map((line) => `• ${line}`));
 
   if (data.ranking?.length) {
     lines.push('', '👑 الترتيب بالنقاط');

@@ -1,5 +1,12 @@
 import {
   ACTIVE_MILESTONE,
+  DIPLOMACY,
+  MERCHANT,
+  MERCHANT_INPUTS,
+  MERCHANT_OUTPUTS,
+  merchantQuote,
+  type Cargo,
+  type PoliticsView,
   buildCost,
   buildSeconds,
   economyRisks,
@@ -36,7 +43,7 @@ const commands = {
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
   'cancel <queueId>': 'Cancel a build or training order and refund it',
   'train <unit> <count>': 'Queue a batch of troops',
-  'march <army> <region> [assault|siege] [plan-json] [units-json] [--preview]':
+  'march <army> <region> [assault|siege] [plan-json] [units-json] [--preview|--betray]':
     'Show the estimate, then send the whole army or selected units. --preview only shows the estimate.',
   'recall <army>': 'Turn a marching army around on its route',
   'costs [building|unit] [level]': 'Show costs, time, upkeep and permitted terrain',
@@ -46,6 +53,14 @@ const commands = {
   'field <region> <orders-json>': 'Assign a stance and post placements at an outpost',
   'assault <siege>': 'Assault a region you are besieging',
   rebellion: 'Declare rebellion against your overlord',
+  'treaty list': 'Show pacts and kingdom IDs, including public oathbreaker marks',
+  'treaty propose <kingdom> [hours]': 'Propose a non-aggression pact to another kingdom',
+  'treaty accept|reject|break <pact>': `Answer a proposal or give an active pact ${DIPLOMACY.noticeHours} hours’ notice`,
+  'gift <kingdom> <resource> <amount>': 'Send a resource caravan to another kingdom',
+  'trade list': 'List open offers and your shipments',
+  'trade offer <give-resource> <give-amount> <want-resource> <want-amount>': 'Post a public offer',
+  'trade accept|cancel <offer>': 'Accept an offer or remove your own open offer',
+  'market [<sell-resource> <buy-resource> <lots>]': 'Show merchant rates or convert surplus',
   reports: 'Read recent battle results and losses',
   journal: 'Read the latest 09:00 Cairo journal',
   'read-alerts': 'Mark current notifications read',
@@ -67,6 +82,7 @@ const quantities = (items: object) =>
   Object.entries(items)
     .map(([key, value]) => `${value} ${key}`)
     .join(', ') || 'none';
+const cargo = (item: Cargo) => `${item.amount} ${item.resource}`;
 
 function costs(item?: string, level = 1) {
   for (const id of BUILDING_IDS.filter((b) => !item || b === item)) {
@@ -227,7 +243,8 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
 async function main() {
   const [name, command = 'help', ...rawArgs] = process.argv.slice(2);
   const preview = command === 'march' && rawArgs.includes('--preview');
-  const args = preview ? rawArgs.filter((a) => a !== '--preview') : rawArgs;
+  const betray = command === 'march' && rawArgs.includes('--betray');
+  const args = command === 'march' ? rawArgs.filter((a) => a !== '--preview' && a !== '--betray') : rawArgs;
   if (!name || name === 'help' || name === '--help' || command === 'help') return help();
   if (!Object.keys(commands).some((syntax) => syntax.split(' ')[0] === command))
     throw new Error(`Unknown command ${command}. Run help.`);
@@ -291,6 +308,111 @@ async function main() {
   if (!current)
     throw new Error(`${name} has no kingdom. Run seasons and join, or use a bot from the seeded roster.`);
   const base = `/kingdoms/${current.id}`;
+  const politics = () => request<PoliticsView>(`${base}/politics`);
+  const politicalAct = <T>(path: string, body: unknown) =>
+    request<T>(`${base}/politics${path}`, 'POST', body);
+  const rivalId = (view: PoliticsView, value: string) =>
+    view.kingdoms.find((k) => k.name.toLowerCase() === value.toLowerCase())?.id ??
+    resolveId(
+      value,
+      view.kingdoms.map((k) => k.id),
+    );
+  if (command === 'treaty') {
+    const action = arg(0, 'treaty action');
+    const view = await politics();
+    if (action === 'list') {
+      for (const k of view.kingdoms) {
+        console.log(
+          `${id(k.id)} ${k.name}${k.oathbreakerUntil ? ` | Oathbreaker until ${date(k.oathbreakerUntil)} Cairo | satisfaction ${k.satisfaction}%` : ''}`,
+        );
+      }
+      for (const t of view.treaties) {
+        const deadline = t.status === 'pending' ? t.offerExpiresAt : t.endsAt;
+        console.log(
+          `${id(t.id)} | ${id(t.proposerId)} → ${id(t.recipientId)} | ${t.status} | ${t.durationHours}h${t.status === 'pending' ? ` | ${t.feeGold} gold per side` : ''}${deadline ? ` | ${date(deadline)} Cairo` : ''}${t.noticeBy ? ' | notice given' : ''}`,
+        );
+      }
+      if (!view.treaties.length) console.log('No treaties.');
+      return;
+    }
+    if (action === 'propose') {
+      const result = await politicalAct<{ id: string }>('/treaties', {
+        recipientId: rivalId(view, arg(1, 'kingdom')),
+        durationHours: args[2] ? integer(2, 'hours') : DIPLOMACY.pactHours.default,
+      });
+      return console.log(`Proposed pact ${id(result.id)}`);
+    }
+    if (action !== 'accept' && action !== 'reject' && action !== 'break')
+      throw new Error('Unknown treaty action.');
+    const treatyId = resolveId(
+      arg(1, 'pact'),
+      view.treaties.map((t) => t.id),
+    );
+    const result = await politicalAct<{ endsAt?: number }>(`/treaties/${treatyId}`, { action });
+    return console.log(
+      `${action === 'break' ? 'Notice given' : action === 'accept' ? 'Pact accepted' : 'Pact rejected'}${result.endsAt ? ` | ends ${date(result.endsAt)} Cairo` : ''}`,
+    );
+  }
+  if (command === 'gift') {
+    const result = await politicalAct<{ id: string; arrivesAt: number }>('/gifts', {
+      recipientId: rivalId(await politics(), arg(0, 'kingdom')),
+      cargo: { resource: arg(1, 'resource'), amount: integer(2, 'amount') },
+    });
+    return console.log(`Gift caravan ${id(result.id)} | arrives ${date(result.arrivesAt)} Cairo`);
+  }
+  if (command === 'trade') {
+    const action = arg(0, 'trade action');
+    if (action === 'offer') {
+      const result = await politicalAct<{ id: string }>('/trades', {
+        give: { resource: arg(1, 'give resource'), amount: integer(2, 'give amount') },
+        want: { resource: arg(3, 'want resource'), amount: integer(4, 'want amount') },
+      });
+      return console.log(`Posted offer ${id(result.id)}`);
+    }
+    const view = await politics();
+    if (action === 'list') {
+      for (const o of view.offers) {
+        const maker = view.kingdoms.find((k) => k.id === o.makerId)?.name ?? id(o.makerId);
+        console.log(`${id(o.id)} | ${maker} gives ${cargo(o.give)} for ${cargo(o.want)} | ${o.status}`);
+      }
+      for (const c of view.caravans) {
+        console.log(
+          `${id(c.id)} | ${c.senderId === current.id ? 'outgoing' : 'incoming'} ${cargo(c.cargo)} | ${c.status} | ${c.path.length - 1} hops${c.delivered === null ? ` | ETA ${date(c.arrivesAt)} Cairo` : ` | delivered ${c.delivered}`}`,
+        );
+      }
+      if (!view.offers.length && !view.caravans.length) console.log('No trade offers or shipments.');
+      return;
+    }
+    if (action !== 'accept' && action !== 'cancel') throw new Error('Unknown trade action.');
+    const offerId = resolveId(
+      arg(1, 'offer'),
+      view.offers.map((o) => o.id),
+    );
+    const result = await politicalAct<{ caravans?: { id: string; arrivesAt: number }[] }>(
+      `/trades/${offerId}`,
+      { action },
+    );
+    console.log(action === 'cancel' ? 'Offer cancelled' : 'Offer accepted');
+    for (const c of result.caravans ?? []) console.log(`${id(c.id)} | arrives ${date(c.arrivesAt)} Cairo`);
+    return;
+  }
+  if (command === 'market') {
+    if (!args.length) {
+      for (const buy of MERCHANT_OUTPUTS) {
+        const quote = merchantQuote(MERCHANT_INPUTS[0], buy, 1);
+        console.log(
+          `${MERCHANT.unitsPerLot} ${MERCHANT_INPUTS.join('/')} → ${cargo(quote.receive)} (${MERCHANT.feePct}% fee included)`,
+        );
+      }
+      return;
+    }
+    const result = await politicalAct<{ give: Cargo; receive: Cargo }>('/market', {
+      sell: arg(0, 'sell resource'),
+      buy: arg(1, 'buy resource'),
+      lots: integer(2, 'lots'),
+    });
+    return console.log(`Exchanged ${cargo(result.give)} for ${cargo(result.receive)}`);
+  }
   if (command === 'journal') {
     const { journals } = await request<{ journals: JournalView[] }>(`/seasons/${current.seasonId}/journals`);
     const latest = journals[0];
@@ -401,13 +523,21 @@ async function main() {
         targetRegionId: string;
         arrivesAt: number;
         serverNow: number;
+        breakPactId?: string;
       }>(`${base}/marches/preview`, 'POST', order);
       const { estimate } = result;
       console.log(
         `Estimate for ${id(result.targetRegionId)} | ${estimate.outlook} (${estimate.source})${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''} | arrives ${eta(result.arrivesAt, result.serverNow)} Cairo`,
       );
+      if (result.breakPactId)
+        console.log(
+          `This march breaks a pact and marks you Oathbreaker for ${DIPLOMACY.betrayalHours}h. Confirm with --betray.`,
+        );
       if (preview) return;
-      const { kingdom, serverNow } = await act('/marches', 'POST', order);
+      const { kingdom, serverNow } = await act('/marches', 'POST', {
+        ...order,
+        ...(betray && result.breakPactId ? { breakPactId: result.breakPactId } : {}),
+      });
       const march = kingdom.armies.find(
         (a) => a.status === 'marching' && !k.armies.some((old) => old.id === a.id),
       );

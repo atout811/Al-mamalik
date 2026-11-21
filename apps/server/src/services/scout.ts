@@ -18,6 +18,7 @@ import { cleanUnits } from './kingdoms.ts';
 import type { MarchInput } from './army.ts';
 import type { Db } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { activePact } from './treaties.ts';
 
 /**
  * Last-seen data for an enemy region: what the player's own latest fight there showed (walls, gate, towers
@@ -119,8 +120,13 @@ export async function previewMarch(db: Db, input: MarchInput) {
   const plan = sanitizeAttackPlan(input.plan);
   const visible = await visibleDefence(db, input.userId, map, target);
   const arrivesAt = marchArrival(input.now, route.hours, units);
+  const pact =
+    target.ownerKingdomId && target.ownerKingdomId !== input.kingdomId
+      ? await activePact(db, input.kingdomId, target.ownerKingdomId, input.now)
+      : undefined;
   return {
     targetRegionId: target.id,
+    ...(pact ? { breakPactId: pact.id } : {}),
     arrivesAt,
     serverNow: input.now,
     estimate: estimateBattle(

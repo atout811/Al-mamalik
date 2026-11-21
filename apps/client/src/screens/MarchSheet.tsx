@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildAttackPlan,
+  DIPLOMACY,
   isUnitId,
   previewAttack,
   rangeText,
@@ -83,16 +84,21 @@ export function MarchSheet({
     [enemyCapital, planner, scout, chosen],
   );
   const [estimate, setEstimate] = useState<BattleEstimate | null>(null);
+  const [breakPactId, setBreakPactId] = useState<string>();
   const hasRoute = !!route;
   useEffect(() => {
     setEstimate(null);
+    setBreakPactId(undefined);
     if (!kingdomId || !hasRoute) return;
     let active = true;
     const timer = setTimeout(() => {
       void api
         .marchPreview(kingdomId, source, target, chosen, plan)
         .then((r) => {
-          if (active) setEstimate(r.estimate);
+          if (active) {
+            setEstimate(r.estimate);
+            setBreakPactId(r.breakPactId);
+          }
         })
         .catch(() => {
           if (active) setEstimate({ source: 'unknown', outlook: 'unknown' });
@@ -221,14 +227,23 @@ export function MarchSheet({
     }
     if (enemy) blocks.push({ k: 'text', tone: 'bad', text: 'هتحارب صاحب الأرض عند الوصول، وهيجيله إنذار.' });
     if (bandits) blocks.push({ k: 'text', tone: 'muted', text: 'قطاع طرق: هتحارب الحامية.' });
+    if (breakPactId)
+      blocks.push({
+        k: 'text',
+        tone: 'bad',
+        text: `لو بعتّ الجيش هتنقض العهد. علامة ناقض العهد هتظهر للكل، ورضا شعبك هيقل، ورسوم عهودك هتزيد لمدة ${DIPLOMACY.betrayalHours} ساعة.`,
+      });
     blocks.push({
       k: 'button',
-      label: 'يلا',
+      label: breakPactId ? 'انقض العهد وابعت الجيش' : 'يلا',
+      ...(breakPactId ? { color: 'red' } : {}),
       disabled: busy || !route || !estimate || unitTotal(chosen) === 0,
       onTap: () =>
-        void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan), false).then((sent) => {
-          if (sent) onClose();
-        }),
+        void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan, breakPactId), false).then(
+          (sent) => {
+            if (sent) onClose();
+          },
+        ),
     });
   }
 

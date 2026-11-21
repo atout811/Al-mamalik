@@ -51,6 +51,17 @@ export function formatDuration(ms: number): string {
 }
 
 export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', string> = {
+  same_kingdom: 'اختار مملكة تانية.',
+  pact_exists: 'فيه عهد ساري أو عرض لسه معلق بينكم.',
+  pact_unavailable: 'العهد ده مبقاش متاح للإجراء ده.',
+  pact_hostilities: 'ارجعوا الجيوش وانهوا الحصار قبل ما تعقدوا العهد.',
+  pact_partner_cannot_pay: 'الطرف التاني مش معاه دهب يكفي رسوم العهد.',
+  pact_confirmation_required: 'راجع أمر المسير وأكّد نقض العهد أو استنى لما العهد ينتهي.',
+  trade_limit: 'اقفل عرض مفتوح الأول.',
+  trade_unavailable: 'العرض ده مبقاش متاح.',
+  trade_maker_cannot_pay: 'صاحب العرض مش معاه البضاعة دلوقتي.',
+  market_storage_full: 'فضّي مكان في المخزن أو بدّل كمية أقل.',
+  caravan_after_season: 'القافلة مش هتلحق توصل قبل نهاية الموسم.',
   quest_incomplete: 'كمّل المهمة والخطوات اللي قبلها الأول.',
   rate_limited: 'كتير أوي، استنى شوية وجرب تاني.',
   unauthorized: 'لازم تسجل دخول تاني.',

@@ -2,6 +2,7 @@ import {
   BUILDINGS,
   changeCapacity,
   deriveEconomy,
+  satisfaction,
   firstEnemyFort,
   routeToFirstFight,
   isUnitId,
@@ -42,6 +43,7 @@ import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
 import { fortRegions } from './regionField.ts';
+import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -106,10 +108,18 @@ export async function refreshEconomy(
     }
   }
   // Rebels' fury, tribute to an overlord, tribute from vassals.
-  const [meta] = await tx.query<{ overlord_kingdom_id: string | null; fury_until: Date | null }>(
-    'select overlord_kingdom_id, fury_until from kingdoms where id = $1',
-    [kingdom.id],
-  );
+  const [meta] = await tx.query<{
+    overlord_kingdom_id: string | null;
+    fury_until: Date | null;
+    oathbreaker_until: Date | null;
+  }>('select overlord_kingdom_id, fury_until, oathbreaker_until from kingdoms where id = $1', [kingdom.id]);
+  const morale = satisfaction(isOathbreaker(meta?.oathbreaker_until ?? null, at)) / 100;
+  if (morale < 1) {
+    for (const r of RESOURCE_IDS) {
+      const gross = Math.max(0, rates[r] + (upkeep[r] ?? 0));
+      rates[r] -= gross * (1 - morale);
+    }
+  }
   if (meta?.fury_until && meta.fury_until.getTime() > at) {
     for (const r of RESOURCE_IDS)
       if (rates[r] > 0) rates[r] = (rates[r] * (100 + VASSALAGE.furyBonusPct)) / 100;
@@ -417,6 +427,7 @@ export interface MarchInput {
   readonly targetRegionId: string;
   readonly units: Record<string, number>;
   readonly mode?: 'assault' | 'siege';
+  readonly breakPactId?: string | undefined;
   readonly plan?: unknown;
   readonly now: UtcMillis;
 }
@@ -526,6 +537,10 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       throw new ApiError(409, 'capital_protected');
     }
 
+    const partnerId = foreign ? target.owner_kingdom_id : null;
+    const pact = partnerId ? await activePact(tx, kingdom.id, partnerId, input.now) : undefined;
+    if (pact && input.breakPactId !== pact.id) throw new ApiError(409, 'pact_confirmation_required');
+
     const left = cleanUnits(remaining);
     // An overlord must keep a garrison in the vassal's capital.
     const [occupied] = await tx.query<{ id: string }>(
@@ -581,6 +596,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       ],
     );
     await tx.query('update armies set scheduled_event_id = $2 where id = $1', [army.id, event?.id]);
+    if (pact && partnerId) await betrayPact(tx, kingdom, partnerId, input.now);
     await refreshEconomy(tx, kingdom, input.now);
     if (unitTotal(left) === 0) await warnExposure(tx, kingdom, input.fromRegionId);
 
@@ -717,6 +733,20 @@ export async function armyArrive(
     await refreshEconomy(tx, kingdom, firesAt);
     return;
   }
+  const turnBackForPact = async (from: string) => {
+    const [home] = await tx.query<{ id: string }>(
+      'select id from regions where id = $1 and owner_kingdom_id = $2',
+      [army.origin_region_id, kingdomId],
+    );
+    await tx.query('delete from armies where id = $1', [armyId]);
+    await retreat(tx, kingdom, cleanUnits(army.units), from, home?.id ?? kingdom.capital_region_id, firesAt);
+    await refreshEconomy(tx, kingdom, firesAt);
+    await enqueuePush(tx, kingdom.player_id, {
+      title: 'الجيش رجع',
+      body: 'جيشك رجع لأن أول مواجهة بقت مع مملكة بينكم عهد عدم اعتداء.',
+      url: '/',
+    });
+  };
   const path = army.path ?? [];
   const blockedAt =
     path.length > 2 ? firstEnemyFort(path, await fortRegions(tx, kingdom.season_id), kingdomId) : undefined;
@@ -726,6 +756,10 @@ export async function armyArrive(
       [blockedAt],
     );
     if (blocker?.owner_kingdom_id && blocker.owner_kingdom_id !== kingdomId) {
+      if (await activePact(tx, kingdomId, blocker.owner_kingdom_id, firesAt)) {
+        await turnBackForPact(blockedAt);
+        return;
+      }
       // This fort was not there at dispatch. Announce the diversion and allow the normal warning
       // window before the forced assault, including when a march was queued before this feature.
       const shortened = path.slice(0, path.indexOf(blockedAt) + 1);
@@ -748,6 +782,10 @@ export async function armyArrive(
   const arrival = { ...army, id: armyId, previousRegionId: path.at(-2) ?? null };
 
   if (army.owner_kingdom_id !== kingdomId) {
+    if (army.owner_kingdom_id && (await activePact(tx, kingdomId, army.owner_kingdom_id, firesAt))) {
+      await turnBackForPact(army.target_region_id);
+      return;
+    }
     // The target may have changed hands or become a vassal's capital while the army marched.
     if (army.mode === 'siege' && army.owner_kingdom_id) {
       if (await startSiege(tx, kingdom, arrival, firesAt)) return;

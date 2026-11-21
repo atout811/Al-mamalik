@@ -32,6 +32,7 @@ export function WorldMapScreen({
   seasonId,
   state,
   onOpenCapital,
+  onOpenPolitics,
   onMapData,
   onDrawn,
   moment,
@@ -39,6 +40,7 @@ export function WorldMapScreen({
   seasonId: string;
   state: KingdomState;
   onOpenCapital: () => void;
+  onOpenPolitics: (rivalId: string) => void;
   /** The loaded map (for the HUD's score line), or null while it loads. */
   onMapData: (map: MapView | null) => void;
   /** The ground is painted and the camera is on the capital (hides the loading screen). */
@@ -355,6 +357,10 @@ export function WorldMapScreen({
           myKingdomId={map.myKingdomId}
           onSend={(from, to) => setMarch({ from, to })}
           onOpenCapital={onOpenCapital}
+          onOpenPolitics={(rivalId) => {
+            setSelectedId(null);
+            onOpenPolitics(rivalId);
+          }}
           onOpenField={() => setFieldId(selected.id)}
           onClose={() => {
             setSelectedId(null);
