@@ -85,7 +85,7 @@ frames: `front-late.png`, `flank-late.png`.
   `lanes` and `siegeTarget`, so client and server read the same plan.
 - The defender's plan is validated by `validateGarrison` (`garrison_bad_post`: posts must be built walls or towers, the
   reserve spot a free cell) and stored on the garrison row.
-- **Migration:** `supabase/migrations/20261121220000_battle_plan.sql` (adds `posts` and `reserve_at` to `garrisons`).
+- **Migration:** `supabase/migrations/20261121214305_battle_plan.sql` (adds `posts` and `reserve_at` to `garrisons`).
   **Not applied.** Until it is, the garrison API will fail to read the new columns, so apply it before deploying the server.
 - **Bots:** `bot march <army> <region> assault <auto|flank|careful|front|plan-json>`; `bot garrison <rule> [wall] [gate]
 [posts-json] [reserve-cell-json]`; the scripted bots send the auto plan when they attack a capital.
