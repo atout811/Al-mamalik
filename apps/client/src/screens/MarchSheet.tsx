@@ -16,6 +16,7 @@ import type { KingdomState } from '../useKingdom.ts';
 import { AttackPlanner, draftFromPlanner, initialPlanner, type PlannerState } from './AttackPlanner.tsx';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
+const sideName = { N: 'الشمال', E: 'الشرق', S: 'الجنوب', W: 'الغرب' };
 
 /** Confirm a march: which units, where, how long, what lies on the road. The map's drag and the card both end here. */
 export function MarchSheet({
@@ -48,7 +49,7 @@ export function MarchSheet({
   const chosen = Object.fromEntries(Object.entries(units).filter(([, n]) => n > 0));
   const route =
     source && target && unitTotal(chosen) > 0 ? routePreview(map, source, target, chosen, now) : null;
-  const targetRegion = map.regions.find((r) => r.id === target);
+  const targetRegion = map.regions.find((r) => r.id === (route?.blockedAt ?? target));
   const nameOf = (id: string) => map.regions.find((r) => r.id === id)?.name ?? '؟';
   const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== map.myKingdomId;
   const enemyCapital = !!enemy && !!targetRegion?.isCapital;
@@ -127,6 +128,10 @@ export function MarchSheet({
       </div>
       {route && (
         <div className="sheet-route">
+          {route.blockedAt && (
+            <small className="error">الجيش هيقف ويحارب عند حصن {nameOf(route.blockedAt)}.</small>
+          )}
+          {route.entrySide && <small>الدخول من {sideName[route.entrySide]}</small>}
           <small>
             ⏳ <b>{formatDuration((route.arrivesAt ?? now) - now)}</b> · يوصل{' '}
             <bdi>{formatGameTime(route.arrivesAt ?? now)}</bdi>

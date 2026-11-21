@@ -1,11 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   ACTIVE_MILESTONE,
-  armySpeed,
   currentAmount,
-  findRoute,
   isUnitId,
-  marchArrival,
   planTraining,
   RESOURCE_IDS,
   shortfall,
@@ -21,6 +18,9 @@ import { Icon } from '../ui/Icon.tsx';
 import { Panel } from '../ui/Shell.tsx';
 import { ShareButton } from '../share/ShareButton.tsx';
 import { ENDINGS } from '../share/endings.ts';
+import { routePreview } from '../map/mapLive.ts';
+import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
+import { isSiegeLog } from '../replay/state.ts';
 import type { KingdomState } from '../useKingdom.ts';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
@@ -33,6 +33,7 @@ function UnitList({ units }: { units: Partial<Record<string, number>> }) {
 }
 
 function BattleReports({ battles, myName }: { battles: KingdomView['battles']; myName: string }) {
+  const [replaying, setReplaying] = useState<KingdomView['battles'][number] | null>(null);
   if (battles.length === 0) return null;
   return (
     <Panel title="تقارير المعارك">
@@ -69,6 +70,11 @@ function BattleReports({ battles, myName }: { battles: KingdomView['battles']; m
                 {'rounds' in b.log ? `${b.log.rounds.length} جولات · ` : ''}
                 {ENDINGS[b.log.ending] ?? ''}
               </small>
+              {isSiegeLog(b.log) && (
+                <button className="btn small secondary" onClick={() => setReplaying(b)}>
+                  شوف الإعادة
+                </button>
+              )}
               <ShareButton
                 battleId={b.id}
                 battle={{
@@ -83,6 +89,16 @@ function BattleReports({ battles, myName }: { battles: KingdomView['battles']; m
           );
         })}
       </ul>
+      {replaying && isSiegeLog(replaying.log) && (
+        <ReplayPlayer
+          key={replaying.id}
+          log={replaying.log}
+          placed={[]}
+          role={replaying.role}
+          title={replaying.regionName}
+          onClose={() => setReplaying(null)}
+        />
+      )}
     </Panel>
   );
 }
@@ -208,14 +224,10 @@ function MarchForm({
   const [send, setSend] = useState<Record<string, number>>({});
 
   const chosen = Object.fromEntries(Object.entries(send).filter(([, n]) => n > 0));
-  const route =
-    map && target && army.regionId ? findRoute(map.regions, map.edges, army.regionId, target) : null;
-  const eta =
-    route && unitTotal(chosen) > 0 && armySpeed(chosen) !== null
-      ? marchArrival(now, route.hours, chosen)
-      : null;
+  const route = map && target && army.regionId ? routePreview(map, army.regionId, target, chosen, now) : null;
+  const eta = route?.arrivesAt ?? null;
   const targets = (map?.regions ?? []).filter((r) => r.id !== army.regionId);
-  const targetRegion = targets.find((r) => r.id === target);
+  const targetRegion = targets.find((r) => r.id === (route?.blockedAt ?? target));
   const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== kingdom.id;
 
   return (
@@ -247,6 +259,7 @@ function MarchForm({
             هيوصل {formatGameTime(eta)} (بعد {formatDuration(eta - now)})
           </small>
         )}
+        {route?.blockedAt && <small className="error">الجيش هيقف ويحارب عند حصن {targetRegion?.name}.</small>}
         {enemy ? (
           <small className="error">
             لو الأرض فضلت مع صاحبها، هتحاربه عند الوصول. هيتبعت له إنذار لما جيشك يتحرك.

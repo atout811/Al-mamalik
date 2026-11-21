@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { isTruce } from '@mamalik/shared';
+import { isTruce, unitTotal, type RegionFieldOrders, type SiegeLog } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
@@ -23,13 +23,15 @@ let bId = '';
 
 interface View {
   capitalRegionId: string;
-  regions: { id: string }[];
+  regions: { id: string; fieldOrders: RegionFieldOrders | null }[];
   armies: {
     id: string;
     status: string;
     regionId: string | null;
     units: Record<string, number>;
     arrivesAt: number | null;
+    targetRegionId: string | null;
+    path: string[] | null;
   }[];
   battles: { role: string; result: string; captured: boolean; log: { ending?: string; version?: number } }[];
   vassalage: { overlordName: string } | null;
@@ -37,6 +39,7 @@ interface View {
   protectedUntil: number | null;
   vassals: { id: string }[];
   sieges: { id: string; role: string; famineStartedAt: number | null }[];
+  incoming: { targetRegionId: string; arrivesAt: number }[];
 }
 
 const get = async (kingdom: string, user: string): Promise<View> =>
@@ -120,6 +123,170 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   await db.close();
+});
+
+const putField = (kingdom: string, user: string, region: string, payload: object) =>
+  app.inject({
+    method: 'PUT',
+    url: `/kingdoms/${kingdom}/regions/${region}/field`,
+    headers: as(user),
+    payload,
+  });
+
+async function roadChain(ids: string[]): Promise<void> {
+  await db.query('delete from region_adjacency where season_id = $1', [seasonId]);
+  for (let i = 1; i < ids.length; i++) {
+    const pair = [ids[i - 1], ids[i]].sort();
+    await db.query('insert into region_adjacency (season_id, region_a, region_b) values ($1, $2, $3)', [
+      seasonId,
+      ...pair,
+    ]);
+  }
+}
+
+async function routeFixture() {
+  const a = await get(aId, A_USER);
+  const b = await get(bId, B_USER);
+  const [relay, goal] = a.regions.filter((r) => r.id !== a.capitalRegionId).map((r) => r.id);
+  const fort = b.regions.find((r) => r.id !== b.capitalRegionId)?.id;
+  if (!relay || !goal || !fort) throw new Error('expected starting outposts');
+  const path = [a.capitalRegionId, relay, fort, goal];
+  await roadChain([...path, b.capitalRegionId]);
+  for (const [id, x, y] of [
+    [a.capitalRegionId, 0.5, 0.15],
+    [relay, 0.8, 0.5],
+    [fort, 0.5, 0.5],
+  ] as const) {
+    await db.query(`update regions set map_x = $2, map_y = $3, terrain = 'plains' where id = $1`, [id, x, y]);
+  }
+  return { a, b, goal, fort, path };
+}
+
+async function fortifyRegion(region: string) {
+  await db.query(`insert into buildings (region_id, kingdom_id, type, level) values ($1, $2, 'fort', 1)`, [
+    region,
+    bId,
+  ]);
+}
+
+async function newestFieldBattle(region: string): Promise<SiegeLog | undefined> {
+  const [row] = await db.query<{ log: SiegeLog }>(
+    'select log from battles where region_id = $1 order by fought_at desc limit 1',
+    [region],
+  );
+  return row?.log;
+}
+
+describe('region field orders and interception', () => {
+  it('keeps orders private and validates ownership, position, troops, stance and loss threshold', async () => {
+    const { b, fort } = await routeFixture();
+    await setUnits(bId, fort, { archer: 8 });
+    const hold = { stance: 'hold', placements: { north: { archer: 5 } } };
+    const errors = [
+      [fort, { ...hold, stance: 'scorched_earth' }, 400, 'bad_request'],
+      [fort, { ...hold, placements: { north: { archer: -1 } } }, 400, 'bad_request'],
+      [fort, { ...hold, placements: { east: { archer: 5 } } }, 409, 'field_bad_position'],
+      [fort, { ...hold, placements: { north: { knightt: 1 } } }, 409, 'field_bad_unit'],
+      [
+        fort,
+        { ...hold, placements: { north: { archer: 5 }, south: { archer: 4 } } },
+        409,
+        'not_enough_units',
+      ],
+      [fort, { ...hold, stance: 'ambush' }, 409, 'field_bad_stance'],
+      [fort, { ...hold, stance: 'delay' }, 409, 'field_bad_threshold'],
+      [fort, { ...hold, stance: 'delay', fallbackLossPct: 100 }, 409, 'field_bad_threshold'],
+      [b.capitalRegionId, hold, 409, 'wrong_location'],
+    ] as const;
+    for (const [id, orders, status, code] of errors) {
+      const res = await putField(bId, B_USER, id, orders);
+      expect(res.statusCode).toBe(status);
+      expect(res.json().error).toBe(code);
+    }
+    expect((await putField(bId, A_USER, fort, hold)).statusCode).toBe(404);
+    expect((await putField(aId, A_USER, fort, hold)).statusCode).toBe(404);
+    await db.query(`update regions set terrain = 'forest' where id = $1`, [fort]);
+    const ambush = { ...hold, stance: 'ambush' };
+    expect((await putField(bId, B_USER, fort, ambush)).statusCode).toBe(200);
+    expect((await get(bId, B_USER)).regions.find((r) => r.id === fort)?.fieldOrders).toEqual(ambush);
+    const res = await app.inject({ method: 'GET', url: `/seasons/${seasonId}/map`, headers: as(A_USER) });
+    expect(res.json().map.regions.find((r: { id: string }) => r.id === fort)).not.toHaveProperty(
+      'fieldOrders',
+    );
+  });
+
+  it('warns the first hostile fort and forces an assault from its last road, even on a siege march', async () => {
+    const { a, fort, goal, path } = await routeFixture();
+    await fortifyRegion(fort);
+    await setUnits(aId, a.capitalRegionId, { spearman: 50 });
+    await putField(bId, B_USER, fort, { stance: 'hold', placements: {} });
+    const res = await post(aId, A_USER, '/marches', {
+      fromRegionId: a.capitalRegionId,
+      targetRegionId: goal,
+      units: { spearman: 50 },
+      mode: 'siege',
+      plan: { side: 'W' },
+    });
+    expect(res.statusCode).toBe(201);
+    const column = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
+    expect(column).toMatchObject({ targetRegionId: fort, path: path.slice(0, -1) });
+    expect((await get(bId, B_USER)).incoming).toContainEqual(
+      expect.objectContaining({ targetRegionId: fort }),
+    );
+    clock = (column?.arrivesAt ?? 0) + SECOND;
+    const winner = await get(aId, A_USER);
+    expect(winner.regions.find((r) => r.id === fort)?.fieldOrders).toBeNull();
+    expect(await newestFieldBattle(fort)).toMatchObject({ version: 2, side: 'E', field: { stance: 'hold' } });
+    expect(await newestFieldBattle(goal)).toBeUndefined();
+    expect(winner.sieges).toEqual([]);
+  });
+
+  it('rebooks a march when a fort appears on the way and gives the new target a warning window', async () => {
+    const { a, fort, goal, path } = await routeFixture();
+    await setUnits(aId, a.capitalRegionId, { spearman: 50 });
+    expect((await march(a.capitalRegionId, A_USER, aId, goal, { spearman: 50 })).statusCode).toBe(201);
+    const column = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
+    expect(column).toMatchObject({ targetRegionId: goal, path });
+    await fortifyRegion(fort);
+    clock = (column?.arrivesAt ?? 0) + SECOND;
+    const diverted = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
+    expect(diverted).toMatchObject({ id: column?.id, targetRegionId: fort, path: path.slice(0, -1) });
+    expect(diverted?.arrivesAt).toBeGreaterThanOrEqual((column?.arrivesAt ?? 0) + 3 * 3_600_000);
+    expect(await newestFieldBattle(fort)).toBeUndefined();
+    expect((await get(bId, B_USER)).incoming).toContainEqual(
+      expect.objectContaining({ targetRegionId: fort }),
+    );
+    clock = (diverted?.arrivesAt ?? 0) + SECOND;
+    await get(aId, A_USER);
+    expect(await newestFieldBattle(fort)).toMatchObject({ side: 'E', outcome: 'attacker_won' });
+  });
+
+  it('captures a field on fallback and marches only surviving defenders to their capital', async () => {
+    const { a, b, fort } = await routeFixture();
+    await db.query(`update regions set terrain = 'forest' where id = $1`, [fort]);
+    await setUnits(aId, a.capitalRegionId, { archer: 34 });
+    await setUnits(bId, fort, { archer: 14, spearman: 14 });
+    await roadChain([a.capitalRegionId, fort, b.capitalRegionId]);
+    const orders = { stance: 'delay', fallbackLossPct: 10, placements: { north: { archer: 14 } } };
+    expect((await putField(bId, B_USER, fort, orders)).statusCode).toBe(200);
+    expect((await march(a.capitalRegionId, A_USER, aId, fort, { archer: 34 })).statusCode).toBe(201);
+    const column = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
+    clock = (column?.arrivesAt ?? 0) + SECOND;
+    await get(aId, A_USER);
+    const log = await newestFieldBattle(fort);
+    expect(log).toMatchObject({ side: 'N', outcome: 'attacker_won', ending: 'defender_retreat' });
+    const survivors = log?.defenderAfter ?? {};
+    expect(unitTotal(survivors)).toBeGreaterThan(0);
+    expect(unitTotal(survivors)).toBeLessThan(28);
+    const defending = await get(bId, B_USER);
+    const returning = defending.armies.find((x) => x.status === 'marching');
+    expect(returning).toMatchObject({ units: survivors, targetRegionId: b.capitalRegionId });
+    expect(defending.armies.some((x) => x.regionId === fort)).toBe(false);
+    clock = (returning?.arrivesAt ?? 0) + SECOND;
+    const atCapital = (view: View) =>
+      unitTotal(view.armies.find((x) => x.regionId === b.capitalRegionId)?.units ?? {});
+    expect(atCapital(await get(bId, B_USER))).toBe(atCapital(defending) + unitTotal(survivors));
+  });
 });
 
 describe('capital siege and vassalage', () => {

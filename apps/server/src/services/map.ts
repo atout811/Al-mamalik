@@ -15,6 +15,7 @@ export interface MapRegion {
   hasIron: boolean;
   /** Total bandit troops while the region is neutral; 0 when cleared or owned. */
   banditTroops: number;
+  fortLevel: number;
 }
 
 export interface MapView {
@@ -49,12 +50,14 @@ export async function getSeasonMap(db: Queryable, userId: string, seasonId: stri
     owner_name: string | null;
     is_capital: boolean;
     has_iron: boolean;
+    fort_level: number;
     neutral_garrison: Record<string, number>;
   }>(
     `select r.id, r.name, r.terrain, r.map_x, r.map_y, r.owner_kingdom_id, k.name as owner_name,
             coalesce(k.capital_region_id = r.id, false) as is_capital,
-            r.has_iron, r.neutral_garrison
+            r.has_iron, r.neutral_garrison, coalesce(b.level, 0) as fort_level
      from regions r left join kingdoms k on k.id = r.owner_kingdom_id
+     left join buildings b on b.region_id = r.id and b.kingdom_id = r.owner_kingdom_id and b.type = 'fort'
      where r.season_id = $1 order by r.name`,
     [seasonId],
   );
@@ -108,6 +111,7 @@ export async function getSeasonMap(db: Queryable, userId: string, seasonId: stri
       ownerName: r.owner_name,
       isCapital: r.is_capital,
       hasIron: r.has_iron,
+      fortLevel: r.fort_level,
       banditTroops: r.owner_kingdom_id ? 0 : Object.values(r.neutral_garrison).reduce((sum, n) => sum + n, 0),
     })),
     edges: edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),

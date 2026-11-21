@@ -36,7 +36,7 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 
 ## Milestone 3
 
-**In progress (steps 1–3 done).** Plan: `docs/m3-plan.md` (capital + outposts, living map, drag to march/defend, region
+**In progress (steps 1–4 done).** Plan: `docs/m3-plan.md` (capital + outposts, living map, drag to march/defend, region
 fields, attack styles, standing orders, feedback). Answer its open decisions first. One fresh session per step,
 branches `m3/0N-…`. Playtest with the group after step 2.
 
@@ -45,10 +45,25 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 | 1. Live sim v2 + capital siege                | done (see docs/m3-step1-demo.md) | `m3/01-live-siege`    |
 | 2. Living map + drag to march + region card   | done (see docs/m3-step2-demo.md) | `m3/02-living-map`    |
 | 3. Drag to defend + draw the attack + preview | done (see docs/m3-step3-demo.md) | `m3/03-plans`         |
-| 4. Region fields                              | not started                      | `m3/04-region-fields` |
+| 4. Region fields                              | done (see docs/m3-step4-demo.md) | `m3/04-region-fields` |
 | 5. Attack types, formations, standing orders  | not started                      | `m3/05-orders`        |
 | 6. Doctrine + feedback + guidance             | not started                      | `m3/06-feedback`      |
 | 7. Everything in the engine                   | not started                      | `m3/07-engine-ui`     |
+
+## Milestone 4: looks and feels like a game
+
+**Next up.** Plan: `docs/m4-plan.md` (Tiny Swords art, one screen with no tabs, everything in Phaser, sound and
+motion, animated replays). M3 steps 5–6 are paused until after M4 and a playtest. Branches `m4/0N-…`.
+
+| Step                          | Status      | Branch             |
+| ----------------------------- | ----------- | ------------------ |
+| 1. Art pipeline + UI kit      | not started | `m4/01-art`        |
+| 2. World map in Tiny Swords   | not started | `m4/02-map`        |
+| 3. One screen, no website     | not started | `m4/03-one-screen` |
+| 4. Capital in Tiny Swords     | not started | `m4/04-capital`    |
+| 5. Move the rest out of React | not started | `m4/05-engine-ui`  |
+| 6. Juice                      | not started | `m4/06-juice`      |
+| 7. Replay in Tiny Swords      | not started | `m4/07-replay`     |
 
 ## Environment
 
@@ -58,7 +73,7 @@ branches `m3/0N-…`. Playtest with the group after step 2.
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`, `20261120232639_live_siege`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`, `20261120232639_live_siege`, `20261121001800_region_fields`. When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.

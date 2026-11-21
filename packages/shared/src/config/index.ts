@@ -9,3 +9,4 @@ export * from './fortify.ts';
 export * from './garrison.ts';
 export * from './siege.ts';
 export * from './points.ts';
+export * from './regionField.ts';

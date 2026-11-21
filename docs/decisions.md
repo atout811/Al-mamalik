@@ -481,3 +481,25 @@ by terrain and slowest unit; only milestone-1 units.
 - **Preview** (`previewAttack`) runs sim v2 in the client on the snapshot, all defenders in the reserve, default rule, fixed seed per target. Always labelled an estimate. It reuses `ReplayPlayer` (role attacker).
 - **Drag to defend** is an HTML pointer-event board (wall / gate / reserve zones, squads as tokens, capacity meter, rule chips) replacing the garrison form, not drawn inside the Phaser iso scene: it needs reliable drag and text on mobile and the iso scene has no free space for squads. Long-press 380 ms lifts a squad on touch (mouse lifts at once); a short tap picks it and a tap on a zone drops it; a move size chip (5 / 10 / whole squad) sets how many move; drops clip to capacity. State logic is pure (`garrison/drag.ts`) and ends in the existing garrison command + `validateGarrison`.
 - **Attack drawing** is an SVG mini grid (N top, E right) with side arrows, a wave picker (tap a unit to cycle its wave 1–3; all in wave 1 = no waves), target priority and retreat share (0/25/50/75 %).
+
+## 2026-11-21 — Milestone 3, step 4 (region fields)
+
+- Each non-capital terrain has four or five fixed positions. The Phaser field and sim v2 use the same coordinates.
+  ⚠ Region entry takes the dominant axis of the last road, with east or west on a diagonal tie.
+  A drawn attack side applies to capital sieges.
+- ⚠ **Balance.** Playtest the configured post bonuses and compact fort tiers. A level 1 fort adds walls and a
+  gate. Level 2 adds corner towers and ditch strips. Level 3 adds stone, which mountains get from level 1.
+  Post bonuses apply while a unit occupies the cell. Unassigned troops start in camp, and an old allocation
+  shrinks in north, south, west, east order when there are too few troops.
+- ⚠ **Stances.** Hold fights through the sim time limit. Delay defaults to 40% losses and accepts 1–99% in the
+  command. It yields the field when the defender meets the threshold and sends survivors toward the capital on
+  a truce-aware march. A retreat routes around hostile forts and disbands if there is no route. In forest ambush,
+  each squad is concealed until its first hit, which lands before the attacker's action. Battle replays show the
+  full fight. The last-seen scout response omits ambush troop counts.
+- ⚠ **Interception timing.** The first hostile outpost fort at dispatch shortens the cheapest route and forces
+  an assault, with a normal warning to its owner. At the scheduled arrival, the server rechecks the saved
+  route against current forts. A new blocker detected at that point diverts the army and gets a fresh warning
+  window. Road crossings have no individual events. A victory ends the march at the captured fort.
+- The owner-only field command stores orders on the region and clears them on capture. Siege assaults use the
+  recorded last-road entry. Existing siege rows can use the origin as a fallback.
+

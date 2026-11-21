@@ -2,7 +2,8 @@ import {
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   BUILDINGS,
   deriveEconomy,
-  findRoute,
+  firstEnemyFort,
+  routeToFirstFight,
   isUnitId,
   marchArrival,
   planTraining,
@@ -37,6 +38,7 @@ import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { resolveBattle } from './battle.ts';
 import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { enqueuePush } from './push.ts';
+import { fortRegions } from './regionField.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -393,6 +395,26 @@ export interface MarchInput {
   readonly now: UtcMillis;
 }
 
+async function warnMarch(
+  tx: Queryable,
+  kingdom: KingdomRow,
+  defenderId: string,
+  targetName: string,
+  at: UtcMillis,
+  arrivesAt: UtcMillis,
+) {
+  const [defender] = await tx.query<{ player_id: string }>('select player_id from kingdoms where id = $1', [
+    defenderId,
+  ]);
+  if (!defender) return;
+  const hours = Math.max(1, Math.ceil((arrivesAt - at) / 3_600_000));
+  await enqueuePush(tx, defender.player_id, {
+    title: 'إنذار! جيش جاي',
+    body: `جيش من ${kingdom.name} متجه إلى ${targetName} وهيوصل بعد حوالي ${hours} ساعة`,
+    url: '/',
+  });
+}
+
 /**
  * Sends part (or all) of the army stationed in `fromRegionId` to another region by the cheapest route.
  * The arrival time is fixed now (3 h minimum, slowest unit, terrain, truce hours). If the target belongs
@@ -412,12 +434,26 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
     if (unitTotal(units) === 0) throw new ApiError(409, 'no_army');
     if (input.fromRegionId === input.targetRegionId) throw new ApiError(409, 'same_region');
 
+    const regions = await fortRegions(tx, kingdom.season_id);
+    if (!regions.some((r) => r.id === input.targetRegionId)) throw new ApiError(404, 'not_found');
+    const edges = await tx.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
+      'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
+      [kingdom.season_id],
+    );
+    const route = routeToFirstFight(
+      regions,
+      edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
+      input.fromRegionId,
+      input.targetRegionId,
+      kingdom.id,
+    );
+    if (!route) throw new ApiError(409, 'no_route');
     const [target] = await tx.query<{ id: string; name: string; owner_kingdom_id: string | null }>(
       'select id, name, owner_kingdom_id from regions where id = $1 and season_id = $2',
-      [input.targetRegionId, kingdom.season_id],
+      [route.blockedAt ?? input.targetRegionId, kingdom.season_id],
     );
     if (!target) throw new ApiError(404, 'not_found');
-    const mode = input.mode ?? 'assault';
+    const mode = route.blockedAt ? 'assault' : (input.mode ?? 'assault');
     const foreign = target.owner_kingdom_id !== null && target.owner_kingdom_id !== kingdom.id;
     if (mode === 'siege' && !foreign) throw new ApiError(409, 'siege_not_foreign');
     const myOverlord = (kingdom['overlord_kingdom_id'] as string | null) ?? null;
@@ -451,21 +487,6 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       remaining[id] = (remaining[id] ?? 0) - (n ?? 0);
     }
 
-    const regions = await tx.query<{ id: string; terrain: TerrainId }>(
-      'select id, terrain from regions where season_id = $1',
-      [kingdom.season_id],
-    );
-    const edges = await tx.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
-      'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
-      [kingdom.season_id],
-    );
-    const route = findRoute(
-      regions,
-      edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
-      input.fromRegionId,
-      input.targetRegionId,
-    );
-    if (!route) throw new ApiError(409, 'no_route');
     const arrivesAt = marchArrival(input.now, route.hours, units);
     if (targetIsCapital && (targetOwner?.protected_until?.getTime() ?? 0) > arrivesAt) {
       throw new ApiError(409, 'capital_protected');
@@ -500,7 +521,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
         kingdom.id,
         JSON.stringify(units),
         input.fromRegionId,
-        input.targetRegionId,
+        target.id,
         JSON.stringify(route.path),
         iso(input.now),
         iso(arrivesAt),
@@ -526,18 +547,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
     await refreshEconomy(tx, kingdom, input.now);
 
     if (target.owner_kingdom_id && target.owner_kingdom_id !== kingdom.id) {
-      const [defender] = await tx.query<{ player_id: string }>(
-        'select player_id from kingdoms where id = $1',
-        [target.owner_kingdom_id],
-      );
-      if (defender) {
-        const hours = Math.max(1, Math.ceil((arrivesAt - input.now) / 3_600_000));
-        await enqueuePush(tx, defender.player_id, {
-          title: 'إنذار! جيش جاي',
-          body: `جيش من ${kingdom.name} متجه إلى ${target.name} وهيوصل بعد حوالي ${hours} ساعة`,
-          url: '/',
-        });
-      }
+      await warnMarch(tx, kingdom, target.owner_kingdom_id, target.name, input.now, arrivesAt);
     }
   });
 }
@@ -559,25 +569,50 @@ export async function armyArrive(
     target_name: string;
     owner_kingdom_id: string | null;
     mode: 'assault' | 'siege';
+    path: string[] | null;
   }>(
-    `select a.units, a.origin_region_id, a.target_region_id, r.name as target_name, r.owner_kingdom_id, a.mode
+    `select a.units, a.origin_region_id, a.target_region_id, r.name as target_name, r.owner_kingdom_id, a.mode, a.path
      from armies a join regions r on r.id = a.target_region_id
-     where a.id = $1 and a.kingdom_id = $2 and a.status = 'marching'`,
-    [armyId, kingdomId],
+     where a.id = $1 and a.kingdom_id = $2 and a.status = 'marching' and a.arrives_at = $3`,
+    [armyId, kingdomId, iso(firesAt)],
   );
   if (!army) return;
+  const path = army.path ?? [];
+  const blockedAt =
+    path.length > 2 ? firstEnemyFort(path, await fortRegions(tx, kingdom.season_id), kingdomId) : undefined;
+  if (blockedAt) {
+    const [blocker] = await tx.query<{ target_name: string; owner_kingdom_id: string | null }>(
+      'select name as target_name, owner_kingdom_id from regions where id = $1',
+      [blockedAt],
+    );
+    if (blocker?.owner_kingdom_id && blocker.owner_kingdom_id !== kingdomId) {
+      // This fort was not there at dispatch. Announce the diversion and allow the normal warning
+      // window before the forced assault, including when a march was queued before this feature.
+      const shortened = path.slice(0, path.indexOf(blockedAt) + 1);
+      const arrivesAt = marchArrival(firesAt, 0, cleanUnits(army.units));
+      const [event] = await tx.query<{ id: number }>(
+        `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+         values ($1, 'army_arrive', $2::jsonb, $3, $4) returning id`,
+        [kingdom.season_id, JSON.stringify(payload), iso(arrivesAt), `army_intercept:${armyId}:${blockedAt}`],
+      );
+      if (!event) throw new Error('intercept event insert returned nothing');
+      await tx.query(
+        `update armies set target_region_id = $2, path = $3::jsonb, mode = 'assault',
+         arrives_at = $4, scheduled_event_id = $5 where id = $1`,
+        [armyId, blockedAt, JSON.stringify(shortened), iso(arrivesAt), event.id],
+      );
+      await warnMarch(tx, kingdom, blocker.owner_kingdom_id, blocker.target_name, firesAt, arrivesAt);
+      return;
+    }
+  }
+  const arrival = { ...army, id: armyId, previousRegionId: path.at(-2) ?? null };
 
   if (army.owner_kingdom_id !== kingdomId) {
     // The target may have changed hands or become a vassal's capital while the army marched.
     if (army.mode === 'siege' && army.owner_kingdom_id) {
-      if (await startSiege(tx, kingdom, { id: armyId, ...army }, firesAt)) return;
+      if (await startSiege(tx, kingdom, arrival, firesAt)) return;
     }
-    await resolveBattle(
-      tx,
-      kingdom,
-      { id: armyId, ...army, plan: sanitizeAttackPlan(payload['plan']) },
-      firesAt,
-    );
+    await resolveBattle(tx, kingdom, { ...arrival, plan: sanitizeAttackPlan(payload['plan']) }, firesAt);
     return;
   }
   const [siege] = await tx.query<{ id: string }>(
@@ -585,7 +620,7 @@ export async function armyArrive(
     [army.target_region_id, kingdomId],
   );
   if (siege) {
-    await relieveSiege(tx, kingdom, { id: armyId, ...army }, siege.id, firesAt);
+    await relieveSiege(tx, kingdom, arrival, siege.id, firesAt);
     return;
   }
   await tx.query('delete from armies where id = $1', [armyId]);

@@ -3,6 +3,7 @@
  * body with these; the client uses them to validate forms before sending.
  */
 import { z } from 'zod';
+import { FIELD_STANCES } from './config/regionField.ts';
 
 const name = (min: number, max: number) =>
   z
@@ -84,6 +85,13 @@ export const GarrisonCommand = z.object({
 });
 export type GarrisonCommand = z.infer<typeof GarrisonCommand>;
 
+export const RegionFieldCommand = z.strictObject({
+  stance: z.enum(FIELD_STANCES),
+  fallbackLossPct: z.number().int().optional(),
+  placements: z.record(z.string().max(12), UnitMapSchema),
+});
+export type RegionFieldCommand = z.infer<typeof RegionFieldCommand>;
+
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
@@ -128,6 +136,10 @@ export const API_ERRORS = [
   'garrison_not_enough_units',
   'garrison_wall_full',
   'garrison_gate_full',
+  'field_bad_position',
+  'field_bad_stance',
+  'field_bad_threshold',
+  'field_bad_unit',
   'rate_limited',
   'army_too_small',
   'capital_protected',

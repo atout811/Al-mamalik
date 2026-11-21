@@ -7,6 +7,7 @@ import {
   MarchCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
+  RegionFieldCommand,
   STORAGE_HOURS,
   TrainCommand,
   UpdateProfileCommand,
@@ -27,6 +28,7 @@ import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { getSeasonMap } from './services/map.ts';
 import { getScout } from './services/scout.ts';
+import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
@@ -259,6 +261,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = param(req, 'kingdomId');
     const orders = GarrisonCommand.parse(req.body);
     await setGarrison(deps.db, { userId: user.id, kingdomId, orders, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
+  });
+
+  app.put('/kingdoms/:kingdomId/regions/:regionId/field', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const regionId = param(req, 'regionId');
+    const orders = RegionFieldCommand.parse(req.body);
+    await setRegionField(deps.db, { userId: user.id, kingdomId, regionId, orders, now: now() });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return { kingdom, serverNow: now() };
   });

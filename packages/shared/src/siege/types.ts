@@ -3,6 +3,8 @@ import type { UnitCounts } from '../army/march.ts';
 import type { FortKind } from '../config/fortify.ts';
 import type { TerrainId } from '../config/terrain.ts';
 import type { UnitId } from '../config/units.ts';
+import type { FieldStance } from '../config/regionField.ts';
+import type { FieldPosition } from './regionField.ts';
 
 export const APPROACH_SIDES = ['N', 'E', 'S', 'W'] as const;
 export type ApproachSide = (typeof APPROACH_SIDES)[number];
@@ -31,6 +33,11 @@ export interface SimPiece {
 
 export interface SiegeDefenceRules {
   readonly terrain: TerrainId;
+  readonly field?: {
+    readonly posts: readonly (FieldPosition & { units: UnitCounts })[];
+    readonly stance: FieldStance;
+    readonly fallbackLossPct: number | undefined;
+  };
 }
 
 export type Side = 'attacker' | 'defender';
@@ -42,6 +49,7 @@ export type SiegeEnding =
   | 'castle_taken'
   | 'attackers_wiped'
   | 'retreat'
+  | 'defender_retreat'
   | 'time_up'
   | 'surrender';
 
@@ -100,7 +108,7 @@ export type SiegeEvent =
       left: number;
     }
   | { t: number; type: 'squad_lost'; squad: string; side: Side }
-  | { t: number; type: 'retreat'; lostShare: number }
+  | { t: number; type: 'retreat'; lostShare: number; side?: Side }
   | { t: number; type: 'end'; outcome: 'attacker_won' | 'defender_won'; ending: SiegeEnding };
 
 export interface StructureSummary {
@@ -120,6 +128,12 @@ export interface SiegeLog {
   readonly version: 2;
   readonly ticks: number;
   readonly terrain: TerrainId;
+  /** Region-only metadata. Replays still use the same cells and events. */
+  readonly field?: {
+    readonly positions: readonly FieldPosition[];
+    readonly stance: FieldStance;
+    readonly moat?: readonly { col: number; row: number }[];
+  };
   /** Open ground around the capital grid, in cells. */
   readonly margin: number;
   readonly side: ApproachSide;

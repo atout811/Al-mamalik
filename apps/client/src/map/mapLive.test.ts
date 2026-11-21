@@ -44,4 +44,21 @@ describe('map helpers', () => {
     expect(p?.stops.map((s) => s.hostile)).toEqual([false, true, false]);
     expect(p?.arrivesAt).toBeGreaterThan(0);
   });
+  it('ends the preview at the first hostile fort and uses the preceding road', () => {
+    const guarded = {
+      ...map,
+      regions: [
+        { ...r('cap', 'me'), fortLevel: 1 },
+        { ...r('a', 'me'), fortLevel: 1, x: 0.2 },
+        { ...r('n', 'other'), fortLevel: 1, x: 0.5 },
+        { ...r('far', 'other'), fortLevel: 1, x: 0.7 },
+      ],
+    };
+    expect(routePreview(guarded, 'cap', 'far', { spearman: 10 }, 0)).toMatchObject({
+      blockedAt: 'n',
+      path: ['cap', 'a', 'n'],
+      entrySide: 'W',
+    });
+    expect(routePreview(guarded, 'cap', 'n', { spearman: 10 }, 0)?.blockedAt).toBeNull();
+  });
 });

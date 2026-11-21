@@ -6,6 +6,7 @@ import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
 import { mapPreview } from '../map/mapPreview.ts';
 import { prepareAtlas, type MapVisualFeed } from '../map/mapStyle.ts';
 import { WorldMap, type MapOps, type WorldMapHandle } from '../map/WorldMap.tsx';
+import { RegionFieldView } from '../map/RegionFieldView.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
@@ -36,6 +37,7 @@ export function WorldMapScreen({
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fieldId, setFieldId] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ from: string; to: string | null; preview: RoutePreview | null } | null>(
     null,
   );
@@ -44,7 +46,11 @@ export function WorldMapScreen({
   const handle = useRef<WorldMapHandle | null>(null);
 
   // Reload owners when something changed hands (a region count or a new fight report).
-  const changeKey = `${kingdom?.regions.length ?? 0}:${kingdom?.battles.length ?? 0}:${kingdom?.vassals.length ?? 0}`;
+  const forts = kingdom?.buildings
+    .filter((b) => b.type === 'fort')
+    .map((b) => `${b.regionId}:${b.level}`)
+    .join(',');
+  const changeKey = `${kingdom?.regions.length ?? 0}:${kingdom?.battles.length ?? 0}:${kingdom?.vassals.length ?? 0}:${forts ?? ''}`;
   useEffect(() => {
     let active = true;
     api
@@ -102,11 +108,17 @@ export function WorldMapScreen({
     if (detail?.ownerKingdomId) players.set(detail.ownerKingdomId, detail.ownerName ?? '');
   }
   const selected = atlas.regions.find((r) => r.id === selectedId);
+  const fieldRegion = map.regions.find((r) => r.id === fieldId);
+  const onTapRegion = (id: string | null) => {
+    setSelectedId(id);
+    const region = atlas.regions.find((r) => r.id === id);
+    if (region?.fog.kind === 'visible' && region.detail && !region.detail.isCapital) setFieldId(id);
+  };
   const myCapital = atlas.regions.find(
     (r) => r.detail?.isCapital && r.detail.ownerKingdomId === atlas.myKingdomId,
   );
   const go = (id: string) => {
-    setSelectedId(id || null);
+    onTapRegion(id || null);
     if (id) handle.current?.flyTo(id);
   };
   const incoming = live.incoming.length;
@@ -116,7 +128,7 @@ export function WorldMapScreen({
       <WorldMap
         atlas={atlas}
         selectedId={selectedId}
-        onSelect={setSelectedId}
+        onSelect={onTapRegion}
         clockOffset={clockOffset}
         handle={handle}
         ops={ops}
@@ -231,6 +243,14 @@ export function WorldMapScreen({
           />
         )}
       </div>
+      {fieldRegion && (
+        <RegionFieldView
+          key={fieldRegion.id}
+          region={fieldRegion}
+          state={state}
+          onClose={() => setFieldId(null)}
+        />
+      )}
     </div>
   );
 }

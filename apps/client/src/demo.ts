@@ -7,22 +7,27 @@ import {
   BUILD_SLOTS,
   currentAmount,
   FORTS,
+  fieldBattleDefence,
   findRoute,
   generateMap,
   marchArrival,
   snapshotFromLog,
   rankScores,
+  routeToFirstFight,
+  simulateBattleV2,
   planBuild,
   planFortEdit,
   RESOURCE_IDS,
   type FortEdit,
   type FortPiece,
   type GarrisonCommand,
+  type RegionFieldOrders,
   type ResourceAmounts,
   type ResourceId,
   resolveGarrison,
   shortfall,
   validateGarrison,
+  validateRegionFieldOrders,
 } from '@mamalik/shared';
 import { defaultDefence, sampleBattle } from './replay/sample.ts';
 import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
@@ -43,6 +48,9 @@ function demoWorld() {
     capitals.add(slot.capital);
     for (const i of [slot.capital, ...slot.extras]) owner.set(i, k);
   });
+  const fieldIndex = gen.startSlots[0]?.extras[0];
+  const rivalFort = gen.startSlots[2]?.extras[0];
+  const demoOrders = { stance: 'ambush', placements: { north: { archer: 5 } } } as const;
   const regionId = (i: number) => `r${i}`;
   const map: MapView = {
     seasonId: SEASON_ID,
@@ -52,13 +60,14 @@ function demoWorld() {
       return {
         id: regionId(r.index),
         name: r.name,
-        terrain: r.terrain,
+        terrain: r.index === fieldIndex ? 'forest' : r.terrain,
         x: r.mapX,
         y: r.mapY,
         ownerKingdomId: k === undefined ? null : `k${k}`,
         ownerName: k === undefined ? null : (NAMES[k] ?? null),
         isCapital: capitals.has(r.index),
         hasIron: r.hasIron,
+        fortLevel: r.index === fieldIndex || r.index === rivalFort ? 1 : 0,
         banditTroops:
           k === undefined ? Object.values(r.neutralGarrison).reduce((s, n) => s + (n ?? 0), 0) : 0,
       };
@@ -99,6 +108,16 @@ function demoWorld() {
     ]),
   ) as KingdomView['resources'];
   const capital = regionId(mine[0] ?? 0);
+  const outpost = map.regions.find((r) => r.id === regionId(fieldIndex ?? -1));
+  const fieldDef = fieldBattleDefence('forest', 1, { spearman: 14, archer: 6 }, demoOrders);
+  const fieldReplay = simulateBattleV2(
+    { spearman: 30 },
+    { side: 'N' },
+    fieldDef.layout,
+    fieldDef.garrison,
+    { terrain: 'forest', field: fieldDef.field },
+    'demo:region-field',
+  ).log;
   const kingdom: KingdomView = {
     id: 'k0',
     name: NAMES[0] ?? '',
@@ -148,6 +167,20 @@ function demoWorld() {
     training: [],
     incoming: [],
     battles: [
+      ...(outpost
+        ? [
+            {
+              id: 'demo-region-battle',
+              regionName: outpost.name,
+              role: 'defender' as const,
+              opponentName: NAMES[1] ?? '',
+              result: fieldReplay.outcome,
+              captured: fieldReplay.outcome === 'attacker_won',
+              foughtAt: now - HOUR,
+              log: fieldReplay,
+            },
+          ]
+        : []),
       {
         id: 'demo-battle',
         regionName: 'قلعة الشمال',
@@ -166,8 +199,9 @@ function demoWorld() {
       return {
         id: regionId(i),
         name: r?.name ?? '',
-        terrain: r?.terrain ?? 'plains',
+        terrain: i === fieldIndex ? 'forest' : (r?.terrain ?? 'plains'),
         hasIron: r?.hasIron ?? false,
+        fieldOrders: i === fieldIndex ? demoOrders : null,
       };
     }),
     buildings: [
@@ -175,6 +209,7 @@ function demoWorld() {
       { regionId: capital, type: 'houses', level: 2 },
       { regionId: capital, type: 'farm', level: 1 },
       { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
+      ...(outpost ? [{ regionId: outpost.id, type: 'fort', level: 1 }] : []),
     ],
     fort: {
       pieces: defaultDefence().pieces.map((p) => ({ kind: p.kind, col: p.col, row: p.row, hp: 100 })),
@@ -417,7 +452,7 @@ export const demoApi = {
     const { kingdom, map } = w();
     const now = Date.now();
     const army = kingdom.armies.find((a) => a.status === 'stationed' && a.regionId === fromRegionId);
-    const route = findRoute(map.regions, map.edges, fromRegionId, targetRegionId);
+    const route = routeToFirstFight(map.regions, map.edges, fromRegionId, targetRegionId, kingdom.id);
     if (!army || !route) return Promise.reject(new ApiRequestError(404, 'not_found'));
     for (const [id, n] of Object.entries(units)) army.units[id] = Math.max(0, (army.units[id] ?? 0) - n);
     kingdom.armies = kingdom.armies.filter(
@@ -428,11 +463,23 @@ export const demoApi = {
       status: 'marching',
       regionId: null,
       units,
-      targetRegionId,
+      targetRegionId: route.blockedAt ?? targetRegionId,
       departsAt: now,
       arrivesAt: marchArrival(now, route.hours, units),
       path: route.path,
     });
+    return reply();
+  },
+  setRegionField: (_id: string, regionId: string, orders: RegionFieldOrders) => {
+    const { kingdom } = w();
+    const region = kingdom.regions.find((r) => r.id === regionId);
+    if (!region) return Promise.reject(new ApiRequestError(404, 'not_found'));
+    if (regionId === kingdom.capitalRegionId)
+      return Promise.reject(new ApiRequestError(409, 'wrong_location'));
+    const army = kingdom.armies.find((a) => a.regionId === regionId && a.status === 'stationed');
+    const error = validateRegionFieldOrders(region.terrain, army?.units ?? {}, orders);
+    if (error) return Promise.reject(new ApiRequestError(409, error));
+    region.fieldOrders = orders;
     return reply();
   },
 };

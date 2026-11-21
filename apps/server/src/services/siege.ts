@@ -1,5 +1,6 @@
 import {
   applyFamine,
+  fieldBattleDefence,
   isTruce,
   planStarvation,
   regionDefence,
@@ -8,6 +9,7 @@ import {
   SIEGE,
   STARVATION,
   unitTotal,
+  type ApproachSide,
   type SiegeLog,
   type TerrainId,
   type UnitCounts,
@@ -21,6 +23,7 @@ import { lockKingdom } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { enqueuePush } from './push.ts';
+import { fieldEntrySide } from './regionField.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -33,13 +36,14 @@ interface SiegeRow {
   besieger_kingdom_id: string;
   defender_kingdom_id: string;
   origin_region_id: string | null;
+  entry_side: ApproachSide | null;
   status: string;
   famine_event_id: number | null;
   surrender_event_id: number | null;
 }
 
 const SIEGE_COLUMNS =
-  'id, season_id, region_id, besieger_kingdom_id, defender_kingdom_id, origin_region_id, status, famine_event_id, surrender_event_id';
+  'id, season_id, region_id, besieger_kingdom_id, defender_kingdom_id, origin_region_id, entry_side, status, famine_event_id, surrender_event_id';
 
 async function stationedUnits(tx: Queryable, kingdomId: string, regionId: string): Promise<UnitCounts> {
   const [row] = await tx.query<{ units: Record<string, number> }>(
@@ -118,6 +122,7 @@ export async function startSiege(
   const regionId = army.target_region_id;
   const defender = army.owner_kingdom_id ? await lockKingdom(tx, army.owner_kingdom_id) : undefined;
   if (!defender) return false;
+  if (defender.id === attacker.overlord_kingdom_id) return false;
   // A fallen capital belongs to its overlord's vassal list; it cannot be besieged by someone else.
   if (defender.overlord_kingdom_id) return false;
 
@@ -140,8 +145,8 @@ export async function startSiege(
     startedAt: at,
   });
   const [siege] = await tx.query<{ id: string }>(
-    `insert into sieges (season_id, region_id, besieger_kingdom_id, defender_kingdom_id, origin_region_id, started_at, food_out_at, famine_ends_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    `insert into sieges (season_id, region_id, besieger_kingdom_id, defender_kingdom_id, origin_region_id, started_at, food_out_at, famine_ends_at, entry_side)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
     [
       attacker.season_id,
       regionId,
@@ -151,6 +156,9 @@ export async function startSiege(
       iso(at),
       iso(plan.foodOutAt),
       iso(plan.famineEndsAt),
+      defender.capital_region_id === regionId
+        ? null
+        : await fieldEntrySide(tx, army.previousRegionId ?? army.origin_region_id, regionId),
     ],
   );
   if (!siege) throw new Error('siege insert returned nothing');
@@ -316,7 +324,7 @@ export async function siegeSurrender(
 export async function relieveSiege(
   tx: Queryable,
   defender: KingdomRow,
-  army: { id: string; units: Record<string, number> },
+  army: ArrivingArmy,
   siegeId: string,
   at: UtcMillis,
 ): Promise<void> {
@@ -334,14 +342,19 @@ export async function relieveSiege(
   const relief = cleanUnits(army.units);
   await tx.query('delete from armies where id = $1', [army.id]);
 
-  const def = regionDefence({ fortLevel: 0, terrain: region.terrain, stationed: siegers });
+  const field =
+    defender.capital_region_id === siege.region_id ? null : fieldBattleDefence(region.terrain, 0, siegers);
+  const def = field ?? regionDefence({ fortLevel: 0, terrain: region.terrain, stationed: siegers });
+  const plan = field
+    ? { side: await fieldEntrySide(tx, army.previousRegionId ?? army.origin_region_id, siege.region_id) }
+    : {};
   const seed = `relief:${army.id}`;
   const { result, log } = simulateBattleV2(
     relief,
-    {},
+    plan,
     def.layout,
     def.garrison,
-    { terrain: region.terrain },
+    { terrain: region.terrain, ...(field ? { field: field.field } : {}) },
     seed,
   );
   const won = result === 'attacker_won';
@@ -416,6 +429,7 @@ export async function assaultSiege(
         target_region_id: siege.region_id,
         target_name: region?.name ?? '',
         owner_kingdom_id: siege.defender_kingdom_id,
+        entrySide: siege.entry_side,
       },
       input.now,
     );

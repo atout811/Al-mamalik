@@ -831,6 +831,17 @@ details[open] > summary {
   height: 100% !important;
 }
 
+.region-field-view {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: var(--atlas-night);
+}
+
+.region-field-view .world-map {
+  cursor: default;
+}
+
 .swatch {
   flex: none;
   width: 14px;

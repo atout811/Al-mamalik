@@ -3,5 +3,6 @@ export const ENDINGS: Record<string, string> = {
   defenders_wiped: 'المدافعين اتمسحوا.',
   attackers_wiped: 'جيش المهاجم اتمسح.',
   retreat: 'المهاجم انسحب.',
+  defender_retreat: 'الحامية انسحبت للعاصمة.',
   round_limit: 'المعركة خلصت من غير حسم، والمدافع صمد.',
 };

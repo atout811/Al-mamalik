@@ -13,6 +13,7 @@ import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { getFortView, type FortView } from './fortify.ts';
 import { getGarrisonView, type GarrisonView } from './garrison.ts';
+import type { RegionFieldOrders } from '@mamalik/shared';
 
 export interface KingdomView {
   id: string;
@@ -22,7 +23,13 @@ export interface KingdomView {
   resources: KingdomResources;
   population: number;
   populationCap: number;
-  regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
+  regions: {
+    id: string;
+    name: string;
+    terrain: TerrainId;
+    hasIron: boolean;
+    fieldOrders: RegionFieldOrders | null;
+  }[];
   buildings: { regionId: string; type: string; level: number }[];
   /** Soldiers trained, marching, stationed or in training orders, as population. */
   militaryPopulation: number;
@@ -148,8 +155,14 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   );
   if (!row) throw new ApiError(404, 'not_found');
 
-  const regions = await db.query<{ id: string; name: string; terrain: TerrainId; has_iron: boolean }>(
-    `select id, name, terrain, has_iron from regions where owner_kingdom_id = $1
+  const regions = await db.query<{
+    id: string;
+    name: string;
+    terrain: TerrainId;
+    has_iron: boolean;
+    field_orders: RegionFieldOrders | null;
+  }>(
+    `select id, name, terrain, has_iron, field_orders from regions where owner_kingdom_id = $1
      order by (id = $2) desc, name`,
     [kingdomId, row.capital_region_id],
   );
@@ -285,7 +298,13 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     resources: resourcesFromRow(row),
     population: row.population,
     populationCap: row.population_cap,
-    regions: regions.map((r) => ({ id: r.id, name: r.name, terrain: r.terrain, hasIron: r.has_iron })),
+    regions: regions.map((r) => ({
+      id: r.id,
+      name: r.name,
+      terrain: r.terrain,
+      hasIron: r.has_iron,
+      fieldOrders: r.field_orders,
+    })),
     buildings: buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
     militaryPopulation,
     armies: armyRows.map((a) => ({

@@ -96,7 +96,7 @@ export function snapshotFromLog(log: SiegeLog, regionId: string, seenAt: number)
     pieces: log.structures
       .filter((s) => s.kind !== 'spikes' && s.kind !== 'oil')
       .map((s) => ({ kind: s.kind, col: s.col, row: s.row })),
-    units: log.defenderBefore,
+    units: log.field?.stance === 'ambush' ? {} : log.defenderBefore,
   };
 }
 

@@ -13,6 +13,7 @@ import type {
   TerrainId,
   ScoreRow,
   ScoutSnapshot,
+  RegionFieldOrders,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -91,7 +92,13 @@ export interface KingdomView {
   resources: KingdomResources;
   population: number;
   populationCap: number;
-  regions: { id: string; name: string; terrain: TerrainId; hasIron: boolean }[];
+  regions: {
+    id: string;
+    name: string;
+    terrain: TerrainId;
+    hasIron: boolean;
+    fieldOrders: RegionFieldOrders | null;
+  }[];
   buildings: { regionId: string; type: string; level: number }[];
   militaryPopulation: number;
   armies: {
@@ -171,6 +178,7 @@ export interface MapRegion {
   isCapital: boolean;
   hasIron: boolean;
   banditTroops: number;
+  fortLevel?: number;
 }
 
 export interface MapView {
@@ -218,6 +226,8 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/fortifications`, edit),
   setGarrison: (kingdomId: string, orders: GarrisonCommand) =>
     request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/garrison`, orders),
+  setRegionField: (kingdomId: string, regionId: string, orders: RegionFieldOrders) =>
+    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/regions/${regionId}/field`, orders),
   cancelFort: (kingdomId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/fortifications/order`),
   train: (kingdomId: string, unit: string, count: number) =>

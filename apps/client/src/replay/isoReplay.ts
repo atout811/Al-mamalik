@@ -85,6 +85,9 @@ export function effectForEvent(e: SiegeEvent): ReplayEffect | undefined {
 export function replayTerrain(log: ReplayLog) {
   const pieces = new Map<string, FortPiece>();
   const filledAt = new Map<string, number>();
+  for (const { col, row } of log.field?.moat ?? []) {
+    pieces.set(cellKey(col, row), { col, row, kind: 'moat' });
+  }
   for (const piece of log.fieldPieces ?? []) {
     if (piece.kind === 'moat' || piece.kind === 'oil' || piece.kind === 'spikes')
       pieces.set(cellKey(piece.col, piece.row), piece);

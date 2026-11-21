@@ -17,6 +17,51 @@ export interface MarchEdge {
   readonly crossesRiver: boolean;
 }
 
+export interface FortifiedRegion extends MarchRegion {
+  readonly ownerKingdomId: string | null;
+  readonly fortLevel?: number;
+  readonly isCapital: boolean;
+}
+
+export const hostileFort = (region: FortifiedRegion, kingdomId: string): boolean =>
+  !!region.ownerKingdomId &&
+  region.ownerKingdomId !== kingdomId &&
+  !region.isCapital &&
+  (region.fortLevel ?? 0) > 0;
+
+/** Only intermediate forts divert the march. A fort at the destination is already the target. */
+export function firstEnemyFort(
+  path: readonly string[],
+  regions: readonly FortifiedRegion[],
+  kingdomId: string,
+): string | undefined {
+  const forts = new Set(regions.filter((r) => hostileFort(r, kingdomId)).map((r) => r.id));
+  return path.slice(1, -1).find((id) => forts.has(id));
+}
+
+export function routeToFirstFight(
+  regions: readonly FortifiedRegion[],
+  edges: readonly MarchEdge[],
+  from: string,
+  to: string,
+  kingdomId: string,
+) {
+  const route = findRoute(regions, edges, from, to);
+  if (!route) return null;
+  const blockedAt = firstEnemyFort(route.path, regions, kingdomId);
+  if (!blockedAt) return { ...route, blockedAt: null };
+  const path = route.path.slice(0, route.path.indexOf(blockedAt) + 1);
+  const prefix = new Set(path);
+  const hours =
+    findRoute(
+      regions.filter((r) => prefix.has(r.id)),
+      edges,
+      from,
+      blockedAt,
+    )?.hours ?? route.hours;
+  return { path, hours, blockedAt };
+}
+
 /** Total head count. */
 export function unitTotal(units: UnitCounts): number {
   return Object.values(units).reduce<number>((sum, n) => sum + (n ?? 0), 0);

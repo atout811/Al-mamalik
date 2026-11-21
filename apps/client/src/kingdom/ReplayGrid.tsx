@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type Phaser from 'phaser';
-import { cellKey, type HeatCell } from '@mamalik/shared';
+import { cellKey, FIELD_POSITIONS, type HeatCell } from '@mamalik/shared';
 import {
   battleHeading,
   battlePoint,
@@ -14,7 +14,7 @@ import {
 import type { ReplayState } from '../replay/state.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
-import { pigment as p } from '../ui/sceneArt.ts';
+import { pigment as p, textOnMap } from '../ui/sceneArt.ts';
 import { capitalDepth, KEEP_CENTER, projectIso, type IsoPoint } from './capitalIso.ts';
 import { fortPositions, fortRise, fortSpec, type FortDraw, type FortSpec } from './fortArt.ts';
 import { GRID, type Placed } from './layout.ts';
@@ -96,7 +96,15 @@ class ReplayScene extends AtlasScene {
 
   protected paint() {
     paintReplayGround(this, this.field, this.log.margin);
-    paintReplayBuildings(this, this.placed, this.origin);
+    if (this.log.field) {
+      const marks = this.add.graphics().setDepth(1);
+      for (const post of this.log.field.positions) {
+        const [x, y] = battlePoint(post.col, post.row, this.origin);
+        marks.fillStyle(p.ink, 0.68).fillEllipse(x, y, 64, 30);
+        marks.lineStyle(2, p.gold, 0.85).strokeEllipse(x, y, 64, 30);
+        textOnMap(this, x, y + 21, FIELD_POSITIONS[post.kind].nameAr, 18).setDepth(1.1);
+      }
+    } else paintReplayBuildings(this, this.placed, this.origin);
     this.paintForts();
     paintSquadAtlas(this);
     paintEffectAtlas(this);
@@ -285,7 +293,8 @@ class ReplayScene extends AtlasScene {
         const [dc, dr] = battleHeading(this.log.side, false);
         const first = this.usedEffects;
         for (const q of state.squads) {
-          if (q.side !== 'attacker' || !q.visible) continue;
+          if (q.side !== (event.type === 'retreat' ? (event.side ?? 'attacker') : 'attacker') || !q.visible)
+            continue;
           const actor = this.actors.get(q.id);
           if (actor) this.useEffect('retreat', ZERO, actor).setFlipX(dc - dr < 0);
         }

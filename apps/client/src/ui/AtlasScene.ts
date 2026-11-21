@@ -18,6 +18,7 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected zoom = 1;
   protected minZoom = 1;
   protected reduced = false;
+  protected fixedViewport = false;
   private x: number;
   private y: number;
   private target: { x: number; y: number; zoom: number } | null = null;
@@ -121,6 +122,10 @@ export abstract class AtlasScene extends Phaser.Scene {
           return;
         }
         if (this.holdTimer && Math.hypot(q.x - p.startX, q.y - p.startY) >= 7) this.clearHold();
+        if (this.fixedViewport) {
+          if (Math.hypot(q.x - p.startX, q.y - p.startY) >= 7) this.dragged = true;
+          return;
+        }
         const dx = q.x - p.x;
         const dy = q.y - p.y;
         if (this.pointers.size > 1) {
@@ -178,6 +183,7 @@ export abstract class AtlasScene extends Phaser.Scene {
       'wheel',
       (e) => {
         e.preventDefault();
+        if (this.fixedViewport) return;
         this.target = null;
         this.vx = this.vy = 0;
         const p = local(e);
@@ -189,6 +195,7 @@ export abstract class AtlasScene extends Phaser.Scene {
       if (this.ready) this.resize();
     });
     const stop = () => {
+      this.clearHold();
       this.ready = false;
       this.sized = false;
       observer.disconnect();

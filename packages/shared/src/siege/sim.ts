@@ -9,6 +9,7 @@ import type { UnitCounts } from '../army/march.ts';
 import { BATTLE_DEFENCE_DIVISOR } from '../config/battle.ts';
 import { FORTS, type FortKind } from '../config/fortify.ts';
 import { GARRISON_CAPACITY } from '../config/garrison.ts';
+import { positionEffect, REGION_FIELD } from '../config/regionField.ts';
 import { SIEGE } from '../config/siege.ts';
 import { TERRAINS } from '../config/terrain.ts';
 import { COUNTER_DAMAGE_MULTIPLIER, UNIT_IDS, UNITS, type UnitId } from '../config/units.ts';
@@ -248,6 +249,9 @@ export function simulateBattleV2(
 ): SiegeResult {
   const rng = createRng(seed);
   const terrain = TERRAINS[defenceRules.terrain];
+  const region = defenceRules.field;
+  const ambushStance = region?.stance === 'ambush' && defenceRules.terrain === REGION_FIELD.ambushTerrain;
+  const fieldPositions = new Map(region?.posts.map((post) => [idxOf(post.col, post.row), post.kind]));
   const side: ApproachSide = plan.side ?? 'S';
   const priority: TargetPriority = plan.targetPriority ?? 'gate';
   const events: SiegeEvent[] = [];
@@ -408,6 +412,7 @@ export function simulateBattleV2(
   addTo(defenderUnits, wallC.kept);
   addTo(defenderUnits, gateC.kept);
   addTo(defenderUnits, reserveUnits);
+  for (const post of region?.posts ?? []) addTo(defenderUnits, post.units);
   const defenderTotal0 = sumUnits(defenderUnits);
 
   const wallOrder: UnitId[] = ['archer', ...UNIT_IDS.filter((u) => u !== 'archer')];
@@ -471,6 +476,14 @@ export function simulateBattleV2(
   reserveSquads.forEach((p, k) =>
     addSquad('defender', p.unit, p.count, 'reserve', 0, reserveStands[k % reserveStands.length] as Cell, 'r'),
   );
+  for (const post of region?.posts ?? []) {
+    for (const squad of chunk(
+      post.units,
+      (u) => (isSiege(u) ? SIEGE.siegeSquadSize : SIEGE.squadSize),
+      UNIT_IDS,
+    ))
+      addSquad('defender', squad.unit, squad.count, 'reserve', 0, { c: post.col, r: post.row }, 'f');
+  }
 
   const attackers = squads.filter((s) => s.side === 'attacker');
   const defenders = squads.filter((s) => s.side === 'defender');
@@ -550,15 +563,22 @@ export function simulateBattleV2(
   let luckA = 1000;
   let luckD = 1000;
   const luckOf = (s: Side): number => (s === 'attacker' ? luckA : luckD);
+  const effectOf = (s: Squad) => {
+    if (s.side !== 'defender') return undefined;
+    const kind = fieldPositions.get(idxOf(s.c, s.r));
+    return kind ? positionEffect(kind, s.unit) : undefined;
+  };
   const strengthOf = (s: Squad): number => {
     if (s.side === 'attacker') return 1000;
     let st = permille(terrain.defenceMultiplier);
     if (s.unit === 'archer') st = Math.floor((st * permille(terrain.defendingArcherMultiplier)) / 1000);
     if (onWallCell[idxOf(s.c, s.r)]) st = Math.floor((st * permille(UNITS[s.unit].onWallMultiplier)) / 1000);
-    return st;
+    return Math.floor((st * (effectOf(s)?.damagePermille ?? 1000)) / 1000);
   };
   const rangeOf = (s: Squad): number =>
-    SIEGE.range[s.unit] + (s.side === 'defender' && onWallCell[idxOf(s.c, s.r)] ? SIEGE.onWallRange : 0);
+    SIEGE.range[s.unit] +
+    (s.side === 'defender' && onWallCell[idxOf(s.c, s.r)] ? SIEGE.onWallRange : 0) +
+    (effectOf(s)?.range ?? 0);
   const livePos = (s: Squad): boolean => s.alive && s.spawned;
   const dmgToUnits = (s: Squad, target: Squad): number => {
     const scale = isSiege(s.unit)
@@ -606,6 +626,33 @@ export function simulateBattleV2(
     };
     log(e);
     patches.push({ e, s: target });
+  };
+  const ambushSpent = new Set<number>();
+  const ambush = (liveA: readonly Squad[], liveD: readonly Squad[]) => {
+    const fired = new Set<number>();
+    if (!ambushStance) return fired;
+    for (const s of liveD) {
+      if (ambushSpent.has(s.i)) continue;
+      const target = pickTarget(s, rangeOf(s), liveA, false);
+      if (!target) continue;
+      fired.add(s.i);
+      ambushSpent.add(s.i);
+      const damage = dmgToUnits(s, target);
+      target.hp = Math.max(0, target.hp - damage);
+      log({
+        t: tick,
+        type: SIEGE.range[s.unit] > 1 ? 'shoot' : 'melee',
+        squad: s.id,
+        target: target.id,
+        damage,
+        left: count(target),
+      });
+      if (target.hp === 0) {
+        target.alive = false;
+        log({ t: tick, type: 'squad_lost', squad: target.id, side: target.side });
+      }
+    }
+    return fired;
   };
   const structDamage = (s: Squad, st: Struct): number => {
     const pct = SIEGE.structPct[s.unit];
@@ -724,6 +771,7 @@ export function simulateBattleV2(
   let ending: SiegeEnding = 'time_up';
   let endTick: number = SIEGE.ticks;
   let captured = 0;
+  let campReached = false;
   const breaches: Cell[] = [];
 
   const countsOf = (list: readonly Squad[]): Record<string, number> => {
@@ -754,8 +802,13 @@ export function simulateBattleV2(
         log({ t: tick, type: 'spawn', squad: s.id, col: s.c, row: s.r });
       });
 
-      const liveA = attackers.filter(livePos);
       const liveD = defenders.filter(livePos);
+      const ambushing = ambush(attackers, liveD);
+      const liveA = attackers.filter(livePos);
+      const visibleD = ambushStance
+        ? liveD.filter((s) => ambushSpent.has(s.i) || UNITS[s.unit].attack <= 0)
+        : liveD;
+      if (region && liveA.some(inCastle)) campReached = true;
       const { target: T, moatCell } = trace();
       const helpers = (): Squad[] => liveA.filter((x) => isSiege(x.unit) || x.unit === 'digger');
       const siegeAlive = attackers.some((s) => s.alive && (isSiege(s.unit) || s.unit === 'digger'));
@@ -766,7 +819,9 @@ export function simulateBattleV2(
       // Attackers.
       for (const s of liveA) {
         const here = idxOf(s.c, s.r);
-        const foe = pickTarget(s, rangeOf(s), liveD, false);
+        const foe = pickTarget(s, rangeOf(s), visibleD, false);
+        const nearby = campReached ? pickTarget(s, W * 2, visibleD, false) : undefined;
+        const pathToFight = nearby ? field('walk', [idxOf(nearby.c, nearby.r)]) : walkField;
         if (s.unit === 'ladders') {
           if (s.deployed) continue;
           const walls = structs.filter((w) => alive(w) && w.kind === 'wall_wood' && w.ladder < 0);
@@ -802,7 +857,7 @@ export function simulateBattleV2(
             if (!r.moved && adj) hitStruct(s, adj);
             else if (!r.moved && foe) attackUnits(s, foe);
           } else if (foe) attackUnits(s, foe);
-          else advance(s, walkField, 'walk');
+          else advance(s, pathToFight, 'walk');
           continue;
         }
         if (s.unit === 'catapult') {
@@ -818,7 +873,7 @@ export function simulateBattleV2(
             const nearTower = priority === 'towers' ? towers.filter(alive).sort(byDistance(s))[0] : undefined;
             advance(s, nearTower ? field('break', [nearTower.idx]) : breakField, 'break');
           } else if (foe) attackUnits(s, foe);
-          else advance(s, walkField, 'walk');
+          else advance(s, pathToFight, 'walk');
           continue;
         }
         // Infantry, archers, knights.
@@ -827,7 +882,7 @@ export function simulateBattleV2(
         const breaker = !siegeAlive && SIEGE.structInfantry.includes(s.unit);
         if (walkable || climbable) {
           if (foe) attackUnits(s, foe);
-          else advance(s, walkable ? walkField : climbField, walkable ? 'walk' : 'climb');
+          else advance(s, walkable ? pathToFight : climbField, walkable ? 'walk' : 'climb');
         } else if (breaker) {
           const r = advance(s, breakField, 'break');
           const adj = structsInRange(s, 1)[0];
@@ -843,7 +898,18 @@ export function simulateBattleV2(
       // Defenders.
       const breached = breaches.length > 0 || structs.some((st) => st.ladder >= 0);
       for (const s of liveD) {
+        if (ambushing.has(s.i)) continue;
         const foe = pickTarget(s, rangeOf(s), liveA, rule.archersTargetSiege && s.unit === 'archer');
+        if (region) {
+          if (foe) attackUnits(s, foe);
+          else {
+            // Positions cover their approaches until an enemy reaches the camp.
+            const intruder = campReached ? pickTarget(s, W * 2, liveA, false) : undefined;
+            const goal = intruder ?? s.home;
+            if (dist(s, goal) > 0) advance(s, field('def', [idxOf(goal.c, goal.r)]), 'def');
+          }
+          continue;
+        }
         if (s.role !== 'reserve') {
           if (foe) attackUnits(s, foe);
           else if (breached) {
@@ -997,6 +1063,16 @@ export function simulateBattleV2(
         endTick = tick;
         break;
       }
+      if (region?.stance === 'delay' && region.fallbackLossPct !== undefined) {
+        const lost = defenderTotal0 - sumUnits(countsOf(defenders));
+        if (lost * 100 >= defenderTotal0 * region.fallbackLossPct) {
+          log({ t: tick, type: 'retreat', side: 'defender', lostShare: lost / defenderTotal0 });
+          ending = 'defender_retreat';
+          endTick = tick;
+          break;
+        }
+      }
+      if (region) continue;
       const attackersIn = onField.filter((s) => inCastle(s) && !isSiege(s.unit)).length;
       const guarded = aliveD.some((s) => dist(s, castleCentre) <= SIEGE.castleGuardRange);
       captured = attackersIn > 0 && !guarded ? captured + 1 : 0;
@@ -1008,7 +1084,11 @@ export function simulateBattleV2(
     }
   }
 
-  const attackerWon = ending === 'no_defenders' || ending === 'defenders_wiped' || ending === 'castle_taken';
+  const attackerWon =
+    ending === 'no_defenders' ||
+    ending === 'defenders_wiped' ||
+    ending === 'castle_taken' ||
+    ending === 'defender_retreat';
   tick = endTick;
   setPhase('result');
   log({ t: endTick, type: 'end', outcome: attackerWon ? 'attacker_won' : 'defender_won', ending });
@@ -1029,6 +1109,15 @@ export function simulateBattleV2(
       version: 2,
       ticks: SIEGE.ticks,
       terrain: defenceRules.terrain,
+      ...(region
+        ? {
+            field: {
+              stance: region.stance,
+              positions: region.posts.map(({ id, kind, col, row }) => ({ id, kind, col, row })),
+              ...(moat.size ? { moat: [...moat].map((idx) => ({ col: colOf(idx), row: rowOf(idx) })) } : {}),
+            },
+          }
+        : {}),
       margin: SIEGE.margin,
       side,
       squads: infos,

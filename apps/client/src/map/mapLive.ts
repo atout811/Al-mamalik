@@ -2,13 +2,15 @@
 import {
   armySpeed,
   BUILDINGS,
-  findRoute,
+  routeToFirstFight,
+  roadEntrySide,
   isRareRegion,
   marchArrival,
   POINTS,
   RESOURCES,
   unitTotal,
   type ResourceId,
+  type ApproachSide,
   type UnitCounts,
 } from '@mamalik/shared';
 import type { KingdomView, MapRegion, MapView } from '../api.ts';
@@ -134,6 +136,8 @@ export interface RoutePreview {
   arrivesAt: number | null;
   /** Real travel time for this army, truce included (falls back to the route length). */
   travelMs: number;
+  blockedAt: string | null;
+  entrySide: ApproachSide | null;
   /** Regions walked through after the start, with what is in them. */
   stops: { id: string; name: string; label: string; hostile: boolean }[];
 }
@@ -146,21 +150,26 @@ export function routePreview(
   now: number,
 ): RoutePreview | null {
   if (from === to) return null;
-  const route = findRoute(map.regions, map.edges, from, to);
+  const route = routeToFirstFight(map.regions, map.edges, from, to, map.myKingdomId);
   if (!route) return null;
   const byId = new Map(map.regions.map((r) => [r.id, r]));
+  const entry = byId.get(route.path.at(-2) ?? '');
+  const target = byId.get(route.path.at(-1) ?? '');
   const stops = route.path.slice(1).map((id) => {
     const r = byId.get(id);
     const mine = r?.ownerKingdomId === map.myKingdomId;
-    const label = !r
-      ? '؟'
-      : mine
-        ? 'أرضك'
-        : r.ownerKingdomId
-          ? `ملك ${r.ownerName ?? ''}`
-          : r.banditTroops > 0
-            ? `قطاع طرق (~${banditEstimate(r.banditTroops)})`
-            : 'أرض فاضية';
+    const label =
+      id === route.blockedAt
+        ? 'حصن بيوقف الجيش'
+        : !r
+          ? '؟'
+          : mine
+            ? 'أرضك'
+            : r.ownerKingdomId
+              ? `ملك ${r.ownerName ?? ''}`
+              : r.banditTroops > 0
+                ? `قطاع طرق (~${banditEstimate(r.banditTroops)})`
+                : 'أرض فاضية';
     return {
       id,
       name: r?.name ?? '؟',
@@ -170,5 +179,13 @@ export function routePreview(
   });
   const arrivesAt = armySpeed(units) !== null ? marchArrival(now, route.hours, units) : null;
   const travelMs = arrivesAt !== null ? arrivesAt - now : Math.max(3, route.hours) * 3_600_000;
-  return { path: route.path, hours: route.hours, arrivesAt, travelMs, stops };
+  return {
+    path: route.path,
+    hours: route.hours,
+    arrivesAt,
+    travelMs,
+    stops,
+    blockedAt: route.blockedAt,
+    entrySide: entry && target && !target.isCapital ? roadEntrySide(entry, target) : null,
+  };
 }
