@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   CAPITAL_BASE_RATE_PER_HOUR,
+  FOOD_PER_PERSON_PER_HOUR,
+  STARTING_POPULATION,
+  TAXES,
   SCOUTING,
   simulateBattleV2,
   regionDefence,
@@ -122,8 +125,8 @@ describe('dismiss', () => {
     expect(after.militaryPopulation).toBe(10);
     // The 6 spearmen and 4 archers still eat 10 food and cost 1 gold an hour; the other 4 spearmen's bill is
     // gone, and nothing came back in stock.
-    expect(after.resources.food.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10);
-    expect(after.resources.gold.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.gold - 1);
+    expect(after.resources.food.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10 - EATEN);
+    expect(after.resources.gold.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.gold - 1 + TAXED);
     expect(after.resources.wood.amount).toBeCloseTo(before.resources.wood.amount);
   });
 
@@ -598,3 +601,7 @@ it('lets a third kingdom fight the occupier after the protection window and rest
   });
   expect((await view(2)).battles[0]).toMatchObject({ outcome: 'liberated', captured: false });
 });
+
+/** The starting people eat and pay tax from the first hour. */
+const EATEN = STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR;
+const TAXED = STARTING_POPULATION * TAXES.normal.goldPerPerson;

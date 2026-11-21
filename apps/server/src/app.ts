@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
+  FestivalCommand,
+  PopularityCommand,
   ClaimQuestCommand,
   DismissCommand,
   FortCommand,
@@ -41,6 +43,7 @@ import { declareRebellion, previewRebellion } from './services/vassal.ts';
 import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
+import { holdFestival, setPopularity } from './services/popularity.ts';
 import { claimQuest } from './services/guidance.ts';
 import { getSeasonMap } from './services/map.ts';
 import { previewMarch, scoutRegion, sendBorderScout } from './services/scout.ts';
@@ -260,7 +263,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       'update kingdoms set last_active_at = $3 where id = $1 and player_id = $2 and (last_active_at is null or last_active_at < $3)',
       [kingdomId, user.id, new Date(serverNow).toISOString()],
     );
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId), serverNow };
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow };
   });
 
   const politicalInput = async (req: FastifyRequest) => ({
@@ -328,7 +331,30 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       ...(body.col !== undefined && body.row !== undefined ? { col: body.col, row: body.row } : {}),
       now: now(),
     });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
+    return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.put('/kingdoms/:kingdomId/popularity', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = PopularityCommand.parse(req.body);
+    await setPopularity(deps.db, {
+      userId: user.id,
+      kingdomId,
+      tax: body.tax,
+      ration: body.ration,
+      now: now(),
+    });
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
+  });
+
+  app.post('/kingdoms/:kingdomId/festivals', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = FestivalCommand.parse(req.body);
+    await holdFestival(deps.db, { userId: user.id, kingdomId, kind: body.kind, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
@@ -337,14 +363,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = param(req, 'kingdomId');
     const { quest } = ClaimQuestCommand.parse(req.body);
     await claimQuest(deps.db, { userId: user.id, kingdomId, quest, now: now() });
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId), serverNow: now() };
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
   });
 
   app.delete('/kingdoms/:kingdomId/builds/:queueId', async (req) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await cancelBuild(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -353,7 +379,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = param(req, 'kingdomId');
     const edit = FortCommand.parse(req.body);
     await startFortify(deps.db, { userId: user.id, kingdomId, edit, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
@@ -361,7 +387,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await cancelFortOrder(deps.db, { userId: user.id, kingdomId, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -370,7 +396,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = param(req, 'kingdomId');
     const orders = GarrisonCommand.parse(req.body);
     await setGarrison(deps.db, { userId: user.id, kingdomId, orders, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -380,7 +406,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const regionId = param(req, 'regionId');
     const orders = RegionFieldCommand.parse(req.body);
     await setRegionField(deps.db, { userId: user.id, kingdomId, regionId, orders, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -395,7 +421,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       count: body.count,
       now: now(),
     });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
@@ -403,7 +429,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await cancelTraining(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -435,7 +461,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       units: body.units,
       now: now(),
     });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now(), ...result });
   });
 
@@ -467,7 +493,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       drops: body.drops,
       now: now(),
     });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
@@ -475,7 +501,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await recallArmy(deps.db, { userId: user.id, kingdomId, armyId: param(req, 'armyId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -483,7 +509,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     await assaultSiege(deps.db, { userId: user.id, kingdomId, siegeId: param(req, 'siegeId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 
@@ -506,7 +532,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       [kingdomId, user.id, enabled],
     );
     if (!updated) throw new ApiError(404, 'not_found');
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId), serverNow: now() };
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
   });
 
   app.post('/kingdoms/:kingdomId/rebellion', async (req) => {
@@ -518,7 +544,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       kingdomId,
       now: now(),
     });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return { kingdom, serverNow: now() };
   });
 

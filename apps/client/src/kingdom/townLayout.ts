@@ -237,3 +237,33 @@ export function paradeSpot(i: number, n: number): Point {
 /** How many pack soldiers stand for `count` troops: one per ten, between 1 and `cap`. */
 export const soldiersFor = (count: number, cap = 4): number =>
   count <= 0 ? 0 : Math.min(cap, Math.max(1, Math.ceil(count / 10)));
+
+// ---- the people (M5 step 4): how many villagers walk about, how fast, and where they stroll ----
+
+export type FolkMood = 'thrilled' | 'happy' | 'content' | 'unhappy' | 'angry';
+const FOLK_SHARE: Record<FolkMood, number> = {
+  thrilled: 1,
+  happy: 1,
+  content: 0.75,
+  unhappy: 0.45,
+  angry: 0.25,
+};
+const FOLK_SPEED: Record<FolkMood, number> = { thrilled: 80, happy: 68, content: 54, unhappy: 34, angry: 26 };
+
+/** One villager per five people, fewer when they are unhappy (they stay indoors or leave): 2 to 12. */
+export function folkCount(population: number, mood: FolkMood): number {
+  const base = Math.round(population / 5);
+  return Math.max(2, Math.min(12, Math.round(base * FOLK_SHARE[mood])));
+}
+export const folkSpeed = (mood: FolkMood): number => FOLK_SPEED[mood];
+
+/** A resting place for villager `i`, spread over the square. */
+export function folkSpot(i: number, random: number): Point {
+  const width = PLAZA.right - PLAZA.left;
+  const x = PLAZA.left + 0.3 + ((i * 0.618 + random * 0.2) % 1) * (width - 0.6);
+  const y = PLAZA.top + 0.25 + ((i * 0.37 + random) % 1) * (PLAZA.bottom - PLAZA.top - 0.35);
+  return [x, y];
+}
+
+/** Where villagers come from and go to when they arrive or leave the kingdom (south of the walls). */
+export const FOLK_GATE: Point = [10, GRID + 1.4];

@@ -31,6 +31,7 @@ const QUEST_LABEL: Record<QuestId, string> = {
 const SOURCE_LABEL = {
   capital: 'إنتاج العاصمة',
   upkeep: 'مصاريف الجيش',
+  people: 'الشعب (ضرايب وأكل)',
   siege: 'إنتاج وقفه الحصار',
   tributeOut: 'جزية بتدفعها',
   tributeIn: 'جزية من التوابع',

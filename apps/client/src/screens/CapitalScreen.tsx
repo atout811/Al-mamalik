@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  recruitHeadroom,
   ACTIVE_MILESTONE,
   buildingCells,
   capitalProductionRates,
@@ -44,6 +45,7 @@ import {
   type TownData,
 } from '../kingdom/CapitalGrid.tsx';
 import { GarrisonSheet } from '../kingdom/GarrisonPanel.tsx';
+import { MOOD_WORDS, peopleBlocks } from '../kingdom/peoplePanel.ts';
 import { capitalPlots, constructionProgress, fortHealth } from '../kingdom/layout.ts';
 import { capitalPreview } from '../kingdom/capitalPreview.ts';
 import { atlasChrome } from '../ui/sceneArt.ts';
@@ -94,6 +96,7 @@ export function CapitalScreen({
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
   const [garrisonOpen, setGarrisonOpen] = useState(false);
+  const [peopleOpen, setPeopleOpen] = useState(false);
   const [replay, setReplay] = useState<{ log: ReplayLog; before?: ReplayLog; title: string } | null>(null);
   const [attack, setAttack] = useState<Attack>(SAMPLE_ATTACK);
   const [fixFocus, setFixFocus] = useState<Cell | null>(null);
@@ -254,7 +257,7 @@ export function CapitalScreen({
   // What each plot can do right now. Worked out from the rules in `shared`; the town only draws it.
   const plansNow: Record<string, PlotPlan> = {};
   if (kingdom && capital) {
-    const headroom = kingdom.populationCap - kingdom.population - kingdom.militaryPopulation;
+    const headroom = recruitHeadroom(kingdom.population, kingdom.militaryPopulation);
     for (const plot of plots) {
       const plan = buildingPlans.get(plot.type);
       if (!plan) continue;
@@ -372,6 +375,14 @@ export function CapitalScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placing, kingdom, deposits, capitalBuildings, buildingPlans, seasonActive, Math.floor(now / 15000)]);
 
+  const mood = kingdom?.people.mood;
+  const folk = kingdom?.population ?? 0;
+  const festivalOn = !!kingdom?.people.festival;
+  const peopleDraw = useMemo(
+    () => (mood ? { mood, population: folk, festival: festivalOn } : null),
+    [mood, folk, festivalOn],
+  );
+
   const data = useMemo<TownData>(
     () => ({
       plots,
@@ -392,6 +403,7 @@ export function CapitalScreen({
       routes,
       percents,
       placing: placingDraw,
+      people: peopleDraw,
     }),
     [
       plots,
@@ -409,6 +421,7 @@ export function CapitalScreen({
       routes,
       percents,
       placingDraw,
+      peopleDraw,
     ],
   );
 
@@ -471,6 +484,10 @@ export function CapitalScreen({
     onDesign: () => {
       setSelected(null);
       startEdit();
+    },
+    onPeople: () => {
+      setSelected(null);
+      setPeopleOpen(true);
     },
   };
 
@@ -605,6 +622,75 @@ export function CapitalScreen({
     if (plan.ok && changed && !affordable) dock.push({ k: 'text', tone: 'bad', text: 'الموارد مش كفاية.' });
   }
 
+  // The everyday bar: one short line and three buttons, so the map stays visible (the full dock is for editing).
+  const defenceLine = capital
+    ? defenceText(
+        defenceEstimate({
+          terrain: capital.terrain,
+          troops: Object.values(stationed).reduce((sum, n) => sum + (n ?? 0), 0),
+          pieces: kingdom.fort.pieces,
+        }),
+      )
+    : '';
+  const compact: Block[] = [
+    {
+      k: 'card',
+      children: [
+        ...(selectedFort
+          ? [
+              {
+                k: 'text' as const,
+                size: 14,
+                text: `${FORTS[selectedFort.kind].nameAr} · ${
+                  selectedFort.state === 'pending'
+                    ? 'تحت الإنشاء'
+                    : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}٪`
+                }`,
+              },
+            ]
+          : [{ k: 'text' as const, size: 13, tone: 'muted' as const, text: defenceLine }]),
+        ...(order && !visualDemo
+          ? [
+              {
+                k: 'text' as const,
+                size: 14,
+                text: `🛠️ بيتبني ${order.place.length} قطعة — باقي ${formatDuration(Math.max(0, order.completesAt - now))}`,
+              },
+              {
+                k: 'button' as const,
+                label: 'الغي',
+                color: 'red' as const,
+                disabled: busy,
+                onTap: () => void run(() => api.cancelFort(kingdom.id)),
+              },
+            ]
+          : [
+              {
+                k: 'buttons' as const,
+                items: [
+                  { label: 'الشعب', onTap: () => setPeopleOpen(true) },
+                  { label: 'الحامية', color: 'red' as const, onTap: () => setGarrisonOpen(true) },
+                  { label: 'صمّم الدفاع', color: 'red' as const, onTap: startEdit },
+                ],
+              },
+            ]),
+      ],
+    },
+  ];
+  const peopleSheet: Block[] = peopleBlocks({
+    people: kingdom.people,
+    population: kingdom.population,
+    populationCap: kingdom.populationCap,
+    now,
+    busy,
+    stock: resources,
+    act: {
+      setTax: (tax) => void run(() => api.setPopularity(kingdom.id, { tax }), false),
+      setRation: (ration) => void run(() => api.setPopularity(kingdom.id, { ration }), false),
+      festival: (kind) => void run(() => api.holdFestival(kingdom.id, kind), false),
+    },
+  });
+
   return (
     <div className="world-map-wrap capital-atlas" style={atlasChrome}>
       {replay && (
@@ -632,16 +718,16 @@ export function CapitalScreen({
       />
       <PanelCanvas
         mode="float"
-        className="map-note-host panel-float-note"
+        className="map-note-host"
         label={capitalName}
         model={{
           blocks: [
             {
-              k: 'card',
-              children: [
-                { k: 'heading', text: capitalName },
-                { k: 'text', size: 14, tone: 'muted', text: visualDemo ? 'معرض العاصمة' : 'عاصمة المملكة' },
-              ],
+              k: 'row',
+              title: capitalName,
+              subtitle: `الشعب ${MOOD_WORDS[kingdom.people.mood]}`,
+              value: `${Math.round(kingdom.people.popularity).toLocaleString('ar-EG')}٪`,
+              onTap: () => setPeopleOpen(true),
             },
           ],
         }}
@@ -664,7 +750,14 @@ export function CapitalScreen({
           ],
         }}
       />
-      {garrisonOpen && !editing && !visualDemo ? (
+      {peopleOpen && !editing ? (
+        <PanelCanvas
+          key="people"
+          mode="sheet"
+          label="الشعب"
+          model={{ title: 'الشعب', blocks: peopleSheet, onClose: () => setPeopleOpen(false) }}
+        />
+      ) : garrisonOpen && !editing && !visualDemo ? (
         <GarrisonSheet
           stationed={
             kingdom.armies.find((a) => a.status === 'stationed' && a.regionId === kingdom.capitalRegionId)
@@ -678,8 +771,21 @@ export function CapitalScreen({
             void run(() => api.setGarrison(kingdom.id, orders)).then(() => setGarrisonOpen(false))
           }
         />
+      ) : editing ? (
+        <PanelCanvas
+          key="dock"
+          mode="sheet"
+          label={capitalName}
+          model={{ title: capitalName, blocks: dock }}
+        />
       ) : (
-        <PanelCanvas mode="sheet" label={capitalName} model={{ title: capitalName, blocks: dock }} />
+        <PanelCanvas
+          key="bar"
+          mode="float"
+          className="map-dock-host"
+          label={capitalName}
+          model={{ blocks: compact }}
+        />
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import { enqueuePush } from './push.ts';
 import { siegeFamine, siegeSurrender } from './siege.ts';
 import { furyEnd, rebellionFight } from './vassal.ts';
 import { economyWatch } from './economyWatch.ts';
+import { popularityWatch } from './popularity.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 import { betrayalEnd, treatyEnd, treatyOfferReminder, treatyWarning } from './treaties.ts';
 import { caravanArrive } from './trade.ts';
@@ -108,6 +109,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   rebellion_fight: rebellionFight,
   fury_end: furyEnd,
   economy_watch: economyWatch,
+  popularity_watch: popularityWatch,
   economy_rebalance: async (tx, payload, at) => {
     const kingdom = await lockKingdom(tx, String(payload['kingdomId']));
     if (kingdom && kingdom.season_status !== 'ended') await refreshEconomy(tx, kingdom, at);

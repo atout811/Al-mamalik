@@ -66,8 +66,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [kingdomId, setKingdomId] = useState<string | null>(null);
   const [view, setView] = useState<HudView>(() => {
-    // Playtest media capture opens a screen directly: ?playtest=bot1&view=capital
-    const wanted = PLAYTEST_CLIENT ? new URLSearchParams(location.search).get('view') : null;
+    // Playtest media capture and the demo open a screen directly: ?playtest=bot1&view=capital, ?demo&view=capital
+    const wanted = PLAYTEST_CLIENT || DEMO ? new URLSearchParams(location.search).get('view') : null;
     return wanted === 'capital' ? 'capital' : 'map';
   });
   const [menu, setMenu] = useState(false);

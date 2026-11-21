@@ -217,6 +217,7 @@ export async function joinSeason(db: Db, input: JoinSeasonInput): Promise<{ king
         start.population,
         start.populationCap,
         iso(input.now),
+        iso(input.now),
       ];
       const cols = [
         'season_id',
@@ -227,6 +228,7 @@ export async function joinSeason(db: Db, input: JoinSeasonInput): Promise<{ king
         'population',
         'population_cap',
         'created_at',
+        'popularity_updated_at',
         ...resourceCols,
       ];
       const values = [...fixed, ...resourceVals];
