@@ -1,13 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { supabase } from '../supabase.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { TITLE_LEAD } from '../ui/panel/shared.ts';
 
+/** Email sign-in: the email field is the one native input, laid over the scene. */
 export function Login() {
   const [email, setEmail] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!supabase) return;
+  async function submit() {
+    if (!supabase || !email.trim()) return;
     setState('sending');
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
@@ -16,39 +19,39 @@ export function Login() {
     setState(error ? 'error' : 'sent');
   }
 
-  if (state === 'sent') {
-    return (
-      <section className="panel">
-        <h2>بص على إيميلك</h2>
-        <p>
-          بعتنالك لينك دخول على <bdi dir="ltr">{email}</bdi>. افتحه من نفس الموبايل.
-        </p>
-        <button className="btn secondary small" onClick={() => setState('idle')}>
-          إيميل تاني؟
-        </button>
-      </section>
-    );
-  }
+  const form: Block[] = [
+    { k: 'text', text: 'اكتب إيميلك وهنبعتلك لينك تدخل بيه، من غير باسورد.' },
+    {
+      k: 'input',
+      id: 'email',
+      label: 'الإيميل',
+      type: 'email',
+      ltr: true,
+      value: email,
+      onChange: setEmail,
+      onEnter: () => void submit(),
+    },
+    {
+      k: 'button',
+      label: state === 'sending' ? 'بنبعت…' : 'ابعتلي اللينك',
+      disabled: state === 'sending',
+      onTap: () => void submit(),
+    },
+  ];
+  if (state === 'error') form.push({ k: 'text', text: 'ماقدرناش نبعت اللينك. جرب تاني.', tone: 'bad' });
 
-  return (
-    <form className="panel" onSubmit={submit}>
-      <h2>ادخل المملكة</h2>
-      <p>اكتب إيميلك وهنبعتلك لينك تدخل بيه، من غير باسورد.</p>
-      <label>
-        الإيميل
-        <input
-          type="email"
-          dir="ltr"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-      </label>
-      <button className="btn" type="submit" disabled={state === 'sending'}>
-        {state === 'sending' ? 'بنبعت…' : 'ابعتلي اللينك'}
-      </button>
-      {state === 'error' && <p className="error">ماقدرناش نبعت اللينك. جرب تاني.</p>}
-    </form>
-  );
+  const blocks: Block[] = [
+    ...TITLE_LEAD,
+    state === 'sent'
+      ? {
+          k: 'card',
+          title: 'بص على إيميلك',
+          children: [
+            { k: 'text', text: `بعتنالك لينك دخول على ${email.trim()}. افتحه من نفس الموبايل.` },
+            { k: 'button', label: 'إيميل تاني؟', color: 'red', onTap: () => setState('idle') },
+          ],
+        }
+      : { k: 'card', title: 'ادخل المملكة', children: form },
+  ];
+  return <PanelCanvas model={{ blocks }} label="تسجيل الدخول" />;
 }

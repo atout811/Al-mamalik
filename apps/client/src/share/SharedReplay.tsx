@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { UNITS, isUnitId, type BattleLog } from '@mamalik/shared';
 import { api, type SharedBattleView } from '../api.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
 import { isSiegeLog } from '../replay/state.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { ENDINGS } from './endings.ts';
 
 const units = (u: Record<string, number | undefined>) => {
@@ -29,22 +31,37 @@ export function SharedReplay({ token }: { token: string }) {
       .catch((e: unknown) => setError(errorMessage(e)));
   }, [token]);
 
+  const frame = (children: ReactNode) => (
+    <main className="game title-screen" dir="rtl">
+      <div className="stage">
+        <div className="screen page">{children}</div>
+      </div>
+    </main>
+  );
   if (error)
-    return (
-      <main className="game title-screen" dir="rtl">
-        <div className="screen title-body">
-          <p className="error">{error}</p>
-          <button className="btn" onClick={home}>
-            ادخل الممالك
-          </button>
-        </div>
-      </main>
+    return frame(
+      <PanelCanvas
+        model={{
+          blocks: [
+            ...TITLE_LEAD,
+            {
+              k: 'card',
+              children: [
+                { k: 'text', text: error, tone: 'bad' },
+                { k: 'button', label: 'ادخل الممالك', onTap: home },
+              ],
+            },
+          ],
+        }}
+      />,
     );
   if (!battle)
-    return (
-      <main className="game title-screen" dir="rtl">
-        <p className="muted">بنحمّل المعركة…</p>
-      </main>
+    return frame(
+      <PanelCanvas
+        model={{
+          blocks: [...TITLE_LEAD, { k: 'text', text: 'بنحمّل المعركة…', center: true, tone: 'cream' }],
+        }}
+      />,
     );
 
   const title = `معركة ${battle.regionName}: ${battle.attackerName} ضد ${battle.defenderName ?? 'قطاع الطرق'}`;
@@ -53,29 +70,27 @@ export function SharedReplay({ token }: { token: string }) {
 
   // M1 logs have no space to replay: show the text report instead.
   const log = battle.log as BattleLog;
-  return (
-    <main className="game" dir="rtl">
-      <div className="screen">
-        <section className="panel">
-          <h2>{title}</h2>
-          <p>
-            {battle.result === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع'}
-            {battle.captured ? ' · الإقليم اتاخد' : ''} · <small>{formatGameTime(battle.foughtAt)}</small>
-          </p>
-          <p>
-            المهاجم: {units(log.attackerBefore)} ← {units(log.attackerAfter)}
-          </p>
-          <p>
-            المدافع: {units(log.defenderBefore)} ← {units(log.defenderAfter)}
-          </p>
-          <p className="muted">
-            {log.rounds.length} جولات · {ENDINGS[log.ending] ?? ''}
-          </p>
-          <button className="btn" onClick={home}>
-            ادخل الممالك
-          </button>
-        </section>
-      </div>
-    </main>
+  return frame(
+    <PanelCanvas
+      model={{
+        blocks: [
+          { k: 'title', text: 'تقرير معركة', color: 'red' },
+          {
+            k: 'card',
+            title,
+            children: [
+              {
+                k: 'text',
+                text: `${battle.result === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع'}${battle.captured ? ' · الإقليم اتاخد' : ''} · ${formatGameTime(battle.foughtAt)}`,
+              },
+              { k: 'text', text: `المهاجم: ${units(log.attackerBefore)} ← ${units(log.attackerAfter)}` },
+              { k: 'text', text: `المدافع: ${units(log.defenderBefore)} ← ${units(log.defenderAfter)}` },
+              { k: 'text', tone: 'muted', text: `${log.rounds.length} جولات · ${ENDINGS[log.ending] ?? ''}` },
+              { k: 'button', label: 'ادخل الممالك', onTap: home },
+            ],
+          },
+        ],
+      }}
+    />,
   );
 }

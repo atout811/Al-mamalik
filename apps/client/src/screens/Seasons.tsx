@@ -1,18 +1,21 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { JoinSeasonCommand, KINGDOM_NAME_MAX, KINGDOM_NAME_MIN } from '@mamalik/shared';
 import { api, type SeasonSummary } from '../api.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
-import { Loading } from '../ui/Shell.tsx';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { TITLE_LEAD } from '../ui/panel/shared.ts';
 
-export function Seasons({
-  onOpenKingdom,
-  currentKingdomId = null,
-}: {
-  onOpenKingdom: (kingdomId: string) => void;
-  currentKingdomId?: string | null;
-}) {
+/** The seasons list as panel blocks: join with a kingdom name, or open the kingdom you already have. */
+export function useSeasonsBlocks(
+  onOpenKingdom: (kingdomId: string) => void,
+  currentKingdomId: string | null = null,
+): Block[] {
   const [seasons, setSeasons] = useState<SeasonSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<{ id: string; text: string } | null>(null);
 
   useEffect(() => {
     api
@@ -21,91 +24,74 @@ export function Seasons({
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
 
-  if (error) return <p className="panel error">{error}</p>;
-  if (!seasons) return <Loading />;
-  if (seasons.length === 0) return <p className="panel">مفيش موسم مفتوح دلوقتي. استنى الأدمن يفتح موسم.</p>;
-
-  return (
-    <div className="stack">
-      <h2 className="section-title">المواسم</h2>
-      {seasons.map((s) => (
-        <SeasonCard
-          key={s.id}
-          season={s}
-          current={s.myKingdomId !== null && s.myKingdomId === currentKingdomId}
-          onOpenKingdom={onOpenKingdom}
-        />
-      ))}
-    </div>
-  );
-}
-
-function SeasonCard({
-  season,
-  current,
-  onOpenKingdom,
-}: {
-  season: SeasonSummary;
-  current: boolean;
-  onOpenKingdom: (id: string) => void;
-}) {
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const full = season.playerCount >= season.maxPlayers;
-
-  async function join(e: FormEvent) {
-    e.preventDefault();
-    const parsed = JoinSeasonCommand.safeParse({ kingdomName: name });
-    if (!parsed.success) return setError(`اسم المملكة من ${KINGDOM_NAME_MIN} لـ ${KINGDOM_NAME_MAX} حرف.`);
-    setBusy(true);
-    setError(null);
+  async function join(season: SeasonSummary) {
+    const parsed = JoinSeasonCommand.safeParse({ kingdomName: names[season.id] ?? '' });
+    if (!parsed.success)
+      return setJoinError({
+        id: season.id,
+        text: `اسم المملكة من ${KINGDOM_NAME_MIN} لـ ${KINGDOM_NAME_MAX} حرف.`,
+      });
+    setBusy(season.id);
+    setJoinError(null);
     try {
       const { kingdomId } = await api.join(season.id, parsed.data.kingdomName);
       onOpenKingdom(kingdomId);
     } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
+      setJoinError({ id: season.id, text: errorMessage(err) });
+      setBusy(null);
     }
   }
 
-  return (
-    <section className="panel">
-      <h3>{season.name}</h3>
-      <p className="muted">
-        بيبدأ {formatGameTime(season.startsAt)}
-        <br />
-        بيخلص {formatGameTime(season.endsAt)}
-        <br />
-        اللاعيبة: {season.playerCount} من {season.maxPlayers}
-      </p>
-      {season.myKingdomId ? (
-        current ? (
-          <p className="tag">ده الموسم اللي إنت فيه دلوقتي</p>
-        ) : (
-          <button className="btn" onClick={() => onOpenKingdom(season.myKingdomId as string)}>
-            افتح مملكتك
-          </button>
-        )
-      ) : full ? (
-        <p className="muted">الموسم اتملى.</p>
-      ) : (
-        <form onSubmit={join}>
-          <label>
-            اسم مملكتك
-            <input
-              value={name}
-              maxLength={KINGDOM_NAME_MAX}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </label>
-          <button className="btn" type="submit" disabled={busy}>
-            {busy ? 'بنأسس…' : 'أسّس مملكتك'}
-          </button>
-          {error && <p className="error">{error}</p>}
-        </form>
-      )}
-    </section>
-  );
+  if (error) return [{ k: 'card', children: [{ k: 'text', text: error, tone: 'bad' }] }];
+  if (!seasons) return [{ k: 'text', text: 'بنحمّل', center: true, tone: 'cream' }];
+  if (seasons.length === 0)
+    return [
+      { k: 'card', children: [{ k: 'text', text: 'مفيش موسم مفتوح دلوقتي. استنى الأدمن يفتح موسم.' }] },
+    ];
+
+  const out: Block[] = [{ k: 'heading', text: 'المواسم', tone: 'cream' }];
+  for (const s of seasons) {
+    const full = s.playerCount >= s.maxPlayers;
+    const current = s.myKingdomId !== null && s.myKingdomId === currentKingdomId;
+    const children: Block[] = [
+      {
+        k: 'text',
+        tone: 'muted',
+        text: `بيبدأ ${formatGameTime(s.startsAt)}\nبيخلص ${formatGameTime(s.endsAt)}\nاللاعيبة: ${s.playerCount} من ${s.maxPlayers}`,
+      },
+    ];
+    if (s.myKingdomId) {
+      const id = s.myKingdomId;
+      if (current) children.push({ k: 'text', text: 'ده الموسم اللي إنت فيه دلوقتي', tone: 'good' });
+      else children.push({ k: 'button', label: 'افتح مملكتك', onTap: () => onOpenKingdom(id) });
+    } else if (full) children.push({ k: 'text', text: 'الموسم اتملى.', tone: 'muted' });
+    else {
+      children.push(
+        {
+          k: 'input',
+          id: `kingdom-${s.id}`,
+          label: 'اسم مملكتك',
+          value: names[s.id] ?? '',
+          maxLength: KINGDOM_NAME_MAX,
+          onChange: (v) => setNames((n) => ({ ...n, [s.id]: v })),
+          onEnter: () => void join(s),
+        },
+        {
+          k: 'button',
+          label: busy === s.id ? 'بنأسس…' : 'أسّس مملكتك',
+          disabled: busy === s.id,
+          onTap: () => void join(s),
+        },
+      );
+      if (joinError?.id === s.id) children.push({ k: 'text', text: joinError.text, tone: 'bad' });
+    }
+    out.push({ k: 'card', title: s.name, children });
+  }
+  return out;
+}
+
+/** Before the player has a kingdom: choose a season on the title screen. */
+export function Seasons({ onOpenKingdom }: { onOpenKingdom: (kingdomId: string) => void }) {
+  const list = useSeasonsBlocks(onOpenKingdom);
+  return <PanelCanvas model={{ blocks: [...TITLE_LEAD, ...list] }} label="المواسم" />;
 }

@@ -1,17 +1,21 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState } from 'react';
 import { DISPLAY_NAME_MAX, UpdateProfileCommand } from '@mamalik/shared';
 import { api, type Me } from '../api.ts';
 import { supabase } from '../supabase.ts';
-import { Panel, SoundToggle } from '../ui/Shell.tsx';
 import { errorMessage } from '../format.ts';
+import { setMuted } from '../ui/sound.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { TITLE_LEAD, useMuted } from '../ui/panel/shared.ts';
+import { useSeasonsBlocks } from './Seasons.tsx';
 
+/** First visit: pick the name the group will see. */
 export function Profile({ onSaved }: { onSaved: () => void }) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function submit() {
     const parsed = UpdateProfileCommand.safeParse({ displayName: name });
     if (!parsed.success) return setError('اكتب اسم.');
     setBusy(true);
@@ -25,47 +29,50 @@ export function Profile({ onSaved }: { onSaved: () => void }) {
     }
   }
 
+  const form: Block[] = [
+    { k: 'text', text: 'الشلة هتشوفك بإيه؟' },
+    {
+      k: 'input',
+      id: 'name',
+      label: 'اسمك',
+      value: name,
+      maxLength: DISPLAY_NAME_MAX,
+      onChange: setName,
+      onEnter: () => void submit(),
+    },
+    { k: 'button', label: 'يلا', disabled: busy, onTap: () => void submit() },
+  ];
+  if (error) form.push({ k: 'text', text: error, tone: 'bad' });
   return (
-    <form className="panel" onSubmit={submit}>
-      <h2>أهلاً بيك</h2>
-      <p>الشلة هتشوفك بإيه؟</p>
-      <label>
-        اسمك
-        <input value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} required />
-      </label>
-      <button className="btn" type="submit" disabled={busy}>
-        يلا
-      </button>
-      {error && <p className="error">{error}</p>}
-    </form>
+    <PanelCanvas
+      model={{ blocks: [...TITLE_LEAD, { k: 'card', title: 'أهلاً بيك', children: form }] }}
+      label="أهلاً بيك"
+    />
   );
 }
 
-/** The profile tab: who you are, your seasons, sound, and signing out. */
-export function Account({ me, seasons }: { me: Me; seasons: ReactNode }) {
-  return (
-    <div className="stack">
-      <Panel title="حسابي">
-        <p className="center">
-          <strong className="player-name">{me.player?.displayName}</strong>
-          {me.email && (
-            <>
-              <br />
-              <bdi className="muted" dir="ltr">
-                {me.email}
-              </bdi>
-            </>
-          )}
-        </p>
-        <div className="row">
-          <span>الصوت</span>
-          <SoundToggle />
-        </div>
-        <button className="btn secondary" onClick={() => void supabase?.auth.signOut()}>
-          خروج
-        </button>
-      </Panel>
-      {seasons}
-    </div>
+/** The account page: who you are, sound, signing out, then your seasons. */
+export function Account({
+  me,
+  onOpenKingdom,
+  currentKingdomId,
+}: {
+  me: Me;
+  onOpenKingdom: (kingdomId: string) => void;
+  currentKingdomId: string | null;
+}) {
+  const muted = useMuted();
+  const seasons = useSeasonsBlocks(onOpenKingdom, currentKingdomId);
+  const who: Block[] = [{ k: 'heading', text: me.player?.displayName ?? '' }];
+  if (me.email) who.push({ k: 'text', text: me.email, tone: 'muted' });
+  who.push(
+    { k: 'row', title: 'الصوت', value: muted ? 'مكتوم' : 'شغال', onTap: () => setMuted(!muted) },
+    { k: 'button', label: 'خروج', color: 'red', onTap: () => void supabase?.auth.signOut() },
   );
+  const blocks: Block[] = [
+    { k: 'title', text: 'حسابي', color: 'purple' },
+    { k: 'card', children: who },
+    ...seasons,
+  ];
+  return <PanelCanvas model={{ blocks }} label="حسابي" />;
 }

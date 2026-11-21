@@ -12,8 +12,11 @@ import { api, type KingdomView, type MapView } from '../api.ts';
 import { formatDuration, formatGameTime } from '../format.ts';
 import { routePreview } from '../map/mapLive.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { pickerBlocks } from '../ui/panel/picker.ts';
 import type { KingdomState } from '../useKingdom.ts';
-import { AttackPlanner, draftFromPlanner, initialPlanner, type PlannerState } from './AttackPlanner.tsx';
+import { draftFromPlanner, initialPlanner, plannerBlocks, type PlannerState } from './AttackPlanner.tsx';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
 const sideName = { N: 'الشمال', E: 'الشرق', S: 'الجنوب', W: 'الغرب' };
@@ -39,6 +42,7 @@ export function MarchSheet({
   );
   const [source, setSource] = useState(from ?? stationed[0]?.regionId ?? '');
   const [target, setTarget] = useState(to ?? '');
+  const [picking, setPicking] = useState<'source' | 'target' | null>(null);
   const army = stationed.find((a) => a.regionId === source);
   const [send, setSend] = useState<Record<string, number>>({});
   const units = useMemo(() => {
@@ -72,95 +76,112 @@ export function MarchSheet({
   /** The plan the sheet shows is exactly what `march` sends. */
   const plan = enemyCapital ? buildAttackPlan(draftFromPlanner(planner, !!scout), chosen) : undefined;
   const bandits = !targetRegion?.ownerKingdomId && (targetRegion?.banditTroops ?? 0) > 0;
+  const title = `${nameOf(source)} ← ${target ? nameOf(target) : 'اختار الوجهة'}`;
+
+  let blocks: Block[];
+  if (picking === 'source') {
+    blocks = pickerBlocks(
+      stationed.map((a) => ({ id: a.regionId, label: `جيش ${nameOf(a.regionId)}` })),
+      source,
+      (id) => {
+        setSource(id);
+        setSend({});
+        setPicking(null);
+      },
+      () => setPicking(null),
+    );
+  } else if (picking === 'target') {
+    blocks = pickerBlocks(
+      map.regions
+        .filter((r) => r.id !== source)
+        .map((r) => ({
+          id: r.id,
+          label: r.name,
+          sub: r.ownerName ? r.ownerName : r.banditTroops > 0 ? 'قطاع طرق' : 'أرض فاضية',
+        })),
+      target,
+      (id) => {
+        setTarget(id);
+        setPicking(null);
+      },
+      () => setPicking(null),
+    );
+  } else {
+    blocks = [];
+    if (stationed.length > 1)
+      blocks.push({
+        k: 'row',
+        title: 'الجيش',
+        value: source ? nameOf(source) : '؟',
+        onTap: () => setPicking('source'),
+      });
+    if (!to)
+      blocks.push({
+        k: 'row',
+        title: 'الوجهة',
+        value: target ? nameOf(target) : 'اختار…',
+        onTap: () => setPicking('target'),
+      });
+    for (const [id, n] of Object.entries(army?.units ?? {}))
+      blocks.push({
+        k: 'stepper',
+        label: `${unitName(id)} (من ${n})`,
+        value: units[id] ?? 0,
+        min: 0,
+        max: n ?? 0,
+        onChange: (v) => setSend((s) => ({ ...s, [id]: v })),
+      });
+    if (!army) blocks.push({ k: 'text', text: 'مفيش جيش واقف هنا.', tone: 'muted' });
+    if (route) {
+      if (route.blockedAt)
+        blocks.push({
+          k: 'text',
+          tone: 'bad',
+          text: `الجيش هيقف ويحارب عند حصن ${nameOf(route.blockedAt)}.`,
+        });
+      if (route.entrySide) blocks.push({ k: 'text', text: `الدخول من ${sideName[route.entrySide]}` });
+      blocks.push(
+        {
+          k: 'text',
+          text: `⏳ ${formatDuration((route.arrivesAt ?? now) - now)} · يوصل ${formatGameTime(route.arrivesAt ?? now)}`,
+        },
+        { k: 'text', text: 'على الطريق:', tone: 'muted', size: 15 },
+        ...route.stops.map((s): Block => ({
+          k: 'text',
+          size: 15,
+          tone: s.hostile ? 'bad' : 'ink',
+          text: `${s.name} · ${s.label}`,
+        })),
+      );
+    }
+    if (enemyCapital && scout !== undefined)
+      blocks.push(...plannerBlocks(scout, chosen, planner, setPlanner));
+    if (enemyCapital && scout) {
+      blocks.push(
+        {
+          k: 'button',
+          label: 'معاينة الهجوم',
+          color: 'red',
+          disabled: unitTotal(chosen) === 0,
+          onTap: () => plan && setPreview(previewAttack(scout, chosen, plan, `preview:${target}`).log),
+        },
+        { k: 'text', size: 13, tone: 'muted', text: 'تقدير بس: الفخاخ مش باينة، وممكن فيه جنود ما شفناهم.' },
+      );
+    }
+    if (enemy) blocks.push({ k: 'text', tone: 'bad', text: 'هتحارب صاحب الأرض عند الوصول، وهيجيله إنذار.' });
+    if (bandits) blocks.push({ k: 'text', tone: 'muted', text: 'قطاع طرق: هتحارب الحامية.' });
+    if (actionError) blocks.push({ k: 'text', tone: 'bad', text: actionError });
+    blocks.push({
+      k: 'button',
+      label: 'يلا',
+      disabled: busy || !route || unitTotal(chosen) === 0,
+      onTap: () => void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan)).then(onClose),
+    });
+  }
 
   return (
-    <div className="march-sheet" role="dialog" aria-label="ابعت جيش" dir="rtl">
-      <div className="sheet-head">
-        <strong>
-          {nameOf(source)} ← {target ? nameOf(target) : 'اختار الوجهة'}
-        </strong>
-        <button className="icon-btn" aria-label="اقفل" onClick={onClose}>
-          ×
-        </button>
-      </div>
-      {stationed.length > 1 && (
-        <select
-          aria-label="الجيش"
-          value={source}
-          onChange={(e) => {
-            setSource(e.target.value);
-            setSend({});
-          }}
-        >
-          {stationed.map((a) => (
-            <option key={a.id} value={a.regionId}>
-              جيش {nameOf(a.regionId)}
-            </option>
-          ))}
-        </select>
-      )}
-      {!to && (
-        <select aria-label="الوجهة" value={target} onChange={(e) => setTarget(e.target.value)}>
-          <option value="">اختار الوجهة…</option>
-          {map.regions
-            .filter((r) => r.id !== source)
-            .map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name} {r.ownerName ? `(${r.ownerName})` : r.banditTroops > 0 ? '(قطاع طرق)' : ''}
-              </option>
-            ))}
-        </select>
-      )}
-      <div className="sheet-units">
-        {Object.entries(army?.units ?? {}).map(([id, n]) => (
-          <label key={id}>
-            {unitName(id)} <small className="muted">من {n}</small>
-            <input
-              type="number"
-              min={0}
-              max={n}
-              value={units[id] ?? 0}
-              onChange={(e) => setSend({ ...send, [id]: Math.max(0, Math.floor(Number(e.target.value))) })}
-            />
-          </label>
-        ))}
-        {!army && <small className="muted">مفيش جيش واقف هنا.</small>}
-      </div>
-      {route && (
-        <div className="sheet-route">
-          {route.blockedAt && (
-            <small className="error">الجيش هيقف ويحارب عند حصن {nameOf(route.blockedAt)}.</small>
-          )}
-          {route.entrySide && <small>الدخول من {sideName[route.entrySide]}</small>}
-          <small>
-            ⏳ <b>{formatDuration((route.arrivesAt ?? now) - now)}</b> · يوصل{' '}
-            <bdi>{formatGameTime(route.arrivesAt ?? now)}</bdi>
-          </small>
-          <small className="muted">على الطريق:</small>
-          <ul>
-            {route.stops.map((s) => (
-              <li key={s.id} className={s.hostile ? 'error' : ''}>
-                {s.name} · {s.label}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {enemyCapital && scout !== undefined && (
-        <AttackPlanner snapshot={scout} army={chosen} value={planner} onChange={setPlanner} />
-      )}
-      {enemyCapital && scout && (
-        <>
-          <button
-            className="btn small secondary"
-            disabled={unitTotal(chosen) === 0}
-            onClick={() => plan && setPreview(previewAttack(scout, chosen, plan, `preview:${target}`).log)}
-          >
-            معاينة الهجوم
-          </button>
-          <small className="preview-note">تقدير بس: الفخاخ مش باينة، وممكن فيه جنود ما شفناهم.</small>
-        </>
-      )}
+    <>
+      <PanelCanvas mode="modal" model={{ title, blocks, onClose }} label="ابعت جيش" />
       {preview && (
         <ReplayPlayer
           log={preview}
@@ -170,18 +191,6 @@ export function MarchSheet({
           onClose={() => setPreview(null)}
         />
       )}
-      {enemy && <small className="error">هتحارب صاحب الأرض عند الوصول، وهيجيله إنذار.</small>}
-      {bandits && <small className="muted">قطاع طرق: هتحارب الحامية.</small>}
-      {actionError && <p className="error">{actionError}</p>}
-      <button
-        className="btn"
-        disabled={busy || !route || unitTotal(chosen) === 0}
-        onClick={() =>
-          void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan)).then(onClose)
-        }
-      >
-        يلا
-      </button>
-    </div>
+    </>
   );
 }

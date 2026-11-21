@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
+import Phaser from 'phaser';
 import {
   boardFromOrders,
   checkBoard,
@@ -17,6 +18,9 @@ import {
   type UnitId,
 } from '@mamalik/shared';
 import { ERROR_MESSAGES } from '../format.ts';
+import { COLORS, kitText } from '../ui/kit/index.ts';
+import type { Block, CustomCtx } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
 const ZONES: readonly DefenceZone[] = ['wall', 'gate', 'reserve'];
@@ -24,36 +28,52 @@ const ZONE_ICON: Record<DefenceZone, string> = { wall: '🧱', gate: '🚪', res
 /** Long-press time before a finger lifts a squad, so ordinary swipes still scroll. */
 export const LONG_PRESS_MS = 380;
 const CHUNKS = [5, 10, Infinity] as const;
+const TOKEN_H = 40;
+const HEAD_H = 34;
+/** Width the board is laid out for when its height is worked out (the narrowest sheet). */
+const PLAN_W = 300;
 
-interface Lift {
-  unit: UnitId;
-  from: DefenceZone;
-  x: number;
-  y: number;
+type Squad = { unit: UnitId; label: string; width: number };
+const tokenWidth = (label: string) => Math.max(76, label.length * 10 + 26);
+
+/** Greedy wrap of squad tokens into rows of the given width. */
+function rowsOf(squads: Squad[], width: number): Squad[][] {
+  const rows: Squad[][] = [];
+  let cur: Squad[] = [];
+  let used = 0;
+  for (const s of squads) {
+    if (cur.length > 0 && used + s.width + 8 > width) {
+      rows.push(cur);
+      cur = [];
+      used = 0;
+    }
+    cur.push(s);
+    used += s.width + 8;
+  }
+  if (cur.length > 0) rows.push(cur);
+  return rows;
 }
+const zoneHeight = (squads: Squad[]) =>
+  HEAD_H + 12 + Math.max(1, rowsOf(squads, PLAN_W - 16).length) * (TOKEN_H + 6) + 4;
 
 /**
- * Drag to defend (M3 step 3): squads are tokens that are long-pressed and dragged onto the wall, the gate
- * or the reserve of the capital. Capacity shows while dragging; tapping a token then a zone also works.
- * Saves through the existing garrison command (`ordersFromDrag` → `validateGarrison` on the server).
+ * Drag to defend (M3 step 3), drawn in the scene: squads are tokens that are long-pressed and dragged onto the
+ * wall, the gate or the reserve of the capital. Capacity shows while dragging; tapping a token then a zone also
+ * works. Saves through the existing garrison command (`ordersFromDrag` → `validateGarrison` on the server).
  */
-export function GarrisonPanel(props: {
+export function useGarrisonBlocks(props: {
   stationed: UnitCounts;
   pieces: readonly { kind: string }[];
   saved: { wall: UnitCounts; gate: UnitCounts; rule: DefenceRuleId };
   busy: boolean;
   onSave: (orders: { wall: UnitCounts; gate: UnitCounts; rule: DefenceRuleId }) => void;
   onClose: () => void;
-}) {
+}): Block[] {
   const { stationed, saved } = props;
   const [board, setBoard] = useState<DragBoard>(() => boardFromOrders(stationed, saved));
   const [rule, setRule] = useState<DefenceRuleId>(saved.rule);
   const [chunk, setChunk] = useState<number>(Infinity);
-  const [lift, setLift] = useState<Lift | null>(null);
   const [picked, setPicked] = useState<{ unit: UnitId; from: DefenceZone } | null>(null);
-  const [over, setOver] = useState<DefenceZone | null>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const root = useRef<HTMLDivElement>(null);
   const pieces = props.pieces as { kind: never }[];
   const { cap, error } = useMemo(
     () => checkBoard(board, rule, stationed, pieces),
@@ -64,172 +84,234 @@ export function GarrisonPanel(props: {
     Math.max(0, (stationed[id] ?? 0) - (board.wall[id] ?? 0) - (board.gate[id] ?? 0));
   const count = (z: DefenceZone, id: UnitId) => (z === 'reserve' ? reserveOf(id) : (board[z][id] ?? 0));
   const used = (z: 'wall' | 'gate') => unitsTotal(board[z]);
-
   const drop = (unit: UnitId, from: DefenceZone, to: DefenceZone) =>
     setBoard((b) => moveSquad(b, stationed, cap, unit, from, to, chunk));
-  const zoneAt = (x: number, y: number): DefenceZone | null => {
-    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-zone]');
-    return (el?.dataset['zone'] as DefenceZone | undefined) ?? null;
-  };
 
-  // While a squad is lifted the page must not scroll under the finger.
-  useEffect(() => {
-    const el = root.current;
-    if (!el || !lift) return;
-    const stop = (e: TouchEvent) => e.preventDefault();
-    el.addEventListener('touchmove', stop, { passive: false });
-    return () => el.removeEventListener('touchmove', stop);
-  }, [lift]);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const startPress = (e: React.PointerEvent, unit: UnitId, from: DefenceZone) => {
-    if ((from !== 'reserve' ? (board[from][unit] ?? 0) : reserveOf(unit)) <= 0) return;
-    const { clientX, clientY, pointerType } = e;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const begin = () => {
-      setPicked(null);
-      setLift({ unit, from, x: clientX, y: clientY });
-    };
-    window.clearTimeout(timer.current);
-    if (pointerType === 'mouse') begin();
-    else timer.current = window.setTimeout(begin, LONG_PRESS_MS);
-  };
-  const move = (e: React.PointerEvent) => {
-    if (!lift) return;
-    setLift({ ...lift, x: e.clientX, y: e.clientY });
-    setOver(zoneAt(e.clientX, e.clientY));
-  };
-  const end = (e: React.PointerEvent, unit: UnitId, from: DefenceZone) => {
-    const wasPressing = timer.current !== undefined;
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    if (lift) {
-      const to = zoneAt(e.clientX, e.clientY);
-      if (to && to !== lift.from) drop(lift.unit, lift.from, to);
-      else if (to) setPicked({ unit: lift.unit, from: lift.from });
-      setLift(null);
-      setOver(null);
-    } else if (wasPressing) {
-      // A short tap picks the squad; a tap on a zone then drops it there.
-      setPicked((p) => (p && p.unit === unit && p.from === from ? null : { unit, from }));
-    }
-  };
-
-  const tapZone = (z: DefenceZone) => {
-    if (!picked) return;
-    drop(picked.unit, picked.from, z);
-    setPicked(null);
-  };
-
-  const fillOf = (z: 'wall' | 'gate') => (cap[z] > 0 ? Math.min(100, (used(z) / cap[z]) * 100) : 0);
-
-  return (
-    <div className="defence-board" ref={root} dir="rtl">
-      <div className="fort-row">
-        <span className="fort-sum">اسحب الفرق (اضغط مطوّلاً ثم اسحب) على السور أو البوابة أو الاحتياطي</span>
-        <button className="btn small secondary" onClick={props.onClose}>
-          إلغاء
-        </button>
-        <button
-          className="btn small"
-          disabled={props.busy || error !== null}
-          onClick={() => {
+  const blocks: Block[] = [
+    { k: 'text', size: 15, text: 'اسحب الفرق (اضغط مطوّلاً ثم اسحب) على السور أو البوابة أو الاحتياطي' },
+    {
+      k: 'buttons',
+      items: [
+        {
+          label: 'احفظ',
+          disabled: props.busy || error !== null,
+          onTap: () => {
             const o = ordersFromDrag(board, rule);
             props.onSave({ wall: o.wall, gate: o.gate, rule });
-          }}
-        >
-          احفظ
-        </button>
-      </div>
-      {ids.length === 0 ? (
-        <p className="fort-sum">مفيش جنود في العاصمة. درّب جيش الأول.</p>
-      ) : (
-        <>
-          <div className="chunk-row" role="radiogroup" aria-label="حجم النقل">
-            {CHUNKS.map((c) => (
-              <button
-                key={c}
-                role="radio"
-                aria-checked={chunk === c}
-                className={chunk === c ? 'chip on' : 'chip'}
-                onClick={() => setChunk(c)}
-              >
-                {c === Infinity ? 'الفرقة كلها' : `${c} جنود`}
-              </button>
-            ))}
-          </div>
-          {ZONES.map((z) => (
-            <div
-              key={z}
-              data-zone={z}
-              className={`defence-zone zone-${z}${over === z ? ' over' : ''}${picked ? ' pickable' : ''}`}
-              onClick={() => tapZone(z)}
-            >
-              <div className="zone-head">
-                <b>
-                  {ZONE_ICON[z]} {GARRISON_GROUP_NAMES[z]}
-                </b>
-                {z !== 'reserve' && (
-                  <small className={used(z) >= cap[z] ? 'zone-full' : undefined}>
-                    {used(z)}/{cap[z]}
-                  </small>
-                )}
-              </div>
-              {z !== 'reserve' && (
-                <div className="zone-meter" aria-hidden="true">
-                  <i style={{ inlineSize: `${fillOf(z)}%` }} />
-                </div>
-              )}
-              <div className="zone-squads">
-                {ids
-                  .filter((id) => count(z, id) > 0)
-                  .map((id) => (
-                    <button
-                      key={id}
-                      className={`squad${picked?.unit === id && picked.from === z ? ' picked' : ''}${
-                        lift?.unit === id && lift.from === z ? ' lifted' : ''
-                      }`}
-                      aria-label={`${unitName(id)} ${count(z, id)} في ${GARRISON_GROUP_NAMES[z]}`}
-                      onPointerDown={(e) => startPress(e, id, z)}
-                      onPointerMove={move}
-                      onPointerUp={(e) => end(e, id, z)}
-                      onPointerCancel={() => {
-                        window.clearTimeout(timer.current);
-                        timer.current = undefined;
-                        setLift(null);
-                        setOver(null);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {unitName(id)} <b>{count(z, id)}</b>
-                    </button>
-                  ))}
-                {ids.every((id) => count(z, id) === 0) && <small className="muted">فاضي</small>}
-              </div>
-            </div>
-          ))}
-        </>
-      )}
-      {lift && (
-        <div className="squad ghost" style={{ left: lift.x, top: lift.y }} aria-hidden="true">
-          {unitName(lift.unit)}
-        </div>
-      )}
-      <div className="fort-tools" role="radiogroup" aria-label="قاعدة الدفاع">
-        {DEFENCE_RULE_IDS.map((id) => (
-          <button
-            key={id}
-            role="radio"
-            aria-checked={rule === id}
-            className={rule === id ? 'chip on' : 'chip'}
-            onClick={() => setRule(id)}
-          >
-            {DEFENCE_RULES[id].nameAr}
-          </button>
-        ))}
-      </div>
-      <p className="fort-sum">{DEFENCE_RULES[rule].descriptionAr}</p>
-      {error ? <p className="fort-err">{ERROR_MESSAGES[error]}</p> : null}
-    </div>
+          },
+        },
+        { label: 'إلغاء', color: 'red', onTap: props.onClose },
+      ],
+    },
+  ];
+  if (ids.length === 0) {
+    blocks.push({ k: 'text', tone: 'muted', text: 'مفيش جنود في العاصمة. درّب جيش الأول.' });
+  } else {
+    blocks.push({
+      k: 'chips',
+      items: CHUNKS.map((c) => ({
+        label: c === Infinity ? 'الفرقة كلها' : `${c} جنود`,
+        on: chunk === c,
+        onTap: () => setChunk(c),
+      })),
+    });
+    const squadsOf = (z: DefenceZone): Squad[] =>
+      ids
+        .filter((id) => count(z, id) > 0)
+        .map((id) => {
+          const label = `${unitName(id)} ${count(z, id)}`;
+          return { unit: id, label, width: tokenWidth(label) };
+        });
+    const zoneSquads = Object.fromEntries(ZONES.map((z) => [z, squadsOf(z)])) as Record<DefenceZone, Squad[]>;
+    const heights = ZONES.map((z) => zoneHeight(zoneSquads[z]));
+    const sig = JSON.stringify({
+      b: board,
+      cap,
+      picked,
+      u: [used('wall'), used('gate')],
+    });
+    blocks.push({
+      k: 'custom',
+      h: heights.reduce((a, b) => a + b + 8, 0) - 8,
+      sig,
+      draw: (ctx) =>
+        drawBoard(ctx, {
+          zones: ZONES.map((z, i) => ({
+            zone: z,
+            h: heights[i] as number,
+            squads: zoneSquads[z],
+            head: `${ZONE_ICON[z]} ${GARRISON_GROUP_NAMES[z]}`,
+            fill: z === 'reserve' ? null : { used: used(z), cap: cap[z] },
+          })),
+          picked,
+          onPick: (unit, from) =>
+            setPicked((p) => (p && p.unit === unit && p.from === from ? null : { unit, from })),
+          onDrop: (unit, from, to) => {
+            drop(unit, from, to);
+            setPicked(null);
+          },
+          onTapZone: (z) => {
+            if (!picked) return;
+            drop(picked.unit, picked.from, z);
+            setPicked(null);
+          },
+        }),
+    });
+  }
+  blocks.push(
+    {
+      k: 'chips',
+      items: DEFENCE_RULE_IDS.map((id) => ({
+        label: DEFENCE_RULES[id].nameAr,
+        on: rule === id,
+        onTap: () => setRule(id),
+      })),
+    },
+    { k: 'text', size: 15, tone: 'muted', text: DEFENCE_RULES[rule].descriptionAr },
   );
+  if (error) blocks.push({ k: 'text', tone: 'bad', text: ERROR_MESSAGES[error] });
+  return blocks;
+}
+
+type BoardSpec = {
+  zones: {
+    zone: DefenceZone;
+    h: number;
+    squads: Squad[];
+    head: string;
+    fill: { used: number; cap: number } | null;
+  }[];
+  picked: { unit: UnitId; from: DefenceZone } | null;
+  onPick: (unit: UnitId, from: DefenceZone) => void;
+  onDrop: (unit: UnitId, from: DefenceZone, to: DefenceZone) => void;
+  onTapZone: (z: DefenceZone) => void;
+};
+
+function drawBoard(ctx: CustomCtx, spec: BoardSpec): void {
+  const { scene, parent, w } = ctx;
+  const zoneTops: { zone: DefenceZone; y: number; h: number }[] = [];
+  let y = 0;
+  let lifted: { container: Phaser.GameObjects.Container; unit: UnitId; from: DefenceZone } | null = null;
+  const zoneAt = (ly: number): DefenceZone | null =>
+    zoneTops.find((z) => ly >= z.y && ly <= z.y + z.h)?.zone ?? null;
+
+  for (const z of spec.zones) {
+    zoneTops.push({ zone: z.zone, y, h: z.h });
+    const g = scene.add.graphics();
+    g.fillStyle(z.zone === 'reserve' ? 0xd9c9a0 : z.zone === 'gate' ? 0xe6c97a : 0xcdbf9a, 1).fillRoundedRect(
+      0,
+      y,
+      w,
+      z.h,
+      10,
+    );
+    g.lineStyle(3, spec.picked ? 0x3d6fa5 : 0x8a6a3b, 1).strokeRoundedRect(0, y, w, z.h, 10);
+    parent.add(g);
+    const hit = scene.add.rectangle(0, y, w, z.h, 0xffffff, 0.001).setOrigin(0, 0).setInteractive();
+    hit.on('pointerup', () => {
+      if (!ctx.scrolled() && !lifted) spec.onTapZone(z.zone);
+    });
+    parent.add(hit);
+    parent.add(kitText(scene, w - 12, y + HEAD_H / 2 + 2, z.head, { size: 17, bold: true, width: w - 100 }));
+    if (z.fill) {
+      const full = z.fill.used >= z.fill.cap;
+      const t = kitText(scene, 14, y + HEAD_H / 2 + 2, `${z.fill.used}/${z.fill.cap}`, {
+        size: 16,
+        bold: true,
+        color: full ? COLORS.bad : COLORS.ink,
+      });
+      t.setOrigin(0, 0.5).setAlign('left');
+      parent.add(t);
+      const frac = z.fill.cap > 0 ? Math.min(1, z.fill.used / z.fill.cap) : 0;
+      const m = scene.add.graphics();
+      m.fillStyle(0x6b5a45, 0.35).fillRect(12, y + HEAD_H, w - 24, 6);
+      m.fillStyle(full ? 0xb8453b : 0x4d8f3c, 1).fillRect(12, y + HEAD_H, (w - 24) * frac, 6);
+      parent.add(m);
+    }
+    const rows = rowsOf(z.squads, w - 16);
+    if (z.squads.length === 0)
+      parent.add(kitText(scene, w - 14, y + HEAD_H + 28, 'فاضي', { size: 15, color: COLORS.inkSoft }));
+    rows.forEach((row, ri) => {
+      let x = w - 8;
+      for (const s of row) {
+        x -= s.width;
+        const isPicked = spec.picked?.unit === s.unit && spec.picked.from === z.zone;
+        const token = makeToken(scene, s, isPicked);
+        token.setPosition(x, y + HEAD_H + 12 + ri * (TOKEN_H + 6));
+        attachDrag(token, s, z.zone);
+        parent.add(token);
+        x -= 8;
+      }
+    });
+    y += z.h + 8;
+  }
+
+  function makeToken(sc: Phaser.Scene, s: Squad, isPicked: boolean): Phaser.GameObjects.Container {
+    const g = sc.add.graphics();
+    g.fillStyle(isPicked ? 0xf2c14e : 0x3d6fa5, 1).fillRoundedRect(0, 0, s.width, TOKEN_H, 10);
+    g.lineStyle(3, 0x1f3d63, 1).strokeRoundedRect(0, 0, s.width, TOKEN_H, 10);
+    const t = kitText(sc, s.width / 2, TOKEN_H / 2, s.label, {
+      size: 16,
+      bold: true,
+      align: 'center',
+      color: isPicked ? COLORS.ink : COLORS.cream,
+    });
+    const c = sc.add.container(0, 0, [g, t]);
+    c.setSize(s.width, TOKEN_H);
+    c.setInteractive(
+      new Phaser.Geom.Rectangle(s.width / 2, TOKEN_H / 2, s.width, TOKEN_H),
+      Phaser.Geom.Rectangle.Contains,
+    );
+    return c;
+  }
+
+  function attachDrag(token: Phaser.GameObjects.Container, s: Squad, from: DefenceZone) {
+    let timer: Phaser.Time.TimerEvent | null = null;
+    let began = false;
+    const begin = () => {
+      began = true;
+      ctx.lockScroll(true);
+      const ghost = makeToken(scene, s, true);
+      ghost.setAlpha(0.9).setDepth(100);
+      parent.add(ghost);
+      lifted = { container: ghost, unit: s.unit, from };
+      token.setAlpha(0.35);
+      const move = (p: Phaser.Input.Pointer) => {
+        const l = ctx.toLocal(p);
+        ghost.setPosition(l.x - s.width / 2, l.y - TOKEN_H / 2);
+      };
+      const up = (p: Phaser.Input.Pointer) => {
+        scene.input.off('pointermove', move);
+        const to = zoneAt(ctx.toLocal(p).y);
+        ghost.destroy();
+        lifted = null;
+        token.setAlpha(1);
+        ctx.lockScroll(false);
+        if (to && to !== from) spec.onDrop(s.unit, from, to);
+        else if (to) spec.onPick(s.unit, from);
+      };
+      scene.input.on('pointermove', move);
+      scene.input.once('pointerup', up);
+      move(scene.input.activePointer);
+    };
+    token.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      began = false;
+      if (p.event && (p.event as PointerEvent).pointerType === 'mouse') begin();
+      else timer = scene.time.delayedCall(LONG_PRESS_MS, begin);
+    });
+    token.on('pointerout', () => {
+      if (!began) timer?.remove(false);
+    });
+    token.on('pointerup', () => {
+      if (began) return;
+      timer?.remove(false);
+      if (!ctx.scrolled()) spec.onPick(s.unit, from);
+    });
+  }
+}
+
+/** The garrison board as a sheet over the capital. */
+export function GarrisonSheet(props: Parameters<typeof useGarrisonBlocks>[0]) {
+  const blocks = useGarrisonBlocks(props);
+  return <PanelCanvas mode="sheet" label="الحامية" model={{ title: 'الحامية', blocks }} />;
 }

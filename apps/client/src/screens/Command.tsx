@@ -1,96 +1,103 @@
 import { BUILDINGS, currentAmount, RESOURCE_IDS, RESOURCES, type BuildingId } from '@mamalik/shared';
 import { api } from '../api.ts';
 import { formatDuration, formatGameTime, formatPerHour } from '../format.ts';
-import { buildingIcon, Icon } from '../ui/Icon.tsx';
-import { Loading, Panel } from '../ui/Shell.tsx';
-import { Army } from './Army.tsx';
+import { ICON, iconKey } from '../ui/tsAssets.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { KingdomState } from '../useKingdom.ts';
+import { useArmyBlocks } from './Army.tsx';
 
 const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? type;
 
+/** The command centre: your name and rates, the builders' queue, then armies and training. */
 export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: string }) {
   const { kingdom, error, actionError, busy, now, run } = state;
-  if (error && !kingdom) return <p className="panel error">{error}</p>;
-  if (!kingdom) return <Loading />;
+  const army = useArmyBlocks(state, kingdomId);
+  if (error && !kingdom)
+    return (
+      <PanelCanvas model={{ blocks: [{ k: 'card', children: [{ k: 'text', text: error, tone: 'bad' }] }] }} />
+    );
+  if (!kingdom) return null;
 
   const notStarted = now < kingdom.season.startsAt;
   const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   for (const id of RESOURCE_IDS) have[id] = currentAmount(kingdom.resources[id], now);
   const day = Math.max(1, Math.floor((now - kingdom.season.startsAt) / 86_400_000) + 1);
 
+  const blocks: Block[] = [
+    { k: 'title', text: kingdom.name, color: 'blue' },
+    {
+      k: 'text',
+      center: true,
+      tone: 'cream',
+      text: `${kingdom.season.name}${notStarted ? '' : ` · اليوم ${day}`}`,
+    },
+    {
+      k: 'card',
+      title: 'صافي الموارد في الساعة',
+      children: [
+        {
+          k: 'chips',
+          items: RESOURCES.map((r) => ({
+            label: `${r.nameAr} ${formatPerHour(kingdom.resources[r.id].ratePerHour)}`,
+            on: false,
+          })),
+        },
+      ],
+    },
+  ];
+  if (notStarted)
+    blocks.push({
+      k: 'card',
+      children: [
+        {
+          k: 'text',
+          text: `الموسم بيبدأ ${formatGameTime(kingdom.season.startsAt)}. الإنتاج هيشتغل ساعتها.`,
+        },
+      ],
+    });
+
+  const builders: Block[] = [];
+  if (kingdom.queue.length === 0)
+    builders.push({
+      k: 'text',
+      center: true,
+      tone: 'muted',
+      text: 'مفيش بناء شغال دلوقتي. اختار حاجة تبنيها من أراضيك تحت.',
+    });
+  for (const q of kingdom.queue) {
+    const running = q.status === 'in_progress' && q.completesAt !== null && q.startedAt !== null;
+    const progress = running
+      ? Math.min(1, (now - (q.startedAt ?? now)) / Math.max(1, (q.completesAt ?? now) - (q.startedAt ?? now)))
+      : 0;
+    builders.push(
+      {
+        k: 'row',
+        title: `${buildingName(q.type)} ← مستوى ${q.targetLevel}`,
+        subtitle: running
+          ? `باقي ${formatDuration((q.completesAt ?? now) - now)}`
+          : `مستني دوره (${q.position ?? '؟'})`,
+        icon: iconKey(ICON.hammer),
+        h: 66,
+      },
+      { k: 'bar', fill: Math.round(progress * 50) / 50 },
+      {
+        k: 'button',
+        label: 'إلغاء',
+        color: 'red',
+        w: 120,
+        disabled: busy,
+        onTap: () => void run(() => api.cancelBuild(kingdomId, q.id)),
+      },
+    );
+  }
+  if (actionError) builders.push({ k: 'text', tone: 'bad', text: actionError });
+  blocks.push({ k: 'card', title: 'البنّايين', children: builders }, ...army.blocks);
+
   return (
-    <div className="stack">
-      <Panel className="banner-panel">
-        <h2 className="kingdom-name">{kingdom.name}</h2>
-        <p className="muted">
-          {kingdom.season.name}
-          {!notStarted && ` · اليوم ${day}`}
-        </p>
-        <p className="rates-title">صافي الموارد في الساعة</p>
-        <ul className="rates">
-          {RESOURCES.map((r) => (
-            <li key={r.id}>
-              <Icon name={r.id} size={16} label={r.nameAr} />
-              {formatPerHour(kingdom.resources[r.id].ratePerHour)}
-            </li>
-          ))}
-        </ul>
-      </Panel>
-
-      {notStarted && (
-        <p className="panel notice">
-          الموسم بيبدأ {formatGameTime(kingdom.season.startsAt)}. الإنتاج هيشتغل ساعتها.
-        </p>
-      )}
-
-      <Panel title="البنّايين">
-        {kingdom.queue.length === 0 ? (
-          <p className="muted center">مفيش بناء شغال دلوقتي. اختار حاجة تبنيها من أراضيك تحت.</p>
-        ) : (
-          <ul className="queue">
-            {kingdom.queue.map((q) => {
-              const running = q.status === 'in_progress' && q.completesAt !== null && q.startedAt !== null;
-              const progress = running
-                ? Math.min(
-                    1,
-                    (now - (q.startedAt ?? now)) / Math.max(1, (q.completesAt ?? now) - (q.startedAt ?? now)),
-                  )
-                : 0;
-              return (
-                <li key={q.id} className={running ? 'running' : 'waiting'}>
-                  <span className="medal">
-                    <Icon name={buildingIcon(q.type)} size={30} />
-                  </span>
-                  <span className="queue-body">
-                    <strong>
-                      {buildingName(q.type)} <small>← مستوى {q.targetLevel}</small>
-                    </strong>
-                    <span className="bar">
-                      <i style={{ inlineSize: `${progress * 100}%` }} />
-                    </span>
-                    <small className="muted">
-                      {running
-                        ? `باقي ${formatDuration((q.completesAt ?? now) - now)}`
-                        : `مستني دوره (${q.position ?? '؟'})`}
-                    </small>
-                  </span>
-                  <button
-                    className="btn small danger"
-                    aria-label="إلغاء"
-                    disabled={busy}
-                    onClick={() => void run(() => api.cancelBuild(kingdomId, q.id))}
-                  >
-                    ✕
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {actionError && <p className="error">{actionError}</p>}
-      </Panel>
-
-      <Army state={state} kingdomId={kingdomId} />
-    </div>
+    <>
+      <PanelCanvas model={{ blocks }} label="مركز القيادة" />
+      {army.overlay}
+    </>
   );
 }
