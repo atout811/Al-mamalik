@@ -19,7 +19,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 import { useArmyBlocks } from './Army.tsx';
 
-const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? type;
+const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 'مبنى';
 
 /** The command centre: your name and rates, the builders' queue, then armies and training. */
 export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: string }) {
@@ -127,7 +127,7 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
     );
   }
   for (const { resource, ratePerHour, emptyInHours } of economyRisks(kingdom.resources, now)) {
-    const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? resource;
+    const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? 'مورد';
     const empty =
       emptyInHours === 0
         ? resource === 'food'
@@ -194,7 +194,14 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
         ? blocks
         : army.reports.length > 0
           ? army.reports
-          : [{ k: 'text', center: true, tone: 'muted', text: 'مفيش معارك لسه.' } as Block];
+          : [
+              {
+                k: 'text',
+                center: true,
+                tone: 'muted',
+                text: 'نتايج معاركك هتظهر هنا بعد أول قتال.',
+              } as Block,
+            ];
 
   return (
     <>

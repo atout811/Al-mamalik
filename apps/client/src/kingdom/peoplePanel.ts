@@ -17,12 +17,12 @@ import {
   type TaxLevel,
 } from '@mamalik/shared';
 import type { PeopleView } from '../api.ts';
-import { formatDuration } from '../format.ts';
+import { formatDeadline } from '../format.ts';
 import { COLORS, kitText } from '../ui/kit/index.ts';
 import type { Block, Tone } from '../ui/panel/blocks.ts';
 
 const n = (v: number, digits = 0) =>
-  v.toLocaleString('ar-EG', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+  v.toLocaleString('en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits });
 const signed = (v: number, digits = 0) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${n(Math.abs(v), digits)}`;
 
 export const MOOD_WORDS: Record<Mood, string> = {
@@ -43,7 +43,7 @@ const REASON_WORDS: Record<PopularityReasonKind, string> = {
   grace: 'رجعنا للعادي لأنك غايب',
 };
 
-/** One short line for a reason: "+٢٠ الضرايب" in the right colour. */
+/** One short line for a reason: "+20 الضرايب" in the right colour. */
 export function reasonLines(people: PeopleView): { text: string; tone: Tone }[] {
   return people.reasons.map((r) => {
     const label =
@@ -83,7 +83,7 @@ function meterBlock(people: PeopleView): Block {
       g.fillStyle(0xfff6dc, 0.9).fillRect(tx - 1.5, y, 3, barH);
       parent.add(g);
       parent.add(
-        kitText(scene, w / 2, 8, `${n(people.popularity)}٪ · ${MOOD_WORDS[people.mood]}`, {
+        kitText(scene, w / 2, 8, `${n(people.popularity)}% · ${MOOD_WORDS[people.mood]}`, {
           size: 16,
           bold: true,
           color: COLORS.ink,
@@ -102,7 +102,7 @@ export interface PeopleActions {
 
 const costWords = (cost: Readonly<Partial<Record<string, number>>>) =>
   Object.entries(cost)
-    .map(([r, v]) => `${n(v ?? 0)} ${RESOURCES.find((x) => x.id === r)?.nameAr ?? r}`)
+    .map(([r, v]) => `${n(v ?? 0)} ${RESOURCES.find((x) => x.id === r)?.nameAr ?? 'مورد'}`)
     .join(' + ');
 
 export function peopleBlocks(opts: {
@@ -168,7 +168,7 @@ export function peopleBlocks(opts: {
       k: 'text',
       size: 14,
       tone: 'gold',
-      text: `الإعداد القاسي بيرجع عادي بعد ${formatDuration(people.graceEndsAt - now)} لو مارجعتش (عشان ماتخسرش شعبك وانت غايب).`,
+      text: `الإعداد القاسي بيرجع عادي ${formatDeadline(people.graceEndsAt, now)} لو مارجعتش (عشان ماتخسرش شعبك وانت غايب).`,
     });
   blocks.push({ k: 'heading', text: 'المهرجان' });
   if (people.festival) {
@@ -176,7 +176,7 @@ export function peopleBlocks(opts: {
       k: 'text',
       size: 15,
       tone: 'good',
-      text: `${FESTIVALS[people.festival.kind].nameAr} شغال · باقي ${formatDuration(Math.max(0, people.festival.until - now))}`,
+      text: `${FESTIVALS[people.festival.kind].nameAr} شغال · بيخلص ${formatDeadline(people.festival.until, now)}`,
     });
   } else {
     blocks.push({
@@ -210,7 +210,7 @@ export function peopleChip(people: PeopleView): Block[] {
     {
       k: 'row',
       title: `الشعب · ${MOOD_WORDS[people.mood]}`,
-      value: `${n(people.popularity)}٪`,
+      value: `${n(people.popularity)}%`,
       h: 46,
     },
   ];

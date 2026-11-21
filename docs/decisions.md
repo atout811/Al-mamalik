@@ -949,3 +949,15 @@ The capital builder 2.0 (M6 batch B) gets all three placement rules: neighbours 
 popularity, industry next to houses lowers it, granary next to farms carries faster), roads drawn by dragging (carriers
 walk faster, so output rises), and walls the player draws (only what is inside is safe from burn and plunder). Every
 effect shows on the ghost before placing. Numbers live in `packages/shared/config`.
+
+## 2026-11-22 — M6 batch A
+
+- The six tabs, HUD bell and back button, and world-map tools share Phaser Graphics seals at up to DPR 3.
+  A filled gold seal marks the selected tab. The red count still flags an incoming army when that tab is selected.
+- Use Western digits and the Western percent sign in player copy. The test scans client and shared source for
+  Arabic-Indic digits and Arabic number formatting. Use spoken Egyptian Arabic for durations and the Cairo
+  clock for arrival and people-sheet deadlines more than two hours away.
+- Keep the existing display and body fonts. The Phaser text kit now defines named type roles, accepts a size
+  multiplier and uses darker brown for muted text on parchment.
+- Practice attackers are named for how they fight. Selecting one shows its description before the fight.
+  Replay controls show elapsed playback time and call the overlay «الضربات».

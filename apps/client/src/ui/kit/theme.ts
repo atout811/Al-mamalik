@@ -8,12 +8,22 @@ import type Phaser from 'phaser';
 
 export const COLORS = {
   ink: '#2b2118', // text on paper
-  inkSoft: '#6b5a45',
+  inkSoft: '#54452f', // muted text on paper: 7:1 or better on the sheet colours
   cream: '#f4ead2', // text on dark
   gold: '#f2c14e',
   good: '#4d8f3c',
   bad: '#b8453b',
   shade: 0x1b1410, // modal dim
+} as const;
+
+/** Arabic type roles at the default scale (CSS px). Numbers inherit the role of their label. */
+export const TYPE = {
+  display: { size: 30, lineHeight: 1.3, font: 'display', bold: true },
+  title: { size: 22, lineHeight: 1.35, font: 'body', bold: true },
+  headline: { size: 18, lineHeight: 1.45, font: 'body', bold: true },
+  body: { size: 16, lineHeight: 1.6, font: 'body', bold: false },
+  caption: { size: 14, lineHeight: 1.5, font: 'body', bold: false },
+  micro: { size: 13, lineHeight: 1.4, font: 'body', bold: true },
 } as const;
 
 /** Display = titles (Aref Ruqaa); body = everything else (Cairo). Both are loaded by index.html. */

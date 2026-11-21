@@ -5,8 +5,16 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
-import { ICON, PIXEL_ART_CONFIG, iconKey, loadTsAssets } from '../tsAssets.ts';
-import { COLORS, kitText, prepareKit, viewSize } from '../kit/index.ts';
+import {
+  COLORS,
+  UI_GAME_CONFIG,
+  glyphColor,
+  kitText,
+  paintGlyph,
+  paintSeal,
+  viewSize,
+  type GlyphName,
+} from '../kit/index.ts';
 import type { HudView } from '../hud/HudCanvas.tsx';
 
 export type TabId = 'map' | 'capital' | 'command' | 'politics' | 'journal' | 'more';
@@ -21,11 +29,11 @@ export type TabBarActions = { onTab: (tab: TabId) => void };
 
 export const TAB_H = 64;
 const MAX_W = 430;
-const TABS: { id: TabId; label: string; glyph: 'map' | 'journal' | 'more' | number }[] = [
+const TABS: { id: TabId; label: string; glyph: GlyphName }[] = [
   { id: 'map', label: 'الخريطة', glyph: 'map' },
-  { id: 'capital', label: 'العاصمة', glyph: ICON.hammer },
-  { id: 'command', label: 'الجيوش', glyph: ICON.sword },
-  { id: 'politics', label: 'العهود', glyph: ICON.shield },
+  { id: 'capital', label: 'العاصمة', glyph: 'capital' },
+  { id: 'command', label: 'الجيوش', glyph: 'armies' },
+  { id: 'politics', label: 'العهود', glyph: 'pacts' },
   { id: 'journal', label: 'الجرنال', glyph: 'journal' },
   { id: 'more', label: 'المزيد', glyph: 'more' },
 ];
@@ -50,13 +58,8 @@ class TabScene extends Phaser.Scene {
     super('tabs');
   }
 
-  preload(): void {
-    loadTsAssets(this, { groups: ['ui'] });
-  }
-
   create(): void {
     this.cameras.main.setZoom(this.zoom).setOrigin(0, 0).setScroll(0, 0);
-    prepareKit(this);
     this.built = true;
     this.rebuild();
   }
@@ -97,14 +100,17 @@ class TabScene extends Phaser.Scene {
       const on = tab.id === active;
       const alarm = tab.id === 'command' && d.incoming > 0;
       const seal = keep(this.add.container(cx, 27));
-      const art = on || alarm ? 'Red' : 'Blue';
-      seal.add(this.add.image(0, 0, `ts:ui:round${art}${on ? 'Pressed' : ''}`).setScale(0.5));
-      seal.add(this.glyph(tab.glyph, on ? 2 : -1));
+      const state = on ? 'active' : alarm ? 'alarm' : 'idle';
+      const base = this.add.graphics();
+      paintSeal(base, 22, state);
+      const pic = this.add.graphics();
+      paintGlyph(pic, tab.glyph, glyphColor(state));
+      pic.setScale(0.95);
+      seal.add([base, pic]);
       if (alarm) this.tweens.add({ targets: seal, scale: 1.12, duration: 520, yoyo: true, repeat: -1 });
       keep(
         kitText(this, cx, 54, tab.label, {
-          size: 13,
-          bold: true,
+          role: 'micro',
           color: on ? COLORS.gold : COLORS.cream,
           align: 'center',
         }),
@@ -114,7 +120,7 @@ class TabScene extends Phaser.Scene {
         badge.add(this.add.circle(0, 0, 10, 0xb8453b).setStrokeStyle(2, 0xf4ead2));
         badge.add(
           kitText(this, 0, 0, String(d.incoming), {
-            size: 14,
+            role: 'caption',
             bold: true,
             color: COLORS.cream,
             align: 'center',
@@ -123,65 +129,29 @@ class TabScene extends Phaser.Scene {
         this.tweens.add({ targets: badge, scale: 1.15, duration: 520, yoyo: true, repeat: -1 });
       }
       // A flat hit rectangle for the whole slot (at least 44 px wide and 64 tall).
-      keep(
+      const hit = keep(
         this.add
           .rectangle(cx - slot / 2, 0, slot, TAB_H, 0xffffff, 0.001)
           .setOrigin(0, 0)
           .setInteractive({ useHandCursor: true }),
-      ).on('pointerup', () => this.actions?.onTab(tab.id));
+      );
+      const release = () => {
+        paintSeal(base, 22, state);
+        pic.y = 0;
+      };
+      hit.on('pointerdown', () => {
+        if (!on && !alarm) paintSeal(base, 22, 'pressed');
+        pic.y = 1;
+      });
+      hit.on('pointerout', release);
+      hit.on('pointerupoutside', release);
+      hit.on('pointerup', () => {
+        release();
+        this.actions?.onTab(tab.id);
+      });
     });
     for (const [i, o] of this.live.entries())
       (o as Phaser.GameObjects.Image).setScrollFactor(0).setDepth(10 + i);
-  }
-
-  /** The picture on a seal: a pack icon or a small drawn one. `dy` nudges it for the pressed seal. */
-  private glyph(g: 'map' | 'journal' | 'more' | number, dy: number): Phaser.GameObjects.GameObject {
-    if (typeof g === 'number') return this.add.image(0, dy, iconKey(g)).setScale(0.5);
-    const gr = this.add.graphics();
-    gr.y = dy;
-    gr.fillStyle(0xf4ead2, 1);
-    if (g === 'map') {
-      // A folded map: three panels.
-      gr.fillPoints(
-        [
-          new Phaser.Math.Vector2(-11, -7),
-          new Phaser.Math.Vector2(-4, -10),
-          new Phaser.Math.Vector2(-4, 9),
-          new Phaser.Math.Vector2(-11, 12),
-        ],
-        true,
-      );
-      gr.fillPoints(
-        [
-          new Phaser.Math.Vector2(-2, -10),
-          new Phaser.Math.Vector2(4, -7),
-          new Phaser.Math.Vector2(4, 12),
-          new Phaser.Math.Vector2(-2, 9),
-        ],
-        true,
-      );
-      gr.fillPoints(
-        [
-          new Phaser.Math.Vector2(6, -7),
-          new Phaser.Math.Vector2(12, -10),
-          new Phaser.Math.Vector2(12, 9),
-          new Phaser.Math.Vector2(6, 12),
-        ],
-        true,
-      );
-    } else if (g === 'journal') {
-      // An open book.
-      gr.fillRoundedRect(-12, -9, 11, 18, 2);
-      gr.fillRoundedRect(1, -9, 11, 18, 2);
-      gr.fillStyle(0x4a78a8, 1);
-      for (const y of [-4, 0, 4]) {
-        gr.fillRect(-10, y, 7, 1.5);
-        gr.fillRect(3, y, 7, 1.5);
-      }
-    } else {
-      gr.fillCircle(-8, 0, 2.8).fillCircle(0, 0, 2.8).fillCircle(8, 0, 2.8);
-    }
-    return gr;
   }
 }
 
@@ -221,7 +191,7 @@ export function TabBar({ data, actions }: { data: TabBarData; actions: TabBarAct
         banner: false,
         transparent: true,
         audio: { noAudio: true },
-        ...PIXEL_ART_CONFIG,
+        ...UI_GAME_CONFIG,
         scale: {
           mode: Phaser.Scale.NONE,
           width: Math.max(1, el.clientWidth) * zoom,

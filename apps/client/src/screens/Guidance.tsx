@@ -42,7 +42,7 @@ const costText = (cost: ResourceCost) =>
   RESOURCES.filter((r) => cost[r.id])
     .map((r) => `${cost[r.id]} ${r.nameAr}`)
     .join(' · ');
-const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? type;
+const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 'مبنى';
 export const defenceText = (estimate: number) => `المهاجم محتاج حوالي ${estimate} جندي`;
 
 export function objective(kingdom: KingdomView): string {
@@ -236,7 +236,7 @@ export function ResourceDetails({
   now: number;
   onClose: () => void;
 }) {
-  const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? resource;
+  const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? 'مورد';
   const snapshot = kingdom.resources[resource];
   const sources = kingdom.resourceBreakdown[resource];
   const empty = hoursUntilEmpty(snapshot, now);

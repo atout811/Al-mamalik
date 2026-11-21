@@ -64,12 +64,12 @@ import {
   type Attack,
   type SampleDefence,
 } from '../replay/sample.ts';
-import { ERROR_MESSAGES, formatDuration } from '../format.ts';
+import { ERROR_MESSAGES, formatDuration, formatNum } from '../format.ts';
 import type { KingdomState } from '../useKingdom.ts';
 
 type Tool = FortKind | 'erase';
 const BLOCKED = buildingCells();
-const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
+const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const costText = (cost: Partial<Record<ResourceId, number>>) =>
   Object.entries(cost)
     .map(([r, n]) => `${n} ${resName(r)}`)
@@ -590,6 +590,7 @@ export function CapitalScreen({
           onTap: () => setAttack(a),
         })),
       },
+      { k: 'text', size: 14, tone: 'muted', text: attack.blurb },
       {
         k: 'text',
         size: 15,
@@ -644,7 +645,7 @@ export function CapitalScreen({
                 text: `${FORTS[selectedFort.kind].nameAr} · ${
                   selectedFort.state === 'pending'
                     ? 'تحت الإنشاء'
-                    : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}٪`
+                    : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}%`
                 }`,
               },
             ]
@@ -726,7 +727,7 @@ export function CapitalScreen({
               k: 'row',
               title: capitalName,
               subtitle: `الشعب ${MOOD_WORDS[kingdom.people.mood]}`,
-              value: `${Math.round(kingdom.people.popularity).toLocaleString('ar-EG')}٪`,
+              value: `${formatNum(kingdom.people.popularity)}%`,
               onTap: () => setPeopleOpen(true),
             },
           ],

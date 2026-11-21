@@ -43,7 +43,7 @@ export function Journal({ seasonId }: { seasonId: string }) {
     blocks.push({
       k: 'card',
       children: [
-        { k: 'text', text: 'لسه مفيش جرنال. أول واحد بيطلع الساعة 9 الصبح بتوقيت القاهرة.', center: true },
+        { k: 'text', text: 'ارجع الساعة 9 الصبح بتوقيت القاهرة عشان تقرا أول جرنال.', center: true },
       ],
     });
   else

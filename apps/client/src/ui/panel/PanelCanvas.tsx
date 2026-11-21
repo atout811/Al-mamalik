@@ -4,6 +4,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
+import { UI_GAME_CONFIG } from '../kit/index.ts';
 import { PIXEL_ART_CONFIG } from '../tsAssets.ts';
 import type { InputRect, PanelMode, PanelModel } from './blocks.ts';
 import { PanelScene } from './PanelScene.ts';
@@ -13,12 +14,15 @@ export function PanelCanvas({
   mode = 'page',
   label,
   className = '',
+  mapToolSeals = false,
 }: {
   model: PanelModel;
   mode?: PanelMode;
   label?: string;
   /** Extra class for placing a float host. */
   className?: string;
+  /** Draw world map controls with the same vector seals as the navigation. */
+  mapToolSeals?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Phaser.Game | null>(null);
@@ -51,6 +55,7 @@ export function PanelCanvas({
       const s = new PanelScene(zoom, mode, {
         onMeasure: (h) => setHeight((cur) => (cur === h ? cur : h)),
         onInputs: setRects,
+        mapToolSeals,
       });
       scene.current = s;
       s.setModel(latest.current);
@@ -61,7 +66,7 @@ export function PanelCanvas({
         banner: false,
         transparent: mode !== 'page',
         audio: { noAudio: true },
-        ...PIXEL_ART_CONFIG,
+        ...(mapToolSeals ? UI_GAME_CONFIG : PIXEL_ART_CONFIG),
         scale: {
           mode: Phaser.Scale.NONE,
           width: Math.max(1, el.clientWidth) * zoom,

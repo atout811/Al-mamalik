@@ -46,7 +46,7 @@ export function useSeasonsBlocks(
   if (!seasons) return [{ k: 'text', text: 'بنحمّل', center: true, tone: 'cream' }];
   if (seasons.length === 0)
     return [
-      { k: 'card', children: [{ k: 'text', text: 'مفيش موسم مفتوح دلوقتي. استنى الأدمن يفتح موسم.' }] },
+      { k: 'card', children: [{ k: 'text', text: 'أول ما موسم جديد يفتح، هتقدر تأسّس مملكتك من هنا.' }] },
     ];
 
   const out: Block[] = [{ k: 'heading', text: 'المواسم', tone: 'cream' }];

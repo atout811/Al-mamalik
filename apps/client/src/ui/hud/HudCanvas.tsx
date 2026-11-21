@@ -7,10 +7,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import type { ResourceId } from '@mamalik/shared';
-import { ICON, PIXEL_ART_CONFIG, iconKey, loadTsAssets } from '../tsAssets.ts';
+import { ICON, iconKey, loadTsAssets } from '../tsAssets.ts';
 import {
   COLORS,
   KitButton,
+  UI_GAME_CONFIG,
+  glyphSeal,
   kitModal,
   kitPanel,
   kitRow,
@@ -272,45 +274,7 @@ class HudScene extends Phaser.Scene {
     onTap: () => void,
     red = false,
   ): Phaser.GameObjects.Container {
-    const col = red ? 'Red' : 'Blue';
-    const up = this.add.image(0, 0, `ts:ui:round${col}`).setScale(0.5);
-    const down = this.add.image(0, 0, `ts:ui:round${col}Pressed`).setScale(0.5).setVisible(false);
-    const parts: Phaser.GameObjects.GameObject[] = [up, down];
-    if (glyph === 'back') parts.push(this.add.image(0, -2, iconKey(ICON.back)).setScale(0.5));
-    else {
-      const b = this.add.graphics();
-      b.fillStyle(0xf4ead2, 1);
-      b.fillPoints(
-        [
-          new Phaser.Math.Vector2(-3, -12),
-          new Phaser.Math.Vector2(3, -12),
-          new Phaser.Math.Vector2(7, -6),
-          new Phaser.Math.Vector2(8, 2),
-          new Phaser.Math.Vector2(11, 5),
-          new Phaser.Math.Vector2(-11, 5),
-          new Phaser.Math.Vector2(-8, 2),
-          new Phaser.Math.Vector2(-7, -6),
-        ],
-        true,
-      );
-      b.fillCircle(0, 8, 2.6);
-      b.y = -2;
-      parts.push(b);
-    }
-    const c = this.add.container(x, y, parts);
-    c.setSize(44, 44).setInteractive({ useHandCursor: true });
-    const set = (on: boolean) => {
-      up.setVisible(!on);
-      down.setVisible(on);
-    };
-    c.on('pointerdown', () => set(true));
-    c.on('pointerout', () => set(false));
-    c.on('pointerup', () => {
-      if (!down.visible) return;
-      set(false);
-      onTap();
-    });
-    return c;
+    return glyphSeal(this, x, y, 22, glyph, onTap, red);
   }
 
   /** The pull-down: kingdom name, score line, population, the three other resources, the points table. */
@@ -517,7 +481,7 @@ export function HudCanvas({
         banner: false,
         transparent: true,
         audio: { noAudio: true },
-        ...PIXEL_ART_CONFIG,
+        ...UI_GAME_CONFIG,
         scale: {
           mode: Phaser.Scale.NONE,
           width: Math.max(1, el.clientWidth) * zoom,

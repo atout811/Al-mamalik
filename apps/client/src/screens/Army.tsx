@@ -17,7 +17,14 @@ import {
   type UnitId,
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
-import { ERROR_MESSAGES, formatBill, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
+import {
+  ERROR_MESSAGES,
+  formatBill,
+  formatDeadline,
+  formatDuration,
+  formatGameTime,
+  formatPerHour,
+} from '../format.ts';
 import { armyName, customArmyName, renameArmy } from '../armyNames.ts';
 import { ENDINGS } from '../share/endings.ts';
 import { battleShareInfo, useBattleShare } from '../share/useShare.ts';
@@ -52,12 +59,12 @@ function rememberTraining(kingdomId: string, unit: UnitId, count: number): void 
     // The shortcut just does not appear without storage.
   }
 }
-const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
+const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : 'جنود');
 const unitList = (units: Partial<Record<string, number>>): string => {
   const entries = Object.entries(units).filter(([, n]) => (n ?? 0) > 0);
   return entries.length === 0 ? 'فاضي' : entries.map(([id, n]) => `${n} ${unitName(id)}`).join(' · ');
 };
-const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
+const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const perHourText = formatBill;
 
 /**
@@ -149,7 +156,7 @@ export function useArmyBlocks(
       children: kingdom.incoming.map((i): Block => ({
         k: 'row',
         title: `جيش من ${i.fromKingdomName} جاي على ${regionName(i.targetRegionId)}`,
-        subtitle: `يوصل ${formatGameTime(i.arrivesAt)} (بعد ${formatDuration(i.arrivesAt - now)}) · الحجم مجهول`,
+        subtitle: `يوصل ${formatDeadline(i.arrivesAt, now)} · الحجم مجهول`,
         icon: iconKey(ICON.sword),
         h: 70,
       })),
@@ -335,7 +342,12 @@ export function useArmyBlocks(
   // Armies
   const armies: Block[] = [];
   if (stationed.length === 0 && marching.length === 0)
-    armies.push({ k: 'text', tone: 'muted', center: true, text: 'مفيش جيوش لسه. درّب جنود من فوق.' });
+    armies.push({
+      k: 'text',
+      tone: 'muted',
+      center: true,
+      text: 'درّب أول جنودك من قسم التدريب فوق. بعد ما يخلصوا هتلاقي جيشك هنا.',
+    });
   for (const a of stationed) {
     const own = Object.entries(a.units).filter(([, n]) => (n ?? 0) > 0) as [UnitId, number][];
     const open = dismissing && dismissing.regionId === a.regionId ? dismissing : null;
@@ -438,7 +450,7 @@ export function useArmyBlocks(
     armies.push({
       k: 'row',
       title: `${armyName(a, regionName)} · ${a.returning ? 'راجع لـ' : 'ماشي لـ'} ${regionName(a.targetRegionId)}`,
-      subtitle: `${unitList(a.units)}\nيوصل ${formatGameTime(a.arrivesAt ?? now)} (بعد ${formatDuration((a.arrivesAt ?? now) - now)})`,
+      subtitle: `${unitList(a.units)}\nيوصل ${formatDeadline(a.arrivesAt ?? now, now)}`,
       icon: iconKey(ICON.sword),
       h: 78,
     });

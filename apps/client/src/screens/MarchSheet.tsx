@@ -42,8 +42,8 @@ import type { KingdomState } from '../useKingdom.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { draftFromPlanner, initialPlanner, plannerBlocks, type PlannerState } from './AttackPlanner.tsx';
 
-const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
-const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
+const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : 'جنود');
+const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 
 /** What the server says about the order: who owns the target, what it costs to keep them there, who stays behind. */
 function marchInfoBlocks(info: MarchPreview): Block[] {
