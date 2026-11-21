@@ -52,20 +52,20 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 
 ## Milestone 4: looks and feels like a game
 
-**Next up: step 5.** Plan: `docs/m4-plan.md` (Tiny Swords art, one screen with no tabs, everything in Phaser, sound and
+**Next up: step 6.** Plan: `docs/m4-plan.md` (Tiny Swords art, one screen with no tabs, everything in Phaser, sound and
 motion, feedback and guidance, animated replays). It also closes M3. Playtest with the group after it.
 Branches `m4/0N-…`.
 
-| Step                          | Status                                                      | Branch             |
-| ----------------------------- | ----------------------------------------------------------- | ------------------ |
-| 1. Art pipeline + UI kit      | done (see docs/m4-step1-demo.md; not tried on a real phone) | `m4/01-art`        |
-| 2. World map in Tiny Swords   | done (see docs/m4-step2-demo.md; not tried on a real phone) | `m4/02-map`        |
-| 3. One screen, no website     | done (see docs/m4-step3-demo.md; not tried on a real phone) | `m4/03-one-screen` |
-| 4. Capital in Tiny Swords     | done (see docs/m4-step4-demo.md; not tried on a real phone) | `m4/04-capital`    |
-| 5. Move the rest out of React | not started                                                 | `m4/05-engine-ui`  |
-| 6. Feedback and guidance      | not started                                                 | `m4/06-feedback`   |
-| 7. Juice                      | not started                                                 | `m4/07-juice`      |
-| 8. Replay in Tiny Swords      | not started                                                 | `m4/08-replay`     |
+| Step                          | Status                                                                                   | Branch             |
+| ----------------------------- | ---------------------------------------------------------------------------------------- | ------------------ |
+| 1. Art pipeline + UI kit      | done (see docs/m4-step1-demo.md; not tried on a real phone)                              | `m4/01-art`        |
+| 2. World map in Tiny Swords   | done (see docs/m4-step2-demo.md; not tried on a real phone)                              | `m4/02-map`        |
+| 3. One screen, no website     | done (see docs/m4-step3-demo.md; not tried on a real phone)                              | `m4/03-one-screen` |
+| 4. Capital in Tiny Swords     | done (see docs/m4-step4-demo.md; not tried on a real phone)                              | `m4/04-capital`    |
+| 5. Move the rest out of React | done (see docs/m4-step5-demo.md; replay still React → step 8; not tried on a real phone) | `m4/05-engine-ui`  |
+| 6. Feedback and guidance      | not started                                                                              | `m4/06-feedback`   |
+| 7. Juice                      | not started                                                                              | `m4/07-juice`      |
+| 8. Replay in Tiny Swords      | not started                                                                              | `m4/08-replay`     |
 
 ## Environment
 

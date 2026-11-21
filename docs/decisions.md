@@ -638,3 +638,34 @@ by terrain and slowest unit; only milestone-1 units.
   (`ReplayGrid`, `replayTown`); step 8 deletes them with it.
 - **Not verified:** the preview pane renders at about 1 fps (software GL), so motion was checked by reading actor positions
   and animation keys from the scene, not by eye. Check the feel on a real phone.
+
+## M4 step 5: the rest of the interface moves into Phaser (2026-11-21)
+
+- **One panel layer, not twelve scenes.** Screens describe themselves as a list of **blocks** (`ui/panel/blocks.ts`: title ribbon,
+  heading, text, row, button(s), chips, bar, stepper, native input, tools, card, custom drawing) and `PanelScene` draws them
+  with the kit. `PanelCanvas` is the thin React host. Four modes: `page` (fills the stage, scrolls), `sheet` (docked at
+  the bottom, sized to its content), `modal` (sheet over a dim) and `float` (no frame; map tools, notes and the map's
+  bottom buttons). The screens keep their state and API calls in React hooks and just return blocks, so every old
+  behaviour and call is kept. Sheets slide up with `Back.easeOut` and the `page` sound; every tap plays `tap`.
+- **Scrolling uses a second camera** (viewport = the body area), so content is clipped without masks; fixed frame, dim and
+  close seal sit on the main camera. A drag over 8 px scrolls and cancels the tap; a custom block can lock scrolling.
+- **Rebuilds never happen under a finger.** The model is re-sent every second (countdowns); the scene redraws only when its
+  signature (the model without functions and input values) changes, and waits until the pointer is up.
+- **No `<select>`, `<input type=number>` or `<details>`.** A choice from a long list is a picker page (rows + back); a count
+  is a stepper (−10 −1 value +1 +10); a few options are chips; "details" is a chip that toggles text.
+- **Native input overlay** is the only DOM left in panels: the scene reports each input's rect (including scroll) and the
+  host lays a transparent `<input>` over the parchment field drawn in the scene (email, name, kingdom name).
+- **Build rows order the work on tap.** The old per-row "ابني / طوّر" button is the row's value text; only affordable rows
+  are tappable. The region card's disabled "كشّاف" button was dropped (it did nothing until scouts exist).
+- **The command page's "ابعت جيش" opens the same march sheet as the map** instead of a second inline form (same source /
+  target / units / ETA / battle checks, plus the attack planner for capitals).
+- **Garrison board** is drawn in the scene with real drags (long-press 380 ms to lift on touch, immediate for mouse) and the
+  same tap-token-then-zone fallback; `checkBoard` / `moveSquad` / `ordersFromDrag` unchanged.
+- **Attack planner** map is a custom block (tap an arrow to choose the side); waves/priority/retreat are chips.
+- **Not moved (step 8):** `ReplayPlayer` (the battle replay overlay, also used by "preview attack" and the shared-link
+  page) is still React DOM with its own CSS, because step 8 rebuilds it in Tiny Swords. `KitDemo` is a dev page.
+- **Deleted:** `ui/Shell.tsx`, `ui/Icon.tsx`, `ui/SceneTools.tsx`, `share/ShareButton.tsx` (now `share/useShare.ts`), the
+  old title-screen/panel/sheet/dock/form CSS (about 700 lines).
+- **Not verified:** text is drawn at zoom 2 in the preview pane and looked right, but check Arabic wrapping, the native
+  input position with the phone keyboard open, and drag-to-defend on a real phone. Drag/long-press and the attack-planner
+  arrows were not exercised in the preview.
