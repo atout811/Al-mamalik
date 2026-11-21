@@ -17,6 +17,13 @@ import {
   type QuestId,
   type ResourceAmounts,
   type ResourceBreakdown,
+  effectiveSettings,
+  graceEndsAt,
+  recruitHeadroom,
+  type FestivalKind,
+  type PopularityView,
+  type RationLevel,
+  type TaxLevel,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
@@ -25,6 +32,20 @@ import { getGarrisonView, type GarrisonView } from './garrison.ts';
 import type { RegionFieldOrders } from '@mamalik/shared';
 import { questEvidence, recentResults } from './guidance.ts';
 import { kingdomBonuses, type KingdomBonuses } from './lateGame.ts';
+import { peopleEconomy, peopleView } from './popularity.ts';
+
+export interface PeopleView extends PopularityView {
+  tax: TaxLevel;
+  ration: RationLevel;
+  /** What is really in force now (a harsh setting lapses after the grace). */
+  effectiveTax: TaxLevel;
+  effectiveRation: RationLevel;
+  /** When a harsh setting falls back to normal, or null. */
+  graceEndsAt: number | null;
+  festival: { kind: FestivalKind; until: number } | null;
+  /** Soldiers who can still be trained before too few are left to work. */
+  recruitHeadroom: number;
+}
 
 export interface KingdomView {
   id: string;
@@ -35,8 +56,10 @@ export interface KingdomView {
   resourceBreakdown: ResourceBreakdown;
   results: Completion[];
   quests: QuestEvidence;
+  /** People, rounded down. Soldiers are part of it. */
   population: number;
   populationCap: number;
+  people: PeopleView;
   regions: {
     id: string;
     name: string;
@@ -197,7 +220,12 @@ export function resourcesFromRow(row: KingdomRow): KingdomResources {
 }
 
 /** A kingdom as its owner sees it. Other players get 404, not 403, so ids reveal nothing. */
-export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: string): Promise<KingdomView> {
+export async function getOwnKingdom(
+  db: Queryable,
+  userId: string,
+  kingdomId: string,
+  at: number = Date.now(),
+): Promise<KingdomView> {
   const [row] = await db.query<KingdomRow>(
     `select k.*, s.name as season_name, s.status as season_status, s.starts_at, s.ends_at
      from kingdoms k join seasons s on s.id = k.season_id
@@ -403,6 +431,13 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     questEvidence(db, kingdomId, row.claimed_quests),
     recentResults(db, kingdomId, economyRegions),
   ]);
+  const {
+    view,
+    state: peopleState,
+    inputs: peopleInputs,
+  } = await peopleView(db, row, at, militaryPopulation);
+  const folk = peopleEconomy(peopleState, peopleInputs, at);
+  const effective = effectiveSettings(peopleInputs, at);
   const tributeIn = Object.fromEntries(
     RESOURCE_IDS.map((r) => [r, vassals.reduce((sum, v) => sum + (v.tribute_rates[r] ?? 0), 0)]),
   );
@@ -422,7 +457,8 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       resources,
       regions: economyRegions,
       buildings: economyBuildings,
-      upkeep: kingdomUpkeep(economyRegions, armies),
+      upkeep: ((u) => ({ ...u, food: u.food + folk.food }))(kingdomUpkeep(economyRegions, armies)),
+      folk: { gold: folk.signedGold, food: folk.food },
       sieged: siegeRows.filter((s) => s.besieger_kingdom_id !== kingdomId).map((s) => s.region_id),
       ...(row.capital_region_id ? { site: { capitalRegionId: row.capital_region_id, seed: row.id } } : {}),
       tributeOut: row.tribute_rates,
@@ -430,8 +466,18 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     }),
     quests,
     results,
-    population: row.population,
+    population: Math.floor(peopleState.population),
     populationCap: row.population_cap,
+    people: {
+      ...view,
+      tax: peopleInputs.tax,
+      ration: peopleInputs.ration,
+      effectiveTax: effective.tax,
+      effectiveRation: effective.ration,
+      graceEndsAt: graceEndsAt(peopleInputs),
+      festival: peopleInputs.festival && peopleInputs.festival.until > at ? peopleInputs.festival : null,
+      recruitHeadroom: recruitHeadroom(peopleState.population, militaryPopulation),
+    },
     regions: regions.map((r) => ({
       id: r.id,
       name: r.name,

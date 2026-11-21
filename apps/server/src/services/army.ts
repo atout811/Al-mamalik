@@ -17,7 +17,7 @@ import {
   splitMarch,
   recallRoute,
   planTraining,
-  populationUsed,
+  recruitHeadroom,
   RESOURCE_IDS,
   settle,
   TRAINING_QUEUE_LENGTH,
@@ -49,6 +49,7 @@ import { resolveBattle, retreat } from './battle.ts';
 import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
+import { militaryPopulation, peopleEconomy, schedulePopularityWatch, settlePeople } from './popularity.ts';
 import { fortRegions } from './regionField.ts';
 import { kingdomBonuses } from './lateGame.ts';
 import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
@@ -91,7 +92,9 @@ export async function refreshEconomy(
     status: string;
   }>('select units, region_id, target_region_id, status from armies where kingdom_id = $1', [kingdom.id]);
 
-  const upkeep = kingdomUpkeep(
+  const { state: people, inputs: peopleInputs } = await settlePeople(tx, kingdom, at);
+  const folk = peopleEconomy(people, peopleInputs, at);
+  const armyUpkeep = kingdomUpkeep(
     regions,
     armies.map((a) => ({
       status: a.status,
@@ -100,6 +103,11 @@ export async function refreshEconomy(
       units: cleanUnits(a.units),
     })),
   );
+  const upkeep = {
+    ...armyUpkeep,
+    food: armyUpkeep.food + folk.expenses.food,
+    gold: armyUpkeep.gold + folk.expenses.gold,
+  };
   const economy = deriveEconomy(
     regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
     buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level, col: b.col, row: b.row })),
@@ -108,6 +116,7 @@ export async function refreshEconomy(
   );
 
   const rates = { ...economy.rates } as Record<ResourceId, number>;
+  rates.gold += folk.taxGold; // taxes are production: morale and tribute apply
   // A siege cuts the besieged region's food.
   const sieged = await tx.query<{ region_id: string }>(
     `select region_id from sieges where defender_kingdom_id = $1 and status = 'active'`,
@@ -162,6 +171,13 @@ export async function refreshEconomy(
     kingdom.id,
     JSON.stringify(tribute),
   ]);
+  await schedulePopularityWatch(
+    tx,
+    kingdom,
+    people,
+    { ...peopleInputs, populationCap: economy.populationCap },
+    at,
+  );
   if (cascade && meta?.overlord_kingdom_id) {
     const overlord = await lockKingdom(tx, meta.overlord_kingdom_id);
     if (overlord) await refreshEconomy(tx, overlord, at, false);
@@ -253,24 +269,6 @@ async function checkCapitalGarrison(tx: Queryable, kingdom: KingdomRow, regionId
   }
 }
 
-/** Soldiers trained, marching, stationed or waiting in a training order, as population. */
-async function militaryPopulation(tx: Queryable, kingdomId: string): Promise<number> {
-  const armies = await tx.query<{ units: Record<string, number> }>(
-    'select units from armies where kingdom_id = $1',
-    [kingdomId],
-  );
-  const queued = await tx.query<{ unit_type: string; count: number }>(
-    `select unit_type, count from training_queue where kingdom_id = $1 and status in ('queued', 'in_progress')`,
-    [kingdomId],
-  );
-  let total = 0;
-  for (const a of armies) total += populationUsed(cleanUnits(a.units));
-  for (const q of queued) {
-    if (isUnitId(q.unit_type)) total += q.count * UNITS[q.unit_type].populationCost;
-  }
-  return total;
-}
-
 // ----- training -----------------------------------------------------------------------------------
 
 /** Starts the next waiting order of a training building if none is running, then renumbers the rest. */
@@ -341,7 +339,10 @@ export async function startTraining(db: Db, input: TrainInput): Promise<void> {
           [kingdom.id, kingdom.capital_region_id, buildingType],
         )
       : [];
-    const headroom = kingdom.population_cap - kingdom.population - (await militaryPopulation(tx, kingdom.id));
+    const headroom = recruitHeadroom(
+      (await settlePeople(tx, kingdom, input.now)).state.population,
+      await militaryPopulation(tx, kingdom.id),
+    );
 
     const plan = planTraining({
       unit: input.unit,

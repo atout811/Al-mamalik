@@ -1,4 +1,5 @@
 import { armyUpkeep, planTraining } from '../army/training.ts';
+import { recruitHeadroom } from './popularity.ts';
 import { type UnitCounts } from '../army/march.ts';
 import { planBuild, shortfall, type PlanInput } from '../buildings/plan.ts';
 import { ARMY_ABROAD_UPKEEP_MULTIPLIER, UNITS } from '../config/units.ts';
@@ -194,7 +195,7 @@ export function firstTrainingStep(
     unit,
     count: needed,
     buildingLevel,
-    populationHeadroom: state.populationCap - state.population - state.militaryPopulation,
+    populationHeadroom: recruitHeadroom(state.population, state.militaryPopulation),
   });
   if (!plan.ok) return { kind: 'blocked', error: plan.error } as const;
   if (

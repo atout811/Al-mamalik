@@ -1,5 +1,11 @@
 import {
   abroadReason,
+  FESTIVAL_KINDS,
+  FOOD_PER_PERSON_PER_HOUR,
+  POPULARITY,
+  RATION_LEVELS,
+  recruitHeadroom,
+  TAX_LEVELS,
   ACTIVE_MILESTONE,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   armyUpkeep,
@@ -78,7 +84,19 @@ const commands = {
   map: 'See regions, roads, defenders and supply connections',
   'wait <gameHours>': 'Wait until this many game hours have passed (max 10 real minutes), then return',
   'scout <region> [--send]': `Read the latest intel. --send buys a fresh border sighting for ${SCOUTING.borderScoutGold} gold.`,
-  'build <building> [plot]': 'Build in the capital or an owned region (plot = region ID)',
+  'build <building> [plot] [--at col,row]':
+    'Build in the capital or an owned region (plot = region ID). Farm, woodcutter, quarry and mine are built in the CAPITAL (and in regions on matching terrain): in the capital you place them yourself with --at col,row (top-left cell) on or within two cells of their deposit; output depends on the distance to the deposit and to the granary/storehouse. Without --at the server picks the best default spot.',
+  people:
+    'See popularity (0-100), its plus and minus reasons, taxes, rations, festival and population growth',
+  'tax <gifts|low|normal|high|harsh>':
+    'Set taxes: gold per person against popularity. High taxes and short rations lapse to normal after ' +
+    POPULARITY.harshGraceHours +
+    'h without a new order, so being away cannot ruin the capital.',
+  'rations <none|half|normal|double>':
+    'Set food rations: food against popularity. People eat ' +
+    FOOD_PER_PERSON_PER_HOUR +
+    ' food per hour at normal.',
+  'festival <feast|games>': 'Hold a festival (pays resources, boosts popularity for a while; one at a time)',
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
   'cancel <queueId>': 'Cancel a build or training order and refund it',
   'train <unit> <count> [--yes]':
@@ -222,13 +240,13 @@ const ownerText = (owner: RegionOwner) =>
         ? 'BANDITS (neutral)'
         : 'empty land (nobody)';
 
-/** Free population places: cap minus civilians minus every soldier trained, marching or queued. */
-const populationRoom = (k: KingdomView) => k.populationCap - k.population - k.militaryPopulation;
+/** Soldiers come out of the people: how many more can be trained before too few are left to work. */
+const populationRoom = (k: KingdomView) => recruitHeadroom(k.population, k.militaryPopulation);
 
 function costs(item?: string, level = 1, k?: KingdomView) {
   if (k)
     console.log(
-      `Your population: ${populationRoom(k)} free places (cap ${k.populationCap}, ${k.population} civilians, ${k.militaryPopulation} soldiers or queued). Every soldier takes one place; build or upgrade houses to raise the cap.`,
+      `Your people: ${k.population} of ${k.populationCap} (houses raise the cap; happy people come, unhappy people leave), ${k.militaryPopulation} of them soldiers or queued. You can train ${Math.max(0, populationRoom(k))} more before too few stay to work. Raise popularity (tax, rations, festival) to grow.`,
     );
   for (const id of BUILDING_IDS.filter((b) => !item || b === item)) {
     const def = BUILDINGS[id];
@@ -251,6 +269,12 @@ function costs(item?: string, level = 1, k?: KingdomView) {
     throw new Error(`Unknown building or unit ${item}`);
   if (!item || UNIT_IDS.some((u) => u === item)) console.log(abroadReason());
 }
+
+const peopleLine = (k: KingdomView) => {
+  const p = k.people;
+  const reasons = p.reasons.map((r) => `${r.value > 0 ? '+' : ''}${r.value} ${r.kind}`).join(', ') || 'none';
+  return `People ${k.population}/${k.populationCap} (${p.populationChangePerHour >= 0 ? '+' : ''}${p.populationChangePerHour}/h) | popularity ${Math.round(p.popularity)} (heading to ${Math.round(p.target)}, ${p.mood}) | reasons: ${reasons} | tax ${p.tax}${p.effectiveTax !== p.tax ? ` (now ${p.effectiveTax})` : ''}, rations ${p.ration}${p.effectiveRation !== p.ration ? ` (now ${p.effectiveRation})` : ''} | taxes ${Math.round(p.goldPerHour * 10) / 10} gold/h, eating ${Math.round(p.foodPerHour * 10) / 10} food/h${p.festival ? ` | festival ${p.festival.kind} until ${date(p.festival.until)} Cairo` : ''}`;
+};
 
 function help() {
   console.log('pnpm -s bot <name> <command> [args]');
@@ -348,6 +372,7 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
   console.log(
     `Regions: ${k.regions.map((r) => `${id(r.id)} ${r.name}${r.id === k.capitalRegionId ? ' (capital)' : ''}`).join('; ') || 'none'}`,
   );
+  console.log(peopleLine(k));
   console.log(
     `Buildings: ${k.buildings.map((b) => `${b.type} L${b.level}@${id(b.regionId)}`).join(', ') || 'none'}`,
   );
@@ -765,7 +790,20 @@ async function main() {
       }
       if (command === 'upgrade' && !k.buildings.some((b) => b.type === type && b.regionId === regionId))
         throw new Error(`No ${type} in that region`);
-      const { kingdom, serverNow } = await act('/builds', 'POST', { type, regionId });
+      const atFlag = args.findIndex((a) => a === '--at');
+      const spot =
+        atFlag >= 0
+          ? String(args[atFlag + 1] ?? '')
+              .split(',')
+              .map(Number)
+          : [];
+      if (atFlag >= 0 && (spot.length !== 2 || spot.some((v) => !Number.isInteger(v))))
+        throw new Error('Use --at col,row (two whole numbers).');
+      const { kingdom, serverNow } = await act('/builds', 'POST', {
+        type,
+        regionId,
+        ...(spot.length === 2 ? { col: spot[0], row: spot[1] } : {}),
+      });
       const order = kingdom.queue.find((q) => q.type === type && q.regionId === regionId);
       return console.log(
         order
@@ -971,6 +1009,27 @@ async function main() {
         'POST',
       );
       return console.log('Assault resolved. Run reports.');
+    case 'people':
+      return console.log(peopleLine(k));
+    case 'tax':
+    case 'rations': {
+      const value = arg(0, command === 'tax' ? 'tax level' : 'ration level');
+      const levels: readonly string[] = command === 'tax' ? TAX_LEVELS : RATION_LEVELS;
+      if (!levels.includes(value)) throw new Error(`Choose one of: ${levels.join(', ')}.`);
+      const { kingdom } = await act(
+        '/popularity',
+        'PUT',
+        command === 'tax' ? { tax: value } : { ration: value },
+      );
+      return console.log(peopleLine(kingdom));
+    }
+    case 'festival': {
+      const kind = arg(0, 'festival');
+      if (!(FESTIVAL_KINDS as readonly string[]).includes(kind))
+        throw new Error(`Choose one of: ${FESTIVAL_KINDS.join(', ')}.`);
+      const { kingdom } = await act('/festivals', 'POST', { kind });
+      return console.log(peopleLine(kingdom));
+    }
     case 'defence': {
       const mode = arg(0, 'on or off');
       if (mode !== 'on' && mode !== 'off') throw new Error('Use defence on or defence off.');

@@ -13,3 +13,4 @@ export * from './regionField.ts';
 export * from './politics.ts';
 export * from './lateGame.ts';
 export * from './capitalSite.ts';
+export * from './popularity.ts';

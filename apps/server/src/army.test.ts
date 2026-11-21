@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildSeconds, CAPITAL_BASE_RATE_PER_HOUR, currentAmount, MIN_MARCH_HOURS } from '@mamalik/shared';
+import {
+  buildSeconds,
+  CAPITAL_BASE_RATE_PER_HOUR,
+  FOOD_PER_PERSON_PER_HOUR,
+  STARTING_POPULATION,
+  currentAmount,
+  MIN_MARCH_HOURS,
+} from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
@@ -129,7 +136,7 @@ describe('training', () => {
       regionId: done.capitalRegionId,
       units: { spearman: 10 },
     });
-    expect(stock(done, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10);
+    expect(stock(done, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10 - EATEN);
   });
 
   it('queues a second order and refunds a cancel', async () => {
@@ -172,7 +179,7 @@ describe('marching', () => {
     expect((marching.arrivesAt ?? 0) - clock).toBeGreaterThanOrEqual(MIN_MARCH_HOURS * HOUR);
     // The target is one of our own regions, so the marching four still eat the home price (round 2):
     // 6 + 4 = 10 food per hour. Only troops bound for, or standing in, foreign land eat double.
-    expect(stock(out, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10);
+    expect(stock(out, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10 - EATEN);
 
     clock = (marching.arrivesAt ?? 0) + SECOND;
     const arrived = await get();
@@ -210,3 +217,6 @@ describe('marching', () => {
     expect(marching.arrivesAt ?? 0).toBeGreaterThanOrEqual(Date.UTC(2026, 10, 24, 8, 30));
   });
 });
+
+/** The starting people eat and pay tax from the first hour. */
+const EATEN = STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR;

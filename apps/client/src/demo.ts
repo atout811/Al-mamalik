@@ -4,6 +4,18 @@
  * whenever `import.meta.env.DEV` is, and the bundler drops the code.
  */
 import {
+  recruitHeadroom,
+  advancePeople,
+  effectiveSettings,
+  graceEndsAt,
+  popularityView,
+  type FestivalKind,
+  type PeopleState,
+  type PopularityInputs,
+  type RationLevel,
+  type TaxLevel,
+  FESTIVALS,
+  MS_PER_HOUR,
   abroadSurcharge,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   armyUpkeep,
@@ -80,6 +92,65 @@ export const DEMO: boolean =
   new URLSearchParams(location.search).has('demo');
 
 const HOUR = 3_600_000;
+
+// ---- the people: popularity, taxes, rations and festivals, with the same shared rules as the server ----
+const moodParam = () =>
+  typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('mood');
+let peopleState: PeopleState | null = null;
+let peopleInputs: PopularityInputs | null = null;
+function ensurePeople(population: number, cap: number, military: number, now: number) {
+  if (!peopleState || !peopleInputs) {
+    const mood = moodParam();
+    const happy = mood === 'happy';
+    const sad = mood === 'unhappy';
+    peopleState = {
+      popularity: happy ? 86 : sad ? 16 : 50,
+      population: happy ? 74 : sad ? 52 : population,
+      updatedAt: now,
+    };
+    peopleInputs = {
+      tax: happy ? 'gifts' : sad ? 'harsh' : 'normal',
+      ration: happy ? 'double' : sad ? 'none' : 'normal',
+      settingsAt: sad ? now - 2 * HOUR : null,
+      festival: happy ? { kind: 'feast', until: now + 6 * HOUR } : null,
+      lastDefeatAt: null,
+      foodEmptyAt: null,
+      populationCap: cap,
+      military,
+    };
+  }
+  peopleInputs = { ...peopleInputs, populationCap: cap, military };
+  peopleState = advancePeople(peopleState, peopleInputs, now);
+  return { state: peopleState, inputs: peopleInputs };
+}
+function peopleOf(population: number, cap: number, military: number, now: number): KingdomView['people'] {
+  const { state, inputs } = ensurePeople(population, cap, military, now);
+  const eff = effectiveSettings(inputs, now);
+  return {
+    ...popularityView(state, inputs, now),
+    tax: inputs.tax,
+    ration: inputs.ration,
+    effectiveTax: eff.tax,
+    effectiveRation: eff.ration,
+    graceEndsAt: graceEndsAt(inputs),
+    festival: inputs.festival && inputs.festival.until > now ? inputs.festival : null,
+    recruitHeadroom: recruitHeadroom(state.population, military),
+  };
+}
+const setDemoSettings = (patch: {
+  tax?: TaxLevel;
+  ration?: RationLevel;
+  festival?: { kind: FestivalKind; until: number };
+}) => {
+  const now = Date.now();
+  const k = w().kingdom;
+  ensurePeople(k.population, k.populationCap, k.militaryPopulation, now);
+  peopleInputs = {
+    ...(peopleInputs as PopularityInputs),
+    ...patch,
+    ...(patch.tax || patch.ration ? { settingsAt: now } : {}),
+  };
+};
 const SEASON_ID = 'demo-season';
 const NAMES = ['مملكة النيل', 'سلطنة الصعيد', 'إمارة الدلتا', 'بلاد الواحات', 'ثغر الإسكندرية'];
 const showSample = () =>
@@ -264,6 +335,7 @@ function demoWorld() {
     ],
     population: 46,
     populationCap: 80,
+    people: peopleOf(46, 80, 0, Date.now()),
     regions: mine.map((i) => {
       const r = gen.regions[i];
       return {
@@ -612,6 +684,9 @@ const reply = () => {
     const { wall, gate, reserve, rule } = resolveGarrison(atCapital, orders);
     kingdom.garrison = { wall, gate, reserve, rule };
   }
+  const now2 = serverNow;
+  kingdom.people = peopleOf(kingdom.population, kingdom.populationCap, kingdom.militaryPopulation, now2);
+  kingdom.population = Math.floor(peopleState?.population ?? kingdom.population);
   kingdom.resourceBreakdown = resourceBreakdown({
     ...kingdom,
     upkeep: kingdomUpkeep(kingdom.regions, kingdom.armies),
@@ -792,6 +867,24 @@ export const demoApi = {
     return reply();
   },
   cancelFort: reply,
+  setPopularity: (_id: string, patch: { tax?: TaxLevel; ration?: RationLevel }) => {
+    setDemoSettings(patch);
+    return reply();
+  },
+  holdFestival: (_id: string, kind: FestivalKind) => {
+    const k = w().kingdom;
+    const def = FESTIVALS[kind];
+    const now = Date.now();
+    if (k.people.festival) return Promise.reject(new ApiRequestError(409, 'festival_active'));
+    const have = Object.fromEntries(
+      RESOURCE_IDS.map((id) => [id, currentAmount(k.resources[id], now)]),
+    ) as ResourceAmounts;
+    if (shortfall(have, def.cost).length)
+      return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
+    setStock(k, def.cost, now, -1);
+    setDemoSettings({ festival: { kind, until: now + def.hours * MS_PER_HOUR } });
+    return reply();
+  },
   cancelBuild: (_id: string, queueId: string) => {
     const kingdom = w().kingdom;
     const now = Date.now();
@@ -815,7 +908,7 @@ export const demoApi = {
       unit,
       count,
       buildingLevel: level,
-      populationHeadroom: kingdom.populationCap - kingdom.population - kingdom.militaryPopulation,
+      populationHeadroom: recruitHeadroom(kingdom.population, kingdom.militaryPopulation),
     });
     if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
     if (

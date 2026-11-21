@@ -34,7 +34,8 @@ const hints: Record<RefusalDetails['code'], string> = {
   bad_count: 'Choose a valid batch size.',
   no_training_building: 'Build the required military building first.',
   not_enough_population:
-    'Every soldier takes one place out of your population cap. Upgrade houses, or dismiss troops you do not need, to make room.',
+    'Soldiers come out of your people, and some must stay to work. Raise popularity so more people come (taxes, rations, festivals), build houses, or dismiss troops you do not need.',
+  festival_active: 'Wait for the festival in progress to end.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
   no_army:
     'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',

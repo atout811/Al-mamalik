@@ -8,6 +8,7 @@ import {
   STARTING_RESOURCES,
   type ResourceId,
 } from '../config/resources.ts';
+import { FOOD_PER_PERSON_PER_HOUR, TAXES } from '../config/popularity.ts';
 import { capForRate, type ResourceState, type UtcMillis } from '../resources/currentAmount.ts';
 
 export type KingdomResources = Readonly<Record<ResourceId, ResourceState>>;
@@ -28,7 +29,14 @@ export function startingKingdom(now: UtcMillis, seasonStartsAt: UtcMillis): Star
   const updatedAt = Math.max(now, seasonStartsAt);
   const resources = {} as Record<ResourceId, ResourceState>;
   for (const id of RESOURCE_IDS) {
-    const ratePerHour = CAPITAL_BASE_RATE_PER_HOUR[id];
+    // The starting people already eat their ration and pay normal tax (popularity.ts).
+    const people =
+      id === 'food'
+        ? -STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR
+        : id === 'gold'
+          ? STARTING_POPULATION * TAXES.normal.goldPerPerson
+          : 0;
+    const ratePerHour = CAPITAL_BASE_RATE_PER_HOUR[id] + people;
     resources[id] = {
       amount: STARTING_RESOURCES[id],
       ratePerHour,

@@ -28,6 +28,11 @@ import type {
   RegionOwner,
   RebellionCommand,
   VisibleDefence,
+  FestivalKind,
+  Mood,
+  PopularityReason,
+  RationLevel,
+  TaxLevel,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -103,6 +108,24 @@ export interface SeasonSummary {
   myKingdomId: string | null;
 }
 
+/** Popularity and the people (M5 step 4). */
+export interface PeopleView {
+  popularity: number;
+  target: number;
+  mood: Mood;
+  populationChangePerHour: number;
+  reasons: readonly PopularityReason[];
+  goldPerHour: number;
+  foodPerHour: number;
+  tax: TaxLevel;
+  ration: RationLevel;
+  effectiveTax: TaxLevel;
+  effectiveRation: RationLevel;
+  graceEndsAt: number | null;
+  festival: { kind: FestivalKind; until: number } | null;
+  recruitHeadroom: number;
+}
+
 export interface KingdomView {
   id: string;
   name: string;
@@ -114,6 +137,7 @@ export interface KingdomView {
   quests: QuestEvidence;
   population: number;
   populationCap: number;
+  people: PeopleView;
   regions: {
     id: string;
     name: string;
@@ -348,6 +372,10 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${id}/quest-claims`, { quest }),
   build: (kingdomId: string, regionId: string, type: string, spot?: { col: number; row: number }) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type, ...spot }),
+  setPopularity: (kingdomId: string, settings: { tax?: TaxLevel; ration?: RationLevel }) =>
+    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/popularity`, settings),
+  holdFestival: (kingdomId: string, kind: FestivalKind) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/festivals`, { kind }),
   cancelBuild: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
   fortify: (kingdomId: string, edit: FortEdit) =>

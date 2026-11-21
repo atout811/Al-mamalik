@@ -89,7 +89,7 @@ export const marchResult = (count: number, destination: string): string =>
   `${count} جندي اتحركوا ناحية ${destination}`;
 
 export type ResourceSource =
-  | { kind: 'capital' | 'upkeep' | 'siege' | 'tributeOut' | 'tributeIn' | 'other'; rate: number }
+  | { kind: 'capital' | 'upkeep' | 'people' | 'siege' | 'tributeOut' | 'tributeIn' | 'other'; rate: number }
   | { kind: 'building'; regionId: string; building: string; rate: number };
 export type ResourceBreakdown = Readonly<Record<ResourceId, readonly ResourceSource[]>>;
 
@@ -104,6 +104,8 @@ export function resourceBreakdown(input: {
   tributeIn?: Partial<ResourceAmounts>;
   /** Capital deposits: placed production buildings there make rate × placement factor. */
   site?: { readonly capitalRegionId: string; readonly seed: string };
+  /** What the people pay in taxes (gold) and eat (food) per hour; the food is also part of `upkeep`. */
+  folk?: { readonly gold: number; readonly food: number };
 }): ResourceBreakdown {
   const out = {} as Record<ResourceId, ResourceSource[]>;
   const regionById = new Map(input.regions.map((r) => [r.id, r]));
@@ -143,8 +145,11 @@ export function resourceBreakdown(input: {
   if (blockedFood) out.food.push({ kind: 'siege', rate: -blockedFood });
   for (const { id } of RESOURCES) {
     const lines = out[id];
+    const eaten = id === 'food' ? (input.folk?.food ?? 0) : 0;
+    if (id === 'gold' && input.folk?.gold) lines.push({ kind: 'people', rate: input.folk.gold });
+    if (eaten) lines.push({ kind: 'people', rate: -eaten });
     if (id === 'food' || id === 'gold' || input.upkeep[id])
-      lines.push({ kind: 'upkeep', rate: -input.upkeep[id] });
+      lines.push({ kind: 'upkeep', rate: -(input.upkeep[id] - eaten) });
     const tributeOut = input.tributeOut?.[id] ?? 0;
     const tributeIn = input.tributeIn?.[id] ?? 0;
     if (tributeOut) lines.push({ kind: 'tributeOut', rate: -tributeOut });

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  recruitHeadroom,
   ACTIVE_MILESTONE,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   VASSALAGE,
@@ -163,7 +164,7 @@ export function useArmyBlocks(
   const level =
     kingdom.buildings.find((b) => b.regionId === kingdom.capitalRegionId && b.type === def.trainedAt)
       ?.level ?? 0;
-  const headroom = kingdom.populationCap - kingdom.population - kingdom.militaryPopulation;
+  const headroom = recruitHeadroom(kingdom.population, kingdom.militaryPopulation);
   const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   const rates = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   for (const id of RESOURCE_IDS) {

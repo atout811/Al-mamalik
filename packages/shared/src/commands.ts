@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { FIELD_STANCES } from './config/regionField.ts';
 import { QUEST_IDS } from './config/guidance.ts';
 import { DIPLOMACY, MERCHANT, MERCHANT_INPUTS, MERCHANT_OUTPUTS } from './config/politics.ts';
+import { FESTIVAL_KINDS, RATION_LEVELS, TAX_LEVELS } from './config/popularity.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 
 const name = (min: number, max: number) =>
@@ -124,6 +125,14 @@ export const RegionFieldCommand = z.strictObject({
 });
 export type RegionFieldCommand = z.infer<typeof RegionFieldCommand>;
 
+/** Taxes and food rations: either one or both. */
+export const PopularityCommand = z
+  .strictObject({ tax: z.enum(TAX_LEVELS).optional(), ration: z.enum(RATION_LEVELS).optional() })
+  .refine((c) => c.tax !== undefined || c.ration !== undefined);
+export type PopularityCommand = z.infer<typeof PopularityCommand>;
+export const FestivalCommand = z.strictObject({ kind: z.enum(FESTIVAL_KINDS) });
+export type FestivalCommand = z.infer<typeof FestivalCommand>;
+
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
@@ -207,6 +216,7 @@ export const API_ERRORS = [
   'order_finished',
   'trade_receiver_full',
   'pact_renewal_unavailable',
+  'festival_active',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 

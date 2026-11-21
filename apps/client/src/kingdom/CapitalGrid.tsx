@@ -10,6 +10,7 @@ import {
   UNITS,
   type Deposit,
   type DepositKind,
+  type Mood,
 } from '@mamalik/shared';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
@@ -49,6 +50,10 @@ import {
   lookFor,
   PAD,
   paradeSpot,
+  folkCount,
+  folkSpeed,
+  folkSpot,
+  FOLK_GATE,
   PLAZA,
   routeVia,
   soldiersFor,
@@ -104,6 +109,14 @@ export interface TownData {
   percents: Readonly<Record<string, number>>;
   /** A production building being placed: ghost, expected output and route. */
   placing: PlacingDraw | null;
+  /** The people: how many walk about and how they feel (M5 step 4). */
+  people: PeopleDraw | null;
+}
+
+export interface PeopleDraw {
+  mood: Mood;
+  population: number;
+  festival: boolean;
 }
 
 /** The placement preview the screen worked out with the rules in `shared`. */
@@ -131,6 +144,8 @@ export interface TownActions {
   onTrain: (type: string) => void;
   onGarrison: () => void;
   onDesign: () => void;
+  /** Tap the keep or the square: taxes, rations, festival. */
+  onPeople: () => void;
 }
 
 type Spec = { unit: TsUnit; idle: string; run: string; work?: string; origin: number; scale: number };
@@ -153,6 +168,9 @@ interface Actor {
 }
 
 const TOP = 9000;
+/** Building names show from this zoom (or when selected); output tags and deposit names from LABEL_ZOOM. */
+const NAME_ZOOM = 0.85;
+const LABEL_ZOOM = 1.1;
 const SPEED = 62;
 const rnd = (seed: number) => {
   const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
@@ -191,6 +209,41 @@ const soldierSpec = (faction: Faction, unit: TsUnit): Spec => ({
   scale: unit === 'lancer' ? 0.62 : 1,
 });
 
+/** The face in a speech bubble, drawn with shapes so it needs no font and no art. */
+function faceBubble(scene: Phaser.Scene, mood: Mood, seed: number): Phaser.GameObjects.Graphics {
+  const g = scene.add.graphics();
+  g.fillStyle(0x1d2733, 0.9).fillRoundedRect(-17, -32, 34, 30, 9).fillTriangle(-5, -3, 5, -3, 0, 7);
+  g.fillStyle(0xfff6dc, 1).fillRoundedRect(-15, -30, 30, 26, 8).fillTriangle(-4, -5, 4, -5, 0, 4);
+  const cx = 0;
+  const cy = -17;
+  if (mood === 'thrilled') {
+    g.fillStyle(0xe0334c, 1)
+      .fillCircle(cx - 4, cy - 2, 5)
+      .fillCircle(cx + 4, cy - 2, 5);
+    g.fillTriangle(cx - 8.6, cy, cx + 8.6, cy, cx, cy + 9);
+    return g;
+  }
+  const face =
+    mood === 'happy' ? 0xf2c14e : mood === 'content' ? 0xe8d48a : mood === 'unhappy' ? 0x8fb4de : 0xd9422f;
+  g.fillStyle(face, 1).fillCircle(cx, cy, 9);
+  g.fillStyle(0x1d2733, 1)
+    .fillCircle(cx - 3.2, cy - 2, 1.4)
+    .fillCircle(cx + 3.2, cy - 2, 1.4);
+  g.lineStyle(1.8, 0x1d2733, 1);
+  g.beginPath();
+  if (mood === 'happy') g.arc(cx, cy + 0.5, 4.4, 0.15 * Math.PI, 0.85 * Math.PI);
+  else if (mood === 'content') g.moveTo(cx - 3.5, cy + 4).lineTo(cx + 3.5, cy + 4);
+  else if (mood === 'unhappy') g.arc(cx, cy + 6.5, 4, 1.15 * Math.PI, 1.85 * Math.PI);
+  else {
+    g.arc(cx, cy + 7, 4, 1.15 * Math.PI, 1.85 * Math.PI);
+    g.moveTo(cx - 6, cy - 6).lineTo(cx - 1.5, cy - 3.4);
+    g.moveTo(cx + 6, cy - 6).lineTo(cx + 1.5, cy - 3.4);
+  }
+  g.strokePath();
+  if (mood === 'unhappy' && seed % 2 === 0) g.fillStyle(0x4da3ff, 1).fillCircle(cx + 7, cy + 2, 1.6);
+  return g;
+}
+
 class TownScene extends AtlasScene {
   private objs: Phaser.GameObjects.GameObject[] = [];
   private grid!: Phaser.GameObjects.Graphics;
@@ -211,6 +264,11 @@ class TownScene extends AtlasScene {
   private hits: { plot: CapitalPlot; rect: Phaser.Geom.Rectangle }[] = [];
   private labels: { text: Phaser.GameObjects.Text; plot: CapitalPlot }[] = [];
   private siteLabels: Phaser.GameObjects.Text[] = [];
+  /** Output / outside-the-walls tags: shown for the selected building, or when zoomed in. */
+  private tagLabels: { text: Phaser.GameObjects.Text; plot: CapitalPlot }[] = [];
+  private bubbles = new Map<string, Phaser.GameObjects.Container>();
+  private bubbleMood: Mood | null = null;
+  private nextConfetti = 0;
   private placingKey = '';
   private progress: { bar: Phaser.GameObjects.Rectangle; start: number; end: number }[] = [];
   private bobbers: Phaser.GameObjects.Image[] = [];
@@ -406,7 +464,7 @@ class TownScene extends AtlasScene {
       }
       const stop = a.next && a.wait <= 0 ? a.next() : null;
       if (stop) {
-        a.path = [stop.to];
+        a.path = [at(stop.to[0], stop.to[1])];
         a.wait = stop.pause;
         if (stop.run) a.spec = { ...a.spec, run: stop.run };
         a.runKey = undefined;
@@ -470,6 +528,7 @@ class TownScene extends AtlasScene {
     this.hits = [];
     this.labels = [];
     this.siteLabels = [];
+    this.tagLabels = [];
     this.progress = [];
     this.bobbers = [];
     this.smoke = [];
@@ -535,7 +594,7 @@ class TownScene extends AtlasScene {
     for (const o of site.objs) keep(o);
     this.bobbers.push(...site.bobbers);
     this.siteLabels = site.labels;
-    for (const l of site.labels) l.setScale(Math.min(2, 0.9 / this.zoom));
+    for (const l of site.labels) l.setScale(Math.min(2, 0.9 / this.zoom)).setVisible(this.labelsOpen());
     this.drawGhost(keep);
 
     for (const plot of plots) {
@@ -638,7 +697,9 @@ class TownScene extends AtlasScene {
           align: 'center',
         }).setDepth(TOP - 30);
         this.labels.push({ text: label, plot });
+        label.setScale(Math.min(2, 0.9 / this.zoom)).setVisible(this.nameShown(plot));
         keep(label);
+        if (this.town.outside.has(plot.type) && level > 0) this.outsideMark(slot.right - 8, slot.y + 6, keep);
         const pct = this.town.percents[plot.type];
         const out = this.town.outside.has(plot.type);
         if ((level > 0 && pct !== undefined) || out) {
@@ -660,8 +721,8 @@ class TownScene extends AtlasScene {
               align: 'center',
             },
           ).setDepth(TOP - 31);
-          this.siteLabels.push(tag);
-          tag.setScale(Math.min(2, 0.9 / this.zoom));
+          this.tagLabels.push({ text: tag, plot });
+          tag.setScale(Math.min(2, 0.9 / this.zoom)).setVisible(this.tagShown(plot));
           keep(tag);
         }
       }
@@ -681,7 +742,9 @@ class TownScene extends AtlasScene {
     this.drawForts(forts, editing, keep, pawns);
     this.levels = nextLevels;
     this.reconcileSoldiers();
+    this.reconcileFolk();
     this.hideActors(editing);
+    this.zoomed();
     this.drawHighlight();
     this.rebuildRing();
     this.first = false;
@@ -983,6 +1046,102 @@ class TownScene extends AtlasScene {
   }
 
   /** Troops in the capital stand on the plaza; a new batch walks out of its training building. */
+  /** The townsfolk: more of them, quicker and cheerful when the people are happy; fewer, slow and grey when not. */
+  private reconcileFolk() {
+    const people = this.town.people;
+    const want = new Set<string>();
+    if (people && !this.town.editing) {
+      const mood = people.mood;
+      const count = folkCount(people.population, mood);
+      const sad = mood === 'unhappy' || mood === 'angry';
+      for (let i = 0; i < count; i++) {
+        const key = `folk:${i}`;
+        want.add(key);
+        const home = folkSpot(i, rnd(i + 3));
+        const kind = i % 3 === 0 ? 'meat' : i % 3 === 1 ? 'gold' : 'plain';
+        const spec = unitSpec(this.faction, 'pawn', sad ? 'plain' : kind);
+        const a = this.ensure(key, spec, home, {
+          from: [FOLK_GATE, [CASTLE_DOOR[0], PLAZA.bottom + 0.3], home],
+          speed: folkSpeed(mood),
+          next: () => {
+            const to = folkSpot(i + Math.floor(Math.random() * 40), Math.random());
+            return { to, pause: (sad ? 3500 : 900) + Math.random() * (sad ? 5000 : 2600) };
+          },
+        });
+        a.spec = spec;
+        a.speed = folkSpeed(mood);
+        a.sprite.setTint(sad ? 0xb4bdd0 : 0xffffff);
+      }
+    }
+    // people who are no longer wanted walk out of the gate with a bundle and disappear
+    for (const [key, a] of this.actors) {
+      if (!key.startsWith('folk:') || want.has(key) || a.leaving) continue;
+      if (this.reduced || this.town.editing) {
+        a.sprite.destroy();
+        this.actors.delete(key);
+      } else {
+        a.leaving = true;
+        delete a.next;
+        a.sprite.setTint(0xe0c9a0);
+        const leaveSpec = unitSpec(this.faction, 'pawn', 'meat');
+        a.spec = leaveSpec;
+        a.speed = 52;
+        this.walk(
+          a,
+          routeVia(this.cellOf(a.sprite), FOLK_GATE, [CASTLE_DOOR[0], PLAZA.bottom + 0.3]),
+          leaveSpec.run,
+        );
+      }
+    }
+    this.reconcileBubbles(want);
+    this.festivalBunting();
+  }
+
+  /** A speech bubble with a face over some of the villagers: heart, smile, frown, anger. */
+  private reconcileBubbles(want: ReadonlySet<string>) {
+    const mood = this.town.people?.mood ?? null;
+    if (this.bubbleMood !== mood) {
+      for (const b of this.bubbles.values()) b.destroy();
+      this.bubbles.clear();
+      this.bubbleMood = mood;
+    }
+    for (const [key, b] of this.bubbles) {
+      if (!want.has(key)) {
+        b.destroy();
+        this.bubbles.delete(key);
+      }
+    }
+    if (!mood) return;
+    const every = mood === 'thrilled' || mood === 'angry' ? 2 : 3;
+    for (const key of want) {
+      const i = Number(key.slice(5));
+      if (i % every !== 0 || this.bubbles.has(key) || !this.actors.has(key)) continue;
+      const bubble = this.add.container(0, 0).setDepth(TOP - 40);
+      bubble.add(faceBubble(this, mood, i));
+      bubble.setScale(Math.min(2, 0.9 / this.zoom));
+      this.bubbles.set(key, bubble);
+    }
+  }
+
+  /** Flags strung across the square while a festival lasts. */
+  private festivalBunting() {
+    if (!this.town.people?.festival || this.town.editing) return;
+    const g = this.add.graphics().setDepth(depthOf(at(0, PLAZA.top - 0.1)[1]) - 2);
+    const [x1, y1] = at(PLAZA.left, PLAZA.top - 0.05);
+    const [x2] = at(PLAZA.right, 0);
+    const colors = [0xd81b1b, 0xf2c14e, 0x2e86de, 0x3fae49];
+    g.lineStyle(3, 0x4a3a28, 1).beginPath().moveTo(x1, y1);
+    const n = 14;
+    for (let i = 1; i <= n; i++) g.lineTo(x1 + ((x2 - x1) * i) / n, y1 + Math.sin((i / n) * Math.PI) * 14);
+    g.strokePath();
+    for (let i = 0; i < n; i++) {
+      const x = x1 + ((x2 - x1) * (i + 0.5)) / n;
+      const y = y1 + Math.sin(((i + 0.5) / n) * Math.PI) * 14;
+      g.fillStyle(colors[i % colors.length] ?? 0xd81b1b, 1).fillTriangle(x - 7, y, x + 7, y, x, y + 16);
+    }
+    this.objs.push(g);
+  }
+
   private reconcileSoldiers() {
     const want = new Set<string>();
     const types = Object.entries(this.town.stationed).filter(([id, n]) => isUnitId(id) && n > 0);
@@ -1039,6 +1198,7 @@ class TownScene extends AtlasScene {
     if (!this.ready) return;
     this.drawHighlight();
     this.rebuildRing();
+    this.zoomed();
     const plot = selected && plotAt(this.town.plots, selected.col, selected.row);
     if (plot && !this.town.editing) {
       const [x, y] = at(plot.col + plot.size / 2, plot.row + plot.size / 2);
@@ -1163,6 +1323,7 @@ class TownScene extends AtlasScene {
       );
     }
     if (plot.type === 'castle') {
+      items.push({ icon: iconKey(ICON.gold), color: 'blue', on: true, run: a.onPeople });
       items.push({ icon: iconKey(ICON.shield), color: 'blue', on: true, run: a.onGarrison });
       items.push({ icon: iconKey(ICON.sword), color: 'red', on: true, run: a.onDesign });
     }
@@ -1300,8 +1461,44 @@ class TownScene extends AtlasScene {
       this.onTapCell(hit.plot.col, hit.plot.row);
       return;
     }
+    const px = x / CELL - PAD;
+    const py = y / CELL - PAD;
+    if (px >= PLAZA.left && px <= PLAZA.right && py >= PLAZA.top && py <= PLAZA.bottom + 0.4) {
+      this.actions().onPeople();
+      return;
+    }
     if (cell) this.onTapCell(cell.col, cell.row);
     else this.onClear();
+  }
+
+  // ---- labels: few by default, more when zoomed in or tapped (so nothing collides at 390 px)
+  private isSelected(plot: CapitalPlot): boolean {
+    const sel = this.selected && plotAt(this.town.plots, this.selected.col, this.selected.row);
+    return sel === plot || (!!sel && sel.type === plot.type);
+  }
+  private labelsOpen(): boolean {
+    return !!this.town.placing || this.zoom >= LABEL_ZOOM;
+  }
+  private nameShown(plot: CapitalPlot): boolean {
+    return !this.isSelected(plot) && this.zoom >= NAME_ZOOM;
+  }
+  private tagShown(plot: CapitalPlot): boolean {
+    return this.isSelected(plot) || this.zoom >= LABEL_ZOOM;
+  }
+
+  /** A small red shield with a dot: this building stands outside the walls. */
+  private outsideMark(
+    x: number,
+    y: number,
+    keep: (o: Phaser.GameObjects.GameObject) => Phaser.GameObjects.GameObject,
+  ) {
+    const g = this.add.graphics().setDepth(TOP - 25);
+    g.fillStyle(0x1d2733, 0.85).fillCircle(x, y, 13);
+    g.fillStyle(0xd81b1b, 1).fillCircle(x, y, 10);
+    g.fillStyle(0xffffff, 1)
+      .fillRect(x - 1.5, y - 6, 3, 7)
+      .fillCircle(x, y + 5, 1.8);
+    keep(g);
   }
 
   refresh(data: TownData) {
@@ -1338,11 +1535,17 @@ class TownScene extends AtlasScene {
 
   protected override zoomed() {
     const selected = this.selected && plotAt(this.town.plots, this.selected.col, this.selected.row);
+    void selected;
     for (const { text, plot } of this.labels) {
       text.setScale(Math.min(2, 0.9 / this.zoom));
-      text.setVisible(plot === selected || this.zoom >= 0.4);
+      text.setVisible(this.nameShown(plot));
     }
-    for (const t of this.siteLabels) t.setScale(Math.min(2, 0.9 / this.zoom));
+    for (const { text, plot } of this.tagLabels) {
+      text.setScale(Math.min(2, 0.9 / this.zoom));
+      text.setVisible(this.tagShown(plot));
+    }
+    for (const t of this.siteLabels) t.setScale(Math.min(2, 0.9 / this.zoom)).setVisible(this.labelsOpen());
+    for (const b of this.bubbles.values()) b.setScale(Math.min(2, 0.9 / this.zoom));
     if (this.ringLayer) {
       this.ringLayer.setScale(1 / this.zoom);
       if (Math.abs(this.zoom / this.ringZoom - 1) > 0.18) this.rebuildRing();
@@ -1355,7 +1558,21 @@ class TownScene extends AtlasScene {
     this.lastTime = time;
     const now = this.now + Math.max(0, performance.now() - this.timeAt);
     for (const { bar, start, end } of this.progress) bar.setScale(constructionProgress(start, end, now), 1);
+    for (const [key, b] of this.bubbles) {
+      const a = this.actors.get(key);
+      if (!a) continue;
+      b.setPosition(a.sprite.x + 4, a.sprite.y - 66);
+      b.setVisible(a.sprite.visible);
+    }
     if (this.reduced) return;
+    if (this.town.people?.festival && !this.town.editing && time > this.nextConfetti) {
+      this.nextConfetti = time + 700;
+      const [fx, fy] = folkSpot(Math.floor(Math.random() * 20), Math.random());
+      const [x, y] = at(fx, fy);
+      const palette = [0xd81b1b, 0xf2c14e, 0x2e86de, 0x3fae49];
+      if (this.inView(x, y, 60))
+        this.sparks(x, y - 30, TOP - 60, palette[Math.floor(Math.random() * 4)] ?? 0xf2c14e);
+    }
     this.updateActors(dt);
     const t = time / 1000;
     this.bobbers.forEach((b, i) => b.setY(b.y + Math.sin(t * 3 + i) * 0.18));

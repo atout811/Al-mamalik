@@ -1,4 +1,4 @@
-import { MS_PER_HOUR, unitTotal, type PoliticsView } from '@mamalik/shared';
+import { MS_PER_HOUR, unitTotal, type PoliticsView, type RationLevel, type TaxLevel } from '@mamalik/shared';
 import type { KingdomView } from '../../../server/src/services/kingdoms.ts';
 import type { MapView } from '../../../server/src/services/map.ts';
 import { client } from './http.ts';
@@ -20,6 +20,10 @@ export interface Persona {
   /** Raiders ignore offers of peace so there are fights between players. */
   acceptsPacts: boolean;
   fortifies: boolean;
+  /** Popularity: the taxes and rations this player keeps, and whether they throw festivals when people sulk. */
+  tax: TaxLevel;
+  ration: RationLevel;
+  festivals: boolean;
 }
 
 export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
@@ -40,6 +44,9 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: false,
     acceptsPacts: true,
     fortifies: false,
+    tax: 'low',
+    ration: 'normal',
+    festivals: false,
   },
   raider: {
     id: 'raider',
@@ -58,6 +65,9 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: false,
     acceptsPacts: false,
     fortifies: false,
+    tax: 'high',
+    ration: 'normal',
+    festivals: false,
   },
   turtle: {
     id: 'turtle',
@@ -76,6 +86,9 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: true,
     acceptsPacts: true,
     fortifies: true,
+    tax: 'normal',
+    ration: 'double',
+    festivals: true,
   },
   'twice-a-day': {
     id: 'twice-a-day',
@@ -93,6 +106,9 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: false,
     acceptsPacts: true,
     fortifies: false,
+    tax: 'normal',
+    ration: 'normal',
+    festivals: true,
   },
 };
 
@@ -159,6 +175,7 @@ export class ScriptedBot {
 
     await this.answerPacts(now, base, k);
     await this.build(now, base, k);
+    await this.people(now, base, k);
     await this.train(now, base, k);
     if (this.persona.fortifies) await this.fortify(now, base);
     if (this.persona.attacks !== 'none') await this.attack(now, base, k, map);
@@ -225,6 +242,19 @@ export class ScriptedBot {
       );
       if (ok) free -= 1;
     }
+  }
+
+  /** Keeps taxes and rations where the persona wants them and holds a festival when people are unhappy. */
+  private async people(now: number, base: string, k: KingdomView) {
+    const p = this.persona;
+    if (k.people.tax !== p.tax || k.people.ration !== p.ration || k.people.effectiveTax !== p.tax)
+      await this.attempt(now, `set taxes ${p.tax}, rations ${p.ration}`, () =>
+        this.api(`${base}/popularity`, 'PUT', { tax: p.tax, ration: p.ration }),
+      );
+    if (p.festivals && !k.people.festival && k.people.popularity < 45)
+      await this.attempt(now, 'held a festival', () =>
+        this.api(`${base}/festivals`, 'POST', { kind: 'feast' }),
+      );
   }
 
   private async train(now: number, base: string, k: KingdomView) {

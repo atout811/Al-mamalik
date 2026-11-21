@@ -926,3 +926,10 @@ the x1.5 bounty, and anything to spend iron and stone on. Every number below is 
 - **Playtests:** much faster rounds (about 15–20 real minutes a season) that bring back screenshots and
   battle videos.
 - Plan: `docs/m5-plan.md`.
+
+## 2026-11-21 — M5 step 4: popularity
+
+- **Soldiers come out of the people.** `population` now counts everyone, soldiers included. Recruits are allowed while `people − soldiers − 20 workers` is above zero; houses raise the cap that people grow into when popularity is high. (Before, the cap was shared with a fixed 40 people.)
+- **Lazy popularity.** Popularity and population are stored with a timestamp and replayed in 15-minute clock-aligned steps, so any split of the elapsed time gives the same answer. The worker only wakes (`popularity_watch`) at a festival end, a grace end, a forgotten defeat, or every 3 h while people are still moving.
+- **Rule 3.** Harsh taxes (`high`, `harsh`) and short rations (`none`, `half`) fall back to normal 12 h after they were last set; people never fall below 40 or below the soldiers.
+- **Open numbers.** All first-pass values are in `packages/shared/src/config/popularity.ts`; tune after the next playtest.

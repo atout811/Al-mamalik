@@ -655,7 +655,7 @@ describe('round 3 capital defence and vassal recovery', () => {
       [bId, b.capitalRegionId],
     );
     await db.query(
-      'update kingdoms set population_cap = 120, wood_amount = 900, food_amount = 900 where id = $1',
+      'update kingdoms set population_cap = 200, population = 150, wood_amount = 900, food_amount = 900 where id = $1',
       [bId],
     );
     const count = VASSALAGE.capitalFoodReserveTroops;

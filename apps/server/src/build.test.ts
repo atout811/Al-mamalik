@@ -6,6 +6,8 @@ import {
   buildSeconds,
   currentAmount,
   CAPITAL_BASE_RATE_PER_HOUR,
+  FOOD_PER_PERSON_PER_HOUR,
+  STARTING_POPULATION,
   checkPlacement,
   defaultSpot,
   generateDeposits,
@@ -125,7 +127,7 @@ describe('building', () => {
       row: null,
       outsideWalls: false,
     });
-    expect(done.resources['food']?.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + 50);
+    expect(done.resources['food']?.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + 50 - EATEN);
   });
 
   it('settles production up to the completion time, even when processed much later', async () => {
@@ -140,7 +142,7 @@ describe('building', () => {
     expect(state?.updatedAt).toBe(STARTS + seconds * SECOND);
     // 'amount' is food at completion: paid-for stock plus base production only.
     expect(state?.amount).toBeCloseTo(
-      foodAfterPaying + (CAPITAL_BASE_RATE_PER_HOUR.food * seconds) / 3600,
+      foodAfterPaying + ((CAPITAL_BASE_RATE_PER_HOUR.food - EATEN) * seconds) / 3600,
       3,
     );
   });
@@ -380,3 +382,6 @@ describe('capital deposits and placement', () => {
     expect((await get()).queue[0]).toMatchObject({ type: 'quarry', col: expected.col, row: expected.row });
   });
 });
+
+/** The starting people eat and pay tax from the first hour. */
+const EATEN = STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR;
