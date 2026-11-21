@@ -52,6 +52,7 @@ import {
   tierFor,
   type ZoomTier,
 } from './mapTheme.ts';
+import { SitesLayer } from './sitesLayer.ts';
 import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
 import { isRareRegion, type ResourceId } from '@mamalik/shared';
 import { RegionPins } from './RegionPins.ts';
@@ -82,6 +83,8 @@ export interface MapOps {
   route: (from: string, to: string) => RoutePreview | null;
   onDrag: (drag: { from: string; to: string | null; preview: RoutePreview | null } | null) => void;
   onDrop: (from: string, to: string) => void;
+  /** A world resource site was tapped (M5 step 5). */
+  onSite?: (regionId: string, siteKey: string) => void;
 }
 
 /** Multiply two 0xRRGGBB tints. */
@@ -170,6 +173,7 @@ class MapScene extends AtlasScene {
   private statusPins = new Map<string, PinKind[]>();
   private reportPins: ReportPin[] = [];
   private spotObjects: Phaser.GameObjects.Graphics[] = [];
+  private sites: SitesLayer | null = null;
   /** Called once, on the first frame after the ground is baked and the camera is on the capital. */
   onDrawn: (() => void) | null = null;
 
@@ -192,7 +196,7 @@ class MapScene extends AtlasScene {
     loadTsAssets(this, {
       groups: ['buildings', 'units', 'terrain', 'fx'],
       factions,
-      units: ['warrior'],
+      units: ['warrior', 'pawn'],
       tilesets: [1],
     });
   }
@@ -428,6 +432,11 @@ class MapScene extends AtlasScene {
   }
 
   protected tap(x: number, y: number) {
+    const site = this.sites?.hit(x, y);
+    if (site && this.ops().onSite) {
+      this.ops().onSite?.(site.regionId, site.key);
+      return;
+    }
     const index = this.geo.regionAt(x, y);
     this.onSelect(index === null ? null : (this.atlas.regions[index]?.id ?? null));
   }
@@ -697,7 +706,7 @@ class MapScene extends AtlasScene {
       const resource = d.isCapital
         ? null
         : producedResource({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false });
-      if (resource) {
+      if (resource && !(d.sites && d.sites.length > 0)) {
         const icon = PRODUCES[resource];
         this.put(list, icon.key, x + 30, y + 14, {
           scale: icon.scale,
@@ -812,6 +821,7 @@ class MapScene extends AtlasScene {
   }
 
   protected override zoomed() {
+    this.sites?.setZoom(this.zoom, tierFor(this.zoom));
     if (Math.abs(this.lastZoom - this.zoom) > 0.012) this.updateLabels();
   }
 
@@ -826,6 +836,7 @@ class MapScene extends AtlasScene {
     for (const t of this.garrisonText) t.setVisible(tier !== 'kingdom');
     for (const { text, size } of this.liveText) text.setScale(size / (18 * this.zoom));
     this.regionPins?.setZoom(this.zoom);
+    this.sites?.setZoom(this.zoom, tier);
     for (const label of this.labels) {
       const selected = label.id === this.selected;
       const size =
@@ -980,7 +991,37 @@ class MapScene extends AtlasScene {
           this.warnings.push(text(x + 30, y - 40, '⚠', 20, TOP + 8, 0xff6a4a));
       }
     });
+    this.drawSites();
     this.updateLabels();
+  }
+
+  /** World resource sites (M5 step 5): one layer, rebuilt with the live layer. */
+  private drawSites() {
+    this.sites ??= new SitesLayer(this, () => this.reduced);
+    const mine = this.atlas.myKingdomId;
+    const regions = this.atlas.regions.flatMap((region, i) => {
+      const d = region.detail;
+      const centre = this.geo.centres[i];
+      const cell = this.geo.cells[i];
+      if (!d?.sites?.length || !centre || region.fog.kind !== 'visible') return [];
+      const spread = cell?.length
+        ? cell.reduce((sum, [x, y]) => sum + Math.hypot(x - centre[0], y - centre[1]), 0) / cell.length
+        : 70;
+      return [
+        {
+          id: region.id,
+          x: centre[0],
+          y: centre[1],
+          r: Math.max(34, Math.min(80, spread * 0.8)),
+          sites: d.sites,
+          ownerId: d.ownerKingdomId,
+          mine: d.ownerKingdomId === mine,
+          faction: d.ownerKingdomId ? (this.factions.get(d.ownerKingdomId) ?? 'blue') : ('black' as Faction),
+        },
+      ];
+    });
+    this.sites.rebuild(regions, this.readNow());
+    this.sites.setZoom(this.zoom, this.tier);
   }
 
   protected override holdBegin(x: number, y: number) {
@@ -1111,6 +1152,7 @@ class MapScene extends AtlasScene {
       this.time.delayedCall(700, () => this.onDrawn?.());
     }
     if (this.ready) this.showMoment(time);
+    this.sites?.animate(time);
     const beat = this.reduced ? 0 : time;
     for (const cloud of this.clouds)
       cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);

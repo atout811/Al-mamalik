@@ -14,6 +14,7 @@ import {
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   RegionFieldCommand,
+  SiteCommand,
   STORAGE_HOURS,
   TrainCommand,
   TradeOfferCommand,
@@ -44,6 +45,7 @@ import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { holdFestival, setPopularity } from './services/popularity.ts';
+import { staffSite } from './services/sites.ts';
 import { claimQuest } from './services/guidance.ts';
 import { getSeasonMap } from './services/map.ts';
 import { previewMarch, scoutRegion, sendBorderScout } from './services/scout.ts';
@@ -358,6 +360,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
+  app.put('/kingdoms/:kingdomId/sites', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = SiteCommand.parse(req.body);
+    await staffSite(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
+  });
+
   app.post('/kingdoms/:kingdomId/quest-claims', async (req) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
@@ -446,6 +456,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       plan: body.plan,
       drops: body.drops,
       mode: body.mode,
+      raidSite: body.raidSite,
       now: now(),
     });
   });
@@ -489,6 +500,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       units: body.units,
       mode: body.mode,
       breakPactId: body.breakPactId,
+      raidSite: body.raidSite,
       plan: body.plan,
       drops: body.drops,
       now: now(),

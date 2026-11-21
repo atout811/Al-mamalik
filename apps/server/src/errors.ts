@@ -36,6 +36,13 @@ const hints: Record<RefusalDetails['code'], string> = {
   not_enough_population:
     'Soldiers come out of your people, and some must stay to work. Raise popularity so more people come (taxes, rations, festivals), build houses, or dismiss troops you do not need.',
   festival_active: 'Wait for the festival in progress to end.',
+  site_not_found: 'That site is not on this region.',
+  site_not_yours: 'You can only staff sites in regions you own.',
+  raid_not_foreign: 'Raid a site in a region owned by another kingdom (not a capital).',
+  raid_no_site: 'Pick a site that exists in the target region.',
+  raid_site_idle: 'That site is already idle after a raid.',
+  raid_site_empty: 'Nobody works that site, so there is nothing to raid.',
+  site_crew_too_big: 'The crew is bigger than the site can use.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
   no_army:
     'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',

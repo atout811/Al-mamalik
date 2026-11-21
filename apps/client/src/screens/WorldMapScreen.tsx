@@ -1,6 +1,6 @@
 import { DEMO } from '../demo.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { unitTotal, type BuildingId } from '@mamalik/shared';
+import { SITE_DEFS, unitTotal, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
 import { errorMessage, formatDuration } from '../format.ts';
 import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
@@ -31,6 +31,7 @@ import { play } from '../ui/sound.ts';
 /** Something the shell asks the map to do (a return-card row, a quest step). `n` makes each ask new. */
 export type MapAsk = { kind: 'focus'; regionId: string } | { kind: 'moves' };
 export type MapCommand = MapAsk & { n: number };
+import { SiteSheet } from './SiteSheet.tsx';
 
 interface MapData {
   map: MapView;
@@ -68,7 +69,9 @@ export function WorldMapScreen({
   const [drag, setDrag] = useState<{ from: string; to: string | null; preview: RoutePreview | null } | null>(
     null,
   );
-  const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
+  const [march, setMarch] = useState<{ from: string | null; to: string | null; raid?: string } | null>(null);
+  const [siteSel, setSiteSel] = useState<{ regionId: string; key: string } | null>(null);
+  const [mapNonce, setMapNonce] = useState(0);
   const [dockSheet, setDockSheet] = useState<'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' | null>(
     null,
   );
@@ -149,7 +152,7 @@ export function WorldMapScreen({
     return () => {
       active = false;
     };
-  }, [seasonId, changeKey]);
+  }, [seasonId, changeKey, mapNonce]);
 
   const map = data?.map;
   useEffect(() => {
@@ -214,6 +217,10 @@ export function WorldMapScreen({
           playtestToken ? clock.current() : Date.now(),
         ),
       onDrag: setDrag,
+      onSite: (regionId, key) => {
+        setSelectedId(null);
+        setSiteSel({ regionId, key });
+      },
       onDrop: (from, to) => {
         setDrag(null);
         setSelectedId(to);
@@ -382,9 +389,34 @@ export function WorldMapScreen({
             />
           ) : null;
         })()}
+      {siteSel &&
+        !march &&
+        (() => {
+          const region = map.regions.find((r) => r.id === siteSel.regionId);
+          const site = region?.sites?.find((x) => x.key === siteSel.key);
+          if (!region || !site) return null;
+          return (
+            <SiteSheet
+              key={`${region.id}:${site.key}`}
+              state={state}
+              map={map}
+              region={region}
+              site={site}
+              onChanged={() => setMapNonce((n) => n + 1)}
+              onRaid={(regionId, siteKey) => {
+                setSiteSel(null);
+                setSelectedId(regionId);
+                setMarch({ from: null, to: regionId, raid: siteKey });
+              }}
+              onClose={() => setSiteSel(null)}
+            />
+          );
+        })()}
+
       {march && (
         <MarchSheet
-          key={`${march.from}-${march.to}`}
+          key={`${march.from}-${march.to}-${march.raid ?? ''}`}
+          raid={march.raid ?? null}
           state={state}
           map={map}
           from={march.from}
@@ -393,7 +425,7 @@ export function WorldMapScreen({
         />
       )}
 
-      {!selected && !dockSheet && !march && kingdom && !visualDemo && (
+      {!selected && !dockSheet && !march && !siteSel && kingdom && !visualDemo && (
         <PanelCanvas
           mode="float"
           className="map-dock-host"
@@ -539,6 +571,15 @@ export function WorldMapScreen({
             onOpenPolitics(rivalId);
           }}
           onOpenField={() => setFieldId(selected.id)}
+          extraMore={(map.regions.find((r) => r.id === selected.id)?.sites ?? []).map((site) => ({
+            id: `site:${site.key}`,
+            label: SITE_DEFS[site.kind].nameAr,
+            sub: `${site.workers} عامل`,
+            onTap: () => {
+              setSelectedId(null);
+              setSiteSel({ regionId: selected.id, key: site.key });
+            },
+          }))}
           onClose={() => {
             setSelectedId(null);
             setGuidedType(undefined);

@@ -96,6 +96,12 @@ const commands = {
     'Set food rations: food against popularity. People eat ' +
     FOOD_PER_PERSON_PER_HOUR +
     ' food per hour at normal.',
+  'sites [--all]':
+    "World resource sites in your regions: crew, tools, output per hour. --all also lists rivals' staffed sites (raid targets). A staffed site works while you are away; crews come out of your people.",
+  'staff <region> <siteKey> <workers> [--tools]':
+    'Set the crew of one site (0 sends everyone home). --tools buys its tools once (x1.5 output; the first site you equip is half price).',
+  'raid <army> <region> <siteKey> [--preview|--yes]':
+    'March to raid one site of a rival region: fights the garrison like a normal attack; on a win you carry off a few hours of its output and the site stands idle, but the region stays theirs.',
   'festival <feast|games>': 'Hold a festival (pays resources, boosts popularity for a while; one at a time)',
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
   'cancel <queueId>': 'Cancel a build or training order and refund it',
@@ -150,6 +156,15 @@ const quantities = (items: object) =>
 const cargo = (item: Cargo) => `${item.amount} ${item.resource}`;
 
 interface MarchPreview {
+  raid?: {
+    kind: string;
+    siteKey: string;
+    resource: string;
+    workers: number;
+    stolen: number;
+    idleHours: number;
+    blocked: string | null;
+  };
   estimate: BattleEstimate;
   targetRegionId: string;
   target: {
@@ -197,6 +212,14 @@ function intelLine(source: BattleEstimate['source'], seenAt: number | undefined,
 
 function showMarchPreview(result: MarchPreview) {
   const { estimate, target, upkeep, leftBehind } = result;
+  if (result.raid) {
+    const r = result.raid;
+    console.log(
+      r.blocked
+        ? `RAID not possible: ${r.blocked}`
+        : `RAID on ${r.kind} ${r.siteKey} (${r.workers} workers): a win carries off up to ${Math.round(r.stolen)} ${r.resource} and idles the site ${r.idleHours}h. The region stays with its owner.`,
+    );
+  }
   console.log(
     `Target: ${target.name} [${id(target.regionId)}]${target.isCapital ? ' (a capital)' : ''} | held by: ${ownerText(target.owner)}${target.occupiedByName ? ` | occupied by ${target.occupiedByName}; defeating this garrison frees the capital` : ''}`,
   );
@@ -482,7 +505,7 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
 async function main() {
   const [name, command = 'help', ...rawArgs] = process.argv.slice(2);
   const preview = rawArgs.includes('--preview');
-  const betray = command === 'march' && rawArgs.includes('--betray');
+  const betray = (command === 'march' || command === 'raid') && rawArgs.includes('--betray');
   const confirm = rawArgs.includes('--yes');
   // Flags with a value (--leave, --drop) are pulled out of the positional arguments.
   const flagValues: Record<string, string[]> = { '--leave': [], '--drop': [] };
@@ -494,7 +517,7 @@ async function main() {
       if (!value || value.startsWith('--')) throw new Error(`${a} needs a value. Run help for syntax.`);
       flagValues[a]?.push(value);
       i++;
-    } else if (!['--preview', '--betray', '--yes', '--send'].includes(a)) args.push(a);
+    } else if (!['--preview', '--betray', '--yes', '--send', '--tools', '--all'].includes(a)) args.push(a);
   }
   if (!name || name === 'help' || name === '--help' || command === 'help') return help();
   if (!Object.keys(commands).some((syntax) => syntax.split(' ')[0] === command))
@@ -879,7 +902,9 @@ async function main() {
         `${count} ${unit} ordered${order ? ` | ${id(order.id)} ${eta(order.completesAt, serverNow)} Cairo` : ''}`,
       );
     }
+    case 'raid':
     case 'march': {
+      const raiding = command === 'raid';
       const armyId = resolveId(
         arg(0, 'army'),
         k.armies.map((a) => a.id),
@@ -887,7 +912,10 @@ async function main() {
       const army = k.armies.find((a) => a.id === armyId && a.status === 'stationed');
       if (!army?.regionId) throw new Error('no_army: choose a stationed army');
       const targetRegionId = await mapRegion(arg(1, 'region'));
-      let sent: Record<string, number> = args[4] ? (json(4, 'units') as Record<string, number>) : army.units;
+      const unitsAt = raiding ? 3 : 4;
+      let sent: Record<string, number> = args[unitsAt]
+        ? (json(unitsAt, 'units') as Record<string, number>)
+        : army.units;
       // --leave keeps those troops where they stand; the rest of the chosen units march.
       for (const text of flagValues['--leave'] ?? []) {
         const leave = parseUnitList(text);
@@ -909,8 +937,9 @@ async function main() {
       const order = {
         fromRegionId: army.regionId,
         targetRegionId,
-        mode: args[2],
-        plan: args[3] ? json(3, 'attack plan') : undefined,
+        mode: raiding ? undefined : args[2],
+        plan: !raiding && args[3] ? json(3, 'attack plan') : undefined,
+        ...(raiding ? { raidSite: arg(2, 'site key') } : {}),
         units: sent,
         ...(drops.length ? { drops } : {}),
       };
@@ -1009,6 +1038,37 @@ async function main() {
         'POST',
       );
       return console.log('Assault resolved. Run reports.');
+    case 'sites': {
+      const map = await getMap();
+      const mine = new Set(k.regions.map((r) => r.id));
+      const all = rawArgs.includes('--all');
+      for (const r of map.regions) {
+        const own = mine.has(r.id);
+        if (!own && !(all && r.ownerKingdomId)) continue;
+        for (const s of r.sites) {
+          if (!own && s.workers <= 0) continue;
+          const idle = s.idleUntil ? ` | IDLE until ${date(s.idleUntil)} Cairo` : '';
+          console.log(
+            `${id(r.id)} ${r.name}${own ? '' : ` (${r.ownerName})`} | ${s.key} | crew ${s.workers}${s.tools ? ' + tools' : ''} | ${s.ratePerHour}/h${idle}`,
+          );
+        }
+      }
+      return console.log(
+        `Spare people for crews: ${k.people.recruitHeadroom}. Set a crew with: staff <region> <siteKey> <workers> [--tools]`,
+      );
+    }
+    case 'staff': {
+      const regionId = await mapRegion(arg(0, 'region'));
+      const workers = Number(arg(2, 'workers'));
+      if (!Number.isInteger(workers) || workers < 0) throw new Error('workers must be 0 or a whole number');
+      const { kingdom } = await act('/sites', 'PUT', {
+        regionId,
+        siteKey: arg(1, 'siteKey'),
+        workers,
+        ...(rawArgs.includes('--tools') ? { tools: true } : {}),
+      });
+      return console.log(`Crew set. Spare people for crews: ${kingdom.people.recruitHeadroom}.`);
+    }
     case 'people':
       return console.log(peopleLine(k));
     case 'tax':

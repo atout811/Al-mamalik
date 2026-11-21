@@ -9,6 +9,7 @@ import {
   previewAttack,
   rangeText,
   RESOURCES,
+  SITE_DEFS,
   type BattleEstimate,
   type UnitId,
   unitTotal,
@@ -115,12 +116,15 @@ export function MarchSheet({
   map,
   from,
   to,
+  raid = null,
   onClose,
 }: {
   state: KingdomState;
   map: MapView;
   from: string | null;
   to: string | null;
+  /** Start with this site of the target picked as a raid goal (M5 step 5). */
+  raid?: string | null;
   onClose: () => void;
 }) {
   const { kingdom, busy, now, run } = state;
@@ -146,6 +150,11 @@ export function MarchSheet({
   const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== map.myKingdomId;
   const enemyCapital = !!enemy && !!targetRegion?.isCapital;
   const kingdomId = kingdom?.id;
+  const [raidPick, setRaidPick] = useState<string | null>(raid);
+  const targetSites = targetRegion?.sites ?? [];
+  const raidable = !!enemy && !enemyCapital && !route?.blockedAt && targetSites.length > 0;
+  /** The site being raided, only while the target still has it and is somebody else's ordinary region. */
+  const raidSite = raidable && raidPick && targetSites.some((x) => x.key === raidPick) ? raidPick : null;
   const [planner, setPlanner] = useState<PlannerState>(initialPlanner);
   const [scout, setScout] = useState<ScoutSnapshot | null | undefined>(undefined);
   const [preview, setPreview] = useState<SiegeLog | null>(null);
@@ -224,7 +233,7 @@ export function MarchSheet({
     let active = true;
     const timer = setTimeout(() => {
       void api
-        .marchPreview(kingdomId, source, target, chosen, plan, drops)
+        .marchPreview(kingdomId, source, target, chosen, plan, drops, raidSite ?? undefined)
         .then((r) => {
           if (active) setInfo(r);
         })
@@ -236,7 +245,7 @@ export function MarchSheet({
       active = false;
       clearTimeout(timer);
     };
-  }, [kingdomId, source, target, chosen, plan, hasRoute, drops, scoutRevision]);
+  }, [kingdomId, source, target, chosen, plan, hasRoute, drops, scoutRevision, raidSite]);
   const bandits = !targetRegion?.ownerKingdomId && (targetRegion?.banditTroops ?? 0) > 0;
   const title = `${nameOf(source)} ← ${target ? nameOf(target) : 'اختار الوجهة'}`;
 
@@ -330,6 +339,35 @@ export function MarchSheet({
         })),
       );
     }
+    if (route && raidable)
+      blocks.push(
+        { k: 'heading', text: 'الهدف' },
+        {
+          k: 'chips',
+          items: [
+            { label: 'احتلال الإقليم', on: !raidSite, onTap: () => setRaidPick(null) },
+            ...targetSites.map((x) => {
+              const idle = x.idleUntil !== null && x.idleUntil > now;
+              return {
+                label: `غارة: ${SITE_DEFS[x.kind].nameAr}${idle ? ' (واقف)' : x.workers > 0 ? ` · ${x.workers}` : ' (فاضي)'}`,
+                on: raidSite === x.key,
+                disabled: idle || x.workers <= 0,
+                onTap: () => setRaidPick(x.key),
+              };
+            }),
+          ],
+        },
+      );
+    if (route && raidSite && info?.raid) {
+      const r = info.raid;
+      blocks.push({
+        k: 'text',
+        tone: r.blocked ? 'bad' : 'gold',
+        text: r.blocked
+          ? 'الموقع ده مينفعش يتنهب دلوقتي (فاضي أو واقف).'
+          : `غارة على ${SITE_DEFS[r.kind].nameAr}: لو الجيش غلب الحامية ياخد لحد ${Math.round(r.stolen)} ${resName(r.resource)} والموقع يقف ${r.idleHours} ساعات. الإقليم يفضل لصاحبه.`,
+      });
+    }
     if (route && estimate?.outlook !== 'friendly') {
       blocks.push({
         k: 'text',
@@ -386,7 +424,9 @@ export function MarchSheet({
       blocks.push({
         k: 'text',
         tone: 'bad',
-        text: `هتحارب ${targetRegion?.ownerName ?? 'صاحب الأرض'} عند الوصول، وهيجيله إنذار.`,
+        text: raidSite
+          ? `هتحارب حامية ${targetRegion?.ownerName ?? 'صاحب الأرض'} عند الوصول، وهيجيله إنذار.`
+          : `هتحارب ${targetRegion?.ownerName ?? 'صاحب الأرض'} عند الوصول، وهيجيله إنذار.`,
       });
     if (bandits) blocks.push({ k: 'text', tone: 'muted', text: 'قطاع طرق: هتحارب الحامية.' });
     if (route && dropStops.length > 0) {
@@ -438,12 +478,28 @@ export function MarchSheet({
       !!info && (info.upkeep.foodRunsOutAt !== null || info.upkeep.warnings.some((w) => w.newlyNegative));
     blocks.push({
       k: 'button',
-      label: breakPactId ? 'انقض العهد وابعت الجيش' : goesNegative ? 'ابعت برضه' : 'يلا',
+      label: breakPactId
+        ? 'انقض العهد وابعت الجيش'
+        : goesNegative
+          ? 'ابعت برضه'
+          : raidSite
+            ? 'ابعت الغارة'
+            : 'يلا',
       ...(breakPactId || goesNegative ? { color: 'red' as const } : {}),
       disabled: busy || !route || !estimate || unitTotal(chosen) === 0,
       onTap: () =>
         void run(
-          () => api.march(kingdom?.id ?? '', source, target, chosen, plan, breakPactId, drops),
+          () =>
+            api.march(
+              kingdom?.id ?? '',
+              source,
+              target,
+              chosen,
+              plan,
+              breakPactId,
+              drops,
+              raidSite ?? undefined,
+            ),
           false,
         ).then((sent) => {
           if (sent) onClose();

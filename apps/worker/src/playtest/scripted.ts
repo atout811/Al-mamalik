@@ -24,6 +24,9 @@ export interface Persona {
   tax: TaxLevel;
   ration: RationLevel;
   festivals: boolean;
+  /** World sites: how many to keep staffed (with tools when it can pay), and whether to raid rivals' sites. */
+  sites: number;
+  raids: boolean;
 }
 
 export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
@@ -47,6 +50,8 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     tax: 'low',
     ration: 'normal',
     festivals: false,
+    sites: 3,
+    raids: false,
   },
   raider: {
     id: 'raider',
@@ -68,6 +73,8 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     tax: 'high',
     ration: 'normal',
     festivals: false,
+    sites: 1,
+    raids: true,
   },
   turtle: {
     id: 'turtle',
@@ -89,6 +96,8 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     tax: 'normal',
     ration: 'double',
     festivals: true,
+    sites: 3,
+    raids: false,
   },
   'twice-a-day': {
     id: 'twice-a-day',
@@ -109,6 +118,8 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     tax: 'normal',
     ration: 'normal',
     festivals: true,
+    sites: 2,
+    raids: false,
   },
 };
 
@@ -176,8 +187,10 @@ export class ScriptedBot {
     await this.answerPacts(now, base, k);
     await this.build(now, base, k);
     await this.people(now, base, k);
+    await this.sites(now, base, k, map);
     await this.train(now, base, k);
     if (this.persona.fortifies) await this.fortify(now, base);
+    if (this.persona.raids) await this.raid(now, base, k, map);
     if (this.persona.attacks !== 'none') await this.attack(now, base, k, map);
     return this.next(now);
   }
@@ -255,6 +268,64 @@ export class ScriptedBot {
       await this.attempt(now, 'held a festival', () =>
         this.api(`${base}/festivals`, 'POST', { kind: 'feast' }),
       );
+  }
+
+  /** Keeps up to `persona.sites` world sites staffed in owned regions, buying tools when it can. */
+  private async sites(now: number, base: string, k: KingdomView, map: MapView) {
+    const owned = new Set(k.regions.map((r) => r.id));
+    const mine = map.regions
+      .filter((r) => owned.has(r.id) && !r.isCapital)
+      .flatMap((r) => r.sites.map((site) => ({ r, site })));
+    let staffed = mine.filter((m) => m.site.workers > 0).length;
+    for (const { r, site } of mine) {
+      if (staffed >= this.persona.sites) break;
+      if (site.workers > 0 || k.people.recruitHeadroom < 4) continue;
+      const crew = Math.min(8, Math.max(2, k.people.recruitHeadroom));
+      const ok =
+        (await this.attempt(now, `staffed ${site.kind} in ${r.name} with tools`, () =>
+          this.api(`${base}/sites`, 'PUT', { regionId: r.id, siteKey: site.key, workers: crew, tools: true }),
+        )) ??
+        (await this.attempt(now, `staffed ${site.kind} in ${r.name}`, () =>
+          this.api(`${base}/sites`, 'PUT', { regionId: r.id, siteKey: site.key, workers: crew }),
+        ));
+      if (ok) staffed++;
+    }
+  }
+
+  /** Raids a rival's staffed site next to its land with the standing army, if the preview says the fight is fair. */
+  private async raid(now: number, base: string, k: KingdomView, map: MapView) {
+    const army = k.armies.find((a) => a.status === 'stationed' && a.regionId && unitTotal(a.units) >= 12);
+    if (!army?.regionId) return;
+    const owned = new Set(k.regions.map((r) => r.id));
+    const near = new Set<string>();
+    for (const e of map.edges) {
+      if (owned.has(e.a)) near.add(e.b);
+      if (owned.has(e.b)) near.add(e.a);
+    }
+    for (const r of map.regions) {
+      if (!r.ownerKingdomId || owned.has(r.id) || r.isCapital || !near.has(r.id) || r.protectedUntil)
+        continue;
+      for (const site of r.sites) {
+        if (site.workers <= 0 || site.idleUntil) continue;
+        const order = {
+          fromRegionId: army.regionId,
+          targetRegionId: r.id,
+          units: army.units,
+          raidSite: site.key,
+        };
+        const preview = await this.api<{ estimate: { outlook: string }; breakPactId?: string }>(
+          `${base}/marches/preview`,
+          'POST',
+          order,
+        ).catch(() => undefined);
+        if (!preview || preview.breakPactId) continue;
+        if (preview.estimate.outlook !== 'favorable' && preview.estimate.outlook !== 'uncertain') continue;
+        const sent = await this.attempt(now, `raided the ${site.kind} site in ${r.name}`, () =>
+          this.api(`${base}/marches`, 'POST', order),
+        );
+        if (sent) return;
+      }
+    }
   }
 
   private async train(now: number, base: string, k: KingdomView) {

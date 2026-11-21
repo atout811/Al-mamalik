@@ -81,3 +81,17 @@ is untouched. The quick attack (`screens/quickAttack.ts`) calls `api.march` with
 - Quick-train buttons could not be shown enabled in the demo (no barracks there). The "same as last time" chip only appears
   after a first train.
 - Badge sizes follow the zoom (kept near 15 px); at the lowest zoom they overlap on crowded regions.
+
+## Resource sites after the merge (M5 step 5)
+
+Main was merged in, so the sites layer, the site sheet and the `raid` goal sit beside the new region sheet. The region
+sheet's "المزيد…" lists the region's sites (one row each, through `extraMore`); tapping one opens the site sheet.
+
+| Sites on the map (`?demo`, zoomed in) | Site sheet (tap a site)             |
+| ------------------------------------- | ----------------------------------- |
+| ![sites](ui-batch2/sites-map.png)     | ![sheet](ui-batch2/sites-sheet.png) |
+
+Limits of these shots: the demo kingdom has no idle people, so no crew could be staffed and no workers or "+N" show on
+my sites (only the empty rings). I could not reach a rival site in the headless driver (it zooms but cannot pan), so the
+raid preview was not captured. In the site sheet, the tools button label ("جيب الأدوات ×1.5 · 60 خشب + 10 حديد") is
+taller than its 96 px button and overflows; this is in `SiteSheet.tsx`, left as is.

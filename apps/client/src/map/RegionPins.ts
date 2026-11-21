@@ -43,7 +43,7 @@ export class RegionPins {
   }
 
   private scale(): number {
-    return Math.max(0.85, Math.min(2.4, SCREEN_RADIUS / (RADIUS * this.zoom)));
+    return Math.max(0.4, Math.min(2.4, SCREEN_RADIUS / (RADIUS * this.zoom)));
   }
 
   private clear(): void {

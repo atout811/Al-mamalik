@@ -44,6 +44,12 @@ export async function militaryPopulation(tx: Queryable, kingdomId: string): Prom
     [kingdomId],
   );
   let total = 0;
+  // People working world sites come out of the headcount too (M5 step 5).
+  const [crews] = await tx.query<{ total: string | number | null }>(
+    'select sum(workers) as total from site_staffing where kingdom_id = $1',
+    [kingdomId],
+  );
+  total += Number(crews?.total ?? 0);
   for (const a of armies) total += populationUsed(cleanUnits(a.units));
   for (const q of queued) {
     if (isUnitId(q.unit_type)) total += q.count * UNITS[q.unit_type].populationCost;

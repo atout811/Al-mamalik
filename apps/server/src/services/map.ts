@@ -1,5 +1,8 @@
 import {
   neutralGarrisonAt,
+  generateSites,
+  siteRatePerHour,
+  type SiteKind,
   LEADER_BOUNTY,
   type LateGameView,
   defenceEstimate,
@@ -16,6 +19,19 @@ import { seasonScores } from './scores.ts';
 import { lateGameView } from './lateGame.ts';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+
+export interface MapSite {
+  key: string;
+  kind: SiteKind;
+  dx: number;
+  dy: number;
+  workers: number;
+  tools: boolean;
+  /** Idle after a raid until this time. */
+  idleUntil: number | null;
+  /** Output per hour right now (0 when empty or idle). */
+  ratePerHour: number;
+}
 
 export interface MapRegion {
   id: string;
@@ -36,6 +52,8 @@ export interface MapRegion {
   banditTroops: number;
   banditRange: TroopRange;
   fortLevel: number;
+  /** World resource sites with their public staffing (M5 step 5). */
+  sites: MapSite[];
   /** Public estimate based on visible works and neutral bandits. Foreign troops and traps are private. */
   defence: number;
 }
@@ -108,6 +126,18 @@ export async function getSeasonMap(
     [seasonId],
   );
 
+  const staffing = await db.query<{
+    region_id: string;
+    site_key: string;
+    workers: number;
+    tools: boolean;
+    idle_until: Date | null;
+  }>(
+    `select s.region_id, s.site_key, s.workers, s.tools, s.idle_until
+     from site_staffing s join regions r on r.id = s.region_id where r.season_id = $1`,
+    [seasonId],
+  );
+
   const scores = await seasonScores(db, seasonId, now);
   const [season] = await db.query<{ starts_at: Date | string; ends_at: Date | string }>(
     'select starts_at, ends_at from seasons where id = $1',
@@ -165,6 +195,21 @@ export async function getSeasonMap(
         occupiedByName: r.occupied_by_name,
         protectedUntil: protection !== undefined && protection > now ? protection : null,
         hasIron: r.has_iron,
+        sites: generateSites(r.id, r.terrain, r.has_iron, r.is_capital).map((site) => {
+          const staff = staffing.find((x) => x.region_id === r.id && x.site_key === site.key);
+          const idleUntil = staff?.idle_until ? staff.idle_until.getTime() : null;
+          const crew = { workers: staff?.workers ?? 0, tools: staff?.tools ?? false, idleUntil };
+          return {
+            key: site.key,
+            kind: site.kind,
+            dx: Math.round(site.dx * 1000) / 1000,
+            dy: Math.round(site.dy * 1000) / 1000,
+            workers: crew.workers,
+            tools: crew.tools,
+            idleUntil: idleUntil !== null && idleUntil > now ? idleUntil : null,
+            ratePerHour: Math.round(siteRatePerHour(site.kind, crew, now) * 100) / 100,
+          };
+        }),
         fortLevel: r.fort_level,
         banditTroops,
         banditRange,
