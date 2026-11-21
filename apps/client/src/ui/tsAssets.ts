@@ -401,3 +401,34 @@ export const PIXEL_ART_CONFIG = { pixelArt: true, roundPixels: true, antialias: 
 export function allUnitAnimKeys(f: Faction): string[] {
   return TS_UNITS.flatMap((u) => Object.keys(UNIT_DEFS[u].anims).map((a) => unitTexture(f, u, a as never)));
 }
+
+// ---------------------------------------------------------------- sound effects
+
+/** CC0 Kenney sounds in `public/assets/sfx/<name>.ogg` (sources in docs/m4-assets.md). Key = `sfx:<name>`. */
+export const SFX = [
+  'tap',
+  'confirm',
+  'error',
+  'back',
+  'open',
+  'close',
+  'page',
+  'coin',
+  'buildStart',
+  'buildDone',
+  'step',
+  'draw',
+  'slash',
+  'hit',
+  'hitHeavy',
+  'win',
+  'lose',
+] as const;
+export type SfxName = (typeof SFX)[number];
+export const sfxKey = (n: SfxName): string => `sfx:${n}`;
+
+/** Queue every sound effect on the scene loader (about 160 KB). Call inside `preload()`. */
+export function loadSfx(scene: Phaser.Scene): void {
+  scene.load.setPath('/assets/sfx/');
+  for (const n of SFX) if (!scene.cache.audio.exists(sfxKey(n))) scene.load.audio(sfxKey(n), `${n}.ogg`);
+}

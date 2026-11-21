@@ -32,7 +32,9 @@ Loaded from Google Fonts at runtime (not stored in the repo). Both are under the
 
 ## Sounds
 
-UI sounds are synthesised in the browser with the Web Audio API. There are no sound files.
+The React shell plays UI sounds synthesised with the Web Audio API.
+
+Sound files in `sfx/`: Kenney interface-sounds, rpg-audio, impact-sounds and music-jingles, CC0 (https://kenney.nl). Pick list: `docs/m4-assets.md`.
 
 ## Third-party packs
 
