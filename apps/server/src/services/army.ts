@@ -45,6 +45,7 @@ import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
 import { fortRegions } from './regionField.ts';
+import { kingdomBonuses } from './lateGame.ts';
 import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -290,6 +291,7 @@ export async function startTraining(db: Db, input: TrainInput): Promise<void> {
       count: input.count,
       buildingLevel: building?.level ?? 0,
       populationHeadroom: headroom,
+      costFactor: (await kingdomBonuses(tx, kingdom.season_id, kingdom.id, input.now)).trainCostFactor,
     });
     if (!plan.ok)
       throw new ApiError(

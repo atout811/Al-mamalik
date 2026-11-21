@@ -102,6 +102,8 @@ export const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === i
 /** Points a region is worth at the season's end (the capital counts as part of its own 100). */
 export function regionPoints(region: Pick<MapRegion, 'terrain' | 'hasIron' | 'isCapital'>): number {
   if (region.isCapital) return POINTS.independentCapital;
+  // The Great Citadel pays by the hour, not as land.
+  if (region.terrain === 'great_citadel') return 0;
   return isRareRegion(region) ? POINTS.rareRegion : POINTS.ordinaryRegion;
 }
 

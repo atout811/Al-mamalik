@@ -13,7 +13,7 @@ describe('round-one command rules', () => {
   it('bounds bandits using the current reinforced garrison without publishing the mix', () => {
     const before = { spearman: 17, archer: 7 };
     const garrison = banditsAt(before, 0, 48 * HOUR);
-    expect(garrison).toEqual({ spearman: 21, archer: 7 });
+    expect(garrison).toEqual({ spearman: 19, archer: 7 });
     expect(troopRange(unitTotal(before), SCOUTING.banditRangeStep)).toEqual({ min: 20, max: 24 });
     const troops = troopRange(unitTotal(garrison), SCOUTING.banditRangeStep);
     expect(troops).toEqual({ min: 25, max: 29 });

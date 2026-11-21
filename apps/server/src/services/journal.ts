@@ -1,5 +1,7 @@
 import {
   cairoDayKey,
+  citadelPointsAt,
+  phaseAt,
   POINTS,
   STARTING_REGION_TERRAIN,
   scoreChanges,
@@ -44,9 +46,10 @@ export async function collectJournalData(
   const from = iso(at - JOURNAL_WINDOW_MS);
   const to = iso(at);
 
-  const [season] = await tx.query<{ starts_at: Date }>('select starts_at from seasons where id = $1', [
-    seasonId,
-  ]);
+  const [season] = await tx.query<{ starts_at: Date; ends_at: Date }>(
+    'select starts_at, ends_at from seasons where id = $1',
+    [seasonId],
+  );
   if (!season) throw new Error(`season ${seasonId} not found`);
   const dayNumber = Math.max(1, Math.floor((at - season.starts_at.getTime()) / DAY_MS) + 1);
 
@@ -183,6 +186,7 @@ export async function collectJournalData(
               ordinary: STARTING_REGION_TERRAIN.length * POINTS.ordinaryRegion,
               rare: 0,
               battles: 0,
+              citadel: 0,
             };
       return [entry.kingdomId, scoreChanges(entry.breakdown, baseline ?? start)];
     }),
@@ -192,11 +196,24 @@ export async function collectJournalData(
      order by happened_at, id`,
     [seasonId, from, to],
   );
+  const phase = phaseAt(season.starts_at.getTime(), season.ends_at.getTime(), at);
+  const [citadel] = await tx.query<{ owner_name: string | null }>(
+    `select k.name as owner_name from regions r left join kingdoms k on k.id = r.owner_kingdom_id
+     where r.season_id = $1 and r.terrain = 'great_citadel'`,
+    [seasonId],
+  );
   return {
     dayNumber,
     battles,
     kingdoms,
     ranking,
+    lateGame: {
+      phaseIndex: phase.index,
+      phaseNameAr: phase.nameAr,
+      citadelOpen: phase.citadelOpen,
+      citadelOwnerName: citadel?.owner_name ?? null,
+      citadelPointsPerHour: citadelPointsAt(season.starts_at.getTime(), season.ends_at.getTime(), at + 1),
+    },
     pointsChanges,
     politics: politics.map((line) => line.body),
     pactsEnding: pacts.map(({ aName, bName, endsAt, today }) => ({ aName, bName, endsAt, today })),

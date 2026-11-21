@@ -128,3 +128,35 @@ local playtest server with two bots.
 What was not checked: the Phaser screens were type-checked and their data paths were tested, but not looked
 at in a browser or on a phone (the Arabic text needs a real phone, as always). Round 3 of bot play has not
 been run against these fixes.
+
+## Round 2 fixes, pass 2 (B, G)
+
+Items B (late game) and G (catch-up). Reasoning and the proposals the GDD leaves open are in
+`docs/decisions.md` ("pass 2"); every number is in `packages/shared/src/config/lateGame.ts`. Migration:
+`supabase/migrations/20261121120000_late_game_catch_up.sql` (table `citadel_hours`, column
+`battles.vs_leader`, and the phase and citadel events for seasons already running).
+
+- **Great Citadel.** It is the map's centre castle. From day 8 an hourly event pays its holder 1 point (2 in the
+  last 3 days). Its garrison weakens 8% a day to 35% of 390 (137), so about 250 troops can take it from day 14.
+  Status, the map listing, the journal, the region card and the score help all say whether it is sealed, open
+  or held, and by whom.
+- **Phases.** Expansion (days 1-7), Contest (8-14, citadel opens), Endgame (15-21, double citadel points in the
+  last 3 days). A journal line and a push mark each change; status shows the phase and the hours to the next.
+- **Bandits level off.** +1 spearman a day for 3 days instead of +2 for 7. A middle-ring camp stays at about 44,
+  which a mixed 50-man army beats (tested with the sim).
+- **Catch-up.** The bottom group (3, or a third of a small season) builds 25% faster and trains 15% cheaper,
+  automatically, and every screen says so. The leader sees that a win against them counts x1.5 battle points;
+  attackers see it in the march preview and the region card.
+- **Surplus sink.** The blacksmith is buildable: +2% damage per level to all your troops, paid in wood, stone
+  and iron.
+
+Checked on the local playtest server with 3 bots, advancing the clock: day 1 shows "sealed, opens in 168h"; at
+day 2, after bot1 took a bandit region, bot1 was "LEADER" and bot2 "CATCH-UP" and a blacksmith took 3 min for
+the leader and 2 min for the bottom player; day 8 showed phase 2, the citadel "open, about 358 defenders", and
+the journal had the phase line; at day 19 the phase was 3, the citadel pointed at 2 points/h with 137
+defenders, and the middle-ring camps stood at 40-44 (they were 55-60 in round 2).
+
+What was not checked: no bot could take the citadel (it needs about 250 troops), so the hourly points are
+covered by the server tests (a held citadel pays 1/h, then 2/h, once per hour) and not seen live. The Phaser
+screens were type-checked, not looked at in a browser or on a phone. The leader bounty is tested at the score
+and database level, not through a live fight against the #1 player. Round 3 of bot play is still to be run.

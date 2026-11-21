@@ -15,6 +15,7 @@ import type {
   UnitCounts,
   TerrainId,
   ScoreRow,
+  LateGameView,
   ScoutSnapshot,
   RegionFieldOrders,
   Completion,
@@ -175,6 +176,7 @@ export interface KingdomView {
   vassalage: { overlordId: string; overlordName: string; since: number; rebellionAt: number | null } | null;
   furyUntil: number | null;
   protectedUntil: number | null;
+  bonuses?: { catchUp: boolean; leader: boolean; buildTimeFactor: number; trainCostFactor: number };
   vassals: { id: string; name: string }[];
   sieges: {
     id: string;
@@ -222,6 +224,7 @@ export interface MapView {
   regions: MapRegion[];
   edges: { a: string; b: string; crossesRiver: boolean }[];
   scores: ScoreRow[];
+  lateGame?: LateGameView;
   season: { startsAt: number; endsAt: number };
 }
 
@@ -246,6 +249,8 @@ export interface MarchDrop {
 export interface MarchPreview {
   estimate: BattleEstimate;
   breakPactId?: string;
+  vsLeader: boolean;
+  leaderBountyMultiplier: number;
   targetRegionId: string;
   target: { regionId: string; name: string; isCapital: boolean; owner: RegionOwner };
   arrivesAt: number;

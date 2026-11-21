@@ -11,6 +11,7 @@ import { economyWatch } from './economyWatch.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 import { betrayalEnd, treatyEnd, treatyWarning } from './treaties.ts';
 import { caravanArrive } from './trade.ts';
+import { citadelTick, seasonPhase } from './lateGame.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -91,6 +92,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   treaty_warning: treatyWarning,
   betrayal_end: betrayalEnd,
   caravan_arrive: caravanArrive,
+  citadel_tick: citadelTick,
+  season_phase: seasonPhase,
 };
 
 /**

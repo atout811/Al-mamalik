@@ -32,6 +32,9 @@ export interface SimPiece {
 }
 
 export interface SiegeDefenceRules {
+  /** Blacksmith bonus per side in permille (1000 = none); scales the damage that side's units deal. */
+  readonly attackerStrengthPermille?: number;
+  readonly defenderStrengthPermille?: number;
   readonly terrain: TerrainId;
   readonly field?: {
     readonly posts: readonly (FieldPosition & { units: UnitCounts })[];

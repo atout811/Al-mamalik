@@ -47,6 +47,7 @@ export function buildBlocks(state: KingdomState, region: View, only?: BuildingId
         },
         buildings: kingdom.buildings,
         queue: kingdom.queue.map((q) => ({ regionId: q.regionId, type: q.type, status: q.status })),
+        timeFactor: kingdom.bonuses?.buildTimeFactor ?? 1,
       }),
     }))
     .filter(

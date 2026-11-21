@@ -31,6 +31,7 @@ import { applyDrops, type MarchInput } from './army.ts';
 import type { Db } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { activePact } from './treaties.ts';
+import { strengthOf } from './lateGame.ts';
 
 /**
  * Last-seen data for an enemy region: what the player's own latest fight there showed (walls, gate, towers
@@ -207,6 +208,9 @@ export async function previewMarch(db: Db, input: MarchInput) {
       owner: describeOwner(target, input.kingdomId),
     },
     ...(pact ? { breakPactId: pact.id } : {}),
+    /** Beating the #1 kingdom counts 1.5x in battle points (GDD). */
+    vsLeader: !!map.scores.find((s) => s.kingdomId === target.ownerKingdomId)?.leader,
+    leaderBountyMultiplier: map.lateGame.leaderBountyMultiplier,
     arrivesAt,
     travelHours: timeline.travelHours,
     truceDelayHours: timeline.truceDelayHours,
@@ -243,6 +247,7 @@ export async function previewMarch(db: Db, input: MarchInput) {
         ...(!target.isCapital && previous ? { side: roadEntrySide(previous, target) } : {}),
       },
       visible,
+      { attacker: await strengthOf(db, input.kingdomId) },
     ),
   };
 }

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { currentAmount, POINTS, RESOURCES, type ResourceId } from '@mamalik/shared';
+import { currentAmount, describeLateGame, POINTS, RESOURCES, type ResourceId } from '@mamalik/shared';
 import { api, type MapView, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
 import { errorMessage, formatCompact } from './format.ts';
@@ -136,11 +136,17 @@ export function App() {
     if (!kingdom) return null;
     const mine = mapData?.scores.find((s) => s.kingdomId === mapData.myKingdomId);
     const daysLeft = mapData ? Math.max(0, Math.ceil((mapData.season.endsAt - k.now) / 86_400_000)) : 0;
+    const late =
+      mapData?.lateGame && mine
+        ? describeLateGame(mapData.lateGame, mine, mapData.scores.length, mapData.myKingdomId, k.now)
+        : null;
     return {
       name: kingdom.name,
       scoreLine:
         mapData && mine
-          ? `المركز ${mine.rank} من ${mapData.scores.length} · ${mine.points} نقطة · باقي ${daysLeft} يوم`
+          ? `المركز ${mine.rank} من ${mapData.scores.length} · ${mine.points} نقطة · باقي ${daysLeft} يوم${
+              mine.catchUp ? ' · مساعدة آخر الترتيب شغالة' : mine.leader ? ' · انت المتصدر' : ''
+            }`
           : '',
       population: `السكان ${kingdom.population}/${kingdom.populationCap}`,
       scoreHelp: [
@@ -149,7 +155,15 @@ export function App() {
         `كل تابع عندك: ${POINTS.perVassal}`,
         `إقليم نادر (دهب، خيول، حديد): ${POINTS.rareRegion}`,
         `إقليم عادي: ${POINTS.ordinaryRegion}`,
-        `كل معركة تكسبها: ${POINTS.battleWon}`,
+        `كل معركة تكسبها: ${POINTS.battleWon} (${Math.round(POINTS.battleWon * (mapData?.lateGame?.leaderBountyMultiplier ?? 1.5))} لو كسبت المتصدر)`,
+        `كل ساعة تمسك فيها القلعة الكبرى: ${POINTS.citadelHour} (${POINTS.citadelHourLate} في آخر ${POINTS.citadelLateDays} أيام)`,
+        ...(late
+          ? [
+              '',
+              late.phase.ar,
+              ...[late.citadel, late.catchUp, late.leader].flatMap((l) => (l ? [l.ar] : [])),
+            ]
+          : []),
         ...(mapData ? ['', ...mapData.scores.map((s) => `${s.rank}. ${s.name} — ${s.points}`)] : []),
       ].join('\n'),
       incoming: kingdom.incoming.length,

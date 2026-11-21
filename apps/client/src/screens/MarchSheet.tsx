@@ -52,6 +52,12 @@ function marchInfoBlocks(info: MarchPreview): Block[] {
             ? 'صاحب الأرض: قطاع طرق'
             : 'أرض فاضية',
   });
+  if (info.vsLeader)
+    out.push({
+      k: 'text',
+      tone: 'good',
+      text: `صاحب الأرض هو المتصدر: لو كسبت المعركة نقطها ×${info.leaderBountyMultiplier}`,
+    });
   out.push({
     k: 'text',
     size: 15,

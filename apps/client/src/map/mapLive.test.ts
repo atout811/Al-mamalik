@@ -33,6 +33,7 @@ describe('map helpers', () => {
     expect(producedResource({ terrain: 'mountain', hasIron: false })).toBe('stone');
     expect(regionPoints({ terrain: 'gold_mine', hasIron: false, isCapital: false })).toBe(40);
     expect(regionPoints({ terrain: 'plains', hasIron: false, isCapital: false })).toBe(20);
+    expect(regionPoints({ terrain: 'great_citadel', hasIron: false, isCapital: false })).toBe(0);
   });
   it('bandit strength is a range around the truth', () => {
     expect(banditEstimate(0)).toBe('0');

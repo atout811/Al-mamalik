@@ -469,7 +469,7 @@ class MapScene extends AtlasScene {
       }
       if (
         r.fog.kind === 'visible' &&
-        isRareRegion({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false }) &&
+        (isCitadel || isRareRegion({ terrain: d.terrain, hasIron: this.hasIron.get(r.id) ?? false })) &&
         !d.isCapital
       ) {
         this.put(list, 'ts:goldglow', x + 30, y + 8, {

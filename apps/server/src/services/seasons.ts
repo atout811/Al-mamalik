@@ -10,6 +10,7 @@ import {
 import { pgErrorInfo, type Db, type Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { scheduleJournal } from './journal.ts';
+import { scheduleLateGame } from './lateGame.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -102,6 +103,7 @@ export async function createSeason(db: Db, input: CreateSeasonInput): Promise<{ 
     );
 
     await scheduleJournal(tx, season.id, nextJournalAt(input.startsAt));
+    await scheduleLateGame(tx, season.id, input.startsAt, endsAt);
     return { seasonId: season.id };
   });
 }

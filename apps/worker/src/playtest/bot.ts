@@ -25,6 +25,11 @@ import {
   type PoliticsView,
   type RegionOwner,
   describeOwner,
+  describeLateGame,
+  BLACKSMITH,
+  CATCH_UP,
+  LEADER_BOUNTY,
+  SEASON_PHASES,
   buildCost,
   buildSeconds,
   economyRisks,
@@ -129,6 +134,8 @@ interface MarchPreview {
   truceDelayHours: number;
   serverNow: number;
   breakPactId?: string;
+  vsLeader: boolean;
+  leaderBountyMultiplier: number;
   upkeep: {
     atHome: Record<string, number>;
     whileAway: Record<string, number>;
@@ -154,6 +161,10 @@ function showMarchPreview(result: MarchPreview) {
   console.log(
     `Target: ${target.name} [${id(target.regionId)}]${target.isCapital ? ' (a capital)' : ''} | held by: ${ownerText(target.owner)}${target.owner.kind === 'player' ? ` | you will fight kingdom ${target.owner.name}, not bandits` : ''}`,
   );
+  if (result.vsLeader)
+    console.log(
+      `BOUNTY: ${target.owner.kind === 'player' ? target.owner.name : 'this kingdom'} is #1. A win here counts x${result.leaderBountyMultiplier} battle points.`,
+    );
   console.log(
     `Odds: ${estimate.outlook}${estimate.outlook === estimate.source ? '' : ` [from: ${estimate.source}]`} - ${ODDS_GLOSSARY[estimate.outlook] ?? ''}${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''}`,
   );
@@ -196,7 +207,7 @@ function costs(item?: string, level = 1, k?: KingdomView) {
   for (const id of BUILDING_IDS.filter((b) => !item || b === item)) {
     const def = BUILDINGS[id];
     console.log(
-      `${id} L${level}${def.milestone > ACTIVE_MILESTONE ? ' (locked)' : ''} | ${quantities(buildCost(id, level))} | ${buildSeconds(id, level)}s | upkeep none | ${locationRule(id)}`,
+      `${id} L${level}${def.milestone > ACTIVE_MILESTONE ? ' (locked)' : ''} | ${quantities(buildCost(id, level))} | ${buildSeconds(id, level)}s | upkeep none | ${locationRule(id)}${id === 'blacksmith' ? ` | effect: +${BLACKSMITH.strengthPermillePerLevel / 10}% strength to all your troops per level (iron and stone sink)` : ''}`,
     );
   }
   for (const id of UNIT_IDS.filter((u) => !item || u === item)) {
@@ -234,6 +245,15 @@ function help() {
   console.log(EXPOSURE_WORDS);
   console.log(abroadReason());
   console.log(
+    `Season phases (status shows the current one): ${SEASON_PHASES.map((p, i) => `${i + 1} ${p.nameEn} - ${p.opensEn}`).join(' ')}`,
+  );
+  console.log(
+    `Catch-up: the bottom ${CATCH_UP.bottomCount} players (a third of a small season) build ${Math.round((1 - CATCH_UP.buildTimeFactor) * 100)}% faster and train ${Math.round((1 - CATCH_UP.trainCostFactor) * 100)}% cheaper, automatically; status says when it applies. Beating the #1 player in battle counts x${LEADER_BOUNTY.multiplier} battle points (the march preview says when the target is #1).`,
+  );
+  console.log(
+    `Blacksmith: every level adds ${BLACKSMITH.strengthPermillePerLevel / 10}% strength to all your troops, attacking and defending. It costs iron and stone, so it is the place for surplus.`,
+  );
+  console.log(
     `Buildings: ${BUILDING_IDS.filter((b) => BUILDINGS[b].milestone <= ACTIVE_MILESTONE).join(', ')}`,
   );
   console.log(`Units: ${UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE).join(', ')}`);
@@ -261,6 +281,13 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
   console.log(
     `${k.name} | ${timeLine(clock, k.season)}${score ? ` | #${score.rank}/${map.scores.length}, ${score.points}pts` : ''}`,
   );
+  const lateGame = describeLateGame(map.lateGame, score, map.scores.length, k.id, clock.gameNow);
+  console.log(`Season: ${lateGame.phase.en}`);
+  if (lateGame.citadel) console.log(lateGame.citadel.en);
+  if (lateGame.catchUp) console.log(lateGame.catchUp.en);
+  if (lateGame.leader) console.log(lateGame.leader.en);
+  if (score && score.breakdown.citadel > 0)
+    console.log(`Citadel points so far: ${score.breakdown.citadel} of your ${score.points}`);
   console.log(resourcesLine(k.resources, clock.gameNow, true));
   const upkeep = Object.entries(k.resourceBreakdown).flatMap(([resource, sources]) =>
     sources.filter((s) => s.kind === 'upkeep').map((s) => [resource, -s.rate]),
@@ -378,8 +405,12 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
       : `${own?.fieldOrders?.stance ?? (mine ? 'hold' : 'field')} ${regionField(r.terrain)
           .map((p) => p.id)
           .join('/')}`;
+    const citadel =
+      r.terrain === 'great_citadel'
+        ? ` | GREAT CITADEL ${map.lateGame.citadel?.open ? `open, ${map.lateGame.citadel.pointsPerHour} pt/h to the holder` : 'sealed until day 8'}`
+        : '';
     console.log(
-      `${id(r.id)} ${r.name} | ${ownerText(describeOwner(r, k.id))} | ${r.terrain}${r.hasIron ? '+iron' : ''} ${field}${r.fortLevel ? ` fort L${r.fortLevel}` : ''} | def ${defenders} | adj ${adj.join(',')} ${mine ? `| supply ${connected.has(r.id) ? 'yes' : 'cut'}` : ''}`.trimEnd(),
+      `${id(r.id)} ${r.name} | ${ownerText(describeOwner(r, k.id))} | ${r.terrain}${r.hasIron ? '+iron' : ''} ${field}${r.fortLevel ? ` fort L${r.fortLevel}` : ''}${citadel} | def ${defenders} | adj ${adj.join(',')} ${mine ? `| supply ${connected.has(r.id) ? 'yes' : 'cut'}` : ''}`.trimEnd(),
     );
   }
 }
@@ -737,7 +768,9 @@ async function main() {
           ResourceId,
           number
         >;
+        const helped = (await getMap()).scores.find((s) => s.kingdomId === k.id)?.catchUp;
         const preview = previewTraining({
+          costFactor: helped ? CATCH_UP.trainCostFactor : 1,
           unit,
           count,
           buildingLevel:

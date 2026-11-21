@@ -820,3 +820,52 @@ by terrain and slowest unit; only milestone-1 units.
 - **ETA.** The same march showed 8.8 h and later 15.6 h because the night truce (01:00–09:00 Cairo) stops
   armies: 8 h of the wait are not travel. The preview and the status list now split "hours on the road" from
   "hours of night truce".
+
+## Playtest round 2 fixes, pass 2: late game and catch-up (B, G) — 2026-11-21
+
+What the code already had: the score table, a map generator that puts the Great Citadel (terrain
+`great_citadel`, 390 bandits, +50% defence) at the centre, vassalage, and the 12 h capital protection after a
+fall. What it lacked: citadel hold time (the points table said "not tracked yet"), phases, the bottom-3 help,
+the x1.5 bounty, and anything to spend iron and stone on. Every number below is in
+`packages/shared/src/config/lateGame.ts` (and `config/map.ts` for bandits).
+
+**From the GDD, now built**
+
+- **Great Citadel points.** An event `citadel_tick` fires every hour from day 8 and pays the kingdom that holds
+  the citadel at that moment (1 point; 2 in the last 3 days). The row goes in `citadel_hours`, keyed by
+  (season, hour), so a retried event cannot pay twice. Holding it from day 8 to the end is about 410 points,
+  the GDD's "about 400". The citadel no longer scores as ordinary land (it was +20). A journal line says when
+  it changes hands.
+- **Catch-up.** The bottom group builds 25% faster (applied when a build starts) and trains 15% cheaper
+  (applied at order time). A kingdom is "bottom" when fewer than N kingdoms have fewer points and it is not
+  level with the leader; N = 3, or a third of the players in a small season (at least 1; 5 players -> 2). A tie
+  for last shares the help, and a level start (everyone 140 points) helps nobody. Shown in `status`, the HUD
+  score line and help, the daily journal, and the build and train prices (the server sends `bonuses`).
+- **Leader bounty.** A win against the #1 kingdom counts x1.5 battle points (5 -> 8, rounded). Stored as
+  `battles.vs_leader`, decided from the ranking before the fight changes it. The march preview and the region
+  card say when the target is #1.
+
+**Proposals (the GDD does not settle these; change the numbers freely)**
+
+1. **Phases.** The GDD says "3 phases, each opens a new kind of play" and shows a chart we could not read. The
+   smallest version: phase 1 (days 1-7) _Expansion_, take land from bandits, citadel sealed; phase 2 (days
+   8-14) _Contest_, the citadel opens, its garrison weakens, hourly points start; phase 3 (days 15-21)
+   _Endgame_, the last 3 days of it double the citadel points. Boundaries are whole days at 1/3 and 2/3 of the
+   season (a 7-day test season gets days 3 and 6). A journal line and a push go out when a phase opens (events
+   `season_phase`).
+2. **The citadel garrison is beatable mid-season.** 390 bandits with +50% defence needs about 600 troops, which
+   nobody has. From day 8 an unowned citadel loses 8% of its garrison a day, down to 35% (137 troops). About
+   250 troops (two or three players together) take it from day 14. Once someone holds it, its defence is that
+   kingdom's own army.
+3. **Bandits level off.** The old rule added 2 spearmen a day for 7 days (+14), so a 37-man middle-ring camp
+   became 51-56 and a mixed army of 50 lost. Now +1 a day for 3 days (+3), so the same camp stays at about 44.
+   The sim says a mixed 50-man army (25 spearmen, 15 archers, 10 swordsmen) wins against 44 on any terrain.
+   Inner-ring and gold-mine camps (80-123) stay a prize for joined armies, as bot1's best moment in round 2.
+4. **Blacksmith as the surplus sink** (GDD: "weapon and armour upgrades"). It is now buildable (it was locked
+   behind milestone 2). Each level adds 2% damage to all your troops, attacking and defending (the sim takes
+   `attackerStrengthPermille` and `defenderStrengthPermille`; no value = unchanged golden logs). Level 6 costs
+   about 1500 wood, 1050 stone, 630 iron, and levels are capped by the castle, so it eats exactly what sat at
+   the cap in round 2. Not done: a second sink for wood (the other milestone-2 buildings still have no effect,
+   so they stay locked), the expansion gold cost from the 7th region (a gold brake would hurt the bottom
+   players this pass is for), and the 12 h plunder shield and protected-storage plunder (there is still no
+   plunder).

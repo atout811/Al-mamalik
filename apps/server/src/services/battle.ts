@@ -1,5 +1,5 @@
 import {
-  banditsAt,
+  neutralGarrisonAt,
   DEFAULT_REGION_FIELD_ORDERS,
   findRoute,
   marchArrival,
@@ -29,6 +29,7 @@ import { enqueuePush } from './push.ts';
 import { endSiege } from './siege.ts';
 import { beginVassalage } from './vassal.ts';
 import { fieldEntrySide, fortRegions } from './regionField.ts';
+import { citadelFell, isLeader, strengthOf } from './lateGame.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -154,11 +155,16 @@ export async function storeBattle(
     seed: string;
     log: SiegeLog;
     at: UtcMillis;
+    /** The attacker beat the #1 kingdom (counts 1.5x). Worked out from the live ranking when not given. */
+    vsLeader?: boolean;
   },
 ): Promise<void> {
+  const vsLeader =
+    row.vsLeader ??
+    (row.result === 'attacker_won' && (await isLeader(tx, row.seasonId, row.defenderId, row.at)));
   await tx.query(
-    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
+    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at, vs_leader)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)`,
     [
       row.seasonId,
       row.regionId,
@@ -169,6 +175,7 @@ export async function storeBattle(
       row.seed,
       JSON.stringify(row.log),
       iso(row.at),
+      vsLeader,
     ],
   );
 }
@@ -210,6 +217,11 @@ export async function takeRegion(
       [regionId, defender.id],
     );
   }
+  const [taken] = await tx.query<{ terrain: TerrainId }>('select terrain from regions where id = $1', [
+    regionId,
+  ]);
+  if (taken?.terrain === 'great_citadel')
+    await citadelFell(tx, attacker.season_id, attacker.name, defender?.name ?? null, at);
   await warnExposure(tx, attacker, regionId, true);
   return 'captured';
 }
@@ -286,14 +298,20 @@ export async function resolveBattle(
     tx,
     regionId,
     region.terrain,
-    banditsAt(
+    neutralGarrisonAt(
+      region.terrain,
       cleanUnits(region.neutral_garrison),
       lastBanditFight?.at?.getTime() ?? attacker.starts_at.getTime(),
       at,
+      { startsAt: attacker.starts_at.getTime(), endsAt: attacker.ends_at.getTime() },
     ),
     defender,
     region.field_orders,
   );
+  // Ranking before this fight changes anything: beating the #1 kingdom earns the 1.5x bounty.
+  const vsLeader = await isLeader(tx, attacker.season_id, defenderId, at);
+  const attackerStrength = await strengthOf(tx, attacker.id);
+  const defenderStrength = await strengthOf(tx, defenderId);
   const plan = def.field
     ? {
         ...army.plan,
@@ -308,7 +326,12 @@ export async function resolveBattle(
     plan,
     def.layout,
     def.garrison,
-    { terrain: region.terrain, ...(def.field ? { field: def.field } : {}) },
+    {
+      terrain: region.terrain,
+      ...(def.field ? { field: def.field } : {}),
+      ...(attackerStrength !== 1000 ? { attackerStrengthPermille: attackerStrength } : {}),
+      ...(defenderStrength !== 1000 ? { defenderStrengthPermille: defenderStrength } : {}),
+    },
     seed,
   );
   const won = result === 'attacker_won';
@@ -365,6 +388,7 @@ export async function resolveBattle(
     seed,
     log,
     at,
+    vsLeader: won && vsLeader,
   });
 
   await refreshEconomy(tx, attacker, at);

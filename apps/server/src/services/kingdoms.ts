@@ -24,6 +24,7 @@ import { getFortView, type FortView } from './fortify.ts';
 import { getGarrisonView, type GarrisonView } from './garrison.ts';
 import type { RegionFieldOrders } from '@mamalik/shared';
 import { questEvidence, recentResults } from './guidance.ts';
+import { kingdomBonuses, type KingdomBonuses } from './lateGame.ts';
 
 export interface KingdomView {
   id: string;
@@ -107,6 +108,8 @@ export interface KingdomView {
   furyUntil: number | null;
   /** Nobody can attack this capital before this time. */
   protectedUntil: number | null;
+  /** Catch-up (bottom group) and leader status right now: shorter builds, cheaper troops, bounty on you. */
+  bonuses: KingdomBonuses;
   vassals: { id: string; name: string }[];
   /** Sieges where I am the besieger or the defender. */
   sieges: {
@@ -452,6 +455,8 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
         : null,
     furyUntil: row.fury_until ? row.fury_until.getTime() : null,
     protectedUntil: row.protected_until ? row.protected_until.getTime() : null,
+    // Everything that has happened so far counts, so no clock is needed here.
+    bonuses: await kingdomBonuses(db, String(row.season_id), kingdomId, Date.UTC(9999, 0, 1)),
     vassals: vassals.map(({ id, name }) => ({ id, name })),
     sieges: siegeRows.map((x) => ({
       id: x.id,

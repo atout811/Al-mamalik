@@ -132,6 +132,7 @@ export function useArmyBlocks(
     rates[id] = kingdom.resources[id].ratePerHour;
   }
   const trainPreview = previewTraining({
+    costFactor: kingdom.bonuses?.trainCostFactor ?? 1,
     unit,
     count,
     buildingLevel: level,

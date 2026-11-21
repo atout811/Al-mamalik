@@ -106,6 +106,7 @@ export function CapitalScreen({
           region: { ...capital, isCapital: true },
           buildings: kingdom.buildings,
           queue: kingdom.queue,
+          timeFactor: kingdom.bonuses?.buildTimeFactor ?? 1,
         }),
       );
     }
@@ -207,7 +208,13 @@ export function CapitalScreen({
       );
       let train: PlotPlan['train'] = null;
       if (unit && plot.level > 0) {
-        const tp = planTraining({ unit, count: 5, buildingLevel: plot.level, populationHeadroom: headroom });
+        const tp = planTraining({
+          unit,
+          count: 5,
+          buildingLevel: plot.level,
+          populationHeadroom: headroom,
+          costFactor: kingdom?.bonuses?.trainCostFactor ?? 1,
+        });
         const tl = tp.ok ? shortfall(resources, tp.cost) : [];
         train = {
           label: `٥ ${UNITS[unit].nameAr}`,

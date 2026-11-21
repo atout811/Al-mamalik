@@ -355,6 +355,7 @@ export function WorldMapScreen({
           state={state}
           live={live}
           myKingdomId={map.myKingdomId}
+          map={map}
           onSend={(from, to) => setMarch({ from, to })}
           onOpenCapital={onOpenCapital}
           onOpenPolitics={(rivalId) => {

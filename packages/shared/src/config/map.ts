@@ -64,7 +64,8 @@ export const SCOUTING = {
   adjacentArcherShares: [0, 0.5],
   sampleSeeds: ['recon:1', 'recon:2', 'recon:3'],
 } as const;
-export const BANDIT_REINFORCEMENTS = { intervalHours: 24, spearmen: 2, maxIntervals: 7 } as const;
+/** Camps recruit a little between fights, then level off (round 2: the old +14 left every camp at 55-60 by day 12). */
+export const BANDIT_REINFORCEMENTS = { intervalHours: 24, spearmen: 1, maxIntervals: 3 } as const;
 
 export const CITADEL_NAME = 'القلعة الكبرى';
 

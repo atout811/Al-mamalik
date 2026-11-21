@@ -22,7 +22,14 @@ describe('season score', () => {
       vassals: 1,
       battlesWon: 2,
     });
-    expect(s.breakdown).toEqual({ capital: 100, vassals: 60, rare: 80, ordinary: 40, battles: 10 });
+    expect(s.breakdown).toEqual({
+      capital: 100,
+      vassals: 60,
+      rare: 80,
+      ordinary: 40,
+      battles: 10,
+      citadel: 0,
+    });
     expect(s.points).toBe(290);
   });
   it('a vassal loses the capital points', () => {

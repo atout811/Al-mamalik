@@ -249,7 +249,7 @@ export const BUILDINGS: Readonly<Record<BuildingId, BuildingDef>> = {
     ...CASTLE_CAPPED,
     baseCost: { wood: 150, stone: 100, iron: 60 },
     baseBuildSeconds: 150,
-    milestone: 2,
+    milestone: 1,
   },
   healer: {
     id: 'healer',

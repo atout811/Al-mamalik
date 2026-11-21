@@ -44,6 +44,7 @@ export function estimateBattle(
   units: UnitCounts,
   plan: AttackPlanV2,
   visible: VisibleDefence,
+  strength: { readonly attacker?: number; readonly defender?: number } = {},
 ): BattleEstimate {
   const source = visible.kind;
   if (source === 'unknown' || source === 'friendly') return { source, outlook: source };
@@ -67,7 +68,19 @@ export function estimateBattle(
       if (source === 'last_seen' && visible.isCapital) return previewAttack(visible.scout, units, plan, seed);
       const terrain = source === 'last_seen' ? visible.scout.terrain : visible.terrain;
       const def = fieldBattleDefence(terrain, visible.fortLevel, troops);
-      return simulateBattleV2(units, plan, def.layout, def.garrison, { terrain, field: def.field }, seed);
+      return simulateBattleV2(
+        units,
+        plan,
+        def.layout,
+        def.garrison,
+        {
+          terrain,
+          field: def.field,
+          ...(strength.attacker ? { attackerStrengthPermille: strength.attacker } : {}),
+          ...(strength.defender ? { defenderStrengthPermille: strength.defender } : {}),
+        },
+        seed,
+      );
     }),
   );
   const wins = samples.filter(({ result }) => result === 'attacker_won').length;

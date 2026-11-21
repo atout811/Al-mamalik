@@ -1,5 +1,6 @@
 import { BUILDINGS, type BuildingId } from '../config/buildings.ts';
 import { JOURNAL_LOCAL_HOUR } from '../config/season.ts';
+import { CATCH_UP, LEADER_BOUNTY } from '../config/lateGame.ts';
 import { RESOURCES } from '../config/resources.ts';
 import { UNITS, type UnitId } from '../config/units.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
@@ -52,6 +53,17 @@ export interface JournalData {
   /** Every pact that ends in the next 24 hours, so nobody finds out by losing a region (round 2). */
   readonly pactsEnding?: readonly JournalPactEnd[];
   readonly pointsChanges?: Readonly<Record<string, ReturnType<typeof scoreChanges>>>;
+  /** The season phase and the Great Citadel when the journal was written (round 2 fix B). */
+  readonly lateGame?: JournalLateGame;
+}
+
+/** Where the season stands: phase, and who holds the citadel. */
+export interface JournalLateGame {
+  readonly phaseIndex: number;
+  readonly phaseNameAr: string;
+  readonly citadelOpen: boolean;
+  readonly citadelOwnerName: string | null;
+  readonly citadelPointsPerHour: number;
 }
 
 export const JOURNAL_WINDOW_MS = 24 * MS_PER_HOUR;
@@ -76,6 +88,7 @@ const scoreSource = {
   rare: 'الأقاليم النادرة',
   ordinary: 'الأقاليم العادية',
   battles: 'انتصارات المعارك',
+  citadel: 'القلعة الكبرى',
 } as const;
 
 function pointsLine(data: JournalData, id: string): string {
@@ -157,6 +170,17 @@ export function formatGroupJournal(data: JournalData): string {
     }
   }
 
+  const late = data.lateGame;
+  if (late) {
+    lines.push('', `🏰 المرحلة ${late.phaseIndex} من 3: ${late.phaseNameAr}`);
+    if (late.citadelOpen)
+      lines.push(
+        late.citadelOwnerName
+          ? `👑 القلعة الكبرى: مملكة ${late.citadelOwnerName} ماسكاها (${late.citadelPointsPerHour} نقطة كل ساعة)`
+          : `👑 القلعة الكبرى لسه من غير صاحب، والنقط (${late.citadelPointsPerHour} كل ساعة) مستنية اللي ياخدها`,
+      );
+  }
+
   const hero = [...data.kingdoms].sort((a, b) => b.battlesWon - a.battlesWon)[0];
   if (hero && hero.battlesWon > 0) {
     lines.push('', `🏅 بطل اليوم: مملكة ${hero.name} (${hero.battlesWon} انتصار)`);
@@ -199,6 +223,14 @@ export function formatKingdomJournal(data: JournalData, kingdom: JournalKingdom)
   for (const p of kingdom.pactsEnding ?? []) {
     lines.push(`⏳ ${pactEndText(p)}. جدّده لو عايزه يكمل.`);
   }
+
+  const standing = data.ranking?.find((r) => r.kingdomId === kingdom.id);
+  if (standing?.catchUp)
+    lines.push(
+      `🆘 انت في آخر الترتيب: البناء أسرع ${Math.round((1 - CATCH_UP.buildTimeFactor) * 100)}% والتدريب أرخص ${Math.round((1 - CATCH_UP.trainCostFactor) * 100)}%.`,
+    );
+  if (standing?.leader)
+    lines.push(`🎯 انت المتصدر: اللي يكسبك في معركة ياخد نقط ×${LEADER_BOUNTY.multiplier}.`);
 
   lines.push('', `🗺️ الأقاليم: ${kingdom.regions}`);
   const stock = RESOURCES.filter((r) => r.id in kingdom.resources && r.id !== 'horses')

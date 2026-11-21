@@ -27,6 +27,8 @@ export function populationUsed(units: UnitCounts): number {
 export type TrainError = 'unit_unavailable' | 'bad_count' | 'no_training_building' | 'not_enough_population';
 
 export interface TrainInput {
+  /** Multiplies the price: 0.85 for the bottom group (GDD catch-up). Default 1. */
+  readonly costFactor?: number;
   readonly unit: string;
   readonly count: number;
   /** Level of the capital building that trains this unit (0 if not built). */
@@ -55,7 +57,7 @@ export function planTraining(input: TrainInput): TrainPlan {
   const cost: Partial<Record<ResourceId, number>> = {};
   for (const r of RESOURCE_IDS) {
     const each = def.cost[r];
-    if (each) cost[r] = each * input.count;
+    if (each) cost[r] = Math.ceil(each * input.count * (input.costFactor ?? 1));
   }
   const speed = 1 + TRAINING_SPEED_PER_LEVEL * (input.buildingLevel - 1);
   const seconds = Math.max(1, Math.round((def.trainSeconds * input.count) / speed));

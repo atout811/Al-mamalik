@@ -1,5 +1,7 @@
 import {
-  banditsAt,
+  neutralGarrisonAt,
+  LEADER_BOUNTY,
+  type LateGameView,
   defenceEstimate,
   SCOUTING,
   troopRange,
@@ -11,6 +13,7 @@ import {
 } from '@mamalik/shared';
 import { cleanUnits } from './kingdoms.ts';
 import { seasonScores } from './scores.ts';
+import { lateGameView } from './lateGame.ts';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
@@ -39,8 +42,10 @@ export interface MapView {
   myKingdomId: string;
   regions: MapRegion[];
   edges: { a: string; b: string; crossesRiver: boolean }[];
-  /** Points table for the score bar (GDD points; great-citadel hours are not tracked yet). */
+  /** Points table for the score bar (GDD points; the citadel hours are in each row's breakdown). */
   scores: ScoreRow[];
+  /** Season phase, the Great Citadel, catch-up and bounty rules (round 2 fixes B and G). */
+  lateGame: LateGameView;
   season: { startsAt: number; endsAt: number };
 }
 
@@ -101,18 +106,39 @@ export async function getSeasonMap(
     [seasonId],
   );
 
+  const startsAt = new Date(season?.starts_at ?? 0).getTime();
+  const endsAt = new Date(season?.ends_at ?? 0).getTime();
+  const garrisonOf = (r: (typeof regions)[number]) =>
+    unitTotal(
+      neutralGarrisonAt(r.terrain, cleanUnits(r.neutral_garrison), r.bandits_since.getTime(), now, {
+        startsAt,
+        endsAt,
+      }),
+    );
+  const citadelRegion = regions.find((r) => r.terrain === 'great_citadel');
+  const lateGame = lateGameView(
+    startsAt,
+    endsAt,
+    now,
+    citadelRegion
+      ? {
+          regionId: citadelRegion.id,
+          ownerKingdomId: citadelRegion.owner_kingdom_id,
+          ownerName: citadelRegion.owner_name,
+          troops: citadelRegion.owner_kingdom_id ? 0 : garrisonOf(citadelRegion),
+        }
+      : null,
+    LEADER_BOUNTY.multiplier,
+  );
+
   return {
     seasonId,
     scores,
-    season: {
-      startsAt: new Date(season?.starts_at ?? 0).getTime(),
-      endsAt: new Date(season?.ends_at ?? 0).getTime(),
-    },
+    lateGame,
+    season: { startsAt, endsAt },
     myKingdomId: mine.id,
     regions: regions.map((r) => {
-      const count = r.owner_kingdom_id
-        ? 0
-        : unitTotal(banditsAt(cleanUnits(r.neutral_garrison), r.bandits_since.getTime(), now));
+      const count = r.owner_kingdom_id ? 0 : garrisonOf(r);
       const banditRange = troopRange(count, SCOUTING.banditRangeStep);
       const banditTroops = Math.round((banditRange.min + banditRange.max) / 2);
       return {

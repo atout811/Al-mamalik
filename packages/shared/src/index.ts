@@ -34,3 +34,6 @@ export * from './config/guidance.ts';
 export * from './kingdom/guidance.ts';
 export * from './kingdom/feedback.ts';
 export * from './politics.ts';
+export * from './season/phases.ts';
+export * from './kingdom/blacksmith.ts';
+export * from './season/lateGameView.ts';

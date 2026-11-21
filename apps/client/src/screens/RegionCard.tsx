@@ -2,12 +2,14 @@ import { useState } from 'react';
 import {
   BUILDINGS,
   defenceEstimate,
+  describeLateGame,
+  LEADER_BOUNTY,
   rangeText,
   productionPerHour,
   TERRAINS,
   type BuildingId,
 } from '@mamalik/shared';
-import type { MapRegion } from '../api.ts';
+import type { MapRegion, MapView } from '../api.ts';
 import { formatGameTime, formatPerHour } from '../format.ts';
 import {
   banditEstimate,
@@ -30,6 +32,7 @@ export function RegionCard({
   state,
   live,
   myKingdomId,
+  map,
   onSend,
   onOpenCapital,
   onOpenPolitics,
@@ -42,6 +45,7 @@ export function RegionCard({
   state: KingdomState;
   live: LiveLayer;
   myKingdomId: string;
+  map: MapView;
   onSend: (from: string | null, to: string | null) => void;
   onOpenCapital: () => void;
   onOpenPolitics: (rivalId: string) => void;
@@ -103,6 +107,11 @@ export function RegionCard({
         d.ownerKingdomId && !mine ? `التحصينات الظاهرة تحتاج حوالي ${defence} جندي` : defenceText(defence),
     });
   }
+  if (d.terrain === 'great_citadel' && map.lateGame) {
+    const mineRow = map.scores.find((s) => s.kingdomId === myKingdomId);
+    const line = describeLateGame(map.lateGame, mineRow, map.scores.length, myKingdomId, state.now).citadel;
+    if (line) blocks.push({ k: 'text', tone: 'good', text: line.ar });
+  }
   if (produces)
     blocks.push({
       k: 'text',
@@ -148,6 +157,12 @@ export function RegionCard({
   } else if (d.ownerKingdomId) {
     const rivalId = d.ownerKingdomId;
     blocks.push({ k: 'text', text: `ملك ${d.ownerName}${d.isCapital ? ' · عاصمته' : ''}` });
+    if (map.scores.find((s) => s.kingdomId === rivalId)?.leader)
+      blocks.push({
+        k: 'text',
+        tone: 'good',
+        text: `المتصدر في الترتيب: لو كسبته في معركة نقط المعركة ×${LEADER_BOUNTY.multiplier}`,
+      });
     if (info.oathbreakerUntil && info.oathbreakerUntil > state.now)
       blocks.push({
         k: 'text',

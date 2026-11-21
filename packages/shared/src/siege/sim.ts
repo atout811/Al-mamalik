@@ -570,14 +570,15 @@ export function simulateBattleV2(
     return kind ? positionEffect(kind, s.unit) : undefined;
   };
   const strengthOf = (s: Squad): number => {
-    if (s.side === 'attacker') return 1000;
+    if (s.side === 'attacker') return defenceRules.attackerStrengthPermille ?? 1000;
     const terrainMultiplier =
       terrain.defenceMultiplier * (s.unit === 'archer' ? terrain.defendingArcherMultiplier : 1);
     let st = permille(
       openField ? 1 + (terrainMultiplier - 1) * OPEN_FIELD.terrainBonusShare : terrainMultiplier,
     );
     if (onWallCell[idxOf(s.c, s.r)]) st = Math.floor((st * permille(UNITS[s.unit].onWallMultiplier)) / 1000);
-    return Math.floor((st * (effectOf(s)?.damagePermille ?? 1000)) / 1000);
+    st = Math.floor((st * (effectOf(s)?.damagePermille ?? 1000)) / 1000);
+    return Math.floor((st * (defenceRules.defenderStrengthPermille ?? 1000)) / 1000);
   };
   const rangeOf = (s: Squad): number =>
     SIEGE.range[s.unit] +

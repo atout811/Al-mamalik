@@ -27,6 +27,8 @@ export interface PlanRegion {
 }
 
 export interface PlanInput {
+  /** Multiplies the build time: 0.75 for the bottom group (GDD catch-up). Default 1. */
+  readonly timeFactor?: number;
   readonly type: string;
   readonly region: PlanRegion;
   /** Finished buildings of the whole kingdom. */
@@ -94,7 +96,7 @@ export function planBuild(input: PlanInput): BuildPlan {
     type,
     targetLevel,
     cost: buildCost(type, targetLevel),
-    seconds: buildSeconds(type, targetLevel),
+    seconds: Math.max(1, Math.round(buildSeconds(type, targetLevel) * (input.timeFactor ?? 1))),
     startsNow,
   };
 }

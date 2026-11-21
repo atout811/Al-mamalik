@@ -21,6 +21,7 @@ import { ApiError, resourceRefusal } from '../errors.ts';
 import { processDueEvents } from './events.ts';
 import { syncEconomyWatch } from './economyWatch.ts';
 import { resourcesFromRow, type KingdomRow } from './kingdoms.ts';
+import { kingdomBonuses } from './lateGame.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -98,13 +99,18 @@ export async function promoteQueue(
   );
   const free = BUILD_SLOTS - n;
   if (free > 0) {
+    const factor = (await kingdomBonuses(tx, kingdom.season_id, kingdom.id, at)).buildTimeFactor;
     const next = await tx.query<{ id: string; building_type: string; target_level: number }>(
       `select id, building_type, target_level from build_queue
        where kingdom_id = $1 and status = 'queued' order by position limit $2`,
       [kingdom.id, free],
     );
     for (const q of next) {
-      const seconds = buildSeconds(q.building_type as never, q.target_level);
+      // Bottom-group catch-up: builds take 25% less time (decided when the build starts).
+      const seconds = Math.max(
+        1,
+        Math.round(buildSeconds(q.building_type as never, q.target_level) * factor),
+      );
       await scheduleCompletion(tx, kingdom.season_id, kingdom.id, q.id, at, seconds);
     }
   }
