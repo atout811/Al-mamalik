@@ -1,12 +1,30 @@
 import {
+  abroadReason,
   ACTIVE_MILESTONE,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  armyUpkeep,
+  EXPOSURE_WORDS,
+  locationRule,
+  ODDS_GLOSSARY,
+  parseUnitList,
+  unitsAfterLeaving,
+  previewTraining,
+  RESERVE_WORDS,
+  RULE_WORDS,
+  STANCE_WORDS,
   DIPLOMACY,
   MERCHANT,
   MERCHANT_INPUTS,
   MERCHANT_OUTPUTS,
   merchantQuote,
+  currentAmount,
+  RESOURCE_IDS,
+  type ResourceId,
+  MS_PER_HOUR,
   type Cargo,
   type PoliticsView,
+  type RegionOwner,
+  describeOwner,
   buildCost,
   buildSeconds,
   economyRisks,
@@ -32,7 +50,18 @@ import type { JournalView } from '../../../server/src/services/journal.ts';
 import type { SeasonSummary } from '../../../server/src/services/seasons.ts';
 import type { ClockView } from './clock.ts';
 import { client } from './http.ts';
-import { date, eta, id, resolveId, resourcesLine, timeLine, units } from './output.ts';
+import {
+  armyEta,
+  date,
+  eta,
+  id,
+  number,
+  perHour,
+  resolveId,
+  resourcesLine,
+  timeLine,
+  units,
+} from './output.ts';
 import type { Notifications } from './routes.ts';
 
 const commands = {
@@ -43,11 +72,15 @@ const commands = {
   'build <building> [plot]': 'Build in the capital or an owned region (plot = region ID)',
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
   'cancel <queueId>': 'Cancel a build or training order and refund it',
-  'train <unit> <count>': 'Queue a batch of troops',
-  'march <army> <region> [assault|siege] [plan-json] [units-json] [--preview|--betray]':
-    'Show the estimate, then send the whole army or selected units. --preview only shows the estimate.',
+  'train <unit> <count> [--yes]':
+    'Queue troops. Shows cost, upkeep, population room and any income that would go negative; --yes confirms the last case.',
+  'march <army> <region> [assault|siege] [plan-json] [units-json] [--leave unit:n,...] [--drop region:unit:n,...] [--preview|--betray|--yes]':
+    'Show the owner, odds, travel time, upkeep and what stays behind, then send the army. --leave keeps troops where they stand (exposure warning if that empties a border region); --drop leaves a garrison in one of your own regions on the road; --preview only shows the plan; --yes confirms an order that pushes an income below zero.',
+  'dismiss <army> <unit> <count>':
+    'Send troops home for good: frees population and upkeep, no refund. Troops must be standing, not marching.',
   'recall <army>': 'Turn a marching army around on its route',
-  'costs [building|unit] [level]': 'Show costs, time, upkeep and permitted terrain',
+  'costs [building|unit] [level]':
+    'Show costs, time, upkeep, where a building may stand, and (when the server is up) your population room',
   'garrison <rule> [wall-json] [gate-json]': 'Assign capital wall and gate troops; the rest stay in reserve',
   'fortify <kind> <col> <row> | <edit-json>': 'Add a fort piece or submit a batch of place/remove edits',
   'cancel-fort': 'Cancel the active fortification order',
@@ -57,6 +90,8 @@ const commands = {
   'treaty list': 'Show pacts and kingdom IDs, including public oathbreaker marks',
   'treaty propose <kingdom> [hours]': 'Propose a non-aggression pact to another kingdom',
   'treaty accept|reject|break <pact>': `Answer a proposal or give an active pact ${DIPLOMACY.noticeHours} hours’ notice`,
+  'treaty renew <pact>':
+    'Renew in one step: on an active pact the first side asks and the partner answers with the same command (each pays the fee), which adds the same duration; on a pact that just ended it sends a fresh offer. Pacts never renew on their own.',
   'gift <kingdom> <resource> <amount>': 'Send a resource caravan to another kingdom',
   'trade list': 'List open offers and your shipments',
   'trade offer <give-resource> <give-amount> <want-resource> <want-amount>': 'Post a public offer',
@@ -85,28 +120,119 @@ const quantities = (items: object) =>
     .join(', ') || 'none';
 const cargo = (item: Cargo) => `${item.amount} ${item.resource}`;
 
-function costs(item?: string, level = 1) {
+interface MarchPreview {
+  estimate: BattleEstimate;
+  targetRegionId: string;
+  target: { regionId: string; name: string; isCapital: boolean; owner: RegionOwner };
+  arrivesAt: number;
+  travelHours: number;
+  truceDelayHours: number;
+  serverNow: number;
+  breakPactId?: string;
+  upkeep: {
+    atHome: Record<string, number>;
+    whileAway: Record<string, number>;
+    abroad: boolean;
+    surcharge: Record<string, number> | null;
+    surchargeReason: string | null;
+    delta: Record<string, number>;
+    warnings: { resource: string; before: number; after: number; newlyNegative: boolean }[];
+  };
+  leftBehind: {
+    regionId: string;
+    name: string;
+    units: Record<string, number>;
+    count: number;
+    exposed: boolean;
+    enemyBorder: boolean;
+  };
+  drops: { regionId: string; name: string; units: Record<string, number>; count: number }[];
+}
+
+function showMarchPreview(result: MarchPreview) {
+  const { estimate, target, upkeep, leftBehind } = result;
+  console.log(
+    `Target: ${target.name} [${id(target.regionId)}]${target.isCapital ? ' (a capital)' : ''} | held by: ${ownerText(target.owner)}${target.owner.kind === 'player' ? ` | you will fight kingdom ${target.owner.name}, not bandits` : ''}`,
+  );
+  console.log(
+    `Odds: ${estimate.outlook}${estimate.outlook === estimate.source ? '' : ` [from: ${estimate.source}]`} - ${ODDS_GLOSSARY[estimate.outlook] ?? ''}${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''}`,
+  );
+  console.log(
+    `Arrives ${eta(result.arrivesAt, result.serverNow)} Cairo = ${number(result.travelHours)}h on the road${result.truceDelayHours > 0.05 ? ` + ${number(result.truceDelayHours)}h night truce (armies stand still 01:00 to 09:00 Cairo, so the same trip is longer when it crosses the night)` : ''}`,
+  );
+  console.log(
+    `Upkeep of the marching column: ${perHour(upkeep.atHome)} per hour at home${upkeep.abroad ? `, ${perHour(upkeep.whileAway)} per hour while outside your land (+${perHour(upkeep.surcharge ?? {})}). ${upkeep.surchargeReason ?? ''}` : ' (the target is your own land, so no surcharge)'}`,
+  );
+  console.log(`Your total hourly bill changes by ${perHour(upkeep.delta)} (negative = saving).`);
+  for (const w of upkeep.warnings)
+    console.log(
+      `WARNING income ${w.resource} ${number(w.before)}/h -> ${number(w.after)}/h${w.newlyNegative ? ' (turns negative)' : ''}`,
+    );
+  console.log(
+    `Staying at ${leftBehind.name}: ${leftBehind.count ? `${leftBehind.count} (${units(leftBehind.units)})` : 'nobody'}${leftBehind.exposed ? ' | WARNING exposed: another kingdom borders it and no troops stay, so anyone can walk in. Use --leave to keep a garrison.' : leftBehind.enemyBorder ? ' | a rival borders it' : ''}`,
+  );
+  for (const d of result.drops)
+    console.log(`Garrison dropped at ${d.name} [${id(d.regionId)}]: ${d.count} (${units(d.units)})`);
+}
+
+/** Who holds a region, in words nobody can mistake: a kingdom by name, bandits, or empty land. */
+const ownerText = (owner: RegionOwner) =>
+  owner.kind === 'own'
+    ? `YOURS (${owner.name})`
+    : owner.kind === 'player'
+      ? `PLAYER kingdom ${owner.name}`
+      : owner.kind === 'bandits'
+        ? 'BANDITS (neutral)'
+        : 'empty land (nobody)';
+
+/** Free population places: cap minus civilians minus every soldier trained, marching or queued. */
+const populationRoom = (k: KingdomView) => k.populationCap - k.population - k.militaryPopulation;
+
+function costs(item?: string, level = 1, k?: KingdomView) {
+  if (k)
+    console.log(
+      `Your population: ${populationRoom(k)} free places (cap ${k.populationCap}, ${k.population} civilians, ${k.militaryPopulation} soldiers or queued). Every soldier takes one place; build or upgrade houses to raise the cap.`,
+    );
   for (const id of BUILDING_IDS.filter((b) => !item || b === item)) {
     const def = BUILDINGS[id];
-    const terrain =
-      def.production?.map((p) => p.terrain + (p.requiresIron ? '+iron' : '')).join(', ') ?? 'any terrain';
     console.log(
-      `${id} L${level}${def.milestone > ACTIVE_MILESTONE ? ' (locked)' : ''} | ${quantities(buildCost(id, level))} | ${buildSeconds(id, level)}s | upkeep none | ${def.location}, ${terrain}`,
+      `${id} L${level}${def.milestone > ACTIVE_MILESTONE ? ' (locked)' : ''} | ${quantities(buildCost(id, level))} | ${buildSeconds(id, level)}s | upkeep none | ${locationRule(id)}`,
     );
   }
   for (const id of UNIT_IDS.filter((u) => !item || u === item)) {
     const def = UNITS[id];
+    const home = armyUpkeep({ [id]: 1 }, false, ARMY_ABROAD_UPKEEP_MULTIPLIER);
+    const away = armyUpkeep({ [id]: 1 }, true, ARMY_ABROAD_UPKEEP_MULTIPLIER);
+    const roomNote = k
+      ? ` | population: needs ${def.populationCost} each, you have room for ${Math.floor(Math.max(0, populationRoom(k)) / def.populationCost)}${populationRoom(k) <= 0 ? ' (FULL: build houses or dismiss troops)' : ''}`
+      : ` | population ${def.populationCost} each`;
     console.log(
-      `${id}${def.milestone > ACTIVE_MILESTONE ? ' (locked)' : ''} | ${quantities(def.cost)} | ${def.trainSeconds}s per unit | upkeep/h ${quantities(def.upkeepPerHour)} | ${def.trainedAt} (${BUILDINGS[def.trainedAt].location}, any terrain)`,
+      `${id}${def.milestone > ACTIVE_MILESTONE ? ' (locked)' : ''} | ${quantities(def.cost)} | ${def.trainSeconds}s per unit | upkeep/h at home ${perHour(home)}, outside your land ${perHour(away)}${roomNote} | ${def.trainedAt} (${BUILDINGS[def.trainedAt].location}, any terrain)`,
     );
   }
   if (item && ![...BUILDING_IDS, ...UNIT_IDS].some((id) => id === item))
     throw new Error(`Unknown building or unit ${item}`);
+  if (!item || UNIT_IDS.some((u) => u === item)) console.log(abroadReason());
 }
 
 function help() {
   console.log('pnpm -s bot <name> <command> [args]');
   for (const [syntax, description] of Object.entries(commands)) console.log(`  ${syntax} — ${description}`);
+  console.log('Odds words in march previews and scouts:');
+  for (const [word, meaning] of Object.entries(ODDS_GLOSSARY)) console.log(`  ${word}: ${meaning}`);
+  console.log(
+    `Stances for outposts (field): ${Object.entries(STANCE_WORDS)
+      .map(([id, text]) => `${id} = ${text}`)
+      .join('; ')}.`,
+  );
+  console.log(
+    `Capital defence rules (garrison): ${Object.entries(RULE_WORDS)
+      .map(([id, text]) => `${id} = ${text}`)
+      .join('; ')}.`,
+  );
+  console.log(RESERVE_WORDS);
+  console.log(EXPOSURE_WORDS);
+  console.log(abroadReason());
   console.log(
     `Buildings: ${BUILDING_IDS.filter((b) => BUILDINGS[b].milestone <= ACTIVE_MILESTONE).join(', ')}`,
   );
@@ -153,7 +279,9 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
     );
   }
   for (const r of k.regions.filter((r) => r.exposed))
-    console.log(`WARNING ${r.name} is exposed | no garrison, enemy border`);
+    console.log(
+      `WARNING ${r.name} is exposed | no troops stand there and another kingdom borders it, so anyone can walk in (leave a garrison; see help)`,
+    );
   console.log(`Population ${k.population}/${k.populationCap} | military ${k.militaryPopulation}`);
   console.log(
     `Regions: ${k.regions.map((r) => `${id(r.id)} ${r.name}${r.id === k.capitalRegionId ? ' (capital)' : ''}`).join('; ') || 'none'}`,
@@ -179,7 +307,7 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
   for (const a of k.armies) {
     const from = a.regionId ?? a.path?.[0] ?? null;
     console.log(
-      `  ${id(a.id)}${a.returning ? ' (returning)' : ''} ${unitTotal(a.units)} (${units(a.units)}) @ ${place(from)}${a.targetRegionId ? ` → ${place(a.targetRegionId)} [${id(a.targetRegionId)}] ${eta(a.arrivesAt, clock.gameNow)}` : ''}`,
+      `  ${id(a.id)}${a.returning ? ' (returning)' : ''} ${unitTotal(a.units)} (${units(a.units)}) @ ${place(from)}${a.targetRegionId ? ` → ${place(a.targetRegionId)} [${id(a.targetRegionId)}] ${armyEta(a.arrivesAt, clock.gameNow)}` : ''}`,
     );
   }
   for (const s of k.sieges)
@@ -192,6 +320,21 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
     );
   console.log(
     `Incoming: ${k.incoming.map((a) => `${a.fromKingdomName} → ${place(a.targetRegionId)} ${eta(a.arrivesAt, clock.gameNow)}`).join('; ') || 'none'}`,
+  );
+  console.log(
+    `Pacts: ${
+      k.pacts
+        .map((p) => {
+          const left = (p.endsAt - clock.gameNow) / MS_PER_HOUR;
+          const flags = [
+            p.noticeBy ? 'notice given, ends early' : '',
+            p.renewalBy ? (p.renewalBy === k.id ? 'you asked to renew' : 'partner asked to renew') : '',
+            left <= DIPLOMACY.endWarningHours ? 'ENDING SOON: treaty renew' : '',
+          ].filter(Boolean);
+          return `${id(p.id)} with ${p.withName} ends ${date(p.endsAt)} Cairo (${number(Math.max(0, left))}h left)${flags.length ? ` [${flags.join('; ')}]` : ''}`;
+        })
+        .join('; ') || 'none'
+    }`,
   );
   console.log(`Unread notifications: ${notes.unread}`);
   for (const n of notes.latest) console.log(`  ${n.title} — ${n.body}`);
@@ -236,7 +379,7 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
           .map((p) => p.id)
           .join('/')}`;
     console.log(
-      `${id(r.id)} ${r.name} | ${r.ownerName ?? 'neutral'} | ${r.terrain}${r.hasIron ? '+iron' : ''} ${field}${r.fortLevel ? ` fort L${r.fortLevel}` : ''} | def ${defenders} | adj ${adj.join(',')} ${mine ? `| supply ${connected.has(r.id) ? 'yes' : 'cut'}` : ''}`.trimEnd(),
+      `${id(r.id)} ${r.name} | ${ownerText(describeOwner(r, k.id))} | ${r.terrain}${r.hasIron ? '+iron' : ''} ${field}${r.fortLevel ? ` fort L${r.fortLevel}` : ''} | def ${defenders} | adj ${adj.join(',')} ${mine ? `| supply ${connected.has(r.id) ? 'yes' : 'cut'}` : ''}`.trimEnd(),
     );
   }
 }
@@ -245,7 +388,23 @@ async function main() {
   const [name, command = 'help', ...rawArgs] = process.argv.slice(2);
   const preview = command === 'march' && rawArgs.includes('--preview');
   const betray = command === 'march' && rawArgs.includes('--betray');
-  const args = command === 'march' ? rawArgs.filter((a) => a !== '--preview' && a !== '--betray') : rawArgs;
+  const confirm = (command === 'march' || command === 'train') && rawArgs.includes('--yes');
+  // Flags with a value (--leave, --drop) are pulled out of the positional arguments.
+  const flagValues: Record<string, string[]> = { '--leave': [], '--drop': [] };
+  const args: string[] = [];
+  for (let i = 0; i < rawArgs.length; i++) {
+    const a = rawArgs[i] ?? '';
+    if (command === 'march' && a in flagValues) {
+      const value = rawArgs[i + 1];
+      if (!value || value.startsWith('--')) throw new Error(`${a} needs a value. Run help for syntax.`);
+      flagValues[a]?.push(value);
+      i++;
+    } else if (
+      !(command === 'march' || command === 'train') ||
+      !['--preview', '--betray', '--yes'].includes(a)
+    )
+      args.push(a);
+  }
   if (!name || name === 'help' || name === '--help' || command === 'help') return help();
   if (!Object.keys(commands).some((syntax) => syntax.split(' ')[0] === command))
     throw new Error(`Unknown command ${command}. Run help.`);
@@ -266,8 +425,14 @@ async function main() {
     if (!Number.isSafeInteger(value)) throw new Error(`${label} must be an integer`);
     return value;
   };
-  if (command === 'costs') return costs(args[0], args[1] ? integer(1, 'level') : 1);
   const request = client(name);
+  if (command === 'costs') {
+    // With a running server the prices also show your own population room; without one they are static.
+    const mine = await request<{ kingdoms: { id: string }[] }>('/me').catch(() => undefined);
+    const first = mine?.kingdoms[0];
+    const own = first ? await request<Reply>(`/kingdoms/${first.id}`).catch(() => undefined) : undefined;
+    return costs(args[0], args[1] ? integer(1, 'level') : 1, own?.kingdom);
+  }
   if (command === 'seasons') {
     const { seasons } = await request<{ seasons: SeasonSummary[] }>('/seasons');
     for (const s of seasons)
@@ -329,8 +494,15 @@ async function main() {
       }
       for (const t of view.treaties) {
         const deadline = t.status === 'pending' ? t.offerExpiresAt : t.endsAt;
+        const left = deadline ? Math.max(0, (deadline - view.serverNow) / MS_PER_HOUR) : null;
+        const label =
+          t.status === 'pending'
+            ? `offer expires ${deadline ? date(deadline) : ''} Cairo`
+            : t.status === 'active'
+              ? `ENDS ${deadline ? date(deadline) : ''} Cairo`
+              : `${t.status} ${deadline ? date(deadline) : ''} Cairo`;
         console.log(
-          `${id(t.id)} | ${id(t.proposerId)} → ${id(t.recipientId)} | ${t.status} | ${t.durationHours}h${t.status === 'pending' ? ` | ${t.feeGold} gold per side` : ''}${deadline ? ` | ${date(deadline)} Cairo` : ''}${t.noticeBy ? ' | notice given' : ''}`,
+          `${id(t.id)} | ${id(t.proposerId)} → ${id(t.recipientId)} | ${t.status} | ${t.durationHours}h${t.status === 'pending' ? ` | ${t.feeGold} gold per side` : ''} | ${label}${left !== null && t.status !== 'ended' ? ` (${number(left)}h left)` : ''}${t.noticeBy ? ' | notice given' : ''}${t.renewalBy ? ` | renewal asked by ${id(t.renewalBy)}` : ''}`,
         );
       }
       if (!view.treaties.length) console.log('No treaties.');
@@ -343,13 +515,25 @@ async function main() {
       });
       return console.log(`Proposed pact ${id(result.id)}`);
     }
-    if (action !== 'accept' && action !== 'reject' && action !== 'break')
+    if (action !== 'accept' && action !== 'reject' && action !== 'break' && action !== 'renew')
       throw new Error('Unknown treaty action.');
     const treatyId = resolveId(
       arg(1, 'pact'),
       view.treaties.map((t) => t.id),
     );
-    const result = await politicalAct<{ endsAt?: number }>(`/treaties/${treatyId}`, { action });
+    const result = await politicalAct<{
+      endsAt?: number;
+      renewalRequested?: boolean;
+      proposed?: boolean;
+    }>(`/treaties/${treatyId}`, { action });
+    if (action === 'renew')
+      return console.log(
+        result.proposed
+          ? 'The pact had ended, so a fresh offer with the same terms was sent. It starts when the other side accepts.'
+          : result.renewalRequested
+            ? `Renewal asked. The other side must run treaty renew ${id(treatyId)} too (each pays ${DIPLOMACY.pactGold} gold). The pact still ends ${result.endsAt ? date(result.endsAt) : 'on time'} Cairo until then.`
+            : `Pact renewed | now ends ${result.endsAt ? date(result.endsAt) : '?'} Cairo`,
+      );
     return console.log(
       `${action === 'break' ? 'Notice given' : action === 'accept' ? 'Pact accepted' : 'Pact rejected'}${result.endsAt ? ` | ends ${date(result.endsAt)} Cairo` : ''}`,
     );
@@ -376,10 +560,21 @@ async function main() {
         const maker = view.kingdoms.find((k) => k.id === o.makerId)?.name ?? id(o.makerId);
         console.log(`${id(o.id)} | ${maker} gives ${cargo(o.give)} for ${cargo(o.want)} | ${o.status}`);
       }
+      const kingdomName = (kingdomId: string) =>
+        view.kingdoms.find((k) => k.id === kingdomId)?.name ?? id(kingdomId);
       for (const c of view.caravans) {
-        console.log(
-          `${id(c.id)} | ${c.senderId === current.id ? 'outgoing' : 'incoming'} ${cargo(c.cargo)} | ${c.status} | ${c.path.length - 1} hops${c.delivered === null ? ` | ETA ${date(c.arrivesAt)} Cairo` : ` | delivered ${c.delivered}`}`,
-        );
+        const mine = c.senderId === current.id;
+        const other = kingdomName(mine ? c.recipientId : c.senderId);
+        const got = c.delivered ?? 0;
+        const lost = Math.round((c.cargo.amount - got) * 10) / 10;
+        const what = `${c.cargo.amount} ${c.cargo.resource}`;
+        const text =
+          c.status === 'travelling'
+            ? `ON THE ROAD: ${mine ? `you send ${what} to ${other}` : `${other} sends you ${what}`}, arrives ${date(c.arrivesAt)} Cairo (${c.path.length - 1} hops)`
+            : c.status === 'raided'
+              ? `RAIDED on the road: the ${what} ${mine ? `you sent to ${other}` : `${other} sent you`} was all lost`
+              : `ARRIVED: ${mine ? `${other} received ${Math.round(got * 10) / 10} of the ${what} you sent` : `you received ${Math.round(got * 10) / 10} of the ${what} ${other} sent`}${lost > 0 ? `; ${lost} ${c.cargo.resource} was lost because the receiver's storage was full` : ''}`;
+        console.log(`${id(c.id)} | ${text}`);
       }
       if (!view.offers.length && !view.caravans.length) console.log('No trade offers or shipments.');
       return;
@@ -424,7 +619,7 @@ async function main() {
     );
   }
 
-  const { kingdom: k } = await request<Reply>(base);
+  const { kingdom: k, serverNow: now0 } = await request<Reply>(base);
   const getMap = async () => (await request<{ map: MapView }>(`/seasons/${current.seasonId}/map`)).map;
   const mapRegion = async (value: string) =>
     value === 'capital' && k.capitalRegionId
@@ -461,18 +656,31 @@ async function main() {
       return showMap(request, k, await getMap());
     case 'scout': {
       const region = await mapRegion(arg(0, 'region'));
-      const { visible } = await request<{ visible: VisibleDefence }>(`${base}/scout/${region}`);
+      const {
+        visible,
+        owner,
+        region: where,
+      } = await request<{
+        visible: VisibleDefence;
+        owner: RegionOwner;
+        region: { id: string; name: string; isCapital: boolean };
+      }>(`${base}/scout/${region}`);
+      console.log(
+        `${where.name} [${id(where.id)}]${where.isCapital ? ' (a capital)' : ''} | holder right now: ${ownerText(owner)}`,
+      );
       if (visible.kind === 'bandits' || visible.kind === 'adjacent')
         return console.log(
-          `${visible.terrain} | ${visible.kind} | roughly ${rangeText(visible.troops)} defenders`,
+          `${visible.terrain} | ${visible.kind === 'bandits' ? 'bandit camp' : 'rival kingdom, rough count'} | roughly ${rangeText(visible.troops)} defenders (${ODDS_GLOSSARY[visible.kind]})`,
         );
       if (visible.kind !== 'last_seen')
         return console.log(
-          visible.kind === 'friendly' ? 'Owned region. See status.' : 'No scouting information.',
+          visible.kind === 'friendly'
+            ? 'Owned region. See status.'
+            : 'No scouting information: it is not next to your land and you have not fought there.',
         );
       const { scout } = visible;
       return console.log(
-        `${scout.terrain} | seen ${date(scout.seenAt)} Cairo | ${scout.unitsConcealed ? 'garrison concealed' : units(scout.units)} | ${scout.pieces.map((p) => `${p.kind}@${p.col},${p.row}`).join(', ') || 'no known forts'}`,
+        `${scout.terrain} | last seen (not live) ${date(scout.seenAt)} Cairo |${scout.unitsConcealed ? 'garrison concealed' : units(scout.units)} | ${scout.pieces.map((p) => `${p.kind}@${p.col},${p.row}`).join(', ') || 'no known forts'}`,
       );
     }
     case 'build':
@@ -499,6 +707,17 @@ async function main() {
       );
     }
     case 'cancel': {
+      const wanted = arg(0, 'queue id');
+      if (![...k.queue, ...k.training].some((q) => q.id.startsWith(wanted))) {
+        const past = await request<{ order: { kind: string; status: string } }>(
+          `${base}/orders/${encodeURIComponent(wanted)}`,
+        ).catch(() => undefined);
+        if (past)
+          return console.log(
+            `That ${past.order.kind} order already ${past.order.status === 'done' ? 'finished' : past.order.status}, so there is nothing left to cancel or refund.`,
+          );
+        throw new Error(`No order with id ${wanted}. Run status to see your active orders.`);
+      }
       const order = resolveId(
         arg(0, 'queue id'),
         [...k.queue, ...k.training].map((q) => q.id),
@@ -509,6 +728,42 @@ async function main() {
     case 'train': {
       const unit = arg(0, 'unit');
       const count = integer(1, 'count');
+      const def = UNIT_IDS.find((u) => u === unit) ? UNITS[unit as keyof typeof UNITS] : undefined;
+      if (def) {
+        const stock = Object.fromEntries(
+          RESOURCE_IDS.map((r) => [r, currentAmount(k.resources[r], now0)]),
+        ) as Record<ResourceId, number>;
+        const rates = Object.fromEntries(RESOURCE_IDS.map((r) => [r, k.resources[r].ratePerHour])) as Record<
+          ResourceId,
+          number
+        >;
+        const preview = previewTraining({
+          unit,
+          count,
+          buildingLevel:
+            k.buildings.find((b) => b.regionId === k.capitalRegionId && b.type === def.trainedAt)?.level ?? 0,
+          populationHeadroom: populationRoom(k),
+          stock,
+          ratesPerHour: rates,
+        });
+        console.log(
+          `Order: ${count} ${unit} | cost ${preview.plan.ok ? quantities(preview.plan.cost) : 'n/a'} | population: needs ${preview.populationNeeded}, room ${Math.max(0, populationRoom(k))}${preview.populationShortfall > 0 ? ` -> SHORT by ${preview.populationShortfall} (build houses, or dismiss troops you do not need)` : ''}`,
+        );
+        if (preview.missing.length)
+          console.log(`You cannot pay this yet: not enough ${preview.missing.join(', ')} in stock.`);
+        console.log(
+          `Upkeep once trained: +${perHour(preview.upkeepPerHour)} per hour while they stand in your land; food doubles outside it.`,
+        );
+        const bad = preview.warnings.map(
+          (w) =>
+            `${w.resource} ${number(w.before)}/h -> ${number(w.after)}/h${w.newlyNegative ? ' (NEW)' : ''}`,
+        );
+        if (bad.length) console.log(`WARNING income below zero after this order: ${bad.join(', ')}`);
+        if (preview.warnings.some((w) => w.newlyNegative) && !confirm)
+          throw new Error(
+            'Not ordered: this would push an income below zero, so stock would drain every hour. Re-run with --yes to order anyway, or train fewer, or raise income first.',
+          );
+      }
       const { kingdom, serverNow } = await act('/training', 'POST', { unit, count });
       const order = kingdom.training.find(
         (q) => !k.training.some((old) => old.id === q.id) && q.unit === unit,
@@ -525,40 +780,74 @@ async function main() {
       const army = k.armies.find((a) => a.id === armyId && a.status === 'stationed');
       if (!army?.regionId) throw new Error('no_army: choose a stationed army');
       const targetRegionId = await mapRegion(arg(1, 'region'));
+      let sent: Record<string, number> = args[4] ? (json(4, 'units') as Record<string, number>) : army.units;
+      // --leave keeps those troops where they stand; the rest of the chosen units march.
+      for (const text of flagValues['--leave'] ?? []) {
+        const leave = parseUnitList(text);
+        if (!leave) throw new Error(`--leave ${text}: use unit:count pairs such as spearman:10,archer:5`);
+        const rest = unitsAfterLeaving(sent, leave);
+        if (!rest)
+          throw new Error(
+            `--leave ${text}: you cannot leave more than the army has, and at least one soldier must march`,
+          );
+        sent = rest;
+      }
+      const drops: { regionId: string; units: Record<string, number> }[] = [];
+      for (const text of flagValues['--drop'] ?? []) {
+        const cut = text.indexOf(':');
+        const dropUnits = cut > 0 ? parseUnitList(text.slice(cut + 1)) : null;
+        if (!dropUnits) throw new Error(`--drop ${text}: use region:unit:count such as 3a0fc3fd:spearman:5`);
+        drops.push({ regionId: await mapRegion(text.slice(0, cut)), units: dropUnits });
+      }
       const order = {
         fromRegionId: army.regionId,
         targetRegionId,
         mode: args[2],
         plan: args[3] ? json(3, 'attack plan') : undefined,
-        units: args[4] ? json(4, 'units') : army.units,
+        units: sent,
+        ...(drops.length ? { drops } : {}),
       };
-      const result = await request<{
-        estimate: BattleEstimate;
-        targetRegionId: string;
-        arrivesAt: number;
-        serverNow: number;
-        breakPactId?: string;
-      }>(`${base}/marches/preview`, 'POST', order);
-      const { estimate } = result;
-      console.log(
-        `Estimate for ${id(result.targetRegionId)} | ${estimate.outlook} (${estimate.source})${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''} | arrives ${eta(result.arrivesAt, result.serverNow)} Cairo`,
-      );
+      const result = await request<MarchPreview>(`${base}/marches/preview`, 'POST', order);
+      showMarchPreview(result);
       if (result.breakPactId)
         console.log(
           `This march breaks a pact and marks you Oathbreaker for ${DIPLOMACY.betrayalHours}h. Confirm with --betray.`,
         );
       if (preview) return;
+      if (result.upkeep.warnings.some((w) => w.newlyNegative) && !confirm)
+        throw new Error(
+          'Not sent: this order would push an income below zero (see WARNING above). Re-run with --yes to send anyway.',
+        );
       const { kingdom, serverNow } = await act('/marches', 'POST', {
         ...order,
         ...(betray && result.breakPactId ? { breakPactId: result.breakPactId } : {}),
       });
       const march = kingdom.armies.find(
-        (a) => a.status === 'marching' && !k.armies.some((old) => old.id === a.id),
+        (a) =>
+          a.status === 'marching' &&
+          a.targetRegionId === result.targetRegionId &&
+          !k.armies.some((old) => old.id === a.id),
       );
       return console.log(
         march?.targetRegionId
-          ? `${id(march.id)} → ${id(march.targetRegionId)} | arrives ${eta(march.arrivesAt, serverNow)} Cairo`
+          ? `${id(march.id)} → ${id(march.targetRegionId)} | arrives ${eta(march.arrivesAt, serverNow)} Cairo${drops.length ? ` | ${drops.length} garrison column(s) also on their way` : ''}`
           : 'March ordered',
+      );
+    }
+    case 'dismiss': {
+      const armyId = resolveId(
+        arg(0, 'army'),
+        k.armies.map((a) => a.id),
+      );
+      const army = k.armies.find((a) => a.id === armyId);
+      if (!army?.regionId || army.status !== 'stationed')
+        throw new Error('Only troops standing in a region can be dismissed, not a marching column.');
+      const unit = arg(1, 'unit');
+      const count = integer(2, 'count');
+      const result = await act('/dismissals', 'POST', { regionId: army.regionId, units: { [unit]: count } });
+      const freed = UNIT_IDS.find((u) => u === unit);
+      return console.log(
+        `Dismissed ${count} ${unit}${freed ? `: frees ${count * UNITS[freed].populationCost} population and saves ${perHour(armyUpkeep({ [freed]: count }, false, ARMY_ABROAD_UPKEEP_MULTIPLIER))} per hour at home. No refund.` : ''} (${unitTotal(result.kingdom.armies.find((a) => a.regionId === army.regionId)?.units ?? {})} left there)`,
       );
     }
     case 'recall': {

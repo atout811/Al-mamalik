@@ -29,6 +29,17 @@ export interface JournalKingdom {
   readonly incoming: readonly { fromName: string; arrivesAt: UtcMillis }[];
   readonly battlesWon: number;
   readonly battlesLost: number;
+  /** Active pacts of this kingdom that end within the next 24 hours. */
+  readonly pactsEnding?: readonly JournalPactEnd[];
+}
+
+/** A pact that ends within a day of the journal, with the other side's name. */
+export interface JournalPactEnd {
+  readonly aName: string;
+  readonly bName: string;
+  readonly endsAt: UtcMillis;
+  /** True when it ends before the next Cairo midnight. */
+  readonly today: boolean;
 }
 
 export interface JournalData {
@@ -38,6 +49,8 @@ export interface JournalData {
   readonly kingdoms: readonly JournalKingdom[];
   readonly ranking?: readonly ScoreRow[];
   readonly politics?: readonly string[];
+  /** Every pact that ends in the next 24 hours, so nobody finds out by losing a region (round 2). */
+  readonly pactsEnding?: readonly JournalPactEnd[];
   readonly pointsChanges?: Readonly<Record<string, ReturnType<typeof scoreChanges>>>;
 }
 
@@ -133,6 +146,8 @@ export function formatGroupJournal(data: JournalData): string {
 
   if (data.politics?.length)
     lines.push('', '🤝 العهود والتجارة', ...data.politics.map((line) => `• ${line}`));
+  if (data.pactsEnding?.length)
+    lines.push('', '⏳ عهود بتنتهي خلال 24 ساعة', ...data.pactsEnding.map((p) => `• ${pactEndText(p)}`));
 
   if (data.ranking?.length) {
     lines.push('', '👑 الترتيب بالنقاط');
@@ -159,6 +174,10 @@ function cairoClock(t: UtcMillis): string {
   return `${String(l.hour).padStart(2, '0')}:${String(l.minute).padStart(2, '0')}`;
 }
 
+function pactEndText(p: JournalPactEnd): string {
+  return `عهد مملكة ${p.aName} ومملكة ${p.bName} بينتهي ${p.today ? 'النهاردة' : 'بكرة'} ${cairoClock(p.endsAt)} بتوقيت القاهرة`;
+}
+
 /** One kingdom's private summary of the last 24 hours. */
 export function formatKingdomJournal(data: JournalData, kingdom: JournalKingdom): string {
   const lines: string[] = [`📜 ملخص مملكة ${kingdom.name} — اليوم ${data.dayNumber}`, ''];
@@ -176,6 +195,9 @@ export function formatKingdomJournal(data: JournalData, kingdom: JournalKingdom)
   }
   for (const i of kingdom.incoming) {
     lines.push(`⚠️ جيش من مملكة ${i.fromName} جاي عليك، هيوصل ${cairoClock(i.arrivesAt)} بتوقيت القاهرة`);
+  }
+  for (const p of kingdom.pactsEnding ?? []) {
+    lines.push(`⏳ ${pactEndText(p)}. جدّده لو عايزه يكمل.`);
   }
 
   lines.push('', `🗺️ الأقاليم: ${kingdom.regions}`);

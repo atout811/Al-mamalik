@@ -89,6 +89,27 @@ export async function collectJournalData(
     [seasonId],
   );
 
+  const pactRows = await tx.query<{
+    a_id: string;
+    b_id: string;
+    a_name: string;
+    b_name: string;
+    ends_at: Date;
+  }>(
+    `select t.proposer_id as a_id, t.recipient_id as b_id, a.name as a_name, b.name as b_name, t.ends_at
+     from treaties t join kingdoms a on a.id = t.proposer_id join kingdoms b on b.id = t.recipient_id
+     where t.season_id = $1 and t.status = 'active' and t.ends_at > $2 and t.ends_at <= $3
+     order by t.ends_at, t.id`,
+    [seasonId, to, iso(at + DAY_MS)],
+  );
+  const pacts = pactRows.map((p) => ({
+    aId: p.a_id,
+    bId: p.b_id,
+    aName: p.a_name,
+    bName: p.b_name,
+    endsAt: p.ends_at.getTime(),
+    today: cairoDayKey(p.ends_at.getTime()) === cairoDayKey(at),
+  }));
   const kingdoms: JournalKingdom[] = [];
   for (const row of kingdomRows) {
     const [regions] = await tx.query<{ n: number }>(
@@ -129,6 +150,9 @@ export async function collectJournalData(
       built: built.map((b) => ({ type: b.building_type, level: b.target_level })),
       trained: trained.map((t) => ({ unit: t.unit_type, count: t.count })),
       incoming: incoming.map((i) => ({ fromName: i.from_name, arrivesAt: i.arrives_at.getTime() })),
+      pactsEnding: pacts
+        .filter((p) => p.aId === row.id || p.bId === row.id)
+        .map(({ aName, bName, endsAt, today }) => ({ aName, bName, endsAt, today })),
       battlesWon: battleRows.filter(
         (b) =>
           (b.attacker_id === row.id && b.result === 'attacker_won') ||
@@ -175,6 +199,7 @@ export async function collectJournalData(
     ranking,
     pointsChanges,
     politics: politics.map((line) => line.body),
+    pactsEnding: pacts.map(({ aName, bName, endsAt, today }) => ({ aName, bName, endsAt, today })),
   };
 }
 

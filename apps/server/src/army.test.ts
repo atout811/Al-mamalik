@@ -153,7 +153,7 @@ describe('training', () => {
 });
 
 describe('marching', () => {
-  it('moves part of the garrison, takes at least 3 hours, doubles its upkeep, then stations it at the target', async () => {
+  it('moves part of the garrison, takes at least 3 hours, keeps the home upkeep inside own land, then stations it', async () => {
     const trained = await trainedSpearmen(10);
     const target = await otherRegionId();
     await db.query("update regions set neutral_garrison = '{}'::jsonb where id = $1", [target]);
@@ -170,8 +170,9 @@ describe('marching', () => {
     expect(home.units).toEqual({ spearman: 6 });
     expect(marching.units).toEqual({ spearman: 4 });
     expect((marching.arrivesAt ?? 0) - clock).toBeGreaterThanOrEqual(MIN_MARCH_HOURS * HOUR);
-    // 6 at home x1 + 4 abroad x2 = 14 food per hour
-    expect(stock(out, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 14);
+    // The target is one of our own regions, so the marching four still eat the home price (round 2):
+    // 6 + 4 = 10 food per hour. Only troops bound for, or standing in, foreign land eat double.
+    expect(stock(out, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10);
 
     clock = (marching.arrivesAt ?? 0) + SECOND;
     const arrived = await get();

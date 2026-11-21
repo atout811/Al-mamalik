@@ -1,7 +1,17 @@
 import {
+  abroadReason,
+  abroadSurcharge,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  armyAtHome,
+  armyUpkeep,
+  describeOwner,
   estimateBattle,
+  incomeWarnings,
   isUnitId,
-  marchArrival,
+  kingdomUpkeep,
+  marchTimeline,
+  RESOURCE_IDS,
+  regionExposure,
   routeToFirstFight,
   roadEntrySide,
   sanitizeAttackPlan,
@@ -9,13 +19,15 @@ import {
   snapshotFromLog,
   troopRange,
   unitTotal,
+  type ResourceAmounts,
+  type ResourceId,
   type ScoutSnapshot,
   type SiegeLog,
   type VisibleDefence,
 } from '@mamalik/shared';
 import { getSeasonMap, type MapRegion, type MapView } from './map.ts';
-import { cleanUnits } from './kingdoms.ts';
-import type { MarchInput } from './army.ts';
+import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
+import { applyDrops, type MarchInput } from './army.ts';
 import type { Db } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { activePact } from './treaties.ts';
@@ -84,7 +96,13 @@ export async function scoutRegion(db: Db, userId: string, kingdomId: string, reg
   const target = map.regions.find((r) => r.id === regionId);
   if (!target) throw new ApiError(404, 'not_found');
   const visible = await visibleDefence(db, userId, map, target);
-  return { scout: visible.kind === 'last_seen' ? visible.scout : null, visible };
+  return {
+    scout: visible.kind === 'last_seen' ? visible.scout : null,
+    visible,
+    /** Named from the live map at this moment, so a region that changed hands is never called "bandits". */
+    owner: describeOwner(target, map.myKingdomId),
+    region: { id: target.id, name: target.name, isCapital: target.isCapital },
+  };
 }
 
 export async function previewMarch(db: Db, input: MarchInput) {
@@ -114,23 +132,112 @@ export async function previewMarch(db: Db, input: MarchInput) {
     input.kingdomId,
   );
   if (!route) throw new ApiError(409, 'no_route');
+  const { main: column, drops } = applyDrops(units, input.drops, route.path, map.regions, input.kingdomId);
   const target = map.regions.find((r) => r.id === route.path.at(-1));
   if (!target) throw new ApiError(404, 'not_found');
   const previous = map.regions.find((r) => r.id === route.path.at(-2));
   const plan = sanitizeAttackPlan(input.plan);
   const visible = await visibleDefence(db, input.userId, map, target);
-  const arrivesAt = marchArrival(input.now, route.hours, units);
+  const timeline = marchTimeline(input.now, route.hours, column);
+  const arrivesAt = timeline.arrivesAt;
   const pact =
     target.ownerKingdomId && target.ownerKingdomId !== input.kingdomId
       ? await activePact(db, input.kingdomId, target.ownerKingdomId, input.now)
       : undefined;
+
+  // What the order does to the bills: before and after, with the abroad surcharge named.
+  const name = (regionId: string) => map.regions.find((r) => r.id === regionId)?.name ?? '?';
+  const owned = map.regions.filter((r) => r.ownerKingdomId === input.kingdomId);
+  const ownedIds = new Set(owned.map((r) => r.id));
+  const armyRows = await db.query<{
+    status: string;
+    region_id: string | null;
+    target_region_id: string | null;
+    units: Record<string, number>;
+  }>('select status, region_id, target_region_id, units from armies where kingdom_id = $1', [
+    input.kingdomId,
+  ]);
+  const now = armyRows.map((a) => ({
+    status: a.status,
+    regionId: a.region_id,
+    targetRegionId: a.target_region_id,
+    units: cleanUnits(a.units),
+  }));
+  const standing = cleanUnits(army.units);
+  const leftBehind: Record<string, number> = { ...standing };
+  for (const [unit, count] of Object.entries(units))
+    leftBehind[unit] = (leftBehind[unit] ?? 0) - (count ?? 0);
+  const left = cleanUnits(leftBehind);
+  const hypothetical = [
+    ...now.filter((a) => !(a.status === 'stationed' && a.regionId === input.fromRegionId)),
+    ...(unitTotal(left) > 0
+      ? [{ status: 'stationed', regionId: input.fromRegionId, targetRegionId: null, units: left }]
+      : []),
+    { status: 'marching', regionId: null, targetRegionId: target.id, units: column },
+    ...drops.map((d) => ({
+      status: 'marching',
+      regionId: null,
+      targetRegionId: d.regionId,
+      units: d.units,
+    })),
+  ];
+  const before = kingdomUpkeep(owned, now);
+  const after = kingdomUpkeep(owned, hypothetical);
+  const delta = Object.fromEntries(RESOURCE_IDS.map((r) => [r, after[r] - before[r]])) as ResourceAmounts;
+  const [kingdomRow] = await db.query<KingdomRow>('select * from kingdoms where id = $1', [input.kingdomId]);
+  const stock = kingdomRow ? resourcesFromRow(kingdomRow) : undefined;
+  const rates = Object.fromEntries(RESOURCE_IDS.map((r) => [r, stock?.[r].ratePerHour ?? 0])) as Record<
+    ResourceId,
+    number
+  >;
+  const abroad = !armyAtHome(ownedIds, { status: 'marching', regionId: null, targetRegionId: target.id });
+  const origin = map.regions.find((r) => r.id === input.fromRegionId);
+  const originNeighbors = map.edges.flatMap((e) => {
+    const other = e.a === input.fromRegionId ? e.b : e.b === input.fromRegionId ? e.a : null;
+    const owner = other ? map.regions.find((r) => r.id === other) : undefined;
+    return owner ? [{ ownerKingdomId: owner.ownerKingdomId }] : [];
+  });
+  const exposure = regionExposure(input.kingdomId, unitTotal(left), originNeighbors);
   return {
     targetRegionId: target.id,
+    target: {
+      regionId: target.id,
+      name: target.name,
+      isCapital: target.isCapital,
+      owner: describeOwner(target, input.kingdomId),
+    },
     ...(pact ? { breakPactId: pact.id } : {}),
     arrivesAt,
+    travelHours: timeline.travelHours,
+    truceDelayHours: timeline.truceDelayHours,
     serverNow: input.now,
+    upkeep: {
+      /** Hourly bill of the column that marches on, as it stands at home and where it will be. */
+      atHome: armyUpkeep(column, false, ARMY_ABROAD_UPKEEP_MULTIPLIER),
+      whileAway: armyUpkeep(column, abroad, ARMY_ABROAD_UPKEEP_MULTIPLIER),
+      abroad,
+      surcharge: abroad ? abroadSurcharge(column, ARMY_ABROAD_UPKEEP_MULTIPLIER) : null,
+      surchargeReason: abroad ? abroadReason() : null,
+      /** Change to the kingdom's total hourly bill caused by this order. */
+      delta,
+      warnings: incomeWarnings(rates, delta),
+    },
+    leftBehind: {
+      regionId: input.fromRegionId,
+      name: origin?.name ?? name(input.fromRegionId),
+      units: left,
+      count: unitTotal(left),
+      exposed: exposure.exposed,
+      enemyBorder: exposure.enemyBorder,
+    },
+    drops: drops.map((d) => ({
+      regionId: d.regionId,
+      name: name(d.regionId),
+      units: d.units,
+      count: unitTotal(d.units),
+    })),
     estimate: estimateBattle(
-      units,
+      column,
       {
         ...plan,
         ...(!target.isCapital && previous ? { side: roadEntrySide(previous, target) } : {}),

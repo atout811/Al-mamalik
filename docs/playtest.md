@@ -39,38 +39,40 @@ Run `pnpm -s bot <name> <command> [args]`. Use full IDs or the unique prefixes s
 `capital` also works as a region argument. Bot names can use letters `A–Z` and `a–z`, digits, `_` and `-`.
 Quote JSON arguments for your shell.
 
-| Command                                                                         | What it does                                                                                              |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `status`                                                                        | Show Cairo time, truce, day, rank, resources, buildings, queues, armies, regions and unread alerts        |
-| `map`                                                                           | List terrain, ownership, defenders where known, adjacency (`~` means river crossing) and your supply line |
-| `scout <region>`                                                                | Show a bandit range, last-seen enemy defenses, or a rough adjacent estimate                               |
-| `build <building> [plot]`                                                       | Build in an owned region. The plot is a region ID and defaults to the capital                             |
-| `upgrade <building> [plot]`                                                     | Upgrade an existing building. Supply its region if several match                                          |
-| `cancel <queueId>`                                                              | Cancel a build or training order and get a refund                                                         |
-| `train <unit> <count>`                                                          | Queue troops at the corresponding military building                                                       |
-| `march <army> <region> [assault\|siege] [plan-json] [units-json]`               | Send a stationed army. Default is all its units in a direct assault                                       |
-| `recall <army>`                                                                 | Turn around a marching army                                                                               |
-| `costs [building\|unit] [level]`                                                | Show config prices, timing, upkeep and allowed plots                                                      |
-| `garrison <rule> [wall-json] [gate-json]`                                       | Assign stationed capital troops to the wall and gate, with the rest in reserve                            |
-| `fortify <kind> <col> <row>` or `fortify <edit-json>`                           | Add one piece or submit a batch with `place` and `remove` lists                                           |
-| `cancel-fort`                                                                   | Cancel the active fortification order                                                                     |
-| `field <region> <orders-json>`                                                  | Set an outpost stance and troop placements by post                                                        |
-| `assault <siege>`                                                               | Storm a region you are besieging                                                                          |
-| `rebellion`                                                                     | Declare rebellion if your capital has fallen and you are a vassal                                         |
-| `treaty list`                                                                   | List kingdom IDs, public oathbreaker marks and your pacts                                                 |
-| `treaty propose <kingdom> [hours]`                                              | Propose non-aggression. Supply a kingdom name or ID; the default duration is 48 game hours                |
-| `treaty accept\|reject\|break <pact>`                                           | Accept, reject or give notice to end a pact                                                               |
-| `gift <kingdom> <resource> <amount>`                                            | Send a gift caravan to another kingdom                                                                    |
-| `trade offer <give-resource> <give-amount> <want-resource> <want-amount>`       | Post a public exchange offer                                                                              |
-| `trade accept\|cancel <offer>`, `trade list`                                    | Accept an offer, cancel your own offer, or list offers and shipment status                                |
-| `market [<sell-resource> <buy-resource> <lots>]`                                | Show merchant rates or convert surplus using those rates                                                  |
-| `reports`                                                                       | Show recent fights, outcomes and losses                                                                   |
-| `journal`                                                                       | Read the latest group journal and your private summary                                                    |
-| `read-alerts`                                                                   | Mark current notifications read                                                                           |
-| `seasons`, `join <season> <kingdom-name>`, `profile <display-name>`             | List open seasons, take a free slot, or change your display name                                          |
-| `share <battle>`, `unshare <battle>`                                            | Create or revoke a local replay link                                                                      |
-| `push-key`, `push-subscribe <subscription-json>`, `push-unsubscribe <endpoint>` | Inspect or manage browser push subscriptions                                                              |
-| `help`                                                                          | List commands and the currently playable buildings, units, fort pieces and garrison rules                 |
+| Command                                                                                           | What it does                                                                                                         |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `status`                                                                                          | Show Cairo time, truce, day, rank, resources, buildings, queues, armies, regions and unread alerts                   |
+| `map`                                                                                             | List terrain, ownership, defenders where known, adjacency (`~` means river crossing) and your supply line            |
+| `scout <region>`                                                                                  | Show a bandit range, last-seen enemy defenses, or a rough adjacent estimate                                          |
+| `build <building> [plot]`                                                                         | Build in an owned region. The plot is a region ID and defaults to the capital                                        |
+| `upgrade <building> [plot]`                                                                       | Upgrade an existing building. Supply its region if several match                                                     |
+| `cancel <queueId>`                                                                                | Cancel a build or training order and get a refund                                                                    |
+| `train <unit> <count>`                                                                            | Queue troops at the corresponding military building                                                                  |
+| `march <army> <region> [mode] [plan-json] [units-json] [--leave u:n] [--drop region:u:n] [--yes]` | Show owner, odds, travel and truce time, upkeep and what stays behind, then send the army (all its units by default) |
+| `dismiss <army> <unit> <count>`                                                                   | Send standing troops home for good: frees population and upkeep, no refund                                           |
+| `recall <army>`                                                                                   | Turn around a marching army                                                                                          |
+| `costs [building\|unit] [level]`                                                                  | Show config prices, timing, upkeep and allowed plots                                                                 |
+| `garrison <rule> [wall-json] [gate-json]`                                                         | Assign stationed capital troops to the wall and gate, with the rest in reserve                                       |
+| `fortify <kind> <col> <row>` or `fortify <edit-json>`                                             | Add one piece or submit a batch with `place` and `remove` lists                                                      |
+| `cancel-fort`                                                                                     | Cancel the active fortification order                                                                                |
+| `field <region> <orders-json>`                                                                    | Set an outpost stance and troop placements by post                                                                   |
+| `assault <siege>`                                                                                 | Storm a region you are besieging                                                                                     |
+| `rebellion`                                                                                       | Declare rebellion if your capital has fallen and you are a vassal                                                    |
+| `treaty list`                                                                                     | List kingdom IDs, public oathbreaker marks and your pacts                                                            |
+| `treaty propose <kingdom> [hours]`                                                                | Propose non-aggression. Supply a kingdom name or ID; the default duration is 48 game hours                           |
+| `treaty renew <pact>`                                                                             | Ask to renew an active pact (the partner answers with the same command) or re-offer a lapsed one                     |
+| `treaty accept\|reject\|break <pact>`                                                             | Accept, reject or give notice to end a pact                                                                          |
+| `gift <kingdom> <resource> <amount>`                                                              | Send a gift caravan to another kingdom                                                                               |
+| `trade offer <give-resource> <give-amount> <want-resource> <want-amount>`                         | Post a public exchange offer                                                                                         |
+| `trade accept\|cancel <offer>`, `trade list`                                                      | Accept an offer, cancel your own offer, or list offers and shipment status                                           |
+| `market [<sell-resource> <buy-resource> <lots>]`                                                  | Show merchant rates or convert surplus using those rates                                                             |
+| `reports`                                                                                         | Show recent fights, outcomes and losses                                                                              |
+| `journal`                                                                                         | Read the latest group journal and your private summary                                                               |
+| `read-alerts`                                                                                     | Mark current notifications read                                                                                      |
+| `seasons`, `join <season> <kingdom-name>`, `profile <display-name>`                               | List open seasons, take a free slot, or change your display name                                                     |
+| `share <battle>`, `unshare <battle>`                                                              | Create or revoke a local replay link                                                                                 |
+| `push-key`, `push-subscribe <subscription-json>`, `push-unsubscribe <endpoint>`                   | Inspect or manage browser push subscriptions                                                                         |
+| `help`                                                                                            | List commands and the currently playable buildings, units, fort pieces and garrison rules                            |
 
 Example opening while the clock runs or after a manual advance:
 

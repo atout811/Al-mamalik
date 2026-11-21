@@ -4,6 +4,10 @@
  * whenever `import.meta.env.DEV` is, and the bundler drops the code.
  */
 import {
+  abroadSurcharge,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  armyUpkeep,
+  describeOwner,
   BUILD_SLOTS,
   applyReward,
   buildResult,
@@ -217,6 +221,7 @@ function demoWorld() {
       reserve: { spearman: 24, archer: 12, swordsman: 8 },
       rule: 'reserve_to_breach',
     },
+    pacts: [],
     vassalage: null,
     furyUntil: null,
     protectedUntil: null,
@@ -830,6 +835,28 @@ export const demoApi = {
     const target = map.regions.find((r) => r.id === route?.path.at(-1));
     const { scout } = await demoApi.scout(kingdom.id, target?.id ?? '');
     return {
+      targetRegionId: target?.id ?? to,
+      target: {
+        regionId: target?.id ?? to,
+        name: target?.name ?? '؟',
+        isCapital: target?.isCapital ?? false,
+        owner: target
+          ? describeOwner(target, kingdom.id)
+          : describeOwner({ ownerKingdomId: null, ownerName: null, banditTroops: 0 }, kingdom.id),
+      },
+      arrivesAt: Date.now() + DEMO_MARCH_MS,
+      travelHours: 3,
+      truceDelayHours: 0,
+      upkeep: {
+        atHome: armyUpkeep(units, false, ARMY_ABROAD_UPKEEP_MULTIPLIER),
+        whileAway: armyUpkeep(units, true, ARMY_ABROAD_UPKEEP_MULTIPLIER),
+        abroad: target?.ownerKingdomId !== kingdom.id,
+        surcharge: abroadSurcharge(units, ARMY_ABROAD_UPKEEP_MULTIPLIER),
+        delta: {},
+        warnings: [],
+      },
+      leftBehind: { regionId: from, name: '', units: {}, count: 0, exposed: false, enemyBorder: false },
+      drops: [],
       estimate: estimateBattle(
         units,
         plan ?? {},
@@ -850,6 +877,9 @@ export const demoApi = {
       ),
     };
   },
+  // The demo has no real armies to dismiss and no partners to renew pacts with.
+  dismiss: () => reply(),
+  renewPact: () => reply(),
   recall: (_id: string, armyId: string) => {
     const { kingdom, map } = w();
     const army = kingdom.armies.find((a) => a.id === armyId);

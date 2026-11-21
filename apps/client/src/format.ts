@@ -9,6 +9,35 @@ import {
   type RefusalValue,
 } from '@mamalik/shared';
 
+/** Arabic twins of the plain-language rules in `shared/rules.ts`, for the army and march screens. */
+export const ABROAD_REASON_AR =
+  'الجنود برّه أراضيك بياكلوا ضعف الأكل، لأن المؤن بتتشال من بلدك. المرتب (الدهب) ما بيتغيرش.';
+export const EXPOSED_AR =
+  'مكشوف: إقليم ليك على حدود مملكة تانية ومفيهوش ولا جندي. أي حد يقدر يدخله، وانت بتاخد إنذار ساعات قليلة بس. سيب فيه حامية.';
+export const ODDS_AR: Record<string, string> = {
+  favorable: 'كل المحاكاة كسبت: فرص الفوز كويسة',
+  uncertain: 'المحاكاة فيها كسب وخسارة: المعركة مش مضمونة وهتكلف',
+  unfavorable: 'كل المحاكاة خسرت: زوّد الجنود أو الرماة قبل ما تروح',
+  unknown: 'الدفاع مجهول (عاصمة ما شفتهاش أو حامية مستخبية)',
+};
+export const STANCE_AR = {
+  hold: 'صمود: الحامية بتحارب لآخر جندي مكانها',
+  delay: 'أخّر وانسحب: الحامية بتحارب وبعدين ترجع للعاصمة لما خسائرها توصل للنسبة',
+  ambush: 'كمين: الحامية مستخبية وبتضرب الأول (في الغابات بس)',
+} as const;
+export const RESERVE_AR =
+  'الاحتياطي: الجنود اللي في العاصمة وما اتوزعوش على السور أو البوابة. قاعدة "الاحتياطي للفتحة" بتبعتهم لمكان السور المكسور.';
+
+/** "10 أكل ، 2.5 دهب" for an hourly bill; zero entries are left out. */
+export function formatBill(amounts: Readonly<Record<string, number>>): string {
+  return (
+    Object.entries(amounts)
+      .filter(([, n]) => n > 1e-9)
+      .map(([id, n]) => `${Math.round(n * 10) / 10} ${RESOURCES.find((r) => r.id === id)?.nameAr ?? id}`)
+      .join(' ، ') || 'مفيش'
+  );
+}
+
 /** Whole units, Latin digits, thousands separators. Stock is fractional internally; players see floors. */
 export function formatAmount(n: number): string {
   return Math.floor(n).toLocaleString('en-US');
@@ -74,8 +103,10 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   name_taken: 'الاسم ده محجوز، اختار اسم تاني.',
   season_not_started: 'الموسم لسه ما بدأش.',
   building_unavailable: 'المبنى ده لسه مش متاح.',
-  wrong_location: 'المبنى ده مينفعش في الأرض دي.',
-  no_production_here: 'الأرض دي مفيهاش إنتاج للمبنى ده.',
+  wrong_location:
+    'المبنى ده مينفعش في الأرض دي. المباني الأساسية في العاصمة بس، ومباني الإنتاج في الأقاليم بس (مش العاصمة).',
+  no_production_here:
+    'الأرض دي مفيهاش إنتاج للمبنى ده: المزرعة في السهول أو ضفاف النهر، الحطّاب في الغابات، المحجر في الجبال، والمنجم في جبل فيه حديد أو منجم دهب.',
   already_building: 'المبنى ده بيتبني أو مستني في الطابور.',
   max_level: 'المبنى وصل لأعلى مستوى.',
   castle_level_too_low: 'ارفع مستوى القلعة الأول.',
@@ -84,9 +115,10 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   unit_unavailable: 'الوحدة دي لسه مش متاحة.',
   bad_count: 'العدد مش مظبوط (من 1 لـ 500).',
   no_training_building: 'لازم تبني المبنى بتاع التدريب الأول في العاصمة.',
-  not_enough_population: 'السكان مش كفاية لجنود زيادة. ابني بيوت.',
+  not_enough_population:
+    'كل جندي بياخد مكان من حد السكان ومفيش مكان كفاية. ابني أو طوّر البيوت، أو سرّح جنود مش محتاجهم.',
   training_queue_full: 'طابور التدريب مليان.',
-  no_army: 'مفيش جيش في المكان ده.',
+  no_army: 'مفيش جنود واقفين في المكان ده، ولازم يفضل جندي واحد على الأقل في الطابور اللي ماشي.',
   not_enough_units: 'العدد اللي طلبته أكبر من اللي عندك.',
   no_route: 'مفيش طريق للمكان ده.',
   same_region: 'الجيش أصلاً في الإقليم ده.',
@@ -101,13 +133,15 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   fort_needs_wall: 'البوابة والبرج لازم يلزقوا في سور، والزيت في بوابة.',
   fort_limit: 'وصلت الحد الأقصى للقطع دي. ارفع مستوى القلعة.',
   fort_castle_level: 'محتاج قلعة الأول.',
-  garrison_bad_rule: 'قاعدة الدفاع دي مش معروفة.',
+  garrison_bad_rule:
+    'قاعدة الدفاع دي مش معروفة. القواعد: الاحتياطي للفتحة (لو السور اتفتح الاحتياطي يجري عليه)، الرماة على المعدات، خروج الفرسان.',
   garrison_bad_unit: 'وحدة مش معروفة أو عدد غلط.',
   garrison_not_enough_units: 'مفيش جنود كفاية في العاصمة.',
   garrison_wall_full: 'السور مش بيشيل الجنود دول. ابني أسوار أو أبراج أكتر.',
   garrison_gate_full: 'البوابة مش بتشيل الجنود دول. ابني بوابة تانية.',
   field_bad_position: 'الموقع ده مش موجود في الميدان.',
-  field_bad_stance: 'الكمين متاح في الغابات بس.',
+  field_bad_stance:
+    'اختار وضع دفاع: صمود (الحامية تحارب لآخر جندي)، أو أخّر وانسحب (ترجع للعاصمة لما خسائرها توصل للنسبة)، أو كمين (مستخبية وبتضرب الأول، في الغابات بس).',
   field_bad_threshold: 'اختار نسبة خسائر بين ١ و٩٩٪ للانسحاب.',
   field_bad_unit: 'راجع الوحدات والأعداد في الميدان.',
   army_too_small: 'الجيش صغير على عاصمة. محتاج 40 جندي على الأقل.',
@@ -121,6 +155,11 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   rebellion_pending: 'الثورة معلنة وهتبدأ كمان شوية.',
   truce_hours: 'مفيش معارك أثناء هدنة الليل (1 ص – 9 ص).',
   army_not_marching: 'اختار جيش لسه في طريقه للهدف.',
+  drop_not_on_route: 'الحامية دي تتسيب في إقليم من أراضيك على الطريق بس.',
+  drop_not_yours: 'الحامية دي تتسيب في إقليم بتاعك بس.',
+  order_finished: 'الأمر ده خلص خلاص، مفيش حاجة تتلغي أو ترجع.',
+  trade_receiver_full: 'مخزن المستلم هيبقى مليان لما الشحنة توصل، فجزء منها هيضيع. جرّب كمية أقل.',
+  pact_renewal_unavailable: 'العهد ده مينفعش يتجدد دلوقتي (إما فيه إنذار إنهاء أو انت طلبت التجديد قبل كده).',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'مفيش اتصال بالسيرفر.',
 };

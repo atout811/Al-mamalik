@@ -9,7 +9,7 @@ import { siegeFamine, siegeSurrender } from './siege.ts';
 import { furyEnd, rebellionFight } from './vassal.ts';
 import { economyWatch } from './economyWatch.ts';
 import { resourcesFromRow } from './kingdoms.ts';
-import { betrayalEnd, treatyEnd } from './treaties.ts';
+import { betrayalEnd, treatyEnd, treatyWarning } from './treaties.ts';
 import { caravanArrive } from './trade.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -88,6 +88,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   fury_end: furyEnd,
   economy_watch: economyWatch,
   treaty_end: treatyEnd,
+  treaty_warning: treatyWarning,
   betrayal_end: betrayalEnd,
   caravan_arrive: caravanArrive,
 };

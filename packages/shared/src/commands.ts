@@ -67,8 +67,28 @@ export const MarchCommand = z.object({
   breakPactId: z.string().uuid().optional(),
   /** Attack plan for a fight at the target (side, waves, priority, retreat). Optional. */
   plan: AttackPlanSchema.optional(),
+  /**
+   * Troops taken out of `units` to stay as garrisons in your own regions the road passes. What is left of
+   * `units` marches on. Troops you hold back at the start region are simply the ones you leave out of `units`.
+   */
+  drops: z
+    .array(
+      z.object({
+        regionId: z.string().uuid(),
+        units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
+      }),
+    )
+    .max(6)
+    .optional(),
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
+
+/** Send troops home for good: they leave the army, free their population, and nothing is refunded. */
+export const DismissCommand = z.object({
+  regionId: z.string().uuid(),
+  units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
+});
+export type DismissCommand = z.infer<typeof DismissCommand>;
 
 const FortCellSchema = z.object({
   col: z.number().int().min(0).max(19),
@@ -170,6 +190,11 @@ export const API_ERRORS = [
   'market_storage_full',
   'caravan_after_season',
   'army_not_marching',
+  'drop_not_on_route',
+  'drop_not_yours',
+  'order_finished',
+  'trade_receiver_full',
+  'pact_renewal_unavailable',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 
@@ -185,7 +210,7 @@ export const TreatyProposalCommand = z.strictObject({
   recipientId: z.string().uuid(),
   durationHours: z.number().int().min(DIPLOMACY.pactHours.min).max(DIPLOMACY.pactHours.max),
 });
-export const TreatyActionCommand = z.strictObject({ action: z.enum(['accept', 'reject', 'break']) });
+export const TreatyActionCommand = z.strictObject({ action: z.enum(['accept', 'reject', 'break', 'renew']) });
 const CargoCommand = z.strictObject({
   resource: z.enum(RESOURCE_IDS),
   amount: z.number().int().positive().max(DIPLOMACY.maxQuantity),

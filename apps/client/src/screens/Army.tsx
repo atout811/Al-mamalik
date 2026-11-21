@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ACTIVE_MILESTONE,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  armyUpkeep,
   currentAmount,
   isUnitId,
-  planTraining,
+  previewTraining,
   RESOURCE_IDS,
   RESOURCES,
   shortfall,
@@ -13,7 +15,7 @@ import {
   type UnitId,
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
-import { ERROR_MESSAGES, formatDuration, formatGameTime } from '../format.ts';
+import { ERROR_MESSAGES, formatBill, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
 import { ENDINGS } from '../share/endings.ts';
 import { battleShareInfo, useBattleShare } from '../share/useShare.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
@@ -30,6 +32,7 @@ const unitList = (units: Partial<Record<string, number>>): string => {
   return entries.length === 0 ? 'فاضي' : entries.map(([id, n]) => `${n} ${unitName(id)}`).join(' · ');
 };
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
+const perHourText = formatBill;
 
 /**
  * The army half of the command page as panel blocks (alerts, battle reports, training, armies), plus the overlays
@@ -45,6 +48,9 @@ export function useArmyBlocks(
   const [marchFrom, setMarchFrom] = useState<string | null | undefined>(undefined);
   const [unit, setUnit] = useState<UnitId>('spearman');
   const [count, setCount] = useState(10);
+  const [dismissing, setDismissing] = useState<{ regionId: string; unit: UnitId; count: number } | null>(
+    null,
+  );
   const share = useBattleShare();
   const seasonId = kingdom?.season.id;
   useEffect(() => {
@@ -118,14 +124,22 @@ export function useArmyBlocks(
   const level =
     kingdom.buildings.find((b) => b.regionId === kingdom.capitalRegionId && b.type === def.trainedAt)
       ?.level ?? 0;
-  const plan = planTraining({
+  const headroom = kingdom.populationCap - kingdom.population - kingdom.militaryPopulation;
+  const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
+  const rates = {} as Record<(typeof RESOURCE_IDS)[number], number>;
+  for (const id of RESOURCE_IDS) {
+    have[id] = currentAmount(kingdom.resources[id], now);
+    rates[id] = kingdom.resources[id].ratePerHour;
+  }
+  const trainPreview = previewTraining({
     unit,
     count,
     buildingLevel: level,
-    populationHeadroom: kingdom.populationCap - kingdom.population - kingdom.militaryPopulation,
+    populationHeadroom: headroom,
+    stock: have,
+    ratesPerHour: rates,
   });
-  const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
-  for (const id of RESOURCE_IDS) have[id] = currentAmount(kingdom.resources[id], now);
+  const plan = trainPreview.plan;
   const missing = plan.ok ? shortfall(have as ResourceAmounts, plan.cost) : [];
   const reason = !plan.ok
     ? ERROR_MESSAGES[plan.error]
@@ -148,11 +162,32 @@ export function useArmyBlocks(
         .map(([r, n]) => `${n} ${resName(r)}`)
         .join(' ، ')}`,
     });
+  training.push({
+    k: 'text',
+    tone: 'muted',
+    size: 15,
+    text: `المصاريف بعد التدريب: ${perHourText(trainPreview.upkeepPerHour)} كل ساعة وهما في أراضيك (الأكل بيتضاعف برّه). بياخدوا ${trainPreview.populationNeeded} مكان من السكان.`,
+  });
+  if (trainPreview.populationShortfall > 0)
+    training.push({
+      k: 'text',
+      tone: 'bad',
+      size: 15,
+      text: `ناقص ${trainPreview.populationShortfall} مكان في السكان (المتاح ${Math.max(0, headroom)}). ابني بيوت أو سرّح جنود.`,
+    });
+  for (const w of trainPreview.warnings)
+    training.push({
+      k: 'text',
+      tone: 'bad',
+      size: 15,
+      text: `تحذير: دخل ${resName(w.resource)} هينزل من ${formatPerHour(w.before)} لـ ${formatPerHour(w.after)} في الساعة${w.newlyNegative ? ' (هيبقى بالسالب)' : ''}.`,
+    });
   if (reason) training.push({ k: 'text', tone: 'bad', size: 15, text: reason });
   training.push({
     k: 'button',
-    label: 'درّب',
+    label: trainPreview.warnings.some((w) => w.newlyNegative) ? 'درّب برضه' : 'درّب',
     disabled: busy || reason !== null,
+    ...(trainPreview.warnings.some((w) => w.newlyNegative) ? { color: 'red' as const } : {}),
     onTap: () => void run(() => api.train(kingdomId, unit, count), false),
   });
   for (const t of kingdom.training) {
@@ -183,7 +218,9 @@ export function useArmyBlocks(
   const armies: Block[] = [];
   if (stationed.length === 0 && marching.length === 0)
     armies.push({ k: 'text', tone: 'muted', center: true, text: 'مفيش جيوش لسه. درّب جنود من فوق.' });
-  for (const a of stationed)
+  for (const a of stationed) {
+    const own = Object.entries(a.units).filter(([, n]) => (n ?? 0) > 0) as [UnitId, number][];
+    const open = dismissing && dismissing.regionId === a.regionId ? dismissing : null;
     armies.push(
       {
         k: 'row',
@@ -192,8 +229,62 @@ export function useArmyBlocks(
         icon: iconKey(ICON.shield),
         h: 66,
       },
-      { k: 'button', label: 'ابعت جيش', w: 180, onTap: () => setMarchFrom(a.regionId) },
+      {
+        k: 'buttons',
+        items: [
+          { label: 'ابعت جيش', onTap: () => setMarchFrom(a.regionId) },
+          {
+            label: open ? 'اقفل التسريح' : 'سرّح جنود',
+            color: 'red',
+            onTap: () =>
+              setDismissing(
+                open ? null : { regionId: a.regionId ?? '', unit: own[0]?.[0] ?? 'spearman', count: 1 },
+              ),
+          },
+        ],
+      },
     );
+    if (open) {
+      const have = a.units[open.unit] ?? 0;
+      const saves = armyUpkeep({ [open.unit]: open.count }, false, ARMY_ABROAD_UPKEEP_MULTIPLIER);
+      armies.push(
+        {
+          k: 'chips',
+          items: own.map(([id, n]) => ({
+            label: `${unitName(id)} (${n})`,
+            on: id === open.unit,
+            onTap: () => setDismissing({ ...open, unit: id, count: Math.min(open.count, n) }),
+          })),
+        },
+        {
+          k: 'stepper',
+          label: 'العدد',
+          value: Math.min(open.count, Math.max(1, have)),
+          min: 1,
+          max: Math.max(1, have),
+          onChange: (n) => setDismissing({ ...open, count: n }),
+        },
+        {
+          k: 'text',
+          size: 14,
+          tone: 'muted',
+          text: `التسريح نهائي ومفيش استرجاع للتكلفة. بيفضّي ${open.count * UNITS[open.unit].populationCost} مكان في السكان وبيوفر ${perHourText(saves)} كل ساعة.`,
+        },
+        {
+          k: 'button',
+          label: 'سرّح',
+          color: 'red',
+          disabled: busy || have < 1,
+          onTap: () =>
+            void run(() => api.dismiss(kingdomId, open.regionId, { [open.unit]: open.count }), false).then(
+              (ok) => {
+                if (ok) setDismissing(null);
+              },
+            ),
+        },
+      );
+    }
+  }
   for (const a of marching) {
     armies.push({
       k: 'row',

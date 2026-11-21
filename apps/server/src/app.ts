@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
   ClaimQuestCommand,
+  DismissCommand,
   FortCommand,
   GiftCommand,
   GarrisonCommand,
@@ -23,7 +24,14 @@ import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
-import { cancelTraining, marchArmy, recallArmy, startTraining } from './services/army.ts';
+import {
+  cancelTraining,
+  dismissTroops,
+  findOrder,
+  marchArmy,
+  recallArmy,
+  startTraining,
+} from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { setGarrison } from './services/garrison.ts';
@@ -394,8 +402,36 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       targetRegionId: body.targetRegionId,
       units: body.units,
       plan: body.plan,
+      drops: body.drops,
       now: now(),
     });
+  });
+
+  app.post('/kingdoms/:kingdomId/dismissals', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = DismissCommand.parse(req.body);
+    const result = await dismissTroops(deps.db, {
+      userId: user.id,
+      kingdomId,
+      regionId: body.regionId,
+      units: body.units,
+      now: now(),
+    });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return reply.status(201).send({ kingdom, serverNow: now(), ...result });
+  });
+
+  app.get('/kingdoms/:kingdomId/orders/:prefix', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await processDueEvents(deps.db, now(), { kingdomId });
+    // An order id or the start of one, as the bot prints it.
+    const prefix = String((req.params as Record<string, unknown>)['prefix']);
+    if (!/^[0-9a-f-]{4,36}$/i.test(prefix)) throw new ApiError(404, 'not_found');
+    const order = await findOrder(deps.db, { userId: user.id, kingdomId, prefix });
+    if (!order) throw new ApiError(404, 'not_found');
+    return { order };
   });
 
   app.post('/kingdoms/:kingdomId/marches', async (req, reply) => {
@@ -411,6 +447,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       mode: body.mode,
       breakPactId: body.breakPactId,
       plan: body.plan,
+      drops: body.drops,
       now: now(),
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);

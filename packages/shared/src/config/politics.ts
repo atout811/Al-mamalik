@@ -3,6 +3,8 @@ export const DIPLOMACY = {
   pactHours: { min: 12, max: 168, default: 48 },
   offerHours: 24,
   noticeHours: 12,
+  /** Both sides get a push this many game hours before an active pact ends. */
+  endWarningHours: 6,
   betrayalHours: 72,
   pactGold: 20,
   betrayalCostMultiplier: 2,

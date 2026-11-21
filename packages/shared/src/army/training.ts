@@ -6,7 +6,13 @@ import {
   type ResourceCost,
   type ResourceId,
 } from '../config/resources.ts';
-import { UNIT_IDS, UNITS, type UnitId } from '../config/units.ts';
+import {
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  ARMY_ABROAD_UPKEEP_RESOURCES,
+  UNIT_IDS,
+  UNITS,
+  type UnitId,
+} from '../config/units.ts';
 import type { UnitCounts } from './march.ts';
 
 export const isUnitId = (s: string): s is UnitId => (UNIT_IDS as readonly string[]).includes(s);
@@ -56,13 +62,85 @@ export function planTraining(input: TrainInput): TrainPlan {
   return { ok: true, unit: def.id, count: input.count, building: def.trainedAt, cost, seconds };
 }
 
-/** Hourly bill of an army, multiplied while it is outside the kingdom's own land (GDD). */
+/**
+ * Hourly bill of an army. While it is outside the kingdom's own land the food bill is multiplied (GDD: it
+ * eats double); salaries are not (ARMY_ABROAD_UPKEEP_RESOURCES).
+ */
 export function armyUpkeep(units: UnitCounts, abroad: boolean, abroadMultiplier: number): ResourceAmounts {
   const out = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0, horses: 0 } as Record<ResourceId, number>;
-  const k = abroad ? abroadMultiplier : 1;
   for (const [id, n] of Object.entries(units)) {
     if (!n) continue;
-    for (const r of RESOURCE_IDS) out[r] += (UNITS[id as UnitId].upkeepPerHour[r] ?? 0) * n * k;
+    for (const r of RESOURCE_IDS) {
+      const k = abroad && ARMY_ABROAD_UPKEEP_RESOURCES.includes(r) ? abroadMultiplier : 1;
+      out[r] += (UNITS[id as UnitId].upkeepPerHour[r] ?? 0) * n * k;
+    }
   }
   return out;
+}
+
+/** Extra hourly cost of standing outside own land: abroad bill minus home bill, per resource. */
+export function abroadSurcharge(units: UnitCounts, abroadMultiplier: number): ResourceAmounts {
+  const home = armyUpkeep(units, false, abroadMultiplier);
+  const abroad = armyUpkeep(units, true, abroadMultiplier);
+  return Object.fromEntries(RESOURCE_IDS.map((r) => [r, abroad[r] - home[r]])) as ResourceAmounts;
+}
+
+export interface IncomeWarning {
+  readonly resource: ResourceId;
+  readonly before: number;
+  readonly after: number;
+  /** True when this order is what turns a zero or positive income negative. */
+  readonly newlyNegative: boolean;
+}
+
+/**
+ * Resources whose net income per hour would be negative after `extra` more is paid every hour. Only
+ * resources with a negative result are listed; `newlyNegative` tells a fresh problem from an old one.
+ */
+export function incomeWarnings(
+  ratesPerHour: Readonly<Record<ResourceId, number>>,
+  extra: ResourceAmounts,
+): IncomeWarning[] {
+  return RESOURCE_IDS.flatMap((resource) => {
+    const before = ratesPerHour[resource];
+    const after = before - extra[resource];
+    return extra[resource] > 0 && after < 0 ? [{ resource, before, after, newlyNegative: before >= 0 }] : [];
+  });
+}
+
+export interface TrainingPreview {
+  readonly plan: TrainPlan;
+  /** Hourly upkeep these troops add while they stand in your own land. */
+  readonly upkeepPerHour: ResourceAmounts;
+  /** What the orders lack: population space and resources. */
+  readonly populationShortfall: number;
+  readonly populationNeeded: number;
+  readonly missing: ResourceId[];
+  readonly warnings: IncomeWarning[];
+}
+
+/** Everything the train screen and the bot show before you commit: cost, upkeep, shortfalls, warnings. */
+export function previewTraining(
+  input: TrainInput & {
+    readonly stock: Readonly<Record<ResourceId, number>>;
+    readonly ratesPerHour: Readonly<Record<ResourceId, number>>;
+  },
+): TrainingPreview {
+  const plan = planTraining(input);
+  const def = isUnitId(input.unit) ? UNITS[input.unit] : undefined;
+  const populationNeeded = def ? input.count * def.populationCost : 0;
+  const populationShortfall = Math.max(0, populationNeeded - input.populationHeadroom);
+  const upkeepPerHour = def
+    ? armyUpkeep({ [def.id]: input.count }, false, ARMY_ABROAD_UPKEEP_MULTIPLIER)
+    : armyUpkeep({}, false, ARMY_ABROAD_UPKEEP_MULTIPLIER);
+  const cost = plan.ok ? plan.cost : {};
+  const missing = RESOURCE_IDS.filter((r) => (cost[r] ?? 0) > input.stock[r]);
+  return {
+    plan,
+    upkeepPerHour,
+    populationShortfall,
+    populationNeeded,
+    missing,
+    warnings: incomeWarnings(input.ratesPerHour, upkeepPerHour),
+  };
 }

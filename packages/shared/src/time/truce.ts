@@ -38,6 +38,12 @@ export function awakeTimeBetween(start: UtcMillis, end: UtcMillis): number {
   return elapsed;
 }
 
+/** Hours of night truce between two instants (the part of a wait that is not travel). */
+export function truceHoursBetween(start: UtcMillis, end: UtcMillis): number {
+  if (end <= start) return 0;
+  return (end - start - awakeTimeBetween(start, end)) / 3_600_000;
+}
+
 /**
  * When something that needs `durationMs` of "awake" time, starting at `start`, finishes. The clock stops
  * during the night truce, so an army still on the road at 01:00 waits and resumes at 09:00.

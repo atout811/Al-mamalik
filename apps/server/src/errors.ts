@@ -1,4 +1,6 @@
 import {
+  RULE_WORDS,
+  STANCE_WORDS,
   shortfall,
   type ApiErrorCode,
   type RefusalDetails,
@@ -17,8 +19,8 @@ const hints: Record<RefusalDetails['code'], string> = {
   already_joined: 'Open your existing kingdom in this season.',
   name_taken: 'Choose a different kingdom name.',
   building_unavailable: 'Choose an available building.',
-  wrong_location: 'Choose a plot where this order is allowed.',
-  no_production_here: 'Choose terrain with the required resource deposit.',
+  wrong_location: 'Choose a plot where this building is allowed (see need and have).',
+  no_production_here: 'Choose terrain with the required resource deposit (see need and have).',
   already_building: 'Wait for the current order or cancel it.',
   max_level: 'This building is at its highest level.',
   castle_level_too_low: 'Upgrade your castle first.',
@@ -27,9 +29,11 @@ const hints: Record<RefusalDetails['code'], string> = {
   unit_unavailable: 'Choose an available unit.',
   bad_count: 'Choose a valid batch size.',
   no_training_building: 'Build the required military building first.',
-  not_enough_population: 'Upgrade houses to make room for more troops.',
+  not_enough_population:
+    'Every soldier takes one place out of your population cap. Upgrade houses, or dismiss troops you do not need, to make room.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
-  no_army: 'Select troops stationed in the source region.',
+  no_army:
+    'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',
   not_enough_units: 'Reduce the number of troops assigned.',
   no_route: 'Choose a reachable destination.',
   same_region: 'Choose a destination other than the source.',
@@ -44,13 +48,17 @@ const hints: Record<RefusalDetails['code'], string> = {
   fort_needs_wall: 'Place this piece against a compatible wall.',
   fort_limit: 'Remove a piece or upgrade the castle to raise the limit.',
   fort_castle_level: 'Upgrade your castle first.',
-  garrison_bad_rule: 'Choose a supported defence rule.',
+  garrison_bad_rule: `Choose a defence rule: ${Object.entries(RULE_WORDS)
+    .map(([id, text]) => `${id} (${text})`)
+    .join('; ')}.`,
   garrison_bad_unit: 'Assign trained units to the garrison.',
   garrison_not_enough_units: 'Assign fewer troops and keep the rest in reserve.',
   garrison_wall_full: 'Free space on the wall or build more wall or tower pieces.',
   garrison_gate_full: 'Free space at the gate or build another gate.',
   field_bad_position: 'Use a post shown on this region’s field.',
-  field_bad_stance: 'Choose hold or delay. Ambush requires forest.',
+  field_bad_stance: `Choose a stance: ${Object.entries(STANCE_WORDS)
+    .map(([id, text]) => `${id} (${text})`)
+    .join('; ')}.`,
   field_bad_threshold: 'Set a fallback loss percentage only for the delay stance.',
   field_bad_unit: 'Use trained units and whole troop counts.',
   rate_limited: 'Wait before trying again.',
@@ -77,6 +85,14 @@ const hints: Record<RefusalDetails['code'], string> = {
   trade_maker_cannot_pay: 'Choose a different offer or try again when the maker has enough stock.',
   market_storage_full: 'Make room for the received resource or exchange fewer lots.',
   caravan_after_season: 'Choose a closer partner so the shipment arrives before the season ends.',
+  drop_not_on_route:
+    'A garrison can only be left in one of your own regions that the road passes through. Run march --preview to see the road.',
+  drop_not_yours: 'A garrison can only be left in a region you own.',
+  order_finished: 'That order already finished; there is nothing left to cancel or refund.',
+  trade_receiver_full:
+    'Shipped goods are lost when the receiver’s storage is full. Wait for room, upgrade storage, or choose a smaller amount.',
+  pact_renewal_unavailable:
+    'Only an active pact that nobody has given notice on can be renewed, and only once the partner has not already been asked.',
   internal: 'Try again shortly.',
 };
 

@@ -55,6 +55,8 @@ export interface BuildingEffects {
   /** Share of `storesResources` stock that cannot be plundered, per level (capped by MAX_PROTECTED_SHARE). */
   readonly protectedSharePerLevel?: number;
   readonly storesResources?: readonly ResourceId[];
+  /** Gold per hour per level paid by the people who live here (GDD: taxes are a gold source). */
+  readonly goldPerLevel?: number;
 }
 
 export interface BuildingDef {
@@ -84,6 +86,8 @@ export const BUILD_SLOTS = 2;
 export const BUILD_QUEUE_LENGTH = 3;
 
 const FARM_RATE = 40;
+/** Round 2 retune: houses bring tax gold, so a standing army can be paid without selling stock. */
+export const HOUSES_TAX_GOLD_PER_LEVEL = 5;
 const CASTLE_CAPPED = { maxLevel: 10, cappedByCastle: true } as const;
 
 export const BUILDINGS: Readonly<Record<BuildingId, BuildingDef>> = {
@@ -106,7 +110,7 @@ export const BUILDINGS: Readonly<Record<BuildingId, BuildingDef>> = {
     ...CASTLE_CAPPED,
     baseCost: { wood: 80, stone: 20 },
     baseBuildSeconds: 90,
-    effects: { populationCapPerLevel: 40 },
+    effects: { populationCapPerLevel: 40, goldPerLevel: HOUSES_TAX_GOLD_PER_LEVEL },
     milestone: 1,
   },
   storehouse: {

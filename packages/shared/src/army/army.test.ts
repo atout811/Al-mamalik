@@ -105,8 +105,8 @@ describe('upkeep', () => {
   it('doubles abroad and lowers net rates but not caps', () => {
     const units = { spearman: 10, archer: 4 };
     expect(populationUsed(units)).toBe(14);
-    expect(armyUpkeep(units, false, 2)).toMatchObject({ food: 14, gold: 2 });
-    expect(armyUpkeep(units, true, 2)).toMatchObject({ food: 28, gold: 4 });
+    expect(armyUpkeep(units, false, 2)).toMatchObject({ food: 14, gold: 1 });
+    expect(armyUpkeep(units, true, 2)).toMatchObject({ food: 28, gold: 1 });
     const regions = [{ id: 'cap', terrain: 'plains', hasIron: false }] as const;
     const base = deriveEconomy(regions, []);
     const net = deriveEconomy(regions, [], armyUpkeep(units, false, 2));

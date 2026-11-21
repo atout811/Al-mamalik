@@ -135,7 +135,7 @@ export function routePreview(
     const mine = r?.ownerKingdomId === map.myKingdomId;
     const label =
       id === route.blockedAt
-        ? 'حصن بيوقف الجيش'
+        ? `حصن بيوقف الجيش · ملك ${r?.ownerName ?? ''}`
         : !r
           ? '؟'
           : mine

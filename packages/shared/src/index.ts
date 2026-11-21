@@ -12,6 +12,8 @@ export * from './time/truce.ts';
 export * from './army/march.ts';
 export * from './army/estimate.ts';
 export * from './army/training.ts';
+export * from './army/split.ts';
+export * from './rules.ts';
 export * from './army/battle.ts';
 export * from './map/generateMap.ts';
 export * from './map/visibility.ts';

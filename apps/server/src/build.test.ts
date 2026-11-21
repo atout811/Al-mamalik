@@ -270,6 +270,14 @@ describe('cancelling', () => {
     const id = (await get()).queue[0]?.id;
     clock += 3600 * SECOND;
     const res = await app.inject({ method: 'DELETE', url: `/kingdoms/${kingdomId}/builds/${id}`, headers });
-    expect(res.statusCode).toBe(404);
+    // It finished, so say so (round 2) instead of "not found".
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('order_finished');
+    const gone = await app.inject({
+      method: 'DELETE',
+      url: `/kingdoms/${kingdomId}/builds/00000000-0000-4000-8000-000000000000`,
+      headers,
+    });
+    expect(gone.statusCode).toBe(404);
   });
 });

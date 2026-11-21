@@ -8,6 +8,8 @@ import {
   isUnitId,
   marchArrival,
   marchLegHours,
+  pathHours,
+  splitMarch,
   recallRoute,
   planTraining,
   populationUsed,
@@ -73,16 +75,19 @@ export async function refreshEconomy(
     'select region_id, type, level from buildings where kingdom_id = $1',
     [kingdom.id],
   );
-  const armies = await tx.query<{ units: Record<string, number>; region_id: string | null; status: string }>(
-    'select units, region_id, status from armies where kingdom_id = $1',
-    [kingdom.id],
-  );
+  const armies = await tx.query<{
+    units: Record<string, number>;
+    region_id: string | null;
+    target_region_id: string | null;
+    status: string;
+  }>('select units, region_id, target_region_id, status from armies where kingdom_id = $1', [kingdom.id]);
 
   const upkeep = kingdomUpkeep(
     regions,
     armies.map((a) => ({
       status: a.status,
       regionId: a.region_id,
+      targetRegionId: a.target_region_id,
       units: cleanUnits(a.units),
     })),
   );
@@ -360,7 +365,14 @@ export async function cancelTraining(
        where id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress')`,
       [input.queueId, input.kingdomId],
     );
-    if (!entry) throw new ApiError(404, 'not_found');
+    if (!entry) {
+      const [past] = await tx.query<{ status: string }>(
+        'select status from training_queue where id = $1 and kingdom_id = $2',
+        [input.queueId, input.kingdomId],
+      );
+      if (past) throw new ApiError(409, 'order_finished', { have: past.status });
+      throw new ApiError(404, 'not_found');
+    }
 
     const settled = {} as Record<ResourceId, ResourceState>;
     for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
@@ -384,6 +396,86 @@ export async function cancelTraining(
     }
     await promoteTraining(tx, kingdom, entry.building_type, input.now);
   });
+}
+
+/**
+ * Sends troops home for good. They leave the army and free their population place, no refund. Only troops
+ * standing in a region can be dismissed (a marching column is not touched).
+ */
+export async function dismissTroops(
+  db: Db,
+  input: {
+    userId: string;
+    kingdomId: string;
+    regionId: string;
+    units: Record<string, number>;
+    now: UtcMillis;
+  },
+): Promise<{ dismissed: number }> {
+  await processDueEvents(db, input.now, { kingdomId: input.kingdomId });
+  return db.transaction(async (tx) => {
+    const kingdom = await lockKingdom(tx, input.kingdomId);
+    if (!kingdom || kingdom.player_id !== input.userId) throw new ApiError(404, 'not_found');
+    assertSeasonOpen(kingdom, input.now);
+    for (const id of Object.keys(input.units)) if (!isUnitId(id)) throw new ApiError(400, 'bad_request');
+    const units = cleanUnits(input.units);
+    if (unitTotal(units) === 0) throw new ApiError(409, 'bad_count');
+    const [stationed] = await tx.query<{ id: string; units: Record<string, number> }>(
+      `select id, units from armies
+       where kingdom_id = $1 and region_id = $2 and status = 'stationed' for update`,
+      [kingdom.id, input.regionId],
+    );
+    if (!stationed) throw new ApiError(409, 'no_army');
+    const remaining: Record<string, number> = { ...stationed.units };
+    for (const [id, n] of Object.entries(units)) {
+      if ((remaining[id] ?? 0) < (n ?? 0))
+        throw new ApiError(409, 'not_enough_units', {
+          need: { [id]: n ?? 0 },
+          have: { [id]: remaining[id] ?? 0 },
+        });
+      remaining[id] = (remaining[id] ?? 0) - (n ?? 0);
+    }
+    const left = cleanUnits(remaining);
+    if (unitTotal(left) === 0) {
+      const [siege] = await tx.query<{ id: string }>(
+        `select id from sieges where region_id = $1 and besieger_kingdom_id = $2 and status = 'active'`,
+        [input.regionId, kingdom.id],
+      );
+      if (siege) await endSiege(tx, siege.id, 'lifted', input.now);
+      await tx.query('delete from armies where id = $1', [stationed.id]);
+    } else {
+      await tx.query('update armies set units = $2::jsonb where id = $1', [
+        stationed.id,
+        JSON.stringify(left),
+      ]);
+    }
+    await refreshEconomy(tx, kingdom, input.now);
+    if (unitTotal(left) === 0) await warnExposure(tx, kingdom, input.regionId);
+    return { dismissed: unitTotal(units) };
+  });
+}
+
+/** Finds a build or training order by id prefix, so a finished one can be explained instead of "unknown". */
+export async function findOrder(
+  db: Db,
+  input: { userId: string; kingdomId: string; prefix: string },
+): Promise<{ kind: 'build' | 'training'; id: string; status: string } | null> {
+  const [kingdom] = await db.query<{ id: string }>(
+    'select id from kingdoms where id = $1 and player_id = $2',
+    [input.kingdomId, input.userId],
+  );
+  if (!kingdom) throw new ApiError(404, 'not_found');
+  const like = `${input.prefix.replace(/[^0-9a-f-]/gi, '')}%`;
+  const [build] = await db.query<{ id: string; status: string }>(
+    'select id, status from build_queue where kingdom_id = $1 and id::text like $2 limit 1',
+    [kingdom.id, like],
+  );
+  if (build) return { kind: 'build', ...build };
+  const [training] = await db.query<{ id: string; status: string }>(
+    'select id, status from training_queue where kingdom_id = $1 and id::text like $2 limit 1',
+    [kingdom.id, like],
+  );
+  return training ? { kind: 'training', ...training } : null;
 }
 
 /** Event handler: a training order finished. Units join the capital garrison; the next order starts. */
@@ -429,7 +521,35 @@ export interface MarchInput {
   readonly mode?: 'assault' | 'siege';
   readonly breakPactId?: string | undefined;
   readonly plan?: unknown;
+  /** Garrisons to leave in own regions the road passes. What is left of `units` marches on. */
+  readonly drops?: readonly { regionId: string; units: Record<string, number> }[] | undefined;
   readonly now: UtcMillis;
+}
+
+/** Cleans drops from the request and splits them off `units`; throws the matching refusal. */
+export function applyDrops(
+  units: UnitCounts,
+  rawDrops: MarchInput['drops'],
+  path: readonly string[],
+  regions: readonly { id: string; ownerKingdomId: string | null }[],
+  kingdomId: string,
+): { main: UnitCounts; drops: { regionId: string; units: UnitCounts; index: number }[] } {
+  const drops = (rawDrops ?? []).map((d) => {
+    for (const id of Object.keys(d.units)) if (!isUnitId(id)) throw new ApiError(400, 'bad_request');
+    return { regionId: d.regionId, units: cleanUnits(d.units) };
+  });
+  const owned = new Set(regions.filter((r) => r.ownerKingdomId === kingdomId).map((r) => r.id));
+  const split = splitMarch(units, drops, path.slice(1, -1), owned);
+  if (!split.ok) {
+    throw new ApiError(409, split.error, {
+      ...(split.need ? { need: split.need } : {}),
+      ...(split.have ? { have: split.have } : {}),
+    });
+  }
+  return {
+    main: split.main,
+    drops: drops.map((d) => ({ ...d, index: path.indexOf(d.regionId) })),
+  };
 }
 
 async function warnMarch(
@@ -485,6 +605,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       kingdom.id,
     );
     if (!route) throw new ApiError(409, 'no_route');
+    const { main: column, drops } = applyDrops(units, input.drops, route.path, regions, kingdom.id);
     const [target] = await tx.query<{ id: string; name: string; owner_kingdom_id: string | null }>(
       'select id, name, owner_kingdom_id from regions where id = $1 and season_id = $2',
       [route.blockedAt ?? input.targetRegionId, kingdom.season_id],
@@ -509,10 +630,10 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
     const targetIsCapital = !!targetOwner && targetOwner.capital_region_id === target.id;
     if (targetIsCapital) {
       if (targetOwner.overlord_kingdom_id) throw new ApiError(409, 'vassal_capital_locked');
-      if (unitTotal(units) < CAPITAL_SIEGE.minAttackers)
+      if (unitTotal(column) < CAPITAL_SIEGE.minAttackers)
         throw new ApiError(409, 'army_too_small', {
           need: CAPITAL_SIEGE.minAttackers,
-          have: unitTotal(units),
+          have: unitTotal(column),
         });
     }
 
@@ -532,7 +653,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       remaining[id] = (remaining[id] ?? 0) - (n ?? 0);
     }
 
-    const arrivesAt = marchArrival(input.now, route.hours, units);
+    const arrivesAt = marchArrival(input.now, route.hours, column);
     if (targetIsCapital && (targetOwner?.protected_until?.getTime() ?? 0) > arrivesAt) {
       throw new ApiError(409, 'capital_protected');
     }
@@ -571,7 +692,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       [
         kingdom.season_id,
         kingdom.id,
-        JSON.stringify(units),
+        JSON.stringify(column),
         input.fromRegionId,
         target.id,
         JSON.stringify(route.path),
@@ -589,6 +710,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
         JSON.stringify({
           kingdomId: kingdom.id,
           armyId: army.id,
+          ownerAtDispatch: target.owner_kingdom_id,
           ...(input.plan ? { plan: sanitizeAttackPlan(input.plan) } : {}),
         }),
         iso(arrivesAt),
@@ -596,6 +718,41 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       ],
     );
     await tx.query('update armies set scheduled_event_id = $2 where id = $1', [army.id, event?.id]);
+    // Garrisons dropped on the way: each is its own short march to an own region on the road.
+    const hoursAlong = pathHours(
+      regions,
+      edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
+      route.path,
+    );
+    for (const drop of drops) {
+      const dropAt = marchArrival(input.now, hoursAlong[drop.index] ?? route.hours, drop.units);
+      const [column2] = await tx.query<{ id: string }>(
+        `insert into armies (season_id, kingdom_id, status, units, origin_region_id, target_region_id, path, departs_at, arrives_at, mode)
+         values ($1, $2, 'marching', $3::jsonb, $4, $5, $6::jsonb, $7, $8, 'assault') returning id`,
+        [
+          kingdom.season_id,
+          kingdom.id,
+          JSON.stringify(drop.units),
+          input.fromRegionId,
+          drop.regionId,
+          JSON.stringify(route.path.slice(0, drop.index + 1)),
+          iso(input.now),
+          iso(dropAt),
+        ],
+      );
+      if (!column2) throw new Error('garrison column insert returned nothing');
+      const [dropEvent] = await tx.query<{ id: string }>(
+        `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+         values ($1, 'army_arrive', $2::jsonb, $3, $4) returning id`,
+        [
+          kingdom.season_id,
+          JSON.stringify({ kingdomId: kingdom.id, armyId: column2.id }),
+          iso(dropAt),
+          `army_arrive:${column2.id}`,
+        ],
+      );
+      await tx.query('update armies set scheduled_event_id = $2 where id = $1', [column2.id, dropEvent?.id]);
+    }
     if (pact && partnerId) await betrayPact(tx, kingdom, partnerId, input.now);
     await refreshEconomy(tx, kingdom, input.now);
     if (unitTotal(left) === 0) await warnExposure(tx, kingdom, input.fromRegionId);
@@ -785,6 +942,18 @@ export async function armyArrive(
     if (army.owner_kingdom_id && (await activePact(tx, kingdomId, army.owner_kingdom_id, firesAt))) {
       await turnBackForPact(army.target_region_id);
       return;
+    }
+    // Say so when the owner is not who the player saw at dispatch (bandits became a kingdom, or it changed hands).
+    const seen = payload['ownerAtDispatch'];
+    if (army.owner_kingdom_id && seen !== undefined && seen !== army.owner_kingdom_id) {
+      const [owner] = await tx.query<{ name: string }>('select name from kingdoms where id = $1', [
+        army.owner_kingdom_id,
+      ]);
+      await enqueuePush(tx, kingdom.player_id, {
+        title: 'الهدف اتغير',
+        body: `${army.target_name} ${seen ? 'اتنقلت لصاحب تاني' : 'ما بقتش قطاع طرق'} وانت ماشي. هتحارب مملكة ${owner?.name ?? 'تانية'}.`,
+        url: '/',
+      });
     }
     // The target may have changed hands or become a vassal's capital while the army marched.
     if (army.mode === 'siege' && army.owner_kingdom_id) {

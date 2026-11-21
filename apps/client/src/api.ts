@@ -24,6 +24,7 @@ import type {
   Cargo,
   MarketCommand,
   PoliticsView,
+  RegionOwner,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -160,6 +161,16 @@ export interface KingdomView {
   };
   /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
   garrison: { wall: UnitCounts; gate: UnitCounts; reserve: UnitCounts; rule: DefenceRuleId };
+  /** Active pacts with their end time. */
+  pacts: {
+    id: string;
+    withKingdomId: string;
+    withName: string;
+    endsAt: number;
+    durationHours: number;
+    noticeBy: string | null;
+    renewalBy: string | null;
+  }[];
   /** Set while this kingdom is somebody's vassal (its capital fell). */
   vassalage: { overlordId: string; overlordName: string; since: number; rebellionAt: number | null } | null;
   furyUntil: number | null;
@@ -225,6 +236,40 @@ export interface JournalEntry {
 
 type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
+/** Troops left in an own region on the road. */
+export interface MarchDrop {
+  regionId: string;
+  units: Record<string, number>;
+}
+
+/** What the server tells the march sheet before the order is sent. */
+export interface MarchPreview {
+  estimate: BattleEstimate;
+  breakPactId?: string;
+  targetRegionId: string;
+  target: { regionId: string; name: string; isCapital: boolean; owner: RegionOwner };
+  arrivesAt: number;
+  travelHours: number;
+  truceDelayHours: number;
+  upkeep: {
+    atHome: Record<string, number>;
+    whileAway: Record<string, number>;
+    abroad: boolean;
+    surcharge: Record<string, number> | null;
+    delta: Record<string, number>;
+    warnings: { resource: string; before: number; after: number; newlyNegative: boolean }[];
+  };
+  leftBehind: {
+    regionId: string;
+    name: string;
+    units: Record<string, number>;
+    count: number;
+    exposed: boolean;
+    enemyBorder: boolean;
+  };
+  drops: { regionId: string; name: string; units: Record<string, number>; count: number }[];
+}
+
 const realApi = {
   me: () => request<Me>('GET', '/me'),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
@@ -245,7 +290,7 @@ const realApi = {
   politics: (id: string) => request<PoliticsView>('GET', `/kingdoms/${id}/politics`),
   proposePact: (id: string, recipientId: string, durationHours: number) =>
     request('POST', `/kingdoms/${id}/politics/treaties`, { recipientId, durationHours }),
-  treatyAction: (id: string, treatyId: string, action: 'accept' | 'reject' | 'break') =>
+  treatyAction: (id: string, treatyId: string, action: 'accept' | 'reject' | 'break' | 'renew') =>
     request('POST', `/kingdoms/${id}/politics/treaties/${treatyId}`, { action }),
   sendGift: (id: string, recipientId: string, cargo: Cargo) =>
     request<{ arrivesAt: number }>('POST', `/kingdoms/${id}/politics/gifts`, { recipientId, cargo }),
@@ -276,23 +321,31 @@ const realApi = {
     request<{ scout: ScoutSnapshot | null }>('GET', `/kingdoms/${kingdomId}/scout/${regionId}`),
   recall: (kingdomId: string, armyId: string) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches/${armyId}/recall`),
+  /** Renew a pact: the first call asks, the partner's call (or a lapsed pact's) completes it. Returns the refreshed kingdom. */
+  renewPact: async (kingdomId: string, treatyId: string): Promise<KingdomReply> => {
+    await request('POST', `/kingdoms/${kingdomId}/politics/treaties/${treatyId}`, { action: 'renew' });
+    return request<KingdomReply>('GET', `/kingdoms/${kingdomId}`);
+  },
+  dismiss: (kingdomId: string, regionId: string, units: Record<string, number>) =>
+    request<KingdomReply & { dismissed: number }>('POST', `/kingdoms/${kingdomId}/dismissals`, {
+      regionId,
+      units,
+    }),
   marchPreview: (
     kingdomId: string,
     fromRegionId: string,
     targetRegionId: string,
     units: Record<string, number>,
     plan?: AttackPlanV2,
+    drops?: MarchDrop[],
   ) =>
-    request<{ estimate: BattleEstimate; breakPactId?: string }>(
-      'POST',
-      `/kingdoms/${kingdomId}/marches/preview`,
-      {
-        fromRegionId,
-        targetRegionId,
-        units,
-        ...(plan ? { plan } : {}),
-      },
-    ),
+    request<MarchPreview>('POST', `/kingdoms/${kingdomId}/marches/preview`, {
+      fromRegionId,
+      targetRegionId,
+      units,
+      ...(plan ? { plan } : {}),
+      ...(drops?.length ? { drops } : {}),
+    }),
   march: (
     kingdomId: string,
     fromRegionId: string,
@@ -300,6 +353,7 @@ const realApi = {
     units: Record<string, number>,
     plan?: AttackPlanV2,
     breakPactId?: string,
+    drops?: MarchDrop[],
   ) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, {
       fromRegionId,
@@ -307,6 +361,7 @@ const realApi = {
       units,
       ...(plan ? { plan } : {}),
       ...(breakPactId ? { breakPactId } : {}),
+      ...(drops?.length ? { drops } : {}),
     }),
 };
 

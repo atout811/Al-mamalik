@@ -1,5 +1,6 @@
 import {
   BUILDINGS,
+  DIPLOMACY,
   currentAmount,
   economyRisks,
   RESOURCE_IDS,
@@ -116,6 +117,34 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
       text: [`${name} ${formatPerHour(ratePerHour)}`, empty].filter(Boolean).join(' · '),
     });
   }
+  if (kingdom.pacts.length > 0)
+    blocks.push({
+      k: 'card',
+      title: 'العهود الساريّة',
+      children: kingdom.pacts.flatMap((p): Block[] => {
+        const left = p.endsAt - now;
+        const soon = left <= DIPLOMACY.endWarningHours * 3_600_000;
+        return [
+          {
+            k: 'row',
+            title: `عهد مع ${p.withName}`,
+            subtitle: `ينتهي ${formatGameTime(p.endsAt)} (بعد ${formatDuration(left)})${p.noticeBy ? ' · فيه إنذار إنهاء' : ''}${p.renewalBy ? (p.renewalBy === kingdomId ? ' · طلبت التجديد' : ' · الطرف التاني طلب التجديد') : ''}`,
+            icon: iconKey(ICON.shield),
+            h: 78,
+          },
+          ...(soon && !p.noticeBy && p.renewalBy !== kingdomId
+            ? [
+                {
+                  k: 'button',
+                  label: p.renewalBy ? 'وافق على التجديد' : 'جدّد العهد',
+                  disabled: busy,
+                  onTap: () => void run(() => api.renewPact(kingdomId, p.id), false),
+                } as Block,
+              ]
+            : []),
+        ];
+      }),
+    });
   blocks.push({ k: 'card', title: 'البنّايين', children: builders }, ...army.blocks);
 
   return (

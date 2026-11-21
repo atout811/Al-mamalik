@@ -72,3 +72,59 @@ F. **Trade.** Check the receiver's cap at accept time and refuse with a hint. Pl
 G. **Catch-up** (rule 4): the GDD's catch-up bonuses for the bottom players.
 H. **Small fixes:** population warning in train and costs, location rules in refusals and `costs`, an odds
 glossary in help, `cancel` of a finished order says so, and ETAs say when truce shifted them.
+
+## Round 2 fixes
+
+Items A, C, D, E, F and H. B (late game) and G (catch-up) are left for the next pass; nothing here blocks
+them (the retune only touched upkeep and house tax, and every number is still in `packages/shared/src/config`).
+Numbers and reasoning are in `docs/decisions.md` ("Playtest round 2 fixes"). Checked end to end on the
+local playtest server with two bots.
+
+- **A. Army economy.**
+  - `dismiss <army> <unit> <count>` (bot), `POST /kingdoms/:id/dismissals` (server) and a "dismiss troops"
+    control in each army card (app). It frees population and upkeep, refunds nothing, and warns about an
+    exposed border region.
+  - The train price shows hourly upkeep (home and outside), the population room and shortfall, and every
+    income that would go negative. The march preview shows the column's upkeep at home and away, the abroad
+    surcharge with its reason, the change in your total bill, and the same negative-income warnings. The bot
+    refuses an order that turns an income negative unless you add `--yes`; the app button turns red.
+  - Retune: only food doubles outside your land (as the GDD says), gold salaries are about half, houses pay
+    5 gold/h per level, and armies marching to your own land pay the home price. A full army at houses L3 is
+    now affordable at home without selling.
+- **C. Pacts.**
+  - End time in `status` (with hours left and a warning flag), in `treaty list`, in the app's command page
+    and politics page, and in both journals ("pacts ending in 24 h").
+  - A push 6 game hours before a pact ends, to both sides.
+  - `treaty renew <id>` and a renew button: the first side asks, the partner completes it (same duration, fee
+    each); a lapsed pact is renewed by a fresh offer. Migration `20261121120000_pact_renewal.sql` adds the two
+    columns. Auto-renewal is not built: the GDD fixes a pact's duration, so it is a decision for the owner
+    (proposal in `docs/decisions.md`).
+- **D. Garrisons.**
+  - `march <army> <region> --leave spearman:10` keeps troops at the start region. `--drop <region>:spearman:5`
+    leaves a garrison in one of your own regions the road passes (own short march, arriving first). The app
+    march sheet shows what stays behind, with an exposure warning, and has a "leave a garrison on the road"
+    control.
+  - Plain-words glossary in bot help, in refusals (garrison rule and stance errors now list the options) and
+    in the app: stances `hold`/`delay`/`ambush`, `reserve_to_breach`, the reserve, and "exposed".
+- **E. Ownership.**
+  - Scout, march preview and the bot map name the holder right now: your own land, "PLAYER kingdom X",
+    bandits, or empty land. Fort stops on the road name the owner too.
+  - What went wrong with "scout said bandits": no server mismatch was found. The bot printed the estimate
+    kind ("adjacent"), not the holder, and a region can change hands while your army is on the road. The
+    server now tells you at arrival when the target's holder differs from the one you saw when you sent it.
+- **F. Trade.** Accepting an offer or sending a gift checks the receiver's storage at the projected arrival
+  time and refuses with `trade_receiver_full` and a hint, so nothing is lost on arrival. The trade list and
+  the arrival notice say plainly what arrived and what was lost, and why.
+- **H. Small fixes.**
+  - Population shortfall in `train` and `costs` (the bot's `costs` also shows your room when the server is
+    up) and in the app's training card.
+  - Location rules in `costs` and in build refusals, in plain words ("Farm: build in an outer region, never in
+    the capital, on plains or riverbank").
+  - Odds-word glossary in bot help and in the march preview.
+  - `cancel` on a finished order says it already finished (server `order_finished`, bot lookup by id prefix).
+  - ETAs split "hours on the road" from "hours of night truce". The 8.8 h versus 15.6 h in bot2's diary is
+    that: the same trip started at night waits 8 h for 09:00.
+
+What was not checked: the Phaser screens were type-checked and their data paths were tested, but not looked
+at in a browser or on a phone (the Arabic text needs a real phone, as always). Round 3 of bot play has not
+been run against these fixes.

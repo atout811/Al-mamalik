@@ -4,6 +4,7 @@ import {
   changeCapacity,
   castleLevel,
   isBuildingId,
+  locationRule,
   buildSeconds,
   planBuild,
   RESOURCE_IDS,
@@ -180,6 +181,11 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
         }
         if (plan.error === 'wrong_location' || plan.error === 'no_production_here') {
           throw new ApiError(409, plan.error, {
+            ...(isBuildingId(input.type)
+              ? {
+                  hint: `${locationRule(input.type)} This region is ${state.region.isCapital ? 'the capital' : 'an outer region'} on ${region.terrain}${region.has_iron ? ' with iron' : ''}.`,
+                }
+              : {}),
             need: [
               def?.location ?? 'any',
               ...(def?.production?.map((p) => (p.requiresIron ? p.terrain + '+iron' : p.terrain)) ?? []),
@@ -249,7 +255,14 @@ export async function cancelBuild(db: Db, input: CancelInput): Promise<void> {
        where id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress')`,
       [input.queueId, input.kingdomId],
     );
-    if (!entry) throw new ApiError(404, 'not_found');
+    if (!entry) {
+      const [past] = await tx.query<{ status: string }>(
+        'select status from build_queue where id = $1 and kingdom_id = $2',
+        [input.queueId, input.kingdomId],
+      );
+      if (past) throw new ApiError(409, 'order_finished', { have: past.status });
+      throw new ApiError(404, 'not_found');
+    }
 
     const settled = {} as Record<ResourceId, ResourceState>;
     for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {

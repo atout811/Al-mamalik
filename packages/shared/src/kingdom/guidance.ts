@@ -60,15 +60,28 @@ export function applyReward(resources: KingdomResources, reward: ResourceCost, a
   ) as KingdomResources;
 }
 
+/** True when an army costs the home price: standing in, or marching toward, a region the kingdom owns. */
+export function armyAtHome(
+  owned: ReadonlySet<string>,
+  army: { status: string; regionId: string | null; targetRegionId?: string | null },
+): boolean {
+  if (army.status === 'stationed') return army.regionId !== null && owned.has(army.regionId);
+  return army.targetRegionId != null && owned.has(army.targetRegionId);
+}
+
 export function kingdomUpkeep(
   regions: readonly Pick<EconomyRegion, 'id'>[],
-  armies: readonly { status: string; regionId: string | null; units: UnitCounts }[],
+  armies: readonly {
+    status: string;
+    regionId: string | null;
+    targetRegionId?: string | null;
+    units: UnitCounts;
+  }[],
 ): ResourceAmounts {
   const owned = new Set(regions.map((r) => r.id));
   const upkeep = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0, horses: 0 };
   for (const a of armies) {
-    const atHome = a.status === 'stationed' && a.regionId !== null && owned.has(a.regionId);
-    const bill = armyUpkeep(a.units, !atHome, ARMY_ABROAD_UPKEEP_MULTIPLIER);
+    const bill = armyUpkeep(a.units, !armyAtHome(owned, a), ARMY_ABROAD_UPKEEP_MULTIPLIER);
     for (const r of RESOURCE_IDS) upkeep[r] += bill[r];
   }
   return upkeep;

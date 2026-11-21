@@ -30,6 +30,8 @@ export interface TreatyView {
   noticeBy: string | null;
   brokenBy: string | null;
   feeGold: number;
+  /** Kingdom that already asked to renew an active pact (the other side answers with a renew of its own). */
+  renewalBy: string | null;
 }
 
 export interface TradeView {

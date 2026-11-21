@@ -84,6 +84,18 @@ export interface KingdomView {
   }[];
   fort: FortView;
   garrison: GarrisonView;
+  /** Active non-aggression pacts, with the end time (also in the app and the bot status). */
+  pacts: {
+    id: string;
+    withKingdomId: string;
+    withName: string;
+    endsAt: number;
+    durationHours: number;
+    /** Set when somebody already gave notice (the pact ends early). */
+    noticeBy: string | null;
+    /** Set when one side already asked to renew. */
+    renewalBy: string | null;
+  }[];
   /** Set while this kingdom is somebody's vassal (its capital fell). */
   vassalage: {
     overlordId: string;
@@ -305,6 +317,21 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   );
   const fort = await getFortView(db, kingdomId);
   const garrison = await getGarrisonView(db, kingdomId);
+  const pactRows = await db.query<{
+    id: string;
+    other_id: string;
+    other_name: string;
+    ends_at: Date;
+    duration_hours: number;
+    notice_by: string | null;
+    renewal_by: string | null;
+  }>(
+    `select t.id, o.id as other_id, o.name as other_name, t.ends_at, t.duration_hours, t.notice_by, t.renewal_by
+     from treaties t join kingdoms o on o.id = case when t.proposer_id = $1 then t.recipient_id else t.proposer_id end
+     where t.status = 'active' and $1 in (t.proposer_id, t.recipient_id) and t.ends_at is not null
+     order by t.ends_at, t.id`,
+    [kingdomId],
+  );
   const resources = resourcesFromRow(row);
   const borders = await db.query<{ region_id: string; ownerKingdomId: string | null }>(
     `select own.id as region_id, neighbor.owner_kingdom_id as "ownerKingdomId"
@@ -405,6 +432,15 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     }),
     fort,
     garrison,
+    pacts: pactRows.map((p) => ({
+      id: p.id,
+      withKingdomId: p.other_id,
+      withName: p.other_name,
+      endsAt: p.ends_at.getTime(),
+      durationHours: p.duration_hours,
+      noticeBy: p.notice_by,
+      renewalBy: p.renewal_by,
+    })),
     vassalage:
       overlord && row.vassal_since
         ? {

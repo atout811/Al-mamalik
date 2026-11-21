@@ -14,7 +14,7 @@ import {
 } from '@mamalik/shared';
 import { api } from '../api.ts';
 import { DEMO } from '../demo.ts';
-import { errorMessage, formatAmount, formatGameTime } from '../format.ts';
+import { errorMessage, formatAmount, formatDuration, formatGameTime } from '../format.ts';
 import { playtestToken } from '../playtest.ts';
 import { play } from '../ui/sound.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
@@ -251,13 +251,42 @@ export function Politics({
           },
         ];
         const deadline = t.status === 'pending' ? t.offerExpiresAt : t.endsAt;
-        if (deadline)
+        if (deadline) {
+          const left = deadline - data.serverNow;
+          const soon = t.status === 'active' && left <= DIPLOMACY.endWarningHours * 3_600_000;
           children.push({
             k: 'text',
-            text: `${t.noticeBy ? 'إنذار إنهاء · ' : ''}${formatGameTime(deadline)}`,
-            tone: 'muted',
+            text: `${t.noticeBy ? 'إنذار إنهاء · ' : ''}${t.status === 'active' ? 'ينتهي ' : ''}${formatGameTime(deadline)}${left > 0 && t.status !== 'ended' ? ` (بعد ${formatDuration(left)})` : ''}`,
+            tone: soon ? 'bad' : 'muted',
           });
+        }
         if (t.brokenBy) children.push({ k: 'text', text: `${name(t.brokenBy)} نقض العهد.`, tone: 'bad' });
+        if (t.status === 'ended')
+          children.push(
+            button(
+              'جدّد العهد (عرض جديد بنفس الشروط)',
+              () => api.treatyAction(kingdomId, t.id, 'renew'),
+              'عرض التجديد اتبعت.',
+            ),
+          );
+        if (t.status === 'active' && !t.noticeBy) {
+          if (t.renewalBy === kingdomId)
+            children.push({ k: 'text', tone: 'muted', text: 'طلبت التجديد. مستنيين رد الطرف التاني.' });
+          else
+            children.push(
+              {
+                k: 'text',
+                size: 14,
+                tone: 'muted',
+                text: 'العهد مبيتجددش لوحده. التجديد بيضيف نفس المدة ورسوم كل طرف.',
+              },
+              button(
+                t.renewalBy ? 'وافق على التجديد' : 'جدّد العهد',
+                () => api.treatyAction(kingdomId, t.id, 'renew'),
+                t.renewalBy ? 'العهد اتجدد.' : 'طلب التجديد اتبعت.',
+              ),
+            );
+        }
         if (t.status === 'pending' && t.recipientId === kingdomId) {
           children.push(
             button('اقبل العهد', () => api.treatyAction(kingdomId, t.id, 'accept'), 'العهد بقى ساري.'),
@@ -329,8 +358,13 @@ export function Politics({
       const caravans = data.caravans.filter((c) => matchesRival(c.senderId, c.recipientId));
       if (caravans.length) blocks.push({ k: 'heading', text: 'قوافلك' });
       for (const c of caravans) {
+        const lost = c.delivered === null ? 0 : c.cargo.amount - c.delivered;
         const details =
-          c.delivered === null ? formatGameTime(c.arrivesAt) : `اتسلّم ${formatAmount(c.delivered)}`;
+          c.delivered === null
+            ? `توصل ${formatGameTime(c.arrivesAt)}`
+            : c.status === 'raided'
+              ? 'اتنهبت في الطريق والبضاعة كلها ضاعت'
+              : `المستلم أخد ${formatAmount(c.delivered)}${lost >= 1 ? ` والباقي (${formatAmount(lost)}) ضاع لأن مخزنه كان مليان` : ''}`;
         blocks.push({
           k: 'row',
           h: 78,

@@ -36,6 +36,8 @@ interface TreatyRow {
   ends_at: Date | null;
   notice_by: string | null;
   broken_by: string | null;
+  renewal_by: string | null;
+  renewal_hours: number | null;
 }
 
 export const isOathbreaker = (until: Date | null, at: number) => (until?.getTime() ?? 0) > at;
@@ -57,6 +59,65 @@ function treatyEvent(tx: Queryable, seasonId: string, treaty: TreatyRow, at: num
     { kingdomId: treaty.proposer_id, otherKingdomId: treaty.recipient_id, treatyId: treaty.id },
     at,
     `treaty_end:${treaty.id}:${at}`,
+  );
+}
+
+/** Both players hear about a pact `endWarningHours` before it ends. Skipped when it is already that close. */
+async function warnBeforeEnd(
+  tx: Queryable,
+  seasonId: string,
+  treaty: TreatyRow,
+  endsAt: number,
+  now: number,
+) {
+  const at = endsAt - DIPLOMACY.endWarningHours * MS_PER_HOUR;
+  if (at <= now) return;
+  await schedulePoliticalEvent(
+    tx,
+    seasonId,
+    'treaty_warning',
+    {
+      kingdomId: treaty.proposer_id,
+      otherKingdomId: treaty.recipient_id,
+      treatyId: treaty.id,
+      endsAt: String(endsAt),
+    },
+    at,
+    `treaty_warning:${treaty.id}:${endsAt}`,
+  );
+}
+
+/** Event handler: an active pact is 6 hours from its end (unless it was renewed or ended meanwhile). */
+export async function treatyWarning(tx: Queryable, payload: Record<string, unknown>) {
+  const ids = [String(payload['kingdomId']), String(payload['otherKingdomId'])].sort();
+  for (const id of ids) if (!(await lockKingdom(tx, id))) return;
+  const [treaty] = await tx.query<{
+    proposer_name: string;
+    recipient_name: string;
+    proposer_player: string;
+    recipient_player: string;
+    notice_by: string | null;
+  }>(
+    `select a.name as proposer_name, b.name as recipient_name, a.player_id as proposer_player,
+            b.player_id as recipient_player, t.notice_by
+     from treaties t join kingdoms a on a.id = t.proposer_id join kingdoms b on b.id = t.recipient_id
+     where t.id = $1 and t.status = 'active' and t.ends_at = $2`,
+    [String(payload['treatyId']), new Date(Number(payload['endsAt'])).toISOString()],
+  );
+  if (!treaty) return;
+  const hours = DIPLOMACY.endWarningHours;
+  const how = treaty.notice_by ? '' : ' لو عايزينه يكمل، جدّدوه من صفحة العهود (treaty renew).';
+  await politicalNotice(
+    tx,
+    treaty.proposer_player,
+    'العهد هينتهي',
+    `عهد عدم الاعتداء مع مملكة ${treaty.recipient_name} هينتهي بعد ${hours} ساعات.${how}`,
+  );
+  await politicalNotice(
+    tx,
+    treaty.recipient_player,
+    'العهد هينتهي',
+    `عهد عدم الاعتداء مع مملكة ${treaty.proposer_name} هينتهي بعد ${hours} ساعات.${how}`,
   );
 }
 
@@ -110,12 +171,79 @@ export async function actOnTreaty(
         iso(endsAt),
       ]);
       await treatyEvent(tx, mine.season_id, current, endsAt);
+      await warnBeforeEnd(tx, mine.season_id, current, endsAt, input.now);
       await politicalNotice(
         tx,
         rival.player_id,
         'إنذار بإنهاء عهد',
         `مملكة ${mine.name} طلبت إنهاء عهد عدم الاعتداء. العهد ساري لحد الموعد المبين في صفحة العهود.`,
       );
+      return { id: current.id, endsAt };
+    }
+
+    if (input.action === 'renew') {
+      const hours = current.duration_hours;
+      if (current.status === 'ended') {
+        // A pact that just lapsed is renewed by offering the same terms again, in one step.
+        const offeredUntil = Math.min(mine.ends_at.getTime(), input.now + DIPLOMACY.offerHours * MS_PER_HOUR);
+        const [offer] = await tx.query<TreatyRow>(
+          `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, offered_until, created_at)
+           values ($1, $2, $3, $4, $5, $6) on conflict do nothing returning *`,
+          [mine.season_id, mine.id, rival.id, hours, iso(offeredUntil), iso(input.now)],
+        );
+        if (!offer) throw new ApiError(409, 'pact_exists');
+        await treatyEvent(tx, mine.season_id, offer, offeredUntil);
+        await politicalNotice(
+          tx,
+          rival.player_id,
+          'عرض عدم اعتداء',
+          `مملكة ${mine.name} بتعرض تجديد العهد لمدة ${hours} ساعة.`,
+        );
+        return { id: offer.id, proposed: true };
+      }
+      if (
+        current.status !== 'active' ||
+        current.notice_by ||
+        !current.ends_at ||
+        current.ends_at.getTime() <= input.now ||
+        current.renewal_by === mine.id
+      )
+        throw new ApiError(409, 'pact_renewal_unavailable');
+      if (!current.renewal_by) {
+        await tx.query('update treaties set renewal_by = $2, renewal_hours = $3 where id = $1', [
+          current.id,
+          mine.id,
+          hours,
+        ]);
+        await politicalNotice(
+          tx,
+          rival.player_id,
+          'تجديد العهد',
+          `مملكة ${mine.name} عايزة تجدد العهد ${hours} ساعة تانيين. وافق بأمر treaty renew أو من صفحة العهود.`,
+        );
+        return { id: current.id, renewalRequested: true, endsAt: current.ends_at.getTime() };
+      }
+      const fee = pactFee(
+        isOathbreaker(mine.oathbreaker_until, input.now) || isOathbreaker(rival.oathbreaker_until, input.now),
+      );
+      const myStock = settledStock(mine, input.now);
+      const theirStock = settledStock(rival, input.now);
+      requireStock(myStock.amounts, { gold: fee });
+      if (theirStock.amounts.gold < fee)
+        throw new ApiError(409, 'pact_partner_cannot_pay', { need: { gold: fee } });
+      await changeStock(tx, mine, myStock, { gold: -fee });
+      await changeStock(tx, rival, theirStock, { gold: -fee });
+      const agreed = current.renewal_hours ?? hours;
+      const endsAt = Math.min(mine.ends_at.getTime(), current.ends_at.getTime() + agreed * MS_PER_HOUR);
+      await tx.query(
+        'update treaties set ends_at = $2, renewal_by = null, renewal_hours = null where id = $1',
+        [current.id, iso(endsAt)],
+      );
+      await treatyEvent(tx, mine.season_id, current, endsAt);
+      await warnBeforeEnd(tx, mine.season_id, current, endsAt, input.now);
+      const line = `مملكة ${mine.name} ومملكة ${rival.name} جددوا عهد عدم الاعتداء.`;
+      await politicsLine(tx, mine.season_id, input.now, line);
+      await politicalNotice(tx, rival.player_id, 'العهد اتجدد', line);
       return { id: current.id, endsAt };
     }
 
@@ -157,6 +285,7 @@ export async function actOnTreaty(
       iso(endsAt),
     ]);
     await treatyEvent(tx, mine.season_id, current, endsAt);
+    await warnBeforeEnd(tx, mine.season_id, current, endsAt, input.now);
     const line = `مملكة ${mine.name} ومملكة ${rival.name} عقدوا عهد عدم اعتداء.`;
     await politicsLine(tx, mine.season_id, input.now, line);
     await politicalNotice(tx, rival.player_id, 'عهد جديد', line);
@@ -254,6 +383,7 @@ export async function treatyViews(
       endsAt,
       noticeBy: row.notice_by,
       brokenBy: row.broken_by,
+      renewalBy: row.renewal_by,
       feeGold: pactFee(marked.has(row.proposer_id) || marked.has(row.recipient_id)),
     };
   });

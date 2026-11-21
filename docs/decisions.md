@@ -776,3 +776,47 @@ by terrain and slowest unit; only milestone-1 units.
 - The GDD calls for a bad-rate fallback merchant and leaves its prices open. The merchant accepts
   100-food, wood or stone lots, with gross returns of 25 gold or 15 iron per lot and a 20% fee taken
   from the return. Exchanges are immediate, with full payment and storage checked in one transaction.
+
+## 2026-11-21 — Playtest round 2 fixes (army economy, pacts, splits, trade)
+
+- **Upkeep retune.** Round 2 showed gold at 0 for two players and −41 gold/h on a march. The GDD says taxes
+  are a gold source, that soldiers have a salary, and that an army outside your land "eats double" (food only).
+  Three changes, all in config: (1) the abroad multiplier now applies only to food
+  (`ARMY_ABROAD_UPKEEP_RESOURCES = ['food']`), because a salary does not double on a march; (2) gold salaries
+  are halved or better: swordsman 1 → 0.5, archer 0.5 → 0.25, knight 1 → 0.5, catapult 2 → 1, ram 1 → 0.5 per
+  hour (food unchanged); (3) houses pay tax gold, `HOUSES_TAX_GOLD_PER_LEVEL = 5` per level (houses L3 adds
+  15 gold/h to the capital's 20). Check: a kingdom with houses L3 (cap 180, 140 free places), two river farms
+  L2 and a 45/30/25 spearman/archer/swordsman army of 140 has food +98 and gold +7 an hour at home, and still
+  has positive gold abroad (only food doubles). Before the change the same army paid 56 gold/h against a 20 gold/h income.
+  The test `keeps a full army affordable at home without selling anything` guards this.
+- **Marching to your own land is not "outside your land".** Armies bound for a region you own, including the
+  merge-armies and drop-a-garrison marches, pay the home price; foreign targets pay the abroad food price from
+  departure. (Before, every marching army paid double, which is why merging armies made gold fall.)
+- **Dismiss.** `POST /kingdoms/:id/dismissals {regionId, units}` removes standing troops, frees population,
+  refunds nothing, and warns about exposure if it empties a border region. Marching columns cannot be dismissed.
+- **Warnings before orders.** Training and march previews list every resource whose net income would be below
+  zero afterwards, and say which are newly negative. The bot refuses a newly negative order without `--yes`;
+  the app turns the button red ("train anyway"). The server stays permissive: it is a warning, not a rule.
+- **March split.** `units` is what leaves the start region (troops left out stay as its garrison); optional
+  `drops` take troops out of that column to stand in your own regions the road passes, each as its own short
+  march. At least one soldier must keep marching. Exposure of the start region is shown before sending.
+- **Pacts.** Renewal is one command, `treaty renew`: on an active pact with no notice given, the first side
+  asks (new columns `renewal_by`, `renewal_hours`), the partner's `renew` completes it and adds the same
+  duration, each side paying the fee again; on a pact that just ended it sends a fresh offer with the same
+  terms. A push goes to both players 6 game hours before an active pact ends (`DIPLOMACY.endWarningHours`),
+  and the daily journal lists pacts ending in the next 24 h. **Auto-renewal is not built.** The GDD fixes a
+  pact's duration ("the duration they agreed") and requires 12 hours' notice to end it early, and says nothing
+  about pacts that continue by themselves. A pact that renews silently would also hide the betrayal timing
+  that rule 1 (politics) is about. Proposal for the owner: an opt-in "auto-renew until notice" flag agreed by
+  both sides at signing, paying the fee on each renewal.
+- **Trade and gifts check storage on arrival.** Accepting an offer, or sending a gift, is refused with
+  `trade_receiver_full` when the receiver's storage, projected to the arrival time, cannot hold the whole
+  cargo, because goods over the cap vanish. The whole deal is refused if either side would lose goods.
+- **Ownership is named, not guessed.** Scout, march preview and the bot map say who holds a region right now
+  (own, player kingdom name, bandits, empty land). The round 2 reports of "scout said bandits" were not a
+  server mismatch: the data was live, but the bot printed the estimate kind ("adjacent") rather than the
+  holder, and in bot5's case the target changed from bandits to bot1 while the army marched. A march now
+  warns its owner if the target's holder differs from the one seen at dispatch.
+- **ETA.** The same march showed 8.8 h and later 15.6 h because the night truce (01:00–09:00 Cairo) stops
+  armies: 8 h of the wait are not travel. The preview and the status list now split "hours on the road" from
+  "hours of night truce".

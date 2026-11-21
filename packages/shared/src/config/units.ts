@@ -3,7 +3,7 @@
  * `speed` is relative: 1 = normal infantry pace. An army moves at its slowest unit's speed.
  */
 import type { BuildingId } from './buildings.ts';
-import type { ResourceCost } from './resources.ts';
+import type { ResourceCost, ResourceId } from './resources.ts';
 
 export const UNIT_IDS = [
   'spearman',
@@ -30,7 +30,10 @@ export interface UnitDef {
   readonly trainSeconds: number;
   /** Population each unit takes out of the workforce. */
   readonly populationCost: number;
-  /** Per unit per hour inside own territory; multiplied by ARMY_ABROAD_UPKEEP_MULTIPLIER outside it. */
+  /**
+   * Per unit per hour inside own territory. Resources in ARMY_ABROAD_UPKEEP_RESOURCES are multiplied by
+   * ARMY_ABROAD_UPKEEP_MULTIPLIER outside it.
+   */
   readonly upkeepPerHour: ResourceCost;
   readonly attack: number;
   readonly defence: number;
@@ -50,6 +53,11 @@ export interface UnitDef {
 
 export const COUNTER_DAMAGE_MULTIPLIER = 1.5;
 export const ARMY_ABROAD_UPKEEP_MULTIPLIER = 2;
+/**
+ * What the abroad surcharge applies to. GDD: an army outside your land "eats double". Pay (gold) does not
+ * double, because a soldier's salary is the same wherever he stands (round 2 retune, docs/decisions.md).
+ */
+export const ARMY_ABROAD_UPKEEP_RESOURCES: readonly ResourceId[] = ['food'];
 /** Share of an army lost per hour while its kingdom is out of food (GDD: 5%). */
 export const STARVATION_LOSS_PER_HOUR = 0.05;
 
@@ -86,7 +94,7 @@ export const UNITS: Readonly<Record<UnitId, UnitDef>> = {
     cost: { iron: 30, gold: 20 },
     trainSeconds: 180,
     populationCost: 1,
-    upkeepPerHour: { food: 1, gold: 1 },
+    upkeepPerHour: { food: 1, gold: 0.5 },
     attack: 16,
     defence: 14,
     hp: 70,
@@ -107,7 +115,7 @@ export const UNITS: Readonly<Record<UnitId, UnitDef>> = {
     cost: { wood: 40 },
     trainSeconds: 120,
     populationCost: 1,
-    upkeepPerHour: { food: 1, gold: 0.5 },
+    upkeepPerHour: { food: 1, gold: 0.25 },
     attack: 12,
     defence: 5,
     hp: 40,
@@ -128,7 +136,7 @@ export const UNITS: Readonly<Record<UnitId, UnitDef>> = {
     cost: { horses: 1, iron: 40 },
     trainSeconds: 300,
     populationCost: 1,
-    upkeepPerHour: { food: 2, gold: 1 },
+    upkeepPerHour: { food: 2, gold: 0.5 },
     attack: 18,
     defence: 12,
     hp: 90,
@@ -170,7 +178,7 @@ export const UNITS: Readonly<Record<UnitId, UnitDef>> = {
     cost: { wood: 150, stone: 100 },
     trainSeconds: 900,
     populationCost: 4,
-    upkeepPerHour: { food: 2, gold: 2 },
+    upkeepPerHour: { food: 2, gold: 1 },
     attack: 40,
     defence: 2,
     hp: 120,
@@ -191,7 +199,7 @@ export const UNITS: Readonly<Record<UnitId, UnitDef>> = {
     cost: { wood: 120, iron: 40 },
     trainSeconds: 600,
     populationCost: 4,
-    upkeepPerHour: { food: 2, gold: 1 },
+    upkeepPerHour: { food: 2, gold: 0.5 },
     attack: 30,
     defence: 8,
     hp: 160,

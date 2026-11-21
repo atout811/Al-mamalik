@@ -120,6 +120,11 @@ export function resourceBreakdown(input: {
     });
     if (made.resource === 'food' && input.sieged?.includes(b.regionId)) blockedFood += made.ratePerHour;
   }
+  for (const b of input.buildings) {
+    const tax =
+      isBuildingId(b.type) && regionById.has(b.regionId) ? BUILDINGS[b.type].effects?.goldPerLevel : 0;
+    if (tax) out.gold.push({ kind: 'building', building: b.type, regionId: b.regionId, rate: tax * b.level });
+  }
   if (blockedFood) out.food.push({ kind: 'siege', rate: -blockedFood });
   for (const { id } of RESOURCES) {
     const lines = out[id];

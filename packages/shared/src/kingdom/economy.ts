@@ -48,6 +48,7 @@ export function deriveEconomy(
     const made = productionPerHour(b.type, b.level, region);
     if (made) rates[made.resource] += made.ratePerHour;
     populationCap += (def.effects?.populationCapPerLevel ?? 0) * b.level;
+    rates.gold += (def.effects?.goldPerLevel ?? 0) * b.level;
     const floor = (def.effects?.storageFloorPerLevel ?? 0) * b.level;
     if (def.effects?.storesResources?.includes('food')) granaryFloor += floor;
     else storehouseFloor += floor;

@@ -3,7 +3,7 @@ import { MIN_MARCH_HOURS } from '../config/season.ts';
 import { RIVER_CROSSING_SPEED_MULTIPLIER, TERRAINS, type TerrainId } from '../config/terrain.ts';
 import { UNITS, type UnitId } from '../config/units.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
-import { addAwakeTime, awakeTimeBetween } from '../time/truce.ts';
+import { addAwakeTime, awakeTimeBetween, truceHoursBetween } from '../time/truce.ts';
 
 export type UnitCounts = Readonly<Partial<Record<UnitId, number>>>;
 
@@ -195,4 +195,40 @@ export function marchHours(routeHours: number, units: UnitCounts): number {
 /** When an army leaving at `departAt` arrives, with the night truce stopping the clock. */
 export function marchArrival(departAt: UtcMillis, routeHours: number, units: UnitCounts): UtcMillis {
   return addAwakeTime(departAt, Math.round(marchHours(routeHours, units) * 3_600_000));
+}
+
+export interface MarchTimeline {
+  /** Hours on the road: slowest unit, terrain, and the 3 h minimum. */
+  readonly travelHours: number;
+  /** Hours the night truce (01:00 to 09:00 Cairo) adds because the army stands still. */
+  readonly truceDelayHours: number;
+  readonly arrivesAt: UtcMillis;
+}
+
+/** The arrival split into travel and truce, so a changed ETA ("8.8 h, later 15.6 h") can be explained. */
+export function marchTimeline(departAt: UtcMillis, routeHours: number, units: UnitCounts): MarchTimeline {
+  const arrivesAt = marchArrival(departAt, routeHours, units);
+  return {
+    travelHours: marchHours(routeHours, units),
+    truceDelayHours: truceHoursBetween(departAt, arrivesAt),
+    arrivesAt,
+  };
+}
+
+/** Pairs of region ids and the hours (speed 1) it takes to reach each from the start along `path`. */
+export function pathHours(
+  regions: readonly MarchRegion[],
+  edges: readonly MarchEdge[],
+  path: readonly string[],
+): number[] {
+  const terrain = new Map(regions.map((r) => [r.id, r.terrain]));
+  const hours: number[] = [0];
+  for (let i = 1; i < path.length; i++) {
+    const from = path[i - 1];
+    const to = path[i];
+    const t = to ? terrain.get(to) : undefined;
+    const edge = edges.find((e) => (e.a === from && e.b === to) || (e.b === from && e.a === to));
+    hours.push((hours[i - 1] ?? 0) + (t && edge ? marchLegHours(t, edge.crossesRiver) : 0));
+  }
+  return hours;
 }

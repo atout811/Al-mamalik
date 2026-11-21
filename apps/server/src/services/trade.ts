@@ -6,6 +6,7 @@
   merchantQuote,
   MS_PER_HOUR,
   RESOURCES,
+  settle,
   type CaravanView,
   type Cargo,
   type MarketCommand,
@@ -15,7 +16,7 @@
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockKingdom } from './build.ts';
-import type { KingdomRow } from './kingdoms.ts';
+import { resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import {
   changeStock,
   iso,
@@ -107,6 +108,24 @@ async function dispatchCaravan(
   return { id: caravan.id, arrivesAt };
 }
 
+/**
+ * Refuses a shipment that would be lost: when it arrives, the receiver's storage for that resource would
+ * not hold all of it (counting what they will produce by then). Goods over the cap vanish, so say so first.
+ */
+function requireRoom(receiver: KingdomRow, cargo: Cargo, arrivesAt: number, mine: boolean) {
+  const state = resourcesFromRow(receiver)[cargo.resource];
+  const room = Math.max(0, state.cap - settle(state, arrivesAt).amount);
+  if (room >= cargo.amount) return;
+  const name = RESOURCES.find((r) => r.id === cargo.resource)?.nameEn.toLowerCase() ?? cargo.resource;
+  throw new ApiError(409, 'trade_receiver_full', {
+    need: { [cargo.resource]: cargo.amount },
+    have: { [cargo.resource]: Math.floor(room) },
+    hint: mine
+      ? `Your ${name} storage will have room for only ${Math.floor(room)} when this arrives (cap ${Math.floor(state.cap)}), so ${Math.ceil(cargo.amount - room)} would be lost. Spend some ${name}, upgrade the storehouse or granary, or ask for a smaller amount.`
+      : `${receiver.name}'s ${name} storage will have room for only ${Math.floor(room)} when this arrives (cap ${Math.floor(state.cap)}), so ${Math.ceil(cargo.amount - room)} would be lost. Try a smaller amount, or wait until they have space.`,
+  });
+}
+
 export async function sendGift(db: Db, input: PoliticalInput & { recipientId: string; cargo: Cargo }) {
   return politicalCommand(db, input, input.recipientId, async (tx, sender, recipient) => {
     if (!recipient) throw new ApiError(404, 'not_found');
@@ -114,6 +133,7 @@ export async function sendGift(db: Db, input: PoliticalInput & { recipientId: st
     const stock = settledStock(sender, input.now);
     requireStock(stock.amounts, { [resource]: amount });
     const receipt = await dispatchCaravan(tx, sender, recipient, input.cargo, input.now, null);
+    requireRoom(recipient, input.cargo, receipt.arrivesAt, false);
     await changeStock(tx, sender, stock, { [resource]: -amount });
     await politicalNotice(
       tx,
@@ -176,6 +196,9 @@ export async function actOnTrade(
       }
       const sent = await dispatchCaravan(tx, mine, maker, offer.want, input.now, offer.id);
       const incoming = await dispatchCaravan(tx, maker, mine, offer.give, input.now, offer.id);
+      // The whole deal is refused (and rolled back) if either side's goods would be lost on arrival.
+      requireRoom(mine, offer.give, incoming.arrivesAt, true);
+      requireRoom(maker, offer.want, sent.arrivesAt, false);
       await changeStock(tx, mine, myStock, { [offer.want.resource]: -offer.want.amount });
       await changeStock(tx, maker, makerStock, { [offer.give.resource]: -offer.give.amount });
       await tx.query("update trade_offers set status = 'accepted', taker_id = $2 where id = $1", [
@@ -237,9 +260,10 @@ export async function caravanArrive(tx: Queryable, payload: Record<string, unkno
   const line = raided
     ? `اتنهبت قافلة ${route} في الطريق.`
     : `وصلت قافلة ${caravan.offer_id ? 'التجارة' : 'الهدية'} ${route}.`;
+  const lost = Math.round((amount - delivered) * 100) / 100;
   const detail = raided
     ? line
-    : `${line} اتسلّم ${cargoText({ resource, amount: Math.round(delivered * 100) / 100 })} من ${cargoText(caravan.cargo)}.`;
+    : `${line} المستلم أخد ${cargoText({ resource, amount: Math.round(delivered * 100) / 100 })} من ${cargoText(caravan.cargo)}${lost > 0 ? ` والباقي (${cargoText({ resource, amount: lost })}) ضاع لأن المخزن كان مليان` : ''}.`;
   await politicsLine(tx, recipient.season_id, at, line);
   await politicalNotice(tx, recipient.player_id, title, detail);
   await politicalNotice(tx, caravan.sender_player, title, detail);
