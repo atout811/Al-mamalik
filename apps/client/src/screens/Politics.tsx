@@ -163,9 +163,15 @@ export function Politics({
     blocks.push(
       { k: 'heading', text: 'بدّل فائض المخزن' },
       { k: 'text', text: 'هتدفع' },
-      resourceChips(MERCHANT_INPUTS, market.sell, (sell) => setMarket({ ...market, sell })),
+      resourceChips(MERCHANT_INPUTS, market.sell, (sell) =>
+        setMarket({ ...market, sell, buy: sell === market.buy ? market.sell : market.buy }),
+      ),
       { k: 'text', text: 'هتاخد' },
-      resourceChips(MERCHANT_OUTPUTS, market.buy, (buy) => setMarket({ ...market, buy })),
+      resourceChips(
+        MERCHANT_OUTPUTS.filter((resource) => resource !== market.sell),
+        market.buy,
+        (buy) => setMarket({ ...market, buy }),
+      ),
       {
         k: 'stepper',
         label: `دفعات من ${MERCHANT.unitsPerLot}`,
@@ -233,7 +239,7 @@ export function Politics({
           },
           {
             k: 'text',
-            text: `كل طرف هيدفع ${pactFee(!!(me?.oathbreakerUntil || rival.oathbreakerUntil))} دهب عند القبول.`,
+            text: `كل طرف هيدفع ${pactFee(!!(me?.oathbreakerUntil || rival.oathbreakerUntil))} دهب عند القبول. كل مدة تكمل بسلام بتكافئ الطرفين بـ ${DIPLOMACY.keptPactGoldReward} دهب حسب مساحة المخزن.`,
           },
           button('ابعث العرض', () => api.proposePact(kingdomId, rival.id, hours), 'عرض العهد اتبعت.'),
         );

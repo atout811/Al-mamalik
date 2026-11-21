@@ -636,6 +636,7 @@ class MapScene extends AtlasScene {
       const d = region.detail;
       if (!centre || !d || region.fog.kind === 'unseen') return;
       const [x, y] = centre;
+      if (live.bountyRegions?.has(region.id)) text(x - 30, y - 40, '🎯', 20, TOP + 8, p.sun);
       if (d.ownerKingdomId === mine) {
         const troops = live.garrison.get(region.id) ?? 0;
         const guards = Math.min(3, Math.ceil(troops / 30));

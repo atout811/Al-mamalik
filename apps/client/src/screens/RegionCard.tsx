@@ -71,7 +71,7 @@ export function RegionCard({
   const mine = d.ownerKingdomId === myKingdomId;
   const land = { terrain: d.terrain, hasIron: info.hasIron };
   const produces = producedResource(land);
-  const points = regionPoints({ ...land, isCapital: d.isCapital });
+  const points = info.occupiedById ? 0 : regionPoints({ ...land, isCapital: d.isCapital });
   const view = kingdom?.regions.find((r) => r.id === region.id);
   const here = kingdom?.buildings.filter((b) => b.regionId === region.id) ?? [];
   const troops = live.garrison.get(region.id) ?? 0;
@@ -86,7 +86,7 @@ export function RegionCard({
         fortLevel: fort,
         ...(d.isCapital && kingdom ? { pieces: kingdom.fort.pieces } : {}),
       })
-    : (info.defence ?? defenceEstimate({ ...land, troops: d.banditTroops, fortLevel: info.fortLevel ?? 0 }));
+    : null;
 
   const blocks: Block[] = [];
   if (mine && building && view) {
@@ -100,13 +100,19 @@ export function RegionCard({
   }
 
   blocks.push({ k: 'text', text: headline, tone: 'muted' });
-  if (region.fog.kind === 'visible' && (d.ownerKingdomId || !d.banditTroops)) {
+  if (info.occupiedByName)
     blocks.push({
       k: 'text',
-      text:
-        d.ownerKingdomId && !mine ? `التحصينات الظاهرة تحتاج حوالي ${defence} جندي` : defenceText(defence),
+      tone: 'bad',
+      text: `حامية ${info.occupiedByName} ماسكة العاصمة. هزيمة الحامية تحرّر صاحب العاصمة.`,
     });
-  }
+  if (info.protectedUntil && info.protectedUntil > state.now)
+    blocks.push({
+      k: 'text',
+      text: `العاصمة محمية لحد ${formatGameTime(info.protectedUntil)}.`,
+    });
+  if (region.fog.kind === 'visible' && defence !== null)
+    blocks.push({ k: 'text', text: defenceText(defence) });
   if (d.terrain === 'great_citadel' && map.lateGame) {
     const mineRow = map.scores.find((s) => s.kingdomId === myKingdomId);
     const line = describeLateGame(map.lateGame, mineRow, map.scores.length, myKingdomId, state.now).citadel;
@@ -157,7 +163,7 @@ export function RegionCard({
   } else if (d.ownerKingdomId) {
     const rivalId = d.ownerKingdomId;
     blocks.push({ k: 'text', text: `ملك ${d.ownerName}${d.isCapital ? ' · عاصمته' : ''}` });
-    if (map.scores.find((s) => s.kingdomId === rivalId)?.leader)
+    if (map.scores.find((s) => s.kingdomId === (info.occupiedById ?? rivalId))?.leader)
       blocks.push({
         k: 'text',
         tone: 'good',

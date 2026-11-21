@@ -87,6 +87,11 @@ export const CAPITAL_SIEGE = {
   minAttackers: 40,
   /** After a capital falls, nobody can attack it for this long. Decided 21 Nov. */
   protectionHours: 24,
+  /** A 12-hour check-in gap plus the GDD's three hours to respond. */
+  warningHours: 15,
+  fortifiedDefenceMultiplier: 2.5,
+  liberationProtectionHours: 12,
+  defenceModeAfterHours: 48,
   /** The overlord must keep at least this many troops in the vassal's capital. */
   garrisonMin: 10,
 } as const;
@@ -116,6 +121,7 @@ export const STARVATION = {
 /** Vassalage (GDD § التبعية). */
 export const VASSALAGE = {
   tributePct: 20,
+  capitalFoodReserveTroops: 20,
   /** A declared rebellion fights the garrison after this long, so the overlord is warned. */
   rebellionDelayHours: 3,
   /** "Rebels' fury" after a liberation: production and training +30% for 48 h. */

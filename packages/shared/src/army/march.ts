@@ -1,4 +1,5 @@
 import { MARCH_BASE_HOURS_PER_HOP } from '../config/army.ts';
+import { CAPITAL_SIEGE } from '../config/siege.ts';
 import { MIN_MARCH_HOURS } from '../config/season.ts';
 import { RIVER_CROSSING_SPEED_MULTIPLIER, TERRAINS, type TerrainId } from '../config/terrain.ts';
 import { UNITS, type UnitId } from '../config/units.ts';
@@ -197,20 +198,33 @@ export function marchArrival(departAt: UtcMillis, routeHours: number, units: Uni
   return addAwakeTime(departAt, Math.round(marchHours(routeHours, units) * 3_600_000));
 }
 
+/** The warning is elapsed time, so the defender can react even if the army's road crosses truce. */
+export function capitalWarningAt(warnedAt: UtcMillis): UtcMillis {
+  return addAwakeTime(warnedAt + CAPITAL_SIEGE.warningHours * MS_PER_HOUR, 0);
+}
+
 export interface MarchTimeline {
   /** Hours on the road: slowest unit, terrain, and the 3 h minimum. */
   readonly travelHours: number;
   /** Hours the night truce (01:00 to 09:00 Cairo) adds because the army stands still. */
   readonly truceDelayHours: number;
+  readonly capitalWarningDelayHours: number;
   readonly arrivesAt: UtcMillis;
 }
 
 /** The arrival split into travel and truce, so a changed ETA ("8.8 h, later 15.6 h") can be explained. */
-export function marchTimeline(departAt: UtcMillis, routeHours: number, units: UnitCounts): MarchTimeline {
-  const arrivesAt = marchArrival(departAt, routeHours, units);
+export function marchTimeline(
+  departAt: UtcMillis,
+  routeHours: number,
+  units: UnitCounts,
+  hostileCapital = false,
+): MarchTimeline {
+  const roadEnd = addAwakeTime(marchArrival(departAt, routeHours, units), 0);
+  const arrivesAt = hostileCapital ? Math.max(roadEnd, capitalWarningAt(departAt)) : roadEnd;
   return {
     travelHours: marchHours(routeHours, units),
-    truceDelayHours: truceHoursBetween(departAt, arrivesAt),
+    truceDelayHours: truceHoursBetween(departAt, roadEnd),
+    capitalWarningDelayHours: (arrivesAt - roadEnd) / MS_PER_HOUR,
     arrivesAt,
   };
 }

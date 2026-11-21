@@ -1,6 +1,8 @@
 import { fieldBattleDefence } from '../siege/regionField.ts';
+import { regionDefence } from '../siege/presets.ts';
+import type { SiegeResult } from '../siege/types.ts';
 import { simulateBattleV2 } from '../siege/sim.ts';
-import { previewAttack, type ScoutSnapshot } from '../siege/plan.ts';
+import type { ScoutSnapshot } from '../siege/plan.ts';
 import type { AttackPlanV2 } from '../siege/types.ts';
 import { SCOUTING } from '../config/map.ts';
 import type { TerrainId } from '../config/terrain.ts';
@@ -13,13 +15,14 @@ export interface TroopRange {
 
 export type VisibleDefence =
   | { kind: 'friendly' }
-  | { kind: 'unknown' }
+  | { kind: 'unknown'; troops?: TroopRange; seenAt?: number }
   | {
       kind: 'bandits' | 'adjacent';
       troops: TroopRange;
       terrain: TerrainId;
       fortLevel: number;
       isCapital?: boolean;
+      seenAt?: number;
     }
   | { kind: 'last_seen'; scout: ScoutSnapshot; isCapital: boolean; fortLevel: number };
 
@@ -39,7 +42,7 @@ export function troopRange(count: number, step: number): TroopRange {
 
 export const rangeText = ({ min, max }: TroopRange): string => (min === max ? String(min) : `${min}–${max}`);
 
-/** Scenario bounds use only published ranges or the supplied last-seen snapshot. */
+/** Simulate published bandit ranges and fresh recon. Historical sightings supply only a timestamp. */
 export function estimateBattle(
   units: UnitCounts,
   plan: AttackPlanV2,
@@ -47,49 +50,84 @@ export function estimateBattle(
   strength: { readonly attacker?: number; readonly defender?: number } = {},
 ): BattleEstimate {
   const source = visible.kind;
-  if (source === 'unknown' || source === 'friendly') return { source, outlook: source };
-  const lastSeen = source === 'last_seen' ? visible.scout : undefined;
-  if (lastSeen?.unitsConcealed) return { source, outlook: 'unknown', seenAt: lastSeen.seenAt };
-  const defenders =
-    source === 'last_seen'
-      ? { min: unitTotal(visible.scout.units), max: unitTotal(visible.scout.units) }
-      : visible.troops;
-  if (source === 'adjacent' && visible.isCapital) return { source, outlook: 'unknown', defenders };
-  const cases: UnitCounts[] = lastSeen
-    ? [lastSeen.units]
-    : [defenders.min, defenders.max].flatMap((total) =>
-        (source === 'bandits' ? SCOUTING.banditArcherShares : SCOUTING.adjacentArcherShares).map((share) => {
-          const archer = Math.round(total * share);
-          return { spearman: total - archer, archer };
-        }),
-      );
-  const samples = cases.flatMap((troops) =>
-    SCOUTING.sampleSeeds.map((seed) => {
-      if (source === 'last_seen' && visible.isCapital) return previewAttack(visible.scout, units, plan, seed);
-      const terrain = source === 'last_seen' ? visible.scout.terrain : visible.terrain;
-      const def = fieldBattleDefence(terrain, visible.fortLevel, troops);
-      return simulateBattleV2(
+  if (source === 'friendly') return { source, outlook: source };
+  if (source === 'unknown') {
+    return {
+      source,
+      outlook: source,
+      ...(visible.troops ? { defenders: visible.troops } : {}),
+      ...(visible.seenAt !== undefined ? { seenAt: visible.seenAt } : {}),
+    };
+  }
+  if (source === 'last_seen') return { source, outlook: 'unknown', seenAt: visible.scout.seenAt };
+  const defenders = visible.troops;
+  const age = visible.seenAt === undefined ? {} : { seenAt: visible.seenAt };
+  if (source === 'adjacent' && visible.isCapital) return { source, outlook: 'unknown', defenders, ...age };
+
+  const cases = [defenders.min, defenders.max].flatMap((total) =>
+    (source === 'bandits' ? SCOUTING.banditArcherShares : SCOUTING.adjacentArcherShares).map((share) => {
+      const archer = Math.round(total * share);
+      return { spearman: total - archer, archer };
+    }),
+  );
+  const samples = cases.flatMap((troops) => {
+    const def = fieldBattleDefence(visible.terrain, visible.fortLevel, troops);
+    return SCOUTING.sampleSeeds.map((seed) =>
+      simulateBattleV2(
         units,
         plan,
         def.layout,
         def.garrison,
         {
-          terrain,
+          terrain: visible.terrain,
           field: def.field,
           ...(strength.attacker ? { attackerStrengthPermille: strength.attacker } : {}),
           ...(strength.defender ? { defenderStrengthPermille: strength.defender } : {}),
         },
         seed,
-      );
-    }),
-  );
+      ),
+    );
+  });
+  return { source, defenders, ...age, ...summarizeFights(units, samples) };
+}
+
+function summarizeFights(
+  units: UnitCounts,
+  samples: readonly SiegeResult[],
+): Pick<BattleEstimate, 'outlook' | 'attackerLosses'> {
   const wins = samples.filter(({ result }) => result === 'attacker_won').length;
   const losses = samples.map(({ log }) => unitTotal(units) - unitTotal(log.attackerAfter));
   return {
-    source,
     outlook: wins === 0 ? 'unfavorable' : wins === samples.length ? 'favorable' : 'uncertain',
-    defenders,
     attackerLosses: { min: Math.min(...losses), max: Math.max(...losses) },
-    ...(lastSeen ? { seenAt: lastSeen.seenAt } : {}),
+  };
+}
+
+/** The occupying army only fights the committed rebels, out in the open. */
+export function fightRebellion(
+  rebels: UnitCounts,
+  occupiers: UnitCounts,
+  terrain: TerrainId,
+  seed: string,
+): SiegeResult {
+  const def = regionDefence({ fortLevel: 0, terrain, stationed: occupiers });
+  return simulateBattleV2(rebels, {}, def.layout, def.garrison, { terrain }, seed);
+}
+
+export function estimateRebellion(
+  rebels: UnitCounts,
+  occupiers: UnitCounts,
+  terrain: TerrainId,
+  now: number,
+): BattleEstimate {
+  const total = unitTotal(occupiers);
+  return {
+    source: 'adjacent',
+    defenders: { min: total, max: total },
+    seenAt: now,
+    ...summarizeFights(
+      rebels,
+      SCOUTING.sampleSeeds.map((seed) => fightRebellion(rebels, occupiers, terrain, seed)),
+    ),
   };
 }

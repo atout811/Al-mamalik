@@ -37,12 +37,15 @@ export function client(name?: string) {
         details?: RefusalDetails;
       };
       if (error.details) {
-        const { code, need, have, hint } = error.details;
+        const { code, need, have, hint, storage } = error.details;
         throw new Error(
           [
             code,
             need === undefined ? '' : `need ${describe(need)}`,
             have === undefined ? '' : `have ${describe(have)}`,
+            storage
+              ? `Storage room for ${storage.resource}: ${Math.floor(storage.room)} free, ${storage.incoming} incoming`
+              : '',
             hint,
           ]
             .filter(Boolean)

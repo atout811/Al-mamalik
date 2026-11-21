@@ -80,6 +80,7 @@ export interface KingdomView {
     opponentName: string | null;
     result: 'attacker_won' | 'defender_won';
     captured: boolean;
+    outcome: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
     foughtAt: number;
     log: BattleLog;
   }[];
@@ -103,6 +104,7 @@ export interface KingdomView {
     overlordName: string;
     since: number;
     rebellionAt: number | null;
+    fightAt: number | null;
   } | null;
   /** Rebels' fury (+30% production and training) ends at this time. */
   furyUntil: number | null;
@@ -111,6 +113,7 @@ export interface KingdomView {
   /** Catch-up (bottom group) and leader status right now: shorter builds, cheaper troops, bounty on you. */
   bonuses: KingdomBonuses;
   vassals: { id: string; name: string }[];
+  standingDefence: boolean;
   /** Sieges where I am the besieger or the defender. */
   sieges: {
     id: string;
@@ -152,6 +155,9 @@ export type KingdomRow = Record<string, unknown> & {
   fury_until: Date | null;
   oathbreaker_until: Date | null;
   protected_until: Date | null;
+  rebellion_at: Date | null;
+  last_active_at: Date | null;
+  standing_defence: boolean;
   claimed_quests: QuestId[];
   tribute_rates: Partial<ResourceAmounts>;
 };
@@ -260,7 +266,9 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   }>(
     `select a.id, k.name as from_name, a.target_region_id, a.arrives_at
      from armies a join regions r on r.id = a.target_region_id join kingdoms k on k.id = a.kingdom_id
-     where a.status = 'marching' and not a.is_returning and r.owner_kingdom_id = $1 and a.kingdom_id <> $1
+     join kingdoms holder on holder.id = r.owner_kingdom_id
+     where a.status = 'marching' and not a.is_returning and a.kingdom_id <> $1
+       and (holder.id = $1 or (holder.capital_region_id = r.id and holder.overlord_kingdom_id = $1))
      order by a.arrives_at, a.id`,
     [kingdomId],
   );
@@ -272,11 +280,12 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     defender_name: string | null;
     result: 'attacker_won' | 'defender_won';
     captured: boolean;
+    outcome: KingdomView['battles'][number]['outcome'];
     fought_at: Date;
     log: BattleLog;
   }>(
     `select b.id, r.name as region_name, b.attacker_kingdom_id, ak.name as attacker_name, dk.name as defender_name,
-            b.result, b.captured, b.fought_at, b.log
+            b.result, b.captured, b.outcome, b.fought_at, b.log
      from battles b join regions r on r.id = b.region_id
        join kingdoms ak on ak.id = b.attacker_kingdom_id left join kingdoms dk on dk.id = b.defender_kingdom_id
      where b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1
@@ -293,6 +302,13 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     ? await db.query<{ id: string; name: string }>('select id, name from kingdoms where id = $1', [
         row.overlord_kingdom_id,
       ])
+    : [];
+  const [rebellion] = row.rebellion_at
+    ? await db.query<{ fires_at: Date }>(
+        `select fires_at from scheduled_events where status = 'pending' and type = 'rebellion_fight'
+      and payload->>'kingdomId' = $1`,
+        [kingdomId],
+      )
     : [];
   const vassals = await db.query<{ id: string; name: string; tribute_rates: Partial<ResourceAmounts> }>(
     'select id, name, tribute_rates from kingdoms where overlord_kingdom_id = $1 order by name',
@@ -429,6 +445,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
         opponentName: mine ? b.defender_name : b.attacker_name,
         result: b.result,
         captured: b.captured,
+        outcome: b.outcome,
         foughtAt: b.fought_at.getTime(),
         log: b.log,
       };
@@ -450,6 +467,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
             overlordId: overlord.id,
             overlordName: overlord.name,
             since: new Date(row.vassal_since as string | Date).getTime(),
+            fightAt: rebellion?.fires_at.getTime() ?? null,
             rebellionAt: row.rebellion_at ? new Date(row.rebellion_at as string | Date).getTime() : null,
           }
         : null,
@@ -457,6 +475,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     protectedUntil: row.protected_until ? row.protected_until.getTime() : null,
     // Everything that has happened so far counts, so no clock is needed here.
     bonuses: await kingdomBonuses(db, String(row.season_id), kingdomId, Date.UTC(9999, 0, 1)),
+    standingDefence: row.standing_defence,
     vassals: vassals.map(({ id, name }) => ({ id, name })),
     sieges: siegeRows.map((x) => ({
       id: x.id,

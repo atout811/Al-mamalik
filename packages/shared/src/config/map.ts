@@ -60,6 +60,8 @@ export const BANDIT_TERRAIN_MULTIPLIER: Readonly<Partial<Record<TerrainId, numbe
 export const SCOUTING = {
   banditRangeStep: 5,
   adjacentRangeStep: 10,
+  freshHours: 6,
+  borderScoutGold: 5,
   banditArcherShares: [0, 0.33],
   adjacentArcherShares: [0, 0.5],
   sampleSeeds: ['recon:1', 'recon:2', 'recon:3'],

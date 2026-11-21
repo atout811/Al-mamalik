@@ -221,8 +221,7 @@ export async function exchangeAtMarket(db: Db, input: PoliticalInput & MarketCom
     const room = Math.max(0, stock.resources[input.buy].cap - stock.amounts[input.buy]);
     if (room < quote.receive.amount)
       throw new ApiError(409, 'market_storage_full', {
-        need: { [input.buy]: quote.receive.amount },
-        have: { [input.buy]: room },
+        storage: { resource: input.buy, room, incoming: quote.receive.amount },
       });
     await changeStock(tx, mine, stock, {
       [input.sell]: -quote.give.amount,

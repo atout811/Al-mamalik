@@ -89,7 +89,7 @@ describe('building', () => {
     const done = await get();
     expect(done.queue).toHaveLength(0);
     expect(done.buildings).toContainEqual({ regionId: regionOf(before, 'plains'), type: 'farm', level: 1 });
-    expect(done.resources['food']?.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + 40);
+    expect(done.resources['food']?.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + 50);
   });
 
   it('settles production up to the completion time, even when processed much later', async () => {

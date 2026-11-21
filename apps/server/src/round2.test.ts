@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   CAPITAL_BASE_RATE_PER_HOUR,
+  SCOUTING,
+  simulateBattleV2,
+  regionDefence,
   DIPLOMACY,
   findRoute,
   MS_PER_HOUR,
@@ -216,7 +219,7 @@ describe('march preview', () => {
       [kingdoms[1], await capital(1)],
     );
     await station(0, home, { spearman: 8 });
-    await db.query('update kingdoms set food_rate_per_hour = 3 where id = $1', [kingdoms[0]]);
+    await db.query('update kingdoms set food_rate_per_hour = 1 where id = $1', [kingdoms[0]]);
     const preview = (
       await post(0, '/marches/preview', {
         fromRegionId: home,
@@ -226,12 +229,12 @@ describe('march preview', () => {
     ).json();
     expect(preview.target.owner).toMatchObject({ kind: 'player', name: 'Kingdom 1' });
     expect(preview.upkeep.abroad).toBe(true);
-    expect(preview.upkeep.surcharge.food).toBe(5);
+    expect(preview.upkeep.surcharge.food).toBeCloseTo(1.75);
     expect(preview.upkeep.surcharge.gold).toBe(0);
-    expect(preview.upkeep.surchargeReason).toContain('eat 2x food');
-    expect(preview.upkeep.delta.food).toBe(5);
+    expect(preview.upkeep.surchargeReason).toContain('eat 1.35x food');
+    expect(preview.upkeep.delta.food).toBeCloseTo(1.75);
     expect(preview.upkeep.warnings).toEqual([
-      expect.objectContaining({ resource: 'food', newlyNegative: true, after: -2 }),
+      expect.objectContaining({ resource: 'food', newlyNegative: true, after: -0.75 }),
     ]);
     expect(preview.leftBehind.count).toBe(3);
     expect(preview.travelHours).toBeGreaterThanOrEqual(3);
@@ -477,4 +480,121 @@ describe('cancelling an order that already finished', () => {
       404,
     );
   });
+});
+
+describe('round 3 reconnaissance and army logistics', () => {
+  it('keeps a stale zero from turning a 45-troop player region into a favourable preview', async () => {
+    const { from, via } = await chain(0);
+    await own(1, via);
+    await station(0, from, { spearman: 30 });
+    await station(1, via, { spearman: 45 });
+    const terrain = 'plains';
+    const empty = regionDefence({ terrain, fortLevel: 0, stationed: {} });
+    const { log } = simulateBattleV2(
+      { spearman: 30 },
+      {},
+      empty.layout,
+      empty.garrison,
+      { terrain },
+      'stale-zero',
+    );
+    await db.query(
+      "insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at) values ($1, $2, $3, $4, 'attacker_won', false, 'stale-zero', $5::jsonb, $6)",
+      [seasonId, via, kingdoms[0], kingdoms[1], JSON.stringify(log), new Date(start).toISOString()],
+    );
+    clock += 8 * MS_PER_HOUR;
+    const order = { fromRegionId: from, targetRegionId: via, units: { spearman: 30 } };
+    const ask = async () => (await post(0, '/marches/preview', order)).json().estimate;
+    const stale = await ask();
+    expect(stale).toMatchObject({
+      source: 'unknown',
+      outlook: 'unknown',
+      seenAt: start,
+      defenders: { min: 0, max: expect.any(Number) },
+    });
+    expect(stale.defenders.max).toBeGreaterThan(45);
+    expect(stale.attackerLosses).toBeUndefined();
+    const before = (await view(0)).resources.gold.amount as number;
+    await db.query('update kingdoms set gold_rate_per_hour = 0, resources_updated_at = $2 where id = $1', [
+      kingdoms[0],
+      new Date(clock).toISOString(),
+    ]);
+    expect((await post(0, '/scout/' + via, {})).statusCode).toBe(200);
+    expect((await view(0)).resources.gold.amount).toBe(before - SCOUTING.borderScoutGold);
+    const seenAt = clock;
+    expect(await ask()).toMatchObject({ source: 'adjacent', defenders: { min: 40, max: 49 }, seenAt });
+    clock += SCOUTING.freshHours * MS_PER_HOUR;
+    expect(await ask()).toMatchObject({ source: 'unknown', outlook: 'unknown', seenAt });
+  });
+
+  it('warns when food runs out en route even when the rate was already negative', async () => {
+    const { from, via } = await chain(0);
+    await own(1, via);
+    await station(0, from, { spearman: 30 });
+    await db.query('update kingdoms set food_amount = 10, food_rate_per_hour = -5 where id = $1', [
+      kingdoms[0],
+    ]);
+    const preview = (
+      await post(0, '/marches/preview', { fromRegionId: from, targetRegionId: via, units: { spearman: 30 } })
+    ).json();
+    expect(preview.upkeep.foodRunsOutAt).toBeGreaterThan(clock);
+    expect(preview.upkeep.foodRunsOutAt).toBeLessThan(preview.arrivesAt);
+    expect(preview.upkeep.warnings).toContainEqual(
+      expect.objectContaining({ resource: 'food', newlyNegative: false }),
+    );
+  });
+
+  it('keeps the same ID across arrival and repeat recalls when no garrison is merged', async () => {
+    const { from, via } = await chain(0);
+    await own(0, via);
+    await station(0, from, { spearman: 10 });
+    const armyId: string = (await view(0)).armies[0].id;
+    const order = { fromRegionId: from, targetRegionId: via, units: { spearman: 10 } };
+    for (let i = 0; i < 2; i++) {
+      const send = await post(0, '/marches', order);
+      expect(send.json().kingdom.armies[0]).toMatchObject({ id: armyId, status: 'marching' });
+      expect((await post(0, '/marches/' + armyId + '/recall', {})).statusCode).toBe(200);
+      expect((await view(0)).armies[0]).toMatchObject({ id: armyId, status: 'stationed', regionId: from });
+    }
+    const sent = (await post(0, '/marches', order)).json().kingdom.armies[0];
+    clock = sent.arrivesAt;
+    expect((await view(0)).armies[0]).toMatchObject({ id: armyId, status: 'stationed', regionId: via });
+  });
+});
+
+it('lets a third kingdom fight the occupier after the protection window and restores the capital without taking it', async () => {
+  const ownerHome = await capital(1);
+  const rescuerHome = await capital(2);
+  const before = (await view(1)).regions.map((r: { id: string }) => r.id);
+  await db.query(
+    'update kingdoms set overlord_kingdom_id = $1, vassal_since = $2, protected_until = $3 where id = $4',
+    [
+      kingdoms[0],
+      new Date(start).toISOString(),
+      new Date(start + 72 * MS_PER_HOUR).toISOString(),
+      kingdoms[1],
+    ],
+  );
+  await station(0, ownerHome, { spearman: 10 });
+  await station(1, ownerHome, { spearman: 6 });
+  await station(2, rescuerHome, { spearman: 50 });
+  await db.query("insert into buildings (kingdom_id, region_id, type, level) values ($1, $2, 'farm', 2)", [
+    kingdoms[2],
+    (await view(2)).regions.find(
+      (r: { terrain: string; id: string }) => r.id !== rescuerHome && ['plains', 'river'].includes(r.terrain),
+    )?.id,
+  ]);
+  const order = { fromRegionId: rescuerHome, targetRegionId: ownerHome, units: { spearman: 50 } };
+  expect((await post(2, '/marches', order)).json().error).toBe('capital_protected');
+  clock += 72 * MS_PER_HOUR;
+  const sent = await post(2, '/marches', order);
+  expect(sent.statusCode).toBe(201);
+  clock = sent.json().kingdom.armies.find((a: { status: string }) => a.status === 'marching').arrivesAt;
+  const freed = await view(1);
+  expect(freed.vassalage).toBeNull();
+  expect(freed.regions.map((r: { id: string }) => r.id)).toEqual(before);
+  expect(freed.armies.find((a: { regionId: string }) => a.regionId === ownerHome)?.units).toEqual({
+    spearman: 6,
+  });
+  expect((await view(2)).battles[0]).toMatchObject({ outcome: 'liberated', captured: false });
 });

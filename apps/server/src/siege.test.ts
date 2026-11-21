@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { isTruce, unitTotal, type RegionFieldOrders, type SiegeLog } from '@mamalik/shared';
+import {
+  CAPITAL_SIEGE,
+  MS_PER_HOUR,
+  VASSALAGE,
+  isTruce,
+  simulateBattleV2,
+  unitTotal,
+  type RegionFieldOrders,
+  type SiegeLog,
+} from '@mamalik/shared';
+import { loadDefence } from './services/battle.ts';
+import { lockKingdom } from './services/build.ts';
+import { processDueEvents } from './services/events.ts';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
@@ -298,7 +310,13 @@ describe('capital siege and vassalage', () => {
     await marchA(b.capitalRegionId, { spearman: 60 });
     const vassal = await get(bId, B_USER);
     expect(vassal.vassalage?.overlordName).toBe('مملكة ألفا');
-    expect(vassal.battles[0]).toMatchObject({ role: 'defender', result: 'attacker_won', captured: true });
+    expect(vassal.battles[0]).toMatchObject({
+      role: 'defender',
+      result: 'attacker_won',
+      captured: true,
+      outcome: 'vassalised',
+    });
+    expect(vassal.regions.map((r) => r.id)).toEqual(b.regions.map((r) => r.id));
     expect(vassal.battles[0]?.log).toMatchObject({ version: 2 });
     expect(vassal.protectedUntil).toBeGreaterThan(clock);
     expect((await get(aId, A_USER)).vassals).toHaveLength(1);
@@ -327,13 +345,28 @@ describe('capital siege and vassalage', () => {
     });
 
     // Rebellion: fights the garrison after a delay, then the vassal is free with fury.
-    expect((await post(bId, B_USER, '/rebellion')).statusCode).toBe(200);
-    expect((await post(bId, B_USER, '/rebellion')).json()).toMatchObject({ error: 'rebellion_pending' });
+    const armyId = (await get(bId, B_USER)).armies.find((x) => x.regionId === b.capitalRegionId)?.id;
+    const order = { armyId, units: { spearman: 380 } };
+    const preview = await post(bId, B_USER, '/rebellion/preview', order);
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().estimate.outlook).toBe('favorable');
+    expect((await post(bId, B_USER, '/rebellion', order)).statusCode).toBe(200);
+    expect((await post(bId, B_USER, '/rebellion', order)).json()).toMatchObject({
+      error: 'rebellion_pending',
+    });
     clock = await eventAt('rebellion_fight');
     const freed = await get(bId, B_USER);
     expect(freed.vassalage).toBeNull();
-    expect(freed.furyUntil).toBeGreaterThan(clock);
-    expect(freed.battles[0]).toMatchObject({ role: 'attacker', result: 'attacker_won' });
+    expect(freed.furyUntil).toBe(clock - SECOND + VASSALAGE.furyHours * MS_PER_HOUR);
+    expect(freed.protectedUntil).toBeGreaterThanOrEqual(
+      clock - SECOND + CAPITAL_SIEGE.liberationProtectionHours * MS_PER_HOUR,
+    );
+    expect(freed.battles[0]).toMatchObject({
+      role: 'attacker',
+      result: 'attacker_won',
+      outcome: 'liberated',
+      log: { attackerBefore: { spearman: 380 } },
+    });
     expect((await get(aId, A_USER)).vassals).toHaveLength(0);
     const [rates] = await db.query<{ tribute_rates: Record<string, number> }>(
       'select tribute_rates from kingdoms where id = $1',
@@ -353,7 +386,10 @@ describe('capital siege and vassalage', () => {
     });
     await marchA(b.capitalRegionId, { spearman: 60 });
     await setUnits(bId, b.capitalRegionId, { spearman: 400 });
-    await post(bId, B_USER, '/rebellion');
+    const armyId = (await get(bId, B_USER)).armies.find((x) => x.regionId === b.capitalRegionId)?.id;
+    expect((await post(bId, B_USER, '/rebellion', { armyId, units: { spearman: 400 } })).statusCode).toBe(
+      200,
+    );
     clock = await eventAt('rebellion_fight');
     expect((await get(bId, B_USER)).vassalage).toBeNull();
     await setUnits(aId, a.capitalRegionId, { spearman: 60 });
@@ -516,5 +552,164 @@ describe('drawn attack plan and scouting', () => {
       headers: as(B_USER),
     });
     expect(other.statusCode).toBe(404);
+  });
+});
+
+describe('round 3 capital defence and vassal recovery', () => {
+  it('uses the configured fortified-capital strength in live resolution against a numerically larger column', async () => {
+    const a = await get(aId, A_USER);
+    const b = await get(bId, B_USER);
+    await roadChain([a.capitalRegionId, b.capitalRegionId]);
+    await db.query("update regions set terrain = 'plains' where id = $1", [b.capitalRegionId]);
+    await db.query(
+      "insert into fortifications (kingdom_id, kind, col, row, hp) values ($1, 'wall_stone', 2, 17, 400)",
+      [bId],
+    );
+    await setUnits(bId, b.capitalRegionId, { spearman: 20, archer: 10 });
+    const attacking = { spearman: 40 };
+    await marchA(b.capitalRegionId, attacking);
+    const [fought] = await db.query<{ log: SiegeLog; seed: string }>(
+      'select log, seed from battles where region_id = $1',
+      [b.capitalRegionId],
+    );
+    if (!fought) throw new Error('expected a capital battle');
+    expect(unitTotal(fought.log.attackerBefore)).toBeGreaterThan(unitTotal(fought.log.defenderBefore));
+    const def = await loadDefence(db, b.capitalRegionId, 'plains', {}, await lockKingdom(db, bId), null);
+    const expected = simulateBattleV2(
+      attacking,
+      {},
+      def.layout,
+      {
+        ...def.garrison,
+        reserve: { spearman: 20, archer: 10 },
+      },
+      { terrain: 'plains', defenderStrengthPermille: 1000 * CAPITAL_SIEGE.fortifiedDefenceMultiplier },
+      fought.seed,
+    );
+    expect(fought.log).toEqual(expected.log);
+  });
+
+  it('gives a full 12-hour check-in gap plus three hours to act, including night truce', async () => {
+    const a = await get(aId, A_USER);
+    const b = await get(bId, B_USER);
+    await roadChain([a.capitalRegionId, b.capitalRegionId]);
+    await setUnits(aId, a.capitalRegionId, { spearman: 40 });
+    const started = clock;
+    const order = {
+      fromRegionId: a.capitalRegionId,
+      targetRegionId: b.capitalRegionId,
+      units: { spearman: 40 },
+    };
+    const preview = (await post(aId, A_USER, '/marches/preview', order)).json();
+    expect(preview.arrivesAt - started).toBeGreaterThanOrEqual(15 * MS_PER_HOUR);
+    expect(preview.capitalWarningDelayHours).toBeGreaterThan(0);
+    expect((await post(aId, A_USER, '/marches', order)).statusCode).toBe(201);
+    clock += 12 * MS_PER_HOUR;
+    const warning = (await get(bId, B_USER)).incoming[0];
+    expect(warning?.arrivesAt).toBe(preview.arrivesAt);
+    expect((warning?.arrivesAt ?? 0) - clock).toBeGreaterThanOrEqual(3 * MS_PER_HOUR);
+    expect(isTruce(preview.arrivesAt)).toBe(false);
+  });
+
+  it('staffs wall and gate posts only when the standing order is enabled and the defender is away', async () => {
+    const b = await get(bId, B_USER);
+    await setUnits(bId, b.capitalRegionId, { archer: 6, spearman: 5 });
+    await db.query(
+      "insert into fortifications (kingdom_id, kind, col, row, hp) values ($1, 'wall_wood', 0, 0, 300), ($1, 'gate', 1, 0, 400)",
+      [bId],
+    );
+    const activeAt = clock;
+    const readDefence = () =>
+      db.transaction(async (tx) => {
+        const defender = await lockKingdom(tx, bId);
+        return (await loadDefence(tx, b.capitalRegionId, 'plains', {}, defender, null, clock)).garrison;
+      });
+    clock = activeAt + CAPITAL_SIEGE.defenceModeAfterHours * MS_PER_HOUR - 1;
+    expect(await readDefence()).toMatchObject({ wall: {}, gate: {}, reserve: { archer: 6, spearman: 5 } });
+    clock++;
+    expect(await readDefence()).toMatchObject({
+      wall: { archer: 4 },
+      gate: { spearman: 5 },
+      reserve: { archer: 2 },
+    });
+    expect(
+      (
+        await app.inject({
+          method: 'PUT',
+          url: '/kingdoms/' + bId + '/standing-defence',
+          headers: as(B_USER),
+          payload: { enabled: false },
+        })
+      ).json().kingdom.standingDefence,
+    ).toBe(false);
+    expect(await readDefence()).toMatchObject({ wall: {}, gate: {}, reserve: { archer: 6, spearman: 5 } });
+  });
+
+  it('keeps a vassal training batch visible and usable through starvation while other armies still take losses', async () => {
+    const b = await get(bId, B_USER);
+    const outpost = b.regions.find((r) => r.id !== b.capitalRegionId)?.id ?? '';
+    await marchA(b.capitalRegionId, { spearman: 40 });
+    await setUnits(bId, outpost, { spearman: 40 });
+    await db.query(
+      "insert into buildings (kingdom_id, region_id, type, level) values ($1, $2, 'barracks', 1)",
+      [bId, b.capitalRegionId],
+    );
+    await db.query(
+      'update kingdoms set population_cap = 120, wood_amount = 900, food_amount = 900 where id = $1',
+      [bId],
+    );
+    const count = VASSALAGE.capitalFoodReserveTroops;
+    expect((await post(bId, B_USER, '/training', { unit: 'spearman', count })).statusCode).toBe(201);
+    await db.query(
+      'update kingdoms set food_amount = 0, food_rate_per_hour = -40, resources_updated_at = $2 where id = $1',
+      [bId, new Date(clock).toISOString()],
+    );
+    clock = await eventAt('train_complete');
+    const trained = await get(bId, B_USER);
+    const army = trained.armies.find((a) => a.regionId === b.capitalRegionId);
+    expect(army?.units).toEqual({ spearman: count });
+    clock += 5 * MS_PER_HOUR;
+    const later = await get(bId, B_USER);
+    expect(later.armies.find((a) => a.id === army?.id)?.units).toEqual({ spearman: count });
+    expect(later.armies.find((a) => a.regionId === outpost)?.units.spearman).toBeLessThan(40);
+    expect(
+      (await post(bId, B_USER, '/rebellion/preview', { armyId: army?.id, units: army?.units })).statusCode,
+    ).toBe(200);
+  });
+
+  it('uses only the chosen rebels, even when a training order finishes before the fight', async () => {
+    const b = await get(bId, B_USER);
+    await marchA(b.capitalRegionId, { spearman: 40 });
+    const outpost = b.regions.find((r) => r.id !== b.capitalRegionId)?.id ?? '';
+    const occupation = (await get(aId, A_USER)).armies.find((a) => a.regionId === b.capitalRegionId);
+    expect((await march(b.capitalRegionId, A_USER, aId, outpost, { spearman: 10 })).json().error).toBe(
+      'vassal_land_protected',
+    );
+    expect(
+      (
+        await post(aId, A_USER, '/dismissals', { regionId: b.capitalRegionId, units: occupation?.units })
+      ).json().error,
+    ).toBe('vassal_garrison_required');
+    await setUnits(bId, b.capitalRegionId, { spearman: 1 });
+    const armyId = (await get(bId, B_USER)).armies.find((a) => a.regionId === b.capitalRegionId)?.id;
+    const order = { armyId, units: { spearman: 1 } };
+    expect((await post(bId, B_USER, '/rebellion', order)).statusCode).toBe(200);
+    expect(
+      (await post(bId, B_USER, '/dismissals', { regionId: b.capitalRegionId, units: order.units })).json()
+        .error,
+    ).toBe('rebellion_pending');
+    await db.query(
+      "insert into buildings (kingdom_id, region_id, type, level) values ($1, $2, 'barracks', 1)",
+      [bId, b.capitalRegionId],
+    );
+    expect((await post(bId, B_USER, '/training', { unit: 'spearman', count: 8 })).statusCode).toBe(201);
+    clock = await eventAt('rebellion_fight');
+    await processDueEvents(db, clock);
+    const failed = await get(bId, B_USER);
+    expect(failed.battles[0]).toMatchObject({
+      outcome: 'rebellion',
+      log: { attackerBefore: { spearman: 1 } },
+    });
+    expect(failed.armies.find((a) => a.id === armyId)?.units).toEqual({ spearman: 8 });
   });
 });

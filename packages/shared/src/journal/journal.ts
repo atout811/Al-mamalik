@@ -15,6 +15,7 @@ export interface JournalBattle {
   readonly defenderName: string | null;
   readonly attackerWon: boolean;
   readonly captured: boolean;
+  readonly outcome?: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
   /** Units lost on both sides together; used to order "the biggest fights". */
   readonly casualties: number;
 }
@@ -128,6 +129,10 @@ function battleLines(battles: readonly JournalBattle[]): string[] {
 
 function battleLine(b: JournalBattle): string {
   const target = b.defenderName ? `مملكة ${b.defenderName}` : 'قطاع الطرق';
+  if (b.outcome === 'vassalised')
+    return `🏰 سقطت عاصمة ${target} أمام مملكة ${b.attackerName}، وبقت تابعة ليها.`;
+  if (b.outcome === 'liberated')
+    return `⚔️ مملكة ${b.attackerName} هزمت حامية ${target} وحرّرت عاصمة ${b.regionName}.`;
   if (b.attackerWon) {
     return b.captured
       ? `⚔️ مملكة ${b.attackerName} ضربت ${target} في ${b.regionName} واخدت الإقليم.`
@@ -151,7 +156,9 @@ export function formatGroupJournal(data: JournalData): string {
     }
   }
 
-  const captures = data.battles.filter((b) => b.attackerWon && b.captured && b.defenderName);
+  const captures = data.battles.filter(
+    (b) => b.attackerWon && b.captured && b.defenderName && b.outcome !== 'vassalised',
+  );
   if (captures.length > 0) {
     lines.push('', '🏰 أقاليم غيرت إيدها:');
     for (const b of captures) lines.push(`• ${b.regionName} ← مملكة ${b.attackerName}`);
@@ -169,6 +176,12 @@ export function formatGroupJournal(data: JournalData): string {
       lines.push(`${k.rank}- ${k.name} (${k.points} نقطة)${why ? ` · ${why}` : ''}`);
     }
   }
+
+  const leaders = data.ranking?.filter((entry) => entry.leader).map((entry) => entry.name);
+  if (leaders?.length)
+    lines.push(
+      `🎯 مكافأة المتصدر: الفوز على ${leaders.join('، ')} يدي نقط معركة ×${LEADER_BOUNTY.multiplier}.`,
+    );
 
   const late = data.lateGame;
   if (late) {

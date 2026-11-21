@@ -61,11 +61,12 @@ export async function collectJournalData(
     region_name: string;
     result: string;
     captured: boolean;
+    outcome: JournalBattle['outcome'];
     log: BattleLog;
   }>(
     `select b.attacker_kingdom_id as attacker_id, b.defender_kingdom_id as defender_id,
             a.name as attacker_name, d.name as defender_name, r.name as region_name,
-            b.result, b.captured, b.log
+            b.result, b.captured, b.outcome, b.log
      from battles b
      join kingdoms a on a.id = b.attacker_kingdom_id
      left join kingdoms d on d.id = b.defender_kingdom_id
@@ -80,6 +81,7 @@ export async function collectJournalData(
     defenderName: b.defender_name,
     attackerWon: b.result === 'attacker_won',
     captured: b.captured,
+    outcome: b.outcome ?? null,
     casualties:
       unitTotal(cleanUnits(b.log.attackerBefore)) -
       unitTotal(cleanUnits(b.log.attackerAfter)) +

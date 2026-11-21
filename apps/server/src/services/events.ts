@@ -9,7 +9,7 @@ import { siegeFamine, siegeSurrender } from './siege.ts';
 import { furyEnd, rebellionFight } from './vassal.ts';
 import { economyWatch } from './economyWatch.ts';
 import { resourcesFromRow } from './kingdoms.ts';
-import { betrayalEnd, treatyEnd, treatyWarning } from './treaties.ts';
+import { betrayalEnd, treatyEnd, treatyOfferReminder, treatyWarning } from './treaties.ts';
 import { caravanArrive } from './trade.ts';
 import { citadelTick, seasonPhase } from './lateGame.ts';
 
@@ -88,8 +88,13 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   rebellion_fight: rebellionFight,
   fury_end: furyEnd,
   economy_watch: economyWatch,
+  economy_rebalance: async (tx, payload, at) => {
+    const kingdom = await lockKingdom(tx, String(payload['kingdomId']));
+    if (kingdom && kingdom.season_status !== 'ended') await refreshEconomy(tx, kingdom, at);
+  },
   treaty_end: treatyEnd,
   treaty_warning: treatyWarning,
+  treaty_offer_reminder: treatyOfferReminder,
   betrayal_end: betrayalEnd,
   caravan_arrive: caravanArrive,
   citadel_tick: citadelTick,

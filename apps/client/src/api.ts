@@ -26,6 +26,8 @@ import type {
   MarketCommand,
   PoliticsView,
   RegionOwner,
+  RebellionCommand,
+  VisibleDefence,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -152,6 +154,7 @@ export interface KingdomView {
     opponentName: string | null;
     result: 'attacker_won' | 'defender_won';
     captured: boolean;
+    outcome?: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
     foughtAt: number;
     log: BattleLog | SiegeLog;
   }[];
@@ -173,8 +176,15 @@ export interface KingdomView {
     renewalBy: string | null;
   }[];
   /** Set while this kingdom is somebody's vassal (its capital fell). */
-  vassalage: { overlordId: string; overlordName: string; since: number; rebellionAt: number | null } | null;
+  vassalage: {
+    overlordId: string;
+    overlordName: string;
+    since: number;
+    rebellionAt: number | null;
+    fightAt: number | null;
+  } | null;
   furyUntil: number | null;
+  standingDefence: boolean;
   protectedUntil: number | null;
   bonuses?: { catchUp: boolean; leader: boolean; buildTimeFactor: number; trainCostFactor: number };
   vassals: { id: string; name: string }[];
@@ -210,6 +220,9 @@ export interface MapRegion {
   ownerKingdomId: string | null;
   ownerName: string | null;
   oathbreakerUntil?: number | null;
+  occupiedById?: string | null;
+  occupiedByName?: string | null;
+  protectedUntil?: number | null;
   isCapital: boolean;
   hasIron: boolean;
   banditTroops: number;
@@ -237,6 +250,13 @@ export interface JournalEntry {
   myText: string | null;
 }
 
+export interface RebellionPreview {
+  estimate: BattleEstimate;
+  firesAt: number;
+  serverNow: number;
+  occupierName: string;
+}
+
 type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
 /** Troops left in an own region on the road. */
@@ -252,16 +272,25 @@ export interface MarchPreview {
   vsLeader: boolean;
   leaderBountyMultiplier: number;
   targetRegionId: string;
-  target: { regionId: string; name: string; isCapital: boolean; owner: RegionOwner };
+  target: {
+    regionId: string;
+    name: string;
+    isCapital: boolean;
+    owner: RegionOwner;
+    occupiedByName?: string | null;
+    protectedUntil?: number | null;
+  };
   arrivesAt: number;
   travelHours: number;
   truceDelayHours: number;
+  capitalWarningDelayHours: number;
   upkeep: {
     atHome: Record<string, number>;
     whileAway: Record<string, number>;
     abroad: boolean;
     surcharge: Record<string, number> | null;
     delta: Record<string, number>;
+    foodRunsOutAt: number | null;
     warnings: { resource: string; before: number; after: number; newlyNegative: boolean }[];
   };
   leftBehind: {
@@ -323,7 +352,18 @@ const realApi = {
   cancelTraining: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
   scout: (kingdomId: string, regionId: string) =>
-    request<{ scout: ScoutSnapshot | null }>('GET', `/kingdoms/${kingdomId}/scout/${regionId}`),
+    request<{ scout: ScoutSnapshot | null; visible: VisibleDefence }>(
+      'GET',
+      `/kingdoms/${kingdomId}/scout/${regionId}`,
+    ),
+  sendScout: (kingdomId: string, regionId: string) =>
+    request<{ visible: VisibleDefence }>('POST', `/kingdoms/${kingdomId}/scout/${regionId}`),
+  previewRebellion: (kingdomId: string, order: RebellionCommand) =>
+    request<RebellionPreview>('POST', `/kingdoms/${kingdomId}/rebellion/preview`, order),
+  rebel: (kingdomId: string, order: RebellionCommand) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/rebellion`, order),
+  standingDefence: (kingdomId: string, enabled: boolean) =>
+    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/standing-defence`, { enabled }),
   recall: (kingdomId: string, armyId: string) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches/${armyId}/recall`),
   /** Renew a pact: the first call asks, the partner's call (or a lapsed pact's) completes it. Returns the refreshed kingdom. */

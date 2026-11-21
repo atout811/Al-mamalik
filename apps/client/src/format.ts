@@ -1,5 +1,6 @@
 import {
   BUILDINGS,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
   GAME_TIME_ZONE,
   RESOURCES,
   TERRAINS,
@@ -10,15 +11,14 @@ import {
 } from '@mamalik/shared';
 
 /** Arabic twins of the plain-language rules in `shared/rules.ts`, for the army and march screens. */
-export const ABROAD_REASON_AR =
-  'الجنود برّه أراضيك بياكلوا ضعف الأكل، لأن المؤن بتتشال من بلدك. المرتب (الدهب) ما بيتغيرش.';
+export const ABROAD_REASON_AR = `أكل الجنود برّه أراضيك بيزيد لـ ${ARMY_ABROAD_UPKEEP_MULTIPLIER} ضعف بسبب نقل المؤن. المرتب بيفضل زي ما هو.`;
 export const EXPOSED_AR =
   'مكشوف: إقليم ليك على حدود مملكة تانية ومفيهوش ولا جندي. أي حد يقدر يدخله، وانت بتاخد إنذار ساعات قليلة بس. سيب فيه حامية.';
 export const ODDS_AR: Record<string, string> = {
   favorable: 'كل المحاكاة كسبت: فرص الفوز كويسة',
   uncertain: 'المحاكاة فيها كسب وخسارة: المعركة مش مضمونة وهتكلف',
   unfavorable: 'كل المحاكاة خسرت: زوّد الجنود أو الرماة قبل ما تروح',
-  unknown: 'الدفاع مجهول (عاصمة ما شفتهاش أو حامية مستخبية)',
+  unknown: 'مفيش رصد حديث يكفي لتقدير فرص الفوز',
 };
 export const STANCE_AR = {
   hold: 'صمود: الحامية بتحارب لآخر جندي مكانها',
@@ -26,7 +26,7 @@ export const STANCE_AR = {
   ambush: 'كمين: الحامية مستخبية وبتضرب الأول (في الغابات بس)',
 } as const;
 export const RESERVE_AR =
-  'الاحتياطي: الجنود اللي في العاصمة وما اتوزعوش على السور أو البوابة. قاعدة "الاحتياطي للفتحة" بتبعتهم لمكان السور المكسور.';
+  'الاحتياطي: الجنود اللي في العاصمة وما اتوزعوش على السور أو البوابة. بيتحسبوا من حامية العاصمة. قاعدة "الاحتياطي للفتحة" بتبعتهم لمكان السور المكسور.';
 
 /** "10 أكل ، 2.5 دهب" for an hourly bill; zero entries are left out. */
 export function formatBill(amounts: Readonly<Record<string, number>>): string {
@@ -89,7 +89,8 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   trade_limit: 'اقفل عرض مفتوح الأول.',
   trade_unavailable: 'العرض ده مبقاش متاح.',
   trade_maker_cannot_pay: 'صاحب العرض مش معاه البضاعة دلوقتي.',
-  market_storage_full: 'فضّي مكان في المخزن أو بدّل كمية أقل.',
+  scout_border_only: 'الاستطلاع السريع متاح لأقاليم الخصم اللي على حدودك.',
+  market_storage_full: 'المخزن مش هيساع الكمية. فضّي مكان أو بدّل كمية أقل.',
   caravan_after_season: 'القافلة مش هتلحق توصل قبل نهاية الموسم.',
   quest_incomplete: 'كمّل المهمة والخطوات اللي قبلها الأول.',
   rate_limited: 'كتير أوي، استنى شوية وجرب تاني.',
@@ -147,8 +148,9 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   army_too_small: 'الجيش صغير على عاصمة. محتاج 40 جندي على الأقل.',
   capital_protected: 'العاصمة دي لسه محمية بعد ما سقطت.',
   vassal_cannot_attack_overlord: 'انت تابع، مينفعش تهاجم سيدك. اعلن الثورة.',
-  vassal_capital_locked: 'عاصمة التابع مقفولة. الثورة بس هي اللي بتحررها.',
-  vassal_garrison_required: 'لازم تسيب حامية في عاصمة التابع.',
+  vassal_capital_locked: 'فيه حامية احتلال في العاصمة. مملكة تالتة تقدر تحرّرها بهجوم بعد الحماية.',
+  vassal_land_protected: 'التابع بيحتفظ بأقاليمه. مينفعش تهاجمها وهو بيدفعلك الجزية.',
+  vassal_garrison_required: 'سيب العدد المطلوب من جنودك في عاصمة التابع عشان تفضل ماسكها.',
   siege_not_foreign: 'الحصار على أراضي لاعب تاني بس.',
   siege_not_found: 'الحصار ده خلص.',
   not_a_vassal: 'انت مش تابع.',
@@ -200,6 +202,10 @@ export function errorMessage(err: unknown): string {
       ? ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES]
       : ERROR_MESSAGES.internal;
   const text = [message];
+  if (details?.storage) {
+    const { resource, room, incoming } = details.storage;
+    text.push(`المساحة الفاضية لـ${label(resource)} ${Math.floor(room)}، والكمية اللي هتستلمها ${incoming}`);
+  }
   if (details?.need !== undefined) text.push(`المطلوب ${refusalValue(details.need)}`);
   if (details?.have !== undefined) text.push(`المتاح ${refusalValue(details.have)}`);
   return text.join(' · ');
@@ -213,3 +219,11 @@ export function formatCompact(n: number): string {
   if (v < 1_000_000) return `${Math.floor(v / 1000)}k`;
   return `${Math.floor(v / 100_000) / 10}M`;
 }
+
+export const ODDS_LABELS_AR = {
+  friendly: 'أرضك',
+  unknown: 'الدفاع مجهول',
+  unfavorable: 'فرص الفوز ضعيفة',
+  uncertain: 'النتيجة مش مضمونة',
+  favorable: 'فرص الفوز كويسة',
+} as const;

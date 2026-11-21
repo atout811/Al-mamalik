@@ -43,7 +43,7 @@ Quote JSON arguments for your shell.
 | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `status`                                                                                          | Show Cairo time, truce, day, rank, resources, buildings, queues, armies, regions and unread alerts                   |
 | `map`                                                                                             | List terrain, ownership, defenders where known, adjacency (`~` means river crossing) and your supply line            |
-| `scout <region>`                                                                                  | Show a bandit range, last-seen enemy defenses, or a rough adjacent estimate                                          |
+| `scout <region> [--send]`                                                                         | Read sighting age and estimated defenders. Buy fresh border reconnaissance with `--send`                             |
 | `build <building> [plot]`                                                                         | Build in an owned region. The plot is a region ID and defaults to the capital                                        |
 | `upgrade <building> [plot]`                                                                       | Upgrade an existing building. Supply its region if several match                                                     |
 | `cancel <queueId>`                                                                                | Cancel a build or training order and get a refund                                                                    |
@@ -57,7 +57,7 @@ Quote JSON arguments for your shell.
 | `cancel-fort`                                                                                     | Cancel the active fortification order                                                                                |
 | `field <region> <orders-json>`                                                                    | Set an outpost stance and troop placements by post                                                                   |
 | `assault <siege>`                                                                                 | Storm a region you are besieging                                                                                     |
-| `rebellion`                                                                                       | Declare rebellion if your capital has fallen and you are a vassal                                                    |
+| `rebellion <army> [unit:n,...] [--preview\|--yes]`                                                | Pick troops in your occupied capital. Preview the fight. Use `--yes` to declare rebellion                            |
 | `treaty list`                                                                                     | List kingdom IDs, public oathbreaker marks and your pacts                                                            |
 | `treaty propose <kingdom> [hours]`                                                                | Propose non-aggression. Supply a kingdom name or ID; the default duration is 48 game hours                           |
 | `treaty renew <pact>`                                                                             | Ask to renew an active pact (the partner answers with the same command) or re-offer a lapsed one                     |
@@ -116,7 +116,7 @@ Connected friendly regions form your supply line and forts can intercept hostile
   slowest unit’s speed. Armies eat more outside your land, and larger armies require more food and
   population. Capturing a capital creates a vassal who can rebel.
 - **Time.** Cairo’s 01:00–09:00 truce halts armies and postpones fights, while production, construction
-  and training continue. Incoming hostile marches have at least three game hours of warning. The
+  and training continue. Incoming hostile marches give at least three game hours of warning, or at least 15 for a capital. The
   journal publishes at 09:00 Cairo.
 - **Diplomacy.** Each party pays 20 gold on accepting a non-aggression pact. Give 12 game hours'
   notice to end it early. Attacking before the pact ends requires explicit confirmation and gives
@@ -127,7 +127,7 @@ Connected friendly regions form your supply line and forts can intercept hostile
   caravans. Caravans follow the map roads, pause during truce, and risk raids in third-party
   territory. Destination stock caps apply on arrival. Keep enough stock on hand if you have posted
   an open offer. The 09:00 journal records pacts, betrayals, trades and caravan outcomes.
-- **Game merchant.** Exchange any 100 food, wood or stone for 20 gold or 12 iron after a 20% fee.
+- **Game merchant.** Exchange 100-unit lots of any resource for another, with a 20% fee on the payout. For example, 100 gold buys 320 food.
   Open **تاجر اللعبة** under **العهود والسوق** or run `market`. The merchant checks that you have
   sufficient stock and room for the full payout before charging you.
 - **Other GDD features.** Stud farms raise horses in pasture and forts add permanent outpost defenses.

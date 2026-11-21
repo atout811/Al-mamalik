@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ACTIVE_MILESTONE,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  VASSALAGE,
   armyUpkeep,
   currentAmount,
   isUnitId,
@@ -23,6 +24,7 @@ import { isSiegeLog } from '../replay/state.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import type { KingdomState } from '../useKingdom.ts';
+import { RebellionSheet } from './RebellionSheet.tsx';
 import { MarchSheet } from './MarchSheet.tsx';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
@@ -44,6 +46,7 @@ export function useArmyBlocks(
 ): { blocks: Block[]; overlay: ReactNode } {
   const { kingdom, now, busy, run } = state;
   const [map, setMap] = useState<MapView | null>(null);
+  const [rebelling, setRebelling] = useState(false);
   const [replaying, setReplaying] = useState<KingdomView['battles'][number] | null>(null);
   const [marchFrom, setMarchFrom] = useState<string | null | undefined>(undefined);
   const [unit, setUnit] = useState<UnitId>('spearman');
@@ -68,6 +71,32 @@ export function useArmyBlocks(
   const marching = kingdom.armies.filter((a) => a.status === 'marching');
   const blocks: Block[] = [];
 
+  const capitalArmy = stationed.find((a) => a.regionId === kingdom.capitalRegionId);
+  if (kingdom.vassalage)
+    blocks.push({
+      k: 'card',
+      title: `عاصمتك تحت حامية ${kingdom.vassalage.overlordName}`,
+      children: [
+        {
+          k: 'text',
+          text: `أقاليمك لسه معاك وبتدفع ${VASSALAGE.tributePct}% من الإنتاج. اختار جنود من العاصمة واهزم الحامية عشان تتحرر. أول ${VASSALAGE.capitalFoodReserveTroops} جندي في العاصمة محميين من المجاعة.`,
+        },
+        kingdom.vassalage.fightAt
+          ? { k: 'text', text: `الثورة هتبدأ ${formatGameTime(kingdom.vassalage.fightAt)}.` }
+          : {
+              k: 'button',
+              label: 'اختار جيش الثورة',
+              disabled: busy || !capitalArmy,
+              onTap: () => setRebelling(true),
+            },
+      ],
+    });
+  if (kingdom.furyUntil && kingdom.furyUntil > now)
+    blocks.push({
+      k: 'text',
+      tone: 'good',
+      text: `غضب الثوار: إنتاج وتدريب أسرع ${VASSALAGE.furyBonusPct}% لحد ${formatGameTime(kingdom.furyUntil)}.`,
+    });
   if (kingdom.incoming.length > 0)
     blocks.push({
       k: 'card',
@@ -100,7 +129,17 @@ export function useArmyBlocks(
           k: 'text',
           size: 15,
           text: `${b.role === 'attacker' ? 'هجمت على' : 'هاجمك'} ${b.opponentName ?? 'قطاع طرق'}${
-            b.captured ? (b.role === 'attacker' ? ' · احتليت الإقليم' : ' · الإقليم سقط') : ''
+            b.outcome === 'vassalised'
+              ? ' · العاصمة سقطت وبقى صاحبها تابع، وأقاليمه فضلت معاه'
+              : b.outcome === 'liberated'
+                ? ` · العاصمة اتحررت. غضب الثوار: إنتاج وتدريب أسرع ${VASSALAGE.furyBonusPct}% لمدة ${VASSALAGE.furyHours} ساعة`
+                : b.outcome === 'rebellion'
+                  ? ' · حامية الاحتلال صدّت الثورة'
+                  : b.captured
+                    ? b.role === 'attacker'
+                      ? ' · احتليت الإقليم'
+                      : ' · الإقليم سقط'
+                    : ''
           }`,
         },
         { k: 'text', size: 15, text: `جيشك: ${unitList(before)} ← ${unitList(after)}` },
@@ -167,7 +206,7 @@ export function useArmyBlocks(
     k: 'text',
     tone: 'muted',
     size: 15,
-    text: `المصاريف بعد التدريب: ${perHourText(trainPreview.upkeepPerHour)} كل ساعة وهما في أراضيك (الأكل بيتضاعف برّه). بياخدوا ${trainPreview.populationNeeded} مكان من السكان.`,
+    text: `المصاريف بعد التدريب: ${perHourText(trainPreview.upkeepPerHour)} كل ساعة وهما في أراضيك (الأكل ×${ARMY_ABROAD_UPKEEP_MULTIPLIER} برّه). بياخدوا ${trainPreview.populationNeeded} مكان من السكان.`,
   });
   if (trainPreview.populationShortfall > 0)
     training.push({
@@ -225,7 +264,7 @@ export function useArmyBlocks(
     armies.push(
       {
         k: 'row',
-        title: regionName(a.regionId),
+        title: `جيش ${a.id.slice(0, 8)} · ${regionName(a.regionId)}`,
         subtitle: unitList(a.units),
         icon: iconKey(ICON.shield),
         h: 66,
@@ -289,7 +328,7 @@ export function useArmyBlocks(
   for (const a of marching) {
     armies.push({
       k: 'row',
-      title: `${a.returning ? 'راجع لـ' : 'ماشي لـ'} ${regionName(a.targetRegionId)}`,
+      title: `جيش ${a.id.slice(0, 8)} · ${a.returning ? 'راجع لـ' : 'ماشي لـ'} ${regionName(a.targetRegionId)}`,
       subtitle: `${unitList(a.units)}\nيوصل ${formatGameTime(a.arrivesAt ?? now)} (بعد ${formatDuration((a.arrivesAt ?? now) - now)})`,
       icon: iconKey(ICON.sword),
       h: 78,
@@ -307,6 +346,15 @@ export function useArmyBlocks(
 
   const overlay = (
     <>
+      {rebelling && capitalArmy && kingdom.vassalage && (
+        <RebellionSheet
+          key={capitalArmy.id}
+          state={state}
+          kingdomId={kingdomId}
+          army={capitalArmy}
+          onClose={() => setRebelling(false)}
+        />
+      )}
       {marchFrom !== undefined && map && (
         <MarchSheet
           key={marchFrom ?? 'any'}

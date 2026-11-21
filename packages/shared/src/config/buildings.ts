@@ -85,7 +85,7 @@ export const MAX_PROTECTED_SHARE = 0.5;
 export const BUILD_SLOTS = 2;
 export const BUILD_QUEUE_LENGTH = 3;
 
-const FARM_RATE = 40;
+const FARM_RATE = 50;
 /** Round 2 retune: houses bring tax gold, so a standing army can be paid without selling stock. */
 export const HOUSES_TAX_GOLD_PER_LEVEL = 5;
 const CASTLE_CAPPED = { maxLevel: 10, cappedByCastle: true } as const;
@@ -110,7 +110,7 @@ export const BUILDINGS: Readonly<Record<BuildingId, BuildingDef>> = {
     ...CASTLE_CAPPED,
     baseCost: { wood: 80, stone: 20 },
     baseBuildSeconds: 90,
-    effects: { populationCapPerLevel: 40, goldPerLevel: HOUSES_TAX_GOLD_PER_LEVEL },
+    effects: { populationCapPerLevel: 50, goldPerLevel: HOUSES_TAX_GOLD_PER_LEVEL },
     milestone: 1,
   },
   storehouse: {

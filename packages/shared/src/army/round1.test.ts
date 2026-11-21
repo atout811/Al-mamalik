@@ -68,3 +68,12 @@ describe('round-one command rules', () => {
     expect(regionExposure('mine', 0, [{ ownerKingdomId: null }]).exposed).toBe(false);
   });
 });
+
+describe('round 3 recon estimates', () => {
+  it('never turns an unverified old headcount into combat odds', () => {
+    const scout = { regionId: 'enemy', terrain: 'plains', pieces: [], units: {}, seenAt: HOUR } as const;
+    expect(
+      estimateBattle({ spearman: 30 }, {}, { kind: 'last_seen', scout, isCapital: false, fortLevel: 0 }),
+    ).toEqual({ source: 'last_seen', outlook: 'unknown', seenAt: HOUR });
+  });
+});

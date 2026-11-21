@@ -17,7 +17,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { addUnits, refreshEconomy } from './army.ts';
+import { refreshEconomy, stationArmy } from './army.ts';
 import { resolveBattle, retreat, storeBattle, takeRegion, unitsText, type ArrivingArmy } from './battle.ts';
 import { lockKingdom } from './build.ts';
 import { processDueEvents } from './events.ts';
@@ -124,7 +124,12 @@ export async function startSiege(
   if (!defender) return false;
   if (defender.id === attacker.overlord_kingdom_id) return false;
   // A fallen capital belongs to its overlord's vassal list; it cannot be besieged by someone else.
-  if (defender.overlord_kingdom_id) return false;
+  if (defender.overlord_kingdom_id === attacker.id) return false;
+  if (
+    defender.capital_region_id === regionId &&
+    (defender.overlord_kingdom_id || (defender.protected_until?.getTime() ?? 0) > at)
+  )
+    return false;
 
   const [existing] = await tx.query<SiegeRow>(
     `select ${SIEGE_COLUMNS} from sieges where region_id = $1 and status = 'active'`,
@@ -132,8 +137,7 @@ export async function startSiege(
   );
   if (existing) {
     if (existing.besieger_kingdom_id !== attacker.id) return false;
-    await tx.query('delete from armies where id = $1', [army.id]);
-    await addUnits(tx, attacker.season_id, attacker.id, regionId, cleanUnits(army.units));
+    await stationArmy(tx, attacker, army.id, regionId, cleanUnits(army.units));
     await refreshEconomy(tx, attacker, at);
     return true;
   }
@@ -185,8 +189,7 @@ export async function startSiege(
     surrenderEvent,
   ]);
 
-  await tx.query('delete from armies where id = $1', [army.id]);
-  await addUnits(tx, attacker.season_id, attacker.id, regionId, cleanUnits(army.units));
+  await stationArmy(tx, attacker, army.id, regionId, cleanUnits(army.units));
   await refreshEconomy(tx, defender, at); // food from this region stops now
   await refreshEconomy(tx, attacker, at);
 
@@ -268,6 +271,14 @@ export async function siegeSurrender(
   const besieger = await lockKingdom(tx, siege.besieger_kingdom_id);
   const defender = await lockKingdom(tx, siege.defender_kingdom_id);
   if (!besieger || !defender) return;
+  if (
+    defender.overlord_kingdom_id === besieger.id ||
+    (defender.capital_region_id === siege.region_id &&
+      (defender.overlord_kingdom_id || (defender.protected_until?.getTime() ?? 0) > firesAt))
+  ) {
+    await endSiege(tx, siege.id, 'lifted', firesAt);
+    return;
+  }
   const [region] = await tx.query<{ terrain: TerrainId; name: string }>(
     'select terrain, name from regions where id = $1 for update',
     [siege.region_id],
@@ -292,6 +303,7 @@ export async function siegeSurrender(
     defenderId: defender.id,
     result: 'attacker_won',
     captured: true,
+    outcome: fate,
     seed: `surrender:${siege.id}`,
     log: surrenderLog(region.terrain, army, defenders),
     at: firesAt,
@@ -340,7 +352,6 @@ export async function relieveSiege(
   if (!besieger || !region) return;
   const siegers = await stationedUnits(tx, besieger.id, siege.region_id);
   const relief = cleanUnits(army.units);
-  await tx.query('delete from armies where id = $1', [army.id]);
 
   const field =
     defender.capital_region_id === siege.region_id ? null : fieldBattleDefence(region.terrain, 0, siegers);
@@ -358,8 +369,7 @@ export async function relieveSiege(
     seed,
   );
   const won = result === 'attacker_won';
-  if (unitTotal(log.attackerAfter) > 0)
-    await addUnits(tx, defender.season_id, defender.id, siege.region_id, log.attackerAfter);
+  await stationArmy(tx, defender, army.id, siege.region_id, log.attackerAfter);
   await setStationed(tx, besieger.id, siege.region_id, won ? {} : log.defenderAfter);
   if (won) {
     await retreat(tx, besieger, log.defenderAfter, siege.region_id, siege.origin_region_id, at);
@@ -410,20 +420,20 @@ export async function assaultSiege(
     );
     if (!siege) throw new ApiError(404, 'siege_not_found');
     if (isTruce(input.now)) throw new ApiError(409, 'truce_hours');
-    const units = await stationedUnits(tx, kingdom.id, siege.region_id);
-    if (unitTotal(units) === 0) throw new ApiError(409, 'no_army');
+    const [army] = await tx.query<{ id: string; units: Record<string, number> }>(
+      "select id, units from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'",
+      [kingdom.id, siege.region_id],
+    );
+    const units = cleanUnits(army?.units ?? {});
+    if (!army || unitTotal(units) === 0) throw new ApiError(409, 'no_army');
     const [region] = await tx.query<{ name: string }>('select name from regions where id = $1', [
-      siege.region_id,
-    ]);
-    await tx.query(`delete from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`, [
-      kingdom.id,
       siege.region_id,
     ]);
     await resolveBattle(
       tx,
       kingdom,
       {
-        id: siege.id,
+        id: army.id,
         units,
         origin_region_id: siege.origin_region_id,
         target_region_id: siege.region_id,

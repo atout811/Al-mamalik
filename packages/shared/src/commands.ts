@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { FIELD_STANCES } from './config/regionField.ts';
 import { QUEST_IDS } from './config/guidance.ts';
 import { DIPLOMACY, MERCHANT, MERCHANT_INPUTS, MERCHANT_OUTPUTS } from './config/politics.ts';
-import { RESOURCE_IDS } from './config/resources.ts';
+import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 
 const name = (min: number, max: number) =>
   z
@@ -104,6 +104,9 @@ export const FortCommand = z.object({
 export type FortCommand = z.infer<typeof FortCommand>;
 
 const UnitMapSchema = z.record(z.string().max(40), z.number().int().min(0).max(100_000));
+export const RebellionCommand = z.strictObject({ armyId: z.string().uuid(), units: UnitMapSchema });
+export type RebellionCommand = z.infer<typeof RebellionCommand>;
+export const StandingDefenceCommand = z.strictObject({ enabled: z.boolean() });
 export const GarrisonCommand = z.object({
   wall: UnitMapSchema.default({}),
   gate: UnitMapSchema.default({}),
@@ -171,6 +174,7 @@ export const API_ERRORS = [
   'capital_protected',
   'vassal_cannot_attack_overlord',
   'vassal_capital_locked',
+  'vassal_land_protected',
   'vassal_garrison_required',
   'siege_not_foreign',
   'siege_not_found',
@@ -187,6 +191,7 @@ export const API_ERRORS = [
   'trade_limit',
   'trade_unavailable',
   'trade_maker_cannot_pay',
+  'scout_border_only',
   'market_storage_full',
   'caravan_after_season',
   'army_not_marching',
@@ -200,6 +205,7 @@ export type ApiErrorCode = (typeof API_ERRORS)[number];
 
 export type RefusalValue = string | number | readonly string[] | Readonly<Record<string, number>>;
 export interface RefusalDetails {
+  storage?: { resource: ResourceId; room: number; incoming: number };
   code: ApiErrorCode | 'internal';
   need?: RefusalValue;
   have?: RefusalValue;
@@ -219,9 +225,11 @@ export const GiftCommand = z.strictObject({ recipientId: z.string().uuid(), carg
 export const TradeOfferCommand = z
   .strictObject({ give: CargoCommand, want: CargoCommand })
   .refine(({ give, want }) => give.resource !== want.resource, { path: ['want', 'resource'] });
-export const MarketCommand = z.strictObject({
-  sell: z.enum(MERCHANT_INPUTS),
-  buy: z.enum(MERCHANT_OUTPUTS),
-  lots: z.number().int().positive().max(MERCHANT.maxLots),
-});
+export const MarketCommand = z
+  .strictObject({
+    sell: z.enum(MERCHANT_INPUTS),
+    buy: z.enum(MERCHANT_OUTPUTS),
+    lots: z.number().int().positive().max(MERCHANT.maxLots),
+  })
+  .refine(({ sell, buy }) => sell !== buy, { path: ['buy'] });
 export type MarketCommand = z.infer<typeof MarketCommand>;

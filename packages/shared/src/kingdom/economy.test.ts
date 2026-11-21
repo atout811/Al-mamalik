@@ -32,7 +32,7 @@ describe('deriveEconomy', () => {
     const farm = productionPerHour('farm', 2, regions[0])?.ratePerHour ?? 0;
     expect(e.rates.food).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + farm);
     expect(e.rates.wood).toBe(CAPITAL_BASE_RATE_PER_HOUR.wood + 40);
-    expect(e.populationCap).toBe(CAPITAL_BASE_POPULATION_CAP + 120);
+    expect(e.populationCap).toBe(CAPITAL_BASE_POPULATION_CAP + 150);
     expect(e.caps.wood).toBe(MIN_STORAGE_CAP + 1000);
     expect(e.caps.food).toBe(Math.max(MIN_STORAGE_CAP + 500, e.rates.food * 12));
   });

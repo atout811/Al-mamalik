@@ -7,6 +7,7 @@ import {
   describeOwner,
   estimateBattle,
   incomeWarnings,
+  hoursUntilEmpty,
   isUnitId,
   kingdomUpkeep,
   marchTimeline,
@@ -16,6 +17,10 @@ import {
   roadEntrySide,
   sanitizeAttackPlan,
   SCOUTING,
+  BUILDINGS,
+  CAPITAL_BASE_POPULATION_CAP,
+  STARTING_POPULATION,
+  MS_PER_HOUR,
   snapshotFromLog,
   troopRange,
   unitTotal,
@@ -28,7 +33,8 @@ import {
 import { getSeasonMap, type MapRegion, type MapView } from './map.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { applyDrops, type MarchInput } from './army.ts';
-import type { Db } from '../db.ts';
+import type { Db, Queryable } from '../db.ts';
+import { politicalCommand, requireStock, settledStock, changeStock } from './politicsSupport.ts';
 import { ApiError } from '../errors.ts';
 import { activePact } from './treaties.ts';
 import { strengthOf } from './lateGame.ts';
@@ -39,7 +45,7 @@ import { strengthOf } from './lateGame.ts';
  * (Spies are a later milestone; a fight is the only way to see a capital for now.)
  */
 export async function getScout(
-  db: Db,
+  db: Queryable,
   userId: string,
   kingdomId: string,
   regionId: string,
@@ -58,29 +64,91 @@ export async function getScout(
   return snapshotFromLog(row.log, regionId, row.fought_at.getTime());
 }
 
+const maximumGarrison =
+  CAPITAL_BASE_POPULATION_CAP +
+  BUILDINGS.houses.maxLevel * (BUILDINGS.houses.effects?.populationCapPerLevel ?? 0) -
+  STARTING_POPULATION;
+
 async function visibleDefence(
-  db: Db,
+  db: Queryable,
   userId: string,
   map: MapView,
   region: MapRegion,
+  now: number,
 ): Promise<VisibleDefence> {
   const { ownerKingdomId, terrain, fortLevel } = region;
   if (ownerKingdomId === map.myKingdomId) return { kind: 'friendly' };
   if (!ownerKingdomId) return { kind: 'bandits', troops: region.banditRange, terrain, fortLevel };
 
+  const [border] = await db.query<{ seen_at: Date; troops_min: number; troops_max: number }>(
+    'select seen_at, troops_min, troops_max from border_scouts where kingdom_id = $1 and region_id = $2 and owner_id = $3',
+    [map.myKingdomId, region.id, region.occupiedById ?? ownerKingdomId],
+  );
+  const sighting = border?.seen_at.getTime();
+  if (border && sighting !== undefined && now - sighting < SCOUTING.freshHours * MS_PER_HOUR)
+    return {
+      kind: 'adjacent',
+      troops: { min: border.troops_min, max: border.troops_max },
+      terrain,
+      fortLevel,
+      isCapital: region.isCapital,
+      seenAt: sighting,
+    };
+
   const scout = await getScout(db, userId, map.myKingdomId, region.id, ownerKingdomId);
-  if (scout) return { kind: 'last_seen', scout, isCapital: region.isCapital, fortLevel };
-  const owned = new Set(map.regions.filter((r) => r.ownerKingdomId === map.myKingdomId).map((r) => r.id));
-  const adjacent = map.edges.some(
-    ({ a, b }) => (a === region.id && owned.has(b)) || (b === region.id && owned.has(a)),
-  );
-  if (!adjacent) return { kind: 'unknown' };
-  const [garrison] = await db.query<{ units: Record<string, number> }>(
-    "select units from armies where region_id = $1 and kingdom_id = $2 and status = 'stationed'",
-    [region.id, ownerKingdomId],
-  );
-  const troops = troopRange(unitTotal(cleanUnits(garrison?.units ?? {})), SCOUTING.adjacentRangeStep);
-  return { kind: 'adjacent', troops, terrain, fortLevel, isCapital: region.isCapital };
+  const seenAt = Math.max(sighting ?? -Infinity, scout?.seenAt ?? -Infinity);
+  return {
+    kind: 'unknown',
+    troops: { min: 0, max: maximumGarrison },
+    ...(Number.isFinite(seenAt) ? { seenAt } : {}),
+  };
+}
+
+export async function sendBorderScout(
+  db: Db,
+  input: { userId: string; kingdomId: string; regionId: string; now: number },
+) {
+  await politicalCommand(db, input, null, async (tx, mine) => {
+    const [target] = await tx.query<{
+      owner_kingdom_id: string | null;
+      occupier: string | null;
+      adjacent: boolean;
+    }>(
+      `select r.owner_kingdom_id, case when k.capital_region_id = r.id then k.overlord_kingdom_id end as occupier, exists (
+        select 1 from region_adjacency e join regions ours
+          on ours.id = case when e.region_a = r.id then e.region_b else e.region_a end
+        where r.id in (e.region_a, e.region_b) and ours.owner_kingdom_id = $1
+      ) as adjacent from regions r left join kingdoms k on k.id = r.owner_kingdom_id
+       where r.id = $2 and r.season_id = $3 for update of r`,
+      [mine.id, input.regionId, mine.season_id],
+    );
+    const owner = target?.owner_kingdom_id;
+    if (!owner || owner === mine.id || !target.adjacent) throw new ApiError(409, 'scout_border_only');
+    const stock = settledStock(mine, input.now);
+    requireStock(stock.amounts, { gold: SCOUTING.borderScoutGold });
+    const [garrison] = await tx.query<{ units: Record<string, number> }>(
+      "select units from armies where region_id = $1 and kingdom_id = $2 and status = 'stationed'",
+      [input.regionId, target.occupier ?? owner],
+    );
+    const count = unitTotal(cleanUnits(garrison?.units ?? {}));
+    const range = troopRange(Math.max(1, count), SCOUTING.adjacentRangeStep);
+    await tx.query(
+      `insert into border_scouts (kingdom_id, region_id, owner_id, seen_at, troops_min, troops_max)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (kingdom_id, region_id) do update set owner_id = excluded.owner_id, seen_at = excluded.seen_at,
+       troops_min = excluded.troops_min, troops_max = excluded.troops_max`,
+      [
+        mine.id,
+        input.regionId,
+        target.occupier ?? owner,
+        new Date(input.now).toISOString(),
+        count < SCOUTING.adjacentRangeStep ? 0 : range.min,
+        range.max,
+      ],
+    );
+    await changeStock(tx, mine, stock, { gold: -SCOUTING.borderScoutGold });
+  });
+  return scoutRegion(db, input.userId, input.kingdomId, input.regionId, input.now);
 }
 
 async function mapForKingdom(db: Db, userId: string, kingdomId: string, now: number) {
@@ -96,9 +164,12 @@ export async function scoutRegion(db: Db, userId: string, kingdomId: string, reg
   const map = await mapForKingdom(db, userId, kingdomId, now);
   const target = map.regions.find((r) => r.id === regionId);
   if (!target) throw new ApiError(404, 'not_found');
-  const visible = await visibleDefence(db, userId, map, target);
+  const visible = await visibleDefence(db, userId, map, target, now);
   return {
-    scout: visible.kind === 'last_seen' ? visible.scout : null,
+    scout:
+      target.ownerKingdomId && target.ownerKingdomId !== map.myKingdomId
+        ? await getScout(db, userId, map.myKingdomId, regionId, target.ownerKingdomId)
+        : null,
     visible,
     /** Named from the live map at this moment, so a region that changed hands is never called "bandits". */
     owner: describeOwner(target, map.myKingdomId),
@@ -138,12 +209,18 @@ export async function previewMarch(db: Db, input: MarchInput) {
   if (!target) throw new ApiError(404, 'not_found');
   const previous = map.regions.find((r) => r.id === route.path.at(-2));
   const plan = sanitizeAttackPlan(input.plan);
-  const visible = await visibleDefence(db, input.userId, map, target);
-  const timeline = marchTimeline(input.now, route.hours, column);
+  const visible = await visibleDefence(db, input.userId, map, target, input.now);
+  const timeline = marchTimeline(
+    input.now,
+    route.hours,
+    column,
+    target.isCapital && visible.kind !== 'friendly',
+  );
   const arrivesAt = timeline.arrivesAt;
+  const opponent = target.occupiedById ?? target.ownerKingdomId;
   const pact =
-    target.ownerKingdomId && target.ownerKingdomId !== input.kingdomId
-      ? await activePact(db, input.kingdomId, target.ownerKingdomId, input.now)
+    opponent && opponent !== input.kingdomId
+      ? await activePact(db, input.kingdomId, opponent, input.now)
       : undefined;
 
   // What the order does to the bills: before and after, with the abroad surcharge named.
@@ -191,6 +268,13 @@ export async function previewMarch(db: Db, input: MarchInput) {
     ResourceId,
     number
   >;
+  const foodEmptyIn = stock
+    ? hoursUntilEmpty({ ...stock.food, ratePerHour: rates.food - delta.food }, input.now)
+    : null;
+  const foodRunsOutAt =
+    foodEmptyIn !== null && input.now + foodEmptyIn * MS_PER_HOUR <= arrivesAt
+      ? input.now + foodEmptyIn * MS_PER_HOUR
+      : null;
   const abroad = !armyAtHome(ownedIds, { status: 'marching', regionId: null, targetRegionId: target.id });
   const origin = map.regions.find((r) => r.id === input.fromRegionId);
   const originNeighbors = map.edges.flatMap((e) => {
@@ -206,14 +290,17 @@ export async function previewMarch(db: Db, input: MarchInput) {
       name: target.name,
       isCapital: target.isCapital,
       owner: describeOwner(target, input.kingdomId),
+      occupiedByName: target.occupiedByName,
+      protectedUntil: target.protectedUntil,
     },
     ...(pact ? { breakPactId: pact.id } : {}),
     /** Beating the #1 kingdom counts 1.5x in battle points (GDD). */
-    vsLeader: !!map.scores.find((s) => s.kingdomId === target.ownerKingdomId)?.leader,
+    vsLeader: opponent !== input.kingdomId && !!map.scores.find((s) => s.kingdomId === opponent)?.leader,
     leaderBountyMultiplier: map.lateGame.leaderBountyMultiplier,
     arrivesAt,
     travelHours: timeline.travelHours,
     truceDelayHours: timeline.truceDelayHours,
+    capitalWarningDelayHours: timeline.capitalWarningDelayHours,
     serverNow: input.now,
     upkeep: {
       /** Hourly bill of the column that marches on, as it stands at home and where it will be. */
@@ -225,6 +312,7 @@ export async function previewMarch(db: Db, input: MarchInput) {
       /** Change to the kingdom's total hourly bill caused by this order. */
       delta,
       warnings: incomeWarnings(rates, delta),
+      foodRunsOutAt,
     },
     leftBehind: {
       regionId: input.fromRegionId,

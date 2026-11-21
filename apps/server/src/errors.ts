@@ -66,8 +66,11 @@ const hints: Record<RefusalDetails['code'], string> = {
   army_not_marching: 'Choose an army still on an outbound march.',
   capital_protected: 'Wait for the protection period to end.',
   vassal_cannot_attack_overlord: 'Declare rebellion to fight your overlord.',
-  vassal_capital_locked: 'Choose a different target while this capital is occupied.',
-  vassal_garrison_required: 'Leave enough troops to hold the capital.',
+  vassal_capital_locked:
+    'This capital already has an occupying garrison. A third kingdom can free it with an assault after protection ends.',
+  vassal_land_protected: 'Your vassal keeps their outposts. You cannot attack them while they pay tribute.',
+  vassal_garrison_required:
+    'Leave the required number of your soldiers in the vassal?s capital to keep it occupied.',
   siege_not_foreign: 'Choose an enemy region to besiege.',
   siege_not_found: 'Select an active siege.',
   not_a_vassal: 'Rebellion requires an overlord.',
@@ -83,6 +86,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   trade_limit: 'Close an open offer before posting another.',
   trade_unavailable: 'Select an open trade offer.',
   trade_maker_cannot_pay: 'Choose a different offer or try again when the maker has enough stock.',
+  scout_border_only: 'Send a scout to a rival region that borders your land.',
   market_storage_full: 'Make room for the received resource or exchange fewer lots.',
   caravan_after_season: 'Choose a closer partner so the shipment arrives before the season ends.',
   drop_not_on_route:

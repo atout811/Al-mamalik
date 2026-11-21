@@ -20,10 +20,10 @@ export function economyRisks(resources: Readonly<Record<ResourceId, ResourceStat
 }
 
 /** Assign five percent losses across the army, rounding to at least one troop. */
-export function starveArmy(units: UnitCounts): UnitCounts {
+export function starveArmy(units: UnitCounts, protectedTroops = 0): UnitCounts {
   const total = unitTotal(units);
-  if (total === 0) return units;
-  let left = Math.max(1, Math.floor(total * STARVATION_LOSS_PER_HOUR));
+  if (total <= protectedTroops) return units;
+  let left = Math.min(total - protectedTroops, Math.max(1, Math.floor(total * STARVATION_LOSS_PER_HOUR)));
   const shares = UNIT_IDS.map((unit) => ({
     unit,
     count: units[unit] ?? 0,

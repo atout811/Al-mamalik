@@ -93,3 +93,39 @@ A. **Absence and capitals.**
 - Stable army IDs.
 - Fix the `train` output order.
 - Explain the vassal and capture states in plain words.
+
+## Round 3 fixes
+
+The changes run through the server, bot CLI and Phaser. Balance values are in the shared config and
+the proposals are recorded in [Decisions](../decisions.md).
+
+- **C. Reconnaissance.** Player-region estimates show unknown odds, public bounds and the latest
+  sighting's age, or say that no sighting exists. The stale-zero regression places 45 actual defenders
+  in a region with an old empty battle report. Paid border reconnaissance reports a fresh bucket.
+  Bandit estimates retain their public ranges.
+- **A. Capitals and absence.** Hostile capital marches give 15 game hours of notice. A working
+  fortification improves the capital garrison's damage. The 24-hour protection covers assaults and
+  siege arrivals, with at least 12 hours of protection after liberation. After 48 hours away, the
+  optional standing order fills empty wall and gate positions with available troops.
+- **B. Vassals and rebellion.** The capital remains in its owner's kingdom under an occupying
+  garrison. The occupier cannot seize the vassal's other regions. Preview the selected rebel force
+  before committing it. Hunger and the old rebellion's use of all troops standing at fight time could
+  both remove recent trainees. The capital's first 20 vassal troops now survive starvation there, and
+  later recruits stay out of a booked fight. A successful rebellion or rescue frees the kingdom and
+  grants 30% faster production and training for 48 hours.
+- **D. Food.** Farm output and housing capacity rise, the campaign food surcharge falls to 35%, and
+  the preview warns when food will run out before arrival. Players can buy food from the merchant.
+- **G. Market and messages.** Exchange any two different resources, with a fee. Refusals name the
+  missing storage room. An army keeps its ID through movement and return, with a new ID for a split
+  column and the receiving army's ID on a merge. The training quote and refusal share one output
+  stream. Status, map and reports explain occupation, tribute and exposure in plain words.
+- **E. Bounties.** The map and journal mark the leader bounty. Tests check catch-up placement and
+  costs. Potential caps on vassal and Citadel points are proposals.
+- **F. Pacts.** Unanswered offers prompt the receiver before expiry, and both parties earn a small
+  gold reward for keeping an agreed term. Auto-renew remains a proposal.
+
+Checked on the local playtest server with three bots and manual clock advances. An unscouted
+capital showed unknown odds and a 15-hour warning. The first attack created a vassal that retained
+both outposts. It trained an army, previewed its fight against the occupation garrison, rebelled and
+was freed. The CLI also bought 320 food for 100 gold, reported destination storage room, and printed
+the training quote before the refusal. A real-phone check and another full 21-day season are pending.

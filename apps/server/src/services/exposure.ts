@@ -3,7 +3,7 @@ import type { Queryable } from '../db.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
 import { enqueuePush } from './push.ts';
 
-export async function warnExposure(tx: Queryable, kingdom: KingdomRow, regionId: string, captured = false) {
+export async function warnExposure(tx: Queryable, kingdom: KingdomRow, regionId: string) {
   const [region] = await tx.query<{ name: string; troops: Record<string, number> | null }>(
     `select r.name, a.units as troops from regions r left join armies a
         on a.region_id = r.id and a.kingdom_id = $2 and a.status = 'stationed'
@@ -19,10 +19,10 @@ export async function warnExposure(tx: Queryable, kingdom: KingdomRow, regionId:
   );
   const standing = unitTotal(cleanUnits(region.troops ?? {}));
   const danger = regionExposure(kingdom.id, standing, neighbors);
-  if (!danger.exposed && !(captured && (danger.enemyBorder || standing === 0))) return;
+  if (!danger.exposed) return;
   await enqueuePush(tx, kingdom.player_id, {
     title: 'الإقليم مكشوف',
-    body: `${region.name} · ${standing === 0 ? 'مفيش حامية' : `فيه ${standing} جندي`}${danger.enemyBorder ? ' وفيه مملكة تانية على الحدود' : ''}. سيب حامية للدفاع.`,
+    body: `${region.name} · مفيش حامية وفيه مملكة تانية على الحدود. سيب حامية للدفاع.`,
     url: '/',
   });
 }

@@ -60,7 +60,7 @@ export function newFeedback(
     starts.push('buildStart');
   if (started(before.training, after.training)) starts.push('train');
 
-  const oldArmies = new Set(before.armies.map(({ id }) => id));
+  const oldArmies = new Set(before.armies.filter((army) => army.status === 'marching').map(({ id }) => id));
   const armies = new Set(after.armies.filter((army) => army.status === 'marching').map(({ id }) => id));
   for (const army of after.armies) {
     const [regionId, nextRegionId] = army.path ?? [];
@@ -76,7 +76,7 @@ export function newFeedback(
     const troops = unitTotal(army.units);
     moments.push({
       kind: 'march',
-      id: `march:${army.id}`,
+      id: `march:${army.id}:${army.departsAt}`,
       at: army.departsAt,
       regionId,
       nextRegionId,
@@ -116,7 +116,7 @@ export function newFeedback(
     ) {
       moments.push({
         kind: 'arrival',
-        id: `arrival:${id}`,
+        id: `arrival:${id}:${at}`,
         at,
         line: `${ours ? 'جيشك وصل لـ' : 'جيش العدو وصل لـ'} ${regionName(regionId)}`,
       });

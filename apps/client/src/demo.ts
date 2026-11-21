@@ -224,6 +224,7 @@ function demoWorld() {
     pacts: [],
     vassalage: null,
     furyUntil: null,
+    standingDefence: true,
     protectedUntil: null,
     vassals: [],
     sieges: [],
@@ -846,6 +847,7 @@ export const demoApi = {
       },
       arrivesAt: Date.now() + DEMO_MARCH_MS,
       travelHours: 3,
+      capitalWarningDelayHours: 0,
       truceDelayHours: 0,
       upkeep: {
         atHome: armyUpkeep(units, false, ARMY_ABROAD_UPKEEP_MULTIPLIER),
@@ -853,6 +855,7 @@ export const demoApi = {
         abroad: target?.ownerKingdomId !== kingdom.id,
         surcharge: abroadSurcharge(units, ARMY_ABROAD_UPKEEP_MULTIPLIER),
         delta: {},
+        foodRunsOutAt: null,
         warnings: [],
       },
       leftBehind: { regionId: from, name: '', units: {}, count: 0, exposed: false, enemyBorder: false },

@@ -35,6 +35,20 @@ const battle: Extract<Completion, { kind: 'battle' }> = {
 const name = (id: string) => id;
 
 describe('live feedback', () => {
+  it('animates a whole army moving with the same ID as the stationed army', () => {
+    const home: Snapshot['armies'][number] = {
+      ...march,
+      status: 'stationed',
+      regionId: 'capital',
+      targetRegionId: null,
+      departsAt: null,
+      arrivesAt: null,
+      path: null,
+    };
+    const result = newFeedback({ ...empty, armies: [home] }, { ...empty, armies: [march] }, 100, name);
+    expect(result.moments).toMatchObject([{ kind: 'march', armyId: home.id, regionId: 'capital' }]);
+  });
+
   it('anchors a new column at its source and keeps unchanged snapshots silent', () => {
     const underway = { ...empty, armies: [march] };
     expect(newFeedback(empty, underway, 100, name)).toEqual({
@@ -42,7 +56,7 @@ describe('live feedback', () => {
       moments: [
         {
           kind: 'march',
-          id: 'march:army',
+          id: `march:army:${march.departsAt}`,
           armyId: 'army',
           at: 100,
           regionId: 'capital',
@@ -82,7 +96,7 @@ describe('live feedback', () => {
     expect(newFeedback(underway, stationed, 190, name).moments).toEqual([]);
     expect(newFeedback(underway, empty, 200, name).moments).toEqual([]);
     expect(newFeedback(underway, stationed, 200, name).moments).toEqual([
-      { kind: 'arrival', id: 'arrival:army', at: 200, line: 'جيشك وصل لـ camp' },
+      { kind: 'arrival', id: `arrival:army:${march.arrivesAt}`, at: 200, line: 'جيشك وصل لـ camp' },
     ]);
   });
 });

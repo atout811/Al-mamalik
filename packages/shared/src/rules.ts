@@ -5,6 +5,7 @@
 import { BUILDINGS, type BuildingId } from './config/buildings.ts';
 import { ARMY_ABROAD_UPKEEP_MULTIPLIER, ARMY_ABROAD_UPKEEP_RESOURCES } from './config/units.ts';
 import { RESOURCES, type ResourceId } from './config/resources.ts';
+import { MS_PER_HOUR } from './resources/currentAmount.ts';
 import { TERRAINS } from './config/terrain.ts';
 
 const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === id)?.nameEn.toLowerCase() ?? id;
@@ -61,10 +62,10 @@ export const ODDS_GLOSSARY: Readonly<Record<string, string>> = {
   favorable: 'every simulated fight against the visible defence was a win for you',
   uncertain: 'some simulated fights were wins and some were losses; expect a costly, close fight',
   unfavorable: 'every simulated fight was a loss; adding troops or archers is needed before you go',
-  unknown: 'the defence is hidden (a capital you have not seen, or a concealed garrison)',
+  unknown: 'defence is unknown; the possible range uses public limits and gives no reliable odds',
   friendly: 'the region is yours; the army just moves in and stands there',
   bandits: 'neutral land held by bandits; their numbers are a public range that grows over time',
-  adjacent: 'a rival kingdom next to your land; the troop range is rough and may change',
+  adjacent: 'a paid border sighting; the troop range is rough and may change',
   last_seen: 'a rival region you fought in before; this is what you saw then, not what is there now',
 };
 
@@ -88,4 +89,8 @@ export const EXPOSURE_WORDS =
 
 /** What the reserve is. */
 export const RESERVE_WORDS =
-  'Reserve: troops standing in the capital that are not assigned to the wall or the gate. Rule reserve_to_breach sends them to a broken wall.';
+  'Reserve: troops standing in the capital that are not assigned to the wall or the gate. They count as defenders where they stand. Rule reserve_to_breach sends them to a broken wall.';
+
+/** Latest observation age, in whole game hours. */
+export const intelAgeHours = (seenAt: number, now: number) =>
+  Math.floor(Math.max(0, now - seenAt) / MS_PER_HOUR);

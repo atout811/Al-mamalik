@@ -13,6 +13,10 @@ import {
   RULE_WORDS,
   STANCE_WORDS,
   DIPLOMACY,
+  CAPITAL_SIEGE,
+  VASSALAGE,
+  SCOUTING,
+  intelAgeHours,
   MERCHANT,
   MERCHANT_INPUTS,
   MERCHANT_OUTPUTS,
@@ -73,7 +77,7 @@ const commands = {
   status: 'See clock, economy, queues, military, regions, score and unread alerts',
   map: 'See regions, roads, defenders and supply connections',
   'wait <gameHours>': 'Wait until this many game hours have passed (max 10 real minutes), then return',
-  'scout <region>': 'See the last known enemy defenses in a region',
+  'scout <region> [--send]': `Read the latest intel. --send buys a fresh border sighting for ${SCOUTING.borderScoutGold} gold.`,
   'build <building> [plot]': 'Build in the capital or an owned region (plot = region ID)',
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
   'cancel <queueId>': 'Cancel a build or training order and refund it',
@@ -91,8 +95,10 @@ const commands = {
   'cancel-fort': 'Cancel the active fortification order',
   'field <region> <orders-json>': 'Assign a stance and post placements at an outpost',
   'assault <siege>': 'Assault a region you are besieging',
-  rebellion: 'Declare rebellion against your overlord',
-  'treaty list': 'Show pacts and kingdom IDs, including public oathbreaker marks',
+  'rebellion <capital-army> [unit:n,...] [--preview|--yes]':
+    'Choose troops at your capital to fight the occupying garrison. Preview first; --yes declares the rebellion.',
+  'defence <on|off>': `Staff open wall and gate posts automatically after ${CAPITAL_SIEGE.defenceModeAfterHours}h away.`,
+  'treaty list': `See pacts and kingdom IDs. Both players earn up to ${DIPLOMACY.keptPactGoldReward} gold for keeping an agreed term.`,
   'treaty propose <kingdom> [hours]': 'Propose a non-aggression pact to another kingdom',
   'treaty accept|reject|break <pact>': `Answer a proposal or give an active pact ${DIPLOMACY.noticeHours} hours’ notice`,
   'treaty renew <pact>':
@@ -128,10 +134,18 @@ const cargo = (item: Cargo) => `${item.amount} ${item.resource}`;
 interface MarchPreview {
   estimate: BattleEstimate;
   targetRegionId: string;
-  target: { regionId: string; name: string; isCapital: boolean; owner: RegionOwner };
+  target: {
+    regionId: string;
+    name: string;
+    isCapital: boolean;
+    owner: RegionOwner;
+    occupiedByName: string | null;
+    protectedUntil: number | null;
+  };
   arrivesAt: number;
   travelHours: number;
   truceDelayHours: number;
+  capitalWarningDelayHours: number;
   serverNow: number;
   breakPactId?: string;
   vsLeader: boolean;
@@ -143,6 +157,7 @@ interface MarchPreview {
     surcharge: Record<string, number> | null;
     surchargeReason: string | null;
     delta: Record<string, number>;
+    foodRunsOutAt: number | null;
     warnings: { resource: string; before: number; after: number; newlyNegative: boolean }[];
   };
   leftBehind: {
@@ -156,25 +171,36 @@ interface MarchPreview {
   drops: { regionId: string; name: string; units: Record<string, number>; count: number }[];
 }
 
+function intelLine(source: BattleEstimate['source'], seenAt: number | undefined, now: number) {
+  if (seenAt !== undefined)
+    return ` | last sighting ${intelAgeHours(seenAt, now)}h ago (${date(seenAt)} Cairo)`;
+  return source === 'unknown' ? ' | never scouted' : '';
+}
+
 function showMarchPreview(result: MarchPreview) {
   const { estimate, target, upkeep, leftBehind } = result;
   console.log(
-    `Target: ${target.name} [${id(target.regionId)}]${target.isCapital ? ' (a capital)' : ''} | held by: ${ownerText(target.owner)}${target.owner.kind === 'player' ? ` | you will fight kingdom ${target.owner.name}, not bandits` : ''}`,
+    `Target: ${target.name} [${id(target.regionId)}]${target.isCapital ? ' (a capital)' : ''} | held by: ${ownerText(target.owner)}${target.occupiedByName ? ` | occupied by ${target.occupiedByName}; defeating this garrison frees the capital` : ''}`,
   );
+  if (target.protectedUntil) console.log(`Capital protected until ${date(target.protectedUntil)} Cairo.`);
   if (result.vsLeader)
     console.log(
-      `BOUNTY: ${target.owner.kind === 'player' ? target.owner.name : 'this kingdom'} is #1. A win here counts x${result.leaderBountyMultiplier} battle points.`,
+      `BOUNTY: ${target.occupiedByName ?? (target.owner.kind === 'player' ? target.owner.name : 'this kingdom')} is #1. A win here counts x${result.leaderBountyMultiplier} battle points.`,
     );
   console.log(
-    `Odds: ${estimate.outlook}${estimate.outlook === estimate.source ? '' : ` [from: ${estimate.source}]`} - ${ODDS_GLOSSARY[estimate.outlook] ?? ''}${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''}`,
+    `Odds: ${estimate.outlook}${estimate.outlook === estimate.source ? '' : ` [from: ${estimate.source}]`} - ${ODDS_GLOSSARY[estimate.outlook] ?? ''}${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''}${intelLine(estimate.source, estimate.seenAt, result.serverNow)}`,
   );
   console.log(
-    `Arrives ${eta(result.arrivesAt, result.serverNow)} Cairo = ${number(result.travelHours)}h on the road${result.truceDelayHours > 0.05 ? ` + ${number(result.truceDelayHours)}h night truce (armies stand still 01:00 to 09:00 Cairo, so the same trip is longer when it crosses the night)` : ''}`,
+    `Arrives ${eta(result.arrivesAt, result.serverNow)} Cairo = ${number(result.travelHours)}h on the road${result.capitalWarningDelayHours > 0 ? ` + ${number(result.capitalWarningDelayHours)}h capital warning` : ''}${result.truceDelayHours > 0.05 ? ` + ${number(result.truceDelayHours)}h night truce (armies stand still 01:00 to 09:00 Cairo, so the same trip is longer when it crosses the night)` : ''}`,
   );
   console.log(
     `Upkeep of the marching column: ${perHour(upkeep.atHome)} per hour at home${upkeep.abroad ? `, ${perHour(upkeep.whileAway)} per hour while outside your land (+${perHour(upkeep.surcharge ?? {})}). ${upkeep.surchargeReason ?? ''}` : ' (the target is your own land, so no surcharge)'}`,
   );
   console.log(`Your total hourly bill changes by ${perHour(upkeep.delta)} (negative = saving).`);
+  if (upkeep.foodRunsOutAt !== null)
+    console.log(
+      `WARNING starvation: food runs out by ${date(upkeep.foodRunsOutAt)} Cairo, before this march finishes.`,
+    );
   for (const w of upkeep.warnings)
     console.log(
       `WARNING income ${w.resource} ${number(w.before)}/h -> ${number(w.after)}/h${w.newlyNegative ? ' (turns negative)' : ''}`,
@@ -305,6 +331,15 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
       `WARNING ${risk.resource} ${risk.ratePerHour}/h${forecast}${risk.resource === 'food' && hours === 0 ? ` | armies lose ${STARVATION_LOSS_PER_HOUR * 100}% per hour` : ''}`,
     );
   }
+  console.log(
+    `Standing defence ${k.standingDefence ? 'on' : 'off'} (automatic posts after ${CAPITAL_SIEGE.defenceModeAfterHours}h away).`,
+  );
+  if (k.protectedUntil && k.protectedUntil > clock.gameNow)
+    console.log(`Capital protected until ${date(k.protectedUntil)} Cairo.`);
+  if (k.furyUntil && k.furyUntil > clock.gameNow)
+    console.log(
+      `Rebels’ fury: +${VASSALAGE.furyBonusPct}% production and training until ${date(k.furyUntil)} Cairo.`,
+    );
   for (const r of k.regions.filter((r) => r.exposed))
     console.log(
       `WARNING ${r.name} is exposed | no troops stand there and another kingdom borders it, so anyone can walk in (leave a garrison; see help)`,
@@ -343,7 +378,7 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
     );
   if (k.vassalage)
     console.log(
-      `Vassal of ${k.vassalage.overlordName}${k.vassalage.rebellionAt ? ` | rebellion ${eta(k.vassalage.rebellionAt, clock.gameNow)}` : ''}`,
+      `Vassal of ${k.vassalage.overlordName}${k.vassalage.fightAt ? ` | rebellion fights ${eta(k.vassalage.fightAt, clock.gameNow)}` : ` | ${VASSALAGE.tributePct}% tribute; your lands stay yours. Train at the capital (first ${VASSALAGE.capitalFoodReserveTroops} protected from starvation), then use rebellion <capital-army> --preview.`}`,
     );
   console.log(
     `Incoming: ${k.incoming.map((a) => `${a.fromKingdomName} → ${place(a.targetRegionId)} ${eta(a.arrivesAt, clock.gameNow)}`).join('; ') || 'none'}`,
@@ -369,6 +404,7 @@ function showStatus(k: KingdomView, map: MapView, clock: ClockView, notes: Notif
 
 async function showMap(request: Request, k: KingdomView, map: MapView) {
   const connected = suppliedRegions(map, k.capitalRegionId);
+  const { gameNow } = await request<ClockView>('/dev/clock');
   const scouts = new Map(
     await Promise.all(
       map.regions
@@ -397,8 +433,8 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
         ? sighting?.kind === 'last_seen'
           ? `${sighting.scout.unitsConcealed ? '?' : unitTotal(sighting.scout.units)} (seen ${date(sighting.scout.seenAt)})`
           : sighting?.kind === 'adjacent'
-            ? `${rangeText(sighting.troops)} (rough)`
-            : '?'
+            ? `${rangeText(sighting.troops)} (rough)${intelLine('adjacent', sighting.seenAt, gameNow)}`
+            : `unknown${sighting?.kind === 'unknown' && sighting.troops ? ` ${rangeText(sighting.troops)}` : ''}${intelLine('unknown', sighting?.kind === 'unknown' ? sighting.seenAt : undefined, gameNow)}`
         : rangeText(r.banditRange);
     const field = r.isCapital
       ? 'capital'
@@ -409,17 +445,20 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
       r.terrain === 'great_citadel'
         ? ` | GREAT CITADEL ${map.lateGame.citadel?.open ? `open, ${map.lateGame.citadel.pointsPerHour} pt/h to the holder` : 'sealed until day 8'}`
         : '';
+    const bounty = map.scores.some((s) => s.kingdomId === (r.occupiedById ?? r.ownerKingdomId) && s.leader)
+      ? ` | BOUNTY x${map.lateGame.leaderBountyMultiplier}`
+      : '';
     console.log(
-      `${id(r.id)} ${r.name} | ${ownerText(describeOwner(r, k.id))} | ${r.terrain}${r.hasIron ? '+iron' : ''} ${field}${r.fortLevel ? ` fort L${r.fortLevel}` : ''}${citadel} | def ${defenders} | adj ${adj.join(',')} ${mine ? `| supply ${connected.has(r.id) ? 'yes' : 'cut'}` : ''}`.trimEnd(),
+      `${id(r.id)} ${r.name} | ${ownerText(describeOwner(r, k.id))}${r.occupiedByName ? ` · occupied by ${r.occupiedByName}` : ''}${bounty} | ${r.terrain}${r.hasIron ? '+iron' : ''} ${field}${r.fortLevel ? ` fort L${r.fortLevel}` : ''}${citadel} | def ${defenders} | adj ${adj.join(',')} ${mine ? `| supply ${connected.has(r.id) ? 'yes' : 'cut'}` : ''}`.trimEnd(),
     );
   }
 }
 
 async function main() {
   const [name, command = 'help', ...rawArgs] = process.argv.slice(2);
-  const preview = command === 'march' && rawArgs.includes('--preview');
+  const preview = rawArgs.includes('--preview');
   const betray = command === 'march' && rawArgs.includes('--betray');
-  const confirm = (command === 'march' || command === 'train') && rawArgs.includes('--yes');
+  const confirm = rawArgs.includes('--yes');
   // Flags with a value (--leave, --drop) are pulled out of the positional arguments.
   const flagValues: Record<string, string[]> = { '--leave': [], '--drop': [] };
   const args: string[] = [];
@@ -430,11 +469,7 @@ async function main() {
       if (!value || value.startsWith('--')) throw new Error(`${a} needs a value. Run help for syntax.`);
       flagValues[a]?.push(value);
       i++;
-    } else if (
-      !(command === 'march' || command === 'train') ||
-      !['--preview', '--betray', '--yes'].includes(a)
-    )
-      args.push(a);
+    } else if (!['--preview', '--betray', '--yes', '--send'].includes(a)) args.push(a);
   }
   if (!name || name === 'help' || name === '--help' || command === 'help') return help();
   if (!Object.keys(commands).some((syntax) => syntax.split(' ')[0] === command))
@@ -625,14 +660,15 @@ async function main() {
   }
   if (command === 'market') {
     if (!args.length) {
-      for (const buy of MERCHANT_OUTPUTS) {
-        const quote = merchantQuote(MERCHANT_INPUTS[0], buy, 1);
-        console.log(
-          `${MERCHANT.unitsPerLot} ${MERCHANT_INPUTS.join('/')} → ${cargo(quote.receive)} (${MERCHANT.feePct}% fee included)`,
-        );
+      for (const sell of MERCHANT_INPUTS) {
+        const returns = MERCHANT_OUTPUTS.filter((buy) => buy !== sell)
+          .map((buy) => cargo(merchantQuote(sell, buy, 1).receive))
+          .join(' / ');
+        console.log(`${MERCHANT.unitsPerLot} ${sell} → ${returns} (${MERCHANT.feePct}% fee included)`);
       }
       return;
     }
+    if (args[0] === args[1]) throw new Error('Choose two different resources.');
     const result = await politicalAct<{ give: Cargo; receive: Cargo }>('/market', {
       sell: arg(0, 'sell resource'),
       buy: arg(1, 'buy resource'),
@@ -695,19 +731,19 @@ async function main() {
         visible: VisibleDefence;
         owner: RegionOwner;
         region: { id: string; name: string; isCapital: boolean };
-      }>(`${base}/scout/${region}`);
+      }>(`${base}/scout/${region}`, rawArgs.includes('--send') ? 'POST' : 'GET');
       console.log(
         `${where.name} [${id(where.id)}]${where.isCapital ? ' (a capital)' : ''} | holder right now: ${ownerText(owner)}`,
       );
       if (visible.kind === 'bandits' || visible.kind === 'adjacent')
         return console.log(
-          `${visible.terrain} | ${visible.kind === 'bandits' ? 'bandit camp' : 'rival kingdom, rough count'} | roughly ${rangeText(visible.troops)} defenders (${ODDS_GLOSSARY[visible.kind]})`,
+          `${visible.terrain} | ${visible.kind === 'bandits' ? 'bandit camp' : 'rival kingdom, rough count'} | roughly ${rangeText(visible.troops)} defenders (${ODDS_GLOSSARY[visible.kind]})${intelLine(visible.kind, visible.seenAt, now0)}`,
         );
       if (visible.kind !== 'last_seen')
         return console.log(
           visible.kind === 'friendly'
             ? 'Owned region. See status.'
-            : 'No scouting information: it is not next to your land and you have not fought there.',
+            : `Defence unknown${visible.troops ? ` | possible ${rangeText(visible.troops)}` : ''}${intelLine(visible.kind, visible.seenAt, now0)}. Use --send on a rival region at your border.`,
         );
       const { scout } = visible;
       return console.log(
@@ -785,7 +821,7 @@ async function main() {
         if (preview.missing.length)
           console.log(`You cannot pay this yet: not enough ${preview.missing.join(', ')} in stock.`);
         console.log(
-          `Upkeep once trained: +${perHour(preview.upkeepPerHour)} per hour while they stand in your land; food doubles outside it.`,
+          `Upkeep once trained: +${perHour(preview.upkeepPerHour)} per hour while they stand in your land; food costs ${ARMY_ABROAD_UPKEEP_MULTIPLIER}× outside it.`,
         );
         const bad = preview.warnings.map(
           (w) =>
@@ -847,9 +883,12 @@ async function main() {
           `This march breaks a pact and marks you Oathbreaker for ${DIPLOMACY.betrayalHours}h. Confirm with --betray.`,
         );
       if (preview) return;
-      if (result.upkeep.warnings.some((w) => w.newlyNegative) && !confirm)
+      if (
+        (result.upkeep.foodRunsOutAt !== null || result.upkeep.warnings.some((w) => w.newlyNegative)) &&
+        !confirm
+      )
         throw new Error(
-          'Not sent: this order would push an income below zero (see WARNING above). Re-run with --yes to send anyway.',
+          'Not sent: this order risks starvation or a new deficit (see WARNING above). Re-run with --yes to send anyway.',
         );
       const { kingdom, serverNow } = await act('/marches', 'POST', {
         ...order,
@@ -859,7 +898,7 @@ async function main() {
         (a) =>
           a.status === 'marching' &&
           a.targetRegionId === result.targetRegionId &&
-          !k.armies.some((old) => old.id === a.id),
+          !k.armies.some((old) => old.id === a.id && old.status === 'marching'),
       );
       return console.log(
         march?.targetRegionId
@@ -932,16 +971,45 @@ async function main() {
         'POST',
       );
       return console.log('Assault resolved. Run reports.');
-    case 'rebellion':
-      await act('/rebellion', 'POST');
-      return console.log('Rebellion declared');
+    case 'defence': {
+      const mode = arg(0, 'on or off');
+      if (mode !== 'on' && mode !== 'off') throw new Error('Use defence on or defence off.');
+      await act('/standing-defence', 'PUT', { enabled: mode === 'on' });
+      return console.log(`Standing defence ${mode}.`);
+    }
+    case 'rebellion': {
+      const armyId = resolveId(
+        arg(0, 'capital army'),
+        k.armies.map((a) => a.id),
+      );
+      const army = k.armies.find(
+        (a) => a.id === armyId && a.status === 'stationed' && a.regionId === k.capitalRegionId,
+      );
+      if (!army) throw new Error('Choose a stationed army in your capital.');
+      const chosen = args[1] ? parseUnitList(args[1]) : army.units;
+      if (!chosen) throw new Error('Use unit:count pairs such as spearman:10,archer:5.');
+      const order = { armyId, units: chosen };
+      const result = await request<{
+        estimate: BattleEstimate;
+        firesAt: number;
+        serverNow: number;
+        occupierName: string;
+      }>(`${base}/rebellion/preview`, 'POST', order);
+      const { estimate } = result;
+      console.log(
+        `Rebellion against ${result.occupierName}: ${units(chosen)} | odds ${estimate.outlook} | occupying troops ${estimate.defenders ? rangeText(estimate.defenders) : 'unknown'}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''} | fight ${eta(result.firesAt, result.serverNow)} Cairo`,
+      );
+      if (preview || !confirm) return console.log('Add --yes to declare rebellion with these troops.');
+      await act('/rebellion', 'POST', order);
+      return console.log('Rebellion declared.');
+    }
     case 'reports':
       if (!k.battles.length) return console.log('No battles yet.');
       for (const b of k.battles) {
         const win = (b.role === 'attacker') === (b.result === 'attacker_won');
         const { attackerBefore, attackerAfter, defenderBefore, defenderAfter } = b.log;
         console.log(
-          `${id(b.id)} ${date(b.foughtAt)} Cairo | ${win ? 'won' : 'lost'} as ${b.role} vs ${b.opponentName ?? 'bandits'} at ${b.regionName}${b.captured ? ' (captured)' : ''} | attack ${unitTotal(attackerBefore)}→${unitTotal(attackerAfter)}, defense ${unitTotal(defenderBefore)}→${unitTotal(defenderAfter)}`,
+          `${id(b.id)} ${date(b.foughtAt)} Cairo | ${win ? 'won' : 'lost'} as ${b.role} vs ${b.opponentName ?? 'bandits'} at ${b.regionName}${b.outcome === 'vassalised' ? ' | capital occupied; the defender becomes a vassal and keeps their lands' : b.outcome === 'liberated' ? ` | capital freed · rebels’ fury +${VASSALAGE.furyBonusPct}% production and training for ${VASSALAGE.furyHours}h` : b.outcome === 'rebellion' ? ' | the occupying garrison held' : b.captured ? ' | region changed hands' : ''} | attack ${unitTotal(attackerBefore)}→${unitTotal(attackerAfter)}, defense ${unitTotal(defenderBefore)}→${unitTotal(defenderAfter)}`,
         );
       }
       return;
@@ -962,6 +1030,7 @@ async function main() {
 }
 
 await main().catch((err: Error) => {
-  console.error(err.message);
+  if (process.argv[3] === 'train') console.log(err.message);
+  else console.error(err.message);
   process.exitCode = 1;
 });

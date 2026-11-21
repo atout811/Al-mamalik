@@ -34,14 +34,17 @@ const rates = (over: Partial<Record<ResourceId, number>> = {}) =>
 const zero = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0, horses: 0 };
 
 describe('army upkeep (round 2 retune)', () => {
-  it('doubles only the food abroad; salaries stay the same', () => {
+  it('adds the campaign surcharge only to food; salaries stay the same', () => {
     const units = { spearman: 10, archer: 4, swordsman: 2 };
     const home = armyUpkeep(units, false, ARMY_ABROAD_UPKEEP_MULTIPLIER);
     const away = armyUpkeep(units, true, ARMY_ABROAD_UPKEEP_MULTIPLIER);
     expect(home).toMatchObject({ food: 16, gold: 2 });
-    expect(away).toMatchObject({ food: 32, gold: 2 });
-    expect(abroadSurcharge(units, ARMY_ABROAD_UPKEEP_MULTIPLIER)).toMatchObject({ food: 16, gold: 0 });
-    expect(abroadReason()).toContain('eat 2x food');
+    expect(away).toMatchObject({ food: expect.closeTo(21.6), gold: 2 });
+    expect(abroadSurcharge(units, ARMY_ABROAD_UPKEEP_MULTIPLIER)).toMatchObject({
+      food: expect.closeTo(5.6),
+      gold: 0,
+    });
+    expect(abroadReason()).toContain('eat 1.35x food');
   });
 
   it('keeps a full army affordable at home without selling anything', () => {
@@ -56,7 +59,7 @@ describe('army upkeep (round 2 retune)', () => {
       { regionId: 'r2', type: 'farm', level: 2 },
     ];
     const populationCap = deriveEconomy(regions, buildings).populationCap;
-    expect(populationCap).toBe(CAPITAL_BASE_POPULATION_CAP + 120);
+    expect(populationCap).toBe(CAPITAL_BASE_POPULATION_CAP + 150);
     // Every free place filled with a typical mix: the biggest army this kingdom can field.
     const places = populationCap - STARTING_POPULATION;
     const army: UnitCounts = {
@@ -85,7 +88,7 @@ describe('army upkeep (round 2 retune)', () => {
         { status: 'marching', regionId: null, targetRegionId: 'x', units: { spearman: 4 } },
       ],
     );
-    expect(bill.food).toBe(6 + 4 * 2);
+    expect(bill.food).toBe(6 + 4 * 1.35);
   });
 });
 

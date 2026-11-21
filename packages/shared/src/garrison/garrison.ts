@@ -112,3 +112,27 @@ export function resolveGarrison(stationed: UnitCounts, orders: GarrisonOrders): 
   }
   return { wall, gate, reserve, rule: orders.rule, params: DEFENCE_RULES[orders.rule].params };
 }
+
+/** Absent commanders can leave standing orders to staff unused wall and gate posts. */
+export function staffCapitalPosts(
+  garrison: DefenceGarrison,
+  pieces: readonly Pick<FortPiece, 'kind'>[],
+): DefenceGarrison {
+  const cap = garrisonCapacity(pieces);
+  const wall = { ...garrison.wall };
+  const gate = { ...garrison.gate };
+  const reserve = { ...garrison.reserve };
+  const archers = Math.min(reserve.archer ?? 0, Math.max(0, cap.wall - unitsTotal(wall)));
+  const spearmen = Math.min(reserve.spearman ?? 0, Math.max(0, cap.gate - unitsTotal(gate)));
+  if (archers) {
+    wall.archer = (wall.archer ?? 0) + archers;
+    reserve.archer = (reserve.archer ?? 0) - archers;
+    if (!reserve.archer) delete reserve.archer;
+  }
+  if (spearmen) {
+    gate.spearman = (gate.spearman ?? 0) + spearmen;
+    reserve.spearman = (reserve.spearman ?? 0) - spearmen;
+    if (!reserve.spearman) delete reserve.spearman;
+  }
+  return { ...garrison, wall, gate, reserve };
+}

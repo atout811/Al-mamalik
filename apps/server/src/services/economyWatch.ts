@@ -8,6 +8,7 @@ import {
   starveArmy,
   unitTotal,
   UPKEEP_WARNING_HOURS,
+  VASSALAGE,
   type ResourceId,
   type ResourceState,
 } from '@mamalik/shared';
@@ -141,12 +142,18 @@ export async function economyWatch(
   );
   if (!armies.length) return;
   let lost = 0;
-  let survivors = 0;
+  let vulnerableSurvivors = 0;
   for (const army of armies) {
     const before = cleanUnits(army.units);
-    const after = starveArmy(before);
-    survivors += unitTotal(after);
-    lost += unitTotal(before) - unitTotal(after);
+    const reserve =
+      k.overlord_kingdom_id && army.region_id === k.capital_region_id
+        ? VASSALAGE.capitalFoodReserveTroops
+        : 0;
+    const after = starveArmy(before, reserve);
+    const losses = unitTotal(before) - unitTotal(after);
+    vulnerableSurvivors += Math.max(0, unitTotal(after) - reserve);
+    if (!losses) continue;
+    lost += losses;
     if (unitTotal(after))
       await tx.query('update armies set units = $2::jsonb where id = $1', [army.id, JSON.stringify(after)]);
     else {
@@ -160,7 +167,7 @@ export async function economyWatch(
     }
   }
   const resources = await refreshEconomy(tx, k, at);
-  if (hoursUntilEmpty(resources.food, at) === 0 && survivors > 0)
+  if (hoursUntilEmpty(resources.food, at) === 0 && vulnerableSurvivors > 0)
     await schedule(tx, k, resource, 'starve', at + MS_PER_HOUR);
   if (lost > 0) await warn(tx, k, resource, `الجيش فقد ${lost} من الجنود بسبب الجوع.`);
 }

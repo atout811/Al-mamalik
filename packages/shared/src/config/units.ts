@@ -52,7 +52,7 @@ export interface UnitDef {
 }
 
 export const COUNTER_DAMAGE_MULTIPLIER = 1.5;
-export const ARMY_ABROAD_UPKEEP_MULTIPLIER = 2;
+export const ARMY_ABROAD_UPKEEP_MULTIPLIER = 1.35;
 /**
  * What the abroad surcharge applies to. GDD: an army outside your land "eats double". Pay (gold) does not
  * double, because a soldier's salary is the same wherever he stands (round 2 retune, docs/decisions.md).

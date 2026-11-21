@@ -51,14 +51,19 @@ export async function activePact(tx: Queryable, first: string, second: string, a
   return pact;
 }
 
-function treatyEvent(tx: Queryable, seasonId: string, treaty: TreatyRow, at: number) {
+function treatyEvent(tx: Queryable, seasonId: string, treaty: TreatyRow, at: number, agreedTerm = false) {
   return schedulePoliticalEvent(
     tx,
     seasonId,
     'treaty_end',
-    { kingdomId: treaty.proposer_id, otherKingdomId: treaty.recipient_id, treatyId: treaty.id },
+    {
+      kingdomId: treaty.proposer_id,
+      otherKingdomId: treaty.recipient_id,
+      treatyId: treaty.id,
+      agreedTerm: String(agreedTerm),
+    },
     at,
-    `treaty_end:${treaty.id}:${at}`,
+    `treaty_end:${treaty.id}:${at}${agreedTerm ? ':term' : ''}`,
   );
 }
 
@@ -121,6 +126,51 @@ export async function treatyWarning(tx: Queryable, payload: Record<string, unkno
   );
 }
 
+async function warnBeforeOfferExpires(
+  tx: Queryable,
+  seasonId: string,
+  treaty: TreatyRow,
+  expiresAt: number,
+  now: number,
+) {
+  const at = expiresAt - DIPLOMACY.offerReminderHours * MS_PER_HOUR;
+  if (at <= now) return;
+  await schedulePoliticalEvent(
+    tx,
+    seasonId,
+    'treaty_offer_reminder',
+    { kingdomId: treaty.recipient_id, treatyId: treaty.id },
+    at,
+    `treaty_offer_reminder:${treaty.id}`,
+  );
+}
+
+export async function treatyOfferReminder(
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  at: number,
+  eventId: string,
+) {
+  const [offer] = await tx.query<{ name: string; player_id: string }>(
+    `select a.name, b.player_id from treaties t join kingdoms a on a.id = t.proposer_id
+     join kingdoms b on b.id = t.recipient_id
+     where t.id = $1 and t.status = 'pending' and t.offered_until > $2 for update of t`,
+    [String(payload['treatyId']), iso(at)],
+  );
+  if (!offer) return;
+  const [pending] = await tx.query(
+    "select 1 from scheduled_events where id = $1 and status = 'pending' for update",
+    [eventId],
+  );
+  if (pending)
+    await politicalNotice(
+      tx,
+      offer.player_id,
+      'عرض عهد هينتهي',
+      `عرض مملكة ${offer.name} هينتهي بعد ${DIPLOMACY.offerReminderHours} ساعات. ردّ من صفحة العهود.`,
+    );
+}
+
 export async function proposeTreaty(db: Db, input: PoliticalInput & z.infer<typeof TreatyProposalCommand>) {
   return politicalCommand(db, input, input.recipientId, async (tx, mine, rival) => {
     if (!rival) throw new ApiError(404, 'not_found');
@@ -132,6 +182,7 @@ export async function proposeTreaty(db: Db, input: PoliticalInput & z.infer<type
     );
     if (!treaty) throw new ApiError(409, 'pact_exists');
     await treatyEvent(tx, mine.season_id, treaty, offeredUntil);
+    await warnBeforeOfferExpires(tx, mine.season_id, treaty, offeredUntil, input.now);
     await politicalNotice(
       tx,
       rival.player_id,
@@ -193,6 +244,7 @@ export async function actOnTreaty(
         );
         if (!offer) throw new ApiError(409, 'pact_exists');
         await treatyEvent(tx, mine.season_id, offer, offeredUntil);
+        await warnBeforeOfferExpires(tx, mine.season_id, offer, offeredUntil, input.now);
         await politicalNotice(
           tx,
           rival.player_id,
@@ -235,11 +287,12 @@ export async function actOnTreaty(
       await changeStock(tx, rival, theirStock, { gold: -fee });
       const agreed = current.renewal_hours ?? hours;
       const endsAt = Math.min(mine.ends_at.getTime(), current.ends_at.getTime() + agreed * MS_PER_HOUR);
+      if (endsAt === current.ends_at.getTime()) throw new ApiError(409, 'pact_renewal_unavailable');
       await tx.query(
         'update treaties set ends_at = $2, renewal_by = null, renewal_hours = null where id = $1',
         [current.id, iso(endsAt)],
       );
-      await treatyEvent(tx, mine.season_id, current, endsAt);
+      await treatyEvent(tx, mine.season_id, current, endsAt, true);
       await warnBeforeEnd(tx, mine.season_id, current, endsAt, input.now);
       const line = `مملكة ${mine.name} ومملكة ${rival.name} جددوا عهد عدم الاعتداء.`;
       await politicsLine(tx, mine.season_id, input.now, line);
@@ -284,7 +337,7 @@ export async function actOnTreaty(
       iso(input.now),
       iso(endsAt),
     ]);
-    await treatyEvent(tx, mine.season_id, current, endsAt);
+    await treatyEvent(tx, mine.season_id, current, endsAt, true);
     await warnBeforeEnd(tx, mine.season_id, current, endsAt, input.now);
     const line = `مملكة ${mine.name} ومملكة ${rival.name} عقدوا عهد عدم اعتداء.`;
     await politicsLine(tx, mine.season_id, input.now, line);
@@ -322,9 +375,46 @@ export async function betrayPact(tx: Queryable, mine: KingdomRow, rivalId: strin
   await politicalNotice(tx, rival.player_id, 'ناقض العهد', line);
 }
 
-export async function treatyEnd(tx: Queryable, payload: Record<string, unknown>, at: number) {
+export async function treatyEnd(
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  at: number,
+  eventId: string,
+) {
   const ids = [String(payload['kingdomId']), String(payload['otherKingdomId'])].sort();
-  for (const id of ids) if (!(await lockKingdom(tx, id))) return;
+  const partners: KingdomRow[] = [];
+  for (const id of ids) {
+    const partner = await lockKingdom(tx, id);
+    if (!partner) return;
+    partners.push(partner);
+  }
+  const [pending] = await tx.query(
+    "select 1 from scheduled_events where id = $1 and status = 'pending' for update",
+    [eventId],
+  );
+  if (!pending) return;
+  {
+    const [kept] = await tx.query(
+      `select 1 from treaties where id = $1 and status = 'active' and notice_by is null
+        and (ends_at = $2 or ($3 and ends_at > $2))`,
+      [String(payload['treatyId']), iso(at), payload['agreedTerm'] === 'true'],
+    );
+    if (kept)
+      for (const partner of partners) {
+        const stock = settledStock(partner, at);
+        const reward = Math.max(
+          0,
+          Math.min(DIPLOMACY.keptPactGoldReward, stock.resources.gold.cap - stock.amounts.gold),
+        );
+        if (reward) await changeStock(tx, partner, stock, { gold: reward });
+        await politicalNotice(
+          tx,
+          partner.player_id,
+          'وفيت بالعهد',
+          `مدة العهد المتفق عليها عدّت بسلام. مكافأتك ${reward} دهب حسب المساحة في المخزن.`,
+        );
+      }
+  }
   const [treaty] = await tx.query<
     TreatyRow & {
       season_id: string;

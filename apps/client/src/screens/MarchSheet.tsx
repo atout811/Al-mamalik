@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   buildAttackPlan,
   DIPLOMACY,
+  SCOUTING,
+  intelAgeHours,
+  MS_PER_HOUR,
   isUnitId,
   previewAttack,
   rangeText,
@@ -19,6 +22,8 @@ import {
   ABROAD_REASON_AR,
   EXPOSED_AR,
   ODDS_AR,
+  ODDS_LABELS_AR,
+  errorMessage,
   formatBill,
   formatDuration,
   formatGameTime,
@@ -45,13 +50,24 @@ function marchInfoBlocks(info: MarchPreview): Block[] {
     tone: owner.kind === 'player' ? 'bad' : 'muted',
     text:
       owner.kind === 'player'
-        ? `صاحب الأرض: مملكة ${owner.name} (لاعب، مش قطاع طرق)`
+        ? `صاحب الأرض: مملكة ${owner.name}`
         : owner.kind === 'own'
           ? 'الوجهة أرضك'
           : owner.kind === 'bandits'
             ? 'صاحب الأرض: قطاع طرق'
             : 'أرض فاضية',
   });
+  if (info.target.occupiedByName)
+    out.push({
+      k: 'text',
+      tone: 'bad',
+      text: `العاصمة تحت حامية ${info.target.occupiedByName}. هزيمة الحامية تحرّر صاحب العاصمة.`,
+    });
+  if (info.target.protectedUntil)
+    out.push({
+      k: 'text',
+      text: `حماية العاصمة لحد ${formatGameTime(info.target.protectedUntil)}.`,
+    });
   if (info.vsLeader)
     out.push({
       k: 'text',
@@ -67,6 +83,12 @@ function marchInfoBlocks(info: MarchPreview): Block[] {
         : ' (الوجهة أرضك، من غير زيادة)'
     }`,
   });
+  if (info.upkeep.foodRunsOutAt !== null)
+    out.push({
+      k: 'text',
+      tone: 'bad',
+      text: `الأكل هيخلص قبل الوصول عند ${formatGameTime(info.upkeep.foodRunsOutAt)}. الجنود ممكن يموتوا من الجوع.`,
+    });
   for (const w of info.upkeep.warnings)
     out.push({
       k: 'text',
@@ -146,8 +168,27 @@ export function MarchSheet({
   );
   const [info, setInfo] = useState<MarchPreview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [scoutError, setScoutError] = useState<string | null>(null);
+  const [scouting, setScouting] = useState(false);
+  const [scoutRevision, setScoutRevision] = useState(0);
+  const borderTarget =
+    !!targetRegion &&
+    map.edges.some(
+      ({ a, b }) =>
+        (a === targetRegion.id &&
+          map.regions.some((r) => r.id === b && r.ownerKingdomId === map.myKingdomId)) ||
+        (b === targetRegion.id &&
+          map.regions.some((r) => r.id === a && r.ownerKingdomId === map.myKingdomId)),
+    );
+  const scoutExpired =
+    info?.estimate.source === 'adjacent' &&
+    info.estimate.seenAt !== undefined &&
+    now - info.estimate.seenAt >= SCOUTING.freshHours * MS_PER_HOUR;
+  useEffect(() => {
+    if (scoutExpired) setScoutRevision((revision) => revision + 1);
+  }, [scoutExpired]);
   const estimate: BattleEstimate | null =
-    info?.estimate ?? (failed ? { source: 'unknown', outlook: 'unknown' } : null);
+    (!scoutExpired ? info?.estimate : null) ?? (failed ? { source: 'unknown', outlook: 'unknown' } : null);
   const breakPactId = info?.breakPactId;
   const hasRoute = !!route;
   // Garrison left in one of your own regions on the road (the server accepts several; the sheet offers one).
@@ -195,7 +236,7 @@ export function MarchSheet({
       active = false;
       clearTimeout(timer);
     };
-  }, [kingdomId, source, target, chosen, plan, hasRoute, drops]);
+  }, [kingdomId, source, target, chosen, plan, hasRoute, drops, scoutRevision]);
   const bandits = !targetRegion?.ownerKingdomId && (targetRegion?.banditTroops ?? 0) > 0;
   const title = `${nameOf(source)} ← ${target ? nameOf(target) : 'اختار الوجهة'}`;
 
@@ -273,6 +314,11 @@ export function MarchSheet({
           tone: 'muted',
           text: `منها ${Math.round(info.truceDelayHours * 10) / 10} ساعة هدنة الليل: الجيوش بتقف من 1 لـ 9 الصبح. عشان كده نفس الرحلة بتطول لو عدّت على الليل.`,
         });
+      if (info?.capitalWarningDelayHours)
+        blocks.push({
+          k: 'text',
+          text: `منها ${Math.round(info.capitalWarningDelayHours * 10) / 10} ساعة إضافية عشان إنذار العاصمة.`,
+        });
       if (info) blocks.push(...marchInfoBlocks(info));
       blocks.push(
         { k: 'text', text: 'على الطريق:', tone: 'muted', size: 15 },
@@ -285,19 +331,13 @@ export function MarchSheet({
       );
     }
     if (route && estimate?.outlook !== 'friendly') {
-      const outlook = {
-        unknown: 'الدفاع مجهول',
-        unfavorable: 'فرص الفوز ضعيفة',
-        uncertain: 'النتيجة مش مضمونة',
-        favorable: 'فرص الفوز كويسة',
-      };
       blocks.push({
         k: 'text',
         tone: estimate?.outlook === 'unfavorable' ? 'bad' : 'ink',
         text: estimate
-          ? `تقدير المعركة · ${outlook[estimate.outlook]}${
+          ? `تقدير المعركة · ${ODDS_LABELS_AR[estimate.outlook]}${
               ODDS_AR[estimate.outlook] ? ` (${ODDS_AR[estimate.outlook]})` : ''
-            }${estimate.defenders ? ` · دفاع ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` · خسائر محتملة ${rangeText(estimate.attackerLosses)}` : ''}${estimate.seenAt ? ` · آخر رصد ${formatGameTime(estimate.seenAt)}` : ''}`
+            }${estimate.defenders ? ` · دفاع ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` · خسائر محتملة ${rangeText(estimate.attackerLosses)}` : ''}${estimate.seenAt !== undefined ? ` · آخر رصد من ${intelAgeHours(estimate.seenAt, now)} ساعة (${formatGameTime(estimate.seenAt)})` : estimate.source === 'unknown' ? ' · مفيش رصد سابق' : ''}`
           : 'بنجمع تقدير المعركة…',
       });
     }
@@ -310,7 +350,27 @@ export function MarchSheet({
       });
     if (enemyCapital && scout !== undefined)
       blocks.push(...plannerBlocks(scout, chosen, planner, setPlanner));
-    if (enemyCapital && scout) {
+    if (enemy && borderTarget && targetRegion && kingdomId && !DEMO) {
+      blocks.push({
+        k: 'button',
+        label: `ابعت كشّاف · ${SCOUTING.borderScoutGold} دهب`,
+        disabled: scouting,
+        onTap: () => {
+          setScouting(true);
+          setScoutError(null);
+          void api
+            .sendScout(kingdomId, targetRegion.id)
+            .then(() => {
+              setScoutRevision((revision) => revision + 1);
+              void state.refresh();
+            })
+            .catch((err: unknown) => setScoutError(errorMessage(err)))
+            .finally(() => setScouting(false));
+        },
+      });
+      if (scoutError) blocks.push({ k: 'text', text: scoutError, tone: 'bad' });
+    }
+    if (DEMO && enemyCapital && scout) {
       blocks.push(
         {
           k: 'button',
@@ -322,7 +382,7 @@ export function MarchSheet({
         { k: 'text', size: 13, tone: 'muted', text: 'تقدير بس: الفخاخ مش باينة، وممكن فيه جنود ما شفناهم.' },
       );
     }
-    if (enemy)
+    if (enemy && !info?.target.occupiedByName)
       blocks.push({
         k: 'text',
         tone: 'bad',
@@ -374,7 +434,8 @@ export function MarchSheet({
         tone: 'bad',
         text: `لو بعتّ الجيش هتنقض العهد. علامة ناقض العهد هتظهر للكل، ورضا شعبك هيقل، ورسوم عهودك هتزيد لمدة ${DIPLOMACY.betrayalHours} ساعة.`,
       });
-    const goesNegative = !!info?.upkeep.warnings.some((w) => w.newlyNegative);
+    const goesNegative =
+      !!info && (info.upkeep.foodRunsOutAt !== null || info.upkeep.warnings.some((w) => w.newlyNegative));
     blocks.push({
       k: 'button',
       label: breakPactId ? 'انقض العهد وابعت الجيش' : goesNegative ? 'ابعت برضه' : 'يلا',

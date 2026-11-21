@@ -35,8 +35,8 @@ const basic = {
 
 describe('feedback', () => {
   it('explains production, army capacity and the new time until full', () => {
-    expect(buildResult({ type: 'farm', level: 3, region: farm, at: 0 })).toContain('+135.2/س (كان 104)');
-    expect(buildResult({ type: 'houses', level: 2, at: 0 })).toContain('40 جندي');
+    expect(buildResult({ type: 'farm', level: 3, region: farm, at: 0 })).toContain('+169/س (كان 130)');
+    expect(buildResult({ type: 'houses', level: 2, at: 0 })).toContain('50 جندي');
     const after = { ...starting, wood: { amount: 800, cap: 1500, ratePerHour: 50, updatedAt: 0 } };
     expect(buildResult({ type: 'storehouse', level: 1, before: starting, after, at: 0 })).toContain('14 س');
     expect(trainingResult('spearman', 10)).toContain('10');
@@ -48,7 +48,7 @@ describe('feedback', () => {
     const home = { units: { spearman: 10 }, status: 'stationed', regionId: capital.id };
     const homeUpkeep = kingdomUpkeep(regions, [home]);
     const upkeep = kingdomUpkeep(regions, [home, { ...home, status: 'marching' }]);
-    expect(upkeep.food).toBe(homeUpkeep.food * 3);
+    expect(upkeep.food).toBe(homeUpkeep.food * 2.35);
     const buildings = [
       ...basic.buildings,
       { regionId: farm.id, type: 'farm', level: 1 },
@@ -57,7 +57,7 @@ describe('feedback', () => {
     const economy = deriveEconomy(regions, buildings, upkeep);
     const resources = {
       ...starting,
-      food: { ...starting.food, ratePerHour: economy.rates.food - 80 + 5 - 2 },
+      food: { ...starting.food, ratePerHour: economy.rates.food - 100 + 5 - 2 },
       gold: { ...starting.gold, ratePerHour: economy.rates.gold },
     };
     const breakdown = resourceBreakdown({
@@ -71,8 +71,8 @@ describe('feedback', () => {
     });
     expect(breakdown.food).toEqual([
       { kind: 'capital', rate: 30 },
-      { kind: 'building', building: 'farm', regionId: farm.id, rate: 80 },
-      { kind: 'siege', rate: -80 },
+      { kind: 'building', building: 'farm', regionId: farm.id, rate: 100 },
+      { kind: 'siege', rate: -100 },
       { kind: 'upkeep', rate: -upkeep.food },
       { kind: 'tributeOut', rate: -2 },
       { kind: 'tributeIn', rate: 5 },

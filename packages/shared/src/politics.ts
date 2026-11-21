@@ -56,7 +56,9 @@ export function merchantQuote(
   buy: (typeof MERCHANT_OUTPUTS)[number],
   lots: number,
 ): { give: Cargo; receive: Cargo; fee: number } {
-  const gross = lots * MERCHANT.grossPerLot[buy];
+  const gross = Math.floor(
+    (lots * MERCHANT.unitsPerLot * MERCHANT.tradeValueUnits[buy]) / MERCHANT.tradeValueUnits[sell],
+  );
   const fee = Math.ceil((gross * MERCHANT.feePct) / 100);
   return {
     give: { resource: sell, amount: lots * MERCHANT.unitsPerLot },

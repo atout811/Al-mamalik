@@ -32,6 +32,7 @@ export interface LiveMarch {
 }
 
 export interface LiveLayer {
+  bountyRegions?: Set<string>;
   marches: LiveMarch[];
   /** Troops standing in each of my regions (all stationed armies). */
   garrison: Map<string, number>;
@@ -48,6 +49,15 @@ export interface LiveLayer {
 export function buildLive(kingdom: KingdomView | null, map: MapView, now: number): LiveLayer {
   const live: LiveLayer = {
     marches: [],
+    bountyRegions: new Set(
+      map.regions
+        .filter((r) =>
+          map.scores.some(
+            (score) => score.leader && score.kingdomId === (r.occupiedById ?? r.ownerKingdomId),
+          ),
+        )
+        .map((r) => r.id),
+    ),
     garrison: new Map(),
     sieged: new Set(),
     battles: new Map(),

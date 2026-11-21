@@ -1,5 +1,6 @@
 import {
   BUILDINGS,
+  CAPITAL_SIEGE,
   DIPLOMACY,
   currentAmount,
   economyRisks,
@@ -66,6 +67,26 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
         },
       ],
     });
+
+  blocks.push({
+    k: 'card',
+    title: 'أوامر الدفاع وقت الغياب',
+    children: [
+      {
+        k: 'text',
+        text: `بعد ${CAPITAL_SIEGE.defenceModeAfterHours} ساعة غياب، الرماة بيمسكوا أماكن السور الفاضية والرماحين بيمسكوا البوابة. توزيعك المحفوظ بيفضل شغّال.`,
+      },
+      {
+        k: 'button',
+        label: kingdom.standingDefence ? 'وقّف التوزيع التلقائي' : 'فعّل التوزيع التلقائي',
+        disabled: busy,
+        onTap: () => void run(() => api.standingDefence(kingdomId, !kingdom.standingDefence), false),
+      },
+      ...(kingdom.protectedUntil && kingdom.protectedUntil > now
+        ? [{ k: 'text', text: `العاصمة محمية لحد ${formatGameTime(kingdom.protectedUntil)}.` } as Block]
+        : []),
+    ],
+  });
 
   const builders: Block[] = [];
   if (kingdom.queue.length === 0)

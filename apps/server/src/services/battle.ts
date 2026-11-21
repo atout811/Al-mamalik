@@ -1,5 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import {
   neutralGarrisonAt,
+  CAPITAL_SIEGE,
+  MS_PER_HOUR,
+  staffCapitalPosts,
+  FORTS,
   DEFAULT_REGION_FIELD_ORDERS,
   findRoute,
   marchArrival,
@@ -18,16 +23,17 @@ import {
   type TerrainId,
   type UnitCounts,
   type UtcMillis,
+  VASSALAGE,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
-import { addUnits, refreshEconomy } from './army.ts';
+import { refreshEconomy, stationArmy } from './army.ts';
 import { lockKingdom } from './build.ts';
 import { loadGarrison } from './garrison.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
 import { endSiege } from './siege.ts';
-import { beginVassalage } from './vassal.ts';
+import { beginVassalage, freeVassal } from './vassal.ts';
 import { fieldEntrySide, fortRegions } from './regionField.ts';
 import { citadelFell, isLeader, strengthOf } from './lateGame.ts';
 
@@ -54,8 +60,16 @@ export async function retreat(
   from: string,
   to: string | null,
   at: UtcMillis,
+  armyId?: string,
 ): Promise<void> {
-  if (!to || to === from || unitTotal(units) === 0) return;
+  if (!to || unitTotal(units) === 0) {
+    if (armyId) await tx.query('delete from armies where id = $1', [armyId]);
+    return;
+  }
+  if (to === from) {
+    if (armyId) await stationArmy(tx, kingdom, armyId, from, units);
+    return;
+  }
   const regions = (await fortRegions(tx, kingdom.season_id)).filter(
     (r) => r.id === from || !hostileFort(r, kingdom.id),
   );
@@ -73,34 +87,39 @@ export async function retreat(
     from,
     to,
   );
-  if (!route) return;
+  if (!route) {
+    if (armyId) await tx.query('delete from armies where id = $1', [armyId]);
+    return;
+  }
   const arrivesAt = marchArrival(at, route.hours, units);
-  const [army] = await tx.query<{ id: string }>(
-    `insert into armies (season_id, kingdom_id, status, units, origin_region_id, target_region_id, path, departs_at, arrives_at)
-     values ($1, $2, 'marching', $3::jsonb, $4, $5, $6::jsonb, $7, $8) returning id`,
-    [
-      kingdom.season_id,
-      kingdom.id,
-      JSON.stringify(units),
-      from,
-      to,
-      JSON.stringify(route.path),
-      iso(at),
-      iso(arrivesAt),
-    ],
-  );
-  if (!army) return;
+  const routeValues = [JSON.stringify(units), from, to, JSON.stringify(route.path), iso(at), iso(arrivesAt)];
+  if (armyId) {
+    await tx.query(
+      `update armies set status = 'marching', units = $2::jsonb, region_id = null, origin_region_id = $3,
+       target_region_id = $4, path = $5::jsonb, departs_at = $6, arrives_at = $7, mode = 'assault',
+       is_returning = true, return_start_fraction = 0 where id = $1`,
+      [armyId, ...routeValues],
+    );
+  } else {
+    const [army] = await tx.query<{ id: string }>(
+      `insert into armies (season_id, kingdom_id, status, units, origin_region_id, target_region_id, path, departs_at, arrives_at, is_returning)
+        values ($1, $2, 'marching', $3::jsonb, $4, $5, $6::jsonb, $7, $8, true) returning id`,
+      [kingdom.season_id, kingdom.id, ...routeValues],
+    );
+    if (!army) throw new Error('returning army insert returned nothing');
+    armyId = army.id;
+  }
   const [event] = await tx.query<{ id: string }>(
     `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
      values ($1, 'army_arrive', $2::jsonb, $3, $4) returning id`,
     [
       kingdom.season_id,
-      JSON.stringify({ kingdomId: kingdom.id, armyId: army.id }),
+      JSON.stringify({ kingdomId: kingdom.id, armyId, returning: true }),
       iso(arrivesAt),
-      `army_arrive:${army.id}`,
+      `army_return:${armyId}:${randomUUID()}`,
     ],
   );
-  await tx.query('update armies set scheduled_event_id = $2 where id = $1', [army.id, event?.id]);
+  await tx.query('update armies set scheduled_event_id = $2 where id = $1', [armyId, event?.id]);
 }
 
 export const unitsText = (u: UnitCounts): string => {
@@ -118,6 +137,7 @@ export async function loadDefence(
   neutralGarrison: Record<string, number>,
   defender: KingdomRow | undefined,
   orders: RegionFieldOrders | null,
+  at?: UtcMillis,
 ): Promise<{ layout: readonly SimPiece[]; garrison: DefenceGarrison; field?: SiegeDefenceRules['field'] }> {
   if (!defender) {
     const units = cleanUnits(neutralGarrison);
@@ -133,7 +153,19 @@ export async function loadDefence(
       'select kind, col, row, hp from fortifications where kingdom_id = $1 order by row, col',
       [defender.id],
     );
-    return { layout: pieces, garrison: await loadGarrison(tx, defender.id) };
+    const garrison = await loadGarrison(tx, defender.id);
+    const lastActive = defender.last_active_at?.getTime() ?? defender.starts_at.getTime();
+    const absent = at !== undefined && at - lastActive >= CAPITAL_SIEGE.defenceModeAfterHours * MS_PER_HOUR;
+    return {
+      layout: pieces,
+      garrison:
+        absent && defender.standing_defence
+          ? staffCapitalPosts(
+              garrison,
+              pieces.filter((p) => (p.hp ?? FORTS[p.kind].hp) > 0),
+            )
+          : garrison,
+    };
   }
   const [fort] = await tx.query<{ level: number }>(
     `select level from buildings where region_id = $1 and kingdom_id = $2 and type = 'fort'`,
@@ -152,19 +184,25 @@ export async function storeBattle(
     defenderId: string | null;
     result: 'attacker_won' | 'defender_won';
     captured: boolean;
+    outcome?: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
     seed: string;
     log: SiegeLog;
     at: UtcMillis;
-    /** The attacker beat the #1 kingdom (counts 1.5x). Worked out from the live ranking when not given. */
+    /** The winner beat a #1 kingdom. Worked out from the live ranking when not given. */
     vsLeader?: boolean;
   },
 ): Promise<void> {
   const vsLeader =
     row.vsLeader ??
-    (row.result === 'attacker_won' && (await isLeader(tx, row.seasonId, row.defenderId, row.at)));
+    (await isLeader(
+      tx,
+      row.seasonId,
+      row.result === 'attacker_won' ? row.defenderId : row.defenderId ? row.attackerId : null,
+      row.at,
+    ));
   await tx.query(
-    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at, vs_leader)
-     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)`,
+    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at, vs_leader, outcome)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)`,
     [
       row.seasonId,
       row.regionId,
@@ -176,6 +214,7 @@ export async function storeBattle(
       JSON.stringify(row.log),
       iso(row.at),
       vsLeader,
+      row.outcome ?? null,
     ],
   );
 }
@@ -195,6 +234,7 @@ export async function takeRegion(
     await beginVassalage(tx, attacker, defender, at);
     return 'vassalised';
   }
+  await tx.query('delete from border_scouts where region_id = $1', [regionId]);
   await tx.query(
     'update regions set owner_kingdom_id = $2, neutral_garrison = $3::jsonb, field_orders = $4::jsonb where id = $1',
     [regionId, attacker.id, '{}', JSON.stringify(DEFAULT_REGION_FIELD_ORDERS)],
@@ -222,7 +262,7 @@ export async function takeRegion(
   ]);
   if (taken?.terrain === 'great_citadel')
     await citadelFell(tx, attacker.season_id, attacker.name, defender?.name ?? null, at);
-  await warnExposure(tx, attacker, regionId, true);
+  await warnExposure(tx, attacker, regionId);
   return 'captured';
 }
 
@@ -255,39 +295,43 @@ export async function resolveBattle(
   if (!region) return;
   const defenderId = region.owner_kingdom_id;
   if (defenderId === attacker.id) {
-    await tx.query('delete from armies where id = $1', [army.id]);
-    await addUnits(tx, attacker.season_id, attacker.id, regionId, cleanUnits(army.units));
+    await stationArmy(tx, attacker, army.id, regionId, cleanUnits(army.units));
     await refreshEconomy(tx, attacker, at);
     return;
   }
-  const defender =
+  const holder =
     warnedDefender?.id === defenderId
       ? warnedDefender
       : defenderId
         ? await lockKingdom(tx, defenderId)
         : undefined;
-  if (defenderId && defenderId === attacker.overlord_kingdom_id) {
-    await tx.query('delete from armies where id = $1', [army.id]);
-    await retreat(tx, attacker, cleanUnits(army.units), regionId, army.origin_region_id, at);
+  if (
+    (defenderId && defenderId === attacker.overlord_kingdom_id) ||
+    (holder?.overlord_kingdom_id === attacker.id && holder.capital_region_id !== regionId)
+  ) {
+    await retreat(tx, attacker, cleanUnits(army.units), regionId, army.origin_region_id, at, army.id);
     await refreshEconomy(tx, attacker, at);
     return;
   }
 
-  // A vassal's capital cannot be attacked, and a freshly fallen one is protected: the army turns back.
-  if (defender && defender.capital_region_id === regionId) {
-    const until = defender.protected_until?.getTime() ?? 0;
-    if (defender.overlord_kingdom_id || until > at) {
-      await tx.query('delete from armies where id = $1', [army.id]);
-      await retreat(tx, attacker, cleanUnits(army.units), regionId, army.origin_region_id, at);
+  const isCapital = holder?.capital_region_id === regionId;
+  const occupier =
+    isCapital && holder.overlord_kingdom_id ? await lockKingdom(tx, holder.overlord_kingdom_id) : undefined;
+  if (isCapital) {
+    const until = holder.protected_until?.getTime() ?? 0;
+    if (occupier?.id === attacker.id || until > at) {
+      await retreat(tx, attacker, cleanUnits(army.units), regionId, army.origin_region_id, at, army.id);
+      await refreshEconomy(tx, attacker, at);
       await enqueuePush(tx, attacker.player_id, {
         title: 'رجع الجيش',
-        body: `عاصمة ${defender.name} محمية دلوقتي، فرجع جيشك من غير قتال`,
+        body: `عاصمة ${holder.name} محمية دلوقتي، فرجع جيشك من غير قتال`,
         url: '/',
       });
       return;
     }
   }
 
+  const defender = occupier ?? holder;
   const [lastBanditFight] = defenderId
     ? []
     : await tx.query<{ at: Date | null }>(
@@ -307,11 +351,20 @@ export async function resolveBattle(
     ),
     defender,
     region.field_orders,
+    at,
   );
   // Ranking before this fight changes anything: beating the #1 kingdom earns the 1.5x bounty.
-  const vsLeader = await isLeader(tx, attacker.season_id, defenderId, at);
+  const attackerIsLeader = await isLeader(tx, attacker.season_id, attacker.id, at);
+  const defenderIsLeader = await isLeader(tx, attacker.season_id, defender?.id ?? null, at);
   const attackerStrength = await strengthOf(tx, attacker.id);
-  const defenderStrength = await strengthOf(tx, defenderId);
+  const fortified =
+    defender?.capital_region_id === regionId &&
+    def.layout.some(
+      (p) => ['wall', 'gate', 'tower'].includes(FORTS[p.kind].limitGroup) && (p.hp ?? FORTS[p.kind].hp) > 0,
+    );
+  const defenderStrength = Math.round(
+    (await strengthOf(tx, defender?.id ?? null)) * (fortified ? CAPITAL_SIEGE.fortifiedDefenceMultiplier : 1),
+  );
   const plan = def.field
     ? {
         ...army.plan,
@@ -320,7 +373,7 @@ export async function resolveBattle(
           (await fieldEntrySide(tx, army.previousRegionId ?? army.origin_region_id, regionId)),
       }
     : (army.plan ?? {});
-  const seed = `battle:${army.id}`;
+  const seed = `battle:${army.id}:${at}`;
   const { result, log } = simulateBattleV2(
     cleanUnits(army.units),
     plan,
@@ -335,13 +388,16 @@ export async function resolveBattle(
     seed,
   );
   const won = result === 'attacker_won';
-  const isCapital = !!defender && defender.capital_region_id === regionId;
-
-  await tx.query('delete from armies where id = $1', [army.id]);
 
   // Defender side: survivors stay, or the stationed army / bandit garrison is gone.
   if (defender) {
-    if (won || unitTotal(log.defenderAfter) === 0)
+    const [standing] = await tx.query<{ id: string }>(
+      "select id from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'",
+      [defender.id, regionId],
+    );
+    if (standing && (log.ending === 'defender_retreat' || (won && occupier))) {
+      await retreat(tx, defender, log.defenderAfter, regionId, defender.capital_region_id, at, standing.id);
+    } else if (won || unitTotal(log.defenderAfter) === 0)
       await tx.query(`delete from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`, [
         defender.id,
         regionId,
@@ -351,8 +407,6 @@ export async function resolveBattle(
         `update armies set units = $3::jsonb where kingdom_id = $1 and region_id = $2 and status = 'stationed'`,
         [defender.id, regionId, JSON.stringify(log.defenderAfter)],
       );
-    if (log.ending === 'defender_retreat')
-      await retreat(tx, defender, log.defenderAfter, regionId, defender.capital_region_id, at);
   } else {
     await tx.query('update regions set neutral_garrison = $2::jsonb where id = $1', [
       regionId,
@@ -360,12 +414,16 @@ export async function resolveBattle(
     ]);
   }
 
-  let fate: 'captured' | 'vassalised' | null = null;
-  if (won) {
-    await addUnits(tx, attacker.season_id, attacker.id, regionId, log.attackerAfter);
+  let fate: 'captured' | 'vassalised' | 'liberated' | null = null;
+  if (won && occupier && holder) {
+    await freeVassal(tx, holder, occupier, at);
+    fate = 'liberated';
+    await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
+  } else if (won) {
+    await stationArmy(tx, attacker, army.id, regionId, log.attackerAfter);
     fate = await takeRegion(tx, attacker, defender, regionId, at);
   } else {
-    await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at);
+    await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
   }
 
   // A siege on this region ends when it falls, or when its own besieger stormed it.
@@ -384,18 +442,24 @@ export async function resolveBattle(
     attackerId: attacker.id,
     defenderId: defender?.id ?? null,
     result,
-    captured: won,
+    captured: won && !occupier,
+    outcome: fate,
     seed,
     log,
     at,
-    vsLeader: won && vsLeader,
+    vsLeader: won ? defenderIsLeader : attackerIsLeader,
   });
 
   await refreshEconomy(tx, attacker, at);
   if (defender) await refreshEconomy(tx, defender, at);
 
   const lost = (before: UnitCounts, after: UnitCounts) => unitTotal(before) - unitTotal(after);
-  const what = fate === 'vassalised' ? `سقطت عاصمة ${defender?.name ?? ''}` : `احتلّ جيشك ${army.target_name}`;
+  const what =
+    fate === 'liberated'
+      ? `حرر جيشك عاصمة ${holder?.name ?? ''}`
+      : fate === 'vassalised'
+        ? `سقطت عاصمة ${holder?.name ?? ''}`
+        : `احتلّ جيشك ${army.target_name}`;
   await enqueuePush(tx, attacker.player_id, {
     title: won ? 'نصر!' : 'هزيمة',
     body: won
@@ -403,12 +467,12 @@ export async function resolveBattle(
       : `خسر جيشك المعركة في ${army.target_name}${unitTotal(log.attackerAfter) > 0 ? ' وانسحب الباقي' : ' وانمسح'}`,
     url: '/',
   });
-  if (defender) {
+  if (defender && fate !== 'liberated') {
     await enqueuePush(tx, defender.player_id, {
       title: won ? (isCapital ? 'سقطت عاصمتك' : 'خسارة إقليم') : 'صدّيت الهجوم',
       body: won
         ? isCapital
-          ? `سقطت عاصمتك أمام ${attacker.name}، وبقيت تابع ليه (20% من إنتاجك). تقدر تعلن الثورة`
+          ? `سقطت عاصمتك أمام ${attacker.name}، وبقيت تابع ليه (${VASSALAGE.tributePct}% من إنتاجك). أقاليمك لسه معاك. اختار جيش في العاصمة واعمل معاينة للثورة`
           : `سقط ${army.target_name} أمام ${attacker.name}`
         : `${army.target_name} صمدت أمام هجوم ${attacker.name} (خسرت ${lost(log.defenderBefore, log.defenderAfter)})`,
       url: '/',

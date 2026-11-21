@@ -1,7 +1,11 @@
+import { RESOURCE_IDS } from './resources.ts';
+
 /** First-pass diplomacy and merchant balance for playtest round 1. */
 export const DIPLOMACY = {
   pactHours: { min: 12, max: 168, default: 48 },
   offerHours: 24,
+  offerReminderHours: 6,
+  keptPactGoldReward: 5,
   noticeHours: 12,
   /** Both sides get a push this many game hours before an active pact ends. */
   endWarningHours: 6,
@@ -15,12 +19,12 @@ export const DIPLOMACY = {
   maxQuantity: 10_000,
 } as const;
 
-export const MERCHANT_INPUTS = ['food', 'wood', 'stone'] as const;
-export const MERCHANT_OUTPUTS = ['gold', 'iron'] as const;
+export const MERCHANT_INPUTS = RESOURCE_IDS;
+export const MERCHANT_OUTPUTS = RESOURCE_IDS;
 
 export const MERCHANT = {
   unitsPerLot: 100,
-  grossPerLot: { gold: 25, iron: 15 },
+  tradeValueUnits: { food: 100, wood: 100, stone: 100, gold: 25, iron: 15, horses: 10 },
   feePct: 20,
   maxLots: 100,
 } as const;

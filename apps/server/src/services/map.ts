@@ -28,6 +28,9 @@ export interface MapRegion {
   oathbreakerUntil: number | null;
   /** True for a kingdom's capital region. */
   isCapital: boolean;
+  occupiedById: string | null;
+  occupiedByName: string | null;
+  protectedUntil: number | null;
   hasIron: boolean;
   /** Midpoint of the public bandit range. Zero for a cleared or owned region. */
   banditTroops: number;
@@ -76,6 +79,9 @@ export async function getSeasonMap(
     owner_name: string | null;
     oathbreaker_until: Date | null;
     is_capital: boolean;
+    occupied_by_id: string | null;
+    occupied_by_name: string | null;
+    protected_until: Date | null;
     has_iron: boolean;
     fort_level: number;
     neutral_garrison: Record<string, number>;
@@ -83,9 +89,11 @@ export async function getSeasonMap(
   }>(
     `select r.id, r.name, r.terrain, r.map_x, r.map_y, r.owner_kingdom_id, k.name as owner_name, k.oathbreaker_until,
             coalesce(k.capital_region_id = r.id, false) as is_capital,
+            o.id as occupied_by_id, o.name as occupied_by_name, k.protected_until,
             r.has_iron, r.neutral_garrison, coalesce(b.level, 0) as fort_level,
             coalesce((select max(fought_at) from battles where region_id = r.id and defender_kingdom_id is null), s.starts_at) as bandits_since
      from regions r join seasons s on s.id = r.season_id left join kingdoms k on k.id = r.owner_kingdom_id
+     left join kingdoms o on o.id = k.overlord_kingdom_id and k.capital_region_id = r.id
      left join buildings b on b.region_id = r.id and b.kingdom_id = r.owner_kingdom_id and b.type = 'fort'
      where r.season_id = $1 order by r.name`,
     [seasonId],
@@ -138,6 +146,7 @@ export async function getSeasonMap(
     season: { startsAt, endsAt },
     myKingdomId: mine.id,
     regions: regions.map((r) => {
+      const protection = r.is_capital ? r.protected_until?.getTime() : undefined;
       const count = r.owner_kingdom_id ? 0 : garrisonOf(r);
       const banditRange = troopRange(count, SCOUTING.banditRangeStep);
       const banditTroops = Math.round((banditRange.min + banditRange.max) / 2);
@@ -152,6 +161,9 @@ export async function getSeasonMap(
         oathbreakerUntil:
           r.oathbreaker_until && r.oathbreaker_until.getTime() > now ? r.oathbreaker_until.getTime() : null,
         isCapital: r.is_capital,
+        occupiedById: r.occupied_by_id,
+        occupiedByName: r.occupied_by_name,
+        protectedUntil: protection !== undefined && protection > now ? protection : null,
         hasIron: r.has_iron,
         fortLevel: r.fort_level,
         banditTroops,

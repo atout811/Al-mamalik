@@ -214,7 +214,7 @@ describe('battles', () => {
       expect.stringContaining('احتليت'),
       expect.stringContaining('التدريب خلص'),
       expect.stringContaining('ثكنة'),
-      expect.stringContaining('أكل +40/س'),
+      expect.stringContaining('أكل +50/س'),
     ]);
     expect(done.results).toMatchObject([
       { kind: 'battle', regionId: target, won: true, tookRegion: true },

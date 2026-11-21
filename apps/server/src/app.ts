@@ -36,13 +36,14 @@ import { cancelBuild, startBuild } from './services/build.ts';
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { setGarrison } from './services/garrison.ts';
 import { assaultSiege } from './services/siege.ts';
-import { declareRebellion } from './services/vassal.ts';
+import { RebellionCommand, StandingDefenceCommand } from '@mamalik/shared';
+import { declareRebellion, previewRebellion } from './services/vassal.ts';
 import { processDueEvents } from './services/events.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { claimQuest } from './services/guidance.ts';
 import { getSeasonMap } from './services/map.ts';
-import { previewMarch, scoutRegion } from './services/scout.ts';
+import { previewMarch, scoutRegion, sendBorderScout } from './services/scout.ts';
 import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
@@ -190,6 +191,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { map, serverNow: now() };
   });
 
+  app.post('/kingdoms/:kingdomId/scout/:regionId', async (req) => {
+    const user = await requireUser(req);
+    return sendBorderScout(deps.db, {
+      userId: user.id,
+      kingdomId: param(req, 'kingdomId'),
+      regionId: param(req, 'regionId'),
+      now: now(),
+    });
+  });
+
   app.get('/kingdoms/:kingdomId/scout/:regionId', async (req) => {
     const user = await requireUser(req);
     const serverNow = now();
@@ -243,9 +254,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     // Finish anything due first, so the answer is never stale even if the worker is behind.
-    await processDueEvents(deps.db, now(), { kingdomId });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
-    return { kingdom, serverNow: now() };
+    const serverNow = now();
+    await processDueEvents(deps.db, serverNow, { kingdomId });
+    await deps.db.query(
+      'update kingdoms set last_active_at = $3 where id = $1 and player_id = $2 and (last_active_at is null or last_active_at < $3)',
+      [kingdomId, user.id, new Date(serverNow).toISOString()],
+    );
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId), serverNow };
   });
 
   const politicalInput = async (req: FastifyRequest) => ({
@@ -403,6 +418,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       units: body.units,
       plan: body.plan,
       drops: body.drops,
+      mode: body.mode,
       now: now(),
     });
   });
@@ -470,10 +486,37 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { kingdom, serverNow: now() };
   });
 
+  app.post('/kingdoms/:kingdomId/rebellion/preview', async (req) => {
+    const user = await requireUser(req);
+    return previewRebellion(deps.db, {
+      ...RebellionCommand.parse(req.body),
+      userId: user.id,
+      kingdomId: param(req, 'kingdomId'),
+      now: now(),
+    });
+  });
+
+  app.put('/kingdoms/:kingdomId/standing-defence', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const { enabled } = StandingDefenceCommand.parse(req.body);
+    const [updated] = await deps.db.query(
+      'update kingdoms set standing_defence = $3 where id = $1 and player_id = $2 returning id',
+      [kingdomId, user.id, enabled],
+    );
+    if (!updated) throw new ApiError(404, 'not_found');
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId), serverNow: now() };
+  });
+
   app.post('/kingdoms/:kingdomId/rebellion', async (req) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
-    await declareRebellion(deps.db, { userId: user.id, kingdomId, now: now() });
+    await declareRebellion(deps.db, {
+      ...RebellionCommand.parse(req.body),
+      userId: user.id,
+      kingdomId,
+      now: now(),
+    });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return { kingdom, serverNow: now() };
   });

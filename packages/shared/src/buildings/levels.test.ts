@@ -37,7 +37,7 @@ describe('production', () => {
   it('farms make food on plains and double on riverbanks', () => {
     const plains = productionPerHour('farm', 1, { terrain: 'plains', hasIron: false });
     const river = productionPerHour('farm', 1, { terrain: 'river', hasIron: false });
-    expect(plains).toEqual({ resource: 'food', ratePerHour: 40 });
+    expect(plains).toEqual({ resource: 'food', ratePerHour: 50 });
     expect(river?.ratePerHour).toBe(2 * (plains?.ratePerHour ?? 0));
   });
 

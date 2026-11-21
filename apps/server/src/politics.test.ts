@@ -231,6 +231,68 @@ describe('politics API', () => {
       stone: (before[0]?.stone ?? 0) - 100,
       iron: (before[0]?.iron ?? 0) + 12,
     });
-    expect((await post(0, '/market', { sell: 'gold', buy: 'iron', lots: 1 })).statusCode).toBe(400);
+    expect((await post(0, '/market', { sell: 'gold', buy: 'gold', lots: 1 })).statusCode).toBe(400);
+  });
+});
+
+describe('round 3 merchant and pacts', () => {
+  it('buys food in reverse, and reports destination room separately from spendable stock', async () => {
+    const quote = (await post(0, '/market', { sell: 'gold', buy: 'food', lots: 1 })).json();
+    expect(quote).toMatchObject({
+      give: { resource: 'gold', amount: 100 },
+      receive: { resource: 'food', amount: 320 },
+    });
+    const [paid] = await db.query<{ food_amount: number; gold_amount: number }>(
+      'select food_amount, gold_amount from kingdoms where id = $1',
+      [kingdoms[0]],
+    );
+    expect(paid).toEqual({ food_amount: 920, gold_amount: 200 });
+    const full = (await post(0, '/market', { sell: 'gold', buy: 'food', lots: 1 })).json();
+    expect(full.details).toMatchObject({
+      code: 'market_storage_full',
+      storage: { resource: 'food', room: 80, incoming: 320 },
+    });
+    expect(full.details.have).toBeUndefined();
+    expect(
+      await db.query('select food_amount, gold_amount from kingdoms where id = $1', [kingdoms[0]]),
+    ).toEqual([paid]);
+  });
+
+  it('reminds only the receiver about a still-pending offer and skips an answered one', async () => {
+    const answered = (await propose(0, 2)).json().id;
+    await post(2, '/treaties/' + answered, { action: 'reject' });
+    await propose(0, 1);
+    const reminders = () =>
+      db.query<{ player_id: string }>("select player_id from push_outbox where title = 'عرض عهد هينتهي'");
+    clock = start + (DIPLOMACY.offerHours - DIPLOMACY.offerReminderHours) * MS_PER_HOUR - 1;
+    await processDueEvents(db, clock);
+    expect(await reminders()).toEqual([]);
+    await processDueEvents(db, ++clock);
+    expect(await reminders()).toEqual([{ player_id: users[1] }]);
+    await processDueEvents(db, clock);
+    expect(await reminders()).toHaveLength(1);
+  });
+
+  it('pays both sides once for completing the original term even after early mutual renewal', async () => {
+    const { id } = (await propose()).json();
+    const route = '/treaties/' + id;
+    const firstEnd = (await post(1, route, { action: 'accept' })).json().endsAt;
+    expect((await post(0, route, { action: 'renew' })).statusCode).toBe(200);
+    expect((await post(1, route, { action: 'renew' })).statusCode).toBe(200);
+    await db.query(
+      'update kingdoms set gold_amount = 100, gold_rate_per_hour = 0 where id = any($1::uuid[])',
+      [kingdoms.slice(0, 2)],
+    );
+    clock = firstEnd;
+    await processDueEvents(db, clock);
+    await processDueEvents(db, clock);
+    for (const n of [0, 1]) {
+      expect((await stock(n))[0]?.gold).toBe(100 + DIPLOMACY.keptPactGoldReward);
+      expect((await politics(n)).treaties.find((p) => p.id === id)?.status).toBe('active');
+    }
+    await post(0, route, { action: 'break' });
+    clock += 48 * MS_PER_HOUR;
+    await processDueEvents(db, clock);
+    expect((await stock(0))[0]?.gold).toBe(100 + DIPLOMACY.keptPactGoldReward);
   });
 });

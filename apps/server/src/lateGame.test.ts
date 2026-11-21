@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { CATCH_UP, MS_PER_HOUR, buildSeconds } from '@mamalik/shared';
+import {
+  CATCH_UP,
+  MS_PER_HOUR,
+  buildSeconds,
+  nextJournalAt,
+  regionDefence,
+  simulateBattleV2,
+} from '@mamalik/shared';
+import { storeBattle } from './services/battle.ts';
 import { buildApp } from './app.ts';
 import { processDueEvents } from './services/events.ts';
 import type { MapView } from './services/map.ts';
@@ -200,6 +208,39 @@ describe('catch-up and leader bounty', () => {
       )[0]?.cost_paid;
     expect(await paid(0)).toEqual({ wood: 200, food: 300 });
     expect(await paid(2)).toEqual({ wood: 170, food: 255 });
+  });
+
+  it('also pays the leader bounty to defenders and publishes the target in the journal', async () => {
+    await standings();
+    const [region] = await regionsOf(1);
+    const def = regionDefence({ terrain: 'plains', fortLevel: 0, stationed: { spearman: 25 } });
+    const { log } = simulateBattleV2(
+      { spearman: 1 },
+      {},
+      def.layout,
+      def.garrison,
+      { terrain: 'plains' },
+      'leader-lost',
+    );
+    await storeBattle(db, {
+      seasonId,
+      regionId: region?.id ?? '',
+      attackerId: kingdoms[0] ?? '',
+      defenderId: kingdoms[1] ?? '',
+      result: 'defender_won',
+      captured: false,
+      seed: 'leader-lost',
+      log,
+      at: start + 1,
+    });
+    clock = nextJournalAt(start);
+    await processDueEvents(db, clock);
+    const { journals } = (
+      await app.inject({ url: '/seasons/' + seasonId + '/journals', headers: headers(1) })
+    ).json();
+    expect(journals[0].groupText).toContain('مكافأة المتصدر');
+    const row = (await map()).scores.find((s) => s.kingdomId === kingdoms[1]);
+    expect(row?.breakdown.battles).toBe(8);
   });
 
   it('counts a win against the leader 1.5 times', async () => {

@@ -869,3 +869,47 @@ the x1.5 bounty, and anything to spend iron and stone on. Every number below is 
    so they stay locked), the expansion gold cost from the 7th region (a gold brake would hurt the bottom
    players this pass is for), and the 12 h plunder shield and protected-storage plunder (there is still no
    plunder).
+
+## Playtest round 3 fixes — 2026-11-21
+
+- **Recon proposal.** The GDD gives spies a reconnaissance mission. The first version costs 5 gold
+  and immediately checks a rival region bordering your land. It reports only a 10-wide headcount
+  bucket and is fresh for 6 game hours. A battle sighting is history from the instant combat began.
+  Without fresh reconnaissance the range runs from zero to the publicly possible military population.
+  The server withholds odds and casualty estimates in that case. A scout can count troops at a capital,
+  but fort layout, orders and hidden traps can still make its odds unknowable.
+- **Capital defence proposal.** A hostile capital march gives 15 elapsed game hours of notice.
+  Someone who checks every 12 hours gets at least 3 hours to respond, including when there is a
+  night truce. New owners or occupying garrisons get a fresh warning if the target changes. Working
+  walls, gates or towers multiply capital defenders' damage by 2.5. Troop mix, fort layout, siege
+  equipment and tactics still affect the result. After 48 hours without a kingdom check-in, the optional
+  standing order staffs free wall places with reserve archers and gate places with reserve spearmen.
+  Saved assignments and the selected defence rule still apply. The previous 24-hour protection on a
+  capital fall also covers siege arrivals. Liberation guarantees at least another 12 hours of protection.
+- **Vassal recovery proposal.** The occupier cannot take the vassal's other holdings. A third kingdom can
+  fight the occupation garrison after protection expires and free the owner. Rebellion uses explicitly
+  selected troops stationed at the occupied capital. The preview samples the same open-ground fight
+  as live resolution against the garrison at the time of the preview. The protection against starvation
+  covers at most 20 troops stationed in the occupied capital. They still cost food and lose protection
+  if they leave. A scheduled rebellion uses the committed count and keeps newly trained troops in reserve.
+  Tribute and rebels' fury are calculated on civilian production before army upkeep.
+- **Food proposal.** Plains farms produce 50 food/h at L1 and river farms produce 100, with the same
+  upgrade curve. Each house level adds 50 population places. The food bill on campaign is 1.35×
+  instead of the GDD's first-pass 2×. The march warning projects depletion at the post-dispatch rate
+  through the full ETA, including truce.
+- **Merchant proposal.** Use 100-unit lots for any two different resources, with a 20% deduction from
+  the quoted payout. The relative values preserve the original gold and iron quotes for food, wood and
+  stone. 100 gold buys 320 food. Storage refusals show destination space and expected delivery
+  separately from a shortfall in the resource the player is selling.
+- **Army ID proposal.** Keep the same ID through whole-army moves and returns. A split leaves the
+  original ID with the troops that stay and gives a new ID to the column. A merge uses the receiving
+  garrison's ID.
+- **Scoring proposal.** Keep the GDD's 60 points per vassal and the existing Citadel rate for the next
+  test. If the same lead recurs, try at most 120 points from vassals and at most 24 Citadel points per
+  Cairo day. This would retain the full standard daily Citadel award and soften the endgame multiplier.
+  Bounties are marked in the map and journal and apply to either side winning against the leader.
+- **Pact proposal.** The receiver gets a reminder 6 game hours before an unanswered offer expires.
+  Each side earns up to 5 gold, limited by storage, when an agreed term ends without notice or betrayal.
+  If players renew early, the original term still pays at its original end. Auto-renew is a proposal
+  only: both sides opt in when signing, pay the usual fee each term, and either can opt out with the
+  existing 12-hour notice.
