@@ -53,6 +53,9 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected zoomed(): void {}
   protected animate(_time: number): void {}
   protected motionChanged(): void {}
+  protected acceptsPointer(_x: number, _y: number): boolean {
+    return true;
+  }
 
   protected sparks(x: number, y: number, depth: number, color: number, shake = false): void {
     if (this.reduced) return;
@@ -122,11 +125,12 @@ export abstract class AtlasScene extends Phaser.Scene {
       'pointerdown',
       (e) => {
         if (e.button !== 0 || this.pointers.size >= 2) return;
+        const p = local(e);
+        if (!this.acceptsPointer(p.x, p.y)) return;
         this.target = null;
         this.vx = this.vy = 0;
         this.lastMove = e.timeStamp;
         this.dragged = this.pointers.size > 0;
-        const p = local(e);
         this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y });
         this.clearHold();
         if (this.pointers.size === 1) {
@@ -218,11 +222,12 @@ export abstract class AtlasScene extends Phaser.Scene {
     host.addEventListener(
       'wheel',
       (e) => {
+        const p = local(e);
+        if (!this.acceptsPointer(p.x, p.y)) return;
         e.preventDefault();
         if (this.fixedViewport) return;
         this.target = null;
         this.vx = this.vy = 0;
-        const p = local(e);
         this.anchorZoom(this.zoom * (e.deltaY > 0 ? 0.87 : 1.15), p.x, p.y);
       },
       { ...options, passive: false },

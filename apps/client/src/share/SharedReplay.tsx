@@ -25,10 +25,18 @@ export function SharedReplay({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let current = true;
     api
       .shared(token)
-      .then((r) => setBattle(r.battle))
-      .catch((e: unknown) => setError(errorMessage(e)));
+      .then((r) => {
+        if (current) setBattle(r.battle);
+      })
+      .catch((e: unknown) => {
+        if (current) setError(errorMessage(e));
+      });
+    return () => {
+      current = false;
+    };
   }, [token]);
 
   const frame = (children: ReactNode) => (
@@ -66,7 +74,15 @@ export function SharedReplay({ token }: { token: string }) {
 
   const title = `معركة ${battle.regionName}: ${battle.attackerName} ضد ${battle.defenderName ?? 'قطاع الطرق'}`;
   if (isSiegeLog(battle.log))
-    return <ReplayPlayer log={battle.log} placed={[]} title={title} onClose={home} />;
+    return (
+      <ReplayPlayer
+        log={battle.log}
+        title={title}
+        neutralDefender={battle.defenderName === null}
+        publicPage
+        onClose={home}
+      />
+    );
 
   // M1 logs have no space to replay: show the text report instead.
   const log = battle.log as BattleLog;

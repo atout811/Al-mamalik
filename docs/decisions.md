@@ -715,3 +715,19 @@ by terrain and slowest unit; only milestone-1 units.
 - Live battle results and replay hits use small Phaser particle bursts and camera shake. Reduced-motion mode
   shows the result and its location immediately with a static marker. The client renders these effects with
   the existing gameplay timers, simulated outcomes and API permissions.
+
+## M4 step 8 — Replay in Tiny Swords
+
+- The battle scene uses the capital's 64 px grass tiles, streets, stone faces, palisades, gates, towers,
+  moat and rubble. The battlefield extends to the approach cells recorded in the log. Outpost battles
+  show the recorded field posts. Capital reports without a building snapshot show a basic keep.
+- Each visible squad uses a faction sprite and the recorded head count. Siege crews use Tiny Swords
+  hammer pawns. The pack has no death sheets, so a lost squad falls and fades at its recorded cell.
+  Archer and tower shots use the pack's arrow sprites, and breaches swap the wall for rubble under pack dust.
+- The Phaser clock samples walk, attack and effect frames from the replay tick. Pausing freezes that
+  clock. Scrubbing rebuilds the same state and poses from `replay/state.ts` without playing hit sounds.
+  Reduced motion shows static poses and effect markers. The replay retains Step 7 audio and live hit effects.
+- The Phaser HUD owns the timeline, speed, heat map and zoom. The report uses the existing panel kit
+  for defender lessons, attacker hints, and the practice rematch comparison and repair actions.
+  Public v2 links run the same scene with the names in the public report. First-generation links show their
+  existing text report.

@@ -1,0 +1,277 @@
+import Phaser from 'phaser';
+import { FORTS, type Phase } from '@mamalik/shared';
+import {
+  COLORS,
+  kitIconButton,
+  kitText,
+  Patch,
+  prepareKit,
+  setKitText,
+  type TextOpts,
+} from '../ui/kit/index.ts';
+import { play } from '../ui/sound.ts';
+import { ICON, iconKey } from '../ui/tsAssets.ts';
+import { timelineMarks, type Mark, type ReplayState } from './state.ts';
+import type { ReplayLog } from './presentation.ts';
+
+export const TICKS_PER_SECOND = 2;
+const FOOTER = 132;
+const PHASE_AR: Record<Phase, string> = {
+  approach: 'الاقتراب',
+  siege: 'الحصار',
+  assault: 'الاقتحام',
+  inside: 'القتال جوه',
+  result: 'النتيجة',
+};
+const MARK_COLOR: Record<Mark['kind'], number> = {
+  phase: 0xefc463,
+  breach: 0xff8159,
+  lost_attack: 0xc66354,
+  lost_defend: 0x5fccdf,
+  trap: 0xc08ef7,
+  end: 0xf6ecd2,
+};
+
+interface Controls {
+  title: string;
+  publicPage: boolean;
+  onClose: () => void;
+  onToggle: () => void;
+  onSpeed: () => void;
+  onHeat: () => void;
+  onDetails: () => void;
+  onSeek: (tick: number) => void;
+  onZoom: (factor: number) => void;
+}
+
+export class ReplayHud extends Phaser.Scene {
+  private readonly marks: Mark[];
+  private phase?: Phaser.GameObjects.Text;
+  private attacker?: Phaser.GameObjects.Text;
+  private defender?: Phaser.GameObjects.Text;
+  private timeLabel?: Phaser.GameObjects.Text;
+  private markLabel?: Phaser.GameObjects.Text;
+  private thumb?: Phaser.GameObjects.Arc;
+  private fill?: Phaser.GameObjects.Rectangle;
+  private playButton?: Phaser.GameObjects.Text;
+  private speedButton?: Phaser.GameObjects.Text;
+  private heatButton?: Phaser.GameObjects.Text;
+  private lastState?: ReplayState | undefined;
+  private lastHeat?: boolean | undefined;
+  private scrubbing = false;
+  private w = 0;
+  private h = 0;
+  private header = 102;
+  private left = 28;
+  private right = 28;
+
+  constructor(
+    private readonly log: ReplayLog,
+    private readonly scaleFactor: number,
+    private readonly controls: Controls,
+  ) {
+    super('replay-hud');
+    this.marks = timelineMarks(log, {
+      phase: (p) => `مرحلة ${PHASE_AR[p]}`,
+      breach: (kind) => `${FORTS[kind].nameAr} وقع`,
+      lost: 'فرقة اتبادت',
+      trap: 'فخ أباد فرقة',
+      end: 'النهاية',
+    });
+  }
+
+  create() {
+    this.cameras.main.setZoom(this.scaleFactor).setOrigin(0, 0);
+    prepareKit(this);
+    this.layout();
+    this.scale.on('resize', this.layout, this);
+    this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (this.scrubbing && p.isDown) this.seek(p.x / this.scaleFactor);
+    });
+    this.input.on('pointerup', () => (this.scrubbing = false));
+    this.input.on('pointerupoutside', () => (this.scrubbing = false));
+    this.input.keyboard?.on('keydown-SPACE', (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      e.preventDefault();
+      this.controls.onToggle();
+    });
+    this.input.keyboard?.on('keydown-ESC', () => this.controls.onClose());
+  }
+
+  blocksPointer(x: number, y: number) {
+    return y < this.header || y > this.h - FOOTER || (x > this.w - 68 && y < this.header + 155);
+  }
+
+  setFrame(state: ReplayState, tick: number, playing: boolean, fast: boolean, heat: boolean) {
+    const { endTick } = this.log;
+    const fill = Math.min(1, tick / Math.max(1, endTick));
+    this.thumb?.setX(this.left + (this.right - this.left) * fill);
+    this.fill?.setDisplaySize(Math.max(1, (this.right - this.left) * fill), 4);
+    if (this.timeLabel) {
+      this.timeLabel.setText(
+        `${Math.floor(Math.min(tick, endTick) / TICKS_PER_SECOND)} / ${Math.ceil(endTick / TICKS_PER_SECOND)}`,
+      );
+    }
+    this.playButton?.setText(playing ? 'Ⅱ' : tick >= endTick ? '↺' : '▶');
+    this.speedButton?.setColor(fast ? '#fbd979' : COLORS.cream);
+    this.heatButton?.setColor(heat ? '#fbd979' : COLORS.cream);
+    if (this.lastState === state && this.lastHeat === heat) return;
+    this.lastState = state;
+    this.lastHeat = heat;
+    const marks = this.marks.filter((m) => m.t === state.tick);
+    const mark = marks.find((m) => m.kind === 'breach') ?? marks[0];
+    if (this.markLabel)
+      setKitText(this.markLabel, mark?.label ?? (heat ? 'الأحمر سور · الأزرق برج · البنفسجي فخ' : ''));
+    if (this.phase) {
+      const phase = state.ended
+        ? this.log.outcome === 'attacker_won'
+          ? 'فاز المهاجم'
+          : 'صمد المدافع'
+        : PHASE_AR[state.phase];
+      setKitText(this.phase, phase);
+    }
+    if (!this.attacker || !this.defender) return;
+    let attackers = 0;
+    let defenders = 0;
+    for (const squad of state.squads) {
+      if (squad.lost) continue;
+      if (squad.side === 'attacker') attackers += squad.count;
+      else defenders += squad.count;
+    }
+    setKitText(this.attacker, `مهاجمين ${attackers}`);
+    setKitText(this.defender, `مدافعين ${defenders}`);
+  }
+
+  private layout() {
+    this.children.removeAll(true);
+    this.lastState = undefined;
+    this.w = this.scale.width / this.scaleFactor;
+    this.h = this.scale.height / this.scaleFactor;
+    const w = Math.min(this.w, 620);
+    const inset = (this.w - w) / 2;
+    const mid = this.w / 2;
+    const bottom = this.h - FOOTER;
+    const title = kitText(this, mid - (this.controls.publicPage ? 23 : 14), 0, this.controls.title, {
+      size: 17,
+      font: 'display',
+      bold: true,
+      align: 'center',
+      color: COLORS.cream,
+      width: w - (this.controls.publicPage ? 108 : 88),
+    });
+    const paperHeight = Math.max(63, title.height + 16);
+    const centreY = 6 + paperHeight / 2;
+    this.header = paperHeight + 39;
+    title.setY(centreY - 1);
+    this.add.existing(new Patch(this, 'paper2', inset + 8, 6, w - 16, paperHeight, 0.5)).setDepth(-1);
+    const exitX = inset + w - (this.controls.publicPage ? 41 : 32);
+    if (this.controls.publicPage) this.button(exitX, centreY, 'الممالك', this.controls.onClose, 58);
+    else
+      kitIconButton(this, exitX, centreY, iconKey(ICON.close), this.withTap(this.controls.onClose), {
+        color: 'red',
+      }).setScale(0.7);
+    const outlined: TextOpts = {
+      size: 13,
+      bold: true,
+      align: 'center',
+      color: COLORS.cream,
+      stroke: '#22311b',
+    };
+    const scoreY = this.header - 18;
+    this.attacker = kitText(this, inset + w * 0.21, scoreY, '', { ...outlined, color: '#ffd2be' });
+    this.defender = kitText(this, inset + w * 0.79, scoreY, '', { ...outlined, color: '#c7efff' });
+    this.phase = kitText(this, mid, scoreY, '', { ...outlined, color: '#ffde80' });
+
+    this.button(this.w - 32, this.header + 28, '+', () => this.controls.onZoom(1.4));
+    this.button(this.w - 32, this.header + 76, '−', () => this.controls.onZoom(1 / 1.4));
+    this.button(this.w - 32, this.header + 124, '⤢', () => this.controls.onZoom(0));
+
+    this.add.existing(new Patch(this, 'table', inset + 8, bottom, w - 16, FOOTER - 8, 0.5));
+    const trackY = bottom + 29;
+    this.left = inset + 27;
+    this.right = inset + w - 27;
+    this.add.rectangle(this.left, trackY, this.right - this.left, 5, 0x34261d).setOrigin(0, 0.5);
+    this.fill = this.add.rectangle(this.left, trackY, 1, 4, 0xf6cb68).setOrigin(0, 0.5);
+    for (const mark of this.marks) {
+      const x = this.left + (this.right - this.left) * (mark.t / Math.max(1, this.log.endTick));
+      this.add.rectangle(x, trackY + 8, 3, 6, MARK_COLOR[mark.kind]);
+    }
+    this.thumb = this.add.circle(this.left, trackY, 6, 0xffebac).setStrokeStyle(2, 0x5c391c);
+    this.add
+      .zone(this.left - 10, trackY - 15, this.right - this.left + 20, 35)
+      .setOrigin(0)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', (p: Phaser.Input.Pointer) => {
+        this.scrubbing = true;
+        const x = p.x / this.scaleFactor;
+        const at = this.tickAt(x);
+        const mark = this.marks.reduce<Mark | undefined>(
+          (nearest, m) => (Math.abs(m.t - at) < Math.abs((nearest?.t ?? Infinity) - at) ? m : nearest),
+          undefined,
+        );
+        const nearMark =
+          p.y / this.scaleFactor > trackY + 4 &&
+          mark &&
+          Math.abs(mark.t - at) * (this.right - this.left) < 7 * Math.max(1, this.log.endTick);
+        if (nearMark) this.controls.onSeek(Math.min(this.log.endTick, mark.t + 0.5));
+        else this.seek(x);
+      });
+    this.timeLabel = kitText(this, this.left, bottom + 56, '', { ...outlined, size: 11 });
+    this.markLabel = kitText(this, this.right, bottom + 56, '', {
+      ...outlined,
+      align: 'start',
+      size: 11,
+    }).setOrigin(1, 0.5);
+    const y = bottom + 96;
+    this.playButton = this.button(inset + 44, y, 'Ⅱ', this.controls.onToggle);
+    this.speedButton = this.button(inset + 100, y, '×2', this.controls.onSpeed);
+    this.heatButton = this.button(inset + 171, y, 'الحرارة', this.controls.onHeat, 64);
+    this.button(inset + w - 65, y, 'التقرير', this.controls.onDetails, 88);
+  }
+
+  private withTap(action: () => void) {
+    return () => {
+      play('tap');
+      action();
+    };
+  }
+
+  private button(x: number, y: number, label: string, action: () => void, width = 44) {
+    const up = this.add.existing(new Patch(this, 'btnBlue', x - width / 2, y - 22, width, 44, 0.5));
+    const text = kitText(this, x, y - 2, label, {
+      size: width === 44 ? 20 : 14,
+      bold: true,
+      color: COLORS.cream,
+      align: 'center',
+      stroke: '#1d2733',
+    });
+    let down = false;
+    const reset = () => {
+      down = false;
+      up.setAlpha(1);
+    };
+    this.add
+      .zone(x, y, width, 44)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => {
+        down = true;
+        up.setAlpha(0.8);
+      })
+      .on('pointerout', reset)
+      .on('pointerup', () => {
+        if (!down) return;
+        reset();
+        this.withTap(action)();
+      });
+    return text;
+  }
+
+  private tickAt(x: number) {
+    return Phaser.Math.Clamp((x - this.left) / (this.right - this.left), 0, 1) * this.log.endTick;
+  }
+
+  private seek(x: number) {
+    this.controls.onSeek(this.tickAt(x));
+  }
+}

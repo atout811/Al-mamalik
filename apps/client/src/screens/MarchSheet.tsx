@@ -189,13 +189,7 @@ export function MarchSheet({
     <>
       <PanelCanvas mode="modal" model={{ title, blocks, onClose }} label="ابعت جيش" />
       {preview && (
-        <ReplayPlayer
-          log={preview}
-          placed={[]}
-          role="attacker"
-          title="معاينة (تقدير)"
-          onClose={() => setPreview(null)}
-        />
+        <ReplayPlayer log={preview} role="attacker" title="معاينة (تقدير)" onClose={() => setPreview(null)} />
       )}
     </>
   );

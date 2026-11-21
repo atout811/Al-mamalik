@@ -14,13 +14,17 @@ import {
   registerTsAnimations,
   spriteForUnit,
   T_SHADOW,
-  T_WATER,
-  tilesetTexture,
   unitAnim,
   type Faction,
   type TsUnit,
 } from '../ui/tsAssets.ts';
-import type { FortDraw } from './fortArt.ts';
+import {
+  paintTownFort,
+  paintTownGround,
+  townDepth as depthOf,
+  TOWN_GRASS,
+  type FortDraw,
+} from './townArt.ts';
 import { constructionProgress, plotAt, type CapitalPlot } from './layout.ts';
 import {
   at,
@@ -37,14 +41,13 @@ import {
   PLAZA,
   routeVia,
   soldiersFor,
-  WALL_FRAMES,
   WORLD_PX,
   type Job,
   type Look,
   type Point,
 } from './townLayout.ts';
 
-export type { FortDraw } from './fortArt.ts';
+export type { FortDraw } from './townArt.ts';
 type BuildMoment = Extract<MapMoment, { kind: 'build' }>;
 
 export interface CapitalCell {
@@ -108,7 +111,6 @@ interface Actor {
   still: boolean;
 }
 
-const depthOf = (y: number) => 100 + y;
 const TOP = 9000;
 const SPEED = 62;
 const rnd = (seed: number) => {
@@ -245,8 +247,8 @@ class TownScene extends AtlasScene {
   protected paint() {
     registerTsAnimations(this);
     prepareKit(this);
-    this.cameras.main.setBackgroundColor(0x3f6b32);
-    this.bakeGround();
+    this.cameras.main.setBackgroundColor(TOWN_GRASS);
+    paintTownGround(this, PAD, true);
     this.grid = this.add.graphics().setDepth(3).setVisible(false);
     for (let i = 0; i <= GRID; i++) {
       const [x, y] = at(i, 0);
@@ -259,36 +261,6 @@ class TownScene extends AtlasScene {
     this.scatterDecor();
     this.drawTown();
     this.time.delayedCall(350, () => this.onDrawn?.());
-  }
-
-  /** Grass with a little colour variation, and tan earth for the plaza and the streets. */
-  private bakeGround() {
-    const tiles = GRID + PAD * 2;
-    const dt = this.textures.addDynamicTexture('town-ground', tiles * CELL, tiles * CELL);
-    if (!dt) return;
-    const street = (col: number, row: number) =>
-      row === 12 ||
-      (row >= 12 && col >= 9 && col <= 10) ||
-      (col >= 6 && col <= 13 && row === 13) ||
-      (row === 7 && col >= 2 && col <= 17) ||
-      (col === 3 && row >= 6 && row <= 12) ||
-      (col === 16 && row >= 6 && row <= 13);
-    for (let r = 0; r < tiles; r++) {
-      for (let c = 0; c < tiles; c++) {
-        const col = c - PAD;
-        const row = r - PAD;
-        const inside = col >= 0 && row >= 0 && col < GRID && row < GRID;
-        const tint = rnd(r * 91 + c) > 0.55 ? 0xeaf3d8 : 0xffffff;
-        dt.stamp(tilesetTexture(1), WALL_FRAMES.grass, c * CELL, r * CELL, {
-          originX: 0,
-          originY: 0,
-          tint,
-        });
-        if (inside && street(col, row)) dt.fill(0xd2b27a, 0.82, c * CELL, r * CELL, CELL, CELL);
-      }
-    }
-    dt.render();
-    this.add.image(0, 0, 'town-ground').setOrigin(0).setDepth(0);
   }
 
   /** Trees and bushes in the margin, stones here and there: the clearing the town stands in. */
@@ -615,7 +587,7 @@ class TownScene extends AtlasScene {
     }
     this.retire('build:', building);
 
-    this.drawForts(forts, editing, place, keep, pawns);
+    this.drawForts(forts, editing, keep, pawns);
     this.levels = nextLevels;
     this.reconcileSoldiers();
     this.hideActors(editing);
@@ -776,13 +748,6 @@ class TownScene extends AtlasScene {
   private drawForts(
     forts: readonly FortDraw[],
     editing: boolean,
-    place: (
-      key: string,
-      x: number,
-      y: number,
-      scale: number,
-      o?: { oy?: number; alpha?: number; tint?: number; depth?: number },
-    ) => Phaser.GameObjects.Sprite,
     keep: (o: Phaser.GameObjects.GameObject) => Phaser.GameObjects.GameObject,
     pawns: Set<string>,
   ) {
@@ -801,47 +766,14 @@ class TownScene extends AtlasScene {
       const hurt = fort.hp !== undefined && fort.hp > 0 && fort.hp < 0.5 * 900;
       const alpha = ghost ? 0.62 : pending ? 0.7 : 1;
       const tint = dead ? 0x777777 : hurt ? 0xd8b0a0 : undefined;
-      const o = { alpha, ...(tint !== undefined ? { tint } : {}) };
-      const img = (key: string, frame: number, x: number, y: number, depth: number) => {
-        const s = this.add.image(x, y, key, frame).setOrigin(0, 0).setAlpha(alpha).setDepth(depth);
-        if (tint !== undefined) s.setTint(tint);
-        keep(s);
-        return s;
-      };
-      if (dead) {
-        place('ts:rock:4', cx, base - 14, 0.7, { oy: 0.9, depth: depthOf(base) });
-      } else if (fort.kind === 'moat') {
-        const w = this.add
-          .image(ox, oy, T_WATER)
-          .setOrigin(0, 0)
-          .setAlpha(Math.max(alpha, 0.9))
-          .setDepth(2.2);
-        w.setTint(0xb7e3ee);
-        keep(w);
-      } else if (fort.kind === 'wall_stone') {
-        img(tilesetTexture(1), WALL_FRAMES.stoneFace, ox, oy, depthOf(base));
-      } else if (fort.kind === 'wall_wood') {
-        for (let i = 0; i < 3; i++) {
-          place(
-            `ts:stump:${1 + ((fort.col + fort.row + i) % 4)}`,
-            ox + 10 + i * 22,
-            base - 6 - (i % 2) * 4,
-            0.55,
-            { oy: 0.9, ...o, depth: depthOf(base) },
-          );
-        }
-      } else if (fort.kind === 'gate') {
-        const s = img(tilesetTexture(1), WALL_FRAMES.stoneFace, ox, oy, depthOf(base));
-        s.setTint(0xcaa070);
-        const g = this.add.graphics().setDepth(depthOf(base) + 0.1);
-        g.fillStyle(0x3a2616, 1).fillRoundedRect(ox + 14, oy + 14, 36, 44, 8);
-        g.lineStyle(2, 0xf2c14e, 0.9).strokeRoundedRect(ox + 14, oy + 14, 36, 44, 8);
-        g.setAlpha(alpha);
-        keep(g);
-      } else if (fort.kind === 'tower') {
-        place(T_SHADOW, cx, base + 2, 0.4, { oy: 0.55, alpha: 0.45, depth: depthOf(base) - 1 });
-        place(buildingTexture(this.faction, 'tower'), cx, base, 0.5, { oy: 1, ...o, depth: depthOf(base) });
-      }
+      const parts = paintTownFort(this, ox, oy, {
+        ...fort,
+        faction: this.faction,
+        alpha,
+        broken: dead,
+        ...(tint !== undefined ? { tint } : {}),
+      });
+      parts.forEach(keep);
       if (ghost) edge.lineStyle(3, 0xf2c14e, 0.95).strokeRect(ox + 3, oy + 3, CELL - 6, CELL - 6);
       else if (pending) edge.lineStyle(2, 0xf4ead2, 0.8).strokeRect(ox + 4, oy + 4, CELL - 8, CELL - 8);
       if (

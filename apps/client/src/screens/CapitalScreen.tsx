@@ -42,7 +42,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { defenceText } from './Guidance.tsx';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
-import type { ReplayLog } from '../replay/isoReplay.ts';
+import type { ReplayLog } from '../replay/presentation.ts';
 import {
   defaultDefence,
   PRACTICE_ATTACKS,

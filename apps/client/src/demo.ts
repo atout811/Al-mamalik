@@ -152,6 +152,7 @@ function demoWorld() {
   ) as KingdomView['resources'];
   const capital = regionId(mine[0] ?? 0);
   const outpost = map.regions.find((r) => r.id === regionId(fieldIndex ?? -1));
+  const siegeReplay = sampleBattle().log;
   const fieldDef = fieldBattleDefence('forest', 1, { spearman: 14, archer: 6 }, demoOrders);
   const fieldReplay = simulateBattleV2(
     { spearman: 30 },
@@ -237,10 +238,10 @@ function demoWorld() {
         regionName: 'قلعة الشمال',
         role: 'defender' as const,
         opponentName: 'سلطنة الصعيد',
-        result: 'defender_won' as const,
+        result: siegeReplay.outcome,
         captured: false,
         foughtAt: now - 2 * HOUR,
-        log: sampleBattle().log,
+        log: siegeReplay,
       },
     ],
     population: 46,
@@ -626,18 +627,20 @@ export const demoApi = {
     }),
   shareBattle: () => Promise.resolve({ token: 'demo'.padEnd(32, 'x') }),
   unshareBattle: () => Promise.resolve({}),
-  shared: () =>
-    Promise.resolve({
+  shared: () => {
+    const log = sampleBattle().log;
+    return Promise.resolve({
       battle: {
         regionName: 'قلعة الشمال',
         attackerName: 'سلطنة الصعيد',
         defenderName: 'مملكة النيل',
-        result: 'defender_won' as const,
+        result: log.outcome,
         captured: false,
         foughtAt: Date.now() - 2 * HOUR,
-        log: sampleBattle().log,
+        log,
       },
-    }),
+    });
+  },
   kingdom: reply,
   claimQuest: (_id: string, quest: QuestId) => {
     const { kingdom } = w();

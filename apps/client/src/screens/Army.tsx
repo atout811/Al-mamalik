@@ -221,7 +221,7 @@ export function useArmyBlocks(
         <ReplayPlayer
           key={replaying.id}
           log={replaying.log}
-          placed={[]}
+          neutralDefender={replaying.role === 'attacker' && replaying.opponentName === null}
           role={replaying.role}
           title={replaying.regionName}
           onClose={() => setReplaying(null)}

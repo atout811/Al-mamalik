@@ -8,12 +8,15 @@ export function AtlasCanvas<T extends AtlasScene>({
   sceneRef,
   label,
   pixelArt = false,
+  interactive = false,
 }: {
   makeScene: (host: HTMLDivElement, dpr: number) => T;
   sceneRef: RefObject<T | null>;
   label: string;
   /** Crisp nearest-neighbour rendering for pixel art (the Tiny Swords map). */
   pixelArt?: boolean;
+  /** A companion scene can use Phaser input while the atlas handles its own gestures. */
+  interactive?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const factory = useRef(makeScene);
@@ -38,7 +41,7 @@ export function AtlasCanvas<T extends AtlasScene>({
         banner: false,
         ...(pixelArt ? PIXEL_ART_CONFIG : {}),
         audio: { noAudio: true },
-        input: { keyboard: false, mouse: false, touch: false, gamepad: false },
+        input: { keyboard: interactive, mouse: interactive, touch: interactive, gamepad: false },
         scale: { mode: Phaser.Scale.NONE, width, height },
       });
     };
@@ -51,7 +54,7 @@ export function AtlasCanvas<T extends AtlasScene>({
       sceneRef.current = null;
       game?.destroy(true);
     };
-  }, [sceneRef, pixelArt]);
+  }, [sceneRef, pixelArt, interactive]);
 
   return <div ref={host} className="world-map" dir="ltr" role="img" aria-label={label} />;
 }
