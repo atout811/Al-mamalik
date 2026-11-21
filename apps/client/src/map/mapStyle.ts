@@ -254,9 +254,10 @@ export function scatter(
   count: number,
   seed: string,
   keepOut: number,
+  shrink = 0.78,
 ): Point[] {
   const rng = createRng(seed);
-  const shrunk = inset(cell, centre, 0.78);
+  const shrunk = inset(cell, centre, shrink);
   let reach = 0;
   for (const [x, y] of shrunk) reach = Math.max(reach, Math.hypot(x - centre[0], y - centre[1]));
   const out: Point[] = [];

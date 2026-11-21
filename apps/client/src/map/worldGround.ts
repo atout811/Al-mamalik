@@ -5,6 +5,7 @@
  */
 import { createRng, type TerrainId } from '@mamalik/shared';
 import { factionForKingdom, type Faction } from '../ui/tsAssets.ts';
+import { DECOR } from './mapTheme.ts';
 import { pointInPolygon, scatter, inset, type AtlasMap, type MapGeometry, type Point } from './mapStyle.ts';
 
 /** One ground cell in world units. The pack's 64 px tiles are drawn at 0.5, so a cell is 32 units. */
@@ -198,7 +199,8 @@ export function decorFor(
   roads: readonly Seg[],
 ): Decor[] {
   const rng = createRng(`${regionId}:decor`);
-  const spots = scatter(cell, centre, TERRAIN_COUNT[terrain], `${regionId}:decor`, 34);
+  const count = Math.max(2, Math.round(TERRAIN_COUNT[terrain] * DECOR.density));
+  const spots = scatter(cell, centre, count, `${regionId}:decor`, 34, DECOR.inner);
   const out: Decor[] = [];
   for (const [x, y] of spots) {
     const c = Math.floor(x / CELL);

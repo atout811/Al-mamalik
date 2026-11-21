@@ -9,6 +9,7 @@ Day 6-8: Lost one more attack (48 troops vs 40-44 bandits), then a 50-troop army
 Day 9-12: Sold gold and stone for food after food went negative (army upkeep 94 food/h, almost no farm). Built farm and mine on the captured land. Great Citadel opened on day 9 with about 328 defenders; my 41 troops predicted a loss, so I left it. Took ضفة العقيق on day 12 with 94 troops (won, 67ee26cb). Rank 2/5 at 235 pts. Pacts renewed each cycle, and bot5 and bot2 answered this time. Politics felt weak: I gained land only by fighting bandits, and the schemer role gave me no lever over the leader. Bandit-held land at 80+ defenders needs a lot of troops, so a coalition would have been the only real political move.
 
 Final notes (cut short by the 110 real minute limit, day 12 of 21):
+
 - Final rank #2/5, 235 pts, regions: capital, أحراش الضباب, جبل الذئاب, ضفة العقيق, مرج الأرز, وادي الفرسان (6 regions).
 - Best moments: captured جبل الذئاب with 50 troops after two losses; took ضفة العقيق with 94 troops; pact renewals going through with four rivals.
 - Problems, ranked: 1) bandit odds preview is unreliable (unfavorable on 25 troops, then won with 52 on the same kind of target); 2) pacts give no real leverage (bot2 walked an army toward my new region with a pact active); 3) food upkeep spikes after big marches, with no warning until the income is already negative; 4) the Great Citadel cost of 325+ defenders means only the leader can reach it, and it is unclear how a coalition would coordinate; 5) gifts and trades have no visible reply, so the diplomacy layer is silent.

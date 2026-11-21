@@ -41,6 +41,17 @@ import {
   isShore,
   roadSegments,
 } from './worldGround.ts';
+import {
+  BORDER,
+  DECOR,
+  FOG_TINT,
+  KINGDOM_FILL,
+  LABEL,
+  ROAD,
+  TERRAIN_TINT,
+  tierFor,
+  type ZoomTier,
+} from './mapTheme.ts';
 import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
 import { isRareRegion, type ResourceId } from '@mamalik/shared';
 
@@ -71,9 +82,28 @@ export interface MapOps {
   onDrop: (from: string, to: string) => void;
 }
 
+/** Multiply two 0xRRGGBB tints. */
+function multiplyTint(a: number, b: number) {
+  const ch = (shift: number) => Math.round((((a >> shift) & 255) * ((b >> shift) & 255)) / 255);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
+/** A road segment pulled in from both centres so it never runs through a castle. */
+function trimmed(a: Point, b: Point, gap: number): [Point, Point] {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len <= gap * 2.2) return [a, b];
+  const k = gap / len;
+  return [
+    [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k],
+    [b[0] - (b[0] - a[0]) * k, b[1] - (b[1] - a[1]) * k],
+  ];
+}
+
 interface Label {
   id: string;
   text: Phaser.GameObjects.Text;
+  /** Owner's name under the region name (close zoom, or when selected). */
+  owner: Phaser.GameObjects.Text | null;
   x: number;
   y: number;
   priority: number;
@@ -104,6 +134,12 @@ class MapScene extends AtlasScene {
   private geo: MapGeometry;
   private select!: Phaser.GameObjects.Graphics;
   private labels: Label[] = [];
+  private decor: Phaser.GameObjects.GameObject[] = [];
+  private kingdomLayer: Phaser.GameObjects.Graphics | null = null;
+  private kingdomLabels: { text: Phaser.GameObjects.Text }[] = [];
+  private garrisonText: Phaser.GameObjects.Text[] = [];
+  private litRoads!: Phaser.GameObjects.Graphics;
+  private tier: ZoomTier = 'region';
   private columns: Column[] = [];
   private objects: Phaser.GameObjects.GameObject[] = [];
   private clouds: { sprite: Phaser.GameObjects.Image; x: number; y: number; phase: number }[] = [];
@@ -158,6 +194,7 @@ class MapScene extends AtlasScene {
       .tileSprite(WORLD / 2, WORLD / 2, WORLD * 2, WORLD * 2, T_WATER)
       .setTileScale(S, S)
       .setDepth(0);
+    this.litRoads = this.add.graphics().setDepth(5);
     this.select = this.add.graphics().setDepth(TOP);
     this.dragLayer = this.add.graphics().setDepth(TOP + 100);
     this.dragLabel = textOnMap(this, 0, 0, '', 16)
@@ -318,6 +355,9 @@ class MapScene extends AtlasScene {
     for (const o of this.objects) o.destroy();
     this.objects = [];
     this.labels = [];
+    this.decor = [];
+    this.kingdomLabels = [];
+    this.kingdomLayer = null;
     this.columns = [];
     this.clouds = [];
     this.factions = factionMap(this.atlas);
@@ -331,8 +371,11 @@ class MapScene extends AtlasScene {
     const dt = this.textures.addDynamicTexture('atlas-ground', side, side);
     const fogTint = (x: number, y: number) => {
       const i = this.geo.regionAt(x, y);
-      const kind = i === null ? 'visible' : (this.atlas.regions[i]?.fog.kind ?? 'visible');
-      return kind === 'unseen' ? 0x8f9aa6 : kind === 'last-seen' ? 0xb9c1c9 : 0xffffff;
+      const region = i === null ? undefined : this.atlas.regions[i];
+      const kind = region?.fog.kind ?? 'visible';
+      const terrain = region?.detail?.terrain;
+      const base = terrain ? TERRAIN_TINT[terrain] : 0xffffff;
+      return kind === 'visible' ? base : multiplyTint(base, FOG_TINT[kind]);
     };
     if (dt) {
       for (let r = 0; r < grid.rows; r++) {
@@ -361,34 +404,80 @@ class MapScene extends AtlasScene {
       }
     }
 
-    // --- ownership tint, borders and roads (the only drawn art besides fog and routes)
+    // --- roads (faint, under the borders), then borders and ownership tint
+    const road = this.add.graphics().setDepth(2.5);
+    list.push(road);
+    for (const [a, b] of roads) {
+      const [from, to] = trimmed(a, b, ROAD.gap);
+      road
+        .lineStyle(ROAD.faint.width, ROAD.faint.colour, ROAD.faint.alpha)
+        .lineBetween(from[0], from[1], to[0], to[1]);
+    }
     const borders = this.add.graphics().setDepth(3);
     list.push(borders);
+    const kingdom = this.add
+      .graphics()
+      .setDepth(3.1)
+      .setVisible(this.tier === 'kingdom');
+    this.kingdomLayer = kingdom;
+    list.push(kingdom);
+    const kingdoms = new Map<string, { x: number; y: number; n: number; name: string }>();
     this.atlas.regions.forEach((region, i) => {
       const cell = this.geo.cells[i];
       const centre = this.geo.centres[i];
       if (!cell || cell.length < 3 || !centre) return;
+      const unseen = region.fog.kind === 'unseen';
       const pts = cell.map(([x, y]) => new Phaser.Math.Vector2(x, y));
-      borders.lineStyle(1.5, 0xffffff, region.fog.kind === 'unseen' ? 0 : 0.22).strokePoints(pts, true, true);
+      borders
+        .lineStyle(BORDER.seam.width, BORDER.seam.colour, unseen ? 0 : BORDER.seam.alpha)
+        .strokePoints(pts, true, true);
+      if (unseen) return;
+      const faded = region.fog.kind === 'last-seen' ? 0.55 : 1;
+      const rimOf = (k: number) => inset(cell, centre, k).map(([x, y]) => new Phaser.Math.Vector2(x, y));
       const owner = region.detail?.ownerKingdomId;
-      if (!owner || region.fog.kind === 'unseen') return;
-      const colour = FACTION_HEX[this.factions.get(owner) ?? 'blue'];
-      const rim = inset(cell, centre, 0.965).map(([x, y]) => new Phaser.Math.Vector2(x, y));
-      const faded = region.fog.kind === 'last-seen' ? 0.5 : 1;
-      borders.fillStyle(colour, 0.14 * faded).fillPoints(rim, true, true);
-      borders.lineStyle(7, 0x1e2a30, 0.45 * faded).strokePoints(rim, true, true);
-      borders.lineStyle(4, colour, faded).strokePoints(rim, true, true);
-      if (owner === this.atlas.myKingdomId) {
-        const inner = inset(cell, centre, 0.915).map(([x, y]) => new Phaser.Math.Vector2(x, y));
-        borders.lineStyle(2, p.sun, faded).strokePoints(inner, true, true);
+      if (!owner) {
+        const bandits = (region.detail?.banditTroops ?? 0) > 0;
+        const style = bandits ? BORDER.bandit : BORDER.neutral;
+        if (bandits)
+          borders
+            .fillStyle(BORDER.bandit.fill, BORDER.bandit.fillAlpha * faded)
+            .fillPoints(rimOf(BORDER.rim), true, true);
+        borders
+          .lineStyle(style.width, style.colour, style.alpha * faded)
+          .strokePoints(rimOf(BORDER.rim), true, true);
+        return;
       }
+      const colour = FACTION_HEX[this.factions.get(owner) ?? 'blue'];
+      borders.fillStyle(colour, BORDER.fill * faded).fillPoints(rimOf(BORDER.rim), true, true);
+      for (const band of BORDER.bands)
+        borders.lineStyle(band.width, colour, band.alpha * faded).strokePoints(rimOf(band.inset), true, true);
+      borders
+        .lineStyle(BORDER.width + 3, BORDER.shadow, BORDER.shadowAlpha * faded)
+        .strokePoints(rimOf(BORDER.rim), true, true);
+      borders.lineStyle(BORDER.width, colour, faded).strokePoints(rimOf(BORDER.rim), true, true);
+      if (owner === this.atlas.myKingdomId)
+        borders.lineStyle(2, BORDER.mineHighlight, faded).strokePoints(rimOf(0.915), true, true);
+      kingdom.fillStyle(colour, KINGDOM_FILL.alpha * faded).fillPoints(pts, true, true);
+      const sum = kingdoms.get(owner) ?? { x: 0, y: 0, n: 0, name: region.detail?.ownerName ?? '' };
+      sum.x += centre[0];
+      sum.y += centre[1];
+      sum.n += 1;
+      kingdoms.set(owner, sum);
     });
-    const road = this.add.graphics().setDepth(4);
-    list.push(road);
-    for (const [a, b] of roads) {
-      road.lineStyle(9, 0x6b4a2c, 0.7).lineBetween(a[0], a[1], b[0], b[1]);
-      road.lineStyle(6, 0xcaa56c, 0.95).lineBetween(a[0], a[1], b[0], b[1]);
-      road.lineStyle(1.5, 0xe6c98f, 0.5).lineBetween(a[0], a[1], b[0], b[1]);
+    for (const [owner, sum] of kingdoms) {
+      if (!sum.name) continue;
+      const text = textOnMap(
+        this,
+        sum.x / sum.n,
+        sum.y / sum.n,
+        sum.name,
+        18,
+        FACTION_HEX[this.factions.get(owner) ?? 'blue'],
+      )
+        .setDepth(TOP + 4)
+        .setVisible(this.tier === 'kingdom');
+      this.kingdomLabels.push({ text });
+      list.push(text);
     }
 
     // --- what stands in each region
@@ -414,15 +503,26 @@ class MapScene extends AtlasScene {
       }
       const old = r.fog.kind === 'last-seen';
       const look = { alpha: old ? 0.8 : 1, ...(old ? { tint: 0xc4cbd2 } : {}) };
+      const decorList: Phaser.GameObjects.GameObject[] = [];
       for (const dc of decorFor(r.id, d.terrain, cell, centre, grid, roads)) {
         const frameless = dc.kind === 'rock' || dc.kind === 'goldstone' || dc.kind === 'stump';
-        this.put(list, dc.key, dc.x, dc.y, {
-          scale: dc.kind === 'tree' ? 0.78 : dc.kind === 'goldstone' ? 0.5 : dc.kind === 'rock' ? 1 : 0.7,
+        this.put(decorList, dc.key, dc.x, dc.y, {
+          scale:
+            dc.kind === 'tree'
+              ? DECOR.scale.tree
+              : dc.kind === 'goldstone'
+                ? 0.5
+                : dc.kind === 'rock'
+                  ? 1
+                  : DECOR.scale.bush,
           ...look,
           ...(frameless ? {} : { play: dc.key }),
           oy: dc.kind === 'tree' || dc.kind === 'stump' ? 0.85 : 0.7,
         });
       }
+      for (const o of decorList) (o as Phaser.GameObjects.Sprite).setVisible(this.tier === 'detail');
+      list.push(...decorList);
+      this.decor.push(...decorList);
       const owned = d.ownerKingdomId !== null;
       const faction = owned ? (this.factions.get(d.ownerKingdomId ?? '') ?? 'blue') : 'black';
       const isCitadel = d.terrain === 'great_citadel';
@@ -485,9 +585,18 @@ class MapScene extends AtlasScene {
       const label = textOnMap(this, x, labelY, d.name, 18)
         .setDepth(TOP + 5)
         .setAlpha(old ? 0.8 : 1);
+      const ownerText =
+        d.ownerName && !d.isCapital
+          ? textOnMap(this, x, labelY + 15, d.ownerName, 18, FACTION_HEX[faction])
+              .setDepth(TOP + 5)
+              .setAlpha(old ? 0.8 : 1)
+              .setVisible(false)
+          : null;
+      if (ownerText) list.push(ownerText);
       this.labels.push({
         id: r.id,
         text: label,
+        owner: ownerText,
         x,
         y: labelY,
         priority: isCitadel ? 4 : d.isCapital ? 3 : d.ownerKingdomId ? 2 : 1,
@@ -503,7 +612,7 @@ class MapScene extends AtlasScene {
     // --- marching columns: real soldiers walking the road
     for (const march of this.atlas.marches.slice(0, 12)) {
       const segments: Column['segments'] = [];
-      const path = this.add.graphics().setDepth(4.2);
+      const path = this.add.graphics().setDepth(6);
       list.push(path);
       const faction = this.factions.get(march.ownerKingdomId) ?? 'blue';
       let total = 0;
@@ -559,11 +668,17 @@ class MapScene extends AtlasScene {
 
   private updateLabels() {
     this.lastZoom = this.zoom;
-    const showOrdinary = this.zoom > 0.67 && this.zoom > this.minZoom * 1.23;
+    const tier = tierFor(this.zoom);
+    this.tier = tier;
+    for (const o of this.decor) (o as Phaser.GameObjects.Sprite).setVisible(tier === 'detail');
+    this.kingdomLayer?.setVisible(tier === 'kingdom');
+    for (const { text } of this.kingdomLabels)
+      text.setVisible(tier === 'kingdom').setScale(KINGDOM_FILL.labelSize / (18 * this.zoom));
+    for (const t of this.garrisonText) t.setVisible(tier !== 'kingdom');
     for (const { text, size } of this.liveText) text.setScale(size / (18 * this.zoom));
     for (const label of this.labels) {
       const selected = label.id === this.selected;
-      const size = label.priority >= 3 || selected ? 13.5 : 12.5;
+      const size = label.priority >= 3 || selected ? LABEL.sizes.important : LABEL.sizes.normal;
       label.text.setScale(size / (18 * this.zoom));
       const w = label.text.displayWidth / 2 + 7 / this.zoom;
       const h = label.text.displayHeight / 2;
@@ -572,10 +687,11 @@ class MapScene extends AtlasScene {
       label.top = label.y - h;
       label.bottom = label.y + h;
       label.text.setVisible(selected);
+      label.owner?.setScale(LABEL.sizes.owner / (18 * this.zoom)).setVisible(selected || tier === 'detail');
     }
     for (let i = 0; i < this.labels.length; i++) {
       const a = this.labels[i];
-      if (!a || a.id === this.selected || (a.priority < 3 && !showOrdinary)) continue;
+      if (!a || a.id === this.selected || tier === 'kingdom') continue;
       let overlaps = false;
       for (let j = 0; j < this.labels.length; j++) {
         const b = this.labels[j];
@@ -615,8 +731,9 @@ class MapScene extends AtlasScene {
     };
 
     // Supply lines: green while a region is joined to the capital through my land, red when cut.
-    const lines = this.add.graphics().setDepth(4.5);
+    const lines = this.add.graphics().setDepth(2.6);
     list.push(lines);
+    this.garrisonText = [];
     for (const { a, b } of this.atlas.edges) {
       const ia = this.regionIndex(a);
       const ib = this.regionIndex(b);
@@ -627,8 +744,9 @@ class MapScene extends AtlasScene {
       if (!ra || !rb || !ca || !cb) continue;
       if (ra.ownerKingdomId !== mine || rb.ownerKingdomId !== mine) continue;
       const ok = live.supplied.has(a) && live.supplied.has(b);
-      lines.lineStyle(7, 0x1e2a30, 0.5).lineBetween(ca[0], ca[1], cb[0], cb[1]);
-      lines.lineStyle(3.4, ok ? GREEN : p.rust, 1).lineBetween(ca[0], ca[1], cb[0], cb[1]);
+      const style = ok ? ROAD.supplyOk : ROAD.supplyCut;
+      const [from, to] = trimmed(ca, cb, ROAD.gap);
+      lines.lineStyle(style.width, style.colour, style.alpha).lineBetween(from[0], from[1], to[0], to[1]);
     }
 
     this.atlas.regions.forEach((region, i) => {
@@ -648,7 +766,11 @@ class MapScene extends AtlasScene {
             play: unitAnim(faction, 'warrior', 'idle'),
           });
         }
-        text(x, y + 56, `⚔ ${troops}`, 13, TOP + 6, troops > 0 ? p.cream : p.sun);
+        this.garrisonText.push(
+          text(x, y + 56, `⚔ ${troops}`, 13, TOP + 6, troops > 0 ? p.cream : p.sun).setVisible(
+            this.tier !== 'kingdom',
+          ),
+        );
       }
       const defender = d.ownerKingdomId ? (this.factions.get(d.ownerKingdomId) ?? 'blue') : 'black';
       if (live.sieged.has(region.id) || region.conflict === 'siege') {
@@ -783,8 +905,30 @@ class MapScene extends AtlasScene {
     }
   }
 
+  /** Roads light up only between the selected region and its visible neighbours. */
+  private lightRoads() {
+    if (!this.selected) return;
+    const from = this.geo.centres[this.regionIndex(this.selected)];
+    if (!from) return;
+    for (const { a, b } of this.atlas.edges) {
+      if (a !== this.selected && b !== this.selected) continue;
+      const other = a === this.selected ? b : a;
+      const to = this.geo.centres[this.regionIndex(other)];
+      if (!to || this.atlas.regions[this.regionIndex(other)]?.fog.kind !== 'visible') continue;
+      const [s, e] = trimmed(from, to, ROAD.gap);
+      this.litRoads
+        .lineStyle(ROAD.lit.width + 3, ROAD.lit.shadow, ROAD.lit.shadowAlpha)
+        .lineBetween(s[0], s[1], e[0], e[1]);
+      this.litRoads
+        .lineStyle(ROAD.lit.width, ROAD.lit.colour, ROAD.lit.alpha)
+        .lineBetween(s[0], s[1], e[0], e[1]);
+    }
+  }
+
   private drawSelection() {
     this.select.clear();
+    this.litRoads.clear();
+    this.lightRoads();
     const i = this.atlas.regions.findIndex((region) => region.id === this.selected);
     const poly = this.geo.cells[i];
     const centre = this.geo.centres[i];
