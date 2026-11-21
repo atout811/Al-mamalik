@@ -12,6 +12,7 @@ import { UNITS } from '../config/units.ts';
 import { isUnitId } from '../army/training.ts';
 import { currentAmount } from '../resources/currentAmount.ts';
 import type { EconomyRegion } from './economy.ts';
+import { sitesRates, type SiteStaffing } from '../sites/sites.ts';
 import type { KingdomResources } from './startingKingdom.ts';
 
 export type Completion = {
@@ -89,7 +90,10 @@ export const marchResult = (count: number, destination: string): string =>
   `${count} جندي اتحركوا ناحية ${destination}`;
 
 export type ResourceSource =
-  | { kind: 'capital' | 'upkeep' | 'people' | 'siege' | 'tributeOut' | 'tributeIn' | 'other'; rate: number }
+  | {
+      kind: 'capital' | 'sites' | 'upkeep' | 'people' | 'siege' | 'tributeOut' | 'tributeIn' | 'other';
+      rate: number;
+    }
   | { kind: 'building'; regionId: string; building: string; rate: number };
 export type ResourceBreakdown = Readonly<Record<ResourceId, readonly ResourceSource[]>>;
 
@@ -104,6 +108,8 @@ export function resourceBreakdown(input: {
   tributeIn?: Partial<ResourceAmounts>;
   /** Capital deposits: placed production buildings there make rate × placement factor. */
   site?: { readonly capitalRegionId: string; readonly seed: string };
+  /** Staffed world sites (M5 step 5). */
+  worldSites?: { readonly staffing: readonly SiteStaffing[]; readonly at: number };
   /** What the people pay in taxes (gold) and eat (food) per hour; the food is also part of `upkeep`. */
   folk?: { readonly gold: number; readonly food: number };
 }): ResourceBreakdown {
@@ -141,6 +147,14 @@ export function resourceBreakdown(input: {
     const tax =
       isBuildingId(b.type) && regionById.has(b.regionId) ? BUILDINGS[b.type].effects?.goldPerLevel : 0;
     if (tax) out.gold.push({ kind: 'building', building: b.type, regionId: b.regionId, rate: tax * b.level });
+  }
+  if (input.worldSites) {
+    const owned = input.regions.map((r) => ({ ...r, isCapital: r.id === input.site?.capitalRegionId }));
+    for (const [resource, rate] of Object.entries(
+      sitesRates(owned, input.worldSites.staffing, input.worldSites.at),
+    )) {
+      out[resource as ResourceId].push({ kind: 'sites', rate });
+    }
   }
   if (blockedFood) out.food.push({ kind: 'siege', rate: -blockedFood });
   for (const { id } of RESOURCES) {

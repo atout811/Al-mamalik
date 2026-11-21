@@ -24,9 +24,11 @@ import {
   type UnitCounts,
   type UtcMillis,
   VASSALAGE,
+  RESOURCES,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { refreshEconomy, stationArmy } from './army.ts';
+import { applyRaid, clearStaffing } from './sites.ts';
 import { lockKingdom } from './build.ts';
 import { loadGarrison } from './garrison.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
@@ -50,6 +52,8 @@ export interface ArrivingArmy {
   readonly entrySide?: ApproachSide | null;
   /** The attacker's drawn plan (empty = lazy attack). */
   readonly plan?: AttackPlanV2;
+  /** Raid this site on a win instead of taking the region (M5 step 5). */
+  readonly raidSite?: string;
 }
 
 /** Sends survivors of a lost battle back to where they came from. Without a route they disband. */
@@ -235,6 +239,7 @@ export async function takeRegion(
     return 'vassalised';
   }
   await tx.query('delete from border_scouts where region_id = $1', [regionId]);
+  await clearStaffing(tx, regionId);
   await tx.query(
     'update regions set owner_kingdom_id = $2, neutral_garrison = $3::jsonb, field_orders = $4::jsonb where id = $1',
     [regionId, attacker.id, '{}', JSON.stringify(DEFAULT_REGION_FIELD_ORDERS)],
@@ -415,7 +420,13 @@ export async function resolveBattle(
   }
 
   let fate: 'captured' | 'vassalised' | 'liberated' | null = null;
-  if (won && occupier && holder) {
+  let raided: Awaited<ReturnType<typeof applyRaid>> = null;
+  const isRaid = !!army.raidSite && won && !!holder && !isCapital && !occupier;
+  if (isRaid && holder && army.raidSite) {
+    // A raid: the normal fight against the garrison is won, but the region stays with its owner.
+    raided = await applyRaid(tx, attacker, holder, regionId, army.raidSite, at);
+    await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
+  } else if (won && occupier && holder) {
     await freeVassal(tx, holder, occupier, at);
     fate = 'liberated';
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
@@ -442,7 +453,7 @@ export async function resolveBattle(
     attackerId: attacker.id,
     defenderId: defender?.id ?? null,
     result,
-    captured: won && !occupier,
+    captured: won && !occupier && !isRaid,
     outcome: fate,
     seed,
     log,
@@ -450,8 +461,10 @@ export async function resolveBattle(
     vsLeader: won ? defenderIsLeader : attackerIsLeader,
   });
 
-  await refreshEconomy(tx, attacker, at);
-  if (defender) await refreshEconomy(tx, defender, at);
+  // A raid moved stock between the kingdoms: settle from their fresh rows, not the ones read before.
+  await refreshEconomy(tx, isRaid ? ((await lockKingdom(tx, attacker.id)) ?? attacker) : attacker, at);
+  if (defender)
+    await refreshEconomy(tx, isRaid ? ((await lockKingdom(tx, defender.id)) ?? defender) : defender, at);
 
   const lost = (before: UnitCounts, after: UnitCounts) => unitTotal(before) - unitTotal(after);
   const what =
@@ -462,12 +475,16 @@ export async function resolveBattle(
         : `احتلّ جيشك ${army.target_name}`;
   await enqueuePush(tx, attacker.player_id, {
     title: won ? 'نصر!' : 'هزيمة',
-    body: won
-      ? `${fate ? what : `انتصر جيشك في ${army.target_name}`} (خسرت ${lost(log.attackerBefore, log.attackerAfter)}؛ الباقي ${unitsText(log.attackerAfter)})${fate === 'vassalised' ? '، وبقى تابع ليك' : ''}`
-      : `خسر جيشك المعركة في ${army.target_name}${unitTotal(log.attackerAfter) > 0 ? ' وانسحب الباقي' : ' وانمسح'}`,
+    body: isRaid
+      ? raided
+        ? `نجحت الغارة على ${army.target_name}: خدت ${Math.round(raided.stolen)} ${RESOURCES.find((r) => r.id === raided?.resource)?.nameAr ?? ''} والموقع واقف شوية`
+        : `كسر جيشك دفاع ${army.target_name} بس الموقع كان واقف، فمفيش حاجة اتنهبت`
+      : won
+        ? `${fate ? what : `انتصر جيشك في ${army.target_name}`} (خسرت ${lost(log.attackerBefore, log.attackerAfter)}؛ الباقي ${unitsText(log.attackerAfter)})${fate === 'vassalised' ? '، وبقى تابع ليك' : ''}`
+        : `خسر جيشك المعركة في ${army.target_name}${unitTotal(log.attackerAfter) > 0 ? ' وانسحب الباقي' : ' وانمسح'}`,
     url: '/',
   });
-  if (defender && fate !== 'liberated') {
+  if (defender && fate !== 'liberated' && !isRaid) {
     await enqueuePush(tx, defender.player_id, {
       title: won ? (isCapital ? 'سقطت عاصمتك' : 'خسارة إقليم') : 'صدّيت الهجوم',
       body: won

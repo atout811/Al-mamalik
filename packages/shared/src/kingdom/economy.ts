@@ -12,6 +12,7 @@ import { productionPerHour } from '../buildings/levels.ts';
 import { isBuildingId } from '../buildings/plan.ts';
 import { capForRate } from '../resources/currentAmount.ts';
 import { capitalProductionRates, isPlacedType } from './capitalSite.ts';
+import { sitesRates, type SiteStaffing } from '../sites/sites.ts';
 
 export interface EconomyRegion {
   readonly id: string;
@@ -43,6 +44,8 @@ export function deriveEconomy(
   upkeep?: ResourceAmounts,
   /** Capital deposits: production buildings in the capital make `rate × placement factor`. */
   site?: { readonly capitalRegionId: string; readonly seed: string },
+  /** Staffed world sites in owned regions (M5 step 5). Raided sites that are idle at `at` make nothing. */
+  worldSites?: { readonly staffing: readonly SiteStaffing[]; readonly at: number },
 ): Economy {
   const rates: Record<ResourceId, number> = { ...CAPITAL_BASE_RATE_PER_HOUR };
   const regionById = new Map(ownedRegions.map((r) => [r.id, r]));
@@ -53,6 +56,13 @@ export function deriveEconomy(
   if (site && regionById.has(site.capitalRegionId)) {
     const capital = buildings.filter((b) => b.regionId === site.capitalRegionId);
     for (const p of capitalProductionRates(site.seed, capital)) rates[p.resource] += p.ratePerHour;
+  }
+
+  if (worldSites) {
+    const owned = ownedRegions.map((r) => ({ ...r, isCapital: r.id === site?.capitalRegionId }));
+    for (const [resource, rate] of Object.entries(sitesRates(owned, worldSites.staffing, worldSites.at))) {
+      rates[resource as ResourceId] += rate;
+    }
   }
 
   for (const b of buildings) {

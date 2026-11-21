@@ -14,6 +14,8 @@ import type {
   KingdomResources,
   UnitCounts,
   TerrainId,
+  ResourceId,
+  SiteKind,
   ScoreRow,
   LateGameView,
   ScoutSnapshot,
@@ -246,6 +248,21 @@ export interface KingdomView {
   }[];
 }
 
+/** A world resource site with its public staffing (M5 step 5). */
+export interface MapSite {
+  key: string;
+  kind: SiteKind;
+  /** Offset from the region centre, as a share of its radius. */
+  dx: number;
+  dy: number;
+  workers: number;
+  tools: boolean;
+  /** Idle after a raid until this time. */
+  idleUntil: number | null;
+  /** Output per hour right now (0 when empty or idle). */
+  ratePerHour: number;
+}
+
 export interface MapRegion {
   id: string;
   name: string;
@@ -260,6 +277,7 @@ export interface MapRegion {
   protectedUntil?: number | null;
   isCapital: boolean;
   hasIron: boolean;
+  sites?: MapSite[];
   banditTroops: number;
   banditRange?: TroopRange;
   fortLevel?: number;
@@ -300,8 +318,20 @@ export interface MarchDrop {
   units: Record<string, number>;
 }
 
+/** What a raid on one site would take (the march preview, M5 step 5). */
+export interface RaidPreview {
+  siteKey: string;
+  kind: SiteKind;
+  resource: ResourceId;
+  workers: number;
+  stolen: number;
+  idleHours: number;
+  blocked: 'not_foreign' | 'no_site' | 'empty' | 'idle' | null;
+}
+
 /** What the server tells the march sheet before the order is sent. */
 export interface MarchPreview {
+  raid?: RaidPreview;
   estimate: BattleEstimate;
   breakPactId?: string;
   vsLeader: boolean;
@@ -422,6 +452,7 @@ const realApi = {
     units: Record<string, number>,
     plan?: AttackPlanV2,
     drops?: MarchDrop[],
+    raidSite?: string,
   ) =>
     request<MarchPreview>('POST', `/kingdoms/${kingdomId}/marches/preview`, {
       fromRegionId,
@@ -429,6 +460,7 @@ const realApi = {
       units,
       ...(plan ? { plan } : {}),
       ...(drops?.length ? { drops } : {}),
+      ...(raidSite ? { raidSite } : {}),
     }),
   march: (
     kingdomId: string,
@@ -438,6 +470,7 @@ const realApi = {
     plan?: AttackPlanV2,
     breakPactId?: string,
     drops?: MarchDrop[],
+    raidSite?: string,
   ) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, {
       fromRegionId,
@@ -446,6 +479,15 @@ const realApi = {
       ...(plan ? { plan } : {}),
       ...(breakPactId ? { breakPactId } : {}),
       ...(drops?.length ? { drops } : {}),
+      ...(raidSite ? { raidSite } : {}),
+    }),
+  /** Set the crew of one world site (0 sends everyone home); `tools` buys its tools once. */
+  staffSite: (kingdomId: string, regionId: string, siteKey: string, workers: number, tools?: boolean) =>
+    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/sites`, {
+      regionId,
+      siteKey,
+      workers,
+      ...(tools ? { tools } : {}),
     }),
 };
 

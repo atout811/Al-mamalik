@@ -35,6 +35,7 @@ import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { applyDrops, type MarchInput } from './army.ts';
 import type { Db, Queryable } from '../db.ts';
 import { politicalCommand, requireStock, settledStock, changeStock } from './politicsSupport.ts';
+import { previewRaid } from './sites.ts';
 import { ApiError } from '../errors.ts';
 import { activePact } from './treaties.ts';
 import { strengthOf } from './lateGame.ts';
@@ -337,5 +338,21 @@ export async function previewMarch(db: Db, input: MarchInput) {
       visible,
       { attacker: await strengthOf(db, input.kingdomId) },
     ),
+    ...(input.raidSite
+      ? {
+          raid: await previewRaid(
+            db,
+            {
+              id: target.id,
+              terrain: target.terrain,
+              hasIron: target.hasIron,
+              foreign: !!target.ownerKingdomId && target.ownerKingdomId !== input.kingdomId,
+              isCapital: target.isCapital,
+            },
+            input.raidSite,
+            input.now,
+          ),
+        }
+      : {}),
   };
 }
