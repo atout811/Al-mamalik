@@ -1,3 +1,4 @@
+import { capitalProductionRates, isPlacedType } from './capitalSite.ts';
 import { productionPerHour } from '../buildings/levels.ts';
 import { isBuildingId, type PlanInput } from '../buildings/plan.ts';
 import { BUILDINGS } from '../config/buildings.ts';
@@ -101,6 +102,8 @@ export function resourceBreakdown(input: {
   sieged?: readonly string[];
   tributeOut?: Partial<ResourceAmounts>;
   tributeIn?: Partial<ResourceAmounts>;
+  /** Capital deposits: placed production buildings there make rate × placement factor. */
+  site?: { readonly capitalRegionId: string; readonly seed: string };
 }): ResourceBreakdown {
   const out = {} as Record<ResourceId, ResourceSource[]>;
   const regionById = new Map(input.regions.map((r) => [r.id, r]));
@@ -110,7 +113,19 @@ export function resourceBreakdown(input: {
   }
   for (const b of input.buildings) {
     const region = regionById.get(b.regionId);
-    const made = region && isBuildingId(b.type) && productionPerHour(b.type, b.level, region);
+    const placed =
+      input.site && b.regionId === input.site.capitalRegionId && isPlacedType(b.type)
+        ? capitalProductionRates(
+            input.site.seed,
+            input.buildings.filter((x) => x.regionId === b.regionId),
+          ).find((p) => p.type === b.type)
+        : undefined;
+    const made =
+      placed ??
+      (region &&
+        isBuildingId(b.type) &&
+        !(input.site && b.regionId === input.site.capitalRegionId && isPlacedType(b.type)) &&
+        productionPerHour(b.type, b.level, region));
     if (!made) continue;
     out[made.resource].push({
       kind: 'building',

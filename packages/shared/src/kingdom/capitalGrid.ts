@@ -12,16 +12,12 @@ export interface Slot {
   readonly size: number;
 }
 
-/** Slots around the castle (cells 8–11), grouped: economy north, military south, civic east/west. */
+/** Fixed slots (farm, woodcutter, quarry and mine are placed by the player: see capitalSite.ts). Around the castle (cells 8–11), grouped: economy north, military south, civic east/west. */
 export const BUILDING_SLOTS: Readonly<Record<string, Slot>> = {
   castle: { col: 8, row: 8, size: 4 },
   houses: { col: 4, row: 8, size: 3 },
   storehouse: { col: 13, row: 8, size: 3 },
   granary: { col: 13, row: 12, size: 2 },
-  farm: { col: 3, row: 3, size: 3 },
-  woodcutter: { col: 7, row: 3, size: 2 },
-  quarry: { col: 10, row: 3, size: 2 },
-  mine: { col: 14, row: 3, size: 2 },
   stud_farm: { col: 16, row: 5, size: 3 },
   barracks: { col: 4, row: 13, size: 3 },
   archery_range: { col: 8, row: 14, size: 3 },

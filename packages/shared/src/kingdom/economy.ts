@@ -11,6 +11,7 @@ import type { TerrainId } from '../config/terrain.ts';
 import { productionPerHour } from '../buildings/levels.ts';
 import { isBuildingId } from '../buildings/plan.ts';
 import { capForRate } from '../resources/currentAmount.ts';
+import { capitalProductionRates, isPlacedType } from './capitalSite.ts';
 
 export interface EconomyRegion {
   readonly id: string;
@@ -31,9 +32,17 @@ export interface Economy {
  */
 export function deriveEconomy(
   ownedRegions: readonly EconomyRegion[],
-  buildings: readonly { readonly regionId: string; readonly type: string; readonly level: number }[],
+  buildings: readonly {
+    readonly regionId: string;
+    readonly type: string;
+    readonly level: number;
+    readonly col?: number | null | undefined;
+    readonly row?: number | null | undefined;
+  }[],
   /** Army upkeep per hour. Lowers the net rate; storage caps still follow gross production. */
   upkeep?: ResourceAmounts,
+  /** Capital deposits: production buildings in the capital make `rate × placement factor`. */
+  site?: { readonly capitalRegionId: string; readonly seed: string },
 ): Economy {
   const rates: Record<ResourceId, number> = { ...CAPITAL_BASE_RATE_PER_HOUR };
   const regionById = new Map(ownedRegions.map((r) => [r.id, r]));
@@ -41,11 +50,17 @@ export function deriveEconomy(
   let storehouseFloor = MIN_STORAGE_CAP;
   let granaryFloor = MIN_STORAGE_CAP;
 
+  if (site && regionById.has(site.capitalRegionId)) {
+    const capital = buildings.filter((b) => b.regionId === site.capitalRegionId);
+    for (const p of capitalProductionRates(site.seed, capital)) rates[p.resource] += p.ratePerHour;
+  }
+
   for (const b of buildings) {
     const region = regionById.get(b.regionId);
     if (!region || !isBuildingId(b.type)) continue;
     const def = BUILDINGS[b.type];
-    const made = productionPerHour(b.type, b.level, region);
+    const inSite = site && b.regionId === site.capitalRegionId && isPlacedType(b.type);
+    const made = inSite ? undefined : productionPerHour(b.type, b.level, region);
     if (made) rates[made.resource] += made.ratePerHour;
     populationCap += (def.effects?.populationCapPerLevel ?? 0) * b.level;
     rates.gold += (def.effects?.goldPerLevel ?? 0) * b.level;

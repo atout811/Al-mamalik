@@ -47,7 +47,7 @@ describe('config tables', () => {
   it('production buildings sit in regions and produce positive amounts', () => {
     for (const b of Object.values(BUILDINGS)) {
       for (const rule of b.production ?? []) {
-        expect(b.location).toBe('region');
+        expect(['region', 'any']).toContain(b.location);
         expect(positive(rule.ratePerHourAtLevel1)).toBe(true);
       }
     }

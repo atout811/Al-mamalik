@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import {
   BUILDINGS,
   changeCapacity,
+  capitalProductionRates,
   deriveEconomy,
+  isPlacedType,
   satisfaction,
   firstEnemyFort,
   routeToFirstFight,
@@ -75,10 +77,13 @@ export async function refreshEconomy(
     'select id, terrain, has_iron from regions where owner_kingdom_id = $1',
     [kingdom.id],
   );
-  const buildings = await tx.query<{ region_id: string; type: string; level: number }>(
-    'select region_id, type, level from buildings where kingdom_id = $1',
-    [kingdom.id],
-  );
+  const buildings = await tx.query<{
+    region_id: string;
+    type: string;
+    level: number;
+    col: number | null;
+    row: number | null;
+  }>('select region_id, type, level, col, row from buildings where kingdom_id = $1', [kingdom.id]);
   const armies = await tx.query<{
     units: Record<string, number>;
     region_id: string | null;
@@ -97,8 +102,9 @@ export async function refreshEconomy(
   );
   const economy = deriveEconomy(
     regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
-    buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
+    buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level, col: b.col, row: b.row })),
     upkeep,
+    kingdom.capital_region_id ? { capitalRegionId: kingdom.capital_region_id, seed: kingdom.id } : undefined,
   );
 
   const rates = { ...economy.rates } as Record<ResourceId, number>;
@@ -112,7 +118,13 @@ export async function refreshEconomy(
     if (!region) continue;
     for (const b of buildings) {
       if (b.region_id !== region.id || !isBuildingId(b.type)) continue;
-      const made = productionPerHour(b.type, b.level, { terrain: region.terrain, hasIron: region.has_iron });
+      const made =
+        region.id === kingdom.capital_region_id && isPlacedType(b.type)
+          ? capitalProductionRates(
+              kingdom.id,
+              buildings.filter((x) => x.region_id === region.id).map((x) => ({ ...x })),
+            ).find((p) => p.type === b.type)
+          : productionPerHour(b.type, b.level, { terrain: region.terrain, hasIron: region.has_iron });
       if (made?.resource === 'food') rates.food -= made.ratePerHour;
     }
   }

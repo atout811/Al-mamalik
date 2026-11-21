@@ -74,7 +74,9 @@ export function planBuild(input: PlanInput): BuildPlan {
   if ((def.location === 'capital' && !region.isCapital) || (def.location === 'region' && region.isCapital)) {
     return { ok: false, error: 'wrong_location' };
   }
-  if (def.production && !productionRuleFor(type, region)) return { ok: false, error: 'no_production_here' };
+  // In the capital, deposits and placement decide what a production building makes (capitalSite.ts).
+  if (def.production && !region.isCapital && !productionRuleFor(type, region))
+    return { ok: false, error: 'no_production_here' };
 
   if (input.queue.some((q) => q.regionId === region.id && q.type === type)) {
     return { ok: false, error: 'already_building' };

@@ -2,7 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ACTIVE_MILESTONE,
   buildingCells,
+  capitalProductionRates,
+  checkPlacement,
   currentAmount,
+  defaultSpot,
+  generateDeposits,
+  isPlacedType,
+  outsideWallsFlag,
+  PLACED_BUILDINGS,
+  placedSize,
+  resolveSpots,
+  type PlacedType,
   planBuild,
   planTraining,
   RESOURCE_IDS,
@@ -29,6 +39,7 @@ import {
   type CapitalCell,
   type CapitalGridHandle,
   type FortDraw,
+  type PlacingDraw,
   type PlotPlan,
   type TownData,
 } from '../kingdom/CapitalGrid.tsx';
@@ -88,17 +99,43 @@ export function CapitalScreen({
   const [fixFocus, setFixFocus] = useState<Cell | null>(null);
   const [tool, setTool] = useState<Tool>('wall_wood');
   const [draft, setDraft] = useState<Map<string, FortPiece>>(new Map());
+  /** A production building being placed on the capital map (M5 step 3). */
+  const [placing, setPlacing] = useState<{ type: PlacedType; col: number; row: number } | null>(null);
 
+  const siteSeed = kingdom?.id ?? '';
+  const deposits = useMemo(() => generateDeposits(siteSeed), [siteSeed]);
   const plots = useMemo(
-    () => capitalPlots(kingdom?.buildings ?? [], kingdom?.capitalRegionId ?? null, kingdom?.queue),
+    () => capitalPlots(kingdom?.buildings ?? [], kingdom?.capitalRegionId ?? null, kingdom?.queue, siteSeed),
+    [kingdom, siteSeed],
+  );
+  const capitalBuildings = useMemo(
+    () => (kingdom?.buildings ?? []).filter((b) => b.regionId === kingdom?.capitalRegionId),
     [kingdom],
   );
+  const rates = useMemo(
+    () => capitalProductionRates(siteSeed, capitalBuildings),
+    [siteSeed, capitalBuildings],
+  );
+  /** Placement context for everything except `type` itself. */
+  const placementCtx = (type: PlacedType) => {
+    const spots = resolveSpots(
+      siteSeed,
+      capitalBuildings,
+      (kingdom?.queue ?? []).filter((q) => q.regionId === kingdom?.capitalRegionId),
+    );
+    return {
+      deposits,
+      others: [...spots].filter(([t]) => t !== type).map(([t, p]) => ({ type: t, ...p })),
+      builtTypes: new Set(capitalBuildings.map((b) => b.type)),
+    };
+  };
   const built = kingdom?.fort.pieces;
   const capital = kingdom?.regions.find((region) => region.id === kingdom.capitalRegionId);
   const buildingPlans = useMemo(() => {
     const plans = new Map<string, ReturnType<typeof planBuild>>();
     if (!kingdom || !capital) return plans;
-    for (const { type } of plots) {
+    const types = new Set([...plots.map((p) => p.type), ...Object.keys(PLACED_BUILDINGS)]);
+    for (const type of types) {
       plans.set(
         type,
         planBuild({
@@ -153,6 +190,32 @@ export function CapitalScreen({
   const changed = edit.place.length + edit.remove.length > 0;
 
   const tap = (col: number, row: number) => {
+    if (placing && !editing) {
+      const lift = Math.floor((placedSize(placing.type) - 1) / 2);
+      setPlacing({ ...placing, col: Math.max(0, col - lift), row: Math.max(0, row - lift) });
+      return;
+    }
+    // A tap on a deposit whose building is not built yet starts placing it.
+    if (
+      !editing &&
+      kingdom &&
+      !plots.some((p) => col >= p.col && col < p.col + p.size && row >= p.row && row < p.row + p.size)
+    ) {
+      const hit = deposits.find(
+        (d) => col >= d.col && col < d.col + d.w && row >= d.row && row < d.row + d.h,
+      );
+      const type = (Object.keys(PLACED_BUILDINGS) as PlacedType[]).find(
+        (t) => PLACED_BUILDINGS[t]?.deposit === hit?.kind && !plots.some((p) => p.type === t),
+      );
+      if (hit && type) {
+        const spot = defaultSpot(type, placementCtx(type), { col, row });
+        if (spot) {
+          setSelected(null);
+          setPlacing({ type, ...spot });
+          return;
+        }
+      }
+    }
     setSelected({ col, row });
     if (!editing) return;
     const key = cellKey(col, row);
@@ -255,6 +318,60 @@ export function CapitalScreen({
     [kingdom],
   );
 
+  const outside = useMemo(
+    () =>
+      new Set(
+        plots
+          .filter(
+            (p) => (p.level > 0 || p.order) && outsideWallsFlag(p.type, isPlacedType(p.type) ? p : null),
+          )
+          .map((p) => p.type),
+      ),
+    [plots],
+  );
+  const routes = useMemo(() => Object.fromEntries(rates.map((r) => [r.type, r.factors.route])), [rates]);
+  const percents = useMemo(() => Object.fromEntries(rates.map((r) => [r.type, r.factors.percent])), [rates]);
+  const placingDraw = useMemo<PlacingDraw | null>(() => {
+    if (!placing || !kingdom) return null;
+    const size = placedSize(placing.type);
+    const check = checkPlacement(placing.type, placing, placementCtx(placing.type));
+    const plan = buildingPlans.get(placing.type);
+    const lack = plan?.ok ? shortfall(resources, plan.cost) : [];
+    const n = (v: number) => Math.round(v).toLocaleString('ar-EG');
+    const stock = PLACED_BUILDINGS[placing.type]?.stockpile === 'granary' ? 'الصومعة' : 'المخزن';
+    const lines: string[] = [];
+    if (check.ok) {
+      const f = check.factors;
+      lines.push(
+        f.gap === 0 ? 'فوق الخامة: كامل' : `بعيد عن الخامة ${n(f.gap)} خانة: ${n(f.deposit * 100)}٪`,
+      );
+      lines.push(
+        f.stockpileBuilt
+          ? `النقل لـ${stock}: ${n(f.haulCells)} خانة · ${n(f.haul * 100)}٪`
+          : `${stock} لسه ما اتبناش: ×٠٫٨٥`,
+      );
+      if (f.water) lines.push('جنب الميّة: +١٥٪');
+      if (f.outside) lines.push('برّه السور: +١٠٪ لكن الغارة توصله');
+    }
+    const error = check.ok ? null : ERROR_MESSAGES[check.error];
+    return {
+      type: placing.type,
+      col: placing.col,
+      row: placing.row,
+      size,
+      ok: check.ok,
+      percent: check.ok ? check.factors.percent : 0,
+      lines,
+      error,
+      route: check.ok ? check.factors.route : null,
+      cost: plan?.ok
+        ? `${costText(plan.cost)} · ${formatDuration(plan.seconds * 1000)}${lack.length ? ` · ناقص ${lack.map(resName).join('، ')}` : ''}`
+        : '',
+      canAct: !!plan?.ok && seasonActive && lack.length === 0,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placing, kingdom, deposits, capitalBuildings, buildingPlans, seasonActive, Math.floor(now / 15000)]);
+
   const data = useMemo<TownData>(
     () => ({
       plots,
@@ -270,8 +387,29 @@ export function CapitalScreen({
       plans,
       busy,
       quiet: garrisonOpen,
+      deposits,
+      outside,
+      routes,
+      percents,
+      placing: placingDraw,
     }),
-    [plots, forts, editing, visualUpgrades, kingdom, stationed, drilling, plans, busy, garrisonOpen],
+    [
+      plots,
+      forts,
+      editing,
+      visualUpgrades,
+      kingdom,
+      stationed,
+      drilling,
+      plans,
+      busy,
+      garrisonOpen,
+      deposits,
+      outside,
+      routes,
+      percents,
+      placingDraw,
+    ],
   );
 
   /** The garrison as saved (or the sample one) on top of the given pieces. */
@@ -313,6 +451,13 @@ export function CapitalScreen({
     onBuild: (type: string) => {
       if (capital) void run(() => api.build(kingdom.id, capital.id, type), false);
     },
+    onPlaceConfirm: () => {
+      const p = placing;
+      if (!capital || !p) return;
+      setPlacing(null);
+      void run(() => api.build(kingdom.id, capital.id, p.type, { col: p.col, row: p.row }), false);
+    },
+    onPlaceCancel: () => setPlacing(null),
     onTrain: (type: string) => {
       const unit = UNIT_IDS.find(
         (u) => UNITS[u].trainedAt === type && UNITS[u].milestone <= ACTIVE_MILESTONE,

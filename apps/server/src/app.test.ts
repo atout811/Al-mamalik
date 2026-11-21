@@ -188,7 +188,16 @@ describe('seasons', () => {
       'plains',
       'plains',
     ]);
-    expect(kingdom.buildings).toEqual([{ regionId: kingdom.capitalRegionId, type: 'castle', level: 1 }]);
+    expect(kingdom.buildings).toEqual([
+      {
+        regionId: kingdom.capitalRegionId,
+        type: 'castle',
+        level: 1,
+        col: null,
+        row: null,
+        outsideWalls: false,
+      },
+    ]);
     expect(kingdom.resources.food.amount).toBe(STARTING_RESOURCES.food);
     // Joined before the season starts: production is clocked from the start.
     expect(kingdom.resources.food.updatedAt).toBe(STARTS);

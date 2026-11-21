@@ -34,6 +34,12 @@ import {
   routeToFirstFight,
   simulateBattleV2,
   planBuild,
+  checkPlacement,
+  defaultSpot,
+  isPlacedType,
+  outsideWallsFlag,
+  resolveSpots,
+  generateDeposits,
   planFortEdit,
   planTraining,
   populationUsed,
@@ -386,9 +392,22 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
   for (const { id, type, regionId, targetLevel, completesAt } of completed) {
     const at = completesAt ?? now;
     const before = kingdom.resources;
+    const entry = kingdom.queue.find((q) => q.id === id);
+    const old = kingdom.buildings.find((b) => b.type === type && b.regionId === regionId);
+    const col = old?.col ?? entry?.col ?? null;
+    const row = old?.row ?? entry?.row ?? null;
     kingdom.buildings = [
       ...kingdom.buildings.filter((building) => building.type !== type || building.regionId !== regionId),
-      { type, regionId, level: targetLevel },
+      {
+        type,
+        regionId,
+        level: targetLevel,
+        col,
+        row,
+        outsideWalls:
+          regionId === kingdom.capitalRegionId &&
+          outsideWallsFlag(type, col != null && row != null ? { col, row } : null),
+      },
     ];
     refreshDemoEconomy(kingdom, at);
     const region = kingdom.regions.find((r) => r.id === regionId);
@@ -432,7 +451,12 @@ function setStock(kingdom: KingdomView, cost: ResourceCost, now: number, sign: n
 
 function refreshDemoEconomy(k: KingdomView, at: number) {
   const upkeep = kingdomUpkeep(k.regions, k.armies);
-  const economy = deriveEconomy(k.regions, k.buildings, upkeep);
+  const economy = deriveEconomy(
+    k.regions,
+    k.buildings,
+    upkeep,
+    k.capitalRegionId ? { capitalRegionId: k.capitalRegionId, seed: k.id } : undefined,
+  );
   k.resources = Object.fromEntries(
     RESOURCE_IDS.map((id) => [
       id,
@@ -678,7 +702,7 @@ export const demoApi = {
     }
     return reply();
   },
-  build: (_id: string, regionId: string, type: string) => {
+  build: (_id: string, regionId: string, type: string, spotIn?: { col: number; row: number }) => {
     const kingdom = w().kingdom;
     const now = Date.now();
     finishDemoBuilds(kingdom, now);
@@ -694,6 +718,25 @@ export const demoApi = {
     const resources = Object.fromEntries(
       RESOURCE_IDS.map((id) => [id, currentAmount(kingdom.resources[id], now)]),
     ) as ResourceAmounts;
+    let spot: { col: number; row: number } | null = null;
+    if (regionId === kingdom.capitalRegionId && isPlacedType(type)) {
+      const here = kingdom.buildings.filter((b) => b.regionId === regionId);
+      const spots = resolveSpots(kingdom.id, here, kingdom.queue);
+      const ctx = {
+        deposits: generateDeposits(kingdom.id),
+        others: [...spots].filter(([t]) => t !== type).map(([t, s]) => ({ type: t, ...s })),
+        builtTypes: new Set(here.map((b) => b.type)),
+      };
+      if (here.some((b) => b.type === type)) spot = spots.get(type) ?? null;
+      else {
+        spot = spotIn ?? defaultSpot(type, ctx);
+        const check = spot ? checkPlacement(type, spot, ctx) : null;
+        if (!spot || !check?.ok)
+          return Promise.reject(
+            new ApiRequestError(409, check && !check.ok ? check.error : 'no_deposit_near'),
+          );
+      }
+    }
     if (shortfall(resources, plan.cost).length)
       return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
     setStock(kingdom, plan.cost, now, -1);
@@ -709,6 +752,8 @@ export const demoApi = {
         position: index,
         startedAt: plan.startsNow ? now : null,
         completesAt: plan.startsNow ? now + DEMO_BUILD_MS : null,
+        col: spot?.col ?? null,
+        row: spot?.row ?? null,
       },
     ];
     return reply();

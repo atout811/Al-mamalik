@@ -45,7 +45,16 @@ export interface KingdomView {
     fieldOrders: RegionFieldOrders | null;
     exposed: boolean;
   }[];
-  buildings: { regionId: string; type: string; level: number }[];
+  buildings: {
+    regionId: string;
+    type: string;
+    level: number;
+    /** Capital production buildings: top-left cell (the default layout when never stored). */
+    col: number | null;
+    row: number | null;
+    /** Standing outside the walls: more output, but a raid can reach it (M5 step 8). */
+    outsideWalls: boolean;
+  }[];
   /** Soldiers trained, marching, stationed or in training orders, as population. */
   militaryPopulation: number;
   armies: {
@@ -135,6 +144,8 @@ export interface KingdomView {
     position: number | null;
     startedAt: number | null;
     completesAt: number | null;
+    col: number | null;
+    row: number | null;
   }[];
 }
 
@@ -206,8 +217,15 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
      order by (id = $2) desc, name`,
     [kingdomId, row.capital_region_id],
   );
-  const buildings = await db.query<{ region_id: string; type: string; level: number }>(
-    'select region_id, type, level from buildings where kingdom_id = $1 order by type',
+  const buildings = await db.query<{
+    region_id: string;
+    type: string;
+    level: number;
+    col: number | null;
+    row: number | null;
+    outside_walls: boolean;
+  }>(
+    'select region_id, type, level, col, row, outside_walls from buildings where kingdom_id = $1 order by type',
     [kingdomId],
   );
 
@@ -220,8 +238,10 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     position: number | null;
     started_at: Date | null;
     completes_at: Date | null;
+    col: number | null;
+    row: number | null;
   }>(
-    `select id, region_id, building_type, target_level, status, position, started_at, completes_at
+    `select id, region_id, building_type, target_level, status, position, started_at, completes_at, col, row
      from build_queue where kingdom_id = $1 and status in ('queued', 'in_progress')
      order by (status = 'in_progress') desc, completes_at, position`,
     [kingdomId],
@@ -360,7 +380,13 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     [kingdomId],
   );
   const economyRegions = regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron }));
-  const economyBuildings = buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level }));
+  const economyBuildings = buildings.map((b) => ({
+    regionId: b.region_id,
+    type: b.type,
+    level: b.level,
+    col: b.col,
+    row: b.row,
+  }));
   const armies = armyRows.map((a) => ({
     id: a.id,
     status: a.status,
@@ -398,6 +424,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       buildings: economyBuildings,
       upkeep: kingdomUpkeep(economyRegions, armies),
       sieged: siegeRows.filter((s) => s.besieger_kingdom_id !== kingdomId).map((s) => s.region_id),
+      ...(row.capital_region_id ? { site: { capitalRegionId: row.capital_region_id, seed: row.id } } : {}),
       tributeOut: row.tribute_rates,
       tributeIn,
     }),
@@ -417,7 +444,14 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
         borders.filter((b) => b.region_id === r.id),
       ).exposed,
     })),
-    buildings: economyBuildings,
+    buildings: buildings.map((b) => ({
+      regionId: b.region_id,
+      type: b.type,
+      level: b.level,
+      col: b.col,
+      row: b.row,
+      outsideWalls: b.outside_walls,
+    })),
     militaryPopulation,
     armies,
     training: trainRows.map((t) => ({
@@ -497,6 +531,8 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       position: q.position,
       startedAt: q.started_at?.getTime() ?? null,
       completesAt: q.completes_at?.getTime() ?? null,
+      col: q.col,
+      row: q.row,
     })),
   };
 }

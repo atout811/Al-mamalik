@@ -122,7 +122,16 @@ export interface KingdomView {
     fieldOrders: RegionFieldOrders | null;
     exposed?: boolean;
   }[];
-  buildings: { regionId: string; type: string; level: number }[];
+  buildings: {
+    regionId: string;
+    type: string;
+    level: number;
+    /** Capital production buildings: top-left cell (null: the default layout). */
+    col?: number | null;
+    row?: number | null;
+    /** Outside the walls: more output, but a raid can reach it (M5 step 8). */
+    outsideWalls?: boolean;
+  }[];
   militaryPopulation: number;
   armies: {
     id: string;
@@ -208,6 +217,8 @@ export interface KingdomView {
     position: number | null;
     startedAt: number | null;
     completesAt: number | null;
+    col?: number | null;
+    row?: number | null;
   }[];
 }
 
@@ -335,8 +346,8 @@ const realApi = {
   market: (id: string, order: MarketCommand) => request('POST', `/kingdoms/${id}/politics/market`, order),
   claimQuest: (id: string, quest: QuestId) =>
     request<KingdomReply>('POST', `/kingdoms/${id}/quest-claims`, { quest }),
-  build: (kingdomId: string, regionId: string, type: string) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
+  build: (kingdomId: string, regionId: string, type: string, spot?: { col: number; row: number }) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type, ...spot }),
   cancelBuild: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
   fortify: (kingdomId: string, edit: FortEdit) =>

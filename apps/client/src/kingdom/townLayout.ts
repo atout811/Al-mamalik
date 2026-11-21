@@ -212,8 +212,8 @@ export function lookFor(type: string, level: number, size: number): Look | null 
 }
 
 /** Door of a building in cells from the grid's top-left (where soldiers and builders come out). */
-export function doorOf(type: string): Point | null {
-  const slot = BUILDING_SLOTS[type];
+export function doorOf(type: string, spot?: { col: number; row: number; size: number }): Point | null {
+  const slot = spot ?? BUILDING_SLOTS[type];
   return slot ? [slot.col + slot.size / 2, slot.row + slot.size + 0.1] : null;
 }
 

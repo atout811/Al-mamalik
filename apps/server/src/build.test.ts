@@ -1,6 +1,15 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- tests pick known deposits and slots */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildCost, buildSeconds, currentAmount, CAPITAL_BASE_RATE_PER_HOUR } from '@mamalik/shared';
+import {
+  buildCost,
+  buildSeconds,
+  currentAmount,
+  CAPITAL_BASE_RATE_PER_HOUR,
+  checkPlacement,
+  defaultSpot,
+  generateDeposits,
+} from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
@@ -22,15 +31,35 @@ interface View {
   resources: Record<string, { amount: number; ratePerHour: number; cap: number; updatedAt: number }>;
   regions: { id: string; terrain: string }[];
   capitalRegionId: string;
-  buildings: { regionId: string; type: string; level: number }[];
-  queue: { id: string; type: string; status: string; position: number | null; completesAt: number | null }[];
+  buildings: {
+    regionId: string;
+    type: string;
+    level: number;
+    col: number | null;
+    row: number | null;
+    outsideWalls: boolean;
+  }[];
+  queue: {
+    id: string;
+    type: string;
+    status: string;
+    position: number | null;
+    completesAt: number | null;
+    col: number | null;
+    row: number | null;
+  }[];
 }
 
 const get = async (): Promise<View> =>
   (await app.inject({ method: 'GET', url: `/kingdoms/${kingdomId}`, headers })).json().kingdom;
 
-const build = (regionId: string, type: string) =>
-  app.inject({ method: 'POST', url: `/kingdoms/${kingdomId}/builds`, headers, payload: { regionId, type } });
+const build = (regionId: string, type: string, spot?: { col: number; row: number }) =>
+  app.inject({
+    method: 'POST',
+    url: `/kingdoms/${kingdomId}/builds`,
+    headers,
+    payload: { regionId, type, ...spot },
+  });
 
 const regionOf = (v: View, terrain: string) => {
   const found = v.regions.find((r) => r.terrain === terrain && r.id !== v.capitalRegionId);
@@ -88,7 +117,14 @@ describe('building', () => {
     clock = STARTS + (buildSeconds('farm', 1) + 1) * SECOND;
     const done = await get();
     expect(done.queue).toHaveLength(0);
-    expect(done.buildings).toContainEqual({ regionId: regionOf(before, 'plains'), type: 'farm', level: 1 });
+    expect(done.buildings).toContainEqual({
+      regionId: regionOf(before, 'plains'),
+      type: 'farm',
+      level: 1,
+      col: null,
+      row: null,
+      outsideWalls: false,
+    });
     expect(done.resources['food']?.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + 50);
   });
 
@@ -152,12 +188,12 @@ describe('building', () => {
       error: 'no_production_here',
       details: {
         code: 'no_production_here',
-        need: ['region', 'forest'],
+        need: ['any', 'forest'],
         have: ['region', 'plains'],
         hint: expect.any(String),
       },
     });
-    expect(await err(v.capitalRegionId, 'farm')).toMatchObject({
+    expect(await err(regionOf(v, 'plains'), 'barracks')).toMatchObject({
       error: 'wrong_location',
       details: { code: 'wrong_location', hint: expect.any(String) },
     });
@@ -279,5 +315,68 @@ describe('cancelling', () => {
       headers,
     });
     expect(gone.statusCode).toBe(404);
+  });
+});
+
+describe('capital deposits and placement', () => {
+  const place = async (type: string, spot?: { col: number; row: number }) => {
+    const v = await get();
+    return build(v.capitalRegionId, type, spot);
+  };
+
+  it('builds a woodcutter on its deposit, stores the spot and folds the placement factor into the rate', async () => {
+    const deposits = generateDeposits(kingdomId);
+    const forest = deposits.find((d) => d.kind === 'forest' && !d.outer)!;
+    const spot = { col: forest.col, row: forest.row };
+    const ctx = { deposits, others: [], builtTypes: new Set<string>() };
+    const check = checkPlacement('woodcutter', spot, ctx);
+    expect(check.ok).toBe(true);
+    const res = await place('woodcutter', spot);
+    expect(res.statusCode).toBe(201);
+    expect((await get()).queue[0]).toMatchObject({ type: 'woodcutter', col: spot.col, row: spot.row });
+    clock += (buildSeconds('woodcutter', 1) + 1) * SECOND;
+    const done = await get();
+    const wc = done.buildings.find((b) => b.type === 'woodcutter');
+    expect(wc).toMatchObject({ col: spot.col, row: spot.row, outsideWalls: false });
+    const factor = checkPlacement('woodcutter', spot, { ...ctx, builtTypes: new Set(['woodcutter']) });
+    if (!factor.ok) throw new Error('placement');
+    expect(done.resources['wood']?.ratePerHour).toBeCloseTo(
+      CAPITAL_BASE_RATE_PER_HOUR.wood + 40 * factor.factors.total,
+      4,
+    );
+  });
+
+  it('marks a building outside the walls so a later raid can reach it', async () => {
+    const deposits = generateDeposits(kingdomId);
+    const outer = deposits.find((d) => d.kind === 'forest' && d.outer)!;
+    const res = await place('woodcutter', { col: outer.col, row: outer.row });
+    expect(res.statusCode).toBe(201);
+    clock += (buildSeconds('woodcutter', 1) + 1) * SECOND;
+    const wc = (await get()).buildings.find((b) => b.type === 'woodcutter');
+    expect(wc?.outsideWalls).toBe(true);
+  });
+
+  it('refuses spots far from the deposit, on other buildings, or out of bounds, charging nothing', async () => {
+    const v = await get();
+    const wood0 = amountOf(v, 'wood');
+    expect((await place('mine', { col: 8, row: 8 })).json().error).toBe('blocked_by_building');
+    expect((await place('mine', { col: 19, row: 19 })).json().error).toBe('out_of_bounds');
+    const deposits = generateDeposits(kingdomId);
+    let far: { col: number; row: number } | undefined;
+    for (let row = 0; row < 19 && !far; row++) {
+      for (let col = 0; col < 19 && !far; col++) {
+        const c = checkPlacement('mine', { col, row }, { deposits, others: [], builtTypes: new Set() });
+        if (!c.ok && c.error === 'no_deposit_near') far = { col, row };
+      }
+    }
+    expect((await place('mine', far)).json().error).toBe('no_deposit_near');
+    expect(amountOf(await get(), 'wood')).toBeCloseTo(wood0);
+  });
+
+  it('uses the default layout when no spot is given', async () => {
+    const deposits = generateDeposits(kingdomId);
+    const expected = defaultSpot('quarry', { deposits, others: [], builtTypes: new Set() })!;
+    expect((await place('quarry')).statusCode).toBe(201);
+    expect((await get()).queue[0]).toMatchObject({ type: 'quarry', col: expected.col, row: expected.row });
   });
 });

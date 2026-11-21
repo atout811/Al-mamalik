@@ -1,4 +1,4 @@
-import { buildResult, type TerrainId, type UtcMillis } from '@mamalik/shared';
+import { buildResult, outsideWallsFlag, type TerrainId, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
@@ -41,18 +41,38 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   const kingdom = await lockKingdom(tx, kingdomId);
   if (!kingdom) return;
 
-  const [entry] = await tx.query<{ region_id: string; building_type: string; target_level: number }>(
-    `select region_id, building_type, target_level from build_queue
+  const [entry] = await tx.query<{
+    region_id: string;
+    building_type: string;
+    target_level: number;
+    col: number | null;
+    row: number | null;
+  }>(
+    `select region_id, building_type, target_level, col, row from build_queue
      where id = $1 and kingdom_id = $2 and status = 'in_progress'`,
     [queueId, kingdomId],
   );
   if (!entry) return;
 
   await tx.query(
-    `insert into buildings (kingdom_id, region_id, type, level, created_at, updated_at)
-     values ($1, $2, $3, $4, $5, $5)
+    `insert into buildings (kingdom_id, region_id, type, level, created_at, updated_at, col, row, outside_walls)
+     values ($1, $2, $3, $4, $5, $5, $6, $7, $8)
      on conflict (region_id, type) do update set level = excluded.level, updated_at = excluded.updated_at`,
-    [kingdomId, entry.region_id, entry.building_type, entry.target_level, iso(firesAt)],
+    [
+      kingdomId,
+      entry.region_id,
+      entry.building_type,
+      entry.target_level,
+      iso(firesAt),
+      entry.col,
+      entry.row,
+      entry.region_id === kingdom.capital_region_id
+        ? outsideWallsFlag(
+            entry.building_type,
+            entry.col != null && entry.row != null ? { col: entry.col, row: entry.row } : null,
+          )
+        : false,
+    ],
   );
   const after = await refreshEconomy(tx, kingdom, firesAt);
   const [land] = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(

@@ -325,6 +325,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       kingdomId,
       regionId: body.regionId,
       type: body.type,
+      ...(body.col !== undefined && body.row !== undefined ? { col: body.col, row: body.row } : {}),
       now: now(),
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);

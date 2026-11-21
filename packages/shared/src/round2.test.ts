@@ -215,7 +215,7 @@ describe('ETA and the night truce', () => {
 describe('plain-language rules', () => {
   it('says where a building may stand', () => {
     expect(locationRule('farm')).toBe(
-      'Farm: build in an outer region, never in the capital, on plains (makes food) or riverbank (makes food).',
+      'Farm: build in any region you own, on plains (makes food) or riverbank (makes food). In the capital, place it on or within two cells of a fertile deposit; closer to the deposit and the stockpile, inside the walls, makes more.',
     );
     expect(locationRule('houses')).toBe('Houses: build in the capital only.');
     expect(locationRule('mine')).toContain('mountains that has iron');
