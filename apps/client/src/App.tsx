@@ -62,6 +62,7 @@ export function App() {
   const [menu, setMenu] = useState(false);
   const [mapData, setMapData] = useState<MapView | null>(null);
   const [mapDrawn, setMapDrawn] = useState(false);
+  const [townDrawn, setTownDrawn] = useState(false);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -102,6 +103,16 @@ export function App() {
     setMenu(false);
   }, []);
   const onDrawn = useCallback(() => setMapDrawn(true), []);
+  const onTownDrawn = useCallback(() => setTownDrawn(true), []);
+  // The capital is built fresh each visit: show the loading screen until its first frame (never longer than 12 s).
+  useEffect(() => {
+    if (view !== 'capital') {
+      setTownDrawn(false);
+      return;
+    }
+    const t = window.setTimeout(() => setTownDrawn(true), 12_000);
+    return () => window.clearTimeout(t);
+  }, [view]);
 
   // Never leave the player on the loading screen if the map is slow or fails.
   useEffect(() => {
@@ -186,7 +197,13 @@ export function App() {
     );
   }
 
-  const loadingText = !kingdom ? 'بنحمّل' : view === 'map' && !mapDrawn ? 'بنفرد الخريطة' : null;
+  const loadingText = !kingdom
+    ? 'بنحمّل'
+    : view === 'map' && !mapDrawn
+      ? 'بنفرد الخريطة'
+      : view === 'capital' && !townDrawn
+        ? 'بنبني العاصمة'
+        : null;
   const actions = {
     onBack: () => go('map'),
     onOpen: go,
@@ -213,7 +230,7 @@ export function App() {
         {view !== 'map' && (
           <div key={view} className={`screen screen-${view} page`}>
             <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
-              {view === 'capital' && <CapitalScreen state={k} />}
+              {view === 'capital' && <CapitalScreen state={k} onDrawn={onTownDrawn} />}
               {view === 'command' && kingdom && <Command state={k} kingdomId={kingdom.id} />}
               {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
               {view === 'alerts' && <Notifications />}

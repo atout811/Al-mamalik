@@ -19,6 +19,8 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected minZoom = 1;
   protected reduced = false;
   protected fixedViewport = false;
+  /** Extra world px the camera may show past the edges (room for overlays that cover part of the screen). */
+  protected overscan = 100;
   private x: number;
   private y: number;
   private target: { x: number; y: number; zoom: number } | null = null;
@@ -291,8 +293,11 @@ export abstract class AtlasScene extends Phaser.Scene {
 
   private apply() {
     // Allow a little overscan for edge structures and the overlaid controls.
-    const halfW = Math.max(this.width * 0.15, (this.width + 100 - this.view.width / this.zoom) / 2);
-    const halfH = Math.max(this.height * 0.15, (this.height + 100 - this.view.height / this.zoom) / 2);
+    const halfW = Math.max(this.width * 0.15, (this.width + this.overscan - this.view.width / this.zoom) / 2);
+    const halfH = Math.max(
+      this.height * 0.15,
+      (this.height + this.overscan - this.view.height / this.zoom) / 2,
+    );
     this.x = Phaser.Math.Clamp(this.x, this.width / 2 - halfW, this.width / 2 + halfW);
     this.y = Phaser.Math.Clamp(this.y, this.height / 2 - halfH, this.height / 2 + halfH);
     this.cameras.main.setZoom(this.zoom * this.dpr).centerOn(this.x, this.y);
@@ -305,8 +310,8 @@ export abstract class AtlasScene extends Phaser.Scene {
       const k = 1 - Math.exp(-dt / 90);
       const { x, y, zoom } = this.target;
       // Clamp the destination as well so a flight to the edge always settles.
-      const halfW = Math.max(this.width * 0.15, (this.width + 100 - this.view.width / zoom) / 2);
-      const halfH = Math.max(this.height * 0.15, (this.height + 100 - this.view.height / zoom) / 2);
+      const halfW = Math.max(this.width * 0.15, (this.width + this.overscan - this.view.width / zoom) / 2);
+      const halfH = Math.max(this.height * 0.15, (this.height + this.overscan - this.view.height / zoom) / 2);
       this.target.x = Phaser.Math.Clamp(x, this.width / 2 - halfW, this.width / 2 + halfW);
       this.target.y = Phaser.Math.Clamp(y, this.height / 2 - halfH, this.height / 2 + halfH);
       this.x += (this.target.x - this.x) * k;

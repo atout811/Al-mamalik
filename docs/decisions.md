@@ -600,3 +600,41 @@ by terrain and slowest unit; only milestone-1 units.
   rectangle over each row for taps (the pattern that works for the dim layer).
 - **Left for later:** the pre-login screens (login, profile, seasons picker) are still React in `TitleScreen` (step 5); the
   capital still has its HTML title and select dock (step 4/5); the dock's region select and legend on the map are still HTML.
+
+## 2026-11-21 — Milestone 4, step 4 (capital in Tiny Swords)
+
+- **Top-down, 64 px per cell.** The capital is a 20×20 grid of pack tiles (`kingdom/townLayout.ts`, `CELL = 64`, 2 cells of
+  forest margin). Sprites are drawn at native size or a clean fraction; the opening zoom is 0.5 (12 cells wide on a phone),
+  so at dpr 2 it is 1:1. Grid logic, `BUILDING_SLOTS`, fort rules and every command are unchanged. The old isometric
+  scene is replaced inside `CapitalGrid.tsx` (same file and `CapitalGrid` component, new `TownData`/`TownActions` props).
+- **The pack has no farm, mine, market, forge, stable or wall pieces.** Each slot is a pack building (castle, tower,
+  barracks, archery, monastery, house 1–3) or a pack house plus props that say what it does: farm = house + grazing sheep,
+  woodcutter = trees + stump + woodpile + pawn with an axe, quarry = rocks + pawn with a pickaxe, mine = gold stones + glow
+  - pawn, forge = house + fire + tools, market = house + gold + meat, spy den = dark-tinted house, hero hall = a small
+    castle. Houses grow from one to three with the level. Walls come from the ground sheet: **stone wall = the cliff
+    stone-face tile, wooden wall = three stumps, gate = stone tile tinted wood + a drawn dark arch (the only code-drawn
+    art), tower = the pack tower at 0.5, moat = the sea tile.** Colour = my faction (blue), as on the map.
+- **Build ring.** Tapping a plot selects it, flies the camera so the ring clears the bottom dock, and draws round kit
+  buttons in an arc over the plot (build/upgrade hammer, train swords on military buildings, shield = garrison and red
+  swords = design defence on the castle, close) with a paper card under it (name, level, cost, time, or why not). The ring is
+  drawn at a fixed screen size and hit-tested by hand, because the scene has no Phaser input (the host `div` owns pointers).
+  The screen computes `PlotPlan`s from `planBuild`/`planTraining` (so rules stay in `shared`); the HTML select, the build
+  button and the "castle preview" slice are gone. Training from the ring queues a batch of 5 of the building's first unit
+  (the full unit/count choice stays in the command centre until step 5).
+- **Motion tied to real state.** A running build order sends two pawns (one on small plots) out of the castle door to the
+  plot with a hammer and dust puffs for as long as the timer runs; they walk home when it ends. A finished level pops
+  the building in with a dust burst. A running training batch shows two warriors drilling outside that building.
+  Stationed troops stand on the plaza (one soldier per ten troops, up to four per unit type); a new batch **walks out of its
+  barracks** to the plaza. Garrison guards stand on towers and walls and walk up from the plaza when the garrison grows.
+  Fortification orders send a pawn to hammer at the first pending piece.
+- **Alive when nothing happens:** townsfolk stroll, carriers shuttle wood/gold/meat to the castle door, sheep graze and
+  wander, chimneys puff smoke, the forge burns, trees sway. `prefers-reduced-motion` stops all of it (static scene).
+- **Garrison drag** stays the React `GarrisonPanel` (step 5 moves it); the town reflects the result by moving the guards.
+- **Loading:** the capital shows the painted loading screen until its first frame ("بنبني العاصمة"), 12 s safety timeout.
+- **`AtlasScene.overscan`** (default 100) lets a scene show more empty margin past the world edge; the town uses 460 so a
+  plot at the bottom can be raised above the dock.
+- **Deleted:** `KeepSlice.tsx` (dev-only isometric preview) and `capitalLocals.ts`. **Kept for step 8:** `capitalIso`,
+  `capitalArt`, `capitalBuildings`, `capitalGround`, `capitalSpecs`, `fortArt`, `keepSlice*` are still used by the replay
+  (`ReplayGrid`, `replayTown`); step 8 deletes them with it.
+- **Not verified:** the preview pane renders at about 1 fps (software GL), so motion was checked by reading actor positions
+  and animation keys from the scene, not by eye. Check the feel on a real phone.

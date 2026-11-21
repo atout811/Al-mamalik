@@ -1,12 +1,14 @@
-import { lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ACTIVE_MILESTONE,
   buildingCells,
-  BUILDINGS,
   currentAmount,
   planBuild,
+  planTraining,
   RESOURCE_IDS,
+  UNIT_IDS,
+  UNITS,
   shortfall,
-  type BuildingId,
   type ResourceAmounts,
   cellKey,
   diffLayout,
@@ -21,15 +23,16 @@ import {
   type ResourceId,
 } from '@mamalik/shared';
 import { api } from '../api.ts';
-import { DEMO } from '../demo.ts';
 import {
   CapitalGrid,
   type CapitalCell,
   type CapitalGridHandle,
   type FortDraw,
+  type PlotPlan,
+  type TownData,
 } from '../kingdom/CapitalGrid.tsx';
 import { GarrisonPanel } from '../kingdom/GarrisonPanel.tsx';
-import { capitalPlots, constructionProgress, fortHealth, plotAt } from '../kingdom/layout.ts';
+import { capitalPlots, constructionProgress, fortHealth } from '../kingdom/layout.ts';
 import { capitalPreview } from '../kingdom/capitalPreview.ts';
 import { atlasChrome } from '../ui/sceneArt.ts';
 import { SceneTitle, SceneTools } from '../ui/SceneTools.tsx';
@@ -49,9 +52,6 @@ import { Loading } from '../ui/Shell.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 
 type Tool = FortKind | 'erase';
-const KeepSlice = import.meta.env.DEV
-  ? lazy(() => import('../kingdom/KeepSlice.tsx').then((m) => ({ default: m.KeepSlice })))
-  : null;
 const BLOCKED = buildingCells();
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
 const costText = (cost: Partial<Record<ResourceId, number>>) =>
@@ -60,14 +60,21 @@ const costText = (cost: Partial<Record<ResourceId, number>>) =>
     .join(' + ') || 'مجاناً';
 
 /** Playable capital and fortification editor on the same projected grid. */
-export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpenMap?: () => void }) {
+export function CapitalScreen({
+  state,
+  onOpenMap,
+  onDrawn,
+}: {
+  state: KingdomState;
+  onOpenMap?: () => void;
+  onDrawn?: () => void;
+}) {
   const { kingdom: liveKingdom, run, busy, now, actionError } = state;
   const kingdom = useMemo(
     () => (visualDemo && liveKingdom ? capitalPreview(liveKingdom) : liveKingdom),
     [liveKingdom],
   );
   const [selected, setSelected] = useState<CapitalCell | null>(null);
-  const [showKeepSlice, setShowKeepSlice] = useState(false);
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
   const [garrisonOpen, setGarrisonOpen] = useState(false);
@@ -175,7 +182,68 @@ export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpe
     return out;
   }, [kingdom, editing, draft, current, built]);
 
-  const data = useMemo(
+  // What each plot can do right now. Worked out from the rules in `shared`; the town only draws it.
+  const plansNow: Record<string, PlotPlan> = {};
+  if (kingdom && capital) {
+    const headroom = kingdom.populationCap - kingdom.population - kingdom.militaryPopulation;
+    for (const plot of plots) {
+      const plan = buildingPlans.get(plot.type);
+      if (!plan) continue;
+      const lack = plan.ok ? shortfall(resources, plan.cost) : [];
+      const note = !plan.ok
+        ? ERROR_MESSAGES[plan.error]
+        : !seasonActive
+          ? ERROR_MESSAGES.season_closed
+          : lack.length > 0
+            ? `ناقص ${lack.map(resName).join('، ')}`
+            : null;
+      const unit = UNIT_IDS.find(
+        (u) => UNITS[u].trainedAt === plot.type && UNITS[u].milestone <= ACTIVE_MILESTONE,
+      );
+      let train: PlotPlan['train'] = null;
+      if (unit && plot.level > 0) {
+        const tp = planTraining({ unit, count: 5, buildingLevel: plot.level, populationHeadroom: headroom });
+        const tl = tp.ok ? shortfall(resources, tp.cost) : [];
+        train = {
+          label: `٥ ${UNITS[unit].nameAr}`,
+          cost: tp.ok ? costText(tp.cost) : '',
+          note: !tp.ok
+            ? ERROR_MESSAGES[tp.error]
+            : !seasonActive
+              ? ERROR_MESSAGES.season_closed
+              : tl.length > 0
+                ? `ناقص ${tl.map(resName).join('، ')}`
+                : null,
+          canAct: tp.ok && seasonActive && tl.length === 0,
+        };
+      }
+      plansNow[plot.type] = {
+        verb: plot.level ? 'upgrade' : 'build',
+        cost: plan.ok ? costText(plan.cost) : '',
+        time: plan.ok ? formatDuration(plan.seconds * 1000) : '',
+        note,
+        canAct: plan.ok && seasonActive && lack.length === 0,
+        train,
+      };
+    }
+  }
+  // Resources tick once a second: repaint the town only when something it shows actually changes.
+  const plansKey = JSON.stringify(plansNow);
+  const plans = useMemo(() => JSON.parse(plansKey) as Record<string, PlotPlan>, [plansKey]);
+  const stationed = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const a of kingdom?.armies ?? []) {
+      if (a.status !== 'stationed' || a.regionId !== kingdom?.capitalRegionId) continue;
+      for (const [id, n] of Object.entries(a.units)) out[id] = (out[id] ?? 0) + (n ?? 0);
+    }
+    return out;
+  }, [kingdom]);
+  const drilling = useMemo(
+    () => (kingdom?.training ?? []).filter((t) => t.status === 'in_progress').map((t) => t.buildingType),
+    [kingdom],
+  );
+
+  const data = useMemo<TownData>(
     () => ({
       plots,
       forts,
@@ -185,8 +253,13 @@ export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpe
         wall: Object.values(kingdom?.garrison.wall ?? {}).reduce((sum, n) => sum + (n ?? 0), 0),
         gate: Object.values(kingdom?.garrison.gate ?? {}).reduce((sum, n) => sum + (n ?? 0), 0),
       },
+      stationed,
+      drilling,
+      plans,
+      busy,
+      quiet: garrisonOpen,
     }),
-    [plots, forts, editing, visualUpgrades, kingdom],
+    [plots, forts, editing, visualUpgrades, kingdom, stationed, drilling, plans, busy, garrisonOpen],
   );
 
   /** The garrison as saved (or the sample one) on top of the given pieces. */
@@ -234,20 +307,31 @@ export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpe
   );
 
   if (!kingdom) return <Loading />;
-  if (DEMO && KeepSlice && showKeepSlice) return <KeepSlice onClose={() => setShowKeepSlice(false)} />;
-  const focus = selected && !editing ? plotAt(plots, selected.col, selected.row) : undefined;
   const selectedFort =
     selected && !editing ? forts.find((f) => f.col === selected.col && f.row === selected.row) : undefined;
-  const selectedName = focus
-    ? BUILDINGS[focus.type as BuildingId].nameAr
-    : selectedFort
-      ? FORTS[selectedFort.kind].nameAr
-      : 'أرض فاضية';
   const capitalName =
     kingdom.regions.find((region) => region.id === kingdom.capitalRegionId)?.name ?? kingdom.name;
   const order = kingdom.fort.order;
-  const selectedBuild = focus ? buildingPlans.get(focus.type) : undefined;
-  const missing = selectedBuild?.ok ? shortfall(resources, selectedBuild.cost) : [];
+
+  const townActions = {
+    onBuild: (type: string) => {
+      if (capital) void run(() => api.build(kingdom.id, capital.id, type));
+    },
+    onTrain: (type: string) => {
+      const unit = UNIT_IDS.find(
+        (u) => UNITS[u].trainedAt === type && UNITS[u].milestone <= ACTIVE_MILESTONE,
+      );
+      if (unit) void run(() => api.train(kingdom.id, unit, 5));
+    },
+    onGarrison: () => {
+      setSelected(null);
+      setGarrisonOpen(true);
+    },
+    onDesign: () => {
+      setSelected(null);
+      startEdit();
+    },
+  };
 
   const submit = async () => {
     await run(() => api.fortify(kingdom.id, edit));
@@ -269,6 +353,9 @@ export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpe
       )}
       <CapitalGrid
         data={data}
+        actions={townActions}
+        onClear={() => setSelected(null)}
+        {...(onDrawn ? { onDrawn } : {})}
         selected={selected}
         now={now}
         onTap={tap}
@@ -288,84 +375,14 @@ export function CapitalScreen({ state, onOpenMap }: { state: KingdomState; onOpe
         )}
       </SceneTools>
       <div className="fort-sheet atlas-dock" dir="rtl">
-        {!editing && !garrisonOpen && (
-          <div className="atlas-inspect">
-            <select
-              aria-label="اختار مبنى في العاصمة"
-              value={focus?.type ?? ''}
-              onChange={(event) => {
-                const plot = plots.find((p) => p.type === event.target.value);
-                if (!plot) {
-                  setSelected(null);
-                  return;
-                }
-                setSelected({ col: plot.col, row: plot.row });
-                handle.current?.focusPlot(plot);
-              }}
-            >
-              <option value="">مباني العاصمة</option>
-              {plots
-                .filter((p) => p.level || p.order || p === focus || buildingPlans.get(p.type)?.ok)
-                .map((p) => (
-                  <option key={p.type} value={p.type}>
-                    {BUILDINGS[p.type as BuildingId].nameAr}
-                  </option>
-                ))}
-            </select>
-            {DEMO && (
-              <button className="btn small secondary" onClick={() => setShowKeepSlice(true)}>
-                معاينة القلعة
-              </button>
-            )}
-            {selected && (
-              <button
-                className="atlas-close"
-                aria-label="اقفل تفاصيل المربع"
-                onClick={() => setSelected(null)}
-              >
-                ×
-              </button>
-            )}
-          </div>
-        )}
-        {selected && !editing && !garrisonOpen && (
+        {selectedFort && !editing && !garrisonOpen && (
           <div className="atlas-selection capital-selection" aria-live="polite">
-            <strong>{selectedName}</strong>
+            <strong>{FORTS[selectedFort.kind].nameAr}</strong>
             <span>
-              {focus?.order?.status === 'in_progress'
-                ? `تحت الإنشاء · ${formatDuration(Math.max(0, (focus.order.completesAt ?? now) - now))}`
-                : focus?.order?.status === 'queued'
-                  ? 'في طابور البناء'
-                  : focus?.level
-                    ? `مستوى ${focus.level}${upgradable.has(focus.type) ? ' · متاح للتطوير' : ''}`
-                    : selectedFort
-                      ? selectedFort.state === 'pending'
-                        ? 'تحت الإنشاء'
-                        : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}٪`
-                      : 'مكان للبناء'}
+              {selectedFort.state === 'pending'
+                ? 'تحت الإنشاء'
+                : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}٪`}
             </span>
-            {focus?.order?.status === 'in_progress' && (
-              <progress
-                aria-label="تقدم البناء"
-                max={1}
-                value={constructionProgress(focus.order.startedAt, focus.order.completesAt, now)}
-              />
-            )}
-            {!visualDemo && focus && !focus.order && selectedBuild?.ok && capital && (
-              <div className="fort-row">
-                <span className="fort-sum">
-                  {costText(selectedBuild.cost)}
-                  {missing.length > 0 ? ` · ناقص ${missing.map(resName).join('، ')}` : ''}
-                </span>
-                <button
-                  className="btn small"
-                  disabled={busy || !seasonActive || missing.length > 0}
-                  onClick={() => void run(() => api.build(kingdom.id, capital.id, selectedBuild.type))}
-                >
-                  {focus.level ? 'طوّر' : 'ابني'}
-                </button>
-              </div>
-            )}
           </div>
         )}
         {visualDemo ? (

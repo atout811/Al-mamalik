@@ -1,55 +1,48 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
-import { BUILDINGS, isBuildingId } from '@mamalik/shared';
+import { BUILDINGS, GRID, isBuildingId, isUnitId, UNITS } from '@mamalik/shared';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
-import { hex, paintTexture, pigment as p, textOnMap } from '../ui/sceneArt.ts';
+import { COLORS, kitText, Patch, prepareKit } from '../ui/kit/index.ts';
 import {
-  chimneyMouth,
-  paintPlot,
-  paintPlotBase,
-  paintPlotShell,
-  paintPlotYard,
-  paintScaffold,
-  plotOutline,
-} from './capitalBuildings.ts';
-import { CAPITAL_PALMS, paintCapitalGround, paintPalm } from './capitalGround.ts';
+  buildingTexture,
+  fxKey,
+  ICON,
+  iconKey,
+  loadTsAssets,
+  registerTsAnimations,
+  spriteForUnit,
+  T_SHADOW,
+  T_WATER,
+  tilesetTexture,
+  unitAnim,
+  type Faction,
+  type TsUnit,
+} from '../ui/tsAssets.ts';
+import type { FortDraw } from './fortArt.ts';
+import { constructionProgress, plotAt, type CapitalPlot } from './layout.ts';
 import {
-  CAPITAL_HEIGHT,
-  CAPITAL_ORIGIN,
-  CAPITAL_WIDTH,
-  capitalDepth,
+  at,
+  CASTLE_DOOR,
+  CELL,
+  cellAt,
+  cellCentre,
+  cellOrigin,
+  doorOf,
   EDIT_ZOOM,
-  isoQuad,
-  KEEP_CENTER,
-  pickCapitalArt,
-  pickCapitalCell,
-  projectIso,
-  type IsoPoint,
-} from './capitalIso.ts';
-import {
-  LOCAL_FRAMES,
-  LOCAL_HEIGHT,
-  LOCAL_WIDTH,
-  localFrame,
-  localPose,
-  localRoute,
-  paintLocal,
-  type LocalRole,
-} from './capitalLocals.ts';
-import { buildingSpec } from './capitalSpecs.ts';
-import {
-  fortPositions,
-  fortRise,
-  fortSpec,
-  guard,
-  paintFort,
-  paintFortShadow,
-  type FortDraw,
-} from './fortArt.ts';
-import { castShadow, paintKeep } from './keepSliceArt.ts';
-import { COURT_RISE, paintCourtyard } from './keepSliceGround.ts';
-import { constructionProgress, GRID, plotAt, type CapitalPlot } from './layout.ts';
+  lookFor,
+  PAD,
+  paradeSpot,
+  PLAZA,
+  routeVia,
+  soldiersFor,
+  WALL_FRAMES,
+  WORLD_PX,
+  type Job,
+  type Look,
+  type Point,
+} from './townLayout.ts';
+
 export type { FortDraw } from './fortArt.ts';
 
 export interface CapitalCell {
@@ -57,490 +50,1057 @@ export interface CapitalCell {
   row: number;
 }
 
-interface CapitalData {
+/** What tapping a plot can do, worked out by the screen from the rules in `shared`. */
+export interface PlotPlan {
+  verb: 'build' | 'upgrade';
+  /** Short cost line, e.g. "٢٠ خشب + ٣٠ أكل". */
+  cost: string;
+  /** "٣ د" style time, empty when unknown. */
+  time: string;
+  /** Why it cannot be done right now (shown on the ring), or null. */
+  note: string | null;
+  canAct: boolean;
+  /** Train a batch here (military buildings only). */
+  train: { label: string; cost: string; note: string | null; canAct: boolean } | null;
+}
+
+export interface TownData {
   plots: readonly CapitalPlot[];
   forts: readonly FortDraw[];
   upgradable: ReadonlySet<string>;
   editing: boolean;
   guards: { wall: number; gate: number };
+  /** Troops stationed in the capital, by unit id. */
+  stationed: Readonly<Record<string, number>>;
+  /** Buildings with a training batch running (soldiers drill outside while it runs). */
+  drilling: readonly string[];
+  plans: Readonly<Record<string, PlotPlan>>;
+  busy: boolean;
+  /** Garrison panel is open: the ring stays closed. */
+  quiet: boolean;
 }
 
-type Progress = { bar: Phaser.GameObjects.Rectangle; start: number; end: number };
-type Label = { text: Phaser.GameObjects.Text; plot: CapitalPlot };
-type Drawable = { value: CapitalCell; depth: number; contains: (x: number, y: number) => boolean };
-type Shadow = { at: IsoPoint; paint: (c: CanvasRenderingContext2D) => void };
-type Local = {
-  role: LocalRole;
-  route: ReturnType<typeof localRoute>;
-  home: IsoPoint;
-  image: Phaser.GameObjects.Image;
-  elapsed: number;
+export interface TownActions {
+  onBuild: (type: string) => void;
+  onTrain: (type: string) => void;
+  onGarrison: () => void;
+  onDesign: () => void;
+}
+
+type Spec = { unit: TsUnit; idle: string; run: string; work?: string; origin: number; scale: number };
+type Stop = { to: Point; run?: string; pause: number };
+interface Actor {
+  key: string;
+  sprite: Phaser.GameObjects.Sprite;
+  spec: Spec;
+  faction: Faction;
+  path: Point[];
+  speed: number;
+  /** Next stop on a patrol, asked for whenever the path runs out. */
+  next?: () => Stop | null;
+  wait: number;
+  runKey?: string | undefined;
+  leaving: boolean;
+  leaveTo?: Point;
+  cheer?: boolean;
+  still: boolean;
+}
+
+const depthOf = (y: number) => 100 + y;
+const TOP = 9000;
+const SPEED = 62;
+const rnd = (seed: number) => {
+  const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
 };
-type Puff = { at: IsoPoint; image: Phaser.GameObjects.Image; offset: number };
 
-const WORLD = 'capital-';
-const ABOVE_TOWN = 750;
-const FRAME_SCALE = 1.3;
-const GUARD_COLOUR = p.rust;
-const MAX_GUARDS = 10;
-const centre = (plot: CapitalPlot): IsoPoint => [plot.col + plot.size / 2, plot.row + plot.size / 2];
-const onGround = (col: number, row: number): IsoPoint => projectIso(col, row, 0, CAPITAL_ORIGIN);
+const unitSpec = (
+  faction: Faction,
+  unit: TsUnit,
+  kind: 'build' | 'axe' | 'pickaxe' | 'wood' | 'gold' | 'meat' | 'plain' | 'drill',
+): Spec => {
+  const k = (a: string) => unitAnim(faction, unit as 'pawn', a as never);
+  switch (kind) {
+    case 'build':
+      return { unit, idle: k('idleHammer'), run: k('runHammer'), work: k('hammer'), origin: 0.66, scale: 1 };
+    case 'axe':
+      return { unit, idle: k('idle'), run: k('run'), work: k('axe'), origin: 0.66, scale: 1 };
+    case 'pickaxe':
+      return { unit, idle: k('idle'), run: k('run'), work: k('pickaxe'), origin: 0.66, scale: 1 };
+    case 'wood':
+      return { unit, idle: k('idle'), run: k('runWood'), origin: 0.66, scale: 1 };
+    case 'gold':
+      return { unit, idle: k('idle'), run: k('runGold'), origin: 0.66, scale: 1 };
+    case 'meat':
+      return { unit, idle: k('idle'), run: k('runMeat'), origin: 0.66, scale: 1 };
+    default:
+      return { unit, idle: k('idle'), run: k('run'), origin: 0.66, scale: 1 };
+  }
+};
 
-class CapitalScene extends AtlasScene {
-  private court!: Phaser.GameObjects.Image;
-  private selection!: Phaser.GameObjects.Graphics;
+const soldierSpec = (faction: Faction, unit: TsUnit): Spec => ({
+  unit,
+  idle: unitAnim(faction, unit as 'warrior', 'idle' as never),
+  run: unitAnim(faction, unit as 'warrior', 'run' as never),
+  origin: unit === 'lancer' ? 0.58 : 0.7,
+  scale: unit === 'lancer' ? 0.62 : 1,
+});
+
+class TownScene extends AtlasScene {
+  private objs: Phaser.GameObjects.GameObject[] = [];
   private grid!: Phaser.GameObjects.Graphics;
-  private shadowLayer?: Phaser.GameObjects.Image;
-  private shadowKey = '';
-  private decor: Phaser.GameObjects.GameObject[] = [];
-  private frameKeys = new Set<string>();
-  private usedFrames = new Set<string>();
-  private labels: Label[] = [];
-  private art: Drawable[] = [];
-  private progress: Progress[] = [];
-  private locals: Local[] = [];
-  private smoke: Puff[] = [];
-  private lastFrame = 0;
-  private smokeClock = 0;
+  private highlight!: Phaser.GameObjects.Graphics;
+  private ringLayer: Phaser.GameObjects.Container | null = null;
+  private ringAt: Point = [0, 0];
+  private ringZoom = 0;
+  private ringButtons: {
+    x: number;
+    y: number;
+    r: number;
+    run: () => void;
+    down: Phaser.GameObjects.Image;
+    up: Phaser.GameObjects.Image;
+  }[] = [];
+  private ringBox: { x: number; y: number; w: number; h: number } | null = null;
+  private actors = new Map<string, Actor>();
+  private hits: { plot: CapitalPlot; rect: Phaser.Geom.Rectangle }[] = [];
+  private labels: { text: Phaser.GameObjects.Text; plot: CapitalPlot }[] = [];
+  private progress: { bar: Phaser.GameObjects.Rectangle; start: number; end: number }[] = [];
+  private bobbers: Phaser.GameObjects.Image[] = [];
+  private smoke: { x: number; y: number; next: number }[] = [];
+  private builds: { x: number; y: number; next: number }[] = [];
+  private levels = new Map<string, number>();
+  private first = true;
+  private selected: CapitalCell | null = null;
   private now = 0;
   private timeAt = 0;
-  private selected: CapitalCell | null = null;
+  private lastTime = 0;
+  /** Called once when the first frame of the town is on screen. */
+  onDrawn: (() => void) | null = null;
 
   constructor(
     host: HTMLDivElement,
     dpr: number,
-    private town: CapitalData,
-    private onTap: (col: number, row: number) => void,
+    private town: TownData,
+    private actions: () => TownActions,
+    private faction: Faction,
+    private onTapCell: (col: number, row: number) => void,
+    private onClear: () => void,
   ) {
-    super(host, dpr, CAPITAL_WIDTH, CAPITAL_HEIGHT, CAPITAL_WIDTH, CAPITAL_HEIGHT, 1, {
-      opening: 0.8,
-      max: 1.6,
+    super(host, dpr, WORLD_PX, WORLD_PX, WORLD_PX * 0.92, WORLD_PX * 0.92, 1, { opening: 0.5, max: 1.6 });
+    this.overscan = 460;
+  }
+
+  preload() {
+    loadTsAssets(this, {
+      groups: ['ui', 'buildings', 'units', 'terrain', 'fx'],
+      factions: [this.faction],
+      units: ['pawn', 'warrior', 'archer', 'lancer'],
+      tilesets: [1],
     });
   }
+
+  // ------------------------------------------------------------------ ground
 
   protected paint() {
-    const halfWidth = CAPITAL_WIDTH / 2;
-    const halfHeight = CAPITAL_HEIGHT / 2;
-    for (const left of [0, halfWidth]) {
-      for (const top of [0, halfHeight]) {
-        const key = `${WORLD}ground-${left}-${top}`;
-        paintTexture(this, key, halfWidth, halfHeight, (c) => {
-          c.translate(-left, -top);
-          paintCapitalGround(c, left, top, halfWidth, halfHeight);
+    registerTsAnimations(this);
+    prepareKit(this);
+    this.cameras.main.setBackgroundColor(0x3f6b32);
+    this.bakeGround();
+    this.grid = this.add.graphics().setDepth(3).setVisible(false);
+    for (let i = 0; i <= GRID; i++) {
+      const [x, y] = at(i, 0);
+      const [x2, y2] = at(i, GRID);
+      const [sx, sy] = at(0, i);
+      const [tx, ty] = at(GRID, i);
+      this.grid.lineStyle(1, 0xffffff, 0.3).lineBetween(x, y, x2, y2).lineBetween(sx, sy, tx, ty);
+    }
+    this.highlight = this.add.graphics().setDepth(TOP - 10);
+    this.scatterDecor();
+    this.drawTown();
+    this.time.delayedCall(350, () => this.onDrawn?.());
+  }
+
+  /** Grass with a little colour variation, and tan earth for the plaza and the streets. */
+  private bakeGround() {
+    const tiles = GRID + PAD * 2;
+    const dt = this.textures.addDynamicTexture('town-ground', tiles * CELL, tiles * CELL);
+    if (!dt) return;
+    const street = (col: number, row: number) =>
+      row === 12 ||
+      (row >= 12 && col >= 9 && col <= 10) ||
+      (col >= 6 && col <= 13 && row === 13) ||
+      (row === 7 && col >= 2 && col <= 17) ||
+      (col === 3 && row >= 6 && row <= 12) ||
+      (col === 16 && row >= 6 && row <= 13);
+    for (let r = 0; r < tiles; r++) {
+      for (let c = 0; c < tiles; c++) {
+        const col = c - PAD;
+        const row = r - PAD;
+        const inside = col >= 0 && row >= 0 && col < GRID && row < GRID;
+        const tint = rnd(r * 91 + c) > 0.55 ? 0xeaf3d8 : 0xffffff;
+        dt.stamp(tilesetTexture(1), WALL_FRAMES.grass, c * CELL, r * CELL, {
+          originX: 0,
+          originY: 0,
+          tint,
         });
-        this.add.image(left, top, key).setOrigin(0);
+        if (inside && street(col, row)) dt.fill(0xd2b27a, 0.82, c * CELL, r * CELL, CELL, CELL);
       }
     }
-    const [keepX, keepY] = onGround(KEEP_CENTER.col, KEEP_CENTER.row);
-    paintTexture(this, WORLD + 'court', 268, 144, (c) => {
-      c.translate(134, 72);
-      paintCourtyard(c);
-    });
-    this.grid = this.add.graphics().setDepth(2);
-    for (let i = 0; i <= GRID; i++) {
-      const [x, y] = onGround(i, 0);
-      const [ex, ey] = onGround(i, GRID);
-      const [sx, sy] = onGround(0, i);
-      const [tx, ty] = onGround(GRID, i);
-      this.grid.lineStyle(1.05, p.night, 0.36).lineBetween(x, y, ex, ey).lineBetween(sx, sy, tx, ty);
-    }
-    this.selection = this.add.graphics().setDepth(3);
-    this.paintAmbient();
-    this.court = this.add.image(keepX, keepY, WORLD + 'court').setDepth(0.5);
-    this.drawTown();
+    dt.render();
+    this.add.image(0, 0, 'town-ground').setOrigin(0).setDepth(0);
   }
 
-  private paintAmbient() {
-    const key = WORLD + 'locals';
-    const columns = 8;
-    const atlas = paintTexture(
-      this,
-      key,
-      LOCAL_WIDTH * columns,
-      LOCAL_HEIGHT * Math.ceil(LOCAL_FRAMES.length / columns),
-      (c) => {
-        LOCAL_FRAMES.forEach((frame, i) => {
-          c.save();
-          c.translate(
-            (i % columns) * LOCAL_WIDTH + LOCAL_WIDTH / 2,
-            Math.floor(i / columns) * LOCAL_HEIGHT + 27,
-          );
-          paintLocal(c, frame);
-          c.restore();
-        });
-      },
-    );
-    LOCAL_FRAMES.forEach(({ role, pose, facing, frame }, i) => {
-      atlas.add(
-        localFrame(role, pose, facing, frame),
-        0,
-        (i % columns) * LOCAL_WIDTH,
-        Math.floor(i / columns) * LOCAL_HEIGHT,
-        LOCAL_WIDTH,
-        LOCAL_HEIGHT,
-      );
-    });
-    paintTexture(this, WORLD + 'smoke', 32, 32, (c) => {
-      const plume = c.createRadialGradient(15, 16, 1, 16, 16, 15);
-      plume.addColorStop(0, hex(p.cream) + 'c9');
-      plume.addColorStop(0.48, hex(p.parchment) + '90');
-      plume.addColorStop(1, hex(p.parchment) + '00');
-      c.fillStyle = plume;
-      c.fillRect(0, 0, 32, 32);
-    });
-    paintTexture(this, WORLD + 'palm', 48, 54, (c) => {
-      c.translate(24, 46);
-      paintPalm(c);
-    });
-    for (const [col, row] of CAPITAL_PALMS) {
-      const [x, y] = onGround(col, row);
-      this.add
-        .image(x, y, WORLD + 'palm')
-        .setOrigin(0.5, 46 / 54)
-        .setDepth(capitalDepth(col, row, 40));
+  /** Trees and bushes in the margin, stones here and there: the clearing the town stands in. */
+  private scatterDecor() {
+    const put = (key: string, x: number, y: number, scale: number, oy: number) => {
+      const s = this.add.sprite(x, y, key).setOrigin(0.5, oy).setScale(scale).setDepth(depthOf(y));
+      if (this.anims.exists(key)) {
+        s.play(key);
+        if (!this.reduced) s.anims.setProgress(rnd(x + y));
+      }
+    };
+    let n = 0;
+    for (let i = 0; i < 90; i++) {
+      n++;
+      const side = i % 4;
+      const along = rnd(n * 3.1) * WORLD_PX;
+      const depth = rnd(n * 7.7) * PAD * CELL * 0.8 + 18;
+      const [x, y] =
+        side === 0
+          ? [along, depth]
+          : side === 1
+            ? [along, WORLD_PX - depth * 0.7]
+            : side === 2
+              ? [depth, along]
+              : [WORLD_PX - depth, along];
+      const kind = rnd(n * 5.3);
+      if (kind < 0.55) put(`ts:tree:${1 + (i % 4)}`, x, y + 60, 0.7, 0.85);
+      else if (kind < 0.8) put(`ts:bush:${1 + (i % 4)}`, x, y, 0.6, 0.8);
+      else put(`ts:rock:${1 + (i % 4)}`, x, y, 0.8, 0.8);
     }
-    paintTexture(this, WORLD + 'guard', LOCAL_WIDTH, LOCAL_HEIGHT, (c) => guard(c, 12, 25, GUARD_COLOUR));
   }
 
-  private frame(
-    name: string,
-    at: IsoPoint,
-    anchor: IsoPoint,
-    width: number,
-    top: number,
-    bottom: number,
-    depth: number,
-    draw: (c: CanvasRenderingContext2D) => void,
-    pick?: CapitalCell,
-  ) {
-    const key = WORLD + name;
-    const [x, y] = at;
-    const left = width / 2;
-    const height = top + bottom;
-    this.usedFrames.add(key);
-    if (!this.frameKeys.has(key)) {
-      paintTexture(
-        this,
-        key,
-        width,
-        height,
-        (c) => {
-          c.translate(left, top);
-          draw(c);
-        },
-        FRAME_SCALE,
-      );
-      this.frameKeys.add(key);
-    }
+  // ------------------------------------------------------------------ actors
+
+  private makeActor(
+    key: string,
+    spec: Spec,
+    pos: Point,
+    extra: Partial<Pick<Actor, 'speed' | 'next' | 'cheer'>> = {},
+  ): Actor {
     const sprite = this.add
-      .image(x + anchor[0], y + anchor[1], key)
-      .setOrigin((left + anchor[0]) / width, (top + anchor[1]) / height)
-      .setDisplaySize(width, height)
-      .setDepth(depth);
-    this.decor.push(sprite);
-    if (pick) {
-      const pixelX = sprite.frame.width / width;
-      const pixelY = sprite.frame.height / height;
-      this.art.push({
-        value: pick,
-        depth,
-        contains: (px, py) => {
-          const sx = px - x + left;
-          const sy = py - y + top;
-          return (
-            sx >= 0 &&
-            sy >= 0 &&
-            sx < width &&
-            sy < height &&
-            (this.textures.getPixelAlpha(Math.floor(sx * pixelX), Math.floor(sy * pixelY), key) ?? 0) > 96
-          );
-        },
-      });
-    }
-    return sprite;
+      .sprite(pos[0], pos[1], spec.idle)
+      .setOrigin(0.5, spec.origin)
+      .setScale(spec.scale)
+      .setDepth(depthOf(pos[1]));
+    if (this.anims.exists(spec.idle)) sprite.play(spec.idle);
+    const a: Actor = {
+      key,
+      sprite,
+      spec,
+      faction: this.faction,
+      path: [],
+      speed: extra.speed ?? SPEED,
+      wait: 0,
+      leaving: false,
+      still: false,
+      ...(extra.next ? { next: extra.next } : {}),
+    };
+    this.actors.set(key, a);
+    return a;
   }
+
+  private play(a: Actor, key: string | undefined, once = false) {
+    if (!key || !this.anims.exists(key) || a.runKey === key) return;
+    a.runKey = key;
+    a.sprite.play(key);
+    if (once) a.sprite.anims.setProgress(0);
+  }
+
+  private walk(a: Actor, route: readonly Point[], run?: string) {
+    a.path = route.map(([c, r]) => at(c, r));
+    if (run) a.spec = { ...a.spec, run };
+    a.runKey = undefined;
+  }
+
+  private updateActors(dt: number) {
+    for (const [key, a] of this.actors) {
+      const s = a.sprite;
+      if (a.path.length) {
+        const [tx, ty] = a.path[0] as Point;
+        const dx = tx - s.x;
+        const dy = ty - s.y;
+        const dist = Math.hypot(dx, dy);
+        const step = (a.speed * dt) / 1000;
+        this.play(a, a.spec.run);
+        if (dist <= step) {
+          s.setPosition(tx, ty);
+          a.path.shift();
+        } else {
+          s.setPosition(s.x + (dx / dist) * step, s.y + (dy / dist) * step);
+          if (Math.abs(dx) > 1) s.setFlipX(dx < 0);
+        }
+        s.setDepth(depthOf(s.y));
+        continue;
+      }
+      if (a.leaving) {
+        s.destroy();
+        this.actors.delete(key);
+        continue;
+      }
+      const stop = a.next && a.wait <= 0 ? a.next() : null;
+      if (stop) {
+        a.path = [stop.to];
+        a.wait = stop.pause;
+        if (stop.run) a.spec = { ...a.spec, run: stop.run };
+        a.runKey = undefined;
+        continue;
+      }
+      a.wait -= dt;
+      this.play(a, a.spec.work && !a.next ? a.spec.work : a.spec.idle);
+    }
+  }
+
+  private hideActors(hidden: boolean) {
+    for (const a of this.actors.values()) a.sprite.setVisible(!hidden);
+  }
+
+  /** Make `key` exist with this spec; new actors walk in along `from` when given (and the town is not just opening). */
+  private ensure(
+    key: string,
+    spec: Spec,
+    home: Point,
+    o: { from?: readonly Point[]; next?: () => Stop | null; speed?: number } = {},
+  ): Actor {
+    const existing = this.actors.get(key);
+    if (existing) {
+      existing.leaving = false;
+      return existing;
+    }
+    const start = o.from && !this.first && !this.reduced ? (o.from[0] as Point) : home;
+    const a = this.makeActor(key, spec, at(start[0], start[1]), {
+      ...(o.next ? { next: o.next } : {}),
+      ...(o.speed ? { speed: o.speed } : {}),
+    });
+    if (o.from && !this.first && !this.reduced) this.walk(a, [...o.from.slice(1), home]);
+    else a.sprite.setPosition(...at(home[0], home[1]));
+    return a;
+  }
+
+  private retire(prefix: string, keep: ReadonlySet<string>) {
+    for (const [key, a] of this.actors) {
+      if (!key.startsWith(prefix) || keep.has(key)) continue;
+      if (a.leaving) continue;
+      if (prefix === 'build:' && key === 'build:fort') continue;
+      if (prefix === 'build:' && !this.reduced) {
+        a.leaving = true;
+        this.walk(a, routeVia(this.cellOf(a.sprite), CASTLE_DOOR));
+      } else {
+        a.sprite.destroy();
+        this.actors.delete(key);
+      }
+    }
+  }
+
+  private cellOf(s: Phaser.GameObjects.Sprite): Point {
+    return [s.x / CELL - PAD, s.y / CELL - PAD];
+  }
+
+  // ------------------------------------------------------------------ the town
 
   private drawTown() {
-    for (const item of this.decor) item.destroy();
-    const elapsedByRole = new Map(this.locals.map((local) => [local.role, local.elapsed]));
-    this.decor = [];
-    this.usedFrames.clear();
+    for (const o of this.objs) o.destroy();
+    this.objs = [];
+    this.hits = [];
     this.labels = [];
     this.progress = [];
-    this.art = [];
-    this.locals = [];
+    this.bobbers = [];
     this.smoke = [];
-
-    const { forts, plots, editing, upgradable, guards } = this.town;
-    const shadowKey = JSON.stringify([
-      plots.filter((plot) => plot.level).map(({ type, level }) => [type, level]),
-      forts
-        .filter(({ state }) => state === 'built')
-        .map(({ kind, col, row, hp }) => [kind, col, row, hp === 0]),
-    ]);
-    const refreshShadow = shadowKey !== this.shadowKey;
-    const shadows: Shadow[] = [];
+    this.builds = [];
+    const keep = (o: Phaser.GameObjects.GameObject) => (this.objs.push(o), o);
+    const { plots, forts, editing, upgradable } = this.town;
+    const nextLevels = new Map<string, number>();
+    const building = new Set<string>();
+    const pawns = new Set<string>();
     this.grid.setVisible(editing);
-    this.court.setVisible(plots.some((plot) => plot.type === 'castle' && plot.level > 0));
 
-    plots.forEach((plot, i) => {
-      if (!isBuildingId(plot.type)) return;
-      const [col, row] = centre(plot);
-      const at = onGround(col, row);
-      const spec = buildingSpec(plot.type, plot.level, plot.size);
-      const role = plot.type === 'houses' ? 'carrier' : plot.type === 'farm' ? 'yard' : null;
-      const order = plot.order?.status;
-      const span = spec?.span ?? (plot.size === 2 ? 0.96 : 1.52);
-      const raise = spec?.kind === 'keep' ? COURT_RISE : 0;
-      const [frontX, frontY] = projectIso(span / 2, span / 2);
-      const anchor: IsoPoint = [frontX, frontY - raise];
-      const depth = capitalDepth(col + span / 2, row + span / 2, i + 1);
-      const raisedAt: IsoPoint = [at[0], at[1] - raise];
-      if (spec) {
-        const split = role && spec.kind === 'plot';
-        const shellFront = split
-          ? Math.max(
-              spec.main.col +
-                spec.main.row +
-                spec.main.width +
-                spec.main.depth +
-                (role === 'carrier' ? 0.27 : 0),
-              spec.annex ? spec.annex.col + spec.annex.row + spec.annex.width + spec.annex.depth : -Infinity,
-            )
-          : span;
-        const shellDepth = capitalDepth(col + shellFront, row, i + 1);
-        const width = Math.ceil(span * 64) + 24;
-        const top =
-          spec.kind === 'keep'
-            ? Math.ceil(Math.max(...spec.blocks.map((block) => block.top)) + 24)
-            : spec.main.top + 33;
-        const image = this.frame(
-          `building-${plot.type}-${plot.level}`,
-          raisedAt,
-          [frontX, frontY],
-          width,
-          top,
-          Math.ceil(frontY) + 13,
-          shellDepth,
-          (c) => {
-            if (spec.kind === 'keep') paintKeep(c, plot.level);
-            else if (split) paintPlotShell(c, spec);
-            else paintPlot(c, spec);
-          },
-          plot,
-        );
-        image.setAlpha(editing ? 0.43 : 1);
-        if (split) {
-          const floor = this.frame(
-            `base-${span}-${spec.main.base}`,
-            at,
-            [frontX, frontY],
-            width,
-            Math.ceil(frontY) + 8,
-            Math.ceil(frontY) + 8,
-            1.1,
-            (c) => paintPlotBase(c, spec),
-          );
-          const yard = this.frame(
-            `yard-${spec.job}-${spec.tier}`,
-            at,
-            [frontX, frontY],
-            width,
-            Math.ceil(frontY) + 18,
-            Math.ceil(frontY) + 12,
-            capitalDepth(col + span * 0.25, row, i + 1),
-            (c) => paintPlotYard(c, spec),
-            plot,
-          );
-          floor.setAlpha(editing ? 0.58 : 1);
-          yard.setAlpha(editing ? 0.47 : 1);
-        }
-        if (refreshShadow)
-          shadows.push({
-            at: raisedAt,
-            paint: (c) =>
-              castShadow(
-                c,
-                spec.kind === 'keep' ? spec.blocks : spec.annex ? [spec.main, spec.annex] : [spec.main],
-              ),
-          });
-        if (!editing && spec.kind === 'plot') {
-          if (role) {
-            const image = this.add
-              .image(...at, WORLD + 'locals', localFrame(role, 'work', 'near', 1))
-              .setOrigin(0.5, 27 / LOCAL_HEIGHT);
-            this.locals.push({
-              role,
-              image,
-              home: at,
-              route: localRoute(role, col, row, span),
-              elapsed: elapsedByRole.get(role) ?? 0,
-            });
-            this.decor.push(image);
-          }
-          const mouth = chimneyMouth(spec);
-          if (mouth) {
-            for (let j = 0; j < 3; j++) {
-              const pos: IsoPoint = [at[0] + mouth[0], at[1] + mouth[1]];
-              const image = this.add.image(...pos, WORLD + 'smoke').setDepth(shellDepth + 0.001);
-              this.smoke.push({ image, at: pos, offset: j / 3 });
-              this.decor.push(image);
-            }
-          }
-        }
+    const place = (
+      key: string,
+      x: number,
+      y: number,
+      scale: number,
+      o: {
+        oy?: number;
+        alpha?: number;
+        tint?: number;
+        flip?: boolean;
+        depth?: number;
+        play?: boolean;
+        pop?: boolean;
+      } = {},
+    ) => {
+      const s = this.add
+        .sprite(x, y, key)
+        .setOrigin(0.5, o.oy ?? 0.9)
+        .setScale(scale)
+        .setAlpha(o.alpha ?? 1)
+        .setFlipX(o.flip ?? false)
+        .setDepth(o.depth ?? depthOf(y));
+      if (o.tint !== undefined) s.setTint(o.tint);
+      if (o.play && this.anims.exists(key)) {
+        s.play(key);
+        if (!this.reduced) s.anims.setProgress(rnd(x * 0.37 + y));
       }
-      if (order) {
-        const paintSpan = Math.min(plot.size - 0.2, span + (order === 'queued' ? 0.36 : 0.18));
-        const height =
-          spec?.kind === 'keep'
-            ? Math.min(51, spec.blocks[0].top + 25)
-            : spec
-              ? Math.min(34, spec.main.top)
-              : 24;
-        this.frame(
-          `order-${order}-${paintSpan}-${height}-${+!spec}`,
-          at,
-          anchor,
-          Math.ceil(paintSpan * 64) + 16,
-          height + 25,
-          Math.ceil(paintSpan * 16) + 13,
-          depth + 0.0001,
-          (c) => {
-            if (order === 'queued') plotOutline(c, paintSpan, true);
-            else paintScaffold(c, paintSpan, height, !spec);
-          },
-          plot,
-        ).setAlpha(editing ? 0.45 : 1);
+      if (o.pop && !this.reduced) {
+        s.setScale(scale * 0.55);
+        this.tweens.add({ targets: s, scaleX: scale, scaleY: scale, duration: 520, ease: 'Back.easeOut' });
       }
-      if (editing) return;
-      if (!order && upgradable.has(plot.type)) {
-        const halo = this.add.graphics().setDepth(1.5);
-        const size = span + 0.21;
-        const points = this.vertices(col - size / 2, row - size / 2, size);
-        halo.fillStyle(p.sun, 0.14).fillPoints(points, true);
-        halo.lineStyle(8, p.sun, 0.13).strokePoints(points, true);
-        halo.lineStyle(4, p.sun, 0.34).strokePoints(points, true);
-        halo.lineStyle(1.5, p.cream, 0.72).strokePoints(points, true);
-        this.decor.push(halo);
-      }
-      if (!spec && !order) return;
-      const title =
-        BUILDINGS[plot.type].nameAr + (plot.level ? ` · ${plot.level.toLocaleString('ar-EG')}` : '');
-      const label = textOnMap(this, at[0], at[1] + frontY + 12, title, 18).setDepth(ABOVE_TOWN);
-      this.labels.push({ text: label, plot });
-      this.decor.push(label);
-      const start = plot.order?.startedAt;
-      const end = plot.order?.completesAt;
-      if (order === 'in_progress' && start != null && end != null) {
-        const y = at[1] + frontY + 25;
-        const back = this.add.rectangle(at[0], y, 59, 7, p.ink).setDepth(ABOVE_TOWN);
-        const bar = this.add
-          .rectangle(at[0] - 27.5, y, 55, 3, p.sun)
-          .setOrigin(0, 0.5)
-          .setDepth(ABOVE_TOWN + 1);
-        this.progress.push({ bar, start, end });
-        this.decor.push(back, bar);
-      }
-    });
-
-    const positions = fortPositions(forts);
-    const guardGroups: { wall: [FortDraw, number, number][]; gate: [FortDraw, number, number][] } = {
-      wall: [],
-      gate: [],
+      keep(s);
+      return s;
     };
-    const outlines = this.add.graphics().setDepth(2.5);
-    this.decor.push(outlines);
-    for (const fort of forts) {
-      const spec = fortSpec(fort, positions);
-      const at = onGround(fort.col + 0.5, fort.row + 0.5);
-      const ground = fort.kind === 'moat';
-      const depth = ground ? 1 : capitalDepth(fort.col + 1, fort.row + 1, 100 + fort.col * GRID + fort.row);
-      const key = `fort-${spec.kind}-${spec.joins}-${spec.damage}-${spec.state}`;
-      this.frame(key, at, [0, 16], 84, 72, 28, depth, (c) => paintFort(c, spec), fort).setAlpha(
-        fort.state === 'new' ? 0.65 : fort.state === 'pending' ? 0.8 : editing && !ground ? 0.76 : 1,
-      );
-      if (fort.state === 'built') {
-        if (refreshShadow) shadows.push({ at, paint: (c) => paintFortShadow(c, spec) });
-        if (spec.damage !== 3 && ['tower', 'wall_wood', 'wall_stone', 'gate'].includes(fort.kind)) {
-          guardGroups[fort.kind === 'gate' ? 'gate' : 'wall'].push([fort, fortRise(spec), depth]);
-        }
+
+    for (const plot of plots) {
+      if (!isBuildingId(plot.type)) continue;
+      const [sx, sy] = at(plot.col, plot.row);
+      const slot = new Phaser.Geom.Rectangle(sx, sy, plot.size * CELL, plot.size * CELL);
+      const order = plot.order;
+      const level = plot.level;
+      const prev = this.levels.get(plot.type) ?? level;
+      nextLevels.set(plot.type, level);
+      const grew = !this.first && level > prev;
+      const dim = editing ? 0.45 : 1;
+      let look: Look | null = lookFor(plot.type, level, plot.size);
+      const ghost = !look && order?.status === 'in_progress';
+      if (ghost) look = lookFor(plot.type, 1, plot.size);
+      const rect = new Phaser.Geom.Rectangle(slot.x, slot.y, slot.width, slot.height);
+
+      if (!look) {
+        this.emptyPlot(plot, slot, dim, keep);
+        this.hits.push({ plot, rect });
       } else {
-        const vertices = this.vertices(fort.col + 0.06, fort.row + 0.06, 0.88);
-        outlines.lineStyle(1.65, fort.state === 'new' ? p.sun : p.walnut, 0.93).strokePoints(vertices, true);
-      }
-    }
-
-    if (!editing) {
-      let remaining = MAX_GUARDS;
-      for (const group of ['gate', 'wall'] as const) {
-        const positions = guardGroups[group];
-        const count = Math.min(guards[group], positions.length, group === 'gate' ? 4 : remaining);
-        for (let i = 0; i < count; i++) {
-          const mounted = positions[Math.floor((i * positions.length) / count)];
-          if (!mounted) continue;
-          const [fort, rise, depth] = mounted;
-          const x = fort.col + 0.53;
-          const y = fort.row + 0.51;
-          const at = projectIso(x, y, rise + 1, CAPITAL_ORIGIN);
-          const actor = this.add
-            .image(...at, WORLD + 'guard')
-            .setOrigin(0.5, 25 / LOCAL_HEIGHT)
-            .setDepth(depth + 0.00001);
-          this.decor.push(actor);
+        for (const p of look.pieces) {
+          const x = sx + p.x * CELL;
+          const y = sy + p.y * CELL;
+          const alpha = (ghost ? 0.62 : 1) * dim;
+          let sprite: Phaser.GameObjects.Sprite;
+          if (p.fire) {
+            sprite = place(fxKey('fire2'), x, y, 0.7, { oy: 0.8, play: true, alpha: dim });
+          } else if (p.building) {
+            place(T_SHADOW, x, y + 4, p.scale * 1.05, { oy: 0.55, alpha: 0.5 * dim, depth: depthOf(y) - 1 });
+            sprite = place(buildingTexture(this.faction, p.building), x, y, p.scale, {
+              oy: 1,
+              alpha,
+              ...(p.tint !== undefined ? { tint: p.tint } : {}),
+              ...(ghost ? { tint: 0xa8c4e6 } : {}),
+              pop: grew,
+            });
+          } else {
+            sprite = place(p.texture ?? 'ts:rock:1', x, y, p.scale, {
+              oy: 0.9,
+              alpha,
+              play: p.animated ?? false,
+              ...(p.flip ? { flip: true } : {}),
+              ...(ghost ? { tint: 0xa8c4e6 } : {}),
+              pop: grew,
+            });
+          }
+          const b = sprite.getBounds();
+          Phaser.Geom.Rectangle.Union(rect, b, rect);
         }
-        remaining -= count;
+        this.hits.push({ plot, rect });
+        if (!editing) this.alive(plot, look, sx, sy);
+      }
+
+      if (grew) this.burst(slot.centerX, slot.bottom - 20);
+
+      // builders: a pawn walks out and hammers for as long as the timer runs
+      if (order?.status === 'in_progress' && !editing) {
+        const key = `build:${plot.type}`;
+        building.add(key);
+        const door = doorOf(plot.type) ?? CASTLE_DOOR;
+        const spot: Point = [door[0] + (plot.size > 2 ? 0.6 : 0.4), door[1] + 0.35];
+        const a = this.ensure(key, unitSpec(this.faction, 'pawn', 'build'), spot, {
+          from: routeVia(CASTLE_DOOR, spot),
+          speed: 78,
+        });
+        a.spec = unitSpec(this.faction, 'pawn', 'build');
+        pawns.add(key);
+        this.builds.push({ x: slot.centerX, y: slot.bottom - 30, next: 0 });
+        // a second pawn on large plots
+        if (plot.size >= 3) {
+          const key2 = `build:${plot.type}:2`;
+          building.add(key2);
+          const spot2: Point = [door[0] - 0.9, door[1] + 0.25];
+          this.ensure(key2, unitSpec(this.faction, 'pawn', 'build'), spot2, {
+            from: routeVia(CASTLE_DOOR, spot2),
+            speed: 70,
+          });
+        }
+      }
+
+      // upgrade hint: a hammer bobs over a building that can be improved right now
+      if (!editing && !order && upgradable.has(plot.type) && level > 0) {
+        const h = this.add
+          .image(slot.centerX, slot.y - 6, iconKey(ICON.hammer))
+          .setScale(0.4)
+          .setDepth(TOP - 20);
+        this.bobbers.push(h);
+        keep(h);
+      }
+
+      if (editing) continue;
+      if (look || order) {
+        const name = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('ar-EG')}` : '');
+        const label = kitText(this, slot.centerX, slot.bottom + 12, name, {
+          size: 17,
+          bold: true,
+          color: COLORS.cream,
+          stroke: '#1d2733',
+          align: 'center',
+        }).setDepth(TOP - 30);
+        this.labels.push({ text: label, plot });
+        keep(label);
+      }
+      if (order?.status === 'in_progress' && order.startedAt != null && order.completesAt != null) {
+        const y = slot.bottom + 30;
+        keep(this.add.rectangle(slot.centerX, y, 62, 8, 0x1d2733).setDepth(TOP - 29));
+        const bar = this.add
+          .rectangle(slot.centerX - 28, y, 56, 4, 0xf2c14e)
+          .setOrigin(0, 0.5)
+          .setDepth(TOP - 28);
+        this.progress.push({ bar, start: order.startedAt, end: order.completesAt });
+        keep(bar);
       }
     }
+    this.retire('build:', building);
 
-    if (refreshShadow) {
-      this.shadowKey = shadowKey;
-      this.drawShadows(shadows);
-    }
-    for (const key of this.frameKeys) {
-      if (this.usedFrames.has(key)) continue;
-      this.textures.remove(key);
-      this.frameKeys.delete(key);
-    }
-    this.drawSelection();
-    this.animate(this.time.now);
+    this.drawForts(forts, editing, place, keep, pawns);
+    this.levels = nextLevels;
+    this.reconcileSoldiers();
+    this.hideActors(editing);
+    this.drawHighlight();
+    this.rebuildRing();
+    this.first = false;
   }
 
-  private drawShadows(shadows: readonly Shadow[]) {
-    const key = WORLD + 'shadows';
-    this.shadowLayer?.destroy();
-    if (this.textures.exists(key)) this.textures.remove(key);
-    // This low-frequency layer keeps cast shadows under the feet of every actor.
-    const area = 0.75;
-    paintTexture(
-      this,
-      key,
-      CAPITAL_WIDTH,
-      CAPITAL_HEIGHT,
-      (c) => {
-        for (const shadow of shadows) {
-          c.save();
-          c.translate(...shadow.at);
-          shadow.paint(c);
-          c.restore();
-        }
-      },
-      area,
+  /** A free plot: a patch of earth with a dashed rim and (when it can be built) a hammer waiting for a tap. */
+  private emptyPlot(
+    plot: CapitalPlot,
+    slot: Phaser.Geom.Rectangle,
+    dim: number,
+    keep: (o: Phaser.GameObjects.GameObject) => Phaser.GameObjects.GameObject,
+  ) {
+    const g = this.add.graphics().setDepth(2).setAlpha(dim);
+    const pad = 5;
+    g.fillStyle(0xb9935a, 0.35).fillRoundedRect(
+      slot.x + pad,
+      slot.y + pad,
+      slot.width - pad * 2,
+      slot.height - pad * 2,
+      10,
     );
-    this.shadowLayer = this.add
-      .image(0, 0, key)
-      .setOrigin(0)
-      .setDisplaySize(CAPITAL_WIDTH, CAPITAL_HEIGHT)
-      .setDepth(0.6);
+    const ok = this.town.plans[plot.type]?.canAct || (this.town.plans[plot.type]?.note ?? null) === null;
+    g.lineStyle(3, 0xf4ead2, ok ? 0.85 : 0.35);
+    const dash = 14;
+    const rim = (x1: number, y1: number, x2: number, y2: number) => {
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      for (let d = 0; d < len; d += dash * 2) {
+        const e = Math.min(len, d + dash);
+        g.lineBetween(
+          x1 + ((x2 - x1) * d) / len,
+          y1 + ((y2 - y1) * d) / len,
+          x1 + ((x2 - x1) * e) / len,
+          y1 + ((y2 - y1) * e) / len,
+        );
+      }
+    };
+    const [l, t, r, b] = [slot.x + pad, slot.y + pad, slot.right - pad, slot.bottom - pad];
+    rim(l, t, r, t);
+    rim(r, t, r, b);
+    rim(r, b, l, b);
+    rim(l, b, l, t);
+    keep(g);
+    const icon = this.add
+      .image(slot.centerX, slot.centerY - 4, iconKey(ICON.hammer))
+      .setScale(plot.size >= 3 ? 0.55 : 0.42)
+      .setAlpha(ok ? 0.95 : 0.4)
+      .setDepth(TOP - 40);
+    keep(icon);
+    if (ok && !this.reduced) this.bobbers.push(icon);
+    if (!this.town.editing) {
+      const label = kitText(this, slot.centerX, slot.bottom - 14, BUILDINGS[plot.type as 'castle'].nameAr, {
+        size: 15,
+        bold: true,
+        color: COLORS.cream,
+        stroke: '#1d2733',
+        align: 'center',
+      }).setDepth(TOP - 30);
+      this.labels.push({ text: label, plot });
+      keep(label);
+    }
   }
 
-  refresh(data: CapitalData) {
-    this.town = data;
-    if (this.ready) this.drawTown();
+  /** Workers, sheep, smoke and the forge fire that make a finished building feel lived in. */
+  private alive(plot: CapitalPlot, look: Look, sx: number, sy: number) {
+    const home = (x: number, y: number): Point => [sx / CELL - PAD + x, sy / CELL - PAD + y];
+    const f = this.faction;
+    if (look.smoke)
+      this.smoke.push({
+        x: sx + look.smoke[0] * CELL,
+        y: sy + look.smoke[1] * CELL,
+        next: rnd(sx + sy) * 2500,
+      });
+    if (look.worker) {
+      const { job, x, y } = look.worker;
+      const key = `work:${plot.type}`;
+      const spot = home(x, y);
+      const kind: Record<Job, 'axe' | 'pickaxe' | 'wood' | 'gold' | 'meat' | 'plain'> = {
+        axe: 'axe',
+        pickaxe: 'pickaxe',
+        wood: 'wood',
+        gold: 'gold',
+        meat: 'meat',
+        stroll: 'plain',
+      };
+      const spec = unitSpec(f, 'pawn', kind[job]);
+      if (job === 'axe' || job === 'pickaxe') {
+        const a = this.ensure(key, spec, spot, { from: routeVia(CASTLE_DOOR, spot) });
+        a.spec = spec;
+      } else if (job === 'stroll') {
+        const a = this.ensure(key, spec, spot, {
+          next: () => ({
+            to: [spot[0] + (Math.random() - 0.5) * 2.2, spot[1] + (Math.random() - 0.3) * 0.9],
+            pause: 2500 + Math.random() * 4000,
+          }),
+        });
+        a.spec = spec;
+      } else {
+        // carries goods to the castle door and walks back empty-handed
+        let loaded = true;
+        const carry = spec.run;
+        const a = this.ensure(key, spec, spot, {
+          next: () => {
+            loaded = !loaded;
+            return loaded
+              ? { to: spot, run: carry, pause: 500 }
+              : {
+                  to: [CASTLE_DOOR[0] + (plot.col < 10 ? -0.6 : 0.6), CASTLE_DOOR[1] + 0.1],
+                  run: carry,
+                  pause: 900,
+                };
+          },
+        });
+        a.spec = spec;
+      }
+    }
+    if (look.sheep) {
+      for (let i = 0; i < look.sheep; i++) {
+        const key = `sheep:${plot.type}:${i}`;
+        const spot = home(0.8 + i * 0.8, plot.size - 0.4 - (i % 2) * 0.4);
+        const spec: Spec = {
+          unit: 'pawn',
+          idle: 'ts:sheep:graze',
+          run: 'ts:sheep:move',
+          origin: 0.7,
+          scale: 0.55,
+        };
+        const lo = [sx / CELL - PAD + 0.4, sy / CELL - PAD + plot.size - 1.1] as const;
+        this.ensure(key, spec, spot, {
+          speed: 22,
+          next: () => ({
+            to: [lo[0] + Math.random() * (plot.size - 0.9), lo[1] + Math.random() * 0.9],
+            pause: 3000 + Math.random() * 5000,
+          }),
+        });
+      }
+    }
   }
+
+  private burst(x: number, y: number) {
+    if (this.reduced) return;
+    for (let i = 0; i < 4; i++) {
+      this.time.delayedCall(i * 90, () => {
+        const s = this.add
+          .sprite(x + (i - 1.5) * 34, y + (i % 2) * 10, fxKey('dust1'))
+          .setScale(1.3)
+          .setDepth(TOP - 50);
+        s.play(fxKey('dust1'));
+        s.once('animationcomplete', () => s.destroy());
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ forts
+
+  private drawForts(
+    forts: readonly FortDraw[],
+    editing: boolean,
+    place: (
+      key: string,
+      x: number,
+      y: number,
+      scale: number,
+      o?: { oy?: number; alpha?: number; tint?: number; depth?: number },
+    ) => Phaser.GameObjects.Sprite,
+    keep: (o: Phaser.GameObjects.GameObject) => Phaser.GameObjects.GameObject,
+    pawns: Set<string>,
+  ) {
+    const edge = this.add.graphics().setDepth(TOP - 60);
+    keep(edge);
+    const stand: { fort: FortDraw; x: number; y: number }[] = [];
+    let firstPending: FortDraw | null = null;
+    for (const fort of forts) {
+      const [ox, oy] = cellOrigin(fort.col, fort.row);
+      const [cx] = cellCentre(fort.col, fort.row);
+      const base = oy + CELL;
+      const ghost = fort.state === 'new';
+      const pending = fort.state === 'pending';
+      if (pending) firstPending ??= fort;
+      const dead = fort.hp === 0 && fort.state === 'built';
+      const hurt = fort.hp !== undefined && fort.hp > 0 && fort.hp < 0.5 * 900;
+      const alpha = ghost ? 0.62 : pending ? 0.7 : 1;
+      const tint = dead ? 0x777777 : hurt ? 0xd8b0a0 : undefined;
+      const o = { alpha, ...(tint !== undefined ? { tint } : {}) };
+      const img = (key: string, frame: number, x: number, y: number, depth: number) => {
+        const s = this.add.image(x, y, key, frame).setOrigin(0, 0).setAlpha(alpha).setDepth(depth);
+        if (tint !== undefined) s.setTint(tint);
+        keep(s);
+        return s;
+      };
+      if (dead) {
+        place('ts:rock:4', cx, base - 14, 0.7, { oy: 0.9, depth: depthOf(base) });
+      } else if (fort.kind === 'moat') {
+        const w = this.add
+          .image(ox, oy, T_WATER)
+          .setOrigin(0, 0)
+          .setAlpha(Math.max(alpha, 0.9))
+          .setDepth(2.2);
+        w.setTint(0xb7e3ee);
+        keep(w);
+      } else if (fort.kind === 'wall_stone') {
+        img(tilesetTexture(1), WALL_FRAMES.stoneFace, ox, oy, depthOf(base));
+      } else if (fort.kind === 'wall_wood') {
+        for (let i = 0; i < 3; i++) {
+          place(
+            `ts:stump:${1 + ((fort.col + fort.row + i) % 4)}`,
+            ox + 10 + i * 22,
+            base - 6 - (i % 2) * 4,
+            0.55,
+            { oy: 0.9, ...o, depth: depthOf(base) },
+          );
+        }
+      } else if (fort.kind === 'gate') {
+        const s = img(tilesetTexture(1), WALL_FRAMES.stoneFace, ox, oy, depthOf(base));
+        s.setTint(0xcaa070);
+        const g = this.add.graphics().setDepth(depthOf(base) + 0.1);
+        g.fillStyle(0x3a2616, 1).fillRoundedRect(ox + 14, oy + 14, 36, 44, 8);
+        g.lineStyle(2, 0xf2c14e, 0.9).strokeRoundedRect(ox + 14, oy + 14, 36, 44, 8);
+        g.setAlpha(alpha);
+        keep(g);
+      } else if (fort.kind === 'tower') {
+        place(T_SHADOW, cx, base + 2, 0.4, { oy: 0.55, alpha: 0.45, depth: depthOf(base) - 1 });
+        place(buildingTexture(this.faction, 'tower'), cx, base, 0.5, { oy: 1, ...o, depth: depthOf(base) });
+      }
+      if (ghost) edge.lineStyle(3, 0xf2c14e, 0.95).strokeRect(ox + 3, oy + 3, CELL - 6, CELL - 6);
+      else if (pending) edge.lineStyle(2, 0xf4ead2, 0.8).strokeRect(ox + 4, oy + 4, CELL - 8, CELL - 8);
+      if (
+        fort.state === 'built' &&
+        !dead &&
+        (fort.kind === 'tower' ||
+          fort.kind === 'wall_stone' ||
+          fort.kind === 'wall_wood' ||
+          fort.kind === 'gate')
+      ) {
+        stand.push({ fort, x: cx, y: fort.kind === 'tower' ? base - 52 : base - 16 });
+      }
+    }
+    // a pawn hammers at the first piece of a running fortification order
+    if (firstPending && !editing) {
+      const key = 'build:fort';
+      const [cx, cy] = cellCentre(firstPending.col, firstPending.row);
+      const spot: Point = [cx / CELL - PAD, cy / CELL - PAD + 0.9];
+      this.ensure(key, unitSpec(this.faction, 'pawn', 'build'), spot, {
+        from: routeVia(CASTLE_DOOR, spot),
+        speed: 80,
+      });
+      pawns.add(key);
+      this.builds.push({ x: cx, y: cy + 10, next: 0 });
+    }
+    this.guardPosts(stand, editing);
+    this.retire('build:fort', new Set(firstPending && !editing ? ['build:fort'] : []));
+  }
+
+  private guardPosts(stand: { fort: FortDraw; x: number; y: number }[], editing: boolean) {
+    const want = new Set<string>();
+    if (!editing) {
+      const towers = stand.filter((s) => s.fort.kind === 'tower');
+      const gates = stand.filter((s) => s.fort.kind === 'gate');
+      const walls = stand.filter((s) => s.fort.kind === 'wall_stone' || s.fort.kind === 'wall_wood');
+      const groups: [string, { x: number; y: number }[], number][] = [
+        ['gate', gates.length ? gates : towers, Math.min(4, this.town.guards.gate)],
+        ['wall', [...towers, ...walls], Math.min(10, this.town.guards.wall)],
+      ];
+      for (const [name, posts, count] of groups) {
+        for (let i = 0; i < Math.min(count, posts.length); i++) {
+          const p = posts[Math.floor((i * posts.length) / Math.min(count, posts.length))];
+          if (!p) continue;
+          const key = `guard:${name}:${i}`;
+          want.add(key);
+          const isTower = towers.some((t) => t === p);
+          const spec = soldierSpec(this.faction, isTower ? 'archer' : 'warrior');
+          const home: Point = [p.x / CELL - PAD, p.y / CELL - PAD];
+          const a = this.ensure(key, { ...spec, scale: 0.85 }, home, {
+            from: routeVia(paradeSpot(i, 6), home),
+          });
+          if (!a.path.length) a.sprite.setPosition(p.x, p.y).setDepth(depthOf(p.y) + 1);
+        }
+      }
+    }
+    this.retire('guard:', want);
+  }
+
+  /** Troops in the capital stand on the plaza; a new batch walks out of its training building. */
+  private reconcileSoldiers() {
+    const want = new Set<string>();
+    const types = Object.entries(this.town.stationed).filter(([id, n]) => isUnitId(id) && n > 0);
+    let slot = 0;
+    for (const [id, n] of types) {
+      if (!isUnitId(id)) continue;
+      const sprite = spriteForUnit(id);
+      if (sprite === 'pawn') continue;
+      const count = soldiersFor(n);
+      for (let i = 0; i < count; i++) {
+        const key = `army:${id}:${i}`;
+        want.add(key);
+        const spot = paradeSpot(slot++, 8);
+        const door = doorOf(UNITS[id].trainedAt) ?? CASTLE_DOOR;
+        this.ensure(key, soldierSpec(this.faction, sprite), spot, {
+          from: [door, [door[0], PLAZA.top + 0.2], spot],
+          speed: 70,
+        });
+      }
+    }
+    this.retire('army:', want);
+    // soldiers drill outside a barracks while a batch trains
+    const drills = new Set<string>();
+    for (const type of this.town.drilling) {
+      const door = doorOf(type);
+      if (!door) continue;
+      for (let i = 0; i < 2; i++) {
+        const key = `drill:${type}:${i}`;
+        drills.add(key);
+        if (this.actors.has(key)) continue;
+        const a = this.makeActor(
+          key,
+          {
+            ...soldierSpec(this.faction, 'warrior'),
+            run: '',
+            idle: unitAnim(this.faction, 'warrior', 'attack'),
+          },
+          at(door[0] - 0.6 + i * 1.3, door[1] + 0.55),
+        );
+        a.sprite
+          .setFlipX(i === 1)
+          .play({ key: unitAnim(this.faction, 'warrior', 'attack'), repeat: -1, repeatDelay: 500 + i * 300 });
+        a.runKey = a.spec.idle;
+        a.cheer = true;
+      }
+    }
+    this.retire('drill:', drills);
+  }
+
+  // ------------------------------------------------------------------ selection and the build ring
 
   setSelected(selected: CapitalCell | null) {
     this.selected = selected;
-    if (this.ready) this.drawSelection();
+    if (!this.ready) return;
+    this.drawHighlight();
+    this.rebuildRing();
+    const plot = selected && plotAt(this.town.plots, selected.col, selected.row);
+    if (plot && !this.town.editing) {
+      const [x, y] = at(plot.col + plot.size / 2, plot.row + plot.size / 2);
+      this.focus(x, y + 70 / Math.max(this.zoom, 0.62), Math.max(this.zoom, 0.62));
+    }
+  }
+
+  private drawHighlight() {
+    const g = this.highlight;
+    g.clear();
+    if (!this.selected) return;
+    const plot = this.town.editing
+      ? undefined
+      : plotAt(this.town.plots, this.selected.col, this.selected.row);
+    const [col, row, size] = plot
+      ? [plot.col, plot.row, plot.size]
+      : [this.selected.col, this.selected.row, 1];
+    const [x, y] = at(col, row);
+    g.fillStyle(0xf2c14e, 0.18).fillRoundedRect(x + 2, y + 2, size * CELL - 4, size * CELL - 4, 8);
+    g.lineStyle(4, 0x1d2733, 0.7).strokeRoundedRect(x + 2, y + 2, size * CELL - 4, size * CELL - 4, 8);
+    g.lineStyle(2, 0xf2c14e, 1).strokeRoundedRect(x + 2, y + 2, size * CELL - 4, size * CELL - 4, 8);
+  }
+
+  private clearRing() {
+    this.ringLayer?.destroy();
+    this.ringLayer = null;
+    this.ringButtons = [];
+    this.ringBox = null;
+  }
+
+  /**
+   * The ring: round kit buttons arc over the selected plot and a paper card hangs under it. It is drawn at
+   * a fixed size on screen (scaled by 1 / zoom) and hit-tested by hand because the scene has no Phaser input.
+   */
+  private rebuildRing() {
+    this.clearRing();
+    const sel = this.selected;
+    const { editing, quiet, plans } = this.town;
+    const plot = sel && !editing && !quiet ? plotAt(this.town.plots, sel.col, sel.row) : undefined;
+    if (!plot || !isBuildingId(plot.type)) return;
+    const plan = plans[plot.type];
+    const [cx, cy] = at(plot.col + plot.size / 2, plot.row + plot.size / 2);
+    this.ringAt = [cx, cy];
+    this.ringZoom = this.zoom;
+    const half = Math.min(120, (plot.size * CELL * this.zoom) / 2);
+    const layer = this.add
+      .container(cx, cy)
+      .setDepth(TOP)
+      .setScale(1 / this.zoom);
+    this.ringLayer = layer;
+
+    // card under the plot
+    const w = 232;
+    const h = 78;
+    const top = half + 16;
+    layer.add(new Patch(this, 'paper', -w / 2, top, w, h, 0.5));
+    const level = plot.level;
+    const title = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('ar-EG')}` : '');
+    layer.add(kitText(this, 0, top + 20, title, { size: 18, bold: true, align: 'center', width: w - 30 }));
+    const line =
+      plot.order?.status === 'in_progress'
+        ? 'بيتبني دلوقتي…'
+        : plot.order?.status === 'queued'
+          ? 'في طابور البناء'
+          : (plan?.note ?? plan?.cost ?? '');
+    layer.add(
+      kitText(this, 0, top + 44, line, {
+        size: 14,
+        color: plan?.note ? COLORS.bad : COLORS.inkSoft,
+        align: 'center',
+        width: w - 30,
+      }),
+    );
+    if (plan && !plot.order && plan.time && !plan.note) {
+      layer.add(
+        kitText(this, 0, top + 62, `⏱ ${plan.time}`, { size: 13, color: COLORS.inkSoft, align: 'center' }),
+      );
+    }
+    this.ringBox = { x: -w / 2, y: top, w, h };
+
+    // buttons in an arc over the plot
+    const a = this.actions();
+    const items: { icon: string; color: 'blue' | 'red'; run: () => void; on: boolean }[] = [];
+    if (plan && !plot.order) {
+      items.push({
+        icon: iconKey(ICON.hammer),
+        color: 'blue',
+        on: plan.canAct && !this.town.busy,
+        run: () => a.onBuild(plot.type),
+      });
+    }
+    if (plan?.train) {
+      const train = plan.train;
+      items.push({
+        icon: iconKey(ICON.sword),
+        color: 'blue',
+        on: train.canAct && !this.town.busy,
+        run: () => a.onTrain(plot.type),
+      });
+      layer.add(
+        kitText(this, 0, top + 62, train.note ?? `تدريب ${train.label} — ${train.cost}`, {
+          size: 12,
+          color: train.note ? COLORS.bad : COLORS.inkSoft,
+          align: 'center',
+          width: w - 24,
+        }),
+      );
+    }
+    if (plot.type === 'castle') {
+      items.push({ icon: iconKey(ICON.shield), color: 'blue', on: true, run: a.onGarrison });
+      items.push({ icon: iconKey(ICON.sword), color: 'red', on: true, run: a.onDesign });
+    }
+    items.push({ icon: iconKey(ICON.close), color: 'red', on: true, run: () => this.onClear() });
+    const gap = 70;
+    const baseY = -half - 40;
+    items.forEach((it, i) => {
+      const x = (i - (items.length - 1) / 2) * gap;
+      const y = baseY + Math.abs(i - (items.length - 1) / 2) * 9;
+      const up = this.add.image(x, y, `ts:ui:round${it.color === 'red' ? 'Red' : 'Blue'}`).setScale(0.5);
+      const down = this.add
+        .image(x, y, `ts:ui:round${it.color === 'red' ? 'Red' : 'Blue'}Pressed`)
+        .setScale(0.5)
+        .setVisible(false);
+      const pic = this.add.image(x, y - 2, it.icon).setScale(0.5);
+      if (!it.on) {
+        up.setAlpha(0.5);
+        pic.setAlpha(0.5);
+      }
+      layer.add([up, down, pic]);
+      this.ringButtons.push({ x, y, r: 34, run: it.on ? it.run : () => undefined, up, down });
+    });
+  }
+
+  private tapRing(wx: number, wy: number): boolean {
+    if (!this.ringLayer) return false;
+    const dx = (wx - this.ringAt[0]) * this.zoom;
+    const dy = (wy - this.ringAt[1]) * this.zoom;
+    for (const b of this.ringButtons) {
+      if (Math.hypot(dx - b.x, dy - b.y) > b.r) continue;
+      b.up.setVisible(false);
+      b.down.setVisible(true);
+      this.time.delayedCall(110, () => {
+        b.up.setVisible(true);
+        b.down.setVisible(false);
+        b.run();
+      });
+      return true;
+    }
+    const box = this.ringBox;
+    return !!box && dx >= box.x && dx <= box.x + box.w && dy >= box.y && dy <= box.y + box.h;
+  }
+
+  // ------------------------------------------------------------------ input
+
+  protected tap(x: number, y: number) {
+    if (this.tapRing(x, y)) return;
+    const cell = cellAt(x, y);
+    if (this.town.editing) {
+      if (!cell) return;
+      if (this.zoom < EDIT_ZOOM - 0.000001) {
+        this.focus(...cellCentre(cell.col, cell.row), EDIT_ZOOM);
+        return;
+      }
+      this.onTapCell(cell.col, cell.row);
+      return;
+    }
+    const fort = cell && this.town.forts.find((f) => f.col === cell.col && f.row === cell.row);
+    if (fort && cell) {
+      this.onTapCell(cell.col, cell.row);
+      return;
+    }
+    // the tallest sprite in front wins, so a tap on a tower's roof picks that building
+    const hit = [...this.hits].reverse().find((h) => h.rect.contains(x, y));
+    if (hit) {
+      this.onTapCell(hit.plot.col, hit.plot.row);
+      return;
+    }
+    if (cell) this.onTapCell(cell.col, cell.row);
+    else this.onClear();
+  }
+
+  refresh(data: TownData) {
+    this.town = data;
+    if (this.ready) this.drawTown();
   }
 
   setTime(now: number) {
@@ -550,105 +1110,77 @@ class CapitalScene extends AtlasScene {
 
   focusPlot(plot: CapitalPlot) {
     if (!this.ready) return;
-    const [x, y] = onGround(...centre(plot));
-    this.focus(x, y - (plot.type === 'castle' ? 29 : 13), this.closeZoom());
+    const [x, y] = at(plot.col + plot.size / 2, plot.row + plot.size / 2);
+    this.focus(x, y + 70 / this.closeZoom(), this.closeZoom());
   }
 
   /** "Fix it": pulse a ring on the weak spot and zoom the camera onto it. Null clears it. */
   pendingFocus: CapitalCell | null = null;
-  private ring: Phaser.GameObjects.Graphics | null = null;
+  private pulse: Phaser.GameObjects.Graphics | null = null;
   setFocus(cell: CapitalCell | null) {
-    this.ring?.destroy();
-    this.ring = null;
+    this.pulse?.destroy();
+    this.pulse = null;
     if (!cell || !this.ready) return;
-    const [x, y] = onGround(cell.col + 0.5, cell.row + 0.5);
-    const g = this.add.graphics().setDepth(9999);
-    g.lineStyle(4, 0xd81b1b, 1).strokeEllipse(x, y, 74, 38);
-    g.lineStyle(2, 0xfff6dc, 1).strokeEllipse(x, y, 92, 48);
+    const [x, y] = cellCentre(cell.col, cell.row);
+    const g = this.add.graphics().setDepth(TOP);
+    g.lineStyle(4, 0xd81b1b, 1).strokeCircle(x, y, 34);
+    g.lineStyle(2, 0xfff6dc, 1).strokeCircle(x, y, 44);
     this.tweens.add({ targets: g, alpha: 0.25, duration: 650, yoyo: true, repeat: -1 });
-    this.ring = g;
+    this.pulse = g;
     this.focus(x, y, EDIT_ZOOM);
-  }
-
-  protected tap(x: number, y: number) {
-    const cell = pickCapitalCell(x, y);
-    if (this.town.editing) {
-      if (!cell) return;
-      if (this.zoom < EDIT_ZOOM - 0.000001) {
-        this.focus(...onGround(cell.col + 0.5, cell.row + 0.5), EDIT_ZOOM);
-        return;
-      }
-      this.onTap(cell.col, cell.row);
-      return;
-    }
-    const hit = pickCapitalArt(x, y, this.art) ?? cell;
-    if (hit) this.onTap(hit.col, hit.row);
-  }
-
-  private vertices(col: number, row: number, size: number) {
-    return isoQuad(col, row, size, size, 0, CAPITAL_ORIGIN).map(([x, y]) => new Phaser.Math.Vector2(x, y));
-  }
-
-  private drawSelection() {
-    this.selection.clear();
-    if (this.selected) {
-      const { col, row } = this.selected;
-      const plot = this.town.editing ? undefined : plotAt(this.town.plots, col, row);
-      const pad = 0.06;
-      const vertices = this.vertices(
-        (plot?.col ?? col) + pad,
-        (plot?.row ?? row) + pad,
-        (plot?.size ?? 1) - pad * 2,
-      );
-      this.selection.fillStyle(p.sun, 0.19).fillPoints(vertices, true);
-      this.selection.lineStyle(4.5, p.night, 0.7).strokePoints(vertices, true);
-      this.selection.lineStyle(2.2, p.sun, 1).strokePoints(vertices, true);
-    }
-    this.zoomed();
   }
 
   protected override zoomed() {
     const selected = this.selected && plotAt(this.town.plots, this.selected.col, this.selected.row);
     for (const { text, plot } of this.labels) {
-      text.setScale(Math.min(2, 13 / (18 * this.zoom)));
-      text.setVisible(
-        plot.type === 'castle' ||
-          plot === selected ||
-          this.zoom >= 0.67 ||
-          (this.zoom >= 0.42 && plot.order?.status === 'in_progress'),
-      );
+      text.setScale(Math.min(2, 0.9 / this.zoom));
+      text.setVisible(plot === selected || this.zoom >= 0.4);
+    }
+    if (this.ringLayer) {
+      this.ringLayer.setScale(1 / this.zoom);
+      if (Math.abs(this.zoom / this.ringZoom - 1) > 0.18) this.rebuildRing();
     }
   }
 
   protected override animate(time: number) {
-    const delta = Math.min(42, Math.max(0, time - this.lastFrame));
-    this.lastFrame = time;
+    const dt = Math.min(50, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
     const now = this.now + Math.max(0, performance.now() - this.timeAt);
     for (const { bar, start, end } of this.progress) bar.setScale(constructionProgress(start, end, now), 1);
-    const still = this.reduced || this.zoom < 0.47;
-    for (const local of this.locals) {
-      const { image, route, role, home } = local;
-      const visible = this.inView(...home, 80);
-      image.setVisible(visible);
-      if (!visible) continue;
-      if (!still) local.elapsed += delta;
-      const { point, facing, flip, pose, frame } = localPose(role, route, local.elapsed, still);
-      const depth = capitalDepth(point[0], point[1], role === 'carrier' ? 650 : 651);
-      image.setPosition(...onGround(point[0], point[1])).setFlipX(flip);
-      if (image.depth !== depth) image.setDepth(depth);
-      const key = localFrame(role, pose, facing, frame);
-      if (image.frame.name !== key) image.setFrame(key);
+    if (this.reduced) return;
+    this.updateActors(dt);
+    const t = time / 1000;
+    this.bobbers.forEach((b, i) => b.setY(b.y + Math.sin(t * 3 + i) * 0.18));
+    for (const s of this.smoke) {
+      if (time < s.next) continue;
+      s.next = time + 2600 + Math.random() * 2200;
+      if (!this.inView(s.x, s.y, 80)) continue;
+      const puff = this.add
+        .sprite(s.x, s.y, fxKey('dust2'))
+        .setScale(0.5)
+        .setAlpha(0.8)
+        .setDepth(TOP - 70)
+        .setTint(0xdadada);
+      puff.play(fxKey('dust2'));
+      this.tweens.add({
+        targets: puff,
+        y: s.y - 34,
+        x: s.x + 8,
+        alpha: 0,
+        duration: 1100,
+        onComplete: () => puff.destroy(),
+      });
     }
-    if (!still) this.smokeClock += delta;
-    for (const { image, at, offset } of this.smoke) {
-      const visible = this.inView(...at, 40) && (!still || offset === 0);
-      image.setVisible(visible);
-      if (!visible) continue;
-      const t = still ? 0.26 : (this.smokeClock / 4300 + offset) % 1;
-      image
-        .setPosition(at[0] + t * 10, at[1] - t * 29)
-        .setScale(0.26 + t * 0.67)
-        .setAlpha(Math.sin(t * Math.PI) * 0.62);
+    for (const b of this.builds) {
+      if (time < b.next) continue;
+      b.next = time + 1500 + Math.random() * 900;
+      if (!this.inView(b.x, b.y, 80)) continue;
+      const puff = this.add
+        .sprite(b.x + (Math.random() - 0.5) * 70, b.y - Math.random() * 28, fxKey('dust1'))
+        .setScale(0.8)
+        .setDepth(TOP - 70);
+      puff.play(fxKey('dust1'));
+      puff.once('animationcomplete', () => puff.destroy());
     }
   }
 }
@@ -660,22 +1192,34 @@ export interface CapitalGridHandle {
 
 export function CapitalGrid({
   data,
+  actions,
   selected,
   now,
   onTap,
+  onClear,
+  onDrawn,
   focus,
   handle,
 }: {
   focus?: CapitalCell | null;
-  data: CapitalData;
+  data: TownData;
+  actions: TownActions;
   selected: CapitalCell | null;
   now: number;
   onTap: (col: number, row: number) => void;
+  onClear: () => void;
+  onDrawn?: () => void;
   handle: RefObject<CapitalGridHandle | null>;
 }) {
-  const scene = useRef<CapitalScene>(null);
+  const scene = useRef<TownScene>(null);
   const tap = useRef(onTap);
   tap.current = onTap;
+  const clear = useRef(onClear);
+  clear.current = onClear;
+  const act = useRef(actions);
+  act.current = actions;
+  const drawn = useRef(onDrawn);
+  drawn.current = onDrawn;
   useEffect(() => {
     handle.current = {
       zoomBy: (f) => {
@@ -704,10 +1248,20 @@ export function CapitalGrid({
   }, [focusKey]);
   return (
     <AtlasCanvas
+      pixelArt
       sceneRef={scene}
       label="لوحة العاصمة والتحصينات"
       makeScene={(host, dpr) => {
-        const instance = new CapitalScene(host, dpr, data, (c, r) => tap.current(c, r));
+        const instance = new TownScene(
+          host,
+          dpr,
+          data,
+          () => act.current,
+          'blue',
+          (c, r) => tap.current(c, r),
+          () => clear.current(),
+        );
+        instance.onDrawn = () => drawn.current?.();
         instance.setSelected(selected);
         instance.setTime(now);
         return instance;

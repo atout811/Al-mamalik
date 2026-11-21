@@ -15,7 +15,6 @@ import {
 } from './capitalIso.ts';
 import { BUILDING_IDS, BUILDING_SLOTS, GRID } from '@mamalik/shared';
 import { buildingSpec } from './capitalSpecs.ts';
-import { localPose, localRoute } from './capitalLocals.ts';
 
 describe('capital isometric projection', () => {
   it('projects a 64 by 32 diamond and raises objects straight up', () => {
@@ -69,23 +68,6 @@ describe('capital isometric projection', () => {
     expect(pickCapitalArt(x, y, [otherRoof, keepRoof])).toEqual({ col: 8, row: 8 });
     expect(pickCapitalArt(x, y, [transparent])).toBeUndefined();
     expect(pickCapitalCell(x, y)).toEqual({ col: 9, row: 7 });
-  });
-
-  it('puts the carrier behind the same house on the rear leg and in front near the drop-off', () => {
-    const house = buildingSpec('houses', 2, 3);
-    assert(house?.kind === 'plot');
-    const { main } = house;
-    const edge = capitalDepth(5.5 + main.col + main.width, 9.5 + main.row + main.depth + 0.27, 1);
-    const route = localRoute('carrier', 5.5, 9.5, house.span);
-    const rear = localPose('carrier', route, 1500, false);
-    const drop = localPose('carrier', route, route.journey + 650, false);
-    expect(capitalDepth(rear.point[0], rear.point[1], 650)).toBeLessThan(edge);
-    expect(capitalDepth(drop.point[0], drop.point[1], 650)).toBeGreaterThan(edge);
-    expect(rear.pose).toBe('loaded');
-    expect(drop.pose).toBe('work');
-    expect(localPose('carrier', route, route.journey + 1600, false).pose).toBe('walk');
-    expect(localPose('carrier', route, 0, true)).toEqual(localPose('carrier', route, 6000, true));
-    expect(capitalDepth(7, 8, 1)).toBeLessThan(capitalDepth(8, 7, 2));
   });
 });
 
