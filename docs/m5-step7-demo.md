@@ -41,7 +41,7 @@ headless-Edge approach of `docs/ui-batch1-demo.md` (`?demo&live`, `?demo&live=ov
 
 ## Migration
 
-`supabase/migrations/20261122090000_live_battles.sql` (not applied): `battles.status` (`running`/`done`, default
+`supabase/migrations/20261121230458_live_battles.sql` (applied): `battles.status` (`running`/`done`, default
 `done` so old rows stay reports), `started_at`, `ends_at`, `pending jsonb`, and two partial indexes. The coordinator
 applies it and renames the file to the recorded version.
 
