@@ -11,6 +11,7 @@ import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
 import { createClock, type ClockState } from './clock.ts';
+import { pollDelay } from './skip.ts';
 import { registerPlaytestRoutes } from './routes.ts';
 import { preparePlaytestTables, saveClock } from './storage.ts';
 
@@ -123,7 +124,7 @@ try {
   await db.query("update seasons set status = 'active' where id = $1 and status = 'pending'", [seasonId]);
 
   app = buildApp({ db, verifyToken: verify, now: clock.now, appUrl: 'http://127.0.0.1:5180' });
-  registerPlaytestRoutes(app, db, clock, verify, seasonId);
+  registerPlaytestRoutes(app, db, clock, verify, seasonId, () => stop());
   await app.listen({ host: '127.0.0.1', port: 3100 });
   console.log(`Playtest season ${seasonId}${saved ? ' (resumed)' : ''}\nAPI http://127.0.0.1:3100`);
   for (const name of names) console.log(`  ${name}  http://127.0.0.1:5180/?playtest=${name}`);
@@ -134,10 +135,22 @@ try {
     } catch (err) {
       console.error('Playtest tick failed', err);
     }
-    if (!stopping)
-      timer = setTimeout(() => {
-        running = poll();
-      }, 1000);
+    if (stopping) return;
+    // Wake when the next event is due in real time instead of a fixed second later, so fast clocks fire events
+    // in order and on time. Overdue events are all processed in fires_at order by each tick.
+    let delay = 1000;
+    try {
+      const [next] = await localDb.query<{ at: Date | null }>(
+        "select min(fires_at) as at from scheduled_events where status = 'pending'",
+      );
+      const view = clock.view();
+      delay = pollDelay(next?.at ? new Date(next.at).getTime() : null, view.gameNow, view.speed, view.paused);
+    } catch {
+      // keep the default delay
+    }
+    timer = setTimeout(() => {
+      running = poll();
+    }, delay);
   }
   const stop = () =>
     void shutdown().catch((err: unknown) => {

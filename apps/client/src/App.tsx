@@ -65,7 +65,11 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kingdomId, setKingdomId] = useState<string | null>(null);
-  const [view, setView] = useState<HudView>('map');
+  const [view, setView] = useState<HudView>(() => {
+    // Playtest media capture opens a screen directly: ?playtest=bot1&view=capital
+    const wanted = PLAYTEST_CLIENT ? new URLSearchParams(location.search).get('view') : null;
+    return wanted === 'capital' ? 'capital' : 'map';
+  });
   const [menu, setMenu] = useState(false);
   const [politicalRival, setPoliticalRival] = useState<string | null>(null);
   const [resource, setResource] = useState<ResourceId | null>(null);
