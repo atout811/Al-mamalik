@@ -147,7 +147,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   field_bad_position: 'الموقع ده مش موجود في الميدان.',
   field_bad_stance:
     'اختار وضع دفاع: صمود (الحامية تحارب لآخر جندي)، أو أخّر وانسحب (ترجع للعاصمة لما خسائرها توصل للنسبة)، أو كمين (مستخبية وبتضرب الأول، في الغابات بس).',
-  field_bad_threshold: 'اختار نسبة خسائر بين ١ و٩٩٪ للانسحاب.',
+  field_bad_threshold: 'اختار نسبة خسائر بين 1 و99% للانسحاب.',
   field_bad_unit: 'راجع الوحدات والأعداد في الميدان.',
   army_too_small: 'الجيش صغير على عاصمة. محتاج 40 جندي على الأقل.',
   capital_protected: 'العاصمة دي لسه محمية بعد ما سقطت.',
@@ -232,3 +232,6 @@ export const ODDS_LABELS_AR = {
   uncertain: 'النتيجة مش مضمونة',
   favorable: 'فرص الفوز كويسة',
 } as const;
+
+/** The one numeral system in the game: Western digits with thousands separators (design review D6). */
+export const formatNum = (n: number): string => Math.round(n).toLocaleString('en-US');

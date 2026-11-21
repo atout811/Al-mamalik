@@ -424,6 +424,8 @@ function demoWorld() {
     kingdom.fort = { pieces: [], order: null };
     kingdom.garrison = { wall: {}, gate: {}, reserve: {}, rule: 'reserve_to_breach' };
   }
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('away'))
+    seedAway(kingdom, now, siegeReplay);
   const season: SeasonSummary = {
     id: SEASON_ID,
     name: kingdom.season.name,
@@ -440,6 +442,72 @@ function demoWorld() {
     kingdoms: [{ id: 'k0', seasonId: SEASON_ID, name: kingdom.name }],
   };
   return { map, kingdom, season, me };
+}
+
+/**
+ * `?demo&away`: pretend the player was gone for 10 hours, so the return card, the collect crates and the
+ * incoming-attack alarm have something to show. Dev only (this whole file is).
+ */
+function seedAway(kingdom: KingdomView, now: number, replay: ReturnType<typeof sampleBattle>['log']) {
+  const region = kingdom.capitalRegionId ?? '';
+  const outpost = kingdom.regions.find((r) => r.id !== region)?.id ?? region;
+  kingdom.results = [
+    {
+      id: 'away:battle',
+      at: now - 1 * HOUR,
+      kind: 'battle',
+      regionId: region,
+      battleId: 'demo-away-battle',
+      won: true,
+      tookRegion: false,
+      line: 'دفاعك صمد في قلعة الشمال',
+    },
+    { id: 'away:train', at: now - 2 * HOUR, kind: 'train', line: 'التدريب خلص · 10 حاملي رمح جاهزين' },
+    {
+      id: 'away:farm',
+      at: now - 3 * HOUR,
+      kind: 'build',
+      regionId: region,
+      building: 'farm',
+      line: 'مزرعة · مستوى 2 · أكل +45/س',
+    },
+    {
+      id: 'away:wood',
+      at: now - 5 * HOUR,
+      kind: 'build',
+      regionId: outpost,
+      building: 'woodcutter',
+      line: 'حطّاب · مستوى 1 · خشب +30/س',
+    },
+  ];
+  kingdom.battles = [
+    {
+      id: 'demo-away-battle',
+      regionName: 'قلعة الشمال',
+      role: 'defender',
+      opponentName: 'سلطنة الصعيد',
+      result: replay.outcome,
+      captured: false,
+      foughtAt: now - 1 * HOUR,
+      log: replay,
+    },
+    ...kingdom.battles,
+  ];
+  kingdom.incoming = [
+    { armyId: 'e1', fromKingdomName: 'سلطنة الصعيد', targetRegionId: region, arrivesAt: now + 2 * HOUR },
+  ];
+  if (!kingdom.buildings.some((b) => b.type === 'woodcutter'))
+    kingdom.buildings.push({ regionId: outpost, type: 'woodcutter', level: 1 });
+  const seen = {
+    at: now - 10 * HOUR,
+    amounts: Object.fromEntries(RESOURCE_IDS.map((id) => [id, 40])),
+  };
+  try {
+    localStorage.setItem('mamalik.seen.k0', JSON.stringify(seen));
+    localStorage.removeItem('mamalik.collected.k0');
+  } catch {
+    // The demo still works without the stamp; only the return card is missing.
+  }
 }
 
 let world: ReturnType<typeof demoWorld> | null = null;

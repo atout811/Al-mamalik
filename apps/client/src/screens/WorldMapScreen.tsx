@@ -1,5 +1,5 @@
 import { DEMO } from '../demo.ts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { unitTotal, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
 import { errorMessage, formatDuration } from '../format.ts';
@@ -21,6 +21,13 @@ import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
 import { Guidance, objective } from './Guidance.tsx';
+import { MovesCard } from './MovesCard.tsx';
+import { readCollected, readyByRegion, readyItems, writeCollected } from '../ui/ready.ts';
+import { play } from '../ui/sound.ts';
+
+/** Something the shell asks the map to do (a return-card row, a quest step). `n` makes each ask new. */
+export type MapAsk = { kind: 'focus'; regionId: string } | { kind: 'moves' };
+export type MapCommand = MapAsk & { n: number };
 
 interface MapData {
   map: MapView;
@@ -36,6 +43,7 @@ export function WorldMapScreen({
   onMapData,
   onDrawn,
   moment,
+  command,
 }: {
   seasonId: string;
   state: KingdomState;
@@ -46,6 +54,7 @@ export function WorldMapScreen({
   /** The ground is painted and the camera is on the capital (hides the loading screen). */
   onDrawn: () => void;
   moment: MapMoment | null;
+  command: MapCommand | null;
 }) {
   const { kingdom } = state;
   const [data, setData] = useState<MapData | null>(null);
@@ -57,10 +66,34 @@ export function WorldMapScreen({
     null,
   );
   const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
-  const [dockSheet, setDockSheet] = useState<'regions' | 'kingdoms' | 'guidance' | null>(null);
+  const [dockSheet, setDockSheet] = useState<'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' | null>(
+    null,
+  );
+  const [collected, setCollected] = useState<ReadonlySet<string>>(() =>
+    kingdom ? readCollected(kingdom.id) : new Set(),
+  );
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
   clock.current = state.readNow;
+  // Finished buildings that still wait to be collected (design review B3). Not recomputed every second.
+  const ready = useMemo(
+    () => (kingdom ? readyItems(kingdom, collected, clock.current()) : []),
+    [kingdom, collected],
+  );
+  const pins = useMemo(() => readyByRegion(ready), [ready]);
+  const collect = useCallback(
+    (regionId: string) => {
+      const items = ready.filter((i) => i.regionId === regionId);
+      if (!items.length || !kingdom) return;
+      handle.current?.flyTo(regionId);
+      handle.current?.flyOut(regionId, [...new Set(items.flatMap((i) => i.lines))].slice(0, 4));
+      play('coin');
+      const next = new Set([...collected, ...items.map((i) => i.id)]);
+      setCollected(next);
+      writeCollected(kingdom.id, next);
+    },
+    [ready, collected, kingdom],
+  );
 
   // Reload owners when something changed hands (a region count or a new fight report).
   const forts = kingdom?.buildings
@@ -107,6 +140,18 @@ export function WorldMapScreen({
         }));
     return prepareAtlas({ ...feed, marches });
   }, [map, live]);
+  const lastCommand = useRef(command?.n ?? 0);
+  useEffect(() => {
+    if (!command || command.n === lastCommand.current) return;
+    lastCommand.current = command.n;
+    if (command.kind === 'moves') {
+      setDockSheet('moves');
+      return;
+    }
+    setSelectedId(null);
+    handle.current?.flyTo(command.regionId);
+    handle.current?.spotlight(command.regionId);
+  }, [command]);
   const iron = useMemo(() => new Map((map?.regions ?? []).map((r) => [r.id, r.hasIron])), [map]);
 
   const stationedAt = (id: string) =>
@@ -150,6 +195,11 @@ export function WorldMapScreen({
   const fieldRegion = map.regions.find((r) => r.id === fieldId);
   const onTapRegion = (id: string | null) => {
     setGuidedType(undefined);
+    // A crate over the region: the first touch collects it.
+    if (id && pins.some((pin) => pin.regionId === id)) {
+      collect(id);
+      return;
+    }
     const tapped = atlas.regions.find((r) => r.id === id);
     // Touching your own castle walks you into the capital.
     if (tapped?.detail?.isCapital && tapped.detail.ownerKingdomId === atlas.myKingdomId) {
@@ -167,7 +217,10 @@ export function WorldMapScreen({
   );
   const go = (id: string) => {
     onTapRegion(id || null);
-    if (id) handle.current?.flyTo(id);
+    if (id) {
+      handle.current?.flyTo(id);
+      handle.current?.spotlight(id);
+    }
   };
   const incoming = live.incoming.length;
 
@@ -183,6 +236,7 @@ export function WorldMapScreen({
         iron={iron}
         onDrawn={onDrawn}
         moment={moment}
+        pins={pins}
       />
       <PanelCanvas
         mode="float"
@@ -193,12 +247,12 @@ export function WorldMapScreen({
             {
               k: 'tools',
               items: [
-                { label: '+', onTap: () => handle.current?.zoomBy(1.45) },
-                { label: '−', onTap: () => handle.current?.zoomBy(1 / 1.45) },
+                // Pinch and double-tap zoom; no +/- buttons (design review A5).
                 { label: '⤢', onTap: () => handle.current?.zoomBy(0) },
                 ...(myCapital
                   ? [{ icon: iconKey(ICON.shield), onTap: () => handle.current?.flyTo(myCapital.id) }]
                   : []),
+                { label: '☰', onTap: () => setDockSheet('lists') },
               ],
             },
           ],
@@ -247,32 +301,61 @@ export function WorldMapScreen({
         />
       )}
 
-      {!selected && !dockSheet && !march && (
+      {!selected && !dockSheet && !march && kingdom && !visualDemo && (
         <PanelCanvas
           mode="float"
           className="map-dock-host"
           label="الخريطة"
           model={{
             blocks: [
-              ...(kingdom && !visualDemo
-                ? [
-                    {
-                      k: 'row' as const,
-                      title: objective(kingdom),
-                      subtitle: 'مهامك وتحركات النهارده',
-                      value: 'افتح',
-                      h: 58,
-                      onTap: () => setDockSheet('guidance'),
-                    },
-                  ]
-                : []),
               {
-                k: 'buttons',
-                items: [
-                  { label: 'أقاليم الخريطة', color: 'red', onTap: () => setDockSheet('regions') },
-                  { label: 'الممالك', color: 'red', onTap: () => setDockSheet('kingdoms') },
-                ],
+                k: 'row',
+                title: objective(kingdom),
+                value: pins.length ? `${ready.length} جاهز` : 'افتح',
+                h: 44,
+                onTap: () => setDockSheet('moves'),
               },
+            ],
+          }}
+        />
+      )}
+      {dockSheet === 'moves' && (
+        <MovesCard
+          state={state}
+          map={{
+            ...map,
+            regions: map.regions.filter((r) =>
+              atlas.regions.some((a) => a.id === r.id && a.fog.kind === 'visible'),
+            ),
+          }}
+          ready={ready}
+          onBuild={(id, type) => {
+            setGuidedType(type);
+            setSelectedId(id);
+            handle.current?.flyTo(id);
+            handle.current?.spotlight(id);
+          }}
+          onRegion={(id) => go(id)}
+          onCollect={(id) => {
+            handle.current?.flyTo(id);
+            handle.current?.spotlight(id);
+            setDockSheet(null);
+            collect(id);
+          }}
+          onQuests={() => setDockSheet('guidance')}
+          onClose={() => setDockSheet(null)}
+        />
+      )}
+      {dockSheet === 'lists' && (
+        <PanelCanvas
+          mode="modal"
+          label="القوائم"
+          model={{
+            title: 'القوائم',
+            onClose: () => setDockSheet(null),
+            blocks: [
+              { k: 'row', title: 'أقاليم الخريطة', value: '›', h: 58, onTap: () => setDockSheet('regions') },
+              { k: 'row', title: 'الممالك', value: '›', h: 58, onTap: () => setDockSheet('kingdoms') },
             ],
           }}
         />
@@ -291,6 +374,7 @@ export function WorldMapScreen({
             setGuidedType(type);
             setSelectedId(id);
             handle.current?.flyTo(id);
+            handle.current?.spotlight(id);
           }}
           onRegion={(id) => {
             setDockSheet(null);

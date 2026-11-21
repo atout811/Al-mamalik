@@ -28,7 +28,7 @@ import { pigment as p, textOnMap } from '../ui/sceneArt.ts';
 const WIDTH = 360;
 const HEIGHT = 496;
 const NO_UNITS: UnitCounts = {};
-const number = new Intl.NumberFormat('ar-EG');
+const number = new Intl.NumberFormat('en-US');
 const stances: Record<FieldStance, string> = { hold: 'صمود', delay: 'أخّر وانسحب', ambush: 'كمين' };
 const stanceHint: Record<FieldStance, string> = {
   hold: 'الحامية بتحارب لآخر جندي',
@@ -219,7 +219,7 @@ class FieldScene extends AtlasScene {
       );
     if (this.draft.stance === 'delay') {
       this.control(136, 467, 44, '−', () => this.adjustLoss(-1));
-      this.text(187, 467, `${number.format(this.threshold)}٪`, 15);
+      this.text(187, 467, `${number.format(this.threshold)}%`, 15);
       this.control(237, 467, 44, '+', () => this.adjustLoss(1));
     } else {
       this.text(181, 467, stanceHint[this.draft.stance], 11);

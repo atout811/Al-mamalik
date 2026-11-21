@@ -63,7 +63,7 @@ h3 {
 .game {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   max-width: 430px;
   margin: 0 auto;
@@ -647,7 +647,7 @@ details[open] > summary {
 .hud-slot {
   position: relative;
   z-index: 20;
-  block-size: calc(82px + env(safe-area-inset-top));
+  block-size: calc(56px + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
   background: #1b1410;
 }
@@ -656,7 +656,7 @@ details[open] > summary {
   position: absolute;
   inset-inline: 0;
   inset-block-start: env(safe-area-inset-top);
-  block-size: 82px;
+  block-size: 56px;
 }
 
 .hud-host.open {
@@ -664,6 +664,23 @@ details[open] > summary {
 }
 
 .hud-host > canvas {
+  display: block;
+}
+
+/* The bottom tab bar (design review A1): its own small Phaser canvas under the stage. */
+.tab-slot {
+  position: relative;
+  z-index: 15;
+  background: #1b1410;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tab-host {
+  position: relative;
+  block-size: 64px;
+}
+
+.tab-host > canvas {
   display: block;
 }
 

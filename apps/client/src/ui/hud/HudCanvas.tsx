@@ -1,7 +1,8 @@
 /**
- * The HUD: a compact strip pinned above every screen, drawn in Phaser with the kit.
- * Row 1: back seal (or menu seal), kingdom name + score line, alerts bell. Row 2: the six resources.
- * The menu is a panel in the same scene; while it is open the canvas grows to fill the screen.
+ * The HUD: a slim strip pinned above every screen, drawn in Phaser with the kit.
+ * One row of 56 px: alerts bell (left), a pull-down handle, the three main resources, and the back seal off the map.
+ * The pull-down (name, score, the other resources) and the "more" menu are panels in the same scene; while one is
+ * open the canvas grows to fill the screen. Navigation lives in the bottom tab bar (`ui/nav/TabBar.tsx`).
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
@@ -9,6 +10,7 @@ import type { ResourceId } from '@mamalik/shared';
 import { ICON, PIXEL_ART_CONFIG, iconKey, loadTsAssets } from '../tsAssets.ts';
 import {
   COLORS,
+  KitButton,
   kitModal,
   kitPanel,
   kitRow,
@@ -39,11 +41,17 @@ export type HudActions = {
   onBack: () => void;
   onOpen: (view: HudView) => void;
   onMenu: (open: boolean) => void;
+  /** The pull-down under the strip (kingdom name, score, the other resources). */
+  onPull: (open: boolean) => void;
   onResource: (id: ResourceId) => void;
 };
 
-export const HUD_H = 82;
+/** Slim strip (design review A4): one row of 44 px chips. */
+export const HUD_H = 56;
 const MAX_W = 430;
+const CHIP_H = 44;
+/** The three resources worth a permanent chip; the rest wait in the pull-down. */
+const MAIN_RESOURCES: readonly string[] = ['food', 'wood', 'gold'];
 const RES_ICON: Record<string, string> = {
   food: iconKey(ICON.meat),
   wood: iconKey(ICON.wood),
@@ -53,12 +61,12 @@ const RES_ICON: Record<string, string> = {
   horses: 'ts:sheep:idle',
 };
 const RES_SCALE: Record<string, number> = {
-  food: 0.3,
-  wood: 0.3,
-  gold: 0.3,
-  stone: 0.32,
-  iron: 0.34,
-  horses: 0.17,
+  food: 0.34,
+  wood: 0.34,
+  gold: 0.34,
+  stone: 0.36,
+  iron: 0.38,
+  horses: 0.19,
 };
 
 type Add = <T extends Phaser.GameObjects.GameObject>(o: T) => T;
@@ -67,6 +75,7 @@ class HudScene extends Phaser.Scene {
   private data0: HudData | null = null;
   private actions: HudActions | null = null;
   private menu = false;
+  private pull = false;
   private live: Phaser.GameObjects.GameObject[] = [];
   private chips = new Map<string, Phaser.GameObjects.Text>();
   private audioText: Partial<Record<'muted' | 'music', Phaser.GameObjects.Text>> = {};
@@ -109,7 +118,7 @@ class HudScene extends Phaser.Scene {
 
   private toastError() {
     const next = this.data0?.errorToast ?? null;
-    if (next && this.lastError !== next) kitToast(this, next, 'bad', 3800, 52);
+    if (next && this.lastError !== next) kitToast(this, next, 'bad', 3800, HUD_H + 8);
     this.lastError = next;
   }
 
@@ -126,14 +135,16 @@ class HudScene extends Phaser.Scene {
       d.population,
       d.incoming,
       this.menu,
+      this.pull,
       d.resources.map((r) => r.id).join(),
     ].join('|');
   }
 
-  set(data: HudData, actions: HudActions, menu: boolean): void {
+  set(data: HudData, actions: HudActions, menu: boolean, pull: boolean): void {
     this.data0 = data;
     this.actions = actions;
     this.menu = menu;
+    this.pull = pull;
     if (!this.built) return;
     const sizeChanged = this.scale.width !== this.lastW || this.scale.height !== this.lastH;
     if (sizeChanged || this.keyOf(data) !== this.structureKey) this.rebuild();
@@ -146,6 +157,7 @@ class HudScene extends Phaser.Scene {
     const d = this.data0;
     const a = this.actions;
     if (!this.built || !d || !a) return;
+    this.tweens.killAll();
     for (const o of this.live) o.destroy();
     this.live = [];
     this.chips.clear();
@@ -160,101 +172,88 @@ class HudScene extends Phaser.Scene {
       this.live.push(o);
       return o;
     };
+    const open = this.menu || this.pull;
 
-    // The strip's own background; with the menu open the canvas is full screen and the strip floats on top.
+    // The strip's own background; with a panel open the canvas is full screen and the strip floats on top.
     add(this.add.rectangle(0, 0, w, HUD_H, 0x1b1410, 1).setOrigin(0, 0));
     add(this.add.rectangle(0, HUD_H - 3, w, 3, 0xf2c14e, 1).setOrigin(0, 0));
 
-    // --- row 1
-    const onMap = d.view === 'map';
-    add(this.seal(x0 + lw - 24, 24, onMap ? 'menu' : 'back', () => (onMap ? a.onMenu(true) : a.onBack())));
-    add(this.seal(x0 + 24, 24, 'bell', () => a.onOpen('alerts'), 'red'));
-    if (d.incoming > 0) {
-      add(this.add.circle(x0 + 40, 9, 8, 0xb8453b).setStrokeStyle(2, 0xf4ead2));
-      add(
-        kitText(this, x0 + 40, 9, String(d.incoming), {
-          size: 11,
+    // --- alerts at the left: a drawn bell, red with a count while an attack is coming (it pulses)
+    const attack = d.incoming > 0;
+    const bell = add(this.seal(x0 + 26, 28, 'bell', () => a.onOpen(attack ? 'command' : 'alerts'), attack));
+    if (attack) {
+      const badge = add(this.add.container(x0 + 42, 12));
+      badge.add(this.add.circle(0, 0, 10, 0xb8453b).setStrokeStyle(2, 0xf4ead2));
+      badge.add(
+        kitText(this, 0, 0, String(d.incoming), {
+          size: 14,
           bold: true,
           color: COLORS.cream,
           align: 'center',
         }),
       );
+      this.tweens.add({ targets: [bell, badge], scale: 1.14, duration: 520, yoyo: true, repeat: -1 });
     }
-    const nameX = x0 + lw - 54;
-    add(
-      kitText(this, nameX, 14, d.name, {
-        size: 17,
-        bold: true,
-        color: COLORS.cream,
-        font: 'display',
-        width: lw - 150,
-      }),
-    );
-    add(
-      kitText(this, nameX, 33, d.scoreLine || d.population, {
-        size: 11,
-        color: COLORS.gold,
-        width: lw - 110,
-      }),
-    );
-    // Tap the name and score area for the points table.
-    const hit = add(
-      this.add
-        .rectangle(x0 + 50, 0, lw - 108, 44, 0xffffff, 0)
-        .setOrigin(0, 0)
-        .setInteractive(),
-    );
-    hit.on('pointerup', () => {
-      if (!this.menu)
-        kitModal(this, {
-          title: 'النقط',
-          body: d.scoreHelp,
-          buttons: [{ label: 'تمام' }],
-          dismissable: true,
-        });
-    });
+    // --- the back seal at the right, off the map
+    let right = x0 + lw - 4;
+    if (d.view !== 'map') {
+      add(this.seal(right - 22, 28, 'back', () => a.onBack()));
+      right -= 50;
+    }
+    // --- the pull-down handle, then the three main resources (first at the right, RTL)
+    const caretW = 30;
+    const caretX = x0 + 4 + 44 + 6;
+    const g = add(this.add.graphics());
+    g.fillStyle(0x140c06, 0.85).fillRoundedRect(caretX, 6, caretW, CHIP_H, 6);
+    g.lineStyle(1.5, this.pull ? 0xf2c14e : 0x6b5a45, 1).strokeRoundedRect(caretX, 6, caretW, CHIP_H, 6);
+    g.fillStyle(0xf4ead2, 1);
+    const cy = 6 + CHIP_H / 2;
+    if (this.pull) g.fillTriangle(caretX + 8, cy + 4, caretX + 22, cy + 4, caretX + 15, cy - 5);
+    else g.fillTriangle(caretX + 8, cy - 4, caretX + 22, cy - 4, caretX + 15, cy + 5);
+    add(this.hit(caretX - 2, 2, caretW + 4, 52)).on('pointerup', () => a.onPull(!this.pull));
 
-    // --- row 2: resources (first at the right, RTL)
-    const n = Math.max(1, d.resources.length);
-    const gap = 3;
-    const cw = (lw - 8 - gap * (n - 1)) / n;
-    d.resources.forEach((r, i) => {
-      const cx = x0 + lw - 4 - cw - i * (cw + gap);
-      const y = 47;
-      const g = add(this.add.graphics());
-      const full = r.cap > 0 && r.have >= r.cap;
-      g.fillStyle(0x140c06, 0.85).fillRoundedRect(cx, y, cw, 29, 6);
-      g.lineStyle(1.5, full ? 0xf2c14e : 0x6b5a45, 1).strokeRoundedRect(cx, y, cw, 29, 6);
-      const f = r.cap > 0 ? Math.min(1, r.have / r.cap) : 0;
-      g.fillStyle(full ? 0xf2c14e : 0x4d8f3c, 1).fillRect(cx + 4, y + 24.5, (cw - 8) * f, 2.5);
-      const tex = RES_ICON[r.id];
-      if (tex) {
-        const img = add(this.add.image(cx + cw - 12, y + 12, tex, r.id === 'horses' ? 0 : undefined));
-        img.setScale(RES_SCALE[r.id] ?? 0.3);
-      }
-      const t = add(
-        kitText(this, cx + 4, y + 12, r.label, {
-          size: 12,
-          bold: true,
-          color: full ? COLORS.gold : COLORS.cream,
-        }),
-      );
-      t.setOrigin(0, 0.5).setAlign('left');
-      this.chips.set(r.id, t);
-      add(
-        this.add
-          .rectangle(cx, y - 3, cw, 35, 0, 0)
-          .setOrigin(0, 0)
-          .setInteractive(),
-      ).on('pointerup', () => {
-        if (this.menu) return;
-        this.actions?.onResource(r.id);
-      });
-    });
+    const main = d.resources.filter((r) => MAIN_RESOURCES.includes(r.id));
+    const left = caretX + caretW + 5;
+    const gap = 4;
+    const cw = (right - left - gap * (main.length - 1)) / Math.max(1, main.length);
+    main.forEach((r, i) => this.chip(add, r, right - cw - i * (cw + gap), 6, cw, !open));
 
-    if (this.menu) this.drawMenu(add, a, d, w);
+    if (this.pull) this.drawPull(add, a, d, w, lw, x0);
+    if (this.menu) this.drawMenu(add, a, w);
     for (const [i, o] of this.live.entries())
       (o as Phaser.GameObjects.Image).setScrollFactor(0).setDepth(100 + i);
+  }
+
+  private hit(x: number, y: number, w: number, h: number): Phaser.GameObjects.Rectangle {
+    return this.add.rectangle(x, y, w, h, 0xffffff, 0.001).setOrigin(0, 0).setInteractive();
+  }
+
+  /** One resource chip: 44 px tall, 14 px bold number, a fill bar for the storage. Tap shows where it comes from. */
+  private chip(add: Add, r: HudResource, cx: number, y: number, cw: number, tappable: boolean): void {
+    const g = add(this.add.graphics());
+    const full = r.cap > 0 && r.have >= r.cap;
+    g.fillStyle(0x140c06, 0.85).fillRoundedRect(cx, y, cw, CHIP_H, 6);
+    g.lineStyle(1.5, full ? 0xf2c14e : 0x6b5a45, 1).strokeRoundedRect(cx, y, cw, CHIP_H, 6);
+    const f = r.cap > 0 ? Math.min(1, r.have / r.cap) : 0;
+    g.fillStyle(full ? 0xf2c14e : 0x4d8f3c, 1).fillRect(cx + 5, y + CHIP_H - 8, (cw - 10) * f, 3);
+    const tex = RES_ICON[r.id];
+    if (tex) {
+      const img = add(this.add.image(cx + cw - 17, y + 19, tex, r.id === 'horses' ? 0 : undefined));
+      img.setScale(RES_SCALE[r.id] ?? 0.34);
+    }
+    const t = add(
+      kitText(this, cx + 7, y + 19, r.label, {
+        size: 14,
+        bold: true,
+        color: full ? COLORS.gold : COLORS.cream,
+      }),
+    );
+    t.setOrigin(0, 0.5).setAlign('left');
+    this.chips.set(r.id, t);
+    if (tappable)
+      add(this.hit(cx, y - 4, cw, CHIP_H + 8)).on('pointerup', () => {
+        this.actions?.onResource(r.id);
+      });
   }
 
   /** Update only the numbers. */
@@ -265,20 +264,39 @@ class HudScene extends Phaser.Scene {
     }
   }
 
+  /** A round seal: a drawn bell or the back arrow. */
   private seal(
     x: number,
     y: number,
-    glyph: 'menu' | 'back' | 'bell',
+    glyph: 'back' | 'bell',
     onTap: () => void,
-    color: 'blue' | 'red' = 'blue',
+    red = false,
   ): Phaser.GameObjects.Container {
-    const col = color === 'red' ? 'Red' : 'Blue';
+    const col = red ? 'Red' : 'Blue';
     const up = this.add.image(0, 0, `ts:ui:round${col}`).setScale(0.5);
     const down = this.add.image(0, 0, `ts:ui:round${col}Pressed`).setScale(0.5).setVisible(false);
     const parts: Phaser.GameObjects.GameObject[] = [up, down];
     if (glyph === 'back') parts.push(this.add.image(0, -2, iconKey(ICON.back)).setScale(0.5));
-    else if (glyph === 'menu') parts.push(this.add.image(0, -2, iconKey(ICON.gear)).setScale(0.5));
-    else parts.push(kitText(this, 0, -3, '🔔', { size: 17, align: 'center' }));
+    else {
+      const b = this.add.graphics();
+      b.fillStyle(0xf4ead2, 1);
+      b.fillPoints(
+        [
+          new Phaser.Math.Vector2(-3, -12),
+          new Phaser.Math.Vector2(3, -12),
+          new Phaser.Math.Vector2(7, -6),
+          new Phaser.Math.Vector2(8, 2),
+          new Phaser.Math.Vector2(11, 5),
+          new Phaser.Math.Vector2(-11, 5),
+          new Phaser.Math.Vector2(-8, 2),
+          new Phaser.Math.Vector2(-7, -6),
+        ],
+        true,
+      );
+      b.fillCircle(0, 8, 2.6);
+      b.y = -2;
+      parts.push(b);
+    }
     const c = this.add.container(x, y, parts);
     c.setSize(44, 44).setInteractive({ useHandCursor: true });
     const set = (on: boolean) => {
@@ -295,7 +313,64 @@ class HudScene extends Phaser.Scene {
     return c;
   }
 
-  private drawMenu(add: Add, a: HudActions, d: HudData, w: number): void {
+  /** The pull-down: kingdom name, score line, population, the three other resources, the points table. */
+  private drawPull(add: Add, a: HudActions, d: HudData, w: number, lw: number, x0: number): void {
+    const { h } = viewSize(this);
+    const dim = this.add
+      .rectangle(0, HUD_H, w, h - HUD_H, COLORS.shade, 0.6)
+      .setOrigin(0, 0)
+      .setInteractive();
+    dim.on('pointerup', () => a.onPull(false));
+    this.live.unshift(dim);
+    const pw = lw - 16;
+    const left = x0 + 8;
+    const top = HUD_H + 6;
+    const ph = 270;
+    add(kitPanel(this, left, top, pw, ph, 'paper'));
+    const cx = left + pw / 2;
+    add(
+      kitText(this, cx, top + 40, d.name, {
+        size: 22,
+        bold: true,
+        font: 'display',
+        align: 'center',
+        width: pw - 60,
+      }),
+    );
+    add(
+      kitText(this, cx, top + 74, d.scoreLine || d.population, {
+        size: 14,
+        color: COLORS.inkSoft,
+        align: 'center',
+        width: pw - 60,
+      }),
+    );
+    if (d.scoreLine)
+      add(kitText(this, cx, top + 100, d.population, { size: 14, color: COLORS.inkSoft, align: 'center' }));
+    const rest = d.resources.filter((r) => !MAIN_RESOURCES.includes(r.id));
+    const gap = 6;
+    const cw = (pw - 2 * 24 - gap * (rest.length - 1)) / Math.max(1, rest.length);
+    rest.forEach((r, i) => this.chip(add, r, left + pw - 24 - cw - i * (cw + gap), top + 122, cw, true));
+    add(
+      new KitButton(this, {
+        x: cx,
+        y: top + ph - 50,
+        w: 220,
+        h: 72,
+        label: 'جدول النقط',
+        onTap: () =>
+          kitModal(this, {
+            title: 'النقط',
+            body: d.scoreHelp,
+            buttons: [{ label: 'تمام' }],
+            dismissable: true,
+          }),
+      }),
+    );
+  }
+
+  /** "More": what the tab bar has no seal for (alerts, account, sound). */
+  private drawMenu(add: Add, a: HudActions, w: number): void {
     const { h } = viewSize(this);
     // Dim sits under the strip (lower depth is set by order: it is added after, so push it back).
     const dim = this.add
@@ -306,25 +381,6 @@ class HudScene extends Phaser.Scene {
     this.live.unshift(dim);
     const pw = Math.min(w - 24, 360);
     const rows: { title: string; sub: string; icon: string; go: () => void }[] = [
-      { title: 'العاصمة', sub: 'ابني وجنّد وحصّن', icon: iconKey(ICON.hammer), go: () => a.onOpen('capital') },
-      {
-        title: 'العهود والسوق',
-        sub: 'اتفق وبادل الموارد',
-        icon: iconKey(ICON.gold),
-        go: () => a.onOpen('politics'),
-      },
-      {
-        title: 'الجيوش والبناء والتقارير',
-        sub: 'مركز القيادة',
-        icon: iconKey(ICON.sword),
-        go: () => a.onOpen('command'),
-      },
-      {
-        title: 'الجرنال',
-        sub: 'أخبار المملكة وانسخها للجروب',
-        icon: iconKey(ICON.shield),
-        go: () => a.onOpen('journal'),
-      },
       {
         title: 'الإشعارات',
         sub: 'نبّهني لما حاجة تخلص',
@@ -339,13 +395,13 @@ class HudScene extends Phaser.Scene {
       },
     ];
     const count = rows.length + 2;
-    const rh = Math.min(56, Math.max(42, Math.floor((h - HUD_H - 110) / count) - 6));
+    const rh = 56;
     const ph = 64 + count * (rh + 6) + 30;
     const top = HUD_H + Math.max(8, (h - HUD_H - ph) / 2);
     const left = (w - pw) / 2;
     add(kitPanel(this, left, top, pw, ph, 'paper'));
     add(
-      kitText(this, w / 2, top + 36, d.name, {
+      kitText(this, w / 2, top + 36, 'المزيد', {
         size: 22,
         bold: true,
         font: 'display',
@@ -411,12 +467,22 @@ class HudScene extends Phaser.Scene {
   }
 }
 
-export function HudCanvas({ data, actions, menu }: { data: HudData; actions: HudActions; menu: boolean }) {
+export function HudCanvas({
+  data,
+  actions,
+  menu,
+  pull,
+}: {
+  data: HudData;
+  actions: HudActions;
+  menu: boolean;
+  pull: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Phaser.Game | null>(null);
   const scene = useRef<HudScene | null>(null);
-  const latest = useRef({ data, actions, menu });
-  latest.current = { data, actions, menu };
+  const latest = useRef({ data, actions, menu, pull });
+  latest.current = { data, actions, menu, pull };
   const zoom = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 
   const fit = () => {
@@ -433,7 +499,7 @@ export function HudCanvas({ data, actions, menu }: { data: HudData; actions: Hud
   };
   const push = () => {
     const c = latest.current;
-    scene.current?.set(c.data, c.actions, c.menu);
+    scene.current?.set(c.data, c.actions, c.menu, c.pull);
   };
 
   useEffect(() => {
@@ -487,10 +553,10 @@ export function HudCanvas({ data, actions, menu }: { data: HudData; actions: Hud
   return (
     <div
       ref={host}
-      className={`hud-host${menu ? ' open' : ''}`}
+      className={`hud-host${menu || pull ? ' open' : ''}`}
       dir="ltr"
       role="navigation"
-      aria-label="القايمة"
+      aria-label="الموارد"
     />
   );
 }

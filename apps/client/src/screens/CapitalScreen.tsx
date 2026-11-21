@@ -283,7 +283,7 @@ export function CapitalScreen({
         });
         const tl = tp.ok ? shortfall(resources, tp.cost) : [];
         train = {
-          label: `٥ ${UNITS[unit].nameAr}`,
+          label: `5 ${UNITS[unit].nameAr}`,
           cost: tp.ok ? costText(tp.cost) : '',
           note: !tp.ok
             ? ERROR_MESSAGES[tp.error]
@@ -340,21 +340,21 @@ export function CapitalScreen({
     const check = checkPlacement(placing.type, placing, placementCtx(placing.type));
     const plan = buildingPlans.get(placing.type);
     const lack = plan?.ok ? shortfall(resources, plan.cost) : [];
-    const n = (v: number) => Math.round(v).toLocaleString('ar-EG');
+    const n = (v: number) => Math.round(v).toLocaleString('en-US');
     const stock = PLACED_BUILDINGS[placing.type]?.stockpile === 'granary' ? 'الصومعة' : 'المخزن';
     const lines: string[] = [];
     if (check.ok) {
       const f = check.factors;
       lines.push(
-        f.gap === 0 ? 'فوق الخامة: كامل' : `بعيد عن الخامة ${n(f.gap)} خانة: ${n(f.deposit * 100)}٪`,
+        f.gap === 0 ? 'فوق الخامة: كامل' : `بعيد عن الخامة ${n(f.gap)} خانة: ${n(f.deposit * 100)}%`,
       );
       lines.push(
         f.stockpileBuilt
-          ? `النقل لـ${stock}: ${n(f.haulCells)} خانة · ${n(f.haul * 100)}٪`
-          : `${stock} لسه ما اتبناش: ×٠٫٨٥`,
+          ? `النقل لـ${stock}: ${n(f.haulCells)} خانة · ${n(f.haul * 100)}%`
+          : `${stock} لسه ما اتبناش: ×0.85`,
       );
-      if (f.water) lines.push('جنب الميّة: +١٥٪');
-      if (f.outside) lines.push('برّه السور: +١٠٪ لكن الغارة توصله');
+      if (f.water) lines.push('جنب الميّة: +15%');
+      if (f.outside) lines.push('برّه السور: +10% لكن الغارة توصله');
     }
     const error = check.ok ? null : ERROR_MESSAGES[check.error];
     return {
@@ -517,7 +517,7 @@ export function CapitalScreen({
       text: `${FORTS[selectedFort.kind].nameAr} · ${
         selectedFort.state === 'pending'
           ? 'تحت الإنشاء'
-          : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}٪`
+          : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}%`
       }`,
     });
   if (visualDemo) {

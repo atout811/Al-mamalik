@@ -688,7 +688,7 @@ class TownScene extends AtlasScene {
 
       if (editing) continue;
       if (look || order) {
-        const name = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('ar-EG')}` : '');
+        const name = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('en-US')}` : '');
         const label = kitText(this, slot.centerX, slot.bottom + 12, name, {
           size: 17,
           bold: true,
@@ -708,7 +708,7 @@ class TownScene extends AtlasScene {
             slot.centerX,
             slot.bottom + 34,
             [
-              pct !== undefined && level > 0 ? `إنتاج ${pct.toLocaleString('ar-EG')}٪` : '',
+              pct !== undefined && level > 0 ? `إنتاج ${pct.toLocaleString('en-US')}%` : '',
               out ? 'برّه السور' : '',
             ]
               .filter(Boolean)
@@ -772,7 +772,7 @@ class TownScene extends AtlasScene {
       if (!p.ok) sprite.setTint(0xe08a80);
       keep(sprite);
     }
-    const pct = kitText(this, sx + (p.size * CELL) / 2, sy - 10, `${p.percent.toLocaleString('ar-EG')}٪`, {
+    const pct = kitText(this, sx + (p.size * CELL) / 2, sy - 10, `${p.percent.toLocaleString('en-US')}%`, {
       size: 26,
       bold: true,
       color: p.ok ? '#f2ffd0' : '#ffd6d0',
@@ -1271,7 +1271,7 @@ class TownScene extends AtlasScene {
     const top = half + 16;
     layer.add(new Patch(this, 'paper', -w / 2, top, w, h, 0.5));
     const level = plot.level;
-    const title = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('ar-EG')}` : '');
+    const title = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('en-US')}` : '');
     layer.add(kitText(this, 0, top + 20, title, { size: 18, bold: true, align: 'center', width: w - 30 }));
     const line =
       plot.order?.status === 'in_progress'
@@ -1365,7 +1365,7 @@ class TownScene extends AtlasScene {
     const top = half + 16;
     layer.add(new Patch(this, 'paper', -w / 2, top, w, h, 0.5));
     const title =
-      BUILDINGS[p.type as 'castle'].nameAr + (p.ok ? ` · إنتاج ${p.percent.toLocaleString('ar-EG')}٪` : '');
+      BUILDINGS[p.type as 'castle'].nameAr + (p.ok ? ` · إنتاج ${p.percent.toLocaleString('en-US')}%` : '');
     layer.add(kitText(this, 0, top + 20, title, { size: 18, bold: true, align: 'center', width: w - 30 }));
     lines.forEach((line, i) =>
       layer.add(
