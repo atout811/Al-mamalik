@@ -82,6 +82,8 @@ export type PanelModel = {
   title?: string;
   blocks: Block[];
   onClose?: () => void;
+  /** Float: briefly reveal a new world result. */
+  entrance?: boolean;
 };
 
 /** page: fills the stage and scrolls; sheet: docked at the bottom; modal: sheet with a dim; float: no frame, sized to its content. */

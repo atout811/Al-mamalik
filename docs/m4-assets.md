@@ -71,14 +71,19 @@ gold = 3; stone, iron and horses need a pick in step 3 (the pack has the pickaxe
 
 ## Sound (CC0)
 
-Sources are in `art-src/` (git-ignored). Copied to `apps/client/public/assets/sfx/` (17 ogg files, about 170 KB): `SFX` / `sfxKey` /
+Sources are in `art-src/` (git-ignored). Copied to `apps/client/public/assets/sfx/` (20 Ogg files): `SFX` / `sfxKey` /
 `loadSfx(scene)` in `ui/tsAssets.ts` (key `sfx:<name>`). **Kenney** CC0 packs (kenney.nl): interface-sounds (tap = click_001, confirm =
 confirmation_001, error = error_001, back = back_001, open = open_001, close = close_001), rpg-audio (page = bookFlip1, coin = handleCoins,
 buildDone = metalLatch, step = footstep00, draw = drawKnife1, slash = knifeSlice), impact-sounds (buildStart = impactWood_medium_000, hit =
 impactMetal_heavy_000, hitHeavy = impactPlate_heavy_000), music-jingles (win = jingles_STEEL00, lose = jingles_HIT00).
-The two jingles and every pick were chosen by file name, not by ear: step 7 should audition and swap them.
+Step 7 adds three RPG Audio cues for training (`metalClick.ogg`), march out (`footstep04.ogg`), and arrival
+(`cloth4.ogg`). Step 7 plays the Ogg cues through the shared Web Audio output. Effects load when first used.
 
-**Music not copied yet** (RandomMind "Medieval" series, CC0, opengameart.org, in `art-src/music-randommind/`): Loop_Market_Day_0 (2.6 MB,
-capital), Exploration_0 (9.4 MB, map), battle_8 (3.1 MB), Rejoicing_0 (4.1 MB, victory), Kings_Feast_0 (5.2 MB). There is no ffmpeg on this
-machine to re-encode them, and 24 MB is too much for a PWA, so step 7 should re-encode (mono, 64–96 kbps) before copying.
-`sound.ts` (synthesised Web Audio tones) is still what the React shell plays; step 7 replaces it.
+Music is from RandomMind's Medieval series under CC0. The client copies the two smallest supplied originals to
+`apps/client/public/assets/music/` because ffmpeg is unavailable. The relevant MP3 starts loading on the first
+tap with music enabled. Victory and defeat use short Kenney jingles.
+
+| File                                                                         |    Size | Use                                 |
+| ---------------------------------------------------------------------------- | ------: | ----------------------------------- |
+| [Loop_Market_Day_0.mp3](https://opengameart.org/content/medieval-market-day) | 2.60 MB | Map, capital and other game screens |
+| [battle_8.mp3](https://opengameart.org/content/medieval-battle)              | 3.16 MB | Battle replay                       |

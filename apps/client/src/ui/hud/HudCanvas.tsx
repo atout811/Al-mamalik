@@ -17,7 +17,7 @@ import {
   setKitText,
   viewSize,
 } from '../kit/index.ts';
-import { isMuted, onMutedChange, play, setMuted } from '../sound.ts';
+import { audioPreferences, onAudioChange, setAudioPreference } from '../sound.ts';
 
 export type HudResource = { id: ResourceId; have: number; cap: number; label: string };
 export type HudView = 'map' | 'capital' | 'journal' | 'alerts' | 'profile' | 'command';
@@ -67,7 +67,7 @@ class HudScene extends Phaser.Scene {
   private menu = false;
   private live: Phaser.GameObjects.GameObject[] = [];
   private chips = new Map<string, Phaser.GameObjects.Text>();
-  private soundText: Phaser.GameObjects.Text | null = null;
+  private audioText: Partial<Record<'muted' | 'music', Phaser.GameObjects.Text>> = {};
   private built = false;
   private structureKey = '';
   private lastW = 0;
@@ -93,15 +93,19 @@ class HudScene extends Phaser.Scene {
     this.cameras.main.setZoom(this.zoom).setOrigin(0, 0).setScroll(0, 0);
     prepareKit(this);
     this.built = true;
-    const unsub = onMutedChange(() => {
-      if (this.soundText) setKitText(this.soundText, this.soundLabel());
+    const unsub = onAudioChange(() => {
+      for (const key of ['muted', 'music'] as const) {
+        const text = this.audioText[key];
+        if (text) setKitText(text, this.audioLabel(key));
+      }
     });
     this.events.once('shutdown', unsub);
     this.rebuild();
   }
 
-  private soundLabel(): string {
-    return isMuted() ? 'الصوت: مكتوم' : 'الصوت شغال';
+  private audioLabel(key: 'muted' | 'music'): string {
+    const { muted, music } = audioPreferences();
+    return key === 'muted' ? (muted ? 'مكتوم' : 'شغال') : music ? 'شغالة' : 'مقفولة';
   }
 
   private keyOf(d: HudData): string {
@@ -134,7 +138,7 @@ class HudScene extends Phaser.Scene {
     for (const o of this.live) o.destroy();
     this.live = [];
     this.chips.clear();
-    this.soundText = null;
+    this.audioText = {};
     this.lastW = this.scale.width;
     this.lastH = this.scale.height;
     this.structureKey = this.keyOf(d);
@@ -233,7 +237,6 @@ class HudScene extends Phaser.Scene {
           .setInteractive(),
       ).on('pointerup', () => {
         if (this.menu) return;
-        play('tap');
         this.actions?.onResource(r.id);
       });
     });
@@ -318,8 +321,9 @@ class HudScene extends Phaser.Scene {
         go: () => a.onOpen('profile'),
       },
     ];
-    const rh = 56;
-    const ph = 64 + (rows.length + 1) * (rh + 6) + 30;
+    const count = rows.length + 2;
+    const rh = Math.min(56, Math.max(42, Math.floor((h - HUD_H - 110) / count) - 6));
+    const ph = 64 + count * (rh + 6) + 30;
     const top = HUD_H + Math.max(8, (h - HUD_H - ph) / 2);
     const left = (w - pw) / 2;
     add(kitPanel(this, left, top, pw, ph, 'paper'));
@@ -367,16 +371,26 @@ class HudScene extends Phaser.Scene {
         r.go();
       });
     });
-    const sy = top + 62 + rows.length * (rh + 6);
-    const sound = add(
-      kitRow(this, { x: left + 22, y: sy, w: pw - 44, h: rh, title: 'الصوت', subtitle: this.soundLabel() }),
-    );
-    press(left + 22, sy, pw - 44, rh, sound, () => setMuted(!isMuted()));
-    // The subtitle is the second Text in the row; keep it so the mute toggle updates in place.
-    const texts = sound.list.filter(
-      (o): o is Phaser.GameObjects.Text => o instanceof Phaser.GameObjects.Text,
-    );
-    this.soundText = texts[1] ?? null;
+    const toggles = [
+      { key: 'muted', title: 'الصوت' },
+      { key: 'music', title: 'الموسيقى' },
+    ] as const;
+    toggles.forEach(({ key, title }, i) => {
+      const y = top + 62 + (rows.length + i) * (rh + 6);
+      const row = add(
+        kitRow(this, {
+          x: left + 22,
+          y,
+          w: pw - 44,
+          h: rh,
+          title,
+          value: this.audioLabel(key),
+        }),
+      );
+      press(left + 22, y, pw - 44, rh, row, () => setAudioPreference(key, !audioPreferences()[key]));
+      const text = row.list.at(-1);
+      if (text instanceof Phaser.GameObjects.Text) this.audioText[key] = text;
+    });
   }
 }
 

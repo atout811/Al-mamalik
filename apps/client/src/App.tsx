@@ -18,25 +18,15 @@ import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from './ui/panel/shared.ts';
 import { play } from './ui/sound.ts';
 import { useKingdom } from './useKingdom.ts';
-import { CompletionNotice, ResourceDetails } from './screens/Guidance.tsx';
+import { ResourceDetails } from './screens/Guidance.tsx';
+import { MomentNotice } from './ui/MomentNotice.tsx';
+import { useMoments } from './ui/useMoments.ts';
 const CapitalScreen = lazy(() =>
   import('./screens/CapitalScreen.tsx').then((m) => ({ default: m.CapitalScreen })),
 );
 const WorldMapScreen = lazy(() =>
   import('./screens/WorldMapScreen.tsx').then((m) => ({ default: m.WorldMapScreen })),
 );
-
-/** Every press of an enabled button gives a small knock, without wiring each button. */
-function useTapSound() {
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => {
-      const b = (e.target as Element | null)?.closest('button, summary');
-      if (b && !(b as HTMLButtonElement).disabled) play('tap');
-    };
-    document.addEventListener('pointerdown', onDown);
-    return () => document.removeEventListener('pointerdown', onDown);
-  }, []);
-}
 
 /** Full-screen frame used before the player has a kingdom: the screen itself is a Phaser panel. */
 function TitleScreen({ children }: { children: ReactNode }) {
@@ -70,7 +60,6 @@ function TitleNote({ text, retry }: { text: string; retry?: () => void }) {
 }
 
 export function App() {
-  useTapSound();
   const [session, setSession] = useState<Session | null | undefined>(DEMO ? ({} as Session) : undefined);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -106,6 +95,7 @@ export function App() {
   }, [session, loadMe]);
 
   const k = useKingdom(me?.player ? kingdomId : null);
+  const { active: moment, dismiss: dismissMoment } = useMoments(k.kingdom, mapData, k.serverNow);
 
   const openKingdom = (id: string) => {
     setKingdomId(id);
@@ -114,14 +104,12 @@ export function App() {
     setMapData(null);
     setResource(null);
   };
-  const go = useCallback((v: HudView) => {
-    setView((cur) => {
-      if (cur !== v) play('page');
-      return v;
-    });
+  const go = (v: HudView) => {
+    if (view !== v) play('page');
+    setView(v);
     setMenu(false);
     setResource(null);
-  }, []);
+  };
   const onDrawn = useCallback(() => setMapDrawn(true), []);
   const onTownDrawn = useCallback(() => setTownDrawn(true), []);
   // The capital is built fresh each visit: show the loading screen until its first frame (never longer than 12 s).
@@ -229,6 +217,10 @@ export function App() {
     },
     onResource: (id: ResourceId) => setResource((open) => (open === id ? null : id)),
   };
+  const mapMoment = moment && 'regionId' in moment ? moment : null;
+  const capitalMoment =
+    mapMoment?.kind === 'build' && mapMoment.regionId === kingdom?.capitalRegionId ? mapMoment : null;
+  const sourceHidden = mapMoment && view !== 'map' && !(view === 'capital' && capitalMoment);
 
   return (
     <main className="game">
@@ -243,6 +235,7 @@ export function App() {
                 onOpenCapital={() => go('capital')}
                 onMapData={setMapData}
                 onDrawn={onDrawn}
+                moment={view === 'map' ? mapMoment : null}
               />
             </Suspense>
           </div>
@@ -250,7 +243,7 @@ export function App() {
         {view !== 'map' && (
           <div key={view} className={`screen screen-${view} page`}>
             <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
-              {view === 'capital' && <CapitalScreen state={k} onDrawn={onTownDrawn} />}
+              {view === 'capital' && <CapitalScreen state={k} onDrawn={onTownDrawn} moment={capitalMoment} />}
               {view === 'command' && kingdom && <Command state={k} kingdomId={kingdom.id} />}
               {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
               {view === 'alerts' && <Notifications />}
@@ -262,7 +255,15 @@ export function App() {
         )}
         <div key={`fade-${view}`} className="scene-fade" aria-hidden />
         <LoadingOverlay text={loadingText} />
-        {kingdom && <CompletionNotice key={kingdom.id} results={kingdom.results} />}
+        {kingdom && moment && !loadingText && (
+          <MomentNotice
+            key={moment.id}
+            kingdom={kingdom}
+            moment={moment}
+            onClose={dismissMoment}
+            {...(sourceHidden ? { onShowSource: () => go(capitalMoment ? 'capital' : 'map') } : {})}
+          />
+        )}
         {kingdom && resource && (
           <ResourceDetails
             kingdom={kingdom}

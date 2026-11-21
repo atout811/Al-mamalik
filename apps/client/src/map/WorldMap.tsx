@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { formatDuration } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
+import type { MapMoment } from '../ui/moments.ts';
 import { clamp01, pigment as p, textOnMap, hex } from '../ui/sceneArt.ts';
 import {
   FACTION_HEX,
@@ -118,6 +119,10 @@ class MapScene extends AtlasScene {
   private dragTo: string | null = null;
   private dragFinger: [number, number] = [0, 0];
   private dragRoute: RoutePreview | null = null;
+  private moment: MapMoment | null = null;
+  private momentMarker: Phaser.GameObjects.Container | null = null;
+  private shownMoment: string | null = null;
+  private readonly launchTimes = new Map<string, number>();
   /** Called once, on the first frame after the ground is baked and the camera is on the capital. */
   onDrawn: (() => void) | null = null;
 
@@ -180,6 +185,74 @@ class MapScene extends AtlasScene {
   flyTo(id: string) {
     const centre = this.geo.centres[this.atlas.regions.findIndex((region) => region.id === id)];
     if (this.ready && centre) this.focus(centre[0], centre[1] + 18, this.closeZoom());
+  }
+
+  setMoment(moment: MapMoment | null) {
+    this.moment = moment;
+  }
+
+  protected override motionChanged() {
+    if (!this.reduced || !this.momentMarker) return;
+    this.tweens.killTweensOf(this.momentMarker);
+    this.momentMarker.setY(0).setAlpha(1);
+  }
+
+  private showMoment(time: number) {
+    const moment = this.moment;
+    if ((moment?.id ?? null) === this.shownMoment) return;
+    this.shownMoment = moment?.id ?? null;
+    if (this.momentMarker) {
+      this.tweens.killTweensOf(this.momentMarker);
+      this.momentMarker.destroy();
+      this.momentMarker = null;
+    }
+    if (!moment) return;
+    const centre = this.geo.centres[this.regionIndex(moment.regionId)];
+    if (!centre) return;
+    const [x, y] = centre;
+    this.focus(x, y + 18, this.closeZoom());
+    const loss = moment.kind === 'battle' && !moment.won;
+    const color = loss ? 0xe57a69 : moment.kind === 'march' ? 0x81cafa : p.sun;
+    const ink = this.add.graphics();
+    ink.fillStyle(color, 0.15).fillEllipse(x, y + 29, 83, 43);
+    ink.lineStyle(3, color, 0.95).strokeEllipse(x, y + 29, 83, 43);
+    const marker = this.add.container(0, 0, [ink]).setDepth(TOP + 9);
+    this.momentMarker = marker;
+    if (moment.kind === 'battle' && moment.tookRegion) {
+      const flag = this.add.graphics();
+      const fx = x + 33;
+      const fy = y - 35;
+      const faction = this.factions.get(this.atlas.myKingdomId) ?? 'blue';
+      flag.fillStyle(p.ink).fillRect(fx - 2, fy - 2, 5, 64);
+      flag
+        .fillStyle(p.sun)
+        .fillCircle(fx, fy - 1, 4)
+        .fillRect(fx - 1, fy, 2, 61);
+      flag.fillStyle(p.sun).fillTriangle(fx, fy + 1, fx + 43, fy + 17, fx, fy + 34);
+      flag.fillStyle(FACTION_HEX[faction]).fillTriangle(fx + 3, fy + 5, fx + 34, fy + 17, fx + 3, fy + 29);
+      marker.add(flag);
+    }
+    if (moment.kind === 'march') {
+      this.launchTimes.set(moment.armyId, time);
+      const next = this.geo.centres[this.regionIndex(moment.nextRegionId)];
+      if (next) {
+        const dir = new Phaser.Math.Vector2(next[0] - x, next[1] - y).normalize();
+        const fromX = x + dir.x * 28;
+        const fromY = y + dir.y * 28;
+        const endX = x + dir.x * 65;
+        const endY = y + dir.y * 65;
+        ink
+          .lineStyle(5, color)
+          .lineBetween(fromX, fromY, endX, endY)
+          .lineBetween(endX, endY, endX - dir.x * 16 - dir.y * 9, endY - dir.y * 16 + dir.x * 9)
+          .lineBetween(endX, endY, endX - dir.x * 16 + dir.y * 9, endY - dir.y * 16 - dir.x * 9);
+      }
+    }
+    this.sparks(x, y + 12, TOP + 10, color, moment.kind === 'battle');
+    if (!this.reduced) {
+      marker.setY(moment.kind === 'battle' && moment.tookRegion ? 45 : 12).setAlpha(0);
+      this.tweens.add({ targets: marker, y: 0, alpha: 1, duration: 540, ease: 'Cubic.easeOut' });
+    }
   }
 
   protected tap(x: number, y: number) {
@@ -723,6 +796,7 @@ class MapScene extends AtlasScene {
       // Let the baked ground reach the GPU and a few frames draw before the loading screen lifts.
       this.time.delayedCall(700, () => this.onDrawn?.());
     }
+    if (this.ready) this.showMoment(time);
     const beat = this.reduced ? 0 : time;
     for (const cloud of this.clouds)
       cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);
@@ -737,7 +811,18 @@ class MapScene extends AtlasScene {
       col.path.setVisible(on);
       if (!on) continue;
       const instant = this.reduced ? Math.floor(now / 3000) * 3000 : now;
-      const distance = marchFraction(march, instant) * col.total;
+      const firstLength = col.segments[0]?.length ?? 0;
+      // Give the departing column a short visible step along its confirmed route.
+      const travelled = marchFraction(march, instant) * col.total;
+      const launchedAt = this.launchTimes.get(march.id);
+      const launch =
+        !this.reduced && launchedAt !== undefined && firstLength > travelled
+          ? clamp01((time - launchedAt) / 540) *
+            Math.min(27, firstLength * 0.3) *
+            (1 - travelled / firstLength)
+          : 0;
+      if (travelled >= firstLength) this.launchTimes.delete(march.id);
+      const distance = travelled + launch;
       let segment = col.segments[0];
       for (const s of col.segments) {
         segment = s;
@@ -784,8 +869,10 @@ export function WorldMap({
   ops,
   iron,
   onDrawn,
+  moment,
 }: {
   onDrawn?: () => void;
+  moment: MapMoment | null;
   ops: MapOps;
   iron: Map<string, boolean>;
   atlas: AtlasMap;
@@ -821,6 +908,9 @@ export function WorldMap({
   useEffect(() => {
     scene.current?.setSelected(selectedId);
   }, [selectedId]);
+  useEffect(() => {
+    scene.current?.setMoment(moment);
+  }, [moment]);
   return (
     <AtlasCanvas
       sceneRef={scene}
@@ -837,6 +927,7 @@ export function WorldMap({
         );
         instance.setIron(iron);
         instance.setSelected(selectedId);
+        instance.setMoment(moment);
         instance.onDrawn = () => drawn.current?.();
         return instance;
       }}

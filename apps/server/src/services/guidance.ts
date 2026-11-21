@@ -69,16 +69,21 @@ export async function claimQuest(
 
 type ResultRow = {
   id: string;
-  kind: 'build' | 'train' | 'fort' | 'battle';
   at: Date;
   detail: string;
   count: number;
-  region_id: string;
   result_line: string | null;
-  as_attacker: boolean | null;
-  attacker_won: boolean | null;
-  captured: boolean | null;
-};
+} & (
+  | { kind: 'build'; region_id: string }
+  | { kind: 'train' | 'fort'; region_id: null }
+  | {
+      kind: 'battle';
+      region_id: string;
+      as_attacker: boolean;
+      attacker_won: boolean;
+      captured: boolean;
+    }
+);
 
 export async function recentResults(
   db: Queryable,
@@ -108,21 +113,40 @@ export async function recentResults(
   return rows.map((result) => {
     const at = result.at.getTime();
     const region = regions.find((r) => r.id === result.region_id);
-    const lines = {
-      build: () =>
-        result.result_line ??
-        buildResult({ type: result.detail, level: result.count, at, ...(region ? { region } : {}) }),
-      train: () => trainingResult(result.detail, result.count),
-      fort: () => fortResult(result.count),
-      battle: () =>
-        battleResult(
-          result.detail,
-          !!result.as_attacker,
-          !!result.attacker_won,
-          !!result.captured,
-          result.count > 0,
-        ),
-    };
-    return { id: `${result.kind}:${result.id}`, at, line: lines[result.kind]() };
+    const base = { id: `${result.kind}:${result.id}`, at };
+    switch (result.kind) {
+      case 'build':
+        return {
+          ...base,
+          kind: 'build',
+          regionId: result.region_id,
+          building: result.detail,
+          line:
+            result.result_line ??
+            buildResult({ type: result.detail, level: result.count, at, ...(region ? { region } : {}) }),
+        };
+      case 'battle': {
+        const won = result.as_attacker === result.attacker_won;
+        return {
+          ...base,
+          kind: 'battle',
+          regionId: result.region_id,
+          battleId: result.id,
+          won,
+          tookRegion: won && result.as_attacker && result.captured,
+          line: battleResult(
+            result.detail,
+            result.as_attacker,
+            result.attacker_won,
+            result.captured,
+            result.count > 0,
+          ),
+        };
+      }
+      case 'train':
+        return { ...base, kind: 'train', line: trainingResult(result.detail, result.count) };
+      case 'fort':
+        return { ...base, kind: 'fort', line: fortResult(result.count) };
+    }
   });
 }

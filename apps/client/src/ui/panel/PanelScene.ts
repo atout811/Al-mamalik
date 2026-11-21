@@ -40,6 +40,7 @@ export type PanelHost = {
 const MAX_W = 430;
 const PAD = 28;
 const GAP = 10;
+const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const TONE: Record<Tone, string> = {
   ink: COLORS.ink,
   muted: COLORS.inkSoft,
@@ -187,6 +188,13 @@ export class PanelScene extends Phaser.Scene {
       this.view = { x: 0, y: 0, w, h };
       this.contentH = this.renderBlocks(this.model.blocks, 0, 0, w, this.content, []);
       this.host.onMeasure(Math.ceil(this.contentH));
+      if (this.model.entrance && !this.opened) {
+        this.opened = true;
+        if (!window.matchMedia(MOTION_QUERY).matches) {
+          this.content.setAlpha(0).setY(12);
+          this.tweens.add({ targets: this.content, y: 0, alpha: 1, duration: 250, ease: 'Cubic.easeOut' });
+        }
+      }
     } else if (this.mode === 'page') {
       const cw = Math.min(w - 24, MAX_W);
       this.view = { x: (w - cw) / 2, y: 0, w: cw, h };
@@ -229,7 +237,7 @@ export class PanelScene extends Phaser.Scene {
         if (!this.moved && pointer.y / this.zoom < top + this.fixed.y) this.model.onClose?.();
       });
       this.fixed.add(dim);
-      if (!this.opened) {
+      if (!this.opened && !window.matchMedia(MOTION_QUERY).matches) {
         dim.setAlpha(0);
         this.tweens.add({ targets: dim, alpha: 0.55, duration: 220 });
       }
@@ -253,10 +261,7 @@ export class PanelScene extends Phaser.Scene {
         sx + PANEL_PAD + 22,
         top + headH / 2 + 2,
         iconKey(ICON.close),
-        () => {
-          play('tap');
-          this.model.onClose?.();
-        },
+        () => this.model.onClose?.(),
         { color: 'red', shape: 'round' },
       );
       close.setScale(0.8);
@@ -266,6 +271,7 @@ export class PanelScene extends Phaser.Scene {
     if (!this.opened) {
       this.opened = true;
       play('page');
+      if (window.matchMedia(MOTION_QUERY).matches) return;
       // Slide the whole sheet up from below. The body camera follows through its viewport offset.
       const slide = h - top;
       this.fixed.y = slide;
@@ -299,10 +305,7 @@ export class PanelScene extends Phaser.Scene {
       if (this.moved) return;
       const b = resolveBlock(this.model.blocks, path);
       const fn = b?.['onTap'] as (() => void) | undefined;
-      if (fn) {
-        play('tap');
-        fn();
-      }
+      fn?.();
     };
   }
 
@@ -592,7 +595,6 @@ export class PanelScene extends Phaser.Scene {
         c0.setInteractive(new Phaser.Geom.Rectangle(bw / 2, 26, bw, 52), Phaser.Geom.Rectangle.Contains);
         c0.on('pointerup', () => {
           if (this.moved) return;
-          play('tap');
           const cur = resolveBlock(this.model.blocks, path) as typeof b | undefined;
           const cv = cur?.value ?? b.value;
           (cur?.onChange ?? b.onChange)(Phaser.Math.Clamp(cv + delta, b.min, b.max));

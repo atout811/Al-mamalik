@@ -15,6 +15,7 @@ import type { ReplayState } from '../replay/state.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { pigment as p, textOnMap } from '../ui/sceneArt.ts';
+import { play } from '../ui/sound.ts';
 import { capitalDepth, KEEP_CENTER, projectIso, type IsoPoint } from './capitalIso.ts';
 import { fortPositions, fortRise, fortSpec, type FortDraw, type FortSpec } from './fortArt.ts';
 import { GRID, type Placed } from './layout.ts';
@@ -191,13 +192,30 @@ class ReplayScene extends AtlasScene {
     }
   }
 
-  setFrame(state: ReplayState, tick: number) {
+  setFrame(state: ReplayState, tick: number, playing = false) {
     this.tick = tick;
     if (this.state !== state) {
       this.state = state;
-      if (this.ready) this.applyState(state);
+      if (this.ready) {
+        this.applyState(state);
+        if (playing) this.showImpact(state);
+      }
     }
     if (this.ready) this.animate();
+  }
+
+  private showImpact(state: ReplayState) {
+    const heavy = state.now.find((e) => e.type === 'breach' || e.type === 'wall_hit' || e.type === 'trap');
+    const troop = state.now.find((e) => (e.type === 'melee' || e.type === 'shoot') && e.damage > 0);
+    if (!heavy && !troop) return;
+    play(heavy ? 'hitHeavy' : 'hit');
+    const point =
+      heavy && 'col' in heavy
+        ? battlePoint(heavy.col, heavy.row, this.origin)
+        : troop && 'target' in troop
+          ? this.actors.get(troop.target)?.to
+          : null;
+    if (point) this.sparks(point[0], point[1] - 14, EFFECT_DEPTH + 2, heavy ? 0xff9b58 : p.sun, true);
   }
 
   setHeat(heat: readonly HeatCell[]) {
@@ -384,7 +402,7 @@ class ReplayScene extends AtlasScene {
 
 export interface ReplayGridHandle {
   zoomBy: (factor: number) => void;
-  setFrame: (state: ReplayState, tick: number) => void;
+  setFrame: (state: ReplayState, tick: number, playing?: boolean) => void;
 }
 
 export function ReplayGrid({
@@ -410,10 +428,10 @@ export function ReplayGrid({
       zoomBy: (factor) => {
         if (scene.current?.ready) scene.current.zoomBy(factor);
       },
-      setFrame: (state, tick) => {
+      setFrame: (state, tick, playing) => {
         currentState.current = state;
         currentTick.current = tick;
-        scene.current?.setFrame(state, tick);
+        scene.current?.setFrame(state, tick, playing);
       },
     };
     return () => {

@@ -34,6 +34,7 @@ import {
   startingKingdom,
   trainingResult,
   TRAINING_QUEUE_LENGTH,
+  type Completion,
   type FortEdit,
   type FortPiece,
   type GarrisonCommand,
@@ -378,11 +379,13 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
     ];
     refreshDemoEconomy(kingdom, at);
     const region = kingdom.regions.find((r) => r.id === regionId);
-    addResult(
-      kingdom,
-      `build:${id}`,
+    addResult(kingdom, {
+      id: `build:${id}`,
       at,
-      buildResult({
+      kind: 'build',
+      regionId,
+      building: type,
+      line: buildResult({
         type,
         level: targetLevel,
         before,
@@ -390,7 +393,7 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
         at,
         ...(region ? { region } : {}),
       }),
-    );
+    });
     if (type === 'farm') kingdom.quests = { ...kingdom.quests, builtFarm: true };
     if (type === 'fort') {
       const entry = w().map.regions.find((r) => r.id === regionId);
@@ -401,8 +404,8 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
   promoteDemoBuild(kingdom, now);
 }
 
-function addResult(kingdom: KingdomView, id: string, at: number, line: string) {
-  kingdom.results = [{ id, at, line }, ...kingdom.results].slice(0, RECENT_RESULTS_LIMIT);
+function addResult(kingdom: KingdomView, result: Completion) {
+  kingdom.results = [result, ...kingdom.results].slice(0, RECENT_RESULTS_LIMIT);
 }
 
 function setStock(kingdom: KingdomView, cost: ResourceCost, now: number, sign: number) {
@@ -469,7 +472,12 @@ function finishDemoTraining(kingdom: KingdomView, now: number) {
       kingdom.quests = { ...kingdom.quests, trainedSpearmen: kingdom.quests.trainedSpearmen + t.count };
     }
     refreshDemoEconomy(kingdom, t.completesAt ?? now);
-    addResult(kingdom, `train:${t.id}`, t.completesAt ?? now, trainingResult(t.unit, t.count));
+    addResult(kingdom, {
+      id: `train:${t.id}`,
+      at: t.completesAt ?? now,
+      kind: 'train',
+      line: trainingResult(t.unit, t.count),
+    });
   }
   kingdom.training = kingdom.training.filter((t) => !done.includes(t));
   promoteDemoTraining(kingdom, now);
@@ -536,12 +544,16 @@ function finishDemoMarches(kingdom: KingdomView, map: MapView, now: number) {
       ];
       kingdom.quests = { ...kingdom.quests, capturedLand: true };
     }
-    addResult(
-      kingdom,
-      `battle:${a.id}`,
+    addResult(kingdom, {
+      id: `battle:${a.id}`,
       at,
-      battleResult(target.name, true, log.outcome === 'attacker_won', captured, false),
-    );
+      kind: 'battle',
+      regionId: target.id,
+      battleId: a.id,
+      won: log.outcome === 'attacker_won',
+      tookRegion: captured,
+      line: battleResult(target.name, true, log.outcome === 'attacker_won', captured, false),
+    });
     const destination = captured ? target.id : a.path?.[0];
     if (destination) station(kingdom, destination, log.attackerAfter);
   }
@@ -686,7 +698,14 @@ export const demoApi = {
       pieces: plan.layout.map((p: FortPiece) => ({ ...p, hp: FORTS[p.kind].hp })),
       order: null,
     };
-    if (edit.place.length) addResult(k, `fort:${nextBuild++}`, Date.now(), fortResult(edit.place.length));
+    if (edit.place.length) {
+      addResult(k, {
+        id: `fort:${nextBuild++}`,
+        at: Date.now(),
+        kind: 'fort',
+        line: fortResult(edit.place.length),
+      });
+    }
     return reply();
   },
   /** Demo: validated with the real shared rules, saved in memory. */

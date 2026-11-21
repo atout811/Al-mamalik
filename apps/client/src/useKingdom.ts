@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, getPlaytestClock, type KingdomView } from './api.ts';
 import { errorMessage } from './format.ts';
 import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
@@ -14,18 +14,23 @@ export interface KingdomState {
   busy: boolean;
   /** Server time, ticking every second. */
   now: number;
+  serverNow: number;
   readNow: () => number;
-  run: (action: () => Promise<Reply>) => Promise<boolean>;
+  run: (action: () => Promise<Reply>, confirm?: boolean) => Promise<boolean>;
 }
 
 /** Loads one kingdom and keeps it fresh. Shared by the resource bar and the kingdom screen. */
 export function useKingdom(kingdomId: string | null): KingdomState {
   const [kingdom, setKingdom] = useState<KingdomView | null>(null);
+  const [serverNow, setServerNow] = useState(0);
   const [offset, setOffset] = useState(0);
   const [clock, setClock] = useState<{ gameNow: number; realNow: number; rate: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const activeKingdom = useRef(kingdomId);
+  activeKingdom.current = kingdomId;
+  const lastReply = useRef<{ id: string; serverNow: number } | null>(null);
   const readNow = useCallback(() => {
     if (!clock) return Date.now() + offset;
     return clock.gameNow + (performance.now() - clock.realNow) * clock.rate;
@@ -33,7 +38,12 @@ export function useKingdom(kingdomId: string | null): KingdomState {
   const now = useNow(readNow, playtestToken ? 250 : 1000);
 
   const apply = useCallback((r: Reply) => {
+    const id = r.kingdom.id;
+    if (id !== activeKingdom.current) return;
+    if (lastReply.current?.id === id && r.serverNow < lastReply.current.serverNow) return;
+    lastReply.current = { id, serverNow: r.serverNow };
     setKingdom(r.kingdom);
+    setServerNow(r.serverNow);
     setOffset(r.serverNow - Date.now());
   }, []);
 
@@ -97,17 +107,17 @@ export function useKingdom(kingdomId: string | null): KingdomState {
     null;
   useEffect(() => {
     if (!dueId) return;
-    const t = setTimeout(() => void load().then(() => play('confirm')), 1200);
+    const t = setTimeout(() => void load(), 1200);
     return () => clearTimeout(t);
   }, [dueId, load]);
 
   const run = useCallback(
-    async (action: () => Promise<Reply>) => {
+    async (action: () => Promise<Reply>, confirm = true) => {
       setBusy(true);
       setActionError(null);
       try {
         apply(await action());
-        play('confirm');
+        if (confirm) play('confirm');
         return true;
       } catch (err) {
         setActionError(errorMessage(err));
@@ -121,5 +131,5 @@ export function useKingdom(kingdomId: string | null): KingdomState {
     [apply, load],
   );
 
-  return { kingdom, error, actionError, busy, now, readNow, run };
+  return { kingdom, error, actionError, busy, now, serverNow, readNow, run };
 }

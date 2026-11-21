@@ -701,3 +701,17 @@ by terrain and slowest unit; only milestone-1 units.
   private. Visible rare regions use the Tiny Swords gold glow beside their production icon.
 - Plain `?demo` starts with the normal starting stock and castle. The first neutral camp is sized for the onboarding
   fight, and local timers are shortened. `?demo&visuals` keeps the populated art showcase.
+
+## M4 step 7 — Audio and result moments
+
+- A shared client audio output plays the Kenney samples for taps, orders and resolved results. A short touch or
+  click unlocks audio. The sound setting keeps its existing device key, and the music toggle has its own key.
+  Music pauses when the page is hidden. The map and capital share the smallest supplied ambient track, and
+  the replay uses the next-smallest track. Both are original MP3s because ffmpeg was unavailable.
+- Kingdom results carry the building and region IDs or the battle ID, region and outcome. The client compares
+  confirmed snapshots and uses the existing Step 6 lines. Marches get a line with the dispatched troop count
+  and destination. The map marks the source, the capital highlights the finished plot, and a successful capture
+  raises the winner's colours. The existing battle share action copies a group message from the result card.
+- Live battle results and replay hits use small Phaser particle bursts and camera shake. Reduced-motion mode
+  shows the result and its location immediately with a static marker. The client renders these effects with
+  the existing gameplay timers, simulated outcomes and API permissions.

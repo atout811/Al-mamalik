@@ -15,7 +15,7 @@ import {
 import { api, type KingdomView, type MapView } from '../api.ts';
 import { ERROR_MESSAGES, formatDuration, formatGameTime } from '../format.ts';
 import { ENDINGS } from '../share/endings.ts';
-import { useBattleShare } from '../share/useShare.ts';
+import { battleShareInfo, useBattleShare } from '../share/useShare.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import { isSiegeLog } from '../replay/state.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
@@ -108,16 +108,7 @@ export function useArmyBlocks(
       );
       if (isSiegeLog(b.log))
         reports.push({ k: 'button', label: 'شوف الإعادة', color: 'red', onTap: () => setReplaying(b) });
-      reports.push(
-        ...share(b.id, {
-          regionName: b.regionName,
-          attackerName: b.role === 'attacker' ? kingdom.name : (b.opponentName ?? 'قطاع الطرق'),
-          defenderName: b.role === 'attacker' ? b.opponentName : kingdom.name,
-          result: b.result,
-          captured: b.captured,
-        }),
-        { k: 'gap', h: 4 },
-      );
+      reports.push(...share(b.id, battleShareInfo(kingdom.name, b)), { k: 'gap', h: 4 });
     }
     blocks.push({ k: 'card', title: 'تقارير المعارك', children: reports });
   }
@@ -162,7 +153,7 @@ export function useArmyBlocks(
     k: 'button',
     label: 'درّب',
     disabled: busy || reason !== null,
-    onTap: () => void run(() => api.train(kingdomId, unit, count)),
+    onTap: () => void run(() => api.train(kingdomId, unit, count), false),
   });
   for (const t of kingdom.training) {
     const running = t.status === 'in_progress' && t.completesAt !== null;

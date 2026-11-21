@@ -6,6 +6,7 @@ import { DEMO } from './demo.ts';
 import { SharedReplay } from './share/SharedReplay.tsx';
 import { registerServiceWorker } from './push.ts';
 import { PLAYTEST_CLIENT } from './playtest.ts';
+import { listenForAudioGestures } from './ui/sound.ts';
 import './styles.css';
 
 const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
@@ -13,6 +14,7 @@ const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
+listenForAudioGestures(root);
 
 createRoot(root).render(
   <StrictMode>

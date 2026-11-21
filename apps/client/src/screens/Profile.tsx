@@ -3,10 +3,10 @@ import { DISPLAY_NAME_MAX, UpdateProfileCommand } from '@mamalik/shared';
 import { api, type Me } from '../api.ts';
 import { supabase } from '../supabase.ts';
 import { errorMessage } from '../format.ts';
-import { setMuted } from '../ui/sound.ts';
+import { setAudioPreference } from '../ui/sound.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
-import { TITLE_LEAD, useMuted } from '../ui/panel/shared.ts';
+import { TITLE_LEAD, useAudioPreferences } from '../ui/panel/shared.ts';
 import { useSeasonsBlocks } from './Seasons.tsx';
 
 /** First visit: pick the name the group will see. */
@@ -61,12 +61,23 @@ export function Account({
   onOpenKingdom: (kingdomId: string) => void;
   currentKingdomId: string | null;
 }) {
-  const muted = useMuted();
+  const { muted, music } = useAudioPreferences();
   const seasons = useSeasonsBlocks(onOpenKingdom, currentKingdomId);
   const who: Block[] = [{ k: 'heading', text: me.player?.displayName ?? '' }];
   if (me.email) who.push({ k: 'text', text: me.email, tone: 'muted' });
   who.push(
-    { k: 'row', title: 'الصوت', value: muted ? 'مكتوم' : 'شغال', onTap: () => setMuted(!muted) },
+    {
+      k: 'row',
+      title: 'الصوت',
+      value: muted ? 'مكتوم' : 'شغال',
+      onTap: () => setAudioPreference('muted', !muted),
+    },
+    {
+      k: 'row',
+      title: 'الموسيقى',
+      value: music ? 'شغالة' : 'مقفولة',
+      onTap: () => setAudioPreference('music', !music),
+    },
     { k: 'button', label: 'خروج', color: 'red', onTap: () => void supabase?.auth.signOut() },
   );
   const blocks: Block[] = [

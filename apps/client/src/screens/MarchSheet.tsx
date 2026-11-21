@@ -179,7 +179,7 @@ export function MarchSheet({
       label: 'يلا',
       disabled: busy || !route || unitTotal(chosen) === 0,
       onTap: () =>
-        void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan)).then((sent) => {
+        void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan), false).then((sent) => {
           if (sent) onClose();
         }),
     });

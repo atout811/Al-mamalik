@@ -32,9 +32,14 @@ Loaded from Google Fonts at runtime (not stored in the repo). Both are under the
 
 ## Sounds
 
-The React shell plays UI sounds synthesised with the Web Audio API.
-
 Sound files in `sfx/`: Kenney interface-sounds, rpg-audio, impact-sounds and music-jingles, CC0 (https://kenney.nl). Pick list: `docs/m4-assets.md`.
+
+Music in `music/` is by **RandomMind** and released under CC0.
+
+| File                    | OpenGameArt source                                                         |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `Loop_Market_Day_0.mp3` | [Medieval Market Day](https://opengameart.org/content/medieval-market-day) |
+| `battle_8.mp3`          | [Medieval Battle](https://opengameart.org/content/medieval-battle)         |
 
 ## Third-party packs
 

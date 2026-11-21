@@ -1,4 +1,3 @@
-import { useEffect, useRef, useState } from 'react';
 import {
   BUILDINGS,
   banditEstimate,
@@ -10,7 +9,6 @@ import {
   todaysMoves,
   currentAmount,
   type BuildingId,
-  type Completion,
   type QuestId,
   type ResourceCost,
   type ResourceId,
@@ -165,7 +163,7 @@ export function Guidance({
           {
             label: `درّب ${training.count} حاملي رمح`,
             disabled: busy,
-            onTap: () => void run(() => api.train(kingdom.id, training.unit, training.count)),
+            onTap: () => void run(() => api.train(kingdom.id, training.unit, training.count), false),
           },
         ],
       },
@@ -251,29 +249,4 @@ export function ResourceDetails({
     { k: 'heading', text: `الصافي ${formatRate(snapshot.ratePerHour)}` },
   ];
   return <PanelCanvas mode="modal" model={{ title: name, blocks, onClose }} />;
-}
-
-export function CompletionNotice({ results }: { results: Completion[] }) {
-  const seen = useRef(new Set(results.map((r) => r.id)));
-  const [pending, setPending] = useState<Completion[]>([]);
-  useEffect(() => {
-    const next = results.filter((r) => !seen.current.has(r.id)).reverse();
-    if (!next.length) return;
-    for (const r of next) seen.current.add(r.id);
-    setPending((queue) => [...queue, ...next]);
-  }, [results]);
-  const shown = pending[0];
-  useEffect(() => {
-    if (!shown) return;
-    const timer = window.setTimeout(() => setPending((queue) => queue.slice(1)), 4200);
-    return () => window.clearTimeout(timer);
-  }, [shown]);
-  return shown ? (
-    <PanelCanvas
-      mode="float"
-      className="completion-notice panel-float-note"
-      label="نتيجة آخر أمر"
-      model={{ blocks: [{ k: 'card', children: [{ k: 'text', text: shown.line, size: 15, tone: 'good' }] }] }}
-    />
-  ) : null;
 }

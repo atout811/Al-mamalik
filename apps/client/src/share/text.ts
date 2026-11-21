@@ -11,9 +11,16 @@ export function shareMessage(
   return `⚔️ معركة ${b.regionName} في الممالك\n${who} — ${outcome}\nشوف تفاصيل المعركة: ${link}`;
 }
 
-export async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string | Promise<string>): Promise<boolean> {
   try {
-    await navigator.clipboard.writeText(text);
+    if (typeof text !== 'string' && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      // Ask for clipboard access during the tap, while the share link is being prepared.
+      const content = text.then((value) => new Blob([value], { type: 'text/plain' }));
+      void content.catch(() => undefined);
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': content })]);
+    } else {
+      await navigator.clipboard.writeText(typeof text === 'string' ? text : await text);
+    }
     return true;
   } catch {
     return false;

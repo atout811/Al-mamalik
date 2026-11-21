@@ -31,6 +31,7 @@ export abstract class AtlasScene extends Phaser.Scene {
   private pointers = new Map<number, Pointer>();
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
   private holdId: number | null = null;
+  private readonly bursts = new Set<Phaser.GameObjects.Particles.ParticleEmitter>();
 
   constructor(
     private host: HTMLDivElement,
@@ -51,6 +52,35 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected abstract tap(x: number, y: number): void;
   protected zoomed(): void {}
   protected animate(_time: number): void {}
+  protected motionChanged(): void {}
+
+  protected sparks(x: number, y: number, depth: number, color: number, shake = false): void {
+    if (this.reduced) return;
+    const key = 'impact:spark';
+    if (!this.textures.exists(key)) {
+      const shape = this.add.graphics();
+      shape.fillStyle(0xffffff).fillRect(0, 0, 4, 4).generateTexture(key, 4, 4);
+      shape.destroy();
+    }
+    const emitter = this.add
+      .particles(x, y, key, {
+        emitting: false,
+        lifespan: { min: 200, max: 420 },
+        speed: { min: 28, max: 95 },
+        angle: { min: 197, max: 348 },
+        gravityY: 140,
+        tint: [color, 0xffe4a1],
+        scale: { start: 1.4, end: 0.3 },
+        alpha: { start: 1, end: 0 },
+      })
+      .setDepth(depth);
+    this.bursts.add(emitter);
+    emitter.explode(9);
+    this.time.delayedCall(450, () => {
+      if (this.bursts.delete(emitter)) emitter.destroy();
+    });
+    if (shake) this.cameras.main.shake(115, 0.003);
+  }
   /** Long-press hooks: return true from holdBegin to take over the finger (no panning) until it lifts. */
   protected holdBegin(_x: number, _y: number): boolean {
     return false;
@@ -69,7 +99,11 @@ export abstract class AtlasScene extends Phaser.Scene {
       if (this.reduced) {
         this.vx = this.vy = 0;
         this.finishFlight();
+        this.cameras.main.shakeEffect.reset();
+        for (const emitter of this.bursts) emitter.destroy();
+        this.bursts.clear();
       }
+      this.motionChanged();
       this.animate(this.time.now);
     };
     this.reduced = motion.matches;

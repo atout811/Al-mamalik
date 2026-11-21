@@ -13,11 +13,15 @@ import { currentAmount } from '../resources/currentAmount.ts';
 import type { EconomyRegion } from './economy.ts';
 import type { KingdomResources } from './startingKingdom.ts';
 
-export interface Completion {
+export type Completion = {
   id: string;
   at: number;
   line: string;
-}
+} & (
+  | { kind: 'build'; regionId: string; building: string }
+  | { kind: 'train' | 'fort' }
+  | { kind: 'battle'; regionId: string; battleId: string; won: boolean; tookRegion: boolean }
+);
 
 const number = (n: number) => String(Number(n.toFixed(2)));
 const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
@@ -80,6 +84,8 @@ export function battleResult(
   return captured ? `دفاعك سقط في ${name}` : `خسرت المعركة في ${name}`;
 }
 export const fortResult = (count: number): string => `التحصينات خلصت · اتبنى ${count} قطعة`;
+export const marchResult = (count: number, destination: string): string =>
+  `${count} جندي اتحركوا ناحية ${destination}`;
 
 export type ResourceSource =
   | { kind: 'capital' | 'upkeep' | 'siege' | 'tributeOut' | 'tributeIn' | 'other'; rate: number }

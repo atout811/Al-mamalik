@@ -13,6 +13,7 @@ import {
 import { ReplayGrid, type ReplayGridHandle } from '../kingdom/ReplayGrid.tsx';
 import type { Placed } from '../kingdom/layout.ts';
 import { atlasChrome } from '../ui/sceneArt.ts';
+import { setBattleMusic } from '../ui/sound.ts';
 import { replayAt, timelineMarks } from './state.ts';
 
 /** One tick is half a second of replay at 1x (a 120-tick battle is a minute). */
@@ -63,7 +64,7 @@ export function ReplayPlayer({
   const speed = fast ? 2 : 1;
 
   const showTick = useCallback(
-    (tick: number) => {
+    (tick: number, playing = false) => {
       const frame = cursor.current;
       frame.tick = tick;
       if (frame.state.tick !== Math.floor(tick)) {
@@ -73,10 +74,15 @@ export function ReplayPlayer({
       const input = track.current;
       const thumb = Math.round(tick * 10) / 10;
       if (input && input.valueAsNumber !== thumb) input.valueAsNumber = thumb;
-      handle.current?.setFrame(frame.state, tick);
+      handle.current?.setFrame(frame.state, tick, playing);
     },
     [log],
   );
+
+  useEffect(() => {
+    setBattleMusic(true);
+    return () => setBattleMusic(false);
+  }, []);
 
   useEffect(() => {
     if (!playing) return;
@@ -86,7 +92,7 @@ export function ReplayPlayer({
       const dt = Math.min(0.1, (nowMs - last) / 1000);
       last = nowMs;
       const next = Math.min(log.endTick, cursor.current.tick + dt * TICKS_PER_SECOND * speed);
-      showTick(next);
+      showTick(next, true);
       if (next >= log.endTick) setPlaying(false);
       else raf = requestAnimationFrame(step);
     };

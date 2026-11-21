@@ -216,6 +216,12 @@ describe('battles', () => {
       expect.stringContaining('ثكنة'),
       expect.stringContaining('أكل +40/س'),
     ]);
+    expect(done.results).toMatchObject([
+      { kind: 'battle', regionId: target, won: true, tookRegion: true },
+      { kind: 'train' },
+      { kind: 'build', building: 'barracks' },
+      { kind: 'build', building: 'farm' },
+    ]);
     expect(done.resourceBreakdown.food).toEqual(
       expect.arrayContaining([expect.objectContaining({ kind: 'upkeep', rate: expect.any(Number) })]),
     );

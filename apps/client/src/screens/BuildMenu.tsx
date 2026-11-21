@@ -80,7 +80,7 @@ export function buildBlocks(state: KingdomState, region: View, only?: BuildingId
       ...(canBuild
         ? {
             value: plan.ok && plan.targetLevel > 1 ? 'طوّر' : 'ابني',
-            onTap: () => void run(() => api.build(kingdomId, region.id, id)),
+            onTap: () => void run(() => api.build(kingdomId, region.id, id), false),
           }
         : {}),
     };

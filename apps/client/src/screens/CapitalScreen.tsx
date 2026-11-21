@@ -36,6 +36,7 @@ import { GarrisonSheet } from '../kingdom/GarrisonPanel.tsx';
 import { capitalPlots, constructionProgress, fortHealth } from '../kingdom/layout.ts';
 import { capitalPreview } from '../kingdom/capitalPreview.ts';
 import { atlasChrome } from '../ui/sceneArt.ts';
+import type { MapMoment } from '../ui/moments.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { defenceText } from './Guidance.tsx';
@@ -66,10 +67,12 @@ export function CapitalScreen({
   state,
   onOpenMap,
   onDrawn,
+  moment,
 }: {
   state: KingdomState;
   onOpenMap?: () => void;
   onDrawn?: () => void;
+  moment: Extract<MapMoment, { kind: 'build' }> | null;
 }) {
   const { kingdom: liveKingdom, run, busy, now, actionError } = state;
   const kingdom = useMemo(
@@ -301,13 +304,13 @@ export function CapitalScreen({
 
   const townActions = {
     onBuild: (type: string) => {
-      if (capital) void run(() => api.build(kingdom.id, capital.id, type));
+      if (capital) void run(() => api.build(kingdom.id, capital.id, type), false);
     },
     onTrain: (type: string) => {
       const unit = UNIT_IDS.find(
         (u) => UNITS[u].trainedAt === type && UNITS[u].milestone <= ACTIVE_MILESTONE,
       );
-      if (unit) void run(() => api.train(kingdom.id, unit, 5));
+      if (unit) void run(() => api.train(kingdom.id, unit, 5), false);
     },
     onGarrison: () => {
       setSelected(null);
@@ -320,7 +323,7 @@ export function CapitalScreen({
   };
 
   const submit = async () => {
-    await run(() => api.fortify(kingdom.id, edit));
+    await run(() => api.fortify(kingdom.id, edit), false);
   };
   const affordable = plan.ok && !shortfall(resources, plan.cost).length;
 
@@ -474,6 +477,7 @@ export function CapitalScreen({
         onTap={tap}
         focus={editing ? fixFocus : null}
         handle={handle}
+        moment={moment}
       />
       <PanelCanvas
         mode="float"

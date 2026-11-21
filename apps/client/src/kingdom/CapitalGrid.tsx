@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { BUILDINGS, GRID, isBuildingId, isUnitId, UNITS } from '@mamalik/shared';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
+import type { MapMoment } from '../ui/moments.ts';
 import { COLORS, kitText, Patch, prepareKit } from '../ui/kit/index.ts';
 import {
   buildingTexture,
@@ -44,6 +45,7 @@ import {
 } from './townLayout.ts';
 
 export type { FortDraw } from './fortArt.ts';
+type BuildMoment = Extract<MapMoment, { kind: 'build' }>;
 
 export interface CapitalCell {
   col: number;
@@ -177,6 +179,44 @@ class TownScene extends AtlasScene {
   private lastTime = 0;
   /** Called once when the first frame of the town is on screen. */
   onDrawn: (() => void) | null = null;
+  private moment: BuildMoment | null = null;
+  private shownMoment: string | null = null;
+  private buildMark: Phaser.GameObjects.Graphics | null = null;
+
+  setMoment(moment: BuildMoment | null) {
+    this.moment = moment;
+  }
+
+  protected override motionChanged() {
+    if (!this.reduced || !this.buildMark) return;
+    this.tweens.killTweensOf(this.buildMark);
+    this.buildMark.setAlpha(1);
+  }
+
+  private showBuildMoment() {
+    const moment = this.moment;
+    if ((moment?.id ?? null) === this.shownMoment) return;
+    this.shownMoment = moment?.id ?? null;
+    if (this.buildMark) {
+      this.tweens.killTweensOf(this.buildMark);
+      this.buildMark.destroy();
+      this.buildMark = null;
+    }
+    const plot = this.town.plots.find((candidate) => candidate.type === moment?.building);
+    if (!plot) return;
+    const [x, y] = at(plot.col + plot.size / 2, plot.row + plot.size / 2);
+    if (!this.town.editing && !this.town.quiet) this.focusPlot(plot);
+    const gold = 0xf2c14e;
+    const mark = this.add.graphics().setDepth(TOP - 1);
+    mark.fillStyle(gold, 0.18).fillEllipse(x, y + 26, 110, 45);
+    mark.lineStyle(4, gold).strokeEllipse(x, y + 26, 110, 45);
+    this.buildMark = mark;
+    this.sparks(x, y + 10, TOP, gold);
+    if (!this.reduced) {
+      mark.setAlpha(0);
+      this.tweens.add({ targets: mark, alpha: 1, duration: 360, ease: 'Cubic.easeOut' });
+    }
+  }
 
   constructor(
     host: HTMLDivElement,
@@ -1143,6 +1183,7 @@ class TownScene extends AtlasScene {
   }
 
   protected override animate(time: number) {
+    if (this.ready) this.showBuildMoment();
     const dt = Math.min(50, Math.max(0, time - this.lastTime));
     this.lastTime = time;
     const now = this.now + Math.max(0, performance.now() - this.timeAt);
@@ -1200,6 +1241,7 @@ export function CapitalGrid({
   onDrawn,
   focus,
   handle,
+  moment,
 }: {
   focus?: CapitalCell | null;
   data: TownData;
@@ -1210,6 +1252,7 @@ export function CapitalGrid({
   onClear: () => void;
   onDrawn?: () => void;
   handle: RefObject<CapitalGridHandle | null>;
+  moment: BuildMoment | null;
 }) {
   const scene = useRef<TownScene>(null);
   const tap = useRef(onTap);
@@ -1240,6 +1283,9 @@ export function CapitalGrid({
   useEffect(() => {
     scene.current?.setTime(now);
   }, [now]);
+  useEffect(() => {
+    scene.current?.setMoment(moment);
+  }, [moment]);
   const focusKey = focus ? `${focus.col},${focus.row}` : '';
   useEffect(() => {
     if (scene.current) scene.current.pendingFocus = focus ?? null;
@@ -1264,6 +1310,7 @@ export function CapitalGrid({
         instance.onDrawn = () => drawn.current?.();
         instance.setSelected(selected);
         instance.setTime(now);
+        instance.setMoment(moment);
         return instance;
       }}
     />

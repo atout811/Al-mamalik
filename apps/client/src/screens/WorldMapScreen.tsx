@@ -15,6 +15,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { pickerBlocks } from '../ui/panel/picker.ts';
 import { kitText } from '../ui/kit/index.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
+import type { MapMoment } from '../ui/moments.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
@@ -32,6 +33,7 @@ export function WorldMapScreen({
   onOpenCapital,
   onMapData,
   onDrawn,
+  moment,
 }: {
   seasonId: string;
   state: KingdomState;
@@ -40,6 +42,7 @@ export function WorldMapScreen({
   onMapData: (map: MapView | null) => void;
   /** The ground is painted and the camera is on the capital (hides the loading screen). */
   onDrawn: () => void;
+  moment: MapMoment | null;
 }) {
   const { kingdom } = state;
   const [data, setData] = useState<MapData | null>(null);
@@ -172,6 +175,7 @@ export function WorldMapScreen({
         ops={ops}
         iron={iron}
         onDrawn={onDrawn}
+        moment={moment}
       />
       <PanelCanvas
         mode="float"
