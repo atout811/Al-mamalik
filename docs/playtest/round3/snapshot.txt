@@ -1,0 +1,24 @@
+Season 7af70924-6858-403d-8b70-e5ddbe27221a | 12 Dec, 02:48 Cairo | 360× | truce yes | day 21/21 (ended) | ends 11 Dec, 22:00
+#1 bot2 572pts | 14 regions: مرج السوسن, أحراش الريح, أحراش السنديان, القلعة الكبرى, تل الرماح, جبل الشفق, جبل العقيق, سهل الفجر, غابة الصفصاف, مرج الأبراج, واحة القمر, واحة اللؤلؤ, وادي البرق, وادي الزيتون | armies: 7+10+52+33
+  food 2424 | wood 1500 | stone 1500 | iron 457.3 | gold 1500 | horses 0
+#2 bot1 210pts | 5 regions: مرج الذئاب, تل الفجر, غابة الحصى, غابة العنبر, مرج الفجر | armies: 12+20+52
+  food 318.5 | wood 2500 | stone 2500 | iron 2500 | gold 2500 | horses 0
+#3 bot4 195pts | 5 regions: سهل البرق, سهل الضباب, سهل القمر, ضفة البرق, غابة الخزامى | armies: 20+6+20+45+30
+  food 2280 | wood 1500 | stone 1500 | iron 1500 | gold 1500 | horses 0
+#4 bot5 173pts | 4 regions: مرج الصبار, تل الريح, غابة البرق, مرج الرمان | armies: 12+21+10+11
+  food 2000 | wood 2000 | stone 2000 | iron 2000 | gold 2000 | horses 0
+#5 bot3 31pts | 1 regions: مرج الصفصاف | armies: none
+  food 1500 | wood 1500 | stone 1500 | iron 1155.8 | gold 1500 | horses 0
+Battles 33 (last 10)
+  11 Dec, 10:59 bot2 vs bandits at القلعة الكبرى: attacker_won
+  10 Dec, 18:04 bot2 vs bandits at القلعة الكبرى: defender_won
+  8 Dec, 22:23 bot2 vs bot5 at واحة القمر: attacker_won
+  7 Dec, 22:54 bot5 vs bot2 at واحة القمر: attacker_won
+  6 Dec, 14:50 bot2 vs bandits at جبل الشفق: attacker_won
+  4 Dec, 21:50 bot2 vs bandits at واحة القمر: attacker_won
+  3 Dec, 19:58 bot3 vs bot2 at مرج الصفصاف: defender_won
+  2 Dec, 19:00 bot3 vs bot2 at مرج الصفصاف: defender_won
+  2 Dec, 11:06 bot2 vs bot3 at مرج الصفصاف: attacker_won
+  30 Nov, 22:07 bot2 vs bot4 at سهل القمر: defender_won
+Events queued / failed
+  none
