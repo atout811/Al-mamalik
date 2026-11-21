@@ -96,7 +96,7 @@ local playtest server with two bots.
     and politics page, and in both journals ("pacts ending in 24 h").
   - A push 6 game hours before a pact ends, to both sides.
   - `treaty renew <id>` and a renew button: the first side asks, the partner completes it (same duration, fee
-    each); a lapsed pact is renewed by a fresh offer. Migration `20261121120000_pact_renewal.sql` adds the two
+    each); a lapsed pact is renewed by a fresh offer. Migration `20261121071358_pact_renewal.sql` adds the two
     columns. Auto-renewal is not built: the GDD fixes a pact's duration, so it is a decision for the owner
     (proposal in `docs/decisions.md`).
 - **D. Garrisons.**
