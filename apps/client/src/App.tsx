@@ -14,7 +14,8 @@ import { Seasons } from './screens/Seasons.tsx';
 import { supabase } from './supabase.ts';
 import { HudCanvas, type HudData, type HudView } from './ui/hud/HudCanvas.tsx';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
-import { Panel, SoundToggle } from './ui/Shell.tsx';
+import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
+import { TITLE_LEAD } from './ui/panel/shared.ts';
 import { play } from './ui/sound.ts';
 import { useKingdom } from './useKingdom.ts';
 const CapitalScreen = lazy(() =>
@@ -36,20 +37,34 @@ function useTapSound() {
   }, []);
 }
 
-/** Full-screen frame used before the player has a kingdom (title screen look). */
+/** Full-screen frame used before the player has a kingdom: the screen itself is a Phaser panel. */
 function TitleScreen({ children }: { children: ReactNode }) {
   return (
     <main className="game title-screen">
-      <div className="title-top">
-        <SoundToggle />
+      <div className="stage">
+        <div className="screen page">{children}</div>
       </div>
-      <div className="title-emblem">
-        <img src="/assets/map/citadel.svg" width={112} height={112} alt="" />
-        <h1>الممالك</h1>
-        <p>ابني مملكتك، واعقد أحلافك، واحذر من صاحبك</p>
-      </div>
-      <div className="screen title-body">{children}</div>
     </main>
+  );
+}
+
+/** A title-screen message card (errors, missing setup) with an optional retry button. */
+function TitleNote({ text, retry }: { text: string; retry?: () => void }) {
+  return (
+    <PanelCanvas
+      model={{
+        blocks: [
+          ...TITLE_LEAD,
+          {
+            k: 'card',
+            children: [
+              { k: 'text', text, tone: 'bad' },
+              ...(retry ? [{ k: 'button' as const, label: 'جرب تاني', onTap: retry }] : []),
+            ],
+          },
+        ],
+      }}
+    />
   );
 }
 
@@ -63,6 +78,7 @@ export function App() {
   const [menu, setMenu] = useState(false);
   const [mapData, setMapData] = useState<MapView | null>(null);
   const [mapDrawn, setMapDrawn] = useState(false);
+  const [townDrawn, setTownDrawn] = useState(false);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -103,6 +119,16 @@ export function App() {
     setMenu(false);
   }, []);
   const onDrawn = useCallback(() => setMapDrawn(true), []);
+  const onTownDrawn = useCallback(() => setTownDrawn(true), []);
+  // The capital is built fresh each visit: show the loading screen until its first frame (never longer than 12 s).
+  useEffect(() => {
+    if (view !== 'capital') {
+      setTownDrawn(false);
+      return;
+    }
+    const t = window.setTimeout(() => setTownDrawn(true), 12_000);
+    return () => window.clearTimeout(t);
+  }, [view]);
 
   // Never leave the player on the loading screen if the map is slow or fails.
   useEffect(() => {
@@ -148,9 +174,7 @@ export function App() {
   if (!supabase && !DEMO && !playtestToken) {
     return (
       <TitleScreen>
-        <Panel>
-          <p className="error">التطبيق مش متظبط: VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY ناقصين.</p>
-        </Panel>
+        <TitleNote text="التطبيق مش متظبط: VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY ناقصين." />
       </TitleScreen>
     );
   }
@@ -165,12 +189,7 @@ export function App() {
   if (error) {
     return (
       <TitleScreen>
-        <Panel>
-          <p className="error">{error}</p>
-          <button className="btn" onClick={loadMe}>
-            جرب تاني
-          </button>
-        </Panel>
+        <TitleNote text={error} retry={loadMe} />
       </TitleScreen>
     );
   }
@@ -190,7 +209,13 @@ export function App() {
     );
   }
 
-  const loadingText = !kingdom ? 'بنحمّل' : view === 'map' && !mapDrawn ? 'بنفرد الخريطة' : null;
+  const loadingText = !kingdom
+    ? 'بنحمّل'
+    : view === 'map' && !mapDrawn
+      ? 'بنفرد الخريطة'
+      : view === 'capital' && !townDrawn
+        ? 'بنبني العاصمة'
+        : null;
   const actions = {
     onBack: () => go('map'),
     onOpen: go,
@@ -217,15 +242,12 @@ export function App() {
         {view !== 'map' && (
           <div key={view} className={`screen screen-${view} page`}>
             <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
-              {view === 'capital' && <CapitalScreen state={k} />}
+              {view === 'capital' && <CapitalScreen state={k} onDrawn={onTownDrawn} />}
               {view === 'command' && kingdom && <Command state={k} kingdomId={kingdom.id} />}
               {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
               {view === 'alerts' && <Notifications />}
               {view === 'profile' && (
-                <Account
-                  me={me}
-                  seasons={<Seasons onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />}
-                />
+                <Account me={me} onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />
               )}
             </Suspense>
           </div>

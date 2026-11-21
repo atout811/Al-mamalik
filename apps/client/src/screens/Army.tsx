@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ACTIVE_MILESTONE,
   currentAmount,
   isUnitId,
   planTraining,
   RESOURCE_IDS,
+  RESOURCES,
   shortfall,
-  unitTotal,
   UNIT_IDS,
   UNITS,
   type ResourceAmounts,
@@ -14,108 +14,115 @@ import {
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
 import { ERROR_MESSAGES, formatDuration, formatGameTime } from '../format.ts';
-import { Icon } from '../ui/Icon.tsx';
-import { Panel } from '../ui/Shell.tsx';
-import { ShareButton } from '../share/ShareButton.tsx';
 import { ENDINGS } from '../share/endings.ts';
-import { routePreview } from '../map/mapLive.ts';
+import { useBattleShare } from '../share/useShare.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import { isSiegeLog } from '../replay/state.ts';
+import { ICON, iconKey } from '../ui/tsAssets.ts';
+import type { Block } from '../ui/panel/blocks.ts';
 import type { KingdomState } from '../useKingdom.ts';
+import { MarchSheet } from './MarchSheet.tsx';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
-
-function UnitList({ units }: { units: Partial<Record<string, number>> }) {
+const unitList = (units: Partial<Record<string, number>>): string => {
   const entries = Object.entries(units).filter(([, n]) => (n ?? 0) > 0);
-  if (entries.length === 0) return <span className="muted">فاضي</span>;
-  return <span>{entries.map(([id, n]) => `${n} ${unitName(id)}`).join(' · ')}</span>;
-}
+  return entries.length === 0 ? 'فاضي' : entries.map(([id, n]) => `${n} ${unitName(id)}`).join(' · ');
+};
+const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
 
-function BattleReports({ battles, myName }: { battles: KingdomView['battles']; myName: string }) {
+/**
+ * The army half of the command page as panel blocks (alerts, battle reports, training, armies), plus the overlays
+ * it opens (march sheet, battle replay).
+ */
+export function useArmyBlocks(
+  state: KingdomState,
+  kingdomId: string,
+): { blocks: Block[]; overlay: ReactNode } {
+  const { kingdom, now, busy, run } = state;
+  const [map, setMap] = useState<MapView | null>(null);
   const [replaying, setReplaying] = useState<KingdomView['battles'][number] | null>(null);
-  if (battles.length === 0) return null;
-  return (
-    <Panel title="تقارير المعارك">
-      <ul className="regions">
-        {battles.map((b) => {
-          const mine = b.role === 'attacker' ? b.result === 'attacker_won' : b.result === 'defender_won';
-          const [before, after] =
-            b.role === 'attacker'
-              ? [b.log.attackerBefore, b.log.attackerAfter]
-              : [b.log.defenderBefore, b.log.defenderAfter];
-          const [eBefore, eAfter] =
-            b.role === 'attacker'
-              ? [b.log.defenderBefore, b.log.defenderAfter]
-              : [b.log.attackerBefore, b.log.attackerAfter];
-          return (
-            <li key={b.id}>
-              <div className="region-head">
-                <strong>
-                  {mine ? 'نصر' : 'هزيمة'} في {b.regionName}
-                </strong>
-                <small className="muted">{formatGameTime(b.foughtAt)}</small>
-              </div>
-              <small>
-                {b.role === 'attacker' ? 'هجمت على' : 'هاجمك'} {b.opponentName ?? 'قطاع طرق'}
-                {b.captured ? (b.role === 'attacker' ? ' · احتليت الإقليم' : ' · الإقليم سقط') : ''}
-              </small>
-              <small>
-                جيشك: <UnitList units={before} /> ← <UnitList units={after} />
-              </small>
-              <small>
-                العدو: <UnitList units={eBefore} /> ← <UnitList units={eAfter} />
-              </small>
-              <small className="muted">
-                {'rounds' in b.log ? `${b.log.rounds.length} جولات · ` : ''}
-                {ENDINGS[b.log.ending] ?? ''}
-              </small>
-              {isSiegeLog(b.log) && (
-                <button className="btn small secondary" onClick={() => setReplaying(b)}>
-                  شوف الإعادة
-                </button>
-              )}
-              <ShareButton
-                battleId={b.id}
-                battle={{
-                  regionName: b.regionName,
-                  attackerName: b.role === 'attacker' ? myName : (b.opponentName ?? 'قطاع الطرق'),
-                  defenderName: b.role === 'attacker' ? b.opponentName : myName,
-                  result: b.result,
-                  captured: b.captured,
-                }}
-              />
-            </li>
-          );
-        })}
-      </ul>
-      {replaying && isSiegeLog(replaying.log) && (
-        <ReplayPlayer
-          key={replaying.id}
-          log={replaying.log}
-          placed={[]}
-          role={replaying.role}
-          title={replaying.regionName}
-          onClose={() => setReplaying(null)}
-        />
-      )}
-    </Panel>
-  );
-}
-
-function Training({
-  state,
-  kingdom,
-  kingdomId,
-}: {
-  state: KingdomState;
-  kingdom: KingdomView;
-  kingdomId: string;
-}) {
-  const { busy, now, run } = state;
+  const [marchFrom, setMarchFrom] = useState<string | null | undefined>(undefined);
   const [unit, setUnit] = useState<UnitId>('spearman');
   const [count, setCount] = useState(10);
+  const share = useBattleShare();
+  const seasonId = kingdom?.season.id;
+  useEffect(() => {
+    if (!seasonId) return;
+    api
+      .map(seasonId)
+      .then((r) => setMap(r.map))
+      .catch(() => setMap(null));
+  }, [seasonId]);
+  if (!kingdom) return { blocks: [], overlay: null };
 
+  const regionName = (id: string | null) =>
+    kingdom.regions.find((r) => r.id === id)?.name ?? map?.regions.find((r) => r.id === id)?.name ?? '؟';
+  const stationed = kingdom.armies.filter((a) => a.status === 'stationed');
+  const marching = kingdom.armies.filter((a) => a.status === 'marching');
+  const blocks: Block[] = [];
+
+  if (kingdom.incoming.length > 0)
+    blocks.push({
+      k: 'card',
+      title: 'إنذار!',
+      children: kingdom.incoming.map((i): Block => ({
+        k: 'row',
+        title: `جيش من ${i.fromKingdomName} جاي على ${regionName(i.targetRegionId)}`,
+        subtitle: `يوصل ${formatGameTime(i.arrivesAt)} (بعد ${formatDuration(i.arrivesAt - now)}) · الحجم مجهول`,
+        icon: iconKey(ICON.sword),
+        h: 70,
+      })),
+    });
+
+  if (kingdom.battles.length > 0) {
+    const reports: Block[] = [];
+    for (const b of kingdom.battles) {
+      const mine = b.role === 'attacker' ? b.result === 'attacker_won' : b.result === 'defender_won';
+      const [before, after] =
+        b.role === 'attacker'
+          ? [b.log.attackerBefore, b.log.attackerAfter]
+          : [b.log.defenderBefore, b.log.defenderAfter];
+      const [eBefore, eAfter] =
+        b.role === 'attacker'
+          ? [b.log.defenderBefore, b.log.defenderAfter]
+          : [b.log.attackerBefore, b.log.attackerAfter];
+      reports.push(
+        { k: 'heading', text: `${mine ? 'نصر' : 'هزيمة'} في ${b.regionName}`, tone: mine ? 'good' : 'bad' },
+        { k: 'text', tone: 'muted', size: 14, text: formatGameTime(b.foughtAt) },
+        {
+          k: 'text',
+          size: 15,
+          text: `${b.role === 'attacker' ? 'هجمت على' : 'هاجمك'} ${b.opponentName ?? 'قطاع طرق'}${
+            b.captured ? (b.role === 'attacker' ? ' · احتليت الإقليم' : ' · الإقليم سقط') : ''
+          }`,
+        },
+        { k: 'text', size: 15, text: `جيشك: ${unitList(before)} ← ${unitList(after)}` },
+        { k: 'text', size: 15, text: `العدو: ${unitList(eBefore)} ← ${unitList(eAfter)}` },
+        {
+          k: 'text',
+          size: 14,
+          tone: 'muted',
+          text: `${'rounds' in b.log ? `${b.log.rounds.length} جولات · ` : ''}${ENDINGS[b.log.ending] ?? ''}`,
+        },
+      );
+      if (isSiegeLog(b.log))
+        reports.push({ k: 'button', label: 'شوف الإعادة', color: 'red', onTap: () => setReplaying(b) });
+      reports.push(
+        ...share(b.id, {
+          regionName: b.regionName,
+          attackerName: b.role === 'attacker' ? kingdom.name : (b.opponentName ?? 'قطاع الطرق'),
+          defenderName: b.role === 'attacker' ? b.opponentName : kingdom.name,
+          result: b.result,
+          captured: b.captured,
+        }),
+        { k: 'gap', h: 4 },
+      );
+    }
+    blocks.push({ k: 'card', title: 'تقارير المعارك', children: reports });
+  }
+
+  // Training
   const def = UNITS[unit];
   const level =
     kingdom.buildings.find((b) => b.regionId === kingdom.capitalRegionId && b.type === def.trainedAt)
@@ -134,225 +141,102 @@ function Training({
     : missing.length > 0
       ? ERROR_MESSAGES.not_enough_resources
       : null;
+  const training: Block[] = [
+    {
+      k: 'chips',
+      items: TRAINABLE.map((u) => ({ label: UNITS[u].nameAr, on: u === unit, onTap: () => setUnit(u) })),
+    },
+    { k: 'stepper', label: 'العدد', value: count, min: 1, max: 500, onChange: setCount },
+  ];
+  if (plan.ok)
+    training.push({
+      k: 'text',
+      tone: 'muted',
+      size: 15,
+      text: `⏳ ${formatDuration(plan.seconds * 1000)} · ${Object.entries(plan.cost)
+        .map(([r, n]) => `${n} ${resName(r)}`)
+        .join(' ، ')}`,
+    });
+  if (reason) training.push({ k: 'text', tone: 'bad', size: 15, text: reason });
+  training.push({
+    k: 'button',
+    label: 'درّب',
+    disabled: busy || reason !== null,
+    onTap: () => void run(() => api.train(kingdomId, unit, count)),
+  });
+  for (const t of kingdom.training) {
+    const running = t.status === 'in_progress' && t.completesAt !== null;
+    training.push(
+      {
+        k: 'row',
+        title: `${t.count} ${unitName(t.unit)}`,
+        subtitle: running
+          ? `باقي ${formatDuration((t.completesAt ?? now) - now)}`
+          : `مستني دوره (${t.position ?? '؟'})`,
+        icon: iconKey(ICON.sword),
+        h: 66,
+      },
+      {
+        k: 'button',
+        label: 'إلغاء',
+        color: 'red',
+        w: 120,
+        disabled: busy,
+        onTap: () => void run(() => api.cancelTraining(kingdomId, t.id)),
+      },
+    );
+  }
+  blocks.push({ k: 'card', title: 'التدريب', children: training });
 
-  return (
-    <Panel title="التدريب">
-      <div className="army-form">
-        <select value={unit} onChange={(e) => setUnit(e.target.value as UnitId)} aria-label="الوحدة">
-          {TRAINABLE.map((u) => (
-            <option key={u} value={u}>
-              {UNITS[u].nameAr}
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          min={1}
-          max={500}
-          value={count}
-          aria-label="العدد"
-          onChange={(e) => setCount(Math.floor(Number(e.target.value)))}
-        />
-        <button
-          className="btn small"
-          disabled={busy || reason !== null}
-          onClick={() => void run(() => api.train(kingdomId, unit, count))}
-        >
-          درّب
-        </button>
-      </div>
-      {plan.ok && (
-        <small className="muted">
-          ⏳ {formatDuration(plan.seconds * 1000)} ·{' '}
-          {Object.entries(plan.cost)
-            .map(([r, n]) => `${n} ${r}`)
-            .join(' ، ')}
-        </small>
-      )}
-      {reason && <small className="error">{reason}</small>}
-      {kingdom.training.length > 0 && (
-        <ul className="queue">
-          {kingdom.training.map((t) => {
-            const running = t.status === 'in_progress' && t.completesAt !== null;
-            return (
-              <li key={t.id} className={running ? 'running' : 'waiting'}>
-                <span className="medal">
-                  <Icon name="sword" size={30} />
-                </span>
-                <span className="queue-body">
-                  <strong>
-                    {t.count} {unitName(t.unit)}
-                  </strong>
-                  <small className="muted">
-                    {running
-                      ? `باقي ${formatDuration((t.completesAt ?? now) - now)}`
-                      : `مستني دوره (${t.position ?? '؟'})`}
-                  </small>
-                </span>
-                <button
-                  className="btn small danger"
-                  aria-label="إلغاء"
-                  disabled={busy}
-                  onClick={() => void run(() => api.cancelTraining(kingdomId, t.id))}
-                >
-                  ✕
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Panel>
-  );
-}
+  // Armies
+  const armies: Block[] = [];
+  if (stationed.length === 0 && marching.length === 0)
+    armies.push({ k: 'text', tone: 'muted', center: true, text: 'مفيش جيوش لسه. درّب جنود من فوق.' });
+  for (const a of stationed)
+    armies.push(
+      {
+        k: 'row',
+        title: regionName(a.regionId),
+        subtitle: unitList(a.units),
+        icon: iconKey(ICON.shield),
+        h: 66,
+      },
+      { k: 'button', label: 'ابعت جيش', w: 180, onTap: () => setMarchFrom(a.regionId) },
+    );
+  for (const a of marching)
+    armies.push({
+      k: 'row',
+      title: `ماشي لـ ${regionName(a.targetRegionId)}`,
+      subtitle: `${unitList(a.units)}\nيوصل ${formatGameTime(a.arrivesAt ?? now)} (بعد ${formatDuration((a.arrivesAt ?? now) - now)})`,
+      icon: iconKey(ICON.sword),
+      h: 78,
+    });
+  if (state.actionError) armies.push({ k: 'text', tone: 'bad', text: state.actionError });
+  blocks.push({ k: 'card', title: 'الجيوش', children: armies });
 
-function MarchForm({
-  state,
-  kingdom,
-  kingdomId,
-  army,
-  map,
-}: {
-  state: KingdomState;
-  kingdom: KingdomView;
-  kingdomId: string;
-  army: KingdomView['armies'][number];
-  map: MapView | null;
-}) {
-  const { busy, now, run } = state;
-  const [target, setTarget] = useState('');
-  const [send, setSend] = useState<Record<string, number>>({});
-
-  const chosen = Object.fromEntries(Object.entries(send).filter(([, n]) => n > 0));
-  const route = map && target && army.regionId ? routePreview(map, army.regionId, target, chosen, now) : null;
-  const eta = route?.arrivesAt ?? null;
-  const targets = (map?.regions ?? []).filter((r) => r.id !== army.regionId);
-  const targetRegion = targets.find((r) => r.id === (route?.blockedAt ?? target));
-  const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== kingdom.id;
-
-  return (
-    <details>
-      <summary className="btn secondary small">ابعت جيش</summary>
-      <div className="stack">
-        {Object.entries(army.units).map(([id, n]) => (
-          <label key={id} className="army-form">
-            {unitName(id)} (عندك {n})
-            <input
-              type="number"
-              min={0}
-              max={n}
-              value={send[id] ?? 0}
-              onChange={(e) => setSend({ ...send, [id]: Math.max(0, Math.floor(Number(e.target.value))) })}
-            />
-          </label>
-        ))}
-        <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="الوجهة">
-          <option value="">اختار الوجهة…</option>
-          {targets.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name} {r.ownerName ? `(${r.ownerName})` : r.banditTroops > 0 ? '(قطاع طرق)' : ''}
-            </option>
-          ))}
-        </select>
-        {eta !== null && (
-          <small className="muted">
-            هيوصل {formatGameTime(eta)} (بعد {formatDuration(eta - now)})
-          </small>
-        )}
-        {route?.blockedAt && <small className="error">الجيش هيقف ويحارب عند حصن {targetRegion?.name}.</small>}
-        {enemy ? (
-          <small className="error">
-            لو الأرض فضلت مع صاحبها، هتحاربه عند الوصول. هيتبعت له إنذار لما جيشك يتحرك.
-          </small>
-        ) : targetRegion?.ownerKingdomId === null ? (
-          <small className="muted">
-            {targetRegion.banditTroops > 0
-              ? `أرض محايدة عليها ${targetRegion.banditTroops} من قطاع الطرق.`
-              : 'أرض محايدة مفيهاش حامية دلوقتي.'}
-          </small>
-        ) : null}
-        <button
-          className="btn small"
-          disabled={busy || !target || unitTotal(chosen) === 0}
-          onClick={() => {
-            if (army.regionId) void run(() => api.march(kingdomId, army.regionId as string, target, chosen));
-          }}
-        >
-          يلا
-        </button>
-      </div>
-    </details>
-  );
-}
-
-export function Army({ state, kingdomId }: { state: KingdomState; kingdomId: string }) {
-  const { kingdom, now } = state;
-  const [map, setMap] = useState<MapView | null>(null);
-  const seasonId = kingdom?.season.id;
-  useEffect(() => {
-    if (!seasonId) return;
-    api
-      .map(seasonId)
-      .then((r) => setMap(r.map))
-      .catch(() => setMap(null));
-  }, [seasonId]);
-  if (!kingdom) return null;
-
-  const regionName = (id: string | null) =>
-    kingdom.regions.find((r) => r.id === id)?.name ?? map?.regions.find((r) => r.id === id)?.name ?? '؟';
-  const stationed = kingdom.armies.filter((a) => a.status === 'stationed');
-  const marching = kingdom.armies.filter((a) => a.status === 'marching');
-
-  return (
+  const overlay = (
     <>
-      {kingdom.incoming.length > 0 && (
-        <Panel title="إنذار!" className="banner-panel">
-          <ul className="queue">
-            {kingdom.incoming.map((i) => (
-              <li key={i.armyId}>
-                <span className="queue-body">
-                  <strong>
-                    جيش من {i.fromKingdomName} جاي على {regionName(i.targetRegionId)}
-                  </strong>
-                  <small className="muted">
-                    يوصل {formatGameTime(i.arrivesAt)} (بعد {formatDuration(i.arrivesAt - now)}) · الحجم مجهول
-                  </small>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+      {marchFrom !== undefined && map && (
+        <MarchSheet
+          key={marchFrom ?? 'any'}
+          state={state}
+          map={map}
+          from={marchFrom}
+          to={null}
+          onClose={() => setMarchFrom(undefined)}
+        />
       )}
-      <BattleReports battles={kingdom.battles} myName={kingdom.name} />
-      <Training state={state} kingdom={kingdom} kingdomId={kingdomId} />
-      <Panel title="الجيوش">
-        {stationed.length === 0 && marching.length === 0 && (
-          <p className="muted center">مفيش جيوش لسه. درّب جنود من فوق.</p>
-        )}
-        <ul className="regions">
-          {stationed.map((a) => (
-            <li key={a.id}>
-              <div className="region-head">
-                <strong>{regionName(a.regionId)}</strong>
-                <UnitList units={a.units} />
-              </div>
-              <MarchForm state={state} kingdom={kingdom} kingdomId={kingdomId} army={a} map={map} />
-            </li>
-          ))}
-          {marching.map((a) => (
-            <li key={a.id}>
-              <div className="region-head">
-                <strong>ماشي لـ {regionName(a.targetRegionId)}</strong>
-                <UnitList units={a.units} />
-              </div>
-              <small className="muted">
-                يوصل {formatGameTime(a.arrivesAt ?? now)} (بعد {formatDuration((a.arrivesAt ?? now) - now)})
-              </small>
-            </li>
-          ))}
-        </ul>
-        {state.actionError && <p className="error">{state.actionError}</p>}
-      </Panel>
+      {replaying && isSiegeLog(replaying.log) && (
+        <ReplayPlayer
+          key={replaying.id}
+          log={replaying.log}
+          placed={[]}
+          role={replaying.role}
+          title={replaying.regionName}
+          onClose={() => setReplaying(null)}
+        />
+      )}
     </>
   );
+  return { blocks, overlay };
 }

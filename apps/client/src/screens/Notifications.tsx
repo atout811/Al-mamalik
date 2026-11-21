@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../format.ts';
 import { currentPushState, disablePush, enablePush, type PushState } from '../push.ts';
-import { Icon } from '../ui/Icon.tsx';
-import { Panel } from '../ui/Shell.tsx';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 
 /** Turns game notifications on or off and explains the iPhone install step. */
 export function Notifications() {
@@ -28,54 +28,41 @@ export function Notifications() {
     }
   };
 
-  const intro = (
-    <Panel title="الإشعارات">
-      <p className="center">
-        <Icon name="bell" size={56} />
-        <br />
-        هنبعت لك إشعار بالجرنال ونتايج المعارك ولما البناء أو التدريب يخلص. ولو جيش اتحرك ناحية أرضك، هيتبعت
-        لك إنذار وقت التحرك. المسير بياخد 3 ساعات على الأقل.
-      </p>
-    </Panel>
-  );
-  if (state === null) return intro;
+  const status: Block[] = [];
   if (state === 'unsupported')
-    return (
-      <div className="stack">
-        {intro}
-        <p className="panel muted">المتصفح ده مش بيدعم الإشعارات.</p>
-      </div>
+    status.push({ k: 'text', text: 'المتصفح ده مش بيدعم الإشعارات.', tone: 'muted' });
+  if (state === 'needs-install')
+    status.push({
+      k: 'text',
+      text: 'عشان توصلك الإشعارات على الآيفون: افتح الموقع في Safari، اضغط زر المشاركة، واختار «إضافة إلى الشاشة الرئيسية»، وبعدين افتح اللعبة من الأيقونة.',
+    });
+  if (state === 'denied')
+    status.push({ k: 'text', text: 'الإشعارات متقفلة من إعدادات المتصفح. افتحها من هناك لو عايزها.' });
+  if (state === 'off')
+    status.push(
+      { k: 'text', text: 'فعّل الإشعارات على الجهاز ده عشان تتابع وإنت برّه اللعبة.' },
+      { k: 'button', label: 'فعّل الإشعارات', disabled: busy, onTap: () => void run(enablePush) },
     );
+  if (state === 'on')
+    status.push(
+      { k: 'text', text: 'الإشعارات شغالة على الجهاز ده.', tone: 'good' },
+      { k: 'button', label: 'وقّفها', color: 'red', disabled: busy, onTap: () => void run(disablePush) },
+    );
+  if (error) status.push({ k: 'text', text: error, tone: 'bad' });
 
-  return (
-    <div className="stack">
-      {intro}
-      <section className="panel">
-        {state === 'needs-install' && (
-          <p>
-            عشان توصلك الإشعارات على الآيفون: افتح الموقع في Safari، اضغط زر المشاركة، واختار «إضافة إلى
-            الشاشة الرئيسية»، وبعدين افتح اللعبة من الأيقونة.
-          </p>
-        )}
-        {state === 'denied' && <p>الإشعارات متقفلة من إعدادات المتصفح. افتحها من هناك لو عايزها.</p>}
-        {state === 'off' && (
-          <>
-            <p>فعّل الإشعارات على الجهاز ده عشان تتابع وإنت برّه اللعبة.</p>
-            <button className="btn" disabled={busy} onClick={() => void run(enablePush)}>
-              فعّل الإشعارات
-            </button>
-          </>
-        )}
-        {state === 'on' && (
-          <>
-            <p>الإشعارات شغالة على الجهاز ده.</p>
-            <button className="btn secondary small" disabled={busy} onClick={() => void run(disablePush)}>
-              وقّفها
-            </button>
-          </>
-        )}
-        {error && <p className="error">{error}</p>}
-      </section>
-    </div>
-  );
+  const blocks: Block[] = [
+    { k: 'title', text: 'الإشعارات', color: 'blue' },
+    {
+      k: 'card',
+      children: [
+        {
+          k: 'text',
+          center: true,
+          text: 'هنبعت لك إشعار بالجرنال ونتايج المعارك ولما البناء أو التدريب يخلص. ولو جيش اتحرك ناحية أرضك، هيتبعت لك إنذار وقت التحرك. المسير بياخد 3 ساعات على الأقل.',
+        },
+      ],
+    },
+  ];
+  if (status.length > 0) blocks.push({ k: 'card', children: status });
+  return <PanelCanvas model={{ blocks }} label="الإشعارات" />;
 }

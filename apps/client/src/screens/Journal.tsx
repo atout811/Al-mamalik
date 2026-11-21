@@ -1,44 +1,16 @@
 import { useEffect, useState } from 'react';
 import { api, type JournalEntry } from '../api.ts';
 import { errorMessage } from '../format.ts';
-import { Loading, Panel } from '../ui/Shell.tsx';
+import { copyText } from '../share/text.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 
-/** Plain text goes to the clipboard so WhatsApp keeps the emojis and line breaks. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function JournalCard({ entry }: { entry: JournalEntry }) {
-  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
-  const copy = async () => {
-    setCopied((await copyText(entry.groupText)) ? 'ok' : 'fail');
-    setTimeout(() => setCopied(null), 2500);
-  };
-  return (
-    <Panel title={`جرنال اليوم ${entry.dayNumber}`}>
-      <pre className="journal-text">{entry.groupText}</pre>
-      <button className="btn" onClick={copy}>
-        {copied === 'ok' ? 'اتنسخ ✓' : copied === 'fail' ? 'مقدرتش أنسخ، انسخه بإيدك' : 'انسخ للواتس'}
-      </button>
-      {entry.myText && (
-        <details className="journal-mine">
-          <summary>ملخص مملكتي (ليك إنت بس)</summary>
-          <pre className="journal-text">{entry.myText}</pre>
-        </details>
-      )}
-    </Panel>
-  );
-}
-
-/** The latest daily journals of the season, newest first. */
+/** The latest daily journals of the season, newest first. Copy-for-WhatsApp is a kit button, then the native clipboard. */
 export function Journal({ seasonId }: { seasonId: string }) {
   const [entries, setEntries] = useState<JournalEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let live = true;
@@ -51,26 +23,45 @@ export function Journal({ seasonId }: { seasonId: string }) {
     };
   }, [seasonId]);
 
-  if (error) {
-    return (
-      <Panel>
-        <p className="error">{error}</p>
-      </Panel>
-    );
-  }
-  if (!entries) return <Loading />;
-  if (entries.length === 0) {
-    return (
-      <Panel title="الجرنال">
-        <p className="center">لسه مفيش جرنال. أول واحد بيطلع الساعة 9 الصبح بتوقيت القاهرة.</p>
-      </Panel>
-    );
-  }
-  return (
-    <>
-      {entries.map((e) => (
-        <JournalCard key={e.id} entry={e} />
-      ))}
-    </>
-  );
+  const copy = async (e: JournalEntry) => {
+    const ok = await copyText(e.groupText);
+    setCopied({ id: e.id, ok });
+    setTimeout(() => setCopied(null), 2500);
+  };
+  const toggle = (id: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const blocks: Block[] = [{ k: 'title', text: 'الجرنال', color: 'yellow' }];
+  if (error) blocks.push({ k: 'card', children: [{ k: 'text', text: error, tone: 'bad' }] });
+  else if (!entries) blocks.push({ k: 'text', text: 'بنحمّل', center: true, tone: 'cream' });
+  else if (entries.length === 0)
+    blocks.push({
+      k: 'card',
+      children: [
+        { k: 'text', text: 'لسه مفيش جرنال. أول واحد بيطلع الساعة 9 الصبح بتوقيت القاهرة.', center: true },
+      ],
+    });
+  else
+    for (const e of entries) {
+      const mine = open.has(e.id);
+      const label = copied?.id === e.id ? (copied.ok ? 'اتنسخ ✓' : 'انسخه بإيدك') : 'انسخ للواتس';
+      const children: Block[] = [
+        { k: 'text', text: e.groupText, size: 15 },
+        { k: 'button', label, onTap: () => void copy(e) },
+      ];
+      if (e.myText) {
+        children.push({
+          k: 'chips',
+          items: [{ label: 'ملخص مملكتي (ليك إنت بس)', on: mine, onTap: () => toggle(e.id) }],
+        });
+        if (mine) children.push({ k: 'text', text: e.myText, size: 15 });
+      }
+      blocks.push({ k: 'card', title: `جرنال اليوم ${e.dayNumber}`, children });
+    }
+  return <PanelCanvas model={{ blocks }} label="الجرنال" />;
 }

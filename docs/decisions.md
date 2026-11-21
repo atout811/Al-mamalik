@@ -612,3 +612,72 @@ by terrain and slowest unit; only milestone-1 units.
 - Bot status reads private notifications from the local push outbox. Reviewer snapshots are exposed only by the
   loopback playtest runner. The CLI uses the game's existing orders and scoring, including the current API's
   availability limits for units and buildings. See [the playtest guide](playtest.md) for commands and examples.
+
+## 2026-11-21 — Milestone 4, step 4 (capital in Tiny Swords)
+
+- **Top-down, 64 px per cell.** The capital is a 20×20 grid of pack tiles (`kingdom/townLayout.ts`, `CELL = 64`, 2 cells of
+  forest margin). Sprites are drawn at native size or a clean fraction; the opening zoom is 0.5 (12 cells wide on a phone),
+  so at dpr 2 it is 1:1. Grid logic, `BUILDING_SLOTS`, fort rules and every command are unchanged. The old isometric
+  scene is replaced inside `CapitalGrid.tsx` (same file and `CapitalGrid` component, new `TownData`/`TownActions` props).
+- **The pack has no farm, mine, market, forge, stable or wall pieces.** Each slot is a pack building (castle, tower,
+  barracks, archery, monastery, house 1–3) or a pack house plus props that say what it does: farm = house + grazing sheep,
+  woodcutter = trees + stump + woodpile + pawn with an axe, quarry = rocks + pawn with a pickaxe, mine = gold stones + glow
+  - pawn, forge = house + fire + tools, market = house + gold + meat, spy den = dark-tinted house, hero hall = a small
+    castle. Houses grow from one to three with the level. Walls come from the ground sheet: **stone wall = the cliff
+    stone-face tile, wooden wall = three stumps, gate = stone tile tinted wood + a drawn dark arch (the only code-drawn
+    art), tower = the pack tower at 0.5, moat = the sea tile.** Colour = my faction (blue), as on the map.
+- **Build ring.** Tapping a plot selects it, flies the camera so the ring clears the bottom dock, and draws round kit
+  buttons in an arc over the plot (build/upgrade hammer, train swords on military buildings, shield = garrison and red
+  swords = design defence on the castle, close) with a paper card under it (name, level, cost, time, or why not). The ring is
+  drawn at a fixed screen size and hit-tested by hand, because the scene has no Phaser input (the host `div` owns pointers).
+  The screen computes `PlotPlan`s from `planBuild`/`planTraining` (so rules stay in `shared`); the HTML select, the build
+  button and the "castle preview" slice are gone. Training from the ring queues a batch of 5 of the building's first unit
+  (the full unit/count choice stays in the command centre until step 5).
+- **Motion tied to real state.** A running build order sends two pawns (one on small plots) out of the castle door to the
+  plot with a hammer and dust puffs for as long as the timer runs; they walk home when it ends. A finished level pops
+  the building in with a dust burst. A running training batch shows two warriors drilling outside that building.
+  Stationed troops stand on the plaza (one soldier per ten troops, up to four per unit type); a new batch **walks out of its
+  barracks** to the plaza. Garrison guards stand on towers and walls and walk up from the plaza when the garrison grows.
+  Fortification orders send a pawn to hammer at the first pending piece.
+- **Alive when nothing happens:** townsfolk stroll, carriers shuttle wood/gold/meat to the castle door, sheep graze and
+  wander, chimneys puff smoke, the forge burns, trees sway. `prefers-reduced-motion` stops all of it (static scene).
+- **Garrison drag** stays the React `GarrisonPanel` (step 5 moves it); the town reflects the result by moving the guards.
+- **Loading:** the capital shows the painted loading screen until its first frame ("بنبني العاصمة"), 12 s safety timeout.
+- **`AtlasScene.overscan`** (default 100) lets a scene show more empty margin past the world edge; the town uses 460 so a
+  plot at the bottom can be raised above the dock.
+- **Deleted:** `KeepSlice.tsx` (dev-only isometric preview) and `capitalLocals.ts`. **Kept for step 8:** `capitalIso`,
+  `capitalArt`, `capitalBuildings`, `capitalGround`, `capitalSpecs`, `fortArt`, `keepSlice*` are still used by the replay
+  (`ReplayGrid`, `replayTown`); step 8 deletes them with it.
+- **Not verified:** the preview pane renders at about 1 fps (software GL), so motion was checked by reading actor positions
+  and animation keys from the scene, not by eye. Check the feel on a real phone.
+
+## M4 step 5: the rest of the interface moves into Phaser (2026-11-21)
+
+- **One panel layer, not twelve scenes.** Screens describe themselves as a list of **blocks** (`ui/panel/blocks.ts`: title ribbon,
+  heading, text, row, button(s), chips, bar, stepper, native input, tools, card, custom drawing) and `PanelScene` draws them
+  with the kit. `PanelCanvas` is the thin React host. Four modes: `page` (fills the stage, scrolls), `sheet` (docked at
+  the bottom, sized to its content), `modal` (sheet over a dim) and `float` (no frame; map tools, notes and the map's
+  bottom buttons). The screens keep their state and API calls in React hooks and just return blocks, so every old
+  behaviour and call is kept. Sheets slide up with `Back.easeOut` and the `page` sound; every tap plays `tap`.
+- **Scrolling uses a second camera** (viewport = the body area), so content is clipped without masks; fixed frame, dim and
+  close seal sit on the main camera. A drag over 8 px scrolls and cancels the tap; a custom block can lock scrolling.
+- **Rebuilds never happen under a finger.** The model is re-sent every second (countdowns); the scene redraws only when its
+  signature (the model without functions and input values) changes, and waits until the pointer is up.
+- **No `<select>`, `<input type=number>` or `<details>`.** A choice from a long list is a picker page (rows + back); a count
+  is a stepper (−10 −1 value +1 +10); a few options are chips; "details" is a chip that toggles text.
+- **Native input overlay** is the only DOM left in panels: the scene reports each input's rect (including scroll) and the
+  host lays a transparent `<input>` over the parchment field drawn in the scene (email, name, kingdom name).
+- **Build rows order the work on tap.** The old per-row "ابني / طوّر" button is the row's value text; only affordable rows
+  are tappable. The region card's disabled "كشّاف" button was dropped (it did nothing until scouts exist).
+- **The command page's "ابعت جيش" opens the same march sheet as the map** instead of a second inline form (same source /
+  target / units / ETA / battle checks, plus the attack planner for capitals).
+- **Garrison board** is drawn in the scene with real drags (long-press 380 ms to lift on touch, immediate for mouse) and the
+  same tap-token-then-zone fallback; `checkBoard` / `moveSquad` / `ordersFromDrag` unchanged.
+- **Attack planner** map is a custom block (tap an arrow to choose the side); waves/priority/retreat are chips.
+- **Not moved (step 8):** `ReplayPlayer` (the battle replay overlay, also used by "preview attack" and the shared-link
+  page) is still React DOM with its own CSS, because step 8 rebuilds it in Tiny Swords. `KitDemo` is a dev page.
+- **Deleted:** `ui/Shell.tsx`, `ui/Icon.tsx`, `ui/SceneTools.tsx`, `share/ShareButton.tsx` (now `share/useShare.ts`), the
+  old title-screen/panel/sheet/dock/form CSS (about 700 lines).
+- **Not verified:** text is drawn at zoom 2 in the preview pane and looked right, but check Arabic wrapping, the native
+  input position with the phone keyboard open, and drag-to-defend on a real phone. Drag/long-press and the attack-planner
+  arrows were not exercised in the preview.

@@ -1,0 +1,120 @@
+/**
+ * The panel model: a screen describes itself as a list of blocks, `PanelScene` draws them with the kit.
+ * Screens stay plain data + callbacks, so the same code makes a page, a bottom sheet or a modal.
+ */
+import type Phaser from 'phaser';
+import type { BannerColor } from '../kit/index.ts';
+
+export type Tone = 'ink' | 'muted' | 'good' | 'bad' | 'gold' | 'cream';
+export type ButtonSpec = {
+  label: string;
+  color?: 'blue' | 'red';
+  disabled?: boolean;
+  onTap?: () => void;
+  w?: number;
+};
+
+export type Block =
+  | { k: 'title'; text: string; color?: BannerColor }
+  | { k: 'heading'; text: string; tone?: Tone }
+  | { k: 'text'; text: string; size?: number; tone?: Tone; center?: boolean }
+  | {
+      k: 'row';
+      title: string;
+      subtitle?: string;
+      value?: string;
+      icon?: string;
+      onTap?: () => void;
+      h?: number;
+    }
+  | ({ k: 'button' } & ButtonSpec)
+  | { k: 'buttons'; items: ButtonSpec[] }
+  | { k: 'chips'; items: { label: string; on?: boolean; disabled?: boolean; onTap?: () => void }[] }
+  | { k: 'bar'; fill: number; label?: string }
+  | {
+      k: 'stepper';
+      label: string;
+      value: number;
+      min: number;
+      max: number;
+      step?: number;
+      onChange: (n: number) => void;
+    }
+  | {
+      k: 'input';
+      id: string;
+      label: string;
+      value: string;
+      type?: 'text' | 'email';
+      maxLength?: number;
+      /** Latin text such as an email: typed left-to-right. */
+      ltr?: boolean;
+      onChange: (v: string) => void;
+      onEnter?: () => void;
+    }
+  | { k: 'tools'; items: { label?: string; icon?: string; onTap: () => void }[] }
+  | { k: 'gap'; h?: number }
+  | { k: 'card'; title?: string; children: Block[] }
+  | {
+      k: 'custom';
+      h: number;
+      /** Changes whenever the drawing must be redone. */
+      sig: string;
+      draw: (ctx: CustomCtx) => void;
+    };
+
+export type CustomCtx = {
+  scene: Phaser.Scene;
+  parent: Phaser.GameObjects.Container;
+  w: number;
+  /** Stop the page scrolling while a finger drags something inside this block. */
+  lockScroll: (on: boolean) => void;
+  /** True when the last gesture moved far enough to be a scroll, so a tap should be ignored. */
+  scrolled: () => boolean;
+  /** Pointer position in this block's own coordinates (follows the page scroll). */
+  toLocal: (p: Phaser.Input.Pointer) => { x: number; y: number };
+  /** Ask the owner to rebuild (after the block's own drag changed something it keeps itself). */
+  tick: () => void;
+};
+
+export type PanelModel = {
+  /** Sheet and modal: heading beside the close button. */
+  title?: string;
+  blocks: Block[];
+  onClose?: () => void;
+};
+
+/** page: fills the stage and scrolls; sheet: docked at the bottom; modal: sheet with a dim; float: no frame, sized to its content. */
+export type PanelMode = 'page' | 'sheet' | 'modal' | 'float';
+
+/** What the scene tells the DOM host about the native inputs it must lay over the canvas (CSS px, host-relative). */
+export type InputRect = {
+  id: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  visible: boolean;
+};
+
+/** Signature of a model without its functions: equal signatures mean nothing visible changed. */
+export function modelSig(m: PanelModel): string {
+  return JSON.stringify(m, function (this: Record<string, unknown>, k: string, v: unknown) {
+    if (k === 'draw' || typeof v === 'function') return undefined;
+    // What is typed into a native input never needs a redraw.
+    if (k === 'value' && this['k'] === 'input') return undefined;
+    return v;
+  });
+}
+
+type Path = readonly (string | number)[];
+
+/** Walk a block path (e.g. [3, 'items', 1]) to the latest version of that block. */
+export function resolveBlock(blocks: readonly Block[], path: Path): Record<string, unknown> | undefined {
+  let cur: unknown = blocks[path[0] as number];
+  for (let i = 1; i < path.length; i += 2) {
+    const list = (cur as Record<string, unknown> | undefined)?.[path[i] as string] as unknown[] | undefined;
+    cur = list?.[path[i + 1] as number];
+  }
+  return cur as Record<string, unknown> | undefined;
+}

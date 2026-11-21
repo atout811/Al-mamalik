@@ -9,9 +9,12 @@ import { WorldMap, type MapOps, type WorldMapHandle } from '../map/WorldMap.tsx'
 import { RegionFieldView } from '../map/RegionFieldView.tsx';
 import { playtestToken } from '../playtest.ts';
 import type { KingdomState } from '../useKingdom.ts';
-import { Icon } from '../ui/Icon.tsx';
 import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
-import { SceneTools } from '../ui/SceneTools.tsx';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { pickerBlocks } from '../ui/panel/picker.ts';
+import { kitText } from '../ui/kit/index.ts';
+import { ICON, iconKey } from '../ui/tsAssets.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
@@ -46,6 +49,7 @@ export function WorldMapScreen({
     null,
   );
   const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
+  const [dockSheet, setDockSheet] = useState<'regions' | 'kingdoms' | null>(null);
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
   clock.current = state.readNow;
@@ -118,7 +122,10 @@ export function WorldMapScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, live, kingdom]);
 
-  if (error && !data) return <p className="panel error">{error}</p>;
+  if (error && !data)
+    return (
+      <PanelCanvas model={{ blocks: [{ k: 'card', children: [{ k: 'text', text: error, tone: 'bad' }] }] }} />
+    );
   // The painted loading screen (App) covers the wait.
   if (!data || data.seasonId !== seasonId || !map || !atlas || !live || !ops) return null;
 
@@ -162,37 +169,56 @@ export function WorldMapScreen({
         iron={iron}
         onDrawn={onDrawn}
       />
-      <SceneTools zoomBy={(factor) => handle.current?.zoomBy(factor)} fitLabel="الخريطة كلها">
-        {myCapital && (
-          <button
-            className="icon-btn"
-            aria-label="عاصمتك"
-            onClick={() => handle.current?.flyTo(myCapital.id)}
-          >
-            <Icon name="kingdom" size={21} />
-          </button>
-        )}
-      </SceneTools>
+      <PanelCanvas
+        mode="float"
+        className="map-tools-host"
+        label="تحريك الخريطة"
+        model={{
+          blocks: [
+            {
+              k: 'tools',
+              items: [
+                { label: '+', onTap: () => handle.current?.zoomBy(1.45) },
+                { label: '−', onTap: () => handle.current?.zoomBy(1 / 1.45) },
+                { label: '⤢', onTap: () => handle.current?.zoomBy(0) },
+                ...(myCapital
+                  ? [{ icon: iconKey(ICON.shield), onTap: () => handle.current?.flyTo(myCapital.id) }]
+                  : []),
+              ],
+            },
+          ],
+        }}
+      />
 
-      {drag && (
-        <div className="drag-banner" role="status" dir="rtl">
-          {drag.preview ? (
-            <>
-              <strong>
-                {formatDuration(drag.preview.travelMs)} · {drag.preview.stops.length} محطة
-              </strong>
-              <small>{drag.preview.stops.map((s) => `${s.name} (${s.label})`).join(' ← ')}</small>
-              <small className="muted">سيب إيدك على الإقليم عشان تأكد</small>
-            </>
-          ) : (
-            <strong>اسحب الجيش على إقليم</strong>
-          )}
-        </div>
-      )}
-      {incoming > 0 && !drag && (
-        <div className="map-alert" role="alert" dir="rtl">
-          ⚠ {incoming} جيش عدو جاي على أراضيك
-        </div>
+      {(drag || incoming > 0) && (
+        <PanelCanvas
+          mode="float"
+          className="map-note-host panel-float-note"
+          label="تنبيه"
+          model={{
+            blocks: [
+              {
+                k: 'card',
+                children: drag
+                  ? drag.preview
+                    ? [
+                        {
+                          k: 'heading',
+                          text: `${formatDuration(drag.preview.travelMs)} · ${drag.preview.stops.length} محطة`,
+                        },
+                        {
+                          k: 'text',
+                          size: 14,
+                          text: drag.preview.stops.map((s) => `${s.name} (${s.label})`).join(' ← '),
+                        },
+                        { k: 'text', size: 14, tone: 'muted', text: 'سيب إيدك على الإقليم عشان تأكد' },
+                      ]
+                    : [{ k: 'heading', text: 'اسحب الجيش على إقليم' }]
+                  : [{ k: 'text', tone: 'bad', text: `⚠ ${incoming} جيش عدو جاي على أراضيك` }],
+              },
+            ],
+          }}
+        />
       )}
 
       {march && (
@@ -206,57 +232,78 @@ export function WorldMapScreen({
         />
       )}
 
-      <div className="atlas-dock atlas-map-dock">
-        <div className="atlas-inspect">
-          <select
-            aria-label="اختار إقليم"
-            value={selectedId ?? ''}
-            onChange={(event) => go(event.target.value)}
-          >
-            <option value="">أقاليم الخريطة</option>
-            {atlas.regions.map((r) => (
-              <option key={r.id} value={r.id} hidden={!r.detail && r.id !== selectedId}>
-                {r.detail?.name ?? 'إقليم مجهول'}
-              </option>
-            ))}
-          </select>
-          <details className="atlas-key">
-            <summary>الممالك</summary>
-            <ul>
-              {[...players].map(([id, name]) => (
-                <li key={id}>
-                  <span
-                    className="swatch"
-                    style={{ background: hex(atlas.colours.get(id) ?? pigment.ash) }}
-                  />
-                  {id === atlas.myKingdomId ? `${name} (إنت)` : name}
-                </li>
-              ))}
-              <li>
-                <img src="/assets/map/tent.svg" width={18} height={18} alt="" /> قطاع طرق أو حصار
-              </li>
-              <li>🌾🪵🪨 اللي بينتجه الإقليم · وهج دهبي = أرض نادرة</li>
-              <li>⚔ حامية · خط أخضر إمداد متصل · أحمر مقطوع</li>
-              <li>اضغط مطوّل على جيش واسحبه لوجهة</li>
-              {atlas.regions.some((r) => r.fog.kind !== 'visible') && (
-                <li>◷ معلومات قديمة · ☁ إقليم مجهول</li>
-              )}
-            </ul>
-          </details>
-        </div>
-        {selected && (
-          <RegionCard
-            region={selected}
-            info={map.regions.find((r) => r.id === selected.id)}
-            state={state}
-            live={live}
-            myKingdomId={map.myKingdomId}
-            onSend={(from, to) => setMarch({ from, to })}
-            onOpenCapital={onOpenCapital}
-            onClose={() => setSelectedId(null)}
-          />
-        )}
-      </div>
+      {!selected && !dockSheet && (
+        <PanelCanvas
+          mode="float"
+          className="map-dock-host"
+          label="الخريطة"
+          model={{
+            blocks: [
+              {
+                k: 'buttons',
+                items: [
+                  { label: 'أقاليم الخريطة', color: 'red', onTap: () => setDockSheet('regions') },
+                  { label: 'الممالك', color: 'red', onTap: () => setDockSheet('kingdoms') },
+                ],
+              },
+            ],
+          }}
+        />
+      )}
+      {dockSheet === 'regions' && (
+        <PanelCanvas
+          mode="modal"
+          label="أقاليم الخريطة"
+          model={{
+            title: 'أقاليم الخريطة',
+            onClose: () => setDockSheet(null),
+            blocks: pickerBlocks(
+              atlas.regions
+                .filter((r) => r.detail)
+                .map((r) => ({
+                  id: r.id,
+                  label: r.detail?.name ?? 'إقليم مجهول',
+                  ...(r.detail?.ownerName ? { sub: r.detail.ownerName } : {}),
+                })),
+              selectedId ?? '',
+              (id) => {
+                setDockSheet(null);
+                go(id);
+              },
+              () => setDockSheet(null),
+            ),
+          }}
+        />
+      )}
+      {dockSheet === 'kingdoms' && (
+        <PanelCanvas
+          mode="modal"
+          label="الممالك"
+          model={{
+            title: 'الممالك',
+            onClose: () => setDockSheet(null),
+            blocks: legendBlocks(
+              [...players].map(([id, name]) => ({
+                name: id === atlas.myKingdomId ? `${name} (إنت)` : name,
+                colour: hex(atlas.colours.get(id) ?? pigment.ash),
+              })),
+              atlas.regions.some((r) => r.fog.kind !== 'visible'),
+            ),
+          }}
+        />
+      )}
+      {selected && (
+        <RegionCard
+          region={selected}
+          info={map.regions.find((r) => r.id === selected.id)}
+          state={state}
+          live={live}
+          myKingdomId={map.myKingdomId}
+          onSend={(from, to) => setMarch({ from, to })}
+          onOpenCapital={onOpenCapital}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
       {fieldRegion && (
         <RegionFieldView
           key={fieldRegion.id}
@@ -267,4 +314,27 @@ export function WorldMapScreen({
       )}
     </div>
   );
+}
+
+/** The kingdoms key: a colour dot per player, then what the map marks mean. */
+function legendBlocks(kingdoms: { name: string; colour: string }[], hasFog: boolean): Block[] {
+  const out: Block[] = kingdoms.map((k): Block => ({
+    k: 'custom',
+    h: 30,
+    sig: `${k.name}|${k.colour}`,
+    draw: ({ scene, parent, w }) => {
+      const dot = scene.add.circle(w - 12, 15, 9, Number.parseInt(k.colour.replace('#', ''), 16));
+      dot.setStrokeStyle(2, 0x2b2118);
+      parent.add(dot);
+      parent.add(kitText(scene, w - 34, 15, k.name, { size: 18, bold: true, width: w - 44 }));
+    },
+  }));
+  out.push(
+    { k: 'text', size: 15, text: '⛺ قطاع طرق أو حصار' },
+    { k: 'text', size: 15, text: '🌾🪵🪨 اللي بينتجه الإقليم · وهج دهبي = أرض نادرة' },
+    { k: 'text', size: 15, text: '⚔ حامية · خط أخضر إمداد متصل · أحمر مقطوع' },
+    { k: 'text', size: 15, text: 'اضغط مطوّل على جيش واسحبه لوجهة' },
+  );
+  if (hasFog) out.push({ k: 'text', size: 15, text: '◷ معلومات قديمة · ☁ إقليم مجهول' });
+  return out;
 }
