@@ -191,7 +191,7 @@ export function TabBar({ data, actions }: { data: TabBarData; actions: TabBarAct
   const scene = useRef<TabScene | null>(null);
   const latest = useRef({ data, actions });
   latest.current = { data, actions };
-  const zoom = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+  const zoom = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 
   const fit = () => {
     const el = host.current;

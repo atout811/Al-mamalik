@@ -31,10 +31,23 @@ body,
   height: 100%;
 }
 
+html {
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   margin: 0;
   overflow: hidden;
   overscroll-behavior: none;
+  /* A game, not a page: no double-tap zoom, no long-press callout or text selection (inputs opt back in). */
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   background: #140c06 url('/assets/ui/pattern.svg');
   color: var(--ink);
   font-family: var(--font-body);
@@ -63,10 +76,13 @@ h3 {
 .game {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never let a hi-DPI canvas widen the column */
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   max-width: 430px;
   margin: 0 auto;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  box-sizing: border-box;
   background:
     radial-gradient(ellipse at 50% 40%, rgb(42 111 151 / 0.18), transparent 70%),
     var(--leather) url('/assets/ui/pattern.svg');
@@ -779,6 +795,10 @@ main.game > .loading-screen,
 }
 .native-input {
   position: absolute;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+  font-size: max(16px, 18px); /* 16px+ stops iOS zooming the page on focus */
   box-sizing: border-box;
   padding: 0 10px;
   border: 0;
@@ -821,9 +841,11 @@ main.game > .loading-screen,
   inline-size: auto;
   z-index: 31;
 }
+/* Tool seals: a 56 px column (seal 48 + press room), 10 px from the edge. */
 .panel-float.map-tools-host {
-  inset-block-start: 12px;
-  inset-inline-end: 12px;
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  inline-size: 56px;
 }
 .panel-float.map-note-host {
   inset-inline: 12px;

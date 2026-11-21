@@ -130,7 +130,7 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const zoom = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+    const zoom = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
     let game: Phaser.Game | undefined;
     let stopped = false;
     const start = () => {

@@ -78,6 +78,17 @@ export class KitButton extends Phaser.GameObjects.Container {
   private enabled: boolean;
   private readonly onTap: (() => void) | undefined;
 
+  private fitLabel(raw: string, size: number, maxW: number): void {
+    const opts = this.text.getData('opts') as { size?: number };
+    let sz = size;
+    while (sz > 18 && (this.text.height > sz * 1.7 || this.text.width > maxW)) {
+      sz -= 1;
+      opts.size = sz;
+      this.text.setFontSize(sz);
+      setKitText(this.text, raw);
+    }
+  }
+
   constructor(scene: Phaser.Scene, o: ButtonOpts) {
     super(scene, o.x, o.y);
     const w = o.w ?? 220;
@@ -106,8 +117,10 @@ export class KitButton extends Phaser.GameObjects.Container {
       color: grey ? COLORS.ink : COLORS.cream,
       align: 'center',
       stroke: grey ? '#f4ead2' : '#1d2733',
-      width: bw - 40,
+      width: bw - 28,
     });
+    // A narrow button on a 360 px phone: step the label down until it sits on one line (or 18 px).
+    this.fitLabel(o.label, grey ? 24 : 26, bw - 28);
     this.add([this.up, this.down, this.text]);
     this.setSize(bw, bh);
     this.enabled = !o.disabled;
@@ -191,6 +204,24 @@ export type RowOpts = {
 };
 
 /** One tappable row on parchment. `x`,`y` = top-left; reading starts at the right edge for Arabic. */
+/** Narrow phones: a long title must stay on its plate's single line, so step the size down until it fits. */
+function shrinkToLine(
+  t: Phaser.GameObjects.Text,
+  raw: string,
+  size: number,
+  min: number,
+): Phaser.GameObjects.Text {
+  const opts = t.getData('opts') as { size?: number };
+  let sz = size;
+  while (sz > min && t.height > sz * 1.7) {
+    sz -= 1;
+    opts.size = sz;
+    t.setFontSize(sz);
+    setKitText(t, raw);
+  }
+  return t;
+}
+
 export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Container {
   const h = o.h ?? 56;
   const bg = new Patch(scene, 'paper', 0, 0, o.w, h, 0.5);
@@ -203,11 +234,15 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
     textX = rtl ? startX - 42 : startX + 42;
   }
   const tw = o.w - 140;
-  parts.push(
-    kitText(scene, textX, o.subtitle ? h / 2 - 11 : h / 2, o.title, { size: 18, bold: true, width: tw }),
-  );
+  const title = kitText(scene, textX, o.subtitle ? h / 2 - 11 : h / 2, o.title, {
+    size: 18,
+    bold: true,
+    width: tw,
+  });
+  parts.push(shrinkToLine(title, o.title, 18, 13));
   if (o.subtitle) {
-    parts.push(kitText(scene, textX, h / 2 + 11, o.subtitle, { size: 14, color: COLORS.inkSoft, width: tw }));
+    const sub = kitText(scene, textX, h / 2 + 11, o.subtitle, { size: 14, color: COLORS.inkSoft, width: tw });
+    parts.push(shrinkToLine(sub, o.subtitle, 14, 11));
   }
   if (o.value) {
     const far = rtl ? 18 : o.w - 18;

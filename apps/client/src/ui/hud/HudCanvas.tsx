@@ -483,7 +483,7 @@ export function HudCanvas({
   const scene = useRef<HudScene | null>(null);
   const latest = useRef({ data, actions, menu, pull });
   latest.current = { data, actions, menu, pull };
-  const zoom = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+  const zoom = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 
   const fit = () => {
     const el = host.current;

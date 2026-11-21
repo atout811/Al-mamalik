@@ -52,7 +52,7 @@ export type Block =
       onChange: (v: string) => void;
       onEnter?: () => void;
     }
-  | { k: 'tools'; items: { label?: string; icon?: string; onTap: () => void }[] }
+  | { k: 'tools'; items: { label?: string; icon?: string; glyph?: ToolGlyph; onTap: () => void }[] }
   | { k: 'gap'; h?: number }
   | { k: 'card'; title?: string; children: Block[] }
   | {
@@ -85,6 +85,9 @@ export type PanelModel = {
   /** Float: briefly reveal a new world result. */
   entrance?: boolean;
 };
+
+/** Drawn pictures for the floating tool seals (same round seal as the tab bar). */
+export type ToolGlyph = 'fit' | 'list' | 'map' | 'plus' | 'minus';
 
 /** page: fills the stage and scrolls; sheet: docked at the bottom; modal: sheet with a dim; float: no frame, sized to its content. */
 export type PanelMode = 'page' | 'sheet' | 'modal' | 'float';

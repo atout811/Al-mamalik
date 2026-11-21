@@ -15,7 +15,6 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { pickerBlocks } from '../ui/panel/picker.ts';
 import { kitText } from '../ui/kit/index.ts';
-import { ICON, iconKey } from '../ui/tsAssets.ts';
 import type { MapMoment } from '../ui/moments.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
@@ -285,9 +284,6 @@ export function WorldMapScreen({
     if (region?.fog.kind === 'visible' && region.detail && !region.detail.isCapital && visualDemo)
       setFieldId(id);
   };
-  const myCapital = atlas.regions.find(
-    (r) => r.detail?.isCapital && r.detail.ownerKingdomId === atlas.myKingdomId,
-  );
   const go = (id: string) => {
     onTapRegion(id || null);
     if (id) {
@@ -323,12 +319,9 @@ export function WorldMapScreen({
             {
               k: 'tools',
               items: [
-                // Pinch and double-tap zoom; no +/- buttons (design review A5).
-                { label: '⤢', onTap: () => handle.current?.zoomBy(0) },
-                ...(myCapital
-                  ? [{ icon: iconKey(ICON.shield), onTap: () => handle.current?.flyTo(myCapital.id) }]
-                  : []),
-                { label: '☰', onTap: () => setDockSheet('lists') },
+                // Two seals only: fit the map, open the lists. Pinch zooms; the capital is a tab.
+                { glyph: 'fit' as const, onTap: () => handle.current?.zoomBy(0) },
+                { glyph: 'list' as const, onTap: () => setDockSheet('lists') },
               ],
             },
           ],
