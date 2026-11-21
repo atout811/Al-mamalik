@@ -942,3 +942,10 @@ the x1.5 bounty, and anything to spend iron and stone on. Every number below is 
 - Wall troops stand **only** on the player's posts when any are set (concentration is a real trade-off). No posts = the
   sim's farthest-point spread.
 - Regions keep their M3 field editor; the capital got the new board. Details in `docs/m5-step6-demo.md`.
+
+## 2026-11-22: Capital placement rules (user)
+
+The capital builder 2.0 (M6 batch B) gets all three placement rules: neighbours (houses near the market or square raise
+popularity, industry next to houses lowers it, granary next to farms carries faster), roads drawn by dragging (carriers
+walk faster, so output rises), and walls the player draws (only what is inside is safe from burn and plunder). Every
+effect shows on the ghost before placing. Numbers live in `packages/shared/config`.

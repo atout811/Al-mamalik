@@ -102,4 +102,4 @@ R11 (journal and season arc) → R12 (comfort and settings). R7 (capital dock) i
 
 ## Open questions for the user
 
-- The placement rules in B (neighbours, roads, drawn walls): all three, or which ones first?
+- ~~The placement rules in B: all three, or which first?~~ **Decided (user, 2026-11-22): all three** (neighbours, roads, drawn walls).
