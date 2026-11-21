@@ -42,6 +42,8 @@ interface Controls {
   onDetails: () => void;
   onSeek: (tick: number) => void;
   onZoom: (factor: number) => void;
+  /** A battle still running: the badge, the clock in game minutes and the jump-to-now button. */
+  live?: { totalMinutes: number; onNow: () => void } | undefined;
 }
 
 export class ReplayHud extends Phaser.Scene {
@@ -62,6 +64,9 @@ export class ReplayHud extends Phaser.Scene {
   private lastState?: ReplayState | undefined;
   private lastHeat?: boolean | undefined;
   private scrubbing = false;
+  private live: boolean;
+  private nowMark: Phaser.GameObjects.Rectangle | undefined;
+  private nowButton: Phaser.GameObjects.Text | undefined;
   private w = 0;
   private h = 0;
   private header = 102;
@@ -69,13 +74,14 @@ export class ReplayHud extends Phaser.Scene {
   private right = 28;
 
   constructor(
-    private readonly log: ReplayLog,
+    private log: ReplayLog,
     private readonly scaleFactor: number,
     private readonly rate: number,
     private readonly start: Record<Side, number>,
     private readonly controls: Controls,
   ) {
     super('replay-hud');
+    this.live = !!controls.live;
     this.marks = timelineMarks(log, {
       phase: (p) => `مرحلة ${PHASE_AR[p]}`,
       breach: (kind) => `${FORTS[kind].nameAr} وقع`,
@@ -108,14 +114,35 @@ export class ReplayHud extends Phaser.Scene {
     return y < this.header || y > this.h - FOOTER || (x > this.w - 68 && y < this.header + 155);
   }
 
-  setFrame(state: ReplayState, tick: number, playing: boolean, fast: boolean, heat: boolean) {
+  /** The battle ended while watching: swap in the whole log and bring back the report button. */
+  endLive(log: ReplayLog) {
+    this.log = log;
+    this.live = false;
+    this.lastState = undefined;
+    if (this.scene.isActive()) this.layout();
+  }
+
+  setFrame(
+    state: ReplayState,
+    tick: number,
+    playing: boolean,
+    fast: boolean,
+    heat: boolean,
+    frontier?: number,
+  ) {
     const { endTick } = this.log;
+    if (this.nowMark && frontier !== undefined)
+      this.nowMark.setX(this.left + (this.right - this.left) * Math.min(1, frontier / Math.max(1, endTick)));
+    this.nowButton?.setAlpha(frontier !== undefined && frontier - tick > 1 ? 1 : 0.45);
     const fill = Math.min(1, tick / Math.max(1, endTick));
     this.thumb?.setX(this.left + (this.right - this.left) * fill);
     this.fill?.setDisplaySize(Math.max(1, (this.right - this.left) * fill), 4);
     if (this.timeLabel) {
+      const total = this.controls.live?.totalMinutes;
       this.timeLabel.setText(
-        `${Math.floor(Math.min(tick, endTick) / this.rate)} / ${Math.ceil(endTick / this.rate)}`,
+        this.live && total
+          ? `${Math.floor((Math.min(tick, endTick) / Math.max(1, endTick)) * total)} / ${total} د`
+          : `${Math.floor(Math.min(tick, endTick) / this.rate)} / ${Math.ceil(endTick / this.rate)}`,
       );
     }
     this.playButton?.setText(playing ? 'Ⅱ' : tick >= endTick ? '↺' : '▶');
@@ -184,6 +211,7 @@ export class ReplayHud extends Phaser.Scene {
       kitIconButton(this, exitX, centreY, iconKey(ICON.close), this.withTap(this.controls.onClose), {
         color: 'red',
       }).setScale(0.7);
+    if (this.live) this.liveBadge(inset + 54, 11);
     const outlined: TextOpts = {
       size: 13,
       bold: true,
@@ -219,6 +247,9 @@ export class ReplayHud extends Phaser.Scene {
       const x = this.left + (this.right - this.left) * (mark.t / Math.max(1, this.log.endTick));
       this.add.rectangle(x, trackY + 8, 3, 6, MARK_COLOR[mark.kind]);
     }
+    this.nowMark = this.live
+      ? this.add.rectangle(this.right, trackY, 3, 14, 0xff6a4a).setOrigin(0.5)
+      : undefined;
     this.thumb = this.add.circle(this.left, trackY, 6, 0xffebac).setStrokeStyle(2, 0x5c391c);
     this.add
       .zone(this.left - 10, trackY - 15, this.right - this.left + 20, 35)
@@ -250,7 +281,23 @@ export class ReplayHud extends Phaser.Scene {
     this.speedButton = this.button(inset + 86, y, '×2', this.controls.onSpeed);
     this.button(inset + 138, y, '⏭', this.controls.onSkip);
     this.heatButton = this.button(inset + 206, y, 'الحرارة', this.controls.onHeat, 60);
-    this.button(inset + w - 65, y, 'التقرير', this.controls.onDetails, 88);
+    if (this.live)
+      this.nowButton = this.button(inset + w - 65, y, 'الآن', () => this.controls.live?.onNow(), 88);
+    else this.button(inset + w - 65, y, 'التقرير', this.controls.onDetails, 88);
+  }
+
+  /** A red pulsing "live" plate in the corner of the title. */
+  private liveBadge(x: number, y: number) {
+    this.add.existing(new Patch(this, 'btnRed', x - 33, y - 12, 66, 24, 0.5));
+    const dot = this.add.circle(x + 21, y, 4, 0xfff1d8);
+    kitText(this, x - 7, y - 1, 'مباشر', {
+      size: 12,
+      bold: true,
+      align: 'center',
+      color: COLORS.cream,
+      stroke: '#5a1d14',
+    });
+    this.tweens.add({ targets: dot, alpha: { from: 1, to: 0.25 }, duration: 700, yoyo: true, repeat: -1 });
   }
 
   /** Big words across the battle for the moments that matter. */

@@ -13,7 +13,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { setBattleMusic } from '../ui/sound.ts';
 import type { ReplayLog } from './presentation.ts';
-import { ReplayScene } from './ReplayScene.ts';
+import { ReplayScene, type LiveOptions } from './ReplayScene.ts';
 
 /** All playback controls and the battlefield are Phaser objects. */
 export function ReplayPlayer({
@@ -26,6 +26,7 @@ export function ReplayPlayer({
   role = 'defender',
   neutralDefender = false,
   publicPage = false,
+  live,
 }: {
   log: ReplayLog;
   placed?: readonly Placed[];
@@ -37,6 +38,8 @@ export function ReplayPlayer({
   role?: 'defender' | 'attacker';
   neutralDefender?: boolean;
   publicPage?: boolean;
+  /** The battle is still running: `log` holds what has happened so far and is replaced as time passes. */
+  live?: LiveOptions & { done: boolean };
 }) {
   const scene = useRef<ReplayScene>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -47,6 +50,17 @@ export function ReplayPlayer({
   const lessons = useMemo(() => defenderLessons(log), [log]);
   const hints = useMemo(() => attackerHints(log), [log]);
   const compare = useMemo(() => (before ? rematchLines(before, log) : []), [before, log]);
+
+  // A newer slice of a live battle (or the whole log once it is over) goes to the running scene.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (live) scene.current?.setLiveLog(log, live.tick, live.done);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log]);
 
   useEffect(() => {
     setBattleMusic(true);
@@ -93,6 +107,7 @@ export function ReplayPlayer({
           new ReplayScene(host, dpr, log, placed, neutralDefender, {
             title,
             publicPage,
+            ...(live && !live.done ? { live } : {}),
             onClose: () => close.current(),
             onDetails: () => setDetailsOpen(true),
           })

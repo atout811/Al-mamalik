@@ -19,6 +19,7 @@ export type AwayTarget =
   | { kind: 'capital' }
   | { kind: 'region'; regionId: string }
   | { kind: 'replay'; battleId: string }
+  | { kind: 'live'; battleId: string }
   | { kind: 'command' }
   | { kind: 'moves' };
 
@@ -74,6 +75,16 @@ export function awaySummary(kingdom: KingdomView, seen: Seen, now: number): Away
   const rows: AwayRow[] = [];
   const regionName = (id: string) => kingdom.regions.find((r) => r.id === id)?.name ?? 'إقليم';
 
+  // A fight running right now is the most urgent thing to open (M5 step 7).
+  for (const b of kingdom.liveBattles) {
+    rows.push({
+      id: `live:${b.id}`,
+      title: `مباشر · ${b.regionName}`,
+      subtitle: `اتفرج دلوقتي · تخلص بعد ${formatDuration(b.endsAt - now)}`,
+      tone: 'bad',
+      target: { kind: 'live', battleId: b.id },
+    });
+  }
   // Enemy armies still on the way come first: that is the thing to act on.
   for (const i of [...kingdom.incoming].sort((a, b) => a.arrivesAt - b.arrivesAt)) {
     rows.push({

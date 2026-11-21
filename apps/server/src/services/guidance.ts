@@ -23,7 +23,7 @@ export async function questEvidence(db: Queryable, id: string, claimed: QuestId[
     `select
         exists(select 1 from build_queue where kingdom_id = $1 and status = 'done' and building_type = 'farm') as farm,
         coalesce((select sum(count) from training_queue where kingdom_id = $1 and status = 'done' and unit_type = $2), 0)::int as spearmen,
-        exists(select 1 from battles b where b.attacker_kingdom_id = $1 and b.captured and b.result = 'attacker_won'
+        exists(select 1 from battles b where b.status = 'done' and b.attacker_kingdom_id = $1 and b.captured and b.result = 'attacker_won'
           and not exists(select 1 from kingdoms k where k.capital_region_id = b.region_id)) as land`,
     [id, FIRST_TRAINING.unit],
   );
@@ -106,7 +106,7 @@ export async function recentResults(
          b.attacker_kingdom_id = $1, b.result = 'attacker_won', b.captured
        from battles b join regions r on r.id = b.region_id
        left join kingdoms k on k.id = b.defender_kingdom_id and k.capital_region_id = r.id
-       where b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1
+       where b.status = 'done' and (b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1)
      ) results order by at desc, id desc limit $2`,
     [id, RECENT_RESULTS_LIMIT],
   );

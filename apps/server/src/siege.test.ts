@@ -16,6 +16,7 @@ import { processDueEvents } from './services/events.ts';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
+import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const SECOND = 1000;
@@ -87,6 +88,7 @@ async function marchA(
   expect(res.statusCode).toBe(201);
   const m = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
   clock = (m?.arrivesAt ?? 0) + SECOND;
+  clock = await settleBattles(db, clock, () => get(aId, A_USER));
   await get(aId, A_USER); // process the arrival
 }
 
@@ -246,6 +248,7 @@ describe('region field orders and interception', () => {
       expect.objectContaining({ targetRegionId: fort }),
     );
     clock = (column?.arrivesAt ?? 0) + SECOND;
+    clock = await settleBattles(db, clock, () => get(aId, A_USER));
     const winner = await get(aId, A_USER);
     expect(winner.regions.find((r) => r.id === fort)?.fieldOrders).toEqual({
       stance: 'hold',
@@ -272,6 +275,7 @@ describe('region field orders and interception', () => {
       expect.objectContaining({ targetRegionId: fort }),
     );
     clock = (diverted?.arrivesAt ?? 0) + SECOND;
+    clock = await settleBattles(db, clock, () => get(aId, A_USER));
     await get(aId, A_USER);
     expect(await newestFieldBattle(fort)).toMatchObject({ side: 'E', outcome: 'attacker_won' });
   });
@@ -287,6 +291,7 @@ describe('region field orders and interception', () => {
     expect((await march(a.capitalRegionId, A_USER, aId, fort, { archer: 34 })).statusCode).toBe(201);
     const column = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
     clock = (column?.arrivesAt ?? 0) + SECOND;
+    clock = await settleBattles(db, clock, () => get(aId, A_USER));
     await get(aId, A_USER);
     const log = await newestFieldBattle(fort);
     expect(log).toMatchObject({ side: 'N', outcome: 'attacker_won', ending: 'defender_retreat' });
@@ -468,6 +473,8 @@ describe('siege by starvation', () => {
     clock += 3_600_000;
     while (isTruce(clock)) clock += 3_600_000;
     await post(aId, A_USER, `/sieges/${s?.id}/assault`);
+    clock = await settleBattles(db, clock, () => get(aId, A_USER));
+    await get(aId, A_USER);
     // Region captured: no longer B's farm either, but the siege is closed and economy was recomputed.
     expect((await db.query(`select 1 from sieges where status = 'active'`)).length).toBe(0);
     expect(during).toBeDefined();
@@ -482,6 +489,7 @@ describe('siege by starvation', () => {
     expect((await march(b.capitalRegionId, B_USER, bId, region, { spearman: 400 })).statusCode).toBe(201);
     const m = (await get(bId, B_USER)).armies.find((x) => x.status === 'marching');
     clock = (m?.arrivesAt ?? 0) + SECOND;
+    clock = await settleBattles(db, clock, () => get(bId, B_USER));
     const after = await get(bId, B_USER);
     expect(after.sieges).toHaveLength(0);
     expect(after.battles[0]).toMatchObject({ role: 'attacker', result: 'attacker_won' });
@@ -504,6 +512,7 @@ describe('siege by starvation', () => {
     while (isTruce(clock)) clock += 3_600_000;
     const res = await post(aId, A_USER, `/sieges/${siege?.id}/assault`);
     expect(res.statusCode).toBe(200);
+    clock = await settleBattles(db, clock, () => get(aId, A_USER));
     const after = await get(bId, B_USER);
     expect(after.vassalage?.overlordName).toBe('مملكة ألفا');
     expect(after.sieges).toHaveLength(0);
@@ -535,6 +544,7 @@ describe('drawn attack plan and scouting', () => {
     expect(res.statusCode).toBe(201);
     const arrives = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching')?.arrivesAt ?? 0;
     clock = arrives + SECOND;
+    clock = await settleBattles(db, clock, () => get(aId, A_USER));
     await get(aId, A_USER); // process the arrival
     const bv = await get(bId, B_USER);
     expect(bv.battles[0]?.log).toMatchObject({ version: 2, side: 'W' });

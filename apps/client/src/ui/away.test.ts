@@ -30,6 +30,7 @@ function kingdom(over: Partial<KingdomView> = {}): KingdomView {
     },
     results: [],
     battles: [],
+    liveBattles: [],
     incoming: [],
     ...over,
   } as unknown as KingdomView;

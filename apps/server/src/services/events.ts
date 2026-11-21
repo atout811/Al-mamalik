@@ -2,6 +2,7 @@ import { buildResult, outsideWallsFlag, type TerrainId, type UtcMillis } from '@
 import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
+import { finishBattle } from './battle.ts';
 import { fortComplete } from './fortify.ts';
 import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
@@ -102,6 +103,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   build_complete: buildComplete,
   train_complete: trainComplete,
   army_arrive: armyArrive,
+  battle_end: finishBattle,
   daily_journal: dailyJournal,
   fort_complete: fortComplete,
   siege_famine: siegeFamine,
@@ -140,7 +142,7 @@ export async function processDueEvents(
     let filter = '';
     if (opts.kingdomId) {
       params.push(opts.kingdomId);
-      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2)`;
+      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2)`;
     }
     const [event] = await db.query<EventRow>(
       `select id, type, payload, fires_at from scheduled_events

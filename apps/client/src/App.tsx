@@ -25,6 +25,7 @@ import { TabBar, type TabId } from './ui/nav/TabBar.tsx';
 import { ReturnCard } from './ui/ReturnCard.tsx';
 import { useAway } from './ui/useAway.ts';
 import { summaryFromMoments, type AwayTarget } from './ui/away.ts';
+import { LiveBattle } from './replay/LiveBattle.tsx';
 import { ReplayPlayer } from './replay/ReplayPlayer.tsx';
 import { isSiegeLog } from './replay/state.ts';
 import type { MapAsk, MapCommand } from './screens/WorldMapScreen.tsx';
@@ -81,6 +82,7 @@ export function App() {
   const [pull, setPull] = useState(false);
   const [mapCommand, setMapCommand] = useState<MapCommand | null>(null);
   const [replayId, setReplayId] = useState<string | null>(null);
+  const [liveId, setLiveId] = useState<string | null>(null);
   const [politicalRival, setPoliticalRival] = useState<string | null>(null);
   const [resource, setResource] = useState<ResourceId | null>(null);
   const [mapData, setMapData] = useState<MapView | null>(null);
@@ -128,6 +130,7 @@ export function App() {
     if (target.kind === 'capital') go('capital');
     else if (target.kind === 'command') go('command');
     else if (target.kind === 'replay') setReplayId(target.battleId);
+    else if (target.kind === 'live') setLiveId(target.battleId);
     else {
       go('map');
       sendMap(target.kind === 'region' ? { kind: 'focus', regionId: target.regionId } : { kind: 'moves' });
@@ -369,6 +372,13 @@ export function App() {
           <TabBar data={{ view, incoming: kingdom.incoming.length, more: menu }} actions={{ onTab }} />
         )}
       </div>
+      {liveId && (
+        <LiveBattle
+          battleId={liveId}
+          role={kingdom?.liveBattles.find((b) => b.id === liveId)?.role ?? 'defender'}
+          onClose={() => setLiveId(null)}
+        />
+      )}
       {replaying && isSiegeLog(replaying.log) && (
         <ReplayPlayer
           key={replaying.id}

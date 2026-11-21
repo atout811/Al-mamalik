@@ -37,7 +37,19 @@ export function statusPins({ kingdom, map, pendingFrom }: StatusInput): Map<stri
 }
 
 /** A fight the player has not looked at yet, shown as a banner on its region. */
-export type ReportPin = { battleId: string; regionId: string; won: boolean; replay: boolean };
+export type ReportPin = {
+  battleId: string;
+  regionId: string;
+  won: boolean;
+  replay: boolean;
+  /** A battle running now (M5 step 7): the plate says "live" and the tap opens the live view. */
+  live?: boolean;
+};
+
+/** Running battles this kingdom may watch, as plates on their regions. They replace an older report there. */
+export function livePins(live: KingdomView['liveBattles']): ReportPin[] {
+  return live.map((b) => ({ battleId: b.id, regionId: b.regionId, won: true, replay: true, live: true }));
+}
 
 export const REPORT_WINDOW_MS = 24 * 3_600_000;
 

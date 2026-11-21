@@ -20,9 +20,10 @@ import type { MapMoment } from '../ui/moments.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
+import { LiveBattle } from '../replay/LiveBattle.tsx';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import { isSiegeLog } from '../replay/state.ts';
-import { readSeenReports, reportPins, statusPins, writeSeenReports } from '../map/regionStatus.ts';
+import { livePins, readSeenReports, reportPins, statusPins, writeSeenReports } from '../map/regionStatus.ts';
 import { Guidance, objective } from './Guidance.tsx';
 import { MovesCard } from './MovesCard.tsx';
 import { readCollected, readyByRegion, readyItems, writeCollected } from '../ui/ready.ts';
@@ -82,6 +83,7 @@ export function WorldMapScreen({
     kingdom ? readSeenReports(kingdom.id) : new Set(),
   );
   const [replayId, setReplayId] = useState<string | null>(null);
+  const [liveId, setLiveId] = useState<string | null>(null);
   const [pendingFrom, setPendingFrom] = useState<ReadonlySet<string>>(new Set());
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
@@ -180,13 +182,15 @@ export function WorldMapScreen({
     () => (kingdom && map ? statusPins({ kingdom, map, pendingFrom }) : new Map()),
     [kingdom, map, pendingFrom],
   );
-  const reports = useMemo(
-    () =>
-      kingdom && map
-        ? reportPins(kingdom.battles, map.regions, seenReports, clock.current(), (b) => isSiegeLog(b.log))
-        : [],
-    [kingdom, map, seenReports],
-  );
+  const reports = useMemo(() => {
+    if (!kingdom || !map) return [];
+    const live = livePins(kingdom.liveBattles);
+    const taken = new Set(live.map((l) => l.regionId));
+    const old = reportPins(kingdom.battles, map.regions, seenReports, clock.current(), (b) =>
+      isSiegeLog(b.log),
+    ).filter((r) => !taken.has(r.regionId));
+    return [...live, ...old];
+  }, [kingdom, map, seenReports]);
   const lastCommand = useRef(command?.n ?? 0);
   useEffect(() => {
     if (!command || command.n === lastCommand.current) return;
@@ -253,6 +257,11 @@ export function WorldMapScreen({
     }
     // A fight banner over the region: the tap opens the replay (or just clears the banner when there is none).
     const report = reports.find((r) => r.regionId === id);
+    if (report?.live) {
+      setSelectedId(null);
+      setLiveId(report.battleId);
+      return;
+    }
     if (report && kingdom) {
       const next = new Set([...seenReports, report.battleId]);
       setSeenReports(next);
@@ -375,6 +384,13 @@ export function WorldMapScreen({
         />
       )}
 
+      {liveId && (
+        <LiveBattle
+          battleId={liveId}
+          role={kingdom?.liveBattles.find((b) => b.id === liveId)?.role ?? 'defender'}
+          onClose={() => setLiveId(null)}
+        />
+      )}
       {replayId &&
         (() => {
           const battle = kingdom?.battles.find((b) => b.id === replayId);

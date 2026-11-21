@@ -128,6 +128,28 @@ export interface PeopleView {
   recruitHeadroom: number;
 }
 
+/** A battle running now that this kingdom may watch: its own, or a pact partner's (M5 step 7). */
+export interface LiveBattleView {
+  id: string;
+  regionId: string;
+  regionName: string;
+  role: 'attacker' | 'defender' | 'ally';
+  attackerName: string;
+  defenderName: string | null;
+  capital: boolean;
+  startedAt: number;
+  endsAt: number;
+}
+
+/** The log of a battle up to the game clock; the whole log and the result once it is over. */
+export interface LiveBattleReply {
+  battle: LiveBattleView & { done: boolean };
+  tick: number;
+  log: SiegeLog;
+  result?: 'attacker_won' | 'defender_won';
+  serverNow: number;
+}
+
 export interface KingdomView {
   id: string;
   name: string;
@@ -182,6 +204,7 @@ export interface KingdomView {
     startedAt: number | null;
     completesAt: number | null;
   }[];
+  liveBattles: LiveBattleView[];
   battles: {
     id: string;
     regionName: string;
@@ -391,6 +414,7 @@ const realApi = {
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/seasons/${seasonId}/journals`),
   shareBattle: (battleId: string) => request<{ token: string }>('POST', `/battles/${battleId}/share`),
   unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
+  liveBattle: (battleId: string) => request<LiveBattleReply>('GET', `/battles/${battleId}/live`),
   shared: (token: string) => request<{ battle: SharedBattleView }>('GET', `/shared/${token}`),
   kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
   politics: (id: string) => request<PoliticsView>('GET', `/kingdoms/${id}/politics`),

@@ -21,6 +21,7 @@ import { ERROR_MESSAGES, formatBill, formatDuration, formatGameTime, formatPerHo
 import { armyName, customArmyName, renameArmy } from '../armyNames.ts';
 import { ENDINGS } from '../share/endings.ts';
 import { battleShareInfo, useBattleShare } from '../share/useShare.ts';
+import { LiveBattle } from '../replay/LiveBattle.tsx';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import { isSiegeLog } from '../replay/state.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
@@ -70,6 +71,7 @@ export function useArmyBlocks(
   const { kingdom, now, busy, run } = state;
   const [map, setMap] = useState<MapView | null>(null);
   const [rebelling, setRebelling] = useState(false);
+  const [liveId, setLiveId] = useState<string | null>(null);
   const [replaying, setReplaying] = useState<KingdomView['battles'][number] | null>(null);
   const [marchFrom, setMarchFrom] = useState<string | null | undefined>(undefined);
   const [unit, setUnit] = useState<UnitId>('spearman');
@@ -124,6 +126,21 @@ export function useArmyBlocks(
       k: 'text',
       tone: 'good',
       text: `غضب الثوار: إنتاج وتدريب أسرع ${VASSALAGE.furyBonusPct}% لحد ${formatGameTime(kingdom.furyUntil)}.`,
+    });
+  // Fights running now: open one to watch it unfold at the game clock's pace (M5 step 7).
+  if (kingdom.liveBattles.length > 0)
+    alert.push({
+      k: 'card',
+      title: 'مباشر الآن',
+      children: kingdom.liveBattles.map((b): Block => ({
+        k: 'row',
+        title: `معركة ${b.regionName}${b.role === 'ally' ? ' (حليفك)' : ''}`,
+        subtitle: `${b.attackerName} ضد ${b.defenderName ?? 'قطاع طرق'} · تخلص بعد ${formatDuration(b.endsAt - now)}`,
+        value: 'اتفرج',
+        icon: iconKey(ICON.sword),
+        onTap: () => setLiveId(b.id),
+        h: 70,
+      })),
     });
   if (kingdom.incoming.length > 0)
     alert.push({
@@ -455,6 +472,13 @@ export function useArmyBlocks(
           from={marchFrom}
           to={null}
           onClose={() => setMarchFrom(undefined)}
+        />
+      )}
+      {liveId && (
+        <LiveBattle
+          battleId={liveId}
+          role={kingdom.liveBattles.find((b) => b.id === liveId)?.role ?? 'defender'}
+          onClose={() => setLiveId(null)}
         />
       )}
       {replaying && isSiegeLog(replaying.log) && (

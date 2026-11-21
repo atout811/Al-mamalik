@@ -146,7 +146,7 @@ export function registerPlaytestRoutes(
         coalesce((b.log->>'version')::int = 2, false) as siege
        from battles b join regions r on r.id = b.region_id join kingdoms a on a.id = b.attacker_kingdom_id
        left join kingdoms d on d.id = b.defender_kingdom_id
-       where b.season_id = $1 order by b.fought_at`,
+       where b.season_id = $1 and b.status = 'done' order by b.fought_at`,
       [seasonId],
     );
     return reply
@@ -178,7 +178,7 @@ export function registerPlaytestRoutes(
         });
       }
       const [total] = await tx.query<{ count: number }>(
-        'select count(*)::int as count from battles where season_id = $1',
+        "select count(*)::int as count from battles where status = 'done' and season_id = $1",
         [seasonId],
       );
       const battles = await tx.query<Snapshot['battles'][number]>(
@@ -186,7 +186,7 @@ export function registerPlaytestRoutes(
       d.name as defender, b.result, b.fought_at as at from battles b
       join regions r on r.id = b.region_id join kingdoms a on a.id = b.attacker_kingdom_id
       left join kingdoms d on d.id = b.defender_kingdom_id
-      where b.season_id = $1 order by b.fought_at desc limit 10`,
+      where b.season_id = $1 and b.status = 'done' order by b.fought_at desc limit 10`,
         [seasonId],
       );
       const events = await tx.query<Snapshot['events'][number]>(

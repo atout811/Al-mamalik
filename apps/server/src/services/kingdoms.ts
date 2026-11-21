@@ -1,3 +1,4 @@
+import { liveBattlesFor, type LiveBattleView } from './live.ts';
 import {
   RESOURCE_IDS,
   type KingdomResources,
@@ -106,6 +107,8 @@ export interface KingdomView {
   }[];
   /** Foreign armies marching at one of my regions. Their size is hidden (no watchtower yet). */
   incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
+  /** Battles running now that this kingdom may watch (own and pact partners'). */
+  liveBattles: LiveBattleView[];
   battles: {
     id: string;
     regionName: string;
@@ -337,7 +340,7 @@ export async function getOwnKingdom(
             b.result, b.captured, b.outcome, b.fought_at, b.log
      from battles b join regions r on r.id = b.region_id
        join kingdoms ak on ak.id = b.attacker_kingdom_id left join kingdoms dk on dk.id = b.defender_kingdom_id
-     where b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1
+     where b.status = 'done' and (b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1)
      order by b.fought_at desc limit 20`,
     [kingdomId],
   );
@@ -538,6 +541,7 @@ export async function getOwnKingdom(
         log: b.log,
       };
     }),
+    liveBattles: await liveBattlesFor(db, row.season_id, kingdomId, at),
     fort,
     garrison,
     pacts: pactRows.map((p) => ({

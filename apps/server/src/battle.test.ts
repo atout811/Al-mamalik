@@ -11,6 +11,7 @@ import {
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createSeason } from './services/seasons.ts';
+import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const SECOND = 1000;
@@ -120,6 +121,7 @@ describe('battles', () => {
     expect(res.statusCode).toBe(201);
     const m = (await get()).armies.find((a) => a.status === 'marching') ?? fail();
     clock = (m.arrivesAt ?? 0) + SECOND;
+    clock = await settleBattles(db, clock, get);
     return { target, capital: trained.capitalRegionId };
   };
 
@@ -202,6 +204,7 @@ describe('battles', () => {
     ).toBe(201);
     const march = (await get()).armies.find((a) => a.status === 'marching') ?? fail();
     clock = (march.arrivesAt ?? 0) + SECOND;
+    clock = await settleBattles(db, clock, get);
     expect((await claim('land')).statusCode).toBe(200);
     const done = await get();
     expect(done.quests).toMatchObject({

@@ -14,6 +14,7 @@ import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { createSeason } from './services/seasons.ts';
+import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const STARTS = Date.UTC(2026, 10, 23, 7);
@@ -219,6 +220,8 @@ describe('raids', () => {
     const arrives = (await get(A)).armies.find((a) => a.status === 'marching')!.arrivesAt!;
     clock = arrives + 1000;
     await processDueEvents(db, clock);
+    clock = await settleBattles(db, clock, async () => {});
+    await processDueEvents(db, clock);
 
     const mapped = (await mapOf(A)).find((r) => r.id === region.id)!;
     expect(mapped.ownerKingdomId).toBe(kingdoms[B]);
@@ -279,6 +282,8 @@ describe('raids', () => {
     });
     const arrives = (await get(A)).armies.find((a) => a.status === 'marching')!.arrivesAt!;
     clock = arrives + 1000;
+    await processDueEvents(db, clock);
+    clock = await settleBattles(db, clock, async () => {});
     await processDueEvents(db, clock);
     const rows = await db.query('select * from site_staffing where region_id = $1', [region.id]);
     expect(rows).toHaveLength(0);

@@ -24,7 +24,7 @@ export async function seasonScores(db: Queryable, seasonId: string, at: number) 
     `select winner as k, count(*) as n, count(*) filter (where leader_win) as bounty from (
        select case when result = 'attacker_won' then attacker_kingdom_id else defender_kingdom_id end as winner,
               vs_leader as leader_win
-       from battles where season_id = $1 and fought_at <= $2) w where winner is not null group by winner`,
+       from battles where status = 'done' and season_id = $1 and fought_at <= $2) w where winner is not null group by winner`,
     [seasonId, new Date(at).toISOString()],
   );
   const citadel = await db.query<{ k: string; points: string }>(

@@ -87,6 +87,8 @@ import {
   isBuildingId,
   validateGarrison,
   validateRegionFieldOrders,
+  liveTick,
+  partialLog,
 } from '@mamalik/shared';
 import { defaultDefence, sampleBattle } from './replay/sample.ts';
 import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
@@ -314,6 +316,7 @@ function demoWorld() {
     sieges: [],
     training: [],
     incoming: [],
+    liveBattles: [],
     battles: [
       ...(outpost
         ? [
@@ -431,8 +434,10 @@ function demoWorld() {
     kingdom.fort = { pieces: [], order: null };
     kingdom.garrison = { wall: {}, gate: {}, reserve: {}, rule: 'reserve_to_breach' };
   }
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('away'))
-    seedAway(kingdom, now, siegeReplay);
+  const query =
+    typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  if (query.has('away') || query.has('live')) seedAway(kingdom, now, siegeReplay);
+  if (query.has('live')) seedLive(kingdom, now);
   const season: SeasonSummary = {
     id: SEASON_ID,
     name: kingdom.season.name,
@@ -515,6 +520,26 @@ function seedAway(kingdom: KingdomView, now: number, replay: ReturnType<typeof s
   } catch {
     // The demo still works without the stamp; only the return card is missing.
   }
+}
+
+/** `?demo&live`: a siege on the capital that started 15 minutes ago and ends in 25 (`&live=over`: it has ended). */
+const LIVE_ID = 'demo-live';
+const liveTimes = (now: number) => ({ startedAt: now - 15 * 60_000, endsAt: now + 25 * 60_000 });
+function seedLive(kingdom: KingdomView, now: number) {
+  const { startedAt, endsAt } = liveTimes(now);
+  kingdom.liveBattles = [
+    {
+      id: LIVE_ID,
+      regionId: kingdom.capitalRegionId ?? '',
+      regionName: kingdom.regions.find((r) => r.id === kingdom.capitalRegionId)?.name ?? 'العاصمة',
+      role: 'defender',
+      attackerName: 'سلطنة الصعيد',
+      defenderName: kingdom.name,
+      capital: true,
+      startedAt,
+      endsAt,
+    },
+  ];
 }
 
 let world: ReturnType<typeof demoWorld> | null = null;
@@ -833,6 +858,22 @@ function seedCrews() {
 
 /** Same shape as `api`, with shortened local construction and in-memory defence edits. */
 export const demoApi = {
+  liveBattle: (id: string) => {
+    const now = Date.now();
+    const log = sampleBattle().log;
+    const over = new URLSearchParams(location.search).get('live') === 'over';
+    const { startedAt, endsAt } = liveTimes(now);
+    const tick = over ? log.endTick : liveTick(log.endTick, startedAt, endsAt, now);
+    const b = w().kingdom.liveBattles.find((x) => x.id === id) ?? w().kingdom.liveBattles[0];
+    if (!b) return Promise.reject(new Error('not_found'));
+    return Promise.resolve({
+      battle: { ...b, done: over },
+      tick,
+      log: over ? log : partialLog(log, tick),
+      ...(over ? { result: log.outcome } : {}),
+      serverNow: now,
+    });
+  },
   politics: () =>
     Promise.resolve({
       serverNow: Date.now(),

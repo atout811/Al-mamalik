@@ -18,6 +18,7 @@ import {
 import { buildApp } from './app.ts';
 import { processDueEvents } from './services/events.ts';
 import { createSeason, joinSeason } from './services/seasons.ts';
+import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 // Playtest round 2 fixes: dismiss, march splits, owner naming, trade storage cap, pact renewal.
@@ -593,6 +594,7 @@ it('lets a third kingdom fight the occupier after the protection window and rest
   const sent = await post(2, '/marches', order);
   expect(sent.statusCode).toBe(201);
   clock = sent.json().kingdom.armies.find((a: { status: string }) => a.status === 'marching').arrivesAt;
+  clock = await settleBattles(db, clock, () => view(1));
   const freed = await view(1);
   expect(freed.vassalage).toBeNull();
   expect(freed.regions.map((r: { id: string }) => r.id)).toEqual(before);

@@ -1,5 +1,13 @@
 import Phaser from 'phaser';
-import { SIEGE, FIELD_POSITIONS, cellKey, siegeHeat, type Side, type UnitId } from '@mamalik/shared';
+import {
+  SIEGE,
+  FIELD_POSITIONS,
+  cellKey,
+  liveProgress,
+  siegeHeat,
+  type Side,
+  type UnitId,
+} from '@mamalik/shared';
 import type { Placed } from '../kingdom/layout.ts';
 import { paintTownFort, paintTownGround, TOWN_GRASS, townDepth } from '../kingdom/townArt.ts';
 import { CELL, lookFor, WALL_FRAMES, type Point } from '../kingdom/townLayout.ts';
@@ -89,7 +97,19 @@ type ReplayOptions = {
   onDetails: () => void;
   /** Plan board: the battlefield as a still picture, no playback, no controls. */
   board?: boolean;
+  /** A battle still running (M5 step 7): the log holds only what has happened, and the clock sets the pace. */
+  live?: LiveOptions;
 };
+
+export interface LiveOptions {
+  startedAt: number;
+  endsAt: number;
+  /** Server clock minus this device's clock, so every viewer sees the same moment. */
+  offsetMs: number;
+  /** The tick the server has served (the log holds events up to it). */
+  tick: number;
+  totalMinutes: number;
+}
 
 const FX_DEPTH = 5000;
 const RED = 0xe35b42;
@@ -134,6 +154,8 @@ export class ReplayScene extends AtlasScene {
   private clock = 0;
   private lastSound = new Map<SfxName, number>();
   private lastFollow = -1;
+  private liveOpt: LiveOptions | undefined;
+  private liveKnown = 0;
   private fitted = false;
 
   constructor(
@@ -148,6 +170,12 @@ export class ReplayScene extends AtlasScene {
     super(host, dpr, field.size, field.size, field.width, field.height);
     this.state = replayAt(log, 0);
     this.playing = !options.board;
+    if (options.live) {
+      this.liveOpt = options.live;
+      this.liveKnown = options.live.tick;
+      this.tick = this.liveTarget();
+      this.state = replayAt(log, this.tick);
+    }
     this.rate = ticksPerSecond(log.endTick);
     this.startStrength = { attacker: 0, defender: 0 };
     for (const q of log.squads) this.startStrength[q.side] += q.count;
@@ -170,6 +198,9 @@ export class ReplayScene extends AtlasScene {
         options.onDetails();
       },
       onSeek: (tick) => this.seek(tick),
+      live: options.live
+        ? { totalMinutes: options.live.totalMinutes, onNow: () => this.jumpNow() }
+        : undefined,
       onZoom: (factor) => this.zoomBy(factor),
     });
   }
@@ -720,14 +751,45 @@ export class ReplayScene extends AtlasScene {
     }
   }
 
+  /** Where the live battle is now, in log ticks (never beyond what the server has told us). */
+  private liveTarget(): number {
+    const o = this.liveOpt;
+    if (!o) return this.log.endTick;
+    const progress = liveProgress(o.startedAt, o.endsAt, Date.now() + o.offsetMs);
+    return Math.min(progress * this.log.endTick, this.liveKnown + 0.99);
+  }
+
+  /** "Jump to now": the live frontier, and keep following it. */
+  private jumpNow() {
+    if (this.detailsOpen || !this.liveOpt) return;
+    this.playing = true;
+    this.setTick(this.liveTarget(), false);
+  }
+
+  /** A newer slice of the log arrived (or the whole of it, when the battle is over). */
+  setLiveLog(log: ReplayLog, tick: number, done: boolean) {
+    const grew = log.events.length > this.log.events.length;
+    this.log = log;
+    this.liveKnown = tick;
+    if (done) {
+      this.liveOpt = undefined;
+      this.hud.endLive(log);
+    }
+    if (grew || done) {
+      this.state = replayAt(this.log, this.tick);
+      this.applyState(false);
+    }
+  }
+
   private seek(tick: number) {
     if (this.detailsOpen) return;
     this.playing = false;
-    this.setTick(tick, false);
+    this.setTick(this.liveOpt ? Math.min(tick, this.liveTarget()) : tick, false);
   }
 
   private skip() {
     if (this.detailsOpen) return;
+    if (this.liveOpt) return this.jumpNow();
     this.playing = false;
     this.setTick(this.log.endTick, false);
     this.hud.banner(this.log.outcome === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع', 0xffe49a, 1.2);
@@ -737,12 +799,21 @@ export class ReplayScene extends AtlasScene {
 
   private toggle() {
     if (this.detailsOpen) return;
-    if (!this.playing && this.tick >= this.log.endTick) this.setTick(0, false);
+    if (!this.liveOpt && !this.playing && this.tick >= this.log.endTick) this.setTick(0, false);
     this.playing = !this.playing;
   }
 
   override update(time: number, delta: number) {
-    if (this.playing) {
+    if (this.playing && this.liveOpt) {
+      // Catch up to the clock at replay pace, then ride it.
+      const step = Math.min(delta, 100);
+      this.clock += step;
+      const target = this.liveTarget();
+      const behind = target - this.tick;
+      const speed = this.rate * (this.fast ? 2 : 1) * (behind > 30 ? 3 : 1);
+      const next = behind > 1 ? Math.min(target, this.tick + (step * speed) / 1000) : target;
+      this.setTick(Math.max(this.tick, next), true);
+    } else if (this.playing) {
       // Give the final logged tick time to finish its action before offering a restart.
       const stop = this.log.endTick + 1;
       const step = Math.min(delta, 100);
@@ -751,7 +822,14 @@ export class ReplayScene extends AtlasScene {
       if (this.tick >= stop) this.playing = false;
     }
     super.update(time, delta);
-    this.hud.setFrame(this.state, this.tick, this.playing, this.fast, this.heat);
+    this.hud.setFrame(
+      this.state,
+      this.tick,
+      this.playing,
+      this.fast,
+      this.heat,
+      this.liveOpt ? this.liveTarget() : undefined,
+    );
   }
 
   protected override animate() {

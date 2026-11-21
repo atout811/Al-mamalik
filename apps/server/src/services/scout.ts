@@ -57,7 +57,7 @@ export async function getScout(
   ]);
   if (!kingdom || kingdom.player_id !== userId) throw new ApiError(404, 'not_found');
   const [row] = await db.query<{ log: SiegeLog; fought_at: Date }>(
-    `select log, fought_at from battles where attacker_kingdom_id = $1 and region_id = $2 and defender_kingdom_id is not distinct from $3::uuid
+    `select log, fought_at from battles where status = 'done' and attacker_kingdom_id = $1 and region_id = $2 and defender_kingdom_id is not distinct from $3::uuid
      order by fought_at desc limit 1`,
     [kingdomId, regionId, ownerId],
   );

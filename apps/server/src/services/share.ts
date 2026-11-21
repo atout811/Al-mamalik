@@ -23,7 +23,7 @@ async function tookPart(db: Queryable, userId: string, battleId: string): Promis
     `select 1 from battles b
        join kingdoms ak on ak.id = b.attacker_kingdom_id
        left join kingdoms dk on dk.id = b.defender_kingdom_id
-     where b.id = $1 and (ak.player_id = $2 or dk.player_id = $2)`,
+     where b.id = $1 and b.status = 'done' and (ak.player_id = $2 or dk.player_id = $2)`,
     [battleId, userId],
   );
   return rows.length > 0;
@@ -73,7 +73,7 @@ export async function getShared(db: Queryable, token: string): Promise<SharedBat
        join regions r on r.id = b.region_id
        join kingdoms ak on ak.id = b.attacker_kingdom_id
        left join kingdoms dk on dk.id = b.defender_kingdom_id
-     where s.token = $1 and s.revoked_at is null`,
+     where s.token = $1 and s.revoked_at is null and b.status = 'done'`,
     [token],
   );
   if (!row) throw new ApiError(404, 'not_found');

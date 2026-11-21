@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  BATTLE_LIVE,
   capForRate,
   currentAmount,
   GUARANTEED_WARNING_HOURS,
@@ -137,7 +138,10 @@ it('runs game time through the truce, a march warning, the journal and storage o
       expect((await jump(19)).gameNow).toBe(startsAt + 24 * MS_PER_HOUR);
       expect(await tick(db, clock.now(), null)).toEqual({ events: 0, pushes: 0 });
       expect((await get(2)).incoming).toHaveLength(0);
-      expect((await get(1)).battles[0]?.foughtAt).toBe(arrive);
+      // The fight takes game time (M5 step 7): it starts when the army arrives and is reported when it ends.
+      const foughtAt = (await get(1)).battles[0]?.foughtAt ?? 0;
+      expect(foughtAt - arrive).toBeGreaterThanOrEqual(BATTLE_LIVE.field.minMinutes * 60_000);
+      expect(foughtAt - arrive).toBeLessThanOrEqual(BATTLE_LIVE.field.maxMinutes * 60_000);
       expect((await notes()).unread).toBeGreaterThan(0);
       const { journals } = (
         await local.inject({ url: `/seasons/${seasonId}/journals`, headers: bot(1) })

@@ -45,7 +45,7 @@ import { ApiError, resourceRefusal } from '../errors.ts';
 import { lockKingdom, writeResources } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
-import { resolveBattle, retreat } from './battle.ts';
+import { deferForRunningBattle, resolveBattle, retreat } from './battle.ts';
 import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
@@ -1105,6 +1105,7 @@ export async function armyArrive(
       typeof payload['raidSite'] === 'string' && payload['raidRegionId'] === army.target_region_id
         ? (payload['raidSite'] as string)
         : undefined;
+    if (await deferForRunningBattle(tx, kingdom, armyId, army.target_region_id, payload)) return;
     await resolveBattle(
       tx,
       kingdom,

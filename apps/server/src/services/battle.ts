@@ -25,6 +25,8 @@ import {
   type UtcMillis,
   VASSALAGE,
   RESOURCES,
+  battleDurationMs,
+  battleEndsAt,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { refreshEconomy, stationArmy } from './army.ts';
@@ -340,7 +342,7 @@ export async function resolveBattle(
   const [lastBanditFight] = defenderId
     ? []
     : await tx.query<{ at: Date | null }>(
-        'select max(fought_at) as at from battles where region_id = $1 and defender_kingdom_id is null',
+        "select max(fought_at) as at from battles where status = 'done' and region_id = $1 and defender_kingdom_id is null",
         [regionId],
       );
   const def = await loadDefence(
@@ -392,6 +394,143 @@ export async function resolveBattle(
     },
     seed,
   );
+  // The fight takes game time: store the whole log now, apply its outcome when the time is up.
+  const durationMs = battleDurationMs(log.endTick, isCapital);
+  const endsAt = battleEndsAt(at, durationMs);
+  const [battle] = await tx.query<{ id: string }>(
+    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log,
+                          fought_at, vs_leader, status, started_at, ends_at, pending)
+     values ($1, $2, $3, $4, $5, false, $6, $7::jsonb, $8, false, 'running', $9, $8, $10::jsonb) returning id`,
+    [
+      attacker.season_id,
+      regionId,
+      attacker.id,
+      defender?.id ?? null,
+      result,
+      seed,
+      JSON.stringify(log),
+      iso(endsAt),
+      iso(at),
+      JSON.stringify({
+        armyId: army.id,
+        targetName: army.target_name,
+        ...(army.raidSite ? { raidSite: army.raidSite } : {}),
+        attackerIsLeader,
+        defenderIsLeader,
+      }),
+    ],
+  );
+  if (!battle) throw new Error('battle insert returned nothing');
+  await tx.query(
+    `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+     values ($1, 'battle_end', $2::jsonb, $3, $4)`,
+    [
+      attacker.season_id,
+      JSON.stringify({
+        kingdomId: attacker.id,
+        otherKingdomId: defender?.id ?? null,
+        holderKingdomId: holder?.id ?? null,
+        battleId: battle.id,
+      }),
+      iso(endsAt),
+      `battle_end:${battle.id}`,
+    ],
+  );
+  await enqueuePush(tx, attacker.player_id, {
+    title: 'المعركة بدأت',
+    body: `معركة ${army.target_name} بدأت — اتفرج دلوقتي`,
+    url: '/',
+  });
+  if (defender)
+    await enqueuePush(tx, defender.player_id, {
+      title: isCapital ? 'الهجوم على عاصمتك بدأ' : `الهجوم على ${army.target_name} بدأ`,
+      body: isCapital
+        ? `الهجوم على عاصمتك بدأ — اتفرج دلوقتي. ${attacker.name} على الأسوار`
+        : `${attacker.name} بيهاجم ${army.target_name} — اتفرج دلوقتي`,
+      url: '/',
+    });
+}
+
+/** Put an arriving army off until the fight already running in the region is over. True when it was moved. */
+export async function deferForRunningBattle(
+  tx: Queryable,
+  kingdom: KingdomRow,
+  armyId: string,
+  regionId: string,
+  payload: Record<string, unknown>,
+): Promise<boolean> {
+  const [running] = await tx.query<{ ends_at: Date }>(
+    `select ends_at from battles where region_id = $1 and status = 'running' order by ends_at desc limit 1`,
+    [regionId],
+  );
+  if (!running) return false;
+  const at = running.ends_at.getTime() + 60_000;
+  const [event] = await tx.query<{ id: number }>(
+    `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+     values ($1, 'army_arrive', $2::jsonb, $3, $4) returning id`,
+    [kingdom.season_id, JSON.stringify(payload), iso(at), `army_wait_battle:${armyId}:${randomUUID()}`],
+  );
+  await tx.query('update armies set arrives_at = $2, scheduled_event_id = $3 where id = $1', [
+    armyId,
+    iso(at),
+    event?.id,
+  ]);
+  return true;
+}
+
+/**
+ * The time of a running battle is up (scheduled `battle_end`): apply the stored result. Safe to run twice, it does
+ * nothing unless the battle is still running.
+ */
+export async function finishBattle(
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  firesAt: UtcMillis,
+): Promise<void> {
+  const at = firesAt;
+  const [row] = await tx.query<{
+    id: string;
+    region_id: string;
+    attacker_kingdom_id: string;
+    result: 'attacker_won' | 'defender_won';
+    log: SiegeLog;
+    pending: {
+      armyId: string;
+      targetName: string;
+      raidSite?: string;
+      attackerIsLeader: boolean;
+      defenderIsLeader: boolean;
+    };
+  }>(
+    `select id, region_id, attacker_kingdom_id, result, log, pending from battles
+     where id = $1 and status = 'running' for update`,
+    [String(payload['battleId'])],
+  );
+  if (!row) return;
+  const regionId = row.region_id;
+  const log = row.log;
+  const result = row.result;
+  const { armyId, targetName, attackerIsLeader, defenderIsLeader } = row.pending;
+  const raidSite = row.pending.raidSite;
+  const attacker = await lockKingdom(tx, row.attacker_kingdom_id);
+  const [region] = await tx.query<{ owner_kingdom_id: string | null }>(
+    'select owner_kingdom_id from regions where id = $1 for update',
+    [regionId],
+  );
+  if (!attacker || !region) {
+    await tx.query(`update battles set status = 'done', pending = null where id = $1`, [row.id]);
+    return;
+  }
+  const holder = region.owner_kingdom_id ? await lockKingdom(tx, region.owner_kingdom_id) : undefined;
+  const isCapital = holder?.capital_region_id === regionId;
+  const occupier =
+    isCapital && holder?.overlord_kingdom_id ? await lockKingdom(tx, holder.overlord_kingdom_id) : undefined;
+  const defender = occupier ?? holder;
+  const [marching] = await tx.query<{ origin_region_id: string | null }>(
+    'select origin_region_id from armies where id = $1',
+    [armyId],
+  );
+  const army = { id: armyId, target_name: targetName, origin_region_id: marching?.origin_region_id ?? null };
   const won = result === 'attacker_won';
 
   // Defender side: survivors stay, or the stationed army / bandit garrison is gone.
@@ -421,10 +560,10 @@ export async function resolveBattle(
 
   let fate: 'captured' | 'vassalised' | 'liberated' | null = null;
   let raided: Awaited<ReturnType<typeof applyRaid>> = null;
-  const isRaid = !!army.raidSite && won && !!holder && !isCapital && !occupier;
-  if (isRaid && holder && army.raidSite) {
+  const isRaid = !!raidSite && won && !!holder && !isCapital && !occupier;
+  if (isRaid && holder && raidSite) {
     // A raid: the normal fight against the garrison is won, but the region stays with its owner.
-    raided = await applyRaid(tx, attacker, holder, regionId, army.raidSite, at);
+    raided = await applyRaid(tx, attacker, holder, regionId, raidSite, at);
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
   } else if (won && occupier && holder) {
     await freeVassal(tx, holder, occupier, at);
@@ -447,19 +586,11 @@ export async function resolveBattle(
     else if (won) await endSiege(tx, s.id, 'broken', at);
   }
 
-  await storeBattle(tx, {
-    seasonId: attacker.season_id,
-    regionId,
-    attackerId: attacker.id,
-    defenderId: defender?.id ?? null,
-    result,
-    captured: won && !occupier && !isRaid,
-    outcome: fate,
-    seed,
-    log,
-    at,
-    vsLeader: won ? defenderIsLeader : attackerIsLeader,
-  });
+  await tx.query(
+    `update battles set status = 'done', result = $2, captured = $3, outcome = $4, vs_leader = $5, fought_at = $6, pending = null
+     where id = $1`,
+    [row.id, result, won && !occupier && !isRaid, fate, won ? defenderIsLeader : attackerIsLeader, iso(at)],
+  );
 
   // A raid moved stock between the kingdoms: settle from their fresh rows, not the ones read before.
   await refreshEconomy(tx, isRaid ? ((await lockKingdom(tx, attacker.id)) ?? attacker) : attacker, at);

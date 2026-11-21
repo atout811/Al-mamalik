@@ -65,7 +65,7 @@ export async function peopleContext(
   military?: number,
 ): Promise<{ state: PeopleState; inputs: PopularityInputs }> {
   const [defeat] = await tx.query<{ at: Date | null }>(
-    `select max(fought_at) as at from battles where defender_kingdom_id = $1 and result = 'attacker_won'`,
+    `select max(fought_at) as at from battles where status = 'done' and defender_kingdom_id = $1 and result = 'attacker_won'`,
     [row.id],
   );
   const food = resourcesFromRow(row).food;

@@ -110,15 +110,23 @@ export class RegionPins {
 
   /** "Victory / defeat" plate above the region. A tap on the region opens the replay (the screen handles it). */
   private banner(r: ReportPin, x: number, y: number, k: number): Phaser.GameObjects.Container {
-    const text = `${r.won ? 'نصر' : 'هزيمة'}${r.replay ? ' · الإعادة' : ''}`;
+    const text = r.live ? 'مباشر · اتفرج' : `${r.won ? 'نصر' : 'هزيمة'}${r.replay ? ' · الإعادة' : ''}`;
     const t = textOnMap(this.scene, 0, 0, text, 18, p.cream)
       .setOrigin(0.5)
-      .setBackgroundColor(r.won ? '#3f7a34' : '#a23c32')
+      .setBackgroundColor(r.live ? '#c0392b' : r.won ? '#3f7a34' : '#a23c32')
       .setPadding(8, 3);
     const c = this.scene.add
       .container(x, y, [t])
       .setDepth(DEPTH + 1)
       .setScale(k * 0.7);
+    if (r.live && !this.reduced())
+      this.scene.tweens.add({
+        targets: t,
+        alpha: { from: 1, to: 0.55 },
+        duration: 650,
+        yoyo: true,
+        repeat: -1,
+      });
     if (!this.reduced())
       this.scene.tweens.add({
         targets: c,

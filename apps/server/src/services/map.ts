@@ -109,7 +109,7 @@ export async function getSeasonMap(
             coalesce(k.capital_region_id = r.id, false) as is_capital,
             o.id as occupied_by_id, o.name as occupied_by_name, k.protected_until,
             r.has_iron, r.neutral_garrison, coalesce(b.level, 0) as fort_level,
-            coalesce((select max(fought_at) from battles where region_id = r.id and defender_kingdom_id is null), s.starts_at) as bandits_since
+            coalesce((select max(fought_at) from battles where status = 'done' and region_id = r.id and defender_kingdom_id is null), s.starts_at) as bandits_since
      from regions r join seasons s on s.id = r.season_id left join kingdoms k on k.id = r.owner_kingdom_id
      left join kingdoms o on o.id = k.overlord_kingdom_id and k.capital_region_id = r.id
      left join buildings b on b.region_id = r.id and b.kingdom_id = r.owner_kingdom_id and b.type = 'fort'

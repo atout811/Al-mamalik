@@ -53,6 +53,7 @@ import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
+import { getLiveBattle } from './services/live.ts';
 import { politicsMember } from './services/politicsSupport.ts';
 import { actOnTreaty, politicalKingdoms, proposeTreaty, treatyViews } from './services/treaties.ts';
 import { actOnTrade, exchangeAtMarket, postTrade, sendGift, tradeViews } from './services/trade.ts';
@@ -235,6 +236,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     await revokeShare(deps.db, user.id, param(req, 'battleId'));
     return reply.status(204).send();
+  });
+
+  /** A battle to watch: the log up to the clock while it runs, the whole replay once it is over. */
+  app.get('/battles/:battleId/live', async (req, reply) => {
+    const user = await requireUser(req);
+    const serverNow = now();
+    const battleId = param(req, 'battleId');
+    await processDueEvents(deps.db, serverNow);
+    const live = await getLiveBattle(deps.db, user.id, battleId, serverNow);
+    return reply.header('cache-control', 'no-store').send({ ...live, serverNow });
   });
 
   /** Public, read-only, no login: the one battle behind an unguessable token. */

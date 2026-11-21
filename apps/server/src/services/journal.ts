@@ -71,7 +71,7 @@ export async function collectJournalData(
      join kingdoms a on a.id = b.attacker_kingdom_id
      left join kingdoms d on d.id = b.defender_kingdom_id
      join regions r on r.id = b.region_id
-     where b.season_id = $1 and b.fought_at > $2 and b.fought_at <= $3
+     where b.status = 'done' and b.season_id = $1 and b.fought_at > $2 and b.fought_at <= $3
      order by b.fought_at, b.id`,
     [seasonId, from, to],
   );
