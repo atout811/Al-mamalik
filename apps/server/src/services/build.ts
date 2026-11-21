@@ -3,8 +3,13 @@ import {
   BUILDINGS,
   changeCapacity,
   castleLevel,
+  checkPlacement,
+  defaultSpot,
+  generateDeposits,
   isBuildingId,
+  isPlacedType,
   locationRule,
+  resolveSpots,
   buildSeconds,
   planBuild,
   RESOURCE_IDS,
@@ -128,6 +133,9 @@ export interface BuildInput {
   readonly kingdomId: string;
   readonly regionId: string;
   readonly type: string;
+  /** Capital production buildings: the chosen top-left cell. Omitted: the default layout. */
+  readonly col?: number;
+  readonly row?: number;
   readonly now: UtcMillis;
 }
 
@@ -149,17 +157,22 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
       );
       if (!region) throw new ApiError(404, 'not_found');
 
-      const buildings = await tx.query<{ region_id: string; type: string; level: number }>(
-        'select region_id, type, level from buildings where kingdom_id = $1',
-        [input.kingdomId],
-      );
+      const buildings = await tx.query<{
+        region_id: string;
+        type: string;
+        level: number;
+        col: number | null;
+        row: number | null;
+      }>('select region_id, type, level, col, row from buildings where kingdom_id = $1', [input.kingdomId]);
       const queue = await tx.query<{
         region_id: string;
         building_type: string;
         status: 'queued' | 'in_progress';
         position: number | null;
+        col: number | null;
+        row: number | null;
       }>(
-        `select region_id, building_type, status, position from build_queue
+        `select region_id, building_type, status, position, col, row from build_queue
          where kingdom_id = $1 and status in ('queued', 'in_progress')`,
         [input.kingdomId],
       );
@@ -205,6 +218,36 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
         throw new ApiError(409, plan.error);
       }
 
+      // Capital production buildings: the spot decides the output, so the server checks it here.
+      let spot: { col: number; row: number } | null = null;
+      if (state.region.isCapital && isPlacedType(plan.type)) {
+        const deposits = generateDeposits(kingdom.id);
+        const capital = buildings.filter((b) => b.region_id === region.id);
+        const queued = queue.filter((q) => q.region_id === region.id);
+        const spots = resolveSpots(
+          kingdom.id,
+          capital.map((b) => ({ type: b.type, level: b.level, col: b.col, row: b.row })),
+          queued.map((q) => ({ type: q.building_type, col: q.col, row: q.row })),
+        );
+        const existing = spots.get(plan.type);
+        const ctx = {
+          deposits,
+          others: [...spots].filter(([t]) => t !== plan.type).map(([type, s]) => ({ type, ...s })),
+          builtTypes: new Set(capital.map((b) => b.type)),
+        };
+        if (existing && capital.some((b) => b.type === plan.type)) {
+          spot = existing; // upgrades stay where they stand
+        } else {
+          spot =
+            input.col !== undefined && input.row !== undefined
+              ? { col: input.col, row: input.row }
+              : defaultSpot(plan.type, ctx);
+          if (!spot) throw new ApiError(409, 'no_deposit_near');
+          const check = checkPlacement(plan.type, spot, ctx);
+          if (!check.ok) throw new ApiError(409, check.error);
+        }
+      }
+
       const settled = {} as Record<ResourceId, ResourceState>;
       const have = {} as Record<ResourceId, number>;
       for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
@@ -225,9 +268,18 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
 
       const waiting = queue.filter((q) => q.status === 'queued').length;
       const [entry] = await tx.query<{ id: string }>(
-        `insert into build_queue (kingdom_id, region_id, building_type, target_level, status, position, cost_paid)
-         values ($1, $2, $3, $4, 'queued', $5, $6::jsonb) returning id`,
-        [kingdom.id, region.id, plan.type, plan.targetLevel, waiting + 1, JSON.stringify(plan.cost)],
+        `insert into build_queue (kingdom_id, region_id, building_type, target_level, status, position, cost_paid, col, row)
+         values ($1, $2, $3, $4, 'queued', $5, $6::jsonb, $7, $8) returning id`,
+        [
+          kingdom.id,
+          region.id,
+          plan.type,
+          plan.targetLevel,
+          waiting + 1,
+          JSON.stringify(plan.cost),
+          spot?.col ?? null,
+          spot?.row ?? null,
+        ],
       );
       if (!entry) throw new Error('queue insert returned nothing');
       // Starts it at once if a slot is free (it is the only waiting entry then), else it just waits.

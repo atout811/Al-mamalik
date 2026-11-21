@@ -1,6 +1,16 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
-import { BUILDINGS, GRID, isBuildingId, isUnitId, UNITS } from '@mamalik/shared';
+import {
+  BUILDINGS,
+  GRID,
+  isBuildingId,
+  isPlacedType,
+  isUnitId,
+  PLACED_BUILDINGS,
+  UNITS,
+  type Deposit,
+  type DepositKind,
+} from '@mamalik/shared';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import type { MapMoment } from '../ui/moments.ts';
@@ -26,6 +36,7 @@ import {
   type FortDraw,
 } from './townArt.ts';
 import { constructionProgress, plotAt, type CapitalPlot } from './layout.ts';
+import { drawGhostGround, drawSite, dashed } from './siteArt.ts';
 import {
   at,
   CASTLE_DOOR,
@@ -83,10 +94,40 @@ export interface TownData {
   busy: boolean;
   /** Garrison panel is open: the ring stays closed. */
   quiet: boolean;
+  /** Deposits of this kingdom (forest, stone, iron, fertile land, water), from its seed. */
+  deposits: readonly Deposit[];
+  /** Built or ordered capital buildings that stand outside the walls (more output, raid risk). */
+  outside: ReadonlySet<string>;
+  /** Route (cells) from each placed production building to its stockpile. */
+  routes: Readonly<Record<string, { from: readonly [number, number]; to: readonly [number, number] }>>;
+  /** Output of each built placed building, as a percentage. */
+  percents: Readonly<Record<string, number>>;
+  /** A production building being placed: ghost, expected output and route. */
+  placing: PlacingDraw | null;
+}
+
+/** The placement preview the screen worked out with the rules in `shared`. */
+export interface PlacingDraw {
+  type: string;
+  col: number;
+  row: number;
+  size: number;
+  ok: boolean;
+  percent: number;
+  /** Why the output is what it is, one short Arabic line each. */
+  lines: readonly string[];
+  /** Why it cannot be placed here, or null. */
+  error: string | null;
+  route: { from: readonly [number, number]; to: readonly [number, number] } | null;
+  /** Cost and time line. */
+  cost: string;
+  canAct: boolean;
 }
 
 export interface TownActions {
   onBuild: (type: string) => void;
+  onPlaceConfirm: () => void;
+  onPlaceCancel: () => void;
   onTrain: (type: string) => void;
   onGarrison: () => void;
   onDesign: () => void;
@@ -169,6 +210,8 @@ class TownScene extends AtlasScene {
   private actors = new Map<string, Actor>();
   private hits: { plot: CapitalPlot; rect: Phaser.Geom.Rectangle }[] = [];
   private labels: { text: Phaser.GameObjects.Text; plot: CapitalPlot }[] = [];
+  private siteLabels: Phaser.GameObjects.Text[] = [];
+  private placingKey = '';
   private progress: { bar: Phaser.GameObjects.Rectangle; start: number; end: number }[] = [];
   private bobbers: Phaser.GameObjects.Image[] = [];
   private smoke: { x: number; y: number; next: number }[] = [];
@@ -426,6 +469,7 @@ class TownScene extends AtlasScene {
     this.objs = [];
     this.hits = [];
     this.labels = [];
+    this.siteLabels = [];
     this.progress = [];
     this.bobbers = [];
     this.smoke = [];
@@ -471,6 +515,28 @@ class TownScene extends AtlasScene {
       keep(s);
       return s;
     };
+
+    // deposits, the walled compound and the exposed ring (M5 step 3)
+    const covered = new Set<string>();
+    const worked = new Set<string>();
+    for (const plot of plots) {
+      if (!isPlacedType(plot.type)) continue;
+      worked.add(plot.type);
+      for (let r = 0; r < plot.size; r++)
+        for (let c = 0; c < plot.size; c++) covered.add(`${plot.col + c},${plot.row + r}`);
+    }
+    const open = new Set<DepositKind>();
+    for (const [type, def] of Object.entries(PLACED_BUILDINGS)) if (!worked.has(type)) open.add(def.deposit);
+    const site = drawSite(
+      this,
+      { deposits: this.town.deposits, covered, open, editing, reduced: this.reduced },
+      iconKey(ICON.hammer),
+    );
+    for (const o of site.objs) keep(o);
+    this.bobbers.push(...site.bobbers);
+    this.siteLabels = site.labels;
+    for (const l of site.labels) l.setScale(Math.min(2, 0.9 / this.zoom));
+    this.drawGhost(keep);
 
     for (const plot of plots) {
       if (!isBuildingId(plot.type)) continue;
@@ -530,7 +596,7 @@ class TownScene extends AtlasScene {
       if (order?.status === 'in_progress' && !editing) {
         const key = `build:${plot.type}`;
         building.add(key);
-        const door = doorOf(plot.type) ?? CASTLE_DOOR;
+        const door = doorOf(plot.type, plot) ?? CASTLE_DOOR;
         const spot: Point = [door[0] + (plot.size > 2 ? 0.6 : 0.4), door[1] + 0.35];
         const a = this.ensure(key, unitSpec(this.faction, 'pawn', 'build'), spot, {
           from: routeVia(CASTLE_DOOR, spot),
@@ -573,6 +639,31 @@ class TownScene extends AtlasScene {
         }).setDepth(TOP - 30);
         this.labels.push({ text: label, plot });
         keep(label);
+        const pct = this.town.percents[plot.type];
+        const out = this.town.outside.has(plot.type);
+        if ((level > 0 && pct !== undefined) || out) {
+          const tag = kitText(
+            this,
+            slot.centerX,
+            slot.bottom + 34,
+            [
+              pct !== undefined && level > 0 ? `إنتاج ${pct.toLocaleString('ar-EG')}٪` : '',
+              out ? 'برّه السور' : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            {
+              size: 14,
+              bold: true,
+              color: out ? '#ffd6d0' : '#e8f4c8',
+              stroke: out ? '#5a1410' : '#1d2733',
+              align: 'center',
+            },
+          ).setDepth(TOP - 31);
+          this.siteLabels.push(tag);
+          tag.setScale(Math.min(2, 0.9 / this.zoom));
+          keep(tag);
+        }
       }
       if (order?.status === 'in_progress' && order.startedAt != null && order.completesAt != null) {
         const y = slot.bottom + 30;
@@ -594,6 +685,46 @@ class TownScene extends AtlasScene {
     this.drawHighlight();
     this.rebuildRing();
     this.first = false;
+  }
+
+  /** The ghost of a building being placed: footprint, building art at half strength and the route line. */
+  private drawGhost(keep: (o: Phaser.GameObjects.GameObject) => Phaser.GameObjects.GameObject) {
+    const p = this.town.placing;
+    if (!p) return;
+    keep(drawGhostGround(this, p));
+    const [sx, sy] = at(p.col, p.row);
+    const look = lookFor(p.type, 1, p.size);
+    for (const piece of look?.pieces ?? []) {
+      const x = sx + piece.x * CELL;
+      const y = sy + piece.y * CELL;
+      const key = piece.building
+        ? buildingTexture(this.faction, piece.building)
+        : (piece.texture ?? 'ts:rock:1');
+      const sprite = this.add
+        .sprite(x, y, key)
+        .setOrigin(0.5, piece.building ? 1 : 0.9)
+        .setScale(piece.scale)
+        .setAlpha(p.ok ? 0.7 : 0.45)
+        .setDepth(TOP - 60);
+      if (!p.ok) sprite.setTint(0xe08a80);
+      keep(sprite);
+    }
+    const pct = kitText(this, sx + (p.size * CELL) / 2, sy - 10, `${p.percent.toLocaleString('ar-EG')}٪`, {
+      size: 26,
+      bold: true,
+      color: p.ok ? '#f2ffd0' : '#ffd6d0',
+      stroke: '#1d2733',
+      align: 'center',
+    }).setDepth(TOP - 25);
+    pct.setScale(Math.min(2, 0.9 / this.zoom));
+    this.siteLabels.push(pct);
+    keep(pct);
+    const key = `${p.type}:${p.col},${p.row}`;
+    if (key !== this.placingKey) {
+      this.placingKey = key;
+      if (!this.reduced)
+        this.focus(sx + (p.size * CELL) / 2, sy + (p.size * CELL) / 2 + 70, Math.max(this.zoom, 0.7));
+    }
   }
 
   /** A free plot: a patch of earth with a dashed rim and (when it can be built) a hammer waiting for a tap. */
@@ -676,9 +807,26 @@ class TownScene extends AtlasScene {
         stroll: 'plain',
       };
       const spec = unitSpec(f, 'pawn', kind[job]);
+      const placed = isPlacedType(plot.type) ? PLACED_BUILDINGS[plot.type] : undefined;
+      const stock = placed ? doorOf(placed.stockpile) : null;
+      const mine = doorOf(plot.type, plot);
       if (job === 'axe' || job === 'pickaxe') {
         const a = this.ensure(key, spec, spot, { from: routeVia(CASTLE_DOOR, spot) });
         a.spec = spec;
+        if (stock && mine) {
+          // a carrier hauls what the building makes to the stockpile: the longer the route, the slower the output
+          const carry = unitSpec(f, 'pawn', plot.type === 'woodcutter' ? 'wood' : 'gold');
+          let loaded = true;
+          const c = this.ensure(`haul:${plot.type}`, carry, [mine[0] + 0.5, mine[1]], {
+            next: () => {
+              loaded = !loaded;
+              return loaded
+                ? { to: [mine[0] + 0.5, mine[1]], run: carry.run, pause: 700 }
+                : { to: [stock[0] - 0.4, stock[1]], run: carry.run, pause: 900 };
+            },
+          });
+          c.spec = carry;
+        }
       } else if (job === 'stroll') {
         const a = this.ensure(key, spec, spot, {
           next: () => ({
@@ -697,7 +845,9 @@ class TownScene extends AtlasScene {
             return loaded
               ? { to: spot, run: carry, pause: 500 }
               : {
-                  to: [CASTLE_DOOR[0] + (plot.col < 10 ? -0.6 : 0.6), CASTLE_DOOR[1] + 0.1],
+                  to: stock
+                    ? [stock[0] - 0.4, stock[1]]
+                    : [CASTLE_DOOR[0] + (plot.col < 10 ? -0.6 : 0.6), CASTLE_DOOR[1] + 0.1],
                   run: carry,
                   pause: 900,
                 };
@@ -910,6 +1060,16 @@ class TownScene extends AtlasScene {
     g.fillStyle(0xf2c14e, 0.18).fillRoundedRect(x + 2, y + 2, size * CELL - 4, size * CELL - 4, 8);
     g.lineStyle(4, 0x1d2733, 0.7).strokeRoundedRect(x + 2, y + 2, size * CELL - 4, size * CELL - 4, 8);
     g.lineStyle(2, 0xf2c14e, 1).strokeRoundedRect(x + 2, y + 2, size * CELL - 4, size * CELL - 4, 8);
+    const route = plot && this.town.routes[plot.type];
+    if (route) {
+      const [ax, ay] = at(route.from[0], route.from[1]);
+      const [bx, by] = at(route.to[0], route.to[1]);
+      g.lineStyle(6, 0x1d2733, 0.55);
+      dashed(g, ax, ay, bx, by, 16);
+      g.lineStyle(3, 0xf2c14e, 1);
+      dashed(g, ax, ay, bx, by, 16);
+      g.fillStyle(0xf2c14e, 1).fillCircle(bx, by, 7);
+    }
   }
 
   private clearRing() {
@@ -925,6 +1085,11 @@ class TownScene extends AtlasScene {
    */
   private rebuildRing() {
     this.clearRing();
+    if (this.town.placing) {
+      this.placingRing(this.town.placing);
+      return;
+    }
+    this.placingKey = '';
     const sel = this.selected;
     const { editing, quiet, plans } = this.town;
     const plot = sel && !editing && !quiet ? plotAt(this.town.plots, sel.col, sel.row) : undefined;
@@ -1022,6 +1187,71 @@ class TownScene extends AtlasScene {
     });
   }
 
+  /** The ring while placing: a card with the expected output and why, and confirm / cancel buttons. */
+  private placingRing(p: PlacingDraw) {
+    const [cx, cy] = at(p.col + p.size / 2, p.row + p.size / 2);
+    this.ringAt = [cx, cy];
+    this.ringZoom = this.zoom;
+    const half = Math.min(120, (p.size * CELL * this.zoom) / 2);
+    const layer = this.add
+      .container(cx, cy)
+      .setDepth(TOP)
+      .setScale(1 / this.zoom);
+    this.ringLayer = layer;
+    const w = 264;
+    const lines = p.error ? [p.error] : [...p.lines];
+    const h = 64 + lines.length * 20;
+    const top = half + 16;
+    layer.add(new Patch(this, 'paper', -w / 2, top, w, h, 0.5));
+    const title =
+      BUILDINGS[p.type as 'castle'].nameAr + (p.ok ? ` · إنتاج ${p.percent.toLocaleString('ar-EG')}٪` : '');
+    layer.add(kitText(this, 0, top + 20, title, { size: 18, bold: true, align: 'center', width: w - 30 }));
+    lines.forEach((line, i) =>
+      layer.add(
+        kitText(this, 0, top + 44 + i * 20, line, {
+          size: 13,
+          color: p.error ? COLORS.bad : COLORS.inkSoft,
+          align: 'center',
+          width: w - 24,
+        }),
+      ),
+    );
+    layer.add(
+      kitText(this, 0, top + 46 + lines.length * 20, p.cost, {
+        size: 13,
+        color: COLORS.inkSoft,
+        align: 'center',
+        width: w - 24,
+      }),
+    );
+    this.ringBox = { x: -w / 2, y: top, w, h };
+    const a = this.actions();
+    const items = [
+      {
+        icon: iconKey(ICON.hammer),
+        color: 'blue' as const,
+        on: p.ok && p.canAct && !this.town.busy,
+        run: a.onPlaceConfirm,
+      },
+      { icon: iconKey(ICON.close), color: 'red' as const, on: true, run: a.onPlaceCancel },
+    ];
+    const gap = 76;
+    const baseY = -half - 40;
+    items.forEach((it, i) => {
+      const x = (i - (items.length - 1) / 2) * gap;
+      const color = it.color === 'red' ? 'Red' : 'Blue';
+      const up = this.add.image(x, baseY, `ts:ui:round${color}`).setScale(0.5);
+      const down = this.add.image(x, baseY, `ts:ui:round${color}Pressed`).setScale(0.5).setVisible(false);
+      const pic = this.add.image(x, baseY - 2, it.icon).setScale(0.5);
+      if (!it.on) {
+        up.setAlpha(0.5);
+        pic.setAlpha(0.5);
+      }
+      layer.add([up, down, pic]);
+      this.ringButtons.push({ x, y: baseY, r: 34, run: it.on ? it.run : () => undefined, up, down });
+    });
+  }
+
   private tapRing(wx: number, wy: number): boolean {
     if (!this.ringLayer) return false;
     const dx = (wx - this.ringAt[0]) * this.zoom;
@@ -1046,6 +1276,10 @@ class TownScene extends AtlasScene {
   protected tap(x: number, y: number) {
     if (this.tapRing(x, y)) return;
     const cell = cellAt(x, y);
+    if (this.town.placing) {
+      if (cell) this.onTapCell(cell.col, cell.row);
+      return;
+    }
     if (this.town.editing) {
       if (!cell) return;
       if (this.zoom < EDIT_ZOOM - 0.000001) {
@@ -1108,6 +1342,7 @@ class TownScene extends AtlasScene {
       text.setScale(Math.min(2, 0.9 / this.zoom));
       text.setVisible(plot === selected || this.zoom >= 0.4);
     }
+    for (const t of this.siteLabels) t.setScale(Math.min(2, 0.9 / this.zoom));
     if (this.ringLayer) {
       this.ringLayer.setScale(1 / this.zoom);
       if (Math.abs(this.zoom / this.ringZoom - 1) > 0.18) this.rebuildRing();

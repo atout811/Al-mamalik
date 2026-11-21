@@ -1,5 +1,12 @@
 /** Shared slots retain the full reserved footprint at every visual tier. */
-import { BUILDING_SLOTS, FORTS, type FortKind } from '@mamalik/shared';
+import {
+  BUILDING_SLOTS,
+  FORTS,
+  isPlacedType,
+  placedSize,
+  resolveSpots,
+  type FortKind,
+} from '@mamalik/shared';
 import { clamp01 } from '../ui/sceneArt.ts';
 
 export { GRID } from '@mamalik/shared';
@@ -34,30 +41,58 @@ export function plotAt<T extends Placed>(plots: readonly T[], col: number, row: 
 export function layoutCapital(
   buildings: readonly { regionId: string; type: string; level: number }[],
   capitalRegionId: string | null,
+  seed = '',
 ): Placed[] {
-  return capitalPlots(buildings, capitalRegionId)
+  return capitalPlots(buildings, capitalRegionId, [], seed)
     .filter((p) => p.level > 0)
     .map(({ type, level, col, row, size }) => ({ type, level, col, row, size }));
 }
 
+/**
+ * Every building on the capital grid. Fixed slots always show (empty plots included). Production
+ * buildings (farm, woodcutter, quarry, mine) only show once built or ordered, at the spot the player chose.
+ */
 export function capitalPlots(
-  buildings: readonly { regionId: string; type: string; level: number }[],
+  buildings: readonly {
+    regionId: string;
+    type: string;
+    level: number;
+    col?: number | null | undefined;
+    row?: number | null | undefined;
+  }[],
   capitalRegionId: string | null,
-  orders: readonly BuildOrder[] = [],
+  orders: readonly (BuildOrder & { col?: number | null | undefined; row?: number | null | undefined })[] = [],
+  seed = '',
 ): CapitalPlot[] {
   if (!capitalRegionId) return [];
   const levels = new Map(
     buildings.filter((b) => b.regionId === capitalRegionId).map((b) => [b.type, b.level]),
   );
   const queue = new Map(orders.filter((o) => o.regionId === capitalRegionId).map((o) => [o.type, o]));
-  return Object.entries(BUILDING_SLOTS)
-    .map(([type, slot]) => ({
-      ...slot,
-      type,
-      level: Math.max(0, levels.get(type) ?? 0),
-      order: queue.get(type),
-    }))
-    .sort((a, b) => a.row + a.size - (b.row + b.size) || a.col - b.col);
+  const here = buildings.filter((b) => b.regionId === capitalRegionId);
+  const spots = resolveSpots(
+    seed,
+    here,
+    orders.filter((o) => o.regionId === capitalRegionId),
+  );
+  const placed = [...spots].map(([type, spot]) => ({
+    ...spot,
+    size: placedSize(type),
+    type,
+    level: Math.max(0, levels.get(type) ?? 0),
+    order: queue.get(type),
+  }));
+  return [
+    ...Object.entries(BUILDING_SLOTS)
+      .filter(([type]) => !isPlacedType(type))
+      .map(([type, slot]) => ({
+        ...slot,
+        type,
+        level: Math.max(0, levels.get(type) ?? 0),
+        order: queue.get(type),
+      })),
+    ...placed,
+  ].sort((a, b) => a.row + a.size - (b.row + b.size) || a.col - b.col);
 }
 
 export function constructionProgress(start: number | null, end: number | null, now: number) {

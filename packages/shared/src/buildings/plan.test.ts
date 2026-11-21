@@ -37,7 +37,8 @@ describe('planBuild', () => {
 
   it('enforces location', () => {
     const wrong = { ok: false, error: 'wrong_location' };
-    expect(planBuild(input({ type: 'farm', region: capital }))).toEqual(wrong);
+    // Production buildings may stand in the capital too (on its deposits, see capitalSite.ts).
+    expect(planBuild(input({ type: 'farm', region: capital }))).toMatchObject({ ok: true });
     expect(planBuild(input({ type: 'houses', region: plains }))).toEqual(wrong);
   });
 

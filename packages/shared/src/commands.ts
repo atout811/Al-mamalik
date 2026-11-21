@@ -36,6 +36,9 @@ export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
 export const BuildCommand = z.object({
   regionId: z.string().uuid(),
   type: z.string().min(1).max(40),
+  /** Capital production buildings only: where to put it (top-left cell). Omitted: the default layout. */
+  col: z.number().int().min(0).max(19).optional(),
+  row: z.number().int().min(0).max(19).optional(),
 });
 export type BuildCommand = z.infer<typeof BuildCommand>;
 
@@ -135,6 +138,10 @@ export const API_ERRORS = [
   'building_unavailable',
   'wrong_location',
   'no_production_here',
+  'out_of_bounds',
+  'blocked_by_building',
+  'on_water',
+  'no_deposit_near',
   'already_building',
   'max_level',
   'castle_level_too_low',

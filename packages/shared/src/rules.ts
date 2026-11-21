@@ -4,6 +4,7 @@
  */
 import { BUILDINGS, type BuildingId } from './config/buildings.ts';
 import { ARMY_ABROAD_UPKEEP_MULTIPLIER, ARMY_ABROAD_UPKEEP_RESOURCES } from './config/units.ts';
+import { PLACED_BUILDINGS } from './config/capitalSite.ts';
 import { RESOURCES, type ResourceId } from './config/resources.ts';
 import { MS_PER_HOUR } from './resources/currentAmount.ts';
 import { TERRAINS } from './config/terrain.ts';
@@ -48,7 +49,10 @@ export function locationRule(id: BuildingId): string {
     const name = TERRAINS[p.terrain].nameEn.toLowerCase();
     return `${name}${p.requiresIron ? ' that has iron' : ''} (makes ${resourceName(p.resource)})`;
   });
-  return `${def.nameEn}: build ${where}, on ${list(land)}.`;
+  const capital = PLACED_BUILDINGS[id]
+    ? ` In the capital, place it on or within two cells of a ${PLACED_BUILDINGS[id].deposit} deposit; closer to the deposit and the stockpile, inside the walls, makes more.`
+    : '';
+  return `${def.nameEn}: build ${where}, on ${list(land)}.${capital}`;
 }
 
 /** Why an army outside your land costs more, for the march preview and the unit price lines. */

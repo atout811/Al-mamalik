@@ -12,3 +12,4 @@ export * from './points.ts';
 export * from './regionField.ts';
 export * from './politics.ts';
 export * from './lateGame.ts';
+export * from './capitalSite.ts';
