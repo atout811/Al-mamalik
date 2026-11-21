@@ -1,0 +1,67 @@
+# bot5 diary (newcomer)
+
+- Day 1 09:00 start. Read help only. Status: capital 'سهل الريح', castle L1, 3 regions (capital, غابة الخزامى, مرج الذئاب). Rank #1/5 140pts (?). Build queue empty.
+- Day1 ~09:00-12:30 (clock): build farm/woodcutter/quarry with NO plot -> "wrong_location". Adding a plot id also "wrong_location" for capital. Quarry in plains -> "no_production_here" (never said what terrain). Plains=farm works in plains region, woodcutter in forest region. Need to learn terrain-by-building myself; no hint anywhere in help. `build --help` gives "building_unavailable" (confusing).
+- Queued houses, storehouse, barracks, castle L2 upgrade in capital without plot arg -> worked. Capital plot ids unknown: never shown in status.
+- Journal day1: "no fights", ranking by region count, all 3 each. Bot5 first place-tie.
+- Day1 13:32 trained 5 spearman (cost ate most wood: wood 50/1500). Waited 4h, all built. Stone is 15/h: no quarry (needs mountain region). Scout on neutral region: "No scouting information." - unclear whether scouting is even possible without a unit/spy; no hint.
+- `march <army> <region>` without mode -> "bad_request (mode)". `march --help` gives bad_request too. Help says mode optional-ish in usage "[assault|siege]" but it's required. Doc mismatch.
+- Sent 5 spearmen assault to تل الضباب (neutral, def 15-30). Arrives 23:38 (4.6h). Hoping to get a mountain for quarry.
+- Day2 00:39: LOST 5 spearmen vs bandits at تل الضباب (def 24). Report: "attack 5→0, defense 24→24" - no explanation of what attack/defense mean, no way to know bandit strength beforehand (scout = "No scouting information"). Felt like I wasted the army. Lesson-by-loss: no warning this could fail.
+- Trained 4 swordsmen: cost iron + gold (iron 253->139). Cost not shown anywhere before ordering.
+- Food stuck at 1000/1000 cap - wasting production, no hint.
+- build mine in plains -> no_production_here. archery_range built in capital without plot.
+- Day2 08:37 truce on (01:00-09:00 Cairo). Gold income dropped 20/h -> 14/h over a few hours (no explanation; probably upkeep, I don't know why).
+- Trained 4 archers (cheap on wood/gold). Built granary, upgraded storehouse L2 and farm L2 with no plot id -> worked fine. Food still capped at 1000.
+- build farm deae73e8 (forest) -> no_production_here. Terrain rule is only discoverable by trial and error.
+- Map shows "~" after some region IDs (adjacent but unknown meaning). Not explained.
+- Wood 1300+ piling up with nothing useful to spend on; I'm not sure how to expand.
+- Day2 20:19: LOST AGAIN, 8 units vs bandits at تل الضباب: "attack 8→0, defense 24→24" - bandits took ZERO damage. I dropped to #2/5 (someone passed me).
+- After the loss `scout` finally showed: 7 archer + 17 spearman (24 units). The map label "def 15-30" does not match this; I had no way to know 24 men were there. Scout only works AFTER you fought. That's the biggest "guess" so far.
+- `share` works (gave a local link). Good.
+- Training 6 swordsman + 6 spearman: spearman says "waiting" (queue) with iron 57 - no message why it's waiting.
+- Stone 457 and wood 1421 piling up, iron now the bottleneck (5/h). No iron mine reachable.
+- Day3 02:13: journal says bandits repelled bots 1,2,4 and me -> "خيبة اليوم" badge for me (1 defeat). Feels bad but fair.
+- `fortify wall_wood 0 0` accepted with no explanation of the grid/coords; queued a fort order that finished before I could `cancel-fort` ("not_found"). Didn't know what the coordinate system is.
+- `build houses` -> "castle_level_too_low" (no hint which level). Upgraded castle L3 (stone 457->7; now stone is the bottleneck).
+- Day3 10:13: fort result shows on status as "Capital defenses: wall_wood@0,0(300hp)" - so coords are grid col,row; still no hint what grid size is.
+- Journal: bot2 took وادي الشفق from bandits, I'm stuck at 3 regions while bot2 is at 4. I feel behind; no way to see bandit strength before attacking.
+- Trained 10 archers (cost: wood/gold mostly, cheap feeling). Scout on river region: no info.
+- Day3 15:54-23:51: sent 22 units to تل الضباب; WON as attacker (captured region, 22->10 left). Then bot1 attacked it while my 10 were defending and captured it back with its army; my defenders all died. Felt great for ~1 game hour, then gone. Ranking went #2 -> #4 (145pts).
+- Did not know I had to garrison/defend a newly captured region; no warning that the region was attackable; no UI to station defenders there. Only got "خسارة إقليم" after the fact.
+- Gold income swings 20 -> 9 -> 20/h with no visible cause; wood capped 2000 with nothing to do.
+- Day4 00:30: alert says "نصر! احتلّ جيشك تل الضباب (خسرت 12؛ الباقي 2 سياف، 8 رامي)" - ok result message, but then bot1 took it. Capital now next to bot1's region (737e93f1 adj to capital). Capital defended by wall at 0,0 and gate at 1,0 only.
+- Queued 10 archers, 8 spearman, barracks L2, gate 1,0 (fort order said "finishes 6m"). Fort grid still unexplained; "gate" accepted with col,row no hint of valid positions.
+- Day4 08:36 (truce): Journal is nice: says who took which region, and "بطل اليوم" / "خيبة اليوم" badges. Felt like a real social thing.
+- Scout on تل الضباب now shows last seen 7 archer 17 spearman (from the earlier fight). Bot1 holds it now; unknown current garrison. Didn't attack.
+- Training 12 archers + 6 swordsmen to build a bigger force before attacking again.
+- Day4 14:30: now #5/5 (145pts, 3 regions). Gold income displayed fell 20 -> 15 -> 3/h and food 64 -> 46/h after training 36 units. No explanation of upkeep anywhere. Feels like a trap: army eats economy and nobody tells you. Iron 41 (training swordsmen drained it).
+- Day5 01:24: BIG WIN. Sent 36 units to تل الضباب (bot1 holds it); "won as attacker, lost 0". Back to #2/5, 170pts. Stone income now 65.7/h (mountain region gives stone). Felt good.
+- `build quarry 737e93f1` -> castle_level_too_low (castle is L3; no hint what level). `build mine` -> no_production_here.
+- `field 737e93f1 '{"stance":"defend"}'` -> "bad_request (stance, placements)" : need placements key too; help doesn't show JSON shape.
+- Queued castle L4 upgrade trying to unlock quarry.
+- Day5 03:16: castle L4 upgrade -> "not_enough_resources" though stone 754 gold 637 iron 126 shown; doesn't say which resource is short. Frustrating.
+- field: guessed stance values. "defend" -> bad_request (stance); "hold" + placements {} -> "Field orders saved". Guessing game; help gives no stance list.
+- Day5 10:07: after capture, status shows a QUARRY L3 already at تل الضباب (came with the region). Stone 1200 now at 65/h. Good.
+- Gold income still 3/h; military 36 is probably the cause. Gold ~660 sitting unused.
+- Decided not to march the army to the iron mountain (38c09acd) because bot1 is adjacent to تل الضباب and I would leave it empty. Kept army there. Trained 10 spearmen.
+- Journal: everyone has 4 regions now; I'm at 4 too. Ok feeling.
+- Day5 16:21: castle L4 upgrade accepted now (earlier 'not_enough_resources' at 03:16 with plenty shown - unclear why it changed; maybe the earlier one was gold/iron short after the field/training). Upgraded farm L3, woodcutter L2.
+- quarry upgrade -> castle_level_too_low (quarry needs castle level; not shown).
+- Gold still 3/h, food falling 46->36/h with 46 military. Stone 1600 accumulating, no use yet. I do not understand where gold comes from (nothing labelled 'gold' building).
+- Day5 23:13: WON defending تل الضباب vs bot1 (lost 8, 'attack 40->0'). Nice moment. Got "إنذار! جيش جاي" arrival warning 5h ahead - helpful.
+- Castle L4 cost a lot of gold (676 -> 307). No cost preview before upgrade.
+- Sent 10 spearmen as "assault" to my own region: accepted, arrival 12.7h (long). Didn't know if assault on own region is meaningful or whether march to own region should be 'move'. Confusing.
+- Rank #3/5, 175pts.
+- Day6 06:56: fortify tower 0,1 accepted (stone/wood walls). fortify wall_stone 1,1 -> "fort_on_building" (which building? not said; probably castle sits there).
+- Spending wood/stone at cap: upgraded storehouse L3, houses L3, granary (tests).
+- Day6 22:04: WON vs bandits at جبل الذئاب (iron mountain), lost 30 of 38 (attack 38->8). Now #1/5, 220pts, 4 regions. Best moment so far: the rank jump.
+- Stone 2486/2500 and wood/food all capped - huge waste; I cannot spend it fast enough. No notice of caps or what to do with capped stock.
+- build mine/quarry/barracks at جبل الذئاب: testing.
+- Day6-7: iron mine and quarry built at جبل الذئاب (no wait-for-plot issues, mine L1 1 min). barracks there = wrong_location. Stone/wood at cap 2500 - fortify wall_stone 2,0 and 0,2 accepted; "fort_on_building" for 1,1 and moat 1,2 with no hint.
+- Day7 05:09: rank #1/5, 220pts, 4 regions, iron income 20/h. Trained 10 swordsman + 6 archers. Feeling much better: economy has a loop now.
+- Notification: "جيشك وصل" arrival alerts are good. Still don't know units-json or plan-json. Never used them.
+- Day7 16:30: gold income back to 3/h after training 16 units. Same pattern as day 4: each new batch of troops kills the gold rate. Gold 328 and falling; I'd have to stop recruiting to keep up. Nobody explains this rule. Biggest economic confusion.
+- Stone/wood/food all capped; ~95/h stone wasted.
+- Day8 01:08 STOP. #1/5, 220pts, 5 regions (capital, تل الضباب, جبل الذئاب, غابة الخزامى, مرج الذئاب). Army 24 (archers/swords). Gold 355 at 3/h, iron 572, stone/wood/food capped.
+- Overall: first 30 game hours I guessed almost everything. Two early losses to bandits with zero info. Fun came from the big army and the defence win.

@@ -1,0 +1,36 @@
+# bot4 diary (schemer/diplomat)
+
+- D1 09:11 start: capital sahl almarjan (plains), forest hold, plains hold. Only castle L1 built. 0 military.
+- D1: build farm on capital -> "wrong_location" (no reason shown). Farm on plains hold worked. Quarry in capital -> wrong_location again (no hint that quarry needs mountain). Error text is just a code.
+- D1 journal: "يوم هادي، مفيش معارك إمبارح" + empty ranking by region count. Feels like a stub, nothing to gossip about.
+- Diplomacy: "Treaty and trade routes are unavailable" -> no pact, no alliance, no trade, no spy. Politics limited to attacks/journal. Big gap for a schemer.
+- D1 ~12:42 trained 15 spearmen (cost ~400 food, ~250 wood, no hint). Marched 15 spearmen at mountain bandits b251e580 (map said def 15-30). LOST all 15 at 22:24; scout later: 17 spear + 7 archers = 24 defenders. Spearmen are bad attackers; no odds preview before marching. Map range is misleading.
+- D2 04:58 truce. Swordsman 12 -> "not_enough_resources" (iron 250). Wait: iron production is 5/h only; no mine owned. Swordsmen need iron, so I can't make attackers yet.
+- D2 journal (good): "قطاع الطرق صدّ مملكة bot2 ... مملكة bot4 ... مملكة bot1" — everyone bounced off bandits, a bit of flavour, but nothing between players. "خيبة اليوم: bot5 (1 هزيمة)" is the only drama. Also journal says bot4 4th while status says #1/5 — ranking mismatch.
+- D2 17:20: storehouse+granary built; wood at 1400/1500 cap, lots of unused resources. Politics: nothing to do. Feels like a solo game with bandits.
+- D2 17:20: 20 spear + 5 swords; marching to 8e886b3c (bandit plains, def 20-50).
+- D2 17:20 -> D3 08:04 (background wait ran ~10 real min, Monitor noise). 25 army (20 spear, 5 sword) marched to 8e886b3c: LOST all 25 at 11:02 D3 vs bandits (defence 37). Scout 23 Nov: 12 archers + 25 spearmen. Bandit garrisons grow (mountain 24 on D1 -> ~37+ on D3) and the map shows a stale "def 20-50" range with no growth. Two armies lost = 40 troops wasted.
+- D3 journal: "بطل اليوم: bot2 (ضرب قطاع الطرق واخد وادي الشفق)" and "خيبة اليوم: bot3" - the only player-vs-player news is bot2 taking a region from bandits. Good hook for gossip, but bot4's own losses are missing from the day summary (they happened after the 09:00 cut, fine), bigger issue: no "who is attacking whom" story.
+- D3 status ranking says #2/5 at 08:04, #3/5 at 17:51 while journal ranks by region count -> rank numbers conflict.
+- D3 capped resources: food/wood/stone/gold sit at cap (1500). Iron is the bottleneck (swordsman needs iron). No way to trade surplus gold/food: markets/trade unavailable. Feels like a dead end for a schemer with a full storehouse.
+- D3 17:51 army 25 (15 archer, 10 spear). Training swordsman 10 + archer 15 more.
+- D3 22:13: army 50 (30 archer/10 spear/10 sword) marched at mountain bandits b251e580 (24 on D1). WON D4 12:28, lost 10, captured جبل العقيق (mountain hold, now 4 regions). Good moment.
+- D4 journal: "⚔️ مملكة bot2 ضربت قطاع الطرق في واحة الصبار واخدت الإقليم." Good ring of news, but every line is "beat the bandits". Nobody fought anybody. The rank line says bot4 is 4th while status says #5/5 at 09:25 and #2/5 at 14:34 (165 pts) - rank/pts inconsistent again.
+- D4 food/gold go -30/h from army upkeep. Army of 40 costs gold and food. Upkeep is not shown in the status line, only as a negative rate, so it's easy to miss.
+- D4 garrison "reserve_to_breach" with no wall, capital defence 0. No capital threat visible; bot2 borders me now (capital 7c95c9df adj mountain).
+- Politics still nothing. This game is a PvE bandit clear with no social layer. I can't make a deal, can't see other kingdoms' armies (adj regions show "def ?").
+- D4 22:21: bot2 attacked my new mountain outpost b251e580 with an army; I held (lost 4). Arrival warning came ~6h before ("إنذار! جيش جاي"). Good tension, first real rival contact.
+- D5 journal (GOOD, quotable): "🛡️ مملكة bot4 صدّ مملكة bot2 في جبل العقيق." and "🏅 بطل اليوم: مملكة bot4 (2 انتصار)". The journal made me feel seen. Yet it still treats the bandit clearing as the main story.
+- Missing: no way to answer bot2 (no treaty, no message, no ceasefire). Schemer can only keep fighting. The "نقض العهد" / betrayal / alliances from GDD cannot happen at all.
+- field b251e580 '{"stance":"hold","placements":{}}' works ("Field orders saved") but with no feedback on what placements do.
+- fortify wall_stone 3 3 -> "fort_on_building" (no explanation); fort edits need valid JSON, unclear how to place on outposts.
+- D5 21:31: took neutral وادي العنبر (river) with 16 archers, lost 2. Now #1/5, 195 pts, 5 regions. Splitting armies by units-json works well ("march <army> <region> assault '{}' '{\"archer\":16}'") - good UX.
+- D5: gold 187/2000 and dropping -9.5/h from army upkeep; food and wood capped at 1500/2000. Gold is the real pinch - no clear way to convert surplus to gold (no market/trade). Upkeep is not labelled as upkeep in status.
+- D6 journal (GOOD): "👑 الترتيب: 1- bot4 (5)" - I'm top by regions for the first time; "🏅 بطل اليوم: bot5 (1 انتصار)", "🛡️ مملكة bot5 صدّ مملكة bot1 في تل الضباب." Gossip-worthy: "bot1 vs bot3 in جبل الرعد" but no names of who is friends/enemies.
+- D6 gold 67/2000 -9.5/h. Gold will hit zero in ~7 game hours with 49 troops. No gold income except 20/h from capital? Unclear what happens at zero - need to find out.
+- Journal says "عدد الأقاليم" as the ranking metric; score 195 pts does not match region count ranking. Confusing for the group chat.
+- D6 17:14 gold hit 0 at -9.5/h. Nothing visible happened (no warning, no desertion, army still 49). Unclear rule, silent.
+- D7 journal: "👑 الترتيب: 1- bot3 (5) 2- bot4 (5) 3- bot5 (5)" and "🏅 بطل اليوم: bot3" - I dropped to #2 with no reason shown. Journal shows only region counts, so my 195-pt score and the journal rank disagree again. The story for bot4 on D7: "مفيش معارك ليك إمبارح" - boring for me; kingmaker role never offered.
+- D7 end: 5 regions, 49 troops, gold 0, food/wood/stone capped. Still no diplomacy action possible in 7 days. Day 8 next.
+- D8 05:12 reached day 8 (truce). Stopped. Final: 5 regions, #3/5, 195 pts, 49 troops, gold 0.
+- Top gaps: no diplomacy (treaty/trade unavailable), no journal gossip about players beyond "صدّ / ضرب", gold upkeep silent, combat odds hidden (map ranges stale), error codes (wrong_location, no_production_here, fort_on_building) unexplained.
