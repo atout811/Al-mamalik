@@ -20,6 +20,9 @@ import type { MapMoment } from '../ui/moments.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
+import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
+import { isSiegeLog } from '../replay/state.ts';
+import { readSeenReports, reportPins, statusPins, writeSeenReports } from '../map/regionStatus.ts';
 import { Guidance, objective } from './Guidance.tsx';
 import { MovesCard } from './MovesCard.tsx';
 import { readCollected, readyByRegion, readyItems, writeCollected } from '../ui/ready.ts';
@@ -72,6 +75,11 @@ export function WorldMapScreen({
   const [collected, setCollected] = useState<ReadonlySet<string>>(() =>
     kingdom ? readCollected(kingdom.id) : new Set(),
   );
+  const [seenReports, setSeenReports] = useState<ReadonlySet<string>>(() =>
+    kingdom ? readSeenReports(kingdom.id) : new Set(),
+  );
+  const [replayId, setReplayId] = useState<string | null>(null);
+  const [pendingFrom, setPendingFrom] = useState<ReadonlySet<string>>(new Set());
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
   clock.current = state.readNow;
@@ -81,6 +89,31 @@ export function WorldMapScreen({
     [kingdom, collected],
   );
   const pins = useMemo(() => readyByRegion(ready), [ready]);
+  const kingdomId = kingdom?.id;
+  useEffect(() => {
+    if (!kingdomId) return;
+    let active = true;
+    const load = () =>
+      api
+        .politics(kingdomId)
+        .then((v) => {
+          if (!active) return;
+          setPendingFrom(
+            new Set(
+              v.treaties
+                .filter((t) => t.status === 'pending' && t.recipientId === kingdomId)
+                .map((t) => t.proposerId),
+            ),
+          );
+        })
+        .catch(() => undefined);
+    void load();
+    const timer = setInterval(() => void load(), 120_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [kingdomId]);
   const collect = useCallback(
     (regionId: string) => {
       const items = ready.filter((i) => i.regionId === regionId);
@@ -140,6 +173,17 @@ export function WorldMapScreen({
         }));
     return prepareAtlas({ ...feed, marches });
   }, [map, live]);
+  const status = useMemo(
+    () => (kingdom && map ? statusPins({ kingdom, map, pendingFrom }) : new Map()),
+    [kingdom, map, pendingFrom],
+  );
+  const reports = useMemo(
+    () =>
+      kingdom && map
+        ? reportPins(kingdom.battles, map.regions, seenReports, clock.current(), (b) => isSiegeLog(b.log))
+        : [],
+    [kingdom, map, seenReports],
+  );
   const lastCommand = useRef(command?.n ?? 0);
   useEffect(() => {
     if (!command || command.n === lastCommand.current) return;
@@ -200,6 +244,18 @@ export function WorldMapScreen({
       collect(id);
       return;
     }
+    // A fight banner over the region: the tap opens the replay (or just clears the banner when there is none).
+    const report = reports.find((r) => r.regionId === id);
+    if (report && kingdom) {
+      const next = new Set([...seenReports, report.battleId]);
+      setSeenReports(next);
+      writeSeenReports(kingdom.id, next);
+      if (report.replay) {
+        setSelectedId(null);
+        setReplayId(report.battleId);
+        return;
+      }
+    }
     const tapped = atlas.regions.find((r) => r.id === id);
     // Touching your own castle walks you into the capital.
     if (tapped?.detail?.isCapital && tapped.detail.ownerKingdomId === atlas.myKingdomId) {
@@ -208,6 +264,7 @@ export function WorldMapScreen({
       return;
     }
     setSelectedId(id);
+    if (id) handle.current?.lift(id);
     const region = atlas.regions.find((r) => r.id === id);
     if (region?.fog.kind === 'visible' && region.detail && !region.detail.isCapital && visualDemo)
       setFieldId(id);
@@ -223,6 +280,7 @@ export function WorldMapScreen({
     }
   };
   const incoming = live.incoming.length;
+  const soonest = [...live.incoming].sort((x, y) => x.arrivesAt - y.arrivesAt)[0];
 
   return (
     <div className="world-map-wrap world-atlas" style={atlasChrome}>
@@ -237,6 +295,8 @@ export function WorldMapScreen({
         onDrawn={onDrawn}
         moment={moment}
         pins={pins}
+        status={status}
+        reports={reports}
       />
       <PanelCanvas
         mode="float"
@@ -259,7 +319,7 @@ export function WorldMapScreen({
         }}
       />
 
-      {(drag || incoming > 0) && (
+      {drag && (
         <PanelCanvas
           mode="float"
           className="map-note-host panel-float-note"
@@ -268,28 +328,60 @@ export function WorldMapScreen({
             blocks: [
               {
                 k: 'card',
-                children: drag
-                  ? drag.preview
-                    ? [
-                        {
-                          k: 'heading',
-                          text: `${formatDuration(drag.preview.travelMs)} · ${drag.preview.stops.length} محطة`,
-                        },
-                        {
-                          k: 'text',
-                          size: 14,
-                          text: drag.preview.stops.map((s) => `${s.name} (${s.label})`).join(' ← '),
-                        },
-                        { k: 'text', size: 14, tone: 'muted', text: 'سيب إيدك على الإقليم عشان تأكد' },
-                      ]
-                    : [{ k: 'heading', text: 'اسحب الجيش على إقليم' }]
-                  : [{ k: 'text', tone: 'bad', text: `⚠ ${incoming} جيش عدو جاي على أراضيك` }],
+                children: drag.preview
+                  ? [
+                      {
+                        k: 'heading',
+                        text: `${formatDuration(drag.preview.travelMs)} · ${drag.preview.stops.length} محطة`,
+                      },
+                      {
+                        k: 'text',
+                        size: 14,
+                        text: drag.preview.stops.map((s) => `${s.name} (${s.label})`).join(' ← '),
+                      },
+                      { k: 'text', size: 14, tone: 'muted', text: 'سيب إيدك على الإقليم عشان تأكد' },
+                    ]
+                  : [{ k: 'heading', text: 'اسحب الجيش على إقليم' }],
+              },
+            ],
+          }}
+        />
+      )}
+      {!drag && soonest && (
+        // The incoming-attack strip stays on the map until the army lands (design review C2). Tap: fly to the target.
+        <PanelCanvas
+          mode="float"
+          className="map-note-host"
+          label="جيش عدو جاي"
+          model={{
+            blocks: [
+              {
+                k: 'row',
+                title: `⚠ ${incoming} جيش عدو جاي`,
+                subtitle: `${map.regions.find((r) => r.id === soonest.targetRegionId)?.name ?? 'أراضيك'} · بعد ${formatDuration(Math.max(0, soonest.arrivesAt - state.now))}`,
+                value: '›',
+                h: 66,
+                onTap: () => go(soonest.targetRegionId),
               },
             ],
           }}
         />
       )}
 
+      {replayId &&
+        (() => {
+          const battle = kingdom?.battles.find((b) => b.id === replayId);
+          return battle && isSiegeLog(battle.log) ? (
+            <ReplayPlayer
+              key={battle.id}
+              log={battle.log}
+              neutralDefender={battle.role === 'attacker' && battle.opponentName === null}
+              role={battle.role}
+              title={battle.regionName}
+              onClose={() => setReplayId(null)}
+            />
+          ) : null;
+        })()}
       {march && (
         <MarchSheet
           key={`${march.from}-${march.to}`}

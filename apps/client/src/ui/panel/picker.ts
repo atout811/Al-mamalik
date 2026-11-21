@@ -18,6 +18,6 @@ export function pickerBlocks(
     onTap: () => onPick(o.id),
   }));
   if (out.length === 0) out.push({ k: 'text', text: empty, tone: 'muted', center: true });
-  out.push({ k: 'button', label: 'رجوع', color: 'red', onTap: onBack });
+  out.push({ k: 'button', label: 'رجوع', color: 'grey', onTap: onBack });
   return out;
 }

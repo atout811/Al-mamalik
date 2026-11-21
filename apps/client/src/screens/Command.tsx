@@ -10,6 +10,7 @@ import {
   UPKEEP_WARNING_HOURS,
   type BuildingId,
 } from '@mamalik/shared';
+import { useState } from 'react';
 import { api } from '../api.ts';
 import { formatDuration, formatGameTime, formatPerHour } from '../format.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
@@ -24,6 +25,7 @@ const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 
 export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: string }) {
   const { kingdom, error, busy, now, run } = state;
   const army = useArmyBlocks(state, kingdomId);
+  const [tab, setTab] = useState<'armies' | 'builders' | 'reports'>('armies');
   if (error && !kingdom)
     return (
       <PanelCanvas model={{ blocks: [{ k: 'card', children: [{ k: 'text', text: error, tone: 'bad' }] }] }} />
@@ -35,7 +37,7 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
   for (const id of RESOURCE_IDS) have[id] = currentAmount(kingdom.resources[id], now);
   const day = Math.max(1, Math.floor((now - kingdom.season.startsAt) / 86_400_000) + 1);
 
-  const blocks: Block[] = [
+  const head: Block[] = [
     { k: 'title', text: kingdom.name, color: 'blue' },
     {
       k: 'text',
@@ -43,6 +45,8 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
       tone: 'cream',
       text: `${kingdom.season.name}${notStarted ? '' : ` · اليوم ${day}`}`,
     },
+  ];
+  const blocks: Block[] = [
     {
       k: 'card',
       title: 'صافي الموارد في الساعة',
@@ -68,7 +72,7 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
       ],
     });
 
-  blocks.push({
+  const defence: Block = {
     k: 'card',
     title: 'أوامر الدفاع وقت الغياب',
     children: [
@@ -86,7 +90,7 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
         ? [{ k: 'text', text: `العاصمة محمية لحد ${formatGameTime(kingdom.protectedUntil)}.` } as Block]
         : []),
     ],
-  });
+  };
 
   const builders: Block[] = [];
   if (kingdom.queue.length === 0)
@@ -115,7 +119,7 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
       {
         k: 'button',
         label: 'إلغاء',
-        color: 'red',
+        color: 'grey',
         w: 120,
         disabled: busy,
         onTap: () => void run(() => api.cancelBuild(kingdomId, q.id)),
@@ -166,11 +170,35 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
         ];
       }),
     });
-  blocks.push({ k: 'card', title: 'البنّايين', children: builders }, ...army.blocks);
+  blocks.push({ k: 'card', title: 'البنّايين', children: builders });
+  const tabs: Block = {
+    k: 'chips',
+    items: [
+      {
+        label: `الجيوش${kingdom.armies.length ? ` (${kingdom.armies.length})` : ''}`,
+        on: tab === 'armies',
+        onTap: () => setTab('armies'),
+      },
+      { label: 'البنّايين والإنتاج', on: tab === 'builders', onTap: () => setTab('builders') },
+      {
+        label: `التقارير${kingdom.battles.length ? ` (${kingdom.battles.length})` : ''}`,
+        on: tab === 'reports',
+        onTap: () => setTab('reports'),
+      },
+    ],
+  };
+  const body =
+    tab === 'armies'
+      ? [...army.armies, defence]
+      : tab === 'builders'
+        ? blocks
+        : army.reports.length > 0
+          ? army.reports
+          : [{ k: 'text', center: true, tone: 'muted', text: 'مفيش معارك لسه.' } as Block];
 
   return (
     <>
-      <PanelCanvas model={{ blocks }} label="مركز القيادة" />
+      <PanelCanvas model={{ blocks: [...head, ...army.alert, tabs, ...body] }} label="مركز القيادة" />
       {army.overlay}
     </>
   );

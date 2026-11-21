@@ -54,6 +54,8 @@ import {
 } from './mapTheme.ts';
 import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
 import { isRareRegion, type ResourceId } from '@mamalik/shared';
+import { RegionPins } from './RegionPins.ts';
+import { labelShown, nearMine, type LabelKind, type PinKind, type ReportPin } from './regionStatus.ts';
 
 const GREEN = 0x4f8a3c;
 const WATER_BG = 0x4a9aa0;
@@ -106,6 +108,8 @@ interface Label {
   owner: Phaser.GameObjects.Text | null;
   x: number;
   y: number;
+  kind: LabelKind;
+  near: boolean;
   priority: number;
   left: number;
   right: number;
@@ -162,6 +166,9 @@ class MapScene extends AtlasScene {
   private readonly launchTimes = new Map<string, number>();
   private pins: { regionId: string; count: number }[] = [];
   private pinObjects: Phaser.GameObjects.Container[] = [];
+  private regionPins: RegionPins | null = null;
+  private statusPins = new Map<string, PinKind[]>();
+  private reportPins: ReportPin[] = [];
   private spotObjects: Phaser.GameObjects.Graphics[] = [];
   /** Called once, on the first frame after the ground is baked and the camera is on the capital. */
   onDrawn: (() => void) | null = null;
@@ -205,6 +212,7 @@ class MapScene extends AtlasScene {
       .setVisible(false);
     this.draw();
     this.drawPins();
+    this.drawStatus();
   }
 
   refresh(atlas: AtlasMap) {
@@ -217,6 +225,7 @@ class MapScene extends AtlasScene {
     if (this.ready) {
       this.draw();
       this.drawPins();
+      this.drawStatus();
     }
   }
 
@@ -232,8 +241,33 @@ class MapScene extends AtlasScene {
     if (this.ready && centre) this.focus(centre[0], centre[1] + 18, this.closeZoom());
   }
 
+  /** Slide the map (zoom kept) so the region sits in the top part, clear of the bottom sheet that opens for it. */
+  lift(id: string) {
+    const centre = this.geo.centres[this.regionIndex(id)];
+    if (!this.ready || !centre) return;
+    const zoom = this.zoom;
+    this.focus(centre[0], centre[1] + (this.view.height * 0.24) / zoom, zoom);
+  }
+
   setMoment(moment: MapMoment | null) {
     this.moment = moment;
+  }
+
+  /** Status badges and report banners (design review D2, C6); drawn by their own layer. */
+  setStatus(status: Map<string, PinKind[]>, reports: ReportPin[]) {
+    this.statusPins = status;
+    this.reportPins = reports;
+    if (this.ready) this.drawStatus();
+  }
+
+  private drawStatus() {
+    this.regionPins ??= new RegionPins(
+      this,
+      (id) => this.geo.centres[this.regionIndex(id)],
+      () => this.reduced,
+    );
+    this.regionPins.set(this.statusPins, this.reportPins);
+    this.regionPins.setZoom(this.zoom);
   }
 
   /** Crates over regions with finished work to collect (design review B3). */
@@ -583,6 +617,11 @@ class MapScene extends AtlasScene {
     // --- what stands in each region
     const index = new Map<string, number>();
     this.atlas.regions.forEach((r, i) => index.set(r.id, i));
+    const near = nearMine(
+      this.atlas.regions.map((r) => ({ id: r.id, ownerKingdomId: r.detail?.ownerKingdomId ?? null })),
+      this.atlas.edges,
+      this.atlas.myKingdomId,
+    );
     this.atlas.regions.forEach((r, i) => {
       const centre = this.geo.centres[i];
       const cell = this.geo.cells[i];
@@ -682,9 +721,17 @@ class MapScene extends AtlasScene {
       }
       const important = d.isCapital || isCitadel;
       const labelY = y + (important ? 34 : 38);
-      const label = textOnMap(this, x, labelY, d.name, 18)
+      const kind: LabelKind = !d.ownerKingdomId
+        ? 'neutral'
+        : d.ownerKingdomId === this.atlas.myKingdomId
+          ? 'mine'
+          : 'enemy';
+      // A plate behind every name (design review D1): gold on dark for mine, cream on dark for the rest.
+      const label = textOnMap(this, x, labelY, d.name, 18, kind === 'mine' ? p.sun : p.cream)
         .setDepth(TOP + 5)
-        .setAlpha(old ? 0.8 : 1);
+        .setAlpha(old ? 0.8 : 1)
+        .setBackgroundColor(kind === 'neutral' ? 'rgba(43,33,24,0.62)' : 'rgba(43,33,24,0.88)')
+        .setPadding(8, 2);
       const ownerText =
         d.ownerName && !d.isCapital
           ? textOnMap(this, x, labelY + 15, d.ownerName, 18, FACTION_HEX[faction])
@@ -699,6 +746,8 @@ class MapScene extends AtlasScene {
         owner: ownerText,
         x,
         y: labelY,
+        kind,
+        near: near.has(r.id),
         priority: isCitadel ? 4 : d.isCapital ? 3 : d.ownerKingdomId ? 2 : 1,
         left: 0,
         right: 0,
@@ -776,32 +825,40 @@ class MapScene extends AtlasScene {
       text.setVisible(tier === 'kingdom').setScale(KINGDOM_FILL.labelSize / (18 * this.zoom));
     for (const t of this.garrisonText) t.setVisible(tier !== 'kingdom');
     for (const { text, size } of this.liveText) text.setScale(size / (18 * this.zoom));
+    this.regionPins?.setZoom(this.zoom);
     for (const label of this.labels) {
       const selected = label.id === this.selected;
-      const size = label.priority >= 3 || selected ? LABEL.sizes.important : LABEL.sizes.normal;
+      const size =
+        label.kind === 'mine'
+          ? LABEL.sizes.mine
+          : selected || label.priority >= 3
+            ? LABEL.sizes.important
+            : LABEL.sizes.normal;
       label.text.setScale(size / (18 * this.zoom));
-      const w = label.text.displayWidth / 2 + 7 / this.zoom;
+      const w = label.text.displayWidth / 2;
       const h = label.text.displayHeight / 2;
       label.left = label.x - w;
       label.right = label.x + w;
       label.top = label.y - h;
       label.bottom = label.y + h;
-      label.text.setVisible(selected);
-      label.owner?.setScale(LABEL.sizes.owner / (18 * this.zoom)).setVisible(selected || tier === 'detail');
+      label.text.setVisible(labelShown({ kind: label.kind, selected, tier, near: label.near }));
+      if (label.owner) {
+        label.owner.setScale(LABEL.sizes.owner / (18 * this.zoom)).setVisible(selected || tier === 'detail');
+        label.owner.y = label.y + h + label.owner.displayHeight / 2 + 2 / this.zoom;
+      }
     }
     for (let i = 0; i < this.labels.length; i++) {
       const a = this.labels[i];
-      if (!a || a.id === this.selected || tier === 'kingdom') continue;
-      let overlaps = false;
+      if (!a || !a.text.visible || a.id === this.selected || a.kind === 'mine' || tier === 'kingdom')
+        continue;
       for (let j = 0; j < this.labels.length; j++) {
         const b = this.labels[j];
         if (!b || !b.text.visible || a === b) continue;
         if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
-          overlaps = true;
+          a.text.setVisible(false);
           break;
         }
       }
-      a.text.setVisible(!overlaps);
     }
   }
 
@@ -1115,6 +1172,7 @@ class MapScene extends AtlasScene {
 export interface WorldMapHandle {
   zoomBy: (factor: number) => void;
   flyTo: (regionId: string) => void;
+  lift: (regionId: string) => void;
   flyOut: (regionId: string, lines: string[]) => void;
   spotlight: (regionId: string) => void;
 }
@@ -1130,8 +1188,12 @@ export function WorldMap({
   onDrawn,
   moment,
   pins,
+  status,
+  reports,
 }: {
   pins: { regionId: string; count: number }[];
+  status: Map<string, PinKind[]>;
+  reports: ReportPin[];
   onDrawn?: () => void;
   moment: MapMoment | null;
   ops: MapOps;
@@ -1157,6 +1219,7 @@ export function WorldMap({
         if (scene.current?.ready) scene.current.zoomBy(f);
       },
       flyTo: (id) => scene.current?.flyTo(id),
+      lift: (id) => scene.current?.lift(id),
       flyOut: (id, lines) => scene.current?.flyOut(id, lines),
       spotlight: (id) => scene.current?.spotlight(id),
     };
@@ -1177,6 +1240,9 @@ export function WorldMap({
   useEffect(() => {
     scene.current?.setPins(pins);
   }, [pins]);
+  useEffect(() => {
+    scene.current?.setStatus(status, reports);
+  }, [status, reports]);
   return (
     <AtlasCanvas
       sceneRef={scene}
@@ -1195,6 +1261,7 @@ export function WorldMap({
         instance.setSelected(selectedId);
         instance.setMoment(moment);
         instance.setPins(pins);
+        instance.setStatus(status, reports);
         instance.onDrawn = () => drawn.current?.();
         return instance;
       }}

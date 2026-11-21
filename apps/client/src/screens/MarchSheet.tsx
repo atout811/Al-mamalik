@@ -375,7 +375,7 @@ export function MarchSheet({
         {
           k: 'button',
           label: 'معاينة الهجوم',
-          color: 'red',
+          color: 'grey',
           disabled: unitTotal(chosen) === 0,
           onTap: () => plan && setPreview(previewAttack(scout, chosen, plan, `preview:${target}`).log),
         },

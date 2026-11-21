@@ -65,7 +65,8 @@ export type ButtonOpts = {
   w?: number;
   h?: number;
   label: string;
-  color?: 'blue' | 'red';
+  /** red = the one primary action, blue = secondary, grey = tertiary (paper strip, dark text). */
+  color?: 'blue' | 'red' | 'grey';
   onTap?: () => void;
   disabled?: boolean;
 };
@@ -82,25 +83,29 @@ export class KitButton extends Phaser.GameObjects.Container {
     const w = o.w ?? 220;
     const h = o.h ?? 96;
     const col = o.color ?? 'blue';
-    this.up = new Patch(scene, col === 'blue' ? 'btnBlue' : 'btnRed', -w / 2, -h / 2, w, h);
+    const grey = col === 'grey';
+    this.up = new Patch(scene, grey ? 'paper2' : col === 'blue' ? 'btnBlue' : 'btnRed', -w / 2, -h / 2, w, h);
     const bw = this.up.outW;
     const bh = this.up.outH;
     // Pressed art sits 9 px lower and is 9 px shorter, so the bottom edge stays put.
-    this.down = new Patch(
-      scene,
-      col === 'blue' ? 'btnBluePressed' : 'btnRedPressed',
-      -bw / 2,
-      -bh / 2 + 9,
-      bw,
-      bh - 9,
-    );
+    this.down = grey
+      ? new Patch(scene, 'paper2', -bw / 2, -bh / 2 + 9, bw, bh - 9)
+      : new Patch(
+          scene,
+          col === 'blue' ? 'btnBluePressed' : 'btnRedPressed',
+          -bw / 2,
+          -bh / 2 + 9,
+          bw,
+          bh - 9,
+        );
     this.down.setVisible(false);
+    if (grey) this.down.setAlpha(0.8);
     this.text = kitText(scene, 0, -6, o.label, {
-      size: 26,
+      size: grey ? 24 : 26,
       bold: true,
-      color: COLORS.cream,
+      color: grey ? COLORS.ink : COLORS.cream,
       align: 'center',
-      stroke: '#1d2733',
+      stroke: grey ? '#f4ead2' : '#1d2733',
       width: bw - 40,
     });
     this.add([this.up, this.down, this.text]);

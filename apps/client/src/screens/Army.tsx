@@ -30,6 +30,27 @@ import { RebellionSheet } from './RebellionSheet.tsx';
 import { MarchSheet } from './MarchSheet.tsx';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
+const LAST_TRAIN = 'mamalik.lasttrain.';
+function readTraining(kingdomId: string): { unit: UnitId; count: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_TRAIN + kingdomId) ?? 'null') as {
+      unit?: unknown;
+      count?: unknown;
+    } | null;
+    return v && typeof v.unit === 'string' && isUnitId(v.unit) && typeof v.count === 'number' && v.count >= 1
+      ? { unit: v.unit, count: v.count }
+      : null;
+  } catch {
+    return null;
+  }
+}
+function rememberTraining(kingdomId: string, unit: UnitId, count: number): void {
+  try {
+    localStorage.setItem(LAST_TRAIN + kingdomId, JSON.stringify({ unit, count }));
+  } catch {
+    // The shortcut just does not appear without storage.
+  }
+}
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : id);
 const unitList = (units: Partial<Record<string, number>>): string => {
   const entries = Object.entries(units).filter(([, n]) => (n ?? 0) > 0);
@@ -45,7 +66,7 @@ const perHourText = formatBill;
 export function useArmyBlocks(
   state: KingdomState,
   kingdomId: string,
-): { blocks: Block[]; overlay: ReactNode } {
+): { alert: Block[]; armies: Block[]; reports: Block[]; overlay: ReactNode } {
   const { kingdom, now, busy, run } = state;
   const [map, setMap] = useState<MapView | null>(null);
   const [rebelling, setRebelling] = useState(false);
@@ -67,17 +88,20 @@ export function useArmyBlocks(
       .then((r) => setMap(r.map))
       .catch(() => setMap(null));
   }, [seasonId]);
-  if (!kingdom) return { blocks: [], overlay: null };
+  if (!kingdom) return { alert: [], armies: [], reports: [], overlay: null };
 
   const regionName = (id: string | null) =>
     kingdom.regions.find((r) => r.id === id)?.name ?? map?.regions.find((r) => r.id === id)?.name ?? '؟';
   const stationed = kingdom.armies.filter((a) => a.status === 'stationed');
   const marching = kingdom.armies.filter((a) => a.status === 'marching');
-  const blocks: Block[] = [];
+  /** The incoming-attack card first, then the rest, grouped for the command tabs (design review C2). */
+  const alert: Block[] = [];
+  const reportBlocks: Block[] = [];
+  const armyBlocks: Block[] = [];
 
   const capitalArmy = stationed.find((a) => a.regionId === kingdom.capitalRegionId);
   if (kingdom.vassalage)
-    blocks.push({
+    alert.push({
       k: 'card',
       title: `عاصمتك تحت حامية ${kingdom.vassalage.overlordName}`,
       children: [
@@ -96,13 +120,13 @@ export function useArmyBlocks(
       ],
     });
   if (kingdom.furyUntil && kingdom.furyUntil > now)
-    blocks.push({
+    alert.push({
       k: 'text',
       tone: 'good',
       text: `غضب الثوار: إنتاج وتدريب أسرع ${VASSALAGE.furyBonusPct}% لحد ${formatGameTime(kingdom.furyUntil)}.`,
     });
   if (kingdom.incoming.length > 0)
-    blocks.push({
+    alert.push({
       k: 'card',
       title: 'إنذار!',
       children: kingdom.incoming.map((i): Block => ({
@@ -156,17 +180,13 @@ export function useArmyBlocks(
         },
       );
       if (isSiegeLog(b.log))
-        reports.push({ k: 'button', label: 'شوف الإعادة', color: 'red', onTap: () => setReplaying(b) });
+        reports.push({ k: 'button', label: 'شوف الإعادة', onTap: () => setReplaying(b) });
       reports.push(...share(b.id, battleShareInfo(kingdom.name, b)), { k: 'gap', h: 4 });
     }
-    blocks.push({ k: 'card', title: 'تقارير المعارك', children: reports });
+    reportBlocks.push({ k: 'card', title: 'تقارير المعارك', children: reports });
   }
 
   // Training
-  const def = UNITS[unit];
-  const level =
-    kingdom.buildings.find((b) => b.regionId === kingdom.capitalRegionId && b.type === def.trainedAt)
-      ?.level ?? 0;
   const headroom = recruitHeadroom(kingdom.population, kingdom.militaryPopulation);
   const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   const rates = {} as Record<(typeof RESOURCE_IDS)[number], number>;
@@ -174,15 +194,33 @@ export function useArmyBlocks(
     have[id] = currentAmount(kingdom.resources[id], now);
     rates[id] = kingdom.resources[id].ratePerHour;
   }
-  const trainPreview = previewTraining({
-    costFactor: kingdom.bonuses?.trainCostFactor ?? 1,
-    unit,
-    count,
-    buildingLevel: level,
-    populationHeadroom: headroom,
-    stock: have,
-    ratesPerHour: rates,
-  });
+  const previewFor = (u: UnitId, n: number) =>
+    previewTraining({
+      costFactor: kingdom.bonuses?.trainCostFactor ?? 1,
+      unit: u,
+      count: n,
+      buildingLevel:
+        kingdom.buildings.find((b) => b.regionId === kingdom.capitalRegionId && b.type === UNITS[u].trainedAt)
+          ?.level ?? 0,
+      populationHeadroom: headroom,
+      stock: have,
+      ratesPerHour: rates,
+    });
+  const trainPreview = previewFor(unit, count);
+  /** One tap trains right away, but only when it is plainly fine: affordable and no income going negative. */
+  const quickOk = (u: UnitId, n: number) => {
+    const pv = previewFor(u, n);
+    return (
+      pv.plan.ok &&
+      shortfall(have as ResourceAmounts, pv.plan.cost).length === 0 &&
+      !pv.warnings.some((w) => w.newlyNegative)
+    );
+  };
+  const trainNow = (u: UnitId, n: number) =>
+    void run(() => api.train(kingdomId, u, n), false).then((ok) => {
+      if (ok) rememberTraining(kingdomId, u, n);
+    });
+  const last = readTraining(kingdomId);
   const plan = trainPreview.plan;
   const missing = plan.ok ? shortfall(have as ResourceAmounts, plan.cost) : [];
   const reason = !plan.ok
@@ -194,6 +232,25 @@ export function useArmyBlocks(
     {
       k: 'chips',
       items: TRAINABLE.map((u) => ({ label: UNITS[u].nameAr, on: u === unit, onTap: () => setUnit(u) })),
+    },
+    {
+      k: 'chips',
+      items: [
+        ...[5, 10].map((n) => ({
+          label: `درّب +${n}`,
+          disabled: busy || !quickOk(unit, n),
+          onTap: () => trainNow(unit, n),
+        })),
+        ...(last
+          ? [
+              {
+                label: `زي المرة اللي فاتت: ${last.count} ${unitName(last.unit)}`,
+                disabled: busy || !quickOk(last.unit, last.count),
+                onTap: () => trainNow(last.unit, last.count),
+              },
+            ]
+          : []),
+      ],
     },
     { k: 'stepper', label: 'العدد', value: count, min: 1, max: 500, onChange: setCount },
   ];
@@ -231,8 +288,8 @@ export function useArmyBlocks(
     k: 'button',
     label: trainPreview.warnings.some((w) => w.newlyNegative) ? 'درّب برضه' : 'درّب',
     disabled: busy || reason !== null,
-    ...(trainPreview.warnings.some((w) => w.newlyNegative) ? { color: 'red' as const } : {}),
-    onTap: () => void run(() => api.train(kingdomId, unit, count), false),
+    color: 'red' as const,
+    onTap: () => trainNow(unit, count),
   });
   for (const t of kingdom.training) {
     const running = t.status === 'in_progress' && t.completesAt !== null;
@@ -249,14 +306,14 @@ export function useArmyBlocks(
       {
         k: 'button',
         label: 'إلغاء',
-        color: 'red',
+        color: 'grey',
         w: 120,
         disabled: busy,
         onTap: () => void run(() => api.cancelTraining(kingdomId, t.id)),
       },
     );
   }
-  blocks.push({ k: 'card', title: 'التدريب', children: training });
+  armyBlocks.push({ k: 'card', title: 'التدريب', children: training });
 
   // Armies
   const armies: Block[] = [];
@@ -279,6 +336,7 @@ export function useArmyBlocks(
           { label: 'ابعت جيش', onTap: () => setMarchFrom(a.regionId) },
           {
             label: 'غيّر الاسم',
+            color: 'grey',
             onTap: () =>
               setRenaming(
                 renaming?.id === a.id
@@ -288,7 +346,7 @@ export function useArmyBlocks(
           },
           {
             label: open ? 'اقفل التسريح' : 'سرّح جنود',
-            color: 'red',
+            color: 'grey',
             onTap: () =>
               setDismissing(
                 open ? null : { regionId: a.regionId ?? '', unit: own[0]?.[0] ?? 'spearman', count: 1 },
@@ -376,7 +434,7 @@ export function useArmyBlocks(
         onTap: () => void run(() => api.recall(kingdomId, a.id)),
       });
   }
-  blocks.push({ k: 'card', title: 'الجيوش', children: armies });
+  armyBlocks.push({ k: 'card', title: 'الجيوش', children: armies });
 
   const overlay = (
     <>
@@ -411,5 +469,5 @@ export function useArmyBlocks(
       )}
     </>
   );
-  return { blocks, overlay };
+  return { alert, armies: armyBlocks, reports: reportBlocks, overlay };
 }

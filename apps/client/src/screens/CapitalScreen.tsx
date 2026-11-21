@@ -552,7 +552,7 @@ export function CapitalScreen({
           items: [
             { label: 'صمّم الدفاع', onTap: startEdit },
             { label: 'الحامية', color: 'red', onTap: () => setGarrisonOpen(true) },
-            { label: 'معركة تجريبية', color: 'red', onTap: () => fight(attack, false) },
+            { label: 'معركة تجريبية', color: 'grey', onTap: () => fight(attack, false) },
           ],
         },
       );

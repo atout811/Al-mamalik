@@ -334,12 +334,12 @@ Files: `screens/Command.tsx`, `screens/Army.tsx`, `screens/MarchSheet.tsx`, `scr
 | #     | Fix                                                                                                                                                        | Impact | Effort |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
 | C1 ✅ | **Name armies** (player rename plus default from the region: "جيش سهل الرمان") and show troop icons instead of `id.slice(0,8)`.                            | H      | S      |
-| C2    | **Split Command** into tabs or three seals: Armies, Builders/queue, Reports. Put the incoming-attack card first and also as a persistent strip on the map. | H      | M      |
-| C3    | **One-tap train on armies/plots:** a "+5" / "+10" quick button beside the stepper; "same as last time" repeat.                                             | M      | S      |
-| C4    | **Attack in 2 taps:** tap enemy region, then one big "هاجم بكل جيشي" with a preview strip and a small "غيّر الخطة" link to the full sheet.                  | H      | M      |
-| C5    | **Primary/secondary colour rule:** one gold/red primary per sheet; blue secondary; grey tertiary. Practice battle is tertiary.                             | M      | S      |
-| C6    | **Reports as map pins:** after a fight, put a banner on the region and a report row in the Return card; one tap opens the replay.                          | M      | M      |
-| C7    | **Region card as a bottom sheet** that shows 2 big actions and "more…" (build, defend, politics), and does not cover the middle of the map.                | M      | M      |
+| C2 ✅ | **Split Command** into tabs or three seals: Armies, Builders/queue, Reports. Put the incoming-attack card first and also as a persistent strip on the map. | H      | M      |
+| C3 ✅ | **One-tap train on armies/plots:** a "+5" / "+10" quick button beside the stepper; "same as last time" repeat.                                             | M      | S      |
+| C4 ✅ | **Attack in 2 taps:** tap enemy region, then one big "هاجم بكل جيشي" with a preview strip and a small "غيّر الخطة" link to the full sheet.                  | H      | M      |
+| C5 ✅ | **Primary/secondary colour rule:** one gold/red primary per sheet; blue secondary; grey tertiary. Practice battle is tertiary.                             | M      | S      |
+| C6 ✅ | **Reports as map pins:** after a fight, put a banner on the region and a report row in the Return card; one tap opens the replay.                          | M      | M      |
+| C7 ✅ | **Region card as a bottom sheet** that shows 2 big actions and "more…" (build, defend, politics), and does not cover the middle of the map.                | M      | M      |
 
 ### Batch D: Readability, onboarding and polish
 
@@ -348,8 +348,8 @@ Files: `map/WorldMap.tsx`, `map/mapStyle.ts`, `ui/kit/theme.ts`, `ui/kit/text.ts
 
 | #     | Fix                                                                                                                                                                                                                    | Impact | Effort |
 | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
-| D1    | **Label hierarchy on the map:** your regions bold with a colour plate, enemy labels only when selected or near, neutral labels at region zoom only. Min text 13 px, plate behind the name.                             | H      | M      |
-| D2    | **Status pins on regions:** idle army, under attack (red pulse), ready to collect, pending treaty.                                                                                                                     | H      | M      |
+| D1 ✅ | **Label hierarchy on the map:** your regions bold with a colour plate, enemy labels only when selected or near, neutral labels at region zoom only. Min text 13 px, plate behind the name.                             | H      | M      |
+| D2 ✅ | **Status pins on regions:** idle army, under attack (red pulse), ready to collect, pending treaty.                                                                                                                     | H      | M      |
 | D3    | **First-minute spotlight:** a pointing hand/glow at the plot, button or region the active quest needs; a celebration on each quest; skip and "how to play" replay.                                                     | H      | M      |
 | D4    | **Skip the three pre-map screens when possible:** after magic-link login, go straight to the map; do profile and season choice inside the map as dialogs.                                                              | M      | M      |
 | D5    | **Replay:** story banners at log beats (gate falls, wall breached, hero down), a "who is winning" bar bigger than 11 px, rename "الحرارة" to a plain word or hide behind a "more" seal; shrink the bottom bar.         | M      | M      |
@@ -357,7 +357,7 @@ Files: `map/WorldMap.tsx`, `map/mapStyle.ts`, `ui/kit/theme.ts`, `ui/kit/text.ts
 | D7    | **[CAPITAL] Dock the building info** at the bottom instead of floating over the plot; label deposit names at 12+ px with plates; move practice battle into a "more" drawer; collapse the top card to a one-line strip. | H      | M      |
 | D8    | **[CAPITAL] Keep the capital scene cached** between visits (no rebuild, no loading screen).                                                                                                                            | M      | M      |
 
-> **2026-11-21:** ✅ items are done, see `docs/ui-batch1-demo.md`. A1 is a bottom tab bar; B3 is crates on map
+> **2026-11-21:** ✅ items are done, see `docs/ui-batch1-demo.md` and `docs/ui-batch2-demo.md` (C2-C7, D1, D2). A1 is a bottom tab bar; B3 is crates on map
 > regions only (not capital plots); C1 names live on the device; troop icons per army were not added.
 
 ### Suggested order

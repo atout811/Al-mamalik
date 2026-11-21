@@ -71,4 +71,4 @@ export const tierFor = (zoom: number): ZoomTier =>
   zoom < TIER.region ? 'kingdom' : zoom < TIER.detail ? 'region' : 'detail';
 
 export const KINGDOM_FILL = { alpha: 0.3, labelSize: 17 } as const;
-export const LABEL = { sizes: { normal: 12.5, important: 13.5, owner: 10.5 }, ownerPrefix: '' } as const;
+export const LABEL = { sizes: { normal: 13, important: 14, mine: 15, owner: 13 }, ownerPrefix: '' } as const;

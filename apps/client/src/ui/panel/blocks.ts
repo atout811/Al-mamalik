@@ -8,7 +8,7 @@ import type { BannerColor } from '../kit/index.ts';
 export type Tone = 'ink' | 'muted' | 'good' | 'bad' | 'gold' | 'cream';
 export type ButtonSpec = {
   label: string;
-  color?: 'blue' | 'red';
+  color?: 'blue' | 'red' | 'grey';
   disabled?: boolean;
   onTap?: () => void;
   w?: number;

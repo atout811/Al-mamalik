@@ -254,7 +254,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     observer.observe(host);
   }
 
-  private view: Viewport = { width: 1, height: 1 };
+  protected view: Viewport = { width: 1, height: 1 };
   private sized = false;
 
   private resize() {
