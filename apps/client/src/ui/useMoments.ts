@@ -6,10 +6,13 @@ import { play } from './sound.ts';
 const NOTICE_MS = 4200;
 const BATTLE_MIN_MS = 6500;
 const IMPACT_LEAD_MS = 240;
+/** This many results at once (the app was in the background) become one card, not a toast queue. */
+export const BURST_MIN = 3;
 
 export function useMoments(kingdom: KingdomView | null, map: MapView | null, serverNow: number) {
   const previous = useRef<KingdomView | null>(null);
   const [queue, setQueue] = useState<{ kingdomId: string; moments: Moment[] } | null>(null);
+  const [burst, setBurst] = useState<{ kingdomId: string; moments: Moment[] } | null>(null);
   useEffect(() => {
     const before = previous.current;
     previous.current = kingdom;
@@ -24,7 +27,9 @@ export function useMoments(kingdom: KingdomView | null, map: MapView | null, ser
         'الإقليم',
     );
     for (const cue of starts) play(cue);
-    if (moments.length) {
+    if (moments.length >= BURST_MIN) {
+      setBurst({ kingdomId: kingdom.id, moments });
+    } else if (moments.length) {
       setQueue((pending) => ({
         kingdomId: kingdom.id,
         moments: [...(pending?.kingdomId === kingdom.id ? pending.moments : []), ...moments],
@@ -70,5 +75,6 @@ export function useMoments(kingdom: KingdomView | null, map: MapView | null, ser
     );
     return () => window.clearTimeout(timer);
   }, [active, hasNext]);
-  return { active, dismiss };
+  const batch = burst?.kingdomId === kingdom?.id ? burst?.moments : undefined;
+  return { active, dismiss, burst: batch ?? null, clearBurst: () => setBurst(null) };
 }

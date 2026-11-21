@@ -17,6 +17,7 @@ import {
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
 import { ERROR_MESSAGES, formatBill, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
+import { armyName, customArmyName, renameArmy } from '../armyNames.ts';
 import { ENDINGS } from '../share/endings.ts';
 import { battleShareInfo, useBattleShare } from '../share/useShare.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
@@ -54,6 +55,8 @@ export function useArmyBlocks(
   const [dismissing, setDismissing] = useState<{ regionId: string; unit: UnitId; count: number } | null>(
     null,
   );
+  const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  const [, setNameTick] = useState(0);
   const share = useBattleShare();
   const seasonId = kingdom?.season.id;
   useEffect(() => {
@@ -264,7 +267,7 @@ export function useArmyBlocks(
     armies.push(
       {
         k: 'row',
-        title: `جيش ${a.id.slice(0, 8)} · ${regionName(a.regionId)}`,
+        title: armyName(a, regionName),
         subtitle: unitList(a.units),
         icon: iconKey(ICON.shield),
         h: 66,
@@ -273,6 +276,15 @@ export function useArmyBlocks(
         k: 'buttons',
         items: [
           { label: 'ابعت جيش', onTap: () => setMarchFrom(a.regionId) },
+          {
+            label: 'غيّر الاسم',
+            onTap: () =>
+              setRenaming(
+                renaming?.id === a.id
+                  ? null
+                  : { id: a.id, value: customArmyName(a.id) ?? armyName(a, regionName) },
+              ),
+          },
           {
             label: open ? 'اقفل التسريح' : 'سرّح جنود',
             color: 'red',
@@ -284,6 +296,27 @@ export function useArmyBlocks(
         ],
       },
     );
+    if (renaming?.id === a.id)
+      armies.push(
+        {
+          k: 'input',
+          id: `army-name-${a.id}`,
+          label: 'اسم الجيش',
+          value: renaming.value,
+          maxLength: 24,
+          onChange: (v) => (renaming.value = v),
+        },
+        {
+          k: 'button',
+          label: 'احفظ الاسم',
+          w: 180,
+          onTap: () => {
+            renameArmy(a.id, renaming.value);
+            setRenaming(null);
+            setNameTick((n) => n + 1);
+          },
+        },
+      );
     if (open) {
       const have = a.units[open.unit] ?? 0;
       const saves = armyUpkeep({ [open.unit]: open.count }, false, ARMY_ABROAD_UPKEEP_MULTIPLIER);
@@ -328,7 +361,7 @@ export function useArmyBlocks(
   for (const a of marching) {
     armies.push({
       k: 'row',
-      title: `جيش ${a.id.slice(0, 8)} · ${a.returning ? 'راجع لـ' : 'ماشي لـ'} ${regionName(a.targetRegionId)}`,
+      title: `${armyName(a, regionName)} · ${a.returning ? 'راجع لـ' : 'ماشي لـ'} ${regionName(a.targetRegionId)}`,
       subtitle: `${unitList(a.units)}\nيوصل ${formatGameTime(a.arrivesAt ?? now)} (بعد ${formatDuration((a.arrivesAt ?? now) - now)})`,
       icon: iconKey(ICON.sword),
       h: 78,

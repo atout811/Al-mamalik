@@ -127,7 +127,7 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
     const empty =
       emptyInHours === 0
         ? resource === 'food'
-          ? `المخزون خلص والجيش بيخسر ${STARVATION_LOSS_PER_HOUR * 100}٪ كل ساعة`
+          ? `المخزون خلص والجيش بيخسر ${STARVATION_LOSS_PER_HOUR * 100}% كل ساعة`
           : 'المخزون خلص'
         : emptyInHours !== null && emptyInHours <= UPKEEP_WARNING_HOURS
           ? `المخزون هيخلص خلال ${formatDuration(emptyInHours * 3_600_000)}`

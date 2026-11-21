@@ -160,6 +160,9 @@ class MapScene extends AtlasScene {
   private momentMarker: Phaser.GameObjects.Container | null = null;
   private shownMoment: string | null = null;
   private readonly launchTimes = new Map<string, number>();
+  private pins: { regionId: string; count: number }[] = [];
+  private pinObjects: Phaser.GameObjects.Container[] = [];
+  private spotObjects: Phaser.GameObjects.Graphics[] = [];
   /** Called once, on the first frame after the ground is baked and the camera is on the capital. */
   onDrawn: (() => void) | null = null;
 
@@ -201,6 +204,7 @@ class MapScene extends AtlasScene {
       .setDepth(TOP + 200)
       .setVisible(false);
     this.draw();
+    this.drawPins();
   }
 
   refresh(atlas: AtlasMap) {
@@ -210,7 +214,10 @@ class MapScene extends AtlasScene {
     }
     this.atlas = atlas;
     this.geo = buildGeometry(atlas.regions, WORLD);
-    if (this.ready) this.draw();
+    if (this.ready) {
+      this.draw();
+      this.drawPins();
+    }
   }
 
   setSelected(id: string | null) {
@@ -227,6 +234,99 @@ class MapScene extends AtlasScene {
 
   setMoment(moment: MapMoment | null) {
     this.moment = moment;
+  }
+
+  /** Crates over regions with finished work to collect (design review B3). */
+  setPins(pins: { regionId: string; count: number }[]) {
+    this.pins = pins;
+    if (this.ready) this.drawPins();
+  }
+
+  private drawPins() {
+    for (const c of this.pinObjects) {
+      this.tweens.killTweensOf(c);
+      c.destroy();
+    }
+    this.pinObjects = [];
+    for (const pin of this.pins) {
+      const centre = this.geo.centres[this.regionIndex(pin.regionId)];
+      if (!centre) continue;
+      const [x, y] = centre;
+      const g = this.add.graphics();
+      g.fillStyle(p.ink, 0.3).fillEllipse(0, 20, 30, 9);
+      g.fillStyle(p.gold, 1).fillCircle(0, 0, 17);
+      g.lineStyle(3, p.umber, 1).strokeCircle(0, 0, 17);
+      g.fillStyle(p.sun, 1).fillCircle(-5, -6, 4);
+      const mark = textOnMap(this, 0, 1, pin.count > 1 ? String(pin.count) : '✓', 20, p.ink).setOrigin(0.5);
+      const pinObject = this.add.container(x, y - 34, [g, mark]).setDepth(TOP + 12);
+      this.pinObjects.push(pinObject);
+      if (!this.reduced)
+        this.tweens.add({
+          targets: pinObject,
+          y: y - 42,
+          duration: 640,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut',
+        });
+    }
+  }
+
+  /** Numbers that float up out of a region when its crate is collected. */
+  flyOut(regionId: string, lines: string[]) {
+    const centre = this.geo.centres[this.regionIndex(regionId)];
+    if (!this.ready || !centre) return;
+    const [x, y] = centre;
+    this.sparks(x, y - 10, TOP + 14, p.sun);
+    lines.forEach((line, i) => {
+      const t = textOnMap(this, x, y - 30 - i * 24, line, 30, p.sun)
+        .setOrigin(0.5)
+        .setDepth(TOP + 15)
+        .setAlpha(0);
+      this.tweens.add({
+        targets: t,
+        alpha: { from: 0, to: 1 },
+        duration: 180,
+        delay: i * 200,
+        onComplete: () => {
+          this.tweens.add({
+            targets: t,
+            y: this.reduced ? t.y : t.y - 56,
+            alpha: 0,
+            duration: 1300,
+            ease: 'Cubic.easeOut',
+            onComplete: () => t.destroy(),
+          });
+        },
+      });
+    });
+  }
+
+  /** A pulsing gold ring on a region: where a "today's move" or a quest step points (design review B4). */
+  spotlight(regionId: string) {
+    const centre = this.geo.centres[this.regionIndex(regionId)];
+    if (!this.ready || !centre) return;
+    for (const g of this.spotObjects) {
+      this.tweens.killTweensOf(g);
+      g.destroy();
+    }
+    this.spotObjects = [];
+    const [x, y] = centre;
+    const ring = this.add.graphics().setDepth(TOP + 11);
+    ring.lineStyle(7, p.umber, 0.8).strokeEllipse(x, y + 26, 96, 50);
+    ring.lineStyle(4, p.sun, 1).strokeEllipse(x, y + 26, 96, 50);
+    this.spotObjects.push(ring);
+    this.tweens.add({
+      targets: ring,
+      alpha: { from: 1, to: 0.25 },
+      duration: this.reduced ? 1400 : 480,
+      yoyo: true,
+      repeat: this.reduced ? 0 : 5,
+      onComplete: () => {
+        ring.destroy();
+        this.spotObjects = this.spotObjects.filter((g) => g !== ring);
+      },
+    });
   }
 
   protected override motionChanged() {
@@ -1015,6 +1115,8 @@ class MapScene extends AtlasScene {
 export interface WorldMapHandle {
   zoomBy: (factor: number) => void;
   flyTo: (regionId: string) => void;
+  flyOut: (regionId: string, lines: string[]) => void;
+  spotlight: (regionId: string) => void;
 }
 
 export function WorldMap({
@@ -1027,7 +1129,9 @@ export function WorldMap({
   iron,
   onDrawn,
   moment,
+  pins,
 }: {
+  pins: { regionId: string; count: number }[];
   onDrawn?: () => void;
   moment: MapMoment | null;
   ops: MapOps;
@@ -1053,6 +1157,8 @@ export function WorldMap({
         if (scene.current?.ready) scene.current.zoomBy(f);
       },
       flyTo: (id) => scene.current?.flyTo(id),
+      flyOut: (id, lines) => scene.current?.flyOut(id, lines),
+      spotlight: (id) => scene.current?.spotlight(id),
     };
     return () => {
       handle.current = null;
@@ -1068,6 +1174,9 @@ export function WorldMap({
   useEffect(() => {
     scene.current?.setMoment(moment);
   }, [moment]);
+  useEffect(() => {
+    scene.current?.setPins(pins);
+  }, [pins]);
   return (
     <AtlasCanvas
       sceneRef={scene}
@@ -1085,6 +1194,7 @@ export function WorldMap({
         instance.setIron(iron);
         instance.setSelected(selectedId);
         instance.setMoment(moment);
+        instance.setPins(pins);
         instance.onDrawn = () => drawn.current?.();
         return instance;
       }}

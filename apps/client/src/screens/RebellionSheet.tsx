@@ -29,7 +29,7 @@ export function RebellionSheet({
   const orderKey = JSON.stringify(units);
   const currentPreview = preview?.orderKey === orderKey ? preview.reply : null;
   const blocks: Block[] = [
-    { k: 'text', text: `جيش العاصمة ${army.id.slice(0, 8)}. اختار مين يقاتل وسيب الباقي في الاحتياطي.` },
+    { k: 'text', text: `جيش العاصمة. اختار مين يقاتل وسيب الباقي في الاحتياطي.` },
     ...available.map(([id, count]): Block => ({
       k: 'stepper',
       label: UNITS[id as UnitId].nameAr,

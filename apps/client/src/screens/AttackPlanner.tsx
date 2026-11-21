@@ -146,7 +146,7 @@ export function plannerBlocks(
       tone: 'muted',
       size: 14,
       text: snapshot
-        ? `آخر مرة شفناها: ${new Date(snapshot.seenAt).toLocaleString('ar-EG')}`
+        ? `آخر مرة شفناها: ${new Date(snapshot.seenAt).toLocaleString('ar-EG-u-nu-latn')}`
         : 'مفيش كشف للعاصمة دي. تقدر تختار الجهة بس (الشمال فوق والشرق يمين).',
     },
     { k: 'text', text: `الجهة: ${SIDE_NAMES[value.side]}` },

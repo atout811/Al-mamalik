@@ -263,7 +263,7 @@ export function ResourceDetails({
             text:
               empty === 0
                 ? resource === 'food'
-                  ? `المخزون خلص. الجيش بيخسر ${STARVATION_LOSS_PER_HOUR * 100}٪ من جنوده كل ساعة.`
+                  ? `المخزون خلص. الجيش بيخسر ${STARVATION_LOSS_PER_HOUR * 100}% من جنوده كل ساعة.`
                   : 'المخزون خلص.'
                 : `المخزون هيخلص خلال ${formatDuration(empty * 3_600_000)}.`,
           },

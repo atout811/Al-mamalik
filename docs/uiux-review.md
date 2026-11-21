@@ -276,10 +276,12 @@ Files: `ui/useMoments.ts`, `ui/moments.ts`, `ui/MomentNotice.tsx`, `screens/Guid
 ### 2.9 Gameplay feel: what is satisfying in 5 minutes, and what feels dead
 
 Satisfying already:
+
 - Drag an army along roads and watch it walk; the replay with real formations; workers walking routes in the capital.
 - The journal copied to WhatsApp (social payoff).
 
 Dead or thin:
+
 - **Check-in loop has no reward beat.** A 5-minute session today is: open, wait for the map, tap a plot, tap build,
   read a timer. Nothing "pops" when you collect or when a building completes unless you are already on that screen.
   Add collectable "ready" markers (a coin or crate above a finished building) and a tap-to-collect with number fly-outs.
@@ -302,58 +304,61 @@ the session now changing the capital screen; do them only after that session lan
 
 Files: `ui/hud/HudCanvas.tsx`, `App.tsx`, `ui/kit/parts.ts`, `screens/WorldMapScreen.tsx`, `ui/panel/PanelCanvas.tsx`.
 
-| # | Fix | Impact | Effort |
-| - | --- | ------ | ------ |
-| A1 | **Bottom tab bar** with 4–5 big seals: خريطة, عاصمة, جيوش, عهود, جرنال. The bell and gear move to a small "more" tab. Back seal stays top. Replaces the gear menu as the main nav. | H | M |
-| A2 | **Move the map dock's two red list buttons** ("الممالك", "أقاليم الخريطة") into a small "list" seal near the zoom column or the tab bar; free the bottom 150 px. Keep the objective row, make it a thin strip. | H | S |
-| A3 | **Alerts badge:** replace the emoji bell with a drawn icon and a red count; pulse it for an incoming attack. Show the count on the Army tab too. | M | S |
-| A4 | **Slim the HUD:** 56 px strip, show 3 resources by default and a pull-down for the rest, raise chip text to 14+ px and make chips 44 px tall. | M | M |
-| A5 | **Drop the +/- zoom buttons** (keep fit/recenter only), rely on pinch and double-tap. | L | S |
+| #     | Fix                                                                                                                                                                                                            | Impact | Effort |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| A1 ✅ | **Bottom tab bar** with 4–5 big seals: خريطة, عاصمة, جيوش, عهود, جرنال. The bell and gear move to a small "more" tab. Back seal stays top. Replaces the gear menu as the main nav.                             | H      | M      |
+| A2 ✅ | **Move the map dock's two red list buttons** ("الممالك", "أقاليم الخريطة") into a small "list" seal near the zoom column or the tab bar; free the bottom 150 px. Keep the objective row, make it a thin strip. | H      | S      |
+| A3 ✅ | **Alerts badge:** replace the emoji bell with a drawn icon and a red count; pulse it for an incoming attack. Show the count on the Army tab too.                                                               | M      | S      |
+| A4 ✅ | **Slim the HUD:** 56 px strip, show 3 resources by default and a pull-down for the rest, raise chip text to 14+ px and make chips 44 px tall.                                                                  | M      | M      |
+| A5 ✅ | **Drop the +/- zoom buttons** (keep fit/recenter only), rely on pinch and double-tap.                                                                                                                          | L      | S      |
 
 ### Batch B: "While you were away" and a rewarding check-in
 
 Files: `ui/useMoments.ts`, `ui/moments.ts`, `ui/MomentNotice.tsx`, `useKingdom.ts`, `api.ts` (last-seen), `screens/Guidance.tsx`,
 `packages/shared` (`todaysMoves`), a small server/DB field for `last_seen_at` (coordinator applies the migration).
 
-| # | Fix | Impact | Effort |
-| - | --- | ------ | ------ |
-| B1 | **Return card:** on app open after more than N minutes, one parchment card listing what finished, who attacked, what arrived, resource gain, with rows that tap to the place or replay. Store `last_seen_at` locally first, server later. | H | M |
-| B2 | **Batch moments** into one card instead of a 4–6 s queue. | M | S |
-| B3 | **Collect beat:** "ready" crate/coin over finished buildings and a tap-to-collect with number fly-outs and a short sound. | H | M |
-| B4 | **Home card "today's 3 moves"** from `todaysMoves`, each row jumps to and highlights the plot/region/button (spotlight). | H | M |
-| B5 | **Push opt-in at the right moment** (after the first building finishes), per-type switches in Notifications (build, incoming attack, treaty, journal). | M | M |
-| B6 | **Haptics:** `navigator.vibrate` on build done, arrival, hit, with a setting (Android only; no-op elsewhere). | L | S |
+| #     | Fix                                                                                                                                                                                                                                       | Impact | Effort |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| B1 ✅ | **Return card:** on app open after more than N minutes, one parchment card listing what finished, who attacked, what arrived, resource gain, with rows that tap to the place or replay. Store `last_seen_at` locally first, server later. | H      | M      |
+| B2 ✅ | **Batch moments** into one card instead of a 4–6 s queue.                                                                                                                                                                                 | M      | S      |
+| B3 ✅ | **Collect beat:** "ready" crate/coin over finished buildings and a tap-to-collect with number fly-outs and a short sound.                                                                                                                 | H      | M      |
+| B4 ✅ | **Home card "today's 3 moves"** from `todaysMoves`, each row jumps to and highlights the plot/region/button (spotlight).                                                                                                                  | H      | M      |
+| B5    | **Push opt-in at the right moment** (after the first building finishes), per-type switches in Notifications (build, incoming attack, treaty, journal).                                                                                    | M      | M      |
+| B6    | **Haptics:** `navigator.vibrate` on build done, arrival, hit, with a setting (Android only; no-op elsewhere).                                                                                                                             | L      | S      |
 
 ### Batch C: Fewer taps and fewer forms (command and actions)
 
 Files: `screens/Command.tsx`, `screens/Army.tsx`, `screens/MarchSheet.tsx`, `screens/RegionCard.tsx`, `map/WorldMap.tsx`,
 `ui/panel/*`.
 
-| # | Fix | Impact | Effort |
-| - | --- | ------ | ------ |
-| C1 | **Name armies** (player rename plus default from the region: "جيش سهل الرمان") and show troop icons instead of `id.slice(0,8)`. | H | S |
-| C2 | **Split Command** into tabs or three seals: Armies, Builders/queue, Reports. Put the incoming-attack card first and also as a persistent strip on the map. | H | M |
-| C3 | **One-tap train on armies/plots:** a "+5" / "+10" quick button beside the stepper; "same as last time" repeat. | M | S |
-| C4 | **Attack in 2 taps:** tap enemy region, then one big "هاجم بكل جيشي" with a preview strip and a small "غيّر الخطة" link to the full sheet. | H | M |
-| C5 | **Primary/secondary colour rule:** one gold/red primary per sheet; blue secondary; grey tertiary. Practice battle is tertiary. | M | S |
-| C6 | **Reports as map pins:** after a fight, put a banner on the region and a report row in the Return card; one tap opens the replay. | M | M |
-| C7 | **Region card as a bottom sheet** that shows 2 big actions and "more…" (build, defend, politics), and does not cover the middle of the map. | M | M |
+| #     | Fix                                                                                                                                                        | Impact | Effort |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| C1 ✅ | **Name armies** (player rename plus default from the region: "جيش سهل الرمان") and show troop icons instead of `id.slice(0,8)`.                            | H      | S      |
+| C2    | **Split Command** into tabs or three seals: Armies, Builders/queue, Reports. Put the incoming-attack card first and also as a persistent strip on the map. | H      | M      |
+| C3    | **One-tap train on armies/plots:** a "+5" / "+10" quick button beside the stepper; "same as last time" repeat.                                             | M      | S      |
+| C4    | **Attack in 2 taps:** tap enemy region, then one big "هاجم بكل جيشي" with a preview strip and a small "غيّر الخطة" link to the full sheet.                  | H      | M      |
+| C5    | **Primary/secondary colour rule:** one gold/red primary per sheet; blue secondary; grey tertiary. Practice battle is tertiary.                             | M      | S      |
+| C6    | **Reports as map pins:** after a fight, put a banner on the region and a report row in the Return card; one tap opens the replay.                          | M      | M      |
+| C7    | **Region card as a bottom sheet** that shows 2 big actions and "more…" (build, defend, politics), and does not cover the middle of the map.                | M      | M      |
 
 ### Batch D: Readability, onboarding and polish
 
 Files: `map/WorldMap.tsx`, `map/mapStyle.ts`, `ui/kit/theme.ts`, `ui/kit/text.ts`, `screens/Guidance.tsx`, `replay/ReplayHud.ts`,
 `replay/ReplayScene.ts`, `kingdom/CapitalGrid.tsx` **[CAPITAL]**, `screens/CapitalScreen.tsx` **[CAPITAL]**.
 
-| # | Fix | Impact | Effort |
-| - | --- | ------ | ------ |
-| D1 | **Label hierarchy on the map:** your regions bold with a colour plate, enemy labels only when selected or near, neutral labels at region zoom only. Min text 13 px, plate behind the name. | H | M |
-| D2 | **Status pins on regions:** idle army, under attack (red pulse), ready to collect, pending treaty. | H | M |
-| D3 | **First-minute spotlight:** a pointing hand/glow at the plot, button or region the active quest needs; a celebration on each quest; skip and "how to play" replay. | H | M |
-| D4 | **Skip the three pre-map screens when possible:** after magic-link login, go straight to the map; do profile and season choice inside the map as dialogs. | M | M |
-| D5 | **Replay:** story banners at log beats (gate falls, wall breached, hero down), a "who is winning" bar bigger than 11 px, rename "الحرارة" to a plain word or hide behind a "more" seal; shrink the bottom bar. | M | M |
-| D6 | **One numeral system** (Western) across HUD, plots and reports; run a phone checklist for Arabic text each step. | M | S |
-| D7 | **[CAPITAL] Dock the building info** at the bottom instead of floating over the plot; label deposit names at 12+ px with plates; move practice battle into a "more" drawer; collapse the top card to a one-line strip. | H | M |
-| D8 | **[CAPITAL] Keep the capital scene cached** between visits (no rebuild, no loading screen). | M | M |
+| #     | Fix                                                                                                                                                                                                                    | Impact | Effort |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| D1    | **Label hierarchy on the map:** your regions bold with a colour plate, enemy labels only when selected or near, neutral labels at region zoom only. Min text 13 px, plate behind the name.                             | H      | M      |
+| D2    | **Status pins on regions:** idle army, under attack (red pulse), ready to collect, pending treaty.                                                                                                                     | H      | M      |
+| D3    | **First-minute spotlight:** a pointing hand/glow at the plot, button or region the active quest needs; a celebration on each quest; skip and "how to play" replay.                                                     | H      | M      |
+| D4    | **Skip the three pre-map screens when possible:** after magic-link login, go straight to the map; do profile and season choice inside the map as dialogs.                                                              | M      | M      |
+| D5    | **Replay:** story banners at log beats (gate falls, wall breached, hero down), a "who is winning" bar bigger than 11 px, rename "الحرارة" to a plain word or hide behind a "more" seal; shrink the bottom bar.         | M      | M      |
+| D6 ✅ | **One numeral system** (Western) across HUD, plots and reports; run a phone checklist for Arabic text each step.                                                                                                       | M      | S      |
+| D7    | **[CAPITAL] Dock the building info** at the bottom instead of floating over the plot; label deposit names at 12+ px with plates; move practice battle into a "more" drawer; collapse the top card to a one-line strip. | H      | M      |
+| D8    | **[CAPITAL] Keep the capital scene cached** between visits (no rebuild, no loading screen).                                                                                                                            | M      | M      |
+
+> **2026-11-21:** ✅ items are done, see `docs/ui-batch1-demo.md`. A1 is a bottom tab bar; B3 is crates on map
+> regions only (not capital plots); C1 names live on the device; troop icons per army were not added.
 
 ### Suggested order
 

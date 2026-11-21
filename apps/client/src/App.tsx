@@ -21,6 +21,13 @@ import { useKingdom } from './useKingdom.ts';
 import { ResourceDetails } from './screens/Guidance.tsx';
 import { MomentNotice } from './ui/MomentNotice.tsx';
 import { useMoments } from './ui/useMoments.ts';
+import { TabBar, type TabId } from './ui/nav/TabBar.tsx';
+import { ReturnCard } from './ui/ReturnCard.tsx';
+import { useAway } from './ui/useAway.ts';
+import { summaryFromMoments, type AwayTarget } from './ui/away.ts';
+import { ReplayPlayer } from './replay/ReplayPlayer.tsx';
+import { isSiegeLog } from './replay/state.ts';
+import type { MapAsk, MapCommand } from './screens/WorldMapScreen.tsx';
 const CapitalScreen = lazy(() =>
   import('./screens/CapitalScreen.tsx').then((m) => ({ default: m.CapitalScreen })),
 );
@@ -71,6 +78,9 @@ export function App() {
     return wanted === 'capital' ? 'capital' : 'map';
   });
   const [menu, setMenu] = useState(false);
+  const [pull, setPull] = useState(false);
+  const [mapCommand, setMapCommand] = useState<MapCommand | null>(null);
+  const [replayId, setReplayId] = useState<string | null>(null);
   const [politicalRival, setPoliticalRival] = useState<string | null>(null);
   const [resource, setResource] = useState<ResourceId | null>(null);
   const [mapData, setMapData] = useState<MapView | null>(null);
@@ -101,7 +111,28 @@ export function App() {
   }, [session, loadMe]);
 
   const k = useKingdom(me?.player ? kingdomId : null);
-  const { active: moment, dismiss: dismissMoment } = useMoments(k.kingdom, mapData, k.serverNow);
+  const {
+    active: moment,
+    dismiss: dismissMoment,
+    burst,
+    clearBurst,
+  } = useMoments(k.kingdom, mapData, k.serverNow);
+  const burstSummary = useMemo(
+    () => (burst && k.kingdom ? summaryFromMoments(burst, k.kingdom) : null),
+    [burst, k.kingdom],
+  );
+  const away = useAway(k.kingdom, k.readNow, burstSummary, clearBurst);
+  const sendMap = (command: MapAsk) =>
+    setMapCommand((c) => ({ ...command, n: (c?.n ?? 0) + 1 }) as MapCommand);
+  const goAway = (target: AwayTarget) => {
+    if (target.kind === 'capital') go('capital');
+    else if (target.kind === 'command') go('command');
+    else if (target.kind === 'replay') setReplayId(target.battleId);
+    else {
+      go('map');
+      sendMap(target.kind === 'region' ? { kind: 'focus', regionId: target.regionId } : { kind: 'moves' });
+    }
+  };
 
   const openKingdom = (id: string) => {
     setKingdomId(id);
@@ -114,6 +145,7 @@ export function App() {
     if (view !== v) play('page');
     setView(v);
     setMenu(false);
+    setPull(false);
     setResource(null);
   };
   const onDrawn = useCallback(() => setMapDrawn(true), []);
@@ -236,10 +268,26 @@ export function App() {
     },
     onMenu: (open: boolean) => {
       setResource(null);
+      setPull(false);
       setMenu(open);
     },
-    onResource: (id: ResourceId) => setResource((open) => (open === id ? null : id)),
+    onPull: (open: boolean) => {
+      setResource(null);
+      setMenu(false);
+      setPull(open);
+    },
+    onResource: (id: ResourceId) => {
+      setPull(false);
+      setResource((open) => (open === id ? null : id));
+    },
   };
+  const onTab = (tab: TabId) => {
+    if (tab === 'more') {
+      setPull(false);
+      setMenu(true);
+    } else go(tab);
+  };
+  const replaying = replayId ? kingdom?.battles.find((b) => b.id === replayId) : null;
   const mapMoment = moment && 'regionId' in moment ? moment : null;
   const capitalMoment =
     mapMoment?.kind === 'build' && mapMoment.regionId === kingdom?.capitalRegionId ? mapMoment : null;
@@ -248,7 +296,9 @@ export function App() {
   return (
     <main className="game">
       <div className="hud-slot">
-        {hud && <HudCanvas data={{ ...hud, errorToast: k.actionError }} actions={actions} menu={menu} />}
+        {hud && (
+          <HudCanvas data={{ ...hud, errorToast: k.actionError }} actions={actions} menu={menu} pull={pull} />
+        )}
       </div>
       <div className="stage">
         {kingdom && (
@@ -265,6 +315,7 @@ export function App() {
                 onMapData={setMapData}
                 onDrawn={onDrawn}
                 moment={view === 'map' ? mapMoment : null}
+                command={mapCommand}
               />
             </Suspense>
           </div>
@@ -301,6 +352,9 @@ export function App() {
             {...(sourceHidden ? { onShowSource: () => go(capitalMoment ? 'capital' : 'map') } : {})}
           />
         )}
+        {kingdom && away.card && !loadingText && (
+          <ReturnCard summary={away.card} onGo={goAway} onClose={away.dismiss} />
+        )}
         {kingdom && resource && (
           <ResourceDetails
             kingdom={kingdom}
@@ -310,6 +364,21 @@ export function App() {
           />
         )}
       </div>
+      <div className="tab-slot">
+        {kingdom && (
+          <TabBar data={{ view, incoming: kingdom.incoming.length, more: menu }} actions={{ onTab }} />
+        )}
+      </div>
+      {replaying && isSiegeLog(replaying.log) && (
+        <ReplayPlayer
+          key={replaying.id}
+          log={replaying.log}
+          neutralDefender={replaying.role === 'attacker' && replaying.opponentName === null}
+          role={replaying.role}
+          title={replaying.regionName}
+          onClose={() => setReplayId(null)}
+        />
+      )}
     </main>
   );
 }
