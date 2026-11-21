@@ -221,7 +221,7 @@ export function App() {
   if (!supabase && !DEMO && !playtestToken) {
     return (
       <TitleScreen>
-        <TitleNote text="التطبيق مش متظبط: VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY ناقصين." />
+        <TitleNote text="اللعبة مش جاهزة للدخول دلوقتي. جرّب تاني بعد شوية." />
       </TitleScreen>
     );
   }

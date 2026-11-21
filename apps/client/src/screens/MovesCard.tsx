@@ -41,7 +41,7 @@ export function MovesCard({
   const moves = todaysMoves(kingdom, map, now);
   const regionName = (id: string) =>
     kingdom.regions.find((r) => r.id === id)?.name ?? map.regions.find((r) => r.id === id)?.name ?? 'إقليمك';
-  const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? type;
+  const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 'مبنى';
   const go = (fn: () => void) => () => {
     onClose();
     fn();
@@ -101,7 +101,7 @@ export function MovesCard({
             k: 'text' as const,
             tone: 'muted' as const,
             center: true,
-            text: 'مفيش حاجة مستعجلة. استنى المباني تخلص.',
+            text: 'أول ما بناء يخلص أو جيش يقرب، هتلاقي الخطوة الجاية هنا.',
           },
         ]),
     ...(questsOpen

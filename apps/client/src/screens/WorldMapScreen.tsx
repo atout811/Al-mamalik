@@ -2,7 +2,7 @@ import { DEMO } from '../demo.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SITE_DEFS, unitTotal, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
-import { errorMessage, formatDuration } from '../format.ts';
+import { errorMessage, formatDeadline, formatDuration } from '../format.ts';
 import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
 import { mapPreview } from '../map/mapPreview.ts';
 import { prepareAtlas, type MapVisualFeed } from '../map/mapStyle.ts';
@@ -314,6 +314,7 @@ export function WorldMapScreen({
         mode="float"
         className="map-tools-host"
         label="تحريك الخريطة"
+        mapToolSeals
         model={{
           blocks: [
             {
@@ -367,7 +368,7 @@ export function WorldMapScreen({
               {
                 k: 'row',
                 title: `⚠ ${incoming} جيش عدو جاي`,
-                subtitle: `${map.regions.find((r) => r.id === soonest.targetRegionId)?.name ?? 'أراضيك'} · بعد ${formatDuration(Math.max(0, soonest.arrivesAt - state.now))}`,
+                subtitle: `${map.regions.find((r) => r.id === soonest.targetRegionId)?.name ?? 'أراضيك'} · يوصل ${formatDeadline(soonest.arrivesAt, state.now)}`,
                 value: '›',
                 h: 66,
                 onTap: () => go(soonest.targetRegionId),

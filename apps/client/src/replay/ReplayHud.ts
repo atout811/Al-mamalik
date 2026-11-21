@@ -15,6 +15,7 @@ import { timelineMarks, type Mark, type ReplayState } from './state.ts';
 import type { ReplayLog } from './presentation.ts';
 
 const FOOTER = 132;
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 export const PHASE_AR: Record<Phase, string> = {
   approach: 'الاقتراب',
   siege: 'الحصار',
@@ -139,11 +140,8 @@ export class ReplayHud extends Phaser.Scene {
     this.fill?.setDisplaySize(Math.max(1, (this.right - this.left) * fill), 4);
     if (this.timeLabel) {
       const total = this.controls.live?.totalMinutes;
-      this.timeLabel.setText(
-        this.live && total
-          ? `${Math.floor((Math.min(tick, endTick) / Math.max(1, endTick)) * total)} / ${total} د`
-          : `${Math.floor(Math.min(tick, endTick) / this.rate)} / ${Math.ceil(endTick / this.rate)}`,
-      );
+      const seconds = this.live && total ? total * 60 : endTick / this.rate;
+      this.timeLabel.setText(`${clock(Math.floor(fill * seconds))} / ${clock(Math.floor(seconds))}`);
     }
     this.playButton?.setText(playing ? 'Ⅱ' : tick >= endTick ? '↺' : '▶');
     this.speedButton?.setColor(fast ? '#fbd979' : COLORS.cream);
@@ -280,7 +278,7 @@ export class ReplayHud extends Phaser.Scene {
     this.playButton = this.button(inset + 36, y, 'Ⅱ', this.controls.onToggle);
     this.speedButton = this.button(inset + 86, y, '×2', this.controls.onSpeed);
     this.button(inset + 138, y, '⏭', this.controls.onSkip);
-    this.heatButton = this.button(inset + 206, y, 'الحرارة', this.controls.onHeat, 60);
+    this.heatButton = this.button(inset + 206, y, 'الضربات', this.controls.onHeat, 60);
     if (this.live)
       this.nowButton = this.button(inset + w - 65, y, 'الآن', () => this.controls.live?.onNow(), 88);
     else this.button(inset + w - 65, y, 'التقرير', this.controls.onDetails, 88);

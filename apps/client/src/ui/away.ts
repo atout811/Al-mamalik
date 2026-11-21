@@ -68,7 +68,7 @@ export function writeSeen(kingdomId: string, seen: Seen): void {
   }
 }
 
-const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? type;
+const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 'مبنى';
 
 /** What changed since `seen`, newest problems first. Returns null when there is nothing to say. */
 export function awaySummary(kingdom: KingdomView, seen: Seen, now: number): AwaySummary | null {

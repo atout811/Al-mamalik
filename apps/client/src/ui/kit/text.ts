@@ -1,11 +1,14 @@
 import type Phaser from 'phaser';
-import { COLORS, FONTS } from './theme.ts';
+import { COLORS, FONTS, TYPE } from './theme.ts';
 
 const ARABIC = new RegExp('[\\u0590-\\u08FF\\uFB1D-\\uFEFF]');
 /** True when the string has Arabic (or Hebrew) letters, so it must be drawn right-to-left. */
 export const isRtl = (s: string): boolean => ARABIC.test(s);
 
 export type TextOpts = {
+  role?: keyof typeof TYPE;
+  /** Multiplies the type size and line spacing. Defaults to 1. */
+  scale?: number;
   size?: number;
   color?: string;
   font?: keyof typeof FONTS;
@@ -73,8 +76,9 @@ function prepare(text: string, o: Stored, fontCss: string): { text: string; rtl:
   return { text: rtl ? wrapArabic(text, o.width, fontCss) : text, rtl };
 }
 
+const textSize = (o: TextOpts): number => Math.round((o.size ?? TYPE.headline.size) * (o.scale ?? 1));
 const fontCss = (o: TextOpts): string =>
-  `${o.bold ? 'bold ' : ''}${o.size ?? 18}px ${FONTS[o.font ?? 'body']}`;
+  `${o.bold ? 'bold ' : ''}${textSize(o)}px ${FONTS[o.font ?? 'body']}`;
 const hangs = (align: 'start' | 'center' | 'end', rtl: boolean): 'left' | 'center' | 'right' =>
   align === 'center' ? 'center' : (align === 'start') === rtl ? 'right' : 'left';
 const originOf = (a: 'left' | 'center' | 'right'): number => (a === 'center' ? 0.5 : a === 'right' ? 1 : 0);
@@ -90,19 +94,21 @@ export function kitText(
   text: string,
   o: TextOpts = {},
 ): Phaser.GameObjects.Text {
-  const opts: Stored = { ...o, align: o.align ?? 'start' };
+  const role = o.role ? TYPE[o.role] : undefined;
+  const opts: Stored = { ...role, ...o, align: o.align ?? 'start' };
+  const size = textSize(opts);
   const p = prepare(text, opts, fontCss(opts));
   const side = hangs(opts.align, p.rtl);
   const style: Phaser.Types.GameObjects.Text.TextStyle = {
-    fontFamily: FONTS[o.font ?? 'body'],
-    fontSize: `${o.size ?? 18}px`,
-    fontStyle: o.bold ? 'bold' : 'normal',
+    fontFamily: FONTS[opts.font ?? 'body'],
+    fontSize: `${size}px`,
+    fontStyle: opts.bold ? 'bold' : 'normal',
     color: o.color ?? COLORS.ink,
     align: side,
-    lineSpacing: o.lineSpacing ?? 2,
+    lineSpacing: o.lineSpacing ?? (role ? Math.round(size * (role.lineHeight - 1)) : 2),
     resolution: Math.max(1, scene.cameras.main.zoom),
     ...(o.width && !p.rtl ? { wordWrap: { width: o.width, useAdvancedWrap: true } } : {}),
-    ...(o.stroke ? { stroke: o.stroke, strokeThickness: Math.max(2, Math.round((o.size ?? 18) / 6)) } : {}),
+    ...(o.stroke ? { stroke: o.stroke, strokeThickness: Math.max(2, Math.round(size / 6)) } : {}),
   };
   const t = scene.add.text(x, y, p.text, style);
   t.setOrigin(originOf(side), 0.5);

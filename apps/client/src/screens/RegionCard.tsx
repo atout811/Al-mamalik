@@ -149,7 +149,7 @@ export function RegionCard({
         items: here.map((b) => {
           const out = productionPerHour(b.type as BuildingId, b.level, land);
           return {
-            label: `${BUILDINGS[b.type as BuildingId]?.nameAr ?? b.type} ${b.level}${out ? ` · ${formatPerHour(out.ratePerHour)}` : ''}`,
+            label: `${BUILDINGS[b.type as BuildingId]?.nameAr ?? 'مبنى'} ${b.level}${out ? ` · ${formatPerHour(out.ratePerHour)}` : ''}`,
             on: false,
           };
         }),

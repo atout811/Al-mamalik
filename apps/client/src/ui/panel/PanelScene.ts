@@ -10,6 +10,8 @@ import {
   KitButton,
   PANEL_PAD,
   Patch,
+  TYPE,
+  glyphSeal,
   isRtl,
   kitBanner,
   kitBar,
@@ -36,6 +38,7 @@ export type PanelHost = {
   /** The height the sheet wants (CSS px) so the DOM host can shrink to it. */
   onMeasure: (h: number) => void;
   onInputs: (rects: InputRect[]) => void;
+  mapToolSeals: boolean;
 };
 
 const MAX_W = 430;
@@ -340,10 +343,11 @@ export class PanelScene extends Phaser.Scene {
     label: string | undefined,
     onTap: () => void,
   ): Phaser.GameObjects.Container {
+    if (this.host.mapToolSeals && glyph) return glyphSeal(this, x, y, TOOL_D / 2, glyph, onTap);
     const k = TOOL_D / 128;
     const up = this.add.image(0, 0, 'ts:ui:roundBlue').setScale(k);
     const down = this.add.image(0, 0, 'ts:ui:roundBluePressed').setScale(k).setVisible(false);
-    const pic: Phaser.GameObjects.GameObject = icon
+    const pic = icon
       ? this.add.image(0, -1, icon).setScale(0.4)
       : glyph
         ? drawToolGlyph(this, glyph)
@@ -353,7 +357,7 @@ export class PanelScene extends Phaser.Scene {
     const set = (on: boolean) => {
       up.setVisible(!on);
       down.setVisible(on);
-      (pic as Phaser.GameObjects.Image).y = on ? 1 : -1;
+      pic.y = on ? 1 : -1;
     };
     c.on('pointerdown', () => set(true));
     c.on('pointerout', () => set(false));
@@ -392,7 +396,7 @@ export class PanelScene extends Phaser.Scene {
       }
       case 'heading': {
         const t = kitText(this, this.startX(b.text, x, w), y + 16, b.text, {
-          size: 22,
+          size: TYPE.title.size,
           font: 'display',
           bold: true,
           color: TONE[b.tone ?? 'ink'],
@@ -487,7 +491,7 @@ export class PanelScene extends Phaser.Scene {
         return this.renderStepper(b, x, y, w, parent, path);
       case 'input': {
         const l = kitText(this, this.startX(b.label, x, w), y + 12, b.label, {
-          size: 16,
+          size: TYPE.body.size,
           bold: true,
           width: w,
         });

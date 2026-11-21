@@ -57,7 +57,7 @@ export function buildBlocks(state: KingdomState, region: View, only?: BuildingId
   return options.map(({ id, plan }): Block => {
     const missing = plan.ok
       ? shortfall(have, plan.cost).map((resource) => {
-          const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? resource;
+          const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? 'مورد';
           const amount = Math.ceil((plan.cost[resource] ?? 0) - have[resource]);
           return `${formatAmount(amount)} ${name}`;
         })

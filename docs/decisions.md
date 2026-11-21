@@ -942,3 +942,15 @@ the x1.5 bounty, and anything to spend iron and stone on. Every number below is 
 - Wall troops stand **only** on the player's posts when any are set (concentration is a real trade-off). No posts = the
   sim's farthest-point spread.
 - Regions keep their M3 field editor; the capital got the new board. Details in `docs/m5-step6-demo.md`.
+
+## 2026-11-22 — M6 batch A
+
+- The six tabs, HUD bell and back button, and world-map tools share Phaser Graphics seals at up to DPR 3.
+  A filled gold seal marks the selected tab. The red count still flags an incoming army when that tab is selected.
+- Use Western digits and the Western percent sign in player copy. The test scans client and shared source for
+  Arabic-Indic digits and Arabic number formatting. Use spoken Egyptian Arabic for durations and the Cairo
+  clock for arrival and people-sheet deadlines more than two hours away.
+- Keep the existing display and body fonts. The Phaser text kit now defines named type roles, accepts a size
+  multiplier and uses darker brown for muted text on parchment.
+- Practice attackers are named for how they fight. Selecting one shows its description before the fight.
+  Replay controls show elapsed playback time and call the overlay «الضربات».

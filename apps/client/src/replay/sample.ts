@@ -48,17 +48,32 @@ export const defaultDefence = (): SampleDefence => ({
 export interface Attack {
   id: string;
   nameAr: string;
+  /** One line for the player: what this attacker does. */
+  blurb: string;
   army: UnitCounts;
   plan: AttackPlanV2;
 }
 
 /** Made-up armies for the practice arena (GDD ميدان التجربة). */
 export const PRACTICE_ATTACKS: readonly Attack[] = [
-  { id: 'sample', nameAr: 'الجيش الذكي (شمال)', army: SAMPLE_ARMY, plan: SAMPLE_PLAN },
-  { id: 'lazy', nameAr: 'هجوم كسول (جنوب)', army: { spearman: 30, swordsman: 30 }, plan: {} },
+  {
+    id: 'sample',
+    nameAr: 'حصار تقيل',
+    blurb: 'من الشمال، عتاد الحصار يضرب أضعف سور.',
+    army: SAMPLE_ARMY,
+    plan: SAMPLE_PLAN,
+  },
+  {
+    id: 'lazy',
+    nameAr: 'جيش صغير سريع',
+    blurb: 'جنود من غير عتاد حصار يختبروا الحامية.',
+    army: { spearman: 30, swordsman: 30 },
+    plan: {},
+  },
   {
     id: 'east_siege',
     nameAr: 'حصار من الشرق',
+    blurb: 'مقاليع وسلالم ورماة بيدكوا السور من الشرق.',
     army: { catapult: 4, ram: 1, ladders: 3, spearman: 20, archer: 15 },
     plan: {
       side: 'E',
@@ -71,7 +86,8 @@ export const PRACTICE_ATTACKS: readonly Attack[] = [
   },
   {
     id: 'west_rush',
-    nameAr: 'اندفاع من الغرب',
+    nameAr: 'فرسان من الغرب',
+    blurb: 'فرسان وسيوف بيضربوا الأبراج الأول.',
     army: { knight: 15, swordsman: 20, ladders: 3, ram: 2 },
     plan: { side: 'W', targetPriority: 'towers' },
   },

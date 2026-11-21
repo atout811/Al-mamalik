@@ -2,6 +2,7 @@ import {
   BUILDINGS,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   GAME_TIME_ZONE,
+  MS_PER_HOUR,
   RESOURCES,
   TERRAINS,
   UNITS,
@@ -33,7 +34,7 @@ export function formatBill(amounts: Readonly<Record<string, number>>): string {
   return (
     Object.entries(amounts)
       .filter(([, n]) => n > 1e-9)
-      .map(([id, n]) => `${Math.round(n * 10) / 10} ${RESOURCES.find((r) => r.id === id)?.nameAr ?? id}`)
+      .map(([id, n]) => `${Math.round(n * 10) / 10} ${RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد'}`)
       .join(' ، ') || 'مفيش'
   );
 }
@@ -55,28 +56,66 @@ export function formatPerHour(perHour: number): string {
   return `${rounded > 0 ? '+' : ''}${rounded.toLocaleString('en-US')}`;
 }
 
-/** A date-time in game time (Cairo), Arabic month names, Latin digits. */
+const gameDate = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+  timeZone: GAME_TIME_ZONE,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const gameClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: GAME_TIME_ZONE,
+  hour: 'numeric',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** Cairo date and spoken clock, with Western digits. */
 export function formatGameTime(utc: number): string {
-  return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
-    timeZone: GAME_TIME_ZONE,
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(utc);
+  const [hour, minute] = gameClock.format(utc).split(':').map(Number) as [number, number];
+  const period =
+    hour < 5 ? 'بالليل' : hour < 12 ? 'الصبح' : hour < 15 ? 'الضهر' : hour < 18 ? 'العصر' : 'بالليل';
+  const clock = String(hour % 12 || 12) + (minute ? `:${String(minute).padStart(2, '0')}` : '');
+  return `${gameDate.format(utc)}، ${clock} ${period}`;
 }
 
-/** "٢ ساعة و٥ دقيقة" style countdown, in Latin digits: "2س 05د", "4د 09ث", "45ث". */
+/** A short wait is relative; anything more than two hours away gets a Cairo date and clock. */
+export function formatDeadline(utc: number, now: number): string {
+  const remaining = utc - now;
+  if (remaining > 2 * MS_PER_HOUR) return formatGameTime(utc);
+  if (remaining > 0 && remaining < 60_000) return 'خلال أقل من دقيقة';
+  return `بعد ${formatDuration(remaining)}`;
+}
+
+/** Arabic count word: 1 → "ساعة", 2 → "ساعتين", 3–10 → "3 ساعات", 11+ → "11 ساعة". Western digits. */
+function counted(n: number, one: string, two: string, few: string, many: string): string {
+  if (n === 1) return one;
+  if (n === 2) return two;
+  return `${n} ${n >= 3 && n <= 10 ? few : many}`;
+}
+const hoursWord = (n: number) => counted(n, 'ساعة', 'ساعتين', 'ساعات', 'ساعة');
+const minutesWord = (n: number) => counted(n, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة');
+const secondsWord = (n: number) => counted(n, 'ثانية', 'ثانيتين', 'ثواني', 'ثانية');
+
+/**
+ * A duration the way people say it, in Western digits: "ساعتين", "3 ساعات", "ساعة ونص", "نص ساعة",
+ * "4 دقايق و9 ثواني", "45 ثانية". Seconds are only shown under 10 minutes.
+ */
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  if (h > 0) return `${h}س ${pad(m)}د`;
-  if (m > 0) return `${m}د ${pad(s)}ث`;
-  return `${s}ث`;
+  const sec = total % 60;
+  if (h > 0) {
+    if (m === 0) return hoursWord(h);
+    if (m === 15) return `${hoursWord(h)} وربع`;
+    if (m === 30) return `${hoursWord(h)} ونص`;
+    return `${hoursWord(h)} و${minutesWord(m)}`;
+  }
+  if (m === 0) return secondsWord(sec);
+  if (m === 15) return 'ربع ساعة';
+  if (m === 30) return 'نص ساعة';
+  if (m >= 10 || sec === 0) return minutesWord(m);
+  return `${minutesWord(m)} و${secondsWord(sec)}`;
 }
 
 export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', string> = {
@@ -176,7 +215,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   raid_site_empty: 'مفيش حد شغال في الموقع ده، فمفيش حاجة تتنهب.',
   site_crew_too_big: 'الطاقم أكبر من اللي الموقع يستوعبه.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
-  network: 'مفيش اتصال بالسيرفر.',
+  network: 'الاتصال باللعبة اتقطع. جرّب تاني.',
 };
 
 const valueLabels: Record<string, string> = {
@@ -196,31 +235,43 @@ const valueLabels: Record<string, string> = {
   south: 'الجنوب',
   east: 'الشرق',
   west: 'الغرب',
+  completed: 'خلص',
+  cancelled: 'اتلغى',
+  'military building': 'مبنى عسكري',
 };
 
-const label = (value: string) => valueLabels[value] ?? value;
-function refusalValue(value: RefusalValue): string {
+const label = (value: string) => (Object.hasOwn(valueLabels, value) ? valueLabels[value] : undefined);
+function refusalValue(value: RefusalValue): string | undefined {
   if (typeof value === 'number') return String(Math.round(value * 10) / 10);
   if (typeof value === 'string') return label(value);
-  if (Array.isArray(value)) return value.map(label).join('، ');
-  return Object.entries(value)
-    .map(([id, n]) => `${label(id)} ${Math.round(Number(n) * 10) / 10}`)
-    .join('، ');
+  if (Array.isArray(value)) return value.map(label).filter(Boolean).join('، ') || undefined;
+  return (
+    Object.entries(value)
+      .flatMap(([id, n]) => {
+        const name = label(id);
+        return name ? [`${name} ${Math.round(Number(n) * 10) / 10}`] : [];
+      })
+      .join('، ') || undefined
+  );
 }
 
 export function errorMessage(err: unknown): string {
   const { code, details } = (err ?? {}) as { code?: string; details?: RefusalDetails };
   const message =
-    code && code in ERROR_MESSAGES
+    code && Object.hasOwn(ERROR_MESSAGES, code)
       ? ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES]
       : ERROR_MESSAGES.internal;
   const text = [message];
   if (details?.storage) {
     const { resource, room, incoming } = details.storage;
-    text.push(`المساحة الفاضية لـ${label(resource)} ${Math.floor(room)}، والكمية اللي هتستلمها ${incoming}`);
+    text.push(
+      `المساحة الفاضية لـ${label(resource) ?? 'المورد'} ${Math.floor(room)}، والكمية اللي هتستلمها ${incoming}`,
+    );
   }
-  if (details?.need !== undefined) text.push(`المطلوب ${refusalValue(details.need)}`);
-  if (details?.have !== undefined) text.push(`المتاح ${refusalValue(details.have)}`);
+  const need = details?.need === undefined ? undefined : refusalValue(details.need);
+  const have = details?.have === undefined ? undefined : refusalValue(details.have);
+  if (need) text.push(`المطلوب ${need}`);
+  if (have) text.push(`المتاح ${have}`);
   return text.join(' · ');
 }
 

@@ -15,7 +15,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { KingdomState } from '../useKingdom.ts';
 
-const resourceName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
+const resourceName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const costText = (cost: ResourceCost) =>
   Object.entries(cost)
     .filter(([, n]) => (n ?? 0) > 0)

@@ -74,9 +74,9 @@ export interface CapitalCell {
 /** What tapping a plot can do, worked out by the screen from the rules in `shared`. */
 export interface PlotPlan {
   verb: 'build' | 'upgrade';
-  /** Short cost line, e.g. "٢٠ خشب + ٣٠ أكل". */
+  /** Short cost line, e.g. "20 خشب + 30 أكل". */
   cost: string;
-  /** "٣ د" style time, empty when unknown. */
+  /** "3 دقايق" style time, empty when unknown. */
   time: string;
   /** Why it cannot be done right now (shown on the ring), or null. */
   note: string | null;

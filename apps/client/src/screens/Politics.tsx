@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DIPLOMACY,
   MERCHANT,
@@ -20,7 +20,7 @@ import { play } from '../ui/sound.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { Block } from '../ui/panel/blocks.ts';
 
-const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
+const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const cargoText = ({ amount, resource }: Cargo) => `${formatAmount(amount)} ${resourceName(resource)}`;
 const treatyLabels = {
   pending: 'مستني الرد',
@@ -155,7 +155,7 @@ export function Politics({
       })),
     },
   ];
-  if (DEMO) blocks.push({ k: 'text', text: 'جرّب الاتفاقات على سيرفر التجربة.', tone: 'muted' });
+  if (DEMO) blocks.push({ k: 'text', text: 'الاتفاقات متاحة لما تلعب في موسم.', tone: 'muted' });
   if (error) blocks.push({ k: 'text', tone: 'bad', text: error });
   if (notice) blocks.push({ k: 'text', tone: 'good', text: notice });
   if (tab === 'merchant') {
@@ -247,7 +247,13 @@ export function Politics({
         blocks.push({ k: 'button', label: 'اعرض عهد عدم اعتداء', onTap: () => setForm('pact') });
       }
       if (!treaties.length && form !== 'pact')
-        blocks.push({ k: 'text', text: 'مفيش عهود هنا.', tone: 'muted' });
+        blocks.push({
+          k: 'text',
+          text: rival
+            ? 'لسه مفيش عهد بينكم. اعرض عهد عدم اعتداء عشان تأمّن حدودك.'
+            : 'اختار مملكة من فوق عشان تعرض عليها عهد عدم اعتداء.',
+          tone: 'muted',
+        });
       for (const t of treaties) {
         const otherName = name(t.proposerId === kingdomId ? t.recipientId : t.proposerId);
         const children: Block[] = [
@@ -340,7 +346,12 @@ export function Politics({
       }
       const offers = data.offers.filter((o) => matchesRival(o.makerId, o.takerId));
       blocks.push({ k: 'heading', text: 'عروض السوق' });
-      if (!offers.length) blocks.push({ k: 'text', text: 'مفيش عروض هنا.', tone: 'muted' });
+      if (!offers.length)
+        blocks.push({
+          k: 'text',
+          text: rival ? 'اعرض تبدّل معاهم حاجة من مخزنك.' : 'اختار مملكة من فوق عشان تعرض عليها صفقة.',
+          tone: 'muted',
+        });
       for (const o of offers) {
         const own = o.makerId === kingdomId;
         const children: Block[] = [
