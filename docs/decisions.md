@@ -913,3 +913,16 @@ the x1.5 bounty, and anything to spend iron and stone on. Every number below is 
   If players renew early, the original term still pays at its original end. Auto-renew is a proposal
   only: both sides opt in when signing, pay the usual fee each term, and either can opt out with the
   existing 12-hour notice.
+
+## 2026-11-21: Milestone 5 direction (user)
+
+- **Battles:** a plan drawn on the battle map itself (attacker: squads, side, order, siege targets,
+  withdrawal; defender: placement on walls/gate/towers/reserve and rules), resolved automatically, and
+  watchable live while it happens and as a replay afterwards. No mid-battle orders in M5.
+- **Kingdom:** both a Stronghold-style capital (resource deposits, placement by distance, visible workers,
+  inside/outside the walls, popularity from taxes, rations and festivals) and resource sites on the world
+  map that you staff and enemies can raid.
+- **World map:** redesign for calm reading (clear borders, faint roads, fewer decorations).
+- **Playtests:** much faster rounds (about 15–20 real minutes a season) that bring back screenshots and
+  battle videos.
+- Plan: `docs/m5-plan.md`.
