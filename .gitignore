@@ -8,3 +8,6 @@ coverage/
 .DS_Store
 .vite/
 supabase/.temp/
+
+# Third-party art packs that may not be redistributed (see docs/decisions.md)
+art-src/

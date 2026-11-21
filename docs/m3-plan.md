@@ -97,6 +97,9 @@ still React.
 
 ## Steps
 
+> **2026-11-21: M3 closed after step 4.** Step 7 became M4 step 5, the feedback and guidance half of step 6
+> became M4 step 6, and step 5 plus the doctrine wait for the playtest after M4. See `docs/m4-plan.md`.
+
 One fresh session per step, branches `m3/0N-…`. **Playtest with the group after step 2** before going on.
 
 | Step                                          | What                                                                                                                                                                                                                                                                                                                                                                                                                        | Done when                                                                                                 |

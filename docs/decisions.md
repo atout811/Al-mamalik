@@ -503,3 +503,18 @@ by terrain and slowest unit; only milestone-1 units.
 - The owner-only field command stores orders on the region and clears them on capture. Siege assaults use the
   recorded last-road entry. Existing siege rows can use the origin as a fallback.
 
+## 2026-11-21 — Direction change: look like a game, art from Tiny Swords
+
+- **Why:** nobody has played yet (test season: 1 player, 4 builds, 0 armies, 0 battles) and the client still reads
+  as a website (React screens, tabs, forms, code-drawn art). M3 closes after step 4: its step 7 and the feedback half of step 6 move into M4, and step 5
+  plus the doctrine wait for the playtest after M4. Plan: `docs/m4-plan.md`.
+- **Stay in the browser** (PWA). No app store or Capacitor for now.
+- **Art pack: Tiny Swords free pack** by Pixel Frog (https://pixelfrog-assets.itch.io/tiny-swords). Top-down
+  pixel art, animated units (warrior, lancer, archer, monk), castles/towers/barracks/houses, terrain, UI, five
+  faction colours (one per kingdom). Replaces the painted isometric direction in `docs/art-direction.md`.
+- **Licence:** commercial use and edits allowed, credit not required, but the files may **not be redistributed**.
+  So the raw pack lives in `art-src/` (git-ignored). Only what the built game needs is copied to the client,
+  and the repo must stay private, or keep those files out of any public copy.
+- **Next:** one-screen game (no tabs, the map is the hub), all UI in Phaser with Tiny Swords UI, sound and
+  motion on build done / army leaves / battle result. Then the "fun kit": a neighbour from day 1, events while
+  away, a daily goal, in-game non-aggression pact, a victory moment.

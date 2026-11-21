@@ -36,24 +36,25 @@ Read this first in a new session, with `CLAUDE.md` and `docs/decisions.md`.
 
 ## Milestone 3
 
-**In progress (steps 1–4 done).** Plan: `docs/m3-plan.md` (capital + outposts, living map, drag to march/defend, region
+**Closed after step 4** (2026-11-21, see `docs/m4-plan.md`). Plan: `docs/m3-plan.md` (capital + outposts, living map, drag to march/defend, region
 fields, attack styles, standing orders, feedback). Answer its open decisions first. One fresh session per step,
 branches `m3/0N-…`. Playtest with the group after step 2.
 
-| Step                                          | Status                           | Branch                |
-| --------------------------------------------- | -------------------------------- | --------------------- |
-| 1. Live sim v2 + capital siege                | done (see docs/m3-step1-demo.md) | `m3/01-live-siege`    |
-| 2. Living map + drag to march + region card   | done (see docs/m3-step2-demo.md) | `m3/02-living-map`    |
-| 3. Drag to defend + draw the attack + preview | done (see docs/m3-step3-demo.md) | `m3/03-plans`         |
-| 4. Region fields                              | done (see docs/m3-step4-demo.md) | `m3/04-region-fields` |
-| 5. Attack types, formations, standing orders  | not started                      | `m3/05-orders`        |
-| 6. Doctrine + feedback + guidance             | not started                      | `m3/06-feedback`      |
-| 7. Everything in the engine                   | not started                      | `m3/07-engine-ui`     |
+| Step                                          | Status                                            | Branch                |
+| --------------------------------------------- | ------------------------------------------------- | --------------------- |
+| 1. Live sim v2 + capital siege                | done (see docs/m3-step1-demo.md)                  | `m3/01-live-siege`    |
+| 2. Living map + drag to march + region card   | done (see docs/m3-step2-demo.md)                  | `m3/02-living-map`    |
+| 3. Drag to defend + draw the attack + preview | done (see docs/m3-step3-demo.md)                  | `m3/03-plans`         |
+| 4. Region fields                              | done (see docs/m3-step4-demo.md)                  | `m3/04-region-fields` |
+| 5. Attack types, formations, standing orders  | after the M4 playtest                             | —                     |
+| 6. Doctrine + feedback + guidance             | feedback → M4 step 6; doctrine after the playtest | —                     |
+| 7. Everything in the engine                   | → M4 step 5                                       | —                     |
 
 ## Milestone 4: looks and feels like a game
 
 **Next up.** Plan: `docs/m4-plan.md` (Tiny Swords art, one screen with no tabs, everything in Phaser, sound and
-motion, animated replays). M3 steps 5–6 are paused until after M4 and a playtest. Branches `m4/0N-…`.
+motion, feedback and guidance, animated replays). It also closes M3. Playtest with the group after it.
+Branches `m4/0N-…`.
 
 | Step                          | Status      | Branch             |
 | ----------------------------- | ----------- | ------------------ |
@@ -62,8 +63,9 @@ motion, animated replays). M3 steps 5–6 are paused until after M4 and a playte
 | 3. One screen, no website     | not started | `m4/03-one-screen` |
 | 4. Capital in Tiny Swords     | not started | `m4/04-capital`    |
 | 5. Move the rest out of React | not started | `m4/05-engine-ui`  |
-| 6. Juice                      | not started | `m4/06-juice`      |
-| 7. Replay in Tiny Swords      | not started | `m4/07-replay`     |
+| 6. Feedback and guidance      | not started | `m4/06-feedback`   |
+| 7. Juice                      | not started | `m4/07-juice`      |
+| 8. Replay in Tiny Swords      | not started | `m4/08-replay`     |
 
 ## Environment
 
