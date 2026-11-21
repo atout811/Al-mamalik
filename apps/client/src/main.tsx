@@ -1,16 +1,30 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { lazy, Suspense } from 'react';
 import { App } from './App.tsx';
+import { DEMO } from './demo.ts';
 import { SharedReplay } from './share/SharedReplay.tsx';
 import { registerServiceWorker } from './push.ts';
 import './styles.css';
 
+const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
+const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
 
 createRoot(root).render(
-  <StrictMode>{shareToken ? <SharedReplay token={shareToken} /> : <App />}</StrictMode>,
+  <StrictMode>
+    {kitDemo ? (
+      <Suspense fallback={null}>
+        <KitDemo />
+      </Suspense>
+    ) : shareToken ? (
+      <SharedReplay token={shareToken} />
+    ) : (
+      <App />
+    )}
+  </StrictMode>,
 );
 
 void registerServiceWorker();

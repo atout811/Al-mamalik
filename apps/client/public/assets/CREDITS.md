@@ -36,5 +36,17 @@ UI sounds are synthesised in the browser with the Web Audio API. There are no so
 
 ## Third-party packs
 
-None yet. When packs from Kenney.nl or OpenGameArt are added, list each pack here with its URL and licence
-(CC0 first).
+**Tiny Swords (Free Pack)** by Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Commercial use and edits
+allowed, no credit required, **no redistribution**: keep this repo private. Only the files the game loads are
+copied, with the pack's folder names, to `ts/`. Full list: `docs/m4-assets.md`.
+
+| Folder                                           | What                                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `ts/Units/<Colour> Units/`                       | Warrior, Archer, Lancer, Monk, Pawn sheets in blue, red, yellow, purple, black  |
+| `ts/Buildings/<Colour> Buildings/`               | Castle, Tower, Barracks, Archery, Monastery, House 1–3 in five colours          |
+| `ts/Terrain/`                                    | Tilesets, water, foam, shadow, trees, bushes, rocks, gold, sheep, clouds, tools |
+| `ts/Particle FX/`                                | Dust, explosions, fire, water splash                                            |
+| `ts/UI Elements/UI Elements/`                    | Papers, banners, ribbons, bars, buttons, icons, cursors, swords, wood table     |
+| `ts/UI Elements/UI Banners from the store page/` | Store-page banner, slots and ribbons                                            |
+
+Packs from Kenney.nl or OpenGameArt go below when added, each with its URL and licence (CC0 first).

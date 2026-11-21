@@ -518,3 +518,26 @@ by terrain and slowest unit; only milestone-1 units.
 - **Next:** one-screen game (no tabs, the map is the hub), all UI in Phaser with Tiny Swords UI, sound and
   motion on build done / army leaves / battle result. Then the "fun kit": a neighbour from day 1, events while
   away, a daily goal, in-game non-aggression pact, a victory moment.
+
+## 2026-11-21 — Milestone 4, step 1 (art pipeline + UI kit)
+
+- **Files:** 295 pack files (2.9 MB) are committed in `apps/client/public/assets/ts/` (private repo only; list in
+  `docs/m4-assets.md`, credits in `CREDITS.md`). `art-src/` stays git-ignored. Other Lancer directions, Pawn carry
+  variants and avatars are not copied until a step needs them.
+- **Loader:** `ui/tsAssets.ts`. `loadTsAssets(scene, {groups, factions})` lets a scene load only what it draws;
+  loading all five factions in dev takes about 15 s, so game scenes load only the colours present in the season.
+  Keys are built by helpers, never typed.
+- **Colours:** kingdom index 0–3 = blue, red, yellow, purple, repeating (`index % 4`); no owner = black. ⚠ The pack
+  has four player colours and a season may have up to 15 players, so screens must show names beside colours.
+- **Kit sizes:** Tiny Swords art is chunky (big button 96 px tall, ribbon 103, panel corners about 50). Chips, rows
+  and icon buttons draw the art at exactly 0.5 scale so pixels stay square; nothing else is scaled. Kit
+  components are top-level Phaser objects with no DOM.
+- **Arabic text in Phaser:** do not use `rtl: true`. In Phaser 4.2.1 the rtl branch of `Text.updateText` positions
+  lines by the canvas pixel width inside a context already scaled by `resolution`, so on every zoom-2 / retina
+  screen the text is drawn off the canvas and disappears. `kitText` wraps Arabic itself, puts every line inside a
+  Unicode RTL embedding (U+202B…U+202C) and draws a normal left-to-right Text, right-aligned for `align: 'start'`.
+  Verified at zoom 1 and 2 in the preview; still to check on a real phone.
+- **Pinned UI:** modal and toast set scroll factor 0, and the modal is flat (no wrapping container), because
+  Phaser hit-tests children of a container against world coordinates, so a scroll-factor-0 container's buttons miss
+  taps on a scrolled camera. Later HUD code must follow the same rule.
+- **Demo:** `?demo&kit` (optional `&z=1|2`) mounts `ui/kit/KitDemo.tsx`; dev only, like `?demo`.

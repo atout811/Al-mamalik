@@ -1,0 +1,122 @@
+import type Phaser from 'phaser';
+import { COLORS, FONTS } from './theme.ts';
+
+const ARABIC = new RegExp('[\\u0590-\\u08FF\\uFB1D-\\uFEFF]');
+/** True when the string has Arabic (or Hebrew) letters, so it must be drawn right-to-left. */
+export const isRtl = (s: string): boolean => ARABIC.test(s);
+
+export type TextOpts = {
+  size?: number;
+  color?: string;
+  font?: keyof typeof FONTS;
+  bold?: boolean;
+  /** Where the text hangs from `x`: 'start' is the right edge for Arabic and the left edge for Latin. */
+  align?: 'start' | 'center' | 'end';
+  /** Wrap width in px. */
+  width?: number;
+  /** Outline colour, for text drawn over the world instead of over paper. */
+  stroke?: string;
+  lineSpacing?: number;
+};
+
+/** Logical (CSS px) size of the scene's view, ignoring the integer render zoom. */
+export function viewSize(scene: Phaser.Scene): { w: number; h: number } {
+  const z = scene.cameras.main.zoom;
+  return { w: scene.scale.width / z, h: scene.scale.height / z };
+}
+
+/*
+ * Why Arabic does not use Phaser's `rtl: true`: in Phaser 4.2.1 the rtl branch of Text.updateText places
+ * each line at the canvas pixel width, but the context is already scaled by `resolution`, so at any
+ * resolution above 1 (every zoom-2 / retina screen) the text is drawn outside the canvas and vanishes.
+ * Instead we wrap Arabic lines ourselves and put each line inside a Unicode RTL embedding
+ * (U+202B … U+202C). The browser's bidi engine then orders words and places "؟" and numbers correctly,
+ * and the text object stays an ordinary left-to-right Text, so it is sharp at any resolution.
+ */
+const RLE = String.fromCharCode(0x202b);
+const PDF = String.fromCharCode(0x202c);
+let scratch: CanvasRenderingContext2D | null = null;
+
+function wrapArabic(text: string, width: number | undefined, font: string): string {
+  const paragraphs = text.split('\n');
+  const out: string[] = [];
+  let ctx: CanvasRenderingContext2D | null = null;
+  if (width) {
+    scratch ??= document.createElement('canvas').getContext('2d');
+    ctx = scratch;
+    if (ctx) ctx.font = font;
+  }
+  for (const p of paragraphs) {
+    if (!ctx || !width) {
+      out.push(p);
+      continue;
+    }
+    let line = '';
+    for (const word of p.split(' ')) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > (width ?? 0)) {
+        out.push(line);
+        line = word;
+      } else {
+        line = next;
+      }
+    }
+    out.push(line);
+  }
+  return out.map((l) => RLE + l + PDF).join('\n');
+}
+
+type Stored = Required<Pick<TextOpts, 'align'>> & TextOpts;
+
+function prepare(text: string, o: Stored, fontCss: string): { text: string; rtl: boolean } {
+  const rtl = isRtl(text);
+  return { text: rtl ? wrapArabic(text, o.width, fontCss) : text, rtl };
+}
+
+const fontCss = (o: TextOpts): string =>
+  `${o.bold ? 'bold ' : ''}${o.size ?? 18}px ${FONTS[o.font ?? 'body']}`;
+const hangs = (align: 'start' | 'center' | 'end', rtl: boolean): 'left' | 'center' | 'right' =>
+  align === 'center' ? 'center' : (align === 'start') === rtl ? 'right' : 'left';
+const originOf = (a: 'left' | 'center' | 'right'): number => (a === 'center' ? 0.5 : a === 'right' ? 1 : 0);
+
+/**
+ * Kit text. Arabic is wrapped by us and drawn right-aligned from `x` when `align` is 'start'.
+ * Rendered at the camera zoom so it stays sharp. Change it later with `setKitText`.
+ */
+export function kitText(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  text: string,
+  o: TextOpts = {},
+): Phaser.GameObjects.Text {
+  const opts: Stored = { ...o, align: o.align ?? 'start' };
+  const p = prepare(text, opts, fontCss(opts));
+  const side = hangs(opts.align, p.rtl);
+  const style: Phaser.Types.GameObjects.Text.TextStyle = {
+    fontFamily: FONTS[o.font ?? 'body'],
+    fontSize: `${o.size ?? 18}px`,
+    fontStyle: o.bold ? 'bold' : 'normal',
+    color: o.color ?? COLORS.ink,
+    align: side,
+    lineSpacing: o.lineSpacing ?? 2,
+    resolution: Math.max(1, scene.cameras.main.zoom),
+    ...(o.width && !p.rtl ? { wordWrap: { width: o.width, useAdvancedWrap: true } } : {}),
+    ...(o.stroke ? { stroke: o.stroke, strokeThickness: Math.max(2, Math.round((o.size ?? 18) / 6)) } : {}),
+  };
+  const t = scene.add.text(x, y, p.text, style);
+  t.setOrigin(originOf(side), 0.5);
+  t.setData('opts', opts);
+  return t;
+}
+
+/** Change the text and re-pick the reading direction. */
+export function setKitText(t: Phaser.GameObjects.Text, text: string): void {
+  const opts = t.getData('opts') as Stored;
+  const p = prepare(text, opts, fontCss(opts));
+  const side = hangs(opts.align, p.rtl);
+  t.setAlign(side);
+  t.setOrigin(originOf(side), t.originY);
+  t.setWordWrapWidth(opts.width && !p.rtl ? opts.width : null, true);
+  t.setText(p.text);
+}

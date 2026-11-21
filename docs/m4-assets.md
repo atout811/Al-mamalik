@@ -1,0 +1,70 @@
+# M4 assets: Tiny Swords
+
+Pack: **Tiny Swords (Free Pack)** by Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Top-down pixel art,
+64 px grid, 10 fps animation. Licence: commercial use and edits allowed, no credit needed, **no redistribution**
+(keep the repo private). Raw pack: `art-src/Tiny Swords (Free Pack)/Tiny Swords (Free Pack)/` (git-ignored, never commit).
+Game copy: `apps/client/public/assets/ts/`, same folder names, 295 files, 2.9 MB. Loader and keys: `apps/client/src/ui/tsAssets.ts`.
+
+Not copied (not needed yet): the paid-pack goblin enemies (not in the free pack), human avatars, other Lancer
+directions (Up, Down, diagonals), other Pawn tool/carry variants, the Aseprite sources, `__MACOSX`.
+
+## Units (per colour: Blue, Red, Yellow, Purple, Black)
+
+Frames are square (192 px; Lancer 320 px), laid out in one row. Keys: `unitTexture(faction, unit, anim)`
+= `ts:unit:<faction>:<unit>:<anim>`; the animation has the same key.
+
+| Unit    | Animations (frames, loops?)                                                                                      | Game use                          |
+| ------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| warrior | idle 8 loop, run 6 loop, attack 4, attack2 4, guard 6 loop                                                       | swordsman and default             |
+| archer  | idle 6 loop, run 4 loop, shoot 8 (+ `arrowTexture(f)` 64 px image)                                               | archer                            |
+| lancer  | idle 12 loop, run 6 loop, attack 3, guard 6 loop (faces right; the pack's other directions are not copied)       | spearman                          |
+| monk    | idle 6 loop, run 4 loop, heal 11, healFx 11 (green swirl, draw over the target)                                  | healer                            |
+| pawn    | idle 8, run 6, idleHammer 8, runHammer 6, hammer 3, axe 6, pickaxe 6, runWood 6, runGold 6, runMeat 6 (all loop) | builder, worker (capital, step 4) |
+
+Non-looping animations (attack, shoot, heal) play once; replay them on `animationcomplete`.
+
+## Buildings (per colour)
+
+Single images, origin at the bottom centre. Key: `buildingTexture(faction, name)` = `ts:bld:<faction>:<name>`.
+castle 320×256, tower 128×256, barracks 192×256, archery 192×256, monastery 192×320, house1/2/3 128×192.
+
+## Terrain (`loadTsAssets` group `terrain`)
+
+| Keys                                                                                    | What                                                                      |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `tilesetTexture(1..5)`                                                                  | 576×384 ground sheets, 9×6 tiles of 64 px; 5 colour variants (1 is green) |
+| `T_WATER`, `T_SHADOW`, `T_FOAM`                                                         | flat sea tile, 192 px blob shadow, 16-frame foam ring (animated)          |
+| `ts:tree:1..4` (8 frames, animated), `ts:stump:1..4`                                    | trees 192×256 (1–2) and 192×192 (3–4), stumps                             |
+| `ts:bush:1..4` (8 frames), `ts:rock:1..4`, `ts:waterrock:1..4` (16 frames)              | decoration                                                                |
+| `ts:gold`, `ts:goldstone:1..6`, `ts:goldglow` (6 frames)                                | gold nuggets and the highlight shimmer                                    |
+| `ts:sheep:idle`, `:move`, `:graze` (animated), `ts:meat`, `ts:woodpile`, `ts:tool:1..4` | food and wood icons, sheep                                                |
+| `ts:cloud:1..8`                                                                         | 576×256 cloud images (fog of war, step 2)                                 |
+
+## Particle FX (group `fx`)
+
+`fxKey(name)`: dust1 (8 f), dust2 (10), explosion1 (8), explosion2 (10), splash (9) play once; fire1 (8), fire2 (10), fire3 (12) loop.
+Frames are 64 px (dust, fire) or 192 px (explosion, splash).
+
+## UI (group `ui`)
+
+Source sheets are 3×3 grids with 64 px gaps. `ui/kit/theme.ts` holds the opaque cut rectangle of every piece
+(`PATCHES`) and `prepareKit(scene)` cuts them into frames.
+
+| Key / file                                             | Used for                                                                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| paper, paper2 (RegularPaper, SpecialPaper)             | parchment panel (paper2 is slate with gold corners: use light text)                                              |
+| banner (Banners/Banner), table (WoodTable)             | scroll and wooden table panels                                                                                   |
+| BigRibbons rows blue, red, yellow, purple, black       | banner titles (`ribbonBlue` … `ribbonBlack`)                                                                     |
+| BigBlue/BigRed button, regular and pressed             | main buttons (nine-patch)                                                                                        |
+| SmallBlue/Red Square/Round button, regular and pressed | 64 px icon buttons (drawn at 0.5 scale)                                                                          |
+| BigBar_Base, BigBar_Fill (+ Small)                     | progress bar                                                                                                     |
+| Icon_01–12                                             | `ICON`: 1 hammer, 2 wood, 3 gold, 4 meat, 5 sword, 6 shield, 7 play, 8 back, 9 close, 10 gear, 11 info, 12 music |
+| Swords, Cursor_01/02, SmallBar_*, store-page banners   | loaded or copied, not used by the kit yet                                                                        |
+
+The resource icons the game needs (food, stone, iron, horses) are not in the pack. Food = meat (4), wood = 2,
+gold = 3; stone, iron and horses need a pick in step 3 (the pack has the pickaxe/gold stones in Terrain).
+
+## Faction colours
+
+`factionForKingdom(index)`: kingdom 0 blue, 1 red, 2 yellow, 3 purple, then it repeats (index % 4). No owner = **black**
+(neutral bandits). With more than four kingdoms colours repeat, so always show the owner's name too.

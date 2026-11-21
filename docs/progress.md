@@ -56,16 +56,16 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 motion, feedback and guidance, animated replays). It also closes M3. Playtest with the group after it.
 Branches `m4/0N-…`.
 
-| Step                          | Status      | Branch             |
-| ----------------------------- | ----------- | ------------------ |
-| 1. Art pipeline + UI kit      | not started | `m4/01-art`        |
-| 2. World map in Tiny Swords   | not started | `m4/02-map`        |
-| 3. One screen, no website     | not started | `m4/03-one-screen` |
-| 4. Capital in Tiny Swords     | not started | `m4/04-capital`    |
-| 5. Move the rest out of React | not started | `m4/05-engine-ui`  |
-| 6. Feedback and guidance      | not started | `m4/06-feedback`   |
-| 7. Juice                      | not started | `m4/07-juice`      |
-| 8. Replay in Tiny Swords      | not started | `m4/08-replay`     |
+| Step                          | Status                                                      | Branch             |
+| ----------------------------- | ----------------------------------------------------------- | ------------------ |
+| 1. Art pipeline + UI kit      | done (see docs/m4-step1-demo.md; not tried on a real phone) | `m4/01-art`        |
+| 2. World map in Tiny Swords   | not started                                                 | `m4/02-map`        |
+| 3. One screen, no website     | not started                                                 | `m4/03-one-screen` |
+| 4. Capital in Tiny Swords     | not started                                                 | `m4/04-capital`    |
+| 5. Move the rest out of React | not started                                                 | `m4/05-engine-ui`  |
+| 6. Feedback and guidance      | not started                                                 | `m4/06-feedback`   |
+| 7. Juice                      | not started                                                 | `m4/07-juice`      |
+| 8. Replay in Tiny Swords      | not started                                                 | `m4/08-replay`     |
 
 ## Environment
 

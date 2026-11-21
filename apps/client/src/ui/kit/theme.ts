@@ -1,0 +1,193 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion -- cell tables have fixed length 3 */
+/**
+ * Kit theme: colours, fonts and the nine-patch cut lines of the Tiny Swords UI sheets.
+ * Each sheet is a 3×3 grid of pieces; only the opaque rectangle of each piece is used, so a patch of
+ * width `w` is exactly `w` px of visible art.
+ */
+import type Phaser from 'phaser';
+
+export const COLORS = {
+  ink: '#2b2118', // text on paper
+  inkSoft: '#6b5a45',
+  cream: '#f4ead2', // text on dark
+  gold: '#f2c14e',
+  good: '#4d8f3c',
+  bad: '#b8453b',
+  shade: 0x1b1410, // modal dim
+} as const;
+
+/** Display = titles (Aref Ruqaa); body = everything else (Cairo). Both are loaded by index.html. */
+export const FONTS = {
+  display: "'Aref Ruqaa', 'Amiri', serif",
+  body: "'Cairo', 'Segoe UI', Tahoma, system-ui, sans-serif",
+} as const;
+
+type Cell = readonly [x: number, size: number];
+export type PatchSpec = {
+  /** Texture key of the source sheet. */
+  key: string;
+  cols: readonly [Cell, Cell, Cell];
+  /** Three rows (top, middle, bottom), or one row for fixed-height strips (ribbons, bars). */
+  rows: readonly [Cell, Cell, Cell] | readonly [Cell];
+};
+
+const paper = (key: string, cols: PatchSpec['cols'], rows: PatchSpec['rows']): PatchSpec => ({
+  key,
+  cols,
+  rows,
+});
+
+export const PATCHES = {
+  paper: paper(
+    'ts:ui:paper',
+    [
+      [12, 52],
+      [128, 64],
+      [256, 52],
+    ],
+    [
+      [20, 44],
+      [128, 64],
+      [256, 45],
+    ],
+  ),
+  paper2: paper(
+    'ts:ui:paper2',
+    [
+      [9, 55],
+      [128, 64],
+      [256, 55],
+    ],
+    [
+      [20, 44],
+      [128, 64],
+      [256, 43],
+    ],
+  ),
+  banner: paper(
+    'ts:ui:banner',
+    [
+      [28, 100],
+      [192, 64],
+      [320, 84],
+    ],
+    [
+      [60, 68],
+      [192, 64],
+      [320, 111],
+    ],
+  ),
+  table: paper(
+    'ts:ui:table',
+    [
+      [44, 84],
+      [192, 64],
+      [320, 84],
+    ],
+    [
+      [43, 85],
+      [192, 64],
+      [320, 103],
+    ],
+  ),
+  btnBlue: paper(
+    'ts:ui:btnBlue',
+    [
+      [19, 45],
+      [128, 64],
+      [256, 45],
+    ],
+    [
+      [17, 47],
+      [128, 64],
+      [256, 47],
+    ],
+  ),
+  btnBluePressed: paper(
+    'ts:ui:btnBluePressed',
+    [
+      [14, 50],
+      [128, 64],
+      [256, 50],
+    ],
+    [
+      [28, 36],
+      [128, 64],
+      [256, 49],
+    ],
+  ),
+  btnRed: paper(
+    'ts:ui:btnRed',
+    [
+      [19, 45],
+      [128, 64],
+      [256, 45],
+    ],
+    [
+      [17, 47],
+      [128, 64],
+      [256, 47],
+    ],
+  ),
+  btnRedPressed: paper(
+    'ts:ui:btnRedPressed',
+    [
+      [14, 50],
+      [128, 64],
+      [256, 50],
+    ],
+    [
+      [28, 36],
+      [128, 64],
+      [256, 49],
+    ],
+  ),
+  /** One-row patch (height fixed): left tail, middle, right tail. Pick the colour row with `ribbon(row)`. */
+  ribbonBlue: ribbonSpec(0),
+  ribbonRed: ribbonSpec(1),
+  ribbonYellow: ribbonSpec(2),
+  ribbonPurple: ribbonSpec(3),
+  ribbonBlack: ribbonSpec(4),
+  bar: paper(
+    'ts:ui:barBase',
+    [
+      [40, 24],
+      [128, 64],
+      [256, 24],
+    ],
+    [[9, 51]],
+  ),
+} as const satisfies Record<string, PatchSpec>;
+
+function ribbonSpec(row: number): PatchSpec {
+  const y: Cell = [20 + 128 * row, 103];
+  return {
+    key: 'ts:ui:ribbons',
+    cols: [
+      [30, 98],
+      [192, 64],
+      [320, 97],
+    ],
+    rows: [y],
+  };
+}
+export type PatchName = keyof typeof PATCHES;
+
+/** Frame name for one piece of a patch. */
+export const patchFrame = (name: PatchName, c: number, r: number): string => `kit:${name}:${c}${r}`;
+
+/** Cut the nine pieces of every patch into named frames of their source texture. Idempotent. */
+export function prepareKit(scene: Phaser.Scene): void {
+  for (const name of Object.keys(PATCHES) as PatchName[]) {
+    const spec: PatchSpec = PATCHES[name];
+    const tex = scene.textures.get(spec.key);
+    for (let r = 0; r < spec.rows.length; r++) {
+      for (let c = 0; c < 3; c++) {
+        const f = patchFrame(name, c, r);
+        if (tex.has(f)) continue;
+        const row = spec.rows[r]!;
+        tex.add(f, 0, spec.cols[c]![0], row[0], spec.cols[c]![1], row[1]);
+      }
+    }
+  }
+}
