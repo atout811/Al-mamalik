@@ -31,9 +31,13 @@ import {
 } from '@mamalik/shared';
 import { defaultDefence, sampleBattle } from './replay/sample.ts';
 import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
+import { PLAYTEST_CLIENT } from './playtest.ts';
 
 export const DEMO: boolean =
-  import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
+  import.meta.env.DEV &&
+  !PLAYTEST_CLIENT &&
+  typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).has('demo');
 
 const HOUR = 3_600_000;
 const SEASON_ID = 'demo-season';

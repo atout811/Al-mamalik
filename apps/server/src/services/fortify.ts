@@ -185,7 +185,7 @@ export async function cancelFortOrder(
 export async function fortComplete(
   tx: Queryable,
   payload: Record<string, unknown>,
-  _firesAt: UtcMillis,
+  firesAt: UtcMillis,
 ): Promise<void> {
   const kingdomId = String(payload['kingdomId']);
   const orderId = String(payload['orderId']);
@@ -198,9 +198,9 @@ export async function fortComplete(
   if (!order) return;
   for (const p of order.place) {
     await tx.query(
-      `insert into fortifications (kingdom_id, col, row, kind, hp) values ($1, $2, $3, $4, $5)
-       on conflict (kingdom_id, col, row) do update set kind = excluded.kind, hp = excluded.hp, built_at = now()`,
-      [kingdomId, p.col, p.row, p.kind, FORTS[p.kind].hp],
+      `insert into fortifications (kingdom_id, col, row, kind, hp, built_at) values ($1, $2, $3, $4, $5, $6)
+       on conflict (kingdom_id, col, row) do update set kind = excluded.kind, hp = excluded.hp, built_at = excluded.built_at`,
+      [kingdomId, p.col, p.row, p.kind, FORTS[p.kind].hp, iso(firesAt)],
     );
   }
   await tx.query(`update fort_orders set status = 'done' where id = $1`, [orderId]);

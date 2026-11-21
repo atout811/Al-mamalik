@@ -214,6 +214,7 @@ export async function joinSeason(db: Db, input: JoinSeasonInput): Promise<{ king
         iso(start.resources.food.updatedAt),
         start.population,
         start.populationCap,
+        iso(input.now),
       ];
       const cols = [
         'season_id',
@@ -223,6 +224,7 @@ export async function joinSeason(db: Db, input: JoinSeasonInput): Promise<{ king
         'resources_updated_at',
         'population',
         'population_cap',
+        'created_at',
         ...resourceCols,
       ];
       const values = [...fixed, ...resourceVals];
@@ -239,12 +241,10 @@ export async function joinSeason(db: Db, input: JoinSeasonInput): Promise<{ king
         [kingdom.id, regionIds],
       );
       for (const b of start.capitalBuildings) {
-        await tx.query('insert into buildings (kingdom_id, region_id, type, level) values ($1, $2, $3, $4)', [
-          kingdom.id,
-          slot.capital_region_id,
-          b.type,
-          b.level,
-        ]);
+        await tx.query(
+          'insert into buildings (kingdom_id, region_id, type, level, created_at, updated_at) values ($1, $2, $3, $4, $5, $5)',
+          [kingdom.id, slot.capital_region_id, b.type, b.level, iso(input.now)],
+        );
       }
       await tx.query(
         'update start_slots set kingdom_id = $1, claimed_at = $2 where season_id = $3 and slot = $4',

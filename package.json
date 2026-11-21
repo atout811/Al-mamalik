@@ -13,7 +13,10 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "playtest:start": "pnpm --filter @mamalik/worker playtest:start",
+    "bot": "pnpm --filter @mamalik/worker --silent bot",
+    "playtest:admin": "pnpm --filter @mamalik/worker --silent playtest:admin"
   },
   "devDependencies": {
     "@eslint/js": "^9.28.0",

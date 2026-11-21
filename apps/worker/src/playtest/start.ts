@@ -1,0 +1,153 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, realpath, rm, unlink } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
+import { buildApp } from '../../../server/src/app.ts';
+import { supabaseVerifier } from '../../../server/src/auth.ts';
+import { createSeason, joinSeason } from '../../../server/src/services/seasons.ts';
+import { createTestDb } from '../../../server/src/test/testDb.ts';
+import { tick } from '../tick.ts';
+import { playtestVerifier } from './auth.ts';
+import { createClock, type ClockState } from './clock.ts';
+import { registerPlaytestRoutes } from './routes.ts';
+import { preparePlaytestTables, saveClock } from './storage.ts';
+
+if (process.env.PLAYTEST !== '1' || process.env.NODE_ENV === 'production') {
+  throw new Error('Playtest requires PLAYTEST=1 in a development process');
+}
+
+const { values } = parseArgs({
+  options: { players: { type: 'string' }, speed: { type: 'string' }, reset: { type: 'boolean' } },
+});
+const requestedSpeed = values.speed ?? process.env.PLAYTEST_SPEED;
+const speed = Number(requestedSpeed ?? 360);
+const players = Number(values.players ?? 6);
+if (!Number.isInteger(players) || players < MIN_SEASON_PLAYERS || players > MAX_SEASON_PLAYERS) {
+  throw new Error(`--players must be ${MIN_SEASON_PLAYERS}–${MAX_SEASON_PLAYERS}`);
+}
+if (!Number.isFinite(speed) || speed <= 0) throw new Error('Speed must be a positive finite number');
+
+const workspace = await realpath(fileURLToPath(new URL('../../../../', import.meta.url)));
+const root = join(workspace, '.playtest');
+const dbPath = join(root, 'db');
+const lockPath = join(root, 'running.lock');
+await mkdir(root, { recursive: true });
+if ((await realpath(root)) !== root) throw new Error('Expected .playtest to be a directory in this worktree');
+const lock = await open(lockPath, 'wx').catch((err: NodeJS.ErrnoException) => {
+  if (err.code !== 'EEXIST') throw err;
+  throw new Error(
+    'Playtest DB is locked. If the runner crashed, confirm it stopped before removing .playtest/running.lock.',
+  );
+});
+let db: Awaited<ReturnType<typeof createTestDb>> | undefined;
+let app: ReturnType<typeof buildApp> | undefined;
+let timer: NodeJS.Timeout | undefined;
+let running: Promise<void> | undefined;
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  clearTimeout(timer);
+  try {
+    await app?.close();
+    await running;
+  } finally {
+    try {
+      await db?.close();
+    } finally {
+      await lock.close();
+      await unlink(lockPath);
+    }
+  }
+}
+
+try {
+  await lock.writeFile(`${process.pid}\n`);
+  // A fixed child of this worktree, never a caller-supplied path.
+  const resolvedDb = await realpath(dbPath).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'ENOENT') throw err;
+    return dbPath;
+  });
+  if (resolvedDb !== dbPath) throw new Error('Expected .playtest/db to be a directory in this worktree');
+  if (values.reset) await rm(dbPath, { recursive: true, force: true });
+  const localDb = await createTestDb(dbPath);
+  db = localDb;
+  await preparePlaytestTables(db);
+  const [saved] = await db.query<{
+    id: string;
+    starts_at: Date;
+    clock: ClockState | null;
+    max_players: number;
+  }>(
+    `select s.id, s.starts_at, s.max_players, p.clock from seasons s
+     left join local_db.playtest p on p.season_id = s.id order by s.starts_at desc limit 1`,
+  );
+  if (saved && values.players && saved.max_players !== players) {
+    throw new Error(`This run has ${saved.max_players} players. Use --reset to change the roster.`);
+  }
+  const realOrigin = Date.now();
+  const startsAt = saved?.starts_at.getTime() ?? realOrigin;
+  const initial = saved?.clock ?? { realOrigin, gameOrigin: startsAt, speed, paused: false };
+  const clock = createClock(initial);
+  const seasonId =
+    saved?.id ??
+    (
+      await createSeason(db, {
+        name: 'Playtest',
+        players,
+        startsAt,
+        seed: randomUUID(),
+      })
+    ).seasonId;
+  if (saved && requestedSpeed !== undefined) clock.apply(clock.next({ speed }));
+  const anchor = clock.next({});
+  await saveClock(db, seasonId, anchor);
+  clock.apply(anchor);
+
+  // Keep standard JWT verification available on the fallback path with isolated, ephemeral credentials.
+  const verify = playtestVerifier(
+    db,
+    supabaseVerifier({ supabaseUrl: 'http://127.0.0.1:3100', jwtSecret: randomUUID() }),
+  );
+  const names = Array.from({ length: saved?.max_players ?? players }, (_, i) => `bot${i + 1}`);
+  for (const name of names) {
+    const { id: userId } = await verify(`playtest:${name}`);
+    const [joined] = await db.query('select 1 from kingdoms where player_id = $1 and season_id = $2', [
+      userId,
+      seasonId,
+    ]);
+    if (!joined) await joinSeason(db, { userId, seasonId, kingdomName: name, now: startsAt });
+  }
+  await db.query("update seasons set status = 'active' where id = $1 and status = 'pending'", [seasonId]);
+
+  app = buildApp({ db, verifyToken: verify, now: clock.now, appUrl: 'http://127.0.0.1:5180' });
+  registerPlaytestRoutes(app, db, clock, verify, seasonId);
+  await app.listen({ host: '127.0.0.1', port: 3100 });
+  console.log(`Playtest season ${seasonId}${saved ? ' (resumed)' : ''}\nAPI http://127.0.0.1:3100`);
+  for (const name of names) console.log(`  ${name}  http://127.0.0.1:5180/?playtest=${name}`);
+
+  async function poll() {
+    try {
+      await tick(localDb, clock.now(), null);
+    } catch (err) {
+      console.error('Playtest tick failed', err);
+    }
+    if (!stopping)
+      timer = setTimeout(() => {
+        running = poll();
+      }, 1000);
+  }
+  const stop = () =>
+    void shutdown().catch((err: unknown) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  running = poll();
+} catch (err) {
+  await shutdown();
+  throw err;
+}

@@ -12,6 +12,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@mamalik/client", "dev", "--port", "5173", "--strictPort"],
       "port": 5173
+    },
+    {
+      "name": "playtest-client",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@mamalik/client", "playtest"],
+      "port": 5180
     }
   ]
 }

@@ -4,6 +4,7 @@ import { currentAmount, POINTS, RESOURCES } from '@mamalik/shared';
 import { api, type MapView, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
 import { errorMessage, formatCompact } from './format.ts';
+import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
 import { Command } from './screens/Command.tsx';
 import { Login } from './screens/Login.tsx';
 import { Journal } from './screens/Journal.tsx';
@@ -82,7 +83,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (session) loadMe();
+    if (playtestToken || session) loadMe();
     else setMe(null);
   }, [session, loadMe]);
 
@@ -141,7 +142,10 @@ export function App() {
     };
   }, [kingdom, mapData, k.now, view]);
 
-  if (!supabase && !DEMO) {
+  if (PLAYTEST_CLIENT && !playtestToken) {
+    return <LoadingScreen text="Open a bot URL printed by the playtest runner" />;
+  }
+  if (!supabase && !DEMO && !playtestToken) {
     return (
       <TitleScreen>
         <Panel>
@@ -150,8 +154,8 @@ export function App() {
       </TitleScreen>
     );
   }
-  if (session === undefined) return <LoadingScreen />;
-  if (!session) {
+  if (!playtestToken && session === undefined) return <LoadingScreen />;
+  if (!playtestToken && !session) {
     return (
       <TitleScreen>
         <Login />

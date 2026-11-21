@@ -1,16 +1,30 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
-  plugins: [react()],
-  // One .env at the repo root serves server and client; only VITE_* reaches the browser.
-  envDir: '../..',
-  server: {
-    proxy: {
-      '/api': {
-        target: 'http://localhost:3000',
-        rewrite: (path) => path.replace(/^\/api/, ''),
+export default defineConfig(({ command, mode, isPreview }) => {
+  const playtest = mode === 'playtest';
+  if (
+    playtest &&
+    (command !== 'serve' ||
+      isPreview ||
+      process.env.PLAYTEST !== '1' ||
+      process.env.NODE_ENV === 'production')
+  ) {
+    throw new Error('The playtest client requires PLAYTEST=1 and the Vite development server');
+  }
+  return {
+    plugins: [react()],
+    envDir: playtest ? false : '../..',
+    ...(playtest ? { cacheDir: '../../.playtest/vite' } : {}),
+    define: { 'import.meta.env.PLAYTEST': JSON.stringify(playtest ? '1' : '0') },
+    server: {
+      ...(playtest ? { host: '127.0.0.1', port: 5180, strictPort: true } : {}),
+      proxy: {
+        '/api': {
+          target: playtest ? 'http://127.0.0.1:3100' : 'http://localhost:3000',
+          rewrite: (path) => path.replace(/^\/api/, ''),
+        },
       },
     },
-  },
+  };
 });

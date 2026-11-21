@@ -76,10 +76,16 @@ export async function setGarrison(
     const check = validateGarrison({ ...input.orders, stationed, pieces });
     if (!check.ok) throw new ApiError(409, check.error);
     await tx.query(
-      `insert into garrisons (kingdom_id, wall, gate, rule) values ($1, $2::jsonb, $3::jsonb, $4)
+      `insert into garrisons (kingdom_id, wall, gate, rule, updated_at) values ($1, $2::jsonb, $3::jsonb, $4, $5)
        on conflict (kingdom_id) do update set wall = excluded.wall, gate = excluded.gate,
-         rule = excluded.rule, updated_at = now()`,
-      [kingdom.id, JSON.stringify(check.orders.wall), JSON.stringify(check.orders.gate), check.orders.rule],
+         rule = excluded.rule, updated_at = excluded.updated_at`,
+      [
+        kingdom.id,
+        JSON.stringify(check.orders.wall),
+        JSON.stringify(check.orders.gate),
+        check.orders.rule,
+        new Date(input.now).toISOString(),
+      ],
     );
   });
 }

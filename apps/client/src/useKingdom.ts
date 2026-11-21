@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type KingdomView } from './api.ts';
+import { api, getPlaytestClock, type KingdomView } from './api.ts';
 import { errorMessage } from './format.ts';
+import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
 import { play } from './ui/sound.ts';
 import { useNow } from './useNow.ts';
 
@@ -13,6 +14,7 @@ export interface KingdomState {
   busy: boolean;
   /** Server time, ticking every second. */
   now: number;
+  readNow: () => number;
   run: (action: () => Promise<Reply>) => Promise<void>;
 }
 
@@ -20,10 +22,15 @@ export interface KingdomState {
 export function useKingdom(kingdomId: string | null): KingdomState {
   const [kingdom, setKingdom] = useState<KingdomView | null>(null);
   const [offset, setOffset] = useState(0);
+  const [clock, setClock] = useState<{ gameNow: number; realNow: number; rate: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const now = useNow(offset);
+  const readNow = useCallback(() => {
+    if (!clock) return Date.now() + offset;
+    return clock.gameNow + (performance.now() - clock.realNow) * clock.rate;
+  }, [clock, offset]);
+  const now = useNow(readNow, playtestToken ? 250 : 1000);
 
   const apply = useCallback((r: Reply) => {
     setKingdom(r.kingdom);
@@ -44,6 +51,34 @@ export function useKingdom(kingdomId: string | null): KingdomState {
     setKingdom(null);
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!PLAYTEST_CLIENT || !playtestToken) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function syncClock() {
+      try {
+        const { gameNow, speed, paused } = await getPlaytestClock();
+        if (!stopped) setClock({ gameNow, realNow: performance.now(), rate: paused ? 0 : speed });
+      } catch {
+        // Keep extrapolating from the last sample until the local API is reachable again.
+      } finally {
+        if (!stopped) timer = setTimeout(() => void syncClock(), 1000);
+      }
+    }
+    void syncClock();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!PLAYTEST_CLIENT || !playtestToken || !kingdomId) return;
+    // Other bots may send an army or change ownership while this tab is idle.
+    const id = setInterval(() => void load(), 3000);
+    return () => clearInterval(id);
+  }, [kingdomId, load]);
 
   // When a timer runs out, ask the server what finished (once per entry, after a short grace period).
   const dueId =
@@ -77,5 +112,5 @@ export function useKingdom(kingdomId: string | null): KingdomState {
     [apply, load],
   );
 
-  return { kingdom, error, actionError, busy, now, run };
+  return { kingdom, error, actionError, busy, now, readNow, run };
 }

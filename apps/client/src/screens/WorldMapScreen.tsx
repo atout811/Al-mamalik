@@ -7,6 +7,7 @@ import { mapPreview } from '../map/mapPreview.ts';
 import { prepareAtlas, type MapVisualFeed } from '../map/mapStyle.ts';
 import { WorldMap, type MapOps, type WorldMapHandle } from '../map/WorldMap.tsx';
 import { RegionFieldView } from '../map/RegionFieldView.tsx';
+import { playtestToken } from '../playtest.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
@@ -46,6 +47,8 @@ export function WorldMapScreen({
   );
   const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
   const handle = useRef<WorldMapHandle | null>(null);
+  const clock = useRef(state.readNow);
+  clock.current = state.readNow;
 
   // Reload owners when something changed hands (a region count or a new fight report).
   const forts = kingdom?.buildings
@@ -76,7 +79,10 @@ export function WorldMapScreen({
     // If the map cannot load, drop the loading screen so the error is readable.
     if (error && !map) onDrawn();
   }, [map, error, onMapData, onDrawn]);
-  const live = useMemo(() => (map ? buildLive(kingdom, map, Date.now()) : null), [kingdom, map]);
+  const live = useMemo(
+    () => (map ? buildLive(kingdom, map, playtestToken ? clock.current() : Date.now()) : null),
+    [kingdom, map],
+  );
   const atlas = useMemo(() => {
     if (!map || !live) return null;
     const feed: MapVisualFeed = visualDemo ? mapPreview(map, Date.now()) : map;
@@ -94,7 +100,14 @@ export function WorldMapScreen({
     return {
       live,
       canPick: (id) => !!stationedAt(id) && unitTotal(stationedAt(id)?.units ?? {}) > 0,
-      route: (from, to) => routePreview(map, from, to, stationedAt(from)?.units ?? {}, Date.now()),
+      route: (from, to) =>
+        routePreview(
+          map,
+          from,
+          to,
+          stationedAt(from)?.units ?? {},
+          playtestToken ? clock.current() : Date.now(),
+        ),
       onDrag: setDrag,
       onDrop: (from, to) => {
         setDrag(null);
@@ -143,7 +156,7 @@ export function WorldMapScreen({
         atlas={atlas}
         selectedId={selectedId}
         onSelect={onTapRegion}
-        clockOffset={clockOffset}
+        readNow={playtestToken ? state.readNow : () => Date.now() + clockOffset}
         handle={handle}
         ops={ops}
         iron={iron}

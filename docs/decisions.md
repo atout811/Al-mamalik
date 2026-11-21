@@ -600,3 +600,15 @@ by terrain and slowest unit; only milestone-1 units.
   rectangle over each row for taps (the pattern that works for the dim layer).
 - **Left for later:** the pre-login screens (login, profile, seasons picker) are still React in `TitleScreen` (step 5); the
   capital still has its HTML title and select dock (step 4/5); the dock's region select and legend on the map are still HTML.
+
+## Local accelerated playtest
+
+- The dedicated playtest runner opts in with `PLAYTEST=1`, binds to loopback, and opens a persistent PGlite
+  database using the test adapter and migration history. The normal Fastify app and worker tick use that database
+  directly. The playtest client has its own Vite launcher and proxies only to the local runner.
+- One persisted game clock drives HTTP, worker ticks and browser countdowns. Orders and scheduled events use
+  game timestamps. An unpaused clock includes time while the runner is stopped. `--reset` creates a new 21-day
+  season and seeds the bot roster through the normal join service.
+- Bot status reads private notifications from the local push outbox. Reviewer snapshots are exposed only by the
+  loopback playtest runner. The CLI uses the game's existing orders and scoring, including the current API's
+  availability limits for units and buildings. See [the playtest guide](playtest.md) for commands and examples.

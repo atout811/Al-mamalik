@@ -39,9 +39,10 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   if (!entry) return;
 
   await tx.query(
-    `insert into buildings (kingdom_id, region_id, type, level) values ($1, $2, $3, $4)
-     on conflict (region_id, type) do update set level = excluded.level, updated_at = now()`,
-    [kingdomId, entry.region_id, entry.building_type, entry.target_level],
+    `insert into buildings (kingdom_id, region_id, type, level, created_at, updated_at)
+     values ($1, $2, $3, $4, $5, $5)
+     on conflict (region_id, type) do update set level = excluded.level, updated_at = excluded.updated_at`,
+    [kingdomId, entry.region_id, entry.building_type, entry.target_level, iso(firesAt)],
   );
   await tx.query(`update build_queue set status = 'done' where id = $1`, [queueId]);
 

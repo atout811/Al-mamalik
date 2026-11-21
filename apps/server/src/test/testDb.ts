@@ -1,6 +1,5 @@
 /**
- * In-memory Postgres (PGlite) with every migration in supabase/migrations applied, so server tests
- * exercise the real schema without a database server. Supabase's `auth.users` is stubbed.
+ * Local Postgres (PGlite) with every migration applied and Supabase's `auth.users` stubbed.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,13 +14,28 @@ export interface TestDb extends Db {
   addAuthUser(id: string): Promise<void>;
 }
 
-export async function createTestDb(): Promise<TestDb> {
-  const pg = new PGlite();
-  await pg.exec('create schema auth; create table auth.users (id uuid primary key);');
-  for (const file of readdirSync(MIGRATIONS)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()) {
-    await pg.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+export async function createTestDb(dataDir?: string): Promise<TestDb> {
+  const pg = new PGlite(dataDir);
+  try {
+    await pg.exec(`create schema if not exists auth;
+      create table if not exists auth.users (id uuid primary key);
+      create schema if not exists local_db;
+      create table if not exists local_db.migrations (name text primary key);`);
+    const applied = new Set(
+      (await pg.query<{ name: string }>('select name from local_db.migrations')).rows.map((r) => r.name),
+    );
+    for (const file of readdirSync(MIGRATIONS)
+      .filter((f) => f.endsWith('.sql'))
+      .sort()) {
+      if (applied.has(file)) continue;
+      await pg.transaction(async (tx) => {
+        await tx.exec(readFileSync(join(MIGRATIONS, file), 'utf8'));
+        await tx.query('insert into local_db.migrations (name) values ($1)', [file]);
+      });
+    }
+  } catch (err) {
+    await pg.close();
+    throw err;
   }
 
   const wrap = (q: { query: PGlite['query'] }): Queryable => ({

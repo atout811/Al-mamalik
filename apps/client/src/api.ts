@@ -17,8 +17,9 @@ import type {
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
+import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
 
-const BASE = (import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api';
+const BASE = PLAYTEST_CLIENT ? '/api' : ((import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api');
 
 /** What a share link shows: the report fields only. `log` is a v2 SiegeLog or an M1 BattleLog. */
 export interface SharedBattleView {
@@ -47,9 +48,9 @@ export class ApiRequestError extends Error {
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const { data } = (await supabase?.auth.getSession()) ?? { data: { session: null } };
+  const token = playtestToken ?? (await supabase?.auth.getSession())?.data.session?.access_token;
   const headers: Record<string, string> = {};
-  if (data.session) headers['authorization'] = `Bearer ${data.session.access_token}`;
+  if (token) headers['authorization'] = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
 
   let res: Response;
@@ -66,6 +67,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) throw new ApiRequestError(res.status, json.error ?? 'internal');
   return json as T;
 }
+
+export const getPlaytestClock = () =>
+  request<{ gameNow: number; speed: number; paused: boolean }>('GET', '/dev/clock');
 
 export interface Me {
   player: { id: string; displayName: string } | null;

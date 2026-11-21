@@ -5,6 +5,7 @@ import { App } from './App.tsx';
 import { DEMO } from './demo.ts';
 import { SharedReplay } from './share/SharedReplay.tsx';
 import { registerServiceWorker } from './push.ts';
+import { PLAYTEST_CLIENT } from './playtest.ts';
 import './styles.css';
 
 const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
@@ -27,4 +28,4 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-void registerServiceWorker();
+if (!PLAYTEST_CLIENT) void registerServiceWorker();

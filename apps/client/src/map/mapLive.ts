@@ -1,6 +1,7 @@
 /** Pure helpers that turn the kingdom view + map into what the map draws and what the region card says. */
 import {
   armySpeed,
+  banditEstimate,
   BUILDINGS,
   routeToFirstFight,
   roadEntrySide,
@@ -8,12 +9,15 @@ import {
   marchArrival,
   POINTS,
   RESOURCES,
+  suppliedRegions,
   unitTotal,
   type ResourceId,
   type ApproachSide,
   type UnitCounts,
 } from '@mamalik/shared';
 import type { KingdomView, MapRegion, MapView } from '../api.ts';
+
+export { banditEstimate, suppliedRegions } from '@mamalik/shared';
 
 export const RECENT_BATTLE_MS = 6 * 3_600_000;
 
@@ -37,29 +41,6 @@ export interface LiveLayer {
   supplied: Set<string>;
   /** Enemy armies on their way to my land (size unknown). */
   incoming: { armyId: string; targetRegionId: string; arrivesAt: number }[];
-}
-
-/** Region ids reachable from my capital walking only through regions I own (the supply line). */
-export function suppliedRegions(
-  map: Pick<MapView, 'regions' | 'edges' | 'myKingdomId'>,
-  capitalId: string | null,
-) {
-  const mine = new Set(map.regions.filter((r) => r.ownerKingdomId === map.myKingdomId).map((r) => r.id));
-  const seen = new Set<string>();
-  if (!capitalId || !mine.has(capitalId)) return seen;
-  const stack = [capitalId];
-  seen.add(capitalId);
-  while (stack.length) {
-    const at = stack.pop() as string;
-    for (const { a, b } of map.edges) {
-      const next = a === at ? b : b === at ? a : null;
-      if (next && mine.has(next) && !seen.has(next)) {
-        seen.add(next);
-        stack.push(next);
-      }
-    }
-  }
-  return seen;
 }
 
 export function buildLive(kingdom: KingdomView | null, map: MapView, now: number): LiveLayer {
@@ -119,15 +100,6 @@ export const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === i
 export function regionPoints(region: Pick<MapRegion, 'terrain' | 'hasIron' | 'isCapital'>): number {
   if (region.isCapital) return POINTS.independentCapital;
   return isRareRegion(region) ? POINTS.rareRegion : POINTS.ordinaryRegion;
-}
-
-/** Bandit strength as the player sees it: a rounded range, never the exact number. */
-export function banditEstimate(troops: number): string {
-  if (troops <= 0) return '0';
-  const step = troops < 30 ? 5 : 10;
-  const low = Math.max(step, Math.floor((troops * 0.75) / step) * step);
-  const high = Math.ceil((troops * 1.25) / step) * step;
-  return `${low}–${high}`;
 }
 
 export interface RoutePreview {

@@ -125,7 +125,7 @@ class MapScene extends AtlasScene {
     host: HTMLDivElement,
     dpr: number,
     atlas: AtlasMap,
-    private clockOffset: number,
+    private readNow: () => number,
     private onSelect: (id: string | null) => void,
     private ops: () => MapOps,
   ) {
@@ -160,8 +160,7 @@ class MapScene extends AtlasScene {
     this.draw();
   }
 
-  refresh(atlas: AtlasMap, offset: number) {
-    this.clockOffset = offset;
+  refresh(atlas: AtlasMap) {
     if (atlas === this.atlas) {
       if (this.ready) this.drawLive();
       return;
@@ -725,7 +724,7 @@ class MapScene extends AtlasScene {
       cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);
     for (const [i, w] of this.warnings.entries()) w.setAlpha(0.55 + 0.45 * Math.sin(beat / 220 + i));
     if (!this.columns.length) return;
-    const now = Date.now() + this.clockOffset;
+    const now = this.readNow();
     for (const col of this.columns) {
       const { march } = col;
       const on = now >= march.departsAt && now < march.arrivesAt;
@@ -776,7 +775,7 @@ export function WorldMap({
   atlas,
   selectedId,
   onSelect,
-  clockOffset,
+  readNow,
   handle,
   ops,
   iron,
@@ -787,7 +786,7 @@ export function WorldMap({
   iron: Map<string, boolean>;
   atlas: AtlasMap;
   selectedId: string | null;
-  clockOffset: number;
+  readNow: () => number;
   onSelect: (id: string | null) => void;
   handle: RefObject<WorldMapHandle | null>;
 }) {
@@ -798,6 +797,8 @@ export function WorldMap({
   drawn.current = onDrawn;
   const opsRef = useRef(ops);
   opsRef.current = ops;
+  const clock = useRef(readNow);
+  clock.current = readNow;
   useEffect(() => {
     handle.current = {
       zoomBy: (f) => {
@@ -811,8 +812,8 @@ export function WorldMap({
   }, [handle]);
   useEffect(() => {
     scene.current?.setIron(iron);
-    scene.current?.refresh(atlas, clockOffset);
-  }, [atlas, clockOffset, iron, ops.live]);
+    scene.current?.refresh(atlas);
+  }, [atlas, iron, ops.live]);
   useEffect(() => {
     scene.current?.setSelected(selectedId);
   }, [selectedId]);
@@ -826,7 +827,7 @@ export function WorldMap({
           host,
           dpr,
           atlas,
-          clockOffset,
+          () => clock.current(),
           (id) => select.current(id),
           () => opsRef.current,
         );
