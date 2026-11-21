@@ -13,6 +13,7 @@ import {
   kitPanel,
   kitRow,
   kitText,
+  kitToast,
   prepareKit,
   setKitText,
   viewSize,
@@ -25,6 +26,7 @@ export type HudData = {
   name: string;
   /** "المركز 2 من 5 · 180 نقطة · باقي 14 يوم", or empty while the map is not loaded. */
   scoreLine: string;
+  errorToast?: string | null;
   population: string;
   /** Text of the how-points-are-earned modal. */
   scoreHelp: string;
@@ -69,6 +71,7 @@ class HudScene extends Phaser.Scene {
   private chips = new Map<string, Phaser.GameObjects.Text>();
   private audioText: Partial<Record<'muted' | 'music', Phaser.GameObjects.Text>> = {};
   private built = false;
+  private lastError: string | null = null;
   private structureKey = '';
   private lastW = 0;
   private lastH = 0;
@@ -101,6 +104,13 @@ class HudScene extends Phaser.Scene {
     });
     this.events.once('shutdown', unsub);
     this.rebuild();
+    this.toastError();
+  }
+
+  private toastError() {
+    const next = this.data0?.errorToast ?? null;
+    if (next && this.lastError !== next) kitToast(this, next, 'bad', 3800, 52);
+    this.lastError = next;
   }
 
   private audioLabel(key: 'muted' | 'music'): string {
@@ -128,6 +138,7 @@ class HudScene extends Phaser.Scene {
     const sizeChanged = this.scale.width !== this.lastW || this.scale.height !== this.lastH;
     if (sizeChanged || this.keyOf(data) !== this.structureKey) this.rebuild();
     else this.tick();
+    this.toastError();
   }
 
   /** Redraw everything (cheap: about 40 objects). */

@@ -91,6 +91,15 @@ export const CAPITAL_SIEGE = {
   garrisonMin: 10,
 } as const;
 
+/** Open-field combat leaves room for a fighting withdrawal on either side. */
+export const OPEN_FIELD = {
+  damagePermille: 170,
+  engageRange: 6,
+  attackerRetreatShare: 0.52,
+  defenderRetreatShare: 0.46,
+  terrainBonusShare: 0.35,
+} as const;
+
 /** Siege by starvation: food runs out → famine → surrender (decided 21 Nov). Hours are awake time (truce stops the clock). */
 export const STARVATION = {
   /** Food the besieged region eats per hour besides its garrison (people). */

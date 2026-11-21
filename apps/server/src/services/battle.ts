@@ -1,4 +1,6 @@
 import {
+  banditsAt,
+  DEFAULT_REGION_FIELD_ORDERS,
   findRoute,
   marchArrival,
   fieldBattleDefence,
@@ -22,6 +24,7 @@ import { addUnits, refreshEconomy } from './army.ts';
 import { lockKingdom } from './build.ts';
 import { loadGarrison } from './garrison.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
+import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
 import { endSiege } from './siege.ts';
 import { beginVassalage } from './vassal.ts';
@@ -186,8 +189,8 @@ export async function takeRegion(
     return 'vassalised';
   }
   await tx.query(
-    'update regions set owner_kingdom_id = $2, neutral_garrison = $3::jsonb, field_orders = null where id = $1',
-    [regionId, attacker.id, '{}'],
+    'update regions set owner_kingdom_id = $2, neutral_garrison = $3::jsonb, field_orders = $4::jsonb where id = $1',
+    [regionId, attacker.id, '{}', JSON.stringify(DEFAULT_REGION_FIELD_ORDERS)],
   );
   if (defender) {
     await tx.query('update buildings set kingdom_id = $2 where region_id = $1 and kingdom_id = $3', [
@@ -207,6 +210,7 @@ export async function takeRegion(
       [regionId, defender.id],
     );
   }
+  await warnExposure(tx, attacker, regionId, true);
   return 'captured';
 }
 
@@ -272,11 +276,21 @@ export async function resolveBattle(
     }
   }
 
+  const [lastBanditFight] = defenderId
+    ? []
+    : await tx.query<{ at: Date | null }>(
+        'select max(fought_at) as at from battles where region_id = $1 and defender_kingdom_id is null',
+        [regionId],
+      );
   const def = await loadDefence(
     tx,
     regionId,
     region.terrain,
-    region.neutral_garrison,
+    banditsAt(
+      cleanUnits(region.neutral_garrison),
+      lastBanditFight?.at?.getTime() ?? attacker.starts_at.getTime(),
+      at,
+    ),
     defender,
     region.field_orders,
   );

@@ -71,3 +71,14 @@ with journal lines when they are made or broken.
 G. Recall/redirect a marching army (returns home along its path).
 H. Exposed-region warning and a default stance for new captures.
 I. One ranking everywhere (points), with a "why points changed" line in the journal.
+
+## Round 1 fixes
+
+- **A. Combat.** Audited all 26 persisted battles. In the 38-versus-37 forest loss, a full-strength archer squad fired successive volleys on the approach, the attackers kept moving toward camp, and the default plan had no withdrawal threshold. Open-ground squads now engage nearby opponents, deal less damage per tick, and can withdraw on either side. Golden cases cover matched compositions at 1.0×, 1.2× and 1.7× on plains, forest and mountain.
+- **B. Recon and march estimates.** The march sheet and bot show the expected first fight, ETA, and a scenario estimate from the same player-visible intelligence. Neutral reinforcement and live resolution use the same bandit calculation. Scout shows a current bandit range, last-seen information from your own battle, or a rough count at the enemy border.
+- **C. Refusals and prices.** The API includes a code, a hint and available requirement details. The game shows an Arabic toast. Bot output includes the shortfall or missing requirement, and `costs` and `help` show prices, times, upkeep and locations.
+- **D. Upkeep.** Status and the resource sheet show net income and army upkeep. Notifications cover negative income and projected depletion within 12 hours. Troops lose 5% an hour while food is empty, rounded down with a minimum of one per army.
+- **G. Recall.** A recall cancels the outward arrival and schedules a return over the road already travelled. The command centre and bot can recall a marching army.
+- **H. Border exposure.** Captured outposts start on hold. Captures near a rival and marches that empty an exposed border get a warning. Bot help includes stance and placement syntax.
+- **I. Ranking.** The map, bot and new journals share the points ranking. Journals show changes by points source and group repeated bandit fights.
+- **4. Storage.** A capacity decrease settles resources at the old rate, then trims the stock to the new cap. Resource displays label refund overflow.

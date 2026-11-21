@@ -731,3 +731,25 @@ by terrain and slowest unit; only milestone-1 units.
   for defender lessons, attacker hints, and the practice rematch comparison and repair actions.
   Public v2 links run the same scene with the names in the public report. First-generation links show their
   existing text report.
+
+## 2026-11-21 — Playtest round 1 fixes
+
+- The audit used the 26 real v2 logs. Camp defenders could focus volleys on an approaching squad while melee
+  route-finding aimed for the camp until an attacker entered it. An empty attack plan fought to the last squad.
+  The open-field preset reduces per-tick damage and terrain-wide damage bonuses, engages nearby opponents,
+  and defaults to withdrawal at 52% attacker loss and 46% defender loss. Explicit attack retreats and defender
+  delay thresholds take precedence. Fortified battles keep their siege tuning.
+- Recon uses five-unit bands for neutral garrisons and ten-unit bands for adjacent foreign garrisons.
+  The estimate runs deterministic scenarios from these ranges or a dated battle sighting. A surviving bandit
+  camp gains two spearmen every 24 hours since the season start or its latest battle, up to seven increments.
+  Map and battle reads apply the growth at their respective timestamps.
+- The GDD specifies 5% hourly army losses while food is exhausted. Scheduled events apply this to each army
+  after a full empty hour, rounding down with a minimum of one troop. Recovery cancels outstanding starvation.
+  Negative gold and projected depletion produce warnings. This pass uses the GDD's food penalty for depletion.
+- Lost capacity discards the excess after settling resources at the old rate. Build and training refunds
+  can still exceed capacity, and the stock display labels that overflow.
+- Recall reverses the travelled road, including a partial edge, using awake time. An army whose source fell
+  falls back toward its capital. Recall replaces the outbound event in one transaction. New captures use hold
+  with troops in camp and a border warning when exposed.
+- Journals snapshot the same points leaderboard used on the map and compare it to the previous points
+  snapshot. The first report compares against the starting kingdom. Earlier reports keep their stored bodies, and the API omits their old region-count leaderboard.

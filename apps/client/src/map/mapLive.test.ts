@@ -36,7 +36,7 @@ describe('map helpers', () => {
   });
   it('bandit strength is a range around the truth', () => {
     expect(banditEstimate(0)).toBe('0');
-    expect(banditEstimate(20)).toBe('15–25');
+    expect(banditEstimate(20)).toBe('20–24');
   });
   it('route preview lists what lies on the way', () => {
     const p = routePreview(map, 'cap', 'far', { spearman: 10 }, 0);

@@ -1,6 +1,10 @@
 import {
   BUILDINGS,
   banditEstimate,
+  rangeText,
+  hoursUntilEmpty,
+  STARVATION_LOSS_PER_HOUR,
+  UPKEEP_WARNING_HOURS,
   dayOneQuests,
   FIRST_TRAINING,
   firstTrainingStep,
@@ -59,7 +63,7 @@ export function Guidance({
   onMarch: (id: string) => void;
   onClose: () => void;
 }) {
-  const { kingdom, now, busy, run, actionError } = state;
+  const { kingdom, now, busy, run } = state;
   if (!kingdom) return null;
   const moves = todaysMoves(kingdom, map, now);
   const quests = dayOneQuests(kingdom.quests);
@@ -182,11 +186,11 @@ export function Guidance({
     });
   }
   if (moves.bandits) {
-    const { id, name, banditTroops } = moves.bandits;
+    const { id, name, banditTroops, banditRange } = moves.bandits;
     suggestions.push({
       k: 'row',
       title: 'أضعف قطاع طرق',
-      subtitle: `${name} · حوالي ${banditEstimate(banditTroops)}`,
+      subtitle: `${name} · حوالي ${banditRange ? rangeText(banditRange) : banditEstimate(banditTroops)}`,
       value: 'افتح',
       h: 68,
       onTap: () => onRegion(id),
@@ -205,7 +209,6 @@ export function Guidance({
   }
   const blocks: Block[] = [
     { k: 'card', title: 'مهام أول يوم', children },
-    ...(actionError ? [{ k: 'text' as const, text: actionError, tone: 'bad' as const }] : []),
     ...(suggestions.length ? [{ k: 'card' as const, title: 'تحركات النهارده', children: suggestions }] : []),
     ...(kingdom.results.length
       ? [
@@ -234,10 +237,12 @@ export function ResourceDetails({
   const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? resource;
   const snapshot = kingdom.resources[resource];
   const sources = kingdom.resourceBreakdown[resource];
+  const empty = hoursUntilEmpty(snapshot, now);
+  const amount = currentAmount(snapshot, now);
   const blocks: Block[] = [
     {
       k: 'text',
-      text: `في المخزن ${formatAmount(currentAmount(snapshot, now))} من ${formatAmount(snapshot.cap)}`,
+      text: `في المخزن ${formatAmount(amount)}${amount > snapshot.cap ? ' · فوق السعة' : ' من'} ${formatAmount(snapshot.cap)}`,
     },
     ...sources.map((source): Block => {
       const label =
@@ -247,6 +252,23 @@ export function ResourceDetails({
       return { k: 'text', size: 16, text: `${label}   ${formatRate(source.rate)}` };
     }),
     { k: 'heading', text: `الصافي ${formatRate(snapshot.ratePerHour)}` },
+    ...(snapshot.ratePerHour < 0
+      ? [{ k: 'text' as const, tone: 'bad' as const, text: 'الصرف أعلى من الدخل.' }]
+      : []),
+    ...(empty !== null && empty <= UPKEEP_WARNING_HOURS
+      ? [
+          {
+            k: 'text' as const,
+            tone: 'bad' as const,
+            text:
+              empty === 0
+                ? resource === 'food'
+                  ? `المخزون خلص. الجيش بيخسر ${STARVATION_LOSS_PER_HOUR * 100}٪ من جنوده كل ساعة.`
+                  : 'المخزون خلص.'
+                : `المخزون هيخلص خلال ${formatDuration(empty * 3_600_000)}.`,
+          },
+        ]
+      : []),
   ];
   return <PanelCanvas mode="modal" model={{ title: name, blocks, onClose }} />;
 }

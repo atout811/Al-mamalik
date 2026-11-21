@@ -1,9 +1,9 @@
 import {
   FORTS,
+  FORT_MIN_CASTLE_LEVEL,
   planFortEdit,
   RESOURCE_IDS,
   settle,
-  shortfall,
   type FortCommand,
   type FortKind,
   type FortPiece,
@@ -13,7 +13,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
-import { ApiError } from '../errors.ts';
+import { ApiError, resourceRefusal } from '../errors.ts';
 import { lockKingdom, writeResources } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { resourcesFromRow } from './kingdoms.ts';
@@ -86,7 +86,14 @@ export async function startFortify(db: Db, input: FortInput): Promise<void> {
       edit: { remove: input.edit.remove, place: input.edit.place as FortPiece[] },
       castleLevel: castle?.level ?? 0,
     });
-    if (!plan.ok) throw new ApiError(409, plan.error);
+    if (!plan.ok)
+      throw new ApiError(
+        409,
+        plan.error,
+        plan.error === 'fort_castle_level'
+          ? { need: { castle: FORT_MIN_CASTLE_LEVEL }, have: { castle: castle?.level ?? 0 } }
+          : undefined,
+      );
 
     const settled = {} as Record<ResourceId, ResourceState>;
     const have = {} as Record<ResourceId, number>;
@@ -94,7 +101,8 @@ export async function startFortify(db: Db, input: FortInput): Promise<void> {
       settled[r] = settle(state, input.now);
       have[r] = settled[r].amount;
     }
-    if (shortfall(have, plan.cost).length > 0) throw new ApiError(409, 'not_enough_resources');
+    const missing = resourceRefusal(have, plan.cost);
+    if (missing) throw missing;
     for (const r of RESOURCE_IDS) {
       settled[r] = { ...settled[r], amount: have[r] - ((plan.cost as ResourceCost)[r] ?? 0) };
     }

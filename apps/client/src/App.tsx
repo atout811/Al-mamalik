@@ -224,7 +224,9 @@ export function App() {
 
   return (
     <main className="game">
-      <div className="hud-slot">{hud && <HudCanvas data={hud} actions={actions} menu={menu} />}</div>
+      <div className="hud-slot">
+        {hud && <HudCanvas data={{ ...hud, errorToast: k.actionError }} actions={actions} menu={menu} />}
+      </div>
       <div className="stage">
         {kingdom && (
           <div className={`screen screen-map${view === 'map' ? '' : ' is-hidden'}`}>

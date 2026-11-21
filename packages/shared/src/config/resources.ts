@@ -29,6 +29,7 @@ export const RESOURCES: readonly ResourceDef[] = [
 
 /** Storage holds this many hours of production (design rule 3: nobody is punished for having a job). */
 export const STORAGE_HOURS = 12;
+export const UPKEEP_WARNING_HOURS = 12;
 
 /**
  * Floor for every storage cap, so a brand-new kingdom with tiny production can still save up for

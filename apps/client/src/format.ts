@@ -1,4 +1,13 @@
-import { GAME_TIME_ZONE, type ApiErrorCode } from '@mamalik/shared';
+import {
+  BUILDINGS,
+  GAME_TIME_ZONE,
+  RESOURCES,
+  TERRAINS,
+  UNITS,
+  type ApiErrorCode,
+  type RefusalDetails,
+  type RefusalValue,
+} from '@mamalik/shared';
 
 /** Whole units, Latin digits, thousands separators. Stock is fractional internally; players see floors. */
 export function formatAmount(n: number): string {
@@ -100,15 +109,50 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   not_a_vassal: 'انت مش تابع.',
   rebellion_pending: 'الثورة معلنة وهتبدأ كمان شوية.',
   truce_hours: 'مفيش معارك أثناء هدنة الليل (1 ص – 9 ص).',
+  army_not_marching: 'اختار جيش لسه في طريقه للهدف.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'مفيش اتصال بالسيرفر.',
 };
 
+const valueLabels: Record<string, string> = {
+  ...Object.fromEntries(RESOURCES.map((v) => [v.id, v.nameAr])),
+  ...Object.fromEntries(Object.values(TERRAINS).map((v) => [v.id, v.nameAr])),
+  ...Object.fromEntries(Object.values(UNITS).map((v) => [v.id, v.nameAr])),
+  ...Object.fromEntries(Object.values(BUILDINGS).map((v) => [v.id, v.nameAr])),
+  capital: 'العاصمة',
+  region: 'إقليم',
+  any: 'أي مكان',
+  'mountain+iron': 'جبل فيه حديد',
+  stance: 'وضع الدفاع',
+  placements: 'توزيع الجنود',
+  units: 'الوحدات',
+  count: 'العدد',
+  north: 'الشمال',
+  south: 'الجنوب',
+  east: 'الشرق',
+  west: 'الغرب',
+};
+
+const label = (value: string) => valueLabels[value] ?? value;
+function refusalValue(value: RefusalValue): string {
+  if (typeof value === 'number') return String(Math.round(value * 10) / 10);
+  if (typeof value === 'string') return label(value);
+  if (Array.isArray(value)) return value.map(label).join('، ');
+  return Object.entries(value)
+    .map(([id, n]) => `${label(id)} ${Math.round(Number(n) * 10) / 10}`)
+    .join('، ');
+}
+
 export function errorMessage(err: unknown): string {
-  const code = (err as { code?: string }).code;
-  return code && code in ERROR_MESSAGES
-    ? ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES]
-    : ERROR_MESSAGES.internal;
+  const { code, details } = (err ?? {}) as { code?: string; details?: RefusalDetails };
+  const message =
+    code && code in ERROR_MESSAGES
+      ? ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES]
+      : ERROR_MESSAGES.internal;
+  const text = [message];
+  if (details?.need !== undefined) text.push(`المطلوب ${refusalValue(details.need)}`);
+  if (details?.have !== undefined) text.push(`المتاح ${refusalValue(details.have)}`);
+  return text.join(' · ');
 }
 
 /** Short number for the HUD chips: 950, 1.2k, 12k, 1.4M. */

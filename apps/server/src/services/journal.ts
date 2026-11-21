@@ -1,5 +1,8 @@
 import {
   cairoDayKey,
+  POINTS,
+  STARTING_REGION_TERRAIN,
+  scoreChanges,
   currentAmount,
   formatGroupJournal,
   formatKingdomJournal,
@@ -16,6 +19,7 @@ import {
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
+import { seasonScores } from './scores.ts';
 import { enqueuePush } from './push.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -108,7 +112,7 @@ export async function collectJournalData(
        from armies a
        join regions r on r.id = a.target_region_id
        join kingdoms fk on fk.id = a.kingdom_id
-       where a.status = 'marching' and r.owner_kingdom_id = $1 and a.kingdom_id <> $1 and a.arrives_at > $2
+       where a.status = 'marching' and not a.is_returning and r.owner_kingdom_id = $1 and a.kingdom_id <> $1 and a.arrives_at > $2
        order by a.arrives_at`,
       [row.id, to],
     );
@@ -137,7 +141,29 @@ export async function collectJournalData(
       ).length,
     });
   }
-  return { dayNumber, battles, kingdoms };
+  const ranking = await seasonScores(tx, seasonId, at);
+  const [previous] = await tx.query<{ data: JournalData }>(
+    'select data from chronicle_entries where season_id = $1 and kind = $2 and published_at < $3 order by published_at desc limit 1',
+    [seasonId, KIND, to],
+  );
+  const pointsChanges = Object.fromEntries(
+    ranking.map((entry) => {
+      const baseline = previous?.data.ranking?.find((r) => r.kingdomId === entry.kingdomId)?.breakdown;
+      const wins = kingdoms.find((k) => k.id === entry.kingdomId)?.battlesWon ?? 0;
+      const start =
+        previous && !previous.data.ranking
+          ? { ...entry.breakdown, battles: entry.breakdown.battles - wins * POINTS.battleWon }
+          : {
+              capital: POINTS.independentCapital,
+              vassals: 0,
+              ordinary: STARTING_REGION_TERRAIN.length * POINTS.ordinaryRegion,
+              rare: 0,
+              battles: 0,
+            };
+      return [entry.kingdomId, scoreChanges(entry.breakdown, baseline ?? start)];
+    }),
+  );
+  return { dayNumber, battles, kingdoms, ranking, pointsChanges };
 }
 
 /**
@@ -224,7 +250,7 @@ export async function listJournals(
       day: r.day,
       dayNumber: r.data.dayNumber,
       publishedAt: r.published_at.getTime(),
-      groupText: r.body,
+      groupText: r.data.ranking ? r.body : formatGroupJournal(r.data),
       myText: mine ? formatKingdomJournal(r.data, mine) : null,
     };
   });

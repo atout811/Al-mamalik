@@ -1,4 +1,13 @@
-import { BUILDINGS, currentAmount, RESOURCE_IDS, RESOURCES, type BuildingId } from '@mamalik/shared';
+import {
+  BUILDINGS,
+  currentAmount,
+  economyRisks,
+  RESOURCE_IDS,
+  RESOURCES,
+  STARVATION_LOSS_PER_HOUR,
+  UPKEEP_WARNING_HOURS,
+  type BuildingId,
+} from '@mamalik/shared';
 import { api } from '../api.ts';
 import { formatDuration, formatGameTime, formatPerHour } from '../format.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
@@ -11,7 +20,7 @@ const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 
 
 /** The command centre: your name and rates, the builders' queue, then armies and training. */
 export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: string }) {
-  const { kingdom, error, actionError, busy, now, run } = state;
+  const { kingdom, error, busy, now, run } = state;
   const army = useArmyBlocks(state, kingdomId);
   if (error && !kingdom)
     return (
@@ -91,7 +100,22 @@ export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: 
       },
     );
   }
-  if (actionError) builders.push({ k: 'text', tone: 'bad', text: actionError });
+  for (const { resource, ratePerHour, emptyInHours } of economyRisks(kingdom.resources, now)) {
+    const name = RESOURCES.find((r) => r.id === resource)?.nameAr ?? resource;
+    const empty =
+      emptyInHours === 0
+        ? resource === 'food'
+          ? `المخزون خلص والجيش بيخسر ${STARVATION_LOSS_PER_HOUR * 100}٪ كل ساعة`
+          : 'المخزون خلص'
+        : emptyInHours !== null && emptyInHours <= UPKEEP_WARNING_HOURS
+          ? `المخزون هيخلص خلال ${formatDuration(emptyInHours * 3_600_000)}`
+          : '';
+    blocks.push({
+      k: 'text',
+      tone: 'bad',
+      text: [`${name} ${formatPerHour(ratePerHour)}`, empty].filter(Boolean).join(' · '),
+    });
+  }
   blocks.push({ k: 'card', title: 'البنّايين', children: builders }, ...army.blocks);
 
   return (

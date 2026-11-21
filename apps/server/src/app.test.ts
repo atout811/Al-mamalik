@@ -65,7 +65,10 @@ describe('auth', () => {
     expect((await app.inject({ method: 'GET', url: '/me' })).statusCode).toBe(401);
     const bad = await app.inject({ method: 'GET', url: '/me', headers: { authorization: 'Bearer nope' } });
     expect(bad.statusCode).toBe(401);
-    expect(bad.json()).toEqual({ error: 'unauthorized' });
+    expect(bad.json()).toMatchObject({
+      error: 'unauthorized',
+      details: { code: 'unauthorized', hint: expect.any(String) },
+    });
   });
 });
 
@@ -215,19 +218,28 @@ describe('seasons', () => {
     await db.addAuthUser(users.omar);
     const res = await join(users.omar, seasonId, 'الجنوب');
     expect(res.statusCode).toBe(409);
-    expect(res.json()).toEqual({ error: 'profile_required' });
+    expect(res.json()).toMatchObject({
+      error: 'profile_required',
+      details: { code: 'profile_required', hint: expect.any(String) },
+    });
   });
 
   it('allows one kingdom per player per season', async () => {
     await join(users.hesham, seasonId, 'الشمال');
     const again = await join(users.hesham, seasonId, 'الشمال 2');
-    expect(again.json()).toEqual({ error: 'already_joined' });
+    expect(again.json()).toMatchObject({
+      error: 'already_joined',
+      details: { code: 'already_joined', hint: expect.any(String) },
+    });
   });
 
   it('rejects a kingdom name already used in the season', async () => {
     await signUp(users.omar, 'عمر');
     await join(users.hesham, seasonId, 'الشمال');
-    expect((await join(users.omar, seasonId, 'الشمال')).json()).toEqual({ error: 'name_taken' });
+    expect((await join(users.omar, seasonId, 'الشمال')).json()).toMatchObject({
+      error: 'name_taken',
+      details: { code: 'name_taken', hint: expect.any(String) },
+    });
   });
 
   it('rejects bad kingdom names', async () => {
@@ -252,7 +264,10 @@ describe('seasons', () => {
     expect(new Set(capitals.map((c) => c.capital_region_id)).size).toBe(3);
 
     const fourth = await join(users.nour, seasonId, 'الغرب');
-    expect(fourth.json()).toEqual({ error: 'season_full' });
+    expect(fourth.json()).toMatchObject({
+      error: 'season_full',
+      details: { code: 'season_full', hint: expect.any(String) },
+    });
   });
 
   it('fills slots in spread order', async () => {
@@ -284,7 +299,10 @@ describe('seasons', () => {
 
   it('refuses to join an ended season', async () => {
     clock = Date.UTC(2026, 10, 30);
-    expect((await join(users.hesham, seasonId, 'الشمال')).json()).toEqual({ error: 'season_closed' });
+    expect((await join(users.hesham, seasonId, 'الشمال')).json()).toMatchObject({
+      error: 'season_closed',
+      details: { code: 'season_closed', hint: expect.any(String) },
+    });
     const list = await app.inject({ method: 'GET', url: '/seasons', headers: as(users.hesham) });
     expect(list.json().seasons).toEqual([]);
   });

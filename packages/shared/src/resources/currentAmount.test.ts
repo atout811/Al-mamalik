@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { MIN_STORAGE_CAP, STORAGE_HOURS } from '../config/resources.ts';
-import { capForRate, currentAmount, MS_PER_HOUR, settle, type ResourceState } from './currentAmount.ts';
+import {
+  capForRate,
+  changeCapacity,
+  currentAmount,
+  MS_PER_HOUR,
+  settle,
+  type ResourceState,
+} from './currentAmount.ts';
 
 const T0 = Date.UTC(2026, 10, 20, 12, 0, 0);
 const hours = (h: number) => T0 + h * MS_PER_HOUR;
@@ -108,6 +115,14 @@ describe('settle', () => {
   it('does not move updatedAt backwards', () => {
     expect(settle(base, hours(-1))).toEqual(base);
   });
+});
+
+it('trims stock on a cap shrink and preserves refund overflow while capacity is unchanged', () => {
+  const stored = { ...base, amount: 1786, cap: 2000 };
+  const shrunk = changeCapacity(stored, 1000);
+  expect(shrunk).toMatchObject({ amount: 1000, cap: 1000 });
+  expect(currentAmount(shrunk, hours(1))).toBe(1000);
+  expect(changeCapacity({ ...shrunk, amount: 1100 }, 1000).amount).toBe(1100);
 });
 
 describe('capForRate', () => {

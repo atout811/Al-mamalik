@@ -116,7 +116,7 @@ describe('guidance', () => {
     );
     expect(moves.incoming?.arrivesAt).toBe(100);
     expect(moves.bandits).toEqual(adjacent);
-    expect(banditEstimate(3)).toBe('3');
+    expect(banditEstimate(3)).toBe('1–4');
     expect(moves.upgrade).toMatchObject({ type: 'castle', level: 2 });
     expect(suggestedBuild(basic, 0, 'farm')).toMatchObject({ regionId: 'farm', type: 'farm' });
     expect(suggestedBuild(basic, MS_PER_HOUR)).toBeNull();

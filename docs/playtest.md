@@ -43,12 +43,14 @@ Quote JSON arguments for your shell.
 | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `status`                                                                        | Show Cairo time, truce, day, rank, resources, buildings, queues, armies, regions and unread alerts        |
 | `map`                                                                           | List terrain, ownership, defenders where known, adjacency (`~` means river crossing) and your supply line |
-| `scout <region>`                                                                | Show last-seen enemy troops and defenses from your latest fight there                                     |
+| `scout <region>`                                                                | Show a bandit range, last-seen enemy defenses, or a rough adjacent estimate                               |
 | `build <building> [plot]`                                                       | Build in an owned region. The plot is a region ID and defaults to the capital                             |
 | `upgrade <building> [plot]`                                                     | Upgrade an existing building. Supply its region if several match                                          |
 | `cancel <queueId>`                                                              | Cancel a build or training order and get a refund                                                         |
 | `train <unit> <count>`                                                          | Queue troops at the corresponding military building                                                       |
 | `march <army> <region> [assault\|siege] [plan-json] [units-json]`               | Send a stationed army. Default is all its units in a direct assault                                       |
+| `recall <army>`                                                                 | Turn around a marching army                                                                               |
+| `costs [building\|unit] [level]`                                                | Show config prices, timing, upkeep and allowed plots                                                      |
 | `garrison <rule> [wall-json] [gate-json]`                                       | Assign stationed capital troops to the wall and gate, with the rest in reserve                            |
 | `fortify <kind> <col> <row>` or `fortify <edit-json>`                           | Add one piece or submit a batch with `place` and `remove` lists                                           |
 | `cancel-fort`                                                                   | Cancel the active fortification order                                                                     |
@@ -73,6 +75,7 @@ pnpm -s bot bot1 map
 pnpm -s bot bot1 march <army-id> <region-id>
 ```
 
+Add `--preview` to `march` to get its estimate and ETA without sending the army. Normal marches print the estimate too.
 The barracks must finish before training, and the troops must finish before marching. An optional march
 plan can set `side` (`N`, `E`, `S`, `W`), `waves` (arrays of unit names), `targetPriority` (`gate`,
 `weakest_wall`, `towers`) and `retreatLossShare` (0–1). Pass `{}` as the plan if you only want to set

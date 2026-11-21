@@ -1,4 +1,6 @@
 import {
+  regionField,
+  REGION_FIELD,
   roadEntrySide,
   validateRegionFieldOrders,
   type ApproachSide,
@@ -62,6 +64,15 @@ export async function setRegionField(
       [kingdom.id, input.regionId],
     );
     const error = validateRegionFieldOrders(region.terrain, cleanUnits(army?.units ?? {}), input.orders);
+    if (error === 'field_bad_position')
+      throw new ApiError(409, error, {
+        need: regionField(region.terrain)
+          .filter((p) => p.id !== 'camp')
+          .map((p) => p.id),
+        have: Object.keys(input.orders.placements),
+      });
+    if (error === 'field_bad_stance')
+      throw new ApiError(409, error, { need: REGION_FIELD.ambushTerrain, have: region.terrain });
     if (error) throw new ApiError(409, error);
     await tx.query('update regions set field_orders = $2::jsonb where id = $1', [
       input.regionId,

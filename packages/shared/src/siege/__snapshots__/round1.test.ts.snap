@@ -1,0 +1,286 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`round-one field combat > records the 1.0×, 1.2× and 1.7× golden cases on forest 1`] = `
+[
+  [
+    {
+      "attackerSurvivors": 23,
+      "defenderSurvivors": 30,
+      "ending": "retreat",
+      "side": "N",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 23,
+      "defenderSurvivors": 30,
+      "ending": "retreat",
+      "side": "E",
+      "tick": 38,
+    },
+    {
+      "attackerSurvivors": 23,
+      "defenderSurvivors": 33,
+      "ending": "retreat",
+      "side": "S",
+      "tick": 37,
+    },
+    {
+      "attackerSurvivors": 23,
+      "defenderSurvivors": 32,
+      "ending": "retreat",
+      "side": "W",
+      "tick": 36,
+    },
+  ],
+  [
+    {
+      "attackerSurvivors": 34,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "N",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 34,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "E",
+      "tick": 38,
+    },
+    {
+      "attackerSurvivors": 33,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "S",
+      "tick": 39,
+    },
+    {
+      "attackerSurvivors": 29,
+      "defenderSurvivors": 26,
+      "ending": "defender_retreat",
+      "side": "W",
+      "tick": 39,
+    },
+  ],
+  [
+    {
+      "attackerSurvivors": 61,
+      "defenderSurvivors": 25,
+      "ending": "defender_retreat",
+      "side": "N",
+      "tick": 35,
+    },
+    {
+      "attackerSurvivors": 61,
+      "defenderSurvivors": 25,
+      "ending": "defender_retreat",
+      "side": "E",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 59,
+      "defenderSurvivors": 26,
+      "ending": "defender_retreat",
+      "side": "S",
+      "tick": 37,
+    },
+    {
+      "attackerSurvivors": 60,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "W",
+      "tick": 36,
+    },
+  ],
+]
+`;
+
+exports[`round-one field combat > records the 1.0×, 1.2× and 1.7× golden cases on mountain 1`] = `
+[
+  [
+    {
+      "attackerSurvivors": 24,
+      "defenderSurvivors": 33,
+      "ending": "retreat",
+      "side": "N",
+      "tick": 34,
+    },
+    {
+      "attackerSurvivors": 24,
+      "defenderSurvivors": 33,
+      "ending": "retreat",
+      "side": "E",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 23,
+      "defenderSurvivors": 34,
+      "ending": "retreat",
+      "side": "S",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 24,
+      "defenderSurvivors": 34,
+      "ending": "retreat",
+      "side": "W",
+      "tick": 34,
+    },
+  ],
+  [
+    {
+      "attackerSurvivors": 34,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "N",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 34,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "E",
+      "tick": 38,
+    },
+    {
+      "attackerSurvivors": 31,
+      "defenderSurvivors": 26,
+      "ending": "defender_retreat",
+      "side": "S",
+      "tick": 40,
+    },
+    {
+      "attackerSurvivors": 29,
+      "defenderSurvivors": 26,
+      "ending": "defender_retreat",
+      "side": "W",
+      "tick": 39,
+    },
+  ],
+  [
+    {
+      "attackerSurvivors": 60,
+      "defenderSurvivors": 25,
+      "ending": "defender_retreat",
+      "side": "N",
+      "tick": 35,
+    },
+    {
+      "attackerSurvivors": 60,
+      "defenderSurvivors": 25,
+      "ending": "defender_retreat",
+      "side": "E",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 58,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "S",
+      "tick": 37,
+    },
+    {
+      "attackerSurvivors": 59,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "W",
+      "tick": 36,
+    },
+  ],
+]
+`;
+
+exports[`round-one field combat > records the 1.0×, 1.2× and 1.7× golden cases on plains 1`] = `
+[
+  [
+    {
+      "attackerSurvivors": 24,
+      "defenderSurvivors": 30,
+      "ending": "retreat",
+      "side": "N",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 24,
+      "defenderSurvivors": 30,
+      "ending": "retreat",
+      "side": "E",
+      "tick": 38,
+    },
+    {
+      "attackerSurvivors": 23,
+      "defenderSurvivors": 32,
+      "ending": "retreat",
+      "side": "S",
+      "tick": 38,
+    },
+    {
+      "attackerSurvivors": 24,
+      "defenderSurvivors": 32,
+      "ending": "retreat",
+      "side": "W",
+      "tick": 36,
+    },
+  ],
+  [
+    {
+      "attackerSurvivors": 35,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "N",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 35,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "E",
+      "tick": 38,
+    },
+    {
+      "attackerSurvivors": 34,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "S",
+      "tick": 39,
+    },
+    {
+      "attackerSurvivors": 30,
+      "defenderSurvivors": 26,
+      "ending": "defender_retreat",
+      "side": "W",
+      "tick": 39,
+    },
+  ],
+  [
+    {
+      "attackerSurvivors": 61,
+      "defenderSurvivors": 25,
+      "ending": "defender_retreat",
+      "side": "N",
+      "tick": 35,
+    },
+    {
+      "attackerSurvivors": 62,
+      "defenderSurvivors": 25,
+      "ending": "defender_retreat",
+      "side": "E",
+      "tick": 36,
+    },
+    {
+      "attackerSurvivors": 60,
+      "defenderSurvivors": 26,
+      "ending": "defender_retreat",
+      "side": "S",
+      "tick": 37,
+    },
+    {
+      "attackerSurvivors": 60,
+      "defenderSurvivors": 27,
+      "ending": "defender_retreat",
+      "side": "W",
+      "tick": 36,
+    },
+  ],
+]
+`;

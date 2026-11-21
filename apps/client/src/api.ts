@@ -3,6 +3,9 @@ import type {
   BattleLog,
   SiegeLog,
   ApiErrorCode,
+  BattleEstimate,
+  RefusalDetails,
+  TroopRange,
   FortEdit,
   FortKind,
   FortPiece,
@@ -46,6 +49,7 @@ export class ApiRequestError extends Error {
   constructor(
     readonly status: number,
     readonly code: ApiErrorCode | 'internal' | 'network',
+    readonly details?: RefusalDetails,
   ) {
     super(code);
   }
@@ -67,8 +71,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiRequestError(0, 'network');
   }
-  const json = (await res.json().catch(() => ({}))) as { error?: ApiErrorCode };
-  if (!res.ok) throw new ApiRequestError(res.status, json.error ?? 'internal');
+  const json = (await res.json().catch(() => ({}))) as { error?: ApiErrorCode; details?: RefusalDetails };
+  if (!res.ok) throw new ApiRequestError(res.status, json.error ?? 'internal', json.details);
   return json as T;
 }
 
@@ -109,6 +113,7 @@ export interface KingdomView {
     terrain: TerrainId;
     hasIron: boolean;
     fieldOrders: RegionFieldOrders | null;
+    exposed?: boolean;
   }[];
   buildings: { regionId: string; type: string; level: number }[];
   militaryPopulation: number;
@@ -120,6 +125,8 @@ export interface KingdomView {
     targetRegionId: string | null;
     departsAt: number | null;
     arrivesAt: number | null;
+    returning?: boolean;
+    returnStartFraction?: number;
     /** Region ids walked, while marching. */
     path: string[] | null;
   }[];
@@ -189,6 +196,7 @@ export interface MapRegion {
   isCapital: boolean;
   hasIron: boolean;
   banditTroops: number;
+  banditRange?: TroopRange;
   fortLevel?: number;
   defence?: number;
 }
@@ -250,6 +258,21 @@ const realApi = {
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
   scout: (kingdomId: string, regionId: string) =>
     request<{ scout: ScoutSnapshot | null }>('GET', `/kingdoms/${kingdomId}/scout/${regionId}`),
+  recall: (kingdomId: string, armyId: string) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches/${armyId}/recall`),
+  marchPreview: (
+    kingdomId: string,
+    fromRegionId: string,
+    targetRegionId: string,
+    units: Record<string, number>,
+    plan?: AttackPlanV2,
+  ) =>
+    request<{ estimate: BattleEstimate }>('POST', `/kingdoms/${kingdomId}/marches/preview`, {
+      fromRegionId,
+      targetRegionId,
+      units,
+      ...(plan ? { plan } : {}),
+    }),
   march: (
     kingdomId: string,
     fromRegionId: string,

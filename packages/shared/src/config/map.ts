@@ -57,6 +57,15 @@ export const BANDIT_TERRAIN_MULTIPLIER: Readonly<Partial<Record<TerrainId, numbe
   mountain: 1.1,
 };
 
+export const SCOUTING = {
+  banditRangeStep: 5,
+  adjacentRangeStep: 10,
+  banditArcherShares: [0, 0.33],
+  adjacentArcherShares: [0, 0.5],
+  sampleSeeds: ['recon:1', 'recon:2', 'recon:3'],
+} as const;
+export const BANDIT_REINFORCEMENTS = { intervalHours: 24, spearmen: 2, maxIntervals: 7 } as const;
+
 export const CITADEL_NAME = 'القلعة الكبرى';
 
 export const REGION_NAME_PREFIXES: Readonly<Record<Exclude<TerrainId, 'great_citadel'>, readonly string[]>> =

@@ -2,8 +2,8 @@ import { MARCH_BASE_HOURS_PER_HOP } from '../config/army.ts';
 import { MIN_MARCH_HOURS } from '../config/season.ts';
 import { RIVER_CROSSING_SPEED_MULTIPLIER, TERRAINS, type TerrainId } from '../config/terrain.ts';
 import { UNITS, type UnitId } from '../config/units.ts';
-import type { UtcMillis } from '../resources/currentAmount.ts';
-import { addAwakeTime } from '../time/truce.ts';
+import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
+import { addAwakeTime, awakeTimeBetween } from '../time/truce.ts';
 
 export type UnitCounts = Readonly<Partial<Record<UnitId, number>>>;
 
@@ -95,9 +95,8 @@ export function findRoute(
   const link = (x: string, y: string, crossesRiver: boolean) => {
     const t = terrain.get(y);
     if (!t) return;
-    const speed = TERRAINS[t].marchSpeedMultiplier * (crossesRiver ? RIVER_CROSSING_SPEED_MULTIPLIER : 1);
     const list = adj.get(x) ?? [];
-    list.push({ to: y, hours: MARCH_BASE_HOURS_PER_HOP / speed });
+    list.push({ to: y, hours: marchLegHours(t, crossesRiver) });
     adj.set(x, list);
   };
   for (const e of edges) {
@@ -141,6 +140,49 @@ export function findRoute(
     at = p;
   }
   return { path, hours: dist.get(to) ?? 0 };
+}
+
+export function marchLegHours(terrain: TerrainId, crossesRiver: boolean): number {
+  const speed = TERRAINS[terrain].marchSpeedMultiplier * (crossesRiver ? RIVER_CROSSING_SPEED_MULTIPLIER : 1);
+  return MARCH_BASE_HOURS_PER_HOP / speed;
+}
+
+export function marchProgress(departsAt: UtcMillis, arrivesAt: UtcMillis, now: UtcMillis): number {
+  if (now <= departsAt || arrivesAt <= departsAt) return 0;
+  if (now >= arrivesAt) return 1;
+  const duration = awakeTimeBetween(departsAt, arrivesAt);
+  return duration ? Math.min(1, awakeTimeBetween(departsAt, Math.min(arrivesAt, now)) / duration) : 0;
+}
+
+/** Turn around on the current leg, then retrace each traversed edge in reverse order. */
+export function recallRoute(
+  path: readonly string[],
+  outboundHours: readonly number[],
+  inboundHours: readonly number[],
+  units: UnitCounts,
+  departsAt: UtcMillis,
+  arrivesAt: UtcMillis,
+  now: UtcMillis,
+) {
+  let travelled = marchProgress(departsAt, arrivesAt, now) * outboundHours.reduce((sum, n) => sum + n, 0);
+  let hours = 0;
+  for (const [i, leg] of outboundHours.entries()) {
+    const reverse = inboundHours[i] ?? leg;
+    if (travelled <= leg) {
+      const fraction = travelled / leg;
+      const active = fraction > 0;
+      hours += reverse * fraction;
+      const duration = Math.round((hours / (armySpeed(units) ?? 1)) * MS_PER_HOUR);
+      return {
+        path: path.slice(0, i + (active ? 2 : 1)).reverse(),
+        startFraction: active ? 1 - fraction : 0,
+        arrivesAt: duration > 0 ? addAwakeTime(now, duration) : now,
+      };
+    }
+    travelled -= leg;
+    hours += reverse;
+  }
+  return { path: path.slice(0, 1), startFraction: 0, arrivesAt: now };
 }
 
 /** Travel time in hours for an army of `units` over a route of `routeHours` (at speed 1); never under the minimum. */

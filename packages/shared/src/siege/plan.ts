@@ -85,6 +85,7 @@ export interface ScoutSnapshot {
   readonly pieces: readonly SimPiece[];
   /** Defenders as counted then. */
   readonly units: UnitCounts;
+  readonly unitsConcealed?: boolean;
 }
 
 /** Last-seen data taken from a battle log the attacker fought there: shape of the walls, not hidden traps. */
@@ -97,6 +98,7 @@ export function snapshotFromLog(log: SiegeLog, regionId: string, seenAt: number)
       .filter((s) => s.kind !== 'spikes' && s.kind !== 'oil')
       .map((s) => ({ kind: s.kind, col: s.col, row: s.row })),
     units: log.field?.stance === 'ambush' ? {} : log.defenderBefore,
+    ...(log.field?.stance === 'ambush' ? { unitsConcealed: true } : {}),
   };
 }
 

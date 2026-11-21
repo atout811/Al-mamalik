@@ -7,6 +7,7 @@ import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
 import { siegeFamine, siegeSurrender } from './siege.ts';
 import { furyEnd, rebellionFight } from './vassal.ts';
+import { economyWatch } from './economyWatch.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -19,7 +20,12 @@ interface EventRow {
   fires_at: Date;
 }
 
-type Handler = (tx: Queryable, payload: Record<string, unknown>, firesAt: UtcMillis) => Promise<void>;
+type Handler = (
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  firesAt: UtcMillis,
+  eventId: string,
+) => Promise<void>;
 
 /**
  * A build finished: the building appears (or levels up), the economy is recomputed from `firesAt`
@@ -78,6 +84,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   siege_surrender: siegeSurrender,
   rebellion_fight: rebellionFight,
   fury_end: furyEnd,
+  economy_watch: economyWatch,
 };
 
 /**
@@ -110,7 +117,7 @@ export async function processDueEvents(
       await db.transaction(async (tx) => {
         const handler = HANDLERS[event.type];
         if (!handler) throw new Error(`no handler for event type "${event.type}"`);
-        await handler(tx, event.payload, event.fires_at.getTime());
+        await handler(tx, event.payload, event.fires_at.getTime(), event.id);
         await tx.query(
           `update scheduled_events set status = 'done', processed_at = $2, attempts = attempts + 1
            where id = $1 and status = 'pending'`,

@@ -1,3 +1,16 @@
+import type { RefusalDetails, RefusalValue } from '@mamalik/shared';
+
+const describe = (value: RefusalValue | undefined) =>
+  value === undefined
+    ? ''
+    : typeof value !== 'object'
+      ? String(value)
+      : Array.isArray(value)
+        ? value.join(', ')
+        : Object.entries(value)
+            .map(([key, n]) => `${key} ${Math.round(Number(n) * 10) / 10}`)
+            .join(', ');
+
 const BASE = 'http://127.0.0.1:3100';
 
 export function client(name?: string) {
@@ -21,7 +34,21 @@ export function client(name?: string) {
         error?: string;
         message?: string;
         issues?: string[];
+        details?: RefusalDetails;
       };
+      if (error.details) {
+        const { code, need, have, hint } = error.details;
+        throw new Error(
+          [
+            code,
+            need === undefined ? '' : `need ${describe(need)}`,
+            have === undefined ? '' : `have ${describe(have)}`,
+            hint,
+          ]
+            .filter(Boolean)
+            .join(' | '),
+        );
+      }
       const issues = error.issues?.filter(Boolean).join(', ');
       throw new Error(
         `${error.error ?? error.message ?? response.statusText}${issues ? ` (${issues})` : ''}`,

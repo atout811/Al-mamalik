@@ -66,11 +66,17 @@ describe('region fields', () => {
   });
 
   it('golden: moving the archers or approaching from the opposite road flips the result', () => {
-    const attackers = { archer: 34 };
+    const attackers = { archer: 24 };
     const defenders = { archer: 14, spearman: 14 };
     const hill = { stance: 'hold', placements: { north: { archer: 14 } } } as const;
     const held = fight(attackers, defenders, 'N', hill);
-    expect(golden(held)).toEqual(['defender_won', 'attackers_wiped', 22, {}, { archer: 3, spearman: 14 }]);
+    expect(golden(held)).toEqual([
+      'defender_won',
+      'retreat',
+      28,
+      { archer: 11 },
+      { archer: 3, spearman: 14 },
+    ]);
     expect(fight(attackers, defenders, 'N', hill)).toEqual(held);
     expect(
       golden(
@@ -79,38 +85,38 @@ describe('region fields', () => {
           placements: { south: { archer: 14 } },
         }),
       ),
-    ).toEqual(['attacker_won', 'defenders_wiped', 31, { archer: 25 }, {}]);
+    ).toEqual(['attacker_won', 'defender_retreat', 29, { archer: 24 }, { archer: 14 }]);
     expect(golden(fight(attackers, defenders, 'S', hill))).toEqual([
       'attacker_won',
-      'defenders_wiped',
-      37,
-      { archer: 8 },
-      {},
+      'defender_retreat',
+      31,
+      { archer: 24 },
+      { archer: 14, spearman: 1 },
     ]);
     const delay = fight(attackers, defenders, 'N', { ...hill, stance: 'delay', fallbackLossPct: 10 });
     expect(golden(delay)).toEqual([
       'attacker_won',
       'defender_retreat',
-      14,
-      { archer: 11 },
-      { archer: 10, spearman: 14 },
+      15,
+      { archer: 17 },
+      { archer: 11, spearman: 14 },
     ]);
-    expect(delay.events).toContainEqual({ t: 14, type: 'retreat', side: 'defender', lostShare: 4 / 28 });
+    expect(delay.events).toContainEqual({ t: 15, type: 'retreat', side: 'defender', lostShare: 3 / 28 });
   });
 
   it('golden: forest ambush wins a fight the same defenders lose with hold', () => {
-    const attackers = { archer: 15 };
+    const attackers = { archer: 12 };
     const defenders = { swordsman: 10 };
     const placements = { south: defenders };
     expect(golden(fight(attackers, defenders, 'S', { stance: 'hold', placements }))).toEqual([
       'attacker_won',
-      'defenders_wiped',
-      16,
-      attackers,
-      {},
+      'defender_retreat',
+      23,
+      { archer: 10 },
+      { swordsman: 5 },
     ]);
     const ambush = fight(attackers, defenders, 'S', { stance: 'ambush', placements });
-    expect(golden(ambush)).toEqual(['defender_won', 'attackers_wiped', 21, {}, { swordsman: 6 }]);
+    expect(golden(ambush)).toEqual(['defender_won', 'retreat', 25, { archer: 5 }, { swordsman: 7 }]);
     expect(ambush.events.find((e) => e.type === 'melee' || e.type === 'shoot')).toMatchObject({
       type: 'melee',
       squad: expect.stringMatching(/^D/),

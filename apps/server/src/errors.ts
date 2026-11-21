@@ -1,12 +1,99 @@
-import type { ApiErrorCode } from '@mamalik/shared';
+import {
+  shortfall,
+  type ApiErrorCode,
+  type RefusalDetails,
+  type ResourceAmounts,
+  type ResourceCost,
+} from '@mamalik/shared';
+
+const hints: Record<RefusalDetails['code'], string> = {
+  unauthorized: 'Sign in again.',
+  bad_request: 'Check the required fields and their values.',
+  not_found: 'Refresh and select an available item.',
+  profile_required: 'Set your profile name before joining.',
+  season_closed: 'Choose an open season.',
+  season_full: 'Choose a season with a free slot.',
+  season_not_started: 'Wait for the season to start.',
+  already_joined: 'Open your existing kingdom in this season.',
+  name_taken: 'Choose a different kingdom name.',
+  building_unavailable: 'Choose an available building.',
+  wrong_location: 'Choose a plot where this order is allowed.',
+  no_production_here: 'Choose terrain with the required resource deposit.',
+  already_building: 'Wait for the current order or cancel it.',
+  max_level: 'This building is at its highest level.',
+  castle_level_too_low: 'Upgrade your castle first.',
+  queue_full: 'Wait for a build slot or cancel a waiting order.',
+  not_enough_resources: 'Wait for income or cancel a queued order to cover the shortfall.',
+  unit_unavailable: 'Choose an available unit.',
+  bad_count: 'Choose a valid batch size.',
+  no_training_building: 'Build the required military building first.',
+  not_enough_population: 'Upgrade houses to make room for more troops.',
+  training_queue_full: 'Wait for a training slot or cancel a waiting order.',
+  no_army: 'Select troops stationed in the source region.',
+  not_enough_units: 'Reduce the number of troops assigned.',
+  no_route: 'Choose a reachable destination.',
+  same_region: 'Choose a destination other than the source.',
+  fort_busy: 'Wait for or cancel the active fortification order.',
+  fort_empty_edit: 'Add a placement or removal.',
+  fort_too_many: 'Split the changes into smaller batches.',
+  fort_bad_cell: 'Pick a cell within the capital grid.',
+  fort_bad_kind: 'Choose a supported fortification piece.',
+  fort_cell_taken: 'Pick a free cell or remove the existing piece.',
+  fort_on_building: 'Select a free cell outside building footprints.',
+  fort_nothing_to_remove: 'Select a cell containing a fortification.',
+  fort_needs_wall: 'Place this piece against a compatible wall.',
+  fort_limit: 'Remove a piece or upgrade the castle to raise the limit.',
+  fort_castle_level: 'Upgrade your castle first.',
+  garrison_bad_rule: 'Choose a supported defence rule.',
+  garrison_bad_unit: 'Assign trained units to the garrison.',
+  garrison_not_enough_units: 'Assign fewer troops and keep the rest in reserve.',
+  garrison_wall_full: 'Free space on the wall or build more wall or tower pieces.',
+  garrison_gate_full: 'Free space at the gate or build another gate.',
+  field_bad_position: 'Use a post shown on this region’s field.',
+  field_bad_stance: 'Choose hold or delay. Ambush requires forest.',
+  field_bad_threshold: 'Set a fallback loss percentage only for the delay stance.',
+  field_bad_unit: 'Use trained units and whole troop counts.',
+  rate_limited: 'Wait before trying again.',
+  army_too_small: 'Send more troops to attack the capital.',
+  army_not_marching: 'Choose an army still on an outbound march.',
+  capital_protected: 'Wait for the protection period to end.',
+  vassal_cannot_attack_overlord: 'Declare rebellion to fight your overlord.',
+  vassal_capital_locked: 'Choose a different target while this capital is occupied.',
+  vassal_garrison_required: 'Leave enough troops to hold the capital.',
+  siege_not_foreign: 'Choose an enemy region to besiege.',
+  siege_not_found: 'Select an active siege.',
+  not_a_vassal: 'Rebellion requires an overlord.',
+  rebellion_pending: 'Wait for the scheduled rebellion.',
+  truce_hours: 'Wait until the night truce ends.',
+  quest_incomplete: 'Finish the quest objectives before claiming the reward.',
+  internal: 'Try again shortly.',
+};
+
+export function refusal(
+  code: RefusalDetails['code'],
+  fields: Partial<Omit<RefusalDetails, 'code'>> = {},
+): RefusalDetails {
+  return { code, hint: hints[code], ...fields };
+}
+
+export function resourceRefusal(have: ResourceAmounts, cost: ResourceCost): ApiError | undefined {
+  const missing = shortfall(have, cost);
+  if (!missing.length) return;
+  return new ApiError(409, 'not_enough_resources', {
+    need: Object.fromEntries(missing.map((r) => [r, cost[r] ?? 0])),
+    have: Object.fromEntries(missing.map((r) => [r, have[r]])),
+  });
+}
 
 /** An expected failure with an HTTP status and a stable code the client can translate. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: ApiErrorCode,
-    message: string = code,
+    fields?: Partial<Omit<RefusalDetails, 'code'>>,
   ) {
-    super(message);
+    super(code);
+    this.details = refusal(code, fields);
   }
+  readonly details: RefusalDetails;
 }

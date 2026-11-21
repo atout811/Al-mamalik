@@ -23,6 +23,16 @@ const k = (name: string, over: Partial<JournalKingdom> = {}): JournalKingdom => 
 
 const data: JournalData = {
   dayNumber: 9,
+  ranking: [
+    {
+      kingdomId: 'النهر',
+      name: 'النهر',
+      rank: 1,
+      points: 220,
+      breakdown: { capital: 100, rare: 120, ordinary: 0, vassals: 0, battles: 0 },
+    },
+  ],
+  pointsChanges: { النهر: [{ source: 'rare', change: 40 }] },
   battles: [
     {
       regionName: 'الوادي',
@@ -74,10 +84,23 @@ describe('formatters', () => {
     const text = formatGroupJournal(data);
     expect(text).toContain('جرنال الممالك — اليوم 9');
     expect(text).toContain('واخدت الإقليم');
-    expect(text).toContain('1- الشمال (5)');
+    expect(text).toContain('1- النهر (220 نقطة) · +40 الأقاليم النادرة');
     expect(text).toContain('بطل اليوم: مملكة الشمال');
     expect(text).toContain('خيبة اليوم: مملكة النهر');
     expect(text).not.toContain('100');
+  });
+  it('groups bandit victories for each kingdom', () => {
+    const win = {
+      regionName: 'الجبل',
+      attackerName: 'النهر',
+      defenderName: null,
+      attackerWon: true,
+      captured: true,
+      casualties: 10,
+    };
+    const text = formatGroupJournal({ ...data, battles: [win, { ...win, regionName: 'الوادي' }] });
+    expect(text).toContain('النهر كسبت 2 معارك ضد قطاع الطرق في الجبل، الوادي');
+    expect(text.match(/قطاع الطرق/g)).toHaveLength(1);
   });
   it('a quiet day says so', () => {
     expect(formatGroupJournal({ ...data, battles: [], kingdoms: [k('أ')] })).toContain('يوم هادي');

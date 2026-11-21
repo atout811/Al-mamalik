@@ -115,7 +115,9 @@ describe('visibility and political style', () => {
       ],
     });
     expect(atlas.marches.map((m) => m.id)).toEqual(['ok']);
-    expect([25, 100, 200, 300, 900].map((time) => marchFraction(move, time))).toEqual([0, 0, 0.5, 1, 1]);
+    expect(
+      [25, 100, 200, 300, 900].map((time) => marchFraction({ ...move, ignoreTruce: true }, time)),
+    ).toEqual([0, 0, 0.5, 1, 1]);
   });
 });
 

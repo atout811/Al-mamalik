@@ -155,5 +155,14 @@ export const API_ERRORS = [
   'rebellion_pending',
   'truce_hours',
   'quest_incomplete',
+  'army_not_marching',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
+
+export type RefusalValue = string | number | readonly string[] | Readonly<Record<string, number>>;
+export interface RefusalDetails {
+  code: ApiErrorCode | 'internal';
+  need?: RefusalValue;
+  have?: RefusalValue;
+  hint: string;
+}

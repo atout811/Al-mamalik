@@ -3,6 +3,7 @@ import { JOURNAL_LOCAL_HOUR } from '../config/season.ts';
 import { RESOURCES } from '../config/resources.ts';
 import { UNITS, type UnitId } from '../config/units.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
+import { type ScoreRow, type scoreChanges } from '../season/score.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
 
 /** Facts about one battle in the journal window, with names already resolved. */
@@ -35,6 +36,8 @@ export interface JournalData {
   readonly dayNumber: number;
   readonly battles: readonly JournalBattle[];
   readonly kingdoms: readonly JournalKingdom[];
+  readonly ranking?: readonly ScoreRow[];
+  readonly pointsChanges?: Readonly<Record<string, ReturnType<typeof scoreChanges>>>;
 }
 
 export const JOURNAL_WINDOW_MS = 24 * MS_PER_HOUR;
@@ -53,9 +56,47 @@ export function cairoDayKey(t: UtcMillis): string {
   return `${l.year}-${String(l.month).padStart(2, '0')}-${String(l.day).padStart(2, '0')}`;
 }
 
-/** Standings by number of regions. ⚠ Real score points come later (docs/decisions.md). */
-export function rankKingdoms(kingdoms: readonly JournalKingdom[]): JournalKingdom[] {
-  return [...kingdoms].sort((a, b) => b.regions - a.regions || a.name.localeCompare(b.name, 'ar'));
+const scoreSource = {
+  capital: 'العاصمة',
+  vassals: 'التوابع',
+  rare: 'الأقاليم النادرة',
+  ordinary: 'الأقاليم العادية',
+  battles: 'انتصارات المعارك',
+} as const;
+
+function pointsLine(data: JournalData, id: string): string {
+  const changes = data.pointsChanges?.[id] ?? [];
+  return changes
+    .map(({ source, change }) => `${change > 0 ? '+' : ''}${change} ${scoreSource[source]}`)
+    .join('، ');
+}
+
+function battleLines(battles: readonly JournalBattle[]): string[] {
+  const wins = new Map<string, JournalBattle[]>();
+  const losses: JournalBattle[] = [];
+  const lines: string[] = [];
+  for (const battle of battles) {
+    if (battle.defenderName) lines.push(battleLine(battle));
+    else if (!battle.attackerWon) losses.push(battle);
+    else {
+      const group = wins.get(battle.attackerName) ?? [];
+      group.push(battle);
+      wins.set(battle.attackerName, group);
+    }
+  }
+  for (const [name, group] of wins) {
+    if (group.length === 1 && group[0]) lines.push(battleLine(group[0]));
+    else
+      lines.push(
+        `⚔️ مملكة ${name} كسبت ${group.length} معارك ضد قطاع الطرق في ${[...new Set(group.map((b) => b.regionName))].join('، ')}.`,
+      );
+  }
+  if (losses.length === 1 && losses[0]) lines.push(battleLine(losses[0]));
+  else if (losses.length > 0)
+    lines.push(
+      `🛡️ قطاع الطرق صدّوا ${losses.length} هجمات من ${[...new Set(losses.map((b) => b.attackerName))].join('، ')}.`,
+    );
+  return lines;
 }
 
 function battleLine(b: JournalBattle): string {
@@ -72,26 +113,29 @@ function battleLine(b: JournalBattle): string {
 export function formatGroupJournal(data: JournalData): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${data.dayNumber}`, ''];
 
-  const top = [...data.battles].sort((a, b) => b.casualties - a.casualties).slice(0, 3);
+  const playerFights = data.battles.filter((b) => b.defenderName).sort((a, b) => b.casualties - a.casualties);
+  const top = [...playerFights.slice(0, 3), ...data.battles.filter((b) => !b.defenderName)];
   if (top.length === 0) {
     lines.push('😴 يوم هادي، مفيش معارك إمبارح.');
   } else {
-    for (const b of top) lines.push(battleLine(b));
+    lines.push(...battleLines(top));
     if (data.battles.length > top.length) {
       lines.push(`وفيه ${data.battles.length - top.length} معارك تانية أصغر.`);
     }
   }
 
-  const captures = data.battles.filter((b) => b.attackerWon && b.captured);
+  const captures = data.battles.filter((b) => b.attackerWon && b.captured && b.defenderName);
   if (captures.length > 0) {
     lines.push('', '🏰 أقاليم غيرت إيدها:');
     for (const b of captures) lines.push(`• ${b.regionName} ← مملكة ${b.attackerName}`);
   }
 
-  const ranking = rankKingdoms(data.kingdoms);
-  if (ranking.length > 0) {
-    lines.push('', '👑 الترتيب (بعدد الأقاليم):');
-    ranking.forEach((k, i) => lines.push(`${i + 1}- ${k.name} (${k.regions})`));
+  if (data.ranking?.length) {
+    lines.push('', '👑 الترتيب بالنقاط');
+    for (const k of data.ranking) {
+      const why = pointsLine(data, k.kingdomId);
+      lines.push(`${k.rank}- ${k.name} (${k.points} نقطة)${why ? ` · ${why}` : ''}`);
+    }
   }
 
   const hero = [...data.kingdoms].sort((a, b) => b.battlesWon - a.battlesWon)[0];
@@ -116,7 +160,9 @@ export function formatKingdomJournal(data: JournalData, kingdom: JournalKingdom)
   const lines: string[] = [`📜 ملخص مملكة ${kingdom.name} — اليوم ${data.dayNumber}`, ''];
   const mine = data.battles.filter((b) => b.attackerName === kingdom.name || b.defenderName === kingdom.name);
   if (mine.length === 0) lines.push('⚔️ مفيش معارك ليك إمبارح.');
-  for (const b of mine) lines.push(battleLine(b));
+  lines.push(...battleLines(mine));
+  const why = pointsLine(data, kingdom.id);
+  if (why) lines.push(`تغيّر النقاط · ${why}`);
 
   for (const b of kingdom.built) {
     lines.push(`🏗️ خلص ${BUILDINGS[b.type as BuildingId]?.nameAr ?? b.type} (مستوى ${b.level})`);

@@ -34,9 +34,9 @@ function assertFinite(state: ResourceState, now: UtcMillis): void {
 /**
  * Stock at `now`: `min(cap, amount + rate × elapsed)`, with two edge rules:
  *
- * - Production never pushes stock past `cap`, but stock that is already above it (a gift or plunder
- *   arrived, or the cap went down) is kept, not trimmed. It just stops growing.
+ * - Production never pushes stock past `cap`; one-off refunds can create overflow.
  * - A negative rate drains stock down to 0 and no further.
+ * - When capacity falls, callers settle at the old capacity before applying the new one.
  *
  * `now` earlier than `updatedAt` counts as no time passing. The result is not rounded; round for display.
  */
@@ -60,6 +60,11 @@ export function settle(state: ResourceState, now: UtcMillis): ResourceState {
     amount: currentAmount(state, now),
     updatedAt: Math.max(state.updatedAt, now),
   };
+}
+
+/** Apply a new capacity after settling at the old rate and capacity. */
+export function changeCapacity(state: ResourceState, cap: number): ResourceState {
+  return { ...state, cap, amount: cap < state.cap ? Math.min(state.amount, cap) : state.amount };
 }
 
 /** Storage cap for a production rate: STORAGE_HOURS of production, never below `floor`. */

@@ -16,12 +16,20 @@ export interface ScoreInput {
   battlesWon: number;
 }
 
+export type ScoreBreakdown = {
+  capital: number;
+  vassals: number;
+  rare: number;
+  ordinary: number;
+  battles: number;
+};
+
 export interface ScoreRow {
   kingdomId: string;
   name: string;
   points: number;
   rank: number;
-  breakdown: { capital: number; vassals: number; rare: number; ordinary: number; battles: number };
+  breakdown: ScoreBreakdown;
 }
 
 /** Gold mines, pastures (horses) and iron mountains are "rare" land. */
@@ -45,6 +53,13 @@ export function scoreKingdom(k: ScoreInput): Omit<ScoreRow, 'rank'> {
   };
   const points = breakdown.capital + breakdown.vassals + rare + ordinary + breakdown.battles;
   return { kingdomId: k.kingdomId, name: k.name, points, breakdown };
+}
+
+export function scoreChanges(current: ScoreBreakdown, previous: ScoreBreakdown) {
+  return (Object.keys(current) as (keyof ScoreBreakdown)[]).flatMap((source) => {
+    const change = current[source] - previous[source];
+    return change ? [{ source, change }] : [];
+  });
 }
 
 /** Highest points first; ties share a rank (1, 2, 2, 4). */

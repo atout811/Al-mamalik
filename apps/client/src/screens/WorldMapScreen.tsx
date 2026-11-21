@@ -1,3 +1,4 @@
+import { DEMO } from '../demo.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { unitTotal, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
@@ -97,7 +98,11 @@ export function WorldMapScreen({
     const feed: MapVisualFeed = visualDemo ? mapPreview(map, Date.now()) : map;
     const marches = visualDemo
       ? (feed.marches ?? [])
-      : live.marches.map((m) => ({ ...m, ownerKingdomId: map.myKingdomId }));
+      : live.marches.map((m) => ({
+          ...m,
+          ownerKingdomId: map.myKingdomId,
+          ignoreTruce: DEMO && !visualDemo,
+        }));
     return prepareAtlas({ ...feed, marches });
   }, [map, live]);
   const iron = useMemo(() => new Map((map?.regions ?? []).map((r) => [r.id, r.hasIron])), [map]);

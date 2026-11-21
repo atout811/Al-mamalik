@@ -235,7 +235,10 @@ describe('region field orders and interception', () => {
     );
     clock = (column?.arrivesAt ?? 0) + SECOND;
     const winner = await get(aId, A_USER);
-    expect(winner.regions.find((r) => r.id === fort)?.fieldOrders).toBeNull();
+    expect(winner.regions.find((r) => r.id === fort)?.fieldOrders).toEqual({
+      stance: 'hold',
+      placements: {},
+    });
     expect(await newestFieldBattle(fort)).toMatchObject({ version: 2, side: 'E', field: { stance: 'hold' } });
     expect(await newestFieldBattle(goal)).toBeUndefined();
     expect(winner.sieges).toEqual([]);

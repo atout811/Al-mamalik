@@ -17,8 +17,8 @@ import {
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
-import { ApiError } from './errors.ts';
-import { cancelTraining, marchArmy, startTraining } from './services/army.ts';
+import { ApiError, refusal } from './errors.ts';
+import { cancelTraining, marchArmy, recallArmy, startTraining } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { setGarrison } from './services/garrison.ts';
@@ -29,7 +29,7 @@ import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { claimQuest } from './services/guidance.ts';
 import { getSeasonMap } from './services/map.ts';
-import { getScout } from './services/scout.ts';
+import { previewMarch, scoutRegion } from './services/scout.ts';
 import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons } from './services/seasons.ts';
@@ -75,17 +75,24 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const createLimit = rateLimiter(20, 60_000, now);
   const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
 
+  app.setNotFoundHandler((_req, reply) =>
+    reply.status(404).send({ error: 'not_found', details: refusal('not_found') }),
+  );
   app.setErrorHandler((err, req, reply) => {
-    if (err instanceof ApiError) return reply.status(err.status).send({ error: err.code });
+    if (err instanceof ApiError)
+      return reply.status(err.status).send({ error: err.code, details: err.details });
     if (err instanceof ZodError) {
-      return reply
-        .status(400)
-        .send({ error: 'bad_request', issues: err.issues.map((i) => i.path.join('.')) });
+      return reply.status(400).send({
+        error: 'bad_request',
+        issues: err.issues.map((i) => i.path.join('.')),
+        details: refusal('bad_request', { need: err.issues.map((i) => i.path.join('.')).filter(Boolean) }),
+      });
     }
-    if ((err as { statusCode?: number }).statusCode === 400)
-      return reply.status(400).send({ error: 'bad_request' });
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500)
+      return reply.status(status).send({ error: 'bad_request', details: refusal('bad_request') });
     req.log.error(err);
-    return reply.status(500).send({ error: 'internal' });
+    return reply.status(500).send({ error: 'internal', details: refusal('internal') });
   });
 
   app.get('/health', () => ({ ok: true, storageHours: STORAGE_HOURS }));
@@ -163,14 +170,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/seasons/:seasonId/map', async (req) => {
     const user = await requireUser(req);
-    const map = await getSeasonMap(deps.db, user.id, param(req, 'seasonId'));
+    const map = await getSeasonMap(deps.db, user.id, param(req, 'seasonId'), now());
     return { map, serverNow: now() };
   });
 
   app.get('/kingdoms/:kingdomId/scout/:regionId', async (req) => {
     const user = await requireUser(req);
-    const scout = await getScout(deps.db, user.id, param(req, 'kingdomId'), param(req, 'regionId'));
-    return { scout, serverNow: now() };
+    const serverNow = now();
+    const scout = await scoutRegion(
+      deps.db,
+      user.id,
+      param(req, 'kingdomId'),
+      param(req, 'regionId'),
+      serverNow,
+    );
+    return { ...scout, serverNow };
   });
 
   app.get('/seasons/:seasonId/journals', async (req) => {
@@ -308,6 +322,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { kingdom, serverNow: now() };
   });
 
+  app.post('/kingdoms/:kingdomId/marches/preview', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = MarchCommand.parse(req.body);
+    return previewMarch(deps.db, {
+      userId: user.id,
+      kingdomId,
+      fromRegionId: body.fromRegionId,
+      targetRegionId: body.targetRegionId,
+      units: body.units,
+      plan: body.plan,
+      now: now(),
+    });
+  });
+
   app.post('/kingdoms/:kingdomId/marches', async (req, reply) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
@@ -324,6 +353,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
     return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/marches/:armyId/recall', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    await recallArmy(deps.db, { userId: user.id, kingdomId, armyId: param(req, 'armyId'), now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId);
+    return { kingdom, serverNow: now() };
   });
 
   app.post('/kingdoms/:kingdomId/sieges/:siegeId/assault', async (req) => {

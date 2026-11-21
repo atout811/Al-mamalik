@@ -1,3 +1,4 @@
+import { marchLegHours } from '@mamalik/shared';
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import { formatDuration } from '../format.ts';
@@ -507,10 +508,21 @@ class MapScene extends AtlasScene {
       const faction = this.factions.get(march.ownerKingdomId) ?? 'blue';
       let total = 0;
       for (let i = 1; i < march.path.length; i++) {
-        const from = this.geo.centres[index.get(march.path[i - 1] ?? '') ?? -1];
+        const start = this.geo.centres[index.get(march.path[i - 1] ?? '') ?? -1];
         const to = this.geo.centres[index.get(march.path[i] ?? '') ?? -1];
-        if (!from || !to) continue;
-        const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        if (!start || !to) continue;
+        const startFraction = i === 1 ? (march.startFraction ?? 0) : 0;
+        const from: typeof start = [
+          start[0] + (to[0] - start[0]) * startFraction,
+          start[1] + (to[1] - start[1]) * startFraction,
+        ];
+        const terrain = this.atlas.regions[index.get(march.path[i] ?? '') ?? -1]?.detail?.terrain;
+        const edge = this.atlas.edges.find(
+          (e) =>
+            (e.a === march.path[i - 1] && e.b === march.path[i]) ||
+            (e.b === march.path[i - 1] && e.a === march.path[i]),
+        );
+        const length = (1 - startFraction) * marchLegHours(terrain ?? 'plains', edge?.crossesRiver ?? false);
         if (length <= 0) continue;
         total += length;
         segments.push({ from, to, length, end: total });

@@ -10,7 +10,7 @@ import { BATTLE_DEFENCE_DIVISOR } from '../config/battle.ts';
 import { FORTS, type FortKind } from '../config/fortify.ts';
 import { GARRISON_CAPACITY } from '../config/garrison.ts';
 import { positionEffect, REGION_FIELD } from '../config/regionField.ts';
-import { SIEGE } from '../config/siege.ts';
+import { OPEN_FIELD, SIEGE } from '../config/siege.ts';
 import { TERRAINS } from '../config/terrain.ts';
 import { COUNTER_DAMAGE_MULTIPLIER, UNIT_IDS, UNITS, type UnitId } from '../config/units.ts';
 import type { DefenceGarrison } from '../garrison/garrison.ts';
@@ -252,6 +252,7 @@ export function simulateBattleV2(
   const region = defenceRules.field;
   const ambushStance = region?.stance === 'ambush' && defenceRules.terrain === REGION_FIELD.ambushTerrain;
   const fieldPositions = new Map(region?.posts.map((post) => [idxOf(post.col, post.row), post.kind]));
+  const openField = !!region && layout.length === 0;
   const side: ApproachSide = plan.side ?? 'S';
   const priority: TargetPriority = plan.targetPriority ?? 'gate';
   const events: SiegeEvent[] = [];
@@ -570,8 +571,11 @@ export function simulateBattleV2(
   };
   const strengthOf = (s: Squad): number => {
     if (s.side === 'attacker') return 1000;
-    let st = permille(terrain.defenceMultiplier);
-    if (s.unit === 'archer') st = Math.floor((st * permille(terrain.defendingArcherMultiplier)) / 1000);
+    const terrainMultiplier =
+      terrain.defenceMultiplier * (s.unit === 'archer' ? terrain.defendingArcherMultiplier : 1);
+    let st = permille(
+      openField ? 1 + (terrainMultiplier - 1) * OPEN_FIELD.terrainBonusShare : terrainMultiplier,
+    );
     if (onWallCell[idxOf(s.c, s.r)]) st = Math.floor((st * permille(UNITS[s.unit].onWallMultiplier)) / 1000);
     return Math.floor((st * (effectOf(s)?.damagePermille ?? 1000)) / 1000);
   };
@@ -581,9 +585,8 @@ export function simulateBattleV2(
     (effectOf(s)?.range ?? 0);
   const livePos = (s: Squad): boolean => s.alive && s.spawned;
   const dmgToUnits = (s: Squad, target: Squad): number => {
-    const scale = isSiege(s.unit)
-      ? Math.floor((SIEGE.damagePermille * SIEGE.siegeVsUnitsPermille) / 1000)
-      : SIEGE.damagePermille;
+    const damage = openField ? OPEN_FIELD.damagePermille : SIEGE.damagePermille;
+    const scale = isSiege(s.unit) ? Math.floor((damage * SIEGE.siegeVsUnitsPermille) / 1000) : damage;
     const base = count(s) * UNITS[s.unit].attack;
     return Math.floor(
       (base * scale * matchupPermille(s.unit, target.unit) * strengthOf(s) * luckOf(s.side)) /
@@ -820,7 +823,12 @@ export function simulateBattleV2(
       for (const s of liveA) {
         const here = idxOf(s.c, s.r);
         const foe = pickTarget(s, rangeOf(s), visibleD, false);
-        const nearby = campReached ? pickTarget(s, W * 2, visibleD, false) : undefined;
+        const nearby = pickTarget(
+          s,
+          campReached ? W * 2 : openField ? OPEN_FIELD.engageRange : 0,
+          visibleD,
+          false,
+        );
         const pathToFight = nearby ? field('walk', [idxOf(nearby.c, nearby.r)]) : walkField;
         if (s.unit === 'ladders') {
           if (s.deployed) continue;
@@ -904,7 +912,12 @@ export function simulateBattleV2(
           if (foe) attackUnits(s, foe);
           else {
             // Positions cover their approaches until an enemy reaches the camp.
-            const intruder = campReached ? pickTarget(s, W * 2, liveA, false) : undefined;
+            const intruder = pickTarget(
+              s,
+              campReached ? W * 2 : openField ? OPEN_FIELD.engageRange : 0,
+              liveA,
+              false,
+            );
             const goal = intruder ?? s.home;
             if (dist(s, goal) > 0) advance(s, field('def', [idxOf(goal.c, goal.r)]), 'def');
           }
@@ -1057,15 +1070,22 @@ export function simulateBattleV2(
         endTick = tick;
         break;
       }
-      if (plan.retreatLossShare !== undefined && lostShare >= plan.retreatLossShare) {
+      const retreatAt = plan.retreatLossShare ?? (openField ? OPEN_FIELD.attackerRetreatShare : undefined);
+      if (retreatAt !== undefined && lostShare >= retreatAt) {
         log({ t: tick, type: 'retreat', lostShare: Math.round(lostShare * 1000) / 1000 });
         ending = 'retreat';
         endTick = tick;
         break;
       }
-      if (region?.stance === 'delay' && region.fallbackLossPct !== undefined) {
+      const fallbackAt =
+        region?.stance === 'delay'
+          ? region.fallbackLossPct
+          : openField
+            ? OPEN_FIELD.defenderRetreatShare * 100
+            : undefined;
+      if (fallbackAt !== undefined) {
         const lost = defenderTotal0 - sumUnits(countsOf(defenders));
-        if (lost * 100 >= defenderTotal0 * region.fallbackLossPct) {
+        if (lost * 100 >= defenderTotal0 * fallbackAt) {
           log({ t: tick, type: 'retreat', side: 'defender', lostShare: lost / defenderTotal0 });
           ending = 'defender_retreat';
           endTick = tick;

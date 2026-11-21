@@ -14,6 +14,12 @@ import {
   defenceEstimate,
   FORTS,
   fieldBattleDefence,
+  estimateBattle,
+  marchLegHours,
+  recallRoute,
+  SCOUTING,
+  troopRange,
+  type AttackPlanV2,
   findRoute,
   generateMap,
   fortResult,
@@ -798,6 +804,74 @@ export const demoApi = {
       scout:
         first?.id === regionId ? snapshotFromLog(sampleBattle().log, regionId, Date.now() - 6 * HOUR) : null,
     });
+  },
+  marchPreview: async (
+    _id: string,
+    from: string,
+    to: string,
+    units: Record<string, number>,
+    plan?: AttackPlanV2,
+  ) => {
+    const { kingdom, map } = w();
+    const route = routeToFirstFight(map.regions, map.edges, from, to, kingdom.id);
+    const target = map.regions.find((r) => r.id === route?.path.at(-1));
+    const { scout } = await demoApi.scout(kingdom.id, target?.id ?? '');
+    return {
+      estimate: estimateBattle(
+        units,
+        plan ?? {},
+        !target
+          ? { kind: 'unknown' }
+          : target.ownerKingdomId === kingdom.id
+            ? { kind: 'friendly' }
+            : scout
+              ? { kind: 'last_seen', scout, isCapital: target.isCapital, fortLevel: target.fortLevel ?? 0 }
+              : target.ownerKingdomId
+                ? { kind: 'unknown' }
+                : {
+                    kind: 'bandits',
+                    terrain: target.terrain,
+                    fortLevel: 0,
+                    troops: troopRange(target.banditTroops, SCOUTING.banditRangeStep),
+                  },
+      ),
+    };
+  },
+  recall: (_id: string, armyId: string) => {
+    const { kingdom, map } = w();
+    const army = kingdom.armies.find((a) => a.id === armyId);
+    if (army?.returning) return reply();
+    const [from] = army?.path ?? [];
+    if (!army?.path || !from || army.departsAt === null || army.arrivesAt === null)
+      return Promise.reject(new ApiRequestError(409, 'army_not_marching'));
+    const now = Date.now();
+    const legs = army.path.slice(1).map((to, i) => {
+      const origin = army.path?.[i];
+      const edge = map.edges.find((e) => (e.a === origin && e.b === to) || (e.a === to && e.b === origin));
+      const terrain = (id: string | undefined) => map.regions.find((r) => r.id === id)?.terrain ?? 'plains';
+      return {
+        out: marchLegHours(terrain(to), edge?.crossesRiver ?? false),
+        back: marchLegHours(terrain(origin), edge?.crossesRiver ?? false),
+      };
+    });
+    const route = recallRoute(
+      army.path,
+      legs.map((l) => l.out),
+      legs.map((l) => l.back),
+      army.units,
+      army.departsAt,
+      army.arrivesAt,
+      now,
+    );
+    Object.assign(army, {
+      returning: true,
+      returnStartFraction: route.startFraction,
+      targetRegionId: from,
+      path: route.path,
+      departsAt: now,
+      arrivesAt: showSample() ? route.arrivesAt : now + Math.min(DEMO_MARCH_MS, now - army.departsAt),
+    });
+    return reply();
   },
   march: (
     _id: string,

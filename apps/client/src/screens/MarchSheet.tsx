@@ -3,6 +3,8 @@ import {
   buildAttackPlan,
   isUnitId,
   previewAttack,
+  rangeText,
+  type BattleEstimate,
   unitTotal,
   UNITS,
   type ScoutSnapshot,
@@ -37,7 +39,7 @@ export function MarchSheet({
   to: string | null;
   onClose: () => void;
 }) {
-  const { kingdom, busy, now, run, actionError } = state;
+  const { kingdom, busy, now, run } = state;
   const stationed = (kingdom?.armies ?? []).filter(
     (a): a is KingdomView['armies'][number] & { regionId: string } =>
       a.status === 'stationed' && !!a.regionId,
@@ -52,7 +54,7 @@ export function MarchSheet({
     for (const [id, n] of Object.entries(army?.units ?? {})) out[id] = Math.min(n ?? 0, send[id] ?? n ?? 0);
     return out;
   }, [army, send]);
-  const chosen = Object.fromEntries(Object.entries(units).filter(([, n]) => n > 0));
+  const chosen = useMemo(() => Object.fromEntries(Object.entries(units).filter(([, n]) => n > 0)), [units]);
   const route =
     source && target && unitTotal(chosen) > 0 ? routePreview(map, source, target, chosen, now) : null;
   const targetRegion = map.regions.find((r) => r.id === (route?.blockedAt ?? target));
@@ -68,15 +70,39 @@ export function MarchSheet({
     if (!enemyCapital || !kingdomId) return;
     let live = true;
     api
-      .scout(kingdomId, target)
+      .scout(kingdomId, targetRegion?.id ?? target)
       .then((r) => live && setScout(r.scout))
       .catch(() => live && setScout(null));
     return () => {
       live = false;
     };
-  }, [enemyCapital, target, kingdomId]);
+  }, [enemyCapital, target, targetRegion?.id, kingdomId]);
   /** The plan the sheet shows is exactly what `march` sends. */
-  const plan = enemyCapital ? buildAttackPlan(draftFromPlanner(planner, !!scout), chosen) : undefined;
+  const plan = useMemo(
+    () => (enemyCapital ? buildAttackPlan(draftFromPlanner(planner, !!scout), chosen) : undefined),
+    [enemyCapital, planner, scout, chosen],
+  );
+  const [estimate, setEstimate] = useState<BattleEstimate | null>(null);
+  const hasRoute = !!route;
+  useEffect(() => {
+    setEstimate(null);
+    if (!kingdomId || !hasRoute) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void api
+        .marchPreview(kingdomId, source, target, chosen, plan)
+        .then((r) => {
+          if (active) setEstimate(r.estimate);
+        })
+        .catch(() => {
+          if (active) setEstimate({ source: 'unknown', outlook: 'unknown' });
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [kingdomId, source, target, chosen, plan, hasRoute]);
   const bandits = !targetRegion?.ownerKingdomId && (targetRegion?.banditTroops ?? 0) > 0;
   const title = `${nameOf(source)} ← ${target ? nameOf(target) : 'اختار الوجهة'}`;
 
@@ -157,6 +183,28 @@ export function MarchSheet({
         })),
       );
     }
+    if (route && estimate?.outlook !== 'friendly') {
+      const outlook = {
+        unknown: 'الدفاع مجهول',
+        unfavorable: 'فرص الفوز ضعيفة',
+        uncertain: 'النتيجة مش مضمونة',
+        favorable: 'فرص الفوز كويسة',
+      };
+      blocks.push({
+        k: 'text',
+        tone: estimate?.outlook === 'unfavorable' ? 'bad' : 'ink',
+        text: estimate
+          ? `تقدير المعركة · ${outlook[estimate.outlook]}${estimate.defenders ? ` · دفاع ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` · خسائر محتملة ${rangeText(estimate.attackerLosses)}` : ''}${estimate.seenAt ? ` · آخر رصد ${formatGameTime(estimate.seenAt)}` : ''}`
+          : 'بنجمع تقدير المعركة…',
+      });
+    }
+    if (estimate?.source === 'adjacent' || estimate?.source === 'last_seen')
+      blocks.push({
+        k: 'text',
+        size: 13,
+        tone: 'muted',
+        text: 'التقدير ممكن يتغيّر لو الحامية اتحركت أو فيه فخاخ مخفية.',
+      });
     if (enemyCapital && scout !== undefined)
       blocks.push(...plannerBlocks(scout, chosen, planner, setPlanner));
     if (enemyCapital && scout) {
@@ -173,11 +221,10 @@ export function MarchSheet({
     }
     if (enemy) blocks.push({ k: 'text', tone: 'bad', text: 'هتحارب صاحب الأرض عند الوصول، وهيجيله إنذار.' });
     if (bandits) blocks.push({ k: 'text', tone: 'muted', text: 'قطاع طرق: هتحارب الحامية.' });
-    if (actionError) blocks.push({ k: 'text', tone: 'bad', text: actionError });
     blocks.push({
       k: 'button',
       label: 'يلا',
-      disabled: busy || !route || unitTotal(chosen) === 0,
+      disabled: busy || !route || !estimate || unitTotal(chosen) === 0,
       onTap: () =>
         void run(() => api.march(kingdom?.id ?? '', source, target, chosen, plan), false).then((sent) => {
           if (sent) onClose();

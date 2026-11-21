@@ -10,6 +10,8 @@ import {
   populationUsed,
   kingdomUpkeep,
   resourceBreakdown,
+  regionExposure,
+  unitTotal,
   type Completion,
   type QuestEvidence,
   type QuestId,
@@ -40,6 +42,7 @@ export interface KingdomView {
     terrain: TerrainId;
     hasIron: boolean;
     fieldOrders: RegionFieldOrders | null;
+    exposed: boolean;
   }[];
   buildings: { regionId: string; type: string; level: number }[];
   /** Soldiers trained, marching, stationed or in training orders, as population. */
@@ -52,6 +55,8 @@ export interface KingdomView {
     targetRegionId: string | null;
     departsAt: number | null;
     arrivesAt: number | null;
+    returning: boolean;
+    returnStartFraction: number;
     /** Region ids walked, while marching. */
     path: string[] | null;
   }[];
@@ -208,9 +213,11 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     target_region_id: string | null;
     departs_at: Date | null;
     arrives_at: Date | null;
+    is_returning: boolean;
+    return_start_fraction: number;
     path: string[] | null;
   }>(
-    `select id, status, region_id, units, target_region_id, departs_at, arrives_at, path
+    `select id, status, region_id, units, target_region_id, departs_at, arrives_at, path, is_returning, return_start_fraction
      from armies where kingdom_id = $1 order by status, arrives_at, id`,
     [kingdomId],
   );
@@ -237,7 +244,7 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   }>(
     `select a.id, k.name as from_name, a.target_region_id, a.arrives_at
      from armies a join regions r on r.id = a.target_region_id join kingdoms k on k.id = a.kingdom_id
-     where a.status = 'marching' and r.owner_kingdom_id = $1 and a.kingdom_id <> $1
+     where a.status = 'marching' and not a.is_returning and r.owner_kingdom_id = $1 and a.kingdom_id <> $1
      order by a.arrives_at, a.id`,
     [kingdomId],
   );
@@ -298,6 +305,13 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
   const fort = await getFortView(db, kingdomId);
   const garrison = await getGarrisonView(db, kingdomId);
   const resources = resourcesFromRow(row);
+  const borders = await db.query<{ region_id: string; ownerKingdomId: string | null }>(
+    `select own.id as region_id, neighbor.owner_kingdom_id as "ownerKingdomId"
+     from regions own join region_adjacency e on e.region_a = own.id or e.region_b = own.id
+     join regions neighbor on neighbor.id = case when e.region_a = own.id then e.region_b else e.region_a end
+     where own.owner_kingdom_id = $1`,
+    [kingdomId],
+  );
   const economyRegions = regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron }));
   const economyBuildings = buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level }));
   const armies = armyRows.map((a) => ({
@@ -307,6 +321,8 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
     units: cleanUnits(a.units),
     targetRegionId: a.target_region_id,
     departsAt: a.departs_at?.getTime() ?? null,
+    returning: a.is_returning,
+    returnStartFraction: a.return_start_fraction,
     arrivesAt: a.arrives_at?.getTime() ?? null,
     path: a.status === 'marching' && Array.isArray(a.path) ? a.path : null,
   }));
@@ -348,6 +364,11 @@ export async function getOwnKingdom(db: Queryable, userId: string, kingdomId: st
       terrain: r.terrain,
       hasIron: r.has_iron,
       fieldOrders: r.field_orders,
+      exposed: regionExposure(
+        row.id,
+        unitTotal(armies.find((a) => a.status === 'stationed' && a.regionId === r.id)?.units ?? {}),
+        borders.filter((b) => b.region_id === r.id),
+      ).exposed,
     })),
     buildings: economyBuildings,
     militaryPopulation,

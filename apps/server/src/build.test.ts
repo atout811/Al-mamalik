@@ -138,16 +138,33 @@ describe('building', () => {
     await build(cap, 'granary');
     const full = await build(cap, 'castle');
     expect(full.statusCode).toBe(409);
-    expect(full.json()).toEqual({ error: 'queue_full' });
+    expect(full.json()).toMatchObject({
+      error: 'queue_full',
+      details: { code: 'queue_full', hint: expect.any(String) },
+    });
   });
 
   it('rejects bad commands with clear codes and leaves resources alone', async () => {
     const v = await get();
     const wood0 = amountOf(v, 'wood');
     const err = async (regionId: string, type: string) => (await build(regionId, type)).json();
-    expect(await err(regionOf(v, 'plains'), 'woodcutter')).toEqual({ error: 'no_production_here' });
-    expect(await err(v.capitalRegionId, 'farm')).toEqual({ error: 'wrong_location' });
-    expect(await err(v.capitalRegionId, 'stable')).toEqual({ error: 'building_unavailable' });
+    expect(await err(regionOf(v, 'plains'), 'woodcutter')).toMatchObject({
+      error: 'no_production_here',
+      details: {
+        code: 'no_production_here',
+        need: ['region', 'forest'],
+        have: ['region', 'plains'],
+        hint: expect.any(String),
+      },
+    });
+    expect(await err(v.capitalRegionId, 'farm')).toMatchObject({
+      error: 'wrong_location',
+      details: { code: 'wrong_location', hint: expect.any(String) },
+    });
+    expect(await err(v.capitalRegionId, 'stable')).toMatchObject({
+      error: 'building_unavailable',
+      details: { code: 'building_unavailable', hint: expect.any(String) },
+    });
     expect(amountOf(await get(), 'wood')).toBeCloseTo(wood0);
   });
 
@@ -157,7 +174,15 @@ describe('building', () => {
     await build(plains, 'farm');
     clock += 120 * SECOND;
     const res = await build(plains, 'farm');
-    expect(res.json()).toEqual({ error: 'castle_level_too_low' });
+    expect(res.json()).toMatchObject({
+      error: 'castle_level_too_low',
+      details: {
+        code: 'castle_level_too_low',
+        need: { castle: 2 },
+        have: { castle: 1 },
+        hint: expect.any(String),
+      },
+    });
   });
 
   it('refuses when the player cannot afford it', async () => {
@@ -166,14 +191,25 @@ describe('building', () => {
     expect((await build(v.capitalRegionId, 'barracks')).statusCode).toBe(201); // 130 wood, 20 stone left
     const broke = await build(v.capitalRegionId, 'archery_range'); // needs 180 wood, 40 stone
     expect(broke.statusCode).toBe(409);
-    expect(broke.json()).toEqual({ error: 'not_enough_resources' });
+    expect(broke.json()).toMatchObject({
+      error: 'not_enough_resources',
+      details: {
+        code: 'not_enough_resources',
+        need: { wood: 180, stone: 40 },
+        have: { wood: 130, stone: 20 },
+        hint: expect.any(String),
+      },
+    });
     expect((await get()).queue).toHaveLength(2);
   });
 
   it("won't build before the season starts, in someone else's region, or for another player", async () => {
     clock = STARTS - SECOND;
     const v = await get();
-    expect((await build(regionOf(v, 'plains'), 'farm')).json()).toEqual({ error: 'season_not_started' });
+    expect((await build(regionOf(v, 'plains'), 'farm')).json()).toMatchObject({
+      error: 'season_not_started',
+      details: { code: 'season_not_started', hint: expect.any(String) },
+    });
 
     clock = STARTS;
     const [other] = await db.query<{ id: string }>(

@@ -74,7 +74,7 @@ export function CapitalScreen({
   onDrawn?: () => void;
   moment: Extract<MapMoment, { kind: 'build' }> | null;
 }) {
-  const { kingdom: liveKingdom, run, busy, now, actionError } = state;
+  const { kingdom: liveKingdom, run, busy, now } = state;
   const kingdom = useMemo(
     () => (visualDemo && liveKingdom ? capitalPreview(liveKingdom) : liveKingdom),
     [liveKingdom],
@@ -452,7 +452,6 @@ export function CapitalScreen({
     );
     if (plan.ok && changed && !affordable) dock.push({ k: 'text', tone: 'bad', text: 'الموارد مش كفاية.' });
   }
-  if (actionError) dock.push({ k: 'text', tone: 'bad', text: actionError });
 
   return (
     <div className="world-map-wrap capital-atlas" style={atlasChrome}>

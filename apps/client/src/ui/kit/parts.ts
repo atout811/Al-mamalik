@@ -39,16 +39,18 @@ export function kitBanner(
   w: number,
   title: string,
   color: BannerColor = 'blue',
+  textSize = 30,
 ): Phaser.GameObjects.Container {
   const ribbon = new Patch(scene, RIBBON[color], -w / 2, -52, w, 0);
   const label = kitText(scene, 0, -6, title, {
-    size: 30,
-    font: 'display',
+    size: textSize,
+    font: textSize < 30 ? 'body' : 'display',
     bold: true,
     color: COLORS.cream,
     align: 'center',
     stroke: '#2a3a4a',
   });
+  if (textSize < 30 && label.width > w - 46) label.setScale((w - 46) / label.width);
   const c = scene.add.container(x, y, [ribbon, label]);
   c.setSize(ribbon.outW, ribbon.outH);
   return c;
@@ -271,15 +273,29 @@ export type ToastKind = 'info' | 'good' | 'bad';
 const TOAST_COLOR: Record<ToastKind, BannerColor> = { info: 'blue', good: 'yellow', bad: 'red' };
 
 /** Slides a ribbon down from the top edge, holds, slides out. Several toasts stack. */
-export function kitToast(scene: Phaser.Scene, text: string, kind: ToastKind = 'info', ms = 2200): void {
+export function kitToast(
+  scene: Phaser.Scene,
+  text: string,
+  kind: ToastKind = 'info',
+  ms = 2200,
+  y = 62,
+): void {
   const { w } = viewSize(scene);
   const open = (scene.registry.get('kit:toasts') as number | undefined) ?? 0;
   scene.registry.set('kit:toasts', open + 1);
-  const banner = kitBanner(scene, w / 2, -60, Math.min(w - 16, 360), text, TOAST_COLOR[kind]);
+  const banner = kitBanner(
+    scene,
+    w / 2,
+    -60,
+    Math.min(w - 16, 360),
+    text,
+    TOAST_COLOR[kind],
+    text.length > 24 ? 17 : 30,
+  );
   banner.setDepth(10_000).setScrollFactor(0);
   scene.tweens.add({
     targets: banner,
-    y: 62 + open * 84,
+    y: y + open * 84,
     duration: 260,
     ease: 'Back.easeOut',
     onComplete: () => {

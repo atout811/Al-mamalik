@@ -49,7 +49,8 @@ export function timeLine(clock: ClockView, season: { startsAt: number; endsAt: n
 export function resourcesLine(resources: KingdomResources, now: number, detailed = false) {
   return RESOURCE_IDS.map((name) => {
     const value = resources[name];
-    const amount = number(currentAmount(value, now));
-    return `${name} ${amount}${detailed ? `/${number(value.cap)} (${number(value.ratePerHour)}/h)` : ''}`;
+    const amount = currentAmount(value, now);
+    const capacity = amount > value.cap ? ` (cap ${number(value.cap)}, overflow)` : `/${number(value.cap)}`;
+    return `${name} ${number(amount)}${detailed ? `${capacity} (${number(value.ratePerHour)}/h)` : ''}`;
   }).join(' | ');
 }

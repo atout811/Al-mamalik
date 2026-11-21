@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { BUILDINGS, defenceEstimate, productionPerHour, TERRAINS, type BuildingId } from '@mamalik/shared';
+import {
+  BUILDINGS,
+  defenceEstimate,
+  rangeText,
+  productionPerHour,
+  TERRAINS,
+  type BuildingId,
+} from '@mamalik/shared';
 import type { MapRegion } from '../api.ts';
 import { formatGameTime, formatPerHour } from '../format.ts';
 import {
@@ -83,12 +90,11 @@ export function RegionCard({
       color: 'red',
       onTap: guidedType ? onClose : () => setBuilding(false),
     });
-    if (state.actionError) blocks.push({ k: 'text', text: state.actionError, tone: 'bad' });
     return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks }} label={d.name} />;
   }
 
   blocks.push({ k: 'text', text: headline, tone: 'muted' });
-  if (region.fog.kind === 'visible') {
+  if (region.fog.kind === 'visible' && (d.ownerKingdomId || !d.banditTroops)) {
     blocks.push({
       k: 'text',
       text:
@@ -102,6 +108,8 @@ export function RegionCard({
     });
 
   if (mine) {
+    if (view?.exposed)
+      blocks.push({ k: 'text', tone: 'bad', text: 'الإقليم مكشوف. مفيش حامية وفيه مملكة تانية على الحدود.' });
     if (here.length > 0)
       blocks.push({
         k: 'chips',
@@ -156,7 +164,7 @@ export function RegionCard({
         k: 'text',
         text:
           d.banditTroops > 0
-            ? `قطاع طرق · حوالي ${banditEstimate(d.banditTroops)} مقاتل`
+            ? `قطاع طرق · حوالي ${info.banditRange ? rangeText(info.banditRange) : banditEstimate(d.banditTroops)} مقاتل`
             : 'أرض فاضية من غير حامية',
       },
       { k: 'button', label: 'ابعت جيش', disabled: !hasArmyElsewhere, onTap: () => onSend(null, region.id) },

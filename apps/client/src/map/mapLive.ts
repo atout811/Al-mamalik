@@ -7,6 +7,7 @@ import {
   roadEntrySide,
   isRareRegion,
   marchArrival,
+  rangeText,
   POINTS,
   RESOURCES,
   suppliedRegions,
@@ -27,6 +28,7 @@ export interface LiveMarch {
   departsAt: number;
   arrivesAt: number;
   troops: number;
+  startFraction?: number | undefined;
 }
 
 export interface LiveLayer {
@@ -63,6 +65,7 @@ export function buildLive(kingdom: KingdomView | null, map: MapView, now: number
         departsAt: a.departsAt,
         arrivesAt: a.arrivesAt,
         troops: unitTotal(a.units),
+        startFraction: a.returnStartFraction,
       });
     }
   }
@@ -140,7 +143,7 @@ export function routePreview(
             : r.ownerKingdomId
               ? `ملك ${r.ownerName ?? ''}`
               : r.banditTroops > 0
-                ? `قطاع طرق (~${banditEstimate(r.banditTroops)})`
+                ? `قطاع طرق (~${r.banditRange ? rangeText(r.banditRange) : banditEstimate(r.banditTroops)})`
                 : 'أرض فاضية';
     return {
       id,

@@ -1,5 +1,5 @@
 import { Delaunay } from 'd3-delaunay';
-import { createRng, type TerrainId } from '@mamalik/shared';
+import { createRng, marchProgress, type TerrainId } from '@mamalik/shared';
 import type { MapRegion, MapView } from '../api.ts';
 import { clamp01, mix, pigment, rulerPigments } from '../ui/sceneArt.ts';
 
@@ -23,12 +23,15 @@ export interface March {
   arrivesAt: number;
   /** Size of the column, when known (my own armies). */
   troops?: number;
+  startFraction?: number | undefined;
+  ignoreTruce?: boolean;
 }
 
 /** Interpolation for the painted marker on an already published route. */
-export function marchFraction(march: Pick<March, 'departsAt' | 'arrivesAt'>, now: number) {
-  const duration = march.arrivesAt - march.departsAt;
-  return duration > 0 ? clamp01((now - march.departsAt) / duration) : 0;
+export function marchFraction(march: Pick<March, 'departsAt' | 'arrivesAt' | 'ignoreTruce'>, now: number) {
+  const elapsed = march.arrivesAt - march.departsAt;
+  if (march.ignoreTruce) return elapsed > 0 ? clamp01((now - march.departsAt) / elapsed) : 0;
+  return marchProgress(march.departsAt, march.arrivesAt, now);
 }
 
 export interface MapVisualFeed extends MapView {

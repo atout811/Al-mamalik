@@ -1,10 +1,13 @@
 import {
   BUILD_SLOTS,
+  BUILDINGS,
+  changeCapacity,
+  castleLevel,
+  isBuildingId,
   buildSeconds,
   planBuild,
   RESOURCE_IDS,
   settle,
-  shortfall,
   type ResourceAmounts,
   type ResourceCost,
   type ResourceId,
@@ -13,8 +16,9 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import { pgErrorInfo, type Db, type Queryable } from '../db.ts';
-import { ApiError } from '../errors.ts';
+import { ApiError, resourceRefusal } from '../errors.ts';
 import { processDueEvents } from './events.ts';
+import { syncEconomyWatch } from './economyWatch.ts';
 import { resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -38,6 +42,8 @@ export async function writeResources(
   updatedAt: UtcMillis,
   extra?: { rates: ResourceAmounts; caps: ResourceAmounts; populationCap: number },
 ): Promise<void> {
+  const previous = await lockKingdom(tx, kingdomId);
+  const next = {} as Record<ResourceId, ResourceState>;
   const sets: string[] = ['resources_updated_at = $2'];
   const params: unknown[] = [kingdomId, iso(updatedAt)];
   const add = (col: string, value: unknown) => {
@@ -45,7 +51,9 @@ export async function writeResources(
     sets.push(`${col} = $${params.length}`);
   };
   for (const r of RESOURCE_IDS) {
-    add(`${r}_amount`, resources[r].amount);
+    const state = extra ? changeCapacity(resources[r], extra.caps[r]) : resources[r];
+    next[r] = { ...state, ratePerHour: extra?.rates[r] ?? state.ratePerHour, updatedAt };
+    add(`${r}_amount`, state.amount);
     if (extra) {
       add(`${r}_rate_per_hour`, extra.rates[r]);
       add(`${r}_cap`, extra.caps[r]);
@@ -53,6 +61,7 @@ export async function writeResources(
   }
   if (extra) add('population_cap', extra.populationCap);
   await tx.query(`update kingdoms set ${sets.join(', ')} where id = $1`, params);
+  if (previous) await syncEconomyWatch(tx, previous, next, updatedAt);
 }
 
 async function scheduleCompletion(
@@ -148,7 +157,7 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
         [input.kingdomId],
       );
 
-      const plan = planBuild({
+      const state = {
         type: input.type,
         region: {
           id: region.id,
@@ -158,8 +167,31 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
         },
         buildings: buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level })),
         queue: queue.map((q) => ({ regionId: q.region_id, type: q.building_type, status: q.status })),
-      });
-      if (!plan.ok) throw new ApiError(409, plan.error);
+      };
+      const plan = planBuild(state);
+      if (!plan.ok) {
+        const def = isBuildingId(input.type) ? BUILDINGS[input.type] : undefined;
+        if (plan.error === 'castle_level_too_low') {
+          const level = buildings.find((b) => b.region_id === region.id && b.type === input.type)?.level ?? 0;
+          throw new ApiError(409, plan.error, {
+            need: { castle: level + 1 },
+            have: { castle: castleLevel(state.buildings) },
+          });
+        }
+        if (plan.error === 'wrong_location' || plan.error === 'no_production_here') {
+          throw new ApiError(409, plan.error, {
+            need: [
+              def?.location ?? 'any',
+              ...(def?.production?.map((p) => (p.requiresIron ? p.terrain + '+iron' : p.terrain)) ?? []),
+            ],
+            have: [
+              state.region.isCapital ? 'capital' : 'region',
+              region.has_iron ? region.terrain + '+iron' : region.terrain,
+            ],
+          });
+        }
+        throw new ApiError(409, plan.error);
+      }
 
       const settled = {} as Record<ResourceId, ResourceState>;
       const have = {} as Record<ResourceId, number>;
@@ -167,7 +199,8 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
         settled[r] = settle(state, input.now);
         have[r] = settled[r].amount;
       }
-      if (shortfall(have, plan.cost).length > 0) throw new ApiError(409, 'not_enough_resources');
+      const missing = resourceRefusal(have, plan.cost);
+      if (missing) throw missing;
       for (const r of RESOURCE_IDS) {
         settled[r] = { ...settled[r], amount: have[r] - ((plan.cost as ResourceCost)[r] ?? 0) };
       }

@@ -194,15 +194,23 @@ export function useArmyBlocks(
       },
       { k: 'button', label: 'ابعت جيش', w: 180, onTap: () => setMarchFrom(a.regionId) },
     );
-  for (const a of marching)
+  for (const a of marching) {
     armies.push({
       k: 'row',
-      title: `ماشي لـ ${regionName(a.targetRegionId)}`,
+      title: `${a.returning ? 'راجع لـ' : 'ماشي لـ'} ${regionName(a.targetRegionId)}`,
       subtitle: `${unitList(a.units)}\nيوصل ${formatGameTime(a.arrivesAt ?? now)} (بعد ${formatDuration((a.arrivesAt ?? now) - now)})`,
       icon: iconKey(ICON.sword),
       h: 78,
     });
-  if (state.actionError) armies.push({ k: 'text', tone: 'bad', text: state.actionError });
+    if (!a.returning)
+      armies.push({
+        k: 'button',
+        label: 'رجّع الجيش',
+        w: 180,
+        disabled: busy,
+        onTap: () => void run(() => api.recall(kingdomId, a.id)),
+      });
+  }
   blocks.push({ k: 'card', title: 'الجيوش', children: armies });
 
   const overlay = (

@@ -22,6 +22,22 @@ function nextTruceStart(t: UtcMillis): UtcMillis {
   return today > t ? today : atLocalHour(t, 1, TRUCE_START_LOCAL_HOUR);
 }
 
+/** Travel time elapsed between two UTC instants, excluding the night truce. */
+export function awakeTimeBetween(start: UtcMillis, end: UtcMillis): number {
+  let elapsed = 0;
+  let at = start;
+  while (at < end) {
+    if (isTruce(at)) {
+      at = truceEnd(at);
+    } else {
+      const until = Math.min(end, nextTruceStart(at));
+      elapsed += until - at;
+      at = until;
+    }
+  }
+  return elapsed;
+}
+
 /**
  * When something that needs `durationMs` of "awake" time, starting at `start`, finishes. The clock stops
  * during the night truce, so an army still on the road at 01:00 waits and resumes at 09:00.

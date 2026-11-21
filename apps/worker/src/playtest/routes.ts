@@ -113,7 +113,7 @@ export function registerPlaytestRoutes(
       );
       const first = players[0];
       if (!first) throw new Error('Playtest has no kingdoms');
-      const map = await getSeasonMap(tx, first.player_id, seasonId);
+      const map = await getSeasonMap(tx, first.player_id, seasonId, clock.view().gameNow);
       const kingdoms: Snapshot['kingdoms'] = [];
       for (const score of map.scores) {
         const player = players.find((p) => p.id === score.kingdomId);
