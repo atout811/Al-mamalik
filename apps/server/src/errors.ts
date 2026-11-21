@@ -67,6 +67,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   garrison_not_enough_units: 'Assign fewer troops and keep the rest in reserve.',
   garrison_wall_full: 'Free space on the wall or build more wall or tower pieces.',
   garrison_gate_full: 'Free space at the gate or build another gate.',
+  garrison_bad_post: 'Place wall troops on a built wall or tower, and the reserve on a free cell.',
   field_bad_position: 'Use a post shown on this region’s field.',
   field_bad_stance: `Choose a stance: ${Object.entries(STANCE_WORDS)
     .map(([id, text]) => `${id} (${text})`)

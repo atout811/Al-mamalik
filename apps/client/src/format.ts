@@ -144,6 +144,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   garrison_not_enough_units: 'مفيش جنود كفاية في العاصمة.',
   garrison_wall_full: 'السور مش بيشيل الجنود دول. ابني أسوار أو أبراج أكتر.',
   garrison_gate_full: 'البوابة مش بتشيل الجنود دول. ابني بوابة تانية.',
+  garrison_bad_post: 'حط جنود السور على سور أو برج، والاحتياطي في مكان فاضي.',
   field_bad_position: 'الموقع ده مش موجود في الميدان.',
   field_bad_stance:
     'اختار وضع دفاع: صمود (الحامية تحارب لآخر جندي)، أو أخّر وانسحب (ترجع للعاصمة لما خسائرها توصل للنسبة)، أو كمين (مستخبية وبتضرب الأول، في الغابات بس).',

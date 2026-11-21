@@ -67,6 +67,8 @@ describe('garrison', () => {
       gate: {},
       reserve: { archer: 10, spearman: 20 },
       rule: 'reserve_to_breach',
+      posts: [],
+      reserveAt: null,
     });
   });
 
@@ -89,12 +91,42 @@ describe('garrison', () => {
       gate: { spearman: 15 },
       reserve: { archer: 2, spearman: 5 },
       rule: 'archers_hunt_siege',
+      posts: [],
+      reserveAt: null,
     });
     const g = await loadGarrison(db, kingdomId);
     expect(g.params.archersTargetSiege).toBe(true);
     // troops leave: the saved split shrinks instead of going stale
     await db.query(`update armies set units = '{"spearman": 3}'::jsonb where kingdom_id = $1`, [kingdomId]);
     expect((await get()).garrison).toMatchObject({ wall: {}, gate: { spearman: 3 }, reserve: {} });
+  });
+
+  it('keeps where the wall troops stand and where the reserve waits (the plan on the ground)', async () => {
+    await db.query(
+      `insert into fortifications (kingdom_id, col, row, kind, hp) values
+       ($1, 0, 0, 'wall_wood', 300), ($1, 1, 0, 'wall_wood', 300), ($1, 2, 0, 'gate', 400)`,
+      [kingdomId],
+    );
+    const ok = await put({
+      wall: { archer: 4 },
+      gate: {},
+      rule: 'reserve_to_breach',
+      posts: [{ col: 1, row: 0 }],
+      reserveAt: { col: 9, row: 9 },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().kingdom.garrison).toMatchObject({
+      posts: [{ col: 1, row: 0 }],
+      reserveAt: { col: 9, row: 9 },
+    });
+    const g = await loadGarrison(db, kingdomId);
+    expect(g.posts).toEqual([{ col: 1, row: 0 }]);
+    expect(g.reserveAt).toEqual({ col: 9, row: 9 });
+    // a post that is not a wall, and a reserve spot on a wall, are refused
+    const bad = await put({ wall: {}, gate: {}, rule: 'reserve_to_breach', posts: [{ col: 2, row: 0 }] });
+    expect(bad.json().error).toBe('garrison_bad_post');
+    const bad2 = await put({ wall: {}, gate: {}, rule: 'reserve_to_breach', reserveAt: { col: 0, row: 0 } });
+    expect(bad2.json().error).toBe('garrison_bad_post');
   });
 
   it('rejects too many units, bad rule, and other players', async () => {

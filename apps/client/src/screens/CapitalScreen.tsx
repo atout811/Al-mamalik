@@ -768,7 +768,15 @@ export function CapitalScreen({
           busy={busy}
           onClose={() => setGarrisonOpen(false)}
           onSave={(orders) =>
-            void run(() => api.setGarrison(kingdom.id, orders)).then(() => setGarrisonOpen(false))
+            void run(() =>
+              api.setGarrison(kingdom.id, {
+                wall: orders.wall,
+                gate: orders.gate,
+                rule: orders.rule,
+                ...(orders.posts?.length ? { posts: [...orders.posts] } : {}),
+                ...(orders.reserveAt ? { reserveAt: orders.reserveAt } : {}),
+              }),
+            ).then(() => setGarrisonOpen(false))
           }
         />
       ) : editing ? (

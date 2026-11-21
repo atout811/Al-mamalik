@@ -30,6 +30,7 @@ export * from './siege/index.ts';
 export * from './season/score.ts';
 export * from './garrison/drag.ts';
 export * from './siege/plan.ts';
+export * from './siege/boardPlan.ts';
 export * from './config/guidance.ts';
 export * from './kingdom/guidance.ts';
 export * from './kingdom/feedback.ts';

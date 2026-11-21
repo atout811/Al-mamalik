@@ -5,13 +5,17 @@
  */
 import type { UnitCounts } from '../army/march.ts';
 import { isUnitId } from '../army/training.ts';
+import { BATTLE_PLAN } from '../config/siege.ts';
 import { UNIT_IDS, type UnitId } from '../config/units.ts';
 import type { TerrainId } from '../config/terrain.ts';
 import { resolveGarrison, EMPTY_GARRISON_ORDERS } from '../garrison/garrison.ts';
 import { simulateBattleV2 } from './sim.ts';
 import {
   APPROACH_SIDES,
+  LANES,
   TARGET_PRIORITIES,
+  type Lane,
+  type PlanCell,
   type ApproachSide,
   type AttackPlanV2,
   type SiegeLog,
@@ -27,9 +31,11 @@ export interface AttackDraft {
   readonly waves: readonly (readonly UnitId[])[];
   readonly targetPriority?: TargetPriority;
   readonly retreatLossShare?: number;
+  readonly lanes?: Readonly<Partial<Record<UnitId, Lane>>>;
+  readonly siegeTarget?: PlanCell;
 }
 
-export const MAX_WAVES = 4;
+export const MAX_WAVES = BATTLE_PLAN.maxWaves;
 
 /** Cleans a raw plan (from the API or the UI): drops unknown units, repeats and empty waves; clamps the share. */
 export function sanitizeAttackPlan(raw: unknown): AttackPlanV2 {
@@ -40,6 +46,8 @@ export function sanitizeAttackPlan(raw: unknown): AttackPlanV2 {
     waves?: UnitId[][];
     targetPriority?: TargetPriority;
     retreatLossShare?: number;
+    lanes?: Partial<Record<UnitId, Lane>>;
+    siegeTarget?: PlanCell;
   } = {};
   const side = r['side'];
   if (typeof side === 'string' && (APPROACH_SIDES as readonly string[]).includes(side))
@@ -65,6 +73,30 @@ export function sanitizeAttackPlan(raw: unknown): AttackPlanV2 {
   }
   const s = r['retreatLossShare'];
   if (typeof s === 'number' && Number.isFinite(s) && s > 0 && s < 1) out.retreatLossShare = s;
+  const lanes = r['lanes'];
+  if (lanes && typeof lanes === 'object') {
+    const clean: Partial<Record<UnitId, Lane>> = {};
+    for (const [u, l] of Object.entries(lanes as Record<string, unknown>)) {
+      if (isUnitId(u) && typeof l === 'string' && l !== 'centre' && (LANES as readonly string[]).includes(l))
+        clean[u] = l as Lane;
+    }
+    if (Object.keys(clean).length > 0) out.lanes = clean;
+  }
+  const t = r['siegeTarget'] as Record<string, unknown> | undefined;
+  if (t && typeof t === 'object') {
+    const { col, row } = t;
+    if (
+      typeof col === 'number' &&
+      typeof row === 'number' &&
+      Number.isInteger(col) &&
+      Number.isInteger(row) &&
+      col >= 0 &&
+      row >= 0 &&
+      col < 20 &&
+      row < 20
+    )
+      out.siegeTarget = { col, row };
+  }
   return out;
 }
 

@@ -60,6 +60,10 @@ export const AttackPlanSchema = z.object({
     .optional(),
   targetPriority: z.enum(['gate', 'weakest_wall', 'towers']).optional(),
   retreatLossShare: z.number().min(0).max(1).optional(),
+  lanes: z.record(z.string().max(40), z.enum(['left', 'centre', 'right'])).optional(),
+  siegeTarget: z
+    .object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) })
+    .optional(),
 });
 
 export const MarchCommand = z.object({
@@ -117,6 +121,14 @@ export const GarrisonCommand = z.object({
   wall: UnitMapSchema.default({}),
   gate: UnitMapSchema.default({}),
   rule: z.string().min(1).max(40),
+  posts: z
+    .array(z.object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) }))
+    .max(12)
+    .optional(),
+  reserveAt: z
+    .object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) })
+    .nullable()
+    .optional(),
 });
 export type GarrisonCommand = z.infer<typeof GarrisonCommand>;
 
@@ -193,6 +205,7 @@ export const API_ERRORS = [
   'garrison_not_enough_units',
   'garrison_wall_full',
   'garrison_gate_full',
+  'garrison_bad_post',
   'field_bad_position',
   'field_bad_stance',
   'field_bad_threshold',

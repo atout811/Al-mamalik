@@ -199,7 +199,14 @@ export interface KingdomView {
     order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
   };
   /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
-  garrison: { wall: UnitCounts; gate: UnitCounts; reserve: UnitCounts; rule: DefenceRuleId };
+  garrison: {
+    wall: UnitCounts;
+    gate: UnitCounts;
+    reserve: UnitCounts;
+    rule: DefenceRuleId;
+    posts?: { col: number; row: number }[];
+    reserveAt?: { col: number; row: number } | null;
+  };
   /** Active pacts with their end time. */
   pacts: {
     id: string;

@@ -933,3 +933,12 @@ the x1.5 bounty, and anything to spend iron and stone on. Every number below is 
 - **Lazy popularity.** Popularity and population are stored with a timestamp and replayed in 15-minute clock-aligned steps, so any split of the elapsed time gives the same answer. The worker only wakes (`popularity_watch`) at a festival end, a grace end, a forgotten defeat, or every 3 h while people are still moving.
 - **Rule 3.** Harsh taxes (`high`, `harsh`) and short rations (`none`, `half`) fall back to normal 12 h after they were last set; people never fall below 40 or below the soldiers.
 - **Open numbers.** All first-pass values are in `packages/shared/src/config/popularity.ts`; tune after the next playtest.
+
+## 2026-11-21 — M5 step 6: the battle plan on the ground
+
+- Attackers set start zones (flank / middle per unit type), the side, wave order, a tapped siege target and a withdraw
+  rule on the target's own ground; defenders place wall troops on posts they mark and choose where the reserve waits.
+  Both are optional: a plan that sets none of it plays exactly as before.
+- Wall troops stand **only** on the player's posts when any are set (concentration is a real trade-off). No posts = the
+  sim's farthest-point spread.
+- Regions keep their M3 field editor; the capital got the new board. Details in `docs/m5-step6-demo.md`.

@@ -81,6 +81,18 @@ export const SIEGE = {
   presetGarrison: { archersToWallPct: 100, infantryWallPct: 30, infantryGatePct: 20 },
 } as const;
 
+/** The battle plan drawn on the ground (M5 step 6). First-pass values. */
+export const BATTLE_PLAN = {
+  /** Start zones along the chosen side: lateral offset in cells from the middle of that side. */
+  laneOffset: { left: -7, centre: 0, right: 7 },
+  /** Path-cost bias per mille on the structure the attacker tapped as the siege target (lower = more attractive). */
+  targetBiasPermille: 80,
+  /** The most wall posts a defender can set. */
+  maxPosts: 12,
+  /** The most waves an attacker can order. */
+  maxWaves: 4,
+} as const;
+
 /** Taking a capital (GDD § المعارك والحصار). ⚠ First-pass values, see docs/decisions.md. */
 export const CAPITAL_SIEGE = {
   /** Fewest troops that may march on a capital (or besiege any foreign region). Decided 21 Nov. */

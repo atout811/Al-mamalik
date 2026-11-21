@@ -1,4 +1,12 @@
-import { MS_PER_HOUR, unitTotal, type PoliticsView, type RationLevel, type TaxLevel } from '@mamalik/shared';
+import {
+  autoAttackDraft,
+  buildAttackPlan,
+  MS_PER_HOUR,
+  unitTotal,
+  type PoliticsView,
+  type RationLevel,
+  type TaxLevel,
+} from '@mamalik/shared';
 import type { KingdomView } from '../../../server/src/services/kingdoms.ts';
 import type { MapView } from '../../../server/src/services/map.ts';
 import { client } from './http.ts';
@@ -367,7 +375,14 @@ export class ScriptedBot {
       .filter((c) => (this.persona.attacks === 'bandits' ? c.bandit : !c.r.isCapital))
       .sort((a, b) => Number(b.bandit) - Number(a.bandit) || a.r.defence - b.r.defence);
     for (const { r } of candidates.slice(0, 3)) {
-      const order = { fromRegionId: army.regionId, targetRegionId: r.id, mode: 'assault', units: army.units };
+      const order = {
+        fromRegionId: army.regionId,
+        targetRegionId: r.id,
+        mode: 'assault',
+        units: army.units,
+        // Capitals are fought on the plan board's auto plan: siege gear first, cavalry on the flank, withdraw at half.
+        ...(r.isCapital ? { plan: buildAttackPlan(autoAttackDraft(null, army.units), army.units) } : {}),
+      };
       const preview = await this.api<{ estimate: { outlook: string }; breakPactId?: string }>(
         `${base}/marches/preview`,
         'POST',

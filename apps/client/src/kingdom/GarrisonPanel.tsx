@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import Phaser from 'phaser';
 import {
+  autoGarrisonOrders,
   boardFromOrders,
   checkBoard,
   DEFENCE_RULE_IDS,
@@ -14,9 +15,12 @@ import {
   type DefenceRuleId,
   type DefenceZone,
   type DragBoard,
+  type SimPiece,
   type UnitCounts,
   type UnitId,
 } from '@mamalik/shared';
+import { PlanBoard } from '../replay/PlanBoard.tsx';
+import { defendBoardFromOrders, defendOrders } from '../replay/planBoard.ts';
 import { ERROR_MESSAGES } from '../format.ts';
 import { COLORS, kitText } from '../ui/kit/index.ts';
 import type { Block, CustomCtx } from '../ui/panel/blocks.ts';
@@ -64,10 +68,12 @@ const zoneHeight = (squads: Squad[]) =>
 export function useGarrisonBlocks(props: {
   stationed: UnitCounts;
   pieces: readonly { kind: string }[];
-  saved: { wall: UnitCounts; gate: UnitCounts; rule: DefenceRuleId };
+  saved: SavedGarrison;
   busy: boolean;
-  onSave: (orders: { wall: UnitCounts; gate: UnitCounts; rule: DefenceRuleId }) => void;
+  onSave: (orders: SavedGarrison) => void;
   onClose: () => void;
+  /** Opens the plan board: the same garrison placed on the castle's own ground. */
+  onOpenBoard?: () => void;
 }): Block[] {
   const { stationed, saved } = props;
   const [board, setBoard] = useState<DragBoard>(() => boardFromOrders(stationed, saved));
@@ -88,6 +94,16 @@ export function useGarrisonBlocks(props: {
     setBoard((b) => moveSquad(b, stationed, cap, unit, from, to, chunk));
 
   const blocks: Block[] = [
+    ...(props.onOpenBoard
+      ? [
+          {
+            k: 'button',
+            label: 'وزّع الجنود على أرض القلعة',
+            color: 'blue',
+            onTap: props.onOpenBoard,
+          } as Block,
+        ]
+      : []),
     { k: 'text', size: 15, text: 'اسحب الفرق (اضغط مطوّلاً ثم اسحب) على السور أو البوابة أو الاحتياطي' },
     {
       k: 'buttons',
@@ -97,7 +113,13 @@ export function useGarrisonBlocks(props: {
           disabled: props.busy || error !== null,
           onTap: () => {
             const o = ordersFromDrag(board, rule);
-            props.onSave({ wall: o.wall, gate: o.gate, rule });
+            props.onSave({
+              wall: o.wall,
+              gate: o.gate,
+              rule,
+              ...(saved.posts?.length ? { posts: saved.posts } : {}),
+              ...(saved.reserveAt ? { reserveAt: saved.reserveAt } : {}),
+            });
           },
         },
         { label: 'إلغاء', color: 'red', onTap: props.onClose },
@@ -310,8 +332,50 @@ function drawBoard(ctx: CustomCtx, spec: BoardSpec): void {
   }
 }
 
-/** The garrison board as a sheet over the capital. */
+/** Orders as saved: the drag zones plus where the wall troops stand and where the reserve waits. */
+export type SavedGarrison = {
+  wall: UnitCounts;
+  gate: UnitCounts;
+  rule: DefenceRuleId;
+  posts?: readonly { col: number; row: number }[] | undefined;
+  reserveAt?: { col: number; row: number } | null | undefined;
+};
+
+/** The garrison board as a sheet over the capital; its first button opens the board drawn on the castle. */
 export function GarrisonSheet(props: Parameters<typeof useGarrisonBlocks>[0]) {
-  const blocks = useGarrisonBlocks(props);
-  return <PanelCanvas mode="sheet" label="الحامية" model={{ title: 'الحامية', blocks }} />;
+  const [boardOpen, setBoardOpen] = useState(false);
+  const blocks = useGarrisonBlocks({ ...props, onOpenBoard: () => setBoardOpen(true) });
+  const pieces = props.pieces as SimPiece[];
+  const saved = props.saved;
+  return (
+    <>
+      <PanelCanvas mode="sheet" label="الحامية" model={{ title: 'الحامية', blocks }} />
+      {boardOpen && (
+        <PlanBoard
+          model={{
+            mode: 'defend',
+            title: 'خطة دفاع العاصمة',
+            terrain: 'plains',
+            pieces,
+            stationed: props.stationed,
+            initial: defendBoardFromOrders(props.stationed, {
+              wall: saved.wall,
+              gate: saved.gate,
+              rule: saved.rule,
+              ...(saved.posts?.length ? { posts: saved.posts } : {}),
+              ...(saved.reserveAt ? { reserveAt: saved.reserveAt } : {}),
+            }),
+            auto: () =>
+              defendBoardFromOrders(
+                props.stationed,
+                autoGarrisonOrders(props.stationed, pieces.length > 0, saved.rule),
+              ),
+            busy: props.busy,
+            onSave: (b) => props.onSave(defendOrders(b)),
+            onClose: () => setBoardOpen(false),
+          }}
+        />
+      )}
+    </>
+  );
 }

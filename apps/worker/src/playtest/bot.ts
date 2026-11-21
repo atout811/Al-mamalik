@@ -49,6 +49,8 @@ import {
   UPKEEP_WARNING_HOURS,
   type BattleEstimate,
   type VisibleDefence,
+  autoAttackDraft,
+  buildAttackPlan,
   BUILDING_IDS,
   BUILDINGS,
   DEFENCE_RULE_IDS,
@@ -107,14 +109,15 @@ const commands = {
   'cancel <queueId>': 'Cancel a build or training order and refund it',
   'train <unit> <count> [--yes]':
     'Queue troops. Shows cost, upkeep, population room and any income that would go negative; --yes confirms the last case.',
-  'march <army> <region> [assault|siege] [plan-json] [units-json] [--leave unit:n,...] [--drop region:unit:n,...] [--preview|--betray|--yes]':
+  'march <army> <region> [assault|siege] [auto|flank|careful|front|plan-json] [units-json] [--leave unit:n,...] [--drop region:unit:n,...] [--preview|--betray|--yes]':
     'Show the owner, odds, travel time, upkeep and what stays behind, then send the army. --leave keeps troops where they stand (exposure warning if that empties a border region); --drop leaves a garrison in one of your own regions on the road; --preview only shows the plan; --yes confirms an order that pushes an income below zero.',
   'dismiss <army> <unit> <count>':
     'Send troops home for good: frees population and upkeep, no refund. Troops must be standing, not marching.',
   'recall <army>': 'Turn a marching army around on its route',
   'costs [building|unit] [level]':
     'Show costs, time, upkeep, where a building may stand, and (when the server is up) your population room',
-  'garrison <rule> [wall-json] [gate-json]': 'Assign capital wall and gate troops; the rest stay in reserve',
+  'garrison <rule> [wall-json] [gate-json] [posts-json] [reserve-cell-json]':
+    'Assign capital wall and gate troops; the rest stay in reserve. posts-json lists wall or tower cells the wall troops stand on; reserve-cell-json is where the reserve waits',
   'fortify <kind> <col> <row> | <edit-json>': 'Add a fort piece or submit a batch of place/remove edits',
   'cancel-fort': 'Cancel the active fortification order',
   'field <region> <orders-json>': 'Assign a stance and post placements at an outpost',
@@ -534,6 +537,19 @@ async function main() {
       throw new Error(`Provide ${label} as valid JSON.`);
     }
   };
+  /** A plan preset by name (auto, flank, careful, front) or the plan as JSON. */
+  const planArg = (raw: string, units: Record<string, number>): unknown => {
+    const auto = buildAttackPlan(autoAttackDraft(null, units), units);
+    if (raw === 'auto') return auto;
+    if (raw === 'front') return {};
+    if (raw === 'careful') return { ...auto, retreatLossShare: 0.5 };
+    if (raw === 'flank')
+      return {
+        ...auto,
+        lanes: Object.fromEntries(Object.keys(units).map((u, i) => [u, i % 2 ? 'left' : 'right'])),
+      };
+    return json(3, 'attack plan');
+  };
   const integer = (index: number, label: string) => {
     const value = Number(arg(index, label));
     if (!Number.isSafeInteger(value)) throw new Error(`${label} must be an integer`);
@@ -938,7 +954,7 @@ async function main() {
         fromRegionId: army.regionId,
         targetRegionId,
         mode: raiding ? undefined : args[2],
-        plan: !raiding && args[3] ? json(3, 'attack plan') : undefined,
+        plan: !raiding && args[3] ? planArg(args[3], sent) : undefined,
         ...(raiding ? { raidSite: arg(2, 'site key') } : {}),
         units: sent,
         ...(drops.length ? { drops } : {}),
@@ -1007,6 +1023,8 @@ async function main() {
         rule: arg(0, 'rule'),
         wall: args[1] ? json(1, 'wall units') : {},
         gate: args[2] ? json(2, 'gate units') : {},
+        ...(args[3] ? { posts: json(3, 'wall post cells, e.g. [{"col":6,"row":0}]') } : {}),
+        ...(args[4] ? { reserveAt: json(4, 'reserve cell, e.g. {"col":9,"row":9}') } : {}),
       });
       return console.log('Garrison orders saved');
     case 'fortify': {

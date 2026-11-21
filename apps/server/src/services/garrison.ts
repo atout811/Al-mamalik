@@ -7,6 +7,7 @@ import {
   type DefenceGarrison,
   type GarrisonCommand,
   type GarrisonOrders,
+  type PostCell,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
@@ -34,14 +35,19 @@ export async function loadGarrison(db: Queryable, kingdomId: string): Promise<De
     [kingdomId],
   );
   const stationed = await capitalStationed(db, kingdomId, k?.capital_region_id ?? null);
-  const [g] = await db.query<{ wall: Record<string, number>; gate: Record<string, number>; rule: string }>(
-    'select wall, gate, rule from garrisons where kingdom_id = $1',
-    [kingdomId],
-  );
+  const [g] = await db.query<{
+    wall: Record<string, number>;
+    gate: Record<string, number>;
+    rule: string;
+    posts: PostCell[] | null;
+    reserve_at: PostCell | null;
+  }>('select wall, gate, rule, posts, reserve_at from garrisons where kingdom_id = $1', [kingdomId]);
   const orders: GarrisonOrders = {
     wall: cleanUnits(g?.wall ?? {}),
     gate: cleanUnits(g?.gate ?? {}),
     rule: g && isDefenceRule(g.rule) ? g.rule : DEFAULT_DEFENCE_RULE,
+    ...(g?.posts?.length ? { posts: g.posts } : {}),
+    ...(g?.reserve_at ? { reserveAt: g.reserve_at } : {}),
   };
   return resolveGarrison(stationed, orders);
 }
@@ -51,11 +57,13 @@ export interface GarrisonView {
   gate: DefenceGarrison['gate'];
   reserve: DefenceGarrison['reserve'];
   rule: DefenceGarrison['rule'];
+  posts: readonly PostCell[];
+  reserveAt: PostCell | null;
 }
 
 export async function getGarrisonView(db: Queryable, kingdomId: string): Promise<GarrisonView> {
-  const { wall, gate, reserve, rule } = await loadGarrison(db, kingdomId);
-  return { wall, gate, reserve, rule };
+  const { wall, gate, reserve, rule, posts, reserveAt } = await loadGarrison(db, kingdomId);
+  return { wall, gate, reserve, rule, posts: posts ?? [], reserveAt: reserveAt ?? null };
 }
 
 export async function setGarrison(
@@ -76,14 +84,18 @@ export async function setGarrison(
     const check = validateGarrison({ ...input.orders, stationed, pieces });
     if (!check.ok) throw new ApiError(409, check.error);
     await tx.query(
-      `insert into garrisons (kingdom_id, wall, gate, rule, updated_at) values ($1, $2::jsonb, $3::jsonb, $4, $5)
+      `insert into garrisons (kingdom_id, wall, gate, rule, posts, reserve_at, updated_at)
+       values ($1, $2::jsonb, $3::jsonb, $4, $5::jsonb, $6::jsonb, $7)
        on conflict (kingdom_id) do update set wall = excluded.wall, gate = excluded.gate,
-         rule = excluded.rule, updated_at = excluded.updated_at`,
+         rule = excluded.rule, posts = excluded.posts, reserve_at = excluded.reserve_at,
+         updated_at = excluded.updated_at`,
       [
         kingdom.id,
         JSON.stringify(check.orders.wall),
         JSON.stringify(check.orders.gate),
         check.orders.rule,
+        JSON.stringify(check.orders.posts ?? []),
+        check.orders.reserveAt ? JSON.stringify(check.orders.reserveAt) : null,
         new Date(input.now).toISOString(),
       ],
     );

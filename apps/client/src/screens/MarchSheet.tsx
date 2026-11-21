@@ -14,6 +14,7 @@ import {
   type UnitId,
   unitTotal,
   UNITS,
+  autoAttackDraft,
   type ScoutSnapshot,
   type SiegeLog,
 } from '@mamalik/shared';
@@ -31,6 +32,8 @@ import {
   formatPerHour,
 } from '../format.ts';
 import { routePreview } from '../map/mapLive.ts';
+import { PlanBoard } from '../replay/PlanBoard.tsx';
+import { attackBoardFromDraft } from '../replay/planBoard.ts';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
@@ -158,6 +161,7 @@ export function MarchSheet({
   const [planner, setPlanner] = useState<PlannerState>(initialPlanner);
   const [scout, setScout] = useState<ScoutSnapshot | null | undefined>(undefined);
   const [preview, setPreview] = useState<SiegeLog | null>(null);
+  const [boardOpen, setBoardOpen] = useState(false);
   useEffect(() => {
     setScout(undefined);
     if (!enemyCapital || !kingdomId) return;
@@ -172,7 +176,8 @@ export function MarchSheet({
   }, [enemyCapital, target, targetRegion?.id, kingdomId]);
   /** The plan the sheet shows is exactly what `march` sends. */
   const plan = useMemo(
-    () => (enemyCapital ? buildAttackPlan(draftFromPlanner(planner, !!scout), chosen) : undefined),
+    () =>
+      enemyCapital ? buildAttackPlan(draftFromPlanner(planner, !!scout, scout ?? null), chosen) : undefined,
     [enemyCapital, planner, scout, chosen],
   );
   const [info, setInfo] = useState<MarchPreview | null>(null);
@@ -387,7 +392,7 @@ export function MarchSheet({
         text: 'التقدير ممكن يتغيّر لو الحامية اتحركت أو فيه فخاخ مخفية.',
       });
     if (enemyCapital && scout !== undefined)
-      blocks.push(...plannerBlocks(scout, chosen, planner, setPlanner));
+      blocks.push(...plannerBlocks(scout, chosen, planner, () => setBoardOpen(true)));
     if (enemy && borderTarget && targetRegion && kingdomId && !DEMO) {
       blocks.push({
         k: 'button',
@@ -510,6 +515,33 @@ export function MarchSheet({
   return (
     <>
       <PanelCanvas mode="modal" model={{ title, blocks, onClose }} label="ابعت جيش" />
+      {boardOpen && enemyCapital && (
+        <PlanBoard
+          model={{
+            mode: 'attack',
+            title: `خطة الهجوم على ${targetRegion?.name ?? 'العاصمة'}`,
+            terrain: scout?.terrain ?? 'plains',
+            pieces: scout?.pieces ?? [],
+            foe: scout?.units ?? {},
+            known: !!scout,
+            army: chosen,
+            initial: {
+              ...planner,
+              waveOf: Object.fromEntries(
+                Object.keys(chosen).map((u) => [u, planner.waveOf[u as UnitId] ?? 0]),
+              ),
+            },
+            auto: () => ({
+              ...attackBoardFromDraft(autoAttackDraft(scout ?? null, chosen)),
+            }),
+            onSave: (board) => {
+              setPlanner(board);
+              setBoardOpen(false);
+            },
+            onClose: () => setBoardOpen(false),
+          }}
+        />
+      )}
       {preview && (
         <ReplayPlayer log={preview} role="attacker" title="معاينة (تقدير)" onClose={() => setPreview(null)} />
       )}

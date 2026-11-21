@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
+  autoAttackDraft,
   buildAttackPlan,
   intelAgeHours,
   rangeText,
@@ -19,7 +20,6 @@ import { routePreview, type RoutePreview } from '../map/mapLive.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
-import { draftFromPlanner, initialPlanner } from './AttackPlanner.tsx';
 
 export type QuickAttack = {
   /** Region the army leaves from, or null when no army can go. */
@@ -74,9 +74,7 @@ export function useQuickAttack(
     !!target?.ownerKingdomId && target.ownerKingdomId !== map.myKingdomId && target.isCapital;
   const plan = useMemo(
     () =>
-      enemyCapital && picked
-        ? buildAttackPlan(draftFromPlanner(initialPlanner(), false), picked.units)
-        : undefined,
+      enemyCapital && picked ? buildAttackPlan(autoAttackDraft(null, picked.units), picked.units) : undefined,
     [enemyCapital, picked],
   );
   const [info, setInfo] = useState<MarchPreview | null>(null);

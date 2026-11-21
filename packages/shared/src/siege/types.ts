@@ -11,6 +11,13 @@ export type ApproachSide = (typeof APPROACH_SIDES)[number];
 export const TARGET_PRIORITIES = ['gate', 'weakest_wall', 'towers'] as const;
 export type TargetPriority = (typeof TARGET_PRIORITIES)[number];
 
+export const LANES = ['left', 'centre', 'right'] as const;
+export type Lane = (typeof LANES)[number];
+export interface PlanCell {
+  readonly col: number;
+  readonly row: number;
+}
+
 /** The attacker's orders. Everything is optional: the empty plan is the "lazy" attack (south side, all at once). */
 export interface AttackPlanV2 {
   /** Side the army approaches from. Default S. */
@@ -21,6 +28,10 @@ export interface AttackPlanV2 {
   readonly targetPriority?: TargetPriority;
   /** Withdraw when this share of the army (head count) is lost (0..1). Default: fight to the end. */
   readonly retreatLossShare?: number;
+  /** Start zone along the chosen side for each unit type (default centre). */
+  readonly lanes?: Readonly<Partial<Record<UnitId, Lane>>>;
+  /** A wall, tower or gate the attacker tapped: the army and its siege units go for that piece first. */
+  readonly siegeTarget?: PlanCell;
 }
 
 /** A standing fortification piece. `hp` defaults to the full value from config. */

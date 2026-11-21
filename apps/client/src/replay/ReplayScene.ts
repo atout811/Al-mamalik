@@ -87,6 +87,8 @@ type ReplayOptions = {
   publicPage: boolean;
   onClose: () => void;
   onDetails: () => void;
+  /** Plan board: the battlefield as a still picture, no playback, no controls. */
+  board?: boolean;
 };
 
 const FX_DEPTH = 5000;
@@ -111,7 +113,7 @@ function unitSheet(faction: Faction, unit: TsUnit, anim: string): Sheet {
 }
 
 export class ReplayScene extends AtlasScene {
-  private readonly actors = new Map<string, Actor>();
+  protected readonly actors = new Map<string, Actor>();
   private readonly forts = new Map<string, Fort>();
   private readonly fills: { art: Phaser.GameObjects.Rectangle; t: number }[] = [];
   private readonly traps: { art: Phaser.GameObjects.Image; t: number }[] = [];
@@ -122,7 +124,7 @@ export class ReplayScene extends AtlasScene {
   private readonly rate: number;
   private readonly startStrength: Record<Side, number>;
   private heatArt?: Phaser.GameObjects.Graphics;
-  private state: ReplayState;
+  protected state: ReplayState;
   private tick = 0;
   private playing = true;
   private fast = false;
@@ -137,14 +139,15 @@ export class ReplayScene extends AtlasScene {
   constructor(
     host: HTMLDivElement,
     dpr: number,
-    private readonly log: ReplayLog,
+    protected log: ReplayLog,
     private readonly placed: readonly Placed[],
     neutralDefender: boolean,
     options: ReplayOptions,
-    private readonly field = battleField(log),
+    protected readonly field = battleField(log),
   ) {
     super(host, dpr, field.size, field.size, field.width, field.height);
     this.state = replayAt(log, 0);
+    this.playing = !options.board;
     this.rate = ticksPerSecond(log.endTick);
     this.startStrength = { attacker: 0, defender: 0 };
     for (const q of log.squads) this.startStrength[q.side] += q.count;
@@ -185,6 +188,7 @@ export class ReplayScene extends AtlasScene {
     super.create();
     this.zoomBy(0);
     this.fitted = true;
+    if (this.boardMode()) return;
     this.scene.add('replay-hud', this.hud, true);
   }
 
@@ -202,7 +206,7 @@ export class ReplayScene extends AtlasScene {
     this.detailsOpen = false;
   }
 
-  protected tap() {}
+  protected tap(_x: number, _y: number) {}
 
   protected paint() {
     this.cameras.main.setBackgroundColor(TOWN_GRASS);
@@ -346,7 +350,27 @@ export class ReplayScene extends AtlasScene {
     });
   }
 
-  private addActor(q: Pick<SquadState, 'id' | 'side' | 'unit' | 'count' | 'role'>) {
+  /** Board mode has no events and no playback; the scene still draws the ground, walls and squads. */
+  protected boardMode(): boolean {
+    return false;
+  }
+
+  /** Swap in a new still log (the plan changed): squads are redrawn where the plan puts them, the ground stays. */
+  protected refreshBoard(log: ReplayLog) {
+    for (const actor of this.actors.values()) {
+      actor.figs.forEach((f) => f.img.destroy());
+      actor.label.destroy();
+      actor.prop?.destroy();
+    }
+    this.actors.clear();
+    this.log = log;
+    this.state = replayAt(log, 0);
+    log.squads.forEach((q) => this.addActor(q));
+    this.applyState(false);
+    this.animate();
+  }
+
+  protected addActor(q: Pick<SquadState, 'id' | 'side' | 'unit' | 'count' | 'role'>) {
     const faction = this.factions[q.side];
     const unit = unitLook(q.unit);
     const idle = unitSheet(faction, unit, unit === 'pawn' ? 'idleHammer' : 'idle');
@@ -404,7 +428,7 @@ export class ReplayScene extends AtlasScene {
     });
   }
 
-  private applyState(live: boolean) {
+  protected applyState(live: boolean) {
     const { state } = this;
     const standing = new Map(
       state.pieces.filter((p) => !p.destroyed && p.hp > 0).map((p) => [cellKey(p.col, p.row), p.kind]),

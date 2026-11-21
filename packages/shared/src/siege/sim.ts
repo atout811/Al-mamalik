@@ -10,7 +10,7 @@ import { BATTLE_DEFENCE_DIVISOR } from '../config/battle.ts';
 import { FORTS, type FortKind } from '../config/fortify.ts';
 import { GARRISON_CAPACITY } from '../config/garrison.ts';
 import { positionEffect, REGION_FIELD } from '../config/regionField.ts';
-import { OPEN_FIELD, SIEGE } from '../config/siege.ts';
+import { BATTLE_PLAN, OPEN_FIELD, SIEGE } from '../config/siege.ts';
 import { TERRAINS } from '../config/terrain.ts';
 import { COUNTER_DAMAGE_MULTIPLIER, UNIT_IDS, UNITS, type UnitId } from '../config/units.ts';
 import type { DefenceGarrison } from '../garrison/garrison.ts';
@@ -183,8 +183,8 @@ function flowField(goals: readonly number[], enter: (i: number) => number): Int3
 const lane = (k: number): number => (k === 0 ? 0 : (k % 2 === 1 ? -1 : 1) * 2 * Math.ceil(k / 2));
 const clampGrid = (n: number): number => Math.max(0, Math.min(GRID - 1, n));
 
-function spawnCell(side: ApproachSide, k: number): Cell {
-  const lat = clampGrid(GRID / 2 + lane(k));
+function spawnCell(side: ApproachSide, k: number, lateral = 0): Cell {
+  const lat = clampGrid(GRID / 2 + lateral + lane(k));
   const far = SIEGE.margin;
   if (side === 'N') return { c: lat, r: -far };
   if (side === 'S') return { c: lat, r: GRID - 1 + far };
@@ -255,6 +255,7 @@ export function simulateBattleV2(
   const openField = !!region && layout.length === 0;
   const side: ApproachSide = plan.side ?? 'S';
   const priority: TargetPriority = plan.targetPriority ?? 'gate';
+  const planTarget = plan.siegeTarget;
   const events: SiegeEvent[] = [];
   const log = (e: SiegeEvent): void => {
     events.push(e);
@@ -389,11 +390,18 @@ export function simulateBattleV2(
     if (waveLists.length === 0) waveLists.push(rest);
     else (waveLists[waveLists.length - 1] as UnitId[]).push(...rest);
   }
+  const spawnAt = new Map<number, Cell>();
   waveLists.forEach((list, w) => {
     const parts = chunk(attackerUnits, (u) => (isSiege(u) ? SIEGE.siegeSquadSize : SIEGE.squadSize), list);
-    parts.forEach((p, k) =>
-      addSquad('attacker', p.unit, p.count, 'attack', 1 + w * SIEGE.waveGapTicks, spawnCell(side, k), ''),
-    );
+    const used = new Map<string, number>();
+    parts.forEach((p) => {
+      const laneId = plan.lanes?.[p.unit] ?? 'centre';
+      const k = used.get(laneId) ?? 0;
+      used.set(laneId, k + 1);
+      const at = spawnCell(side, k, BATTLE_PLAN.laneOffset[laneId]);
+      spawnAt.set(squads.length, at);
+      addSquad('attacker', p.unit, p.count, 'attack', 1 + w * SIEGE.waveGapTicks, at, '');
+    });
   });
   const attackerTotal0 = sumUnits(attackerUnits);
 
@@ -419,9 +427,15 @@ export function simulateBattleV2(
   const wallOrder: UnitId[] = ['archer', ...UNIT_IDS.filter((u) => u !== 'archer')];
   const wallSquads = chunk(wallC.kept, () => SIEGE.wallSquadSize, wallOrder);
   // Squads spread over the wall by farthest-point sampling (towers first on ties), so no stretch is left bare.
+  // Posts the player placed come first and take every wall squad between them.
   const candidates: Struct[] = [...towers, ...wallPosts];
   const posts: Struct[] = [];
-  while (posts.length < wallSquads.length && posts.length < candidates.length) {
+  for (const want of garrison.posts ?? []) {
+    const hit = candidates.find((c) => c.c === want.col && c.r === want.row);
+    if (hit && !posts.includes(hit)) posts.push(hit);
+  }
+  const placedPosts = posts.length > 0;
+  while (!placedPosts && posts.length < wallSquads.length && posts.length < candidates.length) {
     let best: Struct | undefined;
     let bestScore = -1;
     for (const c of candidates) {
@@ -459,7 +473,17 @@ export function simulateBattleV2(
     const g = gates[k % Math.max(1, gates.length)];
     if (g) addSquad('defender', p.unit, p.count, 'gate', 0, innerCell(g), 'g');
   });
+  const reserveHere: Cell | undefined =
+    garrison.reserveAt &&
+    garrison.reserveAt.col >= 0 &&
+    garrison.reserveAt.row >= 0 &&
+    garrison.reserveAt.col < GRID &&
+    garrison.reserveAt.row < GRID &&
+    structAt[idxOf(garrison.reserveAt.col, garrison.reserveAt.row)] === -1
+      ? { c: garrison.reserveAt.col, r: garrison.reserveAt.row }
+      : undefined;
   const reserveStands: Cell[] = [
+    ...(reserveHere ? [reserveHere] : []),
     { c: 7, r: 10 },
     { c: 12, r: 9 },
     { c: 9, r: 7 },
@@ -508,7 +532,14 @@ export function simulateBattleV2(
     if (mode === 'def') return st.group === 'gate' ? base : INF;
     if (mode === 'walk') return INF;
     if (mode === 'climb') return st.kind === 'wall_wood' && laddered(st) ? base + SIEGE.ladderClimbCost : INF;
-    const bias = SIEGE.priorityBias[priority][st.group];
+    const tapped = planTarget ? structHere(idxOf(planTarget.col, planTarget.row)) : undefined;
+    // A tapped piece that still stands replaces the priority: it is cheap to path through, everything else is neutral.
+    const bias =
+      tapped && alive(tapped)
+        ? st === tapped
+          ? BATTLE_PLAN.targetBiasPermille
+          : 1000
+        : SIEGE.priorityBias[priority][st.group];
     return base + Math.floor((st.hp * SIEGE.breakCostPerHpPermille * bias) / 1_000_000);
   };
   const field = (mode: Mode, goals: readonly number[]): Int32Array => {
@@ -524,7 +555,7 @@ export function simulateBattleV2(
     fields = new Map();
   };
 
-  const anchor = spawnCell(side, 0);
+  const anchor = spawnAt.get(attackers[0]?.i ?? -1) ?? spawnCell(side, 0);
   /** First standing structure, and first unfilled moat cell, on the cheapest path from the approach to the castle. */
   const trace = (): { target: Struct | undefined; moatCell: number } => {
     const f = field('break', castleGoals);
@@ -799,7 +830,7 @@ export function simulateBattleV2(
       const arriving = attackers.filter((x) => x.spawnTick === tick);
       arriving.forEach((s, k) => {
         s.spawned = true;
-        const at = spawnCell(side, k);
+        const at = spawnAt.get(s.i) ?? spawnCell(side, k);
         s.c = at.c;
         s.r = at.r;
         infos[s.i] = { ...(infos[s.i] as SquadInfo), col: at.c, row: at.r };
@@ -872,11 +903,16 @@ export function simulateBattleV2(
         if (s.unit === 'catapult') {
           const reach = structsInRange(s, SIEGE.range.catapult);
           let pick: Struct | undefined;
-          if (priority === 'towers') pick = reach.filter((x) => x.group === 'tower').sort(byDistance(s))[0];
+          const planned = planTarget ? structHere(idxOf(planTarget.col, planTarget.row)) : undefined;
+          const followPlan = planned !== undefined && alive(planned);
+          if (followPlan && reach.includes(planned)) pick = planned;
+          else if (followPlan) pick = undefined;
+          else if (priority === 'towers')
+            pick = reach.filter((x) => x.group === 'tower').sort(byDistance(s))[0];
           else if (priority === 'gate') pick = reach.filter((x) => x.group === 'gate').sort(byDistance(s))[0];
           else pick = reach.filter((x) => x.group === 'wall').sort((a, b) => a.hp - b.hp || a.idx - b.idx)[0];
           if (!pick && T && reach.includes(T)) pick = T;
-          if (!pick && T) pick = reach.sort(byDistance(s))[0];
+          if (!pick && T && !followPlan) pick = reach.sort(byDistance(s))[0];
           if (pick) hitStruct(s, pick);
           else if (T) {
             const nearTower = priority === 'towers' ? towers.filter(alive).sort(byDistance(s))[0] : undefined;

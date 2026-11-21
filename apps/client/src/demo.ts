@@ -759,8 +759,21 @@ const reply = () => {
       kingdom.training.reduce((n, t) => n + populationUsed({ [t.unit]: t.count }), 0);
     const orders = kingdom.garrison;
     const atCapital = kingdom.armies.find((a) => a.regionId === kingdom.capitalRegionId)?.units ?? {};
-    const { wall, gate, reserve, rule } = resolveGarrison(atCapital, orders);
-    kingdom.garrison = { wall, gate, reserve, rule };
+    const { wall, gate, reserve, rule, posts, reserveAt } = resolveGarrison(atCapital, {
+      wall: orders.wall,
+      gate: orders.gate,
+      rule: orders.rule,
+      ...(orders.posts ? { posts: orders.posts } : {}),
+      ...(orders.reserveAt ? { reserveAt: orders.reserveAt } : {}),
+    });
+    kingdom.garrison = {
+      wall,
+      gate,
+      reserve,
+      rule,
+      ...(posts ? { posts: [...posts] } : {}),
+      ...(reserveAt ? { reserveAt } : {}),
+    };
   }
   const now2 = serverNow;
   kingdom.people = peopleOf(kingdom.population, kingdom.populationCap, kingdom.militaryPopulation, now2);
@@ -1002,8 +1015,15 @@ export const demoApi = {
     const stationed = k.armies.find((a) => a.status === 'stationed')?.units ?? {};
     const check = validateGarrison({ ...orders, stationed, pieces: k.fort.pieces });
     if (!check.ok) return Promise.reject(new ApiRequestError(409, check.error));
-    const { wall, gate, reserve, rule } = resolveGarrison(stationed, check.orders);
-    k.garrison = { wall, gate, reserve, rule };
+    const { wall, gate, reserve, rule, posts, reserveAt } = resolveGarrison(stationed, check.orders);
+    k.garrison = {
+      wall,
+      gate,
+      reserve,
+      rule,
+      ...(posts ? { posts: [...posts] } : {}),
+      ...(reserveAt ? { reserveAt } : {}),
+    };
     return reply();
   },
   cancelFort: reply,
