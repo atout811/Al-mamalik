@@ -10,6 +10,8 @@ import { listenForAudioGestures } from './ui/sound.ts';
 import './styles.css';
 
 const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
+const BattleDemo = lazy(() => import('./replay/BattleDemo.tsx').then((m) => ({ default: m.BattleDemo })));
+const battleDemo = import.meta.env.DEV ? new URLSearchParams(location.search).get('battledemo') : null;
 const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
@@ -18,7 +20,11 @@ listenForAudioGestures(root);
 
 createRoot(root).render(
   <StrictMode>
-    {kitDemo ? (
+    {battleDemo ? (
+      <Suspense fallback={null}>
+        <BattleDemo kind={battleDemo} />
+      </Suspense>
+    ) : kitDemo ? (
       <Suspense fallback={null}>
         <KitDemo />
       </Suspense>

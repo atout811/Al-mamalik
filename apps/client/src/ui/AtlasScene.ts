@@ -18,6 +18,8 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected zoom = 1;
   protected minZoom = 1;
   protected reduced = false;
+  /** Time (ms, scene clock) of the last finger or wheel on the view; lets a scene stop steering the camera itself. */
+  protected lastTouch = -1e9;
   protected fixedViewport = false;
   /** Extra world px the camera may show past the edges (room for overlays that cover part of the screen). */
   protected overscan = 100;
@@ -107,7 +109,7 @@ export abstract class AtlasScene extends Phaser.Scene {
         this.bursts.clear();
       }
       this.motionChanged();
-      this.animate(this.time.now);
+      this.animate(performance.now());
     };
     this.reduced = motion.matches;
     this.cameras.main.setBackgroundColor(hex(pigment.night));
@@ -128,6 +130,7 @@ export abstract class AtlasScene extends Phaser.Scene {
         const p = local(e);
         if (!this.acceptsPointer(p.x, p.y)) return;
         this.target = null;
+        this.lastTouch = performance.now();
         this.vx = this.vy = 0;
         this.lastMove = e.timeStamp;
         this.dragged = this.pointers.size > 0;
@@ -226,6 +229,7 @@ export abstract class AtlasScene extends Phaser.Scene {
         if (!this.acceptsPointer(p.x, p.y)) return;
         e.preventDefault();
         if (this.fixedViewport) return;
+        this.lastTouch = performance.now();
         this.target = null;
         this.vx = this.vy = 0;
         this.anchorZoom(this.zoom * (e.deltaY > 0 ? 0.87 : 1.15), p.x, p.y);

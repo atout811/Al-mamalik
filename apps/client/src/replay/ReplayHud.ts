@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FORTS, type Phase } from '@mamalik/shared';
+import { FORTS, type Phase, type Side } from '@mamalik/shared';
 import {
   COLORS,
   kitIconButton,
@@ -14,9 +14,8 @@ import { ICON, iconKey } from '../ui/tsAssets.ts';
 import { timelineMarks, type Mark, type ReplayState } from './state.ts';
 import type { ReplayLog } from './presentation.ts';
 
-export const TICKS_PER_SECOND = 2;
 const FOOTER = 132;
-const PHASE_AR: Record<Phase, string> = {
+export const PHASE_AR: Record<Phase, string> = {
   approach: 'الاقتراب',
   siege: 'الحصار',
   assault: 'الاقتحام',
@@ -38,6 +37,7 @@ interface Controls {
   onClose: () => void;
   onToggle: () => void;
   onSpeed: () => void;
+  onSkip: () => void;
   onHeat: () => void;
   onDetails: () => void;
   onSeek: (tick: number) => void;
@@ -47,6 +47,9 @@ interface Controls {
 export class ReplayHud extends Phaser.Scene {
   private readonly marks: Mark[];
   private phase?: Phaser.GameObjects.Text;
+  private attackerBar?: Phaser.GameObjects.Rectangle;
+  private defenderBar?: Phaser.GameObjects.Rectangle;
+  private barWidth = 100;
   private attacker?: Phaser.GameObjects.Text;
   private defender?: Phaser.GameObjects.Text;
   private timeLabel?: Phaser.GameObjects.Text;
@@ -68,6 +71,8 @@ export class ReplayHud extends Phaser.Scene {
   constructor(
     private readonly log: ReplayLog,
     private readonly scaleFactor: number,
+    private readonly rate: number,
+    private readonly start: Record<Side, number>,
     private readonly controls: Controls,
   ) {
     super('replay-hud');
@@ -110,7 +115,7 @@ export class ReplayHud extends Phaser.Scene {
     this.fill?.setDisplaySize(Math.max(1, (this.right - this.left) * fill), 4);
     if (this.timeLabel) {
       this.timeLabel.setText(
-        `${Math.floor(Math.min(tick, endTick) / TICKS_PER_SECOND)} / ${Math.ceil(endTick / TICKS_PER_SECOND)}`,
+        `${Math.floor(Math.min(tick, endTick) / this.rate)} / ${Math.ceil(endTick / this.rate)}`,
       );
     }
     this.playButton?.setText(playing ? 'Ⅱ' : tick >= endTick ? '↺' : '▶');
@@ -139,6 +144,14 @@ export class ReplayHud extends Phaser.Scene {
       if (squad.side === 'attacker') attackers += squad.count;
       else defenders += squad.count;
     }
+    this.attackerBar?.setDisplaySize(
+      Math.max(1, (this.barWidth * attackers) / Math.max(1, this.start.attacker)),
+      6,
+    );
+    this.defenderBar?.setDisplaySize(
+      Math.max(1, (this.barWidth * defenders) / Math.max(1, this.start.defender)),
+      6,
+    );
     setKitText(this.attacker, `مهاجمين ${attackers}`);
     setKitText(this.defender, `مدافعين ${defenders}`);
   }
@@ -182,6 +195,15 @@ export class ReplayHud extends Phaser.Scene {
     this.attacker = kitText(this, inset + w * 0.21, scoreY, '', { ...outlined, color: '#ffd2be' });
     this.defender = kitText(this, inset + w * 0.79, scoreY, '', { ...outlined, color: '#c7efff' });
     this.phase = kitText(this, mid, scoreY, '', { ...outlined, color: '#ffde80' });
+    // Strength bars: they drain as each side loses troops.
+    this.barWidth = w * 0.34;
+    const barY = this.header - 5;
+    const bar = (x: number, color: number, right: boolean) => {
+      this.add.rectangle(x, barY, this.barWidth, 8, 0x2a1d16, 0.85).setOrigin(right ? 1 : 0, 0.5);
+      return this.add.rectangle(x, barY, this.barWidth, 6, color).setOrigin(right ? 1 : 0, 0.5);
+    };
+    this.attackerBar = bar(inset + 16, 0xe05a42, false);
+    this.defenderBar = bar(inset + w - 16, 0x5faafa, true);
 
     this.button(this.w - 32, this.header + 28, '+', () => this.controls.onZoom(1.4));
     this.button(this.w - 32, this.header + 76, '−', () => this.controls.onZoom(1 / 1.4));
@@ -224,10 +246,34 @@ export class ReplayHud extends Phaser.Scene {
       size: 11,
     }).setOrigin(1, 0.5);
     const y = bottom + 96;
-    this.playButton = this.button(inset + 44, y, 'Ⅱ', this.controls.onToggle);
-    this.speedButton = this.button(inset + 100, y, '×2', this.controls.onSpeed);
-    this.heatButton = this.button(inset + 171, y, 'الحرارة', this.controls.onHeat, 64);
+    this.playButton = this.button(inset + 36, y, 'Ⅱ', this.controls.onToggle);
+    this.speedButton = this.button(inset + 86, y, '×2', this.controls.onSpeed);
+    this.button(inset + 138, y, '⏭', this.controls.onSkip);
+    this.heatButton = this.button(inset + 206, y, 'الحرارة', this.controls.onHeat, 60);
     this.button(inset + w - 65, y, 'التقرير', this.controls.onDetails, 88);
+  }
+
+  /** Big words across the battle for the moments that matter. */
+  banner(text: string, color: number, hold = 1) {
+    if (!this.cameras?.main) return;
+    const art = kitText(this, this.w / 2, this.h * 0.36, text, {
+      size: 40,
+      font: 'display',
+      bold: true,
+      align: 'center',
+      color: `#${color.toString(16).padStart(6, '0')}`,
+      stroke: '#20150f',
+    }).setDepth(50);
+    art.setScale(0.6).setAlpha(0);
+    this.tweens.add({ targets: art, scale: 1, alpha: 1, duration: 220, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: art,
+      alpha: 0,
+      y: art.y - 26,
+      delay: 700 * hold,
+      duration: 500,
+      onComplete: () => art.destroy(),
+    });
   }
 
   private withTap(action: () => void) {

@@ -11,24 +11,41 @@ import {
   buildingTexture,
   fxKey,
   loadTsAssets,
+  registerTsAnimations,
   spriteForUnit,
   tilesetTexture,
   TS_FPS,
   UNIT_DEFS,
   unitTexture,
   type Faction,
+  type SfxName,
   type TsUnit,
 } from '../ui/tsAssets.ts';
 import { battleField, battleHeading, replayTerrain, squadSlots, type ReplayLog } from './presentation.ts';
-import { ReplayHud, TICKS_PER_SECOND } from './ReplayHud.ts';
+import { PHASE_AR, ReplayHud } from './ReplayHud.ts';
+import { paintScenery, type Swayer } from './scenery.ts';
+import { arc, arcLift, figureCount, formation, hash01, SHOW, SIEGE_CREW, ticksPerSecond } from './show.ts';
 import { replayAt, type ReplayState, type SquadState } from './state.ts';
 
 type Art = ReturnType<typeof paintTownFort>;
 type Sheet = { key: string; frames: number };
+/** One drawn soldier. A squad is a block of these. */
+type Fig = {
+  img: Phaser.GameObjects.Image;
+  ox: number;
+  oy: number;
+  phase: number;
+  state: 'alive' | 'dying' | 'dead';
+  dyingAt: number;
+  x: number;
+  y: number;
+};
 type Actor = {
   side: Side;
-  sprite: Phaser.GameObjects.Image;
+  unit: UnitId;
+  figs: Fig[];
   label: Phaser.GameObjects.Text;
+  prop?: Phaser.GameObjects.Image | undefined;
   idle: Sheet;
   run: Sheet;
   attack: Sheet;
@@ -37,7 +54,12 @@ type Actor = {
   mounted: boolean;
   pose: Sheet;
   aim?: Point | undefined;
+  flip: boolean;
+  hurt: boolean;
+  count: number;
+  visible: boolean;
   falling: boolean;
+  moving: boolean;
 };
 type Fort = {
   standing: Art;
@@ -45,9 +67,18 @@ type Fort = {
   rubble: Art;
   hp: Phaser.GameObjects.Rectangle;
   bar: Phaser.GameObjects.Rectangle;
+  fire: Phaser.GameObjects.Sprite;
 };
 type Effect =
-  | { kind: 'arrow'; art: Phaser.GameObjects.Image; from: Actor | Point; to: Actor }
+  | {
+      kind: 'arrow';
+      art: Phaser.GameObjects.Image;
+      from: Actor | Point;
+      to: Actor;
+      index: number;
+      of: number;
+    }
+  | { kind: 'rock'; art: Phaser.GameObjects.Image; from: Actor; to: Point }
   | { kind: 'dust'; art: Phaser.GameObjects.Image; frames: number }
   | { kind: 'retreat'; art: Phaser.GameObjects.Text; from: Actor };
 
@@ -62,10 +93,17 @@ const FX_DEPTH = 5000;
 const RED = 0xe35b42;
 const BLUE = 0x5faafa;
 const PURPLE = 0xbc7ce4;
-const siegeCrew = new Set<UnitId>(['ram', 'catapult', 'ladders', 'digger']);
-const unitLook = (unit: UnitId) => (siegeCrew.has(unit) ? 'pawn' : spriteForUnit(unit));
+const unitLook = (unit: UnitId) => (SIEGE_CREW.has(unit) ? 'pawn' : spriteForUnit(unit));
 const show = (parts: Art, visible: boolean) => parts.forEach((p) => p.setVisible(visible));
 const mix = Phaser.Math.Linear;
+const FIGURE_SCALE: Record<TsUnit, number> = {
+  warrior: 0.72,
+  archer: 0.72,
+  lancer: 0.5,
+  monk: 0.72,
+  pawn: 0.72,
+};
+const PROP_KEY = (unit: UnitId) => `prop:${unit}`;
 
 function unitSheet(faction: Faction, unit: TsUnit, anim: string): Sheet {
   const spec: Readonly<Record<string, { frames: number }>> = UNIT_DEFS[unit].anims;
@@ -78,8 +116,11 @@ export class ReplayScene extends AtlasScene {
   private readonly fills: { art: Phaser.GameObjects.Rectangle; t: number }[] = [];
   private readonly traps: { art: Phaser.GameObjects.Image; t: number }[] = [];
   private readonly effects: Effect[] = [];
+  private readonly sway: Swayer[] = [];
   private readonly factions: Record<Side, Faction>;
   private readonly hud: ReplayHud;
+  private readonly rate: number;
+  private readonly startStrength: Record<Side, number>;
   private heatArt?: Phaser.GameObjects.Graphics;
   private state: ReplayState;
   private tick = 0;
@@ -87,7 +128,11 @@ export class ReplayScene extends AtlasScene {
   private fast = false;
   private heat = false;
   private detailsOpen = false;
-  private drawnTick = -1;
+  /** Animation clock in ms: runs while playing, so a paused battle holds still. */
+  private clock = 0;
+  private lastSound = new Map<SfxName, number>();
+  private lastFollow = -1;
+  private fitted = false;
 
   constructor(
     host: HTMLDivElement,
@@ -100,14 +145,18 @@ export class ReplayScene extends AtlasScene {
   ) {
     super(host, dpr, field.size, field.size, field.width, field.height);
     this.state = replayAt(log, 0);
+    this.rate = ticksPerSecond(log.endTick);
+    this.startStrength = { attacker: 0, defender: 0 };
+    for (const q of log.squads) this.startStrength[q.side] += q.count;
     this.factions = { attacker: 'red', defender: neutralDefender ? 'black' : 'blue' };
-    this.hud = new ReplayHud(log, dpr, {
+    this.hud = new ReplayHud(log, dpr, this.rate, this.startStrength, {
       ...options,
       onClose: () => {
         if (!this.detailsOpen) options.onClose();
       },
       onToggle: () => this.toggle(),
       onSpeed: () => (this.fast = !this.fast),
+      onSkip: () => this.skip(),
       onHeat: () => {
         this.heat = !this.heat;
         this.drawHeat();
@@ -132,12 +181,15 @@ export class ReplayScene extends AtlasScene {
   }
 
   override create() {
+    registerTsAnimations(this);
     super.create();
     this.zoomBy(0);
+    this.fitted = true;
     this.scene.add('replay-hud', this.hud, true);
   }
 
   override zoomBy(factor: number) {
+    if (this.fitted) this.lastTouch = performance.now();
     if (factor) super.zoomBy(factor);
     else this.focus(...this.field.focus, this.minZoom);
   }
@@ -155,18 +207,34 @@ export class ReplayScene extends AtlasScene {
   protected paint() {
     this.cameras.main.setBackgroundColor(TOWN_GRASS);
     const { size } = this.field;
+    const ground = paintScenery(
+      this,
+      this.log.terrain,
+      {
+        x: this.field.focus[0],
+        y: this.field.focus[1],
+        w: Math.min(1400, this.field.width * 1.7),
+        h: Math.min(1800, this.field.height * 1.5),
+      },
+      this.field.margin,
+      [...this.log.squads, ...this.log.structures, ...(this.log.field?.positions ?? [])],
+      !this.log.field,
+    );
+    this.sway.push(...ground.sway);
     if (this.game.renderer.type === Phaser.WEBGL) {
       this.add
         .tileSprite(-size, -size, size * 3, size * 3, tilesetTexture(1), WALL_FRAMES.grass)
         .setOrigin(0)
+        .setTint(ground.tint)
         .setDepth(-1);
     }
     paintTownGround(this, this.field.margin, !this.log.field);
     this.paintLandmarks();
     this.paintForts();
     this.heatArt = this.add.graphics().setDepth(FX_DEPTH + 1);
+    this.makeProps();
     this.log.squads.forEach((q) => this.addActor(q));
-    this.applyState();
+    this.applyState(false);
     this.animate();
   }
 
@@ -217,7 +285,12 @@ export class ReplayScene extends AtlasScene {
         .rectangle(x + 9, y + 60, 46, 3, 0x9acd72)
         .setOrigin(0, 0.5)
         .setDepth(depth + 0.3);
-      this.forts.set(cellKey(structure.col, structure.row), { standing, open, rubble, hp, bar });
+      const fire = this.add
+        .sprite(x + 32, y + 30, fxKey('fire2'))
+        .setDepth(depth + 0.4)
+        .setVisible(false);
+      fire.play(fxKey('fire2'));
+      this.forts.set(cellKey(structure.col, structure.row), { standing, open, rubble, hp, bar, fire });
     }
     const terrain = replayTerrain(this.log);
     for (const piece of terrain.pieces) {
@@ -241,7 +314,39 @@ export class ReplayScene extends AtlasScene {
     }
   }
 
-  private addActor(q: Pick<SquadState, 'id' | 'side' | 'unit'>) {
+  /** Little drawn siege engines (no art pack has them): a ram on a cart, a catapult, a ladder. */
+  private makeProps() {
+    const draw = (unit: UnitId, w: number, h: number, paint: (g: Phaser.GameObjects.Graphics) => void) => {
+      if (this.textures.exists(PROP_KEY(unit))) return;
+      const g = this.add.graphics();
+      paint(g);
+      g.generateTexture(PROP_KEY(unit), w, h);
+      g.destroy();
+    };
+    const wood = 0x7a5230;
+    const dark = 0x3b2616;
+    draw('ram', 64, 34, (g) => {
+      g.fillStyle(dark).fillRect(6, 4, 38, 4).fillRect(6, 4, 4, 18).fillRect(40, 4, 4, 18);
+      g.fillStyle(0xa8793f).fillRect(2, 11, 56, 9);
+      g.fillStyle(0xaab2ba).fillRect(54, 9, 9, 13);
+      g.fillStyle(dark).fillCircle(14, 27, 6).fillCircle(38, 27, 6);
+      g.fillStyle(wood).fillCircle(14, 27, 3).fillCircle(38, 27, 3);
+    });
+    draw('catapult', 56, 48, (g) => {
+      g.fillStyle(wood).fillRect(4, 30, 40, 7);
+      g.fillStyle(dark).fillRect(10, 14, 5, 18).fillRect(32, 14, 5, 18);
+      g.lineStyle(5, 0xa8793f).lineBetween(8, 36, 42, 8);
+      g.fillStyle(0x5a4a3c).fillCircle(44, 8, 6);
+      g.fillStyle(dark).fillCircle(12, 41, 6).fillCircle(36, 41, 6);
+    });
+    draw('ladders', 56, 22, (g) => {
+      g.fillStyle(0xa8793f).fillRect(0, 3, 56, 3).fillRect(0, 16, 56, 3);
+      g.fillStyle(wood);
+      for (let x = 4; x < 56; x += 8) g.fillRect(x, 3, 3, 16);
+    });
+  }
+
+  private addActor(q: Pick<SquadState, 'id' | 'side' | 'unit' | 'count' | 'role'>) {
     const faction = this.factions[q.side];
     const unit = unitLook(q.unit);
     const idle = unitSheet(faction, unit, unit === 'pawn' ? 'idleHammer' : 'idle');
@@ -251,21 +356,38 @@ export class ReplayScene extends AtlasScene {
       unit,
       unit === 'pawn' ? 'hammer' : unit === 'archer' ? 'shoot' : 'attack',
     );
-    const sprite = this.add
-      .image(0, 0, idle.key, 0)
-      .setOrigin(0.5, unit === 'lancer' ? 0.58 : unit === 'pawn' ? 0.66 : 0.7)
-      .setScale(unit === 'lancer' ? 0.9 : 1.15);
+    const n = figureCount(q.unit, q.count);
+    const spacing = q.role === 'wall' || q.role === 'gate' ? SHOW.wallSpacing : SHOW.spacing;
+    const slots = formation(n, SIEGE_CREW.has(q.unit) ? 28 : spacing, q.id);
+    const figs: Fig[] = slots.map(([ox, oy], i) => ({
+      img: this.add
+        .image(0, 0, idle.key, 0)
+        .setOrigin(0.5, unit === 'lancer' ? 0.58 : unit === 'pawn' ? 0.66 : 0.7)
+        .setScale(FIGURE_SCALE[unit]),
+      ox: SIEGE_CREW.has(q.unit) ? ox - 24 : ox,
+      oy,
+      phase: hash01(q.id, 500 + i),
+      state: 'alive',
+      dyingAt: 0,
+      x: 0,
+      y: 0,
+    }));
     const label = kitText(this, 0, 0, '', {
-      size: 22,
+      size: 17,
       bold: true,
       align: 'center',
       color: '#fff2d4',
       stroke: '#32271d',
     });
+    const prop = SIEGE_CREW.has(q.unit)
+      ? this.add.image(0, 0, PROP_KEY(q.unit)).setOrigin(0.5, 0.8)
+      : undefined;
     this.actors.set(q.id, {
       side: q.side,
-      sprite,
+      unit: q.unit,
+      figs,
       label,
+      prop,
       idle,
       run,
       attack,
@@ -273,13 +395,17 @@ export class ReplayScene extends AtlasScene {
       to: [0, 0],
       mounted: false,
       pose: idle,
+      flip: false,
+      hurt: false,
+      count: q.count,
+      visible: false,
       falling: false,
+      moving: false,
     });
   }
 
-  private applyState() {
+  private applyState(live: boolean) {
     const { state } = this;
-    this.drawnTick = -1;
     const standing = new Map(
       state.pieces.filter((p) => !p.destroyed && p.hp > 0).map((p) => [cellKey(p.col, p.row), p.kind]),
     );
@@ -297,6 +423,8 @@ export class ReplayScene extends AtlasScene {
         .setVisible(fort.bar.visible)
         .setScale(share, 1)
         .setFillStyle(share > 0.5 ? 0xadcc6d : RED);
+      // A cracked wall starts to smoke; a fallen one burns.
+      fort.fire.setVisible(broken || share < 0.5).setScale(broken ? 0.9 : 0.5);
     }
     for (const fill of this.fills) fill.art.setVisible(state.tick >= fill.t);
     for (const trap of this.traps) trap.art.setVisible(state.tick >= trap.t);
@@ -315,16 +443,52 @@ export class ReplayScene extends AtlasScene {
       };
       actor.to = position(q.col, q.row);
       actor.from = moving ? position(q.fromCol, q.fromRow) : actor.to;
+      actor.moving = moving;
       actor.mounted = mounted(q.col, q.row) !== undefined;
       actor.aim = undefined;
+      actor.hurt = false;
       actor.pose = moving ? actor.run : actor.idle;
       actor.falling = lost.has(q.id);
       const heading = q.col - q.fromCol || battleHeading(this.log.side, q.side === 'attacker')[0];
-      actor.sprite.setFlipX(heading < 0).setVisible(q.visible || actor.falling);
+      actor.flip = heading < 0;
+      actor.visible = q.visible || actor.falling;
+      this.settleFigures(actor, q, live);
+      actor.count = q.count;
       actor.label.setVisible(q.visible).setText(String(q.count));
     }
-    this.setEffects();
+    this.setEffects(live);
     this.drawHeat();
+  }
+
+  /** Make the number of standing soldiers match the squad's head count; soldiers that just fell drop to the ground. */
+  private settleFigures(actor: Actor, q: SquadState, live: boolean) {
+    const keep = q.visible ? figureCount(q.unit, q.count) : 0;
+    if (live && q.count < actor.count && q.visible) this.floater(actor.to, `-${actor.count - q.count}`);
+    actor.figs.forEach((fig, i) => {
+      if (i < keep) fig.state = 'alive';
+      else if (fig.state === 'alive' && live && actor.visible) {
+        fig.state = 'dying';
+        fig.dyingAt = this.clock;
+      } else if (!(fig.state === 'dying' && live)) fig.state = 'dead';
+    });
+  }
+
+  private floater([x, y]: Point, text: string) {
+    const art = kitText(this, x, y - 30, text, {
+      size: 24,
+      bold: true,
+      align: 'center',
+      color: '#ffb199',
+      stroke: '#3a1a14',
+    }).setDepth(FX_DEPTH + 2);
+    this.tweens.add({
+      targets: art,
+      y: y - 78,
+      alpha: 0,
+      duration: SHOW.floaterMs,
+      ease: 'Cubic.easeOut',
+      onComplete: () => art.destroy(),
+    });
   }
 
   private attack(id: string | undefined, point: Point) {
@@ -336,16 +500,18 @@ export class ReplayScene extends AtlasScene {
     return actor;
   }
 
-  private setEffects() {
+  private setEffects(live: boolean) {
     for (const effect of this.effects) effect.art.destroy();
     this.effects.length = 0;
+    const volley = new Set<string>();
     for (const e of this.state.now) {
       if (e.type === 'shoot' || e.type === 'melee') {
         const target = this.actors.get(e.target);
         if (!target) continue;
+        if (e.damage > 0) target.hurt = true;
         const actor = this.attack(e.squad, target.to);
         if (e.type === 'melee') {
-          this.dust(target.to, 'dust1', 0.65);
+          this.dust(target.to, 'dust1', 0.7);
           continue;
         }
         if (!e.tower && !actor) continue;
@@ -355,11 +521,20 @@ export class ReplayScene extends AtlasScene {
           from = [x, y - 48];
         } else if (actor) from = actor;
         else continue;
-        const art = this.add
-          .image(0, 0, arrowTexture(this.factions[actor?.side ?? 'defender']))
-          .setScale(0.95)
-          .setDepth(FX_DEPTH);
-        this.effects.push({ kind: 'arrow', art, from, to: target });
+        const shooters =
+          'figs' in from ? from.figs.filter((f) => f.state === 'alive').length : SHOW.arrowsPerVolley;
+        const n = Math.max(2, Math.min(SHOW.arrowsPerVolley, shooters));
+        const id = `${e.squad ?? 'tower'}>${e.target}`;
+        if (volley.has(id)) continue;
+        volley.add(id);
+        for (let i = 0; i < n; i++) {
+          const art = this.add
+            .image(0, 0, arrowTexture(this.factions[actor?.side ?? 'defender']))
+            .setScale(0.8)
+            .setDepth(FX_DEPTH)
+            .setVisible(false);
+          this.effects.push({ kind: 'arrow', art, from, to: target, index: i, of: n });
+        }
       } else if (
         e.type === 'wall_hit' ||
         e.type === 'ladder' ||
@@ -367,7 +542,11 @@ export class ReplayScene extends AtlasScene {
         e.type === 'gate_open'
       ) {
         const point = this.field.centre(e.col, e.row);
-        this.attack(e.squad, point);
+        const actor = this.attack(e.squad, point);
+        if (e.type === 'wall_hit' && actor?.unit === 'catapult') {
+          const art = this.add.image(0, 0, 'ts:rock:2').setScale(0.38).setDepth(FX_DEPTH).setVisible(false);
+          this.effects.push({ kind: 'rock', art, from: actor, to: point });
+        }
         if (
           e.type !== 'wall_hit' ||
           !this.state.now.some((hit) => hit.type === 'breach' && hit.col === e.col && hit.row === e.row)
@@ -375,12 +554,17 @@ export class ReplayScene extends AtlasScene {
           this.dust(point, 'dust1', 0.85);
       } else if (e.type === 'breach' || e.type === 'trap') {
         const point = this.field.centre(e.col, e.row);
+        if (e.type === 'breach') this.dust(point, 'explosion1', 1.3);
         this.dust(
           point,
           e.type === 'breach' ? 'dust2' : 'dust1',
           e.type === 'breach' ? 1.9 : 1.2,
           e.type === 'trap' ? (e.kind === 'oil' ? 0xffaa68 : 0xe5bcff) : 0xffffff,
         );
+        if (e.type === 'trap') {
+          const target = this.actors.get(e.squad);
+          if (target) target.hurt = true;
+        }
       } else if (e.type === 'retreat') {
         for (const actor of this.actors.values()) {
           if (!actor.label.visible || actor.side !== (e.side ?? 'attacker')) continue;
@@ -395,15 +579,24 @@ export class ReplayScene extends AtlasScene {
         }
       }
     }
+    if (live) this.dustTrails();
   }
 
-  private dust([x, y]: Point, name: 'dust1' | 'dust2', scale: number, tint = 0xffffff) {
+  /** Soldiers on the move kick up a little dust. */
+  private dustTrails() {
+    for (const actor of this.actors.values()) {
+      if (!actor.moving || !actor.visible || actor.mounted) continue;
+      this.dust(actor.from, 'dust1', 0.45);
+    }
+  }
+
+  private dust([x, y]: Point, name: 'dust1' | 'dust2' | 'explosion1', scale: number, tint = 0xffffff) {
     const art = this.add
       .image(x, y - 10, fxKey(name), 0)
       .setDepth(FX_DEPTH)
       .setScale(scale)
       .setTint(tint);
-    this.effects.push({ kind: 'dust', art, frames: name === 'dust1' ? 8 : 10 });
+    this.effects.push({ kind: 'dust', art, frames: name === 'dust1' ? 8 : name === 'dust2' ? 10 : 8 });
   }
 
   private drawHeat() {
@@ -418,12 +611,35 @@ export class ReplayScene extends AtlasScene {
     }
   }
 
+  private sfx(name: SfxName, gapMs = 350) {
+    const last = this.lastSound.get(name) ?? -1e9;
+    if (performance.now() - last < gapMs) return;
+    this.lastSound.set(name, performance.now());
+    play(name);
+  }
+
   private showImpact() {
-    const breach = this.state.now.find((e) => e.type === 'breach');
-    const heavy = breach ?? this.state.now.find((e) => e.type === 'wall_hit' || e.type === 'trap');
-    const hit = this.state.now.find((e) => (e.type === 'melee' || e.type === 'shoot') && e.damage > 0);
+    const { now } = this.state;
+    const breach = now.find((e) => e.type === 'breach');
+    const heavy = breach ?? now.find((e) => e.type === 'wall_hit' || e.type === 'trap');
+    const hit = now.find((e) => (e.type === 'melee' || e.type === 'shoot') && e.damage > 0);
+    if (now.some((e) => e.type === 'melee')) this.sfx('slash');
+    if (now.some((e) => e.type === 'shoot')) this.sfx('draw');
+    for (const e of now) {
+      if (e.type === 'phase' && e.t > 0 && e.phase !== 'result') {
+        this.hud.banner(PHASE_AR[e.phase], 0xf4d37a);
+        this.sfx(e.phase === 'approach' ? 'march' : 'arrival', 800);
+      } else if (e.type === 'retreat') this.hud.banner('انسحاب!', 0xffb199);
+      else if (e.type === 'breach') this.hud.banner('انهيار السور!', 0xff9b58);
+      else if (e.type === 'squad_lost')
+        this.hud.banner(e.side === 'attacker' ? 'فرقة مهاجمة اتبادت' : 'فرقة مدافعة سقطت', 0xe8d6b4, 0.7);
+      else if (e.type === 'end') {
+        this.hud.banner(this.log.outcome === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع', 0xffe49a, 1.2);
+        this.sfx(this.log.outcome === 'attacker_won' ? 'win' : 'lose', 1500);
+      }
+    }
     if (!heavy && !hit) return;
-    play(heavy ? 'hitHeavy' : 'hit');
+    this.sfx(heavy ? 'hitHeavy' : 'hit', 260);
     const point =
       heavy && 'col' in heavy
         ? this.field.centre(heavy.col, heavy.row)
@@ -433,18 +649,66 @@ export class ReplayScene extends AtlasScene {
     if (point) this.sparks(point[0], point[1] - 14, FX_DEPTH, heavy ? 0xff9b58 : 0xf6ca73, !!breach);
   }
 
+  /** The camera drifts to wherever the action is, and punches in on the big moments. */
+  private follow() {
+    if (!this.fitted || performance.now() - this.lastTouch < SHOW.handsOffMs) return;
+    if (this.state.ended) {
+      this.focus(...this.field.focus, this.minZoom * 1.3);
+      return;
+    }
+    const points: Point[] = [];
+    for (const e of this.state.now) {
+      if ('squad' in e && e.squad) {
+        const a = this.actors.get(e.squad);
+        if (a) points.push(a.to);
+      }
+      if ('target' in e) {
+        const a = this.actors.get(e.target);
+        if (a) points.push(a.to);
+      }
+      if ('col' in e && 'row' in e) points.push(this.field.centre(e.col, e.row));
+    }
+    if (!points.length) {
+      // Quiet moment: frame the attackers and what they are walking toward.
+      const attackers = [...this.actors.values()].filter((a) => a.side === 'attacker' && a.visible);
+      const goals = this.log.structures.length
+        ? this.log.structures.map((p) => this.field.centre(p.col, p.row))
+        : [this.field.focus];
+      for (const a of attackers) points.push(a.to);
+      for (const g of goals) points.push(g);
+      if (!attackers.length) points.length = 0;
+    }
+    if (!points.length) return;
+    const x = points.reduce((s, p) => s + p[0], 0) / points.length;
+    const y = points.reduce((s, p) => s + p[1], 0) / points.length;
+    const big = this.state.now.some((e) => e.type === 'breach');
+    this.focus(x, y, this.minZoom * SHOW.followZoom * (big ? 1.25 : 1));
+  }
+
   private setTick(tick: number, live: boolean) {
     this.tick = tick;
     if (this.state.tick === Math.min(this.log.endTick, Math.floor(tick))) return;
     this.state = replayAt(this.log, tick);
-    this.applyState();
-    if (live) this.showImpact();
+    this.applyState(live);
+    if (live) {
+      this.showImpact();
+      this.follow();
+    }
   }
 
   private seek(tick: number) {
     if (this.detailsOpen) return;
     this.playing = false;
     this.setTick(tick, false);
+  }
+
+  private skip() {
+    if (this.detailsOpen) return;
+    this.playing = false;
+    this.setTick(this.log.endTick, false);
+    this.hud.banner(this.log.outcome === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع', 0xffe49a, 1.2);
+    this.lastTouch = -1e9;
+    this.follow();
   }
 
   private toggle() {
@@ -457,71 +721,118 @@ export class ReplayScene extends AtlasScene {
     if (this.playing) {
       // Give the final logged tick time to finish its action before offering a restart.
       const stop = this.log.endTick + 1;
-      this.setTick(
-        Math.min(stop, this.tick + (Math.min(delta, 100) * TICKS_PER_SECOND * (this.fast ? 2 : 1)) / 1000),
-        true,
-      );
+      const step = Math.min(delta, 100);
+      this.clock += step;
+      this.setTick(Math.min(stop, this.tick + (step * this.rate * (this.fast ? 2 : 1)) / 1000), true);
       if (this.tick >= stop) this.playing = false;
     }
     super.update(time, delta);
     this.hud.setFrame(this.state, this.tick, this.playing, this.fast, this.heat);
   }
 
-  protected override motionChanged() {
-    this.drawnTick = -1;
-  }
-
   protected override animate() {
-    if (this.tick === this.drawnTick) return;
-    this.drawnTick = this.tick;
     const elapsed = Phaser.Math.Clamp(this.tick - this.state.tick, 0, 1);
     const progress = this.reduced ? 1 : elapsed;
-    const animationTime = (this.tick * TS_FPS) / TICKS_PER_SECOND;
+    const clock = this.clock;
+    const runFrame = Math.floor((clock * TS_FPS) / 1000);
+    for (const s of this.sway) {
+      if (!this.reduced) s.art.setFrame(Math.floor(clock / 120 + s.phase * s.frames) % s.frames);
+    }
     for (const actor of this.actors.values()) {
-      if (!actor.sprite.visible) continue;
+      let shown = false;
       const x = mix(actor.from[0], actor.to[0], progress);
       const y = mix(actor.from[1], actor.to[1], progress);
-      const depth = townDepth(actor.mounted ? actor.to[1] + 75 : y);
-      const { pose, sprite, label, falling, aim } = actor;
-      const stride = TS_FPS / TICKS_PER_SECOND;
-      const attackFrame = Math.floor(
-        Math.floor(elapsed * stride) * Math.max(1, (pose.frames - 1) / (stride - 1)),
-      );
-      const frame = this.reduced
-        ? Math.floor(pose.frames / 2)
-        : pose === actor.attack
-          ? Math.min(attackFrame, pose.frames - 1)
-          : Math.floor(animationTime) % pose.frames;
-      if (aim && Math.abs(aim[0] - x) > 2) sprite.setFlipX(aim[0] < x);
-      const fall = falling ? progress : 0;
-      if (sprite.texture.key !== pose.key || Number(sprite.frame.name) !== frame) {
-        sprite.setTexture(pose.key, frame);
+      const { pose, label, aim } = actor;
+      const attacking = pose === actor.attack;
+      const dirX = aim ? aim[0] - x : 0;
+      const dirY = aim ? aim[1] - y : 0;
+      const dist = Math.max(1, Math.hypot(dirX, dirY));
+      const flip = aim && Math.abs(dirX) > 2 ? dirX < 0 : actor.flip;
+      for (const fig of actor.figs) {
+        const { img } = fig;
+        if (fig.state === 'dead' || !actor.visible) {
+          img.setVisible(false);
+          continue;
+        }
+        shown = true;
+        const fall = fig.state === 'dying' ? Phaser.Math.Clamp((clock - fig.dyingAt) / SHOW.fallMs, 0, 1) : 0;
+        if (fig.state === 'dying' && fall >= 1) fig.state = 'dead';
+        // Charging soldiers lean into the clash in staggered pulses; marching ones bob together.
+        const swing = attacking && !this.reduced ? Math.sin(Math.PI * ((progress + fig.phase * 0.5) % 1)) : 0;
+        const lunge = swing * (7 + 6 * fig.phase);
+        const bob = actor.moving && !this.reduced ? Math.abs(Math.sin((clock / 1000) * 11)) * 3 : 0;
+        const fx = x + fig.ox + (dirX / dist) * lunge;
+        const fy = y + fig.oy + (dirY / dist) * lunge * 0.6 - bob + 11 * fall;
+        fig.x = fx;
+        fig.y = fy;
+        const frameCount = attacking ? actor.attack.frames : pose.frames;
+        const frame = this.reduced
+          ? Math.floor(frameCount / 2)
+          : attacking
+            ? Math.min(frameCount - 1, Math.floor(((progress + fig.phase * 0.35) % 1) * frameCount))
+            : actor.moving
+              ? runFrame % frameCount
+              : (runFrame + Math.floor(fig.phase * frameCount)) % frameCount;
+        if (img.texture.key !== pose.key || Number(img.frame.name) !== frame) img.setTexture(pose.key, frame);
+        img
+          .setVisible(true)
+          .setFlipX(flip)
+          .setPosition(fx, fy)
+          .setDepth(townDepth(actor.mounted ? actor.to[1] + 75 : fy))
+          .setAngle(fall * (flip ? -86 : 86))
+          .setAlpha(1 - Math.max(0, fall - 0.55) * 2.2);
+        if (actor.hurt && progress < 0.12 && !this.reduced)
+          img.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+        else img.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
       }
-      sprite
-        .setPosition(x, y + 13 * fall)
-        .setDepth(depth)
-        .setAngle(fall * (sprite.flipX ? -86 : 86))
-        .setAlpha(this.reduced && falling ? 0.7 : 1 - fall * 0.9);
-      label.setPosition(x, y + 5).setDepth(depth + 2);
+      if (actor.prop) {
+        const lungeProp = attacking ? Math.sin(Math.PI * progress) * 12 : 0;
+        actor.prop
+          .setVisible(actor.visible && shown)
+          .setFlipX(flip)
+          .setPosition(x + (flip ? -20 : 20) + (dirX / dist) * lungeProp, y + 8)
+          .setDepth(townDepth(y + 5));
+      }
+      label.setVisible(actor.visible && shown && label.text !== '');
+      label.setPosition(x, y - 30).setDepth(townDepth(y) + 900);
     }
     for (const effect of this.effects) {
       if (effect.kind === 'arrow') {
+        const { art, from, to, index } = effect;
+        const shooter = 'figs' in from ? alive(from, index) : undefined;
+        const start: Point = shooter
+          ? [shooter.x, shooter.y - 22]
+          : 'figs' in from
+            ? [from.to[0], from.to[1] - 22]
+            : from;
+        const victim = alive(to, index * 3 + 2);
+        const end: Point = victim ? [victim.x, victim.y - 14] : [to.to[0], to.to[1] - 14];
+        const t = this.reduced ? 0.8 : (progress - index * SHOW.arrowStagger) / SHOW.arrowFlight;
+        const flying = t >= 0 && t < 1;
+        const p = arc(start, end, t, arcLift(Math.hypot(end[0] - start[0], end[1] - start[1])));
+        art.setVisible(flying).setPosition(p.x, p.y).setRotation(p.angle);
+      } else if (effect.kind === 'rock') {
         const { art, from, to } = effect;
-        const sx = 'sprite' in from ? from.sprite.x : from[0];
-        const sy = 'sprite' in from ? from.sprite.y - 21 : from[1];
-        const tx = to.sprite.x;
-        const ty = to.sprite.y - 22;
-        const flight = this.reduced ? 0.83 : Phaser.Math.Clamp((progress - 0.4) / 0.6, 0, 1);
+        const t = this.reduced ? 0.8 : progress / 0.75;
+        const start: Point = [from.to[0], from.to[1] - 24];
+        const p = arc(start, to, t, arcLift(Math.hypot(to[0] - start[0], to[1] - start[1])) + 22);
         art
-          .setVisible(this.reduced || (progress >= 0.4 && progress < 0.99))
-          .setPosition(mix(sx, tx, flight), mix(sy, ty, flight))
-          .setRotation(Math.atan2(ty - sy, tx - sx));
+          .setVisible(t >= 0 && t < 1)
+          .setPosition(p.x, p.y)
+          .setRotation(t * 8);
       } else if (effect.kind === 'dust') {
         const frame = this.reduced ? 3 : Math.min(effect.frames - 1, Math.floor(progress * effect.frames));
         effect.art.setFrame(frame).setAlpha(this.reduced ? 0.65 : 1 - progress * 0.8);
       } else {
-        effect.art.setPosition(effect.from.sprite.x, effect.from.sprite.y - 54);
+        const from = effect.from.figs.find((f) => f.state === 'alive');
+        effect.art.setPosition(from?.x ?? effect.from.to[0], (from?.y ?? effect.from.to[1]) - 54);
       }
     }
   }
+}
+
+/** The i-th standing soldier of a squad, wrapping around; undefined when none is left. */
+function alive(actor: Actor, i: number): Fig | undefined {
+  const standing = actor.figs.filter((f) => f.state !== 'dead');
+  return standing.length ? standing[(i * 5 + 1) % standing.length] : undefined;
 }
