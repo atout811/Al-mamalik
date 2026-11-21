@@ -13,10 +13,11 @@ const describe = (value: RefusalValue | undefined) =>
 
 const BASE = 'http://127.0.0.1:3100';
 
-export function client(name?: string) {
+export function client(name?: string, runner = false) {
   return async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     const headers: Record<string, string> = {};
     if (name !== undefined) headers['authorization'] = `Bearer playtest:${name}`;
+    if (runner) headers['x-playtest-runner'] = '1';
     if (body !== undefined) headers['content-type'] = 'application/json';
     let response: Response;
     try {

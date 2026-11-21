@@ -7,6 +7,7 @@
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
     "playtest:start": "tsx src/playtest/launch.ts",
+    "playtest:round": "tsx src/playtest/round.ts",
     "bot": "tsx src/playtest/bot.ts",
     "playtest:admin": "tsx src/playtest/admin.ts",
     "typecheck": "tsc -p tsconfig.json",
@@ -17,6 +18,7 @@
     "@mamalik/shared": "workspace:*"
   },
   "devDependencies": {
+    "playwright": "^1.65.1",
     "tsx": "^4.19.4"
   }
 }

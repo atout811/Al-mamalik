@@ -36,7 +36,33 @@ export function registerPlaytestRoutes(
   clock: ReturnType<typeof createClock>,
   verify: TokenVerifier,
   seasonId: string,
+  onShutdown?: () => void,
 ) {
+  // Lets the round runner stop the server cleanly (closes the database and removes the lock file).
+  app.post('/dev/shutdown', (_req, reply) => {
+    void reply.status(202).send({ stopping: true });
+    setTimeout(() => onShutdown?.(), 100);
+  });
+
+  // Last real time an agent seat (anything not sent by the scripted round runner) touched the game API.
+  let lastSeatActivity = Date.now();
+  app.addHook('onRequest', (req, _reply, done) => {
+    if (req.headers.authorization && !req.url.startsWith('/dev/') && req.headers['x-playtest-runner'] !== '1')
+      lastSeatActivity = Date.now();
+    done();
+  });
+  app.get('/dev/activity', (_req, reply) =>
+    reply.header('cache-control', 'no-store').send({ lastSeatActivity, realNow: Date.now() }),
+  );
+  app.get('/dev/next-event', async (_req, reply) => {
+    const [row] = await db.query<{ at: Date | null }>(
+      "select min(fires_at) as at from scheduled_events where season_id = $1 and status = 'pending'",
+      [seasonId],
+    );
+    return reply
+      .header('cache-control', 'no-store')
+      .send({ at: row?.at ? new Date(row.at).getTime() : null });
+  });
   app.get('/dev/clock', (_req, reply) => reply.header('cache-control', 'no-store').send(clock.view()));
 
   let pendingUpdate = Promise.resolve();
@@ -103,6 +129,29 @@ export function registerPlaytestRoutes(
       [id],
     );
     return reply.status(204).send();
+  });
+
+  /** Every battle of the season, oldest first, for round media and the summary page. */
+  app.get('/dev/battles', async (_req, reply) => {
+    const rows = await db.query<{
+      id: string;
+      region: string;
+      attacker: string;
+      defender: string | null;
+      result: string;
+      at: Date;
+      siege: boolean;
+    }>(
+      `select b.id, r.name as region, a.name as attacker, d.name as defender, b.result, b.fought_at as at,
+        coalesce((b.log->>'version')::int = 2, false) as siege
+       from battles b join regions r on r.id = b.region_id join kingdoms a on a.id = b.attacker_kingdom_id
+       left join kingdoms d on d.id = b.defender_kingdom_id
+       where b.season_id = $1 order by b.fought_at`,
+      [seasonId],
+    );
+    return reply
+      .header('cache-control', 'no-store')
+      .send({ battles: rows.map((b) => ({ ...b, at: new Date(b.at).getTime() })) });
   });
 
   app.get('/dev/snapshot', async (): Promise<Snapshot> =>

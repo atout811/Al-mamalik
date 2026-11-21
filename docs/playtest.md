@@ -33,6 +33,38 @@ combination of a nonnegative `advanceHours`, a positive `speed`, and a boolean `
 works while paused. The worker processes due events automatically. Snapshot prints the standings,
 every kingdom’s regions, armies and resources, recent battles and queued or failed events.
 
+## Fast rounds with scripted bots and media (M5 step 2)
+
+```sh
+pnpm playtest:round --scripted 4 --days 21
+pnpm playtest:round --scripted 3 --llm bot4 --llm bot5 --days 21 --speed 1800 --idle 20
+```
+
+One command starts the server and the client, plays the season, saves media and stops everything (the server
+shuts down through `POST /dev/shutdown`, the client is killed, `.playtest/running.lock` goes). Ports 3100 and
+5180 must be free; a stale lock stops the run.
+
+- **Scripted seats** are cheap deterministic personas in `apps/worker/src/playtest/scripted.ts`. They use the
+  same HTTP API as the CLI: _builder_, _raider_ (bandits, then the weakest neighbour), _turtle_ (forts and pacts),
+  _twice-a-day_ (visits at 06:00 and 18:00 UTC only). They take the seats that are not `--llm`, in that order.
+  A refused order is normal play and is not logged.
+- **LLM seats** (`--llm botK`, repeatable) are left for an outside agent using `pnpm -s bot botK …`. With
+  at least one, the clock runs at `--speed` (default 1800, about 17 real minutes for 21 days) and **idle skip**
+  jumps to the next scheduled event or bot wake time whenever no agent seat has touched the API for `--idle`
+  seconds (default 20). Without LLM seats the clock is paused and jumps from one due thing to the next:
+  a 21-day season takes a few minutes.
+- The in-process worker wakes when the next event is due in real time (not every second), so events fire in
+  `fires_at` order at any speed.
+- **Media** goes to `docs/playtest/roundN/media/` (or `--out <dir>`, relative to the repository root): map and
+  capital screenshots of one seat (`--shots botK`) at the end of days 1, 7, 14 and 21, and up to
+  `--max-battles` (10) battle recordings as WebM from the client's shared replay page. `summary.html` (final
+  table, points-per-day chart, battle list with links, bot notes) and `summary.json` sit beside `media/`.
+  Use `--no-media` to skip the browser. Video needs Playwright's small ffmpeg once: `pnpm --filter @mamalik/worker exec playwright install ffmpeg`. The browser is the machine's Edge or Chrome through Playwright (a
+  dev dependency of the worker, nothing is downloaded); its profile lives in the OS temp directory.
+  Keep a round's media under about 30 MB.
+- Helper endpoints: `GET /dev/next-event`, `GET /dev/activity`, `GET /dev/battles`. The client opens the
+  capital directly with `?playtest=bot1&view=capital`.
+
 ## Bot commands
 
 Run `pnpm -s bot <name> <command> [args]`. Use full IDs or the unique prefixes shown in the output.

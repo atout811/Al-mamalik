@@ -15,6 +15,7 @@
 - Day 12-13 (2-3 Dec): Stopped attacking. Great Citadel scout 265-269 defenders, unfavorable for my 43 army. Holding positions; resources capped, nothing useful to spend on. Real-time budget nearly used.
 
 ## Final (bot2, Warlord)
+
 - Rank: #1 of 5 at last check (day 13), 246 pts. Regions: capital, Ahrash al-Reeh, Tel al-Karma, Sahl al-Dabab, Ghabat al-Rumman, Dhafat al-Khizama (river, held by 43).
 - Top 3 moments: (1) first capture of Tel al-Karma with 42 troops, favorable preview held. (2) Retaking the river region from bot3 with 53 after a counter, preview 20-29, won. (3) Scout-driven capture of Mirg al-Nada, which bot3 then retook.
 - Top 5 problems (ranked): (1) Preview odds on player regions are unreliable (unknown or 0-520) and a scout is 5 gold per check. (2) Pact partners silently stop a march: the army walked for hours and turned back at bot4's region with no warning. (3) Exposed regions: capital and border holds empty while the army is out, and bot3 counter-attacks within 2-4h. (4) Food upkeep at 80+ troops forces market swaps; resource caps (1000 to 2000) wasted hours. (5) Night truce stretches every march by 3-8h, so reinforcements always arrive late. Also: capital attack needs 40 troops only shown at order time.
