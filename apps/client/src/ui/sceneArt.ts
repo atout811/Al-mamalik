@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { createRng } from '@mamalik/shared';
 import type Phaser from 'phaser';
+import { isRtl } from './kit/text.ts';
 
 export const pigment = {
   ink: 0x35241c,
@@ -168,8 +169,16 @@ export function textOnMap(
   fontSize: number,
   colour: number = pigment.cream,
 ) {
+  // Not Phaser's `rtl: true`: at resolution > 1 it draws outside the canvas and the text vanishes
+  // (see ui/kit/text.ts). Each line goes inside a Unicode RTL embedding instead.
+  const text = isRtl(value)
+    ? value
+        .split('\n')
+        .map((line) => `‫${line}‬`)
+        .join('\n')
+    : value;
   return scene.add
-    .text(x, y, value, {
+    .text(x, y, text, {
       fontFamily: atlasFont,
       fontSize,
       fontStyle: 'bold',
@@ -177,7 +186,6 @@ export function textOnMap(
       stroke: hex(colour === pigment.cream ? pigment.ink : pigment.cream),
       strokeThickness: 3,
       resolution: 2,
-      rtl: true,
       align: 'center',
     })
     .setOrigin(0.5);
