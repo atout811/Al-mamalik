@@ -33,6 +33,7 @@ import type { RegionFieldOrders } from '@mamalik/shared';
 import { questEvidence, recentResults } from './guidance.ts';
 import { kingdomBonuses, type KingdomBonuses } from './lateGame.ts';
 import { peopleEconomy, peopleView } from './popularity.ts';
+import { loadStaffing } from './sites.ts';
 
 export interface PeopleView extends PopularityView {
   tax: TaxLevel;
@@ -341,6 +342,12 @@ export async function getOwnKingdom(
     [kingdomId],
   );
   let militaryPopulation = 0;
+  // Crews at world sites come out of the headcount like soldiers (M5 step 5).
+  const [crews] = await db.query<{ total: string | number | null }>(
+    'select sum(workers) as total from site_staffing where kingdom_id = $1',
+    [kingdomId],
+  );
+  militaryPopulation += Number(crews?.total ?? 0);
   for (const a of armyRows) militaryPopulation += populationUsed(cleanUnits(a.units));
   for (const t of trainRows) {
     if (isUnitId(t.unit_type)) militaryPopulation += populationUsed({ [t.unit_type]: t.count });
@@ -461,6 +468,7 @@ export async function getOwnKingdom(
       folk: { gold: folk.signedGold, food: folk.food },
       sieged: siegeRows.filter((s) => s.besieger_kingdom_id !== kingdomId).map((s) => s.region_id),
       ...(row.capital_region_id ? { site: { capitalRegionId: row.capital_region_id, seed: row.id } } : {}),
+      worldSites: { staffing: await loadStaffing(db, kingdomId), at },
       tributeOut: row.tribute_rates,
       tributeIn,
     }),

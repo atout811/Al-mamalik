@@ -21,6 +21,7 @@ import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
 import { Guidance, objective } from './Guidance.tsx';
+import { SiteSheet } from './SiteSheet.tsx';
 
 interface MapData {
   map: MapView;
@@ -56,7 +57,9 @@ export function WorldMapScreen({
   const [drag, setDrag] = useState<{ from: string; to: string | null; preview: RoutePreview | null } | null>(
     null,
   );
-  const [march, setMarch] = useState<{ from: string | null; to: string | null } | null>(null);
+  const [march, setMarch] = useState<{ from: string | null; to: string | null; raid?: string } | null>(null);
+  const [siteSel, setSiteSel] = useState<{ regionId: string; key: string } | null>(null);
+  const [mapNonce, setMapNonce] = useState(0);
   const [dockSheet, setDockSheet] = useState<'regions' | 'kingdoms' | 'guidance' | null>(null);
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
@@ -83,7 +86,7 @@ export function WorldMapScreen({
     return () => {
       active = false;
     };
-  }, [seasonId, changeKey]);
+  }, [seasonId, changeKey, mapNonce]);
 
   const map = data?.map;
   useEffect(() => {
@@ -125,6 +128,10 @@ export function WorldMapScreen({
           playtestToken ? clock.current() : Date.now(),
         ),
       onDrag: setDrag,
+      onSite: (regionId, key) => {
+        setSelectedId(null);
+        setSiteSel({ regionId, key });
+      },
       onDrop: (from, to) => {
         setDrag(null);
         setSelectedId(to);
@@ -236,9 +243,34 @@ export function WorldMapScreen({
         />
       )}
 
+      {siteSel &&
+        !march &&
+        (() => {
+          const region = map.regions.find((r) => r.id === siteSel.regionId);
+          const site = region?.sites?.find((x) => x.key === siteSel.key);
+          if (!region || !site) return null;
+          return (
+            <SiteSheet
+              key={`${region.id}:${site.key}`}
+              state={state}
+              map={map}
+              region={region}
+              site={site}
+              onChanged={() => setMapNonce((n) => n + 1)}
+              onRaid={(regionId, siteKey) => {
+                setSiteSel(null);
+                setSelectedId(regionId);
+                setMarch({ from: null, to: regionId, raid: siteKey });
+              }}
+              onClose={() => setSiteSel(null)}
+            />
+          );
+        })()}
+
       {march && (
         <MarchSheet
-          key={`${march.from}-${march.to}`}
+          key={`${march.from}-${march.to}-${march.raid ?? ''}`}
+          raid={march.raid ?? null}
           state={state}
           map={map}
           from={march.from}
@@ -247,7 +279,7 @@ export function WorldMapScreen({
         />
       )}
 
-      {!selected && !dockSheet && !march && (
+      {!selected && !dockSheet && !march && !siteSel && (
         <PanelCanvas
           mode="float"
           className="map-dock-host"

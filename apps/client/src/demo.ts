@@ -4,6 +4,13 @@
  * whenever `import.meta.env.DEV` is, and the bundler drops the code.
  */
 import {
+  generateSites,
+  checkStaffing,
+  raidEffect,
+  SITE_DEFS,
+  SITE_RAID,
+  toolsCost,
+  type SiteStaffing,
   recruitHeadroom,
   advancePeople,
   effectiveSettings,
@@ -528,6 +535,7 @@ function refreshDemoEconomy(k: KingdomView, at: number) {
     k.buildings,
     upkeep,
     k.capitalRegionId ? { capitalRegionId: k.capitalRegionId, seed: k.id } : undefined,
+    { staffing: crewList().filter((c) => k.regions.some((r) => r.id === c.regionId)), at },
   );
   k.resources = Object.fromEntries(
     RESOURCE_IDS.map((id) => [
@@ -675,8 +683,10 @@ const reply = () => {
   finishDemoBuilds(kingdom, serverNow);
   finishDemoTraining(kingdom, serverNow);
   finishDemoMarches(kingdom, map, serverNow);
+  seedCrews();
   if (!showSample()) {
     kingdom.militaryPopulation =
+      crewWorkers() +
       kingdom.armies.reduce((n, a) => n + populationUsed(a.units), 0) +
       kingdom.training.reduce((n, t) => n + populationUsed({ [t.unit]: t.count }), 0);
     const orders = kingdom.garrison;
@@ -690,9 +700,55 @@ const reply = () => {
   kingdom.resourceBreakdown = resourceBreakdown({
     ...kingdom,
     upkeep: kingdomUpkeep(kingdom.regions, kingdom.armies),
+    worldSites: { staffing: crewList(), at: serverNow },
   });
   return Promise.resolve({ kingdom: structuredClone(kingdom), serverNow });
 };
+
+// ---- world resource sites: staffing lives in memory, rates come from the shared rules ----
+const demoCrews = new Map<string, SiteStaffing>();
+let crewsSeeded = false;
+const crewKey = (regionId: string, siteKey: string) => `${regionId}:${siteKey}`;
+const crewList = () => [...demoCrews.values()];
+const crewWorkers = () => crewList().reduce((n, c) => n + c.workers, 0);
+const siteRate = (kind: Parameters<typeof raidEffect>[0], crew: SiteStaffing, at: number) =>
+  Math.round(((raidEffect(kind, { ...crew }, Infinity, at)?.stolen ?? 0) / SITE_RAID.stealHours) * 100) / 100;
+
+/** A few staffed sites to look at: two of mine (one with tools), two of a rival, one rival site raided. */
+function seedCrews() {
+  if (crewsSeeded) return;
+  crewsSeeded = true;
+  const { kingdom, map } = w();
+  const now = Date.now();
+  const put = (owner: string, count: number, tools: boolean) => {
+    let left = count;
+    for (const r of map.regions.filter((x) => x.ownerKingdomId === owner && !x.isCapital)) {
+      for (const site of generateSites(r.id, r.terrain, r.hasIron, false)) {
+        if (left <= 0) return;
+        demoCrews.set(crewKey(r.id, site.key), {
+          regionId: r.id,
+          siteKey: site.key,
+          workers: Math.min(SITE_DEFS[site.kind].maxWorkers, 4 + left * 2),
+          tools: tools && left === count,
+          idleUntil: null,
+        });
+        left--;
+      }
+    }
+  };
+  if (!showSample()) put(kingdom.id, 2, true);
+  put('k1', 2, false);
+  const rival = map.regions.find((r) => r.ownerKingdomId === 'k2' && !r.isCapital);
+  const first = rival ? generateSites(rival.id, rival.terrain, rival.hasIron, false)[0] : undefined;
+  if (rival && first)
+    demoCrews.set(crewKey(rival.id, first.key), {
+      regionId: rival.id,
+      siteKey: first.key,
+      workers: 6,
+      tools: false,
+      idleUntil: now + 5 * HOUR,
+    });
+}
 
 /** Same shape as `api`, with shortened local construction and in-memory defence edits. */
 export const demoApi = {
@@ -718,11 +774,27 @@ export const demoApi = {
   join: () => Promise.resolve({ kingdomId: 'k0' }),
   map: () => {
     const { kingdom, map } = w();
+    seedCrews();
+    const now = Date.now();
     return Promise.resolve({
       map: {
         ...structuredClone(map),
         regions: map.regions.map((r) => ({
           ...r,
+          sites: generateSites(r.id, r.terrain, r.hasIron, r.isCapital).map((site) => {
+            const crew = demoCrews.get(crewKey(r.id, site.key));
+            const idleUntil = crew?.idleUntil && crew.idleUntil > now ? crew.idleUntil : null;
+            return {
+              key: site.key,
+              kind: site.kind,
+              dx: site.dx,
+              dy: site.dy,
+              workers: crew?.workers ?? 0,
+              tools: crew?.tools ?? false,
+              idleUntil,
+              ratePerHour: crew ? siteRate(site.kind, crew, now) : 0,
+            };
+          }),
           defence: defenceEstimate({
             terrain: r.terrain,
             troops: r.banditTroops,
@@ -968,8 +1040,11 @@ export const demoApi = {
     to: string,
     units: Record<string, number>,
     plan?: AttackPlanV2,
+    _drops?: unknown,
+    raidSite?: string,
   ) => {
     const { kingdom, map } = w();
+    seedCrews();
     const route = routeToFirstFight(map.regions, map.edges, from, to, kingdom.id);
     const target = map.regions.find((r) => r.id === route?.path.at(-1));
     const { scout } = await demoApi.scout(kingdom.id, target?.id ?? '');
@@ -983,6 +1058,26 @@ export const demoApi = {
           ? describeOwner(target, kingdom.id)
           : describeOwner({ ownerKingdomId: null, ownerName: null, banditTroops: 0 }, kingdom.id),
       },
+      ...(raidSite && target
+        ? {
+            raid: (() => {
+              const site = generateSites(target.id, target.terrain, target.hasIron, target.isCapital).find(
+                (x) => x.key === raidSite,
+              );
+              const crew = demoCrews.get(crewKey(target.id, raidSite));
+              const effect = site && crew ? raidEffect(site.kind, { ...crew }, Infinity, Date.now()) : null;
+              return {
+                siteKey: raidSite,
+                kind: site?.kind ?? ('forest' as const),
+                resource: SITE_DEFS[site?.kind ?? 'forest'].resource,
+                workers: crew?.workers ?? 0,
+                stolen: effect?.stolen ?? 0,
+                idleHours: SITE_RAID.idleHours,
+                blocked: effect ? null : ('empty' as const),
+              };
+            })(),
+          }
+        : {}),
       arrivesAt: Date.now() + DEMO_MARCH_MS,
       travelHours: 3,
       capitalWarningDelayHours: 0,
@@ -1087,6 +1182,39 @@ export const demoApi = {
       departsAt: now,
       arrivesAt: showSample() ? marchArrival(now, route.hours, units) : now + DEMO_MARCH_MS,
       path: route.path,
+    });
+    refreshDemoEconomy(kingdom, now);
+    return reply();
+  },
+  staffSite: (_id: string, regionId: string, siteKey: string, workers: number, tools?: boolean) => {
+    const { kingdom, map } = w();
+    seedCrews();
+    const region = map.regions.find((r) => r.id === regionId);
+    if (!region || region.ownerKingdomId !== kingdom.id)
+      return Promise.reject(new ApiRequestError(403, 'site_not_yours'));
+    const site = generateSites(region.id, region.terrain, region.hasIron, region.isCapital).find(
+      (x) => x.key === siteKey,
+    );
+    const current = demoCrews.get(crewKey(regionId, siteKey));
+    const refusal = checkStaffing(site?.kind, current?.workers ?? 0, workers, kingdom.people.recruitHeadroom);
+    if (!site) return Promise.reject(new ApiRequestError(404, 'site_not_found'));
+    if (refusal === 'too_many_workers') return Promise.reject(new ApiRequestError(409, 'site_crew_too_big'));
+    if (refusal) return Promise.reject(new ApiRequestError(409, 'not_enough_population'));
+    const now = Date.now();
+    const buying = !!tools && !current?.tools;
+    if (buying) {
+      const cost = toolsCost(site.kind, !crewList().some((c) => c.tools));
+      const have = Object.fromEntries(RESOURCE_IDS.map((r) => [r, currentAmount(kingdom.resources[r], now)]));
+      if (Object.entries(cost).some(([r, n]) => (have[r] ?? 0) < (n ?? 0)))
+        return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
+      setStock(kingdom, cost, now, -1);
+    }
+    demoCrews.set(crewKey(regionId, siteKey), {
+      regionId,
+      siteKey,
+      workers,
+      tools: buying || (current?.tools ?? false),
+      idleUntil: current?.idleUntil ?? null,
     });
     refreshDemoEconomy(kingdom, now);
     return reply();

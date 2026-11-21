@@ -69,6 +69,8 @@ export const MarchCommand = z.object({
   /** `siege` surrounds a foreign region and starves it out; default is a direct assault. */
   mode: z.enum(['assault', 'siege']).default('assault'),
   breakPactId: z.string().uuid().optional(),
+  /** Raid one site of a foreign region (key from the map) instead of conquering it. */
+  raidSite: z.string().min(1).max(30).optional(),
   /** Attack plan for a fight at the target (side, waves, priority, retreat). Optional. */
   plan: AttackPlanSchema.optional(),
   /**
@@ -132,6 +134,16 @@ export const PopularityCommand = z
 export type PopularityCommand = z.infer<typeof PopularityCommand>;
 export const FestivalCommand = z.strictObject({ kind: z.enum(FESTIVAL_KINDS) });
 export type FestivalCommand = z.infer<typeof FestivalCommand>;
+
+/** Staff, unstaff or equip one world site. `workers` is the crew you want (0 sends everyone home). */
+export const SiteCommand = z.strictObject({
+  regionId: z.string().uuid(),
+  siteKey: z.string().min(1).max(30),
+  workers: z.number().int().min(0).max(20),
+  /** Buy the tools (one time; the price is in the site config). */
+  tools: z.boolean().optional(),
+});
+export type SiteCommand = z.infer<typeof SiteCommand>;
 
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
@@ -217,6 +229,13 @@ export const API_ERRORS = [
   'trade_receiver_full',
   'pact_renewal_unavailable',
   'festival_active',
+  'site_not_found',
+  'site_not_yours',
+  'raid_not_foreign',
+  'raid_no_site',
+  'raid_site_idle',
+  'raid_site_empty',
+  'site_crew_too_big',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 
