@@ -27,7 +27,7 @@ export function PanelCanvas({
   latest.current = model;
   const [rects, setRects] = useState<InputRect[]>([]);
   const [height, setHeight] = useState<number | null>(null);
-  const zoom = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+  const zoom = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 
   const fit = () => {
     const el = host.current;

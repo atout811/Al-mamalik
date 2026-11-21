@@ -741,10 +741,8 @@ export function CapitalScreen({
             {
               k: 'tools',
               items: [
-                { label: '+', onTap: () => handle.current?.zoomBy(1.45) },
-                { label: '−', onTap: () => handle.current?.zoomBy(1 / 1.45) },
-                { label: '⤢', onTap: () => handle.current?.zoomBy(0) },
-                ...(onOpenMap ? [{ label: '🗺', onTap: onOpenMap }] : []),
+                { glyph: 'fit' as const, onTap: () => handle.current?.zoomBy(0) },
+                ...(onOpenMap ? [{ glyph: 'map' as const, onTap: onOpenMap }] : []),
               ],
             },
           ],

@@ -17,6 +17,14 @@ const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
 listenForAudioGestures(root);
+// Portrait only (the manifest says so too; this covers installed apps that ignore it). Browsers may refuse: fine.
+try {
+  void (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })
+    .lock?.('portrait')
+    .catch(() => undefined);
+} catch {
+  /* not supported */
+}
 
 createRoot(root).render(
   <StrictMode>
