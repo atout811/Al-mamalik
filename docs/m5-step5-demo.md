@@ -1,6 +1,6 @@
 # M5 step 5: world resource sites
 
-Branch `claude/m5-step5-sites-b9feb5`. Migration (not applied): `supabase/migrations/20261121210000_resource_sites.sql` (new table `site_staffing`).
+Branch `claude/m5-step5-sites-b9feb5`. Migration (applied): `supabase/migrations/20261121203220_resource_sites.sql` (new table `site_staffing`).
 
 ## Rules (`packages/shared`, numbers in `config/sites.ts`)
 
