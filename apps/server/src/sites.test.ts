@@ -228,8 +228,12 @@ describe('raids', () => {
     const bAfter = await get(B);
     const aAfter = await get(A);
     const stolen = SITE_DEFS[site.kind].fullRatePerHour * SITE_RAID.stealHours;
-    // The march took a day, so the owner was full: after the raid the stock is the cap minus the haul.
-    expect(cur(bAfter, res)).toBeCloseTo(bBefore.resources[res]!.cap - stolen, 0);
+    // The owner loses the site's output for `stealHours`, never more than it holds at the raid. (What the
+    // raider can't store is lost.) The site kind and the march length depend on the generated map, so the
+    // owner is not always full; and the raid lands when the battle ends, which truce hours can delay.
+    const raidAt = hit.idleUntil! - SITE_RAID.idleHours * MS_PER_HOUR;
+    const ownerHeld = cur(bBefore, res, raidAt);
+    expect(cur(bAfter, res)).toBeCloseTo(ownerHeld - Math.min(stolen, ownerHeld), 0);
     expect(cur(aAfter, res)).toBeLessThanOrEqual(aAfter.resources[res]!.cap + 1);
     expect(bAfter.resources[res]!.ratePerHour).toBeLessThan(bBefore.resources[res]!.ratePerHour);
 
