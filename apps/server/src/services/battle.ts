@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   neutralGarrisonAt,
+  isHomeCamp,
   type BanditLootEffect,
   CAPITAL_SIEGE,
   MS_PER_HOUR,
@@ -302,11 +303,13 @@ export async function resolveBattle(
       : undefined;
   const [region] = await tx.query<{
     terrain: TerrainId;
+    map_x: number;
+    map_y: number;
     neutral_garrison: Record<string, number>;
     field_orders: RegionFieldOrders | null;
     owner_kingdom_id: string | null;
   }>(
-    'select terrain, neutral_garrison, field_orders, owner_kingdom_id from regions where id = $1 for update',
+    'select terrain, map_x, map_y, neutral_garrison, field_orders, owner_kingdom_id from regions where id = $1 for update',
     [regionId],
   );
   if (!region) return;
@@ -365,6 +368,7 @@ export async function resolveBattle(
       lastBanditFight?.at?.getTime() ?? attacker.starts_at.getTime(),
       at,
       { startsAt: attacker.starts_at.getTime(), endsAt: attacker.ends_at.getTime() },
+      isHomeCamp({ terrain: region.terrain, x: region.map_x, y: region.map_y }),
     ),
     defender,
     region.field_orders,

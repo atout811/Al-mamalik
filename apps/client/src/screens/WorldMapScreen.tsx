@@ -1,6 +1,6 @@
 import { DEMO } from '../demo.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { unitTotal, type BuildingId } from '@mamalik/shared';
+import { activeDayOneStep, isHomeCamp, unitTotal, weakestNeighbour, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
 import { errorMessage, formatDeadline, formatDuration } from '../format.ts';
 import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
@@ -62,7 +62,7 @@ export function WorldMapScreen({
 }: {
   seasonId: string;
   state: KingdomState;
-  onOpenCapital: () => void;
+  onOpenCapital: (type?: BuildingId) => void;
   onOpenCommand: () => void;
   onOpenPolitics: (rivalId: string) => void;
   /** The loaded map (for the HUD's score line), or null while it loads. */
@@ -275,6 +275,16 @@ export function WorldMapScreen({
     if (detail?.ownerKingdomId) players.set(detail.ownerKingdomId, detail.ownerName ?? '');
   }
   const selected = atlas.regions.find((r) => r.id === selectedId);
+  const step = kingdom ? activeDayOneStep(kingdom.quests, kingdom.queue) : null;
+  const visibleRegions = map.regions.filter((r) =>
+    atlas.regions.some((a) => a.id === r.id && a.fog.kind === 'visible'),
+  );
+  const camp =
+    kingdom && step === 'land'
+      ? (weakestNeighbour(kingdom.regions, visibleRegions.filter(isHomeCamp), map.edges) ??
+        weakestNeighbour(kingdom.regions, visibleRegions, map.edges))
+      : null;
+  const campMarch = kingdom?.armies.some((a) => a.status === 'marching' && a.targetRegionId === camp?.id);
   const fieldRegion = map.regions.find((r) => r.id === fieldId);
   const onTapRegion = (id: string | null) => {
     if (id) {
@@ -297,6 +307,7 @@ export function WorldMapScreen({
       <WorldMap
         atlas={atlas}
         selectedId={selectedId}
+        questTarget={campMarch ? null : (camp?.id ?? null)}
         onSelect={onTapRegion}
         readNow={playtestToken ? state.readNow : () => Date.now() + clockOffset}
         handle={handle}
@@ -439,10 +450,11 @@ export function WorldMapScreen({
             blocks: [
               {
                 k: 'row',
-                title: objective(kingdom),
+                title: objective(step),
                 value: pins.length ? `${ready.length} جاهز` : 'افتح',
-                h: 44,
-                onTap: () => setSheet({ kind: 'moves' }),
+                h: step === 'land' ? 64 : 44,
+                ...(step === 'land' ? { wrapTitle: true } : {}),
+                onTap: () => setSheet({ kind: step ? 'guidance' : 'moves' }),
               },
             ],
           }}
@@ -497,21 +509,21 @@ export function WorldMapScreen({
       {sheet?.kind === 'guidance' && (
         <Guidance
           state={state}
-          map={{
-            ...map,
-            regions: map.regions.filter((r) =>
-              atlas.regions.some((a) => a.id === r.id && a.fog.kind === 'visible'),
-            ),
-          }}
+          map={{ ...map, regions: visibleRegions }}
+          camp={camp}
           onBuild={(id, type) => {
+            if (id === kingdom?.capitalRegionId) {
+              onOpenCapital(type);
+              return;
+            }
             setSheet({ kind: 'region', id, guidedType: type });
             handle.current?.flyTo(id);
             handle.current?.spotlight(id);
           }}
           onRegion={go}
-          onMarch={(to) => {
-            setSheet({ kind: 'march', from: null, to });
-            handle.current?.flyTo(to);
+          onCamp={(id) => {
+            closeSheet();
+            handle.current?.flyTo(id);
           }}
           onClose={closeSheet}
         />
@@ -566,7 +578,7 @@ export function WorldMapScreen({
           myKingdomId={map.myKingdomId}
           map={map}
           onSend={(from, to) => setSheet({ kind: 'march', from, to })}
-          onOpenCapital={onOpenCapital}
+          onOpenCapital={() => onOpenCapital()}
           onOpenPolitics={onOpenPolitics}
           onOpenField={() => setSheet({ kind: 'field', id: selected.id })}
           onOpenSite={(key) => setSheet({ kind: 'site', regionId: selected.id, key })}

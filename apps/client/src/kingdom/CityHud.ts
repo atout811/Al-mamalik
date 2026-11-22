@@ -281,7 +281,9 @@ export class CityHud {
     g.fillStyle(PAPER, 0.97).fillRect(0, top, w, CARD_H + 44);
     g.lineStyle(3, PAPER_EDGE, 1).lineBetween(0, top, w, top);
     this.layer.add(g);
-    this.text(w - 16, top + 18, 'اختار اللي عايز تبنيه', { size: 16, bold: true, align: 'start' });
+    this.text(w - 16, top + 18, 'اختار اللي عايز تبنيه', { size: 16, bold: true, align: 'start' }).setName(
+      'tray-title',
+    );
     const close = this.text(16, top + 18, '✕', {
       size: 22,
       bold: true,
@@ -311,7 +313,10 @@ export class CityHud {
     this.layer.add(g);
     const art = a.art(card.id);
     if (art) {
-      const img = this.scene.add.image(x + CARD_W - 32, y + 30, art.key).setScale(art.scale);
+      const img = this.scene.add
+        .image(x + CARD_W - 32, y + 30, art.key)
+        .setScale(art.scale)
+        .setName(`tray-art:${card.id}`);
       if (!usable) img.setAlpha(0.55);
       this.layer.add(img);
     } else {
@@ -429,9 +434,10 @@ export class CityHud {
     const probeStart = this.layer.length;
     const chipsH = c.chips.length ? this.chipsRow(c.chips, 0, 0, innerW) : 0;
     for (let i = this.layer.length - 1; i >= probeStart; i--) this.layer.getAt(i)?.destroy();
-    const rows = c.actions.length;
+    const cols = c.actions.length > 3 ? 2 : c.actions.length;
+    const rows = cols ? Math.ceil(c.actions.length / cols) : 0;
     const btnH = 52;
-    const panelH = 16 + 26 + 36 + (chipsH ? chipsH + 8 : 0) + (c.note ? 22 : 0) + (rows ? btnH + 10 : 0) + 8;
+    const panelH = 16 + 26 + 36 + (chipsH ? chipsH + 8 : 0) + (c.note ? 22 : 0) + rows * (btnH + 10) + 8;
     const top = dockY - 10 - panelH;
     const g = this.scene.add.graphics();
     this.plate(g, 8, top, w - 16, panelH, 0xfff6dc, PAPER_EDGE, 14);
@@ -461,15 +467,17 @@ export class CityHud {
     }
     if (rows) {
       const gap = 8;
-      const bw = (w - 40 - gap * (rows - 1)) / rows;
+      const bw = (w - 40 - gap * (cols - 1)) / cols;
       c.actions.forEach((act, i) => {
-        const bx = w - 20 - bw - i * (bw + gap);
-        this.button(bx, y + 4, bw, btnH, act.label, {
+        const bx = w - 20 - bw - (i % cols) * (bw + gap);
+        const by = y + 4 + Math.floor(i / cols) * (btnH + 10);
+        this.button(bx, by, bw, btnH, act.label, {
           fill: act.primary ? RED : DARK,
           on: act.on,
           ...(act.sub ? { sub: act.sub } : {}),
           run: act.run,
         });
+        this.spots[act.label] = [bx + bw / 2, by + btnH / 2];
       });
     }
   }
@@ -520,26 +528,32 @@ export class CityHud {
           : this.spots[c.at];
     if (!spot) return;
     const [tx, ty] = spot;
-    // A hand drawn pointing up, turned over so the finger tip lands just above the target.
-    const hand = this.scene.add.graphics();
-    hand.fillStyle(0xfff6dc, 1).lineStyle(3, INK, 1);
-    hand.fillRoundedRect(-9, -60, 18, 46, 9).strokeRoundedRect(-9, -60, 18, 46, 9);
-    hand.fillRoundedRect(-24, -34, 48, 34, 12).strokeRoundedRect(-24, -34, 48, 34, 12);
-    hand.fillRoundedRect(-8, -58, 16, 30, 8);
-    hand.setPosition(tx, ty - 74).setRotation(Math.PI);
+    const beside = c.at === 'ghost' || c.at === 'confirm';
+    const fromRight = c.at === 'confirm' || tx < w / 2;
+    const handX = beside ? tx + (fromRight ? 1 : -1) * (c.at === 'ghost' ? 140 : 118) : tx - 49;
+    const handY = beside ? ty : ty - (c.at === 'card0' ? 101 : 62);
+    const gesture = this.scene.add.graphics();
+    gesture.fillStyle(0xfff6dc, 1).lineStyle(3, INK, 1);
+    gesture.fillRoundedRect(-9, -60, 18, 46, 9).strokeRoundedRect(-9, -60, 18, 46, 9);
+    gesture.fillRoundedRect(-24, -34, 48, 34, 12).strokeRoundedRect(-24, -34, 48, 34, 12);
+    gesture.fillRoundedRect(-8, -58, 16, 30, 8);
+    const hand = this.scene.add
+      .container(handX, handY, [gesture, this.scene.add.zone(0, -30, 52, 64)])
+      .setName('coach-hand')
+      .setRotation(beside ? (fromRight ? -Math.PI / 2 : Math.PI / 2) : (Math.PI * 3) / 4);
     this.layer.add(hand);
     this.scene.tweens.add({
       targets: hand,
-      y: ty - 62,
+      ...(beside ? { x: handX + (fromRight ? -4 : 4) } : { y: handY + 6 }),
       duration: 480,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
-    const pillW = Math.min(w - 24, 250);
-    const px = Math.max(12 + pillW / 2, Math.min(w - 12 - pillW / 2, tx));
-    // Over the ghost and the confirm button the panel is already there, so the line goes to the top.
-    const py = c.at === 'ghost' || c.at === 'confirm' ? 150 : ty - 122;
+    const pillW = Math.min(w - 24, c.at === 'confirm' ? 152 : 250);
+    const pillAnchor = c.at === 'confirm' && ghostAt ? w - ghostAt[0] : tx;
+    const px = Math.max(12 + pillW / 2, Math.min(w - 12 - pillW / 2, pillAnchor));
+    const py = beside ? (c.at === 'ghost' && Math.abs(handY - 108) < 52 ? 170 : 108) : handY - 34;
     const g = this.scene.add.graphics();
     this.plate(g, px - pillW / 2, py - 20, pillW, 40, 0xfff6dc, PAPER_EDGE, 20);
     this.layer.add(g);

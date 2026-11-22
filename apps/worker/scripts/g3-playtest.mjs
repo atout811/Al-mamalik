@@ -180,6 +180,9 @@ try {
   await mkdir(shots, { recursive: true });
   await api('/dev/clock', null, { paused: true });
   const first = await getSeat('bot1');
+  const founding = await getKingdom('bot1', first);
+  // Give the founding army and the settlers time to fit in the same population budget.
+  await advanceTo(founding.season.startsAt + 4 * MS_PER_HOUR);
   const initialMap = await getMap('bot1', first);
   const wild = nearbyEmptyLand(initialMap)[0];
   assert.ok(wild?.hasIron, 'Start with a fresh six-player playtest season');
@@ -250,17 +253,9 @@ try {
     { selector: mapCanvas, id: wild.id, owner: first.id },
   );
 
-  // Give a second fresh kingdom an army through ordinary build and train commands.
+  // Clear the camp with the second kingdom's founding army.
   const second = await getSeat('bot2');
-  const base = `/kingdoms/${second.id}`;
   const { capitalRegionId } = await getKingdom('bot2', second);
-  const { kingdom: queued } = await api(`${base}/builds`, 'bot2', {
-    type: 'barracks',
-    regionId: capitalRegionId,
-  });
-  await advanceTo(queued.queue.find((q) => q.type === 'barracks').completesAt);
-  const { kingdom: training } = await api(`${base}/training`, 'bot2', { unit: 'spearman', count: 20 });
-  await advanceTo(training.training[0].completesAt);
   const warMap = await getMap('bot2', second);
   const adjacent = warMap.edges.flatMap(({ a, b }) =>
     a === capitalRegionId ? [b] : b === capitalRegionId ? [a] : [],

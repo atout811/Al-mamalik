@@ -10,12 +10,15 @@ import {
   seasonEndsAt,
   seasonLengthForPlayers,
   SEASON_START,
+  STARTING_ARMY,
   startingKingdom,
   type GeneratedMap,
   type UtcMillis,
 } from '@mamalik/shared';
 import { pgErrorInfo, type Db, type Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { addUnits, refreshEconomy } from './army.ts';
+import { lockKingdom } from './build.ts';
 import { scheduleJournal } from './journal.ts';
 import { scheduleLateGame } from './lateGame.ts';
 import { enqueuePush } from './push.ts';
@@ -196,6 +199,10 @@ async function foundKingdom(
     'update start_slots set kingdom_id = $1, claimed_at = $2 where season_id = $3 and slot = $4',
     [kingdomId, iso(at), seasonId, slot.slot],
   );
+  await addUnits(tx, seasonId, kingdomId, slot.capital_region_id, STARTING_ARMY);
+  const founded = await lockKingdom(tx, kingdomId);
+  if (!founded) throw new Error('Missing founded kingdom');
+  await refreshEconomy(tx, founded, at);
 }
 
 type StartResult = 'started' | 'postponed' | 'waiting' | 'cancelled' | 'unchanged';

@@ -81,15 +81,21 @@ export function useQuickAttack(
       enemyCapital && picked ? buildAttackPlan(autoAttackDraft(null, picked.units), picked.units) : undefined,
     [enemyCapital, picked],
   );
-  const [info, setInfo] = useState<MarchPreview | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [preview, setPreview] = useState<{ key: string; info: MarchPreview | null } | null>(null);
   const [goal, setGoal] = useState<GoalChoice>(DEFAULT_GOAL);
   // A goal chosen for one region does not carry over to the next card.
   useEffect(() => setGoal(DEFAULT_GOAL), [targetId]);
   const kingdomId = kingdom?.id;
+  const key = JSON.stringify([
+    kingdomId,
+    picked?.source,
+    picked?.units,
+    targetId,
+    target?.ownerKingdomId,
+    plan,
+    goal,
+  ]);
   useEffect(() => {
-    setInfo(null);
-    setFailed(false);
     if (!kingdomId || !picked) return;
     let active = true;
     const timer = setTimeout(() => {
@@ -98,17 +104,19 @@ export function useQuickAttack(
           goal: goal.goal,
           ...(goal.burnTarget ? { burnTarget: goal.burnTarget } : {}),
         })
-        .then((r) => active && setInfo(r))
-        .catch(() => active && setFailed(true));
+        .then((info) => active && setPreview({ key, info }))
+        .catch(() => active && setPreview({ key, info: null }));
     }, 120);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [kingdomId, picked, targetId, plan, goal]);
+  }, [kingdomId, picked, targetId, plan, goal, key]);
 
+  // Polling refreshes the quote without removing the active button for the same order.
+  const info = preview?.key === key ? preview.info : null;
   const estimate: BattleEstimate | null =
-    info?.estimate ?? (failed ? { source: 'unknown', outlook: 'unknown' } : null);
+    info?.estimate ?? (preview?.key === key ? { source: 'unknown', outlook: 'unknown' } : null);
   const goesNegative =
     !!info && (info.upkeep.foodRunsOutAt !== null || info.upkeep.warnings.some((w) => w.newlyNegative));
   const breakPact = info?.breakPactId;

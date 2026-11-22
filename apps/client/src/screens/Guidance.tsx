@@ -6,28 +6,28 @@ import {
   STARVATION_LOSS_PER_HOUR,
   UPKEEP_WARNING_HOURS,
   dayOneQuests,
-  FIRST_TRAINING,
-  firstTrainingStep,
+  activeDayOneStep,
   RESOURCES,
   suggestedBuild,
   todaysMoves,
   currentAmount,
   nearbyEmptyLand,
   type BuildingId,
-  type QuestId,
+  type QuestStepId,
   type ResourceCost,
   type ResourceId,
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView } from '../api.ts';
-import { ERROR_MESSAGES, formatAmount, formatDuration, formatRate } from '../format.ts';
+import { formatAmount, formatDuration, formatRate } from '../format.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 
-const QUEST_LABEL: Record<QuestId, string> = {
+const QUEST_LABEL: Record<QuestStepId, string> = {
   farm: 'ابني مزرعة',
-  spearmen: `درّب ${FIRST_TRAINING.count} حاملي رمح`,
-  land: 'خد أول إقليم',
+  barracks: 'ابني ثكنة',
+  land: 'خد أول أرض: ابعت جيشك على المعسكر الصغير جنبك',
+  settle: 'استوطن الأرض الفاضية',
 };
 const SOURCE_LABEL = {
   capital: 'إنتاج العاصمة',
@@ -46,10 +46,8 @@ const costText = (cost: ResourceCost) =>
 const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 'مبنى';
 export const defenceText = (estimate: number) => `المهاجم محتاج حوالي ${estimate} جندي`;
 
-export function objective(kingdom: KingdomView): string {
-  if (kingdom.quests.builtFarm && !kingdom.quests.settledLand) return 'استوطن الأرض الفاضية';
-  const next = dayOneQuests(kingdom.quests).find((s) => !s.complete);
-  return next ? QUEST_LABEL[next.id] : 'شوف التحركات المقترحة';
+export function objective(next: QuestStepId | null): string {
+  return next ? QUEST_LABEL[next] : 'شوف التحركات المقترحة';
 }
 
 export function Guidance({
@@ -57,21 +55,23 @@ export function Guidance({
   map,
   onBuild,
   onRegion,
-  onMarch,
+  onCamp,
+  camp,
   onClose,
 }: {
   state: KingdomState;
   map: MapView;
   onBuild: (regionId: string, type: BuildingId) => void;
   onRegion: (id: string) => void;
-  onMarch: (id: string) => void;
+  onCamp: (id: string) => void;
+  camp: MapView['regions'][number] | null;
   onClose: () => void;
 }) {
   const { kingdom, now, busy, run } = state;
   if (!kingdom) return null;
   const moves = todaysMoves(kingdom, map, now);
   const quests = dayOneQuests(kingdom.quests);
-  const active = quests.find((step) => !step.complete);
+  const active = activeDayOneStep(kingdom.quests, kingdom.queue);
   const regionName = (id: string) => map.regions.find((r) => r.id === id)?.name ?? 'إقليمك';
   const armyOnLand = kingdom.armies.some(
     (a) => a.status === 'stationed' && a.regionId && Object.values(a.units).some((n) => n),
@@ -83,12 +83,16 @@ export function Guidance({
   const children: Block[] = quests.flatMap((step): Block[] => {
     const summary: Block = {
       k: 'row',
-      h: 58,
+      h: step.id === 'land' ? 82 : 58,
+      ...(step.id === 'land' ? { wrapTitle: true } : {}),
       title: QUEST_LABEL[step.id],
-      subtitle: step.claimed ? 'استلمت المكافأة' : `المكافأة ${costText(step.reward)}`,
-      value: step.complete ? '✓' : step.unlocked ? `${step.progress}/${step.goal}` : 'مقفولة',
+      ...(step.reward
+        ? { subtitle: step.claimed ? 'استلمت المكافأة' : `المكافأة ${costText(step.reward)}` }
+        : {}),
+      value: step.complete ? '✓' : step.id === active ? 'دلوقتي' : '',
     };
-    if (step.complete && step.unlocked && !step.claimed && seasonOpen)
+    const id = step.id;
+    if (id !== 'settle' && step.complete && step.unlocked && !step.claimed && seasonOpen)
       return [
         summary,
         {
@@ -97,15 +101,14 @@ export function Guidance({
             {
               label: 'استلم المكافأة',
               disabled: busy,
-              onTap: () => void run(() => api.claimQuest(kingdom.id, step.id)),
+              onTap: () => void run(() => api.claimQuest(kingdom.id, id)),
             },
           ],
         },
       ];
-    if (step !== active || !seasonOpen) return [summary];
+    if (id !== active || !seasonOpen) return [summary];
 
-    if (step.id === 'land') {
-      const camp = moves.bandits;
+    if (id === 'land') {
       const enRoute = kingdom.armies.some((a) => a.status === 'marching' && a.targetRegionId === camp?.id);
       return [
         summary,
@@ -115,7 +118,7 @@ export function Guidance({
             ? [
                 {
                   k: 'chips' as const,
-                  items: [{ label: `ابعت جيش لـ ${camp.name}`, onTap: () => onMarch(camp.id) }],
+                  items: [{ label: 'ورّيني المعسكر', onTap: () => onCamp(camp.id) }],
                 },
               ]
             : [
@@ -127,67 +130,30 @@ export function Guidance({
               ]),
       ];
     }
-    const training = step.id === 'spearmen' ? firstTrainingStep(kingdom, now) : null;
-    const prerequisite = step.id === 'farm' ? 'farm' : training?.kind === 'build' ? training.building : null;
-    if (prerequisite) {
-      const waiting = kingdom.queue.find((q) => q.type === prerequisite);
-      const option = suggestedBuild(kingdom, now, prerequisite);
+    if (id === 'settle') {
+      const target = settling?.regionId ?? emptyLand?.id;
       return [
-        summary,
         {
-          k: 'text',
-          size: 14,
-          text: waiting?.completesAt
-            ? `${buildingName(prerequisite)} هتخلص بعد ${formatDuration(waiting.completesAt - now)}.`
-            : waiting
-              ? `${buildingName(prerequisite)} في طابور البناء.`
-              : option
-                ? `مكان البناء: ${regionName(option.regionId)}`
-                : `استنى لحد ما تقدر تبني ${buildingName(prerequisite)}.`,
+          ...summary,
+          ...(target ? { onTap: () => onRegion(target) } : {}),
+          subtitle: settling ? 'المستوطنين اتحركوا' : (emptyLand?.name ?? 'دوّر على أرض فاضية جنب حدودك'),
         },
-        ...(option && !waiting
-          ? [
-              {
-                k: 'chips' as const,
-                items: [
-                  {
-                    label: `افتح بناء ${buildingName(prerequisite)}`,
-                    onTap: () => onBuild(option.regionId, prerequisite),
-                  },
-                ],
-              },
-            ]
-          : []),
       ];
     }
-    if (training?.kind === 'waiting') return [summary, { k: 'text', size: 14, text: 'الدفعة في التدريب.' }];
-    if (training?.kind === 'blocked')
-      return [summary, { k: 'text', size: 14, text: ERROR_MESSAGES[training.error] }];
-    if (training?.kind !== 'order') return [summary];
+    const option = suggestedBuild(
+      { ...kingdom, regions: kingdom.regions.filter((r) => r.id === kingdom.capitalRegionId) },
+      now,
+      id,
+    );
     return [
       summary,
-      { k: 'text', size: 14, text: costText(training.cost) },
-      {
-        k: 'chips',
-        items: [
-          {
-            label: `درّب ${training.count} حاملي رمح`,
-            disabled: busy,
-            onTap: () => void run(() => api.train(kingdom.id, training.unit, training.count), false),
-          },
-        ],
-      },
+      option
+        ? {
+            k: 'chips',
+            items: [{ label: `افتح بناء ${buildingName(id)}`, onTap: () => onBuild(option.regionId, id) }],
+          }
+        : { k: 'text', size: 14, text: `استنى لحد ما تقدر تبني ${buildingName(id)}.` },
     ];
-  });
-  children.push({
-    k: 'row',
-    h: 68,
-    title: 'استوطن الأرض الفاضية',
-    value: kingdom.quests.settledLand ? '✓' : emptyLand && seasonOpen ? 'افتح' : '',
-    ...(settling ? { subtitle: 'المستوطنين اتحركوا' } : emptyLand ? { subtitle: emptyLand.name } : {}),
-    ...(!kingdom.quests.settledLand && emptyLand && seasonOpen
-      ? { onTap: () => onRegion(settling?.regionId ?? emptyLand.id) }
-      : {}),
   });
   const suggestions: Block[] = [];
   if (moves.incoming) {

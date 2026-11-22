@@ -430,6 +430,7 @@ export class PanelScene extends Phaser.Scene {
           w,
           h: rowH,
           title: b.title,
+          ...(b.wrapTitle ? { wrapTitle: true } : {}),
           ...(b.subtitle ? { subtitle: b.subtitle } : {}),
           ...(b.value ? { value: b.value } : {}),
           ...(b.icon ? { icon: b.icon } : {}),

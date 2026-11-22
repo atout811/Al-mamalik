@@ -44,7 +44,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
-  await startTestSeason(db, seasonId, STARTS);
+  await startTestSeason(db, seasonId, STARTS, 'no-starting-army');
   const [k] = await db.query<{ capital_region_id: string; season_id: string }>(
     'select capital_region_id, season_id from kingdoms where id = $1',
     [kingdomId],

@@ -183,6 +183,7 @@ async function main() {
     const withMedia = !values['no-media'];
     if (withMedia) camera = await Camera.open();
     const shots: SummaryInput['shots'] = [];
+    const territoryAtCheckpoints: Record<number, Record<string, number>> = {};
     const series: SummaryInput['series'] = Object.fromEntries(names.map((n) => [n, []]));
 
     const sample = async () => {
@@ -238,6 +239,13 @@ async function main() {
         }
       const due = checkpoints[cp];
       if (due && gameNow >= due.at) {
+        const snapshot = await admin<Snapshot>('/dev/snapshot');
+        territoryAtCheckpoints[due.day] = Object.fromEntries(
+          snapshot.kingdoms.map((k) => [k.name, k.regions.length]),
+        );
+        log(
+          `day ${due.day} regions: ${snapshot.kingdoms.map((k) => `${k.name} (${personaOf(k.name)}) ${k.regions.length}`).join(', ')}`,
+        );
         await capture(due.day);
         cp += 1;
         continue;
@@ -341,7 +349,11 @@ async function main() {
     await writeFile(join(out, 'summary.html'), html);
     await writeFile(
       join(out, 'summary.json'),
-      JSON.stringify({ series, battles: summaryBattles, final: final.kingdoms }, null, 1),
+      JSON.stringify(
+        { series, battles: summaryBattles, territoryAtCheckpoints, final: final.kingdoms },
+        null,
+        1,
+      ),
     );
 
     let bytes = 0;

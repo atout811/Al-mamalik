@@ -102,6 +102,20 @@ export interface PeopleActions {
   festival: (kind: FestivalKind) => void;
 }
 
+export function growthHintBlocks(
+  population: number,
+  populationCap: number,
+  rate: number,
+  busy: boolean,
+  lowerTax: () => void,
+): Block[] {
+  if (rate > 0 || population >= populationCap) return [];
+  return [
+    { k: 'text', size: 15, tone: 'bad', text: 'الناس مش بتزيد: خفّض الضرايب أو زوّد الأكل' },
+    { k: 'chips', items: [{ label: 'خفّض الضرايب', disabled: busy, onTap: lowerTax }] },
+  ];
+}
+
 const costWords = (cost: Readonly<Partial<Record<string, number>>>) =>
   Object.entries(cost)
     .map(([r, v]) => `${n(v ?? 0)} ${RESOURCES.find((x) => x.id === r)?.nameAr ?? 'مورد'}`)
@@ -131,6 +145,7 @@ export function peopleBlocks(opts: {
         rate ? ` · ${rate > 0 ? 'بيزيدوا' : 'بيمشوا'} ${n(Math.abs(rate), 1)} في الساعة` : ' · ثابتين'
       }`,
     },
+    ...growthHintBlocks(opts.population, opts.populationCap, rate, busy, () => act.setTax('low')),
     ...reasonLines(people).map((l): Block => ({ k: 'text', size: 15, tone: l.tone, text: l.text })),
     { k: 'heading', text: 'الضرايب' },
     {

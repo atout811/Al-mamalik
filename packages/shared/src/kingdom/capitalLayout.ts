@@ -3,7 +3,9 @@
  * and moving a building. The server validates with these; the client previews with them.
  */
 import { CITY } from '../config/capitalCity.ts';
-import type { ResourceCost, ResourceId } from '../config/resources.ts';
+import { isBuildingId } from '../buildings/plan.ts';
+import { RESOURCE_IDS, type ResourceCost, type ResourceId } from '../config/resources.ts';
+import { buildCost } from '../buildings/levels.ts';
 import {
   checkSpot,
   describePlacement,
@@ -129,4 +131,28 @@ export function planMove(input: {
   const check = checkSpot(type, to, layout);
   if (!check.ok) return { ok: false, error: check.error };
   return { ok: true, cost: { ...CITY.move.cost }, report: describePlacement(type, to, layout) };
+}
+
+export function planDemolish(input: {
+  type: string;
+  buildings: readonly { type: string; level: number }[];
+  busyTypes: ReadonlySet<string>;
+}):
+  | { ok: true; refund: ResourceCost }
+  | { ok: false; error: 'demolish_castle' | 'demolish_storage' | 'demolish_busy' | 'not_built' } {
+  const { type, buildings, busyTypes } = input;
+  if (type === 'castle') return { ok: false, error: 'demolish_castle' };
+  const building = buildings.find((b) => b.type === type && b.level > 0);
+  if (!isBuildingId(type) || !building) return { ok: false, error: 'not_built' };
+  // The capital currently has at most one building of each type.
+  if ((CITY.demolish.requiredStorage as readonly string[]).includes(type))
+    return { ok: false, error: 'demolish_storage' };
+  if (busyTypes.has(type)) return { ok: false, error: 'demolish_busy' };
+  const costs = Array.from({ length: building.level }, (_, i) => buildCost(type, i + 1));
+  const refund: Partial<Record<ResourceId, number>> = {};
+  for (const r of RESOURCE_IDS) {
+    const paid = costs.reduce((sum, cost) => sum + (cost[r] ?? 0), 0);
+    if (paid) refund[r] = Math.floor(paid * CITY.demolish.refundShare);
+  }
+  return { ok: true, refund };
 }

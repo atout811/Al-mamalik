@@ -51,6 +51,8 @@ export const MoveBuildingCommand = z.object({
 });
 export type MoveBuildingCommand = z.infer<typeof MoveBuildingCommand>;
 
+export const DemolishBuildingCommand = z.strictObject({ type: z.string().min(1).max(40) });
+
 const RoadCell = z.object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) });
 export const RoadCommand = z.object({
   add: z.array(RoadCell).max(80).default([]),
@@ -220,6 +222,9 @@ export const API_ERRORS = [
   'on_wall',
   'not_built',
   'move_fixed',
+  'demolish_castle',
+  'demolish_storage',
+  'demolish_busy',
   'move_busy',
   'move_same_spot',
   'road_empty_edit',

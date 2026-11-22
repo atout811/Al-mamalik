@@ -16,7 +16,6 @@ import {
   unitTotal,
   type Completion,
   type QuestEvidence,
-  type QuestId,
   type ResourceAmounts,
   type ResourceBreakdown,
   effectiveSettings,
@@ -210,7 +209,7 @@ export type KingdomRow = Record<string, unknown> & {
   rebellion_at: Date | null;
   last_active_at: Date | null;
   standing_defence: boolean;
-  claimed_quests: QuestId[];
+  claimed_quests: QuestEvidence['claimed'];
   tribute_rates: Partial<ResourceAmounts>;
 };
 

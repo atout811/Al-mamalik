@@ -98,7 +98,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
-  await startTestSeason(db, seasonId, STARTS);
+  await startTestSeason(db, seasonId, STARTS, 'no-starting-army');
 });
 
 afterEach(async () => {
@@ -182,13 +182,12 @@ describe('battles', () => {
       currentAmount(before, clock) + (QUEST_REWARDS.farm.wood ?? 0),
     );
     expect((await get()).quests.claimed).toEqual(['farm']);
-    expect((await claim('spearmen')).json().error).toBe('quest_incomplete');
+    expect((await claim('barracks')).json().error).toBe('quest_incomplete');
 
     await buildBarracks();
+    expect((await claim('barracks')).statusCode).toBe(200);
     expect((await train('spearman', 10)).statusCode).toBe(201);
-    expect((await claim('spearmen')).json().error).toBe('quest_incomplete');
     clock += (10 * 60 + 1) * SECOND;
-    expect((await claim('spearmen')).statusCode).toBe(200);
     expect((await claim('land')).json().error).toBe('quest_incomplete');
     const target = await otherRegionId();
     await db.query('update regions set neutral_garrison = \'{"spearman": 1}\'::jsonb where id = $1', [
@@ -210,9 +209,9 @@ describe('battles', () => {
     const done = await get();
     expect(done.quests).toMatchObject({
       builtFarm: true,
-      trainedSpearmen: 10,
+      builtBarracks: true,
       capturedLand: true,
-      claimed: ['farm', 'spearmen', 'land'],
+      claimed: ['farm', 'barracks', 'land'],
     });
     expect(done.results.map((r) => r.line)).toEqual([
       expect.stringContaining('احتليت'),

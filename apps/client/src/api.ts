@@ -481,6 +481,8 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type, ...spot }),
   moveBuilding: (kingdomId: string, type: string, spot: { col: number; row: number }) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/building-moves`, { type, ...spot }),
+  demolishBuilding: (kingdomId: string, type: string) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/building-demolitions`, { type }),
   setRoads: (
     kingdomId: string,
     edit: { add: { col: number; row: number }[]; remove: { col: number; row: number }[] },

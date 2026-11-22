@@ -72,6 +72,10 @@ it('runs game time through the truce, a march warning, the journal and storage o
       'update kingdoms set wood_amount = 0, wood_rate_per_hour = 100, wood_cap = $2 where id = $1',
       [c, cap],
     );
+    await db.query(
+      "delete from scheduled_events where type = 'popularity_watch' and payload->>'kingdomId' = $1",
+      [c],
+    );
 
     // Route registration is separate from the normal app, which exposes no playtest routes.
     const local = buildApp({ db, verifyToken: verify, now: clock.now });

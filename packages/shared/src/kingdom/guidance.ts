@@ -1,17 +1,15 @@
-import { armyUpkeep, planTraining } from '../army/training.ts';
-import { recruitHeadroom } from './popularity.ts';
+import { armyUpkeep } from '../army/training.ts';
 import { type UnitCounts } from '../army/march.ts';
 import { planBuild, shortfall, type PlanInput } from '../buildings/plan.ts';
-import { ARMY_ABROAD_UPKEEP_MULTIPLIER, UNITS } from '../config/units.ts';
-import { TRAINING_QUEUE_LENGTH } from '../config/army.ts';
+import { ARMY_ABROAD_UPKEEP_MULTIPLIER } from '../config/units.ts';
 import type { BuildingId } from '../config/buildings.ts';
 import { FORTS, type FortKind } from '../config/fortify.ts';
 import {
   DEFENCE_ESTIMATE,
-  FIRST_TRAINING,
   QUEST_IDS,
   QUEST_REWARDS,
   type QuestId,
+  type QuestStepId,
 } from '../config/guidance.ts';
 import { RESOURCE_IDS, type ResourceAmounts, type ResourceCost } from '../config/resources.ts';
 import { TERRAINS, type TerrainId } from '../config/terrain.ts';
@@ -22,35 +20,45 @@ import type { KingdomResources } from './startingKingdom.ts';
 
 export interface QuestEvidence {
   builtFarm: boolean;
-  trainedSpearmen: number;
+  builtBarracks: boolean;
   capturedLand: boolean;
-  settledLand?: boolean;
-  claimed: readonly QuestId[];
+  settledLand: boolean;
+  claimed: readonly (QuestId | 'spearmen')[];
 }
 
 export function dayOneQuests(evidence: QuestEvidence) {
-  const progress: Record<QuestId, number> = {
-    farm: Number(evidence.builtFarm),
-    spearmen: Math.min(FIRST_TRAINING.count, evidence.trainedSpearmen),
-    land: Number(evidence.capturedLand),
+  const completed: Record<QuestStepId, boolean> = {
+    farm: evidence.builtFarm,
+    barracks: evidence.builtBarracks,
+    land: evidence.capturedLand,
+    settle: evidence.settledLand,
   };
-  const goals: Record<QuestId, number> = { farm: 1, spearmen: FIRST_TRAINING.count, land: 1 };
   let unlocked = true;
-  return QUEST_IDS.map((id) => {
-    const claimed = evidence.claimed.includes(id);
-    const complete = claimed || progress[id] >= goals[id];
+  return [...QUEST_IDS, 'settle' as const].map((id) => {
+    const claimed =
+      id !== 'settle' &&
+      (evidence.claimed.includes(id) || (id === 'barracks' && evidence.claimed.includes('spearmen')));
+    const complete = claimed || completed[id];
     const quest = {
       id,
       unlocked,
       complete,
       claimed,
-      progress: claimed ? goals[id] : progress[id],
-      goal: goals[id],
-      reward: QUEST_REWARDS[id],
+      reward: id === 'settle' ? null : QUEST_REWARDS[id],
     };
     unlocked &&= complete;
     return quest;
   });
+}
+
+/** Orders count for directions immediately. Rewards still need a finished building. */
+export function activeDayOneStep(evidence: QuestEvidence, queue: readonly { type: string }[]) {
+  return (
+    dayOneQuests(evidence).find(
+      ({ id, complete }) =>
+        !complete && !((id === 'farm' || id === 'barracks') && queue.some((q) => q.type === id)),
+    )?.id ?? null
+  );
 }
 
 export function applyReward(resources: KingdomResources, reward: ResourceCost, at: number): KingdomResources {
@@ -167,44 +175,4 @@ export function todaysMoves<
   const bandits = weakestNeighbour(state.regions, map.regions, map.edges);
   const upgrade = suggestedBuild(state, now);
   return { incoming, bandits, upgrade };
-}
-
-export function firstTrainingStep(
-  state: Pick<BuildOptions, 'buildings' | 'capitalRegionId' | 'resources'> & {
-    population: number;
-    populationCap: number;
-    militaryPopulation: number;
-    training: readonly {
-      unit: string;
-      buildingType: string;
-      count: number;
-      status: 'queued' | 'in_progress';
-    }[];
-    quests: QuestEvidence;
-  },
-  now: number,
-) {
-  const { unit, count } = FIRST_TRAINING;
-  const building = UNITS[unit].trainedAt;
-  const buildingLevel =
-    state.buildings.find((b) => b.regionId === state.capitalRegionId && b.type === building)?.level ?? 0;
-  if (!buildingLevel) return { kind: 'build', building } as const;
-  const booked = state.training.filter((t) => t.unit === unit).reduce((sum, t) => sum + t.count, 0);
-  const needed = count - state.quests.trainedSpearmen - booked;
-  if (needed <= 0) return { kind: 'waiting' } as const;
-  const plan = planTraining({
-    unit,
-    count: needed,
-    buildingLevel,
-    populationHeadroom: recruitHeadroom(state.population, state.militaryPopulation),
-  });
-  if (!plan.ok) return { kind: 'blocked', error: plan.error } as const;
-  if (
-    state.training.filter((t) => t.buildingType === building && t.status === 'queued').length >=
-    TRAINING_QUEUE_LENGTH
-  )
-    return { kind: 'blocked', error: 'training_queue_full' } as const;
-  if (shortfall(stockAt(state.resources, now), plan.cost).length)
-    return { kind: 'blocked', error: 'not_enough_resources' } as const;
-  return { kind: 'order', unit, count: needed, cost: plan.cost } as const;
 }

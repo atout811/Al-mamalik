@@ -29,6 +29,7 @@ import {
   describeOwner,
   BUILD_SLOTS,
   applyReward,
+  planDemolish,
   buildResult,
   battleResult,
   currentAmount,
@@ -287,7 +288,7 @@ function demoWorld() {
       buildings: [],
       upkeep: kingdomUpkeep([], []),
     }),
-    quests: { builtFarm: false, trainedSpearmen: 0, capturedLand: false, claimed: [] },
+    quests: { builtFarm: false, builtBarracks: false, capturedLand: false, settledLand: false, claimed: [] },
     results: [],
     militaryPopulation: 0,
     armies: [
@@ -657,6 +658,7 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
       }),
     });
     if (type === 'farm') kingdom.quests = { ...kingdom.quests, builtFarm: true };
+    if (type === 'barracks') kingdom.quests = { ...kingdom.quests, builtBarracks: true };
     if (type === 'fort') {
       const entry = w().map.regions.find((r) => r.id === regionId);
       if (entry) entry.fortLevel = targetLevel;
@@ -736,9 +738,6 @@ function finishDemoTraining(kingdom: KingdomView, now: number) {
   if (!done.length || !kingdom.capitalRegionId) return;
   for (const t of done) {
     station(kingdom, kingdom.capitalRegionId, { [t.unit]: t.count });
-    if (t.unit === 'spearman') {
-      kingdom.quests = { ...kingdom.quests, trainedSpearmen: kingdom.quests.trainedSpearmen + t.count };
-    }
     refreshDemoEconomy(kingdom, t.completesAt ?? now);
     addResult(kingdom, {
       id: `train:${t.id}`,
@@ -1033,7 +1032,7 @@ export const demoApi = {
     if (!step?.complete || !step.unlocked)
       return Promise.reject(new ApiRequestError(409, 'quest_incomplete'));
     if (!step.claimed) {
-      kingdom.resources = applyReward(kingdom.resources, step.reward, Date.now());
+      if (step.reward) kingdom.resources = applyReward(kingdom.resources, step.reward, Date.now());
       kingdom.quests = { ...kingdom.quests, claimed: [...kingdom.quests.claimed, quest] };
     }
     return reply();
@@ -1100,6 +1099,22 @@ export const demoApi = {
     if (!b) return Promise.reject(new ApiRequestError(409, 'not_built'));
     b.col = spot.col;
     b.row = spot.row;
+    return reply();
+  },
+  demolishBuilding: (_id: string, type: string) => {
+    const k = w().kingdom;
+    const buildings = k.buildings.filter((b) => b.regionId === k.capitalRegionId);
+    const busyTypes = new Set([
+      ...k.queue.map((q) => q.type),
+      ...k.training.map((t) => t.buildingType),
+      ...buildings.filter((b) => b.repairUntil).map((b) => b.type),
+    ]);
+    const plan = planDemolish({ type, buildings, busyTypes });
+    if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
+    const now = Date.now();
+    k.buildings = k.buildings.filter((b) => b.regionId !== k.capitalRegionId || b.type !== type);
+    refreshDemoEconomy(k, now);
+    k.resources = applyReward(k.resources, plan.refund, now);
     return reply();
   },
   setRoads: (

@@ -76,7 +76,7 @@ export const POPULARITY = {
   famineMod: -25,
   /** Houses are full: from this share of the cap the crowding penalty grows to `crowdingMax`. */
   crowdingFrom: 0.85,
-  crowdingMax: -8,
+  crowdingMax: -5,
   /** The people never fall below this many (and never below the soldiers): nobody wakes up to an empty capital. */
   minPopulation: 40,
   /** Lowest number of people left for work when training soldiers (recruits come from the people). */
@@ -84,7 +84,8 @@ export const POPULARITY = {
   /** Growth or loss per hour as a share of the population, by popularity (first band that matches). */
   bands: [
     { from: 80, ratePerHour: 0.03, mood: 'thrilled' },
-    { from: 62, ratePerHour: 0.015, mood: 'happy' },
+    { from: 62, ratePerHour: 0.0275, mood: 'happy' },
+    { from: 45, ratePerHour: 0.025, mood: 'content' },
     { from: 40, ratePerHour: 0, mood: 'content' },
     { from: 25, ratePerHour: -0.012, mood: 'unhappy' },
     { from: 0, ratePerHour: -0.03, mood: 'angry' },

@@ -13,6 +13,7 @@ import {
   isEnclosed,
   keyOf,
   planBuild,
+  planDemolish,
   planMove,
   planRoadEdit,
   planTraining,
@@ -26,6 +27,7 @@ import {
   suggestSpot,
   wallCells,
   type ResourceAmounts,
+  type BuildingId,
   cellKey,
   BUILDINGS,
   defenceEstimate,
@@ -90,7 +92,10 @@ import type { KingdomState } from '../useKingdom.ts';
 
 type Tool = FortKind | 'erase';
 export type CapitalSheet =
-  { kind: 'people' | 'garrison' } | { kind: 'replay'; log: ReplayLog; before?: ReplayLog; title: string };
+  | { kind: 'people' | 'garrison' }
+  | { kind: 'build'; type: BuildingId }
+  | { kind: 'demolish'; type: string; refund: string }
+  | { kind: 'replay'; log: ReplayLog; before?: ReplayLog; title: string };
 
 interface Placing {
   type: string;
@@ -764,6 +769,14 @@ export function CapitalScreen({
     return true;
   };
 
+  useEffect(() => {
+    if (sheet?.kind !== 'build' || !capital || !active) return;
+    startPlacing(sheet.type);
+    closeSheet();
+    // A guidance shortcut is a single request. Camera and stock updates do not restart a placement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheet, capital?.id, active]);
+
   // ------------------------------------------------------------------ actions
   const confirmPlacing = () => {
     const p = placing;
@@ -907,6 +920,23 @@ export function CapitalScreen({
         },
       });
     }
+    if (selectedPlot.level > 0 && type !== 'castle') {
+      const doingWork = busyNow || !!hurt?.busy || kingdom.training.some((t) => t.buildingType === type);
+      const demolition = planDemolish({
+        type,
+        buildings: kingdom.buildings.filter((b) => b.regionId === capital.id),
+        busyTypes: new Set(doingWork ? [type] : []),
+      });
+      actions.push({
+        label: 'اهدم',
+        ...(demolition.ok ? {} : { sub: ERROR_MESSAGES[demolition.error] }),
+        on: demolition.ok && seasonActive && !busy,
+        run: () => {
+          if (demolition.ok && seasonActive && !busy)
+            setSheet({ kind: 'demolish', type, refund: costText(demolition.refund) });
+        },
+      });
+    }
     return {
       title: `${def.nameAr}${selectedPlot.level ? ` · مستوى ${selectedPlot.level}` : ''}`,
       blurb: BLURBS[type as 'castle'] ?? '',
@@ -918,7 +948,7 @@ export function CapitalScreen({
           : hurt
             ? `${hurt.level >= 2 ? 'محروق' : 'متضرر'}: صلّحه عشان يرجع للإنتاج الكامل`
             : null,
-      actions: actions.slice(0, 3),
+      actions,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPlot, kingdom, capital, plans, layout, percents, busy, seasonActive, tick]);
@@ -936,7 +966,13 @@ export function CapitalScreen({
       : null,
   });
 
-  const quiet = garrisonOpen || !!replay || sheet?.kind === 'people' || defenceOpen || editing;
+  const quiet =
+    garrisonOpen ||
+    !!replay ||
+    sheet?.kind === 'people' ||
+    sheet?.kind === 'demolish' ||
+    defenceOpen ||
+    editing;
   const hud = useMemo<HudState>(
     () => ({
       dock: !quiet && !placing && !drawing && !trayOpen && !cardHud,
@@ -1400,7 +1436,37 @@ export function CapitalScreen({
           ],
         }}
       />
-      {sheet?.kind === 'people' && !editing ? (
+      {sheet?.kind === 'demolish' ? (
+        <PanelCanvas
+          mode="modal"
+          model={{
+            title: 'متأكد؟ هترجعلك نص التكلفة',
+            blocks: [
+              { k: 'text', text: `هيرجعلك ${sheet.refund}` },
+              {
+                k: 'buttons',
+                items: [
+                  {
+                    label: 'اهدم',
+                    color: 'red',
+                    disabled: busy,
+                    onTap: () =>
+                      void run(() => api.demolishBuilding(kingdom.id, sheet.type), false).then((ok) => {
+                        if (ok) {
+                          setSelected(null);
+                          closeSheet();
+                          handle.current?.toast('المبنى اتهد ورجعلك نص التكلفة');
+                        }
+                      }),
+                  },
+                  { label: 'ارجع', color: 'grey', onTap: closeSheet },
+                ],
+              },
+            ],
+            onClose: closeSheet,
+          }}
+        />
+      ) : sheet?.kind === 'people' && !editing ? (
         <PanelCanvas
           key="people"
           mode="sheet"

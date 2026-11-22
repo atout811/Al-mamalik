@@ -44,4 +44,10 @@ export const CITY = {
     /** These can never move. */
     fixed: ['castle'],
   },
+  demolish: {
+    /** Share of the build and upgrade costs returned as whole resources. */
+    refundShare: 0.5,
+    /** Food and other goods each keep their own storage. */
+    requiredStorage: ['storehouse', 'granary'],
+  },
 } as const;
