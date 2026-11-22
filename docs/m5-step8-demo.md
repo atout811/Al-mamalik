@@ -61,5 +61,5 @@ API and event tests use local PGlite fixtures. This Windows sandbox requires Vit
 two workers to avoid esbuild access errors and PGlite timeouts. The browser pass used demo data. A signed-in
 browser session and a physical phone still need a check.
 
-Migration `supabase/migrations/20261122090000_raids_repair.sql` adds damage, repair timers and battle goal/effect fields.
-It remains unapplied to Supabase.
+Migration `supabase/migrations/20261122014414_raids_repair.sql` adds damage, repair timers and battle goal/effect fields.
+It is applied to Supabase.
