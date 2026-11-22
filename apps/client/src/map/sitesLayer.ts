@@ -11,6 +11,7 @@ import { mapLabel, labelScale, labelRect } from './mapLabel.ts';
 import { rectsTouch, type PinRect } from './regionStatus.ts';
 import { T_SHADOW, fxKey, unitAnim, unitTexture, type Faction } from '../ui/tsAssets.ts';
 import type { ZoomTier } from './mapTheme.ts';
+import { hitsSprite, type SiteHit } from './mapTap.ts';
 
 /** Sprites are drawn at the pack's half size, like the rest of the map. */
 const S = 0.5;
@@ -30,16 +31,12 @@ export interface SiteRegion {
   faction: Faction;
 }
 
-export interface SiteHit {
-  regionId: string;
-  key: string;
-}
-
 interface Icon {
   region: string;
   key: string;
   x: number;
   y: number;
+  sprite: Phaser.GameObjects.Sprite;
   mine: boolean;
   rate: number;
   busy: boolean;
@@ -128,7 +125,7 @@ export class SitesLayer {
         .setDepth(depthAt(y) - 1)
         .setAlpha(0.45 * dim),
     );
-    add(look.key, x, y, look.scale, dim, look.anim);
+    const sprite = add(look.key, x, y, look.scale, dim, look.anim);
     if (look.extra) add(look.extra, x + 9, y + 3, 0.5, dim);
     if (site.kind === 'gold' && busy && this.scene.anims.exists('ts:goldglow')) {
       parts.push(
@@ -198,6 +195,7 @@ export class SitesLayer {
       key: site.key,
       x,
       y,
+      sprite,
       mine: region.mine,
       rate: site.ratePerHour,
       busy,
@@ -253,15 +251,13 @@ export class SitesLayer {
 
   /** The site under a point, if any. The target is at least 44 screen pixels wide. */
   hit(x: number, y: number): SiteHit | null {
-    if (this.tier === 'kingdom') return null;
-    const reach = 24 / this.zoom;
+    if (this.tier !== 'detail') return null;
     let best: SiteHit | null = null;
-    let bestDistance = reach;
+    let bestDepth = -Infinity;
     for (const icon of this.icons) {
-      const d = Math.hypot(icon.x - x, icon.y - 8 - y);
-      if (d < bestDistance) {
+      if (icon.sprite.depth >= bestDepth && hitsSprite(icon.sprite, x, y)) {
         best = { regionId: icon.region, key: icon.key };
-        bestDistance = d;
+        bestDepth = icon.sprite.depth;
       }
     }
     return best;

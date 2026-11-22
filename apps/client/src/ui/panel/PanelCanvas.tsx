@@ -102,11 +102,12 @@ export function PanelCanvas({
   });
 
   const inputs = model.blocks.flatMap((b) => collectInputs(b));
+  const docked = mode === 'sheet' && !model.onClose;
   return (
     <div
       ref={host}
-      className={`panel-host panel-${mode} ${className}`}
-      style={(mode === 'sheet' || mode === 'float') && height ? { height } : undefined}
+      className={`panel-host panel-${docked ? 'docked' : mode} ${className}`}
+      style={(docked || mode === 'float') && height ? { height } : undefined}
       dir="ltr"
       role={mode === 'page' ? 'main' : 'dialog'}
       aria-label={label ?? model.title}

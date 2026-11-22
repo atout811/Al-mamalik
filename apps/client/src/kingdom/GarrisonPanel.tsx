@@ -349,7 +349,13 @@ export function GarrisonSheet(props: Parameters<typeof useGarrisonBlocks>[0]) {
   const saved = props.saved;
   return (
     <>
-      <PanelCanvas mode="sheet" label="الحامية" model={{ title: 'الحامية', blocks }} />
+      {!boardOpen && (
+        <PanelCanvas
+          mode="sheet"
+          label="الحامية"
+          model={{ title: 'الحامية', blocks, onClose: props.onClose }}
+        />
+      )}
       {boardOpen && (
         <PlanBoard
           model={{

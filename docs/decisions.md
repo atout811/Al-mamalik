@@ -975,3 +975,14 @@ effect shows on the ghost before placing. Numbers live in `packages/shared/confi
   bottom group pays half and gets a shorter repair timer (rule 4).
 - Cream text on dark plates and collision-aware placement keep names legible around the capital. The world map and replay
   render at up to DPR 3, and replay zoom uses the map's round seals and drawn glyphs.
+
+## 2026-11-22 — G0 map taps and sheets
+
+- The region polygon owns normal taps, including the capital. The capital card’s «ادخل العاصمة» button
+  opens the town. An exact tap on one of your soldiers opens army controls. An exact site tap is a shortcut
+  at detail zoom. Crates and fight banners respond where they’re drawn.
+- Site chips live on the first page of the region card. Each chip opens its own site sheet in Phaser.
+- The app holds one active overlay for map, capital and army sheets, resources, replays launched from the return
+  card and HUD menus. Dismissible Phaser sheets share a 25% scrim and drag handle. HUD pull-down chips are 48 px tall.
+- Each region has one name plate and its anchor stays inside its own territory when moved to avoid a collision.
+  The capital’s plate has priority. The More view uses the light kit label on the dark «رجوع» button.

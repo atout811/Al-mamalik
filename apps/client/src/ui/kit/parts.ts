@@ -65,7 +65,7 @@ export type ButtonOpts = {
   w?: number;
   h?: number;
   label: string;
-  /** red = the one primary action, blue = secondary, grey = tertiary (paper strip, dark text). */
+  /** red = the one primary action, blue = secondary, grey = tertiary (dark paper strip). */
   color?: 'blue' | 'red' | 'grey';
   onTap?: () => void;
   disabled?: boolean;
@@ -114,9 +114,9 @@ export class KitButton extends Phaser.GameObjects.Container {
     this.text = kitText(scene, 0, -6, o.label, {
       size: grey ? 24 : 26,
       bold: true,
-      color: grey ? COLORS.ink : COLORS.cream,
+      color: COLORS.cream,
       align: 'center',
-      stroke: grey ? '#f4ead2' : '#1d2733',
+      stroke: '#1d2733',
       width: bw - 28,
     });
     // A narrow button on a 360 px phone: step the label down until it sits on one line (or 18 px).

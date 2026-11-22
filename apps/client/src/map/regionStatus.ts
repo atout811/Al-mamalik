@@ -82,7 +82,10 @@ export function labelShown(o: {
   selected: boolean;
   tier: ZoomTier;
   near: boolean;
+  /** A collision offset can move a plate into the next region. */
+  ownsAnchor?: boolean;
 }): boolean {
+  if (o.ownsAnchor === false) return false;
   if (o.selected) return true;
   if (o.tier === 'kingdom') return false;
   if (o.kind === 'mine') return true;

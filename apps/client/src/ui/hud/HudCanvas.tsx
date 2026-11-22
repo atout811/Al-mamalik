@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import type { ResourceId } from '@mamalik/shared';
-import { ICON, iconKey, loadTsAssets } from '../tsAssets.ts';
+import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
 import {
   COLORS,
   KitButton,
@@ -52,16 +52,9 @@ export type HudActions = {
 export const HUD_H = 56;
 const MAX_W = 430;
 const CHIP_H = 44;
+const PULL_CHIP_H = 48;
 /** The three resources worth a permanent chip; the rest wait in the pull-down. */
 const MAIN_RESOURCES: readonly string[] = ['food', 'wood', 'gold'];
-const RES_ICON: Record<string, string> = {
-  food: iconKey(ICON.meat),
-  wood: iconKey(ICON.wood),
-  gold: iconKey(ICON.gold),
-  stone: 'ts:rock:1',
-  iron: 'ts:tool:1',
-  horses: 'ts:sheep:idle',
-};
 const RES_SCALE: Record<string, number> = {
   food: 0.34,
   wood: 0.34,
@@ -230,21 +223,30 @@ class HudScene extends Phaser.Scene {
     return this.add.rectangle(x, y, w, h, 0xffffff, 0.001).setOrigin(0, 0).setInteractive();
   }
 
-  /** One resource chip: 44 px tall, 14 px bold number, a fill bar for the storage. Tap shows where it comes from. */
-  private chip(add: Add, r: HudResource, cx: number, y: number, cw: number, tappable: boolean): void {
+  /** A resource, its current stock and a fill bar. Tap to see where it comes from. */
+  private chip(
+    add: Add,
+    r: HudResource,
+    cx: number,
+    y: number,
+    cw: number,
+    tappable: boolean,
+    h = CHIP_H,
+  ): void {
     const g = add(this.add.graphics());
     const full = r.cap > 0 && r.have >= r.cap;
-    g.fillStyle(0x140c06, 0.85).fillRoundedRect(cx, y, cw, CHIP_H, 6);
-    g.lineStyle(1.5, full ? 0xf2c14e : 0x6b5a45, 1).strokeRoundedRect(cx, y, cw, CHIP_H, 6);
+    const cy = y + h / 2 - 3;
+    g.fillStyle(0x140c06, 0.85).fillRoundedRect(cx, y, cw, h, 6);
+    g.lineStyle(1.5, full ? 0xf2c14e : 0x6b5a45, 1).strokeRoundedRect(cx, y, cw, h, 6);
     const f = r.cap > 0 ? Math.min(1, r.have / r.cap) : 0;
-    g.fillStyle(full ? 0xf2c14e : 0x4d8f3c, 1).fillRect(cx + 5, y + CHIP_H - 8, (cw - 10) * f, 3);
-    const tex = RES_ICON[r.id];
+    g.fillStyle(full ? 0xf2c14e : 0x4d8f3c, 1).fillRect(cx + 5, y + h - 8, (cw - 10) * f, 3);
+    const tex = RESOURCE_ICONS[r.id];
     if (tex) {
-      const img = add(this.add.image(cx + cw - 17, y + 19, tex, r.id === 'horses' ? 0 : undefined));
+      const img = add(this.add.image(cx + cw - 17, cy, tex, r.id === 'horses' ? 0 : undefined));
       img.setScale(RES_SCALE[r.id] ?? 0.34);
     }
     const t = add(
-      kitText(this, cx + 7, y + 19, r.label, {
+      kitText(this, cx + 7, cy, r.label, {
         size: 14,
         bold: true,
         color: full ? COLORS.gold : COLORS.cream,
@@ -253,7 +255,7 @@ class HudScene extends Phaser.Scene {
     t.setOrigin(0, 0.5).setAlign('left');
     this.chips.set(r.id, t);
     if (tappable)
-      add(this.hit(cx, y - 4, cw, CHIP_H + 8)).on('pointerup', () => {
+      add(this.hit(cx, y - 4, cw, h + 8)).on('pointerup', () => {
         this.actions?.onResource(r.id);
       });
   }
@@ -314,7 +316,9 @@ class HudScene extends Phaser.Scene {
     const rest = d.resources.filter((r) => !MAIN_RESOURCES.includes(r.id));
     const gap = 6;
     const cw = (pw - 2 * 24 - gap * (rest.length - 1)) / Math.max(1, rest.length);
-    rest.forEach((r, i) => this.chip(add, r, left + pw - 24 - cw - i * (cw + gap), top + 122, cw, true));
+    rest.forEach((r, i) =>
+      this.chip(add, r, left + pw - 24 - cw - i * (cw + gap), top + 122, cw, true, PULL_CHIP_H),
+    );
     add(
       new KitButton(this, {
         x: cx,

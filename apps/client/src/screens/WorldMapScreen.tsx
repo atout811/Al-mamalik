@@ -1,6 +1,6 @@
 import { DEMO } from '../demo.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SITE_DEFS, unitTotal, type BuildingId } from '@mamalik/shared';
+import { unitTotal, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
 import { errorMessage, formatDeadline, formatDuration } from '../format.ts';
 import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
@@ -28,10 +28,17 @@ import { MovesCard } from './MovesCard.tsx';
 import { readCollected, readyByRegion, readyItems, writeCollected } from '../ui/ready.ts';
 import { play } from '../ui/sound.ts';
 
-/** Something the shell asks the map to do (a return-card row, a quest step). `n` makes each ask new. */
-export type MapAsk = { kind: 'focus'; regionId: string } | { kind: 'moves' };
-export type MapCommand = MapAsk & { n: number };
 import { SiteSheet } from './SiteSheet.tsx';
+
+/** A fresh camera request from the return card. */
+export type MapCommand = { regionId: string; n: number };
+export type MapSheet =
+  | { kind: 'region'; id: string; guidedType?: BuildingId }
+  | { kind: 'field'; id: string }
+  | { kind: 'site'; regionId: string; key: string }
+  | { kind: 'march'; from: string | null; to: string | null; raid?: string }
+  | { kind: 'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' }
+  | { kind: 'live' | 'replay'; battleId: string };
 
 interface MapData {
   map: MapView;
@@ -43,15 +50,20 @@ export function WorldMapScreen({
   seasonId,
   state,
   onOpenCapital,
+  onOpenCommand,
   onOpenPolitics,
   onMapData,
   onDrawn,
   moment,
   command,
+  sheet,
+  setSheet,
+  closeSheet,
 }: {
   seasonId: string;
   state: KingdomState;
   onOpenCapital: () => void;
+  onOpenCommand: () => void;
   onOpenPolitics: (rivalId: string) => void;
   /** The loaded map (for the HUD's score line), or null while it loads. */
   onMapData: (map: MapView | null) => void;
@@ -59,30 +71,30 @@ export function WorldMapScreen({
   onDrawn: () => void;
   moment: MapMoment | null;
   command: MapCommand | null;
+  sheet: MapSheet | null;
+  setSheet: (sheet: MapSheet) => void;
+  closeSheet: () => void;
 }) {
   const { kingdom } = state;
   const [data, setData] = useState<MapData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [guidedType, setGuidedType] = useState<BuildingId>();
-  const [fieldId, setFieldId] = useState<string | null>(null);
+  const selectedId = sheet?.kind === 'region' ? sheet.id : sheet?.kind === 'march' ? sheet.to : null;
+  const guidedType = sheet?.kind === 'region' ? sheet.guidedType : undefined;
+  const fieldId = sheet?.kind === 'field' ? sheet.id : null;
   const [drag, setDrag] = useState<{ from: string; to: string | null; preview: RoutePreview | null } | null>(
     null,
   );
-  const [march, setMarch] = useState<{ from: string | null; to: string | null; raid?: string } | null>(null);
-  const [siteSel, setSiteSel] = useState<{ regionId: string; key: string } | null>(null);
+  const march = sheet?.kind === 'march' ? sheet : null;
+  const siteSel = sheet?.kind === 'site' ? sheet : null;
   const [mapNonce, setMapNonce] = useState(0);
-  const [dockSheet, setDockSheet] = useState<'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' | null>(
-    null,
-  );
   const [collected, setCollected] = useState<ReadonlySet<string>>(() =>
     kingdom ? readCollected(kingdom.id) : new Set(),
   );
   const [seenReports, setSeenReports] = useState<ReadonlySet<string>>(() =>
     kingdom ? readSeenReports(kingdom.id) : new Set(),
   );
-  const [replayId, setReplayId] = useState<string | null>(null);
-  const [liveId, setLiveId] = useState<string | null>(null);
+  const replayId = sheet?.kind === 'replay' ? sheet.battleId : null;
+  const liveId = sheet?.kind === 'live' ? sheet.battleId : null;
   const [pendingFrom, setPendingFrom] = useState<ReadonlySet<string>>(new Set());
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
@@ -194,23 +206,20 @@ export function WorldMapScreen({
   useEffect(() => {
     if (!command || command.n === lastCommand.current) return;
     lastCommand.current = command.n;
-    if (command.kind === 'moves') {
-      setDockSheet('moves');
-      return;
-    }
-    setSelectedId(null);
     handle.current?.flyTo(command.regionId);
     handle.current?.spotlight(command.regionId);
   }, [command]);
   const iron = useMemo(() => new Map((map?.regions ?? []).map((r) => [r.id, r.hasIron])), [map]);
 
-  const stationedAt = (id: string) =>
-    kingdom?.armies.find((a) => a.status === 'stationed' && a.regionId === id) ?? null;
+  const stationedAt = useCallback(
+    (id: string) => kingdom?.armies.find((a) => a.status === 'stationed' && a.regionId === id) ?? null,
+    [kingdom],
+  );
   const ops: MapOps | null = useMemo(() => {
     if (!map || !live) return null;
     return {
       live,
-      canPick: (id) => !!stationedAt(id) && unitTotal(stationedAt(id)?.units ?? {}) > 0,
+      canPick: (id) => unitTotal(stationedAt(id)?.units ?? {}) > 0,
       route: (from, to) =>
         routePreview(
           map,
@@ -220,18 +229,28 @@ export function WorldMapScreen({
           playtestToken ? clock.current() : Date.now(),
         ),
       onDrag: setDrag,
-      onSite: (regionId, key) => {
-        setSelectedId(null);
-        setSiteSel({ regionId, key });
+      onSite: (regionId, key) => setSheet({ kind: 'site', regionId, key }),
+      onArmy: (army) =>
+        'marching' in army ? onOpenCommand() : setSheet({ kind: 'march', from: army.regionId, to: null }),
+      onCollect: collect,
+      onReport: (id) => {
+        const report = reports.find((r) => r.regionId === id);
+        if (!report) return;
+        if (report.live) {
+          setSheet({ kind: 'live', battleId: report.battleId });
+        } else if (kingdom) {
+          const next = new Set([...seenReports, report.battleId]);
+          setSeenReports(next);
+          writeSeenReports(kingdom.id, next);
+          if (report.replay) setSheet({ kind: 'replay', battleId: report.battleId });
+        }
       },
       onDrop: (from, to) => {
         setDrag(null);
-        setSelectedId(to);
-        setMarch({ from, to });
+        setSheet({ kind: 'march', from, to });
       },
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, live, kingdom]);
+  }, [map, live, kingdom, stationedAt, setSheet, onOpenCommand, collect, reports, seenReports]);
 
   if (error && !data)
     return (
@@ -248,41 +267,10 @@ export function WorldMapScreen({
   const selected = atlas.regions.find((r) => r.id === selectedId);
   const fieldRegion = map.regions.find((r) => r.id === fieldId);
   const onTapRegion = (id: string | null) => {
-    setGuidedType(undefined);
-    // A crate over the region: the first touch collects it.
-    if (id && pins.some((pin) => pin.regionId === id)) {
-      collect(id);
-      return;
-    }
-    // A fight banner over the region: the tap opens the replay (or just clears the banner when there is none).
-    const report = reports.find((r) => r.regionId === id);
-    if (report?.live) {
-      setSelectedId(null);
-      setLiveId(report.battleId);
-      return;
-    }
-    if (report && kingdom) {
-      const next = new Set([...seenReports, report.battleId]);
-      setSeenReports(next);
-      writeSeenReports(kingdom.id, next);
-      if (report.replay) {
-        setSelectedId(null);
-        setReplayId(report.battleId);
-        return;
-      }
-    }
-    const tapped = atlas.regions.find((r) => r.id === id);
-    // Touching your own castle walks you into the capital.
-    if (tapped?.detail?.isCapital && tapped.detail.ownerKingdomId === atlas.myKingdomId) {
-      setSelectedId(null);
-      onOpenCapital();
-      return;
-    }
-    setSelectedId(id);
-    if (id) handle.current?.lift(id);
-    const region = atlas.regions.find((r) => r.id === id);
-    if (region?.fog.kind === 'visible' && region.detail && !region.detail.isCapital && visualDemo)
-      setFieldId(id);
+    if (id) {
+      setSheet({ kind: 'region', id });
+      handle.current?.lift(id);
+    } else closeSheet();
   };
   const go = (id: string) => {
     onTapRegion(id || null);
@@ -322,7 +310,7 @@ export function WorldMapScreen({
               items: [
                 // Two seals only: fit the map, open the lists. Pinch zooms; the capital is a tab.
                 { glyph: 'fit' as const, onTap: () => handle.current?.zoomBy(0) },
-                { glyph: 'list' as const, onTap: () => setDockSheet('lists') },
+                { glyph: 'list' as const, onTap: () => setSheet({ kind: 'lists' }) },
               ],
             },
           ],
@@ -382,7 +370,7 @@ export function WorldMapScreen({
         <LiveBattle
           battleId={liveId}
           role={kingdom?.liveBattles.find((b) => b.id === liveId)?.role ?? 'defender'}
-          onClose={() => setLiveId(null)}
+          onClose={closeSheet}
         />
       )}
       {replayId &&
@@ -395,12 +383,11 @@ export function WorldMapScreen({
               neutralDefender={battle.role === 'attacker' && battle.opponentName === null}
               role={battle.role}
               title={battle.regionName}
-              onClose={() => setReplayId(null)}
+              onClose={closeSheet}
             />
           ) : null;
         })()}
       {siteSel &&
-        !march &&
         (() => {
           const region = map.regions.find((r) => r.id === siteSel.regionId);
           const site = region?.sites?.find((x) => x.key === siteSel.key);
@@ -413,12 +400,10 @@ export function WorldMapScreen({
               region={region}
               site={site}
               onChanged={() => setMapNonce((n) => n + 1)}
-              onRaid={(regionId, siteKey) => {
-                setSiteSel(null);
-                setSelectedId(regionId);
-                setMarch({ from: null, to: regionId, raid: siteKey });
-              }}
-              onClose={() => setSiteSel(null)}
+              onRaid={(regionId, siteKey) =>
+                setSheet({ kind: 'march', from: null, to: regionId, raid: siteKey })
+              }
+              onClose={closeSheet}
             />
           );
         })()}
@@ -431,11 +416,11 @@ export function WorldMapScreen({
           map={map}
           from={march.from}
           to={march.to}
-          onClose={() => setMarch(null)}
+          onClose={closeSheet}
         />
       )}
 
-      {!selected && !dockSheet && !march && !siteSel && kingdom && !visualDemo && (
+      {!sheet && kingdom && !visualDemo && (
         <PanelCanvas
           mode="float"
           className="map-dock-host"
@@ -447,13 +432,13 @@ export function WorldMapScreen({
                 title: objective(kingdom),
                 value: pins.length ? `${ready.length} جاهز` : 'افتح',
                 h: 44,
-                onTap: () => setDockSheet('moves'),
+                onTap: () => setSheet({ kind: 'moves' }),
               },
             ],
           }}
         />
       )}
-      {dockSheet === 'moves' && (
+      {sheet?.kind === 'moves' && (
         <MovesCard
           state={state}
           map={{
@@ -464,8 +449,7 @@ export function WorldMapScreen({
           }}
           ready={ready}
           onBuild={(id, type) => {
-            setGuidedType(type);
-            setSelectedId(id);
+            setSheet({ kind: 'region', id, guidedType: type });
             handle.current?.flyTo(id);
             handle.current?.spotlight(id);
           }}
@@ -473,28 +457,34 @@ export function WorldMapScreen({
           onCollect={(id) => {
             handle.current?.flyTo(id);
             handle.current?.spotlight(id);
-            setDockSheet(null);
+            closeSheet();
             collect(id);
           }}
-          onQuests={() => setDockSheet('guidance')}
-          onClose={() => setDockSheet(null)}
+          onQuests={() => setSheet({ kind: 'guidance' })}
+          onClose={closeSheet}
         />
       )}
-      {dockSheet === 'lists' && (
+      {sheet?.kind === 'lists' && (
         <PanelCanvas
           mode="modal"
           label="القوائم"
           model={{
             title: 'القوائم',
-            onClose: () => setDockSheet(null),
+            onClose: closeSheet,
             blocks: [
-              { k: 'row', title: 'أقاليم الخريطة', value: '›', h: 58, onTap: () => setDockSheet('regions') },
-              { k: 'row', title: 'الممالك', value: '›', h: 58, onTap: () => setDockSheet('kingdoms') },
+              {
+                k: 'row',
+                title: 'أقاليم الخريطة',
+                value: '›',
+                h: 58,
+                onTap: () => setSheet({ kind: 'regions' }),
+              },
+              { k: 'row', title: 'الممالك', value: '›', h: 58, onTap: () => setSheet({ kind: 'kingdoms' }) },
             ],
           }}
         />
       )}
-      {dockSheet === 'guidance' && (
+      {sheet?.kind === 'guidance' && (
         <Guidance
           state={state}
           map={{
@@ -504,31 +494,25 @@ export function WorldMapScreen({
             ),
           }}
           onBuild={(id, type) => {
-            setDockSheet(null);
-            setGuidedType(type);
-            setSelectedId(id);
+            setSheet({ kind: 'region', id, guidedType: type });
             handle.current?.flyTo(id);
             handle.current?.spotlight(id);
           }}
-          onRegion={(id) => {
-            setDockSheet(null);
-            go(id);
-          }}
+          onRegion={go}
           onMarch={(to) => {
-            setDockSheet(null);
-            setMarch({ from: null, to });
+            setSheet({ kind: 'march', from: null, to });
             handle.current?.flyTo(to);
           }}
-          onClose={() => setDockSheet(null)}
+          onClose={closeSheet}
         />
       )}
-      {dockSheet === 'regions' && (
+      {sheet?.kind === 'regions' && (
         <PanelCanvas
           mode="modal"
           label="أقاليم الخريطة"
           model={{
             title: 'أقاليم الخريطة',
-            onClose: () => setDockSheet(null),
+            onClose: closeSheet,
             blocks: pickerBlocks(
               atlas.regions
                 .filter((r) => r.detail)
@@ -538,22 +522,19 @@ export function WorldMapScreen({
                   ...(r.detail?.ownerName ? { sub: r.detail.ownerName } : {}),
                 })),
               selectedId ?? '',
-              (id) => {
-                setDockSheet(null);
-                go(id);
-              },
-              () => setDockSheet(null),
+              go,
+              closeSheet,
             ),
           }}
         />
       )}
-      {dockSheet === 'kingdoms' && (
+      {sheet?.kind === 'kingdoms' && (
         <PanelCanvas
           mode="modal"
           label="الممالك"
           model={{
             title: 'الممالك',
-            onClose: () => setDockSheet(null),
+            onClose: closeSheet,
             blocks: legendBlocks(
               [...players].map(([id, name]) => ({
                 name: id === atlas.myKingdomId ? `${name} (إنت)` : name,
@@ -564,7 +545,7 @@ export function WorldMapScreen({
           }}
         />
       )}
-      {selected && (
+      {sheet?.kind === 'region' && selected && (
         <RegionCard
           key={`${selected.id}:${guidedType ?? ''}`}
           guidedType={guidedType}
@@ -574,35 +555,16 @@ export function WorldMapScreen({
           live={live}
           myKingdomId={map.myKingdomId}
           map={map}
-          onSend={(from, to) => setMarch({ from, to })}
+          onSend={(from, to) => setSheet({ kind: 'march', from, to })}
           onOpenCapital={onOpenCapital}
-          onOpenPolitics={(rivalId) => {
-            setSelectedId(null);
-            onOpenPolitics(rivalId);
-          }}
-          onOpenField={() => setFieldId(selected.id)}
-          extraMore={(map.regions.find((r) => r.id === selected.id)?.sites ?? []).map((site) => ({
-            id: `site:${site.key}`,
-            label: SITE_DEFS[site.kind].nameAr,
-            sub: `${site.workers} عامل`,
-            onTap: () => {
-              setSelectedId(null);
-              setSiteSel({ regionId: selected.id, key: site.key });
-            },
-          }))}
-          onClose={() => {
-            setSelectedId(null);
-            setGuidedType(undefined);
-          }}
+          onOpenPolitics={onOpenPolitics}
+          onOpenField={() => setSheet({ kind: 'field', id: selected.id })}
+          onOpenSite={(key) => setSheet({ kind: 'site', regionId: selected.id, key })}
+          onClose={closeSheet}
         />
       )}
       {fieldRegion && (
-        <RegionFieldView
-          key={fieldRegion.id}
-          region={fieldRegion}
-          state={state}
-          onClose={() => setFieldId(null)}
-        />
+        <RegionFieldView key={fieldRegion.id} region={fieldRegion} state={state} onClose={closeSheet} />
       )}
     </div>
   );

@@ -68,6 +68,12 @@ const unitList = (units: Partial<Record<string, number>>): string => {
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const perHourText = formatBill;
 
+export type ArmySheet =
+  | { kind: 'rebellion' }
+  | { kind: 'live'; id: string }
+  | { kind: 'replay'; battle: KingdomView['battles'][number] }
+  | { kind: 'march'; from: string | null };
+
 /**
  * The army half of the command page as panel blocks (alerts, battle reports, training, armies), plus the overlays
  * it opens (march sheet, battle replay).
@@ -75,13 +81,13 @@ const perHourText = formatBill;
 export function useArmyBlocks(
   state: KingdomState,
   kingdomId: string,
+  sheet: ArmySheet | null,
+  setSheet: (sheet: ArmySheet) => void,
+  closeSheet: () => void,
 ): { alert: Block[]; armies: Block[]; reports: Block[]; overlay: ReactNode } {
   const { kingdom, now, busy, run } = state;
   const [map, setMap] = useState<MapView | null>(null);
-  const [rebelling, setRebelling] = useState(false);
-  const [liveId, setLiveId] = useState<string | null>(null);
-  const [replaying, setReplaying] = useState<KingdomView['battles'][number] | null>(null);
-  const [marchFrom, setMarchFrom] = useState<string | null | undefined>(undefined);
+  const replaying = sheet?.kind === 'replay' ? sheet.battle : null;
   const [unit, setUnit] = useState<UnitId>('spearman');
   const [count, setCount] = useState(10);
   const [dismissing, setDismissing] = useState<{ regionId: string; unit: UnitId; count: number } | null>(
@@ -125,7 +131,7 @@ export function useArmyBlocks(
               k: 'button',
               label: 'اختار جيش الثورة',
               disabled: busy || !capitalArmy,
-              onTap: () => setRebelling(true),
+              onTap: () => setSheet({ kind: 'rebellion' }),
             },
       ],
     });
@@ -146,7 +152,7 @@ export function useArmyBlocks(
         subtitle: `${b.attackerName} ضد ${b.defenderName ?? 'قطاع طرق'} · تخلص بعد ${formatDuration(b.endsAt - now)}`,
         value: 'اتفرج',
         icon: iconKey(ICON.sword),
-        onTap: () => setLiveId(b.id),
+        onTap: () => setSheet({ kind: 'live', id: b.id }),
         h: 70,
       })),
     });
@@ -210,7 +216,11 @@ export function useArmyBlocks(
         },
       );
       if (isSiegeLog(b.log))
-        reports.push({ k: 'button', label: 'شوف الإعادة', onTap: () => setReplaying(b) });
+        reports.push({
+          k: 'button',
+          label: 'شوف الإعادة',
+          onTap: () => setSheet({ kind: 'replay', battle: b }),
+        });
       reports.push(...share(b.id, battleShareInfo(kingdom.name, b)), { k: 'gap', h: 4 });
     }
     reportBlocks.push({ k: 'card', title: 'تقارير المعارك', children: reports });
@@ -368,7 +378,7 @@ export function useArmyBlocks(
       {
         k: 'buttons',
         items: [
-          { label: 'ابعت جيش', onTap: () => setMarchFrom(a.regionId) },
+          { label: 'ابعت جيش', onTap: () => setSheet({ kind: 'march', from: a.regionId }) },
           {
             label: 'غيّر الاسم',
             color: 'grey',
@@ -473,30 +483,30 @@ export function useArmyBlocks(
 
   const overlay = (
     <>
-      {rebelling && capitalArmy && kingdom.vassalage && (
+      {sheet?.kind === 'rebellion' && capitalArmy && kingdom.vassalage && (
         <RebellionSheet
           key={capitalArmy.id}
           state={state}
           kingdomId={kingdomId}
           army={capitalArmy}
-          onClose={() => setRebelling(false)}
+          onClose={closeSheet}
         />
       )}
-      {marchFrom !== undefined && map && (
+      {sheet?.kind === 'march' && map && (
         <MarchSheet
-          key={marchFrom ?? 'any'}
+          key={sheet.from ?? 'any'}
           state={state}
           map={map}
-          from={marchFrom}
+          from={sheet.from}
           to={null}
-          onClose={() => setMarchFrom(undefined)}
+          onClose={closeSheet}
         />
       )}
-      {liveId && (
+      {sheet?.kind === 'live' && (
         <LiveBattle
-          battleId={liveId}
-          role={kingdom.liveBattles.find((b) => b.id === liveId)?.role ?? 'defender'}
-          onClose={() => setLiveId(null)}
+          battleId={sheet.id}
+          role={kingdom.liveBattles.find((b) => b.id === sheet.id)?.role ?? 'defender'}
+          onClose={closeSheet}
         />
       )}
       {replaying && isSiegeLog(replaying.log) && (
@@ -506,7 +516,7 @@ export function useArmyBlocks(
           neutralDefender={replaying.role === 'attacker' && replaying.opponentName === null}
           role={replaying.role}
           title={replaying.regionName}
-          onClose={() => setReplaying(null)}
+          onClose={closeSheet}
         />
       )}
     </>

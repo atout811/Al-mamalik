@@ -72,6 +72,9 @@ import { ERROR_MESSAGES, formatDuration, formatNum } from '../format.ts';
 import type { KingdomState } from '../useKingdom.ts';
 
 type Tool = FortKind | 'erase';
+export type CapitalSheet =
+  { kind: 'people' | 'garrison' } | { kind: 'replay'; log: ReplayLog; before?: ReplayLog; title: string };
+
 const BLOCKED = buildingCells();
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const costText = (cost: Partial<Record<ResourceId, number>>) =>
@@ -85,11 +88,17 @@ export function CapitalScreen({
   onOpenMap,
   onDrawn,
   moment,
+  sheet,
+  setSheet,
+  closeSheet,
 }: {
   state: KingdomState;
   onOpenMap?: () => void;
   onDrawn?: () => void;
   moment: Extract<MapMoment, { kind: 'build' }> | null;
+  sheet: CapitalSheet | null;
+  setSheet: (sheet: CapitalSheet) => void;
+  closeSheet: () => void;
 }) {
   const { kingdom: liveKingdom, run, busy, now } = state;
   const kingdom = useMemo(
@@ -99,9 +108,8 @@ export function CapitalScreen({
   const [selected, setSelected] = useState<CapitalCell | null>(null);
   const handle = useRef<CapitalGridHandle | null>(null);
   const [editing, setEditing] = useState(false);
-  const [garrisonOpen, setGarrisonOpen] = useState(false);
-  const [peopleOpen, setPeopleOpen] = useState(false);
-  const [replay, setReplay] = useState<{ log: ReplayLog; before?: ReplayLog; title: string } | null>(null);
+  const garrisonOpen = sheet?.kind === 'garrison';
+  const replay = sheet?.kind === 'replay' ? sheet : null;
   const [attack, setAttack] = useState<Attack>(SAMPLE_ATTACK);
   const [fixFocus, setFixFocus] = useState<Cell | null>(null);
   const [tool, setTool] = useState<Tool>('wall_wood');
@@ -487,15 +495,20 @@ export function CapitalScreen({
     const now = defenceWith(rematch ? [...draft.values()] : current);
     if (!was || !now) return;
     const log: ReplayLog = { ...runAttack(a, now, seed).log, fieldPieces: now.pieces };
-    setReplay(
+    setSheet(
       rematch
-        ? { log, before: runAttack(a, was, seed).log, title: `نفس الهجوم على التعديل — ${a.nameAr}` }
-        : { log, title: `معركة تجريبية — ${a.nameAr}` },
+        ? {
+            kind: 'replay',
+            log,
+            before: runAttack(a, was, seed).log,
+            title: `نفس الهجوم على التعديل — ${a.nameAr}`,
+          }
+        : { kind: 'replay', log, title: `معركة تجريبية — ${a.nameAr}` },
     );
   };
   /** "Fix it" from a lesson: close the replay and open the editor on the weak spot. */
   const fixIt = (cell: Cell) => {
-    setReplay(null);
+    closeSheet();
     if (!editing) startEdit();
     setFixFocus(cell);
   };
@@ -528,7 +541,7 @@ export function CapitalScreen({
     },
     onGarrison: () => {
       setSelected(null);
-      setGarrisonOpen(true);
+      setSheet({ kind: 'garrison' });
     },
     onDesign: () => {
       setSelected(null);
@@ -536,7 +549,7 @@ export function CapitalScreen({
     },
     onPeople: () => {
       setSelected(null);
-      setPeopleOpen(true);
+      setSheet({ kind: 'people' });
     },
   };
 
@@ -600,7 +613,7 @@ export function CapitalScreen({
           k: 'buttons',
           items: [
             { label: 'صمّم الدفاع', onTap: startEdit },
-            { label: 'الحامية', color: 'red', onTap: () => setGarrisonOpen(true) },
+            { label: 'الحامية', color: 'red', onTap: () => setSheet({ kind: 'garrison' }) },
             { label: 'معركة تجريبية', color: 'grey', onTap: () => fight(attack, false) },
           ],
         },
@@ -754,8 +767,8 @@ export function CapitalScreen({
               {
                 k: 'buttons' as const,
                 items: [
-                  { label: 'الشعب', onTap: () => setPeopleOpen(true) },
-                  { label: 'الحامية', color: 'red' as const, onTap: () => setGarrisonOpen(true) },
+                  { label: 'الشعب', onTap: () => setSheet({ kind: 'people' }) },
+                  { label: 'الحامية', color: 'red' as const, onTap: () => setSheet({ kind: 'garrison' }) },
                   { label: 'صمّم الدفاع', color: 'red' as const, onTap: startEdit },
                 ],
               },
@@ -787,7 +800,7 @@ export function CapitalScreen({
           placed={plots}
           title={replay.title}
           onFix={fixIt}
-          onClose={() => setReplay(null)}
+          onClose={closeSheet}
         />
       )}
       <CapitalGrid
@@ -813,7 +826,7 @@ export function CapitalScreen({
               title: capitalName,
               subtitle: `الشعب ${MOOD_WORDS[kingdom.people.mood]}`,
               value: `${formatNum(kingdom.people.popularity)}%`,
-              onTap: () => setPeopleOpen(true),
+              onTap: () => setSheet({ kind: 'people' }),
             },
           ],
         }}
@@ -834,12 +847,12 @@ export function CapitalScreen({
           ],
         }}
       />
-      {peopleOpen && !editing ? (
+      {sheet?.kind === 'people' && !editing ? (
         <PanelCanvas
           key="people"
           mode="sheet"
           label="الشعب"
-          model={{ title: 'الشعب', blocks: peopleSheet, onClose: () => setPeopleOpen(false) }}
+          model={{ title: 'الشعب', blocks: peopleSheet, onClose: closeSheet }}
         />
       ) : garrisonOpen && !editing && !visualDemo ? (
         <GarrisonSheet
@@ -850,7 +863,7 @@ export function CapitalScreen({
           pieces={kingdom.fort.pieces}
           saved={kingdom.garrison}
           busy={busy}
-          onClose={() => setGarrisonOpen(false)}
+          onClose={closeSheet}
           onSave={(orders) =>
             void run(() =>
               api.setGarrison(kingdom.id, {
@@ -860,7 +873,7 @@ export function CapitalScreen({
                 ...(orders.posts?.length ? { posts: [...orders.posts] } : {}),
                 ...(orders.reserveAt ? { reserveAt: orders.reserveAt } : {}),
               }),
-            ).then(() => setGarrisonOpen(false))
+            ).then(closeSheet)
           }
         />
       ) : editing ? (

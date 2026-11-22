@@ -546,7 +546,9 @@ export function MarchSheet({
 
   return (
     <>
-      <PanelCanvas mode="modal" model={{ title, blocks, onClose }} label="ابعت جيش" />
+      {!(boardOpen && enemyCapital) && !preview && (
+        <PanelCanvas mode="modal" model={{ title, blocks, onClose }} label="ابعت جيش" />
+      )}
       {boardOpen && enemyCapital && (
         <PlanBoard
           model={{

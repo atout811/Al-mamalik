@@ -311,6 +311,15 @@ export const ICON = {
   gear: 10,
 } as const;
 
+export const RESOURCE_ICONS = {
+  food: iconKey(ICON.meat),
+  wood: iconKey(ICON.wood),
+  gold: iconKey(ICON.gold),
+  stone: 'ts:rock:1',
+  iron: 'ts:tool:1',
+  horses: 'ts:sheep:idle',
+} as const;
+
 // ---------------------------------------------------------------- loader
 
 export type TsGroup = 'ui' | 'units' | 'buildings' | 'terrain' | 'fx';
@@ -322,6 +331,8 @@ export type LoadOptions = {
   units?: readonly TsUnit[];
   /** Only these ground tilesets, 1–5 (default all). */
   tilesets?: readonly number[];
+  /** Load only these terrain textures when the scene just needs a few icons. */
+  terrainKeys?: readonly string[];
 };
 
 export const TS_BASE = '/assets/ts/';
@@ -365,12 +376,15 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
     }
   }
   if (groups.includes('terrain')) {
-    for (let n = 1; n <= TILESET_COUNT; n++) {
-      if (opts.tilesets && !opts.tilesets.includes(n)) continue;
-      sheetOnce(tilesetTexture(n as 1), `Terrain/Tileset/Tilemap_color${n}.png`, TILE, TILE);
-    }
-    for (const t of TERRAIN_IMAGES) imageOnce(t.key, t.file);
-    for (const s of TERRAIN_SHEETS) sheetOnce(s.key, s.file, s.fw, s.fh);
+    if (!opts.terrainKeys)
+      for (let n = 1; n <= TILESET_COUNT; n++) {
+        if (opts.tilesets && !opts.tilesets.includes(n)) continue;
+        sheetOnce(tilesetTexture(n as 1), `Terrain/Tileset/Tilemap_color${n}.png`, TILE, TILE);
+      }
+    for (const t of TERRAIN_IMAGES)
+      if (!opts.terrainKeys || opts.terrainKeys.includes(t.key)) imageOnce(t.key, t.file);
+    for (const s of TERRAIN_SHEETS)
+      if (!opts.terrainKeys || opts.terrainKeys.includes(s.key)) sheetOnce(s.key, s.file, s.fw, s.fh);
   }
   if (groups.includes('fx')) {
     for (const x of FX_SHEETS) sheetOnce(fxKey(x.name), `Particle FX/${x.file}.png`, x.size, x.size);

@@ -781,13 +781,14 @@ main.game > .loading-screen,
   display: block;
   touch-action: none;
 }
-.panel-sheet {
+.panel-docked {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
   max-block-size: 72%;
   z-index: 20;
 }
+.panel-sheet,
 .panel-modal {
   position: absolute;
   inset: 0;

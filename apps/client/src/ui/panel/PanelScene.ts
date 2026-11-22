@@ -3,7 +3,7 @@
  * Body content scrolls on its own camera (clipped by its viewport); the frame, dim and close seal are pinned.
  */
 import Phaser from 'phaser';
-import { ICON, iconKey, loadTsAssets } from '../tsAssets.ts';
+import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
 import {
   COLORS,
   FONTS,
@@ -44,6 +44,8 @@ export type PanelHost = {
 const MAX_W = 430;
 const PAD = 28;
 const GAP = 10;
+const SCRIM_ALPHA = 0.25;
+const DISMISS_DRAG = 64;
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const TONE: Record<Tone, string> = {
   ink: COLORS.ink,
@@ -69,6 +71,9 @@ export class PanelScene extends Phaser.Scene {
   private lock = 0;
   private moved = false;
   private drag: { y: number; s: number } | null = null;
+  private frame: Phaser.Geom.Rectangle | null = null;
+  private scrim: Phaser.GameObjects.Rectangle | null = null;
+  private dismissGesture: { id: number; x: number; y: number; handle: boolean } | null = null;
   private lastSize = '';
   private opened = false;
   private pending = false;
@@ -82,7 +87,10 @@ export class PanelScene extends Phaser.Scene {
   }
 
   preload(): void {
-    loadTsAssets(this, { groups: ['ui'] });
+    loadTsAssets(this, {
+      groups: ['ui', 'terrain'],
+      terrainKeys: [RESOURCE_ICONS.stone, RESOURCE_ICONS.iron, RESOURCE_ICONS.horses],
+    });
   }
 
   create(): void {
@@ -98,22 +106,57 @@ export class PanelScene extends Phaser.Scene {
     this.body.ignore(this.fixed);
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.dismissGesture) return;
       this.moved = false;
+      const x = p.x / this.zoom;
+      const y = p.y / this.zoom;
+      const frame = this.frame;
+      if (frame && this.model.onClose) {
+        const localY = y - this.fixed.y;
+        const handle = Math.abs(x - frame.centerX) <= 36 && localY >= frame.top && localY <= frame.top + 26;
+        if (handle || !frame.contains(x, localY)) {
+          this.dismissGesture = { id: p.id, x, y, handle };
+          this.moved = true;
+          return;
+        }
+      }
       if (this.inBody(p)) this.drag = { y: p.y, s: this.scroll };
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      const gesture = this.dismissGesture;
+      if (gesture?.id === p.id && gesture.handle && p.isDown) {
+        this.positionSheet(Math.max(0, p.y / this.zoom - gesture.y));
+        return;
+      }
       if (!this.drag || !p.isDown) return;
       const dy = (p.y - this.drag.y) / this.zoom;
       if (Math.abs(dy) > 8) this.moved = true;
       if (this.moved && this.lock === 0) this.setScroll(this.drag.s - dy);
     });
-    this.input.on('pointerup', () => {
+    const finish = (p: Phaser.Input.Pointer) => {
+      const gesture = this.dismissGesture;
+      if (gesture && gesture.id !== p.id) return;
+      if (gesture) {
+        this.dismissGesture = null;
+        const x = p.x / this.zoom;
+        const y = p.y / this.zoom;
+        const dismiss = gesture.handle
+          ? y - gesture.y >= DISMISS_DRAG
+          : Math.hypot(x - gesture.x, y - gesture.y) < 10 && !this.frame?.contains(x, y - this.fixed.y);
+        if (dismiss) {
+          this.model.onClose?.();
+          return;
+        }
+        if (gesture.handle) this.positionSheet(0);
+      }
       this.drag = null;
       if (this.pending) {
         this.pending = false;
         this.time.delayedCall(40, () => this.setModel(this.model));
       }
-    });
+    };
+    this.input.on('pointerup', finish);
+    this.input.on('pointerupoutside', finish);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
       if (this.lock === 0) this.setScroll(this.scroll + dy);
     });
@@ -137,7 +180,7 @@ export class PanelScene extends Phaser.Scene {
 
   private inBody(p: Phaser.Input.Pointer): boolean {
     const x = p.x / this.zoom;
-    const y = p.y / this.zoom;
+    const y = p.y / this.zoom - this.fixed.y;
     return (
       x >= this.view.x && x <= this.view.x + this.view.w && y >= this.view.y && y <= this.view.y + this.view.h
     );
@@ -166,7 +209,7 @@ export class PanelScene extends Phaser.Scene {
         return {
           id: i.id,
           left: this.view.x + i.x,
-          top,
+          top: top + this.fixed.y,
           width: i.w,
           height: i.h,
           visible: top >= this.view.y - 2 && top + i.h <= this.view.y + this.view.h + 2,
@@ -184,6 +227,7 @@ export class PanelScene extends Phaser.Scene {
     this.lastSize = `${this.scale.width}x${this.scale.height}`;
     this.content.removeAll(true);
     this.fixed.removeAll(true);
+    this.scrim = null;
     this.inputs = [];
     this.lock = 0;
     const { w, h } = viewSize(this);
@@ -206,20 +250,28 @@ export class PanelScene extends Phaser.Scene {
     } else {
       this.buildSheet(w, h);
     }
+    this.positionSheet(this.fixed.y);
+    this.setScroll(this.scroll);
+    this.pushInputs();
+  }
+
+  private positionSheet(offset: number): void {
+    this.fixed.y = offset;
+    this.scrim?.setY(-offset);
     this.body.setViewport(
       this.view.x * this.zoom,
-      this.view.y * this.zoom,
+      (this.view.y + offset) * this.zoom,
       this.view.w * this.zoom,
       this.view.h * this.zoom,
     );
-    this.setScroll(this.scroll);
-    this.pushInputs();
+    if (this.inputs.length) this.pushInputs();
   }
 
   private buildSheet(w: number, h: number): void {
     const sw = Math.min(w, MAX_W);
     const sx = (w - sw) / 2;
-    const headH = 60;
+    const dismissable = !!this.model.onClose;
+    const headH = dismissable ? 64 : 60;
     const inner = sw - 2 * PANEL_PAD;
     // Measure first on a throwaway container.
     const probe = this.add.container(0, 0);
@@ -228,29 +280,24 @@ export class PanelScene extends Phaser.Scene {
     this.inputs = [];
     const needed = headH + bodyH + PANEL_PAD + 12;
     this.host.onMeasure(Math.ceil(needed));
-    const panelH = Math.min(needed, h - (this.mode === 'modal' ? 40 : 0));
+    const panelH = Math.min(needed, h - (dismissable || this.mode === 'modal' ? 40 : 0));
     const top = h - panelH;
     const vh = panelH - headH - PANEL_PAD;
+    this.frame = new Phaser.Geom.Rectangle(sx, top, sw, panelH);
     this.view = { x: sx + PANEL_PAD, y: top + headH, w: inner, h: vh };
     this.contentH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, []);
 
-    const group: Phaser.GameObjects.GameObject[] = [];
-    if (this.mode === 'modal') {
-      const dim = this.add.rectangle(0, 0, w, h, COLORS.shade, 0.55).setOrigin(0, 0).setInteractive();
-      dim.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-        if (!this.moved && pointer.y / this.zoom < top + this.fixed.y) this.model.onClose?.();
-      });
+    if (dismissable || this.mode === 'modal') {
+      const dim = this.add.rectangle(0, 0, w, h, COLORS.shade, SCRIM_ALPHA).setOrigin(0, 0);
+      this.scrim = dim;
       this.fixed.add(dim);
       if (!this.opened && !window.matchMedia(MOTION_QUERY).matches) {
         dim.setAlpha(0);
-        this.tweens.add({ targets: dim, alpha: 0.55, duration: 220 });
+        this.tweens.add({ targets: dim, alpha: SCRIM_ALPHA, duration: 220 });
       }
     }
     const frame = kitPanel(this, sx, top, sw, panelH, 'paper');
-    // Swallow taps on the frame so they do not reach the dim behind.
-    frame.setSize(sw, panelH);
     this.fixed.add(frame);
-    group.push(frame);
     const title = kitText(this, sx + sw - PANEL_PAD - 4, top + headH / 2 + 4, this.model.title ?? '', {
       size: 24,
       font: 'display',
@@ -258,8 +305,13 @@ export class PanelScene extends Phaser.Scene {
       width: sw - 2 * PANEL_PAD - 70,
     });
     this.fixed.add(title);
-    group.push(title);
-    if (this.model.onClose) {
+    if (dismissable) {
+      this.fixed.add(
+        this.add
+          .graphics()
+          .fillStyle(0x8a6a3b, 0.8)
+          .fillRoundedRect(w / 2 - 21, top + 8, 42, 4, 2),
+      );
       const close = kitIconButton(
         this,
         sx + PANEL_PAD + 22,
@@ -270,34 +322,19 @@ export class PanelScene extends Phaser.Scene {
       );
       close.setScale(0.8);
       this.fixed.add(close);
-      group.push(close);
     }
     if (!this.opened) {
       this.opened = true;
       play('page');
       if (window.matchMedia(MOTION_QUERY).matches) return;
       // Slide the whole sheet up from below. The body camera follows through its viewport offset.
-      const slide = h - top;
-      this.fixed.y = slide;
-      this.body.setViewport(
-        this.view.x * this.zoom,
-        (this.view.y + slide) * this.zoom,
-        this.view.w * this.zoom,
-        vh * this.zoom,
-      );
+      this.positionSheet(h - top);
       this.tweens.add({
         targets: this.fixed,
         y: 0,
         duration: 280,
         ease: 'Back.easeOut',
-        onUpdate: () => {
-          this.body.setViewport(
-            this.view.x * this.zoom,
-            (this.view.y + this.fixed.y) * this.zoom,
-            this.view.w * this.zoom,
-            vh * this.zoom,
-          );
-        },
+        onUpdate: () => this.positionSheet(this.fixed.y),
       });
     }
   }
@@ -538,13 +575,14 @@ export class PanelScene extends Phaser.Scene {
     parent: Phaser.GameObjects.Container,
     path: Path,
   ): number {
-    const rowH = 46;
+    const rowH = 48;
     let cx = x + w;
     let cy = y;
     const tap = (j: number) => this.tapOf([...path, 'items', j]);
     b.items.forEach((it, j) => {
       const label = kitText(this, 0, 0, it.label, { size: 16, bold: true, align: 'center' });
-      const cw = Math.min(w, Math.max(64, label.width + 28));
+      const iconSpace = it.icon ? 26 : 0;
+      const cw = Math.min(w, Math.max(64, label.width + 28 + iconSpace));
       if (cx - cw < x - 0.5 && cx !== x + w) {
         cx = x + w;
         cy += rowH + 8;
@@ -553,8 +591,18 @@ export class PanelScene extends Phaser.Scene {
       const g = this.add.graphics();
       g.fillStyle(it.on ? 0x3d6fa5 : 0xe8dcc0, 1).fillRoundedRect(0, 0, cw, rowH, 10);
       g.lineStyle(3, it.on ? 0x1f3d63 : 0x8a6a3b, 1).strokeRoundedRect(0, 0, cw, rowH, 10);
-      label.setPosition(cw / 2, rowH / 2).setColor(it.on ? COLORS.cream : COLORS.ink);
+      label.setPosition((cw - iconSpace) / 2, rowH / 2).setColor(it.on ? COLORS.cream : COLORS.ink);
       const c = this.add.container(left, cy, [g, label]);
+      if (it.icon) {
+        const icon = this.add.image(
+          cw - 23,
+          rowH / 2,
+          it.icon,
+          it.icon === RESOURCE_ICONS.horses ? 0 : undefined,
+        );
+        icon.setScale(icon.width === 128 ? 0.36 : 23 / Math.max(icon.width, icon.height));
+        c.add(icon);
+      }
       c.setSize(cw, rowH);
       if (!it.disabled && it.onTap) {
         c.setInteractive(

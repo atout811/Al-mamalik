@@ -53,6 +53,7 @@ import {
   type ZoomTier,
 } from './mapTheme.ts';
 import { SitesLayer } from './sitesLayer.ts';
+import { hitsSprite, mapTap, type ArmyHit } from './mapTap.ts';
 import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
 import { isRareRegion, type ResourceId } from '@mamalik/shared';
 import { RegionPins } from './RegionPins.ts';
@@ -93,7 +94,10 @@ export interface MapOps {
   onDrag: (drag: { from: string; to: string | null; preview: RoutePreview | null } | null) => void;
   onDrop: (from: string, to: string) => void;
   /** A world resource site was tapped (M5 step 5). */
-  onSite?: (regionId: string, siteKey: string) => void;
+  onSite: (regionId: string, siteKey: string) => void;
+  onArmy: (army: ArmyHit) => void;
+  onCollect: (regionId: string) => void;
+  onReport: (regionId: string) => void;
 }
 
 /** Multiply two 0xRRGGBB tints. */
@@ -116,8 +120,6 @@ function trimmed(a: Point, b: Point, gap: number): [Point, Point] {
 interface Label {
   id: string;
   text: Phaser.GameObjects.Text;
-  /** Owner's name under the region name (close zoom, or when selected). */
-  owner: Phaser.GameObjects.Text | null;
   x: number;
   y: number;
   kind: LabelKind;
@@ -155,6 +157,7 @@ class MapScene extends AtlasScene {
   private kingdomLayer: Phaser.GameObjects.Graphics | null = null;
   private kingdomLabels: { text: Phaser.GameObjects.Text }[] = [];
   private garrisonText: Phaser.GameObjects.Text[] = [];
+  private guards: { sprite: Phaser.GameObjects.Sprite; regionId: string }[] = [];
   private litRoads!: Phaser.GameObjects.Graphics;
   private tier: ZoomTier = 'region';
   private columns: Column[] = [];
@@ -177,7 +180,7 @@ class MapScene extends AtlasScene {
   private shownMoment: string | null = null;
   private readonly launchTimes = new Map<string, number>();
   private pins: { regionId: string; count: number }[] = [];
-  private pinObjects: Phaser.GameObjects.Container[] = [];
+  private pinObjects: { regionId: string; object: Phaser.GameObjects.Container }[] = [];
   private regionPins: RegionPins | null = null;
   private statusPins = new Map<string, PinKind[]>();
   private reportPins: ReportPin[] = [];
@@ -294,9 +297,9 @@ class MapScene extends AtlasScene {
   }
 
   private drawPins() {
-    for (const c of this.pinObjects) {
-      this.tweens.killTweensOf(c);
-      c.destroy();
+    for (const { object } of this.pinObjects) {
+      this.tweens.killTweensOf(object);
+      object.destroy();
     }
     this.pinObjects = [];
     for (const pin of this.pins) {
@@ -308,9 +311,11 @@ class MapScene extends AtlasScene {
       g.fillStyle(p.gold, 1).fillCircle(0, 0, 17);
       g.lineStyle(3, p.umber, 1).strokeCircle(0, 0, 17);
       g.fillStyle(p.sun, 1).fillCircle(-5, -6, 4);
-      const mark = mapLabel(this, 0, 1, pin.count > 1 ? String(pin.count) : '✓').setPadding(1, 0);
+      const mark = mapLabel(this, 0, 1, pin.count > 1 ? String(pin.count) : '✓')
+        .setPadding(1, 0)
+        .setBackgroundColor('transparent');
       const pinObject = this.add.container(x, y - 34, [g, mark]).setDepth(TOP + 12);
-      this.pinObjects.push(pinObject);
+      this.pinObjects.push({ regionId: pin.regionId, object: pinObject });
       if (!this.reduced)
         this.tweens.add({
           targets: pinObject,
@@ -446,13 +451,39 @@ class MapScene extends AtlasScene {
   }
 
   protected tap(x: number, y: number) {
-    const site = this.sites?.hit(x, y);
-    if (site && this.ops().onSite) {
-      this.ops().onSite?.(site.regionId, site.key);
-      return;
-    }
+    const ops = this.ops();
     const index = this.geo.regionAt(x, y);
-    this.onSelect(index === null ? null : (this.atlas.regions[index]?.id ?? null));
+    const regionId = index === null ? null : (this.atlas.regions[index]?.id ?? null);
+    const target = mapTap(
+      tierFor(this.zoom),
+      this.armyAt(x, y),
+      regionId,
+      () => this.sites?.hit(x, y) ?? null,
+    );
+    if (target.kind === 'army') return ops.onArmy(target.army);
+    const ready = this.pinObjects.find(
+      ({ object }) => Math.hypot(x - object.x, y - object.y) <= 17 * object.scaleX,
+    );
+    if (ready) return ops.onCollect(ready.regionId);
+    const report = this.regionPins?.reportAt(x, y);
+    if (report) return ops.onReport(report);
+    if (target.kind === 'site') return ops.onSite(target.site.regionId, target.site.key);
+    this.onSelect(target.regionId);
+  }
+
+  private armyAt(x: number, y: number): ArmyHit | null {
+    if (
+      this.columns.some(
+        ({ march, walkers }) =>
+          march.ownerKingdomId === this.atlas.myKingdomId &&
+          walkers.some((sprite) => hitsSprite(sprite, x, y)),
+      )
+    )
+      return { marching: true };
+    const guard = this.guards.find(
+      ({ sprite, regionId }) => this.ops().canPick(regionId) && hitsSprite(sprite, x, y),
+    );
+    return guard ? { regionId: guard.regionId } : null;
   }
 
   /** A pack sprite placed on the map and registered for clean-up on the next redraw. */
@@ -743,17 +774,9 @@ class MapScene extends AtlasScene {
           ? 'mine'
           : 'enemy';
       const label = mapLabel(this, x, labelY, d.name).setDepth(TOP + 5);
-      const ownerText =
-        d.ownerName && !d.isCapital
-          ? mapLabel(this, x, labelY + 15, d.ownerName)
-              .setDepth(TOP + 5)
-              .setVisible(false)
-          : null;
-      if (ownerText) list.push(ownerText);
       this.labels.push({
         id: r.id,
         text: label,
-        owner: ownerText,
         x,
         y: labelY,
         kind,
@@ -832,7 +855,7 @@ class MapScene extends AtlasScene {
     for (const { text } of this.kingdomLabels) text.setVisible(false);
     for (const { text, size } of this.liveText) text.setScale(labelScale(size, this.zoom)).setVisible(false);
     this.sites?.setZoom(this.zoom, tier);
-    const occupied: PinRect[] = this.pinObjects.map((pin) => {
+    const occupied: PinRect[] = this.pinObjects.map(({ object: pin }) => {
       pin.setScale(labelScale(14, this.zoom));
       const radius = 20 * pin.scaleX;
       return { left: pin.x - radius, right: pin.x + radius, top: pin.y - radius, bottom: pin.y + radius };
@@ -846,6 +869,7 @@ class MapScene extends AtlasScene {
     };
     const labels = [...this.labels].sort(
       (a, b) =>
+        Number(b.priority >= 3) - Number(a.priority >= 3) ||
         Number(b.id === this.selected) - Number(a.id === this.selected) ||
         Number(b.kind === 'mine') - Number(a.kind === 'mine') ||
         b.priority - a.priority,
@@ -859,15 +883,18 @@ class MapScene extends AtlasScene {
             ? LABEL.sizes.important
             : LABEL.sizes.normal;
       label.text.setScale(labelScale(size, this.zoom)).setVisible(false);
-      label.owner?.setVisible(false);
-      if (!labelShown({ kind: label.kind, selected, tier, near: label.near })) continue;
-      for (const offset of selected || label.kind === 'mine' ? [0, 24, 48] : [0]) {
+      const visibility = { kind: label.kind, selected, tier, near: label.near };
+      if (!labelShown(visibility)) continue;
+      const region = this.regionIndex(label.id);
+      for (const offset of [0, -24, -48, 24, 48]) {
         label.text.setY(label.y + offset / this.zoom);
+        if (!labelShown({ ...visibility, ownsAnchor: this.geo.regionAt(label.x, label.text.y) === region }))
+          continue;
         if (place(label.text)) break;
       }
       Object.assign(label, labelRect(label.text));
     }
-    // Fit pins around the names, then place secondary labels in the remaining space.
+    // Fit pins around the names, then place the other map annotations.
     if (this.regionPins) {
       this.regionPins.plateOf = (id) => {
         const l = this.labels.find((x) => x.id === id);
@@ -876,12 +903,6 @@ class MapScene extends AtlasScene {
           : undefined;
       };
       occupied.push(...this.regionPins.setZoom(this.zoom, occupied));
-    }
-    for (const label of labels) {
-      if (!label.owner || !label.text.visible || (tier !== 'detail' && label.id !== this.selected)) continue;
-      label.owner.setScale(labelScale(LABEL.sizes.owner, this.zoom));
-      label.owner.setY(label.bottom + label.owner.displayHeight / 2 + 3 / this.zoom);
-      place(label.owner);
     }
     if (tier === 'kingdom') {
       for (const { text } of this.kingdomLabels) {
@@ -922,6 +943,7 @@ class MapScene extends AtlasScene {
     const lines = this.add.graphics().setDepth(2.6);
     list.push(lines);
     this.garrisonText = [];
+    this.guards = [];
     for (const { a, b } of this.atlas.edges) {
       const ia = this.regionIndex(a);
       const ib = this.regionIndex(b);
@@ -948,11 +970,18 @@ class MapScene extends AtlasScene {
         const guards = Math.min(3, Math.ceil(troops / 30));
         const faction = this.factions.get(mine) ?? 'blue';
         for (let k = 0; k < guards; k++) {
-          this.put(list, unitTexture(faction, 'warrior', 'idle'), x - 16 + k * 16, y + 40 + (k % 2) * 5, {
-            scale: 0.5,
-            oy: 0.7,
-            play: unitAnim(faction, 'warrior', 'idle'),
-          });
+          const sprite = this.put(
+            list,
+            unitTexture(faction, 'warrior', 'idle'),
+            x - 16 + k * 16,
+            y + 40 + (k % 2) * 5,
+            {
+              scale: 0.5,
+              oy: 0.7,
+              play: unitAnim(faction, 'warrior', 'idle'),
+            },
+          );
+          this.guards.push({ sprite, regionId: region.id });
         }
         this.garrisonText.push(
           text(x, y + 56, `⚔ ${troops}`, 14, TOP + 6).setVisible(this.tier !== 'kingdom'),

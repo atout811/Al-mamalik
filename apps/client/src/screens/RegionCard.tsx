@@ -6,6 +6,7 @@ import {
   LEADER_BOUNTY,
   rangeText,
   productionPerHour,
+  SITE_DEFS,
   TERRAINS,
   type BuildingId,
 } from '@mamalik/shared';
@@ -21,14 +22,12 @@ import {
 import type { AtlasRegion } from '../map/mapStyle.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { buildBlocks } from './BuildMenu.tsx';
 import { defenceText } from './Guidance.tsx';
 import { previewStrip, useQuickAttack } from './quickAttack.ts';
 import { goalBlocks } from './goalPicker.ts';
-
-/** One line of the sheet's "more…" list. Other layers (resource sites…) add theirs through `extraMore`. */
-export type MoreEntry = { id: string; label: string; sub?: string; onTap: () => void };
 
 /** The sheet that rises when a region is tapped. Mine: build and send troops. Neutral and enemy: what to expect. */
 export function RegionCard({
@@ -44,7 +43,7 @@ export function RegionCard({
   onOpenField,
   onClose,
   guidedType,
-  extraMore,
+  onOpenSite,
 }: {
   region: AtlasRegion;
   info: MapRegion | undefined;
@@ -58,7 +57,7 @@ export function RegionCard({
   onOpenField: () => void;
   onClose: () => void;
   guidedType?: BuildingId | undefined;
-  extraMore?: readonly MoreEntry[] | undefined;
+  onOpenSite: (key: string) => void;
 }) {
   const [building, setBuilding] = useState(!!guidedType);
   const [showMore, setShowMore] = useState(false);
@@ -134,7 +133,7 @@ export function RegionCard({
 
   /** The one line shown before "more…". */
   let summary = '';
-  const entries: MoreEntry[] = [];
+  const entries: { label: string; onTap: () => void }[] = [];
   const main: Block[] = [];
   if (mine) {
     summary = `${headline} · الحامية ${troops} · ${fort > 0 ? `حصن ${fort}` : 'من غير حصن'}`;
@@ -174,7 +173,7 @@ export function RegionCard({
           { label: 'ابعت جيش', disabled: troops === 0, onTap: () => onSend(region.id, null) },
         ],
       });
-      if (view) entries.push({ id: 'build', label: 'ابني أو طوّر', onTap: () => setBuilding(true) });
+      if (view) entries.push({ label: 'ابني أو طوّر', onTap: () => setBuilding(true) });
     } else {
       main.push({
         k: 'buttons',
@@ -185,7 +184,7 @@ export function RegionCard({
           { label: 'ابعت جيش', disabled: troops === 0, onTap: () => onSend(region.id, null) },
         ],
       });
-      if (view) entries.push({ id: 'defend', label: 'دفاع الإقليم', onTap: onOpenField });
+      if (view) entries.push({ label: 'دفاع الإقليم', onTap: onOpenField });
     }
   } else {
     const rivalId = d.ownerKingdomId;
@@ -210,7 +209,7 @@ export function RegionCard({
           : { k: 'text', tone: 'muted', text: 'حجم الحامية مجهول لحد ما تكشفه.' },
       );
       if (live.sieged.has(region.id)) details.push({ k: 'text', tone: 'bad', text: 'محاصَر' });
-      entries.push({ id: 'politics', label: 'عهود وتجارة', onTap: () => onOpenPolitics(rivalId) });
+      entries.push({ label: 'عهود وتجارة', onTap: () => onOpenPolitics(rivalId) });
     } else {
       const text =
         d.banditTroops > 0
@@ -240,11 +239,11 @@ export function RegionCard({
     });
   }
 
-  const more = [...entries, ...(extraMore ?? [])];
   const links: { label: string; onTap: () => void }[] = [];
   if (hostile && quick.source)
     links.push({ label: 'غيّر الخطة', onTap: () => onSend(quick.source, region.id) });
-  if (more.length > 0 || details.length > 1) links.push({ label: 'المزيد…', onTap: () => setShowMore(true) });
+  if (entries.length > 0 || details.length > 1)
+    links.push({ label: 'المزيد…', onTap: () => setShowMore(true) });
 
   if (showMore)
     return (
@@ -255,10 +254,9 @@ export function RegionCard({
           onClose,
           blocks: [
             ...details,
-            ...more.map((e): Block => ({
+            ...entries.map((e): Block => ({
               k: 'row',
               title: e.label,
-              ...(e.sub ? { subtitle: e.sub } : {}),
               value: '›',
               h: 56,
               onTap: e.onTap,
@@ -269,10 +267,18 @@ export function RegionCard({
         label={d.name}
       />
     );
-  const first: Block[] = [
-    { k: 'text', text: summary, tone: 'muted', size: 15 },
-    ...main,
-    ...(links.length > 0 ? [{ k: 'chips', items: links } as Block] : []),
-  ];
+  const first: Block[] = [{ k: 'text', text: summary, tone: 'muted', size: 15 }];
+  const sites = region.fog.kind === 'visible' ? (info.sites ?? []) : [];
+  if (sites.length)
+    first.push({
+      k: 'chips',
+      items: sites.map(({ key, kind, workers }) => ({
+        icon: RESOURCE_ICONS[SITE_DEFS[kind].resource],
+        label: mine ? `${SITE_DEFS[kind].nameAr} · ${workers}` : SITE_DEFS[kind].nameAr,
+        onTap: () => onOpenSite(key),
+      })),
+    });
+  first.push(...main);
+  if (links.length) first.push({ k: 'chips', items: links });
   return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks: first }} label={d.name} />;
 }

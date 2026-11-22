@@ -1,7 +1,7 @@
 /**
  * The status layer of the world map (design review D2, C6): small badges on each region (enemy coming, troops idle,
  * treaty waiting) and a banner after a fight. It owns only its own objects, so other layers (the crates, the sites
- * layer) can sit beside it. The map scene feeds it centres and the camera zoom; taps still go through the region.
+ * layer) can sit beside it. The map scene feeds it centres and the camera zoom.
  */
 import type Phaser from 'phaser';
 import { pigment as p } from '../ui/sceneArt.ts';
@@ -51,6 +51,14 @@ export class RegionPins {
     const k = this.scale();
     for (const p of this.placed) p.obj.setScale(p.kind === 'banner' ? labelScale(15, zoom) : k);
     return this.layout(occupied);
+  }
+
+  reportAt(x: number, y: number): string | undefined {
+    return this.placed.find((pin) => {
+      if (pin.kind !== 'banner' || !pin.obj.visible) return false;
+      const box = this.rectOf(pin, this.scale());
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    })?.regionId;
   }
 
   /**
@@ -192,7 +200,7 @@ export class RegionPins {
     return c;
   }
 
-  /** "Victory / defeat" plate above the region. A tap on the region opens the replay (the screen handles it). */
+  /** "Victory / defeat" plate above the region. */
   private banner(r: ReportPin, x: number, y: number) {
     const text = r.live ? 'مباشر · اتفرج' : `${r.won ? 'نصر' : 'هزيمة'}${r.replay ? ' · الإعادة' : ''}`;
     const t = mapLabel(this.scene, 0, 0, text);

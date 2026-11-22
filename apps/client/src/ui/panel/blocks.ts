@@ -29,7 +29,10 @@ export type Block =
     }
   | ({ k: 'button' } & ButtonSpec)
   | { k: 'buttons'; items: ButtonSpec[] }
-  | { k: 'chips'; items: { label: string; on?: boolean; disabled?: boolean; onTap?: () => void }[] }
+  | {
+      k: 'chips';
+      items: { label: string; icon?: string; on?: boolean; disabled?: boolean; onTap?: () => void }[];
+    }
   | { k: 'bar'; fill: number; label?: string }
   | {
       k: 'stepper';

@@ -64,6 +64,17 @@ describe('label hierarchy', () => {
     expect(labelShown({ ...o, kind: 'mine', tier: 'kingdom' })).toBe(false);
     expect(labelShown({ ...o, kind: 'neutral', tier: 'kingdom', selected: true })).toBe(true);
   });
+  it('keeps only the capital plate at the capital and rejects a neighbouring plate moved onto it', () => {
+    const plates = [
+      { id: 'capital', ownsAnchor: true, selected: false },
+      { id: 'neighbour', ownsAnchor: false, selected: true },
+    ];
+    expect(
+      plates
+        .filter((plate) => labelShown({ ...plate, kind: 'mine', tier: 'detail', near: true }))
+        .map(({ id }) => id),
+    ).toEqual(['capital']);
+  });
   it('near = shares a road with my land', () => {
     const near = nearMine(
       [region('a', 'me'), region('b', 'x'), region('c', null)],

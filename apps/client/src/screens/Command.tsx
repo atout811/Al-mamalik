@@ -17,14 +17,26 @@ import { ICON, iconKey } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { KingdomState } from '../useKingdom.ts';
-import { useArmyBlocks } from './Army.tsx';
+import { useArmyBlocks, type ArmySheet } from './Army.tsx';
 
 const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 'مبنى';
 
 /** The command centre: your name and rates, the builders' queue, then armies and training. */
-export function Command({ state, kingdomId }: { state: KingdomState; kingdomId: string }) {
+export function Command({
+  state,
+  kingdomId,
+  sheet,
+  setSheet,
+  closeSheet,
+}: {
+  state: KingdomState;
+  kingdomId: string;
+  sheet: ArmySheet | null;
+  setSheet: (sheet: ArmySheet) => void;
+  closeSheet: () => void;
+}) {
   const { kingdom, error, busy, now, run } = state;
-  const army = useArmyBlocks(state, kingdomId);
+  const army = useArmyBlocks(state, kingdomId, sheet, setSheet, closeSheet);
   const [tab, setTab] = useState<'armies' | 'builders' | 'reports'>('armies');
   if (error && !kingdom)
     return (

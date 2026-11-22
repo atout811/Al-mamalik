@@ -62,8 +62,7 @@ export const DECOR = {
 
 /**
  * Zoom tiers by absolute camera zoom: below `region` the map shows kingdoms as big coloured areas;
- * from `region` to `detail` it shows regions, castles and armies; from `detail` it also shows decorations,
- * garrison counts and owner names.
+ * from `region` to `detail` it shows regions, castles and armies; at `detail` it also shows more decorations.
  */
 export const TIER = { region: 0.55, detail: 1.15 } as const;
 export type ZoomTier = 'kingdom' | 'region' | 'detail';
@@ -71,4 +70,4 @@ export const tierFor = (zoom: number): ZoomTier =>
   zoom < TIER.region ? 'kingdom' : zoom < TIER.detail ? 'region' : 'detail';
 
 export const KINGDOM_FILL = { alpha: 0.3, labelSize: 17 } as const;
-export const LABEL = { sizes: { normal: 13, important: 14, mine: 15, owner: 13 }, ownerPrefix: '' } as const;
+export const LABEL = { sizes: { normal: 13, important: 14, mine: 15 } } as const;
