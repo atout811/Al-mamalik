@@ -91,6 +91,8 @@ export type CustomCtx = {
 };
 
 export type PanelModel = {
+  /** Load the Tiny Swords tower and wall tiles used by an outpost card. */
+  regionDefenceArt?: boolean;
   /** Sheet and modal: heading beside the close button. */
   title?: string;
   blocks: Block[];

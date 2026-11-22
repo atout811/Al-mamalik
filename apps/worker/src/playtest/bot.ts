@@ -45,7 +45,8 @@ import {
   economyRisks,
   rangeText,
   warOdds,
-  REGION_FIELD,
+  RegionFieldCommand,
+  REGION_DEFENCE,
   STARVATION_LOSS_PER_HOUR,
   UPKEEP_WARNING_HOURS,
   type BattleEstimate,
@@ -56,7 +57,6 @@ import {
   BUILDINGS,
   DEFENCE_RULE_IDS,
   FORT_KINDS,
-  regionField,
   suppliedRegions,
   UNIT_IDS,
   UNITS,
@@ -134,7 +134,7 @@ const commands = {
     'Assign capital wall and gate troops; the rest stay in reserve. posts-json lists wall or tower cells the wall troops stand on; reserve-cell-json is where the reserve waits',
   'fortify <kind> <col> <row> | <edit-json>': 'Add a fort piece or submit a batch of place/remove edits',
   'cancel-fort': 'Cancel the active fortification order',
-  'field <region> <orders-json>': 'Assign a stance and post placements at an outpost',
+  'field <region> <stance>': 'Set hold, delay, or ambush at an outpost. Also accepts orders JSON',
   'assault <siege>': 'Assault a region you are besieging',
   'rebellion <capital-army> [unit:n,...] [--preview|--yes]':
     'Choose troops at your capital to fight the occupying garrison. Preview first; --yes declares the rebellion.',
@@ -376,18 +376,9 @@ function help() {
   console.log(`Fort pieces: ${FORT_KINDS.join(', ')}\nGarrison rules: ${DEFENCE_RULE_IDS.join(', ')}`);
   console.log('Use full IDs or unique ID prefixes from the output.');
   console.log(
-    'Field hold guards the outpost. Delay retreats at fallbackLossPct (' +
-      REGION_FIELD.fallbackLossPct.min +
-      '–' +
-      REGION_FIELD.fallbackLossPct.max +
-      '). Ambush requires forest.',
+    `Field hold fights to the last. Delay withdraws at ${REGION_DEFENCE.fallbackLossPct}% losses. Ambush requires forest or mountain.`,
   );
-  console.log(
-    'Assign troops to the terrain posts shown in map, such as north or south. Unassigned troops stay in camp.',
-  );
-  console.log(
-    'Example: field <region> {"stance":"delay","fallbackLossPct":40,"placements":{"north":{"archer":5}}}',
-  );
+  console.log('Troops take terrain posts automatically. Example: field <region> delay');
   costs();
 }
 
@@ -527,11 +518,7 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
             ? `${rangeText(sighting.troops)} (rough)${intelLine('adjacent', sighting.seenAt, gameNow)}`
             : `unknown${sighting?.kind === 'unknown' && sighting.troops ? ` ${rangeText(sighting.troops)}` : ''}${intelLine('unknown', sighting?.kind === 'unknown' ? sighting.seenAt : undefined, gameNow)}`
         : rangeText(r.banditRange);
-    const field = r.isCapital
-      ? 'capital'
-      : `${own?.fieldOrders?.stance ?? (mine ? 'hold' : 'field')} ${regionField(r.terrain)
-          .map((p) => p.id)
-          .join('/')}`;
+    const field = r.isCapital ? 'capital' : (own?.fieldOrders?.stance ?? (mine ? 'hold' : 'field'));
     const citadel =
       r.terrain === 'great_citadel'
         ? ` | GREAT CITADEL ${map.lateGame.citadel?.open ? `open, ${map.lateGame.citadel.pointsPerHour} pt/h to the holder` : 'sealed until day 8'}`
@@ -1099,8 +1086,10 @@ async function main() {
       return console.log('Fort order cancelled');
     case 'field': {
       const region = await mapRegion(arg(0, 'region'));
-      await act(`/regions/${region}/field`, 'PUT', json(1, 'field orders'));
-      return console.log('Field orders saved');
+      const stance = arg(1, 'stance');
+      const orders = RegionFieldCommand.parse(stance.startsWith('{') ? json(1, 'field orders') : { stance });
+      await act(`/regions/${region}/field`, 'PUT', orders);
+      return console.log(`Field stance: ${orders.stance}`);
     }
     case 'assault':
       await act(

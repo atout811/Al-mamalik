@@ -1026,3 +1026,21 @@ the rate). Existing region buildings convert 1:1 to site levels in a migration. 
 - The «اللي يكفي» search runs in one optional march-preview request. It takes the stationed army in ascending 10% shares, reuses the request’s scouting snapshot and returns the first share with at least 65% sample wins. Shares round the total up, then keep the unit mix as closely as possible. The card keeps the result until the army or scouting changes.
 - PvP win shares require fresh reconnaissance. A border scout reveals the troop range. Capital odds still need more information about the defences than a border scout supplies. The card uses the server march timeline for the Cairo truce and names a certain loss as a retreat.
 - A certain loss or broken pact requires an 800 ms press on the attack button. The bot CLI requires `--yes` for weak odds and certain losses. «ارسم الخطة» opens the full form with the selected goal and troops when attacking a capital.
+
+## 2026-11-22 — G5 region defence
+
+- Own outpost cards put reinforcement, recall, the wall and the stance together. Each troop order uses the existing
+  march command and takes up to 10 soldiers in the source army's unit mix. The steppers choose the nearest stationed
+  army by road travel cost. Recall can use the capital when there is no reachable stationed army elsewhere. The card
+  shows arrival on the Cairo clock and the strength estimate counts stationed troops.
+- Forts are available to build and upgrade through the usual queue, at the existing configured resource costs and build
+  times. Their own cap is level 3, independent of the capital. The level marks are palisade, moat and stone with moat.
+  The map shows completed forts where the region is visible and adds a troop shield for owned garrisons.
+- At battle time, 24 hours since the kingdom's last visit selects «انسحب». The saved stance is retained for when the
+  player returns. A retreat starts at 40% losses and survivors march to the nearest reachable owned region by road cost.
+  Forest and mountain can ambush. Current-owner reconnaissance from the attacker removes the first strike and applies
+  the configured 10% damage penalty. Neutral garrisons keep their pre-existing retreat threshold.
+- Terrain placement is deterministic by unit damage bonus, range, then post order. The stance command reads and updates
+  only `stance` in the existing `field_orders` column. Old placement and percentage data are ignored during fights.
+  The three round-one field snapshots changed for automatic placement on plains, forest and mountain. The north-approach
+  hill golden still produces the same result. See [the G5 demo](g5-demo.md).

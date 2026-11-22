@@ -7,7 +7,6 @@ import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
 import { mapPreview } from '../map/mapPreview.ts';
 import { prepareAtlas, type MapVisualFeed } from '../map/mapStyle.ts';
 import { WorldMap, type MapOps, type WorldMapHandle } from '../map/WorldMap.tsx';
-import { RegionFieldView } from '../map/RegionFieldView.tsx';
 import { playtestToken } from '../playtest.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { atlasChrome, hex, pigment } from '../ui/sceneArt.ts';
@@ -35,7 +34,6 @@ import { SiteSheet } from './SiteSheet.tsx';
 export type MapCommand = { regionId: string; n: number };
 export type MapSheet =
   | { kind: 'region'; id: string; guidedType?: BuildingId }
-  | { kind: 'field'; id: string }
   | { kind: 'site'; regionId: string; key: string }
   | { kind: 'march'; from: string | null; to: string | null; raid?: string; draft?: AttackDraft }
   | { kind: 'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' }
@@ -81,7 +79,6 @@ export function WorldMapScreen({
   const [error, setError] = useState<string | null>(null);
   const selectedId = sheet?.kind === 'region' ? sheet.id : sheet?.kind === 'march' ? sheet.to : null;
   const guidedType = sheet?.kind === 'region' ? sheet.guidedType : undefined;
-  const fieldId = sheet?.kind === 'field' ? sheet.id : null;
   const [drag, setDrag] = useState<{ from: string; to: string | null; preview: RoutePreview | null } | null>(
     null,
   );
@@ -276,7 +273,6 @@ export function WorldMapScreen({
     if (detail?.ownerKingdomId) players.set(detail.ownerKingdomId, detail.ownerName ?? '');
   }
   const selected = atlas.regions.find((r) => r.id === selectedId);
-  const fieldRegion = map.regions.find((r) => r.id === fieldId);
   const onTapRegion = (id: string | null) => {
     if (id) {
       setSheet({ kind: 'region', id });
@@ -570,7 +566,6 @@ export function WorldMapScreen({
           onSend={(from, to, draft) => setSheet({ kind: 'march', from, to, ...(draft ? { draft } : {}) })}
           onOpenCapital={onOpenCapital}
           onOpenPolitics={onOpenPolitics}
-          onOpenField={() => setSheet({ kind: 'field', id: selected.id })}
           onOpenSite={(key) => setSheet({ kind: 'site', regionId: selected.id, key })}
           onSettled={() => {
             closeSheet();
@@ -578,9 +573,6 @@ export function WorldMapScreen({
           }}
           onClose={closeSheet}
         />
-      )}
-      {fieldRegion && (
-        <RegionFieldView key={fieldRegion.id} region={fieldRegion} state={state} onClose={closeSheet} />
       )}
     </div>
   );

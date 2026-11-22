@@ -519,7 +519,7 @@ export async function getOwnKingdom(
       name: r.name,
       terrain: r.terrain,
       hasIron: r.has_iron,
-      fieldOrders: r.field_orders,
+      fieldOrders: r.field_orders ? { stance: r.field_orders.stance } : null,
       exposed: regionExposure(
         row.id,
         unitTotal(armies.find((a) => a.status === 'stationed' && a.regionId === r.id)?.units ?? {}),

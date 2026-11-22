@@ -226,6 +226,7 @@ export class ReplayScene extends AtlasScene {
   override zoomBy(factor: number) {
     if (this.fitted) this.lastTouch = performance.now();
     if (factor) super.zoomBy(factor);
+    else if (this.log.field) this.frameRegion();
     else this.focus(...this.field.focus, this.minZoom);
   }
 
@@ -428,7 +429,7 @@ export class ReplayScene extends AtlasScene {
       y: 0,
     }));
     const label = kitText(this, 0, 0, '', {
-      size: 17,
+      size: this.log.field ? 14 : 17,
       bold: true,
       align: 'center',
       color: '#fff2d4',
@@ -704,9 +705,36 @@ export class ReplayScene extends AtlasScene {
     if (point) this.sparks(point[0], point[1] - 14, FX_DEPTH, heavy ? 0xff9b58 : 0xf6ca73, !!breach);
   }
 
-  /** The camera drifts to wherever the action is, and punches in on the big moments. */
+  /** Frame only occupied ground, with a cell of breathing room for sprites and labels. */
+  private frameRegion() {
+    const points = [...this.log.structures, ...(this.log.field?.moat ?? [])].map((p) =>
+      this.field.centre(p.col, p.row),
+    );
+    for (const actor of this.actors.values()) if (actor.visible) points.push(actor.to);
+    if (!points.length) points.push(this.field.focus);
+    const xs = points.map(([x]) => x);
+    const ys = points.map(([, y]) => y);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs);
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys);
+    const insets = this.hud.fieldInsets();
+    const height = Math.max(1, this.view.height - insets.top - insets.bottom);
+    const pad = 1.75 * CELL;
+    const zoom = Math.max(
+      this.minZoom,
+      Math.min(this.view.width / (right - left + pad), height / (bottom - top + pad), 1.25),
+    );
+    this.focus((left + right) / 2, (top + bottom) / 2 + (insets.bottom - insets.top) / (2 * zoom), zoom);
+  }
+
+  /** The capital camera drifts to the action; region replays keep the fort and both armies in view. */
   private follow() {
     if (!this.fitted || performance.now() - this.lastTouch < SHOW.handsOffMs) return;
+    if (this.log.field) {
+      this.frameRegion();
+      return;
+    }
     if (this.state.ended) {
       this.focus(...this.field.focus, this.minZoom * 1.3);
       return;
@@ -897,6 +925,7 @@ export class ReplayScene extends AtlasScene {
       }
       label.setVisible(actor.visible && shown && label.text !== '');
       label.setPosition(x, y - 30).setDepth(townDepth(y) + 900);
+      if (this.log.field) label.setScale(1 / this.zoom);
     }
     for (const effect of this.effects) {
       if (effect.kind === 'arrow') {

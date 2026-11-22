@@ -190,7 +190,7 @@ function demoWorld() {
   const fieldIndex = showSample() ? starter?.extras[0] : undefined;
   const farmIndex = showSample() ? undefined : starter?.extras[1];
   const rivalFort = gen.startSlots[2]?.extras[0];
-  const demoOrders = { stance: 'ambush', placements: { north: { archer: 5 } } } as const;
+  const demoOrders = { stance: 'ambush' } as const;
   const regionId = (i: number) => `r${i}`;
   const map: MapView = {
     seasonId: SEASON_ID,
@@ -1522,8 +1522,7 @@ export const demoApi = {
     if (!region) return Promise.reject(new ApiRequestError(404, 'not_found'));
     if (regionId === kingdom.capitalRegionId)
       return Promise.reject(new ApiRequestError(409, 'wrong_location'));
-    const army = kingdom.armies.find((a) => a.regionId === regionId && a.status === 'stationed');
-    const error = validateRegionFieldOrders(region.terrain, army?.units ?? {}, orders);
+    const error = validateRegionFieldOrders(region.terrain, orders);
     if (error) return Promise.reject(new ApiRequestError(409, error));
     region.fieldOrders = orders;
     return reply();

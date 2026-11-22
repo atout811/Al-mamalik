@@ -36,12 +36,12 @@ describe('config tables', () => {
     }
   });
 
-  it('only the castle is not capped by the castle', () => {
+  it('the castle and independent outpost forts have their own level caps', () => {
     expect(
       Object.values(BUILDINGS)
         .filter((b) => !b.cappedByCastle)
         .map((b) => b.id),
-    ).toEqual(['castle']);
+    ).toEqual(['castle', 'fort']);
   });
 
   it('production buildings sit in regions and produce positive amounts', () => {

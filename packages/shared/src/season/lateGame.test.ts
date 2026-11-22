@@ -223,7 +223,7 @@ describe('blacksmith', () => {
   it('makes an army win a fight it would lose, and changes nothing when absent', () => {
     const def = fieldBattleDefence('plains', 0, { spearman: 26, archer: 12 });
     const rules = { terrain: 'plains' as const, field: def.field };
-    const army = { spearman: 50 };
+    const army = { spearman: 42 };
     const plain = simulateBattleV2(army, {}, def.layout, def.garrison, rules, 's');
     const same = simulateBattleV2(
       army,

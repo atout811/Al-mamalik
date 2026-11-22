@@ -9,7 +9,7 @@ import type { UnitCounts } from '../army/march.ts';
 import { BATTLE_DEFENCE_DIVISOR } from '../config/battle.ts';
 import { FORTS, type FortKind } from '../config/fortify.ts';
 import { GARRISON_CAPACITY } from '../config/garrison.ts';
-import { positionEffect, REGION_FIELD } from '../config/regionField.ts';
+import { positionEffect, REGION_DEFENCE } from '../config/regionField.ts';
 import { BATTLE_PLAN, OPEN_FIELD, SIEGE } from '../config/siege.ts';
 import { TERRAINS } from '../config/terrain.ts';
 import { COUNTER_DAMAGE_MULTIPLIER, UNIT_IDS, UNITS, type UnitId } from '../config/units.ts';
@@ -250,7 +250,8 @@ export function simulateBattleV2(
   const rng = createRng(seed);
   const terrain = TERRAINS[defenceRules.terrain];
   const region = defenceRules.field;
-  const ambushStance = region?.stance === 'ambush' && defenceRules.terrain === REGION_FIELD.ambushTerrain;
+  const ambush = region?.stance === 'ambush' && REGION_DEFENCE.ambushTerrains.includes(defenceRules.terrain);
+  const ambushStance = ambush && !region?.ambushRevealed;
   const fieldPositions = new Map(region?.posts.map((post) => [idxOf(post.col, post.row), post.kind]));
   const openField = !!region && layout.length === 0;
   const side: ApproachSide = plan.side ?? 'S';
@@ -609,6 +610,7 @@ export function simulateBattleV2(
     );
     if (onWallCell[idxOf(s.c, s.r)]) st = Math.floor((st * permille(UNITS[s.unit].onWallMultiplier)) / 1000);
     st = Math.floor((st * (effectOf(s)?.damagePermille ?? 1000)) / 1000);
+    if (ambush && region?.ambushRevealed) st = Math.floor((st * REGION_DEFENCE.exposedAmbushPermille) / 1000);
     return Math.floor((st * (defenceRules.defenderStrengthPermille ?? 1000)) / 1000);
   };
   const rangeOf = (s: Squad): number =>
@@ -663,7 +665,7 @@ export function simulateBattleV2(
     patches.push({ e, s: target });
   };
   const ambushSpent = new Set<number>();
-  const ambush = (liveA: readonly Squad[], liveD: readonly Squad[]) => {
+  const firstStrike = (liveA: readonly Squad[], liveD: readonly Squad[]) => {
     const fired = new Set<number>();
     if (!ambushStance) return fired;
     for (const s of liveD) {
@@ -672,7 +674,7 @@ export function simulateBattleV2(
       if (!target) continue;
       fired.add(s.i);
       ambushSpent.add(s.i);
-      const damage = dmgToUnits(s, target);
+      const damage = Math.floor((dmgToUnits(s, target) * REGION_DEFENCE.firstStrikePermille) / 1000);
       target.hp = Math.max(0, target.hp - damage);
       log({
         t: tick,
@@ -838,7 +840,7 @@ export function simulateBattleV2(
       });
 
       const liveD = defenders.filter(livePos);
-      const ambushing = ambush(attackers, liveD);
+      const ambushing = firstStrike(attackers, liveD);
       const liveA = attackers.filter(livePos);
       const visibleD = ambushStance
         ? liveD.filter((s) => ambushSpent.has(s.i) || UNITS[s.unit].attack <= 0)
@@ -1117,7 +1119,7 @@ export function simulateBattleV2(
       const fallbackAt =
         region?.stance === 'delay'
           ? region.fallbackLossPct
-          : openField
+          : openField && !region?.playerStance
             ? OPEN_FIELD.defenderRetreatShare * 100
             : undefined;
       if (fallbackAt !== undefined) {

@@ -41,6 +41,7 @@ import { buildBlocks } from './BuildMenu.tsx';
 import { defenceText } from './Guidance.tsx';
 import { defendersText, useQuickAttack, warPreviewBlocks, type AttackDraft } from './quickAttack.ts';
 import { goalBlocks } from './goalPicker.ts';
+import { regionDefenceBlocks, wallName } from './regionDefence.ts';
 
 /** The sheet that rises when a region is tapped. Mine: build and send troops. Neutral and enemy: what to expect. */
 export function RegionCard({
@@ -53,7 +54,6 @@ export function RegionCard({
   onSend,
   onOpenCapital,
   onOpenPolitics,
-  onOpenField,
   onClose,
   guidedType,
   onOpenSite,
@@ -68,7 +68,6 @@ export function RegionCard({
   onSend: (from: string | null, to: string | null, draft?: AttackDraft) => void;
   onOpenCapital: () => void;
   onOpenPolitics: (rivalId: string) => void;
-  onOpenField: () => void;
   onClose: () => void;
   guidedType?: BuildingId | undefined;
   onOpenSite: (key: string) => void;
@@ -197,14 +196,15 @@ export function RegionCard({
   const fort = here.find((b) => b.type === 'fort')?.level ?? 0;
   const supplied = live.supplied.has(region.id);
   const headline = `${TERRAINS[d.terrain].nameAr}${d.isCapital ? ' · عاصمة' : ''}${info.hasIron ? ' · فيها حديد' : ''}`;
-  const defence = mine
-    ? defenceEstimate({
-        ...land,
-        troops,
-        fortLevel: fort,
-        ...(d.isCapital && kingdom ? { pieces: kingdom.fort.pieces } : {}),
-      })
-    : null;
+  const defence =
+    mine && d.isCapital
+      ? defenceEstimate({
+          ...land,
+          troops,
+          fortLevel: fort,
+          ...(d.isCapital && kingdom ? { pieces: kingdom.fort.pieces } : {}),
+        })
+      : null;
 
   const blocks: Block[] = [];
   if (mine && building && view) {
@@ -243,7 +243,9 @@ export function RegionCard({
   const entries: { label: string; onTap: () => void }[] = [];
   const main: Block[] = [];
   if (mine) {
-    summary = `${headline} · الحامية ${troops} · ${fort > 0 ? `حصن ${fort}` : 'من غير حصن'}`;
+    summary = d.isCapital
+      ? `${headline} · الحامية ${troops}`
+      : `ملكك · ${headline} · الإمداد ${supplied ? 'متصل' : 'مقطوع'}`;
     if (view?.exposed)
       details.push({
         k: 'text',
@@ -282,16 +284,11 @@ export function RegionCard({
       });
       if (view) entries.push({ label: 'ابني أو طوّر', onTap: () => setBuilding(true) });
     } else {
-      main.push({
-        k: 'buttons',
-        items: [
-          view
-            ? { label: 'ابني أو طوّر', color: 'red', onTap: () => setBuilding(true) }
-            : { label: 'دفاع الإقليم', color: 'red', onTap: onOpenField },
-          { label: 'ابعت جيش', disabled: troops === 0, onTap: () => onSend(region.id, null) },
-        ],
-      });
-      if (view) entries.push({ label: 'دفاع الإقليم', onTap: onOpenField });
+      if (view && kingdom) {
+        main.push(...regionDefenceBlocks(state, kingdom, map, view, fort, troops));
+        entries.push({ label: 'ابني أو طوّر', onTap: () => setBuilding(true) });
+      }
+      if (troops > 0) entries.push({ label: 'ابعت جيش', onTap: () => onSend(region.id, null) });
     }
   } else {
     const rivalId = d.ownerKingdomId;
@@ -312,6 +309,8 @@ export function RegionCard({
         .filter(Boolean)
         .join(' · ');
       if (reward) main.push({ k: 'text', text: reward, size: 15, tone: 'good' });
+      if (!d.isCapital && d.fortLevel && region.fog.kind === 'visible')
+        main.push({ k: 'text', size: 15, text: `${wallName(d.fortLevel)} (${d.fortLevel})` });
       if (ownVassal || ownOverlord) {
         main.push({
           k: 'text',
@@ -431,9 +430,15 @@ export function RegionCard({
     );
   const first: Block[] = [{ k: 'text', text: summary, tone: 'muted', size: 15 }];
   const hostilePlayer = hostile && !!owner;
-  if (!hostilePlayer) first.push(...siteChips);
+  if (!hostilePlayer && !(mine && !d.isCapital)) first.push(...siteChips);
   first.push(...main);
-  const footer = [...links, ...(hostilePlayer ? siteItems : [])];
+  const footer = [...links, ...(hostilePlayer || (mine && !d.isCapital) ? siteItems : [])];
   if (footer.length) first.push({ k: 'chips', items: footer });
-  return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks: first }} label={d.name} />;
+  return (
+    <PanelCanvas
+      mode="sheet"
+      model={{ title: d.name, onClose, blocks: first, regionDefenceArt: mine && !d.isCapital }}
+      label={d.name}
+    />
+  );
 }

@@ -35,7 +35,17 @@ export function warOdds(winShare: number | null | undefined) {
 
 /** Round the total once, then distribute the remainder to the largest fractional shares. */
 export function troopShare(units: UnitCounts, share: number): UnitCounts {
-  const target = Math.ceil(unitTotal(units) * share);
+  return apportion(units, share, Math.ceil(unitTotal(units) * share));
+}
+
+/** Take an exact number while keeping the roster mix as close as possible. */
+export function splitUnitCount(units: UnitCounts, count: number): UnitCounts {
+  const total = unitTotal(units);
+  const target = Math.max(0, Math.min(total, count));
+  return target ? apportion(units, target / total, target) : {};
+}
+
+function apportion(units: UnitCounts, share: number, target: number): UnitCounts {
   const parts = Object.entries(units).flatMap(([id, n]) => {
     if (!isUnitId(id) || !n || n <= 0) return [];
     const exact = n * share;

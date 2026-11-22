@@ -72,9 +72,12 @@ export const FIELD_TERRAIN: Readonly<Record<TerrainId, TerrainPosts>> = {
 
 export const FIELD_STANCES = ['hold', 'delay', 'ambush'] as const;
 export type FieldStance = (typeof FIELD_STANCES)[number];
-export const REGION_FIELD = {
-  fallbackLossPct: { min: 1, max: 99, default: 40, step: 5 },
-  ambushTerrain: 'forest',
+export const REGION_DEFENCE = {
+  fallbackLossPct: 40,
+  inactiveHours: 24,
+  garrisonStep: 10,
+  ambushTerrains: ['forest', 'mountain'] as readonly TerrainId[],
+  firstStrikePermille: 1250,
+  exposedAmbushPermille: 900,
   fort: { firstLevel: 1, moatLevel: 2, stoneLevel: 3 },
-  moveSize: 5,
 } as const;

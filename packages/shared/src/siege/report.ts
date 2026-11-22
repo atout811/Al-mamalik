@@ -9,7 +9,7 @@ const ENDING_AR: Record<SiegeEnding, string> = {
   no_defenders: 'مفيش مدافعين',
   defenders_wiped: 'المدافعين اتبادوا',
   castle_taken: 'القلعة وقعت',
-  defender_retreat: 'الحامية انسحبت للعاصمة',
+  defender_retreat: 'الحامية انسحبت',
   attackers_wiped: 'المهاجمين اتبادوا',
   retreat: 'المهاجمين انسحبوا',
   time_up: 'الوقت خلص والدفاع صمد',

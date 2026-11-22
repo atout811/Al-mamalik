@@ -1,4 +1,4 @@
-import { mapDrawRadius, MAP_SCALING, marchLegHours } from '@mamalik/shared';
+import { mapDrawRadius, MAP_SCALING, marchLegHours, REGION_DEFENCE } from '@mamalik/shared';
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import { formatDuration } from '../format.ts';
@@ -157,7 +157,12 @@ class MapScene extends AtlasScene {
   private decor: Phaser.GameObjects.GameObject[] = [];
   private kingdomLayer: Phaser.GameObjects.Graphics | null = null;
   private kingdomLabels: { text: Phaser.GameObjects.Text }[] = [];
-  private garrisonText: Phaser.GameObjects.Text[] = [];
+  private garrisonBadges: {
+    centre: Point;
+    fortified: boolean;
+    label: Phaser.GameObjects.Text;
+    shield: Phaser.GameObjects.Graphics;
+  }[] = [];
   private guards: { sprite: Phaser.GameObjects.Sprite; regionId: string }[] = [];
   private litRoads!: Phaser.GameObjects.Graphics;
   private tier: ZoomTier = 'region';
@@ -766,6 +771,21 @@ class MapScene extends AtlasScene {
       const owned = d.ownerKingdomId !== null;
       const faction = owned ? (this.factions.get(d.ownerKingdomId ?? '') ?? 'blue') : 'black';
       const isCitadel = d.terrain === 'great_citadel';
+      const level = r.fog.kind === 'visible' ? (d.fortLevel ?? 0) : 0;
+      if (owned && !d.isCapital && level > 0) {
+        const { moatLevel, stoneLevel } = REGION_DEFENCE.fort;
+        const ring = this.add
+          .graphics()
+          .setDepth(depthAt(y + 1))
+          .setName(`region-fort:${r.id}`);
+        const scale = isCitadel ? 1.65 : 1;
+        if (level >= moatLevel) ring.lineStyle(7, 0x326f83).strokeEllipse(x, y + 12, 78 * scale, 49 * scale);
+        ring.lineStyle(8, 0x382c20).strokeEllipse(x, y + 12, 62 * scale, 36 * scale);
+        ring
+          .lineStyle(5, level >= stoneLevel ? 0xd4c9ac : 0xd0a16a)
+          .strokeEllipse(x, y + 12, 62 * scale, 36 * scale);
+        list.push(ring);
+      }
       if (d.isCapital || isCitadel) {
         const citadelScale =
           (this.atlas.season?.startPlayers ?? 0) > MAP_SCALING.citadelSpriteScaleThreshold
@@ -925,6 +945,28 @@ class MapScene extends AtlasScene {
       if (visible) occupied.push(box);
       return visible;
     };
+    // Reserve a slot for the troop shield before the name plates look for a free anchor.
+    for (const {
+      centre: [x, y],
+      fortified,
+      label,
+      shield,
+    } of this.garrisonBadges) {
+      label.setScale(labelScale(15, this.zoom)).setVisible(false);
+      if (tier !== 'kingdom' || fortified) {
+        const dx = Math.max(34, 19 / this.zoom);
+        for (const [ox, oy] of [
+          [dx, 10],
+          [-dx, 10],
+          [dx, 28],
+          [-dx, 28],
+        ] as const) {
+          label.setPosition(x + ox, y + oy);
+          if (place(label)) break;
+        }
+      }
+      shield.setPosition(label.x, label.y).setScale(label.scaleX).setVisible(label.visible);
+    }
     const labels = [...this.labels].sort(
       (a, b) =>
         Number(b.priority >= 3) - Number(a.priority >= 3) ||
@@ -968,8 +1010,7 @@ class MapScene extends AtlasScene {
         place(text);
       }
     }
-    for (const { text } of this.liveText)
-      if (tier !== 'kingdom' || !this.garrisonText.includes(text)) place(text);
+    for (const { text } of this.liveText) place(text);
     this.plateBounds = occupied;
   }
 
@@ -1001,7 +1042,7 @@ class MapScene extends AtlasScene {
     // Supply lines: green while a region is joined to the capital through my land, red when cut.
     const lines = this.add.graphics().setDepth(2.6);
     list.push(lines);
-    this.garrisonText = [];
+    this.garrisonBadges = [];
     this.guards = [];
     for (const { a, b } of this.atlas.edges) {
       const ia = this.regionIndex(a);
@@ -1042,9 +1083,30 @@ class MapScene extends AtlasScene {
           );
           this.guards.push({ sprite, regionId: region.id });
         }
-        this.garrisonText.push(
-          text(x, y + 56, `⚔ ${troops}`, 14, TOP + 6).setVisible(this.tier !== 'kingdom'),
-        );
+        if (troops > 0) {
+          const label = mapLabel(this, x, y, String(troops))
+            .setBackgroundColor('transparent')
+            .setDepth(TOP + 6);
+          const w = Math.max(25, label.width);
+          const outline = [
+            new Phaser.Math.Vector2(-w / 2, -12),
+            new Phaser.Math.Vector2(w / 2, -12),
+            new Phaser.Math.Vector2(w / 2, 4),
+            new Phaser.Math.Vector2(0, 15),
+            new Phaser.Math.Vector2(-w / 2, 4),
+          ];
+          const shield = this.add
+            .graphics()
+            .setDepth(TOP + 5)
+            .setName(`region-garrison:${region.id}`);
+          shield
+            .fillStyle(0x24405c)
+            .fillPoints(outline, true)
+            .lineStyle(2, 0xf0c36d)
+            .strokePoints(outline, true);
+          list.push(shield, label);
+          this.garrisonBadges.push({ centre, fortified: !!d.fortLevel, label, shield });
+        }
       }
       const defender = d.ownerKingdomId ? (this.factions.get(d.ownerKingdomId) ?? 'blue') : 'black';
       if (live.sieged.has(region.id) || region.conflict === 'siege') {
