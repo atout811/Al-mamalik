@@ -174,10 +174,9 @@ export const GarrisonCommand = z.object({
 });
 export type GarrisonCommand = z.infer<typeof GarrisonCommand>;
 
-export const RegionFieldCommand = z.strictObject({
+// Older clients can still send the former orders object. Only the stance is read.
+export const RegionFieldCommand = z.object({
   stance: z.enum(FIELD_STANCES),
-  fallbackLossPct: z.number().int().optional(),
-  placements: z.record(z.string().max(12), UnitMapSchema),
 });
 export type RegionFieldCommand = z.infer<typeof RegionFieldCommand>;
 

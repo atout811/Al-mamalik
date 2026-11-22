@@ -116,6 +116,10 @@ export class ReplayHud extends Phaser.Scene {
     return y < this.header || y > this.h - FOOTER || (x > this.w - 68 && y < this.header + 155);
   }
 
+  fieldInsets() {
+    return { top: this.header, bottom: FOOTER };
+  }
+
   /** The battle ended while watching: swap in the whole log and bring back the report button. */
   endLive(log: ReplayLog) {
     this.log = log;

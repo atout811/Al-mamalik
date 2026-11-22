@@ -11,6 +11,7 @@ import {
   findRoute,
   marchArrival,
   fieldBattleDefence,
+  fieldStanceAt,
   hostileFort,
   simulateBattleV2,
   unitTotal,
@@ -28,6 +29,7 @@ import {
   type UtcMillis,
   VASSALAGE,
   RESOURCES,
+  SCOUTING,
   battleDurationMs,
   battleEndsAt,
 } from '@mamalik/shared';
@@ -76,8 +78,9 @@ export async function retreat(
   to: string | null,
   at: UtcMillis,
   armyId?: string,
+  nearestOwned = false,
 ): Promise<void> {
-  if (!to || unitTotal(units) === 0) {
+  if ((!to && !nearestOwned) || unitTotal(units) === 0) {
     if (armyId) await tx.query('delete from armies where id = $1', [armyId]);
     return;
   }
@@ -94,20 +97,31 @@ export async function retreat(
     'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
     [kingdom.season_id],
   );
-  const route = findRoute(
-    regions,
-    edges
-      .filter((e) => allowed.has(e.region_a) && allowed.has(e.region_b))
-      .map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
-    from,
-    to,
-  );
+  const roads = edges
+    .filter((e) => allowed.has(e.region_a) && allowed.has(e.region_b))
+    .map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river }));
+  const route = nearestOwned
+    ? regions
+        .filter((region) => region.id !== from && region.ownerKingdomId === kingdom.id)
+        .flatMap((region) => {
+          const path = findRoute(regions, roads, from, region.id);
+          return path ? [{ ...path, destination: region.id }] : [];
+        })
+        .sort((a, b) => a.hours - b.hours || a.destination.localeCompare(b.destination))[0]
+    : to && findRoute(regions, roads, from, to);
   if (!route) {
     if (armyId) await tx.query('delete from armies where id = $1', [armyId]);
     return;
   }
   const arrivesAt = marchArrival(at, route.hours, units);
-  const routeValues = [JSON.stringify(units), from, to, JSON.stringify(route.path), iso(at), iso(arrivesAt)];
+  const routeValues = [
+    JSON.stringify(units),
+    from,
+    route.path.at(-1),
+    JSON.stringify(route.path),
+    iso(at),
+    iso(arrivesAt),
+  ];
   if (armyId) {
     await tx.query(
       `update armies set status = 'marching', units = $2::jsonb, region_id = null, origin_region_id = $3,
@@ -153,6 +167,7 @@ export async function loadDefence(
   defender: KingdomRow | undefined,
   orders: RegionFieldOrders | null,
   at?: UtcMillis,
+  attackerId?: string,
 ): Promise<{ layout: readonly SimPiece[]; garrison: DefenceGarrison; field?: SiegeDefenceRules['field'] }> {
   if (!defender) {
     const units = cleanUnits(neutralGarrison);
@@ -186,7 +201,17 @@ export async function loadDefence(
     `select level from buildings where region_id = $1 and kingdom_id = $2 and type = 'fort'`,
     [regionId, defender.id],
   );
-  return fieldBattleDefence(terrain, fort?.level ?? 0, units, orders ?? undefined);
+  const lastActive = defender.last_active_at?.getTime() ?? defender.starts_at.getTime();
+  const stance = fieldStanceAt(terrain, orders, lastActive, at ?? lastActive);
+  const [recon] =
+    stance === 'ambush' && attackerId && at !== undefined
+      ? await tx.query<{ seen_at: Date }>(
+          `select seen_at from border_scouts where kingdom_id = $1 and region_id = $2 and owner_id = $3
+         and seen_at > $4 and seen_at <= $5`,
+          [attackerId, regionId, defender.id, iso(at - SCOUTING.freshHours * MS_PER_HOUR), iso(at)],
+        )
+      : [];
+  return fieldBattleDefence(terrain, fort?.level ?? 0, units, { stance }, !!recon);
 }
 
 /** Writes a battle row; the log is a v2 SiegeLog. */
@@ -373,6 +398,7 @@ export async function resolveBattle(
     defender,
     region.field_orders,
     at,
+    attacker.id,
   );
   // Ranking before this fight changes anything: beating the #1 kingdom earns the 1.5x bounty.
   const attackerIsLeader = await isLeader(tx, attacker.season_id, attacker.id, at);
@@ -573,7 +599,16 @@ export async function finishBattle(
       [defender.id, regionId],
     );
     if (standing && (log.ending === 'defender_retreat' || (won && occupier))) {
-      await retreat(tx, defender, log.defenderAfter, regionId, defender.capital_region_id, at, standing.id);
+      await retreat(
+        tx,
+        defender,
+        log.defenderAfter,
+        regionId,
+        isCapital ? defender.capital_region_id : null,
+        at,
+        standing.id,
+        !isCapital,
+      );
     } else if (won || unitTotal(log.defenderAfter) === 0)
       await tx.query(`delete from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`, [
         defender.id,

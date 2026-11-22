@@ -87,7 +87,7 @@ Quote JSON arguments for your shell.
 | `garrison <rule> [wall-json] [gate-json]`                                                         | Assign stationed capital troops to the wall and gate, with the rest in reserve                                       |
 | `fortify <kind> <col> <row>` or `fortify <edit-json>`                                             | Add one piece or submit a batch with `place` and `remove` lists                                                      |
 | `cancel-fort`                                                                                     | Cancel the active fortification order                                                                                |
-| `field <region> <orders-json>`                                                                    | Set an outpost stance and troop placements by post                                                                   |
+| `field <region> <stance>`                                                                         | Set `hold`, `delay` or `ambush` at an outpost. Legacy orders JSON is accepted.                                       |
 | `assault <siege>`                                                                                 | Storm a region you are besieging                                                                                     |
 | `rebellion <army> [unit:n,...] [--preview\|--yes]`                                                | Pick troops in your occupied capital. Preview the fight. Use `--yes` to declare rebellion                            |
 | `treaty list`                                                                                     | List kingdom IDs, public oathbreaker marks and your pacts                                                            |
@@ -121,9 +121,10 @@ A preview warns when the march would break a pact. Add `--betray` to confirm and
 The barracks must finish before training, and the troops must finish before marching. An optional march
 plan can set `side` (`N`, `E`, `S`, `W`), `waves` (arrays of unit names), `targetPriority` (`gate`,
 `weakest_wall`, `towers`) and `retreatLossShare` (0–1). Pass `{}` as the plan if you only want to set
-`units-json`, for example `{"spearman":5}`. A field order such as `{"stance":"hold","placements":{}}`
-keeps troops in camp. The map shows terrain-specific posts. The other stances are `delay` (with
-`fallbackLossPct`) and `ambush` (forest).
+`units-json`, for example `{"spearman":5}`. Use `field <region> delay` to withdraw at 40% losses to the nearest
+reachable friendly region. `hold` fights to the last. `ambush` works in forest and mountain, with a stronger first
+strike that fresh reconnaissance can expose. Troops take the best terrain posts for their unit automatically.
+Legacy orders JSON only uses `stance`. After 24 hours without a check-in, battles use `delay` until the next visit.
 
 ## How to play
 
@@ -132,6 +133,10 @@ owned rare region (gold, horses or iron) 40, an ordinary region 20, and a won ba
 awards hourly points for holding the Great Citadel. The live scoreboard currently counts the other
 five sources. You start with a capital, two outposts and a stockpile. Check the map before expanding.
 Connected friendly regions form your supply line and forts can intercept hostile marches.
+
+- **Outpost defence.** Open one of your regions to reinforce it or send troops back in groups of up to 10, order a wall
+  upgrade, or set the defence stance. The card shows each column's arrival in Cairo time. Completed walls add a ring
+  around the tower, and your stationed troops appear on a shield.
 
 - **Economy.** Resources grow while you are away, up to 12 hours of production with a minimum
   storage floor. Spend before stocks cap. Two builds can run at once and three can wait. The castle

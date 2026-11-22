@@ -1,6 +1,5 @@
 import {
-  regionField,
-  REGION_FIELD,
+  REGION_DEFENCE,
   roadEntrySide,
   validateRegionFieldOrders,
   type ApproachSide,
@@ -13,7 +12,6 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockKingdom } from './build.ts';
 import { processDueEvents } from './events.ts';
-import { cleanUnits } from './kingdoms.ts';
 
 export function fortRegions(tx: Queryable, seasonId: string): Promise<FortifiedRegion[]> {
   return tx.query<FortifiedRegion>(
@@ -59,24 +57,12 @@ export async function setRegionField(
       throw new ApiError(409, 'season_closed');
     }
     if (kingdom.starts_at.getTime() > input.now) throw new ApiError(409, 'season_not_started');
-    const [army] = await tx.query<{ units: Record<string, number> }>(
-      `select units from armies where kingdom_id = $1 and region_id = $2 and status = 'stationed'`,
-      [kingdom.id, input.regionId],
+    const error = validateRegionFieldOrders(region.terrain, input.orders);
+    if (error) throw new ApiError(409, error, { need: REGION_DEFENCE.ambushTerrains, have: region.terrain });
+    await tx.query(
+      `update regions set field_orders = jsonb_set(coalesce(field_orders, '{}'), '{stance}', to_jsonb($2::text))
+       where id = $1`,
+      [input.regionId, input.orders.stance],
     );
-    const error = validateRegionFieldOrders(region.terrain, cleanUnits(army?.units ?? {}), input.orders);
-    if (error === 'field_bad_position')
-      throw new ApiError(409, error, {
-        need: regionField(region.terrain)
-          .filter((p) => p.id !== 'camp')
-          .map((p) => p.id),
-        have: Object.keys(input.orders.placements),
-      });
-    if (error === 'field_bad_stance')
-      throw new ApiError(409, error, { need: REGION_FIELD.ambushTerrain, have: region.terrain });
-    if (error) throw new ApiError(409, error);
-    await tx.query('update regions set field_orders = $2::jsonb where id = $1', [
-      input.regionId,
-      JSON.stringify(input.orders),
-    ]);
   });
 }

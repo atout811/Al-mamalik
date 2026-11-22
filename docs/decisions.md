@@ -1037,3 +1037,21 @@ the rate). Existing region buildings convert 1:1 to site levels in a migration. 
 - The first-day guide goes farm, barracks, camp, settlement. Accepted construction orders advance the directions immediately. Rewards still need completed work. A claimed legacy spearmen reward counts as the barracks reward. The camp glows until the army is on its way, and the settlement direction uses the existing G3 claim flow.
 - Demolition removes a finished capital building and returns half of the cumulative build and upgrade cost, rounded down per resource. The castle and the last building of each storage type are protected. Construction, repairs, and training that use the building must finish first. The kingdom lock covers removal, the refund, and recomputation of rates and housing capacity. Lowering the cap keeps the current headcount and stops further growth until space opens.
 - Capital tray thumbnails use the painted bounds of a single sprite frame. Coach hands point from outside their controls. Placement puts the production percentage on a separate plate and keeps deposit labels inside the visible map, suppressing labels where they collide with the ghost, its plate, or another label.
+
+## 2026-11-22 — G5 region defence
+
+- Own outpost cards put reinforcement, recall, the wall and the stance together. Each troop order uses the existing
+  march command and takes up to 10 soldiers in the source army's unit mix. The steppers choose the nearest stationed
+  army by road travel cost. Recall can use the capital when there is no reachable stationed army elsewhere. The card
+  shows arrival on the Cairo clock and the strength estimate counts stationed troops.
+- Forts are available to build and upgrade through the usual queue, at the existing configured resource costs and build
+  times. Their own cap is level 3, independent of the capital. The level marks are palisade, moat and stone with moat.
+  The map shows completed forts where the region is visible and adds a troop shield for owned garrisons.
+- At battle time, 24 hours since the kingdom's last visit selects «انسحب». The saved stance is retained for when the
+  player returns. A retreat starts at 40% losses and survivors march to the nearest reachable owned region by road cost.
+  Forest and mountain can ambush. Current-owner reconnaissance from the attacker removes the first strike and applies
+  the configured 10% damage penalty. Neutral garrisons keep their pre-existing retreat threshold.
+- Terrain placement is deterministic by unit damage bonus, range, then post order. The stance command reads and updates
+  only `stance` in the existing `field_orders` column. Old placement and percentage data are ignored during fights.
+  The three round-one field snapshots changed for automatic placement on plains, forest and mountain. The north-approach
+  hill golden still produces the same result. See [the G5 demo](g5-demo.md).

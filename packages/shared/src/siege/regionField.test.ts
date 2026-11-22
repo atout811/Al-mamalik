@@ -1,25 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import type { UnitCounts } from '../army/march.ts';
-import { TERRAIN_IDS } from '../config/terrain.ts';
+import { REGION_DEFENCE } from '../config/regionField.ts';
+import { TERRAIN_IDS, type TerrainId } from '../config/terrain.ts';
+import { MS_PER_HOUR } from '../resources/currentAmount.ts';
 import { snapshotFromLog } from './plan.ts';
 import {
   fieldBattleDefence,
   fieldDeployment,
   fieldFort,
+  fieldStanceAt,
   regionField,
+  validateRegionFieldOrders,
   type RegionFieldOrders,
 } from './regionField.ts';
 import { simulateBattleV2 } from './sim.ts';
 import type { ApproachSide, SiegeLog } from './types.ts';
 
-function fight(attacker: UnitCounts, defender: UnitCounts, side: ApproachSide, orders: RegionFieldOrders) {
-  const def = fieldBattleDefence('forest', 0, defender, orders);
+function fight(
+  attacker: UnitCounts,
+  defender: UnitCounts,
+  side: ApproachSide,
+  orders: RegionFieldOrders,
+  terrain: TerrainId = 'forest',
+  revealed = false,
+) {
+  const def = fieldBattleDefence(terrain, 0, defender, orders, revealed);
   return simulateBattleV2(
     attacker,
     { side },
     def.layout,
     def.garrison,
-    { terrain: 'forest', field: def.field },
+    { terrain, field: def.field },
     'field-golden',
   ).log;
 }
@@ -52,7 +63,6 @@ describe('region fields', () => {
       'forest',
       { archer: 8, spearman: 7 },
       {
-        stance: 'hold',
         placements: { south: { archer: 8 }, north: { archer: 6 } },
       },
     );
@@ -65,11 +75,45 @@ describe('region fields', () => {
     ]);
   });
 
-  it('golden: moving the archers or approaching from the opposite road flips the result', () => {
+  it('auto places archers on the hill, spearmen at the bridge or pass and swordsmen at the forest edge', () => {
+    const units = { archer: 8, spearman: 7, swordsman: 4, catapult: 1 };
+    const placed = (terrain: TerrainId) =>
+      fieldDeployment(terrain, units, 'auto')
+        .filter((p) => Object.keys(p.units).length)
+        .map(({ id, units }) => [id, units]);
+    expect(placed('forest')).toEqual([
+      ['north', { archer: 8 }],
+      ['south', { swordsman: 4 }],
+      ['camp', { spearman: 7, catapult: 1 }],
+    ]);
+    expect(placed('river')).toEqual([
+      ['north', { archer: 8 }],
+      ['south', { spearman: 7 }],
+      ['camp', { swordsman: 4, catapult: 1 }],
+    ]);
+    expect(placed('mountain')).toEqual([
+      ['north', { spearman: 7, swordsman: 4 }],
+      ['west', { archer: 8 }],
+      ['camp', { catapult: 1 }],
+    ]);
+  });
+
+  it('limits ambush to forest and mountain and switches to delay at 24 hours', () => {
+    for (const terrain of TERRAIN_IDS)
+      expect(validateRegionFieldOrders(terrain, { stance: 'ambush' })).toBe(
+        terrain === 'forest' || terrain === 'mountain' ? null : 'field_bad_stance',
+      );
+    const inactiveAt = REGION_DEFENCE.inactiveHours * MS_PER_HOUR;
+    expect(fieldStanceAt('mountain', { stance: 'ambush' }, 0, inactiveAt - 1)).toBe('ambush');
+    expect(fieldStanceAt('mountain', { stance: 'ambush' }, 0, inactiveAt)).toBe('delay');
+    expect(fieldStanceAt('forest', null, 0, 0)).toBe('hold');
+  });
+
+  it('golden: the north approach meets the archers automatically placed on the hill', () => {
     const attackers = { archer: 24 };
     const defenders = { archer: 14, spearman: 14 };
-    const hill = { stance: 'hold', placements: { north: { archer: 14 } } } as const;
-    const held = fight(attackers, defenders, 'N', hill);
+    const hold = { stance: 'hold' } as const;
+    const held = fight(attackers, defenders, 'N', hold);
     expect(golden(held)).toEqual([
       'defender_won',
       'retreat',
@@ -77,51 +121,35 @@ describe('region fields', () => {
       { archer: 11 },
       { archer: 3, spearman: 14 },
     ]);
-    expect(fight(attackers, defenders, 'N', hill)).toEqual(held);
-    expect(
-      golden(
-        fight(attackers, defenders, 'N', {
-          stance: 'hold',
-          placements: { south: { archer: 14 } },
-        }),
-      ),
-    ).toEqual(['attacker_won', 'defender_retreat', 29, { archer: 24 }, { archer: 14 }]);
-    expect(golden(fight(attackers, defenders, 'S', hill))).toEqual([
-      'attacker_won',
-      'defender_retreat',
-      31,
-      { archer: 24 },
-      { archer: 14, spearman: 1 },
-    ]);
-    const delay = fight(attackers, defenders, 'N', { ...hill, stance: 'delay', fallbackLossPct: 10 });
-    expect(golden(delay)).toEqual([
-      'attacker_won',
-      'defender_retreat',
-      15,
-      { archer: 17 },
-      { archer: 11, spearman: 14 },
-    ]);
-    expect(delay.events).toContainEqual({ t: 15, type: 'retreat', side: 'defender', lostShare: 3 / 28 });
+    expect(fight(attackers, defenders, 'N', hold)).toEqual(held);
+    const stronger = { archer: 50 };
+    const south = fight(stronger, defenders, 'S', hold);
+    expect(south.ending).not.toBe('defender_retreat');
+    const delay = fight(stronger, defenders, 'S', { stance: 'delay' });
+    expect(delay.ending).toBe('defender_retreat');
+    const retreat = delay.events.find((e) => e.type === 'retreat' && e.side === 'defender');
+    expect(retreat?.type === 'retreat' && retreat.lostShare).toBeGreaterThanOrEqual(0.4);
+    expect(Object.values(delay.defenderAfter).some(Number)).toBe(true);
+    expect(fieldBattleDefence('forest', 0, defenders, { stance: 'delay' }).field.fallbackLossPct).toBe(40);
   });
 
-  it('golden: forest ambush wins a fight the same defenders lose with hold', () => {
+  it('an unscouted ambush strikes first on both eligible terrains', () => {
     const attackers = { archer: 12 };
     const defenders = { swordsman: 10 };
-    const placements = { south: defenders };
-    expect(golden(fight(attackers, defenders, 'S', { stance: 'hold', placements }))).toEqual([
-      'attacker_won',
-      'defender_retreat',
-      23,
-      { archer: 10 },
-      { swordsman: 5 },
-    ]);
-    const ambush = fight(attackers, defenders, 'S', { stance: 'ambush', placements });
-    expect(golden(ambush)).toEqual(['defender_won', 'retreat', 25, { archer: 5 }, { swordsman: 7 }]);
-    expect(ambush.events.find((e) => e.type === 'melee' || e.type === 'shoot')).toMatchObject({
-      type: 'melee',
-      squad: expect.stringMatching(/^D/),
-      target: expect.stringMatching(/^A/),
-    });
-    expect(snapshotFromLog(ambush, 'field', 0).units).toEqual({});
+    for (const terrain of ['forest', 'mountain'] as const) {
+      const ambush = fight(attackers, defenders, 'S', { stance: 'ambush' }, terrain);
+      expect(ambush.events.find((e) => e.type === 'melee' || e.type === 'shoot')).toMatchObject({
+        type: 'melee',
+        squad: expect.stringMatching(/^D/),
+        target: expect.stringMatching(/^A/),
+      });
+      expect(snapshotFromLog(ambush, 'field', 0).units).toEqual({});
+      const scouted = fight(attackers, defenders, 'S', { stance: 'ambush' }, terrain, true);
+      expect(scouted.events.find((e) => e.type === 'melee' || e.type === 'shoot')).toMatchObject({
+        type: 'shoot',
+        squad: expect.stringMatching(/^A/),
+        target: expect.stringMatching(/^D/),
+      });
+    }
   });
 });

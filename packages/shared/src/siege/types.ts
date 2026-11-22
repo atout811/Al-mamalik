@@ -51,6 +51,8 @@ export interface SiegeDefenceRules {
     readonly posts: readonly (FieldPosition & { units: UnitCounts })[];
     readonly stance: FieldStance;
     readonly fallbackLossPct: number | undefined;
+    readonly playerStance?: boolean;
+    readonly ambushRevealed?: boolean;
   };
 }
 

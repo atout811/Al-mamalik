@@ -89,8 +89,11 @@ export class PanelScene extends Phaser.Scene {
   preload(): void {
     loadTsAssets(this, {
       groups: ['ui', 'terrain'],
-      terrainKeys: [RESOURCE_ICONS.stone, RESOURCE_ICONS.iron, RESOURCE_ICONS.horses],
+      ...(this.model.regionDefenceArt
+        ? { tilesets: [1] }
+        : { terrainKeys: [RESOURCE_ICONS.stone, RESOURCE_ICONS.iron, RESOURCE_ICONS.horses] }),
     });
+    if (this.model.regionDefenceArt) loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
   }
 
   create(): void {

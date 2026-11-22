@@ -8,7 +8,7 @@ export type MapConflict = 'contested' | 'siege';
 export type Fog = { kind: 'visible' } | { kind: 'unseen' } | { kind: 'last-seen'; seenAt: number };
 export type RegionSnapshot = Pick<
   MapRegion,
-  'name' | 'terrain' | 'ownerKingdomId' | 'ownerName' | 'isCapital' | 'banditTroops' | 'sites'
+  'name' | 'terrain' | 'ownerKingdomId' | 'ownerName' | 'isCapital' | 'banditTroops' | 'sites' | 'fortLevel'
 >;
 export type RegionVision =
   | { kind: 'visible'; conflict?: MapConflict }
@@ -51,7 +51,19 @@ export type AtlasRegion = RegionLocation & {
 };
 
 export function regionView(
-  { id, x, y, name, terrain, ownerKingdomId, ownerName, isCapital, banditTroops, sites }: MapRegion,
+  {
+    id,
+    x,
+    y,
+    name,
+    terrain,
+    ownerKingdomId,
+    ownerName,
+    isCapital,
+    banditTroops,
+    sites,
+    fortLevel,
+  }: MapRegion,
   vision?: RegionVision,
 ): AtlasRegion {
   const position = { id, x, y };
@@ -76,6 +88,7 @@ export function regionView(
       ownerName,
       isCapital,
       banditTroops,
+      ...(fortLevel ? { fortLevel } : {}),
       ...(sites ? { sites } : {}),
     },
   };
