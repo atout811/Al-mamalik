@@ -33,7 +33,7 @@ A new player now builds, moves, roads and walls the capital with one dock, one t
 - **Rules** (numbers in `packages/shared/src/config/capitalCity.ts`, pure functions in `kingdom/capitalCity.ts`, `capitalLayout.ts` and `capitalSite.ts`): neighbours (houses by the square or market, workshops by the houses, granary by the farm), roads (2 stone a tile, instant, shorter carry and +15% when linked), walls you draw (the area the built pieces enclose is «جوه السور», replacing the fixed box), and moving (12 wood and 4 stone, instant).
 - **Server.** `POST /kingdoms/:id/building-moves` (`move_building`), `POST /kingdoms/:id/roads`, and `POST /builds` now takes a spot for any capital building. Rates, popularity («ترتيب المدينة») and `outside_walls` (which step 8's burn and plunder read) are recomputed from the drawn walls whenever walls, roads or buildings change.
 - **The scene stays in memory** between tab switches (it is hidden and stops drawing, like the map), so coming back to the capital has no loading screen.
-- **Migration** (not applied): `supabase/migrations/20261122100000_capital_builder.sql`, the `roads` table.
+- **Migration** (not applied): `supabase/migrations/20261122094422_capital_builder.sql`, the `roads` table.
 
 ## Tests
 
