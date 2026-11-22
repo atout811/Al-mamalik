@@ -99,3 +99,15 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 
 - Build mode, ghost, move, roads, drawn walls and coach marks on the capital. Demo and real-phone checklist: `docs/m6-b-demo.md`; rules and numbers: `docs/decisions.md`; click-through: `apps/worker/scripts/m6b-playtest.mjs`.
 - New migration, **not applied yet**: `supabase/migrations/20261122094422_capital_builder.sql` (the `roads` table). Until it is applied, the live server answers road and capital requests with a database error. Apply it, then rename the file to the version Supabase records.
+
+## Where we stopped (2026-11-22, resume Tuesday after the weekly limit resets)
+
+- Merged to main: M5 steps 1–8, UI batches 1–2, mobile polish, M6 batch A (icons, digits), M6 batch B (capital builder
+  2.0), and from `docs/gameplay-review.md`: G0 (taps), G1 (maps for 3–20 players, season lobby), G2 (first-day win +
+  capital fixes, demolish), G3 (settle/clear expansion), G4 (war card), G5 (region defence on the card).
+- Next, on Codex (`gpt-6.2-sol`, briefs in `docs/gameplay-review.md` §5): **G7** one economy (user chose option 1:
+  regions produce only through their site), then **G6** mid-season reasons and leader brakes, then **G8** playtest
+  with 3, 8 and 20 players (media). Then M6 batch C (defence 2.0) and review 2 batches R1, R4–R12.
+- Known gaps: G5 is missing two screenshots (forest ambush, region replay); the war card sheet is too tall at 390 px;
+  nothing has been checked on a real phone since the last round of changes.
+- All game servers were stopped. Start again with `pnpm playtest:start` / the launch configs.
