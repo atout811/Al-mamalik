@@ -204,108 +204,148 @@ Covered in §1 and §2. Three findings come from my own play and the code, beyon
 - **The truce is shown** whenever the march crosses 01:00–09:00 Cairo.
 - **The bot CLI** `march` refuses at "خسارة أكيدة" and "ضعيفة" without `--yes`, for parity.
 
-### 3.3 Player count: 3 up to 16, sweet spot 6–12 (point 3)
+### 3.3 Player count: 3 up to 20 (point 3)
 
 **How it works now**
 
-- `packages/shared/src/map/generateMap.ts` takes `players` (3–16) and builds one wedge of 6 regions per player around
-  the Citadel.
+- `packages/shared/src/map/generateMap.ts` takes `players` (3–16, `MAX_SEASON_PLAYERS` = 16) and builds one wedge of 6
+  regions per player around the Citadel.
 - `apps/server/src/services/seasons.ts#createSeason` calls it **when the season is created**, with
-  `input.players = seasons.max_players`.
-- Every seat is pre-cut. If 8 seats are made and 5 friends join, the 3 empty wedges stay as weak bandit start slots
-  (`UNCLAIMED_START_GARRISON` = 8 spearmen). They are free land for the neighbours and an unbalanced map.
-- Scaling already present:
-  - gold mines = `max(1, floor(P/3))`;
-  - terrain decks repeat to length.
-- Not scaled:
-  - the Citadel garrison (fixed 150/120/120 = 390);
-  - bandit sizes per ring;
-  - catch-up `bottomCount` (fixed 3, or a third of the players);
+  `input.players = seasons.max_players`. Every seat is pre-cut.
+- If 8 seats are made and only 5 friends join, the 3 empty wedges stay as weak bandit start slots
+  (`UNCLAIMED_START_GARRISON` = 8 spearmen). That is free land for their neighbours, so the map is unfair.
+- Already scaled with the count: gold mines (`max(1, floor(P/3))`) and the terrain decks, which repeat to length.
+- Not scaled with the count:
+  - the Citadel garrison, a fixed 390;
+  - the catch-up group;
   - the alliance cap;
+  - the season length;
+  - the ruins;
   - the map's drawn size.
 
 **References**
 
-- _Catan_: 19 land hexes for 3–4 players, 30 with the 5–6 player extension. Land per player stays about constant.
-- _Twilight Imperium 4_: each player gets an equal home slice. Smaller counts use smaller maps, not empty seats.
-- _Civilization VI_ map sizes: players and city-states grow with the map (Duel 2 up to Huge 12), so the land per
-  player stays constant.
-- _Neptune's Pride_: the galaxy is set as "stars per player", never as a fixed galaxy.
-- _Diplomacy_: 7 players is fixed by design. Fewer-player variants re-cut the board rather than leaving neutral
-  powers.
+- _Catan_: 19 land hexes for 3–4 players and 30 with the 5–6 player extension, so land per player stays about the
+  same.
+- _Twilight Imperium 4_: an equal home slice per player. Fewer players get a smaller map, not empty seats.
+- _Civilization VI_: map sizes grow the players and the land together, from Duel (2) to Huge (12).
+- _Neptune's Pride_: the galaxy is set in "stars per player", never as a fixed size.
+- _Diplomacy_: variants for fewer players re-cut the board instead of leaving neutral powers.
 
-**Target design**
+**Target design: one rule for every count from 3 to 20**
 
-1. **Generate the map when the season starts, from the players who actually joined** (lobby model).
-   - Joining a `pending` season reserves a kingdom with no regions yet.
-   - At `starts_at` (or "ابدأ الموسم" by the admin), the server calls `generateMap(joinedCount, seed)`, assigns slots
-     in join order with `spreadOrder`, and flips the season to `active`.
-   - Up to `LATE_JOIN.maxPlayers` = 2 can still join in the first `LATE_JOIN.hours` = 48. They take a **reserve
-     wedge**:
-     - the generator builds `joined + min(2, floor(joined / 5))` wedges;
-     - the spare wedges hold bandits of `UNCLAIMED_START_GARRISON` × 3;
-     - a late joiner gets the catch-up bonus for 72 h.
-   - After 48 h, the spare wedges are ordinary bandit land.
-2. **A new wedge of 8 regions per player** (replacing 6). Angles: θ = the player's angle, h = π/N.
+**1. The map is generated when the season starts, from the players who actually joined (a lobby).**
 
-   ```
-   ring       at θ−h/2   at θ          at θ+h/2    at θ+h
-   inner      —          —             —           I  (rich: gold / ruins / iron; bandits heavy; next to the Citadel)
-   middle     —          S1 (start)    —           M  (rare: pasture / iron mountain; bandits medium; shared)
-   frontier   H1 (home)  C  (capital)  H2 (home)   F  (frontier; bandits medium; shared by two neighbours)
-   outer      —          S2 (start)    —           —
-   ```
+- **Create:** the admin creates a season with a start time and an optional `seats_max` (default 20). No map is
+  made yet.
+- **Join:** a player who joins a `pending` season gets a kingdom with a name and emblem, but no regions. The season
+  card says "مستنيين الموسم يبدأ · 7 لاعبين".
+- **Start:** at `starts_at`, or when the admin taps "ابدأ الموسم", the worker event `season_start` runs once (safe to
+  retry). It:
+  1. counts the joined players, N;
+  2. if N < 3, moves the start 24 h later and pushes "مستنيين لاعب كمان" to everyone who joined (up to 3 times,
+     then the season is cancelled);
+  3. calls `generateMap(N + R, seed)`, where R is the reserve wedges (table below);
+  4. gives the N players their wedges in join order with `spreadOrder`, so early joiners are spread out;
+  5. sets the season to `active`.
+- **Late join:** inside `LATE_JOIN.hours` = 48 after the start, a new player takes a free reserve wedge. They get
+  the catch-up bonus for 72 h and the normal arrival protection. After 48 h, or when the reserves are taken, joining
+  closes. The total is never more than 20.
+- **Unused reserve wedges** are bandit land. Their start regions hold `UNCLAIMED_START_GARRISON` × 3, about 24
+  spearmen, and they do not lose their camp reinforcements. Their neighbours gain contested land, not free land:
+  each reserve wedge borders two players symmetrically.
+- **Why not regenerate the map for a late joiner?** Regions, battles and armies would point at land that moved.
+  Reserve wedges keep the map stable.
 
-   Edges:
+**2. A wedge of 8 regions per player** (today 6). Angles: θ = the player's angle, h = π/N.
 
-   - C–S1, C–S2, C–H1, C–H2
-   - S2–H1, S2–H2
-   - H2(i)–F(i), F(i)–H1(i+1)
-   - F(i)–M(i)
-   - M(i)–S1(i), M(i)–S1(i+1)
-   - M(i)–I(i), I(i)–S1(i), I(i)–S1(i+1)
-   - I(i)–I(i+1), I(i)–Citadel
+```
+ring       at θ−h/2   at θ          at θ+h/2    at θ+h
+inner      —          —             —           I  (rich: gold / ruins / river / mountain+iron; heavy bandits; touches the Citadel)
+middle     —          S1 (start)    —           M  (pasture: horses; medium bandits; shared by i and i+1)
+frontier   H1 (home)  C  (capital)  H2 (home)   F  (frontier; medium bandits; shared by i and i+1)
+outer      —          S2 (start)    —           —
+```
 
-   Properties to test:
+Edges:
 
-   - H1 and H2 touch only their owner's land and the shared F, so they are **private expansion**.
-   - Capital to the nearest enemy capital is **4 hops** (today 2). First contact is at F and M, around days 3–5.
-   - Total regions = **8N + 1**: 25 at 3, 49 at 6, 81 at 10, 121 at 15.
-   - A normal player can reach 6–7 regions by day 7 without fighting a friend, and 8+ only by war or the inner ring.
-     That matches the GDD's "8 regions + capital ≈ 300 points".
+- C–S1, C–S2, C–H1, C–H2
+- S2–H1, S2–H2
+- H2(i)–F(i), F(i)–H1(i+1), F(i)–M(i)
+- M(i)–S1(i), M(i)–S1(i+1), M(i)–I(i)
+- I(i)–S1(i), I(i)–S1(i+1), I(i)–I(i+1), I(i)–Citadel
 
-3. **Terrain per wedge** (config `WEDGE_TERRAIN`):
+The same wedge rotated N times means every player has exactly the same graph around them, at every count. The only
+differences are which terrain is drawn from the decks and where the gold mines fall. The fairness tests (brief G1)
+check that those stay inside tight limits.
 
-   | Region | Terrain                                                                                                    | Bandits                                                   |
-   | ------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-   | C      | plains                                                                                                     | —                                                         |
-   | S1, S2 | plains and forest, shuffled (as today)                                                                     | —                                                         |
-   | H1     | from `['mountain', 'river']`, alternating                                                                  | none: **settle**                                          |
-   | H2     | the other one of `['mountain', 'river']`                                                                   | small camp, `{ spearman: 6, archer: 2 }`                  |
-   | F      | from `['forest', 'plains', 'mountain']`                                                                    | ring `frontier`                                           |
-   | M      | from `['pasture', 'mountain+iron']`, alternating                                                           | ring `middle`. Every player has a rare region 2 hops away |
-   | I      | inner deck with gold mines `max(1, round(N/3))`, the rest `['ruins', 'pasture', 'mountain+iron', 'river']` | ring `inner`                                              |
+**3. Terrain per wedge** (`WEDGE_TERRAIN`). Every player gets every basic resource at the same distance.
 
-4. **Scaling table** (new `MAP_SCALING` in `packages/shared/src/config/map.ts`):
+| Region  | Terrain                                                                                            | Hops from the capital | Bandits                                 |
+| ------- | -------------------------------------------------------------------------------------------------- | --------------------- | --------------------------------------- |
+| C       | plains (food)                                                                                      | 0                     | —                                       |
+| S1, S2  | one plains, one forest, shuffled (food, wood)                                                      | 1                     | — (start land)                          |
+| H1      | mountain **with iron** (stone and iron)                                                            | 1                     | **none: settle** (G3)                   |
+| H2      | river (double food)                                                                                | 1                     | small camp `{ spearman: 6, archer: 2 }` |
+| F       | `['forest', 'plains', 'mountain']` in order around the ring                                        | 2                     | ring `frontier`                         |
+| M       | pasture (horses)                                                                                   | 2                     | ring `middle`                           |
+| I       | gold mines `max(1, round(N/3))` spread evenly, the rest from `['ruins', 'river', 'mountain+iron']` | 3                     | ring `inner`                            |
+| Citadel | great citadel                                                                                      | 4                     | `MAP_SCALING.citadel` (table)           |
 
-   | Value                    | Rule                                                   | 3 players | 6 players | 10 players | 15 players |
-   | ------------------------ | ------------------------------------------------------ | --------- | --------- | ---------- | ---------- |
-   | Regions                  | 8N + 1                                                 | 25        | 49        | 81         | 121        |
-   | Gold mines               | max(1, round(N/3))                                     | 1         | 2         | 3          | 5          |
-   | Citadel garrison at open | spear 60+6N, sword 50+4N, archer 50+5N                 | 205       | 250       | 310        | 385        |
-   | Citadel decay (exists)   | 8%/day to a 35% floor                                  | same      | same      | same       | same       |
-   | Catch-up bottom group    | clamp(floor(N/3), 1, 4)                                | 1         | 2         | 3          | 4          |
-   | Full alliance cap        | N ≤ 5: 2; else 3 (GDD)                                 | 2         | 3         | 3          | 3          |
-   | Draw radius factor       | clamp(sqrt(N/6), 0.8, 1.5) on `RING_RADIUS` world size | 0.8       | 1.0       | 1.29       | 1.5        |
-   | Season length (proposal) | N ≤ 4: 14 days; else 21 (needs the user's OK)          | 14        | 21        | 21         | 21         |
+This replaces today's random iron and pasture placement. Every player now has stone, iron, double food, wood and
+horses within 2 hops, and only gold and ruins are contested.
 
-   Bandit garrisons per ring stay as they are (they model distance from home, not player count).
+**4. Scaling table** (new `MAP_SCALING` in `packages/shared/src/config/map.ts`, plus the files named in the rows).
+`MAX_SEASON_PLAYERS` becomes 20.
 
-5. **Recommended maximum: 16 technical, 12 comfortable.**
-   - With 15 players, 121 regions still read at 390 px with the zoom tiers.
-   - The journal and the WhatsApp text get long, so the journal shows the top 5, not everyone.
-   - The friend group (10–15) fits.
-   - Under 3, the game is not political, so 3 stays the minimum.
+| Value (config)                                                      | Rule                                            | 3    | 5    | 8    | 12   | 15   | 20   |
+| ------------------------------------------------------------------- | ----------------------------------------------- | ---- | ---- | ---- | ---- | ---- | ---- |
+| Regions on the map (`map.ts`)                                       | 8 × (N + R) + 1                                 | 33   | 49   | 73   | 113  | 137  | 161  |
+| Reserve wedges R (`LATE_JOIN.reserve`)                              | clamp(floor(N/5), 1, 2), never past 20 in total | 1    | 1    | 1    | 2    | 2    | 0    |
+| Regions per player (`season.ts` `REGIONS_PER_PLAYER`)               | 8                                               | 8    | 8    | 8    | 8    | 8    | 8    |
+| Private home wilds per player                                       | 2 (H1 settle, H2 small camp)                    | 2    | 2    | 2    | 2    | 2    | 2    |
+| Shared bandit regions per player (F, M)                             | 2, each shared with one neighbour               | 2    | 2    | 2    | 2    | 2    | 2    |
+| Gold mines (`PLAYERS_PER_GOLD_MINE`)                                | max(1, round(N/3)), reserve wedges excluded     | 1    | 2    | 3    | 4    | 5    | 7    |
+| Citadel garrison at open (`MAP_SCALING.citadel`)                    | spear 60+6N, sword 50+4N, archer 50+5N          | 205  | 235  | 280  | 340  | 385  | 460  |
+| Citadel decay (`CITADEL`, exists)                                   | 8% a day down to a 35% floor                    | same | same | same | same | same | same |
+| Season length in days (`SEASON_LENGTH_BY_PLAYERS`)                  | N ≤ 4: 14; otherwise 21                         | 14   | 21   | 21   | 21   | 21   | 21   |
+| Phases (`SEASON_PHASES`, exists)                                    | thirds of the season                            | 5/10 | 8/15 | 8/15 | 8/15 | 8/15 | 8/15 |
+| Catch-up bottom group (`CATCH_UP`)                                  | clamp(floor(N/3), 1, 6)                         | 1    | 1    | 2    | 4    | 5    | 6    |
+| Leader bounty (`LEADER_BOUNTY`, exists)                             | ×1.5; allies in a joint attack also get it (G6) | 1.5  | 1.5  | 1.5  | 1.5  | 1.5  | 1.5  |
+| Full alliance cap (`politics.ts`)                                   | N ≤ 5: 2; N ≤ 14: 3; else 4                     | 2    | 2    | 3    | 3    | 4    | 4    |
+| Ruins events a day from Contest (`RUINS_EVENTS`, G6)                | max(1, floor(N/4))                              | 1    | 1    | 2    | 3    | 3    | 5    |
+| Vassal points cap (`POINTS.vassalPointsMax`, G6)                    | 120 at every count                              | 120  | 120  | 120  | 120  | 120  | 120  |
+| Citadel points per Cairo day (`POINTS.citadelPointsPerCairoDayMax`) | 24 at every count                               | 24   | 24   | 24   | 24   | 24   | 24   |
+| Free regions before the admin cost (`ADMIN.freeRegions`, G3)        | 6 at every count                                | 6    | 6    | 6    | 6    | 6    | 6    |
+| Journal top battles and rankings shown (`journal`)                  | min(N, 5)                                       | 3    | 5    | 5    | 5    | 5    | 5    |
+| Draw radius factor (client world size)                              | clamp(sqrt((N+R)/6), 0.8, 1.85)                 | 0.8  | 1.0  | 1.22 | 1.47 | 1.62 | 1.83 |
+
+Notes on the numbers:
+
+- **The phases row** gives the days the Citadel opens and the endgame starts. A 14-day season opens the Citadel on
+  day 5.
+- **Bandit garrisons per ring stay fixed.** They model the distance from home, not the number of rivals. Camp
+  growth is unchanged.
+- **Points per region stay fixed** (20 for ordinary land, 40 for rare). The caps keep the Citadel and vassals from
+  outscoring land at any count.
+  - A normal player ends on about 8 regions with an independent capital, about 300 points (GDD).
+  - The Citadel is worth at most 24 a day, about 330 over the 14 days it is open, so it decides the season without
+    deciding it alone.
+- **3 players:** the Citadel opens on day 5 of a 14-day season with a 205 garrison. Two players together beat it on
+  day 6–7 after decay, which makes the third player the swing vote. That is politics at its smallest. The full
+  alliance cap of 2 stops 2 against 1 from being permanent: the third can always pact with one of them.
+- **20 players:** 161 regions. The default camera frames your own wedge plus one neighbour each side, so the
+  screen shows about the same 20–25 regions at every count. The world overview zooms out to the whole ring. The
+  inner ring has 20 regions touching the Citadel, and the Citadel sprite scales ×1.3 above 12 players.
+
+**5. Recommended maximum: 20.** 12–15 is the sweet spot for this group.
+
+- Above 20, the single ring breaks down: the frontier wedges get too thin to tap on a 360 px phone even zoomed in,
+  and the journal can't tell everyone's story.
+- **Region names:** at 20 players, 161 names need the pools in `REGION_NAME_SUFFIXES`. There are 40 suffixes ×
+  2 prefixes per terrain, and the generator's numbered fallback stays as a safety net.
+  - Add 20 suffixes so the fallback never shows.
+- Under 3 the game has no politics, so 3 stays the minimum.
 
 ### 3.4 Expanding into empty land (point 4)
 
@@ -530,54 +570,78 @@ Finish: format, lint, typecheck and tests pass; update docs/decisions.md; write 
 real-phone checklist.
 ```
 
-### G1. Map 2.0: scales with the real player count, 8 regions per player
+### G1. Map 2.0: a season lobby, and a map that scales from 3 to 20 players
 
 ```
-You are working in the Al-Mamalik repo (read CLAUDE.md, docs/progress.md, docs/GDD.md § الخريطة والأراضي).
-Goal: the season map is generated from the players who actually joined (3–16), with 8 regions per player
-including 2 private "home wilds", capitals 4 hops apart, and Citadel / gold / catch-up / alliance numbers that
-scale with the count.
+You are working in the Al-Mamalik repo (read CLAUDE.md, docs/progress.md, docs/GDD.md § الخريطة والأراضي, and
+docs/gameplay-review.md §3.3 — its scaling table is the source of every number below).
+Goal: a season works for any count from 3 to 20. The map is generated at season start from the players who
+actually joined (plus reserve wedges for late joiners), with 8 regions per player, 2 private home wilds, every
+basic resource at the same distance for everyone, capitals 4 hops apart, and per-count rules (Citadel, gold,
+season length, catch-up, alliance cap, ruins, journal size) read from config.
 Acceptance:
-- "An admin creates a season, 5 friends join, the season starts: the map has 41 regions, no empty start wedges,
-  every player has 2 home wilds touching only their own land, and the nearest enemy capital is 4 hops away."
-- Up to 2 late joiners in the first 48 h get a reserve wedge (generator builds joined + min(2, floor(joined/5))
-  wedges); after 48 h unused reserve wedges are normal bandit land.
-Design (numbers go in packages/shared/src/config/map.ts; read docs/gameplay-review.md §3.3 for the full table):
-- Wedge per player i (θ = angle, h = π/N): S2 outer@θ; C frontier@θ; H1 frontier@θ−h/2; H2 frontier@θ+h/2;
-  F frontier@θ+h; S1 middle@θ; M middle@θ+h; I inner@θ+h. Citadel at the centre.
-- Edges: C–S1, C–S2, C–H1, C–H2, S2–H1, S2–H2, H2(i)–F(i), F(i)–H1(i+1), F(i)–M(i), M(i)–S1(i), M(i)–S1(i+1),
-  M(i)–I(i), I(i)–S1(i), I(i)–S1(i+1), I(i)–I(i+1), I(i)–Citadel. crossesRiver as today.
-- Terrain (WEDGE_TERRAIN): C plains; S1/S2 plains+forest shuffled; H1/H2 one mountain and one river, alternating
-  which is H1 by player; F from ['forest','plains','mountain']; M alternating pasture / mountain-with-iron; I inner
-  deck with gold mines = max(1, round(N/3)) spread evenly, the rest from ['ruins','pasture','mountain','river']
-  (inner mountains have iron).
-- Bandits: H1 none (settle land, see brief G3 — until G3 lands it shows as empty land capturable by any army);
-  H2 { spearman: 6, archer: 2 }; F ring 'frontier'; M ring 'middle'; I ring 'inner'; terrain multipliers as today.
-- MAP_SCALING: citadel garrison = { spearman: 60+6N, swordsman: 50+4N, archer: 50+5N } (decay unchanged);
-  CATCH_UP bottom count = clamp(floor(N/3), 1, 4); full-alliance cap = N<=5 ? 2 : 3; draw radius factor
-  clamp(sqrt(N/6), 0.8, 1.5) applied to the world size the client draws (keep 0..1 map coords; the client scales).
-- REGIONS_PER_PLAYER in config/season.ts becomes 8.
-Server: apps/server/src/services/seasons.ts — split createSeason into createSeason (season row, status pending, no
-map) and startSeason(db, seasonId) which generates the map from the joined kingdoms, inserts regions / adjacency /
-start slots, assigns capitals + 2 start regions in join order using spreadOrder, and sets status active. Find
-where joining assigns start slots today and move that into startSeason; a join before start creates the kingdom
-with no regions. Add a worker event 'season_start' at starts_at (idempotent) and an admin route to start early.
-Late join: within LATE_JOIN.hours (48) of start, a join takes a free reserve wedge and gets catch-up for 72 h.
-Migration (file only, supabase/migrations/<timestamp>_season_lobby.sql): whatever the schema needs so a kingdom
-can exist before it has regions (check kingdoms/start_slots constraints) plus seasons.reserve_wedges int.
-Client: Seasons.tsx shows "مستنيين الموسم يبدأ · N لاعبين" while pending; the world map scales its world size
-by the draw radius factor; labels/pins unchanged.
-Bots: apps/worker/src/playtest/start.ts and round.ts must start the season through startSeason; `--players`
-stays the seat count.
-Tests: generateMap golden tests for N = 3, 6, 10, 15, 16 (region count 8N+1, edge list stable for a seed, every
-H touches only own land + F, capital-to-capital shortest path = 4, every player has a rare region within 2 hops,
-gold mine count); server tests for lobby → start → late join → reserve expiry; existing tests updated.
-Screenshots (docs/g1/): world map at the default zoom for 3, 6 and 12 players (pnpm playtest:start --players N
---reset, ?playtest=bot1) at 390x844 DPR 3.
+- "An admin creates a season; 5 friends join; at the start time the map appears with 49 regions (5 wedges + 1
+  reserve), every player has a home wild to settle next to their capital, and nobody's capital is closer than 4
+  hops to another's."
+- "With only 2 joined at the start time, the start moves 24 h later and both get a push; a third join lets it
+  start."
+- "A friend who joins on day 2 gets the reserve wedge and the catch-up bonus for 72 h; on day 3 joining is closed
+  and the unused reserve wedge is bandit land."
+Config (packages/shared/src/config/):
+- map.ts: MAX_SEASON_PLAYERS = 20; MAP_SCALING = { regionsPerPlayer: 8, citadel: { spearman: [60, 6],
+  swordsman: [50, 4], archer: [50, 5] } (base, perPlayer), drawRadius: { perPlayers: 6, min: 0.8, max: 1.85 },
+  citadelSpriteScaleOver12: 1.3 }; WEDGE_TERRAIN as in §3.3 point 3 (H1 mountain with iron, H2 river, M pasture,
+  F deck ['forest','plains','mountain'], I deck gold mines max(1, round(N/3)) spread evenly + ['ruins','river',
+  'mountain'] with iron); HOME_CAMP = { spearman: 6, archer: 2 }; reserve start regions = UNCLAIMED_START_GARRISON
+  × 3; add 20 more REGION_NAME_SUFFIXES.
+- season.ts: REGIONS_PER_PLAYER = 8; SEASON_LENGTH_BY_PLAYERS = [{ maxPlayers: 4, days: 14 }, { maxPlayers: 20,
+  days: 21 }]; LATE_JOIN = { hours: 48, reserve: { perPlayers: 5, min: 1, max: 2 }, catchUpHours: 72 };
+  SEASON_START = { minPlayers: 3, postponeHours: 24, maxPostpones: 3 }.
+- lateGame.ts: CATCH_UP bottom count = clamp(floor(N/3), 1, 6).
+- politics.ts: full-alliance cap = N <= 5 ? 2 : N <= 14 ? 3 : 4.
+- journal: top items = min(N, 5).
+Wedge graph (θ = player angle, h = π/N, N here = wedges incl. reserve): S2 outer@θ; C frontier@θ; H1
+frontier@θ−h/2; H2 frontier@θ+h/2; F frontier@θ+h; S1 middle@θ; M middle@θ+h; I inner@θ+h; Citadel centre.
+Edges: C–S1, C–S2, C–H1, C–H2, S2–H1, S2–H2, H2(i)–F(i), F(i)–H1(i+1), F(i)–M(i), M(i)–S1(i), M(i)–S1(i+1),
+M(i)–I(i), I(i)–S1(i), I(i)–S1(i+1), I(i)–I(i+1), I(i)–Citadel; crossesRiver as today. H1 has no bandits (settle
+land, brief G3; until G3 lands any army can take it). Keep generateMap pure and deterministic (same N + seed →
+same map); it returns which wedges are reserve.
+Server (apps/server/src/services/seasons.ts and the join path): split createSeason (season row, status pending,
+seats_max, no map) from startSeason(db, seasonId): count joined N; if N < 3 postpone (SEASON_START) and push;
+else generateMap(N + R, seed), insert regions / adjacency / start slots in one transaction, give the N players
+wedges in join order via spreadOrder, mark reserve wedges, set active, schedule journal/late-game as today with
+the season length from SEASON_LENGTH_BY_PLAYERS. Worker event 'season_start' at starts_at (idempotent) and an
+admin route to start early. A join before start makes a kingdom with no regions; a join after start takes a free
+reserve wedge only within LATE_JOIN.hours. The Citadel garrison and all per-count rules use the number of
+playing kingdoms at start (late joiners update catch-up and alliance cap, not the Citadel).
+Migration (file only, supabase/migrations/<timestamp>_season_lobby.sql): whatever lets a kingdom exist before it
+has regions (check kingdoms / start_slots constraints), seasons.seats_max int, seasons.reserve_wedges int,
+start_slots.is_reserve boolean, seasons.start_postponed int default 0.
+Client: Seasons.tsx shows "مستنيين الموسم يبدأ · N لاعبين" while pending; the world map multiplies its world size
+by the draw radius factor and frames the player's own wedge plus one neighbour per side by default.
+Bots: apps/worker/src/playtest/start.ts and round.ts start seasons through startSeason; `--players` 3–20.
+Tests (packages/shared/src/map/generateMap.test.ts and the server):
+- Generate maps for N = 3, 5, 8, 12, 15, 20, each with 3 seeds. For each: region count = 8 × wedges + 1; same seed
+  → identical output; the graph is connected; every capital's shortest path to every other capital ≥ 4.
+- Fairness for 3 and 20 (and all counts above), computed by BFS from each player's capital:
+  - hops to the nearest bandit camp: identical for every player (it is 1, the H2 camp);
+  - hops to the nearest region of each basic resource (food plains/river, wood forest, stone mountain, iron,
+    horses pasture): identical for every player and ≤ 2;
+  - hops to the Citadel: identical for every player (4);
+  - hops to the nearest gold mine: max − min ≤ 1 across players;
+  - not boxed in: every player has exactly 2 neutral regions adjacent only to their own land (H1, H2), and at
+    least 4 neutral regions within 2 hops; no player's capital is adjacent to another player's land;
+  - reserve wedges: a reserve wedge's start regions border exactly two players, the same way for each side.
+- Gold mine count = max(1, round(N/3)) with reserve wedges excluded; Citadel garrison matches the formula.
+- Server: lobby → postpone with 2 players → start with 3 → late join on hour 24 takes the reserve → join at hour
+  49 is refused → unused reserve wedge has its bandits; season length 14 days for 4 players, 21 for 5.
+Screenshots (docs/g1/): the world map at the default zoom and fully zoomed out for 3, 8 and 20 players (pnpm
+playtest:start --players N --reset, ?playtest=bot1) at 390x844 DPR 3; the pending season card.
 Rules: do not run git commit; do not change the 4 package.json test scripts; do not read or edit .env; do not touch
 Supabase (migrations as files only); all UI in Phaser; never Phaser text rtl: true; Western digits; plain Egyptian
 Arabic; click-through tests on the real app, not ?demo pages.
-Finish: format, lint, typecheck, tests; docs/decisions.md entry (map 2.0 + lobby); docs/g1-demo.md with shots.
+Finish: format, lint, typecheck, tests; docs/decisions.md entry (map 2.0, lobby, per-count rules); docs/g1-demo.md
+with the shots and the fairness numbers per count.
 ```
 
 ### G2. The first day has a win
@@ -796,18 +860,19 @@ Supabase (migrations as files only); all UI in Phaser; never Phaser text rtl: tr
 Arabic; click-through tests on the real app, not ?demo pages.
 ```
 
-### G8. Playtest round 4: 3, 6 and 12 players
+### G8. Playtest round 4: 3, 8 and 20 players
 
 ```
 You are working in the Al-Mamalik repo (read docs/playtest.md, docs/playtest/round3.md, docs/gameplay-review.md).
 Depends on: G0–G6 merged.
-Goal: prove the map scales and the season has an arc at 3, 6 and 12 players.
-Do: three runs of pnpm playtest:round --scripted N --days 21 (N = 3, 6, 12; media for the 6-player run only,
---max-battles 6). For each run record in docs/playtest/round4.md: regions per player at days 1, 3, 7, 14, 21; day of
-first player-vs-player battle; settles vs captures; ruins taken; top/second points ratio; any refused orders that
-look like bugs; Citadel holder hours.
-Targets: every builder bot owns 4+ regions on day 1 and 6+ by day 7; first PvP battle between day 3 and day 6; top/
-second ratio under 2×; no empty wedges on any map.
+Goal: prove the map scales and the season has an arc at 3, 8 and 20 players.
+Do: three runs of pnpm playtest:round --scripted N --days 21 (N = 3, 8, 20; a 3-player season is 14
+days; media for the 8-player run only, --max-battles 6). For each run record in docs/playtest/round4.md: the G1
+fairness numbers for the generated map; regions per player at days 1, 3, 7, 14, 21; day of first player-vs-player
+battle; settles vs captures; ruins taken; top/second points ratio; refused orders that look like bugs; Citadel
+holder hours.
+Targets: every builder bot owns 4+ regions on day 1 and 6+ by day 7; first PvP battle between day 3 and day 6;
+top/second ratio under 2×; no seat left as an empty wedge (only the configured reserve wedges).
 Fix only bugs that block the run (small, with tests); list balance changes as proposals, do not apply them.
 Rules: do not run git commit; do not change the 4 package.json test scripts; do not read or edit .env; do not touch
 Supabase; keep media under 30 MB.
