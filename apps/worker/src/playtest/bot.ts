@@ -87,6 +87,7 @@ import {
 import type { Notifications } from './routes.ts';
 
 const commands = {
+  'settle <region>': 'Send settlers to empty land that borders your kingdom',
   status: 'See clock, economy, queues, military, regions, score and unread alerts',
   map: 'See regions, roads, defenders and supply connections',
   'wait <gameHours>': 'Wait until this many game hours have passed (max 10 real minutes), then return',
@@ -955,6 +956,11 @@ async function main() {
       return console.log(
         `${count} ${unit} ordered${order ? ` | ${id(order.id)} ${eta(order.completesAt, serverNow)} Cairo` : ''}`,
       );
+    }
+    case 'settle': {
+      const targetRegionId = await mapRegion(arg(0, 'region'));
+      await act('/settlements', 'POST', { kingdomId: k.id, targetRegionId });
+      return console.log(`Settlers departed for ${id(targetRegionId)}`);
     }
     case 'plunder':
     case 'burn':

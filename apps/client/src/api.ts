@@ -2,6 +2,8 @@ import type {
   AttackPlanV2,
   AttackGoal,
   BattleLog,
+  BanditLootEffect,
+  SettlementClaim,
   SiegeLog,
   ApiErrorCode,
   BattleEstimate,
@@ -187,6 +189,7 @@ export interface KingdomView {
     repairUntil?: number | null;
   }[];
   militaryPopulation: number;
+  settlements?: SettlementClaim[];
   armies: {
     id: string;
     status: 'stationed' | 'marching';
@@ -329,6 +332,7 @@ export interface MapView {
   seasonId: string;
   myKingdomId: string;
   regions: MapRegion[];
+  settlements?: SettlementClaim[];
   edges: { a: string; b: string; crossesRiver: boolean }[];
   scores: ScoreRow[];
   lateGame?: LateGameView;
@@ -362,6 +366,7 @@ export interface MarchDrop {
 
 /** What a won plunder or burn did (M5 step 8), as stored on the battle. */
 export type GoalEffect =
+  | BanditLootEffect
   | { goal: 'plunder'; taken: Partial<Record<ResourceId, number>>; total: number }
   | { goal: 'burn'; kind: 'building' | 'site'; target: string; level: number; nothing?: true };
 
@@ -488,6 +493,8 @@ const realApi = {
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/fortifications/order`),
   train: (kingdomId: string, unit: string, count: number) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/training`, { unit, count }),
+  settle: (kingdomId: string, targetRegionId: string) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/settlements`, { kingdomId, targetRegionId }),
   cancelTraining: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
   scout: (kingdomId: string, regionId: string) =>

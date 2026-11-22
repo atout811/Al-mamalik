@@ -2,7 +2,6 @@
 import {
   armySpeed,
   banditEstimate,
-  BUILDINGS,
   routeToFirstFight,
   roadEntrySide,
   isRareRegion,
@@ -95,17 +94,7 @@ export function buildLive(kingdom: KingdomView | null, map: MapView, now: number
   return live;
 }
 
-/** What a region produces (resource id) given what could be built there, or null. */
-export function producedResource(region: Pick<MapRegion, 'terrain' | 'hasIron'>): ResourceId | null {
-  for (const def of Object.values(BUILDINGS)) {
-    for (const rule of def.production ?? []) {
-      if (rule.terrain !== region.terrain) continue;
-      if (rule.requiresIron && !region.hasIron) continue;
-      return rule.resource;
-    }
-  }
-  return null;
-}
+export { regionResource as producedResource } from '@mamalik/shared';
 
 export const resourceName = (id: ResourceId) => RESOURCES.find((r) => r.id === id)?.nameAr ?? id;
 

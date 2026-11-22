@@ -27,6 +27,8 @@ export function momentCue(moment: Moment): SfxName {
       return 'buildDone';
     case 'battle':
       return moment.won ? 'win' : 'lose';
+    case 'settle':
+      return 'win';
     case 'train':
       return 'draw';
     default:

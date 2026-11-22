@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   BUILDINGS,
+  administration,
   changeCapacity,
   capitalProductionRates,
   deriveEconomy,
@@ -57,6 +58,7 @@ import { fortRegions } from './regionField.ts';
 import { kingdomBonuses } from './lateGame.ts';
 import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
 import { checkReserveAttack } from './seasons.ts';
+import { interceptSettlements } from './settlements.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -112,7 +114,7 @@ export async function refreshEconomy(
   const upkeep = {
     ...armyUpkeep,
     food: armyUpkeep.food + folk.expenses.food,
-    gold: armyUpkeep.gold + folk.expenses.gold,
+    gold: armyUpkeep.gold + folk.expenses.gold + administration(regions.length).gold,
   };
   const economy = deriveEconomy(
     regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
@@ -1079,6 +1081,38 @@ export async function armyArrive(
       );
       await warnMarch(tx, kingdom, blocker.owner_kingdom_id, blocker.target_name, firesAt, arrivesAt);
       return;
+    }
+  }
+  if (!army.owner_kingdom_id) {
+    // Order the neutral army arrival against any parties trying to claim this target.
+    const [land] = await tx.query<{
+      owner_kingdom_id: string | null;
+      neutral_garrison: Record<string, number>;
+    }>('select owner_kingdom_id, neutral_garrison from regions where id = $1 for update', [
+      army.target_region_id,
+    ]);
+    if (!land) return;
+    army.owner_kingdom_id = land.owner_kingdom_id;
+    if (!land.owner_kingdom_id) {
+      await interceptSettlements(tx, kingdom, army.target_region_id, firesAt);
+      if (unitTotal(cleanUnits(land.neutral_garrison)) === 0) {
+        await retreat(
+          tx,
+          kingdom,
+          cleanUnits(army.units),
+          army.target_region_id,
+          army.origin_region_id,
+          firesAt,
+          armyId,
+        );
+        await refreshEconomy(tx, kingdom, firesAt);
+        await enqueuePush(tx, kingdom.player_id, {
+          title: 'الجيش راجع',
+          body: `${army.target_name} أرض فاضية. ابعت مستوطنين عشان تاخدها.`,
+          url: '/',
+        });
+        return;
+      }
     }
   }
   const arrival = { ...army, id: armyId, previousRegionId: path.at(-2) ?? null };

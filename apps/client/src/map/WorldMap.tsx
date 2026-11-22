@@ -180,6 +180,14 @@ class MapScene extends AtlasScene {
   private momentMarker: Phaser.GameObjects.Container | null = null;
   private shownMoment: string | null = null;
   private readonly launchTimes = new Map<string, number>();
+  private settlementCarts: {
+    cart: Phaser.GameObjects.Graphics;
+    claim: AtlasMap['settlements'][number];
+    from: Point;
+    to: Point;
+  }[] = [];
+  private ownerBorders = new Map<string, Phaser.GameObjects.Graphics>();
+  private borderGrowth: { regionId: string; scale: number } | null = null;
   private pins: { regionId: string; count: number }[] = [];
   private pinObjects: { regionId: string; object: Phaser.GameObjects.Container }[] = [];
   private regionPins: RegionPins | null = null;
@@ -399,6 +407,8 @@ class MapScene extends AtlasScene {
   private showMoment(time: number) {
     const moment = this.moment;
     if ((moment?.id ?? null) === this.shownMoment) return;
+    const growth = moment?.kind === 'settle' || (moment?.kind === 'battle' && moment.banditCapture);
+    if (growth && !this.ownerBorders.has(moment.regionId)) return; // The map refresh can follow the kingdom reply.
     this.shownMoment = moment?.id ?? null;
     if (this.momentMarker) {
       this.tweens.killTweensOf(this.momentMarker);
@@ -411,25 +421,24 @@ class MapScene extends AtlasScene {
     const [x, y] = centre;
     this.focus(x, y + 18, this.closeZoom());
     const loss = moment.kind === 'battle' && !moment.won;
-    const color = loss ? 0xe57a69 : moment.kind === 'march' ? 0x81cafa : p.sun;
+    const kingdomColour = FACTION_HEX[this.factions.get(this.atlas.myKingdomId) ?? 'blue'];
+    const color = growth ? kingdomColour : loss ? 0xe57a69 : moment.kind === 'march' ? 0x81cafa : p.sun;
     const ink = this.add.graphics();
     ink.fillStyle(color, 0.15).fillEllipse(x, y + 29, 83, 43);
     ink.lineStyle(3, color, 0.95).strokeEllipse(x, y + 29, 83, 43);
     const marker = this.add.container(0, 0, [ink]).setDepth(TOP + 9);
     this.momentMarker = marker;
-    if (moment.kind === 'battle' && moment.tookRegion) {
+    if (growth && !this.reduced) this.growBorder(moment.regionId);
+    if (growth || (moment.kind === 'battle' && moment.tookRegion)) {
       const flag = this.add.graphics();
       const fx = x + 33;
       const fy = y - 35;
-      const faction = this.factions.get(this.atlas.myKingdomId) ?? 'blue';
-      flag.fillStyle(p.ink).fillRect(fx - 2, fy - 2, 5, 64);
-      flag
-        .fillStyle(p.sun)
-        .fillCircle(fx, fy - 1, 4)
-        .fillRect(fx - 1, fy, 2, 61);
-      flag.fillStyle(p.sun).fillTriangle(fx, fy + 1, fx + 43, fy + 17, fx, fy + 34);
-      flag.fillStyle(FACTION_HEX[faction]).fillTriangle(fx + 3, fy + 5, fx + 34, fy + 17, fx + 3, fy + 29);
+      this.paintFlag(flag, fx, fy, kingdomColour, 1);
       marker.add(flag);
+      if (growth && !this.reduced) {
+        flag.setY(-60).setAlpha(0);
+        this.tweens.add({ targets: flag, y: 0, alpha: 1, delay: 160, duration: 500, ease: 'Back.easeOut' });
+      }
     }
     if (moment.kind === 'march') {
       this.launchTimes.set(moment.armyId, time);
@@ -452,6 +461,39 @@ class MapScene extends AtlasScene {
       marker.setY(moment.kind === 'battle' && moment.tookRegion ? 45 : 12).setAlpha(0);
       this.tweens.add({ targets: marker, y: 0, alpha: 1, duration: 540, ease: 'Cubic.easeOut' });
     }
+  }
+
+  private growBorder(regionId: string) {
+    const growth = { regionId, scale: 0.18 };
+    this.borderGrowth = growth;
+    this.ownerBorders.get(regionId)?.setScale(growth.scale);
+    this.tweens.add({
+      targets: growth,
+      scale: 1,
+      duration: 800,
+      ease: 'Cubic.easeOut',
+      onUpdate: () => this.ownerBorders.get(regionId)?.setScale(growth.scale),
+      onComplete: () => {
+        this.ownerBorders.get(regionId)?.setScale(1);
+        if (this.borderGrowth === growth) this.borderGrowth = null;
+      },
+    });
+  }
+
+  private paintFlag(g: Phaser.GameObjects.Graphics, x: number, y: number, colour: number, scale: number) {
+    g.fillStyle(p.ink).fillRect(x - 2 * scale, y, 5 * scale, 62 * scale);
+    g.fillStyle(p.sun)
+      .fillCircle(x, y, 4 * scale)
+      .fillRect(x - scale, y, 2 * scale, 60 * scale);
+    g.fillTriangle(x, y + scale, x + 43 * scale, y + 17 * scale, x, y + 34 * scale);
+    g.fillStyle(colour).fillTriangle(
+      x + 3 * scale,
+      y + 5 * scale,
+      x + 34 * scale,
+      y + 17 * scale,
+      x + 3 * scale,
+      y + 29 * scale,
+    );
   }
 
   protected tap(x: number, y: number) {
@@ -607,6 +649,7 @@ class MapScene extends AtlasScene {
     }
     const borders = this.add.graphics().setDepth(3);
     list.push(borders);
+    this.ownerBorders.clear();
     const kingdom = this.add
       .graphics()
       .setDepth(3.1)
@@ -640,15 +683,22 @@ class MapScene extends AtlasScene {
         return;
       }
       const colour = FACTION_HEX[this.factions.get(owner) ?? 'blue'];
-      borders.fillStyle(colour, BORDER.fill * faded).fillPoints(rimOf(BORDER.rim), true, true);
+      const border = this.add.graphics({ x: centre[0], y: centre[1] }).setDepth(3);
+      if (this.borderGrowth?.regionId === region.id) border.setScale(this.borderGrowth.scale);
+      list.push(border);
+      this.ownerBorders.set(region.id, border);
+      const localRim = (k: number) => rimOf(k).map((v) => v.subtract(new Phaser.Math.Vector2(...centre)));
+      border.fillStyle(colour, BORDER.fill * faded).fillPoints(localRim(BORDER.rim), true, true);
       for (const band of BORDER.bands)
-        borders.lineStyle(band.width, colour, band.alpha * faded).strokePoints(rimOf(band.inset), true, true);
-      borders
+        border
+          .lineStyle(band.width, colour, band.alpha * faded)
+          .strokePoints(localRim(band.inset), true, true);
+      border
         .lineStyle(BORDER.width + 3, BORDER.shadow, BORDER.shadowAlpha * faded)
-        .strokePoints(rimOf(BORDER.rim), true, true);
-      borders.lineStyle(BORDER.width, colour, faded).strokePoints(rimOf(BORDER.rim), true, true);
+        .strokePoints(localRim(BORDER.rim), true, true);
+      border.lineStyle(BORDER.width, colour, faded).strokePoints(localRim(BORDER.rim), true, true);
       if (owner === this.atlas.myKingdomId)
-        borders.lineStyle(2, BORDER.mineHighlight, faded).strokePoints(rimOf(0.915), true, true);
+        border.lineStyle(2, BORDER.mineHighlight, faded).strokePoints(localRim(0.915), true, true);
       kingdom.fillStyle(colour, KINGDOM_FILL.alpha * faded).fillPoints(pts, true, true);
       const sum = kingdoms.get(owner) ?? { x: 0, y: 0, n: 0, name: region.detail?.ownerName ?? '' };
       sum.x += centre[0];
@@ -940,6 +990,7 @@ class MapScene extends AtlasScene {
     const { live } = this.ops();
     const mine = this.atlas.myKingdomId;
     const list = this.liveObjects;
+    this.drawSettlements(list);
     const text = (x: number, y: number, value: string, size: number, depth: number) => {
       const t = mapLabel(this, x, y, value).setDepth(depth);
       list.push(t);
@@ -1047,6 +1098,51 @@ class MapScene extends AtlasScene {
     });
     this.drawSites();
     this.updateLabels();
+  }
+
+  private drawSettlements(objects: Phaser.GameObjects.GameObject[]) {
+    this.settlementCarts = [];
+    const flags = new Map<string, number>();
+    for (const claim of this.atlas.settlements) {
+      const index = this.regionIndex(claim.regionId);
+      const to = this.geo.centres[index];
+      const cell = this.geo.cells[index];
+      if (!to || !cell || this.atlas.regions[index]?.detail?.ownerKingdomId) continue;
+      const colour = FACTION_HEX[this.factions.get(claim.kingdomId) ?? 'blue'];
+      const count = flags.get(claim.regionId) ?? 0;
+      flags.set(claim.regionId, count + 1);
+      const flag = this.add.graphics().setDepth(TOP + 7);
+      this.paintFlag(flag, to[0] - 12 + count * 21, to[1] - 41, colour, 0.66);
+      const rim = inset(cell, to, Math.max(0.65, BORDER.rim - count * 0.055));
+      for (const [i, a] of rim.entries()) {
+        const b = rim[(i + 1) % rim.length];
+        if (!b) continue;
+        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (let d = 3; d < length; d += 12) {
+          const x = a[0] + ((b[0] - a[0]) * d) / length;
+          const y = a[1] + ((b[1] - a[1]) * d) / length;
+          flag.fillStyle(p.ink, 0.86).fillCircle(x, y, 3.8);
+          flag.fillStyle(colour).fillCircle(x, y, 2.75);
+        }
+      }
+      objects.push(flag);
+      const from = this.geo.centres[this.regionIndex(claim.originRegionId)];
+      if (claim.status !== 'walking' || !from || !this.atlas.visible.has(claim.originRegionId)) continue;
+      const cart = this.add
+        .graphics()
+        .setDepth(TOP + 8)
+        .setVisible(false);
+      cart.fillStyle(p.ink, 0.4).fillEllipse(0, 8, 36, 10);
+      cart.fillStyle(p.umber).fillRoundedRect(-15, -9, 29, 14, 3).fillRect(11, -2, 11, 3);
+      cart.fillStyle(0xd9a86a).fillRect(-12, -8, 23, 7);
+      cart.fillStyle(colour).fillRoundedRect(-12, -17, 23, 10, 4);
+      for (const x of [-10, 9]) {
+        cart.fillStyle(p.ink).fillCircle(x, 6, 6);
+        cart.fillStyle(p.gold).fillCircle(x, 6, 3);
+      }
+      objects.push(cart);
+      this.settlementCarts.push({ cart, claim, from, to });
+    }
   }
 
   /** World resource sites (M5 step 5): one layer, rebuilt with the live layer. */
@@ -1230,6 +1326,17 @@ class MapScene extends AtlasScene {
     for (const cloud of this.clouds)
       cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);
     const now = this.readNow();
+    for (const { cart, claim, from, to } of this.settlementCarts) {
+      const walking = now >= claim.departsAt && now < claim.arrivesAt;
+      const share = marchFraction({ ...claim, ignoreTruce: true }, now);
+      cart
+        .setVisible(walking)
+        .setPosition(
+          Phaser.Math.Linear(from[0], to[0], share),
+          Phaser.Math.Linear(from[1], to[1], share) + (this.reduced ? 0 : Math.sin(time / 90) * 1.2),
+        )
+        .setScale(to[0] < from[0] ? -1 : 1, 1);
+    }
     const occupied = [...this.plateBounds];
     for (const col of this.columns) {
       const { march } = col;

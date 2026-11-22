@@ -40,6 +40,7 @@ const REASON_WORDS: Record<PopularityReasonKind, string> = {
   defeat: 'هزيمة قريبة',
   famine: 'مجاعة (الأكل خلص)',
   crowding: 'البيوت زحمة',
+  administration: 'إدارة الأقاليم الزيادة',
   grace: 'رجعنا للعادي لأنك غايب',
 };
 

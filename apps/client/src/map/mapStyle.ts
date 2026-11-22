@@ -87,6 +87,7 @@ export function prepareAtlas(map: MapVisualFeed) {
   );
   const colours = ownerColours(regions.flatMap((r) => (r.detail ? [r.detail] : [])));
   const visible = new Set(regions.filter((r) => r.fog.kind === 'visible').map((r) => r.id));
+  const settlements = (map.settlements ?? []).filter((claim) => visible.has(claim.regionId));
   const graph = new Map<string, Set<string>>();
   for (const { a, b } of map.edges) {
     if (!graph.has(a)) graph.set(a, new Set());
@@ -105,7 +106,16 @@ export function prepareAtlas(map: MapVisualFeed) {
         return visible.has(id) && (prev === undefined || graph.get(prev)?.has(id));
       }),
   );
-  return { regions, colours, marches, edges: map.edges, myKingdomId: map.myKingdomId, season: map.season };
+  return {
+    regions,
+    colours,
+    marches,
+    settlements,
+    visible,
+    edges: map.edges,
+    myKingdomId: map.myKingdomId,
+    season: map.season,
+  };
 }
 
 export type AtlasMap = ReturnType<typeof prepareAtlas>;

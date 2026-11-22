@@ -16,6 +16,7 @@ import {
   type TaxLevel,
 } from '../config/popularity.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
+import { administration } from '../map/expansion.ts';
 
 export interface PeopleState {
   readonly popularity: number;
@@ -36,9 +37,11 @@ export interface PopularityInputs {
   readonly populationCap: number;
   /** Soldiers, counted inside the population. */
   readonly military: number;
+  readonly ownedRegions?: number;
 }
 
-export type PopularityReasonKind = 'tax' | 'ration' | 'festival' | 'defeat' | 'famine' | 'crowding' | 'grace';
+export type PopularityReasonKind =
+  'tax' | 'ration' | 'festival' | 'defeat' | 'famine' | 'crowding' | 'grace' | 'administration';
 export interface PopularityReason {
   readonly kind: PopularityReasonKind;
   /** Points added to (or taken from) the target popularity. */
@@ -85,6 +88,8 @@ export function popularityReasons(
     out.push({ kind: 'defeat', value: POPULARITY.defeatPenalty });
   if (inputs.foodEmptyAt !== null && at >= inputs.foodEmptyAt)
     out.push({ kind: 'famine', value: POPULARITY.famineMod });
+  const admin = administration(inputs.ownedRegions ?? 0).popularity;
+  if (admin) out.push({ kind: 'administration', value: admin });
   const fill = inputs.populationCap > 0 ? population / inputs.populationCap : 0;
   if (fill > POPULARITY.crowdingFrom) {
     const share = Math.min(1, (fill - POPULARITY.crowdingFrom) / (1 - POPULARITY.crowdingFrom));

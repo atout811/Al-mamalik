@@ -24,6 +24,7 @@ export interface QuestEvidence {
   builtFarm: boolean;
   trainedSpearmen: number;
   capturedLand: boolean;
+  settledLand?: boolean;
   claimed: readonly QuestId[];
 }
 

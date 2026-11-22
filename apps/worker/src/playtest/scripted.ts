@@ -1,4 +1,5 @@
 import {
+  nearbyEmptyLand,
   autoAttackDraft,
   buildAttackPlan,
   FORTS,
@@ -200,6 +201,7 @@ export class ScriptedBot {
     if (mine) this.points.push({ at: now, points: mine.points });
 
     await this.answerPacts(now, base, k);
+    if (this.persona.id === 'builder' || this.persona.id === 'turtle') await this.settle(now, base, k, map);
     await this.build(now, base, k);
     await this.people(now, base, k);
     await this.sites(now, base, k, map);
@@ -221,6 +223,15 @@ export class ScriptedBot {
         if (at > now) return at;
       }
     return now + p.everyHours * MS_PER_HOUR;
+  }
+
+  private async settle(now: number, base: string, k: KingdomView, map: MapView) {
+    const claimed = new Set(map.settlements.map((s) => s.regionId));
+    const wild = nearbyEmptyLand(map).find((r) => !claimed.has(r.id));
+    if (wild)
+      await this.attempt(now, `settled ${wild.name}`, () =>
+        this.api(`${base}/settlements`, 'POST', { kingdomId: k.id, targetRegionId: wild.id }),
+      );
   }
 
   private async answerPacts(now: number, base: string, k: KingdomView) {
@@ -417,7 +428,10 @@ export class ScriptedBot {
       if (owned.has(e.b)) near.add(e.a);
     }
     const candidates = map.regions
-      .filter((r) => !owned.has(r.id) && near.has(r.id) && !r.protectedUntil)
+      .filter(
+        (r) =>
+          !owned.has(r.id) && near.has(r.id) && !r.protectedUntil && (r.ownerKingdomId || r.banditTroops > 0),
+      )
       .map((r) => ({ r, bandit: r.ownerKingdomId === null }))
       .filter((c) => (this.persona.attacks === 'bandits' ? c.bandit : !c.r.isCapital))
       .sort((a, b) => Number(b.bandit) - Number(a.bandit) || a.r.defence - b.r.defence);
@@ -439,8 +453,10 @@ export class ScriptedBot {
       const risky = this.persona.attacks === 'bandits-then-weakest' && preview.estimate.outlook === 'unknown';
       if (!risky && preview.estimate.outlook !== 'favorable' && preview.estimate.outlook !== 'uncertain')
         continue;
-      const sent = await this.attempt(now, `marched on ${r.name}`, () =>
-        this.api(`${base}/marches`, 'POST', order),
+      const sent = await this.attempt(
+        now,
+        `${r.ownerKingdomId ? 'marched on' : 'sent troops to clear'} ${r.name}`,
+        () => this.api(`${base}/marches`, 'POST', order),
       );
       if (sent) return;
     }

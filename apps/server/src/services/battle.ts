@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   neutralGarrisonAt,
+  type BanditLootEffect,
   CAPITAL_SIEGE,
   MS_PER_HOUR,
   staffCapitalPosts,
@@ -42,6 +43,8 @@ import { endSiege } from './siege.ts';
 import { beginVassalage, freeVassal } from './vassal.ts';
 import { fieldEntrySide, fortRegions } from './regionField.ts';
 import { citadelFell, isLeader, strengthOf } from './lateGame.ts';
+import { awardBanditLoot } from './settlements.ts';
+import { settlePeople } from './popularity.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -615,6 +618,8 @@ export async function finishBattle(
     fate = 'liberated';
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
   } else if (won) {
+    await settlePeople(tx, attacker, at);
+    if (defender) await settlePeople(tx, defender, at);
     await stationArmy(tx, attacker, army.id, regionId, log.attackerAfter);
     fate = await takeRegion(tx, attacker, defender, regionId, at);
   } else {
@@ -631,6 +636,14 @@ export async function finishBattle(
     else if (won) await endSiege(tx, s.id, 'broken', at);
   }
 
+  // Refresh capacity after capture, then fit the loot into the new storage room.
+  const banditCapture = fate === 'captured' && !holder && unitTotal(log.defenderBefore) > 0;
+  if (banditCapture) {
+    await refreshEconomy(tx, (await lockKingdom(tx, attacker.id)) ?? attacker, at);
+  }
+  const loot: BanditLootEffect | null = banditCapture
+    ? await awardBanditLoot(tx, attacker.id, regionId, at)
+    : null;
   await tx.query(
     `update battles set status = 'done', result = $2, captured = $3, outcome = $4, vs_leader = $5, fought_at = $6, pending = null,
        goal = $7, effect = $8::jsonb
@@ -643,14 +656,15 @@ export async function finishBattle(
       won ? defenderIsLeader : attackerIsLeader,
       iso(at),
       goal ?? (raidSite ? 'plunder' : 'capture'),
-      effect ? JSON.stringify(effect) : null,
+      effect || loot ? JSON.stringify(effect ?? loot) : null,
     ],
   );
 
-  // A raid moved stock between the kingdoms: settle from their fresh rows, not the ones read before.
-  await refreshEconomy(tx, isRaid ? ((await lockKingdom(tx, attacker.id)) ?? attacker) : attacker, at);
+  // A victory can move stock or change population. Settle from the latest rows.
+  if (!banditCapture)
+    await refreshEconomy(tx, won ? ((await lockKingdom(tx, attacker.id)) ?? attacker) : attacker, at);
   if (defender)
-    await refreshEconomy(tx, isRaid ? ((await lockKingdom(tx, defender.id)) ?? defender) : defender, at);
+    await refreshEconomy(tx, won ? ((await lockKingdom(tx, defender.id)) ?? defender) : defender, at);
 
   const lost = (before: UnitCounts, after: UnitCounts) => unitTotal(before) - unitTotal(after);
   const what =

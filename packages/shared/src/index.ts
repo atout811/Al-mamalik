@@ -1,5 +1,7 @@
 export * from './config/index.ts';
 export * from './config/map.ts';
+export * from './config/expansion.ts';
+export * from './map/expansion.ts';
 export * from './random.ts';
 export * from './resources/currentAmount.ts';
 export * from './buildings/levels.ts';

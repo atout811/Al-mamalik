@@ -10,6 +10,7 @@ import {
   GarrisonCommand,
   JoinSeasonCommand,
   MarchCommand,
+  SettleCommand,
   RepairCommand,
   MarketCommand,
   PushSubscriptionCommand,
@@ -43,6 +44,7 @@ import { assaultSiege } from './services/siege.ts';
 import { RebellionCommand, StandingDefenceCommand } from '@mamalik/shared';
 import { declareRebellion, previewRebellion } from './services/vassal.ts';
 import { processDueEvents } from './services/events.ts';
+import { startSettlement } from './services/settlements.ts';
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { holdFestival, setPopularity } from './services/popularity.ts';
@@ -533,6 +535,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       now: now(),
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
+    return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/settlements', async (req, reply) => {
+    const user = await requireUser(req);
+    const body = SettleCommand.parse(req.body);
+    if (body.kingdomId !== param(req, 'kingdomId')) throw new ApiError(400, 'bad_request');
+    await startSettlement(deps.db, { ...body, userId: user.id, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, body.kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 

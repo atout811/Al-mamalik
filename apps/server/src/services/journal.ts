@@ -198,6 +198,13 @@ export async function collectJournalData(
      order by happened_at, id`,
     [seasonId, from, to],
   );
+  const settled = await tx.query<{ kingdom: string; region: string }>(
+    `select k.name as kingdom, r.name as region from settlements s
+     join kingdoms k on k.id = s.kingdom_id join regions r on r.id = s.region_id
+     where s.season_id = $1 and s.status = 'done' and s.done_at >= $2 and s.done_at < $3
+     order by s.done_at, s.id`,
+    [seasonId, from, to],
+  );
   const phase = phaseAt(season.starts_at.getTime(), season.ends_at.getTime(), at);
   const [citadel] = await tx.query<{ owner_name: string | null }>(
     `select k.name as owner_name from regions r left join kingdoms k on k.id = r.owner_kingdom_id
@@ -219,6 +226,7 @@ export async function collectJournalData(
     },
     pointsChanges,
     politics: politics.map((line) => line.body),
+    settlements: settled.map(({ kingdom, region }) => `${kingdom} استوطن ${region}`),
     pactsEnding: pacts.map(({ aName, bName, endsAt, today }) => ({ aName, bName, endsAt, today })),
   };
 }

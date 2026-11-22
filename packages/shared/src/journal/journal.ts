@@ -52,6 +52,7 @@ export interface JournalData {
   readonly kingdoms: readonly JournalKingdom[];
   readonly ranking?: readonly ScoreRow[];
   readonly politics?: readonly string[];
+  readonly settlements?: readonly string[];
   /** Every pact that ends in the next 24 hours, so nobody finds out by losing a region (round 2). */
   readonly pactsEnding?: readonly JournalPactEnd[];
   readonly pointsChanges?: Readonly<Record<string, ReturnType<typeof scoreChanges>>>;
@@ -167,6 +168,8 @@ export function formatGroupJournal(data: JournalData): string {
 
   if (data.politics?.length)
     lines.push('', '🤝 العهود والتجارة', ...data.politics.map((line) => `• ${line}`));
+  if (data.settlements?.length)
+    lines.push('', '🚩 الاستيطان', ...data.settlements.map((line) => `• ${line}`));
   if (data.pactsEnding?.length)
     lines.push('', '⏳ عهود بتنتهي خلال 24 ساعة', ...data.pactsEnding.map((p) => `• ${pactEndText(p)}`));
 

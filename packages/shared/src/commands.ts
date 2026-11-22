@@ -98,6 +98,12 @@ export const MarchCommand = z.object({
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
 
+export const SettleCommand = z.strictObject({
+  kingdomId: z.string().uuid(),
+  targetRegionId: z.string().uuid(),
+});
+export type SettleCommand = z.infer<typeof SettleCommand>;
+
 export const RepairCommand = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('building'), type: z.string().min(1).max(30) }),
   z.strictObject({
@@ -210,6 +216,9 @@ export const API_ERRORS = [
   'not_enough_units',
   'no_route',
   'same_region',
+  'settle_not_empty',
+  'settle_not_neighbor',
+  'settle_already_sent',
   'fort_busy',
   'fort_empty_edit',
   'fort_too_many',

@@ -12,6 +12,7 @@ import {
   isBuildingId,
 } from '@mamalik/shared';
 import type { GoalEffect, GoalPreview } from '../api.ts';
+import { lootText } from '@mamalik/shared';
 import type { Block } from '../ui/panel/blocks.ts';
 
 export interface GoalChoice {
@@ -116,6 +117,10 @@ export function effectLine(
   role: 'attacker' | 'defender',
 ): string | null {
   if (!effect) return null;
+  if (effect.goal === 'bandit_loot') {
+    const overflow = lootText(effect.overflow);
+    return `غنيمة قطاع الطرق: ${lootText(effect.taken) || 'المخزن مليان'}${overflow ? ` · ضاع ${overflow} عشان المخزن ما شالش` : ''}`;
+  }
   if (effect.goal === 'plunder')
     return effect.total > 0
       ? role === 'attacker'

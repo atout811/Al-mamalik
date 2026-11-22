@@ -37,6 +37,8 @@ import { kingdomBonuses, type KingdomBonuses } from './lateGame.ts';
 import { peopleEconomy, peopleView } from './popularity.ts';
 import { loadStaffing } from './sites.ts';
 import type { GoalEffect } from './raids.ts';
+import type { BanditLootEffect, SettlementClaim } from '@mamalik/shared';
+import { settlementClaims } from './settlements.ts';
 
 export interface PeopleView extends PopularityView {
   tax: TaxLevel;
@@ -87,6 +89,7 @@ export interface KingdomView {
   }[];
   /** Soldiers trained, marching, stationed or in training orders, as population. */
   militaryPopulation: number;
+  settlements: SettlementClaim[];
   armies: {
     id: string;
     status: 'stationed' | 'marching';
@@ -126,7 +129,7 @@ export interface KingdomView {
     log: BattleLog;
     /** What the attacker set out to do and what it did (M5 step 8). */
     goal: AttackGoal;
-    effect: GoalEffect | null;
+    effect: GoalEffect | BanditLootEffect | null;
   }[];
   fort: FortView;
   garrison: GarrisonView;
@@ -347,7 +350,7 @@ export async function getOwnKingdom(
     fought_at: Date;
     log: BattleLog;
     goal: AttackGoal;
-    effect: GoalEffect | null;
+    effect: GoalEffect | BanditLootEffect | null;
   }>(
     `select b.id, r.name as region_name, b.attacker_kingdom_id, ak.name as attacker_name, dk.name as defender_name,
             b.result, b.captured, b.outcome, b.fought_at, b.log, b.goal, b.effect
@@ -451,9 +454,10 @@ export async function getOwnKingdom(
     arrivesAt: a.arrives_at?.getTime() ?? null,
     path: a.status === 'marching' && Array.isArray(a.path) ? a.path : null,
   }));
-  const [quests, results] = await Promise.all([
+  const [quests, results, settlements] = await Promise.all([
     questEvidence(db, kingdomId, row.claimed_quests),
     recentResults(db, kingdomId, economyRegions),
+    settlementClaims(db, row.season_id, kingdomId),
   ]);
   const {
     view,
@@ -490,6 +494,7 @@ export async function getOwnKingdom(
       tributeIn,
     }),
     quests,
+    settlements,
     results,
     population: Math.floor(peopleState.population),
     populationCap: row.population_cap,

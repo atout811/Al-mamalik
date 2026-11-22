@@ -72,6 +72,10 @@ export async function peopleContext(
   const hours = hoursUntilEmpty(food, at);
   const festivalUntil = time(row['festival_until']);
   const kind = row['festival_kind'] as FestivalKind | null;
+  const [regions] = await tx.query<{ count: number }>(
+    'select count(*)::int as count from regions where owner_kingdom_id = $1',
+    [row.id],
+  );
   return {
     state: {
       popularity: Number(row['popularity']),
@@ -87,6 +91,7 @@ export async function peopleContext(
       foodEmptyAt: hours === null ? null : at + Math.ceil(hours * MS_PER_HOUR),
       populationCap: row.population_cap,
       military: military ?? (await militaryPopulation(tx, row.id)),
+      ownedRegions: regions?.count ?? 0,
     },
   };
 }

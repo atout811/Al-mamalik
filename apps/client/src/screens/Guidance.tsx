@@ -12,6 +12,7 @@ import {
   suggestedBuild,
   todaysMoves,
   currentAmount,
+  nearbyEmptyLand,
   type BuildingId,
   type QuestId,
   type ResourceCost,
@@ -46,6 +47,7 @@ const buildingName = (type: string) => BUILDINGS[type as BuildingId]?.nameAr ?? 
 export const defenceText = (estimate: number) => `المهاجم محتاج حوالي ${estimate} جندي`;
 
 export function objective(kingdom: KingdomView): string {
+  if (kingdom.quests.builtFarm && !kingdom.quests.settledLand) return 'استوطن الأرض الفاضية';
   const next = dayOneQuests(kingdom.quests).find((s) => !s.complete);
   return next ? QUEST_LABEL[next.id] : 'شوف التحركات المقترحة';
 }
@@ -76,6 +78,8 @@ export function Guidance({
   );
   const seasonOpen =
     kingdom.season.status !== 'ended' && now >= kingdom.season.startsAt && now < kingdom.season.endsAt;
+  const emptyLand = nearbyEmptyLand(map)[0];
+  const settling = map.settlements?.find((s) => s.kingdomId === kingdom.id);
   const children: Block[] = quests.flatMap((step): Block[] => {
     const summary: Block = {
       k: 'row',
@@ -174,6 +178,16 @@ export function Guidance({
         ],
       },
     ];
+  });
+  children.push({
+    k: 'row',
+    h: 68,
+    title: 'استوطن الأرض الفاضية',
+    value: kingdom.quests.settledLand ? '✓' : emptyLand && seasonOpen ? 'افتح' : '',
+    ...(settling ? { subtitle: 'المستوطنين اتحركوا' } : emptyLand ? { subtitle: emptyLand.name } : {}),
+    ...(!kingdom.quests.settledLand && emptyLand && seasonOpen
+      ? { onTap: () => onRegion(settling?.regionId ?? emptyLand.id) }
+      : {}),
   });
   const suggestions: Block[] = [];
   if (moves.incoming) {

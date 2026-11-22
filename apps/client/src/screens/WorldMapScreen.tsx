@@ -149,21 +149,31 @@ export function WorldMapScreen({
     .filter((b) => b.type === 'fort')
     .map((b) => `${b.regionId}:${b.level}`)
     .join(',');
-  const changeKey = `${kingdom?.regions.map((r) => r.id).join(',') ?? ''}:${kingdom?.battles[0]?.id ?? ''}:${kingdom?.vassals.length ?? 0}:${forts ?? ''}`;
+  const claims = kingdom?.settlements?.map((s) => `${s.id}:${s.status}`).join(',');
+  const changeKey = `${kingdom?.regions.map((r) => r.id).join(',') ?? ''}:${kingdom?.battles[0]?.id ?? ''}:${kingdom?.vassals.length ?? 0}:${forts ?? ''}:${claims ?? ''}`;
   useEffect(() => {
     let active = true;
-    api
-      .map(seasonId)
-      .then(({ map, serverNow }) => {
-        if (!active) return;
-        setError(null);
-        setData({ map, clockOffset: serverNow - Date.now(), seasonId });
-      })
-      .catch((err: unknown) => {
-        if (active) setError(errorMessage(err));
-      });
+    const load = () =>
+      api
+        .map(seasonId)
+        .then(({ map, serverNow }) => {
+          if (!active) return;
+          setError(null);
+          setData({ map, clockOffset: serverNow - Date.now(), seasonId });
+        })
+        .catch((err: unknown) => {
+          if (active) setError(errorMessage(err));
+        });
+    void load();
+    const timer = setInterval(
+      () => {
+        if (!document.hidden) void load();
+      },
+      playtestToken ? 3000 : 30_000,
+    );
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, [seasonId, changeKey, mapNonce]);
 
@@ -560,6 +570,10 @@ export function WorldMapScreen({
           onOpenPolitics={onOpenPolitics}
           onOpenField={() => setSheet({ kind: 'field', id: selected.id })}
           onOpenSite={(key) => setSheet({ kind: 'site', regionId: selected.id, key })}
+          onSettled={() => {
+            closeSheet();
+            setMapNonce((nonce) => nonce + 1);
+          }}
           onClose={closeSheet}
         />
       )}

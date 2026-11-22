@@ -19,18 +19,20 @@ import { processDueEvents } from './events.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 
 export async function questEvidence(db: Queryable, id: string, claimed: QuestId[]): Promise<QuestEvidence> {
-  const [facts] = await db.query<{ farm: boolean; spearmen: number; land: boolean }>(
+  const [facts] = await db.query<{ farm: boolean; spearmen: number; land: boolean; settled: boolean }>(
     `select
         exists(select 1 from build_queue where kingdom_id = $1 and status = 'done' and building_type = 'farm') as farm,
         coalesce((select sum(count) from training_queue where kingdom_id = $1 and status = 'done' and unit_type = $2), 0)::int as spearmen,
         exists(select 1 from battles b where b.status = 'done' and b.attacker_kingdom_id = $1 and b.captured and b.result = 'attacker_won'
-          and not exists(select 1 from kingdoms k where k.capital_region_id = b.region_id)) as land`,
+          and not exists(select 1 from kingdoms k where k.capital_region_id = b.region_id)) as land,
+        exists(select 1 from settlements where kingdom_id = $1 and status = 'done') as settled`,
     [id, FIRST_TRAINING.unit],
   );
   return {
     builtFarm: facts?.farm ?? false,
     trainedSpearmen: facts?.spearmen ?? 0,
     capturedLand: facts?.land ?? false,
+    settledLand: facts?.settled ?? false,
     claimed,
   };
 }
@@ -75,6 +77,7 @@ type ResultRow = {
   result_line: string | null;
 } & (
   | { kind: 'build'; region_id: string }
+  | { kind: 'settle'; region_id: string }
   | { kind: 'train' | 'fort'; region_id: null }
   | {
       kind: 'battle';
@@ -102,7 +105,10 @@ export async function recentResults(
        select id, 'fort', completes_at, '', jsonb_array_length(place), null, null, null, null, null
        from fort_orders where kingdom_id = $1 and status = 'done'
        union all
-       select b.id, 'battle', b.fought_at, r.name, (k.capital_region_id is not null)::int, r.id, null,
+       select s.id, 'settle', s.done_at, r.name, 0, r.id, null, null, null, null
+       from settlements s join regions r on r.id = s.region_id where s.kingdom_id = $1 and s.status = 'done'
+       union all
+       select b.id, 'battle', b.fought_at, r.name, (k.capital_region_id is not null)::int, r.id, b.effect->>'goal',
          b.attacker_kingdom_id = $1, b.result = 'attacker_won', b.captured
        from battles b join regions r on r.id = b.region_id
        left join kingdoms k on k.id = b.defender_kingdom_id and k.capital_region_id = r.id
@@ -115,6 +121,8 @@ export async function recentResults(
     const region = regions.find((r) => r.id === result.region_id);
     const base = { id: `${result.kind}:${result.id}`, at };
     switch (result.kind) {
+      case 'settle':
+        return { ...base, kind: 'settle', regionId: result.region_id, line: `حدودك كبرت: ${result.detail}` };
       case 'build':
         return {
           ...base,
@@ -127,6 +135,7 @@ export async function recentResults(
         };
       case 'battle': {
         const won = result.as_attacker === result.attacker_won;
+        const banditCapture = result.as_attacker && result.result_line === 'bandit_loot';
         return {
           ...base,
           kind: 'battle',
@@ -134,6 +143,7 @@ export async function recentResults(
           battleId: result.id,
           won,
           tookRegion: won && result.as_attacker && result.captured,
+          ...(banditCapture ? { banditCapture } : {}),
           line: battleResult(
             result.detail,
             result.as_attacker,

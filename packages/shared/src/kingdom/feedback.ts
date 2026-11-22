@@ -21,8 +21,16 @@ export type Completion = {
   line: string;
 } & (
   | { kind: 'build'; regionId: string; building: string }
+  | { kind: 'settle'; regionId: string }
   | { kind: 'train' | 'fort' }
-  | { kind: 'battle'; regionId: string; battleId: string; won: boolean; tookRegion: boolean }
+  | {
+      kind: 'battle';
+      regionId: string;
+      battleId: string;
+      won: boolean;
+      tookRegion: boolean;
+      banditCapture?: boolean;
+    }
 );
 
 const number = (n: number) => String(Number(n.toFixed(2)));

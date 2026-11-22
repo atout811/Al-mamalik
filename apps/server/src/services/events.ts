@@ -16,6 +16,7 @@ import { betrayalEnd, treatyEnd, treatyOfferReminder, treatyWarning } from './tr
 import { caravanArrive } from './trade.ts';
 import { citadelTick, seasonPhase } from './lateGame.ts';
 import { seasonStartEvent } from './seasons.ts';
+import { settleArrive, settleDone } from './settlements.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -105,6 +106,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   build_complete: buildComplete,
   train_complete: trainComplete,
   army_arrive: armyArrive,
+  settle_arrive: settleArrive,
+  settle_done: settleDone,
   battle_end: finishBattle,
   repair_done: repairDone,
   daily_journal: dailyJournal,
@@ -146,7 +149,13 @@ export async function processDueEvents(
     let filter = '';
     if (opts.kingdomId) {
       params.push(opts.kingdomId);
-      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2)`;
+      // Settlement races must see the same event order from either kingdom's request.
+      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2
+        or (season_id = (select season_id from kingdoms where id = $2::uuid) and (
+          type in ('settle_arrive', 'settle_done') or (type = 'army_arrive' and exists (
+          select 1 from armies a join settlements s on s.region_id = a.target_region_id
+          where a.id::text = payload->>'armyId' and s.status in ('walking', 'building')
+        )))))`;
     }
     const [event] = await db.query<EventRow>(
       `select id, type, payload, fires_at from scheduled_events
@@ -172,7 +181,7 @@ export async function processDueEvents(
         `update scheduled_events
          set attempts = attempts + 1, last_error = $2,
              status = case when attempts + 1 >= $3 then 'failed' else 'pending' end
-         where id = $1`,
+         where id = $1 and status = 'pending'`,
         [event.id, err instanceof Error ? err.message : String(err), MAX_ATTEMPTS],
       );
       // Stop this run so a broken event can't spin; the next call retries it.
