@@ -56,6 +56,7 @@ import { militaryPopulation, peopleEconomy, schedulePopularityWatch, settlePeopl
 import { fortRegions } from './regionField.ts';
 import { kingdomBonuses } from './lateGame.ts';
 import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
+import { checkReserveAttack } from './seasons.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -697,6 +698,8 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       kingdom.season_id,
     ]);
     if (!target) throw new ApiError(404, 'not_found');
+    if (!target.owner_kingdom_id)
+      await checkReserveAttack(tx, kingdom.season_id, kingdom.starts_at.getTime(), target.id, input.now);
     const goal = input.goal ?? 'capture';
     if (
       (input.burnTarget && goal !== 'burn') ||

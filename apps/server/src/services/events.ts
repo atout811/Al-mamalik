@@ -15,6 +15,7 @@ import { resourcesFromRow } from './kingdoms.ts';
 import { betrayalEnd, treatyEnd, treatyOfferReminder, treatyWarning } from './treaties.ts';
 import { caravanArrive } from './trade.ts';
 import { citadelTick, seasonPhase } from './lateGame.ts';
+import { seasonStartEvent } from './seasons.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -125,6 +126,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   caravan_arrive: caravanArrive,
   citadel_tick: citadelTick,
   season_phase: seasonPhase,
+  season_start: seasonStartEvent,
 };
 
 /**

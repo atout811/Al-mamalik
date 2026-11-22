@@ -5,7 +5,6 @@ import {
   isTruce,
   MS_PER_HOUR,
   RESOURCE_IDS,
-  SEASON_LENGTH_DAYS,
   truceHoursBetween,
   type KingdomResources,
 } from '@mamalik/shared';
@@ -55,8 +54,9 @@ export function resolveId(input: string, ids: readonly string[]): string {
 export function timeLine(clock: ClockView, season: { startsAt: number; endsAt: number }) {
   const from = Date.parse(cairoDayKey(season.startsAt));
   const today = Date.parse(cairoDayKey(clock.gameNow));
-  const day = Math.min(SEASON_LENGTH_DAYS, Math.max(1, (today - from) / (24 * MS_PER_HOUR) + 1));
-  return `${date(clock.gameNow)} Cairo | ${clock.paused ? 'paused' : `${clock.speed}×`} | truce ${isTruce(clock.gameNow) ? 'yes' : 'no'} | day ${day}/${SEASON_LENGTH_DAYS}${clock.gameNow >= season.endsAt ? ' (ended)' : ''}`;
+  const length = (Date.parse(cairoDayKey(season.endsAt)) - from) / (24 * MS_PER_HOUR) + 1;
+  const day = Math.min(length, Math.max(1, (today - from) / (24 * MS_PER_HOUR) + 1));
+  return `${date(clock.gameNow)} Cairo | ${clock.paused ? 'paused' : `${clock.speed}×`} | truce ${isTruce(clock.gameNow) ? 'yes' : 'no'} | day ${day}/${length}${clock.gameNow >= season.endsAt ? ' (ended)' : ''}`;
 }
 
 export function resourcesLine(resources: KingdomResources, now: number, detailed = false) {

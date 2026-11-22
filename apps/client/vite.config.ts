@@ -18,10 +18,14 @@ export default defineConfig(({ command, mode, isPreview }) => {
     ...(playtest ? { cacheDir: '../../.playtest/vite' } : {}),
     define: { 'import.meta.env.PLAYTEST': JSON.stringify(playtest ? '1' : '0') },
     server: {
-      ...(playtest ? { host: '127.0.0.1', port: 5180, strictPort: true } : {}),
+      ...(playtest
+        ? { host: '127.0.0.1', port: Number(process.env.PLAYTEST_CLIENT_PORT ?? 5180), strictPort: true }
+        : {}),
       proxy: {
         '/api': {
-          target: playtest ? 'http://127.0.0.1:3100' : 'http://localhost:3000',
+          target: playtest
+            ? `http://127.0.0.1:${process.env.PLAYTEST_API_PORT ?? 3100}`
+            : 'http://localhost:3000',
           rewrite: (path) => path.replace(/^\/api/, ''),
         },
       },

@@ -11,7 +11,7 @@ const describe = (value: RefusalValue | undefined) =>
             .map(([key, n]) => `${key} ${Math.round(Number(n) * 10) / 10}`)
             .join(', ');
 
-const BASE = 'http://127.0.0.1:3100';
+const BASE = `http://127.0.0.1:${process.env.PLAYTEST_API_PORT ?? 3100}`;
 
 export function client(name?: string, runner = false) {
   return async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {

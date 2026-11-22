@@ -5,6 +5,8 @@ import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { dailyJournal } from './services/journal.ts';
+import { seasonEndsAt } from '@mamalik/shared';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -33,9 +35,8 @@ beforeEach(async () => {
   await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
   ({ seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 3,
     seed: 'a',
   }));
   const res = await app.inject({
@@ -45,6 +46,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
+  await startTestSeason(db, seasonId, STARTS);
 });
 
 afterEach(async () => {
@@ -111,7 +113,7 @@ describe('daily journal', () => {
     const pushes = await db.query<{ n: number }>(
       `select count(*)::int as n from push_outbox where title = 'جرنال الممالك'`,
     );
-    expect(pushes[0]?.n).toBe(1);
+    expect(pushes[0]?.n).toBe(3);
 
     const next = await pending();
     expect(next).toHaveLength(1);
@@ -123,16 +125,12 @@ describe('daily journal', () => {
     const again = await db.query<{ n: number }>(
       `select count(*)::int as n from push_outbox where title = 'جرنال الممالك'`,
     );
-    expect(again[0]?.n).toBe(1);
+    expect(again[0]?.n).toBe(3);
   });
 
   it('stops scheduling after the season ends', async () => {
-    let at = nextJournalAt(STARTS);
-    for (let i = 0; i < 6; i++) {
-      clock = at;
-      await processDueEvents(db, at);
-      at = nextJournalAt(at);
-    }
+    clock = seasonEndsAt(STARTS, 14);
+    await processDueEvents(db, clock);
     expect(await pending()).toHaveLength(0);
     expect((await journals()).json().journals.length).toBeGreaterThanOrEqual(2);
   });

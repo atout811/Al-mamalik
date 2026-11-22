@@ -500,6 +500,8 @@ function demoWorld() {
     startsAt: kingdom.season.startsAt,
     endsAt: kingdom.season.endsAt,
     maxPlayers: 15,
+    joinOpen: false,
+    myKingdomName: kingdom.name,
     playerCount: NAMES.length,
     myKingdomId: 'k0',
   };
@@ -953,8 +955,9 @@ export const demoApi = {
   pushKey: () => Promise.resolve({ publicKey: null }),
   pushSubscribe: () => Promise.resolve({}),
   pushUnsubscribe: () => Promise.resolve({}),
-  seasons: () => Promise.resolve({ seasons: [w().season], serverNow: Date.now() }),
-  join: () => Promise.resolve({ kingdomId: 'k0' }),
+  seasons: () => Promise.resolve({ seasons: [w().season], serverNow: Date.now(), seasonAdmin: false }),
+  join: () => Promise.resolve({ kingdomId: 'k0', pending: false }),
+  startSeason: () => Promise.resolve({ result: 'unchanged' }),
   map: () => {
     const { kingdom, map } = w();
     seedCrews();

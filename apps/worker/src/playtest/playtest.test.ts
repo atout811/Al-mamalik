@@ -14,7 +14,7 @@ import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
 import type { JournalView } from '../../../server/src/services/journal.ts';
 import type { KingdomView } from '../../../server/src/services/kingdoms.ts';
-import { createSeason, joinSeason } from '../../../server/src/services/seasons.ts';
+import { createSeason, joinSeason, startSeason } from '../../../server/src/services/seasons.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -52,13 +52,15 @@ it('runs game time through the truce, a march warning, the journal and storage o
 
   const bot = (n: number) => ({ authorization: `Bearer playtest:bot${n}` });
   try {
-    const { seasonId } = await createSeason(db, { name: 'Day test', players: 3, startsAt, seed: 'clock' });
+    const { seasonId } = await createSeason(db, { name: 'Day test', seatsMax: 3, startsAt, seed: 'clock' });
     const kingdoms: string[] = [];
     for (const n of [1, 2, 3]) {
       const { id: userId } = await verify(`playtest:bot${n}`);
       const { kingdomId } = await joinSeason(db, { userId, seasonId, kingdomName: `bot${n}`, now: startsAt });
       kingdoms.push(kingdomId);
     }
+
+    await startSeason(db, seasonId, startsAt);
     const [a, b, c] = kingdoms;
     await preparePlaytestTables(db);
     expect((await app.inject('/dev/clock')).statusCode).toBe(404);
@@ -111,8 +113,9 @@ it('runs game time through the truce, a march warning, the journal and storage o
       await jump(1);
       expect((await change('training', { unit: 'spearman', count: 6 })).statusCode).toBe(201);
       await jump(1);
-      const defender = await get(2);
-      const target = defender.regions.find((r) => r.id !== defender.capitalRegionId);
+      // Exercise a one-hop frontier raid so the march can finish within the first 24 hours.
+      const target = (await get(1)).regions.find((r) => r.id !== capitalRegionId);
+      await db.query('update regions set owner_kingdom_id = $2 where id = $1', [target?.id, b]);
       const march = await change('marches', {
         fromRegionId: capitalRegionId,
         targetRegionId: target?.id,

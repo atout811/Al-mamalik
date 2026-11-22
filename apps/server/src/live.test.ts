@@ -5,6 +5,7 @@ import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { finishBattle } from './services/battle.ts';
 import { processDueEvents } from './services/events.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -49,9 +50,8 @@ beforeEach(async () => {
   }
   ({ seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 7,
     seed: 'a',
   }));
   for (const [k, id] of Object.entries(USERS)) {
@@ -64,6 +64,7 @@ beforeEach(async () => {
       })
     ).json().kingdomId as string;
   }
+  await startTestSeason(db, seasonId, STARTS);
 });
 
 afterEach(async () => {

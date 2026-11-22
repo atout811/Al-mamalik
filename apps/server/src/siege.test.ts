@@ -15,6 +15,7 @@ import { lockKingdom } from './services/build.ts';
 import { processDueEvents } from './services/events.ts';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -116,9 +117,8 @@ beforeEach(async () => {
   }
   ({ seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 7,
     seed: 'a',
   }));
   const join = async (user: string, kingdomName: string) =>
@@ -132,6 +132,7 @@ beforeEach(async () => {
     ).json().kingdomId as string;
   aId = await join(A_USER, 'مملكة ألفا');
   bId = await join(B_USER, 'مملكة بيتا');
+  await startTestSeason(db, seasonId, STARTS);
 });
 
 afterEach(async () => {

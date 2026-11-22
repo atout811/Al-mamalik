@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   CATCH_UP,
+  citadelGarrison,
+  CITADEL,
+  unitTotal,
   MS_PER_HOUR,
   buildSeconds,
   nextJournalAt,
@@ -12,6 +15,7 @@ import { storeBattle } from './services/battle.ts';
 import { buildApp } from './app.ts';
 import { processDueEvents } from './services/events.ts';
 import type { MapView } from './services/map.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason, joinSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -46,7 +50,7 @@ beforeEach(async () => {
   clock = start;
   db = await createTestDb();
   app = buildApp({ db, verifyToken: async (token) => ({ id: token }), now: () => clock });
-  ({ seasonId } = await createSeason(db, { name: 'Late', players: 3, startsAt: start, seed: 'late' }));
+  ({ seasonId } = await createSeason(db, { name: 'Late', seatsMax: 3, startsAt: start, seed: 'late' }));
   kingdoms = [];
   for (const [index, userId] of users.entries()) {
     await db.addAuthUser(userId);
@@ -55,6 +59,7 @@ beforeEach(async () => {
       (await joinSeason(db, { userId, seasonId, kingdomName: `Kingdom ${index}`, now: start })).kingdomId,
     );
   }
+  await startTestSeason(db, seasonId, start);
 });
 afterEach(async () => {
   await app.close();
@@ -62,13 +67,13 @@ afterEach(async () => {
 });
 
 describe('season phases', () => {
-  it('opens the contest phase on day 8 with a journal line and a push to everyone', async () => {
-    clock = start + 6 * DAY;
+  it('opens the contest phase on day 5 with a journal line and a push to everyone', async () => {
+    clock = start + 3 * DAY;
     await processDueEvents(db, clock);
     expect((await map()).lateGame.phase).toMatchObject({ index: 1, id: 'expansion', citadelOpen: false });
     expect((await map()).lateGame.citadel?.pointsPerHour).toBe(0);
 
-    clock = start + 7 * DAY + MS_PER_HOUR;
+    clock = start + 4 * DAY + MS_PER_HOUR;
     await processDueEvents(db, clock);
     const view = (await map()).lateGame;
     expect(view.phase).toMatchObject({ index: 2, id: 'contest', citadelOpen: true });
@@ -91,13 +96,13 @@ describe('season phases', () => {
 });
 
 describe('Great Citadel', () => {
-  it('pays 1 point an hour to its holder from day 8 and 2 in the last 3 days, once per hour', async () => {
+  it('pays 1 point an hour to its holder from day 5 and 2 in the last 3 days, once per hour', async () => {
     await db.query('update regions set owner_kingdom_id = $1, neutral_garrison = $2::jsonb where id = $3', [
       kingdoms[1],
       '{}',
       await citadelId(),
     ]);
-    clock = start + 7 * DAY + 10 * MS_PER_HOUR;
+    clock = start + 4 * DAY + 10 * MS_PER_HOUR;
     await processDueEvents(db, clock);
     await processDueEvents(db, clock);
     const rows = await db.query<{ points: number }>('select points from citadel_hours where season_id = $1', [
@@ -109,7 +114,7 @@ describe('Great Citadel', () => {
     expect(row?.breakdown.citadel).toBe(rows.length);
     expect((await map()).lateGame.citadel).toMatchObject({ ownerKingdomId: kingdoms[1], open: true });
 
-    clock = start + 19 * DAY;
+    clock = start + 12 * DAY;
     await processDueEvents(db, clock);
     const late = await db.query<{ points: number }>(
       'select points from citadel_hours where season_id = $1 order by hour_at desc limit 1',
@@ -123,9 +128,9 @@ describe('Great Citadel', () => {
     await processDueEvents(db, clock);
     expect(await db.query('select 1 from citadel_hours where season_id = $1', [seasonId])).toHaveLength(0);
     const garrison = (await map()).lateGame.citadel?.troops ?? 0;
-    // 390 at the start; by day 10 it has lost 8% a day since day 8.
-    expect(garrison).toBeLessThan(390);
-    expect(garrison).toBeGreaterThan(130);
+    const opening = unitTotal(citadelGarrison(3));
+    expect(garrison).toBeLessThan(opening);
+    expect(garrison).toBeGreaterThan(opening * CITADEL.garrisonFloorShare);
   });
 });
 

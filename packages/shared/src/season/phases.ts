@@ -1,4 +1,6 @@
 import { CITADEL, SEASON_PHASES, type SeasonPhaseDef, type SeasonPhaseId } from '../config/lateGame.ts';
+import { GAME_TIME_ZONE } from '../config/season.ts';
+import { toLocal } from '../time/zoned.ts';
 import { POINTS } from '../config/points.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
 
@@ -6,13 +8,20 @@ const DAY_MS = 24 * MS_PER_HOUR;
 
 /** Whole days a season spans (21 for a season that ends on day 21 at 22:00, whatever hour it starts). */
 export function seasonLengthDays(startsAt: UtcMillis, endsAt: UtcMillis): number {
-  return Math.max(1, Math.round((endsAt - startsAt) / DAY_MS + 0.5));
+  const day = (at: UtcMillis) => {
+    const { year, month, day } = toLocal(at, GAME_TIME_ZONE);
+    return Date.UTC(year, month - 1, day);
+  };
+  return Math.max(1, (day(endsAt) - day(startsAt)) / DAY_MS + 1);
 }
 
 /** When each phase opens: the first at the start, the others at whole days (day 8 and day 15 of 21). */
 export function phaseStarts(startsAt: UtcMillis, endsAt: UtcMillis): UtcMillis[] {
   const days = seasonLengthDays(startsAt, endsAt);
-  return SEASON_PHASES.map((p) => startsAt + Math.round(days * p.startsAtShare) * DAY_MS);
+  return SEASON_PHASES.map((p) => {
+    const wholeDays = p.id === 'contest' ? Math.floor : Math.round;
+    return startsAt + wholeDays(days * p.startsAtShare) * DAY_MS;
+  });
 }
 
 export interface PhaseView extends SeasonPhaseDef {

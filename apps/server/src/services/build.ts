@@ -35,7 +35,7 @@ export async function lockKingdom(tx: Queryable, kingdomId: string): Promise<Kin
   const [row] = await tx.query<KingdomRow>(
     `select k.*, s.name as season_name, s.status as season_status, s.starts_at, s.ends_at
      from kingdoms k join seasons s on s.id = k.season_id
-     where k.id = $1 for update of k`,
+     where k.id = $1 and k.capital_region_id is not null for update of k`,
     [kingdomId],
   );
   return row;

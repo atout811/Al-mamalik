@@ -1,4 +1,4 @@
-import { marchLegHours } from '@mamalik/shared';
+import { mapDrawRadius, MAP_SCALING, marchLegHours } from '@mamalik/shared';
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import { formatDuration } from '../format.ts';
@@ -149,6 +149,7 @@ const WALKER_OFFSETS: readonly Point[] = [
 
 class MapScene extends AtlasScene {
   private atlas: AtlasMap;
+  private readonly world: number;
   private geo: MapGeometry;
   private select!: Phaser.GameObjects.Graphics;
   private labels: Label[] = [];
@@ -197,9 +198,12 @@ class MapScene extends AtlasScene {
     private onSelect: (id: string | null) => void,
     private ops: () => MapOps,
   ) {
-    super(host, dpr, WORLD, WORLD, 1015, 1040);
+    const wedges = atlas.season?.mapWedges;
+    const world = WORLD * (wedges ? mapDrawRadius(wedges) : 1);
+    super(host, dpr, world, world, world * 1.015, world * 1.04);
+    this.world = world;
     this.atlas = atlas;
-    this.geo = buildGeometry(atlas.regions, WORLD);
+    this.geo = buildGeometry(atlas.regions, this.world);
   }
 
   preload() {
@@ -217,7 +221,7 @@ class MapScene extends AtlasScene {
     registerTsAnimations(this);
     this.cameras.main.setBackgroundColor(WATER_BG);
     this.add
-      .tileSprite(WORLD / 2, WORLD / 2, WORLD * 2, WORLD * 2, T_WATER)
+      .tileSprite(this.world / 2, this.world / 2, this.world * 2, this.world * 2, T_WATER)
       .setTileScale(S, S)
       .setDepth(0);
     this.litRoads = this.add.graphics().setDepth(5);
@@ -237,7 +241,7 @@ class MapScene extends AtlasScene {
       return;
     }
     this.atlas = atlas;
-    this.geo = buildGeometry(atlas.regions, WORLD);
+    this.geo = buildGeometry(atlas.regions, this.world);
     if (this.ready) {
       this.draw();
       this.drawPins();
@@ -549,7 +553,7 @@ class MapScene extends AtlasScene {
     this.columns = [];
     this.clouds = [];
     this.factions = factionMap(this.atlas);
-    const grid = buildGrid(this.atlas, this.geo, WORLD);
+    const grid = buildGrid(this.atlas, this.geo, this.world);
     const roads = roadSegments(this.atlas, this.geo);
     const list = this.objects;
 
@@ -713,7 +717,11 @@ class MapScene extends AtlasScene {
       const faction = owned ? (this.factions.get(d.ownerKingdomId ?? '') ?? 'blue') : 'black';
       const isCitadel = d.terrain === 'great_citadel';
       if (d.isCapital || isCitadel) {
-        this.building(list, faction, 'castle', x, y + 18, isCitadel ? 0.72 : 0.55, look);
+        const citadelScale =
+          (this.atlas.season?.startPlayers ?? 0) > MAP_SCALING.citadelSpriteScaleThreshold
+            ? MAP_SCALING.citadelSpriteScaleOver12
+            : 1;
+        this.building(list, faction, 'castle', x, y + 18, isCitadel ? 0.72 * citadelScale : 0.55, look);
       } else if (owned) {
         this.building(list, faction, 'tower', x, y + 16, 0.55, look);
         this.building(list, faction, 'house1', x - 30, y + 22, 0.42, look);
@@ -1187,7 +1195,27 @@ class MapScene extends AtlasScene {
       (r) => r.detail?.isCapital && r.detail.ownerKingdomId === this.atlas.myKingdomId,
     );
     const c = this.geo.centres[i];
-    if (c) this.focus(c[0], c[1] + 18, this.closeZoom());
+    if (!c) return;
+    const wedges = this.atlas.season?.mapWedges;
+    if (!wedges) {
+      this.focus(c[0], c[1] + 18, this.closeZoom());
+      return;
+    }
+    const mid = this.world / 2;
+    const bearing = ([x, y]: Point) => Math.atan2(y - mid, x - mid);
+    const home = bearing(c);
+    const neighbours = this.geo.centres.filter((point) => {
+      const delta = bearing(point) - home;
+      return Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) <= (3 * Math.PI) / wedges;
+    });
+    const xs = neighbours.map(([x]) => x);
+    const ys = neighbours.map(([, y]) => y);
+    const left = Math.min(...xs),
+      right = Math.max(...xs);
+    const top = Math.min(...ys),
+      bottom = Math.max(...ys);
+    const zoom = Math.min(this.view.width / (right - left + 84), this.view.height / (bottom - top + 112));
+    this.focus((left + right) / 2, (top + bottom) / 2, zoom);
   }
 
   protected override animate(time: number) {

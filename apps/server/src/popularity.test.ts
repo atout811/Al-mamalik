@@ -13,6 +13,7 @@ import {
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -60,9 +61,8 @@ beforeEach(async () => {
   await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
   const { seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 21,
     seed: 'p',
   });
   const res = await app.inject({
@@ -72,6 +72,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
+  await startTestSeason(db, seasonId, STARTS);
 });
 afterEach(async () => {
   await app.close();

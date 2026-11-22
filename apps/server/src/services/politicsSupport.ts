@@ -23,7 +23,7 @@ export const iso = (at: number) => new Date(at).toISOString();
 
 export async function politicsMember(db: Queryable, input: PoliticalInput): Promise<string> {
   const [kingdom] = await db.query<{ season_id: string }>(
-    'select season_id from kingdoms where id = $1 and player_id = $2',
+    'select season_id from kingdoms where id = $1 and player_id = $2 and capital_region_id is not null',
     [input.kingdomId, input.userId],
   );
   if (!kingdom) throw new ApiError(404, 'not_found');
@@ -32,10 +32,10 @@ export async function politicsMember(db: Queryable, input: PoliticalInput): Prom
 
 export async function politicalRival(db: Queryable, seasonId: string, kingdomId: string, rivalId: string) {
   if (kingdomId === rivalId) throw new ApiError(409, 'same_kingdom');
-  const [rival] = await db.query('select 1 from kingdoms where season_id = $1 and id = $2', [
-    seasonId,
-    rivalId,
-  ]);
+  const [rival] = await db.query(
+    'select 1 from kingdoms where season_id = $1 and id = $2 and capital_region_id is not null',
+    [seasonId, rivalId],
+  );
   if (!rival) throw new ApiError(404, 'not_found');
 }
 

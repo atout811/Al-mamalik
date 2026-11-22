@@ -12,7 +12,7 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS, MS_PER_HOUR } from '@mamalik/shared';
+import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS, MS_PER_HOUR, seasonLengthForPlayers } from '@mamalik/shared';
 import type { ClockView } from './clock.ts';
 import { client } from './http.ts';
 import { Camera } from './media.ts';
@@ -23,9 +23,10 @@ import { buildSummary, type SummaryInput } from './summary.ts';
 
 const { values } = parseArgs({
   options: {
-    scripted: { type: 'string', default: '4' },
+    players: { type: 'string' },
+    scripted: { type: 'string' },
     llm: { type: 'string', multiple: true },
-    days: { type: 'string', default: '21' },
+    days: { type: 'string' },
     speed: { type: 'string', default: '1800' },
     idle: { type: 'string', default: '20' },
     out: { type: 'string' },
@@ -38,16 +39,25 @@ const { values } = parseArgs({
 const here = dirname(fileURLToPath(import.meta.url));
 const workspace = resolve(here, '../../../..');
 const D = 24 * MS_PER_HOUR;
-const BASE = 'http://127.0.0.1:3100';
-const CLIENT = 'http://127.0.0.1:5180';
-const scriptedCount = Number(values.scripted);
+const apiPort = Number(process.env.PLAYTEST_API_PORT ?? 3100);
+const clientPort = Number(process.env.PLAYTEST_CLIENT_PORT ?? 5180);
+const BASE = `http://127.0.0.1:${apiPort}`;
+const CLIENT = `http://127.0.0.1:${clientPort}`;
 const llmSeats = values.llm ?? [];
-const days = Number(values.days);
+const scriptedCount = Number(
+  values.scripted ?? (values.players ? Number(values.players) - llmSeats.length : 4),
+);
 const speed = Number(values.speed);
 const idleMs = Number(values.idle) * 1000;
 const players = scriptedCount + llmSeats.length;
+const days = Math.min(
+  Number(values.days ?? seasonLengthForPlayers(players)),
+  seasonLengthForPlayers(players),
+);
 if (!Number.isInteger(scriptedCount) || scriptedCount < 0)
   throw new Error('--scripted must be a whole number');
+if (values.players && Number(values.players) !== players)
+  throw new Error('--players must match scripted and LLM seats');
 if (players < MIN_SEASON_PLAYERS || players > MAX_SEASON_PLAYERS)
   throw new Error(`Total seats must be ${MIN_SEASON_PLAYERS}–${MAX_SEASON_PLAYERS}, got ${players}`);
 if (!Number.isFinite(days) || days < 1) throw new Error('--days must be at least 1');
@@ -98,7 +108,7 @@ async function waitFor(url: string, what: string, ms = 90_000) {
 const personaOrder: Persona['id'][] = ['builder', 'raider', 'turtle', 'twice-a-day'];
 
 async function main() {
-  for (const port of [3100, 5180])
+  for (const port of [apiPort, clientPort])
     if (!(await portFree(port))) throw new Error(`Port ${port} is in use. Stop whatever holds it first.`);
   const lock = join(workspace, '.playtest', 'running.lock');
   if (existsSync(lock))

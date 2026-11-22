@@ -1,4 +1,6 @@
 import {
+  fullAllianceCap,
+  ruinsEventsPerDay,
   neutralGarrisonAt,
   generateSites,
   siteRatePerHour,
@@ -71,7 +73,8 @@ export interface MapView {
   scores: ScoreRow[];
   /** Season phase, the Great Citadel, catch-up and bounty rules (round 2 fixes B and G). */
   lateGame: LateGameView;
-  season: { startsAt: number; endsAt: number };
+  rules: { fullAllianceCap: number; ruinsEventsPerDay: number };
+  season: { startsAt: number; endsAt: number; mapWedges?: number; startPlayers?: number };
 }
 
 /**
@@ -85,11 +88,12 @@ export async function getSeasonMap(
   seasonId: string,
   now: number,
 ): Promise<MapView> {
-  const [mine] = await db.query<{ id: string }>(
-    'select id from kingdoms where season_id = $1 and player_id = $2',
+  const [mine] = await db.query<{ id: string; capital_region_id: string | null }>(
+    'select id, capital_region_id from kingdoms where season_id = $1 and player_id = $2',
     [seasonId, userId],
   );
   if (!mine) throw new ApiError(404, 'not_found');
+  if (!mine.capital_region_id) throw new ApiError(409, 'season_not_started');
 
   const regions = await db.query<{
     id: string;
@@ -145,8 +149,13 @@ export async function getSeasonMap(
   );
 
   const scores = await seasonScores(db, seasonId, now);
-  const [season] = await db.query<{ starts_at: Date | string; ends_at: Date | string }>(
-    'select starts_at, ends_at from seasons where id = $1',
+  const [season] = await db.query<{
+    starts_at: Date;
+    ends_at: Date;
+    start_players: number | null;
+    reserve_wedges: number;
+  }>(
+    "select starts_at, ends_at, (config->>'startPlayers')::int as start_players, reserve_wedges from seasons where id = $1",
     [seasonId],
   );
 
@@ -179,7 +188,18 @@ export async function getSeasonMap(
     seasonId,
     scores,
     lateGame,
-    season: { startsAt, endsAt },
+    rules: {
+      fullAllianceCap: fullAllianceCap(scores.length),
+      ruinsEventsPerDay: ruinsEventsPerDay(season?.start_players ?? scores.length),
+    },
+    season: {
+      startsAt,
+      endsAt,
+      ...(season?.start_players && {
+        startPlayers: season.start_players,
+        mapWedges: season.start_players + season.reserve_wedges,
+      }),
+    },
     myKingdomId: mine.id,
     regions: regions.map((r) => {
       const protection = r.is_capital ? r.protected_until?.getTime() : undefined;

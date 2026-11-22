@@ -1,35 +1,20 @@
-/**
- * Deterministic world map generator: same (players, seed) → same map, always.
- *
- * Layout per player i (θ = the player's angle, h = half the angle between players):
- *
- *   ring      at θ                at θ + h
- *   inner     —                   I  (rich, contested, next to the citadel)
- *   middle    Sin (start)         M
- *   frontier  C   (capital)       F  (between two capitals)
- *   outer     Sout (start)        —
- *
- * Edges: citadel–I; I–I ring; I–Sin(i), I–M(i), I–Sin(i+1); Sin–M–Sin ring; Sin–C; M–F;
- * C–F–C ring; Sout–C, Sout–F(i), Sout–F(i−1).
- * So a capital's own regions never touch another player's, and the nearest enemy capital is 2 hops away.
- */
+/** Deterministic world map with one eight-region wedge per player or reserve seat. */
 import {
   BANDIT_GARRISON,
   BANDIT_TERRAIN_MULTIPLIER,
-  CAPITAL_TERRAIN,
   CITADEL_NAME,
-  FRONTIER_RING_TERRAIN,
-  INNER_RING_TERRAIN,
-  IRON_RINGS,
+  HOME_CAMP,
+  WEDGE_TERRAIN,
+  RESERVE_START_GARRISON_MULTIPLIER,
+  reserveWedgeCount,
+  citadelGarrison,
   LAYOUT_JITTER,
   MAX_SEASON_PLAYERS,
-  MIDDLE_RING_TERRAIN,
   MIN_SEASON_PLAYERS,
   PLAYERS_PER_GOLD_MINE,
   REGION_NAME_PREFIXES,
   REGION_NAME_SUFFIXES,
   RING_RADIUS,
-  STARTING_REGION_TERRAIN,
   UNCLAIMED_START_GARRISON,
   type Garrison,
   type Ring,
@@ -64,11 +49,13 @@ export interface GeneratedStartSlot {
   readonly extras: readonly [number, number];
   /** Join order: the n-th player to join gets the slot with fillOrder n, so early joiners spread out. */
   readonly fillOrder: number;
+  readonly isReserve: boolean;
 }
 
 export interface GeneratedMap {
   readonly players: number;
   readonly seed: string;
+  readonly reserveWedges: readonly number[];
   readonly regions: readonly GeneratedRegion[];
   readonly edges: readonly GeneratedEdge[];
   readonly startSlots: readonly GeneratedStartSlot[];
@@ -111,8 +98,10 @@ class NameGenerator {
   next(terrain: TerrainId): string {
     if (terrain === 'great_citadel') return CITADEL_NAME;
     const prefixes = REGION_NAME_PREFIXES[terrain];
-    for (const suffix of this.rng.shuffle(REGION_NAME_SUFFIXES)) {
-      const name = `${this.rng.pick(prefixes)} ${suffix}`;
+    const candidates = REGION_NAME_SUFFIXES.flatMap((suffix) =>
+      prefixes.map((prefix) => `${prefix} ${suffix}`),
+    );
+    for (const name of this.rng.shuffle(candidates)) {
       if (!this.used.has(name)) {
         this.used.add(name);
         return name;
@@ -127,106 +116,124 @@ class NameGenerator {
   }
 }
 
-export function generateMap(players: number, seed: string): GeneratedMap {
+export function generateMap(
+  players: number,
+  seed: string,
+  reserves = reserveWedgeCount(players),
+): GeneratedMap {
   if (!Number.isInteger(players) || players < MIN_SEASON_PLAYERS || players > MAX_SEASON_PLAYERS) {
     throw new RangeError(
       `generateMap: players must be an integer from ${MIN_SEASON_PLAYERS} to ${MAX_SEASON_PLAYERS}, got ${players}`,
     );
   }
-  const rng = createRng(`map:${players}:${seed}`);
+  if (!Number.isInteger(reserves) || reserves < 0 || reserves > reserveWedgeCount(players)) {
+    throw new RangeError(`generateMap: invalid reserve count ${reserves} for ${players} players`);
+  }
+  const wedges = players + reserves;
+  const rng = createRng(`map:${wedges}:${seed}`);
   const names = new NameGenerator(createRng(`names:${seed}`));
-  const P = players;
-  const h = Math.PI / P;
-  const angle = (i: number) => (2 * Math.PI * i) / P - Math.PI / 2;
+  const h = Math.PI / wedges;
+  const angle = (i: number) => 2 * h * i - Math.PI / 2;
+  const wrap = (i: number) => (i + wedges) % wedges;
 
-  // ---- terrain decks ----
-  const goldMines = Math.max(1, Math.floor(P / PLAYERS_PER_GOLD_MINE));
-  const innerTerrain: TerrainId[] = rng.shuffle(deck(INNER_RING_TERRAIN, P));
-  // Spread gold mines evenly around the inner ring.
-  for (let g = 0; g < goldMines; g++) innerTerrain[Math.floor((g * P) / goldMines)] = 'gold_mine';
-  const middleTerrain = rng.shuffle(deck(MIDDLE_RING_TERRAIN, P));
-  const frontierTerrain = deck(FRONTIER_RING_TERRAIN, P);
-  const startTerrain = Array.from({ length: P }, () => rng.shuffle(STARTING_REGION_TERRAIN));
+  const order = spreadOrder(wedges);
+  const reserveWedges: number[] = [];
+  // Save the least preferred seats for late arrivals, with a playing wedge on either side.
+  for (const i of [...order].reverse()) {
+    if (reserveWedges.length === reserves) break;
+    if (!reserveWedges.includes(wrap(i - 1)) && !reserveWedges.includes(wrap(i + 1))) reserveWedges.push(i);
+  }
+  const fill = order.filter((i) => !reserveWedges.includes(i)).concat(reserveWedges.slice().reverse());
+  const goldMines = Math.max(1, Math.round(players / PLAYERS_PER_GOLD_MINE));
+  const goldSlots = new Set<number>();
+  for (let g = 0; g < goldMines; g++) {
+    const ideal = Math.floor((g * wedges) / goldMines);
+    goldSlots.add(reserveWedges.includes(ideal) ? wrap(ideal + 1) : ideal);
+  }
+  const innerTerrain = deck(WEDGE_TERRAIN.inner, wedges - goldMines);
+  const frontierTerrain = deck(WEDGE_TERRAIN.frontier, wedges);
+  let nonGold = 0;
 
-  // ---- regions ----
   const regions: GeneratedRegion[] = [];
-  const add = (ring: Ring, theta: number, terrain: TerrainId, garrison: Garrison): number => {
+  const add = (ring: Ring, theta: number, terrain: TerrainId, neutralGarrison: Garrison, hasIron = false) => {
     const r = RING_RADIUS[ring];
-    const jitter = () => (ring === 'citadel' ? 0 : (rng.next() * 2 - 1) * LAYOUT_JITTER);
+    // Scale the wobble with wedge width so four frontier vertices stay distinct on a large map.
+    const jitter = () => (ring === 'citadel' ? 0 : (rng.next() * 2 - 1) * LAYOUT_JITTER * h);
     const index = regions.length;
     regions.push({
       index,
       name: names.next(terrain),
       terrain,
-      hasIron: terrain === 'mountain' && IRON_RINGS.includes(ring),
+      hasIron,
       ring,
       mapX: 0.5 + 0.5 * r * Math.cos(theta) + jitter(),
       mapY: 0.5 + 0.5 * r * Math.sin(theta) + jitter(),
-      neutralGarrison: garrison,
+      neutralGarrison,
     });
     return index;
   };
   const bandits = (ring: Ring, terrain: TerrainId) =>
     scaleGarrison(BANDIT_GARRISON[ring], BANDIT_TERRAIN_MULTIPLIER[terrain] ?? 1);
-  const at = <T>(list: readonly T[], i: number): T => list[((i % P) + P) % P] as T;
 
-  const citadel = add('citadel', 0, 'great_citadel', BANDIT_GARRISON.citadel);
-  const I: number[] = [];
-  const Sin: number[] = [];
-  const M: number[] = [];
-  const C: number[] = [];
-  const F: number[] = [];
-  const Sout: number[] = [];
-  for (let i = 0; i < P; i++) {
-    const [tIn, tOut] = at(startTerrain, i);
-    I.push(add('inner', angle(i) + h, at(innerTerrain, i), bandits('inner', at(innerTerrain, i))));
-    Sin.push(add('middle', angle(i), tIn as TerrainId, UNCLAIMED_START_GARRISON));
-    M.push(add('middle', angle(i) + h, at(middleTerrain, i), bandits('middle', at(middleTerrain, i))));
-    C.push(add('frontier', angle(i), CAPITAL_TERRAIN, UNCLAIMED_START_GARRISON));
-    F.push(
-      add('frontier', angle(i) + h, at(frontierTerrain, i), bandits('frontier', at(frontierTerrain, i))),
-    );
-    Sout.push(add('outer', angle(i), tOut as TerrainId, UNCLAIMED_START_GARRISON));
-  }
+  const citadel = add('citadel', 0, 'great_citadel', citadelGarrison(players));
+  const reserveGarrison = scaleGarrison(UNCLAIMED_START_GARRISON, RESERVE_START_GARRISON_MULTIPLIER);
+  const land = Array.from({ length: wedges }, (_, i) => {
+    const theta = angle(i);
+    const start = reserveWedges.includes(i) ? reserveGarrison : {};
+    const [t1, t2] = rng.shuffle(WEDGE_TERRAIN.start) as [TerrainId, TerrainId];
+    const inner = goldSlots.has(i) ? 'gold_mine' : innerTerrain[nonGold++];
+    const frontier = frontierTerrain[i];
+    if (!inner || !frontier) throw new Error('Incomplete wedge terrain deck');
+    const { homeWild, homeCamp, middle } = WEDGE_TERRAIN;
+    return {
+      capital: add('frontier', theta, WEDGE_TERRAIN.capital, start),
+      s1: add('middle', theta, t1, start),
+      s2: add('outer', theta, t2, start),
+      h1: add('frontier', theta - h / 2, homeWild.terrain, {}, homeWild.hasIron),
+      h2: add('frontier', theta + h / 2, homeCamp, HOME_CAMP),
+      f: add('frontier', theta + h, frontier, bandits('frontier', frontier)),
+      m: add('middle', theta + h, middle, bandits('middle', middle)),
+      i: add('inner', theta + h, inner, bandits('inner', inner), inner === WEDGE_TERRAIN.innerIronTerrain),
+    };
+  });
 
-  // ---- edges ----
-  const edgeKeys = new Set<string>();
   const edges: GeneratedEdge[] = [];
   const link = (x: number, y: number) => {
     const a = Math.min(x, y);
     const b = Math.max(x, y);
-    const key = `${a}-${b}`;
-    if (a === b || edgeKeys.has(key)) return;
-    edgeKeys.add(key);
-    const crossesRiver = regions[a]?.terrain === 'river' || regions[b]?.terrain === 'river';
-    edges.push({ a, b, crossesRiver });
+    edges.push({ a, b, crossesRiver: regions[a]?.terrain === 'river' || regions[b]?.terrain === 'river' });
   };
-  for (let i = 0; i < P; i++) {
-    link(citadel, at(I, i));
-    link(at(I, i), at(I, i + 1));
-    link(at(I, i), at(Sin, i));
-    link(at(I, i), at(M, i));
-    link(at(I, i), at(Sin, i + 1));
-    link(at(Sin, i), at(M, i));
-    link(at(M, i), at(Sin, i + 1));
-    link(at(Sin, i), at(C, i));
-    link(at(M, i), at(F, i));
-    link(at(C, i), at(F, i));
-    link(at(F, i), at(C, i + 1));
-    link(at(Sout, i), at(C, i));
-    link(at(Sout, i), at(F, i));
-    link(at(Sout, i), at(F, i - 1));
+  for (const [index, w] of land.entries()) {
+    const next = land[wrap(index + 1)];
+    const prev = land[wrap(index - 1)];
+    if (!prev || !next) throw new Error('Missing neighbouring wedge');
+    link(w.capital, w.s1);
+    link(w.capital, w.s2);
+    link(w.capital, w.h1);
+    link(w.capital, w.h2);
+    link(w.s2, w.h1);
+    link(w.s2, w.h2);
+    link(w.h2, w.f);
+    link(w.f, next.h1);
+    link(w.f, w.m);
+    link(w.m, w.s1);
+    link(w.m, next.s1);
+    link(w.m, w.i);
+    // The middle ring gates the Citadel at four hops. Both inner neighbours keep gold within one hop's spread.
+    link(w.m, prev.i);
+    link(w.m, next.i);
+    link(w.i, next.i);
+    link(w.i, citadel);
   }
-  edges.sort((e1, e2) => e1.a - e2.a || e1.b - e2.b);
+  edges.sort((a, b) => a.a - b.a || a.b - b.b);
 
-  // ---- start slots ----
-  const order = spreadOrder(P);
-  const startSlots: GeneratedStartSlot[] = Array.from({ length: P }, (_, slot) => ({
+  const startSlots = land.map((w, slot): GeneratedStartSlot => ({
     slot,
-    capital: at(C, slot),
-    extras: [at(Sin, slot), at(Sout, slot)] as const,
-    fillOrder: order.indexOf(slot),
+    capital: w.capital,
+    extras: [w.s1, w.s2],
+    fillOrder: fill.indexOf(slot),
+    isReserve: reserveWedges.includes(slot),
   }));
 
-  return { players: P, seed, regions, edges, startSlots };
+  return { players, seed, reserveWedges, regions, edges, startSlots };
 }

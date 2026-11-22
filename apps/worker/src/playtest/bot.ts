@@ -360,7 +360,7 @@ function help() {
     `Season phases (status shows the current one): ${SEASON_PHASES.map((p, i) => `${i + 1} ${p.nameEn} - ${p.opensEn}`).join(' ')}`,
   );
   console.log(
-    `Catch-up: the bottom ${CATCH_UP.bottomCount} players (a third of a small season) build ${Math.round((1 - CATCH_UP.buildTimeFactor) * 100)}% faster and train ${Math.round((1 - CATCH_UP.trainCostFactor) * 100)}% cheaper, automatically; status says when it applies. Beating the #1 player in battle counts x${LEADER_BOUNTY.multiplier} battle points (the march preview says when the target is #1).`,
+    `Catch-up: the bottom third of players (rounded down, 1 to ${CATCH_UP.bottom.max} kingdoms) build ${Math.round((1 - CATCH_UP.buildTimeFactor) * 100)}% faster and train ${Math.round((1 - CATCH_UP.trainCostFactor) * 100)}% cheaper, automatically; status says when it applies. Beating the #1 player in battle counts x${LEADER_BOUNTY.multiplier} battle points (the march preview says when the target is #1).`,
   );
   console.log(
     `Blacksmith: every level adds ${BLACKSMITH.strengthPermillePerLevel / 10}% strength to all your troops, attacking and defending. It costs iron and stone, so it is the place for surplus.`,

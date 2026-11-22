@@ -46,9 +46,11 @@ export interface ScoreRow {
 export const battleWinPoints = (vsLeader: boolean): number =>
   Math.round(POINTS.battleWon * (vsLeader ? LEADER_BOUNTY.multiplier : 1));
 
-/** How many kingdoms count as "bottom": 3, or a third of a small season (at least one). */
-export const bottomGroupSize = (players: number): number =>
-  Math.max(1, Math.min(CATCH_UP.bottomCount, Math.ceil(players * CATCH_UP.bottomShareOfPlayers)));
+/** Number of kingdoms in the bottom group. */
+export function bottomGroupSize(players: number): number {
+  const { perPlayers, min, max } = CATCH_UP.bottom;
+  return Math.max(min, Math.min(max, Math.floor(players / perPlayers)));
+}
 
 /** Gold mines, pastures (horses) and iron mountains are "rare" land. */
 export const isRareRegion = (r: Pick<ScoreRegion, 'terrain' | 'hasIron'>) =>

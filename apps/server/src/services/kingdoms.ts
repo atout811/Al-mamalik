@@ -245,6 +245,7 @@ export async function getOwnKingdom(
     [kingdomId, userId],
   );
   if (!row) throw new ApiError(404, 'not_found');
+  if (!row.capital_region_id) throw new ApiError(409, 'season_not_started');
 
   const regions = await db.query<{
     id: string;

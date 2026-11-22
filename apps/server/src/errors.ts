@@ -10,6 +10,7 @@ import {
 
 const hints: Record<RefusalDetails['code'], string> = {
   unauthorized: 'Sign in again.',
+  forbidden: 'Ask a season admin to start it.',
   bad_request: 'Check the required fields and their values.',
   not_found: 'Refresh and select an available item.',
   profile_required: 'Set your profile name before joining.',
@@ -85,6 +86,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   army_too_small: 'Send more troops to attack the capital.',
   army_not_marching: 'Choose an army still on an outbound march.',
   capital_protected: 'Wait for the protection period to end.',
+  reserve_protected: 'Wait until the late-join window ends to attack this region.',
   vassal_cannot_attack_overlord: 'Declare rebellion to fight your overlord.',
   vassal_capital_locked:
     'This capital already has an occupying garrison. A third kingdom can free it with an assault after protection ends.',

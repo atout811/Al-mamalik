@@ -9,8 +9,7 @@ The API listens on `127.0.0.1:3100`. Use the `playtest-client` launch entry or r
 `pnpm --filter @mamalik/client playtest` in a second terminal for the optional browser on
 `http://127.0.0.1:5180`. Open a printed URL in each tab. Each tab keeps its own login in session storage.
 
-At 360×, four real minutes pass per game day. The season ends at 22:00 Cairo on day 21, roughly
-84 real minutes after a fresh start. `PLAYTEST_SPEED` sets the initial rate if `--speed` is omitted.
+At 360×, four real minutes pass per game day. The season ends at 22:00 Cairo on day 14 for 3–4 players or day 21 for 5–20 players. `PLAYTEST_SPEED` sets the initial rate if `--speed` is omitted.
 The dedicated launch commands set `PLAYTEST=1` and use local PGlite with the same schema and services as the
 regular game. The playtest uses no `.env` file or Supabase connection. Browser push is disabled. The bot CLI
 can read the local notification outbox.
@@ -127,7 +126,7 @@ keeps troops in camp. The map shows terrain-specific posts. The other stances ar
 
 ## How to play
 
-Finish day 21 with the highest score. An independent capital earns 100 points, each vassal 60, an
+Finish the season with the highest score. An independent capital earns 100 points, each vassal 60, an
 owned rare region (gold, horses or iron) 40, an ordinary region 20, and a won battle 5. The GDD also
 awards hourly points for holding the Great Citadel. The live scoreboard currently counts the other
 five sources. You start with a capital, two outposts and a stockpile. Check the map before expanding.

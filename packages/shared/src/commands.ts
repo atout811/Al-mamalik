@@ -180,6 +180,7 @@ export type SiteCommand = z.infer<typeof SiteCommand>;
 /** Error codes the API returns in `{ error }`. The client maps them to Arabic messages. */
 export const API_ERRORS = [
   'unauthorized',
+  'forbidden',
   'bad_request',
   'not_found',
   'profile_required',
@@ -233,6 +234,7 @@ export const API_ERRORS = [
   'rate_limited',
   'army_too_small',
   'capital_protected',
+  'reserve_protected',
   'vassal_cannot_attack_overlord',
   'vassal_capital_locked',
   'vassal_land_protected',

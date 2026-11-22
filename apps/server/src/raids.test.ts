@@ -15,6 +15,7 @@ import type { TokenVerifier } from './auth.ts';
 import { finishBattle } from './services/battle.ts';
 import { processDueEvents } from './services/events.ts';
 import { persistSiegeDamage } from './services/raids.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -36,7 +37,10 @@ interface View {
   resources: Record<string, Res>;
   regions: { id: string }[];
   armies: { id: string; arrivesAt: number | null; status: string }[];
-  battles: { goal?: string; effect?: { goal: string; total?: number; level?: number } | null }[];
+  battles: {
+    goal?: string;
+    effect?: { goal: string; total?: number; level?: number; taken?: Record<string, number> } | null;
+  }[];
   buildings: { type: string; damage?: number; repairUntil?: number | null }[];
 }
 interface MapRegion {
@@ -119,9 +123,8 @@ beforeEach(async () => {
   app = buildApp({ db, verifyToken: verifier, now: () => clock });
   ({ seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 21,
     seed: 's',
   }));
   for (const u of [A, B]) {
@@ -140,6 +143,7 @@ beforeEach(async () => {
     });
     kingdoms[u] = res.json().kingdomId;
   }
+  await startTestSeason(db, seasonId, STARTS);
 });
 afterEach(async () => {
   await app.close();
@@ -161,9 +165,12 @@ describe('attack goals', () => {
     expect(report.effect?.goal).toBe('plunder');
     expect(report.effect?.total).toBeGreaterThan(0);
     // The owner lost stock (it is never emptied: part stays).
-    const lost = cur(bBefore, 'wood', clock) - cur(bAfter, 'wood', clock);
-    expect(lost).toBeGreaterThan(0);
-    expect(cur(bAfter, 'wood')).toBeGreaterThan(0);
+    const loot = Object.entries(report.effect?.taken ?? {});
+    expect(loot.length).toBeGreaterThan(0);
+    for (const [resource, amount] of loot) {
+      expect(cur(bBefore, resource, clock) - cur(bAfter, resource, clock)).toBeCloseTo(amount, 0);
+      expect(cur(bAfter, resource)).toBeGreaterThan(0);
+    }
     const [battle] = await db.query<{ id: string }>("select id from battles where status = 'done'");
     await db.transaction((tx) => finishBattle(tx, { battleId: battle?.id }, clock));
     expect((await get(B)).resources).toEqual(bAfter.resources);

@@ -10,6 +10,7 @@ import {
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -86,9 +87,8 @@ beforeEach(async () => {
   await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
   ({ seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 7,
     seed: 'a',
   }));
   const res = await app.inject({
@@ -98,6 +98,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
+  await startTestSeason(db, seasonId, STARTS);
 });
 
 afterEach(async () => {

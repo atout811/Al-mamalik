@@ -986,3 +986,11 @@ effect shows on the ghost before placing. Numbers live in `packages/shared/confi
   card and HUD menus. Dismissible Phaser sheets share a 25% scrim and drag handle. HUD pull-down chips are 48 px tall.
 - Each region has one name plate and its anchor stays inside its own territory when moved to avoid a collision.
   The capital’s plate has priority. The More view uses the light kit label on the dark «رجوع» button.
+
+## 2026-11-22 — G1: Map 2.0 and the season lobby
+
+- An admin opens a pending lobby with a UTC start time and a seat limit. The worker locks the lobby, postpones a short roster for 24 hours up to three times, and queues a push each time. The same transaction starts the season, lays out the map, founds kingdoms in join order, and schedules journals and phases. Admins with the signed `app_metadata.role = admin` claim can start early.
+- Each wedge contains eight regions. The iron mountain is open to capture, the river camp has 6 spearmen and 2 archers, and the pastures sit two hops from every capital. Routing through the middle ring keeps the Citadel four edges away. Direct S1–I paths would put it three edges away, so M connects to its own inner region and the two neighbouring inner regions.
+- Reserve wedges are separated by playing wedges. The lobby seat limit and the hard cap of 20 both bound the reserve count. The three founding regions carry 24 spearmen each and open to conquest once the 48-hour joining window closes. A late arrival takes the wedge in place, keeps 24 hours of capital protection, and gets 72 hours of guaranteed catch-up.
+- Season length, gold, the Citadel garrison, the ruins-event budget, and journal size use the opening roster. Ranking catch-up and the alliance cap use the current roster. Full alliances and ruins events use these values when those gameplay systems land. Existing maps keep their regions and schedules.
+- The atlas scales with the opening map size. The first camera view shows the home wedge and a neighbour on each side. The fit seal shows the whole map. The measured distances and mobile captures are in [the G1 demo](g1-demo.md).

@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { loadGarrison } from './services/garrison.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -32,9 +33,8 @@ beforeEach(async () => {
   await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
   const { seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 7,
     seed: 'g',
   });
   const res = await app.inject({
@@ -44,6 +44,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
+  await startTestSeason(db, seasonId, STARTS);
   const [k] = await db.query<{ capital_region_id: string; season_id: string }>(
     'select capital_region_id, season_id from kingdoms where id = $1',
     [kingdomId],
