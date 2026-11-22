@@ -9,6 +9,7 @@ export function AtlasCanvas<T extends AtlasScene>({
   label,
   pixelArt = false,
   interactive = false,
+  maxDpr = 2,
 }: {
   makeScene: (host: HTMLDivElement, dpr: number) => T;
   sceneRef: RefObject<T | null>;
@@ -17,6 +18,7 @@ export function AtlasCanvas<T extends AtlasScene>({
   pixelArt?: boolean;
   /** A companion scene can use Phaser input while the atlas handles its own gestures. */
   interactive?: boolean;
+  maxDpr?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const factory = useRef(makeScene);
@@ -29,7 +31,7 @@ export function AtlasCanvas<T extends AtlasScene>({
     let stopped = false;
     const start = () => {
       if (game || stopped) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       const width = Math.max(1, Math.round(el.clientWidth * dpr));
       const height = Math.max(1, Math.round(el.clientHeight * dpr));
       const scene = factory.current(el, dpr);
@@ -54,7 +56,7 @@ export function AtlasCanvas<T extends AtlasScene>({
       sceneRef.current = null;
       game?.destroy(true);
     };
-  }, [sceneRef, pixelArt, interactive]);
+  }, [sceneRef, pixelArt, interactive, maxDpr]);
 
   return <div ref={host} className="world-map" dir="ltr" role="img" aria-label={label} />;
 }

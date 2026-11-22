@@ -126,6 +126,8 @@ describe('building', () => {
       col: null,
       row: null,
       outsideWalls: false,
+      damage: 0,
+      repairUntil: null,
     });
     expect(done.resources['food']?.ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food + 50 - EATEN);
   });

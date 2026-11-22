@@ -1,5 +1,6 @@
 import type {
   AttackPlanV2,
+  AttackGoal,
   BattleLog,
   SiegeLog,
   ApiErrorCode,
@@ -179,6 +180,9 @@ export interface KingdomView {
     row?: number | null;
     /** Outside the walls: more output, but a raid can reach it (M5 step 8). */
     outsideWalls?: boolean;
+    /** 0 sound, 1 damaged, 2 burned: lowers output until repaired. */
+    damage?: number;
+    repairUntil?: number | null;
   }[];
   militaryPopulation: number;
   armies: {
@@ -215,10 +219,12 @@ export interface KingdomView {
     outcome?: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
     foughtAt: number;
     log: BattleLog | SiegeLog;
+    goal?: AttackGoal;
+    effect?: GoalEffect | null;
   }[];
   incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
   fort: {
-    pieces: { kind: FortKind; col: number; row: number; hp: number }[];
+    pieces: { kind: FortKind; col: number; row: number; hp: number; repairUntil?: number | null }[];
     order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
   };
   /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
@@ -291,6 +297,9 @@ export interface MapSite {
   idleUntil: number | null;
   /** Output per hour right now (0 when empty or idle). */
   ratePerHour: number;
+  /** 0 sound, 1 damaged, 2 burned (M5 step 8). */
+  damage?: number;
+  repairUntil?: number | null;
 }
 
 export interface MapRegion {
@@ -348,6 +357,30 @@ export interface MarchDrop {
   units: Record<string, number>;
 }
 
+/** What a won plunder or burn did (M5 step 8), as stored on the battle. */
+export type GoalEffect =
+  | { goal: 'plunder'; taken: Partial<Record<ResourceId, number>>; total: number }
+  | { goal: 'burn'; kind: 'building' | 'site'; target: string; level: number; nothing?: true };
+
+/** The goal's expected effect in the march preview. */
+export interface GoalPreview {
+  goal: AttackGoal;
+  plunder?: { taken: Partial<Record<ResourceId, number>>; total: number };
+  burn?: { target: string; kind: 'building' | 'site'; targets: string[] };
+  blocked: string | null;
+}
+
+/** What a march is for (the attack goal), with the burn target when it is a burn. */
+export interface MarchGoal {
+  goal: AttackGoal;
+  burnTarget?: string;
+}
+
+export type RepairTarget =
+  | { kind: 'building'; type: string }
+  | { kind: 'site'; regionId: string; siteKey: string }
+  | { kind: 'fort'; col: number; row: number };
+
 /** What a raid on one site would take (the march preview, M5 step 5). */
 export interface RaidPreview {
   siteKey: string;
@@ -362,6 +395,7 @@ export interface RaidPreview {
 /** What the server tells the march sheet before the order is sent. */
 export interface MarchPreview {
   raid?: RaidPreview;
+  goal?: GoalPreview;
   estimate: BattleEstimate;
   breakPactId?: string;
   vsLeader: boolean;
@@ -484,6 +518,7 @@ const realApi = {
     plan?: AttackPlanV2,
     drops?: MarchDrop[],
     raidSite?: string,
+    goal?: MarchGoal,
   ) =>
     request<MarchPreview>('POST', `/kingdoms/${kingdomId}/marches/preview`, {
       fromRegionId,
@@ -492,6 +527,7 @@ const realApi = {
       ...(plan ? { plan } : {}),
       ...(drops?.length ? { drops } : {}),
       ...(raidSite ? { raidSite } : {}),
+      ...(goal && goal.goal !== 'capture' ? goal : {}),
     }),
   march: (
     kingdomId: string,
@@ -502,6 +538,7 @@ const realApi = {
     breakPactId?: string,
     drops?: MarchDrop[],
     raidSite?: string,
+    goal?: MarchGoal,
   ) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, {
       fromRegionId,
@@ -511,7 +548,11 @@ const realApi = {
       ...(breakPactId ? { breakPactId } : {}),
       ...(drops?.length ? { drops } : {}),
       ...(raidSite ? { raidSite } : {}),
+      ...(goal && goal.goal !== 'capture' ? goal : {}),
     }),
+  /** Pay for and start a repair (stone + wood, then time). */
+  repair: (kingdomId: string, target: RepairTarget) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/repairs`, target),
   /** Set the crew of one world site (0 sends everyone home); `tools` buys its tools once. */
   staffSite: (kingdomId: string, regionId: string, siteKey: string, workers: number, tools?: boolean) =>
     request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/sites`, {

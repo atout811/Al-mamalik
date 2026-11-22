@@ -304,6 +304,7 @@ export async function siegeSurrender(
     result: 'attacker_won',
     captured: true,
     outcome: fate,
+    goal: 'siege',
     seed: `surrender:${siege.id}`,
     log: surrenderLog(region.terrain, army, defenders),
     at: firesAt,
@@ -440,6 +441,7 @@ export async function assaultSiege(
         target_name: region?.name ?? '',
         owner_kingdom_id: siege.defender_kingdom_id,
         entrySide: siege.entry_side,
+        goal: 'siege',
       },
       input.now,
     );

@@ -60,6 +60,11 @@ import {
   UNIT_IDS,
   UNITS,
   unitTotal,
+  DAMAGE,
+  FORTS,
+  damageFactor,
+  fortRepairQuote,
+  repairQuote,
 } from '@mamalik/shared';
 import type { KingdomView } from '../../../server/src/services/kingdoms.ts';
 import type { MapView } from '../../../server/src/services/map.ts';
@@ -104,6 +109,13 @@ const commands = {
     'Set the crew of one site (0 sends everyone home). --tools buys its tools once (x1.5 output; the first site you equip is half price).',
   'raid <army> <region> <siteKey> [--preview|--yes]':
     'March to raid one site of a rival region: fights the garrison like a normal attack; on a win you carry off a few hours of its output and the site stands idle, but the region stays theirs.',
+  'plunder <army> <region> [--preview|--yes]':
+    'March to plunder a rival region or capital: on a win you carry off a share of their stored resources (they always keep some), the region stays theirs.',
+  'burn <army> <region> <target> [--preview|--yes]':
+    'March to burn one target: a production building outside a capital wall (farm, woodcutter, quarry, mine) or a staffed site key. Burned things make less until repaired.',
+  damage: 'What is damaged in your kingdom (buildings, sites, walls), with the repair price.',
+  'repair <building:type|site:region:key|fort:col:row>':
+    'Repair something damaged: costs stone and wood plus time, and the bottom group pays half.',
   'festival <feast|games>': 'Hold a festival (pays resources, boosts popularity for a while; one at a time)',
   'upgrade <building> [plot]': 'Upgrade an existing building, defaulting to the capital',
   'cancel <queueId>': 'Cancel a build or training order and refund it',
@@ -159,6 +171,12 @@ const quantities = (items: object) =>
 const cargo = (item: Cargo) => `${item.amount} ${item.resource}`;
 
 interface MarchPreview {
+  goal?: {
+    goal: string;
+    plunder?: { taken: Record<string, number>; total: number };
+    burn?: { target: string; kind: string; targets: string[] };
+    blocked: string | null;
+  };
   raid?: {
     kind: string;
     siteKey: string;
@@ -215,6 +233,24 @@ function intelLine(source: BattleEstimate['source'], seenAt: number | undefined,
 
 function showMarchPreview(result: MarchPreview) {
   const { estimate, target, upkeep, leftBehind } = result;
+  if (result.goal) {
+    const g = result.goal;
+    if (g.blocked) console.log(`GOAL ${g.goal} not possible: ${g.blocked}`);
+    else if (g.plunder)
+      console.log(
+        `PLUNDER: a win carries off about ${
+          Object.entries(g.plunder.taken)
+            .map(([r, n]) => `${n} ${r}`)
+            .join(', ') || 'nothing'
+        }. The region stays with its owner.`,
+      );
+    else if (g.burn)
+      console.log(
+        `BURN ${g.burn.target} (${g.burn.kind}); reduced output until repaired. Burnable here: ${g.burn.targets.join(', ')}.`,
+      );
+    else if (g.goal === 'siege') console.log('SIEGE: camp at the region and cut food until it surrenders.');
+    else console.log('CAPTURE: a win takes the region or subjugates its capital.');
+  }
   if (result.raid) {
     const r = result.raid;
     console.log(
@@ -508,7 +544,9 @@ async function showMap(request: Request, k: KingdomView, map: MapView) {
 async function main() {
   const [name, command = 'help', ...rawArgs] = process.argv.slice(2);
   const preview = rawArgs.includes('--preview');
-  const betray = (command === 'march' || command === 'raid') && rawArgs.includes('--betray');
+  const betray =
+    (command === 'march' || command === 'raid' || command === 'plunder' || command === 'burn') &&
+    rawArgs.includes('--betray');
   const confirm = rawArgs.includes('--yes');
   // Flags with a value (--leave, --drop) are pulled out of the positional arguments.
   const flagValues: Record<string, string[]> = { '--leave': [], '--drop': [] };
@@ -918,9 +956,12 @@ async function main() {
         `${count} ${unit} ordered${order ? ` | ${id(order.id)} ${eta(order.completesAt, serverNow)} Cairo` : ''}`,
       );
     }
+    case 'plunder':
+    case 'burn':
     case 'raid':
     case 'march': {
       const raiding = command === 'raid';
+      const goalCommand = command === 'plunder' || command === 'burn';
       const armyId = resolveId(
         arg(0, 'army'),
         k.armies.map((a) => a.id),
@@ -928,7 +969,7 @@ async function main() {
       const army = k.armies.find((a) => a.id === armyId && a.status === 'stationed');
       if (!army?.regionId) throw new Error('no_army: choose a stationed army');
       const targetRegionId = await mapRegion(arg(1, 'region'));
-      const unitsAt = raiding ? 3 : 4;
+      const unitsAt = command === 'burn' ? 3 : command === 'plunder' ? 2 : raiding ? 3 : 4;
       let sent: Record<string, number> = args[unitsAt]
         ? (json(unitsAt, 'units') as Record<string, number>)
         : army.units;
@@ -953,9 +994,11 @@ async function main() {
       const order = {
         fromRegionId: army.regionId,
         targetRegionId,
-        mode: raiding ? undefined : args[2],
-        plan: !raiding && args[3] ? planArg(args[3], sent) : undefined,
+        mode: raiding || goalCommand ? undefined : args[2],
+        plan: !raiding && !goalCommand && args[3] ? planArg(args[3], sent) : undefined,
         ...(raiding ? { raidSite: arg(2, 'site key') } : {}),
+        ...(command === 'plunder' ? { goal: 'plunder' } : {}),
+        ...(command === 'burn' ? { goal: 'burn', burnTarget: arg(2, 'target') } : {}),
         units: sent,
         ...(drops.length ? { drops } : {}),
       };
@@ -1086,6 +1129,58 @@ async function main() {
         ...(rawArgs.includes('--tools') ? { tools: true } : {}),
       });
       return console.log(`Crew set. Spare people for crews: ${kingdom.people.recruitHeadroom}.`);
+    }
+    case 'damage': {
+      const map = await getMap();
+      const bottom = k.bonuses.catchUp;
+      let any = false;
+      const line = (
+        what: string,
+        level: number,
+        until: number | null,
+        quote: ReturnType<typeof repairQuote>,
+      ) => {
+        any = true;
+        console.log(
+          `${what} | ${DAMAGE.nameAr[level] ?? level} (output x${damageFactor(level)}) | repair ${quantities(quote.cost)} + ${quote.hours}h${until ? ` | REPAIRING until ${date(until)} Cairo` : ''}`,
+        );
+      };
+      for (const b of k.buildings)
+        if ((b.damage ?? 0) > 0)
+          line(`building:${b.type}`, b.damage ?? 0, b.repairUntil ?? null, repairQuote(b.damage, bottom));
+      for (const r of map.regions)
+        if (r.ownerKingdomId === k.id)
+          for (const s of r.sites)
+            if ((s.damage ?? 0) > 0)
+              line(
+                `site:${id(r.id)}:${s.key}`,
+                s.damage ?? 0,
+                s.repairUntil ?? null,
+                repairQuote(s.damage, bottom),
+              );
+      for (const p of k.fort.pieces) {
+        const max = FORTS[p.kind].hp;
+        if (p.hp < max)
+          line(
+            `fort:${p.col}:${p.row}`,
+            p.hp * 2 < max ? 2 : 1,
+            p.repairUntil ?? null,
+            fortRepairQuote(p.hp, max, bottom),
+          );
+      }
+      return console.log(any ? 'Repair with: repair <target>' : 'Nothing is damaged.');
+    }
+    case 'repair': {
+      const [kind, a, b] = arg(0, 'target').split(':');
+      let target: Record<string, unknown>;
+      if (kind === 'building' && a) target = { kind, type: a };
+      else if (kind === 'site' && a && b) target = { kind, regionId: await mapRegion(a), siteKey: b };
+      else if (kind === 'fort' && a && b) target = { kind, col: Number(a), row: Number(b) };
+      else throw new Error('use building:<type>, site:<region>:<siteKey> or fort:<col>:<row> (see: damage)');
+      const result = await act('/repairs', 'POST', target);
+      return console.log(
+        `Repair started, done ${eta((result as unknown as { finishesAt: number }).finishesAt, result.serverNow)} Cairo.`,
+      );
     }
     case 'people':
       return console.log(peopleLine(k));

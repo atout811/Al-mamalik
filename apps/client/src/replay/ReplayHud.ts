@@ -10,6 +10,7 @@ import {
   type TextOpts,
 } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
+import { TOOL_D, TOOL_GAP, toolSeal } from '../ui/kit/toolSeal.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
 import { timelineMarks, type Mark, type ReplayState } from './state.ts';
 import type { ReplayLog } from './presentation.ts';
@@ -233,9 +234,20 @@ export class ReplayHud extends Phaser.Scene {
     this.attackerBar = bar(inset + 16, 0xe05a42, false);
     this.defenderBar = bar(inset + w - 16, 0x5faafa, true);
 
-    this.button(this.w - 32, this.header + 28, '+', () => this.controls.onZoom(1.4));
-    this.button(this.w - 32, this.header + 76, '−', () => this.controls.onZoom(1 / 1.4));
-    this.button(this.w - 32, this.header + 124, '⤢', () => this.controls.onZoom(0));
+    const zoomX = inset + w - 10 - TOOL_D / 2;
+    for (const [i, glyph] of (['plus', 'minus', 'fit'] as const).entries()) {
+      const y = this.header + 10 + TOOL_D / 2 + i * (TOOL_D + TOOL_GAP);
+      const factor = glyph === 'plus' ? 1.4 : glyph === 'minus' ? 1 / 1.4 : 0;
+      toolSeal(
+        this,
+        zoomX,
+        y,
+        glyph,
+        undefined,
+        undefined,
+        this.withTap(() => this.controls.onZoom(factor)),
+      );
+    }
 
     this.add.existing(new Patch(this, 'table', inset + 8, bottom, w - 16, FOOTER - 8, 0.5));
     const trackY = bottom + 29;

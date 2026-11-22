@@ -35,7 +35,8 @@ import {
   type AttackBoard,
   type DefendBoard,
 } from './planBoard.ts';
-import { PlanHud, PLAN_FOOTER, PLAN_HEADER, PLAN_SIDES, type PlanHudModel } from './PlanHud.ts';
+import { PlanHud, PLAN_FOOTER, PLAN_GOALS, PLAN_HEADER, PLAN_SIDES, type PlanHudModel } from './PlanHud.ts';
+import { GOAL_NAMES_AR, type AttackGoal } from '@mamalik/shared';
 import { ReplayScene } from './ReplayScene.ts';
 import { battleField } from './presentation.ts';
 
@@ -53,6 +54,10 @@ export type BoardModel =
       auto: () => AttackBoard;
       onSave: (b: AttackBoard) => void;
       onClose: () => void;
+      /** The attack goal picker: the goals on offer, the current one and what a tap does. */
+      goals?: readonly AttackGoal[];
+      goal?: AttackGoal;
+      onGoal?: (g: AttackGoal) => void;
     }
   | {
       mode: 'defend';
@@ -92,6 +97,7 @@ interface Token {
 /** The target's own battle ground with soldiers on it that you move with your fingers. Reuses the replay scene. */
 export class PlanBoardScene extends ReplayScene {
   private atk: AttackBoard | undefined;
+  private goal: AttackGoal = 'capture';
   private def: DefendBoard | undefined;
   private overlay: Phaser.GameObjects.Container | undefined;
   private builtZoom = 0;
@@ -122,8 +128,10 @@ export class PlanBoardScene extends ReplayScene {
       },
       boardField(stillFor(model, model.initial)),
     );
-    if (model.mode === 'attack') this.atk = model.initial;
-    else this.def = model.initial;
+    if (model.mode === 'attack') {
+      this.atk = model.initial;
+      this.goal = model.goal ?? 'capture';
+    } else this.def = model.initial;
     this.fixedViewport = true;
     this.overscan = 400;
   }
@@ -236,7 +244,10 @@ export class PlanBoardScene extends ReplayScene {
   private frame() {
     const side = this.atk?.side;
     const { view } = this;
-    const top = PLAN_HEADER + (this.atk ? PLAN_SIDES : 0);
+    const top =
+      PLAN_HEADER +
+      (this.atk ? PLAN_SIDES : 0) +
+      (this.model.mode === 'attack' && this.model.goals?.length ? PLAN_GOALS : 0);
     const [cx, cy, cells] =
       side === 'N'
         ? [9.5, 4, 21]
@@ -320,6 +331,19 @@ export class PlanBoardScene extends ReplayScene {
           on: a.side === s,
           onTap: () => this.commit({ attack: { ...a, side: s } }),
         })),
+        ...(m.goals?.length
+          ? {
+              goals: m.goals.map((g) => ({
+                label: GOAL_NAMES_AR[g],
+                on: this.goal === g,
+                onTap: () => {
+                  this.goal = g;
+                  m.onGoal?.(g);
+                  this.pushHud();
+                },
+              })),
+            }
+          : {}),
         auto: { label: 'خطة تلقائية', onTap: () => this.commit({ attack: m.auto() }) },
         save: { label: 'خلّص الخطة', onTap: () => m.onSave(a) },
         back: { label: 'رجوع', onTap: m.onClose },

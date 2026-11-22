@@ -6,6 +6,7 @@ import {
   type ResourceState,
   type BattleLog,
   type TerrainId,
+  type AttackGoal,
   type UnitCounts,
   isUnitId,
   populationUsed,
@@ -35,6 +36,7 @@ import { questEvidence, recentResults } from './guidance.ts';
 import { kingdomBonuses, type KingdomBonuses } from './lateGame.ts';
 import { peopleEconomy, peopleView } from './popularity.ts';
 import { loadStaffing } from './sites.ts';
+import type { GoalEffect } from './raids.ts';
 
 export interface PeopleView extends PopularityView {
   tax: TaxLevel;
@@ -79,6 +81,9 @@ export interface KingdomView {
     row: number | null;
     /** Standing outside the walls: more output, but a raid can reach it (M5 step 8). */
     outsideWalls: boolean;
+    /** 0 sound, 1 damaged, 2 burned (M5 step 8). */
+    damage: number;
+    repairUntil: number | null;
   }[];
   /** Soldiers trained, marching, stationed or in training orders, as population. */
   militaryPopulation: number;
@@ -119,6 +124,9 @@ export interface KingdomView {
     outcome: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
     foughtAt: number;
     log: BattleLog;
+    /** What the attacker set out to do and what it did (M5 step 8). */
+    goal: AttackGoal;
+    effect: GoalEffect | null;
   }[];
   fort: FortView;
   garrison: GarrisonView;
@@ -256,8 +264,10 @@ export async function getOwnKingdom(
     col: number | null;
     row: number | null;
     outside_walls: boolean;
+    damage: number;
+    repair_until: Date | null;
   }>(
-    'select region_id, type, level, col, row, outside_walls from buildings where kingdom_id = $1 order by type',
+    'select region_id, type, level, col, row, outside_walls, damage, repair_until from buildings where kingdom_id = $1 order by type',
     [kingdomId],
   );
 
@@ -335,9 +345,11 @@ export async function getOwnKingdom(
     outcome: KingdomView['battles'][number]['outcome'];
     fought_at: Date;
     log: BattleLog;
+    goal: AttackGoal;
+    effect: GoalEffect | null;
   }>(
     `select b.id, r.name as region_name, b.attacker_kingdom_id, ak.name as attacker_name, dk.name as defender_name,
-            b.result, b.captured, b.outcome, b.fought_at, b.log
+            b.result, b.captured, b.outcome, b.fought_at, b.log, b.goal, b.effect
      from battles b join regions r on r.id = b.region_id
        join kingdoms ak on ak.id = b.attacker_kingdom_id left join kingdoms dk on dk.id = b.defender_kingdom_id
      where b.status = 'done' and (b.attacker_kingdom_id = $1 or b.defender_kingdom_id = $1)
@@ -424,6 +436,7 @@ export async function getOwnKingdom(
     level: b.level,
     col: b.col,
     row: b.row,
+    damage: b.damage,
   }));
   const armies = armyRows.map((a) => ({
     id: a.id,
@@ -508,6 +521,8 @@ export async function getOwnKingdom(
       col: b.col,
       row: b.row,
       outsideWalls: b.outside_walls,
+      damage: b.damage,
+      repairUntil: b.repair_until ? b.repair_until.getTime() : null,
     })),
     militaryPopulation,
     armies,
@@ -539,6 +554,8 @@ export async function getOwnKingdom(
         outcome: b.outcome,
         foughtAt: b.fought_at.getTime(),
         log: b.log,
+        goal: b.goal,
+        effect: b.effect,
       };
     }),
     liveBattles: await liveBattlesFor(db, row.season_id, kingdomId, at),

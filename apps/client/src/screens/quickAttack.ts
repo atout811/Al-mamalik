@@ -20,6 +20,7 @@ import { routePreview, type RoutePreview } from '../map/mapLive.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
+import { DEFAULT_GOAL, effectiveBurn, type GoalChoice } from './goalPicker.ts';
 
 export type QuickAttack = {
   /** Region the army leaves from, or null when no army can go. */
@@ -35,6 +36,9 @@ export type QuickAttack = {
   risky: boolean;
   canSend: boolean;
   send: () => void;
+  /** What a won fight should do (M5 step 8). */
+  goal: GoalChoice;
+  setGoal: (next: GoalChoice) => void;
 };
 
 /** The biggest stationed army that has a road to the target. */
@@ -79,6 +83,9 @@ export function useQuickAttack(
   );
   const [info, setInfo] = useState<MarchPreview | null>(null);
   const [failed, setFailed] = useState(false);
+  const [goal, setGoal] = useState<GoalChoice>(DEFAULT_GOAL);
+  // A goal chosen for one region does not carry over to the next card.
+  useEffect(() => setGoal(DEFAULT_GOAL), [targetId]);
   const kingdomId = kingdom?.id;
   useEffect(() => {
     setInfo(null);
@@ -87,7 +94,10 @@ export function useQuickAttack(
     let active = true;
     const timer = setTimeout(() => {
       void api
-        .marchPreview(kingdomId, picked.source, targetId, picked.units, plan, [])
+        .marchPreview(kingdomId, picked.source, targetId, picked.units, plan, [], undefined, {
+          goal: goal.goal,
+          ...(goal.burnTarget ? { burnTarget: goal.burnTarget } : {}),
+        })
         .then((r) => active && setInfo(r))
         .catch(() => active && setFailed(true));
     }, 120);
@@ -95,13 +105,17 @@ export function useQuickAttack(
       active = false;
       clearTimeout(timer);
     };
-  }, [kingdomId, picked, targetId, plan]);
+  }, [kingdomId, picked, targetId, plan, goal]);
 
   const estimate: BattleEstimate | null =
     info?.estimate ?? (failed ? { source: 'unknown', outlook: 'unknown' } : null);
   const goesNegative =
     !!info && (info.upkeep.foodRunsOutAt !== null || info.upkeep.warnings.some((w) => w.newlyNegative));
   const breakPact = info?.breakPactId;
+  const burnTarget = effectiveBurn(goal, info?.goal);
+  const goalBlocked =
+    goal.goal !== 'capture' &&
+    ((goal.goal !== 'siege' && info?.goal?.goal !== goal.goal) || !!info?.goal?.blocked);
   const blocked = !picked
     ? (kingdom?.armies ?? []).some((a) => a.status === 'stationed' && unitTotal(a.units) > 0)
       ? 'مفيش طريق للجيش لهنا'
@@ -116,11 +130,17 @@ export function useQuickAttack(
     blocked,
     label: breakPact ? 'انقض العهد وهاجم' : goesNegative ? 'هاجم برضه' : 'هاجم بكل جيشي',
     risky: !!breakPact || goesNegative,
-    canSend: !!picked && !!estimate && !busy,
+    canSend: !!picked && !!estimate && !busy && !goalBlocked && !(goal.goal === 'burn' && !burnTarget),
+    goal,
+    setGoal,
     send: () => {
       if (!picked || !kingdomId) return;
       void run(
-        () => api.march(kingdomId, picked.source, targetId, picked.units, plan, breakPact, []),
+        () =>
+          api.march(kingdomId, picked.source, targetId, picked.units, plan, breakPact, [], undefined, {
+            goal: goal.goal,
+            ...(burnTarget ? { burnTarget } : {}),
+          }),
         false,
       ).then((sent) => {
         if (sent) onSent();

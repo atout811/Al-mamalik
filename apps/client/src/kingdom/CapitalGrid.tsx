@@ -2,6 +2,8 @@ import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
 import {
   BUILDINGS,
+  DAMAGE,
+  FORTS,
   GRID,
   isBuildingId,
   isPlacedType,
@@ -83,6 +85,15 @@ export interface PlotPlan {
   canAct: boolean;
   /** Train a batch here (military buildings only). */
   train: { label: string; cost: string; note: string | null; canAct: boolean } | null;
+  /** The building is damaged or burned (M5 step 8): what a repair costs. */
+  repair: {
+    cost: string;
+    time: string;
+    note: string | null;
+    canAct: boolean;
+    level: number;
+    busy: boolean;
+  } | null;
 }
 
 export interface TownData {
@@ -105,8 +116,10 @@ export interface TownData {
   outside: ReadonlySet<string>;
   /** Route (cells) from each placed production building to its stockpile. */
   routes: Readonly<Record<string, { from: readonly [number, number]; to: readonly [number, number] }>>;
-  /** Output of each built placed building, as a percentage. */
+  /** Output of each built placed building, as a percentage (damage included). */
   percents: Readonly<Record<string, number>>;
+  /** Damage level per building type (1 damaged, 2 burned) and whether a repair is running. */
+  damage: Readonly<Record<string, { level: number; repairing: boolean }>>;
   /** A production building being placed: ghost, expected output and route. */
   placing: PlacingDraw | null;
   /** The people: how many walk about and how they feel (M5 step 4). */
@@ -139,6 +152,7 @@ export interface PlacingDraw {
 
 export interface TownActions {
   onBuild: (type: string) => void;
+  onRepair: (type: string) => void;
   onPlaceConfirm: () => void;
   onPlaceCancel: () => void;
   onTrain: (type: string) => void;
@@ -272,7 +286,7 @@ class TownScene extends AtlasScene {
   private placingKey = '';
   private progress: { bar: Phaser.GameObjects.Rectangle; start: number; end: number }[] = [];
   private bobbers: Phaser.GameObjects.Image[] = [];
-  private smoke: { x: number; y: number; next: number }[] = [];
+  private smoke: { x: number; y: number; next: number; dark?: boolean }[] = [];
   private builds: { x: number; y: number; next: number }[] = [];
   private levels = new Map<string, number>();
   private first = true;
@@ -601,6 +615,8 @@ class TownScene extends AtlasScene {
       if (!isBuildingId(plot.type)) continue;
       const [sx, sy] = at(plot.col, plot.row);
       const slot = new Phaser.Geom.Rectangle(sx, sy, plot.size * CELL, plot.size * CELL);
+      const hurt = this.town.damage[plot.type];
+      const char = hurt && hurt.level > 0 ? (hurt.level >= 2 ? 0x45403c : 0x9a8e82) : undefined;
       const order = plot.order;
       const level = plot.level;
       const prev = this.levels.get(plot.type) ?? level;
@@ -629,6 +645,7 @@ class TownScene extends AtlasScene {
               oy: 1,
               alpha,
               ...(p.tint !== undefined ? { tint: p.tint } : {}),
+              ...(char !== undefined ? { tint: char } : {}),
               ...(ghost ? { tint: 0xa8c4e6 } : {}),
               pop: grew,
             });
@@ -638,6 +655,7 @@ class TownScene extends AtlasScene {
               alpha,
               play: p.animated ?? false,
               ...(p.flip ? { flip: true } : {}),
+              ...(char !== undefined ? { tint: char } : {}),
               ...(ghost ? { tint: 0xa8c4e6 } : {}),
               pop: grew,
             });
@@ -647,6 +665,23 @@ class TownScene extends AtlasScene {
         }
         this.hits.push({ plot, rect });
         if (!editing) this.alive(plot, look, sx, sy);
+        if (hurt && hurt.level > 0 && !editing) {
+          // Smoke from the ruin; a burned building also has flames and the repair crew's hammer shows on the card.
+          this.smoke.push({
+            x: slot.centerX,
+            y: slot.y + slot.height * 0.45,
+            next: rnd(sx) * 900,
+            dark: true,
+          });
+          if (hurt.level >= 2)
+            keep(
+              place(fxKey('fire2'), slot.centerX + 6, slot.y + slot.height * 0.7, 0.8, {
+                oy: 0.8,
+                play: true,
+                alpha: dim,
+              }),
+            );
+        }
       }
 
       if (grew) this.burst(slot.centerX, slot.bottom - 20);
@@ -702,12 +737,13 @@ class TownScene extends AtlasScene {
         if (this.town.outside.has(plot.type) && level > 0) this.outsideMark(slot.right - 8, slot.y + 6, keep);
         const pct = this.town.percents[plot.type];
         const out = this.town.outside.has(plot.type);
-        if ((level > 0 && pct !== undefined) || out) {
+        if ((level > 0 && pct !== undefined) || out || (hurt && hurt.level > 0)) {
           const tag = kitText(
             this,
             slot.centerX,
             slot.bottom + 34,
             [
+              hurt && hurt.level > 0 ? (hurt.repairing ? 'بيتصلّح' : DAMAGE.nameAr[hurt.level]) : '',
               pct !== undefined && level > 0 ? `إنتاج ${pct.toLocaleString('en-US')}%` : '',
               out ? 'برّه السور' : '',
             ]
@@ -716,8 +752,8 @@ class TownScene extends AtlasScene {
             {
               size: 14,
               bold: true,
-              color: out ? '#ffd6d0' : '#e8f4c8',
-              stroke: out ? '#5a1410' : '#1d2733',
+              color: out || hurt?.level ? '#ffd6d0' : '#e8f4c8',
+              stroke: out || hurt?.level ? '#5a1410' : '#1d2733',
               align: 'center',
             },
           ).setDepth(TOP - 31);
@@ -976,7 +1012,7 @@ class TownScene extends AtlasScene {
       const pending = fort.state === 'pending';
       if (pending) firstPending ??= fort;
       const dead = fort.hp === 0 && fort.state === 'built';
-      const hurt = fort.hp !== undefined && fort.hp > 0 && fort.hp < 0.5 * 900;
+      const hurt = fort.hp !== undefined && fort.hp > 0 && fort.hp < FORTS[fort.kind].hp;
       const alpha = ghost ? 0.62 : pending ? 0.7 : 1;
       const tint = dead ? 0x777777 : hurt ? 0xd8b0a0 : undefined;
       const parts = paintTownFort(this, ox, oy, {
@@ -1273,8 +1309,12 @@ class TownScene extends AtlasScene {
     const level = plot.level;
     const title = BUILDINGS[plot.type].nameAr + (level ? ` · ${level.toLocaleString('en-US')}` : '');
     layer.add(kitText(this, 0, top + 20, title, { size: 18, bold: true, align: 'center', width: w - 30 }));
-    const line =
-      plot.order?.status === 'in_progress'
+    const repair = plan?.repair ?? null;
+    const line = repair
+      ? repair.busy
+        ? 'بيتصلّح دلوقتي…'
+        : `صلّح · ${repair.cost}`
+      : plot.order?.status === 'in_progress'
         ? 'بيتبني دلوقتي…'
         : plot.order?.status === 'queued'
           ? 'في طابور البناء'
@@ -1282,12 +1322,20 @@ class TownScene extends AtlasScene {
     layer.add(
       kitText(this, 0, top + 44, line, {
         size: 14,
-        color: plan?.note ? COLORS.bad : COLORS.inkSoft,
+        color: (repair?.note ?? (!repair && plan?.note)) ? COLORS.bad : COLORS.inkSoft,
         align: 'center',
         width: w - 30,
       }),
     );
-    if (plan && !plot.order && plan.time && !plan.note) {
+    if (repair && !repair.busy) {
+      layer.add(
+        kitText(this, 0, top + 62, repair.note ?? `⏱ ${repair.time} · ${DAMAGE.nameAr[repair.level] ?? ''}`, {
+          size: 13,
+          color: COLORS.inkSoft,
+          align: 'center',
+        }),
+      );
+    } else if (plan && !repair && !plot.order && plan.time && !plan.note) {
       layer.add(
         kitText(this, 0, top + 62, `⏱ ${plan.time}`, { size: 13, color: COLORS.inkSoft, align: 'center' }),
       );
@@ -1297,7 +1345,14 @@ class TownScene extends AtlasScene {
     // buttons in an arc over the plot
     const a = this.actions();
     const items: { icon: string; color: 'blue' | 'red'; run: () => void; on: boolean }[] = [];
-    if (plan && !plot.order) {
+    if (repair) {
+      items.push({
+        icon: iconKey(ICON.hammer),
+        color: 'blue',
+        on: repair.canAct && !repair.busy && !this.town.busy,
+        run: () => a.onRepair(plot.type),
+      });
+    } else if (plan && !plot.order) {
       items.push({
         icon: iconKey(ICON.hammer),
         color: 'blue',
@@ -1586,6 +1641,7 @@ class TownScene extends AtlasScene {
         .setAlpha(0.8)
         .setDepth(TOP - 70)
         .setTint(0xdadada);
+      if (s.dark) puff.setTint(0x2c2a28).setScale(0.7);
       puff.play(fxKey('dust2'));
       this.tweens.add({
         targets: puff,

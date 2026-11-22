@@ -20,12 +20,16 @@ import {
   UNIT_IDS,
   UNITS,
   shortfall,
+  damageFactor,
+  fortRepairQuote,
+  repairQuote,
   type ResourceAmounts,
   cellKey,
   defenceEstimate,
   diffLayout,
   FORT_KINDS,
   FORTS,
+  MS_PER_HOUR,
   planFortEdit,
   RESOURCES,
   STARTER_LAYOUTS,
@@ -254,6 +258,22 @@ export function CapitalScreen({
     return out;
   }, [kingdom, editing, draft, current, built]);
 
+  /** Damaged capital buildings (M5 step 8): level and whether a repair is running. */
+  const damageKey = JSON.stringify(
+    (kingdom?.buildings ?? [])
+      .filter((b) => b.regionId === kingdom?.capitalRegionId && (b.damage ?? 0) > 0)
+      .map((b) => [b.type, b.damage, !!b.repairUntil && b.repairUntil > Math.floor(now / 5000) * 5000]),
+  );
+  const damage = useMemo(
+    () =>
+      Object.fromEntries(
+        (JSON.parse(damageKey) as [string, number, boolean][]).map(([type, level, repairing]) => [
+          type,
+          { level, repairing },
+        ]),
+      ) as Record<string, { level: number; repairing: boolean }>,
+    [damageKey],
+  );
   // What each plot can do right now. Worked out from the rules in `shared`; the town only draws it.
   const plansNow: Record<string, PlotPlan> = {};
   if (kingdom && capital) {
@@ -302,6 +322,24 @@ export function CapitalScreen({
         note,
         canAct: plan.ok && seasonActive && lack.length === 0,
         train,
+        repair: (() => {
+          const hurt = damage[plot.type];
+          if (!hurt || !kingdom) return null;
+          const q = repairQuote(hurt.level, !!kingdom.bonuses?.catchUp);
+          const short = shortfall(resources, q.cost);
+          return {
+            cost: costText(q.cost),
+            time: formatDuration(q.hours * MS_PER_HOUR),
+            note: !seasonActive
+              ? ERROR_MESSAGES.season_closed
+              : short.length > 0
+                ? `ناقص ${short.map(resName).join('، ')}`
+                : null,
+            canAct: seasonActive && short.length === 0,
+            level: hurt.level,
+            busy: hurt.repairing,
+          };
+        })(),
       };
     }
   }
@@ -333,7 +371,13 @@ export function CapitalScreen({
     [plots],
   );
   const routes = useMemo(() => Object.fromEntries(rates.map((r) => [r.type, r.factors.route])), [rates]);
-  const percents = useMemo(() => Object.fromEntries(rates.map((r) => [r.type, r.factors.percent])), [rates]);
+  const percents = useMemo(
+    () =>
+      Object.fromEntries(
+        rates.map((r) => [r.type, Math.round(r.factors.percent * damageFactor(damage[r.type]?.level ?? 0))]),
+      ),
+    [rates, damage],
+  );
   const placingDraw = useMemo<PlacingDraw | null>(() => {
     if (!placing || !kingdom) return null;
     const size = placedSize(placing.type);
@@ -402,6 +446,7 @@ export function CapitalScreen({
       outside,
       routes,
       percents,
+      damage,
       placing: placingDraw,
       people: peopleDraw,
     }),
@@ -420,6 +465,7 @@ export function CapitalScreen({
       outside,
       routes,
       percents,
+      damage,
       placingDraw,
       peopleDraw,
     ],
@@ -463,6 +509,9 @@ export function CapitalScreen({
   const townActions = {
     onBuild: (type: string) => {
       if (capital) void run(() => api.build(kingdom.id, capital.id, type), false);
+    },
+    onRepair: (type: string) => {
+      if (capital) void run(() => api.repair(kingdom.id, { kind: 'building', type }), false);
     },
     onPlaceConfirm: () => {
       const p = placing;
@@ -632,6 +681,41 @@ export function CapitalScreen({
         }),
       )
     : '';
+  /** A damaged wall, gate or tower keeps its damage until repaired (M5 step 8). */
+  const fortRepair: Block[] = (() => {
+    if (!selectedFort || selectedFort.state !== 'built' || selectedFort.hp === undefined) return [];
+    const max = FORTS[selectedFort.kind].hp;
+    if (selectedFort.hp >= max) return [];
+    const q = fortRepairQuote(selectedFort.hp, max, !!kingdom.bonuses?.catchUp);
+    const short = shortfall(resources, q.cost);
+    const piece = kingdom.fort.pieces.find((p) => p.col === selectedFort.col && p.row === selectedFort.row);
+    const repairing = !!piece?.repairUntil;
+    return [
+      {
+        k: 'button',
+        label: repairing
+          ? `بيتصلّح · ${formatDuration((piece.repairUntil ?? now) - now)}`
+          : `صلّح · ${costText(q.cost)} · ${formatDuration(q.hours * MS_PER_HOUR)}`,
+        color: 'red',
+        disabled: busy || repairing || short.length > 0 || !piece,
+        onTap: () =>
+          void run(
+            () => api.repair(kingdom.id, { kind: 'fort', col: selectedFort.col, row: selectedFort.row }),
+            false,
+          ),
+      },
+      ...(short.length > 0
+        ? [
+            {
+              k: 'text' as const,
+              size: 13,
+              tone: 'bad' as const,
+              text: `ناقص ${short.map(resName).join('، ')}`,
+            },
+          ]
+        : []),
+    ];
+  })();
   const compact: Block[] = [
     {
       k: 'card',
@@ -649,6 +733,7 @@ export function CapitalScreen({
               },
             ]
           : [{ k: 'text' as const, size: 13, tone: 'muted' as const, text: defenceLine }]),
+        ...fortRepair,
         ...(order && !visualDemo
           ? [
               {

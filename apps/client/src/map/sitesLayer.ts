@@ -6,8 +6,10 @@
 import type Phaser from 'phaser';
 import { SITE_DEFS, type SiteKind } from '@mamalik/shared';
 import type { MapSite } from '../api.ts';
-import { pigment as p, textOnMap } from '../ui/sceneArt.ts';
-import { FACTION_HEX, T_SHADOW, fxKey, unitAnim, unitTexture, type Faction } from '../ui/tsAssets.ts';
+import { pigment as p } from '../ui/sceneArt.ts';
+import { mapLabel, labelScale, labelRect } from './mapLabel.ts';
+import { rectsTouch, type PinRect } from './regionStatus.ts';
+import { T_SHADOW, fxKey, unitAnim, unitTexture, type Faction } from '../ui/tsAssets.ts';
 import type { ZoomTier } from './mapTheme.ts';
 
 /** Sprites are drawn at the pack's half size, like the rest of the map. */
@@ -103,7 +105,9 @@ export class SitesLayer {
     const busy = site.workers > 0 && !idle;
     const parts: Phaser.GameObjects.GameObject[] = [];
     const dim = busy ? 1 : idle ? 0.5 : 0.62;
-    const tint = !busy ? 0xc9c0b0 : (look.tint ?? 0xffffff);
+    const hurt = site.damage ?? 0;
+    // A damaged site looks charred until it is repaired (M5 step 8).
+    const tint = hurt >= 2 ? 0x4a423c : hurt === 1 ? 0x9a8e82 : !busy ? 0xc9c0b0 : (look.tint ?? 0xffffff);
     const add = (key: string, px: number, py: number, scale: number, alpha: number, play?: string) => {
       const sprite = this.scene.add
         .sprite(px, py, key)
@@ -165,7 +169,7 @@ export class SitesLayer {
         parts.push(pawn);
       }
     }
-    if (idle) {
+    if (idle || hurt >= 2) {
       for (const [dx, key] of [
         [-4, 'fire1'],
         [7, 'fire2'],
@@ -186,9 +190,7 @@ export class SitesLayer {
     if (region.mine && busy && site.ratePerHour > 0) {
       const amount =
         site.ratePerHour >= 10 ? Math.round(site.ratePerHour) : Math.round(site.ratePerHour * 10) / 10;
-      pulse = textOnMap(this.scene, x, y - 22, `+${amount}`, 18, FACTION_HEX[region.faction]).setDepth(
-        TOP + 4,
-      );
+      pulse = mapLabel(this.scene, x, y - 22, `+${amount}`).setDepth(TOP + 4);
       parts.push(pulse);
     }
     return {
@@ -226,7 +228,7 @@ export class SitesLayer {
   }
 
   /** The soft "+N" pulse: every few seconds a number floats up from each site you run. */
-  animate(time: number) {
+  animate(time: number, occupied: PinRect[]) {
     const close = this.tier !== 'kingdom';
     for (const icon of this.icons) {
       const pulse = icon.pulse;
@@ -241,11 +243,11 @@ export class SitesLayer {
         continue;
       }
       const t = phase / 0.28;
-      pulse
-        .setVisible(true)
-        .setPosition(icon.x, icon.y - 20 - t * 16)
-        .setAlpha(Math.sin(t * Math.PI) * 0.95)
-        .setScale(11 / (18 * this.zoom));
+      pulse.setPosition(icon.x, icon.y - 20 - t * 16).setScale(labelScale(14, this.zoom));
+      const box = labelRect(pulse);
+      const visible = !occupied.some((other) => rectsTouch(other, box));
+      pulse.setVisible(visible);
+      if (visible) occupied.push(box);
     }
   }
 

@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import {
   currentAmount,
+  DAMAGE,
+  damageFactor,
+  repairQuote,
   RESOURCES,
   SITE_DEFS,
   SITE_RAID,
@@ -89,7 +92,10 @@ export function SiteSheet({
   const headroom = kingdom?.people.recruitHeadroom ?? 0;
   const maxCrew = Math.min(def.maxWorkers, site.workers + Math.max(0, headroom));
   const crew = Math.min(draft ?? site.workers, maxCrew);
-  const rate = siteRatePerHour(site.kind, { workers: crew, tools: site.tools });
+  const rate = siteRatePerHour(site.kind, { workers: crew, tools: site.tools, damage: site.damage ?? 0 });
+  const hurt = site.damage ?? 0;
+  const repairing = !!site.repairUntil && site.repairUntil > now;
+  const quote = repairQuote(hurt, !!kingdom?.bonuses?.catchUp);
   const firstEquipped = !map.regions.some(
     (r) => r.ownerKingdomId === map.myKingdomId && r.sites?.some((s) => s.tools),
   );
@@ -108,6 +114,14 @@ export function SiteSheet({
       }
     });
 
+  if (hurt > 0)
+    blocks.push({
+      k: 'text',
+      tone: 'bad',
+      text: repairing
+        ? `بيتصلّح، يخلص كمان ${formatDuration((site.repairUntil ?? now) - now)}.`
+        : `${DAMAGE.nameAr[hurt] ?? ''}: بيطلّع ${Math.round(damageFactor(hurt) * 100)}% بس لحد ما تصلّحه.`,
+    });
   blocks.push({
     k: 'text',
     tone: idle ? 'bad' : 'ink',
@@ -115,6 +129,18 @@ export function SiteSheet({
       ? `الموقع واقف بعد غارة، بيرجع يشتغل كمان ${formatDuration((site.idleUntil ?? now) - now)}.`
       : `${crew > 0 ? formatPerHour(rate) : '0'} ${resourceName(def.resource)} في الساعة${crew > 0 ? '' : ' (فاضي)'}. بيفضل يشتغل وإنت بعيد.`,
   });
+  if (hurt > 0 && !repairing)
+    blocks.push({
+      k: 'button',
+      label: `صلّح · ${costText(quote.cost)} · ${formatDuration(quote.hours * 3_600_000)}`,
+      color: 'red',
+      disabled: busy || !Object.entries(quote.cost).every(([r, n]) => have(r) >= (n ?? 0)),
+      onTap: () =>
+        void run(
+          () => api.repair(kingdom?.id ?? '', { kind: 'site', regionId: region.id, siteKey: site.key }),
+          false,
+        ).then((ok) => ok && onChanged()),
+    });
   blocks.push({
     k: 'stepper',
     label: `العمّال (أقصى ${def.maxWorkers}، فاضل ${Math.max(0, headroom)} من الناس)`,

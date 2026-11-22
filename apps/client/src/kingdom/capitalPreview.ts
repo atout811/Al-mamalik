@@ -4,6 +4,8 @@ import type { KingdomView } from '../api.ts';
 /** A read-only collection of visual states for the optional demo showcase. */
 export function capitalPreview(kingdom: KingdomView): KingdomView {
   const regionId = kingdom.capitalRegionId;
+  /** `?hurt`: a burned woodcutter, a scorched quarry and battered walls (M5 step 8). */
+  const hurt = typeof location !== 'undefined' && new URLSearchParams(location.search).has('hurt');
   if (!regionId) return kingdom;
   const levels: Partial<Record<BuildingId, number>> = {
     castle: 7,
@@ -38,7 +40,12 @@ export function capitalPreview(kingdom: KingdomView): KingdomView {
   const completesAt = anchor + 36 * 60_000;
   return {
     ...kingdom,
-    buildings: Object.entries(levels).map(([type, level]) => ({ regionId, type, level })),
+    buildings: Object.entries(levels).map(([type, level]) => ({
+      regionId,
+      type,
+      level,
+      ...(hurt && type === 'woodcutter' ? { damage: 2 } : hurt && type === 'quarry' ? { damage: 1 } : {}),
+    })),
     queue: [
       {
         id: 'showcase-storehouse',
@@ -74,7 +81,12 @@ export function capitalPreview(kingdom: KingdomView): KingdomView {
       ].map((f) => {
         const kind = f.row === 0 && f.col >= 4 && f.col <= 8 ? 'wall_wood' : f.kind;
         const damaged = kind === 'wall_stone' && f.col === 0 && f.row === 11;
-        return { ...f, kind, hp: damaged ? 220 : FORTS[kind].hp };
+        const battered = hurt && kind === 'wall_stone' && (f.col === 0 || f.col === 19) && f.row % 3 === 0;
+        return {
+          ...f,
+          kind,
+          hp: damaged ? 220 : battered ? Math.round(FORTS[kind].hp * 0.35) : FORTS[kind].hp,
+        };
       }),
     },
     garrison: { ...kingdom.garrison, wall: { archer: 12 }, gate: { spearman: 8 } },

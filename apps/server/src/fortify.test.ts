@@ -79,8 +79,8 @@ describe('fortifications', () => {
     const done = await get();
     expect(done.fort.order).toBeNull();
     expect(done.fort.pieces).toEqual([
-      { kind: 'wall_wood', col: 0, row: 0, hp: 300 },
-      { kind: 'wall_wood', col: 1, row: 0, hp: 300 },
+      { kind: 'wall_wood', col: 0, row: 0, hp: 300, repairUntil: null },
+      { kind: 'wall_wood', col: 1, row: 0, hp: 300, repairUntil: null },
     ]);
   });
 

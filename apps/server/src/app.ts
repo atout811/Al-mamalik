@@ -10,6 +10,7 @@ import {
   GarrisonCommand,
   JoinSeasonCommand,
   MarchCommand,
+  RepairCommand,
   MarketCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
@@ -46,6 +47,7 @@ import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
 import { holdFestival, setPopularity } from './services/popularity.ts';
 import { staffSite } from './services/sites.ts';
+import { startRepair } from './services/raids.ts';
 import { claimQuest } from './services/guidance.ts';
 import { getSeasonMap } from './services/map.ts';
 import { previewMarch, scoutRegion, sendBorderScout } from './services/scout.ts';
@@ -468,6 +470,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       drops: body.drops,
       mode: body.mode,
       raidSite: body.raidSite,
+      goal: body.goal,
+      burnTarget: body.burnTarget,
       now: now(),
     });
   });
@@ -512,12 +516,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       mode: body.mode,
       breakPactId: body.breakPactId,
       raidSite: body.raidSite,
+      goal: body.goal,
+      burnTarget: body.burnTarget,
       plan: body.plan,
       drops: body.drops,
       now: now(),
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/repairs', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = RepairCommand.parse(req.body);
+    const result = await startRepair(deps.db, { userId: user.id, kingdomId, target: body, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
+    return reply.status(201).send({ kingdom, serverNow: now(), ...result });
   });
 
   app.post('/kingdoms/:kingdomId/marches/:armyId/recall', async (req) => {

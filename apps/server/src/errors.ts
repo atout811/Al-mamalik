@@ -43,6 +43,13 @@ const hints: Record<RefusalDetails['code'], string> = {
   raid_site_idle: 'That site is already idle after a raid.',
   raid_site_empty: 'Nobody works that site, so there is nothing to raid.',
   site_crew_too_big: 'The crew is bigger than the site can use.',
+  goal_not_foreign: 'Plunder and burn need an enemy region you can reach directly.',
+  plunder_protected: 'The capital stores are protected after a recent plunder.',
+  burn_no_target:
+    'Pick something burnable: a staffed site, or a production building outside the capital walls.',
+  burn_already_burned: 'That target is already burned. Repair or pick another.',
+  nothing_to_repair: 'Nothing there needs repair.',
+  repair_in_progress: 'The repair is already under way.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
   no_army:
     'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',

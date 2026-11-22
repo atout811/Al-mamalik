@@ -31,6 +31,10 @@ export interface MapSite {
   idleUntil: number | null;
   /** Output per hour right now (0 when empty or idle). */
   ratePerHour: number;
+  /** 0 sound, 1 damaged, 2 burned (M5 step 8). */
+  damage: number;
+  /** A repair finishes at this time. */
+  repairUntil: number | null;
 }
 
 export interface MapRegion {
@@ -132,8 +136,10 @@ export async function getSeasonMap(
     workers: number;
     tools: boolean;
     idle_until: Date | null;
+    damage: number;
+    repair_until: Date | null;
   }>(
-    `select s.region_id, s.site_key, s.workers, s.tools, s.idle_until
+    `select s.region_id, s.site_key, s.workers, s.tools, s.idle_until, s.damage, s.repair_until
      from site_staffing s join regions r on r.id = s.region_id where r.season_id = $1`,
     [seasonId],
   );
@@ -198,7 +204,12 @@ export async function getSeasonMap(
         sites: generateSites(r.id, r.terrain, r.has_iron, r.is_capital).map((site) => {
           const staff = staffing.find((x) => x.region_id === r.id && x.site_key === site.key);
           const idleUntil = staff?.idle_until ? staff.idle_until.getTime() : null;
-          const crew = { workers: staff?.workers ?? 0, tools: staff?.tools ?? false, idleUntil };
+          const crew = {
+            workers: staff?.workers ?? 0,
+            tools: staff?.tools ?? false,
+            idleUntil,
+            damage: staff?.damage ?? 0,
+          };
           return {
             key: site.key,
             kind: site.kind,
@@ -208,6 +219,9 @@ export async function getSeasonMap(
             tools: crew.tools,
             idleUntil: idleUntil !== null && idleUntil > now ? idleUntil : null,
             ratePerHour: Math.round(siteRatePerHour(site.kind, crew, now) * 100) / 100,
+            damage: crew.damage,
+            repairUntil:
+              staff?.repair_until && staff.repair_until.getTime() > now ? staff.repair_until.getTime() : null,
           };
         }),
         fortLevel: r.fort_level,

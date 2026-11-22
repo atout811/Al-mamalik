@@ -4,8 +4,9 @@
  * layer) can sit beside it. The map scene feeds it centres and the camera zoom; taps still go through the region.
  */
 import type Phaser from 'phaser';
-import { pigment as p, textOnMap } from '../ui/sceneArt.ts';
-import type { PinKind, ReportPin } from './regionStatus.ts';
+import { pigment as p } from '../ui/sceneArt.ts';
+import { labelScale, mapLabel } from './mapLabel.ts';
+import { pinSlots, rectsTouch, type PinKind, type PinRect, type ReportPin } from './regionStatus.ts';
 
 type Point = readonly [number, number];
 
@@ -14,8 +15,21 @@ const RADIUS = 13;
 const SCREEN_RADIUS = 15;
 const DEPTH = 2000 + 10;
 
+/** One drawn pin: which region it belongs to and where it sits in that region's stack. */
+interface Placed {
+  regionId: string;
+  kind: PinKind | 'banner';
+  /** 0 or 1 for badges. */
+  index: number;
+  obj: Phaser.GameObjects.Container;
+  text?: Phaser.GameObjects.Text;
+}
+
 export class RegionPins {
   private objects: Phaser.GameObjects.Container[] = [];
+  private placed: Placed[] = [];
+  /** The name plate of a region as it stands on screen now (world rect), or undefined when it is hidden. */
+  plateOf: (regionId: string) => PinRect | undefined = () => undefined;
   private zoom = 1;
   private status = new Map<string, PinKind[]>();
   private reports: ReportPin[] = [];
@@ -32,10 +46,75 @@ export class RegionPins {
     this.draw();
   }
 
-  setZoom(zoom: number): void {
+  setZoom(zoom: number, occupied: readonly PinRect[]): PinRect[] {
     this.zoom = zoom;
     const k = this.scale();
-    for (const o of this.objects) o.setScale(k);
+    for (const p of this.placed) p.obj.setScale(p.kind === 'banner' ? labelScale(15, zoom) : k);
+    return this.layout(occupied);
+  }
+
+  /**
+   * Places the banner and urgent badges first, trying adjacent positions when a plate occupies the preferred spot.
+   */
+  private layout(occupied: readonly PinRect[]): PinRect[] {
+    const k = this.scale();
+    const byRegion = new Map<string, Placed[]>();
+    for (const p of this.placed) byRegion.set(p.regionId, [...(byRegion.get(p.regionId) ?? []), p]);
+    const pending: { pin: Placed; x: number; y: number }[] = [];
+    for (const [regionId, list] of byRegion) {
+      const centre = this.centre(regionId);
+      if (!centre) continue;
+      const badges = list.filter((p) => p.kind !== 'banner').sort((a, b) => a.index - b.index);
+      const banner = list.find((p) => p.kind === 'banner');
+      const slots = pinSlots({
+        centre,
+        plate: this.plateOf(regionId) ?? null,
+        badges: badges.length,
+        banner: !!banner,
+        k,
+        radius: RADIUS,
+      });
+      badges.forEach((b, i) => {
+        const at = slots.badges[i];
+        if (at) pending.push({ pin: b, ...at });
+      });
+      if (banner && slots.banner) pending.push({ pin: banner, ...slots.banner });
+    }
+    const priority = (pin: Placed) => (pin.kind === 'attack' ? 2 : pin.kind === 'banner' ? 1 : 0);
+    pending.sort((a, b) => priority(b.pin) - priority(a.pin));
+    const placed: PinRect[] = [];
+    for (const { pin, x, y } of pending) {
+      pin.obj.setVisible(false);
+      const offsets =
+        priority(pin) > 0
+          ? [
+              [0, 0],
+              [0, -34],
+              [-38, 0],
+              [38, 0],
+              [0, 34],
+              [0, -68],
+            ]
+          : [
+              [0, 0],
+              [0, 34],
+            ];
+      for (const [dx = 0, dy = 0] of offsets) {
+        pin.obj.setPosition(x + dx / this.zoom, y + dy / this.zoom);
+        const box = this.rectOf(pin, k);
+        if (occupied.some((b) => rectsTouch(b, box)) || placed.some((b) => rectsTouch(b, box))) continue;
+        pin.obj.setVisible(true);
+        placed.push(box);
+        break;
+      }
+    }
+    return placed;
+  }
+
+  private rectOf(p: Placed, k: number): PinRect {
+    const w = p.text ? (p.text.width * p.obj.scaleX) / 2 : (RADIUS + 2) * k;
+    const h = p.text ? (p.text.height * p.obj.scaleY) / 2 : (RADIUS + 4) * k;
+    return { left: p.obj.x - w, right: p.obj.x + w, top: p.obj.y - h, bottom: p.obj.y + h };
   }
 
   destroy(): void {
@@ -52,6 +131,7 @@ export class RegionPins {
       o.destroy();
     }
     this.objects = [];
+    this.placed = [];
   }
 
   private draw(): void {
@@ -64,11 +144,15 @@ export class RegionPins {
       kinds.slice(0, 2).forEach((kind, i) => {
         const badge = this.badge(kind, c[0] - 38 * k - i * 30 * k, c[1] - 30 * k, k);
         this.objects.push(badge);
+        this.placed.push({ regionId, kind, index: i, obj: badge });
       });
     }
     for (const r of this.reports) {
       const c = this.centre(r.regionId);
-      if (c) this.objects.push(this.banner(r, c[0], c[1] - 84, k));
+      if (!c) continue;
+      const { obj, text } = this.banner(r, c[0], c[1] - 84);
+      this.objects.push(obj);
+      this.placed.push({ regionId: r.regionId, kind: 'banner', index: 0, obj, text });
     }
   }
 
@@ -109,33 +193,10 @@ export class RegionPins {
   }
 
   /** "Victory / defeat" plate above the region. A tap on the region opens the replay (the screen handles it). */
-  private banner(r: ReportPin, x: number, y: number, k: number): Phaser.GameObjects.Container {
+  private banner(r: ReportPin, x: number, y: number) {
     const text = r.live ? 'مباشر · اتفرج' : `${r.won ? 'نصر' : 'هزيمة'}${r.replay ? ' · الإعادة' : ''}`;
-    const t = textOnMap(this.scene, 0, 0, text, 18, p.cream)
-      .setOrigin(0.5)
-      .setBackgroundColor(r.live ? '#c0392b' : r.won ? '#3f7a34' : '#a23c32')
-      .setPadding(8, 3);
-    const c = this.scene.add
-      .container(x, y, [t])
-      .setDepth(DEPTH + 1)
-      .setScale(k * 0.7);
-    if (r.live && !this.reduced())
-      this.scene.tweens.add({
-        targets: t,
-        alpha: { from: 1, to: 0.55 },
-        duration: 650,
-        yoyo: true,
-        repeat: -1,
-      });
-    if (!this.reduced())
-      this.scene.tweens.add({
-        targets: c,
-        y: y - 5,
-        duration: 700,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
-    return c;
+    const t = mapLabel(this.scene, 0, 0, text);
+    const obj = this.scene.add.container(x, y, [t]).setDepth(DEPTH + 1);
+    return { obj, text: t };
   }
 }

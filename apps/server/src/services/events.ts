@@ -3,6 +3,7 @@ import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
 import { finishBattle } from './battle.ts';
+import { repairDone } from './raids.ts';
 import { fortComplete } from './fortify.ts';
 import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
@@ -104,6 +105,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   train_complete: trainComplete,
   army_arrive: armyArrive,
   battle_end: finishBattle,
+  repair_done: repairDone,
   daily_journal: dailyJournal,
   fort_complete: fortComplete,
   siege_famine: siegeFamine,

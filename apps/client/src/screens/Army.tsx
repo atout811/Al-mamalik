@@ -28,6 +28,7 @@ import { ICON, iconKey } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { RebellionSheet } from './RebellionSheet.tsx';
+import { effectLine } from './goalPicker.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
@@ -155,6 +156,10 @@ export function useArmyBlocks(
       })),
     });
 
+  const effectBlocks = (b: (typeof kingdom.battles)[number]): Block[] => {
+    const line = effectLine(b.effect, b.role);
+    return line ? [{ k: 'text', size: 15, tone: 'gold', text: line }] : [];
+  };
   if (kingdom.battles.length > 0) {
     const reports: Block[] = [];
     for (const b of kingdom.battles) {
@@ -187,6 +192,7 @@ export function useArmyBlocks(
                     : ''
           }`,
         },
+        ...effectBlocks(b),
         { k: 'text', size: 15, text: `جيشك: ${unitList(before)} ← ${unitList(after)}` },
         { k: 'text', size: 15, text: `العدو: ${unitList(eBefore)} ← ${unitList(eAfter)}` },
         {

@@ -76,3 +76,33 @@ describe('label hierarchy', () => {
     expect([...near]).toEqual(['b']);
   });
 });
+
+describe('pin slots', () => {
+  const plate = { left: 100, right: 180, top: 140, bottom: 160 };
+  it('puts badges at the two ends of the plate and the banner above it', async () => {
+    const { pinSlots, rectsTouch } = await import('./regionStatus.ts');
+    const s = pinSlots({ centre: [140, 100], plate, badges: 2, banner: true, k: 1, radius: 13 });
+    expect(s.badges).toHaveLength(2);
+    const r = 13;
+    const box = (b: { x: number; y: number }) => ({
+      left: b.x - r,
+      right: b.x + r,
+      top: b.y - r,
+      bottom: b.y + r,
+    });
+    const [left, right] = s.badges;
+    if (!left || !right || !s.banner) throw new Error('missing pin slots');
+    expect(rectsTouch(box(left), plate)).toBe(false);
+    expect(rectsTouch(box(right), plate)).toBe(false);
+    expect(s.banner.y).toBeLessThan(plate.top);
+    expect(left.x).toBeLessThan(plate.left);
+    expect(right.x).toBeGreaterThan(plate.right);
+  });
+  it('falls back to the old spots without a plate, and caps at two badges', async () => {
+    const { pinSlots } = await import('./regionStatus.ts');
+    const s = pinSlots({ centre: [140, 100], plate: null, badges: 3, banner: false, k: 1, radius: 13 });
+    expect(s.badges).toHaveLength(2);
+    expect(s.banner).toBeNull();
+    expect(s.badges[0]?.x).toBeLessThan(140);
+  });
+});
