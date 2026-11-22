@@ -841,7 +841,7 @@ Arabic; click-through tests on the real app, not ?demo pages.
 Finish: format, lint, typecheck, tests; docs/decisions.md; docs/g6-demo.md.
 ```
 
-### G7. One economy per place (NEEDS THE USER'S DECISION FIRST)
+### G7. One economy per place (decided 2026-11-22: option 1, sites only)
 
 ```
 Do not start until docs/decisions.md records the user's choice below.

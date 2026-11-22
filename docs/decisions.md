@@ -1002,3 +1002,10 @@ effect shows on the ghost before placing. Numbers live in `packages/shared/confi
 - On completion, the 8 people join the kingdom headcount as a site crew. Crews fill the first generated site up to its capacity and use the next site for any remaining workers. The card previews that immediate output. Land without sites returns the people to the available workforce.
 - The map keeps its existing ring positions, so camp rewards use the map radius and the frontier river identifies a G1 home camp. A military march to empty land can intercept settlers and then returns. A completed settlement claims empty land. The camp card sends a capture march. Loot uses the battle effect field and records what fit in storage and what was lost.
 - The seventh region adds 3 gold/h in upkeep and −2 to target popularity. Each later region adds one more gold/h and another −2. These join the existing lazy economy and popularity calculations. The guidance beat points to a nearby home wild after the first farm, using completion of a settlement as its own evidence. See [the G3 demo](g3-demo.md).
+
+## 2026-11-22: One economy per place (user, G7)
+
+Option 1, the reviewer's pick in `docs/gameplay-review.md` G7: regions produce only through their site. Each region has
+one site, set by its terrain (plains → field, forest → forest, mountain → quarry or iron mine, river → field ×2,
+pasture → pasture, gold mine → gold). "Build in a region" becomes "upgrade the site" (levels 1–5 raise the crew cap and
+the rate). Existing region buildings convert 1:1 to site levels in a migration. The capital keeps its deposit buildings.
