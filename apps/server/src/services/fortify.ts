@@ -2,6 +2,7 @@ import {
   FORTS,
   FORT_MIN_CASTLE_LEVEL,
   planFortEdit,
+  rectCells,
   RESOURCE_IDS,
   settle,
   type FortCommand,
@@ -15,6 +16,9 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError, resourceRefusal } from '../errors.ts';
 import { lockKingdom, writeResources } from './build.ts';
+import { loadLayout, recomputeExposure } from './city.ts';
+import { refreshEconomy } from './army.ts';
+import { settlePeople } from './popularity.ts';
 import { processDueEvents } from './events.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 import { enqueuePush } from './push.ts';
@@ -89,10 +93,14 @@ export async function startFortify(db: Db, input: FortInput): Promise<void> {
       'select kind, col, row from fortifications where kingdom_id = $1',
       [kingdom.id],
     );
+    const { layout } = await loadLayout(tx, kingdom);
+    const blocked = new Set<string>([...layout.roads]);
+    for (const r of layout.rects.values()) for (const k of rectCells(r)) blocked.add(k);
     const plan = planFortEdit({
       current,
       edit: { remove: input.edit.remove, place: input.edit.place as FortPiece[] },
       castleLevel: castle?.level ?? 0,
+      blocked,
     });
     if (!plan.ok)
       throw new ApiError(
@@ -127,6 +135,13 @@ export async function startFortify(db: Db, input: FortInput): Promise<void> {
         c.col,
         c.row,
       ]);
+    }
+    if (input.edit.remove.length > 0) {
+      // Pulling a wall down can open the yard: who is inside, and so the output, changes at once.
+      await settlePeople(tx, kingdom, input.now);
+      await recomputeExposure(tx, kingdom);
+      const fresh = await lockKingdom(tx, kingdom.id);
+      if (fresh) await refreshEconomy(tx, fresh, input.now);
     }
     if (input.edit.place.length === 0) return;
 
@@ -220,6 +235,10 @@ export async function fortComplete(
     );
   }
   await tx.query(`update fort_orders set status = 'done' where id = $1`, [orderId]);
+  // A closed wall changes who is inside (and what a raid can reach), so it changes the output too.
+  await settlePeople(tx, kingdom, firesAt);
+  await recomputeExposure(tx, kingdom);
+  await refreshEconomy(tx, kingdom, firesAt);
   await enqueuePush(tx, kingdom.player_id, {
     title: 'الممالك',
     body: `خلصت التحصينات في ${kingdom.name} (${order.place.length} قطعة)`,

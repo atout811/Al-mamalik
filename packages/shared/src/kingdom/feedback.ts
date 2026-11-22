@@ -1,4 +1,4 @@
-import { capitalProductionRates, isPlacedType } from './capitalSite.ts';
+import { capitalProductionRates, isPlacedType, type CityInput } from './capitalSite.ts';
 import { productionPerHour } from '../buildings/levels.ts';
 import { isBuildingId, type PlanInput } from '../buildings/plan.ts';
 import { BUILDINGS } from '../config/buildings.ts';
@@ -115,7 +115,7 @@ export function resourceBreakdown(input: {
   tributeOut?: Partial<ResourceAmounts>;
   tributeIn?: Partial<ResourceAmounts>;
   /** Capital deposits: placed production buildings there make rate × placement factor. */
-  site?: { readonly capitalRegionId: string; readonly seed: string };
+  site?: { readonly capitalRegionId: string; readonly seed: string; readonly city?: CityInput };
   /** Staffed world sites (M5 step 5). */
   worldSites?: { readonly staffing: readonly SiteStaffing[]; readonly at: number };
   /** What the people pay in taxes (gold) and eat (food) per hour; the food is also part of `upkeep`. */
@@ -134,6 +134,7 @@ export function resourceBreakdown(input: {
         ? capitalProductionRates(
             input.site.seed,
             input.buildings.filter((x) => x.regionId === b.regionId),
+            input.site.city,
           ).find((p) => p.type === b.type)
         : undefined;
     const made =

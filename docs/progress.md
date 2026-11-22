@@ -74,7 +74,7 @@ branches `m3/0N-…`. Playtest with the group after step 2.
   reach it.
 - **Auth tokens are ES256, verified against the project's JWKS.** No JWT secret is needed.
 - **Migrations applied to the project:** `20261120151310_init`, `20261120151318_start_slots`,
-  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`, `20261120232639_live_siege`, `20261121001800_region_fields`, `20261121022317_kingdom_guidance`, `20261121035340_playtest_march_recall`, `20261121041522_playtest_politics`, `20261121071358_pact_renewal`, `20261121073511_late_game_catch_up`, `20261121093459_round3_defence_and_recon`, `20261121172435_capital_deposits`, `20261121190000_popularity` (run by hand in the SQL editor, so not in the migrations list), `20261121203220_resource_sites`, `20261121214305_battle_plan`, `20261121230458_live_battles`, `20261122014414_raids_repair`, `20261122051244_season_lobby`, `20261122054621_settlements`. When you apply a new one through MCP, rename the local file to the version
+  `20261120151340_fk_indexes`, `20261120155204_push`, `20261120170212_armies`, `20261120170651_battles`, `20261120171253_journal`, `20261120174818_fortifications`, `20261120175338_garrison`, `20261120215217_battle_shares`, `20261120232639_live_siege`, `20261121001800_region_fields`, `20261121022317_kingdom_guidance`, `20261121035340_playtest_march_recall`, `20261121041522_playtest_politics`, `20261121071358_pact_renewal`, `20261121073511_late_game_catch_up`, `20261121093459_round3_defence_and_recon`, `20261121172435_capital_deposits`, `20261121190000_popularity` (run by hand in the SQL editor, so not in the migrations list), `20261121203220_resource_sites`, `20261121214305_battle_plan`, `20261121230458_live_battles`, `20261122014414_raids_repair`, `20261122051244_season_lobby`, `20261122054621_settlements`. Written but **not applied**: `20261122100000_capital_builder` (roads table, M6 batch B). When you apply a new one through MCP, rename the local file to the version
   Supabase records.
 - **Test season** "موسم التجربة" (`d2f6f337-00d4-487b-a492-285d563e86c1`): 5 players, from 20 Nov 15:17 UTC to
   26 Nov 20:00 UTC.
@@ -94,3 +94,8 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 - `chronicle_entries` table; worker event `daily_journal` (09:00 Cairo, self-rescheduling, idempotent); pushes on publish.
 - API `GET /seasons/:id/journals`; client tab الجرنال with a copy-for-WhatsApp button. Formatter in `packages/shared/src/journal`.
 - The live test season has its first journal booked for 21 Nov 07:00 UTC. Details in `docs/decisions.md`.
+
+## 2026-11-22 — M6 batch B (capital builder 2.0)
+
+- Build mode, ghost, move, roads, drawn walls and coach marks on the capital. Demo and real-phone checklist: `docs/m6-b-demo.md`; rules and numbers: `docs/decisions.md`; click-through: `apps/worker/scripts/m6b-playtest.mjs`.
+- New migration, **not applied yet**: `supabase/migrations/20261122100000_capital_builder.sql` (the `roads` table). Until it is applied, the live server answers road and capital requests with a database error. Apply it, then rename the file to the version Supabase records.

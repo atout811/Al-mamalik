@@ -71,13 +71,15 @@ export function planFortEdit(input: {
   current: readonly FortPiece[];
   edit: FortEdit;
   castleLevel: number;
+  /** Cells that hold a building or a road right now (they move since M6 batch B). Default: the fixed slots. */
+  blocked?: ReadonlySet<string>;
 }): FortPlan {
   const { current, edit, castleLevel } = input;
   if (castleLevel < FORT_MIN_CASTLE_LEVEL) return fail('fort_castle_level');
   if (edit.remove.length === 0 && edit.place.length === 0) return fail('fort_empty_edit');
   if (edit.remove.length > FORT_MAX_EDIT || edit.place.length > FORT_MAX_EDIT) return fail('fort_too_many');
 
-  const blocked = buildingCells();
+  const blocked = input.blocked ?? buildingCells();
   const layout = new Map<string, FortPiece>(current.map((p) => [cellKey(p.col, p.row), p]));
 
   for (const c of edit.remove) {

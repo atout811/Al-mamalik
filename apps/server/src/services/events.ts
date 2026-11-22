@@ -1,4 +1,6 @@
-import { buildResult, outsideWallsFlag, type TerrainId, type UtcMillis } from '@mamalik/shared';
+import { buildResult, type TerrainId, type UtcMillis } from '@mamalik/shared';
+import { recomputeExposure } from './city.ts';
+import { settlePeople } from './popularity.ts';
 import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
@@ -59,6 +61,8 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   );
   if (!entry) return;
 
+  // The people feel the new layout from now on, not from the last time somebody looked.
+  await settlePeople(tx, kingdom, firesAt);
   await tx.query(
     `insert into buildings (kingdom_id, region_id, type, level, created_at, updated_at, col, row, outside_walls)
      values ($1, $2, $3, $4, $5, $5, $6, $7, $8)
@@ -71,14 +75,10 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
       iso(firesAt),
       entry.col,
       entry.row,
-      entry.region_id === kingdom.capital_region_id
-        ? outsideWallsFlag(
-            entry.building_type,
-            entry.col != null && entry.row != null ? { col: entry.col, row: entry.row } : null,
-          )
-        : false,
+      false,
     ],
   );
+  if (entry.region_id === kingdom.capital_region_id) await recomputeExposure(tx, kingdom);
   const after = await refreshEconomy(tx, kingdom, firesAt);
   const [land] = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
     'select id, terrain, has_iron from regions where id = $1',

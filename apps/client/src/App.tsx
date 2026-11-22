@@ -94,6 +94,8 @@ export function App() {
   const [mapData, setMapData] = useState<MapView | null>(null);
   const [mapDrawn, setMapDrawn] = useState(false);
   const [townDrawn, setTownDrawn] = useState(false);
+  /** The capital scene is built on the first visit and then kept in memory (hidden), like the map. */
+  const [townKept, setTownKept] = useState(false);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -159,12 +161,11 @@ export function App() {
   };
   const onDrawn = useCallback(() => setMapDrawn(true), []);
   const onTownDrawn = useCallback(() => setTownDrawn(true), []);
-  // The capital is built fresh each visit: show the loading screen until its first frame (never longer than 12 s).
+  // The capital is built on the first visit (loading screen until its first frame, never longer than 12 s)
+  // and stays in memory afterwards, so coming back is instant.
   useEffect(() => {
-    if (view !== 'capital') {
-      setTownDrawn(false);
-      return;
-    }
+    if (view !== 'capital') return;
+    setTownKept(true);
     const t = window.setTimeout(() => setTownDrawn(true), 12_000);
     return () => window.clearTimeout(t);
   }, [view]);
@@ -336,19 +337,24 @@ export function App() {
             </Suspense>
           </div>
         )}
-        {view !== 'map' && (
+        {kingdom && townKept && (
+          <div className={`screen screen-capital page${view === 'capital' ? '' : ' is-hidden'}`}>
+            <Suspense fallback={null}>
+              <CapitalScreen
+                state={k}
+                onDrawn={onTownDrawn}
+                moment={capitalMoment}
+                sheet={overlay?.kind === 'capital' ? overlay.sheet : null}
+                setSheet={(sheet) => setOverlay({ kind: 'capital', sheet })}
+                closeSheet={closeOverlay}
+                active={view === 'capital'}
+              />
+            </Suspense>
+          </div>
+        )}
+        {view !== 'map' && view !== 'capital' && (
           <div key={view} className={`screen screen-${view} page`}>
             <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
-              {view === 'capital' && (
-                <CapitalScreen
-                  state={k}
-                  onDrawn={onTownDrawn}
-                  moment={capitalMoment}
-                  sheet={overlay?.kind === 'capital' ? overlay.sheet : null}
-                  setSheet={(sheet) => setOverlay({ kind: 'capital', sheet })}
-                  closeSheet={closeOverlay}
-                />
-              )}
               {view === 'command' && kingdom && (
                 <Command
                   state={k}

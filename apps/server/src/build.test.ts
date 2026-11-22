@@ -9,7 +9,8 @@ import {
   FOOD_PER_PERSON_PER_HOUR,
   STARTING_POPULATION,
   checkPlacement,
-  defaultSpot,
+  buildCity,
+  suggestSpot,
   generateDeposits,
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
@@ -333,7 +334,8 @@ describe('capital deposits and placement', () => {
     const deposits = generateDeposits(kingdomId);
     const forest = deposits.find((d) => d.kind === 'forest' && !d.outer)!;
     const spot = { col: forest.col, row: forest.row };
-    const ctx = { deposits, others: [], builtTypes: new Set<string>() };
+    // No wall is drawn yet, so nothing stands inside one.
+    const ctx = { deposits, others: [], builtTypes: new Set<string>(), enclosed: new Set<string>() };
     const check = checkPlacement('woodcutter', spot, ctx);
     expect(check.ok).toBe(true);
     const res = await place('woodcutter', spot);
@@ -342,7 +344,7 @@ describe('capital deposits and placement', () => {
     clock += (buildSeconds('woodcutter', 1) + 1) * SECOND;
     const done = await get();
     const wc = done.buildings.find((b) => b.type === 'woodcutter');
-    expect(wc).toMatchObject({ col: spot.col, row: spot.row, outsideWalls: false });
+    expect(wc).toMatchObject({ col: spot.col, row: spot.row, outsideWalls: true });
     const factor = checkPlacement('woodcutter', spot, { ...ctx, builtTypes: new Set(['woodcutter']) });
     if (!factor.ok) throw new Error('placement');
     expect(done.resources['wood']?.ratePerHour).toBeCloseTo(
@@ -379,8 +381,8 @@ describe('capital deposits and placement', () => {
   });
 
   it('uses the default layout when no spot is given', async () => {
-    const deposits = generateDeposits(kingdomId);
-    const expected = defaultSpot('quarry', { deposits, others: [], builtTypes: new Set() })!;
+    // The server picks the best legal spot on the capital as it stands (only the castle so far).
+    const expected = suggestSpot('quarry', buildCity(kingdomId, [{ type: 'castle', level: 1 }]))!;
     expect((await place('quarry')).statusCode).toBe(201);
     expect((await get()).queue[0]).toMatchObject({ type: 'quarry', col: expected.col, row: expected.row });
   });

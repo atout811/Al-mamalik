@@ -30,6 +30,7 @@ import {
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { getFortView, type FortView } from './fortify.ts';
+import { loadCity } from './city.ts';
 import { getGarrisonView, type GarrisonView } from './garrison.ts';
 import type { RegionFieldOrders } from '@mamalik/shared';
 import { questEvidence, recentResults } from './guidance.ts';
@@ -132,6 +133,8 @@ export interface KingdomView {
     effect: GoalEffect | BanditLootEffect | null;
   }[];
   fort: FortView;
+  /** Road tiles the player drew in the capital (M6 batch B). */
+  roads: { col: number; row: number }[];
   garrison: GarrisonView;
   /** Active non-aggression pacts, with the end time (also in the app and the bot status). */
   pacts: {
@@ -409,6 +412,7 @@ export async function getOwnKingdom(
     [kingdomId],
   );
   const fort = await getFortView(db, kingdomId);
+  const city = await loadCity(db, kingdomId);
   const garrison = await getGarrisonView(db, kingdomId);
   const pactRows = await db.query<{
     id: string;
@@ -488,7 +492,9 @@ export async function getOwnKingdom(
       upkeep: ((u) => ({ ...u, food: u.food + folk.food }))(kingdomUpkeep(economyRegions, armies)),
       folk: { gold: folk.signedGold, food: folk.food },
       sieged: siegeRows.filter((s) => s.besieger_kingdom_id !== kingdomId).map((s) => s.region_id),
-      ...(row.capital_region_id ? { site: { capitalRegionId: row.capital_region_id, seed: row.id } } : {}),
+      ...(row.capital_region_id
+        ? { site: { capitalRegionId: row.capital_region_id, seed: row.id, city } }
+        : {}),
       worldSites: { staffing: await loadStaffing(db, kingdomId), at },
       tributeOut: row.tribute_rates,
       tributeIn,
@@ -566,6 +572,7 @@ export async function getOwnKingdom(
     }),
     liveBattles: await liveBattlesFor(db, row.season_id, kingdomId, at),
     fort,
+    roads: city.roads ? [...city.roads] : [],
     garrison,
     pacts: pactRows.map((p) => ({
       id: p.id,

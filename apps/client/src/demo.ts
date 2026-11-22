@@ -413,6 +413,7 @@ function demoWorld() {
       { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
       ...(outpost ? [{ regionId: outpost.id, type: 'fort', level: 1 }] : []),
     ],
+    roads: [],
     fort: {
       pieces: defaultDefence().pieces.map((p, i) => ({
         kind: p.kind,
@@ -1090,6 +1091,27 @@ export const demoApi = {
         col: spot?.col ?? null,
         row: spot?.row ?? null,
       },
+    ];
+    return reply();
+  },
+  moveBuilding: (_id: string, type: string, spot: { col: number; row: number }) => {
+    const k = w().kingdom;
+    const b = k.buildings.find((x) => x.type === type && x.regionId === k.capitalRegionId);
+    if (!b) return Promise.reject(new ApiRequestError(409, 'not_built'));
+    b.col = spot.col;
+    b.row = spot.row;
+    return reply();
+  },
+  setRoads: (
+    _id: string,
+    edit: { add: { col: number; row: number }[]; remove: { col: number; row: number }[] },
+  ) => {
+    const k = w().kingdom;
+    const gone = new Set(edit.remove.map((c) => `${c.col},${c.row}`));
+    const have = new Set(k.roads.map((c) => `${c.col},${c.row}`));
+    k.roads = [
+      ...k.roads.filter((c) => !gone.has(`${c.col},${c.row}`)),
+      ...edit.add.filter((c) => !have.has(`${c.col},${c.row}`)),
     ];
     return reply();
   },

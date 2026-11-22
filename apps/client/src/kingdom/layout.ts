@@ -1,5 +1,6 @@
 /** Shared slots retain the full reserved footprint at every visual tier. */
 import {
+  buildCity,
   BUILDING_SLOTS,
   FORTS,
   isPlacedType,
@@ -70,11 +71,10 @@ export function capitalPlots(
   );
   const queue = new Map(orders.filter((o) => o.regionId === capitalRegionId).map((o) => [o.type, o]));
   const here = buildings.filter((b) => b.regionId === capitalRegionId);
-  const spots = resolveSpots(
-    seed,
-    here,
-    orders.filter((o) => o.regionId === capitalRegionId),
-  );
+  const hereOrders = orders.filter((o) => o.regionId === capitalRegionId);
+  const spots = resolveSpots(seed, here, hereOrders);
+  // Every building stands where it was put (stored spot), else on its default slot.
+  const city = buildCity(seed, here, hereOrders);
   const placed = [...spots].map(([type, spot]) => ({
     ...spot,
     size: placedSize(type),
@@ -87,6 +87,9 @@ export function capitalPlots(
       .filter(([type]) => !isPlacedType(type))
       .map(([type, slot]) => ({
         ...slot,
+        // an unbuilt building shows at its default slot (only drawn while the tray is open)
+        col: city.rects.get(type)?.col ?? slot.col,
+        row: city.rects.get(type)?.row ?? slot.row,
         type,
         level: Math.max(0, levels.get(type) ?? 0),
         order: queue.get(type),

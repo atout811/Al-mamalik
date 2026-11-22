@@ -1,20 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   recruitHeadroom,
   ACTIVE_MILESTONE,
-  buildingCells,
+  buildCity,
+  buildingSize,
   capitalProductionRates,
-  checkPlacement,
+  checkSpot,
+  CITY,
   currentAmount,
-  defaultSpot,
-  generateDeposits,
-  isPlacedType,
-  outsideWallsFlag,
-  PLACED_BUILDINGS,
-  placedSize,
-  resolveSpots,
-  type PlacedType,
+  describePlacement,
+  enclosedCells,
+  isEnclosed,
+  keyOf,
   planBuild,
+  planMove,
+  planRoadEdit,
   planTraining,
   RESOURCE_IDS,
   UNIT_IDS,
@@ -23,20 +23,25 @@ import {
   damageFactor,
   fortRepairQuote,
   repairQuote,
+  suggestSpot,
+  wallCells,
   type ResourceAmounts,
   cellKey,
+  BUILDINGS,
   defenceEstimate,
   diffLayout,
   FORT_KINDS,
   FORTS,
   MS_PER_HOUR,
   planFortEdit,
+  rectCells,
   RESOURCES,
   STARTER_LAYOUTS,
   type FortKind,
   type Cell,
   type FortPiece,
   type ResourceId,
+  type Spot,
 } from '@mamalik/shared';
 import { api } from '../api.ts';
 import {
@@ -44,15 +49,27 @@ import {
   type CapitalCell,
   type CapitalGridHandle,
   type FortDraw,
-  type PlacingDraw,
+  type OverlayData,
   type PlotPlan,
+  type TownActions,
   type TownData,
 } from '../kingdom/CapitalGrid.tsx';
+import type { CardAction, CardHud, GhostHud, HudState, ToolHud } from '../kingdom/CityHud.ts';
+import {
+  BLURBS,
+  COACH_LINES,
+  coachDone,
+  coachStep,
+  markCoachDone,
+  trayCards,
+  type TrayCard,
+} from '../kingdom/cityBuilder.ts';
 import { GarrisonSheet } from '../kingdom/GarrisonPanel.tsx';
 import { MOOD_WORDS, peopleBlocks } from '../kingdom/peoplePanel.ts';
 import { capitalPlots, constructionProgress, fortHealth } from '../kingdom/layout.ts';
 import { capitalPreview } from '../kingdom/capitalPreview.ts';
 import { atlasChrome } from '../ui/sceneArt.ts';
+import { play } from '../ui/sound.ts';
 import type { MapMoment } from '../ui/moments.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
@@ -75,14 +92,23 @@ type Tool = FortKind | 'erase';
 export type CapitalSheet =
   { kind: 'people' | 'garrison' } | { kind: 'replay'; log: ReplayLog; before?: ReplayLog; title: string };
 
-const BLOCKED = buildingCells();
+interface Placing {
+  type: string;
+  col: number;
+  row: number;
+  /** Set while an existing building is being moved: where it stands now. */
+  moveFrom?: Spot;
+}
+
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
 const costText = (cost: Partial<Record<ResourceId, number>>) =>
   Object.entries(cost)
+    .filter(([, n]) => (n ?? 0) > 0)
     .map(([r, n]) => `${n} ${resName(r)}`)
     .join(' + ') || 'مجاناً';
+const NO_CELLS: ReadonlySet<string> = new Set();
 
-/** Playable capital and fortification editor on the same projected grid. */
+/** Playable capital: build mode, move, roads, drawn walls and the defence designer on the same grid. */
 export function CapitalScreen({
   state,
   onOpenMap,
@@ -91,6 +117,7 @@ export function CapitalScreen({
   sheet,
   setSheet,
   closeSheet,
+  active = true,
 }: {
   state: KingdomState;
   onOpenMap?: () => void;
@@ -99,6 +126,8 @@ export function CapitalScreen({
   sheet: CapitalSheet | null;
   setSheet: (sheet: CapitalSheet) => void;
   closeSheet: () => void;
+  /** False while another screen is in front (the scene stays in memory but stops drawing). */
+  active?: boolean;
 }) {
   const { kingdom: liveKingdom, run, busy, now } = state;
   const kingdom = useMemo(
@@ -114,42 +143,105 @@ export function CapitalScreen({
   const [fixFocus, setFixFocus] = useState<Cell | null>(null);
   const [tool, setTool] = useState<Tool>('wall_wood');
   const [draft, setDraft] = useState<Map<string, FortPiece>>(new Map());
-  /** A production building being placed on the capital map (M5 step 3). */
-  const [placing, setPlacing] = useState<{ type: PlacedType; col: number; row: number } | null>(null);
+  // ---- build mode (M6 batch B)
+  const [trayOpen, setTrayOpen] = useState(false);
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  const [drawing, setDrawing] = useState<{ kind: 'road' | 'wall'; erase: boolean } | null>(null);
+  const [roadAdd, setRoadAdd] = useState<Map<string, Spot>>(new Map());
+  const [roadCut, setRoadCut] = useState<Set<string>>(new Set());
+  const [wallAdd, setWallAdd] = useState<Map<string, FortPiece>>(new Map());
+  const [wallCut, setWallCut] = useState<Set<string>>(new Set());
+  const [defenceOpen, setDefenceOpen] = useState(false);
+  /** The order the player just confirmed, shown at once while the server call runs. */
+  const [pending, setPending] = useState<{
+    type: string;
+    col: number;
+    row: number;
+    startedAt: number;
+    completesAt: number;
+  } | null>(null);
+  const [moved, setMoved] = useState<{ type: string; col: number; row: number } | null>(null);
+  const [coachOn, setCoachOn] = useState(() => !coachDone());
 
   const siteSeed = kingdom?.id ?? '';
-  const deposits = useMemo(() => generateDeposits(siteSeed), [siteSeed]);
+  const capital = kingdom?.regions.find((region) => region.id === kingdom.capitalRegionId);
+  const capitalId = kingdom?.capitalRegionId ?? null;
+  const serverQueue = kingdom?.queue;
+  // The pending order drops out as soon as the server's own queue (or the finished building) shows it.
+  const serverHas =
+    !!pending &&
+    (serverQueue?.some((q) => q.regionId === capitalId && q.type === pending.type) ||
+      kingdom?.buildings.some((b) => b.regionId === capitalId && b.type === pending.type && b.level > 0));
+  useEffect(() => {
+    if (serverHas) setPending(null);
+  }, [serverHas]);
+  const movedDone =
+    !!moved &&
+    !!kingdom?.buildings.some(
+      (b) => b.regionId === capitalId && b.type === moved.type && b.col === moved.col && b.row === moved.row,
+    );
+  useEffect(() => {
+    if (movedDone) setMoved(null);
+  }, [movedDone]);
+
+  const queue = useMemo(() => {
+    const base = serverQueue ?? [];
+    if (!pending || !capitalId || serverHas) return base;
+    return [
+      ...base,
+      {
+        id: 'pending',
+        regionId: capitalId,
+        type: pending.type,
+        targetLevel: 1,
+        status: 'in_progress' as const,
+        position: null,
+        startedAt: pending.startedAt,
+        completesAt: pending.completesAt,
+        col: pending.col,
+        row: pending.row,
+      },
+    ];
+  }, [serverQueue, pending, capitalId, serverHas]);
+  const buildings = useMemo(
+    () =>
+      (kingdom?.buildings ?? []).map((b) =>
+        moved && !movedDone && b.regionId === capitalId && b.type === moved.type
+          ? { ...b, col: moved.col, row: moved.row }
+          : b,
+      ),
+    [kingdom, moved, movedDone, capitalId],
+  );
   const plots = useMemo(
-    () => capitalPlots(kingdom?.buildings ?? [], kingdom?.capitalRegionId ?? null, kingdom?.queue, siteSeed),
-    [kingdom, siteSeed],
+    () => capitalPlots(buildings, capitalId, queue, siteSeed),
+    [buildings, capitalId, queue, siteSeed],
   );
   const capitalBuildings = useMemo(
-    () => (kingdom?.buildings ?? []).filter((b) => b.regionId === kingdom?.capitalRegionId),
-    [kingdom],
+    () => buildings.filter((b) => b.regionId === capitalId),
+    [buildings, capitalId],
   );
-  const rates = useMemo(
-    () => capitalProductionRates(siteSeed, capitalBuildings),
-    [siteSeed, capitalBuildings],
-  );
-  /** Placement context for everything except `type` itself. */
-  const placementCtx = (type: PlacedType) => {
-    const spots = resolveSpots(
-      siteSeed,
-      capitalBuildings,
-      (kingdom?.queue ?? []).filter((q) => q.regionId === kingdom?.capitalRegionId),
-    );
-    return {
-      deposits,
-      others: [...spots].filter(([t]) => t !== type).map(([t, p]) => ({ type: t, ...p })),
-      builtTypes: new Set(capitalBuildings.map((b) => b.type)),
-    };
-  };
   const built = kingdom?.fort.pieces;
-  const capital = kingdom?.regions.find((region) => region.id === kingdom.capitalRegionId);
+  const roads = kingdom?.roads;
+  const city = useMemo(() => ({ roads: roads ?? [], walls: built ?? [] }), [roads, built]);
+  const layout = useMemo(
+    () =>
+      buildCity(
+        siteSeed,
+        capitalBuildings,
+        queue.filter((q) => q.regionId === capitalId),
+        city,
+      ),
+    [siteSeed, capitalBuildings, queue, capitalId, city],
+  );
+  const deposits = layout.deposits;
+  const rates = useMemo(
+    () => capitalProductionRates(siteSeed, capitalBuildings, city),
+    [siteSeed, capitalBuildings, city],
+  );
   const buildingPlans = useMemo(() => {
     const plans = new Map<string, ReturnType<typeof planBuild>>();
     if (!kingdom || !capital) return plans;
-    const types = new Set([...plots.map((p) => p.type), ...Object.keys(PLACED_BUILDINGS)]);
+    const types = new Set(plots.map((p) => p.type));
     for (const type of types) {
       plans.set(
         type,
@@ -167,6 +259,8 @@ export function CapitalScreen({
   const resources = Object.fromEntries(
     RESOURCE_IDS.map((id) => [id, kingdom ? currentAmount(kingdom.resources[id], now) : 0]),
   ) as ResourceAmounts;
+  /** Resources tick every second; things that only change when what you can afford changes use this. */
+  const tick = Math.floor(now / 5000);
   const seasonActive = !!kingdom && now >= kingdom.season.startsAt && now < kingdom.season.endsAt;
   const upgradable = new Set(
     plots
@@ -189,10 +283,18 @@ export function CapitalScreen({
       0,
     [kingdom],
   );
+  /** Ground a wall may not use: every building (where it stands now) and every road. */
+  const blockedCells = useMemo(() => {
+    const out = new Set<string>(layout.roads);
+    for (const r of layout.rects.values()) for (const k of rectCells(r)) out.add(k);
+    return out;
+  }, [layout]);
 
   const startEdit = () => {
     setDraft(new Map(current.map((p) => [cellKey(p.col, p.row), p])));
     setEditing(true);
+    setTrayOpen(false);
+    setDefenceOpen(false);
   };
   // Leave the editor if a batch started somewhere else.
   const ordering = kingdom?.fort.order != null;
@@ -201,40 +303,25 @@ export function CapitalScreen({
   }, [ordering]);
 
   const edit = useMemo(() => diffLayout(current, [...draft.values()]), [current, draft]);
-  const plan = useMemo(() => planFortEdit({ current, edit, castleLevel }), [current, edit, castleLevel]);
+  const plan = useMemo(
+    () => planFortEdit({ current, edit, castleLevel, blocked: blockedCells }),
+    [current, edit, castleLevel, blockedCells],
+  );
   const changed = edit.place.length + edit.remove.length > 0;
 
   const tap = (col: number, row: number) => {
-    if (placing && !editing) {
-      const lift = Math.floor((placedSize(placing.type) - 1) / 2);
-      setPlacing({ ...placing, col: Math.max(0, col - lift), row: Math.max(0, row - lift) });
+    if (!editing) {
+      // Taps pick a building (or a wall piece); bare ground is handled by the scene and only closes cards.
+      const plot = plots.find(
+        (p) => col >= p.col && col < p.col + p.size && row >= p.row && row < p.row + p.size,
+      );
+      const fort = kingdom?.fort.pieces.some((p) => p.col === col && p.row === row);
+      setSelected(plot && (plot.level > 0 || plot.order) ? { col, row } : fort ? { col, row } : null);
       return;
     }
-    // A tap on a deposit whose building is not built yet starts placing it.
-    if (
-      !editing &&
-      kingdom &&
-      !plots.some((p) => col >= p.col && col < p.col + p.size && row >= p.row && row < p.row + p.size)
-    ) {
-      const hit = deposits.find(
-        (d) => col >= d.col && col < d.col + d.w && row >= d.row && row < d.row + d.h,
-      );
-      const type = (Object.keys(PLACED_BUILDINGS) as PlacedType[]).find(
-        (t) => PLACED_BUILDINGS[t]?.deposit === hit?.kind && !plots.some((p) => p.type === t),
-      );
-      if (hit && type) {
-        const spot = defaultSpot(type, placementCtx(type), { col, row });
-        if (spot) {
-          setSelected(null);
-          setPlacing({ type, ...spot });
-          return;
-        }
-      }
-    }
     setSelected({ col, row });
-    if (!editing) return;
     const key = cellKey(col, row);
-    if (BLOCKED.has(key)) return;
+    if (blockedCells.has(key)) return;
     setDraft((d) => {
       const n = new Map(d);
       if (tool === 'erase') n.delete(key);
@@ -270,7 +357,7 @@ export function CapitalScreen({
   const damageKey = JSON.stringify(
     (kingdom?.buildings ?? [])
       .filter((b) => b.regionId === kingdom?.capitalRegionId && (b.damage ?? 0) > 0)
-      .map((b) => [b.type, b.damage, !!b.repairUntil && b.repairUntil > Math.floor(now / 5000) * 5000]),
+      .map((b) => [b.type, b.damage, !!b.repairUntil && b.repairUntil > tick * 5000]),
   );
   const damage = useMemo(
     () =>
@@ -367,16 +454,19 @@ export function CapitalScreen({
     [kingdom],
   );
 
+  /** Buildings (built or ordered) that stand outside the drawn walls. */
   const outside = useMemo(
     () =>
       new Set(
         plots
           .filter(
-            (p) => (p.level > 0 || p.order) && outsideWallsFlag(p.type, isPlacedType(p.type) ? p : null),
+            (p) =>
+              (p.level > 0 || p.order) &&
+              !isEnclosed(layout.rects.get(p.type) ?? (p as never), layout.enclosed),
           )
           .map((p) => p.type),
       ),
-    [plots],
+    [plots, layout],
   );
   const routes = useMemo(() => Object.fromEntries(rates.map((r) => [r.type, r.factors.route])), [rates]);
   const percents = useMemo(
@@ -386,46 +476,6 @@ export function CapitalScreen({
       ),
     [rates, damage],
   );
-  const placingDraw = useMemo<PlacingDraw | null>(() => {
-    if (!placing || !kingdom) return null;
-    const size = placedSize(placing.type);
-    const check = checkPlacement(placing.type, placing, placementCtx(placing.type));
-    const plan = buildingPlans.get(placing.type);
-    const lack = plan?.ok ? shortfall(resources, plan.cost) : [];
-    const n = (v: number) => Math.round(v).toLocaleString('en-US');
-    const stock = PLACED_BUILDINGS[placing.type]?.stockpile === 'granary' ? 'الصومعة' : 'المخزن';
-    const lines: string[] = [];
-    if (check.ok) {
-      const f = check.factors;
-      lines.push(
-        f.gap === 0 ? 'فوق الخامة: كامل' : `بعيد عن الخامة ${n(f.gap)} خانة: ${n(f.deposit * 100)}%`,
-      );
-      lines.push(
-        f.stockpileBuilt
-          ? `النقل لـ${stock}: ${n(f.haulCells)} خانة · ${n(f.haul * 100)}%`
-          : `${stock} لسه ما اتبناش: ×0.85`,
-      );
-      if (f.water) lines.push('جنب الميّة: +15%');
-      if (f.outside) lines.push('برّه السور: +10% لكن الغارة توصله');
-    }
-    const error = check.ok ? null : ERROR_MESSAGES[check.error];
-    return {
-      type: placing.type,
-      col: placing.col,
-      row: placing.row,
-      size,
-      ok: check.ok,
-      percent: check.ok ? check.factors.percent : 0,
-      lines,
-      error,
-      route: check.ok ? check.factors.route : null,
-      cost: plan?.ok
-        ? `${costText(plan.cost)} · ${formatDuration(plan.seconds * 1000)}${lack.length ? ` · ناقص ${lack.map(resName).join('، ')}` : ''}`
-        : '',
-      canAct: !!plan?.ok && seasonActive && lack.length === 0,
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placing, kingdom, deposits, capitalBuildings, buildingPlans, seasonActive, Math.floor(now / 15000)]);
 
   const mood = kingdom?.people.mood;
   const folk = kingdom?.population ?? 0;
@@ -434,6 +484,509 @@ export function CapitalScreen({
     () => (mood ? { mood, population: folk, festival: festivalOn } : null),
     [mood, folk, festivalOn],
   );
+  const garrisonCounts = useMemo(
+    () => ({
+      wall: Object.values(kingdom?.garrison.wall ?? {}).reduce((sum, n) => sum + (n ?? 0), 0),
+      gate: Object.values(kingdom?.garrison.gate ?? {}).reduce((sum, n) => sum + (n ?? 0), 0),
+    }),
+    [kingdom],
+  );
+
+  // ------------------------------------------------------------------ the ghost
+  const placingReport = useMemo(
+    () => (placing ? describePlacement(placing.type, placing, layout) : null),
+    [placing, layout],
+  );
+  /** Cells inside at least one legal footprint of the ghost's building: they glow green, the rest red. */
+  const legal = useMemo(() => {
+    if (!placing) return null;
+    const size = buildingSize(placing.type) ?? 1;
+    const out = new Set<string>();
+    for (let row = 0; row + size <= 20; row++) {
+      for (let col = 0; col + size <= 20; col++) {
+        if (!checkSpot(placing.type, { col, row }, layout).ok) continue;
+        for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) out.add(keyOf(col + c, row + r));
+      }
+    }
+    return out;
+    // the legal ground only depends on which building is placed and on the city, not on where the ghost is
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placing?.type, layout]);
+
+  const placingPlan = placing ? buildingPlans.get(placing.type) : undefined;
+  const newPlan = useMemo(() => {
+    if (!placing || placing.moveFrom || !kingdom || !capital) return null;
+    return planBuild({
+      type: placing.type,
+      region: { ...capital, isCapital: true },
+      buildings: kingdom.buildings,
+      queue: kingdom.queue,
+      timeFactor: kingdom.bonuses?.buildTimeFactor ?? 1,
+    });
+  }, [placing, kingdom, capital]);
+  void placingPlan;
+
+  const ghostHud = useMemo<GhostHud | null>(() => {
+    if (!placing || !placingReport) return null;
+    const name = BUILDINGS[placing.type as 'castle']?.nameAr ?? placing.type;
+    const moving = !!placing.moveFrom;
+    const cost: Partial<Record<ResourceId, number>> = moving
+      ? CITY.move.cost
+      : newPlan?.ok
+        ? newPlan.cost
+        : {};
+    const lack = shortfall(resources, cost);
+    const time = !moving && newPlan?.ok ? ` · ${formatDuration(newPlan.seconds * 1000)}` : '';
+    const planError = !moving && newPlan && !newPlan.ok ? ERROR_MESSAGES[newPlan.error] : null;
+    return {
+      title: moving ? `نقل ${name}` : name,
+      ok: placingReport.ok,
+      percent: placingReport.percent,
+      chips: placingReport.chips,
+      error: placingReport.error ? ERROR_MESSAGES[placingReport.error] : planError,
+      line: `${moving ? 'تكلفة النقل: ' : ''}${costText(cost)}${time}${lack.length ? ` · ناقص ${lack.map(resName).join('، ')}` : ''}`,
+      canAct: placingReport.ok && !planError && seasonActive && lack.length === 0,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placing, placingReport, newPlan, seasonActive, tick]);
+
+  // ------------------------------------------------------------------ road and wall tools
+  const draftRoads = useMemo(() => {
+    const out = new Map<string, Spot>();
+    for (const r of kingdom?.roads ?? []) out.set(keyOf(r.col, r.row), r);
+    for (const k of roadCut) out.delete(k);
+    for (const [k, c] of roadAdd) out.set(k, c);
+    return [...out.values()];
+  }, [kingdom, roadAdd, roadCut]);
+  const roadPlan = useMemo(
+    () =>
+      drawing?.kind === 'road'
+        ? planRoadEdit({
+            layout,
+            current: kingdom?.roads ?? [],
+            add: [...roadAdd.values()],
+            remove: [...roadCut].map((k) => {
+              const [col, row] = k.split(',').map(Number) as [number, number];
+              return { col, row };
+            }),
+          })
+        : null,
+    [drawing, layout, kingdom, roadAdd, roadCut],
+  );
+  const roadGain = useMemo(() => {
+    if (drawing?.kind !== 'road') return '';
+    const after = capitalProductionRates(siteSeed, capitalBuildings, {
+      roads: draftRoads,
+      walls: city.walls,
+    });
+    const lines: string[] = [];
+    for (const a of after) {
+      const was = rates.find((r) => r.type === a.type)?.factors.percent;
+      if (was !== undefined && a.factors.percent !== was)
+        lines.push(`${BUILDINGS[a.type].nameAr} ${was}% ← ${a.factors.percent}%`);
+    }
+    return lines.length
+      ? lines.slice(0, 3).join(' · ')
+      : 'وصّل طريق من مبنى لمخزنه (المخزن للخشب والحجر والحديد، الصومعة للأكل) وإنتاجه يزيد.';
+  }, [drawing, siteSeed, capitalBuildings, draftRoads, city.walls, rates]);
+
+  const wallEdit = useMemo(
+    () => ({
+      place: [...wallAdd.values()],
+      remove: [...wallCut].map((k) => {
+        const [col, row] = k.split(',').map(Number) as [number, number];
+        return { col, row };
+      }),
+    }),
+    [wallAdd, wallCut],
+  );
+  const wallPlan = useMemo(
+    () =>
+      drawing?.kind === 'wall' && (wallEdit.place.length || wallEdit.remove.length)
+        ? planFortEdit({ current, edit: wallEdit, castleLevel, blocked: blockedCells })
+        : null,
+    [drawing, wallEdit, current, castleLevel, blockedCells],
+  );
+  /** The area the walls would enclose once the drawn pieces stand (the preview of "inside"). */
+  const wallPreview = useMemo(() => {
+    if (drawing?.kind !== 'wall') return null;
+    const pieces = new Map(current.map((p) => [keyOf(p.col, p.row), p]));
+    for (const k of wallCut) pieces.delete(k);
+    for (const [k, p] of wallAdd) pieces.set(k, p);
+    return enclosedCells(wallCells([...pieces.values()]));
+  }, [drawing, current, wallAdd, wallCut]);
+  const wallInfo = useMemo(() => {
+    if (drawing?.kind !== 'wall' || !wallPreview) return '';
+    const inside = [...layout.rects]
+      .filter(([type]) => layout.builtTypes.has(type) || queue.some((q) => q.type === type))
+      .filter(([, r]) => isEnclosed(r, wallPreview))
+      .map(([type]) => BUILDINGS[type as 'castle']?.nameAr ?? type);
+    if (wallPreview.size === 0)
+      return 'ارسم سور مقفول من كل ناحية. الركن الواحد يكفي، بس الفتحة بتوسّع كل حاجة.';
+    return inside.length
+      ? `هيبقى جوه السور: ${inside.slice(0, 4).join('، ')}${inside.length > 4 ? '…' : ''}`
+      : 'السور مقفول بس مفيش مباني جواه.';
+  }, [drawing, wallPreview, layout, queue]);
+
+  const strokeCells = useCallback(
+    (cells: Spot[]) => {
+      if (!drawing) return;
+      if (drawing.kind === 'road') {
+        const have = new Set((kingdom?.roads ?? []).map((r) => keyOf(r.col, r.row)));
+        setRoadAdd((prev) => {
+          const next = new Map(prev);
+          for (const c of cells) {
+            const k = keyOf(c.col, c.row);
+            if (drawing.erase) next.delete(k);
+            else if (!have.has(k) && planRoadEdit({ layout, current: [], add: [c], remove: [] }).ok)
+              next.set(k, c);
+          }
+          return next;
+        });
+        setRoadCut((prev) => {
+          const next = new Set(prev);
+          for (const c of cells) {
+            const k = keyOf(c.col, c.row);
+            if (drawing.erase && have.has(k)) next.add(k);
+            else if (!drawing.erase) next.delete(k);
+          }
+          return next;
+        });
+        return;
+      }
+      const have = new Map(current.map((p) => [keyOf(p.col, p.row), p]));
+      setWallAdd((prev) => {
+        const next = new Map(prev);
+        for (const c of cells) {
+          const k = keyOf(c.col, c.row);
+          if (drawing.erase) next.delete(k);
+          else if (!have.has(k) && !blockedCells.has(k))
+            next.set(k, { kind: 'wall_wood', col: c.col, row: c.row });
+        }
+        return next;
+      });
+      setWallCut((prev) => {
+        const next = new Set(prev);
+        for (const c of cells) {
+          const k = keyOf(c.col, c.row);
+          if (
+            drawing.erase &&
+            have.has(k) &&
+            ['wall_wood', 'wall_stone', 'gate', 'tower'].includes(have.get(k)?.kind ?? '')
+          )
+            next.add(k);
+          else if (!drawing.erase) next.delete(k);
+        }
+        return next;
+      });
+    },
+    [drawing, kingdom, layout, current, blockedCells],
+  );
+
+  const toolHud = useMemo<ToolHud | null>(() => {
+    if (!drawing) return null;
+    if (drawing.kind === 'road') {
+      const tiles = roadPlan?.ok ? roadPlan.added.length : roadAdd.size;
+      const stone = (CITY.roads.costPerTile.stone ?? 0) * tiles;
+      const cutting = roadCut.size;
+      const lack = roadPlan?.ok ? shortfall(resources, roadPlan.cost) : [];
+      return {
+        title: drawing.erase ? 'امسح طريق: اسحب على الخانات' : 'ارسم طريق: اسحب بإصبعك على الأرض',
+        erase: drawing.erase,
+        info: roadGain,
+        line:
+          !tiles && !cutting
+            ? 'لسه ما رسمتش حاجة'
+            : `${tiles} خانة · ${stone} حجر${cutting ? ` · مسح ${cutting}` : ''}${lack.length ? ` · ناقص ${lack.map(resName).join('، ')}` : ''}`,
+        canAct: !!roadPlan?.ok && seasonActive && lack.length === 0,
+      };
+    }
+    const lack = wallPlan?.ok ? shortfall(resources, wallPlan.cost) : [];
+    return {
+      title: drawing.erase ? 'امسح سور: اسحب على القطع' : 'ارسم سور: اسحب بإصبعك على الأرض',
+      erase: drawing.erase,
+      info: wallInfo,
+      line: wallPlan?.ok
+        ? `${wallEdit.place.length} قطعة · ${costText(wallPlan.cost)} · ${formatDuration(wallPlan.seconds * 1000)}${lack.length ? ` · ناقص ${lack.map(resName).join('، ')}` : ''}`
+        : wallPlan && !wallPlan.ok
+          ? ERROR_MESSAGES[wallPlan.error]
+          : 'لسه ما رسمتش حاجة',
+      canAct: !!wallPlan?.ok && seasonActive && lack.length === 0 && !kingdom?.fort.order,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    drawing,
+    roadPlan,
+    roadAdd,
+    roadCut,
+    roadGain,
+    wallPlan,
+    wallEdit,
+    wallInfo,
+    seasonActive,
+    kingdom,
+    tick,
+  ]);
+
+  // ------------------------------------------------------------------ the tray
+  const cards = useMemo<readonly TrayCard[]>(() => {
+    if (!kingdom || !capital) return [];
+    return trayCards({
+      capital: { id: capital.id, terrain: capital.terrain, hasIron: capital.hasIron },
+      buildings: kingdom.buildings,
+      queue: kingdom.queue,
+      resources,
+      seasonActive,
+      timeFactor: kingdom.bonuses?.buildTimeFactor ?? 1,
+      wallsAllowed: castleLevel >= 1,
+    });
+    // resources tick every second; the cards only need to change when what you can afford changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kingdom, capital, seasonActive, castleLevel, tick]);
+
+  const resetTools = () => {
+    setDrawing(null);
+    setRoadAdd(new Map());
+    setRoadCut(new Set());
+    setWallAdd(new Map());
+    setWallCut(new Set());
+  };
+
+  const startPlacing = (type: string, moveFrom?: Spot) => {
+    const spot = moveFrom ?? suggestSpot(type, layout);
+    if (!spot) {
+      handle.current?.toast('مفيش مكان فاضي للمبنى ده', 'bad');
+      return false;
+    }
+    setPlacing({ type, col: spot.col, row: spot.row, ...(moveFrom ? { moveFrom } : {}) });
+    setTrayOpen(false);
+    setSelected(null);
+    return true;
+  };
+
+  // ------------------------------------------------------------------ actions
+  const confirmPlacing = () => {
+    const p = placing;
+    if (!p || !kingdom || !capital || !ghostHud) return;
+    if (!ghostHud.canAct) {
+      handle.current?.toast(
+        ghostHud.error ?? (ghostHud.line.includes('ناقص') ? 'الموارد مش كفاية' : 'مينفعش هنا'),
+        'bad',
+      );
+      play('error');
+      return;
+    }
+    const name = BUILDINGS[p.type as 'castle']?.nameAr ?? p.type;
+    if (p.moveFrom) {
+      // The building jumps to its new spot at once; the server call follows.
+      setMoved({ type: p.type, col: p.col, row: p.row });
+      setPlacing(null);
+      play('buildStart');
+      handle.current?.toast(`اتنقل ${name}`);
+      void run(() => api.moveBuilding(kingdom.id, p.type, { col: p.col, row: p.row }), false).then((ok) => {
+        if (ok) return;
+        setMoved(null);
+        setPlacing(p);
+      });
+      return;
+    }
+    const seconds = newPlan?.ok ? newPlan.seconds : 60;
+    setPending({ type: p.type, col: p.col, row: p.row, startedAt: now, completesAt: now + seconds * 1000 });
+    setPlacing(null);
+    markCoachDone();
+    setCoachOn(false);
+    play('buildStart');
+    handle.current?.toast(`بدأ بناء ${name} · ${formatDuration(seconds * 1000)}`);
+    void run(() => api.build(kingdom.id, capital.id, p.type, { col: p.col, row: p.row }), false).then(
+      (ok) => {
+        if (ok) return;
+        // Refused: the ghost comes back so the player can try another spot.
+        setPending(null);
+        setPlacing(p);
+      },
+    );
+  };
+
+  const confirmTool = () => {
+    if (!drawing || !kingdom || !toolHud?.canAct) {
+      if (drawing && toolHud) handle.current?.toast(toolHud.line, 'bad');
+      return;
+    }
+    play('buildStart');
+    if (drawing.kind === 'road') {
+      const add = [...roadAdd.values()];
+      const remove = [...roadCut].map((k) => {
+        const [col, row] = k.split(',').map(Number) as [number, number];
+        return { col, row };
+      });
+      handle.current?.toast(add.length ? `اتفرد طريق · ${add.length} خانة` : 'اتمسح الطريق');
+      void run(() => api.setRoads(kingdom.id, { add, remove }), false).then(() => resetTools());
+      return;
+    }
+    handle.current?.toast(`بدأ بناء السور · ${wallPlan?.ok ? formatDuration(wallPlan.seconds * 1000) : ''}`);
+    void run(() => api.fortify(kingdom.id, wallEdit), false).then(() => resetTools());
+  };
+
+  const upgradeOrRepair = (type: string) => {
+    if (!capital || !kingdom) return;
+    play('buildStart');
+    void run(() => api.build(kingdom.id, capital.id, type), false);
+  };
+
+  const submit = async () => {
+    if (!kingdom) return;
+    await run(() => api.fortify(kingdom.id, edit), false);
+  };
+  const affordable = plan.ok && !shortfall(resources, plan.cost).length;
+
+  // The building card for the selected plot.
+  const selectedPlot =
+    selected && !editing
+      ? plots.find(
+          (p) =>
+            selected.col >= p.col &&
+            selected.col < p.col + p.size &&
+            selected.row >= p.row &&
+            selected.row < p.row + p.size &&
+            (p.level > 0 || p.order),
+        )
+      : undefined;
+  const cardHud = useMemo<CardHud | null>(() => {
+    if (!selectedPlot || !kingdom || !capital) return null;
+    const type = selectedPlot.type;
+    const def = BUILDINGS[type as 'castle'];
+    const pl = plans[type];
+    const rect = layout.rects.get(type);
+    const report = rect && selectedPlot.level > 0 ? describePlacement(type, rect, layout) : null;
+    const chips = report ? [...report.chips] : [];
+    const pct = percents[type];
+    if (pct !== undefined && selectedPlot.level > 0)
+      chips.unshift({ id: 'deposit', tone: pct >= 100 ? 'good' : 'info', textAr: `إنتاج ${pct}%` });
+    const busyNow = selectedPlot.order?.status === 'in_progress' || selectedPlot.order?.status === 'queued';
+    const hurt = pl?.repair;
+    const actions: CardAction[] = [];
+    if (!busyNow && !hurt && pl) {
+      actions.push({
+        label: selectedPlot.level ? 'ارفع المستوى' : 'ابني',
+        sub: pl.note ?? `${pl.cost} · ${pl.time}`,
+        on: pl.canAct && !busy,
+        primary: true,
+        run: () => upgradeOrRepair(type),
+      });
+    }
+    if (hurt && !hurt.busy) {
+      actions.push({
+        label: 'صلّح',
+        sub: hurt.note ?? `${hurt.cost} · ${hurt.time}`,
+        on: hurt.canAct && !busy,
+        primary: true,
+        run: () => void run(() => api.repair(kingdom.id, { kind: 'building', type }), false),
+      });
+    }
+    const movable =
+      !(CITY.move.fixed as readonly string[]).includes(type) && selectedPlot.level > 0 && !busyNow;
+    if (movable && rect) {
+      actions.push({
+        label: 'انقل',
+        sub: costText(CITY.move.cost),
+        on: seasonActive && !busy,
+        run: () => startPlacing(type, { col: rect.col, row: rect.row }),
+      });
+    }
+    if (pl?.train) {
+      const train = pl.train;
+      actions.push({
+        label: `درّب ${train.label}`,
+        sub: train.note ?? train.cost,
+        on: train.canAct && !busy,
+        run: () => {
+          const unit = UNIT_IDS.find(
+            (u) => UNITS[u].trainedAt === type && UNITS[u].milestone <= ACTIVE_MILESTONE,
+          );
+          if (unit) void run(() => api.train(kingdom.id, unit, 5), false);
+        },
+      });
+    }
+    return {
+      title: `${def.nameAr}${selectedPlot.level ? ` · مستوى ${selectedPlot.level}` : ''}`,
+      blurb: BLURBS[type as 'castle'] ?? '',
+      chips,
+      note: busyNow
+        ? `بيتبني دلوقتي · باقي ${formatDuration(Math.max(0, (selectedPlot.order?.completesAt ?? now) - now))}`
+        : hurt?.busy
+          ? 'بيتصلّح دلوقتي…'
+          : hurt
+            ? `${hurt.level >= 2 ? 'محروق' : 'متضرر'}: صلّحه عشان يرجع للإنتاج الكامل`
+            : null,
+      actions: actions.slice(0, 3),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedPlot, kingdom, capital, plans, layout, percents, busy, seasonActive, tick]);
+
+  // ------------------------------------------------------------------ coach marks
+  const hasFarm =
+    !!kingdom?.buildings.some((b) => b.type === 'farm') ||
+    !!queue.some((q) => q.type === 'farm') ||
+    !!pending;
+  const coach = coachStep({
+    active: coachOn && !hasFarm && seasonActive && !editing && !drawing,
+    trayOpen,
+    ghost: placing
+      ? { type: placing.type, onDeposit: !!placingReport?.ok && placingReport.factors?.gap === 0 }
+      : null,
+  });
+
+  const quiet = garrisonOpen || !!replay || sheet?.kind === 'people' || defenceOpen || editing;
+  const hud = useMemo<HudState>(
+    () => ({
+      dock: !quiet && !placing && !drawing && !trayOpen && !cardHud,
+      trayOpen: trayOpen && !placing && !drawing && !quiet,
+      cards,
+      ghost: !quiet ? ghostHud : null,
+      card: !quiet && !trayOpen ? cardHud : null,
+      tool: !quiet ? toolHud : null,
+      coach: coach
+        ? {
+            line: COACH_LINES[coach],
+            at:
+              coach === 'build'
+                ? 'dock'
+                : coach === 'pick'
+                  ? 'card0'
+                  : coach === 'place'
+                    ? 'ghost'
+                    : 'confirm',
+          }
+        : null,
+      ghostAt: null,
+    }),
+    [quiet, placing, drawing, trayOpen, cardHud, cards, ghostHud, toolHud, coach],
+  );
+  const overlay = useMemo<OverlayData>(
+    () => ({
+      ghost:
+        placing && placingReport
+          ? {
+              type: placing.type,
+              col: placing.col,
+              row: placing.row,
+              size: buildingSize(placing.type) ?? 1,
+              ok: placingReport.ok,
+              percent: placingReport.percent,
+              route: placingReport.factors?.route ?? null,
+            }
+          : null,
+      legal,
+      tool: drawing?.kind ?? null,
+      draft: drawing
+        ? drawing.kind === 'road'
+          ? { add: new Set(roadAdd.keys()), remove: roadCut }
+          : { add: new Set(wallAdd.keys()), remove: wallCut }
+        : null,
+      hud,
+    }),
+    [placing, placingReport, legal, drawing, roadAdd, roadCut, wallAdd, wallCut, hud],
+  );
 
   const data = useMemo<TownData>(
     () => ({
@@ -441,10 +994,7 @@ export function CapitalScreen({
       forts,
       editing,
       upgradable: visualUpgrades,
-      guards: {
-        wall: Object.values(kingdom?.garrison.wall ?? {}).reduce((sum, n) => sum + (n ?? 0), 0),
-        gate: Object.values(kingdom?.garrison.gate ?? {}).reduce((sum, n) => sum + (n ?? 0), 0),
-      },
+      guards: garrisonCounts,
       stationed,
       drilling,
       plans,
@@ -455,7 +1005,10 @@ export function CapitalScreen({
       routes,
       percents,
       damage,
-      placing: placingDraw,
+      roads: drawing?.kind === 'road' ? draftRoads : (kingdom?.roads ?? []),
+      enclosed: wallPreview ?? layout.enclosed ?? NO_CELLS,
+      showPlots: trayOpen || !!placing,
+      movingType: placing?.moveFrom ? placing.type : null,
       people: peopleDraw,
     }),
     [
@@ -463,7 +1016,7 @@ export function CapitalScreen({
       forts,
       editing,
       visualUpgrades,
-      kingdom,
+      garrisonCounts,
       stationed,
       drilling,
       plans,
@@ -474,10 +1027,85 @@ export function CapitalScreen({
       routes,
       percents,
       damage,
-      placingDraw,
+      drawing,
+      draftRoads,
+      kingdom,
+      wallPreview,
+      layout,
+      trayOpen,
+      placing,
       peopleDraw,
     ],
   );
+
+  const townActions: TownActions = {
+    openTray: () => {
+      setTrayOpen(true);
+      setSelected(null);
+      play('open');
+    },
+    closeTray: () => setTrayOpen(false),
+    pickCard: (card) => {
+      if (card.why) {
+        handle.current?.toast(card.why, 'bad');
+        play('error');
+        return;
+      }
+      if (card.kind === 'road' || card.kind === 'wall') {
+        setTrayOpen(false);
+        setDrawing({ kind: card.kind, erase: false });
+        return;
+      }
+      play('tap');
+      startPlacing(card.id);
+    },
+    confirm: () => (drawing ? confirmTool() : confirmPlacing()),
+    cancel: () => {
+      if (drawing) resetTools();
+      setPlacing(null);
+      play('back');
+    },
+    defence: () => {
+      setSelected(null);
+      setDefenceOpen(true);
+    },
+    people: () => {
+      setSelected(null);
+      setSheet({ kind: 'people' });
+    },
+    closeCard: () => setSelected(null),
+    toggleErase: () => setDrawing((d) => (d ? { ...d, erase: !d.erase } : d)),
+    skipCoach: () => {
+      markCoachDone();
+      setCoachOn(false);
+    },
+    onGhostMove: (col, row) =>
+      setPlacing((p) =>
+        p ? { ...p, col: Math.max(-1, Math.min(20, col)), row: Math.max(-1, Math.min(20, row)) } : p,
+      ),
+    onToolStroke: strokeCells,
+    onMoveStart: (type) => {
+      const rect = layout.rects.get(type);
+      const mv = planMove({
+        type,
+        to: { col: -1, row: -1 },
+        layout,
+        busyTypes: new Set(queue.map((q) => q.type)),
+      });
+      if (
+        !rect ||
+        (!mv.ok && (mv.error === 'move_fixed' || mv.error === 'not_built' || mv.error === 'move_busy'))
+      ) {
+        if (!mv.ok) handle.current?.toast(ERROR_MESSAGES[mv.error], 'bad');
+        return false;
+      }
+      return startPlacing(type, { col: rect.col, row: rect.row });
+    },
+  };
+
+  useEffect(() => {
+    handle.current?.setActive(active);
+  }, [active]);
 
   /** The garrison as saved (or the sample one) on top of the given pieces. */
   const defenceWith = (pieces: readonly FortPiece[]): SampleDefence | null => {
@@ -519,107 +1147,8 @@ export function CapitalScreen({
     kingdom.regions.find((region) => region.id === kingdom.capitalRegionId)?.name ?? kingdom.name;
   const order = kingdom.fort.order;
 
-  const townActions = {
-    onBuild: (type: string) => {
-      if (capital) void run(() => api.build(kingdom.id, capital.id, type), false);
-    },
-    onRepair: (type: string) => {
-      if (capital) void run(() => api.repair(kingdom.id, { kind: 'building', type }), false);
-    },
-    onPlaceConfirm: () => {
-      const p = placing;
-      if (!capital || !p) return;
-      setPlacing(null);
-      void run(() => api.build(kingdom.id, capital.id, p.type, { col: p.col, row: p.row }), false);
-    },
-    onPlaceCancel: () => setPlacing(null),
-    onTrain: (type: string) => {
-      const unit = UNIT_IDS.find(
-        (u) => UNITS[u].trainedAt === type && UNITS[u].milestone <= ACTIVE_MILESTONE,
-      );
-      if (unit) void run(() => api.train(kingdom.id, unit, 5), false);
-    },
-    onGarrison: () => {
-      setSelected(null);
-      setSheet({ kind: 'garrison' });
-    },
-    onDesign: () => {
-      setSelected(null);
-      startEdit();
-    },
-    onPeople: () => {
-      setSelected(null);
-      setSheet({ kind: 'people' });
-    },
-  };
-
-  const submit = async () => {
-    await run(() => api.fortify(kingdom.id, edit), false);
-  };
-  const affordable = plan.ok && !shortfall(resources, plan.cost).length;
-
-  const dock: Block[] =
-    capital && !editing
-      ? [
-          {
-            k: 'text',
-            text: defenceText(
-              defenceEstimate({
-                terrain: capital.terrain,
-                troops: Object.values(stationed).reduce((sum, n) => sum + (n ?? 0), 0),
-                pieces: kingdom.fort.pieces,
-              }),
-            ),
-          },
-        ]
-      : [];
-  if (selectedFort && !editing)
-    dock.push({
-      k: 'text',
-      text: `${FORTS[selectedFort.kind].nameAr} · ${
-        selectedFort.state === 'pending'
-          ? 'تحت الإنشاء'
-          : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}%`
-      }`,
-    });
-  if (visualDemo) {
-    dock.push({
-      k: 'text',
-      text: `${kingdom.fort.pieces.length} قطعة تحصين · ${data.guards.wall + data.guards.gate} من الحامية`,
-    });
-  } else if (!editing) {
-    if (order) {
-      dock.push(
-        {
-          k: 'text',
-          text: `🛠️ بيتبني ${order.place.length} قطعة — باقي ${formatDuration(Math.max(0, order.completesAt - now))}`,
-        },
-        {
-          k: 'bar',
-          fill: Math.round(constructionProgress(order.startedAt, order.completesAt, now) * 50) / 50,
-        },
-        {
-          k: 'button',
-          label: 'الغي',
-          color: 'red',
-          disabled: busy,
-          onTap: () => void run(() => api.cancelFort(kingdom.id)),
-        },
-      );
-    } else {
-      dock.push(
-        { k: 'text', text: `${kingdom.fort.pieces.length} قطعة تحصين` },
-        {
-          k: 'buttons',
-          items: [
-            { label: 'صمّم الدفاع', onTap: startEdit },
-            { label: 'الحامية', color: 'red', onTap: () => setSheet({ kind: 'garrison' }) },
-            { label: 'معركة تجريبية', color: 'grey', onTap: () => fight(attack, false) },
-          ],
-        },
-      );
-    }
-  } else {
+  const dock: Block[] = [];
+  if (editing) {
     dock.push(
       {
         k: 'chips',
@@ -685,7 +1214,7 @@ export function CapitalScreen({
     if (plan.ok && changed && !affordable) dock.push({ k: 'text', tone: 'bad', text: 'الموارد مش كفاية.' });
   }
 
-  // The everyday bar: one short line and three buttons, so the map stays visible (the full dock is for editing).
+  // Defence: the line, a running batch, and the three existing defence screens.
   const defenceLine = capital
     ? defenceText(
         defenceEstimate({
@@ -730,52 +1259,73 @@ export function CapitalScreen({
         : []),
     ];
   })();
-  const compact: Block[] = [
+  const orderBlocks: Block[] =
+    order && !visualDemo
+      ? [
+          {
+            k: 'text' as const,
+            size: 14,
+            text: `🛠️ بيتبني ${order.place.length} قطعة — باقي ${formatDuration(Math.max(0, order.completesAt - now))}`,
+          },
+          {
+            k: 'bar' as const,
+            fill: Math.round(constructionProgress(order.startedAt, order.completesAt, now) * 50) / 50,
+          },
+          {
+            k: 'button' as const,
+            label: 'الغي',
+            color: 'red' as const,
+            disabled: busy,
+            onTap: () => void run(() => api.cancelFort(kingdom.id)),
+          },
+        ]
+      : [];
+  const fortLine = selectedFort
+    ? [
+        {
+          k: 'text' as const,
+          size: 14,
+          text: `${FORTS[selectedFort.kind].nameAr} · ${
+            selectedFort.state === 'pending'
+              ? 'تحت الإنشاء'
+              : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}%`
+          }`,
+        },
+      ]
+    : [];
+  const defenceSheet: Block[] = [
+    { k: 'text', size: 14, tone: 'muted', text: defenceLine },
+    ...fortLine,
+    ...fortRepair,
+    ...orderBlocks,
     {
-      k: 'card',
-      children: [
-        ...(selectedFort
-          ? [
-              {
-                k: 'text' as const,
-                size: 14,
-                text: `${FORTS[selectedFort.kind].nameAr} · ${
-                  selectedFort.state === 'pending'
-                    ? 'تحت الإنشاء'
-                    : `الحالة ${Math.round(fortHealth(selectedFort.kind, selectedFort.hp) * 100)}%`
-                }`,
-              },
-            ]
-          : [{ k: 'text' as const, size: 13, tone: 'muted' as const, text: defenceLine }]),
-        ...fortRepair,
-        ...(order && !visualDemo
-          ? [
-              {
-                k: 'text' as const,
-                size: 14,
-                text: `🛠️ بيتبني ${order.place.length} قطعة — باقي ${formatDuration(Math.max(0, order.completesAt - now))}`,
-              },
-              {
-                k: 'button' as const,
-                label: 'الغي',
-                color: 'red' as const,
-                disabled: busy,
-                onTap: () => void run(() => api.cancelFort(kingdom.id)),
-              },
-            ]
-          : [
-              {
-                k: 'buttons' as const,
-                items: [
-                  { label: 'الشعب', onTap: () => setSheet({ kind: 'people' }) },
-                  { label: 'الحامية', color: 'red' as const, onTap: () => setSheet({ kind: 'garrison' }) },
-                  { label: 'صمّم الدفاع', color: 'red' as const, onTap: startEdit },
-                ],
-              },
-            ]),
+      k: 'buttons',
+      items: [
+        {
+          label: 'الحامية',
+          color: 'red',
+          onTap: () => {
+            setDefenceOpen(false);
+            setSheet({ kind: 'garrison' });
+          },
+        },
+        { label: 'صمّم الدفاع', color: 'red', onTap: startEdit },
+        {
+          label: 'معركة تجريبية',
+          color: 'grey',
+          onTap: () => {
+            setDefenceOpen(false);
+            fight(attack, false);
+          },
+        },
       ],
     },
   ];
+  // A tapped wall piece or a running wall batch still gets its small card outside the defence sheet.
+  const compact: Block[] =
+    selectedFort || (order && !visualDemo)
+      ? [{ k: 'card', children: [...fortLine, ...fortRepair, ...orderBlocks] }]
+      : [];
   const peopleSheet: Block[] = peopleBlocks({
     people: kingdom.people,
     population: kingdom.population,
@@ -805,8 +1355,11 @@ export function CapitalScreen({
       )}
       <CapitalGrid
         data={data}
+        overlay={overlay}
         actions={townActions}
-        onClear={() => setSelected(null)}
+        onClear={() => {
+          setSelected(null);
+        }}
         {...(onDrawn ? { onDrawn } : {})}
         selected={selected}
         now={now}
@@ -883,7 +1436,14 @@ export function CapitalScreen({
           label={capitalName}
           model={{ title: capitalName, blocks: dock }}
         />
-      ) : (
+      ) : defenceOpen ? (
+        <PanelCanvas
+          key="defence"
+          mode="sheet"
+          label="الدفاع"
+          model={{ title: 'الدفاع', blocks: defenceSheet, onClose: () => setDefenceOpen(false) }}
+        />
+      ) : compact.length > 0 ? (
         <PanelCanvas
           key="bar"
           mode="float"
@@ -891,7 +1451,7 @@ export function CapitalScreen({
           label={capitalName}
           model={{ blocks: compact }}
         />
-      )}
+      ) : null}
     </div>
   );
 }

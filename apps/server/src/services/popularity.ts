@@ -28,6 +28,7 @@ import { processDueEvents } from './events.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { refreshEconomy } from './army.ts';
 import { enqueuePush } from './push.ts';
+import { layoutMod } from './city.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const time = (value: unknown): UtcMillis | null =>
@@ -92,6 +93,7 @@ export async function peopleContext(
       populationCap: row.population_cap,
       military: military ?? (await militaryPopulation(tx, row.id)),
       ownedRegions: regions?.count ?? 0,
+      layoutMod: await layoutMod(tx, row),
     },
   };
 }

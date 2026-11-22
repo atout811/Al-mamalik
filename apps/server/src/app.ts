@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
+  MoveBuildingCommand,
+  RoadCommand,
   FestivalCommand,
   PopularityCommand,
   ClaimQuestCommand,
@@ -38,6 +40,7 @@ import {
   startTraining,
 } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
+import { editRoads, moveBuilding } from './services/city-commands.ts';
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { setGarrison } from './services/garrison.ts';
 import { assaultSiege } from './services/siege.ts';
@@ -360,6 +363,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/building-moves', async (req, reply) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = MoveBuildingCommand.parse(req.body);
+    await moveBuilding(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
+    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
+    return reply.status(201).send({ kingdom, serverNow: now() });
+  });
+
+  app.post('/kingdoms/:kingdomId/roads', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = param(req, 'kingdomId');
+    const body = RoadCommand.parse(req.body);
+    await editRoads(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
+    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
   });
 
   app.put('/kingdoms/:kingdomId/popularity', async (req) => {

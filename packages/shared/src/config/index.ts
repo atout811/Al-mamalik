@@ -13,6 +13,7 @@ export * from './regionField.ts';
 export * from './politics.ts';
 export * from './lateGame.ts';
 export * from './capitalSite.ts';
+export * from './capitalCity.ts';
 export * from './popularity.ts';
 export * from './sites.ts';
 export * from './raids.ts';
