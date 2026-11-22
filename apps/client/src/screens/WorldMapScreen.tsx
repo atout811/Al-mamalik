@@ -2,7 +2,7 @@ import { DEMO } from '../demo.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { activeDayOneStep, isHomeCamp, unitTotal, weakestNeighbour, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
-import { errorMessage, formatDeadline, formatDuration } from '../format.ts';
+import { errorMessage, formatDeadline, formatDuration, formatGameTime } from '../format.ts';
 import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
 import { mapPreview } from '../map/mapPreview.ts';
 import { prepareAtlas, type MapVisualFeed } from '../map/mapStyle.ts';
@@ -27,6 +27,7 @@ import { Guidance, objective } from './Guidance.tsx';
 import { MovesCard } from './MovesCard.tsx';
 import { readCollected, readyByRegion, readyItems, writeCollected } from '../ui/ready.ts';
 import { play } from '../ui/sound.ts';
+import { ENDINGS } from '../share/endings.ts';
 
 import { SiteSheet } from './SiteSheet.tsx';
 
@@ -37,7 +38,7 @@ export type MapSheet =
   | { kind: 'site'; regionId: string; key: string }
   | { kind: 'march'; from: string | null; to: string | null; raid?: string; draft?: AttackDraft }
   | { kind: 'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' }
-  | { kind: 'live' | 'replay'; battleId: string };
+  | { kind: 'live' | 'replay' | 'report'; battleId: string };
 
 interface MapData {
   map: MapView;
@@ -250,7 +251,7 @@ export function WorldMapScreen({
           const next = new Set([...seenReports, report.battleId]);
           setSeenReports(next);
           writeSeenReports(kingdom.id, next);
-          if (report.replay) setSheet({ kind: 'replay', battleId: report.battleId });
+          setSheet({ kind: report.replay ? 'replay' : 'report', battleId: report.battleId });
         }
       },
       onDrop: (from, to) => {
@@ -405,6 +406,44 @@ export function WorldMapScreen({
             />
           ) : null;
         })()}
+      {sheet?.kind === 'report' &&
+        (() => {
+          const battle = kingdom?.battles.find((b) => b.id === sheet.battleId);
+          if (!battle) return null;
+          const won = (battle.role === 'attacker') === (battle.result === 'attacker_won');
+          const before = battle.role === 'attacker' ? battle.log.attackerBefore : battle.log.defenderBefore;
+          const after = battle.role === 'attacker' ? battle.log.attackerAfter : battle.log.defenderAfter;
+          const enemyBefore =
+            battle.role === 'attacker' ? battle.log.defenderBefore : battle.log.attackerBefore;
+          const enemyAfter = battle.role === 'attacker' ? battle.log.defenderAfter : battle.log.attackerAfter;
+          return (
+            <PanelCanvas
+              mode="modal"
+              label="تقرير المعركة"
+              model={{
+                title: 'تقرير المعركة',
+                onClose: closeSheet,
+                blocks: [
+                  {
+                    k: 'heading',
+                    text: `${won ? 'نصر' : 'هزيمة'} في ${battle.regionName}`,
+                    tone: won ? 'good' : 'bad',
+                  },
+                  { k: 'text', text: formatGameTime(battle.foughtAt), tone: 'muted' },
+                  {
+                    k: 'text',
+                    text: `${battle.role === 'attacker' ? 'هجمت على' : 'هاجمك'} ${battle.opponentName ?? 'قطاع طرق'}`,
+                  },
+                  {
+                    k: 'text',
+                    text: `جيشك: ${unitTotal(before)} ← ${unitTotal(after)} · العدو: ${unitTotal(enemyBefore)} ← ${unitTotal(enemyAfter)}`,
+                  },
+                  { k: 'text', text: ENDINGS[battle.log.ending] ?? '' },
+                ],
+              }}
+            />
+          );
+        })()}
       {siteSel &&
         (() => {
           const region = map.regions.find((r) => r.id === siteSel.regionId);
@@ -500,6 +539,13 @@ export function WorldMapScreen({
                 onTap: () => setSheet({ kind: 'regions' }),
               },
               { k: 'row', title: 'الممالك', value: '›', h: 58, onTap: () => setSheet({ kind: 'kingdoms' }) },
+              {
+                k: 'row',
+                title: 'مهام البداية',
+                value: '›',
+                h: 58,
+                onTap: () => setSheet({ kind: 'guidance' }),
+              },
             ],
           }}
         />

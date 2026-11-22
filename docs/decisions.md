@@ -1055,3 +1055,10 @@ the rate). Existing region buildings convert 1:1 to site levels in a migration. 
   only `stance` in the existing `field_orders` column. Old placement and percentage data are ignored during fights.
   The three round-one field snapshots changed for automatic placement on plains, forest and mountain. The north-approach
   hill golden still produces the same result. See [the G5 demo](g5-demo.md).
+
+## 2026-11-22 — Cleanup of the Codex capital/review batch
+
+- Kept: the original sandstone building atlases (`assets/capital/`, loader `kingdom/capitalArt.ts`). The same sprite shows in the town, the build tray and the placement ghost. Also kept: palms on forest deposits and the new water in the capital, with the outside-the-walls ring and labels unchanged. Pixel-art sprites stay crisp; only the two sandstone atlases use smooth filtering.
+- Kept on the map: a two-line report plate on a region after a battle, with a "show report" sheet so a defeat with no replay doesn't dead-end. Taps reach the army, then collect icons, then sites, then the plate, then the region. The plate size lives in `REPORT_PLATE` in `regionStatus.ts`. Also kept: a "مهام البداية" row in the journal list.
+- Kept: replays render in a portal on `document.body`. Before, the overlay was trapped in the screen's stacking context, so the HUD and tabs took touches above and below it.
+- Dropped: the rewrite of the capital HUD, the mission banner and the capital-to-map frontier jump, the dark-green panel theme, the people-panel regrouping, the restyled replay HUD, the first-day farm step opening the capital, the hard-coded scenery and camera changes, and the `vitest --configLoader runner` workaround. The capital-pilot and formation-lab prototypes were dropped as code. Their ideas stay as undecided proposals in [capital-redesign-proposal.md](capital-redesign-proposal.md) and [battle-redesign.md](battle-redesign.md). Everything Codex wrote is saved on branch `backup/codex-dump-2026-11-22`.

@@ -42,6 +42,7 @@ import {
   TOWN_GRASS,
   type FortDraw,
 } from './townArt.ts';
+import { CAPITAL_BUILDINGS, CAPITAL_PROPS, loadCapitalArt } from './capitalArt.ts';
 import { constructionProgress, plotAt, type CapitalPlot } from './layout.ts';
 import { drawSite, dashed } from './siteArt.ts';
 import { CityHud, type HudActions, type HudState } from './CityHud.ts';
@@ -365,6 +366,7 @@ class TownScene extends AtlasScene {
   }
 
   preload() {
+    loadCapitalArt(this);
     loadTsAssets(this, {
       groups: ['ui', 'buildings', 'units', 'terrain', 'fx'],
       factions: [this.faction],
@@ -378,6 +380,8 @@ class TownScene extends AtlasScene {
   protected paint() {
     registerTsAnimations(this);
     prepareKit(this);
+    for (const key of [CAPITAL_BUILDINGS, CAPITAL_PROPS])
+      if (this.textures.exists(key)) this.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.cameras.main.setBackgroundColor(TOWN_GRASS);
     paintTownGround(this, PAD, true);
     this.grid = this.add.graphics().setDepth(3).setVisible(false);
@@ -419,7 +423,18 @@ class TownScene extends AtlasScene {
               ? [depth, along]
               : [WORLD_PX - depth, along];
       const kind = rnd(n * 5.3);
-      if (kind < 0.55) put(`ts:tree:${1 + (i % 4)}`, x, y + 60, 0.7, 0.85);
+      if (
+        kind < 0.36 &&
+        this.textures.exists(CAPITAL_PROPS) &&
+        this.textures.get(CAPITAL_PROPS).has('palms')
+      ) {
+        this.add
+          .image(x, y + 55, CAPITAL_PROPS, 'palms')
+          .setOrigin(0.5, 0.98)
+          .setScale(0.42 + rnd(i * 12 + 1) * 0.27)
+          .setFlipX(i % 2 === 0)
+          .setDepth(depthOf(y + 55));
+      } else if (kind < 0.55) put(`ts:tree:${1 + (i % 4)}`, x, y + 60, 0.7, 0.85);
       else if (kind < 0.8) put(`ts:bush:${1 + (i % 4)}`, x, y, 0.6, 0.8);
       else put(`ts:rock:${1 + (i % 4)}`, x, y, 0.8, 0.8);
     }
@@ -577,6 +592,7 @@ class TownScene extends AtlasScene {
       y: number,
       scale: number,
       o: {
+        frame?: string;
         oy?: number;
         alpha?: number;
         tint?: number;
@@ -587,7 +603,7 @@ class TownScene extends AtlasScene {
       } = {},
     ) => {
       const s = this.add
-        .sprite(x, y, key)
+        .sprite(x, y, key, o.frame)
         .setOrigin(0.5, o.oy ?? 0.9)
         .setScale(scale)
         .setAlpha(o.alpha ?? 1)
@@ -642,9 +658,9 @@ class TownScene extends AtlasScene {
       nextLevels.set(plot.type, level);
       const grew = !this.first && level > prev;
       const dim = editing || plot.type === this.town.movingType ? 0.4 : 1;
-      let look: Look | null = lookFor(plot.type, level, plot.size);
+      let look: Look | null = this.capitalLook(plot.type, level, plot.size);
       const ghost = !look && order?.status === 'in_progress';
-      if (ghost) look = lookFor(plot.type, 1, plot.size);
+      if (ghost) look = this.capitalLook(plot.type, 1, plot.size);
       const rect = new Phaser.Geom.Rectangle(slot.x, slot.y, slot.width, slot.height);
 
       if (!look) {
@@ -679,7 +695,8 @@ class TownScene extends AtlasScene {
             });
           } else {
             sprite = place(p.texture ?? 'ts:rock:1', x, y, p.scale, {
-              oy: 0.9,
+              ...(p.frame ? { frame: p.frame } : {}),
+              oy: p.frame ? 0.98 : 0.9,
               alpha,
               play: p.animated ?? false,
               ...(p.flip ? { flip: true } : {}),
@@ -1461,17 +1478,46 @@ class TownScene extends AtlasScene {
     this.drawOverlay();
   }
 
+  /** The sandstone atlas frame for a building id, when the capital art is loaded. */
+  private buildingArt(id: string) {
+    for (const key of [CAPITAL_BUILDINGS, CAPITAL_PROPS]) {
+      if (this.textures.exists(key) && this.textures.get(key).has(id)) {
+        return { key, frame: id, image: this.textures.getFrame(key, id) };
+      }
+    }
+    return null;
+  }
+
+  /** Same sprite in the yard, the build tray and the placement ghost. */
+  private capitalLook(id: string, level: number, size: number): Look | null {
+    const look = lookFor(id, level, size);
+    const art = look && this.buildingArt(id);
+    if (!look || !art) return look;
+    const footprint = size * CELL;
+    const growth = Math.min(1, 0.88 + (level - 1) * 0.032);
+    const scale = growth * Math.min(footprint / art.image.width, (footprint * 1.12) / art.image.height);
+    return {
+      ...look,
+      pieces: [{ texture: art.key, frame: art.frame, x: size / 2, y: size - 0.14, scale }],
+    };
+  }
+
   /** Trim the first visible sprite frame to its painted pixels, so every card has the same icon size. */
   private artFor(id: string): { key: string; scale: number } | null {
+    const capital = this.buildingArt(id);
     const size = buildingSize(id);
     if (!size) return null;
     const piece = lookFor(id, 1, size)?.pieces[0];
-    if (!piece) return null;
-    const key = piece.building ? buildingTexture(this.faction, piece.building) : piece.texture;
+    if (!piece && !capital) return null;
+    const key = capital
+      ? capital.key
+      : piece?.building
+        ? buildingTexture(this.faction, piece.building)
+        : piece?.texture;
     if (!key || !this.textures.exists(key)) return null;
-    const icon = `tray:${key}`;
+    const icon = capital ? `tray:${key}:${capital.frame}` : `tray:${key}`;
     if (!this.textures.exists(icon)) {
-      const frame = this.textures.getFrame(key, piece.animated ? 0 : undefined);
+      const frame = capital ? capital.image : this.textures.getFrame(key, piece?.animated ? 0 : undefined);
       const { cutX, cutY, cutWidth, cutHeight } = frame;
       const source = this.textures.get(key).getSourceImage() as HTMLImageElement;
       const canvas = document.createElement('canvas');
@@ -1498,6 +1544,8 @@ class TownScene extends AtlasScene {
       if (!image) return null;
       image.getContext().drawImage(canvas, left, top, width, height, 0, 0, width, height);
       image.refresh();
+      // The sandstone art is smooth painting; Tiny Swords stays crisp under pixelArt.
+      if (capital) image.setFilter(Phaser.Textures.FilterMode.LINEAR);
     }
     const { width, height } = this.textures.getFrame(icon);
     return { key: icon, scale: 46 / Math.max(width, height) };
@@ -1580,14 +1628,14 @@ class TownScene extends AtlasScene {
         dashed(box, ax, ay, bx, by, 16);
         box.fillStyle(0xf2c14e, 1).fillCircle(bx, by, 7);
       }
-      const look = lookFor(p.type, 1, p.size);
+      const look = this.capitalLook(p.type, 1, p.size);
       for (const piece of look?.pieces ?? []) {
         const key = piece.building
           ? buildingTexture(this.faction, piece.building)
           : (piece.texture ?? 'ts:rock:1');
         const sprite = this.add
-          .sprite(sx + piece.x * CELL, sy + piece.y * CELL, key)
-          .setOrigin(0.5, piece.building ? 1 : 0.9)
+          .sprite(sx + piece.x * CELL, sy + piece.y * CELL, key, piece.frame)
+          .setOrigin(0.5, piece.building || piece.frame ? 0.98 : 0.9)
           .setScale(piece.scale)
           .setAlpha(p.ok ? 0.72 : 0.45)
           .setDepth(TOP - 60);

@@ -111,3 +111,8 @@ branches `m3/0N-…`. Playtest with the group after step 2.
 - Known gaps: G5 is missing two screenshots (forest ambush, region replay); the war card sheet is too tall at 390 px;
   nothing has been checked on a real phone since the last round of changes.
 - All game servers were stopped. Start again with `pnpm playtest:start` / the launch configs.
+
+## 2026-11-22 — Player experience review
+
+- [Player experience review](player-experience-review.md) covers the current game before G7, including mobile captures, flow coverage, and proposed acceptance checks. [Rules evidence](playtest/player-experience/rules-evidence.md) contains independent checks and full scripted seasons with 3, 8, and 20 players.
+- The review recommends locking the season result, fixing the catch-up display and mobile war flows, then using G7 and G6 to improve the first session and mid-season decisions. The economy decision in G7 stays recorded in `docs/decisions.md`.

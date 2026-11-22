@@ -42,6 +42,7 @@ export interface Piece {
   building?: TsBuilding;
   /** Or any texture key (trees, rocks, sheep, gold ...). */
   texture?: string;
+  frame?: string;
   /** Foot point in cells, measured from the slot's top-left corner. */
   x: number;
   y: number;

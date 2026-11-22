@@ -46,6 +46,21 @@ export type ReportPin = {
   live?: boolean;
 };
 
+/**
+ * Report plate geometry in label units (text drawn at REPORT_FONT; the plate is scaled by `labelScale` on the map).
+ * RegionPins draws and hit-tests with these, and `pinSlots` stacks and steps by them, so they cannot drift.
+ */
+export const REPORT_PLATE = { minWidth: 144, height: 80, gap: 4 } as const;
+/** Font size the plate is drawn at; equals mapLabel's font so `labelScale` keeps it legible at every zoom. */
+export const REPORT_FONT = 18;
+
+/** The outcome is separate from the action, including when no replay exists. */
+export function reportPinText(pin: ReportPin): { outcome: string; action: string } {
+  return pin.live
+    ? { outcome: 'المعركة شغالة', action: 'شوف المعركة' }
+    : { outcome: pin.won ? 'نصر' : 'هزيمة', action: pin.replay ? 'شوف الإعادة' : 'شوف التقرير' };
+}
+
 /** Running battles this kingdom may watch, as plates on their regions. They replace an older report there. */
 export function livePins(live: KingdomView['liveBattles']): ReportPin[] {
   return live.map((b) => ({ battleId: b.id, regionId: b.regionId, won: true, replay: true, live: true }));
@@ -146,8 +161,11 @@ export function pinSlots(o: {
   banner: boolean;
   k: number;
   radius: number;
+  /** World size of one report-plate label unit (`labelScale(15, zoom)`). */
+  bannerScale: number;
 }): PinSlots {
-  const { centre, plate, k, radius } = o;
+  const { centre, plate, k, radius, bannerScale } = o;
+  const lift = (REPORT_PLATE.height / 2 + REPORT_PLATE.gap) * bannerScale;
   const badges = Array.from({ length: Math.min(2, o.badges) }, (_, i) =>
     plate
       ? {
@@ -158,7 +176,7 @@ export function pinSlots(o: {
   );
   const banner = o.banner
     ? plate
-      ? { x: (plate.left + plate.right) / 2, y: plate.top - 18 * k }
+      ? { x: (plate.left + plate.right) / 2, y: plate.top - lift }
       : { x: centre[0], y: centre[1] - 84 }
     : null;
   return { badges, banner };

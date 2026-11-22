@@ -538,6 +538,10 @@ details[open] > summary {
 .replay-overlay > .world-map {
   inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
 }
+.replay-overlay > .panel-modal {
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
 /* Illustrated scenes use the pigments supplied by sceneArt.ts. */
 .screen-capital,
 .screen-map {

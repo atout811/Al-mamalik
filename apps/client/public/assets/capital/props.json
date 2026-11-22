@@ -1,0 +1,192 @@
+{
+  "frames": {
+    "archery_range": {
+      "frame": {
+        "x": 5,
+        "y": 37,
+        "w": 246,
+        "h": 181
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 181
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 181
+      }
+    },
+    "stable": {
+      "frame": {
+        "x": 261,
+        "y": 32,
+        "w": 246,
+        "h": 191
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 191
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 191
+      }
+    },
+    "blacksmith": {
+      "frame": {
+        "x": 517,
+        "y": 25,
+        "w": 246,
+        "h": 206
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 206
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 206
+      }
+    },
+    "siege_workshop": {
+      "frame": {
+        "x": 5,
+        "y": 289,
+        "w": 246,
+        "h": 189
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 189
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 189
+      }
+    },
+    "healer": {
+      "frame": {
+        "x": 261,
+        "y": 284,
+        "w": 246,
+        "h": 199
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 199
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 199
+      }
+    },
+    "watchtower": {
+      "frame": {
+        "x": 537,
+        "y": 261,
+        "w": 206,
+        "h": 246
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 206,
+        "h": 246
+      },
+      "sourceSize": {
+        "w": 206,
+        "h": 246
+      }
+    },
+    "palms": {
+      "frame": {
+        "x": 5,
+        "y": 517,
+        "w": 246,
+        "h": 245
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 245
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 245
+      }
+    },
+    "fountain": {
+      "frame": {
+        "x": 261,
+        "y": 529,
+        "w": 246,
+        "h": 221
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 221
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 221
+      }
+    },
+    "market": {
+      "frame": {
+        "x": 517,
+        "y": 530,
+        "w": 246,
+        "h": 219
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 219
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 219
+      }
+    }
+  },
+  "meta": {
+    "image": "props.webp",
+    "size": {
+      "w": 768,
+      "h": 768
+    },
+    "scale": "1"
+  }
+}

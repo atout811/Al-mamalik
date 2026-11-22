@@ -548,9 +548,9 @@ class MapScene extends AtlasScene {
       ({ object }) => Math.hypot(x - object.x, y - object.y) <= 17 * object.scaleX,
     );
     if (ready) return ops.onCollect(ready.regionId);
+    if (target.kind === 'site') return ops.onSite(target.site.regionId, target.site.key);
     const report = this.regionPins?.reportAt(x, y);
     if (report) return ops.onReport(report);
-    if (target.kind === 'site') return ops.onSite(target.site.regionId, target.site.key);
     this.onSelect(target.regionId);
   }
 
@@ -1269,6 +1269,7 @@ class MapScene extends AtlasScene {
   }
 
   protected override holdBegin(x: number, y: number) {
+    if (this.regionPins?.reportAt(x, y)) return false;
     const i = this.geo.regionAt(x, y);
     const id = i === null ? null : (this.atlas.regions[i]?.id ?? null);
     if (!id || !this.ops().canPick(id)) return false;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labelShown, nearMine, reportPins, statusPins } from './regionStatus.ts';
+import { labelShown, nearMine, REPORT_PLATE, reportPins, reportPinText, statusPins } from './regionStatus.ts';
 
 const region = (id: string, owner: string | null, isCapital = false) => ({
   id,
@@ -35,6 +35,18 @@ describe('report pins', () => {
   const battle = (id: string, at: number, role: 'attacker' | 'defender', result: string) =>
     ({ id, regionName: 'n-a', foughtAt: at, role, result }) as never;
   const regions = [region('a', 'me')];
+  it('gives each outcome an explicit action that matches what opens', () => {
+    const base = { battleId: 'b', regionId: 'a', won: true, replay: true };
+    expect(reportPinText(base)).toEqual({ outcome: 'نصر', action: 'شوف الإعادة' });
+    expect(reportPinText({ ...base, won: false, replay: false })).toEqual({
+      outcome: 'هزيمة',
+      action: 'شوف التقرير',
+    });
+    expect(reportPinText({ ...base, live: true })).toEqual({
+      outcome: 'المعركة شغالة',
+      action: 'شوف المعركة',
+    });
+  });
   it('keeps the newest unseen fight per region, with who won', () => {
     const pins = reportPins(
       [battle('old', 1, 'attacker', 'defender_won'), battle('new', 5, 'defender', 'attacker_won')],
@@ -92,7 +104,15 @@ describe('pin slots', () => {
   const plate = { left: 100, right: 180, top: 140, bottom: 160 };
   it('puts badges at the two ends of the plate and the banner above it', async () => {
     const { pinSlots, rectsTouch } = await import('./regionStatus.ts');
-    const s = pinSlots({ centre: [140, 100], plate, badges: 2, banner: true, k: 1, radius: 13 });
+    const s = pinSlots({
+      centre: [140, 100],
+      plate,
+      badges: 2,
+      banner: true,
+      k: 1,
+      radius: 13,
+      bannerScale: 1,
+    });
     expect(s.badges).toHaveLength(2);
     const r = 13;
     const box = (b: { x: number; y: number }) => ({
@@ -106,12 +126,36 @@ describe('pin slots', () => {
     expect(rectsTouch(box(left), plate)).toBe(false);
     expect(rectsTouch(box(right), plate)).toBe(false);
     expect(s.banner.y).toBeLessThan(plate.top);
+    // The report plate clears the name plate at every zoom (drawn at 18 px, shown at 15 px: 15 / (18 * zoom)).
+    for (const zoom of [0.5, 1, 2]) {
+      const bannerScale = 15 / (18 * zoom);
+      const scaled = pinSlots({
+        centre: [140, 100],
+        plate,
+        badges: 0,
+        banner: true,
+        k: 15 / (13 * zoom),
+        radius: 13,
+        bannerScale,
+      });
+      expect((scaled.banner?.y ?? 0) + (REPORT_PLATE.height / 2) * bannerScale).toBeLessThanOrEqual(
+        plate.top,
+      );
+    }
     expect(left.x).toBeLessThan(plate.left);
     expect(right.x).toBeGreaterThan(plate.right);
   });
   it('falls back to the old spots without a plate, and caps at two badges', async () => {
     const { pinSlots } = await import('./regionStatus.ts');
-    const s = pinSlots({ centre: [140, 100], plate: null, badges: 3, banner: false, k: 1, radius: 13 });
+    const s = pinSlots({
+      centre: [140, 100],
+      plate: null,
+      badges: 3,
+      banner: false,
+      k: 1,
+      radius: 13,
+      bannerScale: 1,
+    });
     expect(s.badges).toHaveLength(2);
     expect(s.banner).toBeNull();
     expect(s.badges[0]?.x).toBeLessThan(140);

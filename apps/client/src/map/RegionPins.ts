@@ -4,9 +4,18 @@
  * layer) can sit beside it. The map scene feeds it centres and the camera zoom.
  */
 import type Phaser from 'phaser';
-import { pigment as p } from '../ui/sceneArt.ts';
-import { labelScale, mapLabel } from './mapLabel.ts';
-import { pinSlots, rectsTouch, type PinKind, type PinRect, type ReportPin } from './regionStatus.ts';
+import { pigment as p, textOnMap } from '../ui/sceneArt.ts';
+import { labelScale } from './mapLabel.ts';
+import {
+  pinSlots,
+  REPORT_FONT,
+  REPORT_PLATE,
+  rectsTouch,
+  reportPinText,
+  type PinKind,
+  type PinRect,
+  type ReportPin,
+} from './regionStatus.ts';
 
 type Point = readonly [number, number];
 
@@ -22,7 +31,7 @@ interface Placed {
   /** 0 or 1 for badges. */
   index: number;
   obj: Phaser.GameObjects.Container;
-  text?: Phaser.GameObjects.Text;
+  bounds?: { width: number; height: number };
 }
 
 export class RegionPins {
@@ -81,6 +90,7 @@ export class RegionPins {
         banner: !!banner,
         k,
         radius: RADIUS,
+        bannerScale: labelScale(15, this.zoom),
       });
       badges.forEach((b, i) => {
         const at = slots.badges[i];
@@ -93,22 +103,34 @@ export class RegionPins {
     const placed: PinRect[] = [];
     for (const { pin, x, y } of pending) {
       pin.obj.setVisible(false);
+      const { height: bh, minWidth: bw } = REPORT_PLATE;
       const offsets =
-        priority(pin) > 0
+        pin.kind === 'banner'
           ? [
               [0, 0],
-              [0, -34],
-              [-38, 0],
-              [38, 0],
-              [0, 34],
-              [0, -68],
+              [0, -bh],
+              [-(bw + 10), 0],
+              [bw + 10, 0],
+              [0, bh],
+              [0, -2 * bh],
             ]
-          : [
-              [0, 0],
-              [0, 34],
-            ];
+          : priority(pin) > 0
+            ? [
+                [0, 0],
+                [0, -34],
+                [-38, 0],
+                [38, 0],
+                [0, 34],
+                [0, -68],
+              ]
+            : [
+                [0, 0],
+                [0, 34],
+              ];
+      // Banner offsets are label units; badge offsets are screen pixels.
+      const unit = pin.kind === 'banner' ? labelScale(15, this.zoom) : 1 / this.zoom;
       for (const [dx = 0, dy = 0] of offsets) {
-        pin.obj.setPosition(x + dx / this.zoom, y + dy / this.zoom);
+        pin.obj.setPosition(x + dx * unit, y + dy * unit);
         const box = this.rectOf(pin, k);
         if (occupied.some((b) => rectsTouch(b, box)) || placed.some((b) => rectsTouch(b, box))) continue;
         pin.obj.setVisible(true);
@@ -120,8 +142,8 @@ export class RegionPins {
   }
 
   private rectOf(p: Placed, k: number): PinRect {
-    const w = p.text ? (p.text.width * p.obj.scaleX) / 2 : (RADIUS + 2) * k;
-    const h = p.text ? (p.text.height * p.obj.scaleY) / 2 : (RADIUS + 4) * k;
+    const w = p.bounds ? (p.bounds.width * p.obj.scaleX) / 2 : (RADIUS + 2) * k;
+    const h = p.bounds ? (p.bounds.height * p.obj.scaleY) / 2 : (RADIUS + 4) * k;
     return { left: p.obj.x - w, right: p.obj.x + w, top: p.obj.y - h, bottom: p.obj.y + h };
   }
 
@@ -158,9 +180,9 @@ export class RegionPins {
     for (const r of this.reports) {
       const c = this.centre(r.regionId);
       if (!c) continue;
-      const { obj, text } = this.banner(r, c[0], c[1] - 84);
+      const { obj, bounds } = this.banner(r, c[0], c[1] - 84);
       this.objects.push(obj);
-      this.placed.push({ regionId: r.regionId, kind: 'banner', index: 0, obj, text });
+      this.placed.push({ regionId: r.regionId, kind: 'banner', index: 0, obj, bounds });
     }
   }
 
@@ -200,11 +222,22 @@ export class RegionPins {
     return c;
   }
 
-  /** "Victory / defeat" plate above the region. */
+  /** The outcome is a label; the raised button makes the available action unmistakable. */
   private banner(r: ReportPin, x: number, y: number) {
-    const text = r.live ? 'مباشر · اتفرج' : `${r.won ? 'نصر' : 'هزيمة'}${r.replay ? ' · الإعادة' : ''}`;
-    const t = mapLabel(this.scene, 0, 0, text);
-    const obj = this.scene.add.container(x, y, [t]).setDepth(DEPTH + 1);
-    return { obj, text: t };
+    const labels = reportPinText(r);
+    const outcome = textOnMap(this.scene, 0, -25, labels.outcome, REPORT_FONT);
+    const action = textOnMap(this.scene, 9, 12, labels.action, REPORT_FONT);
+    const width = Math.max(REPORT_PLATE.minWidth, action.width + 44, outcome.width + 20);
+    const g = this.scene.add.graphics();
+    g.fillStyle(p.night, 0.94).fillRoundedRect(-width / 2, -38, width, 28, 7);
+    g.fillStyle(p.ink, 0.6).fillRoundedRect(-width / 2, -8, width, 48, 8);
+    g.fillStyle(p.lapis, 1).fillRoundedRect(-width / 2, -11, width, 46, 8);
+    g.lineStyle(2, p.cream, 1).strokeRoundedRect(-width / 2 + 1, -10, width - 2, 44, 7);
+    g.fillStyle(p.cream, 1).fillTriangle(-width / 2 + 14, 5, -width / 2 + 14, 20, -width / 2 + 26, 12.5);
+    const obj = this.scene.add
+      .container(x, y, [g, outcome, action])
+      .setDepth(DEPTH + 1)
+      .setScale(labelScale(15, this.zoom));
+    return { obj, bounds: { width, height: REPORT_PLATE.height } };
   }
 }

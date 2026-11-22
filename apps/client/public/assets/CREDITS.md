@@ -57,3 +57,12 @@ copied, with the pack's folder names, to `ts/`. Full list: `docs/m4-assets.md`.
 | `ts/UI Elements/UI Banners from the store page/` | Store-page banner, slots and ribbons                                            |
 
 Packs from Kenney.nl or OpenGameArt go below when added, each with its URL and licence (CC0 first).
+
+## Original capital art
+
+| Files                                              | Source and use                                                                                          |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `capital/buildings.webp`, `capital/buildings.json` | Generated for Al-Mamalik with built-in ImageGen. Keep, homes, storage, production and barracks sprites. |
+| `capital/props.webp`, `capital/props.json`         | Generated for Al-Mamalik with built-in ImageGen. Auxiliary buildings, palms and fountain.               |
+
+The prompts and capture notes are in [Capital and the first visit](../../../../docs/capital-first-visit.md).

@@ -1,0 +1,192 @@
+{
+  "frames": {
+    "castle": {
+      "frame": {
+        "x": 5,
+        "y": 8,
+        "w": 246,
+        "h": 239
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 239
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 239
+      }
+    },
+    "houses": {
+      "frame": {
+        "x": 261,
+        "y": 20,
+        "w": 246,
+        "h": 216
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 216
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 216
+      }
+    },
+    "granary": {
+      "frame": {
+        "x": 517,
+        "y": 29,
+        "w": 246,
+        "h": 197
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 197
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 197
+      }
+    },
+    "storehouse": {
+      "frame": {
+        "x": 5,
+        "y": 290,
+        "w": 246,
+        "h": 188
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 188
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 188
+      }
+    },
+    "farm": {
+      "frame": {
+        "x": 261,
+        "y": 282,
+        "w": 246,
+        "h": 204
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 204
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 204
+      }
+    },
+    "woodcutter": {
+      "frame": {
+        "x": 517,
+        "y": 297,
+        "w": 246,
+        "h": 174
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 174
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 174
+      }
+    },
+    "quarry": {
+      "frame": {
+        "x": 5,
+        "y": 541,
+        "w": 246,
+        "h": 198
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 198
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 198
+      }
+    },
+    "mine": {
+      "frame": {
+        "x": 261,
+        "y": 544,
+        "w": 246,
+        "h": 191
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 191
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 191
+      }
+    },
+    "barracks": {
+      "frame": {
+        "x": 517,
+        "y": 529,
+        "w": 246,
+        "h": 221
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 246,
+        "h": 221
+      },
+      "sourceSize": {
+        "w": 246,
+        "h": 221
+      }
+    }
+  },
+  "meta": {
+    "image": "buildings.webp",
+    "size": {
+      "w": 768,
+      "h": 768
+    },
+    "scale": "1"
+  }
+}

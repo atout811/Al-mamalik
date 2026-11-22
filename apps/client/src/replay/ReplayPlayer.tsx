@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   attackerHints,
   defenderLessons,
@@ -96,7 +97,7 @@ export function ReplayPlayer({
     children: lines.map((text) => ({ k: 'text', text })),
   });
 
-  return (
+  return createPortal(
     <div className="replay-overlay" role={publicPage ? 'main' : 'dialog'} aria-label={title} dir="rtl">
       <AtlasCanvas
         label="ساحة المعركة"
@@ -117,6 +118,7 @@ export function ReplayPlayer({
       {detailsOpen && (
         <PanelCanvas mode="modal" model={{ title: 'تقرير المعركة', blocks, onClose: closeDetails }} />
       )}
-    </div>
+    </div>,
+    document.body,
   );
 }

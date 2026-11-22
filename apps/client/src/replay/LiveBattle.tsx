@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, type LiveBattleReply } from '../api.ts';
 import { ReplayPlayer } from './ReplayPlayer.tsx';
 
@@ -45,12 +46,13 @@ export function LiveBattle({
   }, [battleId]);
 
   if (failed)
-    return (
+    return createPortal(
       <div className="replay-overlay" role="alert" dir="rtl">
         <button type="button" onClick={onClose}>
           المعركة مش متاحة
         </button>
-      </div>
+      </div>,
+      document.body,
     );
   if (!reply) return null;
   const { battle } = reply;

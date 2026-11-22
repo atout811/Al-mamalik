@@ -7,6 +7,7 @@
 import type Phaser from 'phaser';
 import { CAPITAL_SITE, DEPOSITS, PLACED_BUILDINGS, type Deposit, type DepositKind } from '@mamalik/shared';
 import { COLORS, kitText } from '../ui/kit/index.ts';
+import { CAPITAL_PROPS } from './capitalArt.ts';
 import { at, CELL } from './townLayout.ts';
 import { townDepth } from './townArt.ts';
 
@@ -15,7 +16,7 @@ export const DEPOSIT_TINT: Readonly<Record<DepositKind, number>> = {
   fertile: 0xd9b24c,
   stone: 0x9a9388,
   iron: 0x5b6f94,
-  water: 0x3a8fd0,
+  water: 0x348780,
 };
 
 /** Which building works each deposit (for the hint text). */
@@ -75,6 +76,7 @@ export function drawSite(scene: Phaser.Scene, input: SiteInput, iconHammer: stri
   const keep = <T extends Phaser.GameObjects.GameObject>(o: T): T => (out.objs.push(o), o);
   const { minCol, minRow, maxCol, maxRow } = CAPITAL_SITE.walls;
   const dim = input.editing ? 0.35 : 1;
+  const palms = scene.textures.exists(CAPITAL_PROPS) && scene.textures.get(CAPITAL_PROPS).has('palms');
 
   // The ring outside the walls: faint red, a raid can reach it later (M5 step 8).
   const [x0, y0] = at(minCol, minRow);
@@ -114,9 +116,9 @@ export function drawSite(scene: Phaser.Scene, input: SiteInput, iconHammer: stri
     const g = scene.add.graphics().setDepth(2).setAlpha(dim);
     const tint = DEPOSIT_TINT[d.kind];
     if (d.kind === 'water') {
-      g.fillStyle(tint, 0.85).fillRoundedRect(px + 3, py + 3, w - 6, h - 6, 22);
-      g.lineStyle(4, 0xe6f4ff, 0.7).strokeRoundedRect(px + 3, py + 3, w - 6, h - 6, 22);
-      g.lineStyle(2, 0xe6f4ff, 0.55);
+      g.fillStyle(0x49533c, 0.75).fillRoundedRect(px + 3, py + 4, w - 6, h - 6, 31);
+      g.fillStyle(tint, 0.92).fillRoundedRect(px + 8, py + 9, w - 16, h - 16, 25);
+      g.lineStyle(2, 0x90bfb0, 0.4);
       for (let i = 0; i < d.w * d.h; i++) {
         const cx = px + 16 + hash(d.col + i, d.row) * (w - 52);
         const cy = py + 18 + hash(d.row + i, d.col) * (h - 40);
@@ -147,6 +149,19 @@ export function drawSite(scene: Phaser.Scene, input: SiteInput, iconHammer: stri
           let scale = 0.5;
           let tintColor: number | undefined;
           if (d.kind === 'forest') {
+            if (palms) {
+              if ((r + c) % 2 === 0)
+                keep(
+                  scene.add
+                    .image(sx, sy, CAPITAL_PROPS, 'palms')
+                    .setOrigin(0.5, 0.95)
+                    .setScale(0.29 + n * 0.09)
+                    .setFlipX(n < 0.5)
+                    .setAlpha(dim)
+                    .setDepth(townDepth(sy)),
+                );
+              continue;
+            }
             if (n > 0.85) continue;
             texture = `ts:tree:${1 + (Math.floor(n * 40) % 4)}`;
             scale = 0.5;
