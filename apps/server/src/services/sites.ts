@@ -33,15 +33,18 @@ export async function loadStaffing(tx: Queryable, kingdomId: string): Promise<Si
     workers: number;
     tools: boolean;
     idle_until: Date | null;
-  }>('select region_id, site_key, workers, tools, idle_until from site_staffing where kingdom_id = $1', [
-    kingdomId,
-  ]);
+    damage: number;
+  }>(
+    'select region_id, site_key, workers, tools, idle_until, damage from site_staffing where kingdom_id = $1',
+    [kingdomId],
+  );
   return rows.map((r) => ({
     regionId: r.region_id,
     siteKey: r.site_key,
     workers: r.workers,
     tools: r.tools,
     idleUntil: r.idle_until ? r.idle_until.getTime() : null,
+    damage: r.damage,
   }));
 }
 
@@ -176,8 +179,13 @@ export async function applyRaid(
   siteKey: string,
   at: UtcMillis,
 ): Promise<RaidResult | null> {
-  const [staff] = await tx.query<{ workers: number; tools: boolean; idle_until: Date | null }>(
-    'select workers, tools, idle_until from site_staffing where region_id = $1 and site_key = $2 and kingdom_id = $3',
+  const [staff] = await tx.query<{
+    workers: number;
+    tools: boolean;
+    idle_until: Date | null;
+    damage: number;
+  }>(
+    'select workers, tools, idle_until, damage from site_staffing where region_id = $1 and site_key = $2 and kingdom_id = $3',
     [regionId, siteKey, owner.id],
   );
   const [region] = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
@@ -193,7 +201,12 @@ export async function applyRaid(
   const ownerStock = settledStock(ownerFresh, at);
   const effect = raidEffect(
     site.kind,
-    { workers: staff.workers, tools: staff.tools, idleUntil: staff.idle_until?.getTime() ?? null },
+    {
+      workers: staff.workers,
+      tools: staff.tools,
+      idleUntil: staff.idle_until?.getTime() ?? null,
+      damage: staff.damage,
+    },
     ownerStock.amounts[SITE_DEFS[site.kind].resource],
     at,
   );
@@ -253,15 +266,25 @@ export async function previewRaid(
   const site = generateSites(region.id, region.terrain, region.hasIron, region.isCapital).find(
     (s) => s.key === siteKey,
   );
-  const [staff] = await db.query<{ workers: number; tools: boolean; idle_until: Date | null }>(
-    'select workers, tools, idle_until from site_staffing where region_id = $1 and site_key = $2',
-    [region.id, siteKey],
-  );
+  const [staff] = await db.query<{
+    workers: number;
+    tools: boolean;
+    idle_until: Date | null;
+    damage: number;
+  }>('select workers, tools, idle_until, damage from site_staffing where region_id = $1 and site_key = $2', [
+    region.id,
+    siteKey,
+  ]);
   const kind = site?.kind ?? 'forest';
   const effect = staff
     ? raidEffect(
         kind,
-        { workers: staff.workers, tools: staff.tools, idleUntil: staff.idle_until?.getTime() ?? null },
+        {
+          workers: staff.workers,
+          tools: staff.tools,
+          idleUntil: staff.idle_until?.getTime() ?? null,
+          damage: staff.damage,
+        },
         Number.POSITIVE_INFINITY,
         at,
       )

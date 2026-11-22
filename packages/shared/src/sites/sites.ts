@@ -6,6 +6,7 @@ import { SITES, SITE_DEFS, SITE_RAID, SITE_TERRAIN, type SiteKind } from '../con
 import type { ResourceCost, ResourceId } from '../config/resources.ts';
 import type { TerrainId } from '../config/terrain.ts';
 import { createRng } from '../random.ts';
+import { damageFactor } from '../raids/raids.ts';
 
 export interface Site {
   /** Stable inside a region, e.g. `forest-0`. */
@@ -23,6 +24,8 @@ export interface SiteStaffing {
   readonly tools: boolean;
   /** UTC ms until which a raid keeps the site idle, or null. */
   readonly idleUntil: number | null;
+  /** 0 sound, 1 damaged, 2 burned (M5 step 8): lowers output until repaired. */
+  readonly damage?: number | null;
 }
 
 /** The sites of a region, from its id and terrain. Capitals and the Great Citadel have none. */
@@ -56,13 +59,23 @@ export function generateSites(
 /** Output per hour of one site. A crew of 0, or a raided (idle) site, makes nothing. */
 export function siteRatePerHour(
   kind: SiteKind,
-  staff: { readonly workers: number; readonly tools: boolean; readonly idleUntil?: number | null },
+  staff: {
+    readonly workers: number;
+    readonly tools: boolean;
+    readonly idleUntil?: number | null;
+    readonly damage?: number | null;
+  },
   at?: number,
 ): number {
   if (staff.idleUntil != null && at !== undefined && staff.idleUntil > at) return 0;
   const def = SITE_DEFS[kind];
   const crew = Math.max(0, Math.min(def.maxWorkers, Math.floor(staff.workers)));
-  return def.fullRatePerHour * (crew / def.maxWorkers) * (staff.tools ? SITES.toolsBoost : 1);
+  return (
+    def.fullRatePerHour *
+    (crew / def.maxWorkers) *
+    (staff.tools ? SITES.toolsBoost : 1) *
+    damageFactor(staff.damage)
+  );
 }
 
 /** Price of the tools. The first site you ever staff costs half (rule 4: a small kingdom can start). */
@@ -121,7 +134,7 @@ export interface RaidOutcome {
 /** A raid that won: what is taken from the owner's stock and how long the site stands idle. Null when there is nothing to hit. */
 export function raidEffect(
   kind: SiteKind,
-  staff: { readonly workers: number; readonly tools: boolean; readonly idleUntil: number | null },
+  staff: Pick<SiteStaffing, 'workers' | 'tools' | 'idleUntil' | 'damage'>,
   ownerStock: number,
   at: number,
 ): RaidOutcome | null {

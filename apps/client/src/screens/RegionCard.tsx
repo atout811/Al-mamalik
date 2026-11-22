@@ -25,6 +25,7 @@ import type { KingdomState } from '../useKingdom.ts';
 import { buildBlocks } from './BuildMenu.tsx';
 import { defenceText } from './Guidance.tsx';
 import { previewStrip, useQuickAttack } from './quickAttack.ts';
+import { goalBlocks } from './goalPicker.ts';
 
 /** One line of the sheet's "more…" list. Other layers (resource sites…) add theirs through `extraMore`. */
 export type MoreEntry = { id: string; label: string; sub?: string; onTap: () => void };
@@ -219,9 +220,19 @@ export function RegionCard({
       details.push({ k: 'text', text });
     }
     // Two taps: this card, then the one big button. "غيّر الخطة" opens the full sheet.
+    if (rivalId && quick.source)
+      main.push(...goalBlocks(quick.goal, quick.setGoal, quick.info?.goal, { siege: true }));
+    const goalLabel =
+      quick.risky || quick.goal.goal === 'capture'
+        ? null
+        : quick.goal.goal === 'plunder'
+          ? 'انهب بكل جيشي'
+          : quick.goal.goal === 'burn'
+            ? 'احرق بكل جيشي'
+            : 'حاصر بكل جيشي';
     main.push(...previewStrip(quick, state.now), {
       k: 'button',
-      label: !rivalId && d.banditTroops === 0 && !quick.risky ? 'احتل بكل جيشي' : quick.label,
+      label: goalLabel ?? (!rivalId && d.banditTroops === 0 && !quick.risky ? 'احتل بكل جيشي' : quick.label),
       color: 'red',
       w: 300,
       disabled: !quick.canSend,

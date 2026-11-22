@@ -18,6 +18,7 @@ import {
 } from '../config/capitalSite.ts';
 import type { ResourceId } from '../config/resources.ts';
 import { createRng } from '../random.ts';
+import { damageFactor } from '../raids/raids.ts';
 import { BUILDING_SLOTS, GRID } from './capitalGrid.ts';
 
 export interface Deposit extends Rect {
@@ -297,6 +298,8 @@ export interface CapitalSiteBuilding {
   readonly level: number;
   readonly col?: number | null | undefined;
   readonly row?: number | null | undefined;
+  /** 0 sound, 1 damaged, 2 burned (M5 step 8). */
+  readonly damage?: number | null | undefined;
 }
 
 /** Resolves each placed capital building to its spot (stored, else the default layout). */
@@ -332,6 +335,8 @@ export function capitalProductionRates(seed: string, buildings: readonly Capital
     level: number;
     resource: ResourceId;
     ratePerHour: number;
+    /** What it would make undamaged. */
+    undamagedRate: number;
     factors: OutputFactors;
     spot: Spot;
   }[] = [];
@@ -340,7 +345,16 @@ export function capitalProductionRates(seed: string, buildings: readonly Capital
     const spot = spots.get(b.type);
     const factors = spot && outputFactors(b.type, spot, deposits, builtTypes);
     if (!spot || !factors) continue;
-    out.push({ type: b.type, level: b.level, ...placedProduction(b.type, b.level, factors), factors, spot });
+    const made = placedProduction(b.type, b.level, factors);
+    out.push({
+      type: b.type,
+      level: b.level,
+      ...made,
+      ratePerHour: made.ratePerHour * damageFactor(b.damage),
+      undamagedRate: made.ratePerHour,
+      factors,
+      spot,
+    });
   }
   return out;
 }

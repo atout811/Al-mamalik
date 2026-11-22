@@ -19,6 +19,7 @@ import {
   type SiegeDefenceRules,
   type SimPiece,
   type AttackPlanV2,
+  type AttackGoal,
   type SiegeLog,
   type TerrainId,
   type UnitCounts,
@@ -31,6 +32,7 @@ import {
 import type { Queryable } from '../db.ts';
 import { refreshEconomy, stationArmy } from './army.ts';
 import { applyRaid, clearStaffing } from './sites.ts';
+import { applyGoal, persistSiegeDamage, type GoalEffect } from './raids.ts';
 import { lockKingdom } from './build.ts';
 import { loadGarrison } from './garrison.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
@@ -56,6 +58,9 @@ export interface ArrivingArmy {
   readonly plan?: AttackPlanV2;
   /** Raid this site on a win instead of taking the region (M5 step 5). */
   readonly raidSite?: string;
+  /** Plunder or burn instead of taking the region (M5 step 8). */
+  readonly goal?: AttackGoal;
+  readonly burnTarget?: string;
 }
 
 /** Sends survivors of a lost battle back to where they came from. Without a route they disband. */
@@ -156,7 +161,7 @@ export async function loadDefence(
   const units = cleanUnits(row?.units ?? {});
   if (defender.capital_region_id === regionId) {
     const pieces = await tx.query<SimPiece>(
-      'select kind, col, row, hp from fortifications where kingdom_id = $1 order by row, col',
+      'select kind, col, row, hp from fortifications where kingdom_id = $1 and hp > 0 order by row, col',
       [defender.id],
     );
     const garrison = await loadGarrison(tx, defender.id);
@@ -190,6 +195,7 @@ export async function storeBattle(
     defenderId: string | null;
     result: 'attacker_won' | 'defender_won';
     captured: boolean;
+    goal?: AttackGoal;
     outcome?: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
     seed: string;
     log: SiegeLog;
@@ -207,8 +213,8 @@ export async function storeBattle(
       row.at,
     ));
   await tx.query(
-    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at, vs_leader, outcome)
-     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)`,
+    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at, vs_leader, outcome, goal)
+     values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12)`,
     [
       row.seasonId,
       row.regionId,
@@ -221,6 +227,7 @@ export async function storeBattle(
       iso(row.at),
       vsLeader,
       row.outcome ?? null,
+      row.goal ?? 'capture',
     ],
   );
 }
@@ -415,6 +422,8 @@ export async function resolveBattle(
         armyId: army.id,
         targetName: army.target_name,
         ...(army.raidSite ? { raidSite: army.raidSite } : {}),
+        ...(army.goal ? { goal: army.goal, sent: unitTotal(log.attackerBefore) } : {}),
+        ...(army.burnTarget ? { burnTarget: army.burnTarget } : {}),
         attackerIsLeader,
         defenderIsLeader,
       }),
@@ -482,6 +491,19 @@ export async function deferForRunningBattle(
  * The time of a running battle is up (scheduled `battle_end`): apply the stored result. Safe to run twice, it does
  * nothing unless the battle is still running.
  */
+const goalText = (effect: GoalEffect | null, name: string): string => {
+  if (effect?.goal === 'plunder') {
+    if (effect.total <= 0) return `كسر جيشك دفاع ${name} بس مفيش حاجة تتاخد`;
+    const list = Object.entries(effect.taken)
+      .map(([r, n]) => `${n} ${RESOURCES.find((x) => x.id === r)?.nameAr ?? r}`)
+      .join('، ');
+    return `نجح النهب في ${name}: خدت ${list}`;
+  }
+  if (effect?.goal === 'burn' && !effect.nothing)
+    return `${effect.level >= 2 ? 'اتحرق' : 'اتضرب'} الهدف في ${name} وجيشك رجع`;
+  return `كسر جيشك دفاع ${name} بس الهدف مكانش موجود`;
+};
+
 export async function finishBattle(
   tx: Queryable,
   payload: Record<string, unknown>,
@@ -498,6 +520,9 @@ export async function finishBattle(
       armyId: string;
       targetName: string;
       raidSite?: string;
+      goal?: AttackGoal;
+      burnTarget?: string;
+      sent?: number;
       attackerIsLeader: boolean;
       defenderIsLeader: boolean;
     };
@@ -512,6 +537,7 @@ export async function finishBattle(
   const result = row.result;
   const { armyId, targetName, attackerIsLeader, defenderIsLeader } = row.pending;
   const raidSite = row.pending.raidSite;
+  const goal = row.pending.goal;
   const attacker = await lockKingdom(tx, row.attacker_kingdom_id);
   const [region] = await tx.query<{ owner_kingdom_id: string | null }>(
     'select owner_kingdom_id from regions where id = $1 for update',
@@ -558,10 +584,29 @@ export async function finishBattle(
     ]);
   }
 
+  if (holder && isCapital && log.structures.length > 0) await persistSiegeDamage(tx, holder.id, log);
+
   let fate: 'captured' | 'vassalised' | 'liberated' | null = null;
   let raided: Awaited<ReturnType<typeof applyRaid>> = null;
-  const isRaid = !!raidSite && won && !!holder && !isCapital && !occupier;
-  if (isRaid && holder && raidSite) {
+  let effect: GoalEffect | null = null;
+  const isGoalRaid = (goal === 'plunder' || goal === 'burn') && won;
+  const isRaid = (!!raidSite && won && !!holder && !isCapital && !occupier) || isGoalRaid;
+  if (isGoalRaid) {
+    // Plunder or burn: the garrison fell, but the region stays with its owner and the army goes home.
+    if (holder && !occupier && holder.id !== attacker.id)
+      effect = await applyGoal(tx, {
+        goal,
+        burnTarget: row.pending.burnTarget,
+        attacker,
+        owner: holder,
+        regionId,
+        isCapital,
+        survivors: unitTotal(log.attackerAfter),
+        sent: row.pending.sent ?? unitTotal(log.attackerBefore),
+        at,
+      });
+    await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
+  } else if (isRaid && holder && raidSite) {
     // A raid: the normal fight against the garrison is won, but the region stays with its owner.
     raided = await applyRaid(tx, attacker, holder, regionId, raidSite, at);
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
@@ -587,9 +632,19 @@ export async function finishBattle(
   }
 
   await tx.query(
-    `update battles set status = 'done', result = $2, captured = $3, outcome = $4, vs_leader = $5, fought_at = $6, pending = null
+    `update battles set status = 'done', result = $2, captured = $3, outcome = $4, vs_leader = $5, fought_at = $6, pending = null,
+       goal = $7, effect = $8::jsonb
      where id = $1`,
-    [row.id, result, won && !occupier && !isRaid, fate, won ? defenderIsLeader : attackerIsLeader, iso(at)],
+    [
+      row.id,
+      result,
+      won && !occupier && !isRaid,
+      fate,
+      won ? defenderIsLeader : attackerIsLeader,
+      iso(at),
+      goal ?? (raidSite ? 'plunder' : 'capture'),
+      effect ? JSON.stringify(effect) : null,
+    ],
   );
 
   // A raid moved stock between the kingdoms: settle from their fresh rows, not the ones read before.
@@ -606,13 +661,15 @@ export async function finishBattle(
         : `احتلّ جيشك ${army.target_name}`;
   await enqueuePush(tx, attacker.player_id, {
     title: won ? 'نصر!' : 'هزيمة',
-    body: isRaid
-      ? raided
-        ? `نجحت الغارة على ${army.target_name}: خدت ${Math.round(raided.stolen)} ${RESOURCES.find((r) => r.id === raided?.resource)?.nameAr ?? ''} والموقع واقف شوية`
-        : `كسر جيشك دفاع ${army.target_name} بس الموقع كان واقف، فمفيش حاجة اتنهبت`
-      : won
-        ? `${fate ? what : `انتصر جيشك في ${army.target_name}`} (خسرت ${lost(log.attackerBefore, log.attackerAfter)}؛ الباقي ${unitsText(log.attackerAfter)})${fate === 'vassalised' ? '، وبقى تابع ليك' : ''}`
-        : `خسر جيشك المعركة في ${army.target_name}${unitTotal(log.attackerAfter) > 0 ? ' وانسحب الباقي' : ' وانمسح'}`,
+    body: isGoalRaid
+      ? goalText(effect, army.target_name)
+      : isRaid
+        ? raided
+          ? `نجحت الغارة على ${army.target_name}: خدت ${Math.round(raided.stolen)} ${RESOURCES.find((r) => r.id === raided?.resource)?.nameAr ?? ''} والموقع واقف شوية`
+          : `كسر جيشك دفاع ${army.target_name} بس الموقع كان واقف، فمفيش حاجة اتنهبت`
+        : won
+          ? `${fate ? what : `انتصر جيشك في ${army.target_name}`} (خسرت ${lost(log.attackerBefore, log.attackerAfter)}؛ الباقي ${unitsText(log.attackerAfter)})${fate === 'vassalised' ? '، وبقى تابع ليك' : ''}`
+          : `خسر جيشك المعركة في ${army.target_name}${unitTotal(log.attackerAfter) > 0 ? ' وانسحب الباقي' : ' وانمسح'}`,
     url: '/',
   });
   if (defender && fate !== 'liberated' && !isRaid) {

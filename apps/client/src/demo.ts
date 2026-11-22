@@ -36,6 +36,8 @@ import {
   deriveEconomy,
   defenceEstimate,
   FORTS,
+  repairQuote,
+  fortRepairQuote,
   fieldBattleDefence,
   estimateBattle,
   marchLegHours,
@@ -91,7 +93,14 @@ import {
   partialLog,
 } from '@mamalik/shared';
 import { defaultDefence, sampleBattle } from './replay/sample.ts';
-import { ApiRequestError, type KingdomView, type MapView, type Me, type SeasonSummary } from './api.ts';
+import {
+  ApiRequestError,
+  type KingdomView,
+  type MapView,
+  type Me,
+  type RepairTarget,
+  type SeasonSummary,
+} from './api.ts';
 import { PLAYTEST_CLIENT } from './playtest.ts';
 
 export const DEMO: boolean =
@@ -162,8 +171,10 @@ const setDemoSettings = (patch: {
 };
 const SEASON_ID = 'demo-season';
 const NAMES = ['مملكة النيل', 'سلطنة الصعيد', 'إمارة الدلتا', 'بلاد الواحات', 'ثغر الإسكندرية'];
+/** `?hurt` shows raid damage: a burned farm, a scorched quarry, damaged walls, a burned site, and two reports. */
+const hurtDemo = () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('hurt');
 const showSample = () =>
-  typeof location === 'undefined' || new URLSearchParams(location.search).has('visuals');
+  typeof location === 'undefined' || hurtDemo() || new URLSearchParams(location.search).has('visuals');
 
 function demoWorld() {
   const now = Date.now();
@@ -318,6 +329,44 @@ function demoWorld() {
     incoming: [],
     liveBattles: [],
     battles: [
+      ...(hurtDemo()
+        ? [
+            {
+              id: 'demo-plunder',
+              regionName:
+                map.regions.find((r) => r.ownerKingdomId === 'k1' && r.isCapital)?.name ?? 'قلعة الصعيد',
+              role: 'attacker' as const,
+              opponentName: NAMES[1] ?? '',
+              result: 'attacker_won' as const,
+              captured: false,
+              foughtAt: now - 30 * 60_000,
+              log: {
+                ...siegeReplay,
+                outcome: 'attacker_won' as const,
+                attackerAfter: { spearman: 22, archer: 8 },
+              },
+              goal: 'plunder' as const,
+              effect: { goal: 'plunder' as const, taken: { wood: 62, stone: 38, food: 41 }, total: 141 },
+            },
+            {
+              id: 'demo-burn',
+              regionName:
+                map.regions.find((r) => r.ownerKingdomId === 'k2' && r.isCapital)?.name ?? 'قلعة الدلتا',
+              role: 'attacker' as const,
+              opponentName: NAMES[2] ?? '',
+              result: 'attacker_won' as const,
+              captured: false,
+              foughtAt: now - 50 * 60_000,
+              log: {
+                ...siegeReplay,
+                outcome: 'attacker_won' as const,
+                attackerAfter: { spearman: 14, archer: 5 },
+              },
+              goal: 'burn' as const,
+              effect: { goal: 'burn' as const, kind: 'building' as const, target: 'woodcutter', level: 2 },
+            },
+          ]
+        : []),
       ...(outpost
         ? [
             {
@@ -359,12 +408,18 @@ function demoWorld() {
     buildings: [
       { regionId: capital, type: 'castle', level: 1 },
       { regionId: capital, type: 'houses', level: 2 },
-      { regionId: capital, type: 'farm', level: 1 },
+      { regionId: capital, type: 'farm', level: 1, ...(hurtDemo() ? { damage: 2, outsideWalls: true } : {}) },
+      ...(hurtDemo() ? [{ regionId: capital, type: 'quarry', level: 1, damage: 1, outsideWalls: true }] : []),
       { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
       ...(outpost ? [{ regionId: outpost.id, type: 'fort', level: 1 }] : []),
     ],
     fort: {
-      pieces: defaultDefence().pieces.map((p) => ({ kind: p.kind, col: p.col, row: p.row, hp: 100 })),
+      pieces: defaultDefence().pieces.map((p, i) => ({
+        kind: p.kind,
+        col: p.col,
+        row: p.row,
+        hp: hurtDemo() && i % 4 === 0 ? Math.round(FORTS[p.kind].hp * 0.4) : FORTS[p.kind].hp,
+      })),
       order: null,
     },
     queue: [
@@ -842,7 +897,13 @@ function seedCrews() {
       }
     }
   };
-  if (!showSample()) put(kingdom.id, 2, true);
+  if (!showSample() || hurtDemo()) put(kingdom.id, 2, true);
+  if (hurtDemo()) {
+    const mineCrew = crewList().find(
+      (c) => map.regions.find((r) => r.id === c.regionId)?.ownerKingdomId === kingdom.id,
+    );
+    if (mineCrew) demoCrews.set(crewKey(mineCrew.regionId, mineCrew.siteKey), { ...mineCrew, damage: 2 });
+  }
   put('k1', 2, false);
   const rival = map.regions.find((r) => r.ownerKingdomId === 'k2' && !r.isCapital);
   const first = rival ? generateSites(rival.id, rival.terrain, rival.hasIron, false)[0] : undefined;
@@ -915,6 +976,8 @@ export const demoApi = {
               tools: crew?.tools ?? false,
               idleUntil,
               ratePerHour: crew ? siteRate(site.kind, crew, now) : 0,
+              damage: crew?.damage ?? 0,
+              repairUntil: null,
             };
           }),
           defence: defenceEstimate({
@@ -1171,6 +1234,7 @@ export const demoApi = {
     plan?: AttackPlanV2,
     _drops?: unknown,
     raidSite?: string,
+    goalChoice?: { goal: string; burnTarget?: string },
   ) => {
     const { kingdom, map } = w();
     seedCrews();
@@ -1205,6 +1269,38 @@ export const demoApi = {
                 blocked: effect ? null : ('empty' as const),
               };
             })(),
+          }
+        : {}),
+      ...(goalChoice && (goalChoice.goal === 'plunder' || goalChoice.goal === 'burn')
+        ? {
+            goal:
+              goalChoice.goal === 'plunder'
+                ? {
+                    goal: 'plunder' as const,
+                    plunder: { taken: { wood: 62, stone: 38, food: 41 }, total: 141 },
+                    blocked: null,
+                  }
+                : (() => {
+                    const targets = target?.isCapital
+                      ? ['farm', 'woodcutter']
+                      : generateSites(
+                          target?.id ?? '',
+                          target?.terrain ?? 'plains',
+                          target?.hasIron ?? false,
+                          false,
+                        )
+                          .map((s) => s.key)
+                          .filter((k) => (demoCrews.get(crewKey(target?.id ?? '', k))?.workers ?? 0) > 0);
+                    return {
+                      goal: 'burn' as const,
+                      burn: {
+                        target: goalChoice.burnTarget ?? targets[0] ?? '',
+                        kind: target?.isCapital ? ('building' as const) : ('site' as const),
+                        targets,
+                      },
+                      blocked: targets.length === 0 ? 'burn_no_target' : null,
+                    };
+                  })(),
           }
         : {}),
       arrivesAt: Date.now() + DEMO_MARCH_MS,
@@ -1312,6 +1408,45 @@ export const demoApi = {
       arrivesAt: showSample() ? marchArrival(now, route.hours, units) : now + DEMO_MARCH_MS,
       path: route.path,
     });
+    refreshDemoEconomy(kingdom, now);
+    return reply();
+  },
+  repair: (_id: string, target: RepairTarget) => {
+    const { kingdom } = w();
+    const now = Date.now();
+    const bottom = !!kingdom.bonuses?.catchUp;
+    let quote: ReturnType<typeof repairQuote> | null = null;
+    if (target.kind === 'building') {
+      const b = kingdom.buildings.find(
+        (x) => x.type === target.type && x.regionId === kingdom.capitalRegionId,
+      );
+      if (!b || !(b.damage ?? 0)) return Promise.reject(new ApiRequestError(409, 'nothing_to_repair'));
+      quote = repairQuote(b.damage, bottom);
+    } else if (target.kind === 'site') {
+      const c = demoCrews.get(crewKey(target.regionId, target.siteKey));
+      if (!c?.damage) return Promise.reject(new ApiRequestError(409, 'nothing_to_repair'));
+      quote = repairQuote(c.damage, bottom);
+    } else {
+      const p = kingdom.fort.pieces.find((x) => x.col === target.col && x.row === target.row);
+      if (!p || p.hp >= FORTS[p.kind].hp)
+        return Promise.reject(new ApiRequestError(409, 'nothing_to_repair'));
+      quote = fortRepairQuote(p.hp, FORTS[p.kind].hp, bottom);
+    }
+    const have = Object.fromEntries(RESOURCE_IDS.map((r) => [r, currentAmount(kingdom.resources[r], now)]));
+    if (Object.entries(quote.cost).some(([r, n]) => (have[r] ?? 0) < (n ?? 0)))
+      return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
+    setStock(kingdom, quote.cost, now, -1);
+    if (target.kind === 'building')
+      kingdom.buildings = kingdom.buildings.map((b) =>
+        b.type === target.type && b.regionId === kingdom.capitalRegionId ? { ...b, damage: 0 } : b,
+      );
+    else if (target.kind === 'site') {
+      const c = demoCrews.get(crewKey(target.regionId, target.siteKey));
+      if (c) demoCrews.set(crewKey(target.regionId, target.siteKey), { ...c, damage: 0 });
+    } else
+      kingdom.fort.pieces = kingdom.fort.pieces.map((p) =>
+        p.col === target.col && p.row === target.row ? { ...p, hp: FORTS[p.kind].hp } : p,
+      );
     refreshDemoEconomy(kingdom, now);
     return reply();
   },

@@ -1,6 +1,7 @@
 import {
   autoAttackDraft,
   buildAttackPlan,
+  FORTS,
   MS_PER_HOUR,
   unitTotal,
   type PoliticsView,
@@ -35,6 +36,8 @@ export interface Persona {
   /** World sites: how many to keep staffed (with tools when it can pay), and whether to raid rivals' sites. */
   sites: number;
   raids: boolean;
+  /** Repairs what raids and sieges damaged (stone and wood, then time). */
+  repairs: boolean;
 }
 
 export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
@@ -60,6 +63,7 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     festivals: false,
     sites: 3,
     raids: false,
+    repairs: true,
   },
   raider: {
     id: 'raider',
@@ -83,6 +87,7 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     festivals: false,
     sites: 1,
     raids: true,
+    repairs: true,
   },
   turtle: {
     id: 'turtle',
@@ -106,6 +111,7 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     festivals: true,
     sites: 3,
     raids: false,
+    repairs: true,
   },
   'twice-a-day': {
     id: 'twice-a-day',
@@ -128,6 +134,7 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     festivals: true,
     sites: 2,
     raids: false,
+    repairs: true,
   },
 };
 
@@ -198,6 +205,7 @@ export class ScriptedBot {
     await this.sites(now, base, k, map);
     await this.train(now, base, k);
     if (this.persona.fortifies) await this.fortify(now, base);
+    await this.repair(now, base, k, map);
     if (this.persona.raids) await this.raid(now, base, k, map);
     if (this.persona.attacks !== 'none') await this.attack(now, base, k, map);
     return this.next(now);
@@ -310,16 +318,26 @@ export class ScriptedBot {
       if (owned.has(e.a)) near.add(e.b);
       if (owned.has(e.b)) near.add(e.a);
     }
+    // Rotate the goal between visits: steal a site's output, burn a site, or plunder the stores.
+    const turn = Math.floor(now / (3 * MS_PER_HOUR)) % 3;
     for (const r of map.regions) {
       if (!r.ownerKingdomId || owned.has(r.id) || r.isCapital || !near.has(r.id) || r.protectedUntil)
         continue;
-      for (const site of r.sites) {
-        if (site.workers <= 0 || site.idleUntil) continue;
+      for (const site of turn === 2 ? [r.sites[0]].filter((x) => !!x) : r.sites) {
+        if (!site) continue;
+        if (turn !== 2 && (site.workers <= 0 || site.idleUntil || (turn === 1 && (site.damage ?? 0) >= 2)))
+          continue;
+        const goal =
+          turn === 0
+            ? { raidSite: site.key }
+            : turn === 1
+              ? { goal: 'burn', burnTarget: site.key }
+              : { goal: 'plunder' };
         const order = {
           fromRegionId: army.regionId,
           targetRegionId: r.id,
           units: army.units,
-          raidSite: site.key,
+          ...goal,
         };
         const preview = await this.api<{ estimate: { outlook: string }; breakPactId?: string }>(
           `${base}/marches/preview`,
@@ -328,11 +346,40 @@ export class ScriptedBot {
         ).catch(() => undefined);
         if (!preview || preview.breakPactId) continue;
         if (preview.estimate.outlook !== 'favorable' && preview.estimate.outlook !== 'uncertain') continue;
-        const sent = await this.attempt(now, `raided the ${site.kind} site in ${r.name}`, () =>
+        const verb = turn === 0 ? 'raided' : turn === 1 ? 'burned' : 'plundered';
+        const sent = await this.attempt(now, `${verb} the ${site.kind} site in ${r.name}`, () =>
           this.api(`${base}/marches`, 'POST', order),
         );
         if (sent) return;
       }
+    }
+  }
+
+  /** Pays for repairs, one per visit: burned buildings and sites first, then walls. Rule 4: cheaper if it is behind. */
+  private async repair(now: number, base: string, k: KingdomView, map: MapView) {
+    if (!this.persona.repairs) return;
+    const building = k.buildings.find((b) => (b.damage ?? 0) > 0 && !b.repairUntil);
+    if (building) {
+      await this.attempt(now, `repaired the ${building.type}`, () =>
+        this.api(`${base}/repairs`, 'POST', { kind: 'building', type: building.type }),
+      );
+      return;
+    }
+    for (const r of map.regions) {
+      if (r.ownerKingdomId !== k.id) continue;
+      const site = r.sites.find((x) => (x.damage ?? 0) > 0 && !x.repairUntil);
+      if (!site) continue;
+      await this.attempt(now, `repaired the ${site.kind} site in ${r.name}`, () =>
+        this.api(`${base}/repairs`, 'POST', { kind: 'site', regionId: r.id, siteKey: site.key }),
+      );
+      return;
+    }
+    if (this.persona.fortifies) {
+      const wall = k.fort.pieces.find((p) => p.hp < FORTS[p.kind].hp && !p.repairUntil);
+      if (wall)
+        await this.attempt(now, `repaired a ${wall.kind}`, () =>
+          this.api(`${base}/repairs`, 'POST', { kind: 'fort', col: wall.col, row: wall.row }),
+        );
     }
   }
 

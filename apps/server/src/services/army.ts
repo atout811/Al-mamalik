@@ -9,6 +9,7 @@ import {
   firstEnemyFort,
   routeToFirstFight,
   isUnitId,
+  type AttackGoal,
   marchArrival,
   marchTimeline,
   capitalWarningAt,
@@ -50,6 +51,7 @@ import { endSiege, relieveSiege, startSiege } from './siege.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
 import { checkRaidTarget, loadStaffing } from './sites.ts';
+import { checkGoal } from './raids.ts';
 import { militaryPopulation, peopleEconomy, schedulePopularityWatch, settlePeople } from './popularity.ts';
 import { fortRegions } from './regionField.ts';
 import { kingdomBonuses } from './lateGame.ts';
@@ -85,7 +87,8 @@ export async function refreshEconomy(
     level: number;
     col: number | null;
     row: number | null;
-  }>('select region_id, type, level, col, row from buildings where kingdom_id = $1', [kingdom.id]);
+    damage: number;
+  }>('select region_id, type, level, col, row, damage from buildings where kingdom_id = $1', [kingdom.id]);
   const armies = await tx.query<{
     units: Record<string, number>;
     region_id: string | null;
@@ -112,7 +115,14 @@ export async function refreshEconomy(
   };
   const economy = deriveEconomy(
     regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
-    buildings.map((b) => ({ regionId: b.region_id, type: b.type, level: b.level, col: b.col, row: b.row })),
+    buildings.map((b) => ({
+      regionId: b.region_id,
+      type: b.type,
+      level: b.level,
+      col: b.col,
+      row: b.row,
+      damage: b.damage,
+    })),
     upkeep,
     kingdom.capital_region_id ? { capitalRegionId: kingdom.capital_region_id, seed: kingdom.id } : undefined,
     { staffing, at },
@@ -582,10 +592,14 @@ export interface MarchInput {
   readonly fromRegionId: string;
   readonly targetRegionId: string;
   readonly units: Record<string, number>;
-  readonly mode?: 'assault' | 'siege';
+  readonly mode?: 'assault' | 'siege' | undefined;
   readonly breakPactId?: string | undefined;
   /** Raid this site of the target region (M5 step 5) instead of taking the region. */
   readonly raidSite?: string | undefined;
+  /** What a won fight does (M5 step 8): capture (default), plunder, burn (needs burnTarget) or siege. */
+  readonly goal?: AttackGoal | undefined;
+  /** Burn: a capital building type outside the walls, or a site key of the region. */
+  readonly burnTarget?: string | undefined;
   readonly plan?: unknown;
   /** Garrisons to leave in own regions the road passes. What is left of `units` marches on. */
   readonly drops?: readonly { regionId: string; units: Record<string, number> }[] | undefined;
@@ -683,7 +697,15 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
       kingdom.season_id,
     ]);
     if (!target) throw new ApiError(404, 'not_found');
-    const mode = route.blockedAt ? 'assault' : (input.mode ?? 'assault');
+    const goal = input.goal ?? 'capture';
+    if (
+      (input.burnTarget && goal !== 'burn') ||
+      (input.goal && input.mode && (input.mode === 'siege') !== (goal === 'siege')) ||
+      (input.goal === 'siege' && input.raidSite)
+    )
+      throw new ApiError(400, 'bad_request');
+    if (input.goal === 'siege' && route.blockedAt) throw new ApiError(409, 'siege_not_foreign');
+    const mode = route.blockedAt ? 'assault' : goal === 'siege' ? 'siege' : (input.mode ?? 'assault');
     const foreign = target.owner_kingdom_id !== null && target.owner_kingdom_id !== kingdom.id;
     if (mode === 'siege' && !foreign) throw new ApiError(409, 'siege_not_foreign');
     const myOverlord = (kingdom['overlord_kingdom_id'] as string | null) ?? null;
@@ -707,6 +729,16 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
         throw new ApiError(409, 'raid_not_foreign');
       await checkRaidTarget(tx, target, input.raidSite, input.now);
     }
+    await checkGoal(tx, {
+      goal,
+      burnTarget: input.burnTarget,
+      target,
+      targetIsCapital,
+      foreign,
+      blocked:
+        !!route.blockedAt || !!input.raidSite || (targetIsCapital && !!targetOwner.overlord_kingdom_id),
+      now: input.now,
+    });
     if (targetIsCapital) {
       if (
         targetOwner.overlord_kingdom_id === kingdom.id ||
@@ -796,6 +828,9 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
           occupierAtDispatch: targetIsCapital ? targetOwner.overlord_kingdom_id : null,
           ownerAtDispatch: target.owner_kingdom_id,
           ...(input.raidSite ? { raidSite: input.raidSite, raidRegionId: target.id } : {}),
+          ...(goal === 'plunder' || goal === 'burn'
+            ? { goal, goalRegionId: target.id, ...(goal === 'burn' ? { burnTarget: input.burnTarget } : {}) }
+            : {}),
           ...(input.plan ? { plan: sanitizeAttackPlan(input.plan) } : {}),
         }),
         iso(arrivesAt),
@@ -1105,11 +1140,22 @@ export async function armyArrive(
       typeof payload['raidSite'] === 'string' && payload['raidRegionId'] === army.target_region_id
         ? (payload['raidSite'] as string)
         : undefined;
+    const goalHere =
+      (payload['goal'] === 'plunder' || payload['goal'] === 'burn') &&
+      payload['goalRegionId'] === army.target_region_id
+        ? (payload['goal'] as AttackGoal)
+        : undefined;
+    const burnTarget = typeof payload['burnTarget'] === 'string' ? payload['burnTarget'] : undefined;
     if (await deferForRunningBattle(tx, kingdom, armyId, army.target_region_id, payload)) return;
     await resolveBattle(
       tx,
       kingdom,
-      { ...arrival, plan: sanitizeAttackPlan(payload['plan']), ...(raidSite ? { raidSite } : {}) },
+      {
+        ...arrival,
+        plan: sanitizeAttackPlan(payload['plan']),
+        ...(raidSite ? { raidSite } : {}),
+        ...(goalHere ? { goal: goalHere, ...(burnTarget ? { burnTarget } : {}) } : {}),
+      },
       firesAt,
     );
     return;

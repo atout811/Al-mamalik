@@ -10,6 +10,7 @@ import {
   rangeText,
   RESOURCES,
   SITE_DEFS,
+  type AttackGoal,
   type BattleEstimate,
   type UnitId,
   unitTotal,
@@ -41,6 +42,7 @@ import { pickerBlocks } from '../ui/panel/picker.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { draftFromPlanner, initialPlanner, plannerBlocks, type PlannerState } from './AttackPlanner.tsx';
+import { DEFAULT_GOAL, effectiveBurn, goalBlocks, type GoalChoice } from './goalPicker.ts';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : 'جنود');
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
@@ -153,11 +155,17 @@ export function MarchSheet({
   const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== map.myKingdomId;
   const enemyCapital = !!enemy && !!targetRegion?.isCapital;
   const kingdomId = kingdom?.id;
+  const [goal, setGoal] = useState<GoalChoice>(DEFAULT_GOAL);
+  /** The goal counts only against an enemy region we can reach directly. */
+  const goalOn: AttackGoal = enemy && !route?.blockedAt ? goal.goal : 'capture';
   const [raidPick, setRaidPick] = useState<string | null>(raid);
   const targetSites = targetRegion?.sites ?? [];
   const raidable = !!enemy && !enemyCapital && !route?.blockedAt && targetSites.length > 0;
   /** The site being raided, only while the target still has it and is somebody else's ordinary region. */
-  const raidSite = raidable && raidPick && targetSites.some((x) => x.key === raidPick) ? raidPick : null;
+  const raidSite =
+    raidable && goalOn === 'capture' && raidPick && targetSites.some((x) => x.key === raidPick)
+      ? raidPick
+      : null;
   const [planner, setPlanner] = useState<PlannerState>(initialPlanner);
   const [scout, setScout] = useState<ScoutSnapshot | null | undefined>(undefined);
   const [preview, setPreview] = useState<SiegeLog | null>(null);
@@ -238,7 +246,10 @@ export function MarchSheet({
     let active = true;
     const timer = setTimeout(() => {
       void api
-        .marchPreview(kingdomId, source, target, chosen, plan, drops, raidSite ?? undefined)
+        .marchPreview(kingdomId, source, target, chosen, plan, drops, raidSite ?? undefined, {
+          goal: goalOn,
+          ...(goal.burnTarget ? { burnTarget: goal.burnTarget } : {}),
+        })
         .then((r) => {
           if (active) setInfo(r);
         })
@@ -250,7 +261,25 @@ export function MarchSheet({
       active = false;
       clearTimeout(timer);
     };
-  }, [kingdomId, source, target, chosen, plan, hasRoute, drops, scoutRevision, raidSite]);
+  }, [
+    kingdomId,
+    source,
+    target,
+    chosen,
+    plan,
+    hasRoute,
+    drops,
+    scoutRevision,
+    raidSite,
+    goalOn,
+    goal.burnTarget,
+  ]);
+  const burnTarget = effectiveBurn({ ...goal, goal: goalOn }, info?.goal);
+  const goalBlocked =
+    goalOn !== 'capture' &&
+    ((goalOn !== 'siege' && info?.goal?.goal !== goalOn) ||
+      !!info?.goal?.blocked ||
+      (goalOn === 'burn' && !burnTarget));
   const bandits = !targetRegion?.ownerKingdomId && (targetRegion?.banditTroops ?? 0) > 0;
   const title = `${nameOf(source)} ← ${target ? nameOf(target) : 'اختار الوجهة'}`;
 
@@ -344,7 +373,9 @@ export function MarchSheet({
         })),
       );
     }
-    if (route && raidable)
+    if (route && enemy && !route.blockedAt)
+      blocks.push(...goalBlocks({ ...goal, goal: goalOn }, setGoal, info?.goal, { siege: true }));
+    if (route && raidable && goalOn === 'capture')
       blocks.push(
         { k: 'heading', text: 'الهدف' },
         {
@@ -491,7 +522,7 @@ export function MarchSheet({
             ? 'ابعت الغارة'
             : 'يلا',
       ...(breakPactId || goesNegative ? { color: 'red' as const } : {}),
-      disabled: busy || !route || !estimate || unitTotal(chosen) === 0,
+      disabled: busy || !route || !estimate || unitTotal(chosen) === 0 || goalBlocked,
       onTap: () =>
         void run(
           () =>
@@ -504,6 +535,7 @@ export function MarchSheet({
               breakPactId,
               drops,
               raidSite ?? undefined,
+              { goal: goalOn, ...(burnTarget ? { burnTarget } : {}) },
             ),
           false,
         ).then((sent) => {
@@ -534,6 +566,10 @@ export function MarchSheet({
             auto: () => ({
               ...attackBoardFromDraft(autoAttackDraft(scout ?? null, chosen)),
             }),
+            goals: ['capture', 'plunder', 'burn', 'siege'],
+            goal: goalOn,
+            onGoal: (g) =>
+              setGoal((current) => (current.goal === g ? current : { goal: g, burnTarget: null })),
             onSave: (board) => {
               setPlanner(board);
               setBoardOpen(false);

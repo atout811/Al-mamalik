@@ -214,6 +214,12 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   raid_site_idle: 'الموقع ده واقف أصلاً بعد غارة.',
   raid_site_empty: 'مفيش حد شغال في الموقع ده، فمفيش حاجة تتنهب.',
   site_crew_too_big: 'الطاقم أكبر من اللي الموقع يستوعبه.',
+  goal_not_foreign: 'النهب والحرق على إقليم عدو توصله مباشرة.',
+  plunder_protected: 'مخازن العاصمة محمية فترة بعد آخر نهب.',
+  burn_no_target: 'مفيش حاجة تتحرق هنا: موقع فيه عمال، أو مبنى برّه السور.',
+  burn_already_burned: 'الهدف ده محروق أصلاً.',
+  nothing_to_repair: 'مفيش حاجة محتاجة تصليح.',
+  repair_in_progress: 'التصليح شغال أصلاً.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'الاتصال باللعبة اتقطع. جرّب تاني.',
 };

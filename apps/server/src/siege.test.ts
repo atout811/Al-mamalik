@@ -75,7 +75,7 @@ async function setUnits(kingdom: string, region: string, units: Record<string, n
 async function marchA(
   to: string,
   units: Record<string, number>,
-  mode: 'assault' | 'siege' = 'assault',
+  mode: 'assault' | 'siege' | 'siegeGoal' = 'assault',
 ): Promise<void> {
   const a = await get(aId, A_USER);
   await setUnits(aId, a.capitalRegionId, units);
@@ -83,7 +83,7 @@ async function marchA(
     fromRegionId: a.capitalRegionId,
     targetRegionId: to,
     units,
-    mode,
+    ...(mode === 'siegeGoal' ? { goal: 'siege' } : { mode }),
   });
   expect(res.statusCode).toBe(201);
   const m = (await get(aId, A_USER)).armies.find((x) => x.status === 'marching');
@@ -432,7 +432,7 @@ describe('siege by starvation', () => {
   it('siege → famine → surrender makes the capital owner a vassal', async () => {
     const b = await get(bId, B_USER);
     await setUnits(bId, b.capitalRegionId, { spearman: 8 });
-    await marchA(b.capitalRegionId, { spearman: 60 }, 'siege');
+    await marchA(b.capitalRegionId, { spearman: 60 }, 'siegeGoal');
     const sieged = await get(bId, B_USER);
     expect(sieged.sieges).toMatchObject([{ role: 'defender', famineStartedAt: null }]);
     expect(sieged.vassalage).toBeNull();
@@ -448,7 +448,7 @@ describe('siege by starvation', () => {
     expect(fallen.vassalage?.overlordName).toBe('مملكة ألفا');
     expect(fallen.sieges).toHaveLength(0);
     expect(fallen.battles[0]?.log.ending).toBe('surrender');
-    expect(fallen.battles[0]).toMatchObject({ result: 'attacker_won', captured: true });
+    expect(fallen.battles[0]).toMatchObject({ result: 'attacker_won', captured: true, goal: 'siege' });
     const pending = await db.query(
       `select 1 from scheduled_events where type like 'siege_%' and status = 'pending'`,
     );

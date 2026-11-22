@@ -185,7 +185,7 @@ export function textOnMap(
       color: hex(colour),
       stroke: hex(colour === pigment.cream ? pigment.ink : pigment.cream),
       strokeThickness: 3,
-      resolution: 2,
+      resolution: globalThis.devicePixelRatio || 1,
       align: 'center',
     })
     .setOrigin(0.5);

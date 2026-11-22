@@ -121,3 +121,42 @@ export function writeSeenReports(kingdomId: string, ids: ReadonlySet<string>): v
     // Without storage the banner simply shows again after a reload.
   }
 }
+
+// ---- where pins go (M5 step 8): beside the name plate, never on top of it ----
+
+export type PinRect = { left: number; right: number; top: number; bottom: number };
+export type PinSlots = { badges: { x: number; y: number }[]; banner: { x: number; y: number } | null };
+
+/** Two rectangles touch or overlap. */
+export const rectsTouch = (a: PinRect, b: PinRect): boolean =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/**
+ * Slots for one region's pins. With a name plate on screen the first badge sits at the plate's left end, the second at
+ * its right end, and the report banner stacks above the plate; without one they fall back to the old spots round the
+ * region centre. `k` is the world size of one screen pixel of badge (SCREEN_RADIUS / zoom), `radius` the badge radius.
+ */
+export function pinSlots(o: {
+  centre: readonly [number, number];
+  plate: PinRect | null;
+  badges: number;
+  banner: boolean;
+  k: number;
+  radius: number;
+}): PinSlots {
+  const { centre, plate, k, radius } = o;
+  const badges = Array.from({ length: Math.min(2, o.badges) }, (_, i) =>
+    plate
+      ? {
+          x: i === 0 ? plate.left - (radius + 4) * k : plate.right + (radius + 4) * k,
+          y: (plate.top + plate.bottom) / 2,
+        }
+      : { x: centre[0] - 38 * k - i * 30 * k, y: centre[1] - 30 * k },
+  );
+  const banner = o.banner
+    ? plate
+      ? { x: (plate.left + plate.right) / 2, y: plate.top - 18 * k }
+      : { x: centre[0], y: centre[1] - 84 }
+    : null;
+  return { badges, banner };
+}

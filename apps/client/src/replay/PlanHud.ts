@@ -7,6 +7,8 @@ export const PLAN_FOOTER = 154;
 export const PLAN_HEADER = 62;
 /** Extra strip under the header for the four sides (attack boards). */
 export const PLAN_SIDES = 52;
+/** Extra strip under the sides for the attack goal (M5 step 8). */
+export const PLAN_GOALS = 52;
 
 export interface PlanHudButton {
   label: string;
@@ -20,6 +22,8 @@ export interface PlanHudModel {
   hint: string;
   /** Attack boards: where the army comes from. */
   sides?: { label: string; on: boolean; onTap: () => void }[];
+  /** Attack boards: what a won fight does (capture, plunder, burn, siege). */
+  goals?: { label: string; on: boolean; onTap: () => void }[];
   /** Left of the second row: cycles a setting (withdraw rule, defence rule). */
   setting: PlanHudButton;
   auto: PlanHudButton;
@@ -48,7 +52,14 @@ export class PlanHud extends Phaser.Scene {
   }
 
   blocksPointer(x: number, y: number) {
-    return y < PLAN_HEADER || y > this.h - PLAN_FOOTER || x < 0 || x > this.w;
+    return (
+      y <
+        PLAN_HEADER +
+          (this.model?.goals?.length ? PLAN_SIDES + PLAN_GOALS : this.model?.sides ? PLAN_SIDES : 0) ||
+      y > this.h - PLAN_FOOTER ||
+      x < 0 ||
+      x > this.w
+    );
   }
 
   set(model: PlanHudModel) {
@@ -86,6 +97,22 @@ export class PlanHud extends Phaser.Scene {
       m.sides.forEach((s, i) => {
         const x = inset + 8 + sw / 2 + i * (sw + gap);
         this.button(x, PLAN_HEADER + 26, sw, { label: s.label, onTap: s.onTap }, s.on ? 'red' : 'grey');
+      });
+    }
+
+    if (m.goals && m.goals.length > 0) {
+      const gap = 6;
+      const n = m.goals.length;
+      const gw = (w - 16 - gap * (n - 1)) / n;
+      m.goals.forEach((g, i) => {
+        const x = inset + 8 + gw / 2 + i * (gw + gap);
+        this.button(
+          x,
+          PLAN_HEADER + PLAN_SIDES + 26,
+          gw,
+          { label: g.label, onTap: g.onTap },
+          g.on ? 'blue' : 'grey',
+        );
       });
     }
 

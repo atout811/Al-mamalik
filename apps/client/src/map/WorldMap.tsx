@@ -5,7 +5,7 @@ import { formatDuration } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import type { MapMoment } from '../ui/moments.ts';
-import { clamp01, pigment as p, textOnMap, hex } from '../ui/sceneArt.ts';
+import { clamp01, pigment as p } from '../ui/sceneArt.ts';
 import {
   FACTION_HEX,
   T_FOAM,
@@ -56,7 +56,16 @@ import { SitesLayer } from './sitesLayer.ts';
 import { producedResource, type LiveLayer, type RoutePreview } from './mapLive.ts';
 import { isRareRegion, type ResourceId } from '@mamalik/shared';
 import { RegionPins } from './RegionPins.ts';
-import { labelShown, nearMine, type LabelKind, type PinKind, type ReportPin } from './regionStatus.ts';
+import { mapLabel, labelRect, labelScale } from './mapLabel.ts';
+import {
+  labelShown,
+  nearMine,
+  rectsTouch,
+  type LabelKind,
+  type PinKind,
+  type PinRect,
+  type ReportPin,
+} from './regionStatus.ts';
 
 const GREEN = 0x4f8a3c;
 const WATER_BG = 0x4a9aa0;
@@ -141,6 +150,7 @@ class MapScene extends AtlasScene {
   private geo: MapGeometry;
   private select!: Phaser.GameObjects.Graphics;
   private labels: Label[] = [];
+  private plateBounds: PinRect[] = [];
   private decor: Phaser.GameObjects.GameObject[] = [];
   private kingdomLayer: Phaser.GameObjects.Graphics | null = null;
   private kingdomLabels: { text: Phaser.GameObjects.Text }[] = [];
@@ -156,7 +166,6 @@ class MapScene extends AtlasScene {
   private factions = new Map<string, Faction>();
   private liveObjects: Phaser.GameObjects.GameObject[] = [];
   private liveText: { text: Phaser.GameObjects.Text; size: number }[] = [];
-  private warnings: Phaser.GameObjects.Text[] = [];
   private dragLayer!: Phaser.GameObjects.Graphics;
   private dragLabel!: Phaser.GameObjects.Text;
   private dragFrom: string | null = null;
@@ -211,7 +220,7 @@ class MapScene extends AtlasScene {
     this.litRoads = this.add.graphics().setDepth(5);
     this.select = this.add.graphics().setDepth(TOP);
     this.dragLayer = this.add.graphics().setDepth(TOP + 100);
-    this.dragLabel = textOnMap(this, 0, 0, '', 16)
+    this.dragLabel = mapLabel(this, 0, 0, '')
       .setDepth(TOP + 200)
       .setVisible(false);
     this.draw();
@@ -271,13 +280,17 @@ class MapScene extends AtlasScene {
       () => this.reduced,
     );
     this.regionPins.set(this.statusPins, this.reportPins);
-    this.regionPins.setZoom(this.zoom);
+    // Plates and pins find their places together.
+    if (this.labels.length > 0) this.updateLabels();
   }
 
   /** Crates over regions with finished work to collect (design review B3). */
   setPins(pins: { regionId: string; count: number }[]) {
     this.pins = pins;
-    if (this.ready) this.drawPins();
+    if (this.ready) {
+      this.drawPins();
+      this.updateLabels();
+    }
   }
 
   private drawPins() {
@@ -295,13 +308,13 @@ class MapScene extends AtlasScene {
       g.fillStyle(p.gold, 1).fillCircle(0, 0, 17);
       g.lineStyle(3, p.umber, 1).strokeCircle(0, 0, 17);
       g.fillStyle(p.sun, 1).fillCircle(-5, -6, 4);
-      const mark = textOnMap(this, 0, 1, pin.count > 1 ? String(pin.count) : '✓', 20, p.ink).setOrigin(0.5);
+      const mark = mapLabel(this, 0, 1, pin.count > 1 ? String(pin.count) : '✓').setPadding(1, 0);
       const pinObject = this.add.container(x, y - 34, [g, mark]).setDepth(TOP + 12);
       this.pinObjects.push(pinObject);
       if (!this.reduced)
         this.tweens.add({
           targets: pinObject,
-          y: y - 42,
+          alpha: { from: 1, to: 0.8 },
           duration: 640,
           yoyo: true,
           repeat: -1,
@@ -317,7 +330,8 @@ class MapScene extends AtlasScene {
     const [x, y] = centre;
     this.sparks(x, y - 10, TOP + 14, p.sun);
     lines.forEach((line, i) => {
-      const t = textOnMap(this, x, y - 30 - i * 24, line, 30, p.sun)
+      const t = mapLabel(this, x, y - (30 + i * 30) / this.zoom, line)
+        .setScale(labelScale(17, this.zoom))
         .setOrigin(0.5)
         .setDepth(TOP + 15)
         .setAlpha(0);
@@ -607,16 +621,9 @@ class MapScene extends AtlasScene {
       sum.n += 1;
       kingdoms.set(owner, sum);
     });
-    for (const [owner, sum] of kingdoms) {
+    for (const sum of kingdoms.values()) {
       if (!sum.name) continue;
-      const text = textOnMap(
-        this,
-        sum.x / sum.n,
-        sum.y / sum.n,
-        sum.name,
-        18,
-        FACTION_HEX[this.factions.get(owner) ?? 'blue'],
-      )
+      const text = mapLabel(this, sum.x / sum.n, sum.y / sum.n, sum.name)
         .setDepth(TOP + 4)
         .setVisible(this.tier === 'kingdom');
       this.kingdomLabels.push({ text });
@@ -735,17 +742,11 @@ class MapScene extends AtlasScene {
         : d.ownerKingdomId === this.atlas.myKingdomId
           ? 'mine'
           : 'enemy';
-      // A plate behind every name (design review D1): gold on dark for mine, cream on dark for the rest.
-      const label = textOnMap(this, x, labelY, d.name, 18, kind === 'mine' ? p.sun : p.cream)
-        .setDepth(TOP + 5)
-        .setAlpha(old ? 0.8 : 1)
-        .setBackgroundColor(kind === 'neutral' ? 'rgba(43,33,24,0.62)' : 'rgba(43,33,24,0.88)')
-        .setPadding(8, 2);
+      const label = mapLabel(this, x, labelY, d.name).setDepth(TOP + 5);
       const ownerText =
         d.ownerName && !d.isCapital
-          ? textOnMap(this, x, labelY + 15, d.ownerName, 18, FACTION_HEX[faction])
+          ? mapLabel(this, x, labelY + 15, d.ownerName)
               .setDepth(TOP + 5)
-              .setAlpha(old ? 0.8 : 1)
               .setVisible(false)
           : null;
       if (ownerText) list.push(ownerText);
@@ -807,10 +808,7 @@ class MapScene extends AtlasScene {
         list.push(s);
         return s;
       });
-      const eta = textOnMap(this, 0, 0, '', 16)
-        .setDepth(TOP + 7)
-        .setBackgroundColor(hex(p.ink))
-        .setPadding(6, 1);
+      const eta = mapLabel(this, 0, 0, '').setDepth(TOP + 7);
       this.columns.push({ march, segments, total, walkers, eta, path, nextLabel: 0 });
       list.push(eta);
     }
@@ -831,13 +829,28 @@ class MapScene extends AtlasScene {
     this.tier = tier;
     for (const o of this.decor) (o as Phaser.GameObjects.Sprite).setVisible(tier === 'detail');
     this.kingdomLayer?.setVisible(tier === 'kingdom');
-    for (const { text } of this.kingdomLabels)
-      text.setVisible(tier === 'kingdom').setScale(KINGDOM_FILL.labelSize / (18 * this.zoom));
-    for (const t of this.garrisonText) t.setVisible(tier !== 'kingdom');
-    for (const { text, size } of this.liveText) text.setScale(size / (18 * this.zoom));
-    this.regionPins?.setZoom(this.zoom);
+    for (const { text } of this.kingdomLabels) text.setVisible(false);
+    for (const { text, size } of this.liveText) text.setScale(labelScale(size, this.zoom)).setVisible(false);
     this.sites?.setZoom(this.zoom, tier);
-    for (const label of this.labels) {
+    const occupied: PinRect[] = this.pinObjects.map((pin) => {
+      pin.setScale(labelScale(14, this.zoom));
+      const radius = 20 * pin.scaleX;
+      return { left: pin.x - radius, right: pin.x + radius, top: pin.y - radius, bottom: pin.y + radius };
+    });
+    const place = (text: Phaser.GameObjects.Text) => {
+      const box = labelRect(text);
+      const visible = !occupied.some((other) => rectsTouch(box, other));
+      text.setVisible(visible);
+      if (visible) occupied.push(box);
+      return visible;
+    };
+    const labels = [...this.labels].sort(
+      (a, b) =>
+        Number(b.id === this.selected) - Number(a.id === this.selected) ||
+        Number(b.kind === 'mine') - Number(a.kind === 'mine') ||
+        b.priority - a.priority,
+    );
+    for (const label of labels) {
       const selected = label.id === this.selected;
       const size =
         label.kind === 'mine'
@@ -845,32 +858,40 @@ class MapScene extends AtlasScene {
           : selected || label.priority >= 3
             ? LABEL.sizes.important
             : LABEL.sizes.normal;
-      label.text.setScale(size / (18 * this.zoom));
-      const w = label.text.displayWidth / 2;
-      const h = label.text.displayHeight / 2;
-      label.left = label.x - w;
-      label.right = label.x + w;
-      label.top = label.y - h;
-      label.bottom = label.y + h;
-      label.text.setVisible(labelShown({ kind: label.kind, selected, tier, near: label.near }));
-      if (label.owner) {
-        label.owner.setScale(LABEL.sizes.owner / (18 * this.zoom)).setVisible(selected || tier === 'detail');
-        label.owner.y = label.y + h + label.owner.displayHeight / 2 + 2 / this.zoom;
+      label.text.setScale(labelScale(size, this.zoom)).setVisible(false);
+      label.owner?.setVisible(false);
+      if (!labelShown({ kind: label.kind, selected, tier, near: label.near })) continue;
+      for (const offset of selected || label.kind === 'mine' ? [0, 24, 48] : [0]) {
+        label.text.setY(label.y + offset / this.zoom);
+        if (place(label.text)) break;
+      }
+      Object.assign(label, labelRect(label.text));
+    }
+    // Fit pins around the names, then place secondary labels in the remaining space.
+    if (this.regionPins) {
+      this.regionPins.plateOf = (id) => {
+        const l = this.labels.find((x) => x.id === id);
+        return l && l.text.visible
+          ? { left: l.left, right: l.right, top: l.top, bottom: l.bottom }
+          : undefined;
+      };
+      occupied.push(...this.regionPins.setZoom(this.zoom, occupied));
+    }
+    for (const label of labels) {
+      if (!label.owner || !label.text.visible || (tier !== 'detail' && label.id !== this.selected)) continue;
+      label.owner.setScale(labelScale(LABEL.sizes.owner, this.zoom));
+      label.owner.setY(label.bottom + label.owner.displayHeight / 2 + 3 / this.zoom);
+      place(label.owner);
+    }
+    if (tier === 'kingdom') {
+      for (const { text } of this.kingdomLabels) {
+        text.setScale(labelScale(KINGDOM_FILL.labelSize, this.zoom));
+        place(text);
       }
     }
-    for (let i = 0; i < this.labels.length; i++) {
-      const a = this.labels[i];
-      if (!a || !a.text.visible || a.id === this.selected || a.kind === 'mine' || tier === 'kingdom')
-        continue;
-      for (let j = 0; j < this.labels.length; j++) {
-        const b = this.labels[j];
-        if (!b || !b.text.visible || a === b) continue;
-        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
-          a.text.setVisible(false);
-          break;
-        }
-      }
-    }
+    for (const { text } of this.liveText)
+      if (tier !== 'kingdom' || !this.garrisonText.includes(text)) place(text);
+    this.plateBounds = occupied;
   }
 
   private regionIndex(id: string) {
@@ -887,12 +908,11 @@ class MapScene extends AtlasScene {
     for (const o of this.liveObjects) o.destroy();
     this.liveObjects = [];
     this.liveText = [];
-    this.warnings = [];
     const { live } = this.ops();
     const mine = this.atlas.myKingdomId;
     const list = this.liveObjects;
-    const text = (x: number, y: number, value: string, size: number, depth: number, colour?: number) => {
-      const t = textOnMap(this, x, y, value, 18, colour).setDepth(depth);
+    const text = (x: number, y: number, value: string, size: number, depth: number) => {
+      const t = mapLabel(this, x, y, value).setDepth(depth);
       list.push(t);
       this.liveText.push({ text: t, size });
       return t;
@@ -922,7 +942,7 @@ class MapScene extends AtlasScene {
       const d = region.detail;
       if (!centre || !d || region.fog.kind === 'unseen') return;
       const [x, y] = centre;
-      if (live.bountyRegions?.has(region.id)) text(x - 30, y - 40, '🎯', 20, TOP + 8, p.sun);
+      if (live.bountyRegions?.has(region.id)) text(x - 30, y - 40, '🎯', 20, TOP + 8);
       if (d.ownerKingdomId === mine) {
         const troops = live.garrison.get(region.id) ?? 0;
         const guards = Math.min(3, Math.ceil(troops / 30));
@@ -935,9 +955,7 @@ class MapScene extends AtlasScene {
           });
         }
         this.garrisonText.push(
-          text(x, y + 56, `⚔ ${troops}`, 13, TOP + 6, troops > 0 ? p.cream : p.sun).setVisible(
-            this.tier !== 'kingdom',
-          ),
+          text(x, y + 56, `⚔ ${troops}`, 14, TOP + 6).setVisible(this.tier !== 'kingdom'),
         );
       }
       const defender = d.ownerKingdomId ? (this.factions.get(d.ownerKingdomId) ?? 'blue') : 'black';
@@ -987,8 +1005,7 @@ class MapScene extends AtlasScene {
         });
       }
       for (const inc of live.incoming) {
-        if (inc.targetRegionId === region.id)
-          this.warnings.push(text(x + 30, y - 40, '⚠', 20, TOP + 8, 0xff6a4a));
+        if (inc.targetRegionId === region.id) text(x + 30, y - 40, '⚠', 20, TOP + 8);
       }
     });
     this.drawSites();
@@ -1098,7 +1115,7 @@ class MapScene extends AtlasScene {
       this.dragLabel
         .setText(formatDuration(route.travelMs))
         .setPosition(end[0], end[1] - 26 / this.zoom)
-        .setScale(13 / (16 * this.zoom))
+        .setScale(labelScale(14, this.zoom))
         .setVisible(true);
     }
   }
@@ -1152,13 +1169,11 @@ class MapScene extends AtlasScene {
       this.time.delayedCall(700, () => this.onDrawn?.());
     }
     if (this.ready) this.showMoment(time);
-    this.sites?.animate(time);
     const beat = this.reduced ? 0 : time;
     for (const cloud of this.clouds)
       cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);
-    for (const [i, w] of this.warnings.entries()) w.setAlpha(0.55 + 0.45 * Math.sin(beat / 220 + i));
-    if (!this.columns.length) return;
     const now = this.readNow();
+    const occupied = [...this.plateBounds];
     for (const col of this.columns) {
       const { march } = col;
       const on = now >= march.departsAt && now < march.arrivesAt;
@@ -1200,14 +1215,24 @@ class MapScene extends AtlasScene {
         if (this.reduced && w.anims.isPlaying) w.anims.pause();
         else if (!this.reduced && w.anims.isPaused) w.anims.resume();
       });
-      col.eta.setPosition(x, y + 30 * fit).setScale(11 / (16 * this.zoom));
+      col.eta.setPosition(x, y + 30 * fit).setScale(labelScale(14, this.zoom));
       if (now >= col.nextLabel) {
         col.eta.setText(
           `${march.troops ? march.troops + ' · ' : ''}${formatDuration(march.arrivesAt - now)}`,
         );
         col.nextLabel = now + 1000;
       }
+      col.eta.setVisible(false);
+      for (const dy of [0, 22, -22, 44]) {
+        col.eta.setY(y + 30 * fit + dy / this.zoom);
+        const box = labelRect(col.eta);
+        if (occupied.some((b) => rectsTouch(box, b))) continue;
+        col.eta.setVisible(true);
+        occupied.push(box);
+        break;
+      }
     }
+    this.sites?.animate(time, occupied);
   }
 }
 
@@ -1290,6 +1315,7 @@ export function WorldMap({
       sceneRef={scene}
       label="أطلس الأقاليم والممالك"
       pixelArt
+      maxDpr={3}
       makeScene={(host, dpr) => {
         const instance = new MapScene(
           host,

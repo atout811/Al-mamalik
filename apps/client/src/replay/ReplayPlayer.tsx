@@ -102,6 +102,7 @@ export function ReplayPlayer({
         label="ساحة المعركة"
         sceneRef={scene}
         pixelArt
+        maxDpr={3}
         interactive
         makeScene={(host, dpr) =>
           new ReplayScene(host, dpr, log, placed, neutralDefender, {

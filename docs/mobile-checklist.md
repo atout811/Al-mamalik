@@ -25,7 +25,7 @@ Test at 360x640, 375x667, 390x844, 393x852, 412x915 and 430x932, at DPR 2 and 3,
       Native inputs opt back in (`.native-input`, 16 px+ so iOS does not zoom on focus).
 - [ ] Portrait only: manifest `orientation`, plus `screen.orientation.lock` in `main.tsx` (ignored where unsupported).
 - [ ] PWA: `display: standalone`, `theme-color` `#1c120b`, iOS `black-translucent` status bar (the HUD pads the inset).
-- [ ] Canvas zoom: panels, tab bar, HUD and loading use `min(3, round(DPR))`; the world map is capped at 2 for speed.
+- [ ] Canvas zoom: panels, tab bar, HUD and loading use `min(3, round(DPR))`; the world map and replay use native DPR up to 3.
 
 ## Screenshots
 

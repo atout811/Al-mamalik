@@ -23,6 +23,7 @@ import {
   viewSize,
 } from '../kit/index.ts';
 import { play } from '../sound.ts';
+import { TOOL_D, TOOL_GAP, toolSeal } from '../kit/toolSeal.ts';
 import {
   modelSig,
   resolveBlock,
@@ -31,7 +32,6 @@ import {
   type PanelMode,
   type PanelModel,
   type Tone,
-  type ToolGlyph,
 } from './blocks.ts';
 
 export type PanelHost = {
@@ -334,41 +334,6 @@ export class PanelScene extends Phaser.Scene {
     return isRtl(text) ? x + w : x;
   }
 
-  /** A round seal with a drawn glyph, a pack icon or a text label. 48 px wide. */
-  private toolSeal(
-    x: number,
-    y: number,
-    glyph: ToolGlyph | undefined,
-    icon: string | undefined,
-    label: string | undefined,
-    onTap: () => void,
-  ): Phaser.GameObjects.Container {
-    if (this.host.mapToolSeals && glyph) return glyphSeal(this, x, y, TOOL_D / 2, glyph, onTap);
-    const k = TOOL_D / 128;
-    const up = this.add.image(0, 0, 'ts:ui:roundBlue').setScale(k);
-    const down = this.add.image(0, 0, 'ts:ui:roundBluePressed').setScale(k).setVisible(false);
-    const pic = icon
-      ? this.add.image(0, -1, icon).setScale(0.4)
-      : glyph
-        ? drawToolGlyph(this, glyph)
-        : kitText(this, 0, -1, label ?? '', { size: 20, bold: true, color: COLORS.cream, align: 'center' });
-    const c = this.add.container(x, y, [up, down, pic]);
-    c.setSize(TOOL_D, TOOL_D).setInteractive({ useHandCursor: true });
-    const set = (on: boolean) => {
-      up.setVisible(!on);
-      down.setVisible(on);
-      pic.y = on ? 1 : -1;
-    };
-    c.on('pointerdown', () => set(true));
-    c.on('pointerout', () => set(false));
-    c.on('pointerup', () => {
-      if (!down.visible) return;
-      set(false);
-      onTap();
-    });
-    return c;
-  }
-
   private renderOne(
     b: Block,
     x: number,
@@ -385,7 +350,11 @@ export class PanelScene extends Phaser.Scene {
         b.items.forEach((it, j) => {
           const cy = TOOL_D / 2 + j * (TOOL_D + TOOL_GAP);
           const tap = this.tapOf([...path, 'items', j]);
-          parent.add(this.toolSeal(x + w / 2, y + cy, it.glyph, it.icon, it.label, tap));
+          parent.add(
+            this.host.mapToolSeals && it.glyph
+              ? glyphSeal(this, x + w / 2, y + cy, TOOL_D / 2, it.glyph, tap)
+              : toolSeal(this, x + w / 2, y + cy, it.glyph, it.icon, it.label, tap),
+          );
         });
         return b.items.length * (TOOL_D + TOOL_GAP) - TOOL_GAP;
       }
@@ -653,29 +622,3 @@ export class PanelScene extends Phaser.Scene {
 }
 
 export const PANEL_FONT = FONTS.body;
-
-const TOOL_D = 48;
-const TOOL_GAP = 10;
-
-function drawToolGlyph(scene: Phaser.Scene, g: ToolGlyph): Phaser.GameObjects.Graphics {
-  const gr = scene.add.graphics();
-  const P = (x: number, y: number) => new Phaser.Math.Vector2(x, y);
-  gr.fillStyle(0xf4ead2, 1);
-  gr.lineStyle(3, 0xf4ead2, 1);
-  if (g === 'fit') {
-    // Four corner brackets: "fit the whole map".
-    for (const sx of [-1, 1])
-      for (const sy of [-1, 1])
-        gr.strokePoints([P(sx * 4, sy * 10), P(sx * 10, sy * 10), P(sx * 10, sy * 4)], false);
-  } else if (g === 'list') {
-    for (const y of [-7, 0, 7]) gr.fillRoundedRect(-10, y - 1.75, 20, 3.5, 1.5);
-  } else if (g === 'plus') {
-    gr.fillRect(-9, -1.75, 18, 3.5).fillRect(-1.75, -9, 3.5, 18);
-  } else if (g === 'minus') {
-    gr.fillRect(-9, -1.75, 18, 3.5);
-  } else {
-    // A folded map: three panels.
-    for (const a of [-10, -3, 4]) gr.fillPoints([P(a, -6), P(a + 6, -9), P(a + 6, 8), P(a, 11)], true);
-  }
-  return gr;
-}

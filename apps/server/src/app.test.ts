@@ -196,6 +196,8 @@ describe('seasons', () => {
         col: null,
         row: null,
         outsideWalls: false,
+        damage: 0,
+        repairUntil: null,
       },
     ]);
     expect(kingdom.resources.food.amount).toBe(STARTING_RESOURCES.food);

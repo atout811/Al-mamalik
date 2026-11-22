@@ -22,22 +22,30 @@ import { enqueuePush } from './push.ts';
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
 export interface FortView {
-  pieces: { kind: FortKind; col: number; row: number; hp: number }[];
+  pieces: { kind: FortKind; col: number; row: number; hp: number; repairUntil: number | null }[];
   /** The batch being built now (at most one). */
   order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
 }
 
 export async function getFortView(db: Queryable, kingdomId: string): Promise<FortView> {
-  const pieces = await db.query<{ kind: FortKind; col: number; row: number; hp: number }>(
-    'select kind, col, row, hp from fortifications where kingdom_id = $1 order by row, col',
-    [kingdomId],
-  );
+  const pieces = await db.query<{
+    kind: FortKind;
+    col: number;
+    row: number;
+    hp: number;
+    repair_until: Date | null;
+  }>('select kind, col, row, hp, repair_until from fortifications where kingdom_id = $1 order by row, col', [
+    kingdomId,
+  ]);
   const [order] = await db.query<{ id: string; place: FortPiece[]; started_at: Date; completes_at: Date }>(
     `select id, place, started_at, completes_at from fort_orders where kingdom_id = $1 and status = 'in_progress'`,
     [kingdomId],
   );
   return {
-    pieces,
+    pieces: pieces.map(({ repair_until, ...piece }) => ({
+      ...piece,
+      repairUntil: repair_until?.getTime() ?? null,
+    })),
     order: order
       ? {
           id: order.id,

@@ -961,3 +961,17 @@ effect shows on the ghost before placing. Numbers live in `packages/shared/confi
   multiplier and uses darker brown for muted text on parchment.
 - Practice attackers are named for how they fight. Selecting one shows its description before the fight.
   Replay controls show elapsed playback time and call the overlay «الضربات».
+
+## 2026-11-22 — M5 step 8: attack goals and repair
+
+- Capture is the default. Plunder takes a bounded share of stored goods, and burn targets one exposed production
+  building or staffed site. Both leave the region with its owner and send the survivors home. The step 5 site
+  raid remains available. Siege uses the existing encampment, famine and surrender flow.
+- The stored battle log decides survivors and fort damage. The battle-end transaction settles stock, writes damage,
+  saves the result and marks the battle done. Plunder leaves a reserve and respects carrying and storage capacity.
+  A capital's stores get 12 hours of plunder protection after a successful theft.
+- Scorched and burned production stays reduced until repaired. The capital retains a configured output floor
+  (rule 3). Repairs charge stone and wood up front and complete during the night truce too. The existing catch-up
+  bottom group pays half and gets a shorter repair timer (rule 4).
+- Cream text on dark plates and collision-aware placement keep names legible around the capital. The world map and replay
+  render at up to DPR 3, and replay zoom uses the map's round seals and drawn glyphs.

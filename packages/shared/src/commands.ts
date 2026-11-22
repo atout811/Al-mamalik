@@ -7,6 +7,7 @@ import { FIELD_STANCES } from './config/regionField.ts';
 import { QUEST_IDS } from './config/guidance.ts';
 import { DIPLOMACY, MERCHANT, MERCHANT_INPUTS, MERCHANT_OUTPUTS } from './config/politics.ts';
 import { FESTIVAL_KINDS, RATION_LEVELS, TAX_LEVELS } from './config/popularity.ts';
+import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 
 const name = (min: number, max: number) =>
@@ -71,10 +72,14 @@ export const MarchCommand = z.object({
   targetRegionId: z.string().uuid(),
   units: z.record(z.string().max(40), z.number().int().min(0).max(100_000)),
   /** `siege` surrounds a foreign region and starves it out; default is a direct assault. */
-  mode: z.enum(['assault', 'siege']).default('assault'),
+  mode: z.enum(['assault', 'siege']).optional(),
   breakPactId: z.string().uuid().optional(),
   /** Raid one site of a foreign region (key from the map) instead of conquering it. */
   raidSite: z.string().min(1).max(30).optional(),
+  /** What a won fight does: take the region (default), plunder stores, burn one target, or siege. */
+  goal: z.enum(ATTACK_GOALS).optional(),
+  /** Burn: a capital building type outside the walls, or a site key of the region. */
+  burnTarget: z.string().min(1).max(30).optional(),
   /** Attack plan for a fight at the target (side, waves, priority, retreat). Optional. */
   plan: AttackPlanSchema.optional(),
   /**
@@ -92,6 +97,21 @@ export const MarchCommand = z.object({
     .optional(),
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
+
+export const RepairCommand = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('building'), type: z.string().min(1).max(30) }),
+  z.strictObject({
+    kind: z.literal('site'),
+    regionId: z.string().uuid(),
+    siteKey: z.string().min(1).max(30),
+  }),
+  z.strictObject({
+    kind: z.literal('fort'),
+    col: z.number().int().min(0).max(19),
+    row: z.number().int().min(0).max(19),
+  }),
+]);
+export type RepairCommand = z.infer<typeof RepairCommand>;
 
 /** Send troops home for good: they leave the army, free their population, and nothing is refunded. */
 export const DismissCommand = z.object({
@@ -249,6 +269,12 @@ export const API_ERRORS = [
   'raid_site_idle',
   'raid_site_empty',
   'site_crew_too_big',
+  'goal_not_foreign',
+  'plunder_protected',
+  'burn_no_target',
+  'burn_already_burned',
+  'nothing_to_repair',
+  'repair_in_progress',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 

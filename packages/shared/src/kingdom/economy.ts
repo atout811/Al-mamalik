@@ -1,4 +1,5 @@
 import { BUILDINGS } from '../config/buildings.ts';
+import { DAMAGE } from '../config/raids.ts';
 import {
   CAPITAL_BASE_POPULATION_CAP,
   CAPITAL_BASE_RATE_PER_HOUR,
@@ -39,6 +40,7 @@ export function deriveEconomy(
     readonly level: number;
     readonly col?: number | null | undefined;
     readonly row?: number | null | undefined;
+    readonly damage?: number | null | undefined;
   }[],
   /** Army upkeep per hour. Lowers the net rate; storage caps still follow gross production. */
   upkeep?: ResourceAmounts,
@@ -55,7 +57,15 @@ export function deriveEconomy(
 
   if (site && regionById.has(site.capitalRegionId)) {
     const capital = buildings.filter((b) => b.regionId === site.capitalRegionId);
-    for (const p of capitalProductionRates(site.seed, capital)) rates[p.resource] += p.ratePerHour;
+    const made: Partial<Record<ResourceId, { now: number; whole: number }>> = {};
+    for (const p of capitalProductionRates(site.seed, capital)) {
+      const m = (made[p.resource] ??= { now: 0, whole: 0 });
+      m.now += p.ratePerHour;
+      m.whole += p.undamagedRate;
+    }
+    // Damage lowers output but never below a share of what the capital would make whole (rule 3).
+    for (const [r, m] of Object.entries(made) as [ResourceId, { now: number; whole: number }][])
+      rates[r] += Math.max(m.now, m.whole * DAMAGE.capitalMinShare);
   }
 
   if (worldSites) {

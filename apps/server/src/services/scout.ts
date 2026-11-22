@@ -36,6 +36,7 @@ import { applyDrops, type MarchInput } from './army.ts';
 import type { Db, Queryable } from '../db.ts';
 import { politicalCommand, requireStock, settledStock, changeStock } from './politicsSupport.ts';
 import { previewRaid } from './sites.ts';
+import { previewGoal } from './raids.ts';
 import { ApiError } from '../errors.ts';
 import { activePact } from './treaties.ts';
 import { strengthOf } from './lateGame.ts';
@@ -208,6 +209,7 @@ export async function previewMarch(db: Db, input: MarchInput) {
   const { main: column, drops } = applyDrops(units, input.drops, route.path, map.regions, input.kingdomId);
   const target = map.regions.find((r) => r.id === route.path.at(-1));
   if (!target) throw new ApiError(404, 'not_found');
+  const goal = input.goal ?? (input.mode === 'siege' && !route.blockedAt ? 'siege' : 'capture');
   const previous = map.regions.find((r) => r.id === route.path.at(-2));
   const plan = sanitizeAttackPlan(input.plan);
   const visible = await visibleDefence(db, input.userId, map, target, input.now);
@@ -354,5 +356,18 @@ export async function previewMarch(db: Db, input: MarchInput) {
           ),
         }
       : {}),
+    goal: await previewGoal(db, {
+      goal,
+      burnTarget: input.burnTarget,
+      ownerId:
+        !route.blockedAt && !target.occupiedById && target.ownerKingdomId !== input.kingdomId
+          ? target.ownerKingdomId
+          : null,
+      regionId: target.id,
+      isCapital: target.isCapital,
+      troops: unitTotal(column),
+      now: input.now,
+      attacker: kingdomRow,
+    }),
   };
 }
