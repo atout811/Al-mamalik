@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   CAPITAL_BASE_RATE_PER_HOUR,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
   FESTIVALS,
   FOOD_PER_PERSON_PER_HOUR,
   MS_PER_HOUR,
   POPULARITY,
   STARTING_POPULATION,
+  STARTING_ARMY,
   TAXES,
+  armyUpkeep,
   currentAmount,
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
@@ -18,6 +21,7 @@ import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const STARTS = Date.UTC(2026, 10, 23, 7);
+const startingUpkeep = armyUpkeep(STARTING_ARMY, false, ARMY_ABROAD_UPKEEP_MULTIPLIER);
 const USER = '11111111-1111-4111-8111-111111111111';
 const verifier: TokenVerifier = async (token) => ({ id: token.slice(5) });
 const headers = { authorization: `Bearer user:${USER}` };
@@ -43,6 +47,7 @@ interface View {
     festival: { kind: string; until: number } | null;
     reasons: { kind: string; value: number }[];
     recruitHeadroom: number;
+    populationChangePerHour: number;
   };
 }
 const get = async (): Promise<View> =>
@@ -80,7 +85,7 @@ afterEach(async () => {
 });
 
 describe('popularity', () => {
-  it('starts steady: neutral popularity, normal taxes and rations, people eat and pay', async () => {
+  it('starts growing at neutral popularity, with normal tax, rations and army upkeep', async () => {
     const v = await get();
     expect(v.people).toMatchObject({
       popularity: POPULARITY.start,
@@ -89,11 +94,14 @@ describe('popularity', () => {
       mood: 'content',
     });
     expect(v.population).toBe(STARTING_POPULATION);
+    expect(v.people.populationChangePerHour).toBe(1);
     expect(v.resources['food']?.ratePerHour).toBeCloseTo(
-      CAPITAL_BASE_RATE_PER_HOUR.food - STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR,
+      CAPITAL_BASE_RATE_PER_HOUR.food - STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR - startingUpkeep.food,
     );
     expect(v.resources['gold']?.ratePerHour).toBeCloseTo(
-      CAPITAL_BASE_RATE_PER_HOUR.gold + STARTING_POPULATION * TAXES.normal.goldPerPerson,
+      CAPITAL_BASE_RATE_PER_HOUR.gold +
+        STARTING_POPULATION * TAXES.normal.goldPerPerson -
+        startingUpkeep.gold,
     );
     expect(v.resourceBreakdown['gold']?.some((s) => s.kind === 'people')).toBe(true);
   });
@@ -116,7 +124,9 @@ describe('popularity', () => {
     const now = await get();
     expect(now.people.graceEndsAt).toBe(hours(POPULARITY.harshGraceHours));
     expect(now.resources['gold']?.ratePerHour).toBeGreaterThan(
-      CAPITAL_BASE_RATE_PER_HOUR.gold + STARTING_POPULATION * TAXES.normal.goldPerPerson,
+      CAPITAL_BASE_RATE_PER_HOUR.gold +
+        STARTING_POPULATION * TAXES.normal.goldPerPerson -
+        startingUpkeep.gold,
     );
     clock = hours(24 * 3);
     await processDueEvents(db, clock);
@@ -157,7 +167,8 @@ describe('popularity', () => {
   it('schedules a wake-up no later than the end of the festival', async () => {
     await festival('feast');
     const events = await db.query<{ fires_at: Date }>(
-      `select fires_at from scheduled_events where type = 'popularity_watch' and status = 'pending'`,
+      `select fires_at from scheduled_events where type = 'popularity_watch' and status = 'pending' and payload->>'kingdomId' = $1`,
+      [kingdomId],
     );
     expect(events.length).toBe(1);
     expect(events[0]?.fires_at.getTime()).toBeLessThanOrEqual(hours(FESTIVALS.feast.hours));

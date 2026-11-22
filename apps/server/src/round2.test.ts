@@ -107,7 +107,7 @@ beforeEach(async () => {
       (await joinSeason(db, { userId, seasonId, kingdomName: `Kingdom ${index}`, now: start })).kingdomId,
     );
   }
-  await startTestSeason(db, seasonId, start);
+  await startTestSeason(db, seasonId, start, 'no-starting-army');
 });
 afterEach(async () => {
   await app.close();

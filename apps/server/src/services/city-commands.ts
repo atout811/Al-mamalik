@@ -1,4 +1,6 @@
 import {
+  applyReward,
+  planDemolish,
   planMove,
   planRoadEdit,
   RESOURCE_IDS,
@@ -85,6 +87,38 @@ export async function moveBuilding(db: Db, input: MoveInput): Promise<void> {
     await recomputeExposure(tx, kingdom);
     const fresh = await lockKingdom(tx, kingdom.id);
     if (fresh) await refreshEconomy(tx, fresh, input.now);
+  });
+}
+
+/** Removes a capital building and returns its salvage in the same transaction. */
+export async function demolishBuilding(db: Db, input: Omit<MoveInput, 'col' | 'row'>): Promise<void> {
+  const { kingdomId, userId, type, now } = input;
+  await processDueEvents(db, now, { kingdomId });
+  await db.transaction(async (tx) => {
+    const kingdom = await openKingdom(tx, userId, kingdomId, now);
+    const { buildings, busy } = await loadLayout(tx, kingdom);
+    const [work] = await tx.query<{ busy: boolean }>(
+      `select exists(select 1 from training_queue where kingdom_id = $1 and building_type = $2
+          and status in ('queued', 'in_progress'))
+        or exists(select 1 from buildings where kingdom_id = $1 and type = $2 and region_id = $3
+          and repair_until > $4) as busy`,
+      [kingdomId, type, kingdom.capital_region_id, new Date(now).toISOString()],
+    );
+    if (work?.busy) busy.add(type);
+    const plan = planDemolish({ type, buildings, busyTypes: busy });
+    if (!plan.ok) throw new ApiError(409, plan.error);
+
+    await settlePeople(tx, kingdom, now);
+    await tx.query('delete from buildings where kingdom_id = $1 and region_id = $2 and type = $3', [
+      kingdomId,
+      kingdom.capital_region_id,
+      type,
+    ]);
+    await recomputeExposure(tx, kingdom);
+    const fresh = await openKingdom(tx, userId, kingdomId, now);
+    const economy = await refreshEconomy(tx, fresh, now);
+    const refunded = applyReward(economy, plan.refund, now);
+    await writeResources(tx, kingdomId, refunded, refunded.food.updatedAt);
   });
 }
 

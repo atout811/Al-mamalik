@@ -64,7 +64,7 @@ beforeEach(async () => {
       })
     ).json().kingdomId as string;
   }
-  await startTestSeason(db, seasonId, STARTS);
+  await startTestSeason(db, seasonId, STARTS, 'no-starting-army');
 });
 
 afterEach(async () => {

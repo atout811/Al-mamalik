@@ -20,7 +20,12 @@ if (process.env.PLAYTEST !== '1' || process.env.NODE_ENV === 'production') {
 }
 
 const { values } = parseArgs({
-  options: { players: { type: 'string' }, speed: { type: 'string' }, reset: { type: 'boolean' } },
+  options: {
+    players: { type: 'string' },
+    speed: { type: 'string' },
+    reset: { type: 'boolean' },
+    'starts-at': { type: 'string' },
+  },
 });
 const apiPort = Number(process.env.PLAYTEST_API_PORT ?? 3100);
 const clientPort = Number(process.env.PLAYTEST_CLIENT_PORT ?? 5180);
@@ -29,6 +34,8 @@ const clientUrl = `http://127.0.0.1:${clientPort}`;
 const requestedSpeed = values.speed ?? process.env.PLAYTEST_SPEED;
 const speed = Number(requestedSpeed ?? 360);
 const players = Number(values.players ?? 6);
+const requestedStart = values['starts-at'] === undefined ? undefined : Date.parse(values['starts-at']);
+if (requestedStart !== undefined && !Number.isFinite(requestedStart)) throw new Error('Invalid --starts-at');
 if (!Number.isInteger(players) || players < MIN_SEASON_PLAYERS || players > MAX_SEASON_PLAYERS) {
   throw new Error(`--players must be ${MIN_SEASON_PLAYERS}–${MAX_SEASON_PLAYERS}`);
 }
@@ -93,7 +100,7 @@ try {
     throw new Error(`This run has ${saved.players} players. Use --reset to change the roster.`);
   }
   const realOrigin = Date.now();
-  const startsAt = saved?.starts_at.getTime() ?? realOrigin;
+  const startsAt = saved?.starts_at.getTime() ?? requestedStart ?? realOrigin;
   const initial = saved?.clock ?? { realOrigin, gameOrigin: startsAt, speed, paused: false };
   const clock = createClock(initial);
   const seasonId =

@@ -76,7 +76,7 @@ beforeEach(async () => {
   };
   mine = await join('أحمد');
   rival = await join('محمود');
-  await startTestSeason(db, seasonId, start);
+  await startTestSeason(db, seasonId, start, 'no-starting-army');
   const view = await map();
   const capital = (p: Player) =>
     required(view.regions.find((r) => r.isCapital && r.ownerKingdomId === p.id)).id;
@@ -158,9 +158,11 @@ describe('settlement events', () => {
     clock += 1000;
     const second = await claim(rival);
     const committed = await kingdom(rival);
+    clock = second.arrivesAt - 1;
+    const beforeReturn = await kingdom(rival);
     clock = second.arrivesAt;
     const refunded = await kingdom(rival);
-    expect(refunded.population - committed.population).toBe(SETTLE.people);
+    expect(refunded.population - beforeReturn.population).toBe(SETTLE.people);
     expect(currentAmount(refunded.resources.wood, clock)).toBeCloseTo(
       currentAmount(committed.resources.wood, clock) + 40,
     );

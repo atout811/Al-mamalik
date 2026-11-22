@@ -276,7 +276,10 @@ class TownScene extends AtlasScene {
   private actors = new Map<string, Actor>();
   private hits: { plot: CapitalPlot; rect: Phaser.Geom.Rectangle }[] = [];
   private labels: { text: Phaser.GameObjects.Text; plot: CapitalPlot }[] = [];
-  private siteLabels: Phaser.GameObjects.Text[] = [];
+  private siteLabels: { text: Phaser.GameObjects.Text; x: number; y: number }[] = [];
+  private ghostBounds: Phaser.Geom.Rectangle | null = null;
+  private ghostBadge: { box: Phaser.GameObjects.Container; x: number; y: number; width: number } | null =
+    null;
   /** Output / outside-the-walls tags: shown for the selected building, or when zoomed in. */
   private tagLabels: { text: Phaser.GameObjects.Text; plot: CapitalPlot }[] = [];
   private bubbles = new Map<string, Phaser.GameObjects.Container>();
@@ -624,8 +627,8 @@ class TownScene extends AtlasScene {
     );
     for (const o of site.objs) keep(o);
     this.bobbers.push(...site.bobbers);
-    this.siteLabels = site.labels;
-    for (const l of site.labels) l.setScale(Math.min(2, 0.9 / this.zoom)).setVisible(this.labelsOpen());
+    this.siteLabels = site.labels.map((text) => ({ text, x: text.x, y: text.y }));
+    this.placeSiteLabels();
 
     for (const plot of plots) {
       if (!isBuildingId(plot.type)) continue;
@@ -1391,6 +1394,39 @@ class TownScene extends AtlasScene {
   private labelsOpen(): boolean {
     return !!this.overlay?.ghost || this.zoom >= LABEL_ZOOM;
   }
+
+  private placeSiteLabels() {
+    const z = this.zoom;
+    const left = this.x - this.view.width / (2 * z) + 8 / z;
+    const right = this.x + this.view.width / (2 * z) - 8 / z;
+    const top = this.y - this.view.height / (2 * z) + 8 / z;
+    // During placement the controls cover the bottom of the map. Leave the remaining labels in the world.
+    const bottom = this.y + (this.view.height / 2 - (this.ghostBounds ? 255 : 8)) / z;
+    const scale = Math.min(2, 0.9 / z);
+    const overlaps = Phaser.Geom.Intersects.RectangleToRectangle;
+    const occupied: Phaser.Geom.Rectangle[] = this.ghostBounds ? [this.ghostBounds] : [];
+    const badge = this.ghostBadge;
+    if (badge) {
+      const half = (badge.width * scale) / 2;
+      badge.box.setScale(scale).setPosition(Phaser.Math.Clamp(badge.x, left + half, right - half), badge.y);
+      occupied.push(
+        new Phaser.Geom.Rectangle(badge.box.x - half, badge.y - 16 * scale, half * 2, 32 * scale),
+      );
+    }
+    for (const { text, x, y } of this.siteLabels) {
+      text.setScale(scale).setPosition(x, y);
+      const bounds = text.getBounds();
+      const onscreen =
+        bounds.right > left && bounds.left < right && bounds.bottom > top && bounds.top < bottom;
+      const dx = Phaser.Math.Clamp(bounds.x, left, Math.max(left, right - bounds.width)) - bounds.x;
+      const dy = Phaser.Math.Clamp(bounds.y, top, Math.max(top, bottom - bounds.height)) - bounds.y;
+      text.setPosition(x + dx, y + dy);
+      bounds.setTo(bounds.x + dx - 2 / z, bounds.y + dy - 2 / z, bounds.width + 4 / z, bounds.height + 4 / z);
+      const show = this.labelsOpen() && onscreen && !occupied.some((r) => overlaps(r, bounds));
+      text.setVisible(show);
+      if (show) occupied.push(bounds);
+    }
+  }
   private nameShown(plot: CapitalPlot): boolean {
     return !this.isSelected(plot) && this.zoom >= NAME_ZOOM;
   }
@@ -1425,7 +1461,7 @@ class TownScene extends AtlasScene {
     this.drawOverlay();
   }
 
-  /** A building's picture for the tray: its first sprite, scaled to fit. */
+  /** Trim the first visible sprite frame to its painted pixels, so every card has the same icon size. */
   private artFor(id: string): { key: string; scale: number } | null {
     const size = buildingSize(id);
     if (!size) return null;
@@ -1433,8 +1469,38 @@ class TownScene extends AtlasScene {
     if (!piece) return null;
     const key = piece.building ? buildingTexture(this.faction, piece.building) : piece.texture;
     if (!key || !this.textures.exists(key)) return null;
-    const src = this.textures.get(key).getSourceImage() as { width: number; height: number };
-    return { key, scale: Math.min(54 / src.width, 54 / src.height, 1) };
+    const icon = `tray:${key}`;
+    if (!this.textures.exists(icon)) {
+      const frame = this.textures.getFrame(key, piece.animated ? 0 : undefined);
+      const { cutX, cutY, cutWidth, cutHeight } = frame;
+      const source = this.textures.get(key).getSourceImage() as HTMLImageElement;
+      const canvas = document.createElement('canvas');
+      canvas.width = cutWidth;
+      canvas.height = cutHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(source, cutX, cutY, cutWidth, cutHeight, 0, 0, cutWidth, cutHeight);
+      const { data } = ctx.getImageData(0, 0, cutWidth, cutHeight);
+      let [left, top, right, bottom] = [cutWidth, cutHeight, -1, -1];
+      for (let y = 0; y < cutHeight; y++) {
+        for (let x = 0; x < cutWidth; x++) {
+          if ((data[(y * cutWidth + x) * 4 + 3] ?? 0) === 0) continue;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+        }
+      }
+      const width = right - left + 1;
+      const height = bottom - top + 1;
+      if (width <= 0 || height <= 0) return null;
+      const image = this.textures.createCanvas(icon, width, height);
+      if (!image) return null;
+      image.getContext().drawImage(canvas, left, top, width, height, 0, 0, width, height);
+      image.refresh();
+    }
+    const { width, height } = this.textures.getFrame(icon);
+    return { key: icon, scale: 46 / Math.max(width, height) };
   }
 
   /** Where the ghost stands on screen, for the coach hand. */
@@ -1462,6 +1528,8 @@ class TownScene extends AtlasScene {
   private drawOverlay() {
     for (const o of this.ghostObjs) o.destroy();
     this.ghostObjs = [];
+    this.ghostBounds = null;
+    this.ghostBadge = null;
     const o = this.overlay;
     if (!o) return;
     const keep = <T extends Phaser.GameObjects.GameObject>(obj: T): T => (this.ghostObjs.push(obj), obj);
@@ -1496,6 +1564,8 @@ class TownScene extends AtlasScene {
     if (p) {
       const [sx, sy] = at(p.col, p.row);
       const side = p.size * CELL;
+      const bounds = new Phaser.Geom.Rectangle(sx, sy, side, side);
+      this.ghostBounds = bounds;
       const color = p.ok ? 0x6fcf5a : 0xe05a4a;
       const box = keep(this.add.graphics().setDepth(TOP - 70));
       box.fillStyle(color, 0.38).fillRoundedRect(sx + 2, sy + 2, side - 4, side - 4, 8);
@@ -1522,19 +1592,28 @@ class TownScene extends AtlasScene {
           .setAlpha(p.ok ? 0.72 : 0.45)
           .setDepth(TOP - 60);
         if (!p.ok) sprite.setTint(0xe08a80);
+        Phaser.Geom.Rectangle.Union(bounds, sprite.getBounds(), bounds);
         keep(sprite);
       }
       if (p.percent !== null && p.ok) {
-        const pct = kitText(this, sx + side / 2, sy - 12, `${p.percent.toLocaleString('en-US')}%`, {
+        const pct = kitText(this, 0, 0, `${p.percent.toLocaleString('en-US')}%`, {
           size: 26,
           bold: true,
           color: '#f2ffd0',
-          stroke: '#1d2733',
           align: 'center',
-        }).setDepth(TOP - 25);
-        pct.setScale(Math.min(2, 0.9 / this.zoom));
-        this.siteLabels.push(pct);
-        keep(pct);
+        });
+        const width = pct.width + 24;
+        const plate = this.add
+          .graphics()
+          .fillStyle(0x1d2733)
+          .fillRoundedRect(-width / 2, -16, width, 32, 12);
+        const badge = keep(
+          this.add
+            .container(0, 0, [plate, pct])
+            .setName('ghost-percent')
+            .setDepth(TOP - 24),
+        );
+        this.ghostBadge = { box: badge, x: sx + side / 2, y: bounds.top - 25, width };
       }
       this.lastGhostCell = `${p.col},${p.row}`;
       const key = `${p.type}:first`;
@@ -1556,6 +1635,7 @@ class TownScene extends AtlasScene {
     }
     this.hud.setSize(this.view.width, this.view.height);
     this.hud.render({ ...o.hud, ghostAt: this.ghostScreen() });
+    this.placeSiteLabels();
     this.placeHud();
   }
   private ghostFocused = new Set<string>();
@@ -1620,7 +1700,7 @@ class TownScene extends AtlasScene {
       text.setScale(Math.min(2, 0.9 / this.zoom));
       text.setVisible(this.tagShown(plot));
     }
-    for (const t of this.siteLabels) t.setScale(Math.min(2, 0.9 / this.zoom)).setVisible(this.labelsOpen());
+    this.placeSiteLabels();
     for (const b of this.bubbles.values()) b.setScale(Math.min(2, 0.9 / this.zoom));
     this.placeHud();
   }

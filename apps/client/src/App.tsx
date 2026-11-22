@@ -320,7 +320,10 @@ export function App() {
               <WorldMapScreen
                 seasonId={kingdom.season.id}
                 state={k}
-                onOpenCapital={() => go('capital')}
+                onOpenCapital={(type) => {
+                  go('capital');
+                  if (type) setOverlay({ kind: 'capital', sheet: { kind: 'build', type } });
+                }}
                 onOpenCommand={() => go('command')}
                 onOpenPolitics={(rivalId) => {
                   setPoliticalRival(rivalId);

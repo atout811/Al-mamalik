@@ -44,7 +44,7 @@ A new player now builds, moves, roads and walls the capital with one dock, one t
 
 ## Not done
 
-- **«اهدم» (demolish)** is not on the card. There is no server command and no refund rule, and it is the one way to throw a build away. It needs its own decision.
+- **«اهدم» (demolish)** landed in the [capital-builder review fixes](g2-demo.md#capital-builder-review-fixes).
 - The market is milestone 3, so the market side of the neighbour rule only starts to matter then. Until then houses near the castle square get the bonus.
 - The coach hand is drawn with shapes and is plain. It points at the right thing but is not final art.
 

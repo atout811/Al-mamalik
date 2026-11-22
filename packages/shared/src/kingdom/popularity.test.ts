@@ -7,6 +7,7 @@ import {
   nextPopularityWatch,
   peopleRates,
   popularityReasons,
+  popularityView,
   recruitHeadroom,
   targetPopularity,
   type PeopleState,
@@ -78,6 +79,18 @@ describe('grace for absent players', () => {
 });
 
 describe('settling', () => {
+  it('grows by at least one person per hour at default settings through the housing cap', () => {
+    const inputs = { ...base, populationCap: 60, military: 16 };
+    expect(popularityView(start, inputs, T0).populationChangePerHour).toBe(1);
+    for (let h = 1; h <= 24; h++) {
+      const state = advancePeople(start, inputs, after(h));
+      if (state.population < inputs.populationCap)
+        expect(popularityView(state, inputs, after(h)).populationChangePerHour).toBeGreaterThanOrEqual(1);
+    }
+    const full = advancePeople(start, inputs, after(24));
+    expect(full.population).toBe(inputs.populationCap);
+    expect(popularityView(full, inputs, after(24)).populationChangePerHour).toBe(0);
+  });
   it('moves popularity toward its target by at most the limit per hour', () => {
     const s = advancePeople(start, { ...base, tax: 'gifts' }, after(2));
     expect(s.popularity).toBeCloseTo(50 + 2 * POPULARITY.maxChangePerHour, 5);
@@ -147,7 +160,7 @@ describe('worker wake-ups', () => {
     expect(nextPopularityWatch(steady, i, T0)).toBe(after(2));
   });
   it('sleeps when everything is steady', () => {
-    const steady: PeopleState = { popularity: 50, population: 40, updatedAt: T0 };
+    const steady: PeopleState = { popularity: 45, population: 200, updatedAt: T0 };
     expect(nextPopularityWatch(steady, base, T0)).toBeNull();
   });
 });

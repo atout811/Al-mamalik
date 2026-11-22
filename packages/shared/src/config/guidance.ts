@@ -1,12 +1,12 @@
 import type { ResourceCost } from './resources.ts';
 
-export const QUEST_IDS = ['farm', 'spearmen', 'land'] as const;
+export const QUEST_IDS = ['farm', 'barracks', 'land'] as const;
 export type QuestId = (typeof QUEST_IDS)[number];
+export type QuestStepId = QuestId | 'settle';
 
-export const FIRST_TRAINING = { unit: 'spearman', count: 10 } as const;
 export const QUEST_REWARDS: Readonly<Record<QuestId, ResourceCost>> = {
   farm: { wood: 60 },
-  spearmen: { food: 50 },
+  barracks: { food: 50 },
   land: { gold: 50 },
 };
 

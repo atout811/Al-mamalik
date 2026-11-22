@@ -6,8 +6,12 @@ import {
   buildSeconds,
   currentAmount,
   CAPITAL_BASE_RATE_PER_HOUR,
+  ARMY_ABROAD_UPKEEP_MULTIPLIER,
+  armyUpkeep,
   FOOD_PER_PERSON_PER_HOUR,
   STARTING_POPULATION,
+  STARTING_ARMY,
+  MS_PER_HOUR,
   checkPlacement,
   buildCity,
   suggestSpot,
@@ -140,7 +144,7 @@ describe('building', () => {
     const seconds = buildSeconds('farm', 1);
     const foodAfterPaying = amountOf(await get(), 'food');
 
-    clock = STARTS + 10 * 24 * 3600 * SECOND;
+    clock = STARTS + 2 * MS_PER_HOUR;
     const late = await get();
     const state = late.resources['food'];
     expect(state?.updatedAt).toBe(STARTS + seconds * SECOND);
@@ -389,4 +393,6 @@ describe('capital deposits and placement', () => {
 });
 
 /** The starting people eat and pay tax from the first hour. */
-const EATEN = STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR;
+const EATEN =
+  STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR +
+  armyUpkeep(STARTING_ARMY, false, ARMY_ABROAD_UPKEEP_MULTIPLIER).food;

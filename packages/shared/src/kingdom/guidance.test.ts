@@ -7,8 +7,7 @@ import {
   dayOneQuests,
   defenceEstimate,
   deriveEconomy,
-  FIRST_TRAINING,
-  firstTrainingStep,
+  activeDayOneStep,
   kingdomUpkeep,
   MS_PER_HOUR,
   QUEST_REWARDS,
@@ -128,46 +127,34 @@ describe('guidance', () => {
     ).toBeNull();
   });
 
-  it('guides the player to a barracks, counts queued spearmen and checks headroom', () => {
-    const state = {
-      ...basic,
-      population: 40,
-      populationCap: 60,
-      militaryPopulation: 0,
-      training: [],
-      quests: { builtFarm: true, trainedSpearmen: 0, capturedLand: false, claimed: [] },
+  it('guides through farm, barracks, camp and settlement in order', () => {
+    const evidence = {
+      builtFarm: false,
+      builtBarracks: false,
+      capturedLand: false,
+      settledLand: false,
+      claimed: [],
     };
-    expect(firstTrainingStep(state, 0)).toEqual({ kind: 'build', building: 'barracks' });
-    const withBarracks = {
-      ...state,
-      buildings: [...state.buildings, { regionId: capital.id, type: 'barracks', level: 1 }],
-    };
-    const queued = { unit: 'spearman', buildingType: 'barracks', status: 'queued' } as const;
-    expect(firstTrainingStep({ ...withBarracks, training: [{ ...queued, count: 6 }] }, 0)).toMatchObject({
-      kind: 'order',
-      count: 4,
-    });
-    expect(firstTrainingStep({ ...withBarracks, training: [{ ...queued, count: 10 }] }, 0)).toEqual({
-      kind: 'waiting',
-    });
-    expect(firstTrainingStep({ ...withBarracks, militaryPopulation: 15 }, 0)).toEqual({
-      kind: 'blocked',
-      error: 'not_enough_population',
-    });
+    const orders = [{ type: 'farm' }, { type: 'barracks' }];
+    expect(activeDayOneStep(evidence, [])).toBe('farm');
+    expect(activeDayOneStep(evidence, orders.slice(0, 1))).toBe('barracks');
+    expect(activeDayOneStep(evidence, orders)).toBe('land');
+    expect(activeDayOneStep({ ...evidence, capturedLand: true }, orders)).toBe('settle');
+    expect(activeDayOneStep({ ...evidence, capturedLand: true, settledLand: true }, orders)).toBeNull();
   });
 
   it('unlocks quest steps from historical evidence and keeps the reward separate', () => {
     const evidence = {
       builtFarm: false,
-      trainedSpearmen: FIRST_TRAINING.count,
+      builtBarracks: true,
       capturedLand: false,
+      settledLand: false,
       claimed: [],
     };
     expect(dayOneQuests(evidence)[1]).toMatchObject({ complete: true, unlocked: false, claimed: false });
     expect(dayOneQuests({ ...evidence, builtFarm: true })[2]).toMatchObject({
       complete: false,
       unlocked: true,
-      progress: 0,
     });
     const before = currentAmount(starting.wood, MS_PER_HOUR);
     const after = applyReward(starting, QUEST_REWARDS.farm, MS_PER_HOUR);
@@ -176,6 +163,9 @@ describe('guidance', () => {
       updatedAt: MS_PER_HOUR,
     });
     expect(starting.wood.updatedAt).toBe(0);
+    expect(
+      dayOneQuests({ ...evidence, builtFarm: true, builtBarracks: false, claimed: ['spearmen'] })[1],
+    ).toMatchObject({ complete: true, claimed: true });
     expect(dayOneQuests({ ...evidence, claimed: ['farm'] })[0]).toMatchObject({
       complete: true,
       claimed: true,

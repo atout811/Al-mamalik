@@ -213,6 +213,7 @@ export function kitIconButton(
 /* --------------------------------------------------------------- list row */
 
 export type RowOpts = {
+  wrapTitle?: boolean;
   x: number;
   y: number;
   w: number;
@@ -255,15 +256,19 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
     parts.push(scene.add.image(rtl ? startX - 16 : startX + 16, h / 2, o.icon).setScale(0.5));
     textX = rtl ? startX - 42 : startX + 42;
   }
-  const tw = o.w - 140;
-  const title = kitText(scene, textX, o.subtitle ? h / 2 - 11 : h / 2, o.title, {
+  const tw = o.w - (o.wrapTitle && !o.icon ? (o.value ? 88 : 36) : 140);
+  const title = kitText(scene, textX, o.subtitle ? (h - 22) / 2 : h / 2, o.title, {
     size: 18,
     bold: true,
     width: tw,
   });
-  parts.push(shrinkToLine(title, o.title, 18, 13));
+  parts.push(o.wrapTitle ? title : shrinkToLine(title, o.title, 18, 13));
   if (o.subtitle) {
-    const sub = kitText(scene, textX, h / 2 + 11, o.subtitle, { size: 14, color: COLORS.inkSoft, width: tw });
+    const sub = kitText(scene, textX, o.wrapTitle ? h - 15 : h / 2 + 11, o.subtitle, {
+      size: 14,
+      color: COLORS.inkSoft,
+      width: tw,
+    });
     parts.push(shrinkToLine(sub, o.subtitle, 14, 11));
   }
   if (o.value) {

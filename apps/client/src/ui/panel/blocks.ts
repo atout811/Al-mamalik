@@ -27,6 +27,7 @@ export type Block =
       icon?: string;
       onTap?: () => void;
       h?: number;
+      wrapTitle?: boolean;
     }
   | ({ k: 'button' } & ButtonSpec)
   | { k: 'buttons'; items: ButtonSpec[] }

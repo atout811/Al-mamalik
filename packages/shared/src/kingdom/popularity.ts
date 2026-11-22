@@ -117,6 +117,13 @@ export const moodOf = (popularity: number): Mood => bandOf(popularity).mood;
 /** Share of the population that arrives (+) or leaves (−) each hour at this popularity. */
 export const populationRatePerHour = (popularity: number): number => bandOf(popularity).ratePerHour;
 
+function peopleChange(state: PeopleState, inputs: PopularityInputs): number {
+  const rate = populationRatePerHour(state.popularity);
+  if (rate > 0 && state.population >= inputs.populationCap) return 0;
+  if (rate < 0 && state.population <= Math.max(POPULARITY.minPopulation, inputs.military)) return 0;
+  return state.population * rate;
+}
+
 function step(state: PeopleState, inputs: PopularityInputs, to: UtcMillis): PeopleState {
   const hours = (to - state.updatedAt) / MS_PER_HOUR;
   const target = targetPopularity(inputs, state.population, state.updatedAt);
@@ -179,11 +186,8 @@ export function nextPopularityWatch(
   const future = times.filter((t) => t > now);
   const target = targetPopularity(inputs, state.population, now);
   const movingPopularity = Math.abs(target - state.popularity) > 0.5;
-  const rate = populationRatePerHour(state.popularity);
-  const floor = Math.max(POPULARITY.minPopulation, inputs.military);
-  const movingPeople =
-    rate > 0 ? state.population < inputs.populationCap - 0.5 : rate < 0 && state.population > floor + 0.5;
-  if (movingPopularity || movingPeople) future.push(now + POPULARITY.recheckHours * MS_PER_HOUR);
+  if (movingPopularity || peopleChange(state, inputs) !== 0)
+    future.push(now + POPULARITY.recheckHours * MS_PER_HOUR);
   return future.length ? Math.min(...future) : null;
 }
 
@@ -205,7 +209,7 @@ export function popularityView(state: PeopleState, inputs: PopularityInputs, at:
     popularity: state.popularity,
     target: targetPopularity(inputs, state.population, at),
     mood: moodOf(state.popularity),
-    populationChangePerHour: Math.round(state.population * populationRatePerHour(state.popularity) * 10) / 10,
+    populationChangePerHour: Math.round(peopleChange(state, inputs) * 10) / 10,
     reasons,
     goldPerHour: rates.gold,
     foodPerHour: rates.food,

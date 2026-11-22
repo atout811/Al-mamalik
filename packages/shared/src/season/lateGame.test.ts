@@ -4,10 +4,16 @@ import { unitTotal } from '../army/march.ts';
 import { planTraining } from '../army/training.ts';
 import { planBuild } from '../buildings/plan.ts';
 import { buildSeconds } from '../buildings/levels.ts';
-import { BANDIT_GARRISON, BANDIT_REINFORCEMENTS, BANDIT_TERRAIN_MULTIPLIER } from '../config/map.ts';
+import {
+  BANDIT_GARRISON,
+  BANDIT_REINFORCEMENTS,
+  BANDIT_TERRAIN_MULTIPLIER,
+  HOME_CAMP,
+  RING_RADIUS,
+} from '../config/map.ts';
 import { CATCH_UP, CITADEL } from '../config/lateGame.ts';
 import { blacksmithPermille } from '../kingdom/blacksmith.ts';
-import { banditsAt, neutralGarrisonAt } from '../map/bandits.ts';
+import { banditsAt, isHomeCamp, neutralGarrisonAt } from '../map/bandits.ts';
 import { MS_PER_HOUR } from '../resources/currentAmount.ts';
 import { fieldBattleDefence } from '../siege/regionField.ts';
 import { simulateBattleV2 } from '../siege/sim.ts';
@@ -107,6 +113,17 @@ describe('Great Citadel points', () => {
 });
 
 describe('bandits level off', () => {
+  it('delays the home river camp but keeps normal recruitment at other rivers', () => {
+    const season = { startsAt, endsAt };
+    const home = isHomeCamp({ terrain: 'river', x: 0.5 + RING_RADIUS.frontier / 2, y: 0.5 });
+    const inner = isHomeCamp({ terrain: 'river', x: 0.5 + RING_RADIUS.inner / 2, y: 0.5 });
+    const graceEnd = startsAt + BANDIT_REINFORCEMENTS.homeCampGraceHours * MS_PER_HOUR;
+    expect(home).toBe(true);
+    expect(inner).toBe(false);
+    expect(neutralGarrisonAt('river', HOME_CAMP, startsAt, graceEnd - 1, season, home)).toEqual(HOME_CAMP);
+    expect(unitTotal(neutralGarrisonAt('river', HOME_CAMP, startsAt, graceEnd - 1, season, inner))).toBe(10);
+    expect(unitTotal(neutralGarrisonAt('river', HOME_CAMP, startsAt, graceEnd + DAY, season, home))).toBe(9);
+  });
   it('stop growing after a few days, and never by more than a handful of men', () => {
     const base = { spearman: 28, archer: 13 };
     const cap = BANDIT_REINFORCEMENTS.spearmen * BANDIT_REINFORCEMENTS.maxIntervals;

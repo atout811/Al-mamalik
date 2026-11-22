@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   buildCity,
+  buildCost,
   buildSeconds,
   CITY,
   currentAmount,
@@ -30,6 +31,7 @@ let clock = STARTS;
 let kingdomId = '';
 
 interface View {
+  populationCap: number;
   resources: Record<string, { amount: number; ratePerHour: number; cap: number; updatedAt: number }>;
   capitalRegionId: string;
   buildings: { type: string; level: number; col: number | null; row: number | null; outsideWalls: boolean }[];
@@ -97,6 +99,41 @@ describe('placing any building', () => {
       col: spot.col,
       row: spot.row,
     });
+  });
+});
+
+describe('demolishing a building', () => {
+  it('returns half once, drops the housing cap and updates production after demolishing a farm', async () => {
+    await buildAt('houses');
+    await buildAt('farm');
+    const before = await get();
+    const results = await Promise.all([
+      post('building-demolitions', { type: 'houses' }),
+      post('building-demolitions', { type: 'houses' }),
+    ]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const after = await get();
+    expect(after.buildings.some((b) => b.type === 'houses')).toBe(false);
+    expect(after.populationCap).toBeLessThan(before.populationCap);
+    expect(amount(after, 'wood') - amount(before, 'wood')).toBeCloseTo(
+      Math.floor((buildCost('houses', 1).wood ?? 0) / 2),
+    );
+    expect((await post('building-demolitions', { type: 'farm' })).statusCode).toBe(200);
+    expect((await get()).resources.food!.ratePerHour).toBeLessThan(before.resources.food!.ratePerHour);
+  });
+
+  it('protects the castle, storage and buildings that have unfinished work', async () => {
+    await buildAt('storehouse');
+    await buildAt('granary');
+    for (const [type, error] of [
+      ['castle', 'demolish_castle'],
+      ['storehouse', 'demolish_storage'],
+      ['granary', 'demolish_storage'],
+    ])
+      expect((await post('building-demolitions', { type })).json().error).toBe(error);
+    await buildAt('barracks');
+    expect((await post('training', { unit: 'spearman', count: 1 })).statusCode).toBe(201);
+    expect((await post('building-demolitions', { type: 'barracks' })).json().error).toBe('demolish_busy');
   });
 });
 

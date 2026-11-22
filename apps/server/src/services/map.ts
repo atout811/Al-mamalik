@@ -2,6 +2,7 @@ import {
   fullAllianceCap,
   ruinsEventsPerDay,
   neutralGarrisonAt,
+  isHomeCamp,
   generateSites,
   siteRatePerHour,
   type SiteKind,
@@ -166,10 +167,14 @@ export async function getSeasonMap(
   const endsAt = new Date(season?.ends_at ?? 0).getTime();
   const garrisonOf = (r: (typeof regions)[number]) =>
     unitTotal(
-      neutralGarrisonAt(r.terrain, cleanUnits(r.neutral_garrison), r.bandits_since.getTime(), now, {
-        startsAt,
-        endsAt,
-      }),
+      neutralGarrisonAt(
+        r.terrain,
+        cleanUnits(r.neutral_garrison),
+        r.bandits_since.getTime(),
+        now,
+        { startsAt, endsAt },
+        isHomeCamp({ terrain: r.terrain, x: r.map_x, y: r.map_y }),
+      ),
     );
   const citadelRegion = regions.find((r) => r.terrain === 'great_citadel');
   const lateGame = lateGameView(

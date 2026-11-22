@@ -132,7 +132,7 @@ beforeEach(async () => {
     ).json().kingdomId as string;
   aId = await join(A_USER, 'مملكة ألفا');
   bId = await join(B_USER, 'مملكة بيتا');
-  await startTestSeason(db, seasonId, STARTS);
+  await startTestSeason(db, seasonId, STARTS, 'no-starting-army');
 });
 
 afterEach(async () => {

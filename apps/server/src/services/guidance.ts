@@ -3,7 +3,6 @@ import {
   battleResult,
   buildResult,
   dayOneQuests,
-  FIRST_TRAINING,
   fortResult,
   RECENT_RESULTS_LIMIT,
   trainingResult,
@@ -18,19 +17,23 @@ import { lockKingdom, writeResources } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { resourcesFromRow } from './kingdoms.ts';
 
-export async function questEvidence(db: Queryable, id: string, claimed: QuestId[]): Promise<QuestEvidence> {
-  const [facts] = await db.query<{ farm: boolean; spearmen: number; land: boolean; settled: boolean }>(
+export async function questEvidence(
+  db: Queryable,
+  id: string,
+  claimed: QuestEvidence['claimed'],
+): Promise<QuestEvidence> {
+  const [facts] = await db.query<{ farm: boolean; barracks: boolean; land: boolean; settled: boolean }>(
     `select
         exists(select 1 from build_queue where kingdom_id = $1 and status = 'done' and building_type = 'farm') as farm,
-        coalesce((select sum(count) from training_queue where kingdom_id = $1 and status = 'done' and unit_type = $2), 0)::int as spearmen,
+        exists(select 1 from build_queue where kingdom_id = $1 and status = 'done' and building_type = 'barracks') as barracks,
         exists(select 1 from battles b where b.status = 'done' and b.attacker_kingdom_id = $1 and b.captured and b.result = 'attacker_won'
           and not exists(select 1 from kingdoms k where k.capital_region_id = b.region_id)) as land,
         exists(select 1 from settlements where kingdom_id = $1 and status = 'done') as settled`,
-    [id, FIRST_TRAINING.unit],
+    [id],
   );
   return {
     builtFarm: facts?.farm ?? false,
-    trainedSpearmen: facts?.spearmen ?? 0,
+    builtBarracks: facts?.barracks ?? false,
     capturedLand: facts?.land ?? false,
     settledLand: facts?.settled ?? false,
     claimed,
@@ -52,14 +55,19 @@ export async function claimQuest(
   await db.transaction(async (tx) => {
     const kingdom = await lockKingdom(tx, kingdomId);
     if (!kingdom || kingdom.player_id !== userId) throw new ApiError(404, 'not_found');
-    if (kingdom.claimed_quests.includes(quest)) return;
+    if (
+      kingdom.claimed_quests.includes(quest) ||
+      (quest === 'barracks' && kingdom.claimed_quests.includes('spearmen'))
+    )
+      return;
     if (kingdom.season_status === 'ended' || now >= kingdom.ends_at.getTime())
       throw new ApiError(409, 'season_closed');
     if (now < kingdom.starts_at.getTime()) throw new ApiError(409, 'season_not_started');
 
     const evidence = await questEvidence(tx, kingdomId, kingdom.claimed_quests);
     const eligible = dayOneQuests(evidence).find((step) => step.id === quest);
-    if (!eligible?.complete || !eligible.unlocked) throw new ApiError(409, 'quest_incomplete');
+    if (!eligible?.complete || !eligible.unlocked || !eligible.reward)
+      throw new ApiError(409, 'quest_incomplete');
     const resources = applyReward(resourcesFromRow(kingdom), eligible.reward, now);
     await writeResources(tx, kingdomId, resources, resources.food.updatedAt);
     await tx.query('update kingdoms set claimed_quests = array_append(claimed_quests, $2) where id = $1', [

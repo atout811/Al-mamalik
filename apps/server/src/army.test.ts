@@ -96,7 +96,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
-  await startTestSeason(db, seasonId, STARTS);
+  await startTestSeason(db, seasonId, STARTS, 'no-starting-army');
 });
 
 afterEach(async () => {

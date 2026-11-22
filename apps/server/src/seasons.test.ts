@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { CATCH_UP, MS_PER_HOUR as HOUR, seasonEndsAt } from '@mamalik/shared';
+import { CATCH_UP, MS_PER_HOUR as HOUR, seasonEndsAt, STARTING_ARMY } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { processDueEvents } from './services/events.ts';
 import { kingdomBonuses } from './services/lateGame.ts';
@@ -57,6 +57,14 @@ describe('season lobby', () => {
     expect(await processDueEvents(db, postponed)).toBe(1);
     expect(await startSeason(db, seasonId, postponed)).toBe('unchanged');
     expect(await counts()).toEqual([{ regions: 33, waiting: 0, reserves: 1 }]);
+    const armies = () =>
+      db.query(
+        `select a.units, a.status, a.region_id = k.capital_region_id as at_capital
+       from armies a join kingdoms k on k.id = a.kingdom_id where a.season_id = $1`,
+        [seasonId],
+      );
+    const starting = { units: STARTING_ARMY, status: 'stationed', at_capital: true };
+    expect(await armies()).toEqual(Array.from({ length: 3 }, () => starting));
     expect(
       await db.query(
         "select neutral_garrison from regions where season_id = $1 and terrain = 'great_citadel'",
@@ -72,6 +80,7 @@ describe('season lobby', () => {
       now: lateAt,
     });
     expect(pending).toBe(false);
+    expect(await armies()).toEqual(Array.from({ length: 4 }, () => starting));
     expect(
       await db.query('select is_reserve, claimed_at from start_slots where kingdom_id = $1', [kingdomId]),
     ).toEqual([{ is_reserve: true, claimed_at: new Date(lateAt) }]);

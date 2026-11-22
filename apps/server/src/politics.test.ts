@@ -43,7 +43,7 @@ beforeEach(async () => {
       (await joinSeason(db, { userId, seasonId, kingdomName: `Kingdom ${index}`, now: start })).kingdomId,
     );
   }
-  await startTestSeason(db, seasonId, start);
+  await startTestSeason(db, seasonId, start, 'no-starting-army');
 });
 afterEach(async () => {
   await app.close();
@@ -158,6 +158,8 @@ describe('politics API', () => {
     await db.query(
       'update kingdoms set gold_rate_per_hour = 0, wood_rate_per_hour = 0, iron_rate_per_hour = 0',
     );
+    // Keep the manually frozen rates for the duration of the caravan experiment.
+    await db.query("delete from scheduled_events where type = 'popularity_watch'");
     const [from] = await stock(0);
     const [to] = await stock(1);
     const gift = await post(0, '/gifts', {
@@ -285,6 +287,7 @@ describe('round 3 merchant and pacts', () => {
       'update kingdoms set gold_amount = 100, gold_rate_per_hour = 0 where id = any($1::uuid[])',
       [kingdoms.slice(0, 2)],
     );
+    await db.query("delete from scheduled_events where type = 'popularity_watch'");
     clock = firstEnd;
     await processDueEvents(db, clock);
     await processDueEvents(db, clock);

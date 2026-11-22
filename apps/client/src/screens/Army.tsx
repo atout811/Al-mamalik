@@ -37,6 +37,7 @@ import type { KingdomState } from '../useKingdom.ts';
 import { RebellionSheet } from './RebellionSheet.tsx';
 import { effectLine } from './goalPicker.ts';
 import { MarchSheet } from './MarchSheet.tsx';
+import { growthHintBlocks } from '../kingdom/peoplePanel.ts';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
 const LAST_TRAIN = 'mamalik.lasttrain.';
@@ -269,6 +270,13 @@ export function useArmyBlocks(
       ? ERROR_MESSAGES.not_enough_resources
       : null;
   const training: Block[] = [
+    ...growthHintBlocks(
+      kingdom.population,
+      kingdom.populationCap,
+      kingdom.people.populationChangePerHour,
+      busy,
+      () => void run(() => api.setPopularity(kingdom.id, { tax: 'low' }), false),
+    ),
     {
       k: 'chips',
       items: TRAINABLE.map((u) => ({ label: UNITS[u].nameAr, on: u === unit, onTap: () => setUnit(u) })),

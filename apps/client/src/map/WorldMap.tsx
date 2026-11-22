@@ -194,6 +194,8 @@ class MapScene extends AtlasScene {
   private statusPins = new Map<string, PinKind[]>();
   private reportPins: ReportPin[] = [];
   private spotObjects: Phaser.GameObjects.Graphics[] = [];
+  private questTarget: string | null = null;
+  private questRing: Phaser.GameObjects.Graphics | null = null;
   private sites: SitesLayer | null = null;
   /** Called once, on the first frame after the ground is baked and the camera is on the capital. */
   onDrawn: (() => void) | null = null;
@@ -241,6 +243,7 @@ class MapScene extends AtlasScene {
     this.draw();
     this.drawPins();
     this.drawStatus();
+    this.drawQuestRing();
   }
 
   refresh(atlas: AtlasMap) {
@@ -380,10 +383,7 @@ class MapScene extends AtlasScene {
       g.destroy();
     }
     this.spotObjects = [];
-    const [x, y] = centre;
-    const ring = this.add.graphics().setDepth(TOP + 11);
-    ring.lineStyle(7, p.umber, 0.8).strokeEllipse(x, y + 26, 96, 50);
-    ring.lineStyle(4, p.sun, 1).strokeEllipse(x, y + 26, 96, 50);
+    const ring = this.spotlightRing(centre);
     this.spotObjects.push(ring);
     this.tweens.add({
       targets: ring,
@@ -396,6 +396,38 @@ class MapScene extends AtlasScene {
         this.spotObjects = this.spotObjects.filter((g) => g !== ring);
       },
     });
+  }
+
+  setQuestTarget(id: string | null) {
+    if (id === this.questTarget) return;
+    this.questTarget = id;
+    if (this.ready) this.drawQuestRing();
+  }
+
+  private spotlightRing([x, y]: readonly [number, number]) {
+    const ring = this.add.graphics().setDepth(TOP + 11);
+    ring.lineStyle(7, p.umber, 0.8).strokeEllipse(x, y + 26, 96, 50);
+    ring.lineStyle(4, p.sun, 1).strokeEllipse(x, y + 26, 96, 50);
+    return ring;
+  }
+
+  private drawQuestRing() {
+    if (this.questRing) {
+      this.tweens.killTweensOf(this.questRing);
+      this.questRing.destroy();
+      this.questRing = null;
+    }
+    const centre = this.questTarget && this.geo.centres[this.regionIndex(this.questTarget)];
+    if (!centre) return;
+    this.questRing = this.spotlightRing(centre);
+    if (!this.reduced)
+      this.tweens.add({
+        targets: this.questRing,
+        alpha: { from: 1, to: 0.55 },
+        duration: 640,
+        yoyo: true,
+        repeat: -1,
+      });
   }
 
   protected override motionChanged() {
@@ -1411,6 +1443,7 @@ export interface WorldMapHandle {
 export function WorldMap({
   atlas,
   selectedId,
+  questTarget,
   onSelect,
   readNow,
   handle,
@@ -1431,6 +1464,7 @@ export function WorldMap({
   iron: Map<string, boolean>;
   atlas: AtlasMap;
   selectedId: string | null;
+  questTarget: string | null;
   readNow: () => number;
   onSelect: (id: string | null) => void;
   handle: RefObject<WorldMapHandle | null>;
@@ -1466,6 +1500,9 @@ export function WorldMap({
     scene.current?.setSelected(selectedId);
   }, [selectedId]);
   useEffect(() => {
+    scene.current?.setQuestTarget(questTarget);
+  }, [questTarget]);
+  useEffect(() => {
     scene.current?.setMoment(moment);
   }, [moment]);
   useEffect(() => {
@@ -1491,6 +1528,7 @@ export function WorldMap({
         );
         instance.setIron(iron);
         instance.setSelected(selectedId);
+        instance.setQuestTarget(questTarget);
         instance.setMoment(moment);
         instance.setPins(pins);
         instance.setStatus(status, reports);

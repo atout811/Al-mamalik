@@ -46,6 +46,8 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     id: 'builder',
     everyHours: 4,
     capital: [
+      ['farm', 1],
+      ['barracks', 1],
       ['houses', 3],
       ['storehouse', 2],
       ['granary', 2],
@@ -201,7 +203,8 @@ export class ScriptedBot {
     if (mine) this.points.push({ at: now, points: mine.points });
 
     await this.answerPacts(now, base, k);
-    if (this.persona.id === 'builder' || this.persona.id === 'turtle') await this.settle(now, base, k, map);
+    if ((this.persona.id === 'builder' && k.quests.capturedLand) || this.persona.id === 'turtle')
+      await this.settle(now, base, k, map);
     await this.build(now, base, k);
     await this.people(now, base, k);
     await this.sites(now, base, k, map);
