@@ -57,11 +57,15 @@ export const CITADEL = {
 /** Catch-up (GDD: the last 3 get 25% faster building and 15% cheaper training). */
 export const CATCH_UP = {
   /** At most this many kingdoms count as "bottom"; smaller seasons use a third of the players, at least one. */
-  bottomCount: 3,
-  bottomShareOfPlayers: 1 / 3,
+  bottom: { perPlayers: 3, min: 1, max: 6 },
   buildTimeFactor: 0.75,
   trainCostFactor: 0.85,
 } as const;
+
+/** Daily event budget from Contest onward. The ruins event handler lands in G6. */
+export const RUINS_EVENTS = { perPlayers: 4, min: 1 } as const;
+export const ruinsEventsPerDay = (players: number): number =>
+  Math.max(RUINS_EVENTS.min, Math.floor(players / RUINS_EVENTS.perPlayers));
 
 /** GDD: a win against the #1 kingdom counts 1.5×. */
 export const LEADER_BOUNTY = { multiplier: 1.5 } as const;

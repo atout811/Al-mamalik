@@ -3,10 +3,10 @@ import type { FastifyInstance } from 'fastify';
 import { STARTING_RESOURCES } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
-import { createSeason } from './services/seasons.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
+import { createSeason, startSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
-const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 22, 12);
 const STARTS = Date.UTC(2026, 10, 23, 7);
 
@@ -113,42 +113,14 @@ describe('profile', () => {
   });
 });
 
-describe('createSeason', () => {
-  it('stores the whole generated map', async () => {
-    const { seasonId } = await createSeason(db, {
-      name: 'S1',
-      players: 5,
-      startsAt: STARTS,
-      lengthDays: 7,
-      seed: 'x',
-    });
-    const [counts] = await db.query<{ regions: number; edges: number; slots: number }>(
-      `select (select count(*)::int from regions where season_id = $1) as regions,
-              (select count(*)::int from region_adjacency where season_id = $1) as edges,
-              (select count(*)::int from start_slots where season_id = $1) as slots`,
-      [seasonId],
-    );
-    expect(counts).toMatchObject({ regions: 31, slots: 5 });
-    expect(counts?.edges).toBeGreaterThan(31);
-
-    const [season] = await db.query<{ ends_at: Date; max_players: number }>(
-      'select ends_at, max_players from seasons where id = $1',
-      [seasonId],
-    );
-    expect(season?.ends_at.getTime()).toBe(Date.UTC(2026, 10, 29, 20)); // day 7, 22:00 Cairo
-    expect(season?.max_players).toBe(5);
-  });
-});
-
 describe('seasons', () => {
   let seasonId: string;
 
   beforeEach(async () => {
     ({ seasonId } = await createSeason(db, {
       name: 'تجريبي',
-      players: 3,
+      seatsMax: 3,
       startsAt: STARTS,
-      lengthDays: 7,
       seed: 's',
     }));
     await signUp(users.hesham, 'هشام');
@@ -172,6 +144,8 @@ describe('seasons', () => {
     const res = await join(users.hesham, seasonId, 'مملكة الشمال');
     expect(res.statusCode).toBe(201);
     const { kingdomId } = res.json();
+    await startTestSeason(db, seasonId, STARTS);
+    clock = STARTS;
 
     const view = await app.inject({
       method: 'GET',
@@ -211,18 +185,9 @@ describe('seasons', () => {
     for (const r of owned) expect(r.neutral_garrison).toEqual({});
 
     const list = await app.inject({ method: 'GET', url: '/seasons', headers: as(users.hesham) });
-    expect(list.json().seasons[0]).toMatchObject({ playerCount: 1, myKingdomId: kingdomId });
+    expect(list.json().seasons[0]).toMatchObject({ playerCount: 3, myKingdomId: kingdomId });
     const me = await app.inject({ method: 'GET', url: '/me', headers: as(users.hesham) });
     expect(me.json().kingdoms).toEqual([{ id: kingdomId, seasonId, name: 'مملكة الشمال' }]);
-  });
-
-  it('starts the production clock at join time when joining a running season', async () => {
-    clock = STARTS + 5 * HOUR;
-    const { kingdomId } = (await join(users.hesham, seasonId, 'الشمال')).json();
-    const { kingdom } = (
-      await app.inject({ method: 'GET', url: `/kingdoms/${kingdomId}`, headers: as(users.hesham) })
-    ).json();
-    expect(kingdom.resources.wood.updatedAt).toBe(STARTS + 5 * HOUR);
   });
 
   it('needs a profile first', async () => {
@@ -268,6 +233,7 @@ describe('seasons', () => {
       join(users.sara, seasonId, 'الشرق'),
     ]);
     expect(results.map((r) => r.statusCode)).toEqual([201, 201, 201]);
+    await startSeason(db, seasonId, STARTS);
     const capitals = await db.query<{ capital_region_id: string }>(
       'select capital_region_id from kingdoms where season_id = $1',
       [seasonId],
@@ -283,6 +249,7 @@ describe('seasons', () => {
 
   it('fills slots in spread order', async () => {
     const { kingdomId } = (await join(users.hesham, seasonId, 'الشمال')).json();
+    await startTestSeason(db, seasonId, STARTS);
     const [slot] = await db.query<{ fill_order: number }>(
       'select fill_order from start_slots where kingdom_id = $1',
       [kingdomId],
@@ -290,26 +257,8 @@ describe('seasons', () => {
     expect(slot?.fill_order).toBe(0);
   });
 
-  it('skips a free slot whose land someone already took', async () => {
-    await signUp(users.omar, 'عمر');
-    const { kingdomId: omarKingdom } = (await join(users.omar, seasonId, 'الجنوب')).json();
-    // Omar captures the capital site of the next free slot.
-    await db.query(
-      `update regions set owner_kingdom_id = $1
-       where id = (select capital_region_id from start_slots
-                   where season_id = $2 and kingdom_id is null order by fill_order limit 1)`,
-      [omarKingdom, seasonId],
-    );
-    const { kingdomId } = (await join(users.hesham, seasonId, 'الشمال')).json();
-    const [slot] = await db.query<{ fill_order: number }>(
-      'select fill_order from start_slots where kingdom_id = $1',
-      [kingdomId],
-    );
-    expect(slot?.fill_order).toBe(2);
-  });
-
   it('refuses to join an ended season', async () => {
-    clock = Date.UTC(2026, 10, 30);
+    clock = Date.UTC(2026, 11, 21);
     expect((await join(users.hesham, seasonId, 'الشمال')).json()).toMatchObject({
       error: 'season_closed',
       details: { code: 'season_closed', hint: expect.any(String) },

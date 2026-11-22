@@ -147,13 +147,13 @@ describe('catch-up and bounty in the ranking', () => {
     ...extra,
   });
 
-  it('sizes the bottom group: 3, or a third of a small season', () => {
-    expect([2, 3, 5, 8, 9, 12, 15].map(bottomGroupSize)).toEqual([1, 1, 2, 3, 3, 3, 3]);
+  it('uses a third of the roster rounded down, with a minimum of one and a maximum of six', () => {
+    expect([2, 3, 5, 8, 9, 12, 15, 20, 24].map(bottomGroupSize)).toEqual([1, 1, 1, 2, 3, 4, 5, 6, 6]);
   });
 
-  it('marks the bottom three and the leader once scores differ', () => {
+  it('marks the bottom two and the leader once scores differ', () => {
     const rows = rankScores([k('a', 9), k('b', 7), k('c', 5), k('d', 4), k('e', 3), k('f', 2), k('g', 1)]);
-    expect(rows.filter((r) => r.catchUp).map((r) => r.kingdomId)).toEqual(['e', 'f', 'g']);
+    expect(rows.filter((r) => r.catchUp).map((r) => r.kingdomId)).toEqual(['f', 'g']);
     expect(rows.filter((r) => r.leader).map((r) => r.kingdomId)).toEqual(['a']);
   });
 

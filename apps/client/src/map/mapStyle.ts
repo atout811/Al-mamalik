@@ -105,7 +105,7 @@ export function prepareAtlas(map: MapVisualFeed) {
         return visible.has(id) && (prev === undefined || graph.get(prev)?.has(id));
       }),
   );
-  return { regions, colours, marches, edges: map.edges, myKingdomId: map.myKingdomId };
+  return { regions, colours, marches, edges: map.edges, myKingdomId: map.myKingdomId, season: map.season };
 }
 
 export type AtlasMap = ReturnType<typeof prepareAtlas>;

@@ -4,6 +4,7 @@ export interface AuthUser {
   /** Supabase auth user id (= players.id). */
   readonly id: string;
   readonly email?: string;
+  readonly seasonAdmin?: boolean;
 }
 
 /** Turns a bearer token into a user, or throws. Injected so tests don't need Supabase. */
@@ -31,6 +32,9 @@ export function supabaseVerifier(opts: {
         : await jwtVerify(token, key, verifyOpts);
     if (typeof payload.sub !== 'string' || payload.sub === '') throw new Error('token has no subject');
     const email = typeof payload['email'] === 'string' ? payload['email'] : undefined;
-    return email ? { id: payload.sub, email } : { id: payload.sub };
+    const metadata = payload['app_metadata'];
+    const seasonAdmin =
+      !!metadata && typeof metadata === 'object' && 'role' in metadata && metadata.role === 'admin';
+    return { id: payload.sub, ...(email ? { email } : {}), ...(seasonAdmin ? { seasonAdmin } : {}) };
   };
 }

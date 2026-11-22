@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
-import { createSeason, joinSeason } from '../../../server/src/services/seasons.ts';
+import { createSeason, joinSeason, startSeason } from '../../../server/src/services/seasons.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -22,6 +22,10 @@ if (process.env.PLAYTEST !== '1' || process.env.NODE_ENV === 'production') {
 const { values } = parseArgs({
   options: { players: { type: 'string' }, speed: { type: 'string' }, reset: { type: 'boolean' } },
 });
+const apiPort = Number(process.env.PLAYTEST_API_PORT ?? 3100);
+const clientPort = Number(process.env.PLAYTEST_CLIENT_PORT ?? 5180);
+const apiUrl = `http://127.0.0.1:${apiPort}`;
+const clientUrl = `http://127.0.0.1:${clientPort}`;
 const requestedSpeed = values.speed ?? process.env.PLAYTEST_SPEED;
 const speed = Number(requestedSpeed ?? 360);
 const players = Number(values.players ?? 6);
@@ -80,13 +84,13 @@ try {
     id: string;
     starts_at: Date;
     clock: ClockState | null;
-    max_players: number;
+    players: number;
   }>(
-    `select s.id, s.starts_at, s.max_players, p.clock from seasons s
+    `select s.id, s.starts_at, coalesce((s.config->>'startPlayers')::int, s.seats_max) as players, p.clock from seasons s
      left join local_db.playtest p on p.season_id = s.id order by s.starts_at desc limit 1`,
   );
-  if (saved && values.players && saved.max_players !== players) {
-    throw new Error(`This run has ${saved.max_players} players. Use --reset to change the roster.`);
+  if (saved && values.players && saved.players !== players) {
+    throw new Error(`This run has ${saved.players} players. Use --reset to change the roster.`);
   }
   const realOrigin = Date.now();
   const startsAt = saved?.starts_at.getTime() ?? realOrigin;
@@ -97,7 +101,6 @@ try {
     (
       await createSeason(db, {
         name: 'Playtest',
-        players,
         startsAt,
         seed: randomUUID(),
       })
@@ -108,11 +111,8 @@ try {
   clock.apply(anchor);
 
   // Keep standard JWT verification available on the fallback path with isolated, ephemeral credentials.
-  const verify = playtestVerifier(
-    db,
-    supabaseVerifier({ supabaseUrl: 'http://127.0.0.1:3100', jwtSecret: randomUUID() }),
-  );
-  const names = Array.from({ length: saved?.max_players ?? players }, (_, i) => `bot${i + 1}`);
+  const verify = playtestVerifier(db, supabaseVerifier({ supabaseUrl: apiUrl, jwtSecret: randomUUID() }));
+  const names = Array.from({ length: saved?.players ?? players }, (_, i) => `bot${i + 1}`);
   for (const name of names) {
     const { id: userId } = await verify(`playtest:${name}`);
     const [joined] = await db.query('select 1 from kingdoms where player_id = $1 and season_id = $2', [
@@ -121,13 +121,13 @@ try {
     ]);
     if (!joined) await joinSeason(db, { userId, seasonId, kingdomName: name, now: startsAt });
   }
-  await db.query("update seasons set status = 'active' where id = $1 and status = 'pending'", [seasonId]);
+  await startSeason(db, seasonId, startsAt);
 
-  app = buildApp({ db, verifyToken: verify, now: clock.now, appUrl: 'http://127.0.0.1:5180' });
+  app = buildApp({ db, verifyToken: verify, now: clock.now, appUrl: clientUrl });
   registerPlaytestRoutes(app, db, clock, verify, seasonId, () => stop());
-  await app.listen({ host: '127.0.0.1', port: 3100 });
-  console.log(`Playtest season ${seasonId}${saved ? ' (resumed)' : ''}\nAPI http://127.0.0.1:3100`);
-  for (const name of names) console.log(`  ${name}  http://127.0.0.1:5180/?playtest=${name}`);
+  await app.listen({ host: '127.0.0.1', port: apiPort });
+  console.log(`Playtest season ${seasonId}${saved ? ' (resumed)' : ''}\nAPI ${apiUrl}`);
+  for (const name of names) console.log(`  ${name}  ${clientUrl}/?playtest=${name}`);
 
   async function poll() {
     try {

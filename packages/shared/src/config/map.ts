@@ -1,15 +1,39 @@
-/**
- * World map generation (GDD § الخريطة والأراضي). First-pass values.
- *
- * The map is built from one identical "wedge" per player, rotated around the Great Citadel, so every
- * start position is the same distance from the centre and from its neighbours. Each wedge has 6
- * regions, so a map has 6 × players + 1 regions (GDD: about 6 per player).
- */
 import type { TerrainId } from './terrain.ts';
 import type { UnitId } from './units.ts';
+import { LATE_JOIN, REGIONS_PER_PLAYER, SEASON_START } from './season.ts';
 
-export const MIN_SEASON_PLAYERS = 3;
-export const MAX_SEASON_PLAYERS = 16;
+export const MIN_SEASON_PLAYERS = SEASON_START.minPlayers;
+export const MAX_SEASON_PLAYERS = 20;
+
+export const MAP_SCALING = {
+  regionsPerPlayer: REGIONS_PER_PLAYER,
+  citadel: { spearman: [60, 6], swordsman: [50, 4], archer: [50, 5] },
+  drawRadius: { perPlayers: 6, min: 0.8, max: 1.85 },
+  citadelSpriteScaleOver12: 1.3,
+  citadelSpriteScaleThreshold: 12,
+} as const;
+
+export function reserveWedgeCount(players: number, seatsMax = MAX_SEASON_PLAYERS): number {
+  const { perPlayers, min, max } = LATE_JOIN.reserve;
+  return Math.max(
+    0,
+    Math.min(seatsMax - players, Math.max(min, Math.min(max, Math.floor(players / perPlayers)))),
+  );
+}
+
+export function mapDrawRadius(wedges: number): number {
+  const { perPlayers, min, max } = MAP_SCALING.drawRadius;
+  return Math.max(min, Math.min(max, Math.sqrt(wedges / perPlayers)));
+}
+
+export function citadelGarrison(players: number): Garrison {
+  return Object.fromEntries(
+    Object.entries(MAP_SCALING.citadel).map(([unit, [base, perPlayer]]) => [
+      unit,
+      base + players * perPlayer,
+    ]),
+  );
+}
 
 /** Distance from the centre of each ring, 0..1. Used for drawing only. */
 export const RING_RADIUS = {
@@ -27,16 +51,17 @@ export const LAYOUT_JITTER = 0.012;
 /** One gold mine for roughly every three players, never fewer than one. */
 export const PLAYERS_PER_GOLD_MINE = 3;
 
-/** Terrain decks, repeated to length and shuffled (inner, middle) or used in order (frontier). */
-export const INNER_RING_TERRAIN: readonly TerrainId[] = ['ruins', 'pasture', 'mountain', 'river'];
-export const MIDDLE_RING_TERRAIN: readonly TerrainId[] = ['forest', 'plains', 'pasture', 'mountain'];
-/** Alternates around the frontier, so each player borders one of each when the player count is even. */
-export const FRONTIER_RING_TERRAIN: readonly TerrainId[] = ['mountain', 'river'];
-/** The two regions a player starts with besides the capital, in random order. */
-export const STARTING_REGION_TERRAIN: readonly [TerrainId, TerrainId] = ['plains', 'forest'];
-export const CAPITAL_TERRAIN: TerrainId = 'plains';
-/** Mountains in these rings have iron; frontier mountains are stone only. */
-export const IRON_RINGS: readonly Ring[] = ['inner', 'middle'];
+export const WEDGE_TERRAIN = {
+  capital: 'plains',
+  start: ['plains', 'forest'],
+  homeWild: { terrain: 'mountain', hasIron: true },
+  homeCamp: 'river',
+  frontier: ['forest', 'plains', 'mountain'],
+  middle: 'pasture',
+  inner: ['ruins', 'river', 'mountain'],
+  innerIronTerrain: 'mountain',
+} as const;
+export const HOME_CAMP: Garrison = { spearman: 6, archer: 2 };
 
 export type Garrison = Readonly<Partial<Record<UnitId, number>>>;
 
@@ -50,6 +75,7 @@ export const BANDIT_GARRISON: Readonly<Record<Ring, Garrison>> = {
 };
 /** Start-slot regions nobody has claimed yet get this light garrison. */
 export const UNCLAIMED_START_GARRISON: Garrison = { spearman: 8 };
+export const RESERVE_START_GARRISON_MULTIPLIER = 3;
 /** Multiplier on bandit numbers by terrain. */
 export const BANDIT_TERRAIN_MULTIPLIER: Readonly<Partial<Record<TerrainId, number>>> = {
   gold_mine: 1.5,
@@ -123,4 +149,25 @@ export const REGION_NAME_SUFFIXES: readonly string[] = [
   'الرماح',
   'الضباب',
   'السواقي',
+
+  'الشمس',
+  'السنابل',
+  'السحاب',
+  'الليمون',
+  'التين',
+  'الريحان',
+  'الزعتر',
+  'البردي',
+  'الحور',
+  'السدر',
+  'النورس',
+  'الكروان',
+  'العصافير',
+  'الظباء',
+  'الأقواس',
+  'القناديل',
+  'الأهلة',
+  'السلسبيل',
+  'الشلال',
+  'الزبرجد',
 ];

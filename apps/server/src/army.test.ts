@@ -10,6 +10,7 @@ import {
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -69,7 +70,10 @@ async function trainedSpearmen(n: number): Promise<View> {
 async function otherRegionId(): Promise<string> {
   const map = (await app.inject({ method: 'GET', url: `/seasons/${seasonId}/map`, headers })).json().map;
   const v = await get();
-  const found = map.regions.find((r: { id: string }) => r.id !== v.capitalRegionId);
+  const found = map.regions.find(
+    (r: { id: string; ownerKingdomId: string }) =>
+      r.id !== v.capitalRegionId && r.ownerKingdomId === kingdomId,
+  );
   return found.id;
 }
 
@@ -81,9 +85,8 @@ beforeEach(async () => {
   await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
   ({ seasonId } = await createSeason(db, {
     name: 'S',
-    players: 4,
+    seatsMax: 4,
     startsAt: STARTS,
-    lengthDays: 7,
     seed: 'a',
   }));
   const res = await app.inject({
@@ -93,6 +96,7 @@ beforeEach(async () => {
     payload: { kingdomName: 'مملكتي' },
   });
   kingdomId = res.json().kingdomId;
+  await startTestSeason(db, seasonId, STARTS);
 });
 
 afterEach(async () => {

@@ -2,7 +2,16 @@
 
 export const GAME_TIME_ZONE = 'Africa/Cairo';
 
-export const SEASON_LENGTH_DAYS = 21;
+export const SEASON_LENGTH_BY_PLAYERS = [
+  { maxPlayers: 4, days: 14 },
+  { maxPlayers: 20, days: 21 },
+] as const;
+export const SEASON_LENGTH_DAYS = SEASON_LENGTH_BY_PLAYERS[1].days;
+export const seasonLengthForPlayers = (players: number): number =>
+  SEASON_LENGTH_BY_PLAYERS.find((rule) => players <= rule.maxPlayers)?.days ?? SEASON_LENGTH_DAYS;
+export const LATE_JOIN = { hours: 48, reserve: { perPlayers: 5, min: 1, max: 2 }, catchUpHours: 72 } as const;
+export const SEASON_START = { minPlayers: 3, postponeHours: 24, maxPostpones: 3 } as const;
+export const JOURNAL_TOP_ITEMS = 5;
 /** The season ends on its last day at this local hour. */
 export const SEASON_END_LOCAL_HOUR = 22;
 
@@ -20,5 +29,5 @@ export const MIN_MARCH_HOURS = 3;
 
 export const ABSENCE_SHIELD_DAYS_PER_SEASON = 2;
 
-export const REGIONS_PER_PLAYER = 6;
+export const REGIONS_PER_PLAYER = 8;
 export const STARTING_REGIONS_BESIDES_CAPITAL = 2;

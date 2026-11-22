@@ -40,6 +40,7 @@ import { previewGoal } from './raids.ts';
 import { ApiError } from '../errors.ts';
 import { activePact } from './treaties.ts';
 import { strengthOf } from './lateGame.ts';
+import { checkReserveAttack } from './seasons.ts';
 
 /**
  * Last-seen data for an enemy region: what the player's own latest fight there showed (walls, gate, towers
@@ -209,6 +210,8 @@ export async function previewMarch(db: Db, input: MarchInput) {
   const { main: column, drops } = applyDrops(units, input.drops, route.path, map.regions, input.kingdomId);
   const target = map.regions.find((r) => r.id === route.path.at(-1));
   if (!target) throw new ApiError(404, 'not_found');
+  if (!target.ownerKingdomId)
+    await checkReserveAttack(db, map.seasonId, map.season.startsAt, target.id, input.now);
   const goal = input.goal ?? (input.mode === 'siege' && !route.blockedAt ? 'siege' : 'capture');
   const previous = map.regions.find((r) => r.id === route.path.at(-2));
   const plan = sanitizeAttackPlan(input.plan);

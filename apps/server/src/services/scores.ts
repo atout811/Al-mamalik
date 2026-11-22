@@ -6,9 +6,10 @@ export async function seasonScores(db: Queryable, seasonId: string, at: number) 
     id: string;
     name: string;
     overlord: string | null;
-    capital: string | null;
+    capital: string;
+    late_join_catch_up_until: Date | null;
   }>(
-    'select id, name, overlord_kingdom_id as overlord, capital_region_id as capital from kingdoms where season_id = $1',
+    'select id, name, overlord_kingdom_id as overlord, capital_region_id as capital, late_join_catch_up_until from kingdoms where season_id = $1 and capital_region_id is not null',
     [seasonId],
   );
   const regions = await db.query<{
@@ -42,5 +43,8 @@ export async function seasonScores(db: Queryable, seasonId: string, at: number) 
       citadelPoints: Number(citadel.find((c) => c.k === k.id)?.points ?? 0),
       regions: regions.filter((r) => r.owner === k.id).map((r) => ({ ...r, isCapital: r.id === k.capital })),
     })),
-  );
+  ).map((row) => {
+    const until = kingdoms.find((k) => k.id === row.kingdomId)?.late_join_catch_up_until?.getTime() ?? 0;
+    return { ...row, catchUp: row.catchUp || until > at };
+  });
 }

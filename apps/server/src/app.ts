@@ -53,7 +53,7 @@ import { getSeasonMap } from './services/map.ts';
 import { previewMarch, scoutRegion, sendBorderScout } from './services/scout.ts';
 import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
-import { joinSeason, listSeasons } from './services/seasons.ts';
+import { joinSeason, listSeasons, startSeason } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
 import { getLiveBattle } from './services/live.ts';
 import { politicsMember } from './services/politicsSupport.ts';
@@ -130,7 +130,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       [user.id],
     );
     const kingdoms = await deps.db.query<{ id: string; season_id: string; name: string }>(
-      'select id, season_id, name from kingdoms where player_id = $1 order by created_at desc',
+      'select id, season_id, name from kingdoms where player_id = $1 and capital_region_id is not null order by created_at desc',
       [user.id],
     );
     return {
@@ -177,7 +177,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.get('/seasons', async (req) => {
     const user = await requireUser(req);
-    return { seasons: await listSeasons(deps.db, user.id, now()), serverNow: now() };
+    return {
+      seasons: await listSeasons(deps.db, user.id, now()),
+      serverNow: now(),
+      seasonAdmin: !!user.seasonAdmin,
+    };
   });
 
   app.post('/seasons/:seasonId/join', async (req, reply) => {
@@ -191,6 +195,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       now: now(),
     });
     return reply.status(201).send(result);
+  });
+
+  app.post('/admin/seasons/:seasonId/start', async (req) => {
+    const user = await requireUser(req);
+    if (!user.seasonAdmin) throw new ApiError(403, 'forbidden');
+    return { result: await startSeason(deps.db, param(req, 'seasonId'), now()) };
   });
 
   app.get('/seasons/:seasonId/map', async (req) => {
@@ -566,7 +576,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = param(req, 'kingdomId');
     const { enabled } = StandingDefenceCommand.parse(req.body);
     const [updated] = await deps.db.query(
-      'update kingdoms set standing_defence = $3 where id = $1 and player_id = $2 returning id',
+      'update kingdoms set standing_defence = $3 where id = $1 and player_id = $2 and capital_region_id is not null returning id',
       [kingdomId, user.id, enabled],
     );
     if (!updated) throw new ApiError(404, 'not_found');

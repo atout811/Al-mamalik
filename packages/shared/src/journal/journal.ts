@@ -1,5 +1,5 @@
 import { BUILDINGS, type BuildingId } from '../config/buildings.ts';
-import { JOURNAL_LOCAL_HOUR } from '../config/season.ts';
+import { JOURNAL_LOCAL_HOUR, JOURNAL_TOP_ITEMS } from '../config/season.ts';
 import { CATCH_UP, LEADER_BOUNTY } from '../config/lateGame.ts';
 import { RESOURCES } from '../config/resources.ts';
 import { UNITS, type UnitId } from '../config/units.ts';
@@ -47,6 +47,7 @@ export interface JournalPactEnd {
 export interface JournalData {
   /** Season day, 1-based. */
   readonly dayNumber: number;
+  readonly playerCount?: number;
   readonly battles: readonly JournalBattle[];
   readonly kingdoms: readonly JournalKingdom[];
   readonly ranking?: readonly ScoreRow[];
@@ -145,8 +146,8 @@ function battleLine(b: JournalBattle): string {
 export function formatGroupJournal(data: JournalData): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${data.dayNumber}`, ''];
 
-  const playerFights = data.battles.filter((b) => b.defenderName).sort((a, b) => b.casualties - a.casualties);
-  const top = [...playerFights.slice(0, 3), ...data.battles.filter((b) => !b.defenderName)];
+  const count = Math.min(data.playerCount ?? data.kingdoms.length, JOURNAL_TOP_ITEMS);
+  const top = [...data.battles].sort((a, b) => b.casualties - a.casualties).slice(0, count);
   if (top.length === 0) {
     lines.push('😴 يوم هادي، مفيش معارك إمبارح.');
   } else {
@@ -171,7 +172,7 @@ export function formatGroupJournal(data: JournalData): string {
 
   if (data.ranking?.length) {
     lines.push('', '👑 الترتيب بالنقاط');
-    for (const k of data.ranking) {
+    for (const k of data.ranking.slice(0, count)) {
       const why = pointsLine(data, k.kingdomId);
       lines.push(`${k.rank}- ${k.name} (${k.points} نقطة)${why ? ` · ${why}` : ''}`);
     }

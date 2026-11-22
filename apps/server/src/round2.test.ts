@@ -17,6 +17,7 @@ import {
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { processDueEvents } from './services/events.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason, joinSeason } from './services/seasons.ts';
 import { settleBattles } from './test/battles.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -97,7 +98,7 @@ beforeEach(async () => {
   clock = start;
   db = await createTestDb();
   app = buildApp({ db, verifyToken: async (token) => ({ id: token }), now: () => clock });
-  ({ seasonId } = await createSeason(db, { name: 'Round2', players: 3, startsAt: start, seed: 'round2' }));
+  ({ seasonId } = await createSeason(db, { name: 'Round2', seatsMax: 3, startsAt: start, seed: 'round2' }));
   kingdoms = [];
   for (const [index, userId] of users.entries()) {
     await db.addAuthUser(userId);
@@ -106,6 +107,7 @@ beforeEach(async () => {
       (await joinSeason(db, { userId, seasonId, kingdomName: `Kingdom ${index}`, now: start })).kingdomId,
     );
   }
+  await startTestSeason(db, seasonId, start);
 });
 afterEach(async () => {
   await app.close();
@@ -246,16 +248,14 @@ describe('march preview', () => {
 
   it('says how much of the ETA is the night truce', async () => {
     const home = await capital(0);
-    const [target] = await db.query<{ id: string }>(
-      'select id from regions where owner_kingdom_id = $1 and id <> $2 order by id limit 1',
-      [kingdoms[1], await capital(1)],
-    );
+    const { via } = await chain(0);
+    await own(1, via);
     await station(0, home, { spearman: 8 });
     const ask = async () =>
       (
         await post(0, '/marches/preview', {
           fromRegionId: home,
-          targetRegionId: target?.id,
+          targetRegionId: via,
           units: { spearman: 8 },
         })
       ).json();

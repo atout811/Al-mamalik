@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { DIPLOMACY, MS_PER_HOUR, nextJournalAt, pactFee, type PoliticsView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { processDueEvents } from './services/events.ts';
+import { startTestSeason } from './test/startTestSeason.ts';
 import { createSeason, joinSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -33,7 +34,7 @@ beforeEach(async () => {
   clock = start;
   db = await createTestDb();
   app = buildApp({ db, verifyToken: async (token) => ({ id: token }), now: () => clock });
-  ({ seasonId } = await createSeason(db, { name: 'Diplomacy', players: 3, startsAt: start, seed: 'pacts' }));
+  ({ seasonId } = await createSeason(db, { name: 'Diplomacy', seatsMax: 3, startsAt: start, seed: 'pacts' }));
   kingdoms = [];
   for (const [index, userId] of users.entries()) {
     await db.addAuthUser(userId);
@@ -42,6 +43,7 @@ beforeEach(async () => {
       (await joinSeason(db, { userId, seasonId, kingdomName: `Kingdom ${index}`, now: start })).kingdomId,
     );
   }
+  await startTestSeason(db, seasonId, start);
 });
 afterEach(async () => {
   await app.close();

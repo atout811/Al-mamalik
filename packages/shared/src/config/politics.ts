@@ -1,3 +1,4 @@
+import { MAX_SEASON_PLAYERS } from './map.ts';
 import { RESOURCE_IDS } from './resources.ts';
 
 /** First-pass diplomacy and merchant balance for playtest round 1. */
@@ -28,3 +29,11 @@ export const MERCHANT = {
   feePct: 20,
   maxLots: 100,
 } as const;
+
+export const FULL_ALLIANCE_CAP = [
+  { maxPlayers: 5, cap: 2 },
+  { maxPlayers: 14, cap: 3 },
+  { maxPlayers: MAX_SEASON_PLAYERS, cap: 4 },
+] as const;
+export const fullAllianceCap = (players: number): number =>
+  FULL_ALLIANCE_CAP.find((rule) => players <= rule.maxPlayers)?.cap ?? FULL_ALLIANCE_CAP[2].cap;

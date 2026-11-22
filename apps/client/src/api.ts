@@ -109,6 +109,8 @@ export interface SeasonSummary {
   maxPlayers: number;
   playerCount: number;
   myKingdomId: string | null;
+  myKingdomName: string | null;
+  joinOpen: boolean;
 }
 
 /** Popularity and the people (M5 step 4). */
@@ -330,7 +332,8 @@ export interface MapView {
   edges: { a: string; b: string; crossesRiver: boolean }[];
   scores: ScoreRow[];
   lateGame?: LateGameView;
-  season: { startsAt: number; endsAt: number };
+  rules?: { fullAllianceCap: number; ruinsEventsPerDay: number };
+  season: { startsAt: number; endsAt: number; mapWedges?: number; startPlayers?: number };
 }
 
 export interface JournalEntry {
@@ -440,9 +443,11 @@ const realApi = {
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
     request<unknown>('PUT', '/push/subscription', sub),
   pushUnsubscribe: (endpoint: string) => request<unknown>('DELETE', '/push/subscription', { endpoint }),
-  seasons: () => request<{ seasons: SeasonSummary[]; serverNow: number }>('GET', '/seasons'),
+  seasons: () =>
+    request<{ seasons: SeasonSummary[]; serverNow: number; seasonAdmin: boolean }>('GET', '/seasons'),
+  startSeason: (seasonId: string) => request<{ result: string }>('POST', `/admin/seasons/${seasonId}/start`),
   join: (seasonId: string, kingdomName: string) =>
-    request<{ kingdomId: string }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
+    request<{ kingdomId: string; pending: boolean }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
   map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
   journals: (seasonId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/seasons/${seasonId}/journals`),

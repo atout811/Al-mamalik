@@ -3,7 +3,7 @@ import {
   citadelPointsAt,
   phaseAt,
   POINTS,
-  STARTING_REGION_TERRAIN,
+  STARTING_REGIONS_BESIDES_CAPITAL,
   scoreChanges,
   currentAmount,
   formatGroupJournal,
@@ -46,8 +46,8 @@ export async function collectJournalData(
   const from = iso(at - JOURNAL_WINDOW_MS);
   const to = iso(at);
 
-  const [season] = await tx.query<{ starts_at: Date; ends_at: Date }>(
-    'select starts_at, ends_at from seasons where id = $1',
+  const [season] = await tx.query<{ starts_at: Date; ends_at: Date; start_players: number | null }>(
+    "select starts_at, ends_at, (config->>'startPlayers')::int as start_players from seasons where id = $1",
     [seasonId],
   );
   if (!season) throw new Error(`season ${seasonId} not found`);
@@ -185,7 +185,7 @@ export async function collectJournalData(
           : {
               capital: POINTS.independentCapital,
               vassals: 0,
-              ordinary: STARTING_REGION_TERRAIN.length * POINTS.ordinaryRegion,
+              ordinary: STARTING_REGIONS_BESIDES_CAPITAL * POINTS.ordinaryRegion,
               rare: 0,
               battles: 0,
               citadel: 0,
@@ -206,6 +206,7 @@ export async function collectJournalData(
   );
   return {
     dayNumber,
+    playerCount: season.start_players ?? kingdoms.length,
     battles,
     kingdoms,
     ranking,
