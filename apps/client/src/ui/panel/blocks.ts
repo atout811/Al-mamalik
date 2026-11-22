@@ -12,6 +12,7 @@ export type ButtonSpec = {
   disabled?: boolean;
   onTap?: () => void;
   w?: number;
+  holdMs?: number;
 };
 
 export type Block =
@@ -31,9 +32,18 @@ export type Block =
   | { k: 'buttons'; items: ButtonSpec[] }
   | {
       k: 'chips';
-      items: { label: string; icon?: string; on?: boolean; disabled?: boolean; onTap?: () => void }[];
+      tiles?: boolean;
+      items: {
+        label: string;
+        icon?: string;
+        symbol?: string;
+        on?: boolean;
+        disabled?: boolean;
+        onTap?: () => void;
+      }[];
     }
   | { k: 'bar'; fill: number; label?: string }
+  | { k: 'steps'; filled: number; total: number; label: string; tone?: Tone }
   | {
       k: 'stepper';
       label: string;

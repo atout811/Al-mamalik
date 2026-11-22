@@ -69,7 +69,8 @@ export function SiteSheet({
           ? `${site.workers} شغّالين فيه${site.tools ? ' بأدوات' : ''}.`
           : 'مفيش حد شغّال فيه، فمفيش حاجة تتنهب.',
     });
-    if (region.ownerKingdomId) {
+    const owner = region.ownerKingdomId;
+    if (owner && !kingdom?.vassals.some((v) => v.id === owner) && kingdom?.vassalage?.overlordId !== owner) {
       const raidable = staffed && !idle && !region.isCapital;
       blocks.push({
         k: 'button',

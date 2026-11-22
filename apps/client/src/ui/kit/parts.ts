@@ -69,6 +69,7 @@ export type ButtonOpts = {
   color?: 'blue' | 'red' | 'grey';
   onTap?: () => void;
   disabled?: boolean;
+  holdMs?: number;
 };
 
 export class KitButton extends Phaser.GameObjects.Container {
@@ -126,12 +127,33 @@ export class KitButton extends Phaser.GameObjects.Container {
     this.enabled = !o.disabled;
     this.onTap = o.onTap;
     this.setInteractive({ useHandCursor: true });
-    this.on('pointerdown', () => this.enabled && this.press(true));
-    this.on('pointerout', () => this.press(false));
-    this.on('pointerup', () => {
-      if (!this.enabled || !this.down.visible) return;
+    let heldBy: number | undefined;
+    let startX = 0;
+    let startY = 0;
+    this.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (!this.enabled) return;
+      heldBy = p.id;
+      startX = p.x;
+      startY = p.y;
+      this.press(true);
+    });
+    const cancel = () => {
+      heldBy = undefined;
       this.press(false);
-      this.onTap?.();
+    };
+    this.on('pointerout', cancel);
+    this.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (
+        o.holdMs &&
+        p.id === heldBy &&
+        Math.hypot(p.x - startX, p.y - startY) > 10 * scene.cameras.main.zoom
+      )
+        cancel();
+    });
+    this.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (heldBy !== p.id) return;
+      cancel();
+      if (this.enabled && !p.wasCanceled && p.getDuration() >= (o.holdMs ?? 0)) this.onTap?.();
     });
     this.setAlpha(this.enabled ? 1 : 0.5);
     scene.add.existing(this);

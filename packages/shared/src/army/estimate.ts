@@ -31,6 +31,7 @@ export interface BattleEstimate {
   outlook: 'friendly' | 'unknown' | 'unfavorable' | 'uncertain' | 'favorable';
   defenders?: TroopRange;
   attackerLosses?: TroopRange;
+  winShare?: number;
   seenAt?: number;
 }
 
@@ -94,11 +95,12 @@ export function estimateBattle(
 function summarizeFights(
   units: UnitCounts,
   samples: readonly SiegeResult[],
-): Pick<BattleEstimate, 'outlook' | 'attackerLosses'> {
+): Pick<BattleEstimate, 'outlook' | 'attackerLosses' | 'winShare'> {
   const wins = samples.filter(({ result }) => result === 'attacker_won').length;
   const losses = samples.map(({ log }) => unitTotal(units) - unitTotal(log.attackerAfter));
   return {
     outlook: wins === 0 ? 'unfavorable' : wins === samples.length ? 'favorable' : 'uncertain',
+    winShare: wins / samples.length,
     attackerLosses: { min: Math.min(...losses), max: Math.max(...losses) },
   };
 }

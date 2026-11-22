@@ -23,11 +23,16 @@ import {
   MS_PER_HOUR,
   snapshotFromLog,
   troopRange,
+  troopShare,
   unitTotal,
+  warGoals,
+  WAR_CARD,
+  type AttackGoal,
   type ResourceAmounts,
   type ResourceId,
   type ScoutSnapshot,
   type SiegeLog,
+  type UnitCounts,
   type VisibleDefence,
 } from '@mamalik/shared';
 import { getSeasonMap, type MapRegion, type MapView } from './map.ts';
@@ -180,7 +185,7 @@ export async function scoutRegion(db: Db, userId: string, kingdomId: string, reg
   };
 }
 
-export async function previewMarch(db: Db, input: MarchInput) {
+export async function previewMarch(db: Db, input: MarchInput, findEnough = false) {
   const map = await mapForKingdom(db, input.userId, input.kingdomId, input.now);
   if (Object.keys(input.units).some((id) => !isUnitId(id)))
     throw new ApiError(400, 'bad_request', { need: ['units'] });
@@ -269,6 +274,67 @@ export async function previewMarch(db: Db, input: MarchInput) {
   const after = kingdomUpkeep(owned, hypothetical);
   const delta = Object.fromEntries(RESOURCE_IDS.map((r) => [r, after[r] - before[r]])) as ResourceAmounts;
   const [kingdomRow] = await db.query<KingdomRow>('select * from kingdoms where id = $1', [input.kingdomId]);
+  const [targetOwner] =
+    target.ownerKingdomId && target.ownerKingdomId !== input.kingdomId
+      ? await db.query<{ overlord_kingdom_id: string | null }>(
+          'select overlord_kingdom_id from kingdoms where id = $1',
+          [target.ownerKingdomId],
+        )
+      : [];
+  const ownVassal = targetOwner?.overlord_kingdom_id === input.kingdomId;
+  const ownOverlord = !!targetOwner && kingdomRow?.['overlord_kingdom_id'] === target.ownerKingdomId;
+  const directEnemy = !route.blockedAt && !!targetOwner && !ownVassal && !ownOverlord;
+  const goalOwner = directEnemy && !target.occupiedById ? target.ownerKingdomId : null;
+  const troops = unitTotal(column);
+  const quoteGoal = (wanted: AttackGoal) =>
+    previewGoal(db, {
+      goal: wanted,
+      burnTarget: wanted === 'burn' ? input.burnTarget : undefined,
+      ownerId: goalOwner,
+      regionId: target.id,
+      isCapital: target.isCapital,
+      legacySiege: input.goal === undefined && input.mode === 'siege',
+      troops,
+      now: input.now,
+      attacker: kingdomRow,
+    });
+  const [plunder, burn] = await Promise.all([quoteGoal('plunder'), quoteGoal('burn')]);
+  const { goals, breaksPact } = warGoals({
+    isCapital: target.isCapital,
+    ownVassal,
+    pactPartner: !!pact,
+    plunderStock: plunder.plunder?.total ?? 0,
+    burnTargets: burn.burn?.targets ?? [],
+    plunderProtected: plunder.blocked === 'plunder_protected',
+    occupied: !!target.occupiedById,
+  });
+  const strength = { attacker: await strengthOf(db, input.kingdomId) };
+  const attack = {
+    ...plan,
+    ...(!target.isCapital && previous ? { side: roadEntrySide(previous, target) } : {}),
+  };
+  const estimate = estimateBattle(column, attack, visible, strength);
+  const winShare = estimate.winShare ?? null;
+  let enoughUnits: UnitCounts | null = null;
+  if (findEnough && directEnemy && winShare !== null && drops.length === 0) {
+    const steps = Math.round(1 / WAR_CARD.enoughStepShare);
+    const threshold = WAR_CARD.oddsSteps.find(({ label }) => label === WAR_CARD.enoughTarget)?.at ?? 1;
+    const tried = new Set<string>();
+    for (let step = 1; step <= steps; step += 1) {
+      const subset = troopShare(standing, step / steps);
+      const key = JSON.stringify(subset);
+      if (tried.has(key)) continue;
+      tried.add(key);
+      const fair =
+        unitTotal(subset) === unitTotal(column) && unitTotal(column) === unitTotal(standing)
+          ? winShare
+          : estimateBattle(subset, attack, visible, strength).winShare;
+      if ((fair ?? 0) >= threshold) {
+        enoughUnits = subset;
+        break;
+      }
+    }
+  }
   const stock = kingdomRow ? resourcesFromRow(kingdomRow) : undefined;
   const rates = Object.fromEntries(RESOURCE_IDS.map((r) => [r, stock?.[r].ratePerHour ?? 0])) as Record<
     ResourceId,
@@ -299,7 +365,11 @@ export async function previewMarch(db: Db, input: MarchInput) {
       occupiedByName: target.occupiedByName,
       protectedUntil: target.protectedUntil,
     },
-    ...(pact ? { breakPactId: pact.id } : {}),
+    ...(pact ? { breakPactId: pact.id, pactEndsAt: pact.ends_at?.getTime() } : {}),
+    warGoals: directEnemy ? goals : [],
+    warBreaksPact: directEnemy && breaksPact,
+    winShare,
+    ...(findEnough ? { enoughUnits } : {}),
     /** Beating the #1 kingdom counts 1.5x in battle points (GDD). */
     vsLeader: opponent !== input.kingdomId && !!map.scores.find((s) => s.kingdomId === opponent)?.leader,
     leaderBountyMultiplier: map.lateGame.leaderBountyMultiplier,
@@ -334,15 +404,7 @@ export async function previewMarch(db: Db, input: MarchInput) {
       units: d.units,
       count: unitTotal(d.units),
     })),
-    estimate: estimateBattle(
-      column,
-      {
-        ...plan,
-        ...(!target.isCapital && previous ? { side: roadEntrySide(previous, target) } : {}),
-      },
-      visible,
-      { attacker: await strengthOf(db, input.kingdomId) },
-    ),
+    estimate,
     ...(input.raidSite
       ? {
           raid: await previewRaid(
@@ -359,18 +421,6 @@ export async function previewMarch(db: Db, input: MarchInput) {
           ),
         }
       : {}),
-    goal: await previewGoal(db, {
-      goal,
-      burnTarget: input.burnTarget,
-      ownerId:
-        !route.blockedAt && !target.occupiedById && target.ownerKingdomId !== input.kingdomId
-          ? target.ownerKingdomId
-          : null,
-      regionId: target.id,
-      isCapital: target.isCapital,
-      troops: unitTotal(column),
-      now: input.now,
-      attacker: kingdomRow,
-    }),
+    goal: goal === 'plunder' ? plunder : goal === 'burn' ? burn : await quoteGoal(goal),
   };
 }

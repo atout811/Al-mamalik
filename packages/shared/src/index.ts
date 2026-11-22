@@ -44,5 +44,6 @@ export * from './kingdom/capitalSite.ts';
 export * from './kingdom/popularity.ts';
 export * from './sites/sites.ts';
 export * from './raids/raids.ts';
+export * from './raids/warCard.ts';
 export * from './kingdom/capitalCity.ts';
 export * from './kingdom/capitalLayout.ts';

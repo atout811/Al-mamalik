@@ -44,6 +44,7 @@ import {
   buildSeconds,
   economyRisks,
   rangeText,
+  warOdds,
   REGION_FIELD,
   STARVATION_LOSS_PER_HOUR,
   UPKEEP_WARNING_HOURS,
@@ -123,7 +124,7 @@ const commands = {
   'train <unit> <count> [--yes]':
     'Queue troops. Shows cost, upkeep, population room and any income that would go negative; --yes confirms the last case.',
   'march <army> <region> [assault|siege] [auto|flank|careful|front|plan-json] [units-json] [--leave unit:n,...] [--drop region:unit:n,...] [--preview|--betray|--yes]':
-    'Show the owner, odds, travel time, upkeep and what stays behind, then send the army. --leave keeps troops where they stand (exposure warning if that empties a border region); --drop leaves a garrison in one of your own regions on the road; --preview only shows the plan; --yes confirms an order that pushes an income below zero.',
+    'Show the owner, odds, travel time, upkeep and what stays behind, then send the army. --leave keeps troops where they stand (exposure warning if that empties a border region); --drop leaves a garrison in one of your own regions on the road; --preview only shows the plan; --yes confirms weak odds, a certain loss, or a new deficit.',
   'dismiss <army> <unit> <count>':
     'Send troops home for good: frees population and upkeep, no refund. Troops must be standing, not marching.',
   'recall <army>': 'Turn a marching army around on its route',
@@ -188,6 +189,7 @@ interface MarchPreview {
     blocked: string | null;
   };
   estimate: BattleEstimate;
+  winShare: number | null;
   targetRegionId: string;
   target: {
     regionId: string;
@@ -234,6 +236,7 @@ function intelLine(source: BattleEstimate['source'], seenAt: number | undefined,
 
 function showMarchPreview(result: MarchPreview) {
   const { estimate, target, upkeep, leftBehind } = result;
+  const odds = warOdds(result.winShare);
   if (result.goal) {
     const g = result.goal;
     if (g.blocked) console.log(`GOAL ${g.goal} not possible: ${g.blocked}`);
@@ -269,7 +272,7 @@ function showMarchPreview(result: MarchPreview) {
       `BOUNTY: ${target.occupiedByName ?? (target.owner.kind === 'player' ? target.owner.name : 'this kingdom')} is #1. A win here counts x${result.leaderBountyMultiplier} battle points.`,
     );
   console.log(
-    `Odds: ${estimate.outlook}${estimate.outlook === estimate.source ? '' : ` [from: ${estimate.source}]`} - ${ODDS_GLOSSARY[estimate.outlook] ?? ''}${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''}${intelLine(estimate.source, estimate.seenAt, result.serverNow)}`,
+    `Odds: ${odds?.label ?? estimate.outlook}${estimate.outlook === estimate.source ? '' : ` [from: ${estimate.source}]`} - ${ODDS_GLOSSARY[estimate.outlook] ?? ''}${estimate.defenders ? ` | defenders ${rangeText(estimate.defenders)}` : ''}${estimate.attackerLosses ? ` | possible losses ${rangeText(estimate.attackerLosses)}` : ''}${intelLine(estimate.source, estimate.seenAt, result.serverNow)}`,
   );
   console.log(
     `Arrives ${eta(result.arrivesAt, result.serverNow)} Cairo = ${number(result.travelHours)}h on the road${result.capitalWarningDelayHours > 0 ? ` + ${number(result.capitalWarningDelayHours)}h capital warning` : ''}${result.truceDelayHours > 0.05 ? ` + ${number(result.truceDelayHours)}h night truce (armies stand still 01:00 to 09:00 Cairo, so the same trip is longer when it crosses the night)` : ''}`,
@@ -1015,6 +1018,9 @@ async function main() {
           `This march breaks a pact and marks you Oathbreaker for ${DIPLOMACY.betrayalHours}h. Confirm with --betray.`,
         );
       if (preview) return;
+      const odds = warOdds(result.winShare);
+      if (odds && odds.filled <= 2 && !confirm)
+        throw new Error(`Not sent: ${odds.label}. Re-run with --yes to send anyway.`);
       if (
         (result.upkeep.foodRunsOutAt !== null || result.upkeep.warnings.some((w) => w.newlyNegative)) &&
         !confirm

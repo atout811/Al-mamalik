@@ -341,10 +341,11 @@ export class PanelScene extends Phaser.Scene {
 
   /* ----------------------------------------------------------- blocks */
 
-  private tapOf(path: Path): () => void {
+  private tapOf(path: Path, holdMs?: number): () => void {
     return () => {
       if (this.moved) return;
       const b = resolveBlock(this.model.blocks, path);
+      if (b?.['disabled'] || b?.['holdMs'] !== holdMs) return;
       const fn = b?.['onTap'] as (() => void) | undefined;
       fn?.();
     };
@@ -448,7 +449,8 @@ export class PanelScene extends Phaser.Scene {
           label: b.label,
           color: b.color ?? 'blue',
           disabled: !!b.disabled,
-          onTap: this.tapOf(path),
+          ...(b.holdMs ? { holdMs: b.holdMs } : {}),
+          onTap: this.tapOf(path, b.holdMs),
         });
         parent.add(btn);
         btn.y = y + btn.height / 2;
@@ -469,7 +471,8 @@ export class PanelScene extends Phaser.Scene {
             label: it.label,
             color: it.color ?? 'blue',
             disabled: !!it.disabled,
-            onTap: this.tapOf([...path, 'items', j]),
+            ...(it.holdMs ? { holdMs: it.holdMs } : {}),
+            onTap: this.tapOf([...path, 'items', j], it.holdMs),
           });
           parent.add(btn);
           rowH = Math.max(rowH, btn.height);
@@ -492,6 +495,21 @@ export class PanelScene extends Phaser.Scene {
           parent.add(t);
         }
         return 51;
+      }
+      case 'steps': {
+        const t = kitText(this, x + w, y, b.label, { size: 16, bold: true, color: TONE[b.tone ?? 'ink'] });
+        t.setOrigin(1, 0);
+        parent.add(t);
+        const g = this.add.graphics();
+        const gap = 5;
+        const width = (w - gap * (b.total - 1)) / b.total;
+        const fill = b.tone === 'good' ? 0x497443 : b.tone === 'bad' ? 0xa44236 : 0xa77327;
+        for (let i = 0; i < b.total; i++) {
+          const left = x + w - width - i * (width + gap);
+          g.fillStyle(i < b.filled ? fill : 0xd4c3a2).fillRoundedRect(left, y + 25, width, 7, 3);
+        }
+        parent.add(g);
+        return 32;
       }
       case 'stepper':
         return this.renderStepper(b, x, y, w, parent, path);
@@ -575,14 +593,16 @@ export class PanelScene extends Phaser.Scene {
     parent: Phaser.GameObjects.Container,
     path: Path,
   ): number {
-    const rowH = 48;
+    const rowH = b.tiles ? 62 : 48;
     let cx = x + w;
     let cy = y;
     const tap = (j: number) => this.tapOf([...path, 'items', j]);
     b.items.forEach((it, j) => {
       const label = kitText(this, 0, 0, it.label, { size: 16, bold: true, align: 'center' });
-      const iconSpace = it.icon ? 26 : 0;
-      const cw = Math.min(w, Math.max(64, label.width + 28 + iconSpace));
+      const iconSpace = it.icon && !b.tiles ? 26 : 0;
+      const cw = b.tiles
+        ? (w - 8 * (b.items.length - 1)) / b.items.length
+        : Math.min(w, Math.max(64, label.width + 28 + iconSpace));
       if (cx - cw < x - 0.5 && cx !== x + w) {
         cx = x + w;
         cy += rowH + 8;
@@ -591,18 +611,21 @@ export class PanelScene extends Phaser.Scene {
       const g = this.add.graphics();
       g.fillStyle(it.on ? 0x3d6fa5 : 0xe8dcc0, 1).fillRoundedRect(0, 0, cw, rowH, 10);
       g.lineStyle(3, it.on ? 0x1f3d63 : 0x8a6a3b, 1).strokeRoundedRect(0, 0, cw, rowH, 10);
-      label.setPosition((cw - iconSpace) / 2, rowH / 2).setColor(it.on ? COLORS.cream : COLORS.ink);
+      label
+        .setPosition((cw - iconSpace) / 2, b.tiles ? 44 : rowH / 2)
+        .setColor(it.on ? COLORS.cream : COLORS.ink);
       const c = this.add.container(left, cy, [g, label]);
       if (it.icon) {
         const icon = this.add.image(
-          cw - 23,
-          rowH / 2,
+          b.tiles ? cw / 2 : cw - 23,
+          b.tiles ? 19 : rowH / 2,
           it.icon,
           it.icon === RESOURCE_ICONS.horses ? 0 : undefined,
         );
         icon.setScale(icon.width === 128 ? 0.36 : 23 / Math.max(icon.width, icon.height));
         c.add(icon);
       }
+      if (it.symbol) c.add(kitText(this, cw / 2, 19, it.symbol, { size: 20, align: 'center' }));
       c.setSize(cw, rowH);
       if (!it.disabled && it.onTap) {
         c.setInteractive(

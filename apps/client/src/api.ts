@@ -407,7 +407,12 @@ export interface MarchPreview {
   raid?: RaidPreview;
   goal?: GoalPreview;
   estimate: BattleEstimate;
+  winShare: number | null;
+  enoughUnits?: UnitCounts | null;
+  warGoals: AttackGoal[];
+  warBreaksPact: boolean;
   breakPactId?: string;
+  pactEndsAt?: number;
   vsLeader: boolean;
   leaderBountyMultiplier: number;
   targetRegionId: string;
@@ -539,8 +544,9 @@ const realApi = {
     drops?: MarchDrop[],
     raidSite?: string,
     goal?: MarchGoal,
+    findEnough = false,
   ) =>
-    request<MarchPreview>('POST', `/kingdoms/${kingdomId}/marches/preview`, {
+    request<MarchPreview>('POST', `/kingdoms/${kingdomId}/marches/preview${findEnough ? '?enough=1' : ''}`, {
       fromRegionId,
       targetRegionId,
       units,

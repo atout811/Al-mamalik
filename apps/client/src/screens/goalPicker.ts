@@ -1,8 +1,3 @@
-/**
- * The attack goal picker (M5 step 8): what a won fight should do. A small chip row shared by the 2-tap attack
- * sheet and the full march sheet, plus the line that says what the goal would do. The server validates the goal;
- * this only describes it.
- */
 import {
   BUILDINGS,
   GOAL_NAMES_AR,
@@ -10,10 +5,11 @@ import {
   SITE_DEFS,
   type AttackGoal,
   isBuildingId,
+  lootText,
 } from '@mamalik/shared';
 import type { GoalEffect, GoalPreview } from '../api.ts';
-import { lootText } from '@mamalik/shared';
 import type { Block } from '../ui/panel/blocks.ts';
+import { ICON, iconKey, RESOURCE_ICONS } from '../ui/tsAssets.ts';
 
 export interface GoalChoice {
   goal: AttackGoal;
@@ -47,26 +43,34 @@ export const effectiveBurn = (choice: GoalChoice, preview: GoalPreview | undefin
       ? choice.burnTarget
       : (preview?.burn?.targets[0] ?? null);
 
-/** The chips (and, for burn, the target chips) plus one line on the expected effect. */
+const goalIcons = {
+  capture: { icon: iconKey(ICON.sword) },
+  plunder: { icon: RESOURCE_ICONS.gold },
+  burn: { symbol: '🔥' },
+  siege: { symbol: '⛺' },
+} satisfies Record<AttackGoal, { icon: string } | { symbol: string }>;
+
+/** The valid goals, plus the outcome and burn target for the selected one. */
 export function goalBlocks(
   choice: GoalChoice,
   onChange: (next: GoalChoice) => void,
   preview: GoalPreview | undefined,
-  opts: { siege: boolean },
+  opts: { goals: readonly AttackGoal[]; isCapital: boolean; occupied?: boolean },
 ): Block[] {
-  const goals: AttackGoal[] = ['capture', 'plunder', 'burn', ...(opts.siege ? (['siege'] as const) : [])];
+  if (!opts.goals.length) return [];
   const out: Block[] = [
-    { k: 'heading', text: 'الغرض من الهجوم' },
     {
       k: 'chips',
-      items: goals.map((g) => ({
-        label: GOAL_NAMES_AR[g],
+      tiles: true,
+      items: opts.goals.map((g) => ({
+        ...goalIcons[g],
+        label: g === 'capture' && opts.isCapital ? (opts.occupied ? 'تحرير' : 'إخضاع') : GOAL_NAMES_AR[g],
         on: choice.goal === g,
         onTap: () => onChange({ goal: g, burnTarget: null }),
       })),
     },
   ];
-  if (choice.goal === 'burn' && preview?.burn && preview.burn.targets.length > 0) {
+  if (choice.goal === 'burn' && preview?.burn && preview.burn.targets.length > 1) {
     const chosen = effectiveBurn(choice, preview);
     out.push({
       k: 'chips',
@@ -77,36 +81,43 @@ export function goalBlocks(
       })),
     });
   }
-  const line = goalLine(choice.goal, preview);
+  const line = goalLine(choice.goal, preview, opts);
   if (line) out.push({ k: 'text', size: 15, tone: line.tone, text: line.text });
   return out;
 }
 
-export function goalLine(
+function goalLine(
   goal: AttackGoal,
   preview: GoalPreview | undefined,
+  { isCapital, occupied }: { isCapital: boolean; occupied?: boolean },
 ): { text: string; tone: 'ink' | 'bad' | 'gold' } | null {
   if (goal === 'capture')
-    return { tone: 'ink', text: 'لو كسبت، الإقليم يبقى ليك أو صاحب العاصمة يبقى تابع ليك.' };
+    return {
+      tone: 'ink',
+      text: occupied
+        ? 'لو غلبت الحامية، تحرّر صاحب العاصمة.'
+        : isCapital
+          ? 'لو كسبت، صاحب العاصمة يبقى تابع ليك.'
+          : 'لو كسبت، الإقليم يبقى ليك وحدودك تكبر.',
+    };
   if (goal === 'siege' && !preview?.blocked)
-    return { tone: 'ink', text: 'حصار: تقطع الأكل عن الإقليم لحد ما يستسلم. الجيش يفضل حواليه.' };
-  if (!preview || preview.goal !== goal) return { tone: 'ink', text: 'بنحسب الأثر المتوقع…' };
+    return { tone: 'ink', text: 'جيشك يقطع الأكل عن العاصمة لحد ما تستسلم.' };
+  if (!preview || preview.goal !== goal) return { tone: 'ink', text: 'بنحسب هتكسب إيه…' };
   if (preview.blocked === 'plunder_protected')
     return { tone: 'bad', text: 'مخازن العاصمة محمية فترة بعد آخر نهب.' };
   if (preview.blocked === 'burn_no_target')
     return { tone: 'bad', text: 'مفيش حاجة تتحرق هنا: لازم مبنى برّه السور أو موقع فيه عمال.' };
-  if (preview.plunder?.total === 0)
-    return { tone: 'ink', text: 'لو المخازن فضلت زي دلوقتي، مش هترجع بحاجة.' };
+  if (preview.plunder?.total === 0) return { tone: 'ink', text: 'الغنيمة المتوقعة دلوقتي 0.' };
   if (preview.blocked) return { tone: 'bad', text: 'الغرض ده مينفعش على الهدف ده.' };
   if (goal === 'plunder' && preview.plunder)
     return {
       tone: 'gold',
-      text: `نهب: لو غلبت الحامية تاخد حوالي ${takenText(preview.plunder.taken)}. صاحبها يفضل معاه جزء، والإقليم مش بيتاخد.`,
+      text: `لو كسبت، تاخد لحد ${takenText(preview.plunder.taken)}.`,
     };
   if (goal === 'burn' && preview.burn)
     return {
       tone: 'gold',
-      text: `حرق ${burnTargetName(preview.burn.target)}: يطلع أقل إنتاج لحد ما صاحبه يصلّحه. جيش كبير يحرقه خالص، جيش مكسور يلسعه بس.`,
+      text: `لو كسبت، إنتاج ${burnTargetName(preview.burn.target)} يقل لحد ما يتصلّح.`,
     };
   return null;
 }

@@ -14,6 +14,19 @@ export const GOAL_NAMES_AR: Readonly<Record<AttackGoal, string>> = {
   siege: 'حصار',
 };
 
+export const WAR_CARD = {
+  oddsSteps: [
+    { at: 0.9, label: 'مضمونة تقريباً' },
+    { at: 0.65, label: 'كويسة' },
+    { at: 0.35, label: 'متقاربة' },
+    { at: 0, label: 'ضعيفة' },
+    { at: 0, label: 'خسارة أكيدة' },
+  ],
+  holdToConfirmMs: 800,
+  enoughStepShare: 0.1,
+  enoughTarget: 'كويسة',
+} as const;
+
 /** What a won plunder carries off: a share of each stored resource, never the whole stock. */
 export const PLUNDER = {
   /** Share of the stock taken from a capital's storehouse. */

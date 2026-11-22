@@ -150,6 +150,7 @@ export async function previewGoal(
     ownerId: string | null;
     regionId: string;
     isCapital: boolean;
+    legacySiege?: boolean;
     troops: number;
     now: UtcMillis;
     attacker: KingdomRow | undefined;
@@ -157,7 +158,11 @@ export async function previewGoal(
 ): Promise<GoalPreview> {
   const { goal } = input;
   if (goal === 'capture') return { goal, blocked: null };
-  if (goal === 'siege') return { goal, blocked: input.ownerId ? null : 'siege_not_foreign' };
+  if (goal === 'siege')
+    return {
+      goal,
+      blocked: input.ownerId && (input.isCapital || input.legacySiege) ? null : 'siege_not_foreign',
+    };
   if (!input.ownerId) return { goal, blocked: 'goal_not_foreign' };
   if (goal === 'plunder') {
     const [ownerRow] = await db.query<KingdomRow>('select * from kingdoms where id = $1', [input.ownerId]);
@@ -194,7 +199,10 @@ export async function previewGoal(
     'select site_key, damage, workers from site_staffing where region_id = $1',
     [input.regionId],
   );
-  const targets = rows.filter((r) => r.workers > 0 && r.damage < 2).map((r) => r.site_key);
+  const targets = rows
+    .filter((r) => r.workers > 0 && r.damage < 2)
+    .map((r) => r.site_key)
+    .sort();
   return {
     goal,
     burn: { target: input.burnTarget ?? targets[0] ?? '', kind: 'site', targets },

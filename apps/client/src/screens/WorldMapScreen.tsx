@@ -19,6 +19,7 @@ import type { MapMoment } from '../ui/moments.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { MarchSheet } from './MarchSheet.tsx';
 import { RegionCard } from './RegionCard.tsx';
+import type { AttackDraft } from './quickAttack.ts';
 import { LiveBattle } from '../replay/LiveBattle.tsx';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import { isSiegeLog } from '../replay/state.ts';
@@ -36,7 +37,7 @@ export type MapSheet =
   | { kind: 'region'; id: string; guidedType?: BuildingId }
   | { kind: 'field'; id: string }
   | { kind: 'site'; regionId: string; key: string }
-  | { kind: 'march'; from: string | null; to: string | null; raid?: string }
+  | { kind: 'march'; from: string | null; to: string | null; raid?: string; draft?: AttackDraft }
   | { kind: 'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' }
   | { kind: 'live' | 'replay'; battleId: string };
 
@@ -426,6 +427,7 @@ export function WorldMapScreen({
           map={map}
           from={march.from}
           to={march.to}
+          draft={march.draft}
           onClose={closeSheet}
         />
       )}
@@ -565,7 +567,7 @@ export function WorldMapScreen({
           live={live}
           myKingdomId={map.myKingdomId}
           map={map}
-          onSend={(from, to) => setSheet({ kind: 'march', from, to })}
+          onSend={(from, to, draft) => setSheet({ kind: 'march', from, to, ...(draft ? { draft } : {}) })}
           onOpenCapital={onOpenCapital}
           onOpenPolitics={onOpenPolitics}
           onOpenField={() => setSheet({ kind: 'field', id: selected.id })}

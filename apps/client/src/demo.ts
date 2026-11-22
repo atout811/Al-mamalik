@@ -89,6 +89,7 @@ import {
   isBuildingId,
   validateGarrison,
   validateRegionFieldOrders,
+  warGoals,
   liveTick,
   partialLog,
 } from '@mamalik/shared';
@@ -1266,7 +1267,24 @@ export const demoApi = {
     const route = routeToFirstFight(map.regions, map.edges, from, to, kingdom.id);
     const target = map.regions.find((r) => r.id === route?.path.at(-1));
     const { scout } = await demoApi.scout(kingdom.id, target?.id ?? '');
+    const burnTargets = target?.isCapital
+      ? ['farm', 'woodcutter']
+      : (target?.sites ?? [])
+          .filter((site) => site.workers > 0 && (site.damage ?? 0) < 2)
+          .map((site) => site.key);
+    const offered =
+      target?.ownerKingdomId && target.ownerKingdomId !== kingdom.id && !route?.blockedAt
+        ? warGoals({
+            isCapital: target.isCapital,
+            ownVassal: false,
+            pactPartner: false,
+            plunderStock: 141,
+            burnTargets,
+          }).goals
+        : [];
     return {
+      warGoals: offered,
+      warBreaksPact: false,
       targetRegionId: target?.id ?? to,
       target: {
         regionId: target?.id ?? to,
@@ -1306,24 +1324,14 @@ export const demoApi = {
                     blocked: null,
                   }
                 : (() => {
-                    const targets = target?.isCapital
-                      ? ['farm', 'woodcutter']
-                      : generateSites(
-                          target?.id ?? '',
-                          target?.terrain ?? 'plains',
-                          target?.hasIron ?? false,
-                          false,
-                        )
-                          .map((s) => s.key)
-                          .filter((k) => (demoCrews.get(crewKey(target?.id ?? '', k))?.workers ?? 0) > 0);
                     return {
                       goal: 'burn' as const,
                       burn: {
-                        target: goalChoice.burnTarget ?? targets[0] ?? '',
+                        target: goalChoice.burnTarget ?? burnTargets[0] ?? '',
                         kind: target?.isCapital ? ('building' as const) : ('site' as const),
-                        targets,
+                        targets: burnTargets,
                       },
-                      blocked: targets.length === 0 ? 'burn_no_target' : null,
+                      blocked: burnTargets.length === 0 ? 'burn_no_target' : null,
                     };
                   })(),
           }

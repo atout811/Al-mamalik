@@ -734,6 +734,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
     if (targetOwner?.overlord_kingdom_id === kingdom.id && targetOwner.capital_region_id !== target.id)
       throw new ApiError(409, 'vassal_land_protected');
     const targetIsCapital = !!targetOwner && targetOwner.capital_region_id === target.id;
+    if (input.goal === 'siege' && !targetIsCapital) throw new ApiError(409, 'siege_not_foreign');
     if (input.raidSite) {
       if (!foreign || targetIsCapital || route.blockedAt || mode === 'siege')
         throw new ApiError(409, 'raid_not_foreign');

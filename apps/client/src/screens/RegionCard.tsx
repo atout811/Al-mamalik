@@ -6,6 +6,8 @@ import {
   currentAmount,
   lootText,
   MS_PER_HOUR,
+  POINTS,
+  SCOUTING,
   SETTLE,
   settlementCrews,
   settlementPlan,
@@ -17,9 +19,11 @@ import {
   productionPerHour,
   SITE_DEFS,
   TERRAINS,
+  unitTotal,
   type BuildingId,
 } from '@mamalik/shared';
 import { api, type MapRegion, type MapView } from '../api.ts';
+import { DEMO } from '../demo.ts';
 import { ERROR_MESSAGES, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
 import {
   banditEstimate,
@@ -35,7 +39,7 @@ import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { buildBlocks } from './BuildMenu.tsx';
 import { defenceText } from './Guidance.tsx';
-import { previewStrip, useQuickAttack } from './quickAttack.ts';
+import { defendersText, useQuickAttack, warPreviewBlocks, type AttackDraft } from './quickAttack.ts';
 import { goalBlocks } from './goalPicker.ts';
 
 /** The sheet that rises when a region is tapped. Mine: build and send troops. Neutral and enemy: what to expect. */
@@ -61,7 +65,7 @@ export function RegionCard({
   live: LiveLayer;
   myKingdomId: string;
   map: MapView;
-  onSend: (from: string | null, to: string | null) => void;
+  onSend: (from: string | null, to: string | null, draft?: AttackDraft) => void;
   onOpenCapital: () => void;
   onOpenPolitics: (rivalId: string) => void;
   onOpenField: () => void;
@@ -74,11 +78,14 @@ export function RegionCard({
   const [showMore, setShowMore] = useState(false);
   const hostile =
     !!region.detail && region.detail.ownerKingdomId !== myKingdomId && region.fog.kind !== 'unseen';
+  const owner = region.detail?.ownerKingdomId;
+  const ownVassal = !!owner && state.kingdom?.vassals.some((v) => v.id === owner);
+  const ownOverlord = !!owner && owner === state.kingdom?.vassalage?.overlordId;
   const quick = useQuickAttack(
     state,
     map,
     region.id,
-    hostile && !!(region.detail?.ownerKingdomId || region.detail?.banditTroops),
+    hostile && !ownVassal && !ownOverlord && !!(owner || region.detail?.banditTroops),
     onClose,
   );
   const d = region.detail;
@@ -100,18 +107,12 @@ export function RegionCard({
   const produces = producedResource(land);
   const points = info.occupiedById ? 0 : regionPoints({ ...land, isCapital: d.isCapital });
   const sites = region.fog.kind === 'visible' ? (info.sites ?? []) : [];
-  const siteChips: Block[] = sites.length
-    ? [
-        {
-          k: 'chips',
-          items: sites.map(({ key, kind, workers }) => ({
-            icon: RESOURCE_ICONS[SITE_DEFS[kind].resource],
-            label: mine ? `${SITE_DEFS[kind].nameAr} · ${workers}` : SITE_DEFS[kind].nameAr,
-            onTap: () => onOpenSite(key),
-          })),
-        },
-      ]
-    : [];
+  const siteItems = sites.map(({ key, kind, workers }) => ({
+    icon: RESOURCE_ICONS[SITE_DEFS[kind].resource],
+    label: mine ? `${SITE_DEFS[kind].nameAr} · ${workers}` : SITE_DEFS[kind].nameAr,
+    onTap: () => onOpenSite(key),
+  }));
+  const siteChips: Block[] = siteItems.length ? [{ k: 'chips', items: siteItems }] : [];
   if (!d.ownerKingdomId && d.banditTroops === 0 && kingdom) {
     const ownedRegionIds = kingdom.regions.map((r) => r.id);
     const plan = settlementPlan({
@@ -216,7 +217,6 @@ export function RegionCard({
     return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks }} label={d.name} />;
   }
 
-  // Facts go behind "more…"; the first view is one line, the big actions and (for a hostile region) the preview strip.
   const details: Block[] = [{ k: 'text', text: headline, tone: 'muted' }];
   if (info.occupiedByName)
     details.push({
@@ -239,7 +239,6 @@ export function RegionCard({
       text: `بتنتج ${resourceName(produces)}${points > 0 ? ` · بـ ${points} نقطة آخر الموسم` : ''}`,
     });
 
-  /** The one line shown before "more…". */
   let summary = '';
   const entries: { label: string; onTap: () => void }[] = [];
   const main: Block[] = [];
@@ -297,8 +296,72 @@ export function RegionCard({
   } else {
     const rivalId = d.ownerKingdomId;
     if (rivalId) {
-      summary = `ملك ${d.ownerName}${d.isCapital ? ' · عاصمته' : ''}${region.fog.kind === 'last-seen' ? ' · آخر مشاهدة قديمة' : ''}`;
-      details.push({ k: 'text', text: `ملك ${d.ownerName}${d.isCapital ? ' · عاصمته' : ''}` });
+      summary = `${d.isCapital ? 'عاصمة' : 'ملك'} ${d.ownerName ?? ''}`;
+      const output = sites
+        .filter(({ ratePerHour }) => ratePerHour > 0)
+        .map(
+          ({ kind, ratePerHour }) =>
+            `${resourceName(SITE_DEFS[kind].resource)} ${formatPerHour(ratePerHour)}/س`,
+        )
+        .join(' · ');
+      const score = d.isCapital && !info.occupiedById ? POINTS.perVassal : points;
+      const reward = [
+        output ? `بيطلع ${output}` : produces && !d.isCapital ? `مورد الأرض ${resourceName(produces)}` : null,
+        score > 0 ? `${score} نقطة آخر الموسم` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      if (reward) main.push({ k: 'text', text: reward, size: 15, tone: 'good' });
+      if (ownVassal || ownOverlord) {
+        main.push({
+          k: 'text',
+          text: ownVassal ? 'دي أرض تابعة ليك.' : 'دي أرض المملكة اللي إنت تابع ليها.',
+        });
+      } else {
+        if (quick.defenders)
+          main.push({ k: 'text', size: 15, text: defendersText(quick.defenders, state.now) });
+        else
+          main.push({
+            k: 'chips',
+            items: [
+              { label: defendersText(null, state.now) },
+              {
+                label: quick.scoutable ? `ابعت كشّاف · ${SCOUTING.borderScoutGold} دهب` : 'ابعت كشّاف من حدودك',
+                disabled: state.busy || !quick.scoutable || DEMO,
+                onTap: quick.sendScout,
+              },
+            ],
+          });
+        if (quick.source) {
+          main.push(
+            ...goalBlocks(quick.goal, quick.setGoal, quick.info?.goal ?? quick.last?.goal, {
+              goals: quick.goals,
+              isCapital: d.isCapital,
+              occupied: !!info.occupiedById,
+            }),
+            {
+              k: 'text',
+              size: 15,
+              text: `${quick.count} من ${unitTotal(quick.sourceUnits)} جندي`,
+            },
+            { k: 'chips', items: quick.presets },
+          );
+        }
+        main.push(...warPreviewBlocks(quick, state.now));
+        if (quick.source && (!quick.last || quick.goals.length)) {
+          if (quick.holdMs)
+            main.push({ k: 'text', size: 14, tone: 'bad', text: 'دوس مطوّل على الزر عشان تأكد.' });
+          main.push({
+            k: 'button',
+            label: quick.label,
+            color: 'red',
+            w: 300,
+            disabled: !quick.canSend,
+            ...(quick.holdMs ? { holdMs: quick.holdMs } : {}),
+            onTap: quick.send,
+          });
+        }
+      }
       if (map.scores.find((s) => s.kingdomId === (info.occupiedById ?? rivalId))?.leader)
         details.push({
           k: 'text',
@@ -311,11 +374,8 @@ export function RegionCard({
           tone: 'bad',
           text: `ناقض العهد لحد ${formatGameTime(info.oathbreakerUntil)}`,
         });
-      details.push(
-        region.fog.kind === 'last-seen'
-          ? { k: 'text', text: `آخر مشاهدة · ${formatGameTime(region.fog.seenAt)}` }
-          : { k: 'text', tone: 'muted', text: 'حجم الحامية مجهول لحد ما تكشفه.' },
-      );
+      if (region.fog.kind === 'last-seen')
+        details.push({ k: 'text', text: `آخر مشاهدة · ${formatGameTime(region.fog.seenAt)}` });
       if (live.sieged.has(region.id)) details.push({ k: 'text', tone: 'bad', text: 'محاصَر' });
       entries.push({ label: 'عهود وتجارة', onTap: () => onOpenPolitics(rivalId) });
     } else {
@@ -327,31 +387,23 @@ export function RegionCard({
       details.push({ k: 'text', text });
       const loot = lootText(banditLoot(info));
       if (loot) main.push({ k: 'text', text: `الغنيمة · ${loot}`, tone: 'good' });
+      main.push(...warPreviewBlocks(quick, state.now), {
+        k: 'button',
+        label: 'طهّر الأرض وخدها',
+        color: 'red',
+        w: 300,
+        disabled: !quick.canSend,
+        onTap: quick.send,
+      });
     }
-    // Two taps: this card, then the one big button. "غيّر الخطة" opens the full sheet.
-    if (rivalId && quick.source)
-      main.push(...goalBlocks(quick.goal, quick.setGoal, quick.info?.goal, { siege: true }));
-    const goalLabel =
-      quick.risky || quick.goal.goal === 'capture'
-        ? null
-        : quick.goal.goal === 'plunder'
-          ? 'انهب بكل جيشي'
-          : quick.goal.goal === 'burn'
-            ? 'احرق بكل جيشي'
-            : 'حاصر بكل جيشي';
-    main.push(...previewStrip(quick, state.now), {
-      k: 'button',
-      label: !rivalId ? 'طهّر الأرض وخدها' : (goalLabel ?? quick.label),
-      color: 'red',
-      w: 300,
-      disabled: !quick.canSend,
-      onTap: quick.send,
-    });
   }
 
   const links: { label: string; onTap: () => void }[] = [];
-  if (hostile && quick.source)
-    links.push({ label: 'غيّر الخطة', onTap: () => onSend(quick.source, region.id) });
+  if (hostile && owner && d.isCapital && quick.source)
+    links.push({
+      label: 'ارسم الخطة',
+      onTap: () => onSend(quick.source, region.id, { units: quick.units, goal: quick.goal }),
+    });
   if (entries.length > 0 || details.length > 1)
     links.push({ label: 'المزيد…', onTap: () => setShowMore(true) });
 
@@ -378,8 +430,10 @@ export function RegionCard({
       />
     );
   const first: Block[] = [{ k: 'text', text: summary, tone: 'muted', size: 15 }];
-  first.push(...siteChips);
+  const hostilePlayer = hostile && !!owner;
+  if (!hostilePlayer) first.push(...siteChips);
   first.push(...main);
-  if (links.length) first.push({ k: 'chips', items: links });
+  const footer = [...links, ...(hostilePlayer ? siteItems : [])];
+  if (footer.length) first.push({ k: 'chips', items: footer });
   return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks: first }} label={d.name} />;
 }

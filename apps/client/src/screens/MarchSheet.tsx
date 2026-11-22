@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildAttackPlan,
+  CAPITAL_SIEGE,
   DIPLOMACY,
   SCOUTING,
   intelAgeHours,
@@ -18,6 +19,7 @@ import {
   autoAttackDraft,
   type ScoutSnapshot,
   type SiegeLog,
+  WAR_CARD,
 } from '@mamalik/shared';
 import { api, type KingdomView, type MapView, type MarchDrop, type MarchPreview } from '../api.ts';
 import { DEMO, DEMO_MARCH_MS } from '../demo.ts';
@@ -43,6 +45,7 @@ import type { KingdomState } from '../useKingdom.ts';
 import { visualDemo } from '../ui/visualDemo.ts';
 import { draftFromPlanner, initialPlanner, plannerBlocks, type PlannerState } from './AttackPlanner.tsx';
 import { DEFAULT_GOAL, effectiveBurn, goalBlocks, type GoalChoice } from './goalPicker.ts';
+import { attackLabel, attackLossText, type AttackDraft } from './quickAttack.ts';
 
 const unitName = (id: string) => (isUnitId(id) ? UNITS[id].nameAr : 'جنود');
 const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? 'مورد';
@@ -122,6 +125,7 @@ export function MarchSheet({
   from,
   to,
   raid = null,
+  draft,
   onClose,
 }: {
   state: KingdomState;
@@ -130,6 +134,7 @@ export function MarchSheet({
   to: string | null;
   /** Start with this site of the target picked as a raid goal (M5 step 5). */
   raid?: string | null;
+  draft?: AttackDraft | undefined;
   onClose: () => void;
 }) {
   const { kingdom, busy, now, run } = state;
@@ -141,7 +146,11 @@ export function MarchSheet({
   const [target, setTarget] = useState(to ?? '');
   const [picking, setPicking] = useState<'source' | 'target' | null>(null);
   const army = stationed.find((a) => a.regionId === source);
-  const [send, setSend] = useState<Record<string, number>>({});
+  const [send, setSend] = useState<Record<string, number>>(() =>
+    draft
+      ? Object.fromEntries(Object.keys(army?.units ?? {}).map((id) => [id, draft.units[id as UnitId] ?? 0]))
+      : {},
+  );
   const units = useMemo(() => {
     const out: Record<string, number> = {};
     for (const [id, n] of Object.entries(army?.units ?? {})) out[id] = Math.min(n ?? 0, send[id] ?? n ?? 0);
@@ -155,7 +164,7 @@ export function MarchSheet({
   const enemy = targetRegion?.ownerKingdomId && targetRegion.ownerKingdomId !== map.myKingdomId;
   const enemyCapital = !!enemy && !!targetRegion?.isCapital;
   const kingdomId = kingdom?.id;
-  const [goal, setGoal] = useState<GoalChoice>(DEFAULT_GOAL);
+  const [goal, setGoal] = useState<GoalChoice>(draft?.goal ?? DEFAULT_GOAL);
   /** The goal counts only against an enemy region we can reach directly. */
   const goalOn: AttackGoal = enemy && !route?.blockedAt ? goal.goal : 'capture';
   const [raidPick, setRaidPick] = useState<string | null>(raid);
@@ -212,6 +221,11 @@ export function MarchSheet({
   const estimate: BattleEstimate | null =
     (!scoutExpired ? info?.estimate : null) ?? (failed ? { source: 'unknown', outlook: 'unknown' } : null);
   const breakPactId = info?.breakPactId;
+  const certainLoss = !!enemy && estimate?.winShare === 0;
+  const ownerId = targetRegion?.ownerKingdomId;
+  const blockedTarget =
+    !!ownerId &&
+    (kingdom?.vassals.some((v) => v.id === ownerId) || kingdom?.vassalage?.overlordId === ownerId);
   const hasRoute = !!route;
   // Garrison left in one of your own regions on the road (the server accepts several; the sheet offers one).
   const [drop, setDrop] = useState<{ regionId: string | null; unit: UnitId | null; count: number }>({
@@ -307,6 +321,7 @@ export function MarchSheet({
       target,
       (id) => {
         setTarget(id);
+        setGoal(DEFAULT_GOAL);
         setPicking(null);
       },
       () => setPicking(null),
@@ -374,8 +389,14 @@ export function MarchSheet({
       );
     }
     if (route && enemy && !route.blockedAt)
-      blocks.push(...goalBlocks({ ...goal, goal: goalOn }, setGoal, info?.goal, { siege: true }));
-    if (route && raidable && goalOn === 'capture')
+      blocks.push(
+        ...goalBlocks({ ...goal, goal: goalOn }, setGoal, info?.goal, {
+          goals: info?.warGoals ?? [],
+          isCapital: enemyCapital,
+          occupied: !!targetRegion?.occupiedById,
+        }),
+      );
+    if (route && raidable && !blockedTarget && goalOn === 'capture')
       blocks.push(
         { k: 'heading', text: 'الهدف' },
         {
@@ -404,7 +425,7 @@ export function MarchSheet({
           : `غارة على ${SITE_DEFS[r.kind].nameAr}: لو الجيش غلب الحامية ياخد لحد ${Math.round(r.stolen)} ${resName(r.resource)} والموقع يقف ${r.idleHours} ساعات. الإقليم يفضل لصاحبه.`,
       });
     }
-    if (route && estimate?.outlook !== 'friendly') {
+    if (route && estimate?.outlook !== 'friendly' && !certainLoss) {
       blocks.push({
         k: 'text',
         tone: estimate?.outlook === 'unfavorable' ? 'bad' : 'ink',
@@ -512,17 +533,36 @@ export function MarchSheet({
       });
     const goesNegative =
       !!info && (info.upkeep.foodRunsOutAt !== null || info.upkeep.warnings.some((w) => w.newlyNegative));
+    if (certainLoss || breakPactId)
+      blocks.push({
+        k: 'text',
+        tone: 'bad',
+        text: [certainLoss ? attackLossText(0) : null, 'دوس مطوّل على الزر عشان تأكد.']
+          .filter(Boolean)
+          .join(' · '),
+      });
     blocks.push({
       k: 'button',
-      label: breakPactId
-        ? 'انقض العهد وابعت الجيش'
-        : goesNegative
-          ? 'ابعت برضه'
-          : raidSite
-            ? 'ابعت الغارة'
-            : 'يلا',
-      ...(breakPactId || goesNegative ? { color: 'red' as const } : {}),
-      disabled: busy || !route || !estimate || unitTotal(chosen) === 0 || goalBlocked,
+      label:
+        certainLoss || breakPactId
+          ? attackLabel(goalOn, unitTotal(chosen), { certainLoss, breakPact: !!breakPactId })
+          : goesNegative
+            ? 'ابعت برضه'
+            : raidSite
+              ? 'ابعت الغارة'
+              : 'يلا',
+      ...(certainLoss || breakPactId || goesNegative ? { color: 'red' as const } : {}),
+      ...(certainLoss || breakPactId ? { holdMs: WAR_CARD.holdToConfirmMs } : {}),
+      disabled:
+        busy ||
+        !route ||
+        !info ||
+        !estimate ||
+        blockedTarget ||
+        unitTotal(chosen) === 0 ||
+        goalBlocked ||
+        (enemyCapital && unitTotal(chosen) - dropCount < CAPITAL_SIEGE.minAttackers) ||
+        (!!enemy && !route.blockedAt && !!info.warGoals && !info.warGoals.includes(goalOn)),
       onTap: () =>
         void run(
           () =>

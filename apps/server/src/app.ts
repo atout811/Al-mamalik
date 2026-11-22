@@ -492,20 +492,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
     const body = MarchCommand.parse(req.body);
-    return previewMarch(deps.db, {
-      userId: user.id,
-      kingdomId,
-      fromRegionId: body.fromRegionId,
-      targetRegionId: body.targetRegionId,
-      units: body.units,
-      plan: body.plan,
-      drops: body.drops,
-      mode: body.mode,
-      raidSite: body.raidSite,
-      goal: body.goal,
-      burnTarget: body.burnTarget,
-      now: now(),
-    });
+    const findEnough = (req.query as { enough?: string }).enough === '1';
+    return previewMarch(
+      deps.db,
+      {
+        userId: user.id,
+        kingdomId,
+        fromRegionId: body.fromRegionId,
+        targetRegionId: body.targetRegionId,
+        units: body.units,
+        plan: body.plan,
+        drops: body.drops,
+        mode: body.mode,
+        raidSite: body.raidSite,
+        goal: body.goal,
+        burnTarget: body.burnTarget,
+        now: now(),
+      },
+      findEnough,
+    );
   });
 
   app.post('/kingdoms/:kingdomId/dismissals', async (req, reply) => {
