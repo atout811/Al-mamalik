@@ -44,6 +44,20 @@ export const BuildCommand = z.object({
 });
 export type BuildCommand = z.infer<typeof BuildCommand>;
 
+export const MoveBuildingCommand = z.object({
+  type: z.string().min(1).max(40),
+  col: z.number().int().min(0).max(19),
+  row: z.number().int().min(0).max(19),
+});
+export type MoveBuildingCommand = z.infer<typeof MoveBuildingCommand>;
+
+const RoadCell = z.object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) });
+export const RoadCommand = z.object({
+  add: z.array(RoadCell).max(80).default([]),
+  remove: z.array(RoadCell).max(80).default([]),
+});
+export type RoadCommand = z.infer<typeof RoadCommand>;
+
 export const TrainCommand = z.object({
   unit: z.string().min(1).max(40),
   count: z.number().int().min(1).max(10_000),
@@ -202,6 +216,19 @@ export const API_ERRORS = [
   'blocked_by_building',
   'on_water',
   'no_deposit_near',
+  'on_road',
+  'on_wall',
+  'not_built',
+  'move_fixed',
+  'move_busy',
+  'move_same_spot',
+  'road_empty_edit',
+  'road_too_many',
+  'road_limit',
+  'road_bad_cell',
+  'road_on_building',
+  'road_on_wall',
+  'road_nothing_to_remove',
   'already_building',
   'max_level',
   'castle_level_too_low',

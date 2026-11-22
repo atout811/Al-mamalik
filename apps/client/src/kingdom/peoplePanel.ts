@@ -41,6 +41,7 @@ const REASON_WORDS: Record<PopularityReasonKind, string> = {
   famine: 'مجاعة (الأكل خلص)',
   crowding: 'البيوت زحمة',
   administration: 'إدارة الأقاليم الزيادة',
+  layout: 'ترتيب المدينة',
   grace: 'رجعنا للعادي لأنك غايب',
 };
 

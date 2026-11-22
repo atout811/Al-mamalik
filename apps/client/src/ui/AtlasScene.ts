@@ -23,8 +23,8 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected fixedViewport = false;
   /** Extra world px the camera may show past the edges (room for overlays that cover part of the screen). */
   protected overscan = 100;
-  private x: number;
-  private y: number;
+  protected x: number;
+  protected y: number;
   private target: { x: number; y: number; zoom: number } | null = null;
   private vx = 0;
   private vy = 0;
@@ -92,6 +92,17 @@ export abstract class AtlasScene extends Phaser.Scene {
   }
   protected holdMove(_x: number, _y: number): void {}
   protected holdEnd(_x: number, _y: number, _cancelled: boolean): void {}
+  /**
+   * A scene can take a finger the moment it lands (a HUD button, a ghost being dragged, a road being drawn).
+   * Return true from claimBegin to own the finger until it lifts: no panning, no tap. Coordinates are screen
+   * px (CSS) and world px.
+   */
+  protected claimBegin(_sx: number, _sy: number, _wx: number, _wy: number): boolean {
+    return false;
+  }
+  protected claimMove(_sx: number, _sy: number, _wx: number, _wy: number): void {}
+  protected claimEnd(_sx: number, _sy: number, _wx: number, _wy: number, _cancelled: boolean): void {}
+  private claimId: number | null = null;
   private clearHold() {
     if (this.holdTimer) clearTimeout(this.holdTimer);
     this.holdTimer = null;
@@ -129,6 +140,20 @@ export abstract class AtlasScene extends Phaser.Scene {
         if (e.button !== 0 || this.pointers.size >= 2) return;
         const p = local(e);
         if (!this.acceptsPointer(p.x, p.y)) return;
+        if (
+          this.claimId === null &&
+          this.pointers.size === 0 &&
+          this.claimBegin(p.x, p.y, this.worldX(p.x), this.worldY(p.y))
+        ) {
+          this.claimId = e.pointerId;
+          this.pointers.set(e.pointerId, { ...p, startX: p.x, startY: p.y });
+          try {
+            host.setPointerCapture(e.pointerId);
+          } catch {
+            // A synthetic pointer cannot be captured; the finger is still ours.
+          }
+          return;
+        }
         this.target = null;
         this.lastTouch = performance.now();
         this.vx = this.vy = 0;
@@ -158,6 +183,12 @@ export abstract class AtlasScene extends Phaser.Scene {
         const p = this.pointers.get(e.pointerId);
         if (!p) return;
         const q = local(e);
+        if (this.claimId === e.pointerId) {
+          p.x = q.x;
+          p.y = q.y;
+          this.claimMove(q.x, q.y, this.worldX(q.x), this.worldY(q.y));
+          return;
+        }
         if (this.holdId === e.pointerId) {
           p.x = q.x;
           p.y = q.y;
@@ -201,6 +232,14 @@ export abstract class AtlasScene extends Phaser.Scene {
     );
     const end = (e: PointerEvent) => {
       this.clearHold();
+      if (this.claimId === e.pointerId) {
+        const q = this.pointers.get(e.pointerId);
+        const at = q ? local(e) : null;
+        this.pointers.delete(e.pointerId);
+        this.claimId = null;
+        if (at) this.claimEnd(at.x, at.y, this.worldX(at.x), this.worldY(at.y), e.type !== 'pointerup');
+        return;
+      }
       if (this.holdId === e.pointerId) {
         const q = this.pointers.get(e.pointerId);
         const at = q ? local(e) : null;
@@ -282,10 +321,10 @@ export abstract class AtlasScene extends Phaser.Scene {
     );
   }
 
-  private worldX(x: number) {
+  protected worldX(x: number) {
     return this.x + (x - this.view.width / 2) / this.zoom;
   }
-  private worldY(y: number) {
+  protected worldY(y: number) {
     return this.y + (y - this.view.height / 2) / this.zoom;
   }
 

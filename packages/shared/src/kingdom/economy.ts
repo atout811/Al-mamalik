@@ -12,7 +12,7 @@ import type { TerrainId } from '../config/terrain.ts';
 import { productionPerHour } from '../buildings/levels.ts';
 import { isBuildingId } from '../buildings/plan.ts';
 import { capForRate } from '../resources/currentAmount.ts';
-import { capitalProductionRates, isPlacedType } from './capitalSite.ts';
+import { capitalProductionRates, isPlacedType, type CityInput } from './capitalSite.ts';
 import { sitesRates, type SiteStaffing } from '../sites/sites.ts';
 
 export interface EconomyRegion {
@@ -45,7 +45,7 @@ export function deriveEconomy(
   /** Army upkeep per hour. Lowers the net rate; storage caps still follow gross production. */
   upkeep?: ResourceAmounts,
   /** Capital deposits: production buildings in the capital make `rate × placement factor`. */
-  site?: { readonly capitalRegionId: string; readonly seed: string },
+  site?: { readonly capitalRegionId: string; readonly seed: string; readonly city?: CityInput },
   /** Staffed world sites in owned regions (M5 step 5). Raided sites that are idle at `at` make nothing. */
   worldSites?: { readonly staffing: readonly SiteStaffing[]; readonly at: number },
 ): Economy {
@@ -58,7 +58,7 @@ export function deriveEconomy(
   if (site && regionById.has(site.capitalRegionId)) {
     const capital = buildings.filter((b) => b.regionId === site.capitalRegionId);
     const made: Partial<Record<ResourceId, { now: number; whole: number }>> = {};
-    for (const p of capitalProductionRates(site.seed, capital)) {
+    for (const p of capitalProductionRates(site.seed, capital, site.city)) {
       const m = (made[p.resource] ??= { now: 0, whole: 0 });
       m.now += p.ratePerHour;
       m.whole += p.undamagedRate;

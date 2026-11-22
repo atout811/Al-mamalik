@@ -1,15 +1,14 @@
 import {
+  BUILDING_SLOTS,
   BUILD_SLOTS,
+  checkSpot,
+  suggestSpot,
   BUILDINGS,
   changeCapacity,
   castleLevel,
-  checkPlacement,
-  defaultSpot,
-  generateDeposits,
   isBuildingId,
   isPlacedType,
   locationRule,
-  resolveSpots,
   buildSeconds,
   planBuild,
   RESOURCE_IDS,
@@ -27,6 +26,7 @@ import { processDueEvents } from './events.ts';
 import { syncEconomyWatch } from './economyWatch.ts';
 import { resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { kingdomBonuses } from './lateGame.ts';
+import { loadLayout } from './city.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -220,30 +220,19 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
 
       // Capital production buildings: the spot decides the output, so the server checks it here.
       let spot: { col: number; row: number } | null = null;
-      if (state.region.isCapital && isPlacedType(plan.type)) {
-        const deposits = generateDeposits(kingdom.id);
-        const capital = buildings.filter((b) => b.region_id === region.id);
-        const queued = queue.filter((q) => q.region_id === region.id);
-        const spots = resolveSpots(
-          kingdom.id,
-          capital.map((b) => ({ type: b.type, level: b.level, col: b.col, row: b.row })),
-          queued.map((q) => ({ type: q.building_type, col: q.col, row: q.row })),
-        );
-        const existing = spots.get(plan.type);
-        const ctx = {
-          deposits,
-          others: [...spots].filter(([t]) => t !== plan.type).map(([type, s]) => ({ type, ...s })),
-          builtTypes: new Set(capital.map((b) => b.type)),
-        };
-        if (existing && capital.some((b) => b.type === plan.type)) {
-          spot = existing; // upgrades stay where they stand
+      if (state.region.isCapital && (isPlacedType(plan.type) || BUILDING_SLOTS[plan.type])) {
+        const { layout } = await loadLayout(tx, kingdom);
+        const standing = layout.rects.get(plan.type);
+        if (standing && layout.builtTypes.has(plan.type)) {
+          spot = { col: standing.col, row: standing.row }; // upgrades stay where they stand
         } else {
           spot =
             input.col !== undefined && input.row !== undefined
               ? { col: input.col, row: input.row }
-              : defaultSpot(plan.type, ctx);
-          if (!spot) throw new ApiError(409, 'no_deposit_near');
-          const check = checkPlacement(plan.type, spot, ctx);
+              : suggestSpot(plan.type, layout);
+          if (!spot)
+            throw new ApiError(409, isPlacedType(plan.type) ? 'no_deposit_near' : 'blocked_by_building');
+          const check = checkSpot(plan.type, spot, layout);
           if (!check.ok) throw new ApiError(409, check.error);
         }
       }

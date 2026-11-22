@@ -38,10 +38,12 @@ export interface PopularityInputs {
   /** Soldiers, counted inside the population. */
   readonly military: number;
   readonly ownedRegions?: number;
+  /** Where the capital's buildings stand: market by the houses, workshops crowding them (M6 batch B). */
+  readonly layoutMod?: number;
 }
 
 export type PopularityReasonKind =
-  'tax' | 'ration' | 'festival' | 'defeat' | 'famine' | 'crowding' | 'grace' | 'administration';
+  'tax' | 'ration' | 'festival' | 'defeat' | 'famine' | 'crowding' | 'grace' | 'administration' | 'layout';
 export interface PopularityReason {
   readonly kind: PopularityReasonKind;
   /** Points added to (or taken from) the target popularity. */
@@ -90,6 +92,7 @@ export function popularityReasons(
     out.push({ kind: 'famine', value: POPULARITY.famineMod });
   const admin = administration(inputs.ownedRegions ?? 0).popularity;
   if (admin) out.push({ kind: 'administration', value: admin });
+  if (inputs.layoutMod) out.push({ kind: 'layout', value: inputs.layoutMod });
   const fill = inputs.populationCap > 0 ? population / inputs.populationCap : 0;
   if (fill > POPULARITY.crowdingFrom) {
     const share = Math.min(1, (fill - POPULARITY.crowdingFrom) / (1 - POPULARITY.crowdingFrom));

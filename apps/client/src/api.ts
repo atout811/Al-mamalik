@@ -232,6 +232,8 @@ export interface KingdomView {
     pieces: { kind: FortKind; col: number; row: number; hp: number; repairUntil?: number | null }[];
     order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
   };
+  /** Road tiles drawn in the capital (M6 batch B). */
+  roads: { col: number; row: number }[];
   /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
   garrison: {
     wall: UnitCounts;
@@ -477,6 +479,12 @@ const realApi = {
     request<KingdomReply>('POST', `/kingdoms/${id}/quest-claims`, { quest }),
   build: (kingdomId: string, regionId: string, type: string, spot?: { col: number; row: number }) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type, ...spot }),
+  moveBuilding: (kingdomId: string, type: string, spot: { col: number; row: number }) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/building-moves`, { type, ...spot }),
+  setRoads: (
+    kingdomId: string,
+    edit: { add: { col: number; row: number }[]; remove: { col: number; row: number }[] },
+  ) => request<KingdomReply>('POST', `/kingdoms/${kingdomId}/roads`, edit),
   setPopularity: (kingdomId: string, settings: { tax?: TaxLevel; ration?: RationLevel }) =>
     request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/popularity`, settings),
   holdFestival: (kingdomId: string, kind: FestivalKind) =>

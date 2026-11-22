@@ -59,6 +59,7 @@ import { kingdomBonuses } from './lateGame.ts';
 import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
 import { checkReserveAttack } from './seasons.ts';
 import { interceptSettlements } from './settlements.ts';
+import { loadCity } from './city.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -100,6 +101,7 @@ export async function refreshEconomy(
   }>('select units, region_id, target_region_id, status from armies where kingdom_id = $1', [kingdom.id]);
 
   const staffing = await loadStaffing(tx, kingdom.id);
+  const city = await loadCity(tx, kingdom.id);
   const { state: people, inputs: peopleInputs } = await settlePeople(tx, kingdom, at);
   const folk = peopleEconomy(people, peopleInputs, at);
   const armyUpkeep = kingdomUpkeep(
@@ -127,7 +129,9 @@ export async function refreshEconomy(
       damage: b.damage,
     })),
     upkeep,
-    kingdom.capital_region_id ? { capitalRegionId: kingdom.capital_region_id, seed: kingdom.id } : undefined,
+    kingdom.capital_region_id
+      ? { capitalRegionId: kingdom.capital_region_id, seed: kingdom.id, city }
+      : undefined,
     { staffing, at },
   );
 
@@ -148,6 +152,7 @@ export async function refreshEconomy(
           ? capitalProductionRates(
               kingdom.id,
               buildings.filter((x) => x.region_id === region.id).map((x) => ({ ...x })),
+              city,
             ).find((p) => p.type === b.type)
           : productionPerHour(b.type, b.level, { terrain: region.terrain, hasIron: region.has_iron });
       if (made?.resource === 'food') rates.food -= made.ratePerHour;
