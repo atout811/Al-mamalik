@@ -38,6 +38,11 @@
   = half), refunds. Server: `POST /rooms/:id/build/{site,slot,upgrade}`, `POST /rooms/:id/build/:entryId/cancel`,
   `GET /rooms/:id/economy`; `build_complete` events finish builds idempotently and push. The map payload adds
   owner-only site rates, region supply/production and `economy` (stockpile + queue). No UI yet.
+- 2026-12-01: step 4 UI half (`v2-build-ui`) is done on its branch, **mobile gate still open** (the playtest
+  servers could not be started from that session). Season map: HUD bar with the five resources (current / cap,
+  rate, near-cap gold, "مليان"). Own-region card: site rows with build/upgrade, cost and time, slot picker,
+  kingdom queue with live timers and cancel (confirm before a 50% refund), cut-from-capital chip; short
+  resources are named in a toast. A pawn hammers on the map where an order runs; a gold ring when it ends.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 
