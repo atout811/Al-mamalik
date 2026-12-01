@@ -8,13 +8,16 @@ import {
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   STORAGE_HOURS,
+  TrainingCommand,
   UpdateProfileCommand,
+  ARENA,
   type UtcMillis,
 } from '@mamalik/shared';
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
+import { getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
 import { processDueEvents } from './services/events.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
@@ -46,6 +49,8 @@ export interface AppDeps {
   readonly logger?: boolean;
   /** Map maker for new seasons (tests inject a small one). Default: the step-2 placeholder. */
   readonly makeMap?: MapMaker;
+  /** Secret battle seeds (tests inject a fixed one). */
+  readonly newSeed?: () => string;
 }
 
 const Uuid = z.string().uuid();
@@ -74,6 +79,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Public share routes are open to the world: limited per IP. Creating links is limited per user.
   const publicLimit = rateLimiter(60, 60_000, now);
   const createLimit = rateLimiter(20, 60_000, now);
+  const trainingLimit = rateLimiter(ARENA.trainingPerMinute, 60_000, now);
+  const seed = deps.newSeed ?? newSeed;
   const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
 
   app.setNotFoundHandler((_req, reply) =>
@@ -251,7 +258,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(204).send();
   });
 
-  /** A battle to watch: the log up to the clock while it runs, the whole replay once it is over. */
+  /** A battle's replay (report + log) for one of the two sides. Never the seed. */
+  app.get('/battles/:battleId', async (req) => {
+    const user = await requireUser(req);
+    return { battle: await getReplay(deps.db, user.id, param(req, 'battleId')) };
+  });
+
+  /** My latest battles in this room's running season, training included. */
+  app.get('/rooms/:roomId/battles', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    return { battles: await listBattles(deps.db, kingdomId) };
+  });
+
+  /** Training arena: run my formation against a dummy army; returns the replay. Rate-limited per player. */
+  app.post('/rooms/:roomId/training', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const body = TrainingCommand.parse(req.body ?? {});
+    if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
+    return { battle: await runTraining(deps.db, kingdomId, body, now(), seed()) };
+  });
 
   /** Public, read-only, no login: the one battle behind an unguessable token. */
   app.get('/shared/:token', async (req, reply) => {

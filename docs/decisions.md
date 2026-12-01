@@ -147,3 +147,22 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
 - **Seed sweep (500 seeds):** mirror 48%; +15% attacker 99%, +15% defender 1.4%; +5% attacker 87%; smart vs
   careless formation 100%; each counter pair ≥98% and ~50% without the ×1.5. Fence: even attacker 11%, +15% 86%.
   Wall + tower: +30% attacker 11%, +50% 98%. Luck decides only near-ties, as GDD §8 asks.
+
+## 2026-12-01: arena (step 6)
+
+- **Replays carry no seed and no stores.** `GET /battles/:id` (the two sides only) and the public `/shared/:token`
+  return the same view: names, colours, winner, goal, the outcome effect (occupied, loot taken, burned building,
+  training dummy) and the log. Any other `effect` field is dropped by `publicEffect`.
+- **Training arena:** `POST /rooms/:roomId/training` runs the player's formation (attacking) against one of 5
+  dummy armies (`config/arena.ts`: horde, archer line, balanced, behind a fence, behind wall + tower) on a chosen
+  terrain, with a fresh secret seed, and stores it as `kind = 'training'` (no region, no defender). Nothing is
+  lost or gained. Until formations exist (step 8) the body's `squads` is optional and defaults to the sample army;
+  training squads are not checked against the garrison. 6 runs per player per minute; the latest 20 training
+  battles per kingdom are kept.
+- **Map terrain → arena:** forest, river and mountain keep their arena; gold mine fights on the mountain; plains,
+  pasture, ruins and the great citadel fight on the plain (`ARENA_TERRAIN`).
+- **Arena look:** attacker on the left, defender on the right (side-view sprites), no grid. The pack has 4 player
+  colours of sprites, so squads use the nearest base sprite and the **count badge carries the exact player
+  colour**; if both sides would get the same sprite colour, the defender's shifts. Neutral (bandits, dummy) = black.
+- **Participants' share links are made when a replay opens** (idempotent), so "ابعتها للجروب" can call the phone's
+  share sheet inside the tap; without the Web Share API it copies the message.

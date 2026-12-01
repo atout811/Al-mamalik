@@ -131,7 +131,26 @@ export interface InvitePreview {
 }
 
 /** Step-2 placeholder map of a running season (step 3 replaces it). */
-import type { KingdomEconomyView, SeasonMapView, SlotBuilding } from '@mamalik/shared';
+import type {
+  BattleReplayView,
+  DummyId,
+  KingdomEconomyView,
+  SeasonMapView,
+  SimSquadInput,
+  SimTerrain,
+  SlotBuilding,
+} from '@mamalik/shared';
+
+/** One row of `GET /rooms/:id/battles`. */
+export interface BattleListItem {
+  id: string;
+  kind: 'march' | 'training';
+  regionName: string | null;
+  role: 'attacker' | 'defender';
+  opponentName: string | null;
+  won: boolean;
+  foughtAt: number;
+}
 export type { SeasonMapView };
 
 export interface SeasonSummary {
@@ -485,6 +504,11 @@ const realApi = {
   map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
   journals: (seasonId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/seasons/${seasonId}/journals`),
+  replay: (battleId: string) => request<{ battle: BattleReplayView }>('GET', `/battles/${battleId}`),
+  sharedReplay: (token: string) => request<{ battle: BattleReplayView }>('GET', `/shared/${token}`),
+  roomBattles: (roomId: string) => request<{ battles: BattleListItem[] }>('GET', `/rooms/${roomId}/battles`),
+  training: (roomId: string, body: { dummy: DummyId; terrain: SimTerrain; squads?: SimSquadInput[] }) =>
+    request<{ battle: BattleReplayView }>('POST', `/rooms/${roomId}/training`, body),
   shareBattle: (battleId: string) => request<{ token: string }>('POST', `/battles/${battleId}/share`),
   unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
   liveBattle: (battleId: string) => request<LiveBattleReply>('GET', `/battles/${battleId}/live`),

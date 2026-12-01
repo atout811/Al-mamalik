@@ -1,0 +1,157 @@
+/**
+ * Mounts the arena scene full screen over the game (or as the whole public share page). React only creates the
+ * Phaser game and performs the share: the Web Share API on phones, else the clipboard (both browser-owned).
+ */
+import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import Phaser from 'phaser';
+import type { BattleReplayView, SimSideId } from '@mamalik/shared';
+import { api, shareUrl } from '../api.ts';
+import { copyText } from '../share/text.ts';
+import { setBattleMusic } from '../ui/sound.ts';
+import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { ArenaScene } from './ArenaScene.ts';
+import { arenaShareMessage, replayNames } from './share.ts';
+
+export function ArenaPlayer({
+  battle,
+  viewer,
+  publicPage = false,
+  shareToken,
+  onClose,
+  onAgain,
+}: {
+  battle: BattleReplayView;
+  viewer: SimSideId | null;
+  publicPage?: boolean;
+  /** Public page: the token in the address (the link is shared as is). */
+  shareToken?: string;
+  onClose: () => void;
+  onAgain?: () => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<ArenaScene | null>(null);
+  const actions = useRef({ onClose, onAgain });
+  actions.current = { onClose, onAgain };
+  // Participants: make (or reuse) the link as soon as the replay opens, so the tap can share at once.
+  const link = useRef<Promise<string> | null>(null);
+
+  useEffect(() => {
+    setBattleMusic(true);
+    return () => setBattleMusic(false);
+  }, []);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    if (shareToken) link.current = Promise.resolve(shareUrl(shareToken));
+    else if (!publicPage && battle.id) {
+      link.current = api.shareBattle(battle.id).then(({ token }) => shareUrl(token));
+      link.current.catch(() => undefined);
+    }
+    const names = replayNames(battle);
+    const readyMessage = { current: null as string | null };
+    void link.current
+      ?.then((url) => (readyMessage.current = arenaShareMessage(battle, url)))
+      .catch(() => undefined);
+    const share = () => {
+      const pending = link.current;
+      if (!pending) return;
+      const message = pending.then((url) => arenaShareMessage(battle, url));
+      // Phones: the system share sheet (WhatsApp is one tap away). It needs the text now, inside the tap.
+      const ready = readyMessage.current;
+      if (ready && typeof navigator.share === 'function') {
+        navigator.share({ text: ready }).then(
+          () => scene.current?.toast('اتبعتت ✓', 'good'),
+          () => undefined,
+        );
+        return;
+      }
+      void copyText(message).then((ok) =>
+        scene.current?.toast(
+          ok ? 'اللينك اتنسخ، الزقه في الجروب' : 'معرفناش ننسخ، جرّب تاني',
+          ok ? 'good' : 'bad',
+        ),
+      );
+    };
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    let game: Phaser.Game | undefined;
+    let stopped = false;
+    const start = () => {
+      if (game || stopped) return;
+      const s = new ArenaScene(
+        {
+          log: battle.log,
+          title: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
+          place: battle.regionName ?? 'ساحة التدريب',
+          attacker: { name: names.attacker, color: battle.attacker.color },
+          defender: { name: names.defender, color: battle.defender.color },
+          kind: battle.kind,
+          effect: battle.effect,
+          viewer,
+          publicPage,
+          onClose: () => actions.current.onClose(),
+          onShare: share,
+          onOpenGame: () => {
+            location.href = '/';
+          },
+          ...(actions.current.onAgain ? { onAgain: () => actions.current.onAgain?.() } : {}),
+        },
+        dpr,
+      );
+      scene.current = s;
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: el,
+        scene: s,
+        banner: false,
+        ...PIXEL_ART_CONFIG,
+        audio: { noAudio: true },
+        input: { keyboard: true, mouse: true, touch: true, gamepad: false },
+        scale: {
+          mode: Phaser.Scale.NONE,
+          width: Math.max(1, Math.round(el.clientWidth * dpr)),
+          height: Math.max(1, Math.round(el.clientHeight * dpr)),
+        },
+      });
+    };
+    // Let Cairo and Lalezar load first so the canvas text is shaped with them.
+    const timeout = window.setTimeout(start, 600);
+    void Promise.all([
+      document.fonts.load('bold 18px Cairo', 'الجولة'),
+      document.fonts.load('22px Lalezar', 'الجولة'),
+    ]).then(start, start);
+    // A rotated phone or a resized window: start the scene again at the new size.
+    let resizeTimer = 0;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (!game) return;
+        game.scale.resize(Math.round(el.clientWidth * dpr), Math.round(el.clientHeight * dpr));
+        scene.current?.scene.restart();
+      }, 250);
+    };
+    window.addEventListener('resize', onResize);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !publicPage) actions.current.onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timeout);
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKey);
+      scene.current = null;
+      game?.destroy(true);
+    };
+  }, [battle, viewer, publicPage, shareToken]);
+
+  return createPortal(
+    <div className="replay-overlay" role={publicPage ? 'main' : 'dialog'} aria-label="ساحة المعركة" dir="rtl">
+      <div ref={host} className="world-map" dir="ltr" role="img" aria-label="إعادة المعركة" />
+    </div>,
+    document.body,
+  );
+}

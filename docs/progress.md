@@ -47,6 +47,13 @@
   in `packages/shared/src/battle/`: 3×5 halves with a 2-column gap, 5 units, ×1.5 counters, §8 luck, reserves,
   fence/wall/tower, forest/mountain/river, 30 rounds, joint attack; log `sim_version` 2. Golden files and a
   500-seed sweep pass (see `docs/decisions.md`). The v1 `simulateBattle` is gone; its log types stay for the client.
+- 2026-12-01: step 6 (`v2-arena`) is done on its branch, **mobile gate still open** (no servers started from that
+  session). Server: battles store seed + log (`recordBattle` for step 9), `GET /battles/:id` for the two sides,
+  `GET /rooms/:id/battles`, rate-limited `POST /rooms/:id/training` (5 dummy armies), public `/s/:token` and
+  `/shared/:token` now serve the v2 replay view. Client: Phaser arena scene (terrain variants, squads of 3
+  figures with owner-colour badges, arrows, heal glow, crits/broken walls as moments, routs, deaths, fort pieces),
+  header bars + round counter, Egyptian narration, play/pause, 1×/2×, skip, share, result card; training arena
+  from a new map seal; the share link opens straight into the replay. Dev check without a server: `?arena=walled`.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

@@ -21,6 +21,7 @@ import type { BuildUi } from './buildCard.ts';
 import { durationText, entryName } from './economyView.ts';
 import { regionCardModel } from './regionCard.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
+import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { COLOR_FACTION } from './siteArt.ts';
 
 const SHEET_KEY = 'mamalikRegionCard';
@@ -50,6 +51,7 @@ export function SeasonMapScreen({
   const [done, setDone] = useState<string | null>(null);
   const [now, setNow] = useState(() => gameNow());
   const [stockOpen, setStockOpen] = useState(false);
+  const [arenaOpen, setArenaOpen] = useState(false);
   const toastId = useRef(0);
   const say = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     toastId.current += 1;
@@ -303,12 +305,14 @@ export function SeasonMapScreen({
               k: 'tools',
               items: [
                 { glyph: 'fit' as const, onTap: () => scene.current?.toggleFar() },
+                { glyph: 'armies' as const, onTap: () => setArenaOpen(true) },
                 { glyph: 'list' as const, onTap: onHome },
               ],
             },
           ],
         }}
       />
+      {arenaOpen && <TrainingArena roomId={roomId} onClose={() => setArenaOpen(false)} />}
       {economy && stockOpen && !card && (
         <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, () => setStockOpen(false))} />
       )}

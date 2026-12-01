@@ -1,19 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { Db, Queryable } from '../db.ts';
+import type { BattleReplayView } from '@mamalik/shared';
 import { ApiError } from '../errors.ts';
+import { getSharedReplay } from './battles.ts';
 
 export const SHARE_TOKEN = /^[A-Za-z0-9_-]{32}$/;
-
-/** What anyone with the link may see: the battle report and its replay log, nothing else about the kingdoms. */
-export interface SharedBattle {
-  regionName: string;
-  attackerName: string;
-  defenderName: string | null;
-  result: 'attacker_won' | 'defender_won';
-  captured: boolean;
-  foughtAt: number;
-  log: unknown;
-}
 
 const newToken = (): string => randomBytes(24).toString('base64url');
 
@@ -56,36 +47,12 @@ export async function revokeShare(db: Db, userId: string, battleId: string): Pro
   ]);
 }
 
-export async function getShared(db: Queryable, token: string): Promise<SharedBattle> {
+/** What anyone with the link may see: the replay view (report + log), nothing else about the kingdoms. */
+export async function getShared(db: Queryable, token: string): Promise<BattleReplayView> {
   if (!SHARE_TOKEN.test(token)) throw new ApiError(404, 'not_found');
-  const [row] = await db.query<{
-    region_name: string;
-    attacker_name: string;
-    defender_name: string | null;
-    result: 'attacker' | 'defender';
-    captured: boolean;
-    fought_at: Date;
-    log: unknown;
-  }>(
-    `select coalesce(r.name, 'ساحة التدريب') as region_name, ak.name as attacker_name, dk.name as defender_name,
-            b.result, coalesce((b.effect->>'occupied')::boolean, false) as captured, b.fought_at, b.log
-     from battle_shares s join battles b on b.id = s.battle_id
-       left join regions r on r.id = b.region_id
-       join kingdoms ak on ak.id = b.attacker_kingdom_id
-       left join kingdoms dk on dk.id = b.defender_kingdom_id
-     where s.token = $1 and s.revoked_at is null`,
-    [token],
-  );
-  if (!row) throw new ApiError(404, 'not_found');
-  return {
-    regionName: row.region_name,
-    attackerName: row.attacker_name,
-    defenderName: row.defender_name,
-    result: row.result === 'attacker' ? 'attacker_won' : 'defender_won',
-    captured: row.captured,
-    foughtAt: row.fought_at.getTime(),
-    log: row.log,
-  };
+  const battle = await getSharedReplay(db, token);
+  if (!battle) throw new ApiError(404, 'not_found');
+  return battle;
 }
 
 const HTML_ESCAPES: Record<string, string> = {
@@ -98,9 +65,13 @@ const HTML_ESCAPES: Record<string, string> = {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => HTML_ESCAPES[c] ?? c);
 
 /** Link-preview page for WhatsApp: Open Graph tags, then straight on to the app's share page. */
-export function previewHtml(b: SharedBattle, appUrl: string, token: string): string {
-  const title = `معركة ${b.regionName}: ${b.attackerName} ضد ${b.defenderName ?? 'قطاع الطرق'}`;
-  const desc = `${b.result === 'attacker_won' ? 'انتصر المهاجم' : 'صمد المدافع'}${b.captured ? ' واتاخد الإقليم' : ''}. شوف تفاصيل المعركة في الممالك.`;
+export function previewHtml(b: BattleReplayView, appUrl: string, token: string): string {
+  const attacker = b.attacker.name ?? 'جيش';
+  const defender = b.defender.name ?? (b.kind === 'training' ? 'جيش التدريب' : 'قطاع الطرق');
+  const place = b.regionName ?? 'ساحة التدريب';
+  const title = `معركة ${place}: ${attacker} ضد ${defender}`;
+  const won = b.winner === 'attacker';
+  const desc = `${won ? 'انتصر المهاجم' : 'صمد المدافع'}${won && b.effect.occupied ? ' واتاخد الإقليم' : ''}. اتفرج على المعركة في الممالك.`;
   const target = `${appUrl}/?share=${token}`;
   return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <title>${esc(title)}</title>

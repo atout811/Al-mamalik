@@ -12,6 +12,8 @@ import './styles.css';
 
 const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
 const BattleDemo = lazy(() => import('./replay/BattleDemo.tsx').then((m) => ({ default: m.BattleDemo })));
+const ArenaDemo = lazy(() => import('./arena/ArenaDemo.tsx').then((m) => ({ default: m.ArenaDemo })));
+const arenaDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('arena');
 const battleDemo = import.meta.env.DEV ? new URLSearchParams(location.search).get('battledemo') : null;
 const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
@@ -31,7 +33,11 @@ try {
 
 createRoot(root).render(
   <StrictMode>
-    {battleDemo ? (
+    {arenaDemo ? (
+      <Suspense fallback={null}>
+        <ArenaDemo params={new URLSearchParams(location.search)} />
+      </Suspense>
+    ) : battleDemo ? (
       <Suspense fallback={null}>
         <BattleDemo kind={battleDemo} />
       </Suspense>

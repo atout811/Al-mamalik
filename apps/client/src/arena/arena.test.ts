@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle, type SimLog } from '@mamalik/shared';
+import { effectLine, lossLine, narrateRound, openingLine, resultTitle } from './narration.ts';
+import { buildFrames, figureCount, losses } from './timeline.ts';
+
+const names = { attacker: 'كريم', defender: 'سارة' };
+const fight = (dummy: keyof typeof DUMMY_ARMIES, seed: string | number = 1): SimLog => {
+  const d = DUMMY_ARMIES[dummy];
+  return simulateBattle(SAMPLE_FORMATION, d.side, { terrain: 'plain', fortLevel: d.fortLevel }, seed).log;
+};
+
+describe('buildFrames', () => {
+  it('ends where the sim summary ends', () => {
+    for (const dummy of ['balanced', 'walled', 'horde'] as const) {
+      const log = fight(dummy);
+      const frames = buildFrames(log);
+      expect(frames).toHaveLength(log.rounds.length + 1);
+      expect(frames[0]?.strength).toEqual({ attacker: 1, defender: 1 });
+      const last = frames.at(-1);
+      const left = (side: 'attacker' | 'defender') => losses(log, side).left;
+      expect(last?.men).toEqual({ attacker: left('attacker'), defender: left('defender') });
+      const loser = log.summary.winner === 'attacker' ? 'defender' : 'attacker';
+      if (log.summary.reason === 'wiped') expect(last?.men[loser]).toBe(0);
+    }
+  });
+
+  it('tracks walls breaking and squads leaving', () => {
+    let saw = false;
+    for (let seed = 0; seed < 20 && !saw; seed++) {
+      const log = fight('fenced', seed);
+      const last = buildFrames(log).at(-1);
+      if (log.summary.brokenPieces.length) {
+        saw = true;
+        for (const id of log.summary.brokenPieces) expect(last?.pieces[id]?.broken).toBe(true);
+      }
+      for (const s of last?.squads ?? []) if (s.state === 'dead' || s.state === 'fled') expect(s.men).toBe(0);
+    }
+    expect(saw).toBe(true);
+  });
+
+  it('draws 3 figures at full size, fewer as the squad shrinks, none when gone', () => {
+    expect(figureCount(20, 20)).toBe(3);
+    expect(figureCount(13, 20)).toBe(2);
+    expect(figureCount(1, 20)).toBe(1);
+    expect(figureCount(0, 20)).toBe(0);
+  });
+});
+
+describe('narration', () => {
+  it('has a line for every round, in Arabic, with Arabic-Indic digits only', () => {
+    const log = fight('balanced', 3);
+    for (let r = 1; r <= log.rounds.length; r++) {
+      const n = narrateRound(log, r, names);
+      expect(n.text).toMatch(/[؀-ۿ]/);
+      expect(n.text).not.toMatch(/[0-9]/);
+    }
+    expect(openingLine('الوادي')).toContain('الوادي');
+  });
+
+  it('stages crits, broken walls and routs as moments', () => {
+    const seen = new Set<string>();
+    for (let seed = 0; seed < 30; seed++) {
+      const log = fight(seed % 2 ? 'fenced' : 'balanced', seed);
+      for (let r = 1; r <= log.rounds.length; r++) {
+        const n = narrateRound(log, r, names);
+        if (n.moment) seen.add(n.moment);
+        if (n.moment === 'crit') expect(n.text.startsWith('ضربة قاضية!')).toBe(true);
+      }
+    }
+    expect([...seen].sort()).toEqual(expect.arrayContaining(['broken', 'crit', 'rout']));
+  });
+
+  it('writes the result card lines', () => {
+    const log = fight('balanced');
+    expect(resultTitle(log, names)).toMatch(/كريم|سارة/);
+    expect(lossLine({ start: 100, lost: 12, fled: 3, left: 85 })).toBe('خسر ١٢ · هرب ٣');
+    expect(effectLine({ loot: { food: 40, gold: 5 } }, 'attacker', 'march')).toBe('اتنهب: ٤٠ أكل، ٥ دهب');
+    expect(effectLine({ occupied: true }, 'attacker', 'march')).toContain('الإقليم اتاخد');
+    expect(effectLine({ burned: 'farmland' }, 'attacker', 'march')).toContain('المزرعة');
+    expect(effectLine({}, 'defender', 'march')).toContain('اتصد');
+    expect(effectLine({ dummy: 'horde' }, 'attacker', 'training')).toContain('تدريب');
+  });
+});
