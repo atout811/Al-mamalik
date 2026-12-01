@@ -36,6 +36,7 @@ import {
   registerTsAnimations,
   T_WATER,
   unitTexture,
+  UNIT_DEFS,
   type Faction,
   type TsUnit,
 } from '../ui/tsAssets.ts';
@@ -48,6 +49,16 @@ import {
   resultTitle,
   type SideNames,
 } from './narration.ts';
+import {
+  attackStart,
+  bobAt,
+  ENTER_MS,
+  FigureAnimator,
+  runFrameRate,
+  stagger,
+  WALK_MS_PER_CELL,
+  type AnimRequest,
+} from './figureMotion.ts';
 import { ARENA_FOOTER, ARENA_HEADER, arenaLayout, BADGE_H, squadSlots, type ArenaLayout } from './layout.ts';
 import { buildFrames, figureCount, losses, type Frame, type SquadFrame } from './timeline.ts';
 
@@ -78,8 +89,6 @@ export interface ArenaOptions {
 }
 
 /** Round rhythm at 1× (ms): walk one cell, then strike; the beat closes the round. */
-const MOVE_MS = 440;
-const ENTER_MS = 650;
 const ROUND_BEAT = 320;
 const MOMENT_HOLD = 700;
 /** Archer: draw-and-release frames before the arrow leaves, then its flight. */
@@ -139,6 +148,8 @@ type Actor = {
   gone: boolean;
   /** Facing: 1 = right, -1 = left. */
   dir: 1 | -1;
+  /** One animation gate per figure: nothing overrides the run frames while it walks. */
+  readonly motion: FigureAnimator[];
 };
 
 type PieceArt = {
@@ -487,7 +498,7 @@ export class ArenaScene extends Phaser.Scene {
         stroke: '#2b2118',
       });
       const badge = this.add.container(0, 0, [bg, badgeText]).setVisible(false);
-      this.actors.set(s.id, {
+      const actor: Actor = {
         id: s.id,
         side: s.side,
         unit,
@@ -501,14 +512,58 @@ export class ArenaScene extends Phaser.Scene {
         men: s.size,
         gone: false,
         dir: s.side === 'attacker' ? 1 : -1,
-      });
+        motion: [],
+      };
+      for (const f of figs) actor.motion.push(new FigureAnimator((req) => this.applyAnim(actor, f, req)));
+      this.actors.set(s.id, actor);
     }
   }
 
+  /** Idle now, or once the figure's walk ends. */
   private idle(actor: Actor, fig: Phaser.GameObjects.Sprite) {
-    const key = unitTexture(actor.faction, actor.unit, 'idle' as never);
-    if (this.reduced) fig.setTexture(key, 0);
-    else fig.play({ key, startFrame: (actor.id * 3 + actor.figs.indexOf(fig)) % 4 }, true);
+    this.anim(actor, fig).request({ kind: 'idle' });
+  }
+
+  private anim(actor: Actor, fig: Phaser.GameObjects.Sprite): FigureAnimator {
+    const gate = actor.motion[actor.figs.indexOf(fig)];
+    if (!gate) throw new Error('figure without an animation gate');
+    return gate;
+  }
+
+  /** The only place a figure's animation changes (called through its FigureAnimator). */
+  private applyAnim(actor: Actor, fig: Phaser.GameObjects.Sprite, req: AnimRequest) {
+    if (!fig.active) return;
+    if (req.kind === 'idle') {
+      const key = unitTexture(actor.faction, actor.unit, 'idle' as never);
+      if (this.reduced) fig.setTexture(key, 0);
+      else fig.play({ key, startFrame: (actor.id * 3 + actor.figs.indexOf(fig)) % 4 }, true);
+      return;
+    }
+    if (req.kind === 'run') {
+      const key = unitTexture(actor.faction, actor.unit, 'run' as never);
+      if (this.reduced) fig.setTexture(key, 0);
+      // Not "ignore if playing": a new walk sets its own frame rate (2 steps per cell).
+      else fig.play({ key, repeat: -1, ...(req.frameRate ? { frameRate: req.frameRate } : {}) });
+      return;
+    }
+    if (!fig.visible || actor.gone) return;
+    fig.play(unitTexture(actor.faction, actor.unit, STRIKE[actor.unit] as never), true);
+    const melee = actor.unit === 'warrior' || actor.unit === 'pawn' || actor.unit === 'lancer';
+    if (melee && !this.reduced) {
+      const reach = actor.dir * Math.min(9, this.cellW * 0.22);
+      this.tweens.add({
+        targets: fig,
+        x: fig.x + reach,
+        duration: 140,
+        ease: 'Quad.easeOut',
+        yoyo: true,
+        hold: 40,
+      });
+    }
+    // Looping sheets (the levy's axe) stop after one swing; then stand ready, still facing the target.
+    this.time.delayedCall(SWING_MS[actor.unit], () => {
+      if (fig.active && fig.visible && !actor.gone) this.idle(actor, fig);
+    });
   }
 
   /** Shorter tweens under reduced motion. */
@@ -606,7 +661,8 @@ export class ArenaScene extends Phaser.Scene {
       for (const f of actor.figs) {
         f.setAlpha(1).setAngle(0).clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
         f.setFlipX(actor.dir < 0);
-        this.idle(actor, f);
+        this.anim(actor, f).reset();
+        this.applyAnim(actor, f, { kind: 'idle' });
       }
       this.setMen(actor, s.men);
     }
@@ -634,11 +690,13 @@ export class ArenaScene extends Phaser.Scene {
     this.say(narrateRound(this.log, r, this.names).text);
 
     const moves = events.filter((e) => e.t === 'move' || e.t === 'enter');
+    const walks: number[] = [];
     for (const e of events) {
-      if (e.t === 'enter') this.enter(e.s, e.x, e.y, r);
-      else if (e.t === 'move') this.move(e.s, e.x, e.y, r);
+      if (e.t === 'enter') walks.push(this.enter(e.s, e.x, e.y, r));
+      else if (e.t === 'move') walks.push(this.move(e.s, e.x, e.y, r));
     }
-    const attackAt = moves.length ? MOVE_MS + 100 : 120;
+    // Strikes wait for every walk of the round (stagger included): moves first, then attacks.
+    const attackAt = attackStart(walks);
     let lastLand = 0;
     let heavy = false;
     const strikers = new Set<number>();
@@ -665,7 +723,7 @@ export class ArenaScene extends Phaser.Scene {
     if (strikers.size) this.time.delayedCall(attackAt + lastLand, () => play(heavy ? 'hitHeavy' : 'hit'));
 
     // Deaths, routs and the true counts from the frame, so the picture never drifts from the log.
-    const settle = (strikers.size ? attackAt + lastLand : moves.length ? MOVE_MS : 0) + 120;
+    const settle = (strikers.size ? attackAt + lastLand : moves.length ? attackAt : 0) + 120;
     this.time.delayedCall(settle, () => {
       for (const e of events) if (e.t === 'rout') this.rout(e.s);
       for (const e of events) if (e.t === 'die') this.die(e.s);
@@ -686,9 +744,10 @@ export class ArenaScene extends Phaser.Scene {
     this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
   }
 
-  private enter(id: number, x: number, y: number, round: number) {
+  /** Returns how long the walk takes (ms at 1×). */
+  private enter(id: number, x: number, y: number, round: number): number {
     const a = this.actors.get(id);
-    if (!a) return;
+    if (!a) return 0;
     a.gone = false;
     a.dir = this.homeDir(a);
     // Reserves come in from their own back edge.
@@ -696,19 +755,19 @@ export class ArenaScene extends Phaser.Scene {
     a.y = this.cy(y);
     this.layoutFigs(a);
     this.setMen(a, a.men);
-    this.move(id, x, y, round, ENTER_MS);
+    return this.move(id, x, y, round, ENTER_MS);
   }
 
   /** Walk to cell (x, y): every figure runs its own run frames, a little staggered and bobbing, then idles. */
-  private move(id: number, x: number, y: number, round: number, duration = MOVE_MS) {
+  private move(id: number, x: number, y: number, round: number, duration = WALK_MS_PER_CELL): number {
     const a = this.actors.get(id);
-    if (!a) return;
+    if (!a) return 0;
     const tx = this.cx(x);
     const ty = this.cy(y);
     this.face(a, tx);
     const into = this.log.features.some((f) => f.kind === 'water' && f.x === x && f.y === y);
-    const runKey = unitTexture(a.faction, a.unit, 'run' as never);
     const dur = this.ms(duration);
+    const runFrames = (UNIT_DEFS[a.unit].anims as Record<string, { frames: number }>)['run']?.frames ?? 6;
     if (!this.reduced && a.x > 0 && a.x < this.w) this.fx('dust1', a.x, a.y + this.cellH * 0.22, 0.4);
     const fromX = a.x;
     const fromY = a.y;
@@ -719,28 +778,27 @@ export class ArenaScene extends Phaser.Scene {
       if (!f.visible) return;
       const from = { x: f.x, y: f.y };
       const to = this.slotPos(a, i);
-      const delay = this.reduced ? 0 : 40 + Math.round(hash01(a.id * 5 + i, round) * 40);
+      const delay = this.reduced ? 0 : stagger(hash01, a.id, i, round);
       longest = Math.max(longest, delay);
       const bob = this.reduced ? 0 : 2.5;
-      const steps = Math.max(2, Math.round(Math.hypot(tx - fromX, ty - fromY) / (this.cellW * 0.45)));
+      const cells = Math.max(1, Math.hypot(tx - fromX, ty - fromY) / this.cellW);
+      const gate = this.anim(a, f);
+      this.time.delayedCall(delay, () => gate.startMove(runFrameRate(runFrames, cells, dur)));
       this.tweens.addCounter({
         from: 0,
         to: 1,
         delay,
         duration: dur,
         ease: 'Sine.easeInOut',
-        onStart: () => {
-          if (!this.reduced) f.play(runKey, true);
-        },
         onUpdate: (tw) => {
           const t = tw.getValue() ?? 0;
-          const lift = Math.abs(Math.sin(t * Math.PI * steps)) * bob;
+          const lift = bobAt(t, cells) * bob;
           const py = from.y + (to.y - from.y) * t;
           f.setPosition(from.x + (to.x - from.x) * t, py - lift).setDepth(py);
         },
         onComplete: () => {
           f.setPosition(to.x, to.y);
-          if (!a.gone) this.idle(a, f);
+          gate.endMove();
         },
       });
     });
@@ -759,37 +817,20 @@ export class ArenaScene extends Phaser.Scene {
       if (into) this.fx('splash', tx, ty + this.cellH * 0.2, 0.35);
       else this.fx('dust1', tx, ty + this.cellH * 0.22, 0.35);
     });
+    return dur;
   }
 
   /** Attack frames, facing the target; melee lunges in and back with the swing. */
   private strike(e: Extract<SimEvent, { t: 'hit' | 'wall' | 'heal' }>) {
     const a = this.actors.get(e.s);
     if (!a || a.gone) return;
-    const key = unitTexture(a.faction, a.unit, STRIKE[a.unit] as never);
     const tx = e.t === 'wall' ? (this.pieces.get(e.piece)?.x ?? a.x) : (this.actors.get(e.to)?.x ?? a.x);
     this.face(a, tx);
-    const melee = a.unit === 'warrior' || a.unit === 'pawn' || a.unit === 'lancer';
     a.figs.forEach((f, i) => {
       if (!f.visible) return;
-      const delay = this.reduced ? 0 : i * 45;
-      this.time.delayedCall(delay, () => {
-        if (!f.visible || a.gone) return;
-        f.play(key, true);
-        if (melee && !this.reduced) {
-          const reach = a.dir * Math.min(9, this.cellW * 0.22);
-          this.tweens.add({
-            targets: f,
-            x: f.x + reach,
-            duration: 140,
-            ease: 'Quad.easeOut',
-            yoyo: true,
-            hold: 40,
-          });
-        }
-        // Looping sheets (the levy's axe) stop after one swing; then stand ready, still facing the target.
-        this.time.delayedCall(SWING_MS[a.unit], () => {
-          if (f.active && f.visible && !a.gone) this.idle(a, f);
-        });
+      // Through the gate: a figure still walking swings only once its walk is over.
+      this.time.delayedCall(this.reduced ? 0 : i * 45, () => {
+        if (f.visible && !a.gone) this.anim(a, f).request({ kind: 'strike' });
       });
     });
   }
@@ -906,18 +947,21 @@ export class ArenaScene extends Phaser.Scene {
     a.figs.forEach((f, i) => {
       if (!f.visible) return;
       f.setFlipX(a.dir < 0);
-      if (!this.reduced) f.play(unitTexture(a.faction, a.unit, 'run' as never), true);
       const x0 = f.x;
       const y0 = f.y;
+      const runDur = this.ms(Math.abs(edge - x0) * 4 + 300);
+      const cells = Math.max(1, Math.abs(edge - x0) / this.cellW);
+      const runFrames = (UNIT_DEFS[a.unit].anims as Record<string, { frames: number }>)['run']?.frames ?? 6;
+      this.anim(a, f).startMove(runFrameRate(runFrames, cells, runDur));
       this.tweens.addCounter({
         from: 0,
         to: 1,
         delay: this.reduced ? 0 : i * 60,
-        duration: this.ms(Math.abs(edge - x0) * 4 + 300),
+        duration: runDur,
         ease: 'Sine.easeIn',
         onUpdate: (tw) => {
           const t = tw.getValue() ?? 0;
-          const lift = this.reduced ? 0 : Math.abs(Math.sin(t * Math.PI * 8)) * 2.5;
+          const lift = this.reduced ? 0 : bobAt(t, cells) * 2.5;
           f.setPosition(x0 + (edge - x0) * t, y0 - lift);
         },
         onComplete: () => f.setVisible(false).setX(a.x),
