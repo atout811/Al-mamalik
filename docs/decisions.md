@@ -124,3 +124,26 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   is still allowed.
 - **Commands address a site or slot by region id + position** in the region card, so the map payload needs
   no extra ids.
+
+## 2026-12-01: battle sim v2 (step 5)
+
+- **Board:** each half is 3 columns (depth, col 0 = front) × 5 rows (lanes); the halves face each other across
+  x with **2 empty columns** between them (no-man's land; `board.gap` in config). Terrain lives there: forest
+  trees on both flanks (gap + defender front corners), mountain rocks on lanes 1 and 3 of the gap, a river in the
+  gap column nearest the defender. Distances are Chebyshev (diagonals count 1).
+- **A squad is an hp pool:** soldiers = ceil(hp ÷ soldier hp); damage scales with soldiers left. Healers restore
+  hp to their most wounded neighbour, up to the squad's starting size. Routed soldiers survive (`fled`).
+- **A round:** reserves step into the formation cells of last round's fallen; whoever has a target in reach at
+  the round's start strikes (or heals); the rest move one cell, the seed picking which side moves first; strikes
+  land together. Moving first had given a ~20-point edge, so the seed now decides it.
+- **Targets:** nearest enemy in reach; archers shoot healers first; ties go to the seed. Orders: `hold` and
+  `focus` already work in the sim, `advance` = `auto` for now.
+- **Fort pieces:** level 1 = 3 fences (front line only); level 2 = 3 walls + 1 tower; level 3 = 3 walls + 2 towers
+  (the trap comes later). A hit on a squad standing on a fence or wall hits the piece (× the attacker's siege
+  share: swordsmen and levy 1, spearmen 0.35, archers 0.03) and only a share reaches the squad (fence 60%, wall
+  35%) until the piece falls. A wall also halves arrows at friends behind it in the same row and stops rout. Empty
+  pieces block attackers, who strike them when they have no other way. Auto defenders on any piece hold.
+- **Both sides wiped in the same round → defender wins.** Joint attack (GDD §10) = attacker damage × 1.1.
+- **Seed sweep (500 seeds):** mirror 48%; +15% attacker 99%, +15% defender 1.4%; +5% attacker 87%; smart vs
+  careless formation 100%; each counter pair ≥98% and ~50% without the ×1.5. Fence: even attacker 11%, +15% 86%.
+  Wall + tower: +30% attacker 11%, +50% 98%. Luck decides only near-ties, as GDD §8 asks.

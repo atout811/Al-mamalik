@@ -18,6 +18,7 @@ export * from './army/training.ts';
 export * from './army/split.ts';
 export * from './rules.ts';
 export * from './army/battle.ts';
+export * from './battle/index.ts';
 export * from './map/generateMap.ts';
 export * from './map/mapgenV2.ts';
 export * from './map/seasonMapView.ts';
