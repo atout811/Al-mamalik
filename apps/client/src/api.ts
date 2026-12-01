@@ -455,15 +455,23 @@ const realApi = {
   joinRoom: (code: string) => request<{ room: RoomLobby }>('POST', '/rooms/join', { code }),
   leaveRoom: (roomId: string) => request<unknown>('POST', `/rooms/${roomId}/leave`),
   startRoomSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/start`),
-  roomMap: (roomId: string) => request<{ map: SeasonMapView }>('GET', `/rooms/${roomId}/map`),
+  roomMap: (roomId: string) =>
+    request<{ map: SeasonMapView; serverNow: number }>('GET', `/rooms/${roomId}/map`),
   buildSite: (roomId: string, body: { regionId: string; position: number }) =>
-    request<{ economy: KingdomEconomyView }>('POST', `/rooms/${roomId}/build/site`, body),
+    request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/build/site`, body),
   buildSlot: (roomId: string, body: { regionId: string; position: number; building: SlotBuilding }) =>
-    request<{ economy: KingdomEconomyView }>('POST', `/rooms/${roomId}/build/slot`, body),
+    request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/build/slot`, body),
   upgradeBuild: (roomId: string, body: { regionId: string; target: 'site' | 'slot'; position: number }) =>
-    request<{ economy: KingdomEconomyView }>('POST', `/rooms/${roomId}/build/upgrade`, body),
+    request<{ economy: KingdomEconomyView; serverNow: number }>(
+      'POST',
+      `/rooms/${roomId}/build/upgrade`,
+      body,
+    ),
   cancelRoomBuild: (roomId: string, entryId: string) =>
-    request<{ economy: KingdomEconomyView }>('POST', `/rooms/${roomId}/build/${entryId}/cancel`),
+    request<{ economy: KingdomEconomyView; serverNow: number }>(
+      'POST',
+      `/rooms/${roomId}/build/${entryId}/cancel`,
+    ),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>

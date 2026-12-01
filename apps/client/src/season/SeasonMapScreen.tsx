@@ -8,13 +8,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ROOM, type BuildQueueEntryView, type KingdomEconomyView, type SeasonMapView } from '@mamalik/shared';
-import { api } from '../api.ts';
+import { api, getPlaytestClock } from '../api.ts';
+import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import type { PanelModel } from '../ui/panel/blocks.ts';
-import { hudBlock } from './buildUi.ts';
+import { hudBlock, stockSheet } from './buildUi.ts';
+import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildUi } from './buildCard.ts';
 import { durationText, entryName } from './economyView.ts';
 import { regionCardModel } from './regionCard.ts';
@@ -46,11 +48,37 @@ export function SeasonMapScreen({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => gameNow());
+  const [stockOpen, setStockOpen] = useState(false);
   const toastId = useRef(0);
   const say = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     toastId.current += 1;
     setToast({ id: toastId.current, text, kind });
+  }, []);
+
+  /** Reload the map (levels, rates, queue) and re-anchor the game clock. */
+  const reload = useCallback(
+    () =>
+      api.roomMap(roomId).then(({ map: fresh, serverNow }) => {
+        syncGameClock(serverNow);
+        setMap(fresh);
+      }),
+    [roomId],
+  );
+
+  // The playtest clock runs faster than the wall clock (and can pause): follow its speed.
+  useEffect(() => {
+    if (!PLAYTEST_CLIENT) return;
+    const pull = () =>
+      void getPlaytestClock()
+        .then((c) => {
+          syncGameClock(c.gameNow, { speed: c.speed, paused: c.paused });
+          setNow(c.gameNow);
+        })
+        .catch(() => undefined);
+    pull();
+    const t = window.setInterval(pull, 20_000);
+    return () => window.clearInterval(t);
   }, []);
 
   const drop = useCallback(() => {
@@ -101,15 +129,15 @@ export function SeasonMapScreen({
   // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
   useEffect(() => {
     if (!selected) return;
-    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    const t = window.setInterval(() => setNow(gameNow()), 5000);
     return () => window.clearInterval(t);
   }, [selected]);
 
   // The map shows who is building where (a pawn hammering at the site).
   const economy = map.economy;
   useEffect(() => {
-    scene.current?.setQueue(economy?.queue ?? []);
-  }, [economy]);
+    scene.current?.setEconomy(map);
+  }, [map]);
 
   // When the next running order is due, reload the map (levels, rates, queue) and celebrate what finished.
   const queueRef = useRef<BuildQueueEntryView[]>(economy?.queue ?? []);
@@ -119,18 +147,15 @@ export function SeasonMapScreen({
     const next = Math.min(...running.map((q) => q.completesAt ?? Infinity));
     const t = window.setTimeout(
       () => {
-        api
-          .roomMap(roomId)
-          .then(({ map: fresh }) => setMap(fresh))
-          .catch(() => {
-            // A missed refresh only delays the timer; try again on the next tick.
-            setNow(Date.now());
-          });
+        reload().catch(() => {
+          // A missed refresh only delays the timer; try again on the next tick.
+          setNow(gameNow());
+        });
       },
-      Math.max(500, next - Date.now() + 800),
+      Math.min(2_147_000_000, realDelay(next - gameNow()) + 800),
     );
     return () => window.clearTimeout(t);
-  }, [economy, roomId, now]);
+  }, [economy, reload, now]);
   useEffect(() => {
     const before = queueRef.current;
     const after = economy?.queue ?? [];
@@ -138,7 +163,7 @@ export function SeasonMapScreen({
     const finished = before.filter(
       (q) =>
         q.status === 'in_progress' &&
-        (q.completesAt ?? Infinity) <= Date.now() &&
+        (q.completesAt ?? Infinity) <= gameNow() &&
         !after.some((a) => a.id === q.id),
     );
     if (!finished.length) return;
@@ -153,11 +178,15 @@ export function SeasonMapScreen({
   }, [economy, say]);
 
   const run = useCallback(
-    async (call: () => Promise<{ economy: KingdomEconomyView }>, ok: (e: KingdomEconomyView) => string) => {
+    async (
+      call: () => Promise<{ economy: KingdomEconomyView; serverNow: number }>,
+      ok: (e: KingdomEconomyView) => string,
+    ) => {
       if (busy) return;
       setBusy(true);
       try {
-        const { economy: next } = await call();
+        const { economy: next, serverNow } = await call();
+        syncGameClock(serverNow);
         setMap((m) => ({ ...m, economy: next }));
         setOpenSlot(null);
         setConfirmCancel(null);
@@ -165,22 +194,19 @@ export function SeasonMapScreen({
       } catch (err) {
         say(errorMessage(err), 'bad');
         // The server knows best: reload so the card shows what is true now.
-        void api
-          .roomMap(roomId)
-          .then(({ map: fresh }) => setMap(fresh))
-          .catch(() => undefined);
+        void reload().catch(() => undefined);
       } finally {
         setBusy(false);
       }
     },
-    [busy, roomId, say],
+    [busy, reload, say],
   );
 
   const started = (e: KingdomEconomyView, regionId: string, target: 'site' | 'slot', position: number) => {
     const q = e.queue.find((x) => x.regionId === regionId && x.target === target && x.position === position);
     if (!q) return 'اتحجز';
     return q.status === 'in_progress'
-      ? `بدأ بنا ${entryName(q)} · ${durationText(q.durationMs)}`
+      ? `بدأ بنا ${entryName(q)}، ${durationText(q.durationMs)}`
       : `${entryName(q)} مستني في الطابور (${arDigits(q.queuePosition ?? 1)})`;
   };
 
@@ -191,7 +217,7 @@ export function SeasonMapScreen({
   );
   const day = Math.max(
     1,
-    Math.min(ROOM.seasonDays, Math.floor((Date.now() - map.season.startsAt) / 86_400_000) + 1),
+    Math.min(ROOM.seasonDays, Math.floor((gameNow() - map.season.startsAt) / 86_400_000) + 1),
   );
   const mine = map.kingdoms.find((k) => k.id === map.myKingdomId);
   const build: (BuildUi & { now: number }) | undefined =
@@ -230,8 +256,8 @@ export function SeasonMapScreen({
               () => api.cancelRoomBuild(roomId, q.id),
               () =>
                 q.status === 'in_progress'
-                  ? `اتلغى ${entryName(q)} · رجعلك نص التكلفة`
-                  : `اتلغى ${entryName(q)} · رجعلك كل اللي دفعته`,
+                  ? `اتلغى ${entryName(q)}، رجعلك نص التكلفة`
+                  : `اتلغى ${entryName(q)}، رجعلك كل اللي دفعته`,
             );
           },
         }
@@ -246,7 +272,7 @@ export function SeasonMapScreen({
           mode="float"
           className="season-hud-host"
           label="المخزون"
-          model={{ blocks: [hudBlock(economy)] }}
+          model={{ blocks: [hudBlock(economy, () => setStockOpen(true))] }}
         />
       )}
       <PanelCanvas
@@ -283,6 +309,9 @@ export function SeasonMapScreen({
           ],
         }}
       />
+      {economy && stockOpen && !card && (
+        <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, () => setStockOpen(false))} />
+      )}
       {card && (
         <PanelCanvas
           mode="modal"

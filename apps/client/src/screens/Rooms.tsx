@@ -12,6 +12,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
+import { syncGameClock } from '../season/gameClock.ts';
 import { clip, emptySeats, memberRows } from './roomArt.ts';
 
 type View =
@@ -619,7 +620,8 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [{ map }, { room }] = await Promise.all([api.roomMap(roomId), api.room(roomId)]);
+      const [{ map, serverNow }, { room }] = await Promise.all([api.roomMap(roomId), api.room(roomId)]);
+      syncGameClock(serverNow);
       setData({ map, room });
     } catch (err) {
       if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });

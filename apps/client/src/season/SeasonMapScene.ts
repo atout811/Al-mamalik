@@ -90,6 +90,9 @@ export class SeasonMapScene extends AtlasScene {
   private readonly ownerOf = new Map<string, { name: string; color: number }>();
   /** Where each drawn site marker stands (`regionId:position`), for the building pawns. */
   private readonly sitePos = new Map<string, Pt>();
+  /** Own sites' sprites (`regionId:position`): faded while nothing is built, with a level badge once built. */
+  private readonly siteImg = new Map<string, Phaser.GameObjects.Image>();
+  private levels = new Map<string, number>();
   private queue: readonly BuildQueueEntryView[] = [];
   private builders: Phaser.GameObjects.GameObject[] = [];
 
@@ -105,6 +108,7 @@ export class SeasonMapScene extends AtlasScene {
       max: MAX_ZOOM,
     });
     this.geo = geo;
+    this.takeEconomy(view_);
     for (const k of view_.kingdoms) this.ownerOf.set(k.id, { name: k.name, color: k.color });
     // Open on my capital at the close zoom.
     const mine = view_.kingdoms.find((k) => k.id === view_.myKingdomId);
@@ -158,10 +162,21 @@ export class SeasonMapScene extends AtlasScene {
     else this.zoomBy(0);
   }
 
-  /** Your build queue: a pawn hammers at every site or slot whose order is running. */
-  setQueue(queue: readonly BuildQueueEntryView[]) {
-    this.queue = queue;
+  /**
+   * Your build queue and site levels: a wooden scaffold stands on every site or slot with an order (a pawn
+   * hammers while it runs), and a built site shows its level.
+   */
+  setEconomy(map: SeasonMapView) {
+    this.takeEconomy(map);
     if (this.world) this.drawBuilders();
+  }
+
+  private takeEconomy(map: SeasonMapView) {
+    this.queue = map.economy?.queue ?? [];
+    this.levels = new Map();
+    for (const r of map.regions)
+      if (r.ownerId && r.ownerId === map.myKingdomId)
+        (r.sites ?? []).forEach((s, k) => this.levels.set(`${r.id}:${k}`, s.level ?? 0));
   }
 
   /** A build just finished: a short gold ring and stars over the site (the toast says what). */
@@ -218,6 +233,32 @@ export class SeasonMapScene extends AtlasScene {
       o.destroy();
     }
     this.builders = [];
+    const keep = (o: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Visible) => {
+      o.setVisible(this.tier !== 'far');
+      this.world.add(o);
+      this.builders.push(o);
+      this.closeObjects.push(o);
+    };
+    // Built or not: a site with nothing on it is drawn faded; a built one carries its level on a wood badge.
+    for (const [key, img] of this.siteImg) {
+      const level = this.levels.get(key) ?? 0;
+      img.setAlpha(level > 0 ? 1 : 0.55);
+      const at = this.sitePos.get(key);
+      if (!at || level === 0) continue;
+      const badge = this.add.container(at[0] - 15, at[1] - 16).setDepth(14 + at[1]);
+      const g = this.add.graphics();
+      g.fillStyle(0x8a5a3a, 1).fillCircle(0, 0, 7);
+      g.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, 0, 7);
+      const t = kitText(this, 0, 0, arDigits(level), {
+        size: 10,
+        bold: true,
+        color: '#f4ead2',
+        align: 'center',
+      });
+      t.setOrigin(0.5).setResolution(this.pixelRatio * 2);
+      badge.add([g, t]);
+      keep(badge);
+    }
     if (!this.anims.exists(PAWN_HAMMER) && this.textures.exists(PAWN_HAMMER))
       this.anims.create({
         key: PAWN_HAMMER,
@@ -226,18 +267,27 @@ export class SeasonMapScene extends AtlasScene {
         repeat: -1,
       });
     for (const q of this.queue) {
-      if (q.status !== 'in_progress') continue;
       const at = this.builderAt(q.regionId, q.target, q.position);
-      if (!at || !this.textures.exists(PAWN_HAMMER)) continue;
+      if (!at) continue;
+      const running = q.status === 'in_progress';
+      // Scaffold: two posts, two bars and a brace in pack wood, over the site.
+      const sc = this.add.graphics().setDepth(12.5 + at[1]);
+      const [x, y] = at;
+      sc.lineStyle(3, WORLD.ink, running ? 1 : 0.6);
+      sc.strokeRect(x - 11, y - 20, 22, 20);
+      sc.lineBetween(x - 11, y, x + 11, y - 20);
+      sc.lineStyle(1.5, 0x8a5a3a, running ? 1 : 0.6);
+      sc.strokeRect(x - 11, y - 20, 22, 20);
+      sc.lineBetween(x - 11, y - 10, x + 11, y - 10);
+      sc.lineBetween(x - 11, y, x + 11, y - 20);
+      keep(sc);
+      if (!running || !this.textures.exists(PAWN_HAMMER)) continue;
       const pawn = this.add
-        .sprite(at[0] + 13, at[1] + 2, PAWN_HAMMER, 0)
+        .sprite(x + 14, y + 2, PAWN_HAMMER, 0)
         .setScale(0.26)
-        .setDepth(13 + at[1]);
+        .setDepth(13 + y);
       if (!this.reduced) pawn.play(PAWN_HAMMER);
-      pawn.setVisible(this.tier !== 'far');
-      this.world.add(pawn);
-      this.builders.push(pawn);
-      this.closeObjects.push(pawn);
+      keep(pawn);
     }
   }
 
@@ -442,6 +492,7 @@ export class SeasonMapScene extends AtlasScene {
         const img = this.add.image(0, 0, icon.key, icon.frame ?? 0).setOrigin(0.5, 0.75);
         img.setScale((SITE_BOX / Math.max(img.width, img.height)) * (s.kind === 'forest' ? 1.45 : 1.1));
         parts.push(img);
+        if (this.levels.has(`${r.id}:${k}`)) this.siteImg.set(`${r.id}:${k}`, img);
       }
       const chip = this.add.graphics();
       const cw = 3 * STAR + 8;

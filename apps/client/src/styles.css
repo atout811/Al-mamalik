@@ -876,5 +876,5 @@ main.game > .loading-screen,
 }
 .panel-float.map-note-host.under-hud,
 .panel-float.map-tools-host.under-hud {
-  inset-block-start: calc(env(safe-area-inset-top) + 72px);
+  inset-block-start: calc(env(safe-area-inset-top) + 60px);
 }

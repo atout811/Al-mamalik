@@ -38,7 +38,7 @@ const RIBBON_FOR_COLOR: readonly BannerColor[] = [
 /** The card never covers more than this share of the screen: the dimmed map stays visible above it. */
 const SHEET_MAX = 0.7;
 /** Your own region holds the build rows: a taller sheet, the map still shows above it. */
-const OWN_SHEET_MAX = 0.8;
+const OWN_SHEET_MAX = SHEET_MAX;
 const ROW_H = 54;
 const ROW_GAP = 8;
 
@@ -165,7 +165,7 @@ export function regionCardModel(
   if (mine && build) {
     blocks.splice(blocks.length - 1, 1);
     if (r.economy && !r.economy.supplied)
-      blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة · بيطلّع نص إنتاجه'));
+      blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
     blocks.push(
       { k: 'heading', text: 'المواقع' },
       siteRows(r, build, build.now),

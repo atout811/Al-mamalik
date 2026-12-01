@@ -368,6 +368,8 @@ export function kitToast(
     ease: 'Back.easeOut',
     onComplete: () => {
       scene.time.delayedCall(ms, () => {
+        // Replaced by a newer toast in the meantime.
+        if (!banner.active) return;
         scene.tweens.add({
           targets: banner,
           y: -60,

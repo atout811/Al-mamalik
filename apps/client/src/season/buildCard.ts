@@ -19,6 +19,7 @@ import { arDigits } from '../digits.ts';
 import { COLORS, Patch, kitText, setKitText } from '../ui/kit/index.ts';
 import { buildingTexture, type Faction } from '../ui/tsAssets.ts';
 import type { Block, CustomCtx } from '../ui/panel/blocks.ts';
+import { gameNow } from './gameClock.ts';
 import { costLine, everySecond, ROW_BTN_H, rowButton } from './buildUi.ts';
 import {
   countdown,
@@ -52,7 +53,8 @@ export type BuildUi = {
   onExplain: (text: string) => void;
 };
 
-const ROW_H = 104;
+/** Two text lines (to y≈56), then the 48 px button row with an 8 px margin: nothing overlaps or clips. */
+const ROW_H = 120;
 const EMPTY_ROW_H = 64;
 const ROW_GAP = 8;
 const BTN_W = 112;
@@ -119,8 +121,8 @@ function actionLine(
       setKitText(
         t,
         entry.status === 'in_progress' && entry.completesAt
-          ? `بيتبني لمستوى ${arDigits(entry.targetLevel)} · باقي ${countdown(entry.completesAt - Date.now())}`
-          : `مستني في الطابور (${arDigits(entry.queuePosition ?? 1)}) · ${durationText(entry.durationMs)}`,
+          ? `بيتبني لمستوى ${arDigits(entry.targetLevel)}، باقي ${countdown(entry.completesAt - gameNow())}`
+          : `مستني في الطابور (${arDigits(entry.queuePosition ?? 1)})، ${durationText(entry.durationMs)}`,
       );
     });
     return;
@@ -151,7 +153,7 @@ function actionLine(
       x: 10,
       y,
       w: BTN_W,
-      label: `${verb} · ${shortTime(a.durationMs)}`,
+      label: `${verb} ${shortTime(a.durationMs)}`,
       dim: off,
       scrolled: ctx.scrolled,
       onTap: () => {
@@ -213,8 +215,8 @@ export function siteRows(r: MapViewRegion, ui: BuildUi, now: number): Block {
         const res = STOCK_RESOURCE_NAMES[def.resource];
         const what =
           level > 0
-            ? `${def.nameAr} مستوى ${arDigits(level)} · +${num(s.ratePerHour ?? 0)} ${res} في الساعة`
-            : `مفيش ${def.nameAr} لسه · مبيطلعش ${res}`;
+            ? `${def.nameAr} مستوى ${arDigits(level)}، +${num(s.ratePerHour ?? 0)} ${res} في الساعة`
+            : `مفيش ${def.nameAr} لسه، مبيطلعش ${res}`;
         const line2 = kitText(scene, w - 60, 46, what, {
           size: 14,
           bold: level > 0,
@@ -340,7 +342,7 @@ export function slotRows(r: MapViewRegion, ui: BuildUi, now: number): Block {
           art(row, it.b, w - 30 - indent, 30);
           const title = choice
             ? SLOT_BUILDING_DEFS[it.b].nameAr
-            : `${SLOT_BUILDING_DEFS[it.b].nameAr} · مستوى ${arDigits(it.level)}`;
+            : `${SLOT_BUILDING_DEFS[it.b].nameAr}، مستوى ${arDigits(it.level)}`;
           row.add(kitText(scene, w - 60 - indent, 22, title, { size: 16, bold: true }).setOrigin(1, 0.5));
           const effect = SLOT_EFFECT[it.b](choice ? 1 : it.level);
           const line2 = kitText(scene, w - 60 - indent, 46, effect, {
@@ -360,11 +362,11 @@ export function slotRows(r: MapViewRegion, ui: BuildUi, now: number): Block {
   };
 }
 
-/** "شغال 1 من 2 · مستني 0 من 3" for a lane. */
+/** "شغال 1 من 2، مستني 0 من 3" for a lane. */
 function laneText(e: KingdomEconomyView, lane: 'main' | 'capital'): string {
   const l = e.lanes[lane];
   const name = lane === 'main' ? 'الطابور' : 'طابور العاصمة';
-  return `${name}: شغال ${arDigits(l.active)} من ${arDigits(BUILD_LANES[lane].active)} · مستني ${arDigits(l.queued)} من ${arDigits(BUILD_LANES[lane].queued)}`;
+  return `${name}: شغال ${arDigits(l.active)} من ${arDigits(BUILD_LANES[lane].active)}، مستني ${arDigits(l.queued)} من ${arDigits(BUILD_LANES[lane].queued)}`;
 }
 
 /** The kingdom's build queue: both lanes, each order with a live timer and cancel. */
@@ -425,7 +427,7 @@ export function queueBlocks(map: SeasonMapView, ui: BuildUi): Block[] {
           if (confirm) {
             setKitText(label, 'لو لغيته هيرجعلك نص التكلفة بس');
           } else if (running && q.completesAt && q.startedAt) {
-            const left = q.completesAt - Date.now();
+            const left = q.completesAt - gameNow();
             const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, q.completesAt - q.startedAt)));
             setKitText(label, `باقي ${countdown(left)}`);
             // RTL: the bar fills from the right, left of the time label.
@@ -434,7 +436,7 @@ export function queueBlocks(map: SeasonMapView, ui: BuildUi): Block[] {
             g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 58, len, 8, 4);
             if (f > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - len * f, 58, len * f, 8, 4);
           } else {
-            setKitText(label, `مستني (${arDigits(q.queuePosition ?? 1)}) · ${durationText(q.durationMs)}`);
+            setKitText(label, `مستني (${arDigits(q.queuePosition ?? 1)})، ${durationText(q.durationMs)}`);
           }
         });
         row.add(

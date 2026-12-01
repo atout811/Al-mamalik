@@ -177,7 +177,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     // Finish the player's due builds first so levels, rates and the queue are current.
     const kingdomId = await activeKingdom(deps.db, user.id, roomId).catch(() => null);
     if (kingdomId) await processDueEvents(deps.db, now(), { kingdomId });
-    return { map: await getSeasonMap(deps.db, user.id, roomId) };
+    return { map: await getSeasonMap(deps.db, user.id, roomId), serverNow: now() };
   });
 
   // Building (step 4). Each command first finishes the kingdom's due events, so the answer is current
@@ -188,7 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const at = now();
     await processDueEvents(deps.db, at, { kingdomId });
     await run(kingdomId, at);
-    return { economy: await readEconomy(deps.db, kingdomId) };
+    return { economy: await readEconomy(deps.db, kingdomId), serverNow: now() };
   }
 
   app.get('/rooms/:roomId/economy', (req) => buildRoute(req, async () => {}));

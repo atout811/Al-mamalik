@@ -6,14 +6,18 @@
 import Phaser from 'phaser';
 import {
   STOCK_RESOURCES,
+  STOCK_RESOURCE_NAMES,
+  STOCKPILE,
   type KingdomEconomyView,
   type StockCost,
   type StockResource,
 } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
 import { COLORS, Patch, kitText, setKitText } from '../ui/kit/index.ts';
 import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
-import type { Block } from '../ui/panel/blocks.ts';
-import { num, rateText, stockNow } from './economyView.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { durationText, num, rateText, stockNow } from './economyView.ts';
+import { gameNow } from './gameClock.ts';
 
 export const ROW_BTN_H = 48;
 
@@ -137,15 +141,15 @@ export function everySecond(scene: Phaser.Scene, owner: Phaser.GameObjects.GameO
 
 /* -------------------------------------------------------------------- HUD */
 
-export const HUD_H = 64;
+export const HUD_H = 52;
 const HUD_MAX_W = 430;
 
 /**
- * The HUD bar: WoodTable with the five resources. Each cell: pack icon, amount, "/cap", and a subtle rate per
- * hour. It counts up lazily from the stockpile each second. Near the cap the amount turns gold; at the cap the
- * rate line says the store is full (production is waiting).
+ * The HUD bar: WoodTable with the five resources in one row. Each cell: pack icon, the amount (counting up
+ * lazily each second) and a thin fill bar (amount / cap) that turns gold near the cap. Cap and rate live in the
+ * resources sheet that a tap opens.
  */
-export function hudBlock(economy: KingdomEconomyView): Block {
+export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block {
   const sig = `hud:${economy.updatedAt}:${STOCK_RESOURCES.map((k) => {
     const s = economy.stock[k];
     return `${s.amount}/${s.cap}/${s.ratePerHour}`;
@@ -158,43 +162,110 @@ export function hudBlock(economy: KingdomEconomyView): Block {
       const bw = Math.min(w, HUD_MAX_W);
       const x0 = (w - bw) / 2;
       // The table's top edge sits above the screen; its wooden body and bottom rim make the bar.
-      const table = new Patch(scene, 'table', x0 - 6, HUD_H - 94 + 4, bw + 12, 94, 0.5);
-      parent.add(table);
+      parent.add(new Patch(scene, 'table', x0 - 6, HUD_H - 94 + 4, bw + 12, 94, 0.5));
       const pad = 8;
       const gap = 4;
       const cw = (bw - 2 * pad - gap * 4) / 5;
       const cells = STOCK_RESOURCES.map((id, i) => {
         // First resource at the right (RTL).
         const cx = x0 + bw - pad - cw / 2 - i * (cw + gap);
+        const right = cx + cw / 2;
         const g = scene.add.graphics();
         g.fillStyle(0x3a2210, 0.55).fillRoundedRect(cx - cw / 2, 5, cw, HUD_H - 12, 8);
-        const icon = resourceIcon(scene, cx + cw / 2 - 14, 19, id, 20);
-        const amount = kitText(scene, cx + cw / 2 - 27, 19, '', {
+        const icon = resourceIcon(scene, right - 13, 21, id, 18);
+        const amount = kitText(scene, right - 25, 21, '', {
           size: 15,
           bold: true,
           color: COLORS.cream,
         }).setOrigin(1, 0.5);
-        const cap = kitText(scene, cx, 38, '', { size: 12, bold: true, color: COLORS.cream }).setOrigin(0.5);
-        cap.setAlpha(0.8);
-        const rate = kitText(scene, cx, 52, '', { size: 12, color: COLORS.cream }).setOrigin(0.5);
-        rate.setAlpha(0.75);
-        parent.add([g, ...(icon ? [icon] : []), amount, cap, rate]);
-        return { id, amount, cap, rate };
+        const bar = scene.add.graphics();
+        parent.add([g, ...(icon ? [icon] : []), amount, bar]);
+        return { id, amount, bar, left: cx - cw / 2 + 6, barW: cw - 12 };
       });
       everySecond(scene, parent, () => {
-        const now = Date.now();
-        for (const line of stockNow(economy, now)) {
+        for (const line of stockNow(economy, gameNow())) {
           const c = cells.find((x) => x.id === line.id);
           if (!c) continue;
           setKitText(c.amount, num(line.amount));
           c.amount.setColor(line.near ? COLORS.gold : COLORS.cream);
           const room = cw - 30;
           c.amount.setScale(c.amount.width > room ? room / c.amount.width : 1);
-          setKitText(c.cap, `/${num(line.cap)}`);
-          setKitText(c.rate, line.full ? 'مليان' : `${rateText(line.rate)}/س`);
-          c.rate.setColor(line.full ? COLORS.gold : COLORS.cream).setAlpha(line.full ? 1 : 0.75);
+          const f = line.cap > 0 ? Math.min(1, line.amount / line.cap) : 0;
+          c.bar.clear();
+          c.bar.fillStyle(0x140c06, 0.8).fillRoundedRect(c.left, 35, c.barW, 5, 2);
+          if (f > 0)
+            c.bar
+              .fillStyle(line.near ? 0xf2c14e : 0x8fb54a, 1)
+              .fillRoundedRect(c.left + c.barW * (1 - f), 35, c.barW * f, 5, 2);
         }
       });
+      // The whole bar is one button: it opens the resources sheet.
+      const hit = scene.add.rectangle(x0, 0, bw, HUD_H, 0xffffff, 0.001).setOrigin(0, 0);
+      hit.setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', () => parent.setAlpha(0.85));
+      hit.on('pointerout', () => parent.setAlpha(1));
+      hit.on('pointerup', () => {
+        const was = parent.alpha < 1;
+        parent.setAlpha(1);
+        if (was) onTap();
+      });
+      parent.add(hit);
     },
+  };
+}
+
+/** "يتملى بعد 3 س" / "مليان: الإنتاج مستني" for a resource line. */
+function fillText(line: ReturnType<typeof stockNow>[number]): string {
+  if (line.full) return 'مليان: الإنتاج واقف لحد ما تصرف';
+  if (line.rate <= 0) return 'مفيش إنتاج';
+  const ms = ((line.cap - line.amount) / line.rate) * 3_600_000;
+  return `${rateText(line.rate)} في الساعة، يتملى بعد ${durationText(ms)}`;
+}
+
+/** The resources sheet: each resource's stock, cap, rate and when it fills up. */
+export function stockSheet(economy: KingdomEconomyView, onClose: () => void): PanelModel {
+  const rowH = 64;
+  const gap = 8;
+  return {
+    title: 'المخزون',
+    maxHeight: 0.7,
+    onClose,
+    blocks: [
+      {
+        k: 'custom',
+        h: STOCK_RESOURCES.length * (rowH + gap) - gap,
+        sig: `stock:${economy.updatedAt}`,
+        draw: ({ scene, parent, w }) => {
+          const rows = STOCK_RESOURCES.map((id, i) => {
+            const y = i * (rowH + gap);
+            const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, rowH, 0.5)]);
+            const icon = resourceIcon(scene, w - 28, rowH / 2, id, 28);
+            if (icon) row.add(icon);
+            const t1 = kitText(scene, w - 56, 21, '', { size: 16, bold: true }).setOrigin(1, 0.5);
+            const t2 = kitText(scene, w - 56, 45, '', { size: 14, color: COLORS.inkSoft }).setOrigin(1, 0.5);
+            row.add([t1, t2]);
+            parent.add(row);
+            return { id, t1, t2 };
+          });
+          everySecond(scene, parent, () => {
+            for (const line of stockNow(economy, gameNow())) {
+              const r = rows.find((x) => x.id === line.id);
+              if (!r) continue;
+              setKitText(r.t1, `${STOCK_RESOURCE_NAMES[line.id]}: ${num(line.amount)} من ${num(line.cap)}`);
+              r.t1.setColor(line.near ? '#7a5208' : COLORS.ink);
+              setKitText(r.t2, fillText(line));
+              r.t2.setColor(line.full ? COLORS.bad : COLORS.inkSoft);
+              if (r.t2.width > w - 70) r.t2.setScale((w - 70) / r.t2.width);
+            }
+          });
+        },
+      },
+      {
+        k: 'text',
+        text: `المخزن بيشيل ${arDigits(STOCKPILE.hours)} ساعة إنتاج. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,
+        tone: 'muted',
+        size: 14,
+      },
+    ],
   };
 }

@@ -47,6 +47,8 @@ const MAX_W = 430;
 const PAD = 28;
 const GAP = 10;
 const SCRIM_ALPHA = 0.25;
+/** Toast centre: clear of the season HUD bar at the top of the screen. */
+const TOAST_Y = 96;
 const DISMISS_DRAG = 64;
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const TONE: Record<Tone, string> = {
@@ -181,13 +183,23 @@ export class PanelScene extends Phaser.Scene {
   }
 
   private toastId: number | null = null;
+  private toastBanner: Phaser.GameObjects.Container | null = null;
 
-  /** The model's toast, once per id, pinned above the sheet (the body camera never draws it). */
+  /**
+   * The model's toast, once per id: below the season HUD (≈52 px + safe area), about 2.5 s in all, and a new
+   * toast replaces the one showing. The body camera never draws it.
+   */
   private showToast(): void {
     const t = this.model.toast;
     if (!t || t.id === this.toastId) return;
     this.toastId = t.id;
-    const banner = kitToast(this, t.text, t.kind ?? 'info', 2200, 46);
+    if (this.toastBanner?.active) {
+      this.tweens.killTweensOf(this.toastBanner);
+      this.toastBanner.destroy();
+      this.registry.set('kit:toasts', 0);
+    }
+    const banner = kitToast(this, t.text, t.kind ?? 'info', 2000, TOAST_Y);
+    this.toastBanner = banner;
     this.body.ignore(banner);
   }
 
@@ -361,7 +373,8 @@ export class PanelScene extends Phaser.Scene {
         targets: this.fixed,
         y: 0,
         duration: 280,
-        ease: 'Back.easeOut',
+        // No overshoot: the sheet lands at its final height (visual-language: nothing bounces).
+        ease: 'Cubic.easeOut',
         onUpdate: () => this.positionSheet(this.fixed.y),
       });
     }
