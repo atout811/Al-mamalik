@@ -1,17 +1,10 @@
 import { useState } from 'react';
 import {
   BUILDINGS,
-  administration,
   banditLoot,
-  currentAmount,
   lootText,
-  MS_PER_HOUR,
   POINTS,
   SCOUTING,
-  SETTLE,
-  settlementCrews,
-  settlementPlan,
-  siteRatePerHour,
   defenceEstimate,
   describeLateGame,
   LEADER_BOUNTY,
@@ -22,9 +15,9 @@ import {
   unitTotal,
   type BuildingId,
 } from '@mamalik/shared';
-import { api, type MapRegion, type MapView } from '../api.ts';
+import type { MapRegion, MapView } from '../api.ts';
 import { DEMO } from '../demo.ts';
-import { ERROR_MESSAGES, formatDuration, formatGameTime, formatPerHour } from '../format.ts';
+import { formatGameTime, formatPerHour } from '../format.ts';
 import {
   banditEstimate,
   producedResource,
@@ -38,7 +31,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { KingdomState } from '../useKingdom.ts';
 import { buildBlocks } from './BuildMenu.tsx';
-import { defenceText } from './Guidance.tsx';
+import { defenceText } from './ResourceDetails.tsx';
 import { defendersText, useQuickAttack, warPreviewBlocks, type AttackDraft } from './quickAttack.ts';
 import { goalBlocks } from './goalPicker.ts';
 import { regionDefenceBlocks, wallName } from './regionDefence.ts';
@@ -52,12 +45,9 @@ export function RegionCard({
   myKingdomId,
   map,
   onSend,
-  onOpenCapital,
-  onOpenPolitics,
   onClose,
   guidedType,
   onOpenSite,
-  onSettled,
 }: {
   region: AtlasRegion;
   info: MapRegion | undefined;
@@ -66,12 +56,9 @@ export function RegionCard({
   myKingdomId: string;
   map: MapView;
   onSend: (from: string | null, to: string | null, draft?: AttackDraft) => void;
-  onOpenCapital: () => void;
-  onOpenPolitics: (rivalId: string) => void;
   onClose: () => void;
   guidedType?: BuildingId | undefined;
   onOpenSite: (key: string) => void;
-  onSettled: () => void;
 }) {
   const [building, setBuilding] = useState(!!guidedType);
   const [showMore, setShowMore] = useState(false);
@@ -113,81 +100,12 @@ export function RegionCard({
   }));
   const siteChips: Block[] = siteItems.length ? [{ k: 'chips', items: siteItems }] : [];
   if (!d.ownerKingdomId && d.banditTroops === 0 && kingdom) {
-    const ownedRegionIds = kingdom.regions.map((r) => r.id);
-    const plan = settlementPlan({
-      target: info,
-      ownedRegionIds,
-      edges: map.edges,
-      availablePeople: kingdom.people.recruitHeadroom,
-      stock: {
-        food: currentAmount(kingdom.resources.food, state.now),
-        wood: currentAmount(kingdom.resources.wood, state.now),
-      },
-      now: state.now,
-    });
-    const claim = map.settlements?.find((s) => s.regionId === region.id && s.kingdomId === kingdom.id);
-    const made = settlementCrews(info)
-      .map(
-        (crew) =>
-          `${resourceName(SITE_DEFS[crew.kind].resource)} ${formatPerHour(siteRatePerHour(crew.kind, { workers: crew.workers, tools: false }))}`,
-      )
-      .join(' · ');
-    const admin = administration(ownedRegionIds.length).nextGold;
-    const seasonClosed =
-      kingdom.season.status === 'ended' || (plan.doneAt ?? state.now) >= kingdom.season.endsAt;
-    const reason = seasonClosed ? 'season_closed' : plan.error;
+    // Settling was deleted in v2-cleanup: empty land is shown, not claimed from here.
     const blocks: Block[] = [
       { k: 'text', text: 'أرض فاضية', tone: 'muted' },
-      {
-        k: 'text',
-        text: `${made ? `هتنتج ${made} في الساعة · ` : ''}${points} نقطة آخر الموسم`,
-        tone: 'good',
-      },
-      {
-        k: 'chips',
-        items: [
-          { label: String(plan.cost.food), icon: RESOURCE_ICONS.food },
-          { label: String(plan.cost.wood), icon: RESOURCE_ICONS.wood },
-          { label: `${SETTLE.people} من السكان` },
-        ],
-      },
+      { k: 'text', text: `${points} نقطة آخر الموسم`, tone: 'good' },
+      ...siteChips,
     ];
-    if (plan.travelHours !== null)
-      blocks.push({
-        k: 'text',
-        text: `يوصلوا بعد ${formatDuration(plan.travelHours * MS_PER_HOUR)} · يبنوا السور في ${formatDuration(SETTLE.buildHours * MS_PER_HOUR)}`,
-        size: 15,
-      });
-    if (admin)
-      blocks.push({
-        k: 'text',
-        text: `الإقليم رقم ${ownedRegionIds.length + 1} هيكلفك ${admin} دهب/س`,
-        size: 15,
-      });
-    if (claim)
-      blocks.push({
-        k: 'text',
-        text: claim.status === 'walking' ? 'المستوطنين في الطريق' : 'المستوطنين بيبنوا السور',
-        tone: 'good',
-      });
-    else {
-      if (reason) blocks.push({ k: 'text', text: ERROR_MESSAGES[reason], tone: 'bad', size: 14 });
-      blocks.push({
-        k: 'button',
-        label: 'استوطن',
-        color: 'red',
-        w: 300,
-        disabled: state.busy || !!reason || region.fog.kind !== 'visible',
-        onTap: () => {
-          void state
-            .run(() => api.settle(kingdom.id, region.id))
-            .then((ok) => {
-              if (ok) onSettled();
-            });
-        },
-      });
-    }
-    blocks.push({ k: 'text', text: 'جارك هيشوف علمك وانت رايح', tone: 'muted', size: 14 }, ...siteChips);
     return <PanelCanvas mode="sheet" model={{ title: d.name, onClose, blocks }} label={d.name} />;
   }
   const view = kingdom?.regions.find((r) => r.id === region.id);
@@ -277,10 +195,7 @@ export function RegionCard({
     if (d.isCapital) {
       main.push({
         k: 'buttons',
-        items: [
-          { label: 'ادخل العاصمة', color: 'red', onTap: onOpenCapital },
-          { label: 'ابعت جيش', disabled: troops === 0, onTap: () => onSend(region.id, null) },
-        ],
+        items: [{ label: 'ابعت جيش', disabled: troops === 0, onTap: () => onSend(region.id, null) }],
       });
       if (view) entries.push({ label: 'ابني أو طوّر', onTap: () => setBuilding(true) });
     } else {
@@ -376,7 +291,6 @@ export function RegionCard({
       if (region.fog.kind === 'last-seen')
         details.push({ k: 'text', text: `آخر مشاهدة · ${formatGameTime(region.fog.seenAt)}` });
       if (live.sieged.has(region.id)) details.push({ k: 'text', tone: 'bad', text: 'محاصَر' });
-      entries.push({ label: 'عهود وتجارة', onTap: () => onOpenPolitics(rivalId) });
     } else {
       const text =
         d.banditTroops > 0

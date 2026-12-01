@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RESOURCE_IDS, type ResourceAmounts } from '../config/resources.ts';
-import { DAMAGE, PLUNDER } from '../config/raids.ts';
-import { deriveEconomy } from '../kingdom/economy.ts';
+import { PLUNDER } from '../config/raids.ts';
 import { burnLevel, damageFactor, fortRepairQuote, plunderEffect, repairQuote } from './raids.ts';
 
 const amounts = (n: number): ResourceAmounts =>
@@ -44,19 +43,6 @@ describe('damage', () => {
   it('a big surviving army burns it down, a battered one only scorches', () => {
     expect(burnLevel(18, 20)).toBe(2);
     expect(burnLevel(4, 20)).toBe(1);
-  });
-  it('the capital keeps a minimum output even with every placed building burned', () => {
-    const seed = 'kingdom-x';
-    const capital = { id: 'cap', terrain: 'plains' as const, hasIron: false };
-    const mk = (damage: number) =>
-      ['farm', 'woodcutter', 'quarry', 'mine'].map((type) => ({ regionId: 'cap', type, level: 3, damage }));
-    const whole = deriveEconomy([capital], mk(0), undefined, { capitalRegionId: 'cap', seed });
-    const burned = deriveEconomy([capital], mk(2), undefined, { capitalRegionId: 'cap', seed });
-    for (const r of ['food', 'wood', 'stone', 'iron'] as const) {
-      expect(burned.rates[r]).toBeLessThan(whole.rates[r]);
-      expect(burned.rates[r]).toBeGreaterThan(0);
-    }
-    expect(DAMAGE.capitalMinShare).toBeLessThanOrEqual(DAMAGE.outputFactor[2] ?? 1);
   });
 });
 

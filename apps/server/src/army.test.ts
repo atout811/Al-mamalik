@@ -1,13 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import {
-  buildSeconds,
-  CAPITAL_BASE_RATE_PER_HOUR,
-  FOOD_PER_PERSON_PER_HOUR,
-  STARTING_POPULATION,
-  currentAmount,
-  MIN_MARCH_HOURS,
-} from '@mamalik/shared';
+import { buildSeconds, CAPITAL_BASE_RATE_PER_HOUR, currentAmount, MIN_MARCH_HOURS } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { startTestSeason } from './test/startTestSeason.ts';
@@ -111,13 +104,11 @@ describe('training', () => {
     expect(res.json().error).toBe('no_training_building');
   });
 
-  it('rejects knights (not in this milestone), bad counts and too many soldiers for the population', async () => {
+  it('rejects knights (not in this milestone), and bad counts', async () => {
     await buildBarracks();
     expect((await train('knight', 1)).json().error).toBe('unit_unavailable');
     expect((await train('spearman', 0)).statusCode).toBe(400);
     expect((await train('spearman', 501)).json().error).toBe('bad_count');
-    // population 40 of 60 -> 20 free; cost is fine, population is not
-    expect((await train('spearman', 21)).json().error).toBe('not_enough_population');
   });
 
   it('charges up front, then puts the units in the capital garrison and bills their upkeep', async () => {
@@ -140,7 +131,7 @@ describe('training', () => {
       regionId: done.capitalRegionId,
       units: { spearman: 10 },
     });
-    expect(stock(done, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10 - EATEN);
+    expect(stock(done, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10);
   });
 
   it('queues a second order and refunds a cancel', async () => {
@@ -183,7 +174,7 @@ describe('marching', () => {
     expect((marching.arrivesAt ?? 0) - clock).toBeGreaterThanOrEqual(MIN_MARCH_HOURS * HOUR);
     // The target is one of our own regions, so the marching four still eat the home price (round 2):
     // 6 + 4 = 10 food per hour. Only troops bound for, or standing in, foreign land eat double.
-    expect(stock(out, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10 - EATEN);
+    expect(stock(out, 'food').ratePerHour).toBeCloseTo(CAPITAL_BASE_RATE_PER_HOUR.food - 10);
 
     clock = (marching.arrivesAt ?? 0) + SECOND;
     const arrived = await get();
@@ -223,4 +214,3 @@ describe('marching', () => {
 });
 
 /** The starting people eat and pay tax from the first hour. */
-const EATEN = STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR;

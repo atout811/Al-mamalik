@@ -1,13 +1,9 @@
 import {
-  BUILDING_SLOTS,
   BUILD_SLOTS,
-  checkSpot,
-  suggestSpot,
   BUILDINGS,
   changeCapacity,
   castleLevel,
   isBuildingId,
-  isPlacedType,
   locationRule,
   buildSeconds,
   planBuild,
@@ -26,7 +22,6 @@ import { processDueEvents } from './events.ts';
 import { syncEconomyWatch } from './economyWatch.ts';
 import { resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { kingdomBonuses } from './lateGame.ts';
-import { loadLayout } from './city.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -133,9 +128,7 @@ export interface BuildInput {
   readonly kingdomId: string;
   readonly regionId: string;
   readonly type: string;
-  /** Capital production buildings: the chosen top-left cell. Omitted: the default layout. */
-  readonly col?: number;
-  readonly row?: number;
+
   readonly now: UtcMillis;
 }
 
@@ -218,25 +211,6 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
         throw new ApiError(409, plan.error);
       }
 
-      // Capital production buildings: the spot decides the output, so the server checks it here.
-      let spot: { col: number; row: number } | null = null;
-      if (state.region.isCapital && (isPlacedType(plan.type) || BUILDING_SLOTS[plan.type])) {
-        const { layout } = await loadLayout(tx, kingdom);
-        const standing = layout.rects.get(plan.type);
-        if (standing && layout.builtTypes.has(plan.type)) {
-          spot = { col: standing.col, row: standing.row }; // upgrades stay where they stand
-        } else {
-          spot =
-            input.col !== undefined && input.row !== undefined
-              ? { col: input.col, row: input.row }
-              : suggestSpot(plan.type, layout);
-          if (!spot)
-            throw new ApiError(409, isPlacedType(plan.type) ? 'no_deposit_near' : 'blocked_by_building');
-          const check = checkSpot(plan.type, spot, layout);
-          if (!check.ok) throw new ApiError(409, check.error);
-        }
-      }
-
       const settled = {} as Record<ResourceId, ResourceState>;
       const have = {} as Record<ResourceId, number>;
       for (const [r, state] of Object.entries(resourcesFromRow(kingdom)) as [ResourceId, ResourceState][]) {
@@ -266,8 +240,8 @@ export async function startBuild(db: Db, input: BuildInput): Promise<void> {
           plan.targetLevel,
           waiting + 1,
           JSON.stringify(plan.cost),
-          spot?.col ?? null,
-          spot?.row ?? null,
+          null, // col/row: capital placement was deleted in v2-cleanup
+          null,
         ],
       );
       if (!entry) throw new Error('queue insert returned nothing');

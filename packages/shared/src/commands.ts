@@ -4,9 +4,7 @@
  */
 import { z } from 'zod';
 import { FIELD_STANCES } from './config/regionField.ts';
-import { QUEST_IDS } from './config/guidance.ts';
-import { DIPLOMACY, MERCHANT, MERCHANT_INPUTS, MERCHANT_OUTPUTS } from './config/politics.ts';
-import { FESTIVAL_KINDS, RATION_LEVELS, TAX_LEVELS } from './config/popularity.ts';
+import { DIPLOMACY } from './config/politics.ts';
 import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 
@@ -38,35 +36,14 @@ export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
 export const BuildCommand = z.object({
   regionId: z.string().uuid(),
   type: z.string().min(1).max(40),
-  /** Capital production buildings only: where to put it (top-left cell). Omitted: the default layout. */
-  col: z.number().int().min(0).max(19).optional(),
-  row: z.number().int().min(0).max(19).optional(),
 });
 export type BuildCommand = z.infer<typeof BuildCommand>;
-
-export const MoveBuildingCommand = z.object({
-  type: z.string().min(1).max(40),
-  col: z.number().int().min(0).max(19),
-  row: z.number().int().min(0).max(19),
-});
-export type MoveBuildingCommand = z.infer<typeof MoveBuildingCommand>;
-
-export const DemolishBuildingCommand = z.strictObject({ type: z.string().min(1).max(40) });
-
-const RoadCell = z.object({ col: z.number().int().min(0).max(19), row: z.number().int().min(0).max(19) });
-export const RoadCommand = z.object({
-  add: z.array(RoadCell).max(80).default([]),
-  remove: z.array(RoadCell).max(80).default([]),
-});
-export type RoadCommand = z.infer<typeof RoadCommand>;
 
 export const TrainCommand = z.object({
   unit: z.string().min(1).max(40),
   count: z.number().int().min(1).max(10_000),
 });
 export type TrainCommand = z.infer<typeof TrainCommand>;
-
-export const ClaimQuestCommand = z.strictObject({ quest: z.enum(QUEST_IDS) });
 
 /** The drawn attack. The server cleans it with `sanitizeAttackPlan` before use. */
 export const AttackPlanSchema = z.object({
@@ -113,12 +90,6 @@ export const MarchCommand = z.object({
     .optional(),
 });
 export type MarchCommand = z.infer<typeof MarchCommand>;
-
-export const SettleCommand = z.strictObject({
-  kingdomId: z.string().uuid(),
-  targetRegionId: z.string().uuid(),
-});
-export type SettleCommand = z.infer<typeof SettleCommand>;
 
 export const RepairCommand = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('building'), type: z.string().min(1).max(30) }),
@@ -179,14 +150,6 @@ export const RegionFieldCommand = z.object({
   stance: z.enum(FIELD_STANCES),
 });
 export type RegionFieldCommand = z.infer<typeof RegionFieldCommand>;
-
-/** Taxes and food rations: either one or both. */
-export const PopularityCommand = z
-  .strictObject({ tax: z.enum(TAX_LEVELS).optional(), ration: z.enum(RATION_LEVELS).optional() })
-  .refine((c) => c.tax !== undefined || c.ration !== undefined);
-export type PopularityCommand = z.infer<typeof PopularityCommand>;
-export const FestivalCommand = z.strictObject({ kind: z.enum(FESTIVAL_KINDS) });
-export type FestivalCommand = z.infer<typeof FestivalCommand>;
 
 /** Staff, unstaff or equip one world site. `workers` is the crew you want (0 sends everyone home). */
 export const SiteCommand = z.strictObject({
@@ -342,11 +305,3 @@ export const GiftCommand = z.strictObject({ recipientId: z.string().uuid(), carg
 export const TradeOfferCommand = z
   .strictObject({ give: CargoCommand, want: CargoCommand })
   .refine(({ give, want }) => give.resource !== want.resource, { path: ['want', 'resource'] });
-export const MarketCommand = z
-  .strictObject({
-    sell: z.enum(MERCHANT_INPUTS),
-    buy: z.enum(MERCHANT_OUTPUTS),
-    lots: z.number().int().positive().max(MERCHANT.maxLots),
-  })
-  .refine(({ sell, buy }) => sell !== buy, { path: ['buy'] });
-export type MarketCommand = z.infer<typeof MarketCommand>;

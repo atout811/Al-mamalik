@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  recruitHeadroom,
   ACTIVE_MILESTONE,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   VASSALAGE,
@@ -34,10 +33,9 @@ import { isSiegeLog } from '../replay/state.ts';
 import { ICON, iconKey } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import type { KingdomState } from '../useKingdom.ts';
-import { RebellionSheet } from './RebellionSheet.tsx';
+
 import { effectLine } from './goalPicker.ts';
 import { MarchSheet } from './MarchSheet.tsx';
-import { growthHintBlocks } from '../kingdom/peoplePanel.ts';
 
 const TRAINABLE = UNIT_IDS.filter((u) => UNITS[u].milestone <= ACTIVE_MILESTONE);
 const LAST_TRAIN = 'mamalik.lasttrain.';
@@ -70,7 +68,6 @@ const resName = (id: string) => RESOURCES.find((r) => r.id === id)?.nameAr ?? '�
 const perHourText = formatBill;
 
 export type ArmySheet =
-  | { kind: 'rebellion' }
   | { kind: 'live'; id: string }
   | { kind: 'replay'; battle: KingdomView['battles'][number] }
   | { kind: 'march'; from: string | null };
@@ -116,7 +113,6 @@ export function useArmyBlocks(
   const reportBlocks: Block[] = [];
   const armyBlocks: Block[] = [];
 
-  const capitalArmy = stationed.find((a) => a.regionId === kingdom.capitalRegionId);
   if (kingdom.vassalage)
     alert.push({
       k: 'card',
@@ -126,14 +122,10 @@ export function useArmyBlocks(
           k: 'text',
           text: `أقاليمك لسه معاك وبتدفع ${VASSALAGE.tributePct}% من الإنتاج. اختار جنود من العاصمة واهزم الحامية عشان تتحرر. أول ${VASSALAGE.capitalFoodReserveTroops} جندي في العاصمة محميين من المجاعة.`,
         },
-        kingdom.vassalage.fightAt
-          ? { k: 'text', text: `الثورة هتبدأ ${formatGameTime(kingdom.vassalage.fightAt)}.` }
-          : {
-              k: 'button',
-              label: 'اختار جيش الثورة',
-              disabled: busy || !capitalArmy,
-              onTap: () => setSheet({ kind: 'rebellion' }),
-            },
+        // Rebellion is parked for v2 (see docs/progress.md): no button opens RebellionSheet.
+        ...(kingdom.vassalage.fightAt
+          ? [{ k: 'text' as const, text: `الثورة هتبدأ ${formatGameTime(kingdom.vassalage.fightAt)}.` }]
+          : []),
       ],
     });
   if (kingdom.furyUntil && kingdom.furyUntil > now)
@@ -228,7 +220,8 @@ export function useArmyBlocks(
   }
 
   // Training
-  const headroom = recruitHeadroom(kingdom.population, kingdom.militaryPopulation);
+  // Population was deleted in v2-cleanup, so training has no people cap.
+  const headroom = Number.MAX_SAFE_INTEGER;
   const have = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   const rates = {} as Record<(typeof RESOURCE_IDS)[number], number>;
   for (const id of RESOURCE_IDS) {
@@ -270,13 +263,6 @@ export function useArmyBlocks(
       ? ERROR_MESSAGES.not_enough_resources
       : null;
   const training: Block[] = [
-    ...growthHintBlocks(
-      kingdom.population,
-      kingdom.populationCap,
-      kingdom.people.populationChangePerHour,
-      busy,
-      () => void run(() => api.setPopularity(kingdom.id, { tax: 'low' }), false),
-    ),
     {
       k: 'chips',
       items: TRAINABLE.map((u) => ({ label: UNITS[u].nameAr, on: u === unit, onTap: () => setUnit(u) })),
@@ -315,15 +301,9 @@ export function useArmyBlocks(
     k: 'text',
     tone: 'muted',
     size: 15,
-    text: `المصاريف بعد التدريب: ${perHourText(trainPreview.upkeepPerHour)} كل ساعة وهما في أراضيك (الأكل ×${ARMY_ABROAD_UPKEEP_MULTIPLIER} برّه). بياخدوا ${trainPreview.populationNeeded} مكان من السكان.`,
+    text: `المصاريف بعد التدريب: ${perHourText(trainPreview.upkeepPerHour)} كل ساعة وهما في أراضيك (الأكل ×${ARMY_ABROAD_UPKEEP_MULTIPLIER} برّه).`,
   });
-  if (trainPreview.populationShortfall > 0)
-    training.push({
-      k: 'text',
-      tone: 'bad',
-      size: 15,
-      text: `ناقص ${trainPreview.populationShortfall} مكان في السكان (المتاح ${Math.max(0, headroom)}). ابني بيوت أو سرّح جنود.`,
-    });
+
   for (const w of trainPreview.warnings)
     training.push({
       k: 'text',
@@ -491,15 +471,6 @@ export function useArmyBlocks(
 
   const overlay = (
     <>
-      {sheet?.kind === 'rebellion' && capitalArmy && kingdom.vassalage && (
-        <RebellionSheet
-          key={capitalArmy.id}
-          state={state}
-          kingdomId={kingdomId}
-          army={capitalArmy}
-          onClose={closeSheet}
-        />
-      )}
       {sheet?.kind === 'march' && map && (
         <MarchSheet
           key={sheet.from ?? 'any'}

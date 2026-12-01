@@ -17,7 +17,7 @@ import {
 } from '../kit/index.ts';
 import type { HudView } from '../hud/HudCanvas.tsx';
 
-export type TabId = 'map' | 'capital' | 'command' | 'politics' | 'journal' | 'more';
+export type TabId = 'map' | 'command' | 'journal' | 'more';
 export type TabBarData = {
   view: HudView;
   /** Enemy armies on the way: shown on the armies tab. */
@@ -31,9 +31,9 @@ export const TAB_H = 64;
 const MAX_W = 430;
 const TABS: { id: TabId; label: string; glyph: GlyphName }[] = [
   { id: 'map', label: 'الخريطة', glyph: 'map' },
-  { id: 'capital', label: 'العاصمة', glyph: 'capital' },
+
   { id: 'command', label: 'الجيوش', glyph: 'armies' },
-  { id: 'politics', label: 'العهود', glyph: 'pacts' },
+
   { id: 'journal', label: 'الجرنال', glyph: 'journal' },
   { id: 'more', label: 'المزيد', glyph: 'more' },
 ];

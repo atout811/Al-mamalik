@@ -4,8 +4,6 @@ import {
   CATCH_UP,
   CITADEL,
   citadelPointsAt,
-  firstCitadelTick,
-  nextCitadelTick,
   phaseAt,
   phaseStarts,
   SEASON_PHASES,
@@ -19,16 +17,7 @@ import { seasonScores } from './scores.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
-/** The hourly citadel event. The unique key makes scheduling the same hour twice a no-op. */
-async function scheduleCitadelTick(tx: Queryable, seasonId: string, at: UtcMillis): Promise<void> {
-  await tx.query(
-    `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
-     values ($1, 'citadel_tick', $2::jsonb, $3, $4) on conflict (idempotency_key) do nothing`,
-    [seasonId, JSON.stringify({ seasonId }), iso(at), `citadel_tick:${seasonId}:${iso(at)}`],
-  );
-}
-
-/** At season creation: the two phase changes and the first citadel hour. */
+/** At season creation: the two phase changes. (The citadel hour was deleted in v2-cleanup.) */
 export async function scheduleLateGame(
   tx: Queryable,
   seasonId: string,
@@ -48,50 +37,6 @@ export async function scheduleLateGame(
       ],
     );
   }
-  await scheduleCitadelTick(tx, seasonId, firstCitadelTick(startsAt, endsAt));
-}
-
-interface SeasonTimes {
-  status: string;
-  startsAt: UtcMillis;
-  endsAt: UtcMillis;
-}
-
-async function seasonTimes(tx: Queryable, seasonId: string): Promise<SeasonTimes | null> {
-  const [s] = await tx.query<{ status: string; starts_at: Date; ends_at: Date }>(
-    'select status, starts_at, ends_at from seasons where id = $1',
-    [seasonId],
-  );
-  return s ? { status: s.status, startsAt: s.starts_at.getTime(), endsAt: s.ends_at.getTime() } : null;
-}
-
-/**
- * Event `citadel_tick`: pays the hour to whoever holds the Great Citadel when it fires (1 point, 2 in the
- * last 3 days), then books the next hour until the season ends. Idempotent: the hour is the primary key.
- */
-export async function citadelTick(
-  tx: Queryable,
-  payload: Record<string, unknown>,
-  firesAt: UtcMillis,
-): Promise<void> {
-  const seasonId = String(payload['seasonId']);
-  const season = await seasonTimes(tx, seasonId);
-  if (!season || season.status === 'ended') return;
-  const points = citadelPointsAt(season.startsAt, season.endsAt, firesAt);
-  if (points > 0) {
-    const [citadel] = await tx.query<{ owner: string | null }>(
-      `select owner_kingdom_id as owner from regions where season_id = $1 and terrain = 'great_citadel'`,
-      [seasonId],
-    );
-    if (citadel?.owner)
-      await tx.query(
-        `insert into citadel_hours (season_id, hour_at, kingdom_id, points) values ($1, $2, $3, $4)
-         on conflict (season_id, hour_at) do nothing`,
-        [seasonId, iso(firesAt), citadel.owner, points],
-      );
-  }
-  const next = nextCitadelTick(firesAt);
-  if (next <= season.endsAt) await scheduleCitadelTick(tx, seasonId, next);
 }
 
 /** Journal line + push to everyone when a phase opens. Idempotent through the unique event key. */
@@ -123,22 +68,6 @@ export async function seasonPhase(
     await enqueuePush(tx, p.player_id, { title: `مرحلة ${def.nameAr}`, body: def.opensAr, url: '/' });
 }
 
-/** A journal line when the Great Citadel changes hands. */
-export async function citadelFell(
-  tx: Queryable,
-  seasonId: string,
-  attackerName: string,
-  defenderName: string | null,
-  at: UtcMillis,
-): Promise<void> {
-  await tx.query('insert into politics_journal_lines (season_id, happened_at, body) values ($1, $2, $3)', [
-    seasonId,
-    iso(at),
-    `👑 مملكة ${attackerName} اخدت القلعة الكبرى${defenderName ? ` من مملكة ${defenderName}` : ''}، ومن دلوقتي النقط بتتحسب ليها كل ساعة.`,
-  ]);
-}
-
-/** Bonuses a kingdom has right now. */
 export interface KingdomBonuses {
   catchUp: boolean;
   leader: boolean;

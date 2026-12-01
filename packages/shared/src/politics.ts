@@ -1,5 +1,5 @@
 ﻿import { createRng } from './random.ts';
-import { DIPLOMACY, MERCHANT, type MERCHANT_INPUTS, type MERCHANT_OUTPUTS } from './config/politics.ts';
+import { DIPLOMACY } from './config/politics.ts';
 import type { ResourceId } from './config/resources.ts';
 
 export interface Cargo {
@@ -49,22 +49,6 @@ export interface PoliticsView {
   treaties: TreatyView[];
   offers: TradeView[];
   caravans: CaravanView[];
-}
-
-export function merchantQuote(
-  sell: (typeof MERCHANT_INPUTS)[number],
-  buy: (typeof MERCHANT_OUTPUTS)[number],
-  lots: number,
-): { give: Cargo; receive: Cargo; fee: number } {
-  const gross = Math.floor(
-    (lots * MERCHANT.unitsPerLot * MERCHANT.tradeValueUnits[buy]) / MERCHANT.tradeValueUnits[sell],
-  );
-  const fee = Math.ceil((gross * MERCHANT.feePct) / 100);
-  return {
-    give: { resource: sell, amount: lots * MERCHANT.unitsPerLot },
-    receive: { resource: buy, amount: gross - fee },
-    fee,
-  };
 }
 
 export function pactFee(oathbreaker: boolean): number {

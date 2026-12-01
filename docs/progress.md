@@ -11,6 +11,12 @@
   v1 GDD, `decisions-v1.md`, `progress-v1.md`, and the side discussions in `archive/design-v2/`.
 - The code still implements v1: capital builder, old battle sim and old schema. Nothing from v2 is built yet.
 - Old step lists (M6 C, G6–G8, J1, review batches) are cancelled.
+- 2026-12-01: step 0 (`v2-cleanup`) is done. Deleted: capital builder and roads (incl. the unapplied migration),
+  CapitalScreen/TownScene, people panel, long siege, population/popularity/taxes/festivals, guidance/quests,
+  settlements, citadel hourly points and the market. Parked (files kept, routes, events and entry points off):
+  treaties, caravans/trade, scouting (`previewMarch` in `scout.ts` is still used) and vassals (`battle.ts` still
+  calls `beginVassalage`/`freeVassal` until step 9). Left for later steps: the `great_citadel` terrain (step 3)
+  and the capital fort pieces (step 4).
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

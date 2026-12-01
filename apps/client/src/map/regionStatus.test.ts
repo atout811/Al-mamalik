@@ -14,7 +14,6 @@ const kingdom = {
     { status: 'marching', regionId: null, units: { spearman: 5 } },
   ],
   incoming: [{ armyId: 'x', fromKingdomName: 'x', targetRegionId: 'a', arrivesAt: 1 }],
-  sieges: [{ regionId: 'c' }],
 } as never;
 
 describe('status pins', () => {
@@ -25,7 +24,6 @@ describe('status pins', () => {
       pendingFrom: new Set(['rival']),
     });
     expect(pins.get('a')).toEqual(['attack', 'idle']);
-    expect(pins.get('c')).toEqual(['attack']);
     expect(pins.get('r')).toEqual(['treaty']);
     expect(pins.has('b')).toBe(false);
   });

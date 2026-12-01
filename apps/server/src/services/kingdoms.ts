@@ -15,43 +15,21 @@ import {
   regionExposure,
   unitTotal,
   type Completion,
-  type QuestEvidence,
   type ResourceAmounts,
   type ResourceBreakdown,
-  effectiveSettings,
-  graceEndsAt,
-  recruitHeadroom,
-  type FestivalKind,
-  type PopularityView,
-  type RationLevel,
-  type TaxLevel,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { getFortView, type FortView } from './fortify.ts';
-import { loadCity } from './city.ts';
+
 import { getGarrisonView, type GarrisonView } from './garrison.ts';
 import type { RegionFieldOrders } from '@mamalik/shared';
-import { questEvidence, recentResults } from './guidance.ts';
+import { recentResults } from './results.ts';
 import { kingdomBonuses, type KingdomBonuses } from './lateGame.ts';
-import { peopleEconomy, peopleView } from './popularity.ts';
+
 import { loadStaffing } from './sites.ts';
 import type { GoalEffect } from './raids.ts';
-import type { BanditLootEffect, SettlementClaim } from '@mamalik/shared';
-import { settlementClaims } from './settlements.ts';
-
-export interface PeopleView extends PopularityView {
-  tax: TaxLevel;
-  ration: RationLevel;
-  /** What is really in force now (a harsh setting lapses after the grace). */
-  effectiveTax: TaxLevel;
-  effectiveRation: RationLevel;
-  /** When a harsh setting falls back to normal, or null. */
-  graceEndsAt: number | null;
-  festival: { kind: FestivalKind; until: number } | null;
-  /** Soldiers who can still be trained before too few are left to work. */
-  recruitHeadroom: number;
-}
+import type { BanditLootEffect } from '@mamalik/shared';
 
 export interface KingdomView {
   id: string;
@@ -61,11 +39,7 @@ export interface KingdomView {
   resources: KingdomResources;
   resourceBreakdown: ResourceBreakdown;
   results: Completion[];
-  quests: QuestEvidence;
-  /** People, rounded down. Soldiers are part of it. */
-  population: number;
-  populationCap: number;
-  people: PeopleView;
+
   regions: {
     id: string;
     name: string;
@@ -89,7 +63,6 @@ export interface KingdomView {
   }[];
   /** Soldiers trained, marching, stationed or in training orders, as population. */
   militaryPopulation: number;
-  settlements: SettlementClaim[];
   armies: {
     id: string;
     status: 'stationed' | 'marching';
@@ -132,8 +105,7 @@ export interface KingdomView {
     effect: GoalEffect | BanditLootEffect | null;
   }[];
   fort: FortView;
-  /** Road tiles the player drew in the capital (M6 batch B). */
-  roads: { col: number; row: number }[];
+
   garrison: GarrisonView;
   /** Active non-aggression pacts, with the end time (also in the app and the bot status). */
   pacts: {
@@ -163,18 +135,6 @@ export interface KingdomView {
   bonuses: KingdomBonuses;
   vassals: { id: string; name: string }[];
   standingDefence: boolean;
-  /** Sieges where I am the besieger or the defender. */
-  sieges: {
-    id: string;
-    regionId: string;
-    regionName: string;
-    role: 'besieger' | 'defender';
-    otherName: string;
-    startedAt: number;
-    foodOutAt: number;
-    famineStartedAt: number | null;
-    famineEndsAt: number;
-  }[];
   queue: {
     id: string;
     regionId: string;
@@ -209,7 +169,7 @@ export type KingdomRow = Record<string, unknown> & {
   rebellion_at: Date | null;
   last_active_at: Date | null;
   standing_defence: boolean;
-  claimed_quests: QuestEvidence['claimed'];
+
   tribute_rates: Partial<ResourceAmounts>;
 };
 
@@ -390,28 +350,8 @@ export async function getOwnKingdom(
     'select id, name, tribute_rates from kingdoms where overlord_kingdom_id = $1 order by name',
     [kingdomId],
   );
-  const siegeRows = await db.query<{
-    id: string;
-    region_id: string;
-    region_name: string;
-    besieger_kingdom_id: string;
-    other_name: string;
-    started_at: Date;
-    food_out_at: Date;
-    famine_started_at: Date | null;
-    famine_ends_at: Date;
-  }>(
-    `select s.id, s.region_id, r.name as region_name, s.besieger_kingdom_id,
-            case when s.besieger_kingdom_id = $1 then dk.name else bk.name end as other_name,
-            s.started_at, s.food_out_at, s.famine_started_at, s.famine_ends_at
-     from sieges s join regions r on r.id = s.region_id
-       join kingdoms bk on bk.id = s.besieger_kingdom_id join kingdoms dk on dk.id = s.defender_kingdom_id
-     where s.status = 'active' and (s.besieger_kingdom_id = $1 or s.defender_kingdom_id = $1)
-     order by s.started_at`,
-    [kingdomId],
-  );
   const fort = await getFortView(db, kingdomId);
-  const city = await loadCity(db, kingdomId);
+
   const garrison = await getGarrisonView(db, kingdomId);
   const pactRows = await db.query<{
     id: string;
@@ -457,18 +397,7 @@ export async function getOwnKingdom(
     arrivesAt: a.arrives_at?.getTime() ?? null,
     path: a.status === 'marching' && Array.isArray(a.path) ? a.path : null,
   }));
-  const [quests, results, settlements] = await Promise.all([
-    questEvidence(db, kingdomId, row.claimed_quests),
-    recentResults(db, kingdomId, economyRegions),
-    settlementClaims(db, row.season_id, kingdomId),
-  ]);
-  const {
-    view,
-    state: peopleState,
-    inputs: peopleInputs,
-  } = await peopleView(db, row, at, militaryPopulation);
-  const folk = peopleEconomy(peopleState, peopleInputs, at);
-  const effective = effectiveSettings(peopleInputs, at);
+  const results = await recentResults(db, kingdomId, economyRegions);
   const tributeIn = Object.fromEntries(
     RESOURCE_IDS.map((r) => [r, vassals.reduce((sum, v) => sum + (v.tribute_rates[r] ?? 0), 0)]),
   );
@@ -488,31 +417,13 @@ export async function getOwnKingdom(
       resources,
       regions: economyRegions,
       buildings: economyBuildings,
-      upkeep: ((u) => ({ ...u, food: u.food + folk.food }))(kingdomUpkeep(economyRegions, armies)),
-      folk: { gold: folk.signedGold, food: folk.food },
-      sieged: siegeRows.filter((s) => s.besieger_kingdom_id !== kingdomId).map((s) => s.region_id),
-      ...(row.capital_region_id
-        ? { site: { capitalRegionId: row.capital_region_id, seed: row.id, city } }
-        : {}),
+      upkeep: kingdomUpkeep(economyRegions, armies),
+      ...(row.capital_region_id ? { site: { capitalRegionId: row.capital_region_id, seed: row.id } } : {}),
       worldSites: { staffing: await loadStaffing(db, kingdomId), at },
       tributeOut: row.tribute_rates,
       tributeIn,
     }),
-    quests,
-    settlements,
     results,
-    population: Math.floor(peopleState.population),
-    populationCap: row.population_cap,
-    people: {
-      ...view,
-      tax: peopleInputs.tax,
-      ration: peopleInputs.ration,
-      effectiveTax: effective.tax,
-      effectiveRation: effective.ration,
-      graceEndsAt: graceEndsAt(peopleInputs),
-      festival: peopleInputs.festival && peopleInputs.festival.until > at ? peopleInputs.festival : null,
-      recruitHeadroom: recruitHeadroom(peopleState.population, militaryPopulation),
-    },
     regions: regions.map((r) => ({
       id: r.id,
       name: r.name,
@@ -571,7 +482,7 @@ export async function getOwnKingdom(
     }),
     liveBattles: await liveBattlesFor(db, row.season_id, kingdomId, at),
     fort,
-    roads: city.roads ? [...city.roads] : [],
+
     garrison,
     pacts: pactRows.map((p) => ({
       id: p.id,
@@ -598,17 +509,6 @@ export async function getOwnKingdom(
     bonuses: await kingdomBonuses(db, String(row.season_id), kingdomId, Date.UTC(9999, 0, 1)),
     standingDefence: row.standing_defence,
     vassals: vassals.map(({ id, name }) => ({ id, name })),
-    sieges: siegeRows.map((x) => ({
-      id: x.id,
-      regionId: x.region_id,
-      regionName: x.region_name,
-      role: x.besieger_kingdom_id === kingdomId ? ('besieger' as const) : ('defender' as const),
-      otherName: x.other_name,
-      startedAt: x.started_at.getTime(),
-      foodOutAt: x.food_out_at.getTime(),
-      famineStartedAt: x.famine_started_at?.getTime() ?? null,
-      famineEndsAt: x.famine_ends_at.getTime(),
-    })),
     queue: queue.map((q) => ({
       id: q.id,
       regionId: q.region_id,

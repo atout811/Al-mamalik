@@ -3,9 +3,7 @@ import {
   BUILDINGS,
   administration,
   changeCapacity,
-  capitalProductionRates,
   deriveEconomy,
-  isPlacedType,
   satisfaction,
   firstEnemyFort,
   routeToFirstFight,
@@ -19,15 +17,12 @@ import {
   splitMarch,
   recallRoute,
   planTraining,
-  recruitHeadroom,
   RESOURCE_IDS,
   settle,
   TRAINING_QUEUE_LENGTH,
   UNITS,
   kingdomUpkeep,
   CAPITAL_SIEGE,
-  isBuildingId,
-  productionPerHour,
   sanitizeAttackPlan,
   unitTotal,
   VASSALAGE,
@@ -48,18 +43,16 @@ import { lockKingdom, writeResources } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { deferForRunningBattle, resolveBattle, retreat } from './battle.ts';
-import { endSiege, relieveSiege, startSiege } from './siege.ts';
+
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
 import { checkRaidTarget, loadStaffing } from './sites.ts';
 import { checkGoal } from './raids.ts';
-import { militaryPopulation, peopleEconomy, schedulePopularityWatch, settlePeople } from './popularity.ts';
+
 import { fortRegions } from './regionField.ts';
 import { kingdomBonuses } from './lateGame.ts';
 import { activePact, betrayPact, isOathbreaker } from './treaties.ts';
 import { checkReserveAttack } from './seasons.ts';
-import { interceptSettlements } from './settlements.ts';
-import { loadCity } from './city.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -101,9 +94,7 @@ export async function refreshEconomy(
   }>('select units, region_id, target_region_id, status from armies where kingdom_id = $1', [kingdom.id]);
 
   const staffing = await loadStaffing(tx, kingdom.id);
-  const city = await loadCity(tx, kingdom.id);
-  const { state: people, inputs: peopleInputs } = await settlePeople(tx, kingdom, at);
-  const folk = peopleEconomy(people, peopleInputs, at);
+
   const armyUpkeep = kingdomUpkeep(
     regions,
     armies.map((a) => ({
@@ -115,8 +106,7 @@ export async function refreshEconomy(
   );
   const upkeep = {
     ...armyUpkeep,
-    food: armyUpkeep.food + folk.expenses.food,
-    gold: armyUpkeep.gold + folk.expenses.gold + administration(regions.length).gold,
+    gold: armyUpkeep.gold + administration(regions.length).gold,
   };
   const economy = deriveEconomy(
     regions.map((r) => ({ id: r.id, terrain: r.terrain, hasIron: r.has_iron })),
@@ -129,35 +119,11 @@ export async function refreshEconomy(
       damage: b.damage,
     })),
     upkeep,
-    kingdom.capital_region_id
-      ? { capitalRegionId: kingdom.capital_region_id, seed: kingdom.id, city }
-      : undefined,
+    kingdom.capital_region_id ? { capitalRegionId: kingdom.capital_region_id, seed: kingdom.id } : undefined,
     { staffing, at },
   );
 
   const rates = { ...economy.rates } as Record<ResourceId, number>;
-  rates.gold += folk.taxGold; // taxes are production: morale and tribute apply
-  // A siege cuts the besieged region's food.
-  const sieged = await tx.query<{ region_id: string }>(
-    `select region_id from sieges where defender_kingdom_id = $1 and status = 'active'`,
-    [kingdom.id],
-  );
-  for (const s of sieged) {
-    const region = regions.find((r) => r.id === s.region_id);
-    if (!region) continue;
-    for (const b of buildings) {
-      if (b.region_id !== region.id || !isBuildingId(b.type)) continue;
-      const made =
-        region.id === kingdom.capital_region_id && isPlacedType(b.type)
-          ? capitalProductionRates(
-              kingdom.id,
-              buildings.filter((x) => x.region_id === region.id).map((x) => ({ ...x })),
-              city,
-            ).find((p) => p.type === b.type)
-          : productionPerHour(b.type, b.level, { terrain: region.terrain, hasIron: region.has_iron });
-      if (made?.resource === 'food') rates.food -= made.ratePerHour;
-    }
-  }
   // Rebels' fury, tribute to an overlord, tribute from vassals.
   const [meta] = await tx.query<{
     overlord_kingdom_id: string | null;
@@ -192,13 +158,7 @@ export async function refreshEconomy(
     kingdom.id,
     JSON.stringify(tribute),
   ]);
-  await schedulePopularityWatch(
-    tx,
-    kingdom,
-    people,
-    { ...peopleInputs, populationCap: economy.populationCap },
-    at,
-  );
+
   if (cascade && meta?.overlord_kingdom_id) {
     const overlord = await lockKingdom(tx, meta.overlord_kingdom_id);
     if (overlord) await refreshEconomy(tx, overlord, at, false);
@@ -360,10 +320,8 @@ export async function startTraining(db: Db, input: TrainInput): Promise<void> {
           [kingdom.id, kingdom.capital_region_id, buildingType],
         )
       : [];
-    const headroom = recruitHeadroom(
-      (await settlePeople(tx, kingdom, input.now)).state.population,
-      await militaryPopulation(tx, kingdom.id),
-    );
+    // Population was deleted in v2-cleanup; training is not capped by people any more.
+    const headroom = Number.MAX_SAFE_INTEGER;
 
     const plan = planTraining({
       unit: input.unit,
@@ -519,11 +477,6 @@ export async function dismissTroops(
     const left = cleanUnits(remaining);
     await checkCapitalGarrison(tx, kingdom, input.regionId, left);
     if (unitTotal(left) === 0) {
-      const [siege] = await tx.query<{ id: string }>(
-        `select id from sieges where region_id = $1 and besieger_kingdom_id = $2 and status = 'active'`,
-        [input.regionId, kingdom.id],
-      );
-      if (siege) await endSiege(tx, siege.id, 'lifted', input.now);
       await tx.query('delete from armies where id = $1', [stationed.id]);
     } else {
       await tx.query('update armies set units = $2::jsonb where id = $1', [
@@ -791,11 +744,7 @@ export async function marchArmy(db: Db, input: MarchInput): Promise<void> {
 
     const left = cleanUnits(remaining);
     await checkCapitalGarrison(tx, kingdom, input.fromRegionId, left);
-    const [leaving] = await tx.query<{ id: string }>(
-      `select id from sieges where region_id = $1 and besieger_kingdom_id = $2 and status = 'active'`,
-      [input.fromRegionId, kingdom.id],
-    );
-    if (leaving && unitTotal(left) === 0) await endSiege(tx, leaving.id, 'lifted', input.now);
+
     const wholeArmy = unitTotal(left) === 0;
     const columnValues = [
       JSON.stringify(column),
@@ -1100,7 +1049,6 @@ export async function armyArrive(
     if (!land) return;
     army.owner_kingdom_id = land.owner_kingdom_id;
     if (!land.owner_kingdom_id) {
-      await interceptSettlements(tx, kingdom, army.target_region_id, firesAt);
       if (unitTotal(cleanUnits(land.neutral_garrison)) === 0) {
         await retreat(
           tx,
@@ -1175,10 +1123,7 @@ export async function armyArrive(
       });
       return;
     }
-    // The target may have changed hands or become a vassal's capital while the army marched.
-    if (army.mode === 'siege' && army.owner_kingdom_id) {
-      if (await startSiege(tx, kingdom, arrival, firesAt)) return;
-    }
+
     const raidSite =
       typeof payload['raidSite'] === 'string' && payload['raidRegionId'] === army.target_region_id
         ? (payload['raidSite'] as string)
@@ -1201,14 +1146,6 @@ export async function armyArrive(
       },
       firesAt,
     );
-    return;
-  }
-  const [siege] = await tx.query<{ id: string }>(
-    `select id from sieges where region_id = $1 and defender_kingdom_id = $2 and status = 'active'`,
-    [army.target_region_id, kingdomId],
-  );
-  if (siege) {
-    await relieveSiege(tx, kingdom, arrival, siege.id, firesAt);
     return;
   }
   await stationArmy(tx, kingdom, armyId, army.target_region_id, cleanUnits(army.units));

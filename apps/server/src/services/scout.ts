@@ -1,3 +1,4 @@
+// Scouting is parked for v2 (see docs/progress.md); its routes are not wired. Only previewMarch is still used.
 import {
   abroadReason,
   abroadSurcharge,

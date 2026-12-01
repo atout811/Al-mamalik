@@ -11,7 +11,7 @@ export type PinKind = 'attack' | 'idle' | 'treaty';
 const ORDER: readonly PinKind[] = ['attack', 'treaty', 'idle'];
 
 type StatusInput = {
-  kingdom: Pick<KingdomView, 'armies' | 'incoming' | 'sieges'>;
+  kingdom: Pick<KingdomView, 'armies' | 'incoming'>;
   map: Pick<MapView, 'regions' | 'myKingdomId'>;
   /** Kingdoms that have a treaty proposal waiting for my answer. */
   pendingFrom: ReadonlySet<string>;
@@ -26,7 +26,7 @@ export function statusPins({ kingdom, map, pendingFrom }: StatusInput): Map<stri
     out.get(id)?.add(kind);
   };
   for (const i of kingdom.incoming) add(i.targetRegionId, 'attack');
-  for (const s of kingdom.sieges) add(s.regionId, 'attack');
+
   for (const a of kingdom.armies)
     if (a.status === 'stationed' && a.regionId && unitTotal(a.units) > 0) add(a.regionId, 'idle');
   for (const r of map.regions)

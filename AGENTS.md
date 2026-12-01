@@ -9,14 +9,14 @@ has to be online at the same time as anyone else.
 
 ## Read these first (the only design sources)
 
-| File | What it holds |
-| --- | --- |
-| `docs/GDD.md` | **Game rules, v2** (Egyptian Arabic). Read it before touching any rule. |
+| File                      | What it holds                                                                                             |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `docs/GDD.md`             | **Game rules, v2** (Egyptian Arabic). Read it before touching any rule.                                   |
 | `docs/visual-language.md` | **Binding look**: style, palette, typography, component list, motion. Read it before touching any screen. |
-| `docs/progress.md` | Where we are, what's next, environment, working agreement. Read it at the start of every session. |
-| `docs/decisions.md` | Small decisions made while building, newest last. |
-| `docs/playtest.md` | How to run the local playtest harness. |
-| `docs/m4-assets.md` | Where each art and sound asset came from, and its licence. |
+| `docs/progress.md`        | Where we are, what's next, environment, working agreement. Read it at the start of every session.         |
+| `docs/decisions.md`       | Small decisions made while building, newest last.                                                         |
+| `docs/playtest.md`        | How to run the local playtest harness.                                                                    |
+| `docs/m4-assets.md`       | Where each art and sound asset came from, and its licence.                                                |
 
 Everything in `docs/archive/` is **history**, written before the v2 reset (2026-12-01). Don't follow it, don't
 cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, review batches).

@@ -105,8 +105,7 @@ describe('fortifications', () => {
   it('validates with the shared rules and charges nothing on failure', async () => {
     const bad = await edit({ place: [{ kind: 'gate', col: 0, row: 0 }] });
     expect(bad.json().error).toBe('fort_needs_wall');
-    const onB = await edit({ place: [{ kind: 'wall_wood', col: 9, row: 9 }] });
-    expect(onB.json().error).toBe('fort_on_building');
+
     const walls = Array.from({ length: 60 }, (_, i) => ({
       kind: 'wall_wood',
       col: i % 20,

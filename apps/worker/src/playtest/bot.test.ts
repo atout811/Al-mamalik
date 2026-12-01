@@ -41,7 +41,8 @@ it('writes the training quote before declining an order on the same output strea
       'spearman',
       '31',
     ],
-    { encoding: 'utf8' },
+    // Run from the worker package so `--import tsx` resolves however vitest was started.
+    { encoding: 'utf8', cwd: fileURLToPath(new URL('../..', import.meta.url)) },
   );
   expect(result.stderr).toBe('');
   expect(result.status).toBe(1);

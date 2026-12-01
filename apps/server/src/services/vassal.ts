@@ -1,3 +1,5 @@
+// Parked for v2 (see docs/progress.md); not wired. Its routes and events are off; battle.ts still calls
+// beginVassalage/freeVassal until march-battle (step 9) replaces capital capture.
 import {
   addAwakeTime,
   estimateRebellion,

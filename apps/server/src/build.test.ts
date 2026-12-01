@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-non-null-assertion -- tests pick known deposits and slots */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
@@ -8,14 +7,8 @@ import {
   CAPITAL_BASE_RATE_PER_HOUR,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   armyUpkeep,
-  FOOD_PER_PERSON_PER_HOUR,
-  STARTING_POPULATION,
   STARTING_ARMY,
   MS_PER_HOUR,
-  checkPlacement,
-  buildCity,
-  suggestSpot,
-  generateDeposits,
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
@@ -328,71 +321,5 @@ describe('cancelling', () => {
   });
 });
 
-describe('capital deposits and placement', () => {
-  const place = async (type: string, spot?: { col: number; row: number }) => {
-    const v = await get();
-    return build(v.capitalRegionId, type, spot);
-  };
-
-  it('builds a woodcutter on its deposit, stores the spot and folds the placement factor into the rate', async () => {
-    const deposits = generateDeposits(kingdomId);
-    const forest = deposits.find((d) => d.kind === 'forest' && !d.outer)!;
-    const spot = { col: forest.col, row: forest.row };
-    // No wall is drawn yet, so nothing stands inside one.
-    const ctx = { deposits, others: [], builtTypes: new Set<string>(), enclosed: new Set<string>() };
-    const check = checkPlacement('woodcutter', spot, ctx);
-    expect(check.ok).toBe(true);
-    const res = await place('woodcutter', spot);
-    expect(res.statusCode).toBe(201);
-    expect((await get()).queue[0]).toMatchObject({ type: 'woodcutter', col: spot.col, row: spot.row });
-    clock += (buildSeconds('woodcutter', 1) + 1) * SECOND;
-    const done = await get();
-    const wc = done.buildings.find((b) => b.type === 'woodcutter');
-    expect(wc).toMatchObject({ col: spot.col, row: spot.row, outsideWalls: true });
-    const factor = checkPlacement('woodcutter', spot, { ...ctx, builtTypes: new Set(['woodcutter']) });
-    if (!factor.ok) throw new Error('placement');
-    expect(done.resources['wood']?.ratePerHour).toBeCloseTo(
-      CAPITAL_BASE_RATE_PER_HOUR.wood + 40 * factor.factors.total,
-      4,
-    );
-  });
-
-  it('marks a building outside the walls so a later raid can reach it', async () => {
-    const deposits = generateDeposits(kingdomId);
-    const outer = deposits.find((d) => d.kind === 'forest' && d.outer)!;
-    const res = await place('woodcutter', { col: outer.col, row: outer.row });
-    expect(res.statusCode).toBe(201);
-    clock += (buildSeconds('woodcutter', 1) + 1) * SECOND;
-    const wc = (await get()).buildings.find((b) => b.type === 'woodcutter');
-    expect(wc?.outsideWalls).toBe(true);
-  });
-
-  it('refuses spots far from the deposit, on other buildings, or out of bounds, charging nothing', async () => {
-    const v = await get();
-    const wood0 = amountOf(v, 'wood');
-    expect((await place('mine', { col: 8, row: 8 })).json().error).toBe('blocked_by_building');
-    expect((await place('mine', { col: 19, row: 19 })).json().error).toBe('out_of_bounds');
-    const deposits = generateDeposits(kingdomId);
-    let far: { col: number; row: number } | undefined;
-    for (let row = 0; row < 19 && !far; row++) {
-      for (let col = 0; col < 19 && !far; col++) {
-        const c = checkPlacement('mine', { col, row }, { deposits, others: [], builtTypes: new Set() });
-        if (!c.ok && c.error === 'no_deposit_near') far = { col, row };
-      }
-    }
-    expect((await place('mine', far)).json().error).toBe('no_deposit_near');
-    expect(amountOf(await get(), 'wood')).toBeCloseTo(wood0);
-  });
-
-  it('uses the default layout when no spot is given', async () => {
-    // The server picks the best legal spot on the capital as it stands (only the castle so far).
-    const expected = suggestSpot('quarry', buildCity(kingdomId, [{ type: 'castle', level: 1 }]))!;
-    expect((await place('quarry')).statusCode).toBe(201);
-    expect((await get()).queue[0]).toMatchObject({ type: 'quarry', col: expected.col, row: expected.row });
-  });
-});
-
-/** The starting people eat and pay tax from the first hour. */
-const EATEN =
-  STARTING_POPULATION * FOOD_PER_PERSON_PER_HOUR +
-  armyUpkeep(STARTING_ARMY, false, ARMY_ABROAD_UPKEEP_MULTIPLIER).food;
+/** The starting army eats from the first hour. */
+const EATEN = armyUpkeep(STARTING_ARMY, false, ARMY_ABROAD_UPKEEP_MULTIPLIER).food;

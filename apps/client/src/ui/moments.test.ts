@@ -9,7 +9,6 @@ const empty: Snapshot = {
   training: [],
   armies: [],
   incoming: [],
-  sieges: [],
   fort: { pieces: [], order: null },
 };
 const march: Snapshot['armies'][number] = {

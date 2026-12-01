@@ -59,3 +59,6 @@ export const CAPITAL_BASE_RATE_PER_HOUR: ResourceAmounts = {
 /** Starting population, and the population cap the capital gives before any houses. */
 export const STARTING_POPULATION = 40;
 export const CAPITAL_BASE_POPULATION_CAP = 60;
+
+/** How many recent completions the kingdom view lists. */
+export const RECENT_RESULTS_LIMIT = 20;

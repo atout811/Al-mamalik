@@ -1,3 +1,4 @@
+// Parked for v2 (see docs/progress.md); not wired.
 import { useState } from 'react';
 import { rangeText, unitTotal, UNITS, VASSALAGE, type UnitId } from '@mamalik/shared';
 import { api, type KingdomView, type RebellionPreview } from '../api.ts';

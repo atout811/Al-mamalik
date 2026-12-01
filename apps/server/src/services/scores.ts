@@ -28,10 +28,7 @@ export async function seasonScores(db: Queryable, seasonId: string, at: number) 
        from battles where status = 'done' and season_id = $1 and fought_at <= $2) w where winner is not null group by winner`,
     [seasonId, new Date(at).toISOString()],
   );
-  const citadel = await db.query<{ k: string; points: string }>(
-    'select kingdom_id as k, sum(points) as points from citadel_hours where season_id = $1 and hour_at <= $2 group by kingdom_id',
-    [seasonId, new Date(at).toISOString()],
-  );
+
   return rankScores(
     kingdoms.map((k) => ({
       kingdomId: k.id,
@@ -40,7 +37,7 @@ export async function seasonScores(db: Queryable, seasonId: string, at: number) 
       vassals: kingdoms.filter((o) => o.overlord === k.id).length,
       battlesWon: Number(wins.find((w) => w.k === k.id)?.n ?? 0),
       bountyWins: Number(wins.find((w) => w.k === k.id)?.bounty ?? 0),
-      citadelPoints: Number(citadel.find((c) => c.k === k.id)?.points ?? 0),
+      citadelPoints: 0,
       regions: regions.filter((r) => r.owner === k.id).map((r) => ({ ...r, isCapital: r.id === k.capital })),
     })),
   ).map((row) => {

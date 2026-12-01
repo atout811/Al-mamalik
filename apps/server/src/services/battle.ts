@@ -42,12 +42,11 @@ import { loadGarrison } from './garrison.ts';
 import { cleanUnits, type KingdomRow } from './kingdoms.ts';
 import { warnExposure } from './exposure.ts';
 import { enqueuePush } from './push.ts';
-import { endSiege } from './siege.ts';
+
 import { beginVassalage, freeVassal } from './vassal.ts';
 import { fieldEntrySide, fortRegions } from './regionField.ts';
-import { citadelFell, isLeader, strengthOf } from './lateGame.ts';
-import { awardBanditLoot } from './settlements.ts';
-import { settlePeople } from './popularity.ts';
+import { isLeader, strengthOf } from './lateGame.ts';
+import { awardBanditLoot } from './banditLoot.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -300,11 +299,7 @@ export async function takeRegion(
       [regionId, defender.id],
     );
   }
-  const [taken] = await tx.query<{ terrain: TerrainId }>('select terrain from regions where id = $1', [
-    regionId,
-  ]);
-  if (taken?.terrain === 'great_citadel')
-    await citadelFell(tx, attacker.season_id, attacker.name, defender?.name ?? null, at);
+
   await warnExposure(tx, attacker, regionId);
   return 'captured';
 }
@@ -657,22 +652,10 @@ export async function finishBattle(
     fate = 'liberated';
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
   } else if (won) {
-    await settlePeople(tx, attacker, at);
-    if (defender) await settlePeople(tx, defender, at);
     await stationArmy(tx, attacker, army.id, regionId, log.attackerAfter);
     fate = await takeRegion(tx, attacker, defender, regionId, at);
   } else {
     await retreat(tx, attacker, log.attackerAfter, regionId, army.origin_region_id, at, army.id);
-  }
-
-  // A siege on this region ends when it falls, or when its own besieger stormed it.
-  const sieges = await tx.query<{ id: string; besieger_kingdom_id: string }>(
-    `select id, besieger_kingdom_id from sieges where region_id = $1 and status = 'active'`,
-    [regionId],
-  );
-  for (const s of sieges) {
-    if (s.besieger_kingdom_id === attacker.id) await endSiege(tx, s.id, 'assaulted', at);
-    else if (won) await endSiege(tx, s.id, 'broken', at);
   }
 
   // Refresh capacity after capture, then fit the loot into the new storage room.

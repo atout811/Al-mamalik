@@ -185,12 +185,7 @@ class MapScene extends AtlasScene {
   private momentMarker: Phaser.GameObjects.Container | null = null;
   private shownMoment: string | null = null;
   private readonly launchTimes = new Map<string, number>();
-  private settlementCarts: {
-    cart: Phaser.GameObjects.Graphics;
-    claim: AtlasMap['settlements'][number];
-    from: Point;
-    to: Point;
-  }[] = [];
+
   private ownerBorders = new Map<string, Phaser.GameObjects.Graphics>();
   private borderGrowth: { regionId: string; scale: number } | null = null;
   private pins: { regionId: string; count: number }[] = [];
@@ -444,7 +439,7 @@ class MapScene extends AtlasScene {
   private showMoment(time: number) {
     const moment = this.moment;
     if ((moment?.id ?? null) === this.shownMoment) return;
-    const growth = moment?.kind === 'settle' || (moment?.kind === 'battle' && moment.banditCapture);
+    const growth = moment?.kind === 'battle' && moment.banditCapture;
     if (growth && !this.ownerBorders.has(moment.regionId)) return; // The map refresh can follow the kingdom reply.
     this.shownMoment = moment?.id ?? null;
     if (this.momentMarker) {
@@ -1063,7 +1058,7 @@ class MapScene extends AtlasScene {
     const { live } = this.ops();
     const mine = this.atlas.myKingdomId;
     const list = this.liveObjects;
-    this.drawSettlements(list);
+
     const text = (x: number, y: number, value: string, size: number, depth: number) => {
       const t = mapLabel(this, x, y, value).setDepth(depth);
       list.push(t);
@@ -1192,51 +1187,6 @@ class MapScene extends AtlasScene {
     });
     this.drawSites();
     this.updateLabels();
-  }
-
-  private drawSettlements(objects: Phaser.GameObjects.GameObject[]) {
-    this.settlementCarts = [];
-    const flags = new Map<string, number>();
-    for (const claim of this.atlas.settlements) {
-      const index = this.regionIndex(claim.regionId);
-      const to = this.geo.centres[index];
-      const cell = this.geo.cells[index];
-      if (!to || !cell || this.atlas.regions[index]?.detail?.ownerKingdomId) continue;
-      const colour = FACTION_HEX[this.factions.get(claim.kingdomId) ?? 'blue'];
-      const count = flags.get(claim.regionId) ?? 0;
-      flags.set(claim.regionId, count + 1);
-      const flag = this.add.graphics().setDepth(TOP + 7);
-      this.paintFlag(flag, to[0] - 12 + count * 21, to[1] - 41, colour, 0.66);
-      const rim = inset(cell, to, Math.max(0.65, BORDER.rim - count * 0.055));
-      for (const [i, a] of rim.entries()) {
-        const b = rim[(i + 1) % rim.length];
-        if (!b) continue;
-        const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        for (let d = 3; d < length; d += 12) {
-          const x = a[0] + ((b[0] - a[0]) * d) / length;
-          const y = a[1] + ((b[1] - a[1]) * d) / length;
-          flag.fillStyle(p.ink, 0.86).fillCircle(x, y, 3.8);
-          flag.fillStyle(colour).fillCircle(x, y, 2.75);
-        }
-      }
-      objects.push(flag);
-      const from = this.geo.centres[this.regionIndex(claim.originRegionId)];
-      if (claim.status !== 'walking' || !from || !this.atlas.visible.has(claim.originRegionId)) continue;
-      const cart = this.add
-        .graphics()
-        .setDepth(TOP + 8)
-        .setVisible(false);
-      cart.fillStyle(p.ink, 0.4).fillEllipse(0, 8, 36, 10);
-      cart.fillStyle(p.umber).fillRoundedRect(-15, -9, 29, 14, 3).fillRect(11, -2, 11, 3);
-      cart.fillStyle(0xd9a86a).fillRect(-12, -8, 23, 7);
-      cart.fillStyle(colour).fillRoundedRect(-12, -17, 23, 10, 4);
-      for (const x of [-10, 9]) {
-        cart.fillStyle(p.ink).fillCircle(x, 6, 6);
-        cart.fillStyle(p.gold).fillCircle(x, 6, 3);
-      }
-      objects.push(cart);
-      this.settlementCarts.push({ cart, claim, from, to });
-    }
   }
 
   /** World resource sites (M5 step 5): one layer, rebuilt with the live layer. */
@@ -1421,17 +1371,7 @@ class MapScene extends AtlasScene {
     for (const cloud of this.clouds)
       cloud.sprite.setPosition(cloud.x + Math.sin(beat / 2600 + cloud.phase) * 7, cloud.y);
     const now = this.readNow();
-    for (const { cart, claim, from, to } of this.settlementCarts) {
-      const walking = now >= claim.departsAt && now < claim.arrivesAt;
-      const share = marchFraction({ ...claim, ignoreTruce: true }, now);
-      cart
-        .setVisible(walking)
-        .setPosition(
-          Phaser.Math.Linear(from[0], to[0], share),
-          Phaser.Math.Linear(from[1], to[1], share) + (this.reduced ? 0 : Math.sin(time / 90) * 1.2),
-        )
-        .setScale(to[0] < from[0] ? -1 : 1, 1);
-    }
+
     const occupied = [...this.plateBounds];
     for (const col of this.columns) {
       const { march } = col;

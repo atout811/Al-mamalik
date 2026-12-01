@@ -1,14 +1,10 @@
+// Parked for v2 (see docs/progress.md); not wired.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DIPLOMACY,
-  MERCHANT,
-  MERCHANT_INPUTS,
-  MERCHANT_OUTPUTS,
   RESOURCES,
-  merchantQuote,
   pactFee,
   type Cargo,
-  type MarketCommand,
   type PoliticsView,
   type ResourceId,
 } from '@mamalik/shared';
@@ -69,13 +65,13 @@ export function Politics({
   refresh: () => Promise<void>;
 }) {
   const [rivalId, setRivalId] = useState(initialRival);
-  const [tab, setTab] = useState<'pacts' | 'trade' | 'merchant'>('pacts');
+  const [tab, setTab] = useState<'pacts' | 'trade'>('pacts');
   const [choosing, setChoosing] = useState(false);
   const [form, setForm] = useState<'pact' | 'gift' | 'offer' | null>(null);
   const [hours, setHours] = useState<number>(DIPLOMACY.pactHours.default);
   const [give, setGive] = useState<Cargo>({ resource: 'wood', amount: 100 });
   const [want, setWant] = useState<Cargo>({ resource: 'iron', amount: 25 });
-  const [market, setMarket] = useState<MarketCommand>({ sell: 'food', buy: 'gold', lots: 1 });
+
   const [data, setData] = useState<PoliticsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -140,7 +136,6 @@ export function Politics({
         [
           ['pacts', 'العهود'],
           ['trade', 'تجارة اللاعبين'],
-          ['merchant', 'تاجر اللعبة'],
         ] as const
       ).map(([id, label]) => ({
         label,
@@ -158,35 +153,7 @@ export function Politics({
   if (DEMO) blocks.push({ k: 'text', text: 'الاتفاقات متاحة لما تلعب في موسم.', tone: 'muted' });
   if (error) blocks.push({ k: 'text', tone: 'bad', text: error });
   if (notice) blocks.push({ k: 'text', tone: 'good', text: notice });
-  if (tab === 'merchant') {
-    const quote = merchantQuote(market.sell, market.buy, market.lots);
-    blocks.push(
-      { k: 'heading', text: 'بدّل فائض المخزن' },
-      { k: 'text', text: 'هتدفع' },
-      resourceChips(MERCHANT_INPUTS, market.sell, (sell) =>
-        setMarket({ ...market, sell, buy: sell === market.buy ? market.sell : market.buy }),
-      ),
-      { k: 'text', text: 'هتاخد' },
-      resourceChips(
-        MERCHANT_OUTPUTS.filter((resource) => resource !== market.sell),
-        market.buy,
-        (buy) => setMarket({ ...market, buy }),
-      ),
-      {
-        k: 'stepper',
-        label: `دفعات من ${MERCHANT.unitsPerLot}`,
-        value: market.lots,
-        min: 1,
-        max: MERCHANT.maxLots,
-        onChange: (lots) => setMarket({ ...market, lots }),
-      },
-      {
-        k: 'text',
-        text: `${cargoText(quote.give)} مقابل ${cargoText(quote.receive)} بعد خصم رسوم ${MERCHANT.feePct}%.`,
-      },
-      button('بدّل دلوقتي', () => api.market(kingdomId, market), `استلمت ${cargoText(quote.receive)}.`),
-    );
-  } else if (!data) {
+  if (!data) {
     if (!error) blocks.push({ k: 'text', text: 'بنفتح الدفاتر…' });
   } else if (choosing) {
     blocks.push({

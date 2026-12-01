@@ -8,7 +8,7 @@ import {
   type Cell,
   type SiegeLog,
 } from '@mamalik/shared';
-import type { Placed } from '../kingdom/layout.ts';
+import type { Placed } from '../kingdom/townLayout.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';

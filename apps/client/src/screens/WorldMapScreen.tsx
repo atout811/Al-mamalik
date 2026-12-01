@@ -1,6 +1,6 @@
 import { DEMO } from '../demo.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { activeDayOneStep, isHomeCamp, unitTotal, weakestNeighbour, type BuildingId } from '@mamalik/shared';
+import { unitTotal, type BuildingId } from '@mamalik/shared';
 import { api, type MapView } from '../api.ts';
 import { errorMessage, formatDeadline, formatDuration, formatGameTime } from '../format.ts';
 import { buildLive, routePreview, type RoutePreview } from '../map/mapLive.ts';
@@ -23,8 +23,7 @@ import { LiveBattle } from '../replay/LiveBattle.tsx';
 import { ReplayPlayer } from '../replay/ReplayPlayer.tsx';
 import { isSiegeLog } from '../replay/state.ts';
 import { livePins, readSeenReports, reportPins, statusPins, writeSeenReports } from '../map/regionStatus.ts';
-import { Guidance, objective } from './Guidance.tsx';
-import { MovesCard } from './MovesCard.tsx';
+
 import { readCollected, readyByRegion, readyItems, writeCollected } from '../ui/ready.ts';
 import { play } from '../ui/sound.ts';
 import { ENDINGS } from '../share/endings.ts';
@@ -37,7 +36,7 @@ export type MapSheet =
   | { kind: 'region'; id: string; guidedType?: BuildingId }
   | { kind: 'site'; regionId: string; key: string }
   | { kind: 'march'; from: string | null; to: string | null; raid?: string; draft?: AttackDraft }
-  | { kind: 'lists' | 'regions' | 'kingdoms' | 'moves' | 'guidance' }
+  | { kind: 'lists' | 'regions' | 'kingdoms' }
   | { kind: 'live' | 'replay' | 'report'; battleId: string };
 
 interface MapData {
@@ -49,9 +48,7 @@ interface MapData {
 export function WorldMapScreen({
   seasonId,
   state,
-  onOpenCapital,
   onOpenCommand,
-  onOpenPolitics,
   onMapData,
   onDrawn,
   moment,
@@ -62,9 +59,7 @@ export function WorldMapScreen({
 }: {
   seasonId: string;
   state: KingdomState;
-  onOpenCapital: (type?: BuildingId) => void;
   onOpenCommand: () => void;
-  onOpenPolitics: (rivalId: string) => void;
   /** The loaded map (for the HUD's score line), or null while it loads. */
   onMapData: (map: MapView | null) => void;
   /** The ground is painted and the camera is on the capital (hides the loading screen). */
@@ -94,7 +89,7 @@ export function WorldMapScreen({
   );
   const replayId = sheet?.kind === 'replay' ? sheet.battleId : null;
   const liveId = sheet?.kind === 'live' ? sheet.battleId : null;
-  const [pendingFrom, setPendingFrom] = useState<ReadonlySet<string>>(new Set());
+  const pendingFrom: ReadonlySet<string> = useMemo(() => new Set<string>(), []);
   const handle = useRef<WorldMapHandle | null>(null);
   const clock = useRef(state.readNow);
   clock.current = state.readNow;
@@ -104,31 +99,7 @@ export function WorldMapScreen({
     [kingdom, collected],
   );
   const pins = useMemo(() => readyByRegion(ready), [ready]);
-  const kingdomId = kingdom?.id;
-  useEffect(() => {
-    if (!kingdomId) return;
-    let active = true;
-    const load = () =>
-      api
-        .politics(kingdomId)
-        .then((v) => {
-          if (!active) return;
-          setPendingFrom(
-            new Set(
-              v.treaties
-                .filter((t) => t.status === 'pending' && t.recipientId === kingdomId)
-                .map((t) => t.proposerId),
-            ),
-          );
-        })
-        .catch(() => undefined);
-    void load();
-    const timer = setInterval(() => void load(), 120_000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [kingdomId]);
+  // Treaties are parked for v2, so no proposal ever waits for an answer (no treaty pins).
   const collect = useCallback(
     (regionId: string) => {
       const items = ready.filter((i) => i.regionId === regionId);
@@ -148,8 +119,7 @@ export function WorldMapScreen({
     .filter((b) => b.type === 'fort')
     .map((b) => `${b.regionId}:${b.level}`)
     .join(',');
-  const claims = kingdom?.settlements?.map((s) => `${s.id}:${s.status}`).join(',');
-  const changeKey = `${kingdom?.regions.map((r) => r.id).join(',') ?? ''}:${kingdom?.battles[0]?.id ?? ''}:${kingdom?.vassals.length ?? 0}:${forts ?? ''}:${claims ?? ''}`;
+  const changeKey = `${kingdom?.regions.map((r) => r.id).join(',') ?? ''}:${kingdom?.battles[0]?.id ?? ''}:${kingdom?.vassals.length ?? 0}:${forts ?? ''}`;
   useEffect(() => {
     let active = true;
     const load = () =>
@@ -274,16 +244,7 @@ export function WorldMapScreen({
     if (detail?.ownerKingdomId) players.set(detail.ownerKingdomId, detail.ownerName ?? '');
   }
   const selected = atlas.regions.find((r) => r.id === selectedId);
-  const step = kingdom ? activeDayOneStep(kingdom.quests, kingdom.queue) : null;
-  const visibleRegions = map.regions.filter((r) =>
-    atlas.regions.some((a) => a.id === r.id && a.fog.kind === 'visible'),
-  );
-  const camp =
-    kingdom && step === 'land'
-      ? (weakestNeighbour(kingdom.regions, visibleRegions.filter(isHomeCamp), map.edges) ??
-        weakestNeighbour(kingdom.regions, visibleRegions, map.edges))
-      : null;
-  const campMarch = kingdom?.armies.some((a) => a.status === 'marching' && a.targetRegionId === camp?.id);
+
   const onTapRegion = (id: string | null) => {
     if (id) {
       setSheet({ kind: 'region', id });
@@ -305,7 +266,7 @@ export function WorldMapScreen({
       <WorldMap
         atlas={atlas}
         selectedId={selectedId}
-        questTarget={campMarch ? null : (camp?.id ?? null)}
+        questTarget={null}
         onSelect={onTapRegion}
         readNow={playtestToken ? state.readNow : () => Date.now() + clockOffset}
         handle={handle}
@@ -478,51 +439,6 @@ export function WorldMapScreen({
         />
       )}
 
-      {!sheet && kingdom && !visualDemo && (
-        <PanelCanvas
-          mode="float"
-          className="map-dock-host"
-          label="الخريطة"
-          model={{
-            blocks: [
-              {
-                k: 'row',
-                title: objective(step),
-                value: pins.length ? `${ready.length} جاهز` : 'افتح',
-                h: step === 'land' ? 64 : 44,
-                ...(step === 'land' ? { wrapTitle: true } : {}),
-                onTap: () => setSheet({ kind: step ? 'guidance' : 'moves' }),
-              },
-            ],
-          }}
-        />
-      )}
-      {sheet?.kind === 'moves' && (
-        <MovesCard
-          state={state}
-          map={{
-            ...map,
-            regions: map.regions.filter((r) =>
-              atlas.regions.some((a) => a.id === r.id && a.fog.kind === 'visible'),
-            ),
-          }}
-          ready={ready}
-          onBuild={(id, type) => {
-            setSheet({ kind: 'region', id, guidedType: type });
-            handle.current?.flyTo(id);
-            handle.current?.spotlight(id);
-          }}
-          onRegion={(id) => go(id)}
-          onCollect={(id) => {
-            handle.current?.flyTo(id);
-            handle.current?.spotlight(id);
-            closeSheet();
-            collect(id);
-          }}
-          onQuests={() => setSheet({ kind: 'guidance' })}
-          onClose={closeSheet}
-        />
-      )}
       {sheet?.kind === 'lists' && (
         <PanelCanvas
           mode="modal"
@@ -539,39 +455,11 @@ export function WorldMapScreen({
                 onTap: () => setSheet({ kind: 'regions' }),
               },
               { k: 'row', title: 'الممالك', value: '›', h: 58, onTap: () => setSheet({ kind: 'kingdoms' }) },
-              {
-                k: 'row',
-                title: 'مهام البداية',
-                value: '›',
-                h: 58,
-                onTap: () => setSheet({ kind: 'guidance' }),
-              },
             ],
           }}
         />
       )}
-      {sheet?.kind === 'guidance' && (
-        <Guidance
-          state={state}
-          map={{ ...map, regions: visibleRegions }}
-          camp={camp}
-          onBuild={(id, type) => {
-            if (id === kingdom?.capitalRegionId) {
-              onOpenCapital(type);
-              return;
-            }
-            setSheet({ kind: 'region', id, guidedType: type });
-            handle.current?.flyTo(id);
-            handle.current?.spotlight(id);
-          }}
-          onRegion={go}
-          onCamp={(id) => {
-            closeSheet();
-            handle.current?.flyTo(id);
-          }}
-          onClose={closeSheet}
-        />
-      )}
+
       {sheet?.kind === 'regions' && (
         <PanelCanvas
           mode="modal"
@@ -622,13 +510,9 @@ export function WorldMapScreen({
           myKingdomId={map.myKingdomId}
           map={map}
           onSend={(from, to, draft) => setSheet({ kind: 'march', from, to, ...(draft ? { draft } : {}) })}
-          onOpenCapital={() => onOpenCapital()}
-          onOpenPolitics={onOpenPolitics}
+
           onOpenSite={(key) => setSheet({ kind: 'site', regionId: selected.id, key })}
-          onSettled={() => {
-            closeSheet();
-            setMapNonce((nonce) => nonce + 1);
-          }}
+
           onClose={closeSheet}
         />
       )}

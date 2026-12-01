@@ -1,30 +1,18 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildCommand,
-  MoveBuildingCommand,
-  DemolishBuildingCommand,
-  RoadCommand,
-  FestivalCommand,
-  PopularityCommand,
-  ClaimQuestCommand,
   DismissCommand,
   FortCommand,
-  GiftCommand,
   GarrisonCommand,
   JoinSeasonCommand,
   MarchCommand,
-  SettleCommand,
   RepairCommand,
-  MarketCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   RegionFieldCommand,
   SiteCommand,
   STORAGE_HOURS,
   TrainCommand,
-  TradeOfferCommand,
-  TreatyActionCommand,
-  TreatyProposalCommand,
   UpdateProfileCommand,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -41,30 +29,26 @@ import {
   startTraining,
 } from './services/army.ts';
 import { cancelBuild, startBuild } from './services/build.ts';
-import { demolishBuilding, editRoads, moveBuilding } from './services/city-commands.ts';
+
 import { cancelFortOrder, startFortify } from './services/fortify.ts';
 import { setGarrison } from './services/garrison.ts';
-import { assaultSiege } from './services/siege.ts';
-import { RebellionCommand, StandingDefenceCommand } from '@mamalik/shared';
-import { declareRebellion, previewRebellion } from './services/vassal.ts';
+import { StandingDefenceCommand } from '@mamalik/shared';
 import { processDueEvents } from './services/events.ts';
-import { startSettlement } from './services/settlements.ts';
+
 import { listJournals } from './services/journal.ts';
 import { getOwnKingdom } from './services/kingdoms.ts';
-import { holdFestival, setPopularity } from './services/popularity.ts';
+
 import { staffSite } from './services/sites.ts';
 import { startRepair } from './services/raids.ts';
-import { claimQuest } from './services/guidance.ts';
+
 import { getSeasonMap } from './services/map.ts';
-import { previewMarch, scoutRegion, sendBorderScout } from './services/scout.ts';
+// Scouting is parked for v2; only the march preview in scout.ts stays wired.
+import { previewMarch } from './services/scout.ts';
 import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import { joinSeason, listSeasons, startSeason } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
 import { getLiveBattle } from './services/live.ts';
-import { politicsMember } from './services/politicsSupport.ts';
-import { actOnTreaty, politicalKingdoms, proposeTreaty, treatyViews } from './services/treaties.ts';
-import { actOnTrade, exchangeAtMarket, postTrade, sendGift, tradeViews } from './services/trade.ts';
 
 export interface AppDeps {
   readonly db: Db;
@@ -215,29 +199,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { map, serverNow: now() };
   });
 
-  app.post('/kingdoms/:kingdomId/scout/:regionId', async (req) => {
-    const user = await requireUser(req);
-    return sendBorderScout(deps.db, {
-      userId: user.id,
-      kingdomId: param(req, 'kingdomId'),
-      regionId: param(req, 'regionId'),
-      now: now(),
-    });
-  });
-
-  app.get('/kingdoms/:kingdomId/scout/:regionId', async (req) => {
-    const user = await requireUser(req);
-    const serverNow = now();
-    const scout = await scoutRegion(
-      deps.db,
-      user.id,
-      param(req, 'kingdomId'),
-      param(req, 'regionId'),
-      serverNow,
-    );
-    return { ...scout, serverNow };
-  });
-
   app.get('/seasons/:seasonId/journals', async (req) => {
     const user = await requireUser(req);
     const journals = await listJournals(deps.db, user.id, param(req, 'seasonId'));
@@ -297,59 +258,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow };
   });
 
-  const politicalInput = async (req: FastifyRequest) => ({
-    userId: (await requireUser(req)).id,
-    kingdomId: param(req, 'kingdomId'),
-    now: now(),
-  });
-
-  app.get('/kingdoms/:kingdomId/politics', async (req) => {
-    const input = await politicalInput(req);
-    const seasonId = await politicsMember(deps.db, input);
-    await processDueEvents(deps.db, input.now, { kingdomId: input.kingdomId });
-    const [kingdoms, trade] = await Promise.all([
-      politicalKingdoms(deps.db, seasonId, input.now),
-      tradeViews(deps.db, seasonId, input.kingdomId),
-    ]);
-    const treaties = await treatyViews(deps.db, input, kingdoms);
-    return { serverNow: input.now, kingdoms, treaties, ...trade };
-  });
-
-  app.post('/kingdoms/:kingdomId/politics/treaties', async (req, reply) => {
-    const input = await politicalInput(req);
-    const result = await proposeTreaty(deps.db, { ...input, ...TreatyProposalCommand.parse(req.body) });
-    return reply.status(201).send(result);
-  });
-
-  app.post('/kingdoms/:kingdomId/politics/treaties/:treatyId', async (req) => {
-    const input = await politicalInput(req);
-    const { action } = TreatyActionCommand.parse(req.body);
-    return actOnTreaty(deps.db, { ...input, treatyId: param(req, 'treatyId'), action });
-  });
-
-  app.post('/kingdoms/:kingdomId/politics/gifts', async (req, reply) => {
-    const input = await politicalInput(req);
-    const result = await sendGift(deps.db, { ...input, ...GiftCommand.parse(req.body) });
-    return reply.status(201).send(result);
-  });
-
-  app.post('/kingdoms/:kingdomId/politics/trades', async (req, reply) => {
-    const input = await politicalInput(req);
-    const result = await postTrade(deps.db, { ...input, ...TradeOfferCommand.parse(req.body) });
-    return reply.status(201).send(result);
-  });
-
-  app.post('/kingdoms/:kingdomId/politics/trades/:offerId', async (req) => {
-    const input = await politicalInput(req);
-    const { action } = z.strictObject({ action: z.enum(['accept', 'cancel']) }).parse(req.body);
-    return actOnTrade(deps.db, { ...input, offerId: param(req, 'offerId'), action });
-  });
-
-  app.post('/kingdoms/:kingdomId/politics/market', async (req) => {
-    const input = await politicalInput(req);
-    return exchangeAtMarket(deps.db, { ...input, ...MarketCommand.parse(req.body) });
-  });
-
   app.post('/kingdoms/:kingdomId/builds', async (req, reply) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
@@ -359,57 +267,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       kingdomId,
       regionId: body.regionId,
       type: body.type,
-      ...(body.col !== undefined && body.row !== undefined ? { col: body.col, row: body.row } : {}),
+
       now: now(),
     });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
-  app.post('/kingdoms/:kingdomId/building-moves', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = MoveBuildingCommand.parse(req.body);
-    await moveBuilding(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
-  app.post('/kingdoms/:kingdomId/building-demolitions', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = DemolishBuildingCommand.parse(req.body);
-    await demolishBuilding(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/roads', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = RoadCommand.parse(req.body);
-    await editRoads(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
-  });
-
-  app.put('/kingdoms/:kingdomId/popularity', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = PopularityCommand.parse(req.body);
-    await setPopularity(deps.db, {
-      userId: user.id,
-      kingdomId,
-      tax: body.tax,
-      ration: body.ration,
-      now: now(),
-    });
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/festivals', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = FestivalCommand.parse(req.body);
-    await holdFestival(deps.db, { userId: user.id, kingdomId, kind: body.kind, now: now() });
     const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
@@ -419,14 +279,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = param(req, 'kingdomId');
     const body = SiteCommand.parse(req.body);
     await staffSite(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/quest-claims', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const { quest } = ClaimQuestCommand.parse(req.body);
-    await claimQuest(deps.db, { userId: user.id, kingdomId, quest, now: now() });
     return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
   });
 
@@ -572,15 +424,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(201).send({ kingdom, serverNow: now() });
   });
 
-  app.post('/kingdoms/:kingdomId/settlements', async (req, reply) => {
-    const user = await requireUser(req);
-    const body = SettleCommand.parse(req.body);
-    if (body.kingdomId !== param(req, 'kingdomId')) throw new ApiError(400, 'bad_request');
-    await startSettlement(deps.db, { ...body, userId: user.id, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, body.kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
   app.post('/kingdoms/:kingdomId/repairs', async (req, reply) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
@@ -598,24 +441,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { kingdom, serverNow: now() };
   });
 
-  app.post('/kingdoms/:kingdomId/sieges/:siegeId/assault', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await assaultSiege(deps.db, { userId: user.id, kingdomId, siegeId: param(req, 'siegeId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/rebellion/preview', async (req) => {
-    const user = await requireUser(req);
-    return previewRebellion(deps.db, {
-      ...RebellionCommand.parse(req.body),
-      userId: user.id,
-      kingdomId: param(req, 'kingdomId'),
-      now: now(),
-    });
-  });
-
   app.put('/kingdoms/:kingdomId/standing-defence', async (req) => {
     const user = await requireUser(req);
     const kingdomId = param(req, 'kingdomId');
@@ -626,19 +451,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     );
     if (!updated) throw new ApiError(404, 'not_found');
     return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/rebellion', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await declareRebellion(deps.db, {
-      ...RebellionCommand.parse(req.body),
-      userId: user.id,
-      kingdomId,
-      now: now(),
-    });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
   });
 
   return app;

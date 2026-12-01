@@ -1,15 +1,14 @@
-﻿import {
+// Parked for v2 (see docs/progress.md); not wired.
+import {
   addAwakeTime,
   caravanRaided,
   DIPLOMACY,
   findRoute,
-  merchantQuote,
   MS_PER_HOUR,
   RESOURCES,
   settle,
   type CaravanView,
   type Cargo,
-  type MarketCommand,
   type TerrainId,
   type TradeView,
 } from '@mamalik/shared';
@@ -211,24 +210,6 @@ export async function actOnTrade(
       return { id: offer.id, caravans: [sent, incoming] };
     },
   );
-}
-
-export async function exchangeAtMarket(db: Db, input: PoliticalInput & MarketCommand) {
-  return politicalCommand(db, input, null, async (tx, mine) => {
-    const quote = merchantQuote(input.sell, input.buy, input.lots);
-    const stock = settledStock(mine, input.now);
-    requireStock(stock.amounts, { [input.sell]: quote.give.amount });
-    const room = Math.max(0, stock.resources[input.buy].cap - stock.amounts[input.buy]);
-    if (room < quote.receive.amount)
-      throw new ApiError(409, 'market_storage_full', {
-        storage: { resource: input.buy, room, incoming: quote.receive.amount },
-      });
-    await changeStock(tx, mine, stock, {
-      [input.sell]: -quote.give.amount,
-      [input.buy]: quote.receive.amount,
-    });
-    return quote;
-  });
 }
 
 export async function caravanArrive(tx: Queryable, payload: Record<string, unknown>, at: number) {

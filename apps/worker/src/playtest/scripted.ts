@@ -1,14 +1,4 @@
-import {
-  nearbyEmptyLand,
-  autoAttackDraft,
-  buildAttackPlan,
-  FORTS,
-  MS_PER_HOUR,
-  unitTotal,
-  type PoliticsView,
-  type RationLevel,
-  type TaxLevel,
-} from '@mamalik/shared';
+import { autoAttackDraft, buildAttackPlan, FORTS, MS_PER_HOUR, unitTotal } from '@mamalik/shared';
 import type { KingdomView } from '../../../server/src/services/kingdoms.ts';
 import type { MapView } from '../../../server/src/services/map.ts';
 import { client } from './http.ts';
@@ -30,10 +20,7 @@ export interface Persona {
   /** Raiders ignore offers of peace so there are fights between players. */
   acceptsPacts: boolean;
   fortifies: boolean;
-  /** Popularity: the taxes and rations this player keeps, and whether they throw festivals when people sulk. */
-  tax: TaxLevel;
-  ration: RationLevel;
-  festivals: boolean;
+
   /** World sites: how many to keep staffed (with tools when it can pay), and whether to raid rivals' sites. */
   sites: number;
   raids: boolean;
@@ -61,9 +48,6 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: false,
     acceptsPacts: true,
     fortifies: false,
-    tax: 'low',
-    ration: 'normal',
-    festivals: false,
     sites: 3,
     raids: false,
     repairs: true,
@@ -85,9 +69,6 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: false,
     acceptsPacts: false,
     fortifies: false,
-    tax: 'high',
-    ration: 'normal',
-    festivals: false,
     sites: 1,
     raids: true,
     repairs: true,
@@ -109,9 +90,6 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: true,
     acceptsPacts: true,
     fortifies: true,
-    tax: 'normal',
-    ration: 'double',
-    festivals: true,
     sites: 3,
     raids: false,
     repairs: true,
@@ -132,9 +110,6 @@ export const PERSONAS: Readonly<Record<Persona['id'], Persona>> = {
     sendsPacts: false,
     acceptsPacts: true,
     fortifies: false,
-    tax: 'normal',
-    ration: 'normal',
-    festivals: true,
     sites: 2,
     raids: false,
     repairs: true,
@@ -202,11 +177,8 @@ export class ScriptedBot {
     const mine = map.scores.find((s) => s.kingdomId === kid);
     if (mine) this.points.push({ at: now, points: mine.points });
 
-    await this.answerPacts(now, base, k);
-    if ((this.persona.id === 'builder' && k.quests.capturedLand) || this.persona.id === 'turtle')
-      await this.settle(now, base, k, map);
+    // Pacts are parked and settling was deleted in v2-cleanup.
     await this.build(now, base, k);
-    await this.people(now, base, k);
     await this.sites(now, base, k, map);
     await this.train(now, base, k);
     if (this.persona.fortifies) await this.fortify(now, base);
@@ -226,39 +198,6 @@ export class ScriptedBot {
         if (at > now) return at;
       }
     return now + p.everyHours * MS_PER_HOUR;
-  }
-
-  private async settle(now: number, base: string, k: KingdomView, map: MapView) {
-    const claimed = new Set(map.settlements.map((s) => s.regionId));
-    const wild = nearbyEmptyLand(map).find((r) => !claimed.has(r.id));
-    if (wild)
-      await this.attempt(now, `settled ${wild.name}`, () =>
-        this.api(`${base}/settlements`, 'POST', { kingdomId: k.id, targetRegionId: wild.id }),
-      );
-  }
-
-  private async answerPacts(now: number, base: string, k: KingdomView) {
-    const view = await this.api<PoliticsView>(`${base}/politics`).catch(() => undefined);
-    if (!view) return;
-    for (const t of view.treaties)
-      if (this.persona.acceptsPacts && t.status === 'pending' && t.recipientId === k.id)
-        await this.attempt(now, 'accepted a pact', () =>
-          this.api(`${base}/politics/treaties/${t.id}`, 'POST', { action: 'accept' }),
-        );
-    if (this.persona.sendsPacts)
-      for (const other of view.kingdoms) {
-        if (other.id === k.id || this.pactsSent.has(other.id)) continue;
-        const busy = view.treaties.some(
-          (t) =>
-            (t.status === 'pending' || t.status === 'active') &&
-            (t.proposerId === other.id || t.recipientId === other.id),
-        );
-        if (busy) continue;
-        this.pactsSent.add(other.id);
-        await this.attempt(now, `sent a pact to ${other.name}`, () =>
-          this.api(`${base}/politics/treaties`, 'POST', { recipientId: other.id, durationHours: 96 }),
-        );
-      }
   }
 
   private async build(now: number, base: string, k: KingdomView) {
@@ -287,19 +226,6 @@ export class ScriptedBot {
     }
   }
 
-  /** Keeps taxes and rations where the persona wants them and holds a festival when people are unhappy. */
-  private async people(now: number, base: string, k: KingdomView) {
-    const p = this.persona;
-    if (k.people.tax !== p.tax || k.people.ration !== p.ration || k.people.effectiveTax !== p.tax)
-      await this.attempt(now, `set taxes ${p.tax}, rations ${p.ration}`, () =>
-        this.api(`${base}/popularity`, 'PUT', { tax: p.tax, ration: p.ration }),
-      );
-    if (p.festivals && !k.people.festival && k.people.popularity < 45)
-      await this.attempt(now, 'held a festival', () =>
-        this.api(`${base}/festivals`, 'POST', { kind: 'feast' }),
-      );
-  }
-
   /** Keeps up to `persona.sites` world sites staffed in owned regions, buying tools when it can. */
   private async sites(now: number, base: string, k: KingdomView, map: MapView) {
     const owned = new Set(k.regions.map((r) => r.id));
@@ -309,8 +235,8 @@ export class ScriptedBot {
     let staffed = mine.filter((m) => m.site.workers > 0).length;
     for (const { r, site } of mine) {
       if (staffed >= this.persona.sites) break;
-      if (site.workers > 0 || k.people.recruitHeadroom < 4) continue;
-      const crew = Math.min(8, Math.max(2, k.people.recruitHeadroom));
+      if (site.workers > 0) continue;
+      const crew = 8;
       const ok =
         (await this.attempt(now, `staffed ${site.kind} in ${r.name} with tools`, () =>
           this.api(`${base}/sites`, 'PUT', { regionId: r.id, siteKey: site.key, workers: crew, tools: true }),

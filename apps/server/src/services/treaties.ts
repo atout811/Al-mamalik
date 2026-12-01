@@ -1,4 +1,5 @@
-﻿import {
+// Parked for v2 (see docs/progress.md); not wired.
+import {
   DIPLOMACY,
   MS_PER_HOUR,
   pactFee,

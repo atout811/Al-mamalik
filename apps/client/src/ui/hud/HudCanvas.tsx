@@ -25,13 +25,13 @@ import {
 import { audioPreferences, onAudioChange, setAudioPreference } from '../sound.ts';
 
 export type HudResource = { id: ResourceId; have: number; cap: number; label: string };
-export type HudView = 'map' | 'capital' | 'journal' | 'alerts' | 'profile' | 'command' | 'politics';
+export type HudView = 'map' | 'journal' | 'alerts' | 'profile' | 'command';
 export type HudData = {
   name: string;
   /** "المركز 2 من 5 · 180 نقطة · باقي 14 يوم", or empty while the map is not loaded. */
   scoreLine: string;
   errorToast?: string | null;
-  population: string;
+
   /** Text of the how-points-are-earned modal. */
   scoreHelp: string;
   incoming: number;
@@ -127,7 +127,6 @@ class HudScene extends Phaser.Scene {
       d.view,
       d.name,
       d.scoreLine,
-      d.population,
       d.incoming,
       this.menu,
       this.pull,
@@ -304,15 +303,14 @@ class HudScene extends Phaser.Scene {
       }),
     );
     add(
-      kitText(this, cx, top + 74, d.scoreLine || d.population, {
+      kitText(this, cx, top + 74, d.scoreLine, {
         size: 14,
         color: COLORS.inkSoft,
         align: 'center',
         width: pw - 60,
       }),
     );
-    if (d.scoreLine)
-      add(kitText(this, cx, top + 100, d.population, { size: 14, color: COLORS.inkSoft, align: 'center' }));
+
     const rest = d.resources.filter((r) => !MAIN_RESOURCES.includes(r.id));
     const gap = 6;
     const cw = (pw - 2 * 24 - gap * (rest.length - 1)) / Math.max(1, rest.length);

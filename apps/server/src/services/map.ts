@@ -16,12 +16,11 @@ import {
   type ScoreRow,
   type TerrainId,
   type TroopRange,
-  type SettlementClaim,
 } from '@mamalik/shared';
 import { cleanUnits } from './kingdoms.ts';
 import { seasonScores } from './scores.ts';
 import { lateGameView } from './lateGame.ts';
-import { settlementClaims } from './settlements.ts';
+
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
@@ -71,7 +70,7 @@ export interface MapView {
   seasonId: string;
   myKingdomId: string;
   regions: MapRegion[];
-  settlements: SettlementClaim[];
+
   edges: { a: string; b: string; crossesRiver: boolean }[];
   /** Points table for the score bar (GDD points; the citadel hours are in each row's breakdown). */
   scores: ScoreRow[];
@@ -209,7 +208,7 @@ export async function getSeasonMap(
       }),
     },
     myKingdomId: mine.id,
-    settlements: await settlementClaims(db, seasonId),
+
     regions: regions.map((r) => {
       const protection = r.is_capital ? r.protected_until?.getTime() : undefined;
       const count = r.owner_kingdom_id ? 0 : garrisonOf(r);

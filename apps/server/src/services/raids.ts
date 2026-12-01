@@ -6,12 +6,11 @@ import {
   BURN,
   burnLevel,
   damageLevel,
-  exposedBuildings,
   fortRepairQuote,
   FORTS,
   PLUNDER,
   generateSites,
-  isPlacedType,
+  isBuildingId,
   plunderEffect,
   repairQuote,
   RESOURCES,
@@ -55,15 +54,12 @@ export async function burnableBuildings(
   kingdomId: string,
   regionId: string,
 ): Promise<{ type: string; damage: number }[]> {
-  const rows = await db.query<{ type: string; damage: number; outside_walls: boolean }>(
-    'select type, damage, outside_walls from buildings where kingdom_id = $1 and region_id = $2',
+  // The capital wall exposure rules went with the v1 capital builder: every standing building can burn.
+  const rows = await db.query<{ type: string; damage: number }>(
+    'select type, damage from buildings where kingdom_id = $1 and region_id = $2',
     [kingdomId, regionId],
   );
-  return exposedBuildings(
-    rows.map((r) => ({ type: r.type, damage: r.damage, outsideWalls: r.outside_walls })),
-  )
-    .filter((b) => b.damage < 2)
-    .map((b) => ({ type: b.type, damage: b.damage }));
+  return rows.filter((b) => b.damage < 2).map((b) => ({ type: b.type, damage: b.damage }));
 }
 
 /** The defender row lock serializes competing plunders at battle end. */
@@ -104,7 +100,7 @@ export async function checkGoal(
   }
   if (!input.burnTarget) throw new ApiError(400, 'bad_request');
   if (input.targetIsCapital) {
-    if (!isPlacedType(input.burnTarget) || !target.owner_kingdom_id)
+    if (!isBuildingId(input.burnTarget) || !target.owner_kingdom_id)
       throw new ApiError(409, 'burn_no_target');
     const list = await burnableBuildings(tx, target.owner_kingdom_id, target.id);
     if (!list.some((b) => b.type === input.burnTarget)) throw new ApiError(409, 'burn_no_target');

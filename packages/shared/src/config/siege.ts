@@ -117,19 +117,6 @@ export const OPEN_FIELD = {
   terrainBonusShare: 0.35,
 } as const;
 
-/** Siege by starvation: food runs out → famine → surrender (decided 21 Nov). Hours are awake time (truce stops the clock). */
-export const STARVATION = {
-  /** Food the besieged region eats per hour besides its garrison (people). */
-  baseFoodPerHour: 10,
-  /** The stock never lasts less / more than this many hours, so a siege is always a real decision. */
-  minHoursToFamine: 6,
-  maxHoursToFamine: 72,
-  /** How long the famine lasts before the defender surrenders (plan default: 2 days). */
-  famineHours: 48,
-  /** Share of the garrison lost when the famine starts (hunger, desertion). */
-  famineLossPct: 25,
-} as const;
-
 /** Vassalage (GDD § التبعية). */
 export const VASSALAGE = {
   tributePct: 20,

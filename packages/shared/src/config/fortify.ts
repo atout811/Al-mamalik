@@ -103,3 +103,15 @@ export const FORT_MAX_SECONDS = 8 * 3600;
 export const FORT_MAX_EDIT = 200;
 /** Fortifications need the castle at this level. */
 export const FORT_MIN_CASTLE_LEVEL = 1;
+
+/** Presentation estimates in troop equivalents. These weights never affect combat. */
+export const DEFENCE_ESTIMATE = {
+  attackMargin: 1.25,
+  wall_wood: 3,
+  wall_stone: 7,
+  gate: 4,
+  tower: 12,
+  moat: 2,
+  spikes: 2,
+  oil: 3,
+} as const;

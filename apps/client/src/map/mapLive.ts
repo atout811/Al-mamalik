@@ -78,7 +78,6 @@ export function buildLive(kingdom: KingdomView | null, map: MapView, now: number
       });
     }
   }
-  for (const s of kingdom.sieges) live.sieged.add(s.regionId);
   for (const b of kingdom.battles) {
     if (now - b.foughtAt > RECENT_BATTLE_MS || live.battles.has(b.regionName)) continue;
     live.battles.set(

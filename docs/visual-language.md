@@ -16,17 +16,18 @@ art style, then rejected the first map (separate islands felt like isolated case
 absent) and the first battle (too poor). Version 2 below fixes both and is what we agreed.
 
 **Reference frames** (mockups, not final art):
+
 - Live page: <https://claude.ai/artifact/HpD2aLGR6uAXawLkXKiwJu> (private to the user)
 - Snapshot: [`visual-refs/small-world-v2.png`](visual-refs/small-world-v2.png)
 
-| Frame | What it shows |
-| --- | --- |
+| Frame           | What it shows                                                                                                                                                                                                                                                                                                                                |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Map, close zoom | Your land at about 1.35×. Each region has a border in its owner's colour and its sites drawn inside it (trees = forest, rocks = quarry, sheep = pasture, field = farm, gold stones = gold vein) with ★ richness. Roads between regions are the graph. Your army walks a road with a timer chip; an enemy army comes with a red warning chip. |
-| Map, far zoom | The whole room: 12 kingdoms with a flag and name chip at each capital, the number of regions shown as small flags, alliance / war / broken-treaty lines between capitals, and fog with clouds over land not seen yet. |
-| Region card | Bottom sheet (Banner paper) over the dimmed map: ribbon title in the owner's colour, the sites with stars, building and output, free slots, defence summary with squad figures, the last event ("كريم هجم امبارح…"), and actions. |
-| Battle setup | The arena takes the region's terrain (forest on a flank, river with a ford). Dashed 3×5 grid per side. Your squads on your half; the enemy half is under cloud except scouted squads. A wood tray at the bottom holds the 5 unit types with remaining counts. |
-| Battle replay | Same terrain without the grid. Squads move, arrows arc, dust at the clash, healer glow, squads drawn with fewer figures as they lose men. Two strength bars, round counter, one narration line, play / speed / "ابعتها للجروب". |
-| Unit roster | The 5 unit types with role and weakness, and a dashed slot for cavalry later. |
+| Map, far zoom   | The whole room: 12 kingdoms with a flag and name chip at each capital, the number of regions shown as small flags, alliance / war / broken-treaty lines between capitals, and fog with clouds over land not seen yet.                                                                                                                        |
+| Region card     | Bottom sheet (Banner paper) over the dimmed map: ribbon title in the owner's colour, the sites with stars, building and output, free slots, defence summary with squad figures, the last event ("كريم هجم امبارح…"), and actions.                                                                                                            |
+| Battle setup    | The arena takes the region's terrain (forest on a flank, river with a ford). Dashed 3×5 grid per side. Your squads on your half; the enemy half is under cloud except scouted squads. A wood tray at the bottom holds the 5 unit types with remaining counts.                                                                                |
+| Battle replay   | Same terrain without the grid. Squads move, arrows arc, dust at the clash, healer glow, squads drawn with fewer figures as they lose men. Two strength bars, round counter, one narration line, play / speed / "ابعتها للجروب".                                                                                                              |
+| Unit roster     | The 5 unit types with role and weakness, and a dashed slot for cavalry later.                                                                                                                                                                                                                                                                |
 
 ## Art source (decided 2026-12-01)
 
@@ -58,18 +59,18 @@ Arabian buildings only as a reference when drawing domes, arches and palms in ou
 
 Taken from the Tiny Swords art so UI and world match. Exact values go into a theme config file, not into code.
 
-| Role | Colour | Use |
-| --- | --- | --- |
-| Grass | `#8fb54a` (pack tile) | land |
-| Water | `#47aba9` (pack tile) + foam `#dcf8f0` | sea, lakes, rivers |
-| Cliff | `#4b7a73` / `#2f4f4b` | land edge depth |
-| Wood | `#8a5a3a`, dark `#3a2210` | HUD bars, trays |
-| Paper | `#f0e2c0` | sheets, cards, chips |
-| Ink | `#3a2210` | text on paper, outlines |
-| Star gold | `#ffd54a` with ink outline | richness stars |
-| Danger | `#8a2a20` | incoming attack, losses, red buttons |
-| Gain | `#2e6a3a` | production, gains |
-| Neutral / bandits | pack black units `#56657e` | bandits, unowned land |
+| Role              | Colour                                 | Use                                  |
+| ----------------- | -------------------------------------- | ------------------------------------ |
+| Grass             | `#8fb54a` (pack tile)                  | land                                 |
+| Water             | `#47aba9` (pack tile) + foam `#dcf8f0` | sea, lakes, rivers                   |
+| Cliff             | `#4b7a73` / `#2f4f4b`                  | land edge depth                      |
+| Wood              | `#8a5a3a`, dark `#3a2210`              | HUD bars, trays                      |
+| Paper             | `#f0e2c0`                              | sheets, cards, chips                 |
+| Ink               | `#3a2210`                              | text on paper, outlines              |
+| Star gold         | `#ffd54a` with ink outline             | richness stars                       |
+| Danger            | `#8a2a20`                              | incoming attack, losses, red buttons |
+| Gain              | `#2e6a3a`                              | production, gains                    |
+| Neutral / bandits | pack black units `#56657e`             | bandits, unowned land                |
 
 **Player colours (12):** blue `#3d8aa6`, red `#c8544a`, yellow `#c9a83d`, purple `#9a68a3`, green `#5a9a4a`,
 orange `#d9823b`, pink `#d06a96`, teal `#2f9e8f`, navy `#4a5fa8`, lime `#9bb83a`, wine `#8a2f45`,
@@ -94,25 +95,25 @@ used for: region border band and tint, castle/house/tower, soldiers, nameplate r
 
 Every screen is built from this list. A new screen that needs something else adds it here first.
 
-| Component | Built from | Notes |
-| --- | --- | --- |
-| **HUD bar** | WoodTable 9-slice | Top: resources with pack icons + day counter chip. Bottom: 4 round nav buttons with labels. |
-| **Sheet** | Banner 9-slice (paper with rolled bottom) | Slides up from the bottom over the dimmed world. Region card, army, treaty, journal. |
-| **Title ribbon** | BigRibbons 3-slice, row = owner colour | Sheet and arena titles. Neutral uses the black row. |
-| **Nameplate** | BigRibbons, small | Under each region on the map: "region · owner". |
-| **Card row** | paper tint rounded rect | Icon or sprite on the start side, name, stars, state, output on the end side. Empty or actionable rows use a warm highlight. |
-| **Button** | BigBlueButton / BigRedButton 9-slice | Blue = normal action. Red = war or irreversible (march, attack, break treaty). |
-| **Round button** | SmallBlueRoundButton | Nav and replay controls. |
-| **Chip** | paper pill with ink border | Timers, terrain tags, legend, hints. Danger chip is solid red with white text. |
-| **Map marker: army** | 3–4 soldier sprites on the road + timer chip | Own army: paper chip with owner-colour text. Enemy coming: red ⚠ chip. |
-| **Map marker: site** | terrain sprites inside the region + ★ under them | Forest, quarry, pasture, farm, gold vein, iron mine. |
-| **Kingdom flag** | pole + pennant in player colour + name chip | Far zoom only. Your own capital gets a white ring and "إنت". |
-| **Politics line** | dashed line between capitals + label chip | Alliance gold, war red, broken treaty grey with ✗. |
-| **Fog** | dark gradient + drifting clouds (pack) | Unknown land. Known but distant land stays visible. |
-| **Battle squad** | 3 figures of one unit type + count badge | Fewer figures as the squad shrinks. Badge in owner colour. |
-| **Formation tile** | dashed outline; gold outline = drop target | Setup only. Hidden during replay. |
-| **Unit tray card** | paper card with sprite, name, remaining count | Greyed when none left. Drag to a tile. |
-| **Strength bar** | rounded bar in player colour on dark wood | Battle header. |
+| Component            | Built from                                       | Notes                                                                                                                        |
+| -------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| **HUD bar**          | WoodTable 9-slice                                | Top: resources with pack icons + day counter chip. Bottom: 4 round nav buttons with labels.                                  |
+| **Sheet**            | Banner 9-slice (paper with rolled bottom)        | Slides up from the bottom over the dimmed world. Region card, army, treaty, journal.                                         |
+| **Title ribbon**     | BigRibbons 3-slice, row = owner colour           | Sheet and arena titles. Neutral uses the black row.                                                                          |
+| **Nameplate**        | BigRibbons, small                                | Under each region on the map: "region · owner".                                                                              |
+| **Card row**         | paper tint rounded rect                          | Icon or sprite on the start side, name, stars, state, output on the end side. Empty or actionable rows use a warm highlight. |
+| **Button**           | BigBlueButton / BigRedButton 9-slice             | Blue = normal action. Red = war or irreversible (march, attack, break treaty).                                               |
+| **Round button**     | SmallBlueRoundButton                             | Nav and replay controls.                                                                                                     |
+| **Chip**             | paper pill with ink border                       | Timers, terrain tags, legend, hints. Danger chip is solid red with white text.                                               |
+| **Map marker: army** | 3–4 soldier sprites on the road + timer chip     | Own army: paper chip with owner-colour text. Enemy coming: red ⚠ chip.                                                       |
+| **Map marker: site** | terrain sprites inside the region + ★ under them | Forest, quarry, pasture, farm, gold vein, iron mine.                                                                         |
+| **Kingdom flag**     | pole + pennant in player colour + name chip      | Far zoom only. Your own capital gets a white ring and "إنت".                                                                 |
+| **Politics line**    | dashed line between capitals + label chip        | Alliance gold, war red, broken treaty grey with ✗.                                                                           |
+| **Fog**              | dark gradient + drifting clouds (pack)           | Unknown land. Known but distant land stays visible.                                                                          |
+| **Battle squad**     | 3 figures of one unit type + count badge         | Fewer figures as the squad shrinks. Badge in owner colour.                                                                   |
+| **Formation tile**   | dashed outline; gold outline = drop target       | Setup only. Hidden during replay.                                                                                            |
+| **Unit tray card**   | paper card with sprite, name, remaining count    | Greyed when none left. Drag to a tile.                                                                                       |
+| **Strength bar**     | rounded bar in player colour on dark wood        | Battle header.                                                                                                               |
 
 ## Battle look (rules are in `docs/GDD.md`)
 
@@ -124,7 +125,7 @@ Every screen is built from this list. A new screen that needs something else add
 - **5 unit types from the pack:** حشد Levy (Pawn), سيافة Swordsmen (Warrior), رماحة Spearmen (Lancer, on foot),
   رماة Archers (Archer), حكيم Healer (Monk). Cavalry is a possible 6th type that needs new art.
 - **Depth through position, terrain and information**, not more unit types. The arena is the attacked region's
-  terrain. 
+  terrain.
 - Sides face each other left and right because the sprites are side-view. On a portrait phone this fits 3 columns
   per side with a river or gap in the middle.
 

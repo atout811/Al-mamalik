@@ -8,7 +8,7 @@ import {
   type Side,
   type UnitId,
 } from '@mamalik/shared';
-import type { Placed } from '../kingdom/layout.ts';
+import type { Placed } from '../kingdom/townLayout.ts';
 import { paintTownFort, paintTownGround, TOWN_GRASS, townDepth } from '../kingdom/townArt.ts';
 import { CELL, lookFor, WALL_FRAMES, type Point } from '../kingdom/townLayout.ts';
 import { AtlasScene } from '../ui/AtlasScene.ts';

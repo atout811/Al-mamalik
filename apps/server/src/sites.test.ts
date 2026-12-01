@@ -126,7 +126,7 @@ describe('world sites', () => {
     expect(withSites.every((r) => r.sites.every((s) => s.workers === 0 && s.ratePerHour === 0))).toBe(true);
   });
 
-  it('staffing adds to the lazy rate, takes people, and shows on the map', async () => {
+  it('staffing adds to the lazy rate and shows on the map', async () => {
     const { region, site } = await ownSite(A);
     const before = await get(A);
     const res = SITE_DEFS[site.kind].resource;
@@ -136,15 +136,14 @@ describe('world sites', () => {
     expect(after.resources[res]!.ratePerHour - before.resources[res]!.ratePerHour).toBeCloseTo(
       SITE_DEFS[site.kind].fullRatePerHour / 2,
     );
-    expect(after.people.recruitHeadroom).toBe(before.people.recruitHeadroom - half);
+
     expect(after.resourceBreakdown[res]!.some((s) => s.kind === 'sites')).toBe(true);
     const mapped = (await mapOf(B)).find((r) => r.id === region.id)!.sites.find((s) => s.key === site.key)!;
     expect(mapped.workers).toBe(half);
     expect(mapped.ratePerHour).toBeCloseTo(SITE_DEFS[site.kind].fullRatePerHour / 2);
-    // Sending the crew home gives the people back and stops the output.
+    // Sending the crew home stops the output.
     await staff(A, region.id, site.key, 0);
     const home = await get(A);
-    expect(home.people.recruitHeadroom).toBe(before.people.recruitHeadroom);
     expect(home.resources[res]!.ratePerHour).toBeCloseTo(before.resources[res]!.ratePerHour);
   });
 
@@ -159,15 +158,13 @@ describe('world sites', () => {
     expect(cur(later, res)).toBeGreaterThan(cur(start, res, STARTS) + rate * 5);
   });
 
-  it('refuses a stranger, a bad site, a crew that is too big and too few people', async () => {
+  it('refuses a stranger, a bad site and a crew that is too big', async () => {
     const { region, site } = await ownSite(A);
     expect((await staff(B, region.id, site.key, 1)).json().error).toBe('site_not_yours');
     expect((await staff(A, region.id, 'nope-9', 1)).json().error).toBe('site_not_found');
     expect((await staff(A, region.id, site.key, SITE_DEFS[site.kind].maxWorkers + 1)).json().error).toBe(
       'site_crew_too_big',
     );
-    await db.query('update kingdoms set population = 24 where id = $1', [kingdoms[A]]);
-    expect((await staff(A, region.id, site.key, 6)).json().error).toBe('not_enough_population');
   });
 
   it('tools: the first site costs half, a second site full price; they raise output and persist', async () => {

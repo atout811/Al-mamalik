@@ -99,11 +99,7 @@ export function useKingdom(kingdomId: string | null): KingdomState {
   }, [kingdomId, load]);
 
   // When a timer runs out, ask the server what finished (once per entry, after a short grace period).
-  const settlementDue = kingdom?.settlements?.find(
-    (s) => (s.status === 'walking' ? s.arrivesAt : s.doneAt) <= now,
-  );
   const dueId =
-    (settlementDue ? `${settlementDue.id}:${settlementDue.status}` : undefined) ??
     kingdom?.queue.find((q) => q.completesAt !== null && q.completesAt <= now)?.id ??
     kingdom?.training.find((t) => t.completesAt !== null && t.completesAt <= now)?.id ??
     (kingdom?.fort.order && kingdom.fort.order.completesAt <= now ? kingdom.fort.order.id : undefined) ??

@@ -90,8 +90,8 @@ export function SiteSheet({
     return <PanelCanvas mode="sheet" model={{ title, onClose, blocks }} label={title} />;
   }
 
-  const headroom = kingdom?.people.recruitHeadroom ?? 0;
-  const maxCrew = Math.min(def.maxWorkers, site.workers + Math.max(0, headroom));
+  // Population was deleted in v2-cleanup: a crew is limited only by the site.
+  const maxCrew = def.maxWorkers;
   const crew = Math.min(draft ?? site.workers, maxCrew);
   const rate = siteRatePerHour(site.kind, { workers: crew, tools: site.tools, damage: site.damage ?? 0 });
   const hurt = site.damage ?? 0;
@@ -144,19 +144,13 @@ export function SiteSheet({
     });
   blocks.push({
     k: 'stepper',
-    label: `العمّال (أقصى ${def.maxWorkers}، فاضل ${Math.max(0, headroom)} من الناس)`,
+    label: `العمّال (أقصى ${def.maxWorkers})`,
     value: crew,
     min: 0,
     max: maxCrew,
     onChange: setDraft,
   });
-  if (maxCrew < def.maxWorkers && headroom <= 0)
-    blocks.push({
-      k: 'text',
-      size: 13,
-      tone: 'muted',
-      text: 'مفيش ناس فاضية. العمّال بيطلعوا من شعبك زي الجنود، فارفع الرضا أو ابني بيوت.',
-    });
+
   blocks.push({
     k: 'button',
     label: crew === 0 ? 'رجّع العمّال' : changed ? 'شغّل' : 'تمام',

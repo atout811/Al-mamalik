@@ -268,3 +268,12 @@ export function folkSpot(i: number, random: number): Point {
 
 /** Where villagers come from and go to when they arrive or leave the kingdom (south of the walls). */
 export const FOLK_GATE: Point = [10, GRID + 1.4];
+
+/** A building drawn on the battle board (the replay draws the capital town it was fought in). */
+export interface Placed {
+  type: string;
+  level: number;
+  col: number;
+  row: number;
+  size: number;
+}

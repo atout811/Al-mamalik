@@ -3,7 +3,6 @@ import type {
   AttackGoal,
   BattleLog,
   BanditLootEffect,
-  SettlementClaim,
   SiegeLog,
   ApiErrorCode,
   BattleEstimate,
@@ -24,20 +23,12 @@ import type {
   ScoutSnapshot,
   RegionFieldOrders,
   Completion,
-  QuestEvidence,
-  QuestId,
   ResourceBreakdown,
   Cargo,
-  MarketCommand,
   PoliticsView,
   RegionOwner,
   RebellionCommand,
   VisibleDefence,
-  FestivalKind,
-  Mood,
-  PopularityReason,
-  RationLevel,
-  TaxLevel,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
@@ -115,24 +106,6 @@ export interface SeasonSummary {
   joinOpen: boolean;
 }
 
-/** Popularity and the people (M5 step 4). */
-export interface PeopleView {
-  popularity: number;
-  target: number;
-  mood: Mood;
-  populationChangePerHour: number;
-  reasons: readonly PopularityReason[];
-  goldPerHour: number;
-  foodPerHour: number;
-  tax: TaxLevel;
-  ration: RationLevel;
-  effectiveTax: TaxLevel;
-  effectiveRation: RationLevel;
-  graceEndsAt: number | null;
-  festival: { kind: FestivalKind; until: number } | null;
-  recruitHeadroom: number;
-}
-
 /** A battle running now that this kingdom may watch: its own, or a pact partner's (M5 step 7). */
 export interface LiveBattleView {
   id: string;
@@ -163,10 +136,7 @@ export interface KingdomView {
   resources: KingdomResources;
   resourceBreakdown: ResourceBreakdown;
   results: Completion[];
-  quests: QuestEvidence;
-  population: number;
-  populationCap: number;
-  people: PeopleView;
+
   regions: {
     id: string;
     name: string;
@@ -189,7 +159,6 @@ export interface KingdomView {
     repairUntil?: number | null;
   }[];
   militaryPopulation: number;
-  settlements?: SettlementClaim[];
   armies: {
     id: string;
     status: 'stationed' | 'marching';
@@ -232,8 +201,7 @@ export interface KingdomView {
     pieces: { kind: FortKind; col: number; row: number; hp: number; repairUntil?: number | null }[];
     order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
   };
-  /** Road tiles drawn in the capital (M6 batch B). */
-  roads: { col: number; row: number }[];
+
   /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
   garrison: {
     wall: UnitCounts;
@@ -266,17 +234,6 @@ export interface KingdomView {
   protectedUntil: number | null;
   bonuses?: { catchUp: boolean; leader: boolean; buildTimeFactor: number; trainCostFactor: number };
   vassals: { id: string; name: string }[];
-  sieges: {
-    id: string;
-    regionId: string;
-    regionName: string;
-    role: 'besieger' | 'defender';
-    otherName: string;
-    startedAt: number;
-    foodOutAt: number;
-    famineStartedAt: number | null;
-    famineEndsAt: number;
-  }[];
   queue: {
     id: string;
     regionId: string;
@@ -334,7 +291,6 @@ export interface MapView {
   seasonId: string;
   myKingdomId: string;
   regions: MapRegion[];
-  settlements?: SettlementClaim[];
   edges: { a: string; b: string; crossesRiver: boolean }[];
   scores: ScoreRow[];
   lateGame?: LateGameView;
@@ -479,23 +435,8 @@ const realApi = {
     request('POST', `/kingdoms/${id}/politics/trades`, { give, want }),
   tradeAction: (id: string, offerId: string, action: 'accept' | 'cancel') =>
     request('POST', `/kingdoms/${id}/politics/trades/${offerId}`, { action }),
-  market: (id: string, order: MarketCommand) => request('POST', `/kingdoms/${id}/politics/market`, order),
-  claimQuest: (id: string, quest: QuestId) =>
-    request<KingdomReply>('POST', `/kingdoms/${id}/quest-claims`, { quest }),
-  build: (kingdomId: string, regionId: string, type: string, spot?: { col: number; row: number }) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type, ...spot }),
-  moveBuilding: (kingdomId: string, type: string, spot: { col: number; row: number }) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/building-moves`, { type, ...spot }),
-  demolishBuilding: (kingdomId: string, type: string) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/building-demolitions`, { type }),
-  setRoads: (
-    kingdomId: string,
-    edit: { add: { col: number; row: number }[]; remove: { col: number; row: number }[] },
-  ) => request<KingdomReply>('POST', `/kingdoms/${kingdomId}/roads`, edit),
-  setPopularity: (kingdomId: string, settings: { tax?: TaxLevel; ration?: RationLevel }) =>
-    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/popularity`, settings),
-  holdFestival: (kingdomId: string, kind: FestivalKind) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/festivals`, { kind }),
+  build: (kingdomId: string, regionId: string, type: string) =>
+    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
   cancelBuild: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
   fortify: (kingdomId: string, edit: FortEdit) =>
@@ -508,8 +449,7 @@ const realApi = {
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/fortifications/order`),
   train: (kingdomId: string, unit: string, count: number) =>
     request<KingdomReply>('POST', `/kingdoms/${kingdomId}/training`, { unit, count }),
-  settle: (kingdomId: string, targetRegionId: string) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/settlements`, { kingdomId, targetRegionId }),
+
   cancelTraining: (kingdomId: string, queueId: string) =>
     request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
   scout: (kingdomId: string, regionId: string) =>

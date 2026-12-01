@@ -4,7 +4,6 @@ import {
   RESOURCES,
   checkStaffing,
   raidEffect,
-  recruitHeadroom,
   SITE_DEFS,
   SITE_RAID,
   toolsCost,
@@ -18,7 +17,7 @@ import { ApiError, resourceRefusal } from '../errors.ts';
 import { lockKingdom } from './build.ts';
 import { processDueEvents } from './events.ts';
 import { refreshEconomy } from './army.ts';
-import { militaryPopulation, settlePeople } from './popularity.ts';
+
 import { enqueuePush } from './push.ts';
 import { changeStock, settledStock } from './politicsSupport.ts';
 import type { KingdomRow } from './kingdoms.ts';
@@ -101,8 +100,8 @@ export async function staffSite(db: Db, input: StaffInput): Promise<void> {
 
     const all = await loadStaffing(tx, kingdom.id);
     const current = all.find((s) => s.regionId === region.id && s.siteKey === site.key);
-    const { state } = await settlePeople(tx, kingdom, input.now);
-    const headroom = recruitHeadroom(state.population, await militaryPopulation(tx, kingdom.id));
+    // Population was deleted in v2-cleanup; crews are not capped by people any more.
+    const headroom = Number.MAX_SAFE_INTEGER;
     const refusal = checkStaffing(site.kind, current?.workers ?? 0, input.workers, headroom);
     if (refusal === 'too_many_workers') throw new ApiError(409, 'site_crew_too_big');
     if (refusal === 'not_enough_people') throw new ApiError(409, 'not_enough_population');

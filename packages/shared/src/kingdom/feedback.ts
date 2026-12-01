@@ -1,4 +1,3 @@
-import { capitalProductionRates, isPlacedType, type CityInput } from './capitalSite.ts';
 import { productionPerHour } from '../buildings/levels.ts';
 import { isBuildingId, type PlanInput } from '../buildings/plan.ts';
 import { BUILDINGS } from '../config/buildings.ts';
@@ -21,7 +20,6 @@ export type Completion = {
   line: string;
 } & (
   | { kind: 'build'; regionId: string; building: string }
-  | { kind: 'settle'; regionId: string }
   | { kind: 'train' | 'fort' }
   | {
       kind: 'battle';
@@ -114,8 +112,7 @@ export function resourceBreakdown(input: {
   sieged?: readonly string[];
   tributeOut?: Partial<ResourceAmounts>;
   tributeIn?: Partial<ResourceAmounts>;
-  /** Capital deposits: placed production buildings there make rate × placement factor. */
-  site?: { readonly capitalRegionId: string; readonly seed: string; readonly city?: CityInput };
+  site?: { readonly capitalRegionId: string; readonly seed?: string };
   /** Staffed world sites (M5 step 5). */
   worldSites?: { readonly staffing: readonly SiteStaffing[]; readonly at: number };
   /** What the people pay in taxes (gold) and eat (food) per hour; the food is also part of `upkeep`. */
@@ -129,20 +126,7 @@ export function resourceBreakdown(input: {
   }
   for (const b of input.buildings) {
     const region = regionById.get(b.regionId);
-    const placed =
-      input.site && b.regionId === input.site.capitalRegionId && isPlacedType(b.type)
-        ? capitalProductionRates(
-            input.site.seed,
-            input.buildings.filter((x) => x.regionId === b.regionId),
-            input.site.city,
-          ).find((p) => p.type === b.type)
-        : undefined;
-    const made =
-      placed ??
-      (region &&
-        isBuildingId(b.type) &&
-        !(input.site && b.regionId === input.site.capitalRegionId && isPlacedType(b.type)) &&
-        productionPerHour(b.type, b.level, region));
+    const made = region && isBuildingId(b.type) && productionPerHour(b.type, b.level, region);
     if (!made) continue;
     out[made.resource].push({
       kind: 'building',

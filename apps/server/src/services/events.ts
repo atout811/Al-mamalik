@@ -1,6 +1,5 @@
 import { buildResult, type TerrainId, type UtcMillis } from '@mamalik/shared';
-import { recomputeExposure } from './city.ts';
-import { settlePeople } from './popularity.ts';
+
 import type { Db, Queryable } from '../db.ts';
 import { armyArrive, refreshEconomy, trainComplete } from './army.ts';
 import { lockKingdom, promoteQueue } from './build.ts';
@@ -9,16 +8,10 @@ import { repairDone } from './raids.ts';
 import { fortComplete } from './fortify.ts';
 import { dailyJournal } from './journal.ts';
 import { enqueuePush } from './push.ts';
-import { siegeFamine, siegeSurrender } from './siege.ts';
-import { furyEnd, rebellionFight } from './vassal.ts';
 import { economyWatch } from './economyWatch.ts';
-import { popularityWatch } from './popularity.ts';
 import { resourcesFromRow } from './kingdoms.ts';
-import { betrayalEnd, treatyEnd, treatyOfferReminder, treatyWarning } from './treaties.ts';
-import { caravanArrive } from './trade.ts';
-import { citadelTick, seasonPhase } from './lateGame.ts';
+import { seasonPhase } from './lateGame.ts';
 import { seasonStartEvent } from './seasons.ts';
-import { settleArrive, settleDone } from './settlements.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -61,8 +54,6 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   );
   if (!entry) return;
 
-  // The people feel the new layout from now on, not from the last time somebody looked.
-  await settlePeople(tx, kingdom, firesAt);
   await tx.query(
     `insert into buildings (kingdom_id, region_id, type, level, created_at, updated_at, col, row, outside_walls)
      values ($1, $2, $3, $4, $5, $5, $6, $7, $8)
@@ -78,7 +69,7 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
       false,
     ],
   );
-  if (entry.region_id === kingdom.capital_region_id) await recomputeExposure(tx, kingdom);
+
   const after = await refreshEconomy(tx, kingdom, firesAt);
   const [land] = await tx.query<{ id: string; terrain: TerrainId; has_iron: boolean }>(
     'select id, terrain, has_iron from regions where id = $1',
@@ -102,32 +93,41 @@ const buildComplete: Handler = async (tx, payload, firesAt) => {
   });
 };
 
+/**
+ * Events of parked features (treaties, caravans, vassals; see docs/progress.md) and of features deleted in
+ * v2-cleanup (settlements, long siege, popularity, citadel). Old rows are marked done without effect.
+ */
+const ignored: Handler = async () => {};
+const IGNORED_TYPES = [
+  'settle_arrive',
+  'settle_done',
+  'siege_famine',
+  'siege_surrender',
+  'popularity_watch',
+  'citadel_tick',
+  'rebellion_fight',
+  'fury_end',
+  'treaty_end',
+  'treaty_warning',
+  'treaty_offer_reminder',
+  'betrayal_end',
+  'caravan_arrive',
+] as const;
+
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  ...Object.fromEntries(IGNORED_TYPES.map((t) => [t, ignored])),
   build_complete: buildComplete,
   train_complete: trainComplete,
   army_arrive: armyArrive,
-  settle_arrive: settleArrive,
-  settle_done: settleDone,
   battle_end: finishBattle,
   repair_done: repairDone,
   daily_journal: dailyJournal,
   fort_complete: fortComplete,
-  siege_famine: siegeFamine,
-  siege_surrender: siegeSurrender,
-  rebellion_fight: rebellionFight,
-  fury_end: furyEnd,
   economy_watch: economyWatch,
-  popularity_watch: popularityWatch,
   economy_rebalance: async (tx, payload, at) => {
     const kingdom = await lockKingdom(tx, String(payload['kingdomId']));
     if (kingdom && kingdom.season_status !== 'ended') await refreshEconomy(tx, kingdom, at);
   },
-  treaty_end: treatyEnd,
-  treaty_warning: treatyWarning,
-  treaty_offer_reminder: treatyOfferReminder,
-  betrayal_end: betrayalEnd,
-  caravan_arrive: caravanArrive,
-  citadel_tick: citadelTick,
   season_phase: seasonPhase,
   season_start: seasonStartEvent,
 };
@@ -149,13 +149,7 @@ export async function processDueEvents(
     let filter = '';
     if (opts.kingdomId) {
       params.push(opts.kingdomId);
-      // Settlement races must see the same event order from either kingdom's request.
-      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2
-        or (season_id = (select season_id from kingdoms where id = $2::uuid) and (
-          type in ('settle_arrive', 'settle_done') or (type = 'army_arrive' and exists (
-          select 1 from armies a join settlements s on s.region_id = a.target_region_id
-          where a.id::text = payload->>'armyId' and s.status in ('walking', 'building')
-        )))))`;
+      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2)`;
     }
     const [event] = await db.query<EventRow>(
       `select id, type, payload, fires_at from scheduled_events

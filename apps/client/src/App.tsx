@@ -19,7 +19,7 @@ import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from './ui/panel/shared.ts';
 import { play } from './ui/sound.ts';
 import { useKingdom } from './useKingdom.ts';
-import { ResourceDetails } from './screens/Guidance.tsx';
+import { ResourceDetails } from './screens/ResourceDetails.tsx';
 import { MomentNotice } from './ui/MomentNotice.tsx';
 import { useMoments } from './ui/useMoments.ts';
 import { TabBar, type TabId } from './ui/nav/TabBar.tsx';
@@ -30,20 +30,16 @@ import { LiveBattle } from './replay/LiveBattle.tsx';
 import { ReplayPlayer } from './replay/ReplayPlayer.tsx';
 import { isSiegeLog } from './replay/state.ts';
 import type { MapCommand, MapSheet } from './screens/WorldMapScreen.tsx';
-import type { CapitalSheet } from './screens/CapitalScreen.tsx';
-const CapitalScreen = lazy(() =>
-  import('./screens/CapitalScreen.tsx').then((m) => ({ default: m.CapitalScreen })),
-);
+
 const WorldMapScreen = lazy(() =>
   import('./screens/WorldMapScreen.tsx').then((m) => ({ default: m.WorldMapScreen })),
 );
-const Politics = lazy(() => import('./screens/Politics.tsx').then((m) => ({ default: m.Politics })));
+// Politics (treaties, trade) is parked for v2: its screen is kept but not reachable.
 
 type Overlay =
   | { kind: 'menu' | 'pull' }
   | { kind: 'resource'; id: ResourceId }
   | { kind: 'map'; sheet: MapSheet }
-  | { kind: 'capital'; sheet: CapitalSheet }
   | { kind: 'command'; sheet: ArmySheet }
   | { kind: 'replay' | 'live'; battleId: string };
 
@@ -83,19 +79,12 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kingdomId, setKingdomId] = useState<string | null>(null);
-  const [view, setView] = useState<HudView>(() => {
-    // Playtest media capture and the demo open a screen directly: ?playtest=bot1&view=capital, ?demo&view=capital
-    const wanted = PLAYTEST_CLIENT || DEMO ? new URLSearchParams(location.search).get('view') : null;
-    return wanted === 'capital' ? 'capital' : 'map';
-  });
+  const [view, setView] = useState<HudView>('map');
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [mapCommand, setMapCommand] = useState<MapCommand | null>(null);
-  const [politicalRival, setPoliticalRival] = useState<string | null>(null);
+
   const [mapData, setMapData] = useState<MapView | null>(null);
   const [mapDrawn, setMapDrawn] = useState(false);
-  const [townDrawn, setTownDrawn] = useState(false);
-  /** The capital scene is built on the first visit and then kept in memory (hidden), like the map. */
-  const [townKept, setTownKept] = useState(false);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -137,13 +126,11 @@ export function App() {
   }, []);
   const closeOverlay = () => setOverlay((current) => (current === overlay ? null : current));
   const goAway = (target: AwayTarget) => {
-    if (target.kind === 'capital') go('capital');
-    else if (target.kind === 'command') go('command');
+    if (target.kind === 'command') go('command');
     else if (target.kind === 'replay' || target.kind === 'live') setOverlay(target);
     else {
       go('map');
       if (target.kind === 'region') setMapCommand((c) => ({ regionId: target.regionId, n: (c?.n ?? 0) + 1 }));
-      else setMapSheet({ kind: 'moves' });
     }
   };
 
@@ -160,15 +147,6 @@ export function App() {
     setOverlay(null);
   };
   const onDrawn = useCallback(() => setMapDrawn(true), []);
-  const onTownDrawn = useCallback(() => setTownDrawn(true), []);
-  // The capital is built on the first visit (loading screen until its first frame, never longer than 12 s)
-  // and stays in memory afterwards, so coming back is instant.
-  useEffect(() => {
-    if (view !== 'capital') return;
-    setTownKept(true);
-    const t = window.setTimeout(() => setTownDrawn(true), 12_000);
-    return () => window.clearTimeout(t);
-  }, [view]);
 
   // Never leave the player on the loading screen if the map is slow or fails.
   useEffect(() => {
@@ -194,7 +172,7 @@ export function App() {
               mine.catchUp ? ' · مساعدة آخر الترتيب شغالة' : mine.leader ? ' · انت المتصدر' : ''
             }`
           : '',
-      population: `السكان ${kingdom.population}/${kingdom.populationCap}`,
+
       scoreHelp: [
         'إزاي بتتكسب النقط',
         `عاصمتك مستقلة آخر الموسم: ${POINTS.independentCapital}`,
@@ -263,13 +241,7 @@ export function App() {
     );
   }
 
-  const loadingText = !kingdom
-    ? 'بنحمّل'
-    : view === 'map' && !mapDrawn
-      ? 'بنفرد الخريطة'
-      : view === 'capital' && !townDrawn
-        ? 'بنبني العاصمة'
-        : null;
+  const loadingText = !kingdom ? 'بنحمّل' : view === 'map' && !mapDrawn ? 'بنفرد الخريطة' : null;
   const dismissVisibleReturn = () => {
     if (away.card && !loadingText && !overlay) away.dismiss();
   };
@@ -279,10 +251,7 @@ export function App() {
   };
   const actions = {
     onBack: () => go('map'),
-    onOpen: (next: HudView) => {
-      if (next === 'politics') setPoliticalRival(null);
-      go(next);
-    },
+    onOpen: (next: HudView) => go(next),
     onMenu: (open: boolean) => openHud('menu', open),
     onPull: (open: boolean) => openHud('pull', open),
     onResource: (id: ResourceId) => {
@@ -302,9 +271,7 @@ export function App() {
   const liveId = overlay?.kind === 'live' ? overlay.battleId : null;
   const replaying = replayId ? kingdom?.battles.find((b) => b.id === replayId) : null;
   const mapMoment = moment && 'regionId' in moment ? moment : null;
-  const capitalMoment =
-    mapMoment?.kind === 'build' && mapMoment.regionId === kingdom?.capitalRegionId ? mapMoment : null;
-  const sourceHidden = mapMoment && view !== 'map' && !(view === 'capital' && capitalMoment);
+  const sourceHidden = mapMoment && view !== 'map';
 
   return (
     <main className="game">
@@ -320,15 +287,7 @@ export function App() {
               <WorldMapScreen
                 seasonId={kingdom.season.id}
                 state={k}
-                onOpenCapital={(type) => {
-                  go('capital');
-                  if (type) setOverlay({ kind: 'capital', sheet: { kind: 'build', type } });
-                }}
                 onOpenCommand={() => go('command')}
-                onOpenPolitics={(rivalId) => {
-                  setPoliticalRival(rivalId);
-                  go('politics');
-                }}
                 onMapData={setMapData}
                 onDrawn={onDrawn}
                 moment={view === 'map' ? mapMoment : null}
@@ -340,22 +299,7 @@ export function App() {
             </Suspense>
           </div>
         )}
-        {kingdom && townKept && (
-          <div className={`screen screen-capital page${view === 'capital' ? '' : ' is-hidden'}`}>
-            <Suspense fallback={null}>
-              <CapitalScreen
-                state={k}
-                onDrawn={onTownDrawn}
-                moment={capitalMoment}
-                sheet={overlay?.kind === 'capital' ? overlay.sheet : null}
-                setSheet={(sheet) => setOverlay({ kind: 'capital', sheet })}
-                closeSheet={closeOverlay}
-                active={view === 'capital'}
-              />
-            </Suspense>
-          </div>
-        )}
-        {view !== 'map' && view !== 'capital' && (
+        {view !== 'map' && (
           <div key={view} className={`screen screen-${view} page`}>
             <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
               {view === 'command' && kingdom && (
@@ -368,14 +312,7 @@ export function App() {
                 />
               )}
               {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
-              {view === 'politics' && kingdom && (
-                <Politics
-                  key={kingdom.id}
-                  kingdomId={kingdom.id}
-                  initialRival={politicalRival}
-                  refresh={k.refresh}
-                />
-              )}
+
               {view === 'alerts' && <Notifications />}
               {view === 'profile' && (
                 <Account me={me} onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />
@@ -391,7 +328,7 @@ export function App() {
             kingdom={kingdom}
             moment={moment}
             onClose={dismissMoment}
-            {...(sourceHidden ? { onShowSource: () => go(capitalMoment ? 'capital' : 'map') } : {})}
+            {...(sourceHidden ? { onShowSource: () => go('map') } : {})}
           />
         )}
         {kingdom && away.card && !loadingText && !overlay && (

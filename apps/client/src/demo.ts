@@ -11,29 +11,14 @@ import {
   SITE_RAID,
   toolsCost,
   type SiteStaffing,
-  recruitHeadroom,
-  advancePeople,
-  effectiveSettings,
-  graceEndsAt,
-  popularityView,
-  type FestivalKind,
-  type PeopleState,
-  type PopularityInputs,
-  type RationLevel,
-  type TaxLevel,
-  FESTIVALS,
-  MS_PER_HOUR,
   abroadSurcharge,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   armyUpkeep,
   describeOwner,
   BUILD_SLOTS,
-  applyReward,
-  planDemolish,
   buildResult,
   battleResult,
   currentAmount,
-  dayOneQuests,
   deriveEconomy,
   defenceEstimate,
   FORTS,
@@ -56,12 +41,6 @@ import {
   routeToFirstFight,
   simulateBattleV2,
   planBuild,
-  checkPlacement,
-  defaultSpot,
-  isPlacedType,
-  outsideWallsFlag,
-  resolveSpots,
-  generateDeposits,
   planFortEdit,
   planTraining,
   populationUsed,
@@ -80,7 +59,6 @@ import {
   type ResourceAmounts,
   type ResourceId,
   type ResourceCost,
-  type QuestId,
   type UnitCounts,
   resolveGarrison,
   shortfall,
@@ -113,64 +91,6 @@ export const DEMO: boolean =
 
 const HOUR = 3_600_000;
 
-// ---- the people: popularity, taxes, rations and festivals, with the same shared rules as the server ----
-const moodParam = () =>
-  typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('mood');
-let peopleState: PeopleState | null = null;
-let peopleInputs: PopularityInputs | null = null;
-function ensurePeople(population: number, cap: number, military: number, now: number) {
-  if (!peopleState || !peopleInputs) {
-    const mood = moodParam();
-    const happy = mood === 'happy';
-    const sad = mood === 'unhappy';
-    peopleState = {
-      popularity: happy ? 86 : sad ? 16 : 50,
-      population: happy ? 74 : sad ? 52 : population,
-      updatedAt: now,
-    };
-    peopleInputs = {
-      tax: happy ? 'gifts' : sad ? 'harsh' : 'normal',
-      ration: happy ? 'double' : sad ? 'none' : 'normal',
-      settingsAt: sad ? now - 2 * HOUR : null,
-      festival: happy ? { kind: 'feast', until: now + 6 * HOUR } : null,
-      lastDefeatAt: null,
-      foodEmptyAt: null,
-      populationCap: cap,
-      military,
-    };
-  }
-  peopleInputs = { ...peopleInputs, populationCap: cap, military };
-  peopleState = advancePeople(peopleState, peopleInputs, now);
-  return { state: peopleState, inputs: peopleInputs };
-}
-function peopleOf(population: number, cap: number, military: number, now: number): KingdomView['people'] {
-  const { state, inputs } = ensurePeople(population, cap, military, now);
-  const eff = effectiveSettings(inputs, now);
-  return {
-    ...popularityView(state, inputs, now),
-    tax: inputs.tax,
-    ration: inputs.ration,
-    effectiveTax: eff.tax,
-    effectiveRation: eff.ration,
-    graceEndsAt: graceEndsAt(inputs),
-    festival: inputs.festival && inputs.festival.until > now ? inputs.festival : null,
-    recruitHeadroom: recruitHeadroom(state.population, military),
-  };
-}
-const setDemoSettings = (patch: {
-  tax?: TaxLevel;
-  ration?: RationLevel;
-  festival?: { kind: FestivalKind; until: number };
-}) => {
-  const now = Date.now();
-  const k = w().kingdom;
-  ensurePeople(k.population, k.populationCap, k.militaryPopulation, now);
-  peopleInputs = {
-    ...(peopleInputs as PopularityInputs),
-    ...patch,
-    ...(patch.tax || patch.ration ? { settingsAt: now } : {}),
-  };
-};
 const SEASON_ID = 'demo-season';
 const NAMES = ['مملكة النيل', 'سلطنة الصعيد', 'إمارة الدلتا', 'بلاد الواحات', 'ثغر الإسكندرية'];
 /** `?hurt` shows raid damage: a burned farm, a scorched quarry, damaged walls, a burned site, and two reports. */
@@ -289,7 +209,7 @@ function demoWorld() {
       buildings: [],
       upkeep: kingdomUpkeep([], []),
     }),
-    quests: { builtFarm: false, builtBarracks: false, capturedLand: false, settledLand: false, claimed: [] },
+
     results: [],
     militaryPopulation: 0,
     armies: [
@@ -326,7 +246,7 @@ function demoWorld() {
     standingDefence: true,
     protectedUntil: null,
     vassals: [],
-    sieges: [],
+
     training: [],
     incoming: [],
     liveBattles: [],
@@ -394,9 +314,7 @@ function demoWorld() {
         log: siegeReplay,
       },
     ],
-    population: 46,
-    populationCap: 80,
-    people: peopleOf(46, 80, 0, Date.now()),
+
     regions: mine.map((i) => {
       const r = gen.regions[i];
       return {
@@ -415,7 +333,7 @@ function demoWorld() {
       { regionId: regionId(mine[1] ?? 0), type: 'woodcutter', level: 1 },
       ...(outpost ? [{ regionId: outpost.id, type: 'fort', level: 1 }] : []),
     ],
-    roads: [],
+
     fort: {
       pieces: defaultDefence().pieces.map((p, i) => ({
         kind: p.kind,
@@ -465,30 +383,15 @@ function demoWorld() {
       path: roadTo.path,
     });
   }
-  const besiegedCapital = gen.startSlots[2] ? regionId(gen.startSlots[2].capital) : null;
-  if (besiegedCapital) {
-    kingdom.sieges.push({
-      id: 's1',
-      regionId: besiegedCapital,
-      regionName: gen.regions[gen.startSlots[2]?.capital ?? 0]?.name ?? '',
-      role: 'besieger',
-      otherName: NAMES[2] ?? '',
-      startedAt: now - 5 * HOUR,
-      foodOutAt: now + 20 * HOUR,
-      famineStartedAt: null,
-      famineEndsAt: now + 68 * HOUR,
-    });
-  }
   if (!showSample()) {
     const starting = startingKingdom(now, kingdom.season.startsAt);
     kingdom.resources = starting.resources;
-    kingdom.population = starting.population;
-    kingdom.populationCap = starting.populationCap;
+
     kingdom.buildings = starting.capitalBuildings.map((b) => ({ ...b, regionId: capital }));
     kingdom.queue = [];
     kingdom.armies = [];
     kingdom.battles = [];
-    kingdom.sieges = [];
+
     kingdom.fort = { pieces: [], order: null };
     kingdom.garrison = { wall: {}, gate: {}, reserve: {}, rule: 'reserve_to_breach' };
   }
@@ -636,9 +539,7 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
         level: targetLevel,
         col,
         row,
-        outsideWalls:
-          regionId === kingdom.capitalRegionId &&
-          outsideWallsFlag(type, col != null && row != null ? { col, row } : null),
+        outsideWalls: false,
       },
     ];
     refreshDemoEconomy(kingdom, at);
@@ -658,8 +559,7 @@ function finishDemoBuilds(kingdom: KingdomView, now: number) {
         ...(region ? { region } : {}),
       }),
     });
-    if (type === 'farm') kingdom.quests = { ...kingdom.quests, builtFarm: true };
-    if (type === 'barracks') kingdom.quests = { ...kingdom.quests, builtBarracks: true };
+
     if (type === 'fort') {
       const entry = w().map.regions.find((r) => r.id === regionId);
       if (entry) entry.fortLevel = targetLevel;
@@ -701,7 +601,6 @@ function refreshDemoEconomy(k: KingdomView, at: number) {
       },
     ]),
   ) as KingdomView['resources'];
-  k.populationCap = economy.populationCap;
 }
 
 function station(kingdom: KingdomView, regionId: string, units: UnitCounts) {
@@ -810,7 +709,6 @@ function finishDemoMarches(kingdom: KingdomView, map: MapView, now: number) {
           fieldOrders: null,
         },
       ];
-      kingdom.quests = { ...kingdom.quests, capturedLand: true };
     }
     addResult(kingdom, {
       id: `battle:${a.id}`,
@@ -858,9 +756,7 @@ const reply = () => {
       ...(reserveAt ? { reserveAt } : {}),
     };
   }
-  const now2 = serverNow;
-  kingdom.people = peopleOf(kingdom.population, kingdom.populationCap, kingdom.militaryPopulation, now2);
-  kingdom.population = Math.floor(peopleState?.population ?? kingdom.population);
+
   kingdom.resourceBreakdown = resourceBreakdown({
     ...kingdom,
     upkeep: kingdomUpkeep(kingdom.regions, kingdom.armies),
@@ -1027,18 +923,7 @@ export const demoApi = {
     });
   },
   kingdom: reply,
-  claimQuest: (_id: string, quest: QuestId) => {
-    const { kingdom } = w();
-    const step = dayOneQuests(kingdom.quests).find((s) => s.id === quest);
-    if (!step?.complete || !step.unlocked)
-      return Promise.reject(new ApiRequestError(409, 'quest_incomplete'));
-    if (!step.claimed) {
-      if (step.reward) kingdom.resources = applyReward(kingdom.resources, step.reward, Date.now());
-      kingdom.quests = { ...kingdom.quests, claimed: [...kingdom.quests.claimed, quest] };
-    }
-    return reply();
-  },
-  build: (_id: string, regionId: string, type: string, spotIn?: { col: number; row: number }) => {
+  build: (_id: string, regionId: string, type: string) => {
     const kingdom = w().kingdom;
     const now = Date.now();
     finishDemoBuilds(kingdom, now);
@@ -1054,25 +939,6 @@ export const demoApi = {
     const resources = Object.fromEntries(
       RESOURCE_IDS.map((id) => [id, currentAmount(kingdom.resources[id], now)]),
     ) as ResourceAmounts;
-    let spot: { col: number; row: number } | null = null;
-    if (regionId === kingdom.capitalRegionId && isPlacedType(type)) {
-      const here = kingdom.buildings.filter((b) => b.regionId === regionId);
-      const spots = resolveSpots(kingdom.id, here, kingdom.queue);
-      const ctx = {
-        deposits: generateDeposits(kingdom.id),
-        others: [...spots].filter(([t]) => t !== type).map(([t, s]) => ({ type: t, ...s })),
-        builtTypes: new Set(here.map((b) => b.type)),
-      };
-      if (here.some((b) => b.type === type)) spot = spots.get(type) ?? null;
-      else {
-        spot = spotIn ?? defaultSpot(type, ctx);
-        const check = spot ? checkPlacement(type, spot, ctx) : null;
-        if (!spot || !check?.ok)
-          return Promise.reject(
-            new ApiRequestError(409, check && !check.ok ? check.error : 'no_deposit_near'),
-          );
-      }
-    }
     if (shortfall(resources, plan.cost).length)
       return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
     setStock(kingdom, plan.cost, now, -1);
@@ -1088,46 +954,9 @@ export const demoApi = {
         position: index,
         startedAt: plan.startsNow ? now : null,
         completesAt: plan.startsNow ? now + DEMO_BUILD_MS : null,
-        col: spot?.col ?? null,
-        row: spot?.row ?? null,
+        col: null,
+        row: null,
       },
-    ];
-    return reply();
-  },
-  moveBuilding: (_id: string, type: string, spot: { col: number; row: number }) => {
-    const k = w().kingdom;
-    const b = k.buildings.find((x) => x.type === type && x.regionId === k.capitalRegionId);
-    if (!b) return Promise.reject(new ApiRequestError(409, 'not_built'));
-    b.col = spot.col;
-    b.row = spot.row;
-    return reply();
-  },
-  demolishBuilding: (_id: string, type: string) => {
-    const k = w().kingdom;
-    const buildings = k.buildings.filter((b) => b.regionId === k.capitalRegionId);
-    const busyTypes = new Set([
-      ...k.queue.map((q) => q.type),
-      ...k.training.map((t) => t.buildingType),
-      ...buildings.filter((b) => b.repairUntil).map((b) => b.type),
-    ]);
-    const plan = planDemolish({ type, buildings, busyTypes });
-    if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
-    const now = Date.now();
-    k.buildings = k.buildings.filter((b) => b.regionId !== k.capitalRegionId || b.type !== type);
-    refreshDemoEconomy(k, now);
-    k.resources = applyReward(k.resources, plan.refund, now);
-    return reply();
-  },
-  setRoads: (
-    _id: string,
-    edit: { add: { col: number; row: number }[]; remove: { col: number; row: number }[] },
-  ) => {
-    const k = w().kingdom;
-    const gone = new Set(edit.remove.map((c) => `${c.col},${c.row}`));
-    const have = new Set(k.roads.map((c) => `${c.col},${c.row}`));
-    k.roads = [
-      ...k.roads.filter((c) => !gone.has(`${c.col},${c.row}`)),
-      ...edit.add.filter((c) => !have.has(`${c.col},${c.row}`)),
     ];
     return reply();
   },
@@ -1172,24 +1001,6 @@ export const demoApi = {
     return reply();
   },
   cancelFort: reply,
-  setPopularity: (_id: string, patch: { tax?: TaxLevel; ration?: RationLevel }) => {
-    setDemoSettings(patch);
-    return reply();
-  },
-  holdFestival: (_id: string, kind: FestivalKind) => {
-    const k = w().kingdom;
-    const def = FESTIVALS[kind];
-    const now = Date.now();
-    if (k.people.festival) return Promise.reject(new ApiRequestError(409, 'festival_active'));
-    const have = Object.fromEntries(
-      RESOURCE_IDS.map((id) => [id, currentAmount(k.resources[id], now)]),
-    ) as ResourceAmounts;
-    if (shortfall(have, def.cost).length)
-      return Promise.reject(new ApiRequestError(409, 'not_enough_resources'));
-    setStock(k, def.cost, now, -1);
-    setDemoSettings({ festival: { kind, until: now + def.hours * MS_PER_HOUR } });
-    return reply();
-  },
   cancelBuild: (_id: string, queueId: string) => {
     const kingdom = w().kingdom;
     const now = Date.now();
@@ -1213,7 +1024,7 @@ export const demoApi = {
       unit,
       count,
       buildingLevel: level,
-      populationHeadroom: recruitHeadroom(kingdom.population, kingdom.militaryPopulation),
+      populationHeadroom: Number.MAX_SAFE_INTEGER,
     });
     if (!plan.ok) return Promise.reject(new ApiRequestError(409, plan.error));
     if (
@@ -1508,7 +1319,7 @@ export const demoApi = {
       (x) => x.key === siteKey,
     );
     const current = demoCrews.get(crewKey(regionId, siteKey));
-    const refusal = checkStaffing(site?.kind, current?.workers ?? 0, workers, kingdom.people.recruitHeadroom);
+    const refusal = checkStaffing(site?.kind, current?.workers ?? 0, workers, Number.MAX_SAFE_INTEGER);
     if (!site) return Promise.reject(new ApiRequestError(404, 'site_not_found'));
     if (refusal === 'too_many_workers') return Promise.reject(new ApiRequestError(409, 'site_crew_too_big'));
     if (refusal) return Promise.reject(new ApiRequestError(409, 'not_enough_population'));

@@ -2,9 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   CATCH_UP,
-  citadelGarrison,
-  CITADEL,
-  unitTotal,
   MS_PER_HOUR,
   buildSeconds,
   nextJournalAt,
@@ -33,13 +30,6 @@ const headers = (n: number) => ({ authorization: `Bearer ${users[n]}` });
 async function map(n = 0): Promise<MapView> {
   return (await app.inject({ url: `/seasons/${seasonId}/map`, headers: headers(n) })).json().map;
 }
-const citadelId = async () =>
-  (
-    await db.query<{ id: string }>(
-      "select id from regions where season_id = $1 and terrain = 'great_citadel'",
-      [seasonId],
-    )
-  )[0]?.id ?? '';
 const regionsOf = (n: number) =>
   db.query<{ id: string }>(
     `select id from regions where owner_kingdom_id = $1 and id <> (select capital_region_id from kingdoms where id = $1)`,
@@ -92,45 +82,6 @@ describe('season phases', () => {
     await processDueEvents(db, clock);
     const again = await db.query('select 1 from politics_journal_lines where season_id = $1', [seasonId]);
     expect(again).toHaveLength(lines.length);
-  });
-});
-
-describe('Great Citadel', () => {
-  it('pays 1 point an hour to its holder from day 5 and 2 in the last 3 days, once per hour', async () => {
-    await db.query('update regions set owner_kingdom_id = $1, neutral_garrison = $2::jsonb where id = $3', [
-      kingdoms[1],
-      '{}',
-      await citadelId(),
-    ]);
-    clock = start + 4 * DAY + 10 * MS_PER_HOUR;
-    await processDueEvents(db, clock);
-    await processDueEvents(db, clock);
-    const rows = await db.query<{ points: number }>('select points from citadel_hours where season_id = $1', [
-      seasonId,
-    ]);
-    expect(rows.length).toBeGreaterThanOrEqual(9);
-    expect(rows.every((r) => r.points === 1)).toBe(true);
-    const row = (await map()).scores.find((s) => s.kingdomId === kingdoms[1]);
-    expect(row?.breakdown.citadel).toBe(rows.length);
-    expect((await map()).lateGame.citadel).toMatchObject({ ownerKingdomId: kingdoms[1], open: true });
-
-    clock = start + 12 * DAY;
-    await processDueEvents(db, clock);
-    const late = await db.query<{ points: number }>(
-      'select points from citadel_hours where season_id = $1 order by hour_at desc limit 1',
-      [seasonId],
-    );
-    expect(late[0]?.points).toBe(2);
-  });
-
-  it('pays nobody while it has no owner, and does not score as ordinary land', async () => {
-    clock = start + 9 * DAY;
-    await processDueEvents(db, clock);
-    expect(await db.query('select 1 from citadel_hours where season_id = $1', [seasonId])).toHaveLength(0);
-    const garrison = (await map()).lateGame.citadel?.troops ?? 0;
-    const opening = unitTotal(citadelGarrison(3));
-    expect(garrison).toBeLessThan(opening);
-    expect(garrison).toBeGreaterThan(opening * CITADEL.garrisonFloorShare);
   });
 });
 

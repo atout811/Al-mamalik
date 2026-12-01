@@ -18,7 +18,6 @@ import { refreshEconomy } from './army.ts';
 import { cleanUnits, resourcesFromRow, type KingdomRow } from './kingdoms.ts';
 import { enqueuePush } from './push.ts';
 import { warnExposure } from './exposure.ts';
-import { endSiege } from './siege.ts';
 
 type Stocks = Readonly<Record<ResourceId, ResourceState>>;
 type Stage = 'forecast' | 'empty' | 'starve';
@@ -158,11 +157,7 @@ export async function economyWatch(
       await tx.query('update armies set units = $2::jsonb where id = $1', [army.id, JSON.stringify(after)]);
     else {
       await tx.query('delete from armies where id = $1', [army.id]);
-      const [siege] = await tx.query<{ id: string }>(
-        "select id from sieges where region_id = $1 and besieger_kingdom_id = $2 and status = 'active'",
-        [army.region_id, k.id],
-      );
-      if (siege) await endSiege(tx, siege.id, 'lifted', at);
+
       if (army.region_id) await warnExposure(tx, k, army.region_id);
     }
   }

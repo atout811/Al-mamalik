@@ -15,10 +15,7 @@ type ArrivalMoment = { kind: 'arrival'; id: string; at: number; line: string };
 type BattleMoment = Extract<Completion, { kind: 'battle' }> & { arrival?: boolean };
 export type Moment = Exclude<Completion, { kind: 'battle' }> | BattleMoment | MarchMoment | ArrivalMoment;
 export type MapMoment = Extract<Moment, { regionId: string }>;
-type Snapshot = Pick<
-  KingdomView,
-  'results' | 'queue' | 'fort' | 'training' | 'armies' | 'incoming' | 'sieges'
->;
+type Snapshot = Pick<KingdomView, 'results' | 'queue' | 'fort' | 'training' | 'armies' | 'incoming'>;
 
 export function momentCue(moment: Moment): SfxName {
   switch (moment.kind) {
@@ -27,8 +24,7 @@ export function momentCue(moment: Moment): SfxName {
       return 'buildDone';
     case 'battle':
       return moment.won ? 'win' : 'lose';
-    case 'settle':
-      return 'win';
+
     case 'train':
       return 'draw';
     default:
@@ -112,10 +108,7 @@ export function newFeedback(
     if (battle?.kind === 'battle') {
       // Replace the result object rather than mutating a server snapshot.
       moments[moments.indexOf(battle)] = { ...battle, arrival: true };
-    } else if (
-      (ours && after.armies.some((a) => a.status === 'stationed' && a.regionId === regionId)) ||
-      after.sieges.some((s) => s.regionId === regionId && s.startedAt === at)
-    ) {
+    } else if (ours && after.armies.some((a) => a.status === 'stationed' && a.regionId === regionId)) {
       moments.push({
         kind: 'arrival',
         id: `arrival:${id}:${at}`,
