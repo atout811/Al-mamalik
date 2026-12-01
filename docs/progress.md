@@ -12,17 +12,41 @@
 - The code still implements v1: capital builder, old battle sim and old schema. Nothing from v2 is built yet.
 - Old step lists (M6 C, G6–G8, J1, review batches) are cancelled.
 
-## Next
+## Next: v2 build plan (agreed 2026-12-01)
 
-1. **v2 build plan (with the user):**
-   - Decide which v1 code we keep, which we rewrite and which we delete. Candidates: the capital builder and roads
-     (delete), the battle sim (rewrite for the 3×5 boards), map and regions (adapt to sites and stars), auth,
-     worker, journal and push (keep).
-   - Already decided for deletion: all long-siege code, and all population / satisfaction (popularity) / tax code.
-   - Pick the smallest playable v2 loop: room, map with sites, build on sites, formations, one battle with an
-     arena replay.
-   - Write the plan as short steps in this file.
-2. Settle the balance open questions in `docs/GDD.md` §15 on the simulator, not on paper.
+Goal: the smallest loop 4–5 friends can play. One branch per step; each ends with passing checks and something
+visible. Approach: delete dead v1 code, wipe v1 game tables, and rewrite the game services on a v2 schema.
+Keep auth, worker + scheduled events, lazy resources, truce/time, push, share links, the playtest harness, the
+UI kit, Tiny Swords asset loading and RTL helpers.
+
+0. **v2-cleanup.** Delete: capital builder + roads (incl. the unapplied `capital_builder` migration), TownScene,
+   CapitalScreen, peoplePanel; long siege (`siege/starvation`, `services/siege`, `sieges`); population,
+   popularity, taxes, festivals; guidance/quests, settlements, citadel, market. Park treaties, caravans, scouting
+   and vassal code (keep files, unwire routes). Keep the old sim until step 5. Build and tests green.
+1. **schema-v2.** One migration: `rooms`, `room_members` (invite code), seasons under rooms, `region_sites`
+   (kind, stars, level), `region_slots`, `formations`, `formation_templates`. Drop v1 game data tables.
+2. **rooms.** Create a room, invite by code/link, lobby, start a season. Phaser scenes.
+3. **mapgen-v2.** Richness tiers, 1–3★ sites, slots, terrain, balanced starts, bandits on neutral land.
+   Sites and stars visible on the map.
+4. **build.** Site buildings and slot buildings (barracks, fort, storehouse); 2 active builds + queue of 3,
+   capital's second queue; one stockpile, 12h cap. Region card sheet.
+5. **battle-sim-v2** (`shared` only). 3×5 boards, 5 units, ×1.5 counters, §8 luck, fence/wall lvl 1–2,
+   terrain, reserves, 30 rounds. Golden-file tests and a seed sweep for the 90% rule.
+6. **arena.** Replay reads the v2 log; public share link (`/s/:token`, no login); training arena vs a dummy army.
+7. **train.** Barracks batches, garrison per region, food and gold upkeep.
+8. **formations.** Defence formation per region, up to 5 templates (ratios + positions), player sets squad sizes,
+   drag squads onto the board; attack formation for marches.
+9. **march-battle.** ≥3h marches, 3h warning + push, truce shift; arrival fires the battle; occupy or raid
+   (loot ≤20% / burn); bandits; map recolours. Capitals can only be raided in this loop.
+10. **journal-v2.** 9:00 journal: battles with replay links, region changes, simple score, copy for WhatsApp.
+11. **playtest.** Update bots to play the loop, then a real run with friends.
+
+**Out of this loop:** treaties, betrayal, joint attack, caravans/trade, scouting (except the warning),
+capital capture with vassal/free choice, supply lines, absence shield, catch-up bonuses, expansion gold cost,
+titles, the great citadel, squad orders (auto only), fort lvl 3 and traps, watchtower, live watching,
+private messages.
+
+Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (from step 5).
 
 ## Environment
 
