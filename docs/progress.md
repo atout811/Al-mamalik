@@ -82,4 +82,19 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
   - Format, lint, typecheck and tests all pass.
   - `docs/decisions.md` is updated if a rule was decided.
   - The demo note is in the PR or commit, not a new file in `docs/`.
-  - The work is committed on the step branch and merged to `main`.
+  - The work is committed on the step branch. The main session reviews it and merges it to `main`; step
+    sessions don't merge.
+- **Mobile gate for any step that touches a screen. The user's top priority.**
+  - Check the screen in the playtest client at **360, 390 and 430 px** wide (portrait), and also at 812 px tall
+    and 640 px tall.
+  - Nothing overflows, gets clipped, or scrolls sideways. Nothing hides behind the HUD or the bottom nav.
+  - Every touch target is at least **44×44 px**, with at least 8 px between neighbours.
+  - Text follows the minimum sizes in `docs/visual-language.md`: 12 px, or 14 px for anything you decide from.
+    Text over the map sits on a chip or ribbon.
+  - The layout is RTL: the start side is on the right, and numbers and arrows read correctly.
+  - The screen is built only from the components in `docs/visual-language.md`. It doesn't introduce new styles,
+    colours or fonts.
+  - Every action gives instant feedback (pressed state, motion or toast). Every list and screen has an
+    empty state. Errors show as in-game messages, never raw text.
+  - Attach screenshots at 360 and 430 to the commit message or the report. If any screen has Arabic text drawn
+    by Phaser, list it as "check on a real phone".
