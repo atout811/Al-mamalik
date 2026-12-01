@@ -43,6 +43,10 @@
   rate, near-cap gold, "مليان"). Own-region card: site rows with build/upgrade, cost and time, slot picker,
   kingdom queue with live timers and cancel (confirm before a 50% refund), cut-from-capital chip; short
   resources are named in a toast. A pawn hammers on the map where an order runs; a gold ring when it ends.
+- 2026-12-01: step 5 (`v2-battle-sim`) is done on its branch. `simulateBattle(attacker, defender, arena, seed)`
+  in `packages/shared/src/battle/`: 3×5 halves with a 2-column gap, 5 units, ×1.5 counters, §8 luck, reserves,
+  fence/wall/tower, forest/mountain/river, 30 rounds, joint attack; log `sim_version` 2. Golden files and a
+  500-seed sweep pass (see `docs/decisions.md`). The v1 `simulateBattle` is gone; its log types stay for the client.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 
