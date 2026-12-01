@@ -8,6 +8,7 @@ coverage/
 .DS_Store
 .vite/
 .playtest/
+.playtest-*/
 supabase/.temp/
 
 # Third-party art packs that may not be redistributed (see docs/decisions.md)

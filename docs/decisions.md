@@ -78,3 +78,26 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   display font is Lalezar. Invite codes and player names keep their own characters.
 - **Back gesture stays in the game:** home is the base history entry; any other room screen is one step above it,
   so back returns home, and back at home stays.
+
+## 2026-12-01: mapgen-v2 (step 3)
+
+- **The map is rotationally symmetric.** One wedge of 6 regions is laid out (seeded, relaxed) and copied once per
+  player around **one shared middle region** (so a map has 6·players + 1 regions). Every kingdom has the same
+  roads, hop distances, site kinds, stars and slots around it; only terrain, names and site order differ. A random
+  fill could not keep 3–20 players evenly spaced and balanced. Rooms of 13+ pin the capital and three neighbours
+  so capitals stay apart. Numbers in `packages/shared/src/config/mapgen.ts`.
+- **Day one:** each player owns the capital plus two neighbouring regions (GDD §4), from two different wedge
+  regions, never next to another capital. Neighbouring capitals are at least 2 roads apart (3–4 on small maps).
+- **Start area sites are fixed** (capital: farmland 2★, forest 2★, quarry 1★, gold vein 1★; extras: three 1★
+  sites each), 12★ for everyone. Every player gets one small gold vein at home; elsewhere gold veins appear only
+  as the rare 3★ site of a rich region.
+- **Rich regions have 4–5 sites including the rare 3★** (the schema allows 5). Per wedge: 1 rich (the region
+  most evenly between two neighbouring capitals), 1 poor (furthest out), the rest normal; the middle is rich.
+- **Bandits** hold every neutral region: a base force per tier plus extra levy/archers per star above the
+  tier's floor.
+- **Roads** are the Delaunay graph of the region centres (zero-length Voronoi borders dropped, overlong roads
+  dropped a whole symmetric set at a time), so the client's Voronoi borders always match them.
+- **Fog of war (GDD §4):** visible = own regions and their neighbours; seen-before regions show their
+  `region_sightings` snapshot; unseen land is position only. **Every capital's place and owner is public** (the
+  far zoom is the politics view). Building levels and garrisons are shown only for your own regions. Sightings
+  are written at season start; step 9 refreshes them when land changes hands.

@@ -11,7 +11,8 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
-import { clip, emptySeats, memberRows, seasonMapBlock } from './roomArt.ts';
+import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
+import { clip, emptySeats, memberRows } from './roomArt.ts';
 
 type View =
   | { k: 'home' }
@@ -654,26 +655,5 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
         ];
     return <PanelCanvas model={{ blocks }} label="الخريطة" />;
   }
-  const { map, room } = data;
-  const day = Math.max(
-    1,
-    Math.min(ROOM.seasonDays, Math.floor((Date.now() - map.season.startsAt) / 86_400_000) + 1),
-  );
-  const width = Math.min(window.innerWidth - 24, 430);
-  const blocks: Block[] = [
-    { k: 'gap', h: 12 },
-    { k: 'title', text: room.name, color: 'red' },
-    {
-      k: 'chips',
-      items: [{ label: `الموسم ${ar(map.season.number)} · اليوم ${ar(day)} من ${ar(ROOM.seasonDays)}` }],
-    },
-    seasonMapBlock(map, width),
-    {
-      k: 'card',
-      title: 'الممالك',
-      children: [memberRows(room.members)],
-    },
-    { k: 'button', label: 'غرفك', color: 'grey', onTap: () => go({ k: 'home' }) },
-  ];
-  return <PanelCanvas model={{ blocks }} label={`خريطة ${room.name}`} />;
+  return <SeasonMapScreen map={data.map} roomName={data.room.name} onHome={() => go({ k: 'home' })} />;
 }

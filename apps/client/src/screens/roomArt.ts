@@ -1,9 +1,9 @@
 /**
  * Drawn pieces for the room screens: the kingdom flag (pole + pennant in the player's colour) used as a
- * member row icon, the member list, and the step-2 placeholder season map.
+ * member row icon, and the member list.
  */
 import Phaser from 'phaser';
-import type { RoomLobby, SeasonMapView } from '../api.ts';
+import type { RoomLobby } from '../api.ts';
 import { COLORS, kitText, Patch, playerColor, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
@@ -112,75 +112,4 @@ function dashedRect(g: Phaser.GameObjects.Graphics, x: number, y: number, w: num
   line(x + w, y, x + w, y + h);
   line(x + w, y + h, x, y + h);
   line(x, y + h, x, y);
-}
-
-/**
- * Placeholder season map (step 2): land, roads, and each region as a marker in its owner's colour, with
- * a flag and name chip on every capital. Step 3 replaces it with the real diorama map.
- */
-export function seasonMapBlock(map: SeasonMapView, w: number): Block {
-  const h = Math.round(Math.min(w, 520));
-  return {
-    k: 'custom',
-    h,
-    sig: `map:${map.season.id}:${map.regions.length}:${w}`,
-    draw: ({ scene, parent, w: bw }) => {
-      const size = Math.min(bw, h);
-      const ox = (bw - size) / 2;
-      const pad = 34;
-      const at = (x: number, y: number) => ({
-        x: ox + pad + x * (size - 2 * pad),
-        y: pad + y * (size - 2 * pad),
-      });
-      const g = scene.add.graphics();
-      // Sea, foam, then one continuous landmass.
-      g.fillStyle(WORLD.water, 1).fillRoundedRect(ox, 0, size, size, 18);
-      g.fillStyle(WORLD.foam, 0.8).fillCircle(ox + size / 2, size / 2, size / 2 - 6);
-      g.fillStyle(WORLD.cliff, 1).fillCircle(ox + size / 2, size / 2 + 4, size / 2 - 12);
-      g.fillStyle(WORLD.grass, 1).fillCircle(ox + size / 2, size / 2, size / 2 - 12);
-      const byId = new Map(map.regions.map((r) => [r.id, r]));
-      g.lineStyle(3, 0xc8a96a, 1);
-      for (const [a, b] of map.roads) {
-        const ra = byId.get(a);
-        const rb = byId.get(b);
-        if (!ra || !rb) continue;
-        const pa = at(ra.x, ra.y);
-        const pb = at(rb.x, rb.y);
-        g.lineBetween(pa.x, pa.y, pb.x, pb.y);
-      }
-      const owner = new Map(map.kingdoms.map((k) => [k.id, k]));
-      for (const r of map.regions) {
-        const p = at(r.x, r.y);
-        const k = r.ownerId ? owner.get(r.ownerId) : undefined;
-        g.fillStyle(k ? playerColor(k.color) : WORLD.neutral, 1);
-        g.lineStyle(2, WORLD.ink, 1);
-        g.fillCircle(p.x, p.y, k ? 8 : 5).strokeCircle(p.x, p.y, k ? 8 : 5);
-      }
-      parent.add(g);
-      for (const k of map.kingdoms) {
-        const r = k.capitalRegionId ? byId.get(k.capitalRegionId) : undefined;
-        if (!r) continue;
-        const p = at(r.x, r.y);
-        const mine = k.id === map.myKingdomId;
-        if (mine) {
-          const ring = scene.add.graphics();
-          ring.lineStyle(3, 0xffffff, 1).strokeCircle(p.x, p.y, 13);
-          parent.add(ring);
-        }
-        parent.add(scene.add.image(p.x + 4, p.y - 14, flagKey(scene, k.color)).setScale(0.5));
-        parent.add(nameChip(scene, p.x, p.y + 22, mine ? `${k.name} · إنت` : k.name));
-      }
-    },
-  };
-}
-
-/** Paper pill with ink border and the name: text over the map always sits on a chip. */
-function nameChip(scene: Phaser.Scene, x: number, y: number, text: string) {
-  const t = kitText(scene, 0, 0, `‏${text}`, { size: 12, bold: true, align: 'center' }).setOrigin(0.5);
-  const w = Math.min(120, t.width + 16);
-  if (t.width > w - 12) t.setScale((w - 12) / t.width);
-  const bg = scene.add.graphics();
-  bg.fillStyle(WORLD.paper, 1).fillRoundedRect(-w / 2, -12, w, 24, 12);
-  bg.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(-w / 2, -12, w, 24, 12);
-  return scene.add.container(x, y, [bg, t]);
 }

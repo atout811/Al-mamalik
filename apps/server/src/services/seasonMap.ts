@@ -1,74 +1,282 @@
 /**
- * The seam between starting a season and making its map. Step 2 uses a placeholder built from the v1
- * generator (graph and layout only); step 3 (mapgen-v2) replaces `placeholderMap` with the real generator
- * (richness, sites, slots, bandits) and keeps `insertSeasonMap` as the one writer.
+ * A season's map: written once when the season starts (mapgen-v2, GDD §4), then served with fog of war.
+ * `insertSeasonMap` is the one writer of regions, roads, sites, slots and bandit garrisons;
+ * `refreshSightings` records what a kingdom sees; `readSeasonMap` builds the fogged view.
  */
-import { generateMap } from '@mamalik/shared';
+import { randomUUID } from 'node:crypto';
+import {
+  generateSeasonMap,
+  type MapFog,
+  type MapViewRegion,
+  type RegionSnapshotV2,
+  type SeasonMapV2,
+  type SeasonMapView,
+  type UtcMillis,
+} from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 
-export type MapTerrain = 'plains' | 'forest' | 'mountain' | 'river';
+export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
-export interface SeasonMapPlan {
-  readonly regions: readonly {
-    name: string;
-    terrain: MapTerrain;
-    richness: 'poor' | 'normal' | 'rich';
-    x: number;
-    y: number;
-  }[];
-  /** Region indexes, a < b. */
-  readonly edges: readonly (readonly [number, number])[];
-  /** Capital region index per start seat, in the order seats are handed out. */
-  readonly starts: readonly number[];
+export const seasonMapMaker: MapMaker = generateSeasonMap;
+
+/** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
+export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: SeasonMapV2): Promise<string[]> {
+  const ids = plan.regions.map(() => randomUUID());
+  const r = plan.regions;
+  await tx.query(
+    `insert into regions (id, season_id, name, terrain, richness, start_slot, map_x, map_y)
+     select id, $1, name, terrain, richness, slot, x, y
+     from unnest($2::uuid[], $3::text[], $4::text[], $5::text[], $6::smallint[], $7::real[], $8::real[])
+       as t(id, name, terrain, richness, slot, x, y)`,
+    [
+      seasonId,
+      ids,
+      r.map((x) => x.name),
+      r.map((x) => x.terrain),
+      r.map((x) => x.richness),
+      r.map((x) => (x.capitalOf === null ? null : x.capitalOf + 1)),
+      r.map((x) => x.x),
+      r.map((x) => x.y),
+    ],
+  );
+  const roads = plan.roads.map(([a, b]) => {
+    const [ra, rb] = [ids[a], ids[b]].sort() as [string, string];
+    return { ra, rb, river: r[a]?.terrain === 'river' || r[b]?.terrain === 'river' };
+  });
+  await tx.query(
+    `insert into region_adjacency (season_id, region_a, region_b, crosses_river)
+     select $1, a, b, river from unnest($2::uuid[], $3::uuid[], $4::boolean[]) as t(a, b, river)`,
+    [seasonId, roads.map((x) => x.ra), roads.map((x) => x.rb), roads.map((x) => x.river)],
+  );
+  const sites = r.flatMap((x, i) => x.sites.map((s, pos) => ({ region: ids[i], pos, ...s })));
+  await tx.query(
+    `insert into region_sites (region_id, position, kind, stars)
+     select region, pos, kind, stars from unnest($1::uuid[], $2::smallint[], $3::text[], $4::smallint[])
+       as t(region, pos, kind, stars)`,
+    [
+      sites.map((s) => s.region),
+      sites.map((s) => s.pos),
+      sites.map((s) => s.kind),
+      sites.map((s) => s.stars),
+    ],
+  );
+  const slots = r.flatMap((x, i) => Array.from({ length: x.slots }, (_, pos) => ({ region: ids[i], pos })));
+  await tx.query(
+    `insert into region_slots (region_id, position)
+     select region, pos from unnest($1::uuid[], $2::smallint[]) as t(region, pos)`,
+    [slots.map((s) => s.region), slots.map((s) => s.pos)],
+  );
+  const troops = r.flatMap((x, i) =>
+    Object.entries(x.bandits).map(([unit, count]) => ({ region: ids[i], unit, count: count ?? 0 })),
+  );
+  await tx.query(
+    `insert into garrisons (region_id, unit_type, count)
+     select region, unit, n from unnest($1::uuid[], $2::text[], $3::integer[]) as t(region, unit, n)`,
+    [troops.map((t) => t.region), troops.map((t) => t.unit), troops.map((t) => t.count)],
+  );
+  return ids;
 }
 
-export type MapMaker = (players: number, seed: string) => SeasonMapPlan;
-
-const V2_TERRAIN = new Set<string>(['plains', 'forest', 'mountain', 'river']);
-
-/** Placeholder until step 3: the v1 wedge layout, terrains folded into the four v2 arena terrains. */
-export const placeholderMap: MapMaker = (players, seed) => {
-  const map = generateMap(players, seed, 0);
-  const starts = [...map.startSlots]
-    .sort((a, b) => a.fillOrder - b.fillOrder)
-    .map((s) => s.capital)
-    .slice(0, players);
-  return {
-    regions: map.regions.map((r) => ({
-      name: r.name,
-      terrain: V2_TERRAIN.has(r.terrain) ? (r.terrain as MapTerrain) : 'plains',
-      richness: r.ring === 'inner' || r.ring === 'citadel' ? 'rich' : 'normal',
-      x: Math.min(1, Math.max(0, r.mapX)),
-      y: Math.min(1, Math.max(0, r.mapY)),
-    })),
-    edges: map.edges.map((e) => [e.a, e.b] as const),
-    starts,
-  };
+type RegionRow = {
+  id: string;
+  name: string;
+  terrain: RegionSnapshotV2['terrain'];
+  richness: RegionSnapshotV2['richness'];
+  map_x: number;
+  map_y: number;
+  owner_kingdom_id: string | null;
 };
 
-/** Writes the plan's regions and roads; returns the new region ids by plan index. */
-export async function insertSeasonMap(
-  tx: Queryable,
-  seasonId: string,
-  plan: SeasonMapPlan,
-): Promise<string[]> {
-  const ids: string[] = [];
-  for (const [i, r] of plan.regions.entries()) {
-    const slot = plan.starts.indexOf(i);
-    const [row] = await tx.query<{ id: string }>(
-      `insert into regions (season_id, name, terrain, richness, start_slot, map_x, map_y)
-       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-      [seasonId, r.name, r.terrain, r.richness, slot >= 0 ? slot + 1 : null, r.x, r.y],
-    );
-    if (!row) throw new Error('region insert returned no row');
-    ids.push(row.id);
-  }
-  for (const [a, b] of plan.edges) {
-    const [ra, rb] = [ids[a], ids[b]].sort() as [string, string];
-    await tx.query(
-      'insert into region_adjacency (season_id, region_a, region_b) values ($1, $2, $3) on conflict do nothing',
-      [seasonId, ra, rb],
-    );
-  }
-  return ids;
+/** Regions a kingdom sees now: its own and their neighbours (GDD §4). */
+async function visibleIds(db: Queryable, seasonId: string, kingdomId: string): Promise<Set<string>> {
+  const rows = await db.query<{ id: string }>(
+    `with mine as (select id from regions where season_id = $1 and owner_kingdom_id = $2)
+     select id from mine
+     union select case when a.region_a = m.id then a.region_b else a.region_a end
+       from region_adjacency a join mine m on m.id in (a.region_a, a.region_b)`,
+    [seasonId, kingdomId],
+  );
+  return new Set(rows.map((r) => r.id));
+}
+
+async function sitesBy(db: Queryable, regionIds: readonly string[]) {
+  const rows = await db.query<{ region_id: string; kind: string; stars: number; level: number }>(
+    `select region_id, kind, stars, level from region_sites where region_id = any($1::uuid[])
+     order by region_id, position`,
+    [regionIds],
+  );
+  const out = new Map<string, { kind: string; stars: number; level: number }[]>();
+  for (const s of rows) out.set(s.region_id, [...(out.get(s.region_id) ?? []), s]);
+  return out;
+}
+
+async function slotsBy(db: Queryable, regionIds: readonly string[]) {
+  const rows = await db.query<{ region_id: string; building: string | null; level: number }>(
+    `select region_id, building, level from region_slots where region_id = any($1::uuid[])
+     order by region_id, position`,
+    [regionIds],
+  );
+  const out = new Map<string, { building: string | null; level: number }[]>();
+  for (const s of rows) out.set(s.region_id, [...(out.get(s.region_id) ?? []), s]);
+  return out;
+}
+
+/** Records the kingdom's current view of every region it sees, for the fog's "last seen" memory. */
+export async function refreshSightings(db: Queryable, seasonId: string, kingdomId: string, now: UtcMillis) {
+  const ids = [...(await visibleIds(db, seasonId, kingdomId))];
+  if (!ids.length) return;
+  const regions = await db.query<RegionRow>(
+    'select id, name, terrain, richness, map_x, map_y, owner_kingdom_id from regions where id = any($1::uuid[])',
+    [ids],
+  );
+  const sites = await sitesBy(db, ids);
+  const slots = await slotsBy(db, ids);
+  const snaps = regions.map((r) => {
+    const snap: RegionSnapshotV2 = {
+      ownerId: r.owner_kingdom_id,
+      name: r.name,
+      terrain: r.terrain,
+      richness: r.richness,
+      sites: (sites.get(r.id) ?? []).map((s) => ({
+        kind: s.kind as RegionSnapshotV2['sites'][number]['kind'],
+        stars: s.stars as 1 | 2 | 3,
+      })),
+      slotCount: slots.get(r.id)?.length ?? 0,
+    };
+    return { id: r.id, snap: JSON.stringify(snap) };
+  });
+  await db.query(
+    `insert into region_sightings (kingdom_id, region_id, seen_at, snapshot)
+     select $1, id, $2, snap from unnest($3::uuid[], $4::jsonb[]) as t(id, snap)
+     on conflict (kingdom_id, region_id) do update set seen_at = excluded.seen_at, snapshot = excluded.snapshot`,
+    [kingdomId, new Date(now).toISOString(), snaps.map((s) => s.id), snaps.map((s) => s.snap)],
+  );
+}
+
+/** The season map as `kingdomId` sees it (null: a member without a kingdom sees only geography and capitals). */
+export async function readSeasonMap(
+  db: Queryable,
+  season: { id: string; number: number; startsAt: number; endsAt: number },
+  kingdomId: string | null,
+): Promise<SeasonMapView> {
+  const kingdoms = await db.query<{
+    id: string;
+    name: string;
+    color: number;
+    capital_region_id: string | null;
+    regions: string;
+  }>(
+    `select k.id, k.name, k.color, k.capital_region_id,
+       (select count(*) from regions r where r.owner_kingdom_id = k.id) as regions
+     from kingdoms k where k.season_id = $1 order by k.color`,
+    [season.id],
+  );
+  const regions = await db.query<RegionRow>(
+    `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id from regions where season_id = $1
+     order by start_slot nulls last, name`,
+    [season.id],
+  );
+  const roads = await db.query<{ region_a: string; region_b: string }>(
+    'select region_a, region_b from region_adjacency where season_id = $1 order by region_a, region_b',
+    [season.id],
+  );
+  const visible = kingdomId ? await visibleIds(db, season.id, kingdomId) : new Set<string>();
+  const sightings = kingdomId
+    ? await db.query<{ region_id: string; seen_at: string | Date; snapshot: RegionSnapshotV2 }>(
+        'select region_id, seen_at, snapshot from region_sightings where kingdom_id = $1',
+        [kingdomId],
+      )
+    : [];
+  const memory = new Map(sightings.map((s) => [s.region_id, s]));
+  const visibleList = [...visible];
+  const sites = await sitesBy(db, visibleList);
+  const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
+  const ownSlots = await slotsBy(db, visibleList);
+  const garrisons = await db.query<{ region_id: string; unit_type: string; count: number }>(
+    'select region_id, unit_type, count from garrisons where region_id = any($1::uuid[]) and count > 0',
+    [ownIds],
+  );
+  const capitals = new Map(
+    kingdoms.flatMap((k) => (k.capital_region_id ? [[k.capital_region_id, k.id]] : [])),
+  );
+  const own = new Set(ownIds);
+
+  const view: MapViewRegion[] = regions.map((r) => {
+    const base = {
+      id: r.id,
+      x: r.map_x,
+      y: r.map_y,
+      isCapital: capitals.has(r.id),
+    };
+    if (visible.has(r.id)) {
+      const mine = own.has(r.id);
+      const slots = ownSlots.get(r.id) ?? [];
+      return {
+        ...base,
+        fog: 'visible' as MapFog,
+        seenAt: null,
+        ownerId: r.owner_kingdom_id,
+        name: r.name,
+        terrain: r.terrain,
+        richness: r.richness,
+        sites: (sites.get(r.id) ?? []).map((s) => ({
+          kind: s.kind as RegionSnapshotV2['sites'][number]['kind'],
+          stars: s.stars as 1 | 2 | 3,
+          ...(mine ? { level: s.level } : {}),
+        })),
+        slotCount: slots.length,
+        slots: mine ? slots.map((s) => ({ building: s.building, level: s.level })) : null,
+        garrison: mine
+          ? Object.fromEntries(
+              garrisons.filter((g) => g.region_id === r.id).map((g) => [g.unit_type, g.count]),
+            )
+          : null,
+      };
+    }
+    const seen = memory.get(r.id);
+    if (seen) {
+      return {
+        ...base,
+        fog: 'remembered' as MapFog,
+        seenAt: new Date(seen.seen_at).getTime(),
+        ownerId: seen.snapshot.ownerId,
+        name: seen.snapshot.name,
+        terrain: seen.snapshot.terrain,
+        richness: seen.snapshot.richness,
+        sites: seen.snapshot.sites,
+        slotCount: seen.snapshot.slotCount,
+        slots: null,
+        garrison: null,
+      };
+    }
+    return {
+      ...base,
+      fog: 'unseen' as MapFog,
+      seenAt: null,
+      ownerId: capitals.get(r.id) ?? null,
+      name: null,
+      terrain: null,
+      richness: null,
+      sites: null,
+      slotCount: null,
+      slots: null,
+      garrison: null,
+    };
+  });
+  const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
+  return {
+    season,
+    myKingdomId: kingdomId,
+    kingdoms: kingdoms.map((k) => ({
+      id: k.id,
+      name: k.name,
+      color: k.color,
+      capitalRegionId: k.capital_region_id,
+      regionCount: Number(k.regions),
+    })),
+    regions: view,
+    roads: roads
+      .filter((x) => seenIds.has(x.region_a) || seenIds.has(x.region_b))
+      .map((x) => [x.region_a, x.region_b]),
+  };
 }

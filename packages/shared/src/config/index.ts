@@ -15,3 +15,4 @@ export * from './lateGame.ts';
 export * from './sites.ts';
 export * from './raids.ts';
 export * from './rooms.ts';
+export * from './mapgen.ts';

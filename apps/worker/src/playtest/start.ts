@@ -42,7 +42,11 @@ if (!Number.isInteger(players) || players < MIN_SEASON_PLAYERS || players > MAX_
 if (!Number.isFinite(speed) || speed <= 0) throw new Error('Speed must be a positive finite number');
 
 const workspace = await realpath(fileURLToPath(new URL('../../../../', import.meta.url)));
-const root = join(workspace, '.playtest');
+// PLAYTEST_DIR lets a second run (another session, other ports) keep its own DB: .playtest or .playtest-<name>.
+const dirName = process.env.PLAYTEST_DIR ?? '.playtest';
+if (!/^\.playtest(-[a-z0-9]+)?$/.test(dirName))
+  throw new Error('PLAYTEST_DIR must be .playtest or .playtest-<name>');
+const root = join(workspace, dirName);
 const dbPath = join(root, 'db');
 const lockPath = join(root, 'running.lock');
 await mkdir(root, { recursive: true });

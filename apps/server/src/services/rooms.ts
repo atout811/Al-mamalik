@@ -3,10 +3,16 @@
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
 import { randomInt, randomBytes } from 'node:crypto';
-import { inviteCodeFrom, ROOM, type UtcMillis } from '@mamalik/shared';
+import { inviteCodeFrom, ROOM, type SeasonMapView, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { insertSeasonMap, placeholderMap, type MapMaker } from './seasonMap.ts';
+import {
+  insertSeasonMap,
+  readSeasonMap,
+  refreshSightings,
+  seasonMapMaker,
+  type MapMaker,
+} from './seasonMap.ts';
 
 export type SeasonStatus = 'lobby' | 'active' | 'ended';
 
@@ -298,7 +304,7 @@ export async function startSeason(
   playerId: string,
   roomId: string,
   now: UtcMillis,
-  makeMap: MapMaker = placeholderMap,
+  makeMap: MapMaker = seasonMapMaker,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -331,22 +337,27 @@ export async function startSeason(
 
     const seed = randomBytes(16).toString('hex');
     const plan = makeMap(members.length, seed);
-    if (plan.starts.length < members.length) throw new Error('map has fewer starts than players');
+    if (plan.starts.length !== members.length) throw new Error('map seats do not match the players');
     const regionIds = await insertSeasonMap(tx, seasonId, plan);
     const usedNames = new Set<string>();
+    const kingdomIds: string[] = [];
     for (const [i, m] of members.entries()) {
       // The kingdom carries the player's name so the map says whose land it is (unique per season).
       let name = m.name.slice(0, 40);
       for (let n = 2; usedNames.has(name); n++) name = `${m.name.slice(0, 36)} ${n}`;
       usedNames.add(name);
-      const capital = regionIds[plan.starts[i] ?? -1];
-      if (!capital) throw new Error('start slot without a region');
+      const start = plan.starts[i];
+      const capital = start ? regionIds[start.capital] : undefined;
+      if (!start || !capital) throw new Error('start slot without a region');
       const [k] = await tx.query<{ id: string }>(
         `insert into kingdoms (season_id, player_id, name, color, pick_order, capital_region_id)
          values ($1, $2, $3, $4, $5, $6) returning id`,
         [seasonId, m.player_id, name, i, i + 1, capital],
       );
-      await tx.query('update regions set owner_kingdom_id = $2 where id = $1', [capital, k?.id]);
+      // The capital and its two neighbours are the kingdom's on day one (GDD §4).
+      const owned = [capital, ...start.extras.map((e) => regionIds[e])];
+      await tx.query('update regions set owner_kingdom_id = $2 where id = any($1::uuid[])', [owned, k?.id]);
+      kingdomIds.push(k?.id ?? '');
     }
     const startsAt = new Date(now);
     const endsAt = new Date(now + ROOM.seasonDays * 86_400_000);
@@ -354,71 +365,29 @@ export async function startSeason(
       `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4 where id = $1`,
       [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed],
     );
+    for (const k of kingdomIds) await refreshSightings(tx, seasonId, k, now);
   });
   return getLobby(db, playerId, roomId);
 }
 
-export interface SeasonMapView {
-  season: { id: string; number: number; startsAt: number; endsAt: number };
-  myKingdomId: string | null;
-  kingdoms: { id: string; name: string; color: number; capitalRegionId: string | null }[];
-  regions: { id: string; name: string; terrain: string; x: number; y: number; ownerId: string | null }[];
-  roads: [string, string][];
-}
-
-/** Placeholder map for the running season: the graph, owners and capitals. Step 3 replaces this view. */
+/** The running season's map, as the player sees it (fog of war, GDD §4). */
 export async function getSeasonMap(db: Queryable, playerId: string, roomId: string): Promise<SeasonMapView> {
   if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
   const season = await currentSeason(db, roomId);
   if (!season || season.status !== 'active' || !season.starts_at || !season.ends_at)
     throw new ApiError(409, 'season_not_started');
-  const kingdoms = await db.query<{
-    id: string;
-    name: string;
-    color: number;
-    capital_region_id: string | null;
-    player_id: string;
-  }>(
-    'select id, name, color, capital_region_id, player_id from kingdoms where season_id = $1 order by color',
-    [season.id],
+  const [mine] = await db.query<{ id: string }>(
+    'select id from kingdoms where season_id = $1 and player_id = $2',
+    [season.id, playerId],
   );
-  const regions = await db.query<{
-    id: string;
-    name: string;
-    terrain: string;
-    map_x: number;
-    map_y: number;
-    owner_kingdom_id: string | null;
-  }>(
-    'select id, name, terrain, map_x, map_y, owner_kingdom_id from regions where season_id = $1 order by name',
-    [season.id],
-  );
-  const roads = await db.query<{ region_a: string; region_b: string }>(
-    'select region_a, region_b from region_adjacency where season_id = $1',
-    [season.id],
-  );
-  return {
-    season: {
+  return readSeasonMap(
+    db,
+    {
       id: season.id,
       number: season.number,
       startsAt: new Date(season.starts_at).getTime(),
       endsAt: new Date(season.ends_at).getTime(),
     },
-    myKingdomId: kingdoms.find((k) => k.player_id === playerId)?.id ?? null,
-    kingdoms: kingdoms.map((k) => ({
-      id: k.id,
-      name: k.name,
-      color: k.color,
-      capitalRegionId: k.capital_region_id,
-    })),
-    regions: regions.map((r) => ({
-      id: r.id,
-      name: r.name,
-      terrain: r.terrain,
-      x: r.map_x,
-      y: r.map_y,
-      ownerId: r.owner_kingdom_id,
-    })),
-    roads: roads.map((r) => [r.region_a, r.region_b]),
-  };
+    mine?.id ?? null,
+  );
 }

@@ -1,0 +1,156 @@
+/**
+ * The region card (step 3, minimal): a bottom sheet with the region's owner, terrain, richness, sites and
+ * stars, and free slots. What is hidden by the fog says so. Actions arrive with step 4 (build) and later.
+ */
+import type { MapViewRegion, SeasonMapView } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import {
+  ensureSiteTextures,
+  RICHNESS_NAME,
+  SITE_ICON,
+  SITE_NAME,
+  STAR_EMPTY_KEY,
+  STAR_KEY,
+  TERRAIN_NAME,
+} from './siteArt.ts';
+
+/** Ribbon row nearest each of the 12 player colours (the pack has blue, red, yellow, purple; black is neutral). */
+const RIBBON_FOR_COLOR: readonly BannerColor[] = [
+  'blue',
+  'red',
+  'yellow',
+  'purple',
+  'yellow',
+  'red',
+  'red',
+  'blue',
+  'blue',
+  'yellow',
+  'red',
+  'red',
+];
+
+const ROW_H = 54;
+const ROW_GAP = 8;
+
+function sitesBlock(region: MapViewRegion): Block {
+  const sites = region.sites ?? [];
+  return {
+    k: 'custom',
+    h: Math.max(1, sites.length) * (ROW_H + ROW_GAP) - ROW_GAP,
+    sig: `sites:${region.id}:${JSON.stringify(sites)}`,
+    draw: ({ scene, parent, w }) => {
+      ensureSiteTextures(scene);
+      if (!sites.length) {
+        parent.add(kitText(scene, w - 14, ROW_H / 2, 'مفيش مواقع هنا', { size: 15, color: COLORS.inkSoft }));
+        return;
+      }
+      sites.forEach((s, i) => {
+        const y = i * (ROW_H + ROW_GAP);
+        const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, ROW_H, 0.5)]);
+        const icon = SITE_ICON[s.kind];
+        if (scene.textures.exists(icon.key)) {
+          const img = scene.add.image(w - 32, ROW_H / 2 + 6, icon.key, icon.frame ?? 0).setOrigin(0.5, 0.7);
+          img.setScale((36 / Math.max(img.width, img.height)) * (s.kind === 'forest' ? 1.4 : 1));
+          row.add(img);
+        }
+        row.add(
+          kitText(scene, w - 62, ROW_H / 2, SITE_NAME[s.kind], { size: 17, bold: true }).setOrigin(1, 0.5),
+        );
+        // Stars on the end side, read right to left like the name.
+        for (let k = 0; k < 3; k++) {
+          row.add(
+            scene.add
+              .image(22 + (2 - k) * 22, ROW_H / 2, k < s.stars ? STAR_KEY : STAR_EMPTY_KEY)
+              .setDisplaySize(20, 20),
+          );
+        }
+        parent.add(row);
+      });
+    },
+  };
+}
+
+export function regionCardModel(
+  map: SeasonMapView,
+  regionId: string,
+  onClose: () => void,
+): PanelModel | null {
+  const r = map.regions.find((x) => x.id === regionId);
+  if (!r) return null;
+  const owner = r.ownerId ? map.kingdoms.find((k) => k.id === r.ownerId) : undefined;
+  const mine = !!owner && owner.id === map.myKingdomId;
+  const color: BannerColor = owner ? (RIBBON_FOR_COLOR[owner.color % 12] ?? 'blue') : 'black';
+
+  if (r.fog === 'unseen') {
+    return {
+      siteArt: true,
+      onClose,
+      blocks: [
+        { k: 'title', text: r.isCapital && owner ? `عاصمة ${owner.name}` : 'أرض مجهولة', color },
+        {
+          k: 'text',
+          text: 'محدش من مملكتك شاف الأرض دي لسه. لما توصل أرضك لجنبها هتبان مواقعها ونجومها.',
+          tone: 'muted',
+        },
+      ],
+    };
+  }
+
+  const who = owner ? (mine ? `${owner.name} · إنت` : owner.name) : 'قطاع طرق';
+  const role = mine
+    ? r.isCapital
+      ? 'عاصمتك'
+      : 'أرضك'
+    : owner
+      ? r.isCapital
+        ? 'عاصمة مملكته'
+        : 'أرض مملكة تانية'
+      : 'أرض محايدة: لازم تهزمهم الأول علشان تاخدها';
+  const chips = [
+    r.terrain ? { label: TERRAIN_NAME[r.terrain] } : null,
+    r.richness ? { label: `أرض ${RICHNESS_NAME[r.richness]}` } : null,
+    r.slotCount !== null ? { label: `خانات فاضية ${arDigits(r.slotCount)}` } : null,
+  ].filter((x): x is { label: string } => x !== null);
+
+  const blocks: Block[] = [
+    { k: 'title', text: r.name ?? 'أرض', color },
+    { k: 'chips', items: chips },
+    { k: 'row', title: who, subtitle: role },
+    { k: 'card', title: 'المواقع', children: [sitesBlock(r)] },
+  ];
+  if (r.fog === 'remembered') {
+    blocks.splice(2, 0, {
+      k: 'text',
+      text: 'دي آخر صورة شفتها للأرض دي. ممكن تكون اتغيرت من ساعتها.',
+      tone: 'muted',
+      size: 14,
+    });
+  }
+  if (mine) {
+    const troops = Object.values(r.garrison ?? {}).reduce((s, n) => s + (n ?? 0), 0);
+    blocks.push({
+      k: 'card',
+      title: 'الحامية',
+      children: [
+        {
+          k: 'text',
+          text: troops ? `${arDigits(troops)} جندي` : 'مفيش جنود هنا لسه.',
+          tone: troops ? 'ink' : 'muted',
+        },
+      ],
+    });
+  } else {
+    blocks.push({
+      k: 'text',
+      text: owner
+        ? 'المباني والحامية ما بيبانوش غير بالاستطلاع.'
+        : 'قطاع الطرق قوتهم على قد غنى الأرض. عددهم ما بيبانش غير بالاستطلاع.',
+      tone: 'muted',
+      size: 14,
+    });
+  }
+  return { siteArt: true, onClose, blocks };
+}

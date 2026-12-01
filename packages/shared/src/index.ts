@@ -19,6 +19,8 @@ export * from './army/split.ts';
 export * from './rules.ts';
 export * from './army/battle.ts';
 export * from './map/generateMap.ts';
+export * from './map/mapgenV2.ts';
+export * from './map/seasonMapView.ts';
 export * from './map/visibility.ts';
 export * from './map/exposure.ts';
 export * from './map/bandits.ts';

@@ -4,6 +4,7 @@
  */
 import Phaser from 'phaser';
 import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
+import { SITE_TEXTURES } from '../../season/siteArt.ts';
 import {
   COLORS,
   FONTS,
@@ -91,7 +92,14 @@ export class PanelScene extends Phaser.Scene {
       groups: ['ui', 'terrain'],
       ...(this.model.regionDefenceArt
         ? { tilesets: [1] }
-        : { terrainKeys: [RESOURCE_ICONS.stone, RESOURCE_ICONS.iron, RESOURCE_ICONS.horses] }),
+        : {
+            terrainKeys: [
+              RESOURCE_ICONS.stone,
+              RESOURCE_ICONS.iron,
+              RESOURCE_ICONS.horses,
+              ...(this.model.siteArt ? SITE_TEXTURES : []),
+            ],
+          }),
     });
     if (this.model.regionDefenceArt) loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
   }

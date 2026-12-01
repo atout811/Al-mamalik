@@ -28,6 +28,11 @@
   starts the season, which lands everyone on a placeholder map (graph, capitals with flags and name chips). All
   screens are Phaser panels; the only DOM is the name/code input. Playtest bots now go through create/join/start.
   The v1 kingdom view (HUD, map, command) is no longer reachable until steps 3–4 rebuild it.
+- 2026-12-01: step 3 (`v2-mapgen`) is done on its branch, mobile gate still open. Seeded symmetric generator
+  (`generateSeasonMap`, 3–20 players, tests for 3/8/12/20), the server writes regions, roads, sites, slots and
+  bandits at season start and serves the map through fog of war; the client draws the island in Phaser (borders,
+  roads, sites with ★, castles, clouds, nameplates, far-zoom flags with non-overlapping chips) with a minimal
+  region card sheet. Farm field and iron mine are drawn placeholders. Not yet checked in the browser (see report).
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

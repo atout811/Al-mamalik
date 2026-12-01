@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { isInviteCode, ROOM } from '@mamalik/shared';
+import { isInviteCode, MAPGEN, ROOM, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -183,6 +183,54 @@ describe('rooms', () => {
     expect((await leave(B, room.id)).json().error).toBe('room_season_running');
     // Already a member: the link still opens the room.
     expect((await join(B, room.inviteCode)).statusCode).toBe(200);
+  });
+
+  it('starting writes the mapgen-v2 map and serves it through fog of war', async () => {
+    const room = await roomOfThree();
+    await start(A, room.id);
+    const map = (await app.inject({ method: 'GET', url: `/rooms/${room.id}/map`, headers: as(A) })).json()
+      .map as SeasonMapView;
+    expect(map.regions).toHaveLength(3 * MAPGEN.regionsPerPlayer + 1);
+    const me = map.kingdoms.find((k) => k.id === map.myKingdomId);
+    expect(me?.regionCount).toBe(3);
+    const mine = map.regions.filter((r) => r.ownerId === me?.id);
+    expect(mine).toHaveLength(3);
+    for (const r of mine) {
+      expect(r.fog).toBe('visible');
+      expect(r.slots).not.toBeNull();
+      expect(r.sites?.every((s) => s.level === 0)).toBe(true);
+    }
+    expect(mine.find((r) => r.isCapital)?.slotCount).toBeGreaterThanOrEqual(3);
+    // Neighbours are seen (sites, stars, owner) but not their buildings or troops.
+    const seen = map.regions.filter((r) => r.fog === 'visible' && r.ownerId !== me?.id);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const r of seen) {
+      expect(r.sites?.length).toBeGreaterThan(0);
+      expect(r.sites?.every((s) => s.level === undefined)).toBe(true);
+      expect(r.slots).toBeNull();
+      expect(r.garrison).toBeNull();
+    }
+    // Land not seen yet is only a position, except that every capital and its owner are public.
+    const unseen = map.regions.filter((r) => r.fog === 'unseen');
+    expect(unseen.length).toBeGreaterThan(0);
+    for (const r of unseen) {
+      expect(r.name).toBeNull();
+      expect(r.sites).toBeNull();
+      if (!r.isCapital) expect(r.ownerId).toBeNull();
+    }
+    for (const k of map.kingdoms)
+      expect(map.regions.find((r) => r.id === k.capitalRegionId)?.ownerId).toBe(k.id);
+    // Bandits hold every neutral region; sightings were recorded for what each kingdom sees.
+    const [neutral] = await db.query<{ n: string }>(
+      `select count(*) as n from regions r where r.owner_kingdom_id is null
+         and not exists (select 1 from garrisons g where g.region_id = r.id and g.count > 0)`,
+    );
+    expect(Number(neutral?.n)).toBe(0);
+    const [sightings] = await db.query<{ n: string }>(
+      'select count(*) as n from region_sightings where kingdom_id = $1',
+      [me?.id],
+    );
+    expect(Number(sightings?.n)).toBe(mine.length + seen.length);
   });
 
   it('the map is refused before the season starts', async () => {

@@ -15,7 +15,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
   return {
     plugins: [react()],
     envDir: playtest ? false : '../..',
-    ...(playtest ? { cacheDir: '../../.playtest/vite' } : {}),
+    ...(playtest ? { cacheDir: `../../${process.env.PLAYTEST_DIR ?? '.playtest'}/vite` } : {}),
     define: { 'import.meta.env.PLAYTEST': JSON.stringify(playtest ? '1' : '0') },
     server: {
       ...(playtest

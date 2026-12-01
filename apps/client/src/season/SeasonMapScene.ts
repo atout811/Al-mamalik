@@ -1,0 +1,561 @@
+/**
+ * The season's world map (step 3), the home screen of a running season. One round island in the Tiny Swords
+ * diorama style (docs/visual-language.md): territories with owner-colour borders, roads, site sprites with ★,
+ * castles at capitals, clouds over land nobody has seen.
+ *
+ * Two zooms: close (nameplates "region · owner", sites and stars) and far (a flag and a name chip at every
+ * capital). Labels live on a second, unzoomed camera so they keep one readable size at any zoom; far-zoom
+ * chips are placed so they never overlap. Tapping a region at the close zoom opens its card; at the far zoom
+ * it flies in first, because far-zoom territories are smaller than a finger.
+ */
+import Phaser from 'phaser';
+import { createRng, type SeasonMapView, type MapViewRegion } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { AtlasScene } from '../ui/AtlasScene.ts';
+import { kitText, playerColor, WORLD } from '../ui/kit/index.ts';
+import { buildingTexture, loadTsAssets, T_WATER, type Faction } from '../ui/tsAssets.ts';
+import { flagKey } from '../screens/roomArt.ts';
+import {
+  buildSeasonGeometry,
+  innerRadius,
+  inset,
+  placeLabels,
+  type Pt,
+  type SeasonGeometry,
+} from './mapGeometry.ts';
+import { ensureSiteTextures, SITE_ICON, SITE_TEXTURES, STAR_EMPTY_KEY, STAR_KEY } from './siteArt.ts';
+
+/** Screen px per world unit at which the close zoom (sites, nameplates) takes over from the far zoom. */
+export const CLOSE_ZOOM = 0.62;
+const OPENING_ZOOM = 1.15;
+const MAX_ZOOM = 2.4;
+/** Labels sit below this many px of top chrome (the season chip) and above this much bottom room. */
+const TOP_INSET = 64;
+const BOTTOM_INSET = 12;
+
+/** Nearest pack faction for each of the 12 player colours (castles, houses). The palette-swap shader is still to come. */
+const COLOR_FACTION: readonly Faction[] = [
+  'blue',
+  'red',
+  'yellow',
+  'purple',
+  'yellow',
+  'red',
+  'red',
+  'blue',
+  'blue',
+  'yellow',
+  'red',
+  'red',
+];
+
+const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
+  plains: { color: 0xc8dc8a, alpha: 0.18 },
+  forest: { color: 0x3f7a3a, alpha: 0.22 },
+  mountain: { color: 0x8e9a86, alpha: 0.3 },
+  river: { color: 0x6cc0a8, alpha: 0.18 },
+};
+
+const ROAD = { width: 7, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
+const SITE_BOX = 30;
+const STAR = 13;
+
+type Label = {
+  region: number;
+  obj: Phaser.GameObjects.Container;
+  /** Anchor offset from the region centre (world units) before projecting. */
+  dy: number;
+};
+type FarChip = {
+  kingdom: string;
+  region: number;
+  flag: Phaser.GameObjects.Image;
+  ring: Phaser.GameObjects.Graphics | null;
+  full: Phaser.GameObjects.Container;
+  compact: Phaser.GameObjects.Container;
+  w: number;
+  compactW: number;
+};
+
+export class SeasonMapScene extends AtlasScene {
+  private geo: SeasonGeometry;
+  private world!: Phaser.GameObjects.Layer;
+  private hud!: Phaser.GameObjects.Layer;
+  private ui!: Phaser.Cameras.Scene2D.Camera;
+  private closeObjects: Phaser.GameObjects.GameObject[] = [];
+  private nameplates: Label[] = [];
+  private farChips: FarChip[] = [];
+  private clouds: { img: Phaser.GameObjects.Image; x: number; phase: number }[] = [];
+  private selection!: Phaser.GameObjects.Graphics;
+  private tier: 'close' | 'far' | null = null;
+  private lastLayout = '';
+  private selected: number | null = null;
+  private readonly ownerOf = new Map<string, { name: string; color: number }>();
+
+  constructor(
+    host: HTMLDivElement,
+    private readonly pixelRatio: number,
+    private readonly view_: SeasonMapView,
+    private readonly onSelect: (regionId: string | null) => void,
+  ) {
+    const geo = buildSeasonGeometry(view_.regions);
+    super(host, pixelRatio, geo.size, geo.size, geo.size * 0.96, geo.size * 0.98, 1, {
+      opening: OPENING_ZOOM,
+      max: MAX_ZOOM,
+    });
+    this.geo = geo;
+    for (const k of view_.kingdoms) this.ownerOf.set(k.id, { name: k.name, color: k.color });
+    // Open on my capital at the close zoom.
+    const mine = view_.kingdoms.find((k) => k.id === view_.myKingdomId);
+    const capital = view_.regions.findIndex((r) => r.id === mine?.capitalRegionId);
+    const at = this.geo.centres[capital];
+    if (at) {
+      this.x = at[0];
+      this.y = at[1];
+    }
+  }
+
+  preload() {
+    const factions = [...new Set(this.view_.kingdoms.map((k) => COLOR_FACTION[k.color % 12] ?? 'blue'))];
+    loadTsAssets(this, {
+      groups: ['buildings', 'terrain'],
+      factions: factions.length ? factions : ['blue'],
+      terrainKeys: [
+        T_WATER,
+        ...SITE_TEXTURES,
+        'ts:tree:1',
+        'ts:tree:2',
+        'ts:tree:4',
+        'ts:rock:1',
+        'ts:rock:3',
+        'ts:rock:4',
+        'ts:bush:1',
+        'ts:bush:2',
+        'ts:cloud:1',
+        'ts:cloud:2',
+        'ts:cloud:3',
+        'ts:cloud:5',
+      ],
+    });
+  }
+
+  // ---------------------------------------------------------------- public
+
+  /** Fit the whole island (the far zoom), or come back to the close zoom on the current centre. */
+  toggleFar() {
+    if (this.tier === 'far') this.focus(this.x, this.y, Math.max(OPENING_ZOOM, CLOSE_ZOOM * 1.4));
+    else this.zoomBy(0);
+  }
+
+  /** Clear the highlight (the card was closed). */
+  clearSelection() {
+    this.selected = null;
+    this.drawSelection();
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  protected paint() {
+    ensureSiteTextures(this);
+    this.world = this.add.layer();
+    this.hud = this.add.layer();
+    this.ui = this.cameras.add(0, 0, this.scale.width, this.scale.height, false, 'labels');
+    this.ui.setOrigin(0, 0).setZoom(this.pixelRatio).setScroll(0, 0);
+    this.cameras.main.ignore(this.hud);
+    this.ui.ignore(this.world);
+    this.cameras.main.setBackgroundColor(WORLD.water);
+
+    const size = this.geo.size;
+    if (this.textures.exists(T_WATER))
+      this.world.add(this.add.tileSprite(size / 2, size / 2, size * 3, size * 3, T_WATER).setTileScale(0.5));
+    this.drawLand();
+    this.drawTerritories();
+    this.drawRoads();
+    this.drawRegionsArt();
+    this.drawClouds();
+    this.selection = this.add.graphics().setDepth(4000);
+    this.world.add(this.selection);
+    this.makeNameplates();
+    this.makeFarChips();
+  }
+
+  private poly(points: readonly Pt[]) {
+    return points.map(([x, y]) => new Phaser.Math.Vector2(x, y));
+  }
+
+  private drawLand() {
+    const g = this.add.graphics().setDepth(1);
+    const coast = this.geo.coast;
+    // Foam, the cliff edge just below the land, then the grass.
+    g.lineStyle(22, WORLD.foam, 0.55).strokePoints(this.poly(coast), true, true);
+    g.fillStyle(0x2f4f4b, 1).fillPoints(this.poly(coast.map(([x, y]) => [x, y + 14] as Pt)), true);
+    g.fillStyle(WORLD.cliff, 1).fillPoints(this.poly(coast.map(([x, y]) => [x, y + 8] as Pt)), true);
+    g.fillStyle(WORLD.grass, 1).fillPoints(this.poly(coast), true);
+    this.world.add(g);
+  }
+
+  private region(i: number): MapViewRegion {
+    return this.view_.regions[i] as MapViewRegion;
+  }
+
+  private drawTerritories() {
+    const fill = this.add.graphics().setDepth(2);
+    const seams = this.add.graphics().setDepth(3);
+    const bands = this.add.graphics().setDepth(4);
+    this.view_.regions.forEach((r, i) => {
+      const cell = this.geo.cells[i];
+      const centre = this.geo.centres[i];
+      if (!cell || cell.length < 3 || !centre) return;
+      const pts = this.poly(cell);
+      if (r.terrain) {
+        const t = TERRAIN_TINT[r.terrain];
+        if (t) fill.fillStyle(t.color, t.alpha).fillPoints(pts, true);
+      }
+      if (r.terrain === 'river') this.drawRiver(fill, centre, innerRadius(cell, centre));
+      const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
+      if (owner && r.fog !== 'unseen') {
+        const colour = playerColor(owner.color);
+        fill.fillStyle(colour, r.fog === 'remembered' ? 0.14 : 0.24).fillPoints(pts, true);
+        bands
+          .lineStyle(7, colour, r.fog === 'remembered' ? 0.6 : 1)
+          .strokePoints(this.poly(inset(cell, centre, 0.955)), true, true);
+      }
+      if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
+      if (r.fog === 'unseen') fill.fillStyle(0x2f4f4b, 0.5).fillPoints(pts, true);
+      seams.lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : 0.35).strokePoints(pts, true, true);
+    });
+    this.world.add([fill, seams, bands]);
+  }
+
+  private drawRiver(g: Phaser.GameObjects.Graphics, [cx, cy]: Pt, r: number) {
+    const k = r * 0.95;
+    const line: Pt[] = [
+      [cx - k, cy + k * 0.35],
+      [cx - k * 0.45, cy + k * 0.05],
+      [cx, cy + k * 0.2],
+      [cx + k * 0.4, cy - k * 0.1],
+      [cx + k, cy - k * 0.4],
+    ];
+    g.lineStyle(16, WORLD.foam, 0.7).strokePoints(this.poly(line), false, true);
+    g.lineStyle(10, WORLD.water, 1).strokePoints(this.poly(line), false, true);
+  }
+
+  private drawRoads() {
+    const g = this.add.graphics().setDepth(5);
+    const index = new Map(this.view_.regions.map((r, i) => [r.id, i]));
+    for (const [a, b] of this.view_.roads) {
+      const ia = index.get(a);
+      const ib = index.get(b);
+      if (ia === undefined || ib === undefined) continue;
+      const pa = this.geo.centres[ia];
+      const pb = this.geo.centres[ib];
+      if (!pa || !pb) continue;
+      const len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+      if (len < ROAD.gap * 2.2) continue;
+      const ux = (pb[0] - pa[0]) / len;
+      const uy = (pb[1] - pa[1]) / len;
+      const from: Pt = [pa[0] + ux * ROAD.gap, pa[1] + uy * ROAD.gap];
+      const to: Pt = [pb[0] - ux * ROAD.gap, pb[1] - uy * ROAD.gap];
+      const faint = this.region(ia).fog === 'unseen' || this.region(ib).fog === 'unseen';
+      g.lineStyle(ROAD.width + 3, ROAD.edge, faint ? 0.15 : 0.45).lineBetween(...from, ...to);
+      g.lineStyle(ROAD.width, ROAD.colour, faint ? 0.3 : 1).lineBetween(...from, ...to);
+    }
+    this.world.add(g);
+  }
+
+  /** Decorations by terrain, then site markers with ★ and castles / houses. */
+  private drawRegionsArt() {
+    this.view_.regions.forEach((r, i) => {
+      const cell = this.geo.cells[i];
+      const centre = this.geo.centres[i];
+      if (!cell || !centre) return;
+      const room = innerRadius(cell, centre);
+      const rng = createRng(`${r.id}:decor`);
+      if (r.terrain && r.fog !== 'unseen') this.decorate(r.terrain, centre, room, rng);
+      const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
+      if (r.isCapital && owner) {
+        const castle = this.add
+          .image(
+            centre[0],
+            centre[1] + 6,
+            buildingTexture(COLOR_FACTION[owner.color % 12] ?? 'blue', 'castle'),
+          )
+          .setOrigin(0.5, 0.85)
+          .setScale(0.26)
+          .setDepth(10 + centre[1]);
+        this.world.add(castle);
+      } else if (owner && r.fog !== 'unseen') {
+        const house = this.add
+          .image(
+            centre[0],
+            centre[1] + 4,
+            buildingTexture(COLOR_FACTION[owner.color % 12] ?? 'blue', 'house1'),
+          )
+          .setOrigin(0.5, 0.85)
+          .setScale(0.26)
+          .setDepth(10 + centre[1]);
+        this.world.add(house);
+        this.closeObjects.push(house);
+      }
+      if (r.sites?.length && r.fog !== 'unseen') this.drawSites(r, centre, room, r.isCapital);
+    });
+  }
+
+  private decorate(terrain: string, [cx, cy]: Pt, room: number, rng: ReturnType<typeof createRng>) {
+    const keys =
+      terrain === 'forest'
+        ? ['ts:tree:1', 'ts:tree:2', 'ts:tree:4']
+        : terrain === 'mountain'
+          ? ['ts:rock:1', 'ts:rock:3', 'ts:rock:4']
+          : ['ts:bush:1', 'ts:bush:2'];
+    const count = terrain === 'forest' ? 5 : terrain === 'mountain' ? 4 : 2;
+    for (let k = 0; k < count; k++) {
+      // Decorations hug the territory's edge; the middle is for the sites and the nameplate.
+      const a = rng.next() * Math.PI * 2;
+      const d = room * (0.78 + rng.next() * 0.18);
+      const x = cx + Math.cos(a) * d;
+      const y = cy + Math.sin(a) * d;
+      const key = rng.pick(keys);
+      if (!this.textures.exists(key)) continue;
+      const scale = key.startsWith('ts:tree') ? 0.22 : key.startsWith('ts:rock') ? 0.42 : 0.3;
+      const img = this.add
+        .image(x, y, key, 0)
+        .setOrigin(0.5, 0.9)
+        .setScale(scale)
+        .setDepth(10 + y);
+      this.world.add(img);
+    }
+  }
+
+  /** Sites on an arc above the centre (the nameplate hangs below it), each with its ★ underneath. */
+  private drawSites(r: MapViewRegion, [cx, cy]: Pt, room: number, capital: boolean) {
+    const sites = r.sites ?? [];
+    const n = sites.length;
+    const radius = Math.min(room * 0.62, capital ? 64 : 54);
+    const span = Math.min(Math.PI * 1.25, (n - 1) * 0.62);
+    const faded = r.fog === 'remembered' ? 0.7 : 1;
+    sites.forEach((s, k) => {
+      const a = -Math.PI / 2 + (n > 1 ? -span / 2 + (span * k) / (n - 1) : 0);
+      const x = cx + Math.cos(a) * radius;
+      const y = cy + Math.sin(a) * radius * 0.82 + (capital ? -4 : 6);
+      const icon = SITE_ICON[s.kind];
+      const parts: Phaser.GameObjects.GameObject[] = [];
+      if (this.textures.exists(icon.key)) {
+        const img = this.add.image(0, 0, icon.key, icon.frame ?? 0).setOrigin(0.5, 0.75);
+        img.setScale((SITE_BOX / Math.max(img.width, img.height)) * (s.kind === 'forest' ? 1.5 : 1.15));
+        parts.push(img);
+      }
+      for (let st = 0; st < 3; st++) {
+        parts.push(
+          this.add
+            .image((st - 1) * (STAR - 2), SITE_BOX * 0.42, st < s.stars ? STAR_KEY : STAR_EMPTY_KEY)
+            .setDisplaySize(STAR, STAR),
+        );
+      }
+      const marker = this.add
+        .container(x, y, parts)
+        .setDepth(12 + y)
+        .setAlpha(faded);
+      this.world.add(marker);
+      this.closeObjects.push(marker);
+    });
+  }
+
+  private drawClouds() {
+    this.view_.regions.forEach((r, i) => {
+      if (r.fog !== 'unseen') return;
+      const c = this.geo.centres[i];
+      if (!c) return;
+      const rng = createRng(`${r.id}:cloud`);
+      const key = rng.pick(['ts:cloud:1', 'ts:cloud:2', 'ts:cloud:3', 'ts:cloud:5']);
+      if (!this.textures.exists(key)) return;
+      const x = c[0] + (rng.next() - 0.5) * 30;
+      const img = this.add
+        .image(x, c[1] + (rng.next() - 0.5) * 30, key)
+        .setScale(0.34)
+        .setAlpha(0.92)
+        .setDepth(3000 + c[1]);
+      this.world.add(img);
+      this.clouds.push({ img, x, phase: rng.next() * Math.PI * 2 });
+    });
+  }
+
+  // ---------------------------------------------------------------- labels
+
+  private chip(text: string, colour: number | null, maxW: number, size = 12) {
+    const t = kitText(this, 0, 0, `‏${text}`, { size, bold: true, align: 'center' }).setOrigin(0.5);
+    t.setResolution(this.pixelRatio);
+    const dot = colour === null ? 0 : 12;
+    const w = Math.min(maxW, Math.ceil(t.width) + 18 + dot);
+    const inner = w - 16 - dot;
+    if (t.width > inner) t.setScale(inner / t.width);
+    t.setX(-dot / 2);
+    const h = 24;
+    const bg = this.add.graphics();
+    bg.fillStyle(WORLD.paper, 1).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+    bg.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+    const parts: Phaser.GameObjects.GameObject[] = [bg, t];
+    if (colour !== null) {
+      // Owner colour on the start (right) side: who the land belongs to at a glance.
+      const d = this.add.graphics();
+      d.fillStyle(colour, 1).fillCircle(w / 2 - 12, 0, 6);
+      d.lineStyle(1.5, WORLD.ink, 1).strokeCircle(w / 2 - 12, 0, 6);
+      parts.push(d);
+    }
+    const c = this.add.container(0, 0, parts);
+    return { c, w };
+  }
+
+  private makeNameplates() {
+    this.view_.regions.forEach((r, i) => {
+      if (r.fog === 'unseen' || !r.name) return;
+      const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
+      const mine = r.ownerId !== null && r.ownerId === this.view_.myKingdomId;
+      const who = owner ? (mine ? 'إنت' : owner.name) : 'قطاع طرق';
+      const { c } = this.chip(`${r.name} · ${who}`, owner ? playerColor(owner.color) : WORLD.neutral, 132);
+      if (r.fog === 'remembered') c.setAlpha(0.8);
+      this.hud.add(c);
+      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 34 : 30 });
+    });
+  }
+
+  private makeFarChips() {
+    const mine = this.view_.myKingdomId;
+    const ordered = [...this.view_.kingdoms].sort((a, b) => +(b.id === mine) - +(a.id === mine));
+    for (const k of ordered) {
+      const region = this.view_.regions.findIndex((r) => r.id === k.capitalRegionId);
+      if (region < 0) continue;
+      const isMe = k.id === mine;
+      const count = arDigits(k.regionCount);
+      const name = isMe ? `${k.name} · إنت` : k.name;
+      const full = this.chip(`${name} · ${count}`, null, 124, 13);
+      const short = this.chip(isMe ? 'إنت' : clipName(k.name, 5), null, 64, 13);
+      const flag = this.add.image(0, 0, flagKey(this, k.color)).setScale(0.5).setOrigin(0.27, 0.92);
+      let ring: Phaser.GameObjects.Graphics | null = null;
+      if (isMe) {
+        ring = this.add.graphics();
+        ring.lineStyle(3, 0xffffff, 1).strokeCircle(0, 0, 11);
+        ring.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, 0, 13);
+        this.hud.add(ring);
+      }
+      this.hud.add([full.c, short.c, flag]);
+      this.farChips.push({
+        kingdom: k.id,
+        region,
+        flag,
+        ring,
+        full: full.c,
+        compact: short.c,
+        w: full.w,
+        compactW: short.w,
+      });
+    }
+  }
+
+  private screen([x, y]: Pt): Pt {
+    return [(x - this.x) * this.zoom + this.view.width / 2, (y - this.y) * this.zoom + this.view.height / 2];
+  }
+
+  protected override zoomed() {
+    if (!this.ui) return;
+    this.ui.setSize(this.scale.width, this.scale.height);
+    const tier = this.zoom >= CLOSE_ZOOM ? 'close' : 'far';
+    if (tier !== this.tier) {
+      this.tier = tier;
+      for (const o of this.closeObjects)
+        (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(tier === 'close');
+    }
+    for (const p of this.nameplates) {
+      const c = this.geo.centres[p.region];
+      if (!c) continue;
+      const [sx, sy] = this.screen([c[0], c[1] + p.dy]);
+      const on =
+        tier === 'close' && sx > -80 && sx < this.view.width + 80 && sy > -20 && sy < this.view.height + 20;
+      p.obj.setVisible(on);
+      if (on) p.obj.setPosition(sx, sy + 12);
+    }
+    this.layoutFar(tier === 'far');
+  }
+
+  private layoutFar(on: boolean) {
+    const anchors = this.farChips.map((f) => {
+      const c = this.geo.centres[f.region] as Pt;
+      return this.screen(c);
+    });
+    const key = on ? anchors.map(([x, y]) => `${Math.round(x)},${Math.round(y)}`).join(';') : 'off';
+    if (key === this.lastLayout) return;
+    this.lastLayout = key;
+    if (!on) {
+      for (const f of this.farChips) {
+        f.full.setVisible(false);
+        f.compact.setVisible(false);
+        f.flag.setVisible(false);
+        f.ring?.setVisible(false);
+      }
+      return;
+    }
+    const spots = placeLabels(
+      this.farChips.map((f, i) => ({
+        x: (anchors[i] as Pt)[0],
+        y: (anchors[i] as Pt)[1],
+        w: f.w,
+        h: 24,
+        compactW: f.compactW,
+      })),
+      { w: this.view.width, h: this.view.height, top: TOP_INSET, bottom: BOTTOM_INSET },
+    );
+    this.farChips.forEach((f, i) => {
+      const [ax, ay] = anchors[i] as Pt;
+      const s = spots[i];
+      f.flag.setVisible(true).setPosition(ax, ay);
+      f.ring?.setVisible(true).setPosition(ax, ay);
+      f.full.setVisible(!!s && !s.compact);
+      f.compact.setVisible(!!s && s.compact);
+      if (s) (s.compact ? f.compact : f.full).setPosition(s.x, s.y);
+    });
+  }
+
+  // ---------------------------------------------------------------- input and motion
+
+  protected tap(x: number, y: number) {
+    const i = this.geo.regionAt(x, y);
+    if (i === null) {
+      this.selected = null;
+      this.drawSelection();
+      this.onSelect(null);
+      return;
+    }
+    if (this.tier === 'far') {
+      // Far-zoom territories are smaller than a finger: fly in first, open the card on the next tap.
+      this.focus(x, y, OPENING_ZOOM);
+      return;
+    }
+    this.selected = i;
+    this.drawSelection();
+    this.onSelect(this.region(i).id);
+  }
+
+  private drawSelection() {
+    const g = this.selection;
+    g.clear();
+    if (this.selected === null) return;
+    const cell = this.geo.cells[this.selected];
+    if (!cell) return;
+    g.lineStyle(9, WORLD.ink, 0.5).strokePoints(this.poly(cell), true, true);
+    g.lineStyle(5, 0xffffff, 1).strokePoints(this.poly(cell), true, true);
+  }
+
+  protected override animate(time: number) {
+    if (this.reduced) return;
+    // Clouds drift a little over unknown land (motion with a cause: the fog).
+    for (const c of this.clouds) c.img.setX(c.x + Math.sin(time / 2600 + c.phase) * 8);
+  }
+
+  protected override motionChanged() {
+    if (this.reduced) for (const c of this.clouds) c.img.setX(c.x);
+  }
+}
+
+function clipName(s: string, max: number) {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}

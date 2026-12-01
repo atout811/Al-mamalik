@@ -94,6 +94,8 @@ export type CustomCtx = {
 export type PanelModel = {
   /** Load the Tiny Swords tower and wall tiles used by an outpost card. */
   regionDefenceArt?: boolean;
+  /** Load the pack sprites used for map sites (forest, quarry, pasture, gold vein). */
+  siteArt?: boolean;
   /** Sheet and modal: heading beside the close button. */
   title?: string;
   blocks: Block[];

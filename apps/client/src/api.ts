@@ -131,13 +131,8 @@ export interface InvitePreview {
 }
 
 /** Step-2 placeholder map of a running season (step 3 replaces it). */
-export interface SeasonMapView {
-  season: { id: string; number: number; startsAt: number; endsAt: number };
-  myKingdomId: string | null;
-  kingdoms: { id: string; name: string; color: number; capitalRegionId: string | null }[];
-  regions: { id: string; name: string; terrain: string; x: number; y: number; ownerId: string | null }[];
-  roads: [string, string][];
-}
+import type { SeasonMapView } from '@mamalik/shared';
+export type { SeasonMapView };
 
 export interface SeasonSummary {
   id: string;

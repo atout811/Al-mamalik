@@ -8,6 +8,9 @@
 pnpm playtest:start --players 6 --speed 360 --reset
 ```
 
+A second run beside a running one: set `PLAYTEST_DIR=.playtest-<name>`, `PLAYTEST_API_PORT` and
+`PLAYTEST_CLIENT_PORT` for both the API and the client; it keeps its own DB and Vite cache.
+
 Keep that process running. It prints the season ID and a URL for each player, `bot1` through `bot6`.
 The API listens on `127.0.0.1:3100`. Use the `playtest-client` launch entry or run
 `pnpm --filter @mamalik/client playtest` in a second terminal for the optional browser on
