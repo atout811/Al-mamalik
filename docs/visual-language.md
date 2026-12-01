@@ -1,0 +1,175 @@
+# Visual language: "الدنيا الصغيرة" (Small World)
+
+> **Binding.** Every screen, sprite and motion in the game follows this file. If a screen needs something that
+> isn't here, add it to this file first (with the user's OK), then build it. Game rules live in `docs/GDD.md`.
+> Agreed with the user on 2026-12-01. The discussion behind it is in `docs/archive/design-v2/`.
+
+## The chosen direction
+
+The game looks like a **small living diorama** drawn in the Tiny Swords style we already own: chunky pixel
+sprites, soft green land, teal water with foam, wood and paper UI. The world is one continuous landmass. Kingdoms
+are told apart by coloured borders, castles and flags in their owner's colour. Things happen on the map where you
+can see them: soldiers walk along roads, burnt sites smoke, unknown land sits under clouds.
+
+We looked at three directions (diorama, war-table parchment, flat Mamluk mosaic). The user chose the diorama's
+art style, then rejected the first map (separate islands felt like isolated cases and the other kingdoms felt
+absent) and the first battle (too poor). Version 2 below fixes both and is what we agreed.
+
+**Reference frames** (mockups, not final art):
+- Live page: <https://claude.ai/artifact/HpD2aLGR6uAXawLkXKiwJu> (private to the user)
+- Snapshot: [`visual-refs/small-world-v2.png`](visual-refs/small-world-v2.png)
+
+| Frame | What it shows |
+| --- | --- |
+| Map, close zoom | Your land at about 1.35×. Each region has a border in its owner's colour and its sites drawn inside it (trees = forest, rocks = quarry, sheep = pasture, field = farm, gold stones = gold vein) with ★ richness. Roads between regions are the graph. Your army walks a road with a timer chip; an enemy army comes with a red warning chip. |
+| Map, far zoom | The whole room: 12 kingdoms with a flag and name chip at each capital, the number of regions shown as small flags, alliance / war / broken-treaty lines between capitals, and fog with clouds over land not seen yet. |
+| Region card | Bottom sheet (Banner paper) over the dimmed map: ribbon title in the owner's colour, the sites with stars, building and output, free slots, defence summary with squad figures, the last event ("كريم هجم امبارح…"), and actions. |
+| Battle setup | The arena takes the region's terrain (forest on a flank, river with a ford). Dashed 3×5 grid per side. Your squads on your half; the enemy half is under cloud except scouted squads. A wood tray at the bottom holds the 5 unit types with remaining counts. |
+| Battle replay | Same terrain without the grid. Squads move, arrows arc, dust at the clash, healer glow, squads drawn with fewer figures as they lose men. Two strength bars, round counter, one narration line, play / speed / "ابعتها للجروب". |
+| Unit roster | The 5 unit types with role and weakness, and a dashed slot for cavalry later. |
+
+## Art source (decided 2026-12-01)
+
+We use the **free Tiny Swords pack** by Pixel Frog (<https://pixelfrog-assets.itch.io/tiny-swords>).
+It is "name your own price" at $0. The licence allows commercial use and editing, credit is optional, and
+redistributing or reselling the assets, or using them to train AI, is not allowed.
+Cavalry and walls are not in the free pack. We draw them ourselves in the same style, or postpone them.
+The paid **Tiny Swords: Warfare** expansion (cavalry, king, walls, towers, siege; about $15–30, early access)
+is the upgrade path if we ever want to pay. It is not part of the plan now.
+
+We compared it with other packs, free and paid: MiniWorld + Puny Characters (Shade, CC0), Mini Medieval + desert,
+Cute Fantasy, Tiny Kingdom Armies, Kenney Medieval RTS, CitrusGames units, Ivess tileset and VectoRaith's Arabian
+buildings. None covers soldiers, land, buildings and UI at the same quality and size, and mixing packs breaks the
+look. The comparison is at <https://claude.ai/artifact/6HrSfMYqsE3cDJjN8wdDRR> (private). We use VectoRaith's
+Arabian buildings only as a reference when drawing domes, arches and palms in our own style.
+
+## How each frame serves "people and politics"
+
+- Player **names** are on every owned region (ribbon nameplate) and every capital flag. You always see whose
+  land you are looking at.
+- **Consequences stay visible as state**: a burnt site keeps smoke or rubble, a lost region changes colour, a
+  broken treaty is drawn on the far map. Effects alone are not enough; a player who missed the moment still sees
+  the result.
+- **Threats are physical**: an army is soldiers on a road with a timer, not a row in a list.
+- The far zoom is the **politics view**: who is big, who is allied, who betrayed whom. It should look good as a
+  WhatsApp screenshot.
+
+## Palette
+
+Taken from the Tiny Swords art so UI and world match. Exact values go into a theme config file, not into code.
+
+| Role | Colour | Use |
+| --- | --- | --- |
+| Grass | `#8fb54a` (pack tile) | land |
+| Water | `#47aba9` (pack tile) + foam `#dcf8f0` | sea, lakes, rivers |
+| Cliff | `#4b7a73` / `#2f4f4b` | land edge depth |
+| Wood | `#8a5a3a`, dark `#3a2210` | HUD bars, trays |
+| Paper | `#f0e2c0` | sheets, cards, chips |
+| Ink | `#3a2210` | text on paper, outlines |
+| Star gold | `#ffd54a` with ink outline | richness stars |
+| Danger | `#8a2a20` | incoming attack, losses, red buttons |
+| Gain | `#2e6a3a` | production, gains |
+| Neutral / bandits | pack black units `#56657e` | bandits, unowned land |
+
+**Player colours (12):** blue `#3d8aa6`, red `#c8544a`, yellow `#c9a83d`, purple `#9a68a3`, green `#5a9a4a`,
+orange `#d9823b`, pink `#d06a96`, teal `#2f9e8f`, navy `#4a5fa8`, lime `#9bb83a`, wine `#8a2f45`,
+brown `#8a5a3a`. The pack ships only blue, red, yellow, purple and black sprites, and black is kept for bandits.
+The other 8 colours are made by a
+**palette-swap shader** on the nearest base sprite (the mockup fakes this with CSS filters). A player's colour is
+used for: region border band and tint, castle/house/tower, soldiers, nameplate ribbon, flag. Each player also needs a
+**second cue besides colour** (flag shape or symbol) so close colours and colour-blind players still work.
+
+## Typography (Arabic, RTL)
+
+- **Display: Lalezar.** Ribbon titles, region name on the card, round counter, big numbers. Chunky and playful,
+  fits the pixel art.
+- **UI and body: Cairo** (600–800 for labels, 400 for sentences). Nameplates, chips, rows, narration.
+- **Arabic-Indic digits** (٠١٢٣…) everywhere in the game.
+- **Minimum 12px at a 360px-wide screen**; 14px for anything a player must read to decide.
+- **Text over the map always has an outline or sits on a chip/ribbon.** Never plain text on grass.
+- All text is drawn in Phaser with `rtl: true` and must be checked on a real phone. The mockups used canvas text
+  in a browser, which is not proof that Phaser renders it the same.
+
+## Components
+
+Every screen is built from this list. A new screen that needs something else adds it here first.
+
+| Component | Built from | Notes |
+| --- | --- | --- |
+| **HUD bar** | WoodTable 9-slice | Top: resources with pack icons + day counter chip. Bottom: 4 round nav buttons with labels. |
+| **Sheet** | Banner 9-slice (paper with rolled bottom) | Slides up from the bottom over the dimmed world. Region card, army, treaty, journal. |
+| **Title ribbon** | BigRibbons 3-slice, row = owner colour | Sheet and arena titles. Neutral uses the black row. |
+| **Nameplate** | BigRibbons, small | Under each region on the map: "region · owner". |
+| **Card row** | paper tint rounded rect | Icon or sprite on the start side, name, stars, state, output on the end side. Empty or actionable rows use a warm highlight. |
+| **Button** | BigBlueButton / BigRedButton 9-slice | Blue = normal action. Red = war or irreversible (march, attack, break treaty). |
+| **Round button** | SmallBlueRoundButton | Nav and replay controls. |
+| **Chip** | paper pill with ink border | Timers, terrain tags, legend, hints. Danger chip is solid red with white text. |
+| **Map marker: army** | 3–4 soldier sprites on the road + timer chip | Own army: paper chip with owner-colour text. Enemy coming: red ⚠ chip. |
+| **Map marker: site** | terrain sprites inside the region + ★ under them | Forest, quarry, pasture, farm, gold vein, iron mine. |
+| **Kingdom flag** | pole + pennant in player colour + name chip | Far zoom only. Your own capital gets a white ring and "إنت". |
+| **Politics line** | dashed line between capitals + label chip | Alliance gold, war red, broken treaty grey with ✗. |
+| **Fog** | dark gradient + drifting clouds (pack) | Unknown land. Known but distant land stays visible. |
+| **Battle squad** | 3 figures of one unit type + count badge | Fewer figures as the squad shrinks. Badge in owner colour. |
+| **Formation tile** | dashed outline; gold outline = drop target | Setup only. Hidden during replay. |
+| **Unit tray card** | paper card with sprite, name, remaining count | Greyed when none left. Drag to a tile. |
+| **Strength bar** | rounded bar in player colour on dark wood | Battle header. |
+
+## Battle look (rules are in `docs/GDD.md`)
+
+- **One tile = one squad** of a single type. Up to 8 squads on a 3×5 half-board; extra squads wait in reserve
+  (the tray shows them).
+- **Counters** (rules in `docs/GDD.md` §7–8): Spearmen beat Swordsmen, Swordsmen beat Archers, Archers
+  beat Spearmen; Levy has no counter; Archers target Healers. The roster card shows each unit's "beats" and
+  "beaten by" with small unit icons so players learn the triangle without reading rules.
+- **5 unit types from the pack:** حشد Levy (Pawn), سيافة Swordsmen (Warrior), رماحة Spearmen (Lancer, on foot),
+  رماة Archers (Archer), حكيم Healer (Monk). Cavalry is a possible 6th type that needs new art.
+- **Depth through position, terrain and information**, not more unit types. The arena is the attacked region's
+  terrain. 
+- Sides face each other left and right because the sprites are side-view. On a portrait phone this fits 3 columns
+  per side with a river or gap in the middle.
+
+## Motion principles
+
+1. **Motion has a source.** Soldiers walk along roads, smoke rises from a burnt site, clouds drift over fog. No
+   decorative motion without a cause in the game.
+2. **Results stay after the motion ends.** Every effect leaves a state the player can see later.
+3. **UI motion is short.** Sheet slide about 200 ms, ribbon unfurl, button press using the pack's pressed frames.
+   Nothing bounces for long.
+4. **The battle is the show.** Replays use the pack's run, attack, shoot and heal animations at 1× / 2×, with
+   dust and hit effects from `Particle FX`. This is the one place for spectacle.
+5. **Respect reduced motion**: idle loops stop and the battle can skip to the result.
+
+## Assets we still need
+
+- Palette-swap shader for 8 extra player colours, plus a second identity cue per player (flag symbol).
+- Farm field sprite (drawn in code in the mockup), iron mine, a clearer gold vein.
+- Mountains / raised land. The tileset's cliff tiles need work to use.
+- Bridge over rivers, and a ford for the arena.
+- Arena terrain sets per region type: plain, forest, river, hill, walled (defender).
+- One consistent resource icon set matching the final resource list.
+- Capital / throne marker on the map.
+- Cavalry unit (optional, later). Drawn by us, or Warfare if we ever pay.
+- Walls and gates for defended regions and the walled arena. Drawn by us.
+- Arabic flavour on top of the pack's style: flags, domes, palms, sandy palette variants.
+
+## Agreed
+
+- Art style: Tiny Swords "small world" diorama, wood and paper UI. No web-page look.
+- Art source: the free Tiny Swords pack only. Missing pieces are drawn by us in the same style. No paid packs now.
+- The map is one continuous landmass with region borders, not islands.
+- Regions show their sites as sprites with ★ richness.
+- Two map zooms: close (my land, sites) and far (whole room, flags, politics, fog).
+- 12 player colours via palette swap. Names are visible on regions and flags.
+- Region card is a bottom sheet with sites, free slots, defence, last event and actions.
+- Battles: one tile = one squad, 5 unit types from the pack, the region's terrain shapes the arena, enemy hidden
+  except scouted squads, replay with narration and a WhatsApp share button.
+
+## Open questions
+
+- Are the 8 shader colours (green, orange, pink, teal, navy, lime, wine, brown) distinct enough on a real phone?
+  Which second cue per player (flag symbol, shape)?
+- Is the close zoom still too busy with ~12 kingdoms? Should roads show only near your land?
+- Should the battle replay be portrait (as mocked) or rotate to landscape?
+- The resource list in the HUD depends on the final economy (wood, food, stone, iron, gold?).
+- How the capital looks different from other regions (perks are in `docs/GDD.md` §4).
+- Map size per room (regions per player) decides how much the close zoom has to hold.
