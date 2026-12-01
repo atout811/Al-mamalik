@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle, type SimLog } from '@mamalik/shared';
-import { effectLine, lossLine, narrateRound, openingLine, resultTitle } from './narration.ts';
+import {
+  effectLine,
+  lossLine,
+  MOMENT_MAX,
+  narrateRound,
+  openingLine,
+  pickMoments,
+  resultTitle,
+} from './narration.ts';
 import { buildFrames, figureCount, losses } from './timeline.ts';
 
 const names = { attacker: 'كريم', defender: 'سارة' };
@@ -57,17 +65,37 @@ describe('narration', () => {
     expect(openingLine('الوادي')).toContain('الوادي');
   });
 
-  it('stages crits, broken walls and routs as moments', () => {
+  it('tells a crit only when it wipes a squad, and stages broken walls and routs', () => {
     const seen = new Set<string>();
-    for (let seed = 0; seed < 30; seed++) {
+    for (let seed = 0; seed < 40; seed++) {
       const log = fight(seed % 2 ? 'fenced' : 'balanced', seed);
       for (let r = 1; r <= log.rounds.length; r++) {
         const n = narrateRound(log, r, names);
         if (n.moment) seen.add(n.moment);
-        if (n.moment === 'crit') expect(n.text.startsWith('ضربة قاضية!')).toBe(true);
+        if (n.moment === 'crit') {
+          expect(n.text.startsWith('ضربة قاضية!')).toBe(true);
+          expect(log.rounds[r - 1]?.some((e) => e.t === 'die')).toBe(true);
+        }
       }
     }
-    expect([...seen].sort()).toEqual(expect.arrayContaining(['broken', 'crit', 'rout']));
+    expect([...seen]).toEqual(expect.arrayContaining(['broken', 'rout']));
+  });
+
+  it('picks at most 2 ribbon moments, 3 rounds apart, walls first', () => {
+    let walls = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const log = fight(seed % 2 ? 'fenced' : 'walled', seed);
+      const m = pickMoments(log);
+      expect(m.size).toBeLessThanOrEqual(MOMENT_MAX);
+      const rounds = [...m.keys()];
+      if (rounds.length === 2)
+        expect(Math.abs((rounds[0] ?? 0) - (rounds[1] ?? 0))).toBeGreaterThanOrEqual(3);
+      if (log.summary.brokenPieces.length) {
+        expect(m.size).toBeGreaterThan(0);
+        walls += [...m.values()].filter((t) => t !== 'ضربة قاضية!').length > 0 ? 1 : 0;
+      }
+    }
+    expect(walls).toBeGreaterThan(0);
   });
 
   it('writes the result card lines', () => {

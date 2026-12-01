@@ -44,12 +44,14 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
         moment: 'broken',
       };
     }
+  // A crit is told only when it finishes a squad off (it is ~5% of hits: telling every one is noise).
+  const dying = new Set(events.flatMap((e) => (e.t === 'die' ? [e.s] : [])));
   const crit = events
-    .filter((e) => e.t === 'hit' && e.crit)
+    .filter((e) => e.t === 'hit' && e.crit && dying.has(e.to))
     .sort((a, b) => (b.t === 'hit' ? b.kill : 0) - (a.t === 'hit' ? a.kill : 0))[0];
   if (crit && crit.t === 'hit')
     return {
-      text: `ضربة قاضية! ${who(crit.s)} وقّعوا ${arDigits(crit.kill)} من ${who(crit.to)}`,
+      text: `ضربة قاضية! ${who(crit.s)} خلّصوا على ${who(crit.to)}`,
       moment: 'crit',
     };
   const rout = events.find((e) => e.t === 'rout');
@@ -74,6 +76,37 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
   if (events.some((e) => e.t === 'wall')) return { text: 'بيخبطوا في الحصن', moment: null };
   if (events.some((e) => e.t === 'move')) return { text: 'الجيشين بيقربوا من بعض', moment: null };
   return { text: 'الجيشين واقفين يستنوا', moment: null };
+}
+
+/** A big ribbon moment: at most `MOMENT_MAX` per battle, never two within `MOMENT_GAP` rounds. */
+export const MOMENT_MAX = 2;
+export const MOMENT_GAP = 3;
+
+/**
+ * Picks the battle's ribbon moments by importance: a wall or tower falling (3), a fence falling (2), a squad
+ * wiped by a crit (2.5). Earlier rounds win ties. Returns round → ribbon text.
+ */
+export function pickMoments(log: SimLog): Map<number, string> {
+  const found: { round: number; weight: number; text: string }[] = [];
+  log.rounds.forEach((events, i) => {
+    const round = i + 1;
+    for (const e of events)
+      if ((e.t === 'hit' || e.t === 'wall') && e.broken) {
+        const kind = log.pieces[e.piece ?? -1]?.kind ?? 'wall';
+        found.push({ round, weight: kind === 'fence' ? 2 : 3, text: `${PIECE_AR[kind]} وقع!` });
+      }
+    const dying = new Set(events.flatMap((e) => (e.t === 'die' ? [e.s] : [])));
+    if (events.some((e) => e.t === 'hit' && e.crit && dying.has(e.to)))
+      found.push({ round, weight: 2.5, text: 'ضربة قاضية!' });
+  });
+  found.sort((a, b) => b.weight - a.weight || a.round - b.round);
+  const picked = new Map<number, string>();
+  for (const m of found) {
+    if (picked.size >= MOMENT_MAX) break;
+    if ([...picked.keys()].some((r) => Math.abs(r - m.round) < MOMENT_GAP)) continue;
+    picked.set(m.round, m.text);
+  }
+  return picked;
 }
 
 export const openingLine = (place: string): string => `المعركة بدأت في ${place}`;

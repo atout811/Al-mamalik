@@ -39,7 +39,15 @@ import {
   type Faction,
   type TsUnit,
 } from '../ui/tsAssets.ts';
-import { effectLine, lossLine, narrateRound, openingLine, resultTitle, type SideNames } from './narration.ts';
+import {
+  effectLine,
+  lossLine,
+  narrateRound,
+  openingLine,
+  pickMoments,
+  resultTitle,
+  type SideNames,
+} from './narration.ts';
 import { ARENA_FOOTER, ARENA_HEADER, arenaLayout, BADGE_H, squadSlots, type ArenaLayout } from './layout.ts';
 import { buildFrames, figureCount, losses, type Frame, type SquadFrame } from './timeline.ts';
 
@@ -69,9 +77,14 @@ export interface ArenaOptions {
   readonly onAgain?: () => void;
 }
 
-/** Base round length at 1× (ms). */
-const ROUND_MS = 1300;
+/** Round rhythm at 1× (ms): walk one cell, then strike; the beat closes the round. */
+const MOVE_MS = 440;
+const ENTER_MS = 650;
+const ROUND_BEAT = 320;
 const MOMENT_HOLD = 700;
+/** Archer: draw-and-release frames before the arrow leaves, then its flight. */
+const ARROW_RELEASE = 420;
+const ARROW_FLIGHT = 330;
 const HEADER = ARENA_HEADER;
 const FOOTER = ARENA_FOOTER;
 const DEPTH_FX = 4000;
@@ -92,6 +105,16 @@ const STRIKE: Record<TsUnit, string> = {
   monk: 'heal',
 };
 /** The lancer sheet is drawn larger (320 px frames) than the others (192 px). */
+/** When a strike lands after the attack frames start, per sprite (timed to the pack's frames at 10 fps). */
+const LAND_AFTER: Record<TsUnit, number> = {
+  pawn: 170,
+  warrior: 170,
+  lancer: 200,
+  archer: ARROW_RELEASE + ARROW_FLIGHT,
+  monk: 350,
+};
+/** How long the strike sheet plays before the figure stands ready again. */
+const SWING_MS: Record<TsUnit, number> = { pawn: 400, warrior: 420, lancer: 320, archer: 800, monk: 1000 };
 const SPRITE_SCALE: Record<TsUnit, number> = { pawn: 1, warrior: 1, lancer: 0.69, archer: 1, monk: 1 };
 const PLAYER_FACTION: readonly Faction[] = ['blue', 'red', 'yellow', 'purple'];
 type SealGlyph = 'play' | 'pause' | 'skip' | 'replay' | '1x' | '2x';
@@ -114,6 +137,8 @@ type Actor = {
   y: number;
   men: number;
   gone: boolean;
+  /** Facing: 1 = right, -1 = left. */
+  dir: 1 | -1;
 };
 
 type PieceArt = {
@@ -147,6 +172,7 @@ const BANNER: Record<Faction, BannerColor> = {
 
 export class ArenaScene extends Phaser.Scene {
   private readonly frames: Frame[];
+  private readonly moments: Map<number, string>;
   private readonly names: SideNames;
   private readonly faction: Record<SimSideId, Faction>;
   private readonly tint: Record<SimSideId, number>;
@@ -181,6 +207,7 @@ export class ArenaScene extends Phaser.Scene {
   ) {
     super('arena');
     this.frames = buildFrames(opts.log);
+    this.moments = pickMoments(opts.log);
     this.names = { attacker: opts.attacker.name, defender: opts.defender.name };
     const a = factionFor(opts.attacker.color);
     this.faction = { attacker: a, defender: factionFor(opts.defender.color, a) };
@@ -473,6 +500,7 @@ export class ArenaScene extends Phaser.Scene {
         y: 0,
         men: s.size,
         gone: false,
+        dir: s.side === 'attacker' ? 1 : -1,
       });
     }
   }
@@ -483,6 +511,31 @@ export class ArenaScene extends Phaser.Scene {
     else fig.play({ key, startFrame: (actor.id * 3 + actor.figs.indexOf(fig)) % 4 }, true);
   }
 
+  /** Shorter tweens under reduced motion. */
+  private ms(n: number): number {
+    return this.reduced ? Math.round(n * 0.4) : n;
+  }
+
+  /** Where figure `i` of a squad standing at (x, y) puts its feet: the cell slot plus a small seeded offset. */
+  private slotPos(actor: Actor, i: number, x = actor.x, y = actor.y): { x: number; y: number } {
+    const o = squadSlots(this.cellW, this.cellH).figs[i] ?? { dx: 0, dy: 0 };
+    const k = actor.id * 3 + i;
+    return {
+      x: x + o.dx + (hash01(k, 11) - 0.5) * 0.08 * this.cellW,
+      y: y + o.dy + (hash01(k, 17) - 0.5) * 0.06 * this.cellH,
+    };
+  }
+
+  private homeDir(actor: Actor): 1 | -1 {
+    return actor.side === 'attacker' ? 1 : -1;
+  }
+
+  /** Turn the squad's figures towards `targetX` (sprites face right; flipped faces left). */
+  private face(actor: Actor, targetX: number) {
+    if (Math.abs(targetX - actor.x) > 1) actor.dir = targetX < actor.x ? -1 : 1;
+    for (const f of actor.figs) f.setFlipX(actor.dir < 0);
+  }
+
   /** Put the squad at board cell (x, y) at once. */
   private placeAt(actor: Actor, x: number, y: number) {
     actor.x = this.cx(x);
@@ -491,27 +544,54 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private layoutFigs(actor: Actor) {
-    const slots = squadSlots(this.cellW, this.cellH);
     actor.figs.forEach((f, i) => {
-      const o = slots.figs[i] ?? { dx: 0, dy: 0 };
-      f.setPosition(actor.x + o.dx, actor.y + o.dy);
-      f.setDepth(f.y);
+      const p = this.slotPos(actor, i);
+      f.setPosition(p.x, p.y).setDepth(p.y);
     });
+    this.placeBadge(actor);
+  }
+
+  private placeBadge(actor: Actor) {
+    const slots = squadSlots(this.cellW, this.cellH);
     actor.badge
       .setPosition(actor.x + slots.badge.dx, actor.y + slots.badge.dy)
       .setDepth(actor.y + this.cellH);
   }
 
-  private setMen(actor: Actor, men: number) {
+  /** Shows as many figures as the head count asks; with `animate`, the ones that go fall where they stood. */
+  private setMen(actor: Actor, men: number, animate = false) {
     actor.men = men;
     const show = figureCount(men, actor.size);
     actor.figs.forEach((f, i) => {
       const was = f.visible;
-      f.setVisible(i < show && !actor.gone);
-      if (f.visible && !was) this.idle(actor, f);
+      const want = i < show && !actor.gone;
+      if (was && !want && animate) this.fall(f, i * 60);
+      else f.setVisible(want);
+      if (want && !was) {
+        f.setAlpha(1)
+          .setAngle(0)
+          .setFlipX(actor.dir < 0);
+        this.idle(actor, f);
+      }
     });
     setKitText(actor.badgeText, arDigits(men));
     actor.badge.setVisible(men > 0 && !actor.gone);
+  }
+
+  /** One figure falls and fades where it stood (never pops out). */
+  private fall(f: Phaser.GameObjects.Sprite, delay = 0) {
+    if (!f.visible) return;
+    f.stop();
+    this.tweens.add({
+      targets: f,
+      angle: f.flipX ? 85 : -85,
+      y: f.y + 3,
+      alpha: 0,
+      delay: this.reduced ? 0 : delay,
+      duration: this.ms(480),
+      ease: 'Quad.easeIn',
+      onComplete: () => f.setVisible(false).setAlpha(1).setAngle(0),
+    });
   }
 
   /** Draws a frame without motion (start, skip to result). */
@@ -521,11 +601,11 @@ export class ArenaScene extends Phaser.Scene {
       const actor = this.actors.get(s.id);
       if (!actor) continue;
       actor.gone = s.state !== 'field';
+      actor.dir = this.homeDir(actor);
       if (s.x !== null && s.y !== null) this.placeAt(actor, s.x, s.y);
       for (const f of actor.figs) {
-        f.setAlpha(1)
-          .setAngle(0)
-          .setFlipX(actor.side === 'defender');
+        f.setAlpha(1).setAngle(0).clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
+        f.setFlipX(actor.dir < 0);
         this.idle(actor, f);
       }
       this.setMen(actor, s.men);
@@ -539,6 +619,10 @@ export class ArenaScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ playback
 
+  /**
+   * One round, in a readable rhythm: reserves enter and squads walk first, then strikes (melee lunges, arrows
+   * in flight, heals), then deaths and routs, then a short beat. Times are at 1×; the scene's time scale does 2×.
+   */
   private playRound(r: number) {
     const events = this.log.rounds[r - 1];
     const frame = this.frames[r];
@@ -547,36 +631,42 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     this.round = r;
-    const line = narrateRound(this.log, r, this.names);
-    this.say(line.text);
-    const T = ROUND_MS;
-    const strikers = new Set<number>();
-    let heavy = false;
+    this.say(narrateRound(this.log, r, this.names).text);
 
+    const moves = events.filter((e) => e.t === 'move' || e.t === 'enter');
     for (const e of events) {
-      if (e.t === 'enter') this.enter(e.s, e.x, e.y, T * 0.35);
-      else if (e.t === 'move') this.move(e.s, e.x, e.y, T * 0.4);
+      if (e.t === 'enter') this.enter(e.s, e.x, e.y, r);
+      else if (e.t === 'move') this.move(e.s, e.x, e.y, r);
     }
+    const attackAt = moves.length ? MOVE_MS + 100 : 120;
+    let lastLand = 0;
+    let heavy = false;
+    const strikers = new Set<number>();
     for (const e of events) {
       if (e.t !== 'hit' && e.t !== 'wall' && e.t !== 'heal') continue;
+      const a = this.actors.get(e.s);
+      if (!a) continue;
+      const land = LAND_AFTER[a.unit];
+      lastLand = Math.max(lastLand, land);
       if (!strikers.has(e.s)) {
         strikers.add(e.s);
-        this.time.delayedCall(T * 0.08, () => this.strike(e));
+        this.time.delayedCall(attackAt, () => this.strike(e));
       }
       if (e.t === 'hit') {
         heavy ||= !!e.crit;
-        const shooter = this.actors.get(e.s);
-        const flight = shooter?.unit === 'archer' || shooter?.unit === 'lancer' ? T * 0.35 : 0;
-        if (shooter?.unit === 'archer') this.time.delayedCall(T * 0.2, () => this.arrow(e.s, e.to, flight));
-        this.time.delayedCall(T * 0.55, () => this.land(e));
+        if (a.unit === 'archer') this.time.delayedCall(attackAt + ARROW_RELEASE, () => this.arrow(e.s, e.to));
+        this.time.delayedCall(attackAt + land, () => this.land(e));
       } else if (e.t === 'wall') {
-        this.time.delayedCall(T * 0.55, () => this.pieceHit(e.piece, e.crit === true));
+        this.time.delayedCall(attackAt + land, () => this.pieceHit(e.piece, e.crit === true));
       } else {
-        this.time.delayedCall(T * 0.55, () => this.heal(e.s, e.to, e.back));
+        this.time.delayedCall(attackAt + land, () => this.heal(e.s, e.to, e.back));
       }
     }
-    // Every count is set from the frame at the end, so the picture never drifts from the log.
-    this.time.delayedCall(T * 0.7, () => {
+    if (strikers.size) this.time.delayedCall(attackAt + lastLand, () => play(heavy ? 'hitHeavy' : 'hit'));
+
+    // Deaths, routs and the true counts from the frame, so the picture never drifts from the log.
+    const settle = (strikers.size ? attackAt + lastLand : moves.length ? MOVE_MS : 0) + 120;
+    this.time.delayedCall(settle, () => {
       for (const e of events) if (e.t === 'rout') this.rout(e.s);
       for (const e of events) if (e.t === 'die') this.die(e.s);
       for (const p of frame.pieces) {
@@ -585,146 +675,190 @@ export class ArenaScene extends Phaser.Scene {
       }
       for (const s of frame.squads) {
         const actor = this.actors.get(s.id);
-        if (actor && s.state === 'field') this.setMen(actor, s.men);
+        if (actor && s.state === 'field') this.setMen(actor, s.men, true);
       }
       this.updateHeader(frame);
     });
-    if (strikers.size) this.time.delayedCall(T * 0.55, () => play(heavy ? 'hitHeavy' : 'hit'));
 
-    const hold = line.moment === 'crit' || line.moment === 'broken' ? MOMENT_HOLD : 0;
-    if (hold)
-      this.time.delayedCall(T * 0.58, () =>
-        this.moment(line.moment === 'crit' ? 'ضربة قاضية!' : line.text.split('!')[0] + '!'),
-      );
-    this.next = this.time.delayedCall(T + hold, () => this.playRound(r + 1));
+    const ribbon = this.moments.get(r);
+    if (ribbon) this.time.delayedCall(settle + 80, () => this.moment(ribbon));
+    const length = Math.max(settle + ROUND_BEAT, 700) + (ribbon ? MOMENT_HOLD : 0);
+    this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
   }
 
-  private enter(id: number, x: number, y: number, ms: number) {
+  private enter(id: number, x: number, y: number, round: number) {
     const a = this.actors.get(id);
     if (!a) return;
     a.gone = false;
-    const fromX = a.side === 'attacker' ? -20 : this.w + 20;
-    a.x = fromX;
+    a.dir = this.homeDir(a);
+    // Reserves come in from their own back edge.
+    a.x = a.side === 'attacker' ? -24 : this.w + 24;
     a.y = this.cy(y);
     this.layoutFigs(a);
     this.setMen(a, a.men);
-    this.move(id, x, y, ms);
+    this.move(id, x, y, round, ENTER_MS);
   }
 
-  private move(id: number, x: number, y: number, ms: number) {
+  /** Walk to cell (x, y): every figure runs its own run frames, a little staggered and bobbing, then idles. */
+  private move(id: number, x: number, y: number, round: number, duration = MOVE_MS) {
     const a = this.actors.get(id);
     if (!a) return;
     const tx = this.cx(x);
     const ty = this.cy(y);
-    const runKey = unitTexture(a.faction, a.unit, 'run' as never);
+    this.face(a, tx);
     const into = this.log.features.some((f) => f.kind === 'water' && f.x === x && f.y === y);
-    for (const f of a.figs) {
-      if (!f.visible) continue;
-      if (!this.reduced) f.play(runKey, true);
-      f.setFlipX(tx < a.x || (tx === a.x && a.side === 'defender'));
-    }
-    const from = { x: a.x, y: a.y };
-    this.tweens.addCounter({
-      from: 0,
-      to: 1,
-      duration: ms,
+    const runKey = unitTexture(a.faction, a.unit, 'run' as never);
+    const dur = this.ms(duration);
+    if (!this.reduced && a.x > 0 && a.x < this.w) this.fx('dust1', a.x, a.y + this.cellH * 0.22, 0.4);
+    const fromX = a.x;
+    const fromY = a.y;
+    a.x = tx;
+    a.y = ty;
+    let longest = 0;
+    a.figs.forEach((f, i) => {
+      if (!f.visible) return;
+      const from = { x: f.x, y: f.y };
+      const to = this.slotPos(a, i);
+      const delay = this.reduced ? 0 : 40 + Math.round(hash01(a.id * 5 + i, round) * 40);
+      longest = Math.max(longest, delay);
+      const bob = this.reduced ? 0 : 2.5;
+      const steps = Math.max(2, Math.round(Math.hypot(tx - fromX, ty - fromY) / (this.cellW * 0.45)));
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        delay,
+        duration: dur,
+        ease: 'Sine.easeInOut',
+        onStart: () => {
+          if (!this.reduced) f.play(runKey, true);
+        },
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          const lift = Math.abs(Math.sin(t * Math.PI * steps)) * bob;
+          const py = from.y + (to.y - from.y) * t;
+          f.setPosition(from.x + (to.x - from.x) * t, py - lift).setDepth(py);
+        },
+        onComplete: () => {
+          f.setPosition(to.x, to.y);
+          if (!a.gone) this.idle(a, f);
+        },
+      });
+    });
+    const slots = squadSlots(this.cellW, this.cellH);
+    this.tweens.add({
+      targets: a.badge,
+      x: tx + slots.badge.dx,
+      y: ty + slots.badge.dy,
+      duration: dur,
+      delay: longest,
       ease: 'Sine.easeInOut',
-      onUpdate: (tw) => {
-        const t = tw.getValue() ?? 0;
-        a.x = from.x + (tx - from.x) * t;
-        a.y = from.y + (ty - from.y) * t;
-        this.layoutFigs(a);
-      },
-      onComplete: () => {
-        for (const f of a.figs) {
-          if (!f.visible) continue;
-          f.setFlipX(a.side === 'defender');
-          this.idle(a, f);
-        }
-        if (into && !this.reduced) this.fx('splash', tx, ty + this.cellH * 0.2, 0.35);
-      },
+      onComplete: () => this.placeBadge(a),
+    });
+    this.time.delayedCall(dur + longest, () => {
+      if (this.reduced || a.gone) return;
+      if (into) this.fx('splash', tx, ty + this.cellH * 0.2, 0.35);
+      else this.fx('dust1', tx, ty + this.cellH * 0.22, 0.35);
     });
   }
 
+  /** Attack frames, facing the target; melee lunges in and back with the swing. */
   private strike(e: Extract<SimEvent, { t: 'hit' | 'wall' | 'heal' }>) {
     const a = this.actors.get(e.s);
     if (!a || a.gone) return;
     const key = unitTexture(a.faction, a.unit, STRIKE[a.unit] as never);
-    let tx = a.x;
-    if (e.t === 'wall') tx = this.pieces.get(e.piece)?.x ?? a.x;
-    else tx = this.actors.get(e.to)?.x ?? a.x;
-    for (const f of a.figs) {
-      if (!f.visible) continue;
-      f.setFlipX(tx < a.x || (tx === a.x && a.side === 'defender'));
-      f.play(key, true);
-      // Looping sheets (the levy's axe) stop after one swing.
-      this.time.delayedCall(ROUND_MS * 0.42, () => {
-        if (f.active && f.visible && !a.gone) {
-          f.setFlipX(a.side === 'defender');
-          this.idle(a, f);
+    const tx = e.t === 'wall' ? (this.pieces.get(e.piece)?.x ?? a.x) : (this.actors.get(e.to)?.x ?? a.x);
+    this.face(a, tx);
+    const melee = a.unit === 'warrior' || a.unit === 'pawn' || a.unit === 'lancer';
+    a.figs.forEach((f, i) => {
+      if (!f.visible) return;
+      const delay = this.reduced ? 0 : i * 45;
+      this.time.delayedCall(delay, () => {
+        if (!f.visible || a.gone) return;
+        f.play(key, true);
+        if (melee && !this.reduced) {
+          const reach = a.dir * Math.min(9, this.cellW * 0.22);
+          this.tweens.add({
+            targets: f,
+            x: f.x + reach,
+            duration: 140,
+            ease: 'Quad.easeOut',
+            yoyo: true,
+            hold: 40,
+          });
         }
+        // Looping sheets (the levy's axe) stop after one swing; then stand ready, still facing the target.
+        this.time.delayedCall(SWING_MS[a.unit], () => {
+          if (f.active && f.visible && !a.gone) this.idle(a, f);
+        });
       });
-    }
-    // Melee lunges a few px towards its target.
-    if ((a.unit === 'warrior' || a.unit === 'pawn') && !this.reduced) {
-      const dx = Math.sign(tx - a.x) * Math.min(8, this.cellW * 0.2);
-      this.tweens.add({ targets: a.figs, x: `+=${dx}`, duration: 110, yoyo: true, delay: ROUND_MS * 0.3 });
-    }
+    });
   }
 
-  private arrow(fromId: number, toId: number, ms: number) {
+  /** Arrows on an arc, turning along their path, with a small dust puff where they land. */
+  private arrow(fromId: number, toId: number) {
     const a = this.actors.get(fromId);
     const b = this.actors.get(toId);
     if (!a || !b) return;
-    const sx = a.x;
-    const sy = a.y - this.cellH * 0.1;
     const ex = b.x;
-    const ey = b.y - this.cellH * 0.05;
-    const lift = Math.max(20, Math.abs(ex - sx) * 0.35);
-    const n = Math.min(3, a.figs.filter((f) => f.visible).length);
-    for (let i = 0; i < n; i++) {
+    const ey = b.y - this.cellH * 0.08;
+    a.figs.forEach((f, i) => {
+      if (!f.visible) return;
+      const sx = f.x + a.dir * 6;
+      const sy = f.y - this.L.figure * 0.55;
+      const jitter = (hash01(fromId * 7 + i, toId) - 0.5) * this.cellH * 0.3;
+      const lift = Math.max(18, Math.abs(ex - sx) * 0.32);
       const art = this.add
         .image(sx, sy, arrowTexture(a.faction))
-        .setScale(0.32 * (this.cellW / 44))
+        .setScale(0.3 * (this.cellW / 44))
         .setDepth(DEPTH_FX);
-      const jitter = (i - 1) * this.cellH * 0.12;
       this.tweens.addCounter({
         from: 0,
         to: 1,
-        duration: ms,
-        delay: i * 40,
+        duration: this.ms(ARROW_FLIGHT),
+        delay: this.reduced ? 0 : i * 35,
         onUpdate: (tw) => {
           const t = tw.getValue() ?? 0;
           const x = sx + (ex - sx) * t;
           const y = sy + (ey + jitter - sy) * t - lift * 4 * t * (1 - t);
-          const dx = ex - sx;
           const dy = ey + jitter - sy - lift * 4 * (1 - 2 * t);
-          art.setPosition(x, y).setRotation(Math.atan2(dy, dx));
+          art.setPosition(x, y).setRotation(Math.atan2(dy, ex - sx));
         },
-        onComplete: () => art.destroy(),
+        onComplete: () => {
+          if (!this.reduced) this.fx('dust1', art.x, art.y + this.cellH * 0.18, 0.25);
+          art.destroy();
+        },
       });
-    }
+    });
   }
 
+  /** A blow lands: knockback and a red flash; a crit is a white flash, a bigger gold number and a tiny shake. */
   private land(e: Extract<SimEvent, { t: 'hit' }>) {
     const b = this.actors.get(e.to);
+    const a = this.actors.get(e.s);
     if (!b) return;
-    if (!this.reduced) {
-      this.fx('dust1', b.x, b.y + this.cellH * 0.15, 0.5);
-      this.tweens.add({ targets: b.figs, alpha: 0.35, duration: 70, yoyo: true, repeat: 1 });
+    const away = a ? (b.x >= a.x ? 1 : -1) : -b.dir;
+    const figs = b.figs.filter((f) => f.visible);
+    for (const f of figs) {
+      if (e.crit) f.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
+      else f.setTint(0xff6a5a);
+      this.time.delayedCall(e.crit ? 110 : 140, () => f.clearTint().setTintMode(Phaser.TintModes.MULTIPLY));
+      if (!this.reduced) this.tweens.add({ targets: f, x: f.x + away * 3, duration: 80, yoyo: true });
     }
     if (e.piece !== undefined) this.pieceHit(e.piece, false);
     if (e.kill > 0)
-      this.float(b.x, b.y - this.cellH * 0.3, `−${arDigits(e.kill)}`, e.crit ? COLORS.gold : '#ffd9cc');
-    if (e.crit && !this.reduced) {
-      this.fx('explosion1', b.x, b.y, 0.35);
-      this.cameras.main.shake(180, 0.006);
-    }
+      this.float(
+        b.x,
+        b.y - this.cellH * 0.32,
+        `−${arDigits(e.kill)}`,
+        e.crit ? COLORS.gold : '#ffd9cc',
+        e.crit ? 18 : 14,
+      );
+    if (e.crit && !this.reduced) this.cameras.main.shake(110, 0.0025);
     if (e.kill <= 0) return;
     const left = Math.max(0, b.men - e.kill);
-    if (left > 0) this.setMen(b, left);
+    if (left > 0) this.setMen(b, left, true);
     else {
-      // The last figure stays up until the squad's death or rout plays at the end of the round.
+      // The last figure stays up until the squad's death or rout plays.
       b.men = 0;
       setKitText(b.badgeText, arDigits(0));
     }
@@ -735,16 +869,16 @@ export class ArenaScene extends Phaser.Scene {
     if (!art) return;
     this.tweens.add({ targets: art.gr, alpha: 0.45, duration: 80, yoyo: true, repeat: 1 });
     if (this.reduced) return;
-    this.fx('dust2', art.x - this.cellW * 0.35, art.y, heavy ? 0.7 : 0.5);
+    this.fx('dust2', art.x - this.cellW * 0.45, art.y, heavy ? 0.6 : 0.45);
   }
 
   private heal(healerId: number, id: number, back: number) {
     const b = this.actors.get(id);
     if (!b) return;
     const glow = this.add
-      .ellipse(b.x, b.y + this.cellH * 0.15, this.cellW * 1.1, this.cellH * 0.6, 0xbfffb0, 0.45)
+      .ellipse(b.x, b.y + this.cellH * 0.12, this.cellW * 1.0, this.cellH * 0.55, 0xbfffb0, 0.45)
       .setDepth(b.y - 1);
-    this.tweens.add({ targets: glow, alpha: 0, duration: 650, onComplete: () => glow.destroy() });
+    this.tweens.add({ targets: glow, alpha: 0, duration: this.ms(650), onComplete: () => glow.destroy() });
     const healer = this.actors.get(healerId);
     const fxk = healer ? unitTexture(healer.faction, 'monk', 'healFx' as never) : '';
     if (!this.reduced && fxk && this.anims.exists(fxk)) {
@@ -755,50 +889,50 @@ export class ArenaScene extends Phaser.Scene {
       s.play(fxk).once('animationcomplete', () => s.destroy());
     }
     if (back > 0) {
-      this.float(b.x, b.y - this.cellH * 0.3, `+${arDigits(back)}`, '#c9f7b8');
+      this.float(b.x, b.y - this.cellH * 0.32, `+${arDigits(back)}`, '#c9f7b8');
       this.setMen(b, Math.min(b.size, b.men + back));
     }
   }
 
+  /** The squad breaks: every figure turns and runs off its own back edge. */
   private rout(id: number) {
     const a = this.actors.get(id);
     if (!a) return;
     a.gone = true;
     a.badge.setVisible(false);
     const edge = a.side === 'attacker' ? -40 : this.w + 40;
+    a.dir = edge < a.x ? -1 : 1;
     this.float(a.x, a.y - this.cellH * 0.35, 'هربوا!', '#ffe7a8');
-    for (const f of a.figs) {
-      if (!f.visible) continue;
-      f.setFlipX(edge < a.x);
+    a.figs.forEach((f, i) => {
+      if (!f.visible) return;
+      f.setFlipX(a.dir < 0);
       if (!this.reduced) f.play(unitTexture(a.faction, a.unit, 'run' as never), true);
-      this.tweens.add({
-        targets: f,
-        x: edge,
-        alpha: 0.2,
-        duration: this.reduced ? 1 : ROUND_MS * 0.9,
+      const x0 = f.x;
+      const y0 = f.y;
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        delay: this.reduced ? 0 : i * 60,
+        duration: this.ms(Math.abs(edge - x0) * 4 + 300),
         ease: 'Sine.easeIn',
-        onComplete: () => f.setVisible(false).setAlpha(1).setX(a.x),
+        onUpdate: (tw) => {
+          const t = tw.getValue() ?? 0;
+          const lift = this.reduced ? 0 : Math.abs(Math.sin(t * Math.PI * 8)) * 2.5;
+          f.setPosition(x0 + (edge - x0) * t, y0 - lift);
+        },
+        onComplete: () => f.setVisible(false).setX(a.x),
       });
-    }
+    });
   }
 
+  /** The squad is wiped: its last figures fall where they stand. */
   private die(id: number) {
     const a = this.actors.get(id);
     if (!a) return;
     a.gone = true;
     a.badge.setVisible(false);
-    for (const f of a.figs) {
-      if (!f.visible) continue;
-      f.stop();
-      this.tweens.add({
-        targets: f,
-        angle: f.flipX ? -80 : 80,
-        alpha: 0,
-        duration: this.reduced ? 1 : 380,
-        onComplete: () => f.setVisible(false).setAlpha(1).setAngle(0),
-      });
-    }
-    if (!this.reduced) this.fx('dust2', a.x, a.y + this.cellH * 0.2, 0.55);
+    a.figs.forEach((f, i) => this.fall(f, i * 70));
+    if (!this.reduced) this.fx('dust2', a.x, a.y + this.cellH * 0.2, 0.45);
   }
 
   private fx(name: 'dust1' | 'dust2' | 'explosion1' | 'splash', x: number, y: number, scale: number) {
@@ -811,20 +945,20 @@ export class ArenaScene extends Phaser.Scene {
     s.play(key).once('animationcomplete', () => s.destroy());
   }
 
-  private float(x: number, y: number, text: string, color: string) {
-    const t = kitText(this, x, y, text, { size: 14, bold: true, color, align: 'center', stroke: '#2b2118' });
+  private float(x: number, y: number, text: string, color: string, size = 14) {
+    const t = kitText(this, x, y, text, { size, bold: true, color, align: 'center', stroke: '#2b2118' });
     t.setDepth(DEPTH_FX + 1);
     this.tweens.add({
       targets: t,
       y: y - 18,
       alpha: 0,
-      duration: 900,
+      duration: this.ms(900),
       delay: 150,
       onComplete: () => t.destroy(),
     });
   }
 
-  /** A special moment: a ribbon across the arena (crit, broken wall). */
+  /** One of the battle's few big moments (a wall falling, a squad wiped by a crit): a ribbon across the arena. */
   private moment(text: string) {
     const ribbon = kitBanner(
       this,

@@ -166,3 +166,6 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   colour**; if both sides would get the same sprite colour, the defender's shifts. Neutral (bandits, dummy) = black.
 - **Participants' share links are made when a replay opens** (idempotent), so "ابعتها للجروب" can call the phone's
   share sheet inside the tap; without the Web Share API it copies the message.
+- **Arena moments (follow-up):** crits get no ribbon (gold number, white flash, tiny shake); narration names a crit
+  only when it wipes a squad. The big ribbon is kept for at most 2 moments per battle, chosen by importance (wall
+  or tower falls 3, crit wipe 2.5, fence falls 2), never two within 3 rounds (`pickMoments`).
