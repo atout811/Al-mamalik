@@ -49,13 +49,64 @@ const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
   river: { color: 0x6cc0a8, alpha: 0.18 },
 };
 
-const ROAD = { width: 7, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
+const ROAD = { width: 5, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
 const SITE_BOX = 28;
 const STAR = 11;
 /** Centre-to-centre distance between neighbouring site markers, so each ★ group reads as its own. */
 const SITE_STEP = 52;
 /** Building scale: small enough that the sites around it stay clear. */
 const BUILDING_SCALE = 0.22;
+
+/** A gently bent path between two centres: a quadratic bezier whose bend is seeded by the road's ids. */
+function roadCurve(a: Pt, b: Pt, seed: string): Pt[] {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const bend = (((h >>> 0) % 1000) / 1000 - 0.5) * 0.36;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const cx = a[0] + dx / 2 - dy * bend;
+  const cy = a[1] + dy / 2 + dx * bend;
+  const out: Pt[] = [];
+  const n = 14;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    out.push([u * u * a[0] + 2 * u * t * cx + t * t * b[0], u * u * a[1] + 2 * u * t * cy + t * t * b[1]]);
+  }
+  return out;
+}
+
+/** Ribbon quads (no overlap, so soft alpha stays even): dark earth edge, then a lighter centre; both taper at the ends. */
+function paintRoad(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], faint: boolean) {
+  const n = pts.length - 1;
+  const fade = (i: number) => Math.min(1, Math.min(i, n - i) / 4);
+  const side = (c: Pt, d: Pt, w: number, f: number): Pt => {
+    const l = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1;
+    const k = (w / 2) * (0.25 + 0.75 * f);
+    return [(-(d[1] - c[1]) / l) * k, ((d[0] - c[0]) / l) * k];
+  };
+  const ribbon = (w: number, colour: number, alpha: number) => {
+    for (let i = 0; i < n; i++) {
+      const p = pts[i] as Pt;
+      const q = pts[i + 1] as Pt;
+      const o1 = side(pts[Math.max(0, i - 1)] as Pt, q, w, fade(i));
+      const o3 = side(p, pts[Math.min(n, i + 2)] as Pt, w, fade(i + 1));
+      const mid = (fade(i) + fade(i + 1)) / 2;
+      g.fillStyle(colour, alpha * (faint ? 0.3 : 1) * (0.15 + 0.85 * mid));
+      g.fillPoints(
+        [
+          new Phaser.Math.Vector2(p[0] + o1[0], p[1] + o1[1]),
+          new Phaser.Math.Vector2(q[0] + o3[0], q[1] + o3[1]),
+          new Phaser.Math.Vector2(q[0] - o3[0], q[1] - o3[1]),
+          new Phaser.Math.Vector2(p[0] - o1[0], p[1] - o1[1]),
+        ],
+        true,
+      );
+    }
+  };
+  ribbon(ROAD.width + 3, ROAD.edge, 0.6);
+  ribbon(ROAD.width - 1, ROAD.colour, 0.95);
+}
 
 type Label = {
   region: number;
@@ -95,6 +146,9 @@ export class SeasonMapScene extends AtlasScene {
   private levels = new Map<string, number>();
   private queue: readonly BuildQueueEntryView[] = [];
   private builders: Phaser.GameObjects.GameObject[] = [];
+  private roadsOwn: Phaser.GameObjects.Graphics | null = null;
+  private roadsAll: Phaser.GameObjects.Graphics | null = null;
+  private allRoads = false;
 
   constructor(
     host: HTMLDivElement,
@@ -385,9 +439,15 @@ export class SeasonMapScene extends AtlasScene {
     g.lineStyle(10, WORLD.water, 1).strokePoints(this.poly(line), false, true);
   }
 
+  /**
+   * Dirt paths, drawn once into two static graphics (own roads; every road). They sit under the borders,
+   * sites, stars and nameplates, bend a little (seeded by the region ids) and taper away near each centre.
+   */
   private drawRoads() {
-    const g = this.add.graphics().setDepth(5);
     const index = new Map(this.view_.regions.map((r, i) => [r.id, i]));
+    const mine = this.add.graphics().setDepth(2.5);
+    const all = this.add.graphics().setDepth(2.5);
+    const my = this.view_.myKingdomId;
     for (const [a, b] of this.view_.roads) {
       const ia = index.get(a);
       const ib = index.get(b);
@@ -397,15 +457,28 @@ export class SeasonMapScene extends AtlasScene {
       if (!pa || !pb) continue;
       const len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
       if (len < ROAD.gap * 2.2) continue;
-      const ux = (pb[0] - pa[0]) / len;
-      const uy = (pb[1] - pa[1]) / len;
-      const from: Pt = [pa[0] + ux * ROAD.gap, pa[1] + uy * ROAD.gap];
-      const to: Pt = [pb[0] - ux * ROAD.gap, pb[1] - uy * ROAD.gap];
       const faint = this.region(ia).fog === 'unseen' || this.region(ib).fog === 'unseen';
-      g.lineStyle(ROAD.width + 3, ROAD.edge, faint ? 0.15 : 0.45).lineBetween(...from, ...to);
-      g.lineStyle(ROAD.width, ROAD.colour, faint ? 0.3 : 1).lineBetween(...from, ...to);
+      const own = this.region(ia).ownerId === my || this.region(ib).ownerId === my;
+      const pts = roadCurve(pa, pb, `${a}|${b}`);
+      if (own) paintRoad(mine, pts, faint);
+      paintRoad(all, pts, faint);
     }
-    this.world.add(g);
+    this.roadsOwn = mine;
+    this.roadsAll = all;
+    this.world.add([mine, all]);
+    this.applyRoads();
+  }
+
+  /** Show every road (e.g. while planning a march) or only those touching your own regions. */
+  showAllRoads(on: boolean) {
+    this.allRoads = on;
+    this.applyRoads();
+  }
+
+  private applyRoads() {
+    const close = this.tier !== 'far';
+    this.roadsOwn?.setVisible(close && !this.allRoads);
+    this.roadsAll?.setVisible(close && this.allRoads);
   }
 
   /** Decorations by terrain, then site markers with ★ and castles / houses. */
@@ -663,6 +736,7 @@ export class SeasonMapScene extends AtlasScene {
       p.obj.setVisible(on);
       if (on) p.obj.setPosition(sx, sy + 12);
     }
+    this.applyRoads();
     this.layoutFar(tier === 'far');
   }
 
