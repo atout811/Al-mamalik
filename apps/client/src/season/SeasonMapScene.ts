@@ -26,7 +26,7 @@ import {
 import { ensureSiteTextures, SITE_ICON, SITE_TEXTURES, STAR_EMPTY_KEY, STAR_KEY } from './siteArt.ts';
 
 /** Screen px per world unit at which the close zoom (sites, nameplates) takes over from the far zoom. */
-export const CLOSE_ZOOM = 0.62;
+export const CLOSE_ZOOM = 0.85;
 const OPENING_ZOOM = 1.15;
 const MAX_ZOOM = 2.4;
 /** Labels sit below this many px of top chrome (the season chip) and above this much bottom room. */
@@ -57,8 +57,12 @@ const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
 };
 
 const ROAD = { width: 7, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
-const SITE_BOX = 30;
-const STAR = 13;
+const SITE_BOX = 28;
+const STAR = 11;
+/** Centre-to-centre distance between neighbouring site markers, so each ★ group reads as its own. */
+const SITE_STEP = 52;
+/** Building scale: small enough that the sites around it stay clear. */
+const BUILDING_SCALE = 0.22;
 
 type Label = {
   region: number;
@@ -281,7 +285,7 @@ export class SeasonMapScene extends AtlasScene {
             buildingTexture(COLOR_FACTION[owner.color % 12] ?? 'blue', 'castle'),
           )
           .setOrigin(0.5, 0.85)
-          .setScale(0.26)
+          .setScale(BUILDING_SCALE)
           .setDepth(10 + centre[1]);
         this.world.add(castle);
       } else if (owner && r.fog !== 'unseen') {
@@ -292,7 +296,7 @@ export class SeasonMapScene extends AtlasScene {
             buildingTexture(COLOR_FACTION[owner.color % 12] ?? 'blue', 'house1'),
           )
           .setOrigin(0.5, 0.85)
-          .setScale(0.26)
+          .setScale(BUILDING_SCALE)
           .setDepth(10 + centre[1]);
         this.world.add(house);
         this.closeObjects.push(house);
@@ -327,28 +331,39 @@ export class SeasonMapScene extends AtlasScene {
     }
   }
 
-  /** Sites on an arc above the centre (the nameplate hangs below it), each with its ★ underneath. */
+  /**
+   * Sites on an arc around the centre, opening downwards where the nameplate hangs. The castle or house sits
+   * in the middle; the arc keeps clear of it. Each site has its ★ on a small paper chip right under it.
+   */
   private drawSites(r: MapViewRegion, [cx, cy]: Pt, room: number, capital: boolean) {
     const sites = r.sites ?? [];
     const n = sites.length;
-    const radius = Math.min(room * 0.62, capital ? 64 : 54);
-    const span = Math.min(Math.PI * 1.25, (n - 1) * 0.62);
+    const radius = Math.max(capital ? 60 : 50, Math.min(room * 0.82, capital ? 66 : 56));
+    const span = Math.min(Math.PI * 1.45, (n - 1) * (SITE_STEP / radius));
     const faded = r.fog === 'remembered' ? 0.7 : 1;
     sites.forEach((s, k) => {
       const a = -Math.PI / 2 + (n > 1 ? -span / 2 + (span * k) / (n - 1) : 0);
       const x = cx + Math.cos(a) * radius;
-      const y = cy + Math.sin(a) * radius * 0.82 + (capital ? -4 : 6);
+      const y = cy + Math.sin(a) * radius - 4;
       const icon = SITE_ICON[s.kind];
       const parts: Phaser.GameObjects.GameObject[] = [];
       if (this.textures.exists(icon.key)) {
         const img = this.add.image(0, 0, icon.key, icon.frame ?? 0).setOrigin(0.5, 0.75);
-        img.setScale((SITE_BOX / Math.max(img.width, img.height)) * (s.kind === 'forest' ? 1.5 : 1.15));
+        img.setScale((SITE_BOX / Math.max(img.width, img.height)) * (s.kind === 'forest' ? 1.45 : 1.1));
         parts.push(img);
       }
+      const chip = this.add.graphics();
+      const cw = 3 * STAR + 8;
+      const ch = STAR + 4;
+      const top = SITE_BOX * 0.3 + 2;
+      chip.fillStyle(WORLD.paper, 1).fillRoundedRect(-cw / 2, top, cw, ch, ch / 2);
+      chip.lineStyle(1.5, WORLD.ink, 1).strokeRoundedRect(-cw / 2, top, cw, ch, ch / 2);
+      parts.push(chip);
       for (let st = 0; st < 3; st++) {
+        // Filled stars from the start (right) side, as Arabic reads.
         parts.push(
           this.add
-            .image((st - 1) * (STAR - 2), SITE_BOX * 0.42, st < s.stars ? STAR_KEY : STAR_EMPTY_KEY)
+            .image((1 - st) * STAR, top + ch / 2, st < s.stars ? STAR_KEY : STAR_EMPTY_KEY)
             .setDisplaySize(STAR, STAR),
         );
       }
@@ -382,15 +397,31 @@ export class SeasonMapScene extends AtlasScene {
 
   // ---------------------------------------------------------------- labels
 
-  private chip(text: string, colour: number | null, maxW: number, size = 12) {
-    const t = kitText(this, 0, 0, `‏${text}`, { size, bold: true, align: 'center' }).setOrigin(0.5);
-    t.setResolution(this.pixelRatio);
-    const dot = colour === null ? 0 : 12;
-    const w = Math.min(maxW, Math.ceil(t.width) + 18 + dot);
-    const inner = w - 16 - dot;
-    if (t.width > inner) t.setScale(inner / t.width);
+  /**
+   * Paper pill with ink border. Text never shrinks below its size (13 px): a long label is shortened with
+   * `shorten(cut)` (cut = letters to drop) until it fits `maxW`.
+   */
+  private chip(
+    text: string,
+    colour: number | null,
+    maxW: number,
+    size = 13,
+    shorten?: (cut: number) => string,
+  ) {
+    const dot = colour === null ? 0 : 14;
+    const make = (label: string) => {
+      const t = kitText(this, 0, 0, `‏${label}`, { size, bold: true, align: 'center' }).setOrigin(0.5);
+      t.setResolution(this.pixelRatio);
+      return t;
+    };
+    let t = make(text);
+    for (let cut = 1; shorten && t.width + 20 + dot > maxW && cut < 14; cut++) {
+      t.destroy();
+      t = make(shorten(cut));
+    }
+    const w = Math.min(maxW, Math.ceil(t.width) + 20 + dot);
     t.setX(-dot / 2);
-    const h = 24;
+    const h = 26;
     const bg = this.add.graphics();
     bg.fillStyle(WORLD.paper, 1).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
     bg.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
@@ -398,8 +429,8 @@ export class SeasonMapScene extends AtlasScene {
     if (colour !== null) {
       // Owner colour on the start (right) side: who the land belongs to at a glance.
       const d = this.add.graphics();
-      d.fillStyle(colour, 1).fillCircle(w / 2 - 12, 0, 6);
-      d.lineStyle(1.5, WORLD.ink, 1).strokeCircle(w / 2 - 12, 0, 6);
+      d.fillStyle(colour, 1).fillCircle(w / 2 - 13, 0, 6);
+      d.lineStyle(1.5, WORLD.ink, 1).strokeCircle(w / 2 - 13, 0, 6);
       parts.push(d);
     }
     const c = this.add.container(0, 0, parts);
@@ -412,10 +443,17 @@ export class SeasonMapScene extends AtlasScene {
       const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
       const mine = r.ownerId !== null && r.ownerId === this.view_.myKingdomId;
       const who = owner ? (mine ? 'إنت' : owner.name) : 'قطاع طرق';
-      const { c } = this.chip(`${r.name} · ${who}`, owner ? playerColor(owner.color) : WORLD.neutral, 132);
+      const name = r.name;
+      const { c } = this.chip(
+        `${name} · ${who}`,
+        owner ? playerColor(owner.color) : WORLD.neutral,
+        170,
+        13,
+        (cut) => `${name.slice(0, Math.max(3, name.length - cut))}… · ${who}`,
+      );
       if (r.fog === 'remembered') c.setAlpha(0.8);
       this.hud.add(c);
-      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 34 : 30 });
+      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 46 : 40 });
     });
   }
 
@@ -428,8 +466,16 @@ export class SeasonMapScene extends AtlasScene {
       const isMe = k.id === mine;
       const count = arDigits(k.regionCount);
       const name = isMe ? `${k.name} · إنت` : k.name;
-      const full = this.chip(`${name} · ${count}`, null, 124, 13);
-      const short = this.chip(isMe ? 'إنت' : clipName(k.name, 5), null, 64, 13);
+      const full = this.chip(
+        `${name} · ${count}`,
+        null,
+        140,
+        13,
+        (cut) => `${clipName(name, Math.max(4, name.length - cut))} · ${count}`,
+      );
+      const short = this.chip(isMe ? 'إنت' : clipName(k.name, 5), null, 72, 13, (cut) =>
+        clipName(k.name, Math.max(2, 5 - cut)),
+      );
       const flag = this.add.image(0, 0, flagKey(this, k.color)).setScale(0.5).setOrigin(0.27, 0.92);
       let ring: Phaser.GameObjects.Graphics | null = null;
       if (isMe) {

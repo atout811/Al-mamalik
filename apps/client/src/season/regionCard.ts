@@ -6,6 +6,7 @@ import type { MapViewRegion, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { flagKey } from '../screens/roomArt.ts';
 import {
   ensureSiteTextures,
   RICHNESS_NAME,
@@ -32,8 +33,33 @@ const RIBBON_FOR_COLOR: readonly BannerColor[] = [
   'red',
 ];
 
+/** The card never covers more than this share of the screen: the dimmed map stays visible above it. */
+const SHEET_MAX = 0.7;
 const ROW_H = 54;
 const ROW_GAP = 8;
+
+/** Whose land: flag in the owner colour, name, and what it is to you (ink, readable: you decide from it). */
+function ownerRow(who: string, role: string, color: number | null): Block {
+  const h = 64;
+  return {
+    k: 'custom',
+    h,
+    sig: `owner:${who}:${role}:${color}`,
+    draw: ({ scene, parent, w }) => {
+      const row = scene.add.container(0, 0, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
+      if (color !== null) row.add(scene.add.image(w - 30, h / 2, flagKey(scene, color)).setScale(0.5));
+      const x = color !== null ? w - 56 : w - 16;
+      const width = x - 12;
+      const name = kitText(scene, x, 22, who, { size: 17, bold: true }).setOrigin(1, 0.5);
+      if (name.width > width) name.setScale(width / name.width);
+      row.add(name);
+      row.add(
+        kitText(scene, x, 46, role, { size: 14, bold: true, color: COLORS.ink, width }).setOrigin(1, 0.5),
+      );
+      parent.add(row);
+    },
+  };
+}
 
 function sitesBlock(region: MapViewRegion): Block {
   const sites = region.sites ?? [];
@@ -87,6 +113,7 @@ export function regionCardModel(
   if (r.fog === 'unseen') {
     return {
       siteArt: true,
+      maxHeight: SHEET_MAX,
       onClose,
       blocks: [
         { k: 'title', text: r.isCapital && owner ? `عاصمة ${owner.name}` : 'أرض مجهولة', color },
@@ -118,7 +145,7 @@ export function regionCardModel(
   const blocks: Block[] = [
     { k: 'title', text: r.name ?? 'أرض', color },
     { k: 'chips', items: chips },
-    { k: 'row', title: who, subtitle: role },
+    ownerRow(who, role, owner?.color ?? null),
     { k: 'card', title: 'المواقع', children: [sitesBlock(r)] },
   ];
   if (r.fog === 'remembered') {
@@ -152,5 +179,5 @@ export function regionCardModel(
       size: 14,
     });
   }
-  return { siteArt: true, onClose, blocks };
+  return { siteArt: true, maxHeight: SHEET_MAX, onClose, blocks };
 }

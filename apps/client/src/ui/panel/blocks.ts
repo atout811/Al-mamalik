@@ -96,6 +96,8 @@ export type PanelModel = {
   regionDefenceArt?: boolean;
   /** Load the pack sprites used for map sites (forest, quarry, pasture, gold vein). */
   siteArt?: boolean;
+  /** Sheet and modal: the tallest the sheet may be, as a share of the screen (the dimmed world stays visible above). */
+  maxHeight?: number;
   /** Sheet and modal: heading beside the close button. */
   title?: string;
   blocks: Block[];

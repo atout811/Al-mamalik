@@ -291,7 +291,8 @@ export class PanelScene extends Phaser.Scene {
     this.inputs = [];
     const needed = headH + bodyH + PANEL_PAD + 12;
     this.host.onMeasure(Math.ceil(needed));
-    const panelH = Math.min(needed, h - (dismissable || this.mode === 'modal' ? 40 : 0));
+    const cap = this.model.maxHeight ? Math.round(h * this.model.maxHeight) : h;
+    const panelH = Math.min(needed, cap, h - (dismissable || this.mode === 'modal' ? 40 : 0));
     const top = h - panelH;
     const vh = panelH - headH - PANEL_PAD;
     this.frame = new Phaser.Geom.Rectangle(sx, top, sw, panelH);
