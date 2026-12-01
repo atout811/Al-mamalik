@@ -94,7 +94,9 @@ try {
     players: number;
   }>(
     `select s.id, s.starts_at, (select count(*)::int from kingdoms k where k.season_id = s.id) as players, p.clock from seasons s
-     left join local_db.playtest p on p.season_id = s.id order by s.starts_at desc limit 1`,
+     left join local_db.playtest p on p.season_id = s.id
+     -- Lobby seasons have no start yet (and would sort first in desc order); resume a started one.
+     where s.starts_at is not null order by s.starts_at desc limit 1`,
   );
   if (saved && values.players && saved.players !== players) {
     throw new Error(`This run has ${saved.players} players. Use --reset to change the roster.`);
