@@ -201,3 +201,21 @@ export function prepareKit(scene: Phaser.Scene): void {
     }
   }
 }
+
+/** The 12 player colours (docs/visual-language.md § Palette), indexed by a kingdom's or member's `color`. */
+export const PLAYER_COLORS = [
+  0x3d8aa6, 0xc8544a, 0xc9a83d, 0x9a68a3, 0x5a9a4a, 0xd9823b, 0xd06a96, 0x2f9e8f, 0x4a5fa8, 0x9bb83a,
+  0x8a2f45, 0x8a5a3a,
+] as const;
+export const playerColor = (i: number): number => PLAYER_COLORS[i % PLAYER_COLORS.length] ?? PLAYER_COLORS[0];
+
+/** World palette (docs/visual-language.md) for drawn map pieces. */
+export const WORLD = {
+  grass: 0x8fb54a,
+  water: 0x47aba9,
+  foam: 0xdcf8f0,
+  cliff: 0x4b7a73,
+  ink: 0x3a2210,
+  paper: 0xf0e2c0,
+  neutral: 0x56657e,
+} as const;

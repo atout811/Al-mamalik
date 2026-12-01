@@ -138,6 +138,11 @@ const hints: Record<RefusalDetails['code'], string> = {
     'Shipped goods are lost when the receiver’s storage is full. Wait for room, upgrade storage, or choose a smaller amount.',
   pact_renewal_unavailable:
     'Only an active pact that nobody has given notice on can be renewed, and only once the partner has not already been asked.',
+  room_not_found: 'Check the invite code with whoever sent it.',
+  room_full: 'This room has no free seat.',
+  season_already_started: 'Wait for this season to end; the next one opens the lobby again.',
+  room_too_small: 'Invite more friends before starting the season.',
+  room_season_running: 'You can leave the room once its season has ended.',
   internal: 'Try again shortly.',
 };
 

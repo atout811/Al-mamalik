@@ -1,5 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
+  CreateRoomCommand,
+  JoinRoomCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   STORAGE_HOURS,
@@ -11,6 +13,17 @@ import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
+import {
+  createRoom,
+  getLobby,
+  getSeasonMap,
+  joinRoom,
+  leaveRoom,
+  listRooms,
+  previewInvite,
+  startSeason,
+} from './services/rooms.ts';
+import type { MapMaker } from './services/seasonMap.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
 
 // Schema v2 (step 1): the v1 game routes are gone. Rooms, map, build, train, formations and marches come
@@ -25,6 +38,8 @@ export interface AppDeps {
   /** Where the client lives, for share-link redirects. Default "" = same origin as the API proxy. */
   readonly appUrl?: string;
   readonly logger?: boolean;
+  /** Map maker for new seasons (tests inject a small one). Default: the step-2 placeholder. */
+  readonly makeMap?: MapMaker;
 }
 
 const Uuid = z.string().uuid();
@@ -78,7 +93,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.get('/health', () => ({ ok: true, storageHours: STORAGE_HOURS }));
 
   /** Who am I, and which kingdoms do I have. `player` is null until the profile is set. */
-  /** Who am I, and which kingdoms do I have. `player` is null until the profile is set. */
   app.get('/me', async (req) => {
     const user = await requireUser(req);
     const [player] = await deps.db.query<{ id: string; display_name: string }>(
@@ -107,6 +121,53 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     );
     return { player: { id: user.id, displayName: body.displayName } };
   });
+
+  // Rooms (step 2). Commands are validated here; the rules live in services/rooms.ts.
+  app.get('/rooms', async (req) => ({ rooms: await listRooms(deps.db, (await requireUser(req)).id) }));
+
+  app.post('/rooms', async (req) => {
+    const user = await requireUser(req);
+    const body = CreateRoomCommand.parse(req.body);
+    return { room: await createRoom(deps.db, user.id, body.name) };
+  });
+
+  /** A typed code that isn't a code at all gets the same answer as an unknown code. */
+  const inviteCode = (raw: unknown): string => {
+    const parsed = JoinRoomCommand.safeParse({ code: typeof raw === 'string' ? raw : '' });
+    if (!parsed.success) throw new ApiError(404, 'room_not_found');
+    return parsed.data.code;
+  };
+
+  app.get('/rooms/invite/:code', async (req) => {
+    const user = await requireUser(req);
+    const code = inviteCode((req.params as { code?: unknown }).code);
+    return { invite: await previewInvite(deps.db, user.id, code) };
+  });
+
+  app.post('/rooms/join', async (req) => {
+    const user = await requireUser(req);
+    const code = inviteCode((req.body as { code?: unknown } | undefined)?.code);
+    return { room: await joinRoom(deps.db, user.id, code) };
+  });
+
+  app.get('/rooms/:roomId', async (req) => ({
+    room: await getLobby(deps.db, (await requireUser(req)).id, param(req, 'roomId')),
+  }));
+
+  app.post('/rooms/:roomId/leave', async (req, reply) => {
+    const user = await requireUser(req);
+    await leaveRoom(deps.db, user.id, param(req, 'roomId'));
+    return reply.status(204).send();
+  });
+
+  app.post('/rooms/:roomId/start', async (req) => {
+    const user = await requireUser(req);
+    return { room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap) };
+  });
+
+  app.get('/rooms/:roomId/map', async (req) => ({
+    map: await getSeasonMap(deps.db, (await requireUser(req)).id, param(req, 'roomId')),
+  }));
 
   app.get('/push/key', () => ({ publicKey: deps.vapidPublicKey ?? null }));
 

@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
-import { seedActiveSeason } from '../../../server/src/test/fixtures.ts';
+import { createRoom, joinRoom, startSeason } from '../../../server/src/services/rooms.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -105,13 +105,19 @@ try {
   const clock = createClock(initial);
   const verify = playtestVerifier(db, supabaseVerifier({ supabaseUrl: apiUrl, jwtSecret: randomUUID() }));
   const names = Array.from({ length: saved?.players ?? players }, (_, i) => `bot${i + 1}`);
-  // Schema v2 (step 1): no rooms/mapgen services yet, so the run is a seeded room + season with one
-  // capital per bot. Step 2 (rooms) and step 3 (mapgen) replace this with the real flow.
+  // The bots go through the real room flow: bot1 creates the room, the others join by code, bot1 starts.
   let seasonId = saved?.id;
   if (!seasonId) {
-    const seats: { id: string; name: string }[] = [];
-    for (const name of names) seats.push({ id: (await verify(`playtest:${name}`)).id, name });
-    seasonId = (await seedActiveSeason(db, seats, startsAt)).seasonId;
+    const ids: string[] = [];
+    for (const name of names) ids.push((await verify(`playtest:${name}`)).id);
+    const [owner, ...rest] = ids;
+    if (!owner) throw new Error('no players');
+    const room = await createRoom(localDb, owner, 'شلة التجربة');
+    for (const id of rest) await joinRoom(localDb, id, room.inviteCode);
+    const started = await startSeason(localDb, owner, room.id, startsAt);
+    seasonId = started.season?.id;
+    if (!seasonId) throw new Error('season did not start');
+    console.log(`Room ${room.name} · code ${room.inviteCode}`);
   }
   if (saved && requestedSpeed !== undefined) clock.apply(clock.next({ speed }));
   const anchor = clock.next({});

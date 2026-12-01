@@ -8,7 +8,7 @@
  *
  * Coordinates are logical px of a ~390 px wide view (see `viewSize`). Text is created at the camera zoom.
  */
-export { prepareKit, COLORS, FONTS, PATCHES, TYPE } from './theme.ts';
+export { prepareKit, COLORS, FONTS, PATCHES, TYPE, PLAYER_COLORS, playerColor, WORLD } from './theme.ts';
 export { Patch } from './patch.ts';
 export {
   paintSeal,

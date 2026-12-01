@@ -1,0 +1,424 @@
+/**
+ * Rooms (GDD §2): create, join by code or link, leave, lobby, and the owner starting a season.
+ * Rules decided in docs/decisions.md (2026-12-01, step 2).
+ */
+import { randomInt, randomBytes } from 'node:crypto';
+import { inviteCodeFrom, ROOM, type UtcMillis } from '@mamalik/shared';
+import type { Db, Queryable } from '../db.ts';
+import { ApiError } from '../errors.ts';
+import { insertSeasonMap, placeholderMap, type MapMaker } from './seasonMap.ts';
+
+export type SeasonStatus = 'lobby' | 'active' | 'ended';
+
+export interface RoomMemberView {
+  playerId: string;
+  name: string;
+  /** Index into the 12 player colours: join order in the lobby, the kingdom's colour once a season runs. */
+  color: number;
+  role: 'owner' | 'member';
+  isMe: boolean;
+}
+
+export interface RoomSeasonView {
+  id: string;
+  number: number;
+  status: SeasonStatus;
+  startsAt: number | null;
+  endsAt: number | null;
+  myKingdomId: string | null;
+}
+
+export interface RoomLobbyView {
+  id: string;
+  name: string;
+  inviteCode: string;
+  isOwner: boolean;
+  members: RoomMemberView[];
+  season: RoomSeasonView | null;
+  minPlayers: number;
+  maxMembers: number;
+}
+
+export interface RoomSummary {
+  id: string;
+  name: string;
+  isOwner: boolean;
+  memberCount: number;
+  season: { number: number; status: SeasonStatus } | null;
+}
+
+export interface InvitePreview {
+  name: string;
+  ownerName: string;
+  memberCount: number;
+  maxMembers: number;
+  /** The open season is already running: joining will be refused. */
+  started: boolean;
+  alreadyMember: boolean;
+}
+
+const ms = (d: Date | string | null): number | null => (d === null ? null : new Date(d).getTime());
+
+function newInviteCode(): string {
+  return inviteCodeFrom(Array.from({ length: ROOM.inviteCodeLength }, () => randomInt(0, 1_000_000) / 1e6));
+}
+
+async function requireProfile(db: Queryable, playerId: string): Promise<string> {
+  const [p] = await db.query<{ display_name: string }>('select display_name from players where id = $1', [
+    playerId,
+  ]);
+  if (!p) throw new ApiError(403, 'profile_required');
+  return p.display_name;
+}
+
+/** The room's open season (lobby or active), or the last one when every season has ended. */
+async function currentSeason(db: Queryable, roomId: string) {
+  const [s] = await db.query<{
+    id: string;
+    number: number;
+    status: SeasonStatus;
+    starts_at: Date | null;
+    ends_at: Date | null;
+  }>(
+    `select id, number, status, starts_at, ends_at from seasons where room_id = $1
+     order by (status <> 'ended') desc, number desc limit 1`,
+    [roomId],
+  );
+  return s ?? null;
+}
+
+const activeCount = async (db: Queryable, roomId: string): Promise<number> =>
+  (
+    await db.query<{ n: number }>(
+      'select count(*)::int as n from room_members where room_id = $1 and left_at is null',
+      [roomId],
+    )
+  )[0]?.n ?? 0;
+
+export async function createRoom(db: Db, playerId: string, name: string): Promise<RoomLobbyView> {
+  await requireProfile(db, playerId);
+  const roomId = await db.transaction(async (tx) => {
+    // Codes are 31^6 ≈ 887M; retry the rare collision instead of failing.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const code = newInviteCode();
+      const [room] = await tx.query<{ id: string }>(
+        `insert into rooms (name, created_by, invite_code) values ($1, $2, $3)
+         on conflict (invite_code) do nothing returning id`,
+        [name, playerId, code],
+      );
+      if (!room) continue;
+      await tx.query("insert into room_members (room_id, player_id, role) values ($1, $2, 'owner')", [
+        room.id,
+        playerId,
+      ]);
+      await tx.query("insert into seasons (room_id, number, status) values ($1, 1, 'lobby')", [room.id]);
+      return room.id;
+    }
+    throw new Error('could not draw a free invite code');
+  });
+  return getLobby(db, playerId, roomId);
+}
+
+export async function listRooms(db: Queryable, playerId: string): Promise<RoomSummary[]> {
+  const rows = await db.query<{
+    id: string;
+    name: string;
+    role: 'owner' | 'member';
+    members: number;
+    number: number | null;
+    status: SeasonStatus | null;
+  }>(
+    `select r.id, r.name, m.role,
+       (select count(*)::int from room_members x where x.room_id = r.id and x.left_at is null) as members,
+       s.number, s.status
+     from room_members m
+     join rooms r on r.id = m.room_id
+     left join lateral (
+       select number, status from seasons where room_id = r.id
+       order by (status <> 'ended') desc, number desc limit 1
+     ) s on true
+     where m.player_id = $1 and m.left_at is null
+     order by (s.status = 'active') desc, m.joined_at desc`,
+    [playerId],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    isOwner: r.role === 'owner',
+    memberCount: r.members,
+    season: r.number === null || r.status === null ? null : { number: r.number, status: r.status },
+  }));
+}
+
+export async function getLobby(db: Queryable, playerId: string, roomId: string): Promise<RoomLobbyView> {
+  const [room] = await db.query<{ id: string; name: string; invite_code: string; role: string | null }>(
+    `select r.id, r.name, r.invite_code, m.role from rooms r
+     join room_members m on m.room_id = r.id and m.player_id = $2 and m.left_at is null
+     where r.id = $1`,
+    [roomId, playerId],
+  );
+  // Not a member looks the same as no room: rooms are private to their members.
+  if (!room) throw new ApiError(404, 'not_found');
+  const season = await currentSeason(db, roomId);
+  const running = season && season.status !== 'lobby';
+  const members = await db.query<{
+    player_id: string;
+    name: string;
+    role: 'owner' | 'member';
+    color: number | null;
+  }>(
+    `select m.player_id, p.display_name as name, m.role, k.color
+     from room_members m
+     join players p on p.id = m.player_id
+     left join kingdoms k on k.season_id = $2 and k.player_id = m.player_id
+     where m.room_id = $1 and m.left_at is null
+     order by m.joined_at, m.player_id`,
+    [roomId, season?.id ?? null],
+  );
+  const mine = members.find((m) => m.player_id === playerId);
+  return {
+    id: room.id,
+    name: room.name,
+    inviteCode: room.invite_code,
+    isOwner: room.role === 'owner',
+    members: members.map((m, i) => ({
+      playerId: m.player_id,
+      name: m.name,
+      color: running && m.color !== null ? m.color : i,
+      role: m.role,
+      isMe: m.player_id === playerId,
+    })),
+    season: season
+      ? {
+          id: season.id,
+          number: season.number,
+          status: season.status,
+          startsAt: ms(season.starts_at),
+          endsAt: ms(season.ends_at),
+          myKingdomId:
+            running && mine
+              ? ((
+                  await db.query<{ id: string }>(
+                    'select id from kingdoms where season_id = $1 and player_id = $2',
+                    [season.id, playerId],
+                  )
+                )[0]?.id ?? null)
+              : null,
+        }
+      : null,
+    minPlayers: ROOM.minPlayersToStart,
+    maxMembers: ROOM.maxMembers,
+  };
+}
+
+async function roomByCode(db: Queryable, code: string, lock = false) {
+  const [room] = await db.query<{ id: string; name: string; created_by: string }>(
+    `select id, name, created_by from rooms where invite_code = $1${lock ? ' for update' : ''}`,
+    [code],
+  );
+  if (!room) throw new ApiError(404, 'room_not_found');
+  return room;
+}
+
+async function isMember(db: Queryable, roomId: string, playerId: string): Promise<boolean> {
+  const [m] = await db.query(
+    'select 1 from room_members where room_id = $1 and player_id = $2 and left_at is null',
+    [roomId, playerId],
+  );
+  return !!m;
+}
+
+/** What an invite link shows before you join: room name, who owns it, how full it is. */
+export async function previewInvite(db: Queryable, playerId: string, code: string): Promise<InvitePreview> {
+  const room = await roomByCode(db, code);
+  const [owner] = await db.query<{ name: string }>(
+    `select p.display_name as name from room_members m join players p on p.id = m.player_id
+     where m.room_id = $1 and m.role = 'owner'`,
+    [room.id],
+  );
+  const season = await currentSeason(db, room.id);
+  return {
+    name: room.name,
+    ownerName: owner?.name ?? '',
+    memberCount: await activeCount(db, room.id),
+    maxMembers: ROOM.maxMembers,
+    started: season?.status === 'active',
+    alreadyMember: await isMember(db, room.id, playerId),
+  };
+}
+
+export async function joinRoom(db: Db, playerId: string, code: string): Promise<RoomLobbyView> {
+  await requireProfile(db, playerId);
+  const roomId = await db.transaction(async (tx) => {
+    const room = await roomByCode(tx, code, true);
+    // Joining a room you are already in just opens it, whatever its state.
+    if (await isMember(tx, room.id, playerId)) return room.id;
+    const season = await currentSeason(tx, room.id);
+    if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
+    if ((await activeCount(tx, room.id)) >= ROOM.maxMembers) throw new ApiError(409, 'room_full');
+    await tx.query(
+      `insert into room_members (room_id, player_id, role) values ($1, $2, 'member')
+       on conflict (room_id, player_id) do update set left_at = null, joined_at = now(), role = 'member'`,
+      [room.id, playerId],
+    );
+    return room.id;
+  });
+  return getLobby(db, playerId, roomId);
+}
+
+/** Leave while the room is in its lobby (or between seasons). The owner hands the room to the next member. */
+export async function leaveRoom(db: Db, playerId: string, roomId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
+    if (!room || !(await isMember(tx, roomId, playerId))) throw new ApiError(404, 'not_found');
+    const season = await currentSeason(tx, roomId);
+    if (season?.status === 'active') throw new ApiError(409, 'room_season_running');
+    const [me] = await tx.query<{ role: string }>(
+      'select role from room_members where room_id = $1 and player_id = $2',
+      [roomId, playerId],
+    );
+    await tx.query(
+      "update room_members set left_at = now(), role = 'member' where room_id = $1 and player_id = $2",
+      [roomId, playerId],
+    );
+    if (me?.role === 'owner') {
+      await tx.query(
+        `update room_members set role = 'owner' where (room_id, player_id) = (
+           select room_id, player_id from room_members where room_id = $1 and left_at is null
+           order by joined_at, player_id limit 1)`,
+        [roomId],
+      );
+    }
+  });
+}
+
+/** The owner starts the lobby's season: map, kingdoms and capitals for every member, then it runs. */
+export async function startSeason(
+  db: Db,
+  playerId: string,
+  roomId: string,
+  now: UtcMillis,
+  makeMap: MapMaker = placeholderMap,
+): Promise<RoomLobbyView> {
+  await db.transaction(async (tx) => {
+    const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
+    const [me] = await tx.query<{ role: string }>(
+      'select role from room_members where room_id = $1 and player_id = $2 and left_at is null',
+      [roomId, playerId],
+    );
+    if (!room || !me) throw new ApiError(404, 'not_found');
+    if (me.role !== 'owner') throw new ApiError(403, 'forbidden');
+    const season = await currentSeason(tx, roomId);
+    if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
+    const members = await tx.query<{ player_id: string; name: string }>(
+      `select m.player_id, p.display_name as name from room_members m join players p on p.id = m.player_id
+       where m.room_id = $1 and m.left_at is null order by m.joined_at, m.player_id`,
+      [roomId],
+    );
+    if (members.length < ROOM.minPlayersToStart)
+      throw new ApiError(409, 'room_too_small', { need: ROOM.minPlayersToStart, have: members.length });
+
+    // Between seasons the lobby opens a fresh season row; the first one was made with the room.
+    let seasonId = season?.status === 'lobby' ? season.id : null;
+    if (!seasonId) {
+      const [row] = await tx.query<{ id: string }>(
+        `insert into seasons (room_id, number, status) values ($1, $2, 'lobby') returning id`,
+        [roomId, (season?.number ?? 0) + 1],
+      );
+      seasonId = row?.id ?? null;
+    }
+    if (!seasonId) throw new Error('season insert returned no row');
+
+    const seed = randomBytes(16).toString('hex');
+    const plan = makeMap(members.length, seed);
+    if (plan.starts.length < members.length) throw new Error('map has fewer starts than players');
+    const regionIds = await insertSeasonMap(tx, seasonId, plan);
+    const usedNames = new Set<string>();
+    for (const [i, m] of members.entries()) {
+      // The kingdom carries the player's name so the map says whose land it is (unique per season).
+      let name = m.name.slice(0, 40);
+      for (let n = 2; usedNames.has(name); n++) name = `${m.name.slice(0, 36)} ${n}`;
+      usedNames.add(name);
+      const capital = regionIds[plan.starts[i] ?? -1];
+      if (!capital) throw new Error('start slot without a region');
+      const [k] = await tx.query<{ id: string }>(
+        `insert into kingdoms (season_id, player_id, name, color, pick_order, capital_region_id)
+         values ($1, $2, $3, $4, $5, $6) returning id`,
+        [seasonId, m.player_id, name, i, i + 1, capital],
+      );
+      await tx.query('update regions set owner_kingdom_id = $2 where id = $1', [capital, k?.id]);
+    }
+    const startsAt = new Date(now);
+    const endsAt = new Date(now + ROOM.seasonDays * 86_400_000);
+    await tx.query(
+      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4 where id = $1`,
+      [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed],
+    );
+  });
+  return getLobby(db, playerId, roomId);
+}
+
+export interface SeasonMapView {
+  season: { id: string; number: number; startsAt: number; endsAt: number };
+  myKingdomId: string | null;
+  kingdoms: { id: string; name: string; color: number; capitalRegionId: string | null }[];
+  regions: { id: string; name: string; terrain: string; x: number; y: number; ownerId: string | null }[];
+  roads: [string, string][];
+}
+
+/** Placeholder map for the running season: the graph, owners and capitals. Step 3 replaces this view. */
+export async function getSeasonMap(db: Queryable, playerId: string, roomId: string): Promise<SeasonMapView> {
+  if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
+  const season = await currentSeason(db, roomId);
+  if (!season || season.status !== 'active' || !season.starts_at || !season.ends_at)
+    throw new ApiError(409, 'season_not_started');
+  const kingdoms = await db.query<{
+    id: string;
+    name: string;
+    color: number;
+    capital_region_id: string | null;
+    player_id: string;
+  }>(
+    'select id, name, color, capital_region_id, player_id from kingdoms where season_id = $1 order by color',
+    [season.id],
+  );
+  const regions = await db.query<{
+    id: string;
+    name: string;
+    terrain: string;
+    map_x: number;
+    map_y: number;
+    owner_kingdom_id: string | null;
+  }>(
+    'select id, name, terrain, map_x, map_y, owner_kingdom_id from regions where season_id = $1 order by name',
+    [season.id],
+  );
+  const roads = await db.query<{ region_a: string; region_b: string }>(
+    'select region_a, region_b from region_adjacency where season_id = $1',
+    [season.id],
+  );
+  return {
+    season: {
+      id: season.id,
+      number: season.number,
+      startsAt: new Date(season.starts_at).getTime(),
+      endsAt: new Date(season.ends_at).getTime(),
+    },
+    myKingdomId: kingdoms.find((k) => k.player_id === playerId)?.id ?? null,
+    kingdoms: kingdoms.map((k) => ({
+      id: k.id,
+      name: k.name,
+      color: k.color,
+      capitalRegionId: k.capital_region_id,
+    })),
+    regions: regions.map((r) => ({
+      id: r.id,
+      name: r.name,
+      terrain: r.terrain,
+      x: r.map_x,
+      y: r.map_y,
+      ownerId: r.owner_kingdom_id,
+    })),
+    roads: roads.map((r) => [r.region_a, r.region_b]),
+  };
+}

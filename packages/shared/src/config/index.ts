@@ -14,3 +14,4 @@ export * from './politics.ts';
 export * from './lateGame.ts';
 export * from './sites.ts';
 export * from './raids.ts';
+export * from './rooms.ts';

@@ -50,7 +50,8 @@ export function kitBanner(
     align: 'center',
     stroke: '#2a3a4a',
   });
-  if (textSize < 30 && label.width > w - 46) label.setScale((w - 46) / label.width);
+  // Long titles (a room or region name) shrink to fit the ribbon instead of spilling past its ends.
+  if (label.width > w - 46) label.setScale((w - 46) / label.width);
   const c = scene.add.container(x, y, [ribbon, label]);
   c.setSize(ribbon.outW, ribbon.outH);
   return c;

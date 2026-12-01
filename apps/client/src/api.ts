@@ -93,6 +93,52 @@ export interface Me {
   kingdoms: { id: string; seasonId: string; name: string }[];
 }
 
+export type RoomSeasonStatus = 'lobby' | 'active' | 'ended';
+
+export interface RoomSummary {
+  id: string;
+  name: string;
+  isOwner: boolean;
+  memberCount: number;
+  season: { number: number; status: RoomSeasonStatus } | null;
+}
+
+export interface RoomLobby {
+  id: string;
+  name: string;
+  inviteCode: string;
+  isOwner: boolean;
+  members: { playerId: string; name: string; color: number; role: 'owner' | 'member'; isMe: boolean }[];
+  season: {
+    id: string;
+    number: number;
+    status: RoomSeasonStatus;
+    startsAt: number | null;
+    endsAt: number | null;
+    myKingdomId: string | null;
+  } | null;
+  minPlayers: number;
+  maxMembers: number;
+}
+
+export interface InvitePreview {
+  name: string;
+  ownerName: string;
+  memberCount: number;
+  maxMembers: number;
+  started: boolean;
+  alreadyMember: boolean;
+}
+
+/** Step-2 placeholder map of a running season (step 3 replaces it). */
+export interface SeasonMapView {
+  season: { id: string; number: number; startsAt: number; endsAt: number };
+  myKingdomId: string | null;
+  kingdoms: { id: string; name: string; color: number; capitalRegionId: string | null }[];
+  regions: { id: string; name: string; terrain: string; x: number; y: number; ownerId: string | null }[];
+  roads: [string, string][];
+}
+
 export interface SeasonSummary {
   id: string;
   name: string;
@@ -406,6 +452,15 @@ export interface MarchPreview {
 
 const realApi = {
   me: () => request<Me>('GET', '/me'),
+  rooms: () => request<{ rooms: RoomSummary[] }>('GET', '/rooms'),
+  room: (roomId: string) => request<{ room: RoomLobby }>('GET', `/rooms/${roomId}`),
+  createRoom: (name: string) => request<{ room: RoomLobby }>('POST', '/rooms', { name }),
+  invitePreview: (code: string) =>
+    request<{ invite: InvitePreview }>('GET', `/rooms/invite/${encodeURIComponent(code)}`),
+  joinRoom: (code: string) => request<{ room: RoomLobby }>('POST', '/rooms/join', { code }),
+  leaveRoom: (roomId: string) => request<unknown>('POST', `/rooms/${roomId}/leave`),
+  startRoomSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/start`),
+  roomMap: (roomId: string) => request<{ map: SeasonMapView }>('GET', `/rooms/${roomId}/map`),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>

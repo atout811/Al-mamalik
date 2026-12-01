@@ -11,7 +11,7 @@ import { Login } from './screens/Login.tsx';
 import { Journal } from './screens/Journal.tsx';
 import { Notifications } from './screens/Notifications.tsx';
 import { Account, Profile } from './screens/Profile.tsx';
-import { Seasons } from './screens/Seasons.tsx';
+import { Rooms } from './screens/Rooms.tsx';
 import { supabase } from './supabase.ts';
 import { HudCanvas, type HudData, type HudView } from './ui/hud/HudCanvas.tsx';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
@@ -99,7 +99,6 @@ export function App() {
       .me()
       .then((m) => {
         setMe(m);
-        setKingdomId((id) => id ?? m.kingdoms[0]?.id ?? null);
       })
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
@@ -236,7 +235,7 @@ export function App() {
   if (!kingdomId) {
     return (
       <TitleScreen>
-        <Seasons onOpenKingdom={openKingdom} />
+        <Rooms />
       </TitleScreen>
     );
   }

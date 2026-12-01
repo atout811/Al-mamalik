@@ -7,6 +7,8 @@ import { FIELD_STANCES } from './config/regionField.ts';
 import { DIPLOMACY } from './config/politics.ts';
 import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
+import { ROOM } from './config/rooms.ts';
+import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
   z
@@ -29,6 +31,19 @@ export type PushSubscriptionCommand = z.infer<typeof PushSubscriptionCommand>;
 
 export const PushUnsubscribeCommand = z.object({ endpoint: z.string().url().max(1000) });
 export type PushUnsubscribeCommand = z.infer<typeof PushUnsubscribeCommand>;
+
+export const CreateRoomCommand = z.strictObject({ name: name(ROOM.nameMin, ROOM.nameMax) });
+export type CreateRoomCommand = z.infer<typeof CreateRoomCommand>;
+
+/** Accepts a typed code or a pasted invite link. */
+export const JoinRoomCommand = z.strictObject({
+  code: z
+    .string()
+    .max(300)
+    .transform(normalizeInviteCode)
+    .refine(isInviteCode, { message: 'invalid invite code' }),
+});
+export type JoinRoomCommand = z.infer<typeof JoinRoomCommand>;
 
 export const JoinSeasonCommand = z.object({ kingdomName: name(KINGDOM_NAME_MIN, KINGDOM_NAME_MAX) });
 export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
@@ -266,6 +281,11 @@ export const API_ERRORS = [
   'order_finished',
   'trade_receiver_full',
   'pact_renewal_unavailable',
+  'room_not_found',
+  'room_full',
+  'season_already_started',
+  'room_too_small',
+  'room_season_running',
   'festival_active',
   'site_not_found',
   'site_not_yours',

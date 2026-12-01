@@ -1,0 +1,638 @@
+/**
+ * The room flow (GDD §2, §14 "الغرفة"): my rooms, create, join by code or invite link, the lobby, and the
+ * running season's map. Every screen is a Phaser panel; the only DOM is the name/code input.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CreateRoomCommand, inviteLink, JoinRoomCommand, ROOM } from '@mamalik/shared';
+import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonMapView } from '../api.ts';
+import { errorMessage } from '../format.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { TITLE_LEAD } from '../ui/panel/shared.ts';
+import { play } from '../ui/sound.ts';
+import { clip, emptySeats, memberRows, seasonMapBlock } from './roomArt.ts';
+
+type View =
+  | { k: 'home' }
+  | { k: 'create' }
+  | { k: 'join'; code: string }
+  | { k: 'lobby'; roomId: string }
+  | { k: 'map'; roomId: string };
+
+const LAST_ROOM = 'mamalik.room';
+const PENDING_JOIN = 'mamalik.join';
+const LOBBY_POLL_MS = 4000;
+
+const store = {
+  get: (key: string): string | null => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  set: (key: string, value: string | null) => {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch {
+      // private mode: the flow still works, it just won't remember
+    }
+  },
+};
+
+/**
+ * Reads `?join=CODE` once at load and keeps it until used, so an invite link survives the email sign-in
+ * round trip. The parameter is removed from the address bar so a reload doesn't join again.
+ */
+export function takeInviteFromUrl(): void {
+  const url = new URL(location.href);
+  const code = url.searchParams.get('join');
+  if (!code) return;
+  store.set(PENDING_JOIN, code);
+  url.searchParams.delete('join');
+  history.replaceState(history.state, '', url.toString());
+}
+
+const pendingInvite = (): string | null => store.get(PENDING_JOIN);
+
+const seasonLine = (r: RoomSummary): string => {
+  const players = `${r.memberCount} ${r.memberCount === 1 ? 'لاعب' : 'لاعيبة'}`;
+  if (!r.season || r.season.status === 'ended') return `${players} · مستنيين الموسم الجاي`;
+  if (r.season.status === 'lobby') return `${players} · مستنيين البداية`;
+  return `${players} · الموسم ${r.season.number} شغال`;
+};
+
+const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
+
+export function Rooms() {
+  const [view, setView] = useState<View | null>(null);
+  const go = useCallback((next: View) => {
+    play('page');
+    if (next.k === 'lobby' || next.k === 'map') store.set(LAST_ROOM, next.roomId);
+    if (next.k === 'home') store.set(LAST_ROOM, null);
+    setView(next);
+  }, []);
+
+  // First screen: a pending invite, else the room you were last in (or your only room), else home.
+  const [boot, setBoot] = useState<{ rooms: RoomSummary[] } | { error: string } | null>(null);
+  const loadHome = useCallback(async () => {
+    setBoot(null);
+    try {
+      setBoot({ rooms: (await api.rooms()).rooms });
+    } catch (err) {
+      setBoot({ error: errorMessage(err) });
+    }
+  }, []);
+  useEffect(() => {
+    const code = pendingInvite();
+    if (code) {
+      setView({ k: 'join', code });
+      return;
+    }
+    void (async () => {
+      try {
+        const { rooms } = await api.rooms();
+        setBoot({ rooms });
+        const last = store.get(LAST_ROOM);
+        const pick = rooms.find((r) => r.id === last) ?? (rooms.length === 1 ? rooms[0] : undefined);
+        if (pick) setView({ k: pick.season?.status === 'active' ? 'map' : 'lobby', roomId: pick.id });
+        else setView({ k: 'home' });
+      } catch (err) {
+        setBoot({ error: errorMessage(err) });
+        setView({ k: 'home' });
+      }
+    })();
+  }, []);
+
+  if (!view) return <PanelCanvas model={{ blocks: [...TITLE_LEAD, loadingLine] }} label="الغرف" />;
+  if (view.k === 'create') return <CreateRoom go={go} />;
+  if (view.k === 'join') return <JoinRoom key={view.code} initial={view.code} go={go} />;
+  if (view.k === 'lobby') return <Lobby key={view.roomId} roomId={view.roomId} go={go} />;
+  if (view.k === 'map') return <SeasonMap key={view.roomId} roomId={view.roomId} go={go} />;
+  return <Home boot={boot} reload={loadHome} go={go} />;
+}
+
+type Go = (v: View) => void;
+const loadingLine: Block = { k: 'text', text: 'بنحمّل…', center: true, tone: 'cream' };
+
+function Home({
+  boot,
+  reload,
+  go,
+}: {
+  boot: { rooms: RoomSummary[] } | { error: string } | null;
+  reload: () => Promise<void>;
+  go: Go;
+}) {
+  useEffect(() => {
+    // Coming back from a room: refresh the list so member counts and season states are current.
+    void reload();
+  }, [reload]);
+  const actions: Block = {
+    k: 'buttons',
+    items: [
+      { label: 'اعمل غرفة', onTap: () => go({ k: 'create' }) },
+      { label: 'ادخل بكود', onTap: () => go({ k: 'join', code: '' }) },
+    ],
+  };
+  let body: Block[];
+  if (!boot) body = [loadingLine];
+  else if ('error' in boot)
+    body = [
+      {
+        k: 'card',
+        children: [
+          { k: 'text', text: boot.error, tone: 'bad' },
+          { k: 'button', label: 'جرب تاني', onTap: () => void reload() },
+        ],
+      },
+    ];
+  else if (boot.rooms.length === 0)
+    body = [
+      {
+        k: 'card',
+        title: 'لسه مالكش غرفة',
+        children: [
+          {
+            k: 'text',
+            text: 'الغرفة هي مكان شلتك. اعمل غرفة وابعت الكود لصحابك، أو ادخل غرفة صاحبك بالكود اللي بعتهولك.',
+          },
+          actions,
+        ],
+      },
+    ];
+  else
+    body = [
+      { k: 'heading', text: 'غرفك', tone: 'cream' },
+      ...boot.rooms.map((r): Block => ({
+        k: 'row',
+        title: clip(r.name, 24),
+        subtitle: seasonLine(r),
+        ...(r.isOwner ? { value: 'صاحبها' } : {}),
+        onTap: () => go({ k: r.season?.status === 'active' ? 'map' : 'lobby', roomId: r.id }),
+      })),
+      { k: 'gap', h: 4 },
+      actions,
+    ];
+  return <PanelCanvas model={{ blocks: [...TITLE_LEAD, ...body] }} label="غرفك" />;
+}
+
+function CreateRoom({ go }: { go: Go }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit() {
+    if (busy) return;
+    const parsed = CreateRoomCommand.safeParse({ name });
+    if (!parsed.success) return setError(`اسم الغرفة من ${ROOM.nameMin} لـ ${ROOM.nameMax} حرف.`);
+    setBusy(true);
+    setError(null);
+    try {
+      const { room } = await api.createRoom(parsed.data.name);
+      play('confirm');
+      go({ k: 'lobby', roomId: room.id });
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+  const blocks: Block[] = [
+    { k: 'gap', h: 12 },
+    { k: 'title', text: 'غرفة جديدة', color: 'blue' },
+    {
+      k: 'card',
+      children: [
+        { k: 'text', text: 'سمّي الغرفة باسم شلتك. هتاخد كود تبعته لصحابك على الواتس.' },
+        {
+          k: 'input',
+          id: 'room-name',
+          label: 'اسم الغرفة',
+          value: name,
+          maxLength: ROOM.nameMax,
+          onChange: (v) => {
+            setName(v);
+            setError(null);
+          },
+          onEnter: () => void submit(),
+        },
+        ...cardError(error),
+        {
+          k: 'buttons',
+          items: [
+            { label: busy ? 'بنعملها…' : 'اعمل الغرفة', disabled: busy, onTap: () => void submit() },
+            { label: 'رجوع', color: 'grey', disabled: busy, onTap: () => go({ k: 'home' }) },
+          ],
+        },
+      ],
+    },
+  ];
+  return <PanelCanvas model={{ blocks }} label="غرفة جديدة" />;
+}
+
+function JoinRoom({ initial, go }: { initial: string; go: Go }) {
+  const [code, setCode] = useState(initial);
+  const [busy, setBusy] = useState<'preview' | 'join' | null>(initial ? 'preview' : null);
+  const [error, setError] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ code: string; preview: InvitePreview } | null>(null);
+
+  const lookUp = useCallback(async (raw: string) => {
+    const parsed = JoinRoomCommand.safeParse({ code: raw });
+    if (!parsed.success) {
+      setBusy(null);
+      return setError('الكود 6 حروف وأرقام، زي K7M2PQ. اتأكد منه.');
+    }
+    setBusy('preview');
+    setError(null);
+    try {
+      const { invite: preview } = await api.invitePreview(parsed.data.code);
+      setInvite({ code: parsed.data.code, preview });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  // An invite link opens straight here with its code: show the room right away.
+  useEffect(() => {
+    if (initial) void lookUp(initial);
+  }, [initial, lookUp]);
+
+  const done = (next: View) => {
+    store.set(PENDING_JOIN, null);
+    go(next);
+  };
+
+  async function join() {
+    if (!invite || busy) return;
+    setBusy('join');
+    setError(null);
+    try {
+      const { room } = await api.joinRoom(invite.code);
+      play('confirm');
+      done({ k: room.season?.status === 'active' ? 'map' : 'lobby', roomId: room.id });
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(null);
+    }
+  }
+
+  let card: Block;
+  if (invite) {
+    const p = invite.preview;
+    const full = !p.alreadyMember && p.memberCount >= p.maxMembers;
+    const closed = !p.alreadyMember && p.started;
+    card = {
+      k: 'card',
+      title: clip(p.name, 28),
+      children: [
+        {
+          k: 'text',
+          text: `${p.ownerName} عازمك على الغرفة دي.\nفيها ${p.memberCount} من ${p.maxMembers} لاعيبة.`,
+        },
+        ...(closed
+          ? [
+              {
+                k: 'text' as const,
+                text: 'الموسم في الغرفة دي بدأ خلاص. استنى الموسم الجاي.',
+                tone: 'bad' as const,
+              },
+            ]
+          : full
+            ? [{ k: 'text' as const, text: 'الغرفة اتملت، مفيهاش مكان.', tone: 'bad' as const }]
+            : []),
+        ...cardError(error),
+        {
+          k: 'buttons',
+          items: [
+            {
+              label: busy === 'join' ? 'بندخل…' : p.alreadyMember ? 'افتح الغرفة' : 'ادخل الغرفة',
+              disabled: busy !== null || full || closed,
+              onTap: () => void join(),
+            },
+            {
+              label: 'كود تاني',
+              color: 'grey',
+              disabled: busy === 'join',
+              onTap: () => {
+                setInvite(null);
+                setCode('');
+                setError(null);
+              },
+            },
+          ],
+        },
+      ],
+    };
+  } else {
+    card = {
+      k: 'card',
+      children: [
+        { k: 'text', text: 'اكتب الكود اللي صاحبك بعتهولك، أو الصق لينك الدعوة.' },
+        {
+          k: 'input',
+          id: 'room-code',
+          label: 'كود الغرفة',
+          value: code,
+          ltr: true,
+          maxLength: 300,
+          onChange: (v) => {
+            setCode(v);
+            setError(null);
+          },
+          onEnter: () => void lookUp(code),
+        },
+        ...cardError(error),
+        {
+          k: 'buttons',
+          items: [
+            {
+              label: busy === 'preview' ? 'بندوّر…' : 'دوّر',
+              disabled: busy !== null,
+              onTap: () => void lookUp(code),
+            },
+            { label: 'رجوع', color: 'grey', onTap: () => done({ k: 'home' }) },
+          ],
+        },
+      ],
+    };
+  }
+  const blocks: Block[] = [{ k: 'gap', h: 12 }, { k: 'title', text: 'ادخل غرفة', color: 'blue' }, card];
+  return <PanelCanvas model={{ blocks }} label="ادخل غرفة" />;
+}
+
+/** Copy to the clipboard; true when it worked. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function Lobby({ roomId, go }: { roomId: string; go: Go }) {
+  const [room, setRoom] = useState<RoomLobby | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'start' | 'leave' | null>(null);
+  const [confirm, setConfirm] = useState<'start' | 'leave' | null>(null);
+  const [copied, setCopied] = useState<'link' | 'code' | 'failed' | null>(null);
+  const confirmTimer = useRef<number | undefined>(undefined);
+  const copiedTimer = useRef<number | undefined>(undefined);
+
+  const refresh = useCallback(async () => {
+    try {
+      const { room: r } = await api.room(roomId);
+      setRoom(r);
+      setError(null);
+      if (r.season?.status === 'active') go({ k: 'map', roomId });
+    } catch (err) {
+      // You left or were never in it: back home rather than an empty lobby.
+      if ((err as { status?: number }).status === 404) go({ k: 'home' });
+      else setError(errorMessage(err));
+    }
+  }, [roomId, go]);
+
+  useEffect(() => {
+    void refresh();
+    const t = window.setInterval(() => void refresh(), LOBBY_POLL_MS);
+    return () => {
+      window.clearInterval(t);
+      window.clearTimeout(confirmTimer.current);
+      window.clearTimeout(copiedTimer.current);
+    };
+  }, [refresh]);
+
+  const ask = (what: 'start' | 'leave') => {
+    setConfirm(what);
+    setActionError(null);
+    window.clearTimeout(confirmTimer.current);
+    confirmTimer.current = window.setTimeout(() => setConfirm(null), 6000);
+  };
+
+  async function start() {
+    setBusy('start');
+    setActionError(null);
+    try {
+      const { room: r } = await api.startRoomSeason(roomId);
+      play('confirm');
+      setRoom(r);
+      go({ k: 'map', roomId });
+    } catch (err) {
+      setActionError(errorMessage(err));
+      setBusy(null);
+      setConfirm(null);
+      void refresh();
+    }
+  }
+
+  async function leave() {
+    setBusy('leave');
+    setActionError(null);
+    try {
+      await api.leaveRoom(roomId);
+      go({ k: 'home' });
+    } catch (err) {
+      setActionError(errorMessage(err));
+      setBusy(null);
+      setConfirm(null);
+    }
+  }
+
+  async function copy(what: 'link' | 'code', text: string) {
+    const ok = await copyText(text);
+    play(ok ? 'confirm' : 'page');
+    setCopied(ok ? what : 'failed');
+    window.clearTimeout(copiedTimer.current);
+    copiedTimer.current = window.setTimeout(() => setCopied(null), 2500);
+  }
+
+  if (!room) {
+    const blocks: Block[] = error
+      ? [
+          { k: 'gap', h: 12 },
+          {
+            k: 'card',
+            children: [
+              { k: 'text', text: error, tone: 'bad' },
+              {
+                k: 'buttons',
+                items: [
+                  { label: 'جرب تاني', onTap: () => void refresh() },
+                  { label: 'غرفك', color: 'grey', onTap: () => go({ k: 'home' }) },
+                ],
+              },
+            ],
+          },
+        ]
+      : [{ k: 'gap', h: 40 }, loadingLine];
+    return <PanelCanvas model={{ blocks }} label="اللوبي" />;
+  }
+
+  const link = inviteLink(location.origin, room.inviteCode);
+  const count = room.members.length;
+  const short = Math.max(0, room.minPlayers - count);
+  const owner = room.members.find((m) => m.role === 'owner');
+  const seatsShown = Math.min(room.maxMembers - count, Math.max(1, short));
+
+  const startArea: Block[] = room.isOwner
+    ? [
+        {
+          k: 'text',
+          tone: short > 0 ? 'muted' : 'good',
+          text:
+            short > 0
+              ? `محتاجين ${short} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان عشان تبدأ الموسم (أقل حاجة ${room.minPlayers}).`
+              : confirm === 'start'
+                ? 'بعد البداية محدش يقدر يدخل الغرفة لحد آخر الموسم. متأكد؟'
+                : `جاهزين: ${count} لاعيبة. الموسم ${room.season?.number ?? 1} مدته ${ROOM.seasonDays} يوم.`,
+        },
+        {
+          k: 'button',
+          label:
+            busy === 'start' ? 'بنفرد الخريطة…' : confirm === 'start' ? 'أيوه، ابدأ الموسم' : 'ابدأ الموسم',
+          color: 'red',
+          w: 260,
+          disabled: short > 0 || busy !== null,
+          onTap: () => (confirm === 'start' ? void start() : ask('start')),
+        },
+      ]
+    : [
+        {
+          k: 'text',
+          tone: 'muted',
+          text:
+            short > 0
+              ? `مستنيين ${short} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان، وبعدين ${owner?.name ?? 'صاحب الغرفة'} يبدأ الموسم.`
+              : `مستنيين ${owner?.name ?? 'صاحب الغرفة'} يبدأ الموسم.`,
+        },
+      ];
+
+  const blocks: Block[] = [
+    { k: 'gap', h: 12 },
+    { k: 'title', text: room.name, color: 'red' },
+    {
+      k: 'card',
+      title: 'ادعي صحابك',
+      children: [
+        { k: 'text', text: 'كود الغرفة', tone: 'muted', center: true, size: 14 },
+        { k: 'text', text: room.inviteCode.split('').join(' '), size: 32, center: true },
+        {
+          k: 'buttons',
+          items: [
+            {
+              label: copied === 'link' ? 'اتنسخ اللينك ✓' : 'انسخ اللينك',
+              onTap: () => void copy('link', link),
+            },
+            {
+              label: copied === 'code' ? 'اتنسخ الكود ✓' : 'انسخ الكود',
+              color: 'grey',
+              onTap: () => void copy('code', room.inviteCode),
+            },
+          ],
+        },
+        ...(copied === 'failed'
+          ? [
+              {
+                k: 'text' as const,
+                tone: 'bad' as const,
+                text: 'الموبايل منعنا ننسخ. اكتب الكود لصحابك بإيدك.',
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      k: 'card',
+      title: `اللاعيبة (${count} من ${room.maxMembers})`,
+      children: [
+        memberRows(room.members),
+        ...(seatsShown > 0 ? [emptySeats(seatsShown)] : []),
+        { k: 'gap', h: 4 },
+        ...startArea,
+        ...cardError(actionError ?? error),
+      ],
+    },
+    {
+      k: 'buttons',
+      items: [
+        { label: 'غرفك', color: 'grey', disabled: busy !== null, onTap: () => go({ k: 'home' }) },
+        {
+          label: busy === 'leave' ? 'بنخرج…' : confirm === 'leave' ? 'أيوه، اخرج' : 'اخرج من الغرفة',
+          color: confirm === 'leave' ? 'red' : 'grey',
+          disabled: busy !== null,
+          onTap: () => (confirm === 'leave' ? void leave() : ask('leave')),
+        },
+      ],
+    },
+  ];
+  return <PanelCanvas model={{ blocks }} label={`لوبي ${room.name}`} />;
+}
+
+function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
+  const [data, setData] = useState<{ map: SeasonMapView; room: RoomLobby } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [{ map }, { room }] = await Promise.all([api.roomMap(roomId), api.room(roomId)]);
+      setData({ map, room });
+    } catch (err) {
+      if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });
+      else if ((err as { status?: number }).status === 404) go({ k: 'home' });
+      else setError(errorMessage(err));
+    }
+  }, [roomId, go]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!data) {
+    const blocks: Block[] = error
+      ? [
+          { k: 'gap', h: 12 },
+          {
+            k: 'card',
+            children: [
+              { k: 'text', text: error, tone: 'bad' },
+              {
+                k: 'buttons',
+                items: [
+                  { label: 'جرب تاني', onTap: () => void load() },
+                  { label: 'غرفك', color: 'grey', onTap: () => go({ k: 'home' }) },
+                ],
+              },
+            ],
+          },
+        ]
+      : [
+          { k: 'gap', h: 40 },
+          { k: 'text', text: 'بنفرد الخريطة…', center: true, tone: 'cream' },
+        ];
+    return <PanelCanvas model={{ blocks }} label="الخريطة" />;
+  }
+  const { map, room } = data;
+  const day = Math.max(
+    1,
+    Math.min(ROOM.seasonDays, Math.floor((Date.now() - map.season.startsAt) / 86_400_000) + 1),
+  );
+  const width = Math.min(window.innerWidth - 24, 430);
+  const blocks: Block[] = [
+    { k: 'gap', h: 12 },
+    { k: 'title', text: room.name, color: 'red' },
+    {
+      k: 'chips',
+      items: [{ label: `الموسم ${map.season.number} · اليوم ${day} من ${ROOM.seasonDays}` }],
+    },
+    seasonMapBlock(map, width),
+    {
+      k: 'card',
+      title: 'الممالك',
+      children: [memberRows(room.members)],
+    },
+    { k: 'button', label: 'غرفك', color: 'grey', onTap: () => go({ k: 'home' }) },
+  ];
+  return <PanelCanvas model={{ blocks }} label={`خريطة ${room.name}`} />;
+}

@@ -23,6 +23,11 @@
   All v1 game services and routes are deleted (reference: commit `bbc3931`); the server keeps auth, profile, push,
   share links and the event runner with no handlers. The playtest seeds a room + season; bots only check in and the
   bot CLI is gone until step 11. The client still calls v1 routes and shows nothing useful until steps 2–4.
+- 2026-12-01: step 2 (`v2-rooms`) is done on its branch. Players create a room (6-character code), invite by
+  code or `?join=CODE` link, see the lobby (members with colour flags, empty seats, copy link/code), and the owner
+  starts the season, which lands everyone on a placeholder map (graph, capitals with flags and name chips). All
+  screens are Phaser panels; the only DOM is the name/code input. Playtest bots now go through create/join/start.
+  The v1 kingdom view (HUD, map, command) is no longer reachable until steps 3–4 rebuild it.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

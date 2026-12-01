@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { isInviteCode, ROOM } from '@mamalik/shared';
+import { buildApp } from './app.ts';
+import type { TokenVerifier } from './auth.ts';
+import { createTestDb, type TestDb } from './test/testDb.ts';
+
+const NOW = Date.UTC(2026, 11, 1, 12);
+const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+const [A, B, C, D] = [1, 2, 3, 4].map(id) as [string, string, string, string];
+const verifier: TokenVerifier = async (token) => ({ id: token.slice(5) });
+const as = (who: string) => ({ authorization: `Bearer user:${who}` });
+
+let db: TestDb;
+let app: FastifyInstance;
+
+async function player(who: string, name: string) {
+  await db.addAuthUser(who);
+  await app.inject({ method: 'PUT', url: '/me', headers: as(who), payload: { displayName: name } });
+}
+
+beforeEach(async () => {
+  db = await createTestDb();
+  app = buildApp({ db, verifyToken: verifier, now: () => NOW });
+  await player(A, 'كريم');
+  await player(B, 'منى');
+  await player(C, 'سيف');
+});
+afterEach(() => db.close());
+
+const create = (who: string, name = 'الشلة') =>
+  app.inject({ method: 'POST', url: '/rooms', headers: as(who), payload: { name } });
+const join = (who: string, code: string) =>
+  app.inject({ method: 'POST', url: '/rooms/join', headers: as(who), payload: { code } });
+const lobby = (who: string, roomId: string) =>
+  app.inject({ method: 'GET', url: `/rooms/${roomId}`, headers: as(who) });
+const start = (who: string, roomId: string) =>
+  app.inject({ method: 'POST', url: `/rooms/${roomId}/start`, headers: as(who) });
+const leave = (who: string, roomId: string) =>
+  app.inject({ method: 'POST', url: `/rooms/${roomId}/leave`, headers: as(who) });
+
+type Lobby = {
+  id: string;
+  inviteCode: string;
+  isOwner: boolean;
+  members: { name: string; color: number; role: string; isMe: boolean }[];
+  season: { status: string; number: number; myKingdomId: string | null; endsAt: number | null } | null;
+};
+
+async function roomOfThree(): Promise<Lobby> {
+  const room = (await create(A)).json().room as Lobby;
+  await join(B, room.inviteCode);
+  await join(C, room.inviteCode);
+  return room;
+}
+
+describe('rooms', () => {
+  it('create makes you the owner with a valid code and a lobby season', async () => {
+    const res = await create(A, '  أصحاب الجامعة ');
+    expect(res.statusCode).toBe(200);
+    const room = res.json().room as Lobby;
+    expect(isInviteCode(room.inviteCode)).toBe(true);
+    expect(room.isOwner).toBe(true);
+    expect(room.members).toEqual([{ playerId: A, name: 'كريم', color: 0, role: 'owner', isMe: true }]);
+    expect(room.season).toMatchObject({ number: 1, status: 'lobby', myKingdomId: null });
+  });
+
+  it('validates the name, the login and the profile', async () => {
+    expect((await create(A, '   ')).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/rooms', payload: { name: 'x' } })).statusCode).toBe(
+      401,
+    );
+    await db.addAuthUser(D);
+    const res = await create(D);
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('profile_required');
+  });
+
+  it('join by code (any case, or the whole link), and joining twice just opens the room', async () => {
+    const room = (await create(A)).json().room as Lobby;
+    const byCode = await join(B, room.inviteCode.toLowerCase());
+    expect(byCode.statusCode).toBe(200);
+    const byLink = await join(C, `https://game.example/?join=${room.inviteCode}`);
+    expect(byLink.json().room.members.map((m: { name: string }) => m.name)).toEqual(['كريم', 'منى', 'سيف']);
+    expect((await join(B, room.inviteCode)).statusCode).toBe(200);
+    const view = (await lobby(C, room.id)).json().room as Lobby;
+    expect(view.members.map((m) => m.color)).toEqual([0, 1, 2]);
+    expect(view.members.find((m) => m.isMe)?.name).toBe('سيف');
+    expect(view.isOwner).toBe(false);
+  });
+
+  it('bad or unknown codes are room_not_found', async () => {
+    for (const code of ['ZZZZZZ', 'abc', 'O0O0O0', '']) {
+      const res = await join(B, code);
+      expect(res.statusCode).toBe(404);
+      expect(res.json().error).toBe('room_not_found');
+    }
+  });
+
+  it('invite preview shows the room before joining', async () => {
+    const room = (await create(A)).json().room as Lobby;
+    const res = await app.inject({
+      method: 'GET',
+      url: `/rooms/invite/${room.inviteCode}`,
+      headers: as(B),
+    });
+    expect(res.json().invite).toEqual({
+      name: 'الشلة',
+      ownerName: 'كريم',
+      memberCount: 1,
+      maxMembers: ROOM.maxMembers,
+      started: false,
+      alreadyMember: false,
+    });
+    expect(
+      (await app.inject({ method: 'GET', url: '/rooms/invite/NOPE22', headers: as(B) })).json().error,
+    ).toBe('room_not_found');
+  });
+
+  it('a full room refuses new members', async () => {
+    const room = (await create(A)).json().room as Lobby;
+    for (let i = 10; i < 10 + ROOM.maxMembers - 1; i++) {
+      await player(id(i), `p${i}`);
+      expect((await join(id(i), room.inviteCode)).statusCode).toBe(200);
+    }
+    const res = await join(B, room.inviteCode);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('room_full');
+  });
+
+  it('lobby and list are private to members', async () => {
+    const room = (await create(A)).json().room as Lobby;
+    expect((await lobby(B, room.id)).statusCode).toBe(404);
+    await create(B, 'غرفة تانية');
+    const list = await app.inject({ method: 'GET', url: '/rooms', headers: as(B) });
+    expect(list.json().rooms).toEqual([
+      expect.objectContaining({ name: 'غرفة تانية', isOwner: true, memberCount: 1 }),
+    ]);
+  });
+
+  it('only the owner starts, and only with enough players', async () => {
+    const room = (await create(A)).json().room as Lobby;
+    await join(B, room.inviteCode);
+    const small = await start(A, room.id);
+    expect(small.statusCode).toBe(409);
+    expect(small.json().error).toBe('room_too_small');
+    await join(C, room.inviteCode);
+    expect((await start(B, room.id)).statusCode).toBe(403);
+  });
+
+  it('starting makes a map, a kingdom and capital per member, and closes the door', async () => {
+    const room = await roomOfThree();
+    const res = await start(A, room.id);
+    expect(res.statusCode).toBe(200);
+    const view = res.json().room as Lobby;
+    expect(view.season?.status).toBe('active');
+    expect(view.season?.endsAt).toBe(NOW + ROOM.seasonDays * 86_400_000);
+    expect(view.season?.myKingdomId).toBeTruthy();
+
+    const map = (await app.inject({ method: 'GET', url: `/rooms/${room.id}/map`, headers: as(B) })).json()
+      .map as {
+      myKingdomId: string;
+      kingdoms: { id: string; name: string; color: number; capitalRegionId: string }[];
+      regions: { id: string; ownerId: string | null }[];
+      roads: unknown[];
+    };
+    expect(map.kingdoms.map((k) => [k.name, k.color])).toEqual([
+      ['كريم', 0],
+      ['منى', 1],
+      ['سيف', 2],
+    ]);
+    for (const k of map.kingdoms)
+      expect(map.regions.find((r) => r.id === k.capitalRegionId)?.ownerId).toBe(k.id);
+    expect(map.regions.length).toBeGreaterThan(3);
+    expect(map.roads.length).toBeGreaterThan(0);
+    expect(map.myKingdomId).toBe(map.kingdoms[1]?.id);
+
+    await player(D, 'لينا');
+    const late = await join(D, room.inviteCode);
+    expect(late.statusCode).toBe(409);
+    expect(late.json().error).toBe('season_already_started');
+    expect((await start(A, room.id)).json().error).toBe('season_already_started');
+    expect((await leave(B, room.id)).json().error).toBe('room_season_running');
+    // Already a member: the link still opens the room.
+    expect((await join(B, room.inviteCode)).statusCode).toBe(200);
+  });
+
+  it('the map is refused before the season starts', async () => {
+    const room = (await create(A)).json().room as Lobby;
+    const res = await app.inject({ method: 'GET', url: `/rooms/${room.id}/map`, headers: as(A) });
+    expect(res.json().error).toBe('season_not_started');
+  });
+
+  it('leaving: members go, the owner hands over, rejoining works', async () => {
+    const room = await roomOfThree();
+    expect((await leave(A, room.id)).statusCode).toBe(204);
+    expect((await lobby(A, room.id)).statusCode).toBe(404);
+    const view = (await lobby(B, room.id)).json().room as Lobby;
+    expect(view.isOwner).toBe(true);
+    expect(view.members.map((m) => [m.name, m.role])).toEqual([
+      ['منى', 'owner'],
+      ['سيف', 'member'],
+    ]);
+    expect((await join(A, room.inviteCode)).json().room.isOwner).toBe(false);
+    expect((await leave(D, room.id)).statusCode).toBe(404);
+  });
+});

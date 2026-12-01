@@ -57,3 +57,19 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
 - **Battles:** `result` is `attacker` or `defender`; `effect` jsonb records the occupation, loot or burned
   building; `sim_version` tags the log format; `kind = 'training'` rows are the training arena (no region).
 - **Fog of war** is `region_sightings` (kingdom, region, seen_at, snapshot).
+
+## 2026-12-01: rooms (step 2)
+
+- **A room holds at most 12 members**, one per player colour in `docs/visual-language.md`. The owner can start a
+  season once **3** members are in the lobby (GDD §2's lower bound). Values in `packages/shared/config/rooms.ts`.
+- **Creating a room also opens season 1 in `lobby`.** Starting it draws the map, gives every member a kingdom
+  (named after the player, colour = join order) and a capital, and sets the season to 21 days from now.
+- **Joining is closed while a season runs**; joining again a room you're in just opens it. Late joining mid-season
+  is not in this loop.
+- **Leaving is allowed only while no season runs.** An owner who leaves hands the room to the member who joined
+  earliest. A member who left can rejoin with the code.
+- **The invite link is the app with `?join=CODE`.** It shows the room (name, who invited you, how full) before
+  joining, and survives the email sign-in round trip. A typed code ignores case, spaces and dashes; a pasted link
+  works too. Anything that isn't a valid code gets the same "no room with this code" answer.
+- **Map seam:** `apps/server/src/services/seasonMap.ts` (`placeholderMap` → `insertSeasonMap`). Step 2 uses the
+  v1 generator's graph and layout only, with terrains folded into the four v2 terrains; step 3 swaps in mapgen-v2.

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { lazy, Suspense } from 'react';
 import { App } from './App.tsx';
+import { takeInviteFromUrl } from './screens/Rooms.tsx';
 import { DEMO } from './demo.ts';
 import { SharedReplay } from './share/SharedReplay.tsx';
 import { registerServiceWorker } from './push.ts';
@@ -17,6 +18,8 @@ const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
 listenForAudioGestures(root);
+// An invite link (?join=CODE) is kept until the player is signed in and lands on the join screen.
+takeInviteFromUrl();
 // Portrait only (the manifest says so too; this covers installed apps that ignore it). Browsers may refuse: fine.
 try {
   void (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> })

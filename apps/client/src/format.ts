@@ -119,6 +119,11 @@ export function formatDuration(ms: number): string {
 }
 
 export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', string> = {
+  room_not_found: 'مفيش غرفة بالكود ده. اتأكد منه من صاحبك.',
+  room_full: 'الغرفة اتملت، مفيهاش مكان.',
+  season_already_started: 'الموسم في الغرفة دي بدأ خلاص. استنى الموسم الجاي.',
+  room_too_small: 'محتاجين لاعيبة أكتر عشان الموسم يبدأ.',
+  room_season_running: 'مينفعش تخرج والموسم شغال. استنى لما يخلص.',
   same_kingdom: 'اختار مملكة تانية.',
   pact_exists: 'فيه عهد ساري أو عرض لسه معلق بينكم.',
   pact_unavailable: 'العهد ده مبقاش متاح للإجراء ده.',
