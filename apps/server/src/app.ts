@@ -1,18 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
-  BuildCommand,
-  DismissCommand,
-  FortCommand,
-  GarrisonCommand,
-  JoinSeasonCommand,
-  MarchCommand,
-  RepairCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
-  RegionFieldCommand,
-  SiteCommand,
   STORAGE_HOURS,
-  TrainCommand,
   UpdateProfileCommand,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -20,36 +10,11 @@ import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
-import {
-  cancelTraining,
-  dismissTroops,
-  findOrder,
-  marchArmy,
-  recallArmy,
-  startTraining,
-} from './services/army.ts';
-import { cancelBuild, startBuild } from './services/build.ts';
-
-import { cancelFortOrder, startFortify } from './services/fortify.ts';
-import { setGarrison } from './services/garrison.ts';
-import { StandingDefenceCommand } from '@mamalik/shared';
-import { processDueEvents } from './services/events.ts';
-
-import { listJournals } from './services/journal.ts';
-import { getOwnKingdom } from './services/kingdoms.ts';
-
-import { staffSite } from './services/sites.ts';
-import { startRepair } from './services/raids.ts';
-
-import { getSeasonMap } from './services/map.ts';
-// Scouting is parked for v2; only the march preview in scout.ts stays wired.
-import { previewMarch } from './services/scout.ts';
-import { setRegionField } from './services/regionField.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
-import { joinSeason, listSeasons, startSeason } from './services/seasons.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
-import { getLiveBattle } from './services/live.ts';
 
+// Schema v2 (step 1): the v1 game routes are gone. Rooms, map, build, train, formations and marches come
+// back one step at a time (docs/progress.md, steps 2–10).
 export interface AppDeps {
   readonly db: Db;
   readonly verifyToken: TokenVerifier;
@@ -113,6 +78,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.get('/health', () => ({ ok: true, storageHours: STORAGE_HOURS }));
 
   /** Who am I, and which kingdoms do I have. `player` is null until the profile is set. */
+  /** Who am I, and which kingdoms do I have. `player` is null until the profile is set. */
   app.get('/me', async (req) => {
     const user = await requireUser(req);
     const [player] = await deps.db.query<{ id: string; display_name: string }>(
@@ -120,7 +86,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       [user.id],
     );
     const kingdoms = await deps.db.query<{ id: string; season_id: string; name: string }>(
-      'select id, season_id, name from kingdoms where player_id = $1 and capital_region_id is not null order by created_at desc',
+      `select k.id, k.season_id, k.name from kingdoms k join seasons s on s.id = k.season_id
+       where k.player_id = $1 and s.status <> 'ended' order by k.created_at desc`,
       [user.id],
     );
     return {
@@ -165,46 +132,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(204).send();
   });
 
-  app.get('/seasons', async (req) => {
-    const user = await requireUser(req);
-    return {
-      seasons: await listSeasons(deps.db, user.id, now()),
-      serverNow: now(),
-      seasonAdmin: !!user.seasonAdmin,
-    };
-  });
-
-  app.post('/seasons/:seasonId/join', async (req, reply) => {
-    const user = await requireUser(req);
-    const seasonId = param(req, 'seasonId');
-    const body = JoinSeasonCommand.parse(req.body);
-    const result = await joinSeason(deps.db, {
-      userId: user.id,
-      seasonId,
-      kingdomName: body.kingdomName,
-      now: now(),
-    });
-    return reply.status(201).send(result);
-  });
-
-  app.post('/admin/seasons/:seasonId/start', async (req) => {
-    const user = await requireUser(req);
-    if (!user.seasonAdmin) throw new ApiError(403, 'forbidden');
-    return { result: await startSeason(deps.db, param(req, 'seasonId'), now()) };
-  });
-
-  app.get('/seasons/:seasonId/map', async (req) => {
-    const user = await requireUser(req);
-    const map = await getSeasonMap(deps.db, user.id, param(req, 'seasonId'), now());
-    return { map, serverNow: now() };
-  });
-
-  app.get('/seasons/:seasonId/journals', async (req) => {
-    const user = await requireUser(req);
-    const journals = await listJournals(deps.db, user.id, param(req, 'seasonId'));
-    return { journals, serverNow: now() };
-  });
-
   app.post('/battles/:battleId/share', async (req) => {
     const user = await requireUser(req);
     if (!createLimit(user.id)) throw new ApiError(429, 'rate_limited');
@@ -218,14 +145,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   /** A battle to watch: the log up to the clock while it runs, the whole replay once it is over. */
-  app.get('/battles/:battleId/live', async (req, reply) => {
-    const user = await requireUser(req);
-    const serverNow = now();
-    const battleId = param(req, 'battleId');
-    await processDueEvents(deps.db, serverNow);
-    const live = await getLiveBattle(deps.db, user.id, battleId, serverNow);
-    return reply.header('cache-control', 'no-store').send({ ...live, serverNow });
-  });
 
   /** Public, read-only, no login: the one battle behind an unguessable token. */
   app.get('/shared/:token', async (req, reply) => {
@@ -243,214 +162,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       .type('text/html; charset=utf-8')
       .header('cache-control', 'no-store')
       .send(previewHtml(battle, appUrl, token));
-  });
-
-  app.get('/kingdoms/:kingdomId', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    // Finish anything due first, so the answer is never stale even if the worker is behind.
-    const serverNow = now();
-    await processDueEvents(deps.db, serverNow, { kingdomId });
-    await deps.db.query(
-      'update kingdoms set last_active_at = $3 where id = $1 and player_id = $2 and (last_active_at is null or last_active_at < $3)',
-      [kingdomId, user.id, new Date(serverNow).toISOString()],
-    );
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow };
-  });
-
-  app.post('/kingdoms/:kingdomId/builds', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = BuildCommand.parse(req.body);
-    await startBuild(deps.db, {
-      userId: user.id,
-      kingdomId,
-      regionId: body.regionId,
-      type: body.type,
-
-      now: now(),
-    });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
-  app.put('/kingdoms/:kingdomId/sites', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = SiteCommand.parse(req.body);
-    await staffSite(deps.db, { userId: user.id, kingdomId, ...body, now: now() });
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
-  });
-
-  app.delete('/kingdoms/:kingdomId/builds/:queueId', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await cancelBuild(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/fortifications', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const edit = FortCommand.parse(req.body);
-    await startFortify(deps.db, { userId: user.id, kingdomId, edit, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
-  app.delete('/kingdoms/:kingdomId/fortifications/order', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await cancelFortOrder(deps.db, { userId: user.id, kingdomId, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.put('/kingdoms/:kingdomId/garrison', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const orders = GarrisonCommand.parse(req.body);
-    await setGarrison(deps.db, { userId: user.id, kingdomId, orders, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.put('/kingdoms/:kingdomId/regions/:regionId/field', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const regionId = param(req, 'regionId');
-    const orders = RegionFieldCommand.parse(req.body);
-    await setRegionField(deps.db, { userId: user.id, kingdomId, regionId, orders, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/training', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = TrainCommand.parse(req.body);
-    await startTraining(deps.db, {
-      userId: user.id,
-      kingdomId,
-      unit: body.unit,
-      count: body.count,
-      now: now(),
-    });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
-  app.delete('/kingdoms/:kingdomId/training/:queueId', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await cancelTraining(deps.db, { userId: user.id, kingdomId, queueId: param(req, 'queueId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.post('/kingdoms/:kingdomId/marches/preview', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = MarchCommand.parse(req.body);
-    const findEnough = (req.query as { enough?: string }).enough === '1';
-    return previewMarch(
-      deps.db,
-      {
-        userId: user.id,
-        kingdomId,
-        fromRegionId: body.fromRegionId,
-        targetRegionId: body.targetRegionId,
-        units: body.units,
-        plan: body.plan,
-        drops: body.drops,
-        mode: body.mode,
-        raidSite: body.raidSite,
-        goal: body.goal,
-        burnTarget: body.burnTarget,
-        now: now(),
-      },
-      findEnough,
-    );
-  });
-
-  app.post('/kingdoms/:kingdomId/dismissals', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = DismissCommand.parse(req.body);
-    const result = await dismissTroops(deps.db, {
-      userId: user.id,
-      kingdomId,
-      regionId: body.regionId,
-      units: body.units,
-      now: now(),
-    });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now(), ...result });
-  });
-
-  app.get('/kingdoms/:kingdomId/orders/:prefix', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await processDueEvents(deps.db, now(), { kingdomId });
-    // An order id or the start of one, as the bot prints it.
-    const prefix = String((req.params as Record<string, unknown>)['prefix']);
-    if (!/^[0-9a-f-]{4,36}$/i.test(prefix)) throw new ApiError(404, 'not_found');
-    const order = await findOrder(deps.db, { userId: user.id, kingdomId, prefix });
-    if (!order) throw new ApiError(404, 'not_found');
-    return { order };
-  });
-
-  app.post('/kingdoms/:kingdomId/marches', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = MarchCommand.parse(req.body);
-    await marchArmy(deps.db, {
-      userId: user.id,
-      kingdomId,
-      fromRegionId: body.fromRegionId,
-      targetRegionId: body.targetRegionId,
-      units: body.units,
-      mode: body.mode,
-      breakPactId: body.breakPactId,
-      raidSite: body.raidSite,
-      goal: body.goal,
-      burnTarget: body.burnTarget,
-      plan: body.plan,
-      drops: body.drops,
-      now: now(),
-    });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now() });
-  });
-
-  app.post('/kingdoms/:kingdomId/repairs', async (req, reply) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const body = RepairCommand.parse(req.body);
-    const result = await startRepair(deps.db, { userId: user.id, kingdomId, target: body, now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return reply.status(201).send({ kingdom, serverNow: now(), ...result });
-  });
-
-  app.post('/kingdoms/:kingdomId/marches/:armyId/recall', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    await recallArmy(deps.db, { userId: user.id, kingdomId, armyId: param(req, 'armyId'), now: now() });
-    const kingdom = await getOwnKingdom(deps.db, user.id, kingdomId, now());
-    return { kingdom, serverNow: now() };
-  });
-
-  app.put('/kingdoms/:kingdomId/standing-defence', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = param(req, 'kingdomId');
-    const { enabled } = StandingDefenceCommand.parse(req.body);
-    const [updated] = await deps.db.query(
-      'update kingdoms set standing_defence = $3 where id = $1 and player_id = $2 and capital_region_id is not null returning id',
-      [kingdomId, user.id, enabled],
-    );
-    if (!updated) throw new ApiError(404, 'not_found');
-    return { kingdom: await getOwnKingdom(deps.db, user.id, kingdomId, now()), serverNow: now() };
   });
 
   return app;

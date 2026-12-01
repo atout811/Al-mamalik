@@ -15,7 +15,6 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "playtest:start": "pnpm --filter @mamalik/worker playtest:start",
-    "bot": "pnpm --filter @mamalik/worker --silent bot",
     "playtest:round": "pnpm --filter @mamalik/worker --silent playtest:round",
     "playtest:admin": "pnpm --filter @mamalik/worker --silent playtest:admin"
   },

@@ -1,12 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { buildSeconds } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
-import { processDueEvents } from './services/events.ts';
 import { drainPushOutbox, enqueuePush, type PushSender } from './services/push.ts';
-import { startTestSeason } from './test/startTestSeason.ts';
-import { createSeason } from './services/seasons.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const STARTS = Date.UTC(2026, 10, 23, 7);
@@ -18,7 +14,6 @@ const SUB = { endpoint: 'https://push.example/a', keys: { p256dh: 'p', auth: 'a'
 let db: TestDb;
 let app: FastifyInstance;
 let clock = STARTS;
-let kingdomId = '';
 
 const subscribe = (sub = SUB) =>
   app.inject({ method: 'PUT', url: '/push/subscription', headers, payload: sub });
@@ -37,24 +32,6 @@ afterEach(async () => {
   await app.close();
   await db.close();
 });
-
-async function joinSeason() {
-  await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
-  const { seasonId } = await createSeason(db, {
-    name: 'S',
-    seatsMax: 4,
-    startsAt: STARTS,
-    seed: 'p',
-  });
-  const res = await app.inject({
-    method: 'POST',
-    url: `/seasons/${seasonId}/join`,
-    headers,
-    payload: { kingdomName: 'مملكتي' },
-  });
-  kingdomId = res.json().kingdomId;
-  await startTestSeason(db, seasonId, STARTS);
-}
 
 describe('push routes', () => {
   it('serves the public key without login', async () => {
@@ -91,29 +68,8 @@ describe('push routes', () => {
 });
 
 describe('outbox', () => {
-  beforeEach(joinSeason);
-
-  it('queues a notification when a build finishes, once, even if processed twice', async () => {
-    const [region] = await db.query<{ id: string }>(
-      `select id from regions where owner_kingdom_id = $1 and terrain = 'plains' and id <> (select capital_region_id from kingdoms where id = $1) limit 1`,
-      [kingdomId],
-    );
-    const started = await app.inject({
-      method: 'POST',
-      url: `/kingdoms/${kingdomId}/builds`,
-      headers,
-      payload: { regionId: region?.id, type: 'farm' },
-    });
-    expect(started.statusCode).toBe(201);
-    expect(await pending()).toBe(0);
-
-    clock = STARTS + (buildSeconds('farm', 1) + 1) * 1000;
-    expect(await processDueEvents(db, clock)).toBe(1);
-    expect(await processDueEvents(db, clock)).toBe(0);
-    const rows = await db.query<{ body: string }>('select body from push_outbox');
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.body).toContain('مزرعة');
-    expect(rows[0]?.body).toContain('مملكتي');
+  beforeEach(async () => {
+    await app.inject({ method: 'PUT', url: '/me', headers, payload: { displayName: 'هشام' } });
   });
 
   it('sends to every device, then marks the message sent', async () => {

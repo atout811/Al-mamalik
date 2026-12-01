@@ -12,7 +12,6 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
-    "season:create": "tsx --env-file-if-exists=../../.env src/scripts/createSeason.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },

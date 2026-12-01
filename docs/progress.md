@@ -17,6 +17,12 @@
   treaties, caravans/trade, scouting (`previewMarch` in `scout.ts` is still used) and vassals (`battle.ts` still
   calls `beginVassalage`/`freeVassal` until step 9). Left for later steps: the `great_citadel` terrain (step 3)
   and the capital fort pieces (step 4).
+- 2026-12-01: step 1 (`v2-schema`) is done on its branch. Migration `20261201120000_schema_v2` wipes the v1 game
+  tables and adds rooms, room members, region sites/slots/sightings, garrisons, army units, formations and
+  templates (see `docs/decisions.md`). **Not applied to the live Supabase project yet; that waits for the user.**
+  All v1 game services and routes are deleted (reference: commit `bbc3931`); the server keeps auth, profile, push,
+  share links and the event runner with no handlers. The playtest seeds a room + season; bots only check in and the
+  bot CLI is gone until step 11. The client still calls v1 routes and shows nothing useful until steps 2–4.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

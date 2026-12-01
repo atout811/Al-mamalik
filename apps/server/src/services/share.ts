@@ -23,7 +23,7 @@ async function tookPart(db: Queryable, userId: string, battleId: string): Promis
     `select 1 from battles b
        join kingdoms ak on ak.id = b.attacker_kingdom_id
        left join kingdoms dk on dk.id = b.defender_kingdom_id
-     where b.id = $1 and b.status = 'done' and (ak.player_id = $2 or dk.player_id = $2)`,
+     where b.id = $1 and (ak.player_id = $2 or dk.player_id = $2)`,
     [battleId, userId],
   );
   return rows.length > 0;
@@ -62,18 +62,18 @@ export async function getShared(db: Queryable, token: string): Promise<SharedBat
     region_name: string;
     attacker_name: string;
     defender_name: string | null;
-    result: 'attacker_won' | 'defender_won';
+    result: 'attacker' | 'defender';
     captured: boolean;
     fought_at: Date;
     log: unknown;
   }>(
-    `select r.name as region_name, ak.name as attacker_name, dk.name as defender_name,
-            b.result, b.captured, b.fought_at, b.log
+    `select coalesce(r.name, 'ساحة التدريب') as region_name, ak.name as attacker_name, dk.name as defender_name,
+            b.result, coalesce((b.effect->>'occupied')::boolean, false) as captured, b.fought_at, b.log
      from battle_shares s join battles b on b.id = s.battle_id
-       join regions r on r.id = b.region_id
+       left join regions r on r.id = b.region_id
        join kingdoms ak on ak.id = b.attacker_kingdom_id
        left join kingdoms dk on dk.id = b.defender_kingdom_id
-     where s.token = $1 and s.revoked_at is null and b.status = 'done'`,
+     where s.token = $1 and s.revoked_at is null`,
     [token],
   );
   if (!row) throw new ApiError(404, 'not_found');
@@ -81,7 +81,7 @@ export async function getShared(db: Queryable, token: string): Promise<SharedBat
     regionName: row.region_name,
     attackerName: row.attacker_name,
     defenderName: row.defender_name,
-    result: row.result,
+    result: row.result === 'attacker' ? 'attacker_won' : 'defender_won',
     captured: row.captured,
     foughtAt: row.fought_at.getTime(),
     log: row.log,

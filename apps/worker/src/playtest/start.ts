@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
-import { createSeason, joinSeason, startSeason } from '../../../server/src/services/seasons.ts';
+import { seedActiveSeason } from '../../../server/src/test/fixtures.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -93,7 +93,7 @@ try {
     clock: ClockState | null;
     players: number;
   }>(
-    `select s.id, s.starts_at, coalesce((s.config->>'startPlayers')::int, s.seats_max) as players, p.clock from seasons s
+    `select s.id, s.starts_at, (select count(*)::int from kingdoms k where k.season_id = s.id) as players, p.clock from seasons s
      left join local_db.playtest p on p.season_id = s.id order by s.starts_at desc limit 1`,
   );
   if (saved && values.players && saved.players !== players) {
@@ -103,32 +103,20 @@ try {
   const startsAt = saved?.starts_at.getTime() ?? requestedStart ?? realOrigin;
   const initial = saved?.clock ?? { realOrigin, gameOrigin: startsAt, speed, paused: false };
   const clock = createClock(initial);
-  const seasonId =
-    saved?.id ??
-    (
-      await createSeason(db, {
-        name: 'Playtest',
-        startsAt,
-        seed: randomUUID(),
-      })
-    ).seasonId;
+  const verify = playtestVerifier(db, supabaseVerifier({ supabaseUrl: apiUrl, jwtSecret: randomUUID() }));
+  const names = Array.from({ length: saved?.players ?? players }, (_, i) => `bot${i + 1}`);
+  // Schema v2 (step 1): no rooms/mapgen services yet, so the run is a seeded room + season with one
+  // capital per bot. Step 2 (rooms) and step 3 (mapgen) replace this with the real flow.
+  let seasonId = saved?.id;
+  if (!seasonId) {
+    const seats: { id: string; name: string }[] = [];
+    for (const name of names) seats.push({ id: (await verify(`playtest:${name}`)).id, name });
+    seasonId = (await seedActiveSeason(db, seats, startsAt)).seasonId;
+  }
   if (saved && requestedSpeed !== undefined) clock.apply(clock.next({ speed }));
   const anchor = clock.next({});
   await saveClock(db, seasonId, anchor);
   clock.apply(anchor);
-
-  // Keep standard JWT verification available on the fallback path with isolated, ephemeral credentials.
-  const verify = playtestVerifier(db, supabaseVerifier({ supabaseUrl: apiUrl, jwtSecret: randomUUID() }));
-  const names = Array.from({ length: saved?.players ?? players }, (_, i) => `bot${i + 1}`);
-  for (const name of names) {
-    const { id: userId } = await verify(`playtest:${name}`);
-    const [joined] = await db.query('select 1 from kingdoms where player_id = $1 and season_id = $2', [
-      userId,
-      seasonId,
-    ]);
-    if (!joined) await joinSeason(db, { userId, seasonId, kingdomName: name, now: startsAt });
-  }
-  await startSeason(db, seasonId, startsAt);
 
   app = buildApp({ db, verifyToken: verify, now: clock.now, appUrl: clientUrl });
   registerPlaytestRoutes(app, db, clock, verify, seasonId, () => stop());

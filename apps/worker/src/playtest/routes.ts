@@ -1,10 +1,8 @@
 import type { buildApp } from '../../../server/src/app.ts';
 import type { TokenVerifier } from '../../../server/src/auth.ts';
 import { ApiError } from '../../../server/src/errors.ts';
-import { getOwnKingdom } from '../../../server/src/services/kingdoms.ts';
-import { getSeasonMap } from '../../../server/src/services/map.ts';
 import type { Db } from '@mamalik/server/db';
-import { unitTotal, type KingdomResources } from '@mamalik/shared';
+import { RESOURCE_IDS, type KingdomResources, type ResourceState } from '@mamalik/shared';
 import { tick } from '../tick.ts';
 import type { ClockUpdate, ClockView, createClock } from './clock.ts';
 import { saveClock } from './storage.ts';
@@ -143,10 +141,10 @@ export function registerPlaytestRoutes(
       siege: boolean;
     }>(
       `select b.id, r.name as region, a.name as attacker, d.name as defender, b.result, b.fought_at as at,
-        coalesce((b.log->>'version')::int = 2, false) as siege
+        false as siege
        from battles b join regions r on r.id = b.region_id join kingdoms a on a.id = b.attacker_kingdom_id
        left join kingdoms d on d.id = b.defender_kingdom_id
-       where b.season_id = $1 and b.status = 'done' order by b.fought_at`,
+       where b.season_id = $1 and b.kind = 'march' order by b.fought_at`,
       [seasonId],
     );
     return reply
@@ -156,29 +154,33 @@ export function registerPlaytestRoutes(
 
   app.get('/dev/snapshot', async (): Promise<Snapshot> =>
     db.transaction(async (tx) => {
-      const players = await tx.query<{ id: string; player_id: string }>(
-        'select id, player_id from kingdoms where season_id = $1',
+      const [season] = await tx.query<{ starts_at: Date; ends_at: Date }>(
+        'select starts_at, ends_at from seasons where id = $1',
         [seasonId],
       );
-      const first = players[0];
-      if (!first) throw new Error('Playtest has no kingdoms');
-      const map = await getSeasonMap(tx, first.player_id, seasonId, clock.view().gameNow);
-      const kingdoms: Snapshot['kingdoms'] = [];
-      for (const score of map.scores) {
-        const player = players.find((p) => p.id === score.kingdomId);
-        if (!player) continue;
-        const state = await getOwnKingdom(tx, player.player_id, player.id);
-        kingdoms.push({
-          name: state.name,
-          score: score.points,
-          rank: score.rank,
-          regions: state.regions.map((r) => r.name),
-          armySizes: state.armies.map((a) => unitTotal(a.units)),
-          resources: state.resources,
-        });
-      }
+      if (!season) throw new Error('Playtest season is missing');
+      // Score is a placeholder (regions held) until the v2 journal score (step 10).
+      const rows = await tx.query<KingdomRow>(
+        `select k.*,
+          coalesce((select array_agg(r.name order by r.id = k.capital_region_id desc, r.name) from regions r
+            where r.owner_kingdom_id = k.id), '{}') as region_names,
+          coalesce((select array_agg(t.total order by t.total desc) from (select sum(u.count)::int as total
+            from armies a join army_units u on u.army_id = a.id where a.kingdom_id = k.id and a.status <> 'done'
+            group by a.id) t), '{}') as army_sizes
+         from kingdoms k where k.season_id = $1 order by k.pick_order nulls last, k.name`,
+        [seasonId],
+      );
+      const ranked = rows.map((k) => ({ k, score: k.region_names.length })).sort((x, y) => y.score - x.score);
+      const kingdoms: Snapshot['kingdoms'] = ranked.map(({ k, score }) => ({
+        name: k.name,
+        score,
+        rank: 1 + ranked.filter((o) => o.score > score).length,
+        regions: k.region_names,
+        armySizes: k.army_sizes,
+        resources: resourcesOf(k),
+      }));
       const [total] = await tx.query<{ count: number }>(
-        "select count(*)::int as count from battles where status = 'done' and season_id = $1",
+        "select count(*)::int as count from battles where kind = 'march' and season_id = $1",
         [seasonId],
       );
       const battles = await tx.query<Snapshot['battles'][number]>(
@@ -186,7 +188,7 @@ export function registerPlaytestRoutes(
       d.name as defender, b.result, b.fought_at as at from battles b
       join regions r on r.id = b.region_id join kingdoms a on a.id = b.attacker_kingdom_id
       left join kingdoms d on d.id = b.defender_kingdom_id
-      where b.season_id = $1 and b.status = 'done' order by b.fought_at desc limit 10`,
+      where b.season_id = $1 and b.kind = 'march' order by b.fought_at desc limit 10`,
         [seasonId],
       );
       const events = await tx.query<Snapshot['events'][number]>(
@@ -197,7 +199,7 @@ export function registerPlaytestRoutes(
       );
       return {
         clock: clock.view(),
-        season: { id: seasonId, ...map.season },
+        season: { id: seasonId, startsAt: season.starts_at.getTime(), endsAt: season.ends_at.getTime() },
         kingdoms,
         battleCount: total?.count ?? 0,
         battles,
@@ -205,4 +207,23 @@ export function registerPlaytestRoutes(
       };
     }),
   );
+}
+
+type KingdomRow = {
+  name: string;
+  region_names: string[];
+  army_sizes: number[];
+  resources_updated_at: Date;
+} & Record<string, unknown>;
+
+/** v2 has no horses; the snapshot keeps the shared resource shape with horses at zero until step 4. */
+function resourcesOf(k: KingdomRow): KingdomResources {
+  const updatedAt = k.resources_updated_at.getTime();
+  const state = (id: string): ResourceState => ({
+    amount: Number(k[`${id}_amount`] ?? 0),
+    ratePerHour: Number(k[`${id}_rate_per_hour`] ?? 0),
+    cap: Number(k[`${id}_cap`] ?? 0),
+    updatedAt,
+  });
+  return Object.fromEntries(RESOURCE_IDS.map((id) => [id, state(id)])) as unknown as KingdomResources;
 }

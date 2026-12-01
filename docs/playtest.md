@@ -1,5 +1,9 @@
 # Local playtest
 
+> **Schema v2 (step 1, 2026-12-01):** the v1 game routes and the bot CLI (`pnpm bot`) are gone. `playtest:start`
+> seeds a room + active season with one capital per bot, and scripted bots only check in. Use `--reset` once to
+> drop an old v1 run. The bot sections below describe v1 and come back in step 11. The v1 bot is at commit `bbc3931`.
+
 ```sh
 pnpm playtest:start --players 6 --speed 360 --reset
 ```

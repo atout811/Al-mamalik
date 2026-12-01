@@ -15,7 +15,7 @@ export async function preparePlaytestTables(db: Queryable): Promise<void> {
 export async function saveClock(db: Queryable, seasonId: string, clock: ClockState): Promise<void> {
   await db.query(
     `insert into local_db.playtest (season_id, clock) values ($1, $2::jsonb)
-    on conflict (singleton) do update set clock = excluded.clock`,
+    on conflict (singleton) do update set season_id = excluded.season_id, clock = excluded.clock`,
     [seasonId, JSON.stringify(clock)],
   );
 }

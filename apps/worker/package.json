@@ -8,7 +8,6 @@
     "start": "tsx --env-file-if-exists=../../.env src/main.ts",
     "playtest:start": "tsx src/playtest/launch.ts",
     "playtest:round": "tsx src/playtest/round.ts",
-    "bot": "tsx src/playtest/bot.ts",
     "playtest:admin": "tsx src/playtest/admin.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"

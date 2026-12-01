@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
-import { startTestSeason } from './test/startTestSeason.ts';
-import { createSeason } from './services/seasons.ts';
+import { seedActiveSeason } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const STARTS = Date.UTC(2026, 10, 23, 7);
@@ -30,30 +29,17 @@ beforeEach(async () => {
     await db.addAuthUser(id);
     await app.inject({ method: 'PUT', url: '/me', headers: as(id), payload: { displayName: name } });
   }
-  const { seasonId } = await createSeason(db, {
-    name: 'S',
-    seatsMax: 4,
-    startsAt: STARTS,
-    seed: 'a',
-  });
-  const ks: string[] = [];
-  for (const id of [A, B, C]) {
-    const r = await app.inject({
-      method: 'POST',
-      url: `/seasons/${seasonId}/join`,
-      headers: as(id),
-      payload: { kingdomName: `مملكة ${id.slice(0, 1)}` },
-    });
-    ks.push(r.json().kingdomId);
-  }
-  await startTestSeason(db, seasonId, STARTS);
-  const [region] = await db.query<{ id: string }>('select id from regions where season_id = $1 limit 1', [
-    seasonId,
-  ]);
+  const { seasonId, kingdoms, neutralRegionId } = await seedActiveSeason(
+    db,
+    [A, B, C].map((id) => ({ id, name: `مملكة ${id.slice(0, 1)}` })),
+    STARTS,
+  );
   const [b] = await db.query<{ id: string }>(
-    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, result, captured, seed, log, fought_at)
-     values ($1, $2, $3, $4, 'attacker_won', false, 's', '{"rounds":[],"secret":1}'::jsonb, now()) returning id`,
-    [seasonId, region?.id, ks[0], ks[1]],
+    `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, goal, result,
+       effect, seed, sim_version, log, fought_at)
+     values ($1, $2, $3, $4, 'raid', 'attacker', '{}', 's', 1, '{"rounds":[],"secret":1}'::jsonb, now())
+     returning id`,
+    [seasonId, neutralRegionId, kingdoms[0]?.id, kingdoms[1]?.id],
   );
   battleId = b?.id ?? '';
 });

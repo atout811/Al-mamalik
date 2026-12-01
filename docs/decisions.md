@@ -30,3 +30,30 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
 - **Replay links open for anyone with the link** (read-only token, no login). Answers GDD §15.
 - **Squad size is set by the player** (within config min/max). Templates fill squads from the garrison by
   ratio; the player can adjust sizes by hand. Answers GDD §15.
+
+## 2026-12-01: schema v2 (step 1)
+
+- **One migration wipes and recreates the game tables** (`20261201120000_schema_v2.sql`). Kept as is: `players`,
+  `push_subscriptions`, `push_outbox`. Recreated in v2 shape: `seasons` (now under `rooms`), `kingdoms`, `regions`,
+  `region_adjacency`, `scheduled_events`, `armies`, `build_queue`, `training_queue`, `garrisons`, `battles`,
+  `battle_shares`, `chronicle_entries`. Dropped: buildings, site staffing, fortifications, fort orders, sieges,
+  settlements, citadel hours, border scouts, start slots, treaties, caravans, trade offers, politics journal lines.
+  Parked features (treaties, caravans, scouting, vassals) get new tables when they return.
+- **The invite code lives on the room**, not on each member: one 6-character code per room, from an alphabet
+  without 0/O/1/I/L. Members have a role (exactly one owner) and a `left_at` instead of being deleted.
+- **A room plays one season at a time.** Seasons are numbered within the room and go `lobby` (no dates or map seed
+  yet) → `active` → `ended`.
+- **No horses in v2.** Five resources: food, wood, stone, iron, gold. Pasture stays a site kind; what it produces
+  is settled in step 4 (config).
+- **Site kinds:** farmland, forest, quarry, iron_mine, pasture, gold_vein. The site's building is implied by its
+  kind; level 0 means not built. **Slot buildings:** barracks, fort, watchtower, houses, storehouse; one fort per
+  region. Up to 5 sites and 4 slots per region (the capital's 2 extra slots included).
+- **Troops are rows, not jsonb:** `garrisons` (region, unit type, count) and `army_units`. Garrison troops belong
+  to the region's owner; on neutral land they are the bandits.
+- **Formations store cells as jsonb:** `{unit, size, col, row}`, with null `col`/`row` for a reserve squad; at most
+  8 squads; fort pieces placed by hand go in `fort_pieces`. Templates store `{unit, share, col, row}`. The cap of 5
+  templates per kingdom is a `slot` 1–5, unique per kingdom; at most one default (defence) template. The DB checks
+  shape only (unit names, board bounds, size and share ranges); the full rules live in `shared`.
+- **Battles:** `result` is `attacker` or `defender`; `effect` jsonb records the occupation, loot or burned
+  building; `sim_version` tags the log format; `kind = 'training'` rows are the training arena (no region).
+- **Fog of war** is `region_sightings` (kingdom, region, seen_at, snapshot).
