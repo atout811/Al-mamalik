@@ -6,6 +6,23 @@
 import type Phaser from 'phaser';
 import type { MapSiteKind, MapTerrain, Richness } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
+import type { Faction } from '../ui/tsAssets.ts';
+
+/** Nearest pack faction for each of the 12 player colours (castles, houses). The palette-swap shader is still to come. */
+export const COLOR_FACTION: readonly Faction[] = [
+  'blue',
+  'red',
+  'yellow',
+  'purple',
+  'yellow',
+  'red',
+  'red',
+  'blue',
+  'blue',
+  'yellow',
+  'red',
+  'red',
+];
 
 export const SITE_NAME: Record<MapSiteKind, string> = {
   farmland: 'أرض زراعية',

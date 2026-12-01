@@ -655,5 +655,12 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
         ];
     return <PanelCanvas model={{ blocks }} label="الخريطة" />;
   }
-  return <SeasonMapScreen map={data.map} roomName={data.room.name} onHome={() => go({ k: 'home' })} />;
+  return (
+    <SeasonMapScreen
+      map={data.map}
+      roomId={roomId}
+      roomName={data.room.name}
+      onHome={() => go({ k: 'home' })}
+    />
+  );
 }

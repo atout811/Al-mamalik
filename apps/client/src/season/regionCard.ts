@@ -1,12 +1,14 @@
 /**
- * The region card (step 3, minimal): a bottom sheet with the region's owner, terrain, richness, sites and
- * stars, and free slots. What is hidden by the fog says so. Actions arrive with step 4 (build) and later.
+ * The region card: a bottom sheet with the region's owner, terrain, richness, sites and stars, and free slots.
+ * What is hidden by the fog says so. Your own region adds the build rows and the queue (step 4, `buildCard.ts`).
  */
 import type { MapViewRegion, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
+import { dangerChip } from './buildUi.ts';
+import { queueBlocks, siteRows, slotRows, type BuildUi } from './buildCard.ts';
 import {
   ensureSiteTextures,
   RICHNESS_NAME,
@@ -35,6 +37,8 @@ const RIBBON_FOR_COLOR: readonly BannerColor[] = [
 
 /** The card never covers more than this share of the screen: the dimmed map stays visible above it. */
 const SHEET_MAX = 0.7;
+/** Your own region holds the build rows: a taller sheet, the map still shows above it. */
+const OWN_SHEET_MAX = 0.8;
 const ROW_H = 54;
 const ROW_GAP = 8;
 
@@ -103,6 +107,8 @@ export function regionCardModel(
   map: SeasonMapView,
   regionId: string,
   onClose: () => void,
+  /** Your own region's build controls; absent for a member without a kingdom. */
+  build?: BuildUi & { now: number },
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -156,6 +162,19 @@ export function regionCardModel(
       size: 14,
     });
   }
+  if (mine && build) {
+    blocks.splice(blocks.length - 1, 1);
+    if (r.economy && !r.economy.supplied)
+      blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة · بيطلّع نص إنتاجه'));
+    blocks.push(
+      { k: 'heading', text: 'المواقع' },
+      siteRows(r, build, build.now),
+      { k: 'heading', text: 'خانات البنا' },
+      slotRows(r, build, build.now),
+      { k: 'heading', text: 'طابور البنا' },
+      ...queueBlocks(map, build),
+    );
+  }
   if (mine) {
     const troops = Object.values(r.garrison ?? {}).reduce((s, n) => s + (n ?? 0), 0);
     blocks.push({
@@ -179,5 +198,11 @@ export function regionCardModel(
       size: 14,
     });
   }
-  return { siteArt: true, maxHeight: SHEET_MAX, onClose, blocks };
+  return {
+    siteArt: true,
+    ...(build ? { buildingArt: build.faction } : {}),
+    maxHeight: mine && build ? OWN_SHEET_MAX : SHEET_MAX,
+    onClose,
+    blocks,
+  };
 }

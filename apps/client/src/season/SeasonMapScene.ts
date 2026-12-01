@@ -9,11 +9,11 @@
  * it flies in first, because far-zoom territories are smaller than a finger.
  */
 import Phaser from 'phaser';
-import { createRng, type SeasonMapView, type MapViewRegion } from '@mamalik/shared';
+import { createRng, type BuildQueueEntryView, type SeasonMapView, type MapViewRegion } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { kitText, playerColor, WORLD } from '../ui/kit/index.ts';
-import { buildingTexture, loadTsAssets, T_WATER, type Faction } from '../ui/tsAssets.ts';
+import { buildingTexture, loadTsAssets, T_WATER } from '../ui/tsAssets.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import {
   buildSeasonGeometry,
@@ -23,31 +23,24 @@ import {
   type Pt,
   type SeasonGeometry,
 } from './mapGeometry.ts';
-import { ensureSiteTextures, SITE_ICON, SITE_TEXTURES, STAR_EMPTY_KEY, STAR_KEY } from './siteArt.ts';
+import {
+  COLOR_FACTION,
+  ensureSiteTextures,
+  SITE_ICON,
+  SITE_TEXTURES,
+  STAR_EMPTY_KEY,
+  STAR_KEY,
+} from './siteArt.ts';
 
 /** Screen px per world unit at which the close zoom (sites, nameplates) takes over from the far zoom. */
 export const CLOSE_ZOOM = 0.85;
+/** Pawn hammering (pack sheet, 3 frames): the map's "under construction" state. */
+const PAWN_HAMMER = 'season:pawn-hammer';
 const OPENING_ZOOM = 1.15;
 const MAX_ZOOM = 2.4;
 /** Labels sit below this many px of top chrome (the season chip) and above this much bottom room. */
-const TOP_INSET = 64;
+const TOP_INSET = 136;
 const BOTTOM_INSET = 12;
-
-/** Nearest pack faction for each of the 12 player colours (castles, houses). The palette-swap shader is still to come. */
-const COLOR_FACTION: readonly Faction[] = [
-  'blue',
-  'red',
-  'yellow',
-  'purple',
-  'yellow',
-  'red',
-  'red',
-  'blue',
-  'blue',
-  'yellow',
-  'red',
-  'red',
-];
 
 const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
   plains: { color: 0xc8dc8a, alpha: 0.18 },
@@ -95,6 +88,10 @@ export class SeasonMapScene extends AtlasScene {
   private lastLayout = '';
   private selected: number | null = null;
   private readonly ownerOf = new Map<string, { name: string; color: number }>();
+  /** Where each drawn site marker stands (`regionId:position`), for the building pawns. */
+  private readonly sitePos = new Map<string, Pt>();
+  private queue: readonly BuildQueueEntryView[] = [];
+  private builders: Phaser.GameObjects.GameObject[] = [];
 
   constructor(
     host: HTMLDivElement,
@@ -141,6 +138,16 @@ export class SeasonMapScene extends AtlasScene {
         'ts:cloud:5',
       ],
     });
+    const mine = this.view_.kingdoms.find((k) => k.id === this.view_.myKingdomId);
+    const faction = COLOR_FACTION[(mine?.color ?? 0) % 12] ?? 'blue';
+    this.load.spritesheet(
+      PAWN_HAMMER,
+      `/assets/ts/Units/${faction.charAt(0).toUpperCase()}${faction.slice(1)} Units/Pawn/Pawn_Interact Hammer.png`,
+      {
+        frameWidth: 192,
+        frameHeight: 192,
+      },
+    );
   }
 
   // ---------------------------------------------------------------- public
@@ -149,6 +156,89 @@ export class SeasonMapScene extends AtlasScene {
   toggleFar() {
     if (this.tier === 'far') this.focus(this.x, this.y, Math.max(OPENING_ZOOM, CLOSE_ZOOM * 1.4));
     else this.zoomBy(0);
+  }
+
+  /** Your build queue: a pawn hammers at every site or slot whose order is running. */
+  setQueue(queue: readonly BuildQueueEntryView[]) {
+    this.queue = queue;
+    if (this.world) this.drawBuilders();
+  }
+
+  /** A build just finished: a short gold ring and stars over the site (the toast says what). */
+  flashDone(regionId: string, target: 'site' | 'slot', position: number) {
+    if (!this.world) return;
+    const at = this.builderAt(regionId, target, position);
+    if (!at) return;
+    const ring = this.add.graphics().setDepth(5000);
+    ring.lineStyle(3, 0xffd54a, 1).strokeCircle(0, 0, 18);
+    ring.setPosition(at[0], at[1] - 6);
+    this.world.add(ring);
+    if (this.reduced) {
+      this.time.delayedCall(1500, () => ring.destroy());
+      return;
+    }
+    this.tweens.add({
+      targets: ring,
+      scale: 2.2,
+      alpha: 0,
+      duration: 900,
+      repeat: 1,
+      onComplete: () => ring.destroy(),
+    });
+    for (let k = 0; k < 5; k++) {
+      const a = (Math.PI * 2 * k) / 5 - Math.PI / 2;
+      const star = this.add
+        .image(at[0], at[1] - 6, STAR_KEY)
+        .setDisplaySize(10, 10)
+        .setDepth(5001);
+      this.world.add(star);
+      this.tweens.add({
+        targets: star,
+        x: at[0] + Math.cos(a) * 30,
+        y: at[1] - 6 + Math.sin(a) * 30,
+        alpha: 0,
+        duration: 1100,
+        ease: 'Cubic.easeOut',
+        onComplete: () => star.destroy(),
+      });
+    }
+  }
+
+  private builderAt(regionId: string, target: 'site' | 'slot', position: number): Pt | null {
+    if (target === 'site') return this.sitePos.get(`${regionId}:${position}`) ?? null;
+    const i = this.view_.regions.findIndex((r) => r.id === regionId);
+    const c = this.geo.centres[i];
+    // Slots have no marker of their own: the pawn works beside the region's middle, one place per slot.
+    return c ? [c[0] - 26 + position * 18, c[1] + 22] : null;
+  }
+
+  private drawBuilders() {
+    for (const o of this.builders) {
+      this.closeObjects = this.closeObjects.filter((x) => x !== o);
+      o.destroy();
+    }
+    this.builders = [];
+    if (!this.anims.exists(PAWN_HAMMER) && this.textures.exists(PAWN_HAMMER))
+      this.anims.create({
+        key: PAWN_HAMMER,
+        frames: this.anims.generateFrameNumbers(PAWN_HAMMER, { start: 0, end: 2 }),
+        frameRate: 6,
+        repeat: -1,
+      });
+    for (const q of this.queue) {
+      if (q.status !== 'in_progress') continue;
+      const at = this.builderAt(q.regionId, q.target, q.position);
+      if (!at || !this.textures.exists(PAWN_HAMMER)) continue;
+      const pawn = this.add
+        .sprite(at[0] + 13, at[1] + 2, PAWN_HAMMER, 0)
+        .setScale(0.26)
+        .setDepth(13 + at[1]);
+      if (!this.reduced) pawn.play(PAWN_HAMMER);
+      pawn.setVisible(this.tier !== 'far');
+      this.world.add(pawn);
+      this.builders.push(pawn);
+      this.closeObjects.push(pawn);
+    }
   }
 
   /** Clear the highlight (the card was closed). */
@@ -181,6 +271,7 @@ export class SeasonMapScene extends AtlasScene {
     this.world.add(this.selection);
     this.makeNameplates();
     this.makeFarChips();
+    this.drawBuilders();
   }
 
   private poly(points: readonly Pt[]) {
@@ -367,6 +458,7 @@ export class SeasonMapScene extends AtlasScene {
             .setDisplaySize(STAR, STAR),
         );
       }
+      this.sitePos.set(`${r.id}:${k}`, [x, y]);
       const marker = this.add
         .container(x, y, parts)
         .setDepth(12 + y)

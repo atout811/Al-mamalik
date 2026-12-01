@@ -96,6 +96,10 @@ export type PanelModel = {
   regionDefenceArt?: boolean;
   /** Load the pack sprites used for map sites (forest, quarry, pasture, gold vein). */
   siteArt?: boolean;
+  /** Load the pack buildings of this faction (slot buildings on a region card). */
+  buildingArt?: 'blue' | 'red' | 'yellow' | 'purple' | 'black';
+  /** A short ribbon toast over the panel; shown once per new `id`. */
+  toast?: { id: number; text: string; kind?: 'info' | 'good' | 'bad' };
   /** Sheet and modal: the tallest the sheet may be, as a share of the screen (the dimmed world stays visible above). */
   maxHeight?: number;
   /** Sheet and modal: heading beside the close button. */

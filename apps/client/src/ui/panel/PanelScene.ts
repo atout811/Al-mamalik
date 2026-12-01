@@ -20,6 +20,7 @@ import {
   kitPanel,
   kitRow,
   kitText,
+  kitToast,
   prepareKit,
   viewSize,
 } from '../kit/index.ts';
@@ -102,6 +103,8 @@ export class PanelScene extends Phaser.Scene {
           }),
     });
     if (this.model.regionDefenceArt) loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
+    if (this.model.buildingArt)
+      loadTsAssets(this, { groups: ['buildings'], factions: [this.model.buildingArt] });
   }
 
   create(): void {
@@ -174,11 +177,24 @@ export class PanelScene extends Phaser.Scene {
     this.scale.on('resize', () => this.relayoutIfSized());
     this.built = true;
     this.rebuild();
+    this.showToast();
+  }
+
+  private toastId: number | null = null;
+
+  /** The model's toast, once per id, pinned above the sheet (the body camera never draws it). */
+  private showToast(): void {
+    const t = this.model.toast;
+    if (!t || t.id === this.toastId) return;
+    this.toastId = t.id;
+    const banner = kitToast(this, t.text, t.kind ?? 'info', 2200, 46);
+    this.body.ignore(banner);
   }
 
   setModel(model: PanelModel): void {
     this.model = model;
     if (!this.built) return;
+    this.showToast();
     // Never tear the page down under a finger that is mid-tap; redraw as soon as it lifts.
     if (this.input.activePointer.isDown) {
       this.pending = true;

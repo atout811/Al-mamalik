@@ -867,3 +867,14 @@ main.game > .loading-screen,
   inset-inline-end: auto;
   inline-size: calc(100% - 92px);
 }
+/* Step 4: the HUD bar (five resources) across the top of the season map; the chip and seals sit under it. */
+.panel-float.season-hud-host {
+  inset-inline: 0;
+  inline-size: auto;
+  inset-block-start: env(safe-area-inset-top);
+  z-index: 7;
+}
+.panel-float.map-note-host.under-hud,
+.panel-float.map-tools-host.under-hud {
+  inset-block-start: calc(env(safe-area-inset-top) + 72px);
+}

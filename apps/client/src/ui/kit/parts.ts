@@ -347,7 +347,7 @@ export function kitToast(
   kind: ToastKind = 'info',
   ms = 2200,
   y = 62,
-): void {
+): Phaser.GameObjects.Container {
   const { w } = viewSize(scene);
   const open = (scene.registry.get('kit:toasts') as number | undefined) ?? 0;
   scene.registry.set('kit:toasts', open + 1);
@@ -384,6 +384,7 @@ export function kitToast(
       });
     },
   });
+  return banner;
 }
 
 /* ------------------------------------------------------------------ modal */

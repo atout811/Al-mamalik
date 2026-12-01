@@ -1,36 +1,62 @@
 /**
- * A running season's home screen: the world map (Phaser), the season chip, two map seals (far/close zoom,
- * back to your rooms) and the region card sheet. All of it is Phaser; React only stacks the canvases.
+ * A running season's home screen: the world map (Phaser), the HUD bar (five resources), the season chip, two map
+ * seals (far/close zoom, back to your rooms) and the region card sheet. All of it is Phaser; React only stacks the
+ * canvases and sends the build commands.
  *
  * The open card is one history step above the map, so the phone's back gesture (or Escape) closes the card
  * first; on the map itself, back keeps the rooms navigation from step 2.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ROOM, type SeasonMapView } from '@mamalik/shared';
+import { ROOM, type BuildQueueEntryView, type KingdomEconomyView, type SeasonMapView } from '@mamalik/shared';
+import { api } from '../api.ts';
 import { arDigits } from '../digits.ts';
+import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import type { PanelModel } from '../ui/panel/blocks.ts';
+import { hudBlock } from './buildUi.ts';
+import type { BuildUi } from './buildCard.ts';
+import { durationText, entryName } from './economyView.ts';
 import { regionCardModel } from './regionCard.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
+import { COLOR_FACTION } from './siteArt.ts';
 
 const SHEET_KEY = 'mamalikRegionCard';
 const sheetIn = (state: unknown): string | null =>
   ((state as Record<string, unknown> | null)?.[SHEET_KEY] as string | undefined) ?? null;
 
+type Toast = NonNullable<PanelModel['toast']>;
+
 export function SeasonMapScreen({
-  map,
+  map: initialMap,
+  roomId,
   roomName,
   onHome,
 }: {
   map: SeasonMapView;
+  roomId: string;
   roomName: string;
   onHome: () => void;
 }) {
   const scene = useRef<SeasonMapScene | null>(null);
+  const [map, setMap] = useState(initialMap);
   const [selected, setSelected] = useState<string | null>(null);
+  const [openSlot, setOpenSlot] = useState<number | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const toastId = useRef(0);
+  const say = useCallback((text: string, kind: Toast['kind'] = 'info') => {
+    toastId.current += 1;
+    setToast({ id: toastId.current, text, kind });
+  }, []);
 
   const drop = useCallback(() => {
     setSelected(null);
+    setOpenSlot(null);
+    setConfirmCancel(null);
     scene.current?.clearSelection();
   }, []);
   const close = useCallback(() => {
@@ -47,6 +73,9 @@ export function SeasonMapScreen({
       const state = { ...(history.state as object | null), [SHEET_KEY]: id };
       if (sheetIn(history.state)) history.replaceState(state, '');
       else history.pushState(state, '');
+      setOpenSlot(null);
+      setConfirmCancel(null);
+      setToast(null);
       setSelected(id);
     },
     [close],
@@ -69,35 +98,177 @@ export function SeasonMapScreen({
     };
   }, [close, drop]);
 
+  // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
+  useEffect(() => {
+    if (!selected) return;
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, [selected]);
+
+  // The map shows who is building where (a pawn hammering at the site).
+  const economy = map.economy;
+  useEffect(() => {
+    scene.current?.setQueue(economy?.queue ?? []);
+  }, [economy]);
+
+  // When the next running order is due, reload the map (levels, rates, queue) and celebrate what finished.
+  const queueRef = useRef<BuildQueueEntryView[]>(economy?.queue ?? []);
+  useEffect(() => {
+    const running = (economy?.queue ?? []).filter((q) => q.status === 'in_progress' && q.completesAt);
+    if (!running.length) return;
+    const next = Math.min(...running.map((q) => q.completesAt ?? Infinity));
+    const t = window.setTimeout(
+      () => {
+        api
+          .roomMap(roomId)
+          .then(({ map: fresh }) => setMap(fresh))
+          .catch(() => {
+            // A missed refresh only delays the timer; try again on the next tick.
+            setNow(Date.now());
+          });
+      },
+      Math.max(500, next - Date.now() + 800),
+    );
+    return () => window.clearTimeout(t);
+  }, [economy, roomId, now]);
+  useEffect(() => {
+    const before = queueRef.current;
+    const after = economy?.queue ?? [];
+    queueRef.current = after;
+    const finished = before.filter(
+      (q) =>
+        q.status === 'in_progress' &&
+        (q.completesAt ?? Infinity) <= Date.now() &&
+        !after.some((a) => a.id === q.id),
+    );
+    if (!finished.length) return;
+    for (const q of finished) scene.current?.flashDone(q.regionId, q.target, q.position);
+    const q = finished[0];
+    if (!q) return;
+    const text = `خلص: ${entryName(q)} مستوى ${arDigits(q.targetLevel)}`;
+    setDone(text);
+    say(text, 'good');
+    const t = window.setTimeout(() => setDone(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [economy, say]);
+
+  const run = useCallback(
+    async (call: () => Promise<{ economy: KingdomEconomyView }>, ok: (e: KingdomEconomyView) => string) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        const { economy: next } = await call();
+        setMap((m) => ({ ...m, economy: next }));
+        setOpenSlot(null);
+        setConfirmCancel(null);
+        say(ok(next), 'good');
+      } catch (err) {
+        say(errorMessage(err), 'bad');
+        // The server knows best: reload so the card shows what is true now.
+        void api
+          .roomMap(roomId)
+          .then(({ map: fresh }) => setMap(fresh))
+          .catch(() => undefined);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, roomId, say],
+  );
+
+  const started = (e: KingdomEconomyView, regionId: string, target: 'site' | 'slot', position: number) => {
+    const q = e.queue.find((x) => x.regionId === regionId && x.target === target && x.position === position);
+    if (!q) return 'اتحجز';
+    return q.status === 'in_progress'
+      ? `بدأ بنا ${entryName(q)} · ${durationText(q.durationMs)}`
+      : `${entryName(q)} مستني في الطابور (${arDigits(q.queuePosition ?? 1)})`;
+  };
+
   const makeScene = useCallback(
-    (host: HTMLDivElement, dpr: number) => new SeasonMapScene(host, dpr, map, (id) => select.current(id)),
-    [map],
+    (host: HTMLDivElement, dpr: number) =>
+      new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id)),
+    [initialMap],
   );
   const day = Math.max(
     1,
     Math.min(ROOM.seasonDays, Math.floor((Date.now() - map.season.startsAt) / 86_400_000) + 1),
   );
-  const card = selected ? regionCardModel(map, selected, close) : null;
+  const mine = map.kingdoms.find((k) => k.id === map.myKingdomId);
+  const build: (BuildUi & { now: number }) | undefined =
+    economy && selected
+      ? {
+          economy,
+          now,
+          faction: COLOR_FACTION[(mine?.color ?? 0) % 12] ?? 'blue',
+          openSlot,
+          confirmCancel,
+          busy,
+          onExplain: (text) => say(text, 'bad'),
+          onOpenSlot: (pos) => setOpenSlot(pos),
+          onSite: (position, a) =>
+            void run(
+              () =>
+                a.command === 'upgrade'
+                  ? api.upgradeBuild(roomId, { regionId: selected, target: 'site', position })
+                  : api.buildSite(roomId, { regionId: selected, position }),
+              (e) => started(e, selected, 'site', position),
+            ),
+          onSlot: (position, a) =>
+            void run(
+              () =>
+                a.command === 'upgrade' || !a.building
+                  ? api.upgradeBuild(roomId, { regionId: selected, target: 'slot', position })
+                  : api.buildSlot(roomId, { regionId: selected, position, building: a.building }),
+              (e) => started(e, selected, 'slot', position),
+            ),
+          onCancel: (q) => {
+            if (q.status === 'in_progress' && confirmCancel !== q.id) {
+              setConfirmCancel(q.id);
+              return;
+            }
+            void run(
+              () => api.cancelRoomBuild(roomId, q.id),
+              () =>
+                q.status === 'in_progress'
+                  ? `اتلغى ${entryName(q)} · رجعلك نص التكلفة`
+                  : `اتلغى ${entryName(q)} · رجعلك كل اللي دفعته`,
+            );
+          },
+        }
+      : undefined;
+  const card = selected ? regionCardModel(map, selected, close, build) : null;
 
   return (
     <div className="world-map-wrap season-map">
       <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={`خريطة ${roomName}`} pixelArt />
+      {economy && (
+        <PanelCanvas
+          mode="float"
+          className="season-hud-host"
+          label="المخزون"
+          model={{ blocks: [hudBlock(economy)] }}
+        />
+      )}
       <PanelCanvas
         mode="float"
-        className="map-note-host"
+        className={`map-note-host${economy ? ' under-hud' : ''}`}
         label="الموسم"
         model={{
+          ...(done ? { entrance: true } : {}),
           blocks: [
             {
               k: 'chips',
-              items: [{ label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` }],
+              items: [
+                { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
+                ...(done ? [{ label: done, on: true }] : []),
+              ],
             },
           ],
         }}
       />
       <PanelCanvas
         mode="float"
-        className="map-tools-host"
+        className={`map-tools-host${economy ? ' under-hud' : ''}`}
         label="أدوات الخريطة"
         mapToolSeals
         model={{
@@ -115,7 +286,7 @@ export function SeasonMapScreen({
       {card && (
         <PanelCanvas
           mode="modal"
-          model={card}
+          model={{ ...card, ...(toast ? { toast } : {}) }}
           label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
         />
       )}
