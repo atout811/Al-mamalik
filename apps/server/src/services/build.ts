@@ -1,0 +1,495 @@
+/**
+ * Building on map regions (GDD §6, step 4): order, cancel and finish builds; keep the kingdom's one lazy
+ * stockpile in step with production. Rules live in `@mamalik/shared` (economy.ts); this file persists.
+ *
+ * Every change to production (a finished build, day one) goes through `recomputeEconomy`, which settles the
+ * stockpile at the old rate and cap before writing the new ones (CLAUDE.md rule 2).
+ */
+import {
+  BUILD_LANES,
+  ECONOMY_START,
+  SITE_BUILDINGS,
+  SLOT_BUILDING_DEFS,
+  STOCK_RESOURCES,
+  addStock,
+  buildRefund,
+  isSlotBuilding,
+  kingdomEconomy,
+  planRegionBuild,
+  retuneStock,
+  siteBuildMs,
+  slotBuildMs,
+  spendStock,
+  stockAt,
+  stockShortfall,
+  type BuildLane,
+  type BuildQueueEntryView,
+  type EconomyRegionInput,
+  type KingdomEconomy,
+  type KingdomEconomyView,
+  type MapSiteKind,
+  type StockCost,
+  type StockResource,
+  type Stockpile,
+  type UtcMillis,
+} from '@mamalik/shared';
+import type { Db, Queryable } from '../db.ts';
+import { ApiError } from '../errors.ts';
+import { enqueuePush } from './push.ts';
+
+export const BUILD_COMPLETE_EVENT = 'build_complete';
+
+const iso = (t: UtcMillis) => new Date(t).toISOString();
+const ms = (d: Date | string | null): number | null => (d === null ? null : new Date(d).getTime());
+
+// ----------------------------------------------------------------------------------------------
+// Stockpile persistence
+// ----------------------------------------------------------------------------------------------
+
+type StockRow = Record<string, number | Date | string | null>;
+
+const STOCK_COLUMNS = STOCK_RESOURCES.flatMap((r) => [`${r}_amount`, `${r}_rate_per_hour`, `${r}_cap`]).join(
+  ', ',
+);
+
+async function lockStock(tx: Queryable, kingdomId: string): Promise<Stockpile> {
+  const [row] = await tx.query<StockRow>(
+    `select ${STOCK_COLUMNS}, resources_updated_at from kingdoms where id = $1 for update`,
+    [kingdomId],
+  );
+  if (!row) throw new ApiError(404, 'not_found');
+  return stockFromRow(row);
+}
+
+function stockFromRow(row: StockRow): Stockpile {
+  const updatedAt = ms(row.resources_updated_at as Date) ?? 0;
+  const out = {} as Record<StockResource, Stockpile[StockResource]>;
+  for (const r of STOCK_RESOURCES) {
+    out[r] = {
+      amount: Number(row[`${r}_amount`]),
+      ratePerHour: Number(row[`${r}_rate_per_hour`]),
+      cap: Number(row[`${r}_cap`]),
+      updatedAt,
+    };
+  }
+  return out;
+}
+
+async function writeStock(tx: Queryable, kingdomId: string, stock: Stockpile): Promise<void> {
+  const sets: string[] = [];
+  const params: unknown[] = [kingdomId];
+  for (const r of STOCK_RESOURCES) {
+    params.push(stock[r].amount, stock[r].ratePerHour, stock[r].cap);
+    const n = params.length;
+    sets.push(`${r}_amount = $${n - 2}, ${r}_rate_per_hour = $${n - 1}, ${r}_cap = $${n}`);
+  }
+  params.push(iso(Math.max(...STOCK_RESOURCES.map((r) => stock[r].updatedAt))));
+  await tx.query(
+    `update kingdoms set ${sets.join(', ')}, resources_updated_at = $${params.length} where id = $1`,
+    params,
+  );
+}
+
+// ----------------------------------------------------------------------------------------------
+// Production
+// ----------------------------------------------------------------------------------------------
+
+/** The kingdom's regions with their sites and slots, plus the season's roads, for `kingdomEconomy`. */
+export async function economyInput(
+  db: Queryable,
+  kingdomId: string,
+): Promise<{
+  kingdomId: string;
+  capitalId: string | null;
+  regions: EconomyRegionInput[];
+  roads: [string, string][];
+}> {
+  const [k] = await db.query<{ season_id: string; capital_region_id: string | null }>(
+    'select season_id, capital_region_id from kingdoms where id = $1',
+    [kingdomId],
+  );
+  if (!k) throw new ApiError(404, 'not_found');
+  const regions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
+    kingdomId,
+  ]);
+  const ids = regions.map((r) => r.id);
+  const sites = await db.query<{ region_id: string; kind: MapSiteKind; stars: number; level: number }>(
+    'select region_id, kind, stars, level from region_sites where region_id = any($1::uuid[])',
+    [ids],
+  );
+  const slots = await db.query<{ region_id: string; building: string | null; level: number }>(
+    'select region_id, building, level from region_slots where region_id = any($1::uuid[])',
+    [ids],
+  );
+  const roads = await db.query<{ region_a: string; region_b: string }>(
+    'select region_a, region_b from region_adjacency where season_id = $1',
+    [k.season_id],
+  );
+  return {
+    kingdomId,
+    capitalId: k.capital_region_id,
+    regions: ids.map((id) => ({
+      id,
+      ownerId: kingdomId,
+      sites: sites.filter((s) => s.region_id === id),
+      slots: slots.filter((s) => s.region_id === id),
+    })),
+    roads: roads.map((r) => [r.region_a, r.region_b]),
+  };
+}
+
+/** Settles the stockpile, then writes the production rate and cap the kingdom's land gives now. */
+export async function recomputeEconomy(
+  tx: Queryable,
+  kingdomId: string,
+  now: UtcMillis,
+): Promise<KingdomEconomy> {
+  const stock = await lockStock(tx, kingdomId);
+  const eco = kingdomEconomy(await economyInput(tx, kingdomId));
+  await writeStock(tx, kingdomId, retuneStock(stock, eco.ratePerHour, eco.cap, now));
+  return eco;
+}
+
+/**
+ * Day one (GDD §4): the capital's sites start built, the capital has its free wall (fort level 1 in its first
+ * slot), and the stockpile starts full enough for the first orders. Call once per kingdom at season start.
+ */
+export async function startKingdomEconomy(
+  tx: Queryable,
+  kingdomId: string,
+  capitalId: string,
+  now: UtcMillis,
+): Promise<void> {
+  await tx.query('update region_sites set level = $2 where region_id = $1', [
+    capitalId,
+    ECONOMY_START.capitalSiteLevel,
+  ]);
+  await tx.query(
+    `update region_slots set building = 'fort', level = $2
+     where id = (select id from region_slots where region_id = $1 order by position limit 1)`,
+    [capitalId, ECONOMY_START.capitalFortLevel],
+  );
+  const s = ECONOMY_START.stockpile;
+  await tx.query(
+    `update kingdoms set food_amount = $2, wood_amount = $3, stone_amount = $4, iron_amount = $5,
+       gold_amount = $6, resources_updated_at = $7 where id = $1`,
+    [kingdomId, s.food, s.wood, s.stone, s.iron, s.gold, iso(now)],
+  );
+  await recomputeEconomy(tx, kingdomId, now);
+}
+
+// ----------------------------------------------------------------------------------------------
+// Queue
+// ----------------------------------------------------------------------------------------------
+
+interface QueueRow {
+  id: string;
+  kingdom_id: string;
+  site_id: string | null;
+  slot_id: string | null;
+  building: string | null;
+  target_level: number;
+  lane: BuildLane;
+  status: 'queued' | 'in_progress';
+  position: number | null;
+  cost_paid: StockCost;
+  started_at: Date | null;
+  completes_at: Date | null;
+  scheduled_event_id: string | null;
+}
+
+function entryDuration(row: { building: string | null; target_level: number }): number {
+  return row.building && isSlotBuilding(row.building)
+    ? slotBuildMs(row.building, row.target_level)
+    : siteBuildMs(row.target_level);
+}
+
+/** Starts a queue entry at `at`: in progress, with its completion scheduled. */
+async function startEntry(
+  tx: Queryable,
+  entry: { id: string; kingdom_id: string; building: string | null; target_level: number },
+  at: UtcMillis,
+): Promise<void> {
+  const completes = at + entryDuration(entry);
+  const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    entry.kingdom_id,
+  ]);
+  const [ev] = await tx.query<{ id: string }>(
+    `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+     values ($1, $2, $3, $4, $5) returning id`,
+    [
+      k?.season_id,
+      BUILD_COMPLETE_EVENT,
+      JSON.stringify({ kingdomId: entry.kingdom_id, entryId: entry.id }),
+      iso(completes),
+      `build:${entry.id}`,
+    ],
+  );
+  await tx.query(
+    `update build_queue set status = 'in_progress', position = null, started_at = $2, completes_at = $3,
+       scheduled_event_id = $4 where id = $1`,
+    [entry.id, iso(at), iso(completes), ev?.id],
+  );
+}
+
+/** Fills free running places in a lane from its waiting entries, then renumbers what still waits. */
+async function advanceLane(tx: Queryable, kingdomId: string, lane: BuildLane, at: UtcMillis): Promise<void> {
+  const [load] = await tx.query<{ n: number }>(
+    `select count(*)::int as n from build_queue where kingdom_id = $1 and lane = $2 and status = 'in_progress'`,
+    [kingdomId, lane],
+  );
+  const free = BUILD_LANES[lane].active - (load?.n ?? 0);
+  if (free > 0) {
+    const next = await tx.query<QueueRow>(
+      `select * from build_queue where kingdom_id = $1 and lane = $2 and status = 'queued'
+       order by position, created_at limit $3`,
+      [kingdomId, lane, free],
+    );
+    for (const e of next) await startEntry(tx, e, at);
+  }
+  await tx.query(
+    `update build_queue q set position = r.n from (
+       select id, row_number() over (order by position, created_at) as n from build_queue
+       where kingdom_id = $1 and lane = $2 and status = 'queued') r
+     where q.id = r.id`,
+    [kingdomId, lane],
+  );
+}
+
+async function laneLoads(tx: Queryable, kingdomId: string) {
+  const rows = await tx.query<{ lane: BuildLane; status: string; n: number }>(
+    `select lane, status, count(*)::int as n from build_queue
+     where kingdom_id = $1 and status in ('queued', 'in_progress') group by lane, status`,
+    [kingdomId],
+  );
+  const get = (lane: BuildLane, status: string) =>
+    rows.find((r) => r.lane === lane && r.status === status)?.n ?? 0;
+  return {
+    main: { active: get('main', 'in_progress'), queued: get('main', 'queued') },
+    capital: { active: get('capital', 'in_progress'), queued: get('capital', 'queued') },
+  };
+}
+
+// ----------------------------------------------------------------------------------------------
+// Commands
+// ----------------------------------------------------------------------------------------------
+
+export type BuildOrder =
+  | { command: 'build_site'; regionId: string; position: number }
+  | { command: 'build_slot'; regionId: string; position: number; building: string }
+  | { command: 'upgrade'; regionId: string; target: 'site' | 'slot'; position: number };
+
+const REFUSAL_STATUS: Record<string, number> = { site_not_found: 404, site_not_yours: 403 };
+
+/** Validates against the shared rules, pays, and queues or starts the build. */
+export async function orderBuild(
+  db: Db,
+  kingdomId: string,
+  order: BuildOrder,
+  now: UtcMillis,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const stock = await lockStock(tx, kingdomId);
+    const [k] = await tx.query<{ season_id: string; capital_region_id: string | null }>(
+      'select season_id, capital_region_id from kingdoms where id = $1',
+      [kingdomId],
+    );
+    const [region] = await tx.query<{ id: string; owner_kingdom_id: string | null }>(
+      'select id, owner_kingdom_id from regions where id = $1 and season_id = $2',
+      [order.regionId, k?.season_id],
+    );
+    if (!region) throw new ApiError(404, 'site_not_found');
+    const onSite = order.command === 'build_site' || (order.command === 'upgrade' && order.target === 'site');
+    const [site] = onSite
+      ? await tx.query<{ id: string; kind: MapSiteKind; level: number }>(
+          'select id, kind, level from region_sites where region_id = $1 and position = $2',
+          [region.id, order.position],
+        )
+      : [];
+    const [slot] = onSite
+      ? []
+      : await tx.query<{ id: string; building: string | null; level: number }>(
+          'select id, building, level from region_slots where region_id = $1 and position = $2',
+          [region.id, order.position],
+        );
+    const targetId = site?.id ?? slot?.id ?? null;
+    const busy = targetId
+      ? await tx.query(
+          `select 1 from build_queue where (site_id = $1 or slot_id = $1) and status in ('queued', 'in_progress')`,
+          [targetId],
+        )
+      : [];
+    const others = await tx.query<{ building: string }>(
+      `select building from region_slots where region_id = $1 and position <> $2 and building is not null
+       union all
+       select q.building from build_queue q join region_slots s on s.id = q.slot_id
+       where s.region_id = $1 and s.position <> $2 and q.status in ('queued', 'in_progress')`,
+      [region.id, onSite ? -1 : order.position],
+    );
+    const plan = planRegionBuild({
+      command: order.command,
+      regionOwned: region.owner_kingdom_id === kingdomId,
+      isCapital: region.id === k?.capital_region_id,
+      target: site
+        ? { kind: 'site', siteKind: site.kind, level: site.level }
+        : slot
+          ? { kind: 'slot', building: slot.building, level: slot.level }
+          : null,
+      ...(order.command === 'build_slot' ? { building: order.building } : {}),
+      otherSlotBuildings: others.map((o) => o.building),
+      targetBusy: busy.length > 0,
+      lanes: await laneLoads(tx, kingdomId),
+    });
+    if (!plan.ok) throw new ApiError(REFUSAL_STATUS[plan.error] ?? 409, plan.error);
+
+    const missing = stockShortfall(stock, plan.cost, now);
+    if (missing.length) {
+      const have = stockAt(stock, now);
+      throw new ApiError(409, 'not_enough_resources', {
+        need: plan.cost as Record<string, number>,
+        have: Object.fromEntries(missing.map((r) => [r, Math.floor(have[r])])),
+      });
+    }
+    await writeStock(tx, kingdomId, spendStock(stock, plan.cost, now));
+
+    const loads = await laneLoads(tx, kingdomId);
+    const [entry] = await tx.query<{ id: string }>(
+      `insert into build_queue (kingdom_id, site_id, slot_id, building, target_level, lane, status, position, cost_paid)
+       values ($1, $2, $3, $4, $5, $6, 'queued', $7, $8) returning id`,
+      [
+        kingdomId,
+        site?.id ?? null,
+        slot?.id ?? null,
+        plan.building,
+        plan.targetLevel,
+        plan.lane,
+        loads[plan.lane].queued + 1,
+        JSON.stringify(plan.cost),
+      ],
+    );
+    if (!entry) throw new Error('build_queue insert returned no row');
+    if (plan.startsNow) await advanceLane(tx, kingdomId, plan.lane, now);
+  });
+}
+
+/** Cancels a waiting or running order: full refund while waiting, half once started (GDD §6, decisions.md). */
+export async function cancelBuild(db: Db, kingdomId: string, entryId: string, now: UtcMillis): Promise<void> {
+  await db.transaction(async (tx) => {
+    const stock = await lockStock(tx, kingdomId);
+    const [entry] = await tx.query<QueueRow & { status: string }>(
+      'select * from build_queue where id = $1 and kingdom_id = $2 for update',
+      [entryId, kingdomId],
+    );
+    if (!entry) throw new ApiError(404, 'not_found');
+    if (entry.status !== 'queued' && entry.status !== 'in_progress')
+      throw new ApiError(409, 'order_finished');
+    await writeStock(tx, kingdomId, addStock(stock, buildRefund(entry.cost_paid, entry.status), now));
+    if (entry.scheduled_event_id) {
+      await tx.query(
+        `update scheduled_events set status = 'cancelled' where id = $1 and status = 'pending'`,
+        [entry.scheduled_event_id],
+      );
+    }
+    await tx.query(`update build_queue set status = 'cancelled', position = null where id = $1`, [entryId]);
+    await advanceLane(tx, kingdomId, entry.lane, now);
+  });
+}
+
+/** Worker handler: the build finished at `firesAt`. Idempotent: a done or cancelled entry is left alone. */
+export async function completeBuild(
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  firesAt: UtcMillis,
+): Promise<void> {
+  const entryId = typeof payload.entryId === 'string' ? payload.entryId : null;
+  if (!entryId) throw new Error('build_complete: payload has no entryId');
+  const [entry] = await tx.query<QueueRow>(
+    `select * from build_queue where id = $1 and status = 'in_progress' for update`,
+    [entryId],
+  );
+  if (!entry) return;
+  let region: { id: string; name: string; owner_kingdom_id: string | null } | undefined;
+  let name: string;
+  if (entry.site_id) {
+    const [s] = await tx.query<{ region_id: string; kind: MapSiteKind }>(
+      'update region_sites set level = $2 where id = $1 returning region_id, kind',
+      [entry.site_id, entry.target_level],
+    );
+    name = s ? SITE_BUILDINGS[s.kind].nameAr : '';
+    [region] = await tx.query('select id, name, owner_kingdom_id from regions where id = $1', [s?.region_id]);
+  } else {
+    const [s] = await tx.query<{ region_id: string }>(
+      'update region_slots set building = $2, level = $3 where id = $1 returning region_id',
+      [entry.slot_id, entry.building, entry.target_level],
+    );
+    name = entry.building && isSlotBuilding(entry.building) ? SLOT_BUILDING_DEFS[entry.building].nameAr : '';
+    [region] = await tx.query('select id, name, owner_kingdom_id from regions where id = $1', [s?.region_id]);
+  }
+  await tx.query(`update build_queue set status = 'done', position = null where id = $1`, [entryId]);
+  await advanceLane(tx, entry.kingdom_id, entry.lane, firesAt);
+  await recomputeEconomy(tx, entry.kingdom_id, firesAt);
+
+  const [k] = await tx.query<{ player_id: string }>('select player_id from kingdoms where id = $1', [
+    entry.kingdom_id,
+  ]);
+  if (k) {
+    await enqueuePush(tx, k.player_id, {
+      title: 'البنا خلص',
+      body: `${name} مستوى ${entry.target_level} في ${region?.name ?? ''}`.trim(),
+      url: '/',
+    });
+  }
+}
+
+// ----------------------------------------------------------------------------------------------
+// Owner-only view
+// ----------------------------------------------------------------------------------------------
+
+export async function readEconomy(db: Queryable, kingdomId: string): Promise<KingdomEconomyView> {
+  const [row] = await db.query<StockRow>(
+    `select ${STOCK_COLUMNS}, resources_updated_at from kingdoms where id = $1`,
+    [kingdomId],
+  );
+  if (!row) throw new ApiError(404, 'not_found');
+  const stock = stockFromRow(row);
+  const rows = await db.query<
+    QueueRow & { region_id: string; position_in_region: number; site_kind: MapSiteKind | null }
+  >(
+    `select q.*, coalesce(si.region_id, sl.region_id) as region_id,
+       coalesce(si.position, sl.position) as position_in_region, si.kind as site_kind
+     from build_queue q
+     left join region_sites si on si.id = q.site_id
+     left join region_slots sl on sl.id = q.slot_id
+     where q.kingdom_id = $1 and q.status in ('queued', 'in_progress')
+     order by q.lane, (q.status = 'in_progress') desc, q.completes_at, q.position`,
+    [kingdomId],
+  );
+  const queue: BuildQueueEntryView[] = rows.map((q) => ({
+    id: q.id,
+    regionId: q.region_id,
+    target: q.site_id ? 'site' : 'slot',
+    position: q.position_in_region,
+    building: (q.site_kind ?? q.building) as BuildQueueEntryView['building'],
+    targetLevel: q.target_level,
+    lane: q.lane,
+    status: q.status,
+    queuePosition: q.status === 'queued' ? q.position : null,
+    startedAt: ms(q.started_at),
+    completesAt: ms(q.completes_at),
+    durationMs: entryDuration(q),
+    costPaid: q.cost_paid,
+  }));
+  const lanes = {} as KingdomEconomyView['lanes'];
+  for (const lane of ['main', 'capital'] as const) {
+    lanes[lane] = {
+      active: queue.filter((q) => q.lane === lane && q.status === 'in_progress').length,
+      queued: queue.filter((q) => q.lane === lane && q.status === 'queued').length,
+      maxActive: BUILD_LANES[lane].active,
+      maxQueued: BUILD_LANES[lane].queued,
+    };
+  }
+  const out = {} as KingdomEconomyView['stock'];
+  for (const r of STOCK_RESOURCES)
+    out[r] = { amount: stock[r].amount, ratePerHour: stock[r].ratePerHour, cap: stock[r].cap };
+  return { updatedAt: stock.food.updatedAt, stock: out, queue, lanes };
+}

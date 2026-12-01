@@ -7,6 +7,7 @@
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
 import type { MapSiteKind, MapTerrain, Richness, V2Unit } from '../config/mapgen.ts';
+import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 
 export type MapFog = 'visible' | 'remembered' | 'unseen';
 
@@ -15,6 +16,8 @@ export interface MapViewSite {
   stars: 1 | 2 | 3;
   /** Building level, own regions only. */
   level?: number;
+  /** Output per hour after supply, own regions only. */
+  ratePerHour?: number;
 }
 
 export interface MapViewSlot {
@@ -42,6 +45,8 @@ export interface MapViewRegion {
   /** Own regions only. */
   slots: MapViewSlot[] | null;
   garrison: Partial<Record<V2Unit, number>> | null;
+  /** Own regions only: connected to the capital (cut off = half output) and output per hour. */
+  economy: { supplied: boolean; production: StockAmounts } | null;
 }
 
 export interface MapViewKingdom {
@@ -61,6 +66,36 @@ export interface SeasonMapView {
   regions: MapViewRegion[];
   /** Roads with at least one seen end. */
   roads: [string, string][];
+  /** Your stockpile and build queue; null for a member without a kingdom. */
+  economy: KingdomEconomyView | null;
+}
+
+export interface BuildQueueEntryView {
+  id: string;
+  regionId: string;
+  target: 'site' | 'slot';
+  /** Site or slot position in the region card. */
+  position: number;
+  /** Slot building, or the site's kind for a site. */
+  building: SlotBuilding | MapSiteKind;
+  targetLevel: number;
+  lane: 'main' | 'capital';
+  status: 'queued' | 'in_progress';
+  /** Order among waiting entries in its lane (1 = next); null while running. */
+  queuePosition: number | null;
+  /** UTC ms; null while waiting. */
+  startedAt: number | null;
+  completesAt: number | null;
+  durationMs: number;
+  costPaid: StockCost;
+}
+
+/** Owner-only economy: the one stockpile (lazy: amount at `updatedAt` + rate × elapsed, up to cap) and the queue. */
+export interface KingdomEconomyView {
+  updatedAt: number;
+  stock: Record<keyof StockAmounts, { amount: number; ratePerHour: number; cap: number }>;
+  queue: BuildQueueEntryView[];
+  lanes: Record<'main' | 'capital', { active: number; queued: number; maxActive: number; maxQueued: number }>;
 }
 
 /** What a kingdom remembers of a region it saw (stored in `region_sightings.snapshot`). */

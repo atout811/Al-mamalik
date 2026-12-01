@@ -6,6 +6,7 @@ import { randomInt, randomBytes } from 'node:crypto';
 import { inviteCodeFrom, ROOM, type SeasonMapView, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { startKingdomEconomy } from './build.ts';
 import {
   insertSeasonMap,
   readSeasonMap,
@@ -365,9 +366,26 @@ export async function startSeason(
       `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4 where id = $1`,
       [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed],
     );
-    for (const k of kingdomIds) await refreshSightings(tx, seasonId, k, now);
+    for (const [i, k] of kingdomIds.entries()) {
+      const capital = regionIds[plan.starts[i]?.capital ?? -1];
+      if (capital) await startKingdomEconomy(tx, k, capital, now);
+      await refreshSightings(tx, seasonId, k, now);
+    }
   });
   return getLobby(db, playerId, roomId);
+}
+
+/** The player's kingdom in the room's running season (for commands). */
+export async function activeKingdom(db: Queryable, playerId: string, roomId: string): Promise<string> {
+  if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
+  const season = await currentSeason(db, roomId);
+  if (season?.status !== 'active') throw new ApiError(409, 'season_not_started');
+  const [k] = await db.query<{ id: string }>(
+    'select id from kingdoms where season_id = $1 and player_id = $2',
+    [season.id, playerId],
+  );
+  if (!k) throw new ApiError(404, 'not_found');
+  return k.id;
 }
 
 /** The running season's map, as the player sees it (fog of war, GDD §4). */

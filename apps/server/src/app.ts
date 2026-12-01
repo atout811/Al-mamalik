@@ -1,5 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
+  BuildSiteCommand,
+  BuildSlotCommand,
+  UpgradeCommand,
   CreateRoomCommand,
   JoinRoomCommand,
   PushSubscriptionCommand,
@@ -12,8 +15,11 @@ import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
+import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
+import { processDueEvents } from './services/events.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import {
+  activeKingdom,
   createRoom,
   getLobby,
   getSeasonMap,
@@ -165,9 +171,49 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap) };
   });
 
-  app.get('/rooms/:roomId/map', async (req) => ({
-    map: await getSeasonMap(deps.db, (await requireUser(req)).id, param(req, 'roomId')),
-  }));
+  app.get('/rooms/:roomId/map', async (req) => {
+    const user = await requireUser(req);
+    const roomId = param(req, 'roomId');
+    // Finish the player's due builds first so levels, rates and the queue are current.
+    const kingdomId = await activeKingdom(deps.db, user.id, roomId).catch(() => null);
+    if (kingdomId) await processDueEvents(deps.db, now(), { kingdomId });
+    return { map: await getSeasonMap(deps.db, user.id, roomId) };
+  });
+
+  // Building (step 4). Each command first finishes the kingdom's due events, so the answer is current
+  // even when the worker lags; it returns the owner's economy (stockpile + queue).
+  async function buildRoute(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<void>) {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const at = now();
+    await processDueEvents(deps.db, at, { kingdomId });
+    await run(kingdomId, at);
+    return { economy: await readEconomy(deps.db, kingdomId) };
+  }
+
+  app.get('/rooms/:roomId/economy', (req) => buildRoute(req, async () => {}));
+
+  app.post('/rooms/:roomId/build/site', (req) =>
+    buildRoute(req, (k, at) =>
+      orderBuild(deps.db, k, { command: 'build_site', ...BuildSiteCommand.parse(req.body) }, at),
+    ),
+  );
+
+  app.post('/rooms/:roomId/build/slot', (req) =>
+    buildRoute(req, (k, at) =>
+      orderBuild(deps.db, k, { command: 'build_slot', ...BuildSlotCommand.parse(req.body) }, at),
+    ),
+  );
+
+  app.post('/rooms/:roomId/build/upgrade', (req) =>
+    buildRoute(req, (k, at) =>
+      orderBuild(deps.db, k, { command: 'upgrade', ...UpgradeCommand.parse(req.body) }, at),
+    ),
+  );
+
+  app.post('/rooms/:roomId/build/:entryId/cancel', (req) =>
+    buildRoute(req, (k, at) => cancelBuild(deps.db, k, param(req, 'entryId'), at)),
+  );
 
   app.get('/push/key', () => ({ publicKey: deps.vapidPublicKey ?? null }));
 

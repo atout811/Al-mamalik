@@ -290,13 +290,13 @@ describe('schema v2', () => {
 describe('events', () => {
   it('fails an event type no step has registered yet, then gives up after 5 tries', async () => {
     await db.query(
-      `insert into scheduled_events (season_id, type, fires_at, idempotency_key) values ($1, 'build_complete', $2, 'k')`,
+      `insert into scheduled_events (season_id, type, fires_at, idempotency_key) values ($1, 'march_arrive', $2, 'k')`,
       [seeded.seasonId, new Date(STARTS).toISOString()],
     );
     for (let i = 0; i < 5; i++) expect(await processDueEvents(db, STARTS + 1000)).toBe(0);
     const [event] = await db.query<{ status: string; last_error: string }>(
       'select status, last_error from scheduled_events',
     );
-    expect(event).toEqual({ status: 'failed', last_error: 'no handler for event type "build_complete"' });
+    expect(event).toEqual({ status: 'failed', last_error: 'no handler for event type "march_arrive"' });
   });
 });

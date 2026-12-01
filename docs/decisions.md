@@ -101,3 +101,26 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   `region_sightings` snapshot; unseen land is position only. **Every capital's place and owner is public** (the
   far zoom is the politics view). Building levels and garrisons are shown only for your own regions. Sightings
   are written at season start; step 9 refreshes them when land changes hands.
+
+## 2026-12-01: build (step 4, logic half)
+
+- **Production per site = per-star rate × stars × level multiplier** (levels 1–5 in this loop: ×1, 1.8, 2.6,
+  3.4, 4.2). Per star at level 1: farm 12 food, woodcutter 10 wood, quarry 8 stone, iron mine 5 iron, gold
+  mine 4 gold. Level 0 (nothing built) makes nothing. Numbers in `packages/shared/src/config/economy.ts`.
+- **Pasture makes food at half a farm's rate** (6 per star). v2 has no horses and no cavalry, so this keeps
+  pastures worth a build without a sixth resource.
+- **Houses are dropped.** v2 has no population (GDD §5); the slot buildings are barracks (1–3), fort (1–3),
+  watchtower (1, no effect yet) and storehouse (1–3). The schema still allows `houses`; the API refuses it.
+- **One of each slot building per region** (the schema already had one fort per region).
+- **Stockpile cap** = max(floor, 12 h of production), per resource. Floor 800. Each storehouse level in the
+  kingdom adds 2 h and +250 to the floor. Refunds may go over the cap (production then waits).
+- **Day one:** the capital's sites start at level 1, the capital's first slot holds the free fort level 1
+  (GDD §4.2), and the stockpile starts at food 400, wood 500, stone 400, iron 150, gold 200.
+- **Queue:** the main lane runs 2 builds and holds 3 waiting. The capital lane runs 1 and holds 3; capital
+  builds use it first and spill into the main lane. One open order per site or slot (no stacked upgrades).
+  Cost is paid when ordering, so a waiting order never stalls for lack of resources.
+- **Cancel refund:** 100% while waiting, 50% (rounded down) once started. The next waiting order starts then.
+- **Supply:** a region not connected to the capital through own land produces half (GDD §4). Building there
+  is still allowed.
+- **Commands address a site or slot by region id + position** in the region card, so the map payload needs
+  no extra ids.

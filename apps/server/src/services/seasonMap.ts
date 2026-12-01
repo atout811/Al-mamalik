@@ -6,6 +6,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   generateSeasonMap,
+  kingdomEconomy,
+  siteOutputPerHour,
+  SUPPLY_CUT_OFF_FACTOR,
+  type MapSiteKind,
   type MapFog,
   type MapViewRegion,
   type RegionSnapshotV2,
@@ -14,6 +18,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { readEconomy } from './build.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -200,6 +205,20 @@ export async function readSeasonMap(
     kingdoms.flatMap((k) => (k.capital_region_id ? [[k.capital_region_id, k.id]] : [])),
   );
   const own = new Set(ownIds);
+  const myCapital = kingdoms.find((k) => k.id === kingdomId)?.capital_region_id ?? null;
+  const eco = kingdomId
+    ? kingdomEconomy({
+        kingdomId,
+        capitalId: myCapital,
+        regions: ownIds.map((id) => ({
+          id,
+          ownerId: kingdomId,
+          sites: (sites.get(id) ?? []).map((x) => ({ ...x, kind: x.kind as MapSiteKind })),
+          slots: ownSlots.get(id) ?? [],
+        })),
+        roads: roads.map((x) => [x.region_a, x.region_b] as const),
+      })
+    : null;
 
   const view: MapViewRegion[] = regions.map((r) => {
     const base = {
@@ -211,6 +230,8 @@ export async function readSeasonMap(
     if (visible.has(r.id)) {
       const mine = own.has(r.id);
       const slots = ownSlots.get(r.id) ?? [];
+      const regionEco = mine ? (eco?.regions.get(r.id) ?? null) : null;
+      const factor = regionEco?.supplied === false ? SUPPLY_CUT_OFF_FACTOR : 1;
       return {
         ...base,
         fog: 'visible' as MapFog,
@@ -222,7 +243,12 @@ export async function readSeasonMap(
         sites: (sites.get(r.id) ?? []).map((s) => ({
           kind: s.kind as RegionSnapshotV2['sites'][number]['kind'],
           stars: s.stars as 1 | 2 | 3,
-          ...(mine ? { level: s.level } : {}),
+          ...(mine
+            ? {
+                level: s.level,
+                ratePerHour: siteOutputPerHour(s.kind as MapSiteKind, s.stars, s.level) * factor,
+              }
+            : {}),
         })),
         slotCount: slots.length,
         slots: mine ? slots.map((s) => ({ building: s.building, level: s.level })) : null,
@@ -231,6 +257,7 @@ export async function readSeasonMap(
               garrisons.filter((g) => g.region_id === r.id).map((g) => [g.unit_type, g.count]),
             )
           : null,
+        economy: regionEco,
       };
     }
     const seen = memory.get(r.id);
@@ -247,6 +274,7 @@ export async function readSeasonMap(
         slotCount: seen.snapshot.slotCount,
         slots: null,
         garrison: null,
+        economy: null,
       };
     }
     return {
@@ -261,6 +289,7 @@ export async function readSeasonMap(
       slotCount: null,
       slots: null,
       garrison: null,
+      economy: null,
     };
   });
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
@@ -278,5 +307,6 @@ export async function readSeasonMap(
     roads: roads
       .filter((x) => seenIds.has(x.region_a) || seenIds.has(x.region_b))
       .map((x) => [x.region_a, x.region_b]),
+    economy: kingdomId ? await readEconomy(db, kingdomId) : null,
   };
 }

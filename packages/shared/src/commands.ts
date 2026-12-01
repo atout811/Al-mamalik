@@ -8,6 +8,7 @@ import { DIPLOMACY } from './config/politics.ts';
 import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
+import { SLOT_BUILDINGS } from './config/economy.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
@@ -48,11 +49,24 @@ export type JoinRoomCommand = z.infer<typeof JoinRoomCommand>;
 export const JoinSeasonCommand = z.object({ kingdomName: name(KINGDOM_NAME_MIN, KINGDOM_NAME_MAX) });
 export type JoinSeasonCommand = z.infer<typeof JoinSeasonCommand>;
 
-export const BuildCommand = z.object({
+/** v2 build commands (step 4). A site or slot is addressed by its region and its position in the card. */
+export const BuildSiteCommand = z.strictObject({
   regionId: z.string().uuid(),
-  type: z.string().min(1).max(40),
+  position: z.number().int().min(0).max(4),
 });
-export type BuildCommand = z.infer<typeof BuildCommand>;
+export type BuildSiteCommand = z.infer<typeof BuildSiteCommand>;
+export const BuildSlotCommand = z.strictObject({
+  regionId: z.string().uuid(),
+  position: z.number().int().min(0).max(3),
+  building: z.enum(SLOT_BUILDINGS),
+});
+export type BuildSlotCommand = z.infer<typeof BuildSlotCommand>;
+export const UpgradeCommand = z.strictObject({
+  regionId: z.string().uuid(),
+  target: z.enum(['site', 'slot']),
+  position: z.number().int().min(0).max(4),
+});
+export type UpgradeCommand = z.infer<typeof UpgradeCommand>;
 
 export const TrainCommand = z.object({
   unit: z.string().min(1).max(40),
@@ -300,6 +314,9 @@ export const API_ERRORS = [
   'burn_already_burned',
   'nothing_to_repair',
   'repair_in_progress',
+  'site_not_built',
+  'slot_taken',
+  'building_once_per_region',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 

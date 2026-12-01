@@ -198,7 +198,8 @@ describe('rooms', () => {
     for (const r of mine) {
       expect(r.fog).toBe('visible');
       expect(r.slots).not.toBeNull();
-      expect(r.sites?.every((s) => s.level === 0)).toBe(true);
+      // Day one (step 4): the capital's sites start built, the rest are empty.
+      expect(r.sites?.every((s) => s.level === (r.isCapital ? 1 : 0))).toBe(true);
     }
     expect(mine.find((r) => r.isCapital)?.slotCount).toBeGreaterThanOrEqual(3);
     // Neighbours are seen (sites, stars, owner) but not their buildings or troops.

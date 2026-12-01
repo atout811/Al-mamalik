@@ -67,6 +67,9 @@ const hints: Record<RefusalDetails['code'], string> = {
   burn_already_burned: 'That target is already burned. Repair or pick another.',
   nothing_to_repair: 'Nothing there needs repair.',
   repair_in_progress: 'The repair is already under way.',
+  site_not_built: 'Build it first, then upgrade it.',
+  slot_taken: 'Pick an empty slot, or upgrade the building that stands there.',
+  building_once_per_region: 'This region already has one; pick another building or region.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
   no_army:
     'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',

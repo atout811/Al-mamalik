@@ -245,6 +245,9 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   burn_already_burned: 'الهدف ده محروق أصلاً.',
   nothing_to_repair: 'مفيش حاجة محتاجة تصليح.',
   repair_in_progress: 'التصليح شغال أصلاً.',
+  site_not_built: 'لازم تبنيه الأول قبل ما ترقّيه.',
+  slot_taken: 'الخانة دي فيها مبنى. اختار خانة فاضية أو رقّي اللي فيها.',
+  building_once_per_region: 'الإقليم ده فيه واحد من المبنى ده أصلاً.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'الاتصال باللعبة اتقطع. جرّب تاني.',
 };

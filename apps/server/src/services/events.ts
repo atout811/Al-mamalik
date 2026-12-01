@@ -1,6 +1,7 @@
 import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
+import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -23,7 +24,9 @@ export type Handler = (
  * Handlers by event type. Schema v2 (step 1) removed every v1 handler; steps 4 (build), 7 (train),
  * 9 (march/battle) and 10 (journal) register theirs here. An event with no handler fails and is retried.
  */
-const HANDLERS: Readonly<Record<string, Handler>> = {};
+const HANDLERS: Readonly<Record<string, Handler>> = {
+  [BUILD_COMPLETE_EVENT]: completeBuild,
+};
 
 export async function processDueEvents(
   db: Db,

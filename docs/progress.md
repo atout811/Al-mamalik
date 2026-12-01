@@ -33,6 +33,11 @@
   bandits at season start and serves the map through fog of war; the client draws the island in Phaser (borders,
   roads, sites with ★, castles, clouds, nameplates, far-zoom flags with non-overlapping chips) with a minimal
   region card sheet. Farm field and iron mine are drawn placeholders. Not yet checked in the browser (see report).
+- 2026-12-01: step 4 logic half (`v2-build-logic`) is done on its branch. Shared: production per site,
+  build costs/times, lazy stockpile with 12h cap + storehouse, 2+3 queue with a capital lane, supply lines (cut off
+  = half), refunds. Server: `POST /rooms/:id/build/{site,slot,upgrade}`, `POST /rooms/:id/build/:entryId/cancel`,
+  `GET /rooms/:id/economy`; `build_complete` events finish builds idempotently and push. The map payload adds
+  owner-only site rates, region supply/production and `economy` (stockpile + queue). No UI yet.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 
