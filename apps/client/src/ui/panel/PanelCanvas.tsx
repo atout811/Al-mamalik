@@ -75,11 +75,11 @@ export function PanelCanvas({
       });
       fit();
     };
-    // Let Cairo and Aref Ruqaa load first so the first frame already has the right letters.
+    // Let Cairo and Lalezar load first so the first frame already has the right letters.
     const t = window.setTimeout(start, 600);
     void Promise.all([
       document.fonts.load('bold 18px Cairo', 'الممالك'),
-      document.fonts.load('bold 22px "Aref Ruqaa"', 'الممالك'),
+      document.fonts.load('22px Lalezar', 'الممالك'),
     ]).then(() => {
       window.clearTimeout(t);
       start();

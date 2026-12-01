@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CreateRoomCommand, inviteLink, JoinRoomCommand, ROOM } from '@mamalik/shared';
 import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonMapView } from '../api.ts';
+import { arDigits as ar } from '../digits.ts';
 import { errorMessage } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
@@ -20,6 +21,10 @@ type View =
   | { k: 'map'; roomId: string };
 
 const LAST_ROOM = 'mamalik.room';
+const NAV_KEY = 'mamalikView';
+const navState = (v: View) => ({ ...(history.state as object | null), [NAV_KEY]: v });
+const viewOf = (state: unknown): View | null =>
+  ((state as Record<string, unknown> | null)?.[NAV_KEY] as View | undefined) ?? null;
 const PENDING_JOIN = 'mamalik.join';
 const LOBBY_POLL_MS = 4000;
 
@@ -57,25 +62,60 @@ export function takeInviteFromUrl(): void {
 const pendingInvite = (): string | null => store.get(PENDING_JOIN);
 
 const seasonLine = (r: RoomSummary): string => {
-  const players = `${r.memberCount} ${r.memberCount === 1 ? 'لاعب' : 'لاعيبة'}`;
+  const players = `${ar(r.memberCount)} ${r.memberCount === 1 ? 'لاعب' : 'لاعيبة'}`;
   if (!r.season || r.season.status === 'ended') return `${players} · مستنيين الموسم الجاي`;
   if (r.season.status === 'lobby') return `${players} · مستنيين البداية`;
-  return `${players} · الموسم ${r.season.number} شغال`;
+  return `${players} · الموسم ${ar(r.season.number)} شغال`;
 };
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
 
 export function Rooms() {
   const [view, setView] = useState<View | null>(null);
-  const go = useCallback((next: View) => {
-    play('page');
+  const current = useRef<View | null>(null);
+  const show = useCallback((next: View) => {
+    current.current = next;
     if (next.k === 'lobby' || next.k === 'map') store.set(LAST_ROOM, next.roomId);
     if (next.k === 'home') store.set(LAST_ROOM, null);
     setView(next);
   }, []);
+  /**
+   * Phone back gesture stays in the game: home is the base entry, and every other screen sits one step above it
+   * (moving between non-home screens replaces that step). Back from any screen returns home; back at home stays.
+   */
+  const go = useCallback(
+    (next: View) => {
+      play('page');
+      const from = current.current;
+      if (next.k === 'home' || from === null) history.replaceState(navState(next), '');
+      else if (from.k === 'home') history.pushState(navState(next), '');
+      else history.replaceState(navState(next), '');
+      show(next);
+    },
+    [show],
+  );
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const next = viewOf(e.state) ?? { k: 'home' };
+      // Reaching home by back: add a step again so the next back doesn't leave the game.
+      if (next.k === 'home') history.pushState(navState(next), '');
+      show(next);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [show]);
+  const boot = useCallback(
+    (first: View) => {
+      history.replaceState(navState({ k: 'home' }), '');
+      current.current = { k: 'home' };
+      if (first.k === 'home') history.pushState(navState(first), '');
+      go(first);
+    },
+    [go],
+  );
 
   // First screen: a pending invite, else the room you were last in (or your only room), else home.
-  const [boot, setBoot] = useState<{ rooms: RoomSummary[] } | { error: string } | null>(null);
+  const [homeData, setBoot] = useState<{ rooms: RoomSummary[] } | { error: string } | null>(null);
   const loadHome = useCallback(async () => {
     setBoot(null);
     try {
@@ -87,7 +127,7 @@ export function Rooms() {
   useEffect(() => {
     const code = pendingInvite();
     if (code) {
-      setView({ k: 'join', code });
+      boot({ k: 'join', code });
       return;
     }
     void (async () => {
@@ -96,21 +136,22 @@ export function Rooms() {
         setBoot({ rooms });
         const last = store.get(LAST_ROOM);
         const pick = rooms.find((r) => r.id === last) ?? (rooms.length === 1 ? rooms[0] : undefined);
-        if (pick) setView({ k: pick.season?.status === 'active' ? 'map' : 'lobby', roomId: pick.id });
-        else setView({ k: 'home' });
+        boot(
+          pick ? { k: pick.season?.status === 'active' ? 'map' : 'lobby', roomId: pick.id } : { k: 'home' },
+        );
       } catch (err) {
         setBoot({ error: errorMessage(err) });
-        setView({ k: 'home' });
+        boot({ k: 'home' });
       }
     })();
-  }, []);
+  }, [boot]);
 
   if (!view) return <PanelCanvas model={{ blocks: [...TITLE_LEAD, loadingLine] }} label="الغرف" />;
   if (view.k === 'create') return <CreateRoom go={go} />;
   if (view.k === 'join') return <JoinRoom key={view.code} initial={view.code} go={go} />;
   if (view.k === 'lobby') return <Lobby key={view.roomId} roomId={view.roomId} go={go} />;
   if (view.k === 'map') return <SeasonMap key={view.roomId} roomId={view.roomId} go={go} />;
-  return <Home boot={boot} reload={loadHome} go={go} />;
+  return <Home boot={homeData} reload={loadHome} go={go} />;
 }
 
 type Go = (v: View) => void;
@@ -185,7 +226,7 @@ function CreateRoom({ go }: { go: Go }) {
   async function submit() {
     if (busy) return;
     const parsed = CreateRoomCommand.safeParse({ name });
-    if (!parsed.success) return setError(`اسم الغرفة من ${ROOM.nameMin} لـ ${ROOM.nameMax} حرف.`);
+    if (!parsed.success) return setError(`اسم الغرفة من ${ar(ROOM.nameMin)} لـ ${ar(ROOM.nameMax)} حرف.`);
     setBusy(true);
     setError(null);
     try {
@@ -240,7 +281,7 @@ function JoinRoom({ initial, go }: { initial: string; go: Go }) {
     const parsed = JoinRoomCommand.safeParse({ code: raw });
     if (!parsed.success) {
       setBusy(null);
-      return setError('الكود 6 حروف وأرقام، زي K7M2PQ. اتأكد منه.');
+      return setError(`الكود ${ar(6)} حروف وأرقام، زي K7M2PQ. اتأكد منه.`);
     }
     setBusy('preview');
     setError(null);
@@ -289,7 +330,7 @@ function JoinRoom({ initial, go }: { initial: string; go: Go }) {
       children: [
         {
           k: 'text',
-          text: `${p.ownerName} عازمك على الغرفة دي.\nفيها ${p.memberCount} من ${p.maxMembers} لاعيبة.`,
+          text: `${p.ownerName} عازمك على الغرفة دي.\nفيها ${ar(p.memberCount)} من ${ar(p.maxMembers)} لاعيبة.`,
         },
         ...(closed
           ? [
@@ -484,10 +525,10 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
           tone: short > 0 ? 'muted' : 'good',
           text:
             short > 0
-              ? `محتاجين ${short} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان عشان تبدأ الموسم (أقل حاجة ${room.minPlayers}).`
+              ? `محتاجين ${ar(short)} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان عشان تبدأ الموسم (أقل حاجة ${ar(room.minPlayers)}).`
               : confirm === 'start'
                 ? 'بعد البداية محدش يقدر يدخل الغرفة لحد آخر الموسم. متأكد؟'
-                : `جاهزين: ${count} لاعيبة. الموسم ${room.season?.number ?? 1} مدته ${ROOM.seasonDays} يوم.`,
+                : `جاهزين: ${ar(count)} لاعيبة. الموسم ${ar(room.season?.number ?? 1)} مدته ${ar(ROOM.seasonDays)} يوم.`,
         },
         {
           k: 'button',
@@ -505,7 +546,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
           tone: 'muted',
           text:
             short > 0
-              ? `مستنيين ${short} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان، وبعدين ${owner?.name ?? 'صاحب الغرفة'} يبدأ الموسم.`
+              ? `مستنيين ${ar(short)} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان، وبعدين ${owner?.name ?? 'صاحب الغرفة'} يبدأ الموسم.`
               : `مستنيين ${owner?.name ?? 'صاحب الغرفة'} يبدأ الموسم.`,
         },
       ];
@@ -546,7 +587,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     },
     {
       k: 'card',
-      title: `اللاعيبة (${count} من ${room.maxMembers})`,
+      title: `اللاعيبة (${ar(count)} من ${ar(room.maxMembers)})`,
       children: [
         memberRows(room.members),
         ...(seatsShown > 0 ? [emptySeats(seatsShown)] : []),
@@ -624,7 +665,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
     { k: 'title', text: room.name, color: 'red' },
     {
       k: 'chips',
-      items: [{ label: `الموسم ${map.season.number} · اليوم ${day} من ${ROOM.seasonDays}` }],
+      items: [{ label: `الموسم ${ar(map.season.number)} · اليوم ${ar(day)} من ${ar(ROOM.seasonDays)}` }],
     },
     seasonMapBlock(map, width),
     {

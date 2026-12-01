@@ -73,3 +73,8 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   works too. Anything that isn't a valid code gets the same "no room with this code" answer.
 - **Map seam:** `apps/server/src/services/seasonMap.ts` (`placeholderMap` → `insertSeasonMap`). Step 2 uses the
   v1 generator's graph and layout only, with terrains folded into the four v2 terrains; step 3 swaps in mapgen-v2.
+- **Digits and title font follow `docs/visual-language.md`** (step 2 review): v2 screens show Arabic-Indic digits
+  via `arDigits` at display time (source stays ASCII; v1's Western-digits rule is archived), and the kit's
+  display font is Lalezar. Invite codes and player names keep their own characters.
+- **Back gesture stays in the game:** home is the base history entry; any other room screen is one step above it,
+  so back returns home, and back at home stays.

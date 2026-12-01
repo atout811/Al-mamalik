@@ -26,9 +26,9 @@ export const TYPE = {
   micro: { size: 13, lineHeight: 1.4, font: 'body', bold: true },
 } as const;
 
-/** Display = titles (Aref Ruqaa); body = everything else (Cairo). Both are loaded by index.html. */
+/** Display = titles (Lalezar, docs/visual-language.md); body = everything else (Cairo). Loaded by index.html. */
 export const FONTS = {
-  display: "'Aref Ruqaa', 'Amiri', serif",
+  display: "'Lalezar', 'Aref Ruqaa', serif",
   body: "'Cairo', 'Segoe UI', Tahoma, system-ui, sans-serif",
 } as const;
 

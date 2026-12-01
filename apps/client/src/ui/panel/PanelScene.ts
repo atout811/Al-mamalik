@@ -405,15 +405,16 @@ export class PanelScene extends Phaser.Scene {
         return 92;
       }
       case 'heading': {
-        const t = kitText(this, this.startX(b.text, x, w), y + 16, b.text, {
-          size: TYPE.title.size,
+        // Section headings: display font at display size, hung from the top so tall letters aren't clipped.
+        const t = kitText(this, this.startX(b.text, x, w), y, b.text, {
+          size: TYPE.display.size,
           font: 'display',
-          bold: true,
           color: TONE[b.tone ?? 'ink'],
           width: w,
         });
+        t.setOrigin(t.originX, 0);
         parent.add(t);
-        return Math.max(32, t.height);
+        return t.height;
       }
       case 'text': {
         const t = kitText(this, b.center ? x + w / 2 : this.startX(b.text, x, w), y, b.text, {
@@ -573,14 +574,14 @@ export class PanelScene extends Phaser.Scene {
     parent.add(sub);
     let cy = PAD;
     if (b.title) {
-      const t = kitText(this, this.startX(b.title, PAD, w - 2 * PAD), cy + 14, b.title, {
-        size: 21,
+      const t = kitText(this, this.startX(b.title, PAD, w - 2 * PAD), cy, b.title, {
+        size: 24,
         font: 'display',
-        bold: true,
         width: w - 2 * PAD,
       });
+      t.setOrigin(t.originX, 0);
       sub.add(t);
-      cy += Math.max(30, t.height) + 6;
+      cy += t.height + 4;
     }
     cy += this.renderBlocks(b.children, PAD, cy, w - 2 * PAD, sub, [...path, 'children']);
     const total = cy + PAD;

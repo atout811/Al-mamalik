@@ -108,6 +108,10 @@ export function kitText(
     lineSpacing: o.lineSpacing ?? (role ? Math.round(size * (role.lineHeight - 1)) : 2),
     resolution: Math.max(1, scene.cameras.main.zoom),
     ...(o.width && !p.rtl ? { wordWrap: { width: o.width, useAdvancedWrap: true } } : {}),
+    // Display letters (Lalezar) rise above the test glyphs Phaser measures: pad so they are never cut.
+    ...(opts.font === 'display'
+      ? { padding: { top: Math.round(size * 0.3), bottom: Math.round(size * 0.15) } }
+      : {}),
     ...(o.stroke ? { stroke: o.stroke, strokeThickness: Math.max(2, Math.round(size / 6)) } : {}),
   };
   const t = scene.add.text(x, y, p.text, style);
