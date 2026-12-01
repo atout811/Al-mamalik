@@ -14,3 +14,10 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   strength in their battle. First-pass; to be revisited.
 - **Population, satisfaction (popularity) and taxes: removed.** The economy is resources only. Remove their code in
   the v2 cleanup.
+- **Capital taken = the loser chooses** (GDD §11), with first-pass numbers.
+  - **Vassal:** pays 20% of production, can't attack the overlord, gets the overlord's protection, and the
+    overlord earns 60 points per vassal. A rebellion that beats the garrison frees the vassal and gives +30%
+    production and training for 48h.
+  - **Free:** the conqueror keeps the old capital as a normal region. The loser picks a new capital after 24h, with
+    no free wall, and has 24h of chaos at half production. The conqueror gets no vassal points.
+  - **Forced vassal:** if the capital was the player's last region, vassalage is forced.
