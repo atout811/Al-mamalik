@@ -9,10 +9,24 @@
  * it flies in first, because far-zoom territories are smaller than a finger.
  */
 import Phaser from 'phaser';
-import { createRng, type BuildQueueEntryView, type SeasonMapView, type MapViewRegion } from '@mamalik/shared';
+import {
+  createRng,
+  type BuildQueueEntryView,
+  type MapWarningView,
+  type SeasonMapView,
+  type MapViewRegion,
+} from '@mamalik/shared';
 import { gameNow } from './gameClock.ts';
 import { MapArmies } from './mapArmies.ts';
-import { roadCurve, segmentKey, type ArmyGroup } from './marchView.ts';
+import {
+  liveProgress,
+  pointAlong,
+  roadCurve,
+  segmentKey,
+  visibleWarningLeg,
+  WARNING_SHEET_MAX_HEIGHT,
+  type ArmyGroup,
+} from './marchView.ts';
 import { arDigits } from '../digits.ts';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { kitText, playerColor, WORLD } from '../ui/kit/index.ts';
@@ -44,6 +58,7 @@ const MAX_ZOOM = 2.4;
 /** Labels sit below this many px of top chrome (the season chip) and above this much bottom room. */
 const TOP_INSET = 136;
 const BOTTOM_INSET = 12;
+const WARNING_COLOR = 0x8a2a20;
 
 const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
   plains: { color: 0xc8dc8a, alpha: 0.18 },
@@ -143,6 +158,9 @@ export class SeasonMapScene extends AtlasScene {
   private smokes: { puffs: Phaser.GameObjects.Arc[]; x: number; y: number; phase: number }[] = [];
   private targetGfx: Phaser.GameObjects.Graphics | null = null;
   private targets: Set<string> | null = null;
+  private warningGfx?: Phaser.GameObjects.Graphics;
+  private warningId: string | null = null;
+  private warningBaseOverscan: number | null = null;
   private ownerSig = '';
   /** A tap on an army marker (merged armies come as one group). */
   onArmy: ((g: ArmyGroup) => void) | null = null;
@@ -388,6 +406,7 @@ export class SeasonMapScene extends AtlasScene {
     this.armies?.set(map.armies, map.warnings, fetchedAt);
     this.armies?.update(gameNow());
     this.drawTargets();
+    this.drawWarningFocus();
   }
 
   private ownersSig() {
@@ -401,7 +420,7 @@ export class SeasonMapScene extends AtlasScene {
     this.drawTargets();
   }
 
-  /** Fly to a region and highlight it (the warning banner, a result). */
+  /** Fly to a region and highlight it. */
   focusRegion(id: string) {
     const i = this.view_.regions.findIndex((r) => r.id === id);
     const c = this.geo.centres[i];
@@ -409,6 +428,76 @@ export class SeasonMapScene extends AtlasScene {
     this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
     this.selected = i;
     this.drawSelection();
+  }
+
+  /** Frame the current visible leg and the defended region above the warning sheet. */
+  focusWarning(w: MapWarningView) {
+    this.warningId = w.armyId;
+    const target = this.geo.centres[this.view_.regions.findIndex((r) => r.id === w.regionId)];
+    const army = visibleWarningLeg(this.view_, w);
+    const road = army && this.road(army.from, army.to);
+    if (target) {
+      const marker = army && road ? pointAlong(road, liveProgress(army, this.fetchedAt, gameNow())) : null;
+      const x = marker ? (target[0] + marker.x) / 2 : target[0];
+      const y = marker ? (target[1] + marker.y) / 2 : target[1];
+      const top = 82;
+      const bottom = this.view.height * (1 - WARNING_SHEET_MAX_HEIGHT) - 14;
+      const zoom = marker
+        ? Math.min(
+            OPENING_ZOOM,
+            (this.view.width - 88) / (Math.abs(target[0] - marker.x) + 44),
+            Math.max(54, bottom - top) / (Math.abs(target[1] - marker.y) + 40),
+          )
+        : OPENING_ZOOM;
+      const fit = Math.max(this.minZoom, zoom);
+      const cameraY = y + (this.view.height - top - bottom) / (2 * fit);
+      // Leave room to centre a coastal target above the sheet, even at the edge of the map.
+      this.warningBaseOverscan ??= this.overscan;
+      const mid = this.geo.size / 2;
+      this.overscan = Math.max(
+        this.warningBaseOverscan,
+        2 * (Math.abs(cameraY - mid) - mid) + this.view.height / fit,
+        2 * (Math.abs(x - mid) - mid) + this.view.width / fit,
+      );
+      this.focus(x, cameraY, fit);
+    }
+    this.drawWarningFocus();
+  }
+
+  clearWarningFocus() {
+    this.warningId = null;
+    this.warningGfx?.clear();
+    if (this.warningBaseOverscan !== null) {
+      this.overscan = this.warningBaseOverscan;
+      this.warningBaseOverscan = null;
+      this.focus(this.x, this.y, this.zoom);
+    }
+  }
+
+  private drawWarningFocus() {
+    const g = this.warningGfx;
+    if (!g) return;
+    g.clear();
+    const w = this.view_.warnings.find(
+      (warning) => warning.armyId === this.warningId && warning.arrivesAt > gameNow(),
+    );
+    if (!w) return;
+    const i = this.view_.regions.findIndex((r) => r.id === w.regionId);
+    const center = this.geo.centres[i];
+    const cell = this.geo.cells[i];
+    const army = visibleWarningLeg(this.view_, w);
+    const road = army && this.road(army.from, army.to);
+    if (road) {
+      const points = this.poly(road);
+      g.lineStyle(13, WORLD.ink, 0.38).strokePoints(points, false);
+      g.lineStyle(9, WARNING_COLOR, 0.94).strokePoints(points, false);
+      g.lineStyle(2, 0xf4ead2, 0.72).strokePoints(points, false);
+    }
+    if (cell && center) {
+      const border = this.poly(inset(cell, center, 0.95));
+      g.fillStyle(WARNING_COLOR, 0.12).fillPoints(border, true);
+      g.lineStyle(6, WARNING_COLOR, 0.9).strokePoints(border, true);
+    }
   }
 
   private drawTargets() {
@@ -540,6 +629,8 @@ export class SeasonMapScene extends AtlasScene {
     this.world.add(this.selection);
     this.targetGfx = this.add.graphics().setDepth(3990);
     this.world.add(this.targetGfx);
+    this.warningGfx = this.add.graphics().setDepth(2800);
+    this.world.add(this.warningGfx);
     this.makeNameplates();
     this.makeFarChips();
     this.drawBuilders();
@@ -559,6 +650,7 @@ export class SeasonMapScene extends AtlasScene {
     this.drawMarks();
     this.armies.set(this.view_.armies, this.view_.warnings, this.fetchedAt);
     this.drawTargets();
+    this.drawWarningFocus();
   }
 
   private poly(points: readonly Pt[]) {

@@ -63,7 +63,7 @@ function harness(veto: Set<OverlayId> = new Set()) {
   };
 }
 
-const ALL: OverlayId[] = ['card', 'menu', 'march', 'army', 'stock', 'editor', 'arena', 'replay'];
+const ALL: OverlayId[] = ['card', 'menu', 'march', 'army', 'warning', 'stock', 'editor', 'arena', 'replay'];
 const WAYS = ['x', 'outside', 'back'] as const;
 
 function closeOne(t: ReturnType<typeof harness>, id: OverlayId, way: (typeof WAYS)[number]) {

@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 
-export type InboxKind = 'battle' | 'returned' | 'warning';
+export type InboxKind = 'battle' | 'returned' | 'warning' | 'wages';
 
 export interface InboxBattleData {
   readonly battleId: string;
@@ -32,10 +32,17 @@ export interface InboxWarningData {
   readonly arrivesAt: UtcMillis;
 }
 
+export interface InboxWagesData {
+  /** 'low': gold is about to run out. 'desertion': gold is 0 and soldiers are leaving. */
+  readonly stage: 'low' | 'desertion';
+  readonly lost?: number;
+}
+
 export type InboxItemView =
   | { id: string; kind: 'battle'; createdAt: UtcMillis; data: InboxBattleData }
   | { id: string; kind: 'returned'; createdAt: UtcMillis; data: InboxReturnedData }
-  | { id: string; kind: 'warning'; createdAt: UtcMillis; data: InboxWarningData };
+  | { id: string; kind: 'warning'; createdAt: UtcMillis; data: InboxWarningData }
+  | { id: string; kind: 'wages'; createdAt: UtcMillis; data: InboxWagesData };
 
 export interface InboxView {
   readonly items: readonly InboxItemView[];
@@ -77,6 +84,15 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
       title: `⚠️ جيش ${d.attackerName} جاي على ${d.regionName}`,
       detail: 'جهّز التشكيلة قبل ما يوصل',
     };
+  }
+  if (item.kind === 'wages') {
+    const d = item.data;
+    return d.stage === 'low'
+      ? { title: '💰 الدهب هيخلص', detail: 'المرتبات هتقف. اكسب دهب أو قلّل الجيش' }
+      : {
+          title: '💰 الدهب خلص، العساكر بتهرب',
+          detail: d.lost ? `هرب ${digits(d.lost)} جندي لحد دلوقتي` : 'كل ساعة بيهرب جزء من الجيش',
+        };
   }
   if (item.kind === 'returned') {
     const d = item.data;

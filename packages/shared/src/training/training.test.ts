@@ -46,8 +46,8 @@ describe('planTrain', () => {
 
 describe('upkeep', () => {
   it('home soldiers eat and cost salary; abroad food doubles, gold does not', () => {
-    expect(upkeepPerHour({ spearman: 10 })).toEqual({ food: 10, gold: 5 });
-    expect(upkeepPerHour({}, { spearman: 10 })).toEqual({ food: 20, gold: 5 });
+    expect(upkeepPerHour({ spearman: 10 })).toEqual({ food: 10, gold: 2.5 });
+    expect(upkeepPerHour({}, { spearman: 10 })).toEqual({ food: 20, gold: 2.5 });
     expect(upkeepPerHour({ levy: 10 }).gold).toBe(0);
   });
   it('net rate subtracts upkeep and food can run out', () => {

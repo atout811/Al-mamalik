@@ -88,13 +88,13 @@ describe('kingdom economy', () => {
 
   it('sums own regions only', () => {
     expect(eco.ratePerHour.food).toBe(24);
-    expect(eco.ratePerHour.wood).toBe(10);
+    expect(eco.ratePerHour.wood).toBe(8);
     expect(eco.regions.has('enemy')).toBe(false);
   });
 
   it('a region cut off from the capital produces half', () => {
     expect(eco.regions.get('far')?.supplied).toBe(false);
-    expect(eco.regions.get('far')?.production.stone).toBe(4);
+    expect(eco.regions.get('far')?.production.stone).toBe(2.5);
     expect(eco.regions.get('near')?.supplied).toBe(true);
   });
 

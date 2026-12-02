@@ -19,6 +19,7 @@ import {
   formatGroupJournal,
   type FormationTemplateView,
   type MapArmyView,
+  type MapWarningView,
   type SimSideId,
   type StartMarchCommand,
   type TerrainId,
@@ -48,7 +49,7 @@ import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
-import { armySheet, marchSheet, warningBanner, type MarchDraft } from './marchCard.ts';
+import { armySheet, marchSheet, warningBanner, warningSheet, type MarchDraft } from './marchCard.ts';
 import { inboxSheet, inboxStack } from './inboxCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
@@ -146,6 +147,7 @@ export function SeasonMapScreen({
   };
   const [templates, setTemplates] = useState<FormationTemplateView[]>([]);
   const [armyIds, setArmyIds] = useState<string[] | null>(null);
+  const [warningId, setWarningId] = useState<string | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
   const [attackEdit, setAttackEdit] = useState<{ armyId: string | null } | null>(null);
   const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId | null } | null>(null);
@@ -272,6 +274,10 @@ export function SeasonMapScreen({
   const navRef = useRef<SeasonNav | null>(null);
   navRef.current ??= new SeasonNav(window.history, (id) => backHandlers.current(id));
   const nav = navRef.current;
+  const dropWarning = useCallback(() => {
+    setWarningId(null);
+    scene.current?.clearWarningFocus();
+  }, []);
   const close = useCallback(() => {
     drop();
     nav.close('card');
@@ -337,15 +343,19 @@ export function SeasonMapScreen({
 
   // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
   useEffect(() => {
-    const t = window.setInterval(() => setNow(gameNow()), selected ? 5000 : 30_000);
+    const t = window.setInterval(() => setNow(gameNow()), selected || warningId ? 5000 : 30_000);
     return () => window.clearInterval(t);
-  }, [selected]);
+  }, [selected, warningId]);
 
   // The map shows who is building where (a pawn hammering at the site).
   const economy = map.economy;
   useEffect(() => {
     scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
+  const warningActive = map.warnings.some((w) => w.armyId === warningId && w.arrivesAt > now);
+  useEffect(() => {
+    if (warningId && !warningActive) scene.current?.clearWarningFocus();
+  }, [warningActive, warningId]);
 
   // When the next running order is due, reload the map (levels, rates, queue) and celebrate what finished.
   const queueRef = useRef<BuildQueueEntryView[]>(economy?.queue ?? []);
@@ -651,6 +661,9 @@ export function SeasonMapScreen({
       case 'army':
         setArmyIds(null);
         return true;
+      case 'warning':
+        dropWarning();
+        return true;
       case 'stock':
         setStockOpen(false);
         return true;
@@ -953,10 +966,32 @@ export function SeasonMapScreen({
             : {}),
         }
       : undefined;
-  const banner = warningBanner(map, now, (w) => {
-    scene.current?.focusRegion(w.regionId);
-    open(w.regionId);
-  });
+  const chooseWarning = (w: MapWarningView) => {
+    setWarningId(w.armyId);
+    scene.current?.focusWarning(w);
+    nav.open('warning');
+  };
+  const banner = warningBanner(map, now, chooseWarning);
+  const warningModel = warningId
+    ? warningSheet(map, warningId, now, {
+        choose: chooseWarning,
+        close: () => {
+          dropWarning();
+          nav.close('warning');
+        },
+        defend: (w) => {
+          if (w.arrivesAt <= gameNow()) {
+            setNow(gameNow());
+            return;
+          }
+          if (
+            map.myKingdomId &&
+            map.regions.some((r) => r.id === w.regionId && r.ownerId === map.myKingdomId)
+          )
+            openEditor(w.regionId);
+        },
+      })
+    : null;
   const watchFromStack = (battleId: string) => openReplay(battleId);
   const stack = inboxStack(
     inbox,
@@ -1047,28 +1082,30 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      <PanelCanvas
-        mode="float"
-        className={`map-note-host${economy ? ' under-hud' : ''}`}
-        label="الموسم"
-        model={{
-          ...(done ? { entrance: true } : {}),
-          blocks: [
-            {
-              k: 'chips',
-              items: [
-                { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
-                ...(done ? [{ label: done, on: true }] : []),
-                ...(economy && foodWarning(economy, now)
-                  ? [{ label: foodWarning(economy, now) ?? '', on: true }]
-                  : []),
-              ],
-            },
-            ...(banner ? [banner] : []),
-            ...stack,
-          ],
-        }}
-      />
+      {!warningId && (
+        <PanelCanvas
+          mode="float"
+          className={`map-note-host${economy ? ' under-hud' : ''}`}
+          label="الموسم"
+          model={{
+            ...(done ? { entrance: true } : {}),
+            blocks: [
+              {
+                k: 'chips',
+                items: [
+                  { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
+                  ...(done ? [{ label: done, on: true }] : []),
+                  ...(economy && foodWarning(economy, now)
+                    ? [{ label: foodWarning(economy, now) ?? '', on: true }]
+                    : []),
+                ],
+              },
+              ...(banner ? [banner] : []),
+              ...stack,
+            ],
+          }}
+        />
+      )}
       <PanelCanvas
         mode="float"
         className={`map-tools-host${economy ? ' under-hud' : ''}`}
@@ -1136,6 +1173,7 @@ export function SeasonMapScreen({
       {armyModel && !card && (
         <PanelCanvas mode="modal" label="الجيش" model={{ ...armyModel, ...(toast ? { toast } : {}) }} />
       )}
+      {warningModel && <PanelCanvas mode="modal" label="إنذار الهجوم" model={warningModel} />}
       {attackSource && (
         <FormationEditor
           key={attackEdit?.armyId ?? 'draft'}

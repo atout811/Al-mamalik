@@ -253,7 +253,7 @@ describe('march: warning, raids and the return', () => {
     expect(await pushes('جيش جاي عليك')).toHaveLength(1);
 
     // The defender adds soldiers inside the window: the battle uses the garrison at that moment.
-    await setGarrison(target, { levy: 5, archer: 20 });
+    await setGarrison(target, { levy: 5, archer: 36 });
     clock = arrivesAt;
     const before = await stockOf(kB);
     await run();
@@ -263,13 +263,13 @@ describe('march: warning, raids and the return', () => {
       effect: { loot?: Record<string, number> };
       log: { summary: { defender: { start: Record<string, number> } } };
     }>('select * from battles');
-    expect(battle?.log.summary.defender.start).toMatchObject({ archer: 20, levy: 5 });
+    expect(battle?.log.summary.defender.start).toMatchObject({ archer: 36, levy: 5 });
     expect(battle?.result).toBe('attacker');
     const loot = battle?.effect.loot ?? {};
     expect(loot.food).toBeGreaterThan(150);
     const after = await stockOf(kB);
     expect(loot.food ?? 0).toBeLessThanOrEqual(0.2 * ((after?.food ?? 0) + (loot.food ?? 0)) + 1);
-    expect((after?.food ?? 0) + (loot.food ?? 0)).toBeGreaterThanOrEqual((before?.food ?? 0) - 1);
+    expect((after?.food ?? 0) + (loot.food ?? 0)).toBeGreaterThanOrEqual((before?.food ?? 0) - 60); // upkeep of the bigger garrison eats a little meanwhile
     // Still B's land; the raiders are on the road home, carrying it.
     const [r] = await db.query<{ owner_kingdom_id: string }>(
       'select owner_kingdom_id from regions where id = $1',
@@ -301,18 +301,18 @@ describe('march: warning, raids and the return', () => {
   });
 
   it('a small army carries only what it can', async () => {
-    await setGarrison(home, { levy: 30 });
+    await setGarrison(home, { spearman: 30 });
     await setGarrison(target, {});
     await db.query(
       `update kingdoms set food_amount = 100000, wood_amount = 100000, gold_amount = 100000 where id = $1`,
       [kB],
     );
-    const res = await march({ goal: 'raid', raidAction: 'loot' }, { levy: 30 });
+    const res = await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 30 });
     clock = res.json().army.arrivesAt;
     await run();
     const [battle] = await db.query<{ effect: { loot?: Record<string, number> } }>('select * from battles');
     const total = Object.values(battle?.effect.loot ?? {}).reduce((a, b) => a + b, 0);
-    expect(total).toBeLessThanOrEqual(30 * MARCH_RULES.carryPerUnit.levy);
+    expect(total).toBeLessThanOrEqual(30 * MARCH_RULES.carryPerUnit.spearman);
     expect(total).toBeGreaterThan(150);
   });
 

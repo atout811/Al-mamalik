@@ -41,7 +41,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { enqueuePush } from './push.ts';
-import { kingdomUpkeep, scheduleStarvation } from './upkeep.ts';
+import { kingdomUpkeep, scheduleDesertion, scheduleStarvation } from './upkeep.ts';
 
 export const BUILD_COMPLETE_EVENT = 'build_complete';
 
@@ -163,6 +163,7 @@ export async function recomputeEconomy(
   const next = retuneStock(stock, netRate(eco.ratePerHour, await kingdomUpkeep(tx, kingdomId)), eco.cap, now);
   await writeStock(tx, kingdomId, next);
   await scheduleStarvation(tx, kingdomId, next, now);
+  await scheduleDesertion(tx, kingdomId, next, now);
   return eco;
 }
 

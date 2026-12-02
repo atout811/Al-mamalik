@@ -10,6 +10,7 @@ import {
   TRAIN_QUEUE_WAITING,
   TRAIN_UNITS,
   maxBatch,
+  withHomeGuard,
   trainCost,
   unitUnlocked,
   type KingdomEconomyView,
@@ -436,6 +437,15 @@ export function garrisonBlocks(map: SeasonMapView, r: MapViewRegion, ui: TrainUi
         { k: 'text', text: `${arDigits(total)} جندي في الحامية`, tone: 'muted', size: 14 },
       ]
     : [{ k: 'text', text: 'مفيش جنود هنا لسه.', tone: 'muted' }];
+  const fort = r.slots?.find((s) => s.building === 'fort')?.level ?? 0;
+  const guard = withHomeGuard(r.garrison ?? {}, fort).militia;
+  if (guard > 0)
+    children.push({
+      k: 'text',
+      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الحامية فاضية أو صغيرة`,
+      tone: 'muted',
+      size: 14,
+    });
   const blocks: Block[] = [{ k: 'card', title: 'الحامية', children }];
   for (const m of ui.economy.moves) {
     if (m.fromRegionId !== r.id && m.toRegionId !== r.id) continue;

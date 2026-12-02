@@ -125,7 +125,7 @@ describe('train', () => {
     clock += trainMs('archer', 8, 1) + MIN;
     await processDueEvents(db, clock, {});
     const e = eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) }));
-    expect(e.upkeep).toEqual({ food: 8, gold: 4 });
+    expect(e.upkeep).toEqual({ food: 8, gold: 2 });
     const map = await getMap();
     const prod = map.regions.find((r) => r.id === regionId)?.economy?.production;
     expect(e.stock.food.ratePerHour).toBeCloseTo((prod?.food ?? 0) - 8);
@@ -258,5 +258,44 @@ describe('starvation', () => {
     expect(
       await db.query(`select 1 from scheduled_events where type = 'starvation' and status = 'pending'`),
     ).toHaveLength(0);
+  });
+});
+
+describe('unpaid wages', () => {
+  const setup = async (gold: number) => {
+    const { region, me } = await capital();
+    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 200)`, [
+      region.id,
+    ]);
+    await db.query(`update kingdoms set gold_amount = $3, resources_updated_at = $2 where id = $1`, [
+      me.id,
+      new Date(clock).toISOString(),
+      gold,
+    ]);
+    await db.transaction((tx) => recomputeEconomy(tx, me.id, clock));
+    return { region, me };
+  };
+  const wages = (kingdomId: string) =>
+    db.query<{ data: { stage: string } }>(
+      `select data from inbox_items where kingdom_id = $1 and kind = 'wages' order by created_at`,
+      [kingdomId],
+    );
+
+  it('with no gold the soldiers desert 2% an hour; a recompute adds no extra loss', async () => {
+    const { region, me } = await setup(0);
+    await processDueEvents(db, clock + 1, {});
+    expect((await garrisonOf(region.id)).archer).toBe(196);
+    await db.transaction((tx) => recomputeEconomy(tx, me.id, clock + 10 * MIN));
+    await processDueEvents(db, clock + 30 * MIN, {});
+    expect((await garrisonOf(region.id)).archer).toBe(196);
+    await processDueEvents(db, clock + HOUR + 5, {});
+    expect((await garrisonOf(region.id)).archer).toBe(192);
+    expect((await wages(me.id)).map((w) => w.data.stage)).toContain('desertion');
+  });
+
+  it('warns once before gold runs out', async () => {
+    const { me } = await setup(100);
+    await processDueEvents(db, clock + 1, {});
+    expect((await wages(me.id)).map((w) => w.data.stage)).toEqual(['low']);
   });
 });

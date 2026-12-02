@@ -597,6 +597,12 @@ export async function completeArrival(
   const a = await lockArmy(tx, armyId);
   if (!a || a.status !== 'marching') return;
   const units = await armyUnits(tx, a.id);
+  if (Object.values(units).every((n) => !n)) {
+    // Everyone deserted on the road (unpaid wages): nobody arrives, nothing is fought.
+    await tx.query(`update armies set status = 'done', finished_at = $2 where id = $1`, [a.id, iso(firesAt)]);
+    await recomputeEconomy(tx, a.kingdom_id, firesAt);
+    return;
+  }
   const [region] = await tx.query<{
     id: string;
     name: string;
@@ -627,7 +633,13 @@ export async function completeArrival(
   );
   const won = fought.result.winner === 'attacker';
   const attackerLeft = survivorsOf(fought.result.attacker);
-  const defenderLeft = survivorsOf(fought.result.defender);
+  let defenderLeft = survivorsOf(fought.result.defender);
+  if (defence.militia > 0) {
+    // The home guard is not a real garrison: only the real levy among the survivors stays (GDD §8).
+    const realLevy = (await garrisonOf(tx, region.id)).levy ?? 0;
+    const share = realLevy / (realLevy + defence.militia);
+    defenderLeft = { ...defenderLeft, levy: Math.floor((defenderLeft.levy ?? 0) * share) };
+  }
 
   // The defender's garrison: whoever did not fight stays, the ones who did are the survivors.
   const garrison = await garrisonOf(tx, region.id);

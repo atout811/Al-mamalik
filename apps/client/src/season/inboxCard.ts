@@ -50,7 +50,7 @@ export function resultCard(item: InboxItemView, onWatch: (() => void) | null, on
       ? item.data.won
         ? COLORS.good
         : COLORS.bad
-      : item.kind === 'warning'
+      : item.kind === 'warning' || item.kind === 'wages'
         ? COLORS.bad
         : COLORS.ink;
   return {

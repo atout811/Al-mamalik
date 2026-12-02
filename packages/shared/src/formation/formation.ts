@@ -426,6 +426,8 @@ export interface RegionFormationView {
   readonly fortLevel: number;
   readonly barracksLevel: number;
   readonly garrison: SimCounts;
+  /** Free home-guard levy that would stand in (GDD §8, "حرس"); 0 when the garrison is big enough. */
+  readonly homeGuard: number;
   /** What would fight now: the saved formation fitted to the garrison (or filled from its template). */
   readonly cells: readonly FormationCell[];
   readonly fortPieces: readonly FortPieceCell[];

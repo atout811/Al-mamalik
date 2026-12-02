@@ -10,6 +10,7 @@
 import {
   ARENA_TERRAIN,
   autoFormation,
+  withHomeGuard,
   FORMATION,
   expandTemplate,
   fitToGarrison,
@@ -120,6 +121,8 @@ interface ResolvedDefence {
   readonly templateId: string | null;
   readonly fortLevel: number;
   readonly garrison: SimCounts;
+  /** Free home-guard levy standing in (GDD §8); 0 when the garrison is big enough. */
+  readonly militia: number;
 }
 
 /**
@@ -127,7 +130,7 @@ interface ResolvedDefence {
  * the garrison, a region with no formation uses the kingdom's default template or the built-in one. Every fort
  * piece the fort gives stands on the board.
  */
-async function resolveDefence(
+async function resolveDefenceBase(
   q: Queryable,
   regionId: string,
   ownerId: string | null,
@@ -149,6 +152,7 @@ async function resolveDefence(
         templateId: t.id,
         fortLevel,
         garrison,
+        militia: 0,
       };
   }
   if (row)
@@ -159,6 +163,7 @@ async function resolveDefence(
       templateId: null,
       fortLevel,
       garrison,
+      militia: 0,
     };
   const t = ownerId ? await defaultTemplate(q, ownerId) : undefined;
   return {
@@ -168,20 +173,41 @@ async function resolveDefence(
     templateId: t?.id ?? null,
     fortLevel,
     garrison,
+    militia: 0,
   };
+}
+
+/** Adds the free home guard: levy on the board when nobody is stationed, a levy reserve when the garrison is small. */
+async function resolveDefence(
+  q: Queryable,
+  regionId: string,
+  ownerId: string | null,
+): Promise<ResolvedDefence> {
+  const d = await resolveDefenceBase(q, regionId, ownerId);
+  const { militia } = withHomeGuard(d.garrison, d.fortLevel);
+  if (!militia) return d;
+  const empty = Object.values(d.garrison).every((n) => !n);
+  const cells = empty
+    ? autoFormation({ levy: militia }, d.fortLevel)
+    : [...d.cells, { unit: 'levy' as const, size: militia, col: null, row: null }];
+  return { ...d, cells, militia };
 }
 
 /** For the battle (step 9): the region's defence as the sim's input, read at the moment the battle fires. */
 export async function resolveRegionDefence(
   q: Queryable,
   regionId: string,
-): Promise<{ side: SimSide; fortLevel: number }> {
+): Promise<{ side: SimSide; fortLevel: number; militia: number }> {
   const [r] = await q.query<{ owner_kingdom_id: string | null }>(
     'select owner_kingdom_id from regions where id = $1',
     [regionId],
   );
   const d = await resolveDefence(q, regionId, r?.owner_kingdom_id ?? null);
-  return { side: formationToSimSide({ cells: d.cells, fortPieces: d.fortPieces }), fortLevel: d.fortLevel };
+  return {
+    side: formationToSimSide({ cells: d.cells, fortPieces: d.fortPieces }),
+    fortLevel: d.fortLevel,
+    militia: d.militia,
+  };
 }
 
 /** For the battle (step 9): the army's attack formation fitted to the soldiers it still has. */
@@ -229,6 +255,7 @@ export async function getRegionFormation(
     fortLevel: d.fortLevel,
     barracksLevel: await slotLevel(q, regionId, 'barracks'),
     garrison: d.garrison,
+    homeGuard: d.militia,
     cells: d.cells,
     fortPieces: d.fortPieces,
     source: d.source,

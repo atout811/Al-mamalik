@@ -14,10 +14,14 @@ import {
   completeWarning,
 } from './march.ts';
 import {
+  DESERTION_EVENT,
   GARRISON_ARRIVE_EVENT,
+  GOLD_WARNING_EVENT,
   STARVATION_EVENT,
   TRAIN_COMPLETE_EVENT,
+  completeDesertion,
   completeGarrisonMove,
+  completeGoldWarning,
   completeStarvation,
   completeTrain,
 } from './train.ts';
@@ -48,6 +52,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [TRAIN_COMPLETE_EVENT]: completeTrain,
   [GARRISON_ARRIVE_EVENT]: completeGarrisonMove,
   [STARVATION_EVENT]: completeStarvation,
+  [DESERTION_EVENT]: completeDesertion,
+  [GOLD_WARNING_EVENT]: completeGoldWarning,
   [ARMY_WARNING_EVENT]: completeWarning,
   [ARMY_ARRIVES_EVENT]: completeArrival,
   [ARMY_RETURNS_EVENT]: completeReturn,

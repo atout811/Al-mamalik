@@ -143,3 +143,4 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
     by Phaser, list it as "check on a real phone".
 
 - 2026-12-02 deploy-prep: root `Dockerfile` (SERVICE=server|worker, runs via tsx), `.dockerignore`, `CORS_ORIGINS` env on the server, client `_redirects` for Pages, and `docs/deploy.md` (Northflank + Cloudflare Pages + Supabase). Not yet deployed; the Docker build was not run here (no Docker on this machine).
+- 2026-12-02 balance pass (`v2-balance`): unpaid wages cause desertion (2%/h), free home guard, more gold, steeper site upgrade costs. Bot seasons (seeds 1–3, 6/12 players): attacker wins vs players ~62% (was ~82%), gold empty ~20% (was ~75%). See `docs/decisions.md`.

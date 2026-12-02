@@ -129,10 +129,10 @@ export async function checkInvariants(
     [new Date(now - 2 * 3_600_000).toISOString()],
   );
   if (stuck?.n) v(`${stuck.n} pending events overdue by more than 2h`);
-  const [failed] = await db.query<{ n: number }>(
-    `select count(*)::int as n from scheduled_events where status = 'failed'`,
+  const [failed] = await db.query<{ n: number; err: string | null }>(
+    `select count(*)::int as n, max(type || ': ' || coalesce(last_error, '')) as err from scheduled_events where status = 'failed'`,
   );
-  if (failed?.n) v(`${failed.n} failed events`);
+  if (failed?.n) v(`${failed.n} failed events (${failed.err ?? ''})`);
   const orphans = await db.query<{ type: string; n: number }>(
     `select e.type, count(*)::int as n from scheduled_events e join armies a on a.id = (e.payload->>'armyId')::uuid
      where e.status = 'pending' and e.type like 'army_%' and a.status = 'done' group by 1`,

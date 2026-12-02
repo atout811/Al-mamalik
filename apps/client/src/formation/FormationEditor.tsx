@@ -57,6 +57,7 @@ const attackView = (
   fortLevel: 0,
   barracksLevel: 0,
   garrison: units,
+  homeGuard: 0,
   cells: [...cells],
   fortPieces: [],
   source: cells.length ? 'saved' : 'auto',

@@ -28,6 +28,7 @@ import { arDigits } from '../digits.ts';
 import {
   COLORS,
   KitButton,
+  kitBanner,
   kitModal,
   kitText,
   kitToast,
@@ -45,11 +46,11 @@ import {
   ICON,
   loadTsAssets,
   registerTsAnimations,
-  T_WATER,
   unitTexture,
   type Faction,
   type TsUnit,
 } from '../ui/tsAssets.ts';
+import { paintRiver } from '../ui/riverArt.ts';
 import { squadSlots } from '../arena/layout.ts';
 import { drawTerrainGlyph } from './terrainGlyph.ts';
 import { featureSpot, FORD_LABEL, terrainMarks, type TerrainMarks } from './terrainMarks.ts';
@@ -174,6 +175,8 @@ export class FormationScene extends Phaser.Scene {
   private sel: Sel | null = null;
   /** Terrain marks on my cells (tap targets). */
   private iconSpots: { x: number; y: number; text: string }[] = [];
+  private fordRow: number | null = null;
+  private riverField = false;
   private piecesMode = false;
   private layer: Phaser.GameObjects.Container | undefined;
   /** Tray cards and inspector text: above the wood tray. */
@@ -211,7 +214,8 @@ export class FormationScene extends Phaser.Scene {
     registerTsAnimations(this);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
-    this.L = formationLayout(this.w, this.h, COLS, ROWS);
+    this.riverField = this.opts.view().terrain === 'river';
+    this.L = formationLayout(this.w, this.h, COLS, ROWS, this.riverField);
     this.draft = this.opts.draft();
     this.sel = null;
     this.paintGround();
@@ -310,10 +314,11 @@ export class FormationScene extends Phaser.Scene {
     const { L } = this;
     const terrain = this.opts.view().terrain;
     const g = this.add.graphics().setDepth(-10);
-    for (let r = 0; r < ROWS; r++) {
-      g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, 0.55);
-      g.fillRect(0, L.boardY + r * L.cellH, this.w, L.cellH);
-    }
+    if (!this.riverField)
+      for (let r = 0; r < ROWS; r++) {
+        g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, 0.55);
+        g.fillRect(0, L.boardY + r * L.cellH, this.w, L.cellH);
+      }
     g.fillStyle(0x6f9a3a, 0.8);
     for (let i = 0; i < 60; i++) {
       const x = hash01(i, 1) * this.w;
@@ -323,18 +328,66 @@ export class FormationScene extends Phaser.Scene {
     // No-man's land toward the enemy: river, rocks or trees as the sim places them, seen from my side
     // (an attacker sees the board mirrored: its own front column is always next to the gap).
     const gapX = (near: boolean) => L.gap.x + ((near ? 1.5 : 0.5) / GAP) * L.gap.w;
+    const marks = this.marks();
+    const ford = marks.gap.find((mark) => mark.effect === 'ford');
+    this.fordRow = marks.fordRow;
+    const riverX = L.gap.x + L.gap.w * 0.73;
+    if (this.riverField) {
+      const top = L.tbar.y + L.tbar.h - 2;
+      const bottom = L.reserve.y;
+      const riverWidth = L.gap.w * 0.35;
+      paintRiver(this, {
+        centerX: riverX,
+        width: riverWidth,
+        top,
+        bottom,
+        boardY: L.boardY,
+        cellH: L.cellH,
+        rows: ROWS,
+        fordRow: ford?.row,
+        mirrored: this.me === 'attacker',
+      });
+      const fog = this.add.graphics().setDepth(-5);
+      const bankX = riverX - riverWidth * 0.77;
+      fog.fillStyle(0x465f54, 0.43).fillRect(0, top, bankX, bottom - top);
+      for (let i = 0; i < 4; i++)
+        fog.fillStyle(0x465f54, 0.1 - i * 0.02).fillRect(bankX + i * 3, top, 3, bottom - top);
+      this.add
+        .sprite(bankX * 0.65, top + (bottom - top) * 0.66, 'ts:tree:2', 0)
+        .setScale(0.31)
+        .setDepth(-6);
+      this.add
+        .image(bankX * 0.43, top + (bottom - top) * 0.28, 'ts:cloud:3')
+        .setScale(0.22)
+        .setDepth(-4);
+      this.add
+        .image(bankX * 0.48, top + (bottom - top) * 0.8, 'ts:cloud:5')
+        .setScale(0.18)
+        .setFlipX(true)
+        .setDepth(-4);
+      this.add
+        .image(this.w - 15, bottom - 13, 'ts:rock:1')
+        .setScale(0.33)
+        .setDepth(-6);
+      const tagX = L.gap.x + Math.min(51, bankX - L.gap.x - 40);
+      const tagY = top + 22;
+      const tag = this.add.graphics().setDepth(-3);
+      tag.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
+      tag.fillRoundedRect(tagX - 38, tagY - 12, 76, 24, 7);
+      tag.strokeRoundedRect(tagX - 38, tagY - 12, 76, 24, 7);
+      kitText(this, tagX, tagY, 'أرض الخصم', { size: 13, bold: true, align: 'center' }).setDepth(-2);
+      if (ford) this.paintFordLabel(riverX, L.boardY + (ford.row + 0.5) * L.cellH, ford.text);
+      const water = marks.gap.find((mark) => mark.effect === 'water');
+      if (water) this.terrainIcon(riverX, L.boardY + (water.row + 0.5) * L.cellH, 'water', water.text, true);
+      return;
+    }
     for (const f of BATTLE_SIM.terrain[terrain as SimTerrain]) {
       const spot = featureSpot(f.x, this.me);
       if (spot.kind === 'theirs') continue;
       const mine = spot.kind === 'mine' ? spot.col : -1;
       const cx = spot.kind === 'mine' ? this.cellCenter({ col: spot.col, row: f.y }).x : gapX(spot.near);
       const cy = L.boardY + (f.y + 0.5) * L.cellH;
-      if (f.kind === 'water') {
-        if (f.y === 0)
-          this.add
-            .tileSprite(cx, L.boardY + (L.cellH * ROWS) / 2, L.gap.w / GAP + 6, L.cellH * ROWS + 20, T_WATER)
-            .setDepth(-9);
-      } else if (f.kind === 'tree') {
+      if (f.kind === 'tree') {
         const key = `ts:tree:${1 + ((f.x + f.y) % 2)}`;
         const t = this.add
           .sprite(mine >= 0 ? cx + L.cellW * 0.32 : cx, cy + L.cellH * 0.45, key, 0)
@@ -355,13 +408,6 @@ export class FormationScene extends Phaser.Scene {
       fog.fillStyle(0x1b1410, 0.07 * (6 - i));
       fog.fillRect(L.gap.x + (i * L.gap.w) / 12, L.boardY - 6, L.gap.w / 12 + 1, L.cellH * ROWS + 12);
     }
-    const marks = this.marks();
-    // The ford: a lane of shallow stones across the river, and a label the defender can't miss.
-    const ford = marks.gap.find((g) => g.effect === 'ford');
-    if (ford) this.paintFord(gapX(ford.near), L.boardY + (ford.row + 0.5) * L.cellH, ford.text);
-    for (const g of marks.gap)
-      if (g.effect === 'water')
-        this.terrainIcon(gapX(g.near), L.boardY + g.row * L.cellH + 14, 'water', g.text, true);
     // Marks on my cells sit above the squads; a tap on one (with nothing picked) says what the cell does.
     this.iconSpots = marks.cells.map((m) => {
       const r = this.cellRect({ col: m.col, row: m.row });
@@ -369,10 +415,7 @@ export class FormationScene extends Phaser.Scene {
       this.terrainIcon(spot.x, spot.y, m.effect, m.text, false);
       return spot;
     });
-    // "العدو" sits in the middle lane, or as far from the ford label as it can.
-    const enemyRow =
-      marks.fordRow === null || Math.abs(marks.fordRow - 2) > 1 ? 2 : marks.fordRow < 2 ? 4 : 0;
-    const chipY = L.boardY + (enemyRow + 0.5) * L.cellH;
+    const chipY = L.boardY + (Math.floor(ROWS / 2) + 0.5) * L.cellH;
     const chip = this.add.graphics().setDepth(-4);
     chip.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
     chip.fillRoundedRect(L.gap.x + 2, chipY - 13, L.gap.w - 6, 26, 8);
@@ -398,20 +441,10 @@ export class FormationScene extends Phaser.Scene {
     return this.marks().cells.find((m) => m.col === c.col && m.row === c.row)?.text ?? null;
   }
 
-  private paintFord(x: number, y: number, text: string) {
+  private paintFordLabel(x: number, y: number, text: string) {
     const { L } = this;
-    const w = L.gap.w / GAP + 6;
-    const g = this.add.graphics().setDepth(-8);
-    // Lighter shallow water and a lane of flat stones.
-    g.fillStyle(0xcfe7dc, 0.85).fillRect(x - w / 2, y - L.cellH * 0.34, w, L.cellH * 0.68);
-    g.fillStyle(0xb9b3a1, 1).lineStyle(1, WORLD.ink, 0.8);
-    for (let i = 0; i < 4; i++) {
-      const sx = x - w * 0.32 + (i * w * 0.64) / 3;
-      const sy = y + (i % 2 ? -4 : 4);
-      g.fillEllipse(sx, sy, w * 0.2, L.cellH * 0.16).strokeEllipse(sx, sy, w * 0.2, L.cellH * 0.16);
-    }
     const lw = Math.min(L.gap.w + 10, 96);
-    const label = this.add.container(L.gap.x + L.gap.w / 2, y - L.cellH * 0.36).setDepth(-2);
+    const label = this.add.container(x, y - L.cellH * 0.36).setDepth(3100);
     const bg = this.add.graphics();
     bg.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
     bg.fillRoundedRect(-lw / 2, -11, lw, 22, 7).strokeRoundedRect(-lw / 2, -11, lw, 22, 7);
@@ -443,17 +476,33 @@ export class FormationScene extends Phaser.Scene {
     toolSeal(this, this.w - 30, FE_HEADER / 2, undefined, iconKey(ICON.close), undefined, () =>
       this.requestClose(),
     ).setDepth(5001);
-    const title = kitText(this, this.w - 60, FE_HEADER / 2, `تشكيلة ${this.opts.regionName}`, {
-      size: 17,
-      bold: true,
-      color: COLORS.cream,
-      stroke: '#2b2118',
-    }).setDepth(5001);
-    // The title has the space between the seal and the counter chip; a long region name ends in "…".
-    const titleMax = this.w - 60 - 84;
     const name = this.opts.regionName;
-    for (let n = name.length - 1; title.width > titleMax && n > 1; n--)
-      setKitText(title, `تشكيلة ${name.slice(0, n).trimEnd()}…`);
+    const guard = this.opts.view().homeGuard;
+    const titleText = `تشكيلة ${name}${guard > 0 ? ` · حرس ${arDigits(guard)}` : ''}`;
+    const titleMax = this.w - 60 - 84;
+    if (this.riverField) {
+      const scale = 0.46;
+      kitBanner(
+        this,
+        84 + titleMax / 2,
+        FE_HEADER / 2 + 2,
+        titleMax / scale,
+        titleText,
+        this.opts.faction,
+        33,
+      )
+        .setScale(scale)
+        .setDepth(5001);
+    } else {
+      const title = kitText(this, this.w - 60, FE_HEADER / 2, titleText, {
+        size: 17,
+        bold: true,
+        color: COLORS.cream,
+        stroke: '#2b2118',
+      }).setDepth(5001);
+      for (let n = name.length - 1; title.width > titleMax && n > 1; n--)
+        setKitText(title, `تشكيلة ${name.slice(0, n).trimEnd()}…`);
+    }
     const chip = (x: number, w: number) => {
       const c = this.add.graphics().setDepth(5001);
       c.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
@@ -467,9 +516,10 @@ export class FormationScene extends Phaser.Scene {
     this.add
       .existing(new Patch(this, 'paper', 4, L.tbar.y + 4, this.w - 8, L.tbar.h - 6, 0.5))
       .setDepth(4000);
+    const tableTop = this.riverField ? L.reserve.y : L.tray.y;
     this.add
-      .existing(new Patch(this, 'table', -6, L.tray.y, this.w + 12, L.tray.h + L.footer.h + 10, 0.5))
-      .setDepth(4000);
+      .existing(new Patch(this, 'table', -6, tableTop, this.w + 12, this.h - tableTop + 10, 0.5))
+      .setDepth(this.riverField ? -1 : 4000);
   }
 
   // ------------------------------------------------------------------ drawing
@@ -517,11 +567,17 @@ export class FormationScene extends Phaser.Scene {
   private drawGrid() {
     const g = this.add.graphics();
     this.layer?.add(g);
+    const quiet = this.riverField && !this.sel && !this.dragging && !this.piecesMode;
     for (let col = 0; col < COLS; col++)
       for (let row = 0; row < ROWS; row++) {
         const r = this.cellRect({ col, row });
-        g.lineStyle(1.5, WORLD.ink, 0.45);
-        dashRect(g, { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 });
+        if (quiet) {
+          g.fillStyle(WORLD.ink, 0.22);
+          g.fillRect(r.x + 3, r.y + 3, 7, 2).fillRect(r.x + 3, r.y + 3, 2, 7);
+        } else {
+          g.lineStyle(1.5, WORLD.ink, this.riverField ? 0.27 : 0.45);
+          dashRect(g, { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 });
+        }
       }
   }
 
@@ -999,6 +1055,20 @@ export class FormationScene extends Phaser.Scene {
     g.clear();
     const kind = this.dragging ? this.press?.what.kind : this.sel?.kind;
     if (!kind) return;
+    if (this.fordRow !== null && (kind === 'tray' || kind === 'squad')) {
+      const { gap, boardY, cellH, boardX, cellW } = this.L;
+      const x = gap.x + gap.w * 0.61;
+      const width = boardX + COLS * cellW - x;
+      if (this.hover && this.hover !== 'reserve' && this.hover.row !== this.fordRow) {
+        const hoverY = boardY + this.hover.row * cellH;
+        g.fillStyle(WORLD.water, 0.25).fillRoundedRect(x, hoverY + 2, width, cellH - 4, 6);
+      }
+      const fordY = boardY + this.fordRow * cellH;
+      const overFord = this.hover !== 'reserve' && this.hover?.row === this.fordRow;
+      g.fillStyle(GOLD, overFord ? 0.23 : 0.1).fillRoundedRect(x, fordY + 2, width, cellH - 4, 6);
+      g.lineStyle(overFord ? 3 : 2, GOLD, 0.95);
+      dashRect(g, { x, y: fordY + 2, w: width, h: cellH - 4 }, 7, 4);
+    }
     // Faint gold on every place the piece or squad may go; a solid outline on the one under the finger.
     if (kind === 'piece') {
       const idx = this.dragging
@@ -1010,9 +1080,11 @@ export class FormationScene extends Phaser.Scene {
         for (let row = 0; row < ROWS; row++)
           if (FORMATION.pieceCols[p.piece].includes(col)) this.outline(g, { col, row }, false);
     } else if (kind === 'tray' || (kind === 'squad' && this.dragging)) {
+      const placementColor = this.fordRow === null ? GOLD : WORLD.ink;
       for (let col = 0; col < COLS; col++)
         for (let row = 0; row < ROWS; row++)
-          if (kind === 'squad' || squadAt(this.draft, { col, row }) < 0) this.outline(g, { col, row }, false);
+          if (kind === 'squad' || squadAt(this.draft, { col, row }) < 0)
+            this.outline(g, { col, row }, false, placementColor);
     }
     if (this.hover === 'reserve') {
       g.lineStyle(3, GOLD, 1).strokeRoundedRect(
@@ -1025,13 +1097,13 @@ export class FormationScene extends Phaser.Scene {
     } else if (this.hover) this.outline(g, this.hover, true);
   }
 
-  private outline(g: Phaser.GameObjects.Graphics, c: Cell, strong: boolean) {
+  private outline(g: Phaser.GameObjects.Graphics, c: Cell, strong: boolean, color: number = GOLD) {
     const r = this.cellRect(c);
     if (strong) {
       g.fillStyle(GOLD, 0.25).fillRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
       g.lineStyle(3, GOLD, 1).strokeRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
     } else {
-      g.lineStyle(2, GOLD, 0.7);
+      g.lineStyle(2, color, color === GOLD ? 0.7 : 0.35);
       dashRect(g, { x: r.x + 4, y: r.y + 4, w: r.w - 8, h: r.h - 8 }, 5, 4);
     }
   }
@@ -1145,6 +1217,7 @@ export class FormationScene extends Phaser.Scene {
       this.ghost = undefined;
       const target = this.hover;
       this.hover = null;
+      this.drawHighlight();
       this.drop(pr.what, target);
       return;
     }
