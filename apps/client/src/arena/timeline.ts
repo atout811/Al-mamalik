@@ -3,6 +3,7 @@
  * The client only reads the log; it never decides anything (architecture rule 4).
  */
 import type { SimEvent, SimLog, SimPieceKind, SimSideId, SimUnit } from '@mamalik/shared';
+import type { Lean } from './layout.ts';
 
 export type SquadState = 'field' | 'reserve' | 'dead' | 'fled';
 
@@ -168,4 +169,56 @@ const sum = (r: Readonly<Record<string, number>>): number => Object.values(r).re
 export function losses(log: SimLog, side: SimSideId): SideLosses {
   const s = log.summary[side];
   return { start: sum(s.start), lost: sum(s.lost), fled: sum(s.fled), left: sum(s.remaining) };
+}
+
+/**
+ * Where each squad on the field stands inside its cell (layout.ts `leanOf`), from the log only:
+ * - 'engaged': a foe in the column right in front (same row or diagonal), or a standing fence/wall between
+ *   them (an attacker facing one, a defender standing behind one);
+ * - 'closeUp': the friend right in front fell (or fled) this round and that cell is still empty; it holds
+ *   while the squad stays put and nothing comes in front;
+ * - 'none' otherwise.
+ * `during`: the round is still being fought, so the squads that fall this round still stand where they were.
+ */
+export function leans(
+  prev: Frame,
+  now: Frame,
+  before: ReadonlyMap<number, Lean>,
+  during: boolean,
+): Map<number, Lean> {
+  const prevById = new Map(prev.squads.map((s) => [s.id, s]));
+  const nowById = new Map(now.squads.map((s) => [s.id, s]));
+  const present = now.squads.filter(
+    (s) =>
+      s.x !== null &&
+      s.y !== null &&
+      (s.state === 'field' || (during && prevById.get(s.id)?.state === 'field')),
+  );
+  const at = (x: number, y: number) => present.find((s) => s.x === x && s.y === y);
+  const barrier = (x: number, y: number) =>
+    now.pieces.some((p) => p.x === x && p.y === y && !p.broken && p.kind !== 'tower');
+  const out = new Map<number, Lean>();
+  for (const s of now.squads) {
+    if (s.state !== 'field' || s.x === null || s.y === null) continue;
+    const { x, y } = s;
+    const fwd = s.side === 'attacker' ? 1 : -1;
+    const foe = [-1, 0, 1].some((dy) => {
+      const o = at(x + fwd, y + dy);
+      return o !== undefined && o.side !== s.side;
+    });
+    const walled = s.side === 'attacker' ? barrier(x + fwd, y) : barrier(x, y);
+    if (foe || walled) {
+      out.set(s.id, 'engaged');
+      continue;
+    }
+    const p = prevById.get(s.id);
+    const stayed = p?.state === 'field' && p.x === x && p.y === y;
+    const ahead = prev.squads.find(
+      (o) => o.side === s.side && o.state === 'field' && o.x === x + fwd && o.y === y,
+    );
+    const fell = !during && ahead !== undefined && nowById.get(ahead.id)?.state !== 'field';
+    const open = at(x + fwd, y) === undefined;
+    out.set(s.id, stayed && open && (fell || before.get(s.id) === 'closeUp') ? 'closeUp' : 'none');
+  }
+  return out;
 }

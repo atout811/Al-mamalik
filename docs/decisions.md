@@ -221,3 +221,13 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   player saves becomes the default. Attack templates can be stored; linking them to armies comes with step 9.
 - **Attack formation:** set on a marching army only (until it arrives), checked against `army_units`, no fort
   pieces. With none set, the army fights in the built-in formation.
+
+## 2026-12-02 — arena readability (step 6 follow-up)
+
+- **Squads stand inside their log cell, never elsewhere.** The replay only nudges a squad within its own cell:
+  it steps back from the edge when a foe or a standing fence/wall is right in front (so two lines keep a strip
+  of grass between them), and presses forward when the friend in front falls. Filling the gap for real is still
+  the sim's job (reserves step into the cells of the fallen); the replay never invents a move.
+- **Bigger figures:** a squad's 3 figures stand one behind the other in its cell (the 8 columns leave ~44 px
+  per cell on a 360 px phone), so figures are ~1.6× the step 6 size. The arena footer is one row of round seals
+  plus a slim share button (116 px).

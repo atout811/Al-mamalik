@@ -109,3 +109,15 @@ describe('narration', () => {
     expect(effectLine({ dummy: 'horde' }, 'attacker', 'training')).toContain('تدريب');
   });
 });
+
+describe('clashes stay readable', () => {
+  it('never puts two squads in one cell, so a melee squad always stops in front of its foe', () => {
+    for (const dummy of ['balanced', 'walled', 'horde', 'fenced', 'archers'] as const)
+      for (const seed of [1, 2, 3]) {
+        for (const f of buildFrames(fight(dummy, seed))) {
+          const cells = f.squads.filter((s) => s.state === 'field').map((s) => `${s.x},${s.y}`);
+          expect(new Set(cells).size).toBe(cells.length);
+        }
+      }
+  });
+});

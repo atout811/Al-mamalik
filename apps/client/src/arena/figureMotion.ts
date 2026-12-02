@@ -72,19 +72,24 @@ export const STAGGER_MAX = 80;
 export const CYCLES_PER_CELL = 2;
 export const MIN_CYCLES = 2;
 
-/** Run cycles for a walk of `cells` cells: never fewer than 2. */
-export function runCycles(cells: number): number {
-  return Math.max(MIN_CYCLES, Math.round(CYCLES_PER_CELL * cells));
+/** Run cycles for a walk of `cells` cells: never fewer than 2 (a short in-cell shuffle may ask for 1). */
+export function runCycles(cells: number, min: number = MIN_CYCLES): number {
+  return Math.max(min, Math.round(CYCLES_PER_CELL * cells));
 }
 
 /** Frame rate that plays `runCycles(cells)` cycles of a `frames`-frame run sheet in `durationMs`. */
-export function runFrameRate(frames: number, cells: number, durationMs: number): number {
-  return (runCycles(cells) * frames * 1000) / Math.max(1, durationMs);
+export function runFrameRate(
+  frames: number,
+  cells: number,
+  durationMs: number,
+  minCycles: number = MIN_CYCLES,
+): number {
+  return (runCycles(cells, minCycles) * frames * 1000) / Math.max(1, durationMs);
 }
 
 /** Bob height (0–1) at move progress t: two lifts per cycle, in step with the feet. */
-export function bobAt(t: number, cells: number): number {
-  return Math.abs(Math.sin(t * Math.PI * 2 * runCycles(cells)));
+export function bobAt(t: number, cells: number, minCycles: number = MIN_CYCLES): number {
+  return Math.abs(Math.sin(t * Math.PI * 2 * runCycles(cells, minCycles)));
 }
 
 /** Stagger of figure `i` of squad `id` in a round, 40–80 ms, from a seed hash (never Math.random). */
@@ -102,3 +107,6 @@ export function attackStart(moveDurations: readonly number[], gap = 80): number 
   if (moveDurations.length === 0) return 120;
   return Math.max(...moveDurations) + STAGGER_MAX + gap;
 }
+
+/** A short in-cell shuffle (closing up, stepping back from the line): one run cycle. */
+export const SHUFFLE_MS = 460;
