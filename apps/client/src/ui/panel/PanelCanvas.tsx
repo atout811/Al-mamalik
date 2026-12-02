@@ -6,8 +6,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import { UI_GAME_CONFIG } from '../kit/index.ts';
 import { PIXEL_ART_CONFIG } from '../tsAssets.ts';
+import { destroyGame, renderOnDemand, sleepGame, wakeGame } from '../gameLife.ts';
 import type { InputRect, PanelMode, PanelModel } from './blocks.ts';
-import { PanelScene } from './PanelScene.ts';
+import { PanelScene, type PanelHost } from './PanelScene.ts';
 
 export function PanelCanvas({
   model,
@@ -31,7 +32,7 @@ export function PanelCanvas({
   latest.current = model;
   const [rects, setRects] = useState<InputRect[]>([]);
   const [height, setHeight] = useState<number | null>(null);
-  const zoom = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+  const zoom = panelZoom();
 
   const fit = () => {
     const el = host.current;
@@ -50,47 +51,48 @@ export function PanelCanvas({
     const el = host.current;
     if (!el) return;
     let stopped = false;
+    const panelHost: PanelHost = {
+      onMeasure: (h) => setHeight((cur) => (cur === h ? cur : h)),
+      onInputs: setRects,
+      mapToolSeals,
+    };
+    let pooled: Pooled | null = null;
     const start = () => {
       if (game.current || stopped) return;
-      const s = new PanelScene(zoom, mode, {
-        onMeasure: (h) => setHeight((cur) => (cur === h ? cur : h)),
-        onInputs: setRects,
-        mapToolSeals,
-      });
-      scene.current = s;
-      s.setModel(latest.current);
-      game.current = new Phaser.Game({
-        type: Phaser.AUTO,
-        parent: el,
-        scene: s,
-        banner: false,
-        transparent: mode !== 'page',
-        audio: { noAudio: true },
-        ...(mapToolSeals ? UI_GAME_CONFIG : PIXEL_ART_CONFIG),
-        scale: {
-          mode: Phaser.Scale.NONE,
-          width: Math.max(1, el.clientWidth) * zoom,
-          height: Math.max(1, el.clientHeight) * zoom,
-        },
-      });
+      pooled = takePooled(poolKey(mode, mapToolSeals, zoom));
+      if (pooled) {
+        // A finished sheet's game: same WebGL context and textures, no boot, no loading.
+        game.current = pooled.game;
+        scene.current = pooled.scene;
+        el.appendChild(pooled.game.canvas);
+        pooled.game.scale.parent = el;
+        fit();
+        pooled.scene.attach(panelHost, latest.current);
+        wakeGame(pooled.game);
+        return;
+      }
+      const made = makePanelGame(el, zoom, mode, mapToolSeals, panelHost, latest.current);
+      pooled = made;
+      game.current = made.game;
+      scene.current = made.scene;
       fit();
     };
     // Let Cairo and Lalezar load first so the first frame already has the right letters.
-    const t = window.setTimeout(start, 600);
-    void Promise.all([
-      document.fonts.load('bold 18px Cairo', 'الممالك'),
-      document.fonts.load('22px Lalezar', 'الممالك'),
-    ]).then(() => {
-      window.clearTimeout(t);
-      start();
-    }, start);
+    const fontsReady = fontsLoaded();
+    const t = fontsReady ? 0 : window.setTimeout(start, 600);
+    if (fontsReady) start();
+    else
+      void waitForFonts().then(() => {
+        window.clearTimeout(t);
+        start();
+      }, start);
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => {
       stopped = true;
       window.clearTimeout(t);
       ro.disconnect();
-      game.current?.destroy(true);
+      if (pooled) releasePooled(pooled, panelHost);
       game.current = null;
       scene.current = null;
     };
@@ -143,6 +145,107 @@ export function PanelCanvas({
       })}
     </div>
   );
+}
+
+/* --------------------------------------------------------------- game pool */
+
+/*
+ * Every sheet, menu and chip used to start its own Phaser game when it opened and destroy it when it closed:
+ * a new WebGL context, a boot, and ~40 textures decoded and uploaded each time (slow to open), and the old
+ * context was never released, so the browser eventually dropped the oldest one, the map. Now a closed panel's
+ * game goes to sleep in a small pool and the next panel of the same kind takes it over.
+ */
+type Pooled = { game: Phaser.Game; scene: PanelScene; key: string };
+const pool: Pooled[] = [];
+/** Idle games kept per kind (a sheet over a sheet needs two). */
+const POOL_PER_KEY = 2;
+
+const poolKey = (mode: PanelMode, seals: boolean, zoom: number) => `${mode}|${seals ? 1 : 0}|${zoom}`;
+
+function takePooled(key: string): Pooled | null {
+  const i = pool.findIndex((p) => p.key === key);
+  if (i < 0) return null;
+  return pool.splice(i, 1)[0] ?? null;
+}
+
+function releasePooled(p: Pooled, host: PanelHost): void {
+  p.scene.detach(host);
+  sleepGame(p.game);
+  p.game.canvas?.remove();
+  if (pool.filter((q) => q.key === p.key).length >= POOL_PER_KEY) destroyGame(p.game);
+  else pool.push(p);
+}
+
+function makePanelGame(
+  el: HTMLElement,
+  zoom: number,
+  mode: PanelMode,
+  mapToolSeals: boolean,
+  host: PanelHost,
+  model: PanelModel | null,
+): Pooled {
+  const scene = new PanelScene(zoom, mode, host);
+  // No model: a warm spare that only loads the common art and waits in the pool.
+  if (model) scene.setModel(model);
+  else scene.detach(host);
+  const game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: el,
+    scene,
+    banner: false,
+    transparent: mode !== 'page',
+    audio: { noAudio: true },
+    ...(mapToolSeals ? UI_GAME_CONFIG : PIXEL_ART_CONFIG),
+    scale: {
+      mode: Phaser.Scale.NONE,
+      width: Math.max(1, el.clientWidth) * zoom,
+      height: Math.max(1, el.clientHeight) * zoom,
+    },
+  });
+  renderOnDemand(game);
+  return { game, scene, key: poolKey(mode, mapToolSeals, zoom) };
+}
+
+/** Boot one sheet game ahead of time (off screen) so the first menu of a visit opens at once. */
+export function warmPanelPool(mode: PanelMode = 'modal'): void {
+  const zoom = panelZoom();
+  const key = poolKey(mode, false, zoom);
+  if (pool.some((p) => p.key === key)) return;
+  const go = () => {
+    if (pool.some((p) => p.key === key)) return;
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;left:-10000px;top:0;width:360px;height:640px;visibility:hidden';
+    document.body.appendChild(el);
+    const noop: PanelHost = { onMeasure: () => undefined, onInputs: () => undefined, mapToolSeals: false };
+    const made = makePanelGame(el, zoom, mode, false, noop, null);
+    made.scene.whenCreated(() => {
+      // Booted, art decoded and uploaded: asleep off screen until a sheet takes it.
+      if (pool.includes(made)) {
+        sleepGame(made.game);
+        made.game.canvas.remove();
+      }
+      el.remove();
+    });
+    pool.push(made);
+  };
+  if (fontsLoaded()) go();
+  else void waitForFonts().then(go, go);
+}
+
+function panelZoom(): number {
+  return Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+}
+
+let fontsDone = false;
+const fontsLoaded = () => fontsDone;
+function waitForFonts(): Promise<unknown> {
+  return Promise.all([
+    document.fonts.load('bold 18px Cairo', 'الممالك'),
+    document.fonts.load('22px Lalezar', 'الممالك'),
+  ]).then((r) => {
+    fontsDone = true;
+    return r;
+  });
 }
 
 type InputSpec = Extract<PanelModel['blocks'][number], { k: 'input' }>;

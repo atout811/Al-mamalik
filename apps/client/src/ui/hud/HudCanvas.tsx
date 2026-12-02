@@ -6,6 +6,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
+import { destroyGame } from '../gameLife.ts';
 import type { ResourceId } from '@mamalik/shared';
 import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
 import {
@@ -504,7 +505,7 @@ export function HudCanvas({
       stopped = true;
       window.clearTimeout(t);
       ro.disconnect();
-      game.current?.destroy(true);
+      destroyGame(game.current);
       game.current = null;
       scene.current = null;
     };

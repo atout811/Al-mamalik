@@ -40,7 +40,8 @@ import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
-import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
+import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, stockSheet } from './buildUi.ts';
@@ -577,6 +578,11 @@ export function SeasonMapScreen({
     },
     [initialMap],
   );
+  // One sheet game booted ahead (after the map has its turn), so the first card or menu opens at once.
+  useEffect(() => {
+    const t = window.setTimeout(() => warmPanelPool('modal'), 2500);
+    return () => window.clearTimeout(t);
+  }, []);
   const { day, total: totalDays } = seasonDayInfo(map.season, gameNow());
   const mine = map.kingdoms.find((k) => k.id === map.myKingdomId);
   const build: (BuildUi & { now: number }) | undefined =
@@ -1477,6 +1483,16 @@ export function SeasonMapScreen({
         ],
       }
     : null;
+
+  // A full-screen overlay (formation board, battle replay, training arena) hides the map completely: stop its
+  // loop so the phone draws one scene, not two. The canvas keeps its last frame and wakes when the overlay goes.
+  const mapCovered = !!(attackSource || formationFor || replay || arenaOpen);
+  useEffect(() => {
+    if (!mapCovered) return;
+    const g = scene.current?.game;
+    sleepGame(g);
+    return () => wakeGame(g);
+  }, [mapCovered]);
 
   return (
     <div className="world-map-wrap season-map">

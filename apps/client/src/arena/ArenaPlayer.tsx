@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
+import { destroyGame } from '../ui/gameLife.ts';
 import type { BattleReplayView, SimSideId, TerrainId } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
@@ -156,7 +157,7 @@ export function ArenaPlayer({
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKey);
       scene.current = null;
-      game?.destroy(true);
+      destroyGame(game);
     };
   }, [battle, viewer, publicPage, shareToken, mapTerrain, startWhy]);
 
