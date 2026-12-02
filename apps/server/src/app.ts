@@ -15,6 +15,7 @@ import {
   CreateTemplateCommand,
   LinkTemplateCommand,
   SetAttackFormationCommand,
+  PreviewMarchCommand,
   StartMarchCommand,
   SetFormationCommand,
   UpdateTemplateCommand,
@@ -27,7 +28,7 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
-import { recallArmy, startMarch } from './services/march.ts';
+import { previewMarch, recallArmy, startMarch } from './services/march.ts';
 import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
 import { processDueEvents } from './services/events.ts';
 import {
@@ -264,6 +265,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       army = await startMarch(deps.db, k, body, at);
     });
     return { ...out, army };
+  });
+
+  app.post('/rooms/:roomId/armies/preview', async (req) => {
+    const body = PreviewMarchCommand.parse(req.body);
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    return { preview: await previewMarch(deps.db, kingdomId, body, now()) };
   });
 
   app.post('/rooms/:roomId/armies/:armyId/recall', async (req) => {

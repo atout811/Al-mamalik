@@ -100,6 +100,25 @@ export function armyPositionAt(
   return armyPosition(a.path, cum, a.startFraction, marchProgress(a.departsAt, a.arrivesAt, now));
 }
 
+/**
+ * When the army reaches the far end of the leg it is on (`pos.to`), truce-aware. The map walks the marker
+ * there between reloads. Never after `arrivesAt`.
+ */
+export function legEndsAt(
+  a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
+  cum: readonly number[],
+  pos: ArmyPosition,
+): UtcMillis {
+  let i = 0;
+  while (i < a.path.length - 1 && !(a.path[i] === pos.from && a.path[i + 1] === pos.to)) i++;
+  const total = cum[cum.length - 1] ?? 0;
+  const offset = a.startFraction * ((cum[1] ?? 0) - (cum[0] ?? 0));
+  const end = cum[i + 1] ?? total;
+  const share = total - offset > 0 ? Math.min(1, Math.max(0, (end - offset) / (total - offset))) : 1;
+  const duration = awakeTimeBetween(a.departsAt, a.arrivesAt);
+  return Math.min(a.arrivesAt, addAwakeTime(a.departsAt, Math.round(share * duration)));
+}
+
 export interface RecallPlan {
   /** The way home, starting at the node ahead of the army (the far end of its current leg). */
   readonly path: string[];

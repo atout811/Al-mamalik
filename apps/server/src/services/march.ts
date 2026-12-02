@@ -23,6 +23,7 @@ import {
   expandTemplate,
   findRoute,
   lootPlan,
+  legEndsAt,
   pathHours,
   planMarchGoal,
   planMarchTimes,
@@ -42,6 +43,7 @@ import {
   type MapWarningView,
   type SimCounts,
   type SimUnit,
+  type PreviewMarchCommand,
   type StartMarchCommand,
   type TemplateCell,
   type TerrainId,
@@ -178,6 +180,54 @@ export interface MarchStarted {
   departsAt: number;
   arrivesAt: number;
   warnAt: number | null;
+}
+
+export interface MarchPreview {
+  path: string[];
+  arrivesAt: number;
+  /** Hours the night truce adds to the walk (0 when it does not get in the way). */
+  truceHours: number;
+}
+
+/** What the march screen shows before "ابعت الجيش": the road and the arrival, truce included. Writes nothing. */
+export async function previewMarch(
+  db: Queryable,
+  kingdomId: string,
+  cmd: PreviewMarchCommand,
+  now: UtcMillis,
+): Promise<MarchPreview> {
+  const [k] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    kingdomId,
+  ]);
+  if (!k) throw new ApiError(404, 'not_found');
+  const regions = await db.query<{ id: string; terrain: TerrainId; owner_kingdom_id: string | null }>(
+    `select id, terrain, owner_kingdom_id from regions
+     where season_id = $1 and (owner_kingdom_id = $2 or id = $3 or id = $4)`,
+    [k.season_id, kingdomId, cmd.targetRegionId, cmd.fromRegionId],
+  );
+  const from = regions.find((r) => r.id === cmd.fromRegionId);
+  if (!from || !regions.some((r) => r.id === cmd.targetRegionId)) throw new ApiError(404, 'region_not_found');
+  if (from.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
+  const units = Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
+  if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
+  const edges = await db.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
+    'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
+    [k.season_id],
+  );
+  const route = findRoute(
+    regions,
+    edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
+    from.id,
+    cmd.targetRegionId,
+  );
+  if (!route) throw new ApiError(409, 'no_road');
+  const times = planMarchTimes(now, route.hours, units);
+  const plain = now + times.travelHours * 3_600_000;
+  return {
+    path: route.path,
+    arrivesAt: times.arrivesAt,
+    truceHours: Math.max(0, Math.round(((times.arrivesAt - plain) / 3_600_000) * 10) / 10),
+  };
 }
 
 /** The command: units leave the garrison at once and walk to the target. */
@@ -757,7 +807,8 @@ export async function readArmies(
     for (const u of unitRows) if (u.army_id === a.id) units[u.unit_type] = u.count;
     const mine = a.kingdom_id === kingdomId;
     const incoming = !mine && a.status === 'marching' && a.warned_at !== null && own.has(a.target_region_id);
-    const pos = armyPositionAt(toTimes(a), pathHours(terrain, roads, a.path), now);
+    const cum = pathHours(terrain, roads, a.path);
+    const pos = armyPositionAt(toTimes(a), cum, now);
     if (!mine && !incoming && !visible.has(pos.from) && !visible.has(pos.to)) continue;
     const total = armyTotal(units);
     const view: MapArmyView = {
@@ -769,6 +820,7 @@ export async function readArmies(
       from: pos.from,
       to: pos.to,
       progress: pos.progress,
+      legEndsAt: legEndsAt(toTimes(a), cum, pos),
       size: sizeBucket(total),
       targetRegionId: mine || incoming ? a.target_region_id : null,
       arrivesAt: mine || incoming ? a.arrives_at.getTime() : null,

@@ -335,9 +335,24 @@ describe('march: warning, raids and the return', () => {
     expect(slot?.burned_at).not.toBeNull();
     const [battle] = await db.query<{ effect: { burned?: string; loot?: unknown } }>('select * from battles');
     expect(battle?.effect.burned).toBe('barracks');
+    expect((await getMap(B)).regions.find((r) => r.id === target)?.burned).toMatchObject({
+      target: 'slot',
+      position: 0,
+    });
     expect(battle?.effect.loot).toBeUndefined();
     expect((await army())?.status).toBe('returning');
     // The watchtower, once built, adds the unit types to the warning (checked in the shared tests too).
+  });
+
+  it('previews the road and the arrival without writing anything', async () => {
+    await setGarrison(home, strong);
+    const res = await post('armies/preview', { fromRegionId: home, targetRegionId: target, units: strong });
+    expect(res.statusCode).toBe(200);
+    const p = res.json().preview as { path: string[]; arrivesAt: number; truceHours: number };
+    expect(p.path).toEqual([home, target]);
+    expect(p.arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
+    expect(p.truceHours).toBeGreaterThanOrEqual(0);
+    expect(await db.query('select 1 from armies')).toHaveLength(0);
   });
 
   it('capitals can only be raided', async () => {

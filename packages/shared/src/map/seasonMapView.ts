@@ -49,6 +49,8 @@ export interface MapViewRegion {
   economy: { supplied: boolean; production: StockAmounts } | null;
   /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
   stabilizingUntil: number | null;
+  /** Visible regions only: the latest building burned here within MARCH_RULES.smokeHours (it smokes on the map). */
+  burned?: { at: number; target: 'site' | 'slot'; position: number } | null;
 }
 
 export interface MapViewKingdom {
@@ -89,6 +91,8 @@ export interface MapArmyView {
   from: string;
   to: string;
   progress: number;
+  /** UTC ms when the army reaches `to` (the end of this leg); the map walks it there between reloads. */
+  legEndsAt: number;
   size: ArmySizeBucketView;
   /** Where the march ends; own armies and warned incoming ones. */
   targetRegionId: string | null;

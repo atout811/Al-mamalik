@@ -408,3 +408,11 @@ export const StartMarchCommand = z.strictObject({
     .optional(),
 });
 export type StartMarchCommand = z.infer<typeof StartMarchCommand>;
+
+/** Before sending: the road and the arrival time for these units (nothing is written). */
+export const PreviewMarchCommand = StartMarchCommand.pick({
+  fromRegionId: true,
+  targetRegionId: true,
+  units: true,
+});
+export type PreviewMarchCommand = z.infer<typeof PreviewMarchCommand>;

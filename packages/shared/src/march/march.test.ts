@@ -8,6 +8,7 @@ import {
   armyTotal,
   carryCapacity,
   droppedLevel,
+  legEndsAt,
   lootPlan,
   planMarchGoal,
   planMarchTimes,
@@ -91,6 +92,19 @@ describe('position and recall', () => {
     const departsAt = cairo(10);
     const r = recallPlan({ path, startFraction: 0, departsAt, arrivesAt: cairo(16) }, cum, departsAt);
     expect(r.arrivesAt).toBe(departsAt + MARCH_RULES.recallMinMinutes * 60_000);
+  });
+  it('knows when the current leg ends', () => {
+    const a = { path, startFraction: 0, departsAt: cairo(10), arrivesAt: cairo(16) };
+    expect(legEndsAt(a, cum, { from: 'a', to: 'b', progress: 0.5 })).toBe(cairo(14));
+    expect(legEndsAt(a, cum, { from: 'b', to: 'c', progress: 0.1 })).toBe(cairo(16));
+    // A recalled army starts half way into its first leg: the leg ends after half the trip's share.
+    const back = { path: ['b', 'a'], startFraction: 0.5, departsAt: cairo(10), arrivesAt: cairo(12) };
+    expect(legEndsAt(back, [0, 4], { from: 'b', to: 'a', progress: 0.6 })).toBe(cairo(12));
+  });
+  it('a leg that runs into the truce ends after it', () => {
+    const a = { path, startFraction: 0, departsAt: cairo(22), arrivesAt: cairo(13, 0, 2) };
+    // 7 awake hours: 22→01 is 3 h, then 09→13 is 4 h. Leg a→b is 4/6 of it: 4h40 → 10:40 next day.
+    expect(legEndsAt(a, cum, { from: 'a', to: 'b', progress: 0.2 })).toBe(cairo(10, 40, 2));
   });
   it('the way back after a battle takes as long as the way out', () => {
     expect(returnArrival(cairo(10), cairo(15), cairo(15))).toBe(cairo(20));

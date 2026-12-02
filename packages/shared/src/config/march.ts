@@ -26,6 +26,8 @@ export const MARCH_RULES = {
   sizeBuckets: { small: 30, medium: 80 },
   /** The warning names the unit types only if the target region has a watchtower of at least this level. */
   watchtowerDetailLevel: 2,
+  /** A burned site or slot smokes on the map this long after the raid (GDD §8: the result stays visible). */
+  smokeHours: 24,
   /** The warning rounds the army's size to the nearest multiple of this. */
   warningRound: 5,
 } as const;

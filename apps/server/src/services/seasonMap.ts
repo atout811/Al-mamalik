@@ -201,6 +201,20 @@ export async function readSeasonMap(
   const sites = await sitesBy(db, visibleList);
   const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
   const ownSlots = await slotsBy(db, visibleList);
+  const burns = await db.query<{ region_id: string; target: 'site' | 'slot'; position: number; at: Date }>(
+    `select region_id, target, position, at from (
+       select region_id, 'site' as target, position, burned_at as at from region_sites
+         where region_id = any($1::uuid[]) and burned_at > $2
+       union all
+       select region_id, 'slot', position, burned_at from region_slots
+         where region_id = any($1::uuid[]) and burned_at > $2) b
+     order by at desc`,
+    [visibleList, new Date(now - MARCH_RULES.smokeHours * 3_600_000).toISOString()],
+  );
+  const burned = new Map<string, { at: number; target: 'site' | 'slot'; position: number }>();
+  for (const b of burns)
+    if (!burned.has(b.region_id))
+      burned.set(b.region_id, { at: b.at.getTime(), target: b.target, position: b.position });
   const garrisons = await db.query<{ region_id: string; unit_type: string; count: number }>(
     'select region_id, unit_type, count from garrisons where region_id = any($1::uuid[]) and count > 0',
     [ownIds],
@@ -270,6 +284,7 @@ export async function readSeasonMap(
           mine && r.stabilizing_until && r.stabilizing_until.getTime() > now
             ? r.stabilizing_until.getTime()
             : null,
+        burned: burned.get(r.id) ?? null,
       };
     }
     const seen = memory.get(r.id);
