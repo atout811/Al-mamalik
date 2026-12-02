@@ -52,9 +52,16 @@ import {
 import {
   attackStart,
   bobAt,
+  BOB_PX,
+  footOffset,
+  gait,
+  leanAt,
+  SETTLE_PX,
+  stepAt,
+  walkEase,
+  WALK_LEAN_DEG,
   ENTER_MS,
   FigureAnimator,
-  runFrameRate,
   SHUFFLE_MS,
   stagger,
   WALK_MS_PER_CELL,
@@ -590,7 +597,13 @@ export class ArenaScene extends Phaser.Scene {
       const key = unitTexture(actor.faction, actor.unit, 'run' as never);
       if (this.reduced) fig.setTexture(key, 0);
       // Not "ignore if playing": a new walk sets its own frame rate (2 steps per cell).
-      else fig.play({ key, repeat: -1, ...(req.frameRate ? { frameRate: req.frameRate } : {}) });
+      else
+        fig.play({
+          key,
+          repeat: -1,
+          startFrame: req.startFrame ?? 0,
+          ...(req.frameRate ? { frameRate: req.frameRate } : {}),
+        });
       return;
     }
     if (!fig.visible || actor.gone) return;
@@ -863,45 +876,73 @@ export class ArenaScene extends Phaser.Scene {
     return dur;
   }
 
-  /** A short in-cell step (back from a new clash, or forward into a fallen friend's place): one run cycle. */
+  /** A short in-cell step (back from a new clash, or forward into a fallen friend's place): two steps. */
   private shuffle(a: Actor, round: number): number {
     if (a.gone) return 0;
     const dur = this.ms(SHUFFLE_MS);
-    this.walkFigs(a, round, dur, 0.3, 1);
+    this.walkFigs(a, round, dur, 0.3);
     return dur;
+  }
+
+  private runFrames(a: Actor): number {
+    return (UNIT_DEFS[a.unit].anims as Record<string, { frames: number }>)['run']?.frames ?? 6;
+  }
+
+  /** Bob height on a footfall, in px, grown with the figure. */
+  private get bobPx(): number {
+    return this.reduced ? 0 : BOB_PX * (this.L.figure / 56);
   }
 
   /**
    * Every visible figure runs from where it stands to its slot (cell + lean), staggered and bobbing, through
    * its animation gate; a walk still under way is cut short first. Returns the largest stagger.
    */
-  private walkFigs(a: Actor, round: number, dur: number, cells: number, minCycles = 2): number {
-    const runFrames = (UNIT_DEFS[a.unit].anims as Record<string, { frames: number }>)['run']?.frames ?? 6;
-    const bob = this.reduced ? 0 : 2.5 * Math.max(1, this.fxScale * 0.8);
+  private walkFigs(a: Actor, round: number, dur: number, cells: number): number {
+    const frames = this.runFrames(a);
+    const { steps, frameRate } = gait(frames, cells, dur);
+    const bob = this.bobPx;
+    const settle = this.reduced ? 0 : SETTLE_PX * (this.L.figure / 56);
     let longest = 0;
     a.figs.forEach((f, i) => {
       if (!f.visible) return;
       this.walking.get(f)?.stop();
       const from = { x: f.x, y: f.y };
       const to = this.slotPos(a, i);
+      const dist = Math.hypot(to.x - from.x, to.y - from.y);
+      const ux = dist > 1 ? (to.x - from.x) / dist : 0;
+      const uy = dist > 1 ? (to.y - from.y) / dist : 0;
       const delay = this.reduced ? 0 : stagger(hash01, a.id, i, round);
       longest = Math.max(longest, delay);
       const gate = this.anim(a, f);
-      this.time.delayedCall(delay, () => gate.startMove(runFrameRate(runFrames, cells, dur, minCycles)));
+      // The middle figure sets off on the other foot, so the 3 never step in unison.
+      this.time.delayedCall(delay, () => gate.startMove(frameRate, footOffset(i, frames)));
+      let step = 0;
       const tw = this.tweens.addCounter({
         from: 0,
         to: 1,
         delay,
         duration: dur,
-        ease: 'Sine.easeInOut',
+        // Linear time: the feet play at a steady rate; the body accelerates out and settles in (walkEase).
+        ease: 'Linear',
         onUpdate: (t) => {
           const k = t.getValue() ?? 0;
-          const lift = bobAt(k, cells, minCycles) * bob;
-          const py = from.y + (to.y - from.y) * k;
-          f.setPosition(from.x + (to.x - from.x) * k, py - lift).setDepth(py);
+          const { p, over } = walkEase(k);
+          const lift = bobAt(k, steps) * bob;
+          const px = from.x + (to.x - from.x) * p + ux * over * settle;
+          const py = from.y + (to.y - from.y) * p + uy * over * settle;
+          f.setPosition(px, py - lift).setDepth(py);
+          if (this.reduced) return;
+          f.setAngle(a.dir * WALK_LEAN_DEG * leanAt(k));
+          // A small puff at the feet on every other footfall (alternating between the figures).
+          const now = stepAt(k, steps);
+          if (now > step) {
+            step = now;
+            if ((now + i) % 2 === 0 && now < steps && px > 0 && px < this.w)
+              this.fx('dust1', px, py + 2, 0.16);
+          }
         },
         onComplete: () => {
-          f.setPosition(to.x, to.y);
+          f.setPosition(to.x, to.y).setAngle(0);
           this.walking.delete(f);
           gate.endMove();
         },
@@ -1072,20 +1113,23 @@ export class ArenaScene extends Phaser.Scene {
       const y0 = f.y;
       const runDur = this.ms(Math.abs(edge - x0) * 4 + 300);
       const cells = Math.max(1, Math.abs(edge - x0) / this.cellW);
-      const runFrames = (UNIT_DEFS[a.unit].anims as Record<string, { frames: number }>)['run']?.frames ?? 6;
-      this.anim(a, f).startMove(runFrameRate(runFrames, cells, runDur));
+      const frames = this.runFrames(a);
+      const { steps, frameRate } = gait(frames, cells, runDur);
+      this.anim(a, f).startMove(frameRate, footOffset(i, frames));
       this.tweens.addCounter({
         from: 0,
         to: 1,
         delay: this.reduced ? 0 : i * 60,
         duration: runDur,
-        ease: 'Sine.easeIn',
+        // Linear time keeps the feet and the bob in step; the body itself speeds up as it flees.
+        ease: 'Linear',
         onUpdate: (tw) => {
           const t = tw.getValue() ?? 0;
-          const lift = this.reduced ? 0 : bobAt(t, cells) * 2.5;
-          f.setPosition(x0 + (edge - x0) * t, y0 - lift);
+          const lift = bobAt(t, steps) * this.bobPx;
+          f.setPosition(x0 + (edge - x0) * (0.5 * t + 0.5 * t * t), y0 - lift);
+          if (!this.reduced) f.setAngle(a.dir * WALK_LEAN_DEG * Math.min(1, 5 * t));
         },
-        onComplete: () => f.setVisible(false).setX(a.x),
+        onComplete: () => f.setVisible(false).setX(a.x).setAngle(0),
       });
     });
   }

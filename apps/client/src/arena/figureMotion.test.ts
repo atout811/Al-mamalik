@@ -4,11 +4,16 @@ import {
   bobAt,
   ENTER_MS,
   FigureAnimator,
-  runCycles,
-  runFrameRate,
+  footOffset,
+  gait,
+  leanAt,
+  RUN_FPS_MAX,
+  RUN_FPS_MIN,
   STAGGER_MAX,
   STAGGER_MIN,
   stagger,
+  stepAt,
+  walkEase,
   WALK_MS_PER_CELL,
   type AnimRequest,
 } from './figureMotion.ts';
@@ -39,7 +44,7 @@ describe('a moving figure only runs', () => {
     const fig = new FigureAnimator((req) => played.push({ at: clock.now, req }));
     const delay = stagger(() => 1, 3, 2, 7); // the slowest figure of its squad
     const moveEnd = delay + WALK_MS_PER_CELL;
-    clock.at(delay, () => fig.startMove(runFrameRate(6, 1, WALK_MS_PER_CELL)));
+    clock.at(delay, () => fig.startMove(gait(6, 1, WALK_MS_PER_CELL).frameRate));
     clock.at(moveEnd, () => fig.endMove());
     // A strike ordered too early (even during the move) must wait; so must an idle.
     clock.at(delay + 100, () => fig.request({ kind: 'idle' }));
@@ -66,20 +71,57 @@ describe('a moving figure only runs', () => {
 });
 
 describe('walking reads as walking', () => {
-  it('takes 650–800 ms per cell and at least 2 run cycles per move', () => {
+  it('takes 650–800 ms per cell, ~3 steps per cell, the full sheet at 10–12 fps', () => {
     expect(WALK_MS_PER_CELL).toBeGreaterThanOrEqual(650);
     expect(WALK_MS_PER_CELL).toBeLessThanOrEqual(800);
-    for (const cells of [0.3, 1, 1.5, 4]) expect(runCycles(cells)).toBeGreaterThanOrEqual(2);
-    // A 6-frame run over one cell plays 2 full loops: 12 frames in 720 ms.
-    expect((runFrameRate(6, 1, WALK_MS_PER_CELL) * WALK_MS_PER_CELL) / 1000).toBeCloseTo(12);
+    // 6-frame sheets (levy, swordsman, spearman): 3 steps per cell.
+    const six = gait(6, 1, WALK_MS_PER_CELL);
+    expect(six.steps).toBe(3);
+    expect(six.frameRate).toBeGreaterThanOrEqual(RUN_FPS_MIN);
+    expect(six.frameRate).toBeLessThanOrEqual(12);
+    // 4-frame sheets (archer, monk): shorter steps, same 10–12 fps.
+    const four = gait(4, 1, WALK_MS_PER_CELL);
+    expect(four.steps).toBeGreaterThanOrEqual(3);
+    expect(four.frameRate).toBeGreaterThanOrEqual(RUN_FPS_MIN);
+    expect(four.frameRate).toBeLessThanOrEqual(12);
+    // A long entry takes longer strides instead of racing the sheet.
+    expect(gait(6, 4, ENTER_MS).frameRate).toBeLessThanOrEqual(RUN_FPS_MAX);
+    // Never fewer than 2 steps, even for a short shuffle.
+    expect(gait(6, 0.3, 460).steps).toBeGreaterThanOrEqual(2);
   });
 
-  it('bobs once per step and staggers the 3 figures by 40–80 ms', () => {
-    const lifts = Array.from({ length: 401 }, (_, k) => bobAt(k / 400, 1));
+  it('bobs once per step and lands on every footfall', () => {
+    const steps = 3;
+    const lifts = Array.from({ length: 601 }, (_, k) => bobAt(k / 600, steps));
     const peaks = lifts.filter(
       (v, k) => v > 0.9 && v > (lifts[k - 1] ?? 1) && v >= (lifts[k + 1] ?? 0),
     ).length;
-    expect(peaks).toBe(4); // 2 cycles × 2 steps
+    expect(peaks).toBe(steps);
+    for (let k = 0; k <= steps; k++) expect(bobAt(k / steps, steps)).toBeCloseTo(0);
+    expect(stepAt(0.5, 3)).toBe(1);
+    expect(stepAt(1, 3)).toBe(3);
+  });
+
+  it('accelerates out of idle and settles in with a small overshoot', () => {
+    expect(walkEase(0).p).toBe(0);
+    expect(walkEase(1).p).toBe(1);
+    expect(walkEase(1).over).toBeCloseTo(0);
+    // Slow start: the first tenth covers far less than a tenth of the way.
+    expect(walkEase(0.1).p).toBeLessThan(0.05);
+    const overs = Array.from({ length: 101 }, (_, k) => walkEase(k / 100).over);
+    expect(Math.max(...overs)).toBeCloseTo(1, 1);
+    expect(overs.slice(0, 70).every((o) => o === 0)).toBe(true);
+    // Leans in while moving, upright at both ends.
+    expect(leanAt(0)).toBe(0);
+    expect(leanAt(1)).toBe(0);
+    expect(leanAt(0.5)).toBe(1);
+  });
+
+  it('starts the middle figure on the other foot, and staggers the 3 figures by 40–80 ms', () => {
+    expect(footOffset(0, 6)).toBe(0);
+    expect(footOffset(1, 6)).toBe(3);
+    expect(footOffset(2, 6)).toBe(0);
+    expect(footOffset(1, 4)).toBe(2);
     for (let i = 0; i < 3; i++) {
       const s = stagger((a, b) => ((a * 31 + b * 17) % 100) / 100, 4, i, 2);
       expect(s).toBeGreaterThanOrEqual(STAGGER_MIN);
