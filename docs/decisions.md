@@ -263,3 +263,20 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
 - **Migration `20261202100000_march_battle`** (not applied live): `armies.warned_at`, `start_fraction`,
   `raid_target`, `finished_at`.
 - **Not done:** playtest bots do not march yet (step 11); no fort diversion, no army starvation, no treaties.
+
+## Step 9: march and battle, map screens (2026-12-02)
+
+- **Army markers stay calm:** one marker per road segment (both directions merge) with a count badge; the
+  marker takes the look of its most important army: an attack on me (red ⚠ chip with the time left), then my own
+  (paper timer chip, "راجع" on the way home, a sack with loot), then anyone else's (60% alpha, no chip). Far zoom
+  shows only a dot with an arrow. Markers are placed every frame from progress (no tweens).
+- **Walking between reloads:** the map payload gives each army `legEndsAt` (truce-aware); the client walks the
+  marker from the server's progress to the end of the leg, and reloads at each leg end, arrival and every minute.
+- **Arrival before sending:** `POST /rooms/:id/armies/preview` returns the path, the arrival and the truce hours;
+  nothing is written. The sheet says how long the truce delays the army.
+- **Smoke:** a burned site or slot smokes on the map for `MARCH_RULES.smokeHours` (24 h); the map payload carries
+  the latest burn per visible region (`burned`).
+- **Battle results:** the client remembers the newest march battle it has seen per room (localStorage); newer
+  ones show a toast and a "شوف المعركة" bar under the HUD. The first visit on a phone shows nothing old.
+- **Attack formation:** planned in the step 8 editor's attack mode (8 squads, no fort, attack templates: use one,
+  or save the board as one). Before sending it rides in the march command; after, it is saved on the army.
