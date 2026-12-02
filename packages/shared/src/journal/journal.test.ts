@@ -108,9 +108,11 @@ describe('formatGroupJournal', () => {
     const text = formatGroupJournal(data, 'https://game.test/');
     expect(text).toContain('📰 جرنال الممالك — اليوم ١٢');
     expect(text).toContain(`▶️ اتفرج: https://game.test/s/${'T'.repeat(32)}`);
-    expect(text).toContain('١- ⚔️ مملكة كريم ضربت مملكة منى في وادي النيل واخدت الإقليم');
-    expect(text).toContain('٢- 🛡️ قطاع الطرق صدّ مملكة سيف في الجبل');
-    expect(text).toContain('وفيه ١ معارك تانية أصغر.');
+    expect(text).toContain(
+      `خبر اليوم\n⚔️ مملكة كريم أخدت وادي النيل من مملكة منى\n▶️ اتفرج: https://game.test/s/${'T'.repeat(32)}`,
+    );
+    expect(text).toContain('معارك تانية\n🛡️ قطاع الطرق صدّ هجوم مملكة سيف على الجبل');
+    expect(text).toContain('معارك تانية في اليوم: ١');
     expect(text).toContain('• وادي النيل: مملكة منى ← مملكة كريم');
     expect(text).toContain('١- مملكة كريم:');
     expect(text).toContain('🏅 بطل اليوم: مملكة كريم (٢ انتصار)');

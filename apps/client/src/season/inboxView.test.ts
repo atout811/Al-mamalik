@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InboxItemView, InboxView } from '@mamalik/shared';
 import type { JournalEntry } from '../api.ts';
-import { bellBadge, sheetPlan, stackOf, STACK_MAX } from './inboxView.ts';
+import { activeWarning, battleRegion, bellBadge, sheetPlan, stackOf, STACK_MAX } from './inboxView.ts';
 import { entryLines, journalSheet, type JournalUi } from './journalCard.ts';
 
 const battle = (id: string, won = true): InboxItemView => ({
@@ -39,6 +39,21 @@ describe('inbox stack', () => {
 });
 
 describe('inbox sheet', () => {
+  it('uses only a known explicit region ID and recognizes live warnings', () => {
+    const old = battle('old');
+    const current = { ...old, data: { ...old.data, regionId: 'target' } } as InboxItemView;
+    expect(battleRegion(old, ['target'])).toBeNull();
+    expect(battleRegion(current, ['other'])).toBeNull();
+    expect(battleRegion(current, ['target'])).toBe('target');
+    const warning: InboxItemView = {
+      id: 'w',
+      kind: 'warning',
+      createdAt: 1,
+      data: { armyId: 'a', regionName: 'س', attackerName: 'م', arrivesAt: 10 },
+    };
+    expect(activeWarning(warning, ['a'])).toBe(true);
+    expect(activeWarning(warning, [])).toBe(false);
+  });
   it('has loading and empty states, and "تمام على الكل" only for more than one card', () => {
     expect(sheetPlan(null, false).state).toBe('loading');
     expect(sheetPlan(view([]), true).state).toBe('empty');
@@ -88,16 +103,23 @@ describe('journal sheet', () => {
     expect(JSON.stringify(journalSheet([], null, ui()))).toContain('الساعة ٩ الصبح');
   });
   it('opens today with battle rows, lines and the copy button; folded days show only the header', () => {
-    const open = journalSheet([entry()], null, ui()).blocks.map((b) => b.k);
-    expect(open).toContain('button');
-    expect(open.filter((k) => k === 'row')).toHaveLength(2); // the day header + one battle
+    const open = journalSheet([entry()], null, ui()).blocks;
+    expect(open.some((block) => block.k === 'button')).toBe(true);
+    expect(open).toContainEqual(
+      expect.objectContaining({
+        k: 'card',
+        title: 'خبر اليوم',
+        children: [expect.objectContaining({ k: 'row' })],
+      }),
+    );
     const folded = journalSheet([entry()], null, ui({ open: new Set() })).blocks.map((b) => b.k);
     expect(folded).toEqual(['row']);
   });
   it('the battle row opens the replay by its token and the button label shows the copy result', () => {
     let watched = '';
     const model = journalSheet([entry()], null, ui({ watch: (t) => (watched = t) }));
-    const row = model.blocks.find((b) => b.k === 'row' && b.title.includes('ضد'));
+    const lead = model.blocks.find((b) => b.k === 'card' && b.title === 'خبر اليوم');
+    const row = lead?.k === 'card' ? lead.children[0] : undefined;
     if (row?.k === 'row') row.onTap?.();
     expect(watched).toBe('T'.repeat(32));
     const ok = journalSheet([entry()], null, ui({ copied: { id: 'e1', ok: true } }));

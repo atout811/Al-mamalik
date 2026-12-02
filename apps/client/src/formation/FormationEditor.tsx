@@ -57,6 +57,7 @@ const attackView = (
   fortLevel: 0,
   barracksLevel: 0,
   garrison: units,
+  homeGuard: 0,
   cells: [...cells],
   fortPieces: [],
   source: cells.length ? 'saved' : 'auto',
@@ -570,6 +571,7 @@ export function FormationEditor({
         <TrainingArena
           roomId={roomId}
           squads={draft.current.cells.map((c) => ({ ...c }))}
+          originalSquads={saved.current.cells.map((c) => ({ ...c }))}
           armyName={`تشكيلة ${v.regionName}`}
           initialTerrain={v.terrain}
           onClose={() => setTrial(false)}

@@ -108,6 +108,7 @@ describe('narration', () => {
     expect(effectLine({ occupied: true }, 'attacker', 'march')).toContain('الإقليم اتاخد');
     expect(effectLine({ burned: 'farmland' }, 'attacker', 'march')).toContain('المزرعة');
     expect(effectLine({}, 'defender', 'march')).toContain('اتصد');
+    expect(effectLine({}, 'defender', 'march', 0)).toBe('الهجوم اتصد ومحدش من الجيش المهاجم رجع');
     expect(effectLine({ dummy: 'horde' }, 'attacker', 'training')).toContain('تدريب');
   });
 });

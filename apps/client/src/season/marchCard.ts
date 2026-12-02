@@ -20,7 +20,7 @@ import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText } from './economyView.ts';
 import { chipTime } from './mapArmies.ts';
-import { arrivalText, goalsFor, SIZE_NAME } from './marchView.ts';
+import { activeWarnings, arrivalText, goalsFor, SIZE_NAME, WARNING_SHEET_MAX_HEIGHT } from './marchView.ts';
 import { SITE_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
 
@@ -321,13 +321,61 @@ export function warningBanner(
   now: number,
   onTap: (w: MapWarningView) => void,
 ): Block | null {
-  const list = [...map.warnings].filter((w) => w.arrivesAt > now).sort((a, b) => a.arrivesAt - b.arrivesAt);
+  const list = activeWarnings(map, now);
   const w = list[0];
   if (!w) return null;
   const who = map.kingdoms.find((k) => k.id === w.attackerKingdomId)?.name ?? 'جيش';
   const more = list.length > 1 ? ` (+${arDigits(list.length - 1)})` : '';
   const text = `⚠ جيش ${who} جاي على ${name(map, w.regionId)} · ${chipTime(w.arrivesAt - now)}${more}`;
   return tapBar(`warn:${text}`, text, 0x8a2a20, COLORS.cream, () => onTap(w));
+}
+
+export function warningSheet(
+  map: SeasonMapView,
+  selectedId: string,
+  now: number,
+  actions: { choose: (w: MapWarningView) => void; defend: (w: MapWarningView) => void; close: () => void },
+): PanelModel {
+  const warnings = activeWarnings(map, now);
+  const warning = warnings.find((w) => w.armyId === selectedId);
+  const attacker = (w: MapWarningView) =>
+    map.kingdoms.find((k) => k.id === w.attackerKingdomId)?.name ?? 'مملكة مجهولة';
+  const blocks: Block[] = warning
+    ? [
+        {
+          k: 'text',
+          text: `جيش ${attacker(warning)} · ${warning.approxSize > 0 ? `حوالي ${arDigits(warning.approxSize)} جندي` : SIZE_NAME[warning.size]}`,
+          size: 15,
+        },
+        { k: 'text', text: `يوصل بعد ${chipTime(warning.arrivesAt - now)}`, size: 16, tone: 'bad' },
+        {
+          k: 'button',
+          label: 'ظبّط الدفاع',
+          disabled:
+            !map.myKingdomId ||
+            !map.regions.some((r) => r.id === warning.regionId && r.ownerId === map.myKingdomId),
+          onTap: () => actions.defend(warning),
+        },
+      ]
+    : [{ k: 'text', text: 'لو حصلت معركة، نتيجتها هتظهر في الواردات.', size: 15 }];
+  const others = warnings.filter((w) => w.armyId !== selectedId);
+  if (others.length) {
+    for (const w of others)
+      blocks.push({
+        k: 'row',
+        title: `هجوم تاني · ${name(map, w.regionId)}`,
+        subtitle: `جيش ${attacker(w)} · بعد ${chipTime(w.arrivesAt - now)}`,
+        value: '‹',
+        h: 56,
+        onTap: () => actions.choose(w),
+      });
+  }
+  return {
+    title: warning ? `هجوم على ${name(map, warning.regionId)}` : 'الإنذار انتهى',
+    maxHeight: WARNING_SHEET_MAX_HEIGHT,
+    onClose: actions.close,
+    blocks,
+  };
 }
 
 function tapBar(

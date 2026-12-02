@@ -33,16 +33,22 @@ export interface FormationLayout {
   readonly footer: Rect;
 }
 
-export function formationLayout(w: number, h: number, cols = 3, rows = 5): FormationLayout {
+export function formationLayout(
+  w: number,
+  h: number,
+  cols = 3,
+  rows = 5,
+  riverField = false,
+): FormationLayout {
   const footer = { x: 0, y: h - FE_FOOTER, w, h: FE_FOOTER };
   const tray = { x: 0, y: footer.y - FE_TRAY, w, h: FE_TRAY };
   const reserve = { x: 8, y: tray.y - FE_RESERVE, w: w - 16, h: FE_RESERVE };
   const top = FE_HEADER + FE_TBAR + 4;
   const bottom = reserve.y - 4;
   const boardW = Math.min(w - 16, 520);
-  const gapW = Math.max(44, Math.min(72, boardW * 0.15));
+  const gapW = riverField ? boardW * 0.49 : Math.max(44, Math.min(72, boardW * 0.15));
   const cellW = (boardW - gapW) / cols;
-  const cellH = Math.max(40, Math.min((bottom - top) / rows, cellW * 1.15));
+  const cellH = Math.max(40, Math.min((bottom - top) / rows, cellW * (riverField ? 1.26 : 1.15)));
   const boardY = top + Math.max(0, (bottom - top - cellH * rows) / 2);
   const left = (w - boardW) / 2;
   return {
@@ -54,7 +60,7 @@ export function formationLayout(w: number, h: number, cols = 3, rows = 5): Forma
     boardY,
     cellW,
     cellH,
-    figure: Math.max(14, Math.min(cellW * 0.42, cellH * 0.46)),
+    figure: Math.max(14, Math.min(cellW * (riverField ? 0.58 : 0.42), cellH * (riverField ? 0.52 : 0.46))),
     reserve,
     tray,
     footer,

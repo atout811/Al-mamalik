@@ -19,6 +19,7 @@ import {
   formatGroupJournal,
   type FormationTemplateView,
   type MapArmyView,
+  type MapWarningView,
   type SimSideId,
   type StartMarchCommand,
   type TerrainId,
@@ -36,6 +37,7 @@ import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { play } from '../ui/sound.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
@@ -48,7 +50,7 @@ import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
-import { armySheet, marchSheet, warningBanner, type MarchDraft } from './marchCard.ts';
+import { armySheet, marchSheet, warningBanner, warningSheet, type MarchDraft } from './marchCard.ts';
 import { inboxSheet, inboxStack } from './inboxCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
@@ -74,6 +76,25 @@ export function SeasonMapScreen({
   const initialMap = useMemo(() => withMapDefaults(rawMap), [rawMap]);
   const scene = useRef<SeasonMapScene | null>(null);
   const [map, setMap] = useState(initialMap);
+  const startTipKey = map.myKingdomId ? `mamalik.start-tip.${map.myKingdomId}` : null;
+  const [dismissedTipKey, setDismissedTipKey] = useState<string | null>(null);
+  const seenStartTip = useMemo(() => {
+    if (!startTipKey) return true;
+    try {
+      return localStorage.getItem(startTipKey) === '1';
+    } catch {
+      return false;
+    }
+  }, [startTipKey]);
+  const dismissStartTip = useCallback(() => {
+    if (!startTipKey || seenStartTip || startTipKey === dismissedTipKey) return;
+    setDismissedTipKey(startTipKey);
+    try {
+      localStorage.setItem(startTipKey, '1');
+    } catch {
+      // The tip stays dismissed for this visit.
+    }
+  }, [dismissedTipKey, seenStartTip, startTipKey]);
   const [selected, setSelected] = useState<string | null>(null);
   const [openSlot, setOpenSlot] = useState<number | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
@@ -146,6 +167,7 @@ export function SeasonMapScreen({
   };
   const [templates, setTemplates] = useState<FormationTemplateView[]>([]);
   const [armyIds, setArmyIds] = useState<string[] | null>(null);
+  const [warningId, setWarningId] = useState<string | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
   const [attackEdit, setAttackEdit] = useState<{ armyId: string | null } | null>(null);
   const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId | null } | null>(null);
@@ -272,6 +294,10 @@ export function SeasonMapScreen({
   const navRef = useRef<SeasonNav | null>(null);
   navRef.current ??= new SeasonNav(window.history, (id) => backHandlers.current(id));
   const nav = navRef.current;
+  const dropWarning = useCallback(() => {
+    setWarningId(null);
+    scene.current?.clearWarningFocus();
+  }, []);
   const close = useCallback(() => {
     drop();
     nav.close('card');
@@ -282,6 +308,7 @@ export function SeasonMapScreen({
         close();
         return;
       }
+      dismissStartTip();
       nav.open('card');
       setOpenSlot(null);
       setConfirmCancel(null);
@@ -290,7 +317,7 @@ export function SeasonMapScreen({
       setToast(null);
       setSelected(id);
     },
-    [close, nav],
+    [close, dismissStartTip, nav],
   );
   const select = useRef(open);
   select.current = (id: string | null) => {
@@ -337,15 +364,19 @@ export function SeasonMapScreen({
 
   // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
   useEffect(() => {
-    const t = window.setInterval(() => setNow(gameNow()), selected ? 5000 : 30_000);
+    const t = window.setInterval(() => setNow(gameNow()), selected || warningId ? 5000 : 30_000);
     return () => window.clearInterval(t);
-  }, [selected]);
+  }, [selected, warningId]);
 
   // The map shows who is building where (a pawn hammering at the site).
   const economy = map.economy;
   useEffect(() => {
     scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
+  const warningActive = map.warnings.some((w) => w.armyId === warningId && w.arrivesAt > now);
+  useEffect(() => {
+    if (warningId && !warningActive) scene.current?.clearWarningFocus();
+  }, [warningActive, warningId]);
 
   // When the next running order is due, reload the map (levels, rates, queue) and celebrate what finished.
   const queueRef = useRef<BuildQueueEntryView[]>(economy?.queue ?? []);
@@ -389,6 +420,7 @@ export function SeasonMapScreen({
     for (const q of finished) scene.current?.flashDone(q.regionId, q.target, q.position);
     const q = finished[0];
     if (!q) return;
+    play('buildDone');
     const text = `خلص: ${entryName(q)} مستوى ${arDigits(q.targetLevel)}`;
     showDone(text);
   }, [economy, showDone]);
@@ -650,6 +682,9 @@ export function SeasonMapScreen({
         return true;
       case 'army':
         setArmyIds(null);
+        return true;
+      case 'warning':
+        dropWarning();
         return true;
       case 'stock':
         setStockOpen(false);
@@ -953,10 +988,32 @@ export function SeasonMapScreen({
             : {}),
         }
       : undefined;
-  const banner = warningBanner(map, now, (w) => {
-    scene.current?.focusRegion(w.regionId);
-    open(w.regionId);
-  });
+  const chooseWarning = (w: MapWarningView) => {
+    setWarningId(w.armyId);
+    scene.current?.focusWarning(w);
+    nav.open('warning');
+  };
+  const banner = warningBanner(map, now, chooseWarning);
+  const warningModel = warningId
+    ? warningSheet(map, warningId, now, {
+        choose: chooseWarning,
+        close: () => {
+          dropWarning();
+          nav.close('warning');
+        },
+        defend: (w) => {
+          if (w.arrivesAt <= gameNow()) {
+            setNow(gameNow());
+            return;
+          }
+          if (
+            map.myKingdomId &&
+            map.regions.some((r) => r.id === w.regionId && r.ownerId === map.myKingdomId)
+          )
+            openEditor(w.regionId);
+        },
+      })
+    : null;
   const watchFromStack = (battleId: string) => openReplay(battleId);
   const stack = inboxStack(
     inbox,
@@ -966,9 +1023,23 @@ export function SeasonMapScreen({
       setInboxOpen(true);
       nav.open('inbox');
     },
+    map.regions.map((r) => r.id),
+    (regionId) => {
+      scene.current?.focusRegion(regionId);
+      open(regionId);
+    },
   );
 
   const card = selected ? regionCardModel(map, selected, close, build, train, war) : null;
+  const startCapital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
+  const showStartTip =
+    startCapital &&
+    day === 1 &&
+    inboxLoaded &&
+    !inbox?.unseen &&
+    !banner &&
+    !seenStartTip &&
+    startTipKey !== dismissedTipKey;
 
   // ---------------------------------------------------------------- overlays and the back gesture
   const menuModel = menuOpen
@@ -1047,28 +1118,47 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      <PanelCanvas
-        mode="float"
-        className={`map-note-host${economy ? ' under-hud' : ''}`}
-        label="الموسم"
-        model={{
-          ...(done ? { entrance: true } : {}),
-          blocks: [
-            {
-              k: 'chips',
-              items: [
-                { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
-                ...(done ? [{ label: done, on: true }] : []),
-                ...(economy && foodWarning(economy, now)
-                  ? [{ label: foodWarning(economy, now) ?? '', on: true }]
-                  : []),
-              ],
-            },
-            ...(banner ? [banner] : []),
-            ...stack,
-          ],
-        }}
-      />
+      {!warningId && (
+        <PanelCanvas
+          mode="float"
+          className={`map-note-host${economy ? ' under-hud' : ''}`}
+          label="الموسم"
+          model={{
+            ...(done ? { entrance: true } : {}),
+            blocks: [
+              {
+                k: 'chips',
+                items: [
+                  { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
+                  ...(done ? [{ label: done, on: true }] : []),
+                  ...(economy && foodWarning(economy, now)
+                    ? [{ label: foodWarning(economy, now) ?? '', on: true }]
+                    : []),
+                ],
+              },
+              ...(banner ? [banner] : []),
+              ...(showStartTip
+                ? [
+                    {
+                      k: 'chips' as const,
+                      items: [
+                        {
+                          label: 'ابدأ من العاصمة',
+                          onTap: () => {
+                            scene.current?.focusRegion(startCapital);
+                            open(startCapital);
+                          },
+                        },
+                        { label: 'تخطي', onTap: dismissStartTip },
+                      ],
+                    },
+                  ]
+                : []),
+              ...stack,
+            ],
+          }}
+        />
+      )}
       <PanelCanvas
         mode="float"
         className={`map-tools-host${economy ? ' under-hud' : ''}`}
@@ -1136,6 +1226,7 @@ export function SeasonMapScreen({
       {armyModel && !card && (
         <PanelCanvas mode="modal" label="الجيش" model={{ ...armyModel, ...(toast ? { toast } : {}) }} />
       )}
+      {warningModel && <PanelCanvas mode="modal" label="إنذار الهجوم" model={warningModel} />}
       {attackSource && (
         <FormationEditor
           key={attackEdit?.armyId ?? 'draft'}
@@ -1174,6 +1265,22 @@ export function SeasonMapScreen({
               ok: (itemId) => markSeen([itemId]),
               okAll: () => markSeen(),
               onClose: closeInbox,
+              regionIds: map.regions.map((r) => r.id),
+              warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
+              goWarning: (armyId) =>
+                nav.close('inbox', () => {
+                  setInboxOpen(false);
+                  const warning = mapRef.current.warnings.find(
+                    (w) => w.armyId === armyId && w.arrivesAt > gameNow(),
+                  );
+                  if (warning) chooseWarning(warning);
+                }),
+              goRegion: (regionId) =>
+                nav.close('inbox', () => {
+                  setInboxOpen(false);
+                  scene.current?.focusRegion(regionId);
+                  open(regionId);
+                }),
             }),
             ...(toast ? { toast } : {}),
           }}

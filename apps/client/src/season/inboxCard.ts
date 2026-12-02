@@ -7,7 +7,7 @@ import { inboxText, type InboxItemView, type InboxView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
-import { isBattle, sheetPlan, stackOf } from './inboxView.ts';
+import { activeWarning, battleRegion, isBattle, sheetPlan, stackOf } from './inboxView.ts';
 
 const CARD_H = 112;
 const BTN_H = 44;
@@ -43,20 +43,30 @@ function pill(
 }
 
 /** One result card: headline, detail line, then the buttons (two for a battle, one for the rest). */
-export function resultCard(item: InboxItemView, onWatch: (() => void) | null, onOk: () => void): Block {
-  const { title, detail } = inboxText(item);
+export function resultCard(
+  item: InboxItemView,
+  onWatch: (() => void) | null,
+  onOk: () => void,
+  onRegion: (() => void) | null = null,
+  onWarning: (() => void) | null = null,
+): Block {
+  const warningActive = !!onWarning;
+  const text = inboxText(item);
+  const title =
+    item.kind === 'warning' && !warningActive ? `الإنذار انتهى · ${item.data.regionName}` : text.title;
+  const detail = item.kind === 'warning' && !warningActive ? 'الهجوم ده مبقاش جاي' : text.detail;
   const tone =
     item.kind === 'battle'
       ? item.data.won
         ? COLORS.good
         : COLORS.bad
-      : item.kind === 'warning'
+      : (item.kind === 'warning' && warningActive) || item.kind === 'wages'
         ? COLORS.bad
         : COLORS.ink;
   return {
     k: 'custom',
     h: CARD_H,
-    sig: `result:${item.id}:${title}:${detail}:${onWatch ? 1 : 0}`,
+    sig: `result:${item.id}:${title}:${detail}:${onWatch ? 1 : 0}:${onRegion ? 1 : 0}:${onWarning ? 1 : 0}`,
     draw: ({ scene, parent, w }) => {
       const g = scene.add.graphics();
       g.fillStyle(WORLD.paper, 1).fillRoundedRect(0, 0, w, CARD_H, 14);
@@ -70,14 +80,25 @@ export function resultCard(item: InboxItemView, onWatch: (() => void) | null, on
       if (sub.width > room) sub.setScale(room / sub.width);
       parent.add(sub);
       const y = CARD_H - BTN_H - 10;
-      let right = w - 14;
-      if (onWatch) {
-        const bw = Math.min(160, (room - 8) * 0.6);
-        pill(scene, parent, right - bw, y, bw, 'شوف المعركة', true, onWatch);
-        right -= bw + 8;
-      }
-      const ok = Math.min(onWatch ? 110 : 140, right - 14);
-      pill(scene, parent, right - ok, y, ok, 'تمام', !onWatch, onOk);
+      const buttons = [
+        ...(onWatch ? [{ label: 'شوف المعركة', tap: onWatch }] : []),
+        ...(onRegion ? [{ label: 'روح للإقليم', tap: onRegion }] : []),
+        ...(onWarning ? [{ label: 'شوف الإنذار', tap: onWarning }] : []),
+        { label: 'تمام', tap: onOk },
+      ];
+      const bw = (room - (buttons.length - 1) * 6) / buttons.length;
+      buttons.forEach((button, index) =>
+        pill(
+          scene,
+          parent,
+          w - 14 - bw - index * (bw + 6),
+          y,
+          bw,
+          button.label,
+          index === 0 && !!(onWatch || onWarning),
+          button.tap,
+        ),
+      );
     },
   };
 }
@@ -88,11 +109,19 @@ export function inboxStack(
   watch: (battleId: string, itemId: string) => void,
   ok: (itemId: string) => void,
   openSheet: () => void,
+  regionIds: readonly string[],
+  goRegion: (regionId: string) => void,
 ): Block[] {
   const { shown, more } = stackOf(inbox);
-  const out: Block[] = shown.map((i) =>
-    resultCard(i, isBattle(i) ? () => watch(i.data.battleId, i.id) : null, () => ok(i.id)),
-  );
+  const out: Block[] = shown.map((i) => {
+    const region = battleRegion(i, regionIds);
+    return resultCard(
+      i,
+      isBattle(i) ? () => watch(i.data.battleId, i.id) : null,
+      () => ok(i.id),
+      region ? () => goRegion(region) : null,
+    );
+  });
   if (more > 0)
     out.push({
       k: 'chips',
@@ -110,6 +139,10 @@ export function inboxSheet(
     ok: (itemId: string) => void;
     okAll: () => void;
     onClose: () => void;
+    regionIds: readonly string[];
+    warningArmyIds: readonly string[];
+    goWarning: (armyId: string) => void;
+    goRegion: (regionId: string) => void;
   },
 ): PanelModel {
   const plan = sheetPlan(inbox, loaded);
@@ -121,13 +154,25 @@ export function inboxSheet(
       children: [{ k: 'text', text: 'مفيش جديد. كل النتايج اتقرت ✓', center: true }],
     });
   else {
-    for (const i of plan.items)
+    const items = [...plan.items].sort(
+      (a, b) =>
+        Number(activeWarning(b, handlers.warningArmyIds)) - Number(activeWarning(a, handlers.warningArmyIds)),
+    );
+    for (const i of items) {
+      const region = battleRegion(i, handlers.regionIds);
+      const warning =
+        i.kind === 'warning' && activeWarning(i, handlers.warningArmyIds) ? i.data.armyId : null;
       blocks.push(
-        resultCard(i, isBattle(i) ? () => handlers.watch(i.data.battleId, i.id) : null, () =>
-          handlers.ok(i.id),
+        resultCard(
+          i,
+          isBattle(i) ? () => handlers.watch(i.data.battleId, i.id) : null,
+          () => handlers.ok(i.id),
+          region ? () => handlers.goRegion(region) : null,
+          warning ? () => handlers.goWarning(warning) : null,
         ),
         { k: 'gap', h: 8 },
       );
+    }
     if (plan.showAll)
       blocks.push({ k: 'button', label: 'تمام على الكل', color: 'grey', onTap: handlers.okAll });
   }

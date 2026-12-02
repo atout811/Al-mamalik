@@ -13,9 +13,8 @@ const kingdom = (n: string) => `مملكة ${n}`;
 export function battleRow(b: JournalBattle, onWatch: () => void): Block {
   return {
     k: 'row',
-    title: `${b.attackerName} ضد ${b.defenderName ?? 'قطاع الطرق'}`,
-    subtitle: `${b.regionName} · ${journalBattleLine(b).replace(/^[^ ]+ /, '')}`,
-    value: 'شوف ‹',
+    title: journalBattleLine(b, false),
+    value: 'إعادة ‹',
     h: 72,
     wrapTitle: true,
     onTap: onWatch,
@@ -81,14 +80,20 @@ export function journalSheet(
         onTap: () => ui.toggle(e.id),
       });
       if (!open) continue;
-      if (e.battles.length === 0)
-        blocks.push({ k: 'text', text: '😴 يوم هادي، مفيش معارك.', center: true, tone: 'muted' });
-      for (const b of e.battles) blocks.push(battleRow(b, () => ui.watch(b.token)));
+      const [lead, ...others] = e.battles;
+      if (!lead) blocks.push({ k: 'text', text: '😴 يوم هادي، مفيش معارك.', center: true, tone: 'muted' });
+      else
+        blocks.push({
+          k: 'card',
+          title: 'خبر اليوم',
+          children: [battleRow(lead, () => ui.watch(lead.token))],
+        });
+      for (const b of others) blocks.push(battleRow(b, () => ui.watch(b.token)));
       const rest = e.battleTotal - e.battles.length;
       if (rest > 0)
         blocks.push({
           k: 'text',
-          text: `وفيه ${arabicDigits(rest)} معارك تانية أصغر.`,
+          text: `معارك تانية في اليوم: ${arabicDigits(rest)}`,
           size: 14,
           tone: 'muted',
         });

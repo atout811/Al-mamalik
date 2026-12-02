@@ -34,12 +34,12 @@ import {
   ICON,
   loadTsAssets,
   registerTsAnimations,
-  T_WATER,
   unitTexture,
   UNIT_DEFS,
   type Faction,
   type TsUnit,
 } from '../ui/tsAssets.ts';
+import { paintRiver } from '../ui/riverArt.ts';
 import {
   effectLine,
   lossLine,
@@ -120,6 +120,7 @@ const ARROW_FLIGHT = 330;
 const HEADER = ARENA_HEADER;
 const FOOTER = ARENA_FOOTER;
 const DEPTH_FX = 4000;
+type RiverStep = Extract<SimEvent, { t: 'ford' | 'wade' }>;
 /** Wading walks take this much longer. */
 const WADE_SLOW = 1.4;
 /** A ripple ring every … ms while a squad stands in water. */
@@ -352,33 +353,16 @@ export class ArenaScene extends Phaser.Scene {
     const features = log.features;
     const water = features.filter((f) => f.kind === 'water');
     for (const col of new Set(water.map((f) => f.x))) {
-      const x = this.boardX + col * this.cellW;
-      const top = HEADER;
-      const height = this.h - HEADER - FOOTER;
-      this.add.tileSprite(x + this.cellW / 2, top + height / 2, this.cellW, height, T_WATER).setDepth(-9);
-      const foam = this.add.graphics().setDepth(-8);
-      foam.fillStyle(WORLD.foam, 0.9);
-      for (let yy = top; yy < top + height; yy += 9) {
-        foam.fillRect(x - 1, yy + hash01(col, yy) * 4, 3, 5);
-        foam.fillRect(x + this.cellW - 2, yy + hash01(yy, col) * 4, 3, 5);
-      }
-      // The ford (sim v3): one lane of shallow, light water with a path of flat stones across it.
-      if (log.ford !== undefined && !water.some((f) => f.x === col && f.y === log.ford)) {
-        const fy = this.cy(log.ford);
-        const ford = this.add.graphics().setDepth(-7);
-        ford
-          .fillStyle(0xcfe7dc, 0.9)
-          .fillRect(x - 3, fy - this.cellH * 0.42, this.cellW + 6, this.cellH * 0.84);
-        ford.fillStyle(0xe9dfc0, 0.9).fillRect(x - 3, fy - this.cellH * 0.42, 4, this.cellH * 0.84);
-        ford.fillRect(x + this.cellW - 1, fy - this.cellH * 0.42, 4, this.cellH * 0.84);
-        ford.fillStyle(0xb9b3a1, 1).lineStyle(1.5, WORLD.ink, 0.85);
-        for (let i = 0; i < 4; i++) {
-          const sx = x + this.cellW * (0.14 + 0.24 * i);
-          const sy = fy + (i % 2 ? -1 : 1) * this.cellH * 0.08;
-          ford.fillEllipse(sx, sy, this.cellW * 0.22, this.cellH * 0.14);
-          ford.strokeEllipse(sx, sy, this.cellW * 0.22, this.cellH * 0.14);
-        }
-      }
+      paintRiver(this, {
+        centerX: this.cx(col),
+        width: this.cellW,
+        top: HEADER,
+        bottom: this.L.narrationY,
+        boardY: this.boardY,
+        cellH: this.cellH,
+        rows: log.board.rows,
+        fordRow: water.some((f) => f.x === col && f.y === log.ford) ? undefined : log.ford,
+      });
     }
     for (const f of features) {
       if (f.kind === 'tree') this.tree(this.cx(f.x), this.cy(f.y) + this.cellH * 0.45, 0.32, f.x * 7 + f.y);
@@ -795,6 +779,7 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     this.round = r;
+    if (this.roundText) setKitText(this.roundText, `الجولة ${arDigits(r)}`);
     this.say(this.terrainSays.get(r) ?? narrateRound(this.log, r, this.names).text);
 
     const moves = events.filter((e) => e.t === 'move' || e.t === 'enter');
@@ -813,20 +798,37 @@ export class ArenaScene extends Phaser.Scene {
       // A squad that stays put but meets a new foe steps back from the edge: melee never stands on a foe.
       if (changed && !movers.has(id) && !a.gone) walks.push(this.shuffle(a, r));
     }
+    // Highlight the first ford and deep-water entry in this round without covering every moving squad.
+    const crossings = [events.find((e) => e.t === 'ford'), events.find((e) => e.t === 'wade')];
+    let fordSound = false;
+    let waterSound = false;
     for (const e of events) {
       if (e.t === 'enter') walks.push(this.enter(e.s, e.x, e.y, r));
-      else if (e.t === 'move') walks.push(this.move(e.s, e.x, e.y, r));
+      else if (e.t === 'move') {
+        const crossing = crossings.find((step) => step?.s === e.s && step.x === e.x && step.y === e.y);
+        const actor = this.actors.get(e.s);
+        const fordCue: boolean = !fordSound && !!actor && crossing?.t === 'ford';
+        const waterCue: boolean = !waterSound && !!actor && !actor.wet && this.isWater(e.x, e.y);
+        fordSound ||= fordCue;
+        waterSound ||= waterCue;
+        walks.push(this.move(e.s, e.x, e.y, r, WALK_MS_PER_CELL, crossing, fordCue || waterCue));
+      }
     }
     // Strikes wait for every walk of the round (stagger included): moves first, then attacks.
     const attackAt = attackStart(walks);
     let lastLand = 0;
     let heavy = false;
+    let breaking = false;
     const strikers = new Set<number>();
     for (const e of events) {
       if (e.t !== 'hit' && e.t !== 'wall' && e.t !== 'heal') continue;
       const a = this.actors.get(e.s);
       if (!a) continue;
       const land = LAND_AFTER[a.unit];
+      if ((e.t === 'hit' || e.t === 'wall') && e.broken && !breaking) {
+        breaking = true;
+        this.time.delayedCall(attackAt + land, () => play('buildStart'));
+      }
       lastLand = Math.max(lastLand, land);
       if (!strikers.has(e.s)) {
         strikers.add(e.s);
@@ -843,7 +845,8 @@ export class ArenaScene extends Phaser.Scene {
         this.time.delayedCall(attackAt + land, () => this.heal(e.s, e.to, e.back));
       }
     }
-    if (strikers.size) this.time.delayedCall(attackAt + lastLand, () => play(heavy ? 'hitHeavy' : 'hit'));
+    if (strikers.size && !breaking)
+      this.time.delayedCall(attackAt + lastLand, () => play(heavy ? 'hitHeavy' : 'hit'));
 
     // Deaths, routs and the true counts from the frame, so the picture never drifts from the log.
     const settle = (strikers.size ? attackAt + lastLand : moves.length ? attackAt : 0) + 120;
@@ -870,7 +873,7 @@ export class ArenaScene extends Phaser.Scene {
     const closing = [...after].some(([id, lean]) => during.get(id) !== lean);
 
     const ribbon = this.moments.get(r);
-    if (ribbon) this.time.delayedCall(settle + 80, () => this.moment(ribbon));
+    if (ribbon) this.time.delayedCall(settle + 80, () => this.moment(ribbon, !breaking));
     const beat = closing ? Math.max(ROUND_BEAT, this.ms(SHUFFLE_MS) + 120) : ROUND_BEAT;
     const length = Math.max(settle + beat, 700) + (ribbon ? MOMENT_HOLD : 0);
     this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
@@ -891,7 +894,15 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** Walk to cell (x, y): every figure runs its own run frames, a little staggered and bobbing, then idles. */
-  private move(id: number, x: number, y: number, round: number, duration = WALK_MS_PER_CELL): number {
+  private move(
+    id: number,
+    x: number,
+    y: number,
+    round: number,
+    duration: number,
+    crossing?: RiverStep,
+    crossingSound = false,
+  ): number {
     const a = this.actors.get(id);
     if (!a) return 0;
     const tx = this.cx(x);
@@ -912,10 +923,13 @@ export class ArenaScene extends Phaser.Scene {
       });
     this.time.delayedCall(dur + longest, () => {
       if (a.gone) return;
+      if (crossingSound) play(into ? 'waterStep' : 'step');
       this.setWet(a, into, true);
+      if (crossing?.t === 'ford') this.floatOn(a, 'المخاضة', '#ffe7a8');
+      if (crossing?.t === 'wade') this.floatOn(a, 'عبور بطيء', '#d0f3ff');
       if (this.reduced) return;
       if (into) this.fx('splash', tx, ty + this.cellH * 0.2, 0.35);
-      else this.fx('dust1', tx, ty + this.cellH * 0.22, 0.35);
+      else if (crossing?.t !== 'ford') this.fx('dust1', tx, ty + this.cellH * 0.22, 0.35);
     });
     return dur;
   }
@@ -1356,7 +1370,7 @@ export class ArenaScene extends Phaser.Scene {
     t.setPosition(x, y);
     this.tweens.add({
       targets: t,
-      y: y - 18,
+      y: this.reduced ? y : y - 18,
       alpha: 0,
       duration: this.ms(900),
       delay: 150,
@@ -1368,7 +1382,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** One of the battle's few big moments (a wall falling, a squad wiped by a crit): a ribbon across the arena. */
-  private moment(text: string) {
+  private moment(text: string, cue: boolean) {
     const ribbon = kitBanner(
       this,
       this.w / 2,
@@ -1378,7 +1392,7 @@ export class ArenaScene extends Phaser.Scene {
       'red',
     );
     ribbon.setDepth(DEPTH_UI - 1).setScale(this.reduced ? 0.72 : 0.2);
-    play('hitHeavy');
+    if (cue) play('hitHeavy');
     if (!this.reduced) this.tweens.add({ targets: ribbon, scale: 0.72, duration: 220, ease: 'Back.easeOut' });
     this.tweens.add({
       targets: ribbon,
@@ -1629,7 +1643,9 @@ export class ArenaScene extends Phaser.Scene {
       26,
     );
     ribbon.setScale(0.8);
-    const effect = kitText(this, this.w / 2, top + 66, effectLine(this.opts.effect, winner, this.opts.kind), {
+    const attacker = losses(log, 'attacker');
+    const consequence = effectLine(this.opts.effect, winner, this.opts.kind, attacker.left + attacker.fled);
+    const effect = kitText(this, this.w / 2, top + 66, consequence, {
       size: 15,
       bold: true,
       align: 'center',
@@ -1637,14 +1653,14 @@ export class ArenaScene extends Phaser.Scene {
       color: winner === 'attacker' && this.opts.kind === 'march' ? COLORS.bad : COLORS.ink,
     });
     const rows = (['attacker', 'defender'] as const).map((side, i) => {
-      const l = losses(log, side);
+      const l = side === 'attacker' ? attacker : losses(log, side);
       return kitRow(this, {
         x: x0 + 20,
         y: top + 94 + i * 62,
         w: pw - 40,
-        title: names[side],
+        title: `${side === 'attacker' ? 'المهاجم' : 'المدافع'} · ${names[side]}`,
         subtitle: lossLine(l),
-        value: `فاضل ${arDigits(l.left)}`,
+        value: `نجا ${arDigits(l.left + l.fled)}`,
       });
     });
     const bw = (pw - 52) / 2;

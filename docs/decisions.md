@@ -361,6 +361,22 @@ User-approved: terrain must be a decision, not scenery. Sim version 3. All numbe
   shows the unseen count and opens the inbox sheet (all kinds, "تمام على الكل"). Watching does not mark a
   card seen; "تمام" does. A card that arrives while the map is open also gets one toast.
 
+## 2026-12-02: balance pass (`v2-balance`)
+
+Rules decided by the main session, values are first-pass and live in `packages/shared/src/config/`:
+
+- **Unpaid wages → desertion.** Gold at 0 with net gold rate < 0: every garrison stack and every marching/returning
+  army stack loses 2%/h (min 1), by a `desertion` event (idempotent via the stock check, `kingdoms.last_deserted_at`,
+  at most once an hour, like starvation). A `gold_low` event warns 3 h before gold runs out. Both write a `wages`
+  inbox card and push (once per 6 h). An army that deserts to zero is closed without a battle.
+- **Home guard.** Region garrison smaller than `HOME_GUARD` (40 + 12 × fort level) is topped up with free levy for
+  the battle only: never stored, no upkeep, never marches; survivors of it are not added to the garrison. Formation
+  view has `homeGuard`; the editor title and the garrison card show "حرس". Bandits unchanged.
+- **Gold.** Vein output 4 → 14 per star, soldier gold salary 0.5 → 0.25 (healer 1 → 0.5). Bots never planned for gold, so
+  the first step (+50%, −25%) was not enough: gold was empty in 55–66% of kingdom-days.
+- **Sinks.** `SITE_COST_GROWTH` 1.7 → 2.6 (upgrades at level 3+ now cost far more); forest 10 → 8, quarry 8 → 5 per star.
+- Measured with the bot season runner, seeds 1–3, 6 and 12 players: see the report in `docs/progress.md`.
+
 ## 2026-12-02: bot season runner (step 11 bot half, `v2-bot-season`)
 
 - **Runner:** `pnpm playtest:season [--players 6..12] [--seed S] [--days 21] [--out dir]` (`apps/worker/src/season/`).

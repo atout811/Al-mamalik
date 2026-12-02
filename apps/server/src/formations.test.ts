@@ -130,8 +130,21 @@ describe('region defence formation', () => {
       ['levy', 30, 0],
       ['archer', 10, 1],
       ['levy', 10, null],
+      ['levy', 2, null], // home guard tops the garrison up to its size (GDD §8)
     ]);
     expect(side.fortPieces).toHaveLength(3);
+  });
+});
+
+describe('home guard', () => {
+  it('an empty region defends with a free levy militia that is never stored', async () => {
+    await db.query('delete from garrisons where region_id = $1', [capitalId]);
+    const { side, militia } = await resolveRegionDefence(db, capitalId);
+    expect(militia).toBeGreaterThan(0);
+    expect(side.squads.reduce((n, q) => n + q.size, 0)).toBe(militia);
+    const v = view(await call('GET', `regions/${capitalId}/formation`));
+    expect(v.homeGuard).toBe(militia);
+    expect(v.garrison).toEqual({});
   });
 });
 

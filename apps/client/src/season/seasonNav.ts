@@ -14,7 +14,17 @@
 export const OVERLAY_KEY = 'mamalikOverlay';
 
 export type OverlayId =
-  'card' | 'march' | 'army' | 'stock' | 'menu' | 'editor' | 'arena' | 'replay' | 'inbox' | 'journal';
+  | 'card'
+  | 'march'
+  | 'army'
+  | 'warning'
+  | 'stock'
+  | 'menu'
+  | 'editor'
+  | 'arena'
+  | 'replay'
+  | 'inbox'
+  | 'journal';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;
 

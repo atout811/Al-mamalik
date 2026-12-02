@@ -111,6 +111,20 @@ export function liveProgress(a: Pick<MapArmyView, 'progress' | 'legEndsAt'>, fet
   return Math.min(1, a.progress + (1 - a.progress) * done);
 }
 
+export const WARNING_SHEET_MAX_HEIGHT = 0.5;
+
+export function activeWarnings(map: SeasonMapView, now: number): MapWarningView[] {
+  return map.warnings.filter((w) => w.arrivesAt > now).sort((a, b) => a.arrivesAt - b.arrivesAt);
+}
+
+/** Display only the current, visible leg sent by the server. The rest of the march is unknown. */
+export function visibleWarningLeg(map: SeasonMapView, warning: MapWarningView): MapArmyView | undefined {
+  const army = map.armies.find((a) => a.id === warning.armyId && a.status === 'marching');
+  if (!army) return;
+  const visible = (id: string) => map.regions.some((r) => r.id === id && r.fog === 'visible');
+  if (visible(army.from) && visible(army.to)) return army;
+}
+
 export type ArmyKind = 'incoming' | 'mine' | 'other';
 
 export interface ArmyGroup {

@@ -3,6 +3,7 @@
  * these helpers count who eats, and schedule the starvation event for when food is projected to hit 0.
  */
 import {
+  GOLD_WARNING_HOURS,
   runsOutAt,
   upkeepPerHour,
   type SimCounts,
@@ -13,6 +14,8 @@ import {
 import type { Queryable } from '../db.ts';
 
 export const STARVATION_EVENT = 'starvation';
+export const DESERTION_EVENT = 'desertion';
+export const GOLD_WARNING_EVENT = 'gold_low';
 const HOUR = 3_600_000;
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -83,4 +86,52 @@ export async function scheduleStarvation(
       `starve:${kingdomId}:${Math.round(at)}`,
     ],
   );
+}
+
+/**
+ * Keeps one pending desertion event (gold projected at 0, never sooner than an hour after the last loss) and one
+ * pending gold warning (GOLD_WARNING_HOURS before gold runs out) per kingdom.
+ */
+export async function scheduleDesertion(
+  tx: Queryable,
+  kingdomId: string,
+  stock: Stockpile,
+  now: UtcMillis,
+): Promise<void> {
+  await tx.query(
+    `update scheduled_events set status = 'cancelled'
+     where type = any($1::text[]) and status = 'pending' and payload->>'kingdomId' = $2`,
+    [[DESERTION_EVENT, GOLD_WARNING_EVENT], kingdomId],
+  );
+  const out = runsOutAt(stock.gold, now);
+  if (out === null) return;
+  const [k] = await tx.query<{ season_id: string; last_deserted_at: Date | null }>(
+    'select season_id, last_deserted_at from kingdoms where id = $1',
+    [kingdomId],
+  );
+  if (!k) return;
+  const earliest = k.last_deserted_at ? k.last_deserted_at.getTime() + HOUR : 0;
+  const plan: [string, number, string][] = [
+    [
+      DESERTION_EVENT,
+      Math.max(out, earliest, now),
+      `desert:${kingdomId}:${Math.round(Math.max(out, earliest, now))}`,
+    ],
+  ];
+  // Warn only while some gold is left; once it is gone the desertion card says so. The key is per hour of the
+  // projected run-out, so small recomputes reuse one event instead of piling up new ones.
+  if (out > now)
+    plan.push([
+      GOLD_WARNING_EVENT,
+      Math.max(out - GOLD_WARNING_HOURS * HOUR, now),
+      `goldlow:${kingdomId}:${Math.floor(out / HOUR)}`,
+    ]);
+  for (const [type, at, key] of plan)
+    await tx.query(
+      `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+       values ($1, $2, $3, $4, $5)
+       on conflict (idempotency_key) do update set status = 'pending', fires_at = excluded.fires_at
+         where scheduled_events.status = 'cancelled'`,
+      [k.season_id, type, JSON.stringify({ kingdomId }), iso(at), key],
+    );
 }

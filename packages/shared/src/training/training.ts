@@ -11,6 +11,8 @@ import type { StockAmounts, StockCost } from '../config/economy.ts';
 import {
   BARRACKS_LEVELS,
   GARRISON_MOVES_MAX,
+  DESERTION_HOURLY_LOSS,
+  HOME_GUARD,
   STARVATION_HOURLY_LOSS,
   TRAIN_ABROAD_FOOD_MULTIPLIER,
   TRAIN_QUEUE_WAITING,
@@ -130,6 +132,26 @@ export function runsOutAt(state: ResourceState, now: UtcMillis): UtcMillis | nul
 /** Soldiers lost from one stack in one starving hour (at least 1 while any stand). */
 export const starvationLoss = (count: number): number =>
   count <= 0 ? 0 : Math.min(count, Math.max(1, Math.ceil(count * STARVATION_HOURLY_LOSS)));
+
+/** Soldiers lost from one stack in one hour of unpaid wages (at least 1 while any stand). */
+export const desertionLoss = (count: number): number =>
+  count <= 0 ? 0 : Math.min(count, Math.max(1, Math.ceil(count * DESERTION_HOURLY_LOSS)));
+
+/** Size of the free home-guard militia for a region with this fort level. */
+export const homeGuardSize = (fortLevel: number): number =>
+  HOME_GUARD.base + HOME_GUARD.perFortLevel * Math.max(0, fortLevel);
+
+/** Fills a garrison up to the militia size with levy. Returns the counts and how many levy are militia. */
+export function withHomeGuard(
+  garrison: SimCounts,
+  fortLevel: number,
+): { counts: SimCounts; militia: number } {
+  const have = SIM_UNITS.reduce((n, u) => n + (garrison[u] ?? 0), 0);
+  const militia = Math.max(0, homeGuardSize(fortLevel) - have);
+  return militia
+    ? { counts: { ...garrison, levy: (garrison.levy ?? 0) + militia }, militia }
+    : { counts: garrison, militia: 0 };
+}
 
 // ----------------------------------------------------------------------------------------------
 // Garrison moves

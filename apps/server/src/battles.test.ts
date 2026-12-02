@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { ARENA, BATTLE_SIM, DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle } from '@mamalik/shared';
+import {
+  ARENA,
+  BATTLE_SIM,
+  DUMMY_ARMIES,
+  SAMPLE_FORMATION,
+  TrainingCommand,
+  simulateBattle,
+  type JournalData,
+} from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
-import { recordBattle } from './services/battles.ts';
+import { compareTraining, recordBattle } from './services/battles.ts';
+import { completeJournal } from './services/journal.ts';
 import { seedActiveSeason, type SeededSeason } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -85,6 +94,88 @@ describe('stored battles and their replay', () => {
 });
 
 describe('training arena', () => {
+  it('compares formations with the same server seed and conditions', async () => {
+    const original = [{ unit: 'levy' as const, size: 20, col: 0, row: 0 }];
+    const revised = [{ unit: 'levy' as const, size: 20, col: 1, row: 2 }];
+    const res = await app.inject({
+      method: 'POST',
+      url: `/rooms/${seeded.roomId}/training/compare`,
+      headers: as(A),
+      payload: { dummy: 'balanced', terrain: 'forest', original, revised },
+    });
+    expect(res.statusCode).toBe(200);
+    const result = res.json();
+    const stored = await db.query<{ seed: string }>('select seed from battles where id in ($1, $2)', [
+      result.original.id,
+      result.revised.id,
+    ]);
+    expect(stored.map((row) => row.seed)).toEqual(['fixed-seed', 'fixed-seed']);
+    for (const [key, squads] of [
+      ['original', original],
+      ['revised', revised],
+    ] as const) {
+      const expected = simulateBattle(
+        { squads },
+        DUMMY_ARMIES.balanced.side,
+        { terrain: 'forest', fortLevel: 0 },
+        'fixed-seed',
+      );
+      expect(result[key].log).toEqual(JSON.parse(JSON.stringify(expected.log)));
+      expect(result[key]).not.toHaveProperty('seed');
+    }
+    const bad = await app.inject({
+      method: 'POST',
+      url: `/rooms/${seeded.roomId}/training/compare`,
+      headers: as(A),
+      payload: { dummy: 'balanced', original, revised: [] },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(await db.query('select id from battles')).toHaveLength(2);
+  });
+
+  it('rolls back both runs if the second insert fails', async () => {
+    const command = TrainingCommand.parse({ dummy: 'balanced' });
+    let inserts = 0;
+    const failingDb = {
+      ...db,
+      transaction: <T>(fn: Parameters<typeof db.transaction<T>>[0]) =>
+        db.transaction((tx) =>
+          fn({
+            query: async (sql, params) => {
+              if (sql.includes('insert into battles') && ++inserts === 2)
+                throw new Error('second insert failed');
+              return tx.query(sql, params);
+            },
+          }),
+        ),
+    };
+    await expect(
+      compareTraining(failingDb, seeded.kingdoms[0]?.id ?? '', command, command, STARTS, 'seed'),
+    ).rejects.toThrow('second insert failed');
+    expect(await db.query('select id from battles')).toHaveLength(0);
+  });
+
+  it('does not change daily standings or journal battle counts', async () => {
+    await db.transaction((tx) => completeJournal(tx, { seasonId: seeded.seasonId }, STARTS));
+    const [before] = await db.query<{ data: JournalData }>('select data from chronicle_entries');
+    const squads = [{ unit: 'levy', size: 20, col: 0, row: 0 }];
+    const res = await app.inject({
+      method: 'POST',
+      url: `/rooms/${seeded.roomId}/training/compare`,
+      headers: as(A),
+      payload: { dummy: 'balanced', original: squads, revised: squads },
+    });
+    expect(res.statusCode).toBe(200);
+    await db.transaction((tx) =>
+      completeJournal(tx, { seasonId: seeded.seasonId }, STARTS + 24 * 60 * 60 * 1000),
+    );
+    const rows = await db.query<{ data: JournalData }>(
+      'select data from chronicle_entries order by published_at',
+    );
+    expect(rows[1]?.data.ranking).toEqual(before?.data.ranking);
+    expect(rows[1]?.data.battleTotal).toBe(0);
+  });
+
   it('runs the sample army against a dummy and returns a training replay', async () => {
     const res = await train(A, { dummy: 'balanced', terrain: 'forest' });
     expect(res.statusCode).toBe(200);

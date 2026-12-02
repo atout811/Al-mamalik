@@ -6,7 +6,7 @@
 ## 0. قبل ما تبدأ
 
 - ارفع الفرع على GitHub (الريبو لازم يكون عليه `Dockerfile` في الجذر).
-- جهّز القيم من لوحة Supabase (project `veqnaetalbqvvdzthuew`):
+- جهّز القيم من لوحة Supabase بتاعة مشروع الـ playtest (`sssmxfuakzooxovzkaju`، مش مشروع التطوير `veqnaetalbqvvdzthuew`):
   - `SUPABASE_URL` و `VITE_SUPABASE_URL`: Project Settings → API → Project URL.
   - `VITE_SUPABASE_ANON_KEY`: نفس الصفحة، المفتاح الـ anon/publishable (عادي يظهر في المتصفح).
   - `DATABASE_URL`: Project Settings → Database → Connection string → **Session pooler** (بورت 5432). لا تستعمل الـ direct لأنه IPv6 بس.
@@ -58,6 +58,9 @@ npx web-push generate-vapid-keys
 5. بعد أول build انسخ الرابط (`https://xxx.pages.dev`) وارجع حطه في `APP_URL` و`CORS_ORIGINS` في السيرفر، وأعد تشغيل الخدمة.
 
 ## 4. Supabase
+
+**الجداول:** أول مرة: `supabase/apply-v2-live.sql` في SQL Editor. وبعده (أو بعد أي migration جديد): `supabase/apply-live-catchup.sql`.
+الملف ده آمن لو اتشغّل أكتر من مرة، ولازم يتشغّل **قبل** ما السيرفر الجديد يتنشر، وإلا البناء والتدريب هيرجعوا 500.
 
 Authentication → **URL Configuration**:
 

@@ -148,13 +148,14 @@ export const arabicDigits = (n: number | string): string =>
 
 const kingdom = (name: string) => `مملكة ${name}`;
 
-export function journalBattleLine(b: JournalBattle): string {
+export function journalBattleLine(b: JournalBattle, withIcon = true): string {
   const target = b.defenderName ? kingdom(b.defenderName) : 'قطاع الطرق';
+  const icon = withIcon ? (b.attackerWon ? '⚔️ ' : '🛡️ ') : '';
   if (b.attackerWon)
     return b.occupied
-      ? `⚔️ ${kingdom(b.attackerName)} ضربت ${target} في ${b.regionName} واخدت الإقليم`
-      : `⚔️ ${kingdom(b.attackerName)} كسرت ${target} في ${b.regionName}`;
-  return `🛡️ ${target} صدّ ${kingdom(b.attackerName)} في ${b.regionName}`;
+      ? `${icon}${kingdom(b.attackerName)} أخدت ${b.regionName} من ${target}`
+      : `${icon}${kingdom(b.attackerName)} كسبت معركة ${b.regionName} ضد ${target}`;
+  return `${icon}${target} صدّ هجوم ${kingdom(b.attackerName)} على ${b.regionName}`;
 }
 
 /** The replay link for a battle. `base` is the app's public address (no trailing slash). */
@@ -164,16 +165,19 @@ export const replayLink = (base: string, token: string): string => `${base.repla
 export function formatGroupJournal(data: JournalData, linkBase: string): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${arabicDigits(data.dayNumber)}`, ''];
 
-  if (data.battles.length === 0) {
+  const [lead, ...others] = data.battles;
+  if (!lead) {
     lines.push('😴 يوم هادي، مفيش معارك إمبارح.');
   } else {
-    lines.push('⚔️ أهم المعارك');
-    data.battles.forEach((b, i) => {
-      lines.push(`${arabicDigits(i + 1)}- ${journalBattleLine(b)}`);
+    lines.push('خبر اليوم', journalBattleLine(lead));
+    if (linkBase) lines.push(`▶️ اتفرج: ${replayLink(linkBase, lead.token)}`);
+    if (others.length) lines.push('', 'معارك تانية');
+    for (const b of others) {
+      lines.push(journalBattleLine(b));
       if (linkBase) lines.push(`▶️ اتفرج: ${replayLink(linkBase, b.token)}`);
-    });
+    }
     const rest = data.battleTotal - data.battles.length;
-    if (rest > 0) lines.push(`وفيه ${arabicDigits(rest)} معارك تانية أصغر.`);
+    if (rest > 0) lines.push(`معارك تانية في اليوم: ${arabicDigits(rest)}`);
   }
 
   if (data.changes.length > 0) {

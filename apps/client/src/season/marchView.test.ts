@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MapArmyView, MapViewRegion, MapWarningView, SeasonMapView } from '@mamalik/shared';
 import {
+  activeWarnings,
   arrivalText,
   attackOption,
   chipTime,
@@ -13,6 +14,7 @@ import {
   pointAlong,
   roadCurve,
   segmentKey,
+  visibleWarningLeg,
   withMapDefaults,
 } from './marchView.ts';
 
@@ -129,6 +131,35 @@ const region = (id: string, ownerId: string | null, over: Partial<MapViewRegion>
   economy: null,
   stabilizingUntil: null,
   ...over,
+});
+
+describe('incoming attacks', () => {
+  const a = warning('x');
+  const b = { ...warning('y'), arrivesAt: 6000 };
+  const incoming = army('x');
+  const map = {
+    myKingdomId: 'me',
+    kingdoms: [],
+    regions: [region('a', 'k2'), region('b', 'me')],
+    warnings: [b, a],
+    armies: [incoming],
+  } as unknown as SeasonMapView;
+
+  it('sorts by arrival and drops an expired warning at its deadline', () => {
+    expect(activeWarnings(map, 4999)).toEqual([a, b]);
+    expect(activeWarnings(map, 5000)).toEqual([b]);
+  });
+
+  it('only outlines the actual leg, while both endpoints are visible', () => {
+    expect(visibleWarningLeg(map, a)).toBe(incoming);
+    expect(visibleWarningLeg({ ...map, armies: [{ ...incoming, status: 'returning' }] }, a)).toBeUndefined();
+    expect(
+      visibleWarningLeg(
+        { ...map, regions: [region('a', 'k2', { fog: 'remembered' }), region('b', 'me')] },
+        a,
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe('march targets and goals', () => {

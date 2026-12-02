@@ -37,7 +37,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     cost: { food: 30, wood: 30, iron: 5 },
     seconds: 45,
     unlockLevel: 1,
-    upkeep: { food: 1, gold: 0.5 },
+    upkeep: { food: 1, gold: 0.25 },
   },
   swordsman: {
     id: 'swordsman',
@@ -46,7 +46,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     cost: { food: 30, iron: 15, gold: 5 },
     seconds: 50,
     unlockLevel: 1,
-    upkeep: { food: 1, gold: 0.5 },
+    upkeep: { food: 1, gold: 0.25 },
   },
   archer: {
     id: 'archer',
@@ -55,7 +55,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     cost: { food: 25, wood: 40, iron: 5 },
     seconds: 50,
     unlockLevel: 1,
-    upkeep: { food: 1, gold: 0.5 },
+    upkeep: { food: 1, gold: 0.25 },
   },
   healer: {
     id: 'healer',
@@ -64,7 +64,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     cost: { food: 40, wood: 20, gold: 20 },
     seconds: 90,
     unlockLevel: 2,
-    upkeep: { food: 1, gold: 1 },
+    upkeep: { food: 1, gold: 0.5 },
   },
 };
 
@@ -91,6 +91,14 @@ export const TRAIN_REFUND = { queued: 1, inProgress: 0.5 } as const;
 export const TRAIN_ABROAD_FOOD_MULTIPLIER = 2;
 /** Share of each garrison stack lost per hour while the kingdom has no food (GDD §7: 5%). Applied by event. */
 export const STARVATION_HOURLY_LOSS = 0.05;
+
+/** GDD §7: while gold is 0 and wages go unpaid, every garrison stack and marching army loses this share per hour (min 1). Applied by event. */
+export const DESERTION_HOURLY_LOSS = 0.02;
+/** The player is warned (inbox + push) this long before gold is projected to hit 0. */
+export const GOLD_WARNING_HOURS = 3;
+
+/** GDD §8: a free militia of levy stands in every owned region whose garrison is smaller. It costs no upkeep and never marches. */
+export const HOME_GUARD = { base: 40, perFortLevel: 12 } as const;
 
 /** Moving troops between two own regions joined by a road (GDD §7). Troops are in neither garrison meanwhile. */
 export const GARRISON_MOVE_MINUTES = 30;

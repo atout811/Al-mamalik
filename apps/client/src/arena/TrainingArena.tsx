@@ -19,6 +19,7 @@ import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { play } from '../ui/sound.ts';
 import { ArenaPlayer } from './ArenaPlayer.tsx';
+import { losses } from './timeline.ts';
 
 export const TERRAIN_AR: Record<SimTerrain, string> = {
   plain: 'سهل',
@@ -34,6 +35,7 @@ export function TrainingArena({
   onClose,
   squads,
   armyName,
+  originalSquads,
   initialTerrain = 'plain',
 }: {
   roomId: string;
@@ -41,11 +43,17 @@ export function TrainingArena({
   /** My formation to try; omitted = the sample army. */
   squads?: SimSquadInput[];
   armyName?: string;
+  originalSquads?: SimSquadInput[];
   initialTerrain?: SimTerrain;
 }) {
   const [terrain, setTerrain] = useState<SimTerrain>(initialTerrain);
   const [busy, setBusy] = useState<DummyId | null>(null);
   const [battle, setBattle] = useState<BattleReplayView | null>(null);
+  const [comparison, setComparison] = useState<{
+    original: BattleReplayView;
+    revised: BattleReplayView;
+  } | null>(null);
+  const [compare, setCompare] = useState(false);
   const [past, setPast] = useState<BattleListItem[] | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
 
@@ -63,11 +71,15 @@ export function TrainingArena({
     if (busy) return;
     play('march');
     setBusy(dummy);
-    api
-      .training(roomId, { dummy, terrain, ...(squads ? { squads } : {}) })
-      .then(({ battle: b }) => setBattle(b))
-      .catch(fail)
-      .finally(() => setBusy(null));
+    const request =
+      compare && squads && originalSquads
+        ? api
+            .compareTraining(roomId, { dummy, terrain, original: originalSquads, revised: squads })
+            .then((result) => setComparison(result))
+        : api
+            .training(roomId, { dummy, terrain, ...(squads ? { squads } : {}) })
+            .then(({ battle: b }) => setBattle(b));
+    request.catch(fail).finally(() => setBusy(null));
   };
   const open = (id: string) => {
     api
@@ -92,12 +104,66 @@ export function TrainingArena({
       />
     );
 
+  if (comparison) {
+    const summary = (b: BattleReplayView) =>
+      `${b.winner === 'attacker' ? 'انتصار' : 'هزيمة'} · خسائر ${arDigits(losses(b.log, 'attacker').lost)}`;
+    return (
+      <PanelCanvas
+        mode="modal"
+        label="مقارنة التدريب"
+        model={{
+          title: 'مقارنة التدريب',
+          blocks: [
+            { k: 'text', text: 'نفس الخصم والأرض وظروف التجربة.', size: 14 },
+            {
+              k: 'row',
+              title: 'التشكيلة المحفوظة',
+              subtitle: summary(comparison.original),
+              value: 'إعادة ‹',
+              h: 64,
+              onTap: () => setBattle(comparison.original),
+            },
+            {
+              k: 'row',
+              title: 'التشكيلة المعدّلة',
+              subtitle: summary(comparison.revised),
+              value: 'إعادة ‹',
+              h: 64,
+              onTap: () => setBattle(comparison.revised),
+            },
+            {
+              k: 'button',
+              label: 'جرّب تاني',
+              onTap: () => {
+                setComparison(null);
+                loadPast();
+              },
+            },
+          ],
+          onClose,
+          ...(toast ? { toast } : {}),
+        }}
+      />
+    );
+  }
+
   const blocks: Block[] = [
     {
       k: 'text',
       text: 'جرّب جيشك قدام جيش وهمي. مفيش خساير بجد، والمعركة بتتحسب زي الحقيقية بالظبط.',
       size: 15,
     },
+    ...(squads?.length && originalSquads?.length
+      ? [
+          {
+            k: 'chips' as const,
+            items: [
+              { label: 'جرّب المعدّلة', on: !compare, onTap: () => setCompare(false) },
+              { label: 'قارن بالمحفوظة', on: compare, onTap: () => setCompare(true) },
+            ],
+          },
+        ]
+      : []),
     { k: 'heading', text: 'الأرض' },
     {
       k: 'chips',

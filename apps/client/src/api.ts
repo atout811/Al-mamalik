@@ -570,6 +570,15 @@ const realApi = {
   roomBattles: (roomId: string) => request<{ battles: BattleListItem[] }>('GET', `/rooms/${roomId}/battles`),
   training: (roomId: string, body: { dummy: DummyId; terrain: SimTerrain; squads?: SimSquadInput[] }) =>
     request<{ battle: BattleReplayView }>('POST', `/rooms/${roomId}/training`, body),
+  compareTraining: (
+    roomId: string,
+    body: { dummy: DummyId; terrain: SimTerrain; original: SimSquadInput[]; revised: SimSquadInput[] },
+  ) =>
+    request<{ original: BattleReplayView; revised: BattleReplayView }>(
+      'POST',
+      `/rooms/${roomId}/training/compare`,
+      body,
+    ),
   regionFormation: (roomId: string, regionId: string) =>
     request<{ formation: RegionFormationView }>('GET', `/rooms/${roomId}/regions/${regionId}/formation`),
   saveFormation: (

@@ -35,12 +35,45 @@ export function setAudioPreference(key: keyof Preferences, value: boolean): void
 let tapped = false;
 let context: AudioContext | undefined;
 let gain: GainNode | undefined;
-const samples = new Map<SfxName, Promise<AudioBuffer | undefined>>();
-const VOLUME: Partial<Record<SfxName, number>> = { tap: 0.22, page: 0.28, hit: 0.28, hitHeavy: 0.34 };
+type SoundName = SfxName | 'waterStep';
+const samples = new Map<SoundName, Promise<AudioBuffer | undefined>>();
+const VOLUME: Partial<Record<SoundName, number>> = {
+  tap: 0.22,
+  page: 0.28,
+  hit: 0.28,
+  hitHeavy: 0.34,
+  step: 0.25,
+  waterStep: 0.28,
+};
 
-function sample(audio: AudioContext, name: SfxName) {
+/** A short splash with a second, quieter spray. Generated once for this audio context. */
+function waterStep(audio: AudioContext): AudioBuffer {
+  const duration = 0.23;
+  const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * duration), audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  let low = 0;
+  let state = 17;
+  for (let i = 0; i < data.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const white = state / 0x80000000 - 1;
+    low += (white - low) * 0.23;
+    const t = i / audio.sampleRate;
+    const spray = Math.max(0, t - 0.042);
+    const envelope =
+      Math.min(1, t * 150) * Math.exp(-23 * t) + Math.min(0.4, spray * 25) * Math.exp(-25 * spray);
+    data[i] = (low * 0.8 + white * 0.13) * envelope;
+  }
+  return buffer;
+}
+
+function sample(audio: AudioContext, name: SoundName) {
   const cached = samples.get(name);
   if (cached) return cached;
+  if (name === 'waterStep') {
+    const generated = Promise.resolve(waterStep(audio));
+    samples.set(name, generated);
+    return generated;
+  }
   const loading = fetch(`/assets/sfx/${name}.ogg`)
     .then((response) => {
       if (!response.ok) throw new Error('Sound unavailable');
@@ -55,7 +88,7 @@ function sample(audio: AudioContext, name: SfxName) {
   return loading;
 }
 
-export function play(name: SfxName): void {
+export function play(name: SoundName): void {
   if (preferences.muted || document.hidden || !context || !gain) return;
   const audio = context;
   const output = gain;

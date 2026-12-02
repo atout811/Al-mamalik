@@ -11,6 +11,9 @@ import {
   planGarrisonMove,
   planTrain,
   spendStock,
+  desertionLoss,
+  runsOutAt,
+  GOLD_WARNING_HOURS,
   starvationLoss,
   stockAt,
   stockShortfall,
@@ -24,11 +27,12 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { enqueuePush } from './push.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
-import { STARVATION_EVENT } from './upkeep.ts';
+import { addInbox } from './inbox.ts';
+import { DESERTION_EVENT, GOLD_WARNING_EVENT, STARVATION_EVENT } from './upkeep.ts';
 
 export const TRAIN_COMPLETE_EVENT = 'train_complete';
 export const GARRISON_ARRIVE_EVENT = 'garrison_arrive';
-export { STARVATION_EVENT };
+export { DESERTION_EVENT, GOLD_WARNING_EVENT, STARVATION_EVENT };
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -392,4 +396,102 @@ export async function completeStarvation(
       url: '/',
     });
   }
+}
+
+// ----------------------------------------------------------------------------------------------
+// Unpaid wages
+// ----------------------------------------------------------------------------------------------
+
+const SIX_HOURS = 21_600_000;
+
+/** Worker handler: gold is 0 and wages are unpaid, so garrisons and armies lose a share (GDD §7). Idempotent via the stock check. */
+export async function completeDesertion(
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  firesAt: UtcMillis,
+): Promise<void> {
+  const kingdomId = typeof payload.kingdomId === 'string' ? payload.kingdomId : null;
+  if (!kingdomId) throw new Error('desertion: payload has no kingdomId');
+  const stock = await lockStock(tx, kingdomId);
+  if (currentAmount(stock.gold, firesAt) > 0.5 || stock.gold.ratePerHour >= 0) return;
+  const garrisons = await tx.query<{ region_id: string; unit_type: string; count: number }>(
+    `select g.region_id, g.unit_type, g.count from garrisons g join regions r on r.id = g.region_id
+     where r.owner_kingdom_id = $1 and g.count > 0 for update of g`,
+    [kingdomId],
+  );
+  let lost = 0;
+  for (const g of garrisons) {
+    const n = desertionLoss(g.count);
+    lost += n;
+    await tx.query(
+      'update garrisons set count = count - $3, updated_at = $4 where region_id = $1 and unit_type = $2',
+      [g.region_id, g.unit_type, n, iso(firesAt)],
+    );
+  }
+  const army = await tx.query<{ army_id: string; unit_type: string; count: number }>(
+    `select u.army_id, u.unit_type, u.count from army_units u join armies a on a.id = u.army_id
+     where a.kingdom_id = $1 and a.status in ('marching', 'returning') and u.count > 0 for update of u`,
+    [kingdomId],
+  );
+  for (const u of army) {
+    const n = desertionLoss(u.count);
+    lost += n;
+    await tx.query('update army_units set count = count - $3 where army_id = $1 and unit_type = $2', [
+      u.army_id,
+      u.unit_type,
+      n,
+    ]);
+  }
+  await tx.query('update kingdoms set last_deserted_at = $2 where id = $1', [kingdomId, iso(firesAt)]);
+  await recomputeEconomy(tx, kingdomId, firesAt);
+  if (lost <= 0) return;
+  const [open] = await tx.query<{ n: number }>(
+    `select count(*)::int as n from inbox_items where kingdom_id = $1 and kind = 'wages'
+     and data->>'stage' = 'desertion' and seen_at is null`,
+    [kingdomId],
+  );
+  const first = !open?.n;
+  await addInbox(
+    tx,
+    kingdomId,
+    'wages',
+    `desert:${Math.floor(firesAt / SIX_HOURS)}`,
+    { stage: 'desertion', lost },
+    firesAt,
+  );
+  const player = await playerOf(tx, kingdomId);
+  if (player && first)
+    await enqueuePush(tx, player, {
+      title: 'الدهب خلص',
+      body: `${lost} جندي هربوا عشان المرتبات. اكسب دهب أو قلّل الجيش`,
+      url: '/',
+    });
+}
+
+/** Worker handler: gold is projected to run out soon, so tell the player (once per 6 hours). */
+export async function completeGoldWarning(
+  tx: Queryable,
+  payload: Record<string, unknown>,
+  firesAt: UtcMillis,
+): Promise<void> {
+  const kingdomId = typeof payload.kingdomId === 'string' ? payload.kingdomId : null;
+  if (!kingdomId) throw new Error('gold_low: payload has no kingdomId');
+  const stock = await lockStock(tx, kingdomId);
+  const out = runsOutAt(stock.gold, firesAt);
+  // Not running out, still far off, or already gone (the desertion card covers that).
+  if (out === null || out <= firesAt || out - firesAt >(GOLD_WARNING_HOURS + 0.5) * 3_600_000) return;
+  const ref = `low:${Math.floor(firesAt / SIX_HOURS)}`;
+  const [seen] = await tx.query<{ n: number }>(
+    `select count(*)::int as n from inbox_items where kingdom_id = $1 and kind = 'wages' and ref = $2`,
+    [kingdomId, ref],
+  );
+  if (seen?.n) return;
+  await addInbox(tx, kingdomId, 'wages', ref, { stage: 'low' }, firesAt);
+  const player = await playerOf(tx, kingdomId);
+  if (player)
+    await enqueuePush(tx, player, {
+      title: 'الدهب هيخلص',
+      body: 'المرتبات هتقف. اكسب دهب أو قلّل الجيش قبل ما العساكر يهربوا',
+      url: '/',
+    });
 }

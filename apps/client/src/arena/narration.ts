@@ -203,9 +203,13 @@ export function effectLine(
   },
   winner: SimSideId,
   kind: 'march' | 'training',
+  attackerSurvivors?: number,
 ): string {
   if (kind === 'training') return 'تدريب: مفيش خساير بجد، جرّب تشكيلة تانية';
-  if (winner === 'defender') return 'الهجوم اتصد والجيش رجع باللي فاضل منه';
+  if (winner === 'defender')
+    return attackerSurvivors === 0
+      ? 'الهجوم اتصد ومحدش من الجيش المهاجم رجع'
+      : 'الهجوم اتصد والجيش رجع باللي فاضل منه';
   if (effect.occupied) return 'الإقليم اتاخد وبقى ملك المهاجم';
   if (effect.burned) return `اتحرق: ${BUILDING_AR[effect.burned] ?? effect.burned} نزل مستوى`;
   const loot = Object.entries(effect.loot ?? {}).filter(([, n]) => n > 0);

@@ -27,7 +27,7 @@ import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
-import { getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
+import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
 import { previewMarch, recallArmy, startMarch } from './services/march.ts';
 import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
@@ -456,6 +456,31 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const body = TrainingCommand.parse(req.body ?? {});
     if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
     return { battle: await runTraining(deps.db, kingdomId, body, now(), seed()) };
+  });
+
+  /** Compare two training formations under identical conditions with a fresh server-only seed. */
+  app.post('/rooms/:roomId/training/compare', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const input = req.body as {
+      dummy?: unknown;
+      terrain?: unknown;
+      original?: unknown;
+      revised?: unknown;
+    } | null;
+    const original = TrainingCommand.parse({
+      dummy: input?.dummy,
+      terrain: input?.terrain,
+      squads: input?.original,
+    });
+    const revised = TrainingCommand.parse({
+      dummy: input?.dummy,
+      terrain: input?.terrain,
+      squads: input?.revised,
+    });
+    if (!input?.original || !input?.revised) throw new ApiError(400, 'bad_request');
+    if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
+    return compareTraining(deps.db, kingdomId, original, revised, now(), seed());
   });
 
   /** Public, read-only, no login: the one battle behind an unguessable token. */

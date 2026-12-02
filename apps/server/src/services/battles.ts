@@ -186,34 +186,71 @@ export async function runTraining(
   at: UtcMillis,
   seed: string = newSeed(),
 ): Promise<BattleReplayView> {
-  const dummy = DUMMY_ARMIES[cmd.dummy];
-  const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
-  const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
-  let fought: ReturnType<typeof simulateBattle>;
-  try {
-    fought = simulateBattle(attacker, dummy.side, arena, seed);
-  } catch (err) {
-    if (err instanceof RangeError) throw new ApiError(400, 'bad_request');
-    throw err;
-  }
+  const [battle] = await runTrainingBatch(db, kingdomId, [cmd], at, seed);
+  if (!battle) throw new Error('training battle vanished');
+  return battle;
+}
+
+/** Both simulations and both inserts succeed together; the seed stays server-side. */
+export async function compareTraining(
+  db: Db,
+  kingdomId: string,
+  original: TrainingCommand,
+  revised: TrainingCommand,
+  at: UtcMillis,
+  seed: string = newSeed(),
+): Promise<{ original: BattleReplayView; revised: BattleReplayView }> {
+  const [before, after] = await runTrainingBatch(db, kingdomId, [original, revised], at, seed);
+  if (!before || !after) throw new Error('training comparison vanished');
+  return { original: before, revised: after };
+}
+
+async function runTrainingBatch(
+  db: Db,
+  kingdomId: string,
+  commands: readonly TrainingCommand[],
+  at: UtcMillis,
+  seed: string,
+): Promise<BattleReplayView[]> {
+  const fights = commands.map((cmd) => {
+    const dummy = DUMMY_ARMIES[cmd.dummy];
+    const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
+    const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
+    try {
+      return { dummy, fought: simulateBattle(attacker, dummy.side, arena, seed) };
+    } catch (err) {
+      if (err instanceof RangeError) throw new ApiError(400, 'bad_request');
+      throw err;
+    }
+  });
   return db.transaction(async (tx) => {
     const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
       kingdomId,
     ]);
     if (!k) throw new ApiError(404, 'not_found');
-    const id = await recordBattle(tx, {
-      seasonId: k.season_id,
-      kind: 'training',
-      regionId: null,
-      attackerKingdomId: kingdomId,
-      defenderKingdomId: null,
-      goal: null,
-      winner: fought.result.winner,
-      effect: { dummy: dummy.id },
-      seed,
-      log: fought.log,
-      foughtAt: at,
-    });
+    const ids: string[] = [];
+    for (const { dummy, fought } of fights)
+      ids.push(
+        await recordBattle(tx, {
+          seasonId: k.season_id,
+          kind: 'training',
+          regionId: null,
+          attackerKingdomId: kingdomId,
+          defenderKingdomId: null,
+          goal: null,
+          winner: fought.result.winner,
+          effect: { dummy: dummy.id },
+          seed,
+          log: fought.log,
+          foughtAt: at,
+        }),
+      );
+    const views: BattleReplayView[] = [];
+    for (const id of ids) {
+      const [row] = await tx.query<ReplayRow>(`${REPLAY_SELECT} where b.id = $1`, [id]);
+      if (!row) throw new Error('training battle vanished');
+      views.push(toReplayView(row));
+    }
     // Keep only the latest training battles per kingdom.
     await tx.query(
       `delete from battles where kind = 'training' and attacker_kingdom_id = $1 and id not in (
@@ -221,8 +258,6 @@ export async function runTraining(
          order by fought_at desc, created_at desc limit $2)`,
       [kingdomId, ARENA.trainingKept],
     );
-    const [row] = await tx.query<ReplayRow>(`${REPLAY_SELECT} where b.id = $1`, [id]);
-    if (!row) throw new Error('training battle vanished');
-    return toReplayView(row);
+    return views;
   });
 }

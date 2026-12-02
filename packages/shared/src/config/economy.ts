@@ -34,15 +34,15 @@ export interface SiteBuildingDef {
 /** The building that stands on each site kind, and what it makes. */
 export const SITE_BUILDINGS: Readonly<Record<MapSiteKind, SiteBuildingDef>> = {
   farmland: { nameAr: 'مزرعة', resource: 'food', perStar: 12, baseCost: { wood: 50, stone: 20 } },
-  forest: { nameAr: 'حطّاب', resource: 'wood', perStar: 10, baseCost: { wood: 30, stone: 30 } },
-  quarry: { nameAr: 'محجر', resource: 'stone', perStar: 8, baseCost: { wood: 60, stone: 10 } },
+  forest: { nameAr: 'حطّاب', resource: 'wood', perStar: 8, baseCost: { wood: 30, stone: 30 } },
+  quarry: { nameAr: 'محجر', resource: 'stone', perStar: 5, baseCost: { wood: 60, stone: 10 } },
   iron_mine: { nameAr: 'منجم حديد', resource: 'iron', perStar: 5, baseCost: { wood: 70, stone: 40 } },
   // v2 has no horses: a pasture feeds the kingdom at half a farm's rate (decisions.md, step 4).
   pasture: { nameAr: 'زريبة', resource: 'food', perStar: 6, baseCost: { wood: 40, stone: 10 } },
   gold_vein: {
     nameAr: 'منجم دهب',
     resource: 'gold',
-    perStar: 4,
+    perStar: 14,
     baseCost: { wood: 80, stone: 60, iron: 20 },
   },
 };
@@ -51,7 +51,7 @@ export const SITE_BUILDINGS: Readonly<Record<MapSiteKind, SiteBuildingDef>> = {
 export const SITE_MAX_LEVEL = 5;
 /** Output multiplier by level (index = level; level 0 = nothing built). */
 export const SITE_LEVEL_OUTPUT: readonly number[] = [0, 1, 1.8, 2.6, 3.4, 4.2];
-export const SITE_COST_GROWTH = 1.7;
+export const SITE_COST_GROWTH = 2.6;
 /** Build time by target level, minutes (index = level). Level 1 takes minutes, high levels hours (GDD §6). */
 export const SITE_BUILD_MINUTES: readonly number[] = [0, 3, 20, 60, 150, 300];
 

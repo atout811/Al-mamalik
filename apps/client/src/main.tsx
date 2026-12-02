@@ -19,7 +19,8 @@ const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
-listenForAudioGestures(root);
+// The formation editor and battle replay mount through portals on the body.
+listenForAudioGestures(document.body);
 // An invite link (?join=CODE) is kept until the player is signed in and lands on the join screen.
 takeInviteFromUrl();
 // Portrait only (the manifest says so too; this covers installed apps that ignore it). Browsers may refuse: fine.
