@@ -146,6 +146,16 @@ describe('stockpile', () => {
     expect(s.food.cap).toBe(ECONOMY_START.stockpile.food);
   });
 
+  it('retune trims the stored amount to a smaller cap', () => {
+    const s = retuneStock(
+      stock(500, 0),
+      ECONOMY_START.stockpile,
+      { ...ECONOMY_START.stockpile, food: 100 },
+      T0,
+    );
+    expect(s.food.amount).toBe(100);
+  });
+
   it('refunds may go over the cap', () => {
     const s = addStock(stock(1000, 10), { gold: 50 }, T0);
     expect(stockAt(s, T0 + H).gold).toBe(1050);

@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "playtest:start": "pnpm --filter @mamalik/worker playtest:start",
+    "playtest:season": "pnpm --filter @mamalik/worker --silent playtest:season",
     "playtest:round": "pnpm --filter @mamalik/worker --silent playtest:round",
     "playtest:admin": "pnpm --filter @mamalik/worker --silent playtest:admin"
   },

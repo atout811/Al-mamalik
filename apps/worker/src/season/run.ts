@@ -1,0 +1,143 @@
+/**
+ * Headless bot season: `pnpm playtest:season [--players 6] [--seed 1] [--days 21] [--out dir]`.
+ * In-process PGlite + the real Fastify app (inject), a fake clock stepped one hour at a time. No ports.
+ */
+import { fileURLToPath } from 'node:url';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createTestDb } from '../../../server/src/test/testDb.ts';
+import { buildApp } from '../../../server/src/app.ts';
+import { processDueEvents } from '../../../server/src/services/events.ts';
+import { seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
+import { ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
+import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
+import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
+
+const arg = (name: string, d: string) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? (process.argv[i + 1] ?? d) : d;
+};
+const players = Math.min(12, Math.max(3, Number(arg('players', '6'))));
+const seed = arg('seed', '1');
+const days = Number(arg('days', String(ROOM.seasonDays)));
+const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
+const HOUR = 3_600_000;
+const T0 = Date.UTC(2026, 11, 5, 7); // 09:00 Cairo
+
+const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+const t0 = Date.now();
+const db = await createTestDb();
+let clock = T0;
+const master = mulberry32(hashSeed(seed));
+let seedCounter = 0;
+const app = buildApp({
+  db,
+  verifyToken: async (token) => ({ id: token.slice(5) }),
+  now: () => clock,
+  makeMap: (n) => seasonMapMaker(n, `${seed}-map`),
+  newSeed: () => `${seed}-battle-${seedCounter++}`,
+});
+const as = (who: string) => ({ authorization: `Bearer user:${who}` });
+
+const bots: Bot[] = [];
+for (let i = 0; i < players; i++) {
+  const playerId = id(i + 1);
+  await db.addAuthUser(playerId);
+  await app.inject({
+    method: 'PUT',
+    url: '/me',
+    headers: as(playerId),
+    payload: { displayName: `bot${i + 1}` },
+  });
+  const personality = PERSONALITIES[i % PERSONALITIES.length] ?? 'builder';
+  const first = 9 + Math.floor(master() * 6);
+  bots.push({
+    index: i,
+    playerId,
+    personality,
+    rng: mulberry32(hashSeed(`${seed}-bot-${i}`)),
+    kingdomId: '',
+    // Two or three visits a day between 09:00 and 23:00 Cairo.
+    visitHours: [first, first + 5 + Math.floor(master() * 3), 22 - Math.floor(master() * 2)],
+    stats: { calls: 0, refused: {}, marches: 0, recalls: 0 },
+  });
+}
+const owner = bots[0];
+if (!owner) throw new Error('no bots');
+const room = (
+  await app.inject({
+    method: 'POST',
+    url: '/rooms',
+    headers: as(owner.playerId),
+    payload: { name: 'bots' },
+  })
+).json().room as { id: string; inviteCode: string };
+for (const b of bots.slice(1))
+  await app.inject({
+    method: 'POST',
+    url: '/rooms/join',
+    headers: as(b.playerId),
+    payload: { code: room.inviteCode },
+  });
+const start = await app.inject({
+  method: 'POST',
+  url: `/rooms/${room.id}/start`,
+  headers: as(owner.playerId),
+});
+if (start.statusCode !== 200) throw new Error(`start failed: ${start.body}`);
+const ctx: Ctx = { app, roomId: room.id, now: () => clock };
+for (const b of bots) b.kingdomId = (await getMap(ctx, b)).myKingdomId ?? '';
+const seasonRows = await db.query<{ id: string }>('select id from seasons where room_id = $1', [room.id]);
+const seasonId = seasonRows[0]?.id ?? '';
+
+const dayRows: DayRow[] = [];
+const violations: string[] = [];
+const hours = days * 24;
+let lastBattleCheck = '1970-01-01T00:00:00Z';
+const battleFacts = new Map<string, { fort: number }>();
+for (let h = 1; h <= hours; h++) {
+  clock = T0 + h * HOUR;
+  await processDueEvents(db, clock, {});
+  const hour = toLocal(clock).hour;
+  for (const b of bots) {
+    // A real person misses a visit now and then (20%).
+    if (b.visitHours.includes(hour) && b.rng() > 0.2) await visit(ctx, b);
+  }
+  await processDueEvents(db, clock, {});
+  // Fort level at battle time, for the fort win-rate (the slot may later be burned or captured).
+  const fresh = await db.query<{ id: string; fort: number | null; created_at: Date }>(
+    `select b.id, b.created_at,
+        (select coalesce(max(s.level), 0) from region_slots s where s.region_id = b.region_id and s.building = 'fort') as fort
+     from battles b where b.kind = 'march' and b.created_at > $1`,
+    [lastBattleCheck],
+  );
+  for (const f of fresh) {
+    if (!battleFacts.has(f.id)) battleFacts.set(f.id, { fort: f.fort ?? 0 });
+    if (f.created_at.toISOString() > lastBattleCheck) lastBattleCheck = f.created_at.toISOString();
+  }
+  if (h % 24 === 0) {
+    const day = h / 24;
+    const maps: SeasonMapView[] = [];
+    for (const b of bots) maps.push(await getMap(ctx, b));
+    const row = await collectStats(db, seasonId, day, clock, bots, maps);
+    dayRows.push(row);
+    violations.push(...(await checkInvariants(db, seasonId, day, clock, bots, maps)));
+  }
+}
+const stats = await renderReport({
+  db,
+  seasonId,
+  bots,
+  dayRows,
+  violations,
+  battleFacts,
+  players,
+  seed,
+  days,
+  outDir,
+  wallMs: Date.now() - t0,
+});
+console.log(stats);
+mkdirSync(outDir, { recursive: true });
+writeFileSync(`${outDir}/.done`, new Date().toISOString());
+await db.close();
+process.exit(violations.length ? 1 : 0);

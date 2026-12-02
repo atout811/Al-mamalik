@@ -360,3 +360,14 @@ User-approved: terrain must be a decision, not scenery. Sim version 3. All numbe
   (2 cards at most, then a "+N" chip) under the HUD with "شوف المعركة" / "تمام"; the bell in the tools column
   shows the unseen count and opens the inbox sheet (all kinds, "تمام على الكل"). Watching does not mark a
   card seen; "تمام" does. A card that arrives while the map is open also gets one toast.
+
+## 2026-12-02: bot season runner (step 11 bot half, `v2-bot-season`)
+
+- **Runner:** `pnpm playtest:season [--players 6..12] [--seed S] [--days 21] [--out dir]` (`apps/worker/src/season/`).
+  In-process PGlite + the real Fastify app via `inject`, a fake clock stepped 1 h, no ports. Bots (builder, raider,
+  turtle) use the same HTTP commands as the client. Map seed, battle seeds and bot choices all come from `--seed`,
+  so a run reproduces. A 21-day season takes 26–75 s (6–12 players). Reports go to `.playtest/season-report/`.
+- **Stockpile cap (bug fix):** `retuneStock` now trims the stored amount to a smaller cap (land lost, storehouse
+  lost). Reads already clamped, so nothing changed for players, but the stored value sat above its cap for days.
+  Refunds may still go over the cap, as before.
+- **Not changed, recommended (balance, needs the user):** see the step 11 report in `docs/progress.md`.
