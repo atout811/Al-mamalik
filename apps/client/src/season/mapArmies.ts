@@ -13,7 +13,9 @@ import { arDigits } from '../digits.ts';
 import { kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 import { unitTexture } from '../ui/tsAssets.ts';
 import type { Pt } from './mapGeometry.ts';
-import { groupArmies, liveProgress, pointAlong, type ArmyGroup } from './marchView.ts';
+import { chipTime, groupArmies, liveProgress, onRoad, pointAlong, type ArmyGroup } from './marchView.ts';
+
+export { chipTime } from './marchView.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 
 const DANGER = 0x8a2a20;
@@ -27,6 +29,8 @@ const FIGURES: readonly Pt[] = [
 const HIT = 24;
 const CHIP_H = 24;
 const CHIP_LIFT = 36;
+/** Markers stand above buildings and sites, under the clouds of the fog. */
+const MARKER_DEPTH = 2900;
 
 type Chip = { c: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; t: Phaser.GameObjects.Text };
 type Marker = {
@@ -51,13 +55,6 @@ export interface MapArmiesHost {
   zoom: () => number;
   far: () => boolean;
   reduced: () => boolean;
-}
-
-/** h:mm, or minutes ("45 د") under an hour, in Arabic-Indic digits: calm, it changes once a minute. */
-export function chipTime(ms: number): string {
-  const min = Math.max(1, Math.ceil(ms / 60_000));
-  if (min < 60) return `${arDigits(min)} د`;
-  return arDigits(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 }
 
 export class MapArmies {
@@ -87,8 +84,23 @@ export class MapArmies {
     const faction = COLOR_FACTION[group.lead.color % 12] ?? 'blue';
     const key = unitTexture(faction, 'warrior', 'run');
     const close = scene.add.container(0, 0);
+    // A soft shadow under the soldiers so they read on any ground.
+    const shadow = scene.add.graphics();
+    shadow.fillStyle(WORLD.ink, 0.28).fillEllipse(0, 4, 34, 9);
+    close.add(shadow);
     const figures: Phaser.GameObjects.Sprite[] = [];
-    if (scene.textures.exists(key)) {
+    if (!scene.textures.exists(key)) {
+      // Sprites not loaded: three small drawn soldiers in the owner's colour, so the army is never invisible.
+      const g = scene.add.graphics();
+      for (const [fx, fy] of FIGURES) {
+        g.fillStyle(colour, 1).fillRoundedRect(fx - 3.5, fy - 11, 7, 10, 2);
+        g.fillStyle(0xf0d2a8, 1).fillCircle(fx, fy - 14, 3.2);
+        g.lineStyle(1.2, WORLD.ink, 1)
+          .strokeRoundedRect(fx - 3.5, fy - 11, 7, 10, 2)
+          .strokeCircle(fx, fy - 14, 3.2);
+      }
+      close.add(g);
+    } else {
       for (const [fx, fy] of FIGURES) {
         const s = scene.add.sprite(fx, fy, key, 0).setOrigin(0.5, 0.72).setScale(FIGURE_SCALE);
         if (!this.h.reduced() && scene.anims.exists(key)) s.play({ key, startFrame: (fx + 9) % 6 });
@@ -179,12 +191,12 @@ export class MapArmies {
     const far = this.h.far();
     const zoom = this.h.zoom();
     for (const m of this.markers) {
-      const p = pointAlong(m.pts, liveProgress(m.group.lead, this.fetchedAt, now));
+      const p = pointAlong(m.pts, onRoad(liveProgress(m.group.lead, this.fetchedAt, now)));
       m.at = p;
       m.close
         .setVisible(!far)
         .setPosition(p.x, p.y)
-        .setDepth(11 + p.y);
+        .setDepth(MARKER_DEPTH + p.y / 10_000);
       const left = Math.cos(p.angle) < 0;
       for (const f of m.figures) f.setFlipX(left);
       m.far
@@ -206,15 +218,23 @@ export class MapArmies {
     }
   }
 
-  /** The marker under a tap (world coords), if any. */
+  /**
+   * The marker under a tap (world coords), if any: a 48 px circle around the soldiers, or the timer chip above
+   * them (its width, at least 44 px tall). Checked before the region under the finger.
+   */
   hit(x: number, y: number): ArmyGroup | null {
-    const r = HIT / Math.max(0.05, this.h.zoom());
+    const [tx, ty] = this.h.screen([x, y]);
     let best: Marker | null = null;
     let bestD = Infinity;
     for (const m of this.markers) {
-      // The soldiers stand a little above the road point.
-      const d = Math.hypot(m.at.x - x, m.at.y - 8 - y);
-      if (d <= r && d < bestD) {
+      const [sx, sy] = this.h.screen([m.at.x, m.at.y]);
+      let d = Math.hypot(sx - tx, sy - 8 - ty);
+      if (d > HIT) d = Infinity;
+      if (m.chip?.c.visible) {
+        const half = Math.max(22, m.chip.t.width / 2 + 16);
+        if (Math.abs(tx - sx) <= half && Math.abs(ty - (sy - CHIP_LIFT)) <= 22) d = Math.min(d, 0);
+      }
+      if (d < bestD) {
         best = m;
         bestD = d;
       }

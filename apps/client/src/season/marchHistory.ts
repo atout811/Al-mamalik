@@ -23,37 +23,42 @@ const without = (state: State, ...keys: string[]) =>
   Object.fromEntries(Object.entries(state ?? {}).filter(([k]) => !keys.includes(k)));
 
 export class OverlayHistory {
-  /** A back() is on its way; another one would walk past the map. */
-  private leaving = false;
+  /**
+   * Overlay steps this map added on top of its own entry: 0 or 1 (card and march share one step). Counted here,
+   * never read back from history.state, so a stale key can't make us go back past the map.
+   */
+  private depth = 0;
 
   constructor(private readonly h: HistoryLike) {}
 
-  /** Call from the popstate listener: the pending back has landed. */
-  landed() {
-    this.leaving = false;
+  /**
+   * Call from the popstate listener with the state it landed on: our own step again (a full-screen editor on top
+   * was closed) or the map's entry.
+   */
+  landed(state: unknown) {
+    this.depth = sheetIn(state) || marchIn(state) ? 1 : 0;
+  }
+
+  private step(state: Record<string, unknown>) {
+    if (this.depth > 0) this.h.replaceState(state, '');
+    else this.h.pushState(state, '');
+    this.depth = 1;
   }
 
   openCard(regionId: string) {
-    const state = { ...without(read(this.h), MARCH_KEY), [SHEET_KEY]: regionId };
-    if (sheetIn(this.h.state)) this.h.replaceState(state, '');
-    else this.h.pushState(state, '');
-  }
-
-  /** Close whatever overlay step is on top (card or march), with at most one back. */
-  leave(): boolean {
-    if (!sheetIn(this.h.state) && !marchIn(this.h.state)) return false;
-    if (this.leaving) return true;
-    this.leaving = true;
-    // Should a back never land (no popstate), allow the next one after a second.
-    setTimeout(() => (this.leaving = false), 1000);
-    this.h.back();
-    return true;
+    this.step({ ...without(read(this.h), MARCH_KEY), [SHEET_KEY]: regionId });
   }
 
   /** Planning a march: the card's step (if any) becomes the march's step; otherwise one step is added. */
   enterMarch() {
-    const state = { ...without(read(this.h), SHEET_KEY), [MARCH_KEY]: true };
-    if (sheetIn(this.h.state) || marchIn(this.h.state)) this.h.replaceState(state, '');
-    else this.h.pushState(state, '');
+    this.step({ ...without(read(this.h), SHEET_KEY), [MARCH_KEY]: true });
+  }
+
+  /** Close the overlay step on top (card or march) with one back; false when there is none. */
+  leave(): boolean {
+    if (this.depth === 0) return false;
+    this.depth = 0;
+    this.h.back();
+    return true;
   }
 }

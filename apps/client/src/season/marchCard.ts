@@ -6,7 +6,6 @@
  * - the red warning banner under the HUD and the battle result chip ("شوف المعركة").
  */
 import {
-  arrivalLabel,
   MARCH_RULES,
   SIM_UNITS,
   type FormationCell,
@@ -22,7 +21,7 @@ import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText } from './economyView.ts';
 import { chipTime } from './mapArmies.ts';
-import { goalsFor, SIZE_NAME } from './marchView.ts';
+import { arrivalText, goalsFor, SIZE_NAME } from './marchView.ts';
 import { SITE_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
 
@@ -212,7 +211,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
   if (d.preview) {
     blocks.push({
       k: 'text',
-      text: `يوصل ${arrivalLabel(d.preview.arrivesAt, ui.now)} (بعد ${durationText(d.preview.arrivesAt - ui.now)})`,
+      text: `يوصل ${arrivalText(d.preview.arrivesAt, ui.now)} (بعد ${durationText(d.preview.arrivesAt - ui.now)})`,
       size: 15,
       tone: 'ink',
     });
@@ -287,7 +286,7 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
     } else lines.push(SIZE_NAME[a.size]);
     if (a.targetRegionId && a.arrivesAt)
       lines.push(
-        `${a.status === 'returning' ? 'لـ' : 'على'} ${name(map, a.targetRegionId)} · يوصل ${arrivalLabel(a.arrivesAt, ui.now)}`,
+        `${a.status === 'returning' ? 'لـ' : 'على'} ${name(map, a.targetRegionId)} · يوصل ${arrivalText(a.arrivesAt, ui.now)}`,
       );
     if (a.cargo) {
       const loot = Object.values(a.cargo).reduce((s, n) => s + n, 0);

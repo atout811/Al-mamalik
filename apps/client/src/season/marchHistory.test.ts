@@ -7,7 +7,7 @@ function fakeHistory() {
   let index = 1;
   let pendingBacks = 0;
   const urls: unknown[] = [];
-  const h: HistoryLike = {
+  const h = {
     get state() {
       return entries[index];
     },
@@ -28,65 +28,78 @@ function fakeHistory() {
   return {
     h,
     urls,
-    /** Deliver the pending backs; returns the states popped to. Below 0 = the page left the game. */
+    /** Deliver the pending backs as popstates. */
     land(o: OverlayHistory) {
-      const out: unknown[] = [];
       while (pendingBacks > 0) {
         pendingBacks--;
         index--;
-        out.push(index < 0 ? 'LEFT THE PAGE' : entries[index]);
-        o.landed();
+        o.landed(entries[index]);
       }
-      return out;
     },
-    index: () => index,
+    depth: () => index,
   };
 }
 
-describe('season map history: card and march steps', () => {
-  it('opening the march from the card replaces its step: no back, the address untouched', () => {
-    const f = fakeHistory();
-    const o = new OverlayHistory(f.h);
-    o.openCard('r1');
-    expect(f.index()).toBe(2);
-    o.enterMarch();
-    o.enterMarch(); // a double tap on هجوم
-    expect(f.index()).toBe(2);
-    expect(marchIn(f.h.state)).toBe(true);
-    expect(sheetIn(f.h.state)).toBeNull();
-    expect(f.land(o)).toEqual([]);
+/** The map screen's steps: open the card, tap هجوم, pick a target (no history), then end the flow. */
+function startFlow() {
+  const f = fakeHistory();
+  const o = new OverlayHistory(f.h);
+  const before = f.depth();
+  o.openCard('capital');
+  o.enterMarch();
+  o.enterMarch(); // a double tap on هجوم
+  expect(marchIn(f.h.state)).toBe(true);
+  expect(sheetIn(f.h.state)).toBeNull();
+  return { f, o, before };
+}
+
+describe('season map history: the march flow keeps the stack depth', () => {
+  it('confirm ("ابعت الجيش"): one back to the map, even if the end runs twice', () => {
+    const { f, o, before } = startFlow();
+    o.leave();
+    o.leave();
+    f.land(o);
+    o.leave(); // a late second answer, after the popstate
+    f.land(o);
+    expect(f.depth()).toBe(before);
     expect(f.urls.every((u) => u === undefined)).toBe(true);
   });
 
-  it('leaving goes back once, however many times it is asked before the popstate', () => {
-    const f = fakeHistory();
-    const o = new OverlayHistory(f.h);
-    o.openCard('r1');
-    o.enterMarch();
+  it('cancel (إلغاء): the same', () => {
+    const { f, o, before } = startFlow();
     expect(o.leave()).toBe(true);
-    expect(o.leave()).toBe(true);
-    expect(f.land(o)).toEqual([{ mamalikView: 'map' }]);
-    // Back on the map's own entry: nothing more to leave.
+    f.land(o);
     expect(o.leave()).toBe(false);
-    expect(f.land(o)).toEqual([]);
-    expect(f.index()).toBe(1);
+    expect(f.depth()).toBe(before);
   });
 
-  it('a card closed twice in a row stays in the game', () => {
+  it('the back gesture: the browser pops the step, the flow then ends without another back', () => {
+    const { f, o, before } = startFlow();
+    f.h.back();
+    f.land(o);
+    expect(o.leave()).toBe(false);
+    f.land(o);
+    expect(f.depth()).toBe(before);
+  });
+
+  it('an editor on top of the march closes back onto the march step, which still leaves once', () => {
+    const { f, o, before } = startFlow();
+    f.h.pushState({ ...(f.h.state as object), mamalikFormation: 'attack' }, '');
+    f.h.back();
+    f.land(o);
+    expect(marchIn(f.h.state)).toBe(true);
+    o.leave();
+    f.land(o);
+    expect(f.depth()).toBe(before);
+  });
+
+  it('a card closed twice in a row stays on the map', () => {
     const f = fakeHistory();
     const o = new OverlayHistory(f.h);
     o.openCard('r1');
     o.leave();
     o.leave();
-    expect(f.land(o)).toEqual([{ mamalikView: 'map' }]);
-  });
-
-  it('march from the map with no card adds one step, and leaving it returns to the map', () => {
-    const f = fakeHistory();
-    const o = new OverlayHistory(f.h);
-    o.enterMarch();
-    expect(f.index()).toBe(2);
-    o.leave();
-    expect(f.land(o)).toEqual([{ mamalikView: 'map' }]);
+    f.land(o);
+    expect(f.depth()).toBe(1);
   });
 });

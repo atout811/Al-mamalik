@@ -2,7 +2,14 @@
  * Pure helpers for marches on the season map (step 9): where a march may go, where an army stands on its road,
  * and how armies on the same road merge into one calm marker (docs/visual-language.md "Map marker: army").
  */
-import { awakeTimeBetween, type MapArmyView, type MapWarningView, type SeasonMapView } from '@mamalik/shared';
+import {
+  arrivalLabel,
+  awakeTimeBetween,
+  type MapArmyView,
+  type MapWarningView,
+  type SeasonMapView,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
 import type { Pt } from './mapGeometry.ts';
 
 /** A gently bent path between two centres: a quadratic bezier whose bend is seeded by the road's ids. */
@@ -185,4 +192,22 @@ export function withMapDefaults(map: SeasonMapView): SeasonMapView {
     armies: (m.armies ?? []).map((a) => ({ ...a, legEndsAt: a.legEndsAt ?? 0 })),
     warnings: m.warnings ?? [],
   };
+}
+
+/** The shared arrival label ("بكره الساعة HH:MM بتوقيت القاهرة") in Arabic-Indic digits. */
+export const arrivalText = (at: number, now: number): string => arDigits(arrivalLabel(at, now));
+
+/**
+ * Where on its road a marker may stand: never inside a castle or house at either end (the road's middle part).
+ * An army that just left, or is about to arrive, waits at the edge of the town.
+ */
+export const ROAD_SPAN = { from: 0.22, to: 0.78 } as const;
+export const onRoad = (progress: number): number =>
+  ROAD_SPAN.from + (ROAD_SPAN.to - ROAD_SPAN.from) * Math.min(1, Math.max(0, progress));
+
+/** h:mm, or minutes ("45 د") under an hour, in Arabic-Indic digits: calm, it changes once a minute. */
+export function chipTime(ms: number): string {
+  const min = Math.max(1, Math.ceil(ms / 60_000));
+  if (min < 60) return `${arDigits(min)} د`;
+  return arDigits(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 }

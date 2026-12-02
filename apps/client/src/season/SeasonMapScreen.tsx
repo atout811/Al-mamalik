@@ -10,7 +10,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARENA_TERRAIN,
   ROOM,
-  arrivalLabel,
   autoFormation,
   expandTemplate,
   maxBatch,
@@ -46,7 +45,7 @@ import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, resultBar, warningBanner, type MarchDraft } from './marchCard.ts';
-import { goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
+import { arrivalText, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
 import { marchIn, OverlayHistory, sheetIn } from './marchHistory.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 
@@ -268,7 +267,7 @@ export function SeasonMapScreen({
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
-      hist.current?.landed();
+      hist.current?.landed(e.state);
       if (!sheetIn(e.state)) drop();
       // Back while planning a march cancels it.
       if (!marchIn(e.state) && marchRef.current) quitMarch.current();
@@ -594,9 +593,11 @@ export function SeasonMapScreen({
     return () => window.clearTimeout(t);
   }, [previewKey, roomId]);
 
+  const sending = useRef(false);
   const sendArmy = () => {
     const m = march;
-    if (!m?.target || !m.goal || busy) return;
+    if (!m?.target || !m.goal || busy || sending.current) return;
+    sending.current = true;
     const body: StartMarchCommand = {
       fromRegionId: m.from,
       targetRegionId: m.target,
@@ -618,11 +619,14 @@ export function SeasonMapScreen({
         syncGameClock(serverNow);
         setMap((x) => ({ ...x, economy: next }));
         endMarch();
-        say(army ? `الجيش طلع، يوصل ${arrivalLabel(army.arrivesAt, serverNow)}` : 'الجيش طلع', 'good');
+        say(army ? `الجيش طلع، يوصل ${arrivalText(army.arrivesAt, serverNow)}` : 'الجيش طلع', 'good');
         return reload();
       })
       .catch((err) => say(errorMessage(err), 'bad'))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        sending.current = false;
+        setBusy(false);
+      });
   };
 
   const setupSheet =
@@ -719,10 +723,7 @@ export function SeasonMapScreen({
             .then(({ serverNow, arrivesAt }) => {
               syncGameClock(serverNow);
               setArmyIds(null);
-              say(
-                arrivesAt ? `الجيش راجع، يوصل ${arrivalLabel(arrivesAt, serverNow)}` : 'الجيش راجع',
-                'good',
-              );
+              say(arrivesAt ? `الجيش راجع، يوصل ${arrivalText(arrivesAt, serverNow)}` : 'الجيش راجع', 'good');
               return reload();
             })
             .catch((err) => say(errorMessage(err), 'bad'))
@@ -759,7 +760,7 @@ export function SeasonMapScreen({
           ...(reachFrom ? { onAttack: () => attackAt(selected), attackFrom: reachFrom.name } : {}),
           ...(warnHere
             ? {
-                danger: `⚠ جيش ${map.kingdoms.find((k) => k.id === warnHere.attackerKingdomId)?.name ?? ''} جاي: يوصل ${arrivalLabel(warnHere.arrivesAt, now)}`,
+                danger: `⚠ جيش ${map.kingdoms.find((k) => k.id === warnHere.attackerKingdomId)?.name ?? ''} جاي: يوصل ${arrivalText(warnHere.arrivesAt, now)}`,
               }
             : {}),
         }

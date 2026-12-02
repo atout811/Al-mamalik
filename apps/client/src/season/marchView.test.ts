@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { MapArmyView, MapViewRegion, MapWarningView, SeasonMapView } from '@mamalik/shared';
 import {
+  arrivalText,
+  chipTime,
+  onRoad,
+  ROAD_SPAN,
   goalsFor,
   groupArmies,
   liveProgress,
@@ -171,5 +175,28 @@ describe('map payload defaults', () => {
       .armies[0];
     expect(a?.legEndsAt).toBe(0);
     expect(liveProgress(a as MapArmyView, 100, 5000)).toBe(0.5);
+  });
+});
+
+describe('clock times', () => {
+  it('the arrival label uses Arabic-Indic digits only', () => {
+    const now = Date.UTC(2026, 11, 2, 8, 46);
+    const text = arrivalText(now + 24 * 3_600_000, now);
+    expect(text).not.toMatch(/[0-9]/);
+    expect(text).toContain('١٠:٤٦');
+  });
+});
+
+describe('army marker placement', () => {
+  it('stands on the road, never inside the town at either end', () => {
+    expect(onRoad(0)).toBe(ROAD_SPAN.from);
+    expect(onRoad(1)).toBe(ROAD_SPAN.to);
+    expect(onRoad(-1)).toBe(ROAD_SPAN.from);
+    expect(onRoad(0.5)).toBeCloseTo((ROAD_SPAN.from + ROAD_SPAN.to) / 2);
+  });
+  it('timer chips use Arabic-Indic digits and change once a minute', () => {
+    expect(chipTime(9 * 3_600_000 + 36 * 60_000)).toBe('٩:٣٦');
+    expect(chipTime(45 * 60_000)).toBe('٤٥ د');
+    expect(chipTime(10_000)).toBe('١ د');
   });
 });
