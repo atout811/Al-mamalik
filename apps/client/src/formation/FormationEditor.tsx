@@ -38,6 +38,8 @@ const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortP
 export type AttackSource = {
   title: string;
   terrain: RegionFormationView['terrain'];
+  /** The region being attacked: picks the river's ford lane (the sim uses the same key). */
+  targetRegionId?: string | null;
   templates: readonly FormationTemplateView[];
   load: () => Promise<{ units: SimCounts; cells: readonly FormationCell[] }>;
   save: (cells: readonly FormationCell[]) => Promise<readonly FormationCell[]>;
@@ -220,6 +222,7 @@ export function FormationEditor({
         {
           regionName: viewRef.current.regionName,
           kind: attackRef.current ? 'attack' : 'defence',
+          fordKey: attackRef.current ? (attackRef.current.targetRegionId ?? undefined) : regionId,
           faction: factionForKingdom(color),
           tint: playerColor(color),
           draft: () => draft.current,
@@ -275,7 +278,7 @@ export function FormationEditor({
       scene.current = null;
       game?.destroy(true);
     };
-  }, [ready, color, save, finish]);
+  }, [ready, color, save, finish, regionId]);
 
   // ---------------------------------------------------------------- template menu
 

@@ -81,6 +81,49 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
   return { text: 'الجيشين واقفين يستنوا', moment: null };
 }
 
+/** Terrain lines (sim v3): each kind told once per battle, never two within this many rounds. */
+export const TERRAIN_LINE_GAP = 3;
+export type TerrainLineKind = 'wade' | 'ford' | 'cover' | 'high';
+
+/**
+ * The battle's terrain moments for the narration line: crossing the river under arrows, taking the ford,
+ * trees shielding a squad, archers shooting from the mountain. Never over a round that has a big moment
+ * (a piece falling, a crit wipe, a rout, a squad wiped); each kind once; at least TERRAIN_LINE_GAP rounds
+ * apart. Returns round → line. Version 2 logs have none of these events, so they get none.
+ */
+export function terrainLines(log: SimLog, names: SideNames): Map<number, string> {
+  const out = new Map<number, string>();
+  const told = new Set<TerrainLineKind>();
+  const wet = new Set<number>();
+  let last = -Infinity;
+  const squad = (id: number) => log.squads[id];
+  const who = (id: number) => {
+    const s = squad(id);
+    return s ? `${UNIT_AR[s.unit]} ${names[s.side]}` : 'فرقة';
+  };
+  log.rounds.forEach((events, i) => {
+    const round = i + 1;
+    for (const e of events) if (e.t === 'wade') wet.add(e.s);
+    const found: [TerrainLineKind, string][] = [];
+    for (const e of events) {
+      if (e.t === 'hit' && wet.has(e.to) && squad(e.s)?.unit === 'archer')
+        found.push(['wade', `${who(e.to)} بيعدّوا النهر تحت السهام`]);
+      if (e.t === 'ford')
+        found.push(['ford', `${army(names[squad(e.s)?.side ?? 'attacker'])} عدّى من المخاضة`]);
+      if (e.t === 'hit' && e.cover) found.push(['cover', `الشجر حمى ${who(e.to)}`]);
+      if (e.t === 'hit' && e.high) found.push(['high', `${who(e.s)} من فوق الجبل`]);
+    }
+    for (const e of events) if (e.t === 'dry' || e.t === 'die' || e.t === 'rout') wet.delete(e.s);
+    if (round - last < TERRAIN_LINE_GAP) return;
+    const pick = found.find(([kind]) => !told.has(kind));
+    if (!pick || narrateRound(log, round, names).moment) return;
+    told.add(pick[0]);
+    out.set(round, pick[1]);
+    last = round;
+  });
+  return out;
+}
+
 /** A big ribbon moment: at most `MOMENT_MAX` per battle, never two within `MOMENT_GAP` rounds. */
 export const MOMENT_MAX = 2;
 export const MOMENT_GAP = 3;

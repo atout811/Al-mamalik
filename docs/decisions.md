@@ -316,3 +316,17 @@ User-approved: terrain must be a decision, not scenery. Sim version 3. All numbe
 - **Foreign and bandit cards always say what you can do:** "هاجم الأرض دي" from the reaching region with the
   most soldiers (changeable in the march sheet), or the reason: no soldiers (with "روح للثكنة") or no land of
   yours next to it. During the night truce a note says the army waits until 9.
+
+## Terrain visuals (2026-12-02)
+
+- **Arena:** the river's ford is a lane of light shallow water with flat stones. Wading walks are 1.4× slower,
+  with a splash at the bank, a ripple ring every 0.85 s while the squad stands in water (one still ring under
+  reduced motion), and drips as it climbs out. Hits struck from the water (`wet`) show a smaller, water-tinted
+  number; `cover` pops a leaf-and-shield over the target; `high` shows a gold "↑" over the archer.
+- **Narration:** the four terrain lines (crossing under arrows, the ford, trees shielding, archers on the
+  mountain) are told each at most once per battle, at least 3 rounds apart, and never over a round with a big
+  moment (a piece falling, a crit wipe, a rout, a squad wiped).
+- **Formation editor:** marks come from the sim's `terrainCellEffects`, so the editor and the battle never
+  disagree. The attacker sees the board mirrored (its front column next to the gap), and the ford key is the
+  defended region's id (the attack editor passes its target region). Tapping a mark (with nothing picked) or an
+  empty marked cell shows its line; the ford lane is labelled "المخاضة هنا".
