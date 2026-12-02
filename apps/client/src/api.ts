@@ -145,7 +145,9 @@ import type {
   SeasonMapView,
   SimSquadInput,
   SimTerrain,
+  SimCounts,
   SimUnit,
+  StartMarchCommand,
   SlotBuilding,
 } from '@mamalik/shared';
 
@@ -514,6 +516,36 @@ const realApi = {
       'POST',
       `/rooms/${roomId}/garrison/move`,
       body,
+    ),
+  previewMarch: (roomId: string, body: { fromRegionId: string; targetRegionId: string; units: SimCounts }) =>
+    request<{ preview: { path: string[]; arrivesAt: number; truceHours: number } }>(
+      'POST',
+      `/rooms/${roomId}/armies/preview`,
+      body,
+    ),
+  startMarch: (roomId: string, body: StartMarchCommand) =>
+    request<{ economy: KingdomEconomyView; serverNow: number; army?: { armyId: string; arrivesAt: number } }>(
+      'POST',
+      `/rooms/${roomId}/armies`,
+      body,
+    ),
+  recallArmy: (roomId: string, armyId: string) =>
+    request<{ economy: KingdomEconomyView; serverNow: number; arrivesAt?: number }>(
+      'POST',
+      `/rooms/${roomId}/armies/${armyId}/recall`,
+    ),
+  formationTemplates: (roomId: string) =>
+    request<{ templates: FormationTemplateView[] }>('GET', `/rooms/${roomId}/formation-templates`),
+  armyFormation: (roomId: string, armyId: string) =>
+    request<{ formation: { armyId: string; units: SimCounts; cells: FormationCell[] } }>(
+      'GET',
+      `/rooms/${roomId}/armies/${armyId}/formation`,
+    ),
+  saveArmyFormation: (roomId: string, armyId: string, cells: readonly FormationCell[]) =>
+    request<{ formation: { armyId: string; units: SimCounts; cells: FormationCell[] } }>(
+      'PUT',
+      `/rooms/${roomId}/armies/${armyId}/formation`,
+      { cells },
     ),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),

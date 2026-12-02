@@ -1,0 +1,172 @@
+/**
+ * Pure helpers for marches on the season map (step 9): where a march may go, where an army stands on its road,
+ * and how armies on the same road merge into one calm marker (docs/visual-language.md "Map marker: army").
+ */
+import { awakeTimeBetween, type MapArmyView, type MapWarningView, type SeasonMapView } from '@mamalik/shared';
+import type { Pt } from './mapGeometry.ts';
+
+/** A gently bent path between two centres: a quadratic bezier whose bend is seeded by the road's ids. */
+export function roadCurve(a: Pt, b: Pt, seed: string): Pt[] {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const bend = (((h >>> 0) % 1000) / 1000 - 0.5) * 0.36;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const cx = a[0] + dx / 2 - dy * bend;
+  const cy = a[1] + dy / 2 + dx * bend;
+  const out: Pt[] = [];
+  const n = 14;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const u = 1 - t;
+    out.push([u * u * a[0] + 2 * u * t * cx + t * t * b[0], u * u * a[1] + 2 * u * t * cy + t * t * b[1]]);
+  }
+  return out;
+}
+
+/** The point `t` (0..1) of the way along a polyline by length, and the heading there (radians). */
+export function pointAlong(pts: readonly Pt[], t: number): { x: number; y: number; angle: number } {
+  const first = pts[0] ?? [0, 0];
+  if (pts.length < 2) return { x: first[0], y: first[1], angle: 0 };
+  const lens: number[] = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i - 1] as Pt;
+    const q = pts[i] as Pt;
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    lens.push(l);
+    total += l;
+  }
+  let want = Math.min(1, Math.max(0, t)) * total;
+  for (let i = 1; i < pts.length; i++) {
+    const l = lens[i - 1] ?? 0;
+    const p = pts[i - 1] as Pt;
+    const q = pts[i] as Pt;
+    if (want <= l || i === pts.length - 1) {
+      const k = l > 0 ? Math.min(1, want / l) : 0;
+      return {
+        x: p[0] + (q[0] - p[0]) * k,
+        y: p[1] + (q[1] - p[1]) * k,
+        angle: Math.atan2(q[1] - p[1], q[0] - p[0]),
+      };
+    }
+    want -= l;
+  }
+  return { x: first[0], y: first[1], angle: 0 };
+}
+
+/**
+ * Lands a march from `fromId` may target (server rule: the target is adjacent, or reached through own regions
+ * only, and is not mine). Seen land only.
+ */
+export function marchTargets(map: SeasonMapView, fromId: string): string[] {
+  const me = map.myKingdomId;
+  const byId = new Map(map.regions.map((r) => [r.id, r]));
+  const next = new Map<string, string[]>();
+  for (const [a, b] of map.roads) {
+    next.set(a, [...(next.get(a) ?? []), b]);
+    next.set(b, [...(next.get(b) ?? []), a]);
+  }
+  const seen = new Set([fromId]);
+  const queue = [fromId];
+  const out = new Set<string>();
+  while (queue.length) {
+    const at = queue.shift() as string;
+    for (const n of next.get(at) ?? []) {
+      if (seen.has(n)) continue;
+      seen.add(n);
+      const r = byId.get(n);
+      if (!r || r.fog === 'unseen') continue;
+      if (r.ownerId !== null && r.ownerId === me) queue.push(n);
+      else out.add(n);
+    }
+  }
+  return [...out].sort();
+}
+
+/** Which goals a target allows (GDD §8, decisions step 9): bandit land is occupied, a capital only raided. */
+export function goalsFor(map: SeasonMapView, targetId: string): { occupy: boolean; raid: boolean } {
+  const r = map.regions.find((x) => x.id === targetId);
+  if (!r || r.ownerId === map.myKingdomId) return { occupy: false, raid: false };
+  if (r.ownerId === null) return { occupy: true, raid: false };
+  return { occupy: !r.isCapital, raid: true };
+}
+
+/**
+ * Where the army is now: the server's progress at `fetchedAt`, walked on toward the end of the leg at the
+ * same pace (the truce stops the clock).
+ */
+export function liveProgress(a: Pick<MapArmyView, 'progress' | 'legEndsAt'>, fetchedAt: number, now: number) {
+  if (now <= fetchedAt || a.legEndsAt <= fetchedAt) return a.progress;
+  const span = awakeTimeBetween(fetchedAt, a.legEndsAt);
+  if (span <= 0) return 1;
+  const done = awakeTimeBetween(fetchedAt, Math.min(now, a.legEndsAt)) / span;
+  return Math.min(1, a.progress + (1 - a.progress) * done);
+}
+
+export type ArmyKind = 'incoming' | 'mine' | 'other';
+
+export interface ArmyGroup {
+  /** The road segment (ids sorted), one marker per segment. */
+  key: string;
+  /** The leading army: its direction, place and colour stand for the group. */
+  lead: MapArmyView;
+  armies: MapArmyView[];
+  kind: ArmyKind;
+  /** Arrival shown on the chip: own armies (timer) and incoming ones (red ⚠). Null for others. */
+  chipAt: number | null;
+  /** An own army walking home with loot. */
+  loot: boolean;
+}
+
+export const segmentKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+const RANK: Record<ArmyKind, number> = { incoming: 0, mine: 1, other: 2 };
+
+export function armyKind(a: MapArmyView, warned: ReadonlySet<string>): ArmyKind {
+  if (a.mine) return 'mine';
+  return warned.has(a.id) ? 'incoming' : 'other';
+}
+
+/**
+ * Armies on the same road segment become one marker with a count. The group takes the most important member's
+ * look: an attack on me first, then my own army, then anyone else (dim, no chip).
+ */
+export function groupArmies(
+  armies: readonly MapArmyView[],
+  warnings: readonly MapWarningView[],
+): ArmyGroup[] {
+  const warned = new Set(warnings.map((w) => w.armyId));
+  const byKey = new Map<string, MapArmyView[]>();
+  for (const a of armies) {
+    if (a.from === a.to) continue;
+    const k = segmentKey(a.from, a.to);
+    byKey.set(k, [...(byKey.get(k) ?? []), a]);
+  }
+  const out: ArmyGroup[] = [];
+  for (const [key, list] of byKey) {
+    const sorted = [...list].sort(
+      (x, y) =>
+        RANK[armyKind(x, warned)] - RANK[armyKind(y, warned)] ||
+        (x.arrivesAt ?? Infinity) - (y.arrivesAt ?? Infinity) ||
+        (x.id < y.id ? -1 : 1),
+    );
+    const lead = sorted[0] as MapArmyView;
+    const kind = armyKind(lead, warned);
+    out.push({
+      key,
+      lead,
+      armies: sorted,
+      kind,
+      chipAt: kind === 'other' ? null : lead.arrivesAt,
+      loot: sorted.some((a) => a.mine && a.status === 'returning' && !!a.cargo),
+    });
+  }
+  return out.sort((x, y) => (x.key < y.key ? -1 : 1));
+}
+
+export const SIZE_NAME: Record<MapArmyView['size'], string> = {
+  small: 'جيش صغير',
+  medium: 'جيش متوسط',
+  large: 'جيش كبير',
+};

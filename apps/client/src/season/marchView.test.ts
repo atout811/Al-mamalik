@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import type { MapArmyView, MapViewRegion, MapWarningView, SeasonMapView } from '@mamalik/shared';
+import {
+  goalsFor,
+  groupArmies,
+  liveProgress,
+  marchTargets,
+  pointAlong,
+  roadCurve,
+  segmentKey,
+} from './marchView.ts';
+
+const army = (id: string, over: Partial<MapArmyView> = {}): MapArmyView => ({
+  id,
+  kingdomId: 'k2',
+  color: 1,
+  mine: false,
+  status: 'marching',
+  from: 'a',
+  to: 'b',
+  progress: 0.5,
+  legEndsAt: 10_000,
+  size: 'small',
+  targetRegionId: null,
+  arrivesAt: null,
+  ...over,
+});
+
+const warning = (armyId: string): MapWarningView => ({
+  armyId,
+  regionId: 'b',
+  attackerKingdomId: 'k2',
+  warnedAt: 0,
+  arrivesAt: 5000,
+  size: 'small',
+  approxSize: 20,
+  units: null,
+});
+
+describe('army markers: merging', () => {
+  it('armies on the same segment (either direction) become one marker with all of them', () => {
+    const groups = groupArmies(
+      [army('x'), army('y', { from: 'b', to: 'a' }), army('z', { from: 'b', to: 'c' })],
+      [],
+    );
+    expect(groups).toHaveLength(2);
+    const ab = groups.find((g) => g.key === segmentKey('a', 'b'));
+    expect(ab?.armies.map((a) => a.id).sort()).toEqual(['x', 'y']);
+    expect(ab?.kind).toBe('other');
+    expect(ab?.chipAt).toBeNull();
+  });
+
+  it('an attack on me leads the group, then my own army, then others', () => {
+    const mine = army('m', { mine: true, kingdomId: 'k1', arrivesAt: 9000 });
+    const foe = army('f', { arrivesAt: 5000, targetRegionId: 'b' });
+    const other = army('o');
+    const g = groupArmies([other, mine, foe], [warning('f')])[0];
+    expect(g?.lead.id).toBe('f');
+    expect(g?.kind).toBe('incoming');
+    expect(g?.chipAt).toBe(5000);
+    const g2 = groupArmies([other, mine], [])[0];
+    expect(g2?.lead.id).toBe('m');
+    expect(g2?.kind).toBe('mine');
+    expect(g2?.chipAt).toBe(9000);
+  });
+
+  it('marks own armies walking home with loot, and skips armies standing on a node', () => {
+    const back = army('r', { mine: true, status: 'returning', cargo: { gold: 30 }, arrivesAt: 1 });
+    expect(groupArmies([back], [])[0]?.loot).toBe(true);
+    expect(groupArmies([army('s', { from: 'a', to: 'a' })], [])).toEqual([]);
+  });
+});
+
+describe('army markers: positioning', () => {
+  it('walks a straight road by length and faces along it', () => {
+    const p = pointAlong(
+      [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+      ],
+      0.75,
+    );
+    expect(p.x).toBeCloseTo(10);
+    expect(p.y).toBeCloseTo(5);
+    expect(p.angle).toBeCloseTo(Math.PI / 2);
+    expect(pointAlong([[3, 4]], 0.5)).toEqual({ x: 3, y: 4, angle: 0 });
+  });
+
+  it('stays on the drawn road from end to end', () => {
+    const pts = roadCurve([0, 0], [100, 0], 'a|b');
+    expect(pointAlong(pts, 0)).toMatchObject({ x: 0, y: 0 });
+    const end = pointAlong(pts, 1);
+    expect(end.x).toBeCloseTo(100);
+    expect(end.y).toBeCloseTo(0);
+  });
+
+  it('walks on toward the end of the leg between reloads', () => {
+    // Noon Cairo (10:00 UTC), no truce in the way: half the time left = half the road left.
+    const t0 = Date.UTC(2026, 11, 2, 10);
+    const a = { progress: 0.5, legEndsAt: t0 + 2 * 3_600_000 };
+    expect(liveProgress(a, t0, t0)).toBe(0.5);
+    expect(liveProgress(a, t0, t0 + 3_600_000)).toBeCloseTo(0.75);
+    expect(liveProgress(a, t0, t0 + 5 * 3_600_000)).toBe(1);
+  });
+});
+
+const region = (id: string, ownerId: string | null, over: Partial<MapViewRegion> = {}): MapViewRegion => ({
+  id,
+  x: 0,
+  y: 0,
+  fog: 'visible',
+  seenAt: null,
+  isCapital: false,
+  ownerId,
+  name: id,
+  terrain: 'plains',
+  richness: null,
+  sites: [],
+  slotCount: 0,
+  slots: null,
+  garrison: null,
+  economy: null,
+  stabilizingUntil: null,
+  ...over,
+});
+
+describe('march targets and goals', () => {
+  const map = {
+    myKingdomId: 'me',
+    regions: [
+      region('home', 'me'),
+      region('mine2', 'me'),
+      region('bandit', null),
+      region('foe', 'k2'),
+      region('cap', 'k2', { isCapital: true }),
+      region('far', null),
+      region('fog', null, { fog: 'unseen' }),
+    ],
+    roads: [
+      ['home', 'bandit'],
+      ['home', 'mine2'],
+      ['mine2', 'foe'],
+      ['bandit', 'far'],
+      ['mine2', 'cap'],
+      ['home', 'fog'],
+    ],
+  } as unknown as SeasonMapView;
+
+  it('reaches neighbours and lands behind my own regions, never past a foreign one', () => {
+    expect(marchTargets(map, 'home')).toEqual(['bandit', 'cap', 'foe']);
+  });
+
+  it('bandits are occupied, capitals raided, other land either', () => {
+    expect(goalsFor(map, 'bandit')).toEqual({ occupy: true, raid: false });
+    expect(goalsFor(map, 'cap')).toEqual({ occupy: false, raid: true });
+    expect(goalsFor(map, 'foe')).toEqual({ occupy: true, raid: true });
+    expect(goalsFor(map, 'mine2')).toEqual({ occupy: false, raid: false });
+  });
+});
