@@ -12,6 +12,7 @@ import Phaser from 'phaser';
 import {
   expandTemplate,
   FORMATION,
+  formationCounts,
   templateFromFormation,
   type FormationCell,
   type SimCounts,
@@ -27,6 +28,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { factionForKingdom, PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { sameDraft, sameSquads, type Draft } from './draft.ts';
+import { forecastLine, forecastMatchup, type ForecastEnemy } from './forecast.ts';
 import { FormationScene } from './FormationScene.ts';
 
 const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortPieces: [...v.fortPieces] });
@@ -43,6 +45,8 @@ export type AttackSource = {
   templates: readonly FormationTemplateView[];
   load: () => Promise<{ units: SimCounts; cells: readonly FormationCell[] }>;
   save: (cells: readonly FormationCell[]) => Promise<readonly FormationCell[]>;
+  /** What is known of the defenders (plan preview); null = not known. */
+  enemy?: ForecastEnemy | null;
 };
 
 const attackView = (
@@ -74,6 +78,7 @@ export function FormationEditor({
   onClose,
   onBarracks,
   attack,
+  incoming = null,
   navBack,
 }: {
   roomId: string;
@@ -84,6 +89,8 @@ export function FormationEditor({
   /** Empty garrison: back to the region card, where the barracks trains. */
   onBarracks: () => void;
   attack?: AttackSource;
+  /** Defence: the army coming at this region, as far as the warning tells (plan preview). */
+  incoming?: ForecastEnemy | null;
   /**
    * The season's navigation stack owns the history entry (seasonNav.ts). The editor hands it its answer to the
    * back gesture: true = closed, false = unsaved changes (it asks first and stays).
@@ -117,6 +124,8 @@ export function FormationEditor({
 
   const attackRef = useRef(attack);
   attackRef.current = attack;
+  const incomingRef = useRef(incoming);
+  incomingRef.current = incoming;
   useEffect(() => {
     const a = attackRef.current;
     if (a) {
@@ -237,6 +246,17 @@ export function FormationEditor({
           onTemplates: () => setMenu({ kind: 'templates' }),
           onClose: () => finish(),
           onBarracks: () => finish(() => actions.current.onBarracks()),
+          presets: !!attackRef.current,
+          forecast: (cells) => {
+            const a = attackRef.current;
+            const enemy = a ? (a.enemy ?? null) : incomingRef.current;
+            if (!a && !enemy) return 'التوقع: مفيش جيش جاي عليك دلوقتي';
+            const f = forecastMatchup(formationCounts(cells), enemy, {
+              mineDefends: !a,
+              myFortLevel: viewRef.current?.fortLevel ?? 0,
+            });
+            return forecastLine(f, enemy);
+          },
         },
         dpr,
       );

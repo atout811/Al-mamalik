@@ -6,6 +6,8 @@
 
 export const FE_HEADER = 54;
 export const FE_TBAR = 56;
+/** The plan preview line under the template bar (batch 2). */
+export const FE_FORECAST = 24;
 export const FE_RESERVE = 60;
 export const FE_TRAY = 112;
 export const FE_FOOTER = 68;
@@ -39,11 +41,13 @@ export function formationLayout(
   cols = 3,
   rows = 5,
   riverField = false,
+  forecastRow = false,
 ): FormationLayout {
   const footer = { x: 0, y: h - FE_FOOTER, w, h: FE_FOOTER };
   const tray = { x: 0, y: footer.y - FE_TRAY, w, h: FE_TRAY };
   const reserve = { x: 8, y: tray.y - FE_RESERVE, w: w - 16, h: FE_RESERVE };
-  const top = FE_HEADER + FE_TBAR + 4;
+  const tbarH = FE_TBAR + (forecastRow ? FE_FORECAST : 0);
+  const top = FE_HEADER + tbarH + 4;
   const bottom = reserve.y - 4;
   const boardW = Math.min(w - 16, 520);
   const gapW = riverField ? boardW * 0.49 : Math.max(44, Math.min(72, boardW * 0.15));
@@ -54,7 +58,7 @@ export function formationLayout(
   return {
     w,
     h,
-    tbar: { x: 0, y: FE_HEADER, w, h: FE_TBAR },
+    tbar: { x: 0, y: FE_HEADER, w, h: tbarH },
     gap: { x: left, y: boardY, w: gapW, h: cellH * rows },
     boardX: left + gapW,
     boardY,

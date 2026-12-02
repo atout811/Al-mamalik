@@ -67,17 +67,17 @@ export function TrainingArena({
 
   const fail = (err: unknown) => setToast({ id: Date.now(), text: errorMessage(err), kind: 'bad' });
 
-  const run = (dummy: DummyId) => {
+  const run = (dummy: DummyId, ground: SimTerrain = terrain, single = false) => {
     if (busy) return;
     play('march');
     setBusy(dummy);
     const request =
-      compare && squads && originalSquads
+      !single && compare && squads && originalSquads
         ? api
-            .compareTraining(roomId, { dummy, terrain, original: originalSquads, revised: squads })
+            .compareTraining(roomId, { dummy, terrain: ground, original: originalSquads, revised: squads })
             .then((result) => setComparison(result))
         : api
-            .training(roomId, { dummy, terrain, ...(squads ? { squads } : {}) })
+            .training(roomId, { dummy, terrain: ground, ...(squads ? { squads } : {}) })
             .then(({ battle: b }) => setBattle(b));
     request.catch(fail).finally(() => setBusy(null));
   };
@@ -88,11 +88,18 @@ export function TrainingArena({
       .catch(fail);
   };
 
-  if (battle)
+  if (battle) {
+    const dummy = battle.effect.dummy;
     return (
       <ArenaPlayer
         battle={battle}
         viewer="attacker"
+        {...(dummy
+          ? {
+              // Same dummy, same ground, the formation being tried: the why card's "جرّب تاني".
+              onRetry: () => run(dummy, battle.log.terrain, true),
+            }
+          : {})}
         onClose={() => {
           setBattle(null);
           loadPast();
@@ -103,6 +110,7 @@ export function TrainingArena({
         }}
       />
     );
+  }
 
   if (comparison) {
     const summary = (b: BattleReplayView) =>

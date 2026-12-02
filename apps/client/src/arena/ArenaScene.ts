@@ -6,7 +6,7 @@
  * Everything is Phaser; the React host only mounts the game and does the clipboard / share call.
  */
 import Phaser from 'phaser';
-import type { SimEvent, SimLog, SimSideId, SimUnit } from '@mamalik/shared';
+import type { SimEvent, SimLog, SimSideId, SimUnit, TerrainId } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import {
   COLORS,
@@ -43,9 +43,10 @@ import { paintRiver } from '../ui/riverArt.ts';
 import {
   effectLine,
   lossLine,
+  momentBanner,
+  momentLine,
   narrateRound,
   openingLine,
-  pickMoments,
   resultTitle,
   terrainLines,
   type SideNames,
@@ -84,6 +85,16 @@ import {
   type Lean,
 } from './layout.ts';
 import { buildFrames, figureCount, leans, losses, type Frame, type SquadFrame } from './timeline.ts';
+import { dressArena, logSeed, type Prop } from './dressing.ts';
+import { analyzeBattle, whyBullets, whyTitle } from './insight.ts';
+import {
+  detectMoments,
+  isHeavyHit,
+  PACE_TEMPO,
+  pickKeyMoments,
+  roundPace,
+  type KeyMoment,
+} from './moments.ts';
 
 export interface ArenaSide {
   readonly name: string;
@@ -109,11 +120,26 @@ export interface ArenaOptions {
   readonly onOpenGame?: () => void;
   /** Training: back to the dummy picker. */
   readonly onAgain?: () => void;
+  /** Training: the same dummy army again, on the same ground (the why card's button). */
+  readonly onRetry?: () => void;
+  /** The region's real map terrain, for the dressing around the board; null = from the sim terrain. */
+  readonly mapTerrain?: TerrainId | null;
+  /** Open straight on the result and its why card (from the inbox). */
+  readonly startWhy?: boolean;
 }
 
 /** Round rhythm at 1× (ms): walk one cell, then strike; the beat closes the round. */
 const ROUND_BEAT = 320;
 const MOMENT_HOLD = 700;
+/** Key moments: the hit-stop (real ms), the time scale while it holds, and the camera's lean-in. */
+const HIT_STOP_MS = 300;
+const HIT_STOP_SCALE = 0.04;
+const PUNCH_ZOOM = 1.18;
+/** The result card's why button row, and the slim button scale (52 px tall art, the tap target included). */
+const WHY_ROW = 62;
+const SLIM_K = 0.62;
+/** The why card's strength strip height. */
+const STRIP_H = 34;
 /** Archer: draw-and-release frames before the arrow leaves, then its flight. */
 const ARROW_RELEASE = 420;
 const ARROW_FLIGHT = 330;
@@ -215,7 +241,7 @@ const BANNER: Record<Faction, BannerColor> = {
 
 export class ArenaScene extends Phaser.Scene {
   private readonly frames: Frame[];
-  private readonly moments: Map<number, string>;
+  private readonly moments: Map<number, KeyMoment>;
   /** Terrain moments told in the narration line (rate-limited, see narration.ts). */
   private readonly terrainSays: Map<number, string>;
   private readonly names: SideNames;
@@ -252,6 +278,15 @@ export class ArenaScene extends Phaser.Scene {
   private breaths = new Map<Phaser.GameObjects.Sprite, Phaser.Tweens.Tween>();
   /** Short-lived terrain art (ripples, drips, pops), cleared on skip. */
   private transient = new Set<Phaser.GameObjects.GameObject>();
+  /** Round pacing on top of the player's speed: movement-only rounds run fast, falls and breaks dwell. */
+  private tempo = 1;
+  /** A key moment's hit-stop is holding the clock (real-time timer). */
+  private stopTimer: number | undefined;
+  /** Draws the header, narration, footer and cards; the main camera is the battlefield, free to lean in. */
+  private uiCam: Phaser.Cameras.Scene2D.Camera | undefined;
+  private zoom = { k: 1, x: 0, y: 0 };
+  /** The inbox's "ليه؟" opened the why card once; a replay then plays normally. */
+  private whyShown = false;
 
   constructor(
     private readonly opts: ArenaOptions,
@@ -259,7 +294,7 @@ export class ArenaScene extends Phaser.Scene {
   ) {
     super('arena');
     this.frames = buildFrames(opts.log);
-    this.moments = pickMoments(opts.log);
+    this.moments = pickKeyMoments(detectMoments(opts.log));
     this.terrainSays = terrainLines(opts.log, { attacker: opts.attacker.name, defender: opts.defender.name });
     this.names = { attacker: opts.attacker.name, defender: opts.defender.name };
     const a = factionFor(opts.attacker.color);
@@ -280,12 +315,18 @@ export class ArenaScene extends Phaser.Scene {
 
   create() {
     this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(WORLD.grass);
+    this.cameras.main.setZoom(this.dpr).setScroll(0, 0).setOrigin(0, 0).setBackgroundColor(WORLD.grass);
     prepareKit(this);
     registerTsAnimations(this);
-    this.time.timeScale = this.speed;
-    this.tweens.timeScale = this.speed;
-    this.anims.globalTimeScale = this.speed;
+    this.tempo = 1;
+    this.stopTimer = undefined;
+    this.zoom = { k: 1, x: 0, y: 0 };
+    this.applyTime();
+    this.uiCam = this.cameras
+      .add(0, 0, this.scale.width, this.scale.height, false, 'ui')
+      .setZoom(this.dpr)
+      .setOrigin(0, 0);
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, this.splitCameras, this);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
     this.layoutBoard();
@@ -295,6 +336,10 @@ export class ArenaScene extends Phaser.Scene {
     this.paintHeader();
     this.paintFooter();
     this.events.once('shutdown', () => {
+      this.events.off(Phaser.Scenes.Events.PRE_RENDER, this.splitCameras, this);
+      window.clearTimeout(this.stopTimer);
+      this.stopTimer = undefined;
+      this.uiCam = undefined;
       this.actors.clear();
       this.pieces.clear();
       this.walking.clear();
@@ -303,7 +348,35 @@ export class ArenaScene extends Phaser.Scene {
     });
     this.showFrame(this.frames[0]);
     this.say(openingLine(this.opts.place));
+    if (this.opts.startWhy && !this.whyShown) {
+      // Once the scene runs (cards only draw on an active scene): straight to the result's why card.
+      this.whyShown = true;
+      this.events.once(Phaser.Scenes.Events.UPDATE, () => {
+        this.skip();
+        this.showWhy(true);
+      });
+      return;
+    }
     this.next = this.time.delayedCall(900, () => this.playRound(1));
+  }
+
+  /** The player's speed × the round's pace, or almost frozen during a hit-stop. */
+  private applyTime() {
+    const k = this.speed * this.tempo * (this.stopTimer !== undefined ? HIT_STOP_SCALE : 1);
+    this.time.timeScale = k;
+    this.tweens.timeScale = k;
+    this.anims.globalTimeScale = k;
+  }
+
+  /** Header, narration, footer, ribbons and cards (depth from DEPTH_UI − 2 up) draw on the UI camera only. */
+  private splitCameras() {
+    const ui = this.uiCam;
+    if (!ui) return;
+    const world = this.cameras.main;
+    for (const o of this.children.list) {
+      const depth = (o as Phaser.GameObjects.GameObject & { depth?: number }).depth ?? 0;
+      o.cameraFilter = depth >= DEPTH_UI - 2 ? world.id : ui.id;
+    }
   }
 
   /** Called by the host on a share result or any message for the player. */
@@ -368,29 +441,108 @@ export class ArenaScene extends Phaser.Scene {
       if (f.kind === 'tree') this.tree(this.cx(f.x), this.cy(f.y) + this.cellH * 0.45, 0.32, f.x * 7 + f.y);
       if (f.kind === 'rock') this.rock(this.cx(f.x), this.cy(f.y), f.x + f.y);
     }
-    // Scenery beyond the board, by terrain.
+    // Dressing beyond the board, by the region's real map terrain (cosmetic, seeded: same battle, same look).
+    const dress = dressArena(this.opts.mapTerrain, terrain, logSeed(log), this.w);
+    if (dress.wash) {
+      const wash = this.add.graphics().setDepth(-9);
+      wash
+        .fillStyle(dress.wash.color, dress.wash.alpha)
+        .fillRect(0, HEADER, this.w, this.h - HEADER - FOOTER);
+    }
     const edgeTop = this.boardY - 4;
     const edgeBottom = this.boardY + log.board.rows * this.cellH + 6;
-    const n = Math.ceil(this.w / 44);
-    for (let i = 0; i < n; i++) {
-      const x = (i + 0.5) * (this.w / n);
-      if (terrain === 'forest') {
-        this.tree(x, edgeTop, 0.28, i);
-        this.tree(x + 10, edgeBottom + 34, 0.3, i + 50);
-      } else if (terrain === 'mountain') {
-        if (i % 2 === 0) this.rock(x, edgeTop - 8, i);
-        if (i % 2 === 1) this.rock(x, edgeBottom + 10, i + 3);
-      } else if (i % 3 === 0) {
-        this.add
-          .image(x, edgeTop - 8, `ts:bush:${1 + (i % 4)}`, 0)
-          .setScale(0.3)
-          .setDepth(-5);
-        this.add
-          .image(x + 20, edgeBottom + 12, `ts:bush:${1 + ((i + 2) % 4)}`, 0)
-          .setScale(0.3)
-          .setDepth(edgeBottom);
+    for (const p of dress.props) {
+      // Tall trees in front stand lower, so they never hide the last row's badges.
+      const front = edgeBottom + (p.kind === 'tree' ? 30 : 8) + p.depth * 14;
+      const field = this.boardY + (0.15 + p.depth * 0.75) * log.board.rows * this.cellH;
+      const y = p.band === 'top' ? edgeTop - p.depth * 10 : p.band === 'field' ? field : front;
+      this.prop(p, p.x * this.w, y);
+    }
+  }
+
+  /** One dressing prop, feet at (x, y). The top band stands behind the board, the bottom band in front of it. */
+  private prop(p: Prop, x: number, y: number) {
+    // Field pieces lie flat under every squad and are drawn small.
+    const k = (this.cellW / 44) * (p.band === 'field' ? 0.55 : 1);
+    const depth = p.band === 'top' ? -5 + p.depth : p.band === 'field' ? -8 : y;
+    const img = (key: string, scale: number, originY = 0.85) =>
+      this.textures.exists(key)
+        ? this.add
+            .image(x, y, key, 0)
+            .setOrigin(0.5, originY)
+            .setScale(scale * k * p.scale)
+            .setFlipX(p.flip)
+            .setDepth(depth)
+        : undefined;
+    switch (p.kind) {
+      case 'tree': {
+        const key = `ts:tree:${p.n}`;
+        if (!this.textures.exists(key)) return;
+        const t = this.add
+          .sprite(x, y, key, 0)
+          .setOrigin(0.5, 0.92)
+          .setScale((p.n > 2 ? 0.34 : 0.28) * k * p.scale)
+          .setFlipX(p.flip)
+          .setDepth(depth);
+        if (!this.reduced && this.anims.exists(key)) t.play({ key, startFrame: Math.floor(p.depth * 8) });
+        return;
+      }
+      case 'bush':
+        img(`ts:bush:${p.n}`, 0.3, 0.7);
+        return;
+      case 'rock':
+        img(`ts:rock:${p.n}`, 0.5, 0.8);
+        return;
+      case 'goldstone':
+        img(`ts:goldstone:${p.n}`, 0.32, 0.8);
+        return;
+      case 'stump':
+        img(`ts:stump:${p.n}`, 0.3, 0.8);
+        return;
+      case 'sheep': {
+        const s = this.textures.exists('ts:sheep:idle')
+          ? this.add
+              .sprite(x, y, 'ts:sheep:idle', 0)
+              .setOrigin(0.5, 0.75)
+              .setScale(0.36 * k * p.scale)
+              .setFlipX(p.flip)
+              .setDepth(depth)
+          : undefined;
+        if (s && !this.reduced && this.anims.exists('ts:sheep:idle'))
+          s.play({ key: 'ts:sheep:idle', startFrame: Math.floor(p.depth * 6) });
+        return;
+      }
+      case 'rubble': {
+        // Fallen masonry, drawn like the arena's broken walls.
+        const g = this.add.graphics().setDepth(depth);
+        g.fillStyle(0x9d998b, 1).lineStyle(1, WORLD.ink, 1);
+        for (let i = 0; i < 3 + p.n; i++) {
+          const bw = (7 + ((i * 5 + p.n) % 6)) * k;
+          const bx = x - 12 * k + ((i * 9) % 22) * k;
+          const by = y - ((i * 7) % 8) * k - 4 * k;
+          g.fillRect(bx, by, bw, 5 * k).strokeRect(bx, by, bw, 5 * k);
+        }
+        return;
+      }
+      case 'house':
+      case 'tower':
+      case 'castle': {
+        const b =
+          p.kind === 'house' ? ((['house1', 'house2', 'house3'] as const)[p.n - 1] ?? 'house1') : p.kind;
+        const tall = p.kind === 'castle' ? 1.25 : p.kind === 'tower' ? 1.4 : 0.85;
+        const key = buildingTexture(this.faction.defender, b);
+        if (!this.textures.exists(key)) return;
+        const art = this.add.image(x, y, key).setOrigin(0.5, 1).setDepth(depth);
+        art.setScale((this.cellH * tall) / art.height);
+        return;
       }
     }
+  }
+
+  private insightCache: ReturnType<typeof analyzeBattle> | undefined;
+  private get insight(): ReturnType<typeof analyzeBattle> {
+    this.insightCache ??= analyzeBattle(this.log, this.opts.viewer);
+    return this.insightCache;
   }
 
   private get log(): SimLog {
@@ -780,7 +932,15 @@ export class ArenaScene extends Phaser.Scene {
     }
     this.round = r;
     if (this.roundText) setKitText(this.roundText, `الجولة ${arDigits(r)}`);
-    this.say(this.terrainSays.get(r) ?? narrateRound(this.log, r, this.names).text);
+    const key = this.moments.get(r);
+    // Pacing: rounds of pure movement fast-forward, rounds where a squad falls or a piece breaks dwell.
+    this.tempo = PACE_TEMPO[roundPace(events)];
+    this.applyTime();
+    this.say(
+      key
+        ? momentLine(this.log, key, this.names)
+        : (this.terrainSays.get(r) ?? narrateRound(this.log, r, this.names).text),
+    );
 
     const moves = events.filter((e) => e.t === 'move' || e.t === 'enter');
     const movers = new Set(moves.map((e) => e.s));
@@ -872,10 +1032,10 @@ export class ArenaScene extends Phaser.Scene {
     });
     const closing = [...after].some(([id, lean]) => during.get(id) !== lean);
 
-    const ribbon = this.moments.get(r);
-    if (ribbon) this.time.delayedCall(settle + 80, () => this.moment(ribbon, !breaking));
+    // The key moment leans in just before the fall, so the hit-stop holds the blow.
+    if (key) this.time.delayedCall(Math.max(0, settle - 60), () => this.moment(key, !breaking));
     const beat = closing ? Math.max(ROUND_BEAT, this.ms(SHUFFLE_MS) + 120) : ROUND_BEAT;
-    const length = Math.max(settle + beat, 700) + (ribbon ? MOMENT_HOLD : 0);
+    const length = Math.max(settle + beat, 700) + (key ? MOMENT_HOLD : 0);
     this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
   }
 
@@ -1232,7 +1392,7 @@ export class ArenaScene extends Phaser.Scene {
         e.crit ? 18 : e.wet ? 11 : 14,
       );
     if (e.cover) this.coverPop(b);
-    if (e.crit && !this.reduced) this.cameras.main.shake(110, 0.0025);
+    if (isHeavyHit(e) && !this.reduced) this.cameras.main.shake(e.crit ? 140 : 100, e.crit ? 0.004 : 0.0025);
     if (e.kill <= 0) return;
     const left = Math.max(0, b.men - e.kill);
     if (left > 0) this.setMen(b, left, true);
@@ -1381,15 +1541,18 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
-  /** One of the battle's few big moments (a wall falling, a squad wiped by a crit): a ribbon across the arena. */
-  private moment(text: string, cue: boolean) {
+  /**
+   * A key moment (moments.ts): a banner across the arena, the camera leaning in on the squad it is about, and
+   * a short hit-stop. Under reduced motion only the banner shows, still.
+   */
+  private moment(m: KeyMoment, cue: boolean) {
     const ribbon = kitBanner(
       this,
       this.w / 2,
       this.boardY + this.cellH * 2.5,
       Math.min(this.w - 24, 340),
-      text,
-      'red',
+      momentBanner(this.log, m),
+      m.kind === 'comeback' ? BANNER[this.faction[m.side]] : 'red',
     );
     ribbon.setDepth(DEPTH_UI - 1).setScale(this.reduced ? 0.72 : 0.2);
     if (cue) play('hitHeavy');
@@ -1401,6 +1564,65 @@ export class ArenaScene extends Phaser.Scene {
       duration: 220,
       onComplete: () => ribbon.destroy(),
     });
+    if (this.reduced) return;
+    const a = m.squad === null ? undefined : this.actors.get(m.squad);
+    const fx = a ? a.x : this.w / 2;
+    const fy = a ? a.y : this.boardY + (this.log.board.rows * this.cellH) / 2;
+    this.punch(fx, fy);
+  }
+
+  /** The battlefield camera leans in on (x, y), holds through a hit-stop, then eases back. */
+  private punch(x: number, y: number) {
+    const cam = this.cameras.main;
+    const z = this.zoom;
+    this.tweens.killTweensOf(z);
+    z.x = Phaser.Math.Clamp(x, 0, this.w);
+    z.y = Phaser.Math.Clamp(y, HEADER, this.h - FOOTER);
+    const set = () => {
+      // Origin (0, 0): the point stays where it is on screen while everything around it grows.
+      cam.setZoom(this.dpr * z.k).setScroll(z.x * (1 - 1 / z.k), z.y * (1 - 1 / z.k));
+    };
+    this.tweens.add({
+      targets: z,
+      k: PUNCH_ZOOM,
+      duration: 140,
+      ease: 'Quad.easeOut',
+      onUpdate: set,
+      onComplete: () => {
+        set();
+        this.hitStop();
+        this.tweens.add({
+          targets: z,
+          k: 1,
+          delay: 260,
+          duration: 420,
+          ease: 'Sine.easeInOut',
+          onUpdate: set,
+          onComplete: set,
+        });
+      },
+    });
+  }
+
+  /** About 0.3 s of near-frozen time (real time, whatever the speed), then the round goes on. */
+  private hitStop() {
+    window.clearTimeout(this.stopTimer);
+    this.stopTimer = window.setTimeout(() => {
+      this.stopTimer = undefined;
+      if (this.sys.isActive()) this.applyTime();
+    }, HIT_STOP_MS);
+    this.applyTime();
+  }
+
+  /** Back to the plain view: no lean-in, no hit-stop (skip, replay). */
+  private resetCamera() {
+    window.clearTimeout(this.stopTimer);
+    this.stopTimer = undefined;
+    this.tweens.killTweensOf(this.zoom);
+    this.zoom.k = 1;
+    this.cameras.main.setZoom(this.dpr).setScroll(0, 0);
+    this.tempo = 1;
+    this.applyTime();
   }
 
   /** The battle is over: the result card shows at once on skip, after a short beat at the natural end. */
@@ -1411,6 +1633,8 @@ export class ArenaScene extends Phaser.Scene {
     }
     this.finished = true;
     this.playing = false;
+    this.tempo = 1;
+    this.applyTime();
     this.refreshSeals();
     const winner = this.log.summary.winner;
     if (this.opts.viewer) play(this.opts.viewer === winner ? 'win' : 'lose');
@@ -1439,9 +1663,7 @@ export class ArenaScene extends Phaser.Scene {
 
   private toggleSpeed() {
     this.speed = this.speed === 1 ? 2 : 1;
-    this.time.timeScale = this.speed;
-    this.tweens.timeScale = this.speed;
-    this.anims.globalTimeScale = this.speed;
+    this.applyTime();
     this.refreshSeals();
   }
 
@@ -1452,6 +1674,7 @@ export class ArenaScene extends Phaser.Scene {
     }
     this.time.removeAllEvents();
     this.tweens.killAll();
+    this.resetCamera();
     this.time.paused = false;
     this.anims.resumeAll();
     this.round = this.log.rounds.length;
@@ -1625,8 +1848,8 @@ export class ArenaScene extends Phaser.Scene {
     const { log, names } = this;
     const winner = log.summary.winner;
     const pw = Math.min(this.w - 24, 360);
-    const ph = 318;
-    const top = Math.max(HEADER + 46, (this.h - FOOTER - ph) / 2 + 20);
+    const ph = 304 + WHY_ROW;
+    const top = Math.max(HEADER + 40, (this.h - FOOTER - ph) / 2 + 20);
     const x0 = (this.w - pw) / 2;
     const dim = this.add
       .rectangle(0, HEADER, this.w, this.h - HEADER - FOOTER, COLORS.shade, 0.5)
@@ -1663,22 +1886,32 @@ export class ArenaScene extends Phaser.Scene {
         value: `نجا ${arDigits(l.left + l.fled)}`,
       });
     });
+    // "ليه كسبت؟ / ليه خسرت؟": the why card (insight.ts).
+    const why = new KitButton(this, {
+      x: this.w / 2,
+      y: top + 246,
+      w: (pw - 40) / SLIM_K,
+      h: 86,
+      label: `${whyTitle(this.insight, names)}  ‹`,
+      color: 'blue',
+      onTap: () => this.showWhy(false),
+    }).setScale(SLIM_K);
     const bw = (pw - 52) / 2;
     const again = new KitButton(this, {
       x: x0 + pw - 20 - bw / 2,
       y: top + ph - 52,
-      w: bw,
-      h: 80,
+      w: bw / SLIM_K,
+      h: 86,
       label: 'اتفرج تاني',
       color: 'grey',
       onTap: () => this.replay(),
-    });
+    }).setScale(SLIM_K);
     const secondLabel = this.opts.onAgain ? 'جيش تاني' : this.opts.publicPage ? 'افتح اللعبة' : 'ارجع';
     const second = new KitButton(this, {
       x: x0 + 20 + bw / 2,
       y: top + ph - 52,
-      w: bw,
-      h: 80,
+      w: bw / SLIM_K,
+      h: 86,
       label: secondLabel,
       color: 'blue',
       onTap: () =>
@@ -1687,12 +1920,119 @@ export class ArenaScene extends Phaser.Scene {
           : this.opts.publicPage
             ? this.opts.onOpenGame?.()
             : this.opts.onClose(),
-    });
-    this.card = [dim, panel, ribbon, effect, ...rows, again, second];
+    }).setScale(SLIM_K);
+    this.card = [dim, panel, ribbon, effect, ...rows, why, again, second];
     this.card.forEach((o, i) => (o as Phaser.GameObjects.Image).setDepth(DEPTH_UI + 10 + i));
     if (!this.reduced && !instant) {
       for (const o of this.card) (o as Phaser.GameObjects.Image).setAlpha(0);
       this.tweens.add({ targets: this.card, alpha: 1, duration: 220 });
+    }
+  }
+
+  /**
+   * "ليه كسبت / ليه خسرت": up to three reasons read from the log, a strip of who led each round, and (training
+   * only) the same dummy again. Back returns to the result card.
+   */
+  private showWhy(instant: boolean) {
+    if (!this.sys.isActive()) return;
+    for (const o of this.card) o.destroy();
+    const { names } = this;
+    const insight = this.insight;
+    const bullets = whyBullets(insight, names);
+    const pw = Math.min(this.w - 24, 360);
+    const x0 = (this.w - pw) / 2;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    // Lay the bullets out first (their wrapped heights decide the card's height).
+    const texts = (bullets.length ? bullets : ['معركة قصيرة: مفيش سبب واحد واضح']).map((b) =>
+      kitText(this, x0 + pw - 24, 0, `• ${b}`, { size: 14, width: pw - 48 }),
+    );
+    const textH = texts.reduce((n, t) => n + t.height + 10, 0);
+    const ph = textH + STRIP_H + 160;
+    const top = Math.max(HEADER + 46, (this.h - FOOTER - ph) / 2 + 20);
+    const dim = this.add
+      .rectangle(0, HEADER, this.w, this.h - HEADER - FOOTER, COLORS.shade, 0.5)
+      .setOrigin(0, 0);
+    dim.setInteractive();
+    const panel = kitPanel(this, x0, top, pw, ph, 'paper');
+    const color = this.faction[insight.personal ? insight.me : insight.winner];
+    const ribbon = kitBanner(
+      this,
+      this.w / 2,
+      top - 2,
+      Math.min(pw + 20, this.w - 8),
+      whyTitle(insight, names),
+      BANNER[color],
+      26,
+    );
+    ribbon.setScale(0.8);
+    parts.push(dim, panel, ribbon);
+    let y = top + 52;
+    for (const t of texts) {
+      t.setY(y + t.height / 2);
+      y += t.height + 10;
+      parts.push(t);
+    }
+    // Strength strip: one bar per round, up = the winner ahead, down = behind, in that side's colour.
+    y += 8;
+    const label = kitText(this, x0 + pw - 24, y + 6, 'مين كان متقدم كل جولة', {
+      size: 12,
+      color: COLORS.inkSoft,
+    });
+    const g = this.add.graphics();
+    const sx = x0 + 24;
+    const sw = pw - 48;
+    const mid = y + 16 + STRIP_H / 2;
+    g.fillStyle(0x3a2210, 0.12).fillRoundedRect(sx, y + 16, sw, STRIP_H, 6);
+    g.lineStyle(1, WORLD.ink, 0.5).lineBetween(sx, mid, sx + sw, mid);
+    const n = Math.max(1, insight.strip.length);
+    const bar = sw / n;
+    const loser = insight.winner === 'attacker' ? 'defender' : 'attacker';
+    insight.strip.forEach((v, i) => {
+      const hgt = Math.max(1, Math.min(1, Math.abs(v)) * (STRIP_H / 2 - 2));
+      // Round 1 on the right: the strip reads like the text, from the start side.
+      const bx = sx + sw - (i + 1) * bar + Math.min(1, bar * 0.15);
+      g.fillStyle(this.tint[v >= 0 ? insight.winner : loser], 1);
+      if (v >= 0) g.fillRect(bx, mid - hgt, Math.max(1, bar * 0.7), hgt);
+      else g.fillRect(bx, mid, Math.max(1, bar * 0.7), hgt);
+    });
+    const turn = insight.turning;
+    if (turn) {
+      const tx = sx + sw - (turn.round - 0.5) * bar;
+      g.lineStyle(2, 0xf2c14e, 1).strokeCircle(tx, mid, Math.max(5, bar * 0.6));
+    }
+    parts.push(label, g);
+    y += 16 + STRIP_H + 14;
+    const btnY = top + ph - 40;
+    const back = (x: number, w: number) =>
+      new KitButton(this, {
+        x,
+        y: btnY,
+        w: w / SLIM_K,
+        h: 86,
+        label: 'رجوع',
+        color: 'grey',
+        onTap: () => this.showResult(true),
+      }).setScale(SLIM_K);
+    if (this.opts.onRetry) {
+      const bw = (pw - 52) / 2;
+      const retry = new KitButton(this, {
+        x: x0 + pw - 20 - bw / 2,
+        y: btnY,
+        w: bw / SLIM_K,
+        h: 86,
+        label: 'جرّب تاني في ساحة التدريب',
+        color: 'blue',
+        onTap: () => this.opts.onRetry?.(),
+      }).setScale(SLIM_K);
+      parts.push(retry, back(x0 + 20 + bw / 2, bw));
+    } else {
+      parts.push(back(this.w / 2, Math.min(200, pw - 40)));
+    }
+    this.card = parts;
+    this.card.forEach((o, i) => (o as Phaser.GameObjects.Image).setDepth(DEPTH_UI + 10 + i));
+    if (!this.reduced && !instant) {
+      for (const o of this.card) (o as Phaser.GameObjects.Image).setAlpha(0);
+      this.tweens.add({ targets: this.card, alpha: 1, duration: 180 });
     }
   }
 }

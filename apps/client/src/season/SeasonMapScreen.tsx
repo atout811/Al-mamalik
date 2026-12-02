@@ -49,6 +49,7 @@ import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView
 import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
+import type { ForecastEnemy } from '../formation/forecast.ts';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, warningBanner, warningSheet, type MarchDraft } from './marchCard.ts';
 import { inboxSheet, inboxStack } from './inboxCard.ts';
@@ -200,7 +201,12 @@ export function SeasonMapScreen({
   const [warningId, setWarningId] = useState<string | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
   const [attackEdit, setAttackEdit] = useState<{ armyId: string | null } | null>(null);
-  const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId | null } | null>(null);
+  const [replay, setReplay] = useState<{
+    battle: BattleReplayView;
+    viewer: SimSideId | null;
+    /** Opened from the inbox's "ليه؟": start on the why card. */
+    why?: boolean;
+  } | null>(null);
   // Step 10: the results inbox (sticky battle cards + the bell's sheet) and the journal.
   const [inbox, setInbox] = useState<InboxView | null>(null);
   const [inboxLoaded, setInboxLoaded] = useState(false);
@@ -240,7 +246,7 @@ export function SeasonMapScreen({
   );
 
   const openReplay = useCallback(
-    (battleId: string, viewer?: SimSideId) => {
+    (battleId: string, viewer?: SimSideId, why = false) => {
       api
         .replay(battleId)
         .then(({ battle }) => {
@@ -250,6 +256,7 @@ export function SeasonMapScreen({
             viewer:
               viewer ??
               (battle.attacker.name === me ? 'attacker' : battle.defender.name === me ? 'defender' : null),
+            why,
           });
           navRef.current?.open('replay');
         })
@@ -1049,6 +1056,18 @@ export function SeasonMapScreen({
     const t = map.regions.find((r) => r.id === regionId)?.terrain;
     return (t && ARENA_TERRAIN[t as TerrainId]) || 'plain';
   };
+  // Plan preview: the target's garrison when the map shows it (own land only today), else not known.
+  const knownGarrison = (regionId: string | null | undefined): ForecastEnemy | null => {
+    const g = map.regions.find((r) => r.id === regionId)?.garrison;
+    return g && Object.values(g).some((n) => (n ?? 0) > 0) ? { units: g, approx: null } : null;
+  };
+  // Defence: the soonest warned army heading for this region (its units only with a watchtower).
+  const incomingFor = (regionId: string | null): ForecastEnemy | null => {
+    const w = map.warnings
+      .filter((x) => x.regionId === regionId && x.arrivesAt > now)
+      .sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
+    return w ? { units: w.units, approx: w.approxSize } : null;
+  };
   let attackSource: AttackSource | null = null;
   if (attackEdit && attackEdit.armyId === null && march?.target) {
     const m = march;
@@ -1056,6 +1075,7 @@ export function SeasonMapScreen({
       title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
       terrain: arenaTerrain(m.target),
       targetRegionId: m.target,
+      enemy: knownGarrison(m.target),
       templates,
       load: () => {
         const f = m.formation;
@@ -1080,6 +1100,7 @@ export function SeasonMapScreen({
       title: `جيشك على ${map.regions.find((r) => r.id === a?.targetRegionId)?.name ?? 'الطريق'}`,
       terrain: arenaTerrain(a?.targetRegionId),
       targetRegionId: a?.targetRegionId ?? null,
+      enemy: knownGarrison(a?.targetRegionId),
       templates,
       load: () => api.armyFormation(roomId, armyId).then(({ formation }) => formation),
       save: (cells) => api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
@@ -1189,7 +1210,8 @@ export function SeasonMapScreen({
         },
       })
     : null;
-  const watchFromStack = (battleId: string) => openReplay(battleId);
+  const watchFromStack = (battleId: string, _itemId: string, why?: boolean) =>
+    openReplay(battleId, undefined, why);
   const stack = inboxStack(
     inbox,
     watchFromStack,
@@ -1434,13 +1456,26 @@ export function SeasonMapScreen({
           onBarracks={closeEditor}
         />
       )}
-      {replay && <ArenaPlayer battle={replay.battle} viewer={replay.viewer} onClose={closeReplay} />}
+      {replay && (
+        <ArenaPlayer
+          battle={replay.battle}
+          viewer={replay.viewer}
+          onClose={closeReplay}
+          startWhy={!!replay.why}
+          // The arena's dressing follows the region's real map terrain (by name: the replay carries no id).
+          mapTerrain={
+            (map.regions.find((r) => r.name !== null && r.name === replay.battle.regionName)?.terrain as
+              TerrainId | null | undefined) ?? null
+          }
+        />
+      )}
       {arenaOpen && <TrainingArena roomId={roomId} onClose={closeArena} />}
       {formationFor && (
         <FormationEditor
           roomId={roomId}
           regionId={formationFor}
           color={mine?.color ?? 0}
+          incoming={incomingFor(formationFor)}
           navBack={(fn) => (editorBack.current = fn)}
           onClose={closeEditor}
           onBarracks={() => {
@@ -1480,7 +1515,8 @@ export function SeasonMapScreen({
           label="الواردات"
           model={{
             ...inboxSheet(inbox, inboxLoaded, {
-              watch: (battleId) => nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId))),
+              watch: (battleId, _itemId, why) =>
+                nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId, undefined, why))),
               ok: (itemId) => markSeen([itemId]),
               okAll: () => markSeen(),
               onClose: closeInbox,

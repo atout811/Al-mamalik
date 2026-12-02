@@ -1,5 +1,6 @@
 /**
- * Development only (`?arena=<dummy>&terrain=<terrain>&seed=<n>`): the arena replay of the sample army against a
+ * Development only (`?arena=<dummy>&terrain=<terrain>&seed=<n>`, plus `&map=<map terrain>` for the dressing
+ * and `&why` to open on the why card): the arena replay of the sample army against a
  * training dummy, simulated locally so the scene can be checked without a server or a login. Never shipped:
  * main.tsx only reads the parameter in `import.meta.env.DEV`.
  */
@@ -13,6 +14,7 @@ import {
   type BattleReplayView,
   type DummyId,
   type SimTerrain,
+  type TerrainId,
 } from '@mamalik/shared';
 import { ArenaPlayer } from './ArenaPlayer.tsx';
 
@@ -56,6 +58,9 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
       shareToken={'demo'.padEnd(32, 'x')}
       onClose={() => setSeed((s) => s + 1)}
       onAgain={() => setSeed((s) => s + 1)}
+      onRetry={() => setSeed((s) => s + 1)}
+      mapTerrain={(params.get('map') as TerrainId | null) ?? null}
+      startWhy={params.has('why')}
     />
   );
 }

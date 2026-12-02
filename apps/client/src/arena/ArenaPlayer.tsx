@@ -5,7 +5,7 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import type { BattleReplayView, SimSideId } from '@mamalik/shared';
+import type { BattleReplayView, SimSideId, TerrainId } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { setBattleMusic } from '../ui/sound.ts';
@@ -20,6 +20,9 @@ export function ArenaPlayer({
   shareToken,
   onClose,
   onAgain,
+  onRetry,
+  mapTerrain = null,
+  startWhy = false,
 }: {
   battle: BattleReplayView;
   viewer: SimSideId | null;
@@ -28,11 +31,17 @@ export function ArenaPlayer({
   shareToken?: string;
   onClose: () => void;
   onAgain?: () => void;
+  /** Training: the same dummy army again (the why card's button). */
+  onRetry?: () => void;
+  /** The region's map terrain, for the arena's dressing. */
+  mapTerrain?: TerrainId | null;
+  /** Open on the result's why card (the inbox's "ليه؟"). */
+  startWhy?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ArenaScene | null>(null);
-  const actions = useRef({ onClose, onAgain });
-  actions.current = { onClose, onAgain };
+  const actions = useRef({ onClose, onAgain, onRetry });
+  actions.current = { onClose, onAgain, onRetry };
   // Participants: make (or reuse) the link as soon as the replay opens, so the tap can share at once.
   const link = useRef<Promise<string> | null>(null);
 
@@ -97,6 +106,9 @@ export function ArenaPlayer({
             location.href = '/';
           },
           ...(actions.current.onAgain ? { onAgain: () => actions.current.onAgain?.() } : {}),
+          ...(actions.current.onRetry ? { onRetry: () => actions.current.onRetry?.() } : {}),
+          mapTerrain,
+          startWhy,
         },
         dpr,
       );
@@ -146,7 +158,7 @@ export function ArenaPlayer({
       scene.current = null;
       game?.destroy(true);
     };
-  }, [battle, viewer, publicPage, shareToken]);
+  }, [battle, viewer, publicPage, shareToken, mapTerrain, startWhy]);
 
   return createPortal(
     <div className="replay-overlay" role={publicPage ? 'main' : 'dialog'} aria-label="ساحة المعركة" dir="rtl">
