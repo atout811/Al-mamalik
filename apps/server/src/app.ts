@@ -71,6 +71,8 @@ export interface AppDeps {
   readonly vapidPublicKey?: string | null;
   /** Where the client lives, for share-link redirects. Default "" = same origin as the API proxy. */
   readonly appUrl?: string;
+  /** Browser origins allowed to call the API cross-origin (the Pages site). Empty = same origin only. */
+  readonly corsOrigins?: readonly string[];
   readonly logger?: boolean;
   /** Map maker for new seasons (tests inject a small one). Default: the step-2 placeholder. */
   readonly makeMap?: MapMaker;
@@ -107,6 +109,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const trainingLimit = rateLimiter(ARENA.trainingPerMinute, 60_000, now);
   const seed = deps.newSeed ?? newSeed;
   const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
+
+  const corsOrigins = new Set((deps.corsOrigins ?? []).map((o) => o.replace(/\/$/, '')));
+  if (corsOrigins.size > 0) {
+    app.addHook('onRequest', async (req, reply) => {
+      const origin = req.headers.origin;
+      if (!origin || !corsOrigins.has(origin)) return;
+      reply
+        .header('access-control-allow-origin', origin)
+        .header('vary', 'Origin')
+        .header('access-control-allow-headers', 'authorization, content-type')
+        .header('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+        .header('access-control-max-age', '86400');
+      if (req.method === 'OPTIONS') return reply.status(204).send();
+    });
+  }
 
   app.setNotFoundHandler((_req, reply) =>
     reply.status(404).send({ error: 'not_found', details: refusal('not_found') }),

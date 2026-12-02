@@ -140,3 +140,5 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
     empty state. Errors show as in-game messages, never raw text.
   - Attach screenshots at 360 and 430 to the commit message or the report. If any screen has Arabic text drawn
     by Phaser, list it as "check on a real phone".
+
+- 2026-12-02 deploy-prep: root `Dockerfile` (SERVICE=server|worker, runs via tsx), `.dockerignore`, `CORS_ORIGINS` env on the server, client `_redirects` for Pages, and `docs/deploy.md` (Northflank + Cloudflare Pages + Supabase). Not yet deployed; the Docker build was not run here (no Docker on this machine).
