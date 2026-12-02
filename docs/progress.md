@@ -54,6 +54,7 @@
   figures with owner-colour badges, arrows, heal glow, crits/broken walls as moments, routs, deaths, fort pieces),
   header bars + round counter, Egyptian narration, play/pause, 1×/2×, skip, share, result card; training arena
   from a new map seal; the share link opens straight into the replay. Dev check without a server: `?arena=walled`.
+- 2026-12-02: step 7 (`v2-train`) is done on its branch, **mobile gate still open** (no servers started from that session). Barracks batches (levels 1–3), garrison per region, lazy food and gold upkeep in the stockpile rate, hourly starvation event, `train`, `cancel_train` and `move_garrison` routes, worker completions with push, and a train panel, garrison card, move-troops flow, upkeep lines in the resources sheet and a food warning chip on the map. Arena narration now names the army. Migration `garrison_moves` is not applied live.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

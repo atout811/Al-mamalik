@@ -329,6 +329,8 @@ export type LoadOptions = {
   factions?: readonly Faction[];
   /** Only these units (default all). The map needs just the warrior, which saves hundreds of requests. */
   units?: readonly TsUnit[];
+  /** Only these animations of each unit (default all), e.g. ['idle'] for a card icon. */
+  anims?: readonly string[];
   /** Only these ground tilesets, 1–5 (default all). */
   tilesets?: readonly number[];
   /** Load only these terrain textures when the scene just needs a few icons. */
@@ -357,6 +359,7 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
       for (const u of opts.units ?? TS_UNITS) {
         const def: UnitDef = UNIT_DEFS[u];
         for (const [anim, a] of Object.entries(def.anims)) {
+          if (opts.anims && !opts.anims.includes(anim)) continue;
           sheetOnce(
             unitTexture(f, u, anim as never),
             `Units/${cap(f)} Units/${def.folder}/${a.file}.png`,

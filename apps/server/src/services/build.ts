@@ -15,6 +15,8 @@ import {
   buildRefund,
   isSlotBuilding,
   kingdomEconomy,
+  netRate,
+  trainMs,
   planRegionBuild,
   retuneStock,
   siteBuildMs,
@@ -26,7 +28,10 @@ import {
   type BuildQueueEntryView,
   type EconomyRegionInput,
   type KingdomEconomy,
+  type GarrisonMoveView,
   type KingdomEconomyView,
+  type TrainingEntryView,
+  type V2Unit,
   type MapSiteKind,
   type StockCost,
   type StockResource,
@@ -36,6 +41,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { enqueuePush } from './push.ts';
+import { kingdomUpkeep, scheduleStarvation } from './upkeep.ts';
 
 export const BUILD_COMPLETE_EVENT = 'build_complete';
 
@@ -46,13 +52,15 @@ const ms = (d: Date | string | null): number | null => (d === null ? null : new 
 // Stockpile persistence
 // ----------------------------------------------------------------------------------------------
 
-type StockRow = Record<string, number | Date | string | null>;
+export type StockRow = Record<string, number | Date | string | null>;
 
-const STOCK_COLUMNS = STOCK_RESOURCES.flatMap((r) => [`${r}_amount`, `${r}_rate_per_hour`, `${r}_cap`]).join(
-  ', ',
-);
+export const STOCK_COLUMNS = STOCK_RESOURCES.flatMap((r) => [
+  `${r}_amount`,
+  `${r}_rate_per_hour`,
+  `${r}_cap`,
+]).join(', ');
 
-async function lockStock(tx: Queryable, kingdomId: string): Promise<Stockpile> {
+export async function lockStock(tx: Queryable, kingdomId: string): Promise<Stockpile> {
   const [row] = await tx.query<StockRow>(
     `select ${STOCK_COLUMNS}, resources_updated_at from kingdoms where id = $1 for update`,
     [kingdomId],
@@ -61,7 +69,7 @@ async function lockStock(tx: Queryable, kingdomId: string): Promise<Stockpile> {
   return stockFromRow(row);
 }
 
-function stockFromRow(row: StockRow): Stockpile {
+export function stockFromRow(row: StockRow): Stockpile {
   const updatedAt = ms(row.resources_updated_at as Date) ?? 0;
   const out = {} as Record<StockResource, Stockpile[StockResource]>;
   for (const r of STOCK_RESOURCES) {
@@ -75,7 +83,7 @@ function stockFromRow(row: StockRow): Stockpile {
   return out;
 }
 
-async function writeStock(tx: Queryable, kingdomId: string, stock: Stockpile): Promise<void> {
+export async function writeStock(tx: Queryable, kingdomId: string, stock: Stockpile): Promise<void> {
   const sets: string[] = [];
   const params: unknown[] = [kingdomId];
   for (const r of STOCK_RESOURCES) {
@@ -146,7 +154,10 @@ export async function recomputeEconomy(
 ): Promise<KingdomEconomy> {
   const stock = await lockStock(tx, kingdomId);
   const eco = kingdomEconomy(await economyInput(tx, kingdomId));
-  await writeStock(tx, kingdomId, retuneStock(stock, eco.ratePerHour, eco.cap, now));
+  // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
+  const next = retuneStock(stock, netRate(eco.ratePerHour, await kingdomUpkeep(tx, kingdomId)), eco.cap, now);
+  await writeStock(tx, kingdomId, next);
+  await scheduleStarvation(tx, kingdomId, next, now);
   return eco;
 }
 
@@ -491,5 +502,66 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
   const out = {} as KingdomEconomyView['stock'];
   for (const r of STOCK_RESOURCES)
     out[r] = { amount: stock[r].amount, ratePerHour: stock[r].ratePerHour, cap: stock[r].cap };
-  return { updatedAt: stock.food.updatedAt, stock: out, queue, lanes };
+  const trainRows = await db.query<{
+    id: string;
+    region_id: string;
+    unit_type: V2Unit;
+    count: number;
+    status: 'queued' | 'in_progress';
+    position: number | null;
+    started_at: Date | null;
+    completes_at: Date | null;
+    cost_paid: StockCost;
+    level: number | null;
+  }>(
+    `select t.id, t.region_id, t.unit_type, t.count, t.status, t.position, t.started_at, t.completes_at,
+       t.cost_paid, (select s.level from region_slots s where s.region_id = t.region_id and s.building = 'barracks') as level
+     from training_queue t where t.kingdom_id = $1 and t.status in ('queued', 'in_progress')
+     order by t.region_id, (t.status = 'in_progress') desc, t.position, t.created_at`,
+    [kingdomId],
+  );
+  const training: TrainingEntryView[] = trainRows.map((t) => ({
+    id: t.id,
+    regionId: t.region_id,
+    unit: t.unit_type,
+    count: t.count,
+    status: t.status,
+    queuePosition: t.status === 'queued' ? t.position : null,
+    startedAt: ms(t.started_at),
+    completesAt: ms(t.completes_at),
+    durationMs:
+      t.started_at && t.completes_at
+        ? t.completes_at.getTime() - t.started_at.getTime()
+        : trainMs(t.unit_type, t.count, t.level ?? 1),
+    costPaid: t.cost_paid,
+  }));
+  const moveRows = await db.query<{
+    id: string;
+    from_region_id: string;
+    to_region_id: string;
+    units: GarrisonMoveView['units'];
+    departs_at: Date;
+    arrives_at: Date;
+  }>(
+    `select id, from_region_id, to_region_id, units, departs_at, arrives_at from garrison_moves
+     where kingdom_id = $1 and status = 'moving' order by arrives_at`,
+    [kingdomId],
+  );
+  const moves: GarrisonMoveView[] = moveRows.map((m) => ({
+    id: m.id,
+    fromRegionId: m.from_region_id,
+    toRegionId: m.to_region_id,
+    units: m.units,
+    departsAt: m.departs_at.getTime(),
+    arrivesAt: m.arrives_at.getTime(),
+  }));
+  return {
+    updatedAt: stock.food.updatedAt,
+    stock: out,
+    queue,
+    lanes,
+    upkeep: await kingdomUpkeep(db, kingdomId),
+    training,
+    moves,
+  };
 }

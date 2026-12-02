@@ -138,6 +138,7 @@ import type {
   SeasonMapView,
   SimSquadInput,
   SimTerrain,
+  SimUnit,
   SlotBuilding,
 } from '@mamalik/shared';
 
@@ -490,6 +491,22 @@ const realApi = {
     request<{ economy: KingdomEconomyView; serverNow: number }>(
       'POST',
       `/rooms/${roomId}/build/${entryId}/cancel`,
+    ),
+  trainUnits: (roomId: string, body: { regionId: string; unit: SimUnit; count: number }) =>
+    request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/train`, body),
+  cancelTrain: (roomId: string, entryId: string) =>
+    request<{ economy: KingdomEconomyView; serverNow: number }>(
+      'POST',
+      `/rooms/${roomId}/train/${entryId}/cancel`,
+    ),
+  moveGarrison: (
+    roomId: string,
+    body: { fromRegionId: string; toRegionId: string; units: Partial<Record<SimUnit, number>> },
+  ) =>
+    request<{ economy: KingdomEconomyView; serverNow: number }>(
+      'POST',
+      `/rooms/${roomId}/garrison/move`,
+      body,
     ),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),

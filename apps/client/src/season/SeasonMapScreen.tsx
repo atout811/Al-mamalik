@@ -7,7 +7,16 @@
  * first; on the map itself, back keeps the rooms navigation from step 2.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ROOM, type BuildQueueEntryView, type KingdomEconomyView, type SeasonMapView } from '@mamalik/shared';
+import {
+  ROOM,
+  maxBatch,
+  type BuildQueueEntryView,
+  type KingdomEconomyView,
+  type SeasonMapView,
+  type SimCounts,
+  type SimUnit,
+  type TrainingEntryView,
+} from '@mamalik/shared';
 import { api, getPlaytestClock } from '../api.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
@@ -20,6 +29,8 @@ import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildUi } from './buildCard.ts';
 import { durationText, entryName } from './economyView.ts';
 import { regionCardModel } from './regionCard.ts';
+import type { TrainUi } from './trainCard.ts';
+import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { COLOR_FACTION } from './siteArt.ts';
@@ -47,6 +58,13 @@ export function SeasonMapScreen({
   const [openSlot, setOpenSlot] = useState<number | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [unit, setUnit] = useState<SimUnit | null>(null);
+  const [count, setCount] = useState(5);
+  const [move, setMove] = useState<{ open: boolean; to: string | null; counts: SimCounts }>({
+    open: false,
+    to: null,
+    counts: {},
+  });
   const [toast, setToast] = useState<Toast | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [now, setNow] = useState(() => gameNow());
@@ -87,6 +105,8 @@ export function SeasonMapScreen({
     setSelected(null);
     setOpenSlot(null);
     setConfirmCancel(null);
+    setUnit(null);
+    setMove({ open: false, to: null, counts: {} });
     scene.current?.clearSelection();
   }, []);
   const close = useCallback(() => {
@@ -105,6 +125,8 @@ export function SeasonMapScreen({
       else history.pushState(state, '');
       setOpenSlot(null);
       setConfirmCancel(null);
+      setUnit(null);
+      setMove({ open: false, to: null, counts: {} });
       setToast(null);
       setSelected(id);
     },
@@ -130,8 +152,7 @@ export function SeasonMapScreen({
 
   // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
   useEffect(() => {
-    if (!selected) return;
-    const t = window.setInterval(() => setNow(gameNow()), 5000);
+    const t = window.setInterval(() => setNow(gameNow()), selected ? 5000 : 30_000);
     return () => window.clearInterval(t);
   }, [selected]);
 
@@ -144,9 +165,14 @@ export function SeasonMapScreen({
   // When the next running order is due, reload the map (levels, rates, queue) and celebrate what finished.
   const queueRef = useRef<BuildQueueEntryView[]>(economy?.queue ?? []);
   useEffect(() => {
-    const running = (economy?.queue ?? []).filter((q) => q.status === 'in_progress' && q.completesAt);
-    if (!running.length) return;
-    const next = Math.min(...running.map((q) => q.completesAt ?? Infinity));
+    const due = [
+      ...(economy?.queue ?? []).filter((q) => q.status === 'in_progress'),
+      ...(economy?.training ?? []).filter((t) => t.status === 'in_progress'),
+    ].map((q) => q.completesAt ?? Infinity);
+    const arrivals = (economy?.moves ?? []).map((m) => m.arrivesAt);
+    const all = [...due, ...arrivals].filter((t) => Number.isFinite(t));
+    if (!all.length) return;
+    const next = Math.min(...all);
     const t = window.setTimeout(
       () => {
         reload().catch(() => {
@@ -173,6 +199,34 @@ export function SeasonMapScreen({
     const q = finished[0];
     if (!q) return;
     const text = `خلص: ${entryName(q)} مستوى ${arDigits(q.targetLevel)}`;
+    setDone(text);
+    say(text, 'good');
+    const t = window.setTimeout(() => setDone(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [economy, say]);
+
+  // Soldiers eat all the time and starvation happens on the server: while any soldier stands, look again each minute.
+  const eats = (economy?.upkeep.food ?? 0) > 0;
+  useEffect(() => {
+    if (!eats) return;
+    const t = window.setInterval(() => void reload().catch(() => undefined), 60_000);
+    return () => window.clearInterval(t);
+  }, [eats, reload]);
+
+  // A training batch that vanished from the running list because it ended: say so under the HUD.
+  const trainRef = useRef<TrainingEntryView[]>(economy?.training ?? []);
+  useEffect(() => {
+    const before = trainRef.current;
+    const after = economy?.training ?? [];
+    trainRef.current = after;
+    const ended = before.find(
+      (t) =>
+        t.status === 'in_progress' &&
+        (t.completesAt ?? Infinity) <= gameNow() &&
+        !after.some((a) => a.id === t.id),
+    );
+    if (!ended) return;
+    const text = `خلص تدريب ${arDigits(ended.count)} ${UNIT_PLURAL[ended.unit]}`;
     setDone(text);
     say(text, 'good');
     const t = window.setTimeout(() => setDone(null), 5000);
@@ -264,7 +318,62 @@ export function SeasonMapScreen({
           },
         }
       : undefined;
-  const card = selected ? regionCardModel(map, selected, close, build) : null;
+  const region = selected ? map.regions.find((r) => r.id === selected) : undefined;
+  const level = region ? barracksLevel(region) : 0;
+  const batchCap = maxBatch(level) || 1;
+  const train: TrainUi | undefined =
+    economy && selected && build
+      ? {
+          economy,
+          faction: build.faction,
+          now,
+          busy,
+          unit,
+          count: Math.min(count, batchCap),
+          confirmCancel,
+          move,
+          onExplain: (text) => say(text, 'bad'),
+          onPick: (u) => setUnit(u),
+          onCount: (n) => setCount(Math.max(1, Math.min(batchCap, n))),
+          onTrain: () => {
+            if (!unit) return;
+            const n = Math.min(count, batchCap);
+            void run(
+              () => api.trainUnits(roomId, { regionId: selected, unit, count: n }),
+              () => `بدأ تدريب ${arDigits(n)} ${UNIT_PLURAL[unit]}`,
+            );
+          },
+          onCancel: (t) => {
+            if (t.status === 'in_progress' && confirmCancel !== t.id) {
+              setConfirmCancel(t.id);
+              return;
+            }
+            void run(
+              () => api.cancelTrain(roomId, t.id),
+              () =>
+                t.status === 'in_progress'
+                  ? 'اتلغى التدريب، رجعلك نص التكلفة'
+                  : 'اتلغى التدريب، رجعلك كل اللي دفعته',
+            );
+          },
+          onMoveOpen: (open) => setMove({ open, to: null, counts: {} }),
+          onMoveTo: (id) => setMove((m) => ({ ...m, to: id })),
+          onMoveCount: (u, n) => setMove((m) => ({ ...m, counts: { ...m.counts, [u]: n } })),
+          onMove: () => {
+            if (!move.to) return;
+            const to = move.to;
+            const units = move.counts;
+            void run(
+              () => api.moveGarrison(roomId, { fromRegionId: selected, toRegionId: to, units }),
+              () => `${arDigits(countTotal(units))} جندي ماشيين`,
+            ).then(() => {
+              setMove({ open: false, to: null, counts: {} });
+              return reload().catch(() => undefined);
+            });
+          },
+        }
+      : undefined;
+  const card = selected ? regionCardModel(map, selected, close, build, train) : null;
 
   return (
     <div className="world-map-wrap season-map">
@@ -289,6 +398,9 @@ export function SeasonMapScreen({
               items: [
                 { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
                 ...(done ? [{ label: done, on: true }] : []),
+                ...(economy && foodWarning(economy, now)
+                  ? [{ label: foodWarning(economy, now) ?? '', on: true }]
+                  : []),
               ],
             },
           ],

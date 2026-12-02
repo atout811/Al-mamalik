@@ -169,3 +169,24 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
 - **Arena moments (follow-up):** crits get no ribbon (gold number, white flash, tiny shake); narration names a crit
   only when it wipes a squad. The big ribbon is kept for at most 2 moments per battle, chosen by importance (wall
   or tower falls 3, crit wipe 2.5, fence falls 2), never two within 3 rounds (`pickMoments`).
+
+## Step 7: train, garrisons, upkeep (2026-12-02)
+
+- **Barracks levels** (`BARRACKS_LEVELS`): level 1/2/3 = batch up to 20/40/80, training time ×1 / ×0.8 / ×0.6.
+  Levy, spearman, swordsman and archer unlock at level 1 (so the rock-paper-scissors is complete at once); the
+  healer needs level 2. One barracks = one running batch + 3 waiting (`TRAIN_QUEUE_WAITING`). Cost is paid when
+  ordering; cancel refunds all while waiting, half once running. An unfinished barracks does not train.
+- **Upkeep is lazy.** Soldiers (garrisons, troops walking, marching armies) cost food and gold per hour
+  (`TRAIN_UNITS[u].upkeep`, levy pays no gold). The stored stockpile rate is **production − upkeep**; the cap
+  still follows production. Every change (batch done, move done, build done, starvation) goes through
+  `recomputeEconomy`. Soldiers in training don't eat until they join. Abroad = armies on the march: food ×2
+  (`TRAIN_ABROAD_FOOD_MULTIPLIER`), salary the same; wired for step 9.
+- **Starvation is an event, not lazy.** `recomputeEconomy` keeps one pending `starvation` event per kingdom at the
+  moment food is projected to reach 0, never sooner than 1h after `kingdoms.last_starved_at`. The handler checks
+  food is really 0, trims every garrison stack by 5% (at least 1), and repeats hourly. Troops in transit and
+  marching armies are not trimmed yet (step 9 decides for armies).
+- **move_garrison:** own regions joined by a road, 30 minutes (`GARRISON_MOVE_MINUTES`), at most 6 groups on the
+  road. Troops leave the source garrison at once (table `garrison_moves`), eat while walking, and land by a
+  `garrison_arrive` event; if the destination was lost they go back, if both were lost they are gone.
+- **Migration `20261201150000_garrison_moves`** (not applied live, waits for the user like schema v2).
+- **Narration:** arena lines put the army as subject ("جيش سارة بيضغط جامد"), so gender never matters.

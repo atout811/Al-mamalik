@@ -96,6 +96,35 @@ export interface KingdomEconomyView {
   stock: Record<keyof StockAmounts, { amount: number; ratePerHour: number; cap: number }>;
   queue: BuildQueueEntryView[];
   lanes: Record<'main' | 'capital', { active: number; queued: number; maxActive: number; maxQueued: number }>;
+  /** Soldiers' food and gold per hour, already inside each stock's `ratePerHour` (which is production − upkeep). */
+  upkeep: { food: number; gold: number };
+  /** Barracks batches, running first. */
+  training: TrainingEntryView[];
+  /** Troops walking between own regions: in neither garrison. */
+  moves: GarrisonMoveView[];
+}
+
+export interface TrainingEntryView {
+  id: string;
+  regionId: string;
+  unit: V2Unit;
+  count: number;
+  status: 'queued' | 'in_progress';
+  /** Order among waiting batches in its barracks (1 = next); null while running. */
+  queuePosition: number | null;
+  startedAt: number | null;
+  completesAt: number | null;
+  durationMs: number;
+  costPaid: StockCost;
+}
+
+export interface GarrisonMoveView {
+  id: string;
+  fromRegionId: string;
+  toRegionId: string;
+  units: Partial<Record<V2Unit, number>>;
+  departsAt: number;
+  arrivesAt: number;
 }
 
 /** What a kingdom remembers of a region it saw (stored in `region_sightings.snapshot`). */

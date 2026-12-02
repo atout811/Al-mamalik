@@ -1,0 +1,165 @@
+/**
+ * Pure helpers behind the train panel and the garrison card (step 7): what the barracks allows, what a batch
+ * costs against the stock at "now", who beats whom, neighbours for moving troops, and the food warning.
+ * The server re-checks every command with the same shared rules (`planTrain`, `planGarrisonMove`).
+ */
+import {
+  BATTLE_SIM,
+  GARRISON_MOVE_MINUTES,
+  SIM_UNITS,
+  TRAIN_UNITS,
+  maxBatch,
+  planTrain,
+  runsOutAt,
+  trainCost,
+  trainMs,
+  unitUnlocked,
+  type KingdomEconomyView,
+  type MapViewRegion,
+  type SeasonMapView,
+  type SimCounts,
+  type SimUnit,
+  type StockResource,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
+
+export const UNIT_NAME: Record<SimUnit, string> = {
+  levy: 'حشد',
+  swordsman: 'سيّاف',
+  spearman: 'رمّاح',
+  archer: 'رامي',
+  healer: 'حكيم',
+};
+export const UNIT_PLURAL: Record<SimUnit, string> = {
+  levy: 'حشد',
+  swordsman: 'سيافة',
+  spearman: 'رماحة',
+  archer: 'رماة',
+  healer: 'حكماء',
+};
+
+/** One line on what each unit is for (cards). */
+export const UNIT_ROLE: Record<SimUnit, string> = {
+  levy: 'رخيص، بيشيل أول ضربة',
+  swordsman: 'بيكسر صف الرماة',
+  spearman: 'بيمسك الخط قدام السيافة',
+  archer: 'بيضرب من بعيد',
+  healer: 'بيعالج اللي جنبه',
+};
+
+/** Level of the finished barracks standing in the region (0 = none; an unfinished one does not count). */
+export function barracksLevel(r: MapViewRegion): number {
+  return (r.slots ?? []).find((s) => s.building === 'barracks')?.level ?? 0;
+}
+
+/** The unit this one beats and the one that beats it (the sim's rock-paper-scissors); null when it has none. */
+export function counterOf(u: SimUnit): { beats: SimUnit | null; beatenBy: SimUnit | null } {
+  const beats = BATTLE_SIM.counters[u] ?? null;
+  const beatenBy = SIM_UNITS.find((o) => BATTLE_SIM.counters[o] === u) ?? null;
+  return { beats, beatenBy };
+}
+
+export const unitLockedText = (u: SimUnit): string =>
+  `يتفتح بثكنة مستوى ${arDigits(TRAIN_UNITS[u].unlockLevel)}`;
+
+export function trainSummary(
+  economy: KingdomEconomyView,
+  level: number,
+  unit: SimUnit,
+  count: number,
+  now: number,
+) {
+  const cost = trainCost(unit, count);
+  return {
+    cost,
+    durationMs: trainMs(unit, count, level),
+    short: shortOf(economy, cost, now) as Short[],
+  };
+}
+
+/** Most of `unit` the stock can pay for right now, up to the barracks' batch size. */
+export function affordableCount(
+  economy: KingdomEconomyView,
+  level: number,
+  unit: SimUnit,
+  now: number,
+): number {
+  const have = Object.fromEntries(stockNow(economy, now).map((s) => [s.id, s.amount])) as Record<
+    StockResource,
+    number
+  >;
+  let n = maxBatch(level);
+  for (const [r, each] of Object.entries(TRAIN_UNITS[unit].cost)) {
+    if (each) n = Math.min(n, Math.floor(have[r as StockResource] / each));
+  }
+  return Math.max(0, n);
+}
+
+/** Why training cannot start in this region now (the server's refusal, from the shared rules), or null. */
+export function trainBlocker(
+  economy: KingdomEconomyView,
+  r: MapViewRegion,
+  unit: SimUnit,
+  count: number,
+): string | null {
+  const mine = economy.training.filter((t) => t.regionId === r.id);
+  const plan = planTrain({
+    regionOwned: true,
+    barracksLevel: barracksLevel(r),
+    unit,
+    count,
+    running: mine.some((t) => t.status === 'in_progress'),
+    waiting: mine.filter((t) => t.status === 'queued').length,
+  });
+  if (plan.ok) return null;
+  switch (plan.error) {
+    case 'queue_full':
+      return 'طابور الثكنة مليان: استنى أو الغي دفعة مستنية';
+    case 'unit_locked':
+      return unitLockedText(unit);
+    case 'batch_too_big':
+      return `أقصى دفعة ${arDigits(maxBatch(barracksLevel(r)))} جندي`;
+    case 'no_barracks':
+      return 'ابني ثكنة في الإقليم ده الأول';
+    default:
+      return 'مش متاح دلوقتي';
+  }
+}
+
+export const unlocked = (level: number, unit: SimUnit): boolean => unitUnlocked(unit, level);
+
+/** Own regions joined to `regionId` by a road: where troops can walk. */
+export function ownNeighbours(map: SeasonMapView, regionId: string): { id: string; name: string }[] {
+  const out: { id: string; name: string }[] = [];
+  for (const [a, b] of map.roads) {
+    const other = a === regionId ? b : b === regionId ? a : null;
+    if (!other) continue;
+    const r = map.regions.find((x) => x.id === other);
+    if (r && r.ownerId === map.myKingdomId) out.push({ id: r.id, name: r.name ?? 'إقليم' });
+  }
+  return out;
+}
+
+export const moveDurationText = (): string => durationText(GARRISON_MOVE_MINUTES * 60_000);
+
+export const countTotal = (c: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+
+/** The food warning chip: food is draining and runs out soon (or already has). Null when all is well. */
+export function foodWarning(e: KingdomEconomyView, now: number): string | null {
+  if (e.upkeep.food <= 0) return null;
+  const food = e.stock.food;
+  const out = runsOutAt({ ...food, updatedAt: e.updatedAt }, now);
+  if (out === null) return null;
+  const left = out - now;
+  if (left <= 0) return 'الأكل خلص: العساكر بتهرب';
+  if (left > 3 * 3_600_000) return null;
+  return `الأكل هيخلص بعد ${durationText(left)}`;
+}
+
+/** "زيادة 5" / "نقص 3" for a net per-hour rate (words, so no minus sign flips in RTL). */
+export const netWords = (n: number): string => {
+  const r = Math.round(Math.abs(n) * 10) / 10;
+  if (r === 0) return 'صفر';
+  return `${n > 0 ? 'زيادة' : 'نقص'} ${arDigits(r).replace('.', '٫')}`;
+};

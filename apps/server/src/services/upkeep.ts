@@ -1,0 +1,86 @@
+/**
+ * Soldiers' upkeep (GDD §5, §7). Upkeep is part of the stockpile's lazy rate (see `recomputeEconomy`):
+ * these helpers count who eats, and schedule the starvation event for when food is projected to hit 0.
+ */
+import {
+  runsOutAt,
+  upkeepPerHour,
+  type SimCounts,
+  type Stockpile,
+  type UpkeepPerHour,
+  type UtcMillis,
+} from '@mamalik/shared';
+import type { Queryable } from '../db.ts';
+
+export const STARVATION_EVENT = 'starvation';
+const HOUR = 3_600_000;
+const iso = (t: UtcMillis) => new Date(t).toISOString();
+
+function addTo(acc: SimCounts, unit: string, n: number): void {
+  const k = unit as keyof SimCounts;
+  acc[k] = (acc[k] ?? 0) + n;
+}
+
+/** Food and gold per hour the kingdom's soldiers cost now: garrisons and walkers at home, marchers abroad. */
+export async function kingdomUpkeep(tx: Queryable, kingdomId: string): Promise<UpkeepPerHour> {
+  const home: SimCounts = {};
+  const abroad: SimCounts = {};
+  const garrisons = await tx.query<{ unit_type: string; n: number }>(
+    `select g.unit_type, sum(g.count)::int as n from garrisons g
+     join regions r on r.id = g.region_id where r.owner_kingdom_id = $1 group by g.unit_type`,
+    [kingdomId],
+  );
+  for (const g of garrisons) addTo(home, g.unit_type, g.n);
+  const moves = await tx.query<{ units: Record<string, number> }>(
+    `select units from garrison_moves where kingdom_id = $1 and status = 'moving'`,
+    [kingdomId],
+  );
+  for (const m of moves) for (const [u, n] of Object.entries(m.units)) addTo(home, u, n);
+  const armies = await tx.query<{ unit_type: string; n: number }>(
+    `select u.unit_type, sum(u.count)::int as n from army_units u join armies a on a.id = u.army_id
+     where a.kingdom_id = $1 and a.status in ('marching', 'returning') group by u.unit_type`,
+    [kingdomId],
+  );
+  for (const a of armies) addTo(abroad, a.unit_type, a.n);
+  return upkeepPerHour(home, abroad);
+}
+
+/**
+ * Keeps exactly one pending starvation event per kingdom: at the moment food is projected to reach 0, and
+ * never sooner than an hour after the last loss.
+ */
+export async function scheduleStarvation(
+  tx: Queryable,
+  kingdomId: string,
+  stock: Stockpile,
+  now: UtcMillis,
+): Promise<void> {
+  await tx.query(
+    `update scheduled_events set status = 'cancelled'
+     where type = $1 and status = 'pending' and payload->>'kingdomId' = $2`,
+    [STARVATION_EVENT, kingdomId],
+  );
+  const food = stock.food;
+  const out = runsOutAt(food, now);
+  if (out === null) return;
+  const [k] = await tx.query<{ season_id: string; last_starved_at: Date | null }>(
+    'select season_id, last_starved_at from kingdoms where id = $1',
+    [kingdomId],
+  );
+  if (!k) return;
+  const earliest = k.last_starved_at ? k.last_starved_at.getTime() + HOUR : 0;
+  const at = Math.max(out, earliest, now);
+  await tx.query(
+    `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+     values ($1, $2, $3, $4, $5)
+     on conflict (idempotency_key) do update set status = 'pending', fires_at = excluded.fires_at
+       where scheduled_events.status = 'cancelled'`,
+    [
+      k.season_id,
+      STARVATION_EVENT,
+      JSON.stringify({ kingdomId }),
+      iso(at),
+      `starve:${kingdomId}:${Math.round(at)}`,
+    ],
+  );
+}

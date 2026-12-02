@@ -9,6 +9,7 @@ import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
+import { SIM_UNITS } from './config/battleSim.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
@@ -317,6 +318,15 @@ export const API_ERRORS = [
   'site_not_built',
   'slot_taken',
   'building_once_per_region',
+  'region_not_found',
+  'not_your_region',
+  'no_barracks',
+  'unit_locked',
+  'batch_too_big',
+  'no_road',
+  'bad_units',
+  'not_enough_troops',
+  'too_many_moves',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 
@@ -342,3 +352,18 @@ export const GiftCommand = z.strictObject({ recipientId: z.string().uuid(), carg
 export const TradeOfferCommand = z
   .strictObject({ give: CargoCommand, want: CargoCommand })
   .refine(({ give, want }) => give.resource !== want.resource, { path: ['want', 'resource'] });
+
+/** v2 training and garrison commands (step 7). */
+export const TrainBatchCommand = z.strictObject({
+  regionId: z.string().uuid(),
+  unit: z.enum(SIM_UNITS),
+  count: z.number().int().min(1).max(500),
+});
+export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
+
+export const MoveGarrisonCommand = z.strictObject({
+  fromRegionId: z.string().uuid(),
+  toRegionId: z.string().uuid(),
+  units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
+});
+export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;

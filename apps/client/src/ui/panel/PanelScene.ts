@@ -105,6 +105,8 @@ export class PanelScene extends Phaser.Scene {
           }),
     });
     if (this.model.regionDefenceArt) loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
+    if (this.model.unitArt)
+      loadTsAssets(this, { groups: ['units'], factions: [this.model.unitArt], anims: ['idle'] });
     if (this.model.buildingArt)
       loadTsAssets(this, { groups: ['buildings'], factions: [this.model.buildingArt] });
   }

@@ -98,6 +98,8 @@ export type PanelModel = {
   siteArt?: boolean;
   /** Load the pack buildings of this faction (slot buildings on a region card). */
   buildingArt?: 'blue' | 'red' | 'yellow' | 'purple' | 'black';
+  /** Load the idle pose of every pack unit of this faction (unit cards in the train panel). */
+  unitArt?: 'blue' | 'red' | 'yellow' | 'purple' | 'black';
   /** A short ribbon toast over the panel; shown once per new `id`. */
   toast?: { id: number; text: string; kind?: 'info' | 'good' | 'bad' };
   /** Sheet and modal: the tallest the sheet may be, as a share of the screen (the dimmed world stays visible above). */

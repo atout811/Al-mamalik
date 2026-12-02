@@ -2,6 +2,14 @@ import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
+import {
+  GARRISON_ARRIVE_EVENT,
+  STARVATION_EVENT,
+  TRAIN_COMPLETE_EVENT,
+  completeGarrisonMove,
+  completeStarvation,
+  completeTrain,
+} from './train.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -26,6 +34,9 @@ export type Handler = (
  */
 const HANDLERS: Readonly<Record<string, Handler>> = {
   [BUILD_COMPLETE_EVENT]: completeBuild,
+  [TRAIN_COMPLETE_EVENT]: completeTrain,
+  [GARRISON_ARRIVE_EVENT]: completeGarrisonMove,
+  [STARVATION_EVENT]: completeStarvation,
 };
 
 export async function processDueEvents(

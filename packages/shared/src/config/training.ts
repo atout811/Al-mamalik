@@ -1,0 +1,100 @@
+/**
+ * v2 training, garrison and upkeep (GDD §5, §7). First-pass balance values; logic lives in `training/*.ts`.
+ * Units are the five of the v2 sim (`SIM_UNITS`).
+ */
+import type { SimUnit } from './battleSim.ts';
+import type { StockAmounts, StockCost } from './economy.ts';
+
+export interface TrainUnitDef {
+  readonly id: SimUnit;
+  readonly nameAr: string;
+  /** Plural, for counts ("30 رماحة"). */
+  readonly pluralAr: string;
+  /** Cost of one soldier. */
+  readonly cost: StockCost;
+  /** Seconds to train one soldier at barracks level 1. A batch takes count × this × the level's speed factor. */
+  readonly seconds: number;
+  /** Barracks level that unlocks it. */
+  readonly unlockLevel: number;
+  /** Per soldier per hour while standing on own land. Food doubles abroad (`TRAIN_ABROAD_FOOD_MULTIPLIER`). */
+  readonly upkeep: { readonly food: number; readonly gold: number };
+}
+
+export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
+  levy: {
+    id: 'levy',
+    nameAr: 'حشد',
+    pluralAr: 'حشد',
+    cost: { food: 20, wood: 10 },
+    seconds: 20,
+    unlockLevel: 1,
+    upkeep: { food: 0.5, gold: 0 },
+  },
+  spearman: {
+    id: 'spearman',
+    nameAr: 'رماحة',
+    pluralAr: 'رماحة',
+    cost: { food: 30, wood: 30, iron: 5 },
+    seconds: 45,
+    unlockLevel: 1,
+    upkeep: { food: 1, gold: 0.5 },
+  },
+  swordsman: {
+    id: 'swordsman',
+    nameAr: 'سيّاف',
+    pluralAr: 'سيافة',
+    cost: { food: 30, iron: 15, gold: 5 },
+    seconds: 50,
+    unlockLevel: 1,
+    upkeep: { food: 1, gold: 0.5 },
+  },
+  archer: {
+    id: 'archer',
+    nameAr: 'رامي',
+    pluralAr: 'رماة',
+    cost: { food: 25, wood: 40, iron: 5 },
+    seconds: 50,
+    unlockLevel: 1,
+    upkeep: { food: 1, gold: 0.5 },
+  },
+  healer: {
+    id: 'healer',
+    nameAr: 'حكيم',
+    pluralAr: 'حكماء',
+    cost: { food: 40, wood: 20, gold: 20 },
+    seconds: 90,
+    unlockLevel: 2,
+    upkeep: { food: 1, gold: 1 },
+  },
+};
+
+export interface BarracksLevelDef {
+  /** Most soldiers in one batch. */
+  readonly maxBatch: number;
+  /** Multiplies training time (lower = faster). */
+  readonly speedFactor: number;
+}
+
+/** Barracks level 1..3 (`SLOT_BUILDING_DEFS.barracks`). */
+export const BARRACKS_LEVELS: readonly BarracksLevelDef[] = [
+  { maxBatch: 20, speedFactor: 1 },
+  { maxBatch: 40, speedFactor: 0.8 },
+  { maxBatch: 80, speedFactor: 0.6 },
+];
+
+/** Batches that may wait behind the running one, per barracks (one running at a time). */
+export const TRAIN_QUEUE_WAITING = 3;
+/** Share of the price a cancel gives back: all of a waiting batch, half of a running one. */
+export const TRAIN_REFUND = { queued: 1, inProgress: 0.5 } as const;
+
+/** GDD §7: soldiers outside your own land eat double. Salary does not double. */
+export const TRAIN_ABROAD_FOOD_MULTIPLIER = 2;
+/** Share of each garrison stack lost per hour while the kingdom has no food (GDD §7: 5%). Applied by event. */
+export const STARVATION_HOURLY_LOSS = 0.05;
+
+/** Moving troops between two own regions joined by a road (GDD §7). Troops are in neither garrison meanwhile. */
+export const GARRISON_MOVE_MINUTES = 30;
+/** Moves in flight at once, per kingdom. */
+export const GARRISON_MOVES_MAX = 6;
+
+export type UpkeepPerHour = Pick<StockAmounts, 'food' | 'gold'>;

@@ -1,6 +1,8 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildSiteCommand,
+  MoveGarrisonCommand,
+  TrainBatchCommand,
   BuildSlotCommand,
   UpgradeCommand,
   CreateRoomCommand,
@@ -19,6 +21,7 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
+import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
 import { processDueEvents } from './services/events.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import {
@@ -220,6 +223,19 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/rooms/:roomId/build/:entryId/cancel', (req) =>
     buildRoute(req, (k, at) => cancelBuild(deps.db, k, param(req, 'entryId'), at)),
+  );
+
+  // Training and garrisons (step 7): same shape as building, the answer is the owner's economy.
+  app.post('/rooms/:roomId/train', (req) =>
+    buildRoute(req, (k, at) => orderTrain(deps.db, k, TrainBatchCommand.parse(req.body), at)),
+  );
+
+  app.post('/rooms/:roomId/train/:entryId/cancel', (req) =>
+    buildRoute(req, (k, at) => cancelTrain(deps.db, k, param(req, 'entryId'), at)),
+  );
+
+  app.post('/rooms/:roomId/garrison/move', (req) =>
+    buildRoute(req, (k, at) => moveGarrison(deps.db, k, MoveGarrisonCommand.parse(req.body), at)),
   );
 
   app.get('/push/key', () => ({ publicKey: deps.vapidPublicKey ?? null }));

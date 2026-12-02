@@ -47,3 +47,4 @@ export * from './raids/raids.ts';
 export * from './raids/warCard.ts';
 export * from './rooms/invite.ts';
 export * from './economy/economy.ts';
+export * from './training/training.ts';

@@ -9,6 +9,7 @@ import {
   SITE_BUILDINGS,
   SLOT_BUILDING_DEFS,
   STOCK_RESOURCE_NAMES,
+  maxBatch,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -69,7 +70,7 @@ const SLOT_ART: Record<SlotBuilding, 'barracks' | 'castle' | 'tower' | 'house1'>
 
 /** What each slot building does in this loop, in a few words. */
 const SLOT_EFFECT: Record<SlotBuilding, (level: number) => string> = {
-  barracks: () => 'بتدرّب جنود (مع خطوة الجيش)',
+  barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l))}`,
   fort: (l) => `سور مستوى ${arDigits(l)} للدفاع`,
   watchtower: () => 'لسه مالوش أثر في الموسم ده',
   storehouse: (l) => `المخزن يشيل ${arDigits(2 * l)} ساعة زيادة`,

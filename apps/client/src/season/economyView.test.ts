@@ -15,6 +15,9 @@ function economy(over: Partial<KingdomEconomyView> = {}): KingdomEconomyView {
       main: { active: 0, queued: 0, maxActive: 2, maxQueued: 3 },
       capital: { active: 0, queued: 0, maxActive: 1, maxQueued: 3 },
     },
+    upkeep: { food: 0, gold: 0 },
+    training: [],
+    moves: [],
     ...over,
   };
 }

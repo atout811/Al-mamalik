@@ -1,0 +1,164 @@
+/**
+ * v2 training, garrison moves and upkeep (GDD §5, §7). Pure rules over `config/training.ts`; the server persists.
+ *
+ * Upkeep is a negative part of the stockpile's lazy rate (CLAUDE.md rule 2): the stored rate is
+ * production − upkeep, the cap still comes from production. Starvation is NOT lazy: when food is
+ * projected to hit 0 the server schedules a `starvation` event that trims every garrison stack by
+ * `STARVATION_HOURLY_LOSS` and repeats hourly while food stays at 0.
+ */
+import { SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
+import type { StockAmounts, StockCost } from '../config/economy.ts';
+import {
+  BARRACKS_LEVELS,
+  GARRISON_MOVES_MAX,
+  STARVATION_HOURLY_LOSS,
+  TRAIN_ABROAD_FOOD_MULTIPLIER,
+  TRAIN_QUEUE_WAITING,
+  TRAIN_REFUND,
+  TRAIN_UNITS,
+  type UpkeepPerHour,
+} from '../config/training.ts';
+import { MS_PER_HOUR, type ResourceState, type UtcMillis } from '../resources/currentAmount.ts';
+
+export type SimCounts = Partial<Record<SimUnit, number>>;
+
+export const isSimUnit = (s: unknown): s is SimUnit => SIM_UNITS.includes(s as SimUnit);
+export const simTotal = (u: SimCounts): number => SIM_UNITS.reduce((n, k) => n + (u[k] ?? 0), 0);
+
+/** Level 1..3 of the barracks; undefined below 1. */
+export const barracksDef = (level: number) => BARRACKS_LEVELS[Math.min(level, BARRACKS_LEVELS.length) - 1];
+export const maxBatch = (level: number): number => barracksDef(level)?.maxBatch ?? 0;
+export const unitUnlocked = (unit: SimUnit, level: number): boolean => level >= TRAIN_UNITS[unit].unlockLevel;
+
+/** Milliseconds a batch takes in a barracks of `level`. */
+export function trainMs(unit: SimUnit, count: number, level: number): number {
+  const f = barracksDef(level)?.speedFactor ?? 1;
+  return Math.round(TRAIN_UNITS[unit].seconds * count * f) * 1000;
+}
+
+export function trainCost(unit: SimUnit, count: number): StockCost {
+  return Object.fromEntries(Object.entries(TRAIN_UNITS[unit].cost).map(([r, n]) => [r, (n ?? 0) * count]));
+}
+
+export type TrainRefusal =
+  | 'not_your_region'
+  | 'no_barracks'
+  | 'unit_unavailable'
+  | 'unit_locked'
+  | 'bad_count'
+  | 'batch_too_big'
+  | 'queue_full';
+
+export interface TrainRequest {
+  readonly regionOwned: boolean;
+  /** Level of the finished barracks in the region; 0 if none (or still being built). */
+  readonly barracksLevel: number;
+  readonly unit: string;
+  readonly count: number;
+  readonly running: boolean;
+  readonly waiting: number;
+}
+
+export type BatchPlan =
+  | {
+      readonly ok: true;
+      readonly unit: SimUnit;
+      readonly count: number;
+      readonly cost: StockCost;
+      readonly durationMs: number;
+      readonly startsNow: boolean;
+    }
+  | { readonly ok: false; readonly error: TrainRefusal };
+
+export function planTrain(r: TrainRequest): BatchPlan {
+  if (!r.regionOwned) return { ok: false, error: 'not_your_region' };
+  if (r.barracksLevel < 1) return { ok: false, error: 'no_barracks' };
+  if (!isSimUnit(r.unit)) return { ok: false, error: 'unit_unavailable' };
+  if (!unitUnlocked(r.unit, r.barracksLevel)) return { ok: false, error: 'unit_locked' };
+  if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };
+  if (r.count > maxBatch(r.barracksLevel)) return { ok: false, error: 'batch_too_big' };
+  if (r.running && r.waiting >= TRAIN_QUEUE_WAITING) return { ok: false, error: 'queue_full' };
+  return {
+    ok: true,
+    unit: r.unit,
+    count: r.count,
+    cost: trainCost(r.unit, r.count),
+    durationMs: trainMs(r.unit, r.count, r.barracksLevel),
+    startsNow: !r.running,
+  };
+}
+
+/** What a cancel gives back: all of a waiting batch, half (rounded down) of a running one. */
+export function trainRefund(paid: StockCost, status: 'queued' | 'in_progress'): StockCost {
+  const share = status === 'queued' ? TRAIN_REFUND.queued : TRAIN_REFUND.inProgress;
+  return Object.fromEntries(Object.entries(paid).map(([k, n]) => [k, Math.floor((n ?? 0) * share)]));
+}
+
+// ----------------------------------------------------------------------------------------------
+// Upkeep and starvation
+// ----------------------------------------------------------------------------------------------
+
+/** Food and gold per hour for soldiers standing on own land, plus those `abroad` (food × 2). */
+export function upkeepPerHour(home: SimCounts, abroad: SimCounts = {}): UpkeepPerHour {
+  let food = 0;
+  let gold = 0;
+  for (const u of SIM_UNITS) {
+    const d = TRAIN_UNITS[u].upkeep;
+    const h = home[u] ?? 0;
+    const a = abroad[u] ?? 0;
+    food += d.food * (h + a * TRAIN_ABROAD_FOOD_MULTIPLIER);
+    gold += d.gold * (h + a);
+  }
+  return { food, gold };
+}
+
+/** Production minus upkeep: the rate the lazy stockpile stores. */
+export function netRate(production: StockAmounts, upkeep: UpkeepPerHour): StockAmounts {
+  return { ...production, food: production.food - upkeep.food, gold: production.gold - upkeep.gold };
+}
+
+/** When a draining resource reaches 0 (UTC ms); null if it is not draining. `now` of an empty one is `now`. */
+export function runsOutAt(state: ResourceState, now: UtcMillis): UtcMillis | null {
+  if (state.ratePerHour >= 0) return null;
+  const left = Math.max(
+    0,
+    state.amount + state.ratePerHour * (Math.max(0, now - state.updatedAt) / MS_PER_HOUR),
+  );
+  return now + (left / -state.ratePerHour) * MS_PER_HOUR;
+}
+
+/** Soldiers lost from one stack in one starving hour (at least 1 while any stand). */
+export const starvationLoss = (count: number): number =>
+  count <= 0 ? 0 : Math.min(count, Math.max(1, Math.ceil(count * STARVATION_HOURLY_LOSS)));
+
+// ----------------------------------------------------------------------------------------------
+// Garrison moves
+// ----------------------------------------------------------------------------------------------
+
+export type MoveRefusal =
+  'same_region' | 'not_your_region' | 'no_road' | 'bad_units' | 'not_enough_troops' | 'too_many_moves';
+
+export interface MoveRequest {
+  readonly fromOwned: boolean;
+  readonly toOwned: boolean;
+  readonly sameRegion: boolean;
+  readonly adjacent: boolean;
+  readonly units: SimCounts;
+  readonly available: SimCounts;
+  readonly inFlight: number;
+}
+
+export function planGarrisonMove(r: MoveRequest): MoveRefusal | null {
+  if (r.sameRegion) return 'same_region';
+  if (!r.fromOwned || !r.toOwned) return 'not_your_region';
+  if (!r.adjacent) return 'no_road';
+  let any = false;
+  for (const [k, n] of Object.entries(r.units)) {
+    if (!isSimUnit(k) || !Number.isInteger(n) || (n ?? 0) < 0) return 'bad_units';
+    if ((n ?? 0) > (r.available[k] ?? 0)) return 'not_enough_troops';
+    if ((n ?? 0) > 0) any = true;
+  }
+  if (!any) return 'bad_units';
+  if (r.inFlight >= GARRISON_MOVES_MAX) return 'too_many_moves';
+  return null;
+}

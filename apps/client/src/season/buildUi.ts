@@ -18,6 +18,7 @@ import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
+import { netWords } from './trainView.ts';
 
 export const ROW_BTN_H = 48;
 
@@ -216,6 +217,11 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
 
 /** "يتملى بعد 3 س" / "مليان: الإنتاج مستني" for a resource line. */
 function fillText(line: ReturnType<typeof stockNow>[number]): string {
+  if (line.rate < 0) {
+    if (line.amount < 1) return 'خلص: الجيش بياكل أكتر من الإنتاج';
+    const ms = (line.amount / -line.rate) * 3_600_000;
+    return `بينقص ${rateText(-line.rate).replace('+', '')} في الساعة، يخلص بعد ${durationText(ms)}`;
+  }
   if (line.full) return 'مليان: الإنتاج واقف لحد ما تصرف';
   if (line.rate <= 0) return 'مفيش إنتاج';
   const ms = ((line.cap - line.amount) / line.rate) * 3_600_000;
@@ -260,6 +266,7 @@ export function stockSheet(economy: KingdomEconomyView, onClose: () => void): Pa
           });
         },
       },
+      ...upkeepBlocks(economy),
       {
         k: 'text',
         text: `المخزن بيشيل ${arDigits(STOCKPILE.hours)} ساعة إنتاج. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,
@@ -268,4 +275,41 @@ export function stockSheet(economy: KingdomEconomyView, onClose: () => void): Pa
       },
     ],
   };
+}
+
+/** The army's running cost: food and gold per hour against what the land makes (the rates above are the net). */
+function upkeepBlocks(e: KingdomEconomyView): Block[] {
+  const { food, gold } = e.upkeep;
+  if (food <= 0 && gold <= 0)
+    return [
+      { k: 'text', text: 'مفيش جيش بياكل: الجنود هيكلّفوك أكل ومرتبات كل ساعة.', tone: 'muted', size: 14 },
+    ];
+  const line = (name: string, cost: number, net: number) =>
+    `${name}: الجيش بياخد ${arDigits(Math.round(cost * 10) / 10).replace('.', '٫')} في الساعة، الصافي ${netWords(net)}`;
+  return [
+    {
+      k: 'card',
+      title: 'مصاريف الجيش',
+      children: [
+        {
+          k: 'text',
+          text: line('الأكل', food, e.stock.food.ratePerHour),
+          size: 14,
+          tone: e.stock.food.ratePerHour < 0 ? 'bad' : 'ink',
+        },
+        {
+          k: 'text',
+          text: line('المرتبات (دهب)', gold, e.stock.gold.ratePerHour),
+          size: 14,
+          tone: e.stock.gold.ratePerHour < 0 ? 'bad' : 'ink',
+        },
+        {
+          k: 'text',
+          text: 'لو الأكل خلص، العساكر بتهرب كل ساعة (خمسة في المية من كل فرقة).',
+          tone: 'muted',
+          size: 14,
+        },
+      ],
+    },
+  ];
 }

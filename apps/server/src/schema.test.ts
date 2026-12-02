@@ -66,6 +66,7 @@ describe('schema v2', () => {
       'chronicle_entries',
       'formation_templates',
       'formations',
+      'garrison_moves',
       'garrisons',
       'kingdoms',
       'players',

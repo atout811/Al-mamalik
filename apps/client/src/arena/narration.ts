@@ -25,6 +25,9 @@ export interface Narration {
   readonly moment: MomentKind | null;
 }
 
+/** Verbs follow the army, never the player, so the line reads right whatever the player's gender. */
+const army = (name: string): string => (name.startsWith('جيش') ? name : `جيش ${name}`);
+
 export type SideNames = Readonly<Record<SimSideId, string>>;
 
 /** The line for round `round` (1-based). */
@@ -70,7 +73,7 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
     const ahead: SimSideId = kills.attacker >= kills.defender ? 'attacker' : 'defender';
     if (events.some((e) => e.t === 'heal') && kills[ahead] < 3)
       return { text: 'الحكما بيداووا الجرحى', moment: null };
-    return { text: `${names[ahead]} بيضغط جامد`, moment: null };
+    return { text: `${army(names[ahead])} بيضغط جامد`, moment: null };
   }
   if (events.some((e) => e.t === 'heal')) return { text: 'الحكما بيداووا الجرحى', moment: null };
   if (events.some((e) => e.t === 'wall')) return { text: 'بيخبطوا في الحصن', moment: null };
@@ -115,8 +118,8 @@ export const openingLine = (place: string): string => `المعركة بدأت �
 export function resultTitle(log: SimLog, names: SideNames): string {
   const s = log.summary;
   if (s.winner === 'defender' && s.reason === 'timeout')
-    return `${names.defender} صمد ${arDigits(s.rounds)} جولة`;
-  return `${names[s.winner]} كسب`;
+    return `${army(names.defender)} صمد ${arDigits(s.rounds)} جولة`;
+  return `${army(names[s.winner])} كسب`;
 }
 
 export function lossLine(l: SideLosses): string {

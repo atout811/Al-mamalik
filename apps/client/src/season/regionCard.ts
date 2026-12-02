@@ -9,6 +9,7 @@ import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
 import { queueBlocks, siteRows, slotRows, type BuildUi } from './buildCard.ts';
+import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
 import {
   ensureSiteTextures,
   RICHNESS_NAME,
@@ -109,6 +110,8 @@ export function regionCardModel(
   onClose: () => void,
   /** Your own region's build controls; absent for a member without a kingdom. */
   build?: BuildUi & { now: number },
+  /** Your own region's army controls (train, garrison, move troops). */
+  train?: TrainUi,
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -174,8 +177,11 @@ export function regionCardModel(
       { k: 'heading', text: 'طابور البنا' },
       ...queueBlocks(map, build),
     );
+    if (train) blocks.push(...trainBlocks(r, train));
   }
-  if (mine) {
+  if (mine && train) {
+    blocks.push(...garrisonBlocks(map, r, train));
+  } else if (mine) {
     const troops = Object.values(r.garrison ?? {}).reduce((s, n) => s + (n ?? 0), 0);
     blocks.push({
       k: 'card',
@@ -200,7 +206,7 @@ export function regionCardModel(
   }
   return {
     siteArt: true,
-    ...(build ? { buildingArt: build.faction } : {}),
+    ...(build ? { buildingArt: build.faction, unitArt: build.faction } : {}),
     maxHeight: mine && build ? OWN_SHEET_MAX : SHEET_MAX,
     onClose,
     blocks,
