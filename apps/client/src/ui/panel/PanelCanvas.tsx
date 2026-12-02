@@ -132,6 +132,8 @@ export function PanelCanvas({
               height: r.height,
               visibility: r.visible ? 'visible' : 'hidden',
             }}
+            onFocus={() => scene.current?.setFocusedInput(r.id)}
+            onBlur={() => scene.current?.setFocusedInput(null)}
             onChange={(e) => spec.onChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') spec.onEnter?.();
