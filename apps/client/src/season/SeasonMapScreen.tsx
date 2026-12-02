@@ -8,8 +8,18 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ARENA_TERRAIN,
   ROOM,
+  arrivalLabel,
+  autoFormation,
+  expandTemplate,
   maxBatch,
+  type BattleReplayView,
+  type FormationTemplateView,
+  type MapArmyView,
+  type SimSideId,
+  type StartMarchCommand,
+  type TerrainId,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type SeasonMapView,
@@ -17,7 +27,7 @@ import {
   type SimUnit,
   type TrainingEntryView,
 } from '@mamalik/shared';
-import { api, getPlaytestClock } from '../api.ts';
+import { api, getPlaytestClock, type BattleListItem } from '../api.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
@@ -33,7 +43,10 @@ import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
-import { FormationEditor } from '../formation/FormationEditor.tsx';
+import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
+import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
+import { armySheet, marchSheet, resultBar, warningBanner, type MarchDraft } from './marchCard.ts';
+import { goalsFor, marchTargets } from './marchView.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 
 const SHEET_KEY = 'mamalikRegionCard';
@@ -110,15 +123,70 @@ export function SeasonMapScreen({
     [say],
   );
 
-  /** Reload the map (levels, rates, queue) and re-anchor the game clock. */
+  // ---------------------------------------------------------------- step 9: marches, armies, results
+  const fetchedAt = useRef(gameNow());
+  const [march, setMarch] = useState<MarchDraft | null>(null);
+  const marchRef = useRef<MarchDraft | null>(null);
+  marchRef.current = march;
+  const [templates, setTemplates] = useState<FormationTemplateView[]>([]);
+  const [armyIds, setArmyIds] = useState<string[] | null>(null);
+  const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
+  const [attackEdit, setAttackEdit] = useState<{ armyId: string | null } | null>(null);
+  const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId } | null>(null);
+  const [result, setResult] = useState<BattleListItem | null>(null);
+  const seenKey = `mamalikSeenBattle:${roomId}`;
+
+  /** New march battles since the last visit: a toast and a "شوف المعركة" bar under the HUD. */
+  const checkBattles = useCallback(async () => {
+    const { battles } = await api.roomBattles(roomId);
+    const marches = battles.filter((b) => b.kind === 'march').sort((a, b) => b.foughtAt - a.foughtAt);
+    const latest = marches[0];
+    if (!latest) return;
+    const seen = Number(localStorage.getItem(seenKey) ?? Number.NaN);
+    localStorage.setItem(seenKey, String(latest.foughtAt));
+    // First visit on this phone: start counting from now, nothing old pops up.
+    if (!Number.isFinite(seen) || latest.foughtAt <= seen) return;
+    setResult(latest);
+    say(`معركة خلصت في ${latest.regionName ?? 'أرض'}`, latest.won ? 'good' : 'bad');
+  }, [roomId, seenKey, say]);
+
+  /** Reload the map (levels, rates, queue, armies) and re-anchor the game clock. */
   const reload = useCallback(
     () =>
       api.roomMap(roomId).then(({ map: fresh, serverNow }) => {
         syncGameClock(serverNow);
+        fetchedAt.current = serverNow;
         setMap(fresh);
+        void checkBattles().catch(() => undefined);
       }),
-    [roomId],
+    [roomId, checkBattles],
   );
+
+  const openReplay = useCallback(
+    (battleId: string, viewer?: SimSideId) => {
+      api
+        .replay(battleId)
+        .then(({ battle }) => {
+          const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
+          setReplay({ battle, viewer: viewer ?? (battle.attacker.name === me ? 'attacker' : 'defender') });
+        })
+        .catch((err) => say(errorMessage(err), 'bad'));
+    },
+    [initialMap, say],
+  );
+
+  // A push opens "/?battle=<id>": play that replay once, then drop the parameter.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const id = params.get('battle');
+    if (id) {
+      params.delete('battle');
+      const q = params.toString();
+      history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+      openReplay(id);
+    }
+    void checkBattles().catch(() => undefined);
+  }, [openReplay, checkBattles]);
 
   // The playtest clock runs faster than the wall clock (and can pause): follow its speed.
   useEffect(() => {
@@ -167,7 +235,30 @@ export function SeasonMapScreen({
     [close],
   );
   const select = useRef(open);
-  select.current = open;
+  select.current = (id: string | null) => {
+    const m = marchRef.current;
+    if (m && !m.target) {
+      if (!id) return;
+      if (!marchTargets(mapRef.current, m.from).includes(id)) {
+        say('الأرض دي مش على طريق من أرضك هنا', 'bad');
+        return;
+      }
+      scene.current?.setTargets(null);
+      scene.current?.clearSelection();
+      const goals = goalsFor(mapRef.current, id);
+      setMarch({ ...m, target: id, goal: goals.occupy ? 'occupy' : goals.raid ? 'raid' : null });
+      return;
+    }
+    open(id);
+  };
+  const mapRef = useRef(map);
+  mapRef.current = map;
+  const armyTap = useRef<(ids: string[]) => void>(() => undefined);
+  armyTap.current = (ids) => {
+    if (marchRef.current) return;
+    setConfirmRecall(null);
+    setArmyIds(ids);
+  };
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
@@ -193,7 +284,7 @@ export function SeasonMapScreen({
   // The map shows who is building where (a pawn hammering at the site).
   const economy = map.economy;
   useEffect(() => {
-    scene.current?.setEconomy(map);
+    scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
 
   // When the next running order is due, reload the map (levels, rates, queue) and celebrate what finished.
@@ -204,7 +295,13 @@ export function SeasonMapScreen({
       ...(economy?.training ?? []).filter((t) => t.status === 'in_progress'),
     ].map((q) => q.completesAt ?? Infinity);
     const arrivals = (economy?.moves ?? []).map((m) => m.arrivesAt);
-    const all = [...due, ...arrivals].filter((t) => Number.isFinite(t));
+    // Armies: the end of each leg (the marker turns onto the next road), arrivals and returns, warnings.
+    const t0 = gameNow();
+    const roads = map.armies.flatMap((a) => [a.legEndsAt, a.arrivesAt ?? Infinity]);
+    const attacks = map.warnings.map((w) => w.arrivesAt);
+    const all = [...due, ...arrivals, ...[...roads, ...attacks].filter((t) => t > t0)].filter((t) =>
+      Number.isFinite(t),
+    );
     if (!all.length) return;
     const next = Math.min(...all);
     const t = window.setTimeout(
@@ -217,7 +314,7 @@ export function SeasonMapScreen({
       Math.min(2_147_000_000, realDelay(next - gameNow()) + 800),
     );
     return () => window.clearTimeout(t);
-  }, [economy, reload, now]);
+  }, [economy, map.armies, map.warnings, reload, now]);
   useEffect(() => {
     const before = queueRef.current;
     const after = economy?.queue ?? [];
@@ -237,12 +334,11 @@ export function SeasonMapScreen({
   }, [economy, showDone]);
 
   // Soldiers eat all the time and starvation happens on the server: while any soldier stands, look again each minute.
-  const eats = (economy?.upkeep.food ?? 0) > 0;
+  // Armies march and warnings go out on the server: look again each minute while the map is open.
   useEffect(() => {
-    if (!eats) return;
     const t = window.setInterval(() => void reload().catch(() => undefined), 60_000);
     return () => window.clearInterval(t);
-  }, [eats, reload]);
+  }, [reload]);
 
   // A training batch that vanished from the running list because it ended: say so under the HUD.
   const trainRef = useRef<TrainingEntryView[]>(economy?.training ?? []);
@@ -295,8 +391,11 @@ export function SeasonMapScreen({
   };
 
   const makeScene = useCallback(
-    (host: HTMLDivElement, dpr: number) =>
-      new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id)),
+    (host: HTMLDivElement, dpr: number) => {
+      const s = new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id));
+      s.onArmy = (g) => armyTap.current(g.armies.map((a) => a.id));
+      return s;
+    },
     [initialMap],
   );
   const day = Math.max(
@@ -402,7 +501,271 @@ export function SeasonMapScreen({
           },
         }
       : undefined;
-  const card = selected ? regionCardModel(map, selected, close, build, train) : null;
+  // ---------------------------------------------------------------- march flow
+  const loadTemplates = () =>
+    void api
+      .formationTemplates(roomId)
+      .then(({ templates: t }) => setTemplates(t))
+      .catch(() => undefined);
+  const draftFor = (from: string, target: string | null): MarchDraft => {
+    const r = map.regions.find((x) => x.id === from);
+    const goals = target ? goalsFor(map, target) : null;
+    return {
+      from,
+      target,
+      counts: { ...(r?.garrison ?? {}) },
+      formation: { kind: 'auto' },
+      goal: goals ? (goals.occupy ? 'occupy' : goals.raid ? 'raid' : null) : null,
+      raidAction: 'loot',
+      burn: null,
+      preview: null,
+      previewFailed: null,
+    };
+  };
+  /** Own regions with soldiers that reach `target`, biggest garrison first. */
+  const sourcesFor = (target: string) =>
+    map.regions
+      .filter((r) => r.ownerId === map.myKingdomId && countTotal(r.garrison ?? {}) > 0)
+      .filter((r) => marchTargets(map, r.id).includes(target))
+      .sort((a, b) => countTotal(b.garrison ?? {}) - countTotal(a.garrison ?? {}))
+      .map((r) => ({ id: r.id, name: r.name ?? 'إقليم' }));
+  const endMarch = () => {
+    setMarch(null);
+    setAttackEdit(null);
+    scene.current?.setTargets(null);
+  };
+  /** From my region's card: the card closes and the lands it can reach glow on the map. */
+  const attackFrom = (from: string) => {
+    const targets = marchTargets(map, from);
+    if (!targets.length) {
+      say('مفيش أرض على طريق من هنا تقدر تهجم عليها', 'bad');
+      return;
+    }
+    close();
+    loadTemplates();
+    setMarch(draftFor(from, null));
+    scene.current?.setTargets(targets);
+  };
+  /** From a foreign or bandit card: straight to the setup sheet, from my best region that reaches it. */
+  const attackAt = (target: string) => {
+    const src = sourcesFor(target)[0];
+    if (!src) return;
+    close();
+    loadTemplates();
+    setMarch(draftFor(src.id, target));
+  };
+
+  // The arrival time, asked from the server whenever the road or the soldiers change.
+  const previewKey = march?.target ? `${march.from}>${march.target}:${JSON.stringify(march.counts)}` : null;
+  useEffect(() => {
+    const m = marchRef.current;
+    if (!previewKey || !m?.target || countTotal(m.counts) <= 0) return;
+    const body = { fromRegionId: m.from, targetRegionId: m.target, units: m.counts };
+    const t = window.setTimeout(() => {
+      api
+        .previewMarch(roomId, body)
+        .then(({ preview }) =>
+          setMarch((x) =>
+            x && x.from === body.fromRegionId && x.target === body.targetRegionId
+              ? {
+                  ...x,
+                  preview: { arrivesAt: preview.arrivesAt, truceHours: preview.truceHours },
+                  previewFailed: null,
+                }
+              : x,
+          ),
+        )
+        .catch((err) => setMarch((x) => (x ? { ...x, preview: null, previewFailed: errorMessage(err) } : x)));
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [previewKey, roomId]);
+
+  const sendArmy = () => {
+    const m = march;
+    if (!m?.target || !m.goal || busy) return;
+    const body: StartMarchCommand = {
+      fromRegionId: m.from,
+      targetRegionId: m.target,
+      units: m.counts as StartMarchCommand['units'],
+      goal: m.goal,
+      ...(m.goal === 'raid'
+        ? { raidAction: m.raidAction, ...(m.raidAction === 'burn' && m.burn ? { burnTarget: m.burn } : {}) }
+        : {}),
+      ...(m.formation.kind === 'template'
+        ? { formation: { templateId: m.formation.id } }
+        : m.formation.kind === 'cells'
+          ? { formation: { cells: m.formation.cells } }
+          : {}),
+    };
+    setBusy(true);
+    api
+      .startMarch(roomId, body)
+      .then(({ economy: next, serverNow, army }) => {
+        syncGameClock(serverNow);
+        setMap((x) => ({ ...x, economy: next }));
+        endMarch();
+        say(army ? `الجيش طلع، يوصل ${arrivalLabel(army.arrivesAt, serverNow)}` : 'الجيش طلع', 'good');
+        return reload();
+      })
+      .catch((err) => say(errorMessage(err), 'bad'))
+      .finally(() => setBusy(false));
+  };
+
+  const setupSheet =
+    march?.target && !attackEdit
+      ? marchSheet({
+          map,
+          draft: march,
+          sources: sourcesFor(march.target),
+          templates,
+          now,
+          busy,
+          onFrom: (id) => setMarch(draftFor(id, march.target)),
+          onCount: (u, n) =>
+            setMarch((m) =>
+              m
+                ? {
+                    ...m,
+                    counts: { ...m.counts, [u]: n },
+                    preview: null,
+                    formation: m.formation.kind === 'cells' ? { kind: 'auto' } : m.formation,
+                  }
+                : m,
+            ),
+          onFormation: (f) => setMarch((m) => (m ? { ...m, formation: f } : m)),
+          onEditFormation: () => setAttackEdit({ armyId: null }),
+          onGoal: (g) => setMarch((m) => (m ? { ...m, goal: g } : m)),
+          onRaidAction: (a) => setMarch((m) => (m ? { ...m, raidAction: a } : m)),
+          onBurn: (b) => setMarch((m) => (m ? { ...m, burn: b } : m)),
+          onExplain: (text) => say(text, 'bad'),
+          onSend: sendArmy,
+          onClose: endMarch,
+        })
+      : null;
+
+  // The attack formation editor: for the march being planned, or for an army already on its road.
+  const arenaTerrain = (regionId: string | null | undefined) => {
+    const t = map.regions.find((r) => r.id === regionId)?.terrain;
+    return (t && ARENA_TERRAIN[t as TerrainId]) || 'plain';
+  };
+  let attackSource: AttackSource | null = null;
+  if (attackEdit && attackEdit.armyId === null && march?.target) {
+    const m = march;
+    attackSource = {
+      title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
+      terrain: arenaTerrain(m.target),
+      templates,
+      load: () => {
+        const f = m.formation;
+        const t = f.kind === 'template' ? templates.find((x) => x.id === f.id) : undefined;
+        const cells =
+          f.kind === 'cells'
+            ? f.cells
+            : t
+              ? expandTemplate(t.cells, m.counts, { kind: 'attack' })
+              : autoFormation(m.counts, 0, 'attack');
+        return Promise.resolve({ units: m.counts, cells });
+      },
+      save: (cells) => {
+        setMarch((x) => (x ? { ...x, formation: { kind: 'cells', cells: [...cells] } } : x));
+        return Promise.resolve(cells);
+      },
+    };
+  } else if (attackEdit?.armyId) {
+    const armyId = attackEdit.armyId;
+    const a = map.armies.find((x) => x.id === armyId);
+    attackSource = {
+      title: `جيشك على ${map.regions.find((r) => r.id === a?.targetRegionId)?.name ?? 'الطريق'}`,
+      terrain: arenaTerrain(a?.targetRegionId),
+      templates,
+      load: () => api.armyFormation(roomId, armyId).then(({ formation }) => formation),
+      save: (cells) => api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
+    };
+  }
+
+  // A tapped army marker.
+  const sheetArmies = (armyIds ?? [])
+    .map((id) => map.armies.find((a) => a.id === id))
+    .filter((a): a is MapArmyView => !!a);
+  const armyModel = armyIds
+    ? armySheet({
+        map,
+        armies: sheetArmies,
+        now,
+        busy,
+        confirmRecall,
+        onRecall: (a) => {
+          if (confirmRecall !== a.id) {
+            setConfirmRecall(a.id);
+            return;
+          }
+          setBusy(true);
+          api
+            .recallArmy(roomId, a.id)
+            .then(({ serverNow, arrivesAt }) => {
+              syncGameClock(serverNow);
+              setArmyIds(null);
+              say(
+                arrivesAt ? `الجيش راجع، يوصل ${arrivalLabel(arrivesAt, serverNow)}` : 'الجيش راجع',
+                'good',
+              );
+              return reload();
+            })
+            .catch((err) => say(errorMessage(err), 'bad'))
+            .finally(() => {
+              setBusy(false);
+              setConfirmRecall(null);
+            });
+        },
+        onFormation: (a) => {
+          loadTemplates();
+          setArmyIds(null);
+          setAttackEdit({ armyId: a.id });
+        },
+        onClose: () => setArmyIds(null),
+      })
+    : null;
+
+  // The region card: attack from my land, or at land I can reach; the danger line when an army comes.
+  const warnHere = selected
+    ? map.warnings
+        .filter((w) => w.regionId === selected && w.arrivesAt > now)
+        .sort((a, b) => a.arrivesAt - b.arrivesAt)[0]
+    : undefined;
+  const selRegion = selected ? map.regions.find((r) => r.id === selected) : undefined;
+  const isMine = !!selRegion && selRegion.ownerId === map.myKingdomId;
+  const reachFrom =
+    selected && selRegion && !isMine && selRegion.fog !== 'unseen' ? sourcesFor(selected)[0] : undefined;
+  const war =
+    selected && map.myKingdomId
+      ? {
+          ...(isMine && countTotal(selRegion?.garrison ?? {}) > 0
+            ? { onAttack: () => attackFrom(selected) }
+            : {}),
+          ...(reachFrom ? { onAttack: () => attackAt(selected), attackFrom: reachFrom.name } : {}),
+          ...(warnHere
+            ? {
+                danger: `⚠ جيش ${map.kingdoms.find((k) => k.id === warnHere.attackerKingdomId)?.name ?? ''} جاي: يوصل ${arrivalLabel(warnHere.arrivesAt, now)}`,
+              }
+            : {}),
+        }
+      : undefined;
+  const banner = warningBanner(map, now, (w) => {
+    scene.current?.focusRegion(w.regionId);
+    open(w.regionId);
+  });
+  const resultBlock = result
+    ? resultBar(
+        result,
+        () => {
+          setResult(null);
+          openReplay(result.id, result.role);
+        },
+        () => setResult(null),
+      )
+    : null;
+
+  const card = selected ? regionCardModel(map, selected, close, build, train, war) : null;
 
   return (
     <div className="world-map-wrap season-map">
@@ -432,6 +795,8 @@ export function SeasonMapScreen({
                   : []),
               ],
             },
+            ...(banner ? [banner] : []),
+            ...(resultBlock ? [resultBlock] : []),
           ],
         }}
       />
@@ -453,6 +818,48 @@ export function SeasonMapScreen({
           ],
         }}
       />
+      {march && !march.target && (
+        <PanelCanvas
+          mode="float"
+          className="map-dock-host"
+          label="اختار الهدف"
+          model={{
+            blocks: [
+              {
+                k: 'card',
+                children: [
+                  {
+                    k: 'text',
+                    text: 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
+                    size: 15,
+                  },
+                ],
+              },
+              { k: 'button', label: 'إلغاء الهجوم', color: 'grey', onTap: endMarch },
+            ],
+          }}
+        />
+      )}
+      {setupSheet && (
+        <PanelCanvas mode="modal" label="هجوم" model={{ ...setupSheet, ...(toast ? { toast } : {}) }} />
+      )}
+      {armyModel && !card && (
+        <PanelCanvas mode="modal" label="الجيش" model={{ ...armyModel, ...(toast ? { toast } : {}) }} />
+      )}
+      {attackSource && (
+        <FormationEditor
+          key={attackEdit?.armyId ?? 'draft'}
+          roomId={roomId}
+          regionId={attackEdit?.armyId ?? 'attack'}
+          color={mine?.color ?? 0}
+          attack={attackSource}
+          onClose={() => setAttackEdit(null)}
+          onBarracks={() => setAttackEdit(null)}
+        />
+      )}
+      {replay && (
+        <ArenaPlayer battle={replay.battle} viewer={replay.viewer} onClose={() => setReplay(null)} />
+      )}
       {arenaOpen && <TrainingArena roomId={roomId} onClose={() => setArenaOpen(false)} />}
       {formationFor && (
         <FormationEditor
