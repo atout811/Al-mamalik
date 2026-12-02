@@ -69,6 +69,10 @@ export function SeasonMapScreen({
   });
   const [toast, setToast] = useState<Toast | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The "خلص" chip under the HUD lives TOAST_MS, like the toasts. Its timer is a ref, not an effect cleanup:
+  // the reload right after a completion changes `economy`, which used to cancel the timer and leave the chip up.
+  const doneTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(doneTimer.current), []);
   const [now, setNow] = useState(() => gameNow());
   const [stockOpen, setStockOpen] = useState(false);
   const [arenaOpen, setArenaOpen] = useState(false);
@@ -96,6 +100,15 @@ export function SeasonMapScreen({
     toastQueue.current.push({ id: toastId.current, text, kind });
     pump.current();
   }, []);
+  const showDone = useCallback(
+    (text: string) => {
+      setDone(text);
+      say(text, 'good');
+      window.clearTimeout(doneTimer.current);
+      doneTimer.current = window.setTimeout(() => setDone(null), TOAST_MS);
+    },
+    [say],
+  );
 
   /** Reload the map (levels, rates, queue) and re-anchor the game clock. */
   const reload = useCallback(
@@ -220,11 +233,8 @@ export function SeasonMapScreen({
     const q = finished[0];
     if (!q) return;
     const text = `خلص: ${entryName(q)} مستوى ${arDigits(q.targetLevel)}`;
-    setDone(text);
-    say(text, 'good');
-    const t = window.setTimeout(() => setDone(null), TOAST_MS);
-    return () => window.clearTimeout(t);
-  }, [economy, say]);
+    showDone(text);
+  }, [economy, showDone]);
 
   // Soldiers eat all the time and starvation happens on the server: while any soldier stands, look again each minute.
   const eats = (economy?.upkeep.food ?? 0) > 0;
@@ -248,11 +258,8 @@ export function SeasonMapScreen({
     );
     if (!ended) return;
     const text = `خلص تدريب ${arDigits(ended.count)} ${UNIT_PLURAL[ended.unit]}`;
-    setDone(text);
-    say(text, 'good');
-    const t = window.setTimeout(() => setDone(null), TOAST_MS);
-    return () => window.clearTimeout(t);
-  }, [economy, say]);
+    showDone(text);
+  }, [economy, showDone]);
 
   const run = useCallback(
     async (

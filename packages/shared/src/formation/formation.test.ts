@@ -126,7 +126,7 @@ describe('fairSplit', () => {
 });
 
 describe('expandTemplate', () => {
-  it('fills shares per unit and puts the rest in reserve', () => {
+  it('fills shares per unit and puts the rest on free board cells', () => {
     const t = [
       { unit: 'levy' as const, share: 0.5, col: 0, row: 0 },
       { unit: 'levy' as const, share: 0.25, col: 0, row: 1 },
@@ -137,7 +137,7 @@ describe('expandTemplate', () => {
       sq('levy', 21, 0, 0),
       sq('levy', 10, 0, 1),
       sq('archer', 12, 1, 2),
-      sq('levy', 10, null, null),
+      sq('levy', 10, 0, 2),
     ]);
     expect(unassigned(out, { levy: 41, archer: 12, swordsman: 3 })).toEqual({ swordsman: 3 });
   });
@@ -147,7 +147,7 @@ describe('expandTemplate', () => {
       { unit: 'healer' as const, share: 1, col: 1, row: 1 },
     ];
     const out = expandTemplate(t, { archer: 150, healer: 3 }, { kind: 'defence' });
-    expect(out).toEqual([sq('archer', 60, 1, 2), sq('archer', 60, null, null), sq('archer', 30, null, null)]);
+    expect(out).toEqual([sq('archer', 60, 1, 2), sq('archer', 60, 0, 2), sq('archer', 30, 0, 1)]);
   });
   it('sends squads past the board cap to the reserve, never past 8 squads', () => {
     const t = [0, 1, 2, 3, 4].flatMap((row) => [
@@ -273,5 +273,27 @@ describe('placeFortPieces', () => {
       validateFormation({ kind: 'defence', cells: [], available: {}, fortLevel: 2, fortPieces: lvl2 }),
     ).toBeNull();
     expect(placeFortPieces([], 3).filter((p) => p.piece === 'tower')).toHaveLength(2);
+  });
+});
+
+describe('small garrisons fill the board first', () => {
+  it('one squad of levy stands on the front middle, not in reserve', () => {
+    expect(autoFormation({ levy: 5 })).toEqual([{ unit: 'levy', size: 5, col: 0, row: 2 }]);
+    expect(autoFormation({ levy: 9 })).toEqual([{ unit: 'levy', size: 9, col: 0, row: 2 }]);
+  });
+  it('a template squad too small is merged, and leftovers take free board cells before the reserve', () => {
+    const t = [
+      { unit: 'levy' as const, share: 0.5, col: 0, row: 0 },
+      { unit: 'levy' as const, share: 0.5, col: 0, row: 2 },
+    ];
+    expect(expandTemplate(t, { levy: 8 }, { kind: 'defence' })).toEqual([sq('levy', 8, 0, 2)]);
+    const out = expandTemplate(t, { levy: 20, archer: 12 }, { kind: 'defence' });
+    expect(out).toContainEqual(sq('archer', 12, 0, 1));
+    expect(out.every((c) => c.col !== null)).toBe(true);
+  });
+  it('only squads past the board cap wait in reserve', () => {
+    const out = autoFormation({ levy: 500 }, 1);
+    expect(out.filter((c) => c.col !== null)).toHaveLength(6);
+    expect(out).toHaveLength(8);
   });
 });

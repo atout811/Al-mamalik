@@ -154,13 +154,30 @@ export function expandTemplate(
 ): FormationCell[] {
   const sizes = new Array<number>(template.length).fill(0);
   for (const u of SIM_UNITS) {
-    const idx = template.map((c, i) => (c.unit === u ? i : -1)).filter((i) => i >= 0);
-    if (!idx.length) continue;
-    const parts = fairSplit(
-      garrison[u] ?? 0,
-      idx.map((i) => template[i]?.share ?? 0),
+    // Too few soldiers for every squad of this unit: drop the squads farthest from the front middle and give
+    // their share to the rest, so a small garrison makes one full squad instead of none.
+    let idx = template.map((c, i) => (c.unit === u ? i : -1)).filter((i) => i >= 0);
+    const total = Math.min(
+      1,
+      idx.reduce((n, i) => n + (template[i]?.share ?? 0), 0),
     );
-    idx.forEach((i, k) => (sizes[i] = Math.min(FORMATION.squadMax, parts[k] ?? 0)));
+    const n = garrison[u] ?? 0;
+    for (;;) {
+      if (!idx.length) break;
+      const raw = idx.map((i) => template[i]?.share ?? 0);
+      const sum = raw.reduce((x, y) => x + y, 0) || 1;
+      const parts = fairSplit(
+        n,
+        raw.map((r) => (r / sum) * total),
+      );
+      if (idx.length > 1 && parts.some((x) => x < FORMATION.squadMin)) {
+        const worst = [...idx].sort((x, y) => cellRank(template[y]) - cellRank(template[x]))[0];
+        idx = idx.filter((i) => i !== worst);
+        continue;
+      }
+      idx.forEach((i, k) => (sizes[i] = Math.min(FORMATION.squadMax, parts[k] ?? 0)));
+      break;
+    }
   }
   const cap = boardSquadCap(opts.kind, opts.fortLevel ?? 0);
   const taken = new Set<string>();
@@ -178,6 +195,9 @@ export function expandTemplate(
       out.push({ unit: c.unit, size, col: null, row: null });
     }
   });
+  // Leftovers: the board fills first (front column, middle rows first); only what is past the board cap waits
+  // in reserve.
+  const free = BOARD_ORDER.filter((c) => !taken.has(`${c.col},${c.row}`));
   const left = unassigned(out, garrison);
   while (out.length < FORMATION.maxSquads) {
     const best = SIM_UNITS.filter((u) => (left[u] ?? 0) >= FORMATION.squadMin).sort(
@@ -185,15 +205,50 @@ export function expandTemplate(
     )[0];
     if (!best) break;
     const size = Math.min(FORMATION.squadMax, left[best] ?? 0);
-    out.push({ unit: best, size, col: null, row: null });
+    const cell = board < cap ? free.shift() : undefined;
+    if (cell) board += 1;
+    out.push({ unit: best, size, col: cell?.col ?? null, row: cell?.row ?? null });
     left[best] = (left[best] ?? 0) - size;
+  }
+  // Squads in reserve while the board still has room step onto it.
+  for (let i = 0; i < out.length && board < cap; i++) {
+    const c = out[i];
+    if (!c || c.col !== null) continue;
+    const cell = free.shift();
+    if (!cell) break;
+    out[i] = { ...c, col: cell.col, row: cell.row };
+    board += 1;
   }
   return out;
 }
 
-/** The built-in formation for a garrison (a region whose owner set none). */
-export const autoFormation = (garrison: SimCounts, fortLevel = 0): FormationCell[] =>
-  expandTemplate(AUTO_TEMPLATE, garrison, { kind: 'defence', fortLevel });
+/** Rows from the middle out; the board in fill order: front column first, middle rows first. */
+const ROW_ORDER = [2, 1, 3, 0, 4].filter((r) => r < rows);
+const BOARD_ORDER: readonly { col: number; row: number }[] = Array.from({ length: cols }, (_, col) =>
+  ROW_ORDER.map((row) => ({ col, row })),
+).flat();
+const cellRank = (c: { col: number; row: number } | undefined): number =>
+  c ? c.col * rows + ROW_ORDER.indexOf(c.row) : Infinity;
+
+/**
+ * The built-in formation for a garrison (a region whose owner set none). Squads keep their column, but in each
+ * column they slide toward the middle rows when some are missing.
+ */
+export function autoFormation(
+  garrison: SimCounts,
+  fortLevel = 0,
+  kind: FormationKind = 'defence',
+): FormationCell[] {
+  const out = expandTemplate(AUTO_TEMPLATE, garrison, { kind, fortLevel });
+  for (let col = 0; col < cols; col++) {
+    const here = out
+      .map((c, i) => ({ c, i }))
+      .filter(({ c }) => c.col === col && c.row !== null)
+      .sort((a, b) => ROW_ORDER.indexOf(a.c.row ?? 0) - ROW_ORDER.indexOf(b.c.row ?? 0));
+    here.forEach(({ c, i }, k) => (out[i] = { ...c, row: ROW_ORDER[k] ?? c.row }));
+  }
+  return out;
+}
 
 /**
  * Turns a formation into a template: board squads only (reserves come back from the leftovers), each as its

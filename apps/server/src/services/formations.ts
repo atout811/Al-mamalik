@@ -9,7 +9,7 @@
  */
 import {
   ARENA_TERRAIN,
-  AUTO_TEMPLATE,
+  autoFormation,
   FORMATION,
   expandTemplate,
   fitToGarrison,
@@ -162,7 +162,7 @@ async function resolveDefence(
     };
   const t = ownerId ? await defaultTemplate(q, ownerId) : undefined;
   return {
-    cells: expandTemplate(t?.cells ?? AUTO_TEMPLATE, garrison, opts),
+    cells: t ? expandTemplate(t.cells, garrison, opts) : autoFormation(garrison, fortLevel),
     fortPieces: pieces,
     source: t ? 'template' : 'auto',
     templateId: t?.id ?? null,
@@ -189,7 +189,7 @@ export async function resolveArmyAttack(q: Queryable, armyId: string): Promise<S
   const units = await armyUnits(q, armyId);
   const [row] = await q.query<FormationRow>('select cells from formations where army_id = $1', [armyId]);
   let cells = row ? fitToGarrison(row.cells, units) : [];
-  if (!cells.some((c) => c.col !== null)) cells = expandTemplate(AUTO_TEMPLATE, units, { kind: 'attack' });
+  if (!cells.some((c) => c.col !== null)) cells = autoFormation(units, 0, 'attack');
   return formationToSimSide({ cells, fortPieces: [] });
 }
 

@@ -202,8 +202,11 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   chooses where. Pieces never placed go to home cells (front middle for fences and walls, behind the middle for
   towers); a fort that drops a level loses the extra pieces at the next read.
 - **Template share = part of the garrison's soldiers of that unit** that go into the squad (shares per unit sum
-  to ≤ 1). Filling rounds by largest remainder; template order is priority (first squads get the board); squads
-  under 5 stay out; leftovers become reserve squads, largest stack first, up to 8 squads. Soldiers beyond that
+  to ≤ 1). Filling rounds by largest remainder; template order is priority (first squads get the board). When a
+  unit has too few soldiers for all its squads, the squads farthest from the front middle merge into the rest.
+  **The board fills first**: leftovers become squads on free cells (front column, middle rows first), largest
+  stack first; only squads past the board cap wait in reserve, up to 8 squads. The built-in formation also slides
+  squads toward the middle rows of their column, so 5 levy stand on the front middle. Soldiers beyond that
   don't fight (what happens to them when the region falls is step 9). A template holds board squads only; reserves
   always come from leftovers.
 - **No early snapshot.** The defence that fights is read when the battle fires: a linked region is filled again

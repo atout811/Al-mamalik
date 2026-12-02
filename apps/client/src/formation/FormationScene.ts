@@ -173,7 +173,6 @@ export class FormationScene extends Phaser.Scene {
   private modalOpen = false;
   private counter?: Phaser.GameObjects.Text;
   private saveBtn?: KitButton;
-  private reserveText?: Phaser.GameObjects.Text;
 
   constructor(
     private readonly opts: FormationSceneOpts,
@@ -364,8 +363,11 @@ export class FormationScene extends Phaser.Scene {
       color: COLORS.cream,
       stroke: '#2b2118',
     }).setDepth(5001);
-    const titleMax = this.w - 60 - 150;
-    if (title.width > titleMax) title.setScale(Math.max(0.7, titleMax / title.width));
+    // The title has the space between the seal and the counter chip; a long region name ends in "…".
+    const titleMax = this.w - 60 - 84;
+    const name = this.opts.regionName;
+    for (let n = name.length - 1; title.width > titleMax && n > 1; n--)
+      setKitText(title, `تشكيلة ${name.slice(0, n).trimEnd()}…`);
     const chip = (x: number, w: number) => {
       const c = this.add.graphics().setDepth(5001);
       c.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
@@ -374,8 +376,7 @@ export class FormationScene extends Phaser.Scene {
         5002,
       );
     };
-    this.counter = chip(8, 70);
-    this.reserveText = chip(84, 70);
+    this.counter = chip(8, 72);
     // Template bar (paper) and footer (wood).
     this.add
       .existing(new Patch(this, 'paper', 4, L.tbar.y + 4, this.w - 8, L.tbar.h - 6, 0.5))
@@ -425,7 +426,6 @@ export class FormationScene extends Phaser.Scene {
   private updateCounters() {
     const total = this.draft.cells.length;
     if (this.counter) setKitText(this.counter, `${arDigits(total)}/${arDigits(FORMATION.maxSquads)} فرق`);
-    if (this.reserveText) setKitText(this.reserveText, `احتياط ${arDigits(reserveCount(this.draft))}`);
   }
 
   private drawGrid() {
@@ -548,12 +548,18 @@ export class FormationScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(WORLD.ink, 0.35).fillRoundedRect(R.x, R.y + 2, R.w, R.h - 4, 10);
     this.layer?.add(g);
-    const label = kitText(this, R.x + R.w - 8, R.y + R.h / 2 - 9, 'احتياط', {
-      size: 14,
-      bold: true,
-      color: COLORS.cream,
-      stroke: '#2b2118',
-    });
+    const label = kitText(
+      this,
+      R.x + R.w - 8,
+      R.y + R.h / 2 - 9,
+      `احتياط ${arDigits(reserveCount(this.draft))}`,
+      {
+        size: 14,
+        bold: true,
+        color: COLORS.cream,
+        stroke: '#2b2118',
+      },
+    );
     const cap = boardSquadCap('defence', this.ctx.fortLevel);
     const hint = kitText(this, R.x + R.w - 8, R.y + R.h / 2 + 11, `الساحة ${arDigits(cap)}`, {
       size: 12,
@@ -561,7 +567,8 @@ export class FormationScene extends Phaser.Scene {
       stroke: '#2b2118',
     });
     this.layer?.add([label, hint]);
-    if (hint.width > RESERVE_LABEL_W - 4) hint.setScale((RESERVE_LABEL_W - 4) / hint.width);
+    for (const t of [label, hint])
+      if (t.width > RESERVE_LABEL_W - 4) t.setScale((RESERVE_LABEL_W - 4) / t.width);
     let k = 0;
     const n = this.reserveSlots();
     this.draft.cells.forEach((s, i) => {
@@ -621,35 +628,43 @@ export class FormationScene extends Phaser.Scene {
     const left = remaining(this.draft, ctx);
     SIM_UNITS.forEach((u, i) => {
       const r = trayCard(this.L, i);
-      const blocked = trayBlocked(this.draft, ctx, u) !== null;
+      const count = left[u] ?? 0;
+      // Greyed only when none are left (a few under the squad minimum still show, and explain on tap).
+      const none = count === 0;
       const picked = this.sel?.kind === 'tray' && this.sel.unit === u;
       const card = this.add.container(0, 0);
-      card.add(new Patch(this, 'paper', r.x, r.y, r.w, r.h, 0.5));
-      if (picked)
-        card.add(this.add.graphics().lineStyle(3, GOLD, 1).strokeRoundedRect(r.x, r.y, r.w, r.h, 8));
+      const bg = this.add.graphics();
+      bg.fillStyle(none ? 0xc9bb98 : WORLD.paper, 1).lineStyle(picked ? 3 : 2, picked ? GOLD : WORLD.ink, 1);
+      bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
+      card.add(bg);
       const key = unitTexture(this.opts.faction, SPRITE[u], 'idle' as never);
       const fig = this.add
-        .sprite(r.x + r.w / 2, r.y + r.h * 0.38, key, 0)
+        .sprite(r.x + r.w / 2, r.y + r.h * 0.3, key, 0)
         .setOrigin(0.5, 0.62)
-        .setScale((Math.min(r.w * 0.6, 40) / 76) * SPRITE_SCALE[SPRITE[u]])
-        .setFlipX(true);
+        .setScale((Math.min(r.w * 0.55, 36) / 76) * SPRITE_SCALE[SPRITE[u]])
+        .setFlipX(true)
+        .setAlpha(none ? 0.4 : 1);
       card.add(fig);
-      card.add(
-        kitText(this, r.x + r.w / 2, r.y + r.h - 34, TRAIN_UNITS[u].pluralAr, {
-          size: 13,
-          bold: true,
-          align: 'center',
-        }),
-      );
-      card.add(
-        kitText(this, r.x + r.w / 2, r.y + r.h - 14, arDigits(left[u] ?? 0), {
-          size: 15,
-          bold: true,
-          align: 'center',
-          color: blocked ? COLORS.inkSoft : COLORS.ink,
-        }),
-      );
-      if (blocked) card.setAlpha(0.45);
+      const name = kitText(this, r.x + r.w / 2, r.y + r.h - 38, TRAIN_UNITS[u].pluralAr, {
+        size: 13,
+        bold: true,
+        align: 'center',
+        color: COLORS.ink,
+      });
+      if (name.width > r.w - 6) name.setScale((r.w - 6) / name.width);
+      // Remaining count on an ink-bordered pill, always shown (zero when none).
+      const pillW = Math.min(r.w - 10, 40);
+      const pill = this.add.graphics();
+      pill.fillStyle(none ? 0xe6dcc3 : 0xfbf3df, 1).lineStyle(1.5, WORLD.ink, 1);
+      pill.fillRoundedRect(r.x + (r.w - pillW) / 2, r.y + r.h - 24, pillW, 20, 8);
+      pill.strokeRoundedRect(r.x + (r.w - pillW) / 2, r.y + r.h - 24, pillW, 20, 8);
+      const num = kitText(this, r.x + r.w / 2, r.y + r.h - 14, arDigits(count), {
+        size: 15,
+        bold: true,
+        align: 'center',
+        color: COLORS.ink,
+      });
+      card.add([name, pill, num]);
       this.top?.add(card);
     });
   }

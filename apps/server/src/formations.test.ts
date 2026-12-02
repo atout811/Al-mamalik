@@ -174,13 +174,13 @@ describe('templates', () => {
     await call('POST', 'formation-templates', { name: 'حدود', cells: tCells, isDefault: true });
     const f = view(await call('GET', `regions/${capitalId}/formation`));
     expect(f.source).toBe('template');
-    expect(f.cells.filter((c) => c.col !== null)).toEqual([
+    expect(f.cells).toEqual([
       { unit: 'levy', size: 30, col: 0, row: 1 },
       { unit: 'levy', size: 30, col: 0, row: 3 },
       { unit: 'archer', size: 30, col: 2, row: 2 },
+      // The spearmen the template has no place for take the first free front cell, not the reserve.
+      { unit: 'spearman', size: 25, col: 0, row: 2 },
     ]);
-    // The spearmen the template has no place for wait in reserve.
-    expect(f.cells.find((c) => c.col === null)).toEqual({ unit: 'spearman', size: 25, col: null, row: null });
   });
 
   it('links, follows template edits and the garrison, unlinks keeping squads', async () => {
