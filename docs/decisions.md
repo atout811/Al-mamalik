@@ -305,3 +305,17 @@ User-approved: terrain must be a decision, not scenery. Sim version 3. All numbe
 - **Seed sweep (500 seeds, 1.15× army / smarter formation):** every terrain and every ford lane keeps a clearly
   better army above 90% (lowest: river 93%). River mirror matches lean to the defender (31–38% attacker): the
   attacker crosses first.
+
+## Terrain visuals (2026-12-02)
+
+- **Arena:** the river's ford is a lane of light shallow water with flat stones. Wading walks are 1.4× slower,
+  with a splash at the bank, a ripple ring every 0.85 s while the squad stands in water (one still ring under
+  reduced motion), and drips as it climbs out. Hits struck from the water (`wet`) show a smaller, water-tinted
+  number; `cover` pops a leaf-and-shield over the target; `high` shows a gold "↑" over the archer.
+- **Narration:** the four terrain lines (crossing under arrows, the ford, trees shielding, archers on the
+  mountain) are told each at most once per battle, at least 3 rounds apart, and never over a round with a big
+  moment (a piece falling, a crit wipe, a rout, a squad wiped).
+- **Formation editor:** marks come from the sim's `terrainCellEffects`, so the editor and the battle never
+  disagree. The attacker sees the board mirrored (its front column next to the gap), and the ford key is the
+  defended region's id (the attack editor passes its target region). Tapping a mark (with nothing picked) or an
+  empty marked cell shows its line; the ford lane is labelled "المخاضة هنا".

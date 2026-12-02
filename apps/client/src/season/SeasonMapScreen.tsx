@@ -672,6 +672,7 @@ export function SeasonMapScreen({
     attackSource = {
       title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
       terrain: arenaTerrain(m.target),
+      targetRegionId: m.target,
       templates,
       load: () => {
         const f = m.formation;
@@ -695,6 +696,7 @@ export function SeasonMapScreen({
     attackSource = {
       title: `جيشك على ${map.regions.find((r) => r.id === a?.targetRegionId)?.name ?? 'الطريق'}`,
       terrain: arenaTerrain(a?.targetRegionId),
+      targetRegionId: a?.targetRegionId ?? null,
       templates,
       load: () => api.armyFormation(roomId, armyId).then(({ formation }) => formation),
       save: (cells) => api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),

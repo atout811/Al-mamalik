@@ -8,6 +8,8 @@ import {
   openingLine,
   pickMoments,
   resultTitle,
+  TERRAIN_LINE_GAP,
+  terrainLines,
 } from './narration.ts';
 import { buildFrames, figureCount, losses } from './timeline.ts';
 
@@ -119,5 +121,83 @@ describe('clashes stay readable', () => {
           expect(new Set(cells).size).toBe(cells.length);
         }
       }
+  });
+});
+
+describe('terrain narration (sim v3)', () => {
+  const onTerrain = (
+    terrain: 'river' | 'forest' | 'mountain',
+    dummy: keyof typeof DUMMY_ARMIES,
+    seed: number,
+  ) => {
+    const d = DUMMY_ARMIES[dummy];
+    return simulateBattle(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel, fordKey: 'r1' }, seed)
+      .log;
+  };
+
+  it('tells each terrain moment once, never two within 3 rounds, never over a big moment', () => {
+    let told = 0;
+    for (const terrain of ['river', 'forest', 'mountain'] as const)
+      for (const dummy of ['balanced', 'archers', 'horde'] as const)
+        for (const seed of [1, 2, 3, 4]) {
+          const log = onTerrain(terrain, dummy, seed);
+          const lines = terrainLines(log, names);
+          const rounds = [...lines.keys()].sort((a, b) => a - b);
+          rounds.forEach((r, i) => {
+            if (i > 0) expect(r - (rounds[i - 1] ?? 0)).toBeGreaterThanOrEqual(TERRAIN_LINE_GAP);
+            expect(narrateRound(log, r, names).moment).toBeNull();
+          });
+          const kinds = [...lines.values()].map((t) =>
+            t.includes('النهر')
+              ? 'wade'
+              : t.includes('المخاضة')
+                ? 'ford'
+                : t.includes('الشجر')
+                  ? 'cover'
+                  : 'high',
+          );
+          expect(new Set(kinds).size).toBe(kinds.length);
+          told += lines.size;
+        }
+    expect(told).toBeGreaterThan(0);
+  });
+
+  it('uses the agreed lines', () => {
+    const base = fight('balanced');
+    const squads = [
+      { id: 0, side: 'attacker', unit: 'swordsman', size: 10, x: 2, y: 2 },
+      { id: 1, side: 'defender', unit: 'archer', size: 10, x: 6, y: 2 },
+    ] as const;
+    const log = {
+      ...base,
+      squads: [...squads],
+      pieces: [],
+      rounds: [
+        [
+          { t: 'move', s: 0, x: 3, y: 2 },
+          { t: 'wade', s: 0, x: 3, y: 2, delay: 2 },
+          { t: 'hit', s: 1, to: 0, dmg: 5, kill: 1 },
+        ],
+        [],
+        [],
+        [{ t: 'ford', s: 0, x: 3, y: 1 }],
+        [],
+        [],
+        [{ t: 'hit', s: 0, to: 1, dmg: 5, kill: 1, cover: true }],
+        [],
+        [],
+        [{ t: 'hit', s: 1, to: 0, dmg: 5, kill: 1, high: true }],
+      ],
+    } as unknown as SimLog;
+    expect([...terrainLines(log, names).values()]).toEqual([
+      'سيافة كريم بيعدّوا النهر تحت السهام',
+      'جيش كريم عدّى من المخاضة',
+      'الشجر حمى رماة سارة',
+      'رماة سارة من فوق الجبل',
+    ]);
+  });
+
+  it('tells nothing on a plain battle', () => {
+    expect(terrainLines(fight('balanced'), names).size).toBe(0);
   });
 });

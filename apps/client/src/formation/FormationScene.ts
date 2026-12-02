@@ -19,8 +19,10 @@ import {
   SIM_UNITS,
   TRAIN_UNITS,
   type RegionFormationView,
+  type SimSideId,
   type SimTerrain,
   type SimUnit,
+  type TerrainEffectKind,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import {
@@ -49,6 +51,8 @@ import {
   type TsUnit,
 } from '../ui/tsAssets.ts';
 import { squadSlots } from '../arena/layout.ts';
+import { drawTerrainGlyph } from './terrainGlyph.ts';
+import { featureSpot, FORD_LABEL, terrainMarks, type TerrainMarks } from './terrainMarks.ts';
 import {
   addSquad,
   boardCount,
@@ -100,6 +104,8 @@ export interface FormationSceneOpts {
   readonly regionName: string;
   /** Step 9: an army's attack formation (8 squads, no fort). */
   readonly kind?: 'defence' | 'attack';
+  /** Picks the river's ford lane: the defended region's id (the sim's `arena.fordKey`). */
+  readonly fordKey?: string | undefined;
   readonly faction: Faction;
   /** Owner colour for count badges. */
   readonly tint: number;
@@ -124,7 +130,12 @@ type Press =
   | { kind: 'squad'; index: number }
   | { kind: 'piece'; index: number }
   | { kind: 'cell'; cell: Cell }
-  | { kind: 'reserve' };
+  | { kind: 'reserve' }
+  /** A terrain mark: tap says what the cell does. */
+  | { kind: 'hint'; text: string };
+
+/** Tap radius around a cell's terrain mark (a 44 px target, clipped to the cell corner). */
+const ICON_HIT = 22;
 
 type Sel =
   { kind: 'tray'; unit: SimUnit } | { kind: 'squad'; index: number } | { kind: 'piece'; index: number };
@@ -161,6 +172,8 @@ export class FormationScene extends Phaser.Scene {
   private reduced = false;
   private draft!: Draft;
   private sel: Sel | null = null;
+  /** Terrain marks on my cells (tap targets). */
+  private iconSpots: { x: number; y: number; text: string }[] = [];
   private piecesMode = false;
   private layer: Phaser.GameObjects.Container | undefined;
   /** Tray cards and inspector text: above the wood tray. */
@@ -307,11 +320,14 @@ export class FormationScene extends Phaser.Scene {
       const y = FE_HEADER + hash01(i, 2) * (L.reserve.y - FE_HEADER);
       g.fillRect(x, y, 3, 2).fillRect(x + 2, y - 2, 2, 2);
     }
-    // No-man's land toward the enemy: river, rocks or trees as the sim places them (x 3..4 = the gap).
-    const gapCol = (x: number) => L.gap.x + ((x - COLS + 0.5) / GAP) * L.gap.w;
+    // No-man's land toward the enemy: river, rocks or trees as the sim places them, seen from my side
+    // (an attacker sees the board mirrored: its own front column is always next to the gap).
+    const gapX = (near: boolean) => L.gap.x + ((near ? 1.5 : 0.5) / GAP) * L.gap.w;
     for (const f of BATTLE_SIM.terrain[terrain as SimTerrain]) {
-      const mine = f.x - COLS - GAP;
-      const cx = mine >= 0 ? this.cellCenter({ col: mine, row: f.y }).x : gapCol(f.x);
+      const spot = featureSpot(f.x, this.me);
+      if (spot.kind === 'theirs') continue;
+      const mine = spot.kind === 'mine' ? spot.col : -1;
+      const cx = spot.kind === 'mine' ? this.cellCenter({ col: spot.col, row: f.y }).x : gapX(spot.near);
       const cy = L.boardY + (f.y + 0.5) * L.cellH;
       if (f.kind === 'water') {
         if (f.y === 0)
@@ -339,7 +355,24 @@ export class FormationScene extends Phaser.Scene {
       fog.fillStyle(0x1b1410, 0.07 * (6 - i));
       fog.fillRect(L.gap.x + (i * L.gap.w) / 12, L.boardY - 6, L.gap.w / 12 + 1, L.cellH * ROWS + 12);
     }
-    const chipY = L.boardY + (L.cellH * ROWS) / 2;
+    const marks = this.marks();
+    // The ford: a lane of shallow stones across the river, and a label the defender can't miss.
+    const ford = marks.gap.find((g) => g.effect === 'ford');
+    if (ford) this.paintFord(gapX(ford.near), L.boardY + (ford.row + 0.5) * L.cellH, ford.text);
+    for (const g of marks.gap)
+      if (g.effect === 'water')
+        this.terrainIcon(gapX(g.near), L.boardY + g.row * L.cellH + 14, 'water', g.text, true);
+    // Marks on my cells sit above the squads; a tap on one (with nothing picked) says what the cell does.
+    this.iconSpots = marks.cells.map((m) => {
+      const r = this.cellRect({ col: m.col, row: m.row });
+      const spot = { x: r.x + r.w - 13, y: r.y + 13, text: m.text };
+      this.terrainIcon(spot.x, spot.y, m.effect, m.text, false);
+      return spot;
+    });
+    // "العدو" sits in the middle lane, or as far from the ford label as it can.
+    const enemyRow =
+      marks.fordRow === null || Math.abs(marks.fordRow - 2) > 1 ? 2 : marks.fordRow < 2 ? 4 : 0;
+    const chipY = L.boardY + (enemyRow + 0.5) * L.cellH;
     const chip = this.add.graphics().setDepth(-4);
     chip.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
     chip.fillRoundedRect(L.gap.x + 2, chipY - 13, L.gap.w - 6, 26, 8);
@@ -350,6 +383,57 @@ export class FormationScene extends Phaser.Scene {
       align: 'center',
     }).setDepth(-3);
     if (enemy.width > L.gap.w - 10) enemy.setScale((L.gap.w - 10) / enemy.width);
+  }
+
+  private get me(): SimSideId {
+    return this.opts.kind === 'attack' ? 'attacker' : 'defender';
+  }
+
+  private marks(): TerrainMarks {
+    return terrainMarks(this.opts.view().terrain as SimTerrain, this.me, this.opts.fordKey);
+  }
+
+  /** The terrain hint of a cell of my half, if terrain changes it. */
+  private cellHint(c: Cell): string | null {
+    return this.marks().cells.find((m) => m.col === c.col && m.row === c.row)?.text ?? null;
+  }
+
+  private paintFord(x: number, y: number, text: string) {
+    const { L } = this;
+    const w = L.gap.w / GAP + 6;
+    const g = this.add.graphics().setDepth(-8);
+    // Lighter shallow water and a lane of flat stones.
+    g.fillStyle(0xcfe7dc, 0.85).fillRect(x - w / 2, y - L.cellH * 0.34, w, L.cellH * 0.68);
+    g.fillStyle(0xb9b3a1, 1).lineStyle(1, WORLD.ink, 0.8);
+    for (let i = 0; i < 4; i++) {
+      const sx = x - w * 0.32 + (i * w * 0.64) / 3;
+      const sy = y + (i % 2 ? -4 : 4);
+      g.fillEllipse(sx, sy, w * 0.2, L.cellH * 0.16).strokeEllipse(sx, sy, w * 0.2, L.cellH * 0.16);
+    }
+    const lw = Math.min(L.gap.w + 10, 96);
+    const label = this.add.container(L.gap.x + L.gap.w / 2, y - L.cellH * 0.36).setDepth(-2);
+    const bg = this.add.graphics();
+    bg.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
+    bg.fillRoundedRect(-lw / 2, -11, lw, 22, 7).strokeRoundedRect(-lw / 2, -11, lw, 22, 7);
+    const t = kitText(this, 0, 0, FORD_LABEL, { size: 12, bold: true, align: 'center' });
+    if (t.width > lw - 8) t.setScale((lw - 8) / t.width);
+    label.add([bg, t]);
+    label.setSize(Math.max(44, lw), 44).setInteractive({ useHandCursor: true });
+    label.on('pointerup', () => this.toast(text));
+  }
+
+  /** A small round terrain mark; tapping it (44 px target) says what the cell does. */
+  private terrainIcon(x: number, y: number, effect: TerrainEffectKind, text: string, tappable: boolean) {
+    const c = this.add.container(x, y).setDepth(tappable ? -1 : 2400);
+    const g = this.add.graphics();
+    drawTerrainGlyph(g, effect);
+    c.add(g);
+    if (!tappable) return;
+    c.setSize(44, 44).setInteractive({ useHandCursor: true });
+    c.on('pointerup', () => {
+      play('tap');
+      this.toast(text);
+    });
   }
 
   private paintChrome() {
@@ -979,6 +1063,10 @@ export class FormationScene extends Phaser.Scene {
   // ------------------------------------------------------------------ input
 
   private hitTest(x: number, y: number): Press | null {
+    if (!this.sel && !this.piecesMode) {
+      const icon = this.iconSpots.find((i) => Math.hypot(i.x - x, i.y - y) <= ICON_HIT);
+      if (icon) return { kind: 'hint', text: icon.text };
+    }
     const c = cellAt(this.L, x, y, COLS, ROWS);
     if (c) {
       if (this.piecesMode) {
@@ -1022,7 +1110,7 @@ export class FormationScene extends Phaser.Scene {
     if (!this.dragging) {
       if (Math.hypot(x - pr.x, y - pr.y) < DRAG_PX) return;
       const w = pr.what;
-      if (w.kind === 'cell' || w.kind === 'reserve') return;
+      if (w.kind === 'cell' || w.kind === 'reserve' || w.kind === 'hint') return;
       if (w.kind === 'tray') {
         const why = trayBlocked(this.draft, this.ctx, w.unit);
         if (why) {
@@ -1138,7 +1226,12 @@ export class FormationScene extends Phaser.Scene {
         } else if (sel?.kind === 'squad') this.apply(moveSquad(this.draft, ctx, sel.index, w.cell));
         else if (sel?.kind === 'piece') {
           if (this.apply(movePiece(this.draft, sel.index, w.cell))) this.select(null);
-        } else if (!this.piecesMode) this.toast('اسحب نوع من تحت لخانة، أو دوس عليه وبعدين على الخانة');
+        } else if (!this.piecesMode)
+          this.toast(this.cellHint(w.cell) ?? 'اسحب نوع من تحت لخانة، أو دوس عليه وبعدين على الخانة');
+        return;
+      case 'hint':
+        play('tap');
+        this.toast(w.text);
         return;
       case 'reserve':
         if (sel?.kind === 'tray') this.apply(addSquad(this.draft, ctx, sel.unit, null));
