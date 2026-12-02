@@ -15,6 +15,7 @@ import {
   CreateTemplateCommand,
   LinkTemplateCommand,
   SetAttackFormationCommand,
+  StartMarchCommand,
   SetFormationCommand,
   UpdateTemplateCommand,
   ARENA,
@@ -26,6 +27,7 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
+import { recallArmy, startMarch } from './services/march.ts';
 import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
 import { processDueEvents } from './services/events.ts';
 import {
@@ -203,7 +205,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     // Finish the player's due builds first so levels, rates and the queue are current.
     const kingdomId = await activeKingdom(deps.db, user.id, roomId).catch(() => null);
     if (kingdomId) await processDueEvents(deps.db, now(), { kingdomId });
-    return { map: await getSeasonMap(deps.db, user.id, roomId), serverNow: now() };
+    return { map: await getSeasonMap(deps.db, user.id, roomId, now()), serverNow: now() };
   });
 
   // Building (step 4). Each command first finishes the kingdom's due events, so the answer is current
@@ -253,6 +255,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/garrison/move', (req) =>
     buildRoute(req, (k, at) => moveGarrison(deps.db, k, MoveGarrisonCommand.parse(req.body), at)),
   );
+
+  // March and battle (step 9). The answer carries the economy, since upkeep and garrisons changed.
+  app.post('/rooms/:roomId/armies', async (req) => {
+    const body = StartMarchCommand.parse(req.body);
+    let army: Awaited<ReturnType<typeof startMarch>> | undefined;
+    const out = await buildRoute(req, async (k, at) => {
+      army = await startMarch(deps.db, k, body, at);
+    });
+    return { ...out, army };
+  });
+
+  app.post('/rooms/:roomId/armies/:armyId/recall', async (req) => {
+    const armyId = param(req, 'armyId');
+    let back: { arrivesAt: number } | undefined;
+    const out = await buildRoute(req, async (k, at) => {
+      back = await recallArmy(deps.db, k, armyId, at);
+    });
+    return { ...out, arrivesAt: back?.arrivesAt };
+  });
 
   // Formations (step 8). Region routes answer with the region's formation view (templates included).
   async function formationRoute(

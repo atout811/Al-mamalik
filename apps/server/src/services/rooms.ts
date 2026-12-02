@@ -389,7 +389,12 @@ export async function activeKingdom(db: Queryable, playerId: string, roomId: str
 }
 
 /** The running season's map, as the player sees it (fog of war, GDD §4). */
-export async function getSeasonMap(db: Queryable, playerId: string, roomId: string): Promise<SeasonMapView> {
+export async function getSeasonMap(
+  db: Queryable,
+  playerId: string,
+  roomId: string,
+  now: number = Date.now(),
+): Promise<SeasonMapView> {
   if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
   const season = await currentSeason(db, roomId);
   if (!season || season.status !== 'active' || !season.starts_at || !season.ends_at)
@@ -407,5 +412,6 @@ export async function getSeasonMap(db: Queryable, playerId: string, roomId: stri
       endsAt: new Date(season.ends_at).getTime(),
     },
     mine?.id ?? null,
+    now,
   );
 }

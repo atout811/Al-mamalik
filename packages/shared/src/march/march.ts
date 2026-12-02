@@ -1,0 +1,275 @@
+/**
+ * Marches, warnings, loot, burn and occupation (GDD §3, §7, §8): pure rules for step 9. The server persists;
+ * nothing here reads a clock or a random number.
+ */
+import { SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
+import { STOCK_RESOURCES, type StockAmounts, type StockCost } from '../config/economy.ts';
+import { MARCH_RULES, type ArmySizeBucket } from '../config/march.ts';
+import { GAME_TIME_ZONE, GUARANTEED_WARNING_HOURS, MIN_MARCH_HOURS } from '../config/season.ts';
+import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
+import { addAwakeTime, awakeTimeBetween } from '../time/truce.ts';
+import { toLocal } from '../time/zoned.ts';
+import type { SimCounts } from '../training/training.ts';
+import { marchProgress } from '../army/march.ts';
+
+export const armyTotal = (units: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0), 0);
+
+/** Pace of the slowest unit in the army; null for an empty one. */
+export function armyMarchSpeed(units: SimCounts): number | null {
+  let slowest: number | null = null;
+  for (const u of SIM_UNITS) {
+    if ((units[u] ?? 0) <= 0) continue;
+    const s = MARCH_RULES.unitSpeed[u];
+    if (slowest === null || s < slowest) slowest = s;
+  }
+  return slowest;
+}
+
+/** Hours on the road for a route of `routeHours` (speed 1): slowest unit sets the pace, never under 3 h. */
+export function armyMarchHours(routeHours: number, units: SimCounts): number {
+  const speed = armyMarchSpeed(units);
+  if (speed === null) throw new RangeError('armyMarchHours: empty army');
+  return Math.max(MIN_MARCH_HOURS, routeHours / speed);
+}
+
+export interface MarchTimes {
+  readonly travelHours: number;
+  readonly arrivesAt: UtcMillis;
+  /** When the defender is told: 3 h before arrival, or at departure if the march is shorter. */
+  readonly warnAt: UtcMillis;
+}
+
+/**
+ * The clock stops during the night truce (01:00–09:00 Cairo): an army still walking at 01:00 waits and goes on
+ * at 09:00, and one that would arrive in the truce arrives at 09:00. So arrival never lands in the truce.
+ */
+export function planMarchTimes(departAt: UtcMillis, routeHours: number, units: SimCounts): MarchTimes {
+  const travelHours = armyMarchHours(routeHours, units);
+  const arrivesAt = addAwakeTime(departAt, Math.round(travelHours * MS_PER_HOUR));
+  // An arrival exactly at 01:00 is still inside the truce: push it to 09:00.
+  const settled = addAwakeTime(arrivesAt, 0);
+  const warnAt = Math.max(departAt, settled - GUARANTEED_WARNING_HOURS * MS_PER_HOUR);
+  return { travelHours, arrivesAt: settled, warnAt };
+}
+
+/** Where an army is on its path: between `from` and `to`, `progress` of the way (0..1). */
+export interface ArmyPosition {
+  readonly from: string;
+  readonly to: string;
+  readonly progress: number;
+}
+
+/**
+ * `cum` = cumulative hours at each path node (`pathHours`, starts with 0). `startFraction` is how far into the
+ * first leg the army starts (a recalled army turns around mid-road). `elapsed` is the 0..1 share of the
+ * (truce-free) trip done.
+ */
+export function armyPosition(
+  path: readonly string[],
+  cum: readonly number[],
+  startFraction: number,
+  elapsed: number,
+): ArmyPosition {
+  const first = path[0] ?? '';
+  if (path.length < 2) return { from: first, to: first, progress: 0 };
+  const total = cum[cum.length - 1] ?? 0;
+  const leg0 = (cum[1] ?? 0) - (cum[0] ?? 0);
+  const offset = startFraction * leg0;
+  const covered = Math.min(total, offset + Math.min(1, Math.max(0, elapsed)) * (total - offset));
+  for (let i = 0; i < path.length - 1; i++) {
+    const end = cum[i + 1] ?? total;
+    const start = cum[i] ?? 0;
+    if (covered <= end || i === path.length - 2) {
+      const len = end - start;
+      return {
+        from: path[i] as string,
+        to: path[i + 1] as string,
+        progress: len > 0 ? Math.min(1, Math.max(0, (covered - start) / len)) : 1,
+      };
+    }
+  }
+  return { from: first, to: first, progress: 0 };
+}
+
+/** The army's position at `now`, from its stored path and times. */
+export function armyPositionAt(
+  a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
+  cum: readonly number[],
+  now: UtcMillis,
+): ArmyPosition {
+  return armyPosition(a.path, cum, a.startFraction, marchProgress(a.departsAt, a.arrivesAt, now));
+}
+
+export interface RecallPlan {
+  /** The way home, starting at the node ahead of the army (the far end of its current leg). */
+  readonly path: string[];
+  /** How far into the first leg of `path` the army already is. */
+  readonly startFraction: number;
+  readonly arrivesAt: UtcMillis;
+}
+
+/** Turning around: the army retraces what it walked, and needs as long to get back as it walked. */
+export function recallPlan(
+  a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
+  cum: readonly number[],
+  now: UtcMillis,
+): RecallPlan {
+  const pos = armyPositionAt(a, cum, now);
+  const i = a.path.indexOf(pos.from);
+  const walked = Math.max(0, awakeTimeBetween(a.departsAt, now));
+  const minMs = MARCH_RULES.recallMinMinutes * 60_000;
+  const arrivesAt = addAwakeTime(now, Math.max(minMs, walked));
+  if (pos.progress <= 0.001) {
+    const path = a.path.slice(0, i + 1).reverse();
+    return path.length >= 2
+      ? { path, startFraction: 0, arrivesAt }
+      : { path: [a.path[0] as string, a.path[0] as string], startFraction: 0, arrivesAt };
+  }
+  return { path: a.path.slice(0, i + 2).reverse(), startFraction: 1 - pos.progress, arrivesAt };
+}
+
+/** Time to walk back after a battle: as long as the way out took. */
+export function returnArrival(departsAt: UtcMillis, arrivesAt: UtcMillis, now: UtcMillis): UtcMillis {
+  return addAwakeTime(now, Math.max(60_000, awakeTimeBetween(departsAt, arrivesAt)));
+}
+
+// ----------------------------------------------------------------------------------------------
+// Goals and outcomes
+// ----------------------------------------------------------------------------------------------
+
+export type MarchGoalRefusal =
+  | 'own_region_target'
+  | 'neutral_occupy_only'
+  | 'capital_raid_only'
+  | 'raid_action_required'
+  | 'burn_target_required';
+
+export interface MarchGoalRequest {
+  readonly goal: 'occupy' | 'raid';
+  readonly raidAction?: 'loot' | 'burn' | undefined;
+  readonly hasBurnTarget: boolean;
+  readonly targetOwnerId: string | null;
+  readonly targetIsCapital: boolean;
+  readonly myKingdomId: string;
+}
+
+/** Capitals can only be raided in this loop; neutral land can only be occupied (GDD §4, §8). */
+export function planMarchGoal(r: MarchGoalRequest): MarchGoalRefusal | null {
+  if (r.targetOwnerId === r.myKingdomId) return 'own_region_target';
+  if (r.targetOwnerId === null) return r.goal === 'occupy' ? null : 'neutral_occupy_only';
+  if (r.targetIsCapital && r.goal !== 'raid') return 'capital_raid_only';
+  if (r.goal === 'raid') {
+    if (!r.raidAction) return 'raid_action_required';
+    if (r.raidAction === 'burn' && !r.hasBurnTarget) return 'burn_target_required';
+  }
+  return null;
+}
+
+export const carryCapacity = (units: SimCounts): number =>
+  SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0) * MARCH_RULES.carryPerUnit[u], 0);
+
+/**
+ * Raid loot (GDD §8): 20% of each resource in the defender's stockpile, and no more than the army can carry
+ * in total. When the army carries less than that, every resource is scaled down by the same share.
+ */
+export function lootPlan(stock: StockAmounts, capacity: number): StockCost {
+  const want: Record<string, number> = {};
+  let total = 0;
+  for (const r of STOCK_RESOURCES) {
+    const n = Math.floor(Math.max(0, stock[r]) * MARCH_RULES.lootShare);
+    if (n > 0) {
+      want[r] = n;
+      total += n;
+    }
+  }
+  const scale = total > capacity ? Math.max(0, capacity) / total : 1;
+  const out: Record<string, number> = {};
+  for (const [r, n] of Object.entries(want)) {
+    const take = Math.floor(n * scale);
+    if (take > 0) out[r] = take;
+  }
+  return out;
+}
+
+/** Burn and occupation both take a building down one level (never below 0). */
+export const droppedLevel = (level: number): number => Math.max(0, level - 1);
+
+export const stabilizingUntil = (at: UtcMillis): UtcMillis => at + MARCH_RULES.stabilizingHours * MS_PER_HOUR;
+
+/** Output factor of a region right after an occupation. */
+export const stabilizingFactor = (until: UtcMillis | null | undefined, now: UtcMillis): number =>
+  until != null && until > now ? MARCH_RULES.stabilizingFactor : 1;
+
+export function sizeBucket(total: number): ArmySizeBucket {
+  if (total <= MARCH_RULES.sizeBuckets.small) return 'small';
+  if (total <= MARCH_RULES.sizeBuckets.medium) return 'medium';
+  return 'large';
+}
+
+/** What survives of a side after the sim: standing at the end plus routed (alive, off the field). */
+export function survivorsOf(s: { remaining: SimCounts; fled: SimCounts }): SimCounts {
+  const out: Partial<Record<SimUnit, number>> = {};
+  for (const u of SIM_UNITS) {
+    const n = (s.remaining[u] ?? 0) + (s.fled[u] ?? 0);
+    if (n > 0) out[u] = n;
+  }
+  return out;
+}
+
+/** Counts after a fight: soldiers that did not fight stay, the ones that did become the survivors. */
+export function afterFight(garrison: SimCounts, fought: SimCounts, survivors: SimCounts): SimCounts {
+  const out: Partial<Record<SimUnit, number>> = {};
+  for (const u of SIM_UNITS) {
+    const n = Math.max(0, (garrison[u] ?? 0) - (fought[u] ?? 0)) + (survivors[u] ?? 0);
+    if (n > 0) out[u] = n;
+  }
+  return out;
+}
+
+// ----------------------------------------------------------------------------------------------
+// The warning (GDD §3)
+// ----------------------------------------------------------------------------------------------
+
+export const roundArmySize = (total: number): number =>
+  Math.max(MARCH_RULES.warningRound, Math.round(total / MARCH_RULES.warningRound) * MARCH_RULES.warningRound);
+
+const UNIT_PLURAL_AR: Readonly<Record<SimUnit, string>> = {
+  levy: 'حشد',
+  spearman: 'رماحة',
+  swordsman: 'سيافة',
+  archer: 'رماة',
+  healer: 'حكماء',
+};
+
+/** Cairo wall-clock "HH:MM", with "النهارده" / "بكره" when the day is near. */
+export function arrivalLabel(arrivesAt: UtcMillis, now: UtcMillis): string {
+  const a = toLocal(arrivesAt, GAME_TIME_ZONE);
+  const n = toLocal(now, GAME_TIME_ZONE);
+  const dayA = Date.UTC(a.year, a.month - 1, a.day);
+  const dayN = Date.UTC(n.year, n.month - 1, n.day);
+  const diff = Math.round((dayA - dayN) / 86_400_000);
+  const hh = String(a.hour).padStart(2, '0');
+  const mm = String(a.minute).padStart(2, '0');
+  const day = diff <= 0 ? 'النهارده' : diff === 1 ? 'بكره' : 'بعد ' + diff + ' أيام';
+  return `${day} الساعة ${hh}:${mm} بتوقيت القاهرة`;
+}
+
+/**
+ * The push body for a defender: the army's rough size and when it arrives. Unit types only when the region has a
+ * watchtower of level 2 or more.
+ */
+export function warningMessage(p: {
+  regionName: string;
+  units: SimCounts;
+  arrivesAt: UtcMillis;
+  now: UtcMillis;
+  watchtowerLevel: number;
+}): { title: string; body: string } {
+  const size = roundArmySize(armyTotal(p.units));
+  let body = `جيش حوالي ${size} جندي هيوصل ${p.regionName} ${arrivalLabel(p.arrivesAt, p.now)}`;
+  if (p.watchtowerLevel >= MARCH_RULES.watchtowerDetailLevel) {
+    const kinds = SIM_UNITS.filter((u) => (p.units[u] ?? 0) > 0).map((u) => UNIT_PLURAL_AR[u]);
+    if (kinds.length) body += `. فيه ${kinds.join(' و')}`;
+  }
+  return { title: 'جيش جاي عليك', body };
+}

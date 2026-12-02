@@ -22,6 +22,7 @@ import {
 } from '../config/economy.ts';
 import type { MapSiteKind } from '../config/mapgen.ts';
 import { currentAmount, settle, type ResourceState, type UtcMillis } from '../resources/currentAmount.ts';
+import { stabilizingFactor } from '../march/march.ts';
 import { suppliedRegions } from '../map/visibility.ts';
 
 const MS_PER_MINUTE = 60_000;
@@ -75,6 +76,8 @@ export interface EconomyRegionInput {
   readonly ownerId: string | null;
   readonly sites: readonly { kind: MapSiteKind; stars: number; level: number }[];
   readonly slots: readonly { building: string | null; level: number }[];
+  /** After an occupation: half output until then (GDD §8). */
+  readonly stabilizingUntil?: UtcMillis | null;
 }
 
 export interface EconomyInput {
@@ -82,9 +85,13 @@ export interface EconomyInput {
   readonly capitalId: string | null;
   readonly regions: readonly EconomyRegionInput[];
   readonly roads: readonly (readonly [string, string])[];
+  /** The moment the production is read at; needed for `stabilizingUntil` to count. */
+  readonly now?: UtcMillis;
 }
 
 export interface RegionEconomy {
+  /** Still stabilizing after an occupation (half output). */
+  readonly stabilizing: boolean;
   /** Connected to the capital through own land (GDD §4). */
   readonly supplied: boolean;
   /** Per hour, after the supply factor. */
@@ -122,14 +129,15 @@ export function kingdomEconomy(input: EconomyInput): KingdomEconomy {
   for (const r of input.regions) {
     if (r.ownerId !== input.kingdomId) continue;
     const isSupplied = supplied.has(r.id);
-    const factor = isSupplied ? 1 : SUPPLY_CUT_OFF_FACTOR;
+    const calm = input.now === undefined ? 1 : stabilizingFactor(r.stabilizingUntil, input.now);
+    const factor = (isSupplied ? 1 : SUPPLY_CUT_OFF_FACTOR) * calm;
     const production = zeroStock();
     for (const s of r.sites) {
       production[SITE_BUILDINGS[s.kind].resource] += siteOutputPerHour(s.kind, s.stars, s.level) * factor;
     }
     for (const s of r.slots) if (s.building === 'storehouse') storehouseLevels += s.level;
     for (const k of STOCK_RESOURCES) total[k] += production[k];
-    regions.set(r.id, { supplied: isSupplied, production });
+    regions.set(r.id, { supplied: isSupplied, stabilizing: calm < 1, production });
   }
   const cap = zeroStock();
   for (const k of STOCK_RESOURCES) cap[k] = stockCap(total[k], storehouseLevels);

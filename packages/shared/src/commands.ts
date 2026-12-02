@@ -10,6 +10,7 @@ import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { SIM_UNITS } from './config/battleSim.ts';
+import { FormationCellSchema } from './formation/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
@@ -336,6 +337,15 @@ export const API_ERRORS = [
   'formation_empty',
   'template_limit',
   'template_name_taken',
+  'own_region_target',
+  'neutral_occupy_only',
+  'capital_raid_only',
+  'raid_action_required',
+  'burn_target_required',
+  'burn_target_missing',
+  'too_many_armies',
+  'attack_template_not_found',
+  'army_not_recallable',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 
@@ -376,3 +386,25 @@ export const MoveGarrisonCommand = z.strictObject({
   units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
 });
 export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;
+
+/** v2 march (step 9): units leave one region's garrison and walk the road to a target region. */
+export const StartMarchCommand = z.strictObject({
+  fromRegionId: z.string().uuid(),
+  targetRegionId: z.string().uuid(),
+  units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
+  goal: z.enum(['occupy', 'raid']),
+  /** Raid only: loot the stockpile, or burn one building down a level. */
+  raidAction: z.enum(['loot', 'burn']).optional(),
+  /** Burn only: which site or slot (position in the region card). */
+  burnTarget: z
+    .strictObject({ type: z.enum(['site', 'slot']), position: z.number().int().min(0).max(4) })
+    .optional(),
+  /** The attack formation: an attack template, or explicit cells. Empty = the built-in one. */
+  formation: z
+    .union([
+      z.strictObject({ templateId: z.string().uuid() }),
+      z.strictObject({ cells: z.array(FormationCellSchema).max(8) }),
+    ])
+    .optional(),
+});
+export type StartMarchCommand = z.infer<typeof StartMarchCommand>;

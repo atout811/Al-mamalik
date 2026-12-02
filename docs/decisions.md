@@ -231,3 +231,35 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
 - **Bigger figures:** a squad's 3 figures stand one behind the other in its cell (the 8 columns leave ~44 px
   per cell on a 360 px phone), so figures are ~1.6× the step 6 size. The arena footer is one row of round seals
   plus a slim share button (116 px).
+
+## Step 9: march and battle, logic and server (2026-12-02)
+
+- **Speed and time** (`config/march.ts`): unit pace levy 1, swordsman 1, archer 1, spearman 0.9, healer 0.8; the
+  slowest sets the army's pace; every march takes at least 3 h. The clock stops 01:00–09:00 Cairo, so an arrival
+  never lands in the truce (an arrival exactly at 01:00 moves to 09:00). Leaving during the truce starts at 09:00.
+- **Road:** target adjacent to the start region, or reached through own regions only (the target is the only
+  foreign stop). No fort diversions in this loop. Up to 6 armies on the road per kingdom (`too_many_armies`).
+- **Warning:** `army_warning` fires 3 h before arrival (at departure if the march is shorter). The push shows the
+  size rounded to 5 and the Cairo arrival time; unit types only with a watchtower level ≥ 2 in the target region.
+  Bandits get none. The army appears on the defender's map, and in `warnings`, only after it fired.
+- **Goals:** capitals can only be raided (`capital_raid_only`); bandit land only occupied; own land refused.
+  A raid says `raidAction: loot | burn`; a burn names `burnTarget {type: site|slot, position}` (checked to exist,
+  not that it is built: levels are hidden). Burning an unbuilt target does nothing.
+- **The fight:** at `army_arrives` the server reads the defence as it stands then (`resolveRegionDefence`, bandits =
+  built-in formation) and the army's attack formation (`resolveArmyAttack`), draws a fresh seed, stores seed + log.
+  Survivors = standing + routed. The defender's garrison becomes: soldiers who did not fight + survivors.
+- **Occupation (attacker wins, goal occupy):** owner changes, every site and slot drops 1 level (a slot at 0 becomes
+  empty), the loser's queued and running builds there are cancelled and refunded (full / half), the region's
+  formation is deleted (the new owner's default applies), `stabilizing_until` = +12 h at half output, and the
+  attacker's survivors become the garrison (the loser's soldiers there are gone). A `region_stabilized` event
+  reprices the economy when the 12 h end.
+- **Raid loot:** 20% of each resource of the defender's stockpile, scaled down by one factor if the army's carry
+  (levy 8, swordsman/spearman 12, archer 8, healer 4 per head) is lower. Loot rides home as `armies.cargo` and
+  joins the stockpile at `army_returns`. A burn loots nothing. Failed raids and failed occupations just send
+  survivors home; the way back takes as long as the way out.
+- **Recall:** an army on its outbound road turns around, retraces its path and needs as long as it already
+  walked (at least 1 min). Pending arrival and warning events are cancelled. Home gone → the capital.
+- **Push:** both sides get "معركة خلصت" with url `/?battle=<id>` (the client opens the replay from it).
+- **Migration `20261202100000_march_battle`** (not applied live): `armies.warned_at`, `start_fraction`,
+  `raid_target`, `finished_at`.
+- **Not done:** playtest bots do not march yet (step 11); no fort diversion, no army starvation, no treaties.

@@ -3,6 +3,16 @@ import type { UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import {
+  ARMY_ARRIVES_EVENT,
+  ARMY_RETURNS_EVENT,
+  ARMY_WARNING_EVENT,
+  REGION_STABILIZED_EVENT,
+  completeArrival,
+  completeReturn,
+  completeStabilized,
+  completeWarning,
+} from './march.ts';
+import {
   GARRISON_ARRIVE_EVENT,
   STARVATION_EVENT,
   TRAIN_COMPLETE_EVENT,
@@ -37,6 +47,10 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [TRAIN_COMPLETE_EVENT]: completeTrain,
   [GARRISON_ARRIVE_EVENT]: completeGarrisonMove,
   [STARVATION_EVENT]: completeStarvation,
+  [ARMY_WARNING_EVENT]: completeWarning,
+  [ARMY_ARRIVES_EVENT]: completeArrival,
+  [ARMY_RETURNS_EVENT]: completeReturn,
+  [REGION_STABILIZED_EVENT]: completeStabilized,
 };
 
 export async function processDueEvents(
