@@ -102,8 +102,9 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
 - **Supabase projects:** two of them.
   - **Dev:** `veqnaetalbqvvdzthuew` (eu-central-1). The local `.env` and the Supabase MCP server (`.mcp.json`) point here.
   - **Playtest (live):** `sssmxfuakzooxovzkaju`, used by https://al-mamalik-playtest.pages.dev and the Northflank
-    API (`p01--mamalik-api--n64g2h6c9j4f.code.run`). The MCP server cannot see it; run SQL there from the dashboard.
-    Its schema came from `supabase/apply-v2-live.sql`; later migrations go in via `supabase/apply-live-catchup.sql`.
+    API (`p01--mamalik-api--n64g2h6c9j4f.code.run`). The project's `.mcp.json` server cannot see it, but the claude.ai
+    Supabase connector can (pass `project_id`). Its schema came from `supabase/apply-v2-live.sql`; later migrations go
+    in via `supabase/apply-live-catchup.sql`. Checked 2026-12-02: up to date through `20261202140000_desertion`.
 - **`.env`** (git-ignored) has everything filled in. `DATABASE_URL` uses the **session pooler**
   (`aws-0-eu-central-1.pooler.supabase.com:5432`). The direct `db.…` host is IPv6-only, and this machine can't
   reach it.
