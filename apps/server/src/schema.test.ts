@@ -68,6 +68,7 @@ describe('schema v2', () => {
       'formations',
       'garrison_moves',
       'garrisons',
+      'inbox_items',
       'kingdoms',
       'players',
       'push_outbox',

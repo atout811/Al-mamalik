@@ -9,8 +9,6 @@ import {
   CAPITAL_BASE_POPULATION_CAP,
   deriveEconomy,
   describeOwner,
-  formatGroupJournal,
-  formatKingdomJournal,
   incomeWarnings,
   kingdomUpkeep,
   locationRule,
@@ -24,7 +22,6 @@ import {
   STARTING_POPULATION,
   truceHoursBetween,
   unitsAfterLeaving,
-  type JournalData,
   type ResourceId,
   type UnitCounts,
 } from './index.ts';
@@ -232,35 +229,5 @@ describe('plain-language rules', () => {
       name: 'Bot1',
     });
     expect(describeOwner({ ...land, ownerKingdomId: 'me', ownerName: 'Mine' }, 'me').kind).toBe('own');
-  });
-});
-
-describe('pacts in the journal', () => {
-  const pact = { aName: 'A', bName: 'B', endsAt: Date.UTC(2026, 10, 24, 12), today: false };
-  const data: JournalData = {
-    dayNumber: 3,
-    battles: [],
-    kingdoms: [
-      {
-        id: 'a',
-        name: 'A',
-        regions: 3,
-        resources: {},
-        built: [],
-        trained: [],
-        incoming: [],
-        battlesWon: 0,
-        battlesLost: 0,
-        pactsEnding: [pact],
-      },
-    ],
-    pactsEnding: [pact],
-  };
-  it('tells the group and the kingdom when a pact ends', () => {
-    expect(formatGroupJournal(data)).toContain('عهد مملكة A ومملكة B بينتهي بكرة 14:00 بتوقيت القاهرة');
-    const own = formatKingdomJournal(data, data.kingdoms[0] as (typeof data.kingdoms)[number]);
-    expect(own).toContain('بكرة 14:00');
-    expect(own).toContain('جدّده');
-    expect(formatGroupJournal({ ...data, pactsEnding: [] })).not.toContain('بتنتهي خلال 24 ساعة');
   });
 });

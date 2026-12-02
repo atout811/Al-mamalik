@@ -2,6 +2,7 @@ import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
+import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
 import {
   ARMY_ARRIVES_EVENT,
   ARMY_RETURNS_EVENT,
@@ -51,6 +52,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [ARMY_ARRIVES_EVENT]: completeArrival,
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
+  [DAILY_JOURNAL_EVENT]: completeJournal,
 };
 
 export async function processDueEvents(

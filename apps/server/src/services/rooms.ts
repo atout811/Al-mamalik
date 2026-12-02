@@ -3,10 +3,11 @@
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
 import { randomInt, randomBytes } from 'node:crypto';
-import { inviteCodeFrom, ROOM, type SeasonMapView, type UtcMillis } from '@mamalik/shared';
+import { inviteCodeFrom, nextJournalAt, ROOM, type SeasonMapView, type UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
+import { scheduleJournal } from './journal.ts';
 import {
   insertSeasonMap,
   readSeasonMap,
@@ -371,6 +372,7 @@ export async function startSeason(
       if (capital) await startKingdomEconomy(tx, k, capital, now);
       await refreshSightings(tx, seasonId, k, now);
     }
+    await scheduleJournal(tx, seasonId, nextJournalAt(now));
   });
   return getLobby(db, playerId, roomId);
 }

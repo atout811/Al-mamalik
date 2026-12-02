@@ -1,0 +1,28 @@
+/** What the results inbox shows (step 10), as plain data. The Phaser cards are in inboxCard.ts. */
+import type { InboxItemView, InboxView } from '@mamalik/shared';
+
+/** The most battle cards the sticky stack shows; the rest wait behind a "+N" chip that opens the sheet. */
+export const STACK_MAX = 2;
+
+export const isBattle = (i: InboxItemView): i is Extract<InboxItemView, { kind: 'battle' }> =>
+  i.kind === 'battle';
+
+/** The unseen battles that sit in the sticky stack, newest first, and how many more items wait in the bell. */
+export function stackOf(inbox: InboxView | null): { shown: InboxItemView[]; more: number } {
+  const shown = (inbox?.items ?? []).filter(isBattle).slice(0, STACK_MAX);
+  return { shown, more: Math.max(0, (inbox?.unseen ?? 0) - shown.length) };
+}
+
+/** Count on the bell (0 = no badge). */
+export const bellBadge = (inbox: InboxView | null): number => inbox?.unseen ?? 0;
+
+/** The sheet: still loading, empty, or a list (with "تمام على الكل" once there is more than one card). */
+export function sheetPlan(
+  inbox: InboxView | null,
+  loaded: boolean,
+): { state: 'loading' | 'empty' | 'list'; items: readonly InboxItemView[]; showAll: boolean } {
+  const items = inbox?.items ?? [];
+  if (!loaded) return { state: 'loading', items, showAll: false };
+  if (items.length === 0) return { state: 'empty', items, showAll: false };
+  return { state: 'list', items, showAll: items.length > 1 };
+}

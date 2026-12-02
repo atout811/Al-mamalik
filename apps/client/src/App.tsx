@@ -8,7 +8,6 @@ import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
 import type { ArmySheet } from './screens/Army.tsx';
 import { Command } from './screens/Command.tsx';
 import { Login } from './screens/Login.tsx';
-import { Journal } from './screens/Journal.tsx';
 import { Notifications } from './screens/Notifications.tsx';
 import { Account, Profile } from './screens/Profile.tsx';
 import { Rooms } from './screens/Rooms.tsx';
@@ -310,7 +309,6 @@ export function App() {
                   closeSheet={closeOverlay}
                 />
               )}
-              {view === 'journal' && kingdom && <Journal seasonId={kingdom.season.id} />}
 
               {view === 'alerts' && <Notifications />}
               {view === 'profile' && (

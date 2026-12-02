@@ -140,6 +140,8 @@ export interface InvitePreview {
 /** Step-2 placeholder map of a running season (step 3 replaces it). */
 import type {
   BattleReplayView,
+  InboxView,
+  JournalData,
   DummyId,
   KingdomEconomyView,
   SeasonMapView,
@@ -368,13 +370,13 @@ export interface MapView {
   season: { startsAt: number; endsAt: number; mapWedges?: number; startPlayers?: number };
 }
 
-export interface JournalEntry {
+/** One day of the room's journal (`GET /rooms/:id/journals`): the data it was made from, and its text. */
+export interface JournalEntry extends JournalData {
   id: string;
   day: string;
-  dayNumber: number;
   publishedAt: number;
-  groupText: string;
-  myText: string | null;
+  /** The WhatsApp text as the server wrote it. The client rebuilds it with its own link base to copy. */
+  text: string;
 }
 
 export interface RebellionPreview {
@@ -558,8 +560,11 @@ const realApi = {
   join: (seasonId: string, kingdomName: string) =>
     request<{ kingdomId: string; pending: boolean }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
   map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
-  journals: (seasonId: string) =>
-    request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/seasons/${seasonId}/journals`),
+  roomJournals: (roomId: string) =>
+    request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/rooms/${roomId}/journals`),
+  roomInbox: (roomId: string) => request<{ inbox: InboxView }>('GET', `/rooms/${roomId}/inbox`),
+  markInboxSeen: (roomId: string, ids?: string[]) =>
+    request<{ inbox: InboxView }>('POST', `/rooms/${roomId}/inbox/seen`, ids ? { ids } : {}),
   replay: (battleId: string) => request<{ battle: BattleReplayView }>('GET', `/battles/${battleId}`),
   sharedReplay: (token: string) => request<{ battle: BattleReplayView }>('GET', `/shared/${token}`),
   roomBattles: (roomId: string) => request<{ battles: BattleListItem[] }>('GET', `/rooms/${roomId}/battles`),

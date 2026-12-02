@@ -3,7 +3,7 @@
  * - the setup sheet: units from the garrison, attack formation, goal (occupy / raid: loot or burn), the arrival
  *   with the truce shift, and the red "ابعت الجيش";
  * - the army sheet for a tapped marker (owner, size, target and time for my own, recall);
- * - the red warning banner under the HUD and the battle result chip ("شوف المعركة").
+ * - the red warning banner under the HUD.
  */
 import {
   MARCH_RULES,
@@ -15,7 +15,6 @@ import {
   type SeasonMapView,
   type SimCounts,
 } from '@mamalik/shared';
-import type { BattleListItem } from '../api.ts';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -329,22 +328,6 @@ export function warningBanner(
   const more = list.length > 1 ? ` (+${arDigits(list.length - 1)})` : '';
   const text = `⚠ جيش ${who} جاي على ${name(map, w.regionId)} · ${chipTime(w.arrivesAt - now)}${more}`;
   return tapBar(`warn:${text}`, text, 0x8a2a20, COLORS.cream, () => onTap(w));
-}
-
-/** A paper bar with the latest battle and "شوف المعركة"; ✕ on the end side puts it away. */
-export function resultBar(b: BattleListItem, onOpen: () => void, onDismiss: () => void): Block {
-  const where = b.regionName ?? 'المعركة';
-  const verdict =
-    b.role === 'attacker'
-      ? b.won
-        ? `كسبت في ${where}`
-        : `خسرت في ${where}`
-      : b.won
-        ? `صدّيت الهجوم على ${where}`
-        : `خسرت ${where}`;
-  const text = `${verdict} · شوف المعركة ‹`;
-  const bar = tapBar(`result:${b.id}:${text}`, text, WORLD.paper, COLORS.ink, onOpen, onDismiss);
-  return bar;
 }
 
 function tapBar(

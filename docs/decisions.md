@@ -330,3 +330,33 @@ User-approved: terrain must be a decision, not scenery. Sim version 3. All numbe
   disagree. The attacker sees the board mirrored (its front column next to the gap), and the ford key is the
   defended region's id (the attack editor passes its target region). Tapping a mark (with nothing picked) or an
   empty marked cell shows its line; the ford lane is labelled "المخاضة هنا".
+
+## 2026-12-02: journal and results inbox (step 10, `v2-journal`)
+
+- **Daily journal event:** `daily_journal` (payload `{ seasonId }`) fires at 09:00 Africa/Cairo. Idempotency key
+  `daily_journal:<season>:<Cairo day>`, so scheduling twice is one event. The season's first one is scheduled in
+  `startSeason`; each run schedules the next one while it is before `ends_at`; `GET /rooms/:id/journals` schedules
+  one for a season that has none pending (a season started before this step). The entry is
+  `chronicle_entries (season, 'daily', day)`; a retried run finds it and writes and pushes nothing.
+- **Window and content:** battles of the last 24 h (`kind = 'march'` only, training never counts). The top 5 by
+  casualties (both sides' `lost` from the log summary) get a public share link (`battle_shares`, created for the
+  attacker), the rest is "وفيه N معارك تانية". Region changes = the window's occupations. Hero = most wins in the
+  window, flop = most losses; bandit fights count for the player only, and one kingdom never takes both titles.
+- **Score (`JOURNAL_SCORE` in `config/points.ts`):** season to date, a first pass of GDD §12 with what exists
+  in the loop: 20 per region held, 40 per rich region (instead of 20), 5 per battle won (as attacker or
+  defender). Capital bonus, vassals and the citadel are out, as in the build plan. Ties share a rank; order by
+  points, wins, name.
+- **Text:** built from the stored `data` with a link base, so the server rebuilds it with `APP_URL` and the
+  client with its own API base (`shareUrl`). Links are `<base>/s/<token>`. Public facts only: nothing about
+  anyone's stock or plans.
+- **Push:** every member gets "جرنال الممالك طلع" with url `/?journal=1`, which opens the journal sheet.
+- **Inbox (`inbox_items`, migration `journal_inbox`, not applied live):** one row per event, unique
+  `(kingdom, kind, ref)` so retried worker events never double a card. Kinds: `battle` (both sides, written in
+  `completeArrival` with result, region gained/lost, loot, burned building), `returned` (written in
+  `completeReturn`, with loot), `warning` (written in `completeWarning`, closed automatically when the army
+  arrives and the battle card replaces it). `GET /rooms/:id/inbox` lists unseen (newest first, max 50, with
+  the true count); `POST /rooms/:id/inbox/seen` marks `ids` or all, only this kingdom's own rows.
+- **Client:** the 2.5 s toast and the localStorage "seen battle" key are gone. Unseen battles are a sticky stack
+  (2 cards at most, then a "+N" chip) under the HUD with "شوف المعركة" / "تمام"; the bell in the tools column
+  shows the unseen count and opens the inbox sheet (all kinds, "تمام على الكل"). Watching does not mark a
+  card seen; "تمام" does. A card that arrives while the map is open also gets one toast.

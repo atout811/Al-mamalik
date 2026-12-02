@@ -54,6 +54,7 @@ import { ApiError } from '../errors.ts';
 import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { resolveArmyAttack, resolveRegionDefence } from './formations.ts';
+import { addInbox, resolveWarning } from './inbox.ts';
 import { enqueuePush } from './push.ts';
 
 export const ARMY_WARNING_EVENT = 'army_warning';
@@ -449,6 +450,22 @@ async function completeWarningFor(tx: Queryable, armyId: string, at: UtcMillis):
     watchtowerLevel: tower?.level ?? 0,
   });
   await enqueuePush(tx, player, { ...msg, url: '/' });
+  const [attacker] = await tx.query<{ name: string }>('select name from kingdoms where id = $1', [
+    a.kingdom_id,
+  ]);
+  await addInbox(
+    tx,
+    defender,
+    'warning',
+    a.id,
+    {
+      armyId: a.id,
+      regionName: region?.name ?? '',
+      attackerName: attacker?.name ?? '',
+      arrivesAt: a.arrives_at.getTime(),
+    },
+    at,
+  );
 }
 
 /** Worker handler: tell the defender. Idempotent (`warned_at`). */
@@ -683,6 +700,12 @@ export async function completeArrival(
   await recomputeEconomy(tx, a.kingdom_id, firesAt);
   if (defenderId) await recomputeEconomy(tx, defenderId, firesAt);
 
+  await resolveWarning(tx, a.id, firesAt);
+  const names = await tx.query<{ id: string; name: string }>(
+    'select id, name from kingdoms where id = any($1::uuid[])',
+    [[a.kingdom_id, ...(defenderId ? [defenderId] : [])]],
+  );
+  const nameOf = (id: string | null) => names.find((n) => n.id === id)?.name ?? null;
   const link = `/?battle=${battleId}`;
   const sides: [string | null, 'attacker' | 'defender'][] = [
     [a.kingdom_id, 'attacker'],
@@ -692,6 +715,23 @@ export async function completeArrival(
     const player = await playerOf(tx, kingdom);
     if (!player) continue;
     const mine = fought.result.winner === role;
+    await addInbox(
+      tx,
+      kingdom,
+      'battle',
+      battleId,
+      {
+        battleId,
+        regionName: region.name,
+        role,
+        opponentName: role === 'attacker' ? nameOf(defenderId) : nameOf(a.kingdom_id),
+        won: mine,
+        regionChange: occupied ? (role === 'attacker' ? 'gained' : 'lost') : null,
+        ...(effect.loot ? { loot: effect.loot } : {}),
+        ...(effect.burned ? { burned: effect.burned } : {}),
+      },
+      firesAt,
+    );
     await enqueuePush(tx, player, {
       title: 'معركة خلصت',
       body: `${mine ? 'كسبت' : 'خسرت'} معركة ${region.name}. اتفرج على الإعادة`,
@@ -736,6 +776,15 @@ export async function completeReturn(
   ]);
   await recomputeEconomy(tx, a.kingdom_id, firesAt);
   const player = await playerOf(tx, a.kingdom_id);
+  if (home && armyTotal(units) > 0)
+    await addInbox(
+      tx,
+      a.kingdom_id,
+      'returned',
+      a.id,
+      { regionName: await regionNameOf(tx, home.id), loot: gain },
+      firesAt,
+    );
   if (player && home && armyTotal(units) > 0) {
     await enqueuePush(tx, player, {
       title: 'الجيش رجع',

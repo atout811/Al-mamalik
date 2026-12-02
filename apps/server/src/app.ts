@@ -10,6 +10,7 @@ import {
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
   STORAGE_HOURS,
+  InboxSeenCommand,
   TrainingCommand,
   UpdateProfileCommand,
   CreateTemplateCommand,
@@ -42,6 +43,8 @@ import {
   setRegionFormation,
   updateTemplate,
 } from './services/formations.ts';
+import { listInbox, markInboxSeen } from './services/inbox.ts';
+import { ensureJournalScheduled, listJournals, seasonOfKingdom } from './services/journal.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import {
   activeKingdom,
@@ -403,6 +406,30 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     return { battles: await listBattles(deps.db, kingdomId) };
+  });
+
+  /** My unseen results: battles, armies back with loot, armies heading for me (step 10). */
+  app.get('/rooms/:roomId/inbox', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    return { inbox: await listInbox(deps.db, kingdomId), serverNow: now() };
+  });
+
+  /** "تمام": mark some (ids) or all of my unseen results as seen. */
+  app.post('/rooms/:roomId/inbox/seen', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const body = InboxSeenCommand.parse(req.body ?? {});
+    return { inbox: await markInboxSeen(deps.db, kingdomId, body.ids, now()) };
+  });
+
+  /** The room's daily journals, newest first. */
+  app.get('/rooms/:roomId/journals', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const seasonId = await seasonOfKingdom(deps.db, kingdomId);
+    await ensureJournalScheduled(deps.db, seasonId, now());
+    return { journals: await listJournals(deps.db, seasonId, appUrl), serverNow: now() };
   });
 
   /** Training arena: run my formation against a dummy army; returns the replay. Rate-limited per player. */

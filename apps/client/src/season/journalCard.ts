@@ -1,0 +1,102 @@
+/**
+ * The journal screen of a running season (step 10), built only from the panel kit: today's entry open and older
+ * days folded, battle rows that open the replay, region changes, the score table, the day's hero and flop, and a
+ * "انسخ للواتس" button. Before the first 09:00 there is an empty state.
+ */
+import { arabicDigits, journalBattleLine, type JournalBattle } from '@mamalik/shared';
+import type { JournalEntry } from '../api.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+
+const kingdom = (n: string) => `مملكة ${n}`;
+
+/** One battle row: who fought where, and what came of it. */
+export function battleRow(b: JournalBattle, onWatch: () => void): Block {
+  return {
+    k: 'row',
+    title: `${b.attackerName} ضد ${b.defenderName ?? 'قطاع الطرق'}`,
+    subtitle: `${b.regionName} · ${journalBattleLine(b).replace(/^[^ ]+ /, '')}`,
+    value: 'شوف ‹',
+    h: 72,
+    wrapTitle: true,
+    onTap: onWatch,
+  };
+}
+
+/** The lines under the battles: region changes, the score table, hero and flop. */
+export function entryLines(e: JournalEntry): string[] {
+  const lines: string[] = [];
+  for (const c of e.changes)
+    lines.push(
+      `🏰 ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,
+    );
+  for (const r of e.ranking)
+    lines.push(`${arabicDigits(r.rank)}- ${kingdom(r.name)}: ${arabicDigits(r.points)} نقطة`);
+  if (e.hero) lines.push(`🏅 بطل اليوم: ${kingdom(e.hero.name)} (${arabicDigits(e.hero.count)} انتصار)`);
+  if (e.flop) lines.push(`🤦 خيبة اليوم: ${kingdom(e.flop.name)} (${arabicDigits(e.flop.count)} هزيمة)`);
+  return lines;
+}
+
+export interface JournalUi {
+  /** Entry ids that are unfolded. */
+  open: ReadonlySet<string>;
+  /** Entry id whose copy button just ran, and whether it worked. */
+  copied: { id: string; ok: boolean } | null;
+  toggle: (id: string) => void;
+  watch: (token: string) => void;
+  copy: (e: JournalEntry) => void;
+  onClose: () => void;
+}
+
+export function journalSheet(
+  entries: JournalEntry[] | null,
+  error: string | null,
+  ui: JournalUi,
+): PanelModel {
+  const blocks: Block[] = [];
+  if (error) blocks.push({ k: 'card', children: [{ k: 'text', text: error, tone: 'bad' }] });
+  else if (!entries) blocks.push({ k: 'text', text: 'بنحمّل', center: true, tone: 'muted' });
+  else if (entries.length === 0)
+    blocks.push({
+      k: 'card',
+      children: [
+        { k: 'text', text: 'لسه مفيش جرنال', center: true },
+        {
+          k: 'text',
+          text: `أول عدد بيطلع الساعة ${arabicDigits(9)} الصبح بتوقيت القاهرة، فيه أهم المعارك والترتيب.`,
+          size: 15,
+          tone: 'muted',
+          center: true,
+        },
+      ],
+    });
+  else
+    for (const e of entries) {
+      const open = ui.open.has(e.id);
+      blocks.push({
+        k: 'row',
+        title: `اليوم ${arabicDigits(e.dayNumber)}`,
+        subtitle: e.battleTotal ? `${arabicDigits(e.battleTotal)} معارك` : 'يوم هادي',
+        value: open ? '⌄' : '‹',
+        h: 64,
+        onTap: () => ui.toggle(e.id),
+      });
+      if (!open) continue;
+      if (e.battles.length === 0)
+        blocks.push({ k: 'text', text: '😴 يوم هادي، مفيش معارك.', center: true, tone: 'muted' });
+      for (const b of e.battles) blocks.push(battleRow(b, () => ui.watch(b.token)));
+      const rest = e.battleTotal - e.battles.length;
+      if (rest > 0)
+        blocks.push({
+          k: 'text',
+          text: `وفيه ${arabicDigits(rest)} معارك تانية أصغر.`,
+          size: 14,
+          tone: 'muted',
+        });
+      const lines = entryLines(e);
+      if (lines.length)
+        blocks.push({ k: 'card', children: lines.map((text): Block => ({ k: 'text', text, size: 15 })) });
+      const label = ui.copied?.id === e.id ? (ui.copied.ok ? 'اتنسخ ✓' : 'انسخه بإيدك') : 'انسخ للواتس';
+      blocks.push({ k: 'button', label, onTap: () => ui.copy(e) }, { k: 'gap', h: 8 });
+    }
+  return { title: 'الجرنال', maxHeight: 0.92, onClose: ui.onClose, blocks };
+}

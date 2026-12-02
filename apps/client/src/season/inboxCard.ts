@@ -1,0 +1,135 @@
+/**
+ * The results inbox on the season map (step 10), built only from the panel kit:
+ * - a sticky stack of result cards under the HUD for unseen battles ("شوف المعركة" / "تمام"),
+ * - the inbox sheet the HUD bell opens (every unseen item, "تمام على الكل", an empty state),
+ */
+import { inboxText, type InboxItemView, type InboxView } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { isBattle, sheetPlan, stackOf } from './inboxView.ts';
+
+const CARD_H = 112;
+const BTN_H = 44;
+
+function pill(
+  scene: Phaser.Scene,
+  parent: Phaser.GameObjects.Container,
+  x: number,
+  y: number,
+  w: number,
+  label: string,
+  primary: boolean,
+  onTap: () => void,
+) {
+  const g = scene.add.graphics();
+  g.fillStyle(primary ? WORLD.ink : 0xe3d3a8, 1).fillRoundedRect(x, y, w, BTN_H, BTN_H / 2);
+  g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(x, y, w, BTN_H, BTN_H / 2);
+  const t = kitText(scene, x + w / 2, y + BTN_H / 2, label, {
+    size: 14,
+    bold: true,
+    color: primary ? COLORS.cream : COLORS.ink,
+    align: 'center',
+  }).setOrigin(0.5);
+  if (t.width > w - 16) t.setScale((w - 16) / t.width);
+  const zone = scene.add.zone(x, y, w, BTN_H).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+  zone.on('pointerdown', () => g.setAlpha(0.75));
+  zone.on('pointerout', () => g.setAlpha(1));
+  zone.on('pointerup', () => {
+    g.setAlpha(1);
+    onTap();
+  });
+  parent.add([g, t, zone]);
+}
+
+/** One result card: headline, detail line, then the buttons (two for a battle, one for the rest). */
+export function resultCard(item: InboxItemView, onWatch: (() => void) | null, onOk: () => void): Block {
+  const { title, detail } = inboxText(item);
+  const tone =
+    item.kind === 'battle'
+      ? item.data.won
+        ? COLORS.good
+        : COLORS.bad
+      : item.kind === 'warning'
+        ? COLORS.bad
+        : COLORS.ink;
+  return {
+    k: 'custom',
+    h: CARD_H,
+    sig: `result:${item.id}:${title}:${detail}:${onWatch ? 1 : 0}`,
+    draw: ({ scene, parent, w }) => {
+      const g = scene.add.graphics();
+      g.fillStyle(WORLD.paper, 1).fillRoundedRect(0, 0, w, CARD_H, 14);
+      g.lineStyle(3, WORLD.ink, 1).strokeRoundedRect(0, 0, w, CARD_H, 14);
+      parent.add(g);
+      const room = w - 28;
+      const head = kitText(scene, w - 14, 22, title, { size: 16, bold: true, color: tone }).setOrigin(1, 0.5);
+      if (head.width > room) head.setScale(room / head.width);
+      parent.add(head);
+      const sub = kitText(scene, w - 14, 46, detail, { size: 13, color: COLORS.ink }).setOrigin(1, 0.5);
+      if (sub.width > room) sub.setScale(room / sub.width);
+      parent.add(sub);
+      const y = CARD_H - BTN_H - 10;
+      let right = w - 14;
+      if (onWatch) {
+        const bw = Math.min(160, (room - 8) * 0.6);
+        pill(scene, parent, right - bw, y, bw, 'شوف المعركة', true, onWatch);
+        right -= bw + 8;
+      }
+      const ok = Math.min(onWatch ? 110 : 140, right - 14);
+      pill(scene, parent, right - ok, y, ok, 'تمام', !onWatch, onOk);
+    },
+  };
+}
+
+/** The sticky stack: unseen battle cards, plus a chip with how many more wait in the bell. */
+export function inboxStack(
+  inbox: InboxView | null,
+  watch: (battleId: string, itemId: string) => void,
+  ok: (itemId: string) => void,
+  openSheet: () => void,
+): Block[] {
+  const { shown, more } = stackOf(inbox);
+  const out: Block[] = shown.map((i) =>
+    resultCard(i, isBattle(i) ? () => watch(i.data.battleId, i.id) : null, () => ok(i.id)),
+  );
+  if (more > 0)
+    out.push({
+      k: 'chips',
+      items: [{ label: `وفيه ${arDigits(more)} كمان ‹`, on: true, onTap: openSheet }],
+    });
+  return out;
+}
+
+/** The sheet the bell opens: every unseen item, newest first. */
+export function inboxSheet(
+  inbox: InboxView | null,
+  loaded: boolean,
+  handlers: {
+    watch: (battleId: string, itemId: string) => void;
+    ok: (itemId: string) => void;
+    okAll: () => void;
+    onClose: () => void;
+  },
+): PanelModel {
+  const plan = sheetPlan(inbox, loaded);
+  const blocks: Block[] = [];
+  if (plan.state === 'loading') blocks.push({ k: 'text', text: 'بنحمّل', center: true, tone: 'muted' });
+  else if (plan.state === 'empty')
+    blocks.push({
+      k: 'card',
+      children: [{ k: 'text', text: 'مفيش جديد. كل النتايج اتقرت ✓', center: true }],
+    });
+  else {
+    for (const i of plan.items)
+      blocks.push(
+        resultCard(i, isBattle(i) ? () => handlers.watch(i.data.battleId, i.id) : null, () =>
+          handlers.ok(i.id),
+        ),
+        { k: 'gap', h: 8 },
+      );
+    if (plan.showAll)
+      blocks.push({ k: 'button', label: 'تمام على الكل', color: 'grey', onTap: handlers.okAll });
+  }
+  return { title: 'الواردات', maxHeight: 0.8, onClose: handlers.onClose, blocks };
+}

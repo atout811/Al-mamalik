@@ -15,6 +15,8 @@ import {
   expandTemplate,
   maxBatch,
   type BattleReplayView,
+  type InboxView,
+  formatGroupJournal,
   type FormationTemplateView,
   type MapArmyView,
   type SimSideId,
@@ -27,7 +29,8 @@ import {
   type SimUnit,
   type TrainingEntryView,
 } from '@mamalik/shared';
-import { api, getPlaytestClock, type BattleListItem } from '../api.ts';
+import { api, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
+import { copyText } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
@@ -45,7 +48,10 @@ import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
-import { armySheet, marchSheet, resultBar, warningBanner, type MarchDraft } from './marchCard.ts';
+import { armySheet, marchSheet, warningBanner, type MarchDraft } from './marchCard.ts';
+import { inboxSheet, inboxStack } from './inboxCard.ts';
+import { bellBadge } from './inboxView.ts';
+import { journalSheet } from './journalCard.ts';
 import { arrivalText, attackOption, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
@@ -142,23 +148,32 @@ export function SeasonMapScreen({
   const [armyIds, setArmyIds] = useState<string[] | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
   const [attackEdit, setAttackEdit] = useState<{ armyId: string | null } | null>(null);
-  const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId } | null>(null);
-  const [result, setResult] = useState<BattleListItem | null>(null);
-  const seenKey = `mamalikSeenBattle:${roomId}`;
+  const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId | null } | null>(null);
+  // Step 10: the results inbox (sticky battle cards + the bell's sheet) and the journal.
+  const [inbox, setInbox] = useState<InboxView | null>(null);
+  const [inboxLoaded, setInboxLoaded] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [journals, setJournals] = useState<JournalEntry[] | null>(null);
+  const [journalError, setJournalError] = useState<string | null>(null);
+  const [journalUnfolded, setJournalUnfolded] = useState<Set<string>>(new Set());
+  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
+  /** Cards already announced with a toast in this visit; the first load only fills the stack. */
+  const announced = useRef<Set<string> | null>(null);
+  const openJournal = useRef<() => void>(() => undefined);
 
-  /** New march battles since the last visit: a toast and a "شوف المعركة" bar under the HUD. */
-  const checkBattles = useCallback(async () => {
-    const { battles } = await api.roomBattles(roomId);
-    const marches = battles.filter((b) => b.kind === 'march').sort((a, b) => b.foughtAt - a.foughtAt);
-    const latest = marches[0];
-    if (!latest) return;
-    const seen = Number(localStorage.getItem(seenKey) ?? Number.NaN);
-    localStorage.setItem(seenKey, String(latest.foughtAt));
-    // First visit on this phone: start counting from now, nothing old pops up.
-    if (!Number.isFinite(seen) || latest.foughtAt <= seen) return;
-    setResult(latest);
-    say(`معركة خلصت في ${latest.regionName ?? 'أرض'}`, latest.won ? 'good' : 'bad');
-  }, [roomId, seenKey, say]);
+  /** Unseen results from the server. A card that shows up after the first load also gets a short toast. */
+  const checkInbox = useCallback(async () => {
+    const { inbox: fresh } = await api.roomInbox(roomId);
+    setInbox(fresh);
+    setInboxLoaded(true);
+    const known = announced.current;
+    announced.current = new Set(fresh.items.map((i) => i.id));
+    if (!known) return;
+    for (const i of fresh.items)
+      if (i.kind === 'battle' && !known.has(i.id))
+        say(`معركة خلصت في ${i.data.regionName}`, i.data.won ? 'good' : 'bad');
+  }, [roomId, say]);
 
   /** Reload the map (levels, rates, queue, armies) and re-anchor the game clock. */
   const reload = useCallback(
@@ -167,9 +182,9 @@ export function SeasonMapScreen({
         syncGameClock(serverNow);
         fetchedAt.current = serverNow;
         setMap(withMapDefaults(fresh));
-        void checkBattles().catch(() => undefined);
+        void checkInbox().catch(() => undefined);
       }),
-    [roomId, checkBattles],
+    [roomId, checkInbox],
   );
 
   const openReplay = useCallback(
@@ -178,7 +193,30 @@ export function SeasonMapScreen({
         .replay(battleId)
         .then(({ battle }) => {
           const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
-          setReplay({ battle, viewer: viewer ?? (battle.attacker.name === me ? 'attacker' : 'defender') });
+          setReplay({
+            battle,
+            viewer:
+              viewer ??
+              (battle.attacker.name === me ? 'attacker' : battle.defender.name === me ? 'defender' : null),
+          });
+          navRef.current?.open('replay');
+        })
+        .catch((err) => say(errorMessage(err), 'bad'));
+    },
+    [initialMap, say],
+  );
+
+  const openSharedReplay = useCallback(
+    (token: string) => {
+      api
+        .sharedReplay(token)
+        .then(({ battle }) => {
+          const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
+          setReplay({
+            battle,
+            viewer:
+              battle.attacker.name === me ? 'attacker' : battle.defender.name === me ? 'defender' : null,
+          });
           navRef.current?.open('replay');
         })
         .catch((err) => say(errorMessage(err), 'bad'));
@@ -196,8 +234,14 @@ export function SeasonMapScreen({
       history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
       openReplay(id);
     }
-    void checkBattles().catch(() => undefined);
-  }, [openReplay, checkBattles]);
+    if (params.get('journal')) {
+      params.delete('journal');
+      const q = params.toString();
+      history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+      openJournal.current();
+    }
+    void checkInbox().catch(() => undefined);
+  }, [openReplay, checkInbox]);
 
   // The playtest clock runs faster than the wall clock (and can pause): follow its speed.
   useEffect(() => {
@@ -538,6 +582,53 @@ export function SeasonMapScreen({
     setReplay(null);
     nav.close('replay');
   };
+  const closeInbox = () => {
+    setInboxOpen(false);
+    nav.close('inbox');
+  };
+  const closeJournal = () => {
+    setJournalOpen(false);
+    nav.close('journal');
+  };
+  /** Mark cards seen (all when no ids): the list updates at once, then from the server's answer. */
+  const markSeen = (ids?: string[]) => {
+    setInbox((cur) => {
+      if (!cur) return cur;
+      const items = ids ? cur.items.filter((i) => !ids.includes(i.id)) : [];
+      return { items, unseen: Math.max(0, cur.unseen - (cur.items.length - items.length)) };
+    });
+    api
+      .markInboxSeen(roomId, ids)
+      .then(({ inbox: fresh }) => {
+        setInbox(fresh);
+        announced.current = new Set(fresh.items.map((i) => i.id));
+      })
+      .catch((err) => {
+        say(errorMessage(err), 'bad');
+        void checkInbox().catch(() => undefined);
+      });
+  };
+  openJournal.current = () => {
+    setJournalOpen(true);
+    nav.open('journal');
+    setJournalError(null);
+    api
+      .roomJournals(roomId)
+      .then(({ journals: list }) => {
+        setJournals(list);
+        // Today's entry is open, the older days are folded.
+        setJournalUnfolded(new Set(list[0] ? [list[0].id] : []));
+      })
+      .catch((err) => setJournalError(errorMessage(err)));
+  };
+  const copyJournal = (e: JournalEntry) => {
+    // The text is rebuilt with this device's link base so the replay links open the same app.
+    const text = formatGroupJournal(e, shareUrl('x').slice(0, -'/s/x'.length));
+    void copyText(text).then((ok) => {
+      setCopied({ id: e.id, ok });
+      window.setTimeout(() => setCopied(null), 2500);
+    });
+  };
   const closeEditor = () => {
     editorBack.current = null;
     setFormationFor(null);
@@ -571,6 +662,12 @@ export function SeasonMapScreen({
         return true;
       case 'replay':
         setReplay(null);
+        return true;
+      case 'inbox':
+        setInboxOpen(false);
+        return true;
+      case 'journal':
+        setJournalOpen(false);
         return true;
       case 'editor': {
         const ask = editorBack.current;
@@ -860,16 +957,16 @@ export function SeasonMapScreen({
     scene.current?.focusRegion(w.regionId);
     open(w.regionId);
   });
-  const resultBlock = result
-    ? resultBar(
-        result,
-        () => {
-          setResult(null);
-          openReplay(result.id, result.role);
-        },
-        () => setResult(null),
-      )
-    : null;
+  const watchFromStack = (battleId: string) => openReplay(battleId);
+  const stack = inboxStack(
+    inbox,
+    watchFromStack,
+    (itemId) => markSeen([itemId]),
+    () => {
+      setInboxOpen(true);
+      nav.open('inbox');
+    },
+  );
 
   const card = selected ? regionCardModel(map, selected, close, build, train, war) : null;
 
@@ -891,6 +988,17 @@ export function SeasonMapScreen({
               if (!economy) return;
               setStockOpen(true);
               nav.open('stock');
+            },
+          },
+          {
+            k: 'row' as const,
+            title: 'الجرنال',
+            subtitle: 'أخبار اليوم والترتيب، وانسخها للواتس',
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              openJournal.current();
             },
           },
           {
@@ -957,7 +1065,7 @@ export function SeasonMapScreen({
               ],
             },
             ...(banner ? [banner] : []),
-            ...(resultBlock ? [resultBlock] : []),
+            ...stack,
           ],
         }}
       />
@@ -977,6 +1085,15 @@ export function SeasonMapScreen({
                   onTap: () => {
                     setArenaOpen(true);
                     nav.open('arena');
+                  },
+                },
+                {
+                  glyph: 'bell' as const,
+                  badge: bellBadge(inbox),
+                  onTap: () => {
+                    setInboxOpen(true);
+                    nav.open('inbox');
+                    void checkInbox().catch(() => undefined);
                   },
                 },
                 {
@@ -1047,6 +1164,44 @@ export function SeasonMapScreen({
         />
       )}
       {menuModel && <PanelCanvas mode="modal" label="القايمة" model={menuModel} />}
+      {inboxOpen && (
+        <PanelCanvas
+          mode="modal"
+          label="الواردات"
+          model={{
+            ...inboxSheet(inbox, inboxLoaded, {
+              watch: (battleId) => nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId))),
+              ok: (itemId) => markSeen([itemId]),
+              okAll: () => markSeen(),
+              onClose: closeInbox,
+            }),
+            ...(toast ? { toast } : {}),
+          }}
+        />
+      )}
+      {journalOpen && (
+        <PanelCanvas
+          mode="modal"
+          label="الجرنال"
+          model={{
+            ...journalSheet(journals, journalError, {
+              open: journalUnfolded,
+              copied,
+              toggle: (id) =>
+                setJournalUnfolded((cur) => {
+                  const next = new Set(cur);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                }),
+              watch: (token) => openSharedReplay(token),
+              copy: copyJournal,
+              onClose: closeJournal,
+            }),
+            ...(toast ? { toast } : {}),
+          }}
+        />
+      )}
       {economy && stockOpen && !card && (
         <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, closeStock)} />
       )}

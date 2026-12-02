@@ -66,7 +66,17 @@ export type Block =
       onChange: (v: string) => void;
       onEnter?: () => void;
     }
-  | { k: 'tools'; items: { label?: string; icon?: string; glyph?: ToolGlyph; onTap: () => void }[] }
+  | {
+      k: 'tools';
+      items: {
+        label?: string;
+        icon?: string;
+        glyph?: ToolGlyph;
+        /** A red count on the seal (the inbox bell). 0 or missing: no badge. */
+        badge?: number;
+        onTap: () => void;
+      }[];
+    }
   | { k: 'gap'; h?: number }
   | { k: 'card'; title?: string; children: Block[] }
   | {
@@ -113,7 +123,7 @@ export type PanelModel = {
 };
 
 /** Drawn pictures for the floating tool seals (same round seal as the tab bar). */
-export type ToolGlyph = 'fit' | 'list' | 'map' | 'plus' | 'minus' | 'armies';
+export type ToolGlyph = 'fit' | 'list' | 'map' | 'plus' | 'minus' | 'armies' | 'bell';
 
 /** page: fills the stage and scrolls; sheet: docked at the bottom; modal: sheet with a dim; float: no frame, sized to its content. */
 export type PanelMode = 'page' | 'sheet' | 'modal' | 'float';

@@ -891,21 +891,6 @@ export const demoApi = {
       serverNow: Date.now(),
     });
   },
-  journals: () =>
-    Promise.resolve({
-      journals: [
-        {
-          id: 'j1',
-          day: '2026-11-21',
-          dayNumber: 2,
-          publishedAt: Date.now(),
-          groupText:
-            '📰 جرنال الممالك — اليوم 2\n\n⚔️ مملكة الشمال ضربت قطاع الطرق في الوادي واخدت الإقليم.\n\n👑 الترتيب (بعدد الأقاليم):\n1- الشمال (4)\n2- النهر (3)\n\n🏅 بطل اليوم: مملكة الشمال (1 انتصار)',
-          myText: '📜 ملخص مملكة الشمال — اليوم 2\n\n🗺️ الأقاليم: 4',
-        },
-      ],
-      serverNow: Date.now(),
-    }),
   shareBattle: () => Promise.resolve({ token: 'demo'.padEnd(32, 'x') }),
   unshareBattle: () => Promise.resolve({}),
   shared: () => {

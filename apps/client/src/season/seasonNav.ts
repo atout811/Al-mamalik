@@ -1,6 +1,6 @@
 /**
  * One navigation stack for everything that opens over the season map: region card, menu, march (target pick and
- * sheet), army sheet, resources sheet, formation editor, training arena and battle replay.
+ * sheet), army sheet, resources sheet, formation editor, training arena, battle replay, the results inbox and the journal.
  *
  * Every overlay opens with `open`, closes with `close` (its X, a tap outside, a done action) and is closed by the
  * phone's back gesture through `landed` (the popstate listener). Rules:
@@ -13,7 +13,8 @@
  */
 export const OVERLAY_KEY = 'mamalikOverlay';
 
-export type OverlayId = 'card' | 'march' | 'army' | 'stock' | 'menu' | 'editor' | 'arena' | 'replay';
+export type OverlayId =
+  'card' | 'march' | 'army' | 'stock' | 'menu' | 'editor' | 'arena' | 'replay' | 'inbox' | 'journal';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;
 

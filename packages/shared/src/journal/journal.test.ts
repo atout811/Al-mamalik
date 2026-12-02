@@ -1,117 +1,176 @@
 import { describe, expect, it } from 'vitest';
+import { JOURNAL_SCORE } from '../config/points.ts';
+import { inboxText, type InboxItemView } from '../inbox/inbox.ts';
 import {
+  arabicDigits,
   cairoDayKey,
+  dayHeroes,
   formatGroupJournal,
-  formatKingdomJournal,
   nextJournalAt,
+  rankJournalScores,
+  scorePoints,
+  topBattles,
   type JournalData,
-  type JournalKingdom,
 } from './journal.ts';
 
-const k = (name: string, over: Partial<JournalKingdom> = {}): JournalKingdom => ({
-  id: name,
-  name,
-  regions: 3,
-  resources: { food: 100.7, gold: 5 },
-  built: [],
-  trained: [],
-  incoming: [],
-  battlesWon: 0,
-  battlesLost: 0,
-  ...over,
-});
+const T = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
 
-const data: JournalData = {
-  dayNumber: 9,
-  ranking: [
-    {
-      kingdomId: 'النهر',
-      name: 'النهر',
-      rank: 1,
-      points: 220,
-      breakdown: { capital: 100, rare: 120, ordinary: 0, vassals: 0, battles: 0, citadel: 0 },
-      catchUp: false,
-      leader: true,
-    },
-  ],
-  pointsChanges: { النهر: [{ source: 'rare', change: 40 }] },
-  battles: [
-    {
-      regionName: 'الوادي',
-      attackerName: 'الشمال',
-      defenderName: 'النهر',
-      attackerWon: true,
-      captured: true,
-      casualties: 40,
-    },
-    {
-      regionName: 'الجبل',
-      attackerName: 'النهر',
-      defenderName: null,
-      attackerWon: false,
-      captured: false,
-      casualties: 10,
-    },
-  ],
-  kingdoms: [
-    k('الشمال', { regions: 5, battlesWon: 1 }),
-    k('النهر', {
-      regions: 2,
-      battlesLost: 1,
-      incoming: [{ fromName: 'الشمال', arrivesAt: Date.UTC(2026, 10, 21, 10) }],
-    }),
-  ],
-};
-
-describe('nextJournalAt', () => {
-  it('is 09:00 Cairo (UTC+2 in winter) the same day when asked before it', () => {
-    expect(nextJournalAt(Date.UTC(2026, 10, 21, 3))).toBe(Date.UTC(2026, 10, 21, 7));
-  });
-  it('moves to the next day at or after 09:00, and is strictly after its input', () => {
-    expect(nextJournalAt(Date.UTC(2026, 10, 21, 7))).toBe(Date.UTC(2026, 10, 22, 7));
-    expect(nextJournalAt(Date.UTC(2026, 10, 21, 20))).toBe(Date.UTC(2026, 10, 22, 7));
-  });
-  it('keeps 09:00 local across a DST change (Cairo summer = UTC+3)', () => {
-    const t = nextJournalAt(Date.UTC(2027, 5, 1, 0));
-    expect(new Date(t).getUTCHours()).toBe(6);
+describe('journal time', () => {
+  it('fires at the next 09:00 Cairo, and a 09:00 instant waits for the following day', () => {
+    const next = nextJournalAt(T);
+    expect(new Date(next).toISOString()).toBe('2026-12-02T07:00:00.000Z');
+    expect(nextJournalAt(next)).toBe(Date.UTC(2026, 11, 3, 7));
+    expect(cairoDayKey(next)).toBe('2026-12-02');
   });
 });
 
-describe('formatters', () => {
-  it('names the day by its Cairo date', () => {
-    expect(cairoDayKey(Date.UTC(2026, 10, 21, 7))).toBe('2026-11-21');
-    expect(cairoDayKey(Date.UTC(2026, 10, 21, 22, 30))).toBe('2026-11-22');
+describe('score', () => {
+  it('uses the config table: rich regions and wins', () => {
+    expect(scorePoints(3, 1, 2)).toBe(
+      2 * JOURNAL_SCORE.region + JOURNAL_SCORE.richRegion + 2 * JOURNAL_SCORE.battleWon,
+    );
   });
-  it('group text has battles, captures, ranking, hero and loser, and no stock figures', () => {
-    const text = formatGroupJournal(data);
-    expect(text).toContain('جرنال الممالك — اليوم 9');
-    expect(text).toContain('واخدت الإقليم');
-    expect(text).toContain('1- النهر (220 نقطة) · +40 الأقاليم النادرة');
-    expect(text).toContain('بطل اليوم: مملكة الشمال');
-    expect(text).toContain('خيبة اليوم: مملكة النهر');
-    expect(text).not.toContain('100');
+  it('ranks by points, ties share a rank and break by wins then name', () => {
+    const rows = rankJournalScores([
+      { kingdomId: 'b', name: 'ب', regions: 2, richRegions: 0, battlesWon: 0 },
+      { kingdomId: 'a', name: 'أ', regions: 2, richRegions: 0, battlesWon: 0 },
+      { kingdomId: 'c', name: 'ج', regions: 5, richRegions: 1, battlesWon: 1 },
+    ]);
+    expect(rows.map((r) => [r.kingdomId, r.rank])).toEqual([
+      ['c', 1],
+      ['a', 2],
+      ['b', 2],
+    ]);
   });
-  it('groups bandit victories for each kingdom', () => {
-    const win = {
-      regionName: 'الجبل',
-      attackerName: 'النهر',
-      defenderName: null,
-      attackerWon: true,
-      captured: true,
-      casualties: 10,
+});
+
+describe('heroes and top battles', () => {
+  const b = (attackerName: string, defenderName: string | null, attackerWon: boolean) => ({
+    attackerName,
+    defenderName,
+    attackerWon,
+  });
+  it('picks the most wins and the most losses, never the same kingdom for both', () => {
+    expect(dayHeroes([b('أ', 'ب', true), b('أ', null, true), b('ب', 'ج', false)])).toEqual({
+      hero: { name: 'أ', count: 2 },
+      flop: { name: 'ب', count: 2 },
+    });
+    const same = dayHeroes([b('أ', 'ب', true), b('أ', 'ج', false), b('أ', 'ب', true), b('ج', 'أ', true)]);
+    expect(same.hero?.name).toBe('أ');
+    expect(same.flop?.name).not.toBe('أ');
+    expect(dayHeroes([])).toEqual({ hero: null, flop: null });
+  });
+  it('orders by casualties and cuts to the limit', () => {
+    const list = [
+      { casualties: 3, regionName: 'ك' },
+      { casualties: 9, regionName: 'ب' },
+      { casualties: 5, regionName: 'ج' },
+    ];
+    expect(topBattles(list, 2).map((x) => x.casualties)).toEqual([9, 5]);
+  });
+});
+
+describe('formatGroupJournal', () => {
+  const data: JournalData = {
+    dayNumber: 12,
+    battleTotal: 3,
+    battles: [
+      {
+        battleId: 'b1',
+        token: 'T'.repeat(32),
+        regionName: 'وادي النيل',
+        attackerName: 'كريم',
+        defenderName: 'منى',
+        attackerWon: true,
+        occupied: true,
+        casualties: 40,
+      },
+      {
+        battleId: 'b2',
+        token: 'U'.repeat(32),
+        regionName: 'الجبل',
+        attackerName: 'سيف',
+        defenderName: null,
+        attackerWon: false,
+        occupied: false,
+        casualties: 10,
+      },
+    ],
+    changes: [{ regionName: 'وادي النيل', fromName: 'منى', toName: 'كريم' }],
+    ranking: rankJournalScores([
+      { kingdomId: 'a', name: 'كريم', regions: 5, richRegions: 1, battlesWon: 2 },
+      { kingdomId: 'b', name: 'منى', regions: 3, richRegions: 0, battlesWon: 1 },
+    ]),
+    hero: { name: 'كريم', count: 2 },
+    flop: { name: 'سيف', count: 1 },
+  };
+  it('writes the WhatsApp text with Arabic-Indic digits and replay links', () => {
+    const text = formatGroupJournal(data, 'https://game.test/');
+    expect(text).toContain('📰 جرنال الممالك — اليوم ١٢');
+    expect(text).toContain(`▶️ اتفرج: https://game.test/s/${'T'.repeat(32)}`);
+    expect(text).toContain('١- ⚔️ مملكة كريم ضربت مملكة منى في وادي النيل واخدت الإقليم');
+    expect(text).toContain('٢- 🛡️ قطاع الطرق صدّ مملكة سيف في الجبل');
+    expect(text).toContain('وفيه ١ معارك تانية أصغر.');
+    expect(text).toContain('• وادي النيل: مملكة منى ← مملكة كريم');
+    expect(text).toContain('١- مملكة كريم:');
+    expect(text).toContain('🏅 بطل اليوم: مملكة كريم (٢ انتصار)');
+    expect(text).toContain('🤦 خيبة اليوم: مملكة سيف (١ هزيمة)');
+    // Digits in the text are Arabic-Indic only (links excepted).
+    expect(text.replace(/https?:\S+/g, '')).not.toMatch(/[0-9]/);
+  });
+  it('has a quiet-day line and no links without a base', () => {
+    const quiet = formatGroupJournal(
+      { ...data, battles: [], battleTotal: 0, changes: [], hero: null, flop: null },
+      '',
+    );
+    expect(quiet).toContain('😴 يوم هادي');
+    expect(quiet).not.toContain('بطل اليوم');
+    expect(formatGroupJournal(data, '')).not.toContain('اتفرج');
+  });
+  it('arabicDigits only touches digits', () => {
+    expect(arabicDigits('a12')).toBe('a١٢');
+  });
+});
+
+describe('inboxText', () => {
+  const at = 1;
+  it('describes battles, loot and region changes', () => {
+    const won: InboxItemView = {
+      id: '1',
+      kind: 'battle',
+      createdAt: at,
+      data: {
+        battleId: 'x',
+        regionName: 'س',
+        role: 'attacker',
+        opponentName: 'منى',
+        won: true,
+        regionChange: 'gained',
+      },
     };
-    const text = formatGroupJournal({ ...data, battles: [win, { ...win, regionName: 'الوادي' }] });
-    expect(text).toContain('النهر كسبت 2 معارك ضد قطاع الطرق في الجبل، الوادي');
-    expect(text.match(/قطاع الطرق/g)).toHaveLength(1);
-  });
-  it('a quiet day says so', () => {
-    expect(formatGroupJournal({ ...data, battles: [], kingdoms: [k('أ')] })).toContain('يوم هادي');
-  });
-  it('kingdom text lists own battles, incoming armies and rounded stock', () => {
-    const text = formatKingdomJournal(data, data.kingdoms[1] as JournalKingdom);
-    expect(text).toContain('جيش من مملكة الشمال جاي عليك');
-    expect(text).toContain('12:00');
-    expect(text).toContain('أكل 100');
-    expect(text).toContain('صدّ');
+    expect(inboxText(won)).toEqual({ title: 'كسبت في س', detail: 'واخدت س' });
+    const lostDef: InboxItemView = {
+      id: '2',
+      kind: 'battle',
+      createdAt: at,
+      data: {
+        battleId: 'y',
+        regionName: 'س',
+        role: 'defender',
+        opponentName: 'منى',
+        won: false,
+        regionChange: 'lost',
+        loot: { food: 30 },
+      },
+    };
+    expect(inboxText(lostDef).detail).toBe('س راحت منك · اتسرق منك: ٣٠ أكل');
+    const back: InboxItemView = {
+      id: '3',
+      kind: 'returned',
+      createdAt: at,
+      data: { regionName: 'ع', loot: { gold: 12 } },
+    };
+    expect(inboxText(back).detail).toBe('ومعاه غنيمة: ١٢ دهب');
+    expect(inboxText({ ...back, data: { regionName: 'ع', loot: {} } }).detail).toBe('من غير غنيمة');
   });
 });

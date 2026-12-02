@@ -432,11 +432,27 @@ export class PanelScene extends Phaser.Scene {
         b.items.forEach((it, j) => {
           const cy = TOOL_D / 2 + j * (TOOL_D + TOOL_GAP);
           const tap = this.tapOf([...path, 'items', j]);
+          const badge = it.badge ?? 0;
           parent.add(
             this.host.mapToolSeals && it.glyph
-              ? glyphSeal(this, x + w / 2, y + cy, TOOL_D / 2, it.glyph, tap)
+              ? glyphSeal(this, x + w / 2, y + cy, TOOL_D / 2, it.glyph, tap, badge > 0)
               : toolSeal(this, x + w / 2, y + cy, it.glyph, it.icon, it.label, tap),
           );
+          if (badge > 0) {
+            // A cream disc with the unseen count on the seal's upper corner (never intercepts the tap).
+            const bx = x + w / 2 + TOOL_D / 2 - 6;
+            const by = y + cy - TOOL_D / 2 + 6;
+            const disc = this.add.graphics();
+            disc.fillStyle(0xf4ead2, 1).fillCircle(bx, by, 11);
+            disc.lineStyle(2, 0x1b1410, 1).strokeCircle(bx, by, 11);
+            const n = kitText(this, bx, by, badge > 9 ? `${arDigits(9)}+` : arDigits(badge), {
+              size: 14,
+              bold: true,
+              color: '#1b1410',
+              align: 'center',
+            }).setOrigin(0.5, 0.5);
+            parent.add([disc, n]);
+          }
         });
         return b.items.length * (TOOL_D + TOOL_GAP) - TOOL_GAP;
       }
