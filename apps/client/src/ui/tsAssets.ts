@@ -218,6 +218,7 @@ export const TERRAIN_SHEETS: readonly SimpleSheet[] = [
   sheet('ts:sheep:idle', 'Terrain/Resources/Meat/Sheep/Sheep_Idle.png', 128, 128, 6),
   sheet('ts:sheep:move', 'Terrain/Resources/Meat/Sheep/Sheep_Move.png', 128, 128, 4),
   sheet('ts:sheep:graze', 'Terrain/Resources/Meat/Sheep/Sheep_Grass.png', 128, 128, 12),
+  sheet('ts:goldstone:4:hl', 'Terrain/Resources/Gold/Gold Stones/Gold Stone 4_Highlight.png', 128, 128, 6, 8),
 ];
 
 /** Single images (not sheets). */
@@ -379,7 +380,8 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
     }
   }
   if (groups.includes('terrain')) {
-    if (!opts.terrainKeys)
+    // Ground tilesets: all of them for a full load, or just the listed ones (also beside `terrainKeys`).
+    if (!opts.terrainKeys || opts.tilesets)
       for (let n = 1; n <= TILESET_COUNT; n++) {
         if (opts.tilesets && !opts.tilesets.includes(n)) continue;
         sheetOnce(tilesetTexture(n as 1), `Terrain/Tileset/Tilemap_color${n}.png`, TILE, TILE);

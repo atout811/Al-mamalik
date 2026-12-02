@@ -13,12 +13,15 @@ import {
   type StockResource,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { COLORS, Patch, kitText, setKitText } from '../ui/kit/index.ts';
+import { COLORS, Patch, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import { netWords } from './trainView.ts';
+
+/** Star gold from the palette, as CSS for text. */
+const STAR_GOLD = '#ffd54a';
 
 export const ROW_BTN_H = 48;
 
@@ -125,7 +128,7 @@ export function dangerChip(text: string): Block {
       const cw = Math.min(w, t.width + 32);
       const g = scene.add.graphics();
       g.fillStyle(0x8a2a20, 1).fillRoundedRect(w - cw, 0, cw, h, h / 2);
-      g.lineStyle(2, 0x3a2210, 1).strokeRoundedRect(w - cw, 0, cw, h, h / 2);
+      g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(w - cw, 0, cw, h, h / 2);
       t.setOrigin(0.5, 0.5).setX(w - cw / 2);
       if (t.width > cw - 24) t.setScale((cw - 24) / t.width);
       parent.add([g, t]);
@@ -172,7 +175,7 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
         const cx = x0 + bw - pad - cw / 2 - i * (cw + gap);
         const right = cx + cw / 2;
         const g = scene.add.graphics();
-        g.fillStyle(0x3a2210, 0.55).fillRoundedRect(cx - cw / 2, 5, cw, HUD_H - 12, 8);
+        g.fillStyle(WORLD.ink, 0.55).fillRoundedRect(cx - cw / 2, 5, cw, HUD_H - 12, 8);
         const icon = resourceIcon(scene, right - 13, 21, id, 18);
         const amount = kitText(scene, right - 25, 21, '', {
           size: 15,
@@ -188,15 +191,16 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
           const c = cells.find((x) => x.id === line.id);
           if (!c) continue;
           setKitText(c.amount, num(line.amount));
-          c.amount.setColor(line.near ? COLORS.gold : COLORS.cream);
+          // Palette (docs/visual-language.md): star gold near the cap, grass while it fills, on dark wood.
+          c.amount.setColor(line.near ? STAR_GOLD : COLORS.cream);
           const room = cw - 30;
           c.amount.setScale(c.amount.width > room ? room / c.amount.width : 1);
           const f = line.cap > 0 ? Math.min(1, line.amount / line.cap) : 0;
           c.bar.clear();
-          c.bar.fillStyle(0x140c06, 0.8).fillRoundedRect(c.left, 35, c.barW, 5, 2);
+          c.bar.fillStyle(WORLD.ink, 0.9).fillRoundedRect(c.left, 35, c.barW, 5, 2);
           if (f > 0)
             c.bar
-              .fillStyle(line.near ? 0xf2c14e : 0x8fb54a, 1)
+              .fillStyle(line.near ? 0xffd54a : WORLD.grass, 1)
               .fillRoundedRect(c.left + c.barW * (1 - f), 35, c.barW * f, 5, 2);
         }
       });
