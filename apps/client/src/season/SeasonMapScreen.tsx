@@ -6,7 +6,7 @@
  * The open card is one history step above the map, so the phone's back gesture (or Escape) closes the card
  * first; on the map itself, back keeps the rooms navigation from step 2.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARENA_TERRAIN,
   ROOM,
@@ -46,18 +46,15 @@ import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, resultBar, warningBanner, type MarchDraft } from './marchCard.ts';
-import { goalsFor, marchTargets } from './marchView.ts';
+import { goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
+import { marchIn, OverlayHistory, sheetIn } from './marchHistory.ts';
 import { COLOR_FACTION } from './siteArt.ts';
-
-const SHEET_KEY = 'mamalikRegionCard';
-const sheetIn = (state: unknown): string | null =>
-  ((state as Record<string, unknown> | null)?.[SHEET_KEY] as string | undefined) ?? null;
 
 const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
 
 export function SeasonMapScreen({
-  map: initialMap,
+  map: rawMap,
   roomId,
   roomName,
   onHome,
@@ -67,6 +64,8 @@ export function SeasonMapScreen({
   roomName: string;
   onHome: () => void;
 }) {
+  // An older or partial payload gets empty armies and warnings instead of crashing the map.
+  const initialMap = useMemo(() => withMapDefaults(rawMap), [rawMap]);
   const scene = useRef<SeasonMapScene | null>(null);
   const [map, setMap] = useState(initialMap);
   const [selected, setSelected] = useState<string | null>(null);
@@ -128,6 +127,14 @@ export function SeasonMapScreen({
   const [march, setMarch] = useState<MarchDraft | null>(null);
   const marchRef = useRef<MarchDraft | null>(null);
   marchRef.current = march;
+  /** Drop the march on screen (no history move): the popstate of a back gesture lands here. */
+  const quitMarch = useRef<() => void>(() => undefined);
+  quitMarch.current = () => {
+    marchRef.current = null;
+    setMarch(null);
+    setAttackEdit(null);
+    scene.current?.setTargets(null);
+  };
   const [templates, setTemplates] = useState<FormationTemplateView[]>([]);
   const [armyIds, setArmyIds] = useState<string[] | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
@@ -156,7 +163,7 @@ export function SeasonMapScreen({
       api.roomMap(roomId).then(({ map: fresh, serverNow }) => {
         syncGameClock(serverNow);
         fetchedAt.current = serverNow;
-        setMap(fresh);
+        setMap(withMapDefaults(fresh));
         void checkBattles().catch(() => undefined);
       }),
     [roomId, checkBattles],
@@ -211,10 +218,11 @@ export function SeasonMapScreen({
     setMove({ open: false, to: null, counts: {} });
     scene.current?.clearSelection();
   }, []);
+  const hist = useRef<OverlayHistory | null>(null);
+  hist.current ??= new OverlayHistory(window.history);
   const close = useCallback(() => {
-    // Leave the card's history step; the popstate below then drops the card.
-    if (sheetIn(history.state)) history.back();
-    else drop();
+    // Leave the card's history step (at most one back); the popstate below then drops the card.
+    if (!hist.current?.leave()) drop();
   }, [drop]);
   const open = useCallback(
     (id: string | null) => {
@@ -222,9 +230,7 @@ export function SeasonMapScreen({
         close();
         return;
       }
-      const state = { ...(history.state as object | null), [SHEET_KEY]: id };
-      if (sheetIn(history.state)) history.replaceState(state, '');
-      else history.pushState(state, '');
+      hist.current?.openCard(id);
       setOpenSlot(null);
       setConfirmCancel(null);
       setUnit(null);
@@ -262,10 +268,13 @@ export function SeasonMapScreen({
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      hist.current?.landed();
       if (!sheetIn(e.state)) drop();
+      // Back while planning a march cancels it.
+      if (!marchIn(e.state) && marchRef.current) quitMarch.current();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && sheetIn(history.state)) close();
+      if (e.key === 'Escape' && (sheetIn(history.state) || marchIn(history.state))) close();
     };
     window.addEventListener('popstate', onPop);
     window.addEventListener('keydown', onKey);
@@ -530,9 +539,17 @@ export function SeasonMapScreen({
       .sort((a, b) => countTotal(b.garrison ?? {}) - countTotal(a.garrison ?? {}))
       .map((r) => ({ id: r.id, name: r.name ?? 'إقليم' }));
   const endMarch = () => {
-    setMarch(null);
-    setAttackEdit(null);
-    scene.current?.setTargets(null);
+    quitMarch.current();
+    // Leave the march's history step too (one back at most).
+    hist.current?.leave();
+  };
+  const beginMarch = (d: MarchDraft) => {
+    marchRef.current = d;
+    // The card's history step becomes the march's: no back(), the address never changes.
+    hist.current?.enterMarch();
+    drop();
+    loadTemplates();
+    setMarch(d);
   };
   /** From my region's card: the card closes and the lands it can reach glow on the map. */
   const attackFrom = (from: string) => {
@@ -541,18 +558,15 @@ export function SeasonMapScreen({
       say('مفيش أرض على طريق من هنا تقدر تهجم عليها', 'bad');
       return;
     }
-    close();
-    loadTemplates();
-    setMarch(draftFor(from, null));
+    if (marchRef.current) return;
+    beginMarch(draftFor(from, null));
     scene.current?.setTargets(targets);
   };
   /** From a foreign or bandit card: straight to the setup sheet, from my best region that reaches it. */
   const attackAt = (target: string) => {
     const src = sourcesFor(target)[0];
-    if (!src) return;
-    close();
-    loadTemplates();
-    setMarch(draftFor(src.id, target));
+    if (!src || marchRef.current) return;
+    beginMarch(draftFor(src.id, target));
   };
 
   // The arrival time, asked from the server whenever the road or the soldiers change.

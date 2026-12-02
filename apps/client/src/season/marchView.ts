@@ -170,3 +170,19 @@ export const SIZE_NAME: Record<MapArmyView['size'], string> = {
   medium: 'جيش متوسط',
   large: 'جيش كبير',
 };
+
+/**
+ * A map payload with every step 9 field present: an older or partial server answer (no `armies`, no
+ * `warnings`, an army without `legEndsAt`) must never crash the map.
+ */
+export function withMapDefaults(map: SeasonMapView): SeasonMapView {
+  const m = map as Partial<SeasonMapView> & SeasonMapView;
+  return {
+    ...m,
+    kingdoms: m.kingdoms ?? [],
+    regions: m.regions ?? [],
+    roads: m.roads ?? [],
+    armies: (m.armies ?? []).map((a) => ({ ...a, legEndsAt: a.legEndsAt ?? 0 })),
+    warnings: m.warnings ?? [],
+  };
+}

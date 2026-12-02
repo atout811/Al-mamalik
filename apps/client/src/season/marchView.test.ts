@@ -8,6 +8,7 @@ import {
   pointAlong,
   roadCurve,
   segmentKey,
+  withMapDefaults,
 } from './marchView.ts';
 
 const army = (id: string, over: Partial<MapArmyView> = {}): MapArmyView => ({
@@ -156,5 +157,19 @@ describe('march targets and goals', () => {
     expect(goalsFor(map, 'cap')).toEqual({ occupy: false, raid: true });
     expect(goalsFor(map, 'foe')).toEqual({ occupy: true, raid: true });
     expect(goalsFor(map, 'mine2')).toEqual({ occupy: false, raid: false });
+  });
+});
+
+describe('map payload defaults', () => {
+  it('an old payload without armies or warnings becomes empty lists, and armies get a leg end', () => {
+    const old = { myKingdomId: 'me', regions: [], roads: [], kingdoms: [] } as unknown as SeasonMapView;
+    const m = withMapDefaults(old);
+    expect(m.armies).toEqual([]);
+    expect(m.warnings).toEqual([]);
+    expect(groupArmies(m.armies, m.warnings)).toEqual([]);
+    const a = withMapDefaults({ ...old, armies: [{ ...army('x'), legEndsAt: undefined }] } as never)
+      .armies[0];
+    expect(a?.legEndsAt).toBe(0);
+    expect(liveProgress(a as MapArmyView, 100, 5000)).toBe(0.5);
   });
 });

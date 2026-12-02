@@ -199,7 +199,10 @@ export class SeasonMapScene extends AtlasScene {
     const faction = COLOR_FACTION[(mine?.color ?? 0) % 12] ?? 'blue';
     this.load.spritesheet(
       PAWN_HAMMER,
-      `/assets/ts/Units/${faction.charAt(0).toUpperCase()}${faction.slice(1)} Units/Pawn/Pawn_Interact Hammer.png`,
+      // Relative: loadTsAssets set the loader path to /assets/ts/ (an absolute path here was doubled and 404ed).
+      encodeURI(
+        `Units/${faction.charAt(0).toUpperCase()}${faction.slice(1)} Units/Pawn/Pawn_Interact Hammer.png`,
+      ),
       {
         frameWidth: 192,
         frameHeight: 192,
