@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle } from '@mamalik/shared';
+import { BATTLE_SIM, DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { seedActiveSeason } from './test/fixtures.ts';
@@ -83,7 +83,7 @@ describe('battle share links', () => {
     expect(b.winner).toBe('attacker');
     expect(b.attacker).toEqual({ name: 'مملكة 1', color: 0 });
     expect(b.effect).toEqual({ loot: { food: 40 } });
-    expect(b.log.sim_version).toBe(2);
+    expect(b.log.sim_version).toBe(BATTLE_SIM.simVersion);
     expect(res.body).not.toContain('very-secret-seed');
     expect(res.body).not.toContain('stockLeft');
   });

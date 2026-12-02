@@ -19,6 +19,7 @@ import {
   type SimUnit,
 } from '../config/battleSim.ts';
 import { createRng, type Rng } from '../random.ts';
+import { fordRow } from './terrain.ts';
 import type {
   SimArena,
   SimEvent,
@@ -155,7 +156,12 @@ export function simulateBattle(
     side === 'attacker' ? cols - 1 - col : cols + gap + col;
 
   // Terrain.
-  const features = cfg.terrain[arena.terrain];
+  const rules = cfg.terrainRules;
+  const ford = arena.terrain === 'river' ? fordRow(arena.fordKey, cfg) : undefined;
+  // The ford is the one lane of the river without water.
+  const features = cfg.terrain[arena.terrain].filter(
+    (f) => !(f.kind === 'water' && f.x === rules.riverX && f.y === ford),
+  );
   const featureAt = new Map(features.map((f) => [`${f.x},${f.y}`, f.kind]));
 
   // Squads: attackers first, then defenders; ids are list positions.
@@ -222,11 +228,20 @@ export function simulateBattle(
     if (side === 'attacker' && standing(p) && cfg.pieces[p.kind].blocksEnemy) return false;
     return true;
   };
+  const treeCells = features.filter((f) => f.kind === 'tree');
+  const nearTree = (s: Squad): boolean => treeCells.some((t) => dist(s.x, s.y, t.x, t.y) <= 1);
+  const inWater = (s: Squad): boolean => featureAt.get(`${s.x},${s.y}`) === 'water';
+  const highGround = (s: Squad): boolean =>
+    arena.terrain === 'mountain' &&
+    s.unit === 'archer' &&
+    s.side === 'defender' &&
+    s.x - (cols + gap) >= rules.highGroundFromCol;
   const rangeOf = (s: Squad): number => {
-    const base = cfg.units[s.unit].range;
-    return s.unit === 'archer' && pieceAt(s.x, s.y)?.kind === 'tower' && s.side === 'defender'
-      ? base + cfg.tower.rangeBonus
-      : base;
+    let r = cfg.units[s.unit].range;
+    if (s.unit === 'archer' && pieceAt(s.x, s.y)?.kind === 'tower' && s.side === 'defender')
+      r += cfg.tower.rangeBonus;
+    if (s.unit === 'archer' && nearTree(s)) r += rules.treeArcherRange;
+    return r;
   };
   const pickOne = <T>(items: T[]): T | undefined => (items.length <= 1 ? items[0] : rng.pick(items));
 
@@ -252,7 +267,12 @@ export function simulateBattle(
       return true; // wading: spends the action
     }
     const now = dist(s.x, s.y, gx, gy);
-    const score = (x: number, y: number): number => dist(x, y, gx, gy) * 1000 + (x - gx) ** 2 + (y - gy) ** 2;
+    // Wet cells lose ties: squads slide into the ford when it costs no extra distance.
+    const score = (x: number, y: number): number =>
+      dist(x, y, gx, gy) * 1000 +
+      (x - gx) ** 2 +
+      (y - gy) ** 2 +
+      (featureAt.get(`${x},${y}`) === 'water' ? 100 : 0);
     let best: { x: number; y: number }[] = [];
     let bestScore = Infinity;
     for (let dx = -1; dx <= 1; dx++) {
@@ -269,10 +289,18 @@ export function simulateBattle(
     }
     const to = pickOne(best);
     if (!to) return false;
+    const wasWet = inWater(s);
     s.x = to.x;
     s.y = to.y;
-    if (featureAt.get(`${to.x},${to.y}`) === 'water') s.delay = cfg.waterDelay;
     events.push({ t: 'move', s: s.id, x: to.x, y: to.y });
+    if (inWater(s)) {
+      s.delay = cfg.waterDelay;
+      events.push({ t: 'wade', s: s.id, x: to.x, y: to.y, delay: cfg.waterDelay });
+    } else {
+      if (wasWet) events.push({ t: 'dry', s: s.id });
+      if (ford !== undefined && to.x === rules.riverX && to.y === ford)
+        events.push({ t: 'ford', s: s.id, x: to.x, y: to.y });
+    }
     return true;
   };
 
@@ -342,6 +370,8 @@ export function simulateBattle(
     const roll = cfg.luck.rollMin + (cfg.luck.rollMax - cfg.luck.rollMin) * rng.next();
     const crit = rng.chance(cfg.luck.critChance);
     const dmg =
+      (inWater(s) ? rules.waterDamage : 1) *
+      (highGround(s) ? rules.highGroundDamage : 1) *
       men *
       stats.attack *
       (counter ? cfg.counterMultiplier : 1) *
@@ -355,6 +385,7 @@ export function simulateBattle(
   /** Arrow cover for a target: trees on its cell, a friendly wall between it and the archer in its row. */
   const arrowCover = (from: Squad, to: Squad): number => {
     let cover = featureAt.get(`${to.x},${to.y}`) === 'tree' ? cfg.treeArrowCover : 1;
+    if (cover === 1 && to.unit === 'archer' && nearTree(to)) cover = rules.treeArcherCover;
     if (to.side === 'defender') {
       const lo = Math.min(from.x, to.x);
       const hi = Math.max(from.x, to.x);
@@ -364,6 +395,10 @@ export function simulateBattle(
     }
     return cover;
   };
+
+  /** Trees (not a wall) are what shield this target from arrows. */
+  const treeCoverAt = (to: Squad): boolean =>
+    featureAt.get(`${to.x},${to.y}`) === 'tree' || (to.unit === 'archer' && nearTree(to));
 
   const sideAlive = (side: SimSideId): boolean =>
     squads.some((s) => s.side === side && (s.state === 'field' || s.state === 'reserve'));
@@ -440,7 +475,9 @@ export function simulateBattle(
         }
         if (a.to.hp <= 0) continue; // already fell this round
         const { dmg, crit, counter } = strike(a.s, m, a.to.unit);
-        const raw = a.s.unit === 'archer' ? dmg * arrowCover(a.s, a.to) : dmg;
+        const cover = a.s.unit === 'archer' ? arrowCover(a.s, a.to) : 1;
+        const treeCovered = a.s.unit === 'archer' && treeCoverAt(a.to);
+        const raw = dmg * cover;
         const under = pieceAt(a.to.x, a.to.y);
         const before = soldiers(a.to);
         let piecePart: { piece: number; pieceDmg: number; broken?: true } | undefined;
@@ -467,6 +504,9 @@ export function simulateBattle(
           kill: before - soldiers(a.to),
           ...(crit && { crit: true as const }),
           ...(counter && { counter: true as const }),
+          ...(treeCovered && { cover: true as const }),
+          ...(highGround(a.s) && a.s.unit === 'archer' && { high: true as const }),
+          ...(inWater(a.s) && { wet: true as const }),
           ...piecePart,
         });
       }
@@ -575,6 +615,7 @@ export function simulateBattle(
     sim_version: cfg.simVersion,
     board: { cols, rows, gap },
     terrain: arena.terrain,
+    ...(ford !== undefined && { ford }),
     features: features.map((f) => ({ kind: f.kind, x: f.x, y: f.y })),
     squads: logSquads,
     pieces: logPieces,

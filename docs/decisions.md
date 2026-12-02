@@ -280,3 +280,28 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   ones show a toast and a "شوف المعركة" bar under the HUD. The first visit on a phone shows nothing old.
 - **Attack formation:** planned in the step 8 editor's attack mode (8 squads, no fort, attack templates: use one,
   or save the board as one). Before sending it rides in the march command; after, it is saved on the army.
+
+## Terrain in the battle sim (2026-12-02)
+
+User-approved: terrain must be a decision, not scenery. Sim version 3. All numbers in `config/battleSim.ts`
+(`terrainRules`, `waterDelay`, `terrain`); first-pass, tuned against the seed sweep.
+
+- **River:** the river runs down board x 3 (the attacker's side of the gap), so the attacker wades first and the
+  defender waits on dry ground. Water cell = `waterDelay` 2 lost rounds (was 1) and ×0.75 damage while standing in
+  it. One lane is the **ford** (no water: no delay, no penalty). `arena.fordKey` (the region id; server passes it)
+  picks the lane with a hash (`fordRow`), so a region always has the same ford; no key = middle lane. Movement ties
+  prefer dry cells, so squads next to the ford slide into it.
+- **Forest:** trees on rows 0 and 4 at x 2..5 (symmetric; before, only the defender touched them). Any squad on a
+  tree takes arrows ×0.5 (kept); an archer on or next to a tree also takes ×0.5 and gets +1 range.
+- **Mountain:** rocks unchanged (3 lanes). Defender archers in col 2 (the back column) deal ×1.2 (high ground).
+  Col 1 was tried: a 15% stronger attacker then won only ~74% of seeds, so only the back column counts.
+- **Plain:** nothing.
+- **Log (sim_version 3, additive):** `log.ford` (river only); events `wade {s,x,y,delay}`, `ford {s,x,y}`, `dry {s}`;
+  `hit` flags `wet` (striker in water), `cover` (tree cover on the target), `high` (high-ground archer).
+  Version 2 logs just lack those fields (every river lane was water): the same renderer plays them, all new
+  fields are optional.
+- **`terrainCellEffects(terrain, fordKey?)`** (`battle/terrain.ts`) lists every cell terrain changes: kind
+  (`water`, `ford`, `tree`, `tree_near`, `rock`, `high_ground`), side, col and a short Arabic hint, for the editor.
+- **Seed sweep (500 seeds, 1.15× army / smarter formation):** every terrain and every ford lane keeps a clearly
+  better army above 90% (lowest: river 93%). River mirror matches lean to the defender (31–38% attacker): the
+  attacker crosses first.

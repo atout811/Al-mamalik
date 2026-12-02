@@ -67,8 +67,22 @@ export interface BattleSimConfig {
   readonly tower: { readonly rangeBonus: number; readonly damageMultiplier: number };
   /** Arrow multiplier for a squad standing on a tree cell. */
   readonly treeArrowCover: number;
-  /** Rounds a squad loses after stepping into water. */
+  /** Rounds a squad loses after stepping into water (not the ford). */
   readonly waterDelay: number;
+  /** Terrain rules (GDD §8 "الأرض"). */
+  readonly terrainRules: {
+    /** River: damage multiplier for a squad standing in water (the ford has none). */
+    readonly waterDamage: number;
+    /** Board x of the river column; one lane of it is the ford. */
+    readonly riverX: number;
+    /** Forest: an archer on or next to a tree cell gets this much extra range… */
+    readonly treeArcherRange: number;
+    /** …and takes this multiplier from arrows (units on a tree cell itself use treeArrowCover). */
+    readonly treeArcherCover: number;
+    /** Mountain: defender archers in cols >= highGroundFromCol deal this multiplier. */
+    readonly highGroundDamage: number;
+    readonly highGroundFromCol: number;
+  };
   /** Terrain features by global cell (x across the whole board, y = row). */
   readonly terrain: Readonly<
     Record<SimTerrain, readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[]>
@@ -80,7 +94,7 @@ export interface BattleSimConfig {
 }
 
 export const BATTLE_SIM: BattleSimConfig = {
-  simVersion: 2,
+  simVersion: 3,
   board: { cols: 3, rows: 5, gap: 2 },
   maxSquads: 8,
   maxRounds: 30,
@@ -109,25 +123,27 @@ export const BATTLE_SIM: BattleSimConfig = {
   },
   tower: { rangeBonus: 1, damageMultiplier: 1.3 },
   treeArrowCover: 0.5,
-  waterDelay: 1,
-  // Board x: attacker cols 2..0 at x 0..2, gap at x 3..4, defender cols 0..2 at x 5..7.
+  waterDelay: 2,
+  terrainRules: {
+    waterDamage: 0.75,
+    riverX: 3,
+    treeArcherRange: 1,
+    treeArcherCover: 0.5,
+    highGroundDamage: 1.2,
+    highGroundFromCol: 2,
+  },
+  // Board x: attacker cols 2..0 at x 0..2, gap at x 3..4, defender cols 0..2 at x 5..7. The river runs down x 3,
+  // the attacker's side of the gap: whoever attacks wades first.
   terrain: {
     plain: [],
-    forest: [
-      { kind: 'tree', x: 3, y: 0 },
-      { kind: 'tree', x: 4, y: 0 },
-      { kind: 'tree', x: 5, y: 0 },
-      { kind: 'tree', x: 3, y: 4 },
-      { kind: 'tree', x: 4, y: 4 },
-      { kind: 'tree', x: 5, y: 4 },
-    ],
+    forest: [0, 4].flatMap((y) => [2, 3, 4, 5].map((x) => ({ kind: 'tree' as const, x, y }))),
     mountain: [
       { kind: 'rock', x: 3, y: 1 },
       { kind: 'rock', x: 4, y: 1 },
       { kind: 'rock', x: 3, y: 3 },
       { kind: 'rock', x: 4, y: 3 },
     ],
-    river: [0, 1, 2, 3, 4].map((y) => ({ kind: 'water' as const, x: 4, y })),
+    river: [0, 1, 2, 3, 4].map((y) => ({ kind: 'water' as const, x: 3, y })),
   },
   jointAttackMultiplier: 1.1,
   fortPieces: {

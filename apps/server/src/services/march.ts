@@ -605,7 +605,7 @@ export async function completeArrival(
   const fought = simulateBattle(
     attack,
     defence.side,
-    { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel },
+    { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel, fordKey: region.id },
     seed,
   );
   const won = fought.result.winner === 'attacker';

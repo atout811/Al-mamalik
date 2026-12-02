@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { ARENA, DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle } from '@mamalik/shared';
+import { ARENA, BATTLE_SIM, DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { recordBattle } from './services/battles.ts';
@@ -67,7 +67,7 @@ describe('stored battles and their replay', () => {
       'select seed, sim_version from battles where id = $1',
       [id],
     );
-    expect(row).toEqual({ seed: 'secret-7', sim_version: 2 });
+    expect(row).toEqual({ seed: 'secret-7', sim_version: BATTLE_SIM.simVersion });
 
     for (const who of [A, B]) {
       const res = await app.inject({ method: 'GET', url: `/battles/${id}`, headers: as(who) });

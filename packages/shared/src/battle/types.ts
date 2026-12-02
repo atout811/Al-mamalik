@@ -38,10 +38,15 @@ export interface SimArena {
   readonly terrain: SimTerrain;
   /** When given, the defender's fort pieces are checked against this level's allowance. */
   readonly fortLevel?: number;
+  /**
+   * River only: what picks the ford lane (the region id). The same key always gives the same ford, so a
+   * region always shows the same ford. Omitted = the middle lane.
+   */
+  readonly fordKey?: string | number;
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Log (sim_version 2). Board x runs across both halves: attacker x 0..cols-1 (front = cols-1), then `gap`
+// Log (sim_version 3; version 2 logs have no ford, no wade/ford/dry events and no hit flags: replay them with the same code, all optional). Board x runs across both halves: attacker x 0..cols-1 (front = cols-1), then `gap`
 // empty columns, then the defender (front = cols+gap). y is the row. `rounds[i]` holds round i+1's events.
 // ---------------------------------------------------------------------------------------------------------
 
@@ -61,6 +66,12 @@ export type SimEvent =
       readonly kill: number;
       readonly crit?: true;
       readonly counter?: true;
+      /** The target stood where trees stopped half the arrows (on a tree, or an archer next to one). */
+      readonly cover?: true;
+      /** An archer of the defender shot from high ground (mountain): +20%. */
+      readonly high?: true;
+      /** The striker stood in water: -25%. */
+      readonly wet?: true;
       readonly piece?: number;
       readonly pieceDmg?: number;
       readonly broken?: true;
@@ -82,6 +93,12 @@ export type SimEvent =
       readonly hp: number;
       readonly back: number;
     }
+  /** Squad `s` stepped into river water at (x, y): it loses `delay` rounds and strikes weaker while there. */
+  | { readonly t: 'wade'; readonly s: number; readonly x: number; readonly y: number; readonly delay: number }
+  /** Squad `s` stepped onto the ford at (x, y): no delay, no penalty. */
+  | { readonly t: 'ford'; readonly s: number; readonly x: number; readonly y: number }
+  /** Squad `s` left the water. */
+  | { readonly t: 'dry'; readonly s: number }
   /** Squad `s` breaks and runs with `men` soldiers (they survive, off the field). */
   | { readonly t: 'rout'; readonly s: number; readonly men: number }
   | { readonly t: 'die'; readonly s: number };
@@ -130,6 +147,8 @@ export interface SimLog {
   readonly sim_version: number;
   readonly board: { readonly cols: number; readonly rows: number; readonly gap: number };
   readonly terrain: SimTerrain;
+  /** River only: the ford lane (row). Absent in version 2 logs, where every lane was water. */
+  readonly ford?: number;
   readonly features: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
   readonly squads: readonly SimLogSquad[];
   readonly pieces: readonly SimLogPiece[];

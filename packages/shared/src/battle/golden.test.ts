@@ -50,7 +50,7 @@ const cases: [string, SimSide, SimSide, SimArena, string][] = [
     'reserves-river-joint',
     { ...withReserves, jointAttack: true },
     standardArmy(),
-    { terrain: 'river' },
+    { terrain: 'river', fordKey: 'region-golden' },
     'golden-4',
   ],
   [
