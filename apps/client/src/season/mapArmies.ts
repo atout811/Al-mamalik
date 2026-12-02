@@ -53,7 +53,7 @@ export interface MapArmiesHost {
   reduced: () => boolean;
 }
 
-/** "٣:٢٠" (h:mm) or "٤٥ د" under an hour: calm, it changes once a minute. */
+/** h:mm, or minutes ("45 د") under an hour, in Arabic-Indic digits: calm, it changes once a minute. */
 export function chipTime(ms: number): string {
   const min = Math.max(1, Math.ceil(ms / 60_000));
   if (min < 60) return `${arDigits(min)} د`;
