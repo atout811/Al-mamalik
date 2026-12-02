@@ -9,6 +9,7 @@ import {
   cairoDayKey,
   journalDayKey,
   journalWindowMs,
+  decreeForDay,
   nextJournalAtFor,
   dayHeroes,
   formatGroupJournal,
@@ -24,6 +25,7 @@ import { randomBytes } from 'node:crypto';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { seasonSettings } from './clock.ts';
+import { seasonDecree } from './decree.ts';
 import { enqueuePush } from './push.ts';
 
 export const DAILY_JOURNAL_EVENT = 'daily_journal';
@@ -159,8 +161,8 @@ export async function completeJournal(
 ): Promise<void> {
   const seasonId = typeof payload.seasonId === 'string' ? payload.seasonId : null;
   if (!seasonId) throw new Error('daily_journal: payload has no seasonId');
-  const [season] = await tx.query<{ status: string; starts_at: Date | null; ends_at: Date | null }>(
-    'select status, starts_at, ends_at from seasons where id = $1 for update',
+  const [season] = await tx.query<Parameters<typeof seasonDecree>[0] & { status: string }>(
+    'select id, status, config, map_seed, starts_at, ends_at, decrees_from from seasons where id = $1 for no key update',
     [seasonId],
   );
   if (!season || season.status !== 'active' || !season.starts_at) return;
@@ -187,6 +189,7 @@ export async function completeJournal(
     const data: JournalData = {
       dayNumber:
         Math.floor((Date.parse(day) - Date.parse(cairoDayKey(season.starts_at.getTime()))) / DAY_MS) + 1,
+      ...(await gatherPolitics(tx, season, firesAt)),
       battles,
       battleTotal: facts.length,
       changes,
@@ -217,7 +220,56 @@ export async function completeJournal(
     await scheduleJournal(tx, seasonId, next, journalDayKey(speed, start, next));
 }
 
-export interface JournalEntryView {
+async function gatherPolitics(
+  tx: Queryable,
+  season: Parameters<typeof seasonDecree>[0],
+  at: UtcMillis,
+): Promise<Pick<JournalData, 'shielded' | 'pacts' | 'betrayals' | 'tomorrowDecree'>> {
+  const shielded = await tx.query<{ name: string }>(
+    'select name from kingdoms where season_id = $1 and shield_until > $2 order by name',
+    [season.id, iso(at)],
+  );
+  const rows = await tx.query<{
+    id: string;
+    a: string;
+    b: string;
+    accepted: boolean;
+    betrayed: boolean;
+    proposer_betrayed: boolean;
+  }>(
+    `select t.id, a.name as a, b.name as b,
+       coalesce(not t.acceptance_published and t.accepted_at <= $2, false) as accepted,
+       coalesce(not t.betrayal_published and t.betrayed_at <= $2, false) as betrayed,
+       t.betrayer_id = a.id as proposer_betrayed
+     from treaties t join kingdoms a on a.id = t.proposer_id join kingdoms b on b.id = t.recipient_id
+     where t.season_id = $1 and (not t.acceptance_published and t.accepted_at <= $2
+       or not t.betrayal_published and t.betrayed_at <= $2)
+     order by t.accepted_at, t.id`,
+    [season.id, iso(at)],
+  );
+  if (rows.length)
+    await tx.query(
+      `update treaties set acceptance_published = acceptance_published or id = any($1::uuid[]),
+        betrayal_published = betrayal_published or id = any($2::uuid[])
+       where id = any($1::uuid[]) or id = any($2::uuid[])`,
+      [rows.filter((p) => p.accepted).map((p) => p.id), rows.filter((p) => p.betrayed).map((p) => p.id)],
+    );
+  const { day, total } = seasonDecree(season, at);
+  return {
+    shielded: shielded.map((k) => k.name),
+    pacts: rows.filter((p) => p.accepted).map(({ a, b }) => ({ a, b })),
+    betrayals: rows
+      .filter((p) => p.betrayed)
+      .map(({ a, b, proposer_betrayed }) =>
+        proposer_betrayed ? { attacker: a, victim: b } : { attacker: b, victim: a },
+      ),
+    ...(season.decrees_from && at >= season.decrees_from.getTime() && day < total
+      ? { tomorrowDecree: decreeForDay(season.map_seed, day + 1) }
+      : {}),
+  };
+}
+
+export interface JournalEntryView extends JournalData {
   id: string;
   day: string;
   dayNumber: number;
@@ -245,6 +297,7 @@ export async function listJournals(
     [seasonId, JOURNAL_KIND, limit],
   );
   return rows.map((r) => ({
+    ...r.data,
     id: r.id,
     day: r.day,
     dayNumber: r.data.dayNumber,

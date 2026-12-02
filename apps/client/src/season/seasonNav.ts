@@ -26,6 +26,9 @@ export type OverlayId =
   | 'inbox'
   | 'journal'
   | 'push'
+  | 'shield'
+  | 'pact'
+  | 'decree'
   | 'away';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;

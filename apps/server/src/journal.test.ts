@@ -37,7 +37,7 @@ let target = '';
 beforeEach(async () => {
   clock = T0;
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  app = buildApp({ db, verifyToken: verifier, now: () => clock, mapSeed: () => 'test-8' });
   for (const [who, name] of [
     [A, 'كريم'],
     [B, 'منى'],

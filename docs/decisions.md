@@ -402,5 +402,12 @@ The owner sets three things in the lobby before starting (`POST /rooms/:id/setti
   owner first picks a speed above ×1; they can turn it back on.
 - **Journal:** at speed ×1 it stays at 09:00 Cairo. Faster seasons publish at the end of every game day
   (`nextJournalAtFor`), keyed by the start date plus game days gone, so day numbers read the same.
-- Not scaled yet because v2 does not use them: pacts, late joining, absence shield, bandit recruiting.
+- Late joining and bandit recruiting are outside this pass. Politics batch 4 below scales pacts and the absence shield.
 - Suggested for a test with friends: 7 days at ×8 with the truce off, about 21 real hours.
+
+## 2026-12-02 — politics batch 4
+
+- **Absence shield.** Each kingdom gets 48 game hours per season in 24-hour blocks. Ending early spends the full block. An outbound army or hostile march targeting the kingdom's land prevents activation. Returning armies are allowed. Active shields block outgoing and incoming marches. The map shows a tent and the region card shows the end time. The journal lists shielded kingdoms, and the owner gets an inbox card when the shield starts and ends.
+- **Scout.** A scout costs 40 gold and can visit foreign or bandit land adjacent to the kingdom's land. The same kingdom can scout that region again after six game hours. The private report shows garrison rounded to the nearest ten, most common unit, fort level, and age. The formation forecast uses the approximate count and fort level. The target sees the region in the inbox alert.
+- **Non-aggression pact.** Offers last 12 game hours and propose 24, 48, or 72 game hours. The recipient decides from the inbox. Each pair can have one active pact, shown on both kingdoms' map chips and cards. The journal logs new pacts. Normal cancellation sends both sides notice and takes effect after 12 game hours or at natural expiry if sooner. The march sheet warns before a march against a partner. Sending the army ends the pact instantly, alerts the victim by push and inbox, and puts a public mark on the attacker for 72 game hours. The journal names both sides of the betrayal. The mark shows on new offers. V2 pacts have no base cost, so the GDD's double-cost penalty is skipped.
+- **Daily decree.** The season seed and the game day counted from season start choose one of eight modifiers. Consecutive game days have different decrees. The journal announces tomorrow's decree, and the map shows today's. Day changes settle stock at the previous rates before retuning production, caps, or food upkeep. Orders keep the duration multiplier from placement.

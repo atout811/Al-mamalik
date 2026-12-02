@@ -27,6 +27,9 @@ import type {
   Cargo,
   PoliticsView,
   RegionOwner,
+  PactAction,
+  ProposePactCommand,
+  ScoutReport,
   RebellionCommand,
   VisibleDefence,
 } from '@mamalik/shared';
@@ -524,11 +527,15 @@ const realApi = {
       body,
     ),
   previewMarch: (roomId: string, body: { fromRegionId: string; targetRegionId: string; units: SimCounts }) =>
-    request<{ preview: { path: string[]; arrivesAt: number; truceHours: number } }>(
-      'POST',
-      `/rooms/${roomId}/armies/preview`,
-      body,
-    ),
+    request<{
+      preview: {
+        path: string[];
+        arrivesAt: number;
+        truceHours: number;
+        pactPartner?: string;
+        pactId?: string;
+      };
+    }>('POST', `/rooms/${roomId}/armies/preview`, body),
   startMarch: (roomId: string, body: StartMarchCommand) =>
     request<{ economy: KingdomEconomyView; serverNow: number; army?: { armyId: string; arrivesAt: number } }>(
       'POST',
@@ -567,6 +574,14 @@ const realApi = {
   roomJournals: (roomId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/rooms/${roomId}/journals`),
   roomInbox: (roomId: string) => request<{ inbox: InboxView }>('GET', `/rooms/${roomId}/inbox`),
+  changeShield: (roomId: string, action: 'activate' | 'end') =>
+    request('POST', `/rooms/${roomId}/shield`, { action }),
+  sendRoomScout: (roomId: string, regionId: string) =>
+    request<{ report: ScoutReport }>('POST', `/rooms/${roomId}/scout`, { regionId }),
+  offerRoomPact: (roomId: string, body: ProposePactCommand) =>
+    request('POST', `/rooms/${roomId}/pacts`, body),
+  actOnRoomPact: (roomId: string, pactId: string, action: PactAction) =>
+    request('POST', `/rooms/${roomId}/pacts/${pactId}`, { action }),
   markInboxSeen: (roomId: string, ids?: string[]) =>
     request<{ inbox: InboxView }>('POST', `/rooms/${roomId}/inbox/seen`, ids ? { ids } : {}),
   replay: (battleId: string) => request<{ battle: BattleReplayView }>('GET', `/battles/${battleId}`),

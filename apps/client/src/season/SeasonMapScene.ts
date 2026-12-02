@@ -163,6 +163,7 @@ export class SeasonMapScene extends AtlasScene {
   private warningId: string | null = null;
   private warningBaseOverscan: number | null = null;
   private ownerSig = '';
+  private politicsSig = '';
   /** A tap on an army marker (merged armies come as one group). */
   onArmy: ((g: ArmyGroup) => void) | null = null;
 
@@ -384,11 +385,16 @@ export class SeasonMapScene extends AtlasScene {
     this.setEconomy(map);
     if (!this.world) return;
     const sig = this.ownersSig();
-    if (sig !== this.ownerSig) {
+    const politics = this.politicsSignature();
+    const changedOwners = sig !== this.ownerSig;
+    if (changedOwners) {
       this.ownerSig = sig;
       this.drawTerritories();
       this.drawRoads();
       this.redrawHouses();
+    }
+    if (changedOwners || politics !== this.politicsSig) {
+      this.politicsSig = politics;
       for (const p of this.nameplates) p.obj.destroy();
       this.nameplates = [];
       this.makeNameplates();
@@ -413,6 +419,23 @@ export class SeasonMapScene extends AtlasScene {
 
   private ownersSig() {
     return this.view_.regions.map((r) => `${r.ownerId ?? '-'}${r.fog[0]}`).join(',');
+  }
+
+  private politicsSignature() {
+    return this.view_.kingdoms.map((k) => this.politicsLabel(k.id)).join('|');
+  }
+
+  private politicsLabel(id: string | null, compact = false): string {
+    const owner = this.view_.kingdoms.find((k) => k.id === id);
+    if (!owner) return '';
+    const pact = this.view_.pacts?.some((p) => p.kingdoms.includes(owner.id));
+    return [
+      owner.shieldUntil ? '⛺' : '',
+      owner.betrayalUntil ? (compact ? '✗' : 'ناقض العهد') : '',
+      pact ? 'عهد' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   /** Planning a march: these regions glow as targets (tap one), every road shows. Null ends it. */
@@ -637,6 +660,7 @@ export class SeasonMapScene extends AtlasScene {
     this.makeFarChips();
     this.drawBuilders();
     this.ownerSig = this.ownersSig();
+    this.politicsSig = this.politicsSignature();
     registerTsAnimations(this);
     this.armies = new MapArmies({
       scene: this,
@@ -951,12 +975,15 @@ export class SeasonMapScene extends AtlasScene {
       const mine = r.ownerId !== null && r.ownerId === this.view_.myKingdomId;
       const who = owner ? (mine ? 'إنت' : owner.name) : 'قطاع طرق';
       const name = r.name;
+      const status = this.politicsLabel(r.ownerId);
+      const suffix = status ? ` · ${status}` : '';
       const { c } = this.chip(
-        `${name} · ${who}`,
+        `${name} · ${who}${suffix}`,
         owner ? playerColor(owner.color) : WORLD.neutral,
-        170,
+        status ? 220 : 170,
         13,
-        (cut) => `${name.slice(0, Math.max(3, name.length - cut))}… · ${who}`,
+        (cut) =>
+          `${clipName(name, Math.max(3, name.length - cut))} · ${clipName(who, Math.max(3, who.length - cut))}${suffix}`,
       );
       if (r.fog === 'remembered') c.setAlpha(0.8);
       this.hud.add(c);
@@ -973,15 +1000,22 @@ export class SeasonMapScene extends AtlasScene {
       const isMe = k.id === mine;
       const count = arDigits(k.regionCount);
       const name = isMe ? `${k.name} · إنت` : k.name;
+      const status = this.politicsLabel(k.id);
+      const suffix = status ? ` · ${status}` : '';
+      const compact = this.politicsLabel(k.id, true);
       const full = this.chip(
-        `${name} · ${count}`,
+        `${name} · ${count}${suffix}`,
         null,
-        140,
+        status ? 190 : 140,
         13,
-        (cut) => `${clipName(name, Math.max(4, name.length - cut))} · ${count}`,
+        (cut) => `${clipName(name, Math.max(4, name.length - cut))} · ${count}${suffix}`,
       );
-      const short = this.chip(isMe ? 'إنت' : clipName(k.name, 5), null, 72, 13, (cut) =>
-        clipName(k.name, Math.max(2, 5 - cut)),
+      const short = this.chip(
+        `${isMe ? 'إنت' : clipName(k.name, 5)}${compact ? ` ${compact}` : ''}`,
+        null,
+        compact ? 102 : 72,
+        13,
+        (cut) => `${clipName(k.name, Math.max(2, 5 - cut))}${compact ? ` ${compact}` : ''}`,
       );
       const flag = this.add.image(0, 0, flagKey(this, k.color)).setScale(0.5).setOrigin(0.27, 0.92);
       let ring: Phaser.GameObjects.Graphics | null = null;

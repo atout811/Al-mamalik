@@ -4,6 +4,8 @@
  */
 import {
   GOLD_WARNING_HOURS,
+  decreeMultiplier,
+  type DailyDecree,
   realHoursMs,
   runsOutAt,
   upkeepPerHour,
@@ -26,7 +28,11 @@ function addTo(acc: SimCounts, unit: string, n: number): void {
 }
 
 /** Food and gold per hour the kingdom's soldiers cost now: garrisons and walkers at home, marchers abroad. */
-export async function kingdomUpkeep(tx: Queryable, kingdomId: string): Promise<UpkeepPerHour> {
+export async function kingdomUpkeep(
+  tx: Queryable,
+  kingdomId: string,
+  decree?: DailyDecree | null,
+): Promise<UpkeepPerHour> {
   const home: SimCounts = {};
   const abroad: SimCounts = {};
   const garrisons = await tx.query<{ unit_type: string; n: number }>(
@@ -46,7 +52,8 @@ export async function kingdomUpkeep(tx: Queryable, kingdomId: string): Promise<U
     [kingdomId],
   );
   for (const a of armies) addTo(abroad, a.unit_type, a.n);
-  return upkeepPerHour(home, abroad);
+  const upkeep = upkeepPerHour(home, abroad);
+  return { ...upkeep, food: upkeep.food * decreeMultiplier(decree, 'foodUpkeep') };
 }
 
 /**

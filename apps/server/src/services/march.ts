@@ -56,6 +56,9 @@ import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts
 import { resolveArmyAttack, resolveRegionDefence } from './formations.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import { seasonClock } from './clock.ts';
+import { decreeMultiplier } from '@mamalik/shared';
+import { decreeForKingdom } from './decree.ts';
+import { assertMarchUnshielded, betrayPact, findActivePact, lockPolitics } from './politics.ts';
 import { enqueuePush } from './push.ts';
 
 export const ARMY_WARNING_EVENT = 'army_warning';
@@ -186,6 +189,8 @@ export interface MarchStarted {
 
 export interface MarchPreview {
   path: string[];
+  pactPartner?: string;
+  pactId?: string;
   arrivesAt: number;
   /** Hours the night truce adds to the walk (0 when it does not get in the way). */
   truceHours: number;
@@ -208,8 +213,10 @@ export async function previewMarch(
     [k.season_id, kingdomId, cmd.targetRegionId, cmd.fromRegionId],
   );
   const from = regions.find((r) => r.id === cmd.fromRegionId);
-  if (!from || !regions.some((r) => r.id === cmd.targetRegionId)) throw new ApiError(404, 'region_not_found');
+  const target = regions.find((r) => r.id === cmd.targetRegionId);
+  if (!from || !target) throw new ApiError(404, 'region_not_found');
   if (from.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
+  await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
   const units = Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
   if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
   const edges = await db.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
@@ -224,9 +231,27 @@ export async function previewMarch(
   );
   if (!route) throw new ApiError(409, 'no_road');
   const clock = await seasonClock(db, k.season_id);
-  const times = planMarchTimes(now, route.hours, units, clock);
+  const times = planMarchTimes(
+    now,
+    route.hours,
+    units,
+    clock,
+    decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march'),
+  );
+  const pact = target.owner_kingdom_id
+    ? await findActivePact(db, k.season_id, kingdomId, target.owner_kingdom_id, now)
+    : undefined;
+  const partner =
+    pact && target.owner_kingdom_id
+      ? (
+          await db.query<{ name: string }>('select name from kingdoms where id = $1', [
+            target.owner_kingdom_id,
+          ])
+        )[0]?.name
+      : undefined;
   const plain = now + (times.travelHours * 3_600_000) / clock.speed;
   return {
+    ...(pact && partner ? { pactPartner: partner, pactId: pact.id } : {}),
     path: route.path,
     arrivesAt: times.arrivesAt,
     truceHours: Math.max(0, Math.round(((times.arrivesAt - plain) / 3_600_000) * 10) / 10),
@@ -245,6 +270,7 @@ export async function startMarch(
       kingdomId,
     ]);
     if (!k) throw new ApiError(404, 'not_found');
+    await lockPolitics(tx, k.season_id);
     const regions = await tx.query<{
       id: string;
       terrain: TerrainId;
@@ -270,6 +296,7 @@ export async function startMarch(
       myKingdomId: kingdomId,
     });
     if (goalProblem) throw new ApiError(409, goalProblem);
+    await assertMarchUnshielded(tx, kingdomId, target.owner_kingdom_id, now);
 
     const units = Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
     if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
@@ -326,7 +353,15 @@ export async function startMarch(
       if (problem) throw new ApiError(409, problem);
     }
 
-    const times = planMarchTimes(now, route.hours, units, await seasonClock(tx, k.season_id));
+    const times = planMarchTimes(
+      now,
+      route.hours,
+      units,
+      await seasonClock(tx, k.season_id),
+      decreeMultiplier(await decreeForKingdom(tx, kingdomId, now), 'march'),
+    );
+    if (target.owner_kingdom_id)
+      await betrayPact(tx, k.season_id, kingdomId, target.owner_kingdom_id, now, cmd.previewPactId);
     const [army] = await tx.query<{ id: string }>(
       `insert into armies (season_id, kingdom_id, status, goal, raid_action, raid_target, origin_region_id,
          target_region_id, path, departs_at, arrives_at)

@@ -22,3 +22,5 @@ export * from './arena.ts';
 export * from './training.ts';
 export * from './formation.ts';
 export * from './march.ts';
+export * from './decrees.ts';
+export * from './politicsV2.ts';

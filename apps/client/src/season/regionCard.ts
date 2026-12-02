@@ -169,6 +169,7 @@ export function regionCardModel(
     onJump: (id: 'build' | 'train') => void;
     onNoTroops: () => void;
   },
+  politics: readonly Block[] = [],
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -183,6 +184,7 @@ export function regionCardModel(
       onClose,
       blocks: [
         { k: 'title', text: r.isCapital && owner ? `عاصمة ${owner.name}` : 'أرض مجهولة', color },
+        ...politics,
         {
           k: 'text',
           text: 'محدش من مملكتك شاف الأرض دي لسه. لما توصل أرضك لجنبها هتبان مواقعها ونجومها.',
@@ -208,11 +210,13 @@ export function regionCardModel(
     r.slotCount !== null ? { label: `خانات فاضية ${arDigits(r.slotCount)}` } : null,
   ].filter((x): x is { label: string } => x !== null);
 
+  const sitesCard: Block = { k: 'card', title: 'المواقع', children: [sitesBlock(r)] };
   const blocks: Block[] = [
     { k: 'title', text: r.name ?? 'أرض', color },
     { k: 'chips', items: chips },
     ownerRow(who, role, owner?.color ?? null),
-    { k: 'card', title: 'المواقع', children: [sitesBlock(r)] },
+    ...politics,
+    sitesCard,
   ];
   if (r.fog === 'remembered') {
     blocks.splice(2, 0, {
@@ -273,9 +277,7 @@ export function regionCardModel(
       size: 14,
     });
     if (war?.foreign) {
-      // Right under the owner: what you can do with this land, or why you can't yet.
-      const at = blocks.findIndex((b) => b.k === 'card');
-      blocks.splice(at < 0 ? blocks.length : at, 0, ...attackBlocks(war.foreign));
+      blocks.splice(blocks.indexOf(sitesCard), 0, ...attackBlocks(war.foreign));
     }
   }
   return {

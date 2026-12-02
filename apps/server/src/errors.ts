@@ -161,6 +161,13 @@ const hints: Record<RefusalDetails['code'], string> = {
   trade_unavailable: 'Select an open trade offer.',
   trade_maker_cannot_pay: 'Choose a different offer or try again when the maker has enough stock.',
   scout_border_only: 'Send a scout to a rival region that borders your land.',
+  scout_cooldown: 'Wait before scouting this region again.',
+  shield_already_active: 'Your absence shield is already active.',
+  shield_spent: 'You have used all your absence shield hours this season.',
+  shield_armies_marching: 'Wait for outbound and incoming armies to finish or turn back.',
+  shield_inactive: 'Your absence shield has already ended.',
+  own_shield_active: 'End your absence shield before starting a march.',
+  target_shield_active: 'Wait for the target’s absence shield to end.',
   market_storage_full: 'Make room for the received resource or exchange fewer lots.',
   caravan_after_season: 'Choose a closer partner so the shipment arrives before the season ends.',
   drop_not_on_route:

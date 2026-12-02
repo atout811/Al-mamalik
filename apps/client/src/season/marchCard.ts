@@ -46,7 +46,7 @@ export type MarchDraft = {
   goal: 'occupy' | 'raid' | null;
   raidAction: 'loot' | 'burn';
   burn: { type: 'site' | 'slot'; position: number } | null;
-  preview: { arrivesAt: number; truceHours: number } | null;
+  preview: { arrivesAt: number; truceHours: number; pactPartner?: string; pactId?: string } | null;
   previewFailed: string | null;
   /** The send would leave the region with no own troops and the player was warned once (second tap sends). */
   confirmEmpty?: boolean;
@@ -83,6 +83,7 @@ export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
   if (!d.goal || (d.goal === 'occupy' && !goals.occupy) || (d.goal === 'raid' && !goals.raid))
     return 'اختار الهدف: احتلال ولا غارة';
   if (d.goal === 'raid' && d.raidAction === 'burn' && !d.burn) return 'اختار المبنى اللي هتحرقه';
+  if (!d.preview) return d.previewFailed ?? 'بنحسب وقت الوصول…';
   return null;
 }
 
@@ -234,6 +235,13 @@ export function marchSheet(ui: MarchUi): PanelModel {
   }
 
   const blocker = marchBlocker(d, map);
+  if (d.preview?.pactPartner)
+    blocks.push({
+      k: 'text',
+      text: `انت في عهد مع ${d.preview.pactPartner}، لو هجمت هتبقى ناقض العهد`,
+      tone: 'bad',
+      size: 16,
+    });
   if (d.preview) {
     blocks.push({
       k: 'text',

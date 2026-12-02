@@ -20,6 +20,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
 import { scheduleJournal } from './journal.ts';
+import { scheduleDecree } from './decree.ts';
 import {
   insertSeasonMap,
   readSeasonMap,
@@ -323,6 +324,7 @@ export async function startSeason(
   roomId: string,
   now: UtcMillis,
   makeMap: MapMaker = seasonMapMaker,
+  mapSeed: () => string = () => randomBytes(16).toString('hex'),
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -353,7 +355,7 @@ export async function startSeason(
     }
     if (!seasonId) throw new Error('season insert returned no row');
 
-    const seed = randomBytes(16).toString('hex');
+    const seed = mapSeed();
     const plan = makeMap(members.length, seed);
     if (plan.starts.length !== members.length) throw new Error('map seats do not match the players');
     const regionIds = await insertSeasonMap(tx, seasonId, plan);
@@ -381,7 +383,7 @@ export async function startSeason(
     const startsAt = new Date(now);
     const endsAt = new Date(now + seasonRealMs(settings));
     await tx.query(
-      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4,
+      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = $2,
          config = config || $5::jsonb where id = $1`,
       [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed, JSON.stringify(settings)],
     );
@@ -389,6 +391,7 @@ export async function startSeason(
       const capital = regionIds[plan.starts[i]?.capital ?? -1];
       if (capital) await startKingdomEconomy(tx, k, capital, now);
       await refreshSightings(tx, seasonId, k, now);
+      await scheduleDecree(tx, seasonId, k, now, endsAt.getTime(), settings);
     }
     const firstJournal = nextJournalAtFor(settings.speed, now, now);
     await scheduleJournal(tx, seasonId, firstJournal, journalDayKey(settings.speed, now, firstJournal));

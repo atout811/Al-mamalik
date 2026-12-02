@@ -36,7 +36,8 @@ const app = buildApp({
   db,
   verifyToken: async (token) => ({ id: token.slice(5) }),
   now: () => clock,
-  makeMap: (n) => seasonMapMaker(n, `${seed}-map`),
+  makeMap: seasonMapMaker,
+  mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,
 });
 const as = (who: string) => ({ authorization: `Bearer user:${who}` });

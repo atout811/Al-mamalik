@@ -21,6 +21,8 @@ import {
   type StockResource,
 } from '../config/economy.ts';
 import type { MapSiteKind } from '../config/mapgen.ts';
+import type { DailyDecree } from '../config/decrees.ts';
+import { decreeMultiplier } from '../season/decree.ts';
 import { currentAmount, settle, type ResourceState, type UtcMillis } from '../resources/currentAmount.ts';
 import { stabilizingFactor } from '../march/march.ts';
 import { suppliedRegions } from '../map/visibility.ts';
@@ -87,6 +89,7 @@ export interface EconomyInput {
   readonly roads: readonly (readonly [string, string])[];
   /** The moment the production is read at; needed for `stabilizingUntil` to count. */
   readonly now?: UtcMillis;
+  readonly decree?: DailyDecree | null;
 }
 
 export interface RegionEconomy {
@@ -136,7 +139,10 @@ export function kingdomEconomy(input: EconomyInput): KingdomEconomy {
       production[SITE_BUILDINGS[s.kind].resource] += siteOutputPerHour(s.kind, s.stars, s.level) * factor;
     }
     for (const s of r.slots) if (s.building === 'storehouse') storehouseLevels += s.level;
-    for (const k of STOCK_RESOURCES) total[k] += production[k];
+    for (const k of STOCK_RESOURCES) {
+      production[k] *= decreeMultiplier(input.decree, k);
+      total[k] += production[k];
+    }
     regions.set(r.id, { supplied: isSupplied, stabilizing: calm < 1, production });
   }
   const cap = zeroStock();

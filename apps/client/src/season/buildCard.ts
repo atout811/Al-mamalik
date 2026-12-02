@@ -39,6 +39,7 @@ import { SITE_ICON, SITE_NAME, STAR_EMPTY_KEY, STAR_KEY, ensureSiteTextures } fr
 
 export type BuildUi = {
   economy: KingdomEconomyView;
+  durationMultiplier?: number;
   faction: Faction;
   /** Empty slot whose building picker is open. */
   openSlot: number | null;
@@ -154,7 +155,7 @@ function actionLine(
       x: 10,
       y,
       w: BTN_W,
-      label: `${verb} ${shortTime(a.durationMs)}`,
+      label: `${verb} ${shortTime(a.durationMs * (ui.durationMultiplier ?? 1))}`,
       dim: off,
       scrolled: ctx.scrolled,
       onTap: () => {
@@ -178,7 +179,7 @@ export function siteRows(r: MapViewRegion, ui: BuildUi, now: number): Block {
   const sites = r.sites ?? [];
   const actions = sites.map((_, i) => siteAction(r, i, ui.economy, now));
   const entries = sites.map((_, i) => siteEntry(ui.economy, r.id, i));
-  const sig = `bsites:${r.id}:${JSON.stringify(sites)}:${ui.busy}:${JSON.stringify(
+  const sig = `bsites:${r.id}:${JSON.stringify(sites)}:${ui.busy}:${ui.durationMultiplier}:${JSON.stringify(
     actions.map((a) => (a.ok ? [a.command, a.targetLevel, a.short.map((s) => s.id)] : a.reason)),
   )}:${entries.map((e) => (e ? `${e.id}:${e.status}:${e.completesAt}:${e.queuePosition}` : '-')).join()}`;
   return {
@@ -272,7 +273,7 @@ export function slotRows(r: MapViewRegion, ui: BuildUi, now: number): Block {
   });
   const heightOf = (it: Item) => (it.k === 'empty' ? EMPTY_ROW_H : ROW_H);
   const total = items.reduce((sum, it) => sum + heightOf(it) + ROW_GAP, 0) - ROW_GAP;
-  const sig = `bslots:${r.id}:${ui.busy}:${JSON.stringify(
+  const sig = `bslots:${r.id}:${ui.busy}:${ui.durationMultiplier}:${JSON.stringify(
     items.map((it) =>
       it.k === 'built' || it.k === 'choice'
         ? [

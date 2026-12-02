@@ -3,6 +3,7 @@
  * Egyptian Arabic text. Pure functions; the server gathers the facts and stores `JournalData` in
  * `chronicle_entries.data`, the text is rebuilt from it with the app's link base.
  */
+import type { DailyDecree } from '../config/decrees.ts';
 import { JOURNAL_SCORE } from '../config/points.ts';
 import { JOURNAL_LOCAL_HOUR, JOURNAL_TOP_ITEMS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
@@ -88,6 +89,10 @@ export interface JournalHero {
 export interface JournalData {
   /** Season day, 1-based. */
   readonly dayNumber: number;
+  readonly shielded?: readonly string[];
+  readonly pacts?: readonly { a: string; b: string }[];
+  readonly betrayals?: readonly { attacker: string; victim: string }[];
+  readonly tomorrowDecree?: DailyDecree;
   /** The biggest fights of the window, most casualties first (at most JOURNAL_TOP_ITEMS). */
   readonly battles: readonly JournalBattle[];
   /** How many battles there were in all. */
@@ -185,10 +190,22 @@ export function journalBattleLine(b: JournalBattle, withIcon = true): string {
 /** The replay link for a battle. `base` is the app's public address (no trailing slash). */
 export const replayLink = (base: string, token: string): string => `${base.replace(/\/$/, '')}/s/${token}`;
 
+export function journalPoliticsLines(data: JournalData): string[] {
+  const lines: string[] = [];
+  if (data.tomorrowDecree)
+    lines.push(`مرسوم بكرة · ${data.tomorrowDecree.title} · ${data.tomorrowDecree.line}`);
+  if (data.shielded?.length) lines.push(`في درع غياب · ${data.shielded.join('، ')}`);
+  for (const p of data.pacts ?? []) lines.push(`${p.a} و${p.b} عملوا عهد عدم اعتداء`);
+  for (const b of data.betrayals ?? []) lines.push(`${b.attacker} نقض العهد مع ${b.victim}`);
+  return lines;
+}
+
 /** The message for the WhatsApp group: public facts only. */
 export function formatGroupJournal(data: JournalData, linkBase: string): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${arabicDigits(data.dayNumber)}`, ''];
 
+  const politics = journalPoliticsLines(data);
+  if (politics.length) lines.push(...politics, '');
   const [lead, ...others] = data.battles;
   if (!lead) {
     lines.push('😴 يوم هادي، مفيش معارك إمبارح.');

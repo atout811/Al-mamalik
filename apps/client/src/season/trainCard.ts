@@ -44,6 +44,7 @@ import {
 
 export type TrainUi = {
   economy: KingdomEconomyView;
+  durationMultiplier?: number;
   faction: Faction;
   now: number;
   busy: boolean;
@@ -223,11 +224,11 @@ function quickPick(ui: TrainUi, cap: number, can: number): Block {
 
 /** Cost and time of the chosen batch as one line of icons. */
 function batchSummary(ui: TrainUi, level: number, unit: SimUnit): Block {
-  const s = trainSummary(ui.economy, level, unit, ui.count, ui.now);
+  const s = trainSummary(ui.economy, level, unit, ui.count, ui.now, ui.durationMultiplier);
   return {
     k: 'custom',
     h: 40,
-    sig: `bsum:${unit}:${ui.count}:${level}:${s.short.map((x) => x.id).join('')}`,
+    sig: `bsum:${unit}:${ui.count}:${level}:${s.durationMs}:${s.short.map((x) => x.id).join('')}`,
     draw: ({ scene, parent, w }) => {
       const short = new Set(s.short.map((x) => x.id));
       parent.add(costLine(scene, w - 4, 20, s.cost, short, w - 110));

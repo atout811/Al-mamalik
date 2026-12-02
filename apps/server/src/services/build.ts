@@ -13,6 +13,7 @@ import {
   STOCK_RESOURCES,
   addStock,
   buildRefund,
+  decreeMultiplier,
   isSlotBuilding,
   kingdomEconomy,
   netRate,
@@ -44,6 +45,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { kingdomClock } from './clock.ts';
+import { decreeForKingdom } from './decree.ts';
 import { enqueuePush } from './push.ts';
 import { kingdomUpkeep, scheduleDesertion, scheduleStarvation } from './upkeep.ts';
 
@@ -162,11 +164,12 @@ export async function recomputeEconomy(
   now: UtcMillis,
 ): Promise<KingdomEconomy> {
   const stock = await lockStock(tx, kingdomId);
-  const eco = kingdomEconomy(await economyInput(tx, kingdomId, now));
+  const decree = await decreeForKingdom(tx, kingdomId, now);
+  const eco = kingdomEconomy({ ...(await economyInput(tx, kingdomId, now)), decree });
   // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
   // A fast test season runs its rates faster in real time; the cap stays in units (time/clock.ts).
   const clock = await kingdomClock(tx, kingdomId);
-  const perGameHour = netRate(eco.ratePerHour, await kingdomUpkeep(tx, kingdomId));
+  const perGameHour = netRate(eco.ratePerHour, await kingdomUpkeep(tx, kingdomId, decree));
   const perRealHour = Object.fromEntries(
     Object.entries(perGameHour).map(([r, v]) => [r, realRate(clock, v as number)]),
   ) as typeof perGameHour;
@@ -223,23 +226,24 @@ interface QueueRow {
   started_at: Date | null;
   completes_at: Date | null;
   scheduled_event_id: string | null;
+  decree_multiplier: number;
 }
 
-function entryDuration(row: { building: string | null; target_level: number }, clock: SeasonClock): number {
+function entryDuration(
+  row: Pick<QueueRow, 'building' | 'target_level' | 'decree_multiplier'>,
+  clock: SeasonClock,
+): number {
   return realMs(
     clock,
-    row.building && isSlotBuilding(row.building)
-      ? slotBuildMs(row.building, row.target_level)
-      : siteBuildMs(row.target_level),
+    row.decree_multiplier *
+      (row.building && isSlotBuilding(row.building)
+        ? slotBuildMs(row.building, row.target_level)
+        : siteBuildMs(row.target_level)),
   );
 }
 
 /** Starts a queue entry at `at`: in progress, with its completion scheduled. */
-async function startEntry(
-  tx: Queryable,
-  entry: { id: string; kingdom_id: string; building: string | null; target_level: number },
-  at: UtcMillis,
-): Promise<void> {
+async function startEntry(tx: Queryable, entry: QueueRow, at: UtcMillis): Promise<void> {
   const completes = at + entryDuration(entry, await kingdomClock(tx, entry.kingdom_id));
   const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
     entry.kingdom_id,
@@ -389,8 +393,8 @@ export async function orderBuild(
 
     const loads = await laneLoads(tx, kingdomId);
     const [entry] = await tx.query<{ id: string }>(
-      `insert into build_queue (kingdom_id, site_id, slot_id, building, target_level, lane, status, position, cost_paid)
-       values ($1, $2, $3, $4, $5, $6, 'queued', $7, $8) returning id`,
+      `insert into build_queue (kingdom_id, site_id, slot_id, building, target_level, lane, status, position, cost_paid, decree_multiplier)
+       values ($1, $2, $3, $4, $5, $6, 'queued', $7, $8, $9) returning id`,
       [
         kingdomId,
         site?.id ?? null,
@@ -400,6 +404,7 @@ export async function orderBuild(
         plan.lane,
         loads[plan.lane].queued + 1,
         JSON.stringify(plan.cost),
+        decreeMultiplier(await decreeForKingdom(tx, kingdomId, now), 'build'),
       ],
     );
     if (!entry) throw new Error('build_queue insert returned no row');
@@ -541,9 +546,11 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     completes_at: Date | null;
     cost_paid: StockCost;
     level: number | null;
+    decree_multiplier: number;
   }>(
     `select t.id, t.region_id, t.unit_type, t.count, t.status, t.position, t.started_at, t.completes_at,
-       t.cost_paid, (select s.level from region_slots s where s.region_id = t.region_id and s.building = 'barracks') as level
+       t.cost_paid, t.decree_multiplier,
+       (select s.level from region_slots s where s.region_id = t.region_id and s.building = 'barracks') as level
      from training_queue t where t.kingdom_id = $1 and t.status in ('queued', 'in_progress')
      order by t.region_id, (t.status = 'in_progress') desc, t.position, t.created_at`,
     [kingdomId],
@@ -560,7 +567,7 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     durationMs:
       t.started_at && t.completes_at
         ? t.completes_at.getTime() - t.started_at.getTime()
-        : realMs(clock, trainMs(t.unit_type, t.count, t.level ?? 1)),
+        : realMs(clock, trainMs(t.unit_type, t.count, t.level ?? 1) * t.decree_multiplier),
     costPaid: t.cost_paid,
   }));
   const moveRows = await db.query<{
@@ -588,7 +595,7 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
     stock: out,
     queue,
     lanes,
-    upkeep: await kingdomUpkeep(db, kingdomId),
+    upkeep: await kingdomUpkeep(db, kingdomId, await decreeForKingdom(db, kingdomId, stock.food.updatedAt)),
     training,
     moves,
   };

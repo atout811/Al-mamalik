@@ -146,7 +146,8 @@ const TIER_AR: Record<Exclude<ForecastTier, 'unknown' | 'empty'>, string> = {
 /** The editor's one line. `enemyLabel`: what is known in words, for the unknown and rough cases. */
 export function forecastLine(f: Forecast, enemy: ForecastEnemy | null): string {
   if (f.tier === 'empty') return 'التوقع: حط فرق على الساحة الأول';
-  if (f.tier === 'unknown') return 'التوقع: العدو مش معروف';
+  if (f.tier === 'unknown')
+    return enemy?.approx === 0 ? `الكشّاف شاف حوالي ${arDigits(0)} عسكري` : 'التوقع: العدو مش معروف';
   const head = `التوقع: ${TIER_AR[f.tier]}`;
   const size = f.rough && enemy?.approx ? ` (حوالي ${arDigits(enemy.approx)} عسكري)` : '';
   const losing = f.tier === 'behind' || f.tier === 'weak';

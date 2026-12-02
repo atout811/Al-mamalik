@@ -9,6 +9,9 @@
 import type { MapSiteKind, MapTerrain, Richness, V2Unit } from '../config/mapgen.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 
+import type { DailyDecree } from '../config/decrees.ts';
+import type { PublicPact, ScoutReport } from '../season/politics.ts';
+
 export type MapFog = 'visible' | 'remembered' | 'unseen';
 
 export interface MapViewSite {
@@ -50,6 +53,7 @@ export interface MapViewRegion {
   /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
   stabilizingUntil: number | null;
   /** Visible regions only: the latest building burned here within MARCH_RULES.smokeHours (it smokes on the map). */
+  scout?: ScoutReport;
   burned?: { at: number; target: 'site' | 'slot'; position: number } | null;
 }
 
@@ -61,6 +65,8 @@ export interface MapViewKingdom {
   capitalRegionId: string | null;
   /** How many regions it holds (public: the far zoom shows it). */
   regionCount: number;
+  shieldUntil?: number | null;
+  betrayalUntil?: number | null;
 }
 
 export interface SeasonMapView {
@@ -73,6 +79,9 @@ export interface SeasonMapView {
     clock?: { speed: number; truce: boolean };
   };
   myKingdomId: string | null;
+  shieldHoursLeft?: number;
+  pacts?: readonly PublicPact[];
+  decree?: DailyDecree | null;
   kingdoms: MapViewKingdom[];
   regions: MapViewRegion[];
   /** Roads with at least one seen end. */

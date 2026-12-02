@@ -55,8 +55,9 @@ export function planMarchTimes(
   routeHours: number,
   units: SimCounts,
   clock: SeasonClock = NORMAL_CLOCK,
+  durationMultiplier = 1,
 ): MarchTimes {
-  const travelHours = armyMarchHours(routeHours, units);
+  const travelHours = Math.max(MIN_MARCH_HOURS, armyMarchHours(routeHours, units) * durationMultiplier);
   const arrivesAt = addAwakeGameTime(clock, departAt, Math.round(travelHours * MS_PER_HOUR));
   // An arrival exactly at 01:00 is still inside the truce: push it to 09:00.
   const settled = addAwake(clock, arrivesAt, 0);

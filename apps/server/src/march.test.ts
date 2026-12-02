@@ -27,7 +27,7 @@ let target = '';
 beforeEach(async () => {
   clock = T0;
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  app = buildApp({ db, verifyToken: verifier, now: () => clock, mapSeed: () => 'test-8' });
   for (const [who, name] of [
     [A, 'كريم'],
     [B, 'منى'],
@@ -269,7 +269,9 @@ describe('march: warning, raids and the return', () => {
       "select data from inbox_items where kind = 'battle'",
     );
     expect(resultCards).toHaveLength(2);
-    expect(resultCards.every((card) => card.data.battleId === battle?.id && card.data.regionId === target)).toBe(true);
+    expect(
+      resultCards.every((card) => card.data.battleId === battle?.id && card.data.regionId === target),
+    ).toBe(true);
     const loot = battle?.effect.loot ?? {};
     expect(loot.food).toBeGreaterThan(150);
     const after = await stockOf(kB);

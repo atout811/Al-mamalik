@@ -289,6 +289,13 @@ export const API_ERRORS = [
   'trade_unavailable',
   'trade_maker_cannot_pay',
   'scout_border_only',
+  'scout_cooldown',
+  'shield_already_active',
+  'shield_spent',
+  'shield_armies_marching',
+  'shield_inactive',
+  'own_shield_active',
+  'target_shield_active',
   'market_storage_full',
   'caravan_after_season',
   'army_not_marching',
@@ -394,6 +401,8 @@ export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;
 export const StartMarchCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
+  /** The pact displayed in the march sheet, or null if the preview found none. */
+  previewPactId: z.string().uuid().nullable().optional(),
   units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
   goal: z.enum(['occupy', 'raid']),
   /** Raid only: loot the stockpile, or burn one building down a level. */

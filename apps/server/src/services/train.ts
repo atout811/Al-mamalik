@@ -28,6 +28,8 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { kingdomClock } from './clock.ts';
+import { decreeMultiplier } from '@mamalik/shared';
+import { decreeForKingdom } from './decree.ts';
 import { enqueuePush } from './push.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { addInbox } from './inbox.ts';
@@ -49,6 +51,7 @@ interface TrainRow {
   position: number | null;
   cost_paid: Record<string, number>;
   scheduled_event_id: string | null;
+  decree_multiplier: number;
 }
 
 const REFUSAL_STATUS: Record<string, number> = { not_your_region: 403 };
@@ -88,7 +91,11 @@ async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: strin
     if (next) {
       const level = (await barracksLevel(tx, regionId)) || 1;
       const completes =
-        at + realMs(await kingdomClock(tx, kingdomId), trainMs(next.unit_type, next.count, level));
+        at +
+        realMs(
+          await kingdomClock(tx, kingdomId),
+          trainMs(next.unit_type, next.count, level) * next.decree_multiplier,
+        );
       const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
         kingdomId,
       ]);
@@ -164,9 +171,17 @@ export async function orderTrain(
     }
     await writeStock(tx, kingdomId, spendStock(stock, plan.cost, now));
     await tx.query(
-      `insert into training_queue (kingdom_id, region_id, unit_type, count, status, position, cost_paid)
-       values ($1, $2, $3, $4, 'queued', $5, $6)`,
-      [kingdomId, region.id, plan.unit, plan.count, (load?.waiting ?? 0) + 1, JSON.stringify(plan.cost)],
+      `insert into training_queue (kingdom_id, region_id, unit_type, count, status, position, cost_paid, decree_multiplier)
+       values ($1, $2, $3, $4, 'queued', $5, $6, $7)`,
+      [
+        kingdomId,
+        region.id,
+        plan.unit,
+        plan.count,
+        (load?.waiting ?? 0) + 1,
+        JSON.stringify(plan.cost),
+        decreeMultiplier(await decreeForKingdom(tx, kingdomId, now), 'train'),
+      ],
     );
     await advanceBarracks(tx, kingdomId, region.id, now);
   });

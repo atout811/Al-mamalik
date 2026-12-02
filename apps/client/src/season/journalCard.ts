@@ -3,7 +3,7 @@
  * days folded, battle rows that open the replay, region changes, the score table, the day's hero and flop, and a
  * "انسخ للواتس" button. Before the first 09:00 there is an empty state.
  */
-import { arabicDigits, journalBattleLine, type JournalBattle } from '@mamalik/shared';
+import { arabicDigits, journalBattleLine, journalPoliticsLines, type JournalBattle } from '@mamalik/shared';
 import type { JournalEntry } from '../api.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 
@@ -23,7 +23,7 @@ export function battleRow(b: JournalBattle, onWatch: () => void): Block {
 
 /** The lines under the battles: region changes, the score table, hero and flop. */
 export function entryLines(e: JournalEntry): string[] {
-  const lines: string[] = [];
+  const lines = journalPoliticsLines(e);
   for (const c of e.changes)
     lines.push(
       `🏰 ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,

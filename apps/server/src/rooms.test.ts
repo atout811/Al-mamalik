@@ -21,7 +21,7 @@ async function player(who: string, name: string) {
 
 beforeEach(async () => {
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => NOW });
+  app = buildApp({ db, verifyToken: verifier, now: () => NOW, mapSeed: () => 'test-8' });
   await player(A, 'كريم');
   await player(B, 'منى');
   await player(C, 'سيف');

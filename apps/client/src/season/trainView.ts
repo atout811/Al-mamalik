@@ -71,11 +71,12 @@ export function trainSummary(
   unit: SimUnit,
   count: number,
   now: number,
+  durationMultiplier = 1,
 ) {
   const cost = trainCost(unit, count);
   return {
     cost,
-    durationMs: realMs(seasonClock(), trainMs(unit, count, level)),
+    durationMs: realMs(seasonClock(), trainMs(unit, count, level) * durationMultiplier),
     short: shortOf(economy, cost, now) as Short[],
   };
 }

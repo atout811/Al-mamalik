@@ -3,6 +3,16 @@ import type { UtcMillis } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
+import { DAILY_DECREE_EVENT, completeDecree } from './decree.ts';
+import {
+  BETRAYAL_MARK_END_EVENT,
+  PACT_DEADLINE_EVENT,
+  SHIELD_END_EVENT,
+  completeBetrayalMark,
+  completePactDeadline,
+  completeShield,
+  lockPolitics,
+} from './politics.ts';
 import {
   ARMY_ARRIVES_EVENT,
   ARMY_RETURNS_EVENT,
@@ -31,6 +41,7 @@ const MAX_ATTEMPTS = 5;
 
 interface EventRow {
   id: string;
+  season_id: string;
   type: string;
   payload: Record<string, unknown>;
   fires_at: Date;
@@ -59,30 +70,44 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [DAILY_JOURNAL_EVENT]: completeJournal,
+  [DAILY_DECREE_EVENT]: completeDecree,
+  [SHIELD_END_EVENT]: completeShield,
+  [PACT_DEADLINE_EVENT]: completePactDeadline,
+  [BETRAYAL_MARK_END_EVENT]: completeBetrayalMark,
 };
 
 export async function processDueEvents(
   db: Db,
   now: UtcMillis,
-  opts: { kingdomId?: string } = {},
+  opts: { kingdomId?: string; seasonId?: string } = {},
 ): Promise<number> {
   let handled = 0;
   for (;;) {
     const params: unknown[] = [iso(now)];
     let filter = '';
-    if (opts.kingdomId) {
+    if (opts.seasonId) {
+      params.push(opts.seasonId);
+      filter = 'and season_id = $2';
+    } else if (opts.kingdomId) {
       params.push(opts.kingdomId);
       filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2)`;
     }
     const [event] = await db.query<EventRow>(
-      `select id, type, payload, fires_at from scheduled_events
-       where status = 'pending' and fires_at <= $1 ${filter} order by fires_at, id limit 1`,
+      `select id, season_id, type, payload, fires_at from scheduled_events
+       where status = 'pending' and fires_at <= $1 ${filter}
+       order by fires_at, (type <> 'daily_decree'), id limit 1`,
       params,
     );
     if (!event) return handled;
 
     try {
-      await db.transaction(async (tx) => {
+      const processed = await db.transaction(async (tx) => {
+        await lockPolitics(tx, event.season_id);
+        const [pending] = await tx.query<EventRow>(
+          "select id, season_id, type, payload, fires_at from scheduled_events where id = $1 and status = 'pending' and fires_at <= $2",
+          [event.id, iso(now)],
+        );
+        if (!pending || pending.fires_at.getTime() !== event.fires_at.getTime()) return false;
         const handler = HANDLERS[event.type];
         if (!handler) throw new Error(`no handler for event type "${event.type}"`);
         await handler(tx, event.payload, event.fires_at.getTime(), event.id);
@@ -91,8 +116,9 @@ export async function processDueEvents(
            where id = $1 and status = 'pending'`,
           [event.id, iso(now)],
         );
+        return true;
       });
-      handled += 1;
+      if (processed) handled += 1;
     } catch (err) {
       await db.query(
         `update scheduled_events

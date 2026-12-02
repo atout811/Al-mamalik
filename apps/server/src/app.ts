@@ -11,6 +11,10 @@ import {
   PushUnsubscribeCommand,
   STORAGE_HOURS,
   InboxSeenCommand,
+  ShieldCommand,
+  ScoutCommand,
+  ProposePactCommand,
+  PactActionCommand,
   TrainingCommand,
   UpdateProfileCommand,
   CreateTemplateCommand,
@@ -32,6 +36,7 @@ import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
 import { previewMarch, recallArmy, startMarch } from './services/march.ts';
 import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
 import { processDueEvents } from './services/events.ts';
+import { changeShield, sendScout, proposePact, respondToPact } from './services/politics.ts';
 import {
   createTemplate,
   deleteTemplate,
@@ -77,6 +82,7 @@ export interface AppDeps {
   readonly logger?: boolean;
   /** Map maker for new seasons (tests inject a small one). Default: the step-2 placeholder. */
   readonly makeMap?: MapMaker;
+  readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
 }
@@ -106,6 +112,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   // Public share routes are open to the world: limited per IP. Creating links is limited per user.
   const publicLimit = rateLimiter(60, 60_000, now);
+  const politicsLimit = rateLimiter(20, 60_000, now);
   const createLimit = rateLimiter(20, 60_000, now);
   const trainingLimit = rateLimiter(ARENA.trainingPerMinute, 60_000, now);
   const seed = deps.newSeed ?? newSeed;
@@ -236,7 +243,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/rooms/:roomId/start', async (req) => {
     const user = await requireUser(req);
-    return { room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap) };
+    return {
+      room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap, deps.mapSeed),
+    };
   });
 
   app.get('/rooms/:roomId/map', async (req) => {
@@ -244,22 +253,62 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const roomId = param(req, 'roomId');
     // Finish the player's due builds first so levels, rates and the queue are current.
     const kingdomId = await activeKingdom(deps.db, user.id, roomId).catch(() => null);
-    if (kingdomId) await processDueEvents(deps.db, now(), { kingdomId });
+    if (kingdomId) await settleSeason(kingdomId, now());
     return { map: await getSeasonMap(deps.db, user.id, roomId, now()), serverNow: now() };
   });
 
   // Building (step 4). Each command first finishes the kingdom's due events, so the answer is current
   // even when the worker lags; it returns the owner's economy (stockpile + queue).
+  async function settleSeason(kingdomId: string, at: UtcMillis) {
+    const seasonId = await seasonOfKingdom(deps.db, kingdomId);
+    await processDueEvents(deps.db, at, { seasonId });
+  }
+
   async function buildRoute(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<void>) {
     const user = await requireUser(req);
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
-    await processDueEvents(deps.db, at, { kingdomId });
+    await settleSeason(kingdomId, at);
     await run(kingdomId, at);
     return { economy: await readEconomy(deps.db, kingdomId), serverNow: now() };
   }
 
   app.get('/rooms/:roomId/economy', (req) => buildRoute(req, async () => {}));
+
+  async function politicsRoute<T>(
+    req: FastifyRequest,
+    run: (kingdomId: string, at: UtcMillis) => Promise<T>,
+  ) {
+    const user = await requireUser(req);
+    if (!politicsLimit(user.id)) throw new ApiError(429, 'rate_limited');
+    const k = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const at = now();
+    await settleSeason(k, at);
+    return run(k, at);
+  }
+
+  app.post('/rooms/:roomId/shield', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await changeShield(deps.db, k, ShieldCommand.parse(req.body).action, at);
+      return { ok: true };
+    }),
+  );
+  app.post('/rooms/:roomId/scout', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      report: await sendScout(deps.db, k, ScoutCommand.parse(req.body).regionId, at),
+    })),
+  );
+  app.post('/rooms/:roomId/pacts', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      pactId: await proposePact(deps.db, k, ProposePactCommand.parse(req.body), at),
+    })),
+  );
+  app.post('/rooms/:roomId/pacts/:pactId', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await respondToPact(deps.db, k, param(req, 'pactId'), PactActionCommand.parse(req.body).action, at);
+      return { ok: true };
+    }),
+  );
 
   app.post('/rooms/:roomId/build/site', (req) =>
     buildRoute(req, (k, at) =>
@@ -330,7 +379,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
-    await processDueEvents(deps.db, at, { kingdomId });
+    await settleSeason(kingdomId, at);
     if (run) await run(kingdomId, at);
     return kingdomId;
   }
@@ -448,7 +497,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.get('/rooms/:roomId/inbox', async (req) => {
     const user = await requireUser(req);
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
-    return { inbox: await listInbox(deps.db, kingdomId), serverNow: now() };
+    const at = now();
+    await settleSeason(kingdomId, at);
+    return { inbox: await listInbox(deps.db, kingdomId, at), serverNow: at };
   });
 
   /** "تمام": mark some (ids) or all of my unseen results as seen. */
@@ -465,6 +516,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const seasonId = await seasonOfKingdom(deps.db, kingdomId);
     await ensureJournalScheduled(deps.db, seasonId, now());
+    await processDueEvents(deps.db, now(), { seasonId });
     return { journals: await listJournals(deps.db, seasonId, appUrl), serverNow: now() };
   });
 

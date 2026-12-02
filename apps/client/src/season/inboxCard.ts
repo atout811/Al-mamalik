@@ -8,6 +8,7 @@ import { arDigits } from '../digits.ts';
 import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { activeWarning, battleRegion, isBattle, sheetPlan, stackOf } from './inboxView.ts';
+import { arrivalText } from './marchView.ts';
 
 const CARD_H = 112;
 const BTN_H = 44;
@@ -147,6 +148,9 @@ export function inboxSheet(
     warningArmyIds: readonly string[];
     goWarning: (armyId: string) => void;
     goRegion: (regionId: string) => void;
+    now?: number;
+    politicsBusy?: boolean;
+    actOnPact?: (id: string, action: 'accept' | 'decline') => void;
   },
 ): PanelModel {
   const plan = sheetPlan(inbox, loaded);
@@ -163,6 +167,44 @@ export function inboxSheet(
         Number(activeWarning(b, handlers.warningArmyIds)) - Number(activeWarning(a, handlers.warningArmyIds)),
     );
     for (const i of items) {
+      if (i.kind === 'pact_offer' && handlers.actOnPact) {
+        const { treatyId, expiresAt } = i.data;
+        const text = inboxText(i);
+        const now = handlers.now ?? Date.now();
+        const expired = expiresAt <= now;
+        blocks.push(
+          {
+            k: 'card',
+            title: text.title,
+            children: [
+              { k: 'text', text: text.detail, tone: i.data.marked ? 'bad' : 'ink', size: 14 },
+              {
+                k: 'text',
+                text: expired ? 'ميعاد الطلب خلص' : `الطلب بينتهي ${arrivalText(expiresAt, now)}`,
+                size: 14,
+              },
+              {
+                k: 'buttons',
+                items: [
+                  {
+                    label: 'اقبل العهد',
+                    disabled: expired || !!handlers.politicsBusy,
+                    onTap: () => handlers.actOnPact?.(treatyId, 'accept'),
+                  },
+                  {
+                    label: 'ارفض الطلب',
+                    color: 'grey',
+                    disabled: expired || !!handlers.politicsBusy,
+                    onTap: () => handlers.actOnPact?.(treatyId, 'decline'),
+                  },
+                ],
+              },
+            ],
+          },
+          { k: 'gap', h: 8 },
+        );
+        continue;
+      }
       const region = battleRegion(i, handlers.regionIds);
       const warning =
         i.kind === 'warning' && activeWarning(i, handlers.warningArmyIds) ? i.data.armyId : null;
@@ -178,7 +220,7 @@ export function inboxSheet(
         { k: 'gap', h: 8 },
       );
     }
-    if (plan.showAll)
+    if (plan.showAll && items.some((i) => i.kind !== 'pact_offer'))
       blocks.push({ k: 'button', label: 'تمام على الكل', color: 'grey', onTap: handlers.okAll });
   }
   return { title: 'الواردات', maxHeight: 0.8, onClose: handlers.onClose, blocks };
