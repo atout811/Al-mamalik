@@ -123,6 +123,8 @@ export interface RoomLobby {
     startsAt: number | null;
     endsAt: number | null;
     myKingdomId: string | null;
+    /** Absent from an older server: a normal season. */
+    settings?: { days: number; speed: number; truce: boolean };
   } | null;
   minPlayers: number;
   maxMembers: number;
@@ -486,6 +488,8 @@ const realApi = {
   joinRoom: (code: string) => request<{ room: RoomLobby }>('POST', '/rooms/join', { code }),
   leaveRoom: (roomId: string) => request<unknown>('POST', `/rooms/${roomId}/leave`),
   startRoomSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/start`),
+  roomSettings: (roomId: string, body: { days?: number; speed?: number; truce?: boolean }) =>
+    request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/settings`, body),
   roomMap: (roomId: string) =>
     request<{ map: SeasonMapView; serverNow: number }>('GET', `/rooms/${roomId}/map`),
   buildSite: (roomId: string, body: { regionId: string; position: number }) =>

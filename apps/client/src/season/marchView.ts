@@ -4,11 +4,12 @@
  */
 import {
   arrivalLabel,
-  awakeTimeBetween,
+  awakeBetween,
   type MapArmyView,
   type MapWarningView,
   type SeasonMapView,
 } from '@mamalik/shared';
+import { seasonClock, setSeasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import type { Pt } from './mapGeometry.ts';
 
@@ -105,9 +106,10 @@ export function goalsFor(map: SeasonMapView, targetId: string): { occupy: boolea
  */
 export function liveProgress(a: Pick<MapArmyView, 'progress' | 'legEndsAt'>, fetchedAt: number, now: number) {
   if (now <= fetchedAt || a.legEndsAt <= fetchedAt) return a.progress;
-  const span = awakeTimeBetween(fetchedAt, a.legEndsAt);
+  const clock = seasonClock();
+  const span = awakeBetween(clock, fetchedAt, a.legEndsAt);
   if (span <= 0) return 1;
-  const done = awakeTimeBetween(fetchedAt, Math.min(now, a.legEndsAt)) / span;
+  const done = awakeBetween(clock, fetchedAt, Math.min(now, a.legEndsAt)) / span;
   return Math.min(1, a.progress + (1 - a.progress) * done);
 }
 
@@ -198,6 +200,7 @@ export const SIZE_NAME: Record<MapArmyView['size'], string> = {
  */
 export function withMapDefaults(map: SeasonMapView): SeasonMapView {
   const m = map as Partial<SeasonMapView> & SeasonMapView;
+  setSeasonClock(m);
   return {
     ...m,
     kingdoms: m.kingdoms ?? [],

@@ -277,6 +277,9 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   too_many_armies: 'استنى لما جيش يرجع وبعدين ابعت جيش تاني.',
   attack_template_not_found: 'اختار قالب هجوم من قوالبك.',
   army_not_recallable: 'الجيش ده مش على طريق الذهاب، مايتسحبش.',
+  bad_days: `اختار مدة من يوم لـ ${arDigits(21)} يوم.`,
+  bad_speed: 'اختار سرعة من اللي موجودين.',
+  bad_truce: 'الهدنة يا شغالة يا مقفولة.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'الاتصال باللعبة اتقطع. جرّب تاني.',
 };

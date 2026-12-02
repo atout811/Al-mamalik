@@ -19,6 +19,30 @@ export function nextJournalAt(after: UtcMillis): UtcMillis {
   return fromLocal(addLocalDays(local, 1));
 }
 
+/**
+ * Fast test seasons (speed > 1) publish the journal at the end of every game day, counted from the start,
+ * instead of at 09:00 Cairo. A normal season keeps the 09:00 rhythm.
+ */
+export function nextJournalAtFor(speed: number, startsAt: UtcMillis, after: UtcMillis): UtcMillis {
+  if (speed <= 1) return nextJournalAt(after);
+  const period = (24 * MS_PER_HOUR) / speed;
+  return startsAt + (Math.floor((after - startsAt) / period) + 1) * period;
+}
+
+/** The journal's window (the last game day) in real ms. */
+export const journalWindowMs = (speed: number): number => JOURNAL_WINDOW_MS / Math.max(1, speed);
+
+/**
+ * The journal's day key. Normal seasons: the Cairo date. Fast seasons: the start date plus the number of game
+ * days gone, so each game day has its own key and the day number reads the same way.
+ */
+export function journalDayKey(speed: number, startsAt: UtcMillis, at: UtcMillis): string {
+  if (speed <= 1) return cairoDayKey(at);
+  const days = Math.round((at - startsAt) / ((24 * MS_PER_HOUR) / speed));
+  const d = addLocalDays(toLocal(startsAt), days);
+  return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
+}
+
 /** 'YYYY-MM-DD' of the Cairo calendar day of an instant. */
 export function cairoDayKey(t: UtcMillis): string {
   const l = toLocal(t);

@@ -346,6 +346,9 @@ export const API_ERRORS = [
   'too_many_armies',
   'attack_template_not_found',
   'army_not_recallable',
+  'bad_days',
+  'bad_speed',
+  'bad_truce',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 

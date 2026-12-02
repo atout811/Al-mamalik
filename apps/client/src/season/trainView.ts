@@ -13,6 +13,7 @@ import {
   runsOutAt,
   trainCost,
   trainMs,
+  realMs,
   unitUnlocked,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -21,6 +22,7 @@ import {
   type SimUnit,
   type StockResource,
 } from '@mamalik/shared';
+import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
 
@@ -73,7 +75,7 @@ export function trainSummary(
   const cost = trainCost(unit, count);
   return {
     cost,
-    durationMs: trainMs(unit, count, level),
+    durationMs: realMs(seasonClock(), trainMs(unit, count, level)),
     short: shortOf(economy, cost, now) as Short[],
   };
 }
@@ -141,7 +143,8 @@ export function ownNeighbours(map: SeasonMapView, regionId: string): { id: strin
   return out;
 }
 
-export const moveDurationText = (): string => durationText(GARRISON_MOVE_MINUTES * 60_000);
+export const moveDurationText = (): string =>
+  durationText(realMs(seasonClock(), GARRISON_MOVE_MINUTES * 60_000));
 
 export const countTotal = (c: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
 

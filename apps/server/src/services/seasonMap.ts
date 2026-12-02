@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import {
   generateSeasonMap,
   kingdomEconomy,
+  realHoursMs,
+  realRate,
   siteOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
   MARCH_RULES,
@@ -19,6 +21,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { seasonClock } from './clock.ts';
 import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
 
@@ -197,6 +200,7 @@ export async function readSeasonMap(
       )
     : [];
   const memory = new Map(sightings.map((s) => [s.region_id, s]));
+  const clock = await seasonClock(db, season.id);
   const visibleList = [...visible];
   const sites = await sitesBy(db, visibleList);
   const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
@@ -209,7 +213,7 @@ export async function readSeasonMap(
        select region_id, 'slot', position, burned_at from region_slots
          where region_id = any($1::uuid[]) and burned_at > $2) b
      order by at desc`,
-    [visibleList, new Date(now - MARCH_RULES.smokeHours * 3_600_000).toISOString()],
+    [visibleList, new Date(now - realHoursMs(clock, MARCH_RULES.smokeHours)).toISOString()],
   );
   const burned = new Map<string, { at: number; target: 'site' | 'slot'; position: number }>();
   for (const b of burns)
@@ -268,7 +272,10 @@ export async function readSeasonMap(
           ...(mine
             ? {
                 level: s.level,
-                ratePerHour: siteOutputPerHour(s.kind as MapSiteKind, s.stars, s.level) * factor,
+                ratePerHour: realRate(
+                  clock,
+                  siteOutputPerHour(s.kind as MapSiteKind, s.stars, s.level) * factor,
+                ),
               }
             : {}),
         })),
@@ -279,7 +286,12 @@ export async function readSeasonMap(
               garrisons.filter((g) => g.region_id === r.id).map((g) => [g.unit_type, g.count]),
             )
           : null,
-        economy: regionEco,
+        economy: regionEco && {
+          ...regionEco,
+          production: Object.fromEntries(
+            Object.entries(regionEco.production).map(([k, v]) => [k, realRate(clock, v as number)]),
+          ) as typeof regionEco.production,
+        },
         stabilizingUntil:
           mine && r.stabilizing_until && r.stabilizing_until.getTime() > now
             ? r.stabilizing_until.getTime()
@@ -323,7 +335,7 @@ export async function readSeasonMap(
   });
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
-    season,
+    season: { ...season, clock },
     myKingdomId: kingdomId,
     kingdoms: kingdoms.map((k) => ({
       id: k.id,

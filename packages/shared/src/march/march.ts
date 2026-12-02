@@ -7,7 +7,14 @@ import { STOCK_RESOURCES, type StockAmounts, type StockCost } from '../config/ec
 import { MARCH_RULES, type ArmySizeBucket } from '../config/march.ts';
 import { GAME_TIME_ZONE, GUARANTEED_WARNING_HOURS, MIN_MARCH_HOURS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
-import { addAwakeTime, awakeTimeBetween } from '../time/truce.ts';
+import {
+  addAwake,
+  addAwakeGameTime,
+  awakeBetween,
+  NORMAL_CLOCK,
+  realHoursMs,
+  type SeasonClock,
+} from '../time/clock.ts';
 import { toLocal } from '../time/zoned.ts';
 import type { SimCounts } from '../training/training.ts';
 import { marchProgress } from '../army/march.ts';
@@ -43,12 +50,17 @@ export interface MarchTimes {
  * The clock stops during the night truce (01:00–09:00 Cairo): an army still walking at 01:00 waits and goes on
  * at 09:00, and one that would arrive in the truce arrives at 09:00. So arrival never lands in the truce.
  */
-export function planMarchTimes(departAt: UtcMillis, routeHours: number, units: SimCounts): MarchTimes {
+export function planMarchTimes(
+  departAt: UtcMillis,
+  routeHours: number,
+  units: SimCounts,
+  clock: SeasonClock = NORMAL_CLOCK,
+): MarchTimes {
   const travelHours = armyMarchHours(routeHours, units);
-  const arrivesAt = addAwakeTime(departAt, Math.round(travelHours * MS_PER_HOUR));
+  const arrivesAt = addAwakeGameTime(clock, departAt, Math.round(travelHours * MS_PER_HOUR));
   // An arrival exactly at 01:00 is still inside the truce: push it to 09:00.
-  const settled = addAwakeTime(arrivesAt, 0);
-  const warnAt = Math.max(departAt, settled - GUARANTEED_WARNING_HOURS * MS_PER_HOUR);
+  const settled = addAwake(clock, arrivesAt, 0);
+  const warnAt = Math.max(departAt, settled - realHoursMs(clock, GUARANTEED_WARNING_HOURS));
   return { travelHours, arrivesAt: settled, warnAt };
 }
 
@@ -96,8 +108,9 @@ export function armyPositionAt(
   a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
   cum: readonly number[],
   now: UtcMillis,
+  clock: SeasonClock = NORMAL_CLOCK,
 ): ArmyPosition {
-  return armyPosition(a.path, cum, a.startFraction, marchProgress(a.departsAt, a.arrivesAt, now));
+  return armyPosition(a.path, cum, a.startFraction, marchProgress(a.departsAt, a.arrivesAt, now, clock));
 }
 
 /**
@@ -108,6 +121,7 @@ export function legEndsAt(
   a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
   cum: readonly number[],
   pos: ArmyPosition,
+  clock: SeasonClock = NORMAL_CLOCK,
 ): UtcMillis {
   let i = 0;
   while (i < a.path.length - 1 && !(a.path[i] === pos.from && a.path[i + 1] === pos.to)) i++;
@@ -115,8 +129,8 @@ export function legEndsAt(
   const offset = a.startFraction * ((cum[1] ?? 0) - (cum[0] ?? 0));
   const end = cum[i + 1] ?? total;
   const share = total - offset > 0 ? Math.min(1, Math.max(0, (end - offset) / (total - offset))) : 1;
-  const duration = awakeTimeBetween(a.departsAt, a.arrivesAt);
-  return Math.min(a.arrivesAt, addAwakeTime(a.departsAt, Math.round(share * duration)));
+  const duration = awakeBetween(clock, a.departsAt, a.arrivesAt);
+  return Math.min(a.arrivesAt, addAwake(clock, a.departsAt, Math.round(share * duration)));
 }
 
 export interface RecallPlan {
@@ -132,12 +146,13 @@ export function recallPlan(
   a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
   cum: readonly number[],
   now: UtcMillis,
+  clock: SeasonClock = NORMAL_CLOCK,
 ): RecallPlan {
-  const pos = armyPositionAt(a, cum, now);
+  const pos = armyPositionAt(a, cum, now, clock);
   const i = a.path.indexOf(pos.from);
-  const walked = Math.max(0, awakeTimeBetween(a.departsAt, now));
+  const walked = Math.max(0, awakeBetween(clock, a.departsAt, now));
   const minMs = MARCH_RULES.recallMinMinutes * 60_000;
-  const arrivesAt = addAwakeTime(now, Math.max(minMs, walked));
+  const arrivesAt = addAwake(clock, now, Math.max(minMs, walked));
   if (pos.progress <= 0.001) {
     const path = a.path.slice(0, i + 1).reverse();
     return path.length >= 2
@@ -148,8 +163,13 @@ export function recallPlan(
 }
 
 /** Time to walk back after a battle: as long as the way out took. */
-export function returnArrival(departsAt: UtcMillis, arrivesAt: UtcMillis, now: UtcMillis): UtcMillis {
-  return addAwakeTime(now, Math.max(60_000, awakeTimeBetween(departsAt, arrivesAt)));
+export function returnArrival(
+  departsAt: UtcMillis,
+  arrivesAt: UtcMillis,
+  now: UtcMillis,
+  clock: SeasonClock = NORMAL_CLOCK,
+): UtcMillis {
+  return addAwake(clock, now, Math.max(60_000, awakeBetween(clock, departsAt, arrivesAt)));
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -213,7 +233,8 @@ export function lootPlan(stock: StockAmounts, capacity: number): StockCost {
 /** Burn and occupation both take a building down one level (never below 0). */
 export const droppedLevel = (level: number): number => Math.max(0, level - 1);
 
-export const stabilizingUntil = (at: UtcMillis): UtcMillis => at + MARCH_RULES.stabilizingHours * MS_PER_HOUR;
+export const stabilizingUntil = (at: UtcMillis, clock: SeasonClock = NORMAL_CLOCK): UtcMillis =>
+  at + realHoursMs(clock, MARCH_RULES.stabilizingHours);
 
 /** Output factor of a region right after an occupation. */
 export const stabilizingFactor = (until: UtcMillis | null | undefined, now: UtcMillis): number =>

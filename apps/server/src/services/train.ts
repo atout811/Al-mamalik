@@ -18,6 +18,8 @@ import {
   stockAt,
   stockShortfall,
   trainMs,
+  realHoursMs,
+  realMs,
   trainRefund,
   type SimCounts,
   type SimUnit,
@@ -25,6 +27,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { kingdomClock } from './clock.ts';
 import { enqueuePush } from './push.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { addInbox } from './inbox.ts';
@@ -84,7 +87,8 @@ async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: strin
     );
     if (next) {
       const level = (await barracksLevel(tx, regionId)) || 1;
-      const completes = at + trainMs(next.unit_type, next.count, level);
+      const completes =
+        at + realMs(await kingdomClock(tx, kingdomId), trainMs(next.unit_type, next.count, level));
       const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
         kingdomId,
       ]);
@@ -295,7 +299,7 @@ export async function moveGarrison(
         [order.fromRegionId, u, n, iso(now)],
       );
     }
-    const arrives = now + GARRISON_MOVE_MINUTES * 60_000;
+    const arrives = now + realMs(await kingdomClock(tx, kingdomId), GARRISON_MOVE_MINUTES * 60_000);
     const [mv] = await tx.query<{ id: string }>(
       `insert into garrison_moves (season_id, kingdom_id, from_region_id, to_region_id, units, departs_at, arrives_at)
        values ($1, $2, $3, $4, $5, $6, $7) returning id`,
@@ -402,8 +406,6 @@ export async function completeStarvation(
 // Unpaid wages
 // ----------------------------------------------------------------------------------------------
 
-const SIX_HOURS = 21_600_000;
-
 /** Worker handler: gold is 0 and wages are unpaid, so garrisons and armies lose a share (GDD §7). Idempotent via the stock check. */
 export async function completeDesertion(
   tx: Queryable,
@@ -419,6 +421,7 @@ export async function completeDesertion(
      where r.owner_kingdom_id = $1 and g.count > 0 for update of g`,
     [kingdomId],
   );
+  const SIX_HOURS = realHoursMs(await kingdomClock(tx, kingdomId), 6);
   let lost = 0;
   for (const g of garrisons) {
     const n = desertionLoss(g.count);
@@ -477,9 +480,11 @@ export async function completeGoldWarning(
   const kingdomId = typeof payload.kingdomId === 'string' ? payload.kingdomId : null;
   if (!kingdomId) throw new Error('gold_low: payload has no kingdomId');
   const stock = await lockStock(tx, kingdomId);
+  const clock = await kingdomClock(tx, kingdomId);
+  const SIX_HOURS = realHoursMs(clock, 6);
   const out = runsOutAt(stock.gold, firesAt);
   // Not running out, still far off, or already gone (the desertion card covers that).
-  if (out === null || out <= firesAt || out - firesAt >(GOLD_WARNING_HOURS + 0.5) * 3_600_000) return;
+  if (out === null || out <= firesAt || out - firesAt > realHoursMs(clock, GOLD_WARNING_HOURS + 0.5)) return;
   const ref = `low:${Math.floor(firesAt / SIX_HOURS)}`;
   const [seen] = await tx.query<{ n: number }>(
     `select count(*)::int as n from inbox_items where kingdom_id = $1 and kind = 'wages' and ref = $2`,

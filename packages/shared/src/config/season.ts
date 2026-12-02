@@ -6,6 +6,12 @@ export const SEASON_LENGTH_BY_PLAYERS = [
   { maxPlayers: 4, days: 14 },
   { maxPlayers: 20, days: 21 },
 ] as const;
+/** Room owner's season settings (docs/decisions.md, 2026-12-02): length in game days and game speed. */
+export const SEASON_SETTINGS = {
+  days: { min: 1, max: 21, default: 21 },
+  /** Game hours per real hour. ×8 makes a 7-day season last about 21 real hours. */
+  speeds: [1, 2, 4, 8, 24],
+} as const;
 export const SEASON_LENGTH_DAYS = SEASON_LENGTH_BY_PLAYERS[1].days;
 export const seasonLengthForPlayers = (players: number): number =>
   SEASON_LENGTH_BY_PLAYERS.find((rule) => players <= rule.maxPlayers)?.days ?? SEASON_LENGTH_DAYS;

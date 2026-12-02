@@ -97,6 +97,9 @@ const hints: Record<RefusalDetails['code'], string> = {
   too_many_armies: 'Wait for an army to come home before sending another.',
   attack_template_not_found: 'Pick one of your attack templates.',
   army_not_recallable: 'Only an army still on its outbound road can be called back.',
+  bad_days: 'Pick a season length between 1 and 21 days.',
+  bad_speed: 'Pick one of the offered speeds.',
+  bad_truce: 'The night truce is on or off.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
   no_army:
     'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',

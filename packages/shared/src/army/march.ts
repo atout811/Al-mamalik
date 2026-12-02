@@ -148,11 +148,17 @@ export function marchLegHours(terrain: TerrainId, crossesRiver: boolean): number
   return MARCH_BASE_HOURS_PER_HOP / speed;
 }
 
-export function marchProgress(departsAt: UtcMillis, arrivesAt: UtcMillis, now: UtcMillis): number {
+export function marchProgress(
+  departsAt: UtcMillis,
+  arrivesAt: UtcMillis,
+  now: UtcMillis,
+  clock: { readonly truce: boolean } = { truce: true },
+): number {
   if (now <= departsAt || arrivesAt <= departsAt) return 0;
   if (now >= arrivesAt) return 1;
-  const duration = awakeTimeBetween(departsAt, arrivesAt);
-  return duration ? Math.min(1, awakeTimeBetween(departsAt, Math.min(arrivesAt, now)) / duration) : 0;
+  const between = (a: UtcMillis, b: UtcMillis): number => (clock.truce ? awakeTimeBetween(a, b) : b - a);
+  const duration = between(departsAt, arrivesAt);
+  return duration ? Math.min(1, between(departsAt, Math.min(arrivesAt, now)) / duration) : 0;
 }
 
 /** Turn around on the current leg, then retrace each traversed edge in reverse order. */

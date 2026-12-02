@@ -387,3 +387,20 @@ Rules decided by the main session, values are first-pass and live in `packages/s
   lost). Reads already clamped, so nothing changed for players, but the stored value sat above its cap for days.
   Refunds may still go over the cap, as before.
 - **Not changed, recommended (balance, needs the user):** see the step 11 report in `docs/progress.md`.
+
+## 2026-12-02: fast test seasons (room owner's season settings)
+
+The owner sets three things in the lobby before starting (`POST /rooms/:id/settings`, stored in `seasons.config`):
+
+- **Length:** 1–21 game days (`SEASON_SETTINGS.days`). Default 21.
+- **Speed:** ×1, ×2, ×4, ×8 or ×24 game hours per real hour (`SEASON_SETTINGS.speeds`). Every rule stays in game
+  time; the server scales at the edges (`time/clock.ts`): production rates × speed (stored that way, so the
+  client's lazy stockpile just works), every duration ÷ speed (builds, training, garrison moves, marches, the 3 h
+  warning, stabilizing, smoke, starvation/desertion intervals). Caps stay in units, so the 12 h cap fills in
+  12/speed real hours. The season ends after `days × 24 / speed` real hours.
+- **Night truce:** on or off. Not scaled: it is a real-world rule (people sleep). The lobby turns it off when the
+  owner first picks a speed above ×1; they can turn it back on.
+- **Journal:** at speed ×1 it stays at 09:00 Cairo. Faster seasons publish at the end of every game day
+  (`nextJournalAtFor`), keyed by the start date plus game days gone, so day numbers read the same.
+- Not scaled yet because v2 does not use them: pacts, late joining, absence shield, bandit recruiting.
+- Suggested for a test with friends: 7 days at ×8 with the truce off, about 21 real hours.

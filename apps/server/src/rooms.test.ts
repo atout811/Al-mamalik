@@ -253,4 +253,37 @@ describe('rooms', () => {
     expect((await join(A, room.inviteCode)).json().room.isOwner).toBe(false);
     expect((await leave(D, room.id)).statusCode).toBe(404);
   });
+  it('the owner sets a fast test season in the lobby (length, speed, truce)', async () => {
+    const room = await roomOfThree();
+    const set = (who: string, payload: object) =>
+      app.inject({ method: 'POST', url: `/rooms/${room.id}/settings`, headers: as(who), payload });
+    expect((await lobby(A, room.id)).json().room.season.settings).toEqual({
+      days: 21,
+      speed: 1,
+      truce: true,
+    });
+    expect((await set(B, { days: 7 })).statusCode).toBe(403);
+    expect((await set(A, { days: 30 })).json().error).toBe('bad_days');
+    expect((await set(A, { speed: 3 })).json().error).toBe('bad_speed');
+    expect((await set(A, { truce: 'no' })).json().error).toBe('bad_truce');
+    const ok = await set(A, { days: 7, speed: 8, truce: false });
+    expect(ok.json().room.season.settings).toEqual({ days: 7, speed: 8, truce: false });
+
+    const started = (await start(A, room.id)).json().room as Lobby;
+    expect(started.season?.endsAt).toBe(NOW + 21 * 3_600_000);
+    expect((await set(A, { days: 3 })).json().error).toBe('season_already_started');
+    const map = (await app.inject({ method: 'GET', url: `/rooms/${room.id}/map`, headers: as(A) })).json()
+      .map as SeasonMapView;
+    // Rates run 8× in real time; the cap stays in units.
+    const food = map.economy?.stock.food;
+    const own = map.regions.filter((r) => r.economy);
+    const produced = own.reduce((n, r) => n + (r.economy?.production.food ?? 0), 0);
+    expect(food?.ratePerHour).toBeCloseTo(produced, 6);
+    expect(produced).toBeGreaterThan(0);
+    expect(map.season.clock).toEqual({ speed: 8, truce: false });
+    const [journal] = await db.query<{ fires_at: Date }>(
+      "select fires_at from scheduled_events where type = 'daily_journal' and status = 'pending'",
+    );
+    expect(journal?.fires_at.getTime()).toBe(NOW + 3 * 3_600_000);
+  });
 });

@@ -7,6 +7,7 @@
  */
 import {
   MARCH_RULES,
+  realHoursMs,
   SIM_UNITS,
   type FormationCell,
   type FormationTemplateView,
@@ -15,6 +16,7 @@ import {
   type SeasonMapView,
   type SimCounts,
 } from '@mamalik/shared';
+import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -163,7 +165,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
   if (d.goal === 'occupy')
     blocks.push({
       k: 'text',
-      text: `لو كسبت: الأرض بتبقى بتاعتك، كل مبنى بينزل مستوى، و${arDigits(MARCH_RULES.stabilizingHours)} ساعة بتطلّع نص إنتاجها.`,
+      text: `لو كسبت: الأرض بتبقى بتاعتك، كل مبنى بينزل مستوى، و${durationText(realHoursMs(seasonClock(), MARCH_RULES.stabilizingHours))} بتطلّع نص إنتاجها.`,
       size: 14,
       tone: 'muted',
     });

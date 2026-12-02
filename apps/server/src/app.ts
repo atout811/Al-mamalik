@@ -55,6 +55,7 @@ import {
   leaveRoom,
   listRooms,
   previewInvite,
+  setSeasonSettings,
   startSeason,
 } from './services/rooms.ts';
 import type { MapMaker } from './services/seasonMap.ts';
@@ -213,6 +214,24 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     await leaveRoom(deps.db, user.id, param(req, 'roomId'));
     return reply.status(204).send();
+  });
+
+  app.post('/rooms/:roomId/settings', async (req) => {
+    const user = await requireUser(req);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const pick = <T>(k: string, ok: (v: unknown) => v is T): T | undefined =>
+      ok(body[k]) ? body[k] : undefined;
+    const isNum = (v: unknown): v is number => typeof v === 'number';
+    const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
+    const patch = {
+      days: pick('days', isNum),
+      speed: pick('speed', isNum),
+      truce: pick('truce', isBool),
+    };
+    for (const k of ['days', 'speed', 'truce'] as const)
+      if (body[k] !== undefined && patch[k] === undefined)
+        throw new ApiError(400, k === 'days' ? 'bad_days' : k === 'speed' ? 'bad_speed' : 'bad_truce');
+    return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
 
   app.post('/rooms/:roomId/start', async (req) => {

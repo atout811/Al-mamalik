@@ -6,11 +6,12 @@
 import {
   JOURNAL_KIND,
   JOURNAL_TOP_ITEMS,
-  JOURNAL_WINDOW_MS,
   cairoDayKey,
+  journalDayKey,
+  journalWindowMs,
+  nextJournalAtFor,
   dayHeroes,
   formatGroupJournal,
-  nextJournalAt,
   rankJournalScores,
   topBattles,
   type JournalBattle,
@@ -22,6 +23,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { seasonSettings } from './clock.ts';
 import { enqueuePush } from './push.ts';
 
 export const DAILY_JOURNAL_EVENT = 'daily_journal';
@@ -30,7 +32,12 @@ const iso = (t: UtcMillis) => new Date(t).toISOString();
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Inserts the day's event. One per season and Cairo day (idempotency key), so calling twice is harmless. */
-export async function scheduleJournal(tx: Queryable, seasonId: string, at: UtcMillis): Promise<void> {
+export async function scheduleJournal(
+  tx: Queryable,
+  seasonId: string,
+  at: UtcMillis,
+  key: string = cairoDayKey(at),
+): Promise<void> {
   await tx.query(
     `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
      values ($1, $2, $3::jsonb, $4, $5) on conflict (idempotency_key) do nothing`,
@@ -39,7 +46,7 @@ export async function scheduleJournal(tx: Queryable, seasonId: string, at: UtcMi
       DAILY_JOURNAL_EVENT,
       JSON.stringify({ seasonId }),
       iso(at),
-      `${DAILY_JOURNAL_EVENT}:${seasonId}:${cairoDayKey(at)}`,
+      `${DAILY_JOURNAL_EVENT}:${seasonId}:${key}`,
     ],
   );
 }
@@ -50,7 +57,14 @@ export async function ensureJournalScheduled(tx: Queryable, seasonId: string, no
     `select 1 from scheduled_events where season_id = $1 and type = $2 and status = 'pending' limit 1`,
     [seasonId, DAILY_JOURNAL_EVENT],
   );
-  if (!pending) await scheduleJournal(tx, seasonId, nextJournalAt(now));
+  if (pending) return;
+  const [season] = await tx.query<{ starts_at: Date | null }>('select starts_at from seasons where id = $1', [
+    seasonId,
+  ]);
+  const { speed } = await seasonSettings(tx, seasonId);
+  const start = season?.starts_at?.getTime() ?? now;
+  const at = nextJournalAtFor(speed, start, now);
+  await scheduleJournal(tx, seasonId, at, journalDayKey(speed, start, at));
 }
 
 async function shareToken(tx: Queryable, battleId: string, playerId: string): Promise<string> {
@@ -151,13 +165,15 @@ export async function completeJournal(
   );
   if (!season || season.status !== 'active' || !season.starts_at) return;
 
-  const day = cairoDayKey(firesAt);
+  const { speed } = await seasonSettings(tx, seasonId);
+  const start = season.starts_at.getTime();
+  const day = journalDayKey(speed, start, firesAt);
   const [exists] = await tx.query(
     'select 1 from chronicle_entries where season_id = $1 and kind = $2 and day = $3',
     [seasonId, JOURNAL_KIND, day],
   );
   if (!exists) {
-    const facts = await gatherBattles(tx, seasonId, firesAt - JOURNAL_WINDOW_MS, firesAt);
+    const facts = await gatherBattles(tx, seasonId, firesAt - journalWindowMs(speed), firesAt);
     const top = topBattles(facts, JOURNAL_TOP_ITEMS);
     const battles: JournalBattle[] = [];
     for (const f of top) {
@@ -196,8 +212,9 @@ export async function completeJournal(
       await enqueuePush(tx, m.player_id, { title: 'جرنال الممالك طلع', body: text, url: '/?journal=1' });
   }
 
-  const next = nextJournalAt(firesAt);
-  if (season.ends_at && next < season.ends_at.getTime()) await scheduleJournal(tx, seasonId, next);
+  const next = nextJournalAtFor(speed, start, firesAt);
+  if (season.ends_at && next < season.ends_at.getTime())
+    await scheduleJournal(tx, seasonId, next, journalDayKey(speed, start, next));
 }
 
 export interface JournalEntryView {

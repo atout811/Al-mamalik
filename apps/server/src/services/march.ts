@@ -55,6 +55,7 @@ import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { resolveArmyAttack, resolveRegionDefence } from './formations.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
+import { seasonClock } from './clock.ts';
 import { enqueuePush } from './push.ts';
 
 export const ARMY_WARNING_EVENT = 'army_warning';
@@ -222,8 +223,9 @@ export async function previewMarch(
     cmd.targetRegionId,
   );
   if (!route) throw new ApiError(409, 'no_road');
-  const times = planMarchTimes(now, route.hours, units);
-  const plain = now + times.travelHours * 3_600_000;
+  const clock = await seasonClock(db, k.season_id);
+  const times = planMarchTimes(now, route.hours, units, clock);
+  const plain = now + (times.travelHours * 3_600_000) / clock.speed;
   return {
     path: route.path,
     arrivesAt: times.arrivesAt,
@@ -324,7 +326,7 @@ export async function startMarch(
       if (problem) throw new ApiError(409, problem);
     }
 
-    const times = planMarchTimes(now, route.hours, units);
+    const times = planMarchTimes(now, route.hours, units, await seasonClock(tx, k.season_id));
     const [army] = await tx.query<{ id: string }>(
       `insert into armies (season_id, kingdom_id, status, goal, raid_action, raid_target, origin_region_id,
          target_region_id, path, departs_at, arrives_at)
@@ -399,7 +401,7 @@ export async function recallArmy(
     if (!a || a.kingdom_id !== kingdomId) throw new ApiError(404, 'not_found');
     if (a.status !== 'marching') throw new ApiError(409, 'army_not_recallable');
     const cum = await cumulativeHours(tx, a.season_id, a.path);
-    const plan = recallPlan(toTimes(a), cum, now);
+    const plan = recallPlan(toTimes(a), cum, now, await seasonClock(tx, a.season_id));
     await tx.query(
       `update scheduled_events set status = 'cancelled'
        where status = 'pending' and payload->>'armyId' = $1 and type in ($2, $3)`,
@@ -526,7 +528,7 @@ async function occupy(
   survivors: SimCounts,
   at: UtcMillis,
 ): Promise<void> {
-  const until = stabilizingUntil(at);
+  const until = stabilizingUntil(at, await seasonClock(tx, seasonId));
   await cancelBuildsIn(tx, regionId, at);
   await tx.query('update regions set owner_kingdom_id = $2, stabilizing_until = $3 where id = $1', [
     regionId,
@@ -694,7 +696,12 @@ export async function completeArrival(
       iso(firesAt),
     ]);
   } else {
-    const back = returnArrival(a.departs_at.getTime(), a.arrives_at.getTime(), firesAt);
+    const back = returnArrival(
+      a.departs_at.getTime(),
+      a.arrives_at.getTime(),
+      firesAt,
+      await seasonClock(tx, a.season_id),
+    );
     const ev = await schedule(
       tx,
       a.season_id,
@@ -842,6 +849,7 @@ export async function readArmies(
     [seasonId],
   );
   if (!rows.length) return { armies: [], warnings: [] };
+  const clock = await seasonClock(db, seasonId);
   const all = rows.flatMap((a) => a.path);
   const unitRows = await db.query<{ army_id: string; unit_type: SimUnit; count: number }>(
     'select army_id, unit_type, count from army_units where army_id = any($1::uuid[]) and count > 0',
@@ -870,7 +878,7 @@ export async function readArmies(
     const mine = a.kingdom_id === kingdomId;
     const incoming = !mine && a.status === 'marching' && a.warned_at !== null && own.has(a.target_region_id);
     const cum = pathHours(terrain, roads, a.path);
-    const pos = armyPositionAt(toTimes(a), cum, now);
+    const pos = armyPositionAt(toTimes(a), cum, now, clock);
     if (!mine && !incoming && !visible.has(pos.from) && !visible.has(pos.to)) continue;
     const total = armyTotal(units);
     const view: MapArmyView = {
@@ -882,7 +890,7 @@ export async function readArmies(
       from: pos.from,
       to: pos.to,
       progress: pos.progress,
-      legEndsAt: legEndsAt(toTimes(a), cum, pos),
+      legEndsAt: legEndsAt(toTimes(a), cum, pos, clock),
       size: sizeBucket(total),
       targetRegionId: mine || incoming ? a.target_region_id : null,
       arrivesAt: mine || incoming ? a.arrives_at.getTime() : null,

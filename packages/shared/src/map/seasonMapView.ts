@@ -64,7 +64,14 @@ export interface MapViewKingdom {
 }
 
 export interface SeasonMapView {
-  season: { id: string; number: number; startsAt: number; endsAt: number };
+  season: {
+    id: string;
+    number: number;
+    startsAt: number;
+    endsAt: number;
+    /** Speed and truce switch of a test season (time/clock.ts). Absent = a normal season. */
+    clock?: { speed: number; truce: boolean };
+  };
   myKingdomId: string | null;
   kingdoms: MapViewKingdom[];
   regions: MapViewRegion[];

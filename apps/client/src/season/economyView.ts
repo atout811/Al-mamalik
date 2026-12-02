@@ -11,6 +11,7 @@ import {
   STOCK_RESOURCE_NAMES,
   currentAmount,
   planRegionBuild,
+  realRate,
   siteOutputPerHour,
   type BuildCommandKind,
   type BuildQueueEntryView,
@@ -20,6 +21,7 @@ import {
   type StockCost,
   type StockResource,
 } from '@mamalik/shared';
+import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 
 export type StockLine = {
@@ -179,7 +181,7 @@ export function entryName(q: Pick<BuildQueueEntryView, 'target' | 'building'>): 
 /** Output per hour the site would make at `level` (before supply). */
 export const siteRateAt = (r: MapViewRegion, position: number, level: number): number => {
   const s = r.sites?.[position];
-  return s ? siteOutputPerHour(s.kind, s.stars, level) : 0;
+  return s ? realRate(seasonClock(), siteOutputPerHour(s.kind, s.stars, level)) : 0;
 };
 
 /** "3 دقايق", "ساعة و20 دقيقة", "5 ساعات" — build times on a card. */

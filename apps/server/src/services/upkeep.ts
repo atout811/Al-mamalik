@@ -4,6 +4,7 @@
  */
 import {
   GOLD_WARNING_HOURS,
+  realHoursMs,
   runsOutAt,
   upkeepPerHour,
   type SimCounts,
@@ -12,11 +13,11 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { kingdomClock } from './clock.ts';
 
 export const STARVATION_EVENT = 'starvation';
 export const DESERTION_EVENT = 'desertion';
 export const GOLD_WARNING_EVENT = 'gold_low';
-const HOUR = 3_600_000;
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
 function addTo(acc: SimCounts, unit: string, n: number): void {
@@ -71,6 +72,7 @@ export async function scheduleStarvation(
     [kingdomId],
   );
   if (!k) return;
+  const HOUR = realHoursMs(await kingdomClock(tx, kingdomId), 1);
   const earliest = k.last_starved_at ? k.last_starved_at.getTime() + HOUR : 0;
   const at = Math.max(out, earliest, now);
   await tx.query(
@@ -110,6 +112,7 @@ export async function scheduleDesertion(
     [kingdomId],
   );
   if (!k) return;
+  const HOUR = realHoursMs(await kingdomClock(tx, kingdomId), 1);
   const earliest = k.last_deserted_at ? k.last_deserted_at.getTime() + HOUR : 0;
   const plan: [string, number, string][] = [
     [

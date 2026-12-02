@@ -3,7 +3,19 @@
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
 import { randomInt, randomBytes } from 'node:crypto';
-import { inviteCodeFrom, nextJournalAt, ROOM, type SeasonMapView, type UtcMillis } from '@mamalik/shared';
+import {
+  DEFAULT_SEASON_SETTINGS,
+  inviteCodeFrom,
+  journalDayKey,
+  nextJournalAtFor,
+  ROOM,
+  seasonRealMs,
+  seasonSettingsFrom,
+  validateSeasonSettings,
+  type SeasonMapView,
+  type SeasonSettings,
+  type UtcMillis,
+} from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
@@ -34,6 +46,8 @@ export interface RoomSeasonView {
   startsAt: number | null;
   endsAt: number | null;
   myKingdomId: string | null;
+  /** Length, speed and truce switch (docs/decisions.md, 2026-12-02). Set by the owner in the lobby. */
+  settings: SeasonSettings;
 }
 
 export interface RoomLobbyView {
@@ -87,8 +101,9 @@ async function currentSeason(db: Queryable, roomId: string) {
     status: SeasonStatus;
     starts_at: Date | null;
     ends_at: Date | null;
+    config: unknown;
   }>(
-    `select id, number, status, starts_at, ends_at from seasons where room_id = $1
+    `select id, number, status, starts_at, ends_at, config from seasons where room_id = $1
      order by (status <> 'ended') desc, number desc limit 1`,
     [roomId],
   );
@@ -203,6 +218,7 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           status: season.status,
           startsAt: ms(season.starts_at),
           endsAt: ms(season.ends_at),
+          settings: seasonSettingsFrom(season.config),
           myKingdomId:
             running && mine
               ? ((
@@ -361,18 +377,62 @@ export async function startSeason(
       await tx.query('update regions set owner_kingdom_id = $2 where id = any($1::uuid[])', [owned, k?.id]);
       kingdomIds.push(k?.id ?? '');
     }
+    const settings = seasonSettingsFrom(season?.status === 'lobby' ? season.config : null);
     const startsAt = new Date(now);
-    const endsAt = new Date(now + ROOM.seasonDays * 86_400_000);
+    const endsAt = new Date(now + seasonRealMs(settings));
     await tx.query(
-      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4 where id = $1`,
-      [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed],
+      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4,
+         config = config || $5::jsonb where id = $1`,
+      [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed, JSON.stringify(settings)],
     );
     for (const [i, k] of kingdomIds.entries()) {
       const capital = regionIds[plan.starts[i]?.capital ?? -1];
       if (capital) await startKingdomEconomy(tx, k, capital, now);
       await refreshSightings(tx, seasonId, k, now);
     }
-    await scheduleJournal(tx, seasonId, nextJournalAt(now));
+    const firstJournal = nextJournalAtFor(settings.speed, now, now);
+    await scheduleJournal(tx, seasonId, firstJournal, journalDayKey(settings.speed, now, firstJournal));
+  });
+  return getLobby(db, playerId, roomId);
+}
+
+/** The owner sets the next season's length, speed and truce while the room is in its lobby. */
+export async function setSeasonSettings(
+  db: Db,
+  playerId: string,
+  roomId: string,
+  patch: { days?: number | undefined; speed?: number | undefined; truce?: boolean | undefined },
+): Promise<RoomLobbyView> {
+  const clean: Partial<SeasonSettings> = {
+    ...(patch.days !== undefined ? { days: patch.days } : {}),
+    ...(patch.speed !== undefined ? { speed: patch.speed } : {}),
+    ...(patch.truce !== undefined ? { truce: patch.truce } : {}),
+  };
+  const bad = validateSeasonSettings(clean);
+  if (bad) throw new ApiError(400, bad);
+  await db.transaction(async (tx) => {
+    const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
+    const [me] = await tx.query<{ role: string }>(
+      'select role from room_members where room_id = $1 and player_id = $2 and left_at is null',
+      [roomId, playerId],
+    );
+    if (!room || !me) throw new ApiError(404, 'not_found');
+    if (me.role !== 'owner') throw new ApiError(403, 'forbidden');
+    const season = await currentSeason(tx, roomId);
+    if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
+    if (season?.status === 'lobby') {
+      const next = { ...seasonSettingsFrom(season.config), ...clean };
+      await tx.query('update seasons set config = config || $2::jsonb where id = $1', [
+        season.id,
+        JSON.stringify(next),
+      ]);
+    } else {
+      // Between seasons: open the next lobby season now so the settings have a home.
+      await tx.query(
+        `insert into seasons (room_id, number, status, config) values ($1, $2, 'lobby', $3::jsonb)`,
+        [roomId, (season?.number ?? 0) + 1, JSON.stringify({ ...DEFAULT_SEASON_SETTINGS, ...clean })],
+      );
+    }
   });
   return getLobby(db, playerId, roomId);
 }

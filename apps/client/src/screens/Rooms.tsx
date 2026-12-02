@@ -3,7 +3,14 @@
  * running season's map. Every screen is a Phaser panel; the only DOM is the name/code input.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CreateRoomCommand, inviteLink, JoinRoomCommand, ROOM } from '@mamalik/shared';
+import {
+  CreateRoomCommand,
+  inviteLink,
+  JoinRoomCommand,
+  ROOM,
+  SEASON_SETTINGS,
+  type SeasonSettings,
+} from '@mamalik/shared';
 import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonMapView } from '../api.ts';
 import { arDigits as ar } from '../digits.ts';
 import { errorMessage } from '../format.ts';
@@ -70,6 +77,22 @@ const seasonLine = (r: RoomSummary): string => {
   if (r.season.status === 'lobby') return `${players} · مستنيين البداية`;
   return `${players} · الموسم ${ar(r.season.number)} شغال`;
 };
+
+/** "7 أيام لعب، حوالي 21 ساعة في الحقيقة" (Arabic-Indic digits on screen). */
+function seasonLengthText(s: SeasonSettings): string {
+  const days = `${ar(s.days)} ${s.days === 1 ? 'يوم' : s.days <= 10 ? 'أيام' : 'يوم'}`;
+  if (s.speed === 1) return `مدته ${days}`;
+  const hours = Math.round((s.days * 24) / s.speed);
+  const real = hours >= 48 ? `${ar(Math.round(hours / 24))} يوم` : `${ar(hours)} ساعة`;
+  return `${days} لعب، حوالي ${real} في الحقيقة`;
+}
+
+function seasonPaceText(s: SeasonSettings): string {
+  if (s.speed === 1) return s.truce ? 'موسم عادي.' : 'موسم عادي من غير هدنة الليل.';
+  const cap = Math.round((12 / s.speed) * 60);
+  const capText = cap >= 60 ? `${ar(Math.round(cap / 6) / 10)} ساعة` : `${ar(cap)} دقيقة`;
+  return `كل حاجة أسرع ${ar(s.speed)} مرات: الإنتاج والبنا والمشي. المخزن يتملى في ${capText}.${s.truce ? ' الهدنة شغالة بالليل.' : ''}`;
+}
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
 
@@ -490,6 +513,17 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     }
   }
 
+  async function saveSettings(patch: Partial<SeasonSettings>) {
+    setActionError(null);
+    try {
+      const { room: r } = await api.roomSettings(roomId, patch);
+      play('page');
+      setRoom(r);
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
+  }
+
   async function copy(what: 'link' | 'code', text: string) {
     const ok = await copyText(text);
     play(ok ? 'confirm' : 'page');
@@ -526,6 +560,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const owner = room.members.find((m) => m.role === 'owner');
   const seatsShown = Math.min(room.maxMembers - count, Math.max(1, short));
 
+  const settings = room.season?.settings ?? { days: ROOM.seasonDays, speed: 1, truce: true };
   const startArea: Block[] = room.isOwner
     ? [
         {
@@ -536,7 +571,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
               ? `محتاجين ${ar(short)} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان عشان تبدأ الموسم (أقل حاجة ${ar(room.minPlayers)}).`
               : confirm === 'start'
                 ? 'بعد البداية محدش يقدر يدخل الغرفة لحد آخر الموسم. متأكد؟'
-                : `جاهزين: ${ar(count)} لاعيبة. الموسم ${ar(room.season?.number ?? 1)} مدته ${ar(ROOM.seasonDays)} يوم.`,
+                : `جاهزين: ${ar(count)} لاعيبة. الموسم ${ar(room.season?.number ?? 1)}: ${seasonLengthText(settings)}.`,
         },
         {
           k: 'button',
@@ -603,6 +638,43 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
         ...startArea,
         ...cardError(actionError ?? error),
       ],
+    },
+    {
+      k: 'card',
+      title: 'إعدادات الموسم',
+      children: room.isOwner
+        ? [
+            {
+              k: 'stepper',
+              label: 'عدد أيام اللعب',
+              value: settings.days,
+              min: SEASON_SETTINGS.days.min,
+              max: SEASON_SETTINGS.days.max,
+              onChange: (days) => void saveSettings({ days }),
+            },
+            { k: 'text', text: 'سرعة الوقت', tone: 'muted', size: 14 },
+            {
+              k: 'chips',
+              items: SEASON_SETTINGS.speeds.map((speed) => ({
+                label: speed === 1 ? 'عادي' : `×${ar(speed)}`,
+                on: settings.speed === speed,
+                disabled: busy !== null,
+                // A fast season usually wants the night truce off; the owner can turn it back on.
+                onTap: () =>
+                  void saveSettings(speed > 1 && settings.speed === 1 ? { speed, truce: false } : { speed }),
+              })),
+            },
+            { k: 'text', text: `هدنة الليل (من ${ar(1)} لـ ${ar(9)} الصبح)`, tone: 'muted', size: 14 },
+            {
+              k: 'chips',
+              items: [
+                { label: 'شغالة', on: settings.truce, onTap: () => void saveSettings({ truce: true }) },
+                { label: 'مقفولة', on: !settings.truce, onTap: () => void saveSettings({ truce: false }) },
+              ],
+            },
+            { k: 'text', text: seasonPaceText(settings), tone: settings.speed > 1 ? 'gold' : 'muted' },
+          ]
+        : [{ k: 'text', text: `${seasonLengthText(settings)}. ${seasonPaceText(settings)}`, tone: 'muted' }],
     },
     {
       k: 'buttons',
