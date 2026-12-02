@@ -29,9 +29,6 @@ import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { sameDraft, sameSquads, type Draft } from './draft.ts';
 import { FormationScene } from './FormationScene.ts';
 
-const KEY = 'mamalikFormation';
-const inEditor = (state: unknown): boolean => !!(state as Record<string, unknown> | null)?.[KEY];
-
 const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortPieces: [...v.fortPieces] });
 
 /**
@@ -74,6 +71,7 @@ export function FormationEditor({
   onClose,
   onBarracks,
   attack,
+  navBack,
 }: {
   roomId: string;
   regionId: string;
@@ -83,6 +81,11 @@ export function FormationEditor({
   /** Empty garrison: back to the region card, where the barracks trains. */
   onBarracks: () => void;
   attack?: AttackSource;
+  /**
+   * The season's navigation stack owns the history entry (seasonNav.ts). The editor hands it its answer to the
+   * back gesture: true = closed, false = unsaved changes (it asks first and stays).
+   */
+  navBack: (onBack: (() => boolean) | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<FormationScene | null>(null);
@@ -128,33 +131,29 @@ export function FormationEditor({
   const finish = useCallback((then?: () => void) => {
     if (closing.current) return;
     closing.current = true;
-    if (inEditor(history.state)) history.back();
     (then ?? actions.current.onClose)();
   }, []);
 
-  // One history step: back closes the editor (asking first when something is not saved).
+  // The back gesture (through the season's nav): closes, or asks first when something is not saved.
   useEffect(() => {
-    history.pushState({ ...(history.state as object | null), [KEY]: regionId }, '');
-    const onPop = (e: PopStateEvent) => {
-      if (closing.current || inEditor(e.state)) return;
+    navBack(() => {
+      if (closing.current) return true;
       if (sameDraft(draft.current, saved.current)) {
         closing.current = true;
-        actions.current.onClose();
-        return;
+        return true;
       }
-      history.pushState({ ...(history.state as object | null), [KEY]: regionId }, '');
       scene.current?.requestClose();
-    };
+      return false;
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') scene.current?.requestClose();
     };
-    window.addEventListener('popstate', onPop);
     window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('popstate', onPop);
+      navBack(null);
       window.removeEventListener('keydown', onKey);
     };
-  }, [regionId]);
+  }, [navBack]);
 
   /** Runs one server call; the answer becomes the truth on screen. */
   const run = useCallback(

@@ -46,7 +46,7 @@ import { FormationEditor, type AttackSource } from '../formation/FormationEditor
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, resultBar, warningBanner, type MarchDraft } from './marchCard.ts';
 import { arrivalText, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
-import { marchIn, OverlayHistory, sheetIn } from './marchHistory.ts';
+import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 
 const TOAST_MS = 2500;
@@ -88,6 +88,9 @@ export function SeasonMapScreen({
   const [stockOpen, setStockOpen] = useState(false);
   const [arenaOpen, setArenaOpen] = useState(false);
   const [formationFor, setFormationFor] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  /** The open formation editor's answer to the back gesture (false = unsaved, it asks first). */
+  const editorBack = useRef<(() => boolean) | null>(null);
   const toastId = useRef(0);
   // One toast at a time, each about 2.5 s; the rest wait in line (never stacked, never left behind).
   const toastQueue = useRef<Toast[]>([]);
@@ -175,6 +178,7 @@ export function SeasonMapScreen({
         .then(({ battle }) => {
           const me = initialMap.kingdoms.find((k) => k.id === initialMap.myKingdomId)?.name;
           setReplay({ battle, viewer: viewer ?? (battle.attacker.name === me ? 'attacker' : 'defender') });
+          navRef.current?.open('replay');
         })
         .catch((err) => say(errorMessage(err), 'bad'));
     },
@@ -217,19 +221,23 @@ export function SeasonMapScreen({
     setMove({ open: false, to: null, counts: {} });
     scene.current?.clearSelection();
   }, []);
-  const hist = useRef<OverlayHistory | null>(null);
-  hist.current ??= new OverlayHistory(window.history);
+  // One navigation stack for every overlay on the map (seasonNav.ts): the back gesture closes the top one,
+  // and nothing ever goes back further than it pushed.
+  const backHandlers = useRef<(id: OverlayId) => boolean>(() => true);
+  const navRef = useRef<SeasonNav | null>(null);
+  navRef.current ??= new SeasonNav(window.history, (id) => backHandlers.current(id));
+  const nav = navRef.current;
   const close = useCallback(() => {
-    // Leave the card's history step (at most one back); the popstate below then drops the card.
-    if (!hist.current?.leave()) drop();
-  }, [drop]);
+    drop();
+    nav.close('card');
+  }, [drop, nav]);
   const open = useCallback(
     (id: string | null) => {
       if (id === null) {
         close();
         return;
       }
-      hist.current?.openCard(id);
+      nav.open('card');
       setOpenSlot(null);
       setConfirmCancel(null);
       setUnit(null);
@@ -237,7 +245,7 @@ export function SeasonMapScreen({
       setToast(null);
       setSelected(id);
     },
-    [close],
+    [close, nav],
   );
   const select = useRef(open);
   select.current = (id: string | null) => {
@@ -263,17 +271,16 @@ export function SeasonMapScreen({
     if (marchRef.current) return;
     setConfirmRecall(null);
     setArmyIds(ids);
+    nav.open('army');
   };
 
   useEffect(() => {
-    const onPop = (e: PopStateEvent) => {
-      hist.current?.landed(e.state);
-      if (!sheetIn(e.state)) drop();
-      // Back while planning a march cancels it.
-      if (!marchIn(e.state) && marchRef.current) quitMarch.current();
-    };
+    const onPop = () => nav.landed();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && (sheetIn(history.state) || marchIn(history.state))) close();
+      // Escape works like the back gesture: the top overlay closes (the editor asks first).
+      if (e.key !== 'Escape') return;
+      const top = nav.top();
+      if (top && top !== 'editor' && backHandlers.current(top)) nav.close(top);
     };
     window.addEventListener('popstate', onPop);
     window.addEventListener('keydown', onKey);
@@ -281,7 +288,7 @@ export function SeasonMapScreen({
       window.removeEventListener('popstate', onPop);
       window.removeEventListener('keydown', onKey);
     };
-  }, [close, drop]);
+  }, [nav]);
 
   // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
   useEffect(() => {
@@ -468,7 +475,7 @@ export function SeasonMapScreen({
           confirmCancel,
           move,
           onExplain: (text) => say(text, 'bad'),
-          onFormation: () => setFormationFor(selected),
+          onFormation: () => openEditor(selected),
           onPick: (u) => setUnit(u),
           onCount: (n) => setCount(Math.max(1, Math.min(batchCap, n))),
           onTrain: () => {
@@ -509,6 +516,72 @@ export function SeasonMapScreen({
           },
         }
       : undefined;
+  // Each overlay closes on screen first, then gives back its own history entry (never more).
+  const closeArmy = () => {
+    setArmyIds(null);
+    nav.close('army');
+  };
+  const closeStock = () => {
+    setStockOpen(false);
+    nav.close('stock');
+  };
+  const closeMenu = () => {
+    setMenuOpen(false);
+    nav.close('menu');
+  };
+  const closeArena = () => {
+    setArenaOpen(false);
+    nav.close('arena');
+  };
+  const closeReplay = () => {
+    setReplay(null);
+    nav.close('replay');
+  };
+  const closeEditor = () => {
+    editorBack.current = null;
+    setFormationFor(null);
+    setAttackEdit(null);
+    nav.close('editor');
+  };
+  const openEditor = (regionId: string) => {
+    setFormationFor(regionId);
+    nav.open('editor');
+  };
+  /** The back gesture closed this overlay (its entry is already gone): update the screen to match. */
+  backHandlers.current = (id) => {
+    switch (id) {
+      case 'card':
+        drop();
+        return true;
+      case 'march':
+        quitMarch.current();
+        return true;
+      case 'army':
+        setArmyIds(null);
+        return true;
+      case 'stock':
+        setStockOpen(false);
+        return true;
+      case 'menu':
+        setMenuOpen(false);
+        return true;
+      case 'arena':
+        setArenaOpen(false);
+        return true;
+      case 'replay':
+        setReplay(null);
+        return true;
+      case 'editor': {
+        const ask = editorBack.current;
+        if (ask && !ask()) return false;
+        editorBack.current = null;
+        setFormationFor(null);
+        setAttackEdit(null);
+        return true;
+      }
+    }
+  };
+
   // ---------------------------------------------------------------- march flow
   const loadTemplates = () =>
     void api
@@ -539,13 +612,12 @@ export function SeasonMapScreen({
       .map((r) => ({ id: r.id, name: r.name ?? 'إقليم' }));
   const endMarch = () => {
     quitMarch.current();
-    // Leave the march's history step too (one back at most).
-    hist.current?.leave();
+    nav.close('march');
   };
   const beginMarch = (d: MarchDraft) => {
     marchRef.current = d;
-    // The card's history step becomes the march's: no back(), the address never changes.
-    hist.current?.enterMarch();
+    // The card's history entry becomes the march's: nothing popped, the address never changes.
+    nav.swap('card', 'march');
     drop();
     loadTemplates();
     setMarch(d);
@@ -651,7 +723,10 @@ export function SeasonMapScreen({
                 : m,
             ),
           onFormation: (f) => setMarch((m) => (m ? { ...m, formation: f } : m)),
-          onEditFormation: () => setAttackEdit({ armyId: null }),
+          onEditFormation: () => {
+            setAttackEdit({ armyId: null });
+            nav.open('editor');
+          },
           onGoal: (g) => setMarch((m) => (m ? { ...m, goal: g } : m)),
           onRaidAction: (a) => setMarch((m) => (m ? { ...m, raidAction: a } : m)),
           onBurn: (b) => setMarch((m) => (m ? { ...m, burn: b } : m)),
@@ -722,7 +797,7 @@ export function SeasonMapScreen({
             .recallArmy(roomId, a.id)
             .then(({ serverNow, arrivesAt }) => {
               syncGameClock(serverNow);
-              setArmyIds(null);
+              closeArmy();
               say(arrivesAt ? `الجيش راجع، يوصل ${arrivalText(arrivesAt, serverNow)}` : 'الجيش راجع', 'good');
               return reload();
             })
@@ -734,10 +809,11 @@ export function SeasonMapScreen({
         },
         onFormation: (a) => {
           loadTemplates();
-          setArmyIds(null);
+          closeArmy();
           setAttackEdit({ armyId: a.id });
+          nav.open('editor');
         },
-        onClose: () => setArmyIds(null),
+        onClose: closeArmy,
       })
     : null;
 
@@ -782,6 +858,54 @@ export function SeasonMapScreen({
 
   const card = selected ? regionCardModel(map, selected, close, build, train, war) : null;
 
+  // ---------------------------------------------------------------- overlays and the back gesture
+  const menuModel = menuOpen
+    ? {
+        title: 'القايمة',
+        maxHeight: 0.6,
+        onClose: closeMenu,
+        blocks: [
+          {
+            k: 'row' as const,
+            title: 'المخزون',
+            subtitle: 'الموارد، الإنتاج والأكل',
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              if (!economy) return;
+              setStockOpen(true);
+              nav.open('stock');
+            },
+          },
+          {
+            k: 'row' as const,
+            title: 'ساحة التدريب',
+            subtitle: 'جرّب تشكيلتك قدام جيش وهمي',
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              setArenaOpen(true);
+              nav.open('arena');
+            },
+          },
+          {
+            k: 'row' as const,
+            title: 'غرفك',
+            subtitle: 'اخرج من الموسم لقايمة الغرف',
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              // The only way out of the season: after the menu's own entry is gone, go to the rooms.
+              setMenuOpen(false);
+              nav.close('menu', onHome);
+            },
+          },
+        ],
+      }
+    : null;
+
   return (
     <div className="world-map-wrap season-map">
       <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={`خريطة ${roomName}`} pixelArt />
@@ -790,7 +914,14 @@ export function SeasonMapScreen({
           mode="float"
           className="season-hud-host"
           label="المخزون"
-          model={{ blocks: [hudBlock(economy, () => setStockOpen(true))] }}
+          model={{
+            blocks: [
+              hudBlock(economy, () => {
+                setStockOpen(true);
+                nav.open('stock');
+              }),
+            ],
+          }}
         />
       )}
       <PanelCanvas
@@ -826,8 +957,20 @@ export function SeasonMapScreen({
               k: 'tools',
               items: [
                 { glyph: 'fit' as const, onTap: () => scene.current?.toggleFar() },
-                { glyph: 'armies' as const, onTap: () => setArenaOpen(true) },
-                { glyph: 'list' as const, onTap: onHome },
+                {
+                  glyph: 'armies' as const,
+                  onTap: () => {
+                    setArenaOpen(true);
+                    nav.open('arena');
+                  },
+                },
+                {
+                  glyph: 'list' as const,
+                  onTap: () => {
+                    setMenuOpen(true);
+                    nav.open('menu');
+                  },
+                },
               ],
             },
           ],
@@ -868,28 +1011,29 @@ export function SeasonMapScreen({
           regionId={attackEdit?.armyId ?? 'attack'}
           color={mine?.color ?? 0}
           attack={attackSource}
-          onClose={() => setAttackEdit(null)}
-          onBarracks={() => setAttackEdit(null)}
+          navBack={(fn) => (editorBack.current = fn)}
+          onClose={closeEditor}
+          onBarracks={closeEditor}
         />
       )}
-      {replay && (
-        <ArenaPlayer battle={replay.battle} viewer={replay.viewer} onClose={() => setReplay(null)} />
-      )}
-      {arenaOpen && <TrainingArena roomId={roomId} onClose={() => setArenaOpen(false)} />}
+      {replay && <ArenaPlayer battle={replay.battle} viewer={replay.viewer} onClose={closeReplay} />}
+      {arenaOpen && <TrainingArena roomId={roomId} onClose={closeArena} />}
       {formationFor && (
         <FormationEditor
           roomId={roomId}
           regionId={formationFor}
           color={mine?.color ?? 0}
-          onClose={() => setFormationFor(null)}
+          navBack={(fn) => (editorBack.current = fn)}
+          onClose={closeEditor}
           onBarracks={() => {
-            setFormationFor(null);
+            closeEditor();
             say('الثكنة في كارت الإقليم: درّب من هنا', 'info');
           }}
         />
       )}
+      {menuModel && <PanelCanvas mode="modal" label="القايمة" model={menuModel} />}
       {economy && stockOpen && !card && (
-        <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, () => setStockOpen(false))} />
+        <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, closeStock)} />
       )}
       {card && (
         <PanelCanvas

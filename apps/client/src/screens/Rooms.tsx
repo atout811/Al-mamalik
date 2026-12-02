@@ -12,6 +12,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
+import { stayInSeason } from '../season/seasonNav.ts';
 import { syncGameClock } from '../season/gameClock.ts';
 import { clip, emptySeats, memberRows } from './roomArt.ts';
 
@@ -99,6 +100,11 @@ export function Rooms() {
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       const next = viewOf(e.state) ?? { k: 'home' };
+      // Inside a running season back never leaves the map: only the menu's "غرفك" does (go home).
+      if (stayInSeason(current.current, next)) {
+        history.pushState(navState(current.current as View), '');
+        return;
+      }
       // Reaching home by back: add a step again so the next back doesn't leave the game.
       if (next.k === 'home') history.pushState(navState(next), '');
       show(next);
