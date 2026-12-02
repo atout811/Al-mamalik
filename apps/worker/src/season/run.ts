@@ -8,6 +8,7 @@ import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { buildApp } from '../../../server/src/app.ts';
 import { processDueEvents } from '../../../server/src/services/events.ts';
 import { seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
+import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import { ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
 import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
@@ -29,6 +30,8 @@ const db = await createTestDb();
 let clock = T0;
 const master = mulberry32(hashSeed(seed));
 let seedCounter = 0;
+// March battles fire in the worker and draw their own seed: make those reproducible too.
+setBattleSeedSource(() => `${seed}-battle-${seedCounter++}`);
 const app = buildApp({
   db,
   verifyToken: async (token) => ({ id: token.slice(5) }),

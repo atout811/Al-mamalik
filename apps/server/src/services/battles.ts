@@ -20,7 +20,13 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
 /** A fresh secret seed (GDD §8): drawn when the battle fires, stored, never sent to a client. */
-export const newSeed = (): string => randomBytes(16).toString('hex');
+let seedSource: () => string = () => randomBytes(16).toString('hex');
+export const newSeed = (): string => seedSource();
+
+/** Headless runs (the bot season) swap in a seeded source so a whole season is reproducible. Never in production. */
+export function setBattleSeedSource(source: (() => string) | null): void {
+  seedSource = source ?? (() => randomBytes(16).toString('hex'));
+}
 
 export interface RecordBattle {
   seasonId: string;
