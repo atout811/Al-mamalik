@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
+import { destroyGame } from '../ui/gameLife.ts';
 import {
   expandTemplate,
   FORMATION,
@@ -218,19 +219,22 @@ export function FormationEditor({
     [roomId, regionId, run],
   );
 
-  // Mount the Phaser game once the first view is in.
-  const ready = view !== null;
+  // Boot the Phaser game (textures, sprites) while the formation is still on its way from the server; the
+  // scene waits for the first view, then draws.
   useEffect(() => {
     const el = host.current;
-    if (!el || !ready) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    if (!el) return;
+    // Same 2× ceiling as the map: a 3× phone fills 2.25 times the pixels for no visible gain in pixel art.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let game: Phaser.Game | undefined;
     let stopped = false;
     const start = () => {
-      if (game || stopped || !viewRef.current) return;
+      if (game || stopped) return;
       const s = new FormationScene(
         {
-          regionName: viewRef.current.regionName,
+          get regionName() {
+            return viewRef.current?.regionName ?? '';
+          },
           kind: attackRef.current ? 'attack' : 'defence',
           fordKey: attackRef.current ? (attackRef.current.targetRegionId ?? undefined) : regionId,
           faction: factionForKingdom(color),
@@ -297,9 +301,9 @@ export function FormationEditor({
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
       scene.current = null;
-      game?.destroy(true);
+      destroyGame(game);
     };
-  }, [ready, color, save, finish, regionId]);
+  }, [color, save, finish, regionId]);
 
   // ---------------------------------------------------------------- template menu
 

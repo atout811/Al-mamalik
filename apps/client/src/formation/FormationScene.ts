@@ -198,6 +198,7 @@ export class FormationScene extends Phaser.Scene {
   private modalOpen = false;
   private counter?: Phaser.GameObjects.Text;
   private saveBtn?: KitButton;
+  private waitingForView = false;
 
   constructor(
     private readonly opts: FormationSceneOpts,
@@ -217,6 +218,9 @@ export class FormationScene extends Phaser.Scene {
   create() {
     this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(WORLD.grass);
+    // Booted before the server answered: the art is in, the board comes with the first view (`refresh`).
+    this.waitingForView = !this.opts.view();
+    if (this.waitingForView) return;
     prepareKit(this);
     registerTsAnimations(this);
     this.w = this.scale.width / this.dpr;
@@ -253,6 +257,10 @@ export class FormationScene extends Phaser.Scene {
   /** The host replaced the draft (template picked, saved, reloaded). */
   refresh() {
     if (!this.sys.isActive()) return;
+    if (this.waitingForView) {
+      if (this.opts.view()) this.scene.restart();
+      return;
+    }
     this.draft = this.opts.draft();
     if (this.sel?.kind === 'squad' && !this.draft.cells[this.sel.index]) this.sel = null;
     if (this.sel?.kind === 'piece' && !this.draft.fortPieces[this.sel.index]) this.sel = null;
