@@ -70,6 +70,7 @@ export class PanelScene extends Phaser.Scene {
   private fixed!: Phaser.GameObjects.Container;
   private body!: Phaser.Cameras.Scene2D.Camera;
   private scroll = 0;
+  private focusedInput: string | null = null;
   private contentH = 0;
   private view = { x: 0, y: 0, w: 0, h: 0 };
   private inputs: { id: string; x: number; y: number; w: number; h: number }[] = [];
@@ -220,6 +221,17 @@ export class PanelScene extends Phaser.Scene {
     this.rebuild();
   }
 
+  setFocusedInput(id: string | null): void {
+    this.focusedInput = id;
+    if (this.built) this.setScroll(this.scrollForFocusedInput());
+  }
+
+  private scrollForFocusedInput(): number {
+    const input = this.inputs.find((rect) => rect.id === this.focusedInput);
+    if (!input) return this.scroll;
+    return Math.min(input.y, Math.max(this.scroll, input.y + input.h - this.view.h));
+  }
+
   private inBody(p: Phaser.Input.Pointer): boolean {
     const x = p.x / this.zoom;
     const y = p.y / this.zoom - this.fixed.y;
@@ -254,7 +266,9 @@ export class PanelScene extends Phaser.Scene {
           top: top + this.fixed.y,
           width: i.w,
           height: i.h,
-          visible: top >= this.view.y - 2 && top + i.h <= this.view.y + this.view.h + 2,
+          visible:
+            i.id === this.focusedInput ||
+            (top >= this.view.y - 2 && top + i.h <= this.view.y + this.view.h + 2),
         };
       }),
     );
@@ -293,7 +307,8 @@ export class PanelScene extends Phaser.Scene {
       this.buildSheet(w, h);
     }
     this.positionSheet(this.fixed.y);
-    this.setScroll(this.scroll);
+    // The mobile keyboard can resize the panel while its native input still has focus.
+    this.setScroll(this.scrollForFocusedInput());
     this.pushInputs();
   }
 
