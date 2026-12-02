@@ -112,6 +112,8 @@ export function regionCardModel(
   build?: BuildUi & { now: number },
   /** Your own region's army controls (train, garrison, move troops). */
   train?: TrainUi,
+  /** Step 9: send an army from here (own region) or at this land (from a region that reaches it). */
+  war?: { onAttack?: () => void; attackFrom?: string; danger?: string },
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -165,6 +167,7 @@ export function regionCardModel(
       size: 14,
     });
   }
+  if (war?.danger) blocks.splice(2, 0, dangerChip(war.danger));
   if (mine && build) {
     blocks.splice(blocks.length - 1, 1);
     if (r.economy && !r.economy.supplied)
@@ -190,6 +193,8 @@ export function regionCardModel(
         onTap: train.onFormation,
       });
     blocks.push(...garrisonBlocks(map, r, train));
+    if (war?.onAttack)
+      blocks.push({ k: 'button', label: 'هجوم: ابعت جيش من هنا', color: 'red', onTap: war.onAttack });
   } else if (mine) {
     const troops = Object.values(r.garrison ?? {}).reduce((s, n) => s + (n ?? 0), 0);
     blocks.push({
@@ -212,6 +217,13 @@ export function regionCardModel(
       tone: 'muted',
       size: 14,
     });
+    if (war?.onAttack)
+      blocks.push({
+        k: 'button',
+        label: war.attackFrom ? `هجوم من ${war.attackFrom}` : 'هجوم',
+        color: 'red',
+        onTap: war.onAttack,
+      });
   }
   return {
     siteArt: true,

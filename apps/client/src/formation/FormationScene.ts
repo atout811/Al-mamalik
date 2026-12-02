@@ -98,6 +98,8 @@ const PIECE_NAME = { fence: 'سياج', wall: 'سور', tower: 'برج' } as con
 
 export interface FormationSceneOpts {
   readonly regionName: string;
+  /** Step 9: an army's attack formation (8 squads, no fort). */
+  readonly kind?: 'defence' | 'attack';
   readonly faction: Faction;
   /** Owner colour for count badges. */
   readonly tint: number;
@@ -268,7 +270,7 @@ export class FormationScene extends Phaser.Scene {
 
   private get ctx(): DraftContext {
     const v = this.opts.view();
-    return { garrison: v.garrison, fortLevel: v.fortLevel };
+    return { garrison: v.garrison, fortLevel: v.fortLevel, kind: this.opts.kind ?? 'defence' };
   }
 
   private cellRect(c: Cell): Rect {
@@ -560,7 +562,7 @@ export class FormationScene extends Phaser.Scene {
         stroke: '#2b2118',
       },
     );
-    const cap = boardSquadCap('defence', this.ctx.fortLevel);
+    const cap = boardSquadCap(this.ctx.kind ?? 'defence', this.ctx.fortLevel);
     const hint = kitText(this, R.x + R.w - 8, R.y + R.h / 2 + 11, `الساحة ${arDigits(cap)}`, {
       size: 12,
       color: COLORS.cream,

@@ -1,0 +1,396 @@
+/**
+ * The march sheets of the season map (step 9), built only from the panel kit:
+ * - the setup sheet: units from the garrison, attack formation, goal (occupy / raid: loot or burn), the arrival
+ *   with the truce shift, and the red "ابعت الجيش";
+ * - the army sheet for a tapped marker (owner, size, target and time for my own, recall);
+ * - the red warning banner under the HUD and the battle result chip ("شوف المعركة").
+ */
+import {
+  arrivalLabel,
+  MARCH_RULES,
+  SIM_UNITS,
+  type FormationCell,
+  type FormationTemplateView,
+  type MapArmyView,
+  type MapWarningView,
+  type SeasonMapView,
+  type SimCounts,
+} from '@mamalik/shared';
+import type { BattleListItem } from '../api.ts';
+import { arDigits } from '../digits.ts';
+import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { durationText } from './economyView.ts';
+import { chipTime } from './mapArmies.ts';
+import { goalsFor, SIZE_NAME } from './marchView.ts';
+import { SITE_NAME } from './siteArt.ts';
+import { countTotal, UNIT_PLURAL } from './trainView.ts';
+
+export type MarchFormation =
+  { kind: 'auto' } | { kind: 'template'; id: string } | { kind: 'cells'; cells: FormationCell[] };
+
+export type MarchDraft = {
+  from: string;
+  target: string | null;
+  counts: SimCounts;
+  formation: MarchFormation;
+  goal: 'occupy' | 'raid' | null;
+  raidAction: 'loot' | 'burn';
+  burn: { type: 'site' | 'slot'; position: number } | null;
+  preview: { arrivesAt: number; truceHours: number } | null;
+  previewFailed: string | null;
+};
+
+export type MarchUi = {
+  map: SeasonMapView;
+  draft: MarchDraft;
+  /** Own regions with soldiers that can reach the target (more than one: the player picks). */
+  sources: { id: string; name: string }[];
+  templates: readonly FormationTemplateView[];
+  now: number;
+  busy: boolean;
+  onFrom: (id: string) => void;
+  onCount: (u: (typeof SIM_UNITS)[number], n: number) => void;
+  onFormation: (f: MarchFormation) => void;
+  onEditFormation: () => void;
+  onGoal: (g: 'occupy' | 'raid') => void;
+  onRaidAction: (a: 'loot' | 'burn') => void;
+  onBurn: (b: { type: 'site' | 'slot'; position: number }) => void;
+  onExplain: (text: string) => void;
+  onSend: () => void;
+  onClose: () => void;
+};
+
+const name = (map: SeasonMapView, id: string | null) =>
+  map.regions.find((r) => r.id === id)?.name ?? 'أرض مجهولة';
+
+/** What is still missing before the army can leave, or null when it is ready. */
+export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
+  if (!d.target) return 'اختار الأرض اللي هتهجم عليها';
+  if (countTotal(d.counts) <= 0) return 'اختار الجنود اللي هيطلعوا';
+  const goals = goalsFor(map, d.target);
+  if (!d.goal || (d.goal === 'occupy' && !goals.occupy) || (d.goal === 'raid' && !goals.raid))
+    return 'اختار الهدف: احتلال ولا غارة';
+  if (d.goal === 'raid' && d.raidAction === 'burn' && !d.burn) return 'اختار المبنى اللي هتحرقه';
+  return null;
+}
+
+/** The setup sheet, opened once a target is picked on the map. */
+export function marchSheet(ui: MarchUi): PanelModel {
+  const { map, draft: d } = ui;
+  const from = map.regions.find((r) => r.id === d.from);
+  const target = map.regions.find((r) => r.id === d.target);
+  const owner = target?.ownerId ? map.kingdoms.find((k) => k.id === target.ownerId) : undefined;
+  const blocks: Block[] = [
+    { k: 'title', text: `هجوم على ${name(map, d.target)}`, color: 'red' },
+    {
+      k: 'text',
+      text: owner
+        ? `أرض ${owner.name}${target?.isCapital ? '، وده عاصمته: غارة بس' : ''}`
+        : 'أرض قطاع طرق: لو كسبت تبقى بتاعتك',
+      size: 14,
+      tone: 'muted',
+    },
+  ];
+  if (ui.sources.length > 1)
+    blocks.push(
+      { k: 'heading', text: 'الجيش طالع من' },
+      {
+        k: 'chips',
+        items: ui.sources.map((s) => ({ label: s.name, on: s.id === d.from, onTap: () => ui.onFrom(s.id) })),
+      },
+    );
+
+  blocks.push({ k: 'heading', text: 'الجنود' });
+  let any = false;
+  for (const u of SIM_UNITS) {
+    const have = from?.garrison?.[u] ?? 0;
+    if (have < 1) continue;
+    any = true;
+    blocks.push({
+      k: 'stepper',
+      label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
+      value: d.counts[u] ?? 0,
+      min: 0,
+      max: have,
+      step: have >= 50 ? 5 : 1,
+      onChange: (n) => ui.onCount(u, n),
+    });
+  }
+  if (!any) blocks.push({ k: 'text', text: 'مفيش جنود في الإقليم ده. درّب في الثكنة الأول.', tone: 'muted' });
+
+  const attack = ui.templates.filter((t) => t.kind === 'attack');
+  blocks.push(
+    { k: 'heading', text: 'التشكيلة' },
+    {
+      k: 'chips',
+      items: [
+        { label: 'تلقائي', on: d.formation.kind === 'auto', onTap: () => ui.onFormation({ kind: 'auto' }) },
+        ...attack.map((t) => ({
+          label: t.name,
+          on: d.formation.kind === 'template' && d.formation.id === t.id,
+          onTap: () => ui.onFormation({ kind: 'template', id: t.id }),
+        })),
+        {
+          label: d.formation.kind === 'cells' ? 'بإيدك ✓' : 'رتّبها بإيدك',
+          on: d.formation.kind === 'cells',
+          onTap: () => ui.onEditFormation(),
+        },
+      ],
+    },
+  );
+
+  const goals = d.target ? goalsFor(map, d.target) : { occupy: false, raid: false };
+  blocks.push(
+    { k: 'heading', text: 'الهدف' },
+    {
+      k: 'chips',
+      items: [
+        {
+          label: 'احتلال',
+          on: d.goal === 'occupy',
+          disabled: !goals.occupy,
+          onTap: () =>
+            goals.occupy ? ui.onGoal('occupy') : ui.onExplain('العاصمة ما بتتحتلش في الموسم ده: غارة بس'),
+        },
+        {
+          label: 'غارة',
+          on: d.goal === 'raid',
+          disabled: !goals.raid,
+          onTap: () => (goals.raid ? ui.onGoal('raid') : ui.onExplain('أرض قطاع الطرق بتتاخد بالاحتلال بس')),
+        },
+      ],
+    },
+  );
+  if (d.goal === 'occupy')
+    blocks.push({
+      k: 'text',
+      text: `لو كسبت: الأرض بتبقى بتاعتك، كل مبنى بينزل مستوى، و${arDigits(MARCH_RULES.stabilizingHours)} ساعة بتطلّع نص إنتاجها.`,
+      size: 14,
+      tone: 'muted',
+    });
+  if (d.goal === 'raid') {
+    blocks.push({
+      k: 'chips',
+      items: [
+        { label: 'نهب', on: d.raidAction === 'loot', onTap: () => ui.onRaidAction('loot') },
+        { label: 'حرق', on: d.raidAction === 'burn', onTap: () => ui.onRaidAction('burn') },
+      ],
+    });
+    if (d.raidAction === 'loot')
+      blocks.push({
+        k: 'text',
+        text: 'بتاخد من مخزونه على قد ما جيشك يشيل، ولحد خُمس المخزون.',
+        size: 14,
+        tone: 'muted',
+      });
+    else {
+      const sites = target?.sites ?? [];
+      const slots = target?.slotCount ?? 0;
+      blocks.push(
+        { k: 'text', text: 'اختار مبنى واحد ينزل مستوى. الحرق ما بينهبش حاجة.', size: 14, tone: 'muted' },
+        {
+          k: 'chips',
+          items: [
+            ...sites.map((s, i) => ({
+              label: `${SITE_NAME[s.kind]} ${'★'.repeat(s.stars)}`,
+              on: d.burn?.type === 'site' && d.burn.position === i,
+              onTap: () => ui.onBurn({ type: 'site', position: i }),
+            })),
+            ...Array.from({ length: slots }, (_, i) => ({
+              label: `خانة ${arDigits(i + 1)}`,
+              on: d.burn?.type === 'slot' && d.burn.position === i,
+              onTap: () => ui.onBurn({ type: 'slot', position: i }),
+            })),
+          ],
+        },
+      );
+    }
+  }
+
+  const blocker = marchBlocker(d, map);
+  if (d.preview) {
+    blocks.push({
+      k: 'text',
+      text: `يوصل ${arrivalLabel(d.preview.arrivesAt, ui.now)} (بعد ${durationText(d.preview.arrivesAt - ui.now)})`,
+      size: 15,
+      tone: 'ink',
+    });
+    if (d.preview.truceHours > 0)
+      blocks.push({
+        k: 'text',
+        text: `هدنة الليل بتأخره ${durationText(d.preview.truceHours * 3_600_000)}: الجيوش بتقف من ${arDigits(1)} لـ ${arDigits(9)} الصبح.`,
+        size: 14,
+        tone: 'gold',
+      });
+    if (owner)
+      blocks.push({
+        k: 'text',
+        text: `${owner.name} هيعرف قبل ما توصل بـ ${arDigits(3)} ساعات، وممكن يعدّل دفاعه.`,
+        size: 14,
+        tone: 'muted',
+      });
+  } else if (d.previewFailed) blocks.push({ k: 'text', text: d.previewFailed, size: 14, tone: 'bad' });
+  else if (countTotal(d.counts) > 0)
+    blocks.push({ k: 'text', text: 'بنحسب وقت الوصول…', size: 14, tone: 'muted' });
+
+  const n = countTotal(d.counts);
+  blocks.push({
+    k: 'buttons',
+    items: [
+      { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+      {
+        label: ui.busy ? 'بيطلع…' : n ? `ابعت الجيش (${arDigits(n)})` : 'ابعت الجيش',
+        color: blocker ? 'grey' : 'red',
+        onTap: () => {
+          if (ui.busy) return;
+          if (blocker) ui.onExplain(blocker);
+          else ui.onSend();
+        },
+      },
+    ],
+  });
+  return { maxHeight: 0.82, onClose: ui.onClose, blocks };
+}
+
+export type ArmySheetUi = {
+  map: SeasonMapView;
+  armies: MapArmyView[];
+  now: number;
+  busy: boolean;
+  confirmRecall: string | null;
+  onRecall: (a: MapArmyView) => void;
+  onFormation: (a: MapArmyView) => void;
+  onClose: () => void;
+};
+
+/** One line per army in a tapped marker. Other players' armies show only owner and rough size. */
+export function armySheet(ui: ArmySheetUi): PanelModel {
+  const { map } = ui;
+  const owner = (a: MapArmyView) => map.kingdoms.find((k) => k.id === a.kingdomId)?.name ?? 'مملكة';
+  const warned = new Set(map.warnings.map((w) => w.armyId));
+  const blocks: Block[] = [
+    {
+      k: 'title',
+      text: ui.armies.length > 1 ? `${arDigits(ui.armies.length)} جيوش على الطريق` : 'جيش على الطريق',
+      color: ui.armies.some((a) => warned.has(a.id)) ? 'red' : 'blue',
+    },
+  ];
+  if (!ui.armies.length) blocks.push({ k: 'text', text: 'الجيش ده وصل خلاص.', tone: 'muted' });
+  for (const a of ui.armies) {
+    const head = a.mine ? 'جيشك' : `جيش ${owner(a)}`;
+    const lines: string[] = [];
+    if (a.mine) {
+      const total = countTotal(a.units ?? {});
+      const goal = a.goal === 'occupy' ? 'احتلال' : a.raidAction === 'burn' ? 'غارة حرق' : 'غارة نهب';
+      lines.push(`${arDigits(total)} جندي · ${a.status === 'returning' ? 'راجع البيت' : goal}`);
+    } else lines.push(SIZE_NAME[a.size]);
+    if (a.targetRegionId && a.arrivesAt)
+      lines.push(
+        `${a.status === 'returning' ? 'لـ' : 'على'} ${name(map, a.targetRegionId)} · يوصل ${arrivalLabel(a.arrivesAt, ui.now)}`,
+      );
+    if (a.cargo) {
+      const loot = Object.values(a.cargo).reduce((s, n) => s + n, 0);
+      if (loot > 0) lines.push(`شايل غنيمة ${arDigits(Math.floor(loot))}`);
+    }
+    blocks.push({ k: 'card', title: head, children: lines.map((t) => ({ k: 'text', text: t, size: 15 })) });
+    if (warned.has(a.id))
+      blocks.push({
+        k: 'text',
+        text: 'جاي عليك. عدّل تشكيلة الإقليم أو ابعت جنود زيادة قبل ما يوصل.',
+        size: 14,
+        tone: 'bad',
+      });
+    if (a.mine && a.status === 'marching')
+      blocks.push({
+        k: 'buttons',
+        items: [
+          { label: 'عدّل التشكيلة', onTap: () => !ui.busy && ui.onFormation(a) },
+          {
+            label: ui.confirmRecall === a.id ? 'أكيد؟ رجّعه' : 'رجّع الجيش',
+            color: 'red',
+            onTap: () => !ui.busy && ui.onRecall(a),
+          },
+        ],
+      });
+  }
+  return { maxHeight: 0.7, onClose: ui.onClose, blocks };
+}
+
+/** Solid red, tappable, under the HUD: the most urgent attack on me (and how many more). */
+export function warningBanner(
+  map: SeasonMapView,
+  now: number,
+  onTap: (w: MapWarningView) => void,
+): Block | null {
+  const list = [...map.warnings].filter((w) => w.arrivesAt > now).sort((a, b) => a.arrivesAt - b.arrivesAt);
+  const w = list[0];
+  if (!w) return null;
+  const who = map.kingdoms.find((k) => k.id === w.attackerKingdomId)?.name ?? 'جيش';
+  const more = list.length > 1 ? ` (+${arDigits(list.length - 1)})` : '';
+  const text = `⚠ جيش ${who} جاي على ${name(map, w.regionId)} · ${chipTime(w.arrivesAt - now)}${more}`;
+  return tapBar(`warn:${text}`, text, 0x8a2a20, COLORS.cream, () => onTap(w));
+}
+
+/** A paper bar with the latest battle and "شوف المعركة"; ✕ on the end side puts it away. */
+export function resultBar(b: BattleListItem, onOpen: () => void, onDismiss: () => void): Block {
+  const where = b.regionName ?? 'المعركة';
+  const verdict =
+    b.role === 'attacker'
+      ? b.won
+        ? `كسبت في ${where}`
+        : `خسرت في ${where}`
+      : b.won
+        ? `صدّيت الهجوم على ${where}`
+        : `خسرت ${where}`;
+  const text = `${verdict} · شوف المعركة ‹`;
+  const bar = tapBar(`result:${b.id}:${text}`, text, WORLD.paper, COLORS.ink, onOpen, onDismiss);
+  return bar;
+}
+
+function tapBar(
+  sig: string,
+  text: string,
+  fill: number,
+  ink: string,
+  onTap: () => void,
+  onDismiss?: () => void,
+): Block {
+  const h = 44;
+  return {
+    k: 'custom',
+    h,
+    sig,
+    draw: ({ scene, parent, w }) => {
+      const g = scene.add.graphics();
+      g.fillStyle(fill, 1).fillRoundedRect(0, 0, w, h, h / 2);
+      g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(0, 0, w, h, h / 2);
+      const room = w - 28 - (onDismiss ? 44 : 0);
+      const t = kitText(scene, w - 16, h / 2, text, { size: 14, bold: true, color: ink }).setOrigin(1, 0.5);
+      if (t.width > room) t.setScale(room / t.width);
+      const c = scene.add.container(0, 0, [g, t]);
+      const zone = scene.add
+        .zone(onDismiss ? 44 : 0, 0, w - (onDismiss ? 44 : 0), h)
+        .setOrigin(0, 0)
+        .setInteractive({ useHandCursor: true });
+      zone.on('pointerdown', () => c.setAlpha(0.8));
+      zone.on('pointerout', () => c.setAlpha(1));
+      zone.on('pointerup', () => {
+        c.setAlpha(1);
+        onTap();
+      });
+      parent.add([c, zone]);
+      if (onDismiss) {
+        const x = kitText(scene, 22, h / 2, '✕', {
+          size: 16,
+          bold: true,
+          color: ink,
+          align: 'center',
+        }).setOrigin(0.5);
+        const dz = scene.add.zone(0, 0, 44, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+        dz.on('pointerup', onDismiss);
+        parent.add([x, dz]);
+      }
+    },
+  };
+}

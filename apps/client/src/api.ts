@@ -589,7 +589,7 @@ const realApi = {
     ),
   createTemplate: (
     roomId: string,
-    body: { name: string; cells: readonly TemplateCell[]; isDefault?: boolean },
+    body: { name: string; cells: readonly TemplateCell[]; isDefault?: boolean; kind?: 'defence' | 'attack' },
   ) =>
     request<{ id: string; templates: FormationTemplateView[] }>(
       'POST',

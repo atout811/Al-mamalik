@@ -4,6 +4,7 @@
  */
 import {
   boardSquadCap,
+  type FormationKind,
   FORMATION,
   SIM_UNITS,
   unassigned,
@@ -22,6 +23,8 @@ export interface Draft {
 export interface DraftContext {
   readonly garrison: SimCounts;
   readonly fortLevel: number;
+  /** Attack boards hold more squads and no fort pieces (step 9). */
+  readonly kind?: FormationKind;
 }
 
 export type Cell = { readonly col: number; readonly row: number };
@@ -58,7 +61,7 @@ export function addSquad(d: Draft, ctx: DraftContext, unit: SimUnit, at: Cell | 
   const blocked = trayBlocked(d, ctx, unit);
   if (blocked) return no(blocked);
   if (at && squadAt(d, at) >= 0) return no('الخانة دي فيها فرقة');
-  if (at && boardCount(d) >= boardSquadCap('defence', ctx.fortLevel))
+  if (at && boardCount(d) >= boardSquadCap(ctx.kind ?? 'defence', ctx.fortLevel))
     return no('الساحة مليانة، حطها في الاحتياط');
   const size = Math.min(FORMATION.squadDefault, remaining(d, ctx)[unit] ?? 0, FORMATION.squadMax);
   const cell: FormationCell = { unit, size, col: at?.col ?? null, row: at?.row ?? null };
@@ -79,7 +82,7 @@ export function moveSquad(d: Draft, ctx: DraftContext, index: number, to: Cell |
   if (other >= 0) {
     const o = cells[other];
     if (o) cells[other] = { ...o, col: s.col, row: s.row };
-  } else if (s.col === null && boardCount(d) >= boardSquadCap('defence', ctx.fortLevel)) {
+  } else if (s.col === null && boardCount(d) >= boardSquadCap(ctx.kind ?? 'defence', ctx.fortLevel)) {
     return no('الساحة مليانة: الحصن بيشيل كده بس');
   }
   cells[index] = { ...s, col: to.col, row: to.row };

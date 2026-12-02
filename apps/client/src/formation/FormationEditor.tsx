@@ -10,8 +10,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import {
+  expandTemplate,
   FORMATION,
   templateFromFormation,
+  type FormationCell,
+  type SimCounts,
   type FormationTemplateView,
   type RegionFormationView,
 } from '@mamalik/shared';
@@ -31,6 +34,37 @@ const inEditor = (state: unknown): boolean => !!(state as Record<string, unknown
 
 const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortPieces: [...v.fortPieces] });
 
+/**
+ * Step 9: the editor in attack mode, for a march being planned or an army on its road. No fort pieces, up to 8
+ * squads, attack templates only; loading and saving go through the caller.
+ */
+export type AttackSource = {
+  title: string;
+  terrain: RegionFormationView['terrain'];
+  templates: readonly FormationTemplateView[];
+  load: () => Promise<{ units: SimCounts; cells: readonly FormationCell[] }>;
+  save: (cells: readonly FormationCell[]) => Promise<readonly FormationCell[]>;
+};
+
+const attackView = (
+  a: AttackSource,
+  units: SimCounts,
+  cells: readonly FormationCell[],
+  templates: readonly FormationTemplateView[],
+): RegionFormationView => ({
+  regionId: 'attack',
+  regionName: a.title,
+  terrain: a.terrain,
+  fortLevel: 0,
+  barracksLevel: 0,
+  garrison: units,
+  cells: [...cells],
+  fortPieces: [],
+  source: cells.length ? 'saved' : 'auto',
+  templateId: null,
+  templates: templates.filter((t) => t.kind === 'attack'),
+});
+
 type Menu = { kind: 'templates'; confirmDelete?: boolean } | { kind: 'name'; templateId: string | null };
 
 export function FormationEditor({
@@ -39,6 +73,7 @@ export function FormationEditor({
   color,
   onClose,
   onBarracks,
+  attack,
 }: {
   roomId: string;
   regionId: string;
@@ -47,6 +82,7 @@ export function FormationEditor({
   onClose: () => void;
   /** Empty garrison: back to the region card, where the barracks trains. */
   onBarracks: () => void;
+  attack?: AttackSource;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<FormationScene | null>(null);
@@ -73,7 +109,16 @@ export function FormationEditor({
     scene.current?.refresh();
   }, []);
 
+  const attackRef = useRef(attack);
+  attackRef.current = attack;
   useEffect(() => {
+    const a = attackRef.current;
+    if (a) {
+      a.load()
+        .then(({ units, cells }) => adopt(attackView(a, units, cells, a.templates)))
+        .catch((err) => setFailed(errorMessage(err)));
+      return;
+    }
     api
       .regionFormation(roomId, regionId)
       .then(({ formation }) => adopt(formation))
@@ -138,6 +183,15 @@ export function FormationEditor({
       const v = viewRef.current;
       if (!v) return;
       const d = draft.current;
+      const a = attackRef.current;
+      if (a) {
+        const done = await run(
+          async () => attackView(a, v.garrison, await a.save(d.cells), v.templates),
+          'اتحفظت تشكيلة الهجوم',
+        );
+        if (done) after?.();
+        return;
+      }
       const linked = v.templates.find((t) => t.id === v.templateId);
       const keepLink = linked && sameSquads(d, saved.current);
       const done = await run(
@@ -166,6 +220,7 @@ export function FormationEditor({
       const s = new FormationScene(
         {
           regionName: viewRef.current.regionName,
+          kind: attackRef.current ? 'attack' : 'defence',
           faction: factionForKingdom(color),
           tint: playerColor(color),
           draft: () => draft.current,
@@ -246,7 +301,47 @@ export function FormationEditor({
     );
   };
 
+  /** Attack mode: fill the board from an attack template, or keep this board as a new one. */
+  const attackBlocks = (): Block[] => {
+    const blocks: Block[] = [];
+    const list = v?.templates ?? [];
+    if (!list.length)
+      blocks.push({
+        k: 'text',
+        text: 'مفيش قوالب هجوم لسه. احفظ التشكيلة دي كقالب، وتختاره في أي هجوم جاي.',
+        size: 15,
+      });
+    for (const t of list)
+      blocks.push({
+        k: 'row',
+        title: t.name,
+        subtitle: `${arDigits(t.cells.length)} فرق`,
+        value: 'استخدمه',
+        h: 64,
+        onTap: () => {
+          setMenu(null);
+          draft.current = {
+            cells: expandTemplate(t.cells, viewRef.current?.garrison ?? {}, { kind: 'attack' }),
+            fortPieces: [],
+          };
+          scene.current?.refresh();
+          say(`اترتبت على قالب «${t.name}»، احفظ لو عجبتك`, 'good');
+        },
+      });
+    if (list.length < FORMATION.templatesMax)
+      blocks.push({
+        k: 'button',
+        label: 'احفظ التشكيلة كقالب هجوم',
+        onTap: () => {
+          setName(`هجوم ${arDigits(list.length + 1)}`);
+          setMenu({ kind: 'name', templateId: null });
+        },
+      });
+    return blocks;
+  };
+
   const templateBlocks = (confirmDelete: boolean): Block[] => {
+    if (attackRef.current) return attackBlocks();
     const blocks: Block[] = [];
     if (!defence.length)
       blocks.push({
@@ -373,6 +468,23 @@ export function FormationEditor({
           return (await api.regionFormation(roomId, regionId)).formation;
         },
         'اتغير الاسم',
+        true,
+      );
+      return;
+    }
+    const a = attackRef.current;
+    if (a) {
+      void run(
+        async () => {
+          const { templates } = await api.createTemplate(roomId, {
+            name: n,
+            kind: 'attack',
+            cells: templateFromFormation(draft.current.cells, viewRef.current?.garrison ?? {}),
+          });
+          const cur = viewRef.current;
+          return cur ? attackView(a, cur.garrison, saved.current.cells, templates) : null;
+        },
+        `اتعمل قالب الهجوم «${n}»`,
         true,
       );
       return;
