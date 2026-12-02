@@ -46,6 +46,7 @@ import {
 import { wavingFlagKey } from '../screens/roomArt.ts';
 import { colorTexture, factionsFor } from './factionArt.ts';
 import { GROUND_TILESETS, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
+import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
 import { seasonClock } from './seasonClock.ts';
 import {
@@ -180,7 +181,8 @@ export class SeasonMapScene extends AtlasScene {
   private readonly roadPts = new Map<string, { from: string; pts: Pt[] }>();
   private armies: MapArmies | null = null;
   private fetchedAt = gameNow();
-  private territory: Phaser.GameObjects.Graphics[] = [];
+  /** Territory wash, fog, seams, borders and roads: drawn once into a texture, not every frame. */
+  private bake: MapBake | null = null;
   private houses: Phaser.GameObjects.Image[] = [];
   private marks: Phaser.GameObjects.GameObject[] = [];
   private targetGfx: Phaser.GameObjects.Graphics | null = null;
@@ -372,9 +374,7 @@ export class SeasonMapScene extends AtlasScene {
       const at = this.sitePos.get(key);
       if (!at || level === 0) continue;
       const badge = this.add.container(at[0] - 16, at[1] - 17).setDepth(14 + at[1]);
-      const g = this.add.graphics();
-      g.fillStyle(0x8a5a3a, 1).fillCircle(0, 0, 8.5);
-      g.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, 0, 8.5);
+      const g = this.disc(0, 0, 8.5, 0x8a5a3a);
       const t = kitText(this, 0, 0, arDigits(level), {
         size: 12,
         bold: true,
@@ -780,6 +780,7 @@ export class SeasonMapScene extends AtlasScene {
     else this.drawLand();
     this.sea = new SeaLife(this, this.world, this.geo);
     this.sea.setMotion(!this.reduced);
+    this.bake = new MapBake(this, this.world, 2);
     this.drawTerritories();
     this.drawRoads();
     this.drawRegionsArt();
@@ -835,11 +836,11 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   private drawTerritories() {
-    for (const g of this.territory) g.destroy();
-    const fill = this.add.graphics().setDepth(2);
-    const seams = this.add.graphics().setDepth(3);
-    const bands = this.add.graphics().setDepth(4);
-    this.territory = [fill, seams, bands];
+    const bake = this.bake;
+    if (!bake) return;
+    const fill = bake.make(2);
+    const seams = bake.make(3);
+    const bands = bake.make(4);
     this.view_.regions.forEach((r, i) => {
       const cell = this.geo.cells[i];
       const centre = this.geo.centres[i];
@@ -868,7 +869,7 @@ export class SeasonMapScene extends AtlasScene {
       }
       seams.lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : 0.35).strokePoints(pts, true, true);
     });
-    this.world.add([fill, seams, bands]);
+    bake.set('territory', [fill, seams, bands]);
   }
 
   private drawRiver(g: Phaser.GameObjects.Graphics, [cx, cy]: Pt, r: number) {
@@ -889,14 +890,13 @@ export class SeasonMapScene extends AtlasScene {
    * Rebuild when ownership or fog changes so a captured or cut-off region updates at either zoom.
    */
   private drawRoads() {
-    this.roadsOwn?.destroy();
-    this.roadsAll?.destroy();
-    this.roadsFar?.destroy();
+    const bake = this.bake;
+    if (!bake) return;
     this.roadPts.clear();
     const index = new Map(this.view_.regions.map((r, i) => [r.id, i]));
-    const mine = this.add.graphics().setDepth(2.5);
-    const all = this.add.graphics().setDepth(2.5);
-    const far = this.add.graphics().setDepth(2.5);
+    const mine = bake.make(2.5);
+    const all = bake.make(2.5);
+    const far = bake.make(2.5);
     const my = this.view_.myKingdomId;
     for (const [a, b] of this.view_.roads) {
       const ia = index.get(a);
@@ -919,7 +919,7 @@ export class SeasonMapScene extends AtlasScene {
     this.roadsOwn = mine;
     this.roadsAll = all;
     this.roadsFar = far;
-    this.world.add([mine, all, far]);
+    bake.set('roads', [mine, all, far]);
     this.applyRoads();
   }
 
@@ -931,9 +931,12 @@ export class SeasonMapScene extends AtlasScene {
 
   private applyRoads() {
     const close = this.tier !== 'far';
+    const was = [this.roadsOwn?.visible, this.roadsAll?.visible, this.roadsFar?.visible].join();
     this.roadsOwn?.setVisible(close && !this.allRoads);
     this.roadsAll?.setVisible(close && this.allRoads);
     this.roadsFar?.setVisible(!close);
+    if ([this.roadsOwn?.visible, this.roadsAll?.visible, this.roadsFar?.visible].join() !== was)
+      this.bake?.invalidate();
   }
 
   /** Decorations by terrain, then site markers with ★ (castles and houses: `drawBuildings`). */
@@ -1015,13 +1018,10 @@ export class SeasonMapScene extends AtlasScene {
         parts.push(img);
         if (this.levels.has(`${r.id}:${k}`)) this.siteImg.set(`${r.id}:${k}`, img);
       }
-      const chip = this.add.graphics();
       const cw = 3 * STAR + 8;
       const ch = STAR + 4;
       const top = SITE_BOX * 0.3 + 2;
-      chip.fillStyle(WORLD.paper, 1).fillRoundedRect(-cw / 2, top, cw, ch, ch / 2);
-      chip.lineStyle(1.5, WORLD.ink, 1).strokeRoundedRect(-cw / 2, top, cw, ch, ch / 2);
-      parts.push(chip);
+      parts.push(this.pill(0, top + ch / 2, cw, ch, WORLD.paper, 1.5));
       for (let st = 0; st < 3; st++) {
         // Filled stars from the start (right) side, as Arabic reads.
         parts.push(
@@ -1038,6 +1038,21 @@ export class SeasonMapScene extends AtlasScene {
       this.world.add(marker);
       this.closeObjects.push(marker);
     });
+  }
+
+  /*
+   * Paper pills and discs are Shape objects, not Graphics: a Graphics rebuilds and re-triangulates its path on
+   * every frame, a Shape keeps its triangles. Same vector look at every zoom.
+   */
+  private pill(x: number, y: number, w: number, h: number, fill: number, line: number) {
+    return this.add
+      .rectangle(x, y, w, h, fill, 1)
+      .setRounded(h / 2)
+      .setStrokeStyle(line, WORLD.ink, 1);
+  }
+
+  private disc(x: number, y: number, r: number, fill: number) {
+    return this.add.circle(x, y, r, fill, 1).setStrokeStyle(1.5, WORLD.ink, 1);
   }
 
   /** A soft round texture: `rgb` at `inner` alpha in the middle, fading to nothing at the edge. */
@@ -1136,17 +1151,9 @@ export class SeasonMapScene extends AtlasScene {
     const w = Math.min(maxW, Math.ceil(t.width) + 20 + dot);
     t.setX(-dot / 2);
     const h = 26;
-    const bg = this.add.graphics();
-    bg.fillStyle(WORLD.paper, 1).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    bg.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    const parts: Phaser.GameObjects.GameObject[] = [bg, t];
-    if (colour !== null) {
-      // Owner colour on the start (right) side: who the land belongs to at a glance.
-      const d = this.add.graphics();
-      d.fillStyle(colour, 1).fillCircle(w / 2 - 13, 0, 6);
-      d.lineStyle(1.5, WORLD.ink, 1).strokeCircle(w / 2 - 13, 0, 6);
-      parts.push(d);
-    }
+    const parts: Phaser.GameObjects.GameObject[] = [this.pill(0, 0, w, h, WORLD.paper, 2), t];
+    // Owner colour on the start (right) side: who the land belongs to at a glance.
+    if (colour !== null) parts.push(this.disc(w / 2 - 13, 0, 6, colour));
     const c = this.add.container(0, 0, parts);
     return { c, w };
   }
@@ -1325,6 +1332,8 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   protected override animate(time: number) {
+    // After the camera settled for this frame: redraw the still layers only if the view left the baked area.
+    this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio);
     this.armies?.update(gameNow());
     // The night look follows the season's truce switch; checking twice a second is plenty.
     if (time - this.nightChecked > 500) {
