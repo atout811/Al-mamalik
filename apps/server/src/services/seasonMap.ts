@@ -12,6 +12,7 @@ import {
   siteOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
   MARCH_RULES,
+  rankOf,
   type MapSiteKind,
   type MapFog,
   type MapViewRegion,
@@ -24,6 +25,7 @@ import type { Queryable } from '../db.ts';
 import { seasonClock } from './clock.ts';
 import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
+import { gatherRanking } from './journal.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -352,5 +354,6 @@ export async function readSeasonMap(
     ...(kingdomId
       ? await readArmies(db, season.id, kingdomId, visible, new Set(ownIds), now)
       : { armies: [], warnings: [] }),
+    rank: kingdomId ? rankOf(await gatherRanking(db, season.id, now), kingdomId) : null,
   };
 }

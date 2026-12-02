@@ -45,6 +45,7 @@ export type PanelHost = {
 };
 
 const MAX_W = 430;
+const TOP_BASE = 1000;
 const PAD = 28;
 const GAP = 10;
 const SCRIM_ALPHA = 0.25;
@@ -75,6 +76,8 @@ export class PanelScene extends Phaser.Scene {
   private view = { x: 0, y: 0, w: 0, h: 0 };
   private inputs: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private lock = 0;
+  private anchors = new Map<string, number>();
+  private scrolledTo = 0;
   private moved = false;
   private drag: { y: number; s: number } | null = null;
   private frame: Phaser.Geom.Rectangle | null = null;
@@ -285,6 +288,7 @@ export class PanelScene extends Phaser.Scene {
     this.fixed.removeAll(true);
     this.scrim = null;
     this.inputs = [];
+    this.anchors.clear();
     this.lock = 0;
     const { w, h } = viewSize(this);
 
@@ -309,6 +313,12 @@ export class PanelScene extends Phaser.Scene {
     this.positionSheet(this.fixed.y);
     // The mobile keyboard can resize the panel while its native input still has focus.
     this.setScroll(this.scrollForFocusedInput());
+    const jump = this.model.scrollTo;
+    if (jump && jump.n !== this.scrolledTo) {
+      this.scrolledTo = jump.n;
+      const at = this.anchors.get(jump.id);
+      if (at !== undefined) this.setScroll(at);
+    }
     this.pushInputs();
   }
 
@@ -333,16 +343,20 @@ export class PanelScene extends Phaser.Scene {
     // Measure first on a throwaway container.
     const probe = this.add.container(0, 0);
     const bodyH = this.renderBlocks(this.model.blocks, 0, 0, inner, probe, []);
+    const topH = this.model.topBar?.length
+      ? this.renderBlocks(this.model.topBar, 0, 0, inner, probe, [], TOP_BASE) + 8
+      : 0;
     probe.destroy(true);
     this.inputs = [];
-    const needed = headH + bodyH + PANEL_PAD + 12;
+    this.anchors.clear();
+    const needed = headH + topH + bodyH + PANEL_PAD + 12;
     this.host.onMeasure(Math.ceil(needed));
     const cap = this.model.maxHeight ? Math.round(h * this.model.maxHeight) : h;
     const panelH = Math.min(needed, cap, h - (dismissable || this.mode === 'modal' ? 40 : 0));
     const top = h - panelH;
-    const vh = panelH - headH - PANEL_PAD;
+    const vh = panelH - headH - topH - PANEL_PAD;
     this.frame = new Phaser.Geom.Rectangle(sx, top, sw, panelH);
-    this.view = { x: sx + PANEL_PAD, y: top + headH, w: inner, h: vh };
+    this.view = { x: sx + PANEL_PAD, y: top + headH + topH, w: inner, h: vh };
     this.contentH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, []);
 
     if (dismissable || this.mode === 'modal') {
@@ -363,6 +377,11 @@ export class PanelScene extends Phaser.Scene {
       width: sw - 2 * PANEL_PAD - 70,
     });
     this.fixed.add(title);
+    if (topH) {
+      const bar = this.add.container(sx + PANEL_PAD, top + headH);
+      this.renderBlocks(this.model.topBar ?? [], 0, 0, inner, bar, [], TOP_BASE);
+      this.fixed.add(bar);
+    }
     if (dismissable) {
       this.fixed.add(
         this.add
@@ -400,10 +419,18 @@ export class PanelScene extends Phaser.Scene {
 
   /* ----------------------------------------------------------- blocks */
 
+  /** The latest block at a path; top-bar blocks are numbered from TOP_BASE so they never clash with the body. */
+  private blockAt(path: Path): Record<string, unknown> | undefined {
+    const first = path[0];
+    if (typeof first === 'number' && first >= TOP_BASE)
+      return resolveBlock(this.model.topBar ?? [], [first - TOP_BASE, ...path.slice(1)]);
+    return resolveBlock(this.model.blocks, path);
+  }
+
   private tapOf(path: Path, holdMs?: number): () => void {
     return () => {
       if (this.moved) return;
-      const b = resolveBlock(this.model.blocks, path);
+      const b = this.blockAt(path);
       if (b?.['disabled'] || b?.['holdMs'] !== holdMs) return;
       const fn = b?.['onTap'] as (() => void) | undefined;
       fn?.();
@@ -418,10 +445,11 @@ export class PanelScene extends Phaser.Scene {
     w: number,
     parent: Phaser.GameObjects.Container,
     base: Path,
+    offset = 0,
   ): number {
     let cy = y;
     blocks.forEach((b, i) => {
-      const path: Path = base.length === 0 ? [i] : [...base, i];
+      const path: Path = base.length === 0 ? [i + offset] : [...base, i];
       cy += this.renderOne(b, x, cy, w, parent, path) + GAP;
     });
     return Math.max(0, cy - GAP - y);
@@ -453,6 +481,16 @@ export class PanelScene extends Phaser.Scene {
               ? glyphSeal(this, x + w / 2, y + cy, TOOL_D / 2, it.glyph, tap, badge > 0)
               : toolSeal(this, x + w / 2, y + cy, it.glyph, it.icon, it.label, tap),
           );
+          if (it.off) {
+            // A small slashed disc on the lower corner: this bell is not set to warn you.
+            const ox = x + w / 2 - TOOL_D / 2 + 6;
+            const oy = y + cy + TOOL_D / 2 - 6;
+            const mark = this.add.graphics();
+            mark.fillStyle(0xf4ead2, 1).fillCircle(ox, oy, 10);
+            mark.lineStyle(2, 0x1b1410, 1).strokeCircle(ox, oy, 10);
+            mark.lineStyle(3, 0xb03a2e, 1).lineBetween(ox - 6, oy + 6, ox + 6, oy - 6);
+            parent.add(mark);
+          }
           if (badge > 0) {
             // A cream disc with the unseen count on the seal's upper corner (never intercepts the tap).
             const bx = x + w / 2 + TOOL_D / 2 - 6;
@@ -486,6 +524,7 @@ export class PanelScene extends Phaser.Scene {
         });
         t.setOrigin(t.originX, 0);
         parent.add(t);
+        if (b.anchor && parent === this.content) this.anchors.set(b.anchor, y);
         return t.height;
       }
       case 'text': {
@@ -746,7 +785,7 @@ export class PanelScene extends Phaser.Scene {
         c0.setInteractive(new Phaser.Geom.Rectangle(bw / 2, 26, bw, 52), Phaser.Geom.Rectangle.Contains);
         c0.on('pointerup', () => {
           if (this.moved) return;
-          const cur = resolveBlock(this.model.blocks, path) as typeof b | undefined;
+          const cur = this.blockAt(path) as typeof b | undefined;
           const cv = cur?.value ?? b.value;
           (cur?.onChange ?? b.onChange)(Phaser.Math.Clamp(cv + delta, b.min, b.max));
         });

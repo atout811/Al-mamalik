@@ -2,6 +2,8 @@
  * The room flow (GDD §2, §14 "الغرفة"): my rooms, create, join by code or invite link, the lobby, and the
  * running season's map. Every screen is a Phaser panel; the only DOM is the name/code input.
  */
+import { currentPushState, enablePush, type PushState } from '../push.ts';
+import { pushCard } from '../season/pushView.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CreateRoomCommand,
@@ -451,6 +453,13 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const [busy, setBusy] = useState<'start' | 'leave' | null>(null);
   const [confirm, setConfirm] = useState<'start' | 'leave' | null>(null);
   const [copied, setCopied] = useState<'link' | 'code' | 'failed' | null>(null);
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => {
+    void currentPushState()
+      .then(setPushState)
+      .catch(() => undefined);
+  }, []);
   const confirmTimer = useRef<number | undefined>(undefined);
   const copiedTimer = useRef<number | undefined>(undefined);
 
@@ -676,6 +685,13 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
           ]
         : [{ k: 'text', text: `${seasonLengthText(settings)}. ${seasonPaceText(settings)}`, tone: 'muted' }],
     },
+    pushCard(pushState, pushBusy, () => {
+      setPushBusy(true);
+      enablePush()
+        .then(setPushState)
+        .catch((err) => setActionError(errorMessage(err)))
+        .finally(() => setPushBusy(false));
+    }),
     {
       k: 'buttons',
       items: [

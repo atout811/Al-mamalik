@@ -6,6 +6,7 @@
  * - the red warning banner under the HUD.
  */
 import {
+  homeGuardSize,
   MARCH_RULES,
   realHoursMs,
   SIM_UNITS,
@@ -22,7 +23,15 @@ import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText } from './economyView.ts';
 import { chipTime } from './mapArmies.ts';
-import { activeWarnings, arrivalText, goalsFor, SIZE_NAME, WARNING_SHEET_MAX_HEIGHT } from './marchView.ts';
+import {
+  activeWarnings,
+  arrivalText,
+  goalsFor,
+  leavesEmpty,
+  SIZE_NAME,
+  stayingHome,
+  WARNING_SHEET_MAX_HEIGHT,
+} from './marchView.ts';
 import { SITE_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
 
@@ -39,6 +48,8 @@ export type MarchDraft = {
   burn: { type: 'site' | 'slot'; position: number } | null;
   preview: { arrivesAt: number; truceHours: number } | null;
   previewFailed: string | null;
+  /** The send would leave the region with no own troops and the player was warned once (second tap sends). */
+  confirmEmpty?: boolean;
 };
 
 export type MarchUi = {
@@ -118,6 +129,20 @@ export function marchSheet(ui: MarchUi): PanelModel {
     });
   }
   if (!any) blocks.push({ k: 'text', text: 'مفيش جنود في الإقليم ده. درّب في الثكنة الأول.', tone: 'muted' });
+  const garrison = from?.garrison ?? {};
+  const emptied = any && leavesEmpty(garrison, d.counts);
+  if (any) {
+    const left = stayingHome(garrison, d.counts);
+    const guard = homeGuardSize(from?.slots?.find((s) => s.building === 'fort')?.level ?? 0);
+    blocks.push({
+      k: 'text',
+      text: emptied
+        ? `⚠ هيفضل في البيت ${arDigits(0)}: الإقليم هيدافع عنه الحرس المجاني بس (${arDigits(guard)} حشد). أي حد يهجم عليه ممكن ياخده.`
+        : `هيفضل في البيت ${arDigits(left)}`,
+      size: 14,
+      tone: emptied ? 'bad' : 'muted',
+    });
+  }
 
   const attack = ui.templates.filter((t) => t.kind === 'attack');
   blocks.push(
@@ -240,7 +265,13 @@ export function marchSheet(ui: MarchUi): PanelModel {
     items: [
       { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
       {
-        label: ui.busy ? 'بيطلع…' : n ? `ابعت الجيش (${arDigits(n)})` : 'ابعت الجيش',
+        label: ui.busy
+          ? 'بيطلع…'
+          : emptied && d.confirmEmpty
+            ? 'أكّد: ابعت كله'
+            : n
+              ? `ابعت الجيش (${arDigits(n)})`
+              : 'ابعت الجيش',
         color: blocker ? 'grey' : 'red',
         onTap: () => {
           if (ui.busy) return;

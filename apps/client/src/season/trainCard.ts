@@ -316,7 +316,7 @@ export function trainBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
   const level = barracksLevel(r);
   if (level < 1) {
     return [
-      { k: 'heading', text: 'التدريب' },
+      { k: 'heading', text: 'التدريب', anchor: 'train' },
       {
         k: 'text',
         text: 'ابني ثكنة في خانة فاضية عشان تدرّب جنود هنا. الثكنة بتكبّر الدفعة وبتفتح وحدات جديدة.',
@@ -326,7 +326,7 @@ export function trainBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
     ];
   }
   const blocks: Block[] = [
-    { k: 'heading', text: 'التدريب' },
+    { k: 'heading', text: 'التدريب', anchor: 'train' },
     {
       k: 'chips',
       items: [

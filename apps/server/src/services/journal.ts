@@ -123,7 +123,7 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
   });
 }
 
-async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMillis) {
+export async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMillis) {
   const rows = await tx.query<{
     id: string;
     name: string;

@@ -266,3 +266,23 @@ describe('attack action on a foreign card', () => {
     expect(attackOption(base(), 'home')).toBeNull();
   });
 });
+
+import { leavesEmpty, safeSend, stayingHome } from './marchView.ts';
+
+describe('safe send default', () => {
+  it('sends 60% of each unit and leaves the rest', () => {
+    const g = { levy: 10, archer: 5 };
+    expect(safeSend(g)).toEqual({ levy: 6, archer: 3 });
+    expect(stayingHome(g, safeSend(g))).toBe(6);
+  });
+  it('one soldier still goes (the warning then asks)', () => {
+    const g = { levy: 1 };
+    expect(safeSend(g)).toEqual({ levy: 1 });
+    expect(leavesEmpty(g, safeSend(g))).toBe(true);
+  });
+  it('leavesEmpty only when nothing stays', () => {
+    expect(leavesEmpty({ levy: 4 }, { levy: 4 })).toBe(true);
+    expect(leavesEmpty({ levy: 4 }, { levy: 3 })).toBe(false);
+    expect(leavesEmpty({}, {})).toBe(false);
+  });
+});

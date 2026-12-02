@@ -70,3 +70,21 @@ describe('season clock', () => {
     expect(journalDayKey(8, start, start + 6 * HOUR)).toBe('2026-12-04');
   });
 });
+
+import { seasonDayInfo } from './clock.ts';
+
+describe('seasonDayInfo', () => {
+  const D = 86_400_000;
+  it('a normal 21-day season counts real days', () => {
+    const s = { startsAt: 0, endsAt: 21 * D };
+    expect(seasonDayInfo(s, 0)).toEqual({ day: 1, total: 21 });
+    expect(seasonDayInfo(s, 3.5 * D)).toEqual({ day: 4, total: 21 });
+    expect(seasonDayInfo(s, 99 * D)).toEqual({ day: 21, total: 21 });
+  });
+  it('a fast 7-day ×8 season: total from length × speed, a game day passes every 3 real hours', () => {
+    const s = { startsAt: 0, endsAt: (7 * D) / 8, clock: { speed: 8 } };
+    expect(seasonDayInfo(s, 0)).toEqual({ day: 1, total: 7 });
+    expect(seasonDayInfo(s, 6 * 3_600_000)).toEqual({ day: 3, total: 7 });
+    expect(seasonDayInfo(s, -5)).toEqual({ day: 1, total: 7 });
+  });
+});

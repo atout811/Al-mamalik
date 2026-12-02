@@ -176,3 +176,17 @@ describe('inboxText', () => {
     expect(inboxText({ ...back, data: { regionName: 'ع', loot: {} } }).detail).toBe('من غير غنيمة');
   });
 });
+
+import { rankOf } from './journal.ts';
+
+describe('rankOf', () => {
+  const rows = [
+    { kingdomId: 'a', rank: 1, points: 90 },
+    { kingdomId: 'b', rank: 2, points: 40 },
+  ];
+  it('finds a kingdom, or nothing', () => {
+    expect(rankOf(rows, 'b')).toEqual({ rank: 2, points: 40, total: 2 });
+    expect(rankOf(rows, 'zz')).toBeNull();
+    expect(rankOf(rows, null)).toBeNull();
+  });
+});

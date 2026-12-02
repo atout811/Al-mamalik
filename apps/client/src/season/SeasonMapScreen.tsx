@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARENA_TERRAIN,
   isTruce,
-  ROOM,
+  seasonDayInfo,
   autoFormation,
   expandTemplate,
   maxBatch,
@@ -52,9 +52,28 @@ import { FormationEditor, type AttackSource } from '../formation/FormationEditor
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, warningBanner, warningSheet, type MarchDraft } from './marchCard.ts';
 import { inboxSheet, inboxStack } from './inboxCard.ts';
+import { currentPushState, disablePush, enablePush, type PushState } from '../push.ts';
+import { PUSH_PROMPT_KEY, pushIsOff, pushRow, pushSheet, shouldPromptPush } from './pushView.ts';
+import {
+  buildAway,
+  readSnapshot,
+  snapshotOf,
+  writeSnapshot,
+  type AwayRow,
+  type AwaySummary,
+} from './awayView.ts';
+import { awaySheet } from './awayCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
-import { arrivalText, attackOption, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
+import {
+  arrivalText,
+  attackOption,
+  goalsFor,
+  leavesEmpty,
+  marchTargets,
+  safeSend,
+  withMapDefaults,
+} from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 
@@ -96,6 +115,7 @@ export function SeasonMapScreen({
     }
   }, [dismissedTipKey, seenStartTip, startTipKey]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [cardJump, setCardJump] = useState<{ id: string; n: number } | undefined>(undefined);
   const [openSlot, setOpenSlot] = useState<number | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,6 +137,16 @@ export function SeasonMapScreen({
   const [arenaOpen, setArenaOpen] = useState(false);
   const [formationFor, setFormationFor] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Batch 1: push notifications and the away card.
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const pushStateRef = useRef<PushState | null>(null);
+  pushStateRef.current = pushState;
+  const [pushMode, setPushMode] = useState<'prompt' | 'menu' | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [away, setAway] = useState<AwaySummary | null>(null);
+  const awayChecked = useRef(false);
+  const mapForSnap = useRef(map);
+  mapForSnap.current = map;
   /** The open formation editor's answer to the back gesture (false = unsaved, it asks first). */
   const editorBack = useRef<(() => boolean) | null>(null);
   const toastId = useRef(0);
@@ -315,6 +345,7 @@ export function SeasonMapScreen({
       setUnit(null);
       setMove({ open: false, to: null, counts: {} });
       setToast(null);
+      setCardJump(undefined);
       setSelected(id);
     },
     [close, dismissStartTip, nav],
@@ -453,8 +484,8 @@ export function SeasonMapScreen({
     async (
       call: () => Promise<{ economy: KingdomEconomyView; serverNow: number }>,
       ok: (e: KingdomEconomyView) => string,
-    ) => {
-      if (busy) return;
+    ): Promise<boolean> => {
+      if (busy) return false;
       setBusy(true);
       try {
         const { economy: next, serverNow } = await call();
@@ -463,10 +494,12 @@ export function SeasonMapScreen({
         setOpenSlot(null);
         setConfirmCancel(null);
         say(ok(next), 'good');
+        return true;
       } catch (err) {
         say(errorMessage(err), 'bad');
         // The server knows best: reload so the card shows what is true now.
         void reload().catch(() => undefined);
+        return false;
       } finally {
         setBusy(false);
       }
@@ -490,10 +523,7 @@ export function SeasonMapScreen({
     },
     [initialMap],
   );
-  const day = Math.max(
-    1,
-    Math.min(ROOM.seasonDays, Math.floor((gameNow() - map.season.startsAt) / 86_400_000) + 1),
-  );
+  const { day, total: totalDays } = seasonDayInfo(map.season, gameNow());
   const mine = map.kingdoms.find((k) => k.id === map.myKingdomId);
   const build: (BuildUi & { now: number }) | undefined =
     economy && selected
@@ -513,7 +543,7 @@ export function SeasonMapScreen({
                   ? api.upgradeBuild(roomId, { regionId: selected, target: 'site', position })
                   : api.buildSite(roomId, { regionId: selected, position }),
               (e) => started(e, selected, 'site', position),
-            ),
+            ).then((ok) => ok && maybePromptPush()),
           onSlot: (position, a) =>
             void run(
               () =>
@@ -521,7 +551,7 @@ export function SeasonMapScreen({
                   ? api.upgradeBuild(roomId, { regionId: selected, target: 'slot', position })
                   : api.buildSlot(roomId, { regionId: selected, position, building: a.building }),
               (e) => started(e, selected, 'slot', position),
-            ),
+            ).then((ok) => ok && maybePromptPush()),
           onCancel: (q) => {
             if (q.status === 'in_progress' && confirmCancel !== q.id) {
               setConfirmCancel(q.id);
@@ -661,6 +691,133 @@ export function SeasonMapScreen({
       window.setTimeout(() => setCopied(null), 2500);
     });
   };
+  // ---------------------------------------------------------------- push notifications
+  useEffect(() => {
+    void currentPushState()
+      .then(setPushState)
+      .catch(() => undefined);
+  }, []);
+  const closePush = () => {
+    setPushMode(null);
+    nav.close('push');
+  };
+  const openPush = (mode: 'prompt' | 'menu') => {
+    setPushMode(mode);
+    nav.open('push');
+  };
+  /** Once, right after the first build order: offer to be warned about attacks. */
+  const maybePromptPush = () => {
+    let asked = false;
+    try {
+      asked = localStorage.getItem(PUSH_PROMPT_KEY) === '1';
+    } catch {
+      asked = true;
+    }
+    if (!shouldPromptPush(pushStateRef.current, asked)) return;
+    try {
+      localStorage.setItem(PUSH_PROMPT_KEY, '1');
+    } catch {
+      // Asked again next time at worst.
+    }
+    openPush('prompt');
+  };
+  const turnOnPush = () => {
+    setPushBusy(true);
+    enablePush()
+      .then((s) => {
+        setPushState(s);
+        if (s === 'on') {
+          closePush();
+          say('الإشعارات شغّالة', 'good');
+        } else if (s === 'denied') say('المتصفح مانع الإشعارات', 'bad');
+      })
+      .catch((err) => say(errorMessage(err), 'bad'))
+      .finally(() => setPushBusy(false));
+  };
+  const turnOffPush = () => {
+    void disablePush()
+      .then((s) => {
+        setPushState(s);
+        say('الإشعارات اتقفلت', 'info');
+      })
+      .catch((err) => say(errorMessage(err), 'bad'));
+  };
+
+  // ---------------------------------------------------------------- away card
+  const kid = map.myKingdomId;
+  useEffect(() => {
+    if (!kid || !inboxLoaded || awayChecked.current) return;
+    awayChecked.current = true;
+    const snap = readSnapshot(kid);
+    const t0 = gameNow();
+    const save = () => writeSnapshot(kid, snapshotOf(mapForSnap.current.economy, gameNow()));
+    const finish = (newJournals: number) => {
+      const summary = buildAway({
+        now: t0,
+        snap,
+        economy: mapForSnap.current.economy,
+        regions: mapForSnap.current.regions,
+        inbox: (inbox?.items ?? []).filter((i) => i.kind !== 'warning'),
+        newJournals,
+      });
+      if (summary) {
+        setAway(summary);
+        nav.open('away');
+      }
+      save();
+    };
+    if (!snap || t0 - snap.at < 60 * 60_000) {
+      save();
+      return;
+    }
+    api
+      .roomJournals(roomId)
+      .then(({ journals: list }) => finish(list.filter((j) => j.publishedAt > snap.at).length))
+      .catch(() => finish(0));
+  }, [kid, inboxLoaded, inbox, nav, roomId]);
+  // Remember the orders that run, so the next visit knows what finished meanwhile.
+  useEffect(() => {
+    if (!kid) return;
+    const save = () => {
+      if (awayChecked.current && document.hidden)
+        writeSnapshot(kid, snapshotOf(mapForSnap.current.economy, gameNow()));
+    };
+    const leave = () => writeSnapshot(kid, snapshotOf(mapForSnap.current.economy, gameNow()));
+    document.addEventListener('visibilitychange', save);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', save);
+      window.removeEventListener('pagehide', leave);
+      if (awayChecked.current) leave();
+    };
+  }, [kid]);
+  const closeAway = () => {
+    const ids = away?.seenIds ?? [];
+    setAway(null);
+    nav.close('away');
+    if (ids.length) markSeen(ids);
+  };
+  const goAway = (r: AwayRow) => {
+    const ids = away?.seenIds ?? [];
+    setAway(null);
+    nav.close('away', () => {
+      if (ids.length) markSeen(ids);
+      const tg = r.target;
+      if (tg.kind === 'region') {
+        scene.current?.focusRegion(tg.regionId);
+        open(tg.regionId);
+      } else if (tg.kind === 'replay') openReplay(tg.battleId);
+      else if (tg.kind === 'journal') openJournal.current();
+      else if (tg.kind === 'inbox') {
+        setInboxOpen(true);
+        nav.open('inbox');
+      } else if (economy) {
+        setStockOpen(true);
+        nav.open('stock');
+      }
+    });
+  };
+
   const closeEditor = () => {
     editorBack.current = null;
     setFormationFor(null);
@@ -670,6 +827,11 @@ export function SeasonMapScreen({
   const openEditor = (regionId: string) => {
     setFormationFor(regionId);
     nav.open('editor');
+  };
+  const closeAwayBack = () => {
+    const ids = away?.seenIds ?? [];
+    setAway(null);
+    if (ids.length) markSeen(ids);
   };
   /** The back gesture closed this overlay (its entry is already gone): update the screen to match. */
   backHandlers.current = (id) => {
@@ -704,6 +866,12 @@ export function SeasonMapScreen({
       case 'journal':
         setJournalOpen(false);
         return true;
+      case 'push':
+        setPushMode(null);
+        return true;
+      case 'away':
+        closeAwayBack();
+        return true;
       case 'editor': {
         const ask = editorBack.current;
         if (ask && !ask()) return false;
@@ -727,7 +895,7 @@ export function SeasonMapScreen({
     return {
       from,
       target,
-      counts: { ...(r?.garrison ?? {}) },
+      counts: safeSend(r?.garrison ?? {}),
       formation: { kind: 'auto' },
       goal: goals ? (goals.occupy ? 'occupy' : goals.raid ? 'raid' : null) : null,
       raidAction: 'loot',
@@ -802,6 +970,12 @@ export function SeasonMapScreen({
   const sendArmy = () => {
     const m = march;
     if (!m?.target || !m.goal || busy || sending.current) return;
+    const home = map.regions.find((r) => r.id === m.from)?.garrison ?? {};
+    if (leavesEmpty(home, m.counts) && !m.confirmEmpty) {
+      setMarch({ ...m, confirmEmpty: true });
+      say('ده هيفضّي الإقليم من جنودك. دوس تاني للتأكيد', 'bad');
+      return;
+    }
     sending.current = true;
     const body: StartMarchCommand = {
       fromRegionId: m.from,
@@ -850,6 +1024,7 @@ export function SeasonMapScreen({
                 ? {
                     ...m,
                     counts: { ...m.counts, [u]: n },
+                    confirmEmpty: false,
                     preview: null,
                     formation: m.formation.kind === 'cells' ? { kind: 'auto' } : m.formation,
                   }
@@ -1030,7 +1205,13 @@ export function SeasonMapScreen({
     },
   );
 
-  const card = selected ? regionCardModel(map, selected, close, build, train, war) : null;
+  const card = selected
+    ? regionCardModel(map, selected, close, build, train, war, {
+        ...(cardJump ? { scrollTo: cardJump } : {}),
+        onJump: (id) => setCardJump((j) => ({ id, n: (j?.n ?? 0) + 1 })),
+        onNoTroops: () => say('مفيش جنود هنا تهجم بيهم. درّب الأول', 'bad'),
+      })
+    : null;
   const startCapital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
   const showStartTip =
     startCapital &&
@@ -1070,6 +1251,18 @@ export function SeasonMapScreen({
             onTap: () => {
               closeMenu();
               openJournal.current();
+            },
+          },
+          {
+            k: 'row' as const,
+            title: 'الإشعارات',
+            subtitle: pushRow(pushState).subtitle,
+            value: pushRow(pushState).value,
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              if (pushState === 'on') turnOffPush();
+              else openPush('menu');
             },
           },
           {
@@ -1129,7 +1322,8 @@ export function SeasonMapScreen({
               {
                 k: 'chips',
                 items: [
-                  { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
+                  { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(totalDays)}` },
+                  ...(map.rank ? [{ label: `المركز ${arDigits(map.rank.rank)}` }] : []),
                   ...(done ? [{ label: done, on: true }] : []),
                   ...(economy && foodWarning(economy, now)
                     ? [{ label: foodWarning(economy, now) ?? '', on: true }]
@@ -1180,6 +1374,7 @@ export function SeasonMapScreen({
                 {
                   glyph: 'bell' as const,
                   badge: bellBadge(inbox),
+                  off: pushIsOff(pushState),
                   onTap: () => {
                     setInboxOpen(true);
                     nav.open('inbox');
@@ -1255,6 +1450,30 @@ export function SeasonMapScreen({
         />
       )}
       {menuModel && <PanelCanvas mode="modal" label="القايمة" model={menuModel} />}
+      {pushMode && (
+        <PanelCanvas
+          mode="modal"
+          label="الإشعارات"
+          model={{
+            ...pushSheet({
+              state: pushState,
+              busy: pushBusy,
+              prompt: pushMode === 'prompt',
+              onEnable: turnOnPush,
+              onLater: closePush,
+              onClose: closePush,
+            }),
+            ...(toast ? { toast } : {}),
+          }}
+        />
+      )}
+      {away && (
+        <PanelCanvas
+          mode="modal"
+          label="وإنت غايب"
+          model={awaySheet(away, { onGo: goAway, onClose: closeAway })}
+        />
+      )}
       {inboxOpen && (
         <PanelCanvas
           mode="modal"

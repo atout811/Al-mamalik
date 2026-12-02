@@ -24,7 +24,9 @@ export type OverlayId =
   | 'arena'
   | 'replay'
   | 'inbox'
-  | 'journal';
+  | 'journal'
+  | 'push'
+  | 'away';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;
 

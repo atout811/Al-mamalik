@@ -163,6 +163,12 @@ export function regionCardModel(
       truce: boolean;
     };
   },
+  /** Own region card: the pinned [بناء] [تدريب] [هجوم] bar scrolls the card or opens the attack. */
+  jump?: {
+    scrollTo?: { id: string; n: number };
+    onJump: (id: 'build' | 'train') => void;
+    onNoTroops: () => void;
+  },
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -222,7 +228,7 @@ export function regionCardModel(
     if (r.economy && !r.economy.supplied)
       blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
     blocks.push(
-      { k: 'heading', text: 'المواقع' },
+      { k: 'heading', text: 'المواقع', anchor: 'build' },
       siteRows(r, build, build.now),
       { k: 'heading', text: 'خانات البنا' },
       slotRows(r, build, build.now),
@@ -278,5 +284,24 @@ export function regionCardModel(
     maxHeight: mine && build ? OWN_SHEET_MAX : SHEET_MAX,
     onClose,
     blocks,
+    ...(mine && build && jump
+      ? {
+          topBar: [
+            {
+              k: 'buttons' as const,
+              items: [
+                { label: 'بناء', color: 'blue' as const, onTap: () => jump.onJump('build') },
+                { label: 'تدريب', color: 'blue' as const, onTap: () => jump.onJump('train') },
+                {
+                  label: 'هجوم',
+                  color: 'red' as const,
+                  onTap: () => (war?.onAttack ? war.onAttack() : jump.onNoTroops()),
+                },
+              ],
+            },
+          ],
+          ...(jump.scrollTo ? { scrollTo: jump.scrollTo } : {}),
+        }
+      : {}),
   };
 }

@@ -83,6 +83,8 @@ export interface SeasonMapView {
   armies: MapArmyView[];
   /** Armies heading for your regions that you have been warned about (GDD §3). */
   warnings: MapWarningView[];
+  /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
+  rank?: { rank: number; points: number; total: number } | null;
 }
 
 export type ArmySizeBucketView = 'small' | 'medium' | 'large';

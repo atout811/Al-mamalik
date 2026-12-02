@@ -89,3 +89,18 @@ export const awakeBetween = (clock: SeasonClock, start: UtcMillis, end: UtcMilli
 /** `start` plus `realMsAwake` of real awake time (already in real ms, not scaled). */
 export const addAwake = (clock: SeasonClock, start: UtcMillis, realMsAwake: number): UtcMillis =>
   clock.truce ? addAwakeTime(start, realMsAwake) : start + Math.max(0, realMsAwake);
+
+/**
+ * The season's game day for the day chip: `total` from the season length (real ms × speed), `day` from the real
+ * time gone since the start × speed. Both are clamped (1 ≤ day ≤ total). A payload without a clock is speed 1.
+ */
+export function seasonDayInfo(
+  season: { startsAt: number; endsAt: number; clock?: { speed: number } },
+  now: UtcMillis,
+): { day: number; total: number } {
+  const speed = Math.max(1, season.clock?.speed ?? 1);
+  const dayMs = 86_400_000;
+  const total = Math.max(1, Math.round(((season.endsAt - season.startsAt) * speed) / dayMs));
+  const day = Math.floor(((now - season.startsAt) * speed) / dayMs) + 1;
+  return { day: Math.max(1, Math.min(total, day)), total };
+}

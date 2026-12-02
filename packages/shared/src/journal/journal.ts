@@ -227,3 +227,12 @@ export function formatGroupJournal(data: JournalData, linkBase: string): string 
     lines.push(`🤦 خيبة اليوم: ${kingdom(data.flop.name)} (${arabicDigits(data.flop.count)} هزيمة)`);
   return lines.join('\n');
 }
+
+/** A kingdom's standing for the map chip: rank (ties share), points, and how many kingdoms are ranked. */
+export function rankOf(
+  ranking: readonly Pick<JournalScoreRow, 'kingdomId' | 'rank' | 'points'>[],
+  kingdomId: string | null,
+): { rank: number; points: number; total: number } | null {
+  const row = kingdomId ? ranking.find((r) => r.kingdomId === kingdomId) : undefined;
+  return row ? { rank: row.rank, points: row.points, total: ranking.length } : null;
+}
