@@ -82,6 +82,15 @@ import {
 } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
+import { decreeUnseen, markDecreeSeen, seasonChipLabel, seasonInfoSheet } from './seasonChip.ts';
+
+const safeStorage = (): Storage | null => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
 
 const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
@@ -146,6 +155,7 @@ export function SeasonMapScreen({
   const [shieldOpen, setShieldOpen] = useState(false);
   const [pactRegionId, setPactRegionId] = useState<string | null>(null);
   const [decreeOpen, setDecreeOpen] = useState(false);
+  const [seenDecreeDay, setSeenDecreeDay] = useState<string | null>(null);
   const [politicsBusy, setPoliticsBusy] = useState(false);
   const politicsPending = useRef(false);
   // Batch 1: push notifications and the away card.
@@ -1390,6 +1400,18 @@ export function SeasonMapScreen({
     !banner &&
     !seenStartTip &&
     startTipKey !== dismissedTipKey;
+  // The season chip: a dot while today's decree is unopened; opening the season card clears it for this day.
+  const decreeDot =
+    seenDecreeDay !== `${map.season.id}:${day}` &&
+    decreeUnseen(safeStorage(), map.season.id, day, !!map.decree);
+  const openSeasonInfo = () => {
+    if (map.decree) {
+      markDecreeSeen(safeStorage(), map.season.id, day);
+      setSeenDecreeDay(`${map.season.id}:${day}`);
+    }
+    setDecreeOpen(true);
+    nav.open('decree');
+  };
 
   // ---------------------------------------------------------------- overlays and the back gesture
   const menuModel = menuOpen
@@ -1507,30 +1529,17 @@ export function SeasonMapScreen({
               {
                 k: 'chips',
                 items: [
-                  { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(totalDays)}` },
-                  ...(map.rank ? [{ label: `المركز ${arDigits(map.rank.rank)}` }] : []),
+                  {
+                    label: seasonChipLabel(day, totalDays, map.rank?.rank),
+                    ...(decreeDot ? { dot: true } : {}),
+                    onTap: openSeasonInfo,
+                  },
                   ...(done ? [{ label: done, on: true }] : []),
                   ...(economy && foodWarning(economy, now)
                     ? [{ label: foodWarning(economy, now) ?? '', on: true }]
                     : []),
                 ],
               },
-              ...(map.decree
-                ? [
-                    {
-                      k: 'chips' as const,
-                      items: [
-                        {
-                          label: 'مرسوم اليوم',
-                          onTap: () => {
-                            setDecreeOpen(true);
-                            nav.open('decree');
-                          },
-                        },
-                      ],
-                    },
-                  ]
-                : []),
               ...(banner ? [banner] : []),
               ...(showStartTip
                 ? [
@@ -1720,22 +1729,21 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      {decreeOpen && map.decree && (
+      {decreeOpen && (
         <PanelCanvas
           mode="modal"
-          label="مرسوم اليوم"
-          model={{
-            title: 'مرسوم اليوم',
-            maxHeight: 0.55,
+          label="الموسم"
+          model={seasonInfoSheet({
+            roomName,
+            day,
+            totalDays,
+            rank: map.rank ?? null,
+            decree: map.decree ?? null,
             onClose: () => {
               setDecreeOpen(false);
               nav.close('decree');
             },
-            blocks: [
-              { k: 'heading', text: map.decree.title },
-              { k: 'text', text: map.decree.line, size: 16 },
-            ],
-          }}
+          })}
         />
       )}
       {pushMode && (
