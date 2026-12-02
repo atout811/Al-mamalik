@@ -3,6 +3,7 @@
  * Body content scrolls on its own camera (clipped by its viewport); the frame, dim and close seal are pinned.
  */
 import Phaser from 'phaser';
+import { arDigits } from '../../digits.ts';
 import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
 import { SITE_TEXTURES } from '../../season/siteArt.ts';
 import {
@@ -726,7 +727,7 @@ export class PanelScene extends Phaser.Scene {
     g.fillStyle(0xfbf3df, 1).fillRoundedRect(mid - 44, y + 32, 88, 52, 8);
     g.lineStyle(3, 0x8a6a3b, 1).strokeRoundedRect(mid - 44, y + 32, 88, 52, 8);
     parent.add(g);
-    parent.add(kitText(this, mid, y + 58, String(b.value), { size: 24, bold: true, align: 'center' }));
+    parent.add(kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center' }));
     mk(mid - 44 - 8 - 28, '−', -step);
     mk(mid + 44 + 8 + 28, '+', step);
     if (step === 1 && b.max - b.min >= 20) {

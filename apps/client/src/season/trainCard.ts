@@ -127,13 +127,11 @@ function unitCards(r: MapViewRegion, ui: TrainUi, level: number): Block {
         row.add(
           kitText(scene, 14, 22, `${arDigits(def.seconds)} ث للجندي`, {
             size: 14,
-            color: COLORS.inkSoft,
+            bold: true,
+            color: COLORS.ink,
           }).setOrigin(0, 0.5),
         );
-        const role = kitText(scene, tx, 44, UNIT_ROLE[u], { size: 14, color: COLORS.inkSoft }).setOrigin(
-          1,
-          0.5,
-        );
+        const role = kitText(scene, tx, 44, UNIT_ROLE[u], { size: 14, color: COLORS.ink }).setOrigin(1, 0.5);
         if (role.width > room) role.setScale(room / role.width);
         row.add(role);
         // Beats / beaten by, with the pack figure of the other unit as a mini icon.
@@ -146,11 +144,10 @@ function unitCards(r: MapViewRegion, ui: TrainUi, level: number): Block {
             color: good ? COLORS.good : COLORS.bad,
           }).setOrigin(1, 0.5);
           row.add(t);
-          x -= t.width + 6;
-          const mi = unitIcon(scene, ui.faction, other, x - 12, 68, 26);
+          x -= t.width + 8;
+          const mi = unitIcon(scene, ui.faction, other, x - 13, 68, 26);
           if (mi) row.add(mi);
-          row.add(kitText(scene, x - 28, 68, UNIT_NAME[other], { size: 14 }).setOrigin(1, 0.5));
-          x -= 28 + 46 + 8;
+          x -= 26 + 14;
         };
         if (beats) mark('بيغلب', beats, true);
         if (beatenBy) mark('بيخسر قدام', beatenBy, false);
@@ -175,6 +172,47 @@ function unitCards(r: MapViewRegion, ui: TrainUi, level: number): Block {
         });
         row.add(hit);
         parent.add(row);
+      });
+    },
+  };
+}
+
+/** 5 / 10 / 20 / max as four small buttons that always fit the sheet (the max one is wider). */
+function quickPick(ui: TrainUi, cap: number, can: number): Block {
+  const sizes = [5, 10, 20].filter((n) => n <= cap);
+  return {
+    k: 'custom',
+    h: ROW_BTN_H,
+    sig: `qpick:${cap}:${can}:${ui.busy}`,
+    draw: (ctx) => {
+      const { scene, parent, w } = ctx;
+      const gap = 8;
+      const weights = [...sizes.map(() => 1), 1.9];
+      const unit = (w - gap * (weights.length - 1)) / weights.reduce((a, b) => a + b, 0);
+      let x = w;
+      weights.forEach((wt, i) => {
+        const bw = unit * wt;
+        x -= bw;
+        const last = i === weights.length - 1;
+        const n = sizes[i];
+        parent.add(
+          rowButton(scene, {
+            x,
+            y: 0,
+            w: bw,
+            label: last ? (can > 0 ? `الأقصى ${arDigits(can)}` : 'الأقصى') : arDigits(n ?? 0),
+            dim: ui.busy,
+            scrolled: ctx.scrolled,
+            onTap: () => {
+              if (ui.busy) return;
+              if (last) {
+                if (can > 0) ui.onCount(can);
+                else ui.onExplain('مفيش موارد تكفي جندي واحد');
+              } else if (n) ui.onCount(n);
+            },
+          }),
+        );
+        x -= gap;
       });
     },
   };
@@ -312,19 +350,7 @@ export function trainBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
         max: cap,
         onChange: ui.onCount,
       },
-      {
-        k: 'buttons',
-        items: [5, 10, 20]
-          .filter((n) => n <= cap)
-          .map((n) => ({ label: arDigits(n), color: 'grey' as const, onTap: () => ui.onCount(n) }))
-          .concat([
-            {
-              label: can > 0 ? `الأقصى ${arDigits(can)}` : 'الأقصى',
-              color: 'grey' as const,
-              onTap: () => (can > 0 ? ui.onCount(can) : ui.onExplain('مفيش موارد تكفي جندي واحد')),
-            },
-          ]),
-      },
+      quickPick(ui, cap, can),
       batchSummary(ui, level, u),
       {
         k: 'button',

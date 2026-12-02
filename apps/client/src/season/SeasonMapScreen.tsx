@@ -39,6 +39,7 @@ const SHEET_KEY = 'mamalikRegionCard';
 const sheetIn = (state: unknown): string | null =>
   ((state as Record<string, unknown> | null)?.[SHEET_KEY] as string | undefined) ?? null;
 
+const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
 
 export function SeasonMapScreen({
@@ -71,9 +72,27 @@ export function SeasonMapScreen({
   const [stockOpen, setStockOpen] = useState(false);
   const [arenaOpen, setArenaOpen] = useState(false);
   const toastId = useRef(0);
+  // One toast at a time, each about 2.5 s; the rest wait in line (never stacked, never left behind).
+  const toastQueue = useRef<Toast[]>([]);
+  const toastShowing = useRef(false);
+  const pump = useRef<() => void>(() => undefined);
+  pump.current = () => {
+    if (toastShowing.current) return;
+    const next = toastQueue.current.shift();
+    if (!next) return;
+    toastShowing.current = true;
+    setToast(next);
+    window.setTimeout(() => {
+      setToast(null);
+      toastShowing.current = false;
+      pump.current();
+    }, TOAST_MS);
+  };
   const say = useCallback((text: string, kind: Toast['kind'] = 'info') => {
+    if (toastQueue.current.some((t) => t.text === text)) return;
     toastId.current += 1;
-    setToast({ id: toastId.current, text, kind });
+    toastQueue.current.push({ id: toastId.current, text, kind });
+    pump.current();
   }, []);
 
   /** Reload the map (levels, rates, queue) and re-anchor the game clock. */
@@ -201,7 +220,7 @@ export function SeasonMapScreen({
     const text = `خلص: ${entryName(q)} مستوى ${arDigits(q.targetLevel)}`;
     setDone(text);
     say(text, 'good');
-    const t = window.setTimeout(() => setDone(null), 5000);
+    const t = window.setTimeout(() => setDone(null), TOAST_MS);
     return () => window.clearTimeout(t);
   }, [economy, say]);
 
@@ -229,7 +248,7 @@ export function SeasonMapScreen({
     const text = `خلص تدريب ${arDigits(ended.count)} ${UNIT_PLURAL[ended.unit]}`;
     setDone(text);
     say(text, 'good');
-    const t = window.setTimeout(() => setDone(null), 5000);
+    const t = window.setTimeout(() => setDone(null), TOAST_MS);
     return () => window.clearTimeout(t);
   }, [economy, say]);
 
