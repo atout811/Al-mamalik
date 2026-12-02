@@ -19,7 +19,15 @@ export {
   type GlyphName,
   type SealState,
 } from './glyphs.ts';
-export { kitText, setKitText, isRtl, viewSize, type TextOpts } from './text.ts';
+export {
+  kitText,
+  setKitText,
+  isRtl,
+  viewSize,
+  poolKitTexts,
+  recycleKitTexts,
+  type TextOpts,
+} from './text.ts';
 export {
   kitPanel,
   PANEL_PAD,

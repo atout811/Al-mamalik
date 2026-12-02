@@ -2,7 +2,7 @@
  * The region card: a bottom sheet with the region's owner, terrain, richness, sites and stars, and free slots.
  * What is hidden by the fog says so. Your own region adds the build rows and the queue (step 4, `buildCard.ts`).
  */
-import type { MapViewRegion, SeasonMapView } from '@mamalik/shared';
+import { decreeMultiplier, type MapViewRegion, type SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -12,6 +12,7 @@ import { queueBlocks, siteRows, slotRows, type BuildUi } from './buildCard.ts';
 import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
 import type { AttackOption } from './marchView.ts';
 import {
+  COLOR_FACTION,
   ensureSiteTextures,
   RICHNESS_NAME,
   SITE_ICON,
@@ -306,4 +307,61 @@ export function regionCardModel(
         }
       : {}),
   };
+}
+
+/**
+ * My capital's card with every control inert, for the panel pool to draw once off screen before the first tap
+ * (see `warmPanelPool`). Without a kingdom or a stockpile: only the art of my colour is named.
+ */
+export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
+  const color = map.kingdoms.find((k) => k.id === map.myKingdomId)?.color ?? 0;
+  const faction = COLOR_FACTION[color % 12] ?? 'blue';
+  const capital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
+  const economy = map.economy;
+  const art: PanelModel = { blocks: [], siteArt: true, buildingArt: faction, unitArt: faction };
+  if (!capital || !economy) return art;
+  const noop = () => undefined;
+  const card = regionCardModel(
+    map,
+    capital,
+    noop,
+    {
+      economy,
+      durationMultiplier: decreeMultiplier(map.decree ?? null, 'build'),
+      faction,
+      now,
+      openSlot: null,
+      confirmCancel: null,
+      busy: false,
+      onSite: noop,
+      onSlot: noop,
+      onOpenSlot: noop,
+      onCancel: noop,
+      onExplain: noop,
+    },
+    {
+      economy,
+      durationMultiplier: decreeMultiplier(map.decree ?? null, 'train'),
+      faction,
+      now,
+      busy: false,
+      unit: null,
+      count: 1,
+      confirmCancel: null,
+      move: { open: false, to: null, counts: {} },
+      onPick: noop,
+      onCount: noop,
+      onTrain: noop,
+      onCancel: noop,
+      onMoveOpen: noop,
+      onMoveTo: noop,
+      onMoveCount: noop,
+      onMove: noop,
+      onExplain: noop,
+      onFormation: noop,
+    },
+    { onAttack: noop },
+    { onJump: noop, onNoTroops: noop },
+  );
+  return card ?? art;
 }

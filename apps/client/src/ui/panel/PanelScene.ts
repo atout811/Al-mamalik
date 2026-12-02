@@ -22,7 +22,9 @@ import {
   kitRow,
   kitText,
   kitToast,
+  poolKitTexts,
   prepareKit,
+  recycleKitTexts,
   viewSize,
 } from '../kit/index.ts';
 import { play } from '../sound.ts';
@@ -53,6 +55,10 @@ const SCRIM_ALPHA = 0.25;
 /** Toast centre: clear of the season HUD bar at the top of the screen. */
 const TOAST_Y = 96;
 const DISMISS_DRAG = 64;
+/** Momentum after a flick: px/ms cap, decay time (ms) and the speed under which it stops. */
+const FLING_MAX = 4;
+const FLING_DECAY = 325;
+const FLING_STOP = 0.02;
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const TONE: Record<Tone, string> = {
   ink: COLORS.ink,
@@ -81,6 +87,9 @@ export class PanelScene extends Phaser.Scene {
   private scrolledTo = 0;
   private moved = false;
   private drag: { y: number; s: number } | null = null;
+  /** Fling after the finger lifts (content px per ms; + scrolls down the page) and the last move it came from. */
+  private fling = 0;
+  private lastMove = { y: 0, at: 0 };
   private frame: Phaser.Geom.Rectangle | null = null;
   private scrim: Phaser.GameObjects.Rectangle | null = null;
   private dismissGesture: { id: number; x: number; y: number; handle: boolean } | null = null;
@@ -120,6 +129,7 @@ export class PanelScene extends Phaser.Scene {
    * from the browser cache.
    */
   attach(host: PanelHost, model: PanelModel): void {
+    this.quiet = false;
     this.host = host;
     this.model = model;
     this.resetState();
@@ -147,6 +157,19 @@ export class PanelScene extends Phaser.Scene {
     this.load.start();
   }
 
+  /**
+   * A spare game draws this page once off screen while it waits in the pool: the art it names is loaded, the
+   * GPU programs it needs are compiled and its texts are kept for reuse, so the first real sheet opens fast.
+   */
+  prewarm(model: PanelModel): void {
+    this.model = model;
+    this.attached = true;
+    this.quiet = true;
+  }
+
+  /** Warming up: no sound and no slide for the off-screen page. */
+  private quiet = false;
+
   /** Back to the pool: drop everything drawn, keep the game, cameras and textures. */
   detach(host: PanelHost): void {
     if (this.host !== host) return;
@@ -156,6 +179,7 @@ export class PanelScene extends Phaser.Scene {
     this.resetState();
     if (!this.built) return;
     this.tweens.killAll();
+    recycleKitTexts(this, [this.content, this.fixed]);
     this.content.removeAll(true);
     this.fixed.removeAll(true);
     for (const o of [...this.children.list]) if (o !== this.content && o !== this.fixed) o.destroy();
@@ -174,6 +198,7 @@ export class PanelScene extends Phaser.Scene {
     this.scrolledTo = 0;
     this.moved = false;
     this.drag = null;
+    this.fling = 0;
     this.frame = null;
     this.scrim = null;
     this.dismissGesture = null;
@@ -189,6 +214,7 @@ export class PanelScene extends Phaser.Scene {
     cam.setZoom(this.zoom).setOrigin(0, 0).setScroll(0, 0);
     if (this.mode === 'page') cam.setBackgroundColor(0x2a2118);
     prepareKit(this);
+    poolKitTexts(this);
     drawOnTimers(this);
     this.content = this.add.container(0, 0);
     this.fixed = this.add.container(0, 0);
@@ -212,7 +238,13 @@ export class PanelScene extends Phaser.Scene {
           return;
         }
       }
-      if (this.inBody(p)) this.drag = { y: p.y, s: this.scroll };
+      // A finger that catches a moving page only stops it: that touch is not a tap on what lies under it.
+      if (Math.abs(this.fling) > FLING_STOP) this.moved = true;
+      this.fling = 0;
+      if (this.inBody(p)) {
+        this.drag = { y: p.y, s: this.scroll };
+        this.lastMove = { y: p.y, at: performance.now() };
+      }
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       const gesture = this.dismissGesture;
@@ -223,7 +255,14 @@ export class PanelScene extends Phaser.Scene {
       if (!this.drag || !p.isDown) return;
       const dy = (p.y - this.drag.y) / this.zoom;
       if (Math.abs(dy) > 8) this.moved = true;
-      if (this.moved && this.lock === 0) this.setScroll(this.drag.s - dy);
+      if (this.moved && this.lock === 0) {
+        this.setScroll(this.drag.s - dy);
+        const now = performance.now();
+        const dt = Math.max(8, now - this.lastMove.at);
+        const v = -(p.y - this.lastMove.y) / this.zoom / dt;
+        this.fling = this.fling * 0.35 + v * 0.65;
+      }
+      this.lastMove = { y: p.y, at: performance.now() };
     });
     const finish = (p: Phaser.Input.Pointer) => {
       const gesture = this.dismissGesture;
@@ -241,6 +280,14 @@ export class PanelScene extends Phaser.Scene {
         }
         if (gesture.handle) this.positionSheet(0);
       }
+      // A flick keeps the page moving (and drawing) for a moment; a finger that stopped before lifting does not.
+      const flick =
+        !!this.drag &&
+        this.moved &&
+        this.lock === 0 &&
+        performance.now() - this.lastMove.at < 80 &&
+        !window.matchMedia(MOTION_QUERY).matches;
+      this.fling = flick ? Phaser.Math.Clamp(this.fling, -FLING_MAX, FLING_MAX) : 0;
       this.drag = null;
       if (this.pending) {
         this.pending = false;
@@ -259,6 +306,16 @@ export class PanelScene extends Phaser.Scene {
     const ready = this.onCreated;
     this.onCreated = null;
     ready?.();
+  }
+
+  override update(_time: number, delta: number): void {
+    if (!this.fling) return;
+    const dt = Math.min(delta, 40);
+    const before = this.scroll;
+    this.setScroll(this.scroll + this.fling * dt);
+    this.fling *= Math.exp(-dt / FLING_DECAY);
+    // Stop at either end, or once it has slowed to a crawl.
+    if (this.scroll === before || Math.abs(this.fling) < FLING_STOP) this.fling = 0;
   }
 
   /** False while the scene waits in the panel pool with nothing to show. */
@@ -368,6 +425,8 @@ export class PanelScene extends Phaser.Scene {
       .map((b) => (b.k === 'custom' ? b.sig : ''))
       .join('')}`;
     this.lastSize = `${this.scale.width}x${this.scale.height}`;
+    // The old page's texts go back to the pool: most of the new page reuses them instead of drawing again.
+    recycleKitTexts(this, [this.content, this.fixed]);
     this.content.removeAll(true);
     this.fixed.removeAll(true);
     this.scrim = null;
@@ -434,6 +493,7 @@ export class PanelScene extends Phaser.Scene {
       this.inputs = [];
       const probe = this.add.container(0, 0);
       topH = this.renderBlocks(this.model.topBar, 0, 0, inner, probe, [], TOP_BASE) + 8;
+      recycleKitTexts(this, [probe]);
       probe.destroy(true);
       this.inputs = bodyInputs;
     }
@@ -490,6 +550,7 @@ export class PanelScene extends Phaser.Scene {
     }
     if (!this.opened) {
       this.opened = true;
+      if (this.quiet) return;
       play('page');
       if (window.matchMedia(MOTION_QUERY).matches) return;
       // Slide the whole sheet up from below. The body camera follows through its viewport offset.

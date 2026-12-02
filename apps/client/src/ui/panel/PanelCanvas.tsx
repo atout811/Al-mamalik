@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Phaser from 'phaser';
 import { UI_GAME_CONFIG } from '../kit/index.ts';
 import { PIXEL_ART_CONFIG } from '../tsAssets.ts';
-import { destroyGame, renderOnDemand, sleepGame, wakeGame } from '../gameLife.ts';
+import { arDigits } from '../../digits.ts';
+import { destroyGame, ignoreTouchMouse, renderOnDemand, sleepGame, wakeGame } from '../gameLife.ts';
 import type { InputRect, PanelMode, PanelModel } from './blocks.ts';
 import { PanelScene, type PanelHost } from './PanelScene.ts';
 
@@ -53,7 +54,8 @@ export function PanelCanvas({
     let stopped = false;
     const panelHost: PanelHost = {
       onMeasure: (h) => setHeight((cur) => (cur === h ? cur : h)),
-      onInputs: setRects,
+      // Called on every scroll step: only a real change re-renders the host.
+      onInputs: (next) => setRects((cur) => (sameRects(cur, next) ? cur : next)),
       mapToolSeals,
     };
     let pooled: Pooled | null = null;
@@ -147,6 +149,24 @@ export function PanelCanvas({
   );
 }
 
+function sameRects(a: readonly InputRect[], b: readonly InputRect[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((r, i) => {
+      const q = b[i];
+      return (
+        !!q &&
+        r.id === q.id &&
+        r.left === q.left &&
+        r.top === q.top &&
+        r.width === q.width &&
+        r.height === q.height &&
+        r.visible === q.visible
+      );
+    })
+  );
+}
+
 /* --------------------------------------------------------------- game pool */
 
 /*
@@ -183,10 +203,12 @@ function makePanelGame(
   mapToolSeals: boolean,
   host: PanelHost,
   model: PanelModel | null,
+  warm?: PanelModel,
 ): Pooled {
   const scene = new PanelScene(zoom, mode, host);
   // No model: a warm spare that only loads the common art and waits in the pool.
   if (model) scene.setModel(model);
+  else if (warm) scene.prewarm(warm);
   else scene.detach(host);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
@@ -203,11 +225,17 @@ function makePanelGame(
     },
   });
   renderOnDemand(game);
+  if (game.isBooted) ignoreTouchMouse(game.canvas);
+  else game.events.once(Phaser.Core.Events.BOOT, () => ignoreTouchMouse(game.canvas));
   return { game, scene, key: poolKey(mode, mapToolSeals, zoom) };
 }
 
-/** Boot one sheet game ahead of time (off screen) so the first menu of a visit opens at once. */
-export function warmPanelPool(mode: PanelMode = 'modal'): void {
+/**
+ * Boot one sheet game ahead of time (off screen) so the first menu of a visit opens at once. Given a page (the
+ * sheet the player most likely opens first) it also draws that page once off screen: its art is loaded, the GPU
+ * programs compiled and its texts kept for reuse. A page without blocks only names the art; a stand-in is drawn.
+ */
+export function warmPanelPool(mode: PanelMode = 'modal', page?: PanelModel): void {
   const zoom = panelZoom();
   const key = poolKey(mode, false, zoom);
   if (pool.some((p) => p.key === key)) return;
@@ -217,20 +245,48 @@ export function warmPanelPool(mode: PanelMode = 'modal'): void {
     el.style.cssText = 'position:fixed;left:-10000px;top:0;width:360px;height:640px;visibility:hidden';
     document.body.appendChild(el);
     const noop: PanelHost = { onMeasure: () => undefined, onInputs: () => undefined, mapToolSeals: false };
-    const made = makePanelGame(el, zoom, mode, false, noop, null);
-    made.scene.whenCreated(() => {
+    const warm = page ? (page.blocks.length ? page : { ...page, ...WARM_PAGE }) : undefined;
+    const made = makePanelGame(el, zoom, mode, false, noop, null, warm);
+    const done = () => {
       // Booted, art decoded and uploaded: asleep off screen until a sheet takes it.
       if (pool.includes(made)) {
+        made.scene.detach(noop);
         sleepGame(made.game);
         made.game.canvas.remove();
       }
       el.remove();
-    });
+    };
+    // A warm page waits for its first frame (that frame compiles the GPU programs), then goes to sleep.
+    made.scene.whenCreated(() =>
+      warm ? made.game.events.once(Phaser.Core.Events.POST_RENDER, done) : done(),
+    );
     pool.push(made);
   };
   if (fontsLoaded()) go();
   else void waitForFonts().then(go, go);
 }
+
+/** One of each common block, so the warm-up draw touches the same code, fonts and GPU programs as a card. */
+const WARM_PAGE: Pick<PanelModel, 'title' | 'blocks'> = {
+  title: 'الإقليم',
+  blocks: [
+    { k: 'title', text: 'الإقليم' },
+    { k: 'chips', items: [{ label: 'سهل' }, { label: 'أرض عادية', on: true }] },
+    {
+      k: 'card',
+      title: 'المواقع',
+      children: [
+        { k: 'heading', text: 'خانات البنا' },
+        { k: 'row', title: 'المخزون', subtitle: 'الموارد، الإنتاج والأكل', value: '‹' },
+        { k: 'text', text: `منجم دهب مستوى ${arDigits(1)}، +${arDigits(140)} دهب في الساعة`, tone: 'good' },
+        { k: 'steps', label: 'الطابور', total: 3, filled: 1 },
+        { k: 'bar', fill: 0.5, label: arDigits(123) },
+      ],
+    },
+    { k: 'buttons', items: [{ label: 'بناء' }, { label: 'تدريب' }, { label: 'هجوم', color: 'red' }] },
+    { k: 'button', label: 'تمام', color: 'grey' },
+  ],
+};
 
 function panelZoom(): number {
   return Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));

@@ -40,6 +40,24 @@ export function destroyGame(game: Phaser.Game | null | undefined): void {
   if (game.isBooted) game.loop.wake();
 }
 
+/**
+ * Ignore the compatibility mouse events a phone sends after a finger tap. A tap on the map opens a sheet within
+ * the same touch, so its new canvas is already under the finger when the browser follows the touch with
+ * mousedown/mouseup at that spot: Phaser read them as a tap on the sheet (outside it while it slides in, which
+ * closed it again, or on whichever button sat there). Real touches still arrive as touch events.
+ */
+export function ignoreTouchMouse(canvas: HTMLCanvasElement): void {
+  const fromTouch = (e: MouseEvent) =>
+    (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents?: boolean } | null }).sourceCapabilities
+      ?.firesTouchEvents === true;
+  const stop = (e: MouseEvent) => {
+    if (fromTouch(e)) e.stopImmediatePropagation();
+  };
+  // Capture listeners on the canvas run before Phaser's own (bubble) listeners on it.
+  for (const type of ['mousedown', 'mouseup', 'mousemove'] as const)
+    canvas.addEventListener(type, stop, { capture: true });
+}
+
 /** Something on this game's screen changed: draw the next frames. */
 export function markDirty(game: Phaser.Game | null | undefined): void {
   const c = game && controls.get(game);

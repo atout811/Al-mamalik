@@ -49,7 +49,7 @@ import { hudBlock, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildUi } from './buildCard.ts';
 import { durationText, entryName } from './economyView.ts';
-import { regionCardModel } from './regionCard.ts';
+import { regionCardModel, warmRegionCard } from './regionCard.ts';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet } from './politicsCard.ts';
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
@@ -605,9 +605,14 @@ export function SeasonMapScreen({
     },
     [initialMap],
   );
-  // One sheet game booted ahead (after the map has its turn), so the first card or menu opens at once.
+  // One sheet game booted ahead (after the map has its turn), so the first card or menu opens at once. It draws
+  // my capital's card once off screen (inert: nothing on it can be tapped), so that card, the art of my colour
+  // and the texts most cards share are ready before the first tap.
   useEffect(() => {
-    const t = window.setTimeout(() => warmPanelPool('modal'), 2500);
+    const t = window.setTimeout(
+      () => warmPanelPool('modal', warmRegionCard(mapRef.current, gameNow())),
+      2500,
+    );
     return () => window.clearTimeout(t);
   }, []);
   const { day, total: totalDays } = seasonDayInfo(map.season, gameNow());
