@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARENA_TERRAIN,
+  isTruce,
   ROOM,
   autoFormation,
   expandTemplate,
@@ -45,7 +46,7 @@ import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, resultBar, warningBanner, type MarchDraft } from './marchCard.ts';
-import { arrivalText, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
+import { arrivalText, attackOption, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 
@@ -825,15 +826,27 @@ export function SeasonMapScreen({
     : undefined;
   const selRegion = selected ? map.regions.find((r) => r.id === selected) : undefined;
   const isMine = !!selRegion && selRegion.ownerId === map.myKingdomId;
-  const reachFrom =
-    selected && selRegion && !isMine && selRegion.fog !== 'unseen' ? sourcesFor(selected)[0] : undefined;
+  const foreign = selected && !isMine ? attackOption(map, selected) : null;
   const war =
     selected && map.myKingdomId
       ? {
           ...(isMine && countTotal(selRegion?.garrison ?? {}) > 0
             ? { onAttack: () => attackFrom(selected) }
             : {}),
-          ...(reachFrom ? { onAttack: () => attackAt(selected), attackFrom: reachFrom.name } : {}),
+          ...(foreign
+            ? {
+                foreign: {
+                  option: foreign,
+                  truce: isTruce(now),
+                  onAttack: () => attackAt(selected),
+                  onTrain: () => {
+                    if (foreign.kind !== 'no_troops') return;
+                    scene.current?.focusRegion(foreign.trainAt);
+                    open(foreign.trainAt);
+                  },
+                },
+              }
+            : {}),
           ...(warnHere
             ? {
                 danger: `⚠ جيش ${map.kingdoms.find((k) => k.id === warnHere.attackerKingdomId)?.name ?? ''} جاي: يوصل ${arrivalText(warnHere.arrivesAt, now)}`,

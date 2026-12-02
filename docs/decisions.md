@@ -305,3 +305,14 @@ User-approved: terrain must be a decision, not scenery. Sim version 3. All numbe
 - **Seed sweep (500 seeds, 1.15× army / smarter formation):** every terrain and every ford lane keeps a clearly
   better army above 90% (lowest: river 93%). River mirror matches lean to the defender (31–38% attacker): the
   attacker crosses first.
+
+## Season navigation (2026-12-02)
+
+- **One navigation stack** (`apps/client/src/season/seasonNav.ts`) for everything over the season map: region
+  card, menu, march, army sheet, resources, formation editor, training arena, replay. Each overlay owns the one
+  history entry it pushed; closing (X, tap outside, done) goes back over its own entries only; the back gesture
+  closes the top overlay (the editor may refuse with unsaved changes). Rooms undoes any back that would leave a
+  running season. The only way out is "غرفك" in the ☰ menu.
+- **Foreign and bandit cards always say what you can do:** "هاجم الأرض دي" from the reaching region with the
+  most soldiers (changeable in the march sheet), or the reason: no soldiers (with "روح للثكنة") or no land of
+  yours next to it. During the night truce a note says the army waits until 9.

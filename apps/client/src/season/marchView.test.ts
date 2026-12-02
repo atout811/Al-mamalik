@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MapArmyView, MapViewRegion, MapWarningView, SeasonMapView } from '@mamalik/shared';
 import {
   arrivalText,
+  attackOption,
   chipTime,
   onRoad,
   ROAD_SPAN,
@@ -198,5 +199,39 @@ describe('army marker placement', () => {
     expect(chipTime(9 * 3_600_000 + 36 * 60_000)).toBe('٩:٣٦');
     expect(chipTime(45 * 60_000)).toBe('٤٥ د');
     expect(chipTime(10_000)).toBe('١ د');
+  });
+});
+
+describe('attack action on a foreign card', () => {
+  const base = (over: Partial<Record<string, Partial<MapViewRegion>>> = {}) =>
+    ({
+      myKingdomId: 'me',
+      regions: [
+        region('home', 'me', over.home),
+        region('north', 'me', over.north),
+        region('bandit', null),
+        region('far', null),
+      ],
+      roads: [
+        ['home', 'bandit'],
+        ['north', 'bandit'],
+        ['bandit', 'far'],
+        ['home', 'north'],
+      ],
+    }) as unknown as SeasonMapView;
+
+  it('attacks from the reaching region with the most soldiers', () => {
+    const map = base({ home: { garrison: { levy: 5 } }, north: { garrison: { levy: 20 } } });
+    expect(attackOption(map, 'bandit')).toEqual({ kind: 'attack', fromId: 'north', fromName: 'north' });
+  });
+  it('says there are no soldiers, and where to train', () => {
+    const map = base({ north: { slots: [{ building: 'barracks', level: 1 }] } });
+    expect(attackOption(map, 'bandit')).toEqual({ kind: 'no_troops', trainAt: 'north' });
+  });
+  it('says there is no land of mine next to it', () => {
+    expect(attackOption(base(), 'far')).toEqual({ kind: 'no_land' });
+  });
+  it('offers nothing on my own or unseen land', () => {
+    expect(attackOption(base(), 'home')).toBeNull();
   });
 });

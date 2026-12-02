@@ -419,8 +419,18 @@ export class SeasonMapScene extends AtlasScene {
     this.view_.regions.forEach((r, i) => {
       const cell = this.geo.cells[i];
       if (!cell || !this.targets?.has(r.id)) return;
-      g.lineStyle(10, WORLD.ink, 0.35).strokePoints(this.poly(cell), true, true);
-      g.lineStyle(6, 0xffd54a, 1).strokePoints(this.poly(cell), true, true);
+      // A gold wash over the whole territory and a thick gold rim: unmistakable at any zoom.
+      g.fillStyle(0xffd54a, 0.32).fillPoints(this.poly(cell), true);
+      g.lineStyle(12, WORLD.ink, 0.45).strokePoints(
+        this.poly(inset(cell, this.geo.centres[i] ?? cell[0] ?? [0, 0], 0.97)),
+        true,
+        true,
+      );
+      g.lineStyle(7, 0xffd54a, 1).strokePoints(
+        this.poly(inset(cell, this.geo.centres[i] ?? cell[0] ?? [0, 0], 0.97)),
+        true,
+        true,
+      );
     });
   }
 

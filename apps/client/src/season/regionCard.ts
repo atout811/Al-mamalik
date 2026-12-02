@@ -10,6 +10,7 @@ import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
 import { queueBlocks, siteRows, slotRows, type BuildUi } from './buildCard.ts';
 import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
+import type { AttackOption } from './marchView.ts';
 import {
   ensureSiteTextures,
   RICHNESS_NAME,
@@ -104,6 +105,43 @@ function sitesBlock(region: MapViewRegion): Block {
   };
 }
 
+/** The attack action on land that is not mine: a red button, or the reason in words (with a shortcut). */
+function attackBlocks(
+  f: NonNullable<NonNullable<Parameters<typeof regionCardModel>[5]>['foreign']>,
+): Block[] {
+  const out: Block[] = [];
+  if (f.option.kind === 'attack')
+    out.push(
+      { k: 'button', label: 'هاجم الأرض دي', color: 'red', onTap: f.onAttack },
+      {
+        k: 'text',
+        text: `الجيش يطلع من ${f.option.fromName} (تقدر تغيّرها في الخطوة الجاية).`,
+        tone: 'muted',
+        size: 14,
+      },
+    );
+  else if (f.option.kind === 'no_troops')
+    out.push(
+      { k: 'text', text: 'مفيش جنود في أرضك اللي جنبها — درّب في الثكنة.', tone: 'bad', size: 14 },
+      { k: 'button', label: 'روح للثكنة', onTap: f.onTrain },
+    );
+  else
+    out.push({
+      k: 'text',
+      text: 'مفيش أرض ليك جنبها: لازم توصل لها بأرض من أرضك الأول.',
+      tone: 'bad',
+      size: 14,
+    });
+  if (f.truce && f.option.kind === 'attack')
+    out.push({
+      k: 'text',
+      text: `الهدنة دلوقتي: الجيش هيقف لحد ${arDigits(9)} الصبح.`,
+      tone: 'gold',
+      size: 14,
+    });
+  return out;
+}
+
 export function regionCardModel(
   map: SeasonMapView,
   regionId: string,
@@ -113,7 +151,18 @@ export function regionCardModel(
   /** Your own region's army controls (train, garrison, move troops). */
   train?: TrainUi,
   /** Step 9: send an army from here (own region) or at this land (from a region that reaches it). */
-  war?: { onAttack?: () => void; attackFrom?: string; danger?: string },
+  war?: {
+    onAttack?: () => void;
+    danger?: string;
+    /** Land that is not mine: the attack action, or why there is none (never hidden). */
+    foreign?: {
+      option: AttackOption;
+      onAttack: () => void;
+      onTrain: () => void;
+      /** Info only: an army sent now waits for the end of the night truce. */
+      truce: boolean;
+    };
+  },
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -217,13 +266,11 @@ export function regionCardModel(
       tone: 'muted',
       size: 14,
     });
-    if (war?.onAttack)
-      blocks.push({
-        k: 'button',
-        label: war.attackFrom ? `هجوم من ${war.attackFrom}` : 'هجوم',
-        color: 'red',
-        onTap: war.onAttack,
-      });
+    if (war?.foreign) {
+      // Right under the owner: what you can do with this land, or why you can't yet.
+      const at = blocks.findIndex((b) => b.k === 'card');
+      blocks.splice(at < 0 ? blocks.length : at, 0, ...attackBlocks(war.foreign));
+    }
   }
   return {
     siteArt: true,

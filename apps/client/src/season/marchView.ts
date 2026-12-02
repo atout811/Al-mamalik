@@ -211,3 +211,33 @@ export function chipTime(ms: number): string {
   if (min < 60) return `${arDigits(min)} د`;
   return arDigits(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 }
+
+/** What a foreign or bandit card offers: attack from my best region, or why not (never hidden). */
+export type AttackOption =
+  | { kind: 'attack'; fromId: string; fromName: string }
+  | { kind: 'no_troops'; trainAt: string }
+  | { kind: 'no_land' };
+
+/**
+ * The attack action on a card of land that is not mine (seen land only; null otherwise). The source is my region
+ * with the most soldiers among those that reach it; with none, the nearest region of mine with a barracks (or
+ * any that reaches it) is where to train.
+ */
+export function attackOption(map: SeasonMapView, targetId: string): AttackOption | null {
+  const target = map.regions.find((r) => r.id === targetId);
+  if (!target || target.fog === 'unseen' || !map.myKingdomId || target.ownerId === map.myKingdomId)
+    return null;
+  const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);
+  const reach = mine.filter((r) => marchTargets(map, r.id).includes(targetId));
+  if (!reach.length) return { kind: 'no_land' };
+  const troops = (r: (typeof mine)[number]) =>
+    Object.values(r.garrison ?? {}).reduce((n, x) => n + (x ?? 0), 0);
+  const best = [...reach]
+    .filter((r) => troops(r) > 0)
+    .sort((a, b) => troops(b) - troops(a) || (a.id < b.id ? -1 : 1))[0];
+  if (best) return { kind: 'attack', fromId: best.id, fromName: best.name ?? 'إقليم' };
+  const barracks = (r: (typeof mine)[number]) =>
+    (r.slots ?? []).some((s) => s.building === 'barracks' && s.level > 0);
+  const train = reach.find(barracks) ?? mine.find(barracks) ?? reach[0];
+  return { kind: 'no_troops', trainAt: (train ?? reach[0])?.id ?? targetId };
+}
