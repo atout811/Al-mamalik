@@ -10,10 +10,13 @@
  */
 import Phaser from 'phaser';
 import { createRng, type BuildQueueEntryView, type SeasonMapView, type MapViewRegion } from '@mamalik/shared';
+import { gameNow } from './gameClock.ts';
+import { MapArmies } from './mapArmies.ts';
+import { roadCurve, segmentKey, type ArmyGroup } from './marchView.ts';
 import { arDigits } from '../digits.ts';
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { kitText, playerColor, WORLD } from '../ui/kit/index.ts';
-import { buildingTexture, loadTsAssets, T_WATER } from '../ui/tsAssets.ts';
+import { buildingTexture, loadTsAssets, registerTsAnimations, T_WATER } from '../ui/tsAssets.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import {
   buildSeasonGeometry,
@@ -56,25 +59,6 @@ const STAR = 11;
 const SITE_STEP = 52;
 /** Building scale: small enough that the sites around it stay clear. */
 const BUILDING_SCALE = 0.22;
-
-/** A gently bent path between two centres: a quadratic bezier whose bend is seeded by the road's ids. */
-function roadCurve(a: Pt, b: Pt, seed: string): Pt[] {
-  let h = 2166136261;
-  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  const bend = (((h >>> 0) % 1000) / 1000 - 0.5) * 0.36;
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const cx = a[0] + dx / 2 - dy * bend;
-  const cy = a[1] + dy / 2 + dx * bend;
-  const out: Pt[] = [];
-  const n = 14;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const u = 1 - t;
-    out.push([u * u * a[0] + 2 * u * t * cx + t * t * b[0], u * u * a[1] + 2 * u * t * cy + t * t * b[1]]);
-  }
-  return out;
-}
 
 /** Ribbon quads (no overlap, so soft alpha stays even): dark earth edge, then a lighter centre; both taper at the ends. */
 function paintRoad(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], faint: boolean) {
@@ -149,11 +133,24 @@ export class SeasonMapScene extends AtlasScene {
   private roadsOwn: Phaser.GameObjects.Graphics | null = null;
   private roadsAll: Phaser.GameObjects.Graphics | null = null;
   private allRoads = false;
+  /** Each drawn road's points, from the first id of its key to the second. */
+  private readonly roadPts = new Map<string, { from: string; pts: Pt[] }>();
+  private armies: MapArmies | null = null;
+  private fetchedAt = gameNow();
+  private territory: Phaser.GameObjects.Graphics[] = [];
+  private houses: Phaser.GameObjects.Image[] = [];
+  private marks: Phaser.GameObjects.GameObject[] = [];
+  private smokes: { puffs: Phaser.GameObjects.Arc[]; x: number; y: number; phase: number }[] = [];
+  private targetGfx: Phaser.GameObjects.Graphics | null = null;
+  private targets: Set<string> | null = null;
+  private ownerSig = '';
+  /** A tap on an army marker (merged armies come as one group). */
+  onArmy: ((g: ArmyGroup) => void) | null = null;
 
   constructor(
     host: HTMLDivElement,
     private readonly pixelRatio: number,
-    private readonly view_: SeasonMapView,
+    private view_: SeasonMapView,
     private readonly onSelect: (regionId: string | null) => void,
   ) {
     const geo = buildSeasonGeometry(view_.regions);
@@ -177,8 +174,10 @@ export class SeasonMapScene extends AtlasScene {
   preload() {
     const factions = [...new Set(this.view_.kingdoms.map((k) => COLOR_FACTION[k.color % 12] ?? 'blue'))];
     loadTsAssets(this, {
-      groups: ['buildings', 'terrain'],
+      groups: ['buildings', 'terrain', 'units'],
       factions: factions.length ? factions : ['blue'],
+      units: ['warrior'],
+      anims: ['run'],
       terrainKeys: [
         T_WATER,
         ...SITE_TEXTURES,
@@ -351,6 +350,159 @@ export class SeasonMapScene extends AtlasScene {
     this.drawSelection();
   }
 
+  /**
+   * A fresh map from the server: owners recolour their land, armies walk on from where the server says they
+   * are now, burned sites smoke and newly taken regions show that they are settling.
+   */
+  setMap(map: SeasonMapView, fetchedAt: number) {
+    this.view_ = map;
+    this.fetchedAt = fetchedAt;
+    this.ownerOf.clear();
+    for (const k of map.kingdoms) this.ownerOf.set(k.id, { name: k.name, color: k.color });
+    this.setEconomy(map);
+    if (!this.world) return;
+    const sig = this.ownersSig();
+    if (sig !== this.ownerSig) {
+      this.ownerSig = sig;
+      this.drawTerritories();
+      this.redrawHouses();
+      for (const p of this.nameplates) p.obj.destroy();
+      this.nameplates = [];
+      this.makeNameplates();
+      for (const f of this.farChips) {
+        f.full.destroy();
+        f.compact.destroy();
+        f.flag.destroy();
+        f.ring?.destroy();
+      }
+      this.farChips = [];
+      this.makeFarChips();
+      this.lastLayout = '';
+      this.tier = null;
+      this.zoomed();
+    }
+    this.drawMarks();
+    this.armies?.set(map.armies, map.warnings, fetchedAt);
+    this.armies?.update(gameNow());
+    this.drawTargets();
+  }
+
+  private ownersSig() {
+    return this.view_.regions.map((r) => `${r.ownerId ?? '-'}${r.fog[0]}`).join(',');
+  }
+
+  /** Planning a march: these regions glow as targets (tap one), every road shows. Null ends it. */
+  setTargets(ids: readonly string[] | null) {
+    this.targets = ids ? new Set(ids) : null;
+    this.showAllRoads(!!ids);
+    this.drawTargets();
+  }
+
+  /** Fly to a region and highlight it (the warning banner, a result). */
+  focusRegion(id: string) {
+    const i = this.view_.regions.findIndex((r) => r.id === id);
+    const c = this.geo.centres[i];
+    if (!c) return;
+    this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
+    this.selected = i;
+    this.drawSelection();
+  }
+
+  private drawTargets() {
+    const g = this.targetGfx;
+    if (!g) return;
+    g.clear();
+    if (!this.targets) return;
+    this.view_.regions.forEach((r, i) => {
+      const cell = this.geo.cells[i];
+      if (!cell || !this.targets?.has(r.id)) return;
+      g.lineStyle(10, WORLD.ink, 0.35).strokePoints(this.poly(cell), true, true);
+      g.lineStyle(6, 0xffd54a, 1).strokePoints(this.poly(cell), true, true);
+    });
+  }
+
+  private road(from: string, to: string): Pt[] | null {
+    const r = this.roadPts.get(segmentKey(from, to));
+    if (r) return r.from === from ? r.pts : [...r.pts].reverse();
+    // A road too short to draw: walk straight between the centres.
+    const a = this.view_.regions.findIndex((x) => x.id === from);
+    const b = this.view_.regions.findIndex((x) => x.id === to);
+    const pa = this.geo.centres[a];
+    const pb = this.geo.centres[b];
+    return pa && pb ? [pa, pb] : null;
+  }
+
+  private redrawHouses() {
+    for (const h of this.houses) {
+      this.closeObjects = this.closeObjects.filter((x) => x !== h);
+      h.destroy();
+    }
+    this.houses = [];
+    this.view_.regions.forEach((r, i) => {
+      const centre = this.geo.centres[i];
+      const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
+      if (!centre || !owner || r.isCapital || r.fog === 'unseen') return;
+      const house = this.add
+        .image(centre[0], centre[1] + 4, buildingTexture(COLOR_FACTION[owner.color % 12] ?? 'blue', 'house1'))
+        .setOrigin(0.5, 0.85)
+        .setScale(BUILDING_SCALE)
+        .setDepth(10 + centre[1])
+        .setVisible(this.tier !== 'far');
+      this.world.add(house);
+      this.closeObjects.push(house);
+      this.houses.push(house);
+    });
+  }
+
+  /**
+   * Results that stay (GDD §8): smoke and rubble over a burned site for a day, and a "بيستقر" chip on a region
+   * I just took while it makes half.
+   */
+  private drawMarks() {
+    for (const o of this.marks) {
+      this.closeObjects = this.closeObjects.filter((x) => x !== o);
+      this.nameplates = this.nameplates.filter((p) => p.obj !== o);
+      o.destroy();
+    }
+    this.marks = [];
+    this.smokes = [];
+    const now = gameNow();
+    this.view_.regions.forEach((r, i) => {
+      if (r.burned) {
+        const at = this.builderAt(r.id, r.burned.target, r.burned.position);
+        if (at) {
+          const rubble = this.add.graphics().setDepth(13 + at[1]);
+          rubble.fillStyle(0x3a2210, 0.55).fillEllipse(at[0], at[1] + 2, 26, 9);
+          rubble
+            .fillStyle(0x56657e, 0.8)
+            .fillCircle(at[0] - 6, at[1], 3)
+            .fillCircle(at[0] + 5, at[1] + 1, 2.5);
+          this.world.add(rubble);
+          const puffs = [0, 1, 2].map((k) =>
+            this.add
+              .circle(at[0], at[1] - 10 - k * 9, 5 + k * 2, 0x5a5a5a, 0.5 - k * 0.12)
+              .setDepth(3200 + at[1]),
+          );
+          this.world.add(puffs);
+          this.smokes.push({ puffs, x: at[0], y: at[1], phase: i * 1.7 });
+          for (const o of [rubble, ...puffs]) {
+            o.setVisible(this.tier !== 'far');
+            this.closeObjects.push(o);
+            this.marks.push(o);
+          }
+        }
+      }
+      if (r.stabilizingUntil && r.stabilizingUntil > now && r.ownerId === this.view_.myKingdomId) {
+        const { c } = this.chip('بيستقر · نص الإنتاج', null, 170, 12);
+        this.hud.add(c);
+        this.marks.push(c);
+        this.nameplates.push({ region: i, obj: c, dy: -86 });
+      }
+    });
+    this.lastLayout = '';
+    if (this.ui) this.zoomed();
+  }
+
   // ---------------------------------------------------------------- drawing
 
   protected paint() {
@@ -373,9 +525,27 @@ export class SeasonMapScene extends AtlasScene {
     this.drawClouds();
     this.selection = this.add.graphics().setDepth(4000);
     this.world.add(this.selection);
+    this.targetGfx = this.add.graphics().setDepth(3990);
+    this.world.add(this.targetGfx);
     this.makeNameplates();
     this.makeFarChips();
     this.drawBuilders();
+    this.ownerSig = this.ownersSig();
+    registerTsAnimations(this);
+    this.armies = new MapArmies({
+      scene: this,
+      world: this.world,
+      hud: this.hud,
+      dpr: this.pixelRatio,
+      road: (from, to) => this.road(from, to),
+      screen: (p) => this.screen(p),
+      zoom: () => this.zoom,
+      far: () => this.tier === 'far',
+      reduced: () => this.reduced,
+    });
+    this.drawMarks();
+    this.armies.set(this.view_.armies, this.view_.warnings, this.fetchedAt);
+    this.drawTargets();
   }
 
   private poly(points: readonly Pt[]) {
@@ -398,9 +568,11 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   private drawTerritories() {
+    for (const g of this.territory) g.destroy();
     const fill = this.add.graphics().setDepth(2);
     const seams = this.add.graphics().setDepth(3);
     const bands = this.add.graphics().setDepth(4);
+    this.territory = [fill, seams, bands];
     this.view_.regions.forEach((r, i) => {
       const cell = this.geo.cells[i];
       const centre = this.geo.centres[i];
@@ -460,6 +632,7 @@ export class SeasonMapScene extends AtlasScene {
       const faint = this.region(ia).fog === 'unseen' || this.region(ib).fog === 'unseen';
       const own = this.region(ia).ownerId === my || this.region(ib).ownerId === my;
       const pts = roadCurve(pa, pb, `${a}|${b}`);
+      this.roadPts.set(segmentKey(a, b), { from: a, pts });
       if (own) paintRoad(mine, pts, faint);
       paintRoad(all, pts, faint);
     }
@@ -514,6 +687,7 @@ export class SeasonMapScene extends AtlasScene {
           .setDepth(10 + centre[1]);
         this.world.add(house);
         this.closeObjects.push(house);
+        this.houses.push(house);
       }
       if (r.sites?.length && r.fog !== 'unseen') this.drawSites(r, centre, room, r.isCapital);
     });
@@ -738,6 +912,7 @@ export class SeasonMapScene extends AtlasScene {
     }
     this.applyRoads();
     this.layoutFar(tier === 'far');
+    this.armies?.update(gameNow());
   }
 
   private layoutFar(on: boolean) {
@@ -781,6 +956,11 @@ export class SeasonMapScene extends AtlasScene {
   // ---------------------------------------------------------------- input and motion
 
   protected tap(x: number, y: number) {
+    const army = this.targets ? null : (this.armies?.hit(x, y) ?? null);
+    if (army && this.onArmy) {
+      this.onArmy(army);
+      return;
+    }
     const i = this.geo.regionAt(x, y);
     if (i === null) {
       this.selected = null;
@@ -788,7 +968,7 @@ export class SeasonMapScene extends AtlasScene {
       this.onSelect(null);
       return;
     }
-    if (this.tier === 'far') {
+    if (this.tier === 'far' && !this.targets) {
       // Far-zoom territories are smaller than a finger: fly in first, open the card on the next tap.
       this.focus(x, y, OPENING_ZOOM);
       return;
@@ -809,13 +989,23 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   protected override animate(time: number) {
+    this.armies?.update(gameNow());
     if (this.reduced) return;
+    // Smoke rises from a burned site (its cause: the raid), puffs loop upward and fade.
+    for (const sm of this.smokes)
+      sm.puffs.forEach((p, k) => {
+        const t = (time / 2400 + sm.phase + k / 3) % 1;
+        p.setPosition(sm.x + Math.sin(t * 6 + k) * 3, sm.y - 8 - t * 30).setAlpha(0.55 * (1 - t));
+        p.setRadius(4 + t * 7);
+      });
+    if (this.targetGfx && this.targets) this.targetGfx.setAlpha(0.65 + 0.35 * Math.sin(time / 260));
     // Clouds drift a little over unknown land (motion with a cause: the fog).
     for (const c of this.clouds) c.img.setX(c.x + Math.sin(time / 2600 + c.phase) * 8);
   }
 
   protected override motionChanged() {
     if (this.reduced) for (const c of this.clouds) c.img.setX(c.x);
+    this.armies?.motionChanged();
   }
 }
 
