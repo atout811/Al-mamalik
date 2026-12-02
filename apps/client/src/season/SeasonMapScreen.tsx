@@ -19,6 +19,7 @@ import {
   expandTemplate,
   maxBatch,
   type BattleReplayView,
+  type DailyDecree,
   type InboxView,
   formatGroupJournal,
   type FormationTemplateView,
@@ -82,7 +83,16 @@ import {
 } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
-import { decreeUnseen, markDecreeSeen, seasonChipLabel, seasonInfoSheet } from './seasonChip.ts';
+import {
+  decreeNoteBlock,
+  decreeUnseen,
+  markDecreeSeen,
+  seasonInfoSheet,
+  seasonMenuSubtitle,
+} from './seasonInfo.ts';
+
+/** How long today's decree card stays under the HUD before it folds away by itself. */
+const DECREE_NOTE_MS = 7000;
 
 const safeStorage = (): Storage | null => {
   try {
@@ -155,7 +165,14 @@ export function SeasonMapScreen({
   const [shieldOpen, setShieldOpen] = useState(false);
   const [pactRegionId, setPactRegionId] = useState<string | null>(null);
   const [decreeOpen, setDecreeOpen] = useState(false);
-  const [seenDecreeDay, setSeenDecreeDay] = useState<string | null>(null);
+  // Today's decree, announced once per game day under the HUD (the full info is in the menu's "الموسم" row).
+  const [decreeNote, setDecreeNote] = useState<DailyDecree | null>(null);
+  const decreeNoteTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(decreeNoteTimer.current), []);
+  const dismissDecreeNote = useCallback(() => {
+    window.clearTimeout(decreeNoteTimer.current);
+    setDecreeNote(null);
+  }, []);
   const [politicsBusy, setPoliticsBusy] = useState(false);
   const politicsPending = useRef(false);
   // Batch 1: push notifications and the away card.
@@ -588,6 +605,19 @@ export function SeasonMapScreen({
     [initialMap],
   );
   const { day, total: totalDays } = seasonDayInfo(map.season, gameNow());
+  // First visit on a new game day: show the decree once and mark the day seen at once, so a reload or a
+  // second visit that day stays quiet. The timer is a ref (not an effect cleanup): map reloads must not
+  // cancel it and leave the card up.
+  const todayDecree = map.decree ?? null;
+  useEffect(() => {
+    if (!decreeUnseen(safeStorage(), map.season.id, day, !!todayDecree)) return;
+    markDecreeSeen(safeStorage(), map.season.id, day);
+    setDecreeNote(todayDecree);
+    window.clearTimeout(decreeNoteTimer.current);
+    decreeNoteTimer.current = window.setTimeout(() => setDecreeNote(null), DECREE_NOTE_MS);
+    // Keyed on the day and the decree's title, not the object: every map reload hands over a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map.season.id, day, todayDecree?.title]);
   const mine = map.kingdoms.find((k) => k.id === map.myKingdomId);
   const build: (BuildUi & { now: number }) | undefined =
     economy && selected
@@ -1400,17 +1430,15 @@ export function SeasonMapScreen({
     !banner &&
     !seenStartTip &&
     startTipKey !== dismissedTipKey;
-  // The season chip: a dot while today's decree is unopened; opening the season card clears it for this day.
-  const decreeDot =
-    seenDecreeDay !== `${map.season.id}:${day}` &&
-    decreeUnseen(safeStorage(), map.season.id, day, !!map.decree);
+  const food = economy ? foodWarning(economy, now) : null;
+  const noteChips = [
+    ...(done ? [{ label: done, on: true }] : []),
+    ...(food ? [{ label: food, on: true }] : []),
+  ];
   const openSeasonInfo = () => {
-    if (map.decree) {
-      markDecreeSeen(safeStorage(), map.season.id, day);
-      setSeenDecreeDay(`${map.season.id}:${day}`);
-    }
+    setMenuOpen(false);
     setDecreeOpen(true);
-    nav.open('decree');
+    nav.swap('menu', 'decree');
   };
 
   // ---------------------------------------------------------------- overlays and the back gesture
@@ -1420,6 +1448,14 @@ export function SeasonMapScreen({
         maxHeight: 0.6,
         onClose: closeMenu,
         blocks: [
+          {
+            k: 'row' as const,
+            title: `الموسم · ${roomName}`,
+            subtitle: seasonMenuSubtitle(day, totalDays, map.rank),
+            value: '‹',
+            h: 64,
+            onTap: openSeasonInfo,
+          },
           {
             k: 'row' as const,
             title: 'المخزون',
@@ -1518,7 +1554,7 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      {!warningId && (
+      {!warningId && (noteChips.length > 0 || decreeNote || banner || showStartTip || stack.length > 0) && (
         <PanelCanvas
           mode="float"
           className={`map-note-host${economy ? ' under-hud' : ''}`}
@@ -1526,20 +1562,9 @@ export function SeasonMapScreen({
           model={{
             ...(done ? { entrance: true } : {}),
             blocks: [
-              {
-                k: 'chips',
-                items: [
-                  {
-                    label: seasonChipLabel(day, totalDays, map.rank?.rank),
-                    ...(decreeDot ? { dot: true } : {}),
-                    onTap: openSeasonInfo,
-                  },
-                  ...(done ? [{ label: done, on: true }] : []),
-                  ...(economy && foodWarning(economy, now)
-                    ? [{ label: foodWarning(economy, now) ?? '', on: true }]
-                    : []),
-                ],
-              },
+              // Only short-lived notes here; the season, day, rank and decree live in the menu (player feedback).
+              ...(noteChips.length ? [{ k: 'chips' as const, items: noteChips }] : []),
+              ...(decreeNote ? [decreeNoteBlock(decreeNote, dismissDecreeNote)] : []),
               ...(banner ? [banner] : []),
               ...(showStartTip
                 ? [

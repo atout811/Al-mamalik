@@ -45,8 +45,6 @@ export type Block =
         symbol?: string;
         on?: boolean;
         disabled?: boolean;
-        /** A small red dot on the chip's upper corner: something new behind it (today's decree). */
-        dot?: boolean;
         onTap?: () => void;
       }[];
     }

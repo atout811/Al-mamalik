@@ -1,19 +1,24 @@
-// The one small season chip under the HUD ("اليوم 1/5 · المركز 1" in Arabic digits) and the card it opens.
-// Player feedback (first live season): three stacked boxes (season, rank, decree) covered too much map.
+// Season info off the map: a "الموسم" row in the menu opens the season card, and today's decree is announced
+// once per game day in a small card under the HUD. Player feedback (first live season): pinned season, rank
+// and decree boxes covered too much map.
 import type { DailyDecree } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import type { PanelModel } from '../ui/panel/blocks.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 
-/** "اليوم 1/5 · المركز 1" in Arabic digits (the rank part only while the room has a ranking). */
-export function seasonChipLabel(day: number, totalDays: number, rank?: number | null): string {
-  const d = `اليوم ${arDigits(day)}/${arDigits(totalDays)}`;
-  return rank ? `${d} · المركز ${arDigits(rank)}` : d;
+/** The menu row's subtitle: day and rank (the rank part only while the room has a ranking). */
+export function seasonMenuSubtitle(
+  day: number,
+  totalDays: number,
+  rank?: { rank: number; total: number } | null,
+): string {
+  const d = `اليوم ${arDigits(day)} من ${arDigits(totalDays)}`;
+  return rank ? `${d} · المركز ${arDigits(rank.rank)} من ${arDigits(rank.total)}` : d;
 }
 
-/** One stored value per season: the last day whose decree the player opened. */
+/** One stored value per season: the last game day whose decree was announced. */
 export const decreeSeenKey = (seasonId: string) => `mamalik.decree-seen.${seasonId}`;
 
-/** True when today has a decree and the player has not opened it yet (storage errors count as seen: no nagging). */
+/** True when today has a decree not announced yet (storage errors count as seen: never nag on every visit). */
 export function decreeUnseen(
   storage: Pick<Storage, 'getItem'> | null,
   seasonId: string,
@@ -36,8 +41,20 @@ export function markDecreeSeen(
   try {
     storage?.setItem(decreeSeenKey(seasonId), String(day));
   } catch {
-    // The dot comes back on the next visit; nothing else depends on it.
+    // Worst case the decree is announced once more on the next visit.
   }
+}
+
+/** The short card announcing today's decree under the HUD; its "تمام" chip or a timer dismisses it. */
+export function decreeNoteBlock(decree: DailyDecree, onDismiss: () => void): Block {
+  return {
+    k: 'card',
+    children: [
+      { k: 'text', text: `مرسوم اليوم: ${decree.title}`, size: 17 },
+      { k: 'text', text: decree.line, size: 15 },
+      { k: 'chips', items: [{ label: 'تمام', onTap: onDismiss }] },
+    ],
+  };
 }
 
 export function seasonInfoSheet(o: {

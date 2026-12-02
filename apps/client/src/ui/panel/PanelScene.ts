@@ -742,14 +742,6 @@ export class PanelScene extends Phaser.Scene {
         c.add(icon);
       }
       if (it.symbol) c.add(kitText(this, cw / 2, 19, it.symbol, { size: 20, align: 'center' }));
-      if (it.dot) {
-        // Upper-left corner: away from the tool seals on the right edge.
-        const dot = this.add.graphics();
-        // Drawn inside the chip's frame so a float panel's edge never clips it.
-        dot.fillStyle(0xb03a2e, 1).fillCircle(9, 9, 6);
-        dot.lineStyle(2, 0x1b1410, 1).strokeCircle(9, 9, 6);
-        c.add(dot);
-      }
       c.setSize(cw, rowH);
       if (!it.disabled && it.onTap) {
         c.setInteractive(
