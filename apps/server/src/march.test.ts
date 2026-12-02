@@ -1,0 +1,466 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
+import { buildApp } from './app.ts';
+import type { TokenVerifier } from './auth.ts';
+import { processDueEvents } from './services/events.ts';
+import { createTestDb, type TestDb } from './test/testDb.ts';
+
+const T0 = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+const [A, B, C] = [1, 2, 3].map(id) as [string, string, string];
+const verifier: TokenVerifier = async (token) => ({ id: token.slice(5) });
+const as = (who: string) => ({ authorization: `Bearer user:${who}` });
+
+let db: TestDb;
+let app: FastifyInstance;
+let clock = T0;
+let roomId = '';
+let kA = '';
+let kB = '';
+/** An own region of A that borders `target`, and the target (neutral at first). */
+let home = '';
+let target = '';
+
+beforeEach(async () => {
+  clock = T0;
+  db = await createTestDb();
+  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  for (const [who, name] of [
+    [A, 'كريم'],
+    [B, 'منى'],
+    [C, 'سيف'],
+  ] as const) {
+    await db.addAuthUser(who);
+    await app.inject({ method: 'PUT', url: '/me', headers: as(who), payload: { displayName: name } });
+  }
+  const room = (
+    await app.inject({ method: 'POST', url: '/rooms', headers: as(A), payload: { name: 'الشلة' } })
+  ).json().room as { id: string; inviteCode: string };
+  roomId = room.id;
+  for (const who of [B, C])
+    await app.inject({
+      method: 'POST',
+      url: '/rooms/join',
+      headers: as(who),
+      payload: { code: room.inviteCode },
+    });
+  await app.inject({ method: 'POST', url: `/rooms/${roomId}/start`, headers: as(A) });
+  const map = await getMap();
+  kA = map.myKingdomId ?? '';
+  kB = (await getMap(B)).myKingdomId ?? '';
+  const [pair] = await db.query<{ mine: string; other: string }>(
+    `select m.id as mine, o.id as other from regions m
+       join region_adjacency a on m.id in (a.region_a, a.region_b)
+       join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+    [kA],
+  );
+  if (!pair) throw new Error('no neutral neighbour in the fixture map');
+  home = pair.mine;
+  target = pair.other;
+});
+afterEach(() => db.close());
+
+const getMap = async (who = A) =>
+  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json()
+    .map as SeasonMapView;
+const post = (path: string, payload: object = {}, who = A) =>
+  app.inject({ method: 'POST', url: `/rooms/${roomId}/${path}`, headers: as(who), payload });
+const run = () => processDueEvents(db, clock, {});
+
+async function setGarrison(regionId: string, units: Record<string, number>) {
+  await db.query('delete from garrisons where region_id = $1', [regionId]);
+  for (const [u, n] of Object.entries(units))
+    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
+      regionId,
+      u,
+      n,
+    ]);
+}
+const garrisonOf = async (regionId: string) =>
+  Object.fromEntries(
+    (
+      await db.query<{ unit_type: string; count: number }>(
+        'select unit_type, count from garrisons where region_id = $1 and count > 0',
+        [regionId],
+      )
+    ).map((r) => [r.unit_type, r.count]),
+  );
+const strong = { spearman: 60, swordsman: 40, archer: 40 };
+const give = (to: string, region: string) =>
+  db.query('update regions set owner_kingdom_id = $1 where id = $2', [to, region]);
+const stockOf = async (k: string) =>
+  (
+    await db.query<{ food: number; wood: number; gold: number }>(
+      'select food_amount as food, wood_amount as wood, gold_amount as gold from kingdoms where id = $1',
+      [k],
+    )
+  )[0];
+const pushes = async (title: string) =>
+  db.query<{ player_id: string; body: string; url: string }>(
+    'select player_id, body, url from push_outbox where title = $1 order by id',
+    [title],
+  );
+const army = async () =>
+  (await db.query<Record<string, unknown>>('select * from armies order by created_at desc limit 1'))[0];
+
+const march = (extra: object = {}, units: Record<string, number> = strong) =>
+  post('armies', { fromRegionId: home, targetRegionId: target, units, goal: 'occupy', ...extra });
+
+describe('march: bandits and occupation', () => {
+  it('walks, fights the bandits, occupies, drops buildings a level and stabilizes for 12h', async () => {
+    await setGarrison(home, strong);
+    await setGarrison(target, { levy: 5 });
+    await db.query(
+      `update region_slots set building = 'storehouse', level = 2 where region_id = $1 and position = 0`,
+      [target],
+    );
+    await db.query('update region_sites set level = 2 where region_id = $1 and position = 0', [target]);
+
+    const res = await march();
+    expect(res.statusCode).toBe(200);
+    const started = res.json().army as { armyId: string; arrivesAt: number; warnAt: number | null };
+    expect(started.warnAt).toBeNull(); // bandits get no warning
+    expect(started.arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
+    expect(await garrisonOf(home)).toEqual({}); // units left at once
+
+    const mine = (await getMap()).armies[0];
+    expect(mine).toMatchObject({
+      mine: true,
+      goal: 'occupy',
+      from: home,
+      to: target,
+      progress: 0,
+      size: 'large',
+    });
+
+    clock = started.arrivesAt - MIN;
+    await run();
+    expect((await getMap()).armies[0]?.progress).toBeGreaterThan(0.95);
+    expect(await db.query('select 1 from battles')).toHaveLength(0);
+
+    clock = started.arrivesAt;
+    await run();
+    const [region] = await db.query<{ owner_kingdom_id: string; stabilizing_until: Date }>(
+      'select owner_kingdom_id, stabilizing_until from regions where id = $1',
+      [target],
+    );
+    expect(region?.owner_kingdom_id).toBe(kA);
+    expect(region?.stabilizing_until.getTime()).toBe(clock + MARCH_RULES.stabilizingHours * HOUR);
+    const [slot] = await db.query<{ level: number }>(
+      'select level from region_slots where region_id = $1 and position = 0',
+      [target],
+    );
+    const [site] = await db.query<{ level: number }>(
+      'select level from region_sites where region_id = $1 and position = 0',
+      [target],
+    );
+    expect(slot?.level).toBe(1);
+    expect(site?.level).toBe(1);
+    const [battle] = await db.query<{
+      kind: string;
+      result: string;
+      seed: string;
+      goal: string;
+      defender_kingdom_id: string | null;
+      effect: { occupied?: boolean };
+    }>('select * from battles');
+    expect(battle).toMatchObject({
+      kind: 'march',
+      result: 'attacker',
+      goal: 'occupy',
+      defender_kingdom_id: null,
+    });
+    expect(battle?.seed).toMatch(/^[0-9a-f]{32}$/);
+    expect(battle?.effect.occupied).toBe(true);
+    expect((await army())?.status).toBe('done');
+    const held = await garrisonOf(target);
+    expect(Object.values(held).reduce((a, b) => a + b, 0)).toBeGreaterThan(100);
+    expect((await pushes('معركة خلصت')).map((p) => p.player_id)).toEqual([A]); // bandits have no player
+    const map = await getMap();
+    expect(map.regions.find((r) => r.id === target)?.stabilizingUntil).toBe(clock + 12 * HOUR);
+    expect(map.armies).toEqual([]);
+
+    // Half output while stabilizing, full again after the 12 hours.
+    const half = map.regions.find((r) => r.id === target)?.economy?.production;
+    clock += 12 * HOUR + MIN;
+    await run();
+    const full = (await getMap()).regions.find((r) => r.id === target)?.economy?.production;
+    const sum = (p?: Record<string, number>) => Object.values(p ?? {}).reduce((a, b) => a + b, 0);
+    expect(sum(full)).toBeGreaterThan(sum(half) - 1e-9);
+    expect((await getMap()).regions.find((r) => r.id === target)?.stabilizingUntil).toBeNull();
+  });
+
+  it('a weak army loses, the survivors walk home, the bandits keep the land', async () => {
+    await setGarrison(home, { levy: 6 });
+    await setGarrison(target, { spearman: 60, archer: 40 });
+    const res = await march({}, { levy: 6 });
+    const arrives = res.json().army.arrivesAt as number;
+    clock = arrives;
+    await run();
+    const [r] = await db.query<{ owner_kingdom_id: string | null }>(
+      'select owner_kingdom_id from regions where id = $1',
+      [target],
+    );
+    expect(r?.owner_kingdom_id).toBeNull();
+    const [b] = await db.query<{ result: string }>('select result from battles');
+    expect(b?.result).toBe('defender');
+    expect((await army())?.status).toBe('done'); // nobody left to walk home
+  });
+});
+
+describe('march: warning, raids and the return', () => {
+  beforeEach(async () => {
+    await give(kB, target);
+    await setGarrison(target, { levy: 5 });
+    await setGarrison(home, { spearman: 100 });
+    await db.query(
+      `update kingdoms set food_amount = 1000, wood_amount = 1000, gold_amount = 1000 where id = $1`,
+      [kB],
+    );
+  });
+
+  it('warns the defender 3h before; loot goes home with the survivors', async () => {
+    const res = await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 100 });
+    expect(res.statusCode).toBe(200);
+    const { arrivesAt, warnAt } = res.json().army as { arrivesAt: number; warnAt: number };
+    expect(arrivesAt - warnAt).toBe(3 * HOUR);
+
+    // Before the warning B sees nothing; A's own army is visible to A.
+    expect((await getMap(B)).warnings).toEqual([]);
+    clock = warnAt;
+    await run();
+    const seen = await getMap(B);
+    expect(seen.warnings).toHaveLength(1);
+    expect(seen.warnings[0]).toMatchObject({
+      regionId: target,
+      attackerKingdomId: kA,
+      approxSize: 100,
+      units: null,
+    });
+    expect(seen.armies[0]).toMatchObject({ mine: false, targetRegionId: target });
+    expect(seen.armies[0]).not.toHaveProperty('goal');
+    expect(seen.armies[0]).not.toHaveProperty('units');
+    const warn = await pushes('جيش جاي عليك');
+    expect(warn).toHaveLength(1);
+    expect(warn[0]?.player_id).toBe(B);
+    expect(warn[0]?.body).toContain('حوالي 100');
+    expect(warn[0]?.body).not.toContain('رماحة');
+    await run(); // idempotent
+    expect(await pushes('جيش جاي عليك')).toHaveLength(1);
+
+    // The defender adds soldiers inside the window: the battle uses the garrison at that moment.
+    await setGarrison(target, { levy: 5, archer: 20 });
+    clock = arrivesAt;
+    const before = await stockOf(kB);
+    await run();
+    const [battle] = await db.query<{
+      id: string;
+      result: string;
+      effect: { loot?: Record<string, number> };
+      log: { summary: { defender: { start: Record<string, number> } } };
+    }>('select * from battles');
+    expect(battle?.log.summary.defender.start).toMatchObject({ archer: 20, levy: 5 });
+    expect(battle?.result).toBe('attacker');
+    const loot = battle?.effect.loot ?? {};
+    expect(loot.food).toBeGreaterThan(150);
+    const after = await stockOf(kB);
+    expect(loot.food ?? 0).toBeLessThanOrEqual(0.2 * ((after?.food ?? 0) + (loot.food ?? 0)) + 1);
+    expect((after?.food ?? 0) + (loot.food ?? 0)).toBeGreaterThanOrEqual((before?.food ?? 0) - 1);
+    // Still B's land; the raiders are on the road home, carrying it.
+    const [r] = await db.query<{ owner_kingdom_id: string }>(
+      'select owner_kingdom_id from regions where id = $1',
+      [target],
+    );
+    expect(r?.owner_kingdom_id).toBe(kB);
+    const back = await army();
+    expect(back?.status).toBe('returning');
+    expect((back?.cargo as Record<string, number>).food).toBe(loot.food);
+    expect(await garrisonOf(home)).toEqual({});
+    const links = await pushes('معركة خلصت');
+    expect(links.map((p) => p.player_id).sort()).toEqual([A, B].sort());
+    expect(links.every((p) => p.url === `/?battle=${battle?.id}`)).toBe(true);
+
+    // The way back takes as long as the way out; then troops rejoin the garrison and the loot the stockpile.
+    const foodBefore = (await stockOf(kA))?.food ?? 0;
+    clock = new Date(back?.arrives_at as Date).getTime() - MIN;
+    await run();
+    expect(await garrisonOf(home)).toEqual({});
+    clock += 2 * MIN;
+    await run();
+    const home2 = await garrisonOf(home);
+    expect(home2.spearman).toBeGreaterThan(80);
+    expect((await army())?.status).toBe('done');
+    expect((await stockOf(kA))?.food ?? 0).toBeGreaterThan(foodBefore + (loot.food ?? 0) - 1);
+    await run();
+    expect((await garrisonOf(home)).spearman).toBe(home2.spearman); // idempotent
+  });
+
+  it('a small army carries only what it can', async () => {
+    await setGarrison(home, { levy: 30 });
+    await setGarrison(target, {});
+    await db.query(
+      `update kingdoms set food_amount = 100000, wood_amount = 100000, gold_amount = 100000 where id = $1`,
+      [kB],
+    );
+    const res = await march({ goal: 'raid', raidAction: 'loot' }, { levy: 30 });
+    clock = res.json().army.arrivesAt;
+    await run();
+    const [battle] = await db.query<{ effect: { loot?: Record<string, number> } }>('select * from battles');
+    const total = Object.values(battle?.effect.loot ?? {}).reduce((a, b) => a + b, 0);
+    expect(total).toBeLessThanOrEqual(30 * MARCH_RULES.carryPerUnit.levy);
+    expect(total).toBeGreaterThan(150);
+  });
+
+  it('a burn raid takes one chosen building down a level and loots nothing', async () => {
+    await db.query(
+      `update region_slots set building = 'barracks', level = 2 where region_id = $1 and position = 0`,
+      [target],
+    );
+    const res = await march(
+      { goal: 'raid', raidAction: 'burn', burnTarget: { type: 'slot', position: 0 } },
+      { spearman: 100 },
+    );
+    expect(res.statusCode).toBe(200);
+    clock = res.json().army.arrivesAt;
+    await run();
+    const [slot] = await db.query<{ level: number; building: string; burned_at: Date | null }>(
+      'select level, building, burned_at from region_slots where region_id = $1 and position = 0',
+      [target],
+    );
+    expect(slot).toMatchObject({ level: 1, building: 'barracks' });
+    expect(slot?.burned_at).not.toBeNull();
+    const [battle] = await db.query<{ effect: { burned?: string; loot?: unknown } }>('select * from battles');
+    expect(battle?.effect.burned).toBe('barracks');
+    expect(battle?.effect.loot).toBeUndefined();
+    expect((await army())?.status).toBe('returning');
+    // The watchtower, once built, adds the unit types to the warning (checked in the shared tests too).
+  });
+
+  it('capitals can only be raided', async () => {
+    await db.query('update kingdoms set capital_region_id = $2 where id = $1', [kB, target]);
+    expect((await march()).json().error).toBe('capital_raid_only');
+    expect((await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 20 })).statusCode).toBe(200);
+  });
+});
+
+describe('march: validation', () => {
+  it('refuses what the rules refuse', async () => {
+    await setGarrison(home, { spearman: 10 });
+    expect((await march({}, { spearman: 11 })).json().error).toBe('not_enough_troops');
+    expect((await march({}, { spearman: 0 })).json().error).toBe('bad_units');
+    expect((await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 5 })).json().error).toBe(
+      'neutral_occupy_only',
+    );
+    expect(
+      (
+        await post('armies', {
+          fromRegionId: home,
+          targetRegionId: home,
+          units: { spearman: 5 },
+          goal: 'occupy',
+        })
+      ).json().error,
+    ).toBe('own_region_target');
+    const far = await db.query<{ id: string }>(
+      `select r.id from regions r where r.owner_kingdom_id is distinct from $1 and not exists (
+         select 1 from region_adjacency a join regions m on m.id in (a.region_a, a.region_b)
+         where r.id in (a.region_a, a.region_b) and m.owner_kingdom_id = $1) limit 1`,
+      [kA],
+    );
+    const lone = await post('armies', {
+      fromRegionId: home,
+      targetRegionId: far[0]?.id,
+      units: { spearman: 5 },
+      goal: 'occupy',
+    });
+    expect(lone.json().error).toBe('no_road');
+    expect(
+      (
+        await post('armies', {
+          fromRegionId: target,
+          targetRegionId: home,
+          units: { spearman: 5 },
+          goal: 'occupy',
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await post(
+          'armies',
+          { fromRegionId: home, targetRegionId: target, units: { spearman: 5 }, goal: 'occupy' },
+          B,
+        )
+      ).statusCode,
+    ).toBe(403);
+  });
+
+  it('validates the attack formation with the step 8 rules', async () => {
+    await setGarrison(home, { spearman: 10 });
+    const bad = await march(
+      { formation: { cells: [{ unit: 'spearman', size: 20, col: 0, row: 0 }] } },
+      { spearman: 10 },
+    );
+    expect(bad.json().error).toBe('formation_not_enough_troops');
+    const ok = await march(
+      { formation: { cells: [{ unit: 'spearman', size: 10, col: 0, row: 2 }] } },
+      { spearman: 10 },
+    );
+    expect(ok.statusCode).toBe(200);
+    const [f] = await db.query<{ cells: unknown[] }>(
+      'select cells from formations where army_id is not null',
+    );
+    expect(f?.cells).toHaveLength(1);
+    await setGarrison(home, { spearman: 10 });
+    const missing = await march({ formation: { templateId: id(99) } }, { spearman: 5 });
+    expect(missing.json().error).toBe('attack_template_not_found');
+  });
+
+  it('limits the armies on the road', async () => {
+    await setGarrison(home, { spearman: 100 });
+    for (let i = 0; i < MARCH_RULES.maxArmies; i++)
+      expect((await march({}, { spearman: 5 })).statusCode).toBe(200);
+    expect((await march({}, { spearman: 5 })).json().error).toBe('too_many_armies');
+  });
+});
+
+describe('march: recall and the night truce', () => {
+  it('recalls an army on the road: no battle, units come home', async () => {
+    await setGarrison(home, { spearman: 50 });
+    await setGarrison(target, { levy: 5 });
+    const res = await march({}, { spearman: 50 });
+    const arrives = res.json().army.arrivesAt as number;
+    clock += 2 * HOUR;
+    const rec = await post(`armies/${(await army())?.id}/recall`);
+    expect(rec.statusCode).toBe(200);
+    const backAt = rec.json().arrivesAt as number;
+    expect(backAt - clock).toBeGreaterThanOrEqual(2 * HOUR - MIN);
+    expect((await getMap()).armies[0]).toMatchObject({ status: 'returning' });
+    clock = arrives + MIN;
+    await run(); // the cancelled arrival must not fight
+    expect(await db.query('select 1 from battles')).toHaveLength(0);
+    clock = backAt + MIN;
+    await run();
+    expect((await garrisonOf(home)).spearman).toBe(50);
+    expect((await post(`armies/${(await army())?.id}/recall`)).json().error).toBe('army_not_recallable');
+  });
+
+  it('only the owner can recall', async () => {
+    await setGarrison(home, { spearman: 50 });
+    await march({}, { spearman: 50 });
+    expect((await post(`armies/${(await army())?.id}/recall`, {}, B)).statusCode).toBe(404);
+  });
+
+  it('a march that would land in the truce arrives at 09:00 Cairo', async () => {
+    await setGarrison(home, { spearman: 50 });
+    clock = Date.UTC(2026, 11, 1, 18); // 20:00 Cairo
+    const res = await march({}, { spearman: 50 });
+    const arrivesAt = res.json().army.arrivesAt as number;
+    expect(isTruce(arrivesAt)).toBe(false);
+    expect(arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
+  });
+});

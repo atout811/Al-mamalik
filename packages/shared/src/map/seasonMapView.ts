@@ -47,6 +47,8 @@ export interface MapViewRegion {
   garrison: Partial<Record<V2Unit, number>> | null;
   /** Own regions only: connected to the capital (cut off = half output) and output per hour. */
   economy: { supplied: boolean; production: StockAmounts } | null;
+  /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
+  stabilizingUntil: number | null;
 }
 
 export interface MapViewKingdom {
@@ -68,6 +70,48 @@ export interface SeasonMapView {
   roads: [string, string][];
   /** Your stockpile and build queue; null for a member without a kingdom. */
   economy: KingdomEconomyView | null;
+  /** Armies you may see: yours, warned ones heading to your land, and any on a road next to your land. */
+  armies: MapArmyView[];
+  /** Armies heading for your regions that you have been warned about (GDD §3). */
+  warnings: MapWarningView[];
+}
+
+export type ArmySizeBucketView = 'small' | 'medium' | 'large';
+
+export interface MapArmyView {
+  id: string;
+  kingdomId: string;
+  /** Owner's player colour. */
+  color: number;
+  mine: boolean;
+  status: 'marching' | 'returning';
+  /** The road segment the army is on, and how far along it (0..1). */
+  from: string;
+  to: string;
+  progress: number;
+  size: ArmySizeBucketView;
+  /** Where the march ends; own armies and warned incoming ones. */
+  targetRegionId: string | null;
+  /** UTC ms of arrival; own armies and warned incoming ones. */
+  arrivesAt: number | null;
+  /** Own armies only. */
+  goal?: 'occupy' | 'raid';
+  raidAction?: 'loot' | 'burn' | null;
+  units?: Partial<Record<V2Unit, number>>;
+  cargo?: Record<string, number>;
+}
+
+export interface MapWarningView {
+  armyId: string;
+  regionId: string;
+  attackerKingdomId: string;
+  warnedAt: number;
+  arrivesAt: number;
+  size: ArmySizeBucketView;
+  /** Rounded head count. */
+  approxSize: number;
+  /** Only with a watchtower of level 2 or more in the target region. */
+  units: Partial<Record<V2Unit, number>> | null;
 }
 
 export interface BuildQueueEntryView {

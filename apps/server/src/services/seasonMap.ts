@@ -9,6 +9,7 @@ import {
   kingdomEconomy,
   siteOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
+  MARCH_RULES,
   type MapSiteKind,
   type MapFog,
   type MapViewRegion,
@@ -19,6 +20,7 @@ import {
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { readEconomy } from './build.ts';
+import { readArmies } from './march.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -83,6 +85,7 @@ export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: Sea
 }
 
 type RegionRow = {
+  stabilizing_until?: Date | null;
   id: string;
   name: string;
   terrain: RegionSnapshotV2['terrain'];
@@ -163,6 +166,7 @@ export async function readSeasonMap(
   db: Queryable,
   season: { id: string; number: number; startsAt: number; endsAt: number },
   kingdomId: string | null,
+  now: UtcMillis = Date.now(),
 ): Promise<SeasonMapView> {
   const kingdoms = await db.query<{
     id: string;
@@ -177,8 +181,8 @@ export async function readSeasonMap(
     [season.id],
   );
   const regions = await db.query<RegionRow>(
-    `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id from regions where season_id = $1
-     order by start_slot nulls last, name`,
+    `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, stabilizing_until from regions
+     where season_id = $1 order by start_slot nulls last, name`,
     [season.id],
   );
   const roads = await db.query<{ region_a: string; region_b: string }>(
@@ -209,12 +213,14 @@ export async function readSeasonMap(
   const eco = kingdomId
     ? kingdomEconomy({
         kingdomId,
+        now,
         capitalId: myCapital,
         regions: ownIds.map((id) => ({
           id,
           ownerId: kingdomId,
           sites: (sites.get(id) ?? []).map((x) => ({ ...x, kind: x.kind as MapSiteKind })),
           slots: ownSlots.get(id) ?? [],
+          stabilizingUntil: regions.find((r) => r.id === id)?.stabilizing_until?.getTime() ?? null,
         })),
         roads: roads.map((x) => [x.region_a, x.region_b] as const),
       })
@@ -231,7 +237,9 @@ export async function readSeasonMap(
       const mine = own.has(r.id);
       const slots = ownSlots.get(r.id) ?? [];
       const regionEco = mine ? (eco?.regions.get(r.id) ?? null) : null;
-      const factor = regionEco?.supplied === false ? SUPPLY_CUT_OFF_FACTOR : 1;
+      const factor =
+        (regionEco?.supplied === false ? SUPPLY_CUT_OFF_FACTOR : 1) *
+        (regionEco?.stabilizing ? MARCH_RULES.stabilizingFactor : 1);
       return {
         ...base,
         fog: 'visible' as MapFog,
@@ -258,6 +266,10 @@ export async function readSeasonMap(
             )
           : null,
         economy: regionEco,
+        stabilizingUntil:
+          mine && r.stabilizing_until && r.stabilizing_until.getTime() > now
+            ? r.stabilizing_until.getTime()
+            : null,
       };
     }
     const seen = memory.get(r.id);
@@ -275,6 +287,7 @@ export async function readSeasonMap(
         slots: null,
         garrison: null,
         economy: null,
+        stabilizingUntil: null,
       };
     }
     return {
@@ -290,6 +303,7 @@ export async function readSeasonMap(
       slots: null,
       garrison: null,
       economy: null,
+      stabilizingUntil: null,
     };
   });
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
@@ -308,5 +322,8 @@ export async function readSeasonMap(
       .filter((x) => seenIds.has(x.region_a) || seenIds.has(x.region_b))
       .map((x) => [x.region_a, x.region_b]),
     economy: kingdomId ? await readEconomy(db, kingdomId) : null,
+    ...(kingdomId
+      ? await readArmies(db, season.id, kingdomId, visible, new Set(ownIds), now)
+      : { armies: [], warnings: [] }),
   };
 }

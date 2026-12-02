@@ -49,3 +49,4 @@ export * from './rooms/invite.ts';
 export * from './economy/economy.ts';
 export * from './training/training.ts';
 export * from './formation/formation.ts';
+export * from './march/march.ts';

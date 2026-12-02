@@ -43,6 +43,7 @@ const region: MapViewRegion = {
     { building: null, level: 0 },
   ],
   garrison: null,
+  stabilizingUntil: null,
   economy: { supplied: true, production: { food: 0, wood: 42, stone: 0, iron: 0, gold: 0 } },
 };
 

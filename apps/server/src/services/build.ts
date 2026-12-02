@@ -106,20 +106,23 @@ export async function writeStock(tx: Queryable, kingdomId: string, stock: Stockp
 export async function economyInput(
   db: Queryable,
   kingdomId: string,
+  now?: UtcMillis,
 ): Promise<{
   kingdomId: string;
   capitalId: string | null;
   regions: EconomyRegionInput[];
   roads: [string, string][];
+  now?: UtcMillis;
 }> {
   const [k] = await db.query<{ season_id: string; capital_region_id: string | null }>(
     'select season_id, capital_region_id from kingdoms where id = $1',
     [kingdomId],
   );
   if (!k) throw new ApiError(404, 'not_found');
-  const regions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
-    kingdomId,
-  ]);
+  const regions = await db.query<{ id: string; stabilizing_until: Date | null }>(
+    'select id, stabilizing_until from regions where owner_kingdom_id = $1',
+    [kingdomId],
+  );
   const ids = regions.map((r) => r.id);
   const sites = await db.query<{ region_id: string; kind: MapSiteKind; stars: number; level: number }>(
     'select region_id, kind, stars, level from region_sites where region_id = any($1::uuid[])',
@@ -136,9 +139,11 @@ export async function economyInput(
   return {
     kingdomId,
     capitalId: k.capital_region_id,
-    regions: ids.map((id) => ({
+    ...(now === undefined ? {} : { now }),
+    regions: regions.map(({ id, stabilizing_until }) => ({
       id,
       ownerId: kingdomId,
+      stabilizingUntil: stabilizing_until ? stabilizing_until.getTime() : null,
       sites: sites.filter((s) => s.region_id === id),
       slots: slots.filter((s) => s.region_id === id),
     })),
@@ -153,7 +158,7 @@ export async function recomputeEconomy(
   now: UtcMillis,
 ): Promise<KingdomEconomy> {
   const stock = await lockStock(tx, kingdomId);
-  const eco = kingdomEconomy(await economyInput(tx, kingdomId));
+  const eco = kingdomEconomy(await economyInput(tx, kingdomId, now));
   // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
   const next = retuneStock(stock, netRate(eco.ratePerHour, await kingdomUpkeep(tx, kingdomId)), eco.cap, now);
   await writeStock(tx, kingdomId, next);
@@ -244,7 +249,12 @@ async function startEntry(
 }
 
 /** Fills free running places in a lane from its waiting entries, then renumbers what still waits. */
-async function advanceLane(tx: Queryable, kingdomId: string, lane: BuildLane, at: UtcMillis): Promise<void> {
+export async function advanceLane(
+  tx: Queryable,
+  kingdomId: string,
+  lane: BuildLane,
+  at: UtcMillis,
+): Promise<void> {
   const [load] = await tx.query<{ n: number }>(
     `select count(*)::int as n from build_queue where kingdom_id = $1 and lane = $2 and status = 'in_progress'`,
     [kingdomId, lane],
