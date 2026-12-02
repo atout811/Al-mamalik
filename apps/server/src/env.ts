@@ -11,6 +11,8 @@ const Env = z.object({
   VAPID_SUBJECT: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   /** Public URL of the client; share links (/s/:token) redirect there. Unset = same origin as the API proxy. */
   APP_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  /** Comma-separated browser origins allowed to call the API (e.g. the Cloudflare Pages URL). */
+  CORS_ORIGINS: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   PORT: z.coerce.number().int().positive().default(3000),
 });
 export type Env = z.infer<typeof Env>;

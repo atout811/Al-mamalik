@@ -9,6 +9,10 @@ const app = buildApp({
   verifyToken: supabaseVerifier({ supabaseUrl: env.SUPABASE_URL, jwtSecret: env.SUPABASE_JWT_SECRET }),
   vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
   appUrl: env.APP_URL ?? '',
+  corsOrigins: (env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean),
   logger: true,
 });
 
