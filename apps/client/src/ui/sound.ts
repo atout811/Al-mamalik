@@ -139,7 +139,18 @@ function updateMusic(): void {
 }
 
 function tap(): void {
-  tapped = true;
+  if (!tapped) {
+    tapped = true;
+    // Opening the audio device (new AudioContext) and the music take tens of ms on a phone. The first tap of a
+    // visit usually opens a card: let that card draw first. The tap still counts as the user's gesture then
+    // (the browser keeps it active for a few seconds).
+    requestAnimationFrame(() => window.setTimeout(cue, 0));
+    return;
+  }
+  cue();
+}
+
+function cue(): void {
   if (!preferences.muted && typeof AudioContext !== 'undefined') {
     try {
       if (!context) {
