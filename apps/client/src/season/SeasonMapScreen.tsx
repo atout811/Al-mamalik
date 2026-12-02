@@ -33,6 +33,7 @@ import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
+import { FormationEditor } from '../formation/FormationEditor.tsx';
 import { COLOR_FACTION } from './siteArt.ts';
 
 const SHEET_KEY = 'mamalikRegionCard';
@@ -71,6 +72,7 @@ export function SeasonMapScreen({
   const [now, setNow] = useState(() => gameNow());
   const [stockOpen, setStockOpen] = useState(false);
   const [arenaOpen, setArenaOpen] = useState(false);
+  const [formationFor, setFormationFor] = useState<string | null>(null);
   const toastId = useRef(0);
   // One toast at a time, each about 2.5 s; the rest wait in line (never stacked, never left behind).
   const toastQueue = useRef<Toast[]>([]);
@@ -352,6 +354,7 @@ export function SeasonMapScreen({
           confirmCancel,
           move,
           onExplain: (text) => say(text, 'bad'),
+          onFormation: () => setFormationFor(selected),
           onPick: (u) => setUnit(u),
           onCount: (n) => setCount(Math.max(1, Math.min(batchCap, n))),
           onTrain: () => {
@@ -444,6 +447,18 @@ export function SeasonMapScreen({
         }}
       />
       {arenaOpen && <TrainingArena roomId={roomId} onClose={() => setArenaOpen(false)} />}
+      {formationFor && (
+        <FormationEditor
+          roomId={roomId}
+          regionId={formationFor}
+          color={mine?.color ?? 0}
+          onClose={() => setFormationFor(null)}
+          onBarracks={() => {
+            setFormationFor(null);
+            say('الثكنة في كارت الإقليم: درّب من هنا', 'info');
+          }}
+        />
+      )}
       {economy && stockOpen && !card && (
         <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, () => setStockOpen(false))} />
       )}

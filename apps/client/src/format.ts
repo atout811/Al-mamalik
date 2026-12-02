@@ -1,5 +1,6 @@
 import {
   BUILDINGS,
+  FORMATION,
   ARMY_ABROAD_UPKEEP_MULTIPLIER,
   GAME_TIME_ZONE,
   MS_PER_HOUR,
@@ -10,6 +11,7 @@ import {
   type RefusalDetails,
   type RefusalValue,
 } from '@mamalik/shared';
+import { arDigits } from './digits.ts';
 
 /** Arabic twins of the plain-language rules in `shared/rules.ts`, for the army and march screens. */
 export const ABROAD_REASON_AR = `أكل الجنود برّه أراضيك بيزيد لـ ${ARMY_ABROAD_UPKEEP_MULTIPLIER} ضعف بسبب نقل المؤن. المرتب بيفضل زي ما هو.`;
@@ -257,6 +259,15 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   bad_units: 'اختار جندي واحد على الأقل.',
   not_enough_troops: 'الحامية فيها أقل من كده.',
   too_many_moves: 'فيه مجموعات كتير في الطريق. استنى شوية.',
+  formation_too_many_squads: `أقصى حاجة ${arDigits(FORMATION.maxSquads)} فرق، والاحتياط محسوب منهم.`,
+  formation_board_full: 'الحصن مش شايل فرق أكتر على اللوح. ودّي فرقة للاحتياط.',
+  formation_bad_cell: 'كل فرقة في خانة لوحدها جوه نصّك من الساحة.',
+  formation_bad_size: `حجم الفرقة لازم يبقى بين ${arDigits(FORMATION.squadMin)} و${arDigits(FORMATION.squadMax)}.`,
+  formation_not_enough_troops: 'الفرق محتاجة جنود أكتر من اللي في الحامية.',
+  formation_bad_piece: 'قطع الحصن دي مش مسموحة هنا.',
+  formation_empty: 'حط فرقة واحدة على الأقل في الساحة.',
+  template_limit: `عندك ${arDigits(FORMATION.templatesMax)} قوالب. امسح واحد الأول.`,
+  template_name_taken: 'فيه قالب بالاسم ده. اختار اسم تاني.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'الاتصال باللعبة اتقطع. جرّب تاني.',
 };

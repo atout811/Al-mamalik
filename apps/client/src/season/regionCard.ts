@@ -180,6 +180,15 @@ export function regionCardModel(
     if (train) blocks.push(...trainBlocks(r, train));
   }
   if (mine && train) {
+    if (train.onFormation)
+      blocks.push({
+        k: 'row',
+        title: 'التشكيلة',
+        subtitle: 'رتّب الفرق اللي بتدافع عن الإقليم',
+        value: '‹',
+        h: 64,
+        onTap: train.onFormation,
+      });
     blocks.push(...garrisonBlocks(map, r, train));
   } else if (mine) {
     const troops = Object.values(r.garrison ?? {}).reduce((s, n) => s + (n ?? 0), 0);

@@ -1,6 +1,6 @@
 /**
  * Training arena (GDD §8 "ساحة التدريب"): pick a dummy army and a ground, watch your formation fight it.
- * Until formations arrive (step 8) the player's side is the standard sample army.
+ * The player's side is the formation passed in (the formation editor's "جرّب"), else the standard sample army.
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -9,6 +9,7 @@ import {
   SIM_TERRAINS,
   type BattleReplayView,
   type DummyId,
+  type SimSquadInput,
   type SimTerrain,
 } from '@mamalik/shared';
 import { api, type BattleListItem } from '../api.ts';
@@ -28,8 +29,21 @@ export const TERRAIN_AR: Record<SimTerrain, string> = {
 
 type Toast = NonNullable<PanelModel['toast']>;
 
-export function TrainingArena({ roomId, onClose }: { roomId: string; onClose: () => void }) {
-  const [terrain, setTerrain] = useState<SimTerrain>('plain');
+export function TrainingArena({
+  roomId,
+  onClose,
+  squads,
+  armyName,
+  initialTerrain = 'plain',
+}: {
+  roomId: string;
+  onClose: () => void;
+  /** My formation to try; omitted = the sample army. */
+  squads?: SimSquadInput[];
+  armyName?: string;
+  initialTerrain?: SimTerrain;
+}) {
+  const [terrain, setTerrain] = useState<SimTerrain>(initialTerrain);
   const [busy, setBusy] = useState<DummyId | null>(null);
   const [battle, setBattle] = useState<BattleReplayView | null>(null);
   const [past, setPast] = useState<BattleListItem[] | null>(null);
@@ -50,7 +64,7 @@ export function TrainingArena({ roomId, onClose }: { roomId: string; onClose: ()
     play('march');
     setBusy(dummy);
     api
-      .training(roomId, { dummy, terrain })
+      .training(roomId, { dummy, terrain, ...(squads ? { squads } : {}) })
       .then(({ battle: b }) => setBattle(b))
       .catch(fail)
       .finally(() => setBusy(null));
@@ -102,7 +116,14 @@ export function TrainingArena({ roomId, onClose }: { roomId: string; onClose: ()
       h: 64,
       onTap: () => run(id),
     })),
-    { k: 'text', text: 'جيشك هنا هو الجيش النموذجي لحد ما تظبط تشكيلتك.', size: 14, tone: 'muted' },
+    {
+      k: 'text',
+      text: squads
+        ? `جيشك هنا هو ${armyName ?? 'تشكيلتك'}.`
+        : 'جيشك هنا هو الجيش النموذجي. افتح تشكيلة أي إقليم وجرّبها من هناك.',
+      size: 14,
+      tone: 'muted',
+    },
   ];
   if (past?.length) {
     blocks.push({ k: 'heading', text: 'آخر تدريباتك' });

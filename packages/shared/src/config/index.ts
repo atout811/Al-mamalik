@@ -20,3 +20,4 @@ export * from './mapgen.ts';
 export * from './economy.ts';
 export * from './arena.ts';
 export * from './training.ts';
+export * from './formation.ts';

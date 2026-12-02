@@ -62,6 +62,8 @@ export type TrainUi = {
   onMove: () => void;
   /** Explain an action that is off (a toast). */
   onExplain: (text: string) => void;
+  /** Open the region's formation editor (step 8). */
+  onFormation?: () => void;
 };
 
 const SPRITE: Record<SimUnit, TsUnit> = {

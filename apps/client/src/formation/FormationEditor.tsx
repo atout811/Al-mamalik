@@ -1,0 +1,467 @@
+/**
+ * Full-screen formation editor for one of my regions (step 8). React mounts the Phaser scene, keeps the draft
+ * (so it survives a resize restart and a trip to the training arena), talks to the server, and shows the
+ * template menu and the name box as in-game panels over the canvas.
+ *
+ * The editor is one history step above the region card: the phone's back gesture closes it, asking first when
+ * something is not saved.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Phaser from 'phaser';
+import {
+  FORMATION,
+  templateFromFormation,
+  type FormationTemplateView,
+  type RegionFormationView,
+} from '@mamalik/shared';
+import { api } from '../api.ts';
+import { arDigits } from '../digits.ts';
+import { errorMessage } from '../format.ts';
+import { playerColor } from '../ui/kit/index.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { factionForKingdom, PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { TrainingArena } from '../arena/TrainingArena.tsx';
+import { sameDraft, sameSquads, type Draft } from './draft.ts';
+import { FormationScene } from './FormationScene.ts';
+
+const KEY = 'mamalikFormation';
+const inEditor = (state: unknown): boolean => !!(state as Record<string, unknown> | null)?.[KEY];
+
+const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortPieces: [...v.fortPieces] });
+
+type Menu = { kind: 'templates'; confirmDelete?: boolean } | { kind: 'name'; templateId: string | null };
+
+export function FormationEditor({
+  roomId,
+  regionId,
+  color,
+  onClose,
+  onBarracks,
+}: {
+  roomId: string;
+  regionId: string;
+  /** My kingdom's colour index. */
+  color: number;
+  onClose: () => void;
+  /** Empty garrison: back to the region card, where the barracks trains. */
+  onBarracks: () => void;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const scene = useRef<FormationScene | null>(null);
+  const [view, setView] = useState<RegionFormationView | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const viewRef = useRef<RegionFormationView | null>(null);
+  const draft = useRef<Draft>({ cells: [], fortPieces: [] });
+  const saved = useRef<Draft>({ cells: [], fortPieces: [] });
+  const busy = useRef(false);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const [name, setName] = useState('');
+  const [trial, setTrial] = useState(false);
+  const closing = useRef(false);
+  const actions = useRef({ onClose, onBarracks });
+  actions.current = { onClose, onBarracks };
+
+  const say = (text: string, kind: 'info' | 'good' | 'bad' = 'info') => scene.current?.toast(text, kind);
+
+  const adopt = useCallback((v: RegionFormationView, keepDraft = false) => {
+    viewRef.current = v;
+    setView(v);
+    saved.current = toDraft(v);
+    if (!keepDraft) draft.current = toDraft(v);
+    scene.current?.refresh();
+  }, []);
+
+  useEffect(() => {
+    api
+      .regionFormation(roomId, regionId)
+      .then(({ formation }) => adopt(formation))
+      .catch((err) => setFailed(errorMessage(err)));
+  }, [roomId, regionId, adopt]);
+
+  const finish = useCallback((then?: () => void) => {
+    if (closing.current) return;
+    closing.current = true;
+    if (inEditor(history.state)) history.back();
+    (then ?? actions.current.onClose)();
+  }, []);
+
+  // One history step: back closes the editor (asking first when something is not saved).
+  useEffect(() => {
+    history.pushState({ ...(history.state as object | null), [KEY]: regionId }, '');
+    const onPop = (e: PopStateEvent) => {
+      if (closing.current || inEditor(e.state)) return;
+      if (sameDraft(draft.current, saved.current)) {
+        closing.current = true;
+        actions.current.onClose();
+        return;
+      }
+      history.pushState({ ...(history.state as object | null), [KEY]: regionId }, '');
+      scene.current?.requestClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') scene.current?.requestClose();
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [regionId]);
+
+  /** Runs one server call; the answer becomes the truth on screen. */
+  const run = useCallback(
+    async (call: () => Promise<RegionFormationView | null>, ok?: string, keepDraft = false) => {
+      if (busy.current) return false;
+      busy.current = true;
+      scene.current?.refresh();
+      try {
+        const v = await call();
+        if (v) adopt(v, keepDraft);
+        if (ok) say(ok, 'good');
+        return true;
+      } catch (err) {
+        say(errorMessage(err), 'bad');
+        return false;
+      } finally {
+        busy.current = false;
+        scene.current?.refresh();
+      }
+    },
+    [adopt],
+  );
+
+  const save = useCallback(
+    async (after?: () => void) => {
+      const v = viewRef.current;
+      if (!v) return;
+      const d = draft.current;
+      const linked = v.templates.find((t) => t.id === v.templateId);
+      const keepLink = linked && sameSquads(d, saved.current);
+      const done = await run(
+        async () =>
+          (keepLink
+            ? await api.linkFormation(roomId, regionId, { templateId: linked.id, fortPieces: d.fortPieces })
+            : await api.saveFormation(roomId, regionId, d)
+          ).formation,
+        linked && !keepLink ? `اتحفظت، واتفكت من قالب «${linked.name}»` : 'اتحفظت التشكيلة',
+      );
+      if (done) after?.();
+    },
+    [roomId, regionId, run],
+  );
+
+  // Mount the Phaser game once the first view is in.
+  const ready = view !== null;
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !ready) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    let game: Phaser.Game | undefined;
+    let stopped = false;
+    const start = () => {
+      if (game || stopped || !viewRef.current) return;
+      const s = new FormationScene(
+        {
+          regionName: viewRef.current.regionName,
+          faction: factionForKingdom(color),
+          tint: playerColor(color),
+          draft: () => draft.current,
+          saved: () => saved.current,
+          view: () => viewRef.current as RegionFormationView,
+          busy: () => busy.current,
+          onChange: (d) => (draft.current = d),
+          onSave: () => void save(),
+          onSaveAndClose: () => void save(() => finish()),
+          onTrial: () => setTrial(true),
+          onTemplates: () => setMenu({ kind: 'templates' }),
+          onClose: () => finish(),
+          onBarracks: () => finish(() => actions.current.onBarracks()),
+        },
+        dpr,
+      );
+      scene.current = s;
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: el,
+        scene: s,
+        banner: false,
+        ...PIXEL_ART_CONFIG,
+        audio: { noAudio: true },
+        input: { keyboard: false, mouse: true, touch: true, gamepad: false },
+        scale: {
+          mode: Phaser.Scale.NONE,
+          width: Math.max(1, Math.round(el.clientWidth * dpr)),
+          height: Math.max(1, Math.round(el.clientHeight * dpr)),
+        },
+      });
+    };
+    const timeout = window.setTimeout(start, 600);
+    void Promise.all([
+      document.fonts.load('bold 18px Cairo', 'تشكيلة'),
+      document.fonts.load('22px Lalezar', 'تشكيلة'),
+    ]).then(start, start);
+    let resizeTimer = 0;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (!game) return;
+        game.scale.resize(Math.round(el.clientWidth * dpr), Math.round(el.clientHeight * dpr));
+        scene.current?.scene.restart();
+      }, 250);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timeout);
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
+      scene.current = null;
+      game?.destroy(true);
+    };
+  }, [ready, color, save, finish]);
+
+  // ---------------------------------------------------------------- template menu
+
+  const v = view;
+  const current = v?.templates.find((t) => t.id === v.templateId);
+  const defence = v?.templates.filter((t) => t.kind === 'defence') ?? [];
+  const asTemplate = () => templateFromFormation(draft.current.cells, viewRef.current?.garrison ?? {});
+
+  const link = (t: FormationTemplateView | null) => {
+    setMenu(null);
+    void run(
+      async () =>
+        t
+          ? (
+              await api.linkFormation(roomId, regionId, {
+                templateId: t.id,
+                fortPieces: draft.current.fortPieces,
+              })
+            ).formation
+          : (await api.saveFormation(roomId, regionId, draft.current)).formation,
+      t ? `الإقليم اتربط بقالب «${t.name}»` : 'الإقليم اتفك من القالب',
+    );
+  };
+
+  const templateBlocks = (confirmDelete: boolean): Block[] => {
+    const blocks: Block[] = [];
+    if (!defence.length)
+      blocks.push({
+        k: 'text',
+        text: 'مفيش قوالب لسه. احفظ التشكيلة دي كقالب، واربط بيه أقاليم تانية: لما تعدّله، كلهم بيتعدلوا.',
+        size: 15,
+      });
+    for (const t of defence)
+      blocks.push({
+        k: 'row',
+        title: t.id === v?.templateId ? `${t.name} ✓` : t.name,
+        subtitle: `${arDigits(t.cells.length)} فرق · ${arDigits(t.linked)} إقليم مربوط${t.isDefault ? ' · الافتراضي' : ''}`,
+        value: t.id === v?.templateId ? 'مربوط' : 'اربط',
+        h: 64,
+        onTap: () => (t.id === v?.templateId ? undefined : link(t)),
+      });
+    if (current) {
+      blocks.push({ k: 'heading', text: `قالب «${current.name}»` });
+      if (!sameSquads(draft.current, saved.current))
+        blocks.push({
+          k: 'button',
+          label: `حدّث «${current.name}» بالتشكيلة دي`,
+          onTap: () => {
+            setMenu(null);
+            void run(
+              async () => {
+                await api.updateTemplate(roomId, current.id, { cells: asTemplate() });
+                return (
+                  await api.linkFormation(roomId, regionId, {
+                    templateId: current.id,
+                    fortPieces: draft.current.fortPieces,
+                  })
+                ).formation;
+              },
+              `اتحدّث القالب، و${arDigits(current.linked)} إقليم اتعدلوا معاه`,
+            );
+          },
+        });
+      blocks.push({
+        k: 'buttons',
+        items: [
+          { label: 'فكّ الإقليم', color: 'grey', onTap: () => link(null) },
+          {
+            label: 'غيّر الاسم',
+            color: 'grey',
+            onTap: () => {
+              setName(current.name);
+              setMenu({ kind: 'name', templateId: current.id });
+            },
+          },
+        ],
+      });
+      blocks.push({
+        k: 'buttons',
+        items: [
+          ...(current.isDefault
+            ? []
+            : [
+                {
+                  label: 'خليه الافتراضي',
+                  color: 'grey' as const,
+                  onTap: () => {
+                    setMenu(null);
+                    void run(
+                      async () => {
+                        await api.updateTemplate(roomId, current.id, { isDefault: true });
+                        return (await api.regionFormation(roomId, regionId)).formation;
+                      },
+                      'أي إقليم جديد هياخد القالب ده',
+                      true,
+                    );
+                  },
+                },
+              ]),
+          {
+            label: confirmDelete ? 'أكيد؟ امسحه' : 'امسح القالب',
+            color: 'red' as const,
+            onTap: () => {
+              if (!confirmDelete) {
+                setMenu({ kind: 'templates', confirmDelete: true });
+                return;
+              }
+              setMenu(null);
+              void run(
+                async () => {
+                  await api.deleteTemplate(roomId, current.id);
+                  return (await api.regionFormation(roomId, regionId)).formation;
+                },
+                'القالب اتمسح، والأقاليم فضلت على فرقها',
+                true,
+              );
+            },
+          },
+        ],
+      });
+    }
+    if ((v?.templates.length ?? 0) < FORMATION.templatesMax)
+      blocks.push({
+        k: 'button',
+        label: 'احفظ التشكيلة كقالب جديد',
+        onTap: () => {
+          setName(`قالب ${arDigits((v?.templates.length ?? 0) + 1)}`);
+          setMenu({ kind: 'name', templateId: null });
+        },
+      });
+    else
+      blocks.push({
+        k: 'text',
+        text: `عندك ${arDigits(FORMATION.templatesMax)} قوالب، وده الحد.`,
+        size: 14,
+        tone: 'muted',
+      });
+    return blocks;
+  };
+
+  const submitName = (templateId: string | null) => {
+    const n = name.trim();
+    if (!n) return;
+    setMenu(null);
+    if (templateId) {
+      void run(
+        async () => {
+          await api.updateTemplate(roomId, templateId, { name: n });
+          return (await api.regionFormation(roomId, regionId)).formation;
+        },
+        'اتغير الاسم',
+        true,
+      );
+      return;
+    }
+    void run(async () => {
+      const { id } = await api.createTemplate(roomId, {
+        name: n,
+        cells: asTemplate(),
+        isDefault: !(viewRef.current?.templates.some((t) => t.isDefault) ?? false),
+      });
+      return (
+        await api.linkFormation(roomId, regionId, { templateId: id, fortPieces: draft.current.fortPieces })
+      ).formation;
+    }, `اتعمل قالب «${n}» والإقليم اتربط بيه`);
+  };
+
+  let panel = null;
+  if (failed)
+    panel = (
+      <PanelCanvas
+        mode="modal"
+        label="التشكيلة"
+        model={{
+          title: 'التشكيلة',
+          blocks: [
+            { k: 'text', text: failed },
+            { k: 'button', label: 'رجوع', onTap: () => finish() },
+          ],
+          onClose: () => finish(),
+        }}
+      />
+    );
+  else if (menu?.kind === 'templates')
+    panel = (
+      <PanelCanvas
+        mode="modal"
+        label="القوالب"
+        model={{
+          title: 'القوالب',
+          maxHeight: 0.85,
+          blocks: templateBlocks(!!menu.confirmDelete),
+          onClose: () => setMenu(null),
+        }}
+      />
+    );
+  else if (menu?.kind === 'name')
+    panel = (
+      <PanelCanvas
+        mode="modal"
+        label="اسم القالب"
+        model={{
+          title: menu.templateId ? 'اسم جديد للقالب' : 'قالب جديد',
+          blocks: [
+            {
+              k: 'input',
+              id: 'template-name',
+              label: 'اسم القالب',
+              value: name,
+              maxLength: FORMATION.templateNameMax,
+              onChange: setName,
+              onEnter: () => submitName(menu.templateId),
+            },
+            {
+              k: 'text',
+              text: 'اسم قصير زي "حدود" أو "داخلي".',
+              size: 14,
+              tone: 'muted',
+            },
+            { k: 'button', label: 'احفظ', disabled: !name.trim(), onTap: () => submitName(menu.templateId) },
+          ],
+          onClose: () => setMenu(null),
+        }}
+      />
+    );
+
+  return createPortal(
+    <div className="replay-overlay" role="dialog" aria-label="التشكيلة" dir="rtl">
+      <div ref={host} className="world-map" dir="ltr" role="application" aria-label="لوح التشكيلة" />
+      {panel}
+      {trial && v && (
+        <TrainingArena
+          roomId={roomId}
+          squads={draft.current.cells.map((c) => ({ ...c }))}
+          armyName={`تشكيلة ${v.regionName}`}
+          initialTerrain={v.terrain}
+          onClose={() => setTrial(false)}
+        />
+      )}
+    </div>,
+    document.body,
+  );
+}

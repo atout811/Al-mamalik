@@ -1,0 +1,92 @@
+/**
+ * Formation editor layout (pure, logical CSS px), top to bottom: wood header (back, title, squad counters),
+ * template bar, the board (no-man's land strip on the enemy side, then my 3 × 5 half, front column first),
+ * the reserve strip, the wood tray (unit cards, or the squad inspector), and the footer buttons.
+ */
+
+export const FE_HEADER = 54;
+export const FE_TBAR = 56;
+export const FE_RESERVE = 60;
+export const FE_TRAY = 112;
+export const FE_FOOTER = 68;
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface FormationLayout {
+  readonly w: number;
+  readonly h: number;
+  readonly tbar: Rect;
+  /** No-man's land between the enemy and my front column. */
+  readonly gap: Rect;
+  readonly boardX: number;
+  readonly boardY: number;
+  readonly cellW: number;
+  readonly cellH: number;
+  readonly figure: number;
+  readonly reserve: Rect;
+  readonly tray: Rect;
+  readonly footer: Rect;
+}
+
+export function formationLayout(w: number, h: number, cols = 3, rows = 5): FormationLayout {
+  const footer = { x: 0, y: h - FE_FOOTER, w, h: FE_FOOTER };
+  const tray = { x: 0, y: footer.y - FE_TRAY, w, h: FE_TRAY };
+  const reserve = { x: 8, y: tray.y - FE_RESERVE, w: w - 16, h: FE_RESERVE };
+  const top = FE_HEADER + FE_TBAR + 4;
+  const bottom = reserve.y - 4;
+  const boardW = Math.min(w - 16, 520);
+  const gapW = Math.max(44, Math.min(72, boardW * 0.15));
+  const cellW = (boardW - gapW) / cols;
+  const cellH = Math.max(40, Math.min((bottom - top) / rows, cellW * 1.15));
+  const boardY = top + Math.max(0, (bottom - top - cellH * rows) / 2);
+  const left = (w - boardW) / 2;
+  return {
+    w,
+    h,
+    tbar: { x: 0, y: FE_HEADER, w, h: FE_TBAR },
+    gap: { x: left, y: boardY, w: gapW, h: cellH * rows },
+    boardX: left + gapW,
+    boardY,
+    cellW,
+    cellH,
+    figure: Math.max(14, Math.min(cellW * 0.42, cellH * 0.46)),
+    reserve,
+    tray,
+    footer,
+  };
+}
+
+/** The board cell under a point, or null. */
+export function cellAt(L: FormationLayout, x: number, y: number, cols = 3, rows = 5) {
+  const col = Math.floor((x - L.boardX) / L.cellW);
+  const row = Math.floor((y - L.boardY) / L.cellH);
+  if (col < 0 || col >= cols || row < 0 || row >= rows) return null;
+  return { col, row };
+}
+
+export const inRect = (r: Rect, x: number, y: number): boolean =>
+  x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+/** Tray card `i` (0 = first unit), laid out from the right (RTL start side). */
+export function trayCard(L: FormationLayout, i: number, n = 5): Rect {
+  const gap = 6;
+  const cw = (L.w - 16 - gap * (n - 1)) / n;
+  return { x: L.w - 8 - cw - i * (cw + gap), y: L.tray.y + 10, w: cw, h: L.tray.h - 20 };
+}
+
+/** Reserve slot `i` of `n`, right to left after the label: 50 px, smaller only when many don't fit. */
+export const RESERVE_LABEL_W = 70;
+export function reserveSlot(L: FormationLayout, i: number, n = 1): Rect {
+  const s = Math.min(50, Math.min(L.reserve.h - 8, (L.reserve.w - RESERVE_LABEL_W - 8) / Math.max(1, n) - 4));
+  return {
+    x: L.reserve.x + L.reserve.w - RESERVE_LABEL_W - 6 - (i + 1) * (s + 4),
+    y: L.reserve.y + (L.reserve.h - s) / 2,
+    w: s,
+    h: s,
+  };
+}

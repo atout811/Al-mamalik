@@ -12,6 +12,11 @@ import {
   STORAGE_HOURS,
   TrainingCommand,
   UpdateProfileCommand,
+  CreateTemplateCommand,
+  LinkTemplateCommand,
+  SetAttackFormationCommand,
+  SetFormationCommand,
+  UpdateTemplateCommand,
   ARENA,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -23,6 +28,17 @@ import { getReplay, listBattles, newSeed, runTraining } from './services/battles
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
 import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
 import { processDueEvents } from './services/events.ts';
+import {
+  createTemplate,
+  deleteTemplate,
+  getArmyFormation,
+  getRegionFormation,
+  linkRegionTemplate,
+  listTemplates,
+  setArmyFormation,
+  setRegionFormation,
+  updateTemplate,
+} from './services/formations.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import {
   activeKingdom,
@@ -237,6 +253,79 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/garrison/move', (req) =>
     buildRoute(req, (k, at) => moveGarrison(deps.db, k, MoveGarrisonCommand.parse(req.body), at)),
   );
+
+  // Formations (step 8). Region routes answer with the region's formation view (templates included).
+  async function formationRoute(
+    req: FastifyRequest,
+    run?: (kingdomId: string, at: UtcMillis) => Promise<void>,
+  ) {
+    const user = await requireUser(req);
+    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const at = now();
+    await processDueEvents(deps.db, at, { kingdomId });
+    if (run) await run(kingdomId, at);
+    return kingdomId;
+  }
+
+  app.get('/rooms/:roomId/regions/:regionId/formation', async (req) => {
+    const k = await formationRoute(req);
+    return { formation: await getRegionFormation(deps.db, k, param(req, 'regionId')) };
+  });
+
+  app.put('/rooms/:roomId/regions/:regionId/formation', async (req) => {
+    const regionId = param(req, 'regionId');
+    const body = SetFormationCommand.parse(req.body);
+    const k = await formationRoute(req, (k, at) => setRegionFormation(deps.db, k, regionId, body, at));
+    return { formation: await getRegionFormation(deps.db, k, regionId) };
+  });
+
+  app.put('/rooms/:roomId/regions/:regionId/formation/template', async (req) => {
+    const regionId = param(req, 'regionId');
+    const { templateId, fortPieces } = LinkTemplateCommand.parse(req.body);
+    const k = await formationRoute(req, (k, at) =>
+      linkRegionTemplate(deps.db, k, regionId, templateId, at, fortPieces),
+    );
+    return { formation: await getRegionFormation(deps.db, k, regionId) };
+  });
+
+  app.get('/rooms/:roomId/formation-templates', async (req) => {
+    const k = await formationRoute(req);
+    return { templates: await listTemplates(deps.db, k) };
+  });
+
+  app.post('/rooms/:roomId/formation-templates', async (req) => {
+    const body = CreateTemplateCommand.parse(req.body);
+    let id = '';
+    const k = await formationRoute(req, async (k, at) => {
+      id = await createTemplate(deps.db, k, body, at);
+    });
+    return { id, templates: await listTemplates(deps.db, k) };
+  });
+
+  app.patch('/rooms/:roomId/formation-templates/:templateId', async (req) => {
+    const templateId = param(req, 'templateId');
+    const body = UpdateTemplateCommand.parse(req.body);
+    const k = await formationRoute(req, (k, at) => updateTemplate(deps.db, k, templateId, body, at));
+    return { templates: await listTemplates(deps.db, k) };
+  });
+
+  app.delete('/rooms/:roomId/formation-templates/:templateId', async (req) => {
+    const templateId = param(req, 'templateId');
+    const k = await formationRoute(req, (k) => deleteTemplate(deps.db, k, templateId));
+    return { templates: await listTemplates(deps.db, k) };
+  });
+
+  app.get('/rooms/:roomId/armies/:armyId/formation', async (req) => {
+    const k = await formationRoute(req);
+    return { formation: await getArmyFormation(deps.db, k, param(req, 'armyId')) };
+  });
+
+  app.put('/rooms/:roomId/armies/:armyId/formation', async (req) => {
+    const armyId = param(req, 'armyId');
+    const body = SetAttackFormationCommand.parse(req.body);
+    const k = await formationRoute(req, (k, at) => setArmyFormation(deps.db, k, armyId, body, at));
+    return { formation: await getArmyFormation(deps.db, k, armyId) };
+  });
 
   app.get('/push/key', () => ({ publicKey: deps.vapidPublicKey ?? null }));
 

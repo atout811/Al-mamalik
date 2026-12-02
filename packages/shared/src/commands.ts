@@ -327,6 +327,15 @@ export const API_ERRORS = [
   'bad_units',
   'not_enough_troops',
   'too_many_moves',
+  'formation_too_many_squads',
+  'formation_board_full',
+  'formation_bad_cell',
+  'formation_bad_size',
+  'formation_not_enough_troops',
+  'formation_bad_piece',
+  'formation_empty',
+  'template_limit',
+  'template_name_taken',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 

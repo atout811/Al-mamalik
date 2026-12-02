@@ -1,0 +1,52 @@
+/**
+ * Formations (GDD §8 "الدفاع" and "الهجوم", step 8): squad sizes, how many squads stand on the board, where fort
+ * pieces may go, and the built-in formation a region uses before its owner sets one. Logic: `formation/*.ts`.
+ */
+import { BATTLE_SIM, type SimPieceKind, type SimUnit } from './battleSim.ts';
+
+export interface TemplateCellDef {
+  readonly unit: SimUnit;
+  /** Share of the garrison's soldiers of this unit that go into this squad (0 < share ≤ 1). */
+  readonly share: number;
+  readonly col: number;
+  readonly row: number;
+}
+
+export const FORMATION = {
+  /** Smallest squad a player may set (stops 1-soldier decoys). */
+  squadMin: 5,
+  /** Largest squad (equals the training arena's cap, so a formation can always be tried there). */
+  squadMax: 60,
+  /** Size a new squad gets when dropped from the tray (or what is left of that unit, if less). */
+  squadDefault: 20,
+  /** All squads of one side, reserves included (GDD §8: up to 8). */
+  maxSquads: BATTLE_SIM.maxSquads,
+  /** Defender squads on the board by fort level (GDD §8: 6 to 8 by fort level); the rest wait in reserve. */
+  defenceBoard: { 0: 6, 1: 6, 2: 7, 3: 8 } as Readonly<Record<number, number>>,
+  /** Attacker squads on the board. */
+  attackBoard: 8,
+  /** Named templates per kingdom (GDD §8). */
+  templatesMax: 5,
+  templateNameMax: 24,
+  /** Board columns (0 = front line) where each fort piece may stand. */
+  pieceCols: {
+    fence: [0],
+    wall: [0, 1, 2],
+    tower: [0, 1, 2],
+  } as Readonly<Record<SimPieceKind, readonly number[]>>,
+} as const;
+
+/**
+ * The formation a region fights with before its owner sets one (and the starting shape in the editor):
+ * melee in front, archers behind, the healer in the middle. Units the garrison lacks simply stay out.
+ */
+export const AUTO_TEMPLATE: readonly TemplateCellDef[] = [
+  { unit: 'levy', share: 0.5, col: 0, row: 0 },
+  { unit: 'spearman', share: 0.5, col: 0, row: 1 },
+  { unit: 'swordsman', share: 1, col: 0, row: 2 },
+  { unit: 'spearman', share: 0.5, col: 0, row: 3 },
+  { unit: 'levy', share: 0.5, col: 0, row: 4 },
+  { unit: 'archer', share: 0.5, col: 1, row: 1 },
+  { unit: 'healer', share: 1, col: 1, row: 2 },
+  { unit: 'archer', share: 0.5, col: 1, row: 3 },
+];

@@ -1,0 +1,277 @@
+import { describe, expect, it } from 'vitest';
+import { ARENA } from '../config/arena.ts';
+import { AUTO_TEMPLATE, FORMATION } from '../config/formation.ts';
+import { simulateBattle } from '../battle/sim.ts';
+import {
+  autoFormation,
+  boardSquadCap,
+  expandTemplate,
+  fairSplit,
+  fitFortPieces,
+  fitToGarrison,
+  formationCounts,
+  formationToSimSide,
+  placeFortPieces,
+  templateFromFormation,
+  unassigned,
+  validateFormation,
+  validateTemplate,
+  type FormationCell,
+} from './formation.ts';
+
+const sq = (unit: FormationCell['unit'], size: number, col: number | null, row: number | null) => ({
+  unit,
+  size,
+  col,
+  row,
+});
+
+describe('boardSquadCap', () => {
+  it('gives the defender 6 to 8 squads by fort level, the attacker 8', () => {
+    expect([0, 1, 2, 3].map((l) => boardSquadCap('defence', l))).toEqual([6, 6, 7, 8]);
+    expect(boardSquadCap('defence', 9)).toBe(8);
+    expect(boardSquadCap('attack')).toBe(8);
+  });
+  it('matches the training arena squad cap', () => {
+    expect(FORMATION.squadMax).toBe(ARENA.trainingSquadMax);
+  });
+});
+
+describe('validateFormation', () => {
+  const garrison = { levy: 100, archer: 40 };
+  const ok = {
+    kind: 'defence' as const,
+    cells: [sq('levy', 30, 0, 0), sq('levy', 30, 0, 1), sq('archer', 20, 1, 1), sq('levy', 20, null, null)],
+    available: garrison,
+    fortLevel: 1,
+  };
+  it('accepts a good formation, reserves included', () => {
+    expect(validateFormation(ok)).toBeNull();
+    expect(validateFormation({ ...ok, cells: [] })).toBeNull();
+  });
+  it('refuses too many squads, shared cells, off-board cells and half-null cells', () => {
+    const nine = Array.from({ length: 9 }, () => sq('levy', 5, null, null));
+    expect(validateFormation({ ...ok, cells: nine })).toBe('formation_too_many_squads');
+    expect(validateFormation({ ...ok, cells: [sq('levy', 10, 0, 0), sq('levy', 10, 0, 0)] })).toBe(
+      'formation_bad_cell',
+    );
+    expect(validateFormation({ ...ok, cells: [sq('levy', 10, 3, 0)] })).toBe('formation_bad_cell');
+    expect(validateFormation({ ...ok, cells: [sq('levy', 10, 0, null)] })).toBe('formation_bad_cell');
+  });
+  it('caps the board by fort level', () => {
+    const seven = [0, 1, 2, 3, 4]
+      .map((r) => sq('levy', 10, 0, r))
+      .concat([sq('levy', 10, 1, 0), sq('levy', 10, 1, 1)]);
+    expect(validateFormation({ ...ok, cells: seven, fortLevel: 1 })).toBe('formation_board_full');
+    expect(validateFormation({ ...ok, cells: seven, fortLevel: 2 })).toBeNull();
+    expect(validateFormation({ ...ok, kind: 'attack', cells: seven })).toBeNull();
+  });
+  it('checks sizes and troops', () => {
+    expect(validateFormation({ ...ok, cells: [sq('levy', 4, 0, 0)] })).toBe('formation_bad_size');
+    expect(validateFormation({ ...ok, cells: [sq('levy', 61, 0, 0)] })).toBe('formation_bad_size');
+    expect(validateFormation({ ...ok, cells: [sq('archer', 41, 0, 0)] })).toBe('formation_not_enough_troops');
+    expect(validateFormation({ ...ok, cells: [sq('archer', 30, 0, 0), sq('archer', 20, 0, 1)] })).toBe(
+      'formation_not_enough_troops',
+    );
+    expect(validateFormation({ ...ok, cells: [sq('healer', 5, 0, 0)] })).toBe('formation_not_enough_troops');
+  });
+  it('needs one board squad to attack', () => {
+    expect(validateFormation({ ...ok, kind: 'attack', cells: [sq('levy', 10, null, null)] })).toBe(
+      'formation_empty',
+    );
+  });
+  it('checks fort pieces: allowance, columns, one per cell, defence only', () => {
+    const fence = (col: number, row: number) => ({ piece: 'fence' as const, col, row });
+    expect(validateFormation({ ...ok, fortPieces: [fence(0, 0), fence(0, 1), fence(0, 2)] })).toBeNull();
+    expect(
+      validateFormation({ ...ok, fortPieces: [fence(0, 0), fence(0, 1), fence(0, 2), fence(0, 3)] }),
+    ).toBe('formation_bad_piece');
+    expect(validateFormation({ ...ok, fortPieces: [fence(1, 0)] })).toBe('formation_bad_piece');
+    expect(validateFormation({ ...ok, fortLevel: 0, fortPieces: [fence(0, 0)] })).toBe('formation_bad_piece');
+    expect(validateFormation({ ...ok, fortLevel: 2, fortPieces: [fence(0, 0)] })).toBe('formation_bad_piece');
+    expect(
+      validateFormation({
+        ...ok,
+        fortLevel: 2,
+        fortPieces: [
+          { piece: 'wall', col: 0, row: 0 },
+          { piece: 'tower', col: 0, row: 0 },
+        ],
+      }),
+    ).toBe('formation_bad_piece');
+    expect(
+      validateFormation({
+        ...ok,
+        fortLevel: 2,
+        fortPieces: [
+          { piece: 'wall', col: 0, row: 0 },
+          { piece: 'tower', col: 2, row: 2 },
+        ],
+      }),
+    ).toBeNull();
+    expect(
+      validateFormation({ ...ok, kind: 'attack', cells: [sq('levy', 10, 0, 0)], fortPieces: [fence(0, 0)] }),
+    ).toBe('formation_bad_piece');
+  });
+});
+
+describe('fairSplit', () => {
+  it('sums exactly and gives the remainder to the largest fractions', () => {
+    expect(fairSplit(10, [1 / 3, 1 / 3, 1 / 3])).toEqual([4, 3, 3]);
+    expect(fairSplit(7, [0.5, 0.5])).toEqual([4, 3]);
+    expect(fairSplit(100, [0.25, 0.25])).toEqual([25, 25]);
+    expect(fairSplit(9, [0.6, 0.6])).toEqual([5, 4]);
+    expect(fairSplit(0, [1])).toEqual([0]);
+  });
+});
+
+describe('expandTemplate', () => {
+  it('fills shares per unit and puts the rest in reserve', () => {
+    const t = [
+      { unit: 'levy' as const, share: 0.5, col: 0, row: 0 },
+      { unit: 'levy' as const, share: 0.25, col: 0, row: 1 },
+      { unit: 'archer' as const, share: 1, col: 1, row: 2 },
+    ];
+    const out = expandTemplate(t, { levy: 41, archer: 12, swordsman: 3 }, { kind: 'defence' });
+    expect(out).toEqual([
+      sq('levy', 21, 0, 0),
+      sq('levy', 10, 0, 1),
+      sq('archer', 12, 1, 2),
+      sq('levy', 10, null, null),
+    ]);
+    expect(unassigned(out, { levy: 41, archer: 12, swordsman: 3 })).toEqual({ swordsman: 3 });
+  });
+  it('drops squads below the minimum and splits big stacks across reserves', () => {
+    const t = [
+      { unit: 'archer' as const, share: 1, col: 1, row: 2 },
+      { unit: 'healer' as const, share: 1, col: 1, row: 1 },
+    ];
+    const out = expandTemplate(t, { archer: 150, healer: 3 }, { kind: 'defence' });
+    expect(out).toEqual([sq('archer', 60, 1, 2), sq('archer', 60, null, null), sq('archer', 30, null, null)]);
+  });
+  it('sends squads past the board cap to the reserve, never past 8 squads', () => {
+    const t = [0, 1, 2, 3, 4].flatMap((row) => [
+      { unit: 'levy' as const, share: 0.1, col: 0, row },
+      { unit: 'levy' as const, share: 0.1, col: 1, row },
+    ]);
+    const out = expandTemplate(t, { levy: 200 }, { kind: 'defence', fortLevel: 1 });
+    expect(out.filter((c) => c.col !== null)).toHaveLength(6);
+    expect(out).toHaveLength(8);
+    expect(
+      validateFormation({ kind: 'defence', cells: out, available: { levy: 200 }, fortLevel: 1 }),
+    ).toBeNull();
+  });
+  it('is valid for any garrison with the built-in template', () => {
+    for (const g of [
+      {},
+      { levy: 4 },
+      { levy: 300, archer: 7 },
+      { levy: 20, swordsman: 33, spearman: 41, archer: 25, healer: 9 },
+    ]) {
+      const cells = autoFormation(g);
+      expect(validateFormation({ kind: 'defence', cells, available: g })).toBeNull();
+    }
+    expect(AUTO_TEMPLATE.length).toBeLessThanOrEqual(FORMATION.maxSquads);
+    expect(validateTemplate(AUTO_TEMPLATE)).toBeNull();
+  });
+});
+
+describe('templateFromFormation', () => {
+  it('round-trips a formation through the same garrison', () => {
+    const g = { levy: 60, archer: 30 };
+    const cells = [sq('levy', 40, 0, 0), sq('levy', 20, 0, 1), sq('archer', 30, 1, 1)];
+    const t = templateFromFormation(cells, g);
+    expect(validateTemplate(t)).toBeNull();
+    expect(expandTemplate(t, g, { kind: 'defence' })).toEqual(cells);
+  });
+  it('drops reserves (they come back from leftovers)', () => {
+    const t = templateFromFormation([sq('levy', 10, 0, 0), sq('levy', 10, null, null)], { levy: 20 });
+    expect(t).toEqual([{ unit: 'levy', share: 0.5, col: 0, row: 0 }]);
+  });
+});
+
+describe('validateTemplate', () => {
+  it('refuses shares over 1 per unit and shared cells', () => {
+    expect(
+      validateTemplate([
+        { unit: 'levy', share: 0.7, col: 0, row: 0 },
+        { unit: 'levy', share: 0.7, col: 0, row: 1 },
+      ]),
+    ).toBe('formation_bad_cell');
+    expect(
+      validateTemplate([
+        { unit: 'levy', share: 0.5, col: 0, row: 0 },
+        { unit: 'archer', share: 0.5, col: 0, row: 0 },
+      ]),
+    ).toBe('formation_bad_cell');
+  });
+});
+
+describe('fitToGarrison', () => {
+  it('shrinks reserves first, then the last board squad', () => {
+    const cells = [
+      sq('levy', 20, 0, 0),
+      sq('levy', 20, 0, 1),
+      sq('levy', 10, null, null),
+      sq('archer', 10, 1, 1),
+    ];
+    expect(fitToGarrison(cells, { levy: 35, archer: 10 })).toEqual([
+      sq('levy', 20, 0, 0),
+      sq('levy', 15, 0, 1),
+      sq('archer', 10, 1, 1),
+    ]);
+    expect(formationCounts(fitToGarrison(cells, {}))).toEqual({});
+  });
+});
+
+describe('fitFortPieces', () => {
+  it('drops pieces a lower fort no longer gives', () => {
+    const pieces = [
+      { piece: 'wall' as const, col: 0, row: 1 },
+      { piece: 'tower' as const, col: 1, row: 2 },
+    ];
+    expect(fitFortPieces(pieces, 2)).toEqual(pieces);
+    expect(fitFortPieces(pieces, 1)).toEqual([]);
+  });
+});
+
+describe('formationToSimSide', () => {
+  it('feeds the sim', () => {
+    const def = formationToSimSide({
+      cells: autoFormation({ levy: 40, spearman: 30, archer: 20 }),
+      fortPieces: [{ piece: 'fence', col: 0, row: 2 }],
+    });
+    const att = formationToSimSide({
+      cells: [sq('swordsman', 30, 0, 2), sq('levy', 40, 0, 1)],
+      fortPieces: [],
+    });
+    expect(att.fortPieces).toBeUndefined();
+    const { log } = simulateBattle(att, def, { terrain: 'plain', fortLevel: 1 }, 'seed');
+    expect(log.squads.length).toBe(att.squads.length + def.squads.length);
+  });
+});
+
+describe('placeFortPieces', () => {
+  it('places every piece the fort gives, keeping saved cells', () => {
+    expect(placeFortPieces([], 0)).toEqual([]);
+    expect(placeFortPieces([], 1)).toEqual([
+      { piece: 'fence', col: 0, row: 1 },
+      { piece: 'fence', col: 0, row: 2 },
+      { piece: 'fence', col: 0, row: 3 },
+    ]);
+    const lvl2 = placeFortPieces(
+      [
+        { piece: 'fence', col: 0, row: 0 },
+        { piece: 'tower', col: 2, row: 4 },
+      ],
+      2,
+    );
+    expect(lvl2).toHaveLength(4);
+    expect(lvl2).toContainEqual({ piece: 'tower', col: 2, row: 4 });
+    expect(lvl2.some((p) => p.piece === 'fence')).toBe(false);
+    expect(
+      validateFormation({ kind: 'defence', cells: [], available: {}, fortLevel: 2, fortPieces: lvl2 }),
+    ).toBeNull();
+    expect(placeFortPieces([], 3).filter((p) => p.piece === 'tower')).toHaveLength(2);
+  });
+});

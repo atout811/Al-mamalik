@@ -30,6 +30,13 @@ import type {
   RebellionCommand,
   VisibleDefence,
 } from '@mamalik/shared';
+import type {
+  FormationCell,
+  FormationTemplateView,
+  FortPieceCell,
+  RegionFormationView,
+  TemplateCell,
+} from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { DEMO, demoApi } from './demo.ts';
 import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
@@ -526,6 +533,52 @@ const realApi = {
   roomBattles: (roomId: string) => request<{ battles: BattleListItem[] }>('GET', `/rooms/${roomId}/battles`),
   training: (roomId: string, body: { dummy: DummyId; terrain: SimTerrain; squads?: SimSquadInput[] }) =>
     request<{ battle: BattleReplayView }>('POST', `/rooms/${roomId}/training`, body),
+  regionFormation: (roomId: string, regionId: string) =>
+    request<{ formation: RegionFormationView }>('GET', `/rooms/${roomId}/regions/${regionId}/formation`),
+  saveFormation: (
+    roomId: string,
+    regionId: string,
+    body: { cells: readonly FormationCell[]; fortPieces: readonly FortPieceCell[] },
+  ) =>
+    request<{ formation: RegionFormationView }>(
+      'PUT',
+      `/rooms/${roomId}/regions/${regionId}/formation`,
+      body,
+    ),
+  linkFormation: (
+    roomId: string,
+    regionId: string,
+    body: { templateId: string | null; fortPieces?: readonly FortPieceCell[] },
+  ) =>
+    request<{ formation: RegionFormationView }>(
+      'PUT',
+      `/rooms/${roomId}/regions/${regionId}/formation/template`,
+      body,
+    ),
+  createTemplate: (
+    roomId: string,
+    body: { name: string; cells: readonly TemplateCell[]; isDefault?: boolean },
+  ) =>
+    request<{ id: string; templates: FormationTemplateView[] }>(
+      'POST',
+      `/rooms/${roomId}/formation-templates`,
+      body,
+    ),
+  updateTemplate: (
+    roomId: string,
+    templateId: string,
+    body: { name?: string; isDefault?: boolean; cells?: readonly TemplateCell[] },
+  ) =>
+    request<{ templates: FormationTemplateView[] }>(
+      'PATCH',
+      `/rooms/${roomId}/formation-templates/${templateId}`,
+      body,
+    ),
+  deleteTemplate: (roomId: string, templateId: string) =>
+    request<{ templates: FormationTemplateView[] }>(
+      'DELETE',
+      `/rooms/${roomId}/formation-templates/${templateId}`,
+    ),
   shareBattle: (battleId: string) => request<{ token: string }>('POST', `/battles/${battleId}/share`),
   unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
   liveBattle: (battleId: string) => request<LiveBattleReply>('GET', `/battles/${battleId}/live`),

@@ -190,3 +190,31 @@ detail. Decisions from before the 2026-12-01 reset are in `docs/archive/decision
   `garrison_arrive` event; if the destination was lost they go back, if both were lost they are gone.
 - **Migration `20261201150000_garrison_moves`** (not applied live, waits for the user like schema v2).
 - **Narration:** arena lines put the army as subject ("جيش سارة بيضغط جامد"), so gender never matters.
+
+## Step 8: formations (2026-12-02)
+
+- **Squad size 5–60**, a new squad gets 20 (or what is left of that unit). 5 stops one-soldier decoys; 60 is the
+  training arena's cap, so any formation can be tried there (`config/formation.ts`).
+- **Squads on the board:** defender 6 at fort level 0–1, 7 at level 2, 8 at level 3; attacker 8. All squads,
+  reserves included, stay ≤ 8. Squads past the board cap wait in reserve (GDD §8).
+- **Fort pieces:** fences only on the front column; walls and towers on any column of my half; one piece per
+  cell; a squad may stand on a piece. **Every piece the fort gives is always on the board**: the player only
+  chooses where. Pieces never placed go to home cells (front middle for fences and walls, behind the middle for
+  towers); a fort that drops a level loses the extra pieces at the next read.
+- **Template share = part of the garrison's soldiers of that unit** that go into the squad (shares per unit sum
+  to ≤ 1). Filling rounds by largest remainder; template order is priority (first squads get the board); squads
+  under 5 stay out; leftovers become reserve squads, largest stack first, up to 8 squads. Soldiers beyond that
+  don't fight (what happens to them when the region falls is step 9). A template holds board squads only; reserves
+  always come from leftovers.
+- **No early snapshot.** The defence that fights is read when the battle fires: a linked region is filled again
+  from its template and the garrison then; a hand-set one is fitted to the garrison (reserves shrink first, then
+  the last board squads); a region with no formation uses the kingdom's default template, else a built-in
+  formation (`AUTO_TEMPLATE`: melee in front, archers behind, the healer in the middle). So a new region gets the
+  default template without any write. Step 9 calls `resolveRegionDefence` / `resolveArmyAttack`.
+- **Saving by hand unlinks** the region from its template (GDD: "تقدر تفكّه من القالب وتظبطه بإيدك"). Linking
+  can carry the region's fort pieces (pieces are per region, not in templates). Editing a template re-fills every
+  linked region. Deleting one leaves its regions with their last squads, set by hand.
+- **Templates:** up to 5 per kingdom (slots 1–5), unique names (≤ 24 chars), one default; the first template a
+  player saves becomes the default. Attack templates can be stored; linking them to armies comes with step 9.
+- **Attack formation:** set on a marching army only (until it arrives), checked against `army_units`, no fort
+  pieces. With none set, the army fights in the built-in formation.

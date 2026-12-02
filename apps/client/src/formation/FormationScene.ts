@@ -1,0 +1,1132 @@
+/**
+ * Formation editor (step 8, GDD §8 "الدفاع: تشكيلة لكل إقليم"; docs/visual-language.md "Battle setup"):
+ * my half of the arena on the region's terrain, a dashed 3 × 5 grid, fort pieces, the reserve strip and a wood
+ * tray of unit cards with what is left of the garrison.
+ *
+ * Gestures (touch and mouse alike, all hit-tested here from the pointer):
+ * - drag a tray card onto a cell (or the reserve) to make a squad; the drop target gets a gold outline;
+ * - drag a squad to another cell (swaps), or onto the reserve strip;
+ * - tap a squad: the tray turns into its inspector (size stepper, to reserve / board, remove);
+ * - tap a tray card, then a cell: the same as dragging (for anyone who can't drag);
+ * - "قطع الحصن" mode: drag (or tap, tap) fort pieces between their allowed cells.
+ * The host keeps the draft (it survives a resize restart and the training arena) and talks to the server.
+ */
+import Phaser from 'phaser';
+import {
+  BATTLE_SIM,
+  boardSquadCap,
+  FORMATION,
+  SIM_UNITS,
+  TRAIN_UNITS,
+  type RegionFormationView,
+  type SimTerrain,
+  type SimUnit,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import {
+  COLORS,
+  KitButton,
+  kitModal,
+  kitText,
+  kitToast,
+  Patch,
+  prepareKit,
+  setKitText,
+  WORLD,
+  type ToastKind,
+} from '../ui/kit/index.ts';
+import { toolSeal } from '../ui/kit/toolSeal.ts';
+import { play } from '../ui/sound.ts';
+import {
+  buildingTexture,
+  iconKey,
+  ICON,
+  loadTsAssets,
+  registerTsAnimations,
+  T_WATER,
+  unitTexture,
+  type Faction,
+  type TsUnit,
+} from '../ui/tsAssets.ts';
+import { squadSlots } from '../arena/layout.ts';
+import {
+  addSquad,
+  boardCount,
+  garrisonTotal,
+  movePiece,
+  moveSquad,
+  pieceAt,
+  remaining,
+  removeSquad,
+  reserveCount,
+  resizeSquad,
+  sameDraft,
+  sameSquads,
+  sizeRange,
+  squadAt,
+  trayBlocked,
+  type Cell,
+  type Draft,
+  type DraftContext,
+  type DraftResult,
+} from './draft.ts';
+import {
+  cellAt,
+  FE_HEADER,
+  formationLayout,
+  inRect,
+  RESERVE_LABEL_W,
+  reserveSlot,
+  trayCard,
+  type FormationLayout,
+  type Rect,
+} from './layout.ts';
+
+const { cols: COLS, rows: ROWS, gap: GAP } = BATTLE_SIM.board;
+const GOLD = 0xf2c14e;
+const DRAG_PX = 8;
+
+const SPRITE: Record<SimUnit, TsUnit> = {
+  levy: 'pawn',
+  swordsman: 'warrior',
+  spearman: 'lancer',
+  archer: 'archer',
+  healer: 'monk',
+};
+const SPRITE_SCALE: Record<TsUnit, number> = { pawn: 1, warrior: 1, lancer: 0.69, archer: 1, monk: 1 };
+const PIECE_NAME = { fence: 'سياج', wall: 'سور', tower: 'برج' } as const;
+
+export interface FormationSceneOpts {
+  readonly regionName: string;
+  readonly faction: Faction;
+  /** Owner colour for count badges. */
+  readonly tint: number;
+  /** The draft to start from (the host keeps it across restarts). */
+  readonly draft: () => Draft;
+  /** Last saved state (for the unsaved-changes guard and the save button). */
+  readonly saved: () => Draft;
+  readonly view: () => RegionFormationView;
+  readonly busy: () => boolean;
+  readonly onChange: (d: Draft) => void;
+  readonly onSave: () => void;
+  /** The unsaved-changes guard: save, then leave once the server said yes. */
+  readonly onSaveAndClose: () => void;
+  readonly onTrial: () => void;
+  readonly onTemplates: () => void;
+  readonly onClose: () => void;
+  readonly onBarracks: () => void;
+}
+
+type Press =
+  | { kind: 'tray'; unit: SimUnit }
+  | { kind: 'squad'; index: number }
+  | { kind: 'piece'; index: number }
+  | { kind: 'cell'; cell: Cell }
+  | { kind: 'reserve' };
+
+type Sel =
+  { kind: 'tray'; unit: SimUnit } | { kind: 'squad'; index: number } | { kind: 'piece'; index: number };
+
+/** Dashed rectangle outline. */
+function dashRect(g: Phaser.GameObjects.Graphics, r: Rect, dash = 6, gap = 4) {
+  const seg = (x1: number, y1: number, x2: number, y2: number) => {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    for (let d = 0; d < len; d += dash + gap) {
+      const e = Math.min(len, d + dash);
+      g.lineBetween(
+        x1 + ((x2 - x1) * d) / len,
+        y1 + ((y2 - y1) * d) / len,
+        x1 + ((x2 - x1) * e) / len,
+        y1 + ((y2 - y1) * e) / len,
+      );
+    }
+  };
+  seg(r.x, r.y, r.x + r.w, r.y);
+  seg(r.x + r.w, r.y, r.x + r.w, r.y + r.h);
+  seg(r.x + r.w, r.y + r.h, r.x, r.y + r.h);
+  seg(r.x, r.y + r.h, r.x, r.y);
+}
+
+const hash01 = (a: number, b: number): number => {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+export class FormationScene extends Phaser.Scene {
+  private L!: FormationLayout;
+  private w = 0;
+  private h = 0;
+  private reduced = false;
+  private draft!: Draft;
+  private sel: Sel | null = null;
+  private piecesMode = false;
+  private layer: Phaser.GameObjects.Container | undefined;
+  /** Tray cards and inspector text: above the wood tray. */
+  private top: Phaser.GameObjects.Container | undefined;
+  private ui: Phaser.GameObjects.GameObject[] = [];
+  private press: { what: Press; x: number; y: number; id: number } | undefined;
+  private dragging = false;
+  private ghost: Phaser.GameObjects.Container | undefined;
+  private hover: Cell | 'reserve' | null = null;
+  private highlight?: Phaser.GameObjects.Graphics;
+  private repeat: Phaser.Time.TimerEvent | undefined;
+  private modalOpen = false;
+  private counter?: Phaser.GameObjects.Text;
+  private saveBtn?: KitButton;
+  private reserveText?: Phaser.GameObjects.Text;
+
+  constructor(
+    private readonly opts: FormationSceneOpts,
+    private readonly dpr: number,
+  ) {
+    super('formation');
+  }
+
+  preload() {
+    loadTsAssets(this, {
+      groups: ['ui', 'units', 'terrain', 'buildings'],
+      factions: [this.opts.faction],
+      tilesets: [1],
+    });
+  }
+
+  create() {
+    this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(WORLD.grass);
+    prepareKit(this);
+    registerTsAnimations(this);
+    this.w = this.scale.width / this.dpr;
+    this.h = this.scale.height / this.dpr;
+    this.L = formationLayout(this.w, this.h, COLS, ROWS);
+    this.draft = this.opts.draft();
+    this.sel = null;
+    this.paintGround();
+    this.paintChrome();
+    this.highlight = this.add.graphics().setDepth(3000);
+    this.render();
+    this.input.on('pointerdown', this.onDown, this);
+    this.input.on('pointermove', this.onMove, this);
+    this.input.on('pointerup', this.onUp, this);
+    this.input.on('pointerupoutside', this.onUp, this);
+    this.events.once('shutdown', () => {
+      this.input.off('pointerdown', this.onDown, this);
+      this.input.off('pointermove', this.onMove, this);
+      this.input.off('pointerup', this.onUp, this);
+      this.input.off('pointerupoutside', this.onUp, this);
+      this.ui = [];
+      this.layer = undefined;
+      this.top = undefined;
+    });
+  }
+
+  // ------------------------------------------------------------------ host API
+
+  toast(text: string, kind: ToastKind = 'info') {
+    if (this.sys.isActive()) kitToast(this, text, kind, 1800, FE_HEADER + 40);
+  }
+
+  /** The host replaced the draft (template picked, saved, reloaded). */
+  refresh() {
+    if (!this.sys.isActive()) return;
+    this.draft = this.opts.draft();
+    if (this.sel?.kind === 'squad' && !this.draft.cells[this.sel.index]) this.sel = null;
+    if (this.sel?.kind === 'piece' && !this.draft.fortPieces[this.sel.index]) this.sel = null;
+    this.render();
+  }
+
+  /** Back gesture or the close seal: ask first when something is not saved. */
+  requestClose() {
+    if (!this.sys.isActive() || this.modalOpen) return;
+    if (sameDraft(this.draft, this.opts.saved())) {
+      this.opts.onClose();
+      return;
+    }
+    this.modalOpen = true;
+    kitModal(this, {
+      title: 'فيه تعديل مش محفوظ',
+      body: 'لو خرجت دلوقتي التشكيلة هترجع زي ما كانت.',
+      buttons: [
+        {
+          label: 'احفظ',
+          onTap: () => {
+            this.modalOpen = false;
+            this.opts.onSaveAndClose();
+          },
+        },
+        {
+          label: 'اخرج بدون حفظ',
+          color: 'red',
+          onTap: () => {
+            this.modalOpen = false;
+            this.opts.onClose();
+          },
+        },
+      ],
+    });
+  }
+
+  // ------------------------------------------------------------------ geometry
+
+  private get ctx(): DraftContext {
+    const v = this.opts.view();
+    return { garrison: v.garrison, fortLevel: v.fortLevel };
+  }
+
+  private cellRect(c: Cell): Rect {
+    return {
+      x: this.L.boardX + c.col * this.L.cellW,
+      y: this.L.boardY + c.row * this.L.cellH,
+      w: this.L.cellW,
+      h: this.L.cellH,
+    };
+  }
+
+  private cellCenter(c: Cell) {
+    const r = this.cellRect(c);
+    return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  }
+
+  private world(p: Phaser.Input.Pointer) {
+    return { x: p.x / this.dpr, y: p.y / this.dpr };
+  }
+
+  // ------------------------------------------------------------------ static art
+
+  private paintGround() {
+    const { L } = this;
+    const terrain = this.opts.view().terrain;
+    const g = this.add.graphics().setDepth(-10);
+    for (let r = 0; r < ROWS; r++) {
+      g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, 0.55);
+      g.fillRect(0, L.boardY + r * L.cellH, this.w, L.cellH);
+    }
+    g.fillStyle(0x6f9a3a, 0.8);
+    for (let i = 0; i < 60; i++) {
+      const x = hash01(i, 1) * this.w;
+      const y = FE_HEADER + hash01(i, 2) * (L.reserve.y - FE_HEADER);
+      g.fillRect(x, y, 3, 2).fillRect(x + 2, y - 2, 2, 2);
+    }
+    // No-man's land toward the enemy: river, rocks or trees as the sim places them (x 3..4 = the gap).
+    const gapCol = (x: number) => L.gap.x + ((x - COLS + 0.5) / GAP) * L.gap.w;
+    for (const f of BATTLE_SIM.terrain[terrain as SimTerrain]) {
+      const mine = f.x - COLS - GAP;
+      const cx = mine >= 0 ? this.cellCenter({ col: mine, row: f.y }).x : gapCol(f.x);
+      const cy = L.boardY + (f.y + 0.5) * L.cellH;
+      if (f.kind === 'water') {
+        if (f.y === 0)
+          this.add
+            .tileSprite(cx, L.boardY + (L.cellH * ROWS) / 2, L.gap.w / GAP + 6, L.cellH * ROWS + 20, T_WATER)
+            .setDepth(-9);
+      } else if (f.kind === 'tree') {
+        const key = `ts:tree:${1 + ((f.x + f.y) % 2)}`;
+        const t = this.add
+          .sprite(mine >= 0 ? cx + L.cellW * 0.32 : cx, cy + L.cellH * 0.45, key, 0)
+          .setOrigin(0.5, 0.92)
+          .setScale(0.26 * (L.cellW / 60))
+          .setDepth(-6);
+        if (!this.reduced && this.anims.exists(key)) t.play({ key, startFrame: (f.x * 3 + f.y) % 8 });
+      } else if (f.kind === 'rock') {
+        this.add
+          .image(cx, cy, `ts:rock:${1 + ((f.x + f.y) % 4)}`)
+          .setScale(0.5 * (L.gap.w / GAP / 44))
+          .setDepth(-6);
+      }
+    }
+    // The enemy comes from this side, hidden.
+    const fog = this.add.graphics().setDepth(-5);
+    for (let i = 0; i < 6; i++) {
+      fog.fillStyle(0x1b1410, 0.07 * (6 - i));
+      fog.fillRect(L.gap.x + (i * L.gap.w) / 12, L.boardY - 6, L.gap.w / 12 + 1, L.cellH * ROWS + 12);
+    }
+    const chipY = L.boardY + (L.cellH * ROWS) / 2;
+    const chip = this.add.graphics().setDepth(-4);
+    chip.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
+    chip.fillRoundedRect(L.gap.x + 2, chipY - 13, L.gap.w - 6, 26, 8);
+    chip.strokeRoundedRect(L.gap.x + 2, chipY - 13, L.gap.w - 6, 26, 8);
+    const enemy = kitText(this, L.gap.x + 2 + (L.gap.w - 6) / 2, chipY, 'العدو', {
+      size: 12,
+      bold: true,
+      align: 'center',
+    }).setDepth(-3);
+    if (enemy.width > L.gap.w - 10) enemy.setScale((L.gap.w - 10) / enemy.width);
+  }
+
+  private paintChrome() {
+    const { L } = this;
+    // Header: WoodTable band (docs/visual-language.md HUD bar), back seal on the start side.
+    this.add.existing(new Patch(this, 'table', -6, FE_HEADER - 94, this.w + 12, 94, 0.5)).setDepth(5000);
+    toolSeal(this, this.w - 30, FE_HEADER / 2, undefined, iconKey(ICON.close), undefined, () =>
+      this.requestClose(),
+    ).setDepth(5001);
+    const title = kitText(this, this.w - 60, FE_HEADER / 2, `تشكيلة ${this.opts.regionName}`, {
+      size: 17,
+      bold: true,
+      color: COLORS.cream,
+      stroke: '#2b2118',
+    }).setDepth(5001);
+    const titleMax = this.w - 60 - 150;
+    if (title.width > titleMax) title.setScale(Math.max(0.7, titleMax / title.width));
+    const chip = (x: number, w: number) => {
+      const c = this.add.graphics().setDepth(5001);
+      c.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
+      c.fillRoundedRect(x, FE_HEADER / 2 - 15, w, 30, 10).strokeRoundedRect(x, FE_HEADER / 2 - 15, w, 30, 10);
+      return kitText(this, x + w / 2, FE_HEADER / 2, '', { size: 14, bold: true, align: 'center' }).setDepth(
+        5002,
+      );
+    };
+    this.counter = chip(8, 70);
+    this.reserveText = chip(84, 70);
+    // Template bar (paper) and footer (wood).
+    this.add
+      .existing(new Patch(this, 'paper', 4, L.tbar.y + 4, this.w - 8, L.tbar.h - 6, 0.5))
+      .setDepth(4000);
+    this.add
+      .existing(new Patch(this, 'table', -6, L.tray.y, this.w + 12, L.tray.h + L.footer.h + 10, 0.5))
+      .setDepth(4000);
+  }
+
+  // ------------------------------------------------------------------ drawing
+
+  /** Everything: the board layer and the interactive kit objects (seals, chips, buttons). */
+  private render() {
+    for (const o of this.ui) o.destroy();
+    this.ui = [];
+    this.renderLayer();
+    if (this.sel?.kind === 'squad') this.drawInspectorControls(this.sel.index);
+    this.drawTemplateBar();
+    this.drawFooter();
+    this.drawEmpty();
+  }
+
+  /** The board, reserve, tray and counters only: safe while a finger holds a stepper seal. */
+  private renderLayer() {
+    this.layer?.destroy();
+    this.top?.destroy();
+    this.layer = this.add.container(0, 0).setDepth(0);
+    this.top = this.add.container(0, 0).setDepth(4050);
+    this.drawGrid();
+    this.drawPieces();
+    this.drawSquads();
+    this.drawReserve();
+    if (this.sel?.kind === 'squad') this.drawInspectorText(this.sel.index);
+    else this.drawTray();
+    this.updateCounters();
+    this.drawHighlight();
+    this.refreshSave();
+  }
+
+  private refreshSave() {
+    if (!this.saveBtn?.active) return;
+    const dirty = !sameDraft(this.draft, this.opts.saved());
+    const busy = this.opts.busy();
+    this.saveBtn.setLabel(busy ? 'بنحفظ…' : dirty ? 'احفظ' : 'محفوظة ✓').setEnabled(dirty && !busy);
+  }
+
+  private updateCounters() {
+    const total = this.draft.cells.length;
+    if (this.counter) setKitText(this.counter, `${arDigits(total)}/${arDigits(FORMATION.maxSquads)} فرق`);
+    if (this.reserveText) setKitText(this.reserveText, `احتياط ${arDigits(reserveCount(this.draft))}`);
+  }
+
+  private drawGrid() {
+    const g = this.add.graphics();
+    this.layer?.add(g);
+    for (let col = 0; col < COLS; col++)
+      for (let row = 0; row < ROWS; row++) {
+        const r = this.cellRect({ col, row });
+        g.lineStyle(1.5, WORLD.ink, 0.45);
+        dashRect(g, { x: r.x + 2, y: r.y + 2, w: r.w - 4, h: r.h - 4 });
+      }
+  }
+
+  private drawPieces() {
+    const { cellW: cw, cellH: ch } = this.L;
+    this.draft.fortPieces.forEach((p, i) => {
+      const { x, y } = this.cellCenter(p);
+      const picked = this.sel?.kind === 'piece' && this.sel.index === i;
+      const gr = this.add.graphics();
+      if (p.piece === 'tower') {
+        const img = this.add
+          .image(x, y + ch * 0.18, buildingTexture(this.opts.faction, 'tower'))
+          .setOrigin(0.5, 1)
+          .setScale((ch * 1.1) / 256)
+          .setAlpha(this.piecesMode ? 1 : 0.85);
+        gr.fillStyle(0x9d998b, 1).lineStyle(1.5, WORLD.ink, 1);
+        gr.fillEllipse(x, y + ch * 0.2, cw * 0.8, ch * 0.2).strokeEllipse(
+          x,
+          y + ch * 0.2,
+          cw * 0.8,
+          ch * 0.2,
+        );
+        this.layer?.add([gr, img]);
+      } else {
+        const pw = cw * (p.piece === 'wall' ? 0.2 : 0.16);
+        const left = x - cw * 0.5 + 3;
+        const top = y - ch * 0.44;
+        const hh = ch * 0.88;
+        if (p.piece === 'fence') {
+          gr.fillStyle(0x8a5a3a, 1).lineStyle(1.5, WORLD.ink, 1);
+          for (let k = 0; k < 4; k++) {
+            const sy = top + (k * hh) / 4;
+            gr.fillRect(left, sy + 3, pw, hh / 4 - 3).strokeRect(left, sy + 3, pw, hh / 4 - 3);
+            gr.fillTriangle(left, sy + 3, left + pw, sy + 3, left + pw / 2, sy - 2);
+          }
+        } else {
+          gr.fillStyle(0xb5b1a3, 1).lineStyle(2, WORLD.ink, 1);
+          gr.fillRect(left, top, pw, hh).strokeRect(left, top, pw, hh);
+          gr.lineStyle(1, 0x6e6a5e, 1);
+          for (let k = 1; k < 5; k++)
+            gr.lineBetween(left + 1, top + (k * hh) / 5, left + pw - 1, top + (k * hh) / 5);
+        }
+        this.layer?.add(gr);
+      }
+      if (picked) {
+        const r = this.cellRect(p);
+        const s = this.add.graphics().lineStyle(3, GOLD, 1);
+        s.strokeRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
+        this.layer?.add(s);
+      }
+    });
+  }
+
+  /** Three figures and a count badge, like the arena's battle squad. */
+  private squadArt(unit: SimUnit, size: number, x: number, y: number, cw: number, chh: number, fig: number) {
+    const c = this.add.container(x, y);
+    const slots = squadSlots(cw, chh);
+    const u = SPRITE[unit];
+    const key = unitTexture(this.opts.faction, u, 'idle' as never);
+    const shown = size >= 10 ? 3 : size >= 5 ? 2 : 1;
+    slots.figs.slice(3 - shown).forEach((s, i) => {
+      const f = this.add.sprite(s.dx, s.dy, key, 0).setOrigin(0.5, 0.66);
+      f.setScale((fig / 76) * SPRITE_SCALE[u]).setFlipX(true);
+      if (!this.reduced && this.anims.exists(key)) f.play({ key, startFrame: (i * 3 + size) % 6 });
+      c.add(f);
+    });
+    const bg = this.add.graphics();
+    bg.fillStyle(this.opts.tint, 1).lineStyle(1.5, WORLD.ink, 1);
+    bg.fillRoundedRect(-17, slots.badge.dy - 9, 34, 18, 6).strokeRoundedRect(
+      -17,
+      slots.badge.dy - 9,
+      34,
+      18,
+      6,
+    );
+    const t = kitText(this, 0, slots.badge.dy, arDigits(size), {
+      size: 13,
+      bold: true,
+      color: COLORS.cream,
+      align: 'center',
+      stroke: '#2b2118',
+    });
+    c.add([bg, t]);
+    return c;
+  }
+
+  private drawSquads() {
+    const { cellW, cellH, figure } = this.L;
+    this.draft.cells.forEach((s, i) => {
+      if (s.col === null || s.row === null) return;
+      const picked = this.sel?.kind === 'squad' && this.sel.index === i;
+      const r = this.cellRect({ col: s.col, row: s.row });
+      if (picked) {
+        const g = this.add.graphics();
+        g.fillStyle(GOLD, 0.25).fillRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
+        g.lineStyle(3, GOLD, 1).strokeRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
+        this.layer?.add(g);
+      }
+      const art = this.squadArt(s.unit, s.size, r.x + r.w / 2, r.y + r.h / 2, cellW, cellH, figure);
+      if (this.piecesMode) art.setAlpha(0.45);
+      if (this.dragging && this.press?.what.kind === 'squad' && this.press.what.index === i)
+        art.setAlpha(0.3);
+      this.layer?.add(art);
+    });
+  }
+
+  private drawReserve() {
+    const { L } = this;
+    const R = L.reserve;
+    const g = this.add.graphics();
+    g.fillStyle(WORLD.ink, 0.35).fillRoundedRect(R.x, R.y + 2, R.w, R.h - 4, 10);
+    this.layer?.add(g);
+    const label = kitText(this, R.x + R.w - 8, R.y + R.h / 2 - 9, 'احتياط', {
+      size: 14,
+      bold: true,
+      color: COLORS.cream,
+      stroke: '#2b2118',
+    });
+    const cap = boardSquadCap('defence', this.ctx.fortLevel);
+    const hint = kitText(this, R.x + R.w - 8, R.y + R.h / 2 + 11, `الساحة ${arDigits(cap)}`, {
+      size: 12,
+      color: COLORS.cream,
+      stroke: '#2b2118',
+    });
+    this.layer?.add([label, hint]);
+    if (hint.width > RESERVE_LABEL_W - 4) hint.setScale((RESERVE_LABEL_W - 4) / hint.width);
+    let k = 0;
+    const n = this.reserveSlots();
+    this.draft.cells.forEach((s, i) => {
+      if (s.col !== null) return;
+      const r = reserveSlot(L, k++, n);
+      const picked = this.sel?.kind === 'squad' && this.sel.index === i;
+      const bg = this.add.graphics();
+      bg.fillStyle(WORLD.paper, 1).lineStyle(picked ? 3 : 1.5, picked ? GOLD : WORLD.ink, 1);
+      bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
+      this.layer?.add(bg);
+      const art = this.squadArt(s.unit, s.size, r.x + r.w / 2, r.y + r.h / 2 - 2, r.w * 1.2, r.h, r.h * 0.42);
+      if (this.dragging && this.press?.what.kind === 'squad' && this.press.what.index === i)
+        art.setAlpha(0.3);
+      this.layer?.add(art);
+    });
+    if (this.draft.cells.length < FORMATION.maxSquads && !this.piecesMode) {
+      const r = reserveSlot(L, k, n);
+      const d = this.add.graphics().lineStyle(1.5, 0xf4ead2, 0.7);
+      dashRect(d, r, 5, 4);
+      this.layer?.add(d);
+    }
+  }
+
+  /** Slots drawn in the reserve strip: each reserve squad, plus the empty drop slot while there is room. */
+  private reserveSlots(): number {
+    const free = this.draft.cells.length < FORMATION.maxSquads && !this.piecesMode ? 1 : 0;
+    return reserveCount(this.draft) + free;
+  }
+
+  private drawTray() {
+    const ctx = this.ctx;
+    if (this.piecesMode) {
+      const al = (k: 'fence' | 'wall' | 'tower') => this.draft.fortPieces.filter((p) => p.piece === k).length;
+      const parts = (['fence', 'wall', 'tower'] as const)
+        .filter((k) => al(k) > 0)
+        .map((k) => `${PIECE_NAME[k]} ${arDigits(al(k))}`);
+      const note = new Patch(this, 'paper', 8, this.L.tray.y + 10, this.w - 16, this.L.tray.h - 20, 0.5);
+      this.top?.add(note);
+      const a = kitText(this, this.w - 20, this.L.tray.y + 36, `قطع الحصن: ${parts.join(' · ')}`, {
+        size: 15,
+        bold: true,
+      });
+      const b = kitText(
+        this,
+        this.w - 20,
+        this.L.tray.y + 66,
+        'اسحب القطعة لخانة تانية. السياج في الصف الأمامي بس.',
+        {
+          size: 14,
+          width: this.w - 40,
+          color: COLORS.inkSoft,
+        },
+      );
+      this.top?.add([a, b]);
+      return;
+    }
+    const left = remaining(this.draft, ctx);
+    SIM_UNITS.forEach((u, i) => {
+      const r = trayCard(this.L, i);
+      const blocked = trayBlocked(this.draft, ctx, u) !== null;
+      const picked = this.sel?.kind === 'tray' && this.sel.unit === u;
+      const card = this.add.container(0, 0);
+      card.add(new Patch(this, 'paper', r.x, r.y, r.w, r.h, 0.5));
+      if (picked)
+        card.add(this.add.graphics().lineStyle(3, GOLD, 1).strokeRoundedRect(r.x, r.y, r.w, r.h, 8));
+      const key = unitTexture(this.opts.faction, SPRITE[u], 'idle' as never);
+      const fig = this.add
+        .sprite(r.x + r.w / 2, r.y + r.h * 0.38, key, 0)
+        .setOrigin(0.5, 0.62)
+        .setScale((Math.min(r.w * 0.6, 40) / 76) * SPRITE_SCALE[SPRITE[u]])
+        .setFlipX(true);
+      card.add(fig);
+      card.add(
+        kitText(this, r.x + r.w / 2, r.y + r.h - 34, TRAIN_UNITS[u].pluralAr, {
+          size: 13,
+          bold: true,
+          align: 'center',
+        }),
+      );
+      card.add(
+        kitText(this, r.x + r.w / 2, r.y + r.h - 14, arDigits(left[u] ?? 0), {
+          size: 15,
+          bold: true,
+          align: 'center',
+          color: blocked ? COLORS.inkSoft : COLORS.ink,
+        }),
+      );
+      if (blocked) card.setAlpha(0.45);
+      this.top?.add(card);
+    });
+  }
+
+  private drawInspectorText(index: number) {
+    const s = this.draft.cells[index];
+    if (!s) return;
+    const { min, max } = sizeRange(this.draft, this.ctx, index);
+    const y1 = this.L.tray.y + 28;
+    const val = kitText(this, 88, y1, arDigits(s.size), {
+      size: 22,
+      font: 'display',
+      color: COLORS.cream,
+      align: 'center',
+      stroke: '#2b2118',
+    });
+    this.top?.add(val);
+    const name = kitText(this, this.w - 16, y1, `${TRAIN_UNITS[s.unit].pluralAr}`, {
+      size: 17,
+      bold: true,
+      color: COLORS.cream,
+      stroke: '#2b2118',
+    });
+    const range = kitText(
+      this,
+      this.w - 16 - name.width - 10,
+      y1,
+      `من ${arDigits(min)} لـ ${arDigits(max)}`,
+      {
+        size: 13,
+        color: COLORS.cream,
+        stroke: '#2b2118',
+      },
+    );
+    this.top?.add([name, range]);
+    if (range.x - range.width < 180) range.setVisible(false);
+  }
+
+  private stopRepeat() {
+    this.repeat?.remove();
+    this.repeat = undefined;
+  }
+
+  private drawInspectorControls(index: number) {
+    const s = this.draft.cells[index];
+    if (!s) return;
+    const ctx = this.ctx;
+    const T = this.L.tray;
+    const y1 = T.y + 28;
+    const y2 = T.y + 84;
+    // Stepper on the end side: − value + (hold to repeat).
+    const step = (d: number) => {
+      const cur = this.draft.cells[index]?.size ?? 0;
+      const r = resizeSquad(this.draft, ctx, index, cur + d);
+      if (!r.ok || r.draft.cells[index]?.size === cur) {
+        this.stopRepeat();
+        return;
+      }
+      this.setDraft(r.draft);
+      this.renderLayer();
+    };
+    const seal = (x: number, label: string, d: number) => {
+      const c = toolSeal(this, x, y1, undefined, undefined, label, () => undefined).setDepth(4100);
+      c.on('pointerdown', () => {
+        play('tap');
+        step(d);
+        this.stopRepeat();
+        // Hold to keep counting: a short wait, then steps of one.
+        this.repeat = this.time.delayedCall(380, () => {
+          this.repeat = this.time.addEvent({ delay: 90, loop: true, callback: () => step(d) });
+        });
+      });
+      c.on('pointerup', () => this.stopRepeat());
+      c.on('pointerout', () => this.stopRepeat());
+      this.ui.push(c);
+    };
+    seal(32, '−', -1);
+    seal(144, '+', 1);
+    // Actions row.
+    const bw = (this.w - 16 - 16) / 3;
+    const btn = (i: number, label: string, onTap: () => void, color: 'blue' | 'red' | 'grey' = 'blue') => {
+      const k = 0.55;
+      const b = new KitButton(this, {
+        x: this.w - 8 - bw / 2 - i * (bw + 8),
+        y: y2,
+        w: bw / k,
+        h: 80,
+        label,
+        color,
+        onTap,
+      })
+        .setScale(k)
+        .setDepth(4100);
+      this.ui.push(b);
+    };
+    btn(0, 'تمام', () => this.select(null), 'grey');
+    btn(1, s.col === null ? 'للساحة' : 'للاحتياط', () => {
+      if (s.col !== null) {
+        this.apply(moveSquad(this.draft, ctx, index, null));
+        return;
+      }
+      const free = this.firstFreeCell();
+      if (!free) {
+        this.toast('مفيش خانة فاضية', 'bad');
+        return;
+      }
+      this.apply(moveSquad(this.draft, ctx, index, free));
+    });
+    btn(
+      2,
+      'شيل الفرقة',
+      () => {
+        this.setDraft(removeSquad(this.draft, index));
+        this.sel = null;
+        play('tap');
+        this.render();
+      },
+      'red',
+    );
+  }
+
+  private firstFreeCell(): Cell | null {
+    for (let col = 0; col < COLS; col++)
+      for (let row = 0; row < ROWS; row++) if (squadAt(this.draft, { col, row }) < 0) return { col, row };
+    return null;
+  }
+
+  private drawTemplateBar() {
+    const v = this.opts.view();
+    const T = this.L.tbar;
+    const t = v.templates.find((x) => x.id === v.templateId);
+    const edited = t && !sameSquads(this.draft, this.opts.saved());
+    const label = t
+      ? `القالب: ${t.name}${edited ? ' (متعدل)' : ''}`
+      : v.source === 'auto' && sameSquads(this.draft, this.opts.saved())
+        ? 'القالب: تلقائي'
+        : 'بدون قالب';
+    const chip = (x: number, w: number, text: string, on: boolean, onTap: () => void) => {
+      const c = this.add.container(x, T.y + T.h / 2);
+      const g = this.add.graphics();
+      g.fillStyle(on ? GOLD : WORLD.paper, 1).lineStyle(2, WORLD.ink, 1);
+      g.fillRoundedRect(0, -22, w, 44, 12).strokeRoundedRect(0, -22, w, 44, 12);
+      const tx = kitText(this, w / 2, 0, text, { size: 14, bold: true, align: 'center' });
+      if (tx.width > w - 12) tx.setScale((w - 12) / tx.width);
+      c.add([g, tx]).setDepth(4100);
+      // The touch target is a plain zone over the chip (44 px tall, the whole width).
+      const zone = this.add
+        .zone(x + w / 2, T.y + T.h / 2, w, 44)
+        .setInteractive({ useHandCursor: true })
+        .setDepth(4101);
+      zone.on('pointerdown', () => c.setScale(0.97));
+      zone.on('pointerout', () => c.setScale(1));
+      zone.on('pointerup', () => {
+        c.setScale(1);
+        if (this.dragging) return;
+        play('tap');
+        onTap();
+      });
+      this.ui.push(c, zone);
+    };
+    const hasPieces = this.draft.fortPieces.length > 0;
+    const pw = hasPieces ? Math.min(120, this.w * 0.32) : 0;
+    const tw = this.w - 24 - (hasPieces ? pw + 8 : 0);
+    chip(this.w - 12 - tw, tw, `${label}  ▾`, false, () => this.opts.onTemplates());
+    if (hasPieces)
+      chip(12, pw, 'قطع الحصن', this.piecesMode, () => {
+        this.piecesMode = !this.piecesMode;
+        this.sel = null;
+        this.render();
+      });
+  }
+
+  private drawFooter() {
+    const F = this.L.footer;
+    const dirty = !sameDraft(this.draft, this.opts.saved());
+    const busy = this.opts.busy();
+    const bw = (this.w - 24) / 2;
+    const k = 0.62;
+    const save = (this.saveBtn = new KitButton(this, {
+      x: this.w - 8 - bw / 2,
+      y: F.y + F.h / 2 - 2,
+      w: bw / k,
+      h: 86,
+      label: busy ? 'بنحفظ…' : dirty ? 'احفظ' : 'محفوظة ✓',
+      color: 'blue',
+      disabled: !dirty || busy,
+      onTap: () => this.opts.onSave(),
+    }))
+      .setScale(k)
+      .setDepth(4100);
+    const trial = new KitButton(this, {
+      x: 8 + bw / 2,
+      y: F.y + F.h / 2 - 2,
+      w: bw / k,
+      h: 86,
+      label: 'جرّب في ساحة التدريب',
+      color: 'grey',
+      onTap: () => {
+        if (!boardCount(this.draft)) {
+          this.toast('حط فرقة على الساحة الأول', 'bad');
+          return;
+        }
+        this.opts.onTrial();
+      },
+    })
+      .setScale(k)
+      .setDepth(4100);
+    this.ui.push(save, trial);
+  }
+
+  private drawEmpty() {
+    if (garrisonTotal(this.ctx.garrison) > 0 || this.draft.cells.length) return;
+    const { L } = this;
+    const cw = Math.min(this.w - 48, 300);
+    const ch = 170;
+    const x = (this.w - cw) / 2;
+    const y = L.boardY + (L.cellH * ROWS - ch) / 2;
+    const card = new Patch(this, 'paper', x, y, cw, ch, 0.5);
+    const t1 = kitText(this, this.w / 2, y + 34, 'درّب جنود الأول', { size: 20, bold: true, align: 'center' });
+    const t2 = kitText(this, this.w / 2, y + 70, 'الحامية هنا فاضية. الجنود بيتدربوا في الثكنة.', {
+      size: 14,
+      align: 'center',
+      width: cw - 32,
+      color: COLORS.inkSoft,
+    });
+    const k = 0.6;
+    const b = new KitButton(this, {
+      x: this.w / 2,
+      y: y + ch - 40,
+      w: (cw - 40) / k,
+      h: 80,
+      label: 'روح للثكنة',
+      onTap: () => this.opts.onBarracks(),
+    }).setScale(k);
+    this.add.existing(card);
+    card.setDepth(4200);
+    t1.setDepth(4201);
+    t2.setDepth(4201);
+    b.setDepth(4201);
+    this.ui.push(card, t1, t2, b);
+  }
+
+  private drawHighlight() {
+    const g = this.highlight;
+    if (!g) return;
+    g.clear();
+    const kind = this.dragging ? this.press?.what.kind : this.sel?.kind;
+    if (!kind) return;
+    // Faint gold on every place the piece or squad may go; a solid outline on the one under the finger.
+    if (kind === 'piece') {
+      const idx = this.dragging
+        ? (this.press?.what as { index: number }).index
+        : (this.sel as { index: number }).index;
+      const p = this.draft.fortPieces[idx];
+      if (!p) return;
+      for (let col = 0; col < COLS; col++)
+        for (let row = 0; row < ROWS; row++)
+          if (FORMATION.pieceCols[p.piece].includes(col)) this.outline(g, { col, row }, false);
+    } else if (kind === 'tray' || (kind === 'squad' && this.dragging)) {
+      for (let col = 0; col < COLS; col++)
+        for (let row = 0; row < ROWS; row++)
+          if (kind === 'squad' || squadAt(this.draft, { col, row }) < 0) this.outline(g, { col, row }, false);
+    }
+    if (this.hover === 'reserve') {
+      g.lineStyle(3, GOLD, 1).strokeRoundedRect(
+        this.L.reserve.x,
+        this.L.reserve.y + 2,
+        this.L.reserve.w,
+        this.L.reserve.h - 4,
+        10,
+      );
+    } else if (this.hover) this.outline(g, this.hover, true);
+  }
+
+  private outline(g: Phaser.GameObjects.Graphics, c: Cell, strong: boolean) {
+    const r = this.cellRect(c);
+    if (strong) {
+      g.fillStyle(GOLD, 0.25).fillRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
+      g.lineStyle(3, GOLD, 1).strokeRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
+    } else {
+      g.lineStyle(2, GOLD, 0.7);
+      dashRect(g, { x: r.x + 4, y: r.y + 4, w: r.w - 8, h: r.h - 8 }, 5, 4);
+    }
+  }
+
+  // ------------------------------------------------------------------ state
+
+  private setDraft(d: Draft) {
+    this.draft = d;
+    this.opts.onChange(d);
+  }
+
+  private apply(r: DraftResult, sound = true): boolean {
+    if (!r.ok) {
+      this.toast(r.why, 'bad');
+      return false;
+    }
+    this.setDraft(r.draft);
+    if (this.sel?.kind === 'squad' && r.index !== undefined) this.sel = { kind: 'squad', index: r.index };
+    if (sound) play('tap');
+    this.render();
+    return true;
+  }
+
+  private select(s: Sel | null) {
+    this.sel = s;
+    this.render();
+  }
+
+  // ------------------------------------------------------------------ input
+
+  private hitTest(x: number, y: number): Press | null {
+    const c = cellAt(this.L, x, y, COLS, ROWS);
+    if (c) {
+      if (this.piecesMode) {
+        const p = pieceAt(this.draft, c);
+        return p >= 0 ? { kind: 'piece', index: p } : { kind: 'cell', cell: c };
+      }
+      const s = squadAt(this.draft, c);
+      return s >= 0 ? { kind: 'squad', index: s } : { kind: 'cell', cell: c };
+    }
+    if (inRect(this.L.reserve, x, y) && !this.piecesMode) {
+      let k = 0;
+      const n = this.reserveSlots();
+      for (let i = 0; i < this.draft.cells.length; i++) {
+        if (this.draft.cells[i]?.col !== null) continue;
+        if (inRect(reserveSlot(this.L, k++, n), x, y)) return { kind: 'squad', index: i };
+      }
+      return { kind: 'reserve' };
+    }
+    if (this.sel?.kind !== 'squad' && !this.piecesMode && inRect(this.L.tray, x, y)) {
+      for (let i = 0; i < SIM_UNITS.length; i++) {
+        const u = SIM_UNITS[i];
+        if (u && inRect(trayCard(this.L, i), x, y)) return { kind: 'tray', unit: u };
+      }
+    }
+    return null;
+  }
+
+  private onDown(p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
+    if (this.modalOpen || over.length || this.press) return;
+    const { x, y } = this.world(p);
+    const what = this.hitTest(x, y);
+    if (!what) return;
+    this.press = { what, x, y, id: p.id };
+    this.dragging = false;
+  }
+
+  private onMove(p: Phaser.Input.Pointer) {
+    const pr = this.press;
+    if (!pr || p.id !== pr.id || !p.isDown) return;
+    const { x, y } = this.world(p);
+    if (!this.dragging) {
+      if (Math.hypot(x - pr.x, y - pr.y) < DRAG_PX) return;
+      const w = pr.what;
+      if (w.kind === 'cell' || w.kind === 'reserve') return;
+      if (w.kind === 'tray') {
+        const why = trayBlocked(this.draft, this.ctx, w.unit);
+        if (why) {
+          this.toast(why, 'bad');
+          this.press = undefined;
+          return;
+        }
+      }
+      this.dragging = true;
+      this.startGhost(w);
+      this.render();
+    }
+    this.ghost?.setPosition(x, y - 18);
+    const c = cellAt(this.L, x, y, COLS, ROWS);
+    const next: Cell | 'reserve' | null =
+      c ?? (inRect(this.L.reserve, x, y) && pr.what.kind !== 'piece' ? 'reserve' : null);
+    if (JSON.stringify(next) !== JSON.stringify(this.hover)) {
+      this.hover = next;
+      this.drawHighlight();
+    }
+  }
+
+  private onUp(p: Phaser.Input.Pointer) {
+    this.stopRepeat();
+    const pr = this.press;
+    if (!pr || p.id !== pr.id) return;
+    this.press = undefined;
+    const { x, y } = this.world(p);
+    if (this.dragging) {
+      this.dragging = false;
+      this.ghost?.destroy();
+      this.ghost = undefined;
+      const target = this.hover;
+      this.hover = null;
+      this.drop(pr.what, target);
+      return;
+    }
+    if (Math.hypot(x - pr.x, y - pr.y) >= DRAG_PX) return;
+    this.tap(pr.what);
+  }
+
+  private startGhost(w: Press) {
+    const { cellW, cellH, figure } = this.L;
+    let art: Phaser.GameObjects.Container | undefined;
+    if (w.kind === 'tray') {
+      const size = Math.min(FORMATION.squadDefault, remaining(this.draft, this.ctx)[w.unit] ?? 0);
+      art = this.squadArt(w.unit, size, 0, 0, cellW, cellH, figure);
+    } else if (w.kind === 'squad') {
+      const s = this.draft.cells[w.index];
+      if (s) art = this.squadArt(s.unit, s.size, 0, 0, cellW, cellH, figure);
+    } else if (w.kind === 'piece') {
+      const p = this.draft.fortPieces[w.index];
+      art = this.add.container(0, 0);
+      const g = this.add.graphics().fillStyle(GOLD, 0.6).lineStyle(2, WORLD.ink, 1);
+      g.fillRoundedRect(-30, -16, 60, 32, 8).strokeRoundedRect(-30, -16, 60, 32, 8);
+      art.add([
+        g,
+        kitText(this, 0, 0, p ? PIECE_NAME[p.piece] : '', { size: 14, bold: true, align: 'center' }),
+      ]);
+    }
+    if (!art) return;
+    art.setDepth(6000).setScale(1.12);
+    this.ghost = art;
+    play('tap');
+  }
+
+  private drop(w: Press, target: Cell | 'reserve' | null) {
+    const ctx = this.ctx;
+    if (!target) {
+      this.render();
+      return;
+    }
+    if (w.kind === 'tray') {
+      const r = addSquad(this.draft, ctx, w.unit, target === 'reserve' ? null : target);
+      if (this.apply(r) && r.ok && r.index !== undefined) this.select({ kind: 'squad', index: r.index });
+    } else if (w.kind === 'squad') {
+      this.apply(moveSquad(this.draft, ctx, w.index, target === 'reserve' ? null : target));
+    } else if (w.kind === 'piece' && target !== 'reserve') {
+      this.apply(movePiece(this.draft, w.index, target));
+    } else this.render();
+  }
+
+  private tap(w: Press) {
+    const ctx = this.ctx;
+    const sel = this.sel;
+    switch (w.kind) {
+      case 'tray': {
+        const why = trayBlocked(this.draft, ctx, w.unit);
+        if (why) {
+          this.toast(why, 'bad');
+          return;
+        }
+        play('tap');
+        this.select(sel?.kind === 'tray' && sel.unit === w.unit ? null : { kind: 'tray', unit: w.unit });
+        return;
+      }
+      case 'squad':
+        play('tap');
+        this.select(
+          sel?.kind === 'squad' && sel.index === w.index ? null : { kind: 'squad', index: w.index },
+        );
+        return;
+      case 'piece':
+        play('tap');
+        this.select(
+          sel?.kind === 'piece' && sel.index === w.index ? null : { kind: 'piece', index: w.index },
+        );
+        return;
+      case 'cell':
+        if (sel?.kind === 'tray') {
+          const r = addSquad(this.draft, ctx, sel.unit, w.cell);
+          if (this.apply(r) && r.ok && r.index !== undefined) this.select({ kind: 'squad', index: r.index });
+        } else if (sel?.kind === 'squad') this.apply(moveSquad(this.draft, ctx, sel.index, w.cell));
+        else if (sel?.kind === 'piece') {
+          if (this.apply(movePiece(this.draft, sel.index, w.cell))) this.select(null);
+        } else if (!this.piecesMode) this.toast('اسحب نوع من تحت لخانة، أو دوس عليه وبعدين على الخانة');
+        return;
+      case 'reserve':
+        if (sel?.kind === 'tray') this.apply(addSquad(this.draft, ctx, sel.unit, null));
+        else if (sel?.kind === 'squad') this.apply(moveSquad(this.draft, ctx, sel.index, null));
+        return;
+    }
+  }
+}
