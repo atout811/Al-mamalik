@@ -24,6 +24,7 @@ import {
   viewSize,
 } from '../kit/index.ts';
 import { audioPreferences, onAudioChange, setAudioPreference } from '../sound.ts';
+import { AUDIO_TITLES, audioSettingValue, type AudioSettingKey } from '../audioSettings.ts';
 
 export type HudResource = { id: ResourceId; have: number; cap: number; label: string };
 export type HudView = 'map' | 'journal' | 'alerts' | 'profile' | 'command';
@@ -74,7 +75,7 @@ class HudScene extends Phaser.Scene {
   private pull = false;
   private live: Phaser.GameObjects.GameObject[] = [];
   private chips = new Map<string, Phaser.GameObjects.Text>();
-  private audioText: Partial<Record<'muted' | 'music', Phaser.GameObjects.Text>> = {};
+  private audioText: Partial<Record<AudioSettingKey, Phaser.GameObjects.Text>> = {};
   private built = false;
   private lastError: string | null = null;
   private structureKey = '';
@@ -102,7 +103,7 @@ class HudScene extends Phaser.Scene {
     prepareKit(this);
     this.built = true;
     const unsub = onAudioChange(() => {
-      for (const key of ['muted', 'music'] as const) {
+      for (const key of ['music', 'sfx'] as const) {
         const text = this.audioText[key];
         if (text) setKitText(text, this.audioLabel(key));
       }
@@ -118,9 +119,8 @@ class HudScene extends Phaser.Scene {
     this.lastError = next;
   }
 
-  private audioLabel(key: 'muted' | 'music'): string {
-    const { muted, music } = audioPreferences();
-    return key === 'muted' ? (muted ? 'مكتوم' : 'شغال') : music ? 'شغالة' : 'مقفولة';
+  private audioLabel(key: AudioSettingKey): string {
+    return audioSettingValue(audioPreferences()[key]);
   }
 
   private keyOf(d: HudData): string {
@@ -412,8 +412,8 @@ class HudScene extends Phaser.Scene {
       });
     });
     const toggles = [
-      { key: 'muted', title: 'الصوت' },
-      { key: 'music', title: 'الموسيقى' },
+      { key: 'music', title: AUDIO_TITLES.music },
+      { key: 'sfx', title: AUDIO_TITLES.sfx },
     ] as const;
     toggles.forEach(({ key, title }, i) => {
       const y = top + 62 + (rows.length + i) * (rh + 6);

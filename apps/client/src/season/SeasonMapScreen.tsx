@@ -44,6 +44,7 @@ import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
 import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
+import { audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
@@ -163,6 +164,7 @@ export function SeasonMapScreen({
   const [arenaOpen, setArenaOpen] = useState(false);
   const [formationFor, setFormationFor] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const audio = useAudioPreferences();
   const [shieldOpen, setShieldOpen] = useState(false);
   const [pactRegionId, setPactRegionId] = useState<string | null>(null);
   const [decreeOpen, setDecreeOpen] = useState(false);
@@ -1519,6 +1521,8 @@ export function SeasonMapScreen({
               else openPush('menu');
             },
           },
+          // Player feedback: music and sound effects switch here, in place (the menu stays open).
+          ...audioRows(audio, 64),
           {
             k: 'row' as const,
             title: 'ساحة التدريب',

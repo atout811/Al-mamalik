@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { audioPreferences, onAudioChange } from '../sound.ts';
+import { AUDIO_TITLES, audioSettingValue, type AudioSettings } from '../audioSettings.ts';
+import { audioPreferences, onAudioChange, setAudioPreference } from '../sound.ts';
 import type { Block } from './blocks.ts';
 
 /** The title screen's top: ribbon with the game name and its line. */
@@ -12,4 +13,15 @@ export const TITLE_LEAD: Block[] = [
 
 export function useAudioPreferences() {
   return useSyncExternalStore(onAudioChange, audioPreferences);
+}
+
+/** The two audio rows (music, sound effects): tap to switch; the change applies at once. */
+export function audioRows(settings: AudioSettings, h?: number): Block[] {
+  return (['music', 'sfx'] as const).map((key) => ({
+    k: 'row' as const,
+    title: AUDIO_TITLES[key],
+    value: audioSettingValue(settings[key]),
+    ...(h ? { h } : {}),
+    onTap: () => setAudioPreference(key, !audioPreferences()[key]),
+  }));
 }
