@@ -31,7 +31,7 @@ type Walker = {
 };
 
 /** A group of objects that belong to one owner (cleared together). */
-export type LifeGroup = 'world' | 'castles' | 'marks' | 'walkers';
+export type LifeGroup = 'world' | 'castles' | 'marks' | 'walkers' | 'builds';
 
 const CULL_MS = 500;
 

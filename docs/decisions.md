@@ -442,3 +442,9 @@ barracks and a garrison next to the target. The user chose:
   and join local troops or reserve on arrival.
 - **March compatibility.** The old region-and-counts march endpoint can detach the selected troops from
   one standing army when a roster slot is free. The army-specific endpoint sends the entire named army.
+- **Build on the map, client side (`v2-build-map`).** `mapBuild.ts` draws the ring menu, build markers, cost pips,
+  level looks and the work dock inside the map scene; `buildRing.ts` and `workDock.ts` are the pure logic. The
+  region sheet's build rows are gone (one hint row "دوس على المبنى على الخريطة"; `buildCard.ts` deleted). The ring
+  offers no watchtower while it has no effect (`WATCHTOWER_ACTIVE`). Slots sit in a row under the region centre
+  (38 world units apart). The dock shows running orders only; a finished one keeps a gold ✓ until tapped (held in
+  the scene, so a reload clears it; the away card still tells what finished). No rules or routes changed.

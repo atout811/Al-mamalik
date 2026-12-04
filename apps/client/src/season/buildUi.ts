@@ -18,6 +18,7 @@ import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
+import { HUD_MAX_W } from './hudLayout.ts';
 import { netWords } from './trainView.ts';
 
 /** Star gold from the palette, as CSS for text. */
@@ -146,7 +147,6 @@ export function everySecond(scene: Phaser.Scene, owner: Phaser.GameObjects.GameO
 /* -------------------------------------------------------------------- HUD */
 
 export const HUD_H = 52;
-const HUD_MAX_W = 430;
 
 /**
  * The HUD bar: WoodTable with the five resources in one row. Each cell: pack icon, the amount (counting up

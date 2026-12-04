@@ -1,15 +1,21 @@
 /**
  * The region card: a bottom sheet with the region's owner, terrain, richness, sites and stars, and free slots.
- * What is hidden by the fog says so. Your own region adds the build rows and the queue (step 4, `buildCard.ts`).
+ * What is hidden by the fog says so. Building happens on the map (ring menu, `mapBuild.ts`), so your own
+ * region's card only points there.
  */
-import { decreeMultiplier, type MapViewRegion, type SeasonMapView } from '@mamalik/shared';
+import {
+  decreeMultiplier,
+  type KingdomEconomyView,
+  type MapViewRegion,
+  type SeasonMapView,
+} from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
-import { queueBlocks, siteRows, slotRows, type BuildUi } from './buildCard.ts';
 import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
+import type { Faction } from '../ui/tsAssets.ts';
 import type { AttackOption } from './marchView.ts';
 import {
   COLOR_FACTION,
@@ -21,6 +27,14 @@ import {
   STAR_KEY,
   TERRAIN_NAME,
 } from './siteArt.ts';
+
+/** What the card needs of the build state: the stockpile (for the train rows), art colour and busy flag. */
+export type BuildUi = {
+  economy: KingdomEconomyView;
+  durationMultiplier?: number;
+  faction: Faction;
+  busy: boolean;
+};
 
 /** Ribbon row nearest each of the 12 player colours (the pack has blue, red, yellow, purple; black is neutral). */
 const RIBBON_FOR_COLOR: readonly BannerColor[] = [
@@ -167,7 +181,7 @@ export function regionCardModel(
   /** Own region card: the pinned [بناء] [تدريب] [هجوم] bar scrolls the card or opens the attack. */
   jump?: {
     scrollTo?: { id: string; n: number };
-    onJump: (id: 'build' | 'train') => void;
+    onJump: (id: 'train') => void;
     onNoTroops: () => void;
   },
   politics: readonly Block[] = [],
@@ -232,14 +246,8 @@ export function regionCardModel(
     blocks.splice(blocks.length - 1, 1);
     if (r.economy && !r.economy.supplied)
       blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
-    blocks.push(
-      { k: 'heading', text: 'المواقع', anchor: 'build' },
-      siteRows(r, build, build.now),
-      { k: 'heading', text: 'خانات البنا' },
-      slotRows(r, build, build.now),
-      { k: 'heading', text: 'طابور البنا' },
-      ...queueBlocks(map, build),
-    );
+    // Building lives on the map now: one hint row instead of the old build rows.
+    blocks.push({ k: 'text', text: 'دوس على المبنى على الخريطة', tone: 'muted', size: 14 });
     if (train) blocks.push(...trainBlocks(r, train));
   }
   if (mine && train) {
@@ -293,7 +301,6 @@ export function regionCardModel(
             {
               k: 'buttons' as const,
               items: [
-                { label: 'بناء', color: 'blue' as const, onTap: () => jump.onJump('build') },
                 { label: 'تدريب', color: 'blue' as const, onTap: () => jump.onJump('train') },
                 {
                   label: 'هجوم',
@@ -330,14 +337,7 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
       durationMultiplier: decreeMultiplier(map.decree ?? null, 'build'),
       faction,
       now,
-      openSlot: null,
-      confirmCancel: null,
       busy: false,
-      onSite: noop,
-      onSlot: noop,
-      onOpenSlot: noop,
-      onCancel: noop,
-      onExplain: noop,
     },
     {
       economy,

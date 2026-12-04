@@ -11,11 +11,15 @@
 import Phaser from 'phaser';
 import {
   createRng,
+  decreeMultiplier,
   truceAt,
   type BuildQueueEntryView,
+  type StockCost,
+  type TrainingEntryView,
   type MapWarningView,
   type SeasonMapView,
   type MapViewRegion,
+  type SlotBuilding,
 } from '@mamalik/shared';
 import { gameNow } from './gameClock.ts';
 import { MapArmies } from './mapArmies.ts';
@@ -39,6 +43,9 @@ import {
   T_FOAM,
   T_SHADOW,
   T_WATER,
+  UI_IMAGES,
+  ICON,
+  iconKey,
   unitTexture,
   type Faction,
   type TsBuilding,
@@ -48,6 +55,9 @@ import { colorTexture, factionsFor } from './factionArt.ts';
 import { GROUND_TILESETS, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
 import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
+import { MapBuild } from './mapBuild.ts';
+import { levelLook, type BuildTarget, type RingOption } from './buildRing.ts';
+import { buildArt, buildDockId, trainArt, trainDockId, type DockDone } from './workDock.ts';
 import { seasonClock } from './seasonClock.ts';
 import {
   buildSeasonGeometry,
@@ -92,6 +102,15 @@ const SITE_BOX = 28;
 const STAR = 12;
 /** Centre-to-centre distance between neighbouring site markers, so each ★ group reads as its own. */
 const SITE_STEP = 52;
+/** Centre-to-centre distance between neighbouring slot spots, and how far below the region centre they sit. */
+const SLOT_STEP = 38;
+const SLOT_DY = 36;
+const SLOT_ART: Record<SlotBuilding, TsBuilding> = {
+  barracks: 'barracks',
+  fort: 'castle',
+  watchtower: 'tower',
+  storehouse: 'house1',
+};
 /** Building scale: small enough that the sites around it stay clear. */
 const BUILDING_SCALE = 0.22;
 
@@ -194,6 +213,13 @@ export class SeasonMapScene extends AtlasScene {
   private politicsSig = '';
   /** A tap on an army marker (merged armies come as one group). */
   onArmy: ((g: ArmyGroup) => void) | null = null;
+  /** Building on the map (ring menu): an order was tapped, a cancel was confirmed, a button is off (a toast). */
+  onOrder: ((t: BuildTarget, o: RingOption) => void) | null = null;
+  onCancelBuild: ((q: BuildQueueEntryView) => void) | null = null;
+  onExplain: ((text: string) => void) | null = null;
+  private build: MapBuild | null = null;
+  private bars: { g: Phaser.GameObjects.Graphics; x: number; y: number; q: BuildQueueEntryView }[] = [];
+  private barsAt = -1e9;
 
   constructor(
     host: HTMLDivElement,
@@ -234,6 +260,7 @@ export class SeasonMapScene extends AtlasScene {
         T_SHADOW,
         ...WATER_ROCKS,
         ...SITE_TEXTURES,
+        'ts:tool:1',
         'ts:tree:1',
         'ts:tree:2',
         'ts:tree:4',
@@ -248,6 +275,16 @@ export class SeasonMapScene extends AtlasScene {
         'ts:cloud:5',
       ],
     });
+    // Ring menu and work dock: the round buttons and the few icons they carry (the rest of the UI sheet is not needed here).
+    const ui = new Set([
+      'ts:ui:roundBlue',
+      'ts:ui:roundBluePressed',
+      'ts:ui:roundRed',
+      'ts:ui:roundRedPressed',
+      ...[ICON.hammer, ICON.wood, ICON.gold, ICON.meat, ICON.close].map(iconKey),
+    ]);
+    for (const i of UI_IMAGES)
+      if (ui.has(i.key) && !this.textures.exists(i.key)) this.load.image(i.key, encodeURI(i.file));
     // Fire on burned sites. Relative: loadTsAssets set the loader path to /assets/ts/.
     for (const [name, file] of [
       ['fire1', 'Fire_01'],
@@ -307,6 +344,47 @@ export class SeasonMapScene extends AtlasScene {
         (r.sites ?? []).forEach((s, k) => this.levels.set(`${r.id}:${k}`, s.level ?? 0));
   }
 
+  /** A build just finished: its dock portrait waits with a gold ✓, and a short gold burst plays over it. */
+  buildDone(q: BuildQueueEntryView) {
+    this.flashDone(q.regionId, q.target, q.position);
+    this.build?.markDone({
+      id: buildDockId(q),
+      kind: 'build',
+      regionId: q.regionId,
+      art: buildArt(q),
+    });
+  }
+
+  /** A training batch just finished: same ✓ in the dock. */
+  trainDone(t: TrainingEntryView) {
+    this.build?.markDone({ id: trainDockId(t), kind: 'train', regionId: t.regionId, art: trainArt(t) });
+  }
+
+  /** Dock portraits that finished stay until tapped (kept here so the screen only reports events). */
+  markDockDone(d: DockDone) {
+    this.build?.markDone(d);
+  }
+
+  /** The paid resources fly from the HUD to the building (called when the server accepted the order). */
+  paid(cost: StockCost | undefined, t: BuildTarget) {
+    this.build?.paid(cost, t);
+    this.build?.closeRing();
+  }
+
+  /** A command is on its way: the ring's order buttons are off until it answers. */
+  setBusy(busy: boolean) {
+    this.build?.setBusy(busy);
+  }
+
+  /** The work dock hides while a sheet or the march picker is up (it must not cover them). */
+  setDockHidden(hidden: boolean) {
+    this.build?.setDockHidden(hidden);
+  }
+
+  closeRing() {
+    this.build?.closeRing();
+  }
+
   /** A build just finished: a short gold ring and stars over the site (the toast says what). */
   flashDone(regionId: string, target: 'site' | 'slot', position: number) {
     if (!this.world) return;
@@ -328,8 +406,8 @@ export class SeasonMapScene extends AtlasScene {
       repeat: 1,
       onComplete: () => ring.destroy(),
     });
-    for (let k = 0; k < 5; k++) {
-      const a = (Math.PI * 2 * k) / 5 - Math.PI / 2;
+    for (let k = 0; k < 8; k++) {
+      const a = (Math.PI * 2 * k) / 8 - Math.PI / 2;
       const star = this.add
         .image(at[0], at[1] - 6, STAR_KEY)
         .setDisplaySize(10, 10)
@@ -337,8 +415,8 @@ export class SeasonMapScene extends AtlasScene {
       this.world.add(star);
       this.tweens.add({
         targets: star,
-        x: at[0] + Math.cos(a) * 30,
-        y: at[1] - 6 + Math.sin(a) * 30,
+        x: at[0] + Math.cos(a) * 34,
+        y: at[1] - 6 + Math.sin(a) * 34,
         alpha: 0,
         duration: 1100,
         ease: 'Cubic.easeOut',
@@ -348,44 +426,83 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   private builderAt(regionId: string, target: 'site' | 'slot', position: number): Pt | null {
-    if (target === 'site') return this.sitePos.get(`${regionId}:${position}`) ?? null;
+    return target === 'site'
+      ? (this.sitePos.get(`${regionId}:${position}`) ?? null)
+      : this.slotPos(regionId, position);
+  }
+
+  /** Where an own region's slot stands: a row under the region's middle, clear of the castle and the sites. */
+  private slotPos(regionId: string, position: number): Pt | null {
     const i = this.view_.regions.findIndex((r) => r.id === regionId);
     const c = this.geo.centres[i];
-    // Slots have no marker of their own: the pawn works beside the region's middle, one place per slot.
-    return c ? [c[0] - 26 + position * 18, c[1] + 22] : null;
+    const r = this.view_.regions[i];
+    if (!c || !r) return null;
+    const n = Math.max(1, r.slots?.length ?? r.slotCount ?? 1);
+    return [c[0] + (position - (n - 1) / 2) * SLOT_STEP, c[1] + SLOT_DY];
+  }
+
+  private myColor(): number {
+    return this.view_.kingdoms.find((k) => k.id === this.view_.myKingdomId)?.color ?? 0;
+  }
+
+  /** A level badge, and a small flag from level 3, at a building's foot (ground objects, close zoom only). */
+  private levelMarks([x, y]: Pt, level: number, list: Phaser.GameObjects.GameObject[]) {
+    const add = (o: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Visible) => {
+      o.setVisible(this.tier !== 'far');
+      this.world.add(o);
+      this.closeObjects.push(o);
+      list.push(o);
+    };
+    if (level <= 0) return;
+    const badge = this.add.container(x - 16, y - 17).setDepth(14 + y);
+    const g = this.disc(0, 0, 8.5, 0x8a5a3a);
+    const t = kitText(this, 0, 0, arDigits(level), {
+      size: 12,
+      bold: true,
+      color: '#f4ead2',
+      align: 'center',
+    });
+    t.setOrigin(0.5).setResolution(this.pixelRatio * 2);
+    badge.add([g, t]);
+    add(badge);
+    if (!levelLook(level).flag) return;
+    const flag = this.add
+      .sprite(x + 9, y - 14, wavingFlagKey(this, this.myColor()), 0)
+      .setOrigin(0.27, 0.92)
+      .setScale(0.3)
+      .setDepth(14.5 + y);
+    add(flag);
+    this.life?.loop(flag, flag.x, flag.y, 'builds');
   }
 
   private drawBuilders() {
     for (const o of this.builders) {
+      this.tweens.killTweensOf(o);
       this.closeObjects = this.closeObjects.filter((x) => x !== o);
       o.destroy();
     }
     this.builders = [];
+    this.bars = [];
+    this.life?.clear('builds');
     const keep = (o: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Visible) => {
       o.setVisible(this.tier !== 'far');
       this.world.add(o);
       this.builders.push(o);
       this.closeObjects.push(o);
     };
-    // Built or not: a site with nothing on it is drawn faded; a built one carries its level on a wood badge.
+    // Level look: a site with nothing on it is drawn small and faded; a built one grows with its level
+    // (1 small, 2 bigger, 3 biggest with a flag) and carries its level on a wood badge.
     for (const [key, img] of this.siteImg) {
       const level = this.levels.get(key) ?? 0;
+      const look = levelLook(level);
+      const base = (img.getData('base') as number | undefined) ?? img.scaleX;
+      img.setData('base', base);
+      img.setScale(base * look.scale);
       img.setAlpha(level > 0 ? 1 : 0.55);
       const at = this.sitePos.get(key);
-      if (!at || level === 0) continue;
-      const badge = this.add.container(at[0] - 16, at[1] - 17).setDepth(14 + at[1]);
-      const g = this.disc(0, 0, 8.5, 0x8a5a3a);
-      const t = kitText(this, 0, 0, arDigits(level), {
-        size: 12,
-        bold: true,
-        color: '#f4ead2',
-        align: 'center',
-      });
-      t.setOrigin(0.5).setResolution(this.pixelRatio * 2);
-      badge.add([g, t]);
-      keep(badge);
+      if (at) this.levelMarks(at, level, this.builders);
     }
-    const myColor = this.view_.kingdoms.find((k) => k.id === this.view_.myKingdomId)?.color ?? 0;
+    const myColor = this.myColor();
     const hammer = this.tinted(myColor, (f) => unitTexture(f, 'pawn', 'hammer'));
     for (const q of this.queue) {
       const at = this.builderAt(q.regionId, q.target, q.position);
@@ -402,14 +519,44 @@ export class SeasonMapScene extends AtlasScene {
       sc.lineBetween(x - 11, y - 10, x + 11, y - 10);
       sc.lineBetween(x - 11, y, x + 11, y - 20);
       keep(sc);
-      if (!running || !this.textures.exists(hammer)) continue;
+      if (!running) continue;
+      // A thin progress bar under the scaffold (refreshed once a second in `animate`).
+      const bar = this.add.graphics().setDepth(13 + y);
+      keep(bar);
+      this.bars.push({ g: bar, x, y, q });
+      this.paintBar(this.bars[this.bars.length - 1] as (typeof this.bars)[number]);
+      if (!this.textures.exists(hammer)) continue;
       const pawn = this.add
         .sprite(x + 14, y + 2, hammer, 0)
         .setScale(0.26)
         .setDepth(13 + y);
       if (!this.reduced && this.anims.exists(hammer)) pawn.play(hammer);
       keep(pawn);
+      // Dust where the hammer lands, once per swing cycle.
+      if (!this.reduced) {
+        const dust = this.add.circle(x + 5, y + 4, 3, 0xf0e2c0, 0.7).setDepth(13.2 + y);
+        keep(dust);
+        this.tweens.add({
+          targets: dust,
+          scale: 2.4,
+          alpha: 0,
+          y: y - 2,
+          duration: 700,
+          repeat: -1,
+          repeatDelay: 500,
+        });
+      }
     }
+    this.build?.redraw();
+  }
+
+  private paintBar(b: (typeof this.bars)[number]) {
+    const { g, x, y, q } = b;
+    if (!q.startedAt || !q.completesAt) return;
+    const f = Math.min(1, Math.max(0, (gameNow() - q.startedAt) / Math.max(1, q.completesAt - q.startedAt)));
+    g.clear();
+    g.fillStyle(WORLD.ink, 0.85).fillRoundedRect(x - 12, y + 6, 24, 5, 2);
+    if (f > 0) g.fillStyle(0xffd54a, 1).fillRoundedRect(x - 12 + 24 * (1 - f), y + 6, 24 * f, 5, 2);
   }
 
   /** Clear the highlight (the card was closed). */
@@ -487,6 +634,7 @@ export class SeasonMapScene extends AtlasScene {
   /** Planning a march: these regions glow as targets (tap one), every road shows. Null ends it. */
   setTargets(ids: readonly string[] | null) {
     this.targets = ids ? new Set(ids) : null;
+    if (ids) this.build?.closeRing();
     this.showAllRoads(!!ids);
     this.drawTargets();
   }
@@ -496,6 +644,7 @@ export class SeasonMapScene extends AtlasScene {
     const i = this.view_.regions.findIndex((r) => r.id === id);
     const c = this.geo.centres[i];
     if (!c) return;
+    this.build?.closeRing();
     this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
     this.selected = i;
     this.drawSelection();
@@ -769,6 +918,50 @@ export class SeasonMapScene extends AtlasScene {
     this.cameras.main.ignore(this.hud);
     this.ui.ignore(this.world);
     this.cameras.main.setBackgroundColor(WORLD.water);
+    this.build = new MapBuild(
+      {
+        scene: this,
+        world: this.world,
+        hud: this.hud,
+        dpr: this.pixelRatio,
+        reduced: () => this.reduced,
+        view: () => this.view_,
+        decreeMultiplier: () => decreeMultiplier(this.view_.decree, 'build'),
+        screen: (p) => this.screen(p),
+        size: () => ({ w: this.view.width, h: this.view.height }),
+        sitePos: (id, pos) => this.sitePos.get(`${id}:${pos}`) ?? null,
+        slotPos: (id, pos) => this.slotPos(id, pos),
+        slotTexture: (b) => this.building(this.myColor(), SLOT_ART[b]),
+        unitTexture: (u) => this.tinted(this.myColor(), (f) => unitTexture(f, u, 'idle' as never)),
+        addClose: (o) => {
+          (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.tier !== 'far');
+          this.closeObjects.push(o);
+        },
+        dropClose: (list) => {
+          const drop = new Set(list);
+          this.closeObjects = this.closeObjects.filter((x) => !drop.has(x));
+        },
+        focusAt: ([x, y]) => {
+          // The anchor lands a little below the middle: the ring needs the room above it.
+          const z = Math.max(this.zoom, 1.4);
+          this.focus(x, y - (0.12 * this.view.height) / z, z);
+        },
+        flyToRegion: (id) => {
+          // A dock tap only flies there: the highlight fades again, no card opens.
+          this.focusRegion(id);
+          const mark = this.selected;
+          this.time.delayedCall(1400, () => {
+            if (this.selected === mark) this.clearSelection();
+          });
+        },
+        levelMarks: (at, level, list) => this.levelMarks(at, level, list),
+      },
+      {
+        onOrder: (t, o) => this.onOrder?.(t, o),
+        onCancel: (q) => this.onCancelBuild?.(q),
+        onExplain: (text) => this.onExplain?.(text),
+      },
+    );
 
     const size = this.geo.size;
     if (this.textures.exists(T_WATER))
@@ -1252,6 +1445,8 @@ export class SeasonMapScene extends AtlasScene {
       p.obj.setVisible(on);
       if (on) p.obj.setPosition(sx, sy + 12);
     }
+    if (tier === 'far') this.build?.closeRing();
+    this.build?.layoutAll();
     this.applyRoads();
     this.sizeNight();
     this.layoutFar(tier === 'far');
@@ -1299,6 +1494,9 @@ export class SeasonMapScene extends AtlasScene {
   // ---------------------------------------------------------------- input and motion
 
   protected tap(x: number, y: number) {
+    // Ring buttons, the work dock and own sites/slots come first (screen px).
+    const [sx, sy] = this.screen([x, y]);
+    if (this.build?.tap(sx, sy, this.tier === 'close' && !this.targets)) return;
     const army = this.targets ? null : (this.armies?.hit(x, y) ?? null);
     if (army && this.onArmy) {
       this.onArmy(army);
@@ -1340,6 +1538,11 @@ export class SeasonMapScene extends AtlasScene {
       this.nightChecked = time;
       this.setNight(truceAt(seasonClock(), gameNow()));
     }
+    this.build?.tick(time);
+    if (time - this.barsAt > 1000) {
+      this.barsAt = time;
+      for (const b of this.bars) this.paintBar(b);
+    }
     if (this.reduced) return;
     const view = this.cameras.main.worldView;
     this.sea?.tick(time, view);
@@ -1360,6 +1563,7 @@ export class SeasonMapScene extends AtlasScene {
     if (this.reduced) for (const c of this.clouds) c.img.setPosition(c.x, c.y);
     this.sea?.setMotion(!this.reduced);
     this.life?.motionChanged();
+    if (this.world) this.drawBuilders();
     for (const f of this.farChips) {
       if (this.reduced) f.flag.stop().setFrame(0);
       else f.flag.play(f.flag.texture.key);

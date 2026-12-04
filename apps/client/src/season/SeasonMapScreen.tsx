@@ -48,9 +48,9 @@ import { audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
-import type { BuildUi } from './buildCard.ts';
+import type { BuildTarget, RingOption } from './buildRing.ts';
 import { durationText, entryName } from './economyView.ts';
-import { regionCardModel, warmRegionCard } from './regionCard.ts';
+import { regionCardModel, warmRegionCard, type BuildUi } from './regionCard.ts';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet } from './politicsCard.ts';
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
@@ -143,7 +143,6 @@ export function SeasonMapScreen({
   }, [dismissedTipKey, seenStartTip, startTipKey]);
   const [selected, setSelected] = useState<string | null>(null);
   const [cardJump, setCardJump] = useState<{ id: string; n: number } | undefined>(undefined);
-  const [openSlot, setOpenSlot] = useState<number | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [unit, setUnit] = useState<SimUnit | null>(null);
@@ -377,7 +376,6 @@ export function SeasonMapScreen({
 
   const drop = useCallback(() => {
     setSelected(null);
-    setOpenSlot(null);
     setConfirmCancel(null);
     setUnit(null);
     setMove({ open: false, to: null, counts: {} });
@@ -405,7 +403,7 @@ export function SeasonMapScreen({
       }
       dismissStartTip();
       nav.open('card');
-      setOpenSlot(null);
+      scene.current?.closeRing();
       setConfirmCancel(null);
       setUnit(null);
       setMove({ open: false, to: null, counts: {} });
@@ -532,7 +530,7 @@ export function SeasonMapScreen({
         !after.some((a) => a.id === q.id),
     );
     if (!finished.length) return;
-    for (const q of finished) scene.current?.flashDone(q.regionId, q.target, q.position);
+    for (const q of finished) scene.current?.buildDone(q);
     const q = finished[0];
     if (!q) return;
     play('buildDone');
@@ -561,6 +559,7 @@ export function SeasonMapScreen({
     );
     if (!ended) return;
     const text = `خلص تدريب ${arDigits(ended.count)} ${UNIT_PLURAL[ended.unit]}`;
+    scene.current?.trainDone(ended);
     showDone(text);
   }, [economy, showDone]);
 
@@ -575,7 +574,6 @@ export function SeasonMapScreen({
         const { economy: next, serverNow } = await call();
         syncGameClock(serverNow);
         setMap((m) => ({ ...m, economy: next }));
-        setOpenSlot(null);
         setConfirmCancel(null);
         say(ok(next), 'good');
         return true;
@@ -599,10 +597,17 @@ export function SeasonMapScreen({
       : `${entryName(q)} مستني في الطابور (${arDigits(q.queuePosition ?? 1)})`;
   };
 
+  const orderTap = useRef<(t: BuildTarget, o: RingOption) => void>(() => undefined);
+  const cancelBuildTap = useRef<(q: BuildQueueEntryView) => void>(() => undefined);
+  const explainTap = useRef<(text: string) => void>(() => undefined);
+  explainTap.current = (text) => say(text, 'bad');
   const makeScene = useCallback(
     (host: HTMLDivElement, dpr: number) => {
       const s = new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id));
       s.onArmy = (g) => armyTap.current(g.armies.map((a) => a.id));
+      s.onOrder = (t, o) => orderTap.current(t, o);
+      s.onCancelBuild = (q) => cancelBuildTap.current(q);
+      s.onExplain = (text) => explainTap.current(text);
       return s;
     },
     [initialMap],
@@ -639,42 +644,37 @@ export function SeasonMapScreen({
           durationMultiplier: decreeMultiplier(map.decree, 'build'),
           now,
           faction: COLOR_FACTION[(mine?.color ?? 0) % 12] ?? 'blue',
-          openSlot,
-          confirmCancel,
           busy,
-          onExplain: (text) => say(text, 'bad'),
-          onOpenSlot: (pos) => setOpenSlot(pos),
-          onSite: (position, a) =>
-            void run(
-              () =>
-                a.command === 'upgrade'
-                  ? api.upgradeBuild(roomId, { regionId: selected, target: 'site', position })
-                  : api.buildSite(roomId, { regionId: selected, position }),
-              (e) => started(e, selected, 'site', position),
-            ).then((ok) => ok && maybePromptPush()),
-          onSlot: (position, a) =>
-            void run(
-              () =>
-                a.command === 'upgrade' || !a.building
-                  ? api.upgradeBuild(roomId, { regionId: selected, target: 'slot', position })
-                  : api.buildSlot(roomId, { regionId: selected, position, building: a.building }),
-              (e) => started(e, selected, 'slot', position),
-            ).then((ok) => ok && maybePromptPush()),
-          onCancel: (q) => {
-            if (q.status === 'in_progress' && confirmCancel !== q.id) {
-              setConfirmCancel(q.id);
-              return;
-            }
-            void run(
-              () => api.cancelRoomBuild(roomId, q.id),
-              () =>
-                q.status === 'in_progress'
-                  ? `اتلغى ${entryName(q)}، رجعلك نص التكلفة`
-                  : `اتلغى ${entryName(q)}، رجعلك كل اللي دفعته`,
-            );
-          },
         }
       : undefined;
+  // Building happens on the map: the scene's ring menu reports an order or a confirmed cancel here.
+  orderTap.current = (t, o) => {
+    const a = o.action;
+    if (!a) return;
+    void run(
+      () =>
+        t.target === 'site'
+          ? a.command === 'upgrade'
+            ? api.upgradeBuild(roomId, { regionId: t.regionId, target: 'site', position: t.position })
+            : api.buildSite(roomId, { regionId: t.regionId, position: t.position })
+          : a.command === 'upgrade' || !a.building
+            ? api.upgradeBuild(roomId, { regionId: t.regionId, target: 'slot', position: t.position })
+            : api.buildSlot(roomId, { regionId: t.regionId, position: t.position, building: a.building }),
+      (e) => started(e, t.regionId, t.target, t.position),
+    ).then((ok) => {
+      if (!ok) return;
+      scene.current?.paid(a.cost, t);
+      maybePromptPush();
+    });
+  };
+  cancelBuildTap.current = (q) =>
+    void run(
+      () => api.cancelRoomBuild(roomId, q.id),
+      () =>
+        q.status === 'in_progress'
+          ? `اتلغى ${entryName(q)}، رجعلك نص التكلفة`
+          : `اتلغى ${entryName(q)}، رجعلك كل اللي دفعته`,
+    );
   const region = selected ? map.regions.find((r) => r.id === selected) : undefined;
   const level = region ? barracksLevel(region) : 0;
   const batchCap = maxBatch(level) || 1;
@@ -1560,6 +1560,15 @@ export function SeasonMapScreen({
     sleepGame(g);
     return () => wakeGame(g);
   }, [mapCovered]);
+
+  // The ring's order buttons go off while a command is on its way; the work dock steps aside for sheets.
+  useEffect(() => {
+    scene.current?.setBusy(busy);
+  }, [busy]);
+  const dockHidden = !!(card || march || setupSheet || armyModel || warningModel || attackSource || replay);
+  useEffect(() => {
+    scene.current?.setDockHidden(dockHidden);
+  }, [dockHidden]);
 
   return (
     <div className="world-map-wrap season-map">
