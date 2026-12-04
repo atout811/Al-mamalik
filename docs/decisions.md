@@ -463,7 +463,6 @@ barracks and a garrison next to the target. The user chose:
   is not built (tap, tap only). Arabic text to check on a real phone: ring labels (تحريك، هجوم، تقسيم، دمج،
   تشكيلة), the name chip, split/merge/rename sheets, the move panel and the army attack sheet.
 
-
 ## 2026-12-04: season end
 
 - The worker finishes events due before `ends_at`, then finalizes the season at the cutoff and cancels its
