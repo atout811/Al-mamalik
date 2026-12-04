@@ -1,0 +1,214 @@
+/**
+ * Pure logic behind the ring menu and the build markers (docs/visual-language.md: Ring menu, Build marker,
+ * Level look): which buttons a site or slot gets in each state, the info lines, and how big a building looks
+ * per level. Rules and numbers come from `economyView.ts` (the shared build plan); nothing here decides outcomes.
+ */
+import {
+  SITE_BUILDINGS,
+  SLOT_BUILDING_DEFS,
+  STOCK_RESOURCE_NAMES,
+  maxBatch,
+  type BuildQueueEntryView,
+  type KingdomEconomyView,
+  type MapViewRegion,
+  type SlotBuilding,
+  type StockCost,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import {
+  num,
+  shortText,
+  siteAction,
+  siteEntry,
+  slotAction,
+  slotEntry,
+  SLOT_CHOICES,
+  type Action,
+  type Short,
+} from './economyView.ts';
+
+export type BuildTarget = { regionId: string; target: 'site' | 'slot'; position: number };
+
+export type RingOption = {
+  /** Stable id: 'upgrade', 'build', 'build:barracks', 'cancel', 'info'. */
+  id: string;
+  kind: 'build' | 'upgrade' | 'cancel' | 'info';
+  /** 12 px label under the button. */
+  label: string;
+  /** Slot building shown as its sprite (a build choice in an empty slot). */
+  building?: SlotBuilding;
+  cost?: StockCost;
+  short?: Short[];
+  /** Real build time in ms (decree applied), for the label under the cost pips. */
+  durationMs?: number;
+  /** Set when the order can be sent. */
+  action?: Extract<Action, { ok: true }>;
+  entry?: BuildQueueEntryView;
+  /** Why the button is off; a tap says it as a toast. */
+  blocked?: string;
+};
+
+/**
+ * The watchtower does nothing in this loop (see `SLOT_EFFECT`); the ring only offers it once it does.
+ * Flip this when a rule gives it an effect.
+ */
+export const WATCHTOWER_ACTIVE = false;
+
+export const SLOT_RING_CHOICES: readonly SlotBuilding[] = SLOT_CHOICES.filter(
+  (b) => b !== 'watchtower' || WATCHTOWER_ACTIVE,
+);
+
+/** What each slot building does in this loop, in a few words. */
+export const SLOT_EFFECT: Record<SlotBuilding, (level: number) => string> = {
+  barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l))}`,
+  fort: (l) => `سور مستوى ${arDigits(l)} للدفاع`,
+  watchtower: () => 'لسه مالوش أثر في الموسم ده',
+  storehouse: (l) => `المخزن يشيل ${arDigits(2 * l)} ساعة زيادة`,
+};
+
+const blockedText = (a: Extract<Action, { ok: false }>): string =>
+  a.reason === 'max'
+    ? 'وصل لأعلى مستوى'
+    : a.reason === 'queue_full'
+      ? 'الطابور مليان: استنى لما حاجة تخلص'
+      : a.reason === 'taken'
+        ? 'فيه واحد منه في الإقليم ده'
+        : a.reason === 'busy'
+          ? 'بيتبني دلوقتي'
+          : 'مش متاح دلوقتي';
+
+function fromAction(
+  id: string,
+  kind: 'build' | 'upgrade',
+  label: string,
+  a: Action,
+  durationMultiplier: number,
+  building?: SlotBuilding,
+): RingOption {
+  if (!a.ok) return { id, kind, label, ...(building ? { building } : {}), blocked: blockedText(a) };
+  return {
+    id,
+    kind,
+    label,
+    ...(building ? { building } : {}),
+    cost: a.cost,
+    short: a.short,
+    durationMs: a.durationMs * durationMultiplier,
+    action: a,
+  };
+}
+
+const cancelOption = (entry: BuildQueueEntryView): RingOption => ({
+  id: 'cancel',
+  kind: 'cancel',
+  label: 'إلغاء',
+  entry,
+});
+const infoOption: RingOption = { id: 'info', kind: 'info', label: 'معلومات' };
+
+/**
+ * Buttons for one site or slot of an own region, 1–3 of them (the ring holds up to 4):
+ * a queued or running order → cancel + info; a built site or slot → upgrade + info (info alone at the top
+ * level); an empty slot → one button per slot building that can still go there (no info: nothing to tell).
+ */
+export function ringOptions(
+  r: MapViewRegion,
+  t: Pick<BuildTarget, 'target' | 'position'>,
+  e: KingdomEconomyView,
+  now: number,
+  durationMultiplier = 1,
+): RingOption[] {
+  if (t.target === 'site') {
+    const site = r.sites?.[t.position];
+    if (!site) return [];
+    const entry = siteEntry(e, r.id, t.position);
+    if (entry) return [cancelOption(entry), infoOption];
+    const a = siteAction(r, t.position, e, now);
+    if (!a.ok && a.reason === 'max') return [infoOption];
+    const built = (site.level ?? 0) > 0;
+    return [
+      fromAction(
+        built ? 'upgrade' : 'build',
+        built ? 'upgrade' : 'build',
+        built ? 'رقّي' : 'ابني',
+        a,
+        durationMultiplier,
+      ),
+      infoOption,
+    ];
+  }
+  const slot = r.slots?.[t.position];
+  if (!slot) return [];
+  const entry = slotEntry(e, r.id, t.position);
+  if (entry) return [cancelOption(entry), infoOption];
+  if (slot.building) {
+    const a = slotAction(r, t.position, e, now);
+    if (!a.ok && a.reason === 'max') return [infoOption];
+    return [fromAction('upgrade', 'upgrade', 'رقّي', a, durationMultiplier), infoOption];
+  }
+  const out: RingOption[] = [];
+  for (const b of SLOT_RING_CHOICES) {
+    const a = slotAction(r, t.position, e, now, b);
+    // One of each per region: a building that already stands (or is ordered) is simply not offered.
+    if (!a.ok && a.reason === 'taken') continue;
+    out.push(fromAction(`build:${b}`, 'build', SLOT_BUILDING_DEFS[b].nameAr, a, durationMultiplier, b));
+  }
+  return out;
+}
+
+/** True for an empty slot with no order that would offer at least one building: only then it shows a build marker. */
+export const slotCanBuild = (
+  r: MapViewRegion,
+  position: number,
+  e: KingdomEconomyView,
+  now: number,
+): boolean =>
+  !r.slots?.[position]?.building &&
+  !slotEntry(e, r.id, position) &&
+  ringOptions(r, { target: 'slot', position }, e, now).length > 0;
+
+/** The toast for a button that is off: a missing resource ("ناقصك …") or the blocked reason. */
+export function offText(o: RingOption): string | null {
+  if (o.blocked) return o.blocked;
+  if (o.short?.length) return shortText(o.short);
+  return null;
+}
+
+/** Lines of the info chip over the ring (first = title). Own regions only. */
+export function infoLines(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 'position'>): string[] {
+  if (t.target === 'site') {
+    const s = r.sites?.[t.position];
+    if (!s) return [];
+    const def = SITE_BUILDINGS[s.kind];
+    const level = s.level ?? 0;
+    const res = STOCK_RESOURCE_NAMES[def.resource];
+    return [
+      `${def.nameAr}${level > 0 ? `، مستوى ${arDigits(level)}` : ''}`,
+      level > 0 ? `+${num(s.ratePerHour ?? 0)} ${res} في الساعة` : `لسه متبناش: مبيطلعش ${res}`,
+    ];
+  }
+  const s = r.slots?.[t.position];
+  if (!s?.building) return ['خانة فاضية'];
+  const b = s.building as SlotBuilding;
+  return [`${SLOT_BUILDING_DEFS[b].nameAr}، مستوى ${arDigits(s.level)}`, SLOT_EFFECT[b](s.level)];
+}
+
+/** Short time for a button: "3 د", "1 س", "2 س 30 د". */
+export function shortTime(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (h === 0) return `${arDigits(m)} د`;
+  return m ? `${arDigits(h)} س ${arDigits(m)} د` : `${arDigits(h)} س`;
+}
+
+/**
+ * Level look: how big a building is drawn per level (relative to its base size), and whether it flies a
+ * flag. 0 = nothing built yet (faded), 1 small, 2 bigger, 3 and up biggest with a flag.
+ */
+export function levelLook(level: number): { scale: number; flag: boolean } {
+  if (level <= 0) return { scale: 0.85, flag: false };
+  if (level === 1) return { scale: 0.9, flag: false };
+  if (level === 2) return { scale: 1.1, flag: false };
+  return { scale: 1.3, flag: true };
+}

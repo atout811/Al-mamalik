@@ -429,3 +429,9 @@ barracks and a garrison next to the target. The user chose:
 - **No barracks needed near the front.** An army attacks from wherever it stands, through own land.
 - **Build on the map.** The build sheet rows give way to the ring menu, build markers, cost pips, the work dock and
   level looks (added to `docs/visual-language.md`). Production numbers and rules do not change.
+- **Build on the map, client side (`v2-build-map`).** `mapBuild.ts` draws the ring menu, build markers, cost pips,
+  level looks and the work dock inside the map scene; `buildRing.ts` and `workDock.ts` are the pure logic. The
+  region sheet's build rows are gone (one hint row "دوس على المبنى على الخريطة"; `buildCard.ts` deleted). The ring
+  offers no watchtower while it has no effect (`WATCHTOWER_ACTIVE`). Slots sit in a row under the region centre
+  (38 world units apart). The dock shows running orders only; a finished one keeps a gold ✓ until tapped (held in
+  the scene, so a reload clears it; the away card still tells what finished). No rules or routes changed.
