@@ -1,0 +1,250 @@
+/**
+ * The small sheets of the free armies (docs/GDD.md §7–8), built only from the panel kit: split (a stepper per
+ * unit type, a blue confirm), merge (pick the other army standing in the same region), rename (the browser's
+ * own text field, styled by the kit) and the bottom panel that appears while a move is being planned.
+ * Pure data and callbacks; the screen sends the commands.
+ */
+import { SIM_UNITS, armyTotal, type MapArmyView, type SeasonMapView, type SimCounts } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import {
+  armyChipText,
+  headCount,
+  splitBlocker,
+  splitProblem,
+  unitsOf,
+  type MovePreview,
+} from './armyView.ts';
+import { durationText } from './economyView.ts';
+import { arrivalText } from './marchView.ts';
+import { UNIT_PLURAL } from './trainView.ts';
+
+const regionName = (map: Pick<SeasonMapView, 'regions'>, id: string | null | undefined) =>
+  map.regions.find((r) => r.id === id)?.name ?? 'إقليم';
+
+/** One line listing what the army holds: "10 levy · 4 archers" in Arabic digits. */
+export function unitsLine(units: SimCounts): string {
+  const parts = SIM_UNITS.filter((u) => (units[u] ?? 0) > 0).map(
+    (u) => `${arDigits(units[u] ?? 0)} ${UNIT_PLURAL[u]}`,
+  );
+  return parts.length ? parts.join(' · ') : 'مفيش جنود';
+}
+
+export type SplitUi = {
+  map: SeasonMapView;
+  army: MapArmyView;
+  /** How many of each unit type go to the new army. */
+  counts: SimCounts;
+  busy: boolean;
+  onCount: (u: (typeof SIM_UNITS)[number], n: number) => void;
+  onExplain: (text: string) => void;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+/** "قسّم الجيش": the new army gets what the steppers say, the rest stays. Off with a reason at 3 armies. */
+export function splitSheet(ui: SplitUi): PanelModel {
+  const { army: a } = ui;
+  const blocked = splitBlocker(ui.map, a);
+  const problem = blocked ?? splitProblem(a, ui.counts);
+  const blocks: Block[] = [
+    { k: 'title', text: `تقسيم ${a.name ?? 'الجيش'}`, color: 'blue' },
+    {
+      k: 'text',
+      text: `في ${regionName(ui.map, a.regionId)}: ${unitsLine(unitsOf(a))}. اللي تختاره بيطلع جيش جديد، والباقي يفضل مكانه.`,
+      size: 14,
+      tone: 'muted',
+    },
+  ];
+  if (blocked) blocks.push({ k: 'text', text: blocked, size: 15, tone: 'bad' });
+  for (const u of SIM_UNITS) {
+    const have = unitsOf(a)[u] ?? 0;
+    if (have < 1) continue;
+    blocks.push({
+      k: 'stepper',
+      label: `${UNIT_PLURAL[u]} للجيش الجديد (من ${arDigits(have)})`,
+      value: ui.counts[u] ?? 0,
+      min: 0,
+      max: have,
+      step: have >= 50 ? 5 : 1,
+      onChange: (n) => ui.onCount(u, n),
+    });
+  }
+  const moved = armyTotal(ui.counts);
+  blocks.push({
+    k: 'text',
+    text: `الجديد ${arDigits(moved)} · الأصلي ${arDigits(headCount(a) - moved)}`,
+    size: 15,
+    tone: 'ink',
+  });
+  blocks.push({
+    k: 'buttons',
+    items: [
+      { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+      {
+        label: ui.busy ? 'بيتقسم…' : 'قسّم',
+        color: problem ? 'grey' : 'blue',
+        onTap: () => {
+          if (ui.busy) return;
+          if (problem) ui.onExplain(problem);
+          else ui.onConfirm();
+        },
+      },
+    ],
+  });
+  return { maxHeight: 0.8, onClose: ui.onClose, blocks };
+}
+
+export type MergeUi = {
+  army: MapArmyView;
+  partners: MapArmyView[];
+  /** The army picked to join this one, or null. */
+  picked: string | null;
+  busy: boolean;
+  onPick: (id: string) => void;
+  onExplain: (text: string) => void;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+/** "ادمج": choose which other army standing here joins this one (this one keeps its name and formation). */
+export function mergeSheet(ui: MergeUi): PanelModel {
+  const { army: a } = ui;
+  const picked = ui.partners.find((p) => p.id === ui.picked);
+  const blocks: Block[] = [
+    { k: 'title', text: `دمج في ${a.name ?? 'الجيش'}`, color: 'blue' },
+    {
+      k: 'text',
+      text: 'اختار الجيش اللي هينضم. الجيش ده بيحتفظ باسمه وتشكيلته.',
+      size: 14,
+      tone: 'muted',
+    },
+  ];
+  if (!ui.partners.length)
+    blocks.push({ k: 'text', text: 'مفيش جيش تاني واقف في نفس الإقليم.', tone: 'muted' });
+  for (const p of ui.partners)
+    blocks.push({
+      k: 'row',
+      title: `${p.name ?? 'جيش'}${p.id === ui.picked ? ' ✓' : ''}`,
+      subtitle: `${arDigits(headCount(p))} جندي · ${unitsLine(unitsOf(p))}`,
+      value: p.id === ui.picked ? '' : '‹',
+      h: 64,
+      onTap: () => !ui.busy && ui.onPick(p.id),
+    });
+  blocks.push({
+    k: 'buttons',
+    items: [
+      { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+      {
+        label: ui.busy ? 'بيندمج…' : 'ادمج',
+        color: picked ? 'blue' : 'grey',
+        onTap: () => {
+          if (ui.busy) return;
+          if (picked) ui.onConfirm();
+          else ui.onExplain('اختار الجيش اللي هينضم الأول');
+        },
+      },
+    ],
+  });
+  return { maxHeight: 0.7, onClose: ui.onClose, blocks };
+}
+
+export type RenameUi = {
+  army: MapArmyView;
+  name: string;
+  busy: boolean;
+  onName: (v: string) => void;
+  onSave: () => void;
+  onClose: () => void;
+};
+
+/** The rename sheet: one native field (the kit styles it) and a blue save. */
+export function renameSheet(ui: RenameUi): PanelModel {
+  const clean = ui.name.trim();
+  return {
+    maxHeight: 0.6,
+    onClose: ui.onClose,
+    blocks: [
+      { k: 'title', text: 'اسم الجيش', color: 'blue' },
+      {
+        k: 'input',
+        id: 'army-name',
+        label: `اسم الجيش (${armyChipText(ui.army)})`,
+        value: ui.name,
+        maxLength: 32,
+        onChange: ui.onName,
+        onEnter: ui.onSave,
+      },
+      {
+        k: 'buttons',
+        items: [
+          { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+          {
+            label: ui.busy ? 'بيتحفظ…' : 'احفظ',
+            color: clean ? 'blue' : 'grey',
+            onTap: () => !ui.busy && clean && ui.onSave(),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export type MovePanelUi = {
+  map: SeasonMapView;
+  army: MapArmyView;
+  /** The chosen destination, or null while the player is still picking on the map. */
+  target: string | null;
+  preview: MovePreview;
+  now: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+/**
+ * The bottom panel while an army move is planned: first the hint (own regions glow gold on the map), then the
+ * arrival time of the chosen road with the blue "حرّك".
+ */
+export function movePanel(ui: MovePanelUi): PanelModel {
+  const name = ui.army.name ?? 'الجيش';
+  if (!ui.target || !ui.preview) {
+    return {
+      blocks: [
+        {
+          k: 'card',
+          children: [
+            {
+              k: 'text',
+              text: `حرّك ${name}: دوس على إقليم من أرضك (المنوّر بالدهبي).`,
+              size: 15,
+            },
+          ],
+        },
+        { k: 'button', label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+      ],
+    };
+  }
+  const roads = ui.preview.path.length - 1;
+  return {
+    blocks: [
+      {
+        k: 'card',
+        children: [
+          {
+            k: 'text',
+            text: `${name} لـ ${regionName(ui.map, ui.target)}: يوصل ${arrivalText(ui.preview.arrivesAt, ui.now)} (بعد ${durationText(ui.preview.ms)}، ${arDigits(roads)} ${roads === 1 ? 'طريق' : 'طرق'})`,
+            size: 15,
+          },
+        ],
+      },
+      {
+        k: 'buttons',
+        items: [
+          { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+          { label: ui.busy ? 'بيتحرك…' : 'حرّك', color: 'blue', onTap: () => !ui.busy && ui.onConfirm() },
+        ],
+      },
+    ],
+  };
+}

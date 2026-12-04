@@ -163,7 +163,7 @@ export function regionCardModel(
   onClose: () => void,
   /** Your own region's build controls; absent for a member without a kingdom. */
   build?: BuildUi & { now: number },
-  /** Your own region's army controls (train, garrison, move troops). */
+  /** Your own region's army controls (train, reserve). */
   train?: TrainUi,
   /** Step 9: send an army from here (own region) or at this land (from a region that reaches it). */
   war?: {
@@ -348,15 +348,10 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
       unit: null,
       count: 1,
       confirmCancel: null,
-      move: { open: false, to: null, counts: {} },
       onPick: noop,
       onCount: noop,
       onTrain: noop,
       onCancel: noop,
-      onMoveOpen: noop,
-      onMoveTo: noop,
-      onMoveCount: noop,
-      onMove: noop,
       onExplain: noop,
       onFormation: noop,
     },

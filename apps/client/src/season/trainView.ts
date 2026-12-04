@@ -5,7 +5,6 @@
  */
 import {
   BATTLE_SIM,
-  GARRISON_MOVE_MINUTES,
   SIM_UNITS,
   TRAIN_UNITS,
   maxBatch,
@@ -17,7 +16,6 @@ import {
   unitUnlocked,
   type KingdomEconomyView,
   type MapViewRegion,
-  type SeasonMapView,
   type SimCounts,
   type SimUnit,
   type StockResource,
@@ -131,21 +129,6 @@ export function trainBlocker(
 }
 
 export const unlocked = (level: number, unit: SimUnit): boolean => unitUnlocked(unit, level);
-
-/** Own regions joined to `regionId` by a road: where troops can walk. */
-export function ownNeighbours(map: SeasonMapView, regionId: string): { id: string; name: string }[] {
-  const out: { id: string; name: string }[] = [];
-  for (const [a, b] of map.roads) {
-    const other = a === regionId ? b : b === regionId ? a : null;
-    if (!other) continue;
-    const r = map.regions.find((x) => x.id === other);
-    if (r && r.ownerId === map.myKingdomId) out.push({ id: r.id, name: r.name ?? 'إقليم' });
-  }
-  return out;
-}
-
-export const moveDurationText = (): string =>
-  durationText(realMs(seasonClock(), GARRISON_MOVE_MINUTES * 60_000));
 
 export const countTotal = (c: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
 

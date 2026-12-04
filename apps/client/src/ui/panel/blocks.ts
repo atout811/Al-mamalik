@@ -134,7 +134,7 @@ export type PanelModel = {
 };
 
 /** Drawn pictures for the floating tool seals (same round seal as the tab bar). */
-export type ToolGlyph = 'fit' | 'list' | 'map' | 'plus' | 'minus' | 'armies' | 'bell';
+export type ToolGlyph = 'fit' | 'banner' | 'list' | 'map' | 'plus' | 'minus' | 'armies' | 'bell';
 
 /** page: fills the stage and scrolls; sheet: docked at the bottom; modal: sheet with a dim; float: no frame, sized to its content. */
 export type PanelMode = 'page' | 'sheet' | 'modal' | 'float';

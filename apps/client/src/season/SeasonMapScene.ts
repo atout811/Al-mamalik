@@ -16,6 +16,7 @@ import {
   type BuildQueueEntryView,
   type StockCost,
   type TrainingEntryView,
+  type MapArmyView,
   type MapWarningView,
   type SeasonMapView,
   type MapViewRegion,
@@ -25,6 +26,7 @@ import { gameNow } from './gameClock.ts';
 import { MapArmies } from './mapArmies.ts';
 import {
   liveProgress,
+  onRoad,
   pointAlong,
   roadCurve,
   segmentKey,
@@ -56,8 +58,19 @@ import { GROUND_TILESETS, paintGround, SeaLife, WATER_ROCKS } from './mapGround.
 import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
 import { MapBuild } from './mapBuild.ts';
+import { MapArmyUi } from './mapArmyUi.ts';
+import { nextArmy, type ArmyRingId } from './armyView.ts';
 import { levelLook, type BuildTarget, type RingOption } from './buildRing.ts';
-import { buildArt, buildDockId, trainArt, trainDockId, type DockDone } from './workDock.ts';
+import {
+  buildArt,
+  buildDockId,
+  guessMoveStart,
+  moveDockId,
+  movingArmies,
+  trainArt,
+  trainDockId,
+  type DockDone,
+} from './workDock.ts';
 import { seasonClock } from './seasonClock.ts';
 import {
   buildSeasonGeometry,
@@ -218,6 +231,13 @@ export class SeasonMapScene extends AtlasScene {
   onCancelBuild: ((q: BuildQueueEntryView) => void) | null = null;
   onExplain: ((text: string) => void) | null = null;
   private build: MapBuild | null = null;
+  /** Free armies (v2.1): banners, the ring around a tapped one, the walk of fresh soldiers. */
+  private armyUi: MapArmyUi | null = null;
+  onArmyAction: ((id: ArmyRingId | 'rename', armyId: string) => void) | null = null;
+  private readonly moveStarts = new Map<string, number>();
+  private cycleId: string | null = null;
+  private dimGfx: Phaser.GameObjects.Graphics | null = null;
+  private picked: string | null = null;
   private bars: { g: Phaser.GameObjects.Graphics; x: number; y: number; q: BuildQueueEntryView }[] = [];
   private barsAt = -1e9;
 
@@ -358,6 +378,63 @@ export class SeasonMapScene extends AtlasScene {
   /** A training batch just finished: same ✓ in the dock. */
   trainDone(t: TrainingEntryView) {
     this.build?.markDone({ id: trainDockId(t), kind: 'train', regionId: t.regionId, art: trainArt(t) });
+    this.walkToBanner(t.regionId);
+  }
+
+  /** The soldiers of a finished batch walk from the barracks to the army banner (or the reserve spot). */
+  private walkToBanner(regionId: string) {
+    const region = this.view_.regions.find((r) => r.id === regionId);
+    const slot = region?.slots?.findIndex((s) => s.building === 'barracks') ?? -1;
+    const from = slot >= 0 ? this.slotPos(regionId, slot) : null;
+    const to = this.armyUi?.gatherSpot(regionId) ?? null;
+    if (from && to) this.armyUi?.walk(from, to, this.myColor());
+  }
+
+  /** Remember when an own-land move began (the dock's progress ring); the move order's own time is exact. */
+  noteMoveStart(armyId: string, startedAt: number) {
+    this.moveStarts.set(armyId, startedAt);
+  }
+
+  /** A move or an attack is being planned: the banner ring goes, own-land targets glow. */
+  setPicked(regionId: string | null) {
+    this.picked = regionId;
+    this.drawTargets();
+  }
+
+  /** The "جيوشي" button: fly to the next army of mine (standing or on the road) and show its name and count. */
+  cycleArmies(): boolean {
+    const next = nextArmy(this.view_, this.cycleId);
+    if (!next) return false;
+    this.cycleId = next.id;
+    this.closeRing();
+    this.armyUi?.flash(next);
+    return true;
+  }
+
+  /** Where an army on the road stands now, in world units. */
+  private armyRoadPos(a: MapArmyView): Pt | null {
+    const road = this.road(a.from, a.to);
+    if (!road) return null;
+    const p = pointAlong(road, onRoad(liveProgress(a, this.fetchedAt, gameNow())));
+    return [p.x, p.y];
+  }
+
+  /** Move starts and arrivals: a walk that ended while the map was open leaves a gold check in the dock. */
+  private trackMoves(prev: SeasonMapView | null, map: SeasonMapView, fetchedAt: number) {
+    for (const a of movingArmies(map.armies))
+      if (!this.moveStarts.has(a.id)) this.moveStarts.set(a.id, guessMoveStart(a, fetchedAt));
+    for (const a of movingArmies(prev?.armies)) {
+      const now = map.armies.find((x) => x.id === a.id);
+      if (!now || now.status === 'moving') continue;
+      this.moveStarts.delete(a.id);
+      if (now.status === 'idle' && now.regionId)
+        this.build?.markDone({
+          id: moveDockId(a),
+          kind: 'move',
+          regionId: now.regionId,
+          art: { type: 'army' },
+        });
+    }
   }
 
   /** Dock portraits that finished stay until tapped (kept here so the screen only reports events). */
@@ -374,6 +451,7 @@ export class SeasonMapScene extends AtlasScene {
   /** A command is on its way: the ring's order buttons are off until it answers. */
   setBusy(busy: boolean) {
     this.build?.setBusy(busy);
+    this.armyUi?.setBusy(busy);
   }
 
   /** The work dock hides while a sheet or the march picker is up (it must not cover them). */
@@ -383,6 +461,7 @@ export class SeasonMapScene extends AtlasScene {
 
   closeRing() {
     this.build?.closeRing();
+    this.armyUi?.closeRing();
   }
 
   /** A build just finished: a short gold ring and stars over the site (the toast says what). */
@@ -570,6 +649,7 @@ export class SeasonMapScene extends AtlasScene {
    * are now, burned sites smoke and newly taken regions show that they are settling.
    */
   setMap(map: SeasonMapView, fetchedAt: number) {
+    const prev = this.view_;
     this.view_ = map;
     this.fetchedAt = fetchedAt;
     this.ownerOf.clear();
@@ -604,8 +684,10 @@ export class SeasonMapScene extends AtlasScene {
       this.zoomed();
     }
     this.drawMarks();
+    this.trackMoves(prev, map, fetchedAt);
     this.armies?.set(map.armies, map.warnings, fetchedAt);
     this.armies?.update(gameNow());
+    this.armyUi?.set();
     this.drawTargets();
     this.drawWarningFocus();
   }
@@ -634,7 +716,8 @@ export class SeasonMapScene extends AtlasScene {
   /** Planning a march: these regions glow as targets (tap one), every road shows. Null ends it. */
   setTargets(ids: readonly string[] | null) {
     this.targets = ids ? new Set(ids) : null;
-    if (ids) this.build?.closeRing();
+    if (!ids) this.picked = null;
+    if (ids) this.closeRing();
     this.showAllRoads(!!ids);
     this.drawTargets();
   }
@@ -644,7 +727,7 @@ export class SeasonMapScene extends AtlasScene {
     const i = this.view_.regions.findIndex((r) => r.id === id);
     const c = this.geo.centres[i];
     if (!c) return;
-    this.build?.closeRing();
+    this.closeRing();
     this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
     this.selected = i;
     this.drawSelection();
@@ -724,10 +807,16 @@ export class SeasonMapScene extends AtlasScene {
     const g = this.targetGfx;
     if (!g) return;
     g.clear();
+    this.dimGfx?.clear();
     if (!this.targets) return;
     this.view_.regions.forEach((r, i) => {
       const cell = this.geo.cells[i];
-      if (!cell || !this.targets?.has(r.id)) return;
+      if (!cell) return;
+      if (!this.targets?.has(r.id)) {
+        // Everything that is not a target steps back, so the glowing lands read at once.
+        this.dimGfx?.fillStyle(WORLD.ink, 0.38).fillPoints(this.poly(cell), true);
+        return;
+      }
       // A gold wash over the whole territory and a thick gold rim: unmistakable at any zoom.
       g.fillStyle(0xffd54a, 0.32).fillPoints(this.poly(cell), true);
       g.lineStyle(12, WORLD.ink, 0.45).strokePoints(
@@ -740,6 +829,12 @@ export class SeasonMapScene extends AtlasScene {
         true,
         true,
       );
+      if (this.picked === r.id)
+        g.lineStyle(4, 0xffffff, 1).strokePoints(
+          this.poly(inset(cell, this.geo.centres[i] ?? cell[0] ?? [0, 0], 0.9)),
+          true,
+          true,
+        );
     });
   }
 
@@ -955,10 +1050,39 @@ export class SeasonMapScene extends AtlasScene {
           });
         },
         levelMarks: (at, level, list) => this.levelMarks(at, level, list),
+        moveStarts: () => this.moveStarts,
       },
       {
         onOrder: (t, o) => this.onOrder?.(t, o),
         onCancel: (q) => this.onCancelBuild?.(q),
+        onExplain: (text) => this.onExplain?.(text),
+      },
+    );
+
+    this.armyUi = new MapArmyUi(
+      {
+        scene: this,
+        world: this.world,
+        hud: this.hud,
+        dpr: this.pixelRatio,
+        reduced: () => this.reduced,
+        view: () => this.view_,
+        screen: (p) => this.screen(p),
+        size: () => ({ w: this.view.width, h: this.view.height }),
+        far: () => this.tier === 'far',
+        regionPos: (id) => {
+          const i = this.view_.regions.findIndex((r) => r.id === id);
+          return this.geo.centres[i] ?? null;
+        },
+        roadPos: (a) => this.armyRoadPos(a),
+        focusAt: ([x, y]) => {
+          const z = Math.max(this.zoom, 1.4);
+          this.focus(x, y - (0.12 * this.view.height) / z, z);
+        },
+        flyTo: ([x, y]) => this.focus(x, y, Math.max(this.zoom, OPENING_ZOOM)),
+      },
+      {
+        onAction: (id, armyId) => this.onArmyAction?.(id, armyId),
         onExplain: (text) => this.onExplain?.(text),
       },
     );
@@ -982,6 +1106,8 @@ export class SeasonMapScene extends AtlasScene {
     this.makeNight();
     this.selection = this.add.graphics().setDepth(4000);
     this.world.add(this.selection);
+    this.dimGfx = this.add.graphics().setDepth(3980);
+    this.world.add(this.dimGfx);
     this.targetGfx = this.add.graphics().setDepth(3990);
     this.world.add(this.targetGfx);
     this.warningGfx = this.add.graphics().setDepth(2800);
@@ -1003,7 +1129,9 @@ export class SeasonMapScene extends AtlasScene {
       reduced: () => this.reduced,
     });
     this.drawMarks();
+    this.trackMoves(null, this.view_, this.fetchedAt);
     this.armies.set(this.view_.armies, this.view_.warnings, this.fetchedAt);
+    this.armyUi.set();
     this.drawTargets();
     this.drawWarningFocus();
     performance.measure('season-map-paint', 'season-map-paint:start');
@@ -1445,8 +1573,9 @@ export class SeasonMapScene extends AtlasScene {
       p.obj.setVisible(on);
       if (on) p.obj.setPosition(sx, sy + 12);
     }
-    if (tier === 'far') this.build?.closeRing();
+    if (tier === 'far') this.closeRing();
     this.build?.layoutAll();
+    this.armyUi?.update();
     this.applyRoads();
     this.sizeNight();
     this.layoutFar(tier === 'far');
@@ -1496,6 +1625,17 @@ export class SeasonMapScene extends AtlasScene {
   protected tap(x: number, y: number) {
     // Ring buttons, the work dock and own sites/slots come first (screen px).
     const [sx, sy] = this.screen([x, y]);
+    if (this.armyUi?.ringOpen) {
+      this.armyUi.tapRing(sx, sy);
+      return;
+    }
+    if (!this.targets && !this.build?.ringOpen && this.tier === 'close') {
+      const banner = this.armyUi?.pickBanner(sx, sy);
+      if (banner) {
+        this.armyUi?.open(banner);
+        return;
+      }
+    }
     if (this.build?.tap(sx, sy, this.tier === 'close' && !this.targets)) return;
     const army = this.targets ? null : (this.armies?.hit(x, y) ?? null);
     if (army && this.onArmy) {
@@ -1533,6 +1673,7 @@ export class SeasonMapScene extends AtlasScene {
     // After the camera settled for this frame: redraw the still layers only if the view left the baked area.
     this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio);
     this.armies?.update(gameNow());
+    this.armyUi?.update();
     // The night look follows the season's truce switch; checking twice a second is plenty.
     if (time - this.nightChecked > 500) {
       this.nightChecked = time;
@@ -1569,6 +1710,7 @@ export class SeasonMapScene extends AtlasScene {
       else f.flag.play(f.flag.texture.key);
     }
     this.armies?.motionChanged();
+    this.armyUi?.motionChanged();
   }
 }
 

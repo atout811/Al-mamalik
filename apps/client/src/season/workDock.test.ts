@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KingdomEconomyView } from '@mamalik/shared';
-import { DOCK_MAX, dockItems, trainDockId, visibleDock, type DockDone } from './workDock.ts';
+import { DOCK_MAX, dockItems, guessMoveStart, trainDockId, visibleDock, type DockDone } from './workDock.ts';
 
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 1, 12);
@@ -111,5 +111,54 @@ describe('visibleDock', () => {
     const v = visibleDock(eight);
     expect(v.shown.length).toBe(DOCK_MAX - 1);
     expect(v.more).toBe(8 - (DOCK_MAX - 1));
+  });
+});
+
+describe('dockItems with moving armies', () => {
+  const army = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    kingdomId: 'k1',
+    color: 0,
+    mine: true,
+    status: 'moving' as const,
+    name: 'الجيش الملكي',
+    regionId: null,
+    from: 'a',
+    to: 'b',
+    progress: 0.5,
+    legEndsAt: T0 + HOUR / 2,
+    size: 'small' as const,
+    targetRegionId: 'c',
+    arrivesAt: T0 + 2 * HOUR,
+    units: { levy: 5 },
+    ...over,
+  });
+  it('adds a walking army next to builds with a ring to its arrival', () => {
+    const e = { ...base(), queue: [build('b1')] };
+    const items = dockItems(e, T0 + HOUR, [], [army('a1')], new Map([['a1', T0]]));
+    const move = items.find((i) => i.id === 'move:a1');
+    expect(move?.kind).toBe('move');
+    expect(move?.art).toEqual({ type: 'army' });
+    expect(move?.regionId).toBe('c');
+    expect(move?.progress).toBeCloseTo(0.5);
+    expect(move?.leftMs).toBe(HOUR);
+    expect(items[0]?.id).toBe('move:a1');
+  });
+  it('ignores standing, marching and foreign armies', () => {
+    const list = [
+      army('s', { status: 'idle', arrivesAt: null }),
+      army('m', { status: 'marching' }),
+      army('f', { mine: false }),
+    ];
+    expect(dockItems(base(), T0, [], list)).toEqual([]);
+  });
+  it('keeps a finished move as a gold check until tapped', () => {
+    const done: DockDone = { id: 'move:a1', kind: 'move', regionId: 'c', art: { type: 'army' } };
+    const items = dockItems(base(), T0, [done], []);
+    expect(items[0]).toMatchObject({ id: 'move:a1', done: true, progress: 1 });
+  });
+  it('guesses the start of a walk the phone first sees half-way through a leg', () => {
+    const start = guessMoveStart({ progress: 0.5, legEndsAt: T0 + HOUR / 2 }, T0);
+    expect(start).toBe(T0 - HOUR / 2);
   });
 });

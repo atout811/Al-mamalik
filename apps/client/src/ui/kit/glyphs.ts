@@ -16,6 +16,7 @@ export type GlyphName =
   | 'bell'
   | 'back'
   | 'fit'
+  | 'banner'
   | 'list'
   | 'plus'
   | 'minus';
@@ -172,6 +173,12 @@ export function paintGlyph(gr: Phaser.GameObjects.Graphics, name: GlyphName, col
       gr.lineStyle(2.6, color, 1);
       for (const sx of [-1, 1])
         for (const sy of [-1, 1]) line([sx * 4, sy * 10], [sx * 10, sy * 10], [sx * 10, sy * 4]);
+      break;
+    case 'banner':
+      // A pole with a pennant: "my armies".
+      gr.lineStyle(3, color, 1);
+      line([-6, 11], [-6, -10]);
+      poly([-6, -10], [9, -5], [-6, 1]);
       break;
     case 'list':
       for (const y of [-7, 0, 7]) gr.fillRoundedRect(-10, y - 1.75, 20, 3.5, 1.7);
