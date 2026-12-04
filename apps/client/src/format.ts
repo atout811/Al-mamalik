@@ -153,6 +153,8 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   not_found: 'مش لاقيين الحاجة دي.',
   profile_required: 'اكتب اسمك الأول.',
   season_closed: 'الموسم ده خلص.',
+  season_over: 'الموسم ده خلص.',
+  season_not_ended: 'الموسم لازم يخلص الأول.',
   season_full: 'الموسم ده اتملى.',
   already_joined: 'انت داخل الموسم ده خلاص.',
   name_taken: 'الاسم ده محجوز، اختار اسم تاني.',

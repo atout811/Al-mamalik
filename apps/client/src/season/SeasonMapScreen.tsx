@@ -74,6 +74,7 @@ import {
 import { awaySheet } from './awayCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
+import { SeasonFinalCard } from './SeasonFinalCard.tsx';
 import {
   arrivalText,
   attackOption,
@@ -111,11 +112,15 @@ export function SeasonMapScreen({
   map: rawMap,
   roomId,
   roomName,
+  isOwner,
+  onLobby,
   onHome,
 }: {
   map: SeasonMapView;
   roomId: string;
   roomName: string;
+  isOwner: boolean;
+  onLobby: () => void;
   onHome: () => void;
 }) {
   // An older or partial payload gets empty armies and warnings instead of crashing the map.
@@ -1569,6 +1574,24 @@ export function SeasonMapScreen({
   useEffect(() => {
     scene.current?.setDockHidden(dockHidden);
   }, [dockHidden]);
+
+  useEffect(() => {
+    if (!map.finalStandings && now >= map.season.endsAt) void reload().catch(() => undefined);
+  }, [map.finalStandings, map.season.endsAt, now, reload]);
+
+  if (map.finalStandings)
+    return (
+      <div className="world-map-wrap season-map">
+        <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={roomName} pixelArt />
+        <SeasonFinalCard
+          standings={map.finalStandings}
+          roomId={roomId}
+          isOwner={isOwner}
+          onLobby={onLobby}
+          onHome={onHome}
+        />
+      </div>
+    );
 
   return (
     <div className="world-map-wrap season-map">

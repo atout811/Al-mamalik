@@ -24,6 +24,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 import { lockStock, writeStock } from './build.ts';
 import { seasonClock } from './clock.ts';
 import { addInbox } from './inbox.ts';
@@ -56,17 +57,6 @@ export async function lockPolitics(tx: Queryable, seasonId: string): Promise<voi
   await tx.query('select id from seasons where id = $1 for no key update', [seasonId]);
 }
 
-async function commandSeason(tx: Queryable, kingdomId: string, now: number): Promise<string> {
-  const [row] = await tx.query<{ id: string; status: string; ends_at: Date | null }>(
-    `select s.id, s.status, s.ends_at from seasons s join kingdoms k on k.season_id = s.id
-     where k.id = $1 for no key update of s`,
-    [kingdomId],
-  );
-  if (!row || row.status !== 'active' || (row.ends_at && row.ends_at.getTime() <= now))
-    throw new ApiError(409, 'season_closed');
-  return row.id;
-}
-
 interface ShieldRow {
   shield_until: Date | null;
   shield_blocks_used: number;
@@ -79,7 +69,7 @@ async function endShield(tx: Queryable, kingdomId: string, block: number, at: nu
 
 export async function changeShield(db: Db, kingdomId: string, action: 'activate' | 'end', now: number) {
   await db.transaction(async (tx) => {
-    const seasonId = await commandSeason(tx, kingdomId, now);
+    const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const [shield] = await tx.query<ShieldRow>(
       'select shield_until, shield_blocks_used from kingdoms where id = $1',
       [kingdomId],
@@ -158,7 +148,7 @@ export async function sendScout(
   now: number,
 ): Promise<ScoutReport> {
   return db.transaction(async (tx) => {
-    const seasonId = await commandSeason(tx, kingdomId, now);
+    const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const region = await targetRegion(tx, seasonId, regionId);
     const [border] = await tx.query(
       `select 1 from region_adjacency e join regions r on r.id = case when e.region_a = $2 then e.region_b else e.region_a end
@@ -285,7 +275,7 @@ async function dismissOffer(tx: Queryable, treatyId: string, at: number) {
 
 export async function proposePact(db: Db, kingdomId: string, cmd: ProposePactCommand, now: number) {
   return db.transaction(async (tx) => {
-    const seasonId = await commandSeason(tx, kingdomId, now);
+    const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const { owner_kingdom_id: otherId } = await targetRegion(tx, seasonId, cmd.regionId);
     if (!otherId || otherId === kingdomId) throw new ApiError(409, 'same_kingdom');
     const expiresAt = now + realHoursMs(await seasonClock(tx, seasonId), NON_AGGRESSION.proposalHours);
@@ -322,7 +312,7 @@ export async function respondToPact(
   now: number,
 ) {
   await db.transaction(async (tx) => {
-    const seasonId = await commandSeason(tx, kingdomId, now);
+    const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const [pact] = await tx.query<TreatyRow>(
       'select * from treaties where season_id = $1 and id = $2 and $3 in (proposer_id, recipient_id)',
       [seasonId, treatyId, kingdomId],

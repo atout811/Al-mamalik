@@ -2,12 +2,13 @@
 import { ARMY_RULES } from '@mamalik/shared';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
-  JOURNAL_SCORE,
-  rankJournalScores,
+  FINAL_JOURNAL_KIND,
+  SEASON_TITLES,
   TRAIN_UNITS,
   type SeasonMapView,
   type SimUnit,
 } from '@mamalik/shared';
+import { readFinalStandings } from '../../../server/src/services/seasonEnd.ts';
 import type { Db } from '../../../server/src/db.ts';
 import type { Bot } from './bots.ts';
 
@@ -214,7 +215,6 @@ const pct = (a: number, b: number) => (b ? `${Math.round((100 * a) / b)}%` : 'â€
 
 export async function renderReport(r: ReportIn): Promise<string> {
   const { db, seasonId, bots } = r;
-  const ks = await kingdomRows(db, seasonId);
   const botOf = (kid: string | null) => bots.find((b) => b.kingdomId === kid);
   const battles = await db.query<{
     id: string;
@@ -302,26 +302,8 @@ export async function renderReport(r: ReportIn): Promise<string> {
     return { u: t.u, trained: t.n, lost: lost[t.u] ?? 0, alive: alive.get(t.u) ?? 0, cost };
   });
 
-  // Final scores.
-  const finalRegions = await db.query<{ k: string; n: number; rich: number }>(
-    `select owner_kingdom_id as k, count(*)::int as n, count(*) filter (where richness = 'rich')::int as rich
-     from regions where season_id = $1 and owner_kingdom_id is not null group by 1`,
-    [seasonId],
-  );
-  const wins = (kid: string) =>
-    battles.filter(
-      (b) =>
-        (b.attacker === kid && b.result === 'attacker') || (b.defender === kid && b.result === 'defender'),
-    ).length;
-  const ranking = rankJournalScores(
-    ks.map((k) => ({
-      kingdomId: k.id,
-      name: k.name,
-      regions: finalRegions.find((f) => f.k === k.id)?.n ?? 0,
-      richRegions: finalRegions.find((f) => f.k === k.id)?.rich ?? 0,
-      battlesWon: wins(k.id),
-    })),
-  );
+  const ranking = await readFinalStandings(db, seasonId);
+  if (!ranking) throw new Error('bot season finished without final standings');
   const totalRegions = await db.query<{ n: number }>(
     'select count(*)::int as n from regions where season_id = $1',
     [seasonId],
@@ -333,8 +315,8 @@ export async function renderReport(r: ReportIn): Promise<string> {
     return Math.max(...row.kingdoms.map((k) => k.regions)) / total;
   };
   const journal = await db.query<{ body: string }>(
-    `select body from chronicle_entries where season_id = $1 and kind = 'daily' order by day desc limit 1`,
-    [seasonId],
+    `select body from chronicle_entries where season_id = $1 and kind = $2`,
+    [seasonId, FINAL_JOURNAL_KIND],
   );
 
   // Resource flags: share of kingdom-days with any stock at cap (>=98%) or empty (<5%).
@@ -361,7 +343,7 @@ export async function renderReport(r: ReportIn): Promise<string> {
   const topShare14 = shareAt(14);
   if (topShare14 > 0.5)
     flagsOut.push(`SNOWBALL: top kingdom holds ${Math.round(topShare14 * 100)}% of regions on day 14`);
-  if (battlesAfter5 === 0) flagsOut.push('STALEMATE: no battles after day 5');
+  if (r.days > 5 && battlesAfter5 === 0) flagsOut.push('STALEMATE: no battles after day 5');
   else if (lastBattleDay < r.days - 7) flagsOut.push(`QUIET END: last battle on day ${lastBattleDay}`);
   for (const f of flags) {
     if (parseInt(f.capped) >= 50) flagsOut.push(`${f.res} is at cap in ${f.capped} of kingdom-days`);
@@ -456,25 +438,13 @@ export async function renderReport(r: ReportIn): Promise<string> {
   md.push(
     '',
     '## Final scores',
-    '| # | kingdom | personality | regions | rich | wins | points |',
-    '|---|---|---|---|---|---|---|',
+    '| # | kingdom | personality | regions | rich | wins | points | titles |',
+    '|---|---|---|---|---|---|---|---|',
   );
-  const scoreOf = (x: { regions: number; richRegions: number; battlesWon: number }) =>
-    x.regions * JOURNAL_SCORE.region +
-    x.richRegions * JOURNAL_SCORE.richRegion +
-    x.battlesWon * JOURNAL_SCORE.battleWon;
-  for (const [i, s] of ranking.entries()) {
-    const row = s as {
-      name: string;
-      kingdomId: string;
-      regions: number;
-      richRegions: number;
-      battlesWon: number;
-    };
+  for (const row of ranking)
     md.push(
-      `| ${i + 1} | ${row.name} | ${botOf(row.kingdomId)?.personality ?? '?'} | ${row.regions} | ${row.richRegions} | ${row.battlesWon} | ${scoreOf(row)} |`,
+      `| ${row.rank} | ${row.name} | ${botOf(row.kingdomId)?.personality ?? '?'} | ${row.regions} | ${row.richRegions} | ${row.battlesWon} | ${row.points} | ${row.titles.map((title) => SEASON_TITLES[title]).join(', ')} |`,
     );
-  }
   md.push(
     '',
     '## Per day (regions / army / food cur/cap / gold cur/cap), one row per kingdom on days 1, 3, 7, 10, 14, 17, 21',

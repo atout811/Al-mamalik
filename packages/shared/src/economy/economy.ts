@@ -196,6 +196,11 @@ export function retuneStock(
   }));
 }
 
+/** Settle at the season cutoff, then stop both production and upkeep. */
+export function freezeStock(stock: Stockpile, end: UtcMillis): Stockpile {
+  return mapStock(stock, end, (settled) => ({ ...settled, ratePerHour: 0 }));
+}
+
 function mapStock(
   stock: Stockpile,
   now: UtcMillis,

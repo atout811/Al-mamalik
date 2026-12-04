@@ -60,7 +60,8 @@ export type InboxItemView =
       };
     }
   | { id: string; kind: 'pact_notice'; createdAt: UtcMillis; data: { partnerName: string; endsAt: number } }
-  | { id: string; kind: 'betrayal'; createdAt: UtcMillis; data: { attackerName: string } };
+  | { id: string; kind: 'betrayal'; createdAt: UtcMillis; data: { attackerName: string } }
+  | { id: string; kind: 'season_end'; createdAt: UtcMillis; data: { winner: string | null } };
 
 export interface InboxView {
   readonly items: readonly InboxItemView[];
@@ -96,6 +97,8 @@ export function inboxLootText(loot: Readonly<Record<string, number>> | undefined
 
 /** One headline and one detail line for a card. */
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
+  if (item.kind === 'season_end')
+    return { title: 'الموسم خلص', detail: item.data.winner ? `ملك الموسم · ${item.data.winner}` : '' };
   if (item.kind === 'shield')
     return item.data.stage === 'active'
       ? { title: 'درع الغياب اشتغل', detail: 'أرضك محمية طول ما الدرع شغّال' }

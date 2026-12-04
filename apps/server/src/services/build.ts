@@ -44,6 +44,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 import { kingdomClock } from './clock.ts';
 import { decreeForKingdom } from './decree.ts';
 import { enqueuePush } from './push.ts';
@@ -328,6 +329,7 @@ export async function orderBuild(
   now: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
     const stock = await lockStock(tx, kingdomId);
     const [k] = await tx.query<{ season_id: string; capital_region_id: string | null }>(
       'select season_id, capital_region_id from kingdoms where id = $1',
@@ -415,6 +417,7 @@ export async function orderBuild(
 /** Cancels a waiting or running order: full refund while waiting, half once started (GDD §6, decisions.md). */
 export async function cancelBuild(db: Db, kingdomId: string, entryId: string, now: UtcMillis): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
     const stock = await lockStock(tx, kingdomId);
     const [entry] = await tx.query<QueueRow & { status: string }>(
       'select * from build_queue where id = $1 and kingdom_id = $2 for update',
@@ -486,8 +489,10 @@ export async function completeBuild(
 // ----------------------------------------------------------------------------------------------
 
 export async function readEconomy(db: Queryable, kingdomId: string): Promise<KingdomEconomyView> {
-  const [row] = await db.query<StockRow>(
-    `select ${STOCK_COLUMNS}, resources_updated_at from kingdoms where id = $1`,
+  const [row] = await db.query<StockRow & { ends_at: Date | null }>(
+    `select ${STOCK_COLUMNS}, resources_updated_at,
+       (select ends_at from seasons where id = kingdoms.season_id) as ends_at
+     from kingdoms where id = $1`,
     [kingdomId],
   );
   if (!row) throw new ApiError(404, 'not_found');
@@ -592,6 +597,7 @@ export async function readEconomy(db: Queryable, kingdomId: string): Promise<Kin
   }));
   return {
     updatedAt: stock.food.updatedAt,
+    productionEndsAt: ms(row.ends_at),
     stock: out,
     queue,
     lanes,

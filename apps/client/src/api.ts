@@ -491,6 +491,7 @@ const realApi = {
   joinRoom: (code: string) => request<{ room: RoomLobby }>('POST', '/rooms/join', { code }),
   leaveRoom: (roomId: string) => request<unknown>('POST', `/rooms/${roomId}/leave`),
   startRoomSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/start`),
+  openNextSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/seasons`),
   roomSettings: (roomId: string, body: { days?: number; speed?: number; truce?: boolean }) =>
     request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/settings`, body),
   roomMap: (roomId: string) =>

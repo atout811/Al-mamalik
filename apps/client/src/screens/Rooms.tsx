@@ -170,7 +170,9 @@ export function Rooms() {
         const last = store.get(LAST_ROOM);
         const pick = rooms.find((r) => r.id === last) ?? (rooms.length === 1 ? rooms[0] : undefined);
         boot(
-          pick ? { k: pick.season?.status === 'active' ? 'map' : 'lobby', roomId: pick.id } : { k: 'home' },
+          pick
+            ? { k: pick.season && pick.season.status !== 'lobby' ? 'map' : 'lobby', roomId: pick.id }
+            : { k: 'home' },
         );
       } catch (err) {
         setBoot({ error: errorMessage(err) });
@@ -244,7 +246,7 @@ function Home({
         title: clip(r.name, 24),
         subtitle: seasonLine(r),
         ...(r.isOwner ? { value: 'صاحبها' } : {}),
-        onTap: () => go({ k: r.season?.status === 'active' ? 'map' : 'lobby', roomId: r.id }),
+        onTap: () => go({ k: r.season && r.season.status !== 'lobby' ? 'map' : 'lobby', roomId: r.id }),
       })),
       { k: 'gap', h: 4 },
       actions,
@@ -345,7 +347,7 @@ function JoinRoom({ initial, go }: { initial: string; go: Go }) {
     try {
       const { room } = await api.joinRoom(invite.code);
       play('confirm');
-      done({ k: room.season?.status === 'active' ? 'map' : 'lobby', roomId: room.id });
+      done({ k: room.season && room.season.status !== 'lobby' ? 'map' : 'lobby', roomId: room.id });
     } catch (err) {
       setError(errorMessage(err));
       setBusy(null);
@@ -709,6 +711,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
 }
 
 function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
+  const onLobby = useCallback(() => go({ k: 'lobby', roomId }), [go, roomId]);
   const [data, setData] = useState<{ map: SeasonMapView; room: RoomLobby } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -756,6 +759,8 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       map={data.map}
       roomId={roomId}
       roomName={data.room.name}
+      isOwner={data.room.isOwner}
+      onLobby={onLobby}
       onHome={() => go({ k: 'home' })}
     />
   );

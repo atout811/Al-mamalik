@@ -448,3 +448,15 @@ barracks and a garrison next to the target. The user chose:
   offers no watchtower while it has no effect (`WATCHTOWER_ACTIVE`). Slots sit in a row under the region centre
   (38 world units apart). The dock shows running orders only; a finished one keeps a gold ✓ until tapped (held in
   the scene, so a reload clears it; the away card still tells what finished). No rules or routes changed.
+
+## 2026-12-04: season end
+
+- The worker finishes events due before `ends_at`, then finalizes the season at the cutoff and cancels its
+  remaining events. Commands close and stockpiles stop accruing at the cutoff. The worker also finds overdue
+  active seasons that started before this change.
+- For overdue seasons, the first later occupation of a region identifies its owner at the cutoff for scoring.
+- The final journal stores the full journal-score ranking for the next season's reversed start picks. Shared
+  point ranks stay tied. Journal order breaks ties for the crown and the two battle titles, which count
+  player-vs-player kills and defences. Members get an inbox card and a push.
+- The owner opens the next lobby with the previous season's length, speed and truce settings from the final
+  standings card.

@@ -7,7 +7,6 @@
  * snapshotted early: `resolveRegionDefence` and `resolveArmyAttack` read what is saved and fit it to the troops
  * standing there at that moment (a linked region is filled from its template again).
  */
-import { lockArmySeason } from './freeArmies.ts';
 import { armyUnits, regionTroops } from './armyRoster.ts';
 import {
   ARENA_TERRAIN,
@@ -37,6 +36,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -275,6 +275,7 @@ export async function setRegionFormation(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     await ownRegion(tx, kingdomId, regionId);
     const available = await regionTroops(tx, regionId);
     const fortLevel = await slotLevel(tx, regionId, 'fort');
@@ -300,6 +301,7 @@ export async function linkRegionTemplate(
   fortPieces?: readonly FortPieceCell[],
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     await ownRegion(tx, kingdomId, regionId);
     const now = await resolveDefence(tx, regionId, kingdomId);
     if (fortPieces) {
@@ -378,6 +380,7 @@ export async function createTemplate(
   at: UtcMillis,
 ): Promise<string> {
   return db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     if (validateTemplate(cmd.cells)) throw new ApiError(409, 'formation_bad_cell');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const used = (await templateRows(tx, kingdomId)).map((t) => t.slot);
@@ -407,6 +410,7 @@ export async function updateTemplate(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     const [t] = await tx.query<TemplateRow>(
       'select * from formation_templates where id = $1 and kingdom_id = $2 for update',
       [templateId, kingdomId],
@@ -436,12 +440,20 @@ export async function updateTemplate(
 }
 
 /** Deletes a template. Linked regions keep their current squads, set by hand from now on. */
-export async function deleteTemplate(db: Db, kingdomId: string, templateId: string): Promise<void> {
-  const [gone] = await db.query(
-    'delete from formation_templates where id = $1 and kingdom_id = $2 returning id',
-    [templateId, kingdomId],
-  );
-  if (!gone) throw new ApiError(404, 'not_found');
+export async function deleteTemplate(
+  db: Db,
+  kingdomId: string,
+  templateId: string,
+  at: UtcMillis,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
+    const [gone] = await tx.query(
+      'delete from formation_templates where id = $1 and kingdom_id = $2 returning id',
+      [templateId, kingdomId],
+    );
+    if (!gone) throw new ApiError(404, 'not_found');
+  });
 }
 
 interface ArmyRow {
@@ -479,7 +491,7 @@ export async function setArmyFormation(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockArmySeason(tx, kingdomId, at);
+    await lockCommandSeason(tx, kingdomId, at);
     const a = await ownArmy(tx, kingdomId, armyId);
     if (a.status !== 'marching' && a.status !== 'standing' && a.status !== 'moving')
       throw new ApiError(409, 'army_not_marching');

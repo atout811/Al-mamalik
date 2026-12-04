@@ -29,6 +29,7 @@ export * from './map/bandits.ts';
 export * from './kingdom/startingKingdom.ts';
 export * from './commands.ts';
 export * from './journal/journal.ts';
+export * from './season/finalStandings.ts';
 export * from './inbox/inbox.ts';
 export * from './kingdom/capitalGrid.ts';
 export * from './fortify/fortify.ts';

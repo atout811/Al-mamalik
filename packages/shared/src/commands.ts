@@ -200,6 +200,8 @@ export const API_ERRORS = [
   'not_found',
   'profile_required',
   'season_closed',
+  'season_over',
+  'season_not_ended',
   'season_full',
   'already_joined',
   'name_taken',

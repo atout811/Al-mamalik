@@ -82,6 +82,13 @@ for (const b of bots.slice(1))
     headers: as(b.playerId),
     payload: { code: room.inviteCode },
   });
+const settings = await app.inject({
+  method: 'POST',
+  url: `/rooms/${room.id}/settings`,
+  headers: as(owner.playerId),
+  payload: { days },
+});
+if (settings.statusCode !== 200) throw new Error(`season settings failed: ${settings.body}`);
 const start = await app.inject({
   method: 'POST',
   url: `/rooms/${room.id}/start`,
@@ -104,7 +111,7 @@ for (let h = 1; h <= hours; h++) {
   const hour = toLocal(clock).hour;
   for (const b of bots) {
     // A real person misses a visit now and then (20%).
-    if (b.visitHours.includes(hour) && b.rng() > 0.2) await visit(ctx, b);
+    if (h < hours && b.visitHours.includes(hour) && b.rng() > 0.2) await visit(ctx, b);
   }
   await processDueEvents(db, clock, {});
   // Fort level at battle time, for the fort win-rate (the slot may later be burned or captured).

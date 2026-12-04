@@ -15,6 +15,8 @@ const hints: Record<RefusalDetails['code'], string> = {
   not_found: 'Refresh and select an available item.',
   profile_required: 'Set your profile name before joining.',
   season_closed: 'Choose an open season.',
+  season_over: 'الموسم ده خلص.',
+  season_not_ended: 'الموسم لازم يخلص الأول.',
   season_full: 'Choose a season with a free slot.',
   season_not_started: 'Wait for the season to start.',
   already_joined: 'Open your existing kingdom in this season.',
