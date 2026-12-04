@@ -114,6 +114,12 @@ Every screen is built from this list. A new screen that needs something else add
 | **Formation tile**   | dashed outline; gold outline = drop target       | Setup only. Hidden during replay.                                                                                            |
 | **Unit tray card**   | paper card with sprite, name, remaining count    | Greyed when none left. Drag to a tile.                                                                                       |
 | **Strength bar**     | rounded bar in player colour on dark wood        | Battle header.                                                                                                               |
+| **Ring menu**        | 2–4 SmallBlueRoundButtons around a world object  | Tap a building, slot or army on the map: camera eases in, the ring opens around it. Icon + 12 px label under each. Replaces sheets for build and army orders. |
+| **Build marker**     | dashed paper circle + hammer icon on the ground  | Empty slot in an own region. Slow 2 s pulse. Tap = ring menu with the slot buildings as pictures.                            |
+| **Cost pips**        | resource pack icons + digits on the action button | Missing resource: red digits and a short shake on tap. Paid: the icons fly from the HUD to the building.                    |
+| **Work dock**        | row of round portraits above the bottom nav      | One per running build/training: building or unit sprite, progress ring, timer. Done = gold "✓" bounce; tap flies to it.      |
+| **Army banner**      | pole + pennant in owner colour + count chip      | Over a standing army on the map (3 soldiers under it). State icon: idle, moving, fighting, returning. Tap = ring menu.        |
+| **Level look**       | building sprite scale/variant per level          | Level 1 small, 2 bigger, 3 biggest with a flag. Readable on the map without opening a card.                                  |
 
 ## Battle look (rules are in `docs/GDD.md`)
 

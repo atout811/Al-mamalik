@@ -411,3 +411,21 @@ The owner sets three things in the lobby before starting (`POST /rooms/:id/setti
 - **Scout.** A scout costs 40 gold and can visit foreign or bandit land adjacent to the kingdom's land. The same kingdom can scout that region again after six game hours. The private report shows garrison rounded to the nearest ten, most common unit, fort level, and age. The formation forecast uses the approximate count and fort level. The target sees the region in the inbox alert.
 - **Non-aggression pact.** Offers last 12 game hours and propose 24, 48, or 72 game hours. The recipient decides from the inbox. Each pair can have one active pact, shown on both kingdoms' map chips and cards. The journal logs new pacts. Normal cancellation sends both sides notice and takes effect after 12 game hours or at natural expiry if sooner. The march sheet warns before a march against a partner. Sending the army ends the pact instantly, alerts the victim by push and inbox, and puts a public mark on the attacker for 72 game hours. The journal names both sides of the betrayal. The mark shows on new offers. V2 pacts have no base cost, so the GDD's double-cost penalty is skipped.
 - **Daily decree.** The season seed and the game day counted from season start choose one of eight modifiers. Consecutive game days have different decrees. The journal announces tomorrow's decree, and the map shows today's. Day changes settle stock at the previous rates before retuning production, caps, or food upkeep. Orders keep the duration multiplier from placement.
+
+## 2026-12-04: v2.1 free armies and building on the map (user, after the first season's feedback)
+
+Feedback: players were lost. Building and upgrading were menu rows with no feedback, and attacking needed a
+barracks and a garrison next to the target. The user chose:
+
+- **Free armies** (GDD §7–8). Soldiers belong to armies, not to regions. The royal army starts in the capital; at
+  most 3 armies (`ARMY_RULES.maxArmies`). A standing army is in one region; tap it, then a region, to move.
+  Split and merge in the same region. Moving inside own land: 1 game hour per road at the slowest unit's speed,
+  no warning. Attacking foreign land (player or bandits): the existing march rules (≥3 h, 3 h warning, truce shift).
+  After a won occupation the army stands in the taken region; after a raid or a loss it walks back to where it left.
+- **Training:** barracks in any region. A finished batch joins an army standing in that region, or founds a new
+  army if fewer than 3, else waits there as **reserve**. Defenders of a region = armies standing in it + its
+  reserve + the free home guard top-up, laid out by the region's defence formation. An army keeps its own attack
+  formation.
+- **No barracks needed near the front.** An army attacks from wherever it stands, through own land.
+- **Build on the map.** The build sheet rows give way to the ring menu, build markers, cost pips, the work dock and
+  level looks (added to `docs/visual-language.md`). Production numbers and rules do not change.
