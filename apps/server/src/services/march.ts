@@ -669,7 +669,8 @@ export async function completeArrival(
     seed,
   );
   const won = fought.result.winner === 'attacker';
-  const attackerLeft = survivorsOf(fought.result.attacker);
+  // Soldiers who never stepped onto the board (left out of the formation) are not lost: they march on.
+  const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
   let defenderLeft = survivorsOf(fought.result.defender);
   if (defence.militia > 0) {
     // The home guard is not a real garrison: only the real levy among the survivors stays (GDD §8).

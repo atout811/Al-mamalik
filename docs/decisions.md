@@ -411,3 +411,16 @@ The owner sets three things in the lobby before starting (`POST /rooms/:id/setti
 - **Scout.** A scout costs 40 gold and can visit foreign or bandit land adjacent to the kingdom's land. The same kingdom can scout that region again after six game hours. The private report shows garrison rounded to the nearest ten, most common unit, fort level, and age. The formation forecast uses the approximate count and fort level. The target sees the region in the inbox alert.
 - **Non-aggression pact.** Offers last 12 game hours and propose 24, 48, or 72 game hours. The recipient decides from the inbox. Each pair can have one active pact, shown on both kingdoms' map chips and cards. The journal logs new pacts. Normal cancellation sends both sides notice and takes effect after 12 game hours or at natural expiry if sooner. The march sheet warns before a march against a partner. Sending the army ends the pact instantly, alerts the victim by push and inbox, and puts a public mark on the attacker for 72 game hours. The journal names both sides of the betrayal. The mark shows on new offers. V2 pacts have no base cost, so the GDD's double-cost penalty is skipped.
 - **Daily decree.** The season seed and the game day counted from season start choose one of eight modifiers. Consecutive game days have different decrees. The journal announces tomorrow's decree, and the map shows today's. Day changes settle stock at the previous rates before retuning production, caps, or food upkeep. Orders keep the duration multiplier from placement.
+
+## Everyone counted fights (2026-12-04, user decision)
+
+Players saw bandit camps fight with more men than they hold, and soldiers vanish from battles.
+
+- **Bandits have no home guard.** The free levy (GDD §8) is for players' land only; a bandit camp fights with
+  exactly its garrison.
+- **The last few of a unit fight.** A unit with fewer soldiers than `squadMin` (5) left over is no longer
+  dropped: the few join a squad of their unit with room, or stand as a small squad while there is room for
+  squads. A squad under 5 is valid only when every other squad of that unit is full (`squadMax`); the formation
+  editor allows the same.
+- **Attackers who did not fight are not lost.** Soldiers left out of the attack formation march on (home, or
+  into the conquered region) instead of disappearing.
