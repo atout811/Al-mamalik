@@ -417,3 +417,30 @@ Players saw bandit camps fight with more men than they hold, and soldiers vanish
   editor allows the same.
 - **Attackers who did not fight are not lost.** Soldiers left out of the attack formation march on (home, or
   into the conquered region) instead of disappearing.
+
+## Daily clash: battles at one fixed hour (2026-12-04, user decision)
+
+From the design review in `docs/progress.md`. Agreed direction:
+
+- **The economy stays continuous.** Production, building and training run all the time, so every visit has
+  something to do.
+- **Battles happen once a day at a fixed hour.** Players send armies and edit formations whenever they like; every
+  battle of the day resolves together at the clash hour. Both sides can edit until then, blind to the other's
+  final formation.
+- Why: nobody is caught out at work (GDD rule 3), the whole group waits for the same moment and talks before and
+  after it on WhatsApp, and the formation becomes a real bet.
+
+Details (all approved by the user the same day; GDD §3, §7, §8, §13 updated):
+- Clash at 21:00 Cairo; the journal comes right after it (not at 09:00).
+- An attack must be ordered by 18:00 to fight that night (keeps the 3h guaranteed warning); later orders fight the
+  next night. The defender sees the incoming army (size and unit types) from the moment it is ordered.
+- Armies move one road per day: only adjacent regions can be attacked in one clash. Unit speed and arrival-time
+  maths go away.
+- Several attacks on one region the same night fight in the order they were sent, each against what is left.
+- The army comes home by the next morning; loot lands when it does.
+- The night truce is no longer needed for battles and goes away.
+- **Warning contents (user decision):** every warning shows the approximate size and the main unit type
+  ("about 90, mostly swordsmen"); a watchtower at level 2 shows the exact count per unit type. The defender is
+  never fully blind, the tower keeps a real job, and an attacker can hide archers in a sword-heavy army.
+- Fast test seasons: one clash per game day. The clash hour, the 18:00 cutoff and the morning return all follow
+  the game clock (user decision, 2026-12-04).

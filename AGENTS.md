@@ -25,7 +25,7 @@ cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, revie
 
 1. People and politics matter more than numbers.
 2. Every decision has weight and a cost.
-3. Nobody is punished for having a job and a life (12h storage cap, 3h guaranteed warning, night truce, absence shield).
+3. Nobody is punished for having a job and a life (12h storage cap, 3h guaranteed warning, battles only at the 21:00 daily clash, absence shield).
 4. Whoever falls behind always has a way back (new capital, vassalage and rebellion, catch-up bonuses).
 
 Also decided in v2: no cap on session length or on the number of decisions per visit. Playing longer gives more
@@ -55,15 +55,15 @@ tactical options, never more resources. There is no capital city-builder: all bu
    `min(cap, amount + rate × elapsed)`. Never tick resources on a loop. One stockpile per kingdom; cap = 12 hours
    of production.
 3. **Everything timed is a scheduled event.** A `scheduled_events` row with `fires_at`, `type`, `payload`.
-   The worker processes due events in `fires_at` order, idempotently (safe to retry). Truce hours (01:00–09:00
-   Africa/Cairo) shift army and battle times; production and building continue.
+   The worker processes due events in `fires_at` order, idempotently (safe to retry). All battles of a day resolve together
+   at the daily clash (21:00 Africa/Cairo); production and building run all the time.
 4. **Seeded battle simulator.** `simulateBattle(attacker, defender, arena, seed) → { result, log }`. Same input
    and seed always give the same output. The server draws a fresh secret seed when the battle fires, runs the sim
    once, and stores the seed and log. The client only replays the log. Luck comes only from the seed, in the forms
    and amounts set in `docs/GDD.md` §8. No `Math.random()` in `shared`.
 5. **The map is a graph.** `regions` + `region_adjacency`. Supply lines = graph search from the capital.
    Fog of war = per-player last-seen snapshot of each region.
-6. **All time is UTC in the database.** Convert to Africa/Cairo only for truce hours and display.
+6. **All time is UTC in the database.** Convert to Africa/Cairo only for the clash hour, cutoffs and display.
 7. **Config, not constants.** Unit stats, build times, costs, luck values and point values live in
    `packages/shared/config/*.ts`, so balance changes never touch logic.
 8. **Rooms own everything.** Seasons, players, maps and the chronicle all hang off a `room`.
@@ -88,6 +88,31 @@ The current schema predates v2. Change it through migrations, step by step.
 - Don't create new top-level docs. Update the files in the table above.
 - Never discard uncommitted changes you didn't make (`git checkout -- <file>`, `git restore`, `git stash drop`):
   other sessions and the user may share this checkout. Ask first.
+
+## Design review team (user decision, 2026-12-04)
+
+The user is the game director and decides. The main session is the orchestrator: it picks the reviewers a task
+needs, gives each a clear scope, collects their findings and brings the user one decision brief. Reviewers live in
+`.claude/agents/*.md` (Claude Code) and `.codex/agents/*.toml` (Codex); the two sets must say the same thing.
+
+| Agent             | Covers                                                                                       |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `game-designer`   | Core loop, decisions, politics, comeback, boredom, emergent stories                          |
+| `combat-designer` | Auto-chess depth, luck, units and counters, arena, soldier look, battle prep, replay, result |
+| `art-director`    | Screens, visual identity, assets, mobile usability, game feel                                |
+| `playtester`      | Plays the real client and bot CLI; screenshots, bot seasons, sims, regressions               |
+| `cross-reviewer`  | Challenges the others' proposals: conflicts, evidence, complexity, decided rules             |
+
+Flow: independent review (only the agents the task needs) → one cross-review round → decision brief to the user
+(problem, evidence, proposal, alternatives, disagreements, cost, risks, playtest plan) → **stop until the user
+approves** → implementation on a branch → `playtester` checks it through the real UI → record the outcome.
+
+- Reviewers are read-only. They return findings to the main session and never edit code, config or docs.
+- Findings go into the open "Design review" section of `docs/progress.md`; approved rules go into
+  `docs/decisions.md` and `docs/GDD.md`. No new docs files for reviews.
+- Every claim is tagged observed, simulated, hypothesis or needs real friends. Sims prove balance, not fun.
+- Use the fewest agents that cover the task: a bug fix needs none, a screen needs `art-director`, a battle rule
+  change needs `combat-designer` + `cross-reviewer` + `playtester`, a whole-game review needs all five.
 
 ## Engine for everything (user decision, 2026-11-21; still in force)
 

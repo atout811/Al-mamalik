@@ -62,6 +62,52 @@
 - 2026-12-02: step 11 bot half (`v2-bot-season`) is done on its branch. `pnpm playtest:season --players 6 --seed 1` plays a whole 21-day season headless (in-process DB, no servers, 26–75 s) with builder/raider/turtle bots, checks the invariants every day and writes `.playtest/season-report/`. It found and fixed one stockpile bug (stored amount above a shrunken cap). Balance findings (attacker wins ~80%, gold always empty, no garrison outside barracks regions, swordsman/healer unused) are in the PR report and not yet tuned. The real run with friends is still to do.
 - 2026-12-02: fast test seasons (on `v2-balance`, not committed yet), **mobile gate still open** (no servers started). The room owner sets length (1–21 days), speed (×1–×24) and the night truce in a new "إعدادات الموسم" card in the lobby; the server scales rates and every duration by the speed, the journal comes once per game day. No migration (`seasons.config`). See `docs/decisions.md`.
 
+## Design review (2026-12-04): open findings, nothing approved or built yet
+
+Independent reviewer pass on `v2-balance`: played bot1 in the playtest client at 390 px, ran fresh bot seasons
+(`p6-s4`, `p12-s5` in `.playtest/season-report/`) and a sim experiment (100 seeds each, plain, equal budget 6000).
+Verdict: the loop is a good-looking numbers game; "politics over numbers" and "battles by brains" are not in it yet.
+Suggested order: 1 → 3 + 2 (config only) → 4 → 5.
+
+1. **No politics in the loop.** Treaties, betrayal, scouting, vassals and messages are all out; capitals can only
+   be raided. Smallest change: bring back non-aggression + a public oathbreaker mark (parked code). Test: 5 friends,
+   3 days at ×4, count WhatsApp messages about the game.
+2. **Numbers decide battles.** Mirror army 47% attacker wins; +10% troops → 97%, +15% → 98%. The sim follows GDD §8
+   ("15% better wins 90%+"): the rule itself kills upsets, and the 3h warning shows size, so the defender knows the
+   result with nothing to do. Proposal: 15% → ~70%, keep 90% for 30%+.
+3. **Dominant army.** 5 swordsmen + 3 archers beats every equal-cost army 90–100% (the mixed army with a healer
+   98%). Mono-unit counters are 0/100. Bots train swordsmen most (1598 / 2131). Proposal: swordsman cost ~60 or
+   attack 3.5, counter ×1.3; tune until no army beats all others above 80%.
+4. **Formation has one right answer and is blind.** 30 random placements of the same troops: median 18%, careless
+   0%. The defender's formation is hidden and scouting is out. Proposal: the warning always shows unit types, so
+   both sides adjust blind to each other's final formation during the 3h.
+5. **Resources that never bind.** Wood/stone at cap 40–42% of kingdom-days, empty 2–3%; food at cap 56%; 550+
+   refused upgrades. Proposal (remove, not add): merge wood and stone into one "building materials".
+6. **New player.** Training is 5 scrolls down one long region card; no first-step guidance; header says day 3/21
+   while the server says 4/22; level-1 builds of ~10 min reward sitting online on day 1.
+
+Fine in the sims: no snowball (ranks move between days 7 and 21); fort lvl 3 holds 50–83%.
+Needs real friends: are replays watched, is the journal pasted to WhatsApp, does the 3h warning feel tense or dreadful.
+
+**Second pass (UI/UX + gameplay, same day).** Played map, region card, bandit card, training list, training arena
+and the `?arena=walled` replay at 390 px. Compared with Neptune's Pride, Subterfuge, Diplomacy, Clash of Clans,
+TFT and Polytopia (from the reviewer's knowledge, not new research).
+- Observed: ~15 s black screen on load with no loader; one region card holds sites, slots, units, queue, formation
+  and garrison in a single long scroll; no kingdom-wide army or economy view; the ☰ menu did not respond in 3 taps
+  (journal not reached); the training-arena opponent tap did nothing; the replay takes ~25 s to reach round 1 and
+  the result card says who won but not why; bandit strength "only by scouting", which is not in the loop;
+  region chips are truncated ("هضبة الذ…").
+- Good: the map reads well (stars, owners, roads); the bandit card points to the next step ("روح للثكنة");
+  the arena looks like a game; the result card offers "اتفرج تاني / جيش تاني".
+- Gameplay: about 18 systems (5 resources, sites + stars, 5 slot buildings, 5 units + counters, 3×5 formation,
+  fort pieces, templates, 4 terrains, garrison + home guard, upkeep, desertion, supply, stabilisation, raid
+  loot/burn, truce, warnings, 2+3 queues) while the social systems are out. Reference games that live on
+  friendship and betrayal keep the economy tiny (Neptune's Pride: one currency, three upgrades; Subterfuge: one
+  resource, battles you can preview) and put the depth in movement, timing and talk.
+- Proposed structure (not approved): map as home; region card in 3 tabs (الأرض / الحامية / أوامر); a bottom bar
+  with 4 tabs (الخريطة / الجيش / المملكة / الأخبار); a "what now?" chip with 1–3 suggestions; an economy of 3
+  resources (أكل، مواد، دهب). Option to discuss: a daily order phase resolved at a fixed hour (Diplomacy style).
+
 ## Next: v2 build plan (agreed 2026-12-01)
 
 Goal: the smallest loop 4–5 friends can play. One branch per step; each ends with passing checks and something
