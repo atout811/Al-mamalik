@@ -448,3 +448,17 @@ barracks and a garrison next to the target. The user chose:
   offers no watchtower while it has no effect (`WATCHTOWER_ACTIVE`). Slots sit in a row under the region centre
   (38 world units apart). The dock shows running orders only; a finished one keeps a gold ✓ until tapped (held in
   the scene, so a reload clears it; the away card still tells what finished). No rules or routes changed.
+- **Armies on the map, client side (`v2-army-ui`).** `armyView.ts`, `armyCard.ts` and `workDock.ts` are the pure
+  logic; `mapArmyUi.ts` draws the banners, the ring and the name chip. A standing army has a banner (pole,
+  pennant, three soldiers, count chip with a state icon) beside the house of its region: left, right, then
+  below, in the order the server lists the armies. The ring offers move, attack, split, merge (only with a
+  second standing army in the region) and formation; empty armies get the buttons off with a reason. A move
+  has no server preview route, so the chip computes the time with the shared `ownLandPath` and
+  `ownLandMoveMs` (the same rule the server runs). Target-pick mode dims every region that is not a target.
+  Attack reuses `marchCard.ts` with `MarchDraft.armyId`: the whole army goes, no unit steppers, and the army
+  preview and attack routes are used. The "Move troops" flow and `api.moveGarrison` are gone; a region card
+  now shows reserve soldiers and the armies standing there. The dock shows own-land moves; the start of a walk
+  seen after a reload is a guess (the current leg), exact when the order was sent in this visit. The "جيوشي"
+  seal cycles the camera through my armies and shows a name chip for 3.5 s. Dragging a banner onto a region
+  is not built (tap, tap only). Arabic text to check on a real phone: ring labels (تحريك، هجوم، تقسيم، دمج،
+  تشكيلة), the name chip, split/merge/rename sheets, the move panel and the army attack sheet.

@@ -142,7 +142,7 @@ export class MapArmyUi {
   private openId: string | null = null;
   private busy = false;
   private flashChip: Phaser.GameObjects.Container | null = null;
-  private flashFor: { id: string } | null = null;
+  private flashFor: { id: string; until: number } | null = null;
 
   constructor(
     private readonly h: ArmyUiHost,
@@ -440,7 +440,8 @@ export class MapArmyUi {
     if (!b) return;
     const { w } = this.h.size();
     const [ax, ay] = this.h.screen([b.at[0] + 8, b.at[1] - 12]);
-    const cx = Phaser.Math.Clamp(ax, 135, Math.max(135, w - 135));
+    // Keep the fan clear of the map tool seals (a 60 px column at the right edge): the widest button reaches 128 px.
+    const cx = Phaser.Math.Clamp(ax, 135, Math.max(135, w - 196));
     this.ringMark.setPosition(ax, ay);
     this.ring.setPosition(cx, ay);
     this.nameChip?.setPosition(
@@ -561,10 +562,7 @@ export class MapArmyUi {
     const c = s.add.container(0, 0, [bg, t, icon]);
     this.h.hud.add(c);
     this.flashChip = c;
-    this.flashFor = { id: a.id };
-    s.time.delayedCall(3500, () => {
-      if (this.flashChip === c) this.clearFlash();
-    });
+    this.flashFor = { id: a.id, until: performance.now() + 3500 };
     const at = this.armyAt(a);
     if (at) this.h.flyTo(at);
     this.layoutFlash();
@@ -580,6 +578,10 @@ export class MapArmyUi {
     const f = this.flashFor;
     const c = this.flashChip;
     if (!f || !c) return;
+    if (performance.now() > f.until) {
+      this.clearFlash();
+      return;
+    }
     const a = this.h.view().armies.find((x) => x.id === f.id);
     const at = a && this.armyAt(a);
     if (!a || !at) {
