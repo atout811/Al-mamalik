@@ -51,7 +51,11 @@ export const sameSquads = (a: Draft, b: Draft): boolean =>
 
 /** Why a tray card can't make a squad now, or null. */
 export function trayBlocked(d: Draft, ctx: DraftContext, unit: SimUnit): string | null {
-  if ((remaining(d, ctx)[unit] ?? 0) < FORMATION.squadMin) return 'مفيش جنود كفاية من النوع ده';
+  const left = remaining(d, ctx)[unit] ?? 0;
+  if (left < 1) return 'مفيش جنود كفاية من النوع ده';
+  // The last few of a unit (under a squad's minimum) make a small squad only when its other squads are full.
+  if (left < FORMATION.squadMin && d.cells.some((c) => c.unit === unit && c.size < FORMATION.squadMax))
+    return 'زوّد الفرقة اللي عندك من النوع ده';
   if (d.cells.length >= FORMATION.maxSquads) return `وصلت لـ ${arDigits(FORMATION.maxSquads)} فرق`;
   return null;
 }
@@ -94,10 +98,10 @@ export function sizeRange(d: Draft, ctx: DraftContext, index: number): { min: nu
   const s = d.cells[index];
   if (!s) return { min: FORMATION.squadMin, max: FORMATION.squadMin };
   const free = remaining(d, ctx)[s.unit] ?? 0;
-  return {
-    min: FORMATION.squadMin,
-    max: Math.max(FORMATION.squadMin, Math.min(FORMATION.squadMax, s.size + free)),
-  };
+  const most = Math.min(FORMATION.squadMax, s.size + free);
+  // Fewer than a squad's minimum of this unit in all: the squad is just those few.
+  const min = Math.min(FORMATION.squadMin, most);
+  return { min, max: Math.max(min, most) };
 }
 
 export function resizeSquad(d: Draft, ctx: DraftContext, index: number, size: number): DraftResult {

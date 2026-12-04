@@ -404,3 +404,16 @@ The owner sets three things in the lobby before starting (`POST /rooms/:id/setti
   (`nextJournalAtFor`), keyed by the start date plus game days gone, so day numbers read the same.
 - Not scaled yet because v2 does not use them: pacts, late joining, absence shield, bandit recruiting.
 - Suggested for a test with friends: 7 days at ×8 with the truce off, about 21 real hours.
+
+## Everyone counted fights (2026-12-04, user decision)
+
+Players saw bandit camps fight with more men than they hold, and soldiers vanish from battles.
+
+- **Bandits have no home guard.** The free levy (GDD §8) is for players' land only; a bandit camp fights with
+  exactly its garrison.
+- **The last few of a unit fight.** A unit with fewer soldiers than `squadMin` (5) left over is no longer
+  dropped: the few join a squad of their unit with room, or stand as a small squad while there is room for
+  squads. A squad under 5 is valid only when every other squad of that unit is full (`squadMax`); the formation
+  editor allows the same.
+- **Attackers who did not fight are not lost.** Soldiers left out of the attack formation march on (home, or
+  into the conquered region) instead of disappearing.
