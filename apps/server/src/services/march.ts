@@ -68,7 +68,8 @@ import {
   type ArmyLeg,
   type ActiveArmy,
 } from './armyRoster.ts';
-import { detachArmy, lockArmySeason } from './freeArmies.ts';
+import { detachArmy } from './freeArmies.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 
 export const ARMY_BORDER_EVENT = 'army_border';
 export const ARMY_WARNING_EVENT = 'army_warning';
@@ -245,7 +246,7 @@ export async function startMarch(
   now: UtcMillis,
 ): Promise<MarchStarted> {
   return db.transaction(async (tx) => {
-    const seasonId = await lockArmySeason(tx, kingdomId, now);
+    const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const standing = 'armyId' in cmd ? await standingArmy(tx, kingdomId, cmd.armyId) : null;
     const origin = 'fromRegionId' in cmd ? cmd.fromRegionId : standing?.region_id;
     const regions = await tx.query<{
@@ -419,7 +420,7 @@ export async function recallArmy(
   now: UtcMillis,
 ): Promise<{ arrivesAt: number }> {
   return db.transaction(async (tx) => {
-    await lockArmySeason(tx, kingdomId, now);
+    await lockCommandSeason(tx, kingdomId, now);
     const a = await lockArmy(tx, armyId);
     if (!a || a.kingdom_id !== kingdomId) throw new ApiError(404, 'not_found');
     if (a.status !== 'marching') throw new ApiError(409, 'army_not_recallable');

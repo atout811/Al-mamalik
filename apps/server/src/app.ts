@@ -58,7 +58,8 @@ import { listInbox, markInboxSeen } from './services/inbox.ts';
 import { ensureJournalScheduled, listJournals, seasonOfKingdom } from './services/journal.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import {
-  activeKingdom,
+  roomKingdom,
+  openNextSeason,
   createRoom,
   getLobby,
   getSeasonMap,
@@ -254,12 +255,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     };
   });
 
+  app.post('/rooms/:roomId/seasons', async (req) => ({
+    room: await openNextSeason(deps.db, (await requireUser(req)).id, param(req, 'roomId')),
+  }));
+
   app.get('/rooms/:roomId/map', async (req) => {
     const user = await requireUser(req);
     const roomId = param(req, 'roomId');
-    // Finish the player's due builds first so levels, rates and the queue are current.
-    const kingdomId = await activeKingdom(deps.db, user.id, roomId).catch(() => null);
-    if (kingdomId) await settleSeason(kingdomId, now());
     return { map: await getSeasonMap(deps.db, user.id, roomId, now()), serverNow: now() };
   });
 
@@ -272,14 +274,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   async function buildRoute(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<void>) {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
     await settleSeason(kingdomId, at);
     await run(kingdomId, at);
     return { economy: await readEconomy(deps.db, kingdomId), serverNow: now() };
   }
 
-  app.get('/rooms/:roomId/economy', (req) => buildRoute(req, async () => {}));
+  app.get('/rooms/:roomId/economy', async (req) => {
+    const k = await roomKingdom(deps.db, (await requireUser(req)).id, param(req, 'roomId'));
+    await settleSeason(k, now());
+    return { economy: await readEconomy(deps.db, k), serverNow: now() };
+  });
 
   async function politicsRoute<T>(
     req: FastifyRequest,
@@ -287,8 +293,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   ) {
     const user = await requireUser(req);
     if (!politicsLimit(user.id)) throw new ApiError(429, 'rate_limited');
-    const k = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
     await settleSeason(k, at);
     return run(k, at);
   }
@@ -349,8 +355,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   async function armyRoute<T>(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<T>) {
     const user = await requireUser(req);
-    const k = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
     await settleSeason(k, at);
     return run(k, at);
   }
@@ -386,7 +392,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/armies/:armyId/attack/preview', async (req) => {
     const { targetRegionId } = PreviewArmyAttackCommand.parse(req.body);
     const user = await requireUser(req);
-    const k = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     return { preview: await previewArmyAttack(deps.db, k, param(req, 'armyId'), targetRegionId, now()) };
   });
 
@@ -403,7 +409,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/armies/preview', async (req) => {
     const body = PreviewMarchCommand.parse(req.body);
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     return { preview: await previewMarch(deps.db, kingdomId, body, now()) };
   });
 
@@ -422,8 +428,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     run?: (kingdomId: string, at: UtcMillis) => Promise<void>,
   ) {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), run ? at : undefined);
     await settleSeason(kingdomId, at);
     if (run) await run(kingdomId, at);
     return kingdomId;
@@ -473,7 +479,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.delete('/rooms/:roomId/formation-templates/:templateId', async (req) => {
     const templateId = param(req, 'templateId');
-    const k = await formationRoute(req, (k) => deleteTemplate(deps.db, k, templateId));
+    const k = await formationRoute(req, (k, at) => deleteTemplate(deps.db, k, templateId, at));
     return { templates: await listTemplates(deps.db, k) };
   });
 
@@ -534,15 +540,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** My latest battles in this room's running season, training included. */
   app.get('/rooms/:roomId/battles', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     return { battles: await listBattles(deps.db, kingdomId) };
   });
 
   /** My unseen results: battles, armies back with loot, armies heading for me (step 10). */
   app.get('/rooms/:roomId/inbox', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     await settleSeason(kingdomId, at);
     return { inbox: await listInbox(deps.db, kingdomId, at), serverNow: at };
   });
@@ -550,7 +556,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** "تمام": mark some (ids) or all of my unseen results as seen. */
   app.post('/rooms/:roomId/inbox/seen', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     const body = InboxSeenCommand.parse(req.body ?? {});
     return { inbox: await markInboxSeen(deps.db, kingdomId, body.ids, now()) };
   });
@@ -558,9 +564,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** The room's daily journals, newest first. */
   app.get('/rooms/:roomId/journals', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     const seasonId = await seasonOfKingdom(deps.db, kingdomId);
-    await ensureJournalScheduled(deps.db, seasonId, now());
+    await deps.db.transaction((tx) => ensureJournalScheduled(tx, seasonId, now()));
     await processDueEvents(deps.db, now(), { seasonId });
     return { journals: await listJournals(deps.db, seasonId, appUrl), serverNow: now() };
   });
@@ -568,7 +574,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** Training arena: run my formation against a dummy army; returns the replay. Rate-limited per player. */
   app.post('/rooms/:roomId/training', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     const body = TrainingCommand.parse(req.body ?? {});
     if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
     return { battle: await runTraining(deps.db, kingdomId, body, now(), seed()) };
@@ -577,7 +583,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** Compare two training formations under identical conditions with a fresh server-only seed. */
   app.post('/rooms/:roomId/training/compare', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     const input = req.body as {
       dummy?: unknown;
       terrain?: unknown;

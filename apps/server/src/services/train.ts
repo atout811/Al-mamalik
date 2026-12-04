@@ -21,6 +21,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 import { kingdomClock } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
@@ -122,6 +123,7 @@ export async function orderTrain(
   now: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
     const stock = await lockStock(tx, kingdomId);
     const [region] = await tx.query<{ id: string; owner_kingdom_id: string | null }>(
       `select r.id, r.owner_kingdom_id from regions r join kingdoms k on k.season_id = r.season_id
@@ -173,6 +175,7 @@ export async function orderTrain(
 /** Cancels a batch: full refund while waiting, half once running. */
 export async function cancelTrain(db: Db, kingdomId: string, entryId: string, now: UtcMillis): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
     const stock = await lockStock(tx, kingdomId);
     const [e] = await tx.query<TrainRow>(
       'select * from training_queue where id = $1 and kingdom_id = $2 for update',

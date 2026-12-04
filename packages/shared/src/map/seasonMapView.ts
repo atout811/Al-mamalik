@@ -11,6 +11,7 @@ import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts
 
 import type { DailyDecree } from '../config/decrees.ts';
 import type { PublicPact, ScoutReport } from '../season/politics.ts';
+import type { FinalStanding } from '../season/finalStandings.ts';
 
 export type MapFog = 'visible' | 'remembered' | 'unseen';
 
@@ -70,6 +71,7 @@ export interface MapViewKingdom {
 }
 
 export interface SeasonMapView {
+  finalStandings?: readonly FinalStanding[];
   season: {
     id: string;
     number: number;
@@ -161,6 +163,7 @@ export interface BuildQueueEntryView {
 /** Owner-only economy: the one stockpile (lazy: amount at `updatedAt` + rate × elapsed, up to cap) and the queue. */
 export interface KingdomEconomyView {
   updatedAt: number;
+  productionEndsAt?: number | null;
   stock: Record<keyof StockAmounts, { amount: number; ratePerHour: number; cap: number }>;
   queue: BuildQueueEntryView[];
   lanes: Record<'main' | 'capital', { active: number; queued: number; maxActive: number; maxQueued: number }>;

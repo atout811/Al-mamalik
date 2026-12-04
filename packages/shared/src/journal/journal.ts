@@ -8,8 +8,10 @@ import { JOURNAL_SCORE } from '../config/points.ts';
 import { JOURNAL_LOCAL_HOUR, JOURNAL_TOP_ITEMS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
+import type { FinalStanding } from '../season/finalStandings.ts';
 
 export const JOURNAL_KIND = 'daily';
+export const FINAL_JOURNAL_KIND = 'season_end';
 export const JOURNAL_WINDOW_MS = 24 * MS_PER_HOUR;
 
 /** The next 09:00 Cairo strictly after `after`. Cairo's DST is handled by `fromLocal`. */
@@ -87,6 +89,7 @@ export interface JournalHero {
 }
 
 export interface JournalData {
+  readonly finalStandings?: readonly FinalStanding[];
   /** Season day, 1-based. */
   readonly dayNumber: number;
   readonly shielded?: readonly string[];

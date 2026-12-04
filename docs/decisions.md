@@ -462,3 +462,16 @@ barracks and a garrison next to the target. The user chose:
   seal cycles the camera through my armies and shows a name chip for 3.5 s. Dragging a banner onto a region
   is not built (tap, tap only). Arabic text to check on a real phone: ring labels (تحريك، هجوم، تقسيم، دمج،
   تشكيلة), the name chip, split/merge/rename sheets, the move panel and the army attack sheet.
+
+
+## 2026-12-04: season end
+
+- The worker finishes events due before `ends_at`, then finalizes the season at the cutoff and cancels its
+  remaining events. Commands close and stockpiles stop accruing at the cutoff. The worker also finds overdue
+  active seasons that started before this change.
+- For overdue seasons, the first later occupation of a region identifies its owner at the cutoff for scoring.
+- The final journal stores the full journal-score ranking for the next season's reversed start picks. Shared
+  point ranks stay tied. Journal order breaks ties for the crown and the two battle titles, which count
+  player-vs-player kills and defences. Members get an inbox card and a push.
+- The owner opens the next lobby with the previous season's length, speed and truce settings from the final
+  standings card.

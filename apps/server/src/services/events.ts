@@ -5,6 +5,7 @@ import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
 import { DAILY_DECREE_EVENT, completeDecree } from './decree.ts';
+import { SEASON_END_EVENT, completeSeasonEnd, scheduleSeasonEnds } from './seasonEnd.ts';
 import {
   BETRAYAL_MARK_END_EVENT,
   PACT_DEADLINE_EVENT,
@@ -62,6 +63,7 @@ export type Handler = (
  * 9 (march/battle) and 10 (journal) register theirs here. An event with no handler fails and is retried.
  */
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  [SEASON_END_EVENT]: completeSeasonEnd,
   [BUILD_COMPLETE_EVENT]: completeBuild,
   [TRAIN_COMPLETE_EVENT]: completeTrain,
   [GARRISON_ARRIVE_EVENT]: completeGarrisonMove,
@@ -87,6 +89,15 @@ export async function processDueEvents(
   opts: { kingdomId?: string; seasonId?: string } = {},
 ): Promise<number> {
   let handled = 0;
+  // Kingdom-scoped callers still need the season end event, which belongs to the whole season.
+  const [kingdom] =
+    opts.kingdomId && !opts.seasonId
+      ? await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+          opts.kingdomId,
+        ])
+      : [];
+  if (!opts.kingdomId || opts.seasonId || kingdom)
+    await scheduleSeasonEnds(db, opts.seasonId ?? kingdom?.season_id ?? null, new Date(now));
   for (;;) {
     const params: unknown[] = [iso(now)];
     let filter = '';
@@ -95,12 +106,15 @@ export async function processDueEvents(
       filter = 'and season_id = $2';
     } else if (opts.kingdomId) {
       params.push(opts.kingdomId);
-      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2)`;
+      if (!kingdom) return handled;
+      params.push(kingdom.season_id);
+      filter = `and season_id = $3 and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2
+         or payload->>'holderKingdomId' = $2 or exists (select 1 from seasons where id = $3 and ends_at <= $1))`;
     }
     const [event] = await db.query<EventRow>(
       `select id, season_id, type, payload, fires_at from scheduled_events
        where status = 'pending' and fires_at <= $1 ${filter}
-       order by fires_at, (type <> 'daily_decree'), id limit 1`,
+       order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), id limit 1`,
       params,
     );
     if (!event) return handled;
@@ -113,6 +127,17 @@ export async function processDueEvents(
           [event.id, iso(now)],
         );
         if (!pending || pending.fires_at.getTime() !== event.fires_at.getTime()) return false;
+        const [season] = await tx.query<{ status: string; ends_at: Date | null }>(
+          'select status, ends_at from seasons where id = $1',
+          [event.season_id],
+        );
+        if (
+          season?.status === 'ended' ||
+          (event.type !== SEASON_END_EVENT && season?.ends_at && event.fires_at >= season.ends_at)
+        ) {
+          await tx.query("update scheduled_events set status = 'cancelled' where id = $1", [event.id]);
+          return true;
+        }
         const handler = HANDLERS[event.type];
         if (!handler) throw new Error(`no handler for event type "${event.type}"`);
         await handler(tx, event.payload, event.fires_at.getTime(), event.id);

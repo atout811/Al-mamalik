@@ -39,7 +39,7 @@ export const NEAR_CAP = 0.9;
 export function stockNow(e: KingdomEconomyView, now: number): StockLine[] {
   return STOCK_RESOURCES.map((id) => {
     const s = e.stock[id];
-    const amount = currentAmount({ ...s, updatedAt: e.updatedAt }, now);
+    const amount = currentAmount({ ...s, updatedAt: e.updatedAt }, Math.min(now, e.productionEndsAt ?? now));
     const full = s.cap > 0 && amount >= s.cap - 1e-6;
     return { id, amount, cap: s.cap, rate: s.ratePerHour, full, near: full || amount >= s.cap * NEAR_CAP };
   });

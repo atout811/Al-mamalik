@@ -5,6 +5,7 @@
  */
 import {
   JOURNAL_KIND,
+  FINAL_JOURNAL_KIND,
   JOURNAL_TOP_ITEMS,
   cairoDayKey,
   journalDayKey,
@@ -42,7 +43,9 @@ export async function scheduleJournal(
 ): Promise<void> {
   await tx.query(
     `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
-     values ($1, $2, $3::jsonb, $4, $5) on conflict (idempotency_key) do nothing`,
+     select id, $2, $3::jsonb, $4, $5 from seasons
+     where id = $1 and status = 'active' and $4 < ends_at
+     on conflict (idempotency_key) do nothing`,
     [
       seasonId,
       DAILY_JOURNAL_EVENT,
@@ -60,11 +63,13 @@ export async function ensureJournalScheduled(tx: Queryable, seasonId: string, no
     [seasonId, DAILY_JOURNAL_EVENT],
   );
   if (pending) return;
-  const [season] = await tx.query<{ starts_at: Date | null }>('select starts_at from seasons where id = $1', [
-    seasonId,
-  ]);
+  const [season] = await tx.query<{ starts_at: Date }>(
+    "select starts_at from seasons where id = $1 and status = 'active' and ends_at > $2 for no key update",
+    [seasonId, iso(now)],
+  );
+  if (!season) return;
   const { speed } = await seasonSettings(tx, seasonId);
-  const start = season?.starts_at?.getTime() ?? now;
+  const start = season.starts_at.getTime();
   const at = nextJournalAtFor(speed, start, now);
   await scheduleJournal(tx, seasonId, at, journalDayKey(speed, start, at));
 }
@@ -133,9 +138,20 @@ export async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMill
     rich: number;
     wins: number;
   }>(
-    `select k.id, k.name,
-       (select count(*)::int from regions r where r.owner_kingdom_id = k.id) as regions,
-       (select count(*)::int from regions r where r.owner_kingdom_id = k.id and r.richness = 'rich') as rich,
+    // The first later capture records the owner at the cutoff, even in a legacy season that overran.
+    `with later_captures as (
+       select distinct on (region_id) region_id, defender_kingdom_id
+       from battles where season_id = $1 and kind = 'march' and fought_at > $2
+         and effect->>'occupied' = 'true'
+       order by region_id, fought_at, created_at, id
+     ), ownership as (
+       select case when b.region_id is null then r.owner_kingdom_id else b.defender_kingdom_id end as owner_id,
+              r.richness
+       from regions r left join later_captures b on b.region_id = r.id where r.season_id = $1
+     )
+     select k.id, k.name,
+       (select count(*)::int from ownership r where r.owner_id = k.id) as regions,
+       (select count(*)::int from ownership r where r.owner_id = k.id and r.richness = 'rich') as rich,
        (select count(*)::int from battles b where b.season_id = $1 and b.kind = 'march' and b.fought_at <= $2
           and ((b.attacker_kingdom_id = k.id and b.result = 'attacker')
             or (b.defender_kingdom_id = k.id and b.result = 'defender'))) as wins
@@ -166,6 +182,7 @@ export async function completeJournal(
     [seasonId],
   );
   if (!season || season.status !== 'active' || !season.starts_at) return;
+  if (season.ends_at && firesAt >= season.ends_at.getTime()) return;
 
   const { speed } = await seasonSettings(tx, seasonId);
   const start = season.starts_at.getTime();
@@ -291,10 +308,18 @@ export async function listJournals(
   appUrl: string,
   limit = 21,
 ): Promise<JournalEntryView[]> {
-  const rows = await db.query<{ id: string; day: string; data: JournalData; published_at: Date }>(
-    `select id, day, data, published_at from chronicle_entries
-     where season_id = $1 and kind = $2 order by published_at desc limit $3`,
-    [seasonId, JOURNAL_KIND, limit],
+  const rows = await db.query<{
+    id: string;
+    day: string;
+    data: JournalData;
+    published_at: Date;
+    body: string;
+  }>(
+    `select c.id, c.day, c.data, c.published_at, c.body from chronicle_entries c
+     join seasons s on s.id = c.season_id
+     where c.season_id = $1 and (c.kind = $3 or (c.kind = $2 and c.published_at < s.ends_at))
+     order by c.published_at desc limit $4`,
+    [seasonId, JOURNAL_KIND, FINAL_JOURNAL_KIND, limit],
   );
   return rows.map((r) => ({
     ...r.data,
@@ -302,7 +327,7 @@ export async function listJournals(
     day: r.day,
     dayNumber: r.data.dayNumber,
     publishedAt: r.published_at.getTime(),
-    text: formatGroupJournal(r.data, appUrl),
+    text: r.data.finalStandings ? r.body : formatGroupJournal(r.data, appUrl),
     battles: r.data.battles,
     changes: r.data.changes,
     ranking: r.data.ranking,

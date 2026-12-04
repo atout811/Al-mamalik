@@ -24,28 +24,14 @@ import {
 } from './armyRoster.ts';
 import { recomputeEconomy } from './build.ts';
 import { seasonClock } from './clock.ts';
-import { lockPolitics } from './politics.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 
 export const ARMY_MOVE_EVENT = 'army_move_arrives';
 const iso = (at: number) => new Date(at).toISOString();
 
-export async function lockArmySeason(tx: Queryable, kingdomId: string, now: UtcMillis): Promise<string> {
-  const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
-    kingdomId,
-  ]);
-  if (!k) throw new ApiError(404, 'not_found');
-  await lockPolitics(tx, k.season_id);
-  const [active] = await tx.query(
-    `select 1 from seasons where id = $1 and status = 'active' and ends_at > $2`,
-    [k.season_id, iso(now)],
-  );
-  if (!active) throw new ApiError(409, 'season_closed');
-  return k.season_id;
-}
-
 export async function moveArmy(db: Db, kingdomId: string, armyId: string, target: string, at: UtcMillis) {
   return db.transaction(async (tx) => {
-    const season = await lockArmySeason(tx, kingdomId, at);
+    const season = await lockCommandSeason(tx, kingdomId, at);
     const army = await standingArmy(tx, kingdomId, armyId);
     if (army.region_id === target) throw new ApiError(409, 'same_region');
     const owned = new Set(
@@ -111,7 +97,7 @@ export async function detachArmy(tx: Queryable, kingdomId: string, armyId: strin
 
 export async function splitArmy(db: Db, kingdomId: string, armyId: string, units: SimCounts, at: UtcMillis) {
   return db.transaction(async (tx) => {
-    await lockArmySeason(tx, kingdomId, at);
+    await lockCommandSeason(tx, kingdomId, at);
     return { armyId: await detachArmy(tx, kingdomId, armyId, units) };
   });
 }
@@ -124,7 +110,7 @@ export async function mergeArmies(
   at: UtcMillis,
 ) {
   return db.transaction(async (tx) => {
-    await lockArmySeason(tx, kingdomId, at);
+    await lockCommandSeason(tx, kingdomId, at);
     if (armyId === sourceId) throw new ApiError(409, 'bad_request', { hint: 'Choose two different armies.' });
     const target = await standingArmy(tx, kingdomId, armyId);
     const source = await standingArmy(tx, kingdomId, sourceId);
@@ -141,7 +127,7 @@ export async function renameArmy(db: Db, kingdomId: string, armyId: string, raw:
   const name = armyName(raw);
   if (!name) throw new ApiError(400, 'bad_request', { hint: 'Use a short name with letters or numbers.' });
   return db.transaction(async (tx) => {
-    await lockArmySeason(tx, kingdomId, at);
+    await lockCommandSeason(tx, kingdomId, at);
     const a = await lockArmy(tx, armyId);
     if (!a || a.kingdom_id !== kingdomId || a.status === 'done') throw new ApiError(404, 'not_found');
     await tx.query('update armies set name = $2 where id = $1', [armyId, name]);
