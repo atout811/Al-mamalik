@@ -3,6 +3,7 @@
  * `insertSeasonMap` is the one writer of regions, roads, sites, slots and bandit garrisons;
  * `refreshSightings` records what a kingdom sees; `readSeasonMap` builds the fogged view.
  */
+import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { randomUUID } from 'node:crypto';
 import {
   generateSeasonMap,
@@ -255,7 +256,8 @@ export async function readSeasonMap(
     if (!burned.has(b.region_id))
       burned.set(b.region_id, { at: b.at.getTime(), target: b.target, position: b.position });
   const garrisons = await db.query<{ region_id: string; unit_type: string; count: number }>(
-    'select region_id, unit_type, count from garrisons where region_id = any($1::uuid[]) and count > 0',
+    `select region_id, unit_type, sum(count)::int as count from (${REGION_TROOPS_SQL}) troops
+     where region_id = any($1::uuid[]) and count > 0 group by region_id, unit_type`,
     [ownIds],
   );
   const capitals = new Map(

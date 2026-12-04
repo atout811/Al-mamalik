@@ -13,7 +13,7 @@ import { processDueEvents } from './services/events.ts';
 import { recomputeEconomy } from './services/build.ts';
 import { scheduleDecree } from './services/decree.ts';
 import { scheduleJournal } from './services/journal.ts';
-import { seedActiveSeason, type SeededSeason } from './test/fixtures.ts';
+import { seedStandingArmy, seedActiveSeason, type SeededSeason } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -57,9 +57,7 @@ beforeEach(async () => {
     'update kingdoms set gold_amount = 200, gold_cap = 400, resources_updated_at = $2 where id = $1',
     [mine().id, iso(now)],
   );
-  await db.query("insert into garrisons (region_id, unit_type, count) values ($1, 'levy', 30)", [
-    mine().capitalRegionId,
-  ]);
+  await seedStandingArmy(db, mine().id, mine().capitalRegionId, { levy: 30 });
 });
 
 afterEach(async () => {
@@ -206,7 +204,7 @@ it('settles the previous daily rate at the speed-scaled boundary and announces t
     "insert into region_sites (region_id, position, kind, stars, level) values ($1, 0, 'farmland', 1, 1)",
     [mine().capitalRegionId],
   );
-  await db.query('delete from garrisons where region_id = $1', [mine().capitalRegionId]);
+  await seedStandingArmy(db, mine().id, mine().capitalRegionId, {});
   await db.transaction(async (tx) => {
     await recomputeEconomy(tx, mine().id, START);
     await scheduleDecree(tx, season.seasonId, mine().id, START, START + 21 * 6 * hour, settings);

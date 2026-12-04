@@ -102,7 +102,5 @@ export const HOME_GUARD = { base: 40, perFortLevel: 12 } as const;
 
 /** Moving troops between two own regions joined by a road (GDD §7). Troops are in neither garrison meanwhile. */
 export const GARRISON_MOVE_MINUTES = 30;
-/** Moves in flight at once, per kingdom. */
-export const GARRISON_MOVES_MAX = 6;
 
 export type UpkeepPerHour = Pick<StockAmounts, 'food' | 'gold'>;

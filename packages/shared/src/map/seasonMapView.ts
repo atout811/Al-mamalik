@@ -104,7 +104,9 @@ export interface MapArmyView {
   /** Owner's player colour. */
   color: number;
   mine: boolean;
-  status: 'marching' | 'returning';
+  status: 'idle' | 'moving' | 'marching' | 'fighting' | 'returning';
+  name?: string;
+  regionId?: string | null;
   /** The road segment the army is on, and how far along it (0..1). */
   from: string;
   to: string;

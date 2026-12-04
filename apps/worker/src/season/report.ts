@@ -1,4 +1,5 @@
 /** Daily stats, invariants and the markdown/JSON report for the bot season. */
+import { ARMY_RULES } from '@mamalik/shared';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
   JOURNAL_SCORE,
@@ -11,8 +12,6 @@ import type { Db } from '../../../server/src/db.ts';
 import type { Bot } from './bots.ts';
 
 const RES = ['food', 'wood', 'stone', 'iron', 'gold'] as const;
-const sum = (o: Record<string, number> | null | undefined) =>
-  Object.values(o ?? {}).reduce((a, n) => a + (n ?? 0), 0);
 
 export interface DayRow {
   day: number;
@@ -113,16 +112,23 @@ export async function checkInvariants(
      where k.season_id = $1 and t.status = 'done'`,
     [seasonId],
   );
-  const moving = await db.query<{ units: Record<string, number> }>(
-    `select units from garrison_moves where season_id = $1 and status = 'moving'`,
+  const alive = [...(await armyUnits(db, seasonId)), ...(await garrisonUnits(db, seasonId))].reduce(
+    (s, a) => s + a.n,
+    0,
+  );
+  if (alive > (trained?.n ?? 0)) v(`${alive} soldiers alive but only ${trained?.n} ever trained`);
+  const badPositions = await db.query<{ id: string }>(
+    `select a.id from armies a left join regions r on r.id = a.region_id
+     where a.season_id = $1 and a.status = 'standing' and r.owner_kingdom_id is distinct from a.kingdom_id`,
     [seasonId],
   );
-  const alive =
-    [...(await armyUnits(db, seasonId)), ...(await garrisonUnits(db, seasonId))].reduce(
-      (s, a) => s + a.n,
-      0,
-    ) + moving.reduce((s, m) => s + sum(m.units), 0);
-  if (alive > (trained?.n ?? 0)) v(`${alive} soldiers alive but only ${trained?.n} ever trained`);
+  for (const a of badPositions) v(`standing army ${a.id} is outside its territory`);
+  const overCap = await db.query<{ kingdom_id: string }>(
+    `select kingdom_id from armies where season_id = $1 and status <> 'done' and not legacy_detachment
+     group by kingdom_id having count(*) > $2`,
+    [seasonId, ARMY_RULES.maxArmies],
+  );
+  for (const k of overCap) v(`kingdom ${k.kingdom_id} exceeded the army cap`);
   // Events.
   const [stuck] = await db.query<{ n: number }>(
     `select count(*)::int as n from scheduled_events where status = 'pending' and fires_at < $1`,
@@ -347,6 +353,7 @@ export async function renderReport(r: ReportIn): Promise<string> {
     return { res, capped: pct(capped, n), empty: pct(empty, n) };
   });
 
+  const moves = bots.reduce((total, bot) => total + bot.stats.moves, 0);
   const refused: Record<string, number> = {};
   for (const b of bots)
     for (const [k, n] of Object.entries(b.stats.refused)) refused[k] = (refused[k] ?? 0) + n;
@@ -492,7 +499,7 @@ export async function renderReport(r: ReportIn): Promise<string> {
   md.push('', '## Last journal', '```', journal[0]?.body ?? '(none)', '```');
   writeFileSync(`${r.outDir}/${tag}.md`, md.join('\n'));
   return [
-    `season ${tag}: ${Math.round(r.wallMs / 1000)}s, battles ${all.n}, violations ${r.violations.length}`,
+    `season ${tag}: ${Math.round(r.wallMs / 1000)}s, moves ${moves}, battles ${all.n}, attacker wins ${pct(all.atk, all.n)}, violations ${r.violations.length}`,
     ...flagsOut.map((f) => `  flag: ${f}`),
     ...r.violations.slice(0, 8).map((v) => `  VIOLATION ${v}`),
     `report: ${r.outDir}/${tag}.md`,

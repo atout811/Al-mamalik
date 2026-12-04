@@ -1,7 +1,12 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildSiteCommand,
-  MoveGarrisonCommand,
+  AttackArmyCommand,
+  PreviewArmyAttackCommand,
+  MoveArmyCommand,
+  SplitArmyCommand,
+  MergeArmyCommand,
+  RenameArmyCommand,
   TrainBatchCommand,
   BuildSlotCommand,
   UpgradeCommand,
@@ -33,8 +38,9 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
-import { previewMarch, recallArmy, startMarch } from './services/march.ts';
-import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
+import { mergeArmies, moveArmy, renameArmy, splitArmy } from './services/freeArmies.ts';
+import { previewArmyAttack, previewMarch, recallArmy, startMarch } from './services/march.ts';
+import { cancelTrain, orderTrain } from './services/train.ts';
 import { processDueEvents } from './services/events.ts';
 import { changeShield, sendScout, proposePact, respondToPact } from './services/politics.ts';
 import {
@@ -341,9 +347,48 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     buildRoute(req, (k, at) => cancelTrain(deps.db, k, param(req, 'entryId'), at)),
   );
 
-  app.post('/rooms/:roomId/garrison/move', (req) =>
-    buildRoute(req, (k, at) => moveGarrison(deps.db, k, MoveGarrisonCommand.parse(req.body), at)),
+  async function armyRoute<T>(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<T>) {
+    const user = await requireUser(req);
+    const k = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const at = now();
+    await settleSeason(k, at);
+    return run(k, at);
+  }
+
+  app.post('/rooms/:roomId/armies/:armyId/move', (req) =>
+    armyRoute(req, (k, at) =>
+      moveArmy(deps.db, k, param(req, 'armyId'), MoveArmyCommand.parse(req.body).targetRegionId, at),
+    ),
   );
+  app.post('/rooms/:roomId/armies/:armyId/split', (req) =>
+    armyRoute(req, (k, at) =>
+      splitArmy(deps.db, k, param(req, 'armyId'), SplitArmyCommand.parse(req.body).units, at),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/merge', (req) =>
+    armyRoute(req, (k, at) =>
+      mergeArmies(deps.db, k, param(req, 'armyId'), MergeArmyCommand.parse(req.body).sourceArmyId, at),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/rename', (req) =>
+    armyRoute(req, (k, at) =>
+      renameArmy(deps.db, k, param(req, 'armyId'), RenameArmyCommand.parse(req.body).name, at),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/attack', async (req) => {
+    const order = { ...AttackArmyCommand.parse(req.body), armyId: param(req, 'armyId') };
+    let army: Awaited<ReturnType<typeof startMarch>> | undefined;
+    const out = await buildRoute(req, async (k, at) => {
+      army = await startMarch(deps.db, k, order, at);
+    });
+    return { ...out, army };
+  });
+  app.post('/rooms/:roomId/armies/:armyId/attack/preview', async (req) => {
+    const { targetRegionId } = PreviewArmyAttackCommand.parse(req.body);
+    const user = await requireUser(req);
+    const k = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    return { preview: await previewArmyAttack(deps.db, k, param(req, 'armyId'), targetRegionId, now()) };
+  });
 
   // March and battle (step 9). The answer carries the economy, since upkeep and garrisons changed.
   app.post('/rooms/:roomId/armies', async (req) => {

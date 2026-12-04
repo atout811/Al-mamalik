@@ -46,12 +46,12 @@ export async function kingdomUpkeep(
     [kingdomId],
   );
   for (const m of moves) for (const [u, n] of Object.entries(m.units)) addTo(home, u, n);
-  const armies = await tx.query<{ unit_type: string; n: number }>(
-    `select u.unit_type, sum(u.count)::int as n from army_units u join armies a on a.id = u.army_id
-     where a.kingdom_id = $1 and a.status in ('marching', 'returning') group by u.unit_type`,
+  const armies = await tx.query<{ unit_type: string; n: number; abroad: boolean }>(
+    `select u.unit_type, a.abroad, sum(u.count)::int as n from army_units u join armies a on a.id = u.army_id
+     where a.kingdom_id = $1 and a.status <> 'done' group by u.unit_type, a.abroad`,
     [kingdomId],
   );
-  for (const a of armies) addTo(abroad, a.unit_type, a.n);
+  for (const a of armies) addTo(a.abroad ? abroad : home, a.unit_type, a.n);
   const upkeep = upkeepPerHour(home, abroad);
   return { ...upkeep, food: upkeep.food * decreeMultiplier(decree, 'foodUpkeep') };
 }

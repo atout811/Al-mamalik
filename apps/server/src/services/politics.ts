@@ -1,3 +1,4 @@
+import { regionTroops } from './armyRoster.ts';
 import {
   ABSENCE_SHIELD,
   NON_AGGRESSION,
@@ -19,8 +20,6 @@ import {
   type ProposePactCommand,
   type PublicPact,
   type ScoutReport,
-  type SimCounts,
-  type SimUnit,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
@@ -186,16 +185,12 @@ export async function sendScout(
         need: { gold: SCOUT.cost },
         have: { gold: Math.floor(gold) },
       });
-    const troops = await tx.query<{ unit_type: SimUnit; count: number }>(
-      'select unit_type, count from garrisons where region_id = $1',
-      [regionId],
-    );
+    const troops = await regionTroops(tx, regionId);
     const [fort] = await tx.query<{ level: number }>(
       "select level from region_slots where region_id = $1 and building = 'fort'",
       [regionId],
     );
-    const counts: SimCounts = Object.fromEntries(troops.map((t) => [t.unit_type, t.count]));
-    const report = scoutReport(counts, fort?.level ?? 0, clock, now);
+    const report = scoutReport(troops, fort?.level ?? 0, clock, now);
     const paid = spendStock(stock, { gold: SCOUT.cost }, now);
     await writeStock(tx, kingdomId, paid);
     await scheduleDesertion(tx, kingdomId, paid, now);

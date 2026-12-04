@@ -390,14 +390,13 @@ export const TrainBatchCommand = z.strictObject({
 });
 export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
 
-export const MoveGarrisonCommand = z.strictObject({
-  fromRegionId: z.string().uuid(),
-  toRegionId: z.string().uuid(),
-  units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
-});
-export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;
+const ArmyCountsCommand = z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(2147483647));
+export const MoveArmyCommand = z.strictObject({ targetRegionId: z.string().uuid() });
+export const SplitArmyCommand = z.strictObject({ units: ArmyCountsCommand });
+export const MergeArmyCommand = z.strictObject({ sourceArmyId: z.string().uuid() });
+export const RenameArmyCommand = z.strictObject({ name: z.string().max(256) });
 
-/** v2 march (step 9): units leave one region's garrison and walk the road to a target region. */
+/** Legacy clients select troops from a region. New clients attack with a persistent army ID. */
 export const StartMarchCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
@@ -420,6 +419,8 @@ export const StartMarchCommand = z.strictObject({
     .optional(),
 });
 export type StartMarchCommand = z.infer<typeof StartMarchCommand>;
+export const AttackArmyCommand = StartMarchCommand.omit({ fromRegionId: true, units: true });
+export type AttackArmyCommand = z.infer<typeof AttackArmyCommand>;
 
 /** Before sending: the road and the arrival time for these units (nothing is written). */
 export const PreviewMarchCommand = StartMarchCommand.pick({
@@ -427,4 +428,5 @@ export const PreviewMarchCommand = StartMarchCommand.pick({
   targetRegionId: true,
   units: true,
 });
+export const PreviewArmyAttackCommand = AttackArmyCommand.pick({ targetRegionId: true });
 export type PreviewMarchCommand = z.infer<typeof PreviewMarchCommand>;

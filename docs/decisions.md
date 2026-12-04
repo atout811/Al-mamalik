@@ -429,3 +429,16 @@ barracks and a garrison next to the target. The user chose:
 - **No barracks needed near the front.** An army attacks from wherever it stands, through own land.
 - **Build on the map.** The build sheet rows give way to the ring menu, build markers, cost pips, the work dock and
   level looks (added to `docs/visual-language.md`). Production numbers and rules do not change.
+
+- **Army roster details.** Capitals start with an empty royal army because the existing start gives only
+  free home guard. Training goes to the oldest standing army in the region. A split keeps the original
+  formation with the original army, and a merge keeps the receiving army's name and formation. Empty armies
+  cannot march or move. Names accept up to 32 letters, marks, numbers, spaces, hyphens or underscores.
+- **Arrivals and defence.** An own-land move whose destination changed hands ends at its origin if still
+  owned, otherwise the capital. Regular arrivals absorb local reserves. Defence allocates surviving
+  soldiers of each unit type by largest remainder, with ties going to reserve first, then oldest army.
+  Surviving defenders retreat to their capital after an occupation. Hostile trips charge double food
+  on the road into and out of foreign land. Pre-v2.1 detachments above the new cap finish their journeys
+  and join local troops or reserve on arrival.
+- **March compatibility.** The old region-and-counts march endpoint can detach the selected troops from
+  one standing army when a roster slot is free. The army-specific endpoint sends the entire named army.

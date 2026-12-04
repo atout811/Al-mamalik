@@ -18,8 +18,6 @@ export const MARCH_RULES = {
   /** After an occupation the region makes only `stabilizingFactor` of its output for this long. */
   stabilizingHours: 12,
   stabilizingFactor: 0.5,
-  /** Armies a kingdom may have on the road at once (marching or returning). */
-  maxArmies: 6,
   /** A recalled army needs at least this long to get home. */
   recallMinMinutes: 1,
   /** Rough size shown to others: up to `small` soldiers = small, up to `medium` = medium, more = large. */

@@ -62,7 +62,7 @@ for (let i = 0; i < players; i++) {
     kingdomId: '',
     // Two or three visits a day between 09:00 and 23:00 Cairo.
     visitHours: [first, first + 5 + Math.floor(master() * 3), 22 - Math.floor(master() * 2)],
-    stats: { calls: 0, refused: {}, marches: 0, recalls: 0 },
+    stats: { calls: 0, refused: {}, marches: 0, moves: 0, recalls: 0 },
   });
 }
 const owner = bots[0];

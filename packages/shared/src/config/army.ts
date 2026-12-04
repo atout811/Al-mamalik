@@ -12,3 +12,5 @@ export const MAX_TRAIN_BATCH = 500;
 export const TRAINING_QUEUE_LENGTH = 5;
 /** Each level of the training building above 1 shortens training by this much (additive). */
 export const TRAINING_SPEED_PER_LEVEL = 0.1;
+
+export const ARMY_RULES = { maxArmies: 3, ownLandHoursPerRoad: 1 } as const;

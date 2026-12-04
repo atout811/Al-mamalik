@@ -95,31 +95,31 @@ used for: region border band and tint, castle/house/tower, soldiers, nameplate r
 
 Every screen is built from this list. A new screen that needs something else adds it here first.
 
-| Component            | Built from                                       | Notes                                                                                                                        |
-| -------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **HUD bar**          | WoodTable 9-slice                                | Top: resources with pack icons + day counter chip. Bottom: 4 round nav buttons with labels.                                  |
-| **Sheet**            | Banner 9-slice (paper with rolled bottom)        | Slides up from the bottom over the dimmed world. Region card, army, treaty, journal.                                         |
-| **Title ribbon**     | BigRibbons 3-slice, row = owner colour           | Sheet and arena titles. Neutral uses the black row.                                                                          |
-| **Nameplate**        | BigRibbons, small                                | Under each region on the map: "region · owner".                                                                              |
-| **Card row**         | paper tint rounded rect                          | Icon or sprite on the start side, name, stars, state, output on the end side. Empty or actionable rows use a warm highlight. |
-| **Button**           | BigBlueButton / BigRedButton 9-slice             | Blue = normal action. Red = war or irreversible (march, attack, break treaty).                                               |
-| **Round button**     | SmallBlueRoundButton                             | Nav and replay controls.                                                                                                     |
-| **Chip**             | paper pill with ink border                       | Timers, terrain tags, legend, hints. Danger chip is solid red with white text.                                               |
-| **Map marker: army** | 3–4 soldier sprites on the road + timer chip     | Own army: paper chip with owner-colour text. Enemy coming: red ⚠ chip.                                                       |
-| **Map marker: site** | terrain sprites inside the region + ★ under them | Forest, quarry, pasture, farm, gold vein, iron mine.                                                                         |
-| **Kingdom flag**     | pole + pennant in player colour + name chip      | Far zoom only. Your own capital gets a white ring and "إنت".                                                                 |
-| **Politics line**    | dashed line between capitals + label chip        | Alliance gold, war red, broken treaty grey with ✗.                                                                           |
-| **Fog**              | dark gradient + drifting clouds (pack)           | Unknown land. Known but distant land stays visible.                                                                          |
-| **Battle squad**     | 3 figures of one unit type + count badge         | Fewer figures as the squad shrinks. Badge in owner colour.                                                                   |
-| **Formation tile**   | dashed outline; gold outline = drop target       | Setup only. Hidden during replay.                                                                                            |
-| **Unit tray card**   | paper card with sprite, name, remaining count    | Greyed when none left. Drag to a tile.                                                                                       |
-| **Strength bar**     | rounded bar in player colour on dark wood        | Battle header.                                                                                                               |
-| **Ring menu**        | 2–4 SmallBlueRoundButtons around a world object  | Tap a building, slot or army on the map: camera eases in, the ring opens around it. Icon + 12 px label under each. Replaces sheets for build and army orders. |
-| **Build marker**     | dashed paper circle + hammer icon on the ground  | Empty slot in an own region. Slow 2 s pulse. Tap = ring menu with the slot buildings as pictures.                            |
-| **Cost pips**        | resource pack icons + digits on the action button | Missing resource: red digits and a short shake on tap. Paid: the icons fly from the HUD to the building.                    |
-| **Work dock**        | row of round portraits above the bottom nav      | One per running build/training: building or unit sprite, progress ring, timer. Done = gold "✓" bounce; tap flies to it.      |
-| **Army banner**      | pole + pennant in owner colour + count chip      | Over a standing army on the map (3 soldiers under it). State icon: idle, moving, fighting, returning. Tap = ring menu.        |
-| **Level look**       | building sprite scale/variant per level          | Level 1 small, 2 bigger, 3 biggest with a flag. Readable on the map without opening a card.                                  |
+| Component            | Built from                                        | Notes                                                                                                                                                         |
+| -------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **HUD bar**          | WoodTable 9-slice                                 | Top: resources with pack icons + day counter chip. Bottom: 4 round nav buttons with labels.                                                                   |
+| **Sheet**            | Banner 9-slice (paper with rolled bottom)         | Slides up from the bottom over the dimmed world. Region card, army, treaty, journal.                                                                          |
+| **Title ribbon**     | BigRibbons 3-slice, row = owner colour            | Sheet and arena titles. Neutral uses the black row.                                                                                                           |
+| **Nameplate**        | BigRibbons, small                                 | Under each region on the map: "region · owner".                                                                                                               |
+| **Card row**         | paper tint rounded rect                           | Icon or sprite on the start side, name, stars, state, output on the end side. Empty or actionable rows use a warm highlight.                                  |
+| **Button**           | BigBlueButton / BigRedButton 9-slice              | Blue = normal action. Red = war or irreversible (march, attack, break treaty).                                                                                |
+| **Round button**     | SmallBlueRoundButton                              | Nav and replay controls.                                                                                                                                      |
+| **Chip**             | paper pill with ink border                        | Timers, terrain tags, legend, hints. Danger chip is solid red with white text.                                                                                |
+| **Map marker: army** | 3–4 soldier sprites on the road + timer chip      | Own army: paper chip with owner-colour text. Enemy coming: red ⚠ chip.                                                                                        |
+| **Map marker: site** | terrain sprites inside the region + ★ under them  | Forest, quarry, pasture, farm, gold vein, iron mine.                                                                                                          |
+| **Kingdom flag**     | pole + pennant in player colour + name chip       | Far zoom only. Your own capital gets a white ring and "إنت".                                                                                                  |
+| **Politics line**    | dashed line between capitals + label chip         | Alliance gold, war red, broken treaty grey with ✗.                                                                                                            |
+| **Fog**              | dark gradient + drifting clouds (pack)            | Unknown land. Known but distant land stays visible.                                                                                                           |
+| **Battle squad**     | 3 figures of one unit type + count badge          | Fewer figures as the squad shrinks. Badge in owner colour.                                                                                                    |
+| **Formation tile**   | dashed outline; gold outline = drop target        | Setup only. Hidden during replay.                                                                                                                             |
+| **Unit tray card**   | paper card with sprite, name, remaining count     | Greyed when none left. Drag to a tile.                                                                                                                        |
+| **Strength bar**     | rounded bar in player colour on dark wood         | Battle header.                                                                                                                                                |
+| **Ring menu**        | 2–4 SmallBlueRoundButtons around a world object   | Tap a building, slot or army on the map: camera eases in, the ring opens around it. Icon + 12 px label under each. Replaces sheets for build and army orders. |
+| **Build marker**     | dashed paper circle + hammer icon on the ground   | Empty slot in an own region. Slow 2 s pulse. Tap = ring menu with the slot buildings as pictures.                                                             |
+| **Cost pips**        | resource pack icons + digits on the action button | Missing resource: red digits and a short shake on tap. Paid: the icons fly from the HUD to the building.                                                      |
+| **Work dock**        | row of round portraits above the bottom nav       | One per running build/training: building or unit sprite, progress ring, timer. Done = gold "✓" bounce; tap flies to it.                                       |
+| **Army banner**      | pole + pennant in owner colour + count chip       | Over a standing army on the map (3 soldiers under it). State icon: idle, moving, fighting, returning. Tap = ring menu.                                        |
+| **Level look**       | building sprite scale/variant per level           | Level 1 small, 2 bigger, 3 biggest with a flag. Readable on the map without opening a card.                                                                   |
 
 ## Battle look (rules are in `docs/GDD.md`)
 

@@ -3,7 +3,6 @@ import { MS_PER_HOUR } from '../resources/currentAmount.ts';
 import {
   maxBatch,
   netRate,
-  planGarrisonMove,
   planTrain,
   runsOutAt,
   starvationLoss,
@@ -61,27 +60,5 @@ describe('upkeep', () => {
     expect(starvationLoss(100)).toBe(5);
     expect(starvationLoss(3)).toBe(1);
     expect(starvationLoss(0)).toBe(0);
-  });
-});
-
-describe('planGarrisonMove', () => {
-  const ok = {
-    fromOwned: true,
-    toOwned: true,
-    sameRegion: false,
-    adjacent: true,
-    units: { levy: 5 },
-    available: { levy: 8 },
-    inFlight: 0,
-  };
-  it('accepts a legal move and refuses the rest', () => {
-    expect(planGarrisonMove(ok)).toBeNull();
-    expect(planGarrisonMove({ ...ok, sameRegion: true })).toBe('same_region');
-    expect(planGarrisonMove({ ...ok, toOwned: false })).toBe('not_your_region');
-    expect(planGarrisonMove({ ...ok, adjacent: false })).toBe('no_road');
-    expect(planGarrisonMove({ ...ok, units: { levy: 9 } })).toBe('not_enough_troops');
-    expect(planGarrisonMove({ ...ok, units: { levy: 0 } })).toBe('bad_units');
-    expect(planGarrisonMove({ ...ok, units: { knight: 1 } as never })).toBe('bad_units');
-    expect(planGarrisonMove({ ...ok, inFlight: 6 })).toBe('too_many_moves');
   });
 });

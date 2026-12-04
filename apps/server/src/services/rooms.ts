@@ -2,6 +2,8 @@
  * Rooms (GDD §2): create, join by code or link, leave, lobby, and the owner starting a season.
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
+import { ROYAL_ARMY_NAME } from '@mamalik/shared';
+import { foundRoyalArmy } from './armyRoster.ts';
 import { randomInt, randomBytes } from 'node:crypto';
 import {
   DEFAULT_SEASON_SETTINGS,
@@ -389,7 +391,10 @@ export async function startSeason(
     );
     for (const [i, k] of kingdomIds.entries()) {
       const capital = regionIds[plan.starts[i]?.capital ?? -1];
-      if (capital) await startKingdomEconomy(tx, k, capital, now);
+      if (capital) {
+        await foundRoyalArmy(tx, k, capital, ROYAL_ARMY_NAME);
+        await startKingdomEconomy(tx, k, capital, now);
+      }
       await refreshSightings(tx, seasonId, k, now);
       await scheduleDecree(tx, seasonId, k, now, endsAt.getTime(), settings);
     }

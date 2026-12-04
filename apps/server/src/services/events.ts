@@ -1,6 +1,7 @@
 import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
+import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
 import { DAILY_DECREE_EVENT, completeDecree } from './decree.ts';
@@ -15,6 +16,8 @@ import {
 } from './politics.ts';
 import {
   ARMY_ARRIVES_EVENT,
+  ARMY_BORDER_EVENT,
+  completeArmyBorder,
   ARMY_RETURNS_EVENT,
   ARMY_WARNING_EVENT,
   REGION_STABILIZED_EVENT,
@@ -65,6 +68,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [STARVATION_EVENT]: completeStarvation,
   [DESERTION_EVENT]: completeDesertion,
   [GOLD_WARNING_EVENT]: completeGoldWarning,
+  [ARMY_BORDER_EVENT]: completeArmyBorder,
+  [ARMY_MOVE_EVENT]: completeArmyMove,
   [ARMY_WARNING_EVENT]: completeWarning,
   [ARMY_ARRIVES_EVENT]: completeArrival,
   [ARMY_RETURNS_EVENT]: completeReturn,

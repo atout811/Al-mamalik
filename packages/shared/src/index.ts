@@ -56,3 +56,5 @@ export * from './season/decree.ts';
 export * from './season/politics.ts';
 export * from './config/politicsV2.ts';
 export * from './config/decrees.ts';
+
+export * from './army/freeArmies.ts';
