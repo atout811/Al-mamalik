@@ -271,7 +271,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   formation_too_many_squads: `أقصى حاجة ${arDigits(FORMATION.maxSquads)} فرق، والاحتياط محسوب منهم.`,
   formation_board_full: 'الحصن مش شايل فرق أكتر على اللوح. ودّي فرقة للاحتياط.',
   formation_bad_cell: 'كل فرقة في خانة لوحدها جوه نصّك من الساحة.',
-  formation_bad_size: `حجم الفرقة لازم يبقى بين ${arDigits(FORMATION.squadMin)} و${arDigits(FORMATION.squadMax)}.`,
+  formation_bad_size: `حجم الفرقة لازم يبقى بين ${arDigits(FORMATION.squadMin)} و${arDigits(FORMATION.squadMax)}، إلا آخر كام جندي من النوع لو باقي فرقه مليانة.`,
   formation_not_enough_troops: 'الفرق محتاجة جنود أكتر من اللي في الحامية.',
   formation_bad_piece: 'قطع الحصن دي مش مسموحة هنا.',
   formation_empty: 'حط فرقة واحدة على الأقل في الساحة.',

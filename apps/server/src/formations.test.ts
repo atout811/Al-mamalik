@@ -146,6 +146,19 @@ describe('home guard', () => {
     expect(v.homeGuard).toBe(militia);
     expect(v.garrison).toEqual({});
   });
+
+  it('bandits get no home guard: they fight with exactly the men they have', async () => {
+    const [camp] = await db.query<{ id: string }>(
+      'select id from regions where owner_kingdom_id is null order by id limit 1',
+    );
+    await db.query('delete from garrisons where region_id = $1', [camp?.id]);
+    await setGarrison(camp?.id ?? '', { levy: 6, archer: 1, spearman: 4 });
+    const { side, militia } = await resolveRegionDefence(db, camp?.id ?? '');
+    expect(militia).toBe(0);
+    const fought: Record<string, number> = {};
+    for (const q of side.squads) fought[q.unit] = (fought[q.unit] ?? 0) + q.size;
+    expect(fought).toEqual({ levy: 6, archer: 1, spearman: 4 });
+  });
 });
 
 describe('templates', () => {

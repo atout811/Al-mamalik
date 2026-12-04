@@ -28,7 +28,9 @@ describe('formation draft', () => {
     d = must(addSquad(d, ctx, 'archer', null));
     expect(d.cells.map((c) => c.size)).toEqual([20, 20, 12]);
     expect(remaining(d, ctx)).toEqual({ levy: 5, healer: 3 });
-    expect(trayBlocked(d, ctx, 'healer')).not.toBeNull();
+    // The last 3 healers may stand as a small squad; nothing left of a unit can't.
+    expect(trayBlocked(d, ctx, 'healer')).toBeNull();
+    expect(trayBlocked(d, ctx, 'archer')).not.toBeNull();
     expect(addSquad(d, ctx, 'levy', { col: 0, row: 2 }).ok).toBe(false);
     expect(boardCount(d)).toBe(2);
     expect(reserveCount(d)).toBe(1);

@@ -67,7 +67,13 @@ describe('validateFormation', () => {
     expect(validateFormation({ ...ok, kind: 'attack', cells: seven })).toBeNull();
   });
   it('checks sizes and troops', () => {
-    expect(validateFormation({ ...ok, cells: [sq('levy', 4, 0, 0)] })).toBe('formation_bad_size');
+    // Under 5 only as the last few of a unit: every other squad of that unit must be full.
+    expect(validateFormation({ ...ok, cells: [sq('levy', 4, 0, 0)] })).toBeNull();
+    expect(validateFormation({ ...ok, cells: [sq('levy', 4, 0, 0), sq('levy', 60, 0, 1)] })).toBeNull();
+    expect(validateFormation({ ...ok, cells: [sq('levy', 4, 0, 0), sq('levy', 10, 0, 1)] })).toBe(
+      'formation_bad_size',
+    );
+    expect(validateFormation({ ...ok, cells: [sq('levy', 0, 0, 0)] })).toBe('formation_bad_size');
     expect(validateFormation({ ...ok, cells: [sq('levy', 61, 0, 0)] })).toBe('formation_bad_size');
     expect(validateFormation({ ...ok, cells: [sq('archer', 41, 0, 0)] })).toBe('formation_not_enough_troops');
     expect(validateFormation({ ...ok, cells: [sq('archer', 30, 0, 0), sq('archer', 20, 0, 1)] })).toBe(
@@ -138,16 +144,36 @@ describe('expandTemplate', () => {
       sq('levy', 10, 0, 1),
       sq('archer', 12, 1, 2),
       sq('levy', 10, 0, 2),
+      sq('swordsman', 3, 0, 3),
     ]);
-    expect(unassigned(out, { levy: 41, archer: 12, swordsman: 3 })).toEqual({ swordsman: 3 });
+    expect(unassigned(out, { levy: 41, archer: 12, swordsman: 3 })).toEqual({});
   });
-  it('drops squads below the minimum and splits big stacks across reserves', () => {
+  it('keeps the last few of a unit as a small squad and splits big stacks across reserves', () => {
     const t = [
       { unit: 'archer' as const, share: 1, col: 1, row: 2 },
       { unit: 'healer' as const, share: 1, col: 1, row: 1 },
     ];
     const out = expandTemplate(t, { archer: 150, healer: 3 }, { kind: 'defence' });
-    expect(out).toEqual([sq('archer', 60, 1, 2), sq('archer', 60, 0, 2), sq('archer', 30, 0, 1)]);
+    expect(out).toEqual([
+      sq('archer', 60, 1, 2),
+      sq('archer', 60, 0, 2),
+      sq('archer', 30, 0, 1),
+      sq('healer', 3, 0, 3),
+    ]);
+  });
+  it('fields everyone in a garrison: small stacks fight, remainders join a squad with room', () => {
+    for (const g of [
+      { levy: 6, archer: 1, spearman: 4 },
+      { levy: 23 },
+      { levy: 300, archer: 7, healer: 2 },
+    ]) {
+      const cells = autoFormation(g, 0, 'attack');
+      const want = Math.min(
+        Object.values(g).reduce((n, x) => n + x, 0),
+        FORMATION.maxSquads * FORMATION.squadMax,
+      );
+      expect(cells.reduce((n, c) => n + c.size, 0)).toBe(want);
+    }
   });
   it('sends squads past the board cap to the reserve, never past 8 squads', () => {
     const t = [0, 1, 2, 3, 4].flatMap((row) => [

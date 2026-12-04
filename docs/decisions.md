@@ -474,3 +474,16 @@ barracks and a garrison next to the target. The user chose:
   player-vs-player kills and defences. Members get an inbox card and a push.
 - The owner opens the next lobby with the previous season's length, speed and truce settings from the final
   standings card.
+
+## Everyone counted fights (2026-12-04, user decision)
+
+Players saw bandit camps fight with more men than they hold, and soldiers vanish from battles.
+
+- **Bandits have no home guard.** The free levy (GDD §8) is for players' land only; a bandit camp fights with
+  exactly its garrison.
+- **The last few of a unit fight.** A unit with fewer soldiers than `squadMin` (5) left over is no longer
+  dropped: the few join a squad of their unit with room, or stand as a small squad while there is room for
+  squads. A squad under 5 is valid only when every other squad of that unit is full (`squadMax`); the formation
+  editor allows the same.
+- **Attackers who did not fight are not lost.** Soldiers left out of the attack formation march on (home, or
+  into the conquered region) instead of disappearing.

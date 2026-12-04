@@ -170,6 +170,8 @@ async function resolveDefence(
   ownerId: string | null,
 ): Promise<ResolvedDefence> {
   const d = await resolveDefenceBase(q, regionId, ownerId);
+  // Only a player's land has a home guard; bandits fight with exactly the men they have (GDD §8).
+  if (!ownerId) return d;
   const { militia } = withHomeGuard(d.garrison, d.fortLevel);
   if (!militia) return d;
   const empty = Object.values(d.garrison).every((n) => !n);

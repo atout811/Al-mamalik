@@ -94,7 +94,12 @@ export function validateFormation(f: ValidateInput): FormationError | null {
   let board = 0;
   for (const c of cells) {
     if (!SIM_UNITS.includes(c.unit)) return 'formation_bad_cell';
-    if (!Number.isInteger(c.size) || c.size < FORMATION.squadMin || c.size > FORMATION.squadMax)
+    if (!Number.isInteger(c.size) || c.size < 1 || c.size > FORMATION.squadMax) return 'formation_bad_size';
+    // A squad under the minimum is only allowed as the last few of its unit: every other squad of it is full.
+    if (
+      c.size < FORMATION.squadMin &&
+      cells.some((o) => o !== c && o.unit === c.unit && o.size < FORMATION.squadMax)
+    )
       return 'formation_bad_size';
     if ((c.col === null) !== (c.row === null)) return 'formation_bad_cell';
     if (c.col === null || c.row === null) continue;
@@ -144,8 +149,9 @@ export function fairSplit(total: number, shares: readonly number[]): number[] {
 
 /**
  * Fills a template from a garrison. Template order is priority: the first squads get the board, squads past
- * the board cap become reserves, squads smaller than `squadMin` stay out. Soldiers left over fill reserve squads
- * (largest stack first) while there is room for squads.
+ * the board cap become reserves, template squads smaller than `squadMin` are not formed. Soldiers left over fill
+ * squads (largest stack first) while there is room; the last few of a unit join a squad of theirs with room, or
+ * stand as a small squad, so everyone in the garrison fights.
  */
 export function expandTemplate(
   template: readonly TemplateCell[],
@@ -209,6 +215,23 @@ export function expandTemplate(
     if (cell) board += 1;
     out.push({ unit: best, size, col: cell?.col ?? null, row: cell?.row ?? null });
     left[best] = (left[best] ?? 0) - size;
+  }
+  // The last few of a unit (under a squad's minimum) still fight: they join a squad of their unit with room, or
+  // stand as a small squad of their own while there is room for squads.
+  for (const u of SIM_UNITS) {
+    let n = left[u] ?? 0;
+    for (let i = 0; n > 0 && i < out.length; i++) {
+      const c = out[i];
+      if (!c || c.unit !== u || c.size >= FORMATION.squadMax) continue;
+      const add = Math.min(n, FORMATION.squadMax - c.size);
+      out[i] = { ...c, size: c.size + add };
+      n -= add;
+    }
+    if (n > 0 && out.length < FORMATION.maxSquads) {
+      const cell = board < cap ? free.shift() : undefined;
+      if (cell) board += 1;
+      out.push({ unit: u, size: n, col: cell?.col ?? null, row: cell?.row ?? null });
+    }
   }
   // Squads in reserve while the board still has room step onto it.
   for (let i = 0; i < out.length && board < cap; i++) {
