@@ -15,7 +15,7 @@ import {
 } from '@mamalik/shared';
 import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonMapView } from '../api.ts';
 import { arDigits as ar } from '../digits.ts';
-import { errorMessage } from '../format.ts';
+import { errorMessage, formatGameTime } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from '../ui/panel/shared.ts';
@@ -80,13 +80,18 @@ const seasonLine = (r: RoomSummary): string => {
   return `${players} · الموسم ${ar(r.season.number)} شغال`;
 };
 
-/** "7 أيام لعب، حوالي 21 ساعة في الحقيقة" (Arabic-Indic digits on screen). */
-function seasonLengthText(s: SeasonSettings): string {
+/** Real-world length first: "الموسم كله 30 ساعة حقيقية بس (5 أيام جوه اللعبة)" (Arabic-Indic digits). */
+export function seasonLengthText(s: SeasonSettings): string {
   const days = `${ar(s.days)} ${s.days === 1 ? 'يوم' : s.days <= 10 ? 'أيام' : 'يوم'}`;
-  if (s.speed === 1) return `مدته ${days}`;
+  if (s.speed === 1) return `الموسم كله ${days} حقيقيين`;
   const hours = Math.round((s.days * 24) / s.speed);
-  const real = hours >= 48 ? `${ar(Math.round(hours / 24))} يوم` : `${ar(hours)} ساعة`;
-  return `${days} لعب، حوالي ${real} في الحقيقة`;
+  const real = hours >= 48 ? `${ar(Math.round(hours / 24))} يوم حقيقي` : `${ar(hours)} ساعة حقيقية`;
+  return `الموسم كله ${real} بس (${days} جوه اللعبة)`;
+}
+
+/** When the season would end if it started now, on the Cairo clock. */
+export function seasonEndIfNowText(s: SeasonSettings, now: number): string {
+  return `لو بدأ دلوقتي هيخلص ${formatGameTime(now + (s.days * 24 * 3_600_000) / s.speed)}`;
 }
 
 function seasonPaceText(s: SeasonSettings): string {
@@ -580,7 +585,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
               ? `محتاجين ${ar(short)} ${short === 1 ? 'لاعب' : 'لاعيبة'} كمان عشان تبدأ الموسم (أقل حاجة ${ar(room.minPlayers)}).`
               : confirm === 'start'
                 ? 'بعد البداية محدش يقدر يدخل الغرفة لحد آخر الموسم. متأكد؟'
-                : `جاهزين: ${ar(count)} لاعيبة. الموسم ${ar(room.season?.number ?? 1)}: ${seasonLengthText(settings)}.`,
+                : `جاهزين: ${ar(count)} لاعيبة للموسم ${ar(room.season?.number ?? 1)}. ${seasonLengthText(settings)}.`,
         },
         {
           k: 'button',
@@ -655,7 +660,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
         ? [
             {
               k: 'stepper',
-              label: 'عدد أيام اللعب',
+              label: 'طول الموسم بأيام اللعبة',
               value: settings.days,
               min: SEASON_SETTINGS.days.min,
               max: SEASON_SETTINGS.days.max,
@@ -681,9 +686,21 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
                 { label: 'مقفولة', on: !settings.truce, onTap: () => void saveSettings({ truce: false }) },
               ],
             },
-            { k: 'text', text: seasonPaceText(settings), tone: settings.speed > 1 ? 'gold' : 'muted' },
+            {
+              k: 'text',
+              text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, Date.now())}.`,
+              tone: 'gold',
+            },
+            { k: 'text', text: seasonPaceText(settings), tone: 'muted' },
           ]
-        : [{ k: 'text', text: `${seasonLengthText(settings)}. ${seasonPaceText(settings)}`, tone: 'muted' }],
+        : [
+            {
+              k: 'text',
+              text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, Date.now())}.`,
+              tone: 'gold',
+            },
+            { k: 'text', text: seasonPaceText(settings), tone: 'muted' },
+          ],
     },
     pushCard(pushState, pushBusy, () => {
       setPushBusy(true);
