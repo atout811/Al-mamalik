@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { KingdomEconomyView, MapViewRegion, SeasonMapView } from '@mamalik/shared';
+import type { KingdomEconomyView, MapViewRegion } from '@mamalik/shared';
 import {
   affordableCount,
   barracksLevel,
   counterOf,
   foodWarning,
   netWords,
-  ownNeighbours,
   trainBlocker,
   trainSummary,
 } from './trainView.ts';
@@ -54,21 +53,6 @@ describe('train view', () => {
     expect(trainBlocker(eco(), region(1), 'healer', 1)).toContain('مستوى');
     expect(trainBlocker(eco(), region(1), 'levy', 1)).toBeNull();
     expect(trainBlocker(eco(), region(1), 'levy', 99)).toContain('أقصى');
-  });
-  it('lists own neighbours only', () => {
-    const map = {
-      myKingdomId: 'k1',
-      roads: [
-        ['a', 'b'],
-        ['c', 'a'],
-      ],
-      regions: [
-        { id: 'a', ownerId: 'k1', name: 'أ' },
-        { id: 'b', ownerId: 'k1', name: 'ب' },
-        { id: 'c', ownerId: 'k2', name: 'ج' },
-      ],
-    } as unknown as SeasonMapView;
-    expect(ownNeighbours(map, 'a')).toEqual([{ id: 'b', name: 'ب' }]);
   });
   it('warns when food is about to run out', () => {
     const draining = eco({

@@ -155,6 +155,7 @@ import type {
   SimCounts,
   SimUnit,
   StartMarchCommand,
+  AttackArmyCommand,
   SlotBuilding,
 } from '@mamalik/shared';
 
@@ -517,13 +518,33 @@ const realApi = {
       'POST',
       `/rooms/${roomId}/train/${entryId}/cancel`,
     ),
-  moveGarrison: (
-    roomId: string,
-    body: { fromRegionId: string; toRegionId: string; units: Partial<Record<SimUnit, number>> },
-  ) =>
-    request<{ economy: KingdomEconomyView; serverNow: number }>(
+  /** Free armies (v2.1): orders for one standing army. */
+  moveArmy: (roomId: string, armyId: string, targetRegionId: string) =>
+    request<{ armyId: string; path: string[]; departsAt: number; arrivesAt: number }>(
       'POST',
-      `/rooms/${roomId}/garrison/move`,
+      `/rooms/${roomId}/armies/${armyId}/move`,
+      { targetRegionId },
+    ),
+  splitArmy: (roomId: string, armyId: string, units: SimCounts) =>
+    request<{ armyId: string }>('POST', `/rooms/${roomId}/armies/${armyId}/split`, { units }),
+  mergeArmies: (roomId: string, armyId: string, sourceArmyId: string) =>
+    request<{ armyId: string }>('POST', `/rooms/${roomId}/armies/${armyId}/merge`, { sourceArmyId }),
+  renameArmy: (roomId: string, armyId: string, name: string) =>
+    request<{ armyId: string; name: string }>('POST', `/rooms/${roomId}/armies/${armyId}/rename`, { name }),
+  previewArmyAttack: (roomId: string, armyId: string, targetRegionId: string) =>
+    request<{
+      preview: {
+        path: string[];
+        arrivesAt: number;
+        truceHours: number;
+        pactPartner?: string;
+        pactId?: string;
+      };
+    }>('POST', `/rooms/${roomId}/armies/${armyId}/attack/preview`, { targetRegionId }),
+  armyAttack: (roomId: string, armyId: string, body: AttackArmyCommand) =>
+    request<{ economy: KingdomEconomyView; serverNow: number; army?: { armyId: string; arrivesAt: number } }>(
+      'POST',
+      `/rooms/${roomId}/armies/${armyId}/attack`,
       body,
     ),
   previewMarch: (roomId: string, body: { fromRegionId: string; targetRegionId: string; units: SimCounts }) =>

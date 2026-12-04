@@ -34,11 +34,14 @@ import {
 } from './marchView.ts';
 import { SITE_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
+import { unitsLine } from './armyCard.ts';
 
 export type MarchFormation =
   { kind: 'auto' } | { kind: 'template'; id: string } | { kind: 'cells'; cells: FormationCell[] };
 
 export type MarchDraft = {
+  /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */
+  armyId?: string;
   from: string;
   target: string | null;
   counts: SimCounts;
@@ -57,6 +60,8 @@ export type MarchUi = {
   draft: MarchDraft;
   /** Own regions with soldiers that can reach the target (more than one: the player picks). */
   sources: { id: string; name: string }[];
+  /** The army being sent (army mode): shown as one line instead of the region's unit steppers. */
+  army?: MapArmyView;
   templates: readonly FormationTemplateView[];
   now: number;
   busy: boolean;
@@ -104,7 +109,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
       tone: 'muted',
     },
   ];
-  if (ui.sources.length > 1)
+  if (!ui.army && ui.sources.length > 1)
     blocks.push(
       { k: 'heading', text: 'الجيش طالع من' },
       {
@@ -115,7 +120,16 @@ export function marchSheet(ui: MarchUi): PanelModel {
 
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
-  for (const u of SIM_UNITS) {
+  if (ui.army)
+    blocks.push({
+      k: 'card',
+      title: ui.army.name ?? 'الجيش',
+      children: [
+        { k: 'text', text: `${arDigits(countTotal(d.counts))} جندي: ${unitsLine(d.counts)}`, size: 15 },
+        { k: 'text', text: `طالع من ${name(map, d.from)}. الجيش كله بيطلع.`, size: 14, tone: 'muted' },
+      ],
+    });
+  for (const u of ui.army ? [] : SIM_UNITS) {
     const have = from?.garrison?.[u] ?? 0;
     if (have < 1) continue;
     any = true;
@@ -129,10 +143,11 @@ export function marchSheet(ui: MarchUi): PanelModel {
       onChange: (n) => ui.onCount(u, n),
     });
   }
-  if (!any) blocks.push({ k: 'text', text: 'مفيش جنود في الإقليم ده. درّب في الثكنة الأول.', tone: 'muted' });
+  if (!any && !ui.army)
+    blocks.push({ k: 'text', text: 'مفيش جنود في الإقليم ده. درّب في الثكنة الأول.', tone: 'muted' });
   const garrison = from?.garrison ?? {};
-  const emptied = any && leavesEmpty(garrison, d.counts);
-  if (any) {
+  const emptied = !ui.army && any && leavesEmpty(garrison, d.counts);
+  if (any && !ui.army) {
     const left = stayingHome(garrison, d.counts);
     const guard = homeGuardSize(from?.slots?.find((s) => s.building === 'fort')?.level ?? 0);
     blocks.push({
@@ -151,7 +166,11 @@ export function marchSheet(ui: MarchUi): PanelModel {
     {
       k: 'chips',
       items: [
-        { label: 'تلقائي', on: d.formation.kind === 'auto', onTap: () => ui.onFormation({ kind: 'auto' }) },
+        {
+          label: ui.army ? 'تشكيلة الجيش' : 'تلقائي',
+          on: d.formation.kind === 'auto',
+          onTap: () => ui.onFormation({ kind: 'auto' }),
+        },
         ...attack.map((t) => ({
           label: t.name,
           on: d.formation.kind === 'template' && d.formation.id === t.id,
@@ -317,11 +336,18 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
   ];
   if (!ui.armies.length) blocks.push({ k: 'text', text: 'الجيش ده وصل خلاص.', tone: 'muted' });
   for (const a of ui.armies) {
-    const head = a.mine ? 'جيشك' : `جيش ${owner(a)}`;
+    const head = a.mine ? (a.name ?? 'جيشك') : `جيش ${owner(a)}`;
     const lines: string[] = [];
     if (a.mine) {
       const total = countTotal(a.units ?? {});
-      const goal = a.goal === 'occupy' ? 'احتلال' : a.raidAction === 'burn' ? 'غارة حرق' : 'غارة نهب';
+      const goal =
+        a.status === 'moving'
+          ? 'ماشي في أرضك'
+          : a.goal === 'occupy'
+            ? 'احتلال'
+            : a.raidAction === 'burn'
+              ? 'غارة حرق'
+              : 'غارة نهب';
       lines.push(`${arDigits(total)} جندي · ${a.status === 'returning' ? 'راجع البيت' : goal}`);
     } else lines.push(SIZE_NAME[a.size]);
     if (a.targetRegionId && a.arrivesAt)

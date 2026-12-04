@@ -1,7 +1,7 @@
 /**
  * The army part of your own region's card (step 7): the train panel (five unit cards, a quantity stepper, the
- * barracks queue with countdowns and cancel), the garrison by unit type, and the "move troops" flow to a
- * neighbouring own region. Rows are drawn with the kit (Card row on paper, Big Blue/Red Button at half scale);
+ * barracks queue with countdowns and cancel) and the reserve by unit type (soldiers that wait in the region
+ * because no army of mine could take them; armies are moved, split and merged on the map, `armyView.ts`). Rows are drawn with the kit (Card row on paper, Big Blue/Red Button at half scale);
  * every tap answers at once (pressed frame, then a toast or a changed row).
  */
 import type Phaser from 'phaser';
@@ -16,7 +16,6 @@ import {
   type KingdomEconomyView,
   type MapViewRegion,
   type SeasonMapView,
-  type SimCounts,
   type SimUnit,
   type TrainingEntryView,
 } from '@mamalik/shared';
@@ -31,8 +30,6 @@ import {
   affordableCount,
   barracksLevel,
   counterOf,
-  moveDurationText,
-  ownNeighbours,
   trainBlocker,
   trainSummary,
   UNIT_NAME,
@@ -53,15 +50,10 @@ export type TrainUi = {
   count: number;
   /** A running batch waiting for a second tap to cancel (only half comes back). */
   confirmCancel: string | null;
-  move: { open: boolean; to: string | null; counts: SimCounts };
   onPick: (u: SimUnit) => void;
   onCount: (n: number) => void;
   onTrain: () => void;
   onCancel: (t: TrainingEntryView) => void;
-  onMoveOpen: (open: boolean) => void;
-  onMoveTo: (regionId: string) => void;
-  onMoveCount: (u: SimUnit, n: number) => void;
-  onMove: () => void;
   /** Explain an action that is off (a toast). */
   onExplain: (text: string) => void;
   /** Open the region's formation editor (step 8). */
@@ -78,7 +70,6 @@ const SPRITE: Record<SimUnit, TsUnit> = {
 const CARD_H = 108;
 const GAP = 8;
 const Q_ROW_H = 76;
-const DEST_H = 56;
 const BTN_W = 112;
 
 /** The idle pose of a pack unit, cropped to its middle so the figure fills a `size` px box. */
@@ -399,130 +390,37 @@ function garrisonCells(r: MapViewRegion, ui: TrainUi): Block {
   };
 }
 
-function destRows(ui: TrainUi, options: { id: string; name: string }[]): Block {
-  return {
-    k: 'custom',
-    h: options.length * (DEST_H + GAP) - GAP,
-    sig: `dest:${ui.move.to}:${options.map((o) => o.id).join()}`,
-    draw: (ctx) => {
-      const { scene, parent, w } = ctx;
-      options.forEach((o, i) => {
-        const on = ui.move.to === o.id;
-        const row = rowFrame(scene, i * (DEST_H + GAP), w, DEST_H, on);
-        row.add(kitText(scene, w - 16, DEST_H / 2, o.name, { size: 17, bold: true }).setOrigin(1, 0.5));
-        if (on)
-          row.add(
-            kitText(scene, 16, DEST_H / 2, 'المقصد', { size: 14, bold: true, color: COLORS.good }).setOrigin(
-              0,
-              0.5,
-            ),
-          );
-        const hit = scene.add.zone(0, 0, w, DEST_H).setOrigin(0, 0).setInteractive();
-        hit.on('pointerup', () => {
-          if (!ctx.scrolled() && !ui.busy) ui.onMoveTo(o.id);
-        });
-        row.add(hit);
-        parent.add(row);
-      });
-    },
-  };
-}
-
-/** The garrison card: troops by type, troops on the road, and the move-troops flow. */
+/**
+ * The reserve card: soldiers waiting in this region (a finished batch joins an army standing here, or founds
+ * one; with no army to join and three armies already, it waits). Moving, splitting and merging happen on the
+ * army banners on the map.
+ */
 export function garrisonBlocks(map: SeasonMapView, r: MapViewRegion, ui: TrainUi): Block[] {
   const total = countTotal(r.garrison ?? {});
-  const name = (id: string) => map.regions.find((x) => x.id === id)?.name ?? 'إقليم';
+  const standing = map.armies.filter((a) => a.mine && a.status === 'idle' && a.regionId === r.id);
   const children: Block[] = total
     ? [
         garrisonCells(r, ui),
-        { k: 'text', text: `${arDigits(total)} جندي في الحامية`, tone: 'muted', size: 14 },
+        { k: 'text', text: `${arDigits(total)} جندي احتياطي منتظرين هنا`, tone: 'muted', size: 14 },
       ]
-    : [{ k: 'text', text: 'مفيش جنود هنا لسه.', tone: 'muted' }];
+    : [{ k: 'text', text: 'مفيش جنود احتياطي هنا.', tone: 'muted' }];
+  for (const a of standing) {
+    const n = countTotal(a.units ?? {});
+    children.push({
+      k: 'text',
+      text: `${a.name ?? 'جيش'} واقف هنا: ${arDigits(n)} جندي`,
+      tone: 'ink',
+      size: 14,
+    });
+  }
   const fort = r.slots?.find((s) => s.building === 'fort')?.level ?? 0;
   const guard = withHomeGuard(r.garrison ?? {}, fort).militia;
   if (guard > 0)
     children.push({
       k: 'text',
-      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الحامية فاضية أو صغيرة`,
+      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الإقليم من غير جيش أو الجيش صغير`,
       tone: 'muted',
       size: 14,
     });
-  const blocks: Block[] = [{ k: 'card', title: 'الحامية', children }];
-  for (const m of ui.economy.moves) {
-    if (m.fromRegionId !== r.id && m.toRegionId !== r.id) continue;
-    const n = countTotal(m.units);
-    const left = durationText(Math.max(60_000, m.arrivesAt - ui.now));
-    blocks.push({
-      k: 'text',
-      text:
-        m.toRegionId === r.id
-          ? `${arDigits(n)} جندي جايين من ${name(m.fromRegionId)}، يوصلوا بعد ${left}`
-          : `${arDigits(n)} جندي ماشيين لـ ${name(m.toRegionId)}، يوصلوا بعد ${left}`,
-      tone: 'gold',
-      size: 14,
-    });
-  }
-  if (total === 0) return blocks;
-  const dests = ownNeighbours(map, r.id);
-  if (!dests.length) {
-    blocks.push({
-      k: 'text',
-      text: 'مفيش إقليم من أقاليمك على طريق قريب من هنا، فمفيش نقل.',
-      tone: 'muted',
-      size: 14,
-    });
-    return blocks;
-  }
-  if (!ui.move.open) {
-    blocks.push({
-      k: 'button',
-      label: 'انقل جنود',
-      color: 'blue',
-      onTap: () => !ui.busy && ui.onMoveOpen(true),
-    });
-    return blocks;
-  }
-  blocks.push({ k: 'heading', text: 'انقل جنود لـ…' }, destRows(ui, dests));
-  const chosen = ui.move.to;
-  if (chosen) {
-    for (const u of SIM_UNITS) {
-      const have = r.garrison?.[u] ?? 0;
-      if (have < 1) continue;
-      blocks.push({
-        k: 'stepper',
-        label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
-        value: ui.move.counts[u] ?? 0,
-        min: 0,
-        max: have,
-        onChange: (n) => ui.onMoveCount(u, n),
-      });
-    }
-    const moving = countTotal(ui.move.counts);
-    blocks.push(
-      {
-        k: 'text',
-        text: `الطريق بياخد ${moveDurationText()}. الجنود مش في أي حامية وهما ماشيين.`,
-        tone: 'muted',
-        size: 14,
-      },
-      {
-        k: 'buttons',
-        items: [
-          { label: 'إلغاء', color: 'grey', onTap: () => ui.onMoveOpen(false) },
-          {
-            label: moving ? `انقل ${arDigits(moving)} جندي` : 'اختار العدد',
-            color: moving ? 'blue' : 'grey',
-            onTap: () => {
-              if (ui.busy) return;
-              if (moving) ui.onMove();
-              else ui.onExplain('اختار عدد الجنود اللي هتنقلهم');
-            },
-          },
-        ],
-      },
-    );
-  } else {
-    blocks.push({ k: 'button', label: 'إلغاء', color: 'grey', onTap: () => ui.onMoveOpen(false) });
-  }
-  return blocks;
+  return [{ k: 'card', title: total ? 'الاحتياط' : 'الجيوش هنا', children }];
 }

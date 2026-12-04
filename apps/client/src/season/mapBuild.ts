@@ -34,7 +34,14 @@ import {
 import { countdown, num } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import { SITE_ICON } from './siteArt.ts';
-import { dockItems, visibleDock, type DockArt, type DockDone, type DockItem } from './workDock.ts';
+import {
+  dockItems,
+  visibleDock,
+  type DockArt,
+  type DockDone,
+  type DockItem,
+  type MoveStarts,
+} from './workDock.ts';
 import type { Pt } from './mapGeometry.ts';
 
 type Layer = Phaser.GameObjects.Layer;
@@ -71,6 +78,8 @@ export type BuildHost = {
   flyToRegion: (regionId: string) => void;
   /** Flag and badge on a level look (shared with the site sprites). */
   levelMarks: (at: Pt, level: number, list: Phaser.GameObjects.GameObject[]) => void;
+  /** When each of my armies set off on an own-land move (the dock's progress ring). */
+  moveStarts: () => MoveStarts;
 };
 
 export type BuildHandlers = {
@@ -602,9 +611,14 @@ export class MapBuild {
   }
 
   private items(): DockItem[] {
-    return dockItems(this.h.view().economy as KingdomEconomyView | undefined, gameNow(), [
-      ...this.done.values(),
-    ]);
+    const view = this.h.view();
+    return dockItems(
+      view.economy as KingdomEconomyView | undefined,
+      gameNow(),
+      [...this.done.values()],
+      view.armies,
+      this.h.moveStarts(),
+    );
   }
 
   /** Once a frame: refresh the dock's rings and timers twice a second. */
@@ -637,7 +651,7 @@ export class MapBuild {
       const img = s.add.image(0, 1, icon.key, icon.frame ?? 0);
       return img.setScale(32 / Math.max(img.width, img.height));
     }
-    const key = this.h.unitTexture(UNIT_TEX[art.unit] ?? 'warrior');
+    const key = this.h.unitTexture(art.type === 'army' ? 'warrior' : (UNIT_TEX[art.unit] ?? 'warrior'));
     if (!s.textures.exists(key)) return null;
     const img = s.add.image(0, 2, key, 0);
     return img.setScale(96 / img.width);

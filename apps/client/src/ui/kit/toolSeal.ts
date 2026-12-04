@@ -49,6 +49,9 @@ function drawToolGlyph(scene: Phaser.Scene, g: ToolGlyph): Phaser.GameObjects.Gr
     for (const sx of [-1, 1])
       for (const sy of [-1, 1])
         gr.strokePoints([P(sx * 4, sy * 10), P(sx * 10, sy * 10), P(sx * 10, sy * 4)], false);
+  } else if (g === 'banner') {
+    gr.strokePoints([P(-6, 11), P(-6, -10)], false);
+    gr.fillPoints([P(-6, -10), P(9, -5), P(-6, 1)], true);
   } else if (g === 'list') {
     for (const y of [-7, 0, 7]) gr.fillRoundedRect(-10, y - 1.75, 20, 3.5, 1.5);
   } else if (g === 'plus') {
