@@ -653,3 +653,11 @@ empty corner instead of turning to fight). Removed that branch in `packages/shar
   the floating grey ellipse under the tower is removed. In `BATTLE_SIM_V2`, towers are breakable (`hp: 90,
 bleed: 0.75`, v4 `BATTLE_SIM` unchanged); when a tower breaks, surviving archers drop to the ground and lose
   the tower range/damage bonus and auto-hold. Recorded in `docs/GDD.md` §8.
+
+## 2026-12-05: Unified Region Sheet, Zero-Scroll Training, Bottom Nav & Next-Step Advisor (owner decision)
+
+Hesham approved the UI/UX overhaul across `apps/client` (no server, shared rule, or balance changes):
+
+1. **Unified 3-tab Region Sheet (Option A):** Replace the split between the paged Spotlight Wood Tray (`mapBuild` tray) and the long scrolling own-region modal with one unified 3-tab sheet (`الأرض والبناء` · `التدريب` · `الجيش`). Slot buildings sit at the top of `الأرض والبناء` with a 2×2 empty-slot picker (zero pagination) and direct 1-tap `ابني ثكنة هنا` when missing; `التدريب` uses a zero-scroll layout with the first unlocked unit auto-selected so quantity presets, cost pips, the primary `درّب` CTA, and the barracks queue stay immediately visible. Tapping a built barracks on the map opens `التدريب` directly; tapping an empty slot opens `الأرض والبناء` with that slot expanded.
+2. **Fixed 4-button labeled bottom nav bar:** Replace the 3 unlabeled side tool seals (`map-tools-host`) with a 4-tab labeled bottom bar (`الخريطة` / `العالم` · `جيوشي` · `الأخبار` · `المزيد`), plus a dedicated `جيوشي` summary sheet (with direct training shortcut when empty) and combined `الأخبار` (التقارير + الجرنال) switcher.
+3. **Optional Next-Step Advisor Pill:** Non-blocking, dismissible floating pill above the bottom nav bar guiding new players through the opening 3 steps (build barracks → train first squad → attack adjacent bandits) and reminding returning players about near-full stockpiles or idle builders.

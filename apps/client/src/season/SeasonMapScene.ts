@@ -58,6 +58,7 @@ import { MapBuild } from './mapBuild.ts';
 import { MapArmyUi } from './mapArmyUi.ts';
 import { nextArmy, type ArmyRingId } from './armyView.ts';
 import { levelLook, type BuildTarget, type RingOption } from './buildRing.ts';
+import type { RegionTab } from './regionBuildCard.ts';
 import {
   buildArt,
   buildDockId,
@@ -230,6 +231,8 @@ export class SeasonMapScene extends AtlasScene {
   onOrder: ((t: BuildTarget, o: RingOption) => void) | null = null;
   onCancelBuild: ((q: BuildQueueEntryView) => void) | null = null;
   onExplain: ((text: string) => void) | null = null;
+  onOpenRegion: ((regionId: string, opts?: { tab?: RegionTab; slot?: number }) => void) | null = null;
+  onZoomTier: ((tier: 'close' | 'far') => void) | null = null;
   onSpotlightTrain: ((regionId: string) => void) | null = null;
   onSpotlightFormation: ((regionId: string) => void) | null = null;
   private build: MapBuild | null = null;
@@ -453,6 +456,11 @@ export class SeasonMapScene extends AtlasScene {
   /** The work dock hides while a sheet or the march picker is up (it must not cover them). */
   setDockHidden(hidden: boolean) {
     this.build?.setDockHidden(hidden);
+  }
+
+  /** Keep the work dock clear of the bottom nav bar and optional advisor pill. */
+  setDockBottomOffset(px: number) {
+    this.build?.setBottomOffset(px);
   }
 
   closeRing() {
@@ -1056,6 +1064,21 @@ export class SeasonMapScene extends AtlasScene {
         onOrder: (t, o) => this.onOrder?.(t, o),
         onCancel: (q) => this.onCancelBuild?.(q),
         onExplain: (text) => this.onExplain?.(text),
+        onPickTarget: (t) => {
+          const r = this.view_.regions.find((x) => x.id === t.regionId);
+          if (t.target === 'slot') {
+            const slot = r?.slots?.[t.position];
+            if (slot?.building === 'barracks') {
+              this.routeOwnRegion(t.regionId, { tab: 'train' });
+              return;
+            }
+            if (!slot?.building) {
+              this.routeOwnRegion(t.regionId, { tab: 'build', slot: t.position });
+              return;
+            }
+          }
+          this.routeOwnRegion(t.regionId, { tab: 'build' });
+        },
         onSpotlight: (regionId) => this.applySpotlight(regionId),
         onTrain: (regionId) => this.onSpotlightTrain?.(regionId),
         onFormation: (regionId) => this.onSpotlightFormation?.(regionId),
@@ -1568,6 +1591,7 @@ export class SeasonMapScene extends AtlasScene {
     const tier = this.zoom >= CLOSE_ZOOM ? 'close' : 'far';
     if (tier !== this.tier) {
       this.tier = tier;
+      this.onZoomTier?.(tier);
       for (const o of this.closeObjects)
         (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(tier === 'close');
     }
@@ -1766,14 +1790,22 @@ export class SeasonMapScene extends AtlasScene {
       region.ownerId === this.view_.myKingdomId &&
       region.fog !== 'unseen'
     ) {
-      this.selected = i;
-      this.drawSelection();
-      this.build?.openRegion(region.id);
+      this.routeOwnRegion(region.id, { tab: 'build' });
       return;
     }
     this.selected = i;
     this.drawSelection();
     this.onSelect(region.id);
+  }
+
+  private routeOwnRegion(regionId: string, opts: { tab?: RegionTab; slot?: number }) {
+    const i = this.view_.regions.findIndex((r) => r.id === regionId);
+    if (i >= 0) {
+      this.selected = i;
+      this.drawSelection();
+    }
+    if (this.onOpenRegion) this.onOpenRegion(regionId, opts);
+    else this.onSelect(regionId);
   }
 
   private drawSelection() {

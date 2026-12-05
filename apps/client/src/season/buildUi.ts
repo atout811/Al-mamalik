@@ -66,7 +66,6 @@ export function rowButton(scene: Phaser.Scene, o: RowButtonOpts): Phaser.GameObj
   if (text.width > o.w - 16) text.setScale((o.w - 16) / text.width);
   const c = scene.add.container(o.x, o.y, [up, down, text]);
   c.setSize(o.w, h);
-  c.setInteractive(new Phaser.Geom.Rectangle(o.w / 2, h / 2, o.w, h), Phaser.Geom.Rectangle.Contains);
   if (o.dim) c.setAlpha(0.5);
   let held = false;
   const press = (on: boolean) => {
@@ -75,13 +74,15 @@ export function rowButton(scene: Phaser.Scene, o: RowButtonOpts): Phaser.GameObj
     down.setVisible(on);
     text.y = on ? h / 2 + 1 : h / 2 - 3;
   };
-  c.on('pointerdown', () => press(true));
-  c.on('pointerout', () => press(false));
-  c.on('pointerup', () => {
+  const hit = scene.add.zone(0, 0, o.w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+  hit.on('pointerdown', () => press(true));
+  hit.on('pointerout', () => press(false));
+  hit.on('pointerup', () => {
     const was = held;
     press(false);
     if (was && !o.scrolled()) o.onTap();
   });
+  c.add(hit);
   return c;
 }
 

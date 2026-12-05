@@ -85,6 +85,7 @@ export class PanelScene extends Phaser.Scene {
   private lock = 0;
   private anchors = new Map<string, number>();
   private scrolledTo = 0;
+  private lastScrollKey: string | undefined = undefined;
   private moved = false;
   private drag: { y: number; s: number } | null = null;
   /** Fling after the finger lifts (content px per ms; + scrolls down the page) and the last move it came from. */
@@ -196,6 +197,7 @@ export class PanelScene extends Phaser.Scene {
     this.lock = 0;
     this.anchors.clear();
     this.scrolledTo = 0;
+    this.lastScrollKey = undefined;
     this.moved = false;
     this.drag = null;
     this.fling = 0;
@@ -358,7 +360,7 @@ export class PanelScene extends Phaser.Scene {
       this.pending = true;
       return;
     }
-    const sig = `${modelSig(model)}|${model.blocks.map((b) => (b.k === 'custom' ? b.sig : '')).join('')}`;
+    const sig = panelSignature(model);
     if (sig === this.sig) return;
     this.rebuild();
   }
@@ -421,10 +423,12 @@ export class PanelScene extends Phaser.Scene {
 
   private rebuild(): void {
     markDirty(this.game);
-    this.sig = `${modelSig(this.model)}|${this.model.blocks
-      .map((b) => (b.k === 'custom' ? b.sig : ''))
-      .join('')}`;
+    this.sig = panelSignature(this.model);
     this.lastSize = `${this.scale.width}x${this.scale.height}`;
+    if (this.model.scrollKey !== this.lastScrollKey) {
+      this.lastScrollKey = this.model.scrollKey;
+      this.scroll = 0;
+    }
     // The old page's texts go back to the pool: most of the new page reuses them instead of drawing again.
     recycleKitTexts(this, [this.content, this.fixed]);
     this.content.removeAll(true);
@@ -879,6 +883,8 @@ export class PanelScene extends Phaser.Scene {
       label
         .setPosition((cw - iconSpace) / 2, b.tiles ? 44 : rowH / 2)
         .setColor(it.on ? COLORS.cream : COLORS.ink);
+      const maxLabelW = cw - 16 - iconSpace;
+      if (label.width > maxLabelW) label.setScale(maxLabelW / label.width);
       const c = this.add.container(left, cy, [g, label]);
       if (it.icon) {
         const icon = this.add.image(
@@ -958,3 +964,14 @@ export class PanelScene extends Phaser.Scene {
 }
 
 export const PANEL_FONT = FONTS.body;
+
+function customSigs(blocks?: readonly Block[]): string {
+  if (!blocks?.length) return '';
+  return blocks
+    .map((b) => (b.k === 'custom' ? b.sig : b.k === 'card' ? customSigs(b.children) : ''))
+    .join('');
+}
+
+function panelSignature(m: PanelModel): string {
+  return `${modelSig(m)}|${customSigs(m.topBar)}|${customSigs(m.blocks)}`;
+}

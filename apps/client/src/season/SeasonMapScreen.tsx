@@ -18,6 +18,7 @@ import {
   timedActive,
   expandTemplate,
   maxBatch,
+  unitUnlocked,
   type BattleReplayView,
   type DailyDecree,
   type InboxView,
@@ -40,6 +41,7 @@ import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } f
 import { copyText } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
+import { rosterUnits } from '../rules.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
@@ -50,8 +52,12 @@ import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildTarget, RingOption } from './buildRing.ts';
-import { durationText, entryName } from './economyView.ts';
-import { regionCardModel, warmRegionCard, type BuildUi } from './regionCard.ts';
+import { durationText, entryName, slotAction } from './economyView.ts';
+import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } from './regionCard.ts';
+import type { RegionTab } from './regionBuildCard.ts';
+import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
+import { myArmiesSheet } from './myArmiesCard.ts';
+import { advisorPillBlock, computeNextAction } from './nextAction.ts';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet } from './politicsCard.ts';
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
@@ -80,6 +86,7 @@ import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
 import { SeasonFinalCard } from './SeasonFinalCard.tsx';
 import {
+  activeWarnings,
   arrivalText,
   attackOption,
   goalsFor,
@@ -142,6 +149,11 @@ export function SeasonMapScreen({
   const scene = useRef<SeasonMapScene | null>(null);
   const [map, setMap] = useState(initialMap);
   const [selected, setSelected] = useState<string | null>(null);
+  const [regionTab, setRegionTab] = useState<RegionTab>('build');
+  const [expandedSlot, setExpandedSlot] = useState<number | null>(null);
+  const [armiesOpen, setArmiesOpen] = useState(false);
+  const [farZoom, setFarZoom] = useState(false);
+  const [dismissedAdvice, setDismissedAdvice] = useState<Set<string>>(() => new Set());
   const [cardJump, setCardJump] = useState<{ id: string; n: number } | undefined>(undefined);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -373,6 +385,7 @@ export function SeasonMapScreen({
 
   const drop = useCallback(() => {
     setSelected(null);
+    setExpandedSlot(null);
     setConfirmCancel(null);
     setUnit(null);
     scene.current?.clearSelection();
@@ -392,21 +405,29 @@ export function SeasonMapScreen({
     nav.close('card');
   }, [drop, nav]);
   const open = useCallback(
-    (id: string | null, jumpTo?: 'train') => {
+    (id: string | null, opts?: 'train' | { tab?: RegionTab; slot?: number }) => {
       if (id === null) {
         close();
         return;
       }
+      const resolved = typeof opts === 'string' ? { tab: opts } : (opts ?? {});
+      const r = mapRef.current.regions.find((x) => x.id === id);
+      const bl = r ? barracksLevel(r) : 0;
+      const defaultUnit = rosterUnits().find((cand) => unitUnlocked(cand, Math.max(1, bl))) ?? 'levy';
       nav.open('card');
       scene.current?.closeRing();
       setConfirmCancel(null);
-      setUnit(null);
+      setRegionTab(resolved.tab ?? 'build');
+      setExpandedSlot(resolved.slot ?? null);
+      setUnit(defaultUnit);
       setToast(null);
-      setCardJump(jumpTo ? { id: jumpTo, n: Date.now() } : undefined);
+      setCardJump(resolved.tab === 'train' ? { id: 'train', n: Date.now() } : undefined);
       setSelected(id);
     },
     [close, nav],
   );
+  const openRef = useRef(open);
+  openRef.current = open;
   const select = useRef(open);
   select.current = (id: string | null) => {
     const order = armyOrderRef.current;
@@ -624,6 +645,8 @@ export function SeasonMapScreen({
       s.onOrder = (t, o) => orderTap.current(t, o);
       s.onCancelBuild = (q) => cancelBuildTap.current(q);
       s.onExplain = (text) => explainTap.current(text);
+      s.onOpenRegion = (id, opts) => openRef.current(id, opts);
+      s.onZoomTier = (tier) => setFarZoom(tier === 'far');
       s.onSpotlightTrain = (id) => spotlightTrainTap.current(id);
       s.onSpotlightFormation = (id) => spotlightFormationTap.current(id);
       return s;
@@ -696,27 +719,40 @@ export function SeasonMapScreen({
   const region = selected ? map.regions.find((r) => r.id === selected) : undefined;
   const level = region ? barracksLevel(region) : 0;
   const batchCap = maxBatch(level) || 1;
+  const otherBarracksRegion = map.regions.find(
+    (r) =>
+      r.id !== selected &&
+      r.ownerId === map.myKingdomId &&
+      (r.slots ?? []).some((s) => s.building === 'barracks' && s.level >= 1),
+  );
+  const activeUnit =
+    unit && unitUnlocked(unit, Math.max(1, level))
+      ? unit
+      : (rosterUnits().find((cand) => unitUnlocked(cand, Math.max(1, level))) ?? 'levy');
   const train: TrainUi | undefined =
     economy && selected && build
       ? {
           economy,
           durationMultiplier: decreeMultiplier(map.decree, 'train'),
+          buildDurationMultiplier: decreeMultiplier(map.decree, 'build'),
           faction: build.faction,
           now,
           busy,
-          unit,
+          unit: activeUnit,
           count: Math.min(count, batchCap),
           confirmCancel,
+          confirmBuildCancel: confirmCancel,
           onExplain: (text) => say(text, 'bad'),
           onFormation: () => openEditor(selected),
           onPick: (u) => setUnit(u),
           onCount: (n) => setCount(Math.max(1, Math.min(batchCap, n))),
-          onTrain: () => {
-            if (!unit) return;
+          onTrain: (pickedUnit) => {
+            const targetUnit = pickedUnit ?? activeUnit;
+            if (!targetUnit) return;
             const n = Math.min(count, batchCap);
             void run(
-              () => api.trainUnits(roomId, { regionId: selected, unit, count: n }),
-              () => `بدأ تدريب ${arDigits(n)} ${UNIT_PLURAL[unit]}`,
+              () => api.trainUnits(roomId, { regionId: selected, unit: targetUnit, count: n }),
+              () => `بدأ تدريب ${arDigits(n)} ${UNIT_PLURAL[targetUnit]}`,
             );
           },
           onCancel: (t) => {
@@ -732,12 +768,65 @@ export function SeasonMapScreen({
                   : 'اتلغى التدريب، رجعلك كل اللي دفعته',
             );
           },
+          onBuildBarracks: (slotPosition) => {
+            if (!region) return;
+            const act = slotAction(region, slotPosition, economy, now, 'barracks');
+            if (!act.ok) return;
+            orderTap.current(
+              { regionId: selected, target: 'slot', position: slotPosition },
+              {
+                id: 'build:barracks',
+                kind: 'build',
+                label: 'ثكنة',
+                building: 'barracks',
+                cost: act.cost,
+                short: act.short,
+                durationMs: act.durationMs * decreeMultiplier(map.decree, 'build'),
+                action: act,
+              },
+            );
+          },
+          onUpgradeBarracks: (slotPosition) => {
+            if (!region) return;
+            const act = slotAction(region, slotPosition, economy, now);
+            if (!act.ok) return;
+            orderTap.current(
+              { regionId: selected, target: 'slot', position: slotPosition },
+              {
+                id: 'upgrade',
+                kind: 'upgrade',
+                label: 'رقّي',
+                cost: act.cost,
+                short: act.short,
+                durationMs: act.durationMs * decreeMultiplier(map.decree, 'build'),
+                action: act,
+              },
+            );
+          },
+          onCancelBuild: (q) => {
+            if (q.status === 'in_progress' && confirmCancel !== q.id) {
+              setConfirmCancel(q.id);
+              return;
+            }
+            cancelBuildTap.current(q);
+          },
+          otherBarracks: otherBarracksRegion
+            ? { regionId: otherBarracksRegion.id, name: otherBarracksRegion.name ?? 'أرضك' }
+            : null,
+          onGoOtherBarracks: (rid) => {
+            scene.current?.focusRegion(rid);
+            open(rid, { tab: 'train' });
+          },
         }
       : undefined;
   // Each overlay closes on screen first, then gives back its own history entry (never more).
   const closeArmy = () => {
     setArmyIds(null);
     nav.close('army');
+  };
+  const closeArmies = () => {
+    setArmiesOpen(false);
+    nav.close('armies');
   };
   const closeStock = () => {
     setStockOpen(false);
@@ -781,9 +870,7 @@ export function SeasonMapScreen({
         void checkInbox().catch(() => undefined);
       });
   };
-  openJournal.current = () => {
-    setJournalOpen(true);
-    nav.open('journal');
+  const loadJournals = useCallback(() => {
     setJournalError(null);
     api
       .roomJournals(roomId)
@@ -793,6 +880,11 @@ export function SeasonMapScreen({
         setJournalUnfolded(new Set(list[0] ? [list[0].id] : []));
       })
       .catch((err) => setJournalError(errorMessage(err)));
+  }, [roomId]);
+  openJournal.current = () => {
+    setJournalOpen(true);
+    nav.open('journal');
+    loadJournals();
   };
   const copyJournal = (e: JournalEntry) => {
     // The text is rebuilt with this device's link base so the replay links open the same app.
@@ -955,6 +1047,9 @@ export function SeasonMapScreen({
         return true;
       case 'army':
         setArmyIds(null);
+        return true;
+      case 'armies':
+        setArmiesOpen(false);
         return true;
       case 'armyorder':
         setArmyOrder(null);
@@ -1578,6 +1673,38 @@ export function SeasonMapScreen({
     },
   );
 
+  const ownTabs: OwnRegionTabsUi | undefined =
+    selected && isMine && build && economy
+      ? {
+          tab: regionTab,
+          onTab: (t) => {
+            setConfirmCancel(null);
+            setExpandedSlot(null);
+            setRegionTab(t);
+          },
+          buildUi: {
+            economy,
+            durationMultiplier: build.durationMultiplier ?? 1,
+            faction: build.faction,
+            now,
+            busy,
+            expandedSlot,
+            confirmCancel,
+            onExpandSlot: (pos) => setExpandedSlot(pos),
+            onOrder: (t, o) => orderTap.current(t, o),
+            onCancelBuild: (q) => {
+              if (q.status === 'in_progress' && confirmCancel !== q.id) {
+                setConfirmCancel(q.id);
+                return;
+              }
+              cancelBuildTap.current(q);
+            },
+            onExplain: (text) => say(text, 'bad'),
+            onOpenTrain: () => setRegionTab('train'),
+          },
+        }
+      : undefined;
+
   const card = selected
     ? regionCardModel(
         map,
@@ -1592,6 +1719,7 @@ export function SeasonMapScreen({
           onNoTroops: () => say('مفيش جنود هنا تهجم بيهم. درّب الأول', 'bad'),
         },
         politics,
+        ownTabs,
       )
     : null;
   const food = economy ? foodWarning(economy, now) : null;
@@ -1606,27 +1734,39 @@ export function SeasonMapScreen({
   };
 
   // ---------------------------------------------------------------- overlays and the back gesture
+  const armiesModel = armiesOpen
+    ? myArmiesSheet({
+        map,
+        now,
+        onFocusArmy: (a) => {
+          closeArmies();
+          if (a.status === 'idle' && a.regionId) {
+            scene.current?.focusRegion(a.regionId);
+            open(a.regionId, { tab: 'army' });
+          } else {
+            const loc = a.targetRegionId ?? a.to ?? a.regionId;
+            if (loc) scene.current?.focusRegion(loc);
+          }
+        },
+        onFocusRegion: (rid, tab) => {
+          closeArmies();
+          scene.current?.focusRegion(rid);
+          open(rid, { tab });
+        },
+        onFocusWarning: (w) => {
+          closeArmies();
+          chooseWarning(w);
+        },
+        onClose: closeArmies,
+      })
+    : null;
+
   const menuModel = menuOpen
     ? {
-        title: 'القايمة',
-        maxHeight: 0.6,
+        title: 'المزيد',
+        maxHeight: 0.65,
         onClose: closeMenu,
         blocks: [
-          {
-            k: 'row' as const,
-            title: 'التقارير والإشعارات',
-            subtitle: bellBadge(inbox)
-              ? `${arDigits(bellBadge(inbox))} جديد · ${pushRow(pushState).subtitle}`
-              : 'نتائج المعارك والتحذيرات',
-            value: bellBadge(inbox) ? arDigits(bellBadge(inbox)) : '‹',
-            h: 64,
-            onTap: () => {
-              setMenuOpen(false);
-              setInboxOpen(true);
-              nav.swap('menu', 'inbox');
-              void checkInbox().catch(() => undefined);
-            },
-          },
           {
             k: 'row' as const,
             title: `الموسم · ${roomName}`,
@@ -1646,17 +1786,6 @@ export function SeasonMapScreen({
               if (!economy) return;
               setStockOpen(true);
               nav.open('stock');
-            },
-          },
-          {
-            k: 'row' as const,
-            title: 'الجرنال',
-            subtitle: 'أخبار اليوم والترتيب، وانسخها للواتس',
-            value: '‹',
-            h: 64,
-            onTap: () => {
-              closeMenu();
-              openJournal.current();
             },
           },
           ...(mine
@@ -1736,6 +1865,7 @@ export function SeasonMapScreen({
     march ||
     setupSheet ||
     armyModel ||
+    armiesModel ||
     warningModel ||
     attackSource ||
     replay ||
@@ -1744,6 +1874,58 @@ export function SeasonMapScreen({
   useEffect(() => {
     scene.current?.setDockHidden(dockHidden);
   }, [dockHidden]);
+
+  const anyModalOpen = !!(
+    dockHidden ||
+    menuOpen ||
+    stockOpen ||
+    shieldOpen ||
+    decreeOpen ||
+    pushMode ||
+    away ||
+    inboxOpen ||
+    journalOpen ||
+    pactRegionId
+  );
+  const advisorAction = !anyModalOpen ? computeNextAction(map, now, dismissedAdvice) : null;
+  useEffect(() => {
+    scene.current?.setDockBottomOffset(advisorAction ? 124 : 74);
+  }, [advisorAction]);
+
+  const activeBottomTab: BottomNavTab =
+    menuOpen || stockOpen || shieldOpen || decreeOpen || pushMode || arenaOpen
+      ? 'more'
+      : inboxOpen || journalOpen
+        ? 'news'
+        : armiesOpen
+          ? 'armies'
+          : 'map';
+
+  const handleBottomTab = (tab: BottomNavTab) => {
+    if (tab === 'map') {
+      scene.current?.toggleFar();
+      return;
+    }
+    if (tab === 'armies') {
+      setArmiesOpen(true);
+      nav.open('armies');
+      return;
+    }
+    if (tab === 'news') {
+      if (bellBadge(inbox) > 0) {
+        setInboxOpen(true);
+        nav.open('inbox');
+        void checkInbox().catch(() => undefined);
+      } else {
+        openJournal.current();
+      }
+      return;
+    }
+    setMenuOpen(true);
+    nav.open('menu');
+  };
+
+  const activeWarnCount = activeWarnings(map, now).length;
 
   useEffect(() => {
     if (!map.finalStandings && now >= map.season.endsAt) void reload().catch(() => undefined);
@@ -1798,37 +1980,57 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      <PanelCanvas
-        mode="float"
-        className={`map-tools-host${economy ? ' under-hud' : ''}`}
-        label="أدوات الخريطة"
-        mapToolSeals
-        model={{
-          blocks: [
-            {
-              k: 'tools',
-              items: [
-                { glyph: 'fit' as const, onTap: () => scene.current?.toggleFar() },
-                {
-                  glyph: 'banner' as const,
-                  onTap: () => {
-                    if (!scene.current?.cycleArmies()) say('مفيش جيوش لسه: درّب جنود في ثكنة', 'info');
-                  },
+      {advisorAction && (
+        <PanelCanvas
+          mode="float"
+          className="season-advisor-host"
+          label="الخطوة الجاية"
+          model={{
+            blocks: [
+              advisorPillBlock(
+                advisorAction,
+                () => {
+                  const tg = advisorAction.target;
+                  scene.current?.focusRegion(tg.regionId);
+                  if (tg.kind === 'region') {
+                    open(tg.regionId, {
+                      tab: tg.tab,
+                      ...(tg.slot !== undefined ? { slot: tg.slot } : {}),
+                    });
+                  } else {
+                    open(tg.regionId);
+                  }
                 },
-                {
-                  glyph: 'list' as const,
-                  badge: bellBadge(inbox),
-                  off: pushIsOff(pushState),
-                  onTap: () => {
-                    setMenuOpen(true);
-                    nav.open('menu');
-                  },
-                },
-              ],
-            },
-          ],
-        }}
-      />
+                () =>
+                  setDismissedAdvice((prev) => {
+                    const next = new Set(prev);
+                    next.add(advisorAction.id);
+                    return next;
+                  }),
+              ),
+            ],
+          }}
+        />
+      )}
+      {!mapCovered && (
+        <PanelCanvas
+          mode="float"
+          className="season-bottom-nav-host"
+          label="شريط التنقل"
+          model={{
+            blocks: [
+              bottomNavBlock({
+                active: activeBottomTab,
+                farZoom,
+                warningCount: activeWarnCount,
+                newsBadge: bellBadge(inbox),
+                pushOff: pushIsOff(pushState),
+                onTab: handleBottomTab,
+              }),
+            ],
+          }}
+        />
+      )}
       {march && !march.target && (
         <PanelCanvas
           mode="float"
@@ -1904,7 +2106,10 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      {menuModel && <PanelCanvas mode="modal" label="القايمة" model={menuModel} />}
+      {armiesModel && (
+        <PanelCanvas mode="modal" label="جيوشك" model={{ ...armiesModel, ...(toast ? { toast } : {}) }} />
+      )}
+      {menuModel && <PanelCanvas mode="modal" label="المزيد" model={menuModel} />}
       {shieldOpen && mine && (
         <PanelCanvas
           mode="modal"
@@ -2021,6 +2226,12 @@ export function SeasonMapScreen({
                   action === 'accept' ? 'العهد اتعمل' : 'طلب العهد اترفض',
                 ),
               onClose: closeInbox,
+              onSwitchJournal: () => {
+                setInboxOpen(false);
+                setJournalOpen(true);
+                nav.swap('inbox', 'journal');
+                loadJournals();
+              },
               regionIds: map.regions.map((r) => r.id),
               warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
               goWarning: (armyId) =>
@@ -2060,6 +2271,12 @@ export function SeasonMapScreen({
               watch: (token) => openSharedReplay(token),
               copy: copyJournal,
               onClose: closeJournal,
+              onSwitchInbox: () => {
+                setJournalOpen(false);
+                setInboxOpen(true);
+                nav.swap('journal', 'inbox');
+                void checkInbox().catch(() => undefined);
+              },
             }),
             ...(toast ? { toast } : {}),
           }}

@@ -65,6 +65,7 @@ export interface JournalUi {
   watch: (token: string) => void;
   copy: (e: JournalEntry) => void;
   onClose: () => void;
+  onSwitchInbox?: () => void;
 }
 
 export function journalSheet(
@@ -134,5 +135,23 @@ export function journalSheet(
       const label = ui.copied?.id === e.id ? (ui.copied.ok ? 'اتنسخ ✓' : 'انسخه بإيدك') : 'انسخ للواتس';
       blocks.push({ k: 'button', label, onTap: () => ui.copy(e) }, { k: 'gap', h: 8 });
     }
-  return { title: 'الجرنال', maxHeight: 0.92, onClose: ui.onClose, blocks };
+  return {
+    title: ui.onSwitchInbox ? 'الأخبار' : 'الجرنال',
+    maxHeight: 0.92,
+    onClose: ui.onClose,
+    ...(ui.onSwitchInbox
+      ? {
+          topBar: [
+            {
+              k: 'chips' as const,
+              items: [
+                { label: 'التقارير', on: false, onTap: ui.onSwitchInbox },
+                { label: 'الجرنال', on: true },
+              ],
+            },
+          ],
+        }
+      : {}),
+    blocks,
+  };
 }

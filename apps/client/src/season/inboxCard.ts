@@ -151,6 +151,7 @@ export function inboxSheet(
     now?: number;
     politicsBusy?: boolean;
     actOnPact?: (id: string, action: 'accept' | 'decline') => void;
+    onSwitchJournal?: () => void;
   },
 ): PanelModel {
   const plan = sheetPlan(inbox, loaded);
@@ -223,5 +224,23 @@ export function inboxSheet(
     if (plan.showAll && items.some((i) => i.kind !== 'pact_offer'))
       blocks.push({ k: 'button', label: 'تمام على الكل', color: 'grey', onTap: handlers.okAll });
   }
-  return { title: 'الواردات', maxHeight: 0.8, onClose: handlers.onClose, blocks };
+  return {
+    title: handlers.onSwitchJournal ? 'الأخبار' : 'الواردات',
+    maxHeight: 0.8,
+    onClose: handlers.onClose,
+    ...(handlers.onSwitchJournal
+      ? {
+          topBar: [
+            {
+              k: 'chips' as const,
+              items: [
+                { label: 'التقارير', on: true },
+                { label: 'الجرنال', on: false, onTap: handlers.onSwitchJournal },
+              ],
+            },
+          ],
+        }
+      : {}),
+    blocks,
+  };
 }

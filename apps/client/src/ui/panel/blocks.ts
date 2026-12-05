@@ -128,6 +128,8 @@ export type PanelModel = {
   topBar?: Block[];
   /** Scroll the body to the heading with this anchor each time `n` changes. */
   scrollTo?: { id: string; n: number };
+  /** Reset scroll to the top whenever this key changes (e.g. switching region tabs). */
+  scrollKey?: string;
   onClose?: () => void;
   /** Float: briefly reveal a new world result. */
   entrance?: boolean;

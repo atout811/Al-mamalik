@@ -17,6 +17,7 @@ export type OverlayId =
   | 'card'
   | 'march'
   | 'army'
+  | 'armies'
   | 'armyorder'
   | 'warning'
   | 'stock'

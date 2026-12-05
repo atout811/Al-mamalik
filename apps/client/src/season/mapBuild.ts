@@ -86,6 +86,7 @@ export type BuildHandlers = {
   onOrder: (t: BuildTarget, o: RingOption) => void;
   onCancel: (entry: BuildQueueEntryView) => void;
   onExplain: (text: string) => void;
+  onPickTarget?: (t: BuildTarget) => void;
   onSpotlight?: (regionId: string | null) => void;
   onTrain?: (regionId: string) => void;
   onFormation?: (regionId: string) => void;
@@ -119,6 +120,7 @@ export class MapBuild {
   private dockCells: DockCell[] = [];
   private dockSig = '';
   private dockHidden = false;
+  private bottomOffset = 72;
   private lastTick = -1e9;
   private readonly done = new Map<string, DockDone>();
 
@@ -146,6 +148,13 @@ export class MapBuild {
     this.dockHidden = hidden;
     this.syncDockVisibility();
     if (hidden) this.closeRing();
+  }
+
+  setBottomOffset(px: number) {
+    const next = Math.max(16, Math.round(px));
+    if (next === this.bottomOffset) return;
+    this.bottomOffset = next;
+    if (this.dockCells.length) this.placeDock();
   }
 
   private syncDockVisibility() {
@@ -879,7 +888,8 @@ export class MapBuild {
     if (!canPick) return false;
     const t = this.pick(sx, sy);
     if (!t) return false;
-    this.openRegion(t.regionId, t);
+    if (this.on.onPickTarget) this.on.onPickTarget(t);
+    else this.openRegion(t.regionId, t);
     return true;
   }
 
@@ -1036,7 +1046,7 @@ export class MapBuild {
     const { w, h } = this.h.size();
     const n = this.dockCells.length;
     const total = n * DOCK_D + (n - 1) * DOCK_GAP;
-    const y = h - 16 - DOCK_PILL_H - 2 - DOCK_D / 2;
+    const y = h - this.bottomOffset - DOCK_PILL_H - 2 - DOCK_D / 2;
     this.dockCells.forEach((cell, i) => {
       cell.x = w / 2 + total / 2 - DOCK_D / 2 - i * (DOCK_D + DOCK_GAP);
       cell.y = y;

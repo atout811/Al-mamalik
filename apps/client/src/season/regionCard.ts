@@ -1,7 +1,8 @@
 /**
- * The region card: a bottom sheet with the region's owner, terrain, richness, sites and stars, and free slots.
- * What is hidden by the fog says so. Building happens on the map (ring menu, `mapBuild.ts`), so your own
- * region's card only points there.
+ * The region card: a bottom sheet for any tapped region on the map.
+ * - Own regions use the unified 3-tab sheet (`الأرض والبناء` · `التدريب` · `الجيش`) with a pinned
+ *   3-tab bar, 2×2 empty-slot builder, zero-scroll trainer, and army/defence actions.
+ * - Foreign, bandit, and unseen regions show fog/politics/scouting/attack details.
  */
 import {
   decreeMultiplier,
@@ -14,9 +15,8 @@ import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
-import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
-import type { Faction } from '../ui/tsAssets.ts';
 import type { AttackOption } from './marchView.ts';
+import { buildTabBlocks, regionTabsBar, type RegionBuildUi, type RegionTab } from './regionBuildCard.ts';
 import {
   COLOR_FACTION,
   ensureSiteTextures,
@@ -27,8 +27,11 @@ import {
   STAR_KEY,
   TERRAIN_NAME,
 } from './siteArt.ts';
+import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
+import { countTotal } from './trainView.ts';
+import type { Faction } from '../ui/tsAssets.ts';
 
-/** What the card needs of the build state: the stockpile (for the train rows), art colour and busy flag. */
+/** What the card needs of the build state: the stockpile, art colour and busy flag. */
 export type BuildUi = {
   economy: KingdomEconomyView;
   durationMultiplier?: number;
@@ -52,10 +55,9 @@ const RIBBON_FOR_COLOR: readonly BannerColor[] = [
   'red',
 ];
 
-/** The card never covers more than this share of the screen: the dimmed map stays visible above it. */
+/** Foreign/unseen cards keep more of the dimmed map visible above them. */
 const SHEET_MAX = 0.7;
-/** Your own region holds the build rows: a taller sheet, the map still shows above it. */
-const OWN_SHEET_MAX = SHEET_MAX;
+const OWN_SHEET_MAX = 0.8;
 const ROW_H = 54;
 const ROW_GAP = 8;
 
@@ -106,7 +108,6 @@ function sitesBlock(region: MapViewRegion): Block {
         row.add(
           kitText(scene, w - 62, ROW_H / 2, SITE_NAME[s.kind], { size: 17, bold: true }).setOrigin(1, 0.5),
         );
-        // Stars on the end side, read right to left like the name.
         for (let k = 0; k < 3; k++) {
           row.add(
             scene.add
@@ -157,6 +158,12 @@ function attackBlocks(
   return out;
 }
 
+export type OwnRegionTabsUi = {
+  tab: RegionTab;
+  onTab: (t: RegionTab) => void;
+  buildUi: RegionBuildUi;
+};
+
 export function regionCardModel(
   map: SeasonMapView,
   regionId: string,
@@ -178,13 +185,14 @@ export function regionCardModel(
       truce: boolean;
     };
   },
-  /** Own region card: the pinned [بناء] [تدريب] [هجوم] bar scrolls the card or opens the attack. */
+  /** Own region card: jump helpers + fallback when no troops exist. */
   jump?: {
     scrollTo?: { id: string; n: number };
     onJump: (id: 'train') => void;
     onNoTroops: () => void;
   },
   politics: readonly Block[] = [],
+  ownTabs?: OwnRegionTabsUi,
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -209,6 +217,72 @@ export function regionCardModel(
     };
   }
 
+  // Own region: unified 3-tab sheet (الأرض والبناء · التدريب · الجيش)
+  if (mine && build && ownTabs) {
+    const tab = ownTabs.tab;
+    const buildBadge = build.economy.queue.filter((q) => q.regionId === r.id).length;
+    const trainBadge = build.economy.training.filter((t) => t.regionId === r.id).length;
+    const standingCount = map.armies
+      .filter((a) => a.mine && a.status === 'idle' && a.regionId === r.id)
+      .reduce((n, a) => n + countTotal(a.units ?? {}), 0);
+    const armyCount = countTotal(r.garrison ?? {}) + standingCount;
+
+    const blocks: Block[] = [];
+    if (war?.danger) blocks.push(dangerChip(war.danger));
+
+    if (tab === 'build') {
+      blocks.push(...buildTabBlocks(r, ownTabs.buildUi));
+    } else if (tab === 'train') {
+      if (train) blocks.push(...trainBlocks(r, train));
+    } else {
+      if (train) {
+        blocks.push(...garrisonBlocks(map, r, train));
+        if (train.onFormation) {
+          blocks.push({
+            k: 'button',
+            label: 'رتّب تشكيلة الدفاع',
+            color: 'blue',
+            onTap: train.onFormation,
+          });
+        }
+        if (war?.onAttack) {
+          blocks.push({ k: 'button', label: 'هجوم: ابعت جيش من هنا', color: 'red', onTap: war.onAttack });
+        } else {
+          blocks.push({
+            k: 'button',
+            label: 'هجوم: درّب جنود الأول',
+            color: 'grey',
+            onTap: () => {
+              jump?.onNoTroops();
+              ownTabs.onTab('train');
+            },
+          });
+        }
+      }
+    }
+
+    return {
+      title: r.isCapital ? `${r.name ?? 'أرض'} · عاصمتك` : (r.name ?? 'أرضك'),
+      siteArt: true,
+      buildingArt: build.faction,
+      unitArt: build.faction,
+      maxHeight: OWN_SHEET_MAX,
+      scrollKey: `${r.id}:${tab}`,
+      onClose,
+      topBar: [
+        regionTabsBar({
+          tab,
+          onTab: ownTabs.onTab,
+          buildBadge,
+          trainBadge,
+          armyCount,
+        }),
+      ],
+      blocks,
+    };
+  }
+
+  // Fallback / foreign / bandit / observer region card
   const who = owner ? (mine ? `${owner.name} · إنت` : owner.name) : 'قطاع طرق';
   const role = mine
     ? r.isCapital
@@ -242,26 +316,7 @@ export function regionCardModel(
     });
   }
   if (war?.danger) blocks.splice(2, 0, dangerChip(war.danger));
-  if (mine && build) {
-    blocks.splice(blocks.length - 1, 1);
-    if (r.economy && !r.economy.supplied)
-      blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
-    if (train) blocks.push(...trainBlocks(r, train));
-  }
-  if (mine && train) {
-    if (train.onFormation)
-      blocks.push({
-        k: 'row',
-        title: 'التشكيلة',
-        subtitle: 'رتّب الفرق اللي بتدافع عن الإقليم',
-        value: '‹',
-        h: 64,
-        onTap: train.onFormation,
-      });
-    blocks.push(...garrisonBlocks(map, r, train));
-    if (war?.onAttack)
-      blocks.push({ k: 'button', label: 'هجوم: ابعت جيش من هنا', color: 'red', onTap: war.onAttack });
-  } else if (mine) {
+  if (mine) {
     const troops = Object.values(r.garrison ?? {}).reduce((s, n) => s + (n ?? 0), 0);
     blocks.push({
       k: 'card',
@@ -290,25 +345,9 @@ export function regionCardModel(
   return {
     siteArt: true,
     ...(build ? { buildingArt: build.faction, unitArt: build.faction } : {}),
-    maxHeight: mine && build ? OWN_SHEET_MAX : SHEET_MAX,
+    maxHeight: SHEET_MAX,
     onClose,
     blocks,
-    ...(mine && build && jump
-      ? {
-          topBar: [
-            {
-              k: 'buttons' as const,
-              items: [
-                { label: 'تدريب', color: 'blue' as const, onTap: () => jump.onJump('train') },
-                ...(train?.onFormation
-                  ? [{ label: 'التشكيلة', color: 'blue' as const, onTap: train.onFormation }]
-                  : []),
-              ],
-            },
-          ],
-          ...(jump.scrollTo ? { scrollTo: jump.scrollTo } : {}),
-        }
-      : {}),
   };
 }
 
@@ -324,13 +363,14 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
   const art: PanelModel = { blocks: [], siteArt: true, buildingArt: faction, unitArt: faction };
   if (!capital || !economy) return art;
   const noop = () => undefined;
+  const buildMult = decreeMultiplier(map.decree ?? null, 'build');
   const card = regionCardModel(
     map,
     capital,
     noop,
     {
       economy,
-      durationMultiplier: decreeMultiplier(map.decree ?? null, 'build'),
+      durationMultiplier: buildMult,
       faction,
       now,
       busy: false,
@@ -338,6 +378,7 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
     {
       economy,
       durationMultiplier: decreeMultiplier(map.decree ?? null, 'train'),
+      buildDurationMultiplier: buildMult,
       faction,
       now,
       busy: false,
@@ -353,6 +394,25 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
     },
     { onAttack: noop },
     { onJump: noop, onNoTroops: noop },
+    [],
+    {
+      tab: 'build',
+      onTab: noop,
+      buildUi: {
+        economy,
+        durationMultiplier: buildMult,
+        faction,
+        now,
+        busy: false,
+        expandedSlot: null,
+        confirmCancel: null,
+        onExpandSlot: noop,
+        onOrder: noop,
+        onCancelBuild: noop,
+        onExplain: noop,
+        onOpenTrain: noop,
+      },
+    },
   );
   return card ?? art;
 }
