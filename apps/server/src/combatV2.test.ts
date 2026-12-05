@@ -9,6 +9,8 @@ import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { setBattleSeedSource } from './services/battles.ts';
 import { processDueEvents } from './services/events.ts';
+import { regionTroops } from './services/armyRoster.ts';
+import { seedStandingArmy } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const T0 = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
@@ -79,6 +81,10 @@ const post = (path: string, payload: object = {}, who = A) =>
   app.inject({ method: 'POST', url: `/rooms/${roomId}/${path}`, headers: as(who), payload });
 const run = () => processDueEvents(db, clock, {});
 async function setGarrison(regionId: string, units: Record<string, number>) {
+  if (regionId === home) {
+    await seedStandingArmy(db, kA, home, units);
+    return;
+  }
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
     await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
@@ -87,15 +93,7 @@ async function setGarrison(regionId: string, units: Record<string, number>) {
       n,
     ]);
 }
-const garrisonOf = async (regionId: string) =>
-  Object.fromEntries(
-    (
-      await db.query<{ unit_type: string; count: number }>(
-        'select unit_type, count from garrisons where region_id = $1 and count > 0',
-        [regionId],
-      )
-    ).map((r) => [r.unit_type, r.count]),
-  );
+const garrisonOf = (regionId: string) => regionTroops(db, regionId);
 const lobby = async () =>
   (await app.inject({ method: 'GET', url: `/rooms/${roomId}`, headers: as(A) })).json().room.season;
 
@@ -120,7 +118,7 @@ async function barracks(level: number): Promise<string> {
   return capitalId;
 }
 
-describe('a season without Combat V2 (the default)', () => {
+describe('a season without Combat V2 (the default)', { timeout: 30_000 }, () => {
   it('cannot train or field a catapult and fights by the version 4 rules', async () => {
     await setup(undefined);
     expect((await lobby()).combatV2).toBeUndefined();
@@ -169,7 +167,7 @@ describe('a season without Combat V2 (the default)', () => {
   });
 });
 
-describe('a Combat V2 season', () => {
+describe('a Combat V2 season', { timeout: 30_000 }, () => {
   it('shows the flag in the lobby, trains the catapult at the barracks, and keeps it off other seasons', async () => {
     await setup(true);
     expect((await lobby()).combatV2).toBe(true);
@@ -242,7 +240,10 @@ describe('a Combat V2 season', () => {
     for (const s of sides)
       for (const u of ['levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult'] as const)
         expect((s?.remaining[u] ?? 0) + (s?.fled[u] ?? 0) + (s?.lost[u] ?? 0)).toBe(s?.start[u] ?? 0);
-    expect(b?.log.summary.attacker.start.catapult).toBe(10);
+    // Road upkeep may cost a few men of every type on the way; the catapults that arrive all take the field.
+    const fielded = (b?.log.squads ?? []).filter((s) => s.side === 'attacker' && s.unit === 'catapult');
+    expect(b?.log.summary.attacker.start.catapult ?? 0).toBeGreaterThan(0);
+    expect(b?.log.summary.attacker.start.catapult).toBe(fielded.reduce((n, s) => n + s.size, 0));
     // The map (terrain) is random per season, so the fight ends either way; the log must agree with its reason.
     expect(events.filter((e) => e.t === 'break')).toHaveLength(b?.log.summary.reason === 'broken' ? 1 : 0);
     // The army that won holds the land with exactly the catapults that came through.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
+import { destroyGame } from './gameLife.ts';
 import type { AtlasScene } from './AtlasScene.ts';
 import { PIXEL_ART_CONFIG } from './tsAssets.ts';
 
@@ -54,7 +55,7 @@ export function AtlasCanvas<T extends AtlasScene>({
       stopped = true;
       window.clearTimeout(timeout);
       sceneRef.current = null;
-      game?.destroy(true);
+      destroyGame(game);
     };
   }, [sceneRef, pixelArt, interactive, maxDpr]);
 

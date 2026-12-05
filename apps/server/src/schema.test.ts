@@ -81,8 +81,10 @@ describe('schema v2', () => {
       'room_members',
       'rooms',
       'scheduled_events',
+      'scouting_reports',
       'seasons',
       'training_queue',
+      'treaties',
     ]);
     const noRls = await db.query<{ relname: string }>(
       `select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace

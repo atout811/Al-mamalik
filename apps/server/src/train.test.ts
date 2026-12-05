@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
-  GARRISON_MOVE_MINUTES,
   TRAIN_UNITS,
   trainMs,
   upkeepPerHour,
@@ -12,6 +11,7 @@ import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { recomputeEconomy } from './services/build.ts';
+import { createArmy } from './services/armyRoster.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const T0 = Date.UTC(2026, 11, 1, 12);
@@ -30,7 +30,7 @@ let roomId = '';
 beforeEach(async () => {
   clock = T0;
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  app = buildApp({ db, verifyToken: verifier, now: () => clock, mapSeed: () => 'test-8' });
   for (const [who, name] of [
     [A, 'كريم'],
     [B, 'منى'],
@@ -90,12 +90,14 @@ const garrisonOf = async (regionId: string) =>
   );
 
 describe('train', () => {
-  it('needs a finished barracks, then a batch finishes into the garrison with upkeep and a push', async () => {
+  it('needs a finished barracks, then a batch finishes into the royal army with upkeep and a push', async () => {
     const { region } = await capital();
     expect((await post('train', { regionId: region.id, unit: 'spearman', count: 5 })).json().error).toBe(
       'no_barracks',
     );
     await withBarracks();
+    const { me } = await capital();
+    await createArmy(db, me.id, region.id, {});
     const before = eco(await post('train', { regionId: region.id, unit: 'levy', count: 1 }));
     clock += 1; // let the levy finish later
     const res = await post('train', { regionId: region.id, unit: 'spearman', count: 10 });
@@ -109,14 +111,52 @@ describe('train', () => {
 
     clock += trainMs('levy', 1, 1) + trainMs('spearman', 10, 1) + MIN;
     await processDueEvents(db, clock, {});
-    expect(await garrisonOf(region.id)).toEqual({ levy: 1, spearman: 10 });
+    expect(await garrisonOf(region.id)).toEqual({});
     const after = eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) }));
     expect(after.training).toEqual([]);
     expect(after.upkeep).toEqual(upkeepPerHour({ levy: 1, spearman: 10 }));
     const map = await getMap();
     expect(map.regions.find((r) => r.id === region.id)?.garrison).toEqual({ levy: 1, spearman: 10 });
+    expect(map.armies.find((a) => a.name === 'الجيش الملكي')).toMatchObject({
+      status: 'idle',
+      regionId: region.id,
+      units: { levy: 1, spearman: 10 },
+    });
     const push = await db.query('select title from push_outbox');
     expect(push.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('founds armies off-capital, then holds batches in reserve until an army arrives', async () => {
+    const { map, me, region } = await capital();
+    const neighbors = map.regions.filter((r) => r.ownerId === me.id && r.id !== region.id);
+    const [first, second] = neighbors;
+    if (!first || !second) throw new Error('expected two starting regions');
+    const train = async (regionId: string) => {
+      await db.query(
+        "update region_slots set building = 'barracks', level = 1 where region_id = $1 and position = 0",
+        [regionId],
+      );
+      expect((await post('train', { regionId, unit: 'levy', count: 5 })).statusCode).toBe(200);
+      clock += trainMs('levy', 5, 1) + MIN;
+      await processDueEvents(db, clock, {});
+    };
+    await train(first.id);
+    const army = (await getMap()).armies.find((a) => a.regionId === first.id);
+    expect(army?.units).toEqual({ levy: 5 });
+    await createArmy(db, me.id, region.id, {});
+    await train(second.id);
+    expect(await garrisonOf(second.id)).toEqual({ levy: 5 });
+    const res = await post(`armies/${army?.id}/move`, { targetRegionId: second.id });
+    expect(res.statusCode).toBe(200);
+    clock = res.json().arrivesAt;
+    await processDueEvents(db, clock, {});
+    await processDueEvents(db, clock, {});
+    expect(await garrisonOf(second.id)).toEqual({});
+    expect((await getMap()).armies.find((a) => a.id === army?.id)).toMatchObject({
+      regionId: second.id,
+      status: 'idle',
+      units: { levy: 10 },
+    });
   });
 
   it('upkeep lowers the stored rate below production', async () => {
@@ -173,58 +213,6 @@ describe('train', () => {
     expect(out.training).toHaveLength(1);
     expect(out.training[0]?.status).toBe('in_progress');
     expect(TRAIN_UNITS.levy.cost.food).toBe(20);
-  });
-});
-
-describe('move_garrison', () => {
-  it('troops leave one garrison, count in neither while walking, then land', async () => {
-    const regionId = await withBarracks();
-    await post('train', { regionId, unit: 'levy', count: 10 });
-    clock += trainMs('levy', 10, 1) + MIN;
-    await processDueEvents(db, clock, {});
-    const { map, me, region } = await capital();
-    const own = map.regions.filter((r) => r.ownerId === me.id && r.id !== region.id);
-    const road = map.roads.find(
-      ([a, b]) =>
-        (a === region.id && own.some((o) => o.id === b)) || (b === region.id && own.some((o) => o.id === a)),
-    );
-    if (!road) throw new Error('NOROAD');
-    const to = road[0] === region.id ? road[1] : road[0];
-    const res = await post('garrison/move', { fromRegionId: region.id, toRegionId: to, units: { levy: 4 } });
-    expect(res.statusCode).toBe(200);
-    expect(eco(res).moves[0]).toMatchObject({ fromRegionId: region.id, toRegionId: to, units: { levy: 4 } });
-    expect(await garrisonOf(region.id)).toEqual({ levy: 6 });
-    expect(await garrisonOf(to)).toEqual({});
-    expect(eco(res).upkeep.food).toBe(5); // walkers still eat
-    clock += GARRISON_MOVE_MINUTES * MIN + MIN;
-    await processDueEvents(db, clock, {});
-    expect(await garrisonOf(to)).toEqual({ levy: 4 });
-    expect(
-      eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) })).moves,
-    ).toEqual([]);
-    expect(
-      (await post('garrison/move', { fromRegionId: region.id, toRegionId: to, units: { levy: 9 } })).json()
-        .error,
-    ).toBe('not_enough_troops');
-    expect(
-      (
-        await post('garrison/move', { fromRegionId: region.id, toRegionId: region.id, units: { levy: 1 } })
-      ).json().error,
-    ).toBe('same_region');
-  });
-
-  it('refuses a region you do not own', async () => {
-    const { map, region } = await capital();
-    const foreign =
-      map.regions.find((r) => r.ownerId && r.ownerId !== map.myKingdomId)?.id ??
-      map.regions.find((r) => r.ownerId === null)?.id;
-    if (!foreign) return;
-    const res = await post('garrison/move', {
-      fromRegionId: region.id,
-      toRegionId: foreign,
-      units: { levy: 1 },
-    });
-    expect([403, 404, 409]).toContain(res.statusCode);
   });
 });
 

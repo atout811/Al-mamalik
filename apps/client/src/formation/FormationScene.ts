@@ -53,6 +53,7 @@ import { paintRiver } from '../ui/riverArt.ts';
 import { squadSlots } from '../arena/layout.ts';
 import { rosterUnits } from '../rules.ts';
 import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
+import { applyPreset, ATTACK_PRESETS, type AttackPresetId } from './forecast.ts';
 import { drawTerrainGlyph } from './terrainGlyph.ts';
 import { featureSpot, FORD_LABEL, terrainMarks, type TerrainMarks } from './terrainMarks.ts';
 import {
@@ -78,7 +79,9 @@ import {
 } from './draft.ts';
 import {
   cellAt,
+  FE_FORECAST,
   FE_HEADER,
+  FE_TBAR,
   formationLayout,
   inRect,
   RESERVE_LABEL_W,
@@ -126,6 +129,10 @@ export interface FormationSceneOpts {
   readonly onTemplates: () => void;
   readonly onClose: () => void;
   readonly onBarracks: () => void;
+  /** Plan preview (batch 2): the one-line matchup forecast for these squads; omitted = no line. */
+  readonly forecast?: (cells: Draft['cells']) => string;
+  /** Attack mode: the three built-in shapes (إسفين، سور، كمّاشة) in the template bar. */
+  readonly presets?: boolean;
 }
 
 type Press =
@@ -193,6 +200,7 @@ export class FormationScene extends Phaser.Scene {
   private modalOpen = false;
   private counter?: Phaser.GameObjects.Text;
   private saveBtn?: KitButton;
+  private waitingForView = false;
 
   constructor(
     private readonly opts: FormationSceneOpts,
@@ -212,12 +220,15 @@ export class FormationScene extends Phaser.Scene {
   create() {
     this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(WORLD.grass);
+    // Booted before the server answered: the art is in, the board comes with the first view (`refresh`).
+    this.waitingForView = !this.opts.view();
+    if (this.waitingForView) return;
     prepareKit(this);
     registerTsAnimations(this);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
     this.riverField = this.opts.view().terrain === 'river';
-    this.L = formationLayout(this.w, this.h, COLS, ROWS, this.riverField);
+    this.L = formationLayout(this.w, this.h, COLS, ROWS, this.riverField, !!this.opts.forecast);
     this.draft = this.opts.draft();
     this.sel = null;
     this.paintGround();
@@ -248,6 +259,10 @@ export class FormationScene extends Phaser.Scene {
   /** The host replaced the draft (template picked, saved, reloaded). */
   refresh() {
     if (!this.sys.isActive()) return;
+    if (this.waitingForView) {
+      if (this.opts.view()) this.scene.restart();
+      return;
+    }
     this.draft = this.opts.draft();
     if (this.sel?.kind === 'squad' && !this.draft.cells[this.sel.index]) this.sel = null;
     if (this.sel?.kind === 'piece' && !this.draft.fortPieces[this.sel.index]) this.sel = null;
@@ -961,13 +976,17 @@ export class FormationScene extends Phaser.Scene {
     const T = this.L.tbar;
     const t = v.templates.find((x) => x.id === v.templateId);
     const edited = t && !sameSquads(this.draft, this.opts.saved());
+    const presets = this.opts.presets ? ATTACK_PRESETS : [];
     const label = t
-      ? `القالب: ${t.name}${edited ? ' (متعدل)' : ''}`
-      : v.source === 'auto' && sameSquads(this.draft, this.opts.saved())
-        ? 'القالب: تلقائي'
-        : 'بدون قالب';
+      ? `${presets.length ? '' : 'القالب: '}${t.name}${edited ? ' (متعدل)' : ''}`
+      : presets.length
+        ? 'قوالب'
+        : v.source === 'auto' && sameSquads(this.draft, this.opts.saved())
+          ? 'القالب: تلقائي'
+          : 'بدون قالب';
+    const cy = T.y + FE_TBAR / 2;
     const chip = (x: number, w: number, text: string, on: boolean, onTap: () => void) => {
-      const c = this.add.container(x, T.y + T.h / 2);
+      const c = this.add.container(x, cy);
       const g = this.add.graphics();
       g.fillStyle(on ? GOLD : WORLD.paper, 1).lineStyle(2, WORLD.ink, 1);
       g.fillRoundedRect(0, -22, w, 44, 12).strokeRoundedRect(0, -22, w, 44, 12);
@@ -976,7 +995,7 @@ export class FormationScene extends Phaser.Scene {
       c.add([g, tx]).setDepth(4100);
       // The touch target is a plain zone over the chip (44 px tall, the whole width).
       const zone = this.add
-        .zone(x + w / 2, T.y + T.h / 2, w, 44)
+        .zone(x + w / 2, cy, w, 44)
         .setInteractive({ useHandCursor: true })
         .setDepth(4101);
       zone.on('pointerdown', () => c.setScale(0.97));
@@ -990,15 +1009,55 @@ export class FormationScene extends Phaser.Scene {
       this.ui.push(c, zone);
     };
     const hasPieces = this.draft.fortPieces.length > 0;
-    const pw = hasPieces ? Math.min(120, this.w * 0.32) : 0;
-    const tw = this.w - 24 - (hasPieces ? pw + 8 : 0);
-    chip(this.w - 12 - tw, tw, `${label}  ▾`, false, () => this.opts.onTemplates());
-    if (hasPieces)
-      chip(12, pw, 'قطع الحصن', this.piecesMode, () => {
-        this.piecesMode = !this.piecesMode;
-        this.sel = null;
-        this.render();
+    if (presets.length) {
+      // Attack: the template menu on the start side, then one tap per built-in shape (8 px apart).
+      const gap = 8;
+      const tw = Math.min(130, Math.max(96, (this.w - 24) * 0.3));
+      const pw = (this.w - 24 - tw - gap * presets.length) / presets.length;
+      chip(this.w - 12 - tw, tw, `${label}  ▾`, false, () => this.opts.onTemplates());
+      presets.forEach((p, i) => {
+        const x = this.w - 12 - tw - (i + 1) * (pw + gap);
+        chip(x, pw, p.nameAr, false, () => this.preset(p.id));
       });
+    } else {
+      const pw = hasPieces ? Math.min(120, this.w * 0.32) : 0;
+      const tw = this.w - 24 - (hasPieces ? pw + 8 : 0);
+      chip(this.w - 12 - tw, tw, `${label}  ▾`, false, () => this.opts.onTemplates());
+      if (hasPieces)
+        chip(12, pw, 'قطع الحصن', this.piecesMode, () => {
+          this.piecesMode = !this.piecesMode;
+          this.sel = null;
+          this.render();
+        });
+    }
+    // Plan preview: one line under the chips (paper band, ink text, 13 px+).
+    if (this.opts.forecast) {
+      const line = this.opts.forecast(this.draft.cells);
+      const tx = kitText(this, this.w / 2, T.y + FE_TBAR + FE_FORECAST / 2 - 3, line, {
+        size: 13,
+        bold: true,
+        align: 'center',
+        color: COLORS.ink,
+      }).setDepth(4100);
+      if (tx.width > this.w - 28) tx.setScale((this.w - 28) / tx.width);
+      this.ui.push(tx);
+    }
+  }
+
+  /** A built-in attack shape, filled from this army's soldiers in one tap (the shared fill rule). */
+  private preset(id: AttackPresetId) {
+    const cells = applyPreset(id, this.ctx.garrison);
+    if (!cells.length) {
+      this.toast('مفيش جنود كفاية للتشكيلة دي', 'bad');
+      return;
+    }
+    this.sel = null;
+    this.piecesMode = false;
+    this.setDraft({ cells, fortPieces: [] });
+    play('tap');
+    this.render();
+    const name = ATTACK_PRESETS.find((p) => p.id === id)?.nameAr ?? '';
+    this.toast(`تشكيلة ال${name} جاهزة ✓`, 'good');
   }
 
   private drawFooter() {

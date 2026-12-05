@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
+import { destroyGame } from '../gameLife.ts';
 import {
   BUILDING_SIZE,
   FACTIONS,
@@ -444,7 +445,7 @@ export function KitDemo() {
     return () => {
       stopped = true;
       window.clearTimeout(t);
-      game?.destroy(true);
+      destroyGame(game);
     };
   }, []);
   return <div ref={host} dir="ltr" style={{ width: W, margin: '0 auto', background: '#000' }} />;

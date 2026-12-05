@@ -10,7 +10,6 @@ import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import type { StockAmounts, StockCost } from '../config/economy.ts';
 import {
   BARRACKS_LEVELS,
-  GARRISON_MOVES_MAX,
   DESERTION_HOURLY_LOSS,
   HOME_GUARD,
   STARVATION_HOURLY_LOSS,
@@ -154,36 +153,4 @@ export function withHomeGuard(
   return militia
     ? { counts: { ...garrison, levy: (garrison.levy ?? 0) + militia }, militia }
     : { counts: garrison, militia: 0 };
-}
-
-// ----------------------------------------------------------------------------------------------
-// Garrison moves
-// ----------------------------------------------------------------------------------------------
-
-export type MoveRefusal =
-  'same_region' | 'not_your_region' | 'no_road' | 'bad_units' | 'not_enough_troops' | 'too_many_moves';
-
-export interface MoveRequest {
-  readonly fromOwned: boolean;
-  readonly toOwned: boolean;
-  readonly sameRegion: boolean;
-  readonly adjacent: boolean;
-  readonly units: SimCounts;
-  readonly available: SimCounts;
-  readonly inFlight: number;
-}
-
-export function planGarrisonMove(r: MoveRequest): MoveRefusal | null {
-  if (r.sameRegion) return 'same_region';
-  if (!r.fromOwned || !r.toOwned) return 'not_your_region';
-  if (!r.adjacent) return 'no_road';
-  let any = false;
-  for (const [k, n] of Object.entries(r.units)) {
-    if (!isSimUnit(k) || !Number.isInteger(n) || (n ?? 0) < 0) return 'bad_units';
-    if ((n ?? 0) > (r.available[k] ?? 0)) return 'not_enough_troops';
-    if ((n ?? 0) > 0) any = true;
-  }
-  if (!any) return 'bad_units';
-  if (r.inFlight >= GARRISON_MOVES_MAX) return 'too_many_moves';
-  return null;
 }

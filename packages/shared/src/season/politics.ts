@@ -1,0 +1,112 @@
+import { z } from 'zod';
+import { ABSENCE_SHIELD, NON_AGGRESSION, SCOUT } from '../config/politicsV2.ts';
+import { realHoursMs, type SeasonClock } from '../time/clock.ts';
+import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
+import type { SimCounts } from '../training/training.ts';
+
+export const ShieldCommand = z.object({ action: z.enum(['activate', 'end']) });
+export const ScoutCommand = z.object({ regionId: z.string().uuid() });
+const [short, medium, long] = NON_AGGRESSION.durations;
+export const ProposePactCommand = z.object({
+  regionId: z.string().uuid(),
+  hours: z.union([z.literal(short), z.literal(medium), z.literal(long)]),
+});
+export type ProposePactCommand = z.infer<typeof ProposePactCommand>;
+export const PactActionCommand = z.object({ action: z.enum(['accept', 'decline', 'cancel']) });
+export type PactAction = z.infer<typeof PactActionCommand>['action'];
+
+export const timedActive = (until: number | null, now: number): boolean => until !== null && until > now;
+
+export const shieldRemaining = (used: number): number =>
+  ABSENCE_SHIELD.seasonHours - used * ABSENCE_SHIELD.blockHours;
+
+export function shieldActivationError(used: number, active: boolean, marching: boolean) {
+  if (active) return 'shield_already_active';
+  if (shieldRemaining(used) < ABSENCE_SHIELD.blockHours) return 'shield_spent';
+  return marching ? 'shield_armies_marching' : null;
+}
+
+export function shieldMarchError(ownUntil: number | null, targetUntil: number | null, now: number) {
+  if (timedActive(ownUntil, now)) return 'own_shield_active';
+  return timedActive(targetUntil, now) ? 'target_shield_active' : null;
+}
+
+export interface ScoutReport {
+  readonly approxTotal: number;
+  readonly majority: SimUnit | null;
+  readonly fortLevel: number;
+  readonly scoutedAt: number;
+  readonly nextScoutAt: number;
+}
+
+export function scoutError(
+  owned: boolean,
+  adjacent: boolean,
+  last: number | null,
+  clock: SeasonClock,
+  now: number,
+) {
+  if (owned || !adjacent) return 'scout_border_only';
+  return last !== null && last + realHoursMs(clock, SCOUT.cooldownHours) > now ? 'scout_cooldown' : null;
+}
+
+export function scoutReport(
+  counts: SimCounts,
+  fortLevel: number,
+  clock: SeasonClock,
+  now: number,
+): ScoutReport {
+  const total = ALL_SIM_UNITS.reduce((sum, unit) => sum + (counts[unit] ?? 0), 0);
+  const majority = ALL_SIM_UNITS.reduce<SimUnit | null>(
+    (best, unit) => ((counts[unit] ?? 0) > (best ? (counts[best] ?? 0) : 0) ? unit : best),
+    null,
+  );
+  return {
+    approxTotal: Math.round(total / SCOUT.rounding) * SCOUT.rounding,
+    majority,
+    fortLevel,
+    scoutedAt: now,
+    nextScoutAt: now + realHoursMs(clock, SCOUT.cooldownHours),
+  };
+}
+
+export interface PublicPact {
+  readonly id: string;
+  readonly kingdoms: readonly [string, string];
+  readonly endsAt: number;
+  readonly cancelling: boolean;
+}
+
+export interface PactState {
+  readonly proposer: string;
+  readonly recipient: string;
+  readonly status: 'proposed' | 'active' | 'declined' | 'expired' | 'ended' | 'betrayed';
+  readonly proposalEndsAt: number;
+  readonly endsAt: number | null;
+  readonly cancelling: boolean;
+}
+
+export const activePact = (pact: PactState, now: number): boolean =>
+  pact.status === 'active' && timedActive(pact.endsAt, now);
+
+export function pactActionError(
+  pact: PactState,
+  kingdom: string,
+  action: PactAction,
+  now: number,
+  pairActive: boolean,
+) {
+  if (action === 'cancel')
+    return activePact(pact, now) && !pact.cancelling && [pact.proposer, pact.recipient].includes(kingdom)
+      ? null
+      : 'pact_unavailable';
+  if (pact.recipient !== kingdom || pact.status !== 'proposed' || pact.proposalEndsAt <= now)
+    return 'pact_unavailable';
+  return action === 'accept' && pairActive ? 'pact_exists' : null;
+}
+
+export const pactNoticeEnd = (end: number, now: number, clock: SeasonClock): number =>
+  Math.min(end, now + realHoursMs(clock, NON_AGGRESSION.noticeHours));
+
+export const betrayalMarkEnd = (now: number, clock: SeasonClock): number =>
+  now + realHoursMs(clock, NON_AGGRESSION.markHours);

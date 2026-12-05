@@ -2,7 +2,8 @@
  * v2 test fixtures: a room with an active season, one kingdom per player, each with a capital, plus one
  * neutral region next to the first capital. Plain inserts, no game services (steps 2–4 add those).
  */
-import type { UtcMillis } from '@mamalik/shared';
+import { createArmy, setArmyUnits } from '../services/armyRoster.ts';
+import type { SimCounts, UtcMillis } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 
 export interface SeededSeason {
@@ -98,4 +99,15 @@ export async function seedActiveSeason(
     b,
   ]);
   return { roomId, seasonId, kingdoms, neutralRegionId: neutral.id };
+}
+
+/** Put an attacking test force in an owned region, reusing a standing army if present. */
+export async function seedStandingArmy(db: Queryable, kingdomId: string, regionId: string, units: SimCounts) {
+  const [army] = await db.query<{ id: string }>(
+    "select id from armies where status = 'standing' and kingdom_id = $1 and region_id = $2 order by created_order",
+    [kingdomId, regionId],
+  );
+  if (!army) return createArmy(db, kingdomId, regionId, units);
+  await setArmyUnits(db, army.id, units);
+  return army.id;
 }

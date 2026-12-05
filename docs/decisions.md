@@ -402,8 +402,78 @@ The owner sets three things in the lobby before starting (`POST /rooms/:id/setti
   owner first picks a speed above ×1; they can turn it back on.
 - **Journal:** at speed ×1 it stays at 09:00 Cairo. Faster seasons publish at the end of every game day
   (`nextJournalAtFor`), keyed by the start date plus game days gone, so day numbers read the same.
-- Not scaled yet because v2 does not use them: pacts, late joining, absence shield, bandit recruiting.
+- Late joining and bandit recruiting are outside this pass. Politics batch 4 below scales pacts and the absence shield.
 - Suggested for a test with friends: 7 days at ×8 with the truce off, about 21 real hours.
+
+## 2026-12-02 — politics batch 4
+
+- **Absence shield.** Each kingdom gets 48 game hours per season in 24-hour blocks. Ending early spends the full block. An outbound army or hostile march targeting the kingdom's land prevents activation. Returning armies are allowed. Active shields block outgoing and incoming marches. The map shows a tent and the region card shows the end time. The journal lists shielded kingdoms, and the owner gets an inbox card when the shield starts and ends.
+- **Scout.** A scout costs 40 gold and can visit foreign or bandit land adjacent to the kingdom's land. The same kingdom can scout that region again after six game hours. The private report shows garrison rounded to the nearest ten, most common unit, fort level, and age. The formation forecast uses the approximate count and fort level. The target sees the region in the inbox alert.
+- **Non-aggression pact.** Offers last 12 game hours and propose 24, 48, or 72 game hours. The recipient decides from the inbox. Each pair can have one active pact, shown on both kingdoms' map chips and cards. The journal logs new pacts. Normal cancellation sends both sides notice and takes effect after 12 game hours or at natural expiry if sooner. The march sheet warns before a march against a partner. Sending the army ends the pact instantly, alerts the victim by push and inbox, and puts a public mark on the attacker for 72 game hours. The journal names both sides of the betrayal. The mark shows on new offers. V2 pacts have no base cost, so the GDD's double-cost penalty is skipped.
+- **Daily decree.** The season seed and the game day counted from season start choose one of eight modifiers. Consecutive game days have different decrees. The journal announces tomorrow's decree, and the map shows today's. Day changes settle stock at the previous rates before retuning production, caps, or food upkeep. Orders keep the duration multiplier from placement.
+
+## 2026-12-04: v2.1 free armies and building on the map (user, after the first season's feedback)
+
+Feedback: players were lost. Building and upgrading were menu rows with no feedback, and attacking needed a
+barracks and a garrison next to the target. The user chose:
+
+- **Free armies** (GDD §7–8). Soldiers belong to armies, not to regions. The royal army starts in the capital; at
+  most 3 armies (`ARMY_RULES.maxArmies`). A standing army is in one region; tap it, then a region, to move.
+  Split and merge in the same region. Moving inside own land: 1 game hour per road at the slowest unit's speed,
+  no warning. Attacking foreign land (player or bandits): the existing march rules (≥3 h, 3 h warning, truce shift).
+  After a won occupation the army stands in the taken region; after a raid or a loss it walks back to where it left.
+- **Training:** barracks in any region. A finished batch joins an army standing in that region, or founds a new
+  army if fewer than 3, else waits there as **reserve**. Defenders of a region = armies standing in it + its
+  reserve + the free home guard top-up, laid out by the region's defence formation. An army keeps its own attack
+  formation.
+- **No barracks needed near the front.** An army attacks from wherever it stands, through own land.
+- **Build on the map.** The build sheet rows give way to the ring menu, build markers, cost pips, the work dock and
+  level looks (added to `docs/visual-language.md`). Production numbers and rules do not change.
+
+- **Army roster details.** Capitals start with an empty royal army because the existing start gives only
+  free home guard. Training goes to the oldest standing army in the region. A split keeps the original
+  formation with the original army, and a merge keeps the receiving army's name and formation. Empty armies
+  cannot march or move. Names accept up to 32 letters, marks, numbers, spaces, hyphens or underscores.
+- **Arrivals and defence.** An own-land move whose destination changed hands ends at its origin if still
+  owned, otherwise the capital. Regular arrivals absorb local reserves. Defence allocates surviving
+  soldiers of each unit type by largest remainder, with ties going to reserve first, then oldest army.
+  Surviving defenders retreat to their capital after an occupation. Hostile trips charge double food
+  on the road into and out of foreign land. Pre-v2.1 detachments above the new cap finish their journeys
+  and join local troops or reserve on arrival.
+- **March compatibility.** The old region-and-counts march endpoint can detach the selected troops from
+  one standing army when a roster slot is free. The army-specific endpoint sends the entire named army.
+- **Build on the map, client side (`v2-build-map`).** `mapBuild.ts` draws the ring menu, build markers, cost pips,
+  level looks and the work dock inside the map scene; `buildRing.ts` and `workDock.ts` are the pure logic. The
+  region sheet's build rows are gone (one hint row "دوس على المبنى على الخريطة"; `buildCard.ts` deleted). The ring
+  offers no watchtower while it has no effect (`WATCHTOWER_ACTIVE`). Slots sit in a row under the region centre
+  (38 world units apart). The dock shows running orders only; a finished one keeps a gold ✓ until tapped (held in
+  the scene, so a reload clears it; the away card still tells what finished). No rules or routes changed.
+- **Armies on the map, client side (`v2-army-ui`).** `armyView.ts`, `armyCard.ts` and `workDock.ts` are the pure
+  logic; `mapArmyUi.ts` draws the banners, the ring and the name chip. A standing army has a banner (pole,
+  pennant, three soldiers, count chip with a state icon) beside the house of its region: left, right, then
+  below, in the order the server lists the armies. The ring offers move, attack, split, merge (only with a
+  second standing army in the region) and formation; empty armies get the buttons off with a reason. A move
+  has no server preview route, so the chip computes the time with the shared `ownLandPath` and
+  `ownLandMoveMs` (the same rule the server runs). Target-pick mode dims every region that is not a target.
+  Attack reuses `marchCard.ts` with `MarchDraft.armyId`: the whole army goes, no unit steppers, and the army
+  preview and attack routes are used. The "Move troops" flow and `api.moveGarrison` are gone; a region card
+  now shows reserve soldiers and the armies standing there. The dock shows own-land moves; the start of a walk
+  seen after a reload is a guess (the current leg), exact when the order was sent in this visit. The "جيوشي"
+  seal cycles the camera through my armies and shows a name chip for 3.5 s. Dragging a banner onto a region
+  is not built (tap, tap only). Arabic text to check on a real phone: ring labels (تحريك، هجوم، تقسيم، دمج،
+  تشكيلة), the name chip, split/merge/rename sheets, the move panel and the army attack sheet.
+
+## 2026-12-04: season end
+
+- The worker finishes events due before `ends_at`, then finalizes the season at the cutoff and cancels its
+  remaining events. Commands close and stockpiles stop accruing at the cutoff. The worker also finds overdue
+  active seasons that started before this change.
+- For overdue seasons, the first later occupation of a region identifies its owner at the cutoff for scoring.
+- The final journal stores the full journal-score ranking for the next season's reversed start picks. Shared
+  point ranks stay tied. Journal order breaks ties for the crown and the two battle titles, which count
+  player-vs-player kills and defences. Members get an inbox card and a push.
+- The owner opens the next lobby with the previous season's length, speed and truce settings from the final
+  standings card.
 
 ## Everyone counted fights (2026-12-04, user decision)
 
@@ -431,6 +501,7 @@ From the design review in `docs/progress.md`. Agreed direction:
   after it on WhatsApp, and the formation becomes a real bet.
 
 Details (all approved by the user the same day; GDD §3, §7, §8, §13 updated):
+
 - Clash at 21:00 Cairo; the journal comes right after it (not at 09:00).
 - An attack must be ordered by 18:00 to fight that night (keeps the 3h guaranteed warning); later orders fight the
   next night. The defender sees the incoming army (size and unit types) from the moment it is ordered.
@@ -516,6 +587,7 @@ aimed at it (its existing shield) until it breaks, and it never routs while the 
 on the wall never rout". Recorded in GDD §8.
 
 ## Hybrid battlefield visual direction (2026-12-05, owner decision)
+
 Hesham approved concept 01 + 02: Living Diorama as the normal replay and selective Battle Film
 cinematic focus on actual decisive log events. Implement as a DEV visual track with existing Tiny
 Swords, fixed HUD and preserved combat rules. Supersedes the prior pending choice in the concept

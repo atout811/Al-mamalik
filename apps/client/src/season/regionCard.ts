@@ -1,17 +1,24 @@
 /**
  * The region card: a bottom sheet with the region's owner, terrain, richness, sites and stars, and free slots.
- * What is hidden by the fog says so. Your own region adds the build rows and the queue (step 4, `buildCard.ts`).
+ * What is hidden by the fog says so. Building happens on the map (ring menu, `mapBuild.ts`), so your own
+ * region's card only points there.
  */
-import type { MapViewRegion, SeasonMapView } from '@mamalik/shared';
+import {
+  decreeMultiplier,
+  type KingdomEconomyView,
+  type MapViewRegion,
+  type SeasonMapView,
+} from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
-import { queueBlocks, siteRows, slotRows, type BuildUi } from './buildCard.ts';
 import { garrisonBlocks, trainBlocks, type TrainUi } from './trainCard.ts';
+import type { Faction } from '../ui/tsAssets.ts';
 import type { AttackOption } from './marchView.ts';
 import {
+  COLOR_FACTION,
   ensureSiteTextures,
   RICHNESS_NAME,
   SITE_ICON,
@@ -20,6 +27,14 @@ import {
   STAR_KEY,
   TERRAIN_NAME,
 } from './siteArt.ts';
+
+/** What the card needs of the build state: the stockpile (for the train rows), art colour and busy flag. */
+export type BuildUi = {
+  economy: KingdomEconomyView;
+  durationMultiplier?: number;
+  faction: Faction;
+  busy: boolean;
+};
 
 /** Ribbon row nearest each of the 12 player colours (the pack has blue, red, yellow, purple; black is neutral). */
 const RIBBON_FOR_COLOR: readonly BannerColor[] = [
@@ -148,7 +163,7 @@ export function regionCardModel(
   onClose: () => void,
   /** Your own region's build controls; absent for a member without a kingdom. */
   build?: BuildUi & { now: number },
-  /** Your own region's army controls (train, garrison, move troops). */
+  /** Your own region's army controls (train, reserve). */
   train?: TrainUi,
   /** Step 9: send an army from here (own region) or at this land (from a region that reaches it). */
   war?: {
@@ -163,6 +178,13 @@ export function regionCardModel(
       truce: boolean;
     };
   },
+  /** Own region card: the pinned [بناء] [تدريب] [هجوم] bar scrolls the card or opens the attack. */
+  jump?: {
+    scrollTo?: { id: string; n: number };
+    onJump: (id: 'train') => void;
+    onNoTroops: () => void;
+  },
+  politics: readonly Block[] = [],
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -177,6 +199,7 @@ export function regionCardModel(
       onClose,
       blocks: [
         { k: 'title', text: r.isCapital && owner ? `عاصمة ${owner.name}` : 'أرض مجهولة', color },
+        ...politics,
         {
           k: 'text',
           text: 'محدش من مملكتك شاف الأرض دي لسه. لما توصل أرضك لجنبها هتبان مواقعها ونجومها.',
@@ -202,11 +225,13 @@ export function regionCardModel(
     r.slotCount !== null ? { label: `خانات فاضية ${arDigits(r.slotCount)}` } : null,
   ].filter((x): x is { label: string } => x !== null);
 
+  const sitesCard: Block = { k: 'card', title: 'المواقع', children: [sitesBlock(r)] };
   const blocks: Block[] = [
     { k: 'title', text: r.name ?? 'أرض', color },
     { k: 'chips', items: chips },
     ownerRow(who, role, owner?.color ?? null),
-    { k: 'card', title: 'المواقع', children: [sitesBlock(r)] },
+    ...politics,
+    sitesCard,
   ];
   if (r.fog === 'remembered') {
     blocks.splice(2, 0, {
@@ -221,14 +246,8 @@ export function regionCardModel(
     blocks.splice(blocks.length - 1, 1);
     if (r.economy && !r.economy.supplied)
       blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
-    blocks.push(
-      { k: 'heading', text: 'المواقع' },
-      siteRows(r, build, build.now),
-      { k: 'heading', text: 'خانات البنا' },
-      slotRows(r, build, build.now),
-      { k: 'heading', text: 'طابور البنا' },
-      ...queueBlocks(map, build),
-    );
+    // Building lives on the map now: one hint row instead of the old build rows.
+    blocks.push({ k: 'text', text: 'دوس على المبنى على الخريطة', tone: 'muted', size: 14 });
     if (train) blocks.push(...trainBlocks(r, train));
   }
   if (mine && train) {
@@ -267,9 +286,7 @@ export function regionCardModel(
       size: 14,
     });
     if (war?.foreign) {
-      // Right under the owner: what you can do with this land, or why you can't yet.
-      const at = blocks.findIndex((b) => b.k === 'card');
-      blocks.splice(at < 0 ? blocks.length : at, 0, ...attackBlocks(war.foreign));
+      blocks.splice(blocks.indexOf(sitesCard), 0, ...attackBlocks(war.foreign));
     }
   }
   return {
@@ -278,5 +295,68 @@ export function regionCardModel(
     maxHeight: mine && build ? OWN_SHEET_MAX : SHEET_MAX,
     onClose,
     blocks,
+    ...(mine && build && jump
+      ? {
+          topBar: [
+            {
+              k: 'buttons' as const,
+              items: [
+                { label: 'تدريب', color: 'blue' as const, onTap: () => jump.onJump('train') },
+                {
+                  label: 'هجوم',
+                  color: 'red' as const,
+                  onTap: () => (war?.onAttack ? war.onAttack() : jump.onNoTroops()),
+                },
+              ],
+            },
+          ],
+          ...(jump.scrollTo ? { scrollTo: jump.scrollTo } : {}),
+        }
+      : {}),
   };
+}
+
+/**
+ * My capital's card with every control inert, for the panel pool to draw once off screen before the first tap
+ * (see `warmPanelPool`). Without a kingdom or a stockpile: only the art of my colour is named.
+ */
+export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
+  const color = map.kingdoms.find((k) => k.id === map.myKingdomId)?.color ?? 0;
+  const faction = COLOR_FACTION[color % 12] ?? 'blue';
+  const capital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
+  const economy = map.economy;
+  const art: PanelModel = { blocks: [], siteArt: true, buildingArt: faction, unitArt: faction };
+  if (!capital || !economy) return art;
+  const noop = () => undefined;
+  const card = regionCardModel(
+    map,
+    capital,
+    noop,
+    {
+      economy,
+      durationMultiplier: decreeMultiplier(map.decree ?? null, 'build'),
+      faction,
+      now,
+      busy: false,
+    },
+    {
+      economy,
+      durationMultiplier: decreeMultiplier(map.decree ?? null, 'train'),
+      faction,
+      now,
+      busy: false,
+      unit: null,
+      count: 1,
+      confirmCancel: null,
+      onPick: noop,
+      onCount: noop,
+      onTrain: noop,
+      onCancel: noop,
+      onExplain: noop,
+      onFormation: noop,
+    },
+    { onAttack: noop },
+    { onJump: noop, onNoTroops: noop },
+  );
+  return card ?? art;
 }

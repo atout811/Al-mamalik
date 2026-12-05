@@ -10,6 +10,10 @@ import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 
+import type { DailyDecree } from '../config/decrees.ts';
+import type { PublicPact, ScoutReport } from '../season/politics.ts';
+import type { FinalStanding } from '../season/finalStandings.ts';
+
 export type MapFog = 'visible' | 'remembered' | 'unseen';
 
 export interface MapViewSite {
@@ -51,6 +55,7 @@ export interface MapViewRegion {
   /** Own regions only: after an occupation the region makes half until this moment (UTC ms). */
   stabilizingUntil: number | null;
   /** Visible regions only: the latest building burned here within MARCH_RULES.smokeHours (it smokes on the map). */
+  scout?: ScoutReport;
   burned?: { at: number; target: 'site' | 'slot'; position: number } | null;
 }
 
@@ -62,9 +67,12 @@ export interface MapViewKingdom {
   capitalRegionId: string | null;
   /** How many regions it holds (public: the far zoom shows it). */
   regionCount: number;
+  shieldUntil?: number | null;
+  betrayalUntil?: number | null;
 }
 
 export interface SeasonMapView {
+  finalStandings?: readonly FinalStanding[];
   season: {
     id: string;
     number: number;
@@ -76,6 +84,9 @@ export interface SeasonMapView {
     dailyClash?: boolean;
   };
   myKingdomId: string | null;
+  shieldHoursLeft?: number;
+  pacts?: readonly PublicPact[];
+  decree?: DailyDecree | null;
   kingdoms: MapViewKingdom[];
   regions: MapViewRegion[];
   /** Roads with at least one seen end. */
@@ -86,6 +97,8 @@ export interface SeasonMapView {
   armies: MapArmyView[];
   /** Armies heading for your regions that you have been warned about (GDD §3). */
   warnings: MapWarningView[];
+  /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
+  rank?: { rank: number; points: number; total: number } | null;
 }
 
 export type ArmySizeBucketView = 'small' | 'medium' | 'large';
@@ -96,7 +109,9 @@ export interface MapArmyView {
   /** Owner's player colour. */
   color: number;
   mine: boolean;
-  status: 'marching' | 'returning';
+  status: 'idle' | 'moving' | 'marching' | 'fighting' | 'returning';
+  name?: string;
+  regionId?: string | null;
   /** The road segment the army is on, and how far along it (0..1). */
   from: string;
   to: string;
@@ -153,6 +168,7 @@ export interface BuildQueueEntryView {
 /** Owner-only economy: the one stockpile (lazy: amount at `updatedAt` + rate × elapsed, up to cap) and the queue. */
 export interface KingdomEconomyView {
   updatedAt: number;
+  productionEndsAt?: number | null;
   stock: Record<keyof StockAmounts, { amount: number; ratePerHour: number; cap: number }>;
   queue: BuildQueueEntryView[];
   lanes: Record<'main' | 'capital', { active: number; queued: number; maxActive: number; maxQueued: number }>;

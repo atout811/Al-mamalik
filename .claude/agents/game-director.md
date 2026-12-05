@@ -41,6 +41,7 @@ The orchestrator assigns work, records findings and obtains human approval when 
 ## Report format
 
 Return a concise decision brief to the main session:
+
 1. Player experience goal and current priority.
 2. Evidence and constraints (tag observed, simulated, hypothesis or needs real friends).
 3. Ranked recommendation, alternatives, disagreements and risks.

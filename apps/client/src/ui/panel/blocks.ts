@@ -17,7 +17,12 @@ export type ButtonSpec = {
 
 export type Block =
   | { k: 'title'; text: string; color?: BannerColor }
-  | { k: 'heading'; text: string; tone?: Tone }
+  | {
+      k: 'heading';
+      text: string;
+      tone?: Tone;
+      /** A jump target for `PanelModel.scrollTo`. */ anchor?: string;
+    }
   | { k: 'text'; text: string; size?: number; tone?: Tone; center?: boolean }
   | {
       k: 'row';
@@ -74,6 +79,8 @@ export type Block =
         glyph?: ToolGlyph;
         /** A red count on the seal (the inbox bell). 0 or missing: no badge. */
         badge?: number;
+        /** A small slashed marker on the seal (the bell while push is off). */
+        off?: boolean;
         onTap: () => void;
       }[];
     }
@@ -117,13 +124,17 @@ export type PanelModel = {
   /** Sheet and modal: heading beside the close button. */
   title?: string;
   blocks: Block[];
+  /** Sheet and modal: blocks pinned under the title, outside the scroll (e.g. a row of jump buttons). */
+  topBar?: Block[];
+  /** Scroll the body to the heading with this anchor each time `n` changes. */
+  scrollTo?: { id: string; n: number };
   onClose?: () => void;
   /** Float: briefly reveal a new world result. */
   entrance?: boolean;
 };
 
 /** Drawn pictures for the floating tool seals (same round seal as the tab bar). */
-export type ToolGlyph = 'fit' | 'list' | 'map' | 'plus' | 'minus' | 'armies' | 'bell';
+export type ToolGlyph = 'fit' | 'banner' | 'list' | 'map' | 'plus' | 'minus' | 'armies' | 'bell';
 
 /** page: fills the stage and scrolls; sheet: docked at the bottom; modal: sheet with a dim; float: no frame, sized to its content. */
 export type PanelMode = 'page' | 'sheet' | 'modal' | 'float';

@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 
-export type InboxKind = 'battle' | 'returned' | 'warning' | 'wages';
+export type InboxKind = InboxItemView['kind'];
 
 export interface InboxBattleData {
   readonly battleId: string;
@@ -46,7 +46,24 @@ export type InboxItemView =
   | { id: string; kind: 'battle'; createdAt: UtcMillis; data: InboxBattleData }
   | { id: string; kind: 'returned'; createdAt: UtcMillis; data: InboxReturnedData }
   | { id: string; kind: 'warning'; createdAt: UtcMillis; data: InboxWarningData }
-  | { id: string; kind: 'wages'; createdAt: UtcMillis; data: InboxWagesData };
+  | { id: string; kind: 'wages'; createdAt: UtcMillis; data: InboxWagesData }
+  | { id: string; kind: 'shield'; createdAt: UtcMillis; data: { stage: 'active' | 'ended'; endsAt?: number } }
+  | { id: string; kind: 'scout'; createdAt: UtcMillis; data: { regionName: string } }
+  | {
+      id: string;
+      kind: 'pact_offer';
+      createdAt: UtcMillis;
+      data: {
+        treatyId: string;
+        proposerName: string;
+        hours: number;
+        expiresAt: number;
+        marked?: boolean;
+      };
+    }
+  | { id: string; kind: 'pact_notice'; createdAt: UtcMillis; data: { partnerName: string; endsAt: number } }
+  | { id: string; kind: 'betrayal'; createdAt: UtcMillis; data: { attackerName: string } }
+  | { id: string; kind: 'season_end'; createdAt: UtcMillis; data: { winner: string | null } };
 
 export interface InboxView {
   readonly items: readonly InboxItemView[];
@@ -82,6 +99,22 @@ export function inboxLootText(loot: Readonly<Record<string, number>> | undefined
 
 /** One headline and one detail line for a card. */
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
+  if (item.kind === 'season_end')
+    return { title: 'الموسم خلص', detail: item.data.winner ? `ملك الموسم · ${item.data.winner}` : '' };
+  if (item.kind === 'shield')
+    return item.data.stage === 'active'
+      ? { title: 'درع الغياب اشتغل', detail: 'أرضك محمية طول ما الدرع شغّال' }
+      : { title: 'درع الغياب خلص', detail: 'تقدر تبعت جيوشك تاني' };
+  if (item.kind === 'scout') return { title: `فيه كشّاف اتشاف عند حدود ${item.data.regionName}`, detail: '' };
+  if (item.kind === 'pact_offer')
+    return {
+      title: `عهد عدم اعتداء من ${item.data.proposerName}`,
+      detail: `${digits(item.data.hours)} ساعة${item.data.marked ? ' · ناقض العهد' : ''}`,
+    };
+  if (item.kind === 'pact_notice')
+    return { title: `فسخ العهد مع ${item.data.partnerName}`, detail: 'العهد لسه شغّال لحد ميعاد الفسخ' };
+  if (item.kind === 'betrayal')
+    return { title: `${item.data.attackerName} نقض العهد`, detail: 'بعت جيش على أرضك' };
   if (item.kind === 'warning') {
     const d = item.data;
     return {

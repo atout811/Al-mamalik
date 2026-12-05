@@ -30,6 +30,7 @@ export * from './map/bandits.ts';
 export * from './kingdom/startingKingdom.ts';
 export * from './commands.ts';
 export * from './journal/journal.ts';
+export * from './season/finalStandings.ts';
 export * from './inbox/inbox.ts';
 export * from './kingdom/capitalGrid.ts';
 export * from './fortify/fortify.ts';
@@ -53,3 +54,9 @@ export * from './economy/economy.ts';
 export * from './training/training.ts';
 export * from './formation/formation.ts';
 export * from './march/march.ts';
+export * from './season/decree.ts';
+export * from './season/politics.ts';
+export * from './config/politicsV2.ts';
+export * from './config/decrees.ts';
+
+export * from './army/freeArmies.ts';

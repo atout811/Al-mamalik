@@ -17,6 +17,7 @@ export type OverlayId =
   | 'card'
   | 'march'
   | 'army'
+  | 'armyorder'
   | 'warning'
   | 'stock'
   | 'menu'
@@ -24,7 +25,12 @@ export type OverlayId =
   | 'arena'
   | 'replay'
   | 'inbox'
-  | 'journal';
+  | 'journal'
+  | 'push'
+  | 'shield'
+  | 'pact'
+  | 'decree'
+  | 'away';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;
 

@@ -6,6 +6,7 @@
  * - the red warning banner under the HUD.
  */
 import {
+  homeGuardSize,
   MARCH_RULES,
   realHoursMs,
   type FormationCell,
@@ -23,14 +24,25 @@ import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText } from './economyView.ts';
 import { chipTime } from './mapArmies.ts';
-import { activeWarnings, arrivalText, goalsFor, SIZE_NAME, WARNING_SHEET_MAX_HEIGHT } from './marchView.ts';
+import {
+  activeWarnings,
+  arrivalText,
+  goalsFor,
+  leavesEmpty,
+  SIZE_NAME,
+  stayingHome,
+  WARNING_SHEET_MAX_HEIGHT,
+} from './marchView.ts';
 import { SITE_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
+import { unitsLine } from './armyCard.ts';
 
 export type MarchFormation =
   { kind: 'auto' } | { kind: 'template'; id: string } | { kind: 'cells'; cells: FormationCell[] };
 
 export type MarchDraft = {
+  /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */
+  armyId?: string;
   from: string;
   target: string | null;
   counts: SimCounts;
@@ -38,8 +50,10 @@ export type MarchDraft = {
   goal: 'occupy' | 'raid' | null;
   raidAction: 'loot' | 'burn';
   burn: { type: 'site' | 'slot'; position: number } | null;
-  preview: { arrivesAt: number; truceHours: number } | null;
+  preview: { arrivesAt: number; truceHours: number; pactPartner?: string; pactId?: string } | null;
   previewFailed: string | null;
+  /** The send would leave the region with no own troops and the player was warned once (second tap sends). */
+  confirmEmpty?: boolean;
 };
 
 export type MarchUi = {
@@ -47,6 +61,8 @@ export type MarchUi = {
   draft: MarchDraft;
   /** Own regions with soldiers that can reach the target (more than one: the player picks). */
   sources: { id: string; name: string }[];
+  /** The army being sent (army mode): shown as one line instead of the region's unit steppers. */
+  army?: MapArmyView;
   templates: readonly FormationTemplateView[];
   now: number;
   busy: boolean;
@@ -73,6 +89,7 @@ export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
   if (!d.goal || (d.goal === 'occupy' && !goals.occupy) || (d.goal === 'raid' && !goals.raid))
     return 'اختار الهدف: احتلال ولا غارة';
   if (d.goal === 'raid' && d.raidAction === 'burn' && !d.burn) return 'اختار المبنى اللي هتحرقه';
+  if (!d.preview) return d.previewFailed ?? 'بنحسب وقت الوصول…';
   return null;
 }
 
@@ -93,7 +110,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
       tone: 'muted',
     },
   ];
-  if (ui.sources.length > 1)
+  if (!ui.army && ui.sources.length > 1)
     blocks.push(
       { k: 'heading', text: 'الجيش طالع من' },
       {
@@ -104,7 +121,16 @@ export function marchSheet(ui: MarchUi): PanelModel {
 
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
-  for (const u of rosterUnits()) {
+  if (ui.army)
+    blocks.push({
+      k: 'card',
+      title: ui.army.name ?? 'الجيش',
+      children: [
+        { k: 'text', text: `${arDigits(countTotal(d.counts))} جندي: ${unitsLine(d.counts)}`, size: 15 },
+        { k: 'text', text: `طالع من ${name(map, d.from)}. الجيش كله بيطلع.`, size: 14, tone: 'muted' },
+      ],
+    });
+  for (const u of ui.army ? [] : rosterUnits()) {
     const have = from?.garrison?.[u] ?? 0;
     if (have < 1) continue;
     any = true;
@@ -118,7 +144,22 @@ export function marchSheet(ui: MarchUi): PanelModel {
       onChange: (n) => ui.onCount(u, n),
     });
   }
-  if (!any) blocks.push({ k: 'text', text: 'مفيش جنود في الإقليم ده. درّب في الثكنة الأول.', tone: 'muted' });
+  if (!any && !ui.army)
+    blocks.push({ k: 'text', text: 'مفيش جنود في الإقليم ده. درّب في الثكنة الأول.', tone: 'muted' });
+  const garrison = from?.garrison ?? {};
+  const emptied = !ui.army && any && leavesEmpty(garrison, d.counts);
+  if (any && !ui.army) {
+    const left = stayingHome(garrison, d.counts);
+    const guard = homeGuardSize(from?.slots?.find((s) => s.building === 'fort')?.level ?? 0);
+    blocks.push({
+      k: 'text',
+      text: emptied
+        ? `⚠ هيفضل في البيت ${arDigits(0)}: الإقليم هيدافع عنه الحرس المجاني بس (${arDigits(guard)} حشد). أي حد يهجم عليه ممكن ياخده.`
+        : `هيفضل في البيت ${arDigits(left)}`,
+      size: 14,
+      tone: emptied ? 'bad' : 'muted',
+    });
+  }
 
   const attack = ui.templates.filter((t) => t.kind === 'attack');
   blocks.push(
@@ -126,7 +167,11 @@ export function marchSheet(ui: MarchUi): PanelModel {
     {
       k: 'chips',
       items: [
-        { label: 'تلقائي', on: d.formation.kind === 'auto', onTap: () => ui.onFormation({ kind: 'auto' }) },
+        {
+          label: ui.army ? 'تشكيلة الجيش' : 'تلقائي',
+          on: d.formation.kind === 'auto',
+          onTap: () => ui.onFormation({ kind: 'auto' }),
+        },
         ...attack.map((t) => ({
           label: t.name,
           on: d.formation.kind === 'template' && d.formation.id === t.id,
@@ -210,6 +255,13 @@ export function marchSheet(ui: MarchUi): PanelModel {
   }
 
   const blocker = marchBlocker(d, map);
+  if (d.preview?.pactPartner)
+    blocks.push({
+      k: 'text',
+      text: `انت في عهد مع ${d.preview.pactPartner}، لو هجمت هتبقى ناقض العهد`,
+      tone: 'bad',
+      size: 16,
+    });
   if (d.preview) {
     blocks.push({
       k: 'text',
@@ -241,7 +293,13 @@ export function marchSheet(ui: MarchUi): PanelModel {
     items: [
       { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
       {
-        label: ui.busy ? 'بيطلع…' : n ? `ابعت الجيش (${arDigits(n)})` : 'ابعت الجيش',
+        label: ui.busy
+          ? 'بيطلع…'
+          : emptied && d.confirmEmpty
+            ? 'أكّد: ابعت كله'
+            : n
+              ? `ابعت الجيش (${arDigits(n)})`
+              : 'ابعت الجيش',
         color: blocker ? 'grey' : 'red',
         onTap: () => {
           if (ui.busy) return;
@@ -279,11 +337,18 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
   ];
   if (!ui.armies.length) blocks.push({ k: 'text', text: 'الجيش ده وصل خلاص.', tone: 'muted' });
   for (const a of ui.armies) {
-    const head = a.mine ? 'جيشك' : `جيش ${owner(a)}`;
+    const head = a.mine ? (a.name ?? 'جيشك') : `جيش ${owner(a)}`;
     const lines: string[] = [];
     if (a.mine) {
       const total = countTotal(a.units ?? {});
-      const goal = a.goal === 'occupy' ? 'احتلال' : a.raidAction === 'burn' ? 'غارة حرق' : 'غارة نهب';
+      const goal =
+        a.status === 'moving'
+          ? 'ماشي في أرضك'
+          : a.goal === 'occupy'
+            ? 'احتلال'
+            : a.raidAction === 'burn'
+              ? 'غارة حرق'
+              : 'غارة نهب';
       lines.push(`${arDigits(total)} جندي · ${a.status === 'returning' ? 'راجع البيت' : goal}`);
     } else lines.push(SIZE_NAME[a.size]);
     if (a.targetRegionId && a.arrivesAt)

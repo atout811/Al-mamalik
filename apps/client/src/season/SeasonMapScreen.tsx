@@ -10,11 +10,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ARENA_TERRAIN,
   isTruce,
-  ROOM,
+  seasonDayInfo,
   autoFormation,
+  decreeMultiplier,
+  realHoursMs,
+  shieldRemaining,
+  timedActive,
   expandTemplate,
   maxBatch,
   type BattleReplayView,
+  type DailyDecree,
   type InboxView,
   formatGroupJournal,
   type FormationTemplateView,
@@ -22,6 +27,7 @@ import {
   type MapWarningView,
   type SimSideId,
   type StartMarchCommand,
+  type AttackArmyCommand,
   type TerrainId,
   type BuildQueueEntryView,
   type KingdomEconomyView,
@@ -30,33 +36,85 @@ import {
   type SimUnit,
   type TrainingEntryView,
 } from '@mamalik/shared';
-import { api, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
+import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
-import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
+import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
+import { audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
-import type { BuildUi } from './buildCard.ts';
+import type { BuildTarget, RingOption } from './buildRing.ts';
 import { durationText, entryName } from './economyView.ts';
-import { regionCardModel } from './regionCard.ts';
+import { regionCardModel, warmRegionCard, type BuildUi } from './regionCard.ts';
+import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet } from './politicsCard.ts';
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
+import type { ForecastEnemy } from '../formation/forecast.ts';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import { armySheet, marchSheet, warningBanner, warningSheet, type MarchDraft } from './marchCard.ts';
+import { mergeSheet, movePanel, renameSheet, splitSheet } from './armyCard.ts';
+import { halfSplit, mergePartners, moveTargets, movePreview, type ArmyRingId } from './armyView.ts';
+import { seasonClock } from './seasonClock.ts';
 import { inboxSheet, inboxStack } from './inboxCard.ts';
+import { currentPushState, disablePush, enablePush, type PushState } from '../push.ts';
+import { PUSH_PROMPT_KEY, pushIsOff, pushRow, pushSheet, shouldPromptPush } from './pushView.ts';
+import {
+  buildAway,
+  readSnapshot,
+  snapshotOf,
+  writeSnapshot,
+  type AwayRow,
+  type AwaySummary,
+} from './awayView.ts';
+import { awaySheet } from './awayCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
-import { arrivalText, attackOption, goalsFor, marchTargets, withMapDefaults } from './marchView.ts';
+import { SeasonFinalCard } from './SeasonFinalCard.tsx';
+import {
+  arrivalText,
+  attackOption,
+  goalsFor,
+  leavesEmpty,
+  marchTargets,
+  safeSend,
+  withMapDefaults,
+} from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
 import { COLOR_FACTION } from './siteArt.ts';
+import {
+  decreeNoteBlock,
+  decreeUnseen,
+  markDecreeSeen,
+  seasonInfoSheet,
+  seasonMenuSubtitle,
+} from './seasonInfo.ts';
+
+/** How long today's decree card stays under the HUD before it folds away by itself. */
+const DECREE_NOTE_MS = 7000;
+
+const safeStorage = (): Storage | null => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** One army order being set up (v2.1): a move waits for a region tap, the others are small sheets. */
+type ArmyOrder =
+  | { kind: 'move'; armyId: string; to: string | null }
+  | { kind: 'split'; armyId: string; counts: SimCounts }
+  | { kind: 'merge'; armyId: string; picked: string | null }
+  | { kind: 'rename'; armyId: string; name: string };
 
 const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
@@ -66,6 +124,8 @@ export function SeasonMapScreen({
   roomId,
   roomName,
   combatV2 = false,
+  isOwner,
+  onLobby,
   onHome,
 }: {
   map: SeasonMapView;
@@ -73,6 +133,8 @@ export function SeasonMapScreen({
   roomName: string;
   /** The season fights with the Combat V2 test rules (badge only; the unit lists read `rules.ts`). */
   combatV2?: boolean;
+  isOwner: boolean;
+  onLobby: () => void;
   onHome: () => void;
 }) {
   // An older or partial payload gets empty armies and warnings instead of crashing the map.
@@ -99,16 +161,13 @@ export function SeasonMapScreen({
     }
   }, [dismissedTipKey, seenStartTip, startTipKey]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [openSlot, setOpenSlot] = useState<number | null>(null);
+  const [cardJump, setCardJump] = useState<{ id: string; n: number } | undefined>(undefined);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [unit, setUnit] = useState<SimUnit | null>(null);
   const [count, setCount] = useState(5);
-  const [move, setMove] = useState<{ open: boolean; to: string | null; counts: SimCounts }>({
-    open: false,
-    to: null,
-    counts: {},
-  });
+  /** One army order being set up on the map (v2.1): move (pick a region), split, merge or rename. */
+  const [armyOrder, setArmyOrder] = useState<ArmyOrder | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The "خلص" chip under the HUD lives TOAST_MS, like the toasts. Its timer is a ref, not an effect cleanup:
@@ -120,6 +179,30 @@ export function SeasonMapScreen({
   const [arenaOpen, setArenaOpen] = useState(false);
   const [formationFor, setFormationFor] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const audio = useAudioPreferences();
+  const [shieldOpen, setShieldOpen] = useState(false);
+  const [pactRegionId, setPactRegionId] = useState<string | null>(null);
+  const [decreeOpen, setDecreeOpen] = useState(false);
+  // Today's decree, announced once per game day under the HUD (the full info is in the menu's "الموسم" row).
+  const [decreeNote, setDecreeNote] = useState<DailyDecree | null>(null);
+  const decreeNoteTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(decreeNoteTimer.current), []);
+  const dismissDecreeNote = useCallback(() => {
+    window.clearTimeout(decreeNoteTimer.current);
+    setDecreeNote(null);
+  }, []);
+  const [politicsBusy, setPoliticsBusy] = useState(false);
+  const politicsPending = useRef(false);
+  // Batch 1: push notifications and the away card.
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const pushStateRef = useRef<PushState | null>(null);
+  pushStateRef.current = pushState;
+  const [pushMode, setPushMode] = useState<'prompt' | 'menu' | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [away, setAway] = useState<AwaySummary | null>(null);
+  const awayChecked = useRef(false);
+  const mapForSnap = useRef(map);
+  mapForSnap.current = map;
   /** The open formation editor's answer to the back gesture (false = unsaved, it asks first). */
   const editorBack = useRef<(() => boolean) | null>(null);
   const toastId = useRef(0);
@@ -158,6 +241,7 @@ export function SeasonMapScreen({
   // ---------------------------------------------------------------- step 9: marches, armies, results
   const fetchedAt = useRef(gameNow());
   const [march, setMarch] = useState<MarchDraft | null>(null);
+  const [previewRevision, reloadPreview] = useState(0);
   const marchRef = useRef<MarchDraft | null>(null);
   marchRef.current = march;
   /** Drop the march on screen (no history move): the popstate of a back gesture lands here. */
@@ -173,7 +257,12 @@ export function SeasonMapScreen({
   const [warningId, setWarningId] = useState<string | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
   const [attackEdit, setAttackEdit] = useState<{ armyId: string | null } | null>(null);
-  const [replay, setReplay] = useState<{ battle: BattleReplayView; viewer: SimSideId | null } | null>(null);
+  const [replay, setReplay] = useState<{
+    battle: BattleReplayView;
+    viewer: SimSideId | null;
+    /** Opened from the inbox's "ليه؟": start on the why card. */
+    why?: boolean;
+  } | null>(null);
   // Step 10: the results inbox (sticky battle cards + the bell's sheet) and the journal.
   const [inbox, setInbox] = useState<InboxView | null>(null);
   const [inboxLoaded, setInboxLoaded] = useState(false);
@@ -212,8 +301,25 @@ export function SeasonMapScreen({
     [roomId, checkInbox],
   );
 
+  async function runPolitics(command: () => Promise<unknown>, message: string, done?: () => void) {
+    if (politicsPending.current) return;
+    politicsPending.current = true;
+    setPoliticsBusy(true);
+    try {
+      await command();
+      done?.();
+      say(message, 'good');
+      await reload();
+    } catch (err) {
+      say(errorMessage(err), 'bad');
+    } finally {
+      politicsPending.current = false;
+      setPoliticsBusy(false);
+    }
+  }
+
   const openReplay = useCallback(
-    (battleId: string, viewer?: SimSideId) => {
+    (battleId: string, viewer?: SimSideId, why = false) => {
       api
         .replay(battleId)
         .then(({ battle }) => {
@@ -223,6 +329,7 @@ export function SeasonMapScreen({
             viewer:
               viewer ??
               (battle.attacker.name === me ? 'attacker' : battle.defender.name === me ? 'defender' : null),
+            why,
           });
           navRef.current?.open('replay');
         })
@@ -285,10 +392,8 @@ export function SeasonMapScreen({
 
   const drop = useCallback(() => {
     setSelected(null);
-    setOpenSlot(null);
     setConfirmCancel(null);
     setUnit(null);
-    setMove({ open: false, to: null, counts: {} });
     scene.current?.clearSelection();
   }, []);
   // One navigation stack for every overlay on the map (seasonNav.ts): the back gesture closes the top one,
@@ -313,17 +418,31 @@ export function SeasonMapScreen({
       }
       dismissStartTip();
       nav.open('card');
-      setOpenSlot(null);
+      scene.current?.closeRing();
       setConfirmCancel(null);
       setUnit(null);
-      setMove({ open: false, to: null, counts: {} });
       setToast(null);
+      setCardJump(undefined);
       setSelected(id);
     },
     [close, dismissStartTip, nav],
   );
   const select = useRef(open);
   select.current = (id: string | null) => {
+    const order = armyOrderRef.current;
+    if (order?.kind === 'move') {
+      if (!id) return;
+      const a = mapRef.current.armies.find((x) => x.id === order.armyId);
+      if (!a || !moveTargets(mapRef.current, a).includes(id)) {
+        say('الإقليم ده مش على طريق من أرضك', 'bad');
+        return;
+      }
+      scene.current?.clearSelection();
+      scene.current?.setPicked(id);
+      setArmyOrder({ ...order, to: id });
+      return;
+    }
+    if (order) return;
     const m = marchRef.current;
     if (m && !m.target) {
       if (!id) return;
@@ -341,9 +460,11 @@ export function SeasonMapScreen({
   };
   const mapRef = useRef(map);
   mapRef.current = map;
+  const armyOrderRef = useRef<ArmyOrder | null>(null);
+  armyOrderRef.current = armyOrder;
   const armyTap = useRef<(ids: string[]) => void>(() => undefined);
   armyTap.current = (ids) => {
-    if (marchRef.current) return;
+    if (marchRef.current || armyOrderRef.current) return;
     setConfirmRecall(null);
     setArmyIds(ids);
     nav.open('army');
@@ -373,6 +494,25 @@ export function SeasonMapScreen({
 
   // The map shows who is building where (a pawn hammering at the site).
   const economy = map.economy;
+  useEffect(() => {
+    const from = fetchedAt.current;
+    const clock = map.season.clock ?? { speed: 1, truce: true };
+    const { day, total } = seasonDayInfo(map.season, from);
+    const dayBoundary =
+      map.decree && day < total ? map.season.startsAt + realHoursMs(clock, day * 24) : Infinity;
+    const deadlines = [
+      dayBoundary,
+      ...map.kingdoms.flatMap((k) => [k.shieldUntil ?? Infinity, k.betrayalUntil ?? Infinity]),
+      ...(map.pacts ?? []).map((p) => p.endsAt),
+    ];
+    const next = Math.min(...deadlines.filter((at) => at > from));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(
+      () => void reload().catch(() => undefined),
+      Math.min(2_147_000_000, realDelay(next - gameNow()) + 100),
+    );
+    return () => window.clearTimeout(timer);
+  }, [map.decree, map.kingdoms, map.pacts, map.season, reload]);
   useEffect(() => {
     scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
@@ -420,7 +560,7 @@ export function SeasonMapScreen({
         !after.some((a) => a.id === q.id),
     );
     if (!finished.length) return;
-    for (const q of finished) scene.current?.flashDone(q.regionId, q.target, q.position);
+    for (const q of finished) scene.current?.buildDone(q);
     const q = finished[0];
     if (!q) return;
     play('buildDone');
@@ -449,6 +589,7 @@ export function SeasonMapScreen({
     );
     if (!ended) return;
     const text = `خلص تدريب ${arDigits(ended.count)} ${UNIT_PLURAL[ended.unit]}`;
+    scene.current?.trainDone(ended);
     showDone(text);
   }, [economy, showDone]);
 
@@ -456,20 +597,21 @@ export function SeasonMapScreen({
     async (
       call: () => Promise<{ economy: KingdomEconomyView; serverNow: number }>,
       ok: (e: KingdomEconomyView) => string,
-    ) => {
-      if (busy) return;
+    ): Promise<boolean> => {
+      if (busy) return false;
       setBusy(true);
       try {
         const { economy: next, serverNow } = await call();
         syncGameClock(serverNow);
         setMap((m) => ({ ...m, economy: next }));
-        setOpenSlot(null);
         setConfirmCancel(null);
         say(ok(next), 'good');
+        return true;
       } catch (err) {
         say(errorMessage(err), 'bad');
         // The server knows best: reload so the card shows what is true now.
         void reload().catch(() => undefined);
+        return false;
       } finally {
         setBusy(false);
       }
@@ -485,61 +627,86 @@ export function SeasonMapScreen({
       : `${entryName(q)} مستني في الطابور (${arDigits(q.queuePosition ?? 1)})`;
   };
 
+  const armyAction = useRef<(id: ArmyRingId | 'rename', armyId: string) => void>(() => undefined);
+  const orderTap = useRef<(t: BuildTarget, o: RingOption) => void>(() => undefined);
+  const cancelBuildTap = useRef<(q: BuildQueueEntryView) => void>(() => undefined);
+  const explainTap = useRef<(text: string) => void>(() => undefined);
+  explainTap.current = (text) => say(text, 'bad');
   const makeScene = useCallback(
     (host: HTMLDivElement, dpr: number) => {
       const s = new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id));
       s.onArmy = (g) => armyTap.current(g.armies.map((a) => a.id));
+      s.onArmyAction = (id, armyId) => armyAction.current(id, armyId);
+      s.onOrder = (t, o) => orderTap.current(t, o);
+      s.onCancelBuild = (q) => cancelBuildTap.current(q);
+      s.onExplain = (text) => explainTap.current(text);
       return s;
     },
     [initialMap],
   );
-  const day = Math.max(
-    1,
-    Math.min(ROOM.seasonDays, Math.floor((gameNow() - map.season.startsAt) / 86_400_000) + 1),
-  );
+  // One sheet game booted ahead (after the map has its turn), so the first card or menu opens at once. It draws
+  // my capital's card once off screen (inert: nothing on it can be tapped), so that card, the art of my colour
+  // and the texts most cards share are ready before the first tap.
+  useEffect(() => {
+    const t = window.setTimeout(
+      () => warmPanelPool('modal', warmRegionCard(mapRef.current, gameNow())),
+      2500,
+    );
+    return () => window.clearTimeout(t);
+  }, []);
+  const { day, total: totalDays } = seasonDayInfo(map.season, gameNow());
+  // First visit on a new game day: show the decree once and mark the day seen at once, so a reload or a
+  // second visit that day stays quiet. The timer is a ref (not an effect cleanup): map reloads must not
+  // cancel it and leave the card up.
+  const todayDecree = map.decree ?? null;
+  useEffect(() => {
+    if (!decreeUnseen(safeStorage(), map.season.id, day, !!todayDecree)) return;
+    markDecreeSeen(safeStorage(), map.season.id, day);
+    setDecreeNote(todayDecree);
+    window.clearTimeout(decreeNoteTimer.current);
+    decreeNoteTimer.current = window.setTimeout(() => setDecreeNote(null), DECREE_NOTE_MS);
+    // Keyed on the day and the decree's title, not the object: every map reload hands over a new object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map.season.id, day, todayDecree?.title]);
   const mine = map.kingdoms.find((k) => k.id === map.myKingdomId);
   const build: (BuildUi & { now: number }) | undefined =
     economy && selected
       ? {
           economy,
+          durationMultiplier: decreeMultiplier(map.decree, 'build'),
           now,
           faction: COLOR_FACTION[(mine?.color ?? 0) % 12] ?? 'blue',
-          openSlot,
-          confirmCancel,
           busy,
-          onExplain: (text) => say(text, 'bad'),
-          onOpenSlot: (pos) => setOpenSlot(pos),
-          onSite: (position, a) =>
-            void run(
-              () =>
-                a.command === 'upgrade'
-                  ? api.upgradeBuild(roomId, { regionId: selected, target: 'site', position })
-                  : api.buildSite(roomId, { regionId: selected, position }),
-              (e) => started(e, selected, 'site', position),
-            ),
-          onSlot: (position, a) =>
-            void run(
-              () =>
-                a.command === 'upgrade' || !a.building
-                  ? api.upgradeBuild(roomId, { regionId: selected, target: 'slot', position })
-                  : api.buildSlot(roomId, { regionId: selected, position, building: a.building }),
-              (e) => started(e, selected, 'slot', position),
-            ),
-          onCancel: (q) => {
-            if (q.status === 'in_progress' && confirmCancel !== q.id) {
-              setConfirmCancel(q.id);
-              return;
-            }
-            void run(
-              () => api.cancelRoomBuild(roomId, q.id),
-              () =>
-                q.status === 'in_progress'
-                  ? `اتلغى ${entryName(q)}، رجعلك نص التكلفة`
-                  : `اتلغى ${entryName(q)}، رجعلك كل اللي دفعته`,
-            );
-          },
         }
       : undefined;
+  // Building happens on the map: the scene's ring menu reports an order or a confirmed cancel here.
+  orderTap.current = (t, o) => {
+    const a = o.action;
+    if (!a) return;
+    void run(
+      () =>
+        t.target === 'site'
+          ? a.command === 'upgrade'
+            ? api.upgradeBuild(roomId, { regionId: t.regionId, target: 'site', position: t.position })
+            : api.buildSite(roomId, { regionId: t.regionId, position: t.position })
+          : a.command === 'upgrade' || !a.building
+            ? api.upgradeBuild(roomId, { regionId: t.regionId, target: 'slot', position: t.position })
+            : api.buildSlot(roomId, { regionId: t.regionId, position: t.position, building: a.building }),
+      (e) => started(e, t.regionId, t.target, t.position),
+    ).then((ok) => {
+      if (!ok) return;
+      scene.current?.paid(a.cost, t);
+      maybePromptPush();
+    });
+  };
+  cancelBuildTap.current = (q) =>
+    void run(
+      () => api.cancelRoomBuild(roomId, q.id),
+      () =>
+        q.status === 'in_progress'
+          ? `اتلغى ${entryName(q)}، رجعلك نص التكلفة`
+          : `اتلغى ${entryName(q)}، رجعلك كل اللي دفعته`,
+    );
   const region = selected ? map.regions.find((r) => r.id === selected) : undefined;
   const level = region ? barracksLevel(region) : 0;
   const batchCap = maxBatch(level) || 1;
@@ -547,13 +714,13 @@ export function SeasonMapScreen({
     economy && selected && build
       ? {
           economy,
+          durationMultiplier: decreeMultiplier(map.decree, 'train'),
           faction: build.faction,
           now,
           busy,
           unit,
           count: Math.min(count, batchCap),
           confirmCancel,
-          move,
           onExplain: (text) => say(text, 'bad'),
           onFormation: () => openEditor(selected),
           onPick: (u) => setUnit(u),
@@ -578,21 +745,6 @@ export function SeasonMapScreen({
                   ? 'اتلغى التدريب، رجعلك نص التكلفة'
                   : 'اتلغى التدريب، رجعلك كل اللي دفعته',
             );
-          },
-          onMoveOpen: (open) => setMove({ open, to: null, counts: {} }),
-          onMoveTo: (id) => setMove((m) => ({ ...m, to: id })),
-          onMoveCount: (u, n) => setMove((m) => ({ ...m, counts: { ...m.counts, [u]: n } })),
-          onMove: () => {
-            if (!move.to) return;
-            const to = move.to;
-            const units = move.counts;
-            void run(
-              () => api.moveGarrison(roomId, { fromRegionId: selected, toRegionId: to, units }),
-              () => `${arDigits(countTotal(units))} جندي ماشيين`,
-            ).then(() => {
-              setMove({ open: false, to: null, counts: {} });
-              return reload().catch(() => undefined);
-            });
           },
         }
       : undefined;
@@ -664,6 +816,133 @@ export function SeasonMapScreen({
       window.setTimeout(() => setCopied(null), 2500);
     });
   };
+  // ---------------------------------------------------------------- push notifications
+  useEffect(() => {
+    void currentPushState()
+      .then(setPushState)
+      .catch(() => undefined);
+  }, []);
+  const closePush = () => {
+    setPushMode(null);
+    nav.close('push');
+  };
+  const openPush = (mode: 'prompt' | 'menu') => {
+    setPushMode(mode);
+    nav.open('push');
+  };
+  /** Once, right after the first build order: offer to be warned about attacks. */
+  const maybePromptPush = () => {
+    let asked = false;
+    try {
+      asked = localStorage.getItem(PUSH_PROMPT_KEY) === '1';
+    } catch {
+      asked = true;
+    }
+    if (!shouldPromptPush(pushStateRef.current, asked)) return;
+    try {
+      localStorage.setItem(PUSH_PROMPT_KEY, '1');
+    } catch {
+      // Asked again next time at worst.
+    }
+    openPush('prompt');
+  };
+  const turnOnPush = () => {
+    setPushBusy(true);
+    enablePush()
+      .then((s) => {
+        setPushState(s);
+        if (s === 'on') {
+          closePush();
+          say('الإشعارات شغّالة', 'good');
+        } else if (s === 'denied') say('المتصفح مانع الإشعارات', 'bad');
+      })
+      .catch((err) => say(errorMessage(err), 'bad'))
+      .finally(() => setPushBusy(false));
+  };
+  const turnOffPush = () => {
+    void disablePush()
+      .then((s) => {
+        setPushState(s);
+        say('الإشعارات اتقفلت', 'info');
+      })
+      .catch((err) => say(errorMessage(err), 'bad'));
+  };
+
+  // ---------------------------------------------------------------- away card
+  const kid = map.myKingdomId;
+  useEffect(() => {
+    if (!kid || !inboxLoaded || awayChecked.current) return;
+    awayChecked.current = true;
+    const snap = readSnapshot(kid);
+    const t0 = gameNow();
+    const save = () => writeSnapshot(kid, snapshotOf(mapForSnap.current.economy, gameNow()));
+    const finish = (newJournals: number) => {
+      const summary = buildAway({
+        now: t0,
+        snap,
+        economy: mapForSnap.current.economy,
+        regions: mapForSnap.current.regions,
+        inbox: (inbox?.items ?? []).filter((i) => i.kind !== 'warning'),
+        newJournals,
+      });
+      if (summary) {
+        setAway(summary);
+        nav.open('away');
+      }
+      save();
+    };
+    if (!snap || t0 - snap.at < 60 * 60_000) {
+      save();
+      return;
+    }
+    api
+      .roomJournals(roomId)
+      .then(({ journals: list }) => finish(list.filter((j) => j.publishedAt > snap.at).length))
+      .catch(() => finish(0));
+  }, [kid, inboxLoaded, inbox, nav, roomId]);
+  // Remember the orders that run, so the next visit knows what finished meanwhile.
+  useEffect(() => {
+    if (!kid) return;
+    const save = () => {
+      if (awayChecked.current && document.hidden)
+        writeSnapshot(kid, snapshotOf(mapForSnap.current.economy, gameNow()));
+    };
+    const leave = () => writeSnapshot(kid, snapshotOf(mapForSnap.current.economy, gameNow()));
+    document.addEventListener('visibilitychange', save);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', save);
+      window.removeEventListener('pagehide', leave);
+      if (awayChecked.current) leave();
+    };
+  }, [kid]);
+  const closeAway = () => {
+    const ids = away?.seenIds ?? [];
+    setAway(null);
+    nav.close('away');
+    if (ids.length) markSeen(ids);
+  };
+  const goAway = (r: AwayRow) => {
+    const ids = away?.seenIds ?? [];
+    setAway(null);
+    nav.close('away', () => {
+      if (ids.length) markSeen(ids);
+      const tg = r.target;
+      if (tg.kind === 'region') {
+        scene.current?.focusRegion(tg.regionId);
+        open(tg.regionId);
+      } else if (tg.kind === 'replay') openReplay(tg.battleId);
+      else if (tg.kind === 'journal') openJournal.current();
+      else if (tg.kind === 'inbox') {
+        setInboxOpen(true);
+        nav.open('inbox');
+      } else if (economy) {
+        setStockOpen(true);
+        nav.open('stock');
+      }
+    });
+  };
+
   const closeEditor = () => {
     editorBack.current = null;
     setFormationFor(null);
@@ -673,6 +952,11 @@ export function SeasonMapScreen({
   const openEditor = (regionId: string) => {
     setFormationFor(regionId);
     nav.open('editor');
+  };
+  const closeAwayBack = () => {
+    const ids = away?.seenIds ?? [];
+    setAway(null);
+    if (ids.length) markSeen(ids);
   };
   /** The back gesture closed this overlay (its entry is already gone): update the screen to match. */
   backHandlers.current = (id) => {
@@ -686,6 +970,10 @@ export function SeasonMapScreen({
       case 'army':
         setArmyIds(null);
         return true;
+      case 'armyorder':
+        setArmyOrder(null);
+        scene.current?.setTargets(null);
+        return true;
       case 'warning':
         dropWarning();
         return true;
@@ -694,6 +982,15 @@ export function SeasonMapScreen({
         return true;
       case 'menu':
         setMenuOpen(false);
+        return true;
+      case 'shield':
+        setShieldOpen(false);
+        return true;
+      case 'pact':
+        setPactRegionId(null);
+        return true;
+      case 'decree':
+        setDecreeOpen(false);
         return true;
       case 'arena':
         setArenaOpen(false);
@@ -706,6 +1003,12 @@ export function SeasonMapScreen({
         return true;
       case 'journal':
         setJournalOpen(false);
+        return true;
+      case 'push':
+        setPushMode(null);
+        return true;
+      case 'away':
+        closeAwayBack();
         return true;
       case 'editor': {
         const ask = editorBack.current;
@@ -730,7 +1033,7 @@ export function SeasonMapScreen({
     return {
       from,
       target,
-      counts: { ...(r?.garrison ?? {}) },
+      counts: safeSend(r?.garrison ?? {}),
       formation: { kind: 'auto' },
       goal: goals ? (goals.occupy ? 'occupy' : goals.raid ? 'raid' : null) : null,
       raidAction: 'loot',
@@ -777,38 +1080,73 @@ export function SeasonMapScreen({
   };
 
   // The arrival time, asked from the server whenever the road or the soldiers change.
-  const previewKey = march?.target ? `${march.from}>${march.target}:${JSON.stringify(march.counts)}` : null;
+  const previewKingdom = map.regions.find((r) => r.id === march?.target)?.ownerId;
+  const previewTargetShield = map.kingdoms.find((k) => k.id === previewKingdom)?.shieldUntil;
+  const previewOwnShield = mine?.shieldUntil;
+  const previewDecree = map.decree?.title;
+  const previewPact = map.pacts?.find(
+    (p) => p.kingdoms.some((id) => id === map.myKingdomId) && p.kingdoms.some((id) => id === previewKingdom),
+  )?.id;
+  const previewKey = march?.target
+    ? JSON.stringify([
+        march.armyId,
+        march.from,
+        march.target,
+        march.counts,
+        previewTargetShield,
+        previewOwnShield,
+        previewDecree,
+        previewPact,
+      ])
+    : null;
   useEffect(() => {
     const m = marchRef.current;
     if (!previewKey || !m?.target || countTotal(m.counts) <= 0) return;
     const body = { fromRegionId: m.from, targetRegionId: m.target, units: m.counts };
+    let stale = false;
     const t = window.setTimeout(() => {
-      api
-        .previewMarch(roomId, body)
-        .then(({ preview }) =>
-          setMarch((x) =>
-            x && x.from === body.fromRegionId && x.target === body.targetRegionId
-              ? {
-                  ...x,
-                  preview: { arrivesAt: preview.arrivesAt, truceHours: preview.truceHours },
-                  previewFailed: null,
-                }
-              : x,
-          ),
+      (m.armyId
+        ? api.previewArmyAttack(roomId, m.armyId, body.targetRegionId)
+        : api.previewMarch(roomId, body)
+      )
+        .then(
+          ({ preview }) =>
+            !stale &&
+            setMarch((x) =>
+              x && x.from === body.fromRegionId && x.target === body.targetRegionId
+                ? {
+                    ...x,
+                    preview,
+                    previewFailed: null,
+                  }
+                : x,
+            ),
         )
-        .catch((err) => setMarch((x) => (x ? { ...x, preview: null, previewFailed: errorMessage(err) } : x)));
+        .catch((err) => {
+          if (!stale) setMarch((x) => (x ? { ...x, preview: null, previewFailed: errorMessage(err) } : x));
+        });
     }, 300);
-    return () => window.clearTimeout(t);
-  }, [previewKey, roomId]);
+    return () => {
+      stale = true;
+      window.clearTimeout(t);
+    };
+  }, [previewKey, previewRevision, roomId]);
 
   const sending = useRef(false);
   const sendArmy = () => {
     const m = march;
-    if (!m?.target || !m.goal || busy || sending.current) return;
+    if (!m?.target || !m.goal || !m.preview || busy || sending.current) return;
+    const home = map.regions.find((r) => r.id === m.from)?.garrison ?? {};
+    if (!m.armyId && leavesEmpty(home, m.counts) && !m.confirmEmpty) {
+      setMarch({ ...m, confirmEmpty: true });
+      say('ده هيفضّي الإقليم من جنودك. دوس تاني للتأكيد', 'bad');
+      return;
+    }
     sending.current = true;
     const body: StartMarchCommand = {
       fromRegionId: m.from,
       targetRegionId: m.target,
+      previewPactId: m.preview.pactId ?? null,
       units: m.counts as StartMarchCommand['units'],
       goal: m.goal,
       ...(m.goal === 'raid'
@@ -820,9 +1158,16 @@ export function SeasonMapScreen({
           ? { formation: { cells: m.formation.cells } }
           : {}),
     };
+    const armyBody: AttackArmyCommand = {
+      targetRegionId: body.targetRegionId,
+      previewPactId: body.previewPactId,
+      goal: body.goal,
+      ...(body.raidAction ? { raidAction: body.raidAction } : {}),
+      ...(body.burnTarget ? { burnTarget: body.burnTarget } : {}),
+      ...(body.formation ? { formation: body.formation } : {}),
+    };
     setBusy(true);
-    api
-      .startMarch(roomId, body)
+    (m.armyId ? api.armyAttack(roomId, m.armyId, armyBody) : api.startMarch(roomId, body))
       .then(({ economy: next, serverNow, army }) => {
         syncGameClock(serverNow);
         setMap((x) => ({ ...x, economy: next }));
@@ -830,19 +1175,32 @@ export function SeasonMapScreen({
         say(army ? `الجيش طلع، يوصل ${arrivalText(army.arrivesAt, serverNow)}` : 'الجيش طلع', 'good');
         return reload();
       })
-      .catch((err) => say(errorMessage(err), 'bad'))
+      .catch((err: unknown) => {
+        if (
+          err instanceof ApiRequestError &&
+          (err.code === 'pact_confirmation_required' ||
+            err.code === 'own_shield_active' ||
+            err.code === 'target_shield_active')
+        ) {
+          setMarch((draft) => (draft ? { ...draft, preview: null, previewFailed: null } : draft));
+          reloadPreview((n) => n + 1);
+        }
+        say(errorMessage(err), 'bad');
+      })
       .finally(() => {
         sending.current = false;
         setBusy(false);
       });
   };
 
+  const sheetArmy = march?.armyId ? map.armies.find((a) => a.id === march.armyId) : undefined;
   const setupSheet =
     march?.target && !attackEdit
       ? marchSheet({
           map,
           draft: march,
           sources: sourcesFor(march.target),
+          ...(sheetArmy ? { army: sheetArmy } : {}),
           templates,
           now,
           busy,
@@ -853,6 +1211,7 @@ export function SeasonMapScreen({
                 ? {
                     ...m,
                     counts: { ...m.counts, [u]: n },
+                    confirmEmpty: false,
                     preview: null,
                     formation: m.formation.kind === 'cells' ? { kind: 'auto' } : m.formation,
                   }
@@ -877,6 +1236,19 @@ export function SeasonMapScreen({
     const t = map.regions.find((r) => r.id === regionId)?.terrain;
     return (t && ARENA_TERRAIN[t as TerrainId]) || 'plain';
   };
+  const knownGarrison = (regionId: string | null | undefined): ForecastEnemy | null => {
+    const region = map.regions.find((r) => r.id === regionId);
+    if (region?.garrison) return { units: region.garrison, approx: null };
+    const scout = region?.scout;
+    return scout ? { units: null, approx: scout.approxTotal, fortLevel: scout.fortLevel } : null;
+  };
+  // Defence: the soonest warned army heading for this region (its units only with a watchtower).
+  const incomingFor = (regionId: string | null): ForecastEnemy | null => {
+    const w = map.warnings
+      .filter((x) => x.regionId === regionId && x.arrivesAt > now)
+      .sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
+    return w ? { units: w.units, approx: w.approxSize } : null;
+  };
   let attackSource: AttackSource | null = null;
   if (attackEdit && attackEdit.armyId === null && march?.target) {
     const m = march;
@@ -884,6 +1256,7 @@ export function SeasonMapScreen({
       title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
       terrain: arenaTerrain(m.target),
       targetRegionId: m.target,
+      enemy: knownGarrison(m.target),
       templates,
       load: () => {
         const f = m.formation;
@@ -905,9 +1278,12 @@ export function SeasonMapScreen({
     const armyId = attackEdit.armyId;
     const a = map.armies.find((x) => x.id === armyId);
     attackSource = {
-      title: `جيشك على ${map.regions.find((r) => r.id === a?.targetRegionId)?.name ?? 'الطريق'}`,
-      terrain: arenaTerrain(a?.targetRegionId),
+      title: a?.targetRegionId
+        ? `${a.name ?? 'جيشك'} على ${map.regions.find((r) => r.id === a.targetRegionId)?.name ?? 'الطريق'}`
+        : `تشكيلة ${a?.name ?? 'الجيش'}`,
+      terrain: arenaTerrain(a?.targetRegionId ?? a?.regionId),
       targetRegionId: a?.targetRegionId ?? null,
+      enemy: knownGarrison(a?.targetRegionId),
       templates,
       load: () => api.armyFormation(roomId, armyId).then(({ formation }) => formation),
       save: (cells) => api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
@@ -955,6 +1331,146 @@ export function SeasonMapScreen({
       })
     : null;
 
+  // ---------------------------------------------------------------- free armies (v2.1): ring orders
+  const closeOrder = () => {
+    setArmyOrder(null);
+    scene.current?.setTargets(null);
+    nav.close('armyorder');
+  };
+  const openOrder = (o: ArmyOrder) => {
+    setArmyOrder(o);
+    nav.open('armyorder');
+  };
+  /** Send an order, close the sheet, say what happened and look at the map again. */
+  const orderRun = async <T,>(call: () => Promise<T>, ok: (r: T) => string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await call();
+      closeOrder();
+      say(ok(r), 'good');
+      await reload();
+    } catch (err) {
+      say(errorMessage(err), 'bad');
+      void reload().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  armyAction.current = (id, armyId) => {
+    const a = mapRef.current.armies.find((x) => x.id === armyId && x.mine);
+    if (!a || marchRef.current || armyOrderRef.current) return;
+    switch (id) {
+      case 'move': {
+        const targets = moveTargets(mapRef.current, a);
+        if (!targets.length) return say('مفيش إقليم تاني من أرضك على طريق من هنا', 'bad');
+        openOrder({ kind: 'move', armyId, to: null });
+        scene.current?.setTargets(targets);
+        return;
+      }
+      case 'attack': {
+        const targets = a.regionId ? marchTargets(mapRef.current, a.regionId) : [];
+        if (!a.regionId || !targets.length) return say('مفيش أرض على طريق من هنا تقدر تهجم عليها', 'bad');
+        beginMarch({ ...draftFor(a.regionId, null), armyId, counts: a.units ?? {} });
+        scene.current?.setTargets(targets);
+        return;
+      }
+      case 'split':
+        return openOrder({ kind: 'split', armyId, counts: halfSplit(a.units ?? {}) });
+      case 'merge': {
+        const partners = mergePartners(mapRef.current, a);
+        return openOrder({
+          kind: 'merge',
+          armyId,
+          picked: partners.length === 1 ? (partners[0]?.id ?? null) : null,
+        });
+      }
+      case 'formation':
+        loadTemplates();
+        setAttackEdit({ armyId });
+        nav.open('editor');
+        return;
+      case 'rename':
+        return openOrder({ kind: 'rename', armyId, name: a.name ?? '' });
+    }
+  };
+  const orderArmy = armyOrder ? map.armies.find((a) => a.id === armyOrder.armyId && a.mine) : undefined;
+  const orderModel = (() => {
+    if (!armyOrder || !orderArmy) return null;
+    if (armyOrder.kind === 'split')
+      return splitSheet({
+        map,
+        army: orderArmy,
+        counts: armyOrder.counts,
+        busy,
+        onCount: (u, n) =>
+          setArmyOrder((o) => (o?.kind === 'split' ? { ...o, counts: { ...o.counts, [u]: n } } : o)),
+        onExplain: (text) => say(text, 'bad'),
+        onConfirm: () =>
+          void orderRun(
+            () => api.splitArmy(roomId, orderArmy.id, armyOrder.counts),
+            () => 'اتعمل جيش جديد',
+          ),
+        onClose: closeOrder,
+      });
+    if (armyOrder.kind === 'merge')
+      return mergeSheet({
+        army: orderArmy,
+        partners: mergePartners(map, orderArmy),
+        picked: armyOrder.picked,
+        busy,
+        onPick: (id) => setArmyOrder((o) => (o?.kind === 'merge' ? { ...o, picked: id } : o)),
+        onExplain: (text) => say(text, 'bad'),
+        onConfirm: () => {
+          const source = armyOrder.picked;
+          if (source)
+            void orderRun(
+              () => api.mergeArmies(roomId, orderArmy.id, source),
+              () => 'الجيشين اندمجوا',
+            );
+        },
+        onClose: closeOrder,
+      });
+    if (armyOrder.kind === 'rename')
+      return renameSheet({
+        army: orderArmy,
+        name: armyOrder.name,
+        busy,
+        onName: (name) => setArmyOrder((o) => (o?.kind === 'rename' ? { ...o, name } : o)),
+        onSave: () =>
+          void orderRun(
+            () => api.renameArmy(roomId, orderArmy.id, armyOrder.name.trim()),
+            (r) => `الجيش اسمه دلوقتي ${r.name}`,
+          ),
+        onClose: closeOrder,
+      });
+    return null;
+  })();
+  const moveOrderPanel =
+    armyOrder?.kind === 'move' && orderArmy
+      ? movePanel({
+          map,
+          army: orderArmy,
+          target: armyOrder.to,
+          preview: armyOrder.to ? movePreview(map, orderArmy, armyOrder.to, seasonClock(), now) : null,
+          now,
+          busy,
+          onConfirm: () => {
+            const to = armyOrder.to;
+            if (to)
+              void orderRun(
+                async () => {
+                  const r = await api.moveArmy(roomId, orderArmy.id, to);
+                  scene.current?.noteMoveStart(orderArmy.id, r.departsAt);
+                  return r;
+                },
+                (r) => `${orderArmy.name ?? 'الجيش'} ماشي، يوصل ${arrivalText(r.arrivesAt, gameNow())}`,
+              );
+          },
+          onClose: closeOrder,
+        })
+      : null;
+
   // The region card: attack from my land, or at land I can reach; the danger line when an army comes.
   const warnHere = selected
     ? map.warnings
@@ -963,6 +1479,48 @@ export function SeasonMapScreen({
     : undefined;
   const selRegion = selected ? map.regions.find((r) => r.id === selected) : undefined;
   const isMine = !!selRegion && selRegion.ownerId === map.myKingdomId;
+  const owner = map.kingdoms.find((k) => k.id === selRegion?.ownerId);
+  const pacts = map.pacts ?? [];
+  const pactOwnerId = map.regions.find((r) => r.id === pactRegionId)?.ownerId;
+  const pactOwner = map.kingdoms.find((k) => k.id === pactOwnerId);
+  const myKingdomId = map.myKingdomId;
+  const myPact =
+    myKingdomId && pactOwner
+      ? pacts.find(
+          (p) =>
+            p.kingdoms.includes(myKingdomId) &&
+            p.kingdoms.includes(pactOwner.id) &&
+            timedActive(p.endsAt, now),
+        )
+      : undefined;
+  const canScout =
+    !!map.myKingdomId &&
+    map.roads.some(([a, b]) => {
+      const other = a === selected ? b : b === selected ? a : null;
+      return other !== null && map.regions.some((r) => r.id === other && r.ownerId === map.myKingdomId);
+    });
+  const politics = kingdomPolitics(owner, map.kingdoms, pacts, now);
+  if (selected && !isMine && map.myKingdomId) {
+    politics.push(
+      ...scoutBlocks(
+        selRegion?.scout,
+        canScout,
+        now,
+        map.season.clock?.speed ?? 1,
+        politicsBusy,
+        () => void runPolitics(() => api.sendRoomScout(roomId, selected), 'تقرير الكشّاف وصل'),
+      ),
+    );
+    if (owner)
+      politics.push({
+        k: 'button',
+        label: 'عهد عدم اعتداء',
+        onTap: () => {
+          setPactRegionId(selected);
+          nav.open('pact');
+        },
+      });
+  }
   const foreign = selected && !isMine ? attackOption(map, selected) : null;
   const war =
     selected && map.myKingdomId
@@ -1017,7 +1575,8 @@ export function SeasonMapScreen({
         },
       })
     : null;
-  const watchFromStack = (battleId: string) => openReplay(battleId);
+  const watchFromStack = (battleId: string, _itemId: string, why?: boolean) =>
+    openReplay(battleId, undefined, why);
   const stack = inboxStack(
     inbox,
     watchFromStack,
@@ -1033,7 +1592,22 @@ export function SeasonMapScreen({
     },
   );
 
-  const card = selected ? regionCardModel(map, selected, close, build, train, war) : null;
+  const card = selected
+    ? regionCardModel(
+        map,
+        selected,
+        close,
+        build,
+        train,
+        war,
+        {
+          ...(cardJump ? { scrollTo: cardJump } : {}),
+          onJump: (id) => setCardJump((j) => ({ id, n: (j?.n ?? 0) + 1 })),
+          onNoTroops: () => say('مفيش جنود هنا تهجم بيهم. درّب الأول', 'bad'),
+        },
+        politics,
+      )
+    : null;
   const startCapital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
   const showStartTip =
     startCapital &&
@@ -1043,6 +1617,16 @@ export function SeasonMapScreen({
     !banner &&
     !seenStartTip &&
     startTipKey !== dismissedTipKey;
+  const food = economy ? foodWarning(economy, now) : null;
+  const noteChips = [
+    ...(done ? [{ label: done, on: true }] : []),
+    ...(food ? [{ label: food, on: true }] : []),
+  ];
+  const openSeasonInfo = () => {
+    setMenuOpen(false);
+    setDecreeOpen(true);
+    nav.swap('menu', 'decree');
+  };
 
   // ---------------------------------------------------------------- overlays and the back gesture
   const menuModel = menuOpen
@@ -1051,6 +1635,14 @@ export function SeasonMapScreen({
         maxHeight: 0.6,
         onClose: closeMenu,
         blocks: [
+          {
+            k: 'row' as const,
+            title: `الموسم · ${roomName}`,
+            subtitle: seasonMenuSubtitle(day, totalDays, map.rank),
+            value: '‹',
+            h: 64,
+            onTap: openSeasonInfo,
+          },
           {
             k: 'row' as const,
             title: 'المخزون',
@@ -1075,6 +1667,36 @@ export function SeasonMapScreen({
               openJournal.current();
             },
           },
+          ...(mine
+            ? [
+                {
+                  k: 'row' as const,
+                  title: 'درع الغياب',
+                  subtitle: timedActive(mine.shieldUntil ?? null, now) ? 'الدرع شغّال' : 'شغّله لو هتغيب',
+                  value: '‹',
+                  h: 64,
+                  onTap: () => {
+                    setMenuOpen(false);
+                    setShieldOpen(true);
+                    nav.swap('menu', 'shield');
+                  },
+                },
+              ]
+            : []),
+          {
+            k: 'row' as const,
+            title: 'الإشعارات',
+            subtitle: pushRow(pushState).subtitle,
+            value: pushRow(pushState).value,
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              if (pushState === 'on') turnOffPush();
+              else openPush('menu');
+            },
+          },
+          // Player feedback: music and sound effects switch here, in place (the menu stays open).
+          ...audioRows(audio, 64),
           {
             k: 'row' as const,
             title: 'ساحة التدريب',
@@ -1103,6 +1725,52 @@ export function SeasonMapScreen({
       }
     : null;
 
+  // A full-screen overlay (formation board, battle replay, training arena) hides the map completely: stop its
+  // loop so the phone draws one scene, not two. The canvas keeps its last frame and wakes when the overlay goes.
+  const mapCovered = !!(attackSource || formationFor || replay || arenaOpen);
+  useEffect(() => {
+    if (!mapCovered) return;
+    const g = scene.current?.game;
+    sleepGame(g);
+    return () => wakeGame(g);
+  }, [mapCovered]);
+
+  // The ring's order buttons go off while a command is on its way; the work dock steps aside for sheets.
+  useEffect(() => {
+    scene.current?.setBusy(busy);
+  }, [busy]);
+  const dockHidden = !!(
+    card ||
+    march ||
+    setupSheet ||
+    armyModel ||
+    warningModel ||
+    attackSource ||
+    replay ||
+    armyOrder
+  );
+  useEffect(() => {
+    scene.current?.setDockHidden(dockHidden);
+  }, [dockHidden]);
+
+  useEffect(() => {
+    if (!map.finalStandings && now >= map.season.endsAt) void reload().catch(() => undefined);
+  }, [map.finalStandings, map.season.endsAt, now, reload]);
+
+  if (map.finalStandings)
+    return (
+      <div className="world-map-wrap season-map">
+        <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={roomName} pixelArt />
+        <SeasonFinalCard
+          standings={map.finalStandings}
+          roomId={roomId}
+          isOwner={isOwner}
+          onLobby={onLobby}
+          onHome={onHome}
+        />
+      </div>
+    );
+
   return (
     <div className="world-map-wrap season-map">
       <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={`خريطة ${roomName}`} pixelArt />
@@ -1121,7 +1789,7 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      {!warningId && (
+      {!warningId && (noteChips.length > 0 || decreeNote || banner || showStartTip || stack.length > 0) && (
         <PanelCanvas
           mode="float"
           className={`map-note-host${economy ? ' under-hud' : ''}`}
@@ -1129,17 +1797,9 @@ export function SeasonMapScreen({
           model={{
             ...(done ? { entrance: true } : {}),
             blocks: [
-              {
-                k: 'chips',
-                items: [
-                  { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
-                  ...(combatV2 ? [{ label: 'معارك جديدة (تجريبي)', on: true }] : []),
-                  ...(done ? [{ label: done, on: true }] : []),
-                  ...(economy && foodWarning(economy, now)
-                    ? [{ label: foodWarning(economy, now) ?? '', on: true }]
-                    : []),
-                ],
-              },
+              // Only short-lived notes here; the season, day, rank and decree live in the menu (player feedback).
+              ...(noteChips.length ? [{ k: 'chips' as const, items: noteChips }] : []),
+              ...(decreeNote ? [decreeNoteBlock(decreeNote, dismissDecreeNote)] : []),
               ...(banner ? [banner] : []),
               ...(showStartTip
                 ? [
@@ -1175,6 +1835,12 @@ export function SeasonMapScreen({
               items: [
                 { glyph: 'fit' as const, onTap: () => scene.current?.toggleFar() },
                 {
+                  glyph: 'banner' as const,
+                  onTap: () => {
+                    if (!scene.current?.cycleArmies()) say('مفيش جيوش لسه: درّب جنود في ثكنة', 'info');
+                  },
+                },
+                {
                   glyph: 'armies' as const,
                   onTap: () => {
                     setArenaOpen(true);
@@ -1184,6 +1850,7 @@ export function SeasonMapScreen({
                 {
                   glyph: 'bell' as const,
                   badge: bellBadge(inbox),
+                  off: pushIsOff(pushState),
                   onTap: () => {
                     setInboxOpen(true);
                     nav.open('inbox');
@@ -1224,6 +1891,12 @@ export function SeasonMapScreen({
           }}
         />
       )}
+      {moveOrderPanel && (
+        <PanelCanvas mode="float" className="map-dock-host" label="تحريك الجيش" model={moveOrderPanel} />
+      )}
+      {orderModel && (
+        <PanelCanvas mode="modal" label="الجيش" model={{ ...orderModel, ...(toast ? { toast } : {}) }} />
+      )}
       {setupSheet && (
         <PanelCanvas mode="modal" label="هجوم" model={{ ...setupSheet, ...(toast ? { toast } : {}) }} />
       )}
@@ -1243,13 +1916,26 @@ export function SeasonMapScreen({
           onBarracks={closeEditor}
         />
       )}
-      {replay && <ArenaPlayer battle={replay.battle} viewer={replay.viewer} onClose={closeReplay} />}
+      {replay && (
+        <ArenaPlayer
+          battle={replay.battle}
+          viewer={replay.viewer}
+          onClose={closeReplay}
+          startWhy={!!replay.why}
+          // The arena's dressing follows the region's real map terrain (by name: the replay carries no id).
+          mapTerrain={
+            (map.regions.find((r) => r.name !== null && r.name === replay.battle.regionName)?.terrain as
+              TerrainId | null | undefined) ?? null
+          }
+        />
+      )}
       {arenaOpen && <TrainingArena roomId={roomId} onClose={closeArena} />}
       {formationFor && (
         <FormationEditor
           roomId={roomId}
           regionId={formationFor}
           color={mine?.color ?? 0}
+          incoming={incomingFor(formationFor)}
           navBack={(fn) => (editorBack.current = fn)}
           onClose={closeEditor}
           onBarracks={() => {
@@ -1259,15 +1945,121 @@ export function SeasonMapScreen({
         />
       )}
       {menuModel && <PanelCanvas mode="modal" label="القايمة" model={menuModel} />}
+      {shieldOpen && mine && (
+        <PanelCanvas
+          mode="modal"
+          label="درع الغياب"
+          model={{
+            ...shieldSheet(
+              mine.shieldUntil,
+              map.shieldHoursLeft ?? shieldRemaining(0),
+              now,
+              politicsBusy,
+              (action) =>
+                void runPolitics(
+                  () => api.changeShield(roomId, action),
+                  action === 'activate' ? 'درع الغياب اشتغل' : 'درع الغياب انتهى',
+                ),
+              () => {
+                setShieldOpen(false);
+                nav.close('shield');
+              },
+            ),
+            ...(toast ? { toast } : {}),
+          }}
+        />
+      )}
+      {pactRegionId && pactOwner && (
+        <PanelCanvas
+          mode="modal"
+          label="عهد عدم اعتداء"
+          model={{
+            ...pactSheet(
+              pactOwner.name,
+              myPact,
+              now,
+              politicsBusy,
+              (hours) =>
+                void runPolitics(
+                  () => api.offerRoomPact(roomId, { regionId: pactRegionId, hours }),
+                  'طلب العهد اتبعت',
+                  () => {
+                    setPactRegionId(null);
+                    nav.close('pact');
+                  },
+                ),
+              () => {
+                if (myPact)
+                  void runPolitics(() => api.actOnRoomPact(roomId, myPact.id, 'cancel'), 'إخطار الفسخ اتبعت');
+              },
+              () => {
+                setPactRegionId(null);
+                nav.close('pact');
+              },
+            ),
+            ...(toast ? { toast } : {}),
+          }}
+        />
+      )}
+      {decreeOpen && (
+        <PanelCanvas
+          mode="modal"
+          label="الموسم"
+          model={seasonInfoSheet({
+            roomName,
+            day,
+            totalDays,
+            rank: map.rank ?? null,
+            decree: map.decree ?? null,
+            combatV2,
+            onClose: () => {
+              setDecreeOpen(false);
+              nav.close('decree');
+            },
+          })}
+        />
+      )}
+      {pushMode && (
+        <PanelCanvas
+          mode="modal"
+          label="الإشعارات"
+          model={{
+            ...pushSheet({
+              state: pushState,
+              busy: pushBusy,
+              prompt: pushMode === 'prompt',
+              onEnable: turnOnPush,
+              onLater: closePush,
+              onClose: closePush,
+            }),
+            ...(toast ? { toast } : {}),
+          }}
+        />
+      )}
+      {away && (
+        <PanelCanvas
+          mode="modal"
+          label="وإنت غايب"
+          model={awaySheet(away, { onGo: goAway, onClose: closeAway })}
+        />
+      )}
       {inboxOpen && (
         <PanelCanvas
           mode="modal"
           label="الواردات"
           model={{
             ...inboxSheet(inbox, inboxLoaded, {
-              watch: (battleId) => nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId))),
+              watch: (battleId, _itemId, why) =>
+                nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId, undefined, why))),
               ok: (itemId) => markSeen([itemId]),
               okAll: () => markSeen(),
+              now,
+              politicsBusy,
+              actOnPact: (id, action) =>
+                void runPolitics(
+                  () => api.actOnRoomPact(roomId, id, action),
+                  action === 'accept' ? 'العهد اتعمل' : 'طلب العهد اترفض',
+                ),
               onClose: closeInbox,
               regionIds: map.regions.map((r) => r.id),
               warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
@@ -1316,7 +2108,7 @@ export function SeasonMapScreen({
       {economy && stockOpen && !card && (
         <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, closeStock)} />
       )}
-      {card && (
+      {card && !(pactRegionId && pactOwner) && (
         <PanelCanvas
           mode="modal"
           model={{ ...card, ...(toast ? { toast } : {}) }}

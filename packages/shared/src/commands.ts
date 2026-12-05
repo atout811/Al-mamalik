@@ -200,6 +200,8 @@ export const API_ERRORS = [
   'not_found',
   'profile_required',
   'season_closed',
+  'season_over',
+  'season_not_ended',
   'season_full',
   'already_joined',
   'name_taken',
@@ -289,6 +291,13 @@ export const API_ERRORS = [
   'trade_unavailable',
   'trade_maker_cannot_pay',
   'scout_border_only',
+  'scout_cooldown',
+  'shield_already_active',
+  'shield_spent',
+  'shield_armies_marching',
+  'shield_inactive',
+  'own_shield_active',
+  'target_shield_active',
   'market_storage_full',
   'caravan_after_season',
   'army_not_marching',
@@ -386,17 +395,18 @@ export const TrainBatchCommand = z.strictObject({
 });
 export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
 
-export const MoveGarrisonCommand = z.strictObject({
-  fromRegionId: z.string().uuid(),
-  toRegionId: z.string().uuid(),
-  units: z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(100000)),
-});
-export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;
+const ArmyCountsCommand = z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(2147483647));
+export const MoveArmyCommand = z.strictObject({ targetRegionId: z.string().uuid() });
+export const SplitArmyCommand = z.strictObject({ units: ArmyCountsCommand });
+export const MergeArmyCommand = z.strictObject({ sourceArmyId: z.string().uuid() });
+export const RenameArmyCommand = z.strictObject({ name: z.string().max(256) });
 
-/** v2 march (step 9): units leave one region's garrison and walk the road to a target region. */
+/** Legacy clients select troops from a region. New clients attack with a persistent army ID. */
 export const StartMarchCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
+  /** The pact displayed in the march sheet, or null if the preview found none. */
+  previewPactId: z.string().uuid().nullable().optional(),
   units: z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(100000)),
   goal: z.enum(['occupy', 'raid']),
   /** Raid only: loot the stockpile, or burn one building down a level. */
@@ -414,6 +424,8 @@ export const StartMarchCommand = z.strictObject({
     .optional(),
 });
 export type StartMarchCommand = z.infer<typeof StartMarchCommand>;
+export const AttackArmyCommand = StartMarchCommand.omit({ fromRegionId: true, units: true });
+export type AttackArmyCommand = z.infer<typeof AttackArmyCommand>;
 
 /** Before sending: the road and the arrival time for these units (nothing is written). */
 export const PreviewMarchCommand = StartMarchCommand.pick({
@@ -421,4 +433,5 @@ export const PreviewMarchCommand = StartMarchCommand.pick({
   targetRegionId: true,
   units: true,
 });
+export const PreviewArmyAttackCommand = AttackArmyCommand.pick({ targetRegionId: true });
 export type PreviewMarchCommand = z.infer<typeof PreviewMarchCommand>;

@@ -2,10 +2,24 @@ import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
+import { DAILY_DECREE_EVENT, completeDecree } from './decree.ts';
+import { SEASON_END_EVENT, completeSeasonEnd, scheduleSeasonEnds } from './seasonEnd.ts';
+import {
+  BETRAYAL_MARK_END_EVENT,
+  PACT_DEADLINE_EVENT,
+  SHIELD_END_EVENT,
+  completeBetrayalMark,
+  completePactDeadline,
+  completeShield,
+  lockPolitics,
+} from './politics.ts';
 import {
   ARMY_ARRIVES_EVENT,
+  ARMY_BORDER_EVENT,
+  completeArmyBorder,
   ARMY_RETURNS_EVENT,
   ARMY_WARNING_EVENT,
   REGION_STABILIZED_EVENT,
@@ -50,56 +64,93 @@ export type Handler = (
  * 9 (march/battle) and 10 (journal) register theirs here. An event with no handler fails and is retried.
  */
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  [SEASON_END_EVENT]: completeSeasonEnd,
   [BUILD_COMPLETE_EVENT]: completeBuild,
   [TRAIN_COMPLETE_EVENT]: completeTrain,
   [GARRISON_ARRIVE_EVENT]: completeGarrisonMove,
   [STARVATION_EVENT]: completeStarvation,
   [DESERTION_EVENT]: completeDesertion,
   [GOLD_WARNING_EVENT]: completeGoldWarning,
+  [ARMY_BORDER_EVENT]: completeArmyBorder,
+  [ARMY_MOVE_EVENT]: completeArmyMove,
   [ARMY_WARNING_EVENT]: completeWarning,
   [ARMY_ARRIVES_EVENT]: (tx, payload, at) => completeArrival(tx, payload, at),
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [DAILY_JOURNAL_EVENT]: completeJournal,
+  [DAILY_DECREE_EVENT]: completeDecree,
+  [SHIELD_END_EVENT]: completeShield,
+  [PACT_DEADLINE_EVENT]: completePactDeadline,
+  [BETRAYAL_MARK_END_EVENT]: completeBetrayalMark,
 };
 
 export async function processDueEvents(
   db: Db,
   now: UtcMillis,
-  opts: { kingdomId?: string } = {},
+  opts: { kingdomId?: string; seasonId?: string } = {},
 ): Promise<number> {
   let handled = 0;
+  // Kingdom-scoped callers still need the season end event, which belongs to the whole season.
+  const [kingdom] =
+    opts.kingdomId && !opts.seasonId
+      ? await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+          opts.kingdomId,
+        ])
+      : [];
+  if (!opts.kingdomId || opts.seasonId || kingdom)
+    await scheduleSeasonEnds(db, opts.seasonId ?? kingdom?.season_id ?? null, new Date(now));
   for (;;) {
     const params: unknown[] = [iso(now)];
     let filter = '';
-    if (opts.kingdomId) {
+    if (opts.seasonId) {
+      params.push(opts.seasonId);
+      filter = 'and season_id = $2';
+    } else if (opts.kingdomId) {
       params.push(opts.kingdomId);
+      if (!kingdom) return handled;
+      params.push(kingdom.season_id);
       // A staged clash depends on every kingdom's preceding events, not only the requesting player.
-      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2
-        or season_id in (select s.id from seasons s join kingdoms k on k.season_id = s.id
-          where k.id::text = $2 and s.config->>'dailyClash' = 'true'))`;
+      filter = `and season_id = $3 and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2
+         or payload->>'holderKingdomId' = $2 or exists (select 1 from seasons where id = $3 and ends_at <= $1)
+         or exists (select 1 from seasons where id = $3 and config->>'dailyClash' = 'true'))`;
     }
     const [event] = await db.query<EventRow>(
       `select id, season_id, type, payload, fires_at from scheduled_events
-       where status = 'pending' and fires_at <= $1 ${filter} order by fires_at, case when type = 'daily_journal' then 1 else 0 end, id limit 1`,
+       where status = 'pending' and fires_at <= $1 ${filter}
+       order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), (type = 'daily_journal'), id limit 1`,
       params,
     );
     if (!event) return handled;
 
     try {
       const processed = await db.transaction(async (tx) => {
-        // Serialize a staged season's due events. Recheck the chosen event after acquiring the lock.
-        const [season] = await tx.query<{ config: { dailyClash?: boolean } | null }>(
-          `select config from seasons where id = $1`,
-          [event.season_id],
+        await lockPolitics(tx, event.season_id);
+        const [pending] = await tx.query<EventRow>(
+          "select id, season_id, type, payload, fires_at from scheduled_events where id = $1 and status = 'pending' and fires_at <= $2",
+          [event.id, iso(now)],
         );
+        if (!pending || pending.fires_at.getTime() !== event.fires_at.getTime()) return false;
+        const [season] = await tx.query<{
+          status: string;
+          ends_at: Date | null;
+          config: { dailyClash?: boolean } | null;
+        }>('select status, ends_at, config from seasons where id = $1', [event.season_id]);
         if (season?.config?.dailyClash === true) {
+          // Serialize a staged season's due events: only its earliest due event runs.
           await tx.query(`select id from seasons where id = $1 for update`, [event.season_id]);
           const [first] = await tx.query<{ id: string }>(
-            `select id from scheduled_events where season_id = $1 and status = 'pending' and fires_at <= $2 order by fires_at, case when type = 'daily_journal' then 1 else 0 end, id limit 1`,
+            `select id from scheduled_events where season_id = $1 and status = 'pending' and fires_at <= $2
+             order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), (type = 'daily_journal'), id limit 1`,
             [event.season_id, iso(now)],
           );
           if (first?.id !== event.id) return false;
+        }
+        if (
+          season?.status === 'ended' ||
+          (event.type !== SEASON_END_EVENT && season?.ends_at && event.fires_at >= season.ends_at)
+        ) {
+          await tx.query("update scheduled_events set status = 'cancelled' where id = $1", [event.id]);
+          return true;
         }
         const handler = HANDLERS[event.type];
         if (!handler) throw new Error(`no handler for event type "${event.type}"`);

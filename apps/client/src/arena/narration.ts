@@ -2,8 +2,9 @@
  * The one narration line under the arena header, in Egyptian Arabic (GDD §8 "مشهد المعركة"), plus the
  * result card's words. Pure functions of the log; digits are Arabic-Indic.
  */
-import type { SimLog, SimSideId, SimUnit } from '@mamalik/shared';
+import type { SimEvent, SimLog, SimSideId, SimUnit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import type { KeyMoment } from './moments.ts';
 import type { SideLosses } from './timeline.ts';
 
 /** Squad names (plural, as a group of soldiers). */
@@ -241,4 +242,72 @@ export function effectLine(
   if (loot.length)
     return `اتنهب: ${loot.map(([r, n]) => `${arDigits(n)} ${RESOURCE_AR[r] ?? r}`).join('، ')}`;
   return 'المهاجم كسب المعركة';
+}
+
+// ---------------------------------------------------------------------------------------------- key moments
+
+/** The short banner across the arena for a staged moment (batch 2). */
+export function momentBanner(log: SimLog, m: KeyMoment): string {
+  switch (m.kind) {
+    case 'firstBlood':
+      return 'أول فرقة وقعت!';
+    case 'counterKill':
+      return 'ضربة مضادة!';
+    case 'critKill':
+      return 'ضربة قاضية!';
+    case 'breach':
+      return `${PIECE_AR[log.pieces[m.piece ?? -1]?.kind ?? 'wall']} وقع!`;
+    case 'healerDown':
+      return 'الحكما وقعوا!';
+    case 'routCascade':
+      return 'الصفوف بتنهار!';
+    case 'lastStand':
+      return 'آخر فرقة واقفة!';
+    case 'comeback':
+      return 'قلبوا المعركة!';
+  }
+}
+
+/** The narration line for a staged moment's round (it wins over the round's usual line). */
+export function momentLine(log: SimLog, m: KeyMoment, names: SideNames): string {
+  const who = (id: number | null) => {
+    const s = id === null ? undefined : log.squads[id];
+    return s ? `${UNIT_AR[s.unit]} ${names[s.side]}` : 'فرقة';
+  };
+  const killer = (id: number | null): string | null => {
+    if (id === null) return null;
+    const round = log.rounds[m.round - 1] ?? [];
+    const hits = round.filter(
+      (e): e is Extract<SimEvent, { t: 'hit' }> =>
+        e.t === 'hit' && e.to === id && (m.kind !== 'counterKill' || Boolean(e.counter)),
+    );
+    const best = hits.sort((a, b) => (b.t === 'hit' ? b.dmg : 0) - (a.t === 'hit' ? a.dmg : 0))[0];
+    return best ? who(best.s) : null;
+  };
+  switch (m.kind) {
+    case 'firstBlood': {
+      const k = killer(m.squad);
+      return k ? `أول دم: ${k} وقّعوا ${who(m.squad)}` : `أول دم: ${who(m.squad)} خرجوا من الساحة`;
+    }
+    case 'counterKill': {
+      const k = killer(m.squad);
+      return k ? `${k} كسروا ${who(m.squad)}: ضربة مضادة` : `${who(m.squad)} وقعوا قدام اللي بيكسرهم`;
+    }
+    case 'critKill': {
+      const k = killer(m.squad);
+      return k ? `ضربة قاضية! ${k} خلّصوا على ${who(m.squad)}` : `ضربة قاضية على ${who(m.squad)}`;
+    }
+    case 'breach': {
+      const piece = PIECE_AR[log.pieces[m.piece ?? -1]?.kind ?? 'wall'];
+      return `${piece} وقع! ${who(m.squad)} فتحوا الطريق`;
+    }
+    case 'healerDown':
+      return `${who(m.squad)} وقعوا، ومفيش حد يداوي الجرحى`;
+    case 'routCascade':
+      return `${army(names[m.side])} بيتفرط: فرقة ورا التانية بتهرب`;
+    case 'lastStand':
+      return `${army(names[m.side])} فاضل له فرقة واحدة: ${UNIT_AR[log.squads[m.squad ?? -1]?.unit ?? 'levy']}`;
+    case 'comeback':
+      return `${army(names[m.side])} قلب المعركة بعد ما كان متأخر!`;
+  }
 }

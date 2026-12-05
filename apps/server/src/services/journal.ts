@@ -4,10 +4,12 @@
  */
 import {
   JOURNAL_KIND,
+  FINAL_JOURNAL_KIND,
   JOURNAL_TOP_ITEMS,
   cairoDayKey,
   journalDayKey,
   journalWindowMs,
+  decreeForDay,
   nextJournalAtFor,
   nextClashAt,
   previousClashAt,
@@ -27,6 +29,7 @@ import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { seasonSettings, seasonClashClock } from './clock.ts';
 import { completeArrival } from './march.ts';
+import { seasonDecree } from './decree.ts';
 import { enqueuePush } from './push.ts';
 
 export const DAILY_JOURNAL_EVENT = 'daily_journal';
@@ -43,7 +46,9 @@ export async function scheduleJournal(
 ): Promise<void> {
   await tx.query(
     `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
-     values ($1, $2, $3::jsonb, $4, $5) on conflict (idempotency_key) do nothing`,
+     select id, $2, $3::jsonb, $4, $5 from seasons
+     where id = $1 and status = 'active' and $4 < ends_at
+     on conflict (idempotency_key) do nothing`,
     [
       seasonId,
       DAILY_JOURNAL_EVENT,
@@ -61,11 +66,13 @@ export async function ensureJournalScheduled(tx: Queryable, seasonId: string, no
     [seasonId, DAILY_JOURNAL_EVENT],
   );
   if (pending) return;
-  const [season] = await tx.query<{ starts_at: Date | null }>('select starts_at from seasons where id = $1', [
-    seasonId,
-  ]);
+  const [season] = await tx.query<{ starts_at: Date }>(
+    "select starts_at from seasons where id = $1 and status = 'active' and ends_at > $2 for no key update",
+    [seasonId, iso(now)],
+  );
+  if (!season) return;
   const { speed } = await seasonSettings(tx, seasonId);
-  const start = season?.starts_at?.getTime() ?? now;
+  const start = season.starts_at.getTime();
   const clash = await seasonClashClock(tx, seasonId);
   const at = clash ? nextClashAt(now, clash) : nextJournalAtFor(speed, start, now);
   await scheduleJournal(tx, seasonId, at, clash ? clashDayKey(at, clash) : journalDayKey(speed, start, at));
@@ -127,7 +134,7 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
   });
 }
 
-async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMillis) {
+export async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMillis) {
   const rows = await tx.query<{
     id: string;
     name: string;
@@ -135,9 +142,20 @@ async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMillis) {
     rich: number;
     wins: number;
   }>(
-    `select k.id, k.name,
-       (select count(*)::int from regions r where r.owner_kingdom_id = k.id) as regions,
-       (select count(*)::int from regions r where r.owner_kingdom_id = k.id and r.richness = 'rich') as rich,
+    // The first later capture records the owner at the cutoff, even in a legacy season that overran.
+    `with later_captures as (
+       select distinct on (region_id) region_id, defender_kingdom_id
+       from battles where season_id = $1 and kind = 'march' and fought_at > $2
+         and effect->>'occupied' = 'true'
+       order by region_id, fought_at, created_at, id
+     ), ownership as (
+       select case when b.region_id is null then r.owner_kingdom_id else b.defender_kingdom_id end as owner_id,
+              r.richness
+       from regions r left join later_captures b on b.region_id = r.id where r.season_id = $1
+     )
+     select k.id, k.name,
+       (select count(*)::int from ownership r where r.owner_id = k.id) as regions,
+       (select count(*)::int from ownership r where r.owner_id = k.id and r.richness = 'rich') as rich,
        (select count(*)::int from battles b where b.season_id = $1 and b.kind = 'march' and b.fought_at <= $2
           and ((b.attacker_kingdom_id = k.id and b.result = 'attacker')
             or (b.defender_kingdom_id = k.id and b.result = 'defender'))) as wins
@@ -163,11 +181,12 @@ export async function completeJournal(
 ): Promise<void> {
   const seasonId = typeof payload.seasonId === 'string' ? payload.seasonId : null;
   if (!seasonId) throw new Error('daily_journal: payload has no seasonId');
-  const [season] = await tx.query<{ status: string; starts_at: Date | null; ends_at: Date | null }>(
-    'select status, starts_at, ends_at from seasons where id = $1 for update',
+  const [season] = await tx.query<Parameters<typeof seasonDecree>[0] & { status: string }>(
+    'select id, status, config, map_seed, starts_at, ends_at, decrees_from from seasons where id = $1 for no key update',
     [seasonId],
   );
   if (!season || season.status !== 'active' || !season.starts_at) return;
+  if (season.ends_at && firesAt >= season.ends_at.getTime()) return;
 
   const { speed } = await seasonSettings(tx, seasonId);
   const start = season.starts_at.getTime();
@@ -180,8 +199,8 @@ export async function completeJournal(
   if (!exists) {
     if (clash) {
       // One season transaction and lock, so a retried journal can never publish a partial clash.
-      const armies = await tx.query<{ id: string; arrives_at: Date }>(
-        `select id, arrives_at from armies where season_id = $1 and status = 'marching' and arrives_at <= $2
+      const armies = await tx.query<{ id: string; arrives_at: Date; leg_id: string | null }>(
+        `select id, arrives_at, leg_id from armies where season_id = $1 and status = 'marching' and arrives_at <= $2
          order by arrives_at, departs_at, created_at, id`,
         [seasonId, iso(firesAt)],
       );
@@ -189,7 +208,12 @@ export async function completeJournal(
         throw new Error('daily_clash: missed an earlier clash; refusing later formation resolution');
       const guardRemaining = new Map<string, number>();
       for (const army of armies)
-        await completeArrival(tx, { armyId: army.id }, army.arrives_at.getTime(), guardRemaining);
+        await completeArrival(
+          tx,
+          { armyId: army.id, legId: army.leg_id },
+          army.arrives_at.getTime(),
+          guardRemaining,
+        );
     }
     const facts = await gatherBattles(
       tx,
@@ -210,6 +234,7 @@ export async function completeJournal(
     const data: JournalData = {
       dayNumber:
         Math.floor((Date.parse(day) - Date.parse(cairoDayKey(season.starts_at.getTime()))) / DAY_MS) + 1,
+      ...(await gatherPolitics(tx, season, firesAt)),
       battles,
       battleTotal: facts.length,
       changes,
@@ -245,7 +270,56 @@ export async function completeJournal(
     );
 }
 
-export interface JournalEntryView {
+async function gatherPolitics(
+  tx: Queryable,
+  season: Parameters<typeof seasonDecree>[0],
+  at: UtcMillis,
+): Promise<Pick<JournalData, 'shielded' | 'pacts' | 'betrayals' | 'tomorrowDecree'>> {
+  const shielded = await tx.query<{ name: string }>(
+    'select name from kingdoms where season_id = $1 and shield_until > $2 order by name',
+    [season.id, iso(at)],
+  );
+  const rows = await tx.query<{
+    id: string;
+    a: string;
+    b: string;
+    accepted: boolean;
+    betrayed: boolean;
+    proposer_betrayed: boolean;
+  }>(
+    `select t.id, a.name as a, b.name as b,
+       coalesce(not t.acceptance_published and t.accepted_at <= $2, false) as accepted,
+       coalesce(not t.betrayal_published and t.betrayed_at <= $2, false) as betrayed,
+       t.betrayer_id = a.id as proposer_betrayed
+     from treaties t join kingdoms a on a.id = t.proposer_id join kingdoms b on b.id = t.recipient_id
+     where t.season_id = $1 and (not t.acceptance_published and t.accepted_at <= $2
+       or not t.betrayal_published and t.betrayed_at <= $2)
+     order by t.accepted_at, t.id`,
+    [season.id, iso(at)],
+  );
+  if (rows.length)
+    await tx.query(
+      `update treaties set acceptance_published = acceptance_published or id = any($1::uuid[]),
+        betrayal_published = betrayal_published or id = any($2::uuid[])
+       where id = any($1::uuid[]) or id = any($2::uuid[])`,
+      [rows.filter((p) => p.accepted).map((p) => p.id), rows.filter((p) => p.betrayed).map((p) => p.id)],
+    );
+  const { day, total } = seasonDecree(season, at);
+  return {
+    shielded: shielded.map((k) => k.name),
+    pacts: rows.filter((p) => p.accepted).map(({ a, b }) => ({ a, b })),
+    betrayals: rows
+      .filter((p) => p.betrayed)
+      .map(({ a, b, proposer_betrayed }) =>
+        proposer_betrayed ? { attacker: a, victim: b } : { attacker: b, victim: a },
+      ),
+    ...(season.decrees_from && at >= season.decrees_from.getTime() && day < total
+      ? { tomorrowDecree: decreeForDay(season.map_seed, day + 1) }
+      : {}),
+  };
+}
+
+export interface JournalEntryView extends JournalData {
   id: string;
   day: string;
   dayNumber: number;
@@ -267,17 +341,26 @@ export async function listJournals(
   appUrl: string,
   limit = 21,
 ): Promise<JournalEntryView[]> {
-  const rows = await db.query<{ id: string; day: string; data: JournalData; published_at: Date }>(
-    `select id, day, data, published_at from chronicle_entries
-     where season_id = $1 and kind = $2 order by published_at desc limit $3`,
-    [seasonId, JOURNAL_KIND, limit],
+  const rows = await db.query<{
+    id: string;
+    day: string;
+    data: JournalData;
+    published_at: Date;
+    body: string;
+  }>(
+    `select c.id, c.day, c.data, c.published_at, c.body from chronicle_entries c
+     join seasons s on s.id = c.season_id
+     where c.season_id = $1 and (c.kind = $3 or (c.kind = $2 and c.published_at < s.ends_at))
+     order by c.published_at desc limit $4`,
+    [seasonId, JOURNAL_KIND, FINAL_JOURNAL_KIND, limit],
   );
   return rows.map((r) => ({
+    ...r.data,
     id: r.id,
     day: r.day,
     dayNumber: r.data.dayNumber,
     publishedAt: r.published_at.getTime(),
-    text: formatGroupJournal(r.data, appUrl),
+    text: r.data.finalStandings ? r.body : formatGroupJournal(r.data, appUrl),
     battles: r.data.battles,
     changes: r.data.changes,
     ranking: r.data.ranking,

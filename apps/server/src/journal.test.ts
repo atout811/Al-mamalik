@@ -16,6 +16,7 @@ import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { addInbox } from './services/inbox.ts';
 import { completeJournal, scheduleJournal } from './services/journal.ts';
+import { seedStandingArmy } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const T0 = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
@@ -37,7 +38,7 @@ let target = '';
 beforeEach(async () => {
   clock = T0;
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  app = buildApp({ db, verifyToken: verifier, now: () => clock, mapSeed: () => 'test-8' });
   for (const [who, name] of [
     [A, 'كريم'],
     [B, 'منى'],
@@ -82,6 +83,10 @@ const post = (path: string, payload: object = {}, who = A) =>
 const run = () => processDueEvents(db, clock, {});
 
 async function setGarrison(regionId: string, units: Record<string, number>) {
+  if (regionId === home) {
+    await seedStandingArmy(db, kA, home, units);
+    return;
+  }
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
     await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [

@@ -3,6 +3,7 @@
  * `insertSeasonMap` is the one writer of regions, roads, sites, slots and bandit garrisons;
  * `refreshSightings` records what a kingdom sees; `readSeasonMap` builds the fogged view.
  */
+import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { randomUUID } from 'node:crypto';
 import {
   generateSeasonMap,
@@ -12,6 +13,7 @@ import {
   siteOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
   MARCH_RULES,
+  rankOf,
   type MapSiteKind,
   type MapFog,
   type MapViewRegion,
@@ -22,8 +24,18 @@ import {
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { seasonClock, seasonClashClock } from './clock.ts';
+import { decreeForKingdom, seasonDecree } from './decree.ts';
+import { publicPacts } from './politics.ts';
+import {
+  decreeMultiplier,
+  shieldRemaining,
+  timedActive,
+  SITE_BUILDINGS,
+  type ScoutReport,
+} from '@mamalik/shared';
 import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
+import { gatherRanking } from './journal.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -165,6 +177,11 @@ export async function refreshSightings(db: Queryable, seasonId: string, kingdomI
 }
 
 /** The season map as `kingdomId` sees it (null: a member without a kingdom sees only geography and capitals). */
+function activeTimestamp(value: Date | null, now: number): number | null {
+  const at = value?.getTime() ?? null;
+  return timedActive(at, now) ? at : null;
+}
+
 export async function readSeasonMap(
   db: Queryable,
   season: { id: string; number: number; startsAt: number; endsAt: number },
@@ -177,8 +194,11 @@ export async function readSeasonMap(
     color: number;
     capital_region_id: string | null;
     regions: string;
+    shield_blocks_used: number;
+    shield_until: Date | null;
+    betrayal_until: Date | null;
   }>(
-    `select k.id, k.name, k.color, k.capital_region_id,
+    `select k.id, k.name, k.color, k.capital_region_id, k.shield_blocks_used, k.shield_until, k.betrayal_until,
        (select count(*) from regions r where r.owner_kingdom_id = k.id) as regions
      from kingdoms k where k.season_id = $1 order by k.color`,
     [season.id],
@@ -203,6 +223,22 @@ export async function readSeasonMap(
   const baseClock = await seasonClock(db, season.id);
   const dailyClash = Boolean(await seasonClashClock(db, season.id));
   const clock = dailyClash ? { ...baseClock, truce: false } : baseClock;
+  const [calendar] = await db.query<Parameters<typeof seasonDecree>[0]>(
+    'select id, config, map_seed, starts_at, ends_at, decrees_from from seasons where id = $1',
+    [season.id],
+  );
+  const decree = kingdomId
+    ? await decreeForKingdom(db, kingdomId, now)
+    : calendar?.decrees_from && now >= calendar.decrees_from.getTime() && now < season.endsAt
+      ? seasonDecree(calendar, now).decree
+      : null;
+  const reports = kingdomId
+    ? await db.query<{ region_id: string; report: ScoutReport }>(
+        'select region_id, report from scouting_reports where kingdom_id = $1',
+        [kingdomId],
+      )
+    : [];
+  const scoutByRegion = new Map(reports.map(({ region_id, report }) => [region_id, report]));
   const visibleList = [...visible];
   const sites = await sitesBy(db, visibleList);
   const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
@@ -222,7 +258,8 @@ export async function readSeasonMap(
     if (!burned.has(b.region_id))
       burned.set(b.region_id, { at: b.at.getTime(), target: b.target, position: b.position });
   const garrisons = await db.query<{ region_id: string; unit_type: string; count: number }>(
-    'select region_id, unit_type, count from garrisons where region_id = any($1::uuid[]) and count > 0',
+    `select region_id, unit_type, sum(count)::int as count from (${REGION_TROOPS_SQL}) troops
+     where region_id = any($1::uuid[]) and count > 0 group by region_id, unit_type`,
     [ownIds],
   );
   const capitals = new Map(
@@ -234,6 +271,7 @@ export async function readSeasonMap(
     ? kingdomEconomy({
         kingdomId,
         now,
+        decree,
         capitalId: myCapital,
         regions: ownIds.map((id) => ({
           id,
@@ -247,7 +285,9 @@ export async function readSeasonMap(
     : null;
 
   const view: MapViewRegion[] = regions.map((r) => {
+    const scout = scoutByRegion.get(r.id);
     const base = {
+      ...(scout ? { scout } : {}),
       id: r.id,
       x: r.map_x,
       y: r.map_y,
@@ -276,7 +316,9 @@ export async function readSeasonMap(
                 level: s.level,
                 ratePerHour: realRate(
                   clock,
-                  siteOutputPerHour(s.kind as MapSiteKind, s.stars, s.level) * factor,
+                  siteOutputPerHour(s.kind as MapSiteKind, s.stars, s.level) *
+                    factor *
+                    decreeMultiplier(decree, SITE_BUILDINGS[s.kind as MapSiteKind].resource),
                 ),
               }
             : {}),
@@ -339,12 +381,17 @@ export async function readSeasonMap(
   return {
     season: { ...season, clock, ...(dailyClash ? { dailyClash: true } : {}) },
     myKingdomId: kingdomId,
+    shieldHoursLeft: shieldRemaining(kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0),
+    pacts: await publicPacts(db, season.id, now),
+    decree,
     kingdoms: kingdoms.map((k) => ({
       id: k.id,
       name: k.name,
       color: k.color,
       capitalRegionId: k.capital_region_id,
       regionCount: Number(k.regions),
+      shieldUntil: activeTimestamp(k.shield_until, now),
+      betrayalUntil: activeTimestamp(k.betrayal_until, now),
     })),
     regions: view,
     roads: roads
@@ -354,5 +401,6 @@ export async function readSeasonMap(
     ...(kingdomId
       ? await readArmies(db, season.id, kingdomId, visible, new Set(ownIds), now)
       : { armies: [], warnings: [] }),
+    rank: kingdomId ? rankOf(await gatherRanking(db, season.id, now), kingdomId) : null,
   };
 }

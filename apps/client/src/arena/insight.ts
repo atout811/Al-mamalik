@@ -1,0 +1,268 @@
+/**
+ * "ليه كسبت / ليه خسرت" (batch 2): why a battle went the way it did, read from the v2 sim log only. Pure:
+ * the numbers come from the log's hit flags (counter, cover, high, wet, pieceDmg, broken) and the frames.
+ * Egyptian Arabic, Arabic-Indic digits.
+ */
+import type { SimLog, SimSideId, SimUnit } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { strengthLead } from './moments.ts';
+import { PIECE_AR, UNIT_AR, type SideNames } from './narration.ts';
+
+export interface SquadDamage {
+  readonly id: number;
+  readonly side: SimSideId;
+  readonly unit: SimUnit;
+  readonly dmg: number;
+  readonly kills: number;
+}
+
+export interface CounterPair {
+  readonly from: SimUnit;
+  readonly to: SimUnit;
+  readonly dmg: number;
+}
+
+export interface BattleInsight {
+  readonly winner: SimSideId;
+  /** Whose "why": the viewer's side, else the winner's. */
+  readonly me: SimSideId;
+  readonly won: boolean;
+  /** The viewer is a side of the battle (second person), not a spectator. */
+  readonly personal: boolean;
+  readonly top: Readonly<Record<SimSideId, SquadDamage | null>>;
+  readonly dmg: Readonly<Record<SimSideId, number>>;
+  /** Damage dealt by each side's counter hits (×1.5). */
+  readonly counter: Readonly<Record<SimSideId, number>>;
+  /** Each side's heaviest counter pairing (its unit → the unit it beat). */
+  readonly counterPair: Readonly<Record<SimSideId, CounterPair | null>>;
+  /** Hits taken under tree cover, per side. */
+  readonly cover: Readonly<Record<SimSideId, number>>;
+  /** Defender archer hits from high ground. */
+  readonly high: number;
+  /** Attacker hits struck from the water (weaker). */
+  readonly wet: number;
+  /** Damage the fort pieces took instead of the squads standing on them. */
+  readonly soaked: number;
+  /** Rounds attackers spent striking empty fort pieces. */
+  readonly wallHits: number;
+  /** Fort pieces brought down, with the round and kind. */
+  readonly breaches: readonly { readonly round: number; readonly kind: 'fence' | 'wall' | 'tower' }[];
+  readonly pieces: number;
+  /** The round the battle turned toward the winner, with the swing of the lead (0..2). */
+  readonly turning: { readonly round: number; readonly swing: number } | null;
+  /** Lead after each round, from the winner's side looking (−1..1): the strip under the bullets. */
+  readonly strip: readonly number[];
+}
+
+const sides = ['attacker', 'defender'] as const;
+const other = (s: SimSideId): SimSideId => (s === 'attacker' ? 'defender' : 'attacker');
+const zero = (): Record<SimSideId, number> => ({ attacker: 0, defender: 0 });
+
+/** A turning point must swing the lead at least this much in one round (or cross into the winner's favour). */
+export const TURNING_MIN = 0.08;
+
+export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsight {
+  const winner = log.summary.winner;
+  const me = viewer ?? winner;
+  const sideOf = (id: number): SimSideId => log.squads[id]?.side ?? 'attacker';
+  const per = new Map<number, { dmg: number; kills: number }>();
+  const dmg = zero();
+  const counter = zero();
+  const cover = zero();
+  const pairs = new Map<string, number>();
+  let high = 0;
+  let wet = 0;
+  let soaked = 0;
+  let wallHits = 0;
+  const breaches: { round: number; kind: 'fence' | 'wall' | 'tower' }[] = [];
+
+  log.rounds.forEach((events, i) => {
+    for (const e of events) {
+      if (e.t === 'wall') {
+        wallHits += 1;
+        if (e.broken) breaches.push({ round: i + 1, kind: log.pieces[e.piece]?.kind ?? 'wall' });
+        continue;
+      }
+      if (e.t !== 'hit') continue;
+      const side = sideOf(e.s);
+      const p = per.get(e.s) ?? { dmg: 0, kills: 0 };
+      p.dmg += e.dmg;
+      p.kills += e.kill;
+      per.set(e.s, p);
+      dmg[side] += e.dmg;
+      if (e.counter) {
+        counter[side] += e.dmg;
+        const from = log.squads[e.s]?.unit;
+        const to = log.squads[e.to]?.unit;
+        if (from && to) {
+          const key = `${side}:${from}:${to}`;
+          pairs.set(key, (pairs.get(key) ?? 0) + e.dmg);
+        }
+      }
+      if (e.cover) cover[other(side)] += 1;
+      if (e.high) high += 1;
+      if (e.wet) wet += 1;
+      if (e.pieceDmg) soaked += e.pieceDmg;
+      if (e.broken) breaches.push({ round: i + 1, kind: log.pieces[e.piece ?? -1]?.kind ?? 'wall' });
+    }
+  });
+
+  const top = {} as Record<SimSideId, SquadDamage | null>;
+  const counterPair = {} as Record<SimSideId, CounterPair | null>;
+  for (const side of sides) {
+    let best: SquadDamage | null = null;
+    for (const [id, p] of per) {
+      const sq = log.squads[id];
+      if (!sq || sq.side !== side) continue;
+      if (!best || p.dmg > best.dmg)
+        best = { id, side, unit: sq.unit, dmg: Math.round(p.dmg), kills: p.kills };
+    }
+    top[side] = best;
+    let pair: CounterPair | null = null;
+    for (const [key, d] of pairs) {
+      const [s, from, to] = key.split(':') as [SimSideId, SimUnit, SimUnit];
+      if (s === side && (!pair || d > pair.dmg)) pair = { from, to, dmg: Math.round(d) };
+    }
+    counterPair[side] = pair;
+  }
+
+  const sign = winner === 'attacker' ? 1 : -1;
+  const strip = strengthLead(log).map((l) => l * sign);
+  return {
+    winner,
+    me,
+    won: me === winner,
+    personal: viewer !== null,
+    top,
+    dmg: { attacker: Math.round(dmg.attacker), defender: Math.round(dmg.defender) },
+    counter: { attacker: Math.round(counter.attacker), defender: Math.round(counter.defender) },
+    counterPair,
+    cover,
+    high,
+    wet,
+    soaked: Math.round(soaked),
+    wallHits,
+    breaches,
+    pieces: log.pieces.filter((p) => p.kind !== 'tower').length,
+    turning: turningPoint(strip),
+    strip,
+  };
+}
+
+/**
+ * The turning point, from the winner's side: the last round the lead crossed from behind (or level) into the
+ * winner's favour; failing that, the round with the biggest swing toward the winner. Null when nothing moved.
+ */
+export function turningPoint(strip: readonly number[]): { round: number; swing: number } | null {
+  let cross: { round: number; swing: number } | null = null;
+  let best: { round: number; swing: number } | null = null;
+  let prev = 0;
+  for (let i = 0; i < strip.length; i++) {
+    const l = strip[i] ?? 0;
+    const swing = l - prev;
+    if (prev <= 0 && l > 0 && i > 0) cross = { round: i + 1, swing };
+    if (swing >= TURNING_MIN && (!best || swing > best.swing)) best = { round: i + 1, swing };
+    prev = l;
+  }
+  return cross ?? best;
+}
+
+export interface WhyBullet {
+  readonly kind: 'top' | 'counter' | 'ground' | 'turn';
+  readonly text: string;
+  /** Rank: the biggest reasons first. */
+  readonly weight: number;
+}
+
+/** The card's title. */
+export function whyTitle(i: BattleInsight, names: SideNames): string {
+  if (!i.personal) return `ليه ${names[i.winner]} كسب؟`;
+  return i.won ? 'ليه كسبت؟' : 'ليه خسرت؟';
+}
+
+/** Up to 3 bullets, the heaviest reasons first. */
+export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[] {
+  const them = other(i.me);
+  // "رماة بتوعك" / "رماة بتوعهم" for a player, "رماة كريم" for a spectator.
+  const of = (side: SimSideId): string => (i.personal ? (side === i.me ? 'بتوعك' : 'بتوعهم') : names[side]);
+  const squad = (side: SimSideId, unit: SimUnit) => `${UNIT_AR[unit]} ${of(side)}`;
+  const total = Math.max(1, i.dmg.attacker + i.dmg.defender);
+  const out: WhyBullet[] = [];
+
+  // Biggest damage dealer per side.
+  const mine = i.top[i.me];
+  const theirs = i.top[them];
+  if (mine || theirs) {
+    const parts: string[] = [];
+    if (mine)
+      parts.push(
+        `أقوى ضرب: ${squad(i.me, mine.unit)} (${arDigits(mine.dmg)} ضرر، وقّعوا ${arDigits(mine.kills)})`,
+      );
+    if (theirs)
+      parts.push(`${mine ? 'وقصادهم' : 'أقوى ضرب:'} ${squad(them, theirs.unit)} (${arDigits(theirs.dmg)})`);
+    out.push({ kind: 'top', text: parts.join(' · '), weight: 0.3 });
+  }
+
+  // Which counters decided it.
+  const net = i.counter[i.me] - i.counter[them];
+  const share = Math.abs(net) / total;
+  if (share >= 0.06) {
+    const side = net > 0 ? i.me : them;
+    const pair = i.counterPair[side];
+    const dealt = arDigits(i.counter[i.me]);
+    const taken = arDigits(i.counter[them]);
+    const head = pair ? `${squad(side, pair.from)} كسروا ${squad(other(side), pair.to)}` : 'الضربات المضادة';
+    const tail = i.personal
+      ? `ضرر مضاد عملته ${dealt} وخدت ${taken}`
+      : `ضرر مضاد: ${names[i.me]} ${dealt} و${names[them]} ${taken}`;
+    out.push({ kind: 'counter', text: `${head}: ${tail}`, weight: share * 4 });
+  }
+
+  // The ground and the fort.
+  const firstBreach = i.breaches[0];
+  if (firstBreach) {
+    const piece = PIECE_AR[firstBreach.kind];
+    const at = `في الجولة ${arDigits(firstBreach.round)}`;
+    out.push({
+      kind: 'ground',
+      text: !i.personal
+        ? `${names.attacker} كسر ${piece} ${at} وفتح الطريق`
+        : i.me === 'attacker'
+          ? `كسرت ${piece} ${at} وفتحت الطريق`
+          : `كسروا ${piece} بتاعك ${at} وفتحوا الطريق`,
+      weight: 0.9,
+    });
+  } else if (i.soaked > 0 || i.wallHits > 0) {
+    const absorbed = i.soaked + i.wallHits;
+    out.push({
+      kind: 'ground',
+      text: `الحصن شال ${arDigits(i.soaked)} ضرر عن ${i.personal ? (i.me === 'defender' ? 'جنودك' : 'جنودهم') : 'المدافعين'} ومااتكسرش`,
+      weight: Math.min(1.2, (absorbed / total) * 3 + 0.4),
+    });
+  } else if (i.high > 0 || i.wet > 0 || i.cover.attacker + i.cover.defender > 0) {
+    const lines: [number, string][] = [
+      [i.high, `رماة ${of('defender')} ضربوا من فوق الجبل ${arDigits(i.high)} مرة أقوى`],
+      [i.wet, `النهر ضعّف ضرب ${of('attacker')} في ${arDigits(i.wet)} ضربة`],
+      [i.cover[i.me], `الشجر حمى ${i.personal ? 'جنودك' : names[i.me]} من ${arDigits(i.cover[i.me])} رمية`],
+      [i.cover[them], `الشجر حمى ${i.personal ? 'جنودهم' : names[them]} من ${arDigits(i.cover[them])} رمية`],
+    ];
+    const [n, text] = lines.sort((a, b) => b[0] - a[0])[0] ?? [0, ''];
+    if (n > 0) out.push({ kind: 'ground', text, weight: Math.min(1, n / 20 + 0.25) });
+  }
+
+  // The turning point.
+  if (i.turning && i.strip.length > 2) {
+    const r = arDigits(i.turning.round);
+    const text = !i.personal
+      ? `الجولة ${r} قلبت المعركة لصالح ${names[i.winner]}`
+      : i.won
+        ? `الجولة ${r} هي اللي قلبت الكفة لصالحك`
+        : `من الجولة ${r} الكفة مالت عليك`;
+    out.push({ kind: 'turn', text, weight: Math.min(1.5, i.turning.swing * 4) });
+  }
+
+  return out
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, max)
+    .map((b) => b.text);
+}

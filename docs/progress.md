@@ -8,6 +8,7 @@ make losses explainable. Preserve async fairness, 21:00 Cairo clash, server auth
 only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not wired in production.
 
 ### Checkout and state
+
 - Owner workflow decision (2026-12-04): continue approved work autonomously through checkpoints, report
   results/decisions, and pause only for material unapproved decisions or concrete blockers. Both instruction files updated.
 - Daily clash shared-clock checkpoint (2026-12-04): `time/clash.ts` and `config/season.ts` implement 18:00
@@ -30,10 +31,10 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
   survivors separately from real levy and occupation clears the pool. Two sequential player-raid tests
   (guard only, guard + real levy) pass; bandit order test remains passing. No generated guard persisted.
 - Bot checkpoint: `pnpm playtest:season --players 6 --seed 7 --days 21 --daily-clash --out
-  .playtest/season-report/daily-clash-s7` passed (60 march battles, 21 journals, zero invariant violations;
+.playtest/season-report/daily-clash-s7` passed (60 march battles, 21 journals, zero invariant violations;
   all fought at 21:00 local and journal totals match). In-process fake clock, not actual mobile or Postgres concurrency.
 - Final regression: 99 test files / 1,649 tests passed (`pnpm exec vitest run --reporter=dot --silent
-  --testTimeout=15000`); default-timeout earlier run hit a CORS fixture timeout, no functional failure on
+--testTimeout=15000`); default-timeout earlier run hit a CORS fixture timeout, no functional failure on
   rerun. Workspace typechecks and touched-code lint passed. Staged flag remains off by default.
 - Activation gate remains: real Postgres command-vs-worker concurrency; recovery of failed/cancelled clash
   events (fail-closed only so far); ownership-change guard and newly occupying kingdom warning semantics;
@@ -45,6 +46,7 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
 - No live deployment, database migration, or production balance change has been made.
 
 ### Completed in code
+
 - `packages/shared/src/battle/normalize.ts` and `normalize.test.ts`: opt-in candidate using 15-person
   normalized squads, preferred placement, a board cap of 8 per side, overflow and explicit reserves.
   All input troops accounted for; candidate logs use a separate version. Exported via `battle/index.ts`;
@@ -61,14 +63,15 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
   components. `arena.test.ts`, `formation/layout.test.ts` and `battle/golden.test.ts`: 24 tests passed;
   touched-code ESLint passed. Rendering/Arabic/touch interactions not verified: browser navigation denied.
 - Final regression after expanded diagnostics and UX: 96 test files / 1,633 tests passed (`pnpm exec vitest
-  run --reporter=dot --silent`), all four workspace typechecks and touched-code ESLint passed; production
+run --reporter=dot --silent`), all four workspace typechecks and touched-code ESLint passed; production
   golden fixtures passed. Branch creation retried and failed (read-only `.git/refs`); still on `v2-balance`,
   uncommitted, with prior user changes intact.
 - Post-option-B regression (2026-12-04): 98 test files / 1,636 tests passed (`pnpm exec vitest run
-  --reporter=dot --silent`), all four workspace typechecks, touched-code ESLint and legacy golden fixtures
+--reporter=dot --silent`), all four workspace typechecks, touched-code ESLint and legacy golden fixtures
   passed. New reserve/target diagnostics and retry regression are experimental; default production unchanged.
 
 ### Evidence and decisions still open
+
 - Foundation diagnostic checkpoint (2026-12-04): added opt-in `experiment` flags in `battleSim.ts` / `sim.ts`
   and reproducible `battle/foundation.test.ts` (11,200 runs, 100 common seeds per cell, 4 terrains, 7 matchups,
   4 variants). All troop accounting checks passed. Plain mixed mirror permanent loss A/D 92/91%; attack
@@ -187,7 +190,7 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
 - Wall-cohesion ablation (2026-12-05; simulated, owner asked to run it): new forts-only describe in
   `engagementExperiment.test.ts` (fort 1/2/3 × +0/+50 × 4 terrains, 4 attacker plans × rotating defender
   plans, 100 seeds per plan; M2 uses calibrated k 1.6 / pursuit 0.05). Run with `pnpm exec vitest run
-  packages/shared/src/battle/engagementExperiment.test.ts -t "calibration|ablation"` (2 passed). +50 vs fort2
+packages/shared/src/battle/engagementExperiment.test.ts -t "calibration|ablation"` (2 passed). +50 vs fort2
   plain/forest/mountain/river: baseline 83/70/27/60%; M2 23/26/3/1%; M2 wallStart 0 84/82/38/58%; M2 without
   both wall terms 81/78/36/58%; M1+M2 wallStart 0 92/90/43/67%. +0 vs fort2/3 ≤ 9% in every arm. Confirms the
   +12 per-wall defender cohesion caused the fort collapse; `wallBrokenLoss` barely matters. Mountain/river
@@ -198,7 +201,7 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
   `freeCellNear` now take the squad, so non-archers never move or enter from reserve onto a tower; client
   `draft.ts` swap checks the swapped-away piece's landing cell; `normalize.ts` keeps squad orders and skips
   illegal fort cells (still opt-in); experiment uses explicit `CHOSEN_COHESION = { casualtyK 1.6, pursuit 0.05,
-  wallStart 0 }` (no shared mutable state); `simVersion` 3 → 4 (server only stores it, client accepts ≥ 2;
+wallStart 0 }` (no shared mutable state); `simVersion` 3 → 4 (server only stores it, client accepts ≥ 2;
   all five goldens regenerated, the four untouched ones changed only the version tag). New
   `battle/towerRule.test.ts`, normalize and draft regressions. 103 files / 1,697 tests passed, typecheck clean.
   Stale wall-entry counter remains in `engagementExperiment.test.ts`.
@@ -220,13 +223,13 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
   out-ranges archers, rocks still block; catapult art first if it passes); M2 stays experimental.
 - Pools harness (2026-12-05, Sonnet agent; re-run and confirmed; simulated): describe "pools: +15 composition
   and planning" — 40 seeded random comps (≥1 of each counter type, ~120 men), rule plans line/fist/wing/kite
-  + scouted counter-lane, best response chosen on tune seeds and judged on held-out. M2 base A0: +15 larger
-  side (random comps × plans) plain/forest/mtn/river 70/70/68/71% (target 65–80 ✓); best-response smaller
-  side 27–32% (25–40 ✓); same comp+plan 86–91%. **The earlier 81–85% gap was a harness artifact
-  (near-identical comps).** Opt-in `experiment.counterSeeking` (T) adds 3–5 pts to best response but drops
-  +50 vs fort2 plain 84→71, river 59→30; counterMultiplier 1.75 (K) changes little. Neither needed.
-  `pnpm exec vitest run src/battle/engagementExperiment.test.ts -t pools` (in packages/shared): 3 passed;
-  full suite 105 files / 1,723 tests passed; typecheck clean. Remaining A0 gap: mountain +50 vs fort2 41%.
+  - scouted counter-lane, best response chosen on tune seeds and judged on held-out. M2 base A0: +15 larger
+    side (random comps × plans) plain/forest/mtn/river 70/70/68/71% (target 65–80 ✓); best-response smaller
+    side 27–32% (25–40 ✓); same comp+plan 86–91%. **The earlier 81–85% gap was a harness artifact
+    (near-identical comps).** Opt-in `experiment.counterSeeking` (T) adds 3–5 pts to best response but drops
+    +50 vs fort2 plain 84→71, river 59→30; counterMultiplier 1.75 (K) changes little. Neither needed.
+    `pnpm exec vitest run src/battle/engagementExperiment.test.ts -t pools` (in packages/shared): 3 passed;
+    full suite 105 files / 1,723 tests passed; typecheck clean. Remaining A0 gap: mountain +50 vs fort2 41%.
 - Catapult sim-only experiment (2026-12-05, Sonnet agent; re-run and confirmed; simulated): opt-in
   `experiment.siege` (`SimSiegeConfig`, `CATAPULT` in `battleSim.ts`; unit rejected unless the flag is set;
   live `SimUnit`/goldens untouched). Final stats: 5 men, hp 20, attack 4 (×0.5 vs squads), range 5 (archers 4,
@@ -281,21 +284,22 @@ only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not 
   wall/tower drop, stone arc/explosion (no walls), real phone. Reported issues: replay canvas black until a
   resize in a hidden pane (likely pane-only); tapping the capital at 375 px did not open its card —
   diagnosed 2026-12-05 by the orchestrator as NOT a game bug: the card's modal canvas and `mamalikOverlay:
-  "card"` history state exist after the tap, and the card draws the moment the preview pane is shown (a hidden
+"card"` history state exist after the tap, and the card draws the moment the preview pane is shown (a hidden
   pane pauses Phaser drawing; same cause as the black replay). No code change. Note: `preview_stop` leaves
   `.playtest-v2/running.lock`; remove it before restarting once its PID is gone and ports 3110/5190 are free;
   legacy `config/units.ts` still has an older unchanged catapult entry (siege_workshop) that live
   training ignores. Servers stopped.
 
 ### Independent review checkpoint (2026-12-05)
+
 Codex director/combat/art/cross reviewers audited Claude's working changes without editing game code.
 See dated independent findings in Design review below. Recommendation: fix tower/normalization/formation
 legality, reproducibility, replay and guard accounting before candidate adoption; parallel bounded DEV visual
 slice using approved components. Not an approved rule or change to Claude's existing work. No fresh tests
 run by Codex; actual mobile gate remains open.
 
-
 ### Parallel visual track checkpoint (2026-12-05; Codex)
+
 Owner authorized parallel client visuals while Claude owns combat engine/shared/server. Codex owns
 arena presentation only; coordinate changes to replay log contracts with Claude. DEV-only visual=v2
 is independent of combat=v2; default presentation unchanged. First milestone: low-contrast seeded
@@ -311,8 +315,8 @@ screenshots and controls, then refine within approved components or seek approva
 Vite reported ready; local HTTP probe failed with forbidden socket access; browser playtester did
 not return a rendered result. No screenshot/interaction validation claimed.
 
-
 ### Parallel visual track continuation (2026-12-05; Codex)
+
 DEV visual=v2 now uses existing Tiny Swords grass tile on WebGL, deterministic scenery marks excluding
 actual features/forts/river columns, layered masonry and palisades with logged HP/wear/rubble
 (scenery painter: arena/sceneryArt.ts), accurate active+reserve count in existing wood HUD, and arrow
@@ -327,8 +331,8 @@ fetch failed EACCES; shell HTTP probe likewise denied. Stopped Codex-owned 5191 
 .playtest/open-visual-preview.cmd launches local Vite on 5193 in a user terminal, waits for HTTP 200,
 then opens the visual demo. Host launch not yet verified; no game code changed for this diagnosis.
 
-
 ### Offline visual preview verified (2026-12-05; Codex)
+
 Localhost remains blocked (5193 Vite ready, browser timeout). Built ignored local
 .playtest/Combat-V2-preview.html from actual ArenaScene, current shared simulator and 295 embedded
 Tiny Swords PNGs using apps/client/.playtest/build-offline.mjs (run from apps/client). Private local
@@ -338,8 +342,8 @@ troop movement and loss/rout cues; skip displayed final round 18 result, replay 
 Observed at approximately 430x622 canvas, not physical phone. Actual localhost, river/fort mobile,
 reduced motion and 360/390 device validation remain open. No tracked game code changed in this step.
 
-
 ### Exact next steps (in order)
+
 0. (2026-12-05, supersedes 1–3 below for Combat V2) The opt-in Combat V2 ruleset (M2 cohesion + catapult)
    is wired end to end behind a per-season flag; default rooms unchanged. Next, in order: (a) look at the
    catapult on a real phone in a V2 test season (train card, 6-card formation tray at 360 px, wall/tower
@@ -364,6 +368,7 @@ reduced motion and 360/390 device validation remain open. No tracked game code c
    test Arabic on a phone, then blind rematches with friends. Sims establish balance evidence, not fun.
 
 ### Reproduce
+
 - `pnpm exec vitest run packages/shared/src/battle/targetExperiment.test.ts` (16,000 diagnostic runs).
 - `pnpm exec vitest run packages/shared/src/battle/reserveExperiment.test.ts` (86,400 diagnostic runs + retry regression).
 - `pnpm exec vitest run packages/shared/src/battle/foundation.test.ts` (expanded to 24,000 diagnostic runs, passed).
@@ -374,7 +379,6 @@ reduced motion and 360/390 device validation remain open. No tracked game code c
   `http://localhost:5173/?arena=balanced&combat=v2&terrain=plain&seed=1`.
   Remove `combat=v2` to see baseline with the same seed; `arena=walled` and `terrain=river` are useful cases.
   Actual browser rendering is not yet verified.
-
 
 **Session checkpoint (2026-12-04, documentation only):** added identical documentation guardrails and mandatory
 verified-milestone checkpoints to `AGENTS.md` and `CLAUDE.md` at the director's request. No game code, mechanics,
@@ -447,6 +451,7 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 - 2026-12-02: step 10 (`v2-journal`) is done on its branch, **mobile gate still open** (no servers started from that session). Worker event `daily_journal` (09:00 Cairo, self-rescheduling, one entry per season and day) writes battles with replay links, region changes, a score table (`JOURNAL_SCORE`), بطل اليوم and خيبة اليوم, and pushes every member. Results inbox: `inbox_items`, `GET /rooms/:id/inbox`, `POST .../inbox/seen`, a sticky stack of result cards, a bell with the unseen count and an inbox sheet. Journal screen from the menu with the replay rows and "انسخ للواتس". Migration `journal_inbox` is not applied live. See `docs/decisions.md`.
 - 2026-12-02: step 11 bot half (`v2-bot-season`) is done on its branch. `pnpm playtest:season --players 6 --seed 1` plays a whole 21-day season headless (in-process DB, no servers, 26–75 s) with builder/raider/turtle bots, checks the invariants every day and writes `.playtest/season-report/`. It found and fixed one stockpile bug (stored amount above a shrunken cap). Balance findings (attacker wins ~80%, gold always empty, no garrison outside barracks regions, swordsman/healer unused) are in the PR report and not yet tuned. The real run with friends is still to do.
 - 2026-12-02: fast test seasons (on `v2-balance`, not committed yet), **mobile gate still open** (no servers started). The room owner sets length (1–21 days), speed (×1–×24) and the night truce in a new "إعدادات الموسم" card in the lobby; the server scales rates and every duration by the speed, the journal comes once per game day. No migration (`seasons.config`). See `docs/decisions.md`.
+- 2026-12-02: `v2-map-art-batch3` (client only) makes the season map the same Tiny Swords world as the arena: ground painted from the pack tiles with a bushy edge and cliff, terrain read from the tileset colour, animated foam ring, sea glints and water rocks; pack shadows, swaying trees, grazing sheep, glinting gold, chimney smoke, fire on burned sites and a few wanderers in your land (on-screen only, off under reduced motion); truce-night wash and vignette, cloud parallax, stepped fog; waving flags with a symbol per player; colours 4–11 as a palette swap of the blue sheets on castles, houses, soldiers and pawns; armies 30% larger; farm and iron mine composed from pack pieces; stars and level badges 12 px; HUD bars on the palette. Mobile gate checked headless at 360/390/430 × 812 and 390 × 640; Phaser Arabic text still to check on a real phone.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
 
@@ -478,6 +483,7 @@ Needs real friends: are replays watched, is the journal pasted to WhatsApp, does
 **Second pass (UI/UX + gameplay, same day).** Played map, region card, bandit card, training list, training arena
 and the `?arena=walled` replay at 390 px. Compared with Neptune's Pride, Subterfuge, Diplomacy, Clash of Clans,
 TFT and Polytopia (from the reviewer's knowledge, not new research).
+
 - Observed: ~15 s black screen on load with no loader; one region card holds sites, slots, units, queue, formation
   and garrison in a single long scroll; no kingdom-wide army or economy view; the ☰ menu did not respond in 3 taps
   (journal not reached); the training-arena opponent tap did nothing; the replay takes ~25 s to reach round 1 and
@@ -496,6 +502,7 @@ TFT and Polytopia (from the reviewer's knowledge, not new research).
 
 **Finding 1 deep-dive (all five reviewers, same day; awaiting the director's decision).** Proposal: non-aggression
 pact + public 72h oathbreaker mark (GDD §10).
+
 - Observed: the pact rules already exist in `shared` (`config/politics.ts`: fee 20, ×2 for oathbreakers, 72h mark,
   12h notice, 24h offers, `pactHours` max 168h, `keptPactGoldReward: 5`; `pactFee()`). There is no `treaties` table
   in the v2 schema. The v1 `services/treaties.ts` (498 lines) was deleted in f2c3f79. Write the service fresh and
@@ -517,6 +524,7 @@ pact + public 72h oathbreaker mark (GDD §10).
 
 **Whole-game review (all five reviewers, same day; awaiting the director).** Sims: 400 seeds per case; bot season
 seed 11 (6p); real client at 390 px. Scratch evidence was not kept in the repo.
+
 - **Bugs (no design review needed):**
   - Blocker: a defence formation can't be saved while the region has home guard. GET returns the guard as a
     reserve `{levy}` (`services/formations.ts:194`), and the save is rejected with 409.
@@ -566,6 +574,7 @@ seed 11 (6p); real client at 390 px. Scratch evidence was not kept in the repo.
   - new components: bottom bar, bandit camp marker, pinned sheet footer, squad silhouettes.
 
 **Combat and Auto Chess deep review (2026-12-04; all five reviewers, awaiting director approval).**
+
 - Simulated: 150 seeds per terrain/scenario, equal standard armies attacker wins 41–53%; +10% wins 97–99%, +15% 95–99%, +30% 100%. Independent playtester ran 9,600 sims (300 per scenario/terrain): +15% with ranged front/melee back wins only 0–2.3%; equal army moving ranged/healer one cell back wins 10.7–27.7%. Position matters, but viable choices may be too narrow. Equal fights cost attackers ~90–93% troop deaths; investigate lethality. In +15% scenarios winner already leads troop count after 3 rounds ~98%.
 - Simulated P0: 120 identical swordsmen per side: 2x60 beats 8x15 in 100% of 200 seeds per tested placement/direction, even rear corners; cross-review reproduced 100/100, reverse 0/100 and mirror 53/100. Compare bounded squad sizes versus diminishing frontline participation separately; preserve all soldiers and reserve participation.
 - Simulated: equal armies against 6/7/8 deployed defender squads: 92/57/45% attacker wins; defender hold reduces attacker wins to 16%; advance matches auto, attacker focus archers wins 67%. Test slot parity, timeout and orders independently; preserve fort value. Revisit numeric 90% rule separately from plan quality, without arbitrary luck.
@@ -577,20 +586,22 @@ seed 11 (6p); real client at 390 px. Scratch evidence was not kept in the repo.
 - Proposed sequence: fix formation blockers/load; combat simulation prototypes and benchmark compositions, terrain, both sides, viable plans, casualty costs; formation/replay/result UX; optional deeper tactics only if needed. Needs real friends: blind rematches, explain losses, voluntarily revise tactics, discuss/share stories; sims cannot prove fun. Implementation awaits approval.
 
 **Combat V2 kickoff (2026-12-04; director approved direction).** Experimental balance work only; no rules selected yet.
+
 - Branch creation for combat-v2-foundation failed because .git refs are read-only in this session; existing v2-balance checkout code remains untouched.
 - Scratch simulation prototype (8 variants + baseline, 150 common seeds each across six plain-terrain cases = 8,100 runs). Hard frontage damage cap of 20 active soldiers per squad reduced 2x60 vs 8x15 attacker wins from 100% to 28%, reverse from 0% to 65%; soft frontage at 15 with excess soldiers contributing 20% reduced to 31% and 68%. Mirror remains 50%. However 4x30 vs 8x15 still wins 89% / 77%, and +10% standard army still wins 97% / 96%, respectively. Cap-only is insufficient; investigate squad-count scaling and attrition next, and extend to mixed compositions and terrain. No deployment/config/production code changed; these are hypothesis tests, not final rules.
 - Fresh visual gate from the review was blocked: isolated API and Vite started, but Edge browser crashed, Chrome local networking denied and CUA approval timed out. No fresh screenshots; prior UI findings remain historical.
 
-
 - Follow-up experiment: 8,400 runs (6 variants, 7 plain-terrain matchups, 200 seeds each), capped initial squad strength times remaining fraction raised to 0.35/0.6/0.85. Cap 15 reverses the concentration exploit (2x60 always loses, 4x30 wins only 1–4%); cap 20 makes 4x30 vs 8x15 more competitive (62–68%) but 2x60 still always loses and +10% mixed army still wins 97–99%. Do not adopt these formulas: they replace one dominant strategy with another. Next compare actual squad normalization and reserve participation, rather than stacking more damage modifiers. Branch creation and managed-worktree tool both failed; no production code edits.
 
 **Combat V2 foundation (2026-12-04; user explicitly authorized working on v2-balance without commit/merge).**
+
 - Implemented a versioned experimental simulator in shared/battle/normalize.ts: canonical chunks per troop type (candidate 15), retain preferred positions, fill board up to 8, overflow/explicit reserves retained, preserve fort pieces. Production server battle rules remain unchanged. Dev-only replay flag ?arena=balanced&combat=v2&terrain=plain&seed=1 uses the experimental simulator; omit combat=v2 for baseline. Existing art only; visual verification still open.
 - Simulated 14,400 runs (3 squad sizes x 4 terrains x 6 matchups x 200 seeds). Size 15: equal swords 2x60 vs 8x15 normalized attacker win 47% plain/forest, 1% river/mountain; reverse 47% plain/forest, 1–2% rough. +10% mixed army still wins 98–99% across terrain; equal mixed army casualties ~92% of attackers. Normalization resolves size-stack exploit in these scenarios, but pathing/timeout and attrition remain blockers for adoption. This is not an approved final rule.
 - Fixed editable region formations leaking free home guard: view and template unlink now use base formation, guard shown separately, battle still receives guard. Regression test verifies unchanged save succeeds with small garrison and guard still participates. No database changes.
 - Tests include deterministic experimental replay for all five dummies, conservation of 480 soldiers including reserves, invalid cell rejection, and stack exploit regression. All workspace typechecks passed, touched-code lint passed, and the complete test suite passed (95 files, 1,627 tests); mobile visuals not verified. Next: isolate attrition/timeout, then combat movement and actual UX changes.
 
 **Combat V2 diagnostic and UX checkpoint (2026-12-04; AI director, combat/art/playtest/cross reviewers).**
+
 - Simulated: reproducible 24,000-run expanded matrix in `packages/shared/src/battle/foundation.test.ts`;
   no tested alternative is ready for adoption. Independent retreat sweep (13,600 runs) and cross-review
   reject guaranteed early rout and attack floor as final designs. Weighted target reachability remains
@@ -618,6 +629,7 @@ tests, and real mobile UI. The combat specialist found no viable scalar tuning; 
 is experiment only. No deployment, migration, default activation, commit or merge.
 
 **Independent Codex review of Claude's Combat V2 (2026-12-05; findings, not approvals).**
+
 - Director/cross-review verdict: foundation-first trajectory is sound; do not activate a candidate yet.
   Wall-cohesion ablation isolates a real cause; river majority claim in handoff needs qualification
   (58% M2 wallStart 0, 67% M1+M2; mountain remains below 50%). +15% and survival gates still miss
@@ -639,24 +651,20 @@ is experiment only. No deployment, migration, default activation, commit or merg
   seek approval for new components or experimental rules. Friends must explain losses and choose a tactical
   adjustment. No implementation, deployment, fresh tests or live UI validation by this review.
 
-
 **Parallel visual track milestone (2026-12-05; Codex, owner authorized).** Read-only director/art/cross
 review plus implementation agents delivered DEV-only visual=v2 presentation: terrain texture and wall
 depth, log-driven impact cues, three-figure spacing and coherent movement. No changes to combat logic,
 assets or visual design source. 79 arena tests, client typecheck and touched lint passed; real mobile
 validation remains pending. See Current handoff for preview and remaining checks.
 
-
 **Parallel visual continuation (2026-12-05; Codex).** DEV-only actual grass tile, deterministic scenery,
 layered fort art and logged damage state, active troop count, and wall-hit projectile cues implemented.
 84 arena tests, client typecheck, lint and production build passed. Browser connection timed out;
 no screenshots or real-device validation. No game rules or shared/server edits.
 
-
 **Offline visual preview checkpoint (2026-12-05; Codex).** Real Phaser scene compiled into ignored
 self-contained local HTML; Chrome visibly rendered live combat, final result and replay restart.
 Localhost remains inaccessible; no deployment or device-validation claim.
-
 
 **Visual overhaul concept review (2026-12-05; proposals, not approvals).** Owner rejected the prior
 visual polish as too similar to the old arena. Art director proposed three distinct compositions:
@@ -666,7 +674,6 @@ clarity and factual evidence. Generated comparison concept board, not in-game ar
 Director recommends 1 as foundation plus selective 2 camera moments, retaining Tiny Swords, Arabic
 wood/paper UI and authoritative logs. Owner choice pending before any new visual-language components,
 camera redesign or art implementation. No game code or rules changed in this concept review.
-
 
 ## Next: v2 build plan (agreed 2026-12-01)
 
@@ -711,7 +718,7 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
   - **Playtest (live):** `sssmxfuakzooxovzkaju`, used by https://al-mamalik-playtest.pages.dev and the Northflank
     API (`p01--mamalik-api--n64g2h6c9j4f.code.run`). The project's `.mcp.json` server cannot see it, but the claude.ai
     Supabase connector can (pass `project_id`). Its schema came from `supabase/apply-v2-live.sql`; later migrations go
-    in via `supabase/apply-live-catchup.sql`. Checked 2026-12-02: up to date through `20261202140000_desertion`.
+    in via `supabase/apply-live-catchup.sql`. Checked 2026-12-04: up to date through `20261204150000_season_end` (free_armies + season_end applied via the connector).
 - **`.env`** (git-ignored) has everything filled in. `DATABASE_URL` uses the **session pooler**
   (`aws-0-eu-central-1.pooler.supabase.com:5432`). The direct `db.…` host is IPv6-only, and this machine can't
   reach it.
@@ -756,3 +763,11 @@ Also open: settle the balance questions in `docs/GDD.md` §15 on the simulator (
 
 - 2026-12-02 deploy-prep: root `Dockerfile` (SERVICE=server|worker, runs via tsx), `.dockerignore`, `CORS_ORIGINS` env on the server, client `_redirects` for Pages, and `docs/deploy.md` (Northflank + Cloudflare Pages + Supabase). Not yet deployed; the Docker build was not run here (no Docker on this machine).
 - 2026-12-02 balance pass (`v2-balance`): unpaid wages cause desertion (2%/h), free home guard, more gold, steeper site upgrade costs. Bot seasons (seeds 1–3, 6/12 players): attacker wins vs players ~62% (was ~82%), gold empty ~20% (was ~75%). See `docs/decisions.md`.
+- 2026-12-02 `v2-ux-batch1` (season map UX): push row in the menu + one-time prompt after the first build + "off" marker on the bell + lobby card; away card after ≥1 h (builds, training, armies back, battles with replay, full storehouse, gold/desertion, new journal; closing marks the inbox cards seen); day chip uses the season's real length and speed, plus "المركز R" (`rank` in the map payload, same `JOURNAL_SCORE`); attacks start with ~60% of the garrison and warn/confirm before emptying a region; own-region card has a pinned [بناء] [تدريب] [هجوم] bar. Checked in the playtest at 360×640, 390×812, 430×812 (map chip, card bar, menu, push sheet, away card). Not seen in the browser: the empty-region attack warning (no troops in the seed). Phaser Arabic text: check on a real phone.
+- 2026-12-02 `v2-battle-batch2` (battle readability, client only, sim/log/goldens untouched): "ليه كسبت/خسرت" card after a replay (≤3 bullets from the log: top damage, counters, fort/ground, turning point + per-round strength strip), opened from the result card or the inbox "ليه؟" pill; "جرّب تاني في ساحة التدريب" only for training battles (TrainingCommand takes dummies only). Key moments (first blood, counter kill, breach, healer down, rout cascade, last squad, comeback): banner + 0.3 s hit-stop + zoom punch, shake on heavy hits/crits, fast-forward movement-only rounds, dwell on kills/breaks, all off under reduced motion. Formation editor: one-line forecast (known garrison / approx warning / "مش معروف"; defence uses the soonest warning) + 3 attack presets إسفين/سور/كمّاشة via `expandTemplate`. Arena dressing by map TerrainId, seeded from the log. Checked at 360×640, 390×844, 430×812 (dev demos `?arena=…&map=…&why`, `?formation=attack&enemy=known|approx`). Not seen in the browser: the season map's inbox pill (map needs WebGL). March targets' garrison is usually unknown, so the forecast often says "مش معروف". Phaser Arabic text: check on a real phone.
+- 2026-12-02 `v2-politics-batch4`: absence shields, border scouts and formation forecasts, non-aggression pacts and betrayal, and daily decrees. Checked the menu, shield and decree sheets in Chromium at 360×640, 390×812 and 430×812, and the active shield, scout report and pact acceptance at 390×812. Phaser Arabic still needs a real-phone check.
+- 2026-12-04 v2.1 (`claude/v2-armies`, after the first season's feedback "everyone was lost"): free armies (up to 3,
+  move with a tap, split/merge, training joins the army, pooled defence), building on the map (ring menu, build
+  markers, cost pips, level look, work dock), army banners and "جيوشي", season end (closes at `ends_at`, final
+  standings and titles, owner opens the next season), and a clearer lobby length line. Arabic Phaser text still
+  needs a real-phone check. See `docs/decisions.md` 2026-12-04.

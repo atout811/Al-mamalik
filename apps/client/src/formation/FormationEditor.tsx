@@ -9,9 +9,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
+import { destroyGame } from '../ui/gameLife.ts';
 import {
   expandTemplate,
   FORMATION,
+  formationCounts,
   templateFromFormation,
   type FormationCell,
   type SimCounts,
@@ -27,6 +29,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { factionForKingdom, PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { sameDraft, sameSquads, type Draft } from './draft.ts';
+import { forecastLine, forecastMatchup, type ForecastEnemy } from './forecast.ts';
 import { FormationScene } from './FormationScene.ts';
 
 const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortPieces: [...v.fortPieces] });
@@ -43,6 +46,8 @@ export type AttackSource = {
   templates: readonly FormationTemplateView[];
   load: () => Promise<{ units: SimCounts; cells: readonly FormationCell[] }>;
   save: (cells: readonly FormationCell[]) => Promise<readonly FormationCell[]>;
+  /** What is known of the defenders (plan preview); null = not known. */
+  enemy?: ForecastEnemy | null;
 };
 
 const attackView = (
@@ -74,6 +79,7 @@ export function FormationEditor({
   onClose,
   onBarracks,
   attack,
+  incoming = null,
   navBack,
 }: {
   roomId: string;
@@ -84,6 +90,8 @@ export function FormationEditor({
   /** Empty garrison: back to the region card, where the barracks trains. */
   onBarracks: () => void;
   attack?: AttackSource;
+  /** Defence: the army coming at this region, as far as the warning tells (plan preview). */
+  incoming?: ForecastEnemy | null;
   /**
    * The season's navigation stack owns the history entry (seasonNav.ts). The editor hands it its answer to the
    * back gesture: true = closed, false = unsaved changes (it asks first and stays).
@@ -117,6 +125,8 @@ export function FormationEditor({
 
   const attackRef = useRef(attack);
   attackRef.current = attack;
+  const incomingRef = useRef(incoming);
+  incomingRef.current = incoming;
   useEffect(() => {
     const a = attackRef.current;
     if (a) {
@@ -209,19 +219,22 @@ export function FormationEditor({
     [roomId, regionId, run],
   );
 
-  // Mount the Phaser game once the first view is in.
-  const ready = view !== null;
+  // Boot the Phaser game (textures, sprites) while the formation is still on its way from the server; the
+  // scene waits for the first view, then draws.
   useEffect(() => {
     const el = host.current;
-    if (!el || !ready) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    if (!el) return;
+    // Same 2× ceiling as the map: a 3× phone fills 2.25 times the pixels for no visible gain in pixel art.
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let game: Phaser.Game | undefined;
     let stopped = false;
     const start = () => {
-      if (game || stopped || !viewRef.current) return;
+      if (game || stopped) return;
       const s = new FormationScene(
         {
-          regionName: viewRef.current.regionName,
+          get regionName() {
+            return viewRef.current?.regionName ?? '';
+          },
           kind: attackRef.current ? 'attack' : 'defence',
           fordKey: attackRef.current ? (attackRef.current.targetRegionId ?? undefined) : regionId,
           faction: factionForKingdom(color),
@@ -237,6 +250,17 @@ export function FormationEditor({
           onTemplates: () => setMenu({ kind: 'templates' }),
           onClose: () => finish(),
           onBarracks: () => finish(() => actions.current.onBarracks()),
+          presets: !!attackRef.current,
+          forecast: (cells) => {
+            const a = attackRef.current;
+            const enemy = a ? (a.enemy ?? null) : incomingRef.current;
+            if (!a && !enemy) return 'التوقع: مفيش جيش جاي عليك دلوقتي';
+            const f = forecastMatchup(formationCounts(cells), enemy, {
+              mineDefends: !a,
+              myFortLevel: viewRef.current?.fortLevel ?? 0,
+            });
+            return forecastLine(f, enemy);
+          },
         },
         dpr,
       );
@@ -277,9 +301,9 @@ export function FormationEditor({
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
       scene.current = null;
-      game?.destroy(true);
+      destroyGame(game);
     };
-  }, [ready, color, save, finish, regionId]);
+  }, [color, save, finish, regionId]);
 
   // ---------------------------------------------------------------- template menu
 

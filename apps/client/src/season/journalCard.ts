@@ -3,11 +3,32 @@
  * days folded, battle rows that open the replay, region changes, the score table, the day's hero and flop, and a
  * "انسخ للواتس" button. Before the first 09:00 there is an empty state.
  */
-import { arabicDigits, journalBattleLine, type JournalBattle } from '@mamalik/shared';
+import {
+  arabicDigits,
+  finalStandingLine,
+  journalBattleLine,
+  journalPoliticsLines,
+  type FinalStanding,
+  type JournalBattle,
+} from '@mamalik/shared';
 import type { JournalEntry } from '../api.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 
 const kingdom = (n: string) => `مملكة ${n}`;
+
+export function finalStandingBlocks(standings: readonly FinalStanding[]): Block[] {
+  return [
+    {
+      k: 'card',
+      children: standings.map((row) => ({
+        k: 'text',
+        text: finalStandingLine(row),
+        size: 16,
+        tone: row.titles.includes('king') ? 'gold' : 'ink',
+      })),
+    },
+  ];
+}
 
 /** One battle row: who fought where, and what came of it. */
 export function battleRow(b: JournalBattle, onWatch: () => void): Block {
@@ -23,7 +44,7 @@ export function battleRow(b: JournalBattle, onWatch: () => void): Block {
 
 /** The lines under the battles: region changes, the score table, hero and flop. */
 export function entryLines(e: JournalEntry): string[] {
-  const lines: string[] = [];
+  const lines = journalPoliticsLines(e);
   for (const c of e.changes)
     lines.push(
       `🏰 ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,
@@ -73,13 +94,23 @@ export function journalSheet(
       const open = ui.open.has(e.id);
       blocks.push({
         k: 'row',
-        title: `اليوم ${arabicDigits(e.dayNumber)}`,
-        subtitle: e.battleTotal ? `${arabicDigits(e.battleTotal)} معارك` : 'يوم هادي',
+        title: e.finalStandings ? 'الموسم خلص' : `اليوم ${arabicDigits(e.dayNumber)}`,
+        ...(e.finalStandings
+          ? {}
+          : { subtitle: e.battleTotal ? `${arabicDigits(e.battleTotal)} معارك` : 'يوم هادي' }),
         value: open ? '⌄' : '‹',
         h: 64,
         onTap: () => ui.toggle(e.id),
       });
       if (!open) continue;
+      if (e.finalStandings) {
+        blocks.push(...finalStandingBlocks(e.finalStandings), {
+          k: 'button',
+          label: ui.copied?.id === e.id ? (ui.copied.ok ? 'اتنسخ ✓' : 'انسخه بإيدك') : 'انسخ للواتس',
+          onTap: () => ui.copy(e),
+        });
+        continue;
+      }
       const [lead, ...others] = e.battles;
       if (!lead) blocks.push({ k: 'text', text: '😴 يوم هادي، مفيش معارك.', center: true, tone: 'muted' });
       else

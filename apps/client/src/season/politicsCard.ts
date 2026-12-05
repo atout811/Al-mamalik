@@ -1,0 +1,172 @@
+import {
+  ABSENCE_SHIELD,
+  NON_AGGRESSION,
+  SCOUT,
+  timedActive,
+  type MapViewKingdom,
+  type PublicPact,
+  type ScoutReport,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { arrivalText } from './marchView.ts';
+import { UNIT_PLURAL } from './trainView.ts';
+
+export function shieldSheet(
+  until: number | null | undefined,
+  remaining: number,
+  now: number,
+  busy: boolean,
+  change: (action: 'activate' | 'end') => void,
+  close: () => void,
+): PanelModel {
+  const active = timedActive(until ?? null, now);
+  return {
+    title: 'درع الغياب',
+    maxHeight: 0.6,
+    onClose: close,
+    blocks: [
+      { k: 'text', text: `فاضلك ${arDigits(remaining)} ساعة من درع الغياب في الموسم`, size: 16 },
+      active && until
+        ? {
+            k: 'text',
+            text: `في درع غياب لحد ${arrivalText(until, now)}. لو قفلته دلوقتي، باقي الساعات دي هتضيع.`,
+            size: 14,
+          }
+        : {
+            k: 'text',
+            text: `الدرع بيقعد ${arDigits(ABSENCE_SHIELD.blockHours)} ساعة. طول ما هو شغال، محدش يقدر يبعت جيش عليك، وانت كمان ماتقدرش تبعت جيش.`,
+            size: 14,
+          },
+      {
+        k: 'button',
+        label: active ? 'أكّد إيقاف الدرع' : 'أكّد تشغيل الدرع',
+        color: active ? 'red' : 'blue',
+        disabled: busy || (!active && remaining < ABSENCE_SHIELD.blockHours),
+        onTap: () => change(active ? 'end' : 'activate'),
+      },
+    ],
+  };
+}
+
+export function scoutBlocks(
+  report: ScoutReport | null | undefined,
+  adjacent: boolean,
+  now: number,
+  speed: number,
+  busy: boolean,
+  send: () => void,
+): Block[] {
+  const blocks: Block[] = [];
+  if (report) {
+    const hours = Math.floor((Math.max(0, now - report.scoutedAt) * speed) / 3_600_000);
+    const age =
+      hours === 0
+        ? 'من أقل من ساعة'
+        : hours === 1
+          ? 'من ساعة'
+          : hours === 2
+            ? 'من ساعتين'
+            : `من ${arDigits(hours)} ساعات`;
+    const majority = report.majority ? `، أغلبهم ${UNIT_PLURAL[report.majority]}` : '';
+    blocks.push({
+      k: 'card',
+      title: 'تقرير الكشّاف',
+      children: [
+        {
+          k: 'text',
+          text: `حوالي ${arDigits(report.approxTotal)} جندي${majority} · الحصن مستوى ${arDigits(report.fortLevel)}`,
+          size: 14,
+        },
+        { k: 'text', text: age, tone: 'muted', size: 14 },
+      ],
+    });
+  }
+  if (adjacent) {
+    const cooling = timedActive(report?.nextScoutAt ?? null, now);
+    blocks.push({
+      k: 'button',
+      label: `ابعت كشّاف · ${arDigits(SCOUT.cost)} دهب`,
+      disabled: busy || cooling,
+      onTap: send,
+    });
+    if (cooling && report)
+      blocks.push({
+        k: 'text',
+        text: `تقدر تبعت كشّاف تاني ${arrivalText(report.nextScoutAt, now)}`,
+        size: 14,
+        tone: 'muted',
+      });
+  }
+  return blocks;
+}
+
+export function kingdomPolitics(
+  owner: MapViewKingdom | undefined,
+  kingdoms: readonly MapViewKingdom[],
+  pacts: readonly PublicPact[],
+  now: number,
+): Block[] {
+  if (!owner) return [];
+  const blocks: Block[] = [];
+  if (owner.shieldUntil && timedActive(owner.shieldUntil, now))
+    blocks.push({ k: 'text', text: `⛺ في درع غياب لحد ${arrivalText(owner.shieldUntil, now)}`, size: 14 });
+  if (timedActive(owner.betrayalUntil ?? null, now))
+    blocks.push({ k: 'text', text: 'ناقض العهد', size: 14, tone: 'bad' });
+  for (const pact of pacts) {
+    if (!pact.kingdoms.includes(owner.id) || !timedActive(pact.endsAt, now)) continue;
+    const partner = kingdoms.find((k) => k.id === pact.kingdoms.find((id) => id !== owner.id));
+    if (partner)
+      blocks.push({
+        k: 'text',
+        size: 14,
+        text: `عهد عدم اعتداء مع ${partner.name} لحد ${arrivalText(pact.endsAt, now)}${pact.cancelling ? ' · بيتفسخ' : ''}`,
+      });
+  }
+  return blocks;
+}
+
+export function pactSheet(
+  name: string,
+  pact: PublicPact | undefined,
+  now: number,
+  busy: boolean,
+  propose: (hours: (typeof NON_AGGRESSION.durations)[number]) => void,
+  cancel: () => void,
+  close: () => void,
+): PanelModel {
+  return {
+    title: 'عهد عدم اعتداء',
+    maxHeight: 0.65,
+    onClose: close,
+    blocks: pact
+      ? [
+          { k: 'text', text: `العهد مع ${name} شغّال لحد ${arrivalText(pact.endsAt, now)}`, size: 16 },
+          {
+            k: 'text',
+            text: 'لما تطلب الفسخ، العهد بيفضل شغّال لحد ما الإخطار يخلص أو ميعاد العهد ييجي.',
+            size: 14,
+          },
+          {
+            k: 'button',
+            label: 'أكّد طلب فسخ العهد',
+            color: 'red',
+            disabled: busy || pact.cancelling,
+            onTap: cancel,
+          },
+        ]
+      : [
+          {
+            k: 'text',
+            text: `اختار مدة العهد مع ${name}. الطلب بينتهي بعد ${arDigits(NON_AGGRESSION.proposalHours)} ساعة.`,
+            size: 14,
+          },
+          ...NON_AGGRESSION.durations.map((hours): Block => ({
+            k: 'button',
+            label: `ابعت طلب لمدة ${arDigits(hours)} ساعة`,
+            disabled: busy,
+            onTap: () => propose(hours),
+          })),
+        ],
+  };
+}

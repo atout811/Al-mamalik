@@ -5,6 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
+import { destroyGame } from './gameLife.ts';
 import { COLORS, kitText, setKitText, viewSize } from './kit/index.ts';
 import {
   PIXEL_ART_CONFIG,
@@ -159,7 +160,7 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
       stopped = true;
       window.clearTimeout(t);
       scene.current = null;
-      game?.destroy(true);
+      destroyGame(game);
     };
   }, []);
 

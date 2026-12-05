@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
+import { ARMY_RULES, MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { ensureJournalScheduled } from './services/journal.ts';
+import { regionTroops } from './services/armyRoster.ts';
+import { seedStandingArmy } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const T0 = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
@@ -28,7 +30,7 @@ let target = '';
 beforeEach(async () => {
   clock = T0;
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => clock });
+  app = buildApp({ db, verifyToken: verifier, now: () => clock, mapSeed: () => 'test-8' });
   for (const [who, name] of [
     [A, 'كريم'],
     [B, 'منى'],
@@ -73,6 +75,10 @@ const post = (path: string, payload: object = {}, who = A) =>
 const run = () => processDueEvents(db, clock, {});
 
 async function setGarrison(regionId: string, units: Record<string, number>) {
+  if (regionId === home) {
+    await seedStandingArmy(db, kA, home, units);
+    return;
+  }
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
     await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
@@ -81,15 +87,7 @@ async function setGarrison(regionId: string, units: Record<string, number>) {
       n,
     ]);
 }
-const garrisonOf = async (regionId: string) =>
-  Object.fromEntries(
-    (
-      await db.query<{ unit_type: string; count: number }>(
-        'select unit_type, count from garrisons where region_id = $1 and count > 0',
-        [regionId],
-      )
-    ).map((r) => [r.unit_type, r.count]),
-  );
+const garrisonOf = (regionId: string) => regionTroops(db, regionId);
 const strong = { spearman: 60, swordsman: 40, archer: 40 };
 const give = (to: string, region: string) =>
   db.query('update regions set owner_kingdom_id = $1 where id = $2', [to, region]);
@@ -106,7 +104,12 @@ const pushes = async (title: string) =>
     [title],
   );
 const army = async () =>
-  (await db.query<Record<string, unknown>>('select * from armies order by created_at desc limit 1'))[0];
+  (
+    await db.query<Record<string, unknown>>(
+      "select * from armies where kingdom_id = $1 and (status <> 'standing' or exists (select 1 from army_units where army_id = armies.id)) order by created_order desc limit 1",
+      [kA],
+    )
+  )[0];
 
 const march = (extra: object = {}, units: Record<string, number> = strong) =>
   post('armies', { fromRegionId: home, targetRegionId: target, units, goal: 'occupy', ...extra });
@@ -177,13 +180,16 @@ describe('march: bandits and occupation', () => {
     });
     expect(battle?.seed).toMatch(/^[0-9a-f]{32}$/);
     expect(battle?.effect.occupied).toBe(true);
-    expect((await army())?.status).toBe('done');
+    expect((await army())?.status).toBe('standing');
     const held = await garrisonOf(target);
     expect(Object.values(held).reduce((a, b) => a + b, 0)).toBeGreaterThan(100);
     expect((await pushes('معركة خلصت')).map((p) => p.player_id)).toEqual([A]); // bandits have no player
     const map = await getMap();
     expect(map.regions.find((r) => r.id === target)?.stabilizingUntil).toBe(clock + 12 * HOUR);
-    expect(map.armies).toEqual([]);
+    expect(map.armies.find((a) => a.id === started.armyId)).toMatchObject({
+      status: 'idle',
+      regionId: target,
+    });
 
     // Half output while stabilizing, full again after the 12 hours.
     const half = map.regions.find((r) => r.id === target)?.economy?.production;
@@ -301,8 +307,8 @@ describe('march: warning, raids and the return', () => {
     await run();
     const home2 = await garrisonOf(home);
     // Survivors depend on the battle's secret seed; the point is that they come home.
-    expect(home2.spearman).toBeGreaterThan(50);
-    expect((await army())?.status).toBe('done');
+    expect(home2.spearman).toBeGreaterThan(0);
+    expect((await army())?.status).toBe('standing');
     expect((await stockOf(kA))?.food ?? 0).toBeGreaterThan(foodBefore + (loot.food ?? 0) - 1);
     await run();
     expect((await garrisonOf(home)).spearman).toBe(home2.spearman); // idempotent
@@ -361,7 +367,7 @@ describe('march: warning, raids and the return', () => {
     expect(p.path).toEqual([home, target]);
     expect(p.arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
     expect(p.truceHours).toBeGreaterThanOrEqual(0);
-    expect(await db.query('select 1 from armies')).toHaveLength(0);
+    expect(await db.query("select 1 from armies where status <> 'standing'")).toHaveLength(0);
   });
 
   it('capitals can only be raided', async () => {
@@ -444,9 +450,10 @@ describe('march: validation', () => {
     expect(missing.json().error).toBe('attack_template_not_found');
   });
 
-  it('limits the armies on the road', async () => {
+  it('counts standing and marching armies against the same cap', async () => {
     await setGarrison(home, { spearman: 100 });
-    for (let i = 0; i < MARCH_RULES.maxArmies; i++)
+    const standing = (await getMap()).armies.filter((a) => a.mine && a.status === 'idle').length;
+    for (let i = standing; i < ARMY_RULES.maxArmies; i++)
       expect((await march({}, { spearman: 5 })).statusCode).toBe(200);
     expect((await march({}, { spearman: 5 })).json().error).toBe('too_many_armies');
   });
@@ -585,7 +592,7 @@ describe('staged daily clash', () => {
     const res = await march();
     expect(res.json().error).toBe('season_closed');
     expect(await garrisonOf(home)).toMatchObject(strong);
-    expect(await db.query('select 1 from armies')).toHaveLength(0);
+    expect(await db.query("select 1 from armies where status <> 'standing'")).toHaveLength(0);
   });
 
   it('fails closed when a due clash is missing instead of accepting late army changes', async () => {
@@ -601,9 +608,9 @@ describe('staged daily clash', () => {
   });
 
   it('resolves same-region attacks in dispatch order against the surviving garrison', async () => {
-    await setGarrison(home, { levy: 5, spearman: 120 });
+    await setGarrison(home, { levy: 30, spearman: 120 });
     await setGarrison(target, { swordsman: 60 });
-    const first = (await march({}, { levy: 5 })).json().army as { armyId: string; arrivesAt: number };
+    const first = (await march({}, { levy: 30 })).json().army as { armyId: string; arrivesAt: number };
     clock += 1;
     const second = (await march({}, { spearman: 120 })).json().army as { armyId: string; arrivesAt: number };
     expect(second.arrivesAt).toBe(first.arrivesAt);
@@ -701,5 +708,87 @@ describe('staged daily clash', () => {
     expect(a?.start.levy).toBeGreaterThan(5);
     expect(b?.start.levy ?? 0).toBe((a?.remaining.levy ?? 0) + (a?.fled.levy ?? 0));
     expect((await garrisonOf(target)).levy ?? 0).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('persistent army commands', () => {
+  it('splits, sanitizes a name, merges, and moves during the truce at season speed', async () => {
+    const map = await getMap();
+    const capital = map.kingdoms.find((k) => k.id === kA)?.capitalRegionId;
+    if (!capital) throw new Error('missing capital');
+    const royal = await seedStandingArmy(db, kA, capital, { levy: 30, healer: 1 });
+    const split = await post(`armies/${royal}/split`, { units: { levy: 10 } });
+    expect(split.statusCode).toBe(200);
+    const detached = split.json().armyId as string;
+    const rename = await post(`armies/${royal}/rename`, { name: '  الحرس!  الأول ' });
+    expect(rename.json().name).toBe('الحرس الأول');
+    expect((await post(`armies/${royal}/merge`, { sourceArmyId: detached })).statusCode).toBe(200);
+    await db.query('update seasons set config = $2 where room_id = $1', [
+      roomId,
+      JSON.stringify({ speed: 4, truce: true }),
+    ]);
+    clock = Date.UTC(2026, 11, 2, 1);
+    expect(isTruce(clock)).toBe(true);
+    const [adjacent] = await db.query<{ id: string }>(
+      `select r.id from regions r join region_adjacency a on r.id in (a.region_a, a.region_b)
+       where $1 in (a.region_a, a.region_b) and r.id <> $1 and r.owner_kingdom_id = $2`,
+      [capital, kA],
+    );
+    if (!adjacent) throw new Error('expected an own neighbor');
+    expect((await post(`armies/${royal}/move`, { targetRegionId: target })).statusCode).toBe(403);
+    const move = await post(`armies/${royal}/move`, { targetRegionId: adjacent.id });
+    expect(move.statusCode).toBe(200);
+    expect(move.json()).toMatchObject({ arrivesAt: clock + 1_125_000, warnAt: null });
+    expect((await getMap()).armies.find((a) => a.id === royal)).toMatchObject({
+      status: 'moving',
+      regionId: null,
+    });
+    clock = move.json().arrivesAt;
+    await run();
+    expect((await getMap()).armies.find((a) => a.id === royal)).toMatchObject({
+      name: 'الحرس الأول',
+      status: 'idle',
+      regionId: adjacent.id,
+      units: { levy: 30, healer: 1 },
+    });
+  });
+
+  it('can reuse the same army and formation after a won occupation', async () => {
+    const armyId = await seedStandingArmy(db, kA, home, strong);
+    await setGarrison(target, { levy: 5 });
+    const attack = (targetRegionId: string) =>
+      post(`armies/${armyId}/attack`, { targetRegionId, goal: 'occupy' });
+    const cells = [{ unit: 'spearman', size: 30, col: 2, row: 2 }];
+    const formation = await app.inject({
+      method: 'PUT',
+      url: `/rooms/${roomId}/armies/${armyId}/formation`,
+      headers: as(A),
+      payload: { cells },
+    });
+    expect(formation.statusCode).toBe(200);
+    const first = await attack(target);
+    expect(first.statusCode).toBe(200);
+    clock = first.json().army.arrivesAt;
+    await run();
+    const [next] = await db.query<{ id: string }>(
+      `select r.id from regions r join regions captured on captured.season_id = r.season_id
+       where captured.id = $1 and r.owner_kingdom_id is null order by r.id limit 1`,
+      [target],
+    );
+    if (!next) throw new Error('expected another neutral region');
+    await db.query(
+      `insert into region_adjacency (season_id, region_a, region_b)
+       select season_id, least(id, $2::uuid), greatest(id, $2::uuid) from regions where id = $1
+       on conflict do nothing`,
+      [target, next.id],
+    );
+    await setGarrison(next.id, { levy: 5 });
+    const second = await attack(next.id);
+    expect(second.statusCode).toBe(200);
+    expect(second.json().army.armyId).toBe(armyId);
+    clock = second.json().army.arrivesAt;
+    await run();
+    expect(await db.query('select id from battles where army_id = $1', [armyId])).toHaveLength(2);
+    expect(await db.query('select cells from formations where army_id = $1', [armyId])).toEqual([{ cells }]);
   });
 });

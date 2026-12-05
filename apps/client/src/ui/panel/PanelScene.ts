@@ -22,10 +22,13 @@ import {
   kitRow,
   kitText,
   kitToast,
+  poolKitTexts,
   prepareKit,
+  recycleKitTexts,
   viewSize,
 } from '../kit/index.ts';
 import { play } from '../sound.ts';
+import { drawOnTimers, markDirty } from '../gameLife.ts';
 import { TOOL_D, TOOL_GAP, toolSeal } from '../kit/toolSeal.ts';
 import {
   modelSig,
@@ -45,12 +48,17 @@ export type PanelHost = {
 };
 
 const MAX_W = 430;
+const TOP_BASE = 1000;
 const PAD = 28;
 const GAP = 10;
 const SCRIM_ALPHA = 0.25;
 /** Toast centre: clear of the season HUD bar at the top of the screen. */
 const TOAST_Y = 96;
 const DISMISS_DRAG = 64;
+/** Momentum after a flick: px/ms cap, decay time (ms) and the speed under which it stops. */
+const FLING_MAX = 4;
+const FLING_DECAY = 325;
+const FLING_STOP = 0.02;
 const MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 const TONE: Record<Tone, string> = {
   ink: COLORS.ink,
@@ -75,8 +83,13 @@ export class PanelScene extends Phaser.Scene {
   private view = { x: 0, y: 0, w: 0, h: 0 };
   private inputs: { id: string; x: number; y: number; w: number; h: number }[] = [];
   private lock = 0;
+  private anchors = new Map<string, number>();
+  private scrolledTo = 0;
   private moved = false;
   private drag: { y: number; s: number } | null = null;
+  /** Fling after the finger lifts (content px per ms; + scrolls down the page) and the last move it came from. */
+  private fling = 0;
+  private lastMove = { y: 0, at: 0 };
   private frame: Phaser.Geom.Rectangle | null = null;
   private scrim: Phaser.GameObjects.Rectangle | null = null;
   private dismissGesture: { id: number; x: number; y: number; handle: boolean } | null = null;
@@ -87,30 +100,113 @@ export class PanelScene extends Phaser.Scene {
   constructor(
     private readonly zoom: number,
     private readonly mode: PanelMode,
-    private readonly host: PanelHost,
+    private host: PanelHost,
   ) {
     super('panel');
   }
 
   preload(): void {
+    // The common art up front (UI, resource icons, site art), so a pooled panel rarely loads on open.
     loadTsAssets(this, {
       groups: ['ui', 'terrain'],
-      ...(this.model.regionDefenceArt
-        ? { tilesets: [1] }
-        : {
-            terrainKeys: [
-              RESOURCE_ICONS.stone,
-              RESOURCE_ICONS.iron,
-              RESOURCE_ICONS.horses,
-              ...(this.model.siteArt ? SITE_TEXTURES : []),
-            ],
-          }),
+      terrainKeys: [RESOURCE_ICONS.stone, RESOURCE_ICONS.iron, RESOURCE_ICONS.horses, ...SITE_TEXTURES],
     });
-    if (this.model.regionDefenceArt) loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
-    if (this.model.unitArt)
-      loadTsAssets(this, { groups: ['units'], factions: [this.model.unitArt], anims: ['idle'] });
-    if (this.model.buildingArt)
-      loadTsAssets(this, { groups: ['buildings'], factions: [this.model.buildingArt] });
+    this.queueArt(this.model);
+  }
+
+  /** Queue what this model needs beyond the common art; files already in the texture cache are skipped. */
+  private queueArt(model: PanelModel): void {
+    if (model.regionDefenceArt) {
+      loadTsAssets(this, { groups: ['terrain'], tilesets: [1] });
+      loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
+    }
+    if (model.unitArt) loadTsAssets(this, { groups: ['units'], factions: [model.unitArt], anims: ['idle'] });
+    if (model.buildingArt) loadTsAssets(this, { groups: ['buildings'], factions: [model.buildingArt] });
+  }
+
+  /**
+   * Reuse this (pooled) scene for a new host: same game and textures, a fresh sheet. Missing art loads first,
+   * from the browser cache.
+   */
+  attach(host: PanelHost, model: PanelModel): void {
+    this.quiet = false;
+    this.host = host;
+    this.model = model;
+    this.resetState();
+    if (this.built) this.showWhenArtIsIn();
+    else this.attached = true;
+  }
+
+  /** Load any art the current model still lacks, then draw it. */
+  private showWhenArtIsIn(): void {
+    const host = this.host;
+    this.queueArt(this.model);
+    if (this.load.list.size === 0) {
+      this.attached = true;
+      this.rebuild();
+      this.showToast();
+      return;
+    }
+    this.attached = false;
+    this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      if (this.host !== host) return;
+      this.attached = true;
+      this.rebuild();
+      this.showToast();
+    });
+    this.load.start();
+  }
+
+  /**
+   * A spare game draws this page once off screen while it waits in the pool: the art it names is loaded, the
+   * GPU programs it needs are compiled and its texts are kept for reuse, so the first real sheet opens fast.
+   */
+  prewarm(model: PanelModel): void {
+    this.model = model;
+    this.attached = true;
+    this.quiet = true;
+  }
+
+  /** Warming up: no sound and no slide for the off-screen page. */
+  private quiet = false;
+
+  /** Back to the pool: drop everything drawn, keep the game, cameras and textures. */
+  detach(host: PanelHost): void {
+    if (this.host !== host) return;
+    this.attached = false;
+    this.host = { onMeasure: () => undefined, onInputs: () => undefined, mapToolSeals: host.mapToolSeals };
+    this.model = { blocks: [] };
+    this.resetState();
+    if (!this.built) return;
+    this.tweens.killAll();
+    recycleKitTexts(this, [this.content, this.fixed]);
+    this.content.removeAll(true);
+    this.fixed.removeAll(true);
+    for (const o of [...this.children.list]) if (o !== this.content && o !== this.fixed) o.destroy();
+    this.registry.set('kit:toasts', 0);
+    this.content.setAlpha(1).setY(0);
+    this.positionSheet(0);
+  }
+
+  private resetState(): void {
+    this.sig = '';
+    this.scroll = 0;
+    this.focusedInput = null;
+    this.inputs = [];
+    this.lock = 0;
+    this.anchors.clear();
+    this.scrolledTo = 0;
+    this.moved = false;
+    this.drag = null;
+    this.fling = 0;
+    this.frame = null;
+    this.scrim = null;
+    this.dismissGesture = null;
+    this.opened = false;
+    this.pending = false;
+    this.toastId = null;
+    this.toastBanner = null;
+    this.lastSize = '';
   }
 
   create(): void {
@@ -118,6 +214,8 @@ export class PanelScene extends Phaser.Scene {
     cam.setZoom(this.zoom).setOrigin(0, 0).setScroll(0, 0);
     if (this.mode === 'page') cam.setBackgroundColor(0x2a2118);
     prepareKit(this);
+    poolKitTexts(this);
+    drawOnTimers(this);
     this.content = this.add.container(0, 0);
     this.fixed = this.add.container(0, 0);
     this.body = this.cameras.add(0, 0, 10, 10);
@@ -140,7 +238,13 @@ export class PanelScene extends Phaser.Scene {
           return;
         }
       }
-      if (this.inBody(p)) this.drag = { y: p.y, s: this.scroll };
+      // A finger that catches a moving page only stops it: that touch is not a tap on what lies under it.
+      if (Math.abs(this.fling) > FLING_STOP) this.moved = true;
+      this.fling = 0;
+      if (this.inBody(p)) {
+        this.drag = { y: p.y, s: this.scroll };
+        this.lastMove = { y: p.y, at: performance.now() };
+      }
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       const gesture = this.dismissGesture;
@@ -151,7 +255,14 @@ export class PanelScene extends Phaser.Scene {
       if (!this.drag || !p.isDown) return;
       const dy = (p.y - this.drag.y) / this.zoom;
       if (Math.abs(dy) > 8) this.moved = true;
-      if (this.moved && this.lock === 0) this.setScroll(this.drag.s - dy);
+      if (this.moved && this.lock === 0) {
+        this.setScroll(this.drag.s - dy);
+        const now = performance.now();
+        const dt = Math.max(8, now - this.lastMove.at);
+        const v = -(p.y - this.lastMove.y) / this.zoom / dt;
+        this.fling = this.fling * 0.35 + v * 0.65;
+      }
+      this.lastMove = { y: p.y, at: performance.now() };
     });
     const finish = (p: Phaser.Input.Pointer) => {
       const gesture = this.dismissGesture;
@@ -169,6 +280,14 @@ export class PanelScene extends Phaser.Scene {
         }
         if (gesture.handle) this.positionSheet(0);
       }
+      // A flick keeps the page moving (and drawing) for a moment; a finger that stopped before lifting does not.
+      const flick =
+        !!this.drag &&
+        this.moved &&
+        this.lock === 0 &&
+        performance.now() - this.lastMove.at < 80 &&
+        !window.matchMedia(MOTION_QUERY).matches;
+      this.fling = flick ? Phaser.Math.Clamp(this.fling, -FLING_MAX, FLING_MAX) : 0;
       this.drag = null;
       if (this.pending) {
         this.pending = false;
@@ -182,8 +301,31 @@ export class PanelScene extends Phaser.Scene {
     });
     this.scale.on('resize', () => this.relayoutIfSized());
     this.built = true;
-    this.rebuild();
-    this.showToast();
+    // A pooled scene may have been handed a model with extra art while it was still loading the common set.
+    if (this.attached) this.showWhenArtIsIn();
+    const ready = this.onCreated;
+    this.onCreated = null;
+    ready?.();
+  }
+
+  override update(_time: number, delta: number): void {
+    if (!this.fling) return;
+    const dt = Math.min(delta, 40);
+    const before = this.scroll;
+    this.setScroll(this.scroll + this.fling * dt);
+    this.fling *= Math.exp(-dt / FLING_DECAY);
+    // Stop at either end, or once it has slowed to a crawl.
+    if (this.scroll === before || Math.abs(this.fling) < FLING_STOP) this.fling = 0;
+  }
+
+  /** False while the scene waits in the panel pool with nothing to show. */
+  private attached = true;
+  private onCreated: (() => void) | null = null;
+
+  /** Run once the scene has built its containers (now, if it already has). */
+  whenCreated(fn: () => void): void {
+    if (this.built) fn();
+    else this.onCreated = fn;
   }
 
   private toastId: number | null = null;
@@ -209,7 +351,7 @@ export class PanelScene extends Phaser.Scene {
 
   setModel(model: PanelModel): void {
     this.model = model;
-    if (!this.built) return;
+    if (!this.built || !this.attached) return;
     this.showToast();
     // Never tear the page down under a finger that is mid-tap; redraw as soon as it lifts.
     if (this.input.activePointer.isDown) {
@@ -244,12 +386,13 @@ export class PanelScene extends Phaser.Scene {
     const max = Math.max(0, this.contentH - this.view.h);
     this.scroll = Phaser.Math.Clamp(v, 0, max);
     this.body.setScroll(0, this.scroll);
+    markDirty(this.game);
     this.pushInputs();
   }
 
   private relayoutIfSized(): void {
     const key = `${this.scale.width}x${this.scale.height}`;
-    if (this.built && key !== this.lastSize) this.rebuild();
+    if (this.built && this.attached && key !== this.lastSize) this.rebuild();
   }
 
   private pushInputs(): void {
@@ -277,14 +420,18 @@ export class PanelScene extends Phaser.Scene {
   /* ------------------------------------------------------------- build */
 
   private rebuild(): void {
+    markDirty(this.game);
     this.sig = `${modelSig(this.model)}|${this.model.blocks
       .map((b) => (b.k === 'custom' ? b.sig : ''))
       .join('')}`;
     this.lastSize = `${this.scale.width}x${this.scale.height}`;
+    // The old page's texts go back to the pool: most of the new page reuses them instead of drawing again.
+    recycleKitTexts(this, [this.content, this.fixed]);
     this.content.removeAll(true);
     this.fixed.removeAll(true);
     this.scrim = null;
     this.inputs = [];
+    this.anchors.clear();
     this.lock = 0;
     const { w, h } = viewSize(this);
 
@@ -309,10 +456,17 @@ export class PanelScene extends Phaser.Scene {
     this.positionSheet(this.fixed.y);
     // The mobile keyboard can resize the panel while its native input still has focus.
     this.setScroll(this.scrollForFocusedInput());
+    const jump = this.model.scrollTo;
+    if (jump && jump.n !== this.scrolledTo) {
+      this.scrolledTo = jump.n;
+      const at = this.anchors.get(jump.id);
+      if (at !== undefined) this.setScroll(at);
+    }
     this.pushInputs();
   }
 
   private positionSheet(offset: number): void {
+    markDirty(this.game);
     this.fixed.y = offset;
     this.scrim?.setY(-offset);
     this.body.setViewport(
@@ -330,20 +484,28 @@ export class PanelScene extends Phaser.Scene {
     const dismissable = !!this.model.onClose;
     const headH = dismissable ? 64 : 60;
     const inner = sw - 2 * PANEL_PAD;
-    // Measure first on a throwaway container.
-    const probe = this.add.container(0, 0);
-    const bodyH = this.renderBlocks(this.model.blocks, 0, 0, inner, probe, []);
-    probe.destroy(true);
-    this.inputs = [];
-    const needed = headH + bodyH + PANEL_PAD + 12;
+    // The body is drawn once, straight into its scrolling container (it sits at 0,0 whatever the sheet's
+    // height turns out to be); only the small top bar is measured on a throwaway container first.
+    const bodyH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, []);
+    let topH = 0;
+    if (this.model.topBar?.length) {
+      const bodyInputs = this.inputs;
+      this.inputs = [];
+      const probe = this.add.container(0, 0);
+      topH = this.renderBlocks(this.model.topBar, 0, 0, inner, probe, [], TOP_BASE) + 8;
+      recycleKitTexts(this, [probe]);
+      probe.destroy(true);
+      this.inputs = bodyInputs;
+    }
+    const needed = headH + topH + bodyH + PANEL_PAD + 12;
     this.host.onMeasure(Math.ceil(needed));
     const cap = this.model.maxHeight ? Math.round(h * this.model.maxHeight) : h;
     const panelH = Math.min(needed, cap, h - (dismissable || this.mode === 'modal' ? 40 : 0));
     const top = h - panelH;
-    const vh = panelH - headH - PANEL_PAD;
+    const vh = panelH - headH - topH - PANEL_PAD;
     this.frame = new Phaser.Geom.Rectangle(sx, top, sw, panelH);
-    this.view = { x: sx + PANEL_PAD, y: top + headH, w: inner, h: vh };
-    this.contentH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, []);
+    this.view = { x: sx + PANEL_PAD, y: top + headH + topH, w: inner, h: vh };
+    this.contentH = bodyH;
 
     if (dismissable || this.mode === 'modal') {
       const dim = this.add.rectangle(0, 0, w, h, COLORS.shade, SCRIM_ALPHA).setOrigin(0, 0);
@@ -363,6 +525,11 @@ export class PanelScene extends Phaser.Scene {
       width: sw - 2 * PANEL_PAD - 70,
     });
     this.fixed.add(title);
+    if (topH) {
+      const bar = this.add.container(sx + PANEL_PAD, top + headH);
+      this.renderBlocks(this.model.topBar ?? [], 0, 0, inner, bar, [], TOP_BASE);
+      this.fixed.add(bar);
+    }
     if (dismissable) {
       this.fixed.add(
         this.add
@@ -383,6 +550,7 @@ export class PanelScene extends Phaser.Scene {
     }
     if (!this.opened) {
       this.opened = true;
+      if (this.quiet) return;
       play('page');
       if (window.matchMedia(MOTION_QUERY).matches) return;
       // Slide the whole sheet up from below. The body camera follows through its viewport offset.
@@ -400,10 +568,18 @@ export class PanelScene extends Phaser.Scene {
 
   /* ----------------------------------------------------------- blocks */
 
+  /** The latest block at a path; top-bar blocks are numbered from TOP_BASE so they never clash with the body. */
+  private blockAt(path: Path): Record<string, unknown> | undefined {
+    const first = path[0];
+    if (typeof first === 'number' && first >= TOP_BASE)
+      return resolveBlock(this.model.topBar ?? [], [first - TOP_BASE, ...path.slice(1)]);
+    return resolveBlock(this.model.blocks, path);
+  }
+
   private tapOf(path: Path, holdMs?: number): () => void {
     return () => {
       if (this.moved) return;
-      const b = resolveBlock(this.model.blocks, path);
+      const b = this.blockAt(path);
       if (b?.['disabled'] || b?.['holdMs'] !== holdMs) return;
       const fn = b?.['onTap'] as (() => void) | undefined;
       fn?.();
@@ -418,10 +594,11 @@ export class PanelScene extends Phaser.Scene {
     w: number,
     parent: Phaser.GameObjects.Container,
     base: Path,
+    offset = 0,
   ): number {
     let cy = y;
     blocks.forEach((b, i) => {
-      const path: Path = base.length === 0 ? [i] : [...base, i];
+      const path: Path = base.length === 0 ? [i + offset] : [...base, i];
       cy += this.renderOne(b, x, cy, w, parent, path) + GAP;
     });
     return Math.max(0, cy - GAP - y);
@@ -453,6 +630,16 @@ export class PanelScene extends Phaser.Scene {
               ? glyphSeal(this, x + w / 2, y + cy, TOOL_D / 2, it.glyph, tap, badge > 0)
               : toolSeal(this, x + w / 2, y + cy, it.glyph, it.icon, it.label, tap),
           );
+          if (it.off) {
+            // A small slashed disc on the lower corner: this bell is not set to warn you.
+            const ox = x + w / 2 - TOOL_D / 2 + 6;
+            const oy = y + cy + TOOL_D / 2 - 6;
+            const mark = this.add.graphics();
+            mark.fillStyle(0xf4ead2, 1).fillCircle(ox, oy, 10);
+            mark.lineStyle(2, 0x1b1410, 1).strokeCircle(ox, oy, 10);
+            mark.lineStyle(3, 0xb03a2e, 1).lineBetween(ox - 6, oy + 6, ox + 6, oy - 6);
+            parent.add(mark);
+          }
           if (badge > 0) {
             // A cream disc with the unseen count on the seal's upper corner (never intercepts the tap).
             const bx = x + w / 2 + TOOL_D / 2 - 6;
@@ -486,6 +673,7 @@ export class PanelScene extends Phaser.Scene {
         });
         t.setOrigin(t.originX, 0);
         parent.add(t);
+        if (b.anchor && parent === this.content) this.anchors.set(b.anchor, y);
         return t.height;
       }
       case 'text': {
@@ -746,7 +934,7 @@ export class PanelScene extends Phaser.Scene {
         c0.setInteractive(new Phaser.Geom.Rectangle(bw / 2, 26, bw, 52), Phaser.Geom.Rectangle.Contains);
         c0.on('pointerup', () => {
           if (this.moved) return;
-          const cur = resolveBlock(this.model.blocks, path) as typeof b | undefined;
+          const cur = this.blockAt(path) as typeof b | undefined;
           const cv = cur?.value ?? b.value;
           (cur?.onChange ?? b.onChange)(Phaser.Math.Clamp(cv + delta, b.min, b.max));
         });

@@ -1,7 +1,12 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
   BuildSiteCommand,
-  MoveGarrisonCommand,
+  AttackArmyCommand,
+  PreviewArmyAttackCommand,
+  MoveArmyCommand,
+  SplitArmyCommand,
+  MergeArmyCommand,
+  RenameArmyCommand,
   TrainBatchCommand,
   BuildSlotCommand,
   UpgradeCommand,
@@ -11,6 +16,10 @@ import {
   PushUnsubscribeCommand,
   STORAGE_HOURS,
   InboxSeenCommand,
+  ShieldCommand,
+  ScoutCommand,
+  ProposePactCommand,
+  PactActionCommand,
   TrainingCommand,
   UpdateProfileCommand,
   CreateTemplateCommand,
@@ -29,9 +38,11 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
-import { previewMarch, recallArmy, startMarch } from './services/march.ts';
-import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
+import { mergeArmies, moveArmy, renameArmy, splitArmy } from './services/freeArmies.ts';
+import { previewArmyAttack, previewMarch, recallArmy, startMarch } from './services/march.ts';
+import { cancelTrain, orderTrain } from './services/train.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
+import { changeShield, sendScout, proposePact, respondToPact } from './services/politics.ts';
 import {
   createTemplate,
   deleteTemplate,
@@ -47,7 +58,8 @@ import { listInbox, markInboxSeen } from './services/inbox.ts';
 import { ensureJournalScheduled, listJournals, seasonOfKingdom } from './services/journal.ts';
 import { deleteSubscription, saveSubscription } from './services/push.ts';
 import {
-  activeKingdom,
+  roomKingdom,
+  openNextSeason,
   createRoom,
   getLobby,
   getSeasonMap,
@@ -79,6 +91,7 @@ export interface AppDeps {
   readonly makeMap?: MapMaker;
   /** Opt-in integration/playtest only until the staged clash activation gates pass. */
   readonly dailyClash?: boolean;
+  readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
 }
@@ -108,6 +121,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   // Public share routes are open to the world: limited per IP. Creating links is limited per user.
   const publicLimit = rateLimiter(60, 60_000, now);
+  const politicsLimit = rateLimiter(20, 60_000, now);
   const createLimit = rateLimiter(20, 60_000, now);
   const trainingLimit = rateLimiter(ARENA.trainingPerMinute, 60_000, now);
   const seed = deps.newSeed ?? newSeed;
@@ -245,32 +259,85 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/start', async (req) => {
     const user = await requireUser(req);
     return {
-      room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap, deps.dailyClash),
+      room: await startSeason(
+        deps.db,
+        user.id,
+        param(req, 'roomId'),
+        now(),
+        deps.makeMap,
+        deps.mapSeed,
+        deps.dailyClash,
+      ),
     };
   });
+
+  app.post('/rooms/:roomId/seasons', async (req) => ({
+    room: await openNextSeason(deps.db, (await requireUser(req)).id, param(req, 'roomId')),
+  }));
 
   app.get('/rooms/:roomId/map', async (req) => {
     const user = await requireUser(req);
     const roomId = param(req, 'roomId');
-    // Finish the player's due builds first so levels, rates and the queue are current.
-    const kingdomId = await activeKingdom(deps.db, user.id, roomId).catch(() => null);
-    if (kingdomId) await processDueEvents(deps.db, now(), { kingdomId });
     return { map: await getSeasonMap(deps.db, user.id, roomId, now()), serverNow: now() };
   });
 
   // Building (step 4). Each command first finishes the kingdom's due events, so the answer is current
   // even when the worker lags; it returns the owner's economy (stockpile + queue).
+  async function settleSeason(kingdomId: string, at: UtcMillis) {
+    const seasonId = await seasonOfKingdom(deps.db, kingdomId);
+    await processDueEvents(deps.db, at, { seasonId });
+  }
+
   async function buildRoute(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<void>) {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
-    await processDueEvents(deps.db, at, { kingdomId });
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
+    await settleSeason(kingdomId, at);
     await assertClashReady(deps.db, kingdomId, at);
     await run(kingdomId, at);
     return { economy: await readEconomy(deps.db, kingdomId), serverNow: now() };
   }
 
-  app.get('/rooms/:roomId/economy', (req) => buildRoute(req, async () => {}));
+  app.get('/rooms/:roomId/economy', async (req) => {
+    const k = await roomKingdom(deps.db, (await requireUser(req)).id, param(req, 'roomId'));
+    await settleSeason(k, now());
+    return { economy: await readEconomy(deps.db, k), serverNow: now() };
+  });
+
+  async function politicsRoute<T>(
+    req: FastifyRequest,
+    run: (kingdomId: string, at: UtcMillis) => Promise<T>,
+  ) {
+    const user = await requireUser(req);
+    if (!politicsLimit(user.id)) throw new ApiError(429, 'rate_limited');
+    const at = now();
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
+    await settleSeason(k, at);
+    return run(k, at);
+  }
+
+  app.post('/rooms/:roomId/shield', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await changeShield(deps.db, k, ShieldCommand.parse(req.body).action, at);
+      return { ok: true };
+    }),
+  );
+  app.post('/rooms/:roomId/scout', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      report: await sendScout(deps.db, k, ScoutCommand.parse(req.body).regionId, at),
+    })),
+  );
+  app.post('/rooms/:roomId/pacts', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      pactId: await proposePact(deps.db, k, ProposePactCommand.parse(req.body), at),
+    })),
+  );
+  app.post('/rooms/:roomId/pacts/:pactId', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await respondToPact(deps.db, k, param(req, 'pactId'), PactActionCommand.parse(req.body).action, at);
+      return { ok: true };
+    }),
+  );
 
   app.post('/rooms/:roomId/build/site', (req) =>
     buildRoute(req, (k, at) =>
@@ -303,9 +370,48 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     buildRoute(req, (k, at) => cancelTrain(deps.db, k, param(req, 'entryId'), at)),
   );
 
-  app.post('/rooms/:roomId/garrison/move', (req) =>
-    buildRoute(req, (k, at) => moveGarrison(deps.db, k, MoveGarrisonCommand.parse(req.body), at)),
+  async function armyRoute<T>(req: FastifyRequest, run: (kingdomId: string, at: UtcMillis) => Promise<T>) {
+    const user = await requireUser(req);
+    const at = now();
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
+    await settleSeason(k, at);
+    return run(k, at);
+  }
+
+  app.post('/rooms/:roomId/armies/:armyId/move', (req) =>
+    armyRoute(req, (k, at) =>
+      moveArmy(deps.db, k, param(req, 'armyId'), MoveArmyCommand.parse(req.body).targetRegionId, at),
+    ),
   );
+  app.post('/rooms/:roomId/armies/:armyId/split', (req) =>
+    armyRoute(req, (k, at) =>
+      splitArmy(deps.db, k, param(req, 'armyId'), SplitArmyCommand.parse(req.body).units, at),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/merge', (req) =>
+    armyRoute(req, (k, at) =>
+      mergeArmies(deps.db, k, param(req, 'armyId'), MergeArmyCommand.parse(req.body).sourceArmyId, at),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/rename', (req) =>
+    armyRoute(req, (k, at) =>
+      renameArmy(deps.db, k, param(req, 'armyId'), RenameArmyCommand.parse(req.body).name, at),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/attack', async (req) => {
+    const order = { ...AttackArmyCommand.parse(req.body), armyId: param(req, 'armyId') };
+    let army: Awaited<ReturnType<typeof startMarch>> | undefined;
+    const out = await buildRoute(req, async (k, at) => {
+      army = await startMarch(deps.db, k, order, at);
+    });
+    return { ...out, army };
+  });
+  app.post('/rooms/:roomId/armies/:armyId/attack/preview', async (req) => {
+    const { targetRegionId } = PreviewArmyAttackCommand.parse(req.body);
+    const user = await requireUser(req);
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
+    return { preview: await previewArmyAttack(deps.db, k, param(req, 'armyId'), targetRegionId, now()) };
+  });
 
   // March and battle (step 9). The answer carries the economy, since upkeep and garrisons changed.
   app.post('/rooms/:roomId/armies', async (req) => {
@@ -320,7 +426,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/armies/preview', async (req) => {
     const body = PreviewMarchCommand.parse(req.body);
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     return { preview: await previewMarch(deps.db, kingdomId, body, now()) };
   });
 
@@ -339,9 +445,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     run?: (kingdomId: string, at: UtcMillis) => Promise<void>,
   ) {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
-    await processDueEvents(deps.db, at, { kingdomId });
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), run ? at : undefined);
+    await settleSeason(kingdomId, at);
     if (run) await assertClashReady(deps.db, kingdomId, at);
     if (run) await run(kingdomId, at);
     return kingdomId;
@@ -391,7 +497,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.delete('/rooms/:roomId/formation-templates/:templateId', async (req) => {
     const templateId = param(req, 'templateId');
-    const k = await formationRoute(req, (k) => deleteTemplate(deps.db, k, templateId));
+    const k = await formationRoute(req, (k, at) => deleteTemplate(deps.db, k, templateId, at));
     return { templates: await listTemplates(deps.db, k) };
   });
 
@@ -452,21 +558,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** My latest battles in this room's running season, training included. */
   app.get('/rooms/:roomId/battles', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     return { battles: await listBattles(deps.db, kingdomId) };
   });
 
   /** My unseen results: battles, armies back with loot, armies heading for me (step 10). */
   app.get('/rooms/:roomId/inbox', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
-    return { inbox: await listInbox(deps.db, kingdomId), serverNow: now() };
+    const at = now();
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
+    await settleSeason(kingdomId, at);
+    return { inbox: await listInbox(deps.db, kingdomId, at), serverNow: at };
   });
 
   /** "تمام": mark some (ids) or all of my unseen results as seen. */
   app.post('/rooms/:roomId/inbox/seen', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     const body = InboxSeenCommand.parse(req.body ?? {});
     return { inbox: await markInboxSeen(deps.db, kingdomId, body.ids, now()) };
   });
@@ -474,16 +582,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** The room's daily journals, newest first. */
   app.get('/rooms/:roomId/journals', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     const seasonId = await seasonOfKingdom(deps.db, kingdomId);
-    await ensureJournalScheduled(deps.db, seasonId, now());
+    await deps.db.transaction((tx) => ensureJournalScheduled(tx, seasonId, now()));
+    await processDueEvents(deps.db, now(), { seasonId });
     return { journals: await listJournals(deps.db, seasonId, appUrl), serverNow: now() };
   });
 
   /** Training arena: run my formation against a dummy army; returns the replay. Rate-limited per player. */
   app.post('/rooms/:roomId/training', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     const body = TrainingCommand.parse(req.body ?? {});
     if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
     return { battle: await runTraining(deps.db, kingdomId, body, now(), seed()) };
@@ -492,7 +601,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   /** Compare two training formations under identical conditions with a fresh server-only seed. */
   app.post('/rooms/:roomId/training/compare', async (req) => {
     const user = await requireUser(req);
-    const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
     const input = req.body as {
       dummy?: unknown;
       terrain?: unknown;

@@ -42,7 +42,13 @@ export interface Bot {
   kingdomId: string;
   /** Hours (Cairo local) when it opens the game. */
   readonly visitHours: readonly number[];
-  readonly stats: { calls: number; refused: Record<string, number>; marches: number; recalls: number };
+  readonly stats: {
+    calls: number;
+    refused: Record<string, number>;
+    marches: number;
+    moves: number;
+    recalls: number;
+  };
 }
 
 export interface Ctx {
@@ -221,33 +227,40 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
     }
   }
   const aggression = p === 'raider' ? 1 : p === 'builder' ? 0.45 : 0.18;
-  if (myArmies.length >= 3 || bot.rng() > aggression) return;
+  if (bot.rng() > aggression) return;
   const adj = adjacency(map);
   const owner = new Map(map.regions.map((r) => [r.id, r] as const));
-  for (const r of mine) {
-    const g = r.garrison;
-    const total = Object.values(g ?? {}).reduce((a, n) => a + (n ?? 0), 0);
-    if (!g || total < 25) continue;
-    const neighbours = (adj.get(r.id) ?? [])
-      .map((id) => owner.get(id))
-      .filter((x): x is MapViewRegion => !!x);
-    const targets = neighbours.filter((t) => t.ownerId !== bot.kingdomId && t.fog !== 'unseen');
-    if (!targets.length) continue;
+  for (const army of myArmies) {
+    if (army.status !== 'idle' || !army.regionId) continue;
+    const total = Object.values(army.units ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
+    if (total < 25) continue;
+    const frontier = mine.flatMap((region) => {
+      const targets = (adj.get(region.id) ?? [])
+        .map((id) => owner.get(id))
+        .filter((t): t is MapViewRegion => !!t && t.ownerId !== bot.kingdomId && t.fog !== 'unseen');
+      return targets.length ? [{ region, targets }] : [];
+    });
+    const here = frontier.find(({ region }) => region.id === army.regionId);
+    if (!here) {
+      for (const { region } of frontier) {
+        if ((await call(ctx, bot, 'POST', `armies/${army.id}/move`, { targetRegionId: region.id })).ok) {
+          bot.stats.moves++;
+          break;
+        }
+      }
+      continue;
+    }
+    const { targets } = here;
     // Bandits first (no owner), then the weakest-looking neighbour (fewest sites ★ is not visible; pick by rng).
     const bandits = targets.filter((t) => !t.ownerId);
     const pool =
       bandits.length && (p !== 'raider' || bot.rng() < 0.6) ? bandits : targets.filter((t) => t.ownerId);
     const target = pool[Math.floor(bot.rng() * pool.length)];
     if (!target) continue;
-    const share = p === 'turtle' ? 0.5 : p === 'raider' ? 0.9 : 0.7;
-    const units: Record<string, number> = {};
-    for (const [u, n] of Object.entries(g)) units[u] = Math.floor((n ?? 0) * share);
     const hostile = !!target.ownerId;
     const loot = bot.rng() < 0.6;
     const body: Record<string, unknown> = {
-      fromRegionId: r.id,
       targetRegionId: target.id,
-      units,
       goal: !hostile ? 'occupy' : bot.rng() < 0.5 ? 'occupy' : 'raid',
     };
     if (body.goal === 'raid') {
@@ -257,7 +270,7 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
         body.burnTarget = { type: 'site', position: Math.max(0, pos) };
       }
     }
-    if ((await call(ctx, bot, 'POST', 'armies', body)).ok) {
+    if ((await call(ctx, bot, 'POST', `armies/${army.id}/attack`, body)).ok) {
       bot.stats.marches += 1;
       break;
     }

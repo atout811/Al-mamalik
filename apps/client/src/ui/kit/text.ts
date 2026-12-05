@@ -114,10 +114,128 @@ export function kitText(
       : {}),
     ...(o.stroke ? { stroke: o.stroke, strokeThickness: Math.max(2, Math.round(size / 6)) } : {}),
   };
+  const pool = pools.get(scene);
+  const key = pool ? `${p.text}\u0000${JSON.stringify(style)}` : '';
+  const reused = pool?.take(key);
+  if (reused) {
+    scene.add.existing(reused);
+    reused
+      .setPosition(x, y)
+      .setOrigin(originOf(side), 0.5)
+      .setScale(1)
+      .setAngle(0)
+      .setAlpha(1)
+      .setVisible(true)
+      .setDepth(0)
+      .setScrollFactor(1)
+      .clearTint();
+    reused.setData('opts', opts);
+    return reused;
+  }
   const t = scene.add.text(x, y, p.text, style);
   t.setOrigin(originOf(side), 0.5);
   t.setData('opts', opts);
+  if (pool) t.setData(KEY, key).setData(PRINT, print(t));
   return t;
+}
+
+/*
+ * Text reuse for scenes that rebuild their whole page often (sheets, menus, the HUD). Every Phaser Text is a
+ * canvas: measured, drawn and uploaded to the GPU when made, which was most of the time a sheet took to open.
+ * A scene that opts in hands its old texts back before a rebuild (`recycleKitTexts`), and `kitText` takes an
+ * identical one (same words, same style) instead of making a new one.
+ */
+const KEY = 'kit:key';
+const PRINT = 'kit:print';
+/** Phaser's GameObjects.Events.DESTROY, spelled out so this module stays type-only on Phaser (tests run without a window). */
+const DESTROY = 'destroy';
+/** Spare texts kept per scene; the oldest go first. A text costs a canvas at the render resolution. */
+const POOL_MAX = 160;
+const print = (t: Phaser.GameObjects.Text): string => {
+  const s = t.style;
+  return `${t.text}|${s.fontSize}|${s.fontStyle}|${s.color}|${s.stroke}|${s.strokeThickness}|${s.align}|${s.wordWrapWidth}|${s.resolution}`;
+};
+
+class TextPool {
+  private readonly spare = new Map<string, Phaser.GameObjects.Text[]>();
+  private count = 0;
+
+  take(key: string): Phaser.GameObjects.Text | undefined {
+    const list = this.spare.get(key);
+    const t = list?.pop();
+    if (!t) return undefined;
+    this.count--;
+    if (list && list.length === 0) this.spare.delete(key);
+    return t;
+  }
+
+  put(t: Phaser.GameObjects.Text): void {
+    const key = t.getData(KEY) as string;
+    const list = this.spare.get(key) ?? [];
+    // Re-insert so the map keeps the most recently used keys last.
+    this.spare.delete(key);
+    this.spare.set(key, list);
+    list.push(t);
+    this.count++;
+    for (const [k, l] of this.spare) {
+      if (this.count <= POOL_MAX) break;
+      while (l.length && this.count > POOL_MAX) {
+        l.shift()?.destroy();
+        this.count--;
+      }
+      if (!l.length) this.spare.delete(k);
+    }
+  }
+
+  clear(): void {
+    for (const l of this.spare.values()) for (const t of l) t.destroy();
+    this.spare.clear();
+    this.count = 0;
+  }
+}
+
+const pools = new WeakMap<Phaser.Scene, TextPool>();
+
+/** Let this scene reuse kit texts across rebuilds (see `recycleKitTexts`). */
+export function poolKitTexts(scene: Phaser.Scene): void {
+  if (pools.has(scene)) return;
+  const pool = new TextPool();
+  pools.set(scene, pool);
+  scene.events.once('destroy', () => pool.clear());
+}
+
+/**
+ * Take back every unchanged kit text under these objects before they are destroyed. Texts that were changed
+ * after they were made (new words, size or colour) or made to take input are left to be destroyed.
+ */
+export function recycleKitTexts(scene: Phaser.Scene, roots: readonly Phaser.GameObjects.GameObject[]): void {
+  const pool = pools.get(scene);
+  if (!pool) return;
+  const walk = (o: Phaser.GameObjects.GameObject) => {
+    if (o.type === 'Container') {
+      for (const c of [...(o as Phaser.GameObjects.Container).list]) walk(c);
+      return;
+    }
+    if (o.type !== 'Text' || !o.active || o.input) return;
+    const t = o as Phaser.GameObjects.Text;
+    if (t.getData(KEY) === undefined || t.getData(PRINT) !== print(t)) return;
+    // Something besides its container and its data (a ticking timer) is tied to this text's life: let it go.
+    const parent = t.parentContainer as
+      (Phaser.GameObjects.Container & { onChildDestroyed?: unknown }) | null;
+    const own = (fn: unknown) =>
+      (!!parent && fn === parent.onChildDestroyed) ||
+      fn === (t.data as { destroy?: unknown } | null)?.destroy;
+    if (!t.listeners(DESTROY).every(own)) return;
+    if (parent) {
+      parent.remove(t);
+      // Phaser's remove leaves the container's destroy listener on the child: drop it here.
+      t.off(DESTROY, parent.onChildDestroyed as () => void, parent);
+    }
+    // A container hands a removed child back to the scene's display list: take it off that too.
+    t.removeFromDisplayList();
+    pool.put(t);
+  };
+  for (const r of roots) walk(r);
 }
 
 /** Change the text and re-pick the reading direction. */

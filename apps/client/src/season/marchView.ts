@@ -5,6 +5,8 @@
 import {
   arrivalLabel,
   awakeBetween,
+  ALL_SIM_UNITS,
+  type SimCounts,
   type MapArmyView,
   type MapWarningView,
   type SeasonMapView,
@@ -259,3 +261,33 @@ export function attackOption(map: SeasonMapView, targetId: string): AttackOption
   const train = reach.find(barracks) ?? mine.find(barracks) ?? reach[0];
   return { kind: 'no_troops', trainAt: (train ?? reach[0])?.id ?? targetId };
 }
+
+// ---------------------------------------------------------------- safe send default (batch 1)
+
+/** The share of each unit type a new march starts with; the rest stays home. */
+export const SAFE_SEND_SHARE = 0.6;
+
+const headCount = (c: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+
+/** ~60% of every unit type (rounded down); a garrison of one soldier still sends something. */
+export function safeSend(garrison: SimCounts): SimCounts {
+  const out: SimCounts = {};
+  for (const u of ALL_SIM_UNITS) {
+    const n = Math.floor((garrison[u] ?? 0) * SAFE_SEND_SHARE);
+    if (n > 0) out[u] = n;
+  }
+  if (headCount(out) === 0) {
+    const biggest = [...ALL_SIM_UNITS].sort((a, b) => (garrison[b] ?? 0) - (garrison[a] ?? 0))[0];
+    if (biggest && (garrison[biggest] ?? 0) > 0) out[biggest] = 1;
+  }
+  return out;
+}
+
+/** Own soldiers that stay in the region after sending `sent` from `garrison`. */
+export function stayingHome(garrison: SimCounts, sent: SimCounts): number {
+  return ALL_SIM_UNITS.reduce((n, u) => n + Math.max(0, (garrison[u] ?? 0) - (sent[u] ?? 0)), 0);
+}
+
+/** True when the send would leave the region without any of its own troops (only the free home guard). */
+export const leavesEmpty = (garrison: SimCounts, sent: SimCounts): boolean =>
+  headCount(garrison) > 0 && headCount(sent) > 0 && stayingHome(garrison, sent) === 0;

@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Phaser from 'phaser';
+import { destroyGame } from '../gameLife.ts';
 import {
   COLORS,
   UI_GAME_CONFIG,
@@ -212,7 +213,7 @@ export function TabBar({ data, actions }: { data: TabBarData; actions: TabBarAct
       stopped = true;
       window.clearTimeout(t);
       ro.disconnect();
-      game.current?.destroy(true);
+      destroyGame(game.current);
       game.current = null;
       scene.current = null;
     };

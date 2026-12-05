@@ -4,6 +4,7 @@ import { isInviteCode, MAPGEN, ROOM, type SeasonMapView } from '@mamalik/shared'
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
+import { processDueEvents } from './services/events.ts';
 
 const NOW = Date.UTC(2026, 11, 1, 12);
 const id = (n: number) => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -13,6 +14,7 @@ const as = (who: string) => ({ authorization: `Bearer user:${who}` });
 
 let db: TestDb;
 let app: FastifyInstance;
+let clock: number;
 
 async function player(who: string, name: string) {
   await db.addAuthUser(who);
@@ -21,7 +23,8 @@ async function player(who: string, name: string) {
 
 beforeEach(async () => {
   db = await createTestDb();
-  app = buildApp({ db, verifyToken: verifier, now: () => NOW });
+  clock = NOW;
+  app = buildApp({ db, verifyToken: verifier, now: () => clock, mapSeed: () => 'test-8' });
   await player(A, 'كريم');
   await player(B, 'منى');
   await player(C, 'سيف');
@@ -55,6 +58,102 @@ async function roomOfThree(): Promise<Lobby> {
 }
 
 describe('rooms', () => {
+  it('ends a legacy fast season once, freezes it, and opens the next lobby for the owner', async () => {
+    const room = await roomOfThree();
+    const post = (path: string, who = A, payload?: object) =>
+      app.inject({
+        method: 'POST',
+        url: `/rooms/${room.id}/${path}`,
+        headers: as(who),
+        ...(payload ? { payload } : {}),
+      });
+    const get = (path: string, who = A) =>
+      app.inject({ method: 'GET', url: `/rooms/${room.id}/${path}`, headers: as(who) });
+    const settings = { days: 1, speed: 4, truce: false };
+    expect((await post('settings', A, settings)).statusCode).toBe(200);
+    expect((await post('seasons')).json().error).toBe('season_not_ended');
+    const season = (await start(A, room.id)).json().room.season as {
+      id: string;
+      endsAt: number;
+      myKingdomId: string;
+    };
+    expect(await db.query("select fires_at from scheduled_events where type = 'season_end'")).toEqual([
+      { fires_at: new Date(season.endsAt) },
+    ]);
+    expect(await db.query("select id from scheduled_events where type = 'daily_journal'")).toEqual([]);
+    await db.query("delete from scheduled_events where type = 'season_end'");
+    await db.query(
+      `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+       values ($1, 'daily_journal', jsonb_build_object('seasonId', $1::uuid), $2, 'legacy:journal')`,
+      [season.id, new Date(season.endsAt + 3_600_000).toISOString()],
+    );
+    await db.query(
+      'update kingdoms set wood_amount = 0, wood_rate_per_hour = 1, wood_cap = 100, resources_updated_at = $2 where id = $1',
+      [season.myKingdomId, new Date(season.endsAt - 3_600_000).toISOString()],
+    );
+    const [captured] = await db.query<{ id: string; owner_kingdom_id: string }>(
+      `select r.id, r.owner_kingdom_id from regions r join kingdoms k on k.id = r.owner_kingdom_id
+       where k.season_id = $1 and k.player_id = $2 and r.id <> k.capital_region_id limit 1`,
+      [season.id, B],
+    );
+    if (!captured) throw new Error('missing region for second kingdom');
+    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [
+      season.myKingdomId,
+      captured.id,
+    ]);
+    await db.query(
+      `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id,
+        goal, result, effect, seed, sim_version, log, fought_at)
+       values ($1, $2, $3, $4, 'occupy', 'attacker', '{"occupied":true}', 'test', 2, '{}', $5)`,
+      [
+        season.id,
+        captured.id,
+        season.myKingdomId,
+        captured.owner_kingdom_id,
+        new Date(season.endsAt + 3_600_000).toISOString(),
+      ],
+    );
+
+    clock = season.endsAt;
+    for (const path of ['build/site', 'train', 'shield', 'training'])
+      expect((await post(path)).json().error).toBe('season_over');
+    expect((await post('formation-templates', A, { name: 'دفاع', cells: [] })).json().error).toBe(
+      'season_over',
+    );
+    const units = { levy: 1, swordsman: 0, archer: 0, spearman: 0, healer: 0 };
+    expect(
+      (await post('armies', A, { fromRegionId: A, targetRegionId: B, goal: 'occupy', units })).json().error,
+    ).toBe('season_over');
+    await processDueEvents(db, clock);
+    await processDueEvents(db, clock + 12 * 3_600_000);
+    expect((await lobby(A, room.id)).json().room.season.status).toBe('ended');
+    const map = (await get('map')).json().map as SeasonMapView;
+    expect(map.finalStandings).toHaveLength(3);
+    expect(map.finalStandings?.map(({ regions, battlesWon }) => [regions, battlesWon])).toEqual([
+      [3, 0],
+      [3, 0],
+      [3, 0],
+    ]);
+    expect(map.finalStandings?.[0]?.titles).toEqual(['king']);
+    expect(map.economy?.stock.wood).toEqual({ amount: 1, ratePerHour: 0, cap: 100 });
+    const { journals } = (await get('journals')).json();
+    expect(journals).toHaveLength(1);
+    expect(journals[0].finalStandings).toEqual(map.finalStandings);
+    expect((await get('inbox', B)).json().inbox.items[0].kind).toBe('season_end');
+    expect(await db.query("select id from push_outbox where title = 'الموسم خلص'")).toHaveLength(3);
+    expect(await db.query("select id from scheduled_events where status = 'pending'")).toEqual([]);
+    expect(
+      await db.query("select status from scheduled_events where idempotency_key = 'legacy:journal'"),
+    ).toEqual([{ status: 'cancelled' }]);
+    expect((await post('seasons', B)).statusCode).toBe(403);
+    expect((await post('seasons')).json().room.season).toMatchObject({
+      status: 'lobby',
+      number: 2,
+      settings,
+    });
+    expect((await post('seasons')).json().error).toBe('season_not_ended');
+  });
+
   it('create makes you the owner with a valid code and a lobby season', async () => {
     const res = await create(A, '  أصحاب الجامعة ');
     expect(res.statusCode).toBe(200);

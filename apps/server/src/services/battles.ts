@@ -19,6 +19,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { seasonBattleSim } from './clock.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 
 /** A fresh secret seed (GDD §8): drawn when the battle fires, stored, never sent to a client. */
 let seedSource: () => string = () => randomBytes(16).toString('hex');
@@ -230,15 +231,12 @@ async function runTrainingBatch(
     }
   });
   return db.transaction(async (tx) => {
-    const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
-      kingdomId,
-    ]);
-    if (!k) throw new ApiError(404, 'not_found');
+    const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const ids: string[] = [];
     for (const { dummy, fought } of fights)
       ids.push(
         await recordBattle(tx, {
-          seasonId: k.season_id,
+          seasonId,
           kind: 'training',
           regionId: null,
           attackerKingdomId: kingdomId,

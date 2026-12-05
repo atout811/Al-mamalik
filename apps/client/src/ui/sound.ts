@@ -1,18 +1,17 @@
 ﻿import type { SfxName } from './tsAssets.ts';
 
-type Preferences = { muted: boolean; music: boolean };
+import { readAudioSettings, writeAudioSetting, type AudioSettingKey } from './audioSettings.ts';
 
-function read(key: string, fallback: boolean): boolean {
+function storage(): Storage | undefined {
   try {
-    const value = localStorage.getItem(key);
-    return value === null ? fallback : value === '1';
+    return typeof localStorage === 'undefined' ? undefined : localStorage;
   } catch {
-    return fallback;
+    return undefined;
   }
 }
 
-const KEYS = { muted: 'mamalik.muted', music: 'mamalik.music' };
-let preferences = { muted: read(KEYS.muted, false), music: read(KEYS.music, true) };
+// Read once at load, before any tap can start the music.
+let preferences = readAudioSettings(storage());
 const listeners = new Set<() => void>();
 export const audioPreferences = () => preferences;
 export function onAudioChange(listener: () => void): () => void {
@@ -20,14 +19,10 @@ export function onAudioChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export function setAudioPreference(key: keyof Preferences, value: boolean): void {
-  preferences = { ...preferences, [key]: value };
-  try {
-    localStorage.setItem(KEYS[key], value ? '1' : '0');
-  } catch {
-    // The choice still applies for this visit.
-  }
-  if (gain) gain.gain.value = preferences.muted ? 0 : 1;
+/** Flip music or sound effects; applies at once (music stops or starts without a reload). */
+export function setAudioPreference(key: AudioSettingKey, value: boolean): void {
+  preferences = writeAudioSetting(storage(), preferences, key, value);
+  if (gain) gain.gain.value = preferences.sfx ? 1 : 0;
   updateMusic();
   for (const listener of listeners) listener();
 }
@@ -89,11 +84,11 @@ function sample(audio: AudioContext, name: SoundName) {
 }
 
 export function play(name: SoundName): void {
-  if (preferences.muted || document.hidden || !context || !gain) return;
+  if (!preferences.sfx || document.hidden || !context || !gain) return;
   const audio = context;
   const output = gain;
   void sample(audio, name).then((buffer) => {
-    if (!buffer || preferences.muted || document.hidden || audio.state !== 'running') return;
+    if (!buffer || !preferences.sfx || document.hidden || audio.state !== 'running') return;
     const source = audio.createBufferSource();
     const level = audio.createGain();
     level.gain.value = VOLUME[name] ?? 0.5;
@@ -121,7 +116,7 @@ export function setBattleMusic(active: boolean): void {
 }
 
 function updateMusic(): void {
-  if (!tapped || preferences.muted || !preferences.music || document.hidden) {
+  if (!tapped || !preferences.music || document.hidden) {
     music?.pause();
     return;
   }
@@ -139,8 +134,19 @@ function updateMusic(): void {
 }
 
 function tap(): void {
-  tapped = true;
-  if (!preferences.muted && typeof AudioContext !== 'undefined') {
+  if (!tapped) {
+    tapped = true;
+    // Opening the audio device (new AudioContext) and the music take tens of ms on a phone. The first tap of a
+    // visit usually opens a card: let that card draw first. The tap still counts as the user's gesture then
+    // (the browser keeps it active for a few seconds).
+    requestAnimationFrame(() => window.setTimeout(cue, 0));
+    return;
+  }
+  cue();
+}
+
+function cue(): void {
+  if (preferences.sfx && typeof AudioContext !== 'undefined') {
     try {
       if (!context) {
         context = new AudioContext();

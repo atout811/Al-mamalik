@@ -1,0 +1,74 @@
+import { useEffect, useState } from 'react';
+import { SEASON_END_TITLE, type FinalStanding } from '@mamalik/shared';
+import { api } from '../api.ts';
+import { errorMessage } from '../format.ts';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { finalStandingBlocks } from './journalCard.ts';
+
+export function SeasonFinalCard({
+  standings,
+  roomId,
+  isOwner,
+  onLobby,
+  onHome,
+}: {
+  standings: readonly FinalStanding[];
+  roomId: string;
+  isOwner: boolean;
+  onLobby: () => void;
+  onHome: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const timer = window.setInterval(() => {
+      void api
+        .room(roomId)
+        .then(({ room }) => {
+          if (live && room.season && room.season.status !== 'ended') onLobby();
+        })
+        .catch(() => undefined);
+    }, 5000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [roomId, onLobby]);
+
+  async function openLobby() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.openNextSeason(roomId);
+      onLobby();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <PanelCanvas
+      mode="modal"
+      label={SEASON_END_TITLE}
+      model={{
+        title: SEASON_END_TITLE,
+        onClose: onHome,
+        maxHeight: 0.92,
+        topBar: [
+          ...(error ? [{ k: 'text' as const, text: error, tone: 'bad' as const }] : []),
+          isOwner
+            ? {
+                k: 'button',
+                label: busy ? 'بنفتح الموسم…' : 'موسم جديد',
+                disabled: busy,
+                onTap: () => void openLobby(),
+              }
+            : { k: 'text', text: 'مستنيين صاحب الغرفة', center: true },
+        ],
+        blocks: finalStandingBlocks(standings),
+      }}
+    />
+  );
+}

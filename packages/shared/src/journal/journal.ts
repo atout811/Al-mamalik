@@ -3,12 +3,15 @@
  * Egyptian Arabic text. Pure functions; the server gathers the facts and stores `JournalData` in
  * `chronicle_entries.data`, the text is rebuilt from it with the app's link base.
  */
+import type { DailyDecree } from '../config/decrees.ts';
 import { JOURNAL_SCORE } from '../config/points.ts';
 import { JOURNAL_LOCAL_HOUR, JOURNAL_TOP_ITEMS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
+import type { FinalStanding } from '../season/finalStandings.ts';
 
 export const JOURNAL_KIND = 'daily';
+export const FINAL_JOURNAL_KIND = 'season_end';
 export const JOURNAL_WINDOW_MS = 24 * MS_PER_HOUR;
 
 /** The next 09:00 Cairo strictly after `after`. Cairo's DST is handled by `fromLocal`. */
@@ -86,8 +89,13 @@ export interface JournalHero {
 }
 
 export interface JournalData {
+  readonly finalStandings?: readonly FinalStanding[];
   /** Season day, 1-based. */
   readonly dayNumber: number;
+  readonly shielded?: readonly string[];
+  readonly pacts?: readonly { a: string; b: string }[];
+  readonly betrayals?: readonly { attacker: string; victim: string }[];
+  readonly tomorrowDecree?: DailyDecree;
   /** The biggest fights of the window, most casualties first (at most JOURNAL_TOP_ITEMS). */
   readonly battles: readonly JournalBattle[];
   /** How many battles there were in all. */
@@ -185,10 +193,22 @@ export function journalBattleLine(b: JournalBattle, withIcon = true): string {
 /** The replay link for a battle. `base` is the app's public address (no trailing slash). */
 export const replayLink = (base: string, token: string): string => `${base.replace(/\/$/, '')}/s/${token}`;
 
+export function journalPoliticsLines(data: JournalData): string[] {
+  const lines: string[] = [];
+  if (data.tomorrowDecree)
+    lines.push(`مرسوم بكرة · ${data.tomorrowDecree.title} · ${data.tomorrowDecree.line}`);
+  if (data.shielded?.length) lines.push(`في درع غياب · ${data.shielded.join('، ')}`);
+  for (const p of data.pacts ?? []) lines.push(`${p.a} و${p.b} عملوا عهد عدم اعتداء`);
+  for (const b of data.betrayals ?? []) lines.push(`${b.attacker} نقض العهد مع ${b.victim}`);
+  return lines;
+}
+
 /** The message for the WhatsApp group: public facts only. */
 export function formatGroupJournal(data: JournalData, linkBase: string): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${arabicDigits(data.dayNumber)}`, ''];
 
+  const politics = journalPoliticsLines(data);
+  if (politics.length) lines.push(...politics, '');
   const [lead, ...others] = data.battles;
   if (!lead) {
     lines.push('😴 يوم هادي، مفيش معارك إمبارح.');
@@ -226,4 +246,13 @@ export function formatGroupJournal(data: JournalData, linkBase: string): string 
   if (data.flop)
     lines.push(`🤦 خيبة اليوم: ${kingdom(data.flop.name)} (${arabicDigits(data.flop.count)} هزيمة)`);
   return lines.join('\n');
+}
+
+/** A kingdom's standing for the map chip: rank (ties share), points, and how many kingdoms are ranked. */
+export function rankOf(
+  ranking: readonly Pick<JournalScoreRow, 'kingdomId' | 'rank' | 'points'>[],
+  kingdomId: string | null,
+): { rank: number; points: number; total: number } | null {
+  const row = kingdomId ? ranking.find((r) => r.kingdomId === kingdomId) : undefined;
+  return row ? { rank: row.rank, points: row.points, total: ranking.length } : null;
 }

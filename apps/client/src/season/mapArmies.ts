@@ -11,24 +11,26 @@ import type Phaser from 'phaser';
 import type { MapArmyView, MapWarningView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
-import { unitTexture } from '../ui/tsAssets.ts';
+import { T_SHADOW, unitTexture } from '../ui/tsAssets.ts';
 import type { Pt } from './mapGeometry.ts';
 import { chipTime, groupArmies, liveProgress, onRoad, pointAlong, type ArmyGroup } from './marchView.ts';
 
 export { chipTime } from './marchView.ts';
-import { COLOR_FACTION } from './siteArt.ts';
+import { colorTexture } from './factionArt.ts';
+import { playFrom } from './mapLife.ts';
 
 const DANGER = 0x8a2a20;
-const FIGURE_SCALE = 0.19;
+/** 30% larger than the first cut so an army reads at 360 px; the soldiers run with the pack's run frames. */
+const FIGURE_SCALE = 0.25;
 const FIGURES: readonly Pt[] = [
-  [-9, -1],
-  [0, 3],
-  [9, -2],
+  [-12, -1],
+  [0, 4],
+  [12, -2],
 ];
 /** Finger radius around a marker, in screen px (a 48 px target). */
 const HIT = 24;
 const CHIP_H = 24;
-const CHIP_LIFT = 36;
+const CHIP_LIFT = 44;
 /** Markers stand above buildings and sites, under the clouds of the fog. */
 const MARKER_DEPTH = 2900;
 
@@ -81,13 +83,17 @@ export class MapArmies {
   private make(group: ArmyGroup, pts: Pt[]): Marker {
     const { scene, world, hud } = this.h;
     const colour = playerColor(group.lead.color);
-    const faction = COLOR_FACTION[group.lead.color % 12] ?? 'blue';
-    const key = unitTexture(faction, 'warrior', 'run');
+    // The owner's colour on the pack soldier (colours 4–11 are palette swaps of the blue sheet).
+    const key = colorTexture(scene, group.lead.color, (f) => unitTexture(f, 'warrior', 'run'));
     const close = scene.add.container(0, 0);
-    // A soft shadow under the soldiers so they read on any ground.
-    const shadow = scene.add.graphics();
-    shadow.fillStyle(WORLD.ink, 0.28).fillEllipse(0, 4, 34, 9);
-    close.add(shadow);
+    // The pack's soft shadow under the soldiers so they read on any ground.
+    if (scene.textures.exists(T_SHADOW))
+      close.add(scene.add.image(0, 5, T_SHADOW).setScale(0.5, 0.17).setAlpha(0.35));
+    else {
+      const shadow = scene.add.graphics();
+      shadow.fillStyle(WORLD.ink, 0.28).fillEllipse(0, 5, 44, 11);
+      close.add(shadow);
+    }
     const figures: Phaser.GameObjects.Sprite[] = [];
     if (!scene.textures.exists(key)) {
       // Sprites not loaded: three small drawn soldiers in the owner's colour, so the army is never invisible.
@@ -103,7 +109,7 @@ export class MapArmies {
     } else {
       for (const [fx, fy] of FIGURES) {
         const s = scene.add.sprite(fx, fy, key, 0).setOrigin(0.5, 0.72).setScale(FIGURE_SCALE);
-        if (!this.h.reduced() && scene.anims.exists(key)) s.play({ key, startFrame: (fx + 9) % 6 });
+        if (!this.h.reduced() && scene.anims.exists(key)) playFrom(s, key, fx + 12);
         figures.push(s);
       }
       // Back figures first so the front one overlaps them.
@@ -112,11 +118,11 @@ export class MapArmies {
     }
     // The owner's colour as a pennant dot above the lead figure: the second cue beside the sprite colour.
     const tag = scene.add.graphics();
-    tag.fillStyle(colour, 1).fillCircle(0, -24, 4.5);
-    tag.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, -24, 4.5);
+    tag.fillStyle(colour, 1).fillCircle(0, -31, 5);
+    tag.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, -31, 5);
     close.add(tag);
     if (group.armies.length > 1) {
-      const badge = scene.add.container(14, -18);
+      const badge = scene.add.container(18, -23);
       const g = scene.add.graphics();
       g.fillStyle(colour, 1).fillCircle(0, 0, 8);
       g.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, 0, 8);
@@ -134,9 +140,9 @@ export class MapArmies {
     if (group.loot) {
       // A loot sack on the back figure's shoulder (pack wood colours).
       const sack = scene.add.graphics();
-      sack.fillStyle(0xc8a061, 1).fillCircle(-12, -12, 5.5);
-      sack.fillStyle(0x8a5a3a, 1).fillRect(-14, -19, 4, 3);
-      sack.lineStyle(1.5, WORLD.ink, 1).strokeCircle(-12, -12, 5.5);
+      sack.fillStyle(0xf0e2c0, 1).fillCircle(-15, -15, 6.5);
+      sack.fillStyle(0x8a5a3a, 1).fillRect(-17, -23, 4, 3);
+      sack.lineStyle(1.5, WORLD.ink, 1).strokeCircle(-15, -15, 6.5);
       close.add(sack);
     }
     if (group.kind === 'other') close.setAlpha(0.6);
@@ -228,7 +234,7 @@ export class MapArmies {
     let bestD = Infinity;
     for (const m of this.markers) {
       const [sx, sy] = this.h.screen([m.at.x, m.at.y]);
-      let d = Math.hypot(sx - tx, sy - 8 - ty);
+      let d = Math.hypot(sx - tx, sy - 11 - ty);
       if (d > HIT) d = Infinity;
       if (m.chip?.c.visible) {
         const half = Math.max(22, m.chip.t.width / 2 + 16);

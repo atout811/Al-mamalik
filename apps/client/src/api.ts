@@ -27,6 +27,9 @@ import type {
   Cargo,
   PoliticsView,
   RegionOwner,
+  PactAction,
+  ProposePactCommand,
+  ScoutReport,
   RebellionCommand,
   VisibleDefence,
 } from '@mamalik/shared';
@@ -154,6 +157,7 @@ import type {
   SimCounts,
   SimUnit,
   StartMarchCommand,
+  AttackArmyCommand,
   SlotBuilding,
 } from '@mamalik/shared';
 
@@ -490,6 +494,7 @@ const realApi = {
   joinRoom: (code: string) => request<{ room: RoomLobby }>('POST', '/rooms/join', { code }),
   leaveRoom: (roomId: string) => request<unknown>('POST', `/rooms/${roomId}/leave`),
   startRoomSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/start`),
+  openNextSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/seasons`),
   roomSettings: (
     roomId: string,
     body: { days?: number; speed?: number; truce?: boolean; combatV2?: boolean },
@@ -518,21 +523,45 @@ const realApi = {
       'POST',
       `/rooms/${roomId}/train/${entryId}/cancel`,
     ),
-  moveGarrison: (
-    roomId: string,
-    body: { fromRegionId: string; toRegionId: string; units: Partial<Record<SimUnit, number>> },
-  ) =>
-    request<{ economy: KingdomEconomyView; serverNow: number }>(
+  /** Free armies (v2.1): orders for one standing army. */
+  moveArmy: (roomId: string, armyId: string, targetRegionId: string) =>
+    request<{ armyId: string; path: string[]; departsAt: number; arrivesAt: number }>(
       'POST',
-      `/rooms/${roomId}/garrison/move`,
+      `/rooms/${roomId}/armies/${armyId}/move`,
+      { targetRegionId },
+    ),
+  splitArmy: (roomId: string, armyId: string, units: SimCounts) =>
+    request<{ armyId: string }>('POST', `/rooms/${roomId}/armies/${armyId}/split`, { units }),
+  mergeArmies: (roomId: string, armyId: string, sourceArmyId: string) =>
+    request<{ armyId: string }>('POST', `/rooms/${roomId}/armies/${armyId}/merge`, { sourceArmyId }),
+  renameArmy: (roomId: string, armyId: string, name: string) =>
+    request<{ armyId: string; name: string }>('POST', `/rooms/${roomId}/armies/${armyId}/rename`, { name }),
+  previewArmyAttack: (roomId: string, armyId: string, targetRegionId: string) =>
+    request<{
+      preview: {
+        path: string[];
+        arrivesAt: number;
+        truceHours: number;
+        pactPartner?: string;
+        pactId?: string;
+      };
+    }>('POST', `/rooms/${roomId}/armies/${armyId}/attack/preview`, { targetRegionId }),
+  armyAttack: (roomId: string, armyId: string, body: AttackArmyCommand) =>
+    request<{ economy: KingdomEconomyView; serverNow: number; army?: { armyId: string; arrivesAt: number } }>(
+      'POST',
+      `/rooms/${roomId}/armies/${armyId}/attack`,
       body,
     ),
   previewMarch: (roomId: string, body: { fromRegionId: string; targetRegionId: string; units: SimCounts }) =>
-    request<{ preview: { path: string[]; arrivesAt: number; truceHours: number } }>(
-      'POST',
-      `/rooms/${roomId}/armies/preview`,
-      body,
-    ),
+    request<{
+      preview: {
+        path: string[];
+        arrivesAt: number;
+        truceHours: number;
+        pactPartner?: string;
+        pactId?: string;
+      };
+    }>('POST', `/rooms/${roomId}/armies/preview`, body),
   startMarch: (roomId: string, body: StartMarchCommand) =>
     request<{ economy: KingdomEconomyView; serverNow: number; army?: { armyId: string; arrivesAt: number } }>(
       'POST',
@@ -571,6 +600,14 @@ const realApi = {
   roomJournals: (roomId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/rooms/${roomId}/journals`),
   roomInbox: (roomId: string) => request<{ inbox: InboxView }>('GET', `/rooms/${roomId}/inbox`),
+  changeShield: (roomId: string, action: 'activate' | 'end') =>
+    request('POST', `/rooms/${roomId}/shield`, { action }),
+  sendRoomScout: (roomId: string, regionId: string) =>
+    request<{ report: ScoutReport }>('POST', `/rooms/${roomId}/scout`, { regionId }),
+  offerRoomPact: (roomId: string, body: ProposePactCommand) =>
+    request('POST', `/rooms/${roomId}/pacts`, body),
+  actOnRoomPact: (roomId: string, pactId: string, action: PactAction) =>
+    request('POST', `/rooms/${roomId}/pacts/${pactId}`, { action }),
   markInboxSeen: (roomId: string, ids?: string[]) =>
     request<{ inbox: InboxView }>('POST', `/rooms/${roomId}/inbox/seen`, ids ? { ids } : {}),
   replay: (battleId: string) => request<{ battle: BattleReplayView }>('GET', `/battles/${battleId}`),

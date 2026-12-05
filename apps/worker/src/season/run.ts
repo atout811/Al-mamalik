@@ -38,7 +38,8 @@ const app = buildApp({
   verifyToken: async (token) => ({ id: token.slice(5) }),
   now: () => clock,
   dailyClash,
-  makeMap: (n) => seasonMapMaker(n, `${seed}-map`),
+  makeMap: seasonMapMaker,
+  mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,
 });
 const as = (who: string) => ({ authorization: `Bearer user:${who}` });
@@ -63,7 +64,7 @@ for (let i = 0; i < players; i++) {
     kingdomId: '',
     // Two or three visits a day between 09:00 and 23:00 Cairo.
     visitHours: [first, first + 5 + Math.floor(master() * 3), 22 - Math.floor(master() * 2)],
-    stats: { calls: 0, refused: {}, marches: 0, recalls: 0 },
+    stats: { calls: 0, refused: {}, marches: 0, moves: 0, recalls: 0 },
   });
 }
 const owner = bots[0];
@@ -83,6 +84,13 @@ for (const b of bots.slice(1))
     headers: as(b.playerId),
     payload: { code: room.inviteCode },
   });
+const settings = await app.inject({
+  method: 'POST',
+  url: `/rooms/${room.id}/settings`,
+  headers: as(owner.playerId),
+  payload: { days },
+});
+if (settings.statusCode !== 200) throw new Error(`season settings failed: ${settings.body}`);
 const start = await app.inject({
   method: 'POST',
   url: `/rooms/${room.id}/start`,
@@ -105,7 +113,7 @@ for (let h = 1; h <= hours; h++) {
   const hour = toLocal(clock).hour;
   for (const b of bots) {
     // A real person misses a visit now and then (20%).
-    if (b.visitHours.includes(hour) && b.rng() > 0.2) await visit(ctx, b);
+    if (h < hours && b.visitHours.includes(hour) && b.rng() > 0.2) await visit(ctx, b);
   }
   await processDueEvents(db, clock, {});
   // Fort level at battle time, for the fort win-rate (the slot may later be burned or captured).

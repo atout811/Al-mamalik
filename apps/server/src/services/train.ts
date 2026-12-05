@@ -1,14 +1,8 @@
-/**
- * Training and garrisons (GDD §7, step 7): batches in a region's barracks, soldiers joining the region's
- * garrison, troops walking between own regions, starvation. Rules live in `@mamalik/shared`
- * (training/training.ts); this file persists. Every order spends from the one lazy stockpile.
- */
+/** Barracks batches and food and wage losses. */
 import {
-  GARRISON_MOVE_MINUTES,
   TRAIN_UNITS,
   addStock,
   currentAmount,
-  planGarrisonMove,
   planTrain,
   spendStock,
   desertionLoss,
@@ -27,9 +21,13 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 import { kingdomClock, seasonIsCombatV2 } from './clock.ts';
+import { decreeMultiplier } from '@mamalik/shared';
+import { decreeForKingdom } from './decree.ts';
 import { enqueuePush } from './push.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
+import { receiveTraining } from './armyRoster.ts';
 import { addInbox } from './inbox.ts';
 import { DESERTION_EVENT, GOLD_WARNING_EVENT, STARVATION_EVENT } from './upkeep.ts';
 
@@ -49,6 +47,7 @@ interface TrainRow {
   position: number | null;
   cost_paid: Record<string, number>;
   scheduled_event_id: string | null;
+  decree_multiplier: number;
 }
 
 async function kingdomCombatV2(tx: Queryable, kingdomId: string): Promise<boolean> {
@@ -68,18 +67,6 @@ async function barracksLevel(tx: Queryable, regionId: string): Promise<number> {
   return s?.level ?? 0;
 }
 
-async function addToGarrison(tx: Queryable, regionId: string, units: SimCounts, at: UtcMillis) {
-  for (const [unit, n] of Object.entries(units)) {
-    if (!n) continue;
-    await tx.query(
-      `insert into garrisons (region_id, unit_type, count, updated_at) values ($1, $2, $3, $4)
-       on conflict (region_id, unit_type) do update set count = garrisons.count + excluded.count,
-         updated_at = excluded.updated_at`,
-      [regionId, unit, n, iso(at)],
-    );
-  }
-}
-
 /** Starts the region's next waiting batch if its barracks is idle, then renumbers what still waits. */
 async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: string, at: UtcMillis) {
   const [running] = await tx.query('select 1 from training_queue where region_id = $1 and status = $2', [
@@ -95,7 +82,11 @@ async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: strin
     if (next) {
       const level = (await barracksLevel(tx, regionId)) || 1;
       const completes =
-        at + realMs(await kingdomClock(tx, kingdomId), trainMs(next.unit_type, next.count, level));
+        at +
+        realMs(
+          await kingdomClock(tx, kingdomId),
+          trainMs(next.unit_type, next.count, level) * next.decree_multiplier,
+        );
       const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
         kingdomId,
       ]);
@@ -139,6 +130,7 @@ export async function orderTrain(
   now: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
     const stock = await lockStock(tx, kingdomId);
     const [region] = await tx.query<{ id: string; owner_kingdom_id: string | null }>(
       `select r.id, r.owner_kingdom_id from regions r join kingdoms k on k.season_id = r.season_id
@@ -173,9 +165,17 @@ export async function orderTrain(
     }
     await writeStock(tx, kingdomId, spendStock(stock, plan.cost, now));
     await tx.query(
-      `insert into training_queue (kingdom_id, region_id, unit_type, count, status, position, cost_paid)
-       values ($1, $2, $3, $4, 'queued', $5, $6)`,
-      [kingdomId, region.id, plan.unit, plan.count, (load?.waiting ?? 0) + 1, JSON.stringify(plan.cost)],
+      `insert into training_queue (kingdom_id, region_id, unit_type, count, status, position, cost_paid, decree_multiplier)
+       values ($1, $2, $3, $4, 'queued', $5, $6, $7)`,
+      [
+        kingdomId,
+        region.id,
+        plan.unit,
+        plan.count,
+        (load?.waiting ?? 0) + 1,
+        JSON.stringify(plan.cost),
+        decreeMultiplier(await decreeForKingdom(tx, kingdomId, now), 'train'),
+      ],
     );
     await advanceBarracks(tx, kingdomId, region.id, now);
   });
@@ -184,6 +184,7 @@ export async function orderTrain(
 /** Cancels a batch: full refund while waiting, half once running. */
 export async function cancelTrain(db: Db, kingdomId: string, entryId: string, now: UtcMillis): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
     const stock = await lockStock(tx, kingdomId);
     const [e] = await tx.query<TrainRow>(
       'select * from training_queue where id = $1 and kingdom_id = $2 for update',
@@ -233,7 +234,7 @@ export async function completeTrain(
     [e.region_id],
   );
   const kept = region?.owner_kingdom_id === e.kingdom_id;
-  if (kept) await addToGarrison(tx, e.region_id, { [e.unit_type]: e.count }, firesAt);
+  if (kept) await receiveTraining(tx, e.kingdom_id, e.region_id, { [e.unit_type]: e.count }, firesAt);
   await tx.query(`update training_queue set status = $2, position = null where id = $1`, [
     e.id,
     kept ? 'done' : 'cancelled',
@@ -244,100 +245,17 @@ export async function completeTrain(
   if (player && kept) {
     await enqueuePush(tx, player, {
       title: 'التدريب خلص',
-      body: `${e.count} ${TRAIN_UNITS[e.unit_type].pluralAr} وصلوا حامية ${await regionName(tx, e.region_id)}`,
+      body: `${e.count} ${TRAIN_UNITS[e.unit_type].pluralAr} وصلوا إقليم ${await regionName(tx, e.region_id)}`,
       url: '/',
     });
   }
 }
 
 // ----------------------------------------------------------------------------------------------
-// Moving troops between own regions
+// Arrivals from pre-migration garrison moves
 // ----------------------------------------------------------------------------------------------
 
-export interface MoveOrder {
-  fromRegionId: string;
-  toRegionId: string;
-  units: SimCounts;
-}
-
-export async function moveGarrison(
-  db: Db,
-  kingdomId: string,
-  order: MoveOrder,
-  now: UtcMillis,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
-      kingdomId,
-    ]);
-    const regions = await tx.query<{ id: string; owner_kingdom_id: string | null }>(
-      'select id, owner_kingdom_id from regions where id = any($1::uuid[]) and season_id = $2',
-      [[order.fromRegionId, order.toRegionId], k?.season_id],
-    );
-    const from = regions.find((r) => r.id === order.fromRegionId);
-    const to = regions.find((r) => r.id === order.toRegionId);
-    if (order.fromRegionId !== order.toRegionId && (!from || !to))
-      throw new ApiError(404, 'region_not_found');
-    const [a, b] = [order.fromRegionId, order.toRegionId].sort() as [string, string];
-    const [road] = await tx.query('select 1 from region_adjacency where region_a = $1 and region_b = $2', [
-      a,
-      b,
-    ]);
-    const have = await tx.query<{ unit_type: SimUnit; count: number }>(
-      'select unit_type, count from garrisons where region_id = $1 for update',
-      [order.fromRegionId],
-    );
-    const [flight] = await tx.query<{ n: number }>(
-      `select count(*)::int as n from garrison_moves where kingdom_id = $1 and status = 'moving'`,
-      [kingdomId],
-    );
-    const units: SimCounts = Object.fromEntries(Object.entries(order.units).filter(([, n]) => (n ?? 0) > 0));
-    const refusal = planGarrisonMove({
-      fromOwned: from?.owner_kingdom_id === kingdomId,
-      toOwned: to?.owner_kingdom_id === kingdomId,
-      sameRegion: order.fromRegionId === order.toRegionId,
-      adjacent: Boolean(road),
-      units,
-      available: Object.fromEntries(have.map((g) => [g.unit_type, g.count])),
-      inFlight: flight?.n ?? 0,
-    });
-    if (refusal) throw new ApiError(refusal === 'not_your_region' ? 403 : 409, refusal);
-    for (const [u, n] of Object.entries(units)) {
-      await tx.query(
-        'update garrisons set count = count - $3, updated_at = $4 where region_id = $1 and unit_type = $2',
-        [order.fromRegionId, u, n, iso(now)],
-      );
-    }
-    const arrives = now + realMs(await kingdomClock(tx, kingdomId), GARRISON_MOVE_MINUTES * 60_000);
-    const [mv] = await tx.query<{ id: string }>(
-      `insert into garrison_moves (season_id, kingdom_id, from_region_id, to_region_id, units, departs_at, arrives_at)
-       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-      [
-        k?.season_id,
-        kingdomId,
-        order.fromRegionId,
-        order.toRegionId,
-        JSON.stringify(units),
-        iso(now),
-        iso(arrives),
-      ],
-    );
-    const [ev] = await tx.query<{ id: string }>(
-      `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
-       values ($1, $2, $3, $4, $5) returning id`,
-      [
-        k?.season_id,
-        GARRISON_ARRIVE_EVENT,
-        JSON.stringify({ kingdomId, moveId: mv?.id }),
-        iso(arrives),
-        `move:${mv?.id}`,
-      ],
-    );
-    await tx.query('update garrison_moves set scheduled_event_id = $2 where id = $1', [mv?.id, ev?.id]);
-  });
-}
-
-/** Worker handler: troops reached the road's end. Idempotent. A lost destination sends them home; both lost = gone. */
+/** Legacy moves already in flight at migration time. Troops reached the road's end. Idempotent. A lost destination sends them home; both lost = gone. */
 export async function completeGarrisonMove(
   tx: Queryable,
   payload: Record<string, unknown>,
@@ -358,7 +276,7 @@ export async function completeGarrisonMove(
   );
   const mine = (id: string) => owners.find((r) => r.id === id)?.owner_kingdom_id === m.kingdom_id;
   const landed = mine(m.to_region_id) ? m.to_region_id : mine(m.from_region_id) ? m.from_region_id : null;
-  if (landed) await addToGarrison(tx, landed, m.units, firesAt);
+  if (landed) await receiveTraining(tx, m.kingdom_id, landed, m.units, firesAt);
   await tx.query(`update garrison_moves set status = 'done' where id = $1`, [moveId]);
   await recomputeEconomy(tx, m.kingdom_id, firesAt);
   const player = await playerOf(tx, m.kingdom_id);
@@ -399,6 +317,7 @@ export async function completeStarvation(
       [g.region_id, g.unit_type, n, iso(firesAt)],
     );
   }
+  lost += await loseArmySoldiers(tx, kingdomId, starvationLoss);
   await tx.query('update kingdoms set last_starved_at = $2 where id = $1', [kingdomId, iso(firesAt)]);
   await recomputeEconomy(tx, kingdomId, firesAt);
   const player = await playerOf(tx, kingdomId);
@@ -440,20 +359,7 @@ export async function completeDesertion(
       [g.region_id, g.unit_type, n, iso(firesAt)],
     );
   }
-  const army = await tx.query<{ army_id: string; unit_type: string; count: number }>(
-    `select u.army_id, u.unit_type, u.count from army_units u join armies a on a.id = u.army_id
-     where a.kingdom_id = $1 and a.status in ('marching', 'returning') and u.count > 0 for update of u`,
-    [kingdomId],
-  );
-  for (const u of army) {
-    const n = desertionLoss(u.count);
-    lost += n;
-    await tx.query('update army_units set count = count - $3 where army_id = $1 and unit_type = $2', [
-      u.army_id,
-      u.unit_type,
-      n,
-    ]);
-  }
+  lost += await loseArmySoldiers(tx, kingdomId, desertionLoss);
   await tx.query('update kingdoms set last_deserted_at = $2 where id = $1', [kingdomId, iso(firesAt)]);
   await recomputeEconomy(tx, kingdomId, firesAt);
   if (lost <= 0) return;
@@ -478,6 +384,26 @@ export async function completeDesertion(
       body: `${lost} جندي هربوا عشان المرتبات. اكسب دهب أو قلّل الجيش`,
       url: '/',
     });
+}
+
+async function loseArmySoldiers(tx: Queryable, kingdomId: string, loss: (count: number) => number) {
+  let lost = 0;
+  const army = await tx.query<{ army_id: string; unit_type: string; count: number }>(
+    `select u.army_id, u.unit_type, u.count from army_units u join armies a on a.id = u.army_id
+     where a.kingdom_id = $1 and a.status <> 'done' and u.count > 0 for update of u`,
+    [kingdomId],
+  );
+  for (const u of army) {
+    const n = loss(u.count);
+    lost += n;
+    await tx.query('update army_units set count = count - $3 where army_id = $1 and unit_type = $2', [
+      u.army_id,
+      u.unit_type,
+      n,
+    ]);
+  }
+
+  return lost;
 }
 
 /** Worker handler: gold is projected to run out soon, so tell the player (once per 6 hours). */

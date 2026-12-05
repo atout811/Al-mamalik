@@ -7,6 +7,7 @@
  * snapshotted early: `resolveRegionDefence` and `resolveArmyAttack` read what is saved and fit it to the troops
  * standing there at that moment (a linked region is filled from its template again).
  */
+import { armyUnits, regionTroops } from './armyRoster.ts';
 import {
   ARENA_TERRAIN,
   autoFormation,
@@ -35,6 +36,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
@@ -65,22 +67,6 @@ async function slotLevel(q: Queryable, regionId: string, building: 'fort' | 'bar
     [regionId, building],
   );
   return s?.level ?? 0;
-}
-
-async function garrisonOf(q: Queryable, regionId: string): Promise<SimCounts> {
-  const rows = await q.query<{ unit_type: keyof SimCounts; count: number }>(
-    'select unit_type, count from garrisons where region_id = $1 and count > 0',
-    [regionId],
-  );
-  return Object.fromEntries(rows.map((r) => [r.unit_type, r.count])) as SimCounts;
-}
-
-async function armyUnits(q: Queryable, armyId: string): Promise<SimCounts> {
-  const rows = await q.query<{ unit_type: keyof SimCounts; count: number }>(
-    'select unit_type, count from army_units where army_id = $1 and count > 0',
-    [armyId],
-  );
-  return Object.fromEntries(rows.map((r) => [r.unit_type, r.count])) as SimCounts;
 }
 
 /** The region, checked to be the kingdom's own. */
@@ -135,7 +121,7 @@ async function resolveDefenceBase(
   regionId: string,
   ownerId: string | null,
 ): Promise<ResolvedDefence> {
-  const garrison = await garrisonOf(q, regionId);
+  const garrison = await regionTroops(q, regionId);
   const fortLevel = await slotLevel(q, regionId, 'fort');
   const row = await regionFormationRow(q, regionId);
   const pieces = placeFortPieces(row?.fort_pieces ?? [], fortLevel);
@@ -293,8 +279,9 @@ export async function setRegionFormation(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     await ownRegion(tx, kingdomId, regionId);
-    const available = await garrisonOf(tx, regionId);
+    const available = await regionTroops(tx, regionId);
     const fortLevel = await slotLevel(tx, regionId, 'fort');
     const problem = validateFormation({
       kind: 'defence',
@@ -318,6 +305,7 @@ export async function linkRegionTemplate(
   fortPieces?: readonly FortPieceCell[],
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     await ownRegion(tx, kingdomId, regionId);
     const now = await resolveDefenceBase(tx, regionId, kingdomId);
     if (fortPieces) {
@@ -370,7 +358,7 @@ async function refillLinked(q: Queryable, templateId: string, at: UtcMillis) {
     [templateId],
   );
   for (const f of linked) {
-    const garrison = await garrisonOf(q, f.region_id);
+    const garrison = await regionTroops(q, f.region_id);
     const fortLevel = await slotLevel(q, f.region_id, 'fort');
     const cells = expandTemplate(t.cells, garrison, { kind: 'defence', fortLevel });
     await q.query('update formations set cells = $2::jsonb, updated_at = $3 where id = $1', [
@@ -396,6 +384,7 @@ export async function createTemplate(
   at: UtcMillis,
 ): Promise<string> {
   return db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     if (validateTemplate(cmd.cells)) throw new ApiError(409, 'formation_bad_cell');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const used = (await templateRows(tx, kingdomId)).map((t) => t.slot);
@@ -425,6 +414,7 @@ export async function updateTemplate(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
     const [t] = await tx.query<TemplateRow>(
       'select * from formation_templates where id = $1 and kingdom_id = $2 for update',
       [templateId, kingdomId],
@@ -454,26 +444,34 @@ export async function updateTemplate(
 }
 
 /** Deletes a template. Linked regions keep their current squads, set by hand from now on. */
-export async function deleteTemplate(db: Db, kingdomId: string, templateId: string): Promise<void> {
-  const [gone] = await db.query(
-    'delete from formation_templates where id = $1 and kingdom_id = $2 returning id',
-    [templateId, kingdomId],
-  );
-  if (!gone) throw new ApiError(404, 'not_found');
+export async function deleteTemplate(
+  db: Db,
+  kingdomId: string,
+  templateId: string,
+  at: UtcMillis,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, at);
+    const [gone] = await tx.query(
+      'delete from formation_templates where id = $1 and kingdom_id = $2 returning id',
+      [templateId, kingdomId],
+    );
+    if (!gone) throw new ApiError(404, 'not_found');
+  });
 }
 
 interface ArmyRow {
   id: string;
   kingdom_id: string;
   status: string;
-  arrives_at: Date;
+  arrives_at: Date | null;
 }
 
-async function ownMarchingArmy(q: Queryable, kingdomId: string, armyId: string): Promise<ArmyRow> {
+async function ownArmy(q: Queryable, kingdomId: string, armyId: string): Promise<ArmyRow> {
   const [a] = await q.query<ArmyRow>('select id, kingdom_id, status, arrives_at from armies where id = $1', [
     armyId,
   ]);
-  if (!a || a.kingdom_id !== kingdomId) throw new ApiError(404, 'not_found');
+  if (!a || a.kingdom_id !== kingdomId || a.status === 'done') throw new ApiError(404, 'not_found');
   return a;
 }
 
@@ -482,7 +480,7 @@ export async function getArmyFormation(
   kingdomId: string,
   armyId: string,
 ): Promise<{ armyId: string; units: SimCounts; cells: FormationCell[] }> {
-  await ownMarchingArmy(q, kingdomId, armyId);
+  await ownArmy(q, kingdomId, armyId);
   const side = await resolveArmyAttack(q, armyId);
   return {
     armyId,
@@ -500,8 +498,13 @@ export async function setArmyFormation(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const a = await ownMarchingArmy(tx, kingdomId, armyId);
-    if (a.status !== 'marching' || at >= a.arrives_at.getTime()) throw new ApiError(409, 'army_not_marching');
+    await lockCommandSeason(tx, kingdomId, at);
+    const a = await ownArmy(tx, kingdomId, armyId);
+    if (a.status !== 'marching' && a.status !== 'standing' && a.status !== 'moving')
+      throw new ApiError(409, 'army_not_marching');
+    // A march that has arrived is fought (or about to be): its plan is locked.
+    if (a.status === 'marching' && a.arrives_at && at >= a.arrives_at.getTime())
+      throw new ApiError(409, 'army_not_marching');
     const problem = validateFormation({
       kind: 'attack',
       cells: cmd.cells,

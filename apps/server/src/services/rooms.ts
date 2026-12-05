@@ -2,9 +2,10 @@
  * Rooms (GDD §2): create, join by code or link, leave, lobby, and the owner starting a season.
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
+import { ROYAL_ARMY_NAME } from '@mamalik/shared';
+import { foundRoyalArmy } from './armyRoster.ts';
 import { randomInt, randomBytes } from 'node:crypto';
 import {
-  DEFAULT_SEASON_SETTINGS,
   inviteCodeFrom,
   journalDayKey,
   clashDayKey,
@@ -23,6 +24,9 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
 import { scheduleJournal } from './journal.ts';
+import { processDueEvents } from './events.ts';
+import { readFinalStandings, scheduleSeasonEnds } from './seasonEnd.ts';
+import { scheduleDecree } from './decree.ts';
 import {
   insertSeasonMap,
   readSeasonMap,
@@ -329,6 +333,7 @@ export async function startSeason(
   roomId: string,
   now: UtcMillis,
   makeMap: MapMaker = seasonMapMaker,
+  mapSeed: () => string = () => randomBytes(16).toString('hex'),
   dailyClash = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
@@ -349,18 +354,10 @@ export async function startSeason(
     if (members.length < ROOM.minPlayersToStart)
       throw new ApiError(409, 'room_too_small', { need: ROOM.minPlayersToStart, have: members.length });
 
-    // Between seasons the lobby opens a fresh season row; the first one was made with the room.
-    let seasonId = season?.status === 'lobby' ? season.id : null;
-    if (!seasonId) {
-      const [row] = await tx.query<{ id: string }>(
-        `insert into seasons (room_id, number, status) values ($1, $2, 'lobby') returning id`,
-        [roomId, (season?.number ?? 0) + 1],
-      );
-      seasonId = row?.id ?? null;
-    }
-    if (!seasonId) throw new Error('season insert returned no row');
+    if (season?.status !== 'lobby') throw new ApiError(409, 'season_not_started');
+    const seasonId = season.id;
 
-    const seed = randomBytes(16).toString('hex');
+    const seed = mapSeed();
     const plan = makeMap(members.length, seed);
     if (plan.starts.length !== members.length) throw new Error('map seats do not match the players');
     const regionIds = await insertSeasonMap(tx, seasonId, plan);
@@ -384,12 +381,12 @@ export async function startSeason(
       await tx.query('update regions set owner_kingdom_id = $2 where id = any($1::uuid[])', [owned, k?.id]);
       kingdomIds.push(k?.id ?? '');
     }
-    const legacySettings = seasonSettingsFrom(season?.status === 'lobby' ? season.config : null);
+    const legacySettings = seasonSettingsFrom(season.config);
     const settings = dailyClash ? { ...legacySettings, truce: false } : legacySettings;
     const startsAt = new Date(now);
     const endsAt = new Date(now + seasonRealMs(settings));
     await tx.query(
-      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4,
+      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = $2,
          config = config || $5::jsonb where id = $1`,
       [
         seasonId,
@@ -401,8 +398,12 @@ export async function startSeason(
     );
     for (const [i, k] of kingdomIds.entries()) {
       const capital = regionIds[plan.starts[i]?.capital ?? -1];
-      if (capital) await startKingdomEconomy(tx, k, capital, now);
+      if (capital) {
+        await foundRoyalArmy(tx, k, capital, ROYAL_ARMY_NAME);
+        await startKingdomEconomy(tx, k, capital, now);
+      }
       await refreshSightings(tx, seasonId, k, now);
+      await scheduleDecree(tx, seasonId, k, now, endsAt.getTime(), settings);
     }
     const clashClock = { startsAt: now, speed: settings.speed };
     const firstJournal = dailyClash
@@ -415,6 +416,34 @@ export async function startSeason(
         firstJournal,
         dailyClash ? clashDayKey(firstJournal, clashClock) : journalDayKey(settings.speed, now, firstJournal),
       );
+    await scheduleSeasonEnds(tx, seasonId, null);
+  });
+  return getLobby(db, playerId, roomId);
+}
+
+/** Open a new lobby with the last season's settings. */
+export async function openNextSeason(db: Db, playerId: string, roomId: string): Promise<RoomLobbyView> {
+  await db.transaction(async (tx) => {
+    const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
+    const [me] = await tx.query<{ role: string }>(
+      'select role from room_members where room_id = $1 and player_id = $2 and left_at is null',
+      [roomId, playerId],
+    );
+    if (!room || !me) throw new ApiError(404, 'not_found');
+    if (me.role !== 'owner') throw new ApiError(403, 'forbidden');
+    const season = await currentSeason(tx, roomId);
+    if (season?.status !== 'ended') throw new ApiError(409, 'season_not_ended');
+    await tx.query(
+      `insert into seasons (room_id, number, status, config) values ($1, $2, 'lobby', $3::jsonb)`,
+      [
+        roomId,
+        season.number + 1,
+        JSON.stringify({
+          ...seasonSettingsFrom(season.config),
+          ...(seasonCombatV2(season.config) ? { combatV2: true } : {}),
+        }),
+      ],
+    );
   });
   return getLobby(db, playerId, roomId);
 }
@@ -461,30 +490,23 @@ export async function setSeasonSettings(
         season.id,
         JSON.stringify(next),
       ]);
-    } else {
-      // Between seasons: open the next lobby season now so the settings have a home.
-      await tx.query(
-        `insert into seasons (room_id, number, status, config) values ($1, $2, 'lobby', $3::jsonb)`,
-        [
-          roomId,
-          (season?.number ?? 0) + 1,
-          JSON.stringify({
-            ...DEFAULT_SEASON_SETTINGS,
-            ...clean,
-            ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
-          }),
-        ],
-      );
-    }
+    } else throw new ApiError(409, 'season_not_started');
   });
   return getLobby(db, playerId, roomId);
 }
 
-/** The player's kingdom in the room's running season (for commands). */
-export async function activeKingdom(db: Queryable, playerId: string, roomId: string): Promise<string> {
+/** A command supplies its timestamp. Historical reads can still use an ended kingdom. */
+export async function roomKingdom(
+  db: Queryable,
+  playerId: string,
+  roomId: string,
+  at?: UtcMillis,
+): Promise<string> {
   if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
   const season = await currentSeason(db, roomId);
-  if (season?.status !== 'active') throw new ApiError(409, 'season_not_started');
+  if (!season || season.status === 'lobby') throw new ApiError(409, 'season_not_started');
+  if (at !== undefined && (season.status === 'ended' || (season.ends_at && at >= season.ends_at.getTime())))
+    throw new ApiError(409, 'season_over');
   const [k] = await db.query<{ id: string }>(
     'select id from kingdoms where season_id = $1 and player_id = $2',
     [season.id, playerId],
@@ -495,28 +517,35 @@ export async function activeKingdom(db: Queryable, playerId: string, roomId: str
 
 /** The running season's map, as the player sees it (fog of war, GDD §4). */
 export async function getSeasonMap(
-  db: Queryable,
+  db: Db,
   playerId: string,
   roomId: string,
   now: number = Date.now(),
 ): Promise<SeasonMapView> {
   if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
-  const season = await currentSeason(db, roomId);
-  if (!season || season.status !== 'active' || !season.starts_at || !season.ends_at)
+  let season = await currentSeason(db, roomId);
+  if (season?.status === 'active') {
+    await processDueEvents(db, now, { seasonId: season.id });
+    season = await currentSeason(db, roomId);
+  }
+  if (!season || season.status === 'lobby' || !season.starts_at || !season.ends_at)
     throw new ApiError(409, 'season_not_started');
   const [mine] = await db.query<{ id: string }>(
     'select id from kingdoms where season_id = $1 and player_id = $2',
     [season.id, playerId],
   );
-  return readSeasonMap(
+  const end = season.ends_at.getTime();
+  const standings = season.status === 'ended' ? await readFinalStandings(db, season.id) : null;
+  const map = await readSeasonMap(
     db,
     {
       id: season.id,
       number: season.number,
       startsAt: new Date(season.starts_at).getTime(),
-      endsAt: new Date(season.ends_at).getTime(),
+      endsAt: end,
     },
     mine?.id ?? null,
-    now,
+    Math.min(now, end),
   );
+  return standings ? { ...map, finalStandings: standings } : map;
 }

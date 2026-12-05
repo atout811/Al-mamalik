@@ -139,14 +139,14 @@ is the orchestrator: it picks the reviewers a task
 needs, gives each a clear scope, collects their findings and brings the user one decision brief. Reviewers live in
 `.claude/agents/*.md` (Claude Code) and `.codex/agents/*.toml` (Codex); the two sets must say the same thing.
 
-| Agent             | Covers                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------- |
+| Agent             | Covers                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
 | `game-director`   | Creative direction, priorities, cross-review synthesis, acceptance criteria and decision recommendations |
-| `game-designer`   | Core loop, decisions, politics, comeback, boredom, emergent stories                          |
-| `combat-designer` | Auto-chess depth, luck, units and counters, arena, soldier look, battle prep, replay, result |
-| `art-director`    | Screens, visual identity, assets, mobile usability, game feel                                |
-| `playtester`      | Plays the real client and bot CLI; screenshots, bot seasons, sims, regressions               |
-| `cross-reviewer`  | Challenges the others' proposals: conflicts, evidence, complexity, decided rules             |
+| `game-designer`   | Core loop, decisions, politics, comeback, boredom, emergent stories                                      |
+| `combat-designer` | Auto-chess depth, luck, units and counters, arena, soldier look, battle prep, replay, result             |
+| `art-director`    | Screens, visual identity, assets, mobile usability, game feel                                            |
+| `playtester`      | Plays the real client and bot CLI; screenshots, bot seasons, sims, regressions                           |
+| `cross-reviewer`  | Challenges the others' proposals: conflicts, evidence, complexity, decided rules                         |
 
 Flow: AI game-director sets the objective → independent review (only the agents the task needs) → one cross-review
 round → AI game-director synthesizes the recommendation → decision brief to the human owner
