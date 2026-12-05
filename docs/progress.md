@@ -348,9 +348,13 @@ reduced motion and 360/390 device validation remain open. No tracked game code c
    is wired end to end behind a per-season flag; default rooms unchanged. Next, in order: (a) look at the
    catapult on a real phone in a V2 test season (train card, 6-card formation tray at 360 px, wall/tower
    drop refusal, stone arc and wall explosion, cohesion bars, "انهارت" narration); (b) capital card on tap: done, preview-pane
-   artifact, not a bug; (c) owner sign-off on agent-picked catapult numbers (barracks L2
-   unlock, march speed 0.6, carry 2) and a visual-language entry for the catapult; (d) apply migration
-   `20261205120000_combat_v2_catapult.sql` only with owner authorization; (e) friends test season with
+   artifact, not a bug; (c) catapult numbers approved by the owner 2026-12-05; the visual-language entry is
+   still open; (d) done 2026-12-05: migration applied to live `sssmxfuakzooxovzkaju` (5 unit checks now list
+   catapult) and appended to `supabase/apply-live-catchup.sql`; Combat V2 merged with origin
+   `codex/deploy-playtest` (free armies, season end, politics) in merge `ad52131`+, pushed for deploy. Merge
+   fixes: army counts/split/merge/scouting use every unit type (catapults were dropped), the staged clash
+   passes the army leg id, the V2 badge moved to the season sheet. Full suite 1,865/1,866 (cors.test times
+   out only under full-suite load, passes alone); typecheck, lint, format clean; (e) friends test season with
    Combat V2 (and ideally the daily clash) on. Run it with the `playtest-v2-api` / `playtest-v2-client` entries.
 1. Combat foundation: failure-mode, reachability, allocation, reserve-entry and targeting sweeps complete.
    Next isolate alternative engagement models and separate combat depletion from permanent loss;

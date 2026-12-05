@@ -185,3 +185,38 @@ alter table public.inbox_items add constraint inbox_items_kind_check check (
   kind in ('battle', 'returned', 'warning', 'wages', 'shield', 'scout', 'pact_offer', 'pact_notice', 'betrayal', 'season_end')
 );
 commit;
+
+-- 20261205120000_combat_v2_catapult (safe to rerun: drops the unit checks that list healer, re-adds them with catapult)
+begin;
+do $$
+declare r record;
+begin
+  for r in
+    select conrelid::regclass as tbl, conname
+      from pg_constraint
+     where contype = 'c'
+       and conrelid in ('public.garrisons'::regclass, 'public.army_units'::regclass,
+                        'public.training_queue'::regclass, 'public.formation_templates'::regclass,
+                        'public.formations'::regclass)
+       and pg_get_constraintdef(oid) like '%healer%'
+  loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+  end loop;
+end $$;
+
+alter table public.garrisons
+  add constraint garrisons_unit_type_check
+  check (unit_type in ('levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult'));
+alter table public.army_units
+  add constraint army_units_unit_type_check
+  check (unit_type in ('levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult'));
+alter table public.training_queue
+  add constraint training_queue_unit_type_check
+  check (unit_type in ('levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult'));
+alter table public.formation_templates
+  add constraint formation_templates_cells_unit_check
+  check (not jsonb_path_exists(cells, '$[*] ? (!(@.unit == "levy" || @.unit == "swordsman" || @.unit == "spearman" || @.unit == "archer" || @.unit == "healer" || @.unit == "catapult"))'));
+alter table public.formations
+  add constraint formations_cells_unit_check
+  check (not jsonb_path_exists(cells, '$[*] ? (!(@.unit == "levy" || @.unit == "swordsman" || @.unit == "spearman" || @.unit == "archer" || @.unit == "healer" || @.unit == "catapult"))'));
+commit;
