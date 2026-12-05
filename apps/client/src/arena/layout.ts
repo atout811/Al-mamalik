@@ -129,3 +129,46 @@ export const lungeReach = (cellW: number): number => Math.min(7, cellW * 0.15);
 
 /** A Tiny Swords figure is about 0.7 as wide as it is tall. */
 export const FIGURE_WIDTH = 0.7;
+
+export const RESULT_BTN_K = 0.56;
+export const RESULT_BTN_H = 94 * RESULT_BTN_K;
+export const RESULT_ROW_H = 54;
+export const RESULT_ROW_PITCH = 60;
+
+export interface ResultCardLayout {
+  readonly top: number;
+  readonly ph: number;
+  readonly ribbonY: number;
+  readonly ribbonTop: number;
+  readonly effectY: number;
+  readonly evidenceY: number;
+  readonly rowsY: number;
+  readonly whyY: number;
+  readonly bottomBtnY: number;
+}
+
+/** Stacks the result card from the measured `effect` and `evidence` text heights so nothing overlaps or clips. */
+export function resultCardLayout(h: number, effectH: number, evidenceH: number): ResultCardLayout {
+  const effectOff = 46;
+  const evidenceOff = effectOff + effectH + 6;
+  const rowsOff = evidenceOff + evidenceH + 10;
+  const whyOff = rowsOff + RESULT_ROW_H + RESULT_ROW_PITCH + 8 + RESULT_BTN_H / 2;
+  const bottomBtnOff = whyOff + RESULT_BTN_H + 8;
+  const ph = Math.ceil(bottomBtnOff + RESULT_BTN_H / 2 + 14);
+  const minTop = ARENA_HEADER + 44;
+  const maxBottom = h - ARENA_FOOTER - 6;
+  const idealTop = ARENA_HEADER + Math.max(44, (h - ARENA_HEADER - ARENA_FOOTER - ph) / 2 + 12);
+  const top = Math.max(minTop, Math.min(idealTop, maxBottom - ph));
+  const ribbonY = top - 2;
+  return {
+    top,
+    ph,
+    ribbonY,
+    ribbonTop: ribbonY - 52 * 0.8,
+    effectY: top + effectOff + effectH / 2,
+    evidenceY: top + evidenceOff + evidenceH / 2,
+    rowsY: top + rowsOff,
+    whyY: top + whyOff,
+    bottomBtnY: top + bottomBtnOff,
+  };
+}

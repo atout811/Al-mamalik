@@ -228,6 +228,10 @@ export const COHESION_V2 = { casualtyK: 1.6, pursuit: 0.05, wallStart: 0 } as co
 export const BATTLE_SIM_V2: BattleSimConfig = {
   ...BATTLE_SIM,
   simVersion: 5,
+  pieces: {
+    ...BATTLE_SIM.pieces,
+    tower: { ...BATTLE_SIM.pieces.tower, hp: 90, bleed: 0.75 },
+  },
   experiment: { cohesion: true, cohesionParams: COHESION_V2, siege: CATAPULT },
 };
 

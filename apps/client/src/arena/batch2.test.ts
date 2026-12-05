@@ -232,6 +232,32 @@ describe('why card', () => {
     );
   });
 
+  it('highlights cohesion collapse and early key-unit losses in whyBullets', () => {
+    const broken = makeLog(
+      [
+        ['attacker', 'swordsman', 20],
+        ['defender', 'spearman', 15],
+      ],
+      [[], [{ t: 'break', side: 'defender' }]],
+      'attacker',
+    );
+    const breakInsight = analyzeBattle(broken, 'attacker');
+    expect(breakInsight.breakEvent).toEqual({ side: 'defender', round: 2 });
+    expect(whyBullets(breakInsight, names).join(' ')).toContain('تماسك صفوف سارة انهار في الجولة ٢');
+
+    const early = makeLog(
+      [
+        ['attacker', 'catapult', 4],
+        ['defender', 'swordsman', 12],
+      ],
+      [[], [], [{ t: 'die', s: 0 }]],
+      'defender',
+    );
+    const earlyInsight = analyzeBattle(early, 'attacker');
+    expect(earlyInsight.earlyLoss).toEqual({ side: 'attacker', unit: 'catapult', round: 3 });
+    expect(whyBullets(earlyInsight, names).join(' ')).toContain('مجانيق بتوعك وقعوا بدري في الجولة ٣');
+  });
+
   it('finds the turning point and keeps a strip per round', () => {
     expect(turningPoint([-0.2, -0.3, 0.1, 0.4])).toEqual({ round: 3, swing: expect.closeTo(0.4, 5) });
     expect(turningPoint([0.1, 0.3, 0.32])).toEqual({ round: 2, swing: expect.closeTo(0.2, 5) });

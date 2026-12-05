@@ -265,6 +265,8 @@ export function momentBanner(log: SimLog, m: KeyMoment): string {
       return 'آخر فرقة واقفة!';
     case 'comeback':
       return 'قلبوا المعركة!';
+    case 'collapse':
+      return 'الصفوف انهارت!';
   }
 }
 
@@ -309,5 +311,7 @@ export function momentLine(log: SimLog, m: KeyMoment, names: SideNames): string 
       return `${army(names[m.side])} فاضل له فرقة واحدة: ${UNIT_AR[log.squads[m.squad ?? -1]?.unit ?? 'levy']}`;
     case 'comeback':
       return `${army(names[m.side])} قلب المعركة بعد ما كان متأخر!`;
+    case 'collapse':
+      return `صفوف ${army(names[m.side])} انهارت`;
   }
 }

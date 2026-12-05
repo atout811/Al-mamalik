@@ -13,7 +13,8 @@ export type KeyMomentKind =
   | 'healerDown'
   | 'routCascade'
   | 'lastStand'
-  | 'comeback';
+  | 'comeback'
+  | 'collapse';
 
 export interface KeyMoment {
   readonly round: number;
@@ -28,6 +29,7 @@ export interface KeyMoment {
 
 /** Importance when two moments compete for the same round or a crowded stretch. */
 export const MOMENT_WEIGHT: Readonly<Record<KeyMomentKind, number>> = {
+  collapse: 6,
   comeback: 5,
   breach: 4.5,
   lastStand: 4,
@@ -64,7 +66,8 @@ export function detectMoments(log: SimLog): KeyMoment[] {
       events.filter((e): e is Extract<SimEvent, { t: 'hit' }> => e.t === 'hit' && e.to === id);
 
     for (const e of events)
-      if ((e.t === 'hit' || e.t === 'wall') && e.broken)
+      if (e.t === 'break') out.push({ round, kind: 'collapse', squad: null, side: e.side });
+      else if ((e.t === 'hit' || e.t === 'wall') && e.broken)
         out.push({
           round,
           kind: 'breach',
@@ -171,7 +174,11 @@ export type RoundPace = 'fast' | 'normal' | 'dwell';
 export function roundPace(events: readonly SimEvent[]): RoundPace {
   if (
     events.some(
-      (e) => e.t === 'die' || e.t === 'rout' || ((e.t === 'hit' || e.t === 'wall') && e.broken === true),
+      (e) =>
+        e.t === 'die' ||
+        e.t === 'rout' ||
+        e.t === 'break' ||
+        ((e.t === 'hit' || e.t === 'wall') && e.broken === true),
     )
   )
     return 'dwell';

@@ -45,15 +45,11 @@ export function markDecreeSeen(
   }
 }
 
-/** The short card announcing today's decree under the HUD; its "تمام" chip or a timer dismisses it. */
+/** Slim single-line pill announcing today's decree under the HUD; tapping dismisses it. */
 export function decreeNoteBlock(decree: DailyDecree, onDismiss: () => void): Block {
   return {
-    k: 'card',
-    children: [
-      { k: 'text', text: `مرسوم اليوم: ${decree.title}`, size: 17 },
-      { k: 'text', text: decree.line, size: 15 },
-      { k: 'chips', items: [{ label: 'تمام', onTap: onDismiss }] },
-    ],
+    k: 'chips',
+    items: [{ label: `مرسوم اليوم: ${decree.title} · ${decree.line} ✕`, onTap: onDismiss }],
   };
 }
 

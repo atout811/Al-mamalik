@@ -289,6 +289,53 @@ wallStart 0 }` (no shared mutable state); `simVersion` 3 → 4 (server only stor
   `.playtest-v2/running.lock`; remove it before restarting once its PID is gone and ports 3110/5190 are free;
   legacy `config/units.ts` still has an older unchanged catapult entry (siege_workshop) that live
   training ignores. Servers stopped.
+- Merged Combat V2 replay check and fixes (2026-12-05):
+  - Code fixes: `arena/moments.ts` (`collapse` kind with weight 6, `e.t === 'break'` in `detectMoments` and
+    `roundPace` dwell) + `arena/narration.ts` (`momentBanner` `"الصفوف انهارت!"` and `momentLine` `"صفوف ... انهارت"`)
+    restore V2 break ribbons/dwelling after the merge; `arena/ArenaScene.ts` aims `breach` zoom at `m.piece`,
+    skips `uiCam` under `hybrid` and `punch` under `hybrid`, calls `resetCamera()` in `finish()`, keeps
+    fading/routed catapult engines parked (`if (a.gone || !seen.length) continue;`), shows 1 Pawn crewman
+    behind the catapult with the machine drawn in front so the silhouette is readable, caps `lob` arc `lift`
+    at 75 px, and resets `finished`/`playing`/`round`/`speed` in `create()` so mid-session resize restarts
+    complete cleanly; `arena/layout.ts` adds `resultCardLayout` so `showResult` stacks dynamically without
+    overlapping `effect`/`evidence` or clipping header/footer at 360–375 px.
+  - Live `playtest-v2` browser check (`375×667` and `360×640`, real V2 catapult-vs-L2-fort battle
+    `ebf607e7-3661-4752-8b6f-c85b5ae61005`, 0 console errors): verified catapult frame/wheels/pennant/arm/1-Pawn
+    crew, arm swing + `Rock2` stone launch + `Explosion_02` wall hit, wall-breach zoom, `"الصفوف انهارت!"`
+    ribbon + narration, gold cohesion bars draining to 0, non-overlapping Result Card and Why Card at both
+    widths, and clean mid-session `375×667` → `360×640` resize recovery. Servers stopped; stale
+    `.playtest-v2/running.lock` removed after verifying PID exited.
+  - Verification: `pnpm typecheck` passed; `pnpm exec eslint apps/client/src apps/server/src apps/worker/src packages/shared/src`
+    passed (`pnpm lint` only failed on pre-existing ignored `apps/client/.playtest/offline-arena.ts`);
+    `pnpm format:check` passed.
+  - Sim movement fix (2026-12-05, owner decision in `docs/decisions.md`): removed M2 empty-lane push toward the
+    enemy back corner in `packages/shared/src/battle/sim.ts` (`moveOrBreak`), so squads always turn and move
+    toward the nearest enemy (`stepTowards(s, foe.x, foe.y, ...)`). Regression test added in
+    `packages/shared/src/battle/combatV2.test.ts`. Re-checked simulated balance numbers: `pools A0` +15%
+    plain/forest/mtn/river `70.4 / 69.2 / 67.1 / 70.1%`, `eqMedRounds 8`, `loserAlive 35%`, catapult
+    `mountain f2 +50` `62.5%` (siege/golden/combatV2 29/29 passed, calibration+pools 4/4 passed).
+    Post-fix tests: `client` 50/50 files (1,127 tests), `worker` 5/5 files (13 tests), `shared` battle suite
+    7/7 files (56 tests), `server` 14/15 files + `march.test.ts` 23/23 tests on re-run (one seed-sensitive loot
+    assertion in `march.test.ts:283` returned 104 < 150 on the earlier run).
+  - Open: owner question resolved (see tower follow-up below); real-phone validation (train
+    card, 6-card formation tray at 360 px, wall/tower drop refusal, Arabic Phaser text) after the friends' room.
+    Uncommitted on `v2-balance`.
+- Catapult visual-language entry & Combat V2 breakable towers (2026-12-05, owner decisions in `docs/decisions.md`
+  and `docs/GDD.md` §8):
+  - `docs/visual-language.md`: added approved Catapult (Combat V2) + Cohesion bar (Combat V2) entries.
+  - Shared sim (`config/battleSim.ts`, `battle/sim.ts`, `battle/combatV2.test.ts`): `BATTLE_SIM_V2.pieces.tower`
+    set to `{ hp: 90, bleed: 0.75 }` (v4 `BATTLE_SIM` unchanged); `standingTower` updates `passable`, `rangeOf`,
+    catapult target priority, `holds`, `strike`, `reserveTargets`, damage/pieceDmg, and `summary.brokenPieces`.
+    Empty towers remain ignored and deal no damage; when a tower breaks, surviving archers stay on the ground
+    without tower bonuses or auto-hold.
+  - Arena client (`arena/ArenaScene.ts`, `arena/combatV2.test.ts`): removed floating grey ellipse under towers,
+    grounded tower sprite (`y + cellH * 0.42`), added rubble + slim base HP bar in `drawPiece`, positioned
+    tower archers visibly on the wooden roof (`onTower`) with gold `↑` cue, dimmed empty standing towers
+    (`refreshTowers`), animated surviving archers dropping to ground (`Bounce.easeOut`) on break, and centered
+    catapult/pieceHit FX on the tower.
+  - Live `playtest-v2` browser check (`375×667`, battle `873c9fb3-e43a-4b46-9a28-e7ea81ab7495`, 0 console/HTTP
+    errors): verified grounded tower, archers on roof with gold `↑`, green->amber tower HP bar, `"البرج وقع!"`
+    break + rubble + archer drop, and reserve entering broken cell. Servers stopped and lock cleaned.
 
 ### Independent review checkpoint (2026-12-05)
 
@@ -345,11 +392,12 @@ reduced motion and 360/390 device validation remain open. No tracked game code c
 ### Exact next steps (in order)
 
 0. (2026-12-05, supersedes 1–3 below for Combat V2) The opt-in Combat V2 ruleset (M2 cohesion + catapult)
-   is wired end to end behind a per-season flag; default rooms unchanged. Next, in order: (a) look at the
-   catapult on a real phone in a V2 test season (train card, 6-card formation tray at 360 px, wall/tower
-   drop refusal, stone arc and wall explosion, cohesion bars, "انهارت" narration); (b) capital card on tap: done, preview-pane
-   artifact, not a bug; (c) catapult numbers approved by the owner 2026-12-05; the visual-language entry is
-   still open; (d) done 2026-12-05: migration applied to live `sssmxfuakzooxovzkaju` (5 unit checks now list
+   is wired end to end behind a per-season flag; default rooms unchanged. Next, in order: (a) local browser
+   replay at `375×667` / `360×640` verified (catapult, stone launch, wall explosion, cohesion bars, `"انهارت"`
+   narration, Result Card, Why Card); remaining on a real phone in the V2 friends' test season: train card,
+   6-card formation tray at 360 px, wall/tower drop refusal, Arabic Phaser text; (b) capital card on tap: done, preview-pane
+   artifact, not a bug; (c) catapult numbers and visual-language entry approved by the owner 2026-12-05 and
+   written to `docs/visual-language.md` (alongside breakable V2 towers + roof visuals); (d) done 2026-12-05: migration applied to live `sssmxfuakzooxovzkaju` (5 unit checks now list
    catapult) and appended to `supabase/apply-live-catchup.sql`; Combat V2 merged with origin
    `codex/deploy-playtest` (free armies, season end, politics) in merge `ad52131`+, pushed for deploy. Merge
    fixes: army counts/split/merge/scouting use every unit type (catapults were dropped), the staged clash
@@ -678,6 +726,24 @@ clarity and factual evidence. Generated comparison concept board, not in-game ar
 Director recommends 1 as foundation plus selective 2 camera moments, retaining Tiny Swords, Arabic
 wood/paper UI and authoritative logs. Owner choice pending before any new visual-language components,
 camera redesign or art implementation. No game code or rules changed in this concept review.
+
+**Comprehensive Visual/UX Simplicity, Season-2 Map Building Overhaul & TFT-Referenced Combat Review (2026-12-05; proposals, awaiting owner approval).**
+
+- **Evidence collected (observed & simulated; zero tracked code/rule files changed):**
+  - _Observed mobile screenshots (`.playtest/review/01`–`19` at 360×640, 390×844, 430×812; Playwright Edge/Chrome with SwiftShader, `--combat-v2`):_ Phaser Arabic text rendered in headless Chromium; physical real-phone check still open. Initial map load took `~8.7 s`; `.map-note-host` (`مرسوم اليوم` + `ابدأ من العاصمة`) covered `222 px` height at top-left (`02`, `03`).
+  - _Simulated combat drama probe (`combat_drama_probe.ts`, 100 seeds/scenario on `BATTLE_SIM_V2`):_ `breakEnd=100%` everywhere, `attSurv` SD `±3.2%–7.0%`, mirror mixed `attWin 44% / comebackMenR3 29% / medRounds 8 / 38.9%±5.5%`, counter spear+archer vs sword-heavy `100% / 0% comeback / medRounds 5`, `+10%` mixed `86% / 18%`, `+15%` mixed `93% / 12%`, wing flank `59% / 44%`, `+50%` catapult vs fort2 mountain `15% / medRounds 10 / ±3.2%`, plain `98% / medRounds 7`.
+- **P0 Season-2 In-Region Building & Ring-Menu Overlap (`02`, `03`, `08`, `09`, `11` — observed):**
+  - Owned regions pack castle, 4–5 sites + ★ pills (`SITE_STEP=52`), `١` level discs, army cluster + `0` shield (`BANNER_SPOTS`), pulsing slot hammers (`SLOT_STEP=38`, `~43.7 px` apart at `1.15×`), and nameplate (`dy=46`) into `~130×110 px`. Ring menu (`RING_R=96`, `120°`, `~110 px` chips) collides across options, overlaps adjacent sites/flags (`08`), and detaches clamped `cx` from `ringMark`; off-center taps (`bestD=26 px`) open the Region Card (`11`), which covers 70% of the screen while instructing `"دوس على المبنى على الخريطة"`.
+  - _Three 180° redesign options:_ **Option A (Director default)** — Region Spotlight (`1.45×` zoom, dim neighbours, `>=56 px` pedestals) + fixed Bottom Thumb Tray (`210 px`, 3 cards at 360 px; retires Ring & resting `buildMarker`); **Option B** — Clean map + 45%-height Region Inspector Sheet (2-col tappable Site/Slot cards); **Option C (Cross-review alternative)** — Icon-only World Ring (`160°`, merge >2 empty slots) + 1 shared preview pill below.
+- **P1 UI Simplicity, Visual Soul & Arena Bugs (observed + proposals):**
+  - _Approved-scope fixes/soul:_ Kill boot popups / collapse decree into `48 px` pill; shrink right rail 5 → 3 seals (`zoom`, `home`, `menu`); remove red `هجوم` from own-region card; add far-zoom drama layers (24h smoke, 18:00–21:00 war arcs, broken-crown oathbreaker badge); boost castle/house scale (`0.36`/`0.28`), add contact shadows, far-coast foam/wash, 90 ms build squash+dust; fix `?formation=defence` header/presets bug (`15`), collapse empty `احتياط` (`14`), add enemy half clouds (`14`), fix clipped top arena counts (`17`, `troopCounts` vs `cohesionBars` crowding), squad badge anchors (`16`, `17`), `"المخاضة"` backing (`17`), 360 px edge crowding (`18`), modal/footer overlap (`19`), and factual break/focus bullets in Why Card (`19`).
+  - _Cross-review rejected/deferred:_ Drop dropping ★ richness pills & level digits; drop merging wood+stone into `"مواد بناء"`, 20 starter levy, and open bandit strength until after real-friends test; drop TFT 3-action charged abilities, 3-pip bars, 3 spatial synergies, and `casualtyK: 1.1` retune before the first friends playtest (`decisions.md` L576/L600; current V2 already hits ~39% survivor / 8 rounds). Note `ArenaScene.ts` L2156 already draws Cohesion bar for `simVersion >= 5`.
+- **5 Open Disagreements Awaiting Hesham's Decision:**
+  1. Map Build UI: **Option A** (Spotlight + Bottom Tray — Director default) vs **Option B** (45% Sheet) vs **Option C** (Icon-Only Ring + 1 Pill).
+  2. Formation Orders: **Neither for Milestone 1** (auto + pre-filled 3×5 + presets — Director default) vs 1 Army Doctrine toggle (`game-designer`) vs Per-Squad `Hold`/`Focus` (`combat-designer`).
+  3. Economy & Onboarding Scope: **Keep 5 resources + empty royal army + scout-gated bandits** for friends test (Director default) vs cut to 3 resources + 20 levy + open bandit strength.
+  4. Combat V2 Timing: **Freeze `BATTLE_SIM_V2` for first friends test** (Director default) vs pause to prototype TFT charged abilities / flanking / `×1.3` counters first.
+  5. Watchtower Lv2: **Enable `WATCHTOWER_ACTIVE = true` with Lv2 cost/time** in Milestone 1 (`GDD.md` §9 L215 — Director default) vs keep disabled.
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

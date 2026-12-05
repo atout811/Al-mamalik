@@ -36,7 +36,7 @@ import {
 } from './marchView.ts';
 import { arDigits } from '../digits.ts';
 import { AtlasScene } from '../ui/AtlasScene.ts';
-import { kitText, playerColor, WORLD } from '../ui/kit/index.ts';
+import { kitText, playerColor, prepareKit, WORLD } from '../ui/kit/index.ts';
 import {
   buildingTexture,
   fxKey,
@@ -45,9 +45,6 @@ import {
   T_FOAM,
   T_SHADOW,
   T_WATER,
-  UI_IMAGES,
-  ICON,
-  iconKey,
   unitTexture,
   type Faction,
   type TsBuilding,
@@ -111,21 +108,24 @@ const TERRAIN_TINT: Record<string, { color: number; alpha: number }> = {
 };
 
 const ROAD = { width: 5, colour: 0xd9c08a, edge: 0x8a5a3a, gap: 30 };
-const SITE_BOX = 28;
+const SITE_BOX = 26;
 const STAR = 12;
 /** Centre-to-centre distance between neighbouring site markers, so each ★ group reads as its own. */
 const SITE_STEP = 52;
-/** Centre-to-centre distance between neighbouring slot spots, and how far below the region centre they sit. */
+/** Centre-to-centre distance between neighbouring slot spots, widened cleanly in Spotlight mode. */
 const SLOT_STEP = 38;
 const SLOT_DY = 36;
+const SLOT_STEP_SPOTLIGHT = 54;
+const SLOT_DY_SPOTLIGHT = 44;
 const SLOT_ART: Record<SlotBuilding, TsBuilding> = {
   barracks: 'barracks',
   fort: 'castle',
   watchtower: 'tower',
   storehouse: 'house1',
 };
-/** Building scale: small enough that the sites around it stay clear. */
-const BUILDING_SCALE = 0.22;
+/** Landmark scale hierarchy: castles dominate, region houses sit mid-size, sites stay compact. */
+const CAPITAL_SCALE = 0.34;
+const HOUSE_SCALE = 0.27;
 
 /** Ribbon quads (no overlap, so soft alpha stays even): dark earth edge, then a lighter centre; both taper at the ends. */
 function paintRoad(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], faint: boolean) {
@@ -230,7 +230,13 @@ export class SeasonMapScene extends AtlasScene {
   onOrder: ((t: BuildTarget, o: RingOption) => void) | null = null;
   onCancelBuild: ((q: BuildQueueEntryView) => void) | null = null;
   onExplain: ((text: string) => void) | null = null;
+  onSpotlightTrain: ((regionId: string) => void) | null = null;
+  onSpotlightFormation: ((regionId: string) => void) | null = null;
   private build: MapBuild | null = null;
+  private spotlightRegionId: string | null = null;
+  private spotlightGfx: Phaser.GameObjects.Graphics | null = null;
+  private farDramaGfx: Phaser.GameObjects.Graphics | null = null;
+  private farDramaObjs: Phaser.GameObjects.GameObject[] = [];
   /** Free armies (v2.1): banners, the ring around a tapped one, the walk of fresh soldiers. */
   private armyUi: MapArmyUi | null = null;
   onArmyAction: ((id: ArmyRingId | 'rename', armyId: string) => void) | null = null;
@@ -269,7 +275,7 @@ export class SeasonMapScene extends AtlasScene {
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
     const factions = factionsFor(this.view_.kingdoms.map((k) => k.color));
     loadTsAssets(this, {
-      groups: ['buildings', 'terrain', 'units'],
+      groups: ['buildings', 'terrain', 'units', 'ui'],
       factions,
       units: ['warrior', 'pawn'],
       anims: ['run', 'idle', 'hammer'],
@@ -295,20 +301,11 @@ export class SeasonMapScene extends AtlasScene {
         'ts:cloud:5',
       ],
     });
-    // Ring menu and work dock: the round buttons and the few icons they carry (the rest of the UI sheet is not needed here).
-    const ui = new Set([
-      'ts:ui:roundBlue',
-      'ts:ui:roundBluePressed',
-      'ts:ui:roundRed',
-      'ts:ui:roundRedPressed',
-      ...[ICON.hammer, ICON.wood, ICON.gold, ICON.meat, ICON.close].map(iconKey),
-    ]);
-    for (const i of UI_IMAGES)
-      if (ui.has(i.key) && !this.textures.exists(i.key)) this.load.image(i.key, encodeURI(i.file));
-    // Fire on burned sites. Relative: loadTsAssets set the loader path to /assets/ts/.
+    // Fire on burned sites & dust on builds. Relative: loadTsAssets set the loader path to /assets/ts/.
     for (const [name, file] of [
       ['fire1', 'Fire_01'],
       ['fire2', 'Fire_02'],
+      ['dust1', 'Dust_01'],
     ] as const)
       if (!this.textures.exists(fxKey(name)))
         this.load.spritesheet(fxKey(name), encodeURI(`Particle FX/${file}.png`), {
@@ -445,7 +442,6 @@ export class SeasonMapScene extends AtlasScene {
   /** The paid resources fly from the HUD to the building (called when the server accepted the order). */
   paid(cost: StockCost | undefined, t: BuildTarget) {
     this.build?.paid(cost, t);
-    this.build?.closeRing();
   }
 
   /** A command is on its way: the ring's order buttons are off until it answers. */
@@ -510,14 +506,17 @@ export class SeasonMapScene extends AtlasScene {
       : this.slotPos(regionId, position);
   }
 
-  /** Where an own region's slot stands: a row under the region's middle, clear of the castle and the sites. */
+  /** Where an own region's slot stands: widened cleanly when that region is in Spotlight mode. */
   private slotPos(regionId: string, position: number): Pt | null {
     const i = this.view_.regions.findIndex((r) => r.id === regionId);
     const c = this.geo.centres[i];
     const r = this.view_.regions[i];
     if (!c || !r) return null;
     const n = Math.max(1, r.slots?.length ?? r.slotCount ?? 1);
-    return [c[0] + (position - (n - 1) / 2) * SLOT_STEP, c[1] + SLOT_DY];
+    const focused = regionId === this.spotlightRegionId;
+    const step = focused ? SLOT_STEP_SPOTLIGHT : SLOT_STEP;
+    const dy = focused ? SLOT_DY_SPOTLIGHT : SLOT_DY;
+    return [c[0] + (position - (n - 1) / 2) * step, c[1] + dy];
   }
 
   private myColor(): number {
@@ -876,31 +875,31 @@ export class SeasonMapScene extends AtlasScene {
         const castle = this.add
           .image(cx, cy + 6, this.building(owner.color, 'castle'))
           .setOrigin(0.5, 0.85)
-          .setScale(BUILDING_SCALE)
+          .setScale(CAPITAL_SCALE)
           .setDepth(10 + cy);
         // The owner's flag on the keep: colour plus symbol, the second cue at the close zoom.
         const flag = this.add
-          .sprite(cx + 22, cy - 34, wavingFlagKey(this, owner.color), 0)
+          .sprite(cx + 30, cy - 48, wavingFlagKey(this, owner.color), 0)
           .setOrigin(0.27, 0.92)
-          .setScale(0.42)
+          .setScale(0.46)
           .setDepth(10.5 + cy);
         this.world.add([castle, flag]);
         this.castles.push(castle, flag);
         close(flag);
         this.life?.loop(flag, flag.x, flag.y, 'castles');
         if (r.fog === 'unseen') return;
-        for (const p of this.life?.smoke(cx - 15, cy - 42, 'chimney', i * 0.37, 'castles') ?? []) {
+        for (const p of this.life?.smoke(cx - 20, cy - 56, 'chimney', i * 0.37, 'castles') ?? []) {
           close(p);
           this.castles.push(p);
         }
         return;
       }
       if (r.fog === 'unseen') return;
-      this.shadow(cx, cy + 3, 34, shadows);
+      this.shadow(cx, cy + 3, 42, shadows);
       const house = this.add
         .image(cx, cy + 4, this.building(owner.color, 'house1'))
         .setOrigin(0.5, 0.85)
-        .setScale(BUILDING_SCALE)
+        .setScale(HOUSE_SCALE)
         .setDepth(10 + cy);
       this.world.add(house);
       close(house);
@@ -1004,6 +1003,7 @@ export class SeasonMapScene extends AtlasScene {
   protected paint() {
     // Measured in the browser's performance timeline ("season-map-paint"): ground, swaps and sprites.
     performance.mark('season-map-paint:start');
+    prepareKit(this);
     registerTsAnimations(this);
     ensureSiteTextures(this);
     this.world = this.add.layer();
@@ -1056,6 +1056,9 @@ export class SeasonMapScene extends AtlasScene {
         onOrder: (t, o) => this.onOrder?.(t, o),
         onCancel: (q) => this.onCancelBuild?.(q),
         onExplain: (text) => this.onExplain?.(text),
+        onSpotlight: (regionId) => this.applySpotlight(regionId),
+        onTrain: (regionId) => this.onSpotlightTrain?.(regionId),
+        onFormation: (regionId) => this.onSpotlightFormation?.(regionId),
       },
     );
 
@@ -1108,6 +1111,10 @@ export class SeasonMapScene extends AtlasScene {
     this.world.add(this.selection);
     this.dimGfx = this.add.graphics().setDepth(3980);
     this.world.add(this.dimGfx);
+    this.spotlightGfx = this.add.graphics().setDepth(3975);
+    this.world.add(this.spotlightGfx);
+    this.farDramaGfx = this.add.graphics().setDepth(2850);
+    this.world.add(this.farDramaGfx);
     this.targetGfx = this.add.graphics().setDepth(3990);
     this.world.add(this.targetGfx);
     this.warningGfx = this.add.graphics().setDepth(2800);
@@ -1577,9 +1584,103 @@ export class SeasonMapScene extends AtlasScene {
     this.build?.layoutAll();
     this.armyUi?.update();
     this.applyRoads();
+    this.drawFarDrama();
     this.sizeNight();
     this.layoutFar(tier === 'far');
     this.armies?.update(gameNow());
+  }
+
+  private applySpotlight(regionId: string | null) {
+    this.spotlightRegionId = regionId;
+    const g = this.spotlightGfx;
+    if (g) {
+      g.clear();
+      if (regionId) {
+        const idx = this.view_.regions.findIndex((r) => r.id === regionId);
+        this.view_.regions.forEach((r, i) => {
+          const cell = this.geo.cells[i];
+          if (!cell) return;
+          if (r.id !== regionId) {
+            g.fillStyle(0x1b1410, 0.45).fillPoints(this.poly(cell), true);
+          }
+        });
+        const cell = this.geo.cells[idx];
+        const centre = this.geo.centres[idx];
+        if (cell && centre) {
+          const border = this.poly(inset(cell, centre, 0.965));
+          g.lineStyle(8, WORLD.ink, 0.65).strokePoints(border, true, true);
+          g.lineStyle(4, 0xffd54a, 1).strokePoints(border, true, true);
+          const z = Math.max(this.zoom, 1.45);
+          this.focus(centre[0], centre[1] + (0.14 * this.view.height) / z, z);
+        }
+      }
+    }
+    this.drawBuilders();
+  }
+
+  /** Far-zoom social drama layers: burned-region smoke, active 21:00 war arcs, and oathbreaker badges. */
+  private drawFarDrama() {
+    for (const o of this.farDramaObjs) o.destroy();
+    this.farDramaObjs = [];
+    const g = this.farDramaGfx;
+    if (!g) return;
+    g.clear();
+    const far = this.tier === 'far';
+    g.setVisible(far);
+    if (!far) return;
+
+    const now = gameNow();
+    const centreById = new Map<string, Pt>();
+    this.view_.regions.forEach((r, i) => {
+      const c = this.geo.centres[i];
+      if (c) centreById.set(r.id, c);
+      if (r.burned && c) {
+        g.fillStyle(0x3a2210, 0.55).fillCircle(c[0], c[1], 14);
+        g.fillStyle(0x554940, 0.45).fillCircle(c[0] - 4, c[1] - 12, 11);
+        g.fillStyle(0x6b6058, 0.32).fillCircle(c[0] + 3, c[1] - 24, 9);
+      }
+    });
+
+    // Red war arcs between attacking and target regions
+    const drawnPairs = new Set<string>();
+    const addArc = (fromId: string, toId: string) => {
+      const key = `${fromId}->${toId}`;
+      if (drawnPairs.has(key)) return;
+      drawnPairs.add(key);
+      const a = centreById.get(fromId);
+      const b = centreById.get(toId);
+      if (!a || !b) return;
+      const pts = roadCurve(a, b, key);
+      g.lineStyle(7, WORLD.ink, 0.45).strokePoints(this.poly(pts), false);
+      g.lineStyle(4, 0xc83e32, 0.92).strokePoints(this.poly(pts), false);
+    };
+    for (const a of this.view_.armies) {
+      if (a.status === 'marching' || a.status === 'fighting') addArc(a.from, a.to);
+    }
+    for (const w of this.view_.warnings) {
+      if (w.arrivesAt <= now) continue;
+      const srcCap = this.view_.kingdoms.find((k) => k.id === w.attackerKingdomId)?.capitalRegionId;
+      if (srcCap) addArc(srcCap, w.regionId);
+    }
+
+    // Broken-crown oathbreaker badge above betrayed kingdoms' capitals
+    for (const k of this.view_.kingdoms) {
+      if (!k.betrayalUntil || k.betrayalUntil <= now || !k.capitalRegionId) continue;
+      const c = centreById.get(k.capitalRegionId);
+      if (!c) continue;
+      const [sx, sy] = this.screen(c);
+      const badge = this.add.container(sx, sy - 26);
+      const bg = this.add.circle(0, 0, 11, 0x8a2a20, 1).setStrokeStyle(2, WORLD.ink, 1);
+      const txt = kitText(this, 0, 0, '✗', {
+        size: 13,
+        bold: true,
+        color: '#f4ead2',
+        align: 'center',
+      }).setOrigin(0.5);
+      badge.add([bg, txt]);
+      this.hud.add(badge);
+      this.farDramaObjs.push(badge);
+    }
   }
 
   private layoutFar(on: boolean) {
@@ -1623,13 +1724,17 @@ export class SeasonMapScene extends AtlasScene {
   // ---------------------------------------------------------------- input and motion
 
   protected tap(x: number, y: number) {
-    // Ring buttons, the work dock and own sites/slots come first (screen px).
+    // Spotlight/tray, army ring, work dock and own sites/slots come first (screen px).
     const [sx, sy] = this.screen([x, y]);
     if (this.armyUi?.ringOpen) {
       this.armyUi.tapRing(sx, sy);
       return;
     }
-    if (!this.targets && !this.build?.ringOpen && this.tier === 'close') {
+    if (this.build?.ringOpen) {
+      this.build.tap(sx, sy, true);
+      return;
+    }
+    if (!this.targets && this.tier === 'close') {
       const banner = this.armyUi?.pickBanner(sx, sy);
       if (banner) {
         this.armyUi?.open(banner);
@@ -1654,9 +1759,21 @@ export class SeasonMapScene extends AtlasScene {
       this.focus(x, y, OPENING_ZOOM);
       return;
     }
+    const region = this.region(i);
+    if (
+      !this.targets &&
+      region.ownerId !== null &&
+      region.ownerId === this.view_.myKingdomId &&
+      region.fog !== 'unseen'
+    ) {
+      this.selected = i;
+      this.drawSelection();
+      this.build?.openRegion(region.id);
+      return;
+    }
     this.selected = i;
     this.drawSelection();
-    this.onSelect(this.region(i).id);
+    this.onSelect(region.id);
   }
 
   private drawSelection() {

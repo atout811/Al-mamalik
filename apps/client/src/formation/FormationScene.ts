@@ -81,6 +81,7 @@ import {
   cellAt,
   FE_FORECAST,
   FE_HEADER,
+  FE_RESERVE,
   FE_TBAR,
   formationLayout,
   inRect,
@@ -228,8 +229,16 @@ export class FormationScene extends Phaser.Scene {
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
     this.riverField = this.opts.view().terrain === 'river';
-    this.L = formationLayout(this.w, this.h, COLS, ROWS, this.riverField, !!this.opts.forecast);
     this.draft = this.opts.draft();
+    this.L = formationLayout(
+      this.w,
+      this.h,
+      COLS,
+      ROWS,
+      this.riverField,
+      !!this.opts.forecast,
+      reserveCount(this.draft) > 0,
+    );
     this.sel = null;
     this.paintGround();
     this.paintChrome();
@@ -419,11 +428,23 @@ export class FormationScene extends Phaser.Scene {
           .setDepth(-6);
       }
     }
-    // The enemy comes from this side, hidden.
+    // The enemy comes from this side, hidden under clouds.
     const fog = this.add.graphics().setDepth(-5);
     for (let i = 0; i < 6; i++) {
-      fog.fillStyle(0x1b1410, 0.07 * (6 - i));
+      fog.fillStyle(0x1b1410, 0.08 * (6 - i));
       fog.fillRect(L.gap.x + (i * L.gap.w) / 12, L.boardY - 6, L.gap.w / 12 + 1, L.cellH * ROWS + 12);
+    }
+    if (this.textures.exists('ts:cloud:3')) {
+      this.add
+        .image(L.gap.x + L.gap.w * 0.45, L.boardY + L.cellH * 0.9, 'ts:cloud:3')
+        .setScale(0.16)
+        .setAlpha(0.88)
+        .setDepth(-4);
+      this.add
+        .image(L.gap.x + L.gap.w * 0.5, L.boardY + L.cellH * 4.1, 'ts:cloud:5')
+        .setScale(0.15)
+        .setAlpha(0.85)
+        .setDepth(-4);
     }
     // Marks on my cells sit above the squads; a tap on one (with nothing picked) says what the cell does.
     this.iconSpots = marks.cells.map((m) => {
@@ -437,8 +458,8 @@ export class FormationScene extends Phaser.Scene {
     chip.fillStyle(WORLD.paper, 1).lineStyle(1.5, WORLD.ink, 1);
     chip.fillRoundedRect(L.gap.x + 2, chipY - 13, L.gap.w - 6, 26, 8);
     chip.strokeRoundedRect(L.gap.x + 2, chipY - 13, L.gap.w - 6, 26, 8);
-    const enemy = kitText(this, L.gap.x + 2 + (L.gap.w - 6) / 2, chipY, 'العدو', {
-      size: 12,
+    const enemy = kitText(this, L.gap.x + 2 + (L.gap.w - 6) / 2, chipY, 'عدو مخفي', {
+      size: 11,
       bold: true,
       align: 'center',
     }).setDepth(-3);
@@ -517,8 +538,12 @@ export class FormationScene extends Phaser.Scene {
         color: COLORS.cream,
         stroke: '#2b2118',
       }).setDepth(5001);
-      for (let n = name.length - 1; title.width > titleMax && n > 1; n--)
-        setKitText(title, `تشكيلة ${name.slice(0, n).trimEnd()}…`);
+      if (title.width > titleMax) {
+        const s = Math.max(0.74, titleMax / title.width);
+        title.setScale(s);
+        for (let n = name.length - 1; title.width * s > titleMax && n > 1; n--)
+          setKitText(title, `تشكيلة ${name.slice(0, n).trimEnd()}…`);
+      }
     }
     const chip = (x: number, w: number) => {
       const c = this.add.graphics().setDepth(5001);
@@ -543,6 +568,10 @@ export class FormationScene extends Phaser.Scene {
 
   /** Everything: the board layer and the interactive kit objects (seals, chips, buttons). */
   private render() {
+    if (this.L.reserve.h < FE_RESERVE && reserveCount(this.draft) > 0) {
+      this.scene.restart();
+      return;
+    }
     for (const o of this.ui) o.destroy();
     this.ui = [];
     this.renderLayer();
@@ -818,9 +847,9 @@ export class FormationScene extends Phaser.Scene {
               .setFlipX(true)
               .setAlpha(none ? 0.4 : 1)
           : this.add
-              .sprite(r.x + r.w / 2, r.y + r.h * 0.3, key, 0)
+              .sprite(r.x + r.w / 2, r.y + r.h * 0.34, key, 0)
               .setOrigin(0.5, 0.62)
-              .setScale((Math.min(r.w * 0.55, 36) / 76) * SPRITE_SCALE[SPRITE[u]])
+              .setScale((Math.min(r.w * 0.55, 36) / 76) * (u === 'spearman' ? 0.54 : SPRITE_SCALE[SPRITE[u]]))
               .setFlipX(true)
               .setAlpha(none ? 0.4 : 1);
       card.add(fig);

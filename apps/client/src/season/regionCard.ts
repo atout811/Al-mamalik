@@ -246,8 +246,6 @@ export function regionCardModel(
     blocks.splice(blocks.length - 1, 1);
     if (r.economy && !r.economy.supplied)
       blocks.splice(2, 0, dangerChip('مقطوع عن العاصمة، بيطلّع نص إنتاجه'));
-    // Building lives on the map now: one hint row instead of the old build rows.
-    blocks.push({ k: 'text', text: 'دوس على المبنى على الخريطة', tone: 'muted', size: 14 });
     if (train) blocks.push(...trainBlocks(r, train));
   }
   if (mine && train) {
@@ -302,11 +300,9 @@ export function regionCardModel(
               k: 'buttons' as const,
               items: [
                 { label: 'تدريب', color: 'blue' as const, onTap: () => jump.onJump('train') },
-                {
-                  label: 'هجوم',
-                  color: 'red' as const,
-                  onTap: () => (war?.onAttack ? war.onAttack() : jump.onNoTroops()),
-                },
+                ...(train?.onFormation
+                  ? [{ label: 'التشكيلة', color: 'blue' as const, onTap: train.onFormation }]
+                  : []),
               ],
             },
           ],

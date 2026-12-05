@@ -48,6 +48,14 @@ export interface BattleInsight {
   /** Fort pieces brought down, with the round and kind. */
   readonly breaches: readonly { readonly round: number; readonly kind: 'fence' | 'wall' | 'tower' }[];
   readonly pieces: number;
+  /** Combat V2 cohesion break (when `log.summary.reason === 'broken'`). */
+  readonly breakEvent: { readonly side: SimSideId; readonly round: number } | null;
+  /** First round a healer or catapult was wiped out/routed. */
+  readonly earlyLoss: {
+    readonly side: SimSideId;
+    readonly unit: 'healer' | 'catapult';
+    readonly round: number;
+  } | null;
   /** The round the battle turned toward the winner, with the swing of the lead (0..2). */
   readonly turning: { readonly round: number; readonly swing: number } | null;
   /** Lead after each round, from the winner's side looking (−1..1): the strip under the bullets. */
@@ -75,9 +83,22 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
   let soaked = 0;
   let wallHits = 0;
   const breaches: { round: number; kind: 'fence' | 'wall' | 'tower' }[] = [];
+  let breakEvent: { side: SimSideId; round: number } | null = null;
+  let earlyLoss: { side: SimSideId; unit: 'healer' | 'catapult'; round: number } | null = null;
 
   log.rounds.forEach((events, i) => {
     for (const e of events) {
+      if (e.t === 'break') {
+        breakEvent = { side: e.side, round: i + 1 };
+        continue;
+      }
+      if (e.t === 'die' || e.t === 'rout') {
+        const sq = log.squads[e.s];
+        if (!earlyLoss && sq && (sq.unit === 'healer' || sq.unit === 'catapult') && i + 1 <= 6) {
+          earlyLoss = { side: sq.side, unit: sq.unit, round: i + 1 };
+        }
+        continue;
+      }
       if (e.t === 'wall') {
         wallHits += 1;
         if (e.broken) breaches.push({ round: i + 1, kind: log.pieces[e.piece]?.kind ?? 'wall' });
@@ -144,6 +165,8 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
     wallHits,
     breaches,
     pieces: log.pieces.filter((p) => p.kind !== 'tower').length,
+    breakEvent,
+    earlyLoss,
     turning: turningPoint(strip),
     strip,
   };
@@ -259,6 +282,27 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
         ? `الجولة ${r} هي اللي قلبت الكفة لصالحك`
         : `من الجولة ${r} الكفة مالت عليك`;
     out.push({ kind: 'turn', text, weight: Math.min(1.5, i.turning.swing * 4) });
+  }
+
+  // Cohesion break (Combat V2) or early key-unit loss.
+  if (i.breakEvent) {
+    const broke = i.breakEvent.side;
+    const at = arDigits(i.breakEvent.round);
+    const line = !i.personal
+      ? `صفوف ${names[broke]} انهارت في الجولة ${at}`
+      : broke === i.me
+        ? `تماسك صفوفك انهار في الجولة ${at}`
+        : `تماسك صفوف ${names[them]} انهار في الجولة ${at}`;
+    out.push({ kind: 'turn', text: line, weight: 1.4 });
+  }
+  if (i.earlyLoss) {
+    const unitAr = UNIT_AR[i.earlyLoss.unit];
+    const who = i.personal ? (i.earlyLoss.side === i.me ? 'بتوعك' : 'بتوعهم') : names[i.earlyLoss.side];
+    out.push({
+      kind: 'top',
+      text: `${unitAr} ${who} وقعوا بدري في الجولة ${arDigits(i.earlyLoss.round)}`,
+      weight: 0.75,
+    });
   }
 
   return out

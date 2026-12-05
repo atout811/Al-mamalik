@@ -1,14 +1,13 @@
 /**
- * Building on the map itself (docs/visual-language.md: Ring menu, Build marker, Cost pips, Work dock, Level
- * look). Draws and hit-tests, in Phaser, the pieces that replaced the build rows of the region sheet:
- * - build markers on empty slots and the sprites of built slot buildings (level look);
- * - the ring menu around a tapped own site or slot, with cost pips and the info chip;
- * - the work dock above the bottom edge, one portrait per running build or training batch;
- * - the icons that fly from the HUD to the building when an order is paid.
- * The rules stay in `economyView.ts` and the server; this file only shows them and reports taps.
- * Screen pieces live on the unzoomed `hud` layer (CSS px); ground pieces on the `world` layer.
+ * Building on the map itself (Option A, 2026-12-05: Region Spotlight + Bottom Thumb-Zone Build Tray).
+ * Replaces overlapping world-space pulsing hammers and radial rings with:
+ * - clean standing slot buildings + soft contact shadows at rest (zero resting hammer clutter);
+ * - clean tappable ground pedestals ONLY inside the spotlighted region;
+ * - a fixed Phaser WoodTable bottom tray (`buildTray.ts`) with 3 zero-overlap RTL cards per page,
+ *   building/upgrade costs, instant 90ms squash + Dust_01 juice, and flying paid resource icons;
+ * - the work dock above the bottom edge (hidden automatically while the build tray is open).
  */
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import {
   STOCK_RESOURCES,
   type BuildQueueEntryView,
@@ -17,23 +16,31 @@ import {
   type SlotBuilding,
   type StockCost,
 } from '@mamalik/shared';
-import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
-import { ICON, iconKey, type TsUnit } from '../ui/tsAssets.ts';
+import { arDigits } from '../digits.ts';
+import { COLORS, kitText, Patch, setKitText, WORLD } from '../ui/kit/index.ts';
+import { fxKey, ICON, iconKey, T_SHADOW, type TsUnit } from '../ui/tsAssets.ts';
 import { resourceIcon } from './buildUi.ts';
 import { hudCellCenter } from './hudLayout.ts';
 import {
-  infoLines,
   levelLook,
   offText,
-  ringOptions,
   shortTime,
   slotCanBuild,
   type BuildTarget,
   type RingOption,
 } from './buildRing.ts';
+import {
+  buildTrayModel,
+  SLOT_SHORT_ROLE,
+  TRAY_CARDS_PER_PAGE,
+  trayGeometry,
+  type TrayOverviewItem,
+  type TrayRect,
+  type TrayViewModel,
+} from './buildTray.ts';
 import { countdown, num } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
-import { SITE_ICON } from './siteArt.ts';
+import { SITE_ICON, STAR_EMPTY_KEY, STAR_KEY } from './siteArt.ts';
 import {
   dockItems,
   visibleDock,
@@ -46,14 +53,12 @@ import type { Pt } from './mapGeometry.ts';
 
 type Layer = Phaser.GameObjects.Layer;
 
-/** Round button (SmallBlueRoundButton at 52 px: over the 44 px touch minimum), 44 px between neighbours. */
 export const RING_BTN = 52;
-const RING_R = 96;
 const DOCK_D = 48;
 const DOCK_GAP = 8;
 const DOCK_PILL_H = 18;
 const GOLD = 0xffd54a;
-const PIP_ICON = 14;
+const PIP_ICON = 13;
 
 export type BuildHost = {
   scene: Phaser.Scene;
@@ -67,18 +72,13 @@ export type BuildHost = {
   size: () => { w: number; h: number };
   sitePos: (regionId: string, position: number) => Pt | null;
   slotPos: (regionId: string, position: number) => Pt | null;
-  /** Texture of a slot building in my colour. */
   slotTexture: (b: SlotBuilding) => string;
   unitTexture: (u: TsUnit) => string;
-  /** Register a ground object that shows only at the close zoom; `drop` forgets them again. */
   addClose: (o: Phaser.GameObjects.GameObject) => void;
   dropClose: (list: Phaser.GameObjects.GameObject[]) => void;
-  /** Ease the camera so the world point sits in the lower middle of the screen, ring room above it. */
   focusAt: (p: Pt) => void;
   flyToRegion: (regionId: string) => void;
-  /** Flag and badge on a level look (shared with the site sprites). */
   levelMarks: (at: Pt, level: number, list: Phaser.GameObjects.GameObject[]) => void;
-  /** When each of my armies set off on an own-land move (the dock's progress ring). */
   moveStarts: () => MoveStarts;
 };
 
@@ -86,9 +86,12 @@ export type BuildHandlers = {
   onOrder: (t: BuildTarget, o: RingOption) => void;
   onCancel: (entry: BuildQueueEntryView) => void;
   onExplain: (text: string) => void;
+  onSpotlight?: (regionId: string | null) => void;
+  onTrain?: (regionId: string) => void;
+  onFormation?: (regionId: string) => void;
 };
 
-type Cell = { opt: RingOption; c: Phaser.GameObjects.Container; x: number; y: number; w: number; h: number };
+type HitBox = { rect: TrayRect; c: Phaser.GameObjects.Container; onTap: () => void };
 type DockCell = { item: DockItem; x: number; y: number; c: Phaser.GameObjects.Container };
 
 const UNIT_TEX: Record<string, TsUnit> = {
@@ -99,14 +102,17 @@ const UNIT_TEX: Record<string, TsUnit> = {
   healer: 'warrior',
 };
 
+const inBox = (r: TrayRect, x: number, y: number): boolean =>
+  x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
 export class MapBuild {
   private marks: Phaser.GameObjects.GameObject[] = [];
-  private ringLayer: Phaser.GameObjects.Container | null = null;
+  private trayLayer: Phaser.GameObjects.Container | null = null;
   private ringMark: Phaser.GameObjects.Graphics | null = null;
-  private infoChip: Phaser.GameObjects.Container | null = null;
-  private cells: Cell[] = [];
+  private hits: HitBox[] = [];
+  private regionId: string | null = null;
   private target: BuildTarget | null = null;
-  private showInfo = false;
+  private page = 0;
   private confirm: string | null = null;
   private busy = false;
   private dock: Phaser.GameObjects.Container | null = null;
@@ -124,21 +130,26 @@ export class MapBuild {
   // ----------------------------------------------------------------- state
 
   get ringOpen(): boolean {
-    return this.ring !== null;
+    return this.regionId !== null;
   }
-  private get ring() {
-    return this.ringLayer;
+
+  get spotlightRegion(): string | null {
+    return this.regionId;
   }
 
   setBusy(busy: boolean) {
     this.busy = busy;
-    for (const c of this.cells) c.c.setAlpha(this.cellAlpha(c.opt));
+    if (this.regionId) this.buildTray(false);
   }
 
   setDockHidden(hidden: boolean) {
     this.dockHidden = hidden;
-    this.dock?.setVisible(!hidden);
+    this.syncDockVisibility();
     if (hidden) this.closeRing();
+  }
+
+  private syncDockVisibility() {
+    this.dock?.setVisible(!this.dockHidden && !this.ringOpen);
   }
 
   private mineRegions() {
@@ -154,16 +165,9 @@ export class MapBuild {
       : this.h.slotPos(t.regionId, t.position);
   }
 
-  private options(t: BuildTarget): RingOption[] {
-    const view = this.h.view();
-    const r = view.regions.find((x) => x.id === t.regionId);
-    if (!r || !view.economy) return [];
-    return ringOptions(r, t, view.economy, gameNow(), this.h.decreeMultiplier());
-  }
+  // ----------------------------------------------------------------- ground: buildings & spotlight pedestals
 
-  // ----------------------------------------------------------------- ground: markers and slot buildings
-
-  /** Rebuild the build markers and the standing slot buildings from the current map view. */
+  /** Draw standing slot buildings cleanly at rest; show tappable empty pedestals ONLY in spotlight mode. */
   redraw() {
     for (const o of this.marks) this.h.scene.tweens.killTweensOf(o);
     this.h.dropClose(this.marks);
@@ -173,18 +177,23 @@ export class MapBuild {
     const e = view.economy;
     if (e) {
       for (const r of this.mineRegions()) {
+        const focused = r.id === this.regionId;
         (r.slots ?? []).forEach((s, position) => {
           const at = this.h.slotPos(r.id, position);
           if (!at) return;
-          if (s.building) this.slotBuilding(at, s.building as SlotBuilding, s.level);
-          else if (
-            !e.queue.some((q) => q.regionId === r.id && q.target === 'slot' && q.position === position)
-          )
-            if (slotCanBuild(r, position, e, gameNow())) this.buildMarker(at);
+          if (s.building) {
+            this.slotBuilding(at, s.building as SlotBuilding, s.level);
+          } else if (
+            focused &&
+            !e.queue.some((q) => q.regionId === r.id && q.target === 'slot' && q.position === position) &&
+            slotCanBuild(r, position, e, gameNow())
+          ) {
+            this.buildPedestal(at);
+          }
         });
       }
     }
-    if (this.target) this.refreshRing();
+    if (this.regionId) this.refreshTray();
     this.syncDock(true);
   }
 
@@ -195,256 +204,579 @@ export class MapBuild {
     return o;
   }
 
-  /** Dashed paper circle with a hammer: an empty slot you can build in. Slow 2 s pulse. */
-  private buildMarker([x, y]: Pt) {
+  /** Clean ground pedestal shown only inside the focused/spotlighted region for empty slots. */
+  private buildPedestal([x, y]: Pt) {
     const s = this.h.scene;
     const g = s.add.graphics();
-    g.fillStyle(WORLD.paper, 0.85).fillCircle(0, 0, 15);
-    g.lineStyle(2, WORLD.ink, 1);
-    const dashes = 12;
-    for (let i = 0; i < dashes; i++) {
-      const a0 = (i / dashes) * Math.PI * 2;
-      g.beginPath()
-        .arc(0, 0, 15, a0, a0 + (Math.PI * 2) / dashes / 1.8)
-        .strokePath();
-    }
+    g.fillStyle(WORLD.paper, 0.92).fillCircle(0, 0, 17);
+    g.lineStyle(2.5, WORLD.ink, 1).strokeCircle(0, 0, 17);
+    g.lineStyle(1.5, GOLD, 0.95).strokeCircle(0, 0, 14);
     const parts: Phaser.GameObjects.GameObject[] = [g];
-    if (s.textures.exists(iconKey(ICON.hammer)))
+    if (s.textures.exists(iconKey(ICON.hammer))) {
       parts.push(s.add.image(0, 0, iconKey(ICON.hammer)).setDisplaySize(20, 20));
-    const c = s.add.container(x, y, parts).setDepth(11 + y);
+    }
+    const c = s.add.container(x, y, parts).setDepth(12 + y);
     this.keep(c);
-    if (!this.h.reduced())
-      s.tweens.add({
-        targets: c,
-        scale: 1.12,
-        duration: 1000,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
   }
 
-  /** A standing barracks, fort, storehouse or tower: its pack sprite, bigger per level, a flag at level 3. */
+  /** Standing barracks, fort, watchtower or storehouse on a soft contact shadow. */
   private slotBuilding([x, y]: Pt, b: SlotBuilding, level: number) {
     const s = this.h.scene;
     const key = this.h.slotTexture(b);
     if (!s.textures.exists(key)) return;
+    if (s.textures.exists(T_SHADOW)) {
+      const sh = s.add
+        .image(x, y + 8, T_SHADOW)
+        .setDisplaySize(32, 14)
+        .setAlpha(0.28)
+        .setDepth(10 + y);
+      this.keep(sh);
+    }
     const look = levelLook(level);
     const img = s.add
       .image(x, y + 8, key)
       .setOrigin(0.5, 0.85)
       .setDepth(12 + y);
-    img.setScale((30 * look.scale) / Math.max(img.width, img.height));
+    img.setScale((34 * look.scale) / Math.max(img.width, img.height));
     this.keep(img);
     const extra: Phaser.GameObjects.GameObject[] = [];
     this.h.levelMarks([x, y + 8], level, extra);
     for (const o of extra) this.marks.push(o);
   }
 
-  // ----------------------------------------------------------------- ring menu
+  // ----------------------------------------------------------------- Spotlight + Bottom Thumb Tray
 
-  /** Open the ring around a site or slot of mine: the camera eases in, the buttons pop out. */
   open(t: BuildTarget) {
-    const at = this.anchorOf(t);
-    if (!at) return;
-    this.closeRing();
-    this.target = t;
-    this.showInfo = false;
+    this.openRegion(t.regionId, t);
+  }
+
+  openRegion(regionId: string, initialTarget: BuildTarget | null = null) {
+    const view = this.h.view();
+    const r = view.regions.find((x) => x.id === regionId);
+    if (!r || r.ownerId !== view.myKingdomId || r.fog === 'unseen') return;
+    const wasOpen = this.regionId === regionId;
+    this.regionId = regionId;
+    this.target = initialTarget;
+    this.page = 0;
     this.confirm = null;
-    this.h.focusAt(at);
-    this.buildRing();
+    this.on.onSpotlight?.(regionId);
+    if (!wasOpen) this.redraw();
+    else this.buildTray(false);
+    this.syncDockVisibility();
+    if (!wasOpen) this.buildTray(true);
+  }
+
+  selectTarget(t: BuildTarget | null) {
+    if (!this.regionId) return;
+    this.target = t;
+    this.page = 0;
+    this.confirm = null;
+    this.buildTray(false);
   }
 
   closeRing() {
+    if (!this.regionId && !this.trayLayer && !this.ringMark) return;
+    const hadRegion = this.regionId !== null;
+    this.regionId = null;
     this.target = null;
+    this.page = 0;
     this.confirm = null;
-    this.showInfo = false;
-    this.ringLayer?.destroy();
+    this.trayLayer?.destroy();
     this.ringMark?.destroy();
-    this.infoChip?.destroy();
-    this.ringLayer = this.ringMark = this.infoChip = null;
-    this.cells = [];
+    this.trayLayer = this.ringMark = null;
+    this.hits = [];
+    if (hadRegion) {
+      this.on.onSpotlight?.(null);
+      this.redraw();
+    }
+    this.syncDockVisibility();
   }
 
-  private refreshRing() {
-    if (!this.target) return;
-    if (!this.options(this.target).length) this.closeRing();
-    else this.buildRing(false);
-  }
-
-  private buildRing(animate = true) {
-    const t = this.target;
-    if (!t) return;
-    this.ringLayer?.destroy();
-    this.ringMark?.destroy();
-    this.infoChip?.destroy();
-    const s = this.h.scene;
-    const options = this.options(t);
-    if (!options.length) {
+  private refreshTray() {
+    if (!this.regionId) return;
+    const r = this.h.view().regions.find((x) => x.id === this.regionId);
+    if (!r || r.ownerId !== this.h.view().myKingdomId) {
       this.closeRing();
       return;
     }
-    const mark = s.add.graphics();
-    mark.lineStyle(5, WORLD.ink, 0.6).strokeCircle(0, 0, 17);
-    mark.lineStyle(3, GOLD, 1).strokeCircle(0, 0, 17);
-    const ring = s.add.container(0, 0);
-    this.h.hud.add([mark, ring]);
-    this.ringMark = mark;
-    this.ringLayer = ring;
-    this.cells = [];
-    const n = options.length;
-    options.forEach((opt, i) => {
-      const a = n === 1 ? -Math.PI / 2 : -Math.PI * (5 / 6) + (i * (Math.PI * (2 / 3))) / (n - 1);
-      const x = Math.cos(a) * RING_R;
-      const y = Math.sin(a) * RING_R;
-      const c = this.cell(opt, x, y);
-      ring.add(c.c);
-      this.cells.push(c);
-      if (animate && !this.h.reduced()) {
-        c.c.setScale(0.4).setAlpha(0);
-        s.tweens.add({
-          targets: c.c,
-          scale: 1,
-          alpha: this.cellAlpha(opt),
-          duration: 160,
-          delay: i * 40,
-          ease: 'Back.easeOut',
-        });
-      }
-    });
-    this.makeInfo(t);
-    this.layout();
+    this.buildTray(false);
   }
 
-  private cellAlpha(o: RingOption) {
-    return this.busy || o.blocked || o.short?.length ? 0.72 : 1;
-  }
-
-  private text(x: number, y: number, str: string, size: number, color: string) {
-    return kitText(this.h.scene, x, y, str, { size, bold: true, color, align: 'center' })
+  private text(x: number, y: number, str: string, size: number, color: string, bold = true) {
+    return kitText(this.h.scene, x, y, str, { size, bold, color, align: 'center' })
       .setOrigin(0.5)
       .setResolution(this.h.dpr * 2);
   }
 
-  /** One round button with its label chip (name, time) and cost pips under it. */
-  private cell(opt: RingOption, x: number, y: number): Cell {
+  private buildTray(animate: boolean) {
+    const regionId = this.regionId;
+    if (!regionId) return;
+    const view = this.h.view();
+    const r = view.regions.find((x) => x.id === regionId);
+    const e = view.economy;
+    if (!r || !e) return;
+
+    this.trayLayer?.destroy();
+    this.ringMark?.destroy();
+    this.ringMark = null;
+    this.hits = [];
+
     const s = this.h.scene;
-    const red = opt.kind === 'cancel';
-    const k = RING_BTN / 128;
-    const up = s.add.image(0, 0, red ? 'ts:ui:roundRed' : 'ts:ui:roundBlue').setScale(k);
-    const down = s.add.image(0, 0, red ? 'ts:ui:roundRedPressed' : 'ts:ui:roundBluePressed').setScale(k);
-    down.setVisible(false);
-    const parts: Phaser.GameObjects.GameObject[] = [up, down];
-    if (opt.building && s.textures.exists(this.h.slotTexture(opt.building))) {
-      const img = s.add.image(0, -2, this.h.slotTexture(opt.building));
-      img.setScale(34 / Math.max(img.width, img.height));
-      parts.push(img);
-    } else if (opt.kind === 'info') {
-      parts.push(this.text(0, -1, 'i', 24, COLORS.cream));
-    } else {
-      const icon = iconKey(red ? ICON.close : ICON.hammer);
-      if (s.textures.exists(icon)) parts.push(s.add.image(0, -1, icon).setScale(0.42));
+    const { w, h } = this.h.size();
+    const g = trayGeometry(w, h);
+    const model = buildTrayModel(r, this.target, e, gameNow(), this.h.decreeMultiplier());
+
+    // Highlight the currently selected site or slot on the spotlighted map above.
+    if (this.target) {
+      const mark = s.add.graphics().setDepth(500);
+      mark.lineStyle(5, WORLD.ink, 0.7).strokeCircle(0, 0, 21);
+      mark.lineStyle(3, GOLD, 1).strokeCircle(0, 0, 21);
+      this.h.hud.add(mark);
+      this.ringMark = mark;
     }
-    // Chip under the button: label (and time), then the cost pips, two to a row.
-    const confirming = opt.kind === 'cancel' && opt.entry && this.confirm === opt.entry.id;
-    const label = confirming
-      ? 'أكيد؟'
-      : opt.durationMs
-        ? `${opt.label} · ${shortTime(opt.durationMs)}`
-        : opt.label;
-    const lines: {
-      w: number;
-      h: number;
-      draw: (cx: number, cy: number, c: Phaser.GameObjects.Container) => void;
-    }[] = [];
-    const lab = this.text(0, 0, label, 12, COLORS.ink);
-    lines.push({ w: lab.width, h: 16, draw: (cx, cy, c) => (c.add(lab), lab.setPosition(cx, cy)) });
-    if (opt.cost) {
-      const short = new Set(opt.short?.map((q) => q.id));
-      const pips = STOCK_RESOURCES.filter((id) => opt.cost?.[id]).map((id) => ({
-        id,
-        txt: this.text(0, 0, num(opt.cost?.[id] ?? 0), 12, short.has(id) ? COLORS.bad : COLORS.ink),
-      }));
-      for (let r = 0; r < pips.length; r += 2) {
-        const row = pips.slice(r, r + 2);
-        const w = row.reduce((sum, p) => sum + PIP_ICON + 2 + p.txt.width + 6, -6);
-        lines.push({
-          w,
-          h: 17,
-          draw: (cx, cy, c) => {
-            let px = cx - w / 2;
-            for (const p of row) {
-              const icon = resourceIcon(s, px + PIP_ICON / 2, cy, p.id, PIP_ICON);
-              if (icon) c.add(icon);
-              p.txt.setPosition(px + PIP_ICON + 2 + p.txt.width / 2, cy);
-              c.add(p.txt);
-              px += PIP_ICON + 2 + p.txt.width + 6;
-            }
-          },
-        });
+
+    const tray = s.add.container(0, 0).setDepth(600);
+    this.h.hud.add(tray);
+    this.trayLayer = tray;
+
+    // Wooden tray background (`WoodTable` 9-slice, matching HUD & Arena).
+    const panel = new Patch(s, 'table', g.x - 4, g.y, g.w + 8, g.h + 12, 0.5);
+    tray.add(panel);
+
+    // Header title (RTL start = right edge)
+    const titleX = g.x + g.w - 14;
+    const titleMaxW = Math.max(80, g.w - 208);
+    const title = kitText(s, titleX, g.y + 18, model.title, {
+      size: 16,
+      bold: true,
+      color: COLORS.cream,
+      align: 'start',
+    })
+      .setOrigin(1, 0.5)
+      .setResolution(this.h.dpr * 2);
+    if (title.width > titleMaxW) title.setScale(titleMaxW / title.width);
+    const sub = kitText(s, titleX, g.y + 37, model.subtitle, {
+      size: 12,
+      bold: false,
+      color: '#e5d4b3',
+      align: 'start',
+    })
+      .setOrigin(1, 0.5)
+      .setResolution(this.h.dpr * 2);
+    if (sub.width > titleMaxW) sub.setScale(titleMaxW / sub.width);
+    tray.add([title, sub]);
+
+    // Header action buttons (RTL end = left edge)
+    tray.add(this.makeRoundClose(g.closeBtn, () => this.closeRing()));
+    if (model.mode === 'overview') {
+      tray.add(
+        this.makePillBtn(g.formBtn, 'تشكيلة', 'blue', () => {
+          this.closeRing();
+          this.on.onFormation?.(regionId);
+        }),
+      );
+      tray.add(
+        this.makePillBtn(g.trainBtn, 'تدريب', 'blue', () => {
+          this.closeRing();
+          this.on.onTrain?.(regionId);
+        }),
+      );
+    } else {
+      tray.add(
+        this.makePillBtn(g.backBtn, '‹ الكل', 'blue', () => {
+          this.selectTarget(null);
+        }),
+      );
+    }
+
+    if (model.mode === 'overview') {
+      this.renderPagedOverview(tray, g, model);
+    } else if (model.mode === 'slot_pick') {
+      this.renderSlotPicker(tray, g, model);
+    } else {
+      this.renderInspect(tray, g, model);
+    }
+
+    this.layout();
+    if (animate && !this.h.reduced()) {
+      tray.y = 48;
+      tray.alpha = 0.2;
+      s.tweens.add({
+        targets: tray,
+        y: 0,
+        alpha: 1,
+        duration: 180,
+        ease: 'Cubic.easeOut',
+      });
+    }
+  }
+
+  private renderPagedOverview(
+    tray: Phaser.GameObjects.Container,
+    g: ReturnType<typeof trayGeometry>,
+    model: Extract<TrayViewModel, { mode: 'overview' }>,
+  ) {
+    const items = model.items;
+    const totalPages = Math.max(1, Math.ceil(items.length / TRAY_CARDS_PER_PAGE));
+    if (this.page >= totalPages) this.page = 0;
+    const slice = items.slice(this.page * TRAY_CARDS_PER_PAGE, (this.page + 1) * TRAY_CARDS_PER_PAGE);
+
+    slice.forEach((item, idx) => {
+      const rect = g.cardRect(idx, slice.length);
+      tray.add(this.overviewCard(rect, item));
+    });
+
+    if (totalPages > 1) {
+      this.renderPager(tray, g, totalPages);
+    }
+  }
+
+  private overviewCard(rect: TrayRect, item: TrayOverviewItem): Phaser.GameObjects.Container {
+    const s = this.h.scene;
+    const c = s.add.container(rect.x, rect.y);
+    const bg = s.add
+      .rectangle(rect.w / 2, rect.h / 2, rect.w, rect.h, WORLD.paper, 1)
+      .setRounded(10)
+      .setStrokeStyle(2, item.tone === 'gold' ? 0xc28a1a : WORLD.ink, 1);
+    c.add(bg);
+
+    // Art icon
+    const iconY = 34;
+    if (item.siteKind) {
+      const ic = SITE_ICON[item.siteKind];
+      if (s.textures.exists(ic.key)) {
+        const img = s.add.image(rect.w / 2, iconY, ic.key, ic.frame ?? 0);
+        img.setScale((38 / Math.max(img.width, img.height)) * (item.siteKind === 'forest' ? 1.2 : 1));
+        c.add(img);
+      }
+    } else if (item.slotBuilding) {
+      const key = this.h.slotTexture(item.slotBuilding);
+      if (s.textures.exists(key)) {
+        const img = s.add.image(rect.w / 2, iconY, key);
+        img.setScale(38 / Math.max(img.width, img.height));
+        c.add(img);
+      }
+    } else if (s.textures.exists(iconKey(ICON.hammer))) {
+      const ring = s.add.circle(rect.w / 2, iconY, 19, 0xead8b1, 1).setStrokeStyle(2, WORLD.ink, 0.7);
+      c.add(ring);
+      c.add(s.add.image(rect.w / 2, iconY, iconKey(ICON.hammer)).setDisplaySize(22, 22));
+    }
+
+    // Stars for sites
+    if (item.stars !== undefined) {
+      for (let st = 0; st < 3; st++) {
+        c.add(
+          s.add
+            .image(rect.w / 2 + (1 - st) * 14, 62, st < item.stars ? STAR_KEY : STAR_EMPTY_KEY)
+            .setDisplaySize(12, 12),
+        );
       }
     }
-    const w = Math.ceil(Math.max(RING_BTN, ...lines.map((l) => l.w + 14)));
-    const h = lines.reduce((sum, l) => sum + l.h, 0) + 6;
-    const top = RING_BTN / 2 + 3;
-    const bg = s.add.rectangle(0, top + h / 2, w, h, WORLD.paper, 1).setRounded(9);
-    bg.setStrokeStyle(2, confirming ? 0x8a2a20 : WORLD.ink, 1);
-    const c = s.add.container(x, y, [...parts.slice(0, 2), bg]);
-    let ly = top + 3;
-    for (const l of lines) {
-      l.draw(0, ly + l.h / 2, c);
-      ly += l.h;
-    }
-    for (const p of parts.slice(2)) c.add(p);
-    c.setAlpha(this.cellAlpha(opt));
-    return { opt, c, x, y, w, h: top + h + RING_BTN / 2 };
+
+    const title = this.text(rect.w / 2, item.stars !== undefined ? 82 : 76, item.title, 13, COLORS.ink);
+    if (title.width > rect.w - 10) title.setScale((rect.w - 10) / title.width);
+    c.add(title);
+
+    // Action/level pill at bottom of card
+    const pillColor =
+      item.tone === 'gold'
+        ? 0xf2c14e
+        : item.tone === 'good'
+          ? 0x2e6a3a
+          : item.tone === 'warn'
+            ? 0x3d8aa6
+            : 0x8a5a3a;
+    const pillTextColor = item.tone === 'gold' ? COLORS.ink : COLORS.cream;
+    const pill = s.add
+      .rectangle(rect.w / 2, rect.h - 18, rect.w - 16, 22, pillColor, 1)
+      .setRounded(7)
+      .setStrokeStyle(1.5, WORLD.ink, 1);
+    const badge = this.text(rect.w / 2, rect.h - 18, item.badge, 12, pillTextColor);
+    c.add([pill, badge]);
+
+    this.hits.push({ rect, c, onTap: () => this.selectTarget(item.target) });
+    return c;
   }
 
-  private makeInfo(t: BuildTarget) {
-    if (!this.showInfo) return;
-    const r = this.h.view().regions.find((x) => x.id === t.regionId);
-    if (!r) return;
-    const lines = infoLines(r, t);
-    const s = this.h.scene;
-    const texts = lines.map((l, i) => this.text(0, 0, l, i === 0 ? 14 : 12, COLORS.ink));
-    const w = Math.ceil(Math.max(...texts.map((x) => x.width)) + 20);
-    const hh = lines.length * 18 + 10;
-    const bg = s.add.rectangle(0, 0, w, hh, WORLD.paper, 1).setRounded(10).setStrokeStyle(2, WORLD.ink, 1);
-    const c = s.add.container(0, 0, [bg]);
-    texts.forEach((x, i) => {
-      x.setPosition(0, -hh / 2 + 5 + 9 + i * 18);
-      c.add(x);
+  private renderSlotPicker(
+    tray: Phaser.GameObjects.Container,
+    g: ReturnType<typeof trayGeometry>,
+    model: Extract<TrayViewModel, { mode: 'slot_pick' }>,
+  ) {
+    const opts = model.options;
+    const totalPages = Math.max(1, Math.ceil(opts.length / TRAY_CARDS_PER_PAGE));
+    if (this.page >= totalPages) this.page = 0;
+    const slice = opts.slice(this.page * TRAY_CARDS_PER_PAGE, (this.page + 1) * TRAY_CARDS_PER_PAGE);
+
+    slice.forEach((opt, idx) => {
+      const rect = g.cardRect(idx, slice.length);
+      tray.add(this.slotOptionCard(rect, model.target, opt));
     });
-    this.h.hud.add(c);
-    this.infoChip = c;
+
+    if (totalPages > 1) this.renderPager(tray, g, totalPages);
   }
 
-  /** Place the ring on the anchor's screen spot; called every time the camera moves. */
-  layout() {
-    const t = this.target;
-    if (!t || !this.ringLayer || !this.ringMark) return;
-    const at = this.anchorOf(t);
-    if (!at) return;
-    const { w } = this.h.size();
-    const [ax, ay] = this.h.screen(at);
-    const cx = Phaser.Math.Clamp(ax, 135, Math.max(135, w - 135));
-    this.ringMark.setPosition(ax, ay);
-    this.ringLayer.setPosition(cx, ay);
-    this.infoChip?.setPosition(Phaser.Math.Clamp(ax, 90, Math.max(90, w - 90)), ay + 46);
-  }
+  private slotOptionCard(rect: TrayRect, target: BuildTarget, opt: RingOption): Phaser.GameObjects.Container {
+    const s = this.h.scene;
+    const c = s.add.container(rect.x, rect.y);
+    const off = this.busy || !!opt.blocked || !!opt.short?.length;
+    const bg = s.add
+      .rectangle(rect.w / 2, rect.h / 2, rect.w, rect.h, WORLD.paper, 1)
+      .setRounded(10)
+      .setStrokeStyle(2, off ? 0x8a5a3a : WORLD.ink, 1);
+    c.add(bg);
+    if (off) c.setAlpha(0.76);
 
-  private ringHit(sx: number, sy: number): Cell | null {
-    const o = this.ringLayer;
-    if (!o) return null;
-    for (const c of this.cells) {
-      const bx = o.x + c.x;
-      const by = o.y + c.y;
-      const inBtn = Math.hypot(sx - bx, sy - by) <= RING_BTN / 2 + 4;
-      const inChip =
-        Math.abs(sx - bx) <= c.w / 2 && sy >= by + RING_BTN / 2 && sy <= by + c.h - RING_BTN / 2 + 2;
-      if (inBtn || inChip) return c;
+    if (opt.building && s.textures.exists(this.h.slotTexture(opt.building))) {
+      const img = s.add.image(rect.w / 2, 24, this.h.slotTexture(opt.building));
+      img.setScale(32 / Math.max(img.width, img.height));
+      c.add(img);
     }
-    return null;
+
+    const name = this.text(rect.w / 2, 49, opt.label, 13, COLORS.ink);
+    if (name.width > rect.w - 8) name.setScale((rect.w - 8) / name.width);
+    c.add(name);
+
+    const roleStr = opt.building ? SLOT_SHORT_ROLE[opt.building] : '';
+    const role = this.text(rect.w / 2, 65, roleStr, 11, COLORS.inkSoft, false);
+    if (role.width > rect.w - 8) role.setScale((rect.w - 8) / role.width);
+    c.add(role);
+
+    this.drawCostRows(c, rect.w / 2, 84, opt, rect.w - 10);
+
+    const btnColor = off ? 0x6f685f : 0x2d748f;
+    const btn = s.add
+      .rectangle(rect.w / 2, rect.h - 15, rect.w - 14, 22, btnColor, 1)
+      .setRounded(7)
+      .setStrokeStyle(1.5, WORLD.ink, 1);
+    const btnLabel = opt.durationMs ? `ابني · ${shortTime(opt.durationMs)}` : 'ابني';
+    const bt = this.text(rect.w / 2, rect.h - 15, btnLabel, 11, COLORS.cream);
+    if (bt.width > rect.w - 20) bt.setScale((rect.w - 20) / bt.width);
+    c.add([btn, bt]);
+
+    this.hits.push({
+      rect,
+      c,
+      onTap: () => this.fireOption(c, target, opt),
+    });
+    return c;
+  }
+
+  private renderInspect(
+    tray: Phaser.GameObjects.Container,
+    g: ReturnType<typeof trayGeometry>,
+    model: Extract<TrayViewModel, { mode: 'inspect' }>,
+  ) {
+    const s = this.h.scene;
+    const rect = g.singleCard;
+    const c = s.add.container(rect.x, rect.y);
+    const bg = s.add
+      .rectangle(rect.w / 2, rect.h / 2, rect.w, rect.h, WORLD.paper, 1)
+      .setRounded(12)
+      .setStrokeStyle(2, WORLD.ink, 1);
+    c.add(bg);
+
+    // Right side: sprite + title + effect line
+    if (model.siteKind) {
+      const ic = SITE_ICON[model.siteKind];
+      if (s.textures.exists(ic.key)) {
+        const img = s.add.image(rect.w - 34, 42, ic.key, ic.frame ?? 0);
+        img.setScale((44 / Math.max(img.width, img.height)) * (model.siteKind === 'forest' ? 1.2 : 1));
+        c.add(img);
+      }
+    } else if (model.slotBuilding) {
+      const key = this.h.slotTexture(model.slotBuilding);
+      if (s.textures.exists(key)) {
+        const img = s.add.image(rect.w - 34, 42, key);
+        img.setScale(44 / Math.max(img.width, img.height));
+        c.add(img);
+      }
+    }
+
+    const tx = rect.w - 66;
+    const tw = Math.max(120, rect.w - 82);
+    const title = kitText(s, tx, 26, model.title, { size: 16, bold: true, color: COLORS.ink, align: 'start' })
+      .setOrigin(1, 0.5)
+      .setResolution(this.h.dpr * 2);
+    if (title.width > tw) title.setScale(tw / title.width);
+    const eff = kitText(s, tx, 50, model.effectLine, {
+      size: 13,
+      bold: false,
+      color: COLORS.inkSoft,
+      align: 'start',
+      width: tw,
+    })
+      .setOrigin(1, 0.5)
+      .setResolution(this.h.dpr * 2);
+    c.add([title, eff]);
+
+    if (model.primary) {
+      const opt = model.primary;
+      const confirming = opt.kind === 'cancel' && opt.entry && this.confirm === opt.entry.id;
+      const off = this.busy || (opt.kind !== 'cancel' && (!!opt.blocked || !!opt.short?.length));
+      if (opt.cost) {
+        this.drawCostRows(c, rect.w - 110, 88, opt, rect.w - 28, true);
+      }
+      const btnW = Math.min(180, Math.floor(rect.w * 0.48));
+      const btnH = 44;
+      const btnRect: TrayRect = { x: rect.x + 12, y: rect.y + rect.h - btnH - 12, w: btnW, h: btnH };
+      const localBtnX = 12 + btnW / 2;
+      const localBtnY = rect.h - btnH / 2 - 12;
+      const btnFill = opt.kind === 'cancel' ? 0x8a2a20 : off ? 0x6f685f : 0x2d748f;
+      const btnBg = s.add
+        .rectangle(localBtnX, localBtnY, btnW, btnH, btnFill, 1)
+        .setRounded(10)
+        .setStrokeStyle(2, confirming ? GOLD : WORLD.ink, 1);
+      const label = confirming
+        ? 'أكيد؟ دوس تاني'
+        : opt.kind === 'cancel'
+          ? 'إلغاء البناء'
+          : opt.durationMs
+            ? `${opt.label} · ${shortTime(opt.durationMs)}`
+            : opt.label;
+      const bt = this.text(localBtnX, localBtnY, label, 14, COLORS.cream);
+      if (bt.width > btnW - 14) bt.setScale((btnW - 14) / bt.width);
+      c.add([btnBg, bt]);
+      this.hits.push({
+        rect: btnRect,
+        c,
+        onTap: () => this.fireOption(c, model.target, opt),
+      });
+    } else if (model.maxed) {
+      const donePill = s.add
+        .rectangle(rect.w / 2, rect.h - 28, 160, 34, 0x2e6a3a, 1)
+        .setRounded(10)
+        .setStrokeStyle(2, WORLD.ink, 1);
+      c.add([donePill, this.text(rect.w / 2, rect.h - 28, 'وصل لأعلى مستوى ✓', 13, COLORS.cream)]);
+    }
+
+    tray.add(c);
+  }
+
+  private drawCostRows(
+    c: Phaser.GameObjects.Container,
+    cx: number,
+    y: number,
+    opt: RingOption,
+    maxW: number,
+    singleRow = false,
+  ) {
+    if (!opt.cost) return;
+    const s = this.h.scene;
+    const short = new Set(opt.short?.map((q) => q.id));
+    const pips = STOCK_RESOURCES.filter((id) => opt.cost?.[id]).map((id) => ({
+      id,
+      txt: this.text(0, 0, num(opt.cost?.[id] ?? 0), 11, short.has(id) ? COLORS.bad : COLORS.ink),
+    }));
+    const perRow = singleRow ? 4 : 2;
+    const rows: (typeof pips)[] = [];
+    for (let i = 0; i < pips.length; i += perRow) rows.push(pips.slice(i, i + perRow));
+    rows.forEach((row, rIdx) => {
+      const rw = row.reduce((sum, p) => sum + PIP_ICON + 2 + p.txt.width + 6, -6);
+      const scale = rw > maxW ? maxW / rw : 1;
+      const rowC = s.add.container(cx, y + rIdx * 16).setScale(scale);
+      let px = -rw / 2;
+      for (const p of row) {
+        const icon = resourceIcon(s, px + PIP_ICON / 2, 0, p.id, PIP_ICON);
+        if (icon) rowC.add(icon);
+        p.txt.setPosition(px + PIP_ICON + 2 + p.txt.width / 2, 0);
+        rowC.add(p.txt);
+        px += PIP_ICON + 2 + p.txt.width + 6;
+      }
+      c.add(rowC);
+    });
+  }
+
+  private renderPager(
+    tray: Phaser.GameObjects.Container,
+    g: ReturnType<typeof trayGeometry>,
+    totalPages: number,
+  ) {
+    tray.add(
+      this.makePillBtn(g.prevBtn, '‹ السابق', 'blue', () => {
+        this.page = (this.page - 1 + totalPages) % totalPages;
+        this.buildTray(false);
+      }),
+    );
+    tray.add(
+      this.makePillBtn(g.nextBtn, 'التالي ›', 'blue', () => {
+        this.page = (this.page + 1) % totalPages;
+        this.buildTray(false);
+      }),
+    );
+    const label = this.text(
+      g.x + g.w / 2,
+      g.prevBtn.y + g.prevBtn.h / 2,
+      `${arDigits(this.page + 1)} / ${arDigits(totalPages)}`,
+      12,
+      COLORS.cream,
+    );
+    tray.add(label);
+  }
+
+  private makeRoundClose(rect: TrayRect, onTap: () => void): Phaser.GameObjects.Container {
+    const s = this.h.scene;
+    const c = s.add.container(rect.x + rect.w / 2, rect.y + rect.h / 2);
+    const k = rect.w / 128;
+    const up = s.add.image(0, 0, 'ts:ui:roundRed').setScale(k);
+    c.add(up);
+    const ic = iconKey(ICON.close);
+    if (s.textures.exists(ic)) c.add(s.add.image(0, 0, ic).setScale(0.34));
+    this.hits.push({ rect, c, onTap });
+    return c;
+  }
+
+  private makePillBtn(
+    rect: TrayRect,
+    label: string,
+    _tone: 'blue',
+    onTap: () => void,
+  ): Phaser.GameObjects.Container {
+    const s = this.h.scene;
+    const c = s.add.container(rect.x, rect.y);
+    const bg = s.add
+      .rectangle(rect.w / 2, rect.h / 2, rect.w, rect.h, 0x2d748f, 1)
+      .setRounded(9)
+      .setStrokeStyle(2, WORLD.ink, 1);
+    const t = this.text(rect.w / 2, rect.h / 2, label, 12, COLORS.cream);
+    if (t.width > rect.w - 10) t.setScale((rect.w - 10) / t.width);
+    c.add([bg, t]);
+    this.hits.push({ rect, c, onTap });
+    return c;
+  }
+
+  private fireOption(c: Phaser.GameObjects.Container, t: BuildTarget, opt: RingOption) {
+    if (opt.kind === 'cancel' && opt.entry) {
+      if (opt.entry.status === 'in_progress' && this.confirm !== opt.entry.id) {
+        this.confirm = opt.entry.id;
+        this.on.onExplain('لو لغيته هيرجعلك نص التكلفة بس. دوس تاني للتأكيد');
+        this.buildTray(false);
+        return;
+      }
+      this.on.onCancel(opt.entry);
+      return;
+    }
+    const off = offText(opt);
+    if (off) {
+      this.shake(c);
+      this.on.onExplain(off);
+      return;
+    }
+    if (this.busy) return;
+    this.pulseCard(c);
+    this.on.onOrder(t, opt);
+  }
+
+  private pulseCard(c: Phaser.GameObjects.Container) {
+    if (this.h.reduced()) return;
+    this.h.scene.tweens.add({
+      targets: c,
+      scaleX: 0.94,
+      scaleY: 0.94,
+      duration: 60,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+    });
   }
 
   private shake(c: Phaser.GameObjects.Container) {
@@ -452,70 +784,41 @@ export class MapBuild {
     const x0 = c.x;
     this.h.scene.tweens.add({
       targets: c,
-      x: { from: x0 - 5, to: x0 + 5 },
-      duration: 55,
+      x: x0 + 6,
+      duration: 50,
       yoyo: true,
-      repeat: 2,
-      onComplete: () => c.setX(x0),
+      repeat: 3,
+      onComplete: () => {
+        if (c.scene) c.x = x0;
+      },
     });
   }
 
-  private press(c: Cell) {
-    const [up, down] = c.c.list as Phaser.GameObjects.Image[];
-    if (!up || !down) return;
-    up.setVisible(false);
-    down.setVisible(true);
-    this.h.scene.time.delayedCall(140, () => {
-      if (!up.scene) return;
-      up.setVisible(true);
-      down.setVisible(false);
-    });
-  }
-
-  private fire(c: Cell) {
-    const t = this.target;
-    const opt = c.opt;
-    if (!t) return;
-    this.press(c);
-    if (opt.kind === 'info') {
-      this.showInfo = !this.showInfo;
-      this.buildRing(false);
-      return;
-    }
-    if (opt.kind === 'cancel' && opt.entry) {
-      if (opt.entry.status === 'in_progress' && this.confirm !== opt.entry.id) {
-        this.confirm = opt.entry.id;
-        this.on.onExplain('لو لغيته هيرجعلك نص التكلفة بس. دوس تاني للتأكيد');
-        this.buildRing(false);
-        return;
+  layout() {
+    if (!this.regionId) return;
+    if (this.ringMark && this.target) {
+      const at = this.anchorOf(this.target);
+      if (at) {
+        const [ax, ay] = this.h.screen(at);
+        this.ringMark.setPosition(ax, ay);
       }
-      this.on.onCancel(opt.entry);
-      this.closeRing();
-      return;
     }
-    const off = offText(opt);
-    if (off) {
-      this.shake(c.c);
-      this.on.onExplain(off);
-      return;
-    }
-    if (this.busy) return;
-    this.on.onOrder(t, opt);
   }
 
-  // ----------------------------------------------------------------- picking
+  // ----------------------------------------------------------------- picking & tap
 
-  /** The own site or slot under a screen point (a finger's width), or null. */
-  private pick(sx: number, sy: number): BuildTarget | null {
+  /** The own site or slot under a screen point, or null. Optionally restricted to one region. */
+  pick(sx: number, sy: number, onlyRegionId?: string): BuildTarget | null {
     const e = this.h.view().economy;
     if (!e) return null;
     let best: BuildTarget | null = null;
-    let bestD = 26;
+    let bestD = onlyRegionId ? 34 : 26;
     for (const r of this.mineRegions()) {
+      if (onlyRegionId && r.id !== onlyRegionId) continue;
       const near = (t: BuildTarget, at: Pt | null) => {
         if (!at) return;
         const [x, y] = this.h.screen(at);
-        const d = Math.hypot(sx - x, sy - (y - 6));
+        const d = Math.hypot(sx - x, sy - (y - 4));
         if (d < bestD) {
           bestD = d;
           best = t;
@@ -537,17 +840,26 @@ export class MapBuild {
     return best;
   }
 
-  /**
-   * A tap at a screen point. Returns true when it was used (ring button, outside-the-ring close, dock
-   * portrait, or a site/slot that opened a ring) so the map does not also open a region card.
-   */
+  /** Handle taps on the bottom tray, spotlighted sites/slots, or work dock. */
   tap(sx: number, sy: number, canPick: boolean): boolean {
-    if (this.ringLayer) {
-      const hit = this.ringHit(sx, sy);
-      if (hit) this.fire(hit);
-      else this.closeRing();
+    if (this.regionId && this.trayLayer) {
+      const { w, h } = this.h.size();
+      const g = trayGeometry(w, h);
+      if (sx >= g.x && sx <= g.x + g.w && sy >= g.y) {
+        const hit = this.hits.find((b) => inBox(b.rect, sx, sy));
+        if (hit) hit.onTap();
+        return true;
+      }
+      // Tap above the tray: either select another site/slot in the spotlighted region or close spotlight.
+      const inside = this.pick(sx, sy, this.regionId);
+      if (inside) {
+        this.selectTarget(inside);
+        return true;
+      }
+      this.closeRing();
       return true;
     }
+
     if (!this.dockHidden) {
       const d = this.dockCells.find(
         (c) =>
@@ -567,18 +879,27 @@ export class MapBuild {
     if (!canPick) return false;
     const t = this.pick(sx, sy);
     if (!t) return false;
-    this.open(t);
+    this.openRegion(t.regionId, t);
     return true;
   }
 
-  // ----------------------------------------------------------------- pay animation
+  // ----------------------------------------------------------------- pay animation & juice
 
-  /** The paid resources fly from their HUD cells to the building (nothing under reduced motion). */
+  /** Resource icons fly from the HUD into the building + 90ms Dust_01 build juice. */
   paid(cost: StockCost | undefined, t: BuildTarget) {
-    if (!cost || this.h.reduced()) return;
     const at = this.anchorOf(t);
     if (!at) return;
     const s = this.h.scene;
+    if (!this.h.reduced()) {
+      const dustKey = fxKey('dust1');
+      if (s.textures.exists(dustKey)) {
+        const fx = s.add.sprite(at[0], at[1], dustKey, 0).setDepth(5002).setScale(0.65);
+        this.h.world.add(fx);
+        fx.play(dustKey);
+        fx.once('animationcomplete', () => fx.destroy());
+      }
+    }
+    if (!cost) return;
     const { w } = this.h.size();
     const [tx, ty] = this.h.screen(at);
     let i = 0;
@@ -604,7 +925,6 @@ export class MapBuild {
 
   // ----------------------------------------------------------------- work dock
 
-  /** A build or training batch just finished: its portrait stays with a gold ✓ until it is tapped. */
   markDone(d: DockDone) {
     this.done.set(d.id, d);
     this.syncDock(true);
@@ -621,7 +941,6 @@ export class MapBuild {
     );
   }
 
-  /** Once a frame: refresh the dock's rings and timers twice a second. */
   tick(time: number) {
     if (time - this.lastTick < 500) return;
     this.lastTick = time;
@@ -668,7 +987,7 @@ export class MapBuild {
     const { shown, more } = visibleDock(items);
     const dock = s.add.container(0, 0);
     this.h.hud.add(dock);
-    dock.setVisible(!this.dockHidden);
+    dock.setVisible(!this.dockHidden && !this.ringOpen);
     const cells = [...shown, ...(more ? [{ id: 'more' } as DockItem] : [])];
     cells.forEach((item) => {
       const c = s.add.container(0, 0);
@@ -713,7 +1032,6 @@ export class MapBuild {
     this.placeDock();
   }
 
-  /** RTL row, first portrait at the right, centred above the bottom edge. */
   private placeDock() {
     const { w, h } = this.h.size();
     const n = this.dockCells.length;
@@ -753,7 +1071,6 @@ export class MapBuild {
     }
   }
 
-  /** Called when the screen size or camera changes (the dock stays at the bottom; the ring follows its anchor). */
   layoutAll() {
     this.layout();
     if (this.dockCells.length) this.placeDock();

@@ -52,7 +52,7 @@ export type RingOption = {
  * The watchtower does nothing in this loop (see `SLOT_EFFECT`); the ring only offers it once it does.
  * Flip this when a rule gives it an effect.
  */
-export const WATCHTOWER_ACTIVE = false;
+export const WATCHTOWER_ACTIVE = true;
 
 export const SLOT_RING_CHOICES: readonly SlotBuilding[] = SLOT_CHOICES.filter(
   (b) => b !== 'watchtower' || WATCHTOWER_ACTIVE,
@@ -62,7 +62,10 @@ export const SLOT_RING_CHOICES: readonly SlotBuilding[] = SLOT_CHOICES.filter(
 export const SLOT_EFFECT: Record<SlotBuilding, (level: number) => string> = {
   barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l))}`,
   fort: (l) => `سور مستوى ${arDigits(l)} للدفاع`,
-  watchtower: () => 'لسه مالوش أثر في الموسم ده',
+  watchtower: (l) =>
+    l >= 2
+      ? 'يكشف أعداد كل نوع في الجيش اللي جاي عليك'
+      : `رقّيه مستوى ${arDigits(2)} عشان يكشف أنواع الجيش اللي جاي`,
   storehouse: (l) => `المخزن يشيل ${arDigits(2 * l)} ساعة زيادة`,
 };
 

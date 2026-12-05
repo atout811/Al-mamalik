@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BATTLE_SIM } from '@mamalik/shared';
 import {
+  ARENA_FOOTER,
+  ARENA_HEADER,
   arenaLayout,
   BADGE_H,
   FIGURE_WIDTH,
@@ -11,6 +13,10 @@ import {
   LEAN_CLOSE_UP,
   LEAN_ENGAGED,
   lungeReach,
+  RESULT_BTN_H,
+  RESULT_ROW_H,
+  RESULT_ROW_PITCH,
+  resultCardLayout,
   squadSlots,
 } from './layout.ts';
 
@@ -140,5 +146,24 @@ describe.each(VISUAL_V2_SIZES)('visual V2 squad geometry at %i x %i', (w, h) => 
     expect(L.cellH + backFeet - frontFeet - L.figure - 2 * jitterY).toBeGreaterThan(0);
     expect(L.boardY + L.cellH / 2 + backFeet - L.figure - jitterY).toBeGreaterThanOrEqual(L.header);
     expect(L.cellW - 2 * LEAN_ENGAGED * L.cellW - 2 * farthestX - lungeReach(L.cellW)).toBeGreaterThan(0);
+  });
+});
+
+describe.each([640, 667, 740, 812])('result card layout at height %i', (h) => {
+  it.each([
+    ['1-line', 20, 18],
+    ['2-line', 42, 40],
+  ])('keeps %s effect & evidence inside header/footer without overlap', (_label, effectH, evidenceH) => {
+    const r = resultCardLayout(h, effectH, evidenceH);
+    const ribbonBottom = r.ribbonY + 51 * 0.8;
+    expect(r.ribbonTop).toBeGreaterThanOrEqual(ARENA_HEADER);
+    expect(r.effectY - effectH / 2).toBeGreaterThan(ribbonBottom);
+    expect(r.evidenceY - evidenceH / 2).toBeGreaterThan(r.effectY + effectH / 2);
+    expect(r.rowsY).toBeGreaterThan(r.evidenceY + evidenceH / 2);
+    expect(r.whyY - RESULT_BTN_H / 2).toBeGreaterThan(r.rowsY + RESULT_ROW_PITCH + RESULT_ROW_H);
+    expect(r.bottomBtnY - RESULT_BTN_H / 2).toBeGreaterThan(r.whyY + RESULT_BTN_H / 2);
+    expect(r.bottomBtnY + RESULT_BTN_H / 2).toBeLessThan(r.top + r.ph);
+    expect(r.top + r.ph).toBeLessThanOrEqual(h - ARENA_FOOTER);
+    expect(RESULT_BTN_H).toBeGreaterThanOrEqual(44);
   });
 });

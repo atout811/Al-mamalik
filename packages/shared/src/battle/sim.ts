@@ -234,8 +234,11 @@ export function simulateBattle(
     hp: cfg.pieces[p.piece].hp,
   }));
   const pieceAt = (x: number, y: number): Piece | undefined => pieces.find((p) => p.x === x && p.y === y);
-  /** A fence or wall still standing (towers have no hp and never break). */
+  /** A fence or wall still standing (used for blocking movement and sheltering). */
   const standing = (p: Piece | undefined): p is Piece => p !== undefined && p.kind !== 'tower' && p.hp > 0;
+  /** A tower still up: always up when tower.hp === 0 (v4), or while hp > 0 (Combat V2). */
+  const standingTower = (p: Piece | undefined): p is Piece =>
+    p !== undefined && p.kind === 'tower' && (cfg.pieces.tower.hp === 0 || p.hp > 0);
   /**
    * A defender directly behind a standing wall (the cell one step toward the enemy) mans it (GDD §8): it fights
    * across the wall as if from the wall cell, and the wall takes most of the blows aimed at it until it breaks.
@@ -272,7 +275,7 @@ export function simulateBattle(
     if (featureAt.get(`${x},${y}`) === 'rock') return false;
     if (occupied(x, y)) return false;
     const p = pieceAt(x, y);
-    if (p?.kind === 'tower' && !squadMayStandOn(who.unit, 'tower')) return false;
+    if (standingTower(p) && !squadMayStandOn(who.unit, 'tower')) return false;
     if (
       standing(p) &&
       (who.side === 'attacker' ? cfg.pieces[p.kind].blocksEnemy : cfg.pieces[p.kind].blocksOwn)
@@ -290,7 +293,7 @@ export function simulateBattle(
     s.x - (cols + gap) >= rules.highGroundFromCol;
   const rangeOf = (s: Squad): number => {
     let r = statsOf(s.unit).range;
-    if (s.unit === 'archer' && pieceAt(s.x, s.y)?.kind === 'tower' && s.side === 'defender')
+    if (s.unit === 'archer' && standingTower(pieceAt(s.x, s.y)) && s.side === 'defender')
       r += cfg.tower.rangeBonus;
     if (s.unit === 'archer' && nearTree(s)) r += rules.treeArcherRange;
     return r;
@@ -328,7 +331,7 @@ export function simulateBattle(
       } else prefer(cfg.archerPriority);
     } else if (s.unit === 'catapult') {
       // Prefers the archer on a tower, else a squad sheltered by a standing wall or fence (its blow breaks the piece).
-      const onTower = options.filter((e) => e.unit === 'archer' && pieceAt(e.x, e.y)?.kind === 'tower');
+      const onTower = options.filter((e) => e.unit === 'archer' && standingTower(pieceAt(e.x, e.y)));
       const sheltered = options.filter((e) => standing(shelterOf(e)));
       if (onTower.length > 0) options = onTower;
       else if (sheltered.length > 0) options = sheltered;
@@ -458,11 +461,12 @@ export function simulateBattle(
     return pickOne(among.filter((e) => dist(s.x, s.y, e.x, e.y) === best));
   };
 
-  const holds = (s: Squad): boolean =>
-    s.order === 'hold' ||
-    (s.order === 'auto' &&
-      s.side === 'defender' &&
-      (pieceAt(s.x, s.y) !== undefined || mannedWall(s) !== undefined));
+  const holds = (s: Squad): boolean => {
+    if (s.order === 'hold') return true;
+    if (s.order !== 'auto' || s.side !== 'defender') return false;
+    const under = pieceAt(s.x, s.y);
+    return standing(under) || standingTower(under) || mannedWall(s) !== undefined;
+  };
 
   /** A strike on an enemy in reach, or a heal on a wounded neighbour. */
   const strikeOrHeal = (s: Squad): Action | undefined => {
@@ -496,11 +500,7 @@ export function simulateBattle(
     const foes = onField().filter((e) => e.side !== s.side);
     const foe = nearest(s, foes);
     if (!foe) return undefined;
-    if (cfg.experiment?.cohesion && s.order === 'auto' && !foes.some((e) => e.y === s.y)) {
-      // M2: nobody in my lane: push on towards the enemy back column instead of turning to the nearest foe.
-      if (stepTowards(s, toX(s.side === 'attacker' ? 'defender' : 'attacker', cols - 1), s.y, events))
-        return undefined;
-    } else if (stepTowards(s, foe.x, foe.y, events, foes)) return undefined;
+    if (stepTowards(s, foe.x, foe.y, events, foes)) return undefined;
     // Blocked: strike the closest enemy fence or wall in reach.
     if (s.side !== 'attacker') return undefined;
     const reach = rangeOf(s);
@@ -532,7 +532,7 @@ export function simulateBattle(
   ): { dmg: number; crit: boolean; counter: boolean } => {
     const stats = statsOf(s.unit);
     const counter = target !== null && counterOf(s.unit) === target;
-    const tower = s.unit === 'archer' && s.side === 'defender' && pieceAt(s.x, s.y)?.kind === 'tower';
+    const tower = s.unit === 'archer' && s.side === 'defender' && standingTower(pieceAt(s.x, s.y));
     const roll = cfg.luck.rollMin + (cfg.luck.rollMax - cfg.luck.rollMin) * rng.next();
     const crit = rng.chance(cfg.luck.critChance);
     const dmg =
@@ -660,7 +660,7 @@ export function simulateBattle(
               s.damageMultiplier *
               (counterOf(s.unit) === a.to.unit ? cfg.counterMultiplier : 1) *
               (s.unit === 'archer' ? arrowCover(s, a.to) : 1) *
-              (s.unit === 'archer' && s.side === 'defender' && pieceAt(s.x, s.y)?.kind === 'tower'
+              (s.unit === 'archer' && s.side === 'defender' && standingTower(pieceAt(s.x, s.y))
                 ? cfg.tower.damageMultiplier
                 : 1) *
               (inWater(s) ? rules.waterDamage : 1) *
@@ -710,27 +710,33 @@ export function simulateBattle(
         const treeCovered = a.s.unit === 'archer' && treeCoverAt(a.to);
         const rawFull = dmg * cover;
         // Siege experiment: against ordinary squads the catapult is weak; against the archer on a tower it hits
-        // with its siege multiplier (towers have no hp), and what it aims at a wall goes to the wall below.
+        // hard (and breaks breakable V2 towers), and what it aims at a wall goes to the wall below.
+        const towerUnder = a.to.side === 'defender' ? pieceAt(a.to.x, a.to.y) : undefined;
+        const breakableTower =
+          towerUnder && standingTower(towerUnder) && towerUnder.hp > 0 ? towerUnder : undefined;
         const squadFactor =
           a.s.unit === 'catapult' && siege
-            ? pieceAt(a.to.x, a.to.y)?.kind === 'tower'
-              ? siege.stats.siege
-              : siege.squadFactor
+            ? breakableTower
+              ? 1
+              : standingTower(towerUnder)
+                ? siege.stats.siege
+                : siege.squadFactor
             : 1;
         const raw = rawFull * squadFactor;
         const under = shelterOf(a.to);
+        const shieldPiece = standing(under) ? under : breakableTower;
         const before = soldiers(a.to);
         let piecePart: { piece: number; pieceDmg: number; broken?: true } | undefined;
         let toSquad = raw;
-        if (a.to.side === 'defender' && standing(under)) {
-          const pStats = cfg.pieces[under.kind];
+        if (a.to.side === 'defender' && shieldPiece) {
+          const pStats = cfg.pieces[shieldPiece.kind];
           const pieceHit = Math.max(1, Math.round(rawFull * statsOf(a.s.unit).siege));
-          const pBefore = under.hp;
-          under.hp = Math.max(0, pBefore - pieceHit);
+          const pBefore = shieldPiece.hp;
+          shieldPiece.hp = Math.max(0, pBefore - pieceHit);
           piecePart = {
-            piece: under.id,
-            pieceDmg: pBefore - under.hp,
-            ...(under.hp === 0 && { broken: true as const }),
+            piece: shieldPiece.id,
+            pieceDmg: pBefore - shieldPiece.hp,
+            ...(shieldPiece.hp === 0 && { broken: true as const }),
           };
           toSquad = raw * pStats.bleed;
         }
@@ -908,7 +914,7 @@ export function simulateBattle(
     rounds: rounds.length,
     attacker: summarize('attacker'),
     defender: summarize('defender'),
-    brokenPieces: pieces.filter((p) => p.kind !== 'tower' && p.hp === 0).map((p) => p.id),
+    brokenPieces: pieces.filter((p) => cfg.pieces[p.kind].hp > 0 && p.hp === 0).map((p) => p.id),
   };
 
   const log: SimLog = {

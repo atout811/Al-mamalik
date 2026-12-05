@@ -234,6 +234,12 @@ describe('build queue', () => {
     expect(
       planRegionBuild({ ...up, target: { kind: 'slot', building: 'watchtower', level: 1 } }),
     ).toMatchObject({
+      ok: true,
+      targetLevel: 2,
+    });
+    expect(
+      planRegionBuild({ ...up, target: { kind: 'slot', building: 'watchtower', level: 2 } }),
+    ).toMatchObject({
       error: 'max_level',
     });
     expect(planRegionBuild({ ...up, target: { kind: 'slot', building: null, level: 0 } })).toMatchObject({

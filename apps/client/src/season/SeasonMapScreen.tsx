@@ -141,25 +141,6 @@ export function SeasonMapScreen({
   const initialMap = useMemo(() => withMapDefaults(rawMap), [rawMap]);
   const scene = useRef<SeasonMapScene | null>(null);
   const [map, setMap] = useState(initialMap);
-  const startTipKey = map.myKingdomId ? `mamalik.start-tip.${map.myKingdomId}` : null;
-  const [dismissedTipKey, setDismissedTipKey] = useState<string | null>(null);
-  const seenStartTip = useMemo(() => {
-    if (!startTipKey) return true;
-    try {
-      return localStorage.getItem(startTipKey) === '1';
-    } catch {
-      return false;
-    }
-  }, [startTipKey]);
-  const dismissStartTip = useCallback(() => {
-    if (!startTipKey || seenStartTip || startTipKey === dismissedTipKey) return;
-    setDismissedTipKey(startTipKey);
-    try {
-      localStorage.setItem(startTipKey, '1');
-    } catch {
-      // The tip stays dismissed for this visit.
-    }
-  }, [dismissedTipKey, seenStartTip, startTipKey]);
   const [selected, setSelected] = useState<string | null>(null);
   const [cardJump, setCardJump] = useState<{ id: string; n: number } | undefined>(undefined);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
@@ -411,21 +392,20 @@ export function SeasonMapScreen({
     nav.close('card');
   }, [drop, nav]);
   const open = useCallback(
-    (id: string | null) => {
+    (id: string | null, jumpTo?: 'train') => {
       if (id === null) {
         close();
         return;
       }
-      dismissStartTip();
       nav.open('card');
       scene.current?.closeRing();
       setConfirmCancel(null);
       setUnit(null);
       setToast(null);
-      setCardJump(undefined);
+      setCardJump(jumpTo ? { id: jumpTo, n: Date.now() } : undefined);
       setSelected(id);
     },
-    [close, dismissStartTip, nav],
+    [close, nav],
   );
   const select = useRef(open);
   select.current = (id: string | null) => {
@@ -632,6 +612,10 @@ export function SeasonMapScreen({
   const cancelBuildTap = useRef<(q: BuildQueueEntryView) => void>(() => undefined);
   const explainTap = useRef<(text: string) => void>(() => undefined);
   explainTap.current = (text) => say(text, 'bad');
+  const spotlightTrainTap = useRef<(regionId: string) => void>(() => undefined);
+  spotlightTrainTap.current = (id) => open(id, 'train');
+  const spotlightFormationTap = useRef<(regionId: string) => void>(() => undefined);
+  spotlightFormationTap.current = (id) => openEditor(id);
   const makeScene = useCallback(
     (host: HTMLDivElement, dpr: number) => {
       const s = new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id));
@@ -640,6 +624,8 @@ export function SeasonMapScreen({
       s.onOrder = (t, o) => orderTap.current(t, o);
       s.onCancelBuild = (q) => cancelBuildTap.current(q);
       s.onExplain = (text) => explainTap.current(text);
+      s.onSpotlightTrain = (id) => spotlightTrainTap.current(id);
+      s.onSpotlightFormation = (id) => spotlightFormationTap.current(id);
       return s;
     },
     [initialMap],
@@ -1608,15 +1594,6 @@ export function SeasonMapScreen({
         politics,
       )
     : null;
-  const startCapital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
-  const showStartTip =
-    startCapital &&
-    day === 1 &&
-    inboxLoaded &&
-    !inbox?.unseen &&
-    !banner &&
-    !seenStartTip &&
-    startTipKey !== dismissedTipKey;
   const food = economy ? foodWarning(economy, now) : null;
   const noteChips = [
     ...(done ? [{ label: done, on: true }] : []),
@@ -1635,6 +1612,21 @@ export function SeasonMapScreen({
         maxHeight: 0.6,
         onClose: closeMenu,
         blocks: [
+          {
+            k: 'row' as const,
+            title: 'التقارير والإشعارات',
+            subtitle: bellBadge(inbox)
+              ? `${arDigits(bellBadge(inbox))} جديد · ${pushRow(pushState).subtitle}`
+              : 'نتائج المعارك والتحذيرات',
+            value: bellBadge(inbox) ? arDigits(bellBadge(inbox)) : '‹',
+            h: 64,
+            onTap: () => {
+              setMenuOpen(false);
+              setInboxOpen(true);
+              nav.swap('menu', 'inbox');
+              void checkInbox().catch(() => undefined);
+            },
+          },
           {
             k: 'row' as const,
             title: `الموسم · ${roomName}`,
@@ -1789,7 +1781,7 @@ export function SeasonMapScreen({
           }}
         />
       )}
-      {!warningId && (noteChips.length > 0 || decreeNote || banner || showStartTip || stack.length > 0) && (
+      {!warningId && (noteChips.length > 0 || decreeNote || banner || stack.length > 0) && (
         <PanelCanvas
           mode="float"
           className={`map-note-host${economy ? ' under-hud' : ''}`}
@@ -1801,23 +1793,6 @@ export function SeasonMapScreen({
               ...(noteChips.length ? [{ k: 'chips' as const, items: noteChips }] : []),
               ...(decreeNote ? [decreeNoteBlock(decreeNote, dismissDecreeNote)] : []),
               ...(banner ? [banner] : []),
-              ...(showStartTip
-                ? [
-                    {
-                      k: 'chips' as const,
-                      items: [
-                        {
-                          label: 'ابدأ من العاصمة',
-                          onTap: () => {
-                            scene.current?.focusRegion(startCapital);
-                            open(startCapital);
-                          },
-                        },
-                        { label: 'تخطي', onTap: dismissStartTip },
-                      ],
-                    },
-                  ]
-                : []),
               ...stack,
             ],
           }}
@@ -1841,24 +1816,9 @@ export function SeasonMapScreen({
                   },
                 },
                 {
-                  glyph: 'armies' as const,
-                  onTap: () => {
-                    setArenaOpen(true);
-                    nav.open('arena');
-                  },
-                },
-                {
-                  glyph: 'bell' as const,
+                  glyph: 'list' as const,
                   badge: bellBadge(inbox),
                   off: pushIsOff(pushState),
-                  onTap: () => {
-                    setInboxOpen(true);
-                    nav.open('inbox');
-                    void checkInbox().catch(() => undefined);
-                  },
-                },
-                {
-                  glyph: 'list' as const,
                   onTap: () => {
                     setMenuOpen(true);
                     nav.open('menu');

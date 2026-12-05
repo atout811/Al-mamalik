@@ -36,4 +36,12 @@ describe('river formation field', () => {
       row: 4,
     });
   });
+
+  it('collapses empty reserve cleanly at 360x640 giving taller board cells', () => {
+    const full = formationLayout(360, 640, 3, 5, false, false, true);
+    const compact = formationLayout(360, 640, 3, 5, false, false, false);
+    expect(compact.reserve.h).toBeLessThan(full.reserve.h);
+    expect(compact.cellH).toBeGreaterThan(full.cellH);
+    expect(compact.boardY + compact.cellH * 5).toBeLessThanOrEqual(compact.reserve.y);
+  });
 });

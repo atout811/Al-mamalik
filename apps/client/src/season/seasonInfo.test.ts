@@ -45,7 +45,12 @@ describe('season info', () => {
     let dismissed = false;
     const block = decreeNoteBlock(decree, () => (dismissed = true));
     expect(JSON.stringify(block)).toContain('مرسوم اليوم: موسم الحصاد');
-    const chips = block.k === 'card' ? block.children.find((c) => c.k === 'chips') : undefined;
+    const chips =
+      block.k === 'chips'
+        ? block
+        : block.k === 'card'
+          ? block.children.find((c) => c.k === 'chips')
+          : undefined;
     if (chips?.k === 'chips') chips.items[0]?.onTap?.();
     expect(dismissed).toBe(true);
   });

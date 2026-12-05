@@ -160,4 +160,85 @@ describe('Combat V2 ruleset', () => {
     expect(shot([sq('levy', 20, 0, 2), sq('catapult', 5, 1, 3)])).toBe(2);
     expect(shot([sq('levy', 20, 0, 2), sq('catapult', 5, 1, 3), sq('healer', 6, 1, 1)])).toBe(3);
   });
+
+  it('turns toward the nearest enemy instead of marching to an empty back corner', () => {
+    const a: SimSide = {
+      squads: [sq('catapult', 5, 2, 2, 'hold'), sq('archer', 8, 1, 2, 'hold')],
+    };
+    const d: SimSide = { squads: [sq('levy', 32, 0, 0)] };
+    const { log } = simulateBattle(a, d, plain, 'no-corner-wander', BATTLE_SIM_V2);
+    const defMoves = log.rounds
+      .flat()
+      .filter(
+        (e): e is Extract<(typeof log.rounds)[number][number], { t: 'move' }> => e.t === 'move' && e.s === 2,
+      );
+    expect(defMoves.length).toBeGreaterThan(0);
+    // Defender starts at (5, 0) and must step down in row (y > 0) toward the attackers on row 2, never park at (0, 0).
+    expect(defMoves.some((m) => m.y > 0)).toBe(true);
+    expect(defMoves.some((m) => m.x === 0 && m.y === 0)).toBe(false);
+  });
+
+  it('V2 towers can break under fire, dropping surviving archers to the ground without tower bonuses', () => {
+    const a: SimSide = {
+      squads: [
+        sq('archer', 30, 0, 1, 'hold'),
+        sq('catapult', 5, 1, 2, 'hold'),
+        sq('catapult', 5, 1, 3, 'hold'),
+      ],
+    };
+    const d: SimSide = {
+      squads: [sq('archer', 40, 1, 1)],
+      fortPieces: [{ piece: 'tower', col: 1, row: 1 }],
+    };
+    const { log, result } = simulateBattle(a, d, plain, 'tower-break', BATTLE_SIM_V2);
+    const breakRound = log.rounds.findIndex((r) => r.some((e) => e.t === 'hit' && e.piece === 0 && e.broken));
+    expect(breakRound).toBeGreaterThanOrEqual(0);
+    expect(result.brokenPieces).toContain(0);
+    // Once the tower breaks, the archer is no longer sheltered by it (no pieceDmg on later hits).
+    const archerId = log.squads.find((s) => s.side === 'defender' && s.unit === 'archer')?.id ?? -1;
+    const laterHits = log.rounds
+      .slice(breakRound + 1)
+      .flat()
+      .filter((e) => e.t === 'hit' && e.to === archerId);
+    expect(laterHits.length).toBeGreaterThan(0);
+    for (const h of laterHits) if (h.t === 'hit') expect(h.piece).toBeUndefined();
+  });
+
+  it('archers lose tower range (+1) and auto-hold once their tower breaks', () => {
+    // Defender archer on col 2 (x=7) with tower: distance to x=2 is 5 (reachable only with tower +1 range).
+    const a: SimSide = {
+      squads: [
+        sq('levy', 80, 0, 1, 'hold'),
+        sq('catapult', 5, 0, 2, 'hold'),
+        sq('catapult', 5, 0, 3, 'hold'),
+      ],
+    };
+    const d: SimSide = {
+      squads: [sq('archer', 25, 2, 1)],
+      fortPieces: [{ piece: 'tower', col: 2, row: 1 }],
+    };
+    const { log } = simulateBattle(a, d, plain, 'tower-drop-range', BATTLE_SIM_V2);
+    const archerId = log.squads.find((s) => s.side === 'defender')?.id ?? -1;
+    const breakRound = log.rounds.findIndex((r) => r.some((e) => e.t === 'hit' && e.piece === 0 && e.broken));
+    expect(breakRound).toBeGreaterThanOrEqual(0);
+    // While the tower stood, the archer hit from x=7 without moving; after it broke, the archer had to step forward.
+    expect(log.rounds[0]?.some((e) => e.t === 'hit' && e.s === archerId)).toBe(true);
+    expect(log.rounds[0]?.some((e) => e.t === 'move' && e.s === archerId)).toBe(false);
+    const movedAfter = log.rounds
+      .slice(breakRound + 1)
+      .some((r) => r.some((e) => e.t === 'move' && e.s === archerId));
+    expect(movedAfter).toBe(true);
+  });
+
+  it('an empty tower is ignored by attackers and deals no damage', () => {
+    const a: SimSide = { squads: [sq('swordsman', 15, 0, 1)] };
+    const d: SimSide = {
+      squads: [sq('levy', 15, 0, 3)],
+      fortPieces: [{ piece: 'tower', col: 1, row: 1 }],
+    };
+    const { log, result } = simulateBattle(a, d, plain, 'empty-tower', BATTLE_SIM_V2);
+    const towerHits = log.rounds.flat().filter((e) => (e.t === 'wall' || e.t === 'hit') && e.piece === 0);
+    expect(towerHits).toHaveLength(0);
+    expect(result.brokenPieces).toEqual([]);
+  });
 });

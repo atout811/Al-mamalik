@@ -84,8 +84,11 @@ export const SLOT_BUILDING_DEFS: Readonly<Record<SlotBuilding, SlotBuildingDef>>
   },
   watchtower: {
     nameAr: 'برج مراقبة',
-    costs: [{ wood: 120, stone: 60 }],
-    minutes: [20],
+    costs: [
+      { wood: 120, stone: 60 },
+      { wood: 240, stone: 140, iron: 40 },
+    ],
+    minutes: [20, 75],
   },
   storehouse: {
     nameAr: 'مخزن',

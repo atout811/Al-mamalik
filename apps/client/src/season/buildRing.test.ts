@@ -93,10 +93,10 @@ describe('ringOptions', () => {
     expect(o.map((x) => x.id)).toEqual(['cancel', 'info']);
     expect(o[0]?.entry?.id).toBe('q');
   });
-  it('an empty slot offers the slot buildings that can still go there, as pictures, no watchtower', () => {
+  it('an empty slot offers the slot buildings that can still go there, as pictures, incl. watchtower', () => {
     const o = ringOptions(region, { target: 'slot', position: 1 }, economy(), T0);
     // The fort already stands here, so it is not offered again.
-    expect(o.map((x) => x.building)).toEqual(['barracks', 'storehouse']);
+    expect(o.map((x) => x.building)).toEqual(['barracks', 'watchtower', 'storehouse']);
     expect(o.every((x) => x.kind === 'build')).toBe(true);
   });
   it('a full queue turns the buttons off with the reason instead of hiding them', () => {

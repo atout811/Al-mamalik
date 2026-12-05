@@ -636,3 +636,20 @@ The owner approved the agent-picked catapult economy as is: barracks level 2 unl
 (with the food 60 / wood 100 / iron 30 / gold 15 per man, 150 s, upkeep food 3 + gold 0.75, squad max 5 already
 in `training.ts`). The owner also authorized applying the catapult migration to the live playtest database and
 deploying Combat V2 so a friends' room can turn it on. The catapult visual-language entry is still open.
+
+## Squads always move toward enemies in Combat V2 (2026-12-05, owner decision)
+
+The owner rejected the M2 empty-lane push toward the enemy back corner (a squad whose lane cleared marched to the
+empty corner instead of turning to fight). Removed that branch in `packages/shared/src/battle/sim.ts`
+(`moveOrBreak`); squads always move toward the nearest enemy (`stepTowards(s, foe.x, foe.y, ...)`).
+`COHESION.backColumnLoss` still triggers naturally when a squad fights its way into the enemy back column.
+
+## Catapult visual-language approved & breakable Combat V2 fort towers (2026-12-05, owner decision)
+
+- **Catapult visual-language entry:** approved and added to `docs/visual-language.md` (Components table: Catapult
+  (Combat V2) + Cohesion bar (Combat V2); Battle look note).
+- **Fort towers (Combat V2):** towers remain archer-only perches (useless when empty or once the archers die).
+  In the arena, archers stand visibly on top of the tower roof (`↑` cue on fire), empty standing towers dim, and
+  the floating grey ellipse under the tower is removed. In `BATTLE_SIM_V2`, towers are breakable (`hp: 90,
+bleed: 0.75`, v4 `BATTLE_SIM` unchanged); when a tower breaks, surviving archers drop to the ground and lose
+  the tower range/damage bonus and auto-hold. Recorded in `docs/GDD.md` §8.

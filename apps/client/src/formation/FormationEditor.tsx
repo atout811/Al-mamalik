@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import { destroyGame } from '../ui/gameLife.ts';
 import {
+  autoFormation,
   expandTemplate,
   FORMATION,
   formationCounts,
@@ -79,6 +80,7 @@ export function FormationEditor({
   onClose,
   onBarracks,
   attack,
+  demoView,
   incoming = null,
   navBack,
 }: {
@@ -90,6 +92,8 @@ export function FormationEditor({
   /** Empty garrison: back to the region card, where the barracks trains. */
   onBarracks: () => void;
   attack?: AttackSource;
+  /** DEV-only preloaded defence view (`FormationDemo`). */
+  demoView?: RegionFormationView;
   /** Defence: the army coming at this region, as far as the warning tells (plan preview). */
   incoming?: ForecastEnemy | null;
   /**
@@ -125,13 +129,23 @@ export function FormationEditor({
 
   const attackRef = useRef(attack);
   attackRef.current = attack;
+  const demoViewRef = useRef(demoView);
+  demoViewRef.current = demoView;
   const incomingRef = useRef(incoming);
   incomingRef.current = incoming;
   useEffect(() => {
+    const dv = demoViewRef.current;
+    if (dv) {
+      adopt(dv);
+      return;
+    }
     const a = attackRef.current;
     if (a) {
       a.load()
-        .then(({ units, cells }) => adopt(attackView(a, units, cells, a.templates)))
+        .then(({ units, cells }) => {
+          const initial = cells.length ? cells : autoFormation(units, 0, 'attack');
+          adopt(attackView(a, units, initial, a.templates));
+        })
         .catch((err) => setFailed(errorMessage(err)));
       return;
     }

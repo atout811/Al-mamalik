@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BATTLE_SIM_V2, simulateBattle, type SimLog, type SimSide } from '@mamalik/shared';
-import { narrateRound, pickMoments, resultEvidence } from './narration.ts';
+import { detectMoments, pickKeyMoments, roundPace } from './moments.ts';
+import { momentBanner, momentLine, narrateRound, pickMoments, resultEvidence } from './narration.ts';
 import { buildFrames } from './timeline.ts';
 
 const names = { attacker: 'كريم', defender: 'سارة' };
@@ -73,6 +74,33 @@ describe('replay of a Combat V2 log', () => {
       moment: 'collapse',
     });
     expect([...pickMoments(withBreak).values()]).toEqual(['الصفوف انهارت!']);
+    const moments = detectMoments(withBreak);
+    expect(moments.some((m) => m.kind === 'collapse' && m.side === 'defender')).toBe(true);
+    const picked = pickKeyMoments(moments);
+    const key = picked.get(1);
+    expect(key?.kind).toBe('collapse');
+    expect(key && momentBanner(withBreak, key)).toBe('الصفوف انهارت!');
+    expect(key && momentLine(withBreak, key, names)).toBe('صفوف جيش سارة انهارت');
+    expect(roundPace(withBreak.rounds[0] ?? [])).toBe('dwell');
+  });
+
+  it('keeps collapse ahead of other moments on the same round', () => {
+    const base = v2Log('cv2-client');
+    const crowded: SimLog = {
+      ...base,
+      rounds: [
+        [
+          { t: 'hit', s: 0, to: 1, dmg: 10, kill: 1, crit: true },
+          { t: 'die', s: 1 },
+          { t: 'wall', s: 2, piece: 0, dmg: 100, broken: true },
+          { t: 'break', side: 'defender' },
+        ],
+      ],
+    };
+    const key = pickKeyMoments(detectMoments(crowded)).get(1);
+    expect(key?.kind).toBe('collapse');
+    expect(key && momentBanner(crowded, key)).toBe('الصفوف انهارت!');
+    expect(key && momentLine(crowded, key, names)).toBe('صفوف جيش سارة انهارت');
   });
 });
 
@@ -90,5 +118,37 @@ describe('a default (version 4) log replays as before', () => {
     expect(log.sim_version).toBe(4);
     const frames = buildFrames(log);
     expect(frames.every((f) => f.cohesion === null && f.broken === null)).toBe(true);
+  });
+});
+
+describe('tower break in Combat V2 timeline and moments', () => {
+  it('tracks tower hp and broken state, and emits "البرج وقع!" breach moment', () => {
+    const a: SimSide = {
+      squads: [
+        { unit: 'levy', size: 40, col: 0, row: 1 },
+        { unit: 'archer', size: 20, col: 0, row: 2, order: 'hold' },
+        { unit: 'catapult', size: 5, col: 1, row: 2, order: 'hold' },
+        { unit: 'catapult', size: 5, col: 1, row: 3, order: 'hold' },
+      ],
+    };
+    const d: SimSide = {
+      squads: [
+        { unit: 'levy', size: 40, col: 0, row: 1 },
+        { unit: 'levy', size: 40, col: 0, row: 2 },
+        { unit: 'archer', size: 30, col: 1, row: 1 },
+      ],
+      fortPieces: [{ piece: 'tower', col: 1, row: 1 }],
+    };
+    const log = simulateBattle(a, d, { terrain: 'plain' }, 'tower-break-ui', BATTLE_SIM_V2).log;
+    const frames = buildFrames(log);
+    expect(frames[0]?.pieces[0]?.maxHp).toBeGreaterThan(0);
+    expect(frames[0]?.pieces[0]?.broken).toBe(false);
+    expect(frames.at(-1)?.pieces[0]?.broken).toBe(true);
+    expect(frames.at(-1)?.pieces[0]?.hp).toBe(0);
+    const breakRound = log.rounds.findIndex((r) => r.some((e) => e.t === 'hit' && e.piece === 0 && e.broken));
+    expect(breakRound).toBeGreaterThanOrEqual(0);
+    expect(narrateRound(log, breakRound + 1, names).text).toContain('البرج وقع!');
+    const keyMoments = [...pickKeyMoments(detectMoments(log)).values()].map((m) => momentBanner(log, m));
+    expect(keyMoments).toContain('البرج وقع!');
   });
 });

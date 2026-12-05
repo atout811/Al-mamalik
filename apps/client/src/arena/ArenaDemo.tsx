@@ -6,12 +6,12 @@
  */
 import { useMemo, useState } from 'react';
 import {
+  BATTLE_SIM_V2,
   DUMMY_ARMIES,
   DUMMY_IDS,
   SAMPLE_FORMATION,
   SIM_TERRAINS,
   simulateBattle,
-  simulateNormalizedBattle,
   type BattleReplayView,
   type DummyId,
   type SimTerrain,
@@ -30,8 +30,10 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
   const publicPage = params.has('public');
   const battle = useMemo((): BattleReplayView => {
     const d = DUMMY_ARMIES[dummy];
-    const simulate = params.get('combat') === 'v2' ? simulateNormalizedBattle : simulateBattle;
-    const { result, log } = simulate(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel }, seed);
+    const { result, log } =
+      params.get('combat') === 'v2'
+        ? simulateBattle(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel }, seed, BATTLE_SIM_V2)
+        : simulateBattle(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel }, seed);
     const march = params.has('march');
     return {
       id: '',
