@@ -112,13 +112,14 @@ export const DUMMY_ARMIES: Readonly<Record<DummyId, DummyArmy>> = {
     fortLevel: 2,
     side: {
       squads: [
-        sq('swordsman', 14, 0, 1),
-        sq('spearman', 14, 0, 2),
-        sq('swordsman', 14, 0, 3),
+        // Nobody stands on a wall and only archers on the tower: melee holds the open flanks.
+        sq('swordsman', 14, 0, 0),
+        sq('swordsman', 14, 0, 4),
+        sq('spearman', 14, 1, 1),
         sq('archer', 14, 1, 2),
-        sq('archer', 14, 1, 1),
-        sq('archer', 12, 1, 3),
-        sq('healer', 8, 2, 2),
+        sq('archer', 14, 1, 3),
+        sq('archer', 12, 2, 2),
+        sq('healer', 8, 2, 3),
       ],
       fortPieces: [
         { piece: 'wall', col: 0, row: 1 },

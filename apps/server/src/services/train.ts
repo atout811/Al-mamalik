@@ -27,7 +27,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { kingdomClock } from './clock.ts';
+import { kingdomClock, seasonIsCombatV2 } from './clock.ts';
 import { enqueuePush } from './push.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { addInbox } from './inbox.ts';
@@ -49,6 +49,13 @@ interface TrainRow {
   position: number | null;
   cost_paid: Record<string, number>;
   scheduled_event_id: string | null;
+}
+
+async function kingdomCombatV2(tx: Queryable, kingdomId: string): Promise<boolean> {
+  const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    kingdomId,
+  ]);
+  return k ? seasonIsCombatV2(tx, k.season_id) : false;
 }
 
 const REFUSAL_STATUS: Record<string, number> = { not_your_region: 403 };
@@ -149,6 +156,8 @@ export async function orderTrain(
       regionOwned: region.owner_kingdom_id === kingdomId,
       barracksLevel: await barracksLevel(tx, region.id),
       unit: order.unit,
+      // The catapult is trainable only in Combat V2 seasons.
+      combatV2: await kingdomCombatV2(tx, kingdomId),
       count: order.count,
       running: (load?.running ?? 0) > 0,
       waiting: load?.waiting ?? 0,

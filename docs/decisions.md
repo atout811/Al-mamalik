@@ -444,3 +444,123 @@ Details (all approved by the user the same day; GDD §3, §7, §8, §13 updated)
   never fully blind, the tower keeps a real job, and an attacker can hide archers in a sword-heavy army.
 - Fast test seasons: one clash per game day. The clash hour, the 18:00 cutoff and the morning return all follow
   the game clock (user decision, 2026-12-04).
+- Latin digits in the journal text are fine; no change needed (user decision, 2026-12-04).
+
+## Combat V2 direction (2026-12-04, user decision)
+
+- The director approved an overhaul of combat, not a small balance patch: meaningful tactical decisions,
+  a coherent preparation/replay/result experience, and battlefield spectacle in the existing Tiny Swords
+  visual identity.
+- Correct the foundational simulation first; then deepen movement and positioning, then improve the
+  formation UI, battlefield, animation, replay and factual battle report. These workstreams may be reviewed
+  in parallel, but implementation must preserve the project's design and architecture constraints.
+- Do not treat normalization size, board parity, casualty/retreat mechanics, timeout changes, luck targets
+  or new visual components as approved rules yet. Candidate experiments and evidence are in
+  `docs/progress.md`; final rule changes require the director's approval and GDD update.
+- The user specifically authorized continuing on `v2-balance` without commit/merge when this session could
+  not create a branch. Preserve the existing uncommitted work; this does not replace the normal branch policy.
+- Codex and Claude Code share a current handoff at the top of `docs/progress.md`; both update it before
+  pausing so the next assistant continues rather than restarting.
+
+## AI Game Director (2026-12-04, user decision)
+
+The user requested that game direction itself be an AI agent, distinct from the implementation orchestrator
+and game-designer reviewer. It defines the vision, review objectives, priorities and acceptance criteria and
+synthesizes cross-reviewed recommendations. Hesham remains the human owner and final approver of new game
+rules, visual components and major scope changes. The director is read-only and cannot authorize itself.
+
+## Combat V2 tactical advantage (2026-12-04, user decision)
+
+- Hesham chose option B: modest numerical superiority must remain tactically contestable. Supersedes the
+  earlier GDD §8 blanket 90%+ target at +15% strength. Target 65–80% wins at +15% troops under comparable
+  conditions in experiments; retain 90%+ as a target for substantially larger advantages, not a guarantee
+  across terrain or forts. Test formation quality separately. Do not increase luck to meet these goals.
+- Specific reserve, casualty, movement and timeout rules remain experimental until separately approved.
+
+## Autonomous continuation (2026-12-04, owner decision)
+
+Continue approved work across verified checkpoints without waiting for another “continue” message. Report
+results, decisions and blockers; pause only for material unapproved changes or required authorization.
+Existing design approval, review, testing and documentation gates remain unchanged.
+
+## Daily clash home guard (2026-12-04, owner decision)
+
+The free home guard fights from one remaining pool per region during the daily clash. Surviving guard
+continues into subsequent battles; no refill between attacks. Occupation clears the old guard, with no
+fresh guard in that region during the same clash. Real garrison is tracked separately; the normal guard
+allowance is recalculated at the next clash. Supersedes the prior unresolved same-night refresh question.
+
+## Cheaper models for review agents (2026-12-04, owner decision)
+
+To save tokens, reviewer agents run on Sonnet (game-director at high effort, others at medium) and the
+playtester on Haiku at low effort; Codex mirrors carry the same reasoning effort. Prototype code and
+simulation sweeps go to a Sonnet general-purpose agent. The main session keeps orchestration, final review
+and everything sent to the owner. The review flow and approval gates are unchanged.
+
+## Combat V2 targets and fort placement (2026-12-05, owner decision)
+
+- The 65–80% win band at +15% applies to comparable armies of **different compositions** (counters in play).
+  Same composition and same plan: the larger side may win about 85–90%.
+- If side cohesion (M2) is adopted, tune it to battle feel: equal fights end in 8–12 rounds by a break and the
+  loser keeps at least 40% of its troops. Do not tune it to a win-rate target.
+- An equal (+0%) attack into a level 2 or 3 fort should be near impossible; a level 1 fort can fall to a smart
+  plan; a +50% attack into a level 2 fort should win a majority.
+- Only archers may stand on a tower; no squad may stand on a wall cell. Enforce in the sim and in server
+  formation validation. M1/M2 are still experiments, not approved rules. Recorded in GDD §8.
+
+## Squads man a wall from behind (2026-12-05, owner decision)
+
+Nobody stands on a wall cell or steps onto a standing wall during battle. The defender squad directly behind a
+standing wall mans it: it fights across the wall as if from the wall cell, the wall takes most of each blow
+aimed at it (its existing shield) until it breaks, and it never routs while the wall stands. Supersedes "defenders
+on the wall never rout". Recorded in GDD §8.
+
+## Hybrid battlefield visual direction (2026-12-05, owner decision)
+Hesham approved concept 01 + 02: Living Diorama as the normal replay and selective Battle Film
+cinematic focus on actual decisive log events. Implement as a DEV visual track with existing Tiny
+Swords, fixed HUD and preserved combat rules. Supersedes the prior pending choice in the concept
+review; does not authorize new combat mechanics, paid packs or production rollout.
+
+## Combat V2 direction after arms A–F (2026-12-05, owner decision)
+
+- M2 feel target relaxed: the loser of an equal fight keeps about 35% of its troops (was 40%); 8–12 rounds stays.
+  Supersedes the 40% figure in "Combat V2 targets and fort placement".
+- The +15% gap (81–85% vs 65–80% for different compositions) is to be worked on now, through formation and
+  composition levers, not by tuning cohesion. The shared-denominator family (B/D) is rejected.
+- Mountain forts: do not change the rocks (candidate E rejected). Explore a new siege weapon that helps the attacker
+  break mountain defences instead. Its design is not yet approved.
+- M2 stays experimental until it has been playtested with friends.
+
+## Siege weapon: simulation-only first (2026-12-05, owner decision)
+
+- Siege equipment (deferred in GDD §7) is un-deferred **as a simulation-only experiment**: config and sim behind
+  opt-in flags; no art, UI, schema or live rule until the sweep passes and the owner approves.
+- Minimal first version: an ordinary barracks unit with the existing food/gold upkeep and no per-army cap;
+  long range, slow, fragile, heavy damage to walls and towers; archers target it.
+- It beats mountain forts by breaking walls and out-ranging archers; rocks still block movement and placement
+  (no shooting over rocks, no high-ground bonus override). If that fails the sweep, ask the owner again.
+- If it passes, the first weapon drawn is the catapult (منجنيق / عرّادة), hand-drawn in the Tiny Swords style.
+
+## Catapult approved (2026-12-05, owner decision)
+
+The owner approved the catapult as simulated (supersedes "siege weapon: simulation-only first" for the catapult):
+5 men, range 5, minimum range 2, moves every other round, attack ×0.5 vs squads, siege 1.4, targets the archer on a
+tower else the squad manning a wall; archers target it after the healer; rocks and water block it as usual;
+trained in the barracks with ordinary food/gold cost and upkeep, no cap. Accepted that it strengthens +50% fort
+assaults on every terrain (plain 83 → 92%), not only mountain (40 → 65%). Next: GDD, art (catapult, drawn in
+the Tiny Swords style, no AI image model), economy, formation and replay wiring, phone check. Other siege
+equipment stays deferred.
+
+## Combat V2 ruleset for test rooms (2026-12-05, owner decision)
+
+The catapult only works with M2 cohesion (live-rules gate failed: mountain +50 vs fort2 33%, river worse, open
+field 37%). Ship them together as an opt-in "Combat V2" battle ruleset that a room owner turns on for a test
+season (like the staged daily clash). Rooms without it keep the current battle rules and cannot train
+catapults. M2 + catapult stay subject to the friends playtest before becoming the default.
+
+## Catapult numbers and Combat V2 to live (2026-12-05, owner decision)
+
+The owner approved the agent-picked catapult economy as is: barracks level 2 unlock, march speed 0.6, carry 2
+(with the food 60 / wood 100 / iron 30 / gold 15 per man, 150 s, upkeep food 3 + gold 0.75, squad max 5 already
+in `training.ts`). The owner also authorized applying the catapult migration to the live playtest database and
+deploying Combat V2 so a friends' room can turn it on. The catapult visual-language entry is still open.

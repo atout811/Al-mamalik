@@ -8,6 +8,7 @@
 import Phaser from 'phaser';
 import type { SimEvent, SimLog, SimSideId, SimUnit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { WALL_FRAMES } from '../kingdom/townLayout.ts';
 import {
   COLORS,
   KitButton,
@@ -25,12 +26,23 @@ import {
   type ToastKind,
 } from '../ui/kit/index.ts';
 import { toolSeal } from '../ui/kit/toolSeal.ts';
+import {
+  CATAPULT_ARM,
+  CATAPULT_ARM_ORIGIN,
+  CATAPULT_PIVOT,
+  CATAPULT_W,
+  CATAPULT_H,
+  catapultArmKey,
+  catapultFrameKey,
+  ensureCatapultArt,
+} from '../ui/catapultArt.ts';
 import { play } from '../ui/sound.ts';
 import {
   arrowTexture,
   buildingTexture,
   fxKey,
   iconKey,
+  tilesetTexture,
   ICON,
   loadTsAssets,
   registerTsAnimations,
@@ -46,6 +58,7 @@ import {
   narrateRound,
   openingLine,
   pickMoments,
+  resultEvidence,
   resultTitle,
   terrainLines,
   type SideNames,
@@ -84,6 +97,15 @@ import {
   type Lean,
 } from './layout.ts';
 import { buildFrames, figureCount, leans, losses, type Frame, type SquadFrame } from './timeline.ts';
+import { paintArenaGroundTexture, paintFortV2 } from './sceneryArt.ts';
+import {
+  hybridCameraPose,
+  hybridWidePose,
+  selectHybridMoments,
+  type HybridPose,
+  type HybridMoment,
+} from './hybridCamera.ts';
+import { paintHybridStage } from './hybridStage.ts';
 
 export interface ArenaSide {
   readonly name: string;
@@ -93,6 +115,9 @@ export interface ArenaSide {
 
 export interface ArenaOptions {
   readonly log: SimLog;
+  /** DEV-only presentation experiment; never changes the replay log. */
+  readonly visualV2?: boolean;
+  readonly hybrid?: boolean;
   readonly title: string;
   /** Where it was fought, for the opening line. */
   readonly place: string;
@@ -126,6 +151,11 @@ const WADE_SLOW = 1.4;
 /** A ripple ring every … ms while a squad stands in water. */
 const RIPPLE_MS = 850;
 const DEPTH_UI = 8000;
+/** Catapult (Combat V2): the arm swings, then the stone flies on an arc; the hit lands when it arrives. */
+const ENGINE_RELEASE = 190;
+const ENGINE_FLIGHT = 520;
+const ENGINE_LAND = ENGINE_RELEASE + ENGINE_FLIGHT;
+const ENGINE_SWING_MS = 1000;
 
 const SPRITE: Record<SimUnit, TsUnit> = {
   levy: 'pawn',
@@ -133,6 +163,8 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   spearman: 'lancer',
   archer: 'archer',
   healer: 'monk',
+  // The catapult's crew are Pawns; the machine itself is drawn in code (ui/catapultArt.ts).
+  catapult: 'pawn',
 };
 const STRIKE: Record<TsUnit, string> = {
   pawn: 'axe',
@@ -158,6 +190,13 @@ type SealGlyph = 'play' | 'pause' | 'skip' | 'replay' | '1x' | '2x';
 /** The share button art (94 px tall at full size) is drawn at this scale in the compact footer. */
 const FOOTER_BUTTON_SCALE = FOOTER_BUTTON_H / 94;
 
+type Engine = {
+  readonly box: Phaser.GameObjects.Container;
+  readonly arm: Phaser.GameObjects.Image;
+  /** Fading out after its squad broke or died: still drawn until the fade ends. */
+  fading: boolean;
+};
+
 type Actor = {
   readonly id: number;
   readonly side: SimSideId;
@@ -181,6 +220,8 @@ type Actor = {
   readonly floats: FloatSlots<Phaser.GameObjects.Text>;
   /** Standing in river water (ripples at its feet). */
   wet: boolean;
+  /** Combat V2 catapult: the drawn machine the crew stand around. */
+  engine?: Engine | undefined;
   ripple?: Phaser.Time.TimerEvent | undefined;
 };
 
@@ -239,8 +280,13 @@ export class ArenaScene extends Phaser.Scene {
   private fxScale = 1;
   private L!: ArenaLayout;
   private roundText?: Phaser.GameObjects.Text;
+  private troopCounts: Partial<Record<SimSideId, Phaser.GameObjects.Text>> = {};
   private narration?: Phaser.GameObjects.Text;
   private bars: Partial<
+    Record<SimSideId, { fill: Phaser.GameObjects.Graphics; w: number; x: number; y: number }>
+  > = {};
+  /** Combat V2: a slim gold bar under each strength bar (cohesion, 0..100). Empty in a version 4 replay. */
+  private cohesionBars: Partial<
     Record<SimSideId, { fill: Phaser.GameObjects.Graphics; w: number; x: number; y: number }>
   > = {};
   private playSeal?: Phaser.GameObjects.Container;
@@ -252,6 +298,8 @@ export class ArenaScene extends Phaser.Scene {
   private breaths = new Map<Phaser.GameObjects.Sprite, Phaser.Tweens.Tween>();
   /** Short-lived terrain art (ripples, drips, pops), cleared on skip. */
   private transient = new Set<Phaser.GameObjects.GameObject>();
+  private hudCamera: Phaser.Cameras.Scene2D.Camera | undefined;
+  private hybridMoments: ReadonlyMap<number, HybridMoment> = new Map();
 
   constructor(
     private readonly opts: ArenaOptions,
@@ -289,12 +337,15 @@ export class ArenaScene extends Phaser.Scene {
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
     this.layoutBoard();
+    if (this.opts.hybrid) this.setupHybridCamera();
     this.paintGround();
     this.paintPieces();
     this.paintSquads();
     this.paintHeader();
     this.paintFooter();
     this.events.once('shutdown', () => {
+      this.events.off('prerender', this.syncHybridLayers, this);
+      this.hudCamera = undefined;
       this.actors.clear();
       this.pieces.clear();
       this.walking.clear();
@@ -302,7 +353,11 @@ export class ArenaScene extends Phaser.Scene {
       this.card = [];
     });
     this.showFrame(this.frames[0]);
-    this.say(openingLine(this.opts.place));
+    this.say(
+      this.frames[0]?.cohesion
+        ? `${openingLine(this.opts.place)} · الشريط الدهبي تحت الجنود هو التماسك`
+        : openingLine(this.opts.place),
+    );
     this.next = this.time.delayedCall(900, () => this.playRound(1));
   }
 
@@ -314,7 +369,7 @@ export class ArenaScene extends Phaser.Scene {
   // ------------------------------------------------------------------ layout
 
   private layoutBoard() {
-    this.L = arenaLayout(this.w, this.h, this.opts.log.board);
+    this.L = arenaLayout(this.w, this.h, this.opts.log.board, this.opts.visualV2, this.opts.hybrid);
     this.cellW = this.L.cellW;
     this.cellH = this.L.cellH;
     this.boardX = this.L.boardX;
@@ -332,19 +387,104 @@ export class ArenaScene extends Phaser.Scene {
     return this.boardY + (y + 0.5) * this.cellH;
   }
 
+  /** The battle camera never changes the fixed HUD, pointer targets, or the authoritative log. */
+  private setupHybridCamera() {
+    this.cameras.main
+      .setViewport(0, HEADER * this.dpr, this.scale.width, (this.L.narrationY - HEADER) * this.dpr)
+      .setBackgroundColor(0x334c43);
+    this.hudCamera = this.cameras
+      .add(0, 0, this.scale.width, this.scale.height)
+      .setZoom(this.dpr)
+      .setOrigin(0, 0);
+    this.hybridMoments = new Map(selectHybridMoments(this.log, this.frames, this.reduced));
+    this.restoreHybridWide();
+    this.events.on('prerender', this.syncHybridLayers, this);
+  }
+
+  private syncHybridLayers() {
+    const hud = this.hudCamera;
+    if (!hud) return;
+    for (const object of this.children.list) {
+      const depth = (object as Phaser.GameObjects.GameObject & { depth?: number }).depth ?? 0;
+      object.cameraFilter = depth >= DEPTH_UI - 2 ? this.cameras.main.id : hud.id;
+    }
+  }
+
+  private setHybridPose(pose: HybridPose) {
+    const world = this.cameras.main;
+    const zoom = pose.zoom * this.dpr;
+    world
+      .setZoom(zoom)
+      .setScroll(pose.centerX - world.width / (2 * zoom), pose.centerY - world.height / (2 * zoom));
+  }
+
+  private restoreHybridWide() {
+    if (this.opts.hybrid && this.hudCamera) this.setHybridPose(hybridWidePose(this.L));
+  }
+
+  private cinematicRound(round: number, attackAt: number, settle: number): number {
+    const moment = this.hybridMoments.get(round);
+    if (!moment || !this.hudCamera || this.reduced) return 0;
+    const wide = hybridWidePose(this.L);
+    const close = hybridCameraPose(this.L, this.log.board, moment);
+    if (close.zoom <= 1.01) return 0;
+    const zoomAt = Math.max(0, attackAt - 220);
+    const blend = (from: HybridPose, to: HybridPose, value: number) =>
+      this.setHybridPose({
+        zoom: from.zoom + (to.zoom - from.zoom) * value,
+        centerX: from.centerX + (to.centerX - from.centerX) * value,
+        centerY: from.centerY + (to.centerY - from.centerY) * value,
+      });
+    this.time.delayedCall(zoomAt, () =>
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: 220,
+        ease: 'Sine.easeInOut',
+        onUpdate: (t) => blend(wide, close, t.getValue() ?? 0),
+      }),
+    );
+    this.time.delayedCall(Math.max(settle + 280, zoomAt + 240), () =>
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        duration: 240,
+        ease: 'Sine.easeInOut',
+        onUpdate: (t) => blend(close, wide, t.getValue() ?? 0),
+        onComplete: () => this.restoreHybridWide(),
+      }),
+    );
+    return 580;
+  }
+
   // ------------------------------------------------------------------ ground
 
   private paintGround() {
     const { log } = this;
+    const stage = this.opts.hybrid
+      ? paintHybridStage(this, this.L, log, this.game.renderer.type === Phaser.WEBGL)
+      : undefined;
+    if (!stage && this.opts.visualV2 && this.game.renderer.type === Phaser.WEBGL) {
+      this.add
+        .tileSprite(0, HEADER, this.w, this.L.narrationY - HEADER, tilesetTexture(1), WALL_FRAMES.grass)
+        .setOrigin(0)
+        .setDepth(-11);
+    }
     const g = this.add.graphics().setDepth(-10);
     // Soft mown lanes so the rows read without a grid.
     for (let r = 0; r < log.board.rows; r++) {
-      g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, 0.55);
-      g.fillRect(0, this.boardY + r * this.cellH, this.w, this.cellH);
+      g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, this.opts.visualV2 ? 0.28 : 0.55);
+      g.fillRect(
+        stage?.left ?? 0,
+        this.boardY + r * this.cellH,
+        stage ? stage.right - stage.left : this.w,
+        this.cellH,
+      );
     }
+    if (this.opts.visualV2) paintArenaGroundTexture(g, this.L, log);
     // Grass tufts.
     g.fillStyle(0x6f9a3a, 0.8);
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; !stage && i < 90; i++) {
       const x = hash01(i, 1) * this.w;
       const y = HEADER + hash01(i, 2) * (this.h - HEADER - FOOTER);
       g.fillRect(x, y, 3, 2).fillRect(x + 2, y - 2, 2, 2);
@@ -356,8 +496,8 @@ export class ArenaScene extends Phaser.Scene {
       paintRiver(this, {
         centerX: this.cx(col),
         width: this.cellW,
-        top: HEADER,
-        bottom: this.L.narrationY,
+        top: stage?.top ?? HEADER,
+        bottom: stage?.bottom ?? this.L.narrationY,
         boardY: this.boardY,
         cellH: this.cellH,
         rows: log.board.rows,
@@ -372,7 +512,7 @@ export class ArenaScene extends Phaser.Scene {
     const edgeTop = this.boardY - 4;
     const edgeBottom = this.boardY + log.board.rows * this.cellH + 6;
     const n = Math.ceil(this.w / 44);
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; !stage && i < n; i++) {
       const x = (i + 0.5) * (this.w / n);
       if (terrain === 'forest') {
         this.tree(x, edgeTop, 0.28, i);
@@ -450,6 +590,10 @@ export class ArenaScene extends Phaser.Scene {
         cw * 0.95,
         ch * 0.22,
       );
+      return;
+    }
+    if (this.opts.visualV2) {
+      paintFortV2(gr, { kind: art.kind, x, y, cellW: cw, cellH: ch, hp, maxHp, broken });
       return;
     }
     const pw = cw * (art.kind === 'wall' ? 0.3 : 0.24);
@@ -559,6 +703,7 @@ export class ArenaScene extends Phaser.Scene {
         wet: false,
       };
       for (const f of figs) actor.motion.push(new FigureAnimator((req) => this.applyAnim(actor, f, req)));
+      if (s.unit === 'catapult') actor.engine = this.makeEngine(faction);
       this.actors.set(s.id, actor);
     }
   }
@@ -645,7 +790,7 @@ export class ArenaScene extends Phaser.Scene {
 
   /** Where figure `i` of a squad standing at (x, y) puts its feet: the cell slot plus a small seeded offset. */
   private slotPos(actor: Actor, i: number, x = actor.x, y = actor.y): { x: number; y: number } {
-    const o = squadSlots(this.cellW, this.cellH).figs[i] ?? { dx: 0, dy: 0 };
+    const o = squadSlots(this.cellW, this.cellH, this.opts.visualV2).figs[i] ?? { dx: 0, dy: 0 };
     const k = actor.id * 3 + i;
     const lean = this.homeDir(actor) * leanOf(actor.lean) * this.cellW;
     return {
@@ -686,7 +831,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private badgePos(actor: Actor): { x: number; y: number } {
-    const slots = squadSlots(this.cellW, this.cellH);
+    const slots = squadSlots(this.cellW, this.cellH, this.opts.visualV2);
     const lean = this.homeDir(actor) * leanOf(actor.lean) * this.cellW;
     return { x: actor.x + lean + slots.badge.dx, y: actor.y + slots.badge.dy };
   }
@@ -744,6 +889,7 @@ export class ArenaScene extends Phaser.Scene {
       const actor = this.actors.get(s.id);
       if (!actor) continue;
       actor.gone = s.state !== 'field';
+      this.resetEngine(actor);
       actor.dir = this.homeDir(actor);
       actor.lean = stand.get(s.id) ?? 'none';
       for (const t of actor.floats.items()) t.destroy();
@@ -824,7 +970,7 @@ export class ArenaScene extends Phaser.Scene {
       if (e.t !== 'hit' && e.t !== 'wall' && e.t !== 'heal') continue;
       const a = this.actors.get(e.s);
       if (!a) continue;
-      const land = LAND_AFTER[a.unit];
+      const land = a.engine ? ENGINE_LAND : LAND_AFTER[a.unit];
       if ((e.t === 'hit' || e.t === 'wall') && e.broken && !breaking) {
         breaking = true;
         this.time.delayedCall(attackAt + land, () => play('buildStart'));
@@ -837,10 +983,23 @@ export class ArenaScene extends Phaser.Scene {
       }
       if (e.t === 'hit') {
         heavy ||= !!e.crit;
-        if (a.unit === 'archer') this.time.delayedCall(attackAt + ARROW_RELEASE, () => this.arrow(e.s, e.to));
+        if (a.engine)
+          this.time.delayedCall(attackAt + ENGINE_RELEASE, () =>
+            this.lob(e.s, { squad: e.to, piece: e.piece }),
+          );
+        else if (a.unit === 'archer')
+          this.time.delayedCall(attackAt + ARROW_RELEASE, () =>
+            this.arrow(
+              e.s,
+              e.to,
+              this.opts.visualV2 && e.kill === 0 && (e.pieceDmg ?? 0) > 0 ? e.piece : undefined,
+            ),
+          );
         this.time.delayedCall(attackAt + land, () => this.land(e));
       } else if (e.t === 'wall') {
-        this.time.delayedCall(attackAt + land, () => this.pieceHit(e.piece, e.crit === true));
+        if (a.engine)
+          this.time.delayedCall(attackAt + ENGINE_RELEASE, () => this.lob(e.s, { piece: e.piece }));
+        this.time.delayedCall(attackAt + land, () => this.pieceHit(e.piece, e.crit === true, !!a.engine));
       } else {
         this.time.delayedCall(attackAt + land, () => this.heal(e.s, e.to, e.back));
       }
@@ -875,7 +1034,8 @@ export class ArenaScene extends Phaser.Scene {
     const ribbon = this.moments.get(r);
     if (ribbon) this.time.delayedCall(settle + 80, () => this.moment(ribbon, !breaking));
     const beat = closing ? Math.max(ROUND_BEAT, this.ms(SHUFFLE_MS) + 120) : ROUND_BEAT;
-    const length = Math.max(settle + beat, 700) + (ribbon ? MOMENT_HOLD : 0);
+    const cinematicHold = this.cinematicRound(r, attackAt, settle);
+    const length = Math.max(settle + beat, 700) + (ribbon ? MOMENT_HOLD : 0) + cinematicHold;
     this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
   }
 
@@ -884,6 +1044,7 @@ export class ArenaScene extends Phaser.Scene {
     const a = this.actors.get(id);
     if (!a) return 0;
     a.gone = false;
+    this.resetEngine(a);
     a.dir = this.homeDir(a);
     // Reserves come in from their own back edge.
     a.x = a.side === 'attacker' ? -24 : this.w + 24;
@@ -1103,7 +1264,7 @@ export class ArenaScene extends Phaser.Scene {
       const dist = Math.hypot(to.x - from.x, to.y - from.y);
       const ux = dist > 1 ? (to.x - from.x) / dist : 0;
       const uy = dist > 1 ? (to.y - from.y) / dist : 0;
-      const delay = this.reduced ? 0 : stagger(hash01, a.id, i, round);
+      const delay = this.reduced ? 0 : stagger(hash01, a.id, i, round, this.opts.visualV2);
       longest = Math.max(longest, delay);
       const gate = this.anim(a, f);
       // The middle figure sets off on the other foot, so the 3 never step in unison.
@@ -1118,7 +1279,7 @@ export class ArenaScene extends Phaser.Scene {
         ease: 'Linear',
         onUpdate: (t) => {
           const k = t.getValue() ?? 0;
-          const { p, over } = walkEase(k);
+          const { p, over } = walkEase(k, this.opts.visualV2 && !this.reduced);
           const lift = bobAt(k, steps) * bob;
           const px = from.x + (to.x - from.x) * p + ux * over * settle;
           const py = from.y + (to.y - from.y) * p + uy * over * settle;
@@ -1161,6 +1322,10 @@ export class ArenaScene extends Phaser.Scene {
     if (!a || a.gone) return;
     const tx = e.t === 'wall' ? (this.pieces.get(e.piece)?.x ?? a.x) : (this.actors.get(e.to)?.x ?? a.x);
     this.face(a, tx);
+    if (a.engine) {
+      this.fireEngine(a);
+      return;
+    }
     a.figs.forEach((f, i) => {
       if (!f.visible) return;
       // Through the gate: a figure still walking swings only once its walk is over.
@@ -1171,12 +1336,13 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** Arrows on an arc, turning along their path, with a small dust puff where they land. */
-  private arrow(fromId: number, toId: number) {
+  private arrow(fromId: number, toId: number, pieceId?: number) {
     const a = this.actors.get(fromId);
     const b = this.actors.get(toId);
     if (!a || !b) return;
-    const ex = this.badgePos(b).x;
-    const ey = b.y - this.cellH * 0.08;
+    const piece = pieceId === undefined ? undefined : this.pieces.get(pieceId);
+    const ex = piece ? piece.x - this.cellW * 0.45 : this.badgePos(b).x;
+    const ey = (piece?.y ?? b.y) - this.cellH * 0.08;
     a.figs.forEach((f, i) => {
       if (!f.visible) return;
       // The release: a small recoil, so every volley reads as a shot.
@@ -1215,14 +1381,20 @@ export class ArenaScene extends Phaser.Scene {
     const a = this.actors.get(e.s);
     if (!b) return;
     const away = a ? (b.x >= a.x ? 1 : -1) : -b.dir;
-    const figs = b.figs.filter((f) => f.visible);
+    const figs = b.figs.filter(
+      (f) => f.visible && (!this.opts.visualV2 || e.piece === undefined || e.kill > 0),
+    );
     for (const f of figs) {
       if (e.crit) f.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
       else f.setTint(0xff6a5a);
       this.time.delayedCall(e.crit ? 110 : 140, () => f.clearTint().setTintMode(Phaser.TintModes.MULTIPLY));
       if (!this.reduced) this.tweens.add({ targets: f, x: f.x + away * 3, duration: 80, yoyo: true });
     }
-    if (e.piece !== undefined) this.pieceHit(e.piece, false);
+    if (e.piece !== undefined) this.pieceHit(e.piece, false, !!a?.engine);
+    if (this.opts.visualV2 && !this.reduced && e.kill > 0 && a && a.unit !== 'archer') {
+      // One grounded impact at the actual target, not a fabricated attack or casualty.
+      this.fx('dust1', b.x - away * this.cellW * 0.15, b.y + this.cellH * 0.12, e.crit ? 0.48 : 0.3);
+    }
     if (e.kill > 0)
       // A blow struck from the water is weaker: smaller, water-tinted number.
       this.floatOn(
@@ -1243,12 +1415,135 @@ export class ArenaScene extends Phaser.Scene {
     }
   }
 
-  private pieceHit(id: number, heavy: boolean) {
+  private pieceHit(id: number, heavy: boolean, stone = false) {
     const art = this.pieces.get(id);
     if (!art) return;
     this.tweens.add({ targets: art.gr, alpha: 0.45, duration: 80, yoyo: true, repeat: 1 });
     if (this.reduced) return;
+    // A catapult stone hits harder than a blade: an explosion puff and the dust cloud.
+    if (stone) this.fx('explosion2', art.x - this.cellW * 0.45, art.y, 0.5);
     this.fx('dust2', art.x - this.cellW * 0.45, art.y, heavy ? 0.6 : 0.45);
+  }
+
+  // ------------------------------------------------------------------ catapult (Combat V2)
+
+  /** The machine: frame with the faction pennant, the arm (cocked), a log pile from the pack beside it. */
+  private makeEngine(faction: Faction): Engine {
+    ensureCatapultArt(this, faction);
+    const frame = this.add.image(0, 0, catapultFrameKey(faction));
+    const arm = this.add
+      .image(CATAPULT_PIVOT.x - CATAPULT_W / 2, CATAPULT_PIVOT.y - CATAPULT_H / 2, catapultArmKey)
+      .setOrigin(CATAPULT_ARM_ORIGIN.x, CATAPULT_ARM_ORIGIN.y)
+      .setAngle(CATAPULT_ARM.cocked);
+    const parts: Phaser.GameObjects.GameObject[] = [frame, arm];
+    if (this.textures.exists('ts:woodpile'))
+      parts.unshift(
+        this.add
+          .image(-CATAPULT_W * 0.42, CATAPULT_H * 0.3, 'ts:woodpile')
+          .setScale(0.3)
+          .setOrigin(0.5, 0.7),
+      );
+    const box = this.add.container(0, 0, parts).setVisible(false);
+    box.setScale(Math.min(this.cellW * 1.05, 62) / CATAPULT_W);
+    return { box, arm, fading: false };
+  }
+
+  /** The machine follows its crew, so it walks, steps back and falls with the squad. Called every frame. */
+  override update() {
+    for (const a of this.actors.values()) {
+      const e = a.engine;
+      if (!e) continue;
+      const seen = a.figs.filter((f) => f.visible);
+      e.box.setVisible(!a.gone || e.fading);
+      if (!seen.length) continue;
+      const x = seen.reduce((n, f) => n + f.x, 0) / seen.length;
+      const y = seen.reduce((n, f) => n + f.y, 0) / seen.length;
+      const k = Math.abs(e.box.scaleX);
+      e.box.setPosition(x, y - this.cellH * 0.12).setDepth(y - 1);
+      e.box.setScale(a.dir * k, k);
+    }
+  }
+
+  private fadeEngine(a: Actor) {
+    const e = a.engine;
+    if (!e) return;
+    e.fading = true;
+    this.tweens.add({
+      targets: e.box,
+      alpha: 0,
+      delay: this.reduced ? 0 : 200,
+      duration: this.ms(420),
+      onComplete: () => (e.fading = false),
+    });
+  }
+
+  /** Back to a fresh machine (replay, or a reserve squad walking in). */
+  private resetEngine(a: Actor) {
+    const e = a.engine;
+    if (!e) return;
+    this.tweens.killTweensOf(e.box);
+    this.tweens.killTweensOf(e.arm);
+    e.fading = false;
+    e.box.setAlpha(1);
+    e.arm.setAngle(CATAPULT_ARM.cocked);
+  }
+
+  /** The arm swings: forward fast, a short settle, then back to cocked (three drawn states). */
+  private fireEngine(a: Actor) {
+    const arm = a.engine?.arm;
+    if (!arm) return;
+    this.tweens.killTweensOf(arm);
+    if (this.reduced) {
+      arm.setAngle(CATAPULT_ARM.release);
+      this.time.delayedCall(220, () => arm.setAngle(CATAPULT_ARM.cocked));
+      return;
+    }
+    this.tweens.chain({
+      targets: arm,
+      tweens: [
+        { angle: CATAPULT_ARM.release, duration: ENGINE_RELEASE, ease: 'Quad.easeIn' },
+        { angle: CATAPULT_ARM.settle, duration: 220, ease: 'Sine.easeOut' },
+        {
+          angle: CATAPULT_ARM.cocked,
+          duration: ENGINE_SWING_MS - ENGINE_RELEASE - 220,
+          ease: 'Sine.easeInOut',
+        },
+      ],
+    });
+  }
+
+  /** The stone: a pack rock on a high arc from the machine to a wall piece or a squad, with a shadow-less puff at the end. */
+  private lob(fromId: number, to: { squad?: number; piece?: number | undefined }) {
+    const a = this.actors.get(fromId);
+    const box = a?.engine?.box;
+    if (!a || !box) return;
+    const piece = to.piece === undefined ? undefined : this.pieces.get(to.piece);
+    const foe = to.squad === undefined ? undefined : this.actors.get(to.squad);
+    const sx = box.x + a.dir * this.cellW * 0.3;
+    const sy = box.y - this.cellH * 0.45;
+    const ex = piece ? piece.x - this.cellW * 0.45 : foe ? this.badgePos(foe).x : sx + a.dir * this.cellW * 2;
+    const ey = (piece?.y ?? foe?.y ?? sy) - this.cellH * 0.08;
+    const lift = Math.max(30, Math.abs(ex - sx) * 0.5);
+    const key = this.textures.exists('ts:rock:2') ? 'ts:rock:2' : '';
+    const art = key
+      ? this.add.image(sx, sy, key).setScale(0.28 * this.fxScale)
+      : this.add.circle(sx, sy, 5 * this.fxScale, 0x5a4a3c).setStrokeStyle(1.5, WORLD.ink);
+    art.setDepth(DEPTH_FX);
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: this.ms(ENGINE_FLIGHT),
+      onUpdate: (tw) => {
+        const t = tw.getValue() ?? 0;
+        art.setPosition(sx + (ex - sx) * t, sy + (ey - sy) * t - lift * 4 * t * (1 - t));
+        if (!this.reduced && 'setRotation' in art) art.setRotation(t * 9 * a.dir);
+      },
+      onComplete: () => {
+        // A wall piece shows its own explosion when the hit lands (pieceHit); a squad gets a dust puff.
+        if (!this.reduced && !piece) this.fx('dust1', art.x, art.y, 0.4);
+        art.destroy();
+      },
+    });
   }
 
   private heal(healerId: number, id: number, back: number) {
@@ -1306,6 +1601,7 @@ export class ArenaScene extends Phaser.Scene {
     const edge = a.side === 'attacker' ? -40 : this.w + 40;
     a.dir = edge < a.x ? -1 : 1;
     this.floatOn(a, 'هربوا!', '#ffe7a8');
+    this.fadeEngine(a);
     a.figs.forEach((f, i) => {
       if (!f.visible) return;
       f.setFlipX(a.dir < 0);
@@ -1342,10 +1638,16 @@ export class ArenaScene extends Phaser.Scene {
     this.setWet(a, false);
     a.badge.setVisible(false);
     a.figs.forEach((f, i) => this.fall(f, i * 70));
+    this.fadeEngine(a);
     if (!this.reduced) this.fx('dust2', a.x, a.y + this.cellH * 0.2, 0.45);
   }
 
-  private fx(name: 'dust1' | 'dust2' | 'explosion1' | 'splash', x: number, y: number, scale: number) {
+  private fx(
+    name: 'dust1' | 'dust2' | 'explosion1' | 'explosion2' | 'splash',
+    x: number,
+    y: number,
+    scale: number,
+  ) {
     const key = fxKey(name);
     if (!this.anims.exists(key)) return;
     const s = this.add
@@ -1410,6 +1712,7 @@ export class ArenaScene extends Phaser.Scene {
       return;
     }
     this.finished = true;
+    this.restoreHybridWide();
     this.playing = false;
     this.refreshSeals();
     const winner = this.log.summary.winner;
@@ -1452,6 +1755,7 @@ export class ArenaScene extends Phaser.Scene {
     }
     this.time.removeAllEvents();
     this.tweens.killAll();
+    this.restoreHybridWide();
     this.time.paused = false;
     this.anims.resumeAll();
     this.round = this.log.rounds.length;
@@ -1480,21 +1784,43 @@ export class ArenaScene extends Phaser.Scene {
       ['defender', this.w - 12 - barW],
     ];
     for (const [side, x] of sides) {
-      const name = kitText(this, side === 'attacker' ? x : x + barW, 20, this.names[side], {
-        size: 14,
-        bold: true,
-        color: COLORS.cream,
-        align: side === 'attacker' ? 'start' : 'end',
-        stroke: '#2b2118',
-      });
+      const name = kitText(
+        this,
+        side === 'attacker' ? x : x + barW,
+        this.opts.visualV2 ? 14 : 20,
+        this.names[side],
+        {
+          size: 14,
+          bold: true,
+          color: COLORS.cream,
+          align: side === 'attacker' ? 'start' : 'end',
+          stroke: '#2b2118',
+        },
+      );
       // Names hang from the outer edge whatever their script.
       name.setOrigin(side === 'attacker' ? 0 : 1, 0.5).setDepth(DEPTH_UI + 1);
       if (name.width > barW) name.setScale(barW / name.width);
       const base = this.add.graphics().setDepth(DEPTH_UI + 1);
-      base.fillStyle(0x3a2210, 1).fillRoundedRect(x, 40, barW, 12, 6);
-      base.lineStyle(1.5, 0x1b1410, 1).strokeRoundedRect(x, 40, barW, 12, 6);
+      const barY = this.opts.visualV2 ? 30 : 40;
+      base.fillStyle(0x3a2210, 1).fillRoundedRect(x, barY, barW, 12, 6);
+      base.lineStyle(1.5, 0x1b1410, 1).strokeRoundedRect(x, barY, barW, 12, 6);
       const fill = this.add.graphics().setDepth(DEPTH_UI + 2);
-      this.bars[side] = { fill, w: barW, x, y: 40 };
+      this.bars[side] = { fill, w: barW, x, y: barY };
+      if (this.frames[0]?.cohesion) {
+        // Combat V2: the same wood-and-fill bar, thinner and gold, so strength and cohesion read apart.
+        const cy = this.opts.visualV2 ? 62 : 56;
+        const cbase = this.add.graphics().setDepth(DEPTH_UI + 1);
+        cbase.fillStyle(0x3a2210, 1).fillRoundedRect(x, cy, barW, 6, 3);
+        cbase.lineStyle(1.5, 0x1b1410, 1).strokeRoundedRect(x, cy, barW, 6, 3);
+        this.cohesionBars[side] = { fill: this.add.graphics().setDepth(DEPTH_UI + 2), w: barW, x, y: cy };
+      }
+      if (this.opts.visualV2)
+        this.troopCounts[side] = kitText(this, x + barW / 2, 54, '', {
+          size: 14,
+          bold: true,
+          color: COLORS.cream,
+          align: 'center',
+        }).setDepth(DEPTH_UI + 2);
     }
     this.roundText = kitText(this, this.w / 2, 32, '', {
       size: 20,
@@ -1529,6 +1855,8 @@ export class ArenaScene extends Phaser.Scene {
     for (const side of ['attacker', 'defender'] as const) {
       const bar = this.bars[side];
       if (!bar) continue;
+      const count = this.troopCounts[side];
+      if (count) setKitText(count, arDigits(frame.men[side]));
       const fillW = Math.max(0, (bar.w - 4) * frame.strength[side]);
       bar.fill.clear();
       if (fillW > 0) {
@@ -1536,6 +1864,17 @@ export class ArenaScene extends Phaser.Scene {
         // Each bar drains towards the middle of the screen.
         const x = side === 'attacker' ? bar.x + 2 : bar.x + bar.w - 2 - fillW;
         bar.fill.fillRoundedRect(x, bar.y + 1, fillW, 10, Math.min(5, fillW / 2));
+      }
+    }
+    for (const side of ['attacker', 'defender'] as const) {
+      const bar = this.cohesionBars[side];
+      if (!bar) continue;
+      const fillW = Math.max(0, (bar.w - 4) * ((frame.cohesion?.[side] ?? 100) / 100));
+      bar.fill.clear();
+      if (fillW > 0) {
+        bar.fill.fillStyle(frame.cohesion && frame.cohesion[side] <= 30 ? 0xd9a23b : 0xf2c14e, 1);
+        const x = side === 'attacker' ? bar.x + 2 : bar.x + bar.w - 2 - fillW;
+        bar.fill.fillRoundedRect(x, bar.y + 1, fillW, 4, Math.min(2, fillW / 2));
       }
     }
     if (this.roundText)
@@ -1625,7 +1964,7 @@ export class ArenaScene extends Phaser.Scene {
     const { log, names } = this;
     const winner = log.summary.winner;
     const pw = Math.min(this.w - 24, 360);
-    const ph = 318;
+    const ph = 350;
     const top = Math.max(HEADER + 46, (this.h - FOOTER - ph) / 2 + 20);
     const x0 = (this.w - pw) / 2;
     const dim = this.add
@@ -1652,11 +1991,16 @@ export class ArenaScene extends Phaser.Scene {
       width: pw - 48,
       color: winner === 'attacker' && this.opts.kind === 'march' ? COLORS.bad : COLORS.ink,
     });
+    const evidence = kitText(this, this.w / 2, top + 102, resultEvidence(log), {
+      size: 14,
+      align: 'center',
+      width: pw - 48,
+    });
     const rows = (['attacker', 'defender'] as const).map((side, i) => {
       const l = side === 'attacker' ? attacker : losses(log, side);
       return kitRow(this, {
         x: x0 + 20,
-        y: top + 94 + i * 62,
+        y: top + 126 + i * 62,
         w: pw - 40,
         title: `${side === 'attacker' ? 'المهاجم' : 'المدافع'} · ${names[side]}`,
         subtitle: lossLine(l),
@@ -1688,7 +2032,7 @@ export class ArenaScene extends Phaser.Scene {
             ? this.opts.onOpenGame?.()
             : this.opts.onClose(),
     });
-    this.card = [dim, panel, ribbon, effect, ...rows, again, second];
+    this.card = [dim, panel, ribbon, effect, evidence, ...rows, again, second];
     this.card.forEach((o, i) => (o as Phaser.GameObjects.Image).setDepth(DEPTH_UI + 10 + i));
     if (!this.reduced && !instant) {
       for (const o of this.card) (o as Phaser.GameObjects.Image).setAlpha(0);

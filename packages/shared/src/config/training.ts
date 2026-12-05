@@ -1,6 +1,6 @@
 /**
  * v2 training, garrison and upkeep (GDD §5, §7). First-pass balance values; logic lives in `training/*.ts`.
- * Units are the five of the v2 sim (`SIM_UNITS`).
+ * Units are the five of the v2 sim (`SIM_UNITS`) plus the Combat V2 catapult (`ALL_SIM_UNITS`).
  */
 import type { SimUnit } from './battleSim.ts';
 import type { StockAmounts, StockCost } from './economy.ts';
@@ -56,6 +56,20 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     seconds: 50,
     unlockLevel: 1,
     upkeep: { food: 1, gold: 0.25 },
+  },
+  /**
+   * Combat V2 seasons only (`planTrain` refuses it elsewhere). A squad is 5 men (`FORMATION.squadMaxByUnit`);
+   * 5 catapults cost about the same as the 15-man archer squad (batch of 5: food 300, wood 500, iron 150, gold 75
+   * against 375/600/75/0), take the same barracks time (750 s) and the same upkeep (food 15, gold 3.75 per hour).
+   */
+  catapult: {
+    id: 'catapult',
+    nameAr: 'منجنيق',
+    pluralAr: 'مجانيق',
+    cost: { food: 60, wood: 100, iron: 30, gold: 15 },
+    seconds: 150,
+    unlockLevel: 2,
+    upkeep: { food: 3, gold: 0.75 },
   },
   healer: {
     id: 'healer',

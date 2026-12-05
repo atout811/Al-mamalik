@@ -21,7 +21,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
-import { seasonClock } from './clock.ts';
+import { seasonClock, seasonClashClock } from './clock.ts';
 import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
 
@@ -200,7 +200,9 @@ export async function readSeasonMap(
       )
     : [];
   const memory = new Map(sightings.map((s) => [s.region_id, s]));
-  const clock = await seasonClock(db, season.id);
+  const baseClock = await seasonClock(db, season.id);
+  const dailyClash = Boolean(await seasonClashClock(db, season.id));
+  const clock = dailyClash ? { ...baseClock, truce: false } : baseClock;
   const visibleList = [...visible];
   const sites = await sitesBy(db, visibleList);
   const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
@@ -335,7 +337,7 @@ export async function readSeasonMap(
   });
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
-    season: { ...season, clock },
+    season: { ...season, clock, ...(dailyClash ? { dailyClash: true } : {}) },
     myKingdomId: kingdomId,
     kingdoms: kingdoms.map((k) => ({
       id: k.id,

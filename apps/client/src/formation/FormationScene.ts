@@ -16,7 +16,6 @@ import {
   BATTLE_SIM,
   boardSquadCap,
   FORMATION,
-  SIM_UNITS,
   TRAIN_UNITS,
   type RegionFormationView,
   type SimSideId,
@@ -52,6 +51,8 @@ import {
 } from '../ui/tsAssets.ts';
 import { paintRiver } from '../ui/riverArt.ts';
 import { squadSlots } from '../arena/layout.ts';
+import { rosterUnits } from '../rules.ts';
+import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
 import { drawTerrainGlyph } from './terrainGlyph.ts';
 import { featureSpot, FORD_LABEL, terrainMarks, type TerrainMarks } from './terrainMarks.ts';
 import {
@@ -97,6 +98,7 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   spearman: 'lancer',
   archer: 'archer',
   healer: 'monk',
+  catapult: 'pawn', // placeholder: Combat V2 catapult art is UI work
 };
 const SPRITE_SCALE: Record<TsUnit, number> = { pawn: 1, warrior: 1, lancer: 0.69, archer: 1, monk: 1 };
 const PIECE_NAME = { fence: 'سياج', wall: 'سور', tower: 'برج' } as const;
@@ -635,15 +637,25 @@ export class FormationScene extends Phaser.Scene {
   private squadArt(unit: SimUnit, size: number, x: number, y: number, cw: number, chh: number, fig: number) {
     const c = this.add.container(x, y);
     const slots = squadSlots(cw, chh);
+    if (unit === 'catapult') {
+      // One machine in the cell (never three): drawn in code, faction pennant, count badge as for any squad.
+      ensureCatapultArt(this, this.opts.faction);
+      const img = this.add
+        .image(0, slots.figs[1]?.dy ?? 0, catapultIconKey(this.opts.faction))
+        .setOrigin(0.5, 0.7);
+      img.setScale(Math.min(cw * 0.9, 58) / CATAPULT_W).setFlipX(true);
+      c.add(img);
+    }
     const u = SPRITE[unit];
     const key = unitTexture(this.opts.faction, u, 'idle' as never);
     const shown = size >= 10 ? 3 : size >= 5 ? 2 : 1;
-    slots.figs.slice(3 - shown).forEach((s, i) => {
-      const f = this.add.sprite(s.dx, s.dy, key, 0).setOrigin(0.5, 0.66);
-      f.setScale((fig / 76) * SPRITE_SCALE[u]).setFlipX(true);
-      if (!this.reduced && this.anims.exists(key)) f.play({ key, startFrame: (i * 3 + size) % 6 });
-      c.add(f);
-    });
+    if (unit !== 'catapult')
+      slots.figs.slice(3 - shown).forEach((s, i) => {
+        const f = this.add.sprite(s.dx, s.dy, key, 0).setOrigin(0.5, 0.66);
+        f.setScale((fig / 76) * SPRITE_SCALE[u]).setFlipX(true);
+        if (!this.reduced && this.anims.exists(key)) f.play({ key, startFrame: (i * 3 + size) % 6 });
+        c.add(f);
+      });
     const bg = this.add.graphics();
     bg.fillStyle(this.opts.tint, 1).lineStyle(1.5, WORLD.ink, 1);
     bg.fillRoundedRect(-17, slots.badge.dy - 9, 34, 18, 6).strokeRoundedRect(
@@ -768,8 +780,9 @@ export class FormationScene extends Phaser.Scene {
       return;
     }
     const left = remaining(this.draft, ctx);
-    SIM_UNITS.forEach((u, i) => {
-      const r = trayCard(this.L, i);
+    const roster = rosterUnits();
+    roster.forEach((u, i) => {
+      const r = trayCard(this.L, i, roster.length);
       const count = left[u] ?? 0;
       // Greyed only when none are left (a few under the squad minimum still show, and explain on tap).
       const none = count === 0;
@@ -779,13 +792,22 @@ export class FormationScene extends Phaser.Scene {
       bg.fillStyle(none ? 0xc9bb98 : WORLD.paper, 1).lineStyle(picked ? 3 : 2, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
       card.add(bg);
+      ensureCatapultArt(this, this.opts.faction);
       const key = unitTexture(this.opts.faction, SPRITE[u], 'idle' as never);
-      const fig = this.add
-        .sprite(r.x + r.w / 2, r.y + r.h * 0.3, key, 0)
-        .setOrigin(0.5, 0.62)
-        .setScale((Math.min(r.w * 0.55, 36) / 76) * SPRITE_SCALE[SPRITE[u]])
-        .setFlipX(true)
-        .setAlpha(none ? 0.4 : 1);
+      const fig =
+        u === 'catapult'
+          ? this.add
+              .image(r.x + r.w / 2, r.y + r.h * 0.3, catapultIconKey(this.opts.faction))
+              .setOrigin(0.5, 0.7)
+              .setScale(Math.min(r.w * 0.9, 46) / CATAPULT_W)
+              .setFlipX(true)
+              .setAlpha(none ? 0.4 : 1)
+          : this.add
+              .sprite(r.x + r.w / 2, r.y + r.h * 0.3, key, 0)
+              .setOrigin(0.5, 0.62)
+              .setScale((Math.min(r.w * 0.55, 36) / 76) * SPRITE_SCALE[SPRITE[u]])
+              .setFlipX(true)
+              .setAlpha(none ? 0.4 : 1);
       card.add(fig);
       const name = kitText(this, r.x + r.w / 2, r.y + r.h - 38, TRAIN_UNITS[u].pluralAr, {
         size: 13,
@@ -1158,9 +1180,10 @@ export class FormationScene extends Phaser.Scene {
       return { kind: 'reserve' };
     }
     if (this.sel?.kind !== 'squad' && !this.piecesMode && inRect(this.L.tray, x, y)) {
-      for (let i = 0; i < SIM_UNITS.length; i++) {
-        const u = SIM_UNITS[i];
-        if (u && inRect(trayCard(this.L, i), x, y)) return { kind: 'tray', unit: u };
+      const roster = rosterUnits();
+      for (let i = 0; i < roster.length; i++) {
+        const u = roster[i];
+        if (u && inRect(trayCard(this.L, i, roster.length), x, y)) return { kind: 'tray', unit: u };
       }
     }
     return null;

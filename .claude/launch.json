@@ -24,6 +24,20 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@mamalik/client", "playtest"],
       "port": 5180
+    },
+    {
+      "name": "playtest-v2-api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["playtest:start", "--players", "4", "--speed", "360", "--reset", "--combat-v2"],
+      "env": { "PLAYTEST_DIR": ".playtest-v2", "PLAYTEST_API_PORT": "3110", "PLAYTEST_CLIENT_PORT": "5190" },
+      "port": 3110
+    },
+    {
+      "name": "playtest-v2-client",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@mamalik/client", "playtest"],
+      "env": { "PLAYTEST_DIR": ".playtest-v2", "PLAYTEST_API_PORT": "3110", "PLAYTEST_CLIENT_PORT": "5190" },
+      "port": 5190
     }
   ]
 }

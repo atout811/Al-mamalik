@@ -20,6 +20,7 @@ const arg = (name: string, d: string) => {
 const players = Math.min(12, Math.max(3, Number(arg('players', '6'))));
 const seed = arg('seed', '1');
 const days = Number(arg('days', String(ROOM.seasonDays)));
+const dailyClash = process.argv.includes('--daily-clash');
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 5, 7); // 09:00 Cairo
@@ -36,6 +37,7 @@ const app = buildApp({
   db,
   verifyToken: async (token) => ({ id: token.slice(5) }),
   now: () => clock,
+  dailyClash,
   makeMap: (n) => seasonMapMaker(n, `${seed}-map`),
   newSeed: () => `${seed}-battle-${seedCounter++}`,
 });
@@ -125,6 +127,27 @@ for (let h = 1; h <= hours; h++) {
     dayRows.push(row);
     violations.push(...(await checkInvariants(db, seasonId, day, clock, bots, maps)));
   }
+}
+if (dailyClash) {
+  const battles = await db.query<{ fought_at: Date }>(
+    `select fought_at from battles where season_id = $1 and kind = 'march'`,
+    [seasonId],
+  );
+  for (const b of battles)
+    if (toLocal(b.fought_at.getTime()).hour !== 21)
+      violations.push(`battle outside Cairo clash: ${b.fought_at.toISOString()}`);
+  const journals = await db.query<{ published_at: Date; data: { battleTotal: number } }>(
+    `select published_at, data from chronicle_entries where season_id = $1 and kind = 'daily'`,
+    [seasonId],
+  );
+  for (const j of journals) {
+    const expected = battles.filter((b) => b.fought_at.getTime() === j.published_at.getTime()).length;
+    if (j.data.battleTotal !== expected)
+      violations.push(
+        `clash journal mismatch ${j.published_at.toISOString()}: ${j.data.battleTotal} vs ${expected}`,
+      );
+  }
+  console.log(`Daily clash checks: ${battles.length} battles, ${journals.length} journals`);
 }
 const stats = await renderReport({
   db,

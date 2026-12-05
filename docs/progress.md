@@ -1,5 +1,391 @@
 # Progress
 
+## Current handoff — Combat V2 (2026-12-04)
+
+**Resume here, not the historical build plan below.** The director approved the Combat V2 direction after the
+five-agent design review: make formation choices meaningful, improve battle readability and spectacle, and
+make losses explainable. Preserve async fairness, 21:00 Cairo clash, server authority, seeded replay, Phaser
+only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not wired in production.
+
+### Checkout and state
+- Owner workflow decision (2026-12-04): continue approved work autonomously through checkpoints, report
+  results/decisions, and pause only for material unapproved decisions or concrete blockers. Both instruction files updated.
+- Daily clash shared-clock checkpoint (2026-12-04): `time/clash.ts` and `config/season.ts` implement 18:00
+  eligible cutoff, 21:00 Cairo clash and immediate warning; accelerated virtual civil clocks scale each phase.
+  Morning uses 09:00 (existing convention, exact hour was unspecified). Four tests passed for boundaries,
+  DST, speed 8 and rollover; shared typecheck passed. Not connected to server yet. No live scheduling change.
+- Daily clash staged server checkpoint (2026-12-04): internal per-season `config.dailyClash` flag (not
+  enabled by season creation yet). `services/clock.ts`, `march.ts`, `journal.ts`, `events.ts` implement direct
+  adjacency, immediate warning, shared clash/journal transaction, dispatch order, morning return, season-end
+  rejection, season-scoped due-event processing and fail-closed guard for missing/pending/failed events.
+  Map payload and warning sheet expose dominant type; exact counts stay tower-level-2 gated. Map target
+  picker respects adjacency and ignores truce for flagged seasons. Five staged integration tests pass,
+  including post-cutoff deferral, instant warning/tower privacy, same-region residual bandit garrison,
+  no duplicate battle/journal, final season cutoff and a missing clash refusing recalls. Shared clock tests
+  passed. No live season converted, no migration or deployment. Full regression in progress.
+- Daily clash continuation (2026-12-04): `AppDeps.dailyClash` can stage a fresh season atomically with its
+  first 21:00 journal and no night truce; not enabled in production `main.ts`. Inbox warning includes the
+  permitted dispatch intel. Owner approved one remaining free guard pool per region per clash; GDD §7
+  and decisions updated. `resolveRegionDefence` accepts a remaining limit, battle log tracks exact guard
+  survivors separately from real levy and occupation clears the pool. Two sequential player-raid tests
+  (guard only, guard + real levy) pass; bandit order test remains passing. No generated guard persisted.
+- Bot checkpoint: `pnpm playtest:season --players 6 --seed 7 --days 21 --daily-clash --out
+  .playtest/season-report/daily-clash-s7` passed (60 march battles, 21 journals, zero invariant violations;
+  all fought at 21:00 local and journal totals match). In-process fake clock, not actual mobile or Postgres concurrency.
+- Final regression: 99 test files / 1,649 tests passed (`pnpm exec vitest run --reporter=dot --silent
+  --testTimeout=15000`); default-timeout earlier run hit a CORS fixture timeout, no functional failure on
+  rerun. Workspace typechecks and touched-code lint passed. Staged flag remains off by default.
+- Activation gate remains: real Postgres command-vs-worker concurrency; recovery of failed/cancelled clash
+  events (fail-closed only so far); ownership-change guard and newly occupying kingdom warning semantics;
+  accelerated server season speed and real mobile UI validation. Keep feature staged until verified.
+- Working branch: `v2-balance`. User explicitly allowed working here without commit/merge after Git branch
+  creation and managed-worktree creation failed. This is a session-specific exception, not a new branch policy.
+- Changes are **uncommitted**. Run `git status --short` and `git diff` first; preserve both the earlier edits to
+  `docs/decisions.md` / `docs/progress.md` and the later Combat V2 edits. Do not discard or auto-merge.
+- No live deployment, database migration, or production balance change has been made.
+
+### Completed in code
+- `packages/shared/src/battle/normalize.ts` and `normalize.test.ts`: opt-in candidate using 15-person
+  normalized squads, preferred placement, a board cap of 8 per side, overflow and explicit reserves.
+  All input troops accounted for; candidate logs use a separate version. Exported via `battle/index.ts`;
+  candidate config in `packages/shared/src/config/battleSim.ts`. The production simulator is unchanged.
+- `apps/client/src/arena/ArenaDemo.tsx`: DEV-only comparison flag `combat=v2` (no server or login required).
+- `apps/server/src/services/formations.ts` and `apps/server/src/formations.test.ts`: fixed home guard leaking
+  into editable formations and template unlink. Guard remains separate in the editor and still fights.
+- Validation: 95 test files / 1,627 tests passed; all workspace typechecks and touched-code lint passed.
+  Visual/mobile gate remains open (earlier local browser attempts blocked).
+- Replay/formation UX checkpoint (2026-12-04): `arena/narration.ts` no longer gives the attacker credit for
+  tied kills; `ArenaScene.ts` shows the terminal reason and recorded broken defenses or rout count on the
+  existing paper result card. `formation/layout.ts` reflows the reserve strip into two rows and increases
+  tray spacing; all 1–8 slots are at least 44 px at 360/390/430 width in geometry tests. No new art or
+  components. `arena.test.ts`, `formation/layout.test.ts` and `battle/golden.test.ts`: 24 tests passed;
+  touched-code ESLint passed. Rendering/Arabic/touch interactions not verified: browser navigation denied.
+- Final regression after expanded diagnostics and UX: 96 test files / 1,633 tests passed (`pnpm exec vitest
+  run --reporter=dot --silent`), all four workspace typechecks and touched-code ESLint passed; production
+  golden fixtures passed. Branch creation retried and failed (read-only `.git/refs`); still on `v2-balance`,
+  uncommitted, with prior user changes intact.
+- Post-option-B regression (2026-12-04): 98 test files / 1,636 tests passed (`pnpm exec vitest run
+  --reporter=dot --silent`), all four workspace typechecks, touched-code ESLint and legacy golden fixtures
+  passed. New reserve/target diagnostics and retry regression are experimental; default production unchanged.
+
+### Evidence and decisions still open
+- Foundation diagnostic checkpoint (2026-12-04): added opt-in `experiment` flags in `battleSim.ts` / `sim.ts`
+  and reproducible `battle/foundation.test.ts` (11,200 runs, 100 common seeds per cell, 4 terrains, 7 matchups,
+  4 variants). All troop accounting checks passed. Plain mixed mirror permanent loss A/D 92/91%; attack
+  floor 25% = 92/91%, 50% = 93/92%; neither solves attrition. Fixed-deployment ~+10% still wins 96–99%
+  on plain. Greedy-stall detour reduces mountain sword mirror timeouts from 99% to 88%, insufficient;
+  river sword attacker wins 2% baseline / 0% detour. No variant selected; default simulator config unchanged.
+  The early-leader metric is net casualty share at round 5, not engaged combat power.
+- Combat reviewer independently ran 13,600 exploratory simulations: guaranteed rout at 50% reduces plain
+  mirror losses to ~69/68%, but normalized +50% attacks versus level-2 fort fall from 17% wins to 0% on
+  plain; reject as-is. Normalization ordering/overflow and missing squad orders can confound size comparisons.
+  Cross-review: the detour is only a stall fallback to the same foe, not full pathfinding; add reachable-target
+  routing, reserve retry, deployed/reserve counts and fort breach tests before proposing rules. All findings
+  are simulated/code-observed, not friend-playtest evidence.
+- Follow-up reachability checkpoint (2026-12-04): experimental `reachableTarget` performs weighted search
+  to any reachable attack cell with existing water delay; expanded `foundation.test.ts` to 24,000 runs
+  (5 variants, 4 terrains, 12 scenarios, 100 seeds). Includes mirrored careless formations, wall breach at
+  +50%, fixed vs pre-normalization size changes, and legal board/rock move checks. Passed accounting and
+  movement checks. Plain mirror win 42% -> 49%, but permanent loss 92/91% -> 93/93%; mountain sword
+  mirror timeouts 99% -> 90%, river sword wins 2% -> 1%. +50% normalized into 3 walls: plain wins 26% ->
+  44%, forest 79% -> 94%, mountain 3% -> 0%. Pre-normalization +10% remains 99% wins on plain (114 vs
+  113 initially deployed soldiers; rest are reserves). This is a diagnostic, not a viable final rule.
+  Movement legality checks do not prove no oscillation or that wall interactions are optimal.
+- 30,900 prototype runs across the three experiments (8,100 + 8,400 + 14,400), plus earlier review sweeps.
+  Normalization reduces 2x60 vs 8x15 sword stacking from 100% to 47% attacker wins on plain; no claim that
+  all battles are balanced. At +10% mixed troops, wins still 98–99%; equal-army attacker casualties ~92%.
+  Rough terrain sword-only attacks win ~1% due to pathing/timeout. All candidate sizes and numbers remain
+  experimental; do not silently change GDD or connect the candidate to real battles.
+- Prior damage caps and power-curve variants either preserved or reversed the dominant stacking strategy.
+  Do not rerun the same narrow tests as a substitute for fixing attrition, targeting and timeout.
+- Owner approved option B (2026-12-04): modest numerical advantage remains tactically contestable.
+  GDD §8 and decisions updated: exploratory 65–80% at +15% comparable armies; 90%+ at substantially
+  greater advantage, not a guarantee across terrain or forts. Specific candidate mechanics still unapproved.
+- Reserve checkpoint (2026-12-04): `battle/reserveExperiment.test.ts` adds 86,400 held-out runs (4 variants,
+  4 terrains, forts 0/1/3, +0/10/15/30/50%, mirrored sides, 200 seeds/cell). Retry blocked vacancies and
+  delay reinforcement 2/4 extra rounds are opt-in flags; direct 1x1-board test reproduces a lost entry
+  and confirms retry enters on round 2. Plain equal baseline 48.5% attacker wins, 92/91% permanent loss.
+  +15% stronger side wins 100/99.5% (attacker/defender); retry unchanged on highlighted cases, delays still
+  98.5–99%. +50% attack into level-3 fort on plain drops from 4% to 0–0.5% with delays. Reject delays as
+  a balance solution. Accounting checks and legacy golden fixtures pass; no live rule change.
+- Combat specialist held-out allocation sweep (11,200 runs): cap 20 vs 15 improves +50% attacks against
+  level-2 fort from 17% to 92% plain, but +15% plain win stays 98–100%, mountain fort remains difficult.
+  Separate 3,200 run replay-only army-morale threshold study at 50% depletion reduces plain equal losses
+  to ~51%, but ends after ~5.6 rounds and harms fortress attacks; reject as universal rule. Wounded vs
+  permanent casualties is a distinct future hypothesis, not approved.
+- Targeting checkpoint (2026-12-04): `battle/targetExperiment.test.ts` compares baseline vs predicted
+  damage reservation across 16,000 held-out runs (4 terrains, 10 matchups, 200 seeds, 2 variants). The
+  opt-in candidate respects focus/archer priorities, avoids predicted overkill when alternatives exist,
+  and exposes skipped-attack diagnostics separately from stored logs. Plain equal wasted attacks per
+  side drop 5.57/5.29 to 2.16/2.12, but +15% larger-side wins remain 97.5–99%; plain +50% against
+  level-2 fort drops 17.5% to 0%. Equal losses rise 91/91% to 93/92%. Reject as standalone balance
+  change; accounting and production golden fixtures pass. No proof of fun or usability.
+- Cross-review/director synthesis: do not combine rejected variants or continue blind parameter tuning.
+  Reserve retry is a liveness candidate only; idle rounds mean no decisive logged event, backtracks mean
+  immediate return to a prior cell, neither proves a stall. Next isolate new engagement model with
+  per-round deployed strength, reserve timing, suppression and combat-capacity feedback; separately assess
+  wounded/persistent losses. New rules need owner approval before wiring live combat. Approved daily clash
+  and existing UI verification can proceed independently.
+- Combat specialist continuation (2026-12-04; simulated, scratch only): 37,600 held-out runs across
+  retarget/spillover, replay-only breakthrough conditions, and six varied placements. +15% larger attacker
+  still wins average 91–99% across terrains with varied plans. Conserved spillover reduces wasted hits but
+  worsens fortress attacks; micro reserve waves did not outperform concentrated reserve; discard as balance
+  fixes. Breakthrough criteria rarely trigger because current movement chases elimination. Candidate objective-aware
+  movement/engagement requires a distinct prototype before a rule recommendation.
+- Engagement-model checkpoint (2026-12-04, Claude; simulated): combat-designer proposed M1 (effective strength
+  `min(frontCap, size×(men/size)^0.5)` + archer suppression ×0.85) and M2 (side cohesion, break + 15% pursuit,
+  back-column push, flank ×1.3). Both opt-in in `battleSim.ts` (`experiment.effectiveStrength`, `.cohesion`) and
+  `sim.ts`; `types.ts` adds `cohesion`/`break` events and reason `broken`. New
+  `battle/engagementExperiment.test.ts` (4 same-composition plans, 16 pairs, 4 terrains, +0/15/30/50, forts
+  2/3, 100 held-out seeds/cell, ~26k runs/variant). Baseline/M1/M2/M1+M2: plain +15 larger wins 96/95/88/87%;
+  equal plain loser dead 74/74/76/76%, winner dead 41/41/38/37%; +50 vs fort2 plain 9/46/5/25%, mountain 0%
+  everywhere; M2 ends every equal plain fight by break (~round 14). No variant passes the +15%, fort or
+  loser-dead thresholds; no rule proposed. Verified: experiment + golden 13/13 tests, shared 554 tests,
+  `pnpm -r typecheck` clean; default sim unchanged. Cross-review: all plans share one composition, so the
+  test cannot measure counters; "same-plan ≥85%" conflicts with plan-averaged 65–80%; dead/wounded split is a
+  fixed diagnostic formula, not sim output. Observed fort confound: the defender "line" plan puts squads on
+  wall cells [0,1–3] and tower cells [1,1],[1,3]; `validateSide` never rejects squad-on-piece (GDD §8 says
+  archers stand on towers; squads on walls unspecified). Fort numbers unreliable. Director recommendation
+  (not approved): settle squad-on-piece rule, add asymmetric compositions, re-measure baseline vs M1+M2,
+  tune M2 only against an owner-stated battle-feel target. Owner answered 2026-12-05 (decisions.md, GDD §8).
+- Fort placement + re-measure checkpoint (2026-12-05, Claude via Sonnet agent; verified by orchestrator):
+  new `battle/placement.ts` (one rule for sim, server, client): only archers on towers, nobody on walls. Sim
+  `validateSide` rejects violations; server save returns `formation_bad_placement` (409, Arabic text in
+  `format.ts`); `formationToSimSide` deterministically relocates legacy illegal squads (nearest free legal
+  cell, else reserve; totals exact); client `formation/draft.ts` blocks illegal drops. Arena dummy `walled`
+  made legal; `sweep.test.ts` wall test now puts guard behind the wall (break-rate threshold 0.9 → 0.6);
+  golden `assault-on-wall-mountain` fixture repaired through `relocateIllegalSquads` and regenerated (only
+  that golden changed). Known gaps: in-battle movement still lets defenders step onto their own wall (golden
+  round 3 shows it) and the `noRout` exemption for defenders on a standing piece (`sim.ts` ~696, GDD §8
+  rout line) conflicts with the new rule: owner question pending. UI `resolveDefence` cells not relocated
+  until next save; fence allows a squad on it (unchanged); no trap piece exists in code.
+  Re-measure (simulated, legal forts, 4 compositions, roles alternate): +15% different compositions
+  plan-averaged plain/forest/mountain/river: baseline 95/93/97/93%, M2 83/83/84/79%, M1+M2 84/82/82/79%
+  (target 65–80%: fail except river). Same comp+plan: M2 87/93/93/87%. +0 vs fort2/3: 0% everywhere (pass).
+  +50 vs fort2: baseline plain 63%, forest 76%, mountain 31%, river 27%; M2 drops to 19/26/3/3%. M2 grid
+  (k, pursuit): chosen 1.6/0.05 → median 8 rounds, loser alive 35% (target 40%: fail); k 1.8 reaches 41% at
+  7 rounds. Full regression 101 files / 1,666 tests passed; `pnpm -r typecheck` clean.
+- Wall rule follow-up (2026-12-05, owner approved "nobody steps on a wall; the squad behind it holds"):
+  `battleSim.ts` adds `blocksOwn` (wall true) and `noRout` now means the friendly squad one cell behind;
+  `sim.ts` `passable` blocks own side on a standing wall, rout check uses the cell in front. Typecheck clean.
+  **Observed consequence:** walls lose almost all value, because their damage shield (`bleed`) and melee
+  contact only applied to a squad standing on the wall. `sweep.test.ts` "a wall needs a much bigger army":
+  +15% attacker vs `walled` now wins 89.6% (expected < 10%); golden `assault-on-wall-mountain` changed.
+  Owner chose (2026-12-05) "the squad behind mans the wall"; implemented in `sim.ts` (`mannedWall`, `fightX`,
+  `shelterOf`): the defender one cell behind a standing wall targets and is targeted as if from the wall cell,
+  takes the wall's existing `bleed` shield (wall hp absorbs the rest), holds on `auto`, never routs while the
+  wall stands; that wall gives it no extra arrow cover (avoids double counting). `sweep.test.ts` `walled` is now
+  a player-like legal setup (melee/archer behind the walls); original thresholds restored and passing (+15%
+  < 10% wins, +50% ≥ 90%, wall-break > 0.9); new test: no move onto a standing wall and zero routs behind one
+  across 200 seeds. Golden `assault-on-wall-mountain` regenerated again. Full regression 101 files / 1,666
+  tests passed; typecheck clean; touched files lint/prettier clean. GDD §8 and decisions updated. Not live;
+  replay/UI rendering of "manning" not checked on a phone. Engagement experiment rerun after the change
+  (10/10 tests; simulated): +15% tables unchanged (no forts there; +15 grid uses 20 seeds/cell). +50 vs
+  fort2 per plain/forest/mountain/river: baseline 83/67/28/57%, M2 24/26/1/3%, M1+M2 31/41/5/4%; +0 vs
+  fort2/3 still 0%. M2 still makes forts near-impregnable; likely suspect its +12 cohesion per wall
+  (hypothesis, untested). Next: isolate that before any M2 recommendation.
+- Wall-cohesion ablation (2026-12-05; simulated, owner asked to run it): new forts-only describe in
+  `engagementExperiment.test.ts` (fort 1/2/3 × +0/+50 × 4 terrains, 4 attacker plans × rotating defender
+  plans, 100 seeds per plan; M2 uses calibrated k 1.6 / pursuit 0.05). Run with `pnpm exec vitest run
+  packages/shared/src/battle/engagementExperiment.test.ts -t "calibration|ablation"` (2 passed). +50 vs fort2
+  plain/forest/mountain/river: baseline 83/70/27/60%; M2 23/26/3/1%; M2 wallStart 0 84/82/38/58%; M2 without
+  both wall terms 81/78/36/58%; M1+M2 wallStart 0 92/90/43/67%. +0 vs fort2/3 ≤ 9% in every arm. Confirms the
+  +12 per-wall defender cohesion caused the fort collapse; `wallBrokenLoss` barely matters. Mountain/river
+  +50 vs fort2 stays < 50% in every arm, baseline included (terrain issue, not M2). +0 vs fort1 (all plans
+  averaged) plain 10–18%, forest 31–40%, mountain/river ≤ 6%. Removed `Date.now` timing from the test (lint).
+  No rule change; M2 still experimental.
+- Codex-review correctness fixes (2026-12-05, Sonnet agent; verified by orchestrator): `sim.ts` `passable` and
+  `freeCellNear` now take the squad, so non-archers never move or enter from reserve onto a tower; client
+  `draft.ts` swap checks the swapped-away piece's landing cell; `normalize.ts` keeps squad orders and skips
+  illegal fort cells (still opt-in); experiment uses explicit `CHOSEN_COHESION = { casualtyK 1.6, pursuit 0.05,
+  wallStart 0 }` (no shared mutable state); `simVersion` 3 → 4 (server only stores it, client accepts ≥ 2;
+  all five goldens regenerated, the four untouched ones changed only the version tag). New
+  `battle/towerRule.test.ts`, normalize and draft regressions. 103 files / 1,697 tests passed, typecheck clean.
+  Stale wall-entry counter remains in `engagementExperiment.test.ts`.
+- Combat-designer proposals for the three remaining gaps (hypotheses, not run): shared cohesion denominator
+  (gap 1, +15% too high), convex cohesion drain `casualtyK 1.2 × (1 + 1.5 × cumLost%)` (gap 2, loser alive),
+  mountain rocks only at x=3 (gap 3; river already passes at 58% under the new base).
+- Arms A–F sweep (2026-12-05, Sonnet agent; re-run and confirmed by orchestrator; simulated): opt-in
+  `experiment.sharedDenominator`, `experiment.mountainRocksX`, `COHESION.casualtyConvex` (0 = unchanged);
+  describe "arms A..F" (`ARMS_SEEDS=100 pnpm exec vitest run …engagementExperiment.test.ts -t "arms A..F"`).
+  A (base M2): +15 diff-comp plain/forest/mtn/river 81/83/85/79%, same comp+plan 88%, equal median 8 rounds,
+  100% break, loser alive 35%, +0 f2/f3 ≤ 8%, fort1 best template 13%, +50 f2 85/81/40/57%. B shared
+  denominator: +15 54–59%, +50 f2 0–8% (size becomes a liability; cross-review: drop B/D). C convex: +2 pts
+  alive. E (rocks x=3 only): mountain +50 f2 40 → 81%, nothing else moves. Grid: ≥ 40% alive only at 6–7
+  rounds. +15 grids use ~14 seeds/cell (±12 pts noise). Cross-review: gap 2 near-structural (per-round
+  lethality); fort1 "smart plan" not measurable by 4 templates. Director brief (not approved): freeze A,
+  E as candidate, gap-2 lever, keep M2 experimental. Owner questions asked 2026-12-05.
+- Owner answers 2026-12-05 (decisions.md): loser ~35% accepted; +15 gap worked via formation/composition;
+  rocks unchanged (E rejected), siege weapon instead (sim-only, minimal barracks unit, breaks walls and
+  out-ranges archers, rocks still block; catapult art first if it passes); M2 stays experimental.
+- Pools harness (2026-12-05, Sonnet agent; re-run and confirmed; simulated): describe "pools: +15 composition
+  and planning" — 40 seeded random comps (≥1 of each counter type, ~120 men), rule plans line/fist/wing/kite
+  + scouted counter-lane, best response chosen on tune seeds and judged on held-out. M2 base A0: +15 larger
+  side (random comps × plans) plain/forest/mtn/river 70/70/68/71% (target 65–80 ✓); best-response smaller
+  side 27–32% (25–40 ✓); same comp+plan 86–91%. **The earlier 81–85% gap was a harness artifact
+  (near-identical comps).** Opt-in `experiment.counterSeeking` (T) adds 3–5 pts to best response but drops
+  +50 vs fort2 plain 84→71, river 59→30; counterMultiplier 1.75 (K) changes little. Neither needed.
+  `pnpm exec vitest run src/battle/engagementExperiment.test.ts -t pools` (in packages/shared): 3 passed;
+  full suite 105 files / 1,723 tests passed; typecheck clean. Remaining A0 gap: mountain +50 vs fort2 41%.
+- Catapult sim-only experiment (2026-12-05, Sonnet agent; re-run and confirmed; simulated): opt-in
+  `experiment.siege` (`SimSiegeConfig`, `CATAPULT` in `battleSim.ts`; unit rejected unless the flag is set;
+  live `SimUnit`/goldens untouched). Final stats: 5 men, hp 20, attack 4 (×0.5 vs squads), range 5 (archers 4,
+  5 on a tower), min range 2, moves on even rounds only, siege 1.4; prefers the archer on a tower (towers keep
+  hp 0; hit uses the siege multiplier — a small rule invention) else a squad sheltered by a wall/fence;
+  archers target healer then catapult; no change to rocks/high ground. New `battle/siegeExperiment.test.ts`
+  (8 tests). Attacker swaps one 20-man levy squad for the catapult; 400 held-out battles per cell. +50 vs
+  fort2: mountain 39.8 → 64.8% ✓, river 56 → 76.8% ✓, plain 83 → 92.3% (designer guard ±5 ✗), forest
+  82 → 94%; +0 vs fort2/3 ≤ 4% everywhere ✓; open-field equal 52.8 → 47.8% (not an always-pick) ✓; catapult
+  destroyed in 74–100% of fort battles ✓. Tuned siege over 6 values on tuning seeds (3.5 made plain +0 hit
+  25%). 106 files / 1,731 tests passed; typecheck clean; goldens unchanged by this work. Owner decision
+  pending: accept that it helps every +50 assault, then art (catapult), economy and GDD.
+- Owner approved the catapult 2026-12-05 (decisions.md; GDD §7 unit table + bullet; siege no longer
+  deferred for the catapult only). **Live-rules gate failed** (Sonnet agent, `SIEGE_LIVE=1` in
+  `siegeExperiment.test.ts`, n=400/cell, simulated): without M2 the catapult barely helps or hurts — +50 vs
+  fort2 mountain 30.8 → 32.8%, river 58.8 → 52.3% (fort3 55 → 38%), open-field equal 48.8 → 36.6%; plain +0
+  stays 0%. Siege 2 fixes mountain (85%) but overshoots river fort2 (92%) and it rarely dies; siege 3 makes
+  forts fall almost always; open field unchanged. Its approved numbers only work with M2. Nothing wired.
+  Owner decision pending on how to proceed.
+- Owner chose 2026-12-05: ship catapult + M2 together as an opt-in "Combat V2" ruleset per test season.
+  Backend wired (Sonnet agent; verified 109 files / 1,748 tests, typecheck clean, goldens pass):
+  `BATTLE_SIM_V2` (cohesion `COHESION_V2` k1.6/pursuit 0.05/wallStart 0 + `CATAPULT`, simVersion 5),
+  `battleSimFor(flag)`; default `BATTLE_SIM` unchanged (v4) and still rejects catapults. Season
+  `config.combatV2` (default off) set by `POST /rooms/:id/settings { combatV2 }` (`bad_combat_v2`);
+  `seasonBattleSim` used in `march.ts` `completeArrival` (march/raid/bandit/clash) and practice arena
+  `battles.ts`. Catapult: barracks level 2, per man food 60/wood 100/iron 30/gold 15, 150 s, upkeep food 3 +
+  gold 0.75, squad max 5, march speed 0.6, carry 2 (agent picks: unlock level, speed, carry need owner
+  sign-off); auto formation adds column-2 cells. Migration `supabase/migrations/20261205120000_combat_v2_catapult.sql`
+  (unit-type checks; not applied anywhere; `apply-v2-live.sql` not regenerated). Tests: shared
+  `combatV2.test.ts`, `formation/catapult.test.ts`, server `combatV2.test.ts`. Open: client UI (owner toggle,
+  training/formation/march lists, catapult art, cohesion/break replay), practice arena cannot field catapults.
+- Combat V2 client (2026-12-05, Sonnet agent; verified 111 files / 1,758 tests, typecheck clean): owner chips
+  row "قواعد المعارك الجديدة (تجريبية)" in the Phaser lobby card in `screens/Rooms.tsx` (`api.roomSettings`),
+  season-map chip when on; `src/rules.ts` (`setCombatV2`, `rosterUnits`) drives train/garrison/march/formation
+  lists so the catapult shows only in V2 seasons; `draft.ts` caps catapult squads at 5. `ui/catapultArt.ts`
+  draws the catapult with Phaser graphics (frame, wheels, pennant, arm); arena uses pack Pawn crew,
+  `Rock2.png` stone on an arc, `Explosion_02` on wall hits, `Dust_01` on squads, Wood Resource log pile.
+  Replay: `arena/timeline.ts` frames carry `cohesion`/`broken` (null for v4 logs), slim gold cohesion bar under
+  each strength bar, `break` narration "صفوف جيش X انهارت", ribbon and result reason. Tests
+  `arena/combatV2.test.ts`, `rules.test.ts`, draft cap. Not yet seen on any screen: tray of 6 cards at 360 px
+  (~50 px), Arabic RTL on new chips/narration, catapult readability at ~44 px, cohesion bar fit/contrast, arm
+  and stone timing. Visual-language entry for the catapult not yet written.
+- Combat V2 playtest harness (2026-12-05): `apps/worker/src/playtest/start.ts` gains `--combat-v2` (calls
+  `setSeasonSettings({ combatV2: true })` before the season starts); `.claude/launch.json` adds
+  `playtest-v2-api` (`--players 4 --speed 360 --reset --combat-v2`, `PLAYTEST_DIR=.playtest-v2`, ports
+  3110/5190) and `playtest-v2-client`. Orchestrator observed at 375 px: season-map chip "معارك جديدة (تجريبي)"
+  renders, no console errors. Playtester (Haiku, HTTP API; the bot CLI does not exist yet): barracks L1 → L2,
+  catapult training accepted in the V2 season at food 60/wood 100/iron 30/gold 15 per man (a 5-batch was
+  refused for resources: capital has no iron income); 3 catapults alone attacked a bandit wild region at 14:50
+  Cairo (daily clash flag not on in this run, expected) and broke in round 2; replay at 375 px showed the
+  catapult stack, cohesion bars, round narration and result card. Not reached: train card, formation tray,
+  wall/tower drop, stone arc/explosion (no walls), real phone. Reported issues: replay canvas black until a
+  resize in a hidden pane (likely pane-only); tapping the capital at 375 px did not open its card —
+  diagnosed 2026-12-05 by the orchestrator as NOT a game bug: the card's modal canvas and `mamalikOverlay:
+  "card"` history state exist after the tap, and the card draws the moment the preview pane is shown (a hidden
+  pane pauses Phaser drawing; same cause as the black replay). No code change. Note: `preview_stop` leaves
+  `.playtest-v2/running.lock`; remove it before restarting once its PID is gone and ports 3110/5190 are free;
+  legacy `config/units.ts` still has an older unchanged catapult entry (siege_workshop) that live
+  training ignores. Servers stopped.
+
+### Independent review checkpoint (2026-12-05)
+Codex director/combat/art/cross reviewers audited Claude's working changes without editing game code.
+See dated independent findings in Design review below. Recommendation: fix tower/normalization/formation
+legality, reproducibility, replay and guard accounting before candidate adoption; parallel bounded DEV visual
+slice using approved components. Not an approved rule or change to Claude's existing work. No fresh tests
+run by Codex; actual mobile gate remains open.
+
+
+### Parallel visual track checkpoint (2026-12-05; Codex)
+Owner authorized parallel client visuals while Claude owns combat engine/shared/server. Codex owns
+arena presentation only; coordinate changes to replay log contracts with Claude. DEV-only visual=v2
+is independent of combat=v2; default presentation unchanged. First milestone: low-contrast seeded
+ground texture, existing wall depth/footing and casualty-driven dust, no defender flash for a zero-kill
+piece hit, wider three-figure spacing and smoother coherent squad movement. ArenaDemo/Player/Scene,
+layout and figureMotion plus tests. 79 arena tests / 4 files passed, client typecheck and touched-file
+ESLint passed; cross-review found no critical new issue. No new assets, rules, production activation
+or deployment. Preview on isolated Vite port 5191: ?arena=balanced&terrain=plain&seed=1&visual=v2
+(omit visual for baseline); also ?arena=walled&terrain=river&seed=1&visual=v2. Same seed comparison
+uses current sim snapshot, not a frozen fixture; Claude may change it. Real rendering, mobile Arabic,
+touch and playback comparison still open; wall-hit arrow path still targets actor. Next: verify
+screenshots and controls, then refine within approved components or seek approval for new designs.
+Vite reported ready; local HTTP probe failed with forbidden socket access; browser playtester did
+not return a rendered result. No screenshot/interaction validation claimed.
+
+
+### Parallel visual track continuation (2026-12-05; Codex)
+DEV visual=v2 now uses existing Tiny Swords grass tile on WebGL, deterministic scenery marks excluding
+actual features/forts/river columns, layered masonry and palisades with logged HP/wear/rubble
+(scenery painter: arena/sceneryArt.ts), accurate active+reserve count in existing wood HUD, and arrow
+impact aimed at a logged piece for zero-kill positive piece-damage hits. No simulator or production
+activation changes. 84 arena tests / 5 files, client typecheck, touched ESLint and production build passed
+(Vite existing bundle-size warning); cross-review found no critical new issue. In-app browser displayed
+ERR_CONNECTION_TIMED_OUT and Codex open preview failed; cannot claim screenshot, mobile Arabic or
+playback verification. Preview remains on isolated Vite port 5191 if reachable; actual visual validation
+is the next gate before further visual redesign. Same seed, not frozen fixture.
+Preview connectivity diagnosis: a minimal Node HTTP server on 5192 listened successfully but its own
+fetch failed EACCES; shell HTTP probe likewise denied. Stopped Codex-owned 5191 process. Ignored
+.playtest/open-visual-preview.cmd launches local Vite on 5193 in a user terminal, waits for HTTP 200,
+then opens the visual demo. Host launch not yet verified; no game code changed for this diagnosis.
+
+
+### Offline visual preview verified (2026-12-05; Codex)
+Localhost remains blocked (5193 Vite ready, browser timeout). Built ignored local
+.playtest/Combat-V2-preview.html from actual ArenaScene, current shared simulator and 295 embedded
+Tiny Swords PNGs using apps/client/.playtest/build-offline.mjs (run from apps/client). Private local
+preview, not a deployment; standalone adapter uses plain training seed 1, no audio/share and font
+fallback. Native Chrome opened the file and displayed live rounds 2/3/6, Arabic HUD/narration,
+troop movement and loss/rout cues; skip displayed final round 18 result, replay button restarted.
+Observed at approximately 430x622 canvas, not physical phone. Actual localhost, river/fort mobile,
+reduced motion and 360/390 device validation remain open. No tracked game code changed in this step.
+
+
+### Exact next steps (in order)
+0. (2026-12-05, supersedes 1–3 below for Combat V2) The opt-in Combat V2 ruleset (M2 cohesion + catapult)
+   is wired end to end behind a per-season flag; default rooms unchanged. Next, in order: (a) look at the
+   catapult on a real phone in a V2 test season (train card, 6-card formation tray at 360 px, wall/tower
+   drop refusal, stone arc and wall explosion, cohesion bars, "انهارت" narration); (b) capital card on tap: done, preview-pane
+   artifact, not a bug; (c) owner sign-off on agent-picked catapult numbers (barracks L2
+   unlock, march speed 0.6, carry 2) and a visual-language entry for the catapult; (d) apply migration
+   `20261205120000_combat_v2_catapult.sql` only with owner authorization; (e) friends test season with
+   Combat V2 (and ideally the daily clash) on. Run it with the `playtest-v2-api` / `playtest-v2-client` entries.
+1. Combat foundation: failure-mode, reachability, allocation, reserve-entry and targeting sweeps complete.
+   Next isolate alternative engagement models and separate combat depletion from permanent loss;
+   retain the retry regression as a correctness candidate, not a balance solution. Use held-out seeds.
+   Preserve stronger-army value and meaningful defense; don't increase luck to hide a design flaw.
+2. Once evidence supports a candidate, propose exact rule changes to the director (normalization/reserves,
+   death/retreat, deployment and timeout, numeric superiority target); record approved rules in GDD and
+   decisions before wiring production. Reviewers remain read-only; one cross-review round before approval.
+3. Tactical movement/targeting: make several plans viable (breakthrough, flank pressure, defensive anchor,
+   terrain ambush). Auto stays viable for busy players; avoid adding both per-squad orders and army doctrine.
+4. Art/UX review completed; factual result and reserve geometry implemented above. Next verify real UI and
+   mobile; formation briefing and tactical key-moment navigation remain proposals pending owner approval.
+   No paid assets or proprietary UI copies.
+5. Finish staged daily clash activation gates above before a real friend test; mobile gate at 360/390/430px,
+   test Arabic on a phone, then blind rematches with friends. Sims establish balance evidence, not fun.
+
+### Reproduce
+- `pnpm exec vitest run packages/shared/src/battle/targetExperiment.test.ts` (16,000 diagnostic runs).
+- `pnpm exec vitest run packages/shared/src/battle/reserveExperiment.test.ts` (86,400 diagnostic runs + retry regression).
+- `pnpm exec vitest run packages/shared/src/battle/foundation.test.ts` (expanded to 24,000 diagnostic runs, passed).
+- `pnpm exec vitest run packages/shared/src/battle/normalize.test.ts`
+- `pnpm exec vitest run apps/server/src/formations.test.ts apps/client/src/arena/arena.test.ts`
+- `pnpm -r typecheck`; full regression: `pnpm exec vitest run`
+- Start Vite via repo client scripts / `docs/playtest.md`. Open
+  `http://localhost:5173/?arena=balanced&combat=v2&terrain=plain&seed=1`.
+  Remove `combat=v2` to see baseline with the same seed; `arena=walled` and `terrain=river` are useful cases.
+  Actual browser rendering is not yet verified.
+
+
+**Session checkpoint (2026-12-04, documentation only):** added identical documentation guardrails and mandatory
+verified-milestone checkpoints to `AGENTS.md` and `CLAUDE.md` at the director's request. No game code, mechanics,
+or design rules changed in this session. Combat V2 resumes at the exact next steps above.
+
+**Session checkpoint (2026-12-04, AI Game Director):** added read-only AI game director definition in
+`.claude/agents/game-director.md`, updated both project instruction files and recorded the user decision.
+The native Codex mirror `.codex/agents/game-director.toml` could not be created because that directory is
+read-only in this session. Use the Claude agent definition as the canonical instruction for a delegated
+Codex reviewer until the mirror can be added. No game code or rules changed.
+
 ## Where we are (2026-12-01): design v2 reset
 
 - The test season (20–26 Nov) failed. None of the friends liked the game. The capital city-builder had no meaning,
@@ -107,6 +493,180 @@ TFT and Polytopia (from the reviewer's knowledge, not new research).
 - Proposed structure (not approved): map as home; region card in 3 tabs (الأرض / الحامية / أوامر); a bottom bar
   with 4 tabs (الخريطة / الجيش / المملكة / الأخبار); a "what now?" chip with 1–3 suggestions; an economy of 3
   resources (أكل، مواد، دهب). Option to discuss: a daily order phase resolved at a fixed hour (Diplomacy style).
+
+**Finding 1 deep-dive (all five reviewers, same day; awaiting the director's decision).** Proposal: non-aggression
+pact + public 72h oathbreaker mark (GDD §10).
+- Observed: the pact rules already exist in `shared` (`config/politics.ts`: fee 20, ×2 for oathbreakers, 72h mark,
+  12h notice, 24h offers, `pactHours` max 168h, `keptPactGoldReward: 5`; `pactFee()`). There is no `treaties` table
+  in the v2 schema. The v1 `services/treaties.ts` (498 lines) was deleted in f2c3f79. Write the service fresh and
+  use the old file only as a reference.
+- Observed: the decided 21:00 clash, 18:00 cutoff and one road per day are not in code yet (`march.ts` still uses
+  arrival time). Pact timing depends on them, so build the clash first.
+- Observed (390 px): the ☰ menu opens, but each tap opens the row next to the one tapped. The header says day 2
+  while the journal says day 3. The 3h warning shows the attacker's name and approximate size, but not unit types.
+- Simulated (scratch rerun, not exactly repeatable): fights stay between road neighbours. Each attacker hits 1–3
+  victims. In 6p, 7 of 15 kingdom pairs ever fought, and the top 4 pairs made up 89% of fights.
+- Agreed timing rules: (a) no pact while either side has a march toward the other, checked at sign and at send;
+  (b) the first betrayal march ends the pact, the counter-march is legal, only one mark; (c) recall keeps the mark.
+  No combat modifier for betrayal. Remove `keptPactGoldReward`.
+- Smallest step: GDD §10 as written, plus a journal line and "X غدر بيك" in the warning banner. No cap, no bounty,
+  no new components. Defensive alliance waits for findings #2 and #4.
+- Open for the director: bounty ×1.5 on the oathbreaker vs double fee; a cap of 2 pacts; marked players can only
+  accept; the oathbreaker badge and far-zoom politics line (new components); a "season" duration vs the 168h
+  max; alliance cap (GDD 3 vs config 2 for small rooms).
+
+**Whole-game review (all five reviewers, same day; awaiting the director).** Sims: 400 seeds per case; bot season
+seed 11 (6p); real client at 390 px. Scratch evidence was not kept in the repo.
+- **Bugs (no design review needed):**
+  - Blocker: a defence formation can't be saved while the region has home guard. GET returns the guard as a
+    reserve `{levy}` (`services/formations.ts:194`), and the save is rejected with 409.
+  - Blocker: seasons never end. Nothing sets `status='ended'`: no final ranking, no titles. The season report also
+    uses its own score formula.
+  - Overlays freeze after a replay: the toast and ☰ stop responding until a reload.
+  - The day number differs between header, journal and admin.
+  - An HTML button in `replay/LiveBattle.tsx`.
+  - The canvas doesn't refit on resize.
+  - The client polls `/dev/clock` once a second.
+  - GDD §4 (capital gets 8 squads) contradicts §8 and the code (6 at fort 1).
+- **Engineering spike:** about 10 `new Phaser.Game` sites and 4 stacked canvases on the map. Black screens: map
+  5–20 s, formation 14 s, replay 20 s plus 30 s of prep. This may also explain the ☰ taps. Profile it, then
+  merge to one game per screen, and add a loader regardless.
+- **Combat (simulated):**
+  - The defender gets 6 board squads at fort 0–1, the attacker 8, so equal troops give the attacker 73–91%.
+  - "Hold" wins by timeout (83% when equal), but loses 69% at −5% troops.
+  - Lanes don't matter: targeting is nearest enemy.
+  - Terrain only moves even fights. A level-2 wall stops attacks up to about +30% and falls at +50%.
+  - The leader of a +15% fight is set after 7% of rounds.
+  - The result card has no "why", though the log has all the data.
+  - Healer too strong: with vs without, 90%.
+  - "Focus" orders beat an equal army 83%.
+- **Design (observed/simulated):**
+  - Comeback is not wired: CATCH_UP, LEADER_BOUNTY, absence shield, post-loot protection.
+  - Score is +5 per win, so raiding pays.
+  - Bandit strength is hidden, so attacks on bandits are blind.
+  - Arc: no fights on days 1–4 and the map is full around day 15. This is likely bot pacing.
+  - Dead v1 config (siege, WAR_CARD, DAMAGE, REPAIR, PLUNDER, BANDIT_LOOT, ADMIN, BLACKSMITH, lateGame phases).
+    Keep `config/politics.ts`.
+- **UI (observed):**
+  - The 4 round map buttons have no labels. The crossed swords look like "close" and open the training arena.
+    `TabBar.tsx` is unused in season mode.
+  - The map is a wall of identical star chips.
+  - The bandit card says "روح للثكنة" instead of "هاجم", and its site rows take half the screen.
+  - No sound on the map. Text 10–11 px in places.
+- **Before a friends test:** all bugs above; the load fix; the daily clash and absence shield; bandit strength;
+  labelled navigation; a season end that has been tested.
+- **Open for the director:**
+  - the 18:00 cutoff vs "orders today, fight tomorrow";
+  - 6–8 vs 8 defender squads, and the capital's count;
+  - timeout rule and hold vs focus;
+  - bandit strength without scouting;
+  - 14 vs 21 days;
+  - removing +5 per win;
+  - leader bounty vs post-loot protection, and "last 3 build faster";
+  - new components: bottom bar, bandit camp marker, pinned sheet footer, squad silhouettes.
+
+**Combat and Auto Chess deep review (2026-12-04; all five reviewers, awaiting director approval).**
+- Simulated: 150 seeds per terrain/scenario, equal standard armies attacker wins 41–53%; +10% wins 97–99%, +15% 95–99%, +30% 100%. Independent playtester ran 9,600 sims (300 per scenario/terrain): +15% with ranged front/melee back wins only 0–2.3%; equal army moving ranged/healer one cell back wins 10.7–27.7%. Position matters, but viable choices may be too narrow. Equal fights cost attackers ~90–93% troop deaths; investigate lethality. In +15% scenarios winner already leads troop count after 3 rounds ~98%.
+- Simulated P0: 120 identical swordsmen per side: 2x60 beats 8x15 in 100% of 200 seeds per tested placement/direction, even rear corners; cross-review reproduced 100/100, reverse 0/100 and mirror 53/100. Compare bounded squad sizes versus diminishing frontline participation separately; preserve all soldiers and reserve participation.
+- Simulated: equal armies against 6/7/8 deployed defender squads: 92/57/45% attacker wins; defender hold reduces attacker wins to 16%; advance matches auto, attacker focus archers wins 67%. Test slot parity, timeout and orders independently; preserve fort value. Revisit numeric 90% rule separately from plan quality, without arbitrary luck.
+- Observed in code: limited tactical feedback; movement targets nearest foe; focus only changes in-range choice. Formation at 360x640 can have 22px sprites, 6px tray gaps and sub-44px reserves. Arena has striped grass, repeated four faction colours, crowded squads, generic kill narration, result lacks explanation. Prior recorded mobile observations include long load and overlay/tap issues.
+- Proposed identity (hypothesis): centre breakthrough, flank pressure, defensive anchor, terrain ambush, emerging from placement and interactions rather than percentage buffs. Prototype movement changes only after squad model fix. Choose per-squad orders OR one army doctrine if needed; auto stays viable.
+- Proposed experience: briefing with permitted intel and stakes; war-table formation with range, roles, terrain, templates and same-opponent training A/B (already same-seed; multiple seeds needed for general claims); Tiny Swords world terrain, actual flags/colours, readable effects; 20–45s replay target with skip and key moments; field report with trace-backed facts and losses; journal stories (separate from score changes).
+- Existing decisions required: 21:00 clash, 18:00 cutoff, warning main type + approximate size (tower lvl2 exact), hidden final formations and absence shield before friends test. Check home guard refresh in sequential battles; one pool per clash is not approved.
+- Cross-review: keep stacking fix, briefing, replay/report and journal stories; isolate balance changes and preserve server authority, hidden info, offline parity, Tiny Swords and mobile gate. New visual components (tactical glyphs, squad markers/health strips, timeline, field report) need director approval.
+- Proposed sequence: fix formation blockers/load; combat simulation prototypes and benchmark compositions, terrain, both sides, viable plans, casualty costs; formation/replay/result UX; optional deeper tactics only if needed. Needs real friends: blind rematches, explain losses, voluntarily revise tactics, discuss/share stories; sims cannot prove fun. Implementation awaits approval.
+
+**Combat V2 kickoff (2026-12-04; director approved direction).** Experimental balance work only; no rules selected yet.
+- Branch creation for combat-v2-foundation failed because .git refs are read-only in this session; existing v2-balance checkout code remains untouched.
+- Scratch simulation prototype (8 variants + baseline, 150 common seeds each across six plain-terrain cases = 8,100 runs). Hard frontage damage cap of 20 active soldiers per squad reduced 2x60 vs 8x15 attacker wins from 100% to 28%, reverse from 0% to 65%; soft frontage at 15 with excess soldiers contributing 20% reduced to 31% and 68%. Mirror remains 50%. However 4x30 vs 8x15 still wins 89% / 77%, and +10% standard army still wins 97% / 96%, respectively. Cap-only is insufficient; investigate squad-count scaling and attrition next, and extend to mixed compositions and terrain. No deployment/config/production code changed; these are hypothesis tests, not final rules.
+- Fresh visual gate from the review was blocked: isolated API and Vite started, but Edge browser crashed, Chrome local networking denied and CUA approval timed out. No fresh screenshots; prior UI findings remain historical.
+
+
+- Follow-up experiment: 8,400 runs (6 variants, 7 plain-terrain matchups, 200 seeds each), capped initial squad strength times remaining fraction raised to 0.35/0.6/0.85. Cap 15 reverses the concentration exploit (2x60 always loses, 4x30 wins only 1–4%); cap 20 makes 4x30 vs 8x15 more competitive (62–68%) but 2x60 still always loses and +10% mixed army still wins 97–99%. Do not adopt these formulas: they replace one dominant strategy with another. Next compare actual squad normalization and reserve participation, rather than stacking more damage modifiers. Branch creation and managed-worktree tool both failed; no production code edits.
+
+**Combat V2 foundation (2026-12-04; user explicitly authorized working on v2-balance without commit/merge).**
+- Implemented a versioned experimental simulator in shared/battle/normalize.ts: canonical chunks per troop type (candidate 15), retain preferred positions, fill board up to 8, overflow/explicit reserves retained, preserve fort pieces. Production server battle rules remain unchanged. Dev-only replay flag ?arena=balanced&combat=v2&terrain=plain&seed=1 uses the experimental simulator; omit combat=v2 for baseline. Existing art only; visual verification still open.
+- Simulated 14,400 runs (3 squad sizes x 4 terrains x 6 matchups x 200 seeds). Size 15: equal swords 2x60 vs 8x15 normalized attacker win 47% plain/forest, 1% river/mountain; reverse 47% plain/forest, 1–2% rough. +10% mixed army still wins 98–99% across terrain; equal mixed army casualties ~92% of attackers. Normalization resolves size-stack exploit in these scenarios, but pathing/timeout and attrition remain blockers for adoption. This is not an approved final rule.
+- Fixed editable region formations leaking free home guard: view and template unlink now use base formation, guard shown separately, battle still receives guard. Regression test verifies unchanged save succeeds with small garrison and guard still participates. No database changes.
+- Tests include deterministic experimental replay for all five dummies, conservation of 480 soldiers including reserves, invalid cell rejection, and stack exploit regression. All workspace typechecks passed, touched-code lint passed, and the complete test suite passed (95 files, 1,627 tests); mobile visuals not verified. Next: isolate attrition/timeout, then combat movement and actual UX changes.
+
+**Combat V2 diagnostic and UX checkpoint (2026-12-04; AI director, combat/art/playtest/cross reviewers).**
+- Simulated: reproducible 24,000-run expanded matrix in `packages/shared/src/battle/foundation.test.ts`;
+  no tested alternative is ready for adoption. Independent retreat sweep (13,600 runs) and cross-review
+  reject guaranteed early rout and attack floor as final designs. Weighted target reachability remains
+  experimental; results and limitations in Current handoff.
+- Implemented and tested: neutral tied-round narration, factual terminal reason/event on the existing
+  replay result paper, reserve slots reflowed to at least 44 px at target widths (layout tests, not device).
+  No new components, art, GDD changes or production combat rules. Browser local navigation denied.
+- Director recommendation (awaiting owner): modest troop superiority should be contestable by formation;
+  exact revised balance gates require approval. Keep terrain/fort value and meaningful larger armies;
+  real friends must explain a loss and choose a different plan without coaching before claiming fun.
+
+**Option B checkpoint (2026-12-04; owner approved tactical advantage).** Updated GDD §8 and decisions; ran
+86,400 reserve and 16,000 targeting diagnostic simulations plus 14,400 independent allocation/morale runs.
+None meet the new numerical balance target without adverse effects. Direct blocked reserve entry regression
+passes opt-in retry. 98 files / 1,636 tests, typechecks and touched-code lint passed. No new production rule,
+assets or visual changes; mobile validation and daily clash remain open. See Current handoff for exact next work.
+
+**Autonomous continuation / daily clash checkpoint (2026-12-04).** Owner approved autonomous work and
+one surviving free guard pool per region per clash; both instruction files and decisions updated, GDD §7
+updated for guard behavior. Shared clock, staged server/journal transaction, warning intel, adjacency,
+end-of-season cutoff, fail-closed protection, fresh-season opt-in, and guard-only/mixed guard regressions
+implemented. 99 files / 1,649 tests passed; 6-bot 21-day playtest: 60 battles, 21 journals, zero violations.
+Still staged: real Postgres concurrency, missed event recovery, ownership-change and accelerated server
+tests, and real mobile UI. The combat specialist found no viable scalar tuning; objective-aware prototype
+is experiment only. No deployment, migration, default activation, commit or merge.
+
+**Independent Codex review of Claude's Combat V2 (2026-12-05; findings, not approvals).**
+- Director/cross-review verdict: foundation-first trajectory is sound; do not activate a candidate yet.
+  Wall-cohesion ablation isolates a real cause; river majority claim in handoff needs qualification
+  (58% M2 wallStart 0, 67% M1+M2; mountain remains below 50%). +15% and survival gates still miss
+  targets. Experimental report tests do not enforce balance acceptance.
+- Observed correctness gaps: sim.ts passable/freeCellNear allow non-archers to move or enter from
+  reserve onto towers; normalize.ts loses squad orders and ignores fort cell legality;
+  formation/draft.ts movePiece can swap a wall onto an occupied tower. Add legality and conservation regressions.
+- Integration gates: simVersion remains 3 despite wall-rule/golden changes. march.ts guard survivor inference
+  depends on appended squad order and hit/heal events; normalization reorders squads and M2 pursuit lives
+  only in summary. Preserve guard provenance and pursuit accounting before integrating either candidate.
+  Arena timeline ignores cohesion/break events; require frame/summary equality. Calibration and ablation
+  depend on shared chosenCohesion state; use explicit reproducible config.
+- Art review (code-observed): no new assets, visual-language, FormationScene, terrain or figure-motion changes.
+  Result evidence and reserve layout help but are not a graphical overhaul; 4px reserve gaps fall short of
+  8px touch-spacing guidance. Real-phone Arabic, rendering and touch validation remain open.
+- Recommendation (not approved): parallel bounded DEV visual slice using existing approved Phaser/Tiny Swords
+  components and stable logs: same-seed before/after plain and walled/river fights, readable wall manning,
+  movement, hits, retreat and loss causality. Verify 360/390/430px and show actual visual comparison;
+  seek approval for new components or experimental rules. Friends must explain losses and choose a tactical
+  adjustment. No implementation, deployment, fresh tests or live UI validation by this review.
+
+
+**Parallel visual track milestone (2026-12-05; Codex, owner authorized).** Read-only director/art/cross
+review plus implementation agents delivered DEV-only visual=v2 presentation: terrain texture and wall
+depth, log-driven impact cues, three-figure spacing and coherent movement. No changes to combat logic,
+assets or visual design source. 79 arena tests, client typecheck and touched lint passed; real mobile
+validation remains pending. See Current handoff for preview and remaining checks.
+
+
+**Parallel visual continuation (2026-12-05; Codex).** DEV-only actual grass tile, deterministic scenery,
+layered fort art and logged damage state, active troop count, and wall-hit projectile cues implemented.
+84 arena tests, client typecheck, lint and production build passed. Browser connection timed out;
+no screenshots or real-device validation. No game rules or shared/server edits.
+
+
+**Offline visual preview checkpoint (2026-12-05; Codex).** Real Phaser scene compiled into ignored
+self-contained local HTML; Chrome visibly rendered live combat, final result and replay restart.
+Localhost remains inaccessible; no deployment or device-validation claim.
+
+
+**Visual overhaul concept review (2026-12-05; proposals, not approvals).** Owner rejected the prior
+visual polish as too similar to the old arena. Art director proposed three distinct compositions:
+(1) living campaign diorama with terrain relief and a wide readable field; (2) cinematic battle film
+with event-driven close framing of actual combat; (3) physical commander war table with tactical
+clarity and factual evidence. Generated comparison concept board, not in-game art or a working UI.
+Director recommends 1 as foundation plus selective 2 camera moments, retaining Tiny Swords, Arabic
+wood/paper UI and authoritative logs. Owner choice pending before any new visual-language components,
+camera redesign or art implementation. No game code or rules changed in this concept review.
+
 
 ## Next: v2 build plan (agreed 2026-12-01)
 

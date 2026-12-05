@@ -6,7 +6,6 @@
  */
 import type Phaser from 'phaser';
 import {
-  SIM_UNITS,
   TRAIN_QUEUE_WAITING,
   TRAIN_UNITS,
   maxBatch,
@@ -21,7 +20,9 @@ import {
   type TrainingEntryView,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { rosterUnits } from '../rules.ts';
 import { COLORS, Patch, kitText, setKitText } from '../ui/kit/index.ts';
+import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
 import { UNIT_DEFS, unitTexture, type Faction, type TsUnit } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { costLine, everySecond, ROW_BTN_H, rowButton } from './buildUi.ts';
@@ -73,6 +74,7 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   spearman: 'lancer',
   archer: 'archer',
   healer: 'monk',
+  catapult: 'pawn', // placeholder: Combat V2 catapult art is UI work
 };
 const CARD_H = 108;
 const GAP = 8;
@@ -82,6 +84,11 @@ const BTN_W = 112;
 
 /** The idle pose of a pack unit, cropped to its middle so the figure fills a `size` px box. */
 function unitIcon(scene: Phaser.Scene, faction: Faction, u: SimUnit, x: number, y: number, size: number) {
+  if (u === 'catapult') {
+    // Combat V2: drawn in code (the pack has no siege engine); fits the same box as a unit's face.
+    ensureCatapultArt(scene, faction);
+    return scene.add.image(x, y + size * 0.1, catapultIconKey(faction)).setScale(size / CATAPULT_W);
+  }
   const sprite = SPRITE[u];
   const key = unitTexture(faction, sprite, 'idle' as never);
   if (!scene.textures.exists(key)) return null;
@@ -107,17 +114,19 @@ function rowFrame(scene: Phaser.Scene, y: number, w: number, h: number, warm: bo
 // ------------------------------------------------------------------------------------------- unit cards
 
 function unitCards(r: MapViewRegion, ui: TrainUi, level: number): Block {
-  const sig = `ucards:${r.id}:${level}:${ui.unit}:${ui.faction}:${SIM_UNITS.map((u) => {
-    const s = shortOf(ui.economy, trainCost(u, 1), ui.now);
-    return s.map((x) => x.id).join('');
-  }).join('|')}`;
+  const sig = `ucards:${r.id}:${level}:${ui.unit}:${ui.faction}:${rosterUnits()
+    .map((u) => {
+      const s = shortOf(ui.economy, trainCost(u, 1), ui.now);
+      return s.map((x) => x.id).join('');
+    })
+    .join('|')}`;
   return {
     k: 'custom',
-    h: SIM_UNITS.length * (CARD_H + GAP) - GAP,
+    h: rosterUnits().length * (CARD_H + GAP) - GAP,
     sig,
     draw: (ctx) => {
       const { scene, parent, w } = ctx;
-      SIM_UNITS.forEach((u, i) => {
+      rosterUnits().forEach((u, i) => {
         const def = TRAIN_UNITS[u];
         const open = unitUnlocked(u, level);
         const row = rowFrame(scene, i * (CARD_H + GAP), w, CARD_H, ui.unit === u);
@@ -376,7 +385,7 @@ export function trainBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
 // ------------------------------------------------------------------------------------------- garrison
 
 function garrisonCells(r: MapViewRegion, ui: TrainUi): Block {
-  const have = SIM_UNITS.filter((u) => (r.garrison?.[u] ?? 0) > 0);
+  const have = rosterUnits().filter((u) => (r.garrison?.[u] ?? 0) > 0);
   return {
     k: 'custom',
     h: 78,
@@ -484,7 +493,7 @@ export function garrisonBlocks(map: SeasonMapView, r: MapViewRegion, ui: TrainUi
   blocks.push({ k: 'heading', text: 'انقل جنود لـ…' }, destRows(ui, dests));
   const chosen = ui.move.to;
   if (chosen) {
-    for (const u of SIM_UNITS) {
+    for (const u of rosterUnits()) {
       const have = r.garrison?.[u] ?? 0;
       if (have < 1) continue;
       blocks.push({

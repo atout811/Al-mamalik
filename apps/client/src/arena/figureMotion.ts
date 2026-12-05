@@ -119,8 +119,22 @@ export const leanAt = (t: number): number => Math.max(0, Math.min(1, 5 * t, 5 * 
  * Walk progress: accelerates out of idle (ease-in), then eases out a touch past the slot (`over` 0–1 of
  * SETTLE_PX, peaking near the end) and settles back on it.
  */
-export function walkEase(t: number): { p: number; over: number } {
+export function walkEase(t: number, coherent = false): { p: number; over: number } {
   const c = Math.max(0, Math.min(1, t));
+  if (coherent) {
+    // Short acceleration/braking ramps; most of the walk matches the constant cadence of the run sheet.
+    // Integrate a trapezoidal velocity profile, normalised to one cell (no accumulated drift).
+    const ramp = 0.16;
+    const cruise = 1 / (1 - ramp);
+    const p =
+      c < ramp
+        ? (cruise * c * c) / (2 * ramp)
+        : c > 1 - ramp
+          ? 1 - (cruise * (1 - c) ** 2) / (2 * ramp)
+          : cruise * (c - ramp / 2);
+    const u = Math.max(0, (c - (1 - ramp)) / ramp);
+    return { p, over: Math.sin(Math.PI * u) ** 2 * 0.5 };
+  }
   const p = c < 0.5 ? 2 * c * c : 1 - (-2 * c + 2) ** 2 / 2;
   const u = Math.max(0, (c - 0.72) / 0.28);
   return { p, over: u > 0 ? Math.sin(Math.PI * u) : 0 };
@@ -138,7 +152,14 @@ export function stagger(
   id: number,
   i: number,
   round: number,
+  coherent = false,
 ): number {
+  if (coherent) {
+    // Lead figure starts first; followers occupy distinct windows instead of arbitrary per-figure delays.
+    // All figures remain inside the same battle timing budget and keep a little seeded variation.
+    const slot = (i + 3) % 3;
+    return STAGGER_MIN + slot * 16 + Math.round(hash01(id * 5 + i, round) * 8);
+  }
   return STAGGER_MIN + Math.round(hash01(id * 5 + i, round) * (STAGGER_MAX - STAGGER_MIN));
 }
 

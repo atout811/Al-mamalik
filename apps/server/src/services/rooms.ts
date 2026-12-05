@@ -7,9 +7,12 @@ import {
   DEFAULT_SEASON_SETTINGS,
   inviteCodeFrom,
   journalDayKey,
+  clashDayKey,
+  nextClashAt,
   nextJournalAtFor,
   ROOM,
   seasonRealMs,
+  seasonCombatV2,
   seasonSettingsFrom,
   validateSeasonSettings,
   type SeasonMapView,
@@ -48,6 +51,8 @@ export interface RoomSeasonView {
   myKingdomId: string | null;
   /** Length, speed and truce switch (docs/decisions.md, 2026-12-02). Set by the owner in the lobby. */
   settings: SeasonSettings;
+  /** Combat V2 ruleset (cohesion, catapult) chosen by the owner for this season; absent when off. */
+  combatV2?: true;
 }
 
 export interface RoomLobbyView {
@@ -219,6 +224,7 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           startsAt: ms(season.starts_at),
           endsAt: ms(season.ends_at),
           settings: seasonSettingsFrom(season.config),
+          ...(seasonCombatV2(season.config) ? { combatV2: true as const } : {}),
           myKingdomId:
             running && mine
               ? ((
@@ -323,6 +329,7 @@ export async function startSeason(
   roomId: string,
   now: UtcMillis,
   makeMap: MapMaker = seasonMapMaker,
+  dailyClash = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -377,21 +384,37 @@ export async function startSeason(
       await tx.query('update regions set owner_kingdom_id = $2 where id = any($1::uuid[])', [owned, k?.id]);
       kingdomIds.push(k?.id ?? '');
     }
-    const settings = seasonSettingsFrom(season?.status === 'lobby' ? season.config : null);
+    const legacySettings = seasonSettingsFrom(season?.status === 'lobby' ? season.config : null);
+    const settings = dailyClash ? { ...legacySettings, truce: false } : legacySettings;
     const startsAt = new Date(now);
     const endsAt = new Date(now + seasonRealMs(settings));
     await tx.query(
       `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4,
          config = config || $5::jsonb where id = $1`,
-      [seasonId, startsAt.toISOString(), endsAt.toISOString(), seed, JSON.stringify(settings)],
+      [
+        seasonId,
+        startsAt.toISOString(),
+        endsAt.toISOString(),
+        seed,
+        JSON.stringify({ ...settings, dailyClash }),
+      ],
     );
     for (const [i, k] of kingdomIds.entries()) {
       const capital = regionIds[plan.starts[i]?.capital ?? -1];
       if (capital) await startKingdomEconomy(tx, k, capital, now);
       await refreshSightings(tx, seasonId, k, now);
     }
-    const firstJournal = nextJournalAtFor(settings.speed, now, now);
-    await scheduleJournal(tx, seasonId, firstJournal, journalDayKey(settings.speed, now, firstJournal));
+    const clashClock = { startsAt: now, speed: settings.speed };
+    const firstJournal = dailyClash
+      ? nextClashAt(now, clashClock)
+      : nextJournalAtFor(settings.speed, now, now);
+    if (!dailyClash || firstJournal < endsAt.getTime())
+      await scheduleJournal(
+        tx,
+        seasonId,
+        firstJournal,
+        dailyClash ? clashDayKey(firstJournal, clashClock) : journalDayKey(settings.speed, now, firstJournal),
+      );
   });
   return getLobby(db, playerId, roomId);
 }
@@ -401,14 +424,22 @@ export async function setSeasonSettings(
   db: Db,
   playerId: string,
   roomId: string,
-  patch: { days?: number | undefined; speed?: number | undefined; truce?: boolean | undefined },
+  patch: {
+    days?: number | undefined;
+    speed?: number | undefined;
+    truce?: boolean | undefined;
+    combatV2?: boolean | undefined;
+  },
 ): Promise<RoomLobbyView> {
   const clean: Partial<SeasonSettings> = {
     ...(patch.days !== undefined ? { days: patch.days } : {}),
     ...(patch.speed !== undefined ? { speed: patch.speed } : {}),
     ...(patch.truce !== undefined ? { truce: patch.truce } : {}),
   };
-  const bad = validateSeasonSettings(clean);
+  const bad = validateSeasonSettings({
+    ...clean,
+    ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
+  });
   if (bad) throw new ApiError(400, bad);
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -421,7 +452,11 @@ export async function setSeasonSettings(
     const season = await currentSeason(tx, roomId);
     if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
     if (season?.status === 'lobby') {
-      const next = { ...seasonSettingsFrom(season.config), ...clean };
+      const next = {
+        ...seasonSettingsFrom(season.config),
+        ...clean,
+        ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
+      };
       await tx.query('update seasons set config = config || $2::jsonb where id = $1', [
         season.id,
         JSON.stringify(next),
@@ -430,7 +465,15 @@ export async function setSeasonSettings(
       // Between seasons: open the next lobby season now so the settings have a home.
       await tx.query(
         `insert into seasons (room_id, number, status, config) values ($1, $2, 'lobby', $3::jsonb)`,
-        [roomId, (season?.number ?? 0) + 1, JSON.stringify({ ...DEFAULT_SEASON_SETTINGS, ...clean })],
+        [
+          roomId,
+          (season?.number ?? 0) + 1,
+          JSON.stringify({
+            ...DEFAULT_SEASON_SETTINGS,
+            ...clean,
+            ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
+          }),
+        ],
       );
     }
   });

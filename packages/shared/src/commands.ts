@@ -9,7 +9,7 @@ import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
-import { SIM_UNITS } from './config/battleSim.ts';
+import { ALL_SIM_UNITS } from './config/battleSim.ts';
 import { FormationCellSchema } from './formation/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
@@ -334,6 +334,7 @@ export const API_ERRORS = [
   'formation_bad_size',
   'formation_not_enough_troops',
   'formation_bad_piece',
+  'formation_bad_placement',
   'formation_empty',
   'template_limit',
   'template_name_taken',
@@ -346,9 +347,11 @@ export const API_ERRORS = [
   'too_many_armies',
   'attack_template_not_found',
   'army_not_recallable',
+  'clash_pending',
   'bad_days',
   'bad_speed',
   'bad_truce',
+  'bad_combat_v2',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 
@@ -378,7 +381,7 @@ export const TradeOfferCommand = z
 /** v2 training and garrison commands (step 7). */
 export const TrainBatchCommand = z.strictObject({
   regionId: z.string().uuid(),
-  unit: z.enum(SIM_UNITS),
+  unit: z.enum(ALL_SIM_UNITS),
   count: z.number().int().min(1).max(500),
 });
 export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
@@ -386,7 +389,7 @@ export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
 export const MoveGarrisonCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   toRegionId: z.string().uuid(),
-  units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
+  units: z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(100000)),
 });
 export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;
 
@@ -394,7 +397,7 @@ export type MoveGarrisonCommand = z.infer<typeof MoveGarrisonCommand>;
 export const StartMarchCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
-  units: z.record(z.enum(SIM_UNITS), z.number().int().min(0).max(100000)),
+  units: z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(100000)),
   goal: z.enum(['occupy', 'raid']),
   /** Raid only: loot the stockpile, or burn one building down a level. */
   raidAction: z.enum(['loot', 'burn']).optional(),

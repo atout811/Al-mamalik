@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { BATTLE_SIM, type BattleSimConfig, type SimTerrain } from '../config/battleSim.ts';
 import { block, careless, standardArmy } from './scenarios.ts';
+import { relocateIllegalSquads } from './placement.ts';
 import { simulateBattle } from './sim.ts';
 import type { SimResult, SimSide } from './types.ts';
 
@@ -75,19 +76,35 @@ describe('counters (×1.5)', () => {
 });
 
 describe('fort pieces', () => {
+  const legal = (s: SimSide): SimSide => ({
+    ...s,
+    squads: relocateIllegalSquads(s.squads, s.fortPieces ?? []),
+  });
+
   const fenced: SimSide = {
     ...standardArmy(),
     fortPieces: [1, 2, 3].map((row) => ({ piece: 'fence' as const, col: 0, row })),
   };
-  const walled: SimSide = {
-    ...standardArmy(),
+  // The standard army as a player would set it behind a wall: melee man the wall from the row behind it,
+  // an archer mans the tower, the rest stand further back. Nobody stands on a wall (GDD §8).
+  const walled: SimSide = legal({
+    squads: [
+      { unit: 'levy', size: 20, col: 0, row: 0 },
+      { unit: 'levy', size: 20, col: 0, row: 4 },
+      { unit: 'archer', size: 15, col: 1, row: 1 },
+      { unit: 'spearman', size: 15, col: 1, row: 2 },
+      { unit: 'swordsman', size: 15, col: 1, row: 3 },
+      { unit: 'swordsman', size: 15, col: 2, row: 1 },
+      { unit: 'healer', size: 8, col: 2, row: 2 },
+      { unit: 'archer', size: 15, col: 2, row: 3 },
+    ],
     fortPieces: [
       { piece: 'wall', col: 0, row: 1 },
       { piece: 'wall', col: 0, row: 2 },
       { piece: 'wall', col: 0, row: 3 },
       { piece: 'tower', col: 1, row: 1 },
     ],
-  };
+  });
 
   it('a fence turns an even fight towards the defender', () => {
     expect(winRate(sweep(standardArmy(), fenced))).toBeLessThan(
@@ -104,7 +121,7 @@ describe('fort pieces', () => {
     const wall: SimSide = { squads: [], fortPieces: [{ piece: 'wall', col: 0, row: 2 }] };
     const guard = (unit: 'levy' | 'spearman'): SimSide => ({
       ...wall,
-      squads: [{ unit, size: 30, col: 0, row: 2, order: 'hold' }],
+      squads: [{ unit, size: 30, col: 1, row: 2, order: 'hold' }],
     });
     const broken = (attacker: SimSide) =>
       mean(sweep(attacker, guard('spearman'), 'plain', BATTLE_SIM, 100), (r) => r.brokenPieces.length);
@@ -114,32 +131,37 @@ describe('fort pieces', () => {
     expect(mean(archerWall, (r) => r.brokenPieces.length)).toBeLessThan(0.1);
   });
 
-  it('defenders on a wall never rout', () => {
-    for (let i = 0; i < 50; i++) {
-      const { log } = simulateBattle(standardArmy(1.5), walled, { terrain: 'plain' }, `rout-${i}`);
-      const onWall = new Set(
-        log.squads
-          .filter(
-            (s) =>
-              s.side === 'defender' &&
-              log.pieces.some((p) => p.kind === 'wall' && p.x === s.x && p.y === s.y),
-          )
-          .map((s) => s.id),
-      );
-      const brokenAt = new Map<number, number>();
-      log.rounds.forEach((events, round) => {
-        for (const e of events) {
-          if (e.t === 'hit' && e.broken && e.piece !== undefined) brokenAt.set(e.piece, round);
-          if (e.t === 'wall' && e.broken) brokenAt.set(e.piece, round);
-          if (e.t === 'rout' && onWall.has(e.s)) {
-            const piece = log.pieces.find((p) => p.x === log.squads[e.s]?.x && p.y === log.squads[e.s]?.y);
-            const fell = piece ? brokenAt.get(piece.id) : undefined;
-            expect(fell).toBeDefined();
-            expect(fell).toBeLessThanOrEqual(round);
+  it('nobody may stand on a wall: the squad behind it mans it, never steps onto it, and never routs', () => {
+    const onWall: SimSide = {
+      squads: [{ unit: 'spearman', size: 10, col: 0, row: 1 }],
+      fortPieces: [{ piece: 'wall', col: 0, row: 1 }],
+    };
+    expect(() => simulateBattle(standardArmy(), onWall, { terrain: 'plain' }, 'x')).toThrow(RangeError);
+    let routsBehindStanding = 0;
+    for (let i = 0; i < 200; i++) {
+      const { log } = simulateBattle(standardArmy(1.5), walled, { terrain: 'plain' }, `man-${i}`);
+      const pos = new Map(log.squads.map((s) => [s.id, { x: s.x, y: s.y, side: s.side }]));
+      const wallHp = new Map(log.pieces.filter((p) => p.kind === 'wall').map((p) => [p.id, p]));
+      const broken = new Set<number>();
+      const standingWallAt = (x: number | null, y: number | null): boolean =>
+        [...wallHp.values()].some((p) => p.x === x && p.y === y && !broken.has(p.id));
+      for (const round of log.rounds) {
+        for (const e of round) {
+          if ('broken' in e && e.broken && 'piece' in e) broken.add(e.piece as number);
+          if (e.t === 'move') {
+            expect(standingWallAt(e.x, e.y)).toBe(false);
+            const was = pos.get(e.s);
+            if (was) pos.set(e.s, { ...was, x: e.x, y: e.y });
+          }
+          if (e.t === 'rout') {
+            const p = pos.get(e.s);
+            if (p && p.side === 'defender' && p.x !== null && standingWallAt(p.x - 1, p.y))
+              routsBehindStanding++;
           }
         }
-      });
+      }
     }
+    expect(routsBehindStanding).toBe(0);
   });
 
   it('archers behind a wall take fewer arrows', () => {

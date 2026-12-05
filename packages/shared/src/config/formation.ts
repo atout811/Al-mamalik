@@ -12,11 +12,16 @@ export interface TemplateCellDef {
   readonly row: number;
 }
 
+/** Largest squad of a unit. */
+export const squadMaxFor = (unit: SimUnit): number => FORMATION.squadMaxByUnit[unit] ?? FORMATION.squadMax;
+
 export const FORMATION = {
   /** Smallest squad a player may set (stops 1-soldier decoys). */
   squadMin: 5,
   /** Largest squad (equals the training arena's cap, so a formation can always be tried there). */
   squadMax: 60,
+  /** Units with a squad cap below `squadMax` (the catapult squad is 5 men: Combat V2). */
+  squadMaxByUnit: { catapult: 5 } as Readonly<Partial<Record<SimUnit, number>>>,
   /** Size a new squad gets when dropped from the tray (or what is left of that unit, if less). */
   squadDefault: 20,
   /** All squads of one side, reserves included (GDD §8: up to 8). */
@@ -35,6 +40,15 @@ export const FORMATION = {
     tower: [0, 1, 2],
   } as Readonly<Record<SimPieceKind, readonly number[]>>,
 } as const;
+
+/**
+ * Extra auto-formation cells used only when the garrison holds catapults (Combat V2): the back column, never a
+ * wall or tower cell (towers are for archers). The first sits right after the front line in priority.
+ */
+export const AUTO_CATAPULT_CELLS: readonly TemplateCellDef[] = [
+  { unit: 'catapult', share: 0.5, col: 2, row: 2 },
+  { unit: 'catapult', share: 0.5, col: 2, row: 1 },
+];
 
 /**
  * The formation a region fights with before its owner sets one (and the starting shape in the editor):

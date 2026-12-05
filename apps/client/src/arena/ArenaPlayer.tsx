@@ -18,6 +18,8 @@ export function ArenaPlayer({
   viewer,
   publicPage = false,
   shareToken,
+  visualV2 = false,
+  hybrid = false,
   onClose,
   onAgain,
 }: {
@@ -26,6 +28,8 @@ export function ArenaPlayer({
   publicPage?: boolean;
   /** Public page: the token in the address (the link is shared as is). */
   shareToken?: string;
+  visualV2?: boolean;
+  hybrid?: boolean;
   onClose: () => void;
   onAgain?: () => void;
 }) {
@@ -91,6 +95,8 @@ export function ArenaPlayer({
           effect: battle.effect,
           viewer,
           publicPage,
+          visualV2: import.meta.env.DEV && visualV2,
+          hybrid: import.meta.env.DEV && hybrid,
           onClose: () => actions.current.onClose(),
           onShare: share,
           onOpenGame: () => {
@@ -146,7 +152,7 @@ export function ArenaPlayer({
       scene.current = null;
       game?.destroy(true);
     };
-  }, [battle, viewer, publicPage, shareToken]);
+  }, [battle, viewer, publicPage, shareToken, visualV2, hybrid]);
 
   return createPortal(
     <div className="replay-overlay" role={publicPage ? 'main' : 'dialog'} aria-label="ساحة المعركة" dir="rtl">

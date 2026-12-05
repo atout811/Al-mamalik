@@ -56,6 +56,8 @@ const frame = (squads: SquadFrame[], pieces: PieceFrame[] = []): Frame => ({
   pieces,
   men: { attacker: 0, defender: 0 },
   strength: { attacker: 1, defender: 1 },
+  cohesion: null,
+  broken: null,
 });
 
 describe('where a squad stands in its cell', () => {

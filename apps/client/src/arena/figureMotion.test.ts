@@ -128,4 +128,41 @@ describe('walking reads as walking', () => {
       expect(s).toBeLessThanOrEqual(STAGGER_MAX);
     }
   });
+
+  it('keeps the experimental squad walk mostly at a steady stride and settles at its logged destination', () => {
+    const sample = (t: number) => walkEase(t, true);
+    expect(sample(-1).p).toBe(0);
+    expect(sample(0).p).toBe(0);
+    expect(sample(1).p).toBe(1);
+    expect(sample(2).p).toBe(1);
+    expect(sample(1).over).toBeCloseTo(0);
+    expect(sample(0.1).p).toBeLessThan(0.05);
+    expect(sample(0.3).p - sample(0.2).p).toBeCloseTo(sample(0.7).p - sample(0.6).p);
+    expect(sample(0.92).over).toBeCloseTo(0.5);
+    expect(sample(0.8).over).toBe(0);
+    for (let i = 1; i <= 100; i++) {
+      const before = sample((i - 1) / 100).p;
+      const after = sample(i / 100).p;
+      expect(after).toBeGreaterThanOrEqual(before);
+      expect(after - before).toBeLessThan(0.013); // below legacy peak movement speed (0.02 per 1%).
+    }
+    expect(walkEase(0.25).p).toBe(0.125); // baseline remains the old easing.
+  });
+
+  it('orders experimental squad starts for every seed without changing the attack timing bound', () => {
+    const hash = (a: number, b: number) => ((a * 31 + b * 17) % 100) / 100;
+    for (let round = 1; round <= 30; round++) {
+      for (let id = 0; id < 20; id++) {
+        const lead = stagger(hash, id, 0, round, true);
+        const middle = stagger(hash, id, 1, round, true);
+        const tail = stagger(hash, id, 2, round, true);
+        expect(lead).toBeGreaterThanOrEqual(STAGGER_MIN);
+        expect(middle - lead).toBeGreaterThanOrEqual(8);
+        expect(tail - middle).toBeGreaterThanOrEqual(8);
+        expect(tail).toBeLessThanOrEqual(STAGGER_MAX);
+        expect(tail + WALK_MS_PER_CELL).toBeLessThan(attackStart([WALK_MS_PER_CELL]));
+      }
+    }
+    expect(stagger(() => 1, 3, 0, 7)).toBe(STAGGER_MAX); // legacy starts remain unchanged.
+  });
 });

@@ -32,6 +32,8 @@ export interface InboxWarningData {
   readonly regionName: string;
   readonly attackerName: string;
   readonly arrivesAt: UtcMillis;
+  /** Intel disclosed at dispatch; respects the watchtower level at that time. */
+  readonly intel?: string;
 }
 
 export interface InboxWagesData {
@@ -84,7 +86,7 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
     const d = item.data;
     return {
       title: `⚠️ جيش ${d.attackerName} جاي على ${d.regionName}`,
-      detail: 'جهّز التشكيلة قبل ما يوصل',
+      detail: d.intel ? digits(d.intel) : 'جهّز التشكيلة قبل ما يوصل',
     };
   }
   if (item.kind === 'wages') {

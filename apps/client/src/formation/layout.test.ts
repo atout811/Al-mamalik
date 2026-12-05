@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { cellAt, formationLayout } from './layout.ts';
+import { cellAt, formationLayout, reserveSlot, RESERVE_LABEL_W } from './layout.ts';
+
+it.each([360, 390, 430])('keeps all eight reserve targets at least 44px at %i width', (w) => {
+  const L = formationLayout(w, 640);
+  for (let n = 1; n <= 8; n++) {
+    const slots = Array.from({ length: n }, (_, i) => reserveSlot(L, i, n));
+    for (const [i, r] of slots.entries()) {
+      expect(r.w).toBeGreaterThanOrEqual(44);
+      expect(r.h).toBeGreaterThanOrEqual(44);
+      expect(r.x).toBeGreaterThanOrEqual(L.reserve.x);
+      expect(r.x + r.w).toBeLessThan(L.reserve.x + L.reserve.w - RESERVE_LABEL_W);
+      expect(r.y + r.h).toBeLessThan(L.reserve.y + L.reserve.h);
+      for (const s of slots.slice(i + 1))
+        expect(r.x + r.w <= s.x || s.x + s.w <= r.x || r.y + r.h <= s.y || s.y + s.h <= r.y).toBe(true);
+    }
+  }
+});
 
 describe('river formation field', () => {
   it.each([

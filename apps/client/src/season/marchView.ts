@@ -85,8 +85,9 @@ export function marchTargets(map: SeasonMapView, fromId: string): string[] {
       seen.add(n);
       const r = byId.get(n);
       if (!r || r.fog === 'unseen') continue;
-      if (r.ownerId !== null && r.ownerId === me) queue.push(n);
-      else out.add(n);
+      if (r.ownerId !== null && r.ownerId === me) {
+        if (!map.season?.dailyClash) queue.push(n);
+      } else out.add(n);
     }
   }
   return [...out].sort();

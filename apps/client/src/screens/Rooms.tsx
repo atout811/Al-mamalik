@@ -20,6 +20,7 @@ import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
+import { setCombatV2 } from '../rules.ts';
 import { syncGameClock } from '../season/gameClock.ts';
 import { clip, emptySeats, memberRows } from './roomArt.ts';
 
@@ -93,6 +94,10 @@ function seasonPaceText(s: SeasonSettings): string {
   const capText = cap >= 60 ? `${ar(Math.round(cap / 6) / 10)} ساعة` : `${ar(cap)} دقيقة`;
   return `كل حاجة أسرع ${ar(s.speed)} مرات: الإنتاج والبنا والمشي. المخزن يتملى في ${capText}.${s.truce ? ' الهدنة شغالة بالليل.' : ''}`;
 }
+
+/** The lobby line under the Combat V2 switch. */
+const combatV2Text = (on: boolean): string =>
+  on ? 'المعارك الجديدة: الصف بينهار لو خسر تماسكه، وفيه منجنيق بيكسر الأسوار من بعيد.' : 'المعارك العادية.';
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
 
@@ -513,7 +518,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     }
   }
 
-  async function saveSettings(patch: Partial<SeasonSettings>) {
+  async function saveSettings(patch: Partial<SeasonSettings> & { combatV2?: boolean }) {
     setActionError(null);
     try {
       const { room: r } = await api.roomSettings(roomId, patch);
@@ -561,6 +566,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const seatsShown = Math.min(room.maxMembers - count, Math.max(1, short));
 
   const settings = room.season?.settings ?? { days: ROOM.seasonDays, speed: 1, truce: true };
+  const combatV2 = room.season?.combatV2 === true;
   const startArea: Block[] = room.isOwner
     ? [
         {
@@ -672,9 +678,21 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
                 { label: 'مقفولة', on: !settings.truce, onTap: () => void saveSettings({ truce: false }) },
               ],
             },
+            { k: 'text', text: 'قواعد المعارك الجديدة (تجريبية)', tone: 'muted', size: 14 },
+            {
+              k: 'chips',
+              items: [
+                { label: 'مقفولة', on: !combatV2, onTap: () => void saveSettings({ combatV2: false }) },
+                { label: 'شغالة', on: combatV2, onTap: () => void saveSettings({ combatV2: true }) },
+              ],
+            },
+            { k: 'text', text: combatV2Text(combatV2), tone: combatV2 ? 'gold' : 'muted' },
             { k: 'text', text: seasonPaceText(settings), tone: settings.speed > 1 ? 'gold' : 'muted' },
           ]
-        : [{ k: 'text', text: `${seasonLengthText(settings)}. ${seasonPaceText(settings)}`, tone: 'muted' }],
+        : [
+            { k: 'text', text: `${seasonLengthText(settings)}. ${seasonPaceText(settings)}`, tone: 'muted' },
+            ...(combatV2 ? [{ k: 'text' as const, text: combatV2Text(true), tone: 'gold' as const }] : []),
+          ],
     },
     {
       k: 'buttons',
@@ -700,6 +718,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
     try {
       const [{ map, serverNow }, { room }] = await Promise.all([api.roomMap(roomId), api.room(roomId)]);
       syncGameClock(serverNow);
+      setCombatV2(room.season?.combatV2 === true);
       setData({ map, room });
     } catch (err) {
       if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });
@@ -740,6 +759,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       map={data.map}
       roomId={roomId}
       roomName={data.room.name}
+      combatV2={data.room.season?.combatV2 === true}
       onHome={() => go({ k: 'home' })}
     />
   );

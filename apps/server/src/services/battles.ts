@@ -18,6 +18,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { seasonBattleSim } from './clock.ts';
 
 /** A fresh secret seed (GDD §8): drawn when the battle fires, stored, never sent to a client. */
 let seedSource: () => string = () => randomBytes(16).toString('hex');
@@ -212,12 +213,17 @@ async function runTrainingBatch(
   at: UtcMillis,
   seed: string,
 ): Promise<BattleReplayView[]> {
+  // The practice arena fights by the rules of the kingdom's season.
+  const [season] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    kingdomId,
+  ]);
+  const cfg = season ? await seasonBattleSim(db, season.season_id) : undefined;
   const fights = commands.map((cmd) => {
     const dummy = DUMMY_ARMIES[cmd.dummy];
     const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
     const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
     try {
-      return { dummy, fought: simulateBattle(attacker, dummy.side, arena, seed) };
+      return { dummy, fought: simulateBattle(attacker, dummy.side, arena, seed, cfg) };
     } catch (err) {
       if (err instanceof RangeError) throw new ApiError(400, 'bad_request');
       throw err;

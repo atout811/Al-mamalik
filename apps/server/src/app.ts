@@ -31,7 +31,7 @@ import { compareTraining, getReplay, listBattles, newSeed, runTraining } from '.
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
 import { previewMarch, recallArmy, startMarch } from './services/march.ts';
 import { cancelTrain, moveGarrison, orderTrain } from './services/train.ts';
-import { processDueEvents } from './services/events.ts';
+import { assertClashReady, processDueEvents } from './services/events.ts';
 import {
   createTemplate,
   deleteTemplate,
@@ -77,6 +77,8 @@ export interface AppDeps {
   readonly logger?: boolean;
   /** Map maker for new seasons (tests inject a small one). Default: the step-2 placeholder. */
   readonly makeMap?: MapMaker;
+  /** Opt-in integration/playtest only until the staged clash activation gates pass. */
+  readonly dailyClash?: boolean;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
 }
@@ -227,16 +229,24 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       days: pick('days', isNum),
       speed: pick('speed', isNum),
       truce: pick('truce', isBool),
+      combatV2: pick('combatV2', isBool),
     };
-    for (const k of ['days', 'speed', 'truce'] as const)
-      if (body[k] !== undefined && patch[k] === undefined)
-        throw new ApiError(400, k === 'days' ? 'bad_days' : k === 'speed' ? 'bad_speed' : 'bad_truce');
+    const bads = {
+      days: 'bad_days',
+      speed: 'bad_speed',
+      truce: 'bad_truce',
+      combatV2: 'bad_combat_v2',
+    } as const;
+    for (const k of ['days', 'speed', 'truce', 'combatV2'] as const)
+      if (body[k] !== undefined && patch[k] === undefined) throw new ApiError(400, bads[k]);
     return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
 
   app.post('/rooms/:roomId/start', async (req) => {
     const user = await requireUser(req);
-    return { room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap) };
+    return {
+      room: await startSeason(deps.db, user.id, param(req, 'roomId'), now(), deps.makeMap, deps.dailyClash),
+    };
   });
 
   app.get('/rooms/:roomId/map', async (req) => {
@@ -255,6 +265,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
     await processDueEvents(deps.db, at, { kingdomId });
+    await assertClashReady(deps.db, kingdomId, at);
     await run(kingdomId, at);
     return { economy: await readEconomy(deps.db, kingdomId), serverNow: now() };
   }
@@ -331,6 +342,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = await activeKingdom(deps.db, user.id, param(req, 'roomId'));
     const at = now();
     await processDueEvents(deps.db, at, { kingdomId });
+    if (run) await assertClashReady(deps.db, kingdomId, at);
     if (run) await run(kingdomId, at);
     return kingdomId;
   }

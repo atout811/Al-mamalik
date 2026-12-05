@@ -8,8 +8,15 @@
  *   of that unit that go into the squad. Filling it from a garrison rounds fairly; what is left becomes reserves.
  */
 import { z } from 'zod';
-import { BATTLE_SIM, SIM_UNITS, type SimPieceKind, type SimUnit } from '../config/battleSim.ts';
-import { AUTO_TEMPLATE, FORMATION, type TemplateCellDef } from '../config/formation.ts';
+import { BATTLE_SIM, ALL_SIM_UNITS, type SimPieceKind, type SimUnit } from '../config/battleSim.ts';
+import {
+  AUTO_CATAPULT_CELLS,
+  AUTO_TEMPLATE,
+  FORMATION,
+  squadMaxFor,
+  type TemplateCellDef,
+} from '../config/formation.ts';
+import { placementProblem, relocateIllegalSquads } from '../battle/placement.ts';
 import type { SimFortPieceInput, SimSide, SimSquadInput } from '../battle/types.ts';
 import type { SimCounts } from '../training/training.ts';
 
@@ -36,6 +43,7 @@ export type FormationError =
   | 'formation_bad_size'
   | 'formation_not_enough_troops'
   | 'formation_bad_piece'
+  | 'formation_bad_placement'
   | 'formation_empty';
 
 const { cols, rows } = BATTLE_SIM.board;
@@ -69,7 +77,7 @@ export function formationCounts(cells: readonly FormationCell[]): SimCounts {
 export function unassigned(cells: readonly FormationCell[], available: SimCounts): SimCounts {
   const used = formationCounts(cells);
   const out: SimCounts = {};
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     const left = (available[u] ?? 0) - (used[u] ?? 0);
     if (left > 0) out[u] = left;
   }
@@ -93,12 +101,12 @@ export function validateFormation(f: ValidateInput): FormationError | null {
   const taken = new Set<string>();
   let board = 0;
   for (const c of cells) {
-    if (!SIM_UNITS.includes(c.unit)) return 'formation_bad_cell';
-    if (!Number.isInteger(c.size) || c.size < 1 || c.size > FORMATION.squadMax) return 'formation_bad_size';
+    if (!ALL_SIM_UNITS.includes(c.unit)) return 'formation_bad_cell';
+    if (!Number.isInteger(c.size) || c.size < 1 || c.size > squadMaxFor(c.unit)) return 'formation_bad_size';
     // A squad under the minimum is only allowed as the last few of its unit: every other squad of it is full.
     if (
       c.size < FORMATION.squadMin &&
-      cells.some((o) => o !== c && o.unit === c.unit && o.size < FORMATION.squadMax)
+      cells.some((o) => o !== c && o.unit === c.unit && o.size < squadMaxFor(c.unit))
     )
       return 'formation_bad_size';
     if ((c.col === null) !== (c.row === null)) return 'formation_bad_cell';
@@ -112,7 +120,8 @@ export function validateFormation(f: ValidateInput): FormationError | null {
   if (board > boardSquadCap(kind, f.fortLevel ?? 0)) return 'formation_board_full';
   if (kind === 'attack' && board === 0) return 'formation_empty';
   const used = formationCounts(cells);
-  for (const u of SIM_UNITS) if ((used[u] ?? 0) > (f.available[u] ?? 0)) return 'formation_not_enough_troops';
+  for (const u of ALL_SIM_UNITS)
+    if ((used[u] ?? 0) > (f.available[u] ?? 0)) return 'formation_not_enough_troops';
   if (pieces.length && kind === 'attack') return 'formation_bad_piece';
   const allowance = fortPieceAllowance(f.fortLevel ?? 0);
   const count: Partial<Record<SimPieceKind, number>> = {};
@@ -126,6 +135,8 @@ export function validateFormation(f: ValidateInput): FormationError | null {
     if (pieceCells.has(key)) return 'formation_bad_piece';
     pieceCells.add(key);
   }
+  // Only archers stand on a tower; nobody stands on a wall (GDD §8).
+  if (placementProblem(cells, pieces)) return 'formation_bad_placement';
   return null;
 }
 
@@ -159,7 +170,7 @@ export function expandTemplate(
   opts: { kind: FormationKind; fortLevel?: number },
 ): FormationCell[] {
   const sizes = new Array<number>(template.length).fill(0);
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     // Too few soldiers for every squad of this unit: drop the squads farthest from the front middle and give
     // their share to the rest, so a small garrison makes one full squad instead of none.
     let idx = template.map((c, i) => (c.unit === u ? i : -1)).filter((i) => i >= 0);
@@ -181,7 +192,7 @@ export function expandTemplate(
         idx = idx.filter((i) => i !== worst);
         continue;
       }
-      idx.forEach((i, k) => (sizes[i] = Math.min(FORMATION.squadMax, parts[k] ?? 0)));
+      idx.forEach((i, k) => (sizes[i] = Math.min(squadMaxFor(u), parts[k] ?? 0)));
       break;
     }
   }
@@ -206,11 +217,11 @@ export function expandTemplate(
   const free = BOARD_ORDER.filter((c) => !taken.has(`${c.col},${c.row}`));
   const left = unassigned(out, garrison);
   while (out.length < FORMATION.maxSquads) {
-    const best = SIM_UNITS.filter((u) => (left[u] ?? 0) >= FORMATION.squadMin).sort(
+    const best = ALL_SIM_UNITS.filter((u) => (left[u] ?? 0) >= FORMATION.squadMin).sort(
       (a, b) => (left[b] ?? 0) - (left[a] ?? 0),
     )[0];
     if (!best) break;
-    const size = Math.min(FORMATION.squadMax, left[best] ?? 0);
+    const size = Math.min(squadMaxFor(best), left[best] ?? 0);
     const cell = board < cap ? free.shift() : undefined;
     if (cell) board += 1;
     out.push({ unit: best, size, col: cell?.col ?? null, row: cell?.row ?? null });
@@ -218,12 +229,12 @@ export function expandTemplate(
   }
   // The last few of a unit (under a squad's minimum) still fight: they join a squad of their unit with room, or
   // stand as a small squad of their own while there is room for squads.
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     let n = left[u] ?? 0;
     for (let i = 0; n > 0 && i < out.length; i++) {
       const c = out[i];
-      if (!c || c.unit !== u || c.size >= FORMATION.squadMax) continue;
-      const add = Math.min(n, FORMATION.squadMax - c.size);
+      if (!c || c.unit !== u || c.size >= squadMaxFor(u)) continue;
+      const add = Math.min(n, squadMaxFor(u) - c.size);
       out[i] = { ...c, size: c.size + add };
       n -= add;
     }
@@ -253,6 +264,14 @@ const BOARD_ORDER: readonly { col: number; row: number }[] = Array.from({ length
 const cellRank = (c: { col: number; row: number } | undefined): number =>
   c ? c.col * rows + ROW_ORDER.indexOf(c.row) : Infinity;
 
+/** The auto template with the catapult cells after its centre front squad (priority order). */
+const withCatapults = (base: readonly TemplateCell[]): TemplateCell[] => [
+  ...base.slice(0, 3),
+  AUTO_CATAPULT_CELLS[0] as TemplateCell,
+  ...base.slice(3),
+  AUTO_CATAPULT_CELLS[1] as TemplateCell,
+];
+
 /**
  * The built-in formation for a garrison (a region whose owner set none). Squads keep their column, but in each
  * column they slide toward the middle rows when some are missing.
@@ -262,7 +281,8 @@ export function autoFormation(
   fortLevel = 0,
   kind: FormationKind = 'defence',
 ): FormationCell[] {
-  const out = expandTemplate(AUTO_TEMPLATE, garrison, { kind, fortLevel });
+  const template = (garrison.catapult ?? 0) > 0 ? withCatapults(AUTO_TEMPLATE) : AUTO_TEMPLATE;
+  const out = expandTemplate(template, garrison, { kind, fortLevel });
   for (let col = 0; col < cols; col++) {
     const here = out
       .map((c, i) => ({ c, i }))
@@ -294,14 +314,14 @@ export function validateTemplate(cells: readonly TemplateCell[]): 'formation_bad
   const taken = new Set<string>();
   const sum: SimCounts = {};
   for (const c of cells) {
-    if (!SIM_UNITS.includes(c.unit) || !inBounds(c.col, c.row)) return 'formation_bad_cell';
+    if (!ALL_SIM_UNITS.includes(c.unit) || !inBounds(c.col, c.row)) return 'formation_bad_cell';
     if (!(c.share > 0 && c.share <= 1)) return 'formation_bad_cell';
     const key = `${c.col},${c.row}`;
     if (taken.has(key)) return 'formation_bad_cell';
     taken.add(key);
     sum[c.unit] = (sum[c.unit] ?? 0) + c.share;
   }
-  for (const u of SIM_UNITS) if ((sum[u] ?? 0) > 1 + 1e-6) return 'formation_bad_cell';
+  for (const u of ALL_SIM_UNITS) if ((sum[u] ?? 0) > 1 + 1e-6) return 'formation_bad_cell';
   return null;
 }
 
@@ -311,7 +331,7 @@ export function validateTemplate(cells: readonly TemplateCell[]): 'formation_bad
  */
 export function fitToGarrison(cells: readonly FormationCell[], garrison: SimCounts): FormationCell[] {
   const sizes = cells.map((c) => c.size);
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     let over = (formationCounts(cells)[u] ?? 0) - (garrison[u] ?? 0);
     if (over <= 0) continue;
     const idx = cells
@@ -345,11 +365,15 @@ export function fitFortPieces(pieces: readonly FortPieceCell[], fortLevel: numbe
   });
 }
 
-/** The sim's input for a formation. Orders are `auto` in this loop. */
+/**
+ * The sim's input for a formation. Orders are `auto` in this loop. Squads that stand where the fort rules forbid
+ * (legacy data, or a piece placed under a squad) are moved by `relocateIllegalSquads` so a battle never fails.
+ */
 export function formationToSimSide(f: Formation): SimSide {
-  const squads: SimSquadInput[] = f.cells
-    .filter((c) => c.size >= 1)
-    .map((c) => ({ unit: c.unit, size: c.size, col: c.col, row: c.row, order: 'auto' }));
+  const squads: SimSquadInput[] = relocateIllegalSquads(
+    f.cells.filter((c) => c.size >= 1),
+    f.fortPieces,
+  ).map((c) => ({ unit: c.unit, size: c.size, col: c.col, row: c.row, order: 'auto' }));
   return f.fortPieces.length ? { squads, fortPieces: f.fortPieces.map((p) => ({ ...p })) } : { squads };
 }
 
@@ -367,8 +391,8 @@ const Row = z
   .max(rows - 1);
 
 export const FormationCellSchema = z.strictObject({
-  unit: z.enum(SIM_UNITS),
-  size: z.number().int().min(1).max(FORMATION.squadMax),
+  unit: z.enum(ALL_SIM_UNITS),
+  size: z.number().int().min(1).max(FORMATION.squadMax), // per-unit caps are checked by `validateFormation`
   col: Col.nullable(),
   row: Row.nullable(),
 });
@@ -378,7 +402,7 @@ export const FortPieceSchema = z.strictObject({
   row: Row,
 });
 export const TemplateCellSchema = z.strictObject({
-  unit: z.enum(SIM_UNITS),
+  unit: z.enum(ALL_SIM_UNITS),
   share: z.number().gt(0).max(1),
   col: Col,
   row: Row,

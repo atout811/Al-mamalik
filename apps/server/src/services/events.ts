@@ -1,6 +1,7 @@
 import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
+import { ApiError } from '../errors.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
 import {
@@ -31,6 +32,7 @@ const MAX_ATTEMPTS = 5;
 
 interface EventRow {
   id: string;
+  season_id: string;
   type: string;
   payload: Record<string, unknown>;
   fires_at: Date;
@@ -55,7 +57,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [DESERTION_EVENT]: completeDesertion,
   [GOLD_WARNING_EVENT]: completeGoldWarning,
   [ARMY_WARNING_EVENT]: completeWarning,
-  [ARMY_ARRIVES_EVENT]: completeArrival,
+  [ARMY_ARRIVES_EVENT]: (tx, payload, at) => completeArrival(tx, payload, at),
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [DAILY_JOURNAL_EVENT]: completeJournal,
@@ -72,17 +74,33 @@ export async function processDueEvents(
     let filter = '';
     if (opts.kingdomId) {
       params.push(opts.kingdomId);
-      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2)`;
+      // A staged clash depends on every kingdom's preceding events, not only the requesting player.
+      filter = `and (payload->>'kingdomId' = $2 or payload->>'otherKingdomId' = $2 or payload->>'holderKingdomId' = $2
+        or season_id in (select s.id from seasons s join kingdoms k on k.season_id = s.id
+          where k.id::text = $2 and s.config->>'dailyClash' = 'true'))`;
     }
     const [event] = await db.query<EventRow>(
-      `select id, type, payload, fires_at from scheduled_events
-       where status = 'pending' and fires_at <= $1 ${filter} order by fires_at, id limit 1`,
+      `select id, season_id, type, payload, fires_at from scheduled_events
+       where status = 'pending' and fires_at <= $1 ${filter} order by fires_at, case when type = 'daily_journal' then 1 else 0 end, id limit 1`,
       params,
     );
     if (!event) return handled;
 
     try {
-      await db.transaction(async (tx) => {
+      const processed = await db.transaction(async (tx) => {
+        // Serialize a staged season's due events. Recheck the chosen event after acquiring the lock.
+        const [season] = await tx.query<{ config: { dailyClash?: boolean } | null }>(
+          `select config from seasons where id = $1`,
+          [event.season_id],
+        );
+        if (season?.config?.dailyClash === true) {
+          await tx.query(`select id from seasons where id = $1 for update`, [event.season_id]);
+          const [first] = await tx.query<{ id: string }>(
+            `select id from scheduled_events where season_id = $1 and status = 'pending' and fires_at <= $2 order by fires_at, case when type = 'daily_journal' then 1 else 0 end, id limit 1`,
+            [event.season_id, iso(now)],
+          );
+          if (first?.id !== event.id) return false;
+        }
         const handler = HANDLERS[event.type];
         if (!handler) throw new Error(`no handler for event type "${event.type}"`);
         await handler(tx, event.payload, event.fires_at.getTime(), event.id);
@@ -91,8 +109,9 @@ export async function processDueEvents(
            where id = $1 and status = 'pending'`,
           [event.id, iso(now)],
         );
+        return true;
       });
-      handled += 1;
+      if (processed) handled += 1;
     } catch (err) {
       await db.query(
         `update scheduled_events
@@ -105,4 +124,18 @@ export async function processDueEvents(
       return handled;
     }
   }
+}
+
+/** Fail closed for staged seasons if their due clash is missing or failed. No mutation may use later formations. */
+export async function assertClashReady(db: Queryable, kingdomId: string, at: UtcMillis): Promise<void> {
+  const [row] = await db.query<{ blocked: boolean }>(
+    `select exists(
+    select 1 from kingdoms k join seasons s on s.id = k.season_id
+    where k.id = $1 and s.config->>'dailyClash' = 'true' and (
+      exists(select 1 from armies a where a.season_id = s.id and a.status = 'marching' and a.arrives_at <= $2)
+      or exists(select 1 from scheduled_events e where e.season_id = s.id and e.fires_at <= $2 and e.status in ('pending','failed'))
+    )) as blocked`,
+    [kingdomId, iso(at)],
+  );
+  if (row?.blocked) throw new ApiError(409, 'clash_pending');
 }

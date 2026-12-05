@@ -6,6 +6,7 @@
 import {
   BATTLE_SIM,
   GARRISON_MOVE_MINUTES,
+  ALL_SIM_UNITS,
   SIM_UNITS,
   TRAIN_UNITS,
   maxBatch,
@@ -32,6 +33,7 @@ export const UNIT_NAME: Record<SimUnit, string> = {
   spearman: 'رمّاح',
   archer: 'رامي',
   healer: 'حكيم',
+  catapult: 'منجنيق',
 };
 export const UNIT_PLURAL: Record<SimUnit, string> = {
   levy: 'حشد',
@@ -39,6 +41,7 @@ export const UNIT_PLURAL: Record<SimUnit, string> = {
   spearman: 'رماحة',
   archer: 'رماة',
   healer: 'حكماء',
+  catapult: 'مجانيق',
 };
 
 /** One line on what each unit is for (cards). */
@@ -48,6 +51,7 @@ export const UNIT_ROLE: Record<SimUnit, string> = {
   spearman: 'بيمسك الخط قدام السيافة',
   archer: 'بيضرب من بعيد',
   healer: 'بيعالج اللي جنبه',
+  catapult: 'بيكسر الأسوار من بعيد',
 };
 
 /** Level of the finished barracks standing in the region (0 = none; an unfinished one does not count). */
@@ -146,7 +150,7 @@ export function ownNeighbours(map: SeasonMapView, regionId: string): { id: strin
 export const moveDurationText = (): string =>
   durationText(realMs(seasonClock(), GARRISON_MOVE_MINUTES * 60_000));
 
-export const countTotal = (c: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+export const countTotal = (c: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
 
 /** The food warning chip: food is draining and runs out soon (or already has). Null when all is well. */
 export function foodWarning(e: KingdomEconomyView, now: number): string | null {

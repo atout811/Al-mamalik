@@ -53,8 +53,10 @@ describe('simulateBattle: log and result', () => {
   it('accounts for every soldier', () => {
     for (const side of [result.attacker, result.defender]) {
       for (const unit of Object.keys(side.start) as (keyof typeof side.start)[]) {
-        expect(side.remaining[unit] + side.fled[unit] + side.lost[unit]).toBe(side.start[unit]);
-        expect(side.lost[unit]).toBeGreaterThanOrEqual(0);
+        expect((side.remaining[unit] ?? 0) + (side.fled[unit] ?? 0) + (side.lost[unit] ?? 0)).toBe(
+          side.start[unit] ?? 0,
+        );
+        expect(side.lost[unit] ?? 0).toBeGreaterThanOrEqual(0);
       }
     }
   });

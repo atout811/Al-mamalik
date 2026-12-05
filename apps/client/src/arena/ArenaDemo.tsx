@@ -10,6 +10,7 @@ import {
   SAMPLE_FORMATION,
   SIM_TERRAINS,
   simulateBattle,
+  simulateNormalizedBattle,
   type BattleReplayView,
   type DummyId,
   type SimTerrain,
@@ -27,12 +28,8 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
   const publicPage = params.has('public');
   const battle = useMemo((): BattleReplayView => {
     const d = DUMMY_ARMIES[dummy];
-    const { result, log } = simulateBattle(
-      SAMPLE_FORMATION,
-      d.side,
-      { terrain, fortLevel: d.fortLevel },
-      seed,
-    );
+    const simulate = params.get('combat') === 'v2' ? simulateNormalizedBattle : simulateBattle;
+    const { result, log } = simulate(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel }, seed);
     const march = params.has('march');
     return {
       id: '',
@@ -50,6 +47,8 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
   return (
     <ArenaPlayer
       key={seed}
+      visualV2={params.get('visual') === 'v2' || params.get('visual') === 'hybrid'}
+      hybrid={params.get('visual') === 'hybrid'}
       battle={battle}
       viewer={publicPage ? null : 'attacker'}
       publicPage={publicPage}

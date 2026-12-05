@@ -13,12 +13,19 @@
  */
 import {
   BATTLE_SIM,
+  COHESION as COHESION_BASE,
+  EFFECTIVE_STRENGTH,
+  ALL_SIM_UNITS,
   SIM_UNITS,
   type BattleSimConfig,
   type SimPieceKind,
+  type SimAnyUnit,
+  type SimSiegeConfig,
   type SimUnit,
+  type SimUnitStats,
 } from '../config/battleSim.ts';
 import { createRng, type Rng } from '../random.ts';
+import { placementProblem, squadMayStandOn } from './placement.ts';
 import { fordRow } from './terrain.ts';
 import type {
   SimArena,
@@ -37,7 +44,7 @@ import type {
 interface Squad {
   readonly id: number;
   readonly side: SimSideId;
-  readonly unit: SimUnit;
+  readonly unit: SimAnyUnit;
   readonly size: number;
   readonly maxHp: number;
   readonly order: SimOrder;
@@ -52,6 +59,8 @@ interface Squad {
   fledMen: number;
   /** Moves still lost to water. */
   delay: number;
+  /** M1: the round in which this squad deals suppressed damage. */
+  suppressedRound: number;
 }
 
 interface Piece {
@@ -70,7 +79,11 @@ type Action =
 const dist = (ax: number, ay: number, bx: number, by: number): number =>
   Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 
-const emptyCounts = (): SimUnitCounts => Object.fromEntries(SIM_UNITS.map((u) => [u, 0])) as SimUnitCounts;
+/** Per-unit counts; the catapult key exists only in rulesets that enable the catapult. */
+const emptyCounts = (cfg: BattleSimConfig): SimUnitCounts =>
+  Object.fromEntries(
+    (cfg.experiment?.siege ? ALL_SIM_UNITS : SIM_UNITS).map((u) => [u, 0]),
+  ) as unknown as SimUnitCounts;
 
 /** Checks a defender's fort pieces against a fort level. Returns the problem, or null when fine. */
 export function checkFortPieces(
@@ -95,7 +108,11 @@ function validateSide(side: SimSide, who: SimSideId, cfg: BattleSimConfig): void
   if (side.squads.length > cfg.maxSquads) throw new RangeError(`${who}: more than ${cfg.maxSquads} squads`);
   const cells = new Set<string>();
   for (const sq of side.squads) {
-    if (!SIM_UNITS.includes(sq.unit)) throw new RangeError(`${who}: unknown unit ${String(sq.unit)}`);
+    const known =
+      sq.unit === 'catapult'
+        ? cfg.experiment?.siege !== undefined
+        : (SIM_UNITS as readonly SimUnit[]).includes(sq.unit);
+    if (!known) throw new RangeError(`${who}: unknown unit ${String(sq.unit)}`);
     if (!Number.isInteger(sq.size) || sq.size < 1) throw new RangeError(`${who}: bad squad size ${sq.size}`);
     if ((sq.col === null) !== (sq.row === null))
       throw new RangeError(`${who}: col and row must both be null`);
@@ -132,6 +149,10 @@ function validateSide(side: SimSide, who: SimSideId, cfg: BattleSimConfig): void
     if (pieceCells.has(key)) throw new RangeError(`defender: two fort pieces on ${key}`);
     pieceCells.add(key);
   }
+  // Only archers stand on a tower; nobody stands on a wall.
+  const placed = placementProblem(side.squads, side.fortPieces ?? []);
+  if (placed === 'wall') throw new RangeError(`${who}: a squad cannot stand on a wall`);
+  if (placed === 'tower') throw new RangeError(`${who}: only archers can stand on a tower`);
 }
 
 export function simulateBattle(
@@ -140,7 +161,7 @@ export function simulateBattle(
   arena: SimArena,
   seed: string | number,
   cfg: BattleSimConfig = BATTLE_SIM,
-): { result: SimResult; log: SimLog } {
+): { result: SimResult; log: SimLog; diagnostics?: { skippedAttacks: Record<SimSideId, number> } } {
   validateSide(attacker, 'attacker', cfg);
   validateSide(defender, 'defender', cfg);
   if (attacker.squads.length === 0) throw new RangeError('attacker: no squads');
@@ -149,6 +170,12 @@ export function simulateBattle(
     if (problem) throw new RangeError(`defender: ${problem}`);
   }
 
+  const COHESION = { ...COHESION_BASE, ...cfg.experiment?.cohesionParams };
+  const siege: SimSiegeConfig | undefined = cfg.experiment?.siege;
+  /** Stats of a unit; the catapult exists only behind `experiment.siege` (checked by validateSide). */
+  const statsOf = (u: SimAnyUnit): SimUnitStats =>
+    u === 'catapult' ? (siege as SimSiegeConfig).stats : cfg.units[u];
+  const counterOf = (u: SimAnyUnit): SimUnit | undefined => (u === 'catapult' ? undefined : cfg.counters[u]);
   const rng: Rng = createRng(seed);
   const { cols, rows, gap } = cfg.board;
   const width = cols * 2 + gap;
@@ -159,8 +186,11 @@ export function simulateBattle(
   const rules = cfg.terrainRules;
   const ford = arena.terrain === 'river' ? fordRow(arena.fordKey, cfg) : undefined;
   // The ford is the one lane of the river without water.
+  const rocksX = cfg.experiment?.mountainRocksX;
   const features = cfg.terrain[arena.terrain].filter(
-    (f) => !(f.kind === 'water' && f.x === rules.riverX && f.y === ford),
+    (f) =>
+      !(f.kind === 'water' && f.x === rules.riverX && f.y === ford) &&
+      !(f.kind === 'rock' && rocksX !== undefined && !rocksX.includes(f.x)),
   );
   const featureAt = new Map(features.map((f) => [`${f.x},${f.y}`, f.kind]));
 
@@ -169,7 +199,7 @@ export function simulateBattle(
   const addSide = (side: SimSide, who: SimSideId): void => {
     const mult = who === 'attacker' && side.jointAttack ? cfg.jointAttackMultiplier : 1;
     for (const input of side.squads) {
-      const hp = input.size * cfg.units[input.unit].hp;
+      const hp = input.size * statsOf(input.unit).hp;
       const onField = input.col !== null && input.row !== null;
       const x = onField ? toX(who, input.col as number) : -1;
       const y = onField ? (input.row as number) : -1;
@@ -189,6 +219,7 @@ export function simulateBattle(
         state: onField ? 'field' : 'reserve',
         fledMen: 0,
         delay: 0,
+        suppressedRound: 0,
       });
     }
   };
@@ -205,6 +236,22 @@ export function simulateBattle(
   const pieceAt = (x: number, y: number): Piece | undefined => pieces.find((p) => p.x === x && p.y === y);
   /** A fence or wall still standing (towers have no hp and never break). */
   const standing = (p: Piece | undefined): p is Piece => p !== undefined && p.kind !== 'tower' && p.hp > 0;
+  /**
+   * A defender directly behind a standing wall (the cell one step toward the enemy) mans it (GDD §8): it fights
+   * across the wall as if from the wall cell, and the wall takes most of the blows aimed at it until it breaks.
+   */
+  const mannedWall = (s: { side: SimSideId; x: number; y: number }): Piece | undefined => {
+    if (s.side !== 'defender') return undefined;
+    const p = pieceAt(s.x - 1, s.y);
+    return standing(p) && cfg.pieces[p.kind].blocksOwn ? p : undefined;
+  };
+  /** The column a squad fights from: the wall it mans, else its own cell. */
+  const fightX = (s: Squad): number => (mannedWall(s) ? s.x - 1 : s.x);
+  /** The standing piece that shelters a squad: the one under it, or the wall it mans. */
+  const shelterOf = (s: Squad): Piece | undefined => {
+    const under = pieceAt(s.x, s.y);
+    return standing(under) ? under : mannedWall(s);
+  };
 
   const logSquads: SimLogSquad[] = squads.map((s) => ({
     id: s.id,
@@ -216,16 +263,21 @@ export function simulateBattle(
   }));
   const logPieces: SimLogPiece[] = pieces.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: p.y, hp: p.hp }));
 
-  const soldiers = (s: Squad): number => Math.ceil(s.hp / cfg.units[s.unit].hp);
+  const soldiers = (s: Squad): number => Math.ceil(s.hp / statsOf(s.unit).hp);
   const onField = (): Squad[] => squads.filter((s) => s.state === 'field');
   const occupied = (x: number, y: number): boolean =>
     squads.some((s) => s.state === 'field' && s.x === x && s.y === y);
-  const passable = (x: number, y: number, side: SimSideId): boolean => {
+  const passable = (x: number, y: number, who: { side: SimSideId; unit: SimAnyUnit }): boolean => {
     if (x < 0 || x >= width || y < 0 || y >= rows) return false;
     if (featureAt.get(`${x},${y}`) === 'rock') return false;
     if (occupied(x, y)) return false;
     const p = pieceAt(x, y);
-    if (side === 'attacker' && standing(p) && cfg.pieces[p.kind].blocksEnemy) return false;
+    if (p?.kind === 'tower' && !squadMayStandOn(who.unit, 'tower')) return false;
+    if (
+      standing(p) &&
+      (who.side === 'attacker' ? cfg.pieces[p.kind].blocksEnemy : cfg.pieces[p.kind].blocksOwn)
+    )
+      return false;
     return true;
   };
   const treeCells = features.filter((f) => f.kind === 'tree');
@@ -237,31 +289,74 @@ export function simulateBattle(
     s.side === 'defender' &&
     s.x - (cols + gap) >= rules.highGroundFromCol;
   const rangeOf = (s: Squad): number => {
-    let r = cfg.units[s.unit].range;
+    let r = statsOf(s.unit).range;
     if (s.unit === 'archer' && pieceAt(s.x, s.y)?.kind === 'tower' && s.side === 'defender')
       r += cfg.tower.rangeBonus;
     if (s.unit === 'archer' && nearTree(s)) r += rules.treeArcherRange;
     return r;
   };
   const pickOne = <T>(items: T[]): T | undefined => (items.length <= 1 ? items[0] : rng.pick(items));
+  const reservedDamage = new Map<number, number>();
+  const skippedAttacks = { attacker: 0, defender: 0 };
+  let currentRound = 0;
 
   /** Closest enemies in reach, narrowed by order focus and archer priority; the seed breaks ties. */
   const chooseTarget = (s: Squad): Squad | undefined => {
     const reach = rangeOf(s);
-    let options = onField().filter((e) => e.side !== s.side && dist(s.x, s.y, e.x, e.y) <= reach);
+    const minRange = s.unit === 'catapult' ? (siege?.minRange ?? 0) : 0;
+    let options = onField().filter((e) => {
+      if (e.side === s.side) return false;
+      const d = dist(fightX(s), s.y, fightX(e), e.y);
+      return d <= reach && d >= minRange;
+    });
     if (options.length === 0) return undefined;
-    const prefer = (units: readonly SimUnit[]): void => {
+    const prefer = (units: readonly SimAnyUnit[]): void => {
       const picked = options.filter((e) => units.includes(e.unit));
       if (picked.length > 0) options = picked;
     };
     if (typeof s.order === 'object') prefer([s.order.focus]);
-    else if (s.unit === 'archer') prefer(cfg.archerPriority);
-    const best = Math.min(...options.map((e) => dist(s.x, s.y, e.x, e.y)));
-    return pickOne(options.filter((e) => dist(s.x, s.y, e.x, e.y) === best));
+    else if (s.unit === 'archer') {
+      if (siege) {
+        // Siege experiment: healers first, then catapults (ordered, unlike the plain list).
+        for (const u of [...cfg.archerPriority, 'catapult' as const]) {
+          const picked = options.filter((e) => e.unit === u);
+          if (picked.length > 0) {
+            options = picked;
+            break;
+          }
+        }
+      } else prefer(cfg.archerPriority);
+    } else if (s.unit === 'catapult') {
+      // Prefers the archer on a tower, else a squad sheltered by a standing wall or fence (its blow breaks the piece).
+      const onTower = options.filter((e) => e.unit === 'archer' && pieceAt(e.x, e.y)?.kind === 'tower');
+      const sheltered = options.filter((e) => standing(shelterOf(e)));
+      if (onTower.length > 0) options = onTower;
+      else if (sheltered.length > 0) options = sheltered;
+    }
+    if (cfg.experiment?.counterSeeking && options.length > 1) {
+      // Opt-in: among enemies already in reach, prefer the one this unit counters. Precedence is explicit:
+      // order focus, then archer priority (both above), then counter-seeking, then reserve/closest below.
+      prefer(SIM_UNITS.filter((u) => counterOf(s.unit) === u));
+    }
+    if (cfg.experiment?.reserveTargets) {
+      // Keep explicit target priorities. Only avoid a forecast overkill when another preferred target exists.
+      const unclaimed = options.filter((e) => (reservedDamage.get(e.id) ?? 0) < e.hp);
+      if (unclaimed.length) options = unclaimed;
+    }
+    const best = Math.min(...options.map((e) => dist(fightX(s), s.y, fightX(e), e.y)));
+    return pickOne(options.filter((e) => dist(fightX(s), s.y, fightX(e), e.y) === best));
   };
 
   /** One step towards `goal` (squared distance breaks Chebyshev ties, then the seed). False if no step helps. */
-  const stepTowards = (s: Squad, gx: number, gy: number, events: SimEvent[]): boolean => {
+  const stepTowards = (
+    s: Squad,
+    gx: number,
+    gy: number,
+    events: SimEvent[],
+    foes?: readonly Squad[],
+  ): boolean => {
+    // Siege experiment: the catapult is slow and moves only on every `moveEvery`-th round.
+    if (s.unit === 'catapult' && siege && currentRound % siege.moveEvery !== 0) return true;
     if (s.delay > 0) {
       s.delay--;
       return true; // wading: spends the action
@@ -279,12 +374,65 @@ export function simulateBattle(
       for (let dy = -1; dy <= 1; dy++) {
         const x = s.x + dx;
         const y = s.y + dy;
-        if ((dx === 0 && dy === 0) || !passable(x, y, s.side) || dist(x, y, gx, gy) >= now) continue;
+        if ((dx === 0 && dy === 0) || !passable(x, y, s) || dist(x, y, gx, gy) >= now) continue;
         const sc = score(x, y);
         if (sc < bestScore) {
           bestScore = sc;
           best = [{ x, y }];
         } else if (sc === bestScore) best.push({ x, y });
+      }
+    }
+    // Candidate: weighted search to any reachable firing cell, not just the nearest enemy.
+    // The queue is tiny (the board has 40 cells); terrain costs use the existing wade delay.
+    if (cfg.experiment?.reachableTarget && foes?.length) {
+      const queue = [{ x: s.x, y: s.y, cost: 0, first: null as { x: number; y: number } | null }];
+      const costs = new Map([[`${s.x},${s.y}`, 0]]);
+      best = [];
+      while (queue.length) {
+        queue.sort((a, b) => a.cost - b.cost || a.y - b.y || (s.side === 'attacker' ? b.x - a.x : a.x - b.x));
+        const cell = queue.shift();
+        if (!cell || cell.cost !== costs.get(`${cell.x},${cell.y}`)) continue;
+        if (
+          cell.first &&
+          foes.some((e) => dist(cell.x, cell.y, e.x, e.y) <= rangeOf({ ...s, x: cell.x, y: cell.y }))
+        ) {
+          best = [cell.first];
+          break;
+        }
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dy = -1; dy <= 1; dy++) {
+            const x = cell.x + dx,
+              y = cell.y + dy;
+            if (!passable(x, y, s)) continue;
+            const key = `${x},${y}`;
+            const cost = cell.cost + 1 + (featureAt.get(key) === 'water' ? cfg.waterDelay : 0);
+            if (cost >= (costs.get(key) ?? Infinity)) continue;
+            costs.set(key, cost);
+            queue.push({ x, y, cost, first: cell.first ?? { x, y } });
+          }
+      }
+    }
+    // Candidate: allow a deterministic lateral detour when greedy movement stalls.
+    if (best.length === 0 && cfg.experiment?.detour) {
+      const seen = new Set([`${s.x},${s.y}`]);
+      const queue = [{ x: s.x, y: s.y, first: null as { x: number; y: number } | null }];
+      for (let i = 0; i < queue.length; i++) {
+        const cell = queue[i];
+        if (!cell) break;
+        if (cell.first && dist(cell.x, cell.y, gx, gy) < now) {
+          best = [cell.first];
+          break;
+        }
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const x = cell.x + dx;
+            const y = cell.y + dy;
+            const key = `${x},${y}`;
+            if (seen.has(key) || !passable(x, y, s)) continue;
+            seen.add(key);
+            queue.push({ x, y, first: cell.first ?? { x, y } });
+          }
+        }
       }
     }
     const to = pickOne(best);
@@ -311,7 +459,10 @@ export function simulateBattle(
   };
 
   const holds = (s: Squad): boolean =>
-    s.order === 'hold' || (s.order === 'auto' && s.side === 'defender' && pieceAt(s.x, s.y) !== undefined);
+    s.order === 'hold' ||
+    (s.order === 'auto' &&
+      s.side === 'defender' &&
+      (pieceAt(s.x, s.y) !== undefined || mannedWall(s) !== undefined));
 
   /** A strike on an enemy in reach, or a heal on a wounded neighbour. */
   const strikeOrHeal = (s: Squad): Action | undefined => {
@@ -342,37 +493,55 @@ export function simulateBattle(
       }
       return undefined;
     }
-    const foe = nearest(
-      s,
-      onField().filter((e) => e.side !== s.side),
-    );
+    const foes = onField().filter((e) => e.side !== s.side);
+    const foe = nearest(s, foes);
     if (!foe) return undefined;
-    if (stepTowards(s, foe.x, foe.y, events)) return undefined;
+    if (cfg.experiment?.cohesion && s.order === 'auto' && !foes.some((e) => e.y === s.y)) {
+      // M2: nobody in my lane: push on towards the enemy back column instead of turning to the nearest foe.
+      if (stepTowards(s, toX(s.side === 'attacker' ? 'defender' : 'attacker', cols - 1), s.y, events))
+        return undefined;
+    } else if (stepTowards(s, foe.x, foe.y, events, foes)) return undefined;
     // Blocked: strike the closest enemy fence or wall in reach.
     if (s.side !== 'attacker') return undefined;
     const reach = rangeOf(s);
-    const walls = pieces.filter((p) => standing(p) && dist(s.x, s.y, p.x, p.y) <= reach);
+    const minReach = s.unit === 'catapult' ? (siege?.minRange ?? 0) : 0;
+    const walls = pieces.filter(
+      (p) => standing(p) && dist(s.x, s.y, p.x, p.y) <= reach && dist(s.x, s.y, p.x, p.y) >= minReach,
+    );
     if (walls.length === 0) return undefined;
     const closest = Math.min(...walls.map((p) => dist(s.x, s.y, p.x, p.y)));
     const piece = pickOne(walls.filter((p) => dist(s.x, s.y, p.x, p.y) === closest));
     return piece && { kind: 'wall', s, piece };
   };
 
+  /** M1 effective strength: square-root of the men left, capped by what fits on the front. */
+  const effective = (s: Squad, men: number): number =>
+    Math.min(
+      s.unit === 'archer' || s.unit === 'healer'
+        ? EFFECTIVE_STRENGTH.frontCap.ranged
+        : EFFECTIVE_STRENGTH.frontCap.melee,
+      s.size * (men / s.size) ** EFFECTIVE_STRENGTH.gamma,
+    );
+
   /** Raw strike strength before cover: soldiers × attack × counter × tower × joint attack × luck. */
   const strike = (
     s: Squad,
     men: number,
-    target: SimUnit | null,
+    target: SimAnyUnit | null,
+    flank = false,
   ): { dmg: number; crit: boolean; counter: boolean } => {
-    const stats = cfg.units[s.unit];
-    const counter = target !== null && cfg.counters[s.unit] === target;
+    const stats = statsOf(s.unit);
+    const counter = target !== null && counterOf(s.unit) === target;
     const tower = s.unit === 'archer' && s.side === 'defender' && pieceAt(s.x, s.y)?.kind === 'tower';
     const roll = cfg.luck.rollMin + (cfg.luck.rollMax - cfg.luck.rollMin) * rng.next();
     const crit = rng.chance(cfg.luck.critChance);
     const dmg =
       (inWater(s) ? rules.waterDamage : 1) *
       (highGround(s) ? rules.highGroundDamage : 1) *
-      men *
+      (cfg.experiment?.effectiveStrength
+        ? effective(s, men) * (s.suppressedRound === currentRound ? EFFECTIVE_STRENGTH.suppression : 1)
+        : Math.max(men, s.size * (cfg.experiment?.attackFloor ?? 0))) *
+      (flank ? COHESION.flankMultiplier : 1) *
       stats.attack *
       (counter ? cfg.counterMultiplier : 1) *
       (tower ? cfg.tower.damageMultiplier : 1) *
@@ -389,8 +558,10 @@ export function simulateBattle(
     if (to.side === 'defender') {
       const lo = Math.min(from.x, to.x);
       const hi = Math.max(from.x, to.x);
+      const manned = mannedWall(to);
       for (const p of pieces) {
-        if (standing(p) && p.y === to.y && p.x > lo && p.x < hi) cover *= cfg.pieces[p.kind].arrowCoverBehind;
+        if (standing(p) && p.y === to.y && p.x > lo && p.x < hi && p !== manned)
+          cover *= cfg.pieces[p.kind].arrowCoverBehind;
       }
     }
     return cover;
@@ -402,7 +573,10 @@ export function simulateBattle(
 
   const sideAlive = (side: SimSideId): boolean =>
     squads.some((s) => s.side === side && (s.state === 'field' || s.state === 'reserve'));
-  const vacancies: Record<SimSideId, { x: number; y: number }[]> = { attacker: [], defender: [] };
+  const vacancies: Record<SimSideId, { x: number; y: number; ready?: number }[]> = {
+    attacker: [],
+    defender: [],
+  };
   // A side that placed nobody on the board sends its reserves to the middle of its front line.
   for (const side of ['attacker', 'defender'] as const) {
     const mine = squads.filter((s) => s.side === side);
@@ -419,18 +593,46 @@ export function simulateBattle(
     winner = 'attacker';
     reason = 'undefended';
   } else {
+    const cohesionOn = cfg.experiment?.cohesion === true;
+    const coh: Record<SimSideId, number> = {
+      attacker: COHESION.start,
+      defender: COHESION.start + COHESION.wallStart * pieces.filter((p) => p.kind === 'wall').length,
+    };
+    const startMen: Record<SimSideId, number> = { attacker: 0, defender: 0 };
+    for (const s of squads) startMen[s.side] += s.size;
+    const lostMen = (side: SimSideId): number =>
+      squads
+        .filter((s) => s.side === side)
+        .reduce(
+          (n, s) => n + s.size - (s.state === 'field' || s.state === 'reserve' ? soldiers(s) : 0) - s.fledMen,
+          0,
+        );
+    const prevLost: Record<SimSideId, number> = { attacker: 0, defender: 0 };
+    const breached = new Set<number>();
+    const wallsCounted = new Set<number>();
+    const backX = { attacker: toX('attacker', cols - 1), defender: toX('defender', cols - 1) };
+
     for (let round = 1; round <= cfg.maxRounds; round++) {
+      currentRound = round;
       const events: SimEvent[] = [];
 
       // 1. Reserves fill the cells of the fallen.
       for (const side of ['attacker', 'defender'] as const) {
         const queue = vacancies[side];
         vacancies[side] = [];
-        for (const cell of queue) {
+        for (const [index, cell] of queue.entries()) {
           const reserve = squads.find((s) => s.side === side && s.state === 'reserve');
           if (!reserve) break;
-          const spot = freeCellNear(side, cell.x, cell.y);
-          if (!spot) break;
+          if ((cell.ready ?? 0) > round) {
+            vacancies[side].push(cell);
+            continue;
+          }
+          const spot = freeCellNear(reserve, cell.x, cell.y);
+          if (!spot) {
+            // Preserve unfilled vacancies for another round in the isolated candidate.
+            if (cfg.experiment?.retryReserve) vacancies[side].push(...queue.slice(index));
+            break;
+          }
           reserve.state = 'field';
           reserve.x = reserve.homeX = spot.x;
           reserve.y = reserve.homeY = spot.y;
@@ -443,11 +645,30 @@ export function simulateBattle(
       const men = new Map(squads.map((s) => [s.id, soldiers(s)]));
       const actions: Action[] = [];
       const movers: Squad[] = [];
+      reservedDamage.clear();
       const order = turnOrder(rng.chance(0.5) ? 'attacker' : 'defender');
       for (const s of order) {
         const a = strikeOrHeal(s);
-        if (a) actions.push(a);
-        else movers.push(s);
+        if (a) {
+          actions.push(a);
+          if (cfg.experiment?.reserveTargets && a.kind === 'hit') {
+            const under = shelterOf(a.to);
+            const shield = a.to.side === 'defender' && standing(under) ? cfg.pieces[under.kind].bleed : 1;
+            const predicted =
+              soldiers(s) *
+              statsOf(s.unit).attack *
+              s.damageMultiplier *
+              (counterOf(s.unit) === a.to.unit ? cfg.counterMultiplier : 1) *
+              (s.unit === 'archer' ? arrowCover(s, a.to) : 1) *
+              (s.unit === 'archer' && s.side === 'defender' && pieceAt(s.x, s.y)?.kind === 'tower'
+                ? cfg.tower.damageMultiplier
+                : 1) *
+              (inWater(s) ? rules.waterDamage : 1) *
+              (highGround(s) ? rules.highGroundDamage : 1) *
+              shield;
+            reservedDamage.set(a.to.id, (reservedDamage.get(a.to.id) ?? 0) + predicted);
+          }
+        } else movers.push(s);
       }
       for (const s of movers) {
         const a = moveOrBreak(s, events);
@@ -455,12 +676,13 @@ export function simulateBattle(
       }
 
       // 3. Strikes and heals land together.
+      const suppressedNow = new Set<Squad>();
       for (const a of actions) {
         const m = men.get(a.s.id) ?? 0;
         if (a.kind === 'heal') continue;
         if (a.kind === 'wall') {
           const { dmg, crit } = strike(a.s, m, null);
-          const landed = Math.max(1, Math.round(dmg * cfg.units[a.s.unit].siege));
+          const landed = Math.max(1, Math.round(dmg * statsOf(a.s.unit).siege));
           const before = a.piece.hp;
           a.piece.hp = Math.max(0, before - landed);
           events.push({
@@ -473,18 +695,36 @@ export function simulateBattle(
           });
           continue;
         }
-        if (a.to.hp <= 0) continue; // already fell this round
-        const { dmg, crit, counter } = strike(a.s, m, a.to.unit);
+        if (a.to.hp <= 0) {
+          if (cfg.experiment) skippedAttacks[a.s.side]++;
+          continue; // already fell this round
+        }
+        let flank = false;
+        if (cfg.experiment?.cohesion && a.s.y !== a.to.y) {
+          // M2: from another lane, against a squad behind its side's front edge.
+          const progress = (q: Squad): number => (q.side === 'attacker' ? q.x : -q.x);
+          flank = onField().some((q) => q.side === a.to.side && progress(q) > progress(a.to));
+        }
+        const { dmg, crit, counter } = strike(a.s, m, a.to.unit, flank);
         const cover = a.s.unit === 'archer' ? arrowCover(a.s, a.to) : 1;
         const treeCovered = a.s.unit === 'archer' && treeCoverAt(a.to);
-        const raw = dmg * cover;
-        const under = pieceAt(a.to.x, a.to.y);
+        const rawFull = dmg * cover;
+        // Siege experiment: against ordinary squads the catapult is weak; against the archer on a tower it hits
+        // with its siege multiplier (towers have no hp), and what it aims at a wall goes to the wall below.
+        const squadFactor =
+          a.s.unit === 'catapult' && siege
+            ? pieceAt(a.to.x, a.to.y)?.kind === 'tower'
+              ? siege.stats.siege
+              : siege.squadFactor
+            : 1;
+        const raw = rawFull * squadFactor;
+        const under = shelterOf(a.to);
         const before = soldiers(a.to);
         let piecePart: { piece: number; pieceDmg: number; broken?: true } | undefined;
         let toSquad = raw;
         if (a.to.side === 'defender' && standing(under)) {
           const pStats = cfg.pieces[under.kind];
-          const pieceHit = Math.max(1, Math.round(raw * cfg.units[a.s.unit].siege));
+          const pieceHit = Math.max(1, Math.round(rawFull * statsOf(a.s.unit).siege));
           const pBefore = under.hp;
           under.hp = Math.max(0, pBefore - pieceHit);
           piecePart = {
@@ -496,6 +736,7 @@ export function simulateBattle(
         }
         const landed = Math.min(a.to.hp, Math.max(1, Math.round(toSquad)));
         a.to.hp -= landed;
+        if (cfg.experiment?.effectiveStrength && a.s.unit === 'archer') suppressedNow.add(a.to);
         events.push({
           t: 'hit',
           s: a.s.id,
@@ -510,6 +751,7 @@ export function simulateBattle(
           ...piecePart,
         });
       }
+      for (const s of suppressedNow) s.suppressedRound = round + 1;
       for (const a of actions) {
         if (a.kind !== 'heal' || a.to.hp <= 0) continue;
         const amount = Math.min(
@@ -527,18 +769,56 @@ export function simulateBattle(
         if (s.hp > 0) continue;
         s.hp = 0;
         s.state = 'dead';
-        vacancies[s.side].push({ x: s.homeX, y: s.homeY });
+        vacancies[s.side].push({
+          x: s.homeX,
+          y: s.homeY,
+          ready: round + 1 + (cfg.experiment?.reserveDelay ?? 0),
+        });
         events.push({ t: 'die', s: s.id });
       }
       for (const s of onField()) {
         if (soldiers(s) >= s.size * cfg.luck.routBelow) continue;
-        const under = pieceAt(s.x, s.y);
-        if (s.side === 'defender' && standing(under) && cfg.pieces[under.kind].noRout) continue;
+        // A defender directly behind a standing wall (one cell toward the enemy holds it) holds firm.
+        const front = pieceAt(s.x - 1, s.y);
+        if (s.side === 'defender' && standing(front) && cfg.pieces[front.kind].noRout) continue;
         if (!rng.chance(cfg.luck.routChance)) continue;
         s.state = 'fled';
         s.fledMen = soldiers(s);
-        vacancies[s.side].push({ x: s.homeX, y: s.homeY });
+        vacancies[s.side].push({
+          x: s.homeX,
+          y: s.homeY,
+          ready: round + 1 + (cfg.experiment?.reserveDelay ?? 0),
+        });
         events.push({ t: 'rout', s: s.id, men: s.fledMen });
+      }
+
+      if (cohesionOn) {
+        for (const side of ['attacker', 'defender'] as const) {
+          const now = lostMen(side);
+          const denom = cfg.experiment?.sharedDenominator
+            ? (startMen.attacker + startMen.defender) / 2
+            : startMen[side];
+          const dPct = (Math.max(0, now - prevLost[side]) / denom) * 100;
+          const cumPct = (prevLost[side] / startMen[side]) * 100;
+          coh[side] -= COHESION.casualtyK * dPct * (1 + (COHESION.casualtyConvex * cumPct) / 100);
+          prevLost[side] = now;
+        }
+        for (const e of events) if (e.t === 'rout') coh[squads[e.s]?.side ?? 'attacker'] -= COHESION.routLoss;
+        for (const s of onField()) {
+          if (breached.has(s.id)) continue;
+          const foe: SimSideId = s.side === 'attacker' ? 'defender' : 'attacker';
+          if (s.side === 'attacker' ? s.x >= backX[foe] : s.x <= backX[foe]) {
+            breached.add(s.id);
+            coh[foe] -= COHESION.backColumnLoss;
+          }
+        }
+        for (const p of pieces)
+          if (p.kind === 'wall' && p.hp === 0 && !wallsCounted.has(p.id)) {
+            wallsCounted.add(p.id);
+            coh.defender -= COHESION.wallBrokenLoss;
+          }
+        for (const side of ['attacker', 'defender'] as const)
+          events.push({ t: 'cohesion', side, v: Math.round(coh[side] * 10) / 10 });
       }
 
       rounds.push(events);
@@ -549,6 +829,19 @@ export function simulateBattle(
       if (!aAlive || !dAlive) {
         winner = dAlive || !aAlive ? 'defender' : 'attacker';
         reason = 'wiped';
+        break;
+      }
+      if (cohesionOn && (coh.attacker <= 0 || coh.defender <= 0)) {
+        const broken: SimSideId = coh.defender < coh.attacker ? 'defender' : 'attacker';
+        events.push({ t: 'break', side: broken });
+        for (const s of squads) {
+          if (s.side !== broken || (s.state !== 'field' && s.state !== 'reserve')) continue;
+          const n = soldiers(s);
+          s.fledMen = n - Math.round(n * COHESION.pursuit);
+          s.state = 'fled';
+        }
+        winner = broken === 'attacker' ? 'defender' : 'attacker';
+        reason = 'broken';
         break;
       }
     }
@@ -568,14 +861,18 @@ export function simulateBattle(
   }
 
   /** The cell itself if free, else the nearest free cell on that side's own half (row-major from the front). */
-  function freeCellNear(side: SimSideId, x: number, y: number): { x: number; y: number } | undefined {
-    if (passable(x, y, side)) return { x, y };
+  function freeCellNear(
+    who: { side: SimSideId; unit: SimAnyUnit },
+    x: number,
+    y: number,
+  ): { x: number; y: number } | undefined {
+    if (passable(x, y, who)) return { x, y };
     let best: { x: number; y: number } | undefined;
     let bestD = Infinity;
     for (let col = 0; col < cols; col++) {
       for (let row = 0; row < rows; row++) {
-        const cx = toX(side, col);
-        if (!passable(cx, row, side)) continue;
+        const cx = toX(who.side, col);
+        if (!passable(cx, row, who)) continue;
         const d = dist(cx, row, x, y) * 100 + Math.abs(row - y);
         if (d < bestD) {
           bestD = d;
@@ -587,17 +884,20 @@ export function simulateBattle(
   }
 
   const summarize = (side: SimSideId): SimSideSummary => {
-    const start = emptyCounts();
-    const remaining = emptyCounts();
-    const fled = emptyCounts();
-    const lost = emptyCounts();
+    const start = emptyCounts(cfg);
+    const remaining = emptyCounts(cfg);
+    const fled = emptyCounts(cfg);
+    const lost = emptyCounts(cfg);
     for (const s of squads) {
       if (s.side !== side) continue;
-      start[s.unit] += s.size;
       const left = s.state === 'field' || s.state === 'reserve' ? soldiers(s) : 0;
-      remaining[s.unit] += left;
-      fled[s.unit] += s.fledMen;
-      lost[s.unit] += s.size - left - s.fledMen;
+      const add = (c: SimUnitCounts, n: number): void => {
+        c[s.unit] = (c[s.unit] ?? 0) + n;
+      };
+      add(start, s.size);
+      add(remaining, left);
+      add(fled, s.fledMen);
+      add(lost, s.size - left - s.fledMen);
     }
     return { start, remaining, fled, lost };
   };
@@ -622,5 +922,5 @@ export function simulateBattle(
     rounds,
     summary: result,
   };
-  return { result, log };
+  return { result, log, ...(cfg.experiment ? { diagnostics: { skippedAttacks } } : {}) };
 }

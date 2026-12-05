@@ -37,6 +37,13 @@ export interface Frame {
   readonly men: Readonly<Record<SimSideId, number>>;
   /** men ÷ starting men, 0–1. */
   readonly strength: Readonly<Record<SimSideId, number>>;
+  /**
+   * Combat V2 (sim_version 5 logs): each side's cohesion 0..100 after this round (frame 0: 100). Null in a
+   * version 4 log, which has no cohesion events, so old replays draw exactly as before.
+   */
+  readonly cohesion: Readonly<Record<SimSideId, number>> | null;
+  /** The side whose cohesion reached zero in this round or an earlier one (Combat V2), else null. */
+  readonly broken: SimSideId | null;
 }
 
 type MutSquad = { -readonly [K in keyof SquadFrame]: SquadFrame[K] };
@@ -53,6 +60,8 @@ function freeze(
   squads: MutSquad[],
   pieces: MutPiece[],
   start: Record<SimSideId, number>,
+  cohesion: Record<SimSideId, number> | null,
+  broken: SimSideId | null,
 ): Frame {
   const men = totals(squads);
   return {
@@ -64,6 +73,8 @@ function freeze(
       attacker: start.attacker ? men.attacker / start.attacker : 0,
       defender: start.defender ? men.defender / start.defender : 0,
     },
+    cohesion: cohesion ? { ...cohesion } : null,
+    broken,
   };
 }
 
@@ -142,10 +153,21 @@ export function buildFrames(log: SimLog): Frame[] {
     broken: false,
   }));
   const start = totals(squads);
-  const frames = [freeze(0, squads, pieces, start)];
+  // Only a Combat V2 log carries cohesion events; without any, every frame's cohesion is null.
+  const v2 = log.rounds.some((events) => events.some((e) => e.t === 'cohesion'));
+  const cohesion: Record<SimSideId, number> = { attacker: 100, defender: 100 };
+  let broken: SimSideId | null = null;
+  const frames = [freeze(0, squads, pieces, start, v2 ? cohesion : null, null)];
   log.rounds.forEach((events, i) => {
-    for (const e of events) apply(e, squads, pieces);
-    frames.push(freeze(i + 1, squads, pieces, start));
+    for (const e of events) {
+      apply(e, squads, pieces);
+      if (e.t === 'cohesion') cohesion[e.side] = e.v;
+      if (e.t === 'break') {
+        broken = e.side;
+        cohesion[e.side] = 0;
+      }
+    }
+    frames.push(freeze(i + 1, squads, pieces, start, v2 ? cohesion : null, broken));
   });
   return frames;
 }

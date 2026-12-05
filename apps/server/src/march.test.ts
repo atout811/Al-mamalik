@@ -4,6 +4,7 @@ import { MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
+import { ensureJournalScheduled } from './services/journal.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
 const T0 = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
@@ -269,7 +270,9 @@ describe('march: warning, raids and the return', () => {
       "select data from inbox_items where kind = 'battle'",
     );
     expect(resultCards).toHaveLength(2);
-    expect(resultCards.every((card) => card.data.battleId === battle?.id && card.data.regionId === target)).toBe(true);
+    expect(
+      resultCards.every((card) => card.data.battleId === battle?.id && card.data.regionId === target),
+    ).toBe(true);
     const loot = battle?.effect.loot ?? {};
     expect(loot.food).toBeGreaterThan(150);
     const after = await stockOf(kB);
@@ -483,5 +486,220 @@ describe('march: recall and the night truce', () => {
     const arrivesAt = res.json().army.arrivesAt as number;
     expect(isTruce(arrivesAt)).toBe(false);
     expect(arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
+  });
+});
+
+describe('staged daily clash', () => {
+  beforeEach(async () => {
+    const [season] = await db.query<{ id: string }>('select season_id as id from kingdoms where id = $1', [
+      kA,
+    ]);
+    if (!season) throw new Error('missing season');
+    await db.query(`update seasons set config = config || '{"dailyClash":true}'::jsonb where id = $1`, [
+      season.id,
+    ]);
+    await db.query(
+      `update scheduled_events set status = 'cancelled' where season_id = $1 and type = 'daily_journal' and status = 'pending'`,
+      [season.id],
+    );
+    await ensureJournalScheduled(db, season.id, clock);
+  });
+
+  it('can stage a fresh season atomically without converting a running season', async () => {
+    const staged = buildApp({ db, verifyToken: verifier, now: () => clock, dailyClash: true });
+    const room = (
+      await staged.inject({
+        method: 'POST',
+        url: '/rooms',
+        headers: as(A),
+        payload: { name: 'Clash fixture' },
+      })
+    ).json().room as { id: string; inviteCode: string };
+    for (const who of [B, C])
+      await staged.inject({
+        method: 'POST',
+        url: '/rooms/join',
+        headers: as(who),
+        payload: { code: room.inviteCode },
+      });
+    expect(
+      (await staged.inject({ method: 'POST', url: `/rooms/${room.id}/start`, headers: as(A) })).statusCode,
+    ).toBe(200);
+    const [s] = await db.query<{ config: { dailyClash: boolean; truce: boolean }; fires_at: Date }>(
+      `select s.config, e.fires_at from seasons s join scheduled_events e on e.season_id = s.id where s.room_id = $1 and e.type = 'daily_journal'`,
+      [room.id],
+    );
+    expect(s?.config).toMatchObject({ dailyClash: true, truce: false });
+    expect(s?.fires_at.getTime()).toBe(T0 + 9 * HOUR);
+    await staged.close();
+  });
+
+  it('warns instantly, fights only at 21:00 and publishes the battle in the same journal', async () => {
+    await give(kB, target);
+    await setGarrison(home, strong);
+    await setGarrison(target, { levy: 5 });
+    const res = await march({ goal: 'raid', raidAction: 'loot' });
+    expect(res.statusCode).toBe(200);
+    const { arrivesAt, warnAt } = res.json().army as { arrivesAt: number; warnAt: number };
+    expect(warnAt).toBe(T0);
+    expect(arrivesAt).toBe(T0 + 9 * HOUR);
+    expect((await getMap(B)).warnings).toHaveLength(1);
+    expect((await getMap(B)).warnings[0]).toMatchObject({ dominantUnit: 'spearman', units: null });
+    await db.query(
+      `update region_slots set building = 'watchtower', level = 2 where region_id = $1 and position = 0`,
+      [target],
+    );
+    expect((await getMap(B)).warnings[0]?.units).toMatchObject(strong);
+    expect(
+      await db.query(`select 1 from scheduled_events where type = 'army_arrives' and status = 'pending'`),
+    ).toHaveLength(0);
+    clock = arrivesAt - 1;
+    await run();
+    expect(await db.query('select 1 from battles')).toHaveLength(0);
+    clock = arrivesAt;
+    await run();
+    expect(await db.query('select 1 from battles')).toHaveLength(1);
+    const [entry] = await db.query<{ data: { battleTotal: number } }>('select data from chronicle_entries');
+    expect(entry?.data.battleTotal).toBe(1);
+    await run();
+    expect(await db.query('select 1 from battles')).toHaveLength(1);
+    const row = await army();
+    if (row?.status === 'returning')
+      expect(new Date(String(row.arrives_at)).getTime()).toBe(arrivesAt + 12 * HOUR);
+  });
+
+  it('orders after 18:00 for the following day', async () => {
+    await setGarrison(home, strong);
+    clock = T0 + 6 * HOUR + 1;
+    const res = await march();
+    expect(res.statusCode).toBe(200);
+    expect(res.json().army.arrivesAt).toBe(T0 + 33 * HOUR);
+  });
+
+  it('does not strand troops when the next eligible clash is after season end', async () => {
+    await setGarrison(home, strong);
+    await db.query(
+      `update seasons set ends_at = $1 where id = (select season_id from kingdoms where id = $2)`,
+      [new Date(T0 + 8 * HOUR).toISOString(), kA],
+    );
+    const res = await march();
+    expect(res.json().error).toBe('season_closed');
+    expect(await garrisonOf(home)).toMatchObject(strong);
+    expect(await db.query('select 1 from armies')).toHaveLength(0);
+  });
+
+  it('fails closed when a due clash is missing instead of accepting late army changes', async () => {
+    await setGarrison(home, strong);
+    const sent = (await march()).json().army as { armyId: string; arrivesAt: number };
+    await db.query(
+      `update scheduled_events set status = 'cancelled' where type = 'daily_journal' and status = 'pending'`,
+    );
+    clock = sent.arrivesAt;
+    const response = await post(`armies/${sent.armyId}/recall`);
+    expect(response.json().error).toBe('clash_pending');
+    expect(await db.query('select 1 from battles')).toHaveLength(0);
+  });
+
+  it('resolves same-region attacks in dispatch order against the surviving garrison', async () => {
+    await setGarrison(home, { levy: 5, spearman: 120 });
+    await setGarrison(target, { swordsman: 60 });
+    const first = (await march({}, { levy: 5 })).json().army as { armyId: string; arrivesAt: number };
+    clock += 1;
+    const second = (await march({}, { spearman: 120 })).json().army as { armyId: string; arrivesAt: number };
+    expect(second.arrivesAt).toBe(first.arrivesAt);
+    clock = first.arrivesAt;
+    // A kingdom-scoped catch-up must process the entire clash, even if the worker has not run.
+    await processDueEvents(db, clock, { kingdomId: kA });
+    const battles = await db.query<{
+      army_id: string;
+      log: {
+        summary: {
+          defender: {
+            start: Record<string, number>;
+            remaining: Record<string, number>;
+            fled: Record<string, number>;
+          };
+        };
+      };
+    }>('select army_id, log from battles');
+    expect(battles).toHaveLength(2);
+    const a = battles.find((b) => b.army_id === first.armyId)?.log.summary.defender;
+    const b = battles.find((b) => b.army_id === second.armyId)?.log.summary.defender;
+    expect(a?.start.swordsman).toBe(60);
+    expect(b?.start.swordsman).toBe((a?.remaining.swordsman ?? 0) + (a?.fled.swordsman ?? 0));
+    expect(
+      (await db.query<{ data: { battleTotal: number } }>('select data from chronicle_entries'))[0]?.data
+        .battleTotal,
+    ).toBe(2);
+  });
+
+  it('spends the free guard only once per clash without turning survivors into real garrison', async () => {
+    await give(kB, target);
+    await setGarrison(target, {});
+    await setGarrison(home, { spearman: 240 });
+    const first = (await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 120 })).json().army as {
+      armyId: string;
+      arrivesAt: number;
+    };
+    clock += 1;
+    const second = (await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 120 })).json().army as {
+      armyId: string;
+      arrivesAt: number;
+    };
+    clock = first.arrivesAt;
+    await run();
+    const battles = await db.query<{
+      army_id: string;
+      log: {
+        summary: {
+          defender: {
+            start: Record<string, number>;
+            remaining: Record<string, number>;
+            fled: Record<string, number>;
+          };
+        };
+      };
+    }>('select army_id, log from battles');
+    expect(battles).toHaveLength(2);
+    const a = battles.find((b) => b.army_id === first.armyId)?.log.summary.defender;
+    const b = battles.find((b) => b.army_id === second.armyId)?.log.summary.defender;
+    expect(a?.start.levy).toBeGreaterThan(0);
+    expect(b?.start.levy ?? 0).toBe((a?.remaining.levy ?? 0) + (a?.fled.levy ?? 0));
+    expect(await garrisonOf(target)).toEqual({});
+  });
+
+  it('keeps real levy distinct from surviving free guard during sequential raids', async () => {
+    await give(kB, target);
+    await setGarrison(target, { levy: 5 });
+    await setGarrison(home, { spearman: 240 });
+    const first = (await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 120 })).json().army as {
+      armyId: string;
+      arrivesAt: number;
+    };
+    clock += 1;
+    const second = (await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 120 })).json().army as {
+      armyId: string;
+      arrivesAt: number;
+    };
+    clock = first.arrivesAt;
+    await run();
+    const battles = await db.query<{
+      army_id: string;
+      log: {
+        summary: {
+          defender: {
+            start: Record<string, number>;
+            remaining: Record<string, number>;
+            fled: Record<string, number>;
+          };
+        };
+      };
+    }>('select army_id, log from battles');
+    expect(battles).toHaveLength(2);
+    const a = battles.find((b) => b.army_id === first.armyId)?.log.summary.defender;
+    const b = battles.find((b) => b.army_id === second.armyId)?.log.summary.defender;
+    expect(a?.start.levy).toBeGreaterThan(5);
+    expect(b?.start.levy ?? 0).toBe((a?.remaining.levy ?? 0) + (a?.fled.levy ?? 0));
+    expect((await garrisonOf(target)).levy ?? 0).toBeLessThanOrEqual(5);
   });
 });

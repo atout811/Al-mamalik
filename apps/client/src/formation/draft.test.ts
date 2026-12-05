@@ -84,4 +84,55 @@ describe('formation draft', () => {
       { piece: 'fence', col: 0, row: 1 },
     ]);
   });
+
+  it('piece swaps obey the wall and tower placement rule on both cells', () => {
+    const wallOver = must(addSquad({ cells: [], fortPieces: [] }, ctx, 'levy', { col: 0, row: 2 }));
+    const withPiece: Draft = { ...wallOver, fortPieces: [{ piece: 'wall', col: 1, row: 1 }] };
+    // A wall can't land on a squad.
+    expect(movePiece(withPiece, 0, { col: 0, row: 2 }).ok).toBe(false);
+    // A tower can't land on a non-archer.
+    const tower: Draft = { ...wallOver, fortPieces: [{ piece: 'tower', col: 1, row: 1 }] };
+    expect(movePiece(tower, 0, { col: 0, row: 2 }).ok).toBe(false);
+    // Swapping a wall onto a tower: the tower would land on the wall's old cell, where a levy squad stands.
+    const both: Draft = {
+      cells: [{ unit: 'levy', size: 20, col: 1, row: 1 }],
+      fortPieces: [
+        { piece: 'wall', col: 0, row: 3 },
+        { piece: 'tower', col: 1, row: 4 },
+      ],
+    };
+    expect(movePiece(both, 1, { col: 0, row: 3 }).ok).toBe(true);
+    const stuck: Draft = {
+      cells: [{ unit: 'levy', size: 20, col: 0, row: 3 }],
+      fortPieces: [
+        { piece: 'tower', col: 1, row: 4 },
+        { piece: 'wall', col: 2, row: 2 },
+      ],
+    };
+    // Tower moves onto the wall's cell: the wall lands on (1,4) (free), fine; but onto a levy cell is refused.
+    expect(movePiece(stuck, 0, { col: 2, row: 2 }).ok).toBe(true);
+    const swapOnSquad: Draft = {
+      cells: [{ unit: 'levy', size: 20, col: 1, row: 4 }],
+      fortPieces: [
+        { piece: 'tower', col: 1, row: 4 },
+        { piece: 'wall', col: 2, row: 2 },
+      ],
+    };
+    expect(movePiece(swapOnSquad, 1, { col: 1, row: 4 }).ok).toBe(false);
+  });
+});
+
+describe('formation draft with catapults (Combat V2)', () => {
+  const v2 = { garrison: { levy: 20, catapult: 12 }, fortLevel: 1 };
+
+  it('a catapult squad is five men at most, and the rest make another squad', () => {
+    let d = must(addSquad(empty, v2, 'catapult', { col: 2, row: 2 }));
+    expect(d.cells[0]).toEqual({ unit: 'catapult', size: 5, col: 2, row: 2 });
+    expect(sizeRange(d, v2, 0)).toEqual({ min: 5, max: 5 });
+    d = must(addSquad(d, v2, 'catapult', { col: 2, row: 1 }));
+    expect(remaining(d, v2).catapult).toBe(2);
+    // The last two (under a squad's minimum) join only when the others are already full.
+    expect(trayBlocked(d, v2, 'catapult')).toBeNull();
+    expect(validateFormation({ kind: 'defence', cells: d.cells, available: v2.garrison })).toBeNull();
+  });
 });

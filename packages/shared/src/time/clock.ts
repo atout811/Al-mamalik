@@ -43,15 +43,23 @@ export function seasonSettingsFrom(config: unknown): SeasonSettings {
   };
 }
 
+/**
+ * Combat V2 (docs/decisions.md, 2026-12-05): the season fights with `BATTLE_SIM_V2` (cohesion, catapult). A separate
+ * flag in `seasons.config` (default off) so `SeasonSettings` and its clients are unchanged.
+ */
+export const seasonCombatV2 = (config: unknown): boolean =>
+  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV2'] === true);
+
 /** Checks settings sent by the room owner. Returns an error code or null. */
 export function validateSeasonSettings(
-  s: Partial<SeasonSettings>,
-): 'bad_days' | 'bad_speed' | 'bad_truce' | null {
+  s: Partial<SeasonSettings> & { combatV2?: unknown },
+): 'bad_days' | 'bad_speed' | 'bad_truce' | 'bad_combat_v2' | null {
   const { min, max } = SEASON_SETTINGS.days;
   if (s.days !== undefined && (!Number.isInteger(s.days) || s.days < min || s.days > max)) return 'bad_days';
   if (s.speed !== undefined && !(SEASON_SETTINGS.speeds as readonly number[]).includes(s.speed))
     return 'bad_speed';
   if (s.truce !== undefined && typeof s.truce !== 'boolean') return 'bad_truce';
+  if (s.combatV2 !== undefined && typeof s.combatV2 !== 'boolean') return 'bad_combat_v2';
   return null;
 }
 

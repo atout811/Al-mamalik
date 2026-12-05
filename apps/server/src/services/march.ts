@@ -1,7 +1,7 @@
 /**
  * Marches and battles (GDD §3, §7, §8, step 9). The rules live in `@mamalik/shared` (march/march.ts); this file
- * persists. An army leaves a garrison at once, the defender is warned 3 h before it arrives, and on arrival the
- * server runs the sim once with a fresh secret seed against the defence as it stands at that moment.
+ * persists. Legacy seasons use travel-based warnings; staged clash seasons warn immediately and settle
+ * at 21:00 in the journal transaction. The server runs the sim with a fresh secret seed at settlement.
  *
  * Scheduled events (all idempotent, payload `{ armyId, kingdomId, otherKingdomId? }`):
  *  - `army_warning`   push to the defender and make the army visible to them.
@@ -20,12 +20,14 @@ import {
   buildRefund,
   carryCapacity,
   droppedLevel,
+  dominantArmyUnit,
   expandTemplate,
   findRoute,
   lootPlan,
   legEndsAt,
   pathHours,
   planMarchGoal,
+  planDailyClash,
   planMarchTimes,
   recallPlan,
   returnArrival,
@@ -55,7 +57,7 @@ import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { resolveArmyAttack, resolveRegionDefence } from './formations.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
-import { seasonClock } from './clock.ts';
+import { seasonBattleSim, seasonClock, seasonClashClock } from './clock.ts';
 import { enqueuePush } from './push.ts';
 
 export const ARMY_WARNING_EVENT = 'army_warning';
@@ -216,13 +218,27 @@ export async function previewMarch(
     'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
     [k.season_id],
   );
+  const clash = await seasonClashClock(db, k.season_id);
   const route = findRoute(
     regions,
-    edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
+    edges
+      .filter(
+        (e) =>
+          !clash ||
+          (e.region_a === from.id && e.region_b === cmd.targetRegionId) ||
+          (e.region_b === from.id && e.region_a === cmd.targetRegionId),
+      )
+      .map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
     from.id,
     cmd.targetRegionId,
   );
   if (!route) throw new ApiError(409, 'no_road');
+  if (clash) {
+    if (route.path.length !== 2) throw new ApiError(409, 'no_road');
+    const times = planDailyClash(now, clash);
+    if (clash.endsAt !== null && times.arrivesAt >= clash.endsAt) throw new ApiError(409, 'season_closed');
+    return { path: route.path, arrivesAt: times.arrivesAt, truceHours: 0 };
+  }
   const clock = await seasonClock(db, k.season_id);
   const times = planMarchTimes(now, route.hours, units, clock);
   const plain = now + (times.travelHours * 3_600_000) / clock.speed;
@@ -291,13 +307,22 @@ export async function startMarch(
       'select region_a, region_b, crosses_river from region_adjacency where season_id = $1',
       [k.season_id],
     );
+    const clash = await seasonClashClock(tx, k.season_id);
     const route = findRoute(
       regions,
-      edges.map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
+      edges
+        .filter(
+          (e) =>
+            !clash ||
+            (e.region_a === from.id && e.region_b === target.id) ||
+            (e.region_b === from.id && e.region_a === target.id),
+        )
+        .map((e) => ({ a: e.region_a, b: e.region_b, crossesRiver: e.crosses_river })),
       from.id,
       target.id,
     );
     if (!route) throw new ApiError(409, 'no_road');
+    if (clash && route.path.length !== 2) throw new ApiError(409, 'no_road');
 
     let burnTarget: { type: 'site' | 'slot'; position: number } | null = null;
     if (cmd.goal === 'raid' && cmd.raidAction === 'burn' && cmd.burnTarget) {
@@ -326,7 +351,11 @@ export async function startMarch(
       if (problem) throw new ApiError(409, problem);
     }
 
-    const times = planMarchTimes(now, route.hours, units, await seasonClock(tx, k.season_id));
+    const times = clash
+      ? planDailyClash(now, clash)
+      : planMarchTimes(now, route.hours, units, await seasonClock(tx, k.season_id));
+    if (clash && clash.endsAt !== null && times.arrivesAt >= clash.endsAt)
+      throw new ApiError(409, 'season_closed');
     const [army] = await tx.query<{ id: string }>(
       `insert into armies (season_id, kingdom_id, status, goal, raid_action, raid_target, origin_region_id,
          target_region_id, path, departs_at, arrives_at)
@@ -358,14 +387,16 @@ export async function startMarch(
       );
 
     const payload = { armyId: army.id, kingdomId, otherKingdomId: target.owner_kingdom_id };
-    const arriveEvent = await schedule(
-      tx,
-      k.season_id,
-      ARMY_ARRIVES_EVENT,
-      payload,
-      times.arrivesAt,
-      `army_arrives:${army.id}`,
-    );
+    const arriveEvent = clash
+      ? null
+      : await schedule(
+          tx,
+          k.season_id,
+          ARMY_ARRIVES_EVENT,
+          payload,
+          times.arrivesAt,
+          `army_arrives:${army.id}`,
+        );
     await tx.query('update armies set scheduled_event_id = $2 where id = $1', [army.id, arriveEvent]);
     let warnAt: number | null = null;
     if (target.owner_kingdom_id) {
@@ -400,8 +431,11 @@ export async function recallArmy(
     const a = await lockArmy(tx, armyId);
     if (!a || a.kingdom_id !== kingdomId) throw new ApiError(404, 'not_found');
     if (a.status !== 'marching') throw new ApiError(409, 'army_not_recallable');
+    const clash = await seasonClashClock(tx, a.season_id);
+    if (clash && now >= a.arrives_at.getTime()) throw new ApiError(409, 'army_not_recallable');
     const cum = await cumulativeHours(tx, a.season_id, a.path);
-    const plan = recallPlan(toTimes(a), cum, now, await seasonClock(tx, a.season_id));
+    const clock = await seasonClock(tx, a.season_id);
+    const plan = recallPlan(toTimes(a), cum, now, clash ? { ...clock, truce: false } : clock);
     await tx.query(
       `update scheduled_events set status = 'cancelled'
        where status = 'pending' and payload->>'armyId' = $1 and type in ($2, $3)`,
@@ -444,12 +478,14 @@ async function completeWarningFor(tx: Queryable, armyId: string, at: UtcMillis):
     `select level from region_slots where region_id = $1 and building = 'watchtower'`,
     [a.target_region_id],
   );
+  const clash = Boolean(await seasonClashClock(tx, a.season_id));
   const msg = warningMessage({
     regionName: region?.name ?? '',
     units: await armyUnits(tx, a.id),
     arrivesAt: a.arrives_at.getTime(),
     now: at,
     watchtowerLevel: tower?.level ?? 0,
+    dailyClash: clash,
   });
   await enqueuePush(tx, player, { ...msg, url: '/' });
   const [attacker] = await tx.query<{ name: string }>('select name from kingdoms where id = $1', [
@@ -465,6 +501,7 @@ async function completeWarningFor(tx: Queryable, armyId: string, at: UtcMillis):
       regionName: region?.name ?? '',
       attackerName: attacker?.name ?? '',
       arrivesAt: a.arrives_at.getTime(),
+      ...(clash ? { intel: msg.body } : {}),
     },
     at,
   );
@@ -593,6 +630,7 @@ export async function completeArrival(
   tx: Queryable,
   payload: Record<string, unknown>,
   firesAt: UtcMillis,
+  guardRemaining?: Map<string, number>,
 ): Promise<void> {
   const armyId = typeof payload.armyId === 'string' ? payload.armyId : null;
   if (!armyId) throw new Error('army_arrives: payload has no armyId');
@@ -625,19 +663,42 @@ export async function completeArrival(
 
   const defenderId = region.owner_kingdom_id;
   const attack = await resolveArmyAttack(tx, a.id);
-  const defence = await resolveRegionDefence(tx, region.id);
+  const defence = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
   const seed = newSeed();
   const fought = simulateBattle(
     attack,
     defence.side,
     { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel, fordKey: region.id },
     seed,
+    // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
+    await seasonBattleSim(tx, a.season_id),
   );
   const won = fought.result.winner === 'attacker';
   // Soldiers who never stepped onto the board (left out of the formation) are not lost: they march on.
   const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
   let defenderLeft = survivorsOf(fought.result.defender);
-  if (defence.militia > 0) {
+  if (guardRemaining) {
+    // The guard is appended after regular garrison squads (or is the whole defence if empty).
+    // Track its actual logged deaths/heals, not a proportional approximation of real levy.
+    let guardStart = defence.militia;
+    const guardIds = new Set<number>();
+    for (const s of [...fought.log.squads].reverse()) {
+      if (s.side !== 'defender' || guardStart <= 0) continue;
+      guardIds.add(s.id);
+      guardStart -= s.size;
+    }
+    if (guardStart !== 0) throw new Error('daily_clash: guard allocation mismatch');
+    let guardAlive = defence.militia;
+    for (const round of fought.log.rounds)
+      for (const e of round) {
+        if (e.t === 'hit' && guardIds.has(e.to)) guardAlive -= e.kill;
+        if (e.t === 'heal' && guardIds.has(e.to)) guardAlive += e.back;
+      }
+    if (guardAlive < 0 || guardAlive > defence.militia)
+      throw new Error('daily_clash: invalid guard survivors');
+    guardRemaining.set(region.id, guardAlive);
+    defenderLeft = { ...defenderLeft, levy: Math.max(0, (defenderLeft.levy ?? 0) - guardAlive) };
+  } else if (defence.militia > 0) {
     // The home guard is not a real garrison: only the real levy among the survivors stays (GDD §8).
     const realLevy = (await garrisonOf(tx, region.id)).levy ?? 0;
     const share = realLevy / (realLevy + defence.militia);
@@ -647,13 +708,12 @@ export async function completeArrival(
   // The defender's garrison: whoever did not fight stays, the ones who did are the survivors.
   const garrison = await garrisonOf(tx, region.id);
   const occupied = won && a.goal === 'occupy';
+  if (occupied) guardRemaining?.set(region.id, 0);
+  const regularFought = guardRemaining
+    ? { ...fought.result.defender.start, levy: (fought.result.defender.start.levy ?? 0) - defence.militia }
+    : fought.result.defender.start;
   if (!occupied)
-    await replaceGarrison(
-      tx,
-      region.id,
-      afterFight(garrison, fought.result.defender.start, defenderLeft),
-      firesAt,
-    );
+    await replaceGarrison(tx, region.id, afterFight(garrison, regularFought, defenderLeft), firesAt);
 
   const effect: Record<string, unknown> = {};
   let loot: Record<string, number> = {};
@@ -697,12 +757,15 @@ export async function completeArrival(
       iso(firesAt),
     ]);
   } else {
-    const back = returnArrival(
-      a.departs_at.getTime(),
-      a.arrives_at.getTime(),
-      firesAt,
-      await seasonClock(tx, a.season_id),
-    );
+    const clash = await seasonClashClock(tx, a.season_id);
+    const back = clash
+      ? planDailyClash(a.departs_at.getTime(), clash).returnsAt
+      : returnArrival(
+          a.departs_at.getTime(),
+          a.arrives_at.getTime(),
+          firesAt,
+          await seasonClock(tx, a.season_id),
+        );
     const ev = await schedule(
       tx,
       a.season_id,
@@ -850,7 +913,9 @@ export async function readArmies(
     [seasonId],
   );
   if (!rows.length) return { armies: [], warnings: [] };
-  const clock = await seasonClock(db, seasonId);
+  const baseClock = await seasonClock(db, seasonId);
+  const clash = await seasonClashClock(db, seasonId);
+  const clock = clash ? { ...baseClock, truce: false } : baseClock;
   const all = rows.flatMap((a) => a.path);
   const unitRows = await db.query<{ army_id: string; unit_type: SimUnit; count: number }>(
     'select army_id, unit_type, count from army_units where army_id = any($1::uuid[]) and count > 0',
@@ -913,6 +978,7 @@ export async function readArmies(
         arrivesAt: a.arrives_at.getTime(),
         size: view.size,
         approxSize: roundArmySize(total),
+        ...(clash ? { dominantUnit: dominantArmyUnit(units) } : {}),
         units: detailed ? units : null,
       });
     }

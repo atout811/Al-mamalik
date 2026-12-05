@@ -6,7 +6,7 @@
  * projected to hit 0 the server schedules a `starvation` event that trims every garrison stack by
  * `STARVATION_HOURLY_LOSS` and repeats hourly while food stays at 0.
  */
-import { SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
+import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import type { StockAmounts, StockCost } from '../config/economy.ts';
 import {
   BARRACKS_LEVELS,
@@ -24,8 +24,8 @@ import { MS_PER_HOUR, type ResourceState, type UtcMillis } from '../resources/cu
 
 export type SimCounts = Partial<Record<SimUnit, number>>;
 
-export const isSimUnit = (s: unknown): s is SimUnit => SIM_UNITS.includes(s as SimUnit);
-export const simTotal = (u: SimCounts): number => SIM_UNITS.reduce((n, k) => n + (u[k] ?? 0), 0);
+export const isSimUnit = (s: unknown): s is SimUnit => ALL_SIM_UNITS.includes(s as SimUnit);
+export const simTotal = (u: SimCounts): number => ALL_SIM_UNITS.reduce((n, k) => n + (u[k] ?? 0), 0);
 
 /** Level 1..3 of the barracks; undefined below 1. */
 export const barracksDef = (level: number) => BARRACKS_LEVELS[Math.min(level, BARRACKS_LEVELS.length) - 1];
@@ -56,6 +56,8 @@ export interface TrainRequest {
   /** Level of the finished barracks in the region; 0 if none (or still being built). */
   readonly barracksLevel: number;
   readonly unit: string;
+  /** The season fights with Combat V2: the catapult may be trained. */
+  readonly combatV2?: boolean;
   readonly count: number;
   readonly running: boolean;
   readonly waiting: number;
@@ -75,7 +77,8 @@ export type BatchPlan =
 export function planTrain(r: TrainRequest): BatchPlan {
   if (!r.regionOwned) return { ok: false, error: 'not_your_region' };
   if (r.barracksLevel < 1) return { ok: false, error: 'no_barracks' };
-  if (!isSimUnit(r.unit)) return { ok: false, error: 'unit_unavailable' };
+  if (!isSimUnit(r.unit) || (r.unit === 'catapult' && !r.combatV2))
+    return { ok: false, error: 'unit_unavailable' };
   if (!unitUnlocked(r.unit, r.barracksLevel)) return { ok: false, error: 'unit_locked' };
   if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };
   if (r.count > maxBatch(r.barracksLevel)) return { ok: false, error: 'batch_too_big' };
@@ -104,7 +107,7 @@ export function trainRefund(paid: StockCost, status: 'queued' | 'in_progress'): 
 export function upkeepPerHour(home: SimCounts, abroad: SimCounts = {}): UpkeepPerHour {
   let food = 0;
   let gold = 0;
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     const d = TRAIN_UNITS[u].upkeep;
     const h = home[u] ?? 0;
     const a = abroad[u] ?? 0;
@@ -146,7 +149,7 @@ export function withHomeGuard(
   garrison: SimCounts,
   fortLevel: number,
 ): { counts: SimCounts; militia: number } {
-  const have = SIM_UNITS.reduce((n, u) => n + (garrison[u] ?? 0), 0);
+  const have = ALL_SIM_UNITS.reduce((n, u) => n + (garrison[u] ?? 0), 0);
   const militia = Math.max(0, homeGuardSize(fortLevel) - have);
   return militia
     ? { counts: { ...garrison, levy: (garrison.levy ?? 0) + militia }, militia }

@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util';
 import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
-import { createRoom, joinRoom, startSeason } from '../../../server/src/services/rooms.ts';
+import { createRoom, joinRoom, setSeasonSettings, startSeason } from '../../../server/src/services/rooms.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -24,6 +24,8 @@ const { values } = parseArgs({
     players: { type: 'string' },
     speed: { type: 'string' },
     reset: { type: 'boolean' },
+    /** Seed the new season with the opt-in Combat V2 ruleset (M2 cohesion + catapult). */
+    'combat-v2': { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -120,6 +122,7 @@ try {
     if (!owner) throw new Error('no players');
     const room = await createRoom(localDb, owner, 'شلة التجربة');
     for (const id of rest) await joinRoom(localDb, id, room.inviteCode);
+    if (values['combat-v2']) await setSeasonSettings(localDb, owner, room.id, { combatV2: true });
     const started = await startSeason(localDb, owner, room.id, startsAt);
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

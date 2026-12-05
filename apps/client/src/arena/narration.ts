@@ -13,11 +13,12 @@ export const UNIT_AR: Record<SimUnit, string> = {
   spearman: 'رماحة',
   archer: 'رماة',
   healer: 'حكما',
+  catapult: 'مجانيق',
 };
 
 export const PIECE_AR = { fence: 'السياج', wall: 'السور', tower: 'البرج' } as const;
 
-export type MomentKind = 'crit' | 'broken' | 'rout' | 'wiped';
+export type MomentKind = 'crit' | 'broken' | 'rout' | 'wiped' | 'collapse';
 
 export interface Narration {
   readonly text: string;
@@ -38,6 +39,11 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
     const s = squad(id);
     return s ? `${UNIT_AR[s.unit]} ${names[s.side]}` : 'فرقة';
   };
+
+  // Combat V2: a side's cohesion hit zero (the battle ends this round). Never in a version 4 log.
+  const collapse = events.find((e) => e.t === 'break');
+  if (collapse && collapse.t === 'break')
+    return { text: `صفوف ${army(names[collapse.side])} انهارت`, moment: 'collapse' };
 
   for (const e of events)
     if ((e.t === 'hit' || e.t === 'wall') && e.broken) {
@@ -70,7 +76,8 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
   if (hits.length > 0) {
     const kills: Record<SimSideId, number> = { attacker: 0, defender: 0 };
     for (const h of hits) if (h.t === 'hit') kills[squad(h.s)?.side ?? 'attacker'] += h.kill;
-    const ahead: SimSideId = kills.attacker >= kills.defender ? 'attacker' : 'defender';
+    if (kills.attacker === kills.defender) return { text: 'الجولة متوازنة بين الجيشين', moment: null };
+    const ahead: SimSideId = kills.attacker > kills.defender ? 'attacker' : 'defender';
     if (events.some((e) => e.t === 'heal') && kills[ahead] < 3)
       return { text: 'الحكما بيداووا الجرحى', moment: null };
     return { text: `${army(names[ahead])} بيضغط جامد`, moment: null };
@@ -136,6 +143,7 @@ export function pickMoments(log: SimLog): Map<number, string> {
   const found: { round: number; weight: number; text: string }[] = [];
   log.rounds.forEach((events, i) => {
     const round = i + 1;
+    if (events.some((e) => e.t === 'break')) found.push({ round, weight: 4, text: 'الصفوف انهارت!' });
     for (const e of events)
       if ((e.t === 'hit' || e.t === 'wall') && e.broken) {
         const kind = log.pieces[e.piece ?? -1]?.kind ?? 'wall';
@@ -163,6 +171,23 @@ export function resultTitle(log: SimLog, names: SideNames): string {
   if (s.winner === 'defender' && s.reason === 'timeout')
     return `${army(names.defender)} صمد ${arDigits(s.rounds)} جولة`;
   return `${army(names[s.winner])} كسب`;
+}
+
+/** A factual terminal reason and one recorded event, not an inferred explanation of victory. */
+export function resultEvidence(log: SimLog): string {
+  const reason =
+    log.summary.reason === 'timeout'
+      ? 'الوقت خلص والمدافع صمد'
+      : log.summary.reason === 'undefended'
+        ? 'الأرض من غير دفاع'
+        : log.summary.reason === 'broken'
+          ? 'صفوف الطرف الخاسر انهارت'
+          : 'الطرف الخاسر خرج من المعركة';
+  const broken = log.summary.brokenPieces.length;
+  if (broken) return `${reason} • تحطم ${arDigits(broken)} حواجز`;
+  const routed = log.rounds.flat().filter((e) => e.t === 'rout').length;
+  if (routed) return `${reason} • انسحاب ${arDigits(routed)} فرق`;
+  return reason;
 }
 
 export function lossLine(l: SideLosses): string {

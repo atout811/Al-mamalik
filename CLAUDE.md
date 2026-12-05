@@ -78,7 +78,14 @@ The current schema predates v2. Change it through migrations, step by step.
 
 ## How we work
 
-- Start of every session: read `docs/progress.md`.
+- Start of every session: read `docs/progress.md`, especially the latest **Current handoff** at the top.
+  Run `git status --short` and inspect the existing diffs before editing; assume another agent may have left
+  uncommitted work. Do not restart a completed step or blindly follow historical plans.
+- Before pausing or handing off to another assistant, update that handoff in `docs/progress.md`: objective,
+  actual implementation vs experiments, relevant paths and commands, test results, open blockers/decisions,
+  exact next step, and branch/commit state. Keep it concise and current; historical evidence stays below.
+  Record only user-approved design decisions in `docs/decisions.md` and the applicable GDD/visual-language
+  section; never promote a candidate to an approved rule by documenting it. No separate handoff files.
 - Small steps: one feature per branch/PR, each ending with passing tests and a short demo note in the PR, not a
   new file in `docs/`.
 - When a game rule is unclear, check `docs/GDD.md`. If it's still unclear, ask instead of guessing, and note the
@@ -89,28 +96,74 @@ The current schema predates v2. Change it through migrations, step by step.
 - Never discard uncommitted changes you didn't make (`git checkout -- <file>`, `git restore`, `git stash drop`):
   other sessions and the user may share this checkout. Ask first.
 
+## Documentation guardrails and session checkpoints
+
+- **Autonomous continuation (owner decision, 2026-12-04):** continue through verified checkpoints and independent
+  approved work without asking the owner to say “continue”. Report results, decisions, and remaining work.
+  Pause only for a material unapproved design decision, required authorization, or a concrete blocker;
+  existing design approval and documentation gates remain binding.
+
+These files are shared state across Codex, Claude Code and concurrent sessions. Treat them as protected project
+records, not scratchpads. Review agents are read-only; the main session records their verified findings.
+
+- **Mandatory checkpoint:** whenever a session completes a meaningful, verified piece of work, record it in
+  `docs/progress.md` immediately, before starting the next piece or ending the session. Do not wait for a commit.
+  Include the date, scope, exact behavior changed, relevant files, verification commands/results, and what is still
+  open. Append a short durable milestone in the relevant history section and refresh **Current handoff**.
+  A partially completed or blocked step belongs in the handoff as such, never as a completed milestone.
+- **Evidence gate:** write durable facts only (implemented code, observed behavior, reproducible simulation,
+  explicit user decision). Label proposals, hypotheses and incomplete validation clearly. A passing unit test is
+  not proof of mobile usability or fun. If nothing meaningful changed, do not edit docs just to mark a session.
+- **Document ownership:** `progress.md` records work and handoff; `decisions.md` is append-only for confirmed
+  decisions (new entries supersede earlier ones explicitly); `GDD.md` and `visual-language.md` change only for
+  explicitly approved rule/design changes; `AGENTS.md` and `CLAUDE.md` change together only for an explicit
+  workflow/instruction decision; `playtest.md` and `m4-assets.md` change only for verified relevant facts.
+  Archive files are immutable unless the user explicitly requests archival maintenance.
+- **Small, targeted edits only:** re-read the latest target section and its diff immediately before editing.
+  Preserve existing decisions, unrelated text, dates, headings and other sessions' changes. Do not regenerate,
+  clear, replace, reorganize, reformat or summarize away whole core documents; do not create parallel design
+  sources. Only revise the specific current handoff or section affected by a verified change.
+- **Concurrent edits:** if another session changed the same section, incorporate non-conflicting facts without
+  overwriting them. If facts or decisions conflict, keep both recorded and ask the director; never silently
+  resolve the conflict. If the file has changed again since reading, re-read and retry the narrow edit.
+- **Before ending:** inspect the documentation diff (`git diff -- docs AGENTS.md CLAUDE.md`) and
+  `git diff --check`. Verify only intended changes, both instruction files still say the same thing, and
+  no prior decisions or completed milestones were lost. Report the checkpoint location and any unresolved
+  verification. Do not commit, merge or discard shared changes without authorization.
+
 ## Design review team (user decision, 2026-12-04)
 
-The user is the game director and decides. The main session is the orchestrator: it picks the reviewers a task
+Hesham is the human owner and final approver. The AI game-director owns the creative vision, priorities and
+design recommendations; it defines review objectives and synthesizes cross-reviewed evidence. The main session
+is the orchestrator: it picks the reviewers a task
 needs, gives each a clear scope, collects their findings and brings the user one decision brief. Reviewers live in
 `.claude/agents/*.md` (Claude Code) and `.codex/agents/*.toml` (Codex); the two sets must say the same thing.
 
 | Agent             | Covers                                                                                       |
 | ----------------- | -------------------------------------------------------------------------------------------- |
+| `game-director`   | Creative direction, priorities, cross-review synthesis, acceptance criteria and decision recommendations |
 | `game-designer`   | Core loop, decisions, politics, comeback, boredom, emergent stories                          |
 | `combat-designer` | Auto-chess depth, luck, units and counters, arena, soldier look, battle prep, replay, result |
 | `art-director`    | Screens, visual identity, assets, mobile usability, game feel                                |
 | `playtester`      | Plays the real client and bot CLI; screenshots, bot seasons, sims, regressions               |
 | `cross-reviewer`  | Challenges the others' proposals: conflicts, evidence, complexity, decided rules             |
 
-Flow: independent review (only the agents the task needs) → one cross-review round → decision brief to the user
+Flow: AI game-director sets the objective → independent review (only the agents the task needs) → one cross-review
+round → AI game-director synthesizes the recommendation → decision brief to the human owner
 (problem, evidence, proposal, alternatives, disagreements, cost, risks, playtest plan) → **stop until the user
 approves** → implementation on a branch → `playtester` checks it through the real UI → record the outcome.
 
-- Reviewers are read-only. They return findings to the main session and never edit code, config or docs.
+- The AI game-director and reviewers are read-only. They return findings to the main session and never edit
+  code, config or docs. The AI game-director cannot approve new rules or designs on Hesham's behalf.
+- If the native Codex game-director definition is unavailable, the orchestrator may delegate a read-only
+  game-director using the canonical instructions in `.claude/agents/game-director.md`.
 - Findings go into the open "Design review" section of `docs/progress.md`; approved rules go into
   `docs/decisions.md` and `docs/GDD.md`. No new docs files for reviews.
 - Every claim is tagged observed, simulated, hypothesis or needs real friends. Sims prove balance, not fun.
+- Cheaper models per agent (user decision, 2026-12-04): reviewers run on Sonnet (game-director at high effort,
+  the rest at medium), `playtester` on Haiku at low effort; Codex mirrors set the same reasoning effort.
+  Prototype code and simulation sweeps go to a Sonnet `general-purpose` agent. The main session keeps
+  orchestration, final review of briefs and everything sent to the owner.
 - Use the fewest agents that cover the task: a bug fix needs none, a screen needs `art-director`, a battle rule
   change needs `combat-designer` + `cross-reviewer` + `playtester`, a whole-game review needs all five.
 

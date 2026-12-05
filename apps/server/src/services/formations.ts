@@ -182,11 +182,12 @@ async function resolveDefence(
   q: Queryable,
   regionId: string,
   ownerId: string | null,
+  militiaLimit?: number,
 ): Promise<ResolvedDefence> {
   const d = await resolveDefenceBase(q, regionId, ownerId);
   // Only a player's land has a home guard; bandits fight with exactly the men they have (GDD §8).
   if (!ownerId) return d;
-  const { militia } = withHomeGuard(d.garrison, d.fortLevel);
+  const militia = Math.min(withHomeGuard(d.garrison, d.fortLevel).militia, militiaLimit ?? Infinity);
   if (!militia) return d;
   const empty = Object.values(d.garrison).every((n) => !n);
   const cells = empty
@@ -199,12 +200,13 @@ async function resolveDefence(
 export async function resolveRegionDefence(
   q: Queryable,
   regionId: string,
+  militiaLimit?: number,
 ): Promise<{ side: SimSide; fortLevel: number; militia: number }> {
   const [r] = await q.query<{ owner_kingdom_id: string | null }>(
     'select owner_kingdom_id from regions where id = $1',
     [regionId],
   );
-  const d = await resolveDefence(q, regionId, r?.owner_kingdom_id ?? null);
+  const d = await resolveDefence(q, regionId, r?.owner_kingdom_id ?? null, militiaLimit);
   return {
     side: formationToSimSide({ cells: d.cells, fortPieces: d.fortPieces }),
     fortLevel: d.fortLevel,
@@ -249,7 +251,7 @@ export async function getRegionFormation(
   regionId: string,
 ): Promise<RegionFormationView> {
   const r = await ownRegion(q, kingdomId, regionId);
-  const d = await resolveDefence(q, regionId, kingdomId);
+  const d = await resolveDefenceBase(q, regionId, kingdomId);
   return {
     regionId: r.id,
     regionName: r.name,
@@ -257,7 +259,7 @@ export async function getRegionFormation(
     fortLevel: d.fortLevel,
     barracksLevel: await slotLevel(q, regionId, 'barracks'),
     garrison: d.garrison,
-    homeGuard: d.militia,
+    homeGuard: withHomeGuard(d.garrison, d.fortLevel).militia,
     cells: d.cells,
     fortPieces: d.fortPieces,
     source: d.source,
@@ -317,7 +319,7 @@ export async function linkRegionTemplate(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await ownRegion(tx, kingdomId, regionId);
-    const now = await resolveDefence(tx, regionId, kingdomId);
+    const now = await resolveDefenceBase(tx, regionId, kingdomId);
     if (fortPieces) {
       const problem = validateFormation({
         kind: 'defence',
@@ -464,10 +466,13 @@ interface ArmyRow {
   id: string;
   kingdom_id: string;
   status: string;
+  arrives_at: Date;
 }
 
 async function ownMarchingArmy(q: Queryable, kingdomId: string, armyId: string): Promise<ArmyRow> {
-  const [a] = await q.query<ArmyRow>('select id, kingdom_id, status from armies where id = $1', [armyId]);
+  const [a] = await q.query<ArmyRow>('select id, kingdom_id, status, arrives_at from armies where id = $1', [
+    armyId,
+  ]);
   if (!a || a.kingdom_id !== kingdomId) throw new ApiError(404, 'not_found');
   return a;
 }
@@ -496,7 +501,7 @@ export async function setArmyFormation(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const a = await ownMarchingArmy(tx, kingdomId, armyId);
-    if (a.status !== 'marching') throw new ApiError(409, 'army_not_marching');
+    if (a.status !== 'marching' || at >= a.arrives_at.getTime()) throw new ApiError(409, 'army_not_marching');
     const problem = validateFormation({
       kind: 'attack',
       cells: cmd.cells,

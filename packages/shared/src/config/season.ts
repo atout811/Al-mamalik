@@ -30,6 +30,8 @@ export const JOURNAL_LOCAL_HOUR = 9;
 
 /** Every incoming army shows up at least this long before it arrives. */
 export const GUARANTEED_WARNING_HOURS = 3;
+/** Daily clash schedule in game-local time (GDD §7). Morning return uses the existing 09:00 convention. */
+export const DAILY_CLASH = { cutoffHour: 18, clashHour: 21, returnHour: 9 } as const;
 /** No march is shorter than this, so the warning above always holds. */
 export const MIN_MARCH_HOURS = 3;
 

@@ -188,6 +188,12 @@ describe('march targets and goals', () => {
     expect(marchTargets(map, 'home')).toEqual(['bandit', 'cap', 'foe']);
   });
 
+  it('limits staged daily clash orders to one adjacent road', () => {
+    const clash = { ...map, season: { id: 's', number: 1, startsAt: 0, endsAt: 100, dailyClash: true } };
+    expect(marchTargets(clash, 'home')).toEqual(['bandit']);
+    expect(marchTargets(clash, 'mine2')).toEqual(['cap', 'foe']);
+  });
+
   it('bandits are occupied, capitals raided, other land either', () => {
     expect(goalsFor(map, 'bandit')).toEqual({ occupy: true, raid: false });
     expect(goalsFor(map, 'cap')).toEqual({ occupy: false, raid: true });

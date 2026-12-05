@@ -53,21 +53,36 @@ const FIG_PER_CELL_H = 0.62;
 /** Back heads may rise this far (cell heights) above the first row, over the title band's lower edge. */
 const HEAD_ROOM = 0.15;
 const FIG_PER_CELL_W = 1.28;
+// DEV-only visual candidate: offset the three silhouettes more clearly in depth, and leave
+// space between neighboring squads even with the scene's +/-3% seeded position jitter.
+const V2_FIG_DX = [0, -0.1, 0.1] as const;
+const V2_FIG_DY = [-0.19, -0.01, 0.16] as const;
+const V2_FIG_PER_CELL_W = 1;
+const V2_FIG_PER_CELL_H = 0.56;
 
 export function arenaLayout(
   w: number,
   h: number,
   board: { readonly cols: number; readonly rows: number; readonly gap: number },
+  visualV2 = false,
+  hybrid = false,
 ): ArenaLayout {
   const across = board.cols * 2 + board.gap;
   const footerY = h - ARENA_FOOTER;
   const narrationY = footerY - ARENA_NARRATION - 4;
-  const top = ARENA_HEADER + ARENA_TITLE;
-  const bottom = narrationY - 4;
-  const boardW = Math.min(w - BOARD_MARGIN * 2, 600);
+  const top = ARENA_HEADER + ARENA_TITLE + (hybrid ? 20 : 0);
+  const bottom = narrationY - (hybrid ? 45 : 4);
+  const boardW = Math.min(w - (hybrid ? 30 : BOARD_MARGIN * 2), 600);
   const cellW = boardW / across;
   const cellH = Math.max(24, Math.min((bottom - top) / (board.rows + HEAD_ROOM), cellW * 2.6));
-  const figure = Math.max(12, Math.min(cellW * FIG_PER_CELL_W, cellH * FIG_PER_CELL_H, 110));
+  const figure = Math.max(
+    12,
+    Math.min(
+      cellW * (visualV2 ? V2_FIG_PER_CELL_W : FIG_PER_CELL_W),
+      cellH * (visualV2 ? V2_FIG_PER_CELL_H : FIG_PER_CELL_H),
+      110,
+    ),
+  );
   const used = cellH * board.rows;
   return {
     w,
@@ -87,9 +102,11 @@ export function arenaLayout(
 }
 
 /** Feet position of figure `i` (0 back, 1 middle, 2 front) relative to the cell centre, and the badge centre. */
-export function squadSlots(cellW: number, cellH: number) {
+export function squadSlots(cellW: number, cellH: number, visualV2 = false) {
+  const dxs = visualV2 ? V2_FIG_DX : FIG_DX;
+  const dys = visualV2 ? V2_FIG_DY : FIG_DY;
   return {
-    figs: FIG_DX.map((dx, i) => ({ dx: dx * cellW, dy: (FIG_DY[i] ?? 0) * cellH })),
+    figs: dxs.map((dx, i) => ({ dx: dx * cellW, dy: (dys[i] ?? 0) * cellH })),
     badge: { dx: 0, dy: 0.5 * cellH - BADGE_H / 2 - 1 },
   };
 }

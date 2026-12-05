@@ -1,4 +1,4 @@
-import type { SimFeatureKind, SimPieceKind, SimTerrain, SimUnit } from '../config/battleSim.ts';
+import type { SimBaseUnit, SimFeatureKind, SimPieceKind, SimTerrain, SimUnit } from '../config/battleSim.ts';
 
 export type SimSideId = 'attacker' | 'defender';
 
@@ -101,7 +101,17 @@ export type SimEvent =
   | { readonly t: 'dry'; readonly s: number }
   /** Squad `s` breaks and runs with `men` soldiers (they survive, off the field). */
   | { readonly t: 'rout'; readonly s: number; readonly men: number }
-  | { readonly t: 'die'; readonly s: number };
+  | { readonly t: 'die'; readonly s: number }
+  /**
+   * Combat V2 log contract (`sim_version` 5 only; absent from version 4 logs): a side's cohesion (0..100, one
+   * decimal) at the end of every round, one event per side.
+   */
+  | { readonly t: 'cohesion'; readonly side: SimSideId; readonly v: number }
+  /**
+   * Combat V2 log contract: a side's cohesion reached zero; the battle ends with `summary.reason === 'broken'`
+   * and the other side as winner. Survivors of the broken side are partly lost in pursuit (counted in `lost`).
+   */
+  | { readonly t: 'break'; readonly side: SimSideId };
 
 export interface SimLogSquad {
   readonly id: number;
@@ -121,7 +131,8 @@ export interface SimLogPiece {
   readonly hp: number;
 }
 
-export type SimUnitCounts = Record<SimUnit, number>;
+/** Per-unit soldier counts. The `catapult` key exists only in Combat V2 logs (`sim_version` 5). */
+export type SimUnitCounts = Record<SimBaseUnit, number> & { catapult?: number };
 
 export interface SimSideSummary {
   readonly start: SimUnitCounts;
@@ -134,8 +145,11 @@ export interface SimSideSummary {
 
 export interface SimResult {
   readonly winner: SimSideId;
-  /** `wiped`: the loser has no squad left; `timeout`: round limit, the defender holds; `undefended`. */
-  readonly reason: 'wiped' | 'timeout' | 'undefended';
+  /**
+   * `wiped`: the loser has no squad left; `timeout`: round limit, the defender holds; `undefended`;
+   * `broken` (Combat V2, `sim_version` 5): the loser's cohesion reached zero (see the `break` event).
+   */
+  readonly reason: 'wiped' | 'timeout' | 'undefended' | 'broken';
   readonly rounds: number;
   readonly attacker: SimSideSummary;
   readonly defender: SimSideSummary;

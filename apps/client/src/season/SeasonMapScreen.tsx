@@ -65,11 +65,14 @@ export function SeasonMapScreen({
   map: rawMap,
   roomId,
   roomName,
+  combatV2 = false,
   onHome,
 }: {
   map: SeasonMapView;
   roomId: string;
   roomName: string;
+  /** The season fights with the Combat V2 test rules (badge only; the unit lists read `rules.ts`). */
+  combatV2?: boolean;
   onHome: () => void;
 }) {
   // An older or partial payload gets empty armies and warnings instead of crashing the map.
@@ -1130,6 +1133,7 @@ export function SeasonMapScreen({
                 k: 'chips',
                 items: [
                   { label: `${roomName} · اليوم ${arDigits(day)} من ${arDigits(ROOM.seasonDays)}` },
+                  ...(combatV2 ? [{ label: 'معارك جديدة (تجريبي)', on: true }] : []),
                   ...(done ? [{ label: done, on: true }] : []),
                   ...(economy && foodWarning(economy, now)
                     ? [{ label: foodWarning(economy, now) ?? '', on: true }]

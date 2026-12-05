@@ -113,11 +113,40 @@ describe('validateFormation', () => {
           { piece: 'wall', col: 0, row: 0 },
           { piece: 'tower', col: 2, row: 2 },
         ],
+        cells: [],
       }),
     ).toBeNull();
     expect(
       validateFormation({ ...ok, kind: 'attack', cells: [sq('levy', 10, 0, 0)], fortPieces: [fence(0, 0)] }),
     ).toBe('formation_bad_piece');
+  });
+});
+
+describe('validateFormation: fort placement', () => {
+  const base = { kind: 'defence' as const, available: { levy: 60, archer: 40 }, fortLevel: 2 };
+  it('refuses a squad on a wall and a non-archer on a tower, allows an archer on a tower', () => {
+    const wall = [{ piece: 'wall' as const, col: 0, row: 1 }];
+    const tower = [{ piece: 'tower' as const, col: 1, row: 1 }];
+    expect(validateFormation({ ...base, cells: [sq('archer', 10, 0, 1)], fortPieces: wall })).toBe(
+      'formation_bad_placement',
+    );
+    expect(validateFormation({ ...base, cells: [sq('levy', 10, 1, 1)], fortPieces: tower })).toBe(
+      'formation_bad_placement',
+    );
+    expect(validateFormation({ ...base, cells: [sq('archer', 10, 1, 1)], fortPieces: tower })).toBeNull();
+    expect(validateFormation({ ...base, cells: [sq('levy', 10, null, null)], fortPieces: wall })).toBeNull();
+  });
+  it('formationToSimSide moves legacy squads off walls with exact totals', () => {
+    const side = formationToSimSide({
+      cells: [sq('levy', 10, 0, 1), sq('archer', 10, 1, 1)],
+      fortPieces: [
+        { piece: 'wall', col: 0, row: 1 },
+        { piece: 'tower', col: 1, row: 1 },
+      ],
+    });
+    expect(side.squads.reduce((n, c) => n + c.size, 0)).toBe(20);
+    expect(side.squads.find((c) => c.unit === 'levy')).not.toMatchObject({ col: 0, row: 1 });
+    expect(side.squads.find((c) => c.unit === 'archer')).toMatchObject({ col: 1, row: 1 });
   });
 });
 

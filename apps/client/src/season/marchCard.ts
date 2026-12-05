@@ -8,16 +8,17 @@
 import {
   MARCH_RULES,
   realHoursMs,
-  SIM_UNITS,
   type FormationCell,
   type FormationTemplateView,
   type MapArmyView,
   type MapWarningView,
   type SeasonMapView,
   type SimCounts,
+  type SimUnit,
 } from '@mamalik/shared';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
+import { rosterUnits } from '../rules.ts';
 import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText } from './economyView.ts';
@@ -50,7 +51,7 @@ export type MarchUi = {
   now: number;
   busy: boolean;
   onFrom: (id: string) => void;
-  onCount: (u: (typeof SIM_UNITS)[number], n: number) => void;
+  onCount: (u: SimUnit, n: number) => void;
   onFormation: (f: MarchFormation) => void;
   onEditFormation: () => void;
   onGoal: (g: 'occupy' | 'raid') => void;
@@ -103,7 +104,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
 
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
-  for (const u of SIM_UNITS) {
+  for (const u of rosterUnits()) {
     const have = from?.garrison?.[u] ?? 0;
     if (have < 1) continue;
     any = true;
@@ -349,6 +350,9 @@ export function warningSheet(
           text: `جيش ${attacker(warning)} · ${warning.approxSize > 0 ? `حوالي ${arDigits(warning.approxSize)} جندي` : SIZE_NAME[warning.size]}`,
           size: 15,
         },
+        ...(warning.dominantUnit && !warning.units
+          ? [{ k: 'text' as const, text: `أغلبهم ${UNIT_PLURAL[warning.dominantUnit]}`, size: 14 }]
+          : []),
         { k: 'text', text: `يوصل بعد ${chipTime(warning.arrivesAt - now)}`, size: 16, tone: 'bad' },
         {
           k: 'button',

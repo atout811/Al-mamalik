@@ -6,7 +6,7 @@
 
 export const FE_HEADER = 54;
 export const FE_TBAR = 56;
-export const FE_RESERVE = 60;
+export const FE_RESERVE = 104;
 export const FE_TRAY = 112;
 export const FE_FOOTER = 68;
 
@@ -80,18 +80,28 @@ export const inRect = (r: Rect, x: number, y: number): boolean =>
 
 /** Tray card `i` (0 = first unit), laid out from the right (RTL start side). */
 export function trayCard(L: FormationLayout, i: number, n = 5): Rect {
-  const gap = 6;
+  const gap = 8;
   const cw = (L.w - 16 - gap * (n - 1)) / n;
   return { x: L.w - 8 - cw - i * (cw + gap), y: L.tray.y + 10, w: cw, h: L.tray.h - 20 };
 }
 
-/** Reserve slot `i` of `n`, right to left after the label: 50 px, smaller only when many don't fit. */
+/** Reserve slots reflow to two rows rather than shrinking touch targets below 44 px. */
 export const RESERVE_LABEL_W = 70;
 export function reserveSlot(L: FormationLayout, i: number, n = 1): Rect {
-  const s = Math.min(50, Math.min(L.reserve.h - 8, (L.reserve.w - RESERVE_LABEL_W - 8) / Math.max(1, n) - 4));
+  const available = L.reserve.w - RESERVE_LABEL_W - 12;
+  const perRow = Math.max(1, Math.floor((available + 4) / 48));
+  const columns = Math.min(perRow, Math.max(1, n));
+  const rows = Math.ceil(Math.max(1, n) / columns);
+  const s = Math.min(
+    50,
+    (available - (columns - 1) * 4) / columns,
+    (L.reserve.h - 8 - (rows - 1) * 4) / rows,
+  );
+  const row = Math.floor(i / columns);
+  const col = i % columns;
   return {
-    x: L.reserve.x + L.reserve.w - RESERVE_LABEL_W - 6 - (i + 1) * (s + 4),
-    y: L.reserve.y + (L.reserve.h - s) / 2,
+    x: L.reserve.x + L.reserve.w - RESERVE_LABEL_W - 6 - s - col * (s + 4),
+    y: L.reserve.y + (L.reserve.h - rows * s - (rows - 1) * 4) / 2 + row * (s + 4),
     w: s,
     h: s,
   };

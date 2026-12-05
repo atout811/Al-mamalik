@@ -13,6 +13,7 @@ export * from './time/zoned.ts';
 export * from './time/season.ts';
 export * from './time/truce.ts';
 export * from './time/clock.ts';
+export * from './time/clash.ts';
 export * from './army/march.ts';
 export * from './army/estimate.ts';
 export * from './army/training.ts';

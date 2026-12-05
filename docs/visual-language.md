@@ -129,6 +129,16 @@ Every screen is built from this list. A new screen that needs something else add
 - Sides face each other left and right because the sprites are side-view. On a portrait phone this fits 3 columns
   per side with a river or gap in the middle.
 
+### Hybrid replay direction (owner approved 2026-12-05)
+- Living diorama is the default wide composition: a raised miniature land stage, clear cliff relief,
+  layered natural scenery and quiet playable terrain. Preserve the exact logged terrain/formation cells.
+- Selective cinematic focus on real decisive logged events (breach, rout, heavy attack), with a
+  bounded brief close framing and return to the wide overview. Keep the wood/paper HUD and controls
+  stable; reduced motion and skip restore wide framing. No fabricated action or altered outcomes.
+- Use existing Tiny Swords assets and drawn compatible scenery. The concept image is directional,
+  not a literal asset/UI specification; no paid pack or new combat mechanics. Validate in DEV first.
+
+
 ## Motion principles
 
 1. **Motion has a source.** Soldiers walk along roads, smoke rises from a burnt site, clouds drift over fog. No

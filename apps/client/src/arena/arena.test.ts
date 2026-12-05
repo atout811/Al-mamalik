@@ -7,6 +7,7 @@ import {
   narrateRound,
   openingLine,
   pickMoments,
+  resultEvidence,
   resultTitle,
   TERRAIN_LINE_GAP,
   terrainLines,
@@ -57,6 +58,25 @@ describe('buildFrames', () => {
 });
 
 describe('narration', () => {
+  it('does not give either army credit for a tied round', () => {
+    const base = fight('balanced');
+    const rounds = [[{ t: 'hit', s: 0, to: 1, dmg: 1, kill: 0 }]] as const;
+    const log = { ...base, rounds: [...rounds, ...rounds] };
+    expect(narrateRound(log, 2, names)).toEqual({ text: 'الجولة متوازنة بين الجيشين', moment: null });
+  });
+
+  it('reports terminal reasons and recorded events rather than invented causes', () => {
+    const base = fight('balanced');
+    const log: SimLog = {
+      ...base,
+      rounds: [],
+      summary: { ...base.summary, reason: 'timeout', brokenPieces: [0, 1] },
+    };
+    expect(resultEvidence(log)).toBe('الوقت خلص والمدافع صمد • تحطم ٢ حواجز');
+    expect(
+      resultEvidence({ ...log, summary: { ...log.summary, reason: 'undefended', brokenPieces: [] } }),
+    ).toBe('الأرض من غير دفاع');
+  });
   it('has a line for every round, in Arabic, with Arabic-Indic digits only', () => {
     const log = fight('balanced', 3);
     for (let r = 1; r <= log.rounds.length; r++) {

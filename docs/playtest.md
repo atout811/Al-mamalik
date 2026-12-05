@@ -1,5 +1,13 @@
 # Local playtest
 
+## Staged daily clash (2026-12-04)
+
+`pnpm playtest:season --players 6 --seed 7 --days 21 --daily-clash --out .playtest/season-report/daily-clash-s7`
+starts a fresh isolated PGlite season with the experimental daily-clash activation flag. The harness checks
+that march battles occur at 21:00 Cairo and each daily journal contains that clash's battle count, alongside
+existing invariants. Verified run: 60 battles, 21 journals, zero violations. This does not enable the flag for
+real seasons, existing seasons, or the browser playtest; real-device and Postgres concurrency gates remain open.
+
 > **Schema v2 (step 1, 2026-12-01):** the v1 game routes and the bot CLI (`pnpm bot`) are gone. `playtest:start`
 > seeds a room + active season with one capital per bot, and scripted bots only check in. Use `--reset` once to
 > drop an old v1 run. The bot sections below describe v1 and come back in step 11. The v1 bot is at commit `bbc3931`.

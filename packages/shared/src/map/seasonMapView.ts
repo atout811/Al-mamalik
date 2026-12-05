@@ -6,7 +6,8 @@
  * Sites, stars and owner are public for any seen region; building levels and garrisons only for your own.
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
-import type { MapSiteKind, MapTerrain, Richness, V2Unit } from '../config/mapgen.ts';
+import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
+import type { SimUnit as V2Unit } from '../config/battleSim.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 
 export type MapFog = 'visible' | 'remembered' | 'unseen';
@@ -71,6 +72,8 @@ export interface SeasonMapView {
     endsAt: number;
     /** Speed and truce switch of a test season (time/clock.ts). Absent = a normal season. */
     clock?: { speed: number; truce: boolean };
+    /** New-season daily clash cadence; absent for legacy travel schedules. */
+    dailyClash?: boolean;
   };
   myKingdomId: string | null;
   kingdoms: MapViewKingdom[];
@@ -121,6 +124,8 @@ export interface MapWarningView {
   size: ArmySizeBucketView;
   /** Rounded head count. */
   approxSize: number;
+  /** Main unit type, disclosed by the daily-clash warning even without a watchtower. */
+  dominantUnit?: V2Unit | null;
   /** Only with a watchtower of level 2 or more in the target region. */
   units: Partial<Record<V2Unit, number>> | null;
 }

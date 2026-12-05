@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { block, careless, standardArmy } from './scenarios.ts';
+import { relocateIllegalSquads } from './placement.ts';
 import { simulateBattle } from './sim.ts';
 import type { SimArena, SimLog, SimSide } from './types.ts';
 
@@ -14,14 +15,17 @@ function format(log: SimLog): string {
   return [JSON.stringify(head), ...rounds.map((r, i) => `${i + 1} ${JSON.stringify(r)}`)].join('\n') + '\n';
 }
 
+// Fort pieces are placed over the standard army; illegal squads (on walls) are repaired the same way production
+// repairs legacy formations, so this case also pins that relocation path.
+const fortPieces: NonNullable<SimSide['fortPieces']> = [
+  { piece: 'wall', col: 0, row: 1 },
+  { piece: 'wall', col: 0, row: 2 },
+  { piece: 'wall', col: 0, row: 3 },
+  { piece: 'tower', col: 1, row: 1 },
+];
 const fortified: SimSide = {
-  squads: [...standardArmy().squads],
-  fortPieces: [
-    { piece: 'wall', col: 0, row: 1 },
-    { piece: 'wall', col: 0, row: 2 },
-    { piece: 'wall', col: 0, row: 3 },
-    { piece: 'tower', col: 1, row: 1 },
-  ],
+  squads: relocateIllegalSquads(standardArmy().squads, fortPieces),
+  fortPieces,
 };
 
 const withReserves: SimSide = {

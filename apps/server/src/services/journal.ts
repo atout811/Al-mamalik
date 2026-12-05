@@ -1,7 +1,6 @@
 /**
- * The daily journal (GDD §13, step 10). The `daily_journal` event fires at 09:00 Africa/Cairo for each
- * running season: it gathers the last 24 hours, writes one `chronicle_entries` row (unique per season + day,
- * so a retry writes nothing twice and pushes nothing twice), pushes every member and schedules the next day.
+ * The daily journal (GDD §13). Legacy seasons publish at their old morning schedule; staged daily-clash
+ * seasons resolve their 21:00 battles and publish together in one transaction. One entry per season/day.
  */
 import {
   JOURNAL_KIND,
@@ -10,6 +9,9 @@ import {
   journalDayKey,
   journalWindowMs,
   nextJournalAtFor,
+  nextClashAt,
+  previousClashAt,
+  clashDayKey,
   dayHeroes,
   formatGroupJournal,
   rankJournalScores,
@@ -23,7 +25,8 @@ import {
 import { randomBytes } from 'node:crypto';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonSettings } from './clock.ts';
+import { seasonSettings, seasonClashClock } from './clock.ts';
+import { completeArrival } from './march.ts';
 import { enqueuePush } from './push.ts';
 
 export const DAILY_JOURNAL_EVENT = 'daily_journal';
@@ -63,8 +66,9 @@ export async function ensureJournalScheduled(tx: Queryable, seasonId: string, no
   ]);
   const { speed } = await seasonSettings(tx, seasonId);
   const start = season?.starts_at?.getTime() ?? now;
-  const at = nextJournalAtFor(speed, start, now);
-  await scheduleJournal(tx, seasonId, at, journalDayKey(speed, start, at));
+  const clash = await seasonClashClock(tx, seasonId);
+  const at = clash ? nextClashAt(now, clash) : nextJournalAtFor(speed, start, now);
+  await scheduleJournal(tx, seasonId, at, clash ? clashDayKey(at, clash) : journalDayKey(speed, start, at));
 }
 
 async function shareToken(tx: Queryable, battleId: string, playerId: string): Promise<string> {
@@ -167,13 +171,32 @@ export async function completeJournal(
 
   const { speed } = await seasonSettings(tx, seasonId);
   const start = season.starts_at.getTime();
-  const day = journalDayKey(speed, start, firesAt);
+  const clash = await seasonClashClock(tx, seasonId);
+  const day = clash ? clashDayKey(firesAt, clash) : journalDayKey(speed, start, firesAt);
   const [exists] = await tx.query(
     'select 1 from chronicle_entries where season_id = $1 and kind = $2 and day = $3',
     [seasonId, JOURNAL_KIND, day],
   );
   if (!exists) {
-    const facts = await gatherBattles(tx, seasonId, firesAt - journalWindowMs(speed), firesAt);
+    if (clash) {
+      // One season transaction and lock, so a retried journal can never publish a partial clash.
+      const armies = await tx.query<{ id: string; arrives_at: Date }>(
+        `select id, arrives_at from armies where season_id = $1 and status = 'marching' and arrives_at <= $2
+         order by arrives_at, departs_at, created_at, id`,
+        [seasonId, iso(firesAt)],
+      );
+      if (armies.some((a) => a.arrives_at.getTime() < firesAt))
+        throw new Error('daily_clash: missed an earlier clash; refusing later formation resolution');
+      const guardRemaining = new Map<string, number>();
+      for (const army of armies)
+        await completeArrival(tx, { armyId: army.id }, army.arrives_at.getTime(), guardRemaining);
+    }
+    const facts = await gatherBattles(
+      tx,
+      seasonId,
+      clash ? previousClashAt(firesAt, clash) : firesAt - journalWindowMs(speed),
+      firesAt,
+    );
     const top = topBattles(facts, JOURNAL_TOP_ITEMS);
     const battles: JournalBattle[] = [];
     for (const f of top) {
@@ -212,9 +235,14 @@ export async function completeJournal(
       await enqueuePush(tx, m.player_id, { title: 'جرنال الممالك طلع', body: text, url: '/?journal=1' });
   }
 
-  const next = nextJournalAtFor(speed, start, firesAt);
+  const next = clash ? nextClashAt(firesAt, clash) : nextJournalAtFor(speed, start, firesAt);
   if (season.ends_at && next < season.ends_at.getTime())
-    await scheduleJournal(tx, seasonId, next, journalDayKey(speed, start, next));
+    await scheduleJournal(
+      tx,
+      seasonId,
+      next,
+      clash ? clashDayKey(next, clash) : journalDayKey(speed, start, next),
+    );
 }
 
 export interface JournalEntryView {

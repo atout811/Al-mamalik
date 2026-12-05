@@ -2,7 +2,7 @@
  * Marches, warnings, loot, burn and occupation (GDD §3, §7, §8): pure rules for step 9. The server persists;
  * nothing here reads a clock or a random number.
  */
-import { SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
+import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import { STOCK_RESOURCES, type StockAmounts, type StockCost } from '../config/economy.ts';
 import { MARCH_RULES, type ArmySizeBucket } from '../config/march.ts';
 import { GAME_TIME_ZONE, GUARANTEED_WARNING_HOURS, MIN_MARCH_HOURS } from '../config/season.ts';
@@ -19,12 +19,19 @@ import { toLocal } from '../time/zoned.ts';
 import type { SimCounts } from '../training/training.ts';
 import { marchProgress } from '../army/march.ts';
 
-export const armyTotal = (units: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0), 0);
+export const armyTotal = (units: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0), 0);
+
+/** Stable tie break by unit catalogue order; never exposes the exact counts. */
+export function dominantArmyUnit(units: SimCounts): SimUnit | null {
+  let best: SimUnit | null = null;
+  for (const u of ALL_SIM_UNITS) if ((units[u] ?? 0) > (best ? (units[best] ?? 0) : 0)) best = u;
+  return best;
+}
 
 /** Pace of the slowest unit in the army; null for an empty one. */
 export function armyMarchSpeed(units: SimCounts): number | null {
   let slowest: number | null = null;
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     if ((units[u] ?? 0) <= 0) continue;
     const s = MARCH_RULES.unitSpeed[u];
     if (slowest === null || s < slowest) slowest = s;
@@ -205,7 +212,7 @@ export function planMarchGoal(r: MarchGoalRequest): MarchGoalRefusal | null {
 }
 
 export const carryCapacity = (units: SimCounts): number =>
-  SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0) * MARCH_RULES.carryPerUnit[u], 0);
+  ALL_SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0) * MARCH_RULES.carryPerUnit[u], 0);
 
 /**
  * Raid loot (GDD §8): 20% of each resource in the defender's stockpile, and no more than the army can carry
@@ -249,7 +256,7 @@ export function sizeBucket(total: number): ArmySizeBucket {
 /** What survives of a side after the sim: standing at the end plus routed (alive, off the field). */
 export function survivorsOf(s: { remaining: SimCounts; fled: SimCounts }): SimCounts {
   const out: Partial<Record<SimUnit, number>> = {};
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     const n = (s.remaining[u] ?? 0) + (s.fled[u] ?? 0);
     if (n > 0) out[u] = n;
   }
@@ -259,7 +266,7 @@ export function survivorsOf(s: { remaining: SimCounts; fled: SimCounts }): SimCo
 /** Counts after a fight: soldiers that did not fight stay, the ones that did become the survivors. */
 export function afterFight(garrison: SimCounts, fought: SimCounts, survivors: SimCounts): SimCounts {
   const out: Partial<Record<SimUnit, number>> = {};
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     const n = Math.max(0, (garrison[u] ?? 0) - (fought[u] ?? 0)) + (survivors[u] ?? 0);
     if (n > 0) out[u] = n;
   }
@@ -279,6 +286,7 @@ const UNIT_PLURAL_AR: Readonly<Record<SimUnit, string>> = {
   swordsman: 'سيافة',
   archer: 'رماة',
   healer: 'حكماء',
+  catapult: 'مجانيق',
 };
 
 /** Cairo wall-clock "HH:MM", with "النهارده" / "بكره" when the day is near. */
@@ -304,12 +312,18 @@ export function warningMessage(p: {
   arrivesAt: UtcMillis;
   now: UtcMillis;
   watchtowerLevel: number;
+  dailyClash?: boolean;
 }): { title: string; body: string } {
   const size = roundArmySize(armyTotal(p.units));
   let body = `جيش حوالي ${size} جندي هيوصل ${p.regionName} ${arrivalLabel(p.arrivesAt, p.now)}`;
   if (p.watchtowerLevel >= MARCH_RULES.watchtowerDetailLevel) {
-    const kinds = SIM_UNITS.filter((u) => (p.units[u] ?? 0) > 0).map((u) => UNIT_PLURAL_AR[u]);
+    const kinds = ALL_SIM_UNITS.filter((u) => (p.units[u] ?? 0) > 0).map((u) =>
+      p.dailyClash ? `${p.units[u]} ${UNIT_PLURAL_AR[u]}` : UNIT_PLURAL_AR[u],
+    );
     if (kinds.length) body += `. فيه ${kinds.join(' و')}`;
+  } else if (p.dailyClash) {
+    const dominant = dominantArmyUnit(p.units);
+    if (dominant) body += `، أغلبهم ${UNIT_PLURAL_AR[dominant]}`;
   }
   return { title: 'جيش جاي عليك', body };
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { RegionFormationView, SeasonMapView, FormationTemplateView } from '@mamalik/shared';
+import { simulateBattle } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { resolveArmyAttack, resolveRegionDefence } from './services/formations.ts';
@@ -136,6 +137,53 @@ describe('region defence formation', () => {
   });
 });
 
+describe('fort placement rule', () => {
+  const fort2 = () =>
+    db.query(`update region_slots set level = 2 where region_id = $1 and building = 'fort'`, [capitalId]);
+  const wall = [{ piece: 'wall', col: 0, row: 1 }];
+  const tower = [{ piece: 'tower', col: 1, row: 1 }];
+
+  it('refuses to save a squad on a wall or a non-archer on a tower', async () => {
+    await fort2();
+    const onWall = { cells: [{ unit: 'levy', size: 10, col: 0, row: 1 }], fortPieces: wall };
+    expect((await call('PUT', `regions/${capitalId}/formation`, onWall)).json().error).toBe(
+      'formation_bad_placement',
+    );
+    const wrongTower = { cells: [{ unit: 'levy', size: 10, col: 1, row: 1 }], fortPieces: tower };
+    expect((await call('PUT', `regions/${capitalId}/formation`, wrongTower)).json().error).toBe(
+      'formation_bad_placement',
+    );
+    const archerTower = { cells: [{ unit: 'archer', size: 10, col: 1, row: 1 }], fortPieces: tower };
+    expect((await call('PUT', `regions/${capitalId}/formation`, archerTower)).statusCode).toBe(200);
+  });
+
+  it('moves a legacy illegal squad off the wall at battle time, keeping every soldier', async () => {
+    await fort2();
+    // Saved before the rule: a levy squad stands where a wall now is.
+    await db.query(
+      `insert into formations (kingdom_id, region_id, template_id, cells, fort_pieces, updated_at)
+       select owner_kingdom_id, $1, null, $2::jsonb, $3::jsonb, now() from regions where id = $1`,
+      [
+        capitalId,
+        JSON.stringify([
+          { unit: 'levy', size: 30, col: 0, row: 1 },
+          { unit: 'archer', size: 30, col: 1, row: 1 },
+        ]),
+        JSON.stringify([...wall, ...tower]),
+      ],
+    );
+    const { side } = await resolveRegionDefence(db, capitalId);
+    expect(side.squads.reduce((n, c) => n + c.size, 0)).toBeGreaterThanOrEqual(60);
+    const levy = side.squads.find((c) => c.unit === 'levy' && c.size === 30);
+    expect(levy?.col).not.toBeNull();
+    expect(side.squads.some((c) => c.col === 0 && c.row === 1)).toBe(false);
+    expect(side.squads.find((c) => c.unit === 'archer')).toMatchObject({ col: 1, row: 1 });
+    expect(() =>
+      simulateBattle({ squads: side.squads }, side, { terrain: 'plain', fortLevel: 2 }, 'legacy'),
+    ).not.toThrow();
+  });
+});
+
 describe('home guard', () => {
   it('an empty region defends with a free levy militia that is never stored', async () => {
     await db.query('delete from garrisons where region_id = $1', [capitalId]);
@@ -145,6 +193,21 @@ describe('home guard', () => {
     const v = view(await call('GET', `regions/${capitalId}/formation`));
     expect(v.homeGuard).toBe(militia);
     expect(v.garrison).toEqual({});
+  });
+
+  it('keeps free militia out of the editable formation so it can be saved unchanged', async () => {
+    await db.query('delete from garrisons where region_id = $1', [capitalId]);
+    await setGarrison(capitalId, { archer: 10 });
+    const before = view(await call('GET', `regions/${capitalId}/formation`));
+    expect(before.homeGuard).toBeGreaterThan(0);
+    expect(before.cells.reduce((n, c) => n + c.size, 0)).toBe(10);
+    const saved = await call('PUT', `regions/${capitalId}/formation`, {
+      cells: before.cells,
+      fortPieces: before.fortPieces,
+    });
+    expect(saved.statusCode).toBe(200);
+    const { side, militia } = await resolveRegionDefence(db, capitalId);
+    expect(side.squads.reduce((n, c) => n + c.size, 0)).toBe(10 + militia);
   });
 
   it('bandits get no home guard: they fight with exactly the men they have', async () => {
