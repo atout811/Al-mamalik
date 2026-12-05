@@ -142,7 +142,7 @@ describe('a season without Combat V2 (the default)', { timeout: 30_000 }, () => 
       goal: 'occupy',
       formation: { cells: [{ unit: 'catapult', size: 5, col: 2, row: 2 }] },
     });
-    expect(formation.json().error).toBe('formation_not_enough_troops');
+    expect(formation.json().error).toBe('formation_bad_cell');
 
     await setGarrison(target, { levy: 5 });
     const ok = await post('armies', {

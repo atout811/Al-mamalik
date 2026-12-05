@@ -130,6 +130,8 @@ export interface RoomLobby {
     settings?: { days: number; speed: number; truce: boolean };
     /** Combat V2 test ruleset (cohesion, catapult). Absent: the normal rules. */
     combatV2?: true;
+    /** Combat V3 ruleset (heavy cavalry, abilities, synergies). Absent: not V3. */
+    combatV3?: true;
   } | null;
   minPlayers: number;
   maxMembers: number;
@@ -497,7 +499,7 @@ const realApi = {
   openNextSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/seasons`),
   roomSettings: (
     roomId: string,
-    body: { days?: number; speed?: number; truce?: boolean; combatV2?: boolean },
+    body: { days?: number; speed?: number; truce?: boolean; combatV2?: boolean; combatV3?: boolean },
   ) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/settings`, body),
   roomMap: (roomId: string) =>
     request<{ map: SeasonMapView; serverNow: number }>('GET', `/rooms/${roomId}/map`),

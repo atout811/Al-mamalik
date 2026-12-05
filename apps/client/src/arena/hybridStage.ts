@@ -5,7 +5,7 @@
 import type Phaser from 'phaser';
 import type { SimLog } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/theme.ts';
-import { tilesetTexture } from '../ui/tsAssets.ts';
+import { T_FOAM, tilesetTexture } from '../ui/tsAssets.ts';
 import { WALL_FRAMES } from '../kingdom/townLayout.ts';
 import type { ArenaLayout } from './layout.ts';
 
@@ -99,6 +99,7 @@ export function paintHybridStage(
   L: ArenaLayout,
   log: StageLog,
   textured = false,
+  reduced = false,
 ): HybridStageBounds {
   const b = hybridStageBounds(L, log.board);
   const w = b.right - b.left;
@@ -150,6 +151,15 @@ export function paintHybridStage(
         width * 0.56,
         Math.min(2, cliffH),
       );
+      if (scene.textures.exists(T_FOAM)) {
+        const foam = scene.add
+          .sprite(x + width * 0.5, b.bottom, T_FOAM, 0)
+          .setOrigin(0.5, 0.72)
+          .setScale((width * 1.15) / 192, Math.max(0.08, Math.min(0.18, (cliffH + 10) / 192)))
+          .setAlpha(0.75)
+          .setDepth(-10.5);
+        if (!reduced && scene.anims.exists(T_FOAM)) foam.play(T_FOAM);
+      }
     }
   }
   for (const d of hybridStageDecor(L, log)) {

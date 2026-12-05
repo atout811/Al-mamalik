@@ -20,8 +20,8 @@ export const FORMATION = {
   squadMin: 5,
   /** Largest squad (equals the training arena's cap, so a formation can always be tried there). */
   squadMax: 60,
-  /** Units with a squad cap below `squadMax` (the catapult squad is 5 men: Combat V2). */
-  squadMaxByUnit: { catapult: 5 } as Readonly<Partial<Record<SimUnit, number>>>,
+  /** Units with a squad cap below `squadMax` (catapult = 5 in V2+, cavalry = 10 in V3). */
+  squadMaxByUnit: { catapult: 5, cavalry: 10 } as Readonly<Partial<Record<SimUnit, number>>>,
   /** Size a new squad gets when dropped from the tray (or what is left of that unit, if less). */
   squadDefault: 20,
   /** All squads of one side, reserves included (GDD §8: up to 8). */
@@ -48,6 +48,15 @@ export const FORMATION = {
 export const AUTO_CATAPULT_CELLS: readonly TemplateCellDef[] = [
   { unit: 'catapult', share: 0.5, col: 2, row: 2 },
   { unit: 'catapult', share: 0.5, col: 2, row: 1 },
+];
+
+/**
+ * Extra auto-formation cells used only when the garrison holds cavalry (Combat V3): flank cells in column 1,
+ * leaving the front melee line and centre archers/healer intact.
+ */
+export const AUTO_CAVALRY_CELLS: readonly TemplateCellDef[] = [
+  { unit: 'cavalry', share: 0.5, col: 1, row: 0 },
+  { unit: 'cavalry', share: 0.5, col: 1, row: 4 },
 ];
 
 /**

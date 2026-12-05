@@ -1,6 +1,8 @@
 import type { SimBaseUnit, SimFeatureKind, SimPieceKind, SimTerrain, SimUnit } from '../config/battleSim.ts';
 
 export type SimSideId = 'attacker' | 'defender';
+export type SimAbilityId = 'cleave' | 'brace' | 'volley' | 'massMend';
+export type SimSynergyId = 'phalanx' | 'guardedBackline' | 'healerSanctuary';
 
 /**
  * A squad's order (GDD §8). Only `auto` is offered in the first loop; `hold` and `focus` already work in the
@@ -72,6 +74,8 @@ export type SimEvent =
       readonly high?: true;
       /** The striker stood in water: -25%. */
       readonly wet?: true;
+      /** Combat V3: heavy cavalry passive Charge bonus on first strike after >= 2 cells moved. */
+      readonly charge?: true;
       readonly piece?: number;
       readonly pieceDmg?: number;
       readonly broken?: true;
@@ -111,7 +115,24 @@ export type SimEvent =
    * Combat V2 log contract: a side's cohesion reached zero; the battle ends with `summary.reason === 'broken'`
    * and the other side as winner. Survivors of the broken side are partly lost in pursuit (counted in `lost`).
    */
-  | { readonly t: 'break'; readonly side: SimSideId };
+  | { readonly t: 'break'; readonly side: SimSideId }
+  /** Combat V3 (`sim_version` 6): a squad casts its charged active ability. */
+  | {
+      readonly t: 'cast';
+      readonly s: number;
+      readonly ability: SimAbilityId;
+      readonly targets: readonly number[];
+      readonly cohesionGain?: number;
+    }
+  /** Combat V3 (`sim_version` 6): active spatial synergy for a side this round. */
+  | {
+      readonly t: 'synergy';
+      readonly side: SimSideId;
+      readonly synergy: SimSynergyId;
+      readonly squads: readonly number[];
+    }
+  /** Combat V3 (`sim_version` 6): squad's charge (0..100) at the end of the round. */
+  | { readonly t: 'charge'; readonly s: number; readonly v: number };
 
 export interface SimLogSquad {
   readonly id: number;
@@ -131,8 +152,8 @@ export interface SimLogPiece {
   readonly hp: number;
 }
 
-/** Per-unit soldier counts. The `catapult` key exists only in Combat V2 logs (`sim_version` 5). */
-export type SimUnitCounts = Record<SimBaseUnit, number> & { catapult?: number };
+/** Per-unit soldier counts. `catapult` enters in `sim_version` 5; `cavalry` enters in `sim_version` 6. */
+export type SimUnitCounts = Record<SimBaseUnit, number> & { catapult?: number; cavalry?: number };
 
 export interface SimSideSummary {
   readonly start: SimUnitCounts;

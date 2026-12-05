@@ -22,7 +22,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
-import { kingdomClock, seasonIsCombatV2 } from './clock.ts';
+import { kingdomClock, seasonIsCombatV2, seasonIsCombatV3 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
 import { enqueuePush } from './push.ts';
@@ -50,11 +50,18 @@ interface TrainRow {
   decree_multiplier: number;
 }
 
-async function kingdomCombatV2(tx: Queryable, kingdomId: string): Promise<boolean> {
+async function kingdomCombatRules(
+  tx: Queryable,
+  kingdomId: string,
+): Promise<{ combatV2: boolean; combatV3: boolean }> {
   const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
     kingdomId,
   ]);
-  return k ? seasonIsCombatV2(tx, k.season_id) : false;
+  if (!k) return { combatV2: false, combatV3: false };
+  return {
+    combatV2: await seasonIsCombatV2(tx, k.season_id),
+    combatV3: await seasonIsCombatV3(tx, k.season_id),
+  };
 }
 
 const REFUSAL_STATUS: Record<string, number> = { not_your_region: 403 };
@@ -144,12 +151,14 @@ export async function orderTrain(
        from training_queue where region_id = $1`,
       [region.id],
     );
+    const rules = await kingdomCombatRules(tx, kingdomId);
     const plan = planTrain({
       regionOwned: region.owner_kingdom_id === kingdomId,
       barracksLevel: await barracksLevel(tx, region.id),
       unit: order.unit,
-      // The catapult is trainable only in Combat V2 seasons.
-      combatV2: await kingdomCombatV2(tx, kingdomId),
+      // The catapult is trainable in Combat V2 or V3; heavy cavalry is trainable in Combat V3 only.
+      combatV2: rules.combatV2,
+      combatV3: rules.combatV3,
       count: order.count,
       running: (load?.running ?? 0) > 0,
       waiting: load?.waiting ?? 0,

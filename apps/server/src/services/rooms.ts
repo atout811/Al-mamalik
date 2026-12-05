@@ -14,6 +14,7 @@ import {
   ROOM,
   seasonRealMs,
   seasonCombatV2,
+  seasonCombatV3,
   seasonSettingsFrom,
   validateSeasonSettings,
   type SeasonMapView,
@@ -57,6 +58,8 @@ export interface RoomSeasonView {
   settings: SeasonSettings;
   /** Combat V2 ruleset (cohesion, catapult) chosen by the owner for this season; absent when off. */
   combatV2?: true;
+  /** Combat V3 ruleset (cavalry, abilities, synergies) chosen by the owner for this season; absent when off. */
+  combatV3?: true;
 }
 
 export interface RoomLobbyView {
@@ -229,6 +232,7 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           endsAt: ms(season.ends_at),
           settings: seasonSettingsFrom(season.config),
           ...(seasonCombatV2(season.config) ? { combatV2: true as const } : {}),
+          ...(seasonCombatV3(season.config) ? { combatV3: true as const } : {}),
           myKingdomId:
             running && mine
               ? ((
@@ -441,6 +445,7 @@ export async function openNextSeason(db: Db, playerId: string, roomId: string): 
         JSON.stringify({
           ...seasonSettingsFrom(season.config),
           ...(seasonCombatV2(season.config) ? { combatV2: true } : {}),
+          ...(seasonCombatV3(season.config) ? { combatV3: true } : {}),
         }),
       ],
     );
@@ -458,6 +463,7 @@ export async function setSeasonSettings(
     speed?: number | undefined;
     truce?: boolean | undefined;
     combatV2?: boolean | undefined;
+    combatV3?: boolean | undefined;
   },
 ): Promise<RoomLobbyView> {
   const clean: Partial<SeasonSettings> = {
@@ -468,6 +474,7 @@ export async function setSeasonSettings(
   const bad = validateSeasonSettings({
     ...clean,
     ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
+    ...(patch.combatV3 !== undefined ? { combatV3: patch.combatV3 } : {}),
   });
   if (bad) throw new ApiError(400, bad);
   await db.transaction(async (tx) => {
@@ -481,10 +488,19 @@ export async function setSeasonSettings(
     const season = await currentSeason(tx, roomId);
     if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
     if (season?.status === 'lobby') {
+      const rulesPatch: { combatV2?: boolean; combatV3?: boolean } = {
+        ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
+        ...(patch.combatV3 !== undefined ? { combatV3: patch.combatV3 } : {}),
+      };
+      if (patch.combatV2 === true) rulesPatch.combatV3 = false;
+      if (patch.combatV3 === true) {
+        rulesPatch.combatV3 = true;
+        rulesPatch.combatV2 = false;
+      }
       const next = {
         ...seasonSettingsFrom(season.config),
         ...clean,
-        ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
+        ...rulesPatch,
       };
       await tx.query('update seasons set config = config || $2::jsonb where id = $1', [
         season.id,

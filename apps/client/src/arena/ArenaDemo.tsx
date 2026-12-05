@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react';
 import {
   BATTLE_SIM_V2,
+  BATTLE_SIM_V3,
   DUMMY_ARMIES,
   DUMMY_IDS,
   SAMPLE_FORMATION,
@@ -14,10 +15,24 @@ import {
   simulateBattle,
   type BattleReplayView,
   type DummyId,
+  type SimSide,
   type SimTerrain,
   type TerrainId,
 } from '@mamalik/shared';
 import { ArenaPlayer } from './ArenaPlayer.tsx';
+
+const V3_SHOWCASE_ARMY: SimSide = {
+  squads: [
+    { unit: 'cavalry', size: 10, col: 0, row: 0 },
+    { unit: 'swordsman', size: 15, col: 0, row: 1 },
+    { unit: 'spearman', size: 15, col: 0, row: 2 },
+    { unit: 'swordsman', size: 15, col: 0, row: 3 },
+    { unit: 'levy', size: 15, col: 0, row: 4 },
+    { unit: 'archer', size: 12, col: 1, row: 1 },
+    { unit: 'healer', size: 10, col: 1, row: 2 },
+    { unit: 'catapult', size: 5, col: 2, row: 2 },
+  ],
+};
 
 export function ArenaDemo({ params }: { params: URLSearchParams }) {
   const dummy = (DUMMY_IDS as readonly string[]).includes(params.get('arena') ?? '')
@@ -30,10 +45,12 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
   const publicPage = params.has('public');
   const battle = useMemo((): BattleReplayView => {
     const d = DUMMY_ARMIES[dummy];
-    const { result, log } =
-      params.get('combat') === 'v2'
-        ? simulateBattle(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel }, seed, BATTLE_SIM_V2)
-        : simulateBattle(SAMPLE_FORMATION, d.side, { terrain, fortLevel: d.fortLevel }, seed);
+    const combat = params.get('combat');
+    const simCfg = combat === 'v3' ? BATTLE_SIM_V3 : combat === 'v2' ? BATTLE_SIM_V2 : undefined;
+    const attacker = combat === 'v3' && params.has('v3army') ? V3_SHOWCASE_ARMY : SAMPLE_FORMATION;
+    const { result, log } = simCfg
+      ? simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed, simCfg)
+      : simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed);
     const march = params.has('march');
     return {
       id: '',

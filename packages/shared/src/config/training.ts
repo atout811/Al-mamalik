@@ -1,6 +1,6 @@
 /**
  * v2 training, garrison and upkeep (GDD §5, §7). First-pass balance values; logic lives in `training/*.ts`.
- * Units are the five of the v2 sim (`SIM_UNITS`) plus the Combat V2 catapult (`ALL_SIM_UNITS`).
+ * Units are the five of the v2 sim (`SIM_UNITS`) plus Combat V2 `catapult` and Combat V3 `cavalry` (`ALL_SIM_UNITS`).
  */
 import type { SimUnit } from './battleSim.ts';
 import type { StockAmounts, StockCost } from './economy.ts';
@@ -79,6 +79,16 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     seconds: 90,
     unlockLevel: 2,
     upkeep: { food: 1, gold: 0.5 },
+  },
+  /** Combat V3 seasons only (`planTrain` refuses it elsewhere). */
+  cavalry: {
+    id: 'cavalry',
+    nameAr: 'فارس',
+    pluralAr: 'فرسان',
+    cost: { food: 45, iron: 25, gold: 20 },
+    seconds: 100,
+    unlockLevel: 2,
+    upkeep: { food: 2, gold: 0.75 },
   },
 };
 

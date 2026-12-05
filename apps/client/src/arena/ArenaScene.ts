@@ -8,7 +8,6 @@
 import Phaser from 'phaser';
 import type { SimEvent, SimLog, SimSideId, SimUnit, TerrainId } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { WALL_FRAMES } from '../kingdom/townLayout.ts';
 import {
   COLORS,
   KitButton,
@@ -36,13 +35,13 @@ import {
   catapultFrameKey,
   ensureCatapultArt,
 } from '../ui/catapultArt.ts';
+import { CAVALRY_W, cavalryFrameKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
 import { play } from '../ui/sound.ts';
 import {
   arrowTexture,
   buildingTexture,
   fxKey,
   iconKey,
-  tilesetTexture,
   ICON,
   loadTsAssets,
   registerTsAnimations,
@@ -53,6 +52,8 @@ import {
 } from '../ui/tsAssets.ts';
 import { paintRiver } from '../ui/riverArt.ts';
 import {
+  ABILITY_AR,
+  SYNERGY_AR,
   effectLine,
   lossLine,
   momentBanner,
@@ -102,7 +103,7 @@ import {
   type Lean,
 } from './layout.ts';
 import { buildFrames, figureCount, leans, losses, type Frame, type SquadFrame } from './timeline.ts';
-import { paintArenaGroundTexture, paintFortV2 } from './sceneryArt.ts';
+import { paintArenaGroundTexture, paintClashRoad, paintFortV2 } from './sceneryArt.ts';
 import {
   hybridCameraPose,
   hybridWidePose,
@@ -110,8 +111,8 @@ import {
   type HybridPose,
   type HybridMoment,
 } from './hybridCamera.ts';
-import { paintHybridStage } from './hybridStage.ts';
-import { dressArena, logSeed, type Prop } from './dressing.ts';
+import { hybridWaterColumns, paintHybridStage } from './hybridStage.ts';
+import { dressArena, logSeed, nonCellStageProps, type Prop } from './dressing.ts';
 import { analyzeBattle, whyBullets, whyTitle } from './insight.ts';
 import {
   detectMoments,
@@ -158,8 +159,10 @@ export interface ArenaOptions {
 }
 
 /** Round rhythm at 1× (ms): walk one cell, then strike; the beat closes the round. */
-const ROUND_BEAT = 320;
-const MOMENT_HOLD = 700;
+const ROUND_BEAT = 620;
+const MOMENT_HOLD = 950;
+const MAX_SCARS = 24;
+const SYNERGY_PULSE_MS = 650;
 /** Key moments: the hit-stop (real ms), the time scale while it holds, and the camera's lean-in. */
 const HIT_STOP_MS = 300;
 const HIT_STOP_SCALE = 0.04;
@@ -194,6 +197,8 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   healer: 'monk',
   // The catapult's crew are Pawns; the machine itself is drawn in code (ui/catapultArt.ts).
   catapult: 'pawn',
+  // Heavy cavalry uses our procedural warhorse (ui/cavalryArt.ts) paired with a Lancer rider at 0.56×.
+  cavalry: 'lancer',
 };
 const STRIKE: Record<TsUnit, string> = {
   pawn: 'axe',
@@ -230,14 +235,19 @@ type Actor = {
   readonly id: number;
   readonly side: SimSideId;
   readonly unit: TsUnit;
+  readonly simUnit: SimUnit;
   readonly faction: Faction;
   readonly size: number;
   readonly figs: Phaser.GameObjects.Sprite[];
   readonly badge: Phaser.GameObjects.Container;
   readonly badgeText: Phaser.GameObjects.Text;
+  readonly chargeBar: Phaser.GameObjects.Graphics;
+  readonly chargeAura: Phaser.GameObjects.Ellipse;
+  readonly horses?: Phaser.GameObjects.Image[] | undefined;
   x: number;
   y: number;
   men: number;
+  charge: number;
   gone: boolean;
   /** Facing: 1 = right, -1 = left. */
   dir: 1 | -1;
@@ -260,6 +270,8 @@ type PieceArt = {
   readonly kind: 'fence' | 'wall' | 'tower';
   readonly gr: Phaser.GameObjects.Graphics;
   readonly tower?: Phaser.GameObjects.Image | undefined;
+  readonly torch?: Phaser.GameObjects.Sprite | undefined;
+  readonly ember?: Phaser.GameObjects.Sprite | undefined;
   x: number;
   y: number;
 };
@@ -330,6 +342,10 @@ export class ArenaScene extends Phaser.Scene {
   private breaths = new Map<Phaser.GameObjects.Sprite, Phaser.Tweens.Tween>();
   /** Short-lived terrain art (ripples, drips, pops), cleared on skip. */
   private transient = new Set<Phaser.GameObjects.GameObject>();
+  /** Persistent battle scars (arrow shafts, catapult scorches), capped at MAX_SCARS. */
+  private scars: Phaser.GameObjects.GameObject[] = [];
+  /** Round-0 synergy pills and rings (auto-removed after 650 ms or on skip). */
+  private synergyNodes: Phaser.GameObjects.GameObject[] = [];
   private hudCamera: Phaser.Cameras.Scene2D.Camera | undefined;
   private hybridMoments: ReadonlyMap<number, HybridMoment> = new Map();
   /** Round pacing on top of the player's speed: movement-only rounds run fast, falls and breaks dwell. */
@@ -407,6 +423,8 @@ export class ArenaScene extends Phaser.Scene {
       this.pieces.clear();
       this.walking.clear();
       this.breaths.clear();
+      this.scars = [];
+      this.synergyNodes = [];
       this.bars = {};
       this.cohesionBars = {};
       this.troopCounts = {};
@@ -428,6 +446,7 @@ export class ArenaScene extends Phaser.Scene {
       });
       return;
     }
+    this.showRound0Synergies();
     this.next = this.time.delayedCall(900, () => this.playRound(1));
   }
 
@@ -550,34 +569,16 @@ export class ArenaScene extends Phaser.Scene {
 
   private paintGround() {
     const { log } = this;
-    const stage = this.opts.hybrid
-      ? paintHybridStage(this, this.L, log, this.game.renderer.type === Phaser.WEBGL)
-      : undefined;
-    if (!stage && this.opts.visualV2 && this.game.renderer.type === Phaser.WEBGL) {
-      this.add
-        .tileSprite(0, HEADER, this.w, this.L.narrationY - HEADER, tilesetTexture(1), WALL_FRAMES.grass)
-        .setOrigin(0)
-        .setDepth(-11);
-    }
+    const stage = paintHybridStage(this, this.L, log, this.game.renderer.type === Phaser.WEBGL, this.reduced);
     const g = this.add.graphics().setDepth(-10);
     // Soft mown lanes so the rows read without a grid.
     for (let r = 0; r < log.board.rows; r++) {
-      g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, this.opts.visualV2 ? 0.28 : 0.55);
-      g.fillRect(
-        stage?.left ?? 0,
-        this.boardY + r * this.cellH,
-        stage ? stage.right - stage.left : this.w,
-        this.cellH,
-      );
+      g.fillStyle(r % 2 ? 0x86ad44 : 0x94ba50, 0.28);
+      g.fillRect(stage.left, this.boardY + r * this.cellH, stage.right - stage.left, this.cellH);
     }
-    if (this.opts.visualV2) paintArenaGroundTexture(g, this.L, log);
-    // Grass tufts.
-    g.fillStyle(0x6f9a3a, 0.8);
-    for (let i = 0; !stage && i < 90; i++) {
-      const x = hash01(i, 1) * this.w;
-      const y = HEADER + hash01(i, 2) * (this.h - HEADER - FOOTER);
-      g.fillRect(x, y, 3, 2).fillRect(x + 2, y - 2, 2, 2);
-    }
+    paintArenaGroundTexture(g, this.L, log);
+    const road = this.add.graphics().setDepth(-9.5);
+    paintClashRoad(road, this.L, log);
     const terrain = log.terrain;
     const features = log.features;
     const water = features.filter((f) => f.kind === 'water');
@@ -585,8 +586,8 @@ export class ArenaScene extends Phaser.Scene {
       paintRiver(this, {
         centerX: this.cx(col),
         width: this.cellW,
-        top: stage?.top ?? HEADER,
-        bottom: stage?.bottom ?? this.L.narrationY,
+        top: stage.top,
+        bottom: stage.bottom,
         boardY: this.boardY,
         cellH: this.cellH,
         rows: log.board.rows,
@@ -597,30 +598,100 @@ export class ArenaScene extends Phaser.Scene {
       if (f.kind === 'tree') this.tree(this.cx(f.x), this.cy(f.y) + this.cellH * 0.45, 0.32, f.x * 7 + f.y);
       if (f.kind === 'rock') this.rock(this.cx(f.x), this.cy(f.y), f.x + f.y);
     }
-    // Dressing beyond the board, by the region's real map terrain (cosmetic, seeded: same battle, same look).
+    // Dressing beyond the active 3×5 cells, by the region's real map terrain (cosmetic, seeded).
     const dress = dressArena(this.opts.mapTerrain, terrain, logSeed(log), this.w);
     if (dress.wash) {
-      const wash = this.add.graphics().setDepth(-9);
+      const wash = this.add.graphics().setDepth(-9.2);
       wash
         .fillStyle(dress.wash.color, dress.wash.alpha)
-        .fillRect(0, HEADER, this.w, this.h - HEADER - FOOTER);
+        .fillRect(stage.left, stage.top, stage.right - stage.left, stage.bottom - stage.top);
     }
-    const edgeTop = this.boardY - 4;
-    const edgeBottom = this.boardY + log.board.rows * this.cellH + 6;
-    for (const p of stage ? [] : dress.props) {
-      // Tall trees in front stand lower, so they never hide the last row's badges.
-      const front = edgeBottom + (p.kind === 'tree' ? 30 : 8) + p.depth * 14;
-      const field = this.boardY + (0.15 + p.depth * 0.75) * log.board.rows * this.cellH;
-      const y = p.band === 'top' ? edgeTop - p.depth * 10 : p.band === 'field' ? field : front;
-      this.prop(p, p.x * this.w, y);
+    for (const placed of nonCellStageProps(dress, this.L, stage, hybridWaterColumns(log))) {
+      this.prop(placed.prop, placed.x, placed.y, placed.depth);
+    }
+    this.paintFlankCamps(stage);
+    this.paintCloudShadows(stage);
+  }
+
+  /** Left attacker war-camp + banner and right defender house/castle flank + banner, outside 3×5 cells. */
+  private paintFlankCamps(stage: { readonly left: number; readonly right: number; readonly top: number }) {
+    const campY = Math.min(this.L.boardY - 3, Math.max(HEADER + 22, this.L.boardY - 3));
+    const headRoom = Math.max(12, campY - HEADER - 4);
+    const depth = -7.5;
+    // Left attacker war-camp: small woodpile, canvas tent, and attacker banner.
+    const ax = stage.left + 22;
+    const cg = this.add.graphics().setDepth(depth);
+    // Canvas tent.
+    cg.fillStyle(0xf0e2c0, 1).lineStyle(1.5, WORLD.ink, 1);
+    cg.fillTriangle(ax - 11, campY, ax + 11, campY, ax, campY - Math.min(14, headRoom * 0.65));
+    cg.strokeTriangle(ax - 11, campY, ax + 11, campY, ax, campY - Math.min(14, headRoom * 0.65));
+    cg.fillStyle(this.tint.attacker, 1);
+    cg.fillTriangle(ax - 3, campY, ax + 3, campY, ax, campY - Math.min(8, headRoom * 0.35));
+    // Attacker pennant pole.
+    const poleH = Math.min(18, headRoom * 0.85);
+    cg.lineStyle(1.8, WORLD.ink, 1).lineBetween(ax + 14, campY, ax + 14, campY - poleH);
+    cg.fillStyle(this.tint.attacker, 1).lineStyle(1, WORLD.ink, 1);
+    cg.fillTriangle(ax + 14, campY - poleH, ax + 14, campY - poleH + 6, ax + 24, campY - poleH + 3);
+    cg.strokeTriangle(ax + 14, campY - poleH, ax + 14, campY - poleH + 6, ax + 24, campY - poleH + 3);
+    if (this.textures.exists('ts:woodpile')) {
+      this.add
+        .image(ax - 13, campY, 'ts:woodpile')
+        .setOrigin(0.5, 0.85)
+        .setScale(0.16)
+        .setDepth(depth);
+    }
+
+    // Right defender house/castle flank + banner.
+    const dx = stage.right - 24;
+    const defKey = buildingTexture(this.faction.defender, this.log.pieces.length ? 'castle' : 'house1');
+    if (this.textures.exists(defKey)) {
+      const bld = this.add.image(dx, campY, defKey).setOrigin(0.5, 1).setDepth(depth);
+      bld.setScale(Math.min(26, headRoom * 0.95) / bld.height);
+    }
+    const dg = this.add.graphics().setDepth(depth);
+    dg.lineStyle(1.8, WORLD.ink, 1).lineBetween(dx - 16, campY, dx - 16, campY - poleH);
+    dg.fillStyle(this.tint.defender, 1).lineStyle(1, WORLD.ink, 1);
+    dg.fillTriangle(dx - 16, campY - poleH, dx - 16, campY - poleH + 6, dx - 26, campY - poleH + 3);
+    dg.strokeTriangle(dx - 16, campY - poleH, dx - 16, campY - poleH + 6, dx - 26, campY - poleH + 3);
+  }
+
+  /** Subtle drifting cloud ground shadows (alpha <= 0.12); static under reduced motion. */
+  private paintCloudShadows(stage: {
+    readonly left: number;
+    readonly right: number;
+    readonly top: number;
+    readonly bottom: number;
+  }) {
+    const spanW = stage.right - stage.left;
+    const spanH = stage.bottom - stage.top;
+    for (let i = 0; i < 2; i++) {
+      const key = `ts:cloud:${1 + i}`;
+      if (!this.textures.exists(key)) continue;
+      const startX = stage.left + spanW * (0.22 + i * 0.52);
+      const y = stage.top + spanH * (0.28 + i * 0.42);
+      const shadow = this.add
+        .image(startX, y, key)
+        .setTint(0x1b1410)
+        .setAlpha(0.09)
+        .setScale(0.26)
+        .setDepth(-7.1);
+      if (!this.reduced) {
+        this.tweens.add({
+          targets: shadow,
+          x: { from: stage.left - 30, to: stage.right + 30 },
+          duration: 28000 + i * 7000,
+          delay: i * 4000,
+          repeat: -1,
+        });
+      }
     }
   }
 
-  /** One dressing prop, feet at (x, y). The top band stands behind the board, the bottom band in front of it. */
-  private prop(p: Prop, x: number, y: number) {
+  /** One dressing prop, feet at (x, y). Non-cell stage props keep depth <= -7. */
+  private prop(p: Prop, x: number, y: number, overrideDepth?: number) {
     // Field pieces lie flat under every squad and are drawn small.
-    const k = (this.cellW / 44) * (p.band === 'field' ? 0.55 : 1);
-    const depth = p.band === 'top' ? -5 + p.depth : p.band === 'field' ? -8 : y;
+    const k = (this.cellW / 44) * (p.band === 'field' ? 0.55 : 0.72);
+    const depth = overrideDepth ?? (p.band === 'top' ? -7.5 + p.depth * 0.4 : p.band === 'field' ? -8 : -7.2);
     const img = (key: string, scale: number, originY = 0.85) =>
       this.textures.exists(key)
         ? this.add
@@ -725,6 +796,7 @@ export class ArenaScene extends Phaser.Scene {
   // ------------------------------------------------------------------ fort pieces
 
   private paintPieces() {
+    let torches = 0;
     for (const p of this.log.pieces) {
       const x = this.cx(p.x);
       const y = this.cy(p.y);
@@ -739,7 +811,30 @@ export class ArenaScene extends Phaser.Scene {
           .setScale((this.cellH * 1.45) / 256)
           .setDepth(y - this.cellH * 0.6);
       }
-      this.pieces.set(p.id, { kind: p.kind, gr, tower, x, y });
+      let torch: Phaser.GameObjects.Sprite | undefined;
+      if ((p.kind === 'wall' || p.kind === 'tower') && torches < 4 && this.textures.exists(fxKey('fire2'))) {
+        torches += 1;
+        const tx = p.kind === 'tower' ? x + this.cellW * 0.2 : x - this.cellW * 0.52;
+        const ty = p.kind === 'tower' ? y - this.cellH * 0.36 : y - this.cellH * 0.34;
+        torch = this.add
+          .sprite(tx, ty, fxKey('fire2'), 0)
+          .setScale(0.18 * this.fxScale)
+          .setDepth(y + this.cellH * 0.52);
+        if (!this.reduced && this.anims.exists(fxKey('fire2'))) torch.play(fxKey('fire2'));
+      }
+      let ember: Phaser.GameObjects.Sprite | undefined;
+      if (this.textures.exists(fxKey('fire1'))) {
+        const ex = p.kind === 'tower' ? x : x - this.cellW * 0.48;
+        const ey = y + this.cellH * 0.1;
+        ember = this.add
+          .sprite(ex, ey, fxKey('fire1'), 0)
+          .setScale(0.2 * this.fxScale)
+          .setAlpha(0.75)
+          .setDepth(y + this.cellH * 0.48)
+          .setVisible(false);
+        if (!this.reduced && this.anims.exists(fxKey('fire1'))) ember.play(fxKey('fire1'));
+      }
+      this.pieces.set(p.id, { kind: p.kind, gr, tower, torch, ember, x, y });
     }
   }
 
@@ -748,6 +843,8 @@ export class ArenaScene extends Phaser.Scene {
     const cw = this.cellW;
     const ch = this.cellH;
     gr.clear();
+    art.torch?.setVisible(!broken);
+    art.ember?.setVisible(broken);
     if (art.kind === 'tower') {
       if (broken) {
         art.tower?.setVisible(false);
@@ -775,82 +872,61 @@ export class ArenaScene extends Phaser.Scene {
       }
       return;
     }
-    if (this.opts.visualV2) {
-      paintFortV2(gr, { kind: art.kind, x, y, cellW: cw, cellH: ch, hp, maxHp, broken });
-      return;
-    }
-    const pw = cw * (art.kind === 'wall' ? 0.3 : 0.24);
-    const left = x - cw * 0.5 - pw * 0.45;
-    const top = y - ch * 0.48;
-    const height = ch * 0.92;
-    if (broken) {
-      // Rubble stays as a visible state (motion principle 2).
-      gr.fillStyle(art.kind === 'wall' ? 0x8d897c : 0x6b4528, 1).lineStyle(1, WORLD.ink, 1);
-      for (let i = 0; i < 7; i++) {
-        const rx = left + hash01(i, x) * pw * 0.7;
-        const ry = y - ch * 0.1 + hash01(x, i) * ch * 0.45;
-        gr.fillRect(rx, ry, pw * 0.35, ch * 0.07).strokeRect(rx, ry, pw * 0.35, ch * 0.07);
-      }
-      return;
-    }
-    const worn = hp / Math.max(1, maxHp);
-    if (art.kind === 'fence') {
-      // A palisade of pointed stakes with two cross rails.
-      const stakes = 5;
-      const sw = pw / 2.2;
-      for (let i = 0; i < stakes; i++) {
-        const sy = top + (i * height) / stakes;
-        const sx = left + (i % 2) * (pw - sw);
-        const sh = height / stakes + 2;
-        gr.fillStyle(0x8a5a3a, 1).lineStyle(1.5, WORLD.ink, 1);
-        gr.fillRect(sx, sy + 4, sw, sh - 4).strokeRect(sx, sy + 4, sw, sh - 4);
-        gr.fillTriangle(sx, sy + 4, sx + sw, sy + 4, sx + sw / 2, sy - 2);
-        gr.strokeTriangle(sx, sy + 4, sx + sw, sy + 4, sx + sw / 2, sy - 2);
-      }
-      gr.fillStyle(0xb07a4c, 1).lineStyle(1, WORLD.ink, 1);
-      for (const ry of [top + height * 0.3, top + height * 0.72])
-        gr.fillRect(left - 2, ry, pw + 4, 4).strokeRect(left - 2, ry, pw + 4, 4);
+    paintFortV2(gr, { kind: art.kind, x, y, cellW: cw, cellH: ch, hp, maxHp, broken });
+  }
+
+  /** Persistent battle scars (arrow shafts, catapult scorches), capped at MAX_SCARS. */
+  private addScar(kind: 'arrow' | 'scorch', x: number, y: number, angle = 0) {
+    if (this.scars.length >= MAX_SCARS) return;
+    const g = this.add.graphics().setDepth(kind === 'scorch' ? -7.4 : -7.3);
+    if (kind === 'scorch') {
+      const rw = this.cellW * 0.52;
+      const rh = this.cellH * 0.22;
+      g.fillStyle(0x2b2118, 0.35).fillEllipse(x, y, rw, rh);
+      g.fillStyle(0x4a3828, 0.28).fillEllipse(x, y, rw * 0.55, rh * 0.55);
     } else {
-      // Stone wall with crenels on the attacker's side.
-      gr.fillStyle(0xb5b1a3, 1).lineStyle(2, WORLD.ink, 1);
-      gr.fillRect(left, top, pw, height).strokeRect(left, top, pw, height);
-      gr.fillStyle(0xb5b1a3, 1);
-      for (let i = 0; i < 4; i++) {
-        const cy0 = top + (i + 0.25) * (height / 4);
-        gr.fillRect(left - 4, cy0, 5, height / 8).strokeRect(left - 4, cy0, 5, height / 8);
-      }
-      gr.lineStyle(1, 0x6e6a5e, 1);
-      for (let i = 1; i < 6; i++)
-        gr.lineBetween(left + 1, top + (i * height) / 6, left + pw - 1, top + (i * height) / 6);
+      const len = Math.max(6, this.cellW * 0.16);
+      const dx = Math.cos(angle) * len;
+      const dy = Math.sin(angle) * len;
+      g.lineStyle(1.4, 0x4b2f1b, 0.78).lineBetween(x - dx * 0.5, y - dy * 0.5, x + dx * 0.5, y + dy * 0.5);
+      g.fillStyle(0xf0e2c0, 0.8).fillCircle(x - dx * 0.5, y - dy * 0.5, 1.3);
     }
-    if (worn < 0.6) {
-      gr.lineStyle(2, WORLD.ink, 0.9);
-      gr.lineBetween(left + pw * 0.2, top + height * 0.2, left + pw * 0.7, top + height * 0.45);
-      if (worn < 0.3)
-        gr.lineBetween(left + pw * 0.8, top + height * 0.55, left + pw * 0.25, top + height * 0.85);
-    }
-    // Health strip above the piece: the hit state at a glance.
-    gr.fillStyle(0x3a2210, 1).fillRect(left - 2, top - 7, pw + 4, 5);
-    gr.fillStyle(worn > 0.5 ? 0x5a9a4a : worn > 0.25 ? 0xd9a23b : 0xb8453b, 1);
-    gr.fillRect(left - 1, top - 6, Math.max(1, (pw + 2) * worn), 3);
+    this.scars.push(g);
   }
 
   // ------------------------------------------------------------------ squads
+
+  private figBaseScale(simUnit: SimUnit, unit: TsUnit): number {
+    if (simUnit === 'cavalry') return this.figScale * 0.56;
+    return this.figScale * SPRITE_SCALE[unit] * (simUnit === 'catapult' ? 0.85 : 1);
+  }
 
   private paintSquads() {
     for (const s of this.log.squads) {
       const unit = SPRITE[s.unit];
       const faction = this.faction[s.side];
-      const figs = (s.unit === 'catapult' ? [0] : [0, 1, 2]).map(() => {
+      const count = s.unit === 'catapult' ? [0] : s.unit === 'cavalry' ? [0, 1] : [0, 1, 2];
+      const figs = count.map(() => {
         const f = this.add.sprite(0, 0, unitTexture(faction, unit, 'idle' as never), 0);
-        f.setScale(this.figScale * SPRITE_SCALE[unit] * (s.unit === 'catapult' ? 0.85 : 1)).setFlipX(
-          s.side === 'defender',
-        );
+        f.setScale(this.figBaseScale(s.unit, unit)).setFlipX(s.side === 'defender');
         // Feet at the anchor: Tiny Swords figures stand at about two thirds of their frame.
-        f.setOrigin(0.5, 0.66);
+        f.setOrigin(0.5, s.unit === 'cavalry' ? 0.61 : 0.66);
         f.setVisible(false);
         return f;
       });
+      let horses: Phaser.GameObjects.Image[] | undefined;
+      if (s.unit === 'cavalry') {
+        ensureCavalryArt(this, faction);
+        const hScale = Math.min(this.L.figure * 0.84, this.cellW * 0.78) / CAVALRY_W;
+        horses = count.map(() =>
+          this.add
+            .image(0, 0, cavalryFrameKey(faction, 0))
+            .setOrigin(0.5, 0.88)
+            .setScale(hScale)
+            .setFlipX(s.side === 'defender')
+            .setVisible(false),
+        );
+      }
       const bg = this.add.graphics();
       bg.fillStyle(this.tint[s.side], 1).lineStyle(1.5, WORLD.ink, 1);
       bg.fillRoundedRect(-15, -BADGE_H / 2, 30, BADGE_H, 6).strokeRoundedRect(
@@ -860,26 +936,37 @@ export class ArenaScene extends Phaser.Scene {
         BADGE_H,
         6,
       );
-      const badgeText = kitText(this, 0, 0, arDigits(s.size), {
+      const badgeText = kitText(this, 0, -1, arDigits(s.size), {
         size: 12,
         bold: true,
         color: COLORS.cream,
         align: 'center',
         stroke: '#2b2118',
       });
-      const badge = this.add.container(0, 0, [bg, badgeText]).setVisible(false);
+      const chargeBar = this.add.graphics();
+      const badge = this.add.container(0, 0, [bg, chargeBar, badgeText]).setVisible(false);
+      const chargeAura = this.add
+        .ellipse(0, 0, this.cellW * 0.9, this.cellH * 0.36, 0xf2c14e, 0.34)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(-6.5)
+        .setVisible(false);
       const actor: Actor = {
         id: s.id,
         side: s.side,
         unit,
+        simUnit: s.unit,
         faction,
         size: s.size,
         figs,
         badge,
         badgeText,
+        chargeBar,
+        chargeAura,
+        ...(horses ? { horses } : {}),
         x: 0,
         y: 0,
         men: s.size,
+        charge: 0,
         gone: false,
         dir: s.side === 'attacker' ? 1 : -1,
         motion: [],
@@ -897,7 +984,7 @@ export class ArenaScene extends Phaser.Scene {
   /** A slow seeded breathing pulse on every figure, so squads that don't act still live (not under reduced motion). */
   private breathe(actor: Actor) {
     if (this.reduced) return;
-    const base = this.figScale * SPRITE_SCALE[actor.unit] * (actor.engine ? 0.85 : 1);
+    const base = this.figBaseScale(actor.simUnit, actor.unit);
     actor.figs.forEach((f, i) => {
       this.breaths.get(f)?.remove();
       f.setScale(base);
@@ -984,11 +1071,17 @@ export class ArenaScene extends Phaser.Scene {
       return { x: x + dx, y: y + dy };
     }
     if (actor.engine) {
-      // One crewman stands slightly behind the machine so the catapult silhouette stays clear.
+      // One crewman stands slightly behind the machine so the catapult silhouette stays clear, nudged inward from screen edges.
+      const px = x + lean - this.homeDir(actor) * 0.22 * this.cellW;
       return {
-        x: x + lean - this.homeDir(actor) * 0.22 * this.cellW,
+        x: Math.max(22, Math.min(this.w - 22, px)),
         y: y + 0.04 * this.cellH,
       };
+    }
+    if (actor.simUnit === 'cavalry') {
+      const dx = (i === 0 ? -0.07 : 0.07) * this.cellW;
+      const dy = (i === 0 ? -0.17 : 0.1) * this.cellH;
+      return { x: x + lean + dx, y: y + dy };
     }
     const o = squadSlots(this.cellW, this.cellH, this.opts.visualV2).figs[i] ?? { dx: 0, dy: 0 };
     const k = actor.id * 3 + i;
@@ -1058,6 +1151,21 @@ export class ArenaScene extends Phaser.Scene {
     });
     setKitText(actor.badgeText, arDigits(men));
     actor.badge.setVisible(men > 0 && !actor.gone);
+    if (men <= 0 || actor.gone) actor.chargeAura.setVisible(false);
+  }
+
+  /** Draws the 2 px gold progress strip inside the bottom edge of the 30×16 px badge + 100% ground aura. */
+  private setCharge(actor: Actor, charge: number) {
+    actor.charge = Math.max(0, Math.min(100, charge));
+    actor.chargeBar.clear();
+    if (actor.charge > 0 && actor.men > 0 && !actor.gone) {
+      const w = Math.max(2, Math.round((24 * actor.charge) / 100));
+      actor.chargeBar.fillStyle(actor.charge >= 100 ? 0xfff0a0 : 0xf2c14e, 1);
+      actor.chargeBar.fillRect(-12, BADGE_H / 2 - 3.5, w, 2);
+    }
+    const ready = actor.charge >= 100 && actor.men > 0 && !actor.gone;
+    actor.chargeAura.setVisible(ready);
+    if (ready) actor.chargeAura.setPosition(actor.x, actor.y + this.cellH * 0.16);
   }
 
   /** One figure falls and fades where it stood (never pops out). */
@@ -1082,6 +1190,12 @@ export class ArenaScene extends Phaser.Scene {
     const stand = leans(frame, frame, new Map(), false);
     for (const o of this.transient) o.destroy();
     this.transient.clear();
+    for (const o of this.synergyNodes) o.destroy();
+    this.synergyNodes = [];
+    if (frame.round === 0) {
+      for (const s of this.scars) s.destroy();
+      this.scars = [];
+    }
     for (const a of this.actors.values()) {
       a.ripple?.remove();
       a.ripple = undefined;
@@ -1105,6 +1219,7 @@ export class ArenaScene extends Phaser.Scene {
         this.applyAnim(actor, f, { kind: 'idle' });
       }
       this.setMen(actor, s.men);
+      this.setCharge(actor, s.charge ?? 0);
       this.breathe(actor);
     }
     for (const p of frame.pieces) {
@@ -1113,6 +1228,64 @@ export class ArenaScene extends Phaser.Scene {
     }
     this.refreshTowers(frame, false);
     this.updateHeader(frame);
+  }
+
+  /** Round-0 synergy pulse (650 ms) with <= 3 Arabic paper/ink pills (>= 12 px), then vanishes cleanly. */
+  private showRound0Synergies() {
+    const f1 = this.frames[1];
+    if (!f1?.synergies) return;
+    const items = [
+      ...f1.synergies.attacker.map((s) => ({ ...s, side: 'attacker' as const })),
+      ...f1.synergies.defender.map((s) => ({ ...s, side: 'defender' as const })),
+    ].slice(0, 3);
+    if (!items.length) return;
+    for (const item of items) {
+      const color = item.synergy === 'healerSanctuary' ? 0x5a9a4a : 0xf2c14e;
+      const anchor = this.actors.get(item.squads[0] ?? -1);
+      for (const id of item.squads) {
+        const a = this.actors.get(id);
+        if (!a || a.gone) continue;
+        const ring = this.add
+          .ellipse(a.x, a.y + this.cellH * 0.16, this.cellW * 0.86, this.cellH * 0.36)
+          .setFillStyle(color, 0.16)
+          .setStrokeStyle(2, color, 0.85)
+          .setDepth(a.y - this.cellH * 0.42);
+        this.synergyNodes.push(ring);
+        if (!this.reduced) {
+          this.tweens.add({
+            targets: ring,
+            scale: 1.15,
+            alpha: 0.25,
+            duration: SYNERGY_PULSE_MS,
+            ease: 'Sine.easeOut',
+          });
+        }
+      }
+      if (anchor && !anchor.gone) {
+        const t = kitText(this, 0, 0, SYNERGY_AR[item.synergy], {
+          size: 12,
+          bold: true,
+          color: COLORS.ink,
+          align: 'center',
+        });
+        const pw = Math.ceil(t.width + 14);
+        const ph = Math.ceil(t.height + 6);
+        const bg = this.add.graphics();
+        bg.fillStyle(WORLD.paper, 0.96).fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
+        bg.lineStyle(1.5, WORLD.ink, 1).strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 7);
+        const pill = this.add
+          .container(anchor.x, anchor.y - this.L.figure * 0.92, [bg, t])
+          .setDepth(DEPTH_FX + 3);
+        this.synergyNodes.push(pill);
+      }
+    }
+    this.time.delayedCall(SYNERGY_PULSE_MS, () => {
+      for (const n of this.synergyNodes) {
+        this.tweens.killTweensOf(n);
+        n.destroy();
+      }
+      this.synergyNodes = [];
+    });
   }
 
   private isOnStandingTower(s: SquadFrame, frame: Frame): boolean {
@@ -1211,16 +1384,33 @@ export class ArenaScene extends Phaser.Scene {
     const crossings = [events.find((e) => e.t === 'ford'), events.find((e) => e.t === 'wade')];
     let fordSound = false;
     let waterSound = false;
+    const walkElapsed = new Map<number, number>();
+    const pad = this.reduced ? 0 : 85;
     for (const e of events) {
-      if (e.t === 'enter') walks.push(this.enter(e.s, e.x, e.y, r));
-      else if (e.t === 'move') {
+      if (e.t === 'enter') {
+        const dur = this.enter(e.s, e.x, e.y, r);
+        walkElapsed.set(e.s, dur + pad);
+        walks.push(dur);
+      } else if (e.t === 'move') {
+        const delay = walkElapsed.get(e.s) ?? 0;
         const crossing = crossings.find((step) => step?.s === e.s && step.x === e.x && step.y === e.y);
         const actor = this.actors.get(e.s);
+        const into = this.isWater(e.x, e.y);
+        const stepDur = this.ms(into || actor?.wet ? WALK_MS_PER_CELL * WADE_SLOW : WALK_MS_PER_CELL);
         const fordCue: boolean = !fordSound && !!actor && crossing?.t === 'ford';
-        const waterCue: boolean = !waterSound && !!actor && !actor.wet && this.isWater(e.x, e.y);
+        const waterCue: boolean = !waterSound && !!actor && !actor.wet && into;
         fordSound ||= fordCue;
         waterSound ||= waterCue;
-        walks.push(this.move(e.s, e.x, e.y, r, WALK_MS_PER_CELL, crossing, fordCue || waterCue));
+        if (delay === 0) {
+          this.move(e.s, e.x, e.y, r, WALK_MS_PER_CELL, crossing, fordCue || waterCue);
+        } else {
+          this.time.delayedCall(delay, () => {
+            this.move(e.s, e.x, e.y, r, WALK_MS_PER_CELL, crossing, fordCue || waterCue);
+          });
+        }
+        const total = delay + stepDur;
+        walkElapsed.set(e.s, total + pad);
+        walks.push(total);
       }
     }
     // Strikes wait for every walk of the round (stagger included): moves first, then attacks.
@@ -1229,6 +1419,14 @@ export class ArenaScene extends Phaser.Scene {
     let heavy = false;
     let breaking = false;
     const strikers = new Set<number>();
+    const casts = events.filter((e): e is Extract<SimEvent, { t: 'cast' }> => e.t === 'cast');
+    const customCastAnim = new Set(
+      casts.filter((c) => c.ability === 'cleave' || c.ability === 'brace').map((c) => c.s),
+    );
+    for (const c of casts) {
+      this.time.delayedCall(attackAt, () => this.playCast(c));
+    }
+    const chargedShown = new Set<number>();
     for (const e of events) {
       if (e.t !== 'hit' && e.t !== 'wall' && e.t !== 'heal') continue;
       const a = this.actors.get(e.s);
@@ -1241,12 +1439,18 @@ export class ArenaScene extends Phaser.Scene {
       lastLand = Math.max(lastLand, land);
       if (!strikers.has(e.s)) {
         strikers.add(e.s);
-        this.time.delayedCall(attackAt, () => this.strike(e));
+        if (!customCastAnim.has(e.s)) this.time.delayedCall(attackAt, () => this.strike(e));
         if (e.t === 'hit' && (e.high || (a.onTower && a.unit === 'archer')))
           this.time.delayedCall(attackAt, () => this.highAccent(a));
       }
       if (e.t === 'hit') {
-        heavy ||= !!e.crit;
+        heavy ||= !!e.crit || !!e.charge;
+        if (e.charge && !chargedShown.has(e.s)) {
+          chargedShown.add(e.s);
+          this.time.delayedCall(attackAt, () => {
+            if (!a.gone) this.floatOn(a, 'اندفاع!', COLORS.gold, 13, true);
+          });
+        }
         if (a.engine)
           this.time.delayedCall(attackAt + ENGINE_RELEASE, () =>
             this.lob(e.s, { squad: e.to, piece: e.piece }),
@@ -1272,7 +1476,9 @@ export class ArenaScene extends Phaser.Scene {
       this.time.delayedCall(attackAt + lastLand, () => play(heavy ? 'hitHeavy' : 'hit'));
 
     // Deaths, routs and the true counts from the frame, so the picture never drifts from the log.
-    const settle = (strikers.size ? attackAt + lastLand : moves.length ? attackAt : 0) + 120;
+    const settle =
+      (strikers.size ? attackAt + lastLand : casts.length ? attackAt + 350 : moves.length ? attackAt : 0) +
+      120;
     this.time.delayedCall(settle, () => {
       for (const e of events) if (e.t === 'rout') this.rout(e.s);
       for (const e of events) if (e.t === 'die') this.die(e.s);
@@ -1282,7 +1488,10 @@ export class ArenaScene extends Phaser.Scene {
       }
       for (const s of frame.squads) {
         const actor = this.actors.get(s.id);
-        if (actor && s.state === 'field') this.setMen(actor, s.men, true);
+        if (actor && s.state === 'field') {
+          this.setMen(actor, s.men, true);
+          this.setCharge(actor, s.charge ?? 0);
+        }
       }
       this.refreshTowers(frame, true);
       this.updateHeader(frame);
@@ -1300,7 +1509,7 @@ export class ArenaScene extends Phaser.Scene {
     if (key) this.time.delayedCall(Math.max(0, settle - 60), () => this.moment(key, !breaking));
     const beat = closing ? Math.max(ROUND_BEAT, this.ms(SHUFFLE_MS) + 120) : ROUND_BEAT;
     const cinematicHold = this.cinematicRound(r, attackAt, settle);
-    const length = Math.max(settle + beat, 700) + (key ? MOMENT_HOLD : 0) + cinematicHold;
+    const length = Math.max(settle + beat, 1550) + (key ? MOMENT_HOLD : 0) + cinematicHold;
     this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
   }
 
@@ -1607,8 +1816,105 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
+  /** Combat V3 charged active ability cast animations & Arabic callout pills. */
+  private playCast(e: Extract<SimEvent, { t: 'cast' }>) {
+    const a = this.actors.get(e.s);
+    if (!a || a.gone) return;
+    const targetId = e.targets[0];
+    const target = targetId !== undefined ? this.actors.get(targetId) : undefined;
+    if (target && target.id !== a.id) this.face(a, target.x);
+    const label = `${ABILITY_AR[e.ability]}!`;
+    const color = e.ability === 'massMend' ? '#c9f7b8' : COLORS.gold;
+    this.floatOn(a, label, color, 13, true);
+    switch (e.ability) {
+      case 'cleave': {
+        for (const f of a.figs) {
+          if (!f.visible) continue;
+          const k = unitTexture(a.faction, 'warrior', 'attack2');
+          if (!this.reduced && this.anims.exists(k)) {
+            f.play(k);
+            this.time.delayedCall(SWING_MS.warrior, () => {
+              if (f.active && f.visible && !a.gone) this.idle(a, f);
+            });
+          } else {
+            this.anim(a, f).request({ kind: 'strike' });
+          }
+        }
+        if (!this.reduced) {
+          for (const tid of e.targets) {
+            const tb = this.actors.get(tid);
+            if (tb) this.fx('dust2', tb.x, tb.y + this.cellH * 0.1, 0.52);
+          }
+        }
+        return;
+      }
+      case 'brace': {
+        for (const f of a.figs) {
+          if (!f.visible) continue;
+          const guardKey = unitTexture(a.faction, 'lancer', 'guard');
+          const atkKey = unitTexture(a.faction, 'lancer', 'attack');
+          if (!this.reduced && this.anims.exists(guardKey)) {
+            f.play(guardKey);
+            this.time.delayedCall(260, () => {
+              if (!f.active || !f.visible || a.gone) return;
+              if (this.anims.exists(atkKey)) f.play(atkKey);
+              this.time.delayedCall(SWING_MS.lancer, () => {
+                if (f.active && f.visible && !a.gone) this.idle(a, f);
+              });
+            });
+          }
+        }
+        const ring = this.add
+          .ellipse(a.x, a.y + this.cellH * 0.14, this.cellW * 0.92, this.cellH * 0.42)
+          .setFillStyle(0xf2c14e, 0.22)
+          .setStrokeStyle(2, 0xf2c14e, 0.9)
+          .setDepth(a.y - 2);
+        this.tweens.add({
+          targets: ring,
+          scale: 1.15,
+          alpha: 0,
+          duration: this.ms(650),
+          onComplete: () => ring.destroy(),
+        });
+        return;
+      }
+      case 'volley': {
+        for (const tid of e.targets) {
+          this.time.delayedCall(ARROW_RELEASE + 110, () => this.arrow(e.s, tid, undefined, true));
+        }
+        return;
+      }
+      case 'massMend': {
+        const ring = this.add
+          .ellipse(a.x, a.y + this.cellH * 0.14, this.cellW * 1.4, this.cellH * 0.85, 0xbfffb0, 0.35)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setDepth(a.y - 2);
+        this.tweens.add({
+          targets: ring,
+          scale: 1.3,
+          alpha: 0,
+          duration: this.ms(750),
+          onComplete: () => ring.destroy(),
+        });
+        const fxk = unitTexture(a.faction, 'monk', 'healFx' as never);
+        if (!this.reduced && this.anims.exists(fxk)) {
+          for (const tid of e.targets) {
+            const ally = this.actors.get(tid);
+            if (!ally) continue;
+            const s = this.add
+              .sprite(ally.x, ally.y - this.cellH * 0.05, fxk)
+              .setScale(this.figScale * 0.95)
+              .setDepth(DEPTH_FX);
+            s.play(fxk).once('animationcomplete', () => s.destroy());
+          }
+        }
+        return;
+      }
+    }
+  }
+
   /** Arrows on an arc, turning along their path, with a small dust puff where they land. */
-  private arrow(fromId: number, toId: number, pieceId?: number) {
+  private arrow(fromId: number, toId: number, pieceId?: number, volleyExtra = false) {
     const a = this.actors.get(fromId);
     const b = this.actors.get(toId);
     if (!a || !b) return;
@@ -1622,8 +1928,8 @@ export class ArenaScene extends Phaser.Scene {
       if (!this.reduced) this.tweens.add({ targets: f, x: f.x - a.dir * 2.5, duration: 60, yoyo: true });
       const sx = f.x + a.dir * 6;
       const sy = f.y - this.L.figure * 0.55;
-      const jitter = (hash01(fromId * 7 + i, toId) - 0.5) * this.cellH * 0.3;
-      const lift = Math.max(18, Math.abs(ex - sx) * 0.32);
+      const jitter = (hash01(fromId * 7 + i + (volleyExtra ? 19 : 0), toId) - 0.5) * this.cellH * 0.3;
+      const lift = Math.max(18, Math.abs(ex - sx) * (volleyExtra ? 0.42 : 0.32));
       const art = this.add
         .image(sx, sy, arrowTexture(a.faction))
         .setScale(0.3 * this.fxScale)
@@ -1642,6 +1948,7 @@ export class ArenaScene extends Phaser.Scene {
         },
         onComplete: () => {
           if (!this.reduced) this.fx('dust1', art.x, art.y + this.cellH * 0.18, 0.25);
+          if (i === 0 && !volleyExtra) this.addScar('arrow', art.x, art.y + this.cellH * 0.16, art.rotation);
           art.destroy();
         },
       });
@@ -1664,7 +1971,20 @@ export class ArenaScene extends Phaser.Scene {
       if (!this.reduced) this.tweens.add({ targets: f, x: f.x + away * 3, duration: 80, yoyo: true });
     }
     if (e.piece !== undefined) this.pieceHit(e.piece, false, !!a?.engine);
-    if (this.opts.visualV2 && !this.reduced && e.kill > 0 && a && a.unit !== 'archer') {
+    if (e.charge && !this.reduced) {
+      const burst = this.add
+        .ellipse(b.x, b.y + this.cellH * 0.12, this.cellW * 0.85, this.cellH * 0.36, 0xf2c14e, 0.5)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(DEPTH_FX);
+      this.tweens.add({
+        targets: burst,
+        scale: 1.35,
+        alpha: 0,
+        duration: 280,
+        onComplete: () => burst.destroy(),
+      });
+      this.fx('dust2', b.x - away * this.cellW * 0.15, b.y + this.cellH * 0.14, 0.48);
+    } else if (!this.reduced && e.kill > 0 && a && a.unit !== 'archer') {
       // One grounded impact at the actual target, not a fabricated attack or casualty.
       this.fx('dust1', b.x - away * this.cellW * 0.15, b.y + this.cellH * 0.12, e.crit ? 0.48 : 0.3);
     }
@@ -1677,7 +1997,8 @@ export class ArenaScene extends Phaser.Scene {
         e.crit ? 18 : e.wet ? 11 : 14,
       );
     if (e.cover) this.coverPop(b);
-    if (isHeavyHit(e) && !this.reduced) this.cameras.main.shake(e.crit ? 140 : 100, e.crit ? 0.004 : 0.0025);
+    if ((isHeavyHit(e) || e.charge) && !this.reduced)
+      this.cameras.main.shake(e.crit ? 140 : 100, e.crit ? 0.004 : 0.0025);
     if (e.kill <= 0) return;
     const left = Math.max(0, b.men - e.kill);
     if (left > 0) this.setMen(b, left, true);
@@ -1697,7 +2018,10 @@ export class ArenaScene extends Phaser.Scene {
     const fxX = art.kind === 'tower' ? art.x : art.x - this.cellW * 0.45;
     const fxY = art.kind === 'tower' ? art.y - this.cellH * 0.28 : art.y;
     // A catapult stone hits harder than a blade: an explosion puff and the dust cloud.
-    if (stone) this.fx('explosion2', fxX, fxY, 0.5);
+    if (stone) {
+      this.fx('explosion2', fxX, fxY, 0.5);
+      this.addScar('scorch', fxX, fxY + this.cellH * 0.12);
+    }
     this.fx('dust2', fxX, fxY, heavy ? 0.6 : 0.45);
   }
 
@@ -1724,9 +2048,31 @@ export class ArenaScene extends Phaser.Scene {
     return { box, arm, fading: false };
   }
 
-  /** The machine follows its crew, so it walks, steps back and falls with the squad. Called every frame. */
+  /** The machine & horses follow their crew, so they walk, step back and fall with the squad. Called every frame. */
   override update() {
     for (const a of this.actors.values()) {
+      if (a.horses) {
+        a.figs.forEach((f, i) => {
+          const h = a.horses?.[i];
+          if (!h) return;
+          h.setVisible(f.visible);
+          if (!f.visible) return;
+          const pose: 0 | 1 =
+            !this.reduced && (this.walking.has(f) || (a.gone && Math.abs(f.angle) < 15))
+              ? (((Math.floor(this.time.now / 110) + i) % 2) as 0 | 1)
+              : 0;
+          const key = cavalryFrameKey(a.faction, pose);
+          if (h.texture.key !== key) h.setTexture(key);
+          h.setPosition(f.x + (f.flipX ? -2 : 2), f.y + this.L.figure * 0.26)
+            .setDepth(f.depth - 0.5)
+            .setFlipX(f.flipX)
+            .setAlpha(f.alpha)
+            .setAngle(f.angle);
+        });
+      }
+      if (a.chargeAura.visible) {
+        a.chargeAura.setPosition(a.x, a.y + this.cellH * 0.16);
+      }
       const e = a.engine;
       if (!e) continue;
       const seen = a.figs.filter((f) => f.visible);
@@ -1735,7 +2081,9 @@ export class ArenaScene extends Phaser.Scene {
       const x = seen.reduce((n, f) => n + f.x, 0) / seen.length;
       const y = seen.reduce((n, f) => n + f.y, 0) / seen.length;
       const k = Math.abs(e.box.scaleX);
-      e.box.setPosition(x + a.dir * this.cellW * 0.14, y - this.cellH * 0.04).setDepth(y + 4);
+      const halfCat = (CATAPULT_W * k) / 2;
+      const bx = Math.max(halfCat + 3, Math.min(this.w - halfCat - 3, x + a.dir * this.cellW * 0.14));
+      e.box.setPosition(bx, y - this.cellH * 0.04).setDepth(y + 4);
       e.box.setScale(a.dir * k, k);
     }
   }
@@ -1810,21 +2158,35 @@ export class ArenaScene extends Phaser.Scene {
     const lift = Math.min(75, Math.max(28, Math.abs(ex - sx) * 0.36));
     const key = this.textures.exists('ts:rock:2') ? 'ts:rock:2' : '';
     const art = key
-      ? this.add.image(sx, sy, key).setScale(0.28 * this.fxScale)
+      ? this.add
+          .image(sx, sy, key)
+          .setScale(0.28 * this.fxScale)
+          .setTint(0xffb56b)
       : this.add.circle(sx, sy, 5 * this.fxScale, 0x5a4a3c).setStrokeStyle(1.5, WORLD.ink);
     art.setDepth(DEPTH_FX);
+    const ember = this.add
+      .circle(sx, sy, 4 * this.fxScale, 0xff8c2b, 0.72)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(DEPTH_FX - 1);
     this.tweens.addCounter({
       from: 0,
       to: 1,
       duration: this.ms(ENGINE_FLIGHT),
       onUpdate: (tw) => {
         const t = tw.getValue() ?? 0;
-        art.setPosition(sx + (ex - sx) * t, sy + (ey - sy) * t - lift * 4 * t * (1 - t));
+        const px = sx + (ex - sx) * t;
+        const py = sy + (ey - sy) * t - lift * 4 * t * (1 - t);
+        art.setPosition(px, py);
+        ember.setPosition(px, py);
         if (!this.reduced && 'setRotation' in art) art.setRotation(t * 9 * a.dir);
       },
       onComplete: () => {
-        // A wall piece shows its own explosion when the hit lands (pieceHit); a squad gets a dust puff.
-        if (!this.reduced && !piece) this.fx('dust1', art.x, art.y, 0.4);
+        // A wall piece shows its own explosion when the hit lands (pieceHit); a squad gets Explosion_02 + scorch scar.
+        if (!this.reduced && !piece) {
+          this.fx('explosion2', art.x, art.y, 0.42);
+          this.addScar('scorch', art.x, art.y + this.cellH * 0.12);
+        }
+        ember.destroy();
         art.destroy();
       },
     });
@@ -1882,6 +2244,8 @@ export class ArenaScene extends Phaser.Scene {
     a.gone = true;
     this.setWet(a, false);
     a.badge.setVisible(false);
+    a.chargeAura.setVisible(false);
+    a.chargeBar.clear();
     const edge = a.side === 'attacker' ? -40 : this.w + 40;
     a.dir = edge < a.x ? -1 : 1;
     this.floatOn(a, 'هربوا!', '#ffe7a8');
@@ -1921,6 +2285,8 @@ export class ArenaScene extends Phaser.Scene {
     a.gone = true;
     this.setWet(a, false);
     a.badge.setVisible(false);
+    a.chargeAura.setVisible(false);
+    a.chargeBar.clear();
     a.figs.forEach((f, i) => this.fall(f, i * 70));
     this.fadeEngine(a);
     if (!this.reduced) this.fx('dust2', a.x, a.y + this.cellH * 0.2, 0.45);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BATTLE_SIM_V2, simulateBattle, type SimLog, type SimSide } from '@mamalik/shared';
-import { detectMoments, pickKeyMoments, roundPace } from './moments.ts';
+import { BATTLE_SIM_V2, BATTLE_SIM_V3, simulateBattle, type SimLog, type SimSide } from '@mamalik/shared';
+import { detectMoments, PACE_TEMPO, pickKeyMoments, roundPace } from './moments.ts';
 import { momentBanner, momentLine, narrateRound, pickMoments, resultEvidence } from './narration.ts';
-import { buildFrames } from './timeline.ts';
+import { buildFrames, losses } from './timeline.ts';
 
 const names = { attacker: 'كريم', defender: 'سارة' };
 const side = (units: [SimSide['squads'][number]['unit'], number, number, number][]): SimSide => ({
@@ -150,5 +150,103 @@ describe('tower break in Combat V2 timeline and moments', () => {
     expect(narrateRound(log, breakRound + 1, names).text).toContain('البرج وقع!');
     const keyMoments = [...pickKeyMoments(detectMoments(log)).values()].map((m) => momentBanner(log, m));
     expect(keyMoments).toContain('البرج وقع!');
+  });
+});
+
+describe('replay of a Combat V3 (sim_version 6) log', () => {
+  it('reads charge snapshots and synergies directly from the log, and stays 0 on v4/v5', () => {
+    const a = side([
+      ['spearman', 15, 2, 1],
+      ['swordsman', 15, 2, 2],
+      ['archer', 12, 1, 1],
+      ['cavalry', 8, 0, 3],
+    ]);
+    const d = side([
+      ['spearman', 15, 0, 1],
+      ['swordsman', 15, 0, 2],
+      ['archer', 12, 1, 1],
+      ['healer', 8, 2, 2],
+    ]);
+    const v6 = simulateBattle(a, d, { terrain: 'plain' }, 'cv3-replay', BATTLE_SIM_V3).log;
+    expect(v6.sim_version).toBe(6);
+    const frames = buildFrames(v6);
+    expect(frames).toHaveLength(v6.rounds.length + 1);
+    expect(frames[0]?.squads.every((s) => s.charge === 0)).toBe(true);
+    expect(frames[1]?.synergies?.attacker.length).toBeGreaterThan(0);
+
+    // Every charge event in round r is reflected accurately in frame r+1.
+    v6.rounds.forEach((events, i) => {
+      const f = frames[i + 1];
+      for (const e of events) {
+        if (e.t === 'charge') {
+          expect(f?.squads[e.s]?.charge).toBe(e.v);
+        }
+      }
+    });
+    const last = frames.at(-1);
+    expect(last?.men[v6.summary.winner]).toBe(losses(v6, v6.summary.winner).left);
+    if (v6.summary.reason === 'broken') {
+      const loser = v6.summary.winner === 'attacker' ? 'defender' : 'attacker';
+      expect(last?.broken).toBe(loser);
+      expect(last?.cohesion?.[loser]).toBe(0);
+    } else {
+      expect(last?.men).toEqual({
+        attacker: losses(v6, 'attacker').left,
+        defender: losses(v6, 'defender').left,
+      });
+    }
+
+    // Legacy v5 log keeps charge at 0 across all frames.
+    const v5 = v2Log('cv2-client');
+    expect(buildFrames(v5).every((f) => f.squads.every((s) => s.charge === 0))).toBe(true);
+  });
+
+  it('targets 20–45s playback at 1x for typical 8–12 round v5/v6 battles', () => {
+    // Estimate ArenaScene.playRound timing with ROUND_BEAT=620, MOMENT_HOLD=950, minRound=1550.
+    const estimateDurationSec = (log: SimLog): number => {
+      const moments = pickKeyMoments(detectMoments(log));
+      let ms = 900 + 500;
+      log.rounds.forEach((events, i) => {
+        const pace = roundPace(events);
+        const tempo = PACE_TEMPO[pace];
+        const moveCounts = new Map<number, number>();
+        for (const e of events) if (e.t === 'move') moveCounts.set(e.s, (moveCounts.get(e.s) ?? 0) + 1);
+        const maxSteps = Math.max(0, ...moveCounts.values());
+        const walkMs = maxSteps > 0 ? maxSteps * 780 + (maxSteps - 1) * 85 : 0;
+        const hasStrike = events.some((e) => e.t === 'hit' || e.t === 'wall' || e.t === 'heal');
+        const hasArcher = events.some((e) => e.t === 'hit' && log.squads[e.s]?.unit === 'archer');
+        const attackAt = walkMs > 0 ? walkMs + 160 : 120;
+        const land = hasArcher ? 750 : hasStrike ? 200 : 0;
+        const settle = (hasStrike ? attackAt + land : walkMs > 0 ? attackAt : 0) + 120;
+        const key = moments.get(i + 1);
+        const length = Math.max(settle + 620, 1550) + (key ? 950 : 0);
+        ms += length / tempo + (key ? 300 : 0);
+      });
+      return ms / 1000;
+    };
+
+    const a = side([
+      ['spearman', 18, 2, 1],
+      ['swordsman', 18, 2, 2],
+      ['archer', 12, 1, 1],
+      ['cavalry', 8, 0, 3],
+    ]);
+    const d = side([
+      ['spearman', 18, 0, 1],
+      ['swordsman', 18, 0, 2],
+      ['archer', 12, 1, 1],
+      ['cavalry', 8, 2, 3],
+    ]);
+    let checked = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const log = simulateBattle(a, d, { terrain: 'plain' }, seed, BATTLE_SIM_V3).log;
+      if (log.rounds.length >= 8 && log.rounds.length <= 12) {
+        const sec = estimateDurationSec(log);
+        expect(sec).toBeGreaterThanOrEqual(20);
+        expect(sec).toBeLessThanOrEqual(45);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

@@ -292,6 +292,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   bad_speed: 'اختار سرعة من اللي موجودين.',
   bad_truce: 'الهدنة يا شغالة يا مقفولة.',
   bad_combat_v2: 'قواعد القتال الجديدة يا شغالة يا مقفولة.',
+  bad_combat_v3: 'قواعد القتال V3 يا شغالة يا مقفولة.',
   internal: 'حصلت مشكلة عندنا، جرب تاني كمان شوية.',
   network: 'الاتصال باللعبة اتقطع. جرّب تاني.',
 };

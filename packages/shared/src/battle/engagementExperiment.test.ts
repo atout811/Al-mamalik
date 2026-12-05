@@ -15,6 +15,7 @@ import {
   type BattleSimConfig,
   type SimTerrain,
   type SimUnit,
+  type SimV2Unit,
 } from '../config/battleSim.ts';
 import { createRng } from '../random.ts';
 import { normalizeSquads } from './normalize.ts';
@@ -840,9 +841,9 @@ describe('arms A..F: shared denominator, convex drain, rocks at x=3 (SIMULATED, 
 const POOL_COMPS = 40;
 const POOL_TUNE = Number(process.env.POOLS_TUNE ?? 8);
 const POOL_HOLD = Number(process.env.POOLS_HOLD ?? 10);
-type PoolSquad = [SimUnit, number];
-const UNIT_ORDER: SimUnit[] = ['levy', 'swordsman', 'spearman', 'archer', 'healer'];
-const BASE_SIZE: Record<SimUnit, number> = {
+type PoolSquad = [SimV2Unit, number];
+const UNIT_ORDER: SimV2Unit[] = ['levy', 'swordsman', 'spearman', 'archer', 'healer'];
+const BASE_SIZE: Record<SimV2Unit, number> = {
   levy: 20,
   swordsman: 15,
   spearman: 15,
@@ -859,10 +860,10 @@ const COUNTERED_BY: Partial<Record<string, SimUnit>> = {
 
 function genPoolComp(i: number): PoolSquad[] {
   const rng = createRng(`pools-comp-${i}`);
-  const units: SimUnit[] = ['swordsman', 'spearman', 'archer'];
+  const units: SimV2Unit[] = ['swordsman', 'spearman', 'archer'];
   let healers = 0;
   while (units.length < 8) {
-    const u = rng.pick(['levy', 'swordsman', 'spearman', 'archer', 'healer'] as SimUnit[]);
+    const u = rng.pick(['levy', 'swordsman', 'spearman', 'archer', 'healer'] as SimV2Unit[]);
     if (u === 'healer' && healers++ > 0) continue;
     units.push(u);
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle, type SimLog } from '@mamalik/shared';
 import {
+  ABILITY_AR,
   effectLine,
   lossLine,
   MOMENT_MAX,
@@ -9,8 +10,10 @@ import {
   pickMoments,
   resultEvidence,
   resultTitle,
+  SYNERGY_AR,
   TERRAIN_LINE_GAP,
   terrainLines,
+  UNIT_AR,
 } from './narration.ts';
 import { buildFrames, figureCount, losses } from './timeline.ts';
 
@@ -220,5 +223,35 @@ describe('terrain narration (sim v3)', () => {
 
   it('tells nothing on a plain battle', () => {
     expect(terrainLines(fight('balanced'), names).size).toBe(0);
+  });
+
+  it('narrates Combat V3 cavalry charge and active ability casts in Arabic with Arabic-Indic digits', () => {
+    expect(UNIT_AR.cavalry).toBe('فرسان');
+    expect(ABILITY_AR.cleave).toBe('شق الصف');
+    expect(SYNERGY_AR.phalanx).toBe('تلاحم');
+    const base = fight('balanced');
+    const log = {
+      ...base,
+      sim_version: 6,
+      squads: [
+        { id: 0, side: 'attacker', unit: 'cavalry', size: 10, x: 2, y: 2 },
+        { id: 1, side: 'defender', unit: 'archer', size: 10, x: 5, y: 2 },
+        { id: 2, side: 'attacker', unit: 'healer', size: 5, x: 0, y: 2 },
+      ],
+      rounds: [
+        [{ t: 'hit', s: 0, to: 1, dmg: 20, kill: 2, charge: true }],
+        [{ t: 'hit', s: 0, to: 1, dmg: 20, kill: 2, charge: true }],
+        [{ t: 'cast', s: 2, ability: 'massMend', targets: [0, 2], cohesionGain: 4 }],
+      ],
+    } as unknown as SimLog;
+    const chargeRound = narrateRound(log, 2, names);
+    expect(chargeRound.text).toContain('فرسان كريم');
+    expect(chargeRound.text).toContain('اندفعوا');
+    expect(chargeRound.text).not.toMatch(/[0-9]/);
+    const castRound = narrateRound(log, 3, names);
+    expect(castRound.moment).toBe('ability');
+    expect(castRound.text).toContain('دعاء الجماعة');
+    expect(castRound.text).toContain('٢');
+    expect(castRound.text).not.toMatch(/[0-9]/);
   });
 });

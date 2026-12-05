@@ -17,6 +17,7 @@ import {
   fitToGarrison,
   formationToSimSide,
   placeFortPieces,
+  squadMaxFor,
   validateFormation,
   validateTemplate,
   type CreateTemplateCommand,
@@ -36,6 +37,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { seasonIsCombatV2, seasonIsCombatV3 } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -163,6 +165,44 @@ async function resolveDefenceBase(
   };
 }
 
+/**
+ * When home-guard militia is appended as its own squad, the regular garrison must occupy at most
+ * `maxSquads - 1` squads so total defender squads never exceed `BATTLE_SIM.maxSquads` (8).
+ * By pigeonhole principle (<= 7 unit types across 8 squads), a repeated unit always exists; merge
+ * from the back (reserves / back cells first), preferring pairs within `squadMaxFor(unit)`.
+ */
+function capSquadsForGuard(cells: readonly FormationCell[]): FormationCell[] {
+  const cap = FORMATION.maxSquads - 1;
+  if (cells.length <= cap) return [...cells];
+  const out = cells.map((c) => ({ ...c }));
+  while (out.length > cap) {
+    let merge: [number, number] | undefined;
+    let fallback: [number, number] | undefined;
+    for (let j = out.length - 1; j >= 0 && !merge; j--) {
+      const b = out[j];
+      if (!b) continue;
+      for (let i = j - 1; i >= 0; i--) {
+        const a = out[i];
+        if (!a || a.unit !== b.unit) continue;
+        fallback ??= [i, j];
+        if (a.size + b.size <= squadMaxFor(a.unit)) {
+          merge = [i, j];
+          break;
+        }
+      }
+    }
+    const pair = merge ?? fallback;
+    if (!pair) break;
+    const [i, j] = pair;
+    const keep = out[i];
+    const drop = out[j];
+    if (!keep || !drop) break;
+    out[i] = { ...keep, size: keep.size + drop.size };
+    out.splice(j, 1);
+  }
+  return out;
+}
+
 /** Adds the free home guard: levy on the board when nobody is stationed, a levy reserve when the garrison is small. */
 async function resolveDefence(
   q: Queryable,
@@ -178,7 +218,7 @@ async function resolveDefence(
   const empty = Object.values(d.garrison).every((n) => !n);
   const cells = empty
     ? autoFormation({ levy: militia }, d.fortLevel)
-    : [...d.cells, { unit: 'levy' as const, size: militia, col: null, row: null }];
+    : [...capSquadsForGuard(d.cells), { unit: 'levy' as const, size: militia, col: null, row: null }];
   return { ...d, cells, militia };
 }
 
@@ -279,7 +319,7 @@ export async function setRegionFormation(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockCommandSeason(tx, kingdomId, at);
+    const seasonId = await lockCommandSeason(tx, kingdomId, at);
     await ownRegion(tx, kingdomId, regionId);
     const available = await regionTroops(tx, regionId);
     const fortLevel = await slotLevel(tx, regionId, 'fort');
@@ -289,6 +329,8 @@ export async function setRegionFormation(
       fortPieces: cmd.fortPieces,
       available,
       fortLevel,
+      combatV2: await seasonIsCombatV2(tx, seasonId),
+      combatV3: await seasonIsCombatV3(tx, seasonId),
     });
     if (problem) throw new ApiError(409, problem);
     await upsertRegionFormation(tx, kingdomId, regionId, { templateId: null, ...cmd }, at);
@@ -384,8 +426,10 @@ export async function createTemplate(
   at: UtcMillis,
 ): Promise<string> {
   return db.transaction(async (tx) => {
-    await lockCommandSeason(tx, kingdomId, at);
-    if (validateTemplate(cmd.cells)) throw new ApiError(409, 'formation_bad_cell');
+    const seasonId = await lockCommandSeason(tx, kingdomId, at);
+    const combatV2 = await seasonIsCombatV2(tx, seasonId);
+    const combatV3 = await seasonIsCombatV3(tx, seasonId);
+    if (validateTemplate(cmd.cells, { combatV2, combatV3 })) throw new ApiError(409, 'formation_bad_cell');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const used = (await templateRows(tx, kingdomId)).map((t) => t.slot);
     const slot = Array.from({ length: FORMATION.templatesMax }, (_, i) => i + 1).find(
@@ -414,13 +458,16 @@ export async function updateTemplate(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockCommandSeason(tx, kingdomId, at);
+    const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const [t] = await tx.query<TemplateRow>(
       'select * from formation_templates where id = $1 and kingdom_id = $2 for update',
       [templateId, kingdomId],
     );
     if (!t) throw new ApiError(404, 'not_found');
-    if (cmd.cells && validateTemplate(cmd.cells)) throw new ApiError(409, 'formation_bad_cell');
+    const combatV2 = await seasonIsCombatV2(tx, seasonId);
+    const combatV3 = await seasonIsCombatV3(tx, seasonId);
+    if (cmd.cells && validateTemplate(cmd.cells, { combatV2, combatV3 }))
+      throw new ApiError(409, 'formation_bad_cell');
     if (cmd.name !== undefined) await checkName(tx, kingdomId, cmd.name, templateId);
     if (cmd.isDefault && t.kind !== 'defence') throw new ApiError(409, 'formation_bad_cell');
     if (cmd.isDefault)
@@ -498,7 +545,7 @@ export async function setArmyFormation(
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockCommandSeason(tx, kingdomId, at);
+    const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const a = await ownArmy(tx, kingdomId, armyId);
     if (a.status !== 'marching' && a.status !== 'standing' && a.status !== 'moving')
       throw new ApiError(409, 'army_not_marching');
@@ -509,6 +556,8 @@ export async function setArmyFormation(
       kind: 'attack',
       cells: cmd.cells,
       available: await armyUnits(tx, armyId),
+      combatV2: await seasonIsCombatV2(tx, seasonId),
+      combatV3: await seasonIsCombatV3(tx, seasonId),
     });
     if (problem) throw new ApiError(409, problem);
     await tx.query(

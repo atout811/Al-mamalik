@@ -3,10 +3,10 @@
  * the numbers come from the log's hit flags (counter, cover, high, wet, pieceDmg, broken) and the frames.
  * Egyptian Arabic, Arabic-Indic digits.
  */
-import type { SimLog, SimSideId, SimUnit } from '@mamalik/shared';
+import type { SimAbilityId, SimLog, SimSideId, SimSynergyId, SimUnit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { strengthLead } from './moments.ts';
-import { PIECE_AR, UNIT_AR, type SideNames } from './narration.ts';
+import { ABILITY_AR, PIECE_AR, SYNERGY_AR, UNIT_AR, type SideNames } from './narration.ts';
+import { buildFrames } from './timeline.ts';
 
 export interface SquadDamage {
   readonly id: number;
@@ -56,6 +56,22 @@ export interface BattleInsight {
     readonly unit: 'healer' | 'catapult';
     readonly round: number;
   } | null;
+  /** First round a backline squad (archer/catapult) fell early (<= 6) without friendly melee ahead. */
+  readonly unguardedBacklineLoss: {
+    readonly side: SimSideId;
+    readonly unit: 'archer' | 'catapult';
+    readonly round: number;
+  } | null;
+  /** Total HP healed per side. */
+  readonly healedHp: Readonly<Record<SimSideId, number>>;
+  /** Total wounded soldiers restored per side. */
+  readonly healedBack: Readonly<Record<SimSideId, number>>;
+  /** Active ability casts per side and ability id (v6). */
+  readonly casts: Readonly<Record<SimSideId, Readonly<Record<SimAbilityId, number>>>>;
+  /** Spatial synergy active-round counts per side and synergy id (v6). */
+  readonly synergies: Readonly<Record<SimSideId, Readonly<Record<SimSynergyId, number>>>>;
+  /** Cavalry passive charge hits per side (v6). */
+  readonly chargeHits: Readonly<Record<SimSideId, number>>;
   /** The round the battle turned toward the winner, with the swing of the lead (0..2). */
   readonly turning: { readonly round: number; readonly swing: number } | null;
   /** Lead after each round, from the winner's side looking (−1..1): the strip under the bullets. */
@@ -66,10 +82,24 @@ const sides = ['attacker', 'defender'] as const;
 const other = (s: SimSideId): SimSideId => (s === 'attacker' ? 'defender' : 'attacker');
 const zero = (): Record<SimSideId, number> => ({ attacker: 0, defender: 0 });
 
+const emptyCasts = (): Record<SimAbilityId, number> => ({
+  cleave: 0,
+  brace: 0,
+  volley: 0,
+  massMend: 0,
+});
+const emptySynergies = (): Record<SimSynergyId, number> => ({
+  phalanx: 0,
+  guardedBackline: 0,
+  healerSanctuary: 0,
+});
+const MELEE_GUARD = new Set<SimUnit>(['levy', 'swordsman', 'spearman', 'cavalry']);
+
 /** A turning point must swing the lead at least this much in one round (or cross into the winner's favour). */
 export const TURNING_MIN = 0.08;
 
 export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsight {
+  const frames = buildFrames(log);
   const winner = log.summary.winner;
   const me = viewer ?? winner;
   const sideOf = (id: number): SimSideId => log.squads[id]?.side ?? 'attacker';
@@ -77,6 +107,17 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
   const dmg = zero();
   const counter = zero();
   const cover = zero();
+  const healedHp = zero();
+  const healedBack = zero();
+  const chargeHits = zero();
+  const casts: Record<SimSideId, Record<SimAbilityId, number>> = {
+    attacker: emptyCasts(),
+    defender: emptyCasts(),
+  };
+  const synergies: Record<SimSideId, Record<SimSynergyId, number>> = {
+    attacker: emptySynergies(),
+    defender: emptySynergies(),
+  };
   const pairs = new Map<string, number>();
   let high = 0;
   let wet = 0;
@@ -85,17 +126,57 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
   const breaches: { round: number; kind: 'fence' | 'wall' | 'tower' }[] = [];
   let breakEvent: { side: SimSideId; round: number } | null = null;
   let earlyLoss: { side: SimSideId; unit: 'healer' | 'catapult'; round: number } | null = null;
+  let unguardedBacklineLoss: { side: SimSideId; unit: 'archer' | 'catapult'; round: number } | null = null;
 
   log.rounds.forEach((events, i) => {
+    const startFrame = frames[i];
     for (const e of events) {
       if (e.t === 'break') {
         breakEvent = { side: e.side, round: i + 1 };
         continue;
       }
+      if (e.t === 'cast') {
+        casts[sideOf(e.s)][e.ability] += 1;
+        continue;
+      }
+      if (e.t === 'synergy') {
+        synergies[e.side][e.synergy] += 1;
+        continue;
+      }
+      if (e.t === 'heal') {
+        const side = sideOf(e.s);
+        healedHp[side] += e.hp;
+        healedBack[side] += e.back;
+        continue;
+      }
       if (e.t === 'die' || e.t === 'rout') {
         const sq = log.squads[e.s];
-        if (!earlyLoss && sq && (sq.unit === 'healer' || sq.unit === 'catapult') && i + 1 <= 6) {
-          earlyLoss = { side: sq.side, unit: sq.unit, round: i + 1 };
+        if (sq && i + 1 <= 6) {
+          if (!earlyLoss && (sq.unit === 'healer' || sq.unit === 'catapult')) {
+            earlyLoss = { side: sq.side, unit: sq.unit, round: i + 1 };
+          }
+          if (!unguardedBacklineLoss && (sq.unit === 'archer' || sq.unit === 'catapult')) {
+            const sf = startFrame?.squads[e.s];
+            const sfx = sf?.x ?? null;
+            const sfy = sf?.y ?? null;
+            const fwd = sq.side === 'attacker' ? 1 : -1;
+            const hasGuardAhead =
+              sfx !== null &&
+              sfy !== null &&
+              startFrame?.squads.some(
+                (o) =>
+                  o.side === sq.side &&
+                  o.state === 'field' &&
+                  o.men > 0 &&
+                  o.x !== null &&
+                  o.y === sfy &&
+                  MELEE_GUARD.has(o.unit) &&
+                  fwd * (o.x - sfx) > 0,
+              );
+            if (!hasGuardAhead) {
+              unguardedBacklineLoss = { side: sq.side, unit: sq.unit, round: i + 1 };
+            }
+          }
         }
         continue;
       }
@@ -111,6 +192,7 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
       p.kills += e.kill;
       per.set(e.s, p);
       dmg[side] += e.dmg;
+      if (e.charge) chargeHits[side] += 1;
       if (e.counter) {
         counter[side] += e.dmg;
         const from = log.squads[e.s]?.unit;
@@ -148,7 +230,7 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
   }
 
   const sign = winner === 'attacker' ? 1 : -1;
-  const strip = strengthLead(log).map((l) => l * sign);
+  const strip = frames.slice(1).map((f) => (f.strength.attacker - f.strength.defender) * sign);
   return {
     winner,
     me,
@@ -167,6 +249,12 @@ export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsi
     pieces: log.pieces.filter((p) => p.kind !== 'tower').length,
     breakEvent,
     earlyLoss,
+    unguardedBacklineLoss,
+    healedHp: { attacker: Math.round(healedHp.attacker), defender: Math.round(healedHp.defender) },
+    healedBack,
+    casts,
+    synergies,
+    chargeHits,
     turning: turningPoint(strip),
     strip,
   };
@@ -262,15 +350,22 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
       text: `الحصن شال ${arDigits(i.soaked)} ضرر عن ${i.personal ? (i.me === 'defender' ? 'جنودك' : 'جنودهم') : 'المدافعين'} ومااتكسرش`,
       weight: Math.min(1.2, (absorbed / total) * 3 + 0.4),
     });
-  } else if (i.high > 0 || i.wet > 0 || i.cover.attacker + i.cover.defender > 0) {
+  } else if (i.high > 0 || i.cover.attacker + i.cover.defender > 0) {
     const lines: [number, string][] = [
       [i.high, `رماة ${of('defender')} ضربوا من فوق الجبل ${arDigits(i.high)} مرة أقوى`],
-      [i.wet, `النهر ضعّف ضرب ${of('attacker')} في ${arDigits(i.wet)} ضربة`],
       [i.cover[i.me], `الشجر حمى ${i.personal ? 'جنودك' : names[i.me]} من ${arDigits(i.cover[i.me])} رمية`],
       [i.cover[them], `الشجر حمى ${i.personal ? 'جنودهم' : names[them]} من ${arDigits(i.cover[them])} رمية`],
     ];
     const [n, text] = lines.sort((a, b) => b[0] - a[0])[0] ?? [0, ''];
     if (n > 0) out.push({ kind: 'ground', text, weight: Math.min(1, n / 20 + 0.25) });
+  }
+  // River water hits are tracked independently so fort breaches/soak never hide them.
+  if (i.wet > 0) {
+    out.push({
+      kind: 'ground',
+      text: `النهر ضعّف ضرب ${of('attacker')} في ${arDigits(i.wet)} ضربة`,
+      weight: Math.min(0.85, i.wet / 20 + 0.25),
+    });
   }
 
   // The turning point.
@@ -284,7 +379,7 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
     out.push({ kind: 'turn', text, weight: Math.min(1.5, i.turning.swing * 4) });
   }
 
-  // Cohesion break (Combat V2) or early key-unit loss.
+  // Cohesion break (Combat V2) or early key-unit / unguarded backline loss.
   if (i.breakEvent) {
     const broke = i.breakEvent.side;
     const at = arDigits(i.breakEvent.round);
@@ -298,10 +393,81 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
   if (i.earlyLoss) {
     const unitAr = UNIT_AR[i.earlyLoss.unit];
     const who = i.personal ? (i.earlyLoss.side === i.me ? 'بتوعك' : 'بتوعهم') : names[i.earlyLoss.side];
+    const unguarded =
+      i.unguardedBacklineLoss &&
+      i.unguardedBacklineLoss.side === i.earlyLoss.side &&
+      i.unguardedBacklineLoss.unit === i.earlyLoss.unit &&
+      i.unguardedBacklineLoss.round === i.earlyLoss.round;
     out.push({
       kind: 'top',
-      text: `${unitAr} ${who} وقعوا بدري في الجولة ${arDigits(i.earlyLoss.round)}`,
+      text: `${unitAr} ${who} وقعوا بدري في الجولة ${arDigits(i.earlyLoss.round)}${unguarded ? ' من غير صف قدامهم' : ''}`,
       weight: 0.75,
+    });
+  } else if (i.unguardedBacklineLoss) {
+    const u = i.unguardedBacklineLoss;
+    const who = i.personal ? (u.side === i.me ? 'بتوعك' : 'بتوعهم') : names[u.side];
+    out.push({
+      kind: 'top',
+      text: `${UNIT_AR[u.unit]} ${who} وقعوا بدري في الجولة ${arDigits(u.round)} من غير صف قدامهم`,
+      weight: 0.74,
+    });
+  }
+
+  // Healer recovery (observed HP/men restored and Mass Mend casts).
+  const healSide: SimSideId = i.healedBack[i.me] >= i.healedBack[them] ? i.me : them;
+  const restored = i.healedBack[healSide];
+  const massMends = i.casts[healSide].massMend;
+  if (restored >= 3 || massMends > 0) {
+    const mendNote = massMends > 0 ? ` (${arDigits(massMends)} ${ABILITY_AR.massMend})` : '';
+    out.push({
+      kind: 'top',
+      text: `حكما ${of(healSide)} رجّعوا ${arDigits(restored)} جندي للقتال بـ${arDigits(i.healedHp[healSide])} شفاء${mendNote}`,
+      weight: Math.min(0.8, 0.35 + restored / 25 + massMends * 0.1),
+    });
+  }
+
+  // Combat V3 active ability casts.
+  const castSum = (s: SimSideId) => Object.values(i.casts[s]).reduce((a, b) => a + b, 0);
+  const cMine = castSum(i.me);
+  const cThem = castSum(them);
+  if (cMine + cThem > 0) {
+    const cSide: SimSideId = cMine >= cThem ? i.me : them;
+    const cTotal = castSum(cSide);
+    const topAb = (Object.entries(i.casts[cSide]) as [SimAbilityId, number][]).sort((a, b) => b[1] - a[1])[0];
+    if (
+      topAb &&
+      topAb[1] > 0 &&
+      !(topAb[0] === 'massMend' && cTotal === 1 && (restored >= 3 || massMends > 0))
+    ) {
+      out.push({
+        kind: 'turn',
+        text: `${ABILITY_AR[topAb[0]]} اتفعّل ${arDigits(topAb[1])} مرة لصالح ${of(cSide)} (إجمالي القدرات ${arDigits(cTotal)})`,
+        weight: Math.min(0.72, 0.38 + cTotal * 0.08),
+      });
+    }
+  }
+
+  // Combat V3 spatial synergies & cavalry passive charge hits.
+  let bestSyn: { side: SimSideId; syn: SimSynergyId; rounds: number } | null = null;
+  for (const s of [i.me, them] as const) {
+    for (const [syn, r] of Object.entries(i.synergies[s]) as [SimSynergyId, number][]) {
+      if (r >= 2 && (!bestSyn || r > bestSyn.rounds)) bestSyn = { side: s, syn, rounds: r };
+    }
+  }
+  if (bestSyn) {
+    out.push({
+      kind: 'top',
+      text: `${SYNERGY_AR[bestSyn.syn]} ${of(bestSyn.side)} فضلت شغالة ${arDigits(bestSyn.rounds)} جولات`,
+      weight: Math.min(0.65, 0.32 + bestSyn.rounds * 0.05),
+    });
+  }
+
+  const chSide: SimSideId = i.chargeHits[i.me] >= i.chargeHits[them] ? i.me : them;
+  if (i.chargeHits[chSide] > 0) {
+    out.push({
+      kind: 'top',
+      text: `${UNIT_AR.cavalry} ${of(chSide)} نفّذوا ${arDigits(i.chargeHits[chSide])} هجمة اندفاع`,
+      weight: Math.min(0.64, 0.35 + i.chargeHits[chSide] * 0.08),
     });
   }
 

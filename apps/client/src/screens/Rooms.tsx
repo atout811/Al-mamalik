@@ -22,7 +22,7 @@ import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
-import { setCombatV2 } from '../rules.ts';
+import { setCombatV2, setCombatV3 } from '../rules.ts';
 import { syncGameClock } from '../season/gameClock.ts';
 import { clip, emptySeats, memberRows } from './roomArt.ts';
 
@@ -102,9 +102,15 @@ function seasonPaceText(s: SeasonSettings): string {
   return `كل حاجة أسرع ${ar(s.speed)} مرات: الإنتاج والبنا والمشي. المخزن يتملى في ${capText}.${s.truce ? ' الهدنة شغالة بالليل.' : ''}`;
 }
 
-/** The lobby line under the Combat V2 switch. */
-const combatV2Text = (on: boolean): string =>
-  on ? 'المعارك الجديدة: الصف بينهار لو خسر تماسكه، وفيه منجنيق بيكسر الأسوار من بعيد.' : 'المعارك العادية.';
+type RulesetId = 'default' | 'v2' | 'v3';
+
+/** The lobby line under the combat ruleset selector. */
+const rulesetText = (r: RulesetId): string =>
+  r === 'v3'
+    ? 'معارك V3: الفرسان التقيلة، قدرات مشحونة وتلاحم الصفوف.'
+    : r === 'v2'
+      ? 'القواعد التجريبية V2: الصف بينهار لو خسر تماسكه، وفيه منجنيق بيكسر الأسوار.'
+      : `المعارك العادية (${ar(5)} وحدات).`;
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
 
@@ -276,6 +282,7 @@ function CreateRoom({ go }: { go: Go }) {
     setError(null);
     try {
       const { room } = await api.createRoom(parsed.data.name);
+      await api.roomSettings(room.id, { combatV3: true }).catch(() => undefined);
       play('confirm');
       go({ k: 'lobby', roomId: room.id });
     } catch (err) {
@@ -478,6 +485,8 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const refresh = useCallback(async () => {
     try {
       const { room: r } = await api.room(roomId);
+      setCombatV2(r.season?.combatV2 === true);
+      setCombatV3(r.season?.combatV3 === true);
       setRoom(r);
       setError(null);
       if (r.season?.status === 'active') go({ k: 'map', roomId });
@@ -534,10 +543,12 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     }
   }
 
-  async function saveSettings(patch: Partial<SeasonSettings> & { combatV2?: boolean }) {
+  async function saveSettings(patch: Partial<SeasonSettings> & { combatV2?: boolean; combatV3?: boolean }) {
     setActionError(null);
     try {
       const { room: r } = await api.roomSettings(roomId, patch);
+      setCombatV2(r.season?.combatV2 === true);
+      setCombatV3(r.season?.combatV3 === true);
       play('page');
       setRoom(r);
     } catch (err) {
@@ -582,7 +593,9 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const seatsShown = Math.min(room.maxMembers - count, Math.max(1, short));
 
   const settings = room.season?.settings ?? { days: ROOM.seasonDays, speed: 1, truce: true };
-  const combatV2 = room.season?.combatV2 === true;
+  const combatV3 = room.season?.combatV3 === true;
+  const combatV2 = !combatV3 && room.season?.combatV2 === true;
+  const ruleset: RulesetId = combatV3 ? 'v3' : combatV2 ? 'v2' : 'default';
   const startArea: Block[] = room.isOwner
     ? [
         {
@@ -694,15 +707,28 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
                 { label: 'مقفولة', on: !settings.truce, onTap: () => void saveSettings({ truce: false }) },
               ],
             },
-            { k: 'text', text: 'قواعد المعارك الجديدة (تجريبية)', tone: 'muted', size: 14 },
+            { k: 'text', text: 'قواعد المعارك', tone: 'muted', size: 14 },
             {
               k: 'chips',
               items: [
-                { label: 'مقفولة', on: !combatV2, onTap: () => void saveSettings({ combatV2: false }) },
-                { label: 'شغالة', on: combatV2, onTap: () => void saveSettings({ combatV2: true }) },
+                {
+                  label: 'V3 (الجديد)',
+                  on: ruleset === 'v3',
+                  onTap: () => void saveSettings({ combatV3: true, combatV2: false }),
+                },
+                {
+                  label: 'V2',
+                  on: ruleset === 'v2',
+                  onTap: () => void saveSettings({ combatV2: true, combatV3: false }),
+                },
+                {
+                  label: 'العادي',
+                  on: ruleset === 'default',
+                  onTap: () => void saveSettings({ combatV2: false, combatV3: false }),
+                },
               ],
             },
-            { k: 'text', text: combatV2Text(combatV2), tone: combatV2 ? 'gold' : 'muted' },
+            { k: 'text', text: rulesetText(ruleset), tone: ruleset === 'default' ? 'muted' : 'gold' },
             {
               k: 'text',
               text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, Date.now())}.`,
@@ -717,7 +743,9 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
               tone: 'gold',
             },
             { k: 'text', text: seasonPaceText(settings), tone: 'muted' },
-            ...(combatV2 ? [{ k: 'text' as const, text: combatV2Text(true), tone: 'gold' as const }] : []),
+            ...(ruleset !== 'default'
+              ? [{ k: 'text' as const, text: rulesetText(ruleset), tone: 'gold' as const }]
+              : []),
           ],
     },
     pushCard(pushState, pushBusy, () => {
@@ -753,6 +781,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       const [{ map, serverNow }, { room }] = await Promise.all([api.roomMap(roomId), api.room(roomId)]);
       syncGameClock(serverNow);
       setCombatV2(room.season?.combatV2 === true);
+      setCombatV3(room.season?.combatV3 === true);
       setData({ map, room });
     } catch (err) {
       if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });
@@ -794,6 +823,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       roomId={roomId}
       roomName={data.room.name}
       combatV2={data.room.season?.combatV2 === true}
+      combatV3={data.room.season?.combatV3 === true}
       isOwner={data.room.isOwner}
       onLobby={onLobby}
       onHome={() => go({ k: 'home' })}

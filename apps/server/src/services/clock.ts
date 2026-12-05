@@ -6,6 +6,7 @@ import {
   clockOf,
   battleSimFor,
   seasonCombatV2,
+  seasonCombatV3,
   seasonSettingsFrom,
   type ClashClock,
   type SeasonClock,
@@ -61,7 +62,14 @@ export async function seasonIsCombatV2(q: Queryable, seasonId: string): Promise<
   return seasonCombatV2(row?.config);
 }
 
-/** The battle ruleset every battle of the season uses (`BATTLE_SIM` unless the season is Combat V2). */
+/** Does this season fight with the Combat V3 ruleset (cavalry, abilities, synergies)? Set by the room owner before the start. */
+export async function seasonIsCombatV3(q: Queryable, seasonId: string): Promise<boolean> {
+  const [row] = await q.query<{ config: unknown }>('select config from seasons where id = $1', [seasonId]);
+  return seasonCombatV3(row?.config);
+}
+
+/** The battle ruleset every battle of the season uses (`BATTLE_SIM` unless the season is Combat V2 or V3). */
 export async function seasonBattleSim(q: Queryable, seasonId: string): Promise<BattleSimConfig> {
-  return battleSimFor(await seasonIsCombatV2(q, seasonId));
+  const [row] = await q.query<{ config: unknown }>('select config from seasons where id = $1', [seasonId]);
+  return battleSimFor(seasonCombatV2(row?.config), seasonCombatV3(row?.config));
 }

@@ -145,6 +145,52 @@ export function paintArenaGroundTexture(
   paint(g, groundTexture(layout, log));
 }
 
+/** Worn dirt clash-road across rows 1–3 (presentation-only, skips river columns except the ford). */
+export function clashRoadMarks(
+  layout: GroundLayout,
+  log: Pick<SimLog, 'board' | 'features' | 'ford'>,
+): readonly Mark[] {
+  const { boardX, boardY, cellW: cw, cellH: ch } = layout;
+  const cols = log.board.cols * 2 + log.board.gap;
+  const waterCols = new Set(log.features.filter((f) => f.kind === 'water').map((f) => f.x));
+  const blockedRocks = new Set(log.features.filter((f) => f.kind === 'rock').map((f) => `${f.x}:${f.y}`));
+  const marks: Mark[] = [];
+  const startRow = Math.min(1, Math.max(0, log.board.rows - 1));
+  const endRow = Math.min(3, log.board.rows - 1);
+  // Center track across row 2 with gentle organic spill into rows 1 and 3.
+  const midRow = Math.min(2, endRow);
+  for (let x = 0; x < cols; x++) {
+    const isWaterCol = waterCols.has(x);
+    const roadRows = isWaterCol && log.ford !== undefined ? [log.ford] : [startRow, midRow, endRow];
+    for (const y of new Set(roadRows)) {
+      if (isWaterCol && y !== log.ford) continue;
+      if (blockedRocks.has(`${x}:${y}`)) continue;
+      const cx = boardX + (x + 0.5) * cw;
+      const cy = boardY + (y + 0.5) * ch;
+      const isCenter = y === midRow || (isWaterCol && y === log.ford);
+      const w = cw * (isCenter ? 0.96 : 0.62);
+      const h = ch * (isCenter ? 0.46 : 0.24);
+      const jitterY = (hash(x * 13 + y, 7) - 0.5) * ch * 0.08;
+      marks.push(ellipse(cx, cy + jitterY, w, h, 0xb89d68, isCenter ? 0.34 : 0.2));
+      marks.push(ellipse(cx, cy + jitterY + ch * 0.02, w * 0.72, h * 0.58, 0x9b7e4c, isCenter ? 0.26 : 0.14));
+      for (let p = 0; p < 2; p++) {
+        const px = cx + (hash(x * 7 + p, y * 11) - 0.5) * w * 0.7;
+        const py = cy + jitterY + (hash(y * 17 + p, x * 5) - 0.5) * h * 0.5;
+        marks.push(rect(px, py, Math.max(1.5, cw * 0.045), Math.max(1.5, ch * 0.025), 0x7a623c, 0.35));
+      }
+    }
+  }
+  return marks;
+}
+
+export function paintClashRoad(
+  g: Phaser.GameObjects.Graphics,
+  layout: GroundLayout,
+  log: Pick<SimLog, 'board' | 'features' | 'ford'>,
+): void {
+  paint(g, clashRoadMarks(layout, log));
+}
+
 export interface FortArt {
   readonly kind: Exclude<SimPieceKind, 'tower'>;
   readonly x: number;

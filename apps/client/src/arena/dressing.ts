@@ -4,6 +4,8 @@
  * looks the same. The four sim terrains still shape the board itself; this only tells a gold mine from ruins.
  */
 import type { SimLog, SimTerrain, TerrainId } from '@mamalik/shared';
+import type { HybridStageBounds } from './hybridStage.ts';
+import type { ArenaLayout } from './layout.ts';
 
 export type PropKind =
   'tree' | 'bush' | 'rock' | 'goldstone' | 'sheep' | 'stump' | 'rubble' | 'house' | 'tower' | 'castle';
@@ -238,4 +240,41 @@ export function dressArena(
     });
   }
   return { terrain, wash: mix.wash, props };
+}
+
+export interface PositionedProp {
+  readonly prop: Prop;
+  readonly x: number;
+  readonly y: number;
+  readonly depth: number;
+}
+
+/**
+ * Places non-cell `dressArena` props alongside `paintHybridStage` (`depth <= -7`), strictly outside the active
+ * `3×5` combat cells (never covering any cell or overlapping the river mouth).
+ */
+export function nonCellStageProps(
+  dress: Dressing,
+  L: Pick<ArenaLayout, 'w' | 'header' | 'boardX' | 'boardY' | 'cellW' | 'cellH'>,
+  stage: HybridStageBounds,
+  waterCols: readonly number[] = [],
+): readonly PositionedProp[] {
+  const out: PositionedProp[] = [];
+  const riverXs = waterCols.map((c) => L.boardX + (c + 0.5) * L.cellW);
+  const topSpace = L.boardY - 2 - (L.header + 8);
+  const frontSpace = stage.cliffBottom - stage.bottom - 4;
+  for (const p of dress.props) {
+    if (p.band === 'field') continue;
+    const x = Math.max(stage.left + 8, Math.min(stage.right - 8, p.x * L.w));
+    if (riverXs.some((rx) => Math.abs(x - rx) < L.cellW * 0.7)) continue;
+    if (p.band === 'top' && topSpace >= 4) {
+      // Keep top margin props strictly above boardY and clear of the very center title ribbon.
+      const y = L.header + 10 + (1 - p.depth) * Math.max(0, L.boardY - 3 - (L.header + 10));
+      out.push({ prop: p, x, y: Math.min(L.boardY - 2, y), depth: -8 + p.depth * 0.5 });
+    } else if (p.band === 'bottom' && frontSpace >= 8) {
+      const y = stage.bottom + 4 + p.depth * Math.max(0, frontSpace - 2);
+      out.push({ prop: p, x, y: Math.min(stage.cliffBottom - 1, y), depth: -7.4 + p.depth * 0.3 });
+    }
+  }
+  return out;
 }

@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import { ARENA, DUMMY_IDS, SIM_TERRAINS, type DummyId } from '../config/arena.ts';
-import { BATTLE_SIM, SIM_UNITS, type SimTerrain } from '../config/battleSim.ts';
+import { ALL_SIM_UNITS, BATTLE_SIM, type SimTerrain } from '../config/battleSim.ts';
 import type { SimLog, SimSide } from './types.ts';
 
 export interface ReplaySideView {
@@ -56,7 +56,7 @@ export function publicEffect(raw: unknown): ReplayEffectView {
 }
 
 const SquadSchema = z.strictObject({
-  unit: z.enum(SIM_UNITS),
+  unit: z.enum(ALL_SIM_UNITS),
   size: z.number().int().min(1).max(ARENA.trainingSquadMax),
   col: z
     .number()

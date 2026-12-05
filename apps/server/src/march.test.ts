@@ -4,6 +4,8 @@ import { ARMY_RULES, MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/s
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
+import { setBattleSeedSource } from './services/battles.ts';
+import { completeArrival } from './services/march.ts';
 import { ensureJournalScheduled } from './services/journal.ts';
 import { regionTroops } from './services/armyRoster.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
@@ -708,6 +710,114 @@ describe('staged daily clash', () => {
     expect(a?.start.levy).toBeGreaterThan(5);
     expect(b?.start.levy ?? 0).toBe((a?.remaining.levy ?? 0) + (a?.fled.levy ?? 0));
     expect((await garrisonOf(target)).levy ?? 0).toBeLessThanOrEqual(5);
+  });
+
+  it('R3: deducts pursuit deaths from surviving free guard when a broken defender loses by cohesion', async () => {
+    setBattleSeedSource(() => 'r3-guard-pursuit-seed');
+    try {
+      const [season] = await db.query<{ id: string }>('select season_id as id from kingdoms where id = $1', [
+        kA,
+      ]);
+      await db.query(`update seasons set config = config || '{"combatV2":true}'::jsonb where id = $1`, [
+        season?.id,
+      ]);
+      await give(kB, target);
+      // Fort level 0 gives homeGuardSize(0) = 40 -> 28 real troops + 12 free guard (reserve).
+      await setGarrison(target, { levy: 10, spearman: 18 });
+      await setGarrison(home, { spearman: 70, swordsman: 50 });
+      const first = (
+        await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 35, swordsman: 25 })
+      ).json().army as { armyId: string; arrivesAt: number };
+      clock += 1;
+      const second = (
+        await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 35, swordsman: 25 })
+      ).json().army as { armyId: string; arrivesAt: number };
+      clock = first.arrivesAt;
+
+      const [a1] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [
+        first.armyId,
+      ]);
+      const [a2] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [
+        second.armyId,
+      ]);
+      const guardRemaining = new Map<string, number>();
+      await db.transaction((tx) =>
+        completeArrival(tx, { armyId: first.armyId, legId: a1?.leg_id }, clock, guardRemaining),
+      );
+      const guardAfter1 = guardRemaining.get(target);
+      const realLevyAfter1 = (await garrisonOf(target)).levy ?? 0;
+
+      await db.transaction((tx) =>
+        completeArrival(tx, { armyId: second.armyId, legId: a2?.leg_id }, clock, guardRemaining),
+      );
+
+      const battles = await db.query<{
+        army_id: string;
+        log: {
+          squads: readonly { id: number; side: string; unit: string; size: number }[];
+          rounds: readonly (readonly {
+            t: string;
+            side?: string;
+            to?: number;
+            kill?: number;
+            back?: number;
+            s?: number;
+          }[])[];
+          summary: {
+            winner: string;
+            reason: string;
+            defender: {
+              start: Record<string, number>;
+              remaining: Record<string, number>;
+              fled: Record<string, number>;
+              lost: Record<string, number>;
+            };
+          };
+        };
+      }>('select army_id, log from battles');
+      expect(battles).toHaveLength(2);
+      const b1 = battles.find((b) => b.army_id === first.armyId)?.log;
+      const b2 = battles.find((b) => b.army_id === second.armyId)?.log;
+      expect(b1?.summary.winner).toBe('attacker');
+      expect(b1?.summary.reason).toBe('broken');
+      // Compute exact expected guard survivors from battle 1's log (including pursuit loss on defender break).
+      const guardIds = new Set(
+        (b1?.squads ?? [])
+          .filter((s) => s.side === 'defender')
+          .slice(-1)
+          .map((s) => s.id),
+      );
+      const guardStart = (b1?.squads ?? []).find((s) => guardIds.has(s.id))?.size ?? 0;
+      expect(guardStart).toBe(12);
+      let expectedGuard = guardStart;
+      let active = true;
+      for (const round of b1?.rounds ?? []) {
+        for (const e of round) {
+          if (e.t === 'hit' && e.to !== undefined && guardIds.has(e.to)) expectedGuard -= e.kill ?? 0;
+          if (e.t === 'heal' && e.to !== undefined && guardIds.has(e.to)) expectedGuard += e.back ?? 0;
+          if (e.t === 'die' && e.s !== undefined && guardIds.has(e.s)) {
+            expectedGuard = 0;
+            active = false;
+          }
+          if (e.t === 'rout' && e.s !== undefined && guardIds.has(e.s)) active = false;
+          if (e.t === 'break' && e.side === 'defender' && active && expectedGuard > 0) {
+            expectedGuard -= Math.round(expectedGuard * 0.05);
+          }
+        }
+      }
+      expect(expectedGuard).toBeGreaterThan(0);
+      expect(expectedGuard).toBeLessThan(guardStart);
+      expect(guardAfter1).toBe(expectedGuard);
+      // Exact conservation between guardRemaining and real levy survivors after battle 1.
+      expect(realLevyAfter1).toBe(
+        (b1?.summary.defender.remaining.levy ?? 0) + (b1?.summary.defender.fled.levy ?? 0) - expectedGuard,
+      );
+      expect(realLevyAfter1).toBeLessThanOrEqual(10);
+      // Second raid starts with exact remaining + fled levy from battle 1 (guardAfter1 + realLevyAfter1).
+      expect(b2?.summary.defender.start.levy ?? 0).toBe(expectedGuard + realLevyAfter1);
+    } finally {
+      setBattleSeedSource(null);
+    }
   });
 });
 

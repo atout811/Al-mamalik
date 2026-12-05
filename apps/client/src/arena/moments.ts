@@ -9,6 +9,7 @@ export type KeyMomentKind =
   | 'firstBlood'
   | 'counterKill'
   | 'critKill'
+  | 'abilityTurn'
   | 'breach'
   | 'healerDown'
   | 'routCascade'
@@ -34,6 +35,7 @@ export const MOMENT_WEIGHT: Readonly<Record<KeyMomentKind, number>> = {
   breach: 4.5,
   lastStand: 4,
   routCascade: 3.5,
+  abilityTurn: 3.2,
   healerDown: 3,
   counterKill: 2.8,
   critKill: 2.5,
@@ -74,6 +76,13 @@ export function detectMoments(log: SimLog): KeyMoment[] {
           squad: e.s,
           side: sideOf(e.s),
           ...(e.piece !== undefined ? { piece: e.piece } : {}),
+        });
+      else if (e.t === 'cast')
+        out.push({
+          round,
+          kind: 'abilityTurn',
+          squad: e.s,
+          side: sideOf(e.s),
         });
 
     for (const e of fallen) {
@@ -182,12 +191,13 @@ export function roundPace(events: readonly SimEvent[]): RoundPace {
     )
   )
     return 'dwell';
-  if (events.some((e) => e.t === 'hit' || e.t === 'wall' || e.t === 'heal')) return 'normal';
+  if (events.some((e) => e.t === 'hit' || e.t === 'wall' || e.t === 'heal' || e.t === 'cast'))
+    return 'normal';
   return 'fast';
 }
 
 /** Time multiplier per pace (applied on top of the player's 1× / 2×). */
-export const PACE_TEMPO: Readonly<Record<RoundPace, number>> = { fast: 2.2, normal: 1, dwell: 0.85 };
+export const PACE_TEMPO: Readonly<Record<RoundPace, number>> = { fast: 1.55, normal: 0.82, dwell: 0.7 };
 
 /** A blow heavy enough to shake the camera: a crit, or this many soldiers down at once. */
 export const HEAVY_KILL = 5;

@@ -48,6 +48,19 @@ describe('forecast', () => {
     expect(f.rough).toBe(true);
     expect(forecastLine(f, { units: null, approx: 40 })).toContain('حوالي ٤٠ عسكري');
   });
+
+  it('supports heavy cavalry and V3 multi-counters when cavalry is present', () => {
+    const cavVsArch = forecastMatchup({ cavalry: 15 }, { units: { archer: 20 }, approx: null });
+    expect(cavVsArch.tier).not.toBe('empty');
+    expect(cavVsArch.myCounter).toEqual({ from: 'cavalry', to: 'archer' });
+    expect(forecastLine(cavVsArch, null)).toContain('فرسان بتوعك بيكسروا رماة');
+
+    const cavVsCat = forecastMatchup({ cavalry: 10 }, { units: { catapult: 10 }, approx: null });
+    expect(cavVsCat.myCounter).toEqual({ from: 'cavalry', to: 'catapult' });
+
+    const spearVsCav = forecastMatchup({ spearman: 20 }, { units: { cavalry: 15 }, approx: null });
+    expect(spearVsCav.myCounter).toEqual({ from: 'spearman', to: 'cavalry' });
+  });
 });
 
 describe('attack presets', () => {

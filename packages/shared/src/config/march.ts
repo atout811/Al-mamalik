@@ -6,13 +6,25 @@ import type { SimUnit } from './battleSim.ts';
 
 export const MARCH_RULES = {
   /** Relative pace per unit; the army walks at its slowest unit's pace (GDD §7). 1 = normal infantry. */
-  unitSpeed: { levy: 1, spearman: 0.9, swordsman: 1, archer: 1, healer: 0.8, catapult: 0.6 } as Readonly<
-    Record<SimUnit, number>
-  >,
+  unitSpeed: {
+    levy: 1,
+    spearman: 0.9,
+    swordsman: 1,
+    archer: 1,
+    healer: 0.8,
+    catapult: 0.6,
+    cavalry: 1.2,
+  } as Readonly<Record<SimUnit, number>>,
   /** What one soldier carries home when a raid loots (total over all resources). */
-  carryPerUnit: { levy: 8, spearman: 12, swordsman: 12, archer: 8, healer: 4, catapult: 2 } as Readonly<
-    Record<SimUnit, number>
-  >,
+  carryPerUnit: {
+    levy: 8,
+    spearman: 12,
+    swordsman: 12,
+    archer: 8,
+    healer: 4,
+    catapult: 2,
+    cavalry: 16,
+  } as Readonly<Record<SimUnit, number>>,
   /** Raid loot: at most this share of each resource in the defender's stockpile (GDD §8: ≤ 20%). */
   lootShare: 0.2,
   /** After an occupation the region makes only `stabilizingFactor` of its output for this long. */

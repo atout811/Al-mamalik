@@ -1,7 +1,7 @@
 import type { SimLog } from '@mamalik/shared';
 import { describe, expect, it } from 'vitest';
 import { arenaLayout } from './layout.ts';
-import { fortTexture, groundTexture, type FortArt } from './sceneryArt.ts';
+import { clashRoadMarks, fortTexture, groundTexture, type FortArt } from './sceneryArt.ts';
 
 const board = { cols: 3, gap: 2, rows: 5 };
 
@@ -100,6 +100,33 @@ describe('fort texture', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('clash road marks', () => {
+  it('stays deterministic across rows 1–3 and avoids river water except the ford', () => {
+    const layout = arenaLayout(390, 812, board, false);
+    const riverLog = {
+      board,
+      ford: 2,
+      features: [
+        { kind: 'water', x: 3, y: 0 },
+        { kind: 'water', x: 3, y: 1 },
+        { kind: 'water', x: 3, y: 3 },
+        { kind: 'water', x: 3, y: 4 },
+        { kind: 'rock', x: 4, y: 1 },
+      ] as const,
+    };
+    const marks = clashRoadMarks(layout, riverLog);
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks).toEqual(clashRoadMarks(layout, riverLog));
+    const minY = layout.boardY + layout.cellH * 0.7;
+    const maxY = layout.boardY + layout.cellH * 4.3;
+    for (const m of marks) {
+      expect(m.y).toBeGreaterThanOrEqual(minY);
+      expect(m.y).toBeLessThanOrEqual(maxY);
+      expect(m.alpha).toBeLessThanOrEqual(0.5);
     }
   });
 });

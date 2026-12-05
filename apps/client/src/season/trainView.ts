@@ -6,6 +6,7 @@
 import {
   BATTLE_SIM,
   ALL_SIM_UNITS,
+  COUNTERS_V3,
   SIM_UNITS,
   TRAIN_UNITS,
   maxBatch,
@@ -21,6 +22,7 @@ import {
   type SimUnit,
   type StockResource,
 } from '@mamalik/shared';
+import { isCombatV2, isCombatV3 } from '../rules.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
@@ -32,6 +34,7 @@ export const UNIT_NAME: Record<SimUnit, string> = {
   archer: 'رامي',
   healer: 'حكيم',
   catapult: 'منجنيق',
+  cavalry: 'فارس',
 };
 export const UNIT_PLURAL: Record<SimUnit, string> = {
   levy: 'حشد',
@@ -40,6 +43,7 @@ export const UNIT_PLURAL: Record<SimUnit, string> = {
   archer: 'رماة',
   healer: 'حكماء',
   catapult: 'مجانيق',
+  cavalry: 'فرسان',
 };
 
 /** One line on what each unit is for (cards). */
@@ -50,6 +54,7 @@ export const UNIT_ROLE: Record<SimUnit, string> = {
   archer: 'بيضرب من بعيد',
   healer: 'بيعالج اللي جنبه',
   catapult: 'بيكسر الأسوار من بعيد',
+  cavalry: 'سريع، بيكسر الرماة والمجانيق',
 };
 
 /** Level of the finished barracks standing in the region (0 = none; an unfinished one does not count). */
@@ -61,6 +66,20 @@ export function barracksLevel(r: MapViewRegion): number {
 export function counterOf(u: SimUnit): { beats: SimUnit | null; beatenBy: SimUnit | null } {
   const beats = BATTLE_SIM.counters[u] ?? null;
   const beatenBy = SIM_UNITS.find((o) => BATTLE_SIM.counters[o] === u) ?? null;
+  return { beats, beatenBy };
+}
+
+/** Multi-target counters for Combat V3 cards (falls back to single-target counterOf when combatV3 is off). */
+export function countersOf(
+  u: SimUnit,
+  combatV3 = false,
+): { beats: readonly SimUnit[]; beatenBy: readonly SimUnit[] } {
+  if (!combatV3) {
+    const { beats, beatenBy } = counterOf(u);
+    return { beats: beats ? [beats] : [], beatenBy: beatenBy ? [beatenBy] : [] };
+  }
+  const beats = COUNTERS_V3[u] ?? [];
+  const beatenBy = ALL_SIM_UNITS.filter((o) => (COUNTERS_V3[o] ?? []).includes(u));
   return { beats, beatenBy };
 }
 
@@ -114,6 +133,8 @@ export function trainBlocker(
     barracksLevel: barracksLevel(r),
     unit,
     count,
+    combatV2: isCombatV2(),
+    combatV3: isCombatV3(),
     running: mine.some((t) => t.status === 'in_progress'),
     waiting: mine.filter((t) => t.status === 'queued').length,
   });

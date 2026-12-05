@@ -6,12 +6,16 @@
 /** The five units of the default ruleset (`BATTLE_SIM`). Seasons without Combat V2 can only train and field these. */
 export const SIM_UNITS = ['levy', 'swordsman', 'spearman', 'archer', 'healer'] as const;
 export type SimBaseUnit = (typeof SIM_UNITS)[number];
+/** Units in Combat V2 (`BATTLE_SIM_V2`, `simVersion: 5`): the five base units plus the catapult. */
+export const COMBAT_V2_UNITS = [...SIM_UNITS, 'catapult'] as const;
+export type SimV2Unit = (typeof COMBAT_V2_UNITS)[number];
 /**
- * Every unit any ruleset knows. The `catapult` exists only in Combat V2 seasons (`BATTLE_SIM_V2`, per-season flag
- * `combatV2`); in other seasons nobody can train it, so its count is always 0. Use this list wherever counts are
- * enumerated (garrisons, armies, formations) and `SIM_UNITS` where the default roster is meant.
+ * Every unit any ruleset knows. The `catapult` enters in Combat V2 (`BATTLE_SIM_V2`) and `cavalry` enters in
+ * Combat V3 (`BATTLE_SIM_V3`, per-season flag `combatV3`); in earlier rulesets nobody can train them, so their
+ * counts are always 0. Use this list wherever counts are enumerated (garrisons, armies, formations) and
+ * `SIM_UNITS` / `COMBAT_V2_UNITS` where a narrower roster is meant.
  */
-export const ALL_SIM_UNITS = [...SIM_UNITS, 'catapult'] as const;
+export const ALL_SIM_UNITS = [...SIM_UNITS, 'catapult', 'cavalry'] as const;
 export type SimUnit = (typeof ALL_SIM_UNITS)[number];
 /** Kept as an alias of `SimUnit`. */
 export type SimAnyUnit = SimUnit;
@@ -42,6 +46,69 @@ export interface SimSiegeConfig {
   readonly minRange: number;
   /** It moves only on rounds divisible by this number. */
   readonly moveEvery: number;
+}
+
+/** Heavy Cavalry ruleset configuration (Combat V3). */
+export interface SimCavalryConfig {
+  readonly stats: SimUnitStats;
+  /** Max cells moved per round on dry open ground. */
+  readonly moveSteps: number;
+  /** Damage multiplier on first strike after moving `>= chargeMinSteps` cells in one round. */
+  readonly chargeMultiplier: number;
+  /** Minimum steps moved in a single round to prime the passive Charge. */
+  readonly chargeMinSteps: number;
+}
+
+/** Combat V3 charged active abilities configuration. */
+export interface SimAbilitiesConfig {
+  readonly maxCharge: number;
+  readonly canonicalSquadSize: number;
+  readonly chargePerAction: {
+    readonly attack: number;
+    readonly heal: number;
+    readonly wall: number;
+    readonly move: number;
+    readonly adjacentAllyHit: number;
+  };
+  readonly damageChargeScale: number;
+  readonly damageChargeCapPerRound: number;
+  readonly healerFeedCapPerRound: number;
+  readonly cleave: {
+    readonly primaryMultiplier: number;
+    readonly splashMultiplier: number;
+    readonly splashRange: number;
+    readonly siegeMultiplier: number;
+    readonly splashCapMen: number;
+  };
+  readonly brace: {
+    readonly durationRounds: number;
+    readonly incomingMultiplier: number;
+    readonly reflectShare: number;
+    readonly reflectCapMen: number;
+  };
+  readonly volley: {
+    readonly primaryMultiplier: number;
+    readonly secondaryMultiplier: number;
+    readonly secondaryRange: number;
+    readonly suppressionMultiplier: number;
+  };
+  readonly massMend: {
+    readonly radius: number;
+    readonly healMultiplier: number;
+    readonly cohesionGain: number;
+    readonly maxCohesion: number;
+  };
+}
+
+/** Combat V3 spatial synergies configuration. */
+export interface SimSynergiesConfig {
+  readonly phalanx: { readonly incomingMultiplier: number };
+  readonly guardedBackline: { readonly damageMultiplier: number };
+  readonly healerSanctuary: {
+    readonly minAllies: number;
+    readonly routMultiplier: number;
+    readonly healReceivedMultiplier: number;
+  };
 }
 
 export interface SimPieceStats {
@@ -142,14 +209,89 @@ export interface BattleSimConfig {
   readonly jointAttackMultiplier: number;
   /** Fort pieces each fort level may place (GDD §8). Level 3's trap is not built yet. */
   readonly fortPieces: Readonly<Record<number, Readonly<Partial<Record<SimPieceKind, number>>>>>;
+  /** Combat V3: heavy cavalry config (undefined in v4/v5). */
+  readonly cavalry?: SimCavalryConfig;
+  /** Combat V3: charged active abilities (undefined in v4/v5). */
+  readonly abilities?: SimAbilitiesConfig;
+  /** Combat V3: spatial synergies (undefined in v4/v5). */
+  readonly synergies?: SimSynergiesConfig;
+  /** Combat V3: multi-target counters (undefined in v4/v5). */
+  readonly multiCounters?: Readonly<Partial<Record<SimUnit, readonly SimUnit[]>>>;
 }
 
-/** Stats of the catapult, Combat V2 only (config, not logic). Range 5 out-ranges archers (4, tower 5). */
+/** Stats of the catapult, Combat V2+ (config, not logic). Range 5 out-ranges archers (4, tower 5). */
 export const CATAPULT: SimSiegeConfig = {
   stats: { hp: 20, attack: 4, range: 5, siege: 1.4, heal: 0 },
   squadFactor: 0.5,
   minRange: 2,
   moveEvery: 2,
+};
+
+/** Heavy Cavalry stats & mobility, Combat V3 (config, not logic). */
+export const CAVALRY_V3: SimCavalryConfig = {
+  stats: { hp: 44, attack: 6.5, range: 1, siege: 0.4, heal: 0 },
+  moveSteps: 2,
+  chargeMultiplier: 1.5,
+  chargeMinSteps: 2,
+};
+
+export const COHESION_V3 = { casualtyK: 1.6, pursuit: 0.02, wallStart: 0 } as const;
+
+export const ABILITIES_V3: SimAbilitiesConfig = {
+  maxCharge: 100,
+  canonicalSquadSize: 15,
+  chargePerAction: {
+    attack: 35,
+    heal: 35,
+    wall: 35,
+    move: 15,
+    adjacentAllyHit: 12,
+  },
+  damageChargeScale: 45,
+  damageChargeCapPerRound: 22,
+  healerFeedCapPerRound: 24,
+  cleave: {
+    primaryMultiplier: 1.4,
+    splashMultiplier: 0.4,
+    splashRange: 1,
+    siegeMultiplier: 1,
+    splashCapMen: 15,
+  },
+  brace: {
+    durationRounds: 1,
+    incomingMultiplier: 0.65,
+    reflectShare: 0.25,
+    reflectCapMen: 15,
+  },
+  volley: {
+    primaryMultiplier: 0.85,
+    secondaryMultiplier: 0.65,
+    secondaryRange: 1,
+    suppressionMultiplier: 0.85,
+  },
+  massMend: {
+    radius: 1,
+    healMultiplier: 1.15,
+    cohesionGain: 4,
+    maxCohesion: 100,
+  },
+};
+
+export const SYNERGIES_V3: SimSynergiesConfig = {
+  phalanx: { incomingMultiplier: 0.88 },
+  guardedBackline: { damageMultiplier: 1.15 },
+  healerSanctuary: {
+    minAllies: 2,
+    routMultiplier: 0.5,
+    healReceivedMultiplier: 1.15,
+  },
+};
+
+export const COUNTERS_V3: Readonly<Partial<Record<SimUnit, readonly SimUnit[]>>> = {
+  spearman: ['swordsman', 'cavalry'],
+  swordsman: ['archer'],
+  archer: ['spearman'],
+  cavalry: ['archer', 'catapult'],
 };
 
 export const BATTLE_SIM: BattleSimConfig = {
@@ -164,6 +306,7 @@ export const BATTLE_SIM: BattleSimConfig = {
     archer: { hp: 14, attack: 3, range: 4, siege: 0.03, heal: 0 },
     healer: { hp: 14, attack: 0, range: 1, siege: 0, heal: 3 },
     catapult: CATAPULT.stats,
+    cavalry: CAVALRY_V3.stats,
   },
   counters: { spearman: 'swordsman', swordsman: 'archer', archer: 'spearman' },
   counterMultiplier: 1.5,
@@ -235,9 +378,25 @@ export const BATTLE_SIM_V2: BattleSimConfig = {
   experiment: { cohesion: true, cohesionParams: COHESION_V2, siege: CATAPULT },
 };
 
+/**
+ * The Combat V3 battle ruleset: `BATTLE_SIM_V2` + Heavy Cavalry + 4 charged abilities + 3 spatial synergies +
+ * multi-target counters. Chosen per season (`combatV3`); v4 and v5 seasons stay byte-identical.
+ */
+export const BATTLE_SIM_V3: BattleSimConfig = {
+  ...BATTLE_SIM_V2,
+  simVersion: 6,
+  experiment: { ...BATTLE_SIM_V2.experiment, cohesionParams: COHESION_V3 },
+  cavalry: CAVALRY_V3,
+  abilities: ABILITIES_V3,
+  synergies: SYNERGIES_V3,
+  multiCounters: COUNTERS_V3,
+};
+
 /** The ruleset a season fights with. */
-export const battleSimFor = (combatV2: boolean | undefined): BattleSimConfig =>
-  combatV2 ? BATTLE_SIM_V2 : BATTLE_SIM;
+export const battleSimFor = (
+  combatV2: boolean | undefined,
+  combatV3?: boolean | undefined,
+): BattleSimConfig => (combatV3 ? BATTLE_SIM_V3 : combatV2 ? BATTLE_SIM_V2 : BATTLE_SIM);
 
 /** Candidate Combat V2 normalization parameters; the live simulator does not use these yet. */
 export const NORMALIZED_COMBAT = {

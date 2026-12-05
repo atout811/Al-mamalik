@@ -16,6 +16,7 @@ import {
   BATTLE_SIM,
   boardSquadCap,
   FORMATION,
+  squadMaxFor,
   TRAIN_UNITS,
   type RegionFormationView,
   type SimSideId,
@@ -51,8 +52,9 @@ import {
 } from '../ui/tsAssets.ts';
 import { paintRiver } from '../ui/riverArt.ts';
 import { squadSlots } from '../arena/layout.ts';
-import { rosterUnits } from '../rules.ts';
+import { isCombatV3, rosterUnits } from '../rules.ts';
 import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
+import { CAVALRY_H, CAVALRY_W, cavalryFrameKey, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
 import { applyPreset, ATTACK_PRESETS, type AttackPresetId } from './forecast.ts';
 import { drawTerrainGlyph } from './terrainGlyph.ts';
 import { featureSpot, FORD_LABEL, terrainMarks, type TerrainMarks } from './terrainMarks.ts';
@@ -103,6 +105,7 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   archer: 'archer',
   healer: 'monk',
   catapult: 'pawn', // placeholder: Combat V2 catapult art is UI work
+  cavalry: 'lancer',
 };
 const SPRITE_SCALE: Record<TsUnit, number> = { pawn: 1, warrior: 1, lancer: 0.69, archer: 1, monk: 1 };
 const PIECE_NAME = { fence: 'سياج', wall: 'سور', tower: 'برج' } as const;
@@ -151,24 +154,35 @@ const ICON_HIT = 22;
 type Sel =
   { kind: 'tray'; unit: SimUnit } | { kind: 'squad'; index: number } | { kind: 'piece'; index: number };
 
+/** Dashed line helper. */
+function dashLine(
+  g: Phaser.GameObjects.Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dash = 6,
+  gap = 4,
+) {
+  const len = Math.hypot(x2 - x1, y2 - y1);
+  if (len < 1) return;
+  for (let d = 0; d < len; d += dash + gap) {
+    const e = Math.min(len, d + dash);
+    g.lineBetween(
+      x1 + ((x2 - x1) * d) / len,
+      y1 + ((y2 - y1) * d) / len,
+      x1 + ((x2 - x1) * e) / len,
+      y1 + ((y2 - y1) * e) / len,
+    );
+  }
+}
+
 /** Dashed rectangle outline. */
 function dashRect(g: Phaser.GameObjects.Graphics, r: Rect, dash = 6, gap = 4) {
-  const seg = (x1: number, y1: number, x2: number, y2: number) => {
-    const len = Math.hypot(x2 - x1, y2 - y1);
-    for (let d = 0; d < len; d += dash + gap) {
-      const e = Math.min(len, d + dash);
-      g.lineBetween(
-        x1 + ((x2 - x1) * d) / len,
-        y1 + ((y2 - y1) * d) / len,
-        x1 + ((x2 - x1) * e) / len,
-        y1 + ((y2 - y1) * e) / len,
-      );
-    }
-  };
-  seg(r.x, r.y, r.x + r.w, r.y);
-  seg(r.x + r.w, r.y, r.x + r.w, r.y + r.h);
-  seg(r.x + r.w, r.y + r.h, r.x, r.y + r.h);
-  seg(r.x, r.y + r.h, r.x, r.y);
+  dashLine(g, r.x, r.y, r.x + r.w, r.y, dash, gap);
+  dashLine(g, r.x + r.w, r.y, r.x + r.w, r.y + r.h, dash, gap);
+  dashLine(g, r.x + r.w, r.y + r.h, r.x, r.y + r.h, dash, gap);
+  dashLine(g, r.x, r.y + r.h, r.x, r.y, dash, gap);
 }
 
 const hash01 = (a: number, b: number): number => {
@@ -590,6 +604,7 @@ export class FormationScene extends Phaser.Scene {
     this.drawGrid();
     this.drawPieces();
     this.drawSquads();
+    this.drawSynergies();
     this.drawReserve();
     if (this.sel?.kind === 'squad') this.drawInspectorText(this.sel.index);
     else this.drawTray();
@@ -639,13 +654,7 @@ export class FormationScene extends Phaser.Scene {
           .setOrigin(0.5, 1)
           .setScale((ch * 1.1) / 256)
           .setAlpha(this.piecesMode ? 1 : 0.85);
-        gr.fillStyle(0x9d998b, 1).lineStyle(1.5, WORLD.ink, 1);
-        gr.fillEllipse(x, y + ch * 0.2, cw * 0.8, ch * 0.2).strokeEllipse(
-          x,
-          y + ch * 0.2,
-          cw * 0.8,
-          ch * 0.2,
-        );
+        gr.fillStyle(WORLD.ink, 0.22).fillEllipse(x, y + ch * 0.19, cw * 0.62, ch * 0.16);
         this.layer?.add([gr, img]);
       } else {
         const pw = cw * (p.piece === 'wall' ? 0.2 : 0.16);
@@ -689,17 +698,41 @@ export class FormationScene extends Phaser.Scene {
         .setOrigin(0.5, 0.7);
       img.setScale(Math.min(cw * 0.9, 58) / CATAPULT_W).setFlipX(true);
       c.add(img);
-    }
-    const u = SPRITE[unit];
-    const key = unitTexture(this.opts.faction, u, 'idle' as never);
-    const shown = size >= 10 ? 3 : size >= 5 ? 2 : 1;
-    if (unit !== 'catapult')
+    } else if (unit === 'cavalry') {
+      ensureCavalryArt(this, this.opts.faction);
+      const riderKey = unitTexture(this.opts.faction, 'lancer', 'idle' as never);
+      const cavSlots = (size >= 5 ? [slots.figs[0], slots.figs[2]] : [slots.figs[1]]).filter(
+        (s): s is { dx: number; dy: number } => Boolean(s),
+      );
+      const horseScale = Math.min(cw * 0.68, fig * 1.45) / CAVALRY_W;
+      const horseH = CAVALRY_H * horseScale;
+      cavSlots.forEach((s, i) => {
+        const horse = this.add
+          .image(s.dx, s.dy + horseH * 0.14, cavalryFrameKey(this.opts.faction, 0))
+          .setOrigin(0.5, 0.86)
+          .setScale(horseScale)
+          .setFlipX(true);
+        c.add(horse);
+        const rider = this.add
+          .sprite(s.dx, s.dy - horseH * 0.04, riderKey, 0)
+          .setOrigin(0.5, 0.66)
+          .setScale((fig / 76) * SPRITE_SCALE.lancer * 0.56)
+          .setFlipX(true);
+        if (!this.reduced && this.anims.exists(riderKey))
+          rider.play({ key: riderKey, startFrame: (i * 3 + size) % 6 });
+        c.add(rider);
+      });
+    } else {
+      const u = SPRITE[unit];
+      const key = unitTexture(this.opts.faction, u, 'idle' as never);
+      const shown = size >= 10 ? 3 : size >= 5 ? 2 : 1;
       slots.figs.slice(3 - shown).forEach((s, i) => {
         const f = this.add.sprite(s.dx, s.dy, key, 0).setOrigin(0.5, 0.66);
         f.setScale((fig / 76) * SPRITE_SCALE[u]).setFlipX(true);
         if (!this.reduced && this.anims.exists(key)) f.play({ key, startFrame: (i * 3 + size) % 6 });
         c.add(f);
       });
+    }
     const bg = this.add.graphics();
     bg.fillStyle(this.opts.tint, 1).lineStyle(1.5, WORLD.ink, 1);
     bg.fillRoundedRect(-17, slots.badge.dy - 9, 34, 18, 6).strokeRoundedRect(
@@ -738,6 +771,112 @@ export class FormationScene extends Phaser.Scene {
         art.setAlpha(0.3);
       this.layer?.add(art);
     });
+  }
+
+  /** Draws 3 px dashed gold/emerald Combat V3 synergy tethers when a qualifying squad is selected. */
+  private drawSynergies() {
+    if (!isCombatV3() || this.piecesMode || this.dragging || this.sel?.kind !== 'squad') return;
+    const sel = this.draft.cells[this.sel.index];
+    if (!sel || sel.col === null || sel.row === null) return;
+    const selCell = { unit: sel.unit, size: sel.size, col: sel.col, row: sel.row };
+    const onBoard = this.draft.cells.filter(
+      (c): c is { unit: SimUnit; size: number; col: number; row: number } => c.col !== null && c.row !== null,
+    );
+    const terrain = this.opts.view().terrain as SimTerrain;
+    const hasTowerAt = (col: number, row: number) =>
+      this.draft.fortPieces.some((p) => p.piece === 'tower' && p.col === col && p.row === row);
+    const isHighGround = (c: { unit: SimUnit; col: number }) =>
+      this.me === 'defender' &&
+      terrain === 'mountain' &&
+      c.unit === 'archer' &&
+      c.col >= BATTLE_SIM.terrainRules.highGroundFromCol;
+    const isGuardedEligible = (c: { unit: SimUnit; col: number; row: number }) =>
+      (c.unit === 'archer' || c.unit === 'catapult') && !hasTowerAt(c.col, c.row) && !isHighGround(c);
+
+    const tethers: { from: Cell; to: Cell; color: number; label: string }[] = [];
+    const seen = new Set<string>();
+    const addTether = (a: Cell, b: Cell, color: number, label: string) => {
+      const k1 = `${a.col},${a.row}-${b.col},${b.row}:${label}`;
+      const k2 = `${b.col},${b.row}-${a.col},${a.row}:${label}`;
+      if (seen.has(k1) || seen.has(k2)) return;
+      seen.add(k1);
+      tethers.push({ from: a, to: b, color, label });
+    };
+
+    if (selCell.unit === 'spearman' || selCell.unit === 'swordsman') {
+      for (const q of onBoard) {
+        if (
+          (q.unit === 'spearman' || q.unit === 'swordsman') &&
+          q.col === selCell.col &&
+          Math.abs(q.row - selCell.row) === 1
+        ) {
+          addTether(selCell, q, GOLD, 'تلاحم');
+        }
+      }
+    }
+
+    if (isGuardedEligible(selCell)) {
+      const front = onBoard.find(
+        (q) =>
+          (q.unit === 'levy' || q.unit === 'swordsman' || q.unit === 'spearman') &&
+          q.col === selCell.col - 1 &&
+          q.row === selCell.row,
+      );
+      if (front) addTether(selCell, front, GOLD, 'حماية');
+    } else if (selCell.unit === 'levy' || selCell.unit === 'swordsman' || selCell.unit === 'spearman') {
+      const back = onBoard.find(
+        (q) => isGuardedEligible(q) && q.col === selCell.col + 1 && q.row === selCell.row,
+      );
+      if (back) addTether(selCell, back, GOLD, 'حماية');
+    }
+
+    const EMERALD = 0x2e8b57;
+    if (selCell.unit === 'healer') {
+      const adj = onBoard.filter(
+        (q) => q.unit !== 'healer' && Math.abs(q.col - selCell.col) + Math.abs(q.row - selCell.row) === 1,
+      );
+      if (adj.length >= 2) {
+        for (const q of adj) addTether(selCell, q, EMERALD, 'حرم الحكيم');
+      }
+    } else {
+      for (const h of onBoard) {
+        if (h.unit !== 'healer') continue;
+        if (Math.abs(h.col - selCell.col) + Math.abs(h.row - selCell.row) !== 1) continue;
+        const adjCount = onBoard.filter(
+          (q) => q.unit !== 'healer' && Math.abs(q.col - h.col) + Math.abs(q.row - h.row) === 1,
+        ).length;
+        if (adjCount >= 2) addTether(selCell, h, EMERALD, 'حرم الحكيم');
+      }
+    }
+
+    if (!tethers.length) return;
+    const g = this.add.graphics();
+    this.layer?.add(g);
+    const labeled = new Set<string>();
+    for (const t of tethers) {
+      const a = this.cellCenter(t.from);
+      const b = this.cellCenter(t.to);
+      g.lineStyle(3, t.color, 0.95);
+      dashLine(g, a.x, a.y, b.x, b.y, 6, 4);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const labelKey = `${t.label}:${Math.round(mx)},${Math.round(my)}`;
+      if (labeled.has(labelKey)) continue;
+      labeled.add(labelKey);
+      const txt = kitText(this, mx, my, t.label, {
+        size: 11,
+        bold: true,
+        align: 'center',
+        color: COLORS.ink,
+      });
+      const pw = Math.max(40, txt.width + 12);
+      const ph = 18;
+      const bg = this.add.graphics();
+      bg.fillStyle(WORLD.paper, 0.96).lineStyle(1.5, t.color, 1);
+      bg.fillRoundedRect(mx - pw / 2, my - ph / 2, pw, ph, 6);
+      bg.strokeRoundedRect(mx - pw / 2, my - ph / 2, pw, ph, 6);
+      this.layer?.add([bg, txt]);
+    }
   }
 
   private drawReserve() {
@@ -825,6 +964,8 @@ export class FormationScene extends Phaser.Scene {
     }
     const left = remaining(this.draft, ctx);
     const roster = rosterUnits();
+    ensureCatapultArt(this, this.opts.faction);
+    ensureCavalryArt(this, this.opts.faction);
     roster.forEach((u, i) => {
       const r = trayCard(this.L, i, roster.length);
       const count = left[u] ?? 0;
@@ -836,43 +977,99 @@ export class FormationScene extends Phaser.Scene {
       bg.fillStyle(none ? 0xc9bb98 : WORLD.paper, 1).lineStyle(picked ? 3 : 2, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
       card.add(bg);
-      ensureCatapultArt(this, this.opts.faction);
       const key = unitTexture(this.opts.faction, SPRITE[u], 'idle' as never);
-      const fig =
-        u === 'catapult'
-          ? this.add
-              .image(r.x + r.w / 2, r.y + r.h * 0.3, catapultIconKey(this.opts.faction))
-              .setOrigin(0.5, 0.7)
-              .setScale(Math.min(r.w * 0.9, 46) / CATAPULT_W)
-              .setFlipX(true)
-              .setAlpha(none ? 0.4 : 1)
-          : this.add
-              .sprite(r.x + r.w / 2, r.y + r.h * 0.34, key, 0)
-              .setOrigin(0.5, 0.62)
-              .setScale((Math.min(r.w * 0.55, 36) / 76) * (u === 'spearman' ? 0.54 : SPRITE_SCALE[SPRITE[u]]))
-              .setFlipX(true)
-              .setAlpha(none ? 0.4 : 1);
-      card.add(fig);
-      const name = kitText(this, r.x + r.w / 2, r.y + r.h - 38, TRAIN_UNITS[u].pluralAr, {
-        size: 13,
-        bold: true,
-        align: 'center',
-        color: COLORS.ink,
-      });
-      if (name.width > r.w - 6) name.setScale((r.w - 6) / name.width);
-      // Remaining count on an ink-bordered pill, always shown (zero when none).
-      const pillW = Math.min(r.w - 10, 40);
-      const pill = this.add.graphics();
-      pill.fillStyle(none ? 0xe6dcc3 : 0xfbf3df, 1).lineStyle(1.5, WORLD.ink, 1);
-      pill.fillRoundedRect(r.x + (r.w - pillW) / 2, r.y + r.h - 24, pillW, 20, 8);
-      pill.strokeRoundedRect(r.x + (r.w - pillW) / 2, r.y + r.h - 24, pillW, 20, 8);
-      const num = kitText(this, r.x + r.w / 2, r.y + r.h - 14, arDigits(count), {
-        size: 15,
-        bold: true,
-        align: 'center',
-        color: COLORS.ink,
-      });
-      card.add([name, pill, num]);
+      const compact = r.h < 60;
+      if (compact) {
+        const iconX = r.x + r.w - 19;
+        const iconY = r.y + r.h / 2;
+        const fig =
+          u === 'catapult'
+            ? this.add
+                .image(iconX, iconY + 2, catapultIconKey(this.opts.faction))
+                .setOrigin(0.5, 0.55)
+                .setScale(Math.min(28, r.h - 10) / CATAPULT_W)
+                .setFlipX(true)
+                .setAlpha(none ? 0.4 : 1)
+            : u === 'cavalry'
+              ? this.add
+                  .image(iconX, iconY + 2, cavalryIconKey(this.opts.faction))
+                  .setOrigin(0.5, 0.55)
+                  .setScale(Math.min(28, r.h - 10) / CAVALRY_W)
+                  .setFlipX(true)
+                  .setAlpha(none ? 0.4 : 1)
+              : this.add
+                  .sprite(iconX, iconY + 2, key, 0)
+                  .setOrigin(0.5, 0.56)
+                  .setScale((26 / 76) * (u === 'spearman' ? 0.54 : SPRITE_SCALE[SPRITE[u]]))
+                  .setFlipX(true)
+                  .setAlpha(none ? 0.4 : 1);
+        card.add(fig);
+        const tx = r.x + (r.w - 34) / 2;
+        const name = kitText(this, tx, r.y + 12, TRAIN_UNITS[u].pluralAr, {
+          size: 11,
+          bold: true,
+          align: 'center',
+          color: COLORS.ink,
+        });
+        if (name.width > r.w - 38) name.setScale((r.w - 38) / name.width);
+        const pillW = Math.min(r.w - 38, 34);
+        const pill = this.add.graphics();
+        pill.fillStyle(none ? 0xe6dcc3 : 0xfbf3df, 1).lineStyle(1.5, WORLD.ink, 1);
+        pill.fillRoundedRect(tx - pillW / 2, r.y + 23, pillW, 16, 6);
+        pill.strokeRoundedRect(tx - pillW / 2, r.y + 23, pillW, 16, 6);
+        const num = kitText(this, tx, r.y + 31, arDigits(count), {
+          size: 12,
+          bold: true,
+          align: 'center',
+          color: COLORS.ink,
+        });
+        card.add([name, pill, num]);
+      } else {
+        const fig =
+          u === 'catapult'
+            ? this.add
+                .image(r.x + r.w / 2, r.y + r.h * 0.3, catapultIconKey(this.opts.faction))
+                .setOrigin(0.5, 0.7)
+                .setScale(Math.min(r.w * 0.9, 46) / CATAPULT_W)
+                .setFlipX(true)
+                .setAlpha(none ? 0.4 : 1)
+            : u === 'cavalry'
+              ? this.add
+                  .image(r.x + r.w / 2, r.y + r.h * 0.3, cavalryIconKey(this.opts.faction))
+                  .setOrigin(0.5, 0.7)
+                  .setScale(Math.min(r.w * 0.9, 46) / CAVALRY_W)
+                  .setFlipX(true)
+                  .setAlpha(none ? 0.4 : 1)
+              : this.add
+                  .sprite(r.x + r.w / 2, r.y + r.h * 0.34, key, 0)
+                  .setOrigin(0.5, 0.62)
+                  .setScale(
+                    (Math.min(r.w * 0.55, 36) / 76) * (u === 'spearman' ? 0.54 : SPRITE_SCALE[SPRITE[u]]),
+                  )
+                  .setFlipX(true)
+                  .setAlpha(none ? 0.4 : 1);
+        card.add(fig);
+        const name = kitText(this, r.x + r.w / 2, r.y + r.h - 38, TRAIN_UNITS[u].pluralAr, {
+          size: 13,
+          bold: true,
+          align: 'center',
+          color: COLORS.ink,
+        });
+        if (name.width > r.w - 6) name.setScale((r.w - 6) / name.width);
+        // Remaining count on an ink-bordered pill, always shown (zero when none).
+        const pillW = Math.min(r.w - 10, 40);
+        const pill = this.add.graphics();
+        pill.fillStyle(none ? 0xe6dcc3 : 0xfbf3df, 1).lineStyle(1.5, WORLD.ink, 1);
+        pill.fillRoundedRect(r.x + (r.w - pillW) / 2, r.y + r.h - 24, pillW, 20, 8);
+        pill.strokeRoundedRect(r.x + (r.w - pillW) / 2, r.y + r.h - 24, pillW, 20, 8);
+        const num = kitText(this, r.x + r.w / 2, r.y + r.h - 14, arDigits(count), {
+          size: 15,
+          bold: true,
+          align: 'center',
+          color: COLORS.ink,
+        });
+        card.add([name, pill, num]);
+      }
       this.top?.add(card);
     });
   }
@@ -922,7 +1119,7 @@ export class FormationScene extends Phaser.Scene {
     const ctx = this.ctx;
     const T = this.L.tray;
     const y1 = T.y + 28;
-    const y2 = T.y + 84;
+    const y2 = T.y + 82;
     // Stepper on the end side: − value + (hold to repeat).
     const step = (d: number) => {
       const cur = this.draft.cells[index]?.size ?? 0;
@@ -1340,7 +1537,11 @@ export class FormationScene extends Phaser.Scene {
     const { cellW, cellH, figure } = this.L;
     let art: Phaser.GameObjects.Container | undefined;
     if (w.kind === 'tray') {
-      const size = Math.min(FORMATION.squadDefault, remaining(this.draft, this.ctx)[w.unit] ?? 0);
+      const size = Math.min(
+        FORMATION.squadDefault,
+        remaining(this.draft, this.ctx)[w.unit] ?? 0,
+        squadMaxFor(w.unit),
+      );
       art = this.squadArt(w.unit, size, 0, 0, cellW, cellH, figure);
     } else if (w.kind === 'squad') {
       const s = this.draft.cells[w.index];

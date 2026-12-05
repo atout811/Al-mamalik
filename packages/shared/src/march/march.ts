@@ -288,6 +288,7 @@ const UNIT_PLURAL_AR: Readonly<Record<SimUnit, string>> = {
   archer: 'رماة',
   healer: 'حكماء',
   catapult: 'مجانيق',
+  cavalry: 'فرسان',
 };
 
 /** Cairo wall-clock "HH:MM", with "النهارده" / "بكره" when the day is near. */

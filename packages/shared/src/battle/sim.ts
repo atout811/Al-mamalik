@@ -14,6 +14,7 @@
 import {
   BATTLE_SIM,
   COHESION as COHESION_BASE,
+  COMBAT_V2_UNITS,
   EFFECTIVE_STRENGTH,
   ALL_SIM_UNITS,
   SIM_UNITS,
@@ -38,6 +39,7 @@ import type {
   SimSide,
   SimSideId,
   SimSideSummary,
+  SimSynergyId,
   SimUnitCounts,
 } from './types.ts';
 
@@ -61,6 +63,14 @@ interface Squad {
   delay: number;
   /** M1: the round in which this squad deals suppressed damage. */
   suppressedRound: number;
+  /** Combat V3: ability charge (0..100). */
+  charge: number;
+  roundDmgCharge: number;
+  roundFeedCharge: number;
+  bracingThisRound: boolean;
+  /** Combat V3: steps moved this round / previous round (for cavalry passive Charge). */
+  movedStepsThisRound: number;
+  movedStepsPrevRound: number;
 }
 
 interface Piece {
@@ -79,10 +89,10 @@ type Action =
 const dist = (ax: number, ay: number, bx: number, by: number): number =>
   Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 
-/** Per-unit counts; the catapult key exists only in rulesets that enable the catapult. */
+/** Per-unit counts; `catapult` enters in V2 (`simVersion` 5) and `cavalry` enters in V3 (`simVersion` 6). */
 const emptyCounts = (cfg: BattleSimConfig): SimUnitCounts =>
   Object.fromEntries(
-    (cfg.experiment?.siege ? ALL_SIM_UNITS : SIM_UNITS).map((u) => [u, 0]),
+    (cfg.cavalry ? ALL_SIM_UNITS : cfg.experiment?.siege ? COMBAT_V2_UNITS : SIM_UNITS).map((u) => [u, 0]),
   ) as unknown as SimUnitCounts;
 
 /** Checks a defender's fort pieces against a fort level. Returns the problem, or null when fine. */
@@ -111,7 +121,9 @@ function validateSide(side: SimSide, who: SimSideId, cfg: BattleSimConfig): void
     const known =
       sq.unit === 'catapult'
         ? cfg.experiment?.siege !== undefined
-        : (SIM_UNITS as readonly SimUnit[]).includes(sq.unit);
+        : sq.unit === 'cavalry'
+          ? cfg.cavalry !== undefined
+          : (SIM_UNITS as readonly SimUnit[]).includes(sq.unit);
     if (!known) throw new RangeError(`${who}: unknown unit ${String(sq.unit)}`);
     if (!Number.isInteger(sq.size) || sq.size < 1) throw new RangeError(`${who}: bad squad size ${sq.size}`);
     if ((sq.col === null) !== (sq.row === null))
@@ -172,10 +184,24 @@ export function simulateBattle(
 
   const COHESION = { ...COHESION_BASE, ...cfg.experiment?.cohesionParams };
   const siege: SimSiegeConfig | undefined = cfg.experiment?.siege;
-  /** Stats of a unit; the catapult exists only behind `experiment.siege` (checked by validateSide). */
+  const cav = cfg.cavalry;
+  const ab = cfg.abilities;
+  const syn = cfg.synergies;
+  /** Stats of a unit; catapult exists behind `experiment.siege` and cavalry behind `cfg.cavalry`. */
   const statsOf = (u: SimAnyUnit): SimUnitStats =>
-    u === 'catapult' ? (siege as SimSiegeConfig).stats : cfg.units[u];
+    u === 'catapult' ? (siege as SimSiegeConfig).stats : u === 'cavalry' && cav ? cav.stats : cfg.units[u];
   const counterOf = (u: SimAnyUnit): SimUnit | undefined => (u === 'catapult' ? undefined : cfg.counters[u]);
+  const isCounter = (attackerUnit: SimAnyUnit, targetUnit: SimAnyUnit | null): boolean => {
+    if (targetUnit === null) return false;
+    if (cfg.multiCounters) return cfg.multiCounters[attackerUnit]?.includes(targetUnit) ?? false;
+    return counterOf(attackerUnit) === targetUnit;
+  };
+  const isMeleeUnit = (u: SimAnyUnit): boolean =>
+    u === 'levy' || u === 'swordsman' || u === 'spearman' || u === 'cavalry';
+  const addCharge = (s: Squad, delta: number): void => {
+    if (!ab || delta <= 0) return;
+    s.charge = Math.min(ab.maxCharge, s.charge + delta);
+  };
   const rng: Rng = createRng(seed);
   const { cols, rows, gap } = cfg.board;
   const width = cols * 2 + gap;
@@ -220,6 +246,12 @@ export function simulateBattle(
         fledMen: 0,
         delay: 0,
         suppressedRound: 0,
+        charge: 0,
+        roundDmgCharge: 0,
+        roundFeedCharge: 0,
+        bracingThisRound: false,
+        movedStepsThisRound: 0,
+        movedStepsPrevRound: 0,
       });
     }
   };
@@ -444,6 +476,8 @@ export function simulateBattle(
     s.x = to.x;
     s.y = to.y;
     events.push({ t: 'move', s: s.id, x: to.x, y: to.y });
+    if (ab) addCharge(s, ab.chargePerAction.move);
+    if (cav) s.movedStepsThisRound += 1;
     if (inWater(s)) {
       s.delay = cfg.waterDelay;
       events.push({ t: 'wade', s: s.id, x: to.x, y: to.y, delay: cfg.waterDelay });
@@ -497,10 +531,33 @@ export function simulateBattle(
       }
       return undefined;
     }
+    const hasTargetInReach = (sq: Squad): boolean => {
+      const reach = rangeOf(sq);
+      const minReach = sq.unit === 'catapult' ? (siege?.minRange ?? 0) : 0;
+      return onField().some((e) => {
+        if (e.side === sq.side) return false;
+        const d = dist(fightX(sq), sq.y, fightX(e), e.y);
+        return d <= reach && d >= minReach;
+      });
+    };
     const foes = onField().filter((e) => e.side !== s.side);
     const foe = nearest(s, foes);
     if (!foe) return undefined;
-    if (stepTowards(s, foe.x, foe.y, events, foes)) return undefined;
+    if (s.unit === 'cavalry' && cav) {
+      const stepsBefore = s.movedStepsThisRound;
+      if (stepTowards(s, foe.x, foe.y, events, foes)) {
+        if (
+          s.movedStepsThisRound > stepsBefore &&
+          !inWater(s) &&
+          s.movedStepsThisRound < cav.moveSteps &&
+          !hasTargetInReach(s)
+        ) {
+          const foe2 = nearest(s, foes);
+          if (foe2) stepTowards(s, foe2.x, foe2.y, events, foes);
+        }
+        return undefined;
+      }
+    } else if (stepTowards(s, foe.x, foe.y, events, foes)) return undefined;
     // Blocked: strike the closest enemy fence or wall in reach.
     if (s.side !== 'attacker') return undefined;
     const reach = rangeOf(s);
@@ -531,7 +588,7 @@ export function simulateBattle(
     flank = false,
   ): { dmg: number; crit: boolean; counter: boolean } => {
     const stats = statsOf(s.unit);
-    const counter = target !== null && counterOf(s.unit) === target;
+    const counter = isCounter(s.unit, target);
     const tower = s.unit === 'archer' && s.side === 'defender' && standingTower(pieceAt(s.x, s.y));
     const roll = cfg.luck.rollMin + (cfg.luck.rollMax - cfg.luck.rollMin) * rng.next();
     const crit = rng.chance(cfg.luck.critChance);
@@ -540,7 +597,8 @@ export function simulateBattle(
       (highGround(s) ? rules.highGroundDamage : 1) *
       (cfg.experiment?.effectiveStrength
         ? effective(s, men) * (s.suppressedRound === currentRound ? EFFECTIVE_STRENGTH.suppression : 1)
-        : Math.max(men, s.size * (cfg.experiment?.attackFloor ?? 0))) *
+        : Math.max(men, s.size * (cfg.experiment?.attackFloor ?? 0)) *
+          (ab && s.suppressedRound === currentRound ? ab.volley.suppressionMultiplier : 1)) *
       (flank ? COHESION.flankMultiplier : 1) *
       stats.attack *
       (counter ? cfg.counterMultiplier : 1) *
@@ -612,9 +670,22 @@ export function simulateBattle(
     const wallsCounted = new Set<number>();
     const backX = { attacker: toX('attacker', cols - 1), defender: toX('defender', cols - 1) };
 
+    let phalanxSquads = new Set<number>();
+    let guardedSquads = new Set<number>();
+    let sanctuarySquads = new Set<number>();
+
     for (let round = 1; round <= cfg.maxRounds; round++) {
       currentRound = round;
       const events: SimEvent[] = [];
+      const castUsed = new Set<number>();
+      if (ab || cav) {
+        for (const s of squads) {
+          s.roundDmgCharge = 0;
+          s.roundFeedCharge = 0;
+          s.bracingThisRound = false;
+          s.movedStepsThisRound = 0;
+        }
+      }
 
       // 1. Reserves fill the cells of the fallen.
       for (const side of ['attacker', 'defender'] as const) {
@@ -637,6 +708,82 @@ export function simulateBattle(
           reserve.x = reserve.homeX = spot.x;
           reserve.y = reserve.homeY = spot.y;
           events.push({ t: 'enter', s: reserve.id, x: spot.x, y: spot.y });
+        }
+      }
+
+      // 1b. Combat V3 spatial synergies & spearman brace check.
+      if (syn) {
+        phalanxSquads = new Set<number>();
+        guardedSquads = new Set<number>();
+        sanctuarySquads = new Set<number>();
+        const active = onField();
+        for (const s of active) {
+          if (
+            (s.unit === 'spearman' || s.unit === 'swordsman') &&
+            active.some(
+              (q) =>
+                q.side === s.side &&
+                q !== s &&
+                (q.unit === 'spearman' || q.unit === 'swordsman') &&
+                q.x === s.x &&
+                Math.abs(q.y - s.y) === 1,
+            )
+          ) {
+            phalanxSquads.add(s.id);
+          }
+          if (
+            (s.unit === 'archer' || s.unit === 'catapult') &&
+            !standingTower(pieceAt(s.x, s.y)) &&
+            !highGround(s)
+          ) {
+            const fwd = s.side === 'attacker' ? 1 : -1;
+            if (
+              active.some(
+                (q) =>
+                  q.side === s.side &&
+                  (q.unit === 'levy' || q.unit === 'swordsman' || q.unit === 'spearman') &&
+                  q.x === s.x + fwd &&
+                  q.y === s.y,
+              )
+            ) {
+              guardedSquads.add(s.id);
+            }
+          }
+          if (s.unit === 'healer') {
+            const adj = active.filter(
+              (q) =>
+                q.side === s.side && q.unit !== 'healer' && Math.abs(q.x - s.x) + Math.abs(q.y - s.y) === 1,
+            );
+            if (adj.length >= syn.healerSanctuary.minAllies) {
+              for (const q of adj) sanctuarySquads.add(q.id);
+            }
+          }
+        }
+        for (const side of ['attacker', 'defender'] as const) {
+          const pairs: readonly [SimSynergyId, Set<number>][] = [
+            ['phalanx', phalanxSquads],
+            ['guardedBackline', guardedSquads],
+            ['healerSanctuary', sanctuarySquads],
+          ];
+          for (const [synergy, set] of pairs) {
+            const ids = active.filter((q) => q.side === side && set.has(q.id)).map((q) => q.id);
+            if (ids.length > 0) events.push({ t: 'synergy', side, synergy, squads: ids });
+          }
+        }
+      }
+      if (ab) {
+        const active = onField();
+        const hasAtt = active.some((e) => e.side === 'attacker');
+        const hasDef = active.some((e) => e.side === 'defender');
+        if (hasAtt && hasDef) {
+          for (const s of active) {
+            if (s.unit === 'spearman' && s.charge >= ab.maxCharge) {
+              s.charge = 0;
+              s.bracingThisRound = true;
+              castUsed.add(s.id);
+              events.push({ t: 'cast', s: s.id, ability: 'brace', targets: [s.id] });
+            }
+          }
         }
       }
 
@@ -677,12 +824,137 @@ export function simulateBattle(
 
       // 3. Strikes and heals land together.
       const suppressedNow = new Set<Squad>();
+      const awardHitCharge = (target: Squad, landed: number): void => {
+        if (!ab || landed <= 0) return;
+        if (target.hp > 0) {
+          const canonicalMaxHp = ab.canonicalSquadSize * statsOf(target.unit).hp;
+          const rawGain = Math.round((landed / canonicalMaxHp) * ab.damageChargeScale);
+          const room = Math.max(0, ab.damageChargeCapPerRound - target.roundDmgCharge);
+          const gain = Math.min(room, rawGain);
+          if (gain > 0) {
+            target.roundDmgCharge += gain;
+            addCharge(target, gain);
+          }
+        }
+        for (const h of onField()) {
+          if (h.side !== target.side || h.unit !== 'healer' || h.hp <= 0) continue;
+          if (dist(h.x, h.y, target.x, target.y) > 1) continue;
+          const room = Math.max(0, ab.healerFeedCapPerRound - h.roundFeedCharge);
+          const gain = Math.min(room, ab.chargePerAction.adjacentAllyHit);
+          if (gain > 0) {
+            h.roundFeedCharge += gain;
+            addCharge(h, gain);
+          }
+        }
+      };
+      const applySquadStrike = (
+        attacker: Squad,
+        m: number,
+        target: Squad,
+        dmgBase: number,
+        crit: boolean,
+        counter: boolean,
+        opts?: {
+          chargeHit?: boolean;
+          squadDmgFactor?: number;
+          skipPieceDmg?: boolean;
+          canReflect?: boolean;
+          splashMenCap?: number;
+        },
+      ): void => {
+        const guardedMult = syn && guardedSquads.has(attacker.id) ? syn.guardedBackline.damageMultiplier : 1;
+        const dmg = dmgBase * guardedMult;
+        const cover = attacker.unit === 'archer' ? arrowCover(attacker, target) : 1;
+        const treeCovered = attacker.unit === 'archer' && treeCoverAt(target);
+        const rawFull = dmg * cover;
+        const towerUnder = target.side === 'defender' ? pieceAt(target.x, target.y) : undefined;
+        const breakableTower =
+          towerUnder && standingTower(towerUnder) && towerUnder.hp > 0 ? towerUnder : undefined;
+        const siegeSquadFactor =
+          attacker.unit === 'catapult' && siege
+            ? breakableTower
+              ? 1
+              : standingTower(towerUnder)
+                ? siege.stats.siege
+                : siege.squadFactor
+            : 1;
+        const menScale =
+          opts?.splashMenCap !== undefined ? Math.min(m, opts.splashMenCap) / Math.max(1, m) : 1;
+        const raw = rawFull * siegeSquadFactor * menScale * (opts?.squadDmgFactor ?? 1);
+        const under = shelterOf(target);
+        const shieldPiece = standing(under) ? under : breakableTower;
+        const before = soldiers(target);
+        let piecePart: { piece: number; pieceDmg: number; broken?: true } | undefined;
+        let toSquad = raw;
+        if (target.side === 'defender' && shieldPiece) {
+          const pStats = cfg.pieces[shieldPiece.kind];
+          if (!opts?.skipPieceDmg) {
+            const pieceHit = Math.max(1, Math.round(rawFull * menScale * statsOf(attacker.unit).siege));
+            const pBefore = shieldPiece.hp;
+            shieldPiece.hp = Math.max(0, pBefore - pieceHit);
+            piecePart = {
+              piece: shieldPiece.id,
+              pieceDmg: pBefore - shieldPiece.hp,
+              ...(shieldPiece.hp === 0 && { broken: true as const }),
+            };
+          }
+          toSquad = raw * pStats.bleed;
+        }
+        if (syn && phalanxSquads.has(target.id)) toSquad *= syn.phalanx.incomingMultiplier;
+        if (ab && target.bracingThisRound) toSquad *= ab.brace.incomingMultiplier;
+        const landed = Math.min(target.hp, Math.max(1, Math.round(toSquad)));
+        target.hp -= landed;
+        if (cfg.experiment?.effectiveStrength && attacker.unit === 'archer') suppressedNow.add(target);
+        events.push({
+          t: 'hit',
+          s: attacker.id,
+          to: target.id,
+          dmg: landed,
+          kill: before - soldiers(target),
+          ...(crit && { crit: true as const }),
+          ...(counter && { counter: true as const }),
+          ...(opts?.chargeHit && { charge: true as const }),
+          ...(treeCovered && { cover: true as const }),
+          ...(highGround(attacker) && attacker.unit === 'archer' && { high: true as const }),
+          ...(inWater(attacker) && { wet: true as const }),
+          ...piecePart,
+        });
+        awardHitCharge(target, landed);
+        if (
+          ab &&
+          target.bracingThisRound &&
+          opts?.canReflect !== false &&
+          isMeleeUnit(attacker.unit) &&
+          attacker.hp > 0
+        ) {
+          const maxReflect = Math.round(
+            ab.brace.reflectCapMen *
+              statsOf(target.unit).attack *
+              (isCounter(target.unit, attacker.unit) ? cfg.counterMultiplier : 1),
+          );
+          const refDmg = Math.min(attacker.hp, maxReflect, Math.round(landed * ab.brace.reflectShare));
+          if (refDmg > 0) {
+            const attBefore = soldiers(attacker);
+            attacker.hp -= refDmg;
+            events.push({
+              t: 'hit',
+              s: target.id,
+              to: attacker.id,
+              dmg: refDmg,
+              kill: attBefore - soldiers(attacker),
+            });
+            awardHitCharge(attacker, refDmg);
+          }
+        }
+      };
+
       for (const a of actions) {
         const m = men.get(a.s.id) ?? 0;
         if (a.kind === 'heal') continue;
         if (a.kind === 'wall') {
           const { dmg, crit } = strike(a.s, m, null);
-          const landed = Math.max(1, Math.round(dmg * statsOf(a.s.unit).siege));
+          const guardedMult = syn && guardedSquads.has(a.s.id) ? syn.guardedBackline.damageMultiplier : 1;
+          const landed = Math.max(1, Math.round(dmg * guardedMult * statsOf(a.s.unit).siege));
           const before = a.piece.hp;
           a.piece.hp = Math.max(0, before - landed);
           events.push({
@@ -693,6 +965,7 @@ export function simulateBattle(
             ...(crit && { crit: true as const }),
             ...(before > 0 && a.piece.hp === 0 && { broken: true as const }),
           });
+          if (ab && !castUsed.has(a.s.id)) addCharge(a.s, ab.chargePerAction.wall);
           continue;
         }
         if (a.to.hp <= 0) {
@@ -706,68 +979,165 @@ export function simulateBattle(
           flank = onField().some((q) => q.side === a.to.side && progress(q) > progress(a.to));
         }
         const { dmg, crit, counter } = strike(a.s, m, a.to.unit, flank);
-        const cover = a.s.unit === 'archer' ? arrowCover(a.s, a.to) : 1;
-        const treeCovered = a.s.unit === 'archer' && treeCoverAt(a.to);
-        const rawFull = dmg * cover;
-        // Siege experiment: against ordinary squads the catapult is weak; against the archer on a tower it hits
-        // hard (and breaks breakable V2 towers), and what it aims at a wall goes to the wall below.
-        const towerUnder = a.to.side === 'defender' ? pieceAt(a.to.x, a.to.y) : undefined;
-        const breakableTower =
-          towerUnder && standingTower(towerUnder) && towerUnder.hp > 0 ? towerUnder : undefined;
-        const squadFactor =
-          a.s.unit === 'catapult' && siege
-            ? breakableTower
-              ? 1
-              : standingTower(towerUnder)
-                ? siege.stats.siege
-                : siege.squadFactor
-            : 1;
-        const raw = rawFull * squadFactor;
-        const under = shelterOf(a.to);
-        const shieldPiece = standing(under) ? under : breakableTower;
-        const before = soldiers(a.to);
-        let piecePart: { piece: number; pieceDmg: number; broken?: true } | undefined;
-        let toSquad = raw;
-        if (a.to.side === 'defender' && shieldPiece) {
-          const pStats = cfg.pieces[shieldPiece.kind];
-          const pieceHit = Math.max(1, Math.round(rawFull * statsOf(a.s.unit).siege));
-          const pBefore = shieldPiece.hp;
-          shieldPiece.hp = Math.max(0, pBefore - pieceHit);
-          piecePart = {
-            piece: shieldPiece.id,
-            pieceDmg: pBefore - shieldPiece.hp,
-            ...(shieldPiece.hp === 0 && { broken: true as const }),
-          };
-          toSquad = raw * pStats.bleed;
+        let chargeHit = false;
+        let strikeDmg = dmg;
+        if (
+          cav &&
+          a.s.unit === 'cavalry' &&
+          Math.max(a.s.movedStepsThisRound, a.s.movedStepsPrevRound) >= cav.chargeMinSteps
+        ) {
+          chargeHit = true;
+          strikeDmg *= cav.chargeMultiplier;
+          a.s.movedStepsPrevRound = 0;
+          a.s.movedStepsThisRound = 0;
         }
-        const landed = Math.min(a.to.hp, Math.max(1, Math.round(toSquad)));
-        a.to.hp -= landed;
-        if (cfg.experiment?.effectiveStrength && a.s.unit === 'archer') suppressedNow.add(a.to);
-        events.push({
-          t: 'hit',
-          s: a.s.id,
-          to: a.to.id,
-          dmg: landed,
-          kill: before - soldiers(a.to),
-          ...(crit && { crit: true as const }),
-          ...(counter && { counter: true as const }),
-          ...(treeCovered && { cover: true as const }),
-          ...(highGround(a.s) && a.s.unit === 'archer' && { high: true as const }),
-          ...(inWater(a.s) && { wet: true as const }),
-          ...piecePart,
-        });
+
+        if (ab && a.s.unit === 'swordsman' && a.s.charge >= ab.maxCharge) {
+          a.s.charge = 0;
+          castUsed.add(a.s.id);
+          const primaryFactor =
+            1 + (ab.cleave.primaryMultiplier - 1) * (Math.min(m, ab.canonicalSquadSize) / Math.max(1, m));
+          applySquadStrike(a.s, m, a.to, strikeDmg, crit, counter, {
+            squadDmgFactor: primaryFactor,
+          });
+          const adjFoes = onField().filter(
+            (e) =>
+              e.side !== a.s.side &&
+              e.hp > 0 &&
+              e !== a.to &&
+              dist(a.to.x, a.to.y, e.x, e.y) <= ab.cleave.splashRange,
+          );
+          const splash = pickOne(adjFoes);
+          if (splash) {
+            let splashFlank = false;
+            if (cfg.experiment?.cohesion && a.s.y !== splash.y) {
+              const progress = (q: Squad): number => (q.side === 'attacker' ? q.x : -q.x);
+              splashFlank = onField().some((q) => q.side === splash.side && progress(q) > progress(splash));
+            }
+            const splashStrike = strike(a.s, m, splash.unit, splashFlank);
+            applySquadStrike(a.s, m, splash, splashStrike.dmg, splashStrike.crit, splashStrike.counter, {
+              squadDmgFactor: ab.cleave.splashMultiplier,
+              splashMenCap: ab.cleave.splashCapMen,
+              skipPieceDmg: true,
+              canReflect: false,
+            });
+          }
+          events.push({
+            t: 'cast',
+            s: a.s.id,
+            ability: 'cleave',
+            targets: splash ? [a.to.id, splash.id] : [a.to.id],
+          });
+        } else if (ab && a.s.unit === 'archer' && a.s.charge >= ab.maxCharge) {
+          a.s.charge = 0;
+          castUsed.add(a.s.id);
+          applySquadStrike(a.s, m, a.to, strikeDmg, crit, counter, {
+            squadDmgFactor: ab.volley.primaryMultiplier,
+            canReflect: false,
+          });
+          a.to.suppressedRound = round + 1;
+          const nearPrimary = onField().filter(
+            (e) =>
+              e.side !== a.s.side &&
+              e.hp > 0 &&
+              e !== a.to &&
+              dist(a.to.x, a.to.y, e.x, e.y) <= ab.volley.secondaryRange,
+          );
+          const inReachFoes =
+            nearPrimary.length > 0
+              ? nearPrimary
+              : onField().filter(
+                  (e) =>
+                    e.side !== a.s.side &&
+                    e.hp > 0 &&
+                    e !== a.to &&
+                    dist(fightX(a.s), a.s.y, fightX(e), e.y) <= rangeOf(a.s),
+                );
+          const sec = pickOne(inReachFoes);
+          if (sec) {
+            let secFlank = false;
+            if (cfg.experiment?.cohesion && a.s.y !== sec.y) {
+              const progress = (q: Squad): number => (q.side === 'attacker' ? q.x : -q.x);
+              secFlank = onField().some((q) => q.side === sec.side && progress(q) > progress(sec));
+            }
+            const secStrike = strike(a.s, m, sec.unit, secFlank);
+            applySquadStrike(a.s, m, sec, secStrike.dmg, secStrike.crit, secStrike.counter, {
+              squadDmgFactor: ab.volley.secondaryMultiplier,
+              canReflect: false,
+            });
+            sec.suppressedRound = round + 1;
+          }
+          events.push({
+            t: 'cast',
+            s: a.s.id,
+            ability: 'volley',
+            targets: sec ? [a.to.id, sec.id] : [a.to.id],
+          });
+        } else {
+          applySquadStrike(a.s, m, a.to, strikeDmg, crit, counter, { chargeHit });
+          if (ab && !castUsed.has(a.s.id)) addCharge(a.s, ab.chargePerAction.attack);
+        }
       }
       for (const s of suppressedNow) s.suppressedRound = round + 1;
       for (const a of actions) {
-        if (a.kind !== 'heal' || a.to.hp <= 0) continue;
+        if (a.kind !== 'heal') continue;
+        if (ab && a.s.unit === 'healer' && a.s.charge >= ab.maxCharge && a.s.hp > 0) {
+          const wounded = onField().filter(
+            (t) =>
+              t.side === a.s.side &&
+              t !== a.s &&
+              t.hp > 0 &&
+              t.hp < t.maxHp &&
+              dist(a.s.x, a.s.y, t.x, t.y) <= ab.massMend.radius,
+          );
+          if (wounded.length > 0) {
+            a.s.charge = 0;
+            castUsed.add(a.s.id);
+            const healedIds: number[] = [];
+            for (const t of wounded) {
+              const sancMult =
+                syn && sanctuarySquads.has(t.id) ? syn.healerSanctuary.healReceivedMultiplier : 1;
+              const amount = Math.min(
+                t.maxHp - t.hp,
+                Math.round(
+                  (men.get(a.s.id) ?? 0) * cfg.units.healer.heal * ab.massMend.healMultiplier * sancMult,
+                ),
+              );
+              if (amount <= 0) continue;
+              const before = soldiers(t);
+              t.hp += amount;
+              healedIds.push(t.id);
+              events.push({ t: 'heal', s: a.s.id, to: t.id, hp: amount, back: soldiers(t) - before });
+            }
+            if (healedIds.length > 0) {
+              let cohesionGain = 0;
+              if (cohesionOn) {
+                const beforeCoh = coh[a.s.side];
+                coh[a.s.side] = Math.min(ab.massMend.maxCohesion, coh[a.s.side] + ab.massMend.cohesionGain);
+                cohesionGain = Math.round((coh[a.s.side] - beforeCoh) * 10) / 10;
+              }
+              events.push({
+                t: 'cast',
+                s: a.s.id,
+                ability: 'massMend',
+                targets: healedIds,
+                ...(cohesionGain > 0 && { cohesionGain }),
+              });
+            }
+            continue;
+          }
+        }
+        if (a.to.hp <= 0) continue;
+        const sancMult = syn && sanctuarySquads.has(a.to.id) ? syn.healerSanctuary.healReceivedMultiplier : 1;
         const amount = Math.min(
           a.to.maxHp - a.to.hp,
-          Math.round((men.get(a.s.id) ?? 0) * cfg.units.healer.heal),
+          Math.round((men.get(a.s.id) ?? 0) * cfg.units.healer.heal * sancMult),
         );
         if (amount <= 0) continue;
         const before = soldiers(a.to);
         a.to.hp += amount;
         events.push({ t: 'heal', s: a.s.id, to: a.to.id, hp: amount, back: soldiers(a.to) - before });
+        if (ab && !castUsed.has(a.s.id)) addCharge(a.s, ab.chargePerAction.heal);
       }
 
       // 4. Deaths, then routs.
@@ -787,7 +1157,11 @@ export function simulateBattle(
         // A defender directly behind a standing wall (one cell toward the enemy holds it) holds firm.
         const front = pieceAt(s.x - 1, s.y);
         if (s.side === 'defender' && standing(front) && cfg.pieces[front.kind].noRout) continue;
-        if (!rng.chance(cfg.luck.routChance)) continue;
+        const routChance =
+          syn && sanctuarySquads.has(s.id)
+            ? cfg.luck.routChance * syn.healerSanctuary.routMultiplier
+            : cfg.luck.routChance;
+        if (!rng.chance(routChance)) continue;
         s.state = 'fled';
         s.fledMen = soldiers(s);
         vacancies[s.side].push({
@@ -825,6 +1199,12 @@ export function simulateBattle(
           }
         for (const side of ['attacker', 'defender'] as const)
           events.push({ t: 'cohesion', side, v: Math.round(coh[side] * 10) / 10 });
+      }
+      if (ab && cfg.simVersion === 6) {
+        for (const s of onField()) events.push({ t: 'charge', s: s.id, v: s.charge });
+      }
+      if (cav) {
+        for (const s of squads) s.movedStepsPrevRound = s.movedStepsThisRound;
       }
 
       rounds.push(events);

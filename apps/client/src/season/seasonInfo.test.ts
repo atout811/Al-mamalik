@@ -71,4 +71,24 @@ describe('season info', () => {
     expect(text).toContain('مرسوم اليوم');
     expect(text).toContain('موسم الحصاد');
   });
+
+  it('shows the active combat ruleset badge for V2 and V3 seasons', () => {
+    const v2 = seasonInfoSheet({
+      roomName: 'الغرفة',
+      day: 1,
+      totalDays: 7,
+      combatV2: true,
+      onClose: () => undefined,
+    });
+    expect(JSON.stringify(v2.blocks)).toContain('القواعد الجديدة (تجريبي)');
+
+    const v3 = seasonInfoSheet({
+      roomName: 'الغرفة',
+      day: 1,
+      totalDays: 7,
+      combatV3: true,
+      onClose: () => undefined,
+    });
+    expect(JSON.stringify(v3.blocks)).toContain('معارك V3');
+  });
 });

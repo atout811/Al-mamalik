@@ -4,7 +4,9 @@
  * Only a hint for the player: the server's sim decides every battle (architecture rule 4).
  */
 import {
+  ALL_SIM_UNITS,
   BATTLE_SIM,
+  COUNTERS_V3,
   DUMMY_ARMIES,
   expandTemplate,
   SIM_UNITS,
@@ -52,7 +54,15 @@ export const FORECAST = {
   weak: 0.6,
 } as const;
 
-const total = (c: SimCounts): number => SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+const total = (c: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+
+const hasCavalry = (a: SimCounts, b: SimCounts): boolean => (a.cavalry ?? 0) > 0 || (b.cavalry ?? 0) > 0;
+
+const unitCounters = (u: SimUnit, v3: boolean): readonly SimUnit[] => {
+  if (v3) return COUNTERS_V3[u] ?? [];
+  const b = BATTLE_SIM.counters[u];
+  return b ? [b] : [];
+};
 
 /** The "balanced" dummy's mix, scaled to a head count: the guess when only the size is known. */
 export function guessMix(approx: number): SimCounts {
@@ -67,19 +77,20 @@ export function guessMix(approx: number): SimCounts {
 /** Damage per round a side deals into another, with counters weighted by how much of the target they hit. */
 function damageInto(from: SimCounts, into: SimCounts): number {
   const n = total(into) || 1;
+  const v3 = hasCavalry(from, into);
   let out = 0;
-  for (const u of SIM_UNITS) {
+  for (const u of ALL_SIM_UNITS) {
     const men = from[u] ?? 0;
     if (!men) continue;
-    const beats = BATTLE_SIM.counters[u];
-    const share = beats ? (into[beats] ?? 0) / n : 0;
+    const beats = unitCounters(u, v3);
+    const share = Math.min(1, beats.reduce((s, b) => s + (into[b] ?? 0), 0) / n);
     out += men * BATTLE_SIM.units[u].attack * (1 + (BATTLE_SIM.counterMultiplier - 1) * share);
   }
   return out;
 }
 
 const hitPoints = (c: SimCounts, fortLevel = 0): number =>
-  SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0) * BATTLE_SIM.units[u].hp, 0) *
+  ALL_SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0) * BATTLE_SIM.units[u].hp, 0) *
   (FORECAST.fortHp[fortLevel] ?? FORECAST.fortHp.at(-1) ?? 1);
 
 const healing = (c: SimCounts): number =>
@@ -87,12 +98,13 @@ const healing = (c: SimCounts): number =>
 
 /** The counter pairing with the most soldiers on both ends (my unit → their unit), or null. */
 function bestCounter(from: SimCounts, into: SimCounts): { from: SimUnit; to: SimUnit } | null {
+  const v3 = hasCavalry(from, into);
   let best: { from: SimUnit; to: SimUnit; n: number } | null = null;
-  for (const u of SIM_UNITS) {
-    const beats = BATTLE_SIM.counters[u];
-    if (!beats) continue;
-    const n = Math.min(from[u] ?? 0, into[beats] ?? 0);
-    if (n > 0 && (!best || n > best.n)) best = { from: u, to: beats, n };
+  for (const u of ALL_SIM_UNITS) {
+    for (const beats of unitCounters(u, v3)) {
+      const n = Math.min(from[u] ?? 0, into[beats] ?? 0);
+      if (n > 0 && (!best || n > best.n)) best = { from: u, to: beats, n };
+    }
   }
   return best ? { from: best.from, to: best.to } : null;
 }

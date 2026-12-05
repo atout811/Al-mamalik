@@ -20,8 +20,9 @@ import {
   type TrainingEntryView,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { rosterUnits } from '../rules.ts';
+import { isCombatV3, rosterUnits } from '../rules.ts';
 import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
+import { CAVALRY_W, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
 import { COLORS, Patch, WORLD, kitText, setKitText } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { UNIT_DEFS, buildingTexture, unitTexture, type Faction, type TsUnit } from '../ui/tsAssets.ts';
@@ -36,7 +37,7 @@ import {
   affordableCount,
   barracksLevel,
   countTotal,
-  counterOf,
+  countersOf,
   trainBlocker,
   trainSummary,
   unitLockedText,
@@ -79,6 +80,7 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   archer: 'archer',
   healer: 'monk',
   catapult: 'pawn',
+  cavalry: 'lancer',
 };
 
 const GAP = 8;
@@ -87,11 +89,28 @@ const BTN_W = 104;
 
 export type StripTileRect = { x: number; y: number; w: number; h: number };
 
-/** Pure RTL geometry for the horizontal unit portrait strip (`>= 44 px` wide at `360 / 390 / 430` px). */
+/** Pure RTL geometry for the horizontal unit portrait strip (`>= 44×44 px` at `360 / 390 / 430` px). */
 export function trainStripGeometry(w: number, count: number): StripTileRect[] {
   const n = Math.max(1, count);
   const gap = n >= 6 ? 4 : 6;
   const tw = Math.floor((w - gap * (n - 1)) / n);
+  if (n >= 6 && tw < 44) {
+    const cols = 4;
+    const g2 = 6;
+    const rowGap = 4;
+    const cw = Math.floor((w - g2 * (cols - 1)) / cols);
+    const ch = 44;
+    return Array.from({ length: n }, (_, i) => {
+      const row = i < cols ? 0 : 1;
+      const col = i < cols ? i : i - cols;
+      return {
+        x: w - cw - col * (cw + g2),
+        y: row * (ch + rowGap),
+        w: cw,
+        h: ch,
+      };
+    });
+  }
   const th = 72;
   return Array.from({ length: n }, (_, i) => ({
     x: w - tw - i * (tw + gap),
@@ -106,6 +125,10 @@ function unitIcon(scene: Phaser.Scene, faction: Faction, u: SimUnit, x: number, 
   if (u === 'catapult') {
     ensureCatapultArt(scene, faction);
     return scene.add.image(x, y + size * 0.1, catapultIconKey(faction)).setScale(size / CATAPULT_W);
+  }
+  if (u === 'cavalry') {
+    ensureCavalryArt(scene, faction);
+    return scene.add.image(x, y + size * 0.08, cavalryIconKey(faction)).setScale(size / CAVALRY_W);
   }
   const sprite = SPRITE[u];
   const key = unitTexture(faction, sprite, 'idle' as never);
@@ -221,9 +244,9 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
               pillBtn(
                 scene,
                 12,
-                60,
+                58,
                 108,
-                42,
+                44,
                 confirm ? 'أكيد، الغيها' : 'إلغاء البناء',
                 0x8a2a20,
                 scrolled,
@@ -367,16 +390,16 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
         ).find((o) => o.kind === 'upgrade') ?? null)
       : null;
 
-  const h = 112;
+  const h = units.length >= 7 ? 138 : 120;
   const sig = `ustrip:${r.id}:${level}:${selected}:${ui.faction}:${units.length}:${qEntry?.status ?? ''}:${upOpt?.blocked ?? ''}:${upOpt?.short?.length ?? 0}:${ui.busy}`;
   return {
     k: 'custom',
     h,
     sig,
     draw: ({ scene, parent, w, scrolled }) => {
-      // Top header bar (0..34)
+      // Top header bar (0..44)
       parent.add(
-        kitText(scene, w, 16, `ثكنة م ${arDigits(level)} · الدفعة لحد ${arDigits(cap)}`, {
+        kitText(scene, w, 22, `ثكنة م ${arDigits(level)} · الدفعة لحد ${arDigits(cap)}`, {
           size: 14,
           bold: true,
           color: COLORS.ink,
@@ -384,7 +407,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
       );
       if (qEntry) {
         parent.add(
-          kitText(scene, 0, 16, 'بتترقّى…', { size: 13, bold: true, color: '#7a5208' }).setOrigin(0, 0.5),
+          kitText(scene, 0, 22, 'بتترقّى…', { size: 13, bold: true, color: '#7a5208' }).setOrigin(0, 0.5),
         );
       } else if (upOpt) {
         const off = ui.busy || !!upOpt.blocked || !!upOpt.short?.length;
@@ -395,7 +418,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
             0,
             0,
             106,
-            34,
+            44,
             lbl,
             off ? 0x6f685f : 0x2d748f,
             scrolled,
@@ -410,22 +433,23 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
         );
       } else {
         parent.add(
-          kitText(scene, 0, 16, 'أعلى مستوى ✓', { size: 12, bold: true, color: COLORS.good }).setOrigin(
+          kitText(scene, 0, 22, 'أعلى مستوى ✓', { size: 12, bold: true, color: COLORS.good }).setOrigin(
             0,
             0.5,
           ),
         );
       }
 
-      // Horizontal RTL unit portrait strip (38..110)
+      // Horizontal RTL unit portrait strip (reflows to 2 rows when single-row < 44 px)
       const rects = trainStripGeometry(w, units.length);
-      const stripY = 38;
+      const stripY = 45;
       units.forEach((u, i) => {
         const rect = rects[i];
         if (!rect) return;
+        const compact = rect.h < 60;
         const open = unitUnlocked(u, level);
         const active = u === selected;
-        const tile = scene.add.container(rect.x, stripY);
+        const tile = scene.add.container(rect.x, stripY + rect.y);
         const bg = scene.add
           .rectangle(rect.w / 2, rect.h / 2, rect.w, rect.h, active ? 0xfff3cc : WORLD.paper, 1)
           .setRounded(10)
@@ -433,10 +457,10 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
         tile.add(bg);
         if (!open) tile.setAlpha(0.6);
 
-        const icon = unitIcon(scene, ui.faction, u, rect.w / 2, 24, 38);
+        const icon = unitIcon(scene, ui.faction, u, rect.w / 2, compact ? 15 : 24, compact ? 22 : 38);
         if (icon) tile.add(icon);
-        const nm = kitText(scene, rect.w / 2, 56, UNIT_NAME[u], {
-          size: 11,
+        const nm = kitText(scene, rect.w / 2, compact ? 35 : 56, UNIT_NAME[u], {
+          size: compact ? 10 : 11,
           bold: true,
           color: COLORS.ink,
           align: 'center',
@@ -445,12 +469,13 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
         tile.add(nm);
 
         if (!open) {
-          const pillW = Math.min(rect.w - 8, 42);
+          const pillW = Math.min(rect.w - 10, 38);
+          const lockY = compact ? 9 : 11;
           const lockBg = scene.add
-            .rectangle(rect.w / 2, 11, pillW, 16, 0xf0e2c0, 0.95)
+            .rectangle(rect.w / 2, lockY, pillW, compact ? 14 : 16, 0xf0e2c0, 0.95)
             .setRounded(6)
             .setStrokeStyle(1, 0x8a2a20, 0.9);
-          const lock = kitText(scene, rect.w / 2, 11, `🔒 م${arDigits(TRAIN_UNITS[u].unlockLevel)}`, {
+          const lock = kitText(scene, rect.w / 2, lockY, `🔒 م${arDigits(TRAIN_UNITS[u].unlockLevel)}`, {
             size: 10,
             bold: true,
             color: COLORS.bad,
@@ -484,52 +509,56 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
   const summary = trainSummary(ui.economy, level, u, count, ui.now, ui.durationMultiplier);
   const shortIds = new Set(summary.short.map((s) => s.id));
   const presets = [5, 10, 20].filter((n) => n <= cap);
-  const h = 236;
+  const v3 = isCombatV3();
+  const h = 222;
 
   return {
     k: 'custom',
     h,
-    sig: `uorder:${r.id}:${level}:${u}:${count}:${can}:${blocker ?? ''}:${summary.durationMs}:${[...shortIds].join()}:${ui.busy}:${ui.faction}`,
+    sig: `uorder:${r.id}:${level}:${u}:${count}:${can}:${blocker ?? ''}:${summary.durationMs}:${[...shortIds].join()}:${ui.busy}:${ui.faction}:${v3}`,
     draw: ({ scene, parent, w, scrolled }) => {
       const card = rowFrame(scene, 0, w, h, false);
 
-      // 1) Unit identity (y = 8..48)
-      const icon = unitIcon(scene, ui.faction, u, w - 32, 29, 44);
+      // 1) Unit identity (y = 6..41)
+      const icon = unitIcon(scene, ui.faction, u, w - 32, 24, 38);
       if (icon) card.add(icon);
       const tx = w - 60;
-      card.add(kitText(scene, tx, 19, UNIT_NAME[u], { size: 16, bold: true }).setOrigin(1, 0.5));
+      card.add(kitText(scene, tx, 14, UNIT_NAME[u], { size: 16, bold: true }).setOrigin(1, 0.5));
       card.add(
-        kitText(scene, 12, 19, `${arDigits(def.seconds)} ث للجندي`, {
+        kitText(scene, 12, 14, `${arDigits(def.seconds)} ث للجندي`, {
           size: 12,
           bold: true,
           color: COLORS.inkSoft,
         }).setOrigin(0, 0.5),
       );
-      const role = kitText(scene, tx, 39, UNIT_ROLE[u], { size: 12, color: COLORS.inkSoft }).setOrigin(
+      const role = kitText(scene, tx, 32, UNIT_ROLE[u], { size: 12, color: COLORS.inkSoft }).setOrigin(
         1,
         0.5,
       );
       if (role.width > tx - 14) role.setScale((tx - 14) / role.width);
       card.add(role);
 
-      // 2) Counter hints (y = 52..74)
-      const { beats, beatenBy } = counterOf(u);
-      if (beats || beatenBy) {
+      // 2) Counter hints (y = 40..57)
+      const { beats, beatenBy } = countersOf(u, v3);
+      if (beats.length || beatenBy.length) {
         let cx = w - 14;
-        const drawMark = (label: string, other: SimUnit, good: boolean) => {
-          const t = kitText(scene, cx, 62, label, {
+        const drawMark = (label: string, others: readonly SimUnit[], good: boolean) => {
+          const t = kitText(scene, cx, 48, label, {
             size: 12,
             bold: true,
             color: good ? COLORS.good : COLORS.bad,
           }).setOrigin(1, 0.5);
           card.add(t);
-          cx -= t.width + 6;
-          const mi = unitIcon(scene, ui.faction, other, cx - 11, 62, 22);
-          if (mi) card.add(mi);
-          cx -= 22 + 12;
+          cx -= t.width + 5;
+          for (const other of others) {
+            const mi = unitIcon(scene, ui.faction, other, cx - 10, 48, 18);
+            if (mi) card.add(mi);
+            cx -= 22;
+          }
+          cx -= 8;
         };
-        if (beats) drawMark('بيغلب', beats, true);
-        if (beatenBy) drawMark('بيخسر قدام', beatenBy, false);
+        if (beats.length) drawMark('بيغلب', beats, true);
+        if (beatenBy.length) drawMark('بيخسر قدام', beatenBy, false);
       } else {
         const hint =
           u === 'catapult'
@@ -537,19 +566,19 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
             : u === 'healer'
               ? 'بيعالج الفرق اللي جنبه في المعركة'
               : 'وحدة عامة رخيصة بدون مضاد';
-        card.add(kitText(scene, w - 14, 62, hint, { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5));
+        card.add(kitText(scene, w - 14, 48, hint, { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5));
       }
 
-      // 3) Stepper row (y = 78..120, 42 px tall)
-      const stepY = 78;
+      // 3) Stepper row (y = 60..104, 44 px tall)
+      const stepY = 60;
       const mid = w / 2;
       const boxW = 86;
       const stepW = 54;
       const box = scene.add
-        .rectangle(mid, stepY + 21, boxW, 40, 0xfbf3df, 1)
+        .rectangle(mid, stepY + 22, boxW, 42, 0xfbf3df, 1)
         .setRounded(8)
         .setStrokeStyle(2, 0x8a6a3b, 1);
-      const val = kitText(scene, mid, stepY + 21, arDigits(count), {
+      const val = kitText(scene, mid, stepY + 22, arDigits(count), {
         size: 20,
         bold: true,
         color: COLORS.ink,
@@ -562,7 +591,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
           mid - boxW / 2 - 8 - stepW,
           stepY,
           stepW,
-          42,
+          44,
           '−',
           count <= 1 ? 0x6f685f : 0xb8453b,
           scrolled,
@@ -578,7 +607,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
           mid + boxW / 2 + 8,
           stepY,
           stepW,
-          42,
+          44,
           '+',
           count >= cap ? 0x6f685f : 0x3d6fa5,
           scrolled,
@@ -589,7 +618,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
         ),
       );
 
-      // 4) Quick presets row (y = 124..164, 40 px tall)
+      // 4) Quick presets row (y = 109..153, 44 px tall)
       const qGap = 6;
       const innerW = w - 24;
       const weights = [...presets.map(() => 1), 1.65];
@@ -605,9 +634,9 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
           pillBtn(
             scene,
             qx,
-            125,
+            109,
             bw,
-            38,
+            44,
             last ? (can > 0 ? `الأقصى ${arDigits(can)}` : 'الأقصى') : arDigits(presetVal ?? 0),
             activePreset ? 0x1f4e63 : 0x2d748f,
             scrolled,
@@ -626,24 +655,24 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
         qx -= qGap;
       });
 
-      // 5) Cost + total time (y = 166..186)
-      card.add(costLine(scene, w - 12, 175, summary.cost, shortIds, w - 110));
+      // 5) Cost + total time (y = 155..171)
+      card.add(costLine(scene, w - 12, 163, summary.cost, shortIds, w - 110));
       card.add(
-        kitText(scene, 12, 175, durationText(summary.durationMs), {
+        kitText(scene, 12, 163, durationText(summary.durationMs), {
           size: 13,
           bold: true,
           color: '#7a5208',
         }).setOrigin(0, 0.5),
       );
 
-      // 6) Primary CTA (y = 188..234, 44 px tall)
+      // 6) Primary CTA (y = 175..219, 44 px tall)
       const disabled = ui.busy || !!blocker || summary.short.length > 0;
       const ctaFill = disabled ? 0x6f685f : 0x2d748f;
       card.add(
         pillBtn(
           scene,
           12,
-          188,
+          175,
           w - 24,
           44,
           `درّب ${arDigits(count)} ${UNIT_PLURAL[u]}`,

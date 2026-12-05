@@ -131,6 +131,7 @@ export function SeasonMapScreen({
   roomId,
   roomName,
   combatV2 = false,
+  combatV3 = false,
   isOwner,
   onLobby,
   onHome,
@@ -140,6 +141,8 @@ export function SeasonMapScreen({
   roomName: string;
   /** The season fights with the Combat V2 test rules (badge only; the unit lists read `rules.ts`). */
   combatV2?: boolean;
+  /** The season fights with the Combat V3 rules (badge only; the unit lists read `rules.ts`). */
+  combatV3?: boolean;
   isOwner: boolean;
   onLobby: () => void;
   onHome: () => void;
@@ -2177,6 +2180,7 @@ export function SeasonMapScreen({
             rank: map.rank ?? null,
             decree: map.decree ?? null,
             combatV2,
+            combatV3,
             onClose: () => {
               setDecreeOpen(false);
               nav.close('decree');

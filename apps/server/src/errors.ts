@@ -105,6 +105,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   bad_speed: 'Pick one of the offered speeds.',
   bad_truce: 'The night truce is on or off.',
   bad_combat_v2: 'Combat V2 is on or off.',
+  bad_combat_v3: 'Combat V3 is on or off.',
   training_queue_full: 'Wait for a training slot or cancel a waiting order.',
   no_army:
     'Select troops that are standing in the source region (not marching), and keep at least one soldier in the column that marches on.',

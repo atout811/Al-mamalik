@@ -1,55 +1,24 @@
 # Progress
 
-## Current handoff — Combat V2 (2026-12-04)
+## Current handoff — Combat V3, Heavy Cavalry & Arena Redesign (2026-12-06)
 
-**Resume here, not the historical build plan below.** The director approved the Combat V2 direction after the
-five-agent design review: make formation choices meaningful, improve battle readability and spectacle, and
-make losses explainable. Preserve async fairness, 21:00 Cairo clash, server authority, seeded replay, Phaser
-only, Arabic RTL and Tiny Swords art. The 21:00 clash is approved but still not wired in production.
+**Resume here, not the historical build plan below.** On `2026-12-06`, Hesham delegated final combat/art decisions to the review team (`game-director` + `combat-designer` + `art-director` + `cross-reviewer`) to complete and ship `Combat V3` (`simVersion: 6`), Heavy Cavalry (`cavalry`), Battlefield Arena Redesign, and R3 Guard Fix.
 
 ### Checkout and state
 
-- **UI/UX overhaul checkpoint (2026-12-05, client-only):** Hesham approved Option A (Unified 3-tab Region Sheet), Zero-Scroll Training, Fixed 4-Tab Bottom Nav Bar, and Smart Next-Step Advisor Pill (`docs/decisions.md`, `docs/visual-language.md`). Implemented in `apps/client` with zero server/shared-rule changes:
-  - `ui/panel/blocks.ts` & `PanelScene.ts`: added `scrollKey` (resets body scroll on tab change) and `topBar` custom-block signature tracking.
-  - `season/regionBuildCard.ts`, `season/trainCard.ts`, `season/regionCard.ts`: unified own-region sheet with pinned 3-tab bar (`الأرض والبناء` · `التدريب` · `الجيش`), slot buildings at top with 2×2 empty-slot picker (no pagination) and 1-tap `درّب` shortcut on barracks, zero-scroll trainer (`headerAndUnitStrip` + `selectedUnitOrderCard` + queue) with auto-selected first unlocked unit and 1-tap `ابني ثكنة هنا` when missing. `SeasonMapScene.ts` and `mapBuild.ts` route own-region/building taps straight into the unified sheet (`barracks` -> `'train'`, empty slot -> `'build'` expanded) while preserving standing buildings, `paid()` flying resources, and `workDock` (with `setBottomOffset`).
-  - `season/bottomNav.ts`, `season/myArmiesCard.ts`, `season/nextAction.ts`, `season/inboxCard.ts`, `season/journalCard.ts`, `season/seasonNav.ts`, `season/SeasonMapScreen.tsx`, `styles.css`: replaced side `map-tools-host` with fixed 4-tab RTL WoodTable bottom bar (`العالم`/`أرضك` · `جيوشي` · `الأخبار` · `المزيد`), added `جيوشك` sheet (`myArmiesSheet`), unified `الأخبار` switcher between Reports and Journal, slimmed `المزيد` menu, and added dismissible `advisorPillBlock` (`computeNextAction`).
-  - New tests: `season/regionBuildCard.test.ts` (5 tests), `season/bottomNav.test.ts` (3 tests), `season/nextAction.test.ts` (3 tests). Client verification: `pnpm exec vitest run apps/client` (54 files / 1,143 tests passed), `pnpm -r typecheck` clean, `pnpm exec eslint apps/client/src` clean, `pnpm format:check` clean.
-  - **Playwright visual verification (`390×844` DPR 2 & `360×640` DPR 2, 0 browser errors):** inspected all 7 live screens (`map` + bottom nav + advisor pill, unified `الأرض والبناء` with expanded 2×2 slot picker, `ابني ثكنة هنا` CTA, Zero-Scroll Trainer with live training queue at `390×844` and `360×640`, `جيوشك`, and `الأخبار`). Fixed `buildUi.ts` `rowButton` Phaser 4 hit zone, `PanelScene.ts` `renderChips` long-label scaling, `trainCard.ts` lock badge pill, `regionBuildCard.ts` single-row status chips, `myArmiesCard.ts` empty-troop CTA & parenthesis count formatting (`· ٥` -> `(٥ جندي)`). Physical phone touch/Arabic font check remains open before production deploy.
-- Owner workflow decision (2026-12-04): continue approved work autonomously through checkpoints, report
-  results/decisions, and pause only for material unapproved decisions or concrete blockers. Both instruction files updated.
-- Daily clash shared-clock checkpoint (2026-12-04): `time/clash.ts` and `config/season.ts` implement 18:00
-  eligible cutoff, 21:00 Cairo clash and immediate warning; accelerated virtual civil clocks scale each phase.
-  Morning uses 09:00 (existing convention, exact hour was unspecified). Four tests passed for boundaries,
-  DST, speed 8 and rollover; shared typecheck passed. Not connected to server yet. No live scheduling change.
-- Daily clash staged server checkpoint (2026-12-04): internal per-season `config.dailyClash` flag (not
-  enabled by season creation yet). `services/clock.ts`, `march.ts`, `journal.ts`, `events.ts` implement direct
-  adjacency, immediate warning, shared clash/journal transaction, dispatch order, morning return, season-end
-  rejection, season-scoped due-event processing and fail-closed guard for missing/pending/failed events.
-  Map payload and warning sheet expose dominant type; exact counts stay tower-level-2 gated. Map target
-  picker respects adjacency and ignores truce for flagged seasons. Five staged integration tests pass,
-  including post-cutoff deferral, instant warning/tower privacy, same-region residual bandit garrison,
-  no duplicate battle/journal, final season cutoff and a missing clash refusing recalls. Shared clock tests
-  passed. No live season converted, no migration or deployment. Full regression in progress.
-- Daily clash continuation (2026-12-04): `AppDeps.dailyClash` can stage a fresh season atomically with its
-  first 21:00 journal and no night truce; not enabled in production `main.ts`. Inbox warning includes the
-  permitted dispatch intel. Owner approved one remaining free guard pool per region per clash; GDD §7
-  and decisions updated. `resolveRegionDefence` accepts a remaining limit, battle log tracks exact guard
-  survivors separately from real levy and occupation clears the pool. Two sequential player-raid tests
-  (guard only, guard + real levy) pass; bandit order test remains passing. No generated guard persisted.
-- Bot checkpoint: `pnpm playtest:season --players 6 --seed 7 --days 21 --daily-clash --out
-.playtest/season-report/daily-clash-s7` passed (60 march battles, 21 journals, zero invariant violations;
-  all fought at 21:00 local and journal totals match). In-process fake clock, not actual mobile or Postgres concurrency.
-- Final regression: 99 test files / 1,649 tests passed (`pnpm exec vitest run --reporter=dot --silent
---testTimeout=15000`); default-timeout earlier run hit a CORS fixture timeout, no functional failure on
-  rerun. Workspace typechecks and touched-code lint passed. Staged flag remains off by default.
-- Activation gate remains: real Postgres command-vs-worker concurrency; recovery of failed/cancelled clash
-  events (fail-closed only so far); ownership-change guard and newly occupying kingdom warning semantics;
-  accelerated server season speed and real mobile UI validation. Keep feature staged until verified.
-- Working branch: `v2-balance`. User explicitly allowed working here without commit/merge after Git branch
-  creation and managed-worktree creation failed. This is a session-specific exception, not a new branch policy.
-- Changes are **uncommitted**. Run `git status --short` and `git diff` first; preserve both the earlier edits to
-  `docs/decisions.md` / `docs/progress.md` and the later Combat V2 edits. Do not discard or auto-merge.
-- No live deployment, database migration, or production balance change has been made.
+- **Implemented scope (observed in code):**
+  - `packages/shared`: `BATTLE_SIM_V3` (`simVersion: 6`, `COHESION_V3` `{ casualtyK: 1.6, pursuit: 0.02, wallStart: 0 }`) with `BATTLE_SIM` (`simVersion: 4`) and `BATTLE_SIM_V2` (`simVersion: 5`) kept byte-for-byte frozen; Heavy Cavalry (`cavalry` / `فارس`, `CAVALRY_V3` `{ hp: 44, attack: 6.5, range: 1, siege: 0.4, moveSteps: 2, chargeMultiplier: 1.5, chargeMinSteps: 2 }`, `TRAIN_UNITS.cavalry`, `squadMax: 10`, speed `1.2`, carry `16`); 4 Charged Abilities (`ABILITIES_V3`: `cleave` zero siege bonus, `brace`, `volley`, `massMend` `+4` cohesion cap `100`; `levy`/`catapult`/`cavalry` passive; size-neutral charge `0..100`, `canonicalSquadSize: 15`, round caps); 3 Spatial Synergies (`SYNERGIES_V3`: `phalanx`, `guardedBackline` excluding tower/highGround, `healerSanctuary`); `COUNTERS_V3` multi-target counters (`spearman > swordsman & cavalry`, `cavalry > archer & catapult`); `seasonCombatV3`, `validateTemplate` ruleset gating.
+  - `apps/server`, `apps/worker`, `supabase`: `supabase/migrations/20261206120000_combat_v3_cavalry.sql` + `supabase/apply-live-catchup.sql` (adds `'cavalry'` checks and enables `combatV3: true` / `combatV2: false` on active running seasons); `apps/server/src/services/march.ts` R3 per-guard-squad `{ alive, active }` pursuit-death fix + `formations.ts` `capSquadsForGuard` (`<= 8` total defender squads); `rooms.ts` / `clock.ts` / `train.ts` / `formations.ts` / `app.ts` / `errors.ts` `combatV3` gating (mutually exclusive with `combatV2`, `POST /api/rooms` server default stays `v4`); `worker/playtest/start.ts` `--combat-v3` flag.
+  - `apps/client`: `ui/cavalryArt.ts` procedural warhorse (`52×38`, 2 gallop poses) + `Lancer` rider (`0.56×`); `ArenaScene.ts` / `hybridStage.ts` / `sceneryArt.ts` / `dressing.ts` default Living War-Front Diorama + Persistent Battle Scars (`MAX_SCARS = 24`) across terrains/versions, `2 px` gold charge bar inside `30×16` badge + `0xf2c14e` ready aura, sequential 2-step cavalry walk, `650 ms` Round-0 synergy pulse + pills, `timeline.ts` / `moments.ts` / `narration.ts` `v6` playback, `insight.ts` 100% factual `whyBullets`, `ArenaDemo.tsx` `?combat=v3`; `formation/layout.ts` & `season/trainCard.ts` `4+3` 2-row RTL reflow (`>= 44×44 px` touch targets at `360 px`); `FormationScene.ts` `3 px` dashed synergy tethers; `screens/Rooms.tsx` ruleset selector (`CreateRoom` applies `{ combatV3: true }`).
+- **Verification (observed at 2026-12-06 01:12 UTC+2):**
+  - **Full suite:** `132/132` test files / `1,933/1,933` tests passed (`client` `54` files / `1,162` tests, `server` `16` files / `135` tests, `worker` `5` files / `13` tests, `shared` `57` files / `623` tests — pre-existing note: `pnpm exec vitest run --project shared --maxWorkers=2` passed all `57/57` files / `623/623` tests but exited `1` solely due to pre-existing `engagementExperiment.test.ts` `16 passed` in `118.67s` triggering Vitest's `onTaskUpdate` RPC timeout).
+  - **Typecheck / Lint / Format / Build:** `pnpm -r typecheck` passed (`0`); scoped `pnpm exec eslint packages/shared/src apps/server/src apps/worker/src apps/client/src` passed (`0` errors, `0` warnings; `pnpm lint` exited `1` solely on pre-existing untracked `apps/client/.playtest/offline-arena.ts:8:16`); `pnpm format:check` passed (`0`); `pnpm --filter @mamalik/client build` passed (`355` modules, `4.89s`); `git diff --check` passed (`0`).
+  - **Key test files:** `golden.test.ts` `5/5` passed (v4 byte-identical), `combatV2.test.ts` `13/13` passed (v5 unchanged), `combatV3.test.ts` `13/13` passed (`simulated`: `pools +15%` diff-comp `plain 75.63% / forest 75.47% / mountain 71.41% / river 77.19%`, same-comp `94.17 / 94.17 / 90.83 / 89.58%`, `fort +0% f2/f3 <= 1%`, `fort +50%+catapult f2` `plain 99% / forest 99% / mountain 53% / river 84%`, parity `1×60 vs 4×15` `swordsman 93.0% / archer 48.5% / sword+support 60.0%` & `2×60 vs 8×15` `68.5%`, feel & comeback `v5` `22.39%` [`45/201`] vs `v6` `34.95%` [`72/206`], median `8` rounds, loser alive `36.38%`), `arena/layout.test.ts` + `formation/layout.test.ts` `72/72` passed (`59 + 13`), `digits.test.ts` `3/3` passed.
+  - **Playwright visual verification (`observed`):** inspected at `360×640`, `390×844`, `430×812` with `0` console/page errors; screenshots saved in `.playtest/review/v6/` (`01`–`13`, covering plain/mountain/river/forest arenas, Why Card, attack/defence formations, live map, capital sheet, 7-unit zero-scroll trainer, no-barracks CTA).
+- **Open gates & live deploy note:**
+  - **Live Supabase SQL required on deploy:** `supabase/migrations/20261206120000_combat_v3_cavalry.sql` and `supabase/apply-live-catchup.sql` are checked into the repo and **must be run on live Supabase (`sssmxfuakzooxovzkaju`)** when deploying!
+  - **Human / mobile validation (`needs real friends`):** friends playtest for combat fun & pacing, plus physical phone check for Phaser Arabic RTL rendering and touch feel.
+  - **Branch state:** uncommitted on `v2-balance` (also note earlier staged daily-clash production activation gate remains open until live Postgres concurrency/recovery is verified).
 
 ### Completed in code
 
@@ -342,6 +311,12 @@ wallStart 0 }` (no shared mutable state); `simVersion` 3 → 4 (server only stor
   - Live `playtest-v2` browser check (`375×667`, battle `873c9fb3-e43a-4b46-9a28-e7ea81ab7495`, 0 console/HTTP
     errors): verified grounded tower, archers on roof with gold `↑`, green->amber tower HP bar, `"البرج وقع!"`
     break + rubble + archer drop, and reserve entering broken cell. Servers stopped and lock cleaned.
+- **UI/UX overhaul checkpoint (2026-12-05, client-only):** Hesham approved Option A (Unified 3-tab Region Sheet), Zero-Scroll Training, Fixed 4-Tab Bottom Nav Bar, and Smart Next-Step Advisor Pill (`docs/decisions.md`, `docs/visual-language.md`). Implemented across `apps/client` (`PanelScene.ts`, `regionBuildCard.ts`, `trainCard.ts`, `bottomNav.ts`, `myArmiesCard.ts`, `nextAction.ts`, `SeasonMapScreen.tsx`) with `54` files / `1,143` client tests passing and Playwright visual checks at `390×844` and `360×640` (`0` browser errors).
+- **Daily clash staged checkpoints (2026-12-04):** `time/clash.ts`, `config/season.ts`, `services/clock.ts`, `march.ts`, `journal.ts`, `events.ts` implement staged `config.dailyClash` (18:00 cutoff, 21:00 Cairo clash, immediate warning, one free guard pool per region per clash, 5 staged integration tests, 60-battle bot season report `daily-clash-s7`). Remains staged off by default pending Postgres concurrency/recovery verification.
+- **Combat V3 (`simVersion: 6`), Heavy Cavalry, Arena Diorama Redesign & R3 Guard Fix (2026-12-06, overnight owner delegation):**
+  - `packages/shared`: `BATTLE_SIM_V3` (`simVersion: 6`, `COHESION_V3`), `CAVALRY_V3` + `TRAIN_UNITS.cavalry` + `squadMaxByUnit.cavalry = 10` + `MARCH_RULES` speed `1.2` / carry `16`, `ABILITIES_V3` (4 active, 3 passive, size-neutral charge), `SYNERGIES_V3` (3 spatial synergies), `COUNTERS_V3`, `validateTemplate` ruleset gating; `v4` & `v5` kept byte-identical (`golden.test.ts` 5/5, `combatV2.test.ts` 13/13, `combatV3.test.ts` 13/13).
+  - `apps/server`, `apps/worker`, `supabase`: `20261206120000_combat_v3_cavalry.sql` + `apply-live-catchup.sql`, `march.ts` R3 per-guard-squad pursuit-death fix + `formations.ts` `capSquadsForGuard` (`<= 8`), `combatV3` season setting (mutually exclusive with `combatV2`) & `--combat-v3` playtest flag (`server` 16/16 files / 135 tests, `worker` 5/5 files / 13 tests).
+  - `apps/client`: `ui/cavalryArt.ts`, default Living War-Front Diorama + Persistent Battle Scars (`MAX_SCARS = 24`) across `ArenaScene.ts` / `hybridStage.ts` / `sceneryArt.ts` / `dressing.ts`, `2 px` gold charge bar inside `30×16` badge + ready aura, sequential 2-step move, `650 ms` Round-0 synergy pulse, 100% factual `whyBullets`, `4+3` formation tray & training strip reflow (`>= 44×44 px` at `360 px`), `Rooms.tsx` `CreateRoom` `{ combatV3: true }`. Verified `132/132` files / `1,933/1,933` tests, `pnpm -r typecheck`, scoped `eslint`, `format:check`, Vite build (`355` modules), and Playwright screenshots in `.playtest/review/v6/` at `360×640`, `390×844`, `430×812` (`0` console/page errors; `needs real friends` for fun & physical phone Arabic check).
 
 ### Independent review checkpoint (2026-12-05)
 

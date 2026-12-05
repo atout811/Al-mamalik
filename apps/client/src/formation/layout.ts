@@ -5,12 +5,12 @@
  */
 
 export const FE_HEADER = 54;
-export const FE_TBAR = 56;
+export const FE_TBAR = 52;
 /** The plan preview line under the template bar (batch 2). */
-export const FE_FORECAST = 24;
-export const FE_RESERVE = 104;
+export const FE_FORECAST = 22;
+export const FE_RESERVE = 100;
 export const FE_RESERVE_COMPACT = 48;
-export const FE_TRAY = 112;
+export const FE_TRAY = 108;
 export const FE_FOOTER = 68;
 
 export interface Rect {
@@ -50,8 +50,8 @@ export function formationLayout(
   const tray = { x: 0, y: footer.y - FE_TRAY, w, h: FE_TRAY };
   const reserve = { x: 8, y: tray.y - reserveH, w: w - 16, h: reserveH };
   const tbarH = FE_TBAR + (forecastRow ? FE_FORECAST : 0);
-  const top = FE_HEADER + tbarH + 4;
-  const bottom = reserve.y - 4;
+  const top = FE_HEADER + tbarH + 2;
+  const bottom = reserve.y - 2;
   const boardW = Math.min(w - 16, 520);
   const gapW = riverField ? boardW * 0.49 : Math.max(44, Math.min(72, boardW * 0.15));
   const cellW = (boardW - gapW) / cols;
@@ -85,9 +85,24 @@ export function cellAt(L: FormationLayout, x: number, y: number, cols = 3, rows 
 export const inRect = (r: Rect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
-/** Tray card `i` (0 = first unit), laid out from the right (RTL start side). */
+/** Tray card `i` (0 = first unit), laid out from the right (RTL start side). Reflows to 2 RTL rows when n >= 6. */
 export function trayCard(L: FormationLayout, i: number, n = 5): Rect {
   const gap = 8;
+  if (n >= 6) {
+    const cols = 4;
+    const cw = (L.w - 16 - gap * (cols - 1)) / cols;
+    const padY = 7;
+    const rowGap = 6;
+    const ch = (L.tray.h - padY * 2 - rowGap) / 2;
+    const row = i < cols ? 0 : 1;
+    const col = i < cols ? i : i - cols;
+    return {
+      x: L.w - 8 - cw - col * (cw + gap),
+      y: L.tray.y + padY + row * (ch + rowGap),
+      w: cw,
+      h: ch,
+    };
+  }
   const cw = (L.w - 16 - gap * (n - 1)) / n;
   return { x: L.w - 8 - cw - i * (cw + gap), y: L.tray.y + 10, w: cw, h: L.tray.h - 20 };
 }

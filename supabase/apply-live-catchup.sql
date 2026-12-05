@@ -220,3 +220,42 @@ alter table public.formations
   add constraint formations_cells_unit_check
   check (not jsonb_path_exists(cells, '$[*] ? (!(@.unit == "levy" || @.unit == "swordsman" || @.unit == "spearman" || @.unit == "archer" || @.unit == "healer" || @.unit == "catapult"))'));
 commit;
+
+-- 20261206120000_combat_v3_cavalry (safe to rerun: drops the unit checks that list healer, re-adds them with catapult and cavalry, and switches running active seasons to Combat V3)
+begin;
+do $$
+declare r record;
+begin
+  for r in
+    select conrelid::regclass as tbl, conname
+      from pg_constraint
+     where contype = 'c'
+       and conrelid in ('public.garrisons'::regclass, 'public.army_units'::regclass,
+                        'public.training_queue'::regclass, 'public.formation_templates'::regclass,
+                        'public.formations'::regclass)
+       and pg_get_constraintdef(oid) like '%healer%'
+  loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+  end loop;
+end $$;
+
+alter table public.garrisons
+  add constraint garrisons_unit_type_check
+  check (unit_type in ('levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult', 'cavalry'));
+alter table public.army_units
+  add constraint army_units_unit_type_check
+  check (unit_type in ('levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult', 'cavalry'));
+alter table public.training_queue
+  add constraint training_queue_unit_type_check
+  check (unit_type in ('levy', 'swordsman', 'spearman', 'archer', 'healer', 'catapult', 'cavalry'));
+alter table public.formation_templates
+  add constraint formation_templates_cells_unit_check
+  check (not jsonb_path_exists(cells, '$[*] ? (!(@.unit == "levy" || @.unit == "swordsman" || @.unit == "spearman" || @.unit == "archer" || @.unit == "healer" || @.unit == "catapult" || @.unit == "cavalry"))'));
+alter table public.formations
+  add constraint formations_cells_unit_check
+  check (not jsonb_path_exists(cells, '$[*] ? (!(@.unit == "levy" || @.unit == "swordsman" || @.unit == "spearman" || @.unit == "archer" || @.unit == "healer" || @.unit == "catapult" || @.unit == "cavalry"))'));
+
+update public.seasons
+   set config = coalesce(config, '{}'::jsonb) || '{"combatV2":false,"combatV3":true}'::jsonb
+ where status = 'active' and ends_at > now();
+commit;

@@ -361,6 +361,7 @@ export const API_ERRORS = [
   'bad_speed',
   'bad_truce',
   'bad_combat_v2',
+  'bad_combat_v3',
 ] as const;
 export type ApiErrorCode = (typeof API_ERRORS)[number];
 

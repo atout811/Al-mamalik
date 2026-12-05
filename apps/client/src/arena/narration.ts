@@ -2,7 +2,7 @@
  * The one narration line under the arena header, in Egyptian Arabic (GDD §8 "مشهد المعركة"), plus the
  * result card's words. Pure functions of the log; digits are Arabic-Indic.
  */
-import type { SimEvent, SimLog, SimSideId, SimUnit } from '@mamalik/shared';
+import type { SimAbilityId, SimEvent, SimLog, SimSideId, SimSynergyId, SimUnit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { KeyMoment } from './moments.ts';
 import type { SideLosses } from './timeline.ts';
@@ -15,11 +15,25 @@ export const UNIT_AR: Record<SimUnit, string> = {
   archer: 'رماة',
   healer: 'حكما',
   catapult: 'مجانيق',
+  cavalry: 'فرسان',
+};
+
+export const ABILITY_AR: Readonly<Record<SimAbilityId, string>> = {
+  cleave: 'شق الصف',
+  brace: 'حائط الرماح',
+  volley: 'وابل سهام',
+  massMend: 'دعاء الجماعة',
+};
+
+export const SYNERGY_AR: Readonly<Record<SimSynergyId, string>> = {
+  phalanx: 'تلاحم',
+  guardedBackline: 'حماية',
+  healerSanctuary: 'حرم الحكيم',
 };
 
 export const PIECE_AR = { fence: 'السياج', wall: 'السور', tower: 'البرج' } as const;
 
-export type MomentKind = 'crit' | 'broken' | 'rout' | 'wiped' | 'collapse';
+export type MomentKind = 'crit' | 'broken' | 'rout' | 'wiped' | 'collapse' | 'ability';
 
 export interface Narration {
   readonly text: string;
@@ -31,6 +45,19 @@ export interface Narration {
 const army = (name: string): string => (name.startsWith('جيش') ? name : `جيش ${name}`);
 
 export type SideNames = Readonly<Record<SimSideId, string>>;
+
+function castDescription(cast: Extract<SimEvent, { t: 'cast' }>, caster: string): string {
+  switch (cast.ability) {
+    case 'cleave':
+      return `${caster} نفّذوا ${ABILITY_AR.cleave}!`;
+    case 'brace':
+      return `${caster} ثبتوا في ${ABILITY_AR.brace}!`;
+    case 'volley':
+      return `${caster} أطلقوا ${ABILITY_AR.volley}!`;
+    case 'massMend':
+      return `${caster} رفعوا ${ABILITY_AR.massMend} لـ${arDigits(cast.targets.length)} فرق`;
+  }
+}
 
 /** The line for round `round` (1-based). */
 export function narrateRound(log: SimLog, round: number, names: SideNames): Narration {
@@ -69,10 +96,17 @@ export function narrateRound(log: SimLog, round: number, names: SideNames): Narr
   const die = events.find((e) => e.t === 'die');
   if (die) return { text: `${who(die.s)} اتبادوا عن آخرهم`, moment: 'wiped' };
 
+  const cast = events.find((e): e is Extract<SimEvent, { t: 'cast' }> => e.t === 'cast');
+  if (cast) return { text: castDescription(cast, who(cast.s)), moment: 'ability' };
+
   const hits = events.filter((e) => e.t === 'hit');
   const firstClash =
     hits.length > 0 && log.rounds.slice(0, round - 1).every((r) => !r.some((e) => e.t === 'hit'));
   if (firstClash) return { text: 'الجيشين اشتبكوا!', moment: null };
+  const chargeHit = hits.find(
+    (e): e is Extract<SimEvent, { t: 'hit' }> => e.t === 'hit' && Boolean(e.charge),
+  );
+  if (chargeHit) return { text: `${who(chargeHit.s)} اندفعوا على ${who(chargeHit.to)}!`, moment: null };
   if (events.some((e) => e.t === 'enter')) return { text: 'الاحتياط نزل مكان اللي وقعوا', moment: null };
   if (hits.length > 0) {
     const kills: Record<SimSideId, number> = { attacker: 0, defender: 0 };
@@ -255,6 +289,13 @@ export function momentBanner(log: SimLog, m: KeyMoment): string {
       return 'ضربة مضادة!';
     case 'critKill':
       return 'ضربة قاضية!';
+    case 'abilityTurn': {
+      const round = log.rounds[m.round - 1] ?? [];
+      const cast = round.find(
+        (e): e is Extract<SimEvent, { t: 'cast' }> => e.t === 'cast' && e.s === m.squad,
+      );
+      return cast ? `${ABILITY_AR[cast.ability]}!` : 'قدرة خاصة!';
+    }
     case 'breach':
       return `${PIECE_AR[log.pieces[m.piece ?? -1]?.kind ?? 'wall']} وقع!`;
     case 'healerDown':
@@ -298,6 +339,13 @@ export function momentLine(log: SimLog, m: KeyMoment, names: SideNames): string 
     case 'critKill': {
       const k = killer(m.squad);
       return k ? `ضربة قاضية! ${k} خلّصوا على ${who(m.squad)}` : `ضربة قاضية على ${who(m.squad)}`;
+    }
+    case 'abilityTurn': {
+      const round = log.rounds[m.round - 1] ?? [];
+      const cast = round.find(
+        (e): e is Extract<SimEvent, { t: 'cast' }> => e.t === 'cast' && e.s === m.squad,
+      );
+      return cast ? castDescription(cast, who(m.squad)) : `${who(m.squad)} نفّذوا قدرة خاصة!`;
     }
     case 'breach': {
       const piece = PIECE_AR[log.pieces[m.piece ?? -1]?.kind ?? 'wall'];

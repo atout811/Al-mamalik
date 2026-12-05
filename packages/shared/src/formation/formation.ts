@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { BATTLE_SIM, ALL_SIM_UNITS, type SimPieceKind, type SimUnit } from '../config/battleSim.ts';
 import {
   AUTO_CATAPULT_CELLS,
+  AUTO_CAVALRY_CELLS,
   AUTO_TEMPLATE,
   FORMATION,
   squadMaxFor,
@@ -91,6 +92,8 @@ export interface ValidateInput {
   /** The garrison (defence) or the army (attack). */
   readonly available: SimCounts;
   readonly fortLevel?: number;
+  readonly combatV2?: boolean;
+  readonly combatV3?: boolean;
 }
 
 /** Checks a formation a player wants to save. Returns the problem, or null when fine. */
@@ -102,6 +105,10 @@ export function validateFormation(f: ValidateInput): FormationError | null {
   let board = 0;
   for (const c of cells) {
     if (!ALL_SIM_UNITS.includes(c.unit)) return 'formation_bad_cell';
+    if (f.combatV2 !== undefined || f.combatV3 !== undefined) {
+      if (c.unit === 'catapult' && !f.combatV2 && !f.combatV3) return 'formation_bad_cell';
+      if (c.unit === 'cavalry' && !f.combatV3) return 'formation_bad_cell';
+    }
     if (!Number.isInteger(c.size) || c.size < 1 || c.size > squadMaxFor(c.unit)) return 'formation_bad_size';
     // A squad under the minimum is only allowed as the last few of its unit: every other squad of it is full.
     if (
@@ -281,7 +288,15 @@ export function autoFormation(
   fortLevel = 0,
   kind: FormationKind = 'defence',
 ): FormationCell[] {
-  const template = (garrison.catapult ?? 0) > 0 ? withCatapults(AUTO_TEMPLATE) : AUTO_TEMPLATE;
+  let template = (garrison.catapult ?? 0) > 0 ? withCatapults(AUTO_TEMPLATE) : AUTO_TEMPLATE;
+  if ((garrison.cavalry ?? 0) > 0) {
+    template = [
+      ...template.slice(0, 3),
+      AUTO_CAVALRY_CELLS[0] as TemplateCell,
+      ...template.slice(3),
+      AUTO_CAVALRY_CELLS[1] as TemplateCell,
+    ];
+  }
   const out = expandTemplate(template, garrison, { kind, fortLevel });
   for (let col = 0; col < cols; col++) {
     const here = out
@@ -309,12 +324,19 @@ export function templateFromFormation(cells: readonly FormationCell[], garrison:
 }
 
 /** Checks a template's cells: up to 8 squads, distinct cells on the board, shares per unit summing to ≤ 1. */
-export function validateTemplate(cells: readonly TemplateCell[]): 'formation_bad_cell' | null {
+export function validateTemplate(
+  cells: readonly TemplateCell[],
+  opts?: { readonly combatV2?: boolean; readonly combatV3?: boolean },
+): 'formation_bad_cell' | null {
   if (cells.length > FORMATION.maxSquads) return 'formation_bad_cell';
   const taken = new Set<string>();
   const sum: SimCounts = {};
   for (const c of cells) {
     if (!ALL_SIM_UNITS.includes(c.unit) || !inBounds(c.col, c.row)) return 'formation_bad_cell';
+    if (opts && (opts.combatV2 !== undefined || opts.combatV3 !== undefined)) {
+      if (c.unit === 'catapult' && !opts.combatV2 && !opts.combatV3) return 'formation_bad_cell';
+      if (c.unit === 'cavalry' && !opts.combatV3) return 'formation_bad_cell';
+    }
     if (!(c.share > 0 && c.share <= 1)) return 'formation_bad_cell';
     const key = `${c.col},${c.row}`;
     if (taken.has(key)) return 'formation_bad_cell';

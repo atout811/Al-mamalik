@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ARENA_TERRAIN,
+  COHESION,
   MARCH_RULES,
   STOCK_RESOURCES,
   addStock,
@@ -50,7 +51,13 @@ import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { resolveArmyAttack, resolveRegionDefence } from './formations.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
-import { seasonBattleSim, seasonClock, seasonClashClock } from './clock.ts';
+import {
+  seasonBattleSim,
+  seasonClock,
+  seasonClashClock,
+  seasonIsCombatV2,
+  seasonIsCombatV3,
+} from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
 import { assertMarchUnshielded, betrayPact, findActivePact } from './politics.ts';
@@ -297,6 +304,10 @@ export async function startMarch(
         ? (Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts)
         : await armyUnits(tx, cmd.armyId);
     if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
+    const combatV2 = await seasonIsCombatV2(tx, seasonId);
+    const combatV3 = await seasonIsCombatV3(tx, seasonId);
+    if (((units.catapult ?? 0) > 0 && !combatV2 && !combatV3) || ((units.cavalry ?? 0) > 0 && !combatV3))
+      throw new ApiError(409, 'unit_unavailable');
 
     // The road: adjacent, or a path through own regions (the target is the only foreign stop).
     const edges = await tx.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
@@ -343,7 +354,7 @@ export async function startMarch(
       cells = cmd.formation.cells;
     }
     if (cells) {
-      const problem = validateFormation({ kind: 'attack', cells, available: units });
+      const problem = validateFormation({ kind: 'attack', cells, available: units, combatV2, combatV3 });
       if (problem) throw new ApiError(409, problem);
     }
 
@@ -735,13 +746,14 @@ export async function completeArrival(
   const attack = await resolveArmyAttack(tx, a.id);
   const defence = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
   const seed = newSeed();
+  const simCfg = await seasonBattleSim(tx, a.season_id);
   const fought = simulateBattle(
     attack,
     defence.side,
     { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel, fordKey: region.id },
     seed,
     // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
-    await seasonBattleSim(tx, a.season_id),
+    simCfg,
   );
   const won = fought.result.winner === 'attacker';
   const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
@@ -749,21 +761,44 @@ export async function completeArrival(
   let defenderLeft = survivorsOf(fought.result.defender);
   if (guardRemaining) {
     // The guard is appended after regular garrison squads (or is the whole defence if empty).
-    // Track its actual logged deaths/heals, not a proportional approximation of real levy.
+    // Track per-squad alive & active state across logged deaths, heals, routs, and cohesion break pursuit,
+    // not a proportional approximation of real levy.
     let guardStart = defence.militia;
-    const guardIds = new Set<number>();
+    const guardSquads = new Map<number, { alive: number; active: boolean }>();
     for (const s of [...fought.log.squads].reverse()) {
       if (s.side !== 'defender' || guardStart <= 0) continue;
-      guardIds.add(s.id);
+      guardSquads.set(s.id, { alive: s.size, active: true });
       guardStart -= s.size;
     }
     if (guardStart !== 0) throw new Error('daily_clash: guard allocation mismatch');
-    let guardAlive = defence.militia;
+    const pursuit = simCfg.experiment?.cohesion
+      ? (simCfg.experiment.cohesionParams?.pursuit ?? COHESION.pursuit)
+      : 0;
     for (const round of fought.log.rounds)
       for (const e of round) {
-        if (e.t === 'hit' && guardIds.has(e.to)) guardAlive -= e.kill;
-        if (e.t === 'heal' && guardIds.has(e.to)) guardAlive += e.back;
+        if (e.t === 'hit') {
+          const g = guardSquads.get(e.to);
+          if (g) g.alive -= e.kill;
+        } else if (e.t === 'heal') {
+          const g = guardSquads.get(e.to);
+          if (g) g.alive += e.back;
+        } else if (e.t === 'die') {
+          const g = guardSquads.get(e.s);
+          if (g) {
+            g.alive = 0;
+            g.active = false;
+          }
+        } else if (e.t === 'rout') {
+          const g = guardSquads.get(e.s);
+          if (g) g.active = false;
+        } else if (e.t === 'break' && e.side === 'defender') {
+          for (const g of guardSquads.values()) {
+            if (g.active && g.alive > 0) g.alive -= Math.round(g.alive * pursuit);
+          }
+        }
       }
+    let guardAlive = 0;
+    for (const g of guardSquads.values()) guardAlive += g.alive;
     if (guardAlive < 0 || guardAlive > defence.militia)
       throw new Error('daily_clash: invalid guard survivors');
     guardRemaining.set(region.id, guardAlive);

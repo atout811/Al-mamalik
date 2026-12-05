@@ -1,22 +1,44 @@
 /**
- * Development only (`?formation=attack|defence`, plus `&enemy=known|approx` and `&terrain=<sim terrain>`): the
- * formation editor for a sample army or defended region, with no server. Never shipped: main.tsx only reads
- * the parameter in `import.meta.env.DEV`.
+ * Development only (`?formation=attack|defence`, plus `&combat=v3`, `&enemy=known|approx`, and
+ * `&terrain=<sim terrain>`): the formation editor for a sample army or defended region, with no server.
+ * Never shipped: main.tsx only reads the parameter in `import.meta.env.DEV`.
  */
 import { useState } from 'react';
 import {
   autoFormation,
   SIM_TERRAINS,
+  type FormationCell,
   type RegionFormationView,
   type SimCounts,
   type SimTerrain,
 } from '@mamalik/shared';
+import { setCombatV2, setCombatV3 } from '../rules.ts';
 import { FormationEditor, type AttackSource } from './FormationEditor.tsx';
 import type { ForecastEnemy } from './forecast.ts';
 
 const ARMY: SimCounts = { levy: 40, swordsman: 30, spearman: 30, archer: 30, healer: 10 };
+const ARMY_V3: SimCounts = { ...ARMY, catapult: 5, cavalry: 10 };
+
+const V3_ATTACK_CELLS: readonly FormationCell[] = [
+  { unit: 'spearman', size: 15, col: 0, row: 1 },
+  { unit: 'swordsman', size: 30, col: 0, row: 2 },
+  { unit: 'spearman', size: 15, col: 0, row: 3 },
+  { unit: 'cavalry', size: 10, col: 1, row: 0 },
+  { unit: 'archer', size: 15, col: 1, row: 1 },
+  { unit: 'healer', size: 10, col: 1, row: 2 },
+  { unit: 'archer', size: 15, col: 1, row: 3 },
+  { unit: 'catapult', size: 5, col: 2, row: 2 },
+];
 
 export function FormationDemo({ params }: { params: URLSearchParams }) {
+  const isV3 = params.get('combat') === 'v3';
+  const [army] = useState<SimCounts>(() => {
+    if (isV3) {
+      setCombatV2(false);
+      setCombatV3(true);
+    }
+    return isV3 ? ARMY_V3 : ARMY;
+  });
   const terrain = (SIM_TERRAINS as readonly string[]).includes(params.get('terrain') ?? '')
     ? (params.get('terrain') as SimTerrain)
     : 'plain';
@@ -35,9 +57,9 @@ export function FormationDemo({ params }: { params: URLSearchParams }) {
     terrain,
     fortLevel: 2,
     barracksLevel: 2,
-    garrison: ARMY,
+    garrison: army,
     homeGuard: 64,
-    cells: autoFormation(ARMY, 2, 'defence'),
+    cells: autoFormation(army, 2, 'defence'),
     fortPieces: [
       { piece: 'wall', col: 0, row: 1 },
       { piece: 'wall', col: 0, row: 2 },
@@ -70,7 +92,7 @@ export function FormationDemo({ params }: { params: URLSearchParams }) {
     targetRegionId: 'demo',
     templates: [],
     enemy,
-    load: () => Promise.resolve({ units: ARMY, cells: [] }),
+    load: () => Promise.resolve({ units: army, cells: isV3 ? V3_ATTACK_CELLS : [] }),
     save: (cells) => Promise.resolve(cells),
   };
   return (

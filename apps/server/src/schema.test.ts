@@ -175,15 +175,20 @@ describe('schema v2', () => {
     });
     expect(await formation([squad(3, 0)])).toBe(true);
     expect(await formation([squad(0, 5)])).toBe(true);
-    expect(await formation([squad(0, 0, 'cavalry')])).toBe(true);
+    expect(await formation([squad(0, 0, 'dragon')])).toBe(true);
     expect(await formation([squad(0, 0, 'archer', 0)])).toBe(true);
     expect(await formation([{ unit: 'archer', col: 0, row: 0 }])).toBe(true);
     expect(await formation(Array.from({ length: 9 }, (_, i) => squad(i % 3, i % 5)))).toBe(true);
     expect(await formation([], null)).toBe(true); // neither region nor army
-    // A reserve squad has no position.
-    expect(await formation([squad(0, 0), squad(2, 4, 'healer', 5), squad(null, null, 'levy', 40)])).toBe(
-      false,
-    );
+    // A reserve squad has no position; catapult and cavalry are allowed by the Combat V2/V3 unit checks.
+    expect(
+      await formation([
+        squad(0, 0),
+        squad(1, 1, 'cavalry', 10),
+        squad(2, 4, 'healer', 5),
+        squad(null, null, 'levy', 40),
+      ]),
+    ).toBe(false);
     expect(await formation([])).toBe(true); // second formation for the same region
   });
 

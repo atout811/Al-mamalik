@@ -1,6 +1,7 @@
 import type { SimLog } from '@mamalik/shared';
 import { describe, expect, it } from 'vitest';
 import { arenaLayout } from './layout.ts';
+import { dressArena, nonCellStageProps } from './dressing.ts';
 import { hybridStageBounds, hybridStageDecor, hybridWaterColumns } from './hybridStage.ts';
 
 const board = { cols: 3, rows: 5, gap: 2 };
@@ -82,6 +83,23 @@ describe('Hybrid battle cutaway', () => {
       for (const col of [3, 4]) {
         const center = L.boardX + (col + 0.5) * L.cellW;
         expect(Math.abs(d.x - center)).toBeGreaterThanOrEqual(L.cellW * 0.7 + d.maxW / 2);
+      }
+    }
+  });
+
+  it('places non-cell dressArena props at depth <= -7 strictly outside the 3x5 combat cells', () => {
+    const dress = dressArena('forest', 'river', 7, 390);
+    for (const hybrid of [false, true]) {
+      const L = arenaLayout(390, 812, board, false, hybrid);
+      const b = hybridStageBounds(L, board);
+      const placed = nonCellStageProps(dress, L, b, [3]);
+      expect(placed.length).toBeGreaterThan(0);
+      const boardB = L.boardY + board.rows * L.cellH;
+      const riverX = L.boardX + 3.5 * L.cellW;
+      for (const p of placed) {
+        expect(p.depth).toBeLessThanOrEqual(-7);
+        expect(p.y < L.boardY || p.y > boardB).toBe(true);
+        expect(Math.abs(p.x - riverX)).toBeGreaterThanOrEqual(L.cellW * 0.7);
       }
     }
   });

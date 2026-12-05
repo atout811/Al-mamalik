@@ -26,6 +26,8 @@ const { values } = parseArgs({
     reset: { type: 'boolean' },
     /** Seed the new season with the opt-in Combat V2 ruleset (M2 cohesion + catapult). */
     'combat-v2': { type: 'boolean' },
+    /** Seed the new season with the Combat V3 ruleset (cavalry, abilities, synergies). */
+    'combat-v3': { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -122,7 +124,8 @@ try {
     if (!owner) throw new Error('no players');
     const room = await createRoom(localDb, owner, 'شلة التجربة');
     for (const id of rest) await joinRoom(localDb, id, room.inviteCode);
-    if (values['combat-v2']) await setSeasonSettings(localDb, owner, room.id, { combatV2: true });
+    if (values['combat-v3']) await setSeasonSettings(localDb, owner, room.id, { combatV3: true });
+    else if (values['combat-v2']) await setSeasonSettings(localDb, owner, room.id, { combatV2: true });
     const started = await startSeason(localDb, owner, room.id, startsAt);
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

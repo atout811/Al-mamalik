@@ -61,6 +61,8 @@ export function seasonInfoSheet(o: {
   decree?: DailyDecree | null;
   /** The season fights with the opt-in Combat V2 test rules. */
   combatV2?: boolean;
+  /** The season fights with the Combat V3 rules (heavy cavalry, abilities, synergies). */
+  combatV3?: boolean;
   onClose: () => void;
 }): PanelModel {
   return {
@@ -74,9 +76,11 @@ export function seasonInfoSheet(o: {
         value: `${arDigits(o.day)} من ${arDigits(o.totalDays)}`,
         h: 56,
       },
-      ...(o.combatV2
-        ? [{ k: 'row' as const, title: 'المعارك', value: 'القواعد الجديدة (تجريبي)', h: 56 }]
-        : []),
+      ...(o.combatV3
+        ? [{ k: 'row' as const, title: 'المعارك', value: 'معارك V3 (الفرسان والقدرات)', h: 56 }]
+        : o.combatV2
+          ? [{ k: 'row' as const, title: 'المعارك', value: 'القواعد الجديدة (تجريبي)', h: 56 }]
+          : []),
       ...(o.rank
         ? [
             {

@@ -136,3 +136,22 @@ describe('formation draft with catapults (Combat V2)', () => {
     expect(validateFormation({ kind: 'defence', cells: d.cells, available: v2.garrison })).toBeNull();
   });
 });
+
+describe('formation draft with heavy cavalry (Combat V3)', () => {
+  const v3 = { garrison: { levy: 20, cavalry: 23 }, fortLevel: 1 };
+
+  it('a cavalry squad caps at ten riders and allows leftovers once full', () => {
+    let d = must(addSquad(empty, v3, 'cavalry', { col: 1, row: 0 }));
+    expect(d.cells[0]).toEqual({ unit: 'cavalry', size: 10, col: 1, row: 0 });
+    expect(sizeRange(d, v3, 0)).toEqual({ min: 5, max: 10 });
+    d = must(addSquad(d, v3, 'cavalry', { col: 1, row: 4 }));
+    expect(remaining(d, v3).cavalry).toBe(3);
+    expect(trayBlocked(d, v3, 'cavalry')).toBeNull();
+    expect(
+      validateFormation({ kind: 'defence', cells: d.cells, available: v3.garrison, combatV3: true }),
+    ).toBeNull();
+    expect(
+      validateFormation({ kind: 'defence', cells: d.cells, available: v3.garrison, combatV3: false }),
+    ).not.toBeNull();
+  });
+});

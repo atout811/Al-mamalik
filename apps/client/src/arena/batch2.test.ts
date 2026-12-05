@@ -16,6 +16,7 @@ import {
   isHeavyHit,
   KEY_MOMENT_GAP,
   KEY_MOMENT_MAX,
+  MOMENT_WEIGHT,
   pickKeyMoments,
   roundPace,
 } from './moments.ts';
@@ -290,6 +291,97 @@ describe('arena dressing', () => {
     for (const p of a.props) {
       expect(p.x).toBeGreaterThan(0);
       expect(p.x).toBeLessThan(1);
+    }
+  });
+});
+
+describe('Combat V3 moments & factual whyBullets', () => {
+  it('detects abilityTurn moments with weight 3.2 and narrates them in Arabic', () => {
+    expect(MOMENT_WEIGHT.abilityTurn).toBe(3.2);
+    const log = makeLog(
+      [
+        ['attacker', 'swordsman', 15],
+        ['defender', 'spearman', 15],
+      ],
+      [[{ t: 'cast', s: 0, ability: 'cleave', targets: [1] }]],
+      'attacker',
+    );
+    const moments = detectMoments(log);
+    expect(moments.some((m) => m.kind === 'abilityTurn' && m.round === 1 && m.squad === 0)).toBe(true);
+    const picked = pickKeyMoments(moments).get(1);
+    expect(picked?.kind).toBe('abilityTurn');
+    expect(picked && momentBanner(log, picked)).toBe('شق الصف!');
+    expect(picked && momentLine(log, picked, names)).toContain('شق الصف');
+  });
+
+  it('tracks wet hits independently of soaked/breaches and keeps all v6 bullets purely factual', () => {
+    const wetAndSoaked = makeLog(
+      [
+        ['attacker', 'swordsman', 20],
+        ['defender', 'spearman', 20],
+      ],
+      [
+        [
+          hit(0, 1, 20, 1, { wet: true, piece: 0, pieceDmg: 40 }),
+          hit(0, 1, 20, 1, { wet: true, piece: 0, pieceDmg: 40 }),
+          hit(0, 1, 20, 1, { wet: true, piece: 0, pieceDmg: 40 }),
+          hit(0, 1, 20, 1, { wet: true }),
+          hit(0, 1, 20, 1, { wet: true }),
+          hit(0, 1, 20, 1, { wet: true }),
+          hit(0, 1, 20, 1, { wet: true }),
+          hit(0, 1, 20, 1, { wet: true }),
+        ],
+      ],
+      'defender',
+      [{ id: 0, kind: 'wall', x: 5, y: 0, hp: 250 }],
+    );
+    const wetInsight = analyzeBattle(wetAndSoaked, 'attacker');
+    expect(wetInsight.wet).toBe(8);
+    expect(wetInsight.soaked).toBe(120);
+    const wetBullets = whyBullets(wetInsight, names, 5);
+    expect(wetBullets.some((b) => b.includes('النهر ضعّف ضرب'))).toBe(true);
+
+    const v6Log: SimLog = {
+      ...makeLog(
+        [
+          ['attacker', 'archer', 12],
+          ['attacker', 'healer', 10],
+          ['attacker', 'cavalry', 10],
+          ['defender', 'swordsman', 20],
+        ],
+        [
+          [
+            { t: 'synergy', side: 'attacker', synergy: 'healerSanctuary', squads: [0, 2] },
+            { t: 'cast', s: 1, ability: 'massMend', targets: [0, 2], cohesionGain: 4 },
+            { t: 'heal', s: 1, to: 0, hp: 28, back: 4 },
+            hit(2, 3, 65, 3, { charge: true }),
+          ],
+          [
+            { t: 'synergy', side: 'attacker', synergy: 'healerSanctuary', squads: [0, 2] },
+            hit(3, 0, 170, 12),
+            { t: 'die', s: 0 },
+          ],
+        ],
+        'attacker',
+      ),
+      sim_version: 6,
+    };
+    const v6Insight = analyzeBattle(v6Log, 'attacker');
+    expect(v6Insight.unguardedBacklineLoss).toEqual({ side: 'attacker', unit: 'archer', round: 2 });
+    expect(v6Insight.healedBack.attacker).toBe(4);
+    expect(v6Insight.casts.attacker.massMend).toBe(1);
+    expect(v6Insight.synergies.attacker.healerSanctuary).toBe(2);
+    expect(v6Insight.chargeHits.attacker).toBe(1);
+
+    const allBullets = whyBullets(v6Insight, names, 6);
+    expect(allBullets.some((b) => b.includes('من غير صف قدامهم'))).toBe(true);
+    expect(allBullets.some((b) => b.includes('حكما بتوعك رجّعوا'))).toBe(true);
+    expect(allBullets.some((b) => b.includes('حرم الحكيم'))).toBe(true);
+    expect(allBullets.some((b) => b.includes('هجمة اندفاع'))).toBe(true);
+    const prescriptive = /حاول|ابني|لازم|محتاج|احمي|الأحسن/;
+    for (const b of allBullets) {
+      expect(b).not.toMatch(prescriptive);
+      expect(b).not.toMatch(/[0-9]/);
     }
   });
 });

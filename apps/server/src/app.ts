@@ -244,14 +244,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       speed: pick('speed', isNum),
       truce: pick('truce', isBool),
       combatV2: pick('combatV2', isBool),
+      combatV3: pick('combatV3', isBool),
     };
     const bads = {
       days: 'bad_days',
       speed: 'bad_speed',
       truce: 'bad_truce',
       combatV2: 'bad_combat_v2',
+      combatV3: 'bad_combat_v3',
     } as const;
-    for (const k of ['days', 'speed', 'truce', 'combatV2'] as const)
+    for (const k of ['days', 'speed', 'truce', 'combatV2', 'combatV3'] as const)
       if (body[k] !== undefined && patch[k] === undefined) throw new ApiError(400, bads[k]);
     return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
