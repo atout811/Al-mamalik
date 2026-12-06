@@ -66,7 +66,14 @@ import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import type { ForecastEnemy } from '../formation/forecast.ts';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
-import { armySheet, marchSheet, warningBanner, warningSheet, type MarchDraft } from './marchCard.ts';
+import {
+  armySheet,
+  marchBlocker,
+  marchSheet,
+  warningBanner,
+  warningSheet,
+  type MarchDraft,
+} from './marchCard.ts';
 import { mergeSheet, movePanel, renameSheet, splitSheet } from './armyCard.ts';
 import { halfSplit, mergePartners, moveTargets, movePreview, type ArmyRingId } from './armyView.ts';
 import { seasonClock } from './seasonClock.ts';
@@ -89,10 +96,10 @@ import {
   activeWarnings,
   arrivalText,
   attackOption,
+  availableAttackArmies,
   goalsFor,
   leavesEmpty,
   marchTargets,
-  safeSend,
   withMapDefaults,
 } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
@@ -1173,13 +1180,14 @@ export function SeasonMapScreen({
       .formationTemplates(roomId)
       .then(({ templates: t }) => setTemplates(t))
       .catch(() => undefined);
-  const draftFor = (from: string, target: string | null): MarchDraft => {
-    const r = map.regions.find((x) => x.id === from);
+  const draftFor = (from: string, target: string | null, armyId?: string): MarchDraft => {
+    const army = map.armies.find((a) => a.id === armyId);
     const goals = target ? goalsFor(map, target) : null;
     return {
       from,
       target,
-      counts: safeSend(r?.garrison ?? {}),
+      ...(army ? { armyId: army.id } : {}),
+      counts: army?.units ?? {},
       formation: { kind: 'auto' },
       goal: goals ? (goals.occupy ? 'occupy' : goals.raid ? 'raid' : null) : null,
       raidAction: 'loot',
@@ -1188,13 +1196,11 @@ export function SeasonMapScreen({
       previewFailed: null,
     };
   };
-  /** Own regions with soldiers that reach `target`, biggest garrison first. */
   const sourcesFor = (target: string) =>
-    map.regions
-      .filter((r) => r.ownerId === map.myKingdomId && countTotal(r.garrison ?? {}) > 0)
-      .filter((r) => marchTargets(map, r.id).includes(target))
-      .sort((a, b) => countTotal(b.garrison ?? {}) - countTotal(a.garrison ?? {}))
-      .map((r) => ({ id: r.id, name: r.name ?? 'إقليم' }));
+    availableAttackArmies(map, target).map((a) => ({
+      id: a.id,
+      name: `${a.name ?? 'جيش'} · ${map.regions.find((r) => r.id === a.regionId)?.name ?? 'إقليم'} · ${arDigits(countTotal(a.units ?? {}))} جندي`,
+    }));
   const endMarch = () => {
     quitMarch.current();
     nav.close('march');
@@ -1215,14 +1221,16 @@ export function SeasonMapScreen({
       return;
     }
     if (marchRef.current) return;
-    beginMarch(draftFor(from, null));
+    const army = availableAttackArmies(map, undefined, from)[0];
+    if (!army) return;
+    beginMarch(draftFor(from, null, army.id));
     scene.current?.setTargets(targets);
   };
   /** From a foreign or bandit card: straight to the setup sheet, from my best region that reaches it. */
   const attackAt = (target: string) => {
-    const src = sourcesFor(target)[0];
-    if (!src || marchRef.current) return;
-    beginMarch(draftFor(src.id, target));
+    const src = availableAttackArmies(map, target)[0];
+    if (!src?.regionId || marchRef.current) return;
+    beginMarch(draftFor(src.regionId, target, src.id));
   };
 
   // The arrival time, asked from the server whenever the road or the soldiers change.
@@ -1282,6 +1290,8 @@ export function SeasonMapScreen({
   const sendArmy = () => {
     const m = march;
     if (!m?.target || !m.goal || !m.preview || busy || sending.current) return;
+    const blocker = marchBlocker(m, mapRef.current);
+    if (blocker) return say(blocker, 'bad');
     const home = map.regions.find((r) => r.id === m.from)?.garrison ?? {};
     if (!m.armyId && leavesEmpty(home, m.counts) && !m.confirmEmpty) {
       setMarch({ ...m, confirmEmpty: true });
@@ -1332,6 +1342,7 @@ export function SeasonMapScreen({
           reloadPreview((n) => n + 1);
         }
         say(errorMessage(err), 'bad');
+        void reload().catch(() => undefined);
       })
       .finally(() => {
         sending.current = false;
@@ -1350,7 +1361,10 @@ export function SeasonMapScreen({
           templates,
           now,
           busy,
-          onFrom: (id) => setMarch(draftFor(id, march.target)),
+          onFrom: (id) => {
+            const army = availableAttackArmies(map, march.target ?? undefined).find((a) => a.id === id);
+            if (army?.regionId) setMarch(draftFor(army.regionId, march.target, army.id));
+          },
           onCount: (u, n) =>
             setMarch((m) =>
               m
@@ -1671,7 +1685,16 @@ export function SeasonMapScreen({
   const war =
     selected && map.myKingdomId
       ? {
-          ...(isMine && countTotal(selRegion?.garrison ?? {}) > 0
+          ...(isMine && (map.armies.some((a) => a.mine) || countTotal(selRegion?.garrison ?? {}) > 0)
+            ? {
+                onArmies: () => {
+                  drop();
+                  nav.swap('card', 'armies');
+                  setArmiesOpen(true);
+                },
+              }
+            : {}),
+          ...(isMine && availableAttackArmies(map, undefined, selected).length > 0
             ? { onAttack: () => attackFrom(selected) }
             : {}),
           ...(foreign
@@ -1680,6 +1703,11 @@ export function SeasonMapScreen({
                   option: foreign,
                   truce: isTruce(now),
                   onAttack: () => attackAt(selected),
+                  onArmies: () => {
+                    drop();
+                    nav.swap('card', 'armies');
+                    setArmiesOpen(true);
+                  },
                   onTrain: () => {
                     if (foreign.kind !== 'no_troops') return;
                     scene.current?.focusRegion(foreign.trainAt);

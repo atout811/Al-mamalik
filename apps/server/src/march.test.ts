@@ -472,7 +472,11 @@ describe('march: recall and the night truce', () => {
     expect(rec.statusCode).toBe(200);
     const backAt = rec.json().arrivesAt as number;
     expect(backAt - clock).toBeGreaterThanOrEqual(2 * HOUR - MIN);
-    expect((await getMap()).armies[0]).toMatchObject({ status: 'returning' });
+    expect((await getMap()).armies[0]).toMatchObject({
+      status: 'returning',
+      targetRegionId: home,
+      arrivesAt: backAt,
+    });
     clock = arrives + MIN;
     await run(); // the cancelled arrival must not fight
     expect(await db.query('select 1 from battles')).toHaveLength(0);

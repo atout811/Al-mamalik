@@ -2,7 +2,7 @@
  * "جيوشي" sheet: kingdom-wide overview of active warnings, standing/marching armies, and waiting reserves.
  * Gives players a 1-tap way to jump to any army or train their first squad when they have none.
  */
-import type { MapArmyView, MapWarningView, SeasonMapView } from '@mamalik/shared';
+import { ARMY_RULES, type MapArmyView, type MapWarningView, type SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { unitsLine } from './armyCard.ts';
@@ -59,6 +59,11 @@ export function myArmiesSheet(opts: {
   }
 
   const armies = map.armies.filter((a) => a.mine);
+  blocks.push({
+    k: 'text',
+    size: 14,
+    text: `الجيوش: ${arDigits(armies.length)}/${arDigits(ARMY_RULES.maxArmies)} · جاهز: ${arDigits(armies.filter((a) => a.status === 'idle').length)} · في مهمة: ${arDigits(armies.filter((a) => a.status !== 'idle').length)}`,
+  });
   const reserveRegions = map.regions.filter(
     (r) => r.ownerId === map.myKingdomId && countTotal(r.garrison ?? {}) > 0,
   );
@@ -79,6 +84,12 @@ export function myArmiesSheet(opts: {
 
   if (reserveRegions.length > 0) {
     blocks.push({ k: 'heading', text: 'جنود احتياطي' });
+    blocks.push({
+      k: 'text',
+      size: 14,
+      tone: 'muted',
+      text: 'الاحتياطي مش جيش جاهز للهجوم. شوف الجيوش الموجودة فوق.',
+    });
     for (const r of reserveRegions) {
       const n = countTotal(r.garrison ?? {});
       blocks.push({

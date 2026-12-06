@@ -232,10 +232,26 @@ export function chipTime(ms: number): string {
   return arDigits(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 }
 
+/** Only actual owned standing armies can take attack orders; reserves are not armies. */
+export function availableAttackArmies(map: SeasonMapView, targetId?: string, fromId?: string): MapArmyView[] {
+  return (map.armies ?? [])
+    .filter(
+      (a) =>
+        a.mine &&
+        a.status === 'idle' &&
+        !!a.regionId &&
+        map.regions.some((r) => r.id === a.regionId && r.ownerId === map.myKingdomId) &&
+        (!fromId || a.regionId === fromId) &&
+        (!targetId || marchTargets(map, a.regionId).includes(targetId)) &&
+        headCount(a.units ?? {}) > 0,
+    )
+    .sort((a, b) => headCount(b.units ?? {}) - headCount(a.units ?? {}) || a.id.localeCompare(b.id));
+}
 /** What a foreign or bandit card offers: attack from my best region, or why not (never hidden). */
 export type AttackOption =
   | { kind: 'attack'; fromId: string; fromName: string }
   | { kind: 'no_troops'; trainAt: string }
+  | { kind: 'armies_unavailable' }
   | { kind: 'no_land' };
 
 /**
@@ -250,12 +266,15 @@ export function attackOption(map: SeasonMapView, targetId: string): AttackOption
   const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);
   const reach = mine.filter((r) => marchTargets(map, r.id).includes(targetId));
   if (!reach.length) return { kind: 'no_land' };
-  const troops = (r: (typeof mine)[number]) =>
-    Object.values(r.garrison ?? {}).reduce((n, x) => n + (x ?? 0), 0);
-  const best = [...reach]
-    .filter((r) => troops(r) > 0)
-    .sort((a, b) => troops(b) - troops(a) || (a.id < b.id ? -1 : 1))[0];
-  if (best) return { kind: 'attack', fromId: best.id, fromName: best.name ?? 'إقليم' };
+  const best = availableAttackArmies(map, targetId)[0];
+  if (best?.regionId)
+    return {
+      kind: 'attack',
+      fromId: best.regionId,
+      fromName: reach.find((r) => r.id === best.regionId)?.name ?? 'إقليم',
+    };
+  if ((map.armies ?? []).some((a) => a.mine) || reach.some((r) => headCount(r.garrison ?? {}) > 0))
+    return { kind: 'armies_unavailable' };
   const barracks = (r: (typeof mine)[number]) =>
     (r.slots ?? []).some((s) => s.building === 'barracks' && s.level > 0);
   const train = reach.find(barracks) ?? mine.find(barracks) ?? reach[0];

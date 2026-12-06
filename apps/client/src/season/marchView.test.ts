@@ -259,7 +259,26 @@ describe('attack action on a foreign card', () => {
 
   it('attacks from the reaching region with the most soldiers', () => {
     const map = base({ home: { garrison: { levy: 5 } }, north: { garrison: { levy: 20 } } });
-    expect(attackOption(map, 'bandit')).toEqual({ kind: 'attack', fromId: 'north', fromName: 'north' });
+    const withArmies = {
+      ...map,
+      armies: [
+        army('small', { mine: true, status: 'idle', regionId: 'home', units: { levy: 5 } }),
+        army('big', { mine: true, status: 'idle', regionId: 'north', units: { levy: 20 } }),
+        army('away', { mine: true, status: 'returning', regionId: 'home', units: { levy: 100 } }),
+      ],
+    };
+    expect(attackOption(withArmies, 'bandit')).toEqual({
+      kind: 'attack',
+      fromId: 'north',
+      fromName: 'north',
+    });
+  });
+  it('does not confuse reserves or returning armies with available armies', () => {
+    const map = {
+      ...base({ home: { garrison: { levy: 50 } } }),
+      armies: [army('away', { mine: true, status: 'returning', units: { levy: 50 } })],
+    };
+    expect(attackOption(map, 'bandit')).toEqual({ kind: 'armies_unavailable' });
   });
   it('says there are no soldiers, and where to train', () => {
     const map = base({ north: { slots: [{ building: 'barracks', level: 1 }] } });

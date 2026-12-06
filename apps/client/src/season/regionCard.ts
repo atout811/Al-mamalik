@@ -136,6 +136,16 @@ function attackBlocks(
         size: 14,
       },
     );
+  else if (f.option.kind === 'armies_unavailable')
+    out.push(
+      {
+        k: 'text',
+        text: 'مفيش جيش جاهز في إقليم يقدر يوصل للأرض دي. شوف جيوشك وتحركاتها والاحتياطي.',
+        tone: 'bad',
+        size: 14,
+      },
+      { k: 'button', label: 'شوف جيوشك', onTap: f.onArmies ?? f.onTrain },
+    );
   else if (f.option.kind === 'no_troops')
     out.push(
       { k: 'text', text: 'مفيش جنود في أرضك اللي جنبها — درّب في الثكنة.', tone: 'bad', size: 14 },
@@ -175,12 +185,14 @@ export function regionCardModel(
   /** Step 9: send an army from here (own region) or at this land (from a region that reaches it). */
   war?: {
     onAttack?: () => void;
+    onArmies?: () => void;
     danger?: string;
     /** Land that is not mine: the attack action, or why there is none (never hidden). */
     foreign?: {
       option: AttackOption;
       onAttack: () => void;
       onTrain: () => void;
+      onArmies?: () => void;
       /** Info only: an army sent now waits for the end of the night truce. */
       truce: boolean;
     };
@@ -247,6 +259,11 @@ export function regionCardModel(
         }
         if (war?.onAttack) {
           blocks.push({ k: 'button', label: 'هجوم: ابعت جيش من هنا', color: 'red', onTap: war.onAttack });
+        } else if (war?.onArmies) {
+          blocks.push(
+            { k: 'text', text: 'مفيش جيش جاهز في الإقليم ده.', tone: 'muted', size: 14 },
+            { k: 'button', label: 'شوف جيوشك', onTap: war.onArmies },
+          );
         } else {
           blocks.push({
             k: 'button',

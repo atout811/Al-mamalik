@@ -85,6 +85,14 @@ const name = (map: SeasonMapView, id: string | null) =>
 
 /** What is still missing before the army can leave, or null when it is ready. */
 export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
+  if (
+    d.armyId &&
+    !map.armies.some((a) => a.id === d.armyId && a.mine && a.status === 'idle' && a.regionId === d.from)
+  )
+    return 'الجيش مش جاهز للهجوم دلوقتي. اختار جيش تاني من جيوشك.';
+  const current = d.armyId ? map.armies.find((a) => a.id === d.armyId) : undefined;
+  if (current && rosterUnits().some((u) => (current.units?.[u] ?? 0) !== (d.counts[u] ?? 0)))
+    return 'عدد جنود الجيش اتغير. اختار الجيش تاني عشان تحدّث التشكيلة.';
   if (!d.target) return 'اختار الأرض اللي هتهجم عليها';
   if (countTotal(d.counts) <= 0) return 'اختار الجنود اللي هيطلعوا';
   const goals = goalsFor(map, d.target);
@@ -112,12 +120,16 @@ export function marchSheet(ui: MarchUi): PanelModel {
       tone: 'muted',
     },
   ];
-  if (!ui.army && ui.sources.length > 1)
+  if (ui.sources.length > 1 || (ui.sources.length === 1 && !!d.armyId))
     blocks.push(
       { k: 'heading', text: 'الجيش طالع من' },
       {
         k: 'chips',
-        items: ui.sources.map((s) => ({ label: s.name, on: s.id === d.from, onTap: () => ui.onFrom(s.id) })),
+        items: ui.sources.map((s) => ({
+          label: s.name,
+          on: s.id === (d.armyId ?? d.from),
+          onTap: () => ui.onFrom(s.id),
+        })),
       },
     );
 
@@ -259,6 +271,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
   }
 
   const blocker = marchBlocker(d, map);
+  if (blocker && d.armyId && blocker !== d.previewFailed && !!d.preview)
+    blocks.push({ k: 'text', text: blocker, tone: 'bad', size: 14 });
   if (d.preview?.pactPartner)
     blocks.push({
       k: 'text',

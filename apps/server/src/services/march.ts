@@ -1078,7 +1078,8 @@ export async function readArmies(
       to: pos.to,
       progress: pos.progress,
       legEndsAt: legEndsAt(toTimes(a), cum, pos, travelClock),
-      targetRegionId: mine || incoming ? a.target_region_id : null,
+      targetRegionId:
+        mine || incoming ? (a.status === 'returning' ? a.origin_region_id : a.target_region_id) : null,
       arrivesAt: mine || incoming ? a.arrives_at.getTime() : null,
     };
     if (mine) {
