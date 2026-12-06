@@ -534,6 +534,13 @@ const realApi = {
       'POST',
       `/rooms/${roomId}/train/${entryId}/cancel`,
     ),
+  /** Move chosen troops between connected owned regions. */
+  moveTroops: (roomId: string, body: { fromRegionId: string; toRegionId: string; units: SimCounts }) =>
+    request<{
+      economy: KingdomEconomyView;
+      serverNow: number;
+      move?: { armyId: string; path: string[]; departsAt: number; arrivesAt: number };
+    }>('POST', `/rooms/${roomId}/troops/move`, body),
   /** Free armies (v2.1): orders for one standing army. */
   moveArmy: (roomId: string, armyId: string, targetRegionId: string) =>
     request<{ armyId: string; path: string[]; departsAt: number; arrivesAt: number }>(

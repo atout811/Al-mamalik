@@ -105,22 +105,22 @@ describe('bottomNav & myArmiesSheet', () => {
     }
   });
 
-  it('lists standing armies and waiting reserves when present', () => {
-    const onFocusArmy = vi.fn();
+  it('lists region forces and focuses the region army tab on tap', () => {
+    const onFocusRegion = vi.fn();
     const sheet = myArmiesSheet({
       map: makeMap(true),
       now: T0,
-      onFocusArmy,
-      onFocusRegion: vi.fn(),
+      onFocusArmy: vi.fn(),
+      onFocusRegion,
       onFocusWarning: vi.fn(),
       onClose: vi.fn(),
     });
     const rows = sheet.blocks.filter((b) => b.k === 'row');
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     if (rows[0]?.k === 'row') {
-      expect(rows[0].title).toContain('الجيش الملكي');
+      expect(rows[0].title).toContain('القاهرة');
       rows[0].onTap?.();
-      expect(onFocusArmy).toHaveBeenCalledTimes(1);
+      expect(onFocusRegion).toHaveBeenCalledWith('cap', 'army');
     }
   });
 });

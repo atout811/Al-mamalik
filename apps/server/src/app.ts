@@ -4,6 +4,7 @@ import {
   AttackArmyCommand,
   PreviewArmyAttackCommand,
   MoveArmyCommand,
+  MoveTroopsCommand,
   SplitArmyCommand,
   MergeArmyCommand,
   RenameArmyCommand,
@@ -38,7 +39,7 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
-import { mergeArmies, moveArmy, renameArmy, splitArmy } from './services/freeArmies.ts';
+import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
 import { previewArmyAttack, previewMarch, recallArmy, startMarch } from './services/march.ts';
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
@@ -245,6 +246,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       truce: pick('truce', isBool),
       combatV2: pick('combatV2', isBool),
       combatV3: pick('combatV3', isBool),
+      combatV4: pick('combatV4', isBool),
     };
     const bads = {
       days: 'bad_days',
@@ -252,8 +254,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       truce: 'bad_truce',
       combatV2: 'bad_combat_v2',
       combatV3: 'bad_combat_v3',
+      combatV4: 'bad_request',
     } as const;
-    for (const k of ['days', 'speed', 'truce', 'combatV2', 'combatV3'] as const)
+    for (const k of ['days', 'speed', 'truce', 'combatV2', 'combatV3', 'combatV4'] as const)
       if (body[k] !== undefined && patch[k] === undefined) throw new ApiError(400, bads[k]);
     return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
@@ -379,6 +382,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     await settleSeason(k, at);
     return run(k, at);
   }
+
+  app.post('/rooms/:roomId/troops/move', async (req) => {
+    const body = MoveTroopsCommand.parse(req.body);
+    let move: Awaited<ReturnType<typeof moveTroops>> | undefined;
+    const out = await buildRoute(req, async (k, at) => {
+      move = await moveTroops(deps.db, k, body.fromRegionId, body.toRegionId, body.units, at);
+    });
+    return { ...out, move };
+  });
 
   app.post('/rooms/:roomId/armies/:armyId/move', (req) =>
     armyRoute(req, (k, at) =>

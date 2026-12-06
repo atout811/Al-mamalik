@@ -397,12 +397,18 @@ export const TrainBatchCommand = z.strictObject({
 export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
 
 const ArmyCountsCommand = z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(2147483647));
+export const MoveTroopsCommand = z.strictObject({
+  fromRegionId: z.string().uuid(),
+  toRegionId: z.string().uuid(),
+  units: ArmyCountsCommand,
+});
+export type MoveTroopsCommand = z.infer<typeof MoveTroopsCommand>;
 export const MoveArmyCommand = z.strictObject({ targetRegionId: z.string().uuid() });
 export const SplitArmyCommand = z.strictObject({ units: ArmyCountsCommand });
 export const MergeArmyCommand = z.strictObject({ sourceArmyId: z.string().uuid() });
 export const RenameArmyCommand = z.strictObject({ name: z.string().max(256) });
 
-/** Legacy clients select troops from a region. New clients attack with a persistent army ID. */
+/** Select troops from any owned region to march against a target. */
 export const StartMarchCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),

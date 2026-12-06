@@ -74,8 +74,16 @@ import {
   warningSheet,
   type MarchDraft,
 } from './marchCard.ts';
-import { mergeSheet, movePanel, renameSheet, splitSheet } from './armyCard.ts';
-import { halfSplit, mergePartners, moveTargets, movePreview, type ArmyRingId } from './armyView.ts';
+import { mergeSheet, movePanel, moveTroopsSheet, renameSheet, splitSheet } from './armyCard.ts';
+import {
+  halfSplit,
+  mergePartners,
+  moveTargets,
+  movePreview,
+  regionMovePreview,
+  regionMoveTargets,
+  type ArmyRingId,
+} from './armyView.ts';
 import { seasonClock } from './seasonClock.ts';
 import { inboxSheet, inboxStack } from './inboxCard.ts';
 import { currentPushState, disablePush, enablePush, type PushState } from '../push.ts';
@@ -96,10 +104,11 @@ import {
   activeWarnings,
   arrivalText,
   attackOption,
-  availableAttackArmies,
+  availableAttackRegions,
   goalsFor,
   leavesEmpty,
   marchTargets,
+  safeSend,
   withMapDefaults,
 } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
@@ -127,6 +136,7 @@ const safeStorage = (): Storage | null => {
 
 /** One army order being set up (v2.1): a move waits for a region tap, the others are small sheets. */
 type ArmyOrder =
+  | { kind: 'moveTroops'; fromId: string; toId: string | null; counts: SimCounts }
   | { kind: 'move'; armyId: string; to: string | null }
   | { kind: 'split'; armyId: string; counts: SimCounts }
   | { kind: 'merge'; armyId: string; picked: string | null }
@@ -1180,14 +1190,13 @@ export function SeasonMapScreen({
       .formationTemplates(roomId)
       .then(({ templates: t }) => setTemplates(t))
       .catch(() => undefined);
-  const draftFor = (from: string, target: string | null, armyId?: string): MarchDraft => {
-    const army = map.armies.find((a) => a.id === armyId);
+  const draftFor = (from: string, target: string | null): MarchDraft => {
+    const garrison = map.regions.find((r) => r.id === from)?.garrison ?? {};
     const goals = target ? goalsFor(map, target) : null;
     return {
       from,
       target,
-      ...(army ? { armyId: army.id } : {}),
-      counts: army?.units ?? {},
+      counts: safeSend(garrison),
       formation: { kind: 'auto' },
       goal: goals ? (goals.occupy ? 'occupy' : goals.raid ? 'raid' : null) : null,
       raidAction: 'loot',
@@ -1197,9 +1206,9 @@ export function SeasonMapScreen({
     };
   };
   const sourcesFor = (target: string) =>
-    availableAttackArmies(map, target).map((a) => ({
-      id: a.id,
-      name: `${a.name ?? 'جيش'} · ${map.regions.find((r) => r.id === a.regionId)?.name ?? 'إقليم'} · ${arDigits(countTotal(a.units ?? {}))} جندي`,
+    availableAttackRegions(map, target).map((r) => ({
+      id: r.id,
+      name: `${r.name ?? 'إقليم'} · ${arDigits(countTotal(r.garrison ?? {}))} جندي`,
     }));
   const endMarch = () => {
     quitMarch.current();
@@ -1221,16 +1230,16 @@ export function SeasonMapScreen({
       return;
     }
     if (marchRef.current) return;
-    const army = availableAttackArmies(map, undefined, from)[0];
-    if (!army) return;
-    beginMarch(draftFor(from, null, army.id));
+    const region = map.regions.find((r) => r.id === from);
+    if (!region || countTotal(region.garrison ?? {}) <= 0) return;
+    beginMarch(draftFor(from, null));
     scene.current?.setTargets(targets);
   };
   /** From a foreign or bandit card: straight to the setup sheet, from my best region that reaches it. */
   const attackAt = (target: string) => {
-    const src = availableAttackArmies(map, target)[0];
-    if (!src?.regionId || marchRef.current) return;
-    beginMarch(draftFor(src.regionId, target, src.id));
+    const src = availableAttackRegions(map, target)[0];
+    if (!src || marchRef.current) return;
+    beginMarch(draftFor(src.id, target));
   };
 
   // The arrival time, asked from the server whenever the road or the soldiers change.
@@ -1362,8 +1371,8 @@ export function SeasonMapScreen({
           now,
           busy,
           onFrom: (id) => {
-            const army = availableAttackArmies(map, march.target ?? undefined).find((a) => a.id === id);
-            if (army?.regionId) setMarch(draftFor(army.regionId, march.target, army.id));
+            if (availableAttackRegions(map, march.target ?? undefined).some((r) => r.id === id))
+              setMarch(draftFor(id, march.target));
           },
           onCount: (u, n) =>
             setMarch((m) =>
@@ -1554,9 +1563,55 @@ export function SeasonMapScreen({
         return openOrder({ kind: 'rename', armyId, name: a.name ?? '' });
     }
   };
-  const orderArmy = armyOrder ? map.armies.find((a) => a.id === armyOrder.armyId && a.mine) : undefined;
+  const orderArmy =
+    armyOrder && armyOrder.kind !== 'moveTroops'
+      ? map.armies.find((a) => a.id === armyOrder.armyId && a.mine)
+      : undefined;
   const orderModel = (() => {
-    if (!armyOrder || !orderArmy) return null;
+    if (!armyOrder) return null;
+    if (armyOrder.kind === 'moveTroops') {
+      const targets = regionMoveTargets(map, armyOrder.fromId);
+      const preview =
+        armyOrder.toId && countTotal(armyOrder.counts) > 0
+          ? regionMovePreview(map, armyOrder.fromId, armyOrder.toId, armyOrder.counts, seasonClock(), now)
+          : null;
+      return moveTroopsSheet({
+        map,
+        fromRegionId: armyOrder.fromId,
+        targets,
+        toRegionId: armyOrder.toId,
+        counts: armyOrder.counts,
+        preview,
+        now,
+        busy,
+        onTarget: (toId) => setArmyOrder((o) => (o?.kind === 'moveTroops' ? { ...o, toId } : o)),
+        onCount: (u, n) =>
+          setArmyOrder((o) => (o?.kind === 'moveTroops' ? { ...o, counts: { ...o.counts, [u]: n } } : o)),
+        onSetAll: (counts) => setArmyOrder((o) => (o?.kind === 'moveTroops' ? { ...o, counts } : o)),
+        onExplain: (text) => say(text, 'bad'),
+        onConfirm: () => {
+          const toId = armyOrder.toId;
+          if (!toId) return;
+          void orderRun(
+            async () => {
+              const r = await api.moveTroops(roomId, {
+                fromRegionId: armyOrder.fromId,
+                toRegionId: toId,
+                units: armyOrder.counts,
+              });
+              syncGameClock(r.serverNow);
+              setMap((x) => ({ ...x, economy: r.economy }));
+              if (r.move) scene.current?.noteMoveStart(r.move.armyId, r.move.departsAt);
+              return r;
+            },
+            (r) =>
+              r.move ? `القوات اتحركت، توصل ${arrivalText(r.move.arrivesAt, gameNow())}` : 'القوات اتحركت',
+          );
+        },
+        onClose: closeOrder,
+      });
+    }
+    if (!orderArmy) return null;
     if (armyOrder.kind === 'split')
       return splitSheet({
         map,
@@ -1682,21 +1737,27 @@ export function SeasonMapScreen({
       });
   }
   const foreign = selected && !isMine ? attackOption(map, selected) : null;
+  const selTroops = countTotal(selRegion?.garrison ?? {});
+  const selMoveTargets = selected && isMine ? regionMoveTargets(map, selected) : [];
   const war =
     selected && map.myKingdomId
       ? {
-          ...(isMine && (map.armies.some((a) => a.mine) || countTotal(selRegion?.garrison ?? {}) > 0)
+          ...(isMine && selTroops > 0 && selMoveTargets.length > 0
             ? {
-                onArmies: () => {
+                onMove: () => {
+                  const counts = { ...(selRegion?.garrison ?? {}) };
                   drop();
-                  nav.swap('card', 'armies');
-                  setArmiesOpen(true);
+                  setArmyOrder({
+                    kind: 'moveTroops',
+                    fromId: selected,
+                    toId: selMoveTargets[0] ?? null,
+                    counts,
+                  });
+                  nav.swap('card', 'armyorder');
                 },
               }
             : {}),
-          ...(isMine && availableAttackArmies(map, undefined, selected).length > 0
-            ? { onAttack: () => attackFrom(selected) }
-            : {}),
+          ...(isMine && selTroops > 0 ? { onAttack: () => attackFrom(selected) } : {}),
           ...(foreign
             ? {
                 foreign: {

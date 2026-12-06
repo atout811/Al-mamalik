@@ -1166,36 +1166,25 @@ function garrisonCells(r: MapViewRegion, ui: TrainUi): Block {
 }
 
 /**
- * The reserve card: soldiers waiting in this region (a finished batch joins an army standing here, or founds
- * one; with no army to join and three armies already, it waits). Moving, splitting and merging happen on the
- * army banners on the map.
+ * Region forces card: all stationed soldiers in this region belong directly to its forces and can move to
+ * any connected owned region or march to attack (no reserve split).
  */
-export function garrisonBlocks(map: SeasonMapView, r: MapViewRegion, ui: TrainUi): Block[] {
+export function garrisonBlocks(_map: SeasonMapView, r: MapViewRegion, ui: TrainUi): Block[] {
   const total = countTotal(r.garrison ?? {});
-  const standing = map.armies.filter((a) => a.mine && a.status === 'idle' && a.regionId === r.id);
   const children: Block[] = total
     ? [
         garrisonCells(r, ui),
-        { k: 'text', text: `${arDigits(total)} جندي احتياطي منتظرين هنا`, tone: 'muted', size: 14 },
+        { k: 'text', text: `${arDigits(total)} جندي جاهزين في الإقليم`, tone: 'ink', size: 14 },
       ]
-    : [{ k: 'text', text: 'مفيش جنود احتياطي هنا.', tone: 'muted' }];
-  for (const a of standing) {
-    const n = countTotal(a.units ?? {});
-    children.push({
-      k: 'text',
-      text: `${a.name ?? 'جيش'} واقف هنا: ${arDigits(n)} جندي`,
-      tone: 'ink',
-      size: 14,
-    });
-  }
+    : [{ k: 'text', text: 'مفيش جنود في الإقليم ده لسه.', tone: 'muted' }];
   const fort = r.slots?.find((s) => s.building === 'fort')?.level ?? 0;
   const guard = withHomeGuard(r.garrison ?? {}, fort).militia;
   if (guard > 0)
     children.push({
       k: 'text',
-      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الإقليم من غير جيش أو الجيش صغير`,
+      text: `حرس: ${arDigits(guard)} حشد مجاني بيدافع لو الإقليم فاضي أو القوات صغيرة`,
       tone: 'muted',
       size: 14,
     });
-  return [{ k: 'card', title: total ? 'الاحتياط' : 'الجيوش هنا', children }];
+  return [{ k: 'card', title: 'قوات الإقليم', children }];
 }

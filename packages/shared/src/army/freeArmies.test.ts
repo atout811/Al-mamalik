@@ -34,7 +34,8 @@ describe('free armies', () => {
 
   it('validates the cap, splits and names', () => {
     expect(canRaiseArmy(2)).toBe(true);
-    expect(canRaiseArmy(3)).toBe(false);
+    expect(canRaiseArmy(3)).toBe(true);
+    expect(canRaiseArmy(20)).toBe(true);
     expect(splitArmyCounts({ levy: 10, archer: 1 }, { levy: 3 })).toEqual({
       detached: { levy: 3 },
       remaining: { levy: 7, archer: 1 },

@@ -5,9 +5,7 @@
  * rules come from `@mamalik/shared` (`freeArmies.ts`) and the server answers every order.
  */
 import {
-  ARMY_RULES,
   armyTotal,
-  canRaiseArmy,
   ownLandMoveMs,
   ownLandPath,
   splitArmyCounts,
@@ -46,17 +44,46 @@ export type ArmyRingOption = {
   blocked?: string;
 };
 
-/** Own regions an idle army can walk to over own land (never its own region). */
-export function moveTargets(map: SeasonMapView, a: MapArmyView): string[] {
-  if (!a.regionId) return [];
+/** Own regions reachable from `fromRegionId` over own land (never itself). */
+export function regionMoveTargets(map: SeasonMapView, fromRegionId: string): string[] {
   const owned = new Set(
     map.regions.filter((r) => r.ownerId !== null && r.ownerId === map.myKingdomId).map((r) => r.id),
   );
+  if (!owned.has(fromRegionId)) return [];
   const roads = map.roads.map(([x, y]) => ({ a: x, b: y }));
-  return [...owned].filter((id) => ownLandPath(owned, roads, a.regionId as string, id)).sort();
+  return [...owned].filter((id) => ownLandPath(owned, roads, fromRegionId, id)).sort();
+}
+
+/** Own regions an idle army can walk to over own land (never its own region). */
+export function moveTargets(map: SeasonMapView, a: MapArmyView): string[] {
+  if (!a.regionId) return [];
+  return regionMoveTargets(map, a.regionId);
 }
 
 export type MovePreview = { path: string[]; ms: number; arrivesAt: number } | null;
+
+/** How long moving `units` between two own regions takes (1 game hour per road at slowest unit speed). */
+export function regionMovePreview(
+  map: SeasonMapView,
+  fromRegionId: string,
+  targetId: string,
+  units: SimCounts,
+  clock: SeasonClock,
+  now: number,
+): MovePreview {
+  const owned = new Set(
+    map.regions.filter((r) => r.ownerId !== null && r.ownerId === map.myKingdomId).map((r) => r.id),
+  );
+  const path = ownLandPath(
+    owned,
+    map.roads.map(([x, y]) => ({ a: x, b: y })),
+    fromRegionId,
+    targetId,
+  );
+  if (!path) return null;
+  const ms = ownLandMoveMs(path.length - 1, units, clock);
+  return ms ? { path, ms, arrivesAt: now + ms } : null;
+}
 
 /**
  * How long a move takes: the same shared rule the server runs (one game hour per road at the slowest unit's
@@ -70,18 +97,7 @@ export function movePreview(
   now: number,
 ): MovePreview {
   if (!a.regionId) return null;
-  const owned = new Set(
-    map.regions.filter((r) => r.ownerId !== null && r.ownerId === map.myKingdomId).map((r) => r.id),
-  );
-  const path = ownLandPath(
-    owned,
-    map.roads.map(([x, y]) => ({ a: x, b: y })),
-    a.regionId,
-    targetId,
-  );
-  if (!path) return null;
-  const ms = ownLandMoveMs(path.length - 1, unitsOf(a), clock);
-  return ms ? { path, ms, arrivesAt: now + ms } : null;
+  return regionMovePreview(map, a.regionId, targetId, unitsOf(a), clock, now);
 }
 
 /**
@@ -118,10 +134,8 @@ export function armyRingOptions(map: SeasonMapView, a: MapArmyView): ArmyRingOpt
   return out;
 }
 
-/** Why an army cannot be split right now (the roster is full, or it is too small), or null. */
-export function splitBlocker(map: Pick<SeasonMapView, 'armies'>, a: MapArmyView): string | null {
-  if (!canRaiseArmy(ownArmies(map).length))
-    return `عندك ${arDigits(ARMY_RULES.maxArmies)} جيوش: ادمج جيشين الأول`;
+/** Why an army cannot be split right now (too small), or null. */
+export function splitBlocker(_map: Pick<SeasonMapView, 'armies'>, a: MapArmyView): string | null {
   if (headCount(a) < 2) return 'الجيش محتاج جنديين على الأقل عشان يتقسم';
   return null;
 }

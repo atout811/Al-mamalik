@@ -199,6 +199,124 @@ export function renameSheet(ui: RenameUi): PanelModel {
   };
 }
 
+export type MoveTroopsUi = {
+  map: SeasonMapView;
+  fromRegionId: string;
+  targets: string[];
+  toRegionId: string | null;
+  counts: SimCounts;
+  preview: MovePreview;
+  now: number;
+  busy: boolean;
+  onTarget: (id: string) => void;
+  onCount: (u: (typeof ALL_SIM_UNITS)[number], n: number) => void;
+  onSetAll: (counts: SimCounts) => void;
+  onExplain: (text: string) => void;
+  onConfirm: () => void;
+  onClose: () => void;
+};
+
+/** Sheet for moving chosen troops from one owned region to any connected owned region. */
+export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
+  const from = ui.map.regions.find((r) => r.id === ui.fromRegionId);
+  const garrison = from?.garrison ?? {};
+  const moved = armyTotal(ui.counts);
+  const totalHere = armyTotal(garrison);
+  const blocks: Block[] = [
+    { k: 'title', text: `تحريك قوات من ${regionName(ui.map, ui.fromRegionId)}`, color: 'blue' },
+  ];
+
+  blocks.push({ k: 'heading', text: 'إلى إقليم' });
+  if (ui.targets.length > 0) {
+    blocks.push({
+      k: 'chips',
+      items: ui.targets.map((id) => ({
+        label: regionName(ui.map, id),
+        on: id === ui.toRegionId,
+        onTap: () => ui.onTarget(id),
+      })),
+    });
+  } else {
+    blocks.push({ k: 'text', text: 'مفيش إقليم تاني من أرضك متوصل بطريق من هنا.', tone: 'muted' });
+  }
+
+  blocks.push({ k: 'heading', text: 'الجنود' });
+  if (totalHere > 0) {
+    const half: SimCounts = {};
+    for (const u of ALL_SIM_UNITS) {
+      const n = Math.floor((garrison[u] ?? 0) / 2);
+      if (n > 0) half[u] = n;
+    }
+    blocks.push({
+      k: 'chips',
+      items: [
+        { label: 'الكل', on: moved === totalHere, onTap: () => ui.onSetAll({ ...garrison }) },
+        {
+          label: 'النص',
+          on: moved > 0 && moved < totalHere && moved === armyTotal(half),
+          onTap: () => ui.onSetAll(armyTotal(half) > 0 ? half : { ...garrison }),
+        },
+      ],
+    });
+  }
+  for (const u of ALL_SIM_UNITS) {
+    const have = garrison[u] ?? 0;
+    if (have < 1) continue;
+    blocks.push({
+      k: 'stepper',
+      liveKey: `movetroops-step:${u}`,
+      label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
+      value: ui.counts[u] ?? 0,
+      min: 0,
+      max: have,
+      step: have >= 50 ? 5 : 1,
+      onChange: (n) => ui.onCount(u, n),
+    });
+  }
+
+  const blocker = !ui.toRegionId
+    ? 'اختار الإقليم اللي القوات رايحاله'
+    : moved <= 0
+      ? 'اختار الجنود اللي هيتحركوا'
+      : !ui.preview
+        ? 'مفيش طريق متصل بين الإقليمين'
+        : null;
+
+  if (ui.toRegionId && ui.preview && moved > 0) {
+    const roads = ui.preview.path.length - 1;
+    blocks.push({
+      k: 'card',
+      children: [
+        {
+          k: 'text',
+          liveKey: 'movetroops-eta',
+          text: `${arDigits(moved)} جندي لـ ${regionName(ui.map, ui.toRegionId)}: يوصلوا ${arrivalText(ui.preview.arrivesAt, ui.now)} (بعد ${durationText(ui.preview.ms)}، ${arDigits(roads)} ${roads === 1 ? 'طريق' : 'طرق'})`,
+          size: 14,
+        },
+      ],
+    });
+  }
+
+  blocks.push({
+    k: 'buttons',
+    liveKey: 'movetroops-actions',
+    items: [
+      { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
+      {
+        label: ui.busy ? 'بيتحركوا…' : 'حرّك القوات',
+        color: blocker ? 'grey' : 'blue',
+        onTap: () => {
+          if (ui.busy) return;
+          if (blocker) ui.onExplain(blocker);
+          else ui.onConfirm();
+        },
+      },
+    ],
+  });
+
+  return { maxHeight: 0.82, onClose: ui.onClose, blocks };
+}
+
 export type MovePanelUi = {
   map: SeasonMapView;
   army: MapArmyView;

@@ -131,12 +131,9 @@ describe('armyRingOptions', () => {
     expect(opts.find((o) => o.id === 'move')?.blocked).toMatch(/مفيش/);
     expect(opts.find((o) => o.id === 'attack')?.blocked).toMatch(/مفيش/);
   });
-  it('turns split off with the full roster, or with a single soldier', () => {
+  it('turns split off only with a single soldier (no army cap)', () => {
     const three = [army('1'), army('2', { regionId: 'b' }), army('3', { regionId: 'c' })];
-    expect(splitBlocker(map(three), three[0] as MapArmyView)).toMatch(/٣/);
-    expect(
-      armyRingOptions(map(three), three[0] as MapArmyView).find((o) => o.id === 'split')?.blocked,
-    ).toBeTruthy();
+    expect(splitBlocker(map(three), three[0] as MapArmyView)).toBeNull();
     const one = army('1', { units: { levy: 1 } });
     expect(splitBlocker(map([one]), one)).toMatch(/جنديين/);
   });

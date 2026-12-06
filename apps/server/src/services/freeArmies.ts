@@ -21,6 +21,7 @@ import {
   setArmyUnits,
   standArmy,
   standingArmy,
+  takeRegionTroops,
 } from './armyRoster.ts';
 import { recomputeEconomy } from './build.ts';
 import { seasonClock } from './clock.ts';
@@ -28,6 +29,65 @@ import { lockCommandSeason } from './seasonCommand.ts';
 
 export const ARMY_MOVE_EVENT = 'army_move_arrives';
 const iso = (at: number) => new Date(at).toISOString();
+
+/** Move chosen troops from one owned region to another along owned roads (no cap). */
+export async function moveTroops(
+  db: Db,
+  kingdomId: string,
+  fromRegionId: string,
+  toRegionId: string,
+  rawUnits: SimCounts,
+  at: UtcMillis,
+) {
+  return db.transaction(async (tx) => {
+    const season = await lockCommandSeason(tx, kingdomId, at);
+    if (fromRegionId === toRegionId) throw new ApiError(409, 'same_region');
+    const owned = new Set(
+      (
+        await tx.query<{ id: string }>(
+          'select id from regions where season_id = $1 and owner_kingdom_id = $2',
+          [season, kingdomId],
+        )
+      ).map((r) => r.id),
+    );
+    if (!owned.has(fromRegionId) || !owned.has(toRegionId)) throw new ApiError(403, 'not_your_region');
+    const units = Object.fromEntries(Object.entries(rawUnits).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
+    if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
+    const roads = await tx.query<{ a: string; b: string }>(
+      'select region_a as a, region_b as b from region_adjacency where season_id = $1',
+      [season],
+    );
+    const path = ownLandPath(owned, roads, fromRegionId, toRegionId);
+    if (!path) throw new ApiError(409, 'no_road');
+    const ms = ownLandMoveMs(path.length - 1, units, await seasonClock(tx, season));
+    if (!ms) throw new ApiError(409, 'bad_units');
+    await takeRegionTroops(tx, kingdomId, fromRegionId, units, at);
+    const arrivesAt = at + ms;
+    const legId = randomUUID();
+    const [row] = await tx.query<{ id: string }>(
+      `insert into armies (season_id, kingdom_id, status, region_id, origin_region_id, target_region_id,
+         path, departs_at, arrives_at, leg_id, legacy_detachment, abroad)
+       values ($1, $2, 'moving', null, $3, $4, $5, $6, $7, $8, true, false) returning id`,
+      [season, kingdomId, fromRegionId, toRegionId, JSON.stringify(path), iso(at), iso(arrivesAt), legId],
+    );
+    if (!row) throw new Error('move_troops: failed to insert transit army');
+    await setArmyUnits(tx, row.id, units);
+    const [event] = await tx.query<{ id: string }>(
+      `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+       values ($1, $2, $3, $4, $5) returning id`,
+      [
+        season,
+        ARMY_MOVE_EVENT,
+        JSON.stringify({ armyId: row.id, kingdomId, legId }),
+        iso(arrivesAt),
+        `army_move:${legId}`,
+      ],
+    );
+    await tx.query('update armies set scheduled_event_id = $2 where id = $1', [row.id, event?.id]);
+    await recomputeEconomy(tx, kingdomId, at);
+    return { armyId: row.id, path, departsAt: at, arrivesAt, warnAt: null };
+  });
+}
 
 export async function moveArmy(db: Db, kingdomId: string, armyId: string, target: string, at: UtcMillis) {
   return db.transaction(async (tx) => {

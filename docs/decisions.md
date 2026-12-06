@@ -693,3 +693,11 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 ## 2026-12-06: region-sheet-only construction (owner clarification)
 
 - All build and upgrade actions live inside the unified region sheet. World-map resource and slot objects must not open a direct construction menu or preselect a build slot; ordinary territory selection opens the region sheet. Retain the barracks-to-training shortcut, army ring and passive work dock. This supersedes the empty-slot shortcut in the 2026-12-05 unified-sheet decision and the earlier construction ring/spotlight tray.
+
+
+## 2026-12-06: unified region forces — remove reserve soldiers, named standing armies, and army caps (owner decision)
+
+- Hesham rejected the reserve-soldier split and the 3-army cap after players trained troops that ended up stuck in "reserve" and could not be used directly.
+- Remove the named standing-army abstraction and the reserve concept altogether. Every stationed soldier lives directly in its region's forces (`garrisons`); newly trained batches join that region's forces immediately, and returning, moving, or occupying troops land directly in their destination region's forces.
+- Players pick exact unit counts directly from any owned region to move between connected owned regions (`POST /rooms/:roomId/troops/move`, 1 game hour per road at slowest unit speed, no truce, no warning) or to march against a target (`POST /rooms/:roomId/armies`).
+- **No cap** on standing forces, simultaneous own-land moves, or simultaneous marches. Supersedes the v2.1 free-armies / 3-army-cap / reserve rules in GDD §7. Live-season migration `supabase/migrations/20261206180000_region_forces_no_reserve.sql` folds existing standing armies into their region garrisons without losing troops.

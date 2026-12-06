@@ -1,8 +1,8 @@
 /**
- * "جيوشي" sheet: kingdom-wide overview of active warnings, standing/marching armies, and waiting reserves.
- * Gives players a 1-tap way to jump to any army or train their first squad when they have none.
+ * "جيوشي" sheet: kingdom-wide overview of active warnings, forces on the road, and region forces.
+ * Gives players a 1-tap way to jump to any moving force or region with soldiers.
  */
-import { ARMY_RULES, type MapArmyView, type MapWarningView, type SeasonMapView } from '@mamalik/shared';
+import type { MapArmyView, MapWarningView, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { unitsLine } from './armyCard.ts';
@@ -20,11 +20,11 @@ function armySubtitle(map: SeasonMapView, a: MapArmyView, now: number): string {
   if (a.status === 'idle') return `واقف في ${regionName(map, a.regionId)} — ${units}`;
   if (a.status === 'moving') {
     const eta = a.arrivesAt ? ` — يوصل ${arrivalText(a.arrivesAt, now)}` : '';
-    return `ماشي لـ ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
+    return `تحريك لـ ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
   }
   if (a.status === 'marching') {
     const eta = a.arrivesAt ? ` — ${arrivalText(a.arrivesAt, now)}` : '';
-    return `طالع على ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
+    return `هجوم على ${regionName(map, a.targetRegionId ?? a.to)}${eta}`;
   }
   if (a.status === 'fighting') return `بيحارب في ${regionName(map, a.targetRegionId ?? a.to)}`;
   const eta = a.arrivesAt ? ` — يوصل ${arrivalText(a.arrivesAt, now)}` : '';
@@ -58,22 +58,26 @@ export function myArmiesSheet(opts: {
     }
   }
 
-  const armies = map.armies.filter((a) => a.mine);
+  const movingArmies = map.armies.filter((a) => a.mine && a.status !== 'idle');
+  const forceRegions = map.regions.filter(
+    (r) => r.ownerId === map.myKingdomId && countTotal(r.garrison ?? {}) > 0,
+  );
+  const stationedCount = forceRegions.reduce((n, r) => n + countTotal(r.garrison ?? {}), 0);
+  const transitCount = movingArmies.reduce((n, a) => n + headCount(a), 0);
+  const totalTroops = stationedCount + transitCount;
+
   blocks.push({
     k: 'text',
     size: 14,
-    text: `الجيوش: ${arDigits(armies.length)}/${arDigits(ARMY_RULES.maxArmies)} · جاهز: ${arDigits(armies.filter((a) => a.status === 'idle').length)} · في مهمة: ${arDigits(armies.filter((a) => a.status !== 'idle').length)}`,
+    text: `إجمالي قواتك: ${arDigits(totalTroops)} جندي · في الأقاليم: ${arDigits(stationedCount)} · في الطريق: ${arDigits(transitCount)}`,
   });
-  const reserveRegions = map.regions.filter(
-    (r) => r.ownerId === map.myKingdomId && countTotal(r.garrison ?? {}) > 0,
-  );
 
-  if (armies.length > 0) {
-    blocks.push({ k: 'heading', text: `الجيوش (${arDigits(armies.length)})` });
-    for (const a of armies) {
+  if (movingArmies.length > 0) {
+    blocks.push({ k: 'heading', text: `قوات في الطريق (${arDigits(movingArmies.length)})` });
+    for (const a of movingArmies) {
       blocks.push({
         k: 'row',
-        title: `${a.name ?? 'جيش'} (${arDigits(headCount(a))} جندي)`,
+        title: `${arDigits(headCount(a))} جندي — ${unitsLine(unitsOf(a))}`,
         subtitle: armySubtitle(map, a, now),
         value: '‹',
         h: 68,
@@ -82,15 +86,9 @@ export function myArmiesSheet(opts: {
     }
   }
 
-  if (reserveRegions.length > 0) {
-    blocks.push({ k: 'heading', text: 'جنود احتياطي' });
-    blocks.push({
-      k: 'text',
-      size: 14,
-      tone: 'muted',
-      text: 'الاحتياطي مش جيش جاهز للهجوم. شوف الجيوش الموجودة فوق.',
-    });
-    for (const r of reserveRegions) {
+  if (forceRegions.length > 0) {
+    blocks.push({ k: 'heading', text: `قوات الأقاليم (${arDigits(forceRegions.length)})` });
+    for (const r of forceRegions) {
       const n = countTotal(r.garrison ?? {});
       blocks.push({
         k: 'row',
@@ -103,17 +101,13 @@ export function myArmiesSheet(opts: {
     }
   }
 
-  const totalTroops =
-    armies.reduce((n, a) => n + headCount(a), 0) +
-    reserveRegions.reduce((n, r) => n + countTotal(r.garrison ?? {}), 0);
-
-  if (armies.length === 0 && reserveRegions.length === 0) {
+  if (totalTroops === 0) {
     blocks.push({
       k: 'card',
       children: [
         {
           k: 'text',
-          text: 'مفيش جيوش عندك لسه. ابني ثكنة ودرّب أول فرقة عشان تتحرك وتوسّع مملكتك.',
+          text: 'مفيش قوات عندك لسه. ابني ثكنة ودرّب أول فرقة عشان تتحرك وتوسّع مملكتك.',
           center: true,
           tone: 'muted',
           size: 15,

@@ -1,5 +1,4 @@
 /** Daily stats, invariants and the markdown/JSON report for the bot season. */
-import { ARMY_RULES } from '@mamalik/shared';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import {
   FINAL_JOURNAL_KIND,
@@ -124,12 +123,6 @@ export async function checkInvariants(
     [seasonId],
   );
   for (const a of badPositions) v(`standing army ${a.id} is outside its territory`);
-  const overCap = await db.query<{ kingdom_id: string }>(
-    `select kingdom_id from armies where season_id = $1 and status <> 'done' and not legacy_detachment
-     group by kingdom_id having count(*) > $2`,
-    [seasonId, ARMY_RULES.maxArmies],
-  );
-  for (const k of overCap) v(`kingdom ${k.kingdom_id} exceeded the army cap`);
   // Events.
   const [stuck] = await db.query<{ n: number }>(
     `select count(*)::int as n from scheduled_events where status = 'pending' and fires_at < $1`,

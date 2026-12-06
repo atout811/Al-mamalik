@@ -16,8 +16,8 @@ export function armyName(raw: string): string | null {
   return /[\p{L}\p{N}]/u.test(clean) && [...clean].length <= 32 ? clean : null;
 }
 
-export function canRaiseArmy(count: number): boolean {
-  return count < ARMY_RULES.maxArmies;
+export function canRaiseArmy(_count: number): boolean {
+  return true;
 }
 
 export function addArmyCounts(...groups: readonly SimCounts[]): SimCounts {

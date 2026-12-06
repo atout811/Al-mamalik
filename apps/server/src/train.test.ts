@@ -111,22 +111,17 @@ describe('train', () => {
 
     clock += trainMs('levy', 1, 1) + trainMs('spearman', 10, 1) + MIN;
     await processDueEvents(db, clock, {});
-    expect(await garrisonOf(region.id)).toEqual({});
+    expect(await garrisonOf(region.id)).toEqual({ levy: 1, spearman: 10 });
     const after = eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) }));
     expect(after.training).toEqual([]);
     expect(after.upkeep).toEqual(upkeepPerHour({ levy: 1, spearman: 10 }));
     const map = await getMap();
     expect(map.regions.find((r) => r.id === region.id)?.garrison).toEqual({ levy: 1, spearman: 10 });
-    expect(map.armies.find((a) => a.name === 'الجيش الملكي')).toMatchObject({
-      status: 'idle',
-      regionId: region.id,
-      units: { levy: 1, spearman: 10 },
-    });
     const push = await db.query('select title from push_outbox');
     expect(push.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('founds armies off-capital, then holds batches in reserve until an army arrives', async () => {
+  it('trains directly into region forces across any region and moves freely between them', async () => {
     const { map, me, region } = await capital();
     const neighbors = map.regions.filter((r) => r.ownerId === me.id && r.id !== region.id);
     const [first, second] = neighbors;
@@ -141,22 +136,19 @@ describe('train', () => {
       await processDueEvents(db, clock, {});
     };
     await train(first.id);
-    const army = (await getMap()).armies.find((a) => a.regionId === first.id);
-    expect(army?.units).toEqual({ levy: 5 });
-    await createArmy(db, me.id, region.id, {});
+    expect(await garrisonOf(first.id)).toEqual({ levy: 5 });
     await train(second.id);
     expect(await garrisonOf(second.id)).toEqual({ levy: 5 });
-    const res = await post(`armies/${army?.id}/move`, { targetRegionId: second.id });
-    expect(res.statusCode).toBe(200);
-    clock = res.json().arrivesAt;
-    await processDueEvents(db, clock, {});
-    await processDueEvents(db, clock, {});
-    expect(await garrisonOf(second.id)).toEqual({});
-    expect((await getMap()).armies.find((a) => a.id === army?.id)).toMatchObject({
-      regionId: second.id,
-      status: 'idle',
-      units: { levy: 10 },
+    const res = await post('troops/move', {
+      fromRegionId: first.id,
+      toRegionId: second.id,
+      units: { levy: 5 },
     });
+    expect(res.statusCode).toBe(200);
+    clock = res.json().move.arrivesAt;
+    await processDueEvents(db, clock, {});
+    expect(await garrisonOf(first.id)).toEqual({});
+    expect(await garrisonOf(second.id)).toEqual({ levy: 10 });
   });
 
   it('upkeep lowers the stored rate below production', async () => {

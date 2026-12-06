@@ -273,12 +273,21 @@ describe('attack action on a foreign card', () => {
       fromName: 'north',
     });
   });
-  it('does not confuse reserves or returning armies with available armies', () => {
-    const map = {
+  it('allows attacking directly from region forces and flags returning-only forces as unavailable', () => {
+    const withRegionForces = {
       ...base({ home: { garrison: { levy: 50 } } }),
       armies: [army('away', { mine: true, status: 'returning', units: { levy: 50 } })],
     };
-    expect(attackOption(map, 'bandit')).toEqual({ kind: 'armies_unavailable' });
+    expect(attackOption(withRegionForces, 'bandit')).toEqual({
+      kind: 'attack',
+      fromId: 'home',
+      fromName: 'home',
+    });
+    const onlyReturning = {
+      ...base({}),
+      armies: [army('away', { mine: true, status: 'returning', units: { levy: 50 } })],
+    };
+    expect(attackOption(onlyReturning, 'bandit')).toEqual({ kind: 'armies_unavailable' });
   });
   it('says there are no soldiers, and where to train', () => {
     const map = base({ north: { slots: [{ building: 'barracks', level: 1 }] } });

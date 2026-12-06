@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { ARMY_RULES, MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
+import { MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
@@ -182,16 +182,13 @@ describe('march: bandits and occupation', () => {
     });
     expect(battle?.seed).toMatch(/^[0-9a-f]{32}$/);
     expect(battle?.effect.occupied).toBe(true);
-    expect((await army())?.status).toBe('standing');
+    expect((await army())?.status).toBe('done');
     const held = await garrisonOf(target);
     expect(Object.values(held).reduce((a, b) => a + b, 0)).toBeGreaterThan(100);
     expect((await pushes('معركة خلصت')).map((p) => p.player_id)).toEqual([A]); // bandits have no player
     const map = await getMap();
     expect(map.regions.find((r) => r.id === target)?.stabilizingUntil).toBe(clock + 12 * HOUR);
-    expect(map.armies.find((a) => a.id === started.armyId)).toMatchObject({
-      status: 'idle',
-      regionId: target,
-    });
+    expect(map.regions.find((r) => r.id === target)?.garrison).toEqual(held);
 
     // Half output while stabilizing, full again after the 12 hours.
     const half = map.regions.find((r) => r.id === target)?.economy?.production;
@@ -310,7 +307,7 @@ describe('march: warning, raids and the return', () => {
     const home2 = await garrisonOf(home);
     // Survivors depend on the battle's secret seed; the point is that they come home.
     expect(home2.spearman).toBeGreaterThan(0);
-    expect((await army())?.status).toBe('standing');
+    expect((await army())?.status).toBe('done');
     expect((await stockOf(kA))?.food ?? 0).toBeGreaterThan(foodBefore + (loot.food ?? 0) - 1);
     await run();
     expect((await garrisonOf(home)).spearman).toBe(home2.spearman); // idempotent
@@ -452,12 +449,36 @@ describe('march: validation', () => {
     expect(missing.json().error).toBe('attack_template_not_found');
   });
 
-  it('counts standing and marching armies against the same cap', async () => {
+  it('allows unlimited simultaneous marches directly from region forces without a cap', async () => {
     await setGarrison(home, { spearman: 100 });
-    const standing = (await getMap()).armies.filter((a) => a.mine && a.status === 'idle').length;
-    for (let i = standing; i < ARMY_RULES.maxArmies; i++)
-      expect((await march({}, { spearman: 5 })).statusCode).toBe(200);
-    expect((await march({}, { spearman: 5 })).json().error).toBe('too_many_armies');
+    for (let i = 0; i < 6; i++) expect((await march({}, { spearman: 5 })).statusCode).toBe(200);
+    expect((await garrisonOf(home)).spearman).toBe(70);
+  });
+
+  it('moves chosen troops between connected owned regions without reserve or army cap', async () => {
+    const [other] = await db.query<{ id: string }>(
+      `select r.id from regions r where r.owner_kingdom_id = $1 and r.id <> $2 limit 1`,
+      [kA, home],
+    );
+    if (!other) throw new Error('expected another owned region');
+    await setGarrison(home, { spearman: 30, archer: 10 });
+    const res = await post('troops/move', {
+      fromRegionId: home,
+      toRegionId: other.id,
+      units: { spearman: 12, archer: 4 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect((await garrisonOf(home)).spearman).toBe(18);
+    expect((await garrisonOf(home)).archer).toBe(6);
+    const arrivesAt = res.json().move.arrivesAt as number;
+    expect((await getMap()).armies.some((a) => a.status === 'moving' && a.targetRegionId === other.id)).toBe(
+      true,
+    );
+    clock = arrivesAt + MIN;
+    await run();
+    expect((await garrisonOf(other.id)).spearman).toBe(12);
+    expect((await garrisonOf(other.id)).archer).toBe(4);
+    expect((await getMap()).armies.filter((a) => a.mine)).toHaveLength(0);
   });
 });
 
@@ -859,31 +880,22 @@ describe('persistent army commands', () => {
     });
     clock = move.json().arrivesAt;
     await run();
-    expect((await getMap()).armies.find((a) => a.id === royal)).toMatchObject({
-      name: 'الحرس الأول',
-      status: 'idle',
-      regionId: adjacent.id,
-      units: { levy: 30, healer: 1 },
+    expect(await garrisonOf(adjacent.id)).toEqual({ levy: 30, healer: 1 });
+    expect((await getMap()).regions.find((r) => r.id === adjacent.id)?.garrison).toEqual({
+      levy: 30,
+      healer: 1,
     });
   });
 
-  it('can reuse the same army and formation after a won occupation', async () => {
-    const armyId = await seedStandingArmy(db, kA, home, strong);
+  it('can march again immediately from a newly occupied region using surviving forces', async () => {
+    await setGarrison(home, strong);
     await setGarrison(target, { levy: 5 });
-    const attack = (targetRegionId: string) =>
-      post(`armies/${armyId}/attack`, { targetRegionId, goal: 'occupy' });
-    const cells = [{ unit: 'spearman', size: 30, col: 2, row: 2 }];
-    const formation = await app.inject({
-      method: 'PUT',
-      url: `/rooms/${roomId}/armies/${armyId}/formation`,
-      headers: as(A),
-      payload: { cells },
-    });
-    expect(formation.statusCode).toBe(200);
-    const first = await attack(target);
+    const first = await march({ goal: 'occupy' }, strong);
     expect(first.statusCode).toBe(200);
     clock = first.json().army.arrivesAt;
     await run();
+    const survivors = await garrisonOf(target);
+    expect(Object.values(survivors).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
     const [next] = await db.query<{ id: string }>(
       `select r.id from regions r join regions captured on captured.season_id = r.season_id
        where captured.id = $1 and r.owner_kingdom_id is null order by r.id limit 1`,
@@ -897,12 +909,16 @@ describe('persistent army commands', () => {
       [target, next.id],
     );
     await setGarrison(next.id, { levy: 5 });
-    const second = await attack(next.id);
+    const second = await post('armies', {
+      fromRegionId: target,
+      targetRegionId: next.id,
+      units: survivors,
+      goal: 'occupy',
+    });
     expect(second.statusCode).toBe(200);
-    expect(second.json().army.armyId).toBe(armyId);
     clock = second.json().army.arrivesAt;
     await run();
-    expect(await db.query('select id from battles where army_id = $1', [armyId])).toHaveLength(2);
-    expect(await db.query('select cells from formations where army_id = $1', [armyId])).toEqual([{ cells }]);
+    expect(await db.query('select id from battles')).toHaveLength(2);
+    expect(Object.values(await garrisonOf(next.id)).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
   });
 });

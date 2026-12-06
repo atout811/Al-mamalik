@@ -58,11 +58,10 @@ describe('splitSheet', () => {
     buttons(m)[1]?.onTap?.();
     expect(said).toHaveLength(1);
   });
-  it('is off with a reason when the kingdom already has three armies', () => {
+  it('still allows splitting regardless of army count (no army cap)', () => {
     const three = [army('1'), army('2'), army('3')];
     const m = splitSheet(ui({ levy: 5 }, three));
-    expect(buttons(m)[1]?.color).toBe('grey');
-    expect(m.blocks.some((b) => b.k === 'text' && b.tone === 'bad')).toBe(true);
+    expect(buttons(m)[1]?.color).toBe('blue');
   });
 });
 

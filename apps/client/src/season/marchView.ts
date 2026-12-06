@@ -232,7 +232,20 @@ export function chipTime(ms: number): string {
   return arDigits(`${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`);
 }
 
-/** Only actual owned standing armies can take attack orders; reserves are not armies. */
+/** Owned regions with stationed forces that can reach `targetId` (or `fromId` if specified). */
+export function availableAttackRegions(map: SeasonMapView, targetId?: string, fromId?: string) {
+  return map.regions
+    .filter(
+      (r) =>
+        r.ownerId === map.myKingdomId &&
+        (!fromId || r.id === fromId) &&
+        (!targetId || marchTargets(map, r.id).includes(targetId)) &&
+        headCount(r.garrison ?? {}) > 0,
+    )
+    .sort((a, b) => headCount(b.garrison ?? {}) - headCount(a.garrison ?? {}) || a.id.localeCompare(b.id));
+}
+
+/** Legacy helper kept for compatibility: returns idle standing armies if any exist. */
 export function availableAttackArmies(map: SeasonMapView, targetId?: string, fromId?: string): MapArmyView[] {
   return (map.armies ?? [])
     .filter(
@@ -266,14 +279,14 @@ export function attackOption(map: SeasonMapView, targetId: string): AttackOption
   const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);
   const reach = mine.filter((r) => marchTargets(map, r.id).includes(targetId));
   if (!reach.length) return { kind: 'no_land' };
-  const best = availableAttackArmies(map, targetId)[0];
-  if (best?.regionId)
+  const best = availableAttackRegions(map, targetId)[0];
+  if (best)
     return {
       kind: 'attack',
-      fromId: best.regionId,
-      fromName: reach.find((r) => r.id === best.regionId)?.name ?? 'إقليم',
+      fromId: best.id,
+      fromName: best.name ?? 'إقليم',
     };
-  if ((map.armies ?? []).some((a) => a.mine) || reach.some((r) => headCount(r.garrison ?? {}) > 0))
+  if ((map.armies ?? []).some((a) => a.mine) || mine.some((r) => headCount(r.garrison ?? {}) > 0))
     return { kind: 'armies_unavailable' };
   const barracks = (r: (typeof mine)[number]) =>
     (r.slots ?? []).some((s) => s.building === 'barracks' && s.level > 0);

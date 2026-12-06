@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ARENA_TERRAIN,
+  BATTLE_SIM_V4,
   COHESION,
   MARCH_RULES,
   STOCK_RESOURCES,
@@ -16,6 +17,7 @@ import {
   dominantArmyUnit,
   expandTemplate,
   findRoute,
+  isSimV4Log,
   lootPlan,
   legEndsAt,
   pathHours,
@@ -27,6 +29,7 @@ import {
   roundArmySize,
   sizeBucket,
   simulateBattle,
+  simulateBattleV4,
   spendStock,
   stabilizingUntil,
   stockAt,
@@ -57,6 +60,7 @@ import {
   seasonClashClock,
   seasonIsCombatV2,
   seasonIsCombatV3,
+  seasonIsCombatV4,
 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
@@ -65,6 +69,7 @@ import { enqueuePush } from './push.ts';
 
 import {
   armyUnits,
+  createArmy,
   homeRegion,
   lockArmy,
   regionTroops,
@@ -73,11 +78,11 @@ import {
   standArmy,
   standingArmy,
   settleDefenders,
+  takeRegionTroops,
   type ArmyRow,
   type ArmyLeg,
   type ActiveArmy,
 } from './armyRoster.ts';
-import { detachArmy } from './freeArmies.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 export const ARMY_BORDER_EVENT = 'army_border';
@@ -245,20 +250,15 @@ export async function previewArmyAttack(
 
 type AttackOrder = StartMarchCommand | (AttackArmyCommand & { armyId: string });
 
-async function legacyArmy(tx: Queryable, kingdomId: string, regionId: string, units: SimCounts) {
-  const rows = await tx.query<{ id: string }>(
-    "select id from armies where kingdom_id = $1 and region_id = $2 and status = 'standing' order by created_order",
-    [kingdomId, regionId],
-  );
-  let splitFrom: string | undefined;
-  for (const { id } of rows) {
-    const have = await armyUnits(tx, id);
-    if (!Object.entries(units).every(([u, n]) => (n ?? 0) <= (have[u as SimUnit] ?? 0))) continue;
-    if (armyTotal(have) === armyTotal(units)) return id;
-    splitFrom ??= id;
-  }
-  if (!splitFrom) throw new ApiError(409, 'not_enough_troops');
-  return detachArmy(tx, kingdomId, splitFrom, units);
+async function musterFromRegion(
+  tx: Queryable,
+  kingdomId: string,
+  regionId: string,
+  units: SimCounts,
+  at: UtcMillis,
+) {
+  await takeRegionTroops(tx, kingdomId, regionId, units, at);
+  return createArmy(tx, kingdomId, regionId, units);
 }
 
 /** Send a standing army along its hostile route. */
@@ -306,7 +306,11 @@ export async function startMarch(
     if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
-    if (((units.catapult ?? 0) > 0 && !combatV2 && !combatV3) || ((units.cavalry ?? 0) > 0 && !combatV3))
+    const combatV4 = await seasonIsCombatV4(tx, seasonId);
+    if (
+      ((units.catapult ?? 0) > 0 && !combatV2 && !combatV3 && !combatV4) ||
+      ((units.cavalry ?? 0) > 0 && !combatV3 && !combatV4)
+    )
       throw new ApiError(409, 'unit_unavailable');
 
     // The road: adjacent, or a path through own regions (the target is the only foreign stop).
@@ -354,11 +358,11 @@ export async function startMarch(
       cells = cmd.formation.cells;
     }
     if (cells) {
-      const problem = validateFormation({ kind: 'attack', cells, available: units, combatV2, combatV3 });
+      const problem = validateFormation({ kind: 'attack', cells, available: units, combatV2, combatV3, combatV4 });
       if (problem) throw new ApiError(409, problem);
     }
 
-    const armyId = 'armyId' in cmd ? cmd.armyId : await legacyArmy(tx, kingdomId, from.id, units);
+    const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, from.id, units, now);
     const clock = await seasonClock(tx, seasonId);
     const times = clash
       ? planDailyClash(now, clash)
@@ -746,15 +750,13 @@ export async function completeArrival(
   const attack = await resolveArmyAttack(tx, a.id);
   const defence = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
   const seed = newSeed();
-  const simCfg = await seasonBattleSim(tx, a.season_id);
-  const fought = simulateBattle(
-    attack,
-    defence.side,
-    { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel, fordKey: region.id },
-    seed,
-    // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
-    simCfg,
-  );
+  const isV4 = await seasonIsCombatV4(tx, a.season_id);
+  const simCfg = isV4 ? undefined : await seasonBattleSim(tx, a.season_id);
+  const arena = { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel, fordKey: region.id };
+  // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
+  const fought = isV4
+    ? simulateBattleV4(attack, defence.side, arena, seed)
+    : simulateBattle(attack, defence.side, arena, seed, simCfg);
   const won = fought.result.winner === 'attacker';
   const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
   const garrison = await regionTroops(tx, region.id);
@@ -771,32 +773,58 @@ export async function completeArrival(
       guardStart -= s.size;
     }
     if (guardStart !== 0) throw new Error('daily_clash: guard allocation mismatch');
-    const pursuit = simCfg.experiment?.cohesion
-      ? (simCfg.experiment.cohesionParams?.pursuit ?? COHESION.pursuit)
-      : 0;
-    for (const round of fought.log.rounds)
-      for (const e of round) {
-        if (e.t === 'hit') {
-          const g = guardSquads.get(e.to);
-          if (g) g.alive -= e.kill;
-        } else if (e.t === 'heal') {
-          const g = guardSquads.get(e.to);
+    if (isSimV4Log(fought.log)) {
+      const pursuit = BATTLE_SIM_V4.cohesion.pursuit;
+      for (const e of fought.log.events) {
+        if (e.kind === 'hit') {
+          const g = guardSquads.get(e.target);
+          if (g) g.alive -= e.killed;
+        } else if (e.kind === 'heal') {
+          const g = guardSquads.get(e.target);
           if (g) g.alive += e.back;
-        } else if (e.t === 'die') {
+        } else if (e.kind === 'death') {
           const g = guardSquads.get(e.s);
           if (g) {
             g.alive = 0;
             g.active = false;
           }
-        } else if (e.t === 'rout') {
+        } else if (e.kind === 'rout') {
           const g = guardSquads.get(e.s);
           if (g) g.active = false;
-        } else if (e.t === 'break' && e.side === 'defender') {
+        } else if (e.kind === 'break' && e.side === 'defender') {
           for (const g of guardSquads.values()) {
             if (g.active && g.alive > 0) g.alive -= Math.round(g.alive * pursuit);
           }
         }
       }
+    } else {
+      const pursuit = simCfg?.experiment?.cohesion
+        ? (simCfg.experiment.cohesionParams?.pursuit ?? COHESION.pursuit)
+        : 0;
+      for (const round of fought.log.rounds)
+        for (const e of round) {
+          if (e.t === 'hit') {
+            const g = guardSquads.get(e.to);
+            if (g) g.alive -= e.kill;
+          } else if (e.t === 'heal') {
+            const g = guardSquads.get(e.to);
+            if (g) g.alive += e.back;
+          } else if (e.t === 'die') {
+            const g = guardSquads.get(e.s);
+            if (g) {
+              g.alive = 0;
+              g.active = false;
+            }
+          } else if (e.t === 'rout') {
+            const g = guardSquads.get(e.s);
+            if (g) g.active = false;
+          } else if (e.t === 'break' && e.side === 'defender') {
+            for (const g of guardSquads.values()) {
+              if (g.active && g.alive > 0) g.alive -= Math.round(g.alive * pursuit);
+            }
+          }
+        }
+    }
     let guardAlive = 0;
     for (const g of guardSquads.values()) guardAlive += g.alive;
     if (guardAlive < 0 || guardAlive > defence.militia)
@@ -1008,8 +1036,8 @@ export async function readArmies(
   const rows = await db.query<ActiveArmy & { color: number }>(
     `select a.*, k.color from armies a join kingdoms k on k.id = a.kingdom_id
      where a.season_id = $1 and (a.status in ('marching', 'returning') or
-       (a.kingdom_id = $2 and a.status in ('standing', 'moving', 'fighting')))
-     order by (a.status = 'standing'), a.created_order`,
+       (a.kingdom_id = $2 and a.status in ('moving', 'fighting')))
+     order by a.created_order`,
     [seasonId, kingdomId],
   );
   if (!rows.length) return { armies: [], warnings: [] };

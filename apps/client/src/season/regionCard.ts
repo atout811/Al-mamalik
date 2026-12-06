@@ -184,6 +184,7 @@ export function regionCardModel(
   train?: TrainUi,
   /** Step 9: send an army from here (own region) or at this land (from a region that reaches it). */
   war?: {
+    onMove?: () => void;
     onAttack?: () => void;
     onArmies?: () => void;
     danger?: string;
@@ -234,10 +235,7 @@ export function regionCardModel(
     const tab = ownTabs.tab;
     const buildBadge = build.economy.queue.filter((q) => q.regionId === r.id).length;
     const trainBadge = build.economy.training.filter((t) => t.regionId === r.id).length;
-    const standingCount = map.armies
-      .filter((a) => a.mine && a.status === 'idle' && a.regionId === r.id)
-      .reduce((n, a) => n + countTotal(a.units ?? {}), 0);
-    const armyCount = countTotal(r.garrison ?? {}) + standingCount;
+    const armyCount = countTotal(r.garrison ?? {});
 
     const blocks: Block[] = [];
     if (war?.danger) blocks.push(dangerChip(war.danger));
@@ -257,13 +255,11 @@ export function regionCardModel(
             onTap: train.onFormation,
           });
         }
+        if (war?.onMove) {
+          blocks.push({ k: 'button', label: 'تحريك قوات لإقليم تاني', color: 'blue', onTap: war.onMove });
+        }
         if (war?.onAttack) {
-          blocks.push({ k: 'button', label: 'هجوم: ابعت جيش من هنا', color: 'red', onTap: war.onAttack });
-        } else if (war?.onArmies) {
-          blocks.push(
-            { k: 'text', text: 'مفيش جيش جاهز في الإقليم ده.', tone: 'muted', size: 14 },
-            { k: 'button', label: 'شوف جيوشك', onTap: war.onArmies },
-          );
+          blocks.push({ k: 'button', label: 'هجوم: ابعت قوات من هنا', color: 'red', onTap: war.onAttack });
         } else {
           blocks.push({
             k: 'button',

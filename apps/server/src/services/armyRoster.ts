@@ -1,9 +1,7 @@
 import {
   DEFAULT_ARMY_NAME,
   addArmyCounts,
-  armyTotal,
   canRaiseArmy,
-  distributeSurvivors,
   type SimCounts,
   type SimUnit,
   type UtcMillis,
@@ -87,6 +85,8 @@ export async function addToReserve(tx: Queryable, regionId: string, units: SimCo
   }
 }
 
+export const addRegionTroops = addToReserve;
+
 async function takeReserve(tx: Queryable, regionId: string): Promise<SimCounts> {
   return counts(
     await tx.query<UnitRow>('delete from garrisons where region_id = $1 returning unit_type, count', [
@@ -95,12 +95,44 @@ async function takeReserve(tx: Queryable, regionId: string): Promise<SimCounts> 
   );
 }
 
-export async function canFoundArmy(tx: Queryable, kingdomId: string) {
-  const [row] = await tx.query<{ n: number }>(
-    "select count(*)::int as n from armies where kingdom_id = $1 and status <> 'done' and not legacy_detachment",
-    [kingdomId],
+/**
+ * Deducts `requested` soldiers from a region's stationed forces (garrison plus any pre-migration standing
+ * armies in that region, folding leftovers back into the region's garrison).
+ */
+export async function takeRegionTroops(
+  tx: Queryable,
+  kingdomId: string,
+  regionId: string,
+  requested: SimCounts,
+  at: UtcMillis,
+): Promise<void> {
+  const legacyArmies = await tx.query<{ id: string }>(
+    "select id from armies where kingdom_id = $1 and region_id = $2 and status = 'standing' order by created_order for update",
+    [kingdomId, regionId],
   );
-  return canRaiseArmy(row?.n ?? 0);
+  const reserve = await takeReserve(tx, regionId);
+  const legacyUnits = await Promise.all(legacyArmies.map((a) => armyUnits(tx, a.id)));
+  const total = addArmyCounts(reserve, ...legacyUnits);
+  const remaining: SimCounts = {};
+  for (const [unit, haveRaw] of Object.entries(total)) {
+    const have = haveRaw ?? 0;
+    const need = requested[unit as SimUnit] ?? 0;
+    if (need > have) throw new ApiError(409, 'not_enough_troops');
+    if (have > need) remaining[unit as SimUnit] = have - need;
+  }
+  for (const [unit, needRaw] of Object.entries(requested)) {
+    const need = needRaw ?? 0;
+    if (need > (total[unit as SimUnit] ?? 0)) throw new ApiError(409, 'not_enough_troops');
+  }
+  for (const a of legacyArmies) {
+    await setArmyUnits(tx, a.id, {});
+    await retireArmy(tx, a.id, at);
+  }
+  await addToReserve(tx, regionId, remaining, at);
+}
+
+export async function canFoundArmy(_tx: Queryable, _kingdomId: string) {
+  return canRaiseArmy(0);
 }
 
 export async function createArmy(
@@ -120,25 +152,18 @@ export async function createArmy(
   return row.id;
 }
 
-export async function foundRoyalArmy(tx: Queryable, kingdomId: string, capitalId: string, name: string) {
-  await createArmy(tx, kingdomId, capitalId, await takeReserve(tx, capitalId), name);
+export async function foundRoyalArmy(_tx: Queryable, _kingdomId: string, _capitalId: string, _name: string) {
+  // Region forces live directly in `garrisons`; no standing royal army is created.
 }
 
 export async function receiveTraining(
   tx: Queryable,
-  kingdomId: string,
+  _kingdomId: string,
   regionId: string,
   units: SimCounts,
   at: UtcMillis,
 ) {
-  const [oldest] = await tx.query<{ id: string }>(
-    `select id from armies where kingdom_id = $1 and region_id = $2 and status = 'standing'
-     order by created_order limit 1`,
-    [kingdomId, regionId],
-  );
-  if (oldest) await setArmyUnits(tx, oldest.id, addArmyCounts(await armyUnits(tx, oldest.id), units));
-  else if (await canFoundArmy(tx, kingdomId)) await createArmy(tx, kingdomId, regionId, units);
-  else await addToReserve(tx, regionId, units, at);
+  await addToReserve(tx, regionId, units, at);
 }
 
 export async function retireArmy(tx: Queryable, id: string, at: UtcMillis) {
@@ -151,20 +176,9 @@ export async function retireArmy(tx: Queryable, id: string, at: UtcMillis) {
 
 export async function standArmy(tx: Queryable, a: ArmyRow, regionId: string, at: UtcMillis) {
   const units = await armyUnits(tx, a.id);
-  if (a.legacy_detachment) {
-    await receiveTraining(tx, a.kingdom_id, regionId, units, at);
-    await setArmyUnits(tx, a.id, {});
-    await retireArmy(tx, a.id, at);
-    return;
-  }
-  await setArmyUnits(tx, a.id, addArmyCounts(units, await takeReserve(tx, regionId)));
-  await tx.query(
-    `update armies set status = 'standing', region_id = $2, goal = null, raid_action = null,
-        raid_target = null, origin_region_id = null, target_region_id = null, path = null,
-        departs_at = null, arrives_at = null, warned_at = null, start_fraction = 0, cargo = '{}',
-        scheduled_event_id = null, leg_id = null, abroad = false where id = $1`,
-    [a.id, regionId],
-  );
+  await addToReserve(tx, regionId, units, at);
+  await setArmyUnits(tx, a.id, {});
+  await retireArmy(tx, a.id, at);
 }
 
 export async function homeRegion(tx: Queryable, kingdomId: string, preferred: readonly string[]) {
@@ -205,14 +219,10 @@ export async function settleDefenders(
     "select id from armies where region_id = $1 and status = 'standing' order by created_order",
     [regionId],
   );
-  const reserve = await takeReserve(tx, regionId);
-  const units = await Promise.all(armies.map((a) => armyUnits(tx, a.id)));
-  const [reserveLeft, ...armyLeft] = distributeSurvivors([reserve, ...units], survivors);
-  await addToReserve(tx, retreatTo ?? regionId, reserveLeft ?? {}, at);
-  for (const [i, a] of armies.entries()) {
-    const left = armyLeft[i] ?? {};
-    await setArmyUnits(tx, a.id, left);
-    if (!armyTotal(left) && (retreatTo || armyTotal(units[i] ?? {}))) await retireArmy(tx, a.id, at);
-    else if (retreatTo) await tx.query('update armies set region_id = $2 where id = $1', [a.id, retreatTo]);
+  await takeReserve(tx, regionId);
+  for (const a of armies) {
+    await setArmyUnits(tx, a.id, {});
+    await retireArmy(tx, a.id, at);
   }
+  await addToReserve(tx, retreatTo ?? regionId, survivors, at);
 }
