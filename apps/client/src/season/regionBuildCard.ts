@@ -371,26 +371,52 @@ function queuedBuildRow(entry: BuildQueueEntryView, title: string, artKey: strin
       }).setOrigin(1, 0.5);
       row.add([g, label]);
 
+      let lastLabel = '';
+      let lastColor = '';
+      let lastFillW = -2;
       const tick = () => {
         const d = (latest().data as QbData | undefined) ?? data;
         const e = d.entry;
-        g.clear();
-        label.setColor(d.confirm ? COLORS.bad : '#7a5208');
-        if (d.confirm) setKitText(label, 'دوس تاني للتأكيد (نص التكلفة)');
-        else if (e.status === 'in_progress' && e.completesAt && e.startedAt) {
+        const nextColor = d.confirm ? COLORS.bad : '#7a5208';
+        if (nextColor !== lastColor) {
+          lastColor = nextColor;
+          label.setColor(nextColor);
+        }
+        let nextLabel = '';
+        let nextFillW = -1;
+        let len = 0;
+        let end = 0;
+        if (d.confirm) {
+          nextLabel = 'دوس تاني للتأكيد (نص التكلفة)';
+        } else if (e.status === 'in_progress' && e.completesAt && e.startedAt) {
           const left = e.completesAt - gameNow();
           const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, e.completesAt - e.startedAt)));
-          setKitText(label, `بيتبني · ${countdown(left)}`);
-          const end = right - label.width - 8;
-          const len = Math.max(0, end - btnW - 18);
-          if (len > 12) {
-            g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 50, len, 8, 4);
-            if (f > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - len * f, 50, len * f, 8, 4);
+          nextLabel = `بيتبني · ${countdown(left)}`;
+          if (nextLabel !== lastLabel) {
+            lastLabel = nextLabel;
+            setKitText(label, nextLabel);
+            label.setScale(label.width > room ? room / label.width : 1);
+            lastFillW = -2;
           }
+          end = right - label.width - 8;
+          len = Math.max(0, end - btnW - 18);
+          nextFillW = len > 12 ? (f > 0 ? Math.round(len * f) : 0) : -1;
         } else {
-          setKitText(label, `في الطابور (${arDigits(e.queuePosition ?? 1)})`);
+          nextLabel = `في الطابور (${arDigits(e.queuePosition ?? 1)})`;
         }
-        label.setScale(label.width > room ? room / label.width : 1);
+        if (nextLabel !== lastLabel) {
+          lastLabel = nextLabel;
+          setKitText(label, nextLabel);
+          label.setScale(label.width > room ? room / label.width : 1);
+        }
+        if (nextFillW !== lastFillW) {
+          lastFillW = nextFillW;
+          g.clear();
+          if (nextFillW >= 0 && len > 12) {
+            g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 50, len, 8, 4);
+            if (nextFillW > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - nextFillW, 50, nextFillW, 8, 4);
+          }
+        }
       };
 
       const btn = actionPill(

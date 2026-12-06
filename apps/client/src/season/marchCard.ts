@@ -436,10 +436,12 @@ export function warningBanner(
         d.onTap(d.w);
       });
       parent.add([c, zone]);
+      let lastText = '';
       const tick = () => {
         const d = (latest().data as WarnBannerData | undefined) ?? data;
         const text = `⚠ جيش ${d.who} جاي على ${d.regionName} · ${chipTime(d.w.arrivesAt - gameNow())}${d.more}`;
-        if (t.text !== text) {
+        if (lastText !== text) {
+          lastText = text;
           setKitText(t, text);
           t.setScale(t.width > room ? room / t.width : 1);
         }

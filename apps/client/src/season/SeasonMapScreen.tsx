@@ -49,7 +49,7 @@ import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
 import { audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
-import { hudBlock, stockSheet } from './buildUi.ts';
+import { hudBlock, setSeasonTimersPaused, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildTarget, RingOption } from './buildRing.ts';
 import { durationText, entryName, slotAction } from './economyView.ts';
@@ -1910,11 +1910,15 @@ export function SeasonMapScreen({
   const mapCovered = !!(map.finalStandings || attackSource || formationFor || replay || arenaOpen);
   mapCoveredRef.current = mapCovered;
   useEffect(() => {
+    setSeasonTimersPaused(mapCovered);
     if (!mapCovered) return;
     const sc = scene.current;
     const g = sc?.game;
     if (g) sleepGame(g);
-    return () => wakeGame(g ?? sc?.game);
+    return () => {
+      setSeasonTimersPaused(false);
+      wakeGame(g ?? sc?.game);
+    };
   }, [mapCovered]);
 
   // The ring's order buttons go off while a command is on its way; the work dock steps aside for sheets.
@@ -2101,7 +2105,9 @@ export function SeasonMapScreen({
       ) : (
         <>
           {hudModel && (
-            <PanelCanvas mode="float" className="season-hud-host" label="المخزون" model={hudModel} />
+            <div style={mapCovered ? HIDDEN_FLOAT_STYLE : undefined}>
+              <PanelCanvas mode="float" className="season-hud-host" label="المخزون" model={hudModel} />
+            </div>
           )}
           {everHadNote.current && (
             <div style={noteVisible ? undefined : HIDDEN_FLOAT_STYLE}>

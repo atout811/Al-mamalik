@@ -641,4 +641,142 @@ describe('PanelScene, PanelCanvas & gameLife M1 optimizations', () => {
     expect(s.fling).toBe(0);
     expect(host.onInputs).toHaveBeenCalledTimes(1);
   });
+
+  it('defers setModel while activePointer is down and applies patch, custom data, and rebuild on pointerup/pointercancel', async () => {
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+    const { PanelScene } = await import('./PanelScene.ts');
+    const { kitToast } = await import('../kit/index.ts');
+    vi.mocked(kitToast).mockClear();
+
+    const host = { onMeasure: vi.fn(), onInputs: vi.fn(), mapToolSeals: false };
+    const scene = new PanelScene(2, 'modal', host);
+
+    const customDraw = vi.fn();
+    const customPatch = vi.fn(() => true);
+    const capturedCtx: { current: { latest: () => { data?: unknown } } | null } = { current: null };
+
+    scene.setModel({
+      title: 'تدريب',
+      onClose: vi.fn(),
+      blocks: [
+        { k: 'bar', liveKey: 'prog', fill: 0.2, label: '٢٠٪' },
+        { k: 'row', liveKey: 'enemy', title: 'جيش ١', subtitle: 'سهل', value: '١٠', onTap: vi.fn() },
+        {
+          k: 'custom',
+          liveKey: 'order',
+          h: 100,
+          sig: 'order:1',
+          data: { n: 1 },
+          draw: (ctx) => {
+            capturedCtx.current = ctx;
+            customDraw(ctx);
+          },
+          patch: customPatch,
+        },
+      ],
+    });
+    scene.create();
+
+    const s = scene as unknown as {
+      pending: boolean;
+      input: EventEmitter & { activePointer: { isDown: boolean } };
+    };
+    const rebuildsAfterBoot = sceneMocks.recycleCalls;
+    expect(customDraw).toHaveBeenCalledTimes(1);
+
+    // 1. Standard block patch + custom sig/data + toast while pointer is down -> deferred without teardown
+    s.input.activePointer.isDown = true;
+    scene.setModel({
+      title: 'تدريب',
+      toast: { id: 7, text: 'تم التحديث', kind: 'good' },
+      onClose: vi.fn(),
+      blocks: [
+        { k: 'bar', liveKey: 'prog', fill: 0.8, label: '٨٠٪' },
+        { k: 'row', liveKey: 'enemy', title: 'جيش ٢', subtitle: 'سهل', value: '٢٠', onTap: vi.fn() },
+        {
+          k: 'custom',
+          liveKey: 'order',
+          h: 100,
+          sig: 'order:2',
+          data: { n: 2 },
+          draw: customDraw,
+          patch: customPatch,
+        },
+      ],
+    });
+
+    expect(s.pending).toBe(true);
+    expect(sceneMocks.recycleCalls).toBe(rebuildsAfterBoot);
+    expect(sceneMocks.patchBarCalls).toBe(0);
+    expect(sceneMocks.patchRowCalls).toBe(0);
+    expect(customPatch).not.toHaveBeenCalled();
+    expect(kitToast).toHaveBeenCalledTimes(1);
+
+    // Releasing the pointer flushes the deferred patch against the rendered model (not a no-op)
+    s.input.activePointer.isDown = false;
+    s.input.emit('pointerup', { id: 1, x: 10, y: 10, wasCanceled: false });
+
+    expect(s.pending).toBe(false);
+    expect(sceneMocks.recycleCalls).toBe(rebuildsAfterBoot);
+    expect(sceneMocks.patchBarCalls).toBe(1);
+    expect(sceneMocks.patchRowCalls).toBe(1);
+    expect(customPatch).toHaveBeenCalledTimes(1);
+    expect(customPatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ prev: expect.objectContaining({ data: { n: 1 } }) }),
+    );
+    expect(capturedCtx.current?.latest().data).toEqual({ n: 2 });
+    expect(kitToast).toHaveBeenCalledTimes(1);
+
+    // 2. Custom data-only update (samePanelModel === true) while pointer is down -> patched on pointerup
+    s.input.activePointer.isDown = true;
+    scene.setModel({
+      title: 'تدريب',
+      toast: { id: 7, text: 'تم التحديث', kind: 'good' },
+      onClose: vi.fn(),
+      blocks: [
+        { k: 'bar', liveKey: 'prog', fill: 0.8, label: '٨٠٪' },
+        { k: 'row', liveKey: 'enemy', title: 'جيش ٢', subtitle: 'سهل', value: '٢٠', onTap: vi.fn() },
+        {
+          k: 'custom',
+          liveKey: 'order',
+          h: 100,
+          sig: 'order:2',
+          data: { n: 3 },
+          draw: customDraw,
+          patch: customPatch,
+        },
+      ],
+    });
+
+    expect(s.pending).toBe(true);
+    expect(customPatch).toHaveBeenCalledTimes(1);
+
+    s.input.activePointer.isDown = false;
+    s.input.emit('pointerup', { id: 1, x: 10, y: 10, wasCanceled: false });
+
+    expect(s.pending).toBe(false);
+    expect(sceneMocks.recycleCalls).toBe(rebuildsAfterBoot);
+    expect(customPatch).toHaveBeenCalledTimes(2);
+    expect(customPatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ prev: expect.objectContaining({ data: { n: 2 } }) }),
+    );
+    expect(capturedCtx.current?.latest().data).toEqual({ n: 3 });
+
+    // 3. Structural change while pointer is down -> deferred until pointercancel, then rebuilds
+    s.input.activePointer.isDown = true;
+    scene.setModel({
+      title: 'تدريب',
+      onClose: vi.fn(),
+      blocks: [{ k: 'text', text: 'إعادة بناء' }],
+    });
+
+    expect(s.pending).toBe(true);
+    expect(sceneMocks.recycleCalls).toBe(rebuildsAfterBoot);
+
+    s.input.activePointer.isDown = false;
+    s.input.emit('pointercancel', { id: 1 });
+
+    expect(s.pending).toBe(false);
+    expect(sceneMocks.recycleCalls).toBe(rebuildsAfterBoot + 1);
+  });
 });

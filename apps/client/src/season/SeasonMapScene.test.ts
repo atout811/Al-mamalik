@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SeasonMapView } from '@mamalik/shared';
+import type { MapWarningView, SeasonMapView } from '@mamalik/shared';
 
 const { createdTexts } = vi.hoisted(() => ({
   createdTexts: [] as { text: string; resolution: number; destroy: ReturnType<typeof vi.fn> }[],
@@ -579,5 +579,58 @@ describe('SeasonMapScene M2 optimizations', () => {
     ];
     scene.setDockHidden(true);
     expect(scene.isRenderBusy()).toBe(false);
+  });
+
+  it('safely handles focusRegion, drawSelection, focusWarning, setTargets, and toggleFar before create()', () => {
+    createdTexts.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener: vi.fn() }) });
+    vi.stubGlobal('document', {
+      createElement: () => ({ width: 0, height: 0, getContext: () => null }),
+    });
+    const host = Object.assign(new EventTarget(), {
+      clientWidth: 390,
+      clientHeight: 844,
+      getBoundingClientRect: () => ({ left: 0, top: 0 }),
+      setPointerCapture: vi.fn(),
+    });
+    const map = sampleMap({ betrayal: false });
+    const scene = new SeasonMapScene(host as unknown as HTMLDivElement, 2, map, vi.fn());
+    const priv = scene as unknown as {
+      selected: number | null;
+      target: { x: number; y: number; zoom: number } | null;
+      targets: Set<string> | null;
+      drawSelection: () => void;
+    };
+
+    // Before create(): none of these may throw
+    expect(() => scene.toggleFar()).not.toThrow();
+    expect(() => priv.drawSelection()).not.toThrow();
+    expect(() => scene.setTargets(['r2'])).not.toThrow();
+    expect(() =>
+      scene.focusWarning({
+        armyId: 'w1',
+        regionId: 'r1',
+        attackerKingdomId: 'k2',
+        arrivesAt: Date.now() + 60_000,
+        approxSize: 20,
+        units: null,
+      } as unknown as MapWarningView),
+    ).not.toThrow();
+    expect(() => scene.clearWarningFocus()).not.toThrow();
+    expect(() => scene.focusRegion('r2')).not.toThrow();
+    expect(priv.selected).toBe(1);
+    expect(priv.targets?.has('r2')).toBe(true);
+
+    // Once create() runs, pending focusRegion selection and flight target are applied
+    scene.create();
+    expect(priv.selected).toBe(1);
+    expect(priv.target).not.toBeNull();
   });
 });

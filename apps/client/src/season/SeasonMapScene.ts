@@ -274,6 +274,10 @@ export class SeasonMapScene extends AtlasScene {
   private lastActivityAt = 0;
   private ambientPaused = false;
   private dockHidden_ = false;
+  private pendingBusy = false;
+  private pendingBottomOffset: number | null = null;
+  private pendingFocusRegionId: string | null = null;
+  private pendingWarning: MapWarningView | null = null;
   private lastProgressTick = -1e9;
   /** Free armies (v2.1): banners, the ring around a tapped one, the walk of fresh soldiers. */
   private armyUi: MapArmyUi | null = null;
@@ -380,6 +384,20 @@ export class SeasonMapScene extends AtlasScene {
     return s;
   }
 
+  override create() {
+    super.create();
+    if (this.pendingFocusRegionId) {
+      const id = this.pendingFocusRegionId;
+      this.pendingFocusRegionId = null;
+      this.focusRegion(id);
+    }
+    if (this.pendingWarning) {
+      const w = this.pendingWarning;
+      this.pendingWarning = null;
+      this.focusWarning(w);
+    }
+  }
+
   // ---------------------------------------------------------------- on-demand settle
 
   public override onDemandHeartbeatMs(): number {
@@ -473,6 +491,7 @@ export class SeasonMapScene extends AtlasScene {
 
   /** Fit the whole island (the far zoom), or come back to the close zoom on the current centre. */
   toggleFar() {
+    if (!this.ready) return;
     if (this.tier === 'far') this.focus(this.x, this.y, Math.max(OPENING_ZOOM, CLOSE_ZOOM * 1.4));
     else this.zoomBy(0);
     this.noteActivity();
@@ -588,6 +607,7 @@ export class SeasonMapScene extends AtlasScene {
 
   /** A command is on its way: the ring's order buttons are off until it answers. */
   setBusy(busy: boolean) {
+    this.pendingBusy = busy;
     this.build?.setBusy(busy);
     this.armyUi?.setBusy(busy);
     markDirty(this.game);
@@ -603,6 +623,7 @@ export class SeasonMapScene extends AtlasScene {
 
   /** Keep the work dock clear of the bottom nav bar and optional advisor pill. */
   setDockBottomOffset(px: number) {
+    this.pendingBottomOffset = px;
     this.build?.setBottomOffset(px);
     markDirty(this.game);
   }
@@ -835,14 +856,14 @@ export class SeasonMapScene extends AtlasScene {
     const prev = this.view_;
     this.view_ = map;
     this.fetchedAt = fetchedAt;
-    ensureArabicDioramaArt(
-      this,
-      map.kingdoms.map((k) => k.color),
-    );
     this.ownerOf.clear();
     for (const k of map.kingdoms) this.ownerOf.set(k.id, { name: k.name, color: k.color });
     this.setEconomy(map);
     if (!this.world) return;
+    ensureArabicDioramaArt(
+      this,
+      map.kingdoms.map((k) => k.color),
+    );
     const sig = this.ownersSig();
     const politics = this.politicsSignature();
     const changedOwners = sig !== this.ownerSig;
@@ -919,8 +940,12 @@ export class SeasonMapScene extends AtlasScene {
     const c = this.geo.centres[i];
     if (!c) return;
     this.closeRing();
-    this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
     this.selected = i;
+    if (!this.ready) {
+      this.pendingFocusRegionId = id;
+      return;
+    }
+    this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
     this.drawSelection();
     this.noteActivity();
   }
@@ -928,6 +953,10 @@ export class SeasonMapScene extends AtlasScene {
   /** Frame the current visible leg and the defended region above the warning sheet. */
   focusWarning(w: MapWarningView) {
     this.warningId = w.armyId;
+    if (!this.ready) {
+      this.pendingWarning = w;
+      return;
+    }
     const target = this.geo.centres[this.view_.regions.findIndex((r) => r.id === w.regionId)];
     const army = visibleWarningLeg(this.view_, w);
     const road = army && this.road(army.from, army.to);
@@ -962,11 +991,12 @@ export class SeasonMapScene extends AtlasScene {
 
   clearWarningFocus() {
     this.warningId = null;
+    this.pendingWarning = null;
     this.warningGfx?.clear();
     if (this.warningBaseOverscan !== null) {
       this.overscan = this.warningBaseOverscan;
       this.warningBaseOverscan = null;
-      this.focus(this.x, this.y, this.zoom);
+      if (this.ready) this.focus(this.x, this.y, this.zoom);
     }
     markDirty(this.game);
   }
@@ -1441,6 +1471,14 @@ export class SeasonMapScene extends AtlasScene {
     this.trackMoves(null, this.view_, this.fetchedAt);
     this.armies.set(this.view_.armies, this.view_.warnings, this.fetchedAt);
     this.armyUi.set();
+    if (this.pendingBusy) {
+      this.build.setBusy(true);
+      this.armyUi.setBusy(true);
+    }
+    if (this.dockHidden_) this.build.setDockHidden(true);
+    if (this.pendingBottomOffset !== null) this.build.setBottomOffset(this.pendingBottomOffset);
+    if (this.selected !== null) this.drawSelection();
+    if (this.spotlightRegionId) this.paintSpotlightGfx(this.spotlightRegionId);
     this.drawTargets();
     this.drawWarningFocus();
     this.farDramaKey = null;
@@ -1960,32 +1998,36 @@ export class SeasonMapScene extends AtlasScene {
     this.syncBannerWind(this.time?.now ?? 0);
   }
 
+  private paintSpotlightGfx(regionId: string | null) {
+    const g = this.spotlightGfx;
+    if (!g) return;
+    g.clear();
+    if (!regionId) return;
+    const idx = this.view_.regions.findIndex((r) => r.id === regionId);
+    this.view_.regions.forEach((r, i) => {
+      const cell = this.geo.cells[i];
+      if (!cell) return;
+      if (r.id !== regionId) {
+        g.fillStyle(0x1b1410, 0.45).fillPoints(this.poly(cell), true);
+      }
+    });
+    const cell = this.geo.cells[idx];
+    const centre = this.geo.centres[idx];
+    if (cell && centre) {
+      const border = this.poly(inset(cell, centre, 0.965));
+      g.lineStyle(8, WORLD.ink, 0.65).strokePoints(border, true, true);
+      g.lineStyle(4, 0xffd54a, 1).strokePoints(border, true, true);
+      if (this.ready) {
+        const z = Math.max(this.zoom, 1.45);
+        this.focus(centre[0], centre[1] + (0.14 * this.view.height) / z, z);
+      }
+    }
+  }
+
   private applySpotlight(regionId: string | null) {
     const prevId = this.spotlightRegionId;
     this.spotlightRegionId = regionId;
-    const g = this.spotlightGfx;
-    if (g) {
-      g.clear();
-      if (regionId) {
-        const idx = this.view_.regions.findIndex((r) => r.id === regionId);
-        this.view_.regions.forEach((r, i) => {
-          const cell = this.geo.cells[i];
-          if (!cell) return;
-          if (r.id !== regionId) {
-            g.fillStyle(0x1b1410, 0.45).fillPoints(this.poly(cell), true);
-          }
-        });
-        const cell = this.geo.cells[idx];
-        const centre = this.geo.centres[idx];
-        if (cell && centre) {
-          const border = this.poly(inset(cell, centre, 0.965));
-          g.lineStyle(8, WORLD.ink, 0.65).strokePoints(border, true, true);
-          g.lineStyle(4, 0xffd54a, 1).strokePoints(border, true, true);
-          const z = Math.max(this.zoom, 1.45);
-          this.focus(centre[0], centre[1] + (0.14 * this.view.height) / z, z);
-        }
-      }
-    }
+    this.paintSpotlightGfx(regionId);
     // Reposition only slot builders inside the entering/leaving spotlight region instead of rebuilding all builders.
     if (prevId !== regionId) {
       for (const sb of this.slotBuilders) {
@@ -2083,7 +2125,9 @@ export class SeasonMapScene extends AtlasScene {
         bold: true,
         color: '#f4ead2',
         align: 'center',
-      }).setOrigin(0.5);
+      })
+        .setOrigin(0.5)
+        .setResolution(Math.min(2, Math.max(1, this.pixelRatio)));
       badge.add([bg, txt]);
       this.hud.add(badge);
       this.farDramaObjs.push(badge);
@@ -2209,6 +2253,7 @@ export class SeasonMapScene extends AtlasScene {
 
   private drawSelection() {
     const g = this.selection;
+    if (!g) return;
     g.clear();
     if (this.selected !== null) {
       const cell = this.geo.cells[this.selected];
@@ -2222,7 +2267,11 @@ export class SeasonMapScene extends AtlasScene {
 
   protected override animate(time: number) {
     // After the camera settled for this frame: redraw the still layers only if the view left the baked area.
-    this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio);
+    this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio, {
+      deferUpsample: this.isZooming(),
+      targetZoom: this.getTargetZoom(),
+      worldSize: this.geo.size,
+    });
     const busy = this.hasActiveMotionOrTransientWork();
     const settleWindow = this.reduced || this.dockHidden_ ? 0 : IDLE_SETTLE_MS;
     const settled = !busy && performance.now() - this.lastActivityAt >= settleWindow;

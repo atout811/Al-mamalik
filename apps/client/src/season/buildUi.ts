@@ -209,6 +209,40 @@ type SceneTicker = {
   boundDestroy: boolean;
 };
 const sceneTickers = new WeakMap<Phaser.Scene, SceneTicker>();
+const activeTickScenes = new Set<Phaser.Scene>();
+let seasonTimersPaused = false;
+
+function startTicker(scene: Phaser.Scene, t: SceneTicker): void {
+  if (t.event || seasonTimersPaused || t.callbacks.size === 0) return;
+  t.event = scene.time.addEvent({
+    delay: 1000,
+    loop: true,
+    callback: () => {
+      for (const cb of [...t.callbacks]) {
+        if (t.callbacks.has(cb)) cb();
+      }
+    },
+  });
+}
+
+/** Pause or resume all 1 Hz `everySecond` panel tickers (e.g. while an opaque full-screen overlay covers the map). */
+export function setSeasonTimersPaused(paused: boolean): void {
+  if (seasonTimersPaused === paused) return;
+  seasonTimersPaused = paused;
+  for (const scene of activeTickScenes) {
+    const t = sceneTickers.get(scene);
+    if (!t) continue;
+    if (paused) {
+      t.event?.remove();
+      t.event = null;
+    } else if (t.callbacks.size > 0) {
+      for (const cb of [...t.callbacks]) {
+        if (t.callbacks.has(cb)) cb();
+      }
+      startTicker(scene, t);
+    }
+  }
+}
 
 /**
  * Run `fn` every second while `owner` lives.
@@ -229,28 +263,20 @@ export function everySecond(scene: Phaser.Scene, owner: Phaser.GameObjects.GameO
       t.callbacks.clear();
       t.event?.remove();
       t.event = null;
+      activeTickScenes.delete(scene);
     });
   }
   ticker.callbacks.add(fn);
-  if (!ticker.event) {
-    const t = ticker;
-    ticker.event = scene.time.addEvent({
-      delay: 1000,
-      loop: true,
-      callback: () => {
-        for (const cb of [...t.callbacks]) {
-          if (t.callbacks.has(cb)) cb();
-        }
-      },
-    });
-  }
+  activeTickScenes.add(scene);
+  startTicker(scene, ticker);
   onKitDestroy(owner, () => {
     const t = sceneTickers.get(scene);
     if (!t) return;
     t.callbacks.delete(fn);
-    if (t.callbacks.size === 0 && t.event) {
-      t.event.remove();
+    if (t.callbacks.size === 0) {
+      t.event?.remove();
       t.event = null;
+      activeTickScenes.delete(scene);
     }
   });
 }
@@ -296,25 +322,48 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
         }).setOrigin(1, 0.5);
         const bar = scene.add.graphics();
         parent.add([g, ...(icon ? [icon] : []), amount, bar]);
-        return { id, amount, bar, left: cx - cw / 2 + 6, barW: cw - 12 };
+        return {
+          id,
+          amount,
+          bar,
+          left: cx - cw / 2 + 6,
+          barW: cw - 12,
+          lastText: '',
+          lastColor: '',
+          lastFillW: -1,
+          lastNear: false,
+        };
       });
       const tick = () => {
         const eco = (latest().data as HudData | undefined)?.economy ?? economy;
+        const room = cw - 30;
         for (const line of stockNow(eco, gameNow())) {
           const c = cells.find((x) => x.id === line.id);
           if (!c) continue;
-          setKitText(c.amount, num(line.amount));
+          const nextText = num(line.amount);
+          if (nextText !== c.lastText) {
+            c.lastText = nextText;
+            setKitText(c.amount, nextText);
+            c.amount.setScale(c.amount.width > room ? room / c.amount.width : 1);
+          }
           // Palette (docs/visual-language.md): star gold near the cap, grass while it fills, on dark wood.
-          c.amount.setColor(line.near ? STAR_GOLD : COLORS.cream);
-          const room = cw - 30;
-          c.amount.setScale(c.amount.width > room ? room / c.amount.width : 1);
+          const nextColor = line.near ? STAR_GOLD : COLORS.cream;
+          if (nextColor !== c.lastColor) {
+            c.lastColor = nextColor;
+            c.amount.setColor(nextColor);
+          }
           const f = line.cap > 0 ? Math.min(1, line.amount / line.cap) : 0;
-          c.bar.clear();
-          c.bar.fillStyle(WORLD.ink, 0.9).fillRoundedRect(c.left, 35, c.barW, 5, 2);
-          if (f > 0)
-            c.bar
-              .fillStyle(line.near ? 0xffd54a : WORLD.grass, 1)
-              .fillRoundedRect(c.left + c.barW * (1 - f), 35, c.barW * f, 5, 2);
+          const fillW = f > 0 ? Math.round(c.barW * f) : 0;
+          if (fillW !== c.lastFillW || line.near !== c.lastNear) {
+            c.lastFillW = fillW;
+            c.lastNear = line.near;
+            c.bar.clear();
+            c.bar.fillStyle(WORLD.ink, 0.9).fillRoundedRect(c.left, 35, c.barW, 5, 2);
+            if (fillW > 0)
+              c.bar
+                .fillStyle(line.near ? 0xffd54a : WORLD.grass, 1)
+                .fillRoundedRect(c.left + c.barW - fillW, 35, fillW, 5, 2);
+          }
         }
       };
       hudTickers.set(parent, tick);
@@ -379,18 +428,34 @@ export function stockSheet(economy: KingdomEconomyView, onClose: () => void): Pa
             const t2 = kitText(scene, w - 56, 45, '', { size: 14, color: COLORS.inkSoft }).setOrigin(1, 0.5);
             row.add([t1, t2]);
             parent.add(row);
-            return { id, t1, t2 };
+            return { id, t1, t2, lastT1: '', lastT1Color: '', lastT2: '', lastT2Color: '' };
           });
           const tick = () => {
             const eco = (latest().data as KingdomEconomyView | undefined) ?? economy;
             for (const line of stockNow(eco, gameNow())) {
               const r = rows.find((x) => x.id === line.id);
               if (!r) continue;
-              setKitText(r.t1, `${STOCK_RESOURCE_NAMES[line.id]}: ${num(line.amount)} من ${num(line.cap)}`);
-              r.t1.setColor(line.near ? '#7a5208' : COLORS.ink);
-              setKitText(r.t2, fillText(line));
-              r.t2.setColor(line.full ? COLORS.bad : COLORS.inkSoft);
-              r.t2.setScale(r.t2.width > w - 70 ? (w - 70) / r.t2.width : 1);
+              const nextT1 = `${STOCK_RESOURCE_NAMES[line.id]}: ${num(line.amount)} من ${num(line.cap)}`;
+              if (nextT1 !== r.lastT1) {
+                r.lastT1 = nextT1;
+                setKitText(r.t1, nextT1);
+              }
+              const nextT1Color = line.near ? '#7a5208' : COLORS.ink;
+              if (nextT1Color !== r.lastT1Color) {
+                r.lastT1Color = nextT1Color;
+                r.t1.setColor(nextT1Color);
+              }
+              const nextT2 = fillText(line);
+              if (nextT2 !== r.lastT2) {
+                r.lastT2 = nextT2;
+                setKitText(r.t2, nextT2);
+                r.t2.setScale(r.t2.width > w - 70 ? (w - 70) / r.t2.width : 1);
+              }
+              const nextT2Color = line.full ? COLORS.bad : COLORS.inkSoft;
+              if (nextT2Color !== r.lastT2Color) {
+                r.lastT2Color = nextT2Color;
+                r.t2.setColor(nextT2Color);
+              }
             }
           };
           stockTickers.set(parent, tick);

@@ -125,16 +125,16 @@ function fakeScene(maxTex = 4096) {
 }
 
 describe('MapBake', () => {
-  it('quantizes bake scale into discrete <= 1.5x tiers', () => {
-    const b1 = quantizeBakeScale(1.01);
-    const b2 = quantizeBakeScale(1.15);
-    const b3 = quantizeBakeScale(1.38);
+  it('quantizes bake scale into discrete <= 2x tiers', () => {
+    const b1 = quantizeBakeScale(1.05);
+    const b2 = quantizeBakeScale(1.4);
+    const b3 = quantizeBakeScale(1.9);
     expect(b1).toBe(b2);
     expect(b2).toBe(b3);
 
-    const next = quantizeBakeScale(1.5);
+    const next = quantizeBakeScale(2.1);
     expect(next).toBeGreaterThan(b3);
-    expect(next / b3).toBeLessThanOrEqual(1.5);
+    expect(next / b3).toBeLessThanOrEqual(2);
   });
 
   it('skips re-bakes across continuous zoom flights inside the same scale bucket', () => {
@@ -142,17 +142,17 @@ describe('MapBake', () => {
     const bake = new MapBake(scene, layer, 2);
     bake.set('territory', [bake.make(2)]);
 
-    // Continuous zoom-in steps within the 1.4 bucket (dpr=1, z in 1.05..1.35)
+    // Continuous zoom-in steps within the 2.0 bucket (dpr=1, z in 1.05..1.9)
     bake.update(500, 500, 1.05, 390, 844, 1);
-    bake.update(500, 500, 1.12, 390, 844, 1);
-    bake.update(500, 500, 1.24, 390, 844, 1);
-    bake.update(500, 500, 1.35, 390, 844, 1);
+    bake.update(500, 500, 1.3, 390, 844, 1);
+    bake.update(500, 500, 1.6, 390, 844, 1);
+    bake.update(500, 500, 1.9, 390, 844, 1);
 
     expect(rts).toHaveLength(1);
     expect(rts[0]?.render).toHaveBeenCalledTimes(1);
 
     // Crossing into the next scale bucket triggers a single re-bake
-    bake.update(500, 500, 1.5, 390, 844, 1);
+    bake.update(500, 500, 2.1, 390, 844, 1);
     expect(rts[0]?.render).toHaveBeenCalledTimes(2);
   });
 
@@ -183,20 +183,68 @@ describe('MapBake', () => {
     const bake = new MapBake(scene, layer, 2);
     bake.set('territory', [bake.make(2)]);
 
-    // Start near top of bucket 1.4 (z = 1.39) -> 25% margin on each side gives 1.5x total coverage
-    bake.update(500, 500, 1.39, 390, 844, 1);
+    // Start near top of bucket 2 (z = 1.9) -> 25% margin on each side gives 1.5x total coverage
+    bake.update(500, 500, 1.9, 390, 844, 1);
     expect(rts[0]?.render).toHaveBeenCalledTimes(1);
 
     // Zoom out slightly near centre -> still inside margin -> no re-bake
-    bake.update(500, 500, 1.2, 390, 844, 1);
+    bake.update(500, 500, 1.6, 390, 844, 1);
     expect(rts[0]?.render).toHaveBeenCalledTimes(1);
 
-    // Pan slightly and zoom out within the same bucket (1.05) so viewport crosses cached edge -> must re-bake
-    bake.update(540, 500, 1.05, 390, 844, 1);
+    // Pan slightly and zoom out within the same bucket (1.2) so viewport crosses cached edge -> must re-bake
+    bake.update(560, 500, 1.2, 390, 844, 1);
     expect(rts[0]?.render).toHaveBeenCalledTimes(2);
     const rt = rts[0];
     if (!rt) throw new Error('expected renderTexture');
-    expect(rt.width * rt.scaleX).toBeGreaterThanOrEqual(390 / 1.05);
-    expect(rt.height * rt.scaleY).toBeGreaterThanOrEqual(844 / 1.05);
+    expect(rt.width * rt.scaleX).toBeGreaterThanOrEqual(390 / 1.2);
+    expect(rt.height * rt.scaleY).toBeGreaterThanOrEqual(844 / 1.2);
+  });
+
+  it('defers upsample re-bakes during zoom-in flights until the flight settles', () => {
+    const { scene, layer, rts } = fakeScene(4096);
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+
+    // Start settled at far zoom (0.5, dpr=2 -> bucket 1.0)
+    bake.update(500, 500, 0.5, 390, 844, 2, { deferUpsample: false, worldSize: 1000 });
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
+
+    // Flight zooming IN through 0.7 -> 0.9 -> 1.15 with deferUpsample=true: zero mid-flight upsamples
+    bake.update(500, 500, 0.7, 390, 844, 2, { deferUpsample: true, targetZoom: 1.15, worldSize: 1000 });
+    bake.update(500, 500, 0.9, 390, 844, 2, { deferUpsample: true, targetZoom: 1.15, worldSize: 1000 });
+    bake.update(500, 500, 1.15, 390, 844, 2, { deferUpsample: true, targetZoom: 1.15, worldSize: 1000 });
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
+
+    // Flight finishes (deferUpsample=false): performs one crisp post-flight bake
+    bake.update(500, 500, 1.15, 390, 844, 2, { deferUpsample: false, worldSize: 1000 });
+    expect(rts[0]?.render).toHaveBeenCalledTimes(2);
+  });
+
+  it('covers zoom-out flight destination in a single bake clamped to world bounds without clipping', () => {
+    const { scene, layer, rts } = fakeScene(4096);
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+
+    // Initial close-zoom bake
+    bake.update(500, 500, 1.15, 390, 844, 2, { deferUpsample: false, worldSize: 1000 });
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
+
+    // Zoom-out flight from 1.15 -> targetZoom 0.35 across intermediate frames
+    for (const z of [1.0, 0.8, 0.6, 0.45, 0.35]) {
+      bake.update(500, 500, z, 390, 844, 2, { deferUpsample: true, targetZoom: 0.35, worldSize: 1000 });
+    }
+    // Settled at destination
+    bake.update(500, 500, 0.35, 390, 844, 2, { deferUpsample: false, worldSize: 1000 });
+
+    // Only 1 zoom-out bake after the initial close bake, covering full [0..1000] world without clipping
+    expect(rts[0]?.render).toHaveBeenCalledTimes(2);
+    const rt = rts[0];
+    if (!rt) throw new Error('expected renderTexture');
+    expect(rt.x).toBeLessThanOrEqual(0);
+    expect(rt.y).toBeLessThanOrEqual(0);
+    expect(rt.x + rt.width * rt.scaleX).toBeGreaterThanOrEqual(1000);
+    expect(rt.y + rt.height * rt.scaleY).toBeGreaterThanOrEqual(1000);
+    expect(rt.width).toBeLessThanOrEqual(4096);
+    expect(rt.height).toBeLessThanOrEqual(4096);
   });
 });

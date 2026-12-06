@@ -67,6 +67,8 @@ export function TrainingArena({
   const [past, setPast] = useState<BattleListItem[] | null>(() => pastCache.get(roomId) ?? null);
   const [toast, setToast] = useState<Toast | null>(null);
   const mounted = useRef(true);
+  const activeRoom = useRef(roomId);
+  activeRoom.current = roomId;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -74,16 +76,25 @@ export function TrainingArena({
     };
   }, []);
 
+  useEffect(() => {
+    setPast(pastCache.get(roomId) ?? null);
+  }, [roomId]);
+
   const loadPast = useCallback(() => {
+    const targetRoom = roomId;
     api
-      .roomBattles(roomId)
+      .roomBattles(targetRoom)
       .then(({ battles }) => {
         const next = battles.filter((b) => b.kind === 'training').slice(0, 5);
-        pastCache.set(roomId, next);
-        if (mounted.current) setPast((prev) => (samePast(prev, next) ? prev : next));
+        pastCache.set(targetRoom, next);
+        if (mounted.current && activeRoom.current === targetRoom) {
+          setPast((prev) => (samePast(prev, next) ? prev : next));
+        }
       })
       .catch(() => {
-        if (mounted.current) setPast((prev) => (prev && prev.length === 0 ? prev : []));
+        if (mounted.current && activeRoom.current === targetRoom) {
+          setPast((prev) => (prev && prev.length === 0 ? prev : []));
+        }
       });
   }, [roomId]);
   useEffect(loadPast, [loadPast]);
@@ -102,15 +113,23 @@ export function TrainingArena({
         !single && compare && squads && originalSquads
           ? api
               .compareTraining(roomId, { dummy, terrain: ground, original: originalSquads, revised: squads })
-              .then((result) => setComparison(result))
+              .then((result) => {
+                pastCache.delete(roomId);
+                loadPast();
+                setComparison(result);
+              })
           : api
               .training(roomId, { dummy, terrain: ground, ...(squads ? { squads } : {}) })
-              .then(({ battle: b }) => setBattle(b));
+              .then(({ battle: b }) => {
+                pastCache.delete(roomId);
+                loadPast();
+                setBattle(b);
+              });
       request.catch(fail).finally(() => {
         if (mounted.current) setBusy(null);
       });
     },
-    [busy, compare, squads, originalSquads, roomId, terrain, fail],
+    [busy, compare, squads, originalSquads, roomId, terrain, fail, loadPast],
   );
   const open = useCallback(
     (id: string) => {

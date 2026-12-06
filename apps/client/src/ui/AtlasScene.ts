@@ -68,6 +68,16 @@ export abstract class AtlasScene extends Phaser.Scene {
     );
   }
 
+  /** Whether a programmatic camera flight is currently running. */
+  protected isZooming(): boolean {
+    return this.target !== null;
+  }
+
+  /** Destination zoom of the active camera flight, or null when idle/manual. */
+  protected getTargetZoom(): number | null {
+    return this.target ? this.target.zoom : null;
+  }
+
   /** Heartbeat interval for `renderOnDemand` (scenes with settled idle can override to `Infinity`). */
   public onDemandHeartbeatMs(): number {
     return 500;
@@ -413,6 +423,7 @@ export abstract class AtlasScene extends Phaser.Scene {
   }
 
   private apply() {
+    if (!this.cameras?.main) return;
     // Allow a little overscan for edge structures and the overlaid controls.
     const halfW = Math.max(this.width * 0.15, (this.width + this.overscan - this.view.width / this.zoom) / 2);
     const halfH = Math.max(

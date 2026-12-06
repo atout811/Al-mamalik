@@ -285,21 +285,42 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
             color: confirm ? COLORS.bad : '#7a5208',
           }).setOrigin(1, 0.5);
           card.add([g, label]);
+          let lastLabel = '';
+          let lastColor = '';
+          let lastFillW = -2;
           const tick = () => {
             const d = (latest().data as BQueueData | undefined) ?? data;
             const q = d.queued;
-            g.clear();
-            label.setColor(d.confirm ? COLORS.bad : '#7a5208');
-            if (d.confirm) setKitText(label, 'دوس تاني للتأكيد (نص التكلفة)');
-            else if (q.status === 'in_progress' && q.completesAt && q.startedAt) {
+            const nextColor = d.confirm ? COLORS.bad : '#7a5208';
+            if (nextColor !== lastColor) {
+              lastColor = nextColor;
+              label.setColor(nextColor);
+            }
+            let nextLabel = '';
+            let nextFillW = -1;
+            const len = Math.max(20, right - 24);
+            if (d.confirm) {
+              nextLabel = 'دوس تاني للتأكيد (نص التكلفة)';
+            } else if (q.status === 'in_progress' && q.completesAt && q.startedAt) {
               const left = q.completesAt - gameNow();
               const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, q.completesAt - q.startedAt)));
-              setKitText(label, `باقي ${countdown(left)}`);
-              const len = Math.max(20, right - 24);
-              g.fillStyle(0x3a2210, 0.2).fillRoundedRect(right - len, 68, len, 8, 4);
-              if (f > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(right - len * f, 68, len * f, 8, 4);
+              nextLabel = `باقي ${countdown(left)}`;
+              nextFillW = f > 0 ? Math.round(len * f) : 0;
             } else {
-              setKitText(label, `مستنية في الطابور (${arDigits(q.queuePosition ?? 1)})`);
+              nextLabel = `مستنية في الطابور (${arDigits(q.queuePosition ?? 1)})`;
+            }
+            if (nextLabel !== lastLabel) {
+              lastLabel = nextLabel;
+              setKitText(label, nextLabel);
+            }
+            if (nextFillW !== lastFillW) {
+              lastFillW = nextFillW;
+              g.clear();
+              if (nextFillW >= 0) {
+                g.fillStyle(0x3a2210, 0.2).fillRoundedRect(right - len, 68, len, 8, 4);
+                if (nextFillW > 0)
+                  g.fillStyle(0x2e6a3a, 1).fillRoundedRect(right - nextFillW, 68, nextFillW, 8, 4);
+              }
             }
           };
           let cancelBtn: Phaser.GameObjects.Container | null = null;
@@ -977,6 +998,9 @@ function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
         g: Phaser.GameObjects.Graphics;
         label: Phaser.GameObjects.Text;
         btn: Phaser.GameObjects.Container;
+        lastLabel: string;
+        lastColor: string;
+        lastFillW: number;
       }[] = [];
       rows.forEach((t, i) => {
         const confirm = ui.confirmCancel === t.id;
@@ -1014,7 +1038,7 @@ function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
         });
         row.add(btn);
         parent.add(row);
-        items.push({ id: t.id, g, label, btn });
+        items.push({ id: t.id, g, label, btn, lastLabel: '', lastColor: '', lastFillW: -2 });
       });
 
       const tick = () => {
@@ -1024,21 +1048,47 @@ function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
           if (!t) return;
           const running = t.status === 'in_progress';
           const confirm = d.ui.confirmCancel === t.id;
-          it.g.clear();
-          it.label.setColor(confirm ? COLORS.bad : '#7a5208');
-          if (confirm) setKitText(it.label, 'هيرجعلك نص التكلفة بس');
-          else if (running && t.completesAt && t.startedAt) {
+          const nextColor = confirm ? COLORS.bad : '#7a5208';
+          if (nextColor !== it.lastColor) {
+            it.lastColor = nextColor;
+            it.label.setColor(nextColor);
+          }
+          let nextLabel = '';
+          let nextFillW = -1;
+          let len = 0;
+          let end = 0;
+          if (confirm) {
+            nextLabel = 'هيرجعلك نص التكلفة بس';
+          } else if (running && t.completesAt && t.startedAt) {
             const left = t.completesAt - gameNow();
             const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, t.completesAt - t.startedAt)));
-            setKitText(it.label, `باقي ${countdown(left)}`);
-            const end = right - it.label.width - 8;
-            const len = Math.max(0, Math.min(room, end - 14));
-            it.g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 45, len, 7, 3.5);
-            if (f > 0) it.g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - len * f, 45, len * f, 7, 3.5);
+            nextLabel = `باقي ${countdown(left)}`;
+            if (nextLabel !== it.lastLabel) {
+              it.lastLabel = nextLabel;
+              setKitText(it.label, nextLabel);
+              it.label.setScale(it.label.width > room + 16 ? (room + 16) / it.label.width : 1);
+              it.lastFillW = -2;
+            }
+            end = right - it.label.width - 8;
+            len = Math.max(0, Math.min(room, end - 14));
+            nextFillW = f > 0 ? Math.round(len * f) : 0;
           } else {
-            setKitText(it.label, `مستني (${arDigits(t.queuePosition ?? 1)}) · ${durationText(t.durationMs)}`);
+            nextLabel = `مستني (${arDigits(t.queuePosition ?? 1)}) · ${durationText(t.durationMs)}`;
           }
-          it.label.setScale(it.label.width > room + 16 ? (room + 16) / it.label.width : 1);
+          if (nextLabel !== it.lastLabel) {
+            it.lastLabel = nextLabel;
+            setKitText(it.label, nextLabel);
+            it.label.setScale(it.label.width > room + 16 ? (room + 16) / it.label.width : 1);
+          }
+          if (nextFillW !== it.lastFillW) {
+            it.lastFillW = nextFillW;
+            it.g.clear();
+            if (nextFillW >= 0) {
+              it.g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 45, len, 7, 3.5);
+              if (nextFillW > 0)
+                it.g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - nextFillW, 45, nextFillW, 7, 3.5);
+            }
+          }
         });
       };
       tqHandles.set(parent, {

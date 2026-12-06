@@ -10,14 +10,23 @@
  */
 import Phaser from 'phaser';
 
-const SCALE_STEP = 1.4;
+const SCALE_STEP = 2;
 const MIN_SCALE = 0.05;
 const DEFAULT_MAX_TEX = 2048;
 const MAX_TEX_CAP = 4096;
 
+export type MapBakeUpdateOpts = {
+  /** Defer upsample re-baking (`bucketZ > current bucketZ`) while a camera flight is in progress. */
+  deferUpsample?: boolean;
+  /** Destination zoom of an active camera flight, used to cover zoom-out bounds in a single bake. */
+  targetZoom?: number | null;
+  /** World square size (`[0..worldSize]`), clamping zoom-out bakes away from empty outer sea. */
+  worldSize?: number;
+};
+
 /**
- * Quantize effective bake scale (`zoom * dpr`) into discrete buckets (`<= 1.4x` ratio) so continuous zoom
- * flights and pinches only re-bake at tier boundaries instead of every frame.
+ * Quantize effective bake scale (`zoom * dpr`) into discrete buckets (`2x` ratio) so continuous zoom
+ * flights and pinches only re-bake at wide tier boundaries instead of every frame.
  */
 export function quantizeBakeScale(z: number): number {
   const safe = Math.max(MIN_SCALE, z);
@@ -78,31 +87,64 @@ export class MapBake {
    * Call once per frame after the camera moved: centre (world px), zoom (world → CSS px), the view in CSS px and
    * the device pixel ratio the camera multiplies in.
    */
-  update(cx: number, cy: number, zoom: number, viewW: number, viewH: number, dpr: number): void {
+  update(
+    cx: number,
+    cy: number,
+    zoom: number,
+    viewW: number,
+    viewH: number,
+    dpr: number,
+    opts?: MapBakeUpdateOpts,
+  ): void {
     if (zoom <= 0 || viewW <= 0 || viewH <= 0 || dpr <= 0) return;
     const z = zoom * dpr;
     const bucketZ = quantizeBakeScale(z);
+    const targetZoom = opts?.targetZoom ?? null;
+    const deferUpsample = opts?.deferUpsample ?? false;
+    const worldSize = opts?.worldSize;
     const halfW = viewW / (2 * zoom);
     const halfH = viewH / (2 * zoom);
+    const hasWorld = typeof worldSize === 'number' && worldSize > 0;
+    const visMinX = hasWorld ? Math.max(0, cx - halfW) : cx - halfW;
+    const visMinY = hasWorld ? Math.max(0, cy - halfH) : cy - halfH;
+    const visMaxX = hasWorld ? Math.min(worldSize, cx + halfW) : cx + halfW;
+    const visMaxY = hasWorld ? Math.min(worldSize, cy + halfH) : cy + halfH;
+    if (visMaxX <= visMinX || visMaxY <= visMinY) return;
+
     const a = this.area;
-    const inside =
-      !!a &&
-      a.bucketZ === bucketZ &&
-      cx - halfW >= a.x &&
-      cy - halfH >= a.y &&
-      cx + halfW <= a.x + a.w &&
-      cy + halfH <= a.y + a.h;
-    if (inside && !this.dirty) return;
-    const w = 2 * halfW * (1 + 2 * this.margin);
-    const h = 2 * halfH * (1 + 2 * this.margin);
+    const inside = !!a && visMinX >= a.x && visMinY >= a.y && visMaxX <= a.x + a.w && visMaxY <= a.y + a.h;
+    if (inside && !this.dirty) {
+      if (a.bucketZ === bucketZ) return;
+      if (deferUpsample && bucketZ > a.bucketZ) return;
+      if (targetZoom !== null && targetZoom < zoom) return;
+    }
+
+    const zoomOut = targetZoom !== null && targetZoom > 0 && targetZoom < zoom;
+    const boundsZoom = zoomOut ? targetZoom : zoom;
+    const chosenBucketZ =
+      targetZoom !== null && targetZoom > 0 ? quantizeBakeScale(targetZoom * dpr) : bucketZ;
+    const bHalfW = viewW / (2 * boundsZoom);
+    const bHalfH = viewH / (2 * boundsZoom);
+    let bx0 = Math.min(visMinX, cx - bHalfW * (1 + 2 * this.margin));
+    let by0 = Math.min(visMinY, cy - bHalfH * (1 + 2 * this.margin));
+    let bx1 = Math.max(visMaxX, cx + bHalfW * (1 + 2 * this.margin));
+    let by1 = Math.max(visMaxY, cy + bHalfH * (1 + 2 * this.margin));
+    if (hasWorld) {
+      bx0 = Math.max(0, bx0);
+      by0 = Math.max(0, by0);
+      bx1 = Math.min(worldSize, bx1);
+      by1 = Math.min(worldSize, by1);
+    }
+    const w = Math.max(1, bx1 - bx0);
+    const h = Math.max(1, by1 - by0);
     const maxTex = maxBakeTextureSize(this.scene);
     // Clamp backing dimensions to MAX_TEXTURE_SIZE while scaling bakeZ proportionally so world coverage (w, h) never clips.
-    const bakeZ = Math.min(bucketZ, (maxTex - 1) / w, (maxTex - 1) / h);
+    const bakeZ = Math.min(chosenBucketZ, (maxTex - 1) / w, (maxTex - 1) / h);
     const pw = Math.max(1, Math.min(maxTex, Math.ceil(w * bakeZ)));
     const ph = Math.max(1, Math.min(maxTex, Math.ceil(h * bakeZ)));
-    const x = Math.floor((cx - w / 2) * bakeZ) / bakeZ;
-    const y = Math.floor((cy - h / 2) * bakeZ) / bakeZ;
-    this.area = { x, y, w: pw / bakeZ, h: ph / bakeZ, z: bakeZ, bucketZ };
+    const x = Math.floor(bx0 * bakeZ) / bakeZ;
+    const y = Math.floor(by0 * bakeZ) / bakeZ;
+    this.area = { x, y, w: pw / bakeZ, h: ph / bakeZ, z: bakeZ, bucketZ: chosenBucketZ };
     this.dirty = false;
     this.draw(x, y, pw, ph, bakeZ);
   }

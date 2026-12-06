@@ -675,19 +675,29 @@ export class ArenaScene extends Phaser.Scene {
 
   private assignObjectCamera(obj: Phaser.GameObjects.GameObject) {
     const ui = this.overlayCam;
-    if (!ui || obj.parentContainer) return;
+    if (!ui) return;
+    if (obj.parentContainer) {
+      obj.cameraFilter = 0;
+      return;
+    }
     const depth = (obj as Phaser.GameObjects.GameObject & { depth?: number }).depth ?? 0;
     obj.cameraFilter = depth >= DEPTH_UI - 2 ? this.cameras.main.id : ui.id;
   }
 
   private readonly onAddedToScene = (obj: Phaser.GameObjects.GameObject) => {
     if (!this.overlayCam) return;
+    if (obj.parentContainer) {
+      obj.cameraFilter = 0;
+      this.pendingCamSync.delete(obj);
+      return;
+    }
     this.assignObjectCamera(obj);
     this.pendingCamSync.add(obj);
   };
 
   private readonly onRemovedFromScene = (obj: Phaser.GameObjects.GameObject) => {
     this.pendingCamSync.delete(obj);
+    if (obj.parentContainer) obj.cameraFilter = 0;
   };
 
   private readonly flushCameraSync = () => {

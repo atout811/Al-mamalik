@@ -141,6 +141,7 @@ type PatchHandle =
 
 export class PanelScene extends Phaser.Scene {
   private model: PanelModel = { blocks: [] };
+  private renderedModel: PanelModel | null = null;
   private sig = '';
   private built = false;
   private content!: Phaser.GameObjects.Container;
@@ -263,6 +264,7 @@ export class PanelScene extends Phaser.Scene {
   }
 
   private resetState(): void {
+    this.renderedModel = null;
     this.sig = '';
     this.scroll = 0;
     this.focusedInput = null;
@@ -448,7 +450,7 @@ export class PanelScene extends Phaser.Scene {
   }
 
   setModel(model: PanelModel): void {
-    const prevModel = this.model;
+    const prevModel = this.renderedModel;
     this.model = model;
     if (!this.built || !this.attached) return;
     this.showToast();
@@ -457,16 +459,17 @@ export class PanelScene extends Phaser.Scene {
       this.pending = true;
       return;
     }
-    if (this.sig !== '' && samePanelModel(prevModel, model)) {
+    this.pending = false;
+    if (prevModel && this.sig !== '' && samePanelModel(prevModel, model)) {
       if (!this.tryUpdateCustomData(prevModel, model)) this.rebuild();
       return;
     }
     const sig = panelSignature(model);
-    if (sig === this.sig) {
+    if (prevModel && sig === this.sig) {
       if (!this.tryUpdateCustomData(prevModel, model)) this.rebuild();
       return;
     }
-    if (this.sig !== '' && this.tryPatch(prevModel, model, sig)) return;
+    if (prevModel && this.sig !== '' && this.tryPatch(prevModel, model, sig)) return;
     this.rebuild();
   }
 
@@ -537,6 +540,8 @@ export class PanelScene extends Phaser.Scene {
 
   private rebuild(): void {
     markDirty(this.game);
+    this.pending = false;
+    this.renderedModel = this.model;
     this.sig = panelSignature(this.model);
     this.lastSize = `${this.scale.width}x${this.scale.height}`;
     if (this.model.scrollKey !== this.lastScrollKey) {
@@ -1142,6 +1147,7 @@ export class PanelScene extends Phaser.Scene {
     ) {
       return false;
     }
+    this.renderedModel = nextModel;
     markDirty(this.game);
     return true;
   }
@@ -1184,6 +1190,7 @@ export class PanelScene extends Phaser.Scene {
       return false;
     }
     this.sig = nextSig;
+    this.renderedModel = nextModel;
     if (nextModel.scrollKey !== this.lastScrollKey) {
       this.lastScrollKey = nextModel.scrollKey;
       this.setScroll(0, true);

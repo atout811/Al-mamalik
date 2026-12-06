@@ -962,4 +962,67 @@ describe('M3 Season Cards, everySecond Ticker & In-Place Patching', () => {
     }
     expect(marchHost.onMeasure.mock.calls.length).toBe(marchMeasures);
   });
+
+  it('skips redundant setKitText/Graphics.clear on unchanged hudBlock ticks and pauses timers when mapCovered', async () => {
+    const Phaser = (await import('phaser')).default;
+    const { hudBlock, setSeasonTimersPaused } = await import('./buildUi.ts');
+
+    const scene = new Phaser.Scene() as unknown as Phaser.Scene & {
+      timerEvents: { callback: () => void; remove: ReturnType<typeof vi.fn>; removed: boolean }[];
+      add: { container: (x: number, y: number) => MockContainer };
+    };
+    const parent = scene.add.container(0, 0);
+    const eco: KingdomEconomyView = {
+      updatedAt: Date.now(),
+      stock: {
+        food: { amount: 400, ratePerHour: 0, cap: 800 },
+        wood: { amount: 400, ratePerHour: 0, cap: 800 },
+        stone: { amount: 400, ratePerHour: 0, cap: 800 },
+        iron: { amount: 400, ratePerHour: 0, cap: 800 },
+        gold: { amount: 400, ratePerHour: 0, cap: 800 },
+      },
+      queue: [],
+      lanes: {
+        main: { active: 0, queued: 0, maxActive: 2, maxQueued: 3 },
+        capital: { active: 0, queued: 0, maxActive: 1, maxQueued: 3 },
+      },
+      upkeep: { food: 0, gold: 0 },
+      training: [],
+      moves: [],
+    };
+    const block = hudBlock(eco, vi.fn());
+    if (block.k !== 'custom') throw new Error('expected custom');
+    block.draw({
+      scene,
+      parent: parent as never,
+      w: 390,
+      lockScroll: vi.fn(),
+      scrolled: () => false,
+      toLocal: () => ({ x: 0, y: 0 }),
+      tick: vi.fn(),
+      latest: () => block,
+    });
+
+    // Initial tick drew 5 cell texts and 5 bars; clear mock counters on bars & texts
+    const texts = collectTexts(parent);
+    const setTextSpies = texts.map((t) => vi.spyOn(t, 'setText'));
+    const barGfx = (parent.list as unknown[]).filter((o): o is MockGraphics => o instanceof MockGraphics);
+    for (const g of barGfx) g.clear.mockClear();
+
+    // Second tick with zero resource change must NOT call setKitText or bar.clear()
+    expect(scene.timerEvents).toHaveLength(1);
+    scene.timerEvents[0]?.callback();
+    for (const spy of setTextSpies) expect(spy).not.toHaveBeenCalled();
+    for (const g of barGfx) expect(g.clear).not.toHaveBeenCalled();
+
+    // Pausing timers (mapCovered = true) tears down the 1 Hz TimerEvent cleanly; resuming restarts it
+    setSeasonTimersPaused(true);
+    expect(scene.timerEvents[0]?.removed).toBe(true);
+    setSeasonTimersPaused(false);
+    expect(scene.timerEvents).toHaveLength(2);
+    expect(scene.timerEvents[1]?.removed).toBe(false);
+
+    (parent as unknown as MockContainer).destroy();
+    expect(scene.timerEvents[1]?.removed).toBe(true);
+  });
 });

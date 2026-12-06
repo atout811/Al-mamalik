@@ -544,8 +544,8 @@ export async function getSeasonMap(
   if (!member) throw new ApiError(404, 'not_found');
   let season = initialSeason;
   if (season?.status === 'active') {
-    const handled = await processDueEvents(db, now, { seasonId: season.id });
-    if (handled > 0 && (!season.ends_at || now >= season.ends_at.getTime())) {
+    await processDueEvents(db, now, { seasonId: season.id });
+    if (!season.ends_at || now >= season.ends_at.getTime()) {
       season = await currentSeason(db, roomId);
     }
   }
