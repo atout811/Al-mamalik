@@ -16,16 +16,18 @@ export type ButtonSpec = {
 };
 
 export type Block =
-  | { k: 'title'; text: string; color?: BannerColor }
+  | { k: 'title'; liveKey?: string; text: string; color?: BannerColor }
   | {
       k: 'heading';
+      liveKey?: string;
       text: string;
       tone?: Tone;
       /** A jump target for `PanelModel.scrollTo`. */ anchor?: string;
     }
-  | { k: 'text'; text: string; size?: number; tone?: Tone; center?: boolean }
+  | { k: 'text'; liveKey?: string; text: string; size?: number; tone?: Tone; center?: boolean }
   | {
       k: 'row';
+      liveKey?: string;
       title: string;
       subtitle?: string;
       value?: string;
@@ -34,10 +36,11 @@ export type Block =
       h?: number;
       wrapTitle?: boolean;
     }
-  | ({ k: 'button' } & ButtonSpec)
-  | { k: 'buttons'; items: ButtonSpec[] }
+  | ({ k: 'button'; liveKey?: string } & ButtonSpec)
+  | { k: 'buttons'; liveKey?: string; items: ButtonSpec[] }
   | {
       k: 'chips';
+      liveKey?: string;
       tiles?: boolean;
       items: {
         label: string;
@@ -48,10 +51,11 @@ export type Block =
         onTap?: () => void;
       }[];
     }
-  | { k: 'bar'; fill: number; label?: string }
-  | { k: 'steps'; filled: number; total: number; label: string; tone?: Tone }
+  | { k: 'bar'; liveKey?: string; fill: number; label?: string }
+  | { k: 'steps'; liveKey?: string; filled: number; total: number; label: string; tone?: Tone }
   | {
       k: 'stepper';
+      liveKey?: string;
       label: string;
       value: number;
       min: number;
@@ -61,6 +65,7 @@ export type Block =
     }
   | {
       k: 'input';
+      liveKey?: string;
       id: string;
       label: string;
       value: string;
@@ -73,6 +78,7 @@ export type Block =
     }
   | {
       k: 'tools';
+      liveKey?: string;
       items: {
         label?: string;
         icon?: string;
@@ -84,15 +90,25 @@ export type Block =
         onTap: () => void;
       }[];
     }
-  | { k: 'gap'; h?: number }
-  | { k: 'card'; title?: string; children: Block[] }
+  | { k: 'gap'; liveKey?: string; h?: number }
+  | { k: 'card'; liveKey?: string; title?: string; children: Block[] }
   | {
       k: 'custom';
+      liveKey?: string;
       h: number;
-      /** Changes whenever the drawing must be redone. */
+      /** Changes whenever the drawing must be redone (or patched in place via `patch`). */
       sig: string;
       draw: (ctx: CustomCtx) => void;
+      /**
+       * Optional in-place updater called instead of `PanelScene.rebuild()` when the surrounding panel
+       * structure matches. Return `true` if `ctx.parent` was updated in place, or `false` to rebuild.
+       */
+      patch?: (ctx: CustomPatchCtx) => boolean;
+      /** Optional payload for `draw`/`patch` read via `ctx.latest().data` (ignored by `modelSig`). */
+      data?: unknown;
     };
+
+export type CustomBlock = Extract<Block, { k: 'custom' }>;
 
 export type CustomCtx = {
   scene: Phaser.Scene;
@@ -106,6 +122,13 @@ export type CustomCtx = {
   toLocal: (p: Phaser.Input.Pointer) => { x: number; y: number };
   /** Ask the owner to rebuild (after the block's own drag changed something it keeps itself). */
   tick: () => void;
+  /** Live accessor returning the latest `custom` block at this slot (fresh closures & `data` after patching). */
+  latest: () => CustomBlock;
+};
+
+export type CustomPatchCtx = CustomCtx & {
+  /** The previous `custom` block at this slot before the current update. */
+  prev: CustomBlock;
 };
 
 export type PanelModel = {
@@ -154,11 +177,62 @@ export type InputRect = {
 /** Signature of a model without its functions: equal signatures mean nothing visible changed. */
 export function modelSig(m: PanelModel): string {
   return JSON.stringify(m, function (this: Record<string, unknown>, k: string, v: unknown) {
-    if (k === 'draw' || typeof v === 'function') return undefined;
+    if (k === 'draw' || k === 'patch' || k === 'data' || typeof v === 'function') return undefined;
     // What is typed into a native input never needs a redraw.
     if (k === 'value' && this['k'] === 'input') return undefined;
     return v;
   });
+}
+
+function customSigs(blocks?: readonly Block[]): string {
+  if (!blocks?.length) return '';
+  return blocks
+    .map((b) => (b.k === 'custom' ? b.sig : b.k === 'card' ? customSigs(b.children) : ''))
+    .join('');
+}
+
+/** Combined structural + custom signature for a `PanelModel`. */
+export function panelSignature(m: PanelModel): string {
+  return `${modelSig(m)}|${customSigs(m.topBar)}|${customSigs(m.blocks)}`;
+}
+
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameJsonValue(a[i], b[i])) return false;
+    return true;
+  }
+  const oa = a as Record<string, unknown>;
+  const ob = b as Record<string, unknown>;
+  const ka = Object.keys(oa);
+  const kb = Object.keys(ob);
+  const isInput = oa['k'] === 'input' || ob['k'] === 'input';
+  const ignored = (obj: Record<string, unknown>, k: string): boolean => {
+    if (k === 'draw' || k === 'patch' || k === 'data') return true;
+    if (isInput && k === 'value') return true;
+    const v = obj[k];
+    return v === undefined || typeof v === 'function';
+  };
+  for (const k of ka) {
+    if (ignored(oa, k)) continue;
+    if (ignored(ob, k) || !sameJsonValue(oa[k], ob[k])) return false;
+  }
+  for (const k of kb) {
+    if (ignored(ob, k)) continue;
+    if (ignored(oa, k)) return false;
+  }
+  return true;
+}
+
+/**
+ * Fast allocation-free equality check matching `panelSignature(a) === panelSignature(b)`
+ * without running `JSON.stringify` on unchanged renders.
+ */
+export function samePanelModel(a: PanelModel, b: PanelModel): boolean {
+  if (a === b) return true;
+  return sameJsonValue(a, b);
 }
 
 type Path = readonly (string | number)[];

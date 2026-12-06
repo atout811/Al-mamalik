@@ -117,12 +117,29 @@ const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, 
 export function Rooms() {
   const [view, setView] = useState<View | null>(null);
   const current = useRef<View | null>(null);
-  const show = useCallback((next: View) => {
-    current.current = next;
-    if (next.k === 'lobby' || next.k === 'map') store.set(LAST_ROOM, next.roomId);
-    if (next.k === 'home') store.set(LAST_ROOM, null);
-    setView(next);
+  // First screen: a pending invite, else the room you were last in (or your only room), else home.
+  const [homeData, setBoot] = useState<{ rooms: RoomSummary[] } | { error: string } | null>(null);
+  const loadHome = useCallback(async () => {
+    setBoot(null);
+    try {
+      setBoot({ rooms: (await api.rooms()).rooms });
+    } catch (err) {
+      setBoot({ error: errorMessage(err) });
+    }
   }, []);
+
+  const show = useCallback(
+    (next: View) => {
+      const prev = current.current;
+      current.current = next;
+      if (next.k === 'lobby' || next.k === 'map') store.set(LAST_ROOM, next.roomId);
+      if (next.k === 'home') store.set(LAST_ROOM, null);
+      setView(next);
+      // Coming back from a room/create/join: refresh the list so member counts and season states are current.
+      if (next.k === 'home' && prev && prev.k !== 'home') void loadHome();
+    },
+    [loadHome],
+  );
   /**
    * Phone back gesture stays in the game: home is the base entry, and every other screen sits one step above it
    * (moving between non-home screens replaces that step). Back from any screen returns home; back at home stays.
@@ -163,25 +180,19 @@ export function Rooms() {
     [go],
   );
 
-  // First screen: a pending invite, else the room you were last in (or your only room), else home.
-  const [homeData, setBoot] = useState<{ rooms: RoomSummary[] } | { error: string } | null>(null);
-  const loadHome = useCallback(async () => {
-    setBoot(null);
-    try {
-      setBoot({ rooms: (await api.rooms()).rooms });
-    } catch (err) {
-      setBoot({ error: errorMessage(err) });
-    }
-  }, []);
   useEffect(() => {
+    let cancelled = false;
     const code = pendingInvite();
     if (code) {
       boot({ k: 'join', code });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     void (async () => {
       try {
         const { rooms } = await api.rooms();
+        if (cancelled) return;
         setBoot({ rooms });
         const last = store.get(LAST_ROOM);
         const pick = rooms.find((r) => r.id === last) ?? (rooms.length === 1 ? rooms[0] : undefined);
@@ -191,10 +202,14 @@ export function Rooms() {
             : { k: 'home' },
         );
       } catch (err) {
+        if (cancelled) return;
         setBoot({ error: errorMessage(err) });
         boot({ k: 'home' });
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [boot]);
 
   if (!view) return <PanelCanvas model={{ blocks: [...TITLE_LEAD, loadingLine] }} label="الغرف" />;
@@ -217,10 +232,6 @@ function Home({
   reload: () => Promise<void>;
   go: Go;
 }) {
-  useEffect(() => {
-    // Coming back from a room: refresh the list so member counts and season states are current.
-    void reload();
-  }, [reload]);
   const actions: Block = {
     k: 'buttons',
     items: [
@@ -497,11 +508,36 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     }
   }, [roomId, go]);
 
+  const minuteNowValue = () => Math.floor(Date.now() / 60_000) * 60_000;
+  const [minuteNow, setMinuteNow] = useState<number>(minuteNowValue);
   useEffect(() => {
-    void refresh();
-    const t = window.setInterval(() => void refresh(), LOBBY_POLL_MS);
+    const isVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const poll = () => {
+      if (isVisible()) void refresh();
+    };
+    const tickMinute = () => {
+      if (isVisible()) setMinuteNow(minuteNowValue());
+    };
+    poll();
+    let pollTimer = isVisible() ? window.setInterval(poll, LOBBY_POLL_MS) : 0;
+    let minuteTimer = isVisible() ? window.setInterval(tickMinute, 60_000) : 0;
+    const onVisibility = () => {
+      window.clearInterval(pollTimer);
+      window.clearInterval(minuteTimer);
+      pollTimer = 0;
+      minuteTimer = 0;
+      if (isVisible()) {
+        setMinuteNow(minuteNowValue());
+        void refresh();
+        pollTimer = window.setInterval(poll, LOBBY_POLL_MS);
+        minuteTimer = window.setInterval(tickMinute, 60_000);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(pollTimer);
+      window.clearInterval(minuteTimer);
       window.clearTimeout(confirmTimer.current);
       window.clearTimeout(copiedTimer.current);
     };
@@ -731,7 +767,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
             { k: 'text', text: rulesetText(ruleset), tone: ruleset === 'default' ? 'muted' : 'gold' },
             {
               k: 'text',
-              text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, Date.now())}.`,
+              text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, minuteNow)}.`,
               tone: 'gold',
             },
             { k: 'text', text: seasonPaceText(settings), tone: 'muted' },
@@ -739,7 +775,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
         : [
             {
               k: 'text',
-              text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, Date.now())}.`,
+              text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, minuteNow)}.`,
               tone: 'gold',
             },
             { k: 'text', text: seasonPaceText(settings), tone: 'muted' },

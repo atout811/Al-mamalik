@@ -102,10 +102,11 @@ export function App() {
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
 
+  const sessionKey = session === undefined ? undefined : (session?.access_token ?? null);
   useEffect(() => {
-    if (playtestToken || session) loadMe();
+    if (playtestToken || sessionKey) loadMe();
     else setMe(null);
-  }, [session, loadMe]);
+  }, [sessionKey, loadMe]);
 
   const k = useKingdom(me?.player ? kingdomId : null);
   const {

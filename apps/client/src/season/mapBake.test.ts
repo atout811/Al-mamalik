@@ -1,0 +1,202 @@
+import { EventEmitter } from 'node:events';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('phaser', () => ({
+  default: {
+    Scenes: {
+      Events: {
+        SHUTDOWN: 'shutdown',
+      },
+    },
+  },
+}));
+
+import type Phaser from 'phaser';
+import { MapBake, maxBakeTextureSize, quantizeBakeScale } from './mapBake.ts';
+
+function fakeScene(maxTex = 4096) {
+  const rts: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    scaleX: number;
+    scaleY: number;
+    camera: {
+      zoom: number;
+      scrollX: number;
+      scrollY: number;
+      setOrigin: ReturnType<typeof vi.fn>;
+      setZoom: ReturnType<typeof vi.fn>;
+      setScroll: ReturnType<typeof vi.fn>;
+    };
+    resize: ReturnType<typeof vi.fn>;
+    setOrigin: ReturnType<typeof vi.fn>;
+    setDepth: ReturnType<typeof vi.fn>;
+    setPosition: ReturnType<typeof vi.fn>;
+    setScale: ReturnType<typeof vi.fn>;
+    clear: ReturnType<typeof vi.fn>;
+    draw: ReturnType<typeof vi.fn>;
+    render: ReturnType<typeof vi.fn>;
+    destroy: ReturnType<typeof vi.fn>;
+  }[] = [];
+
+  const makeGraphics = () => {
+    const g = {
+      depth: 0,
+      visible: true,
+      setDepth: vi.fn((d: number) => {
+        g.depth = d;
+        return g;
+      }),
+      destroy: vi.fn(),
+    };
+    return g;
+  };
+
+  const makeRt = (x: number, y: number, width: number, height: number) => {
+    const cam = {
+      zoom: 1,
+      scrollX: 0,
+      scrollY: 0,
+      setOrigin: vi.fn(() => cam),
+      setZoom: vi.fn((z: number) => {
+        cam.zoom = z;
+        return cam;
+      }),
+      setScroll: vi.fn((sx: number, sy: number) => {
+        cam.scrollX = sx;
+        cam.scrollY = sy;
+        return cam;
+      }),
+    };
+    const rt = {
+      x,
+      y,
+      width,
+      height,
+      scaleX: 1,
+      scaleY: 1,
+      camera: cam,
+      resize: vi.fn((w: number, h: number) => {
+        rt.width = w;
+        rt.height = h;
+        return rt;
+      }),
+      setOrigin: vi.fn(() => rt),
+      setDepth: vi.fn(() => rt),
+      setPosition: vi.fn((nx: number, ny: number) => {
+        rt.x = nx;
+        rt.y = ny;
+        return rt;
+      }),
+      setScale: vi.fn((s: number) => {
+        rt.scaleX = s;
+        rt.scaleY = s;
+        return rt;
+      }),
+      clear: vi.fn(() => rt),
+      draw: vi.fn(() => rt),
+      render: vi.fn(() => rt),
+      destroy: vi.fn(),
+    };
+    rts.push(rt);
+    return rt;
+  };
+
+  const scene = {
+    events: new EventEmitter(),
+    renderer: {
+      gl: {
+        MAX_TEXTURE_SIZE: 0x0d33,
+        getParameter: vi.fn(() => maxTex),
+      },
+    },
+    make: {
+      graphics: vi.fn(makeGraphics),
+      renderTexture: vi.fn((cfg: { x: number; y: number; width: number; height: number }) =>
+        makeRt(cfg.x, cfg.y, cfg.width, cfg.height),
+      ),
+    },
+  } as unknown as Phaser.Scene;
+
+  const layer = { add: vi.fn() } as unknown as Phaser.GameObjects.Layer;
+  return { scene, layer, rts };
+}
+
+describe('MapBake', () => {
+  it('quantizes bake scale into discrete <= 1.5x tiers', () => {
+    const b1 = quantizeBakeScale(1.01);
+    const b2 = quantizeBakeScale(1.15);
+    const b3 = quantizeBakeScale(1.38);
+    expect(b1).toBe(b2);
+    expect(b2).toBe(b3);
+
+    const next = quantizeBakeScale(1.5);
+    expect(next).toBeGreaterThan(b3);
+    expect(next / b3).toBeLessThanOrEqual(1.5);
+  });
+
+  it('skips re-bakes across continuous zoom flights inside the same scale bucket', () => {
+    const { scene, layer, rts } = fakeScene(4096);
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+
+    // Continuous zoom-in steps within the 1.4 bucket (dpr=1, z in 1.05..1.35)
+    bake.update(500, 500, 1.05, 390, 844, 1);
+    bake.update(500, 500, 1.12, 390, 844, 1);
+    bake.update(500, 500, 1.24, 390, 844, 1);
+    bake.update(500, 500, 1.35, 390, 844, 1);
+
+    expect(rts).toHaveLength(1);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
+
+    // Crossing into the next scale bucket triggers a single re-bake
+    bake.update(500, 500, 1.5, 390, 844, 1);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(2);
+  });
+
+  it('clamps backing dimensions to MAX_TEXTURE_SIZE while covering full world viewport without clipping', () => {
+    const { scene, layer, rts } = fakeScene(2048);
+    expect(maxBakeTextureSize(scene)).toBe(2048);
+
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+    bake.update(600, 600, 1.15, 430, 844, 2);
+
+    const rt = rts[0];
+    if (!rt) throw new Error('expected renderTexture');
+    expect(rt.width).toBeLessThanOrEqual(2048);
+    expect(rt.height).toBeLessThanOrEqual(2048);
+
+    // World bounds covered by the RenderTexture must fully enclose the visible viewport + margin
+    const coveredW = rt.width * rt.scaleX;
+    const coveredH = rt.height * rt.scaleY;
+    const visibleW = 430 / 1.15;
+    const visibleH = 844 / 1.15;
+    expect(coveredW).toBeGreaterThanOrEqual(visibleW * 1.49);
+    expect(coveredH).toBeGreaterThanOrEqual(visibleH * 1.49);
+  });
+
+  it('re-bakes when zooming out past the 25% margin within the same scale bucket', () => {
+    const { scene, layer, rts } = fakeScene(4096);
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+
+    // Start near top of bucket 1.4 (z = 1.39) -> 25% margin on each side gives 1.5x total coverage
+    bake.update(500, 500, 1.39, 390, 844, 1);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
+
+    // Zoom out slightly near centre -> still inside margin -> no re-bake
+    bake.update(500, 500, 1.2, 390, 844, 1);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
+
+    // Pan slightly and zoom out within the same bucket (1.05) so viewport crosses cached edge -> must re-bake
+    bake.update(540, 500, 1.05, 390, 844, 1);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(2);
+    const rt = rts[0];
+    if (!rt) throw new Error('expected renderTexture');
+    expect(rt.width * rt.scaleX).toBeGreaterThanOrEqual(390 / 1.05);
+    expect(rt.height * rt.scaleY).toBeGreaterThanOrEqual(844 / 1.05);
+  });
+});

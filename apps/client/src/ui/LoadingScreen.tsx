@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
-import { destroyGame } from './gameLife.ts';
+import { destroyGame, drawOnTimers, markDirty, renderOnDemand } from './gameLife.ts';
 import { COLORS, kitText, setKitText, viewSize } from './kit/index.ts';
 import {
   PIXEL_ART_CONFIG,
@@ -38,6 +38,7 @@ class LoadingScene extends Phaser.Scene {
   }
 
   create(): void {
+    drawOnTimers(this);
     const cam = this.cameras.main;
     cam.setZoom(this.zoom).setOrigin(0, 0).setScroll(0, 0).setBackgroundColor(SEA);
     registerTsAnimations(this);
@@ -114,12 +115,24 @@ class LoadingScene extends Phaser.Scene {
         if (this.label) setKitText(this.label, this.text + '.'.repeat(this.dots));
       },
     });
+    this.events.once('shutdown', () => {
+      this.tweens.killAll();
+      this.time.removeAllEvents();
+      this.label = null;
+    });
   }
 
   setMessage(text: string): void {
     this.text = text.replace(/[….]+$/, '');
-    if (this.label) setKitText(this.label, this.text + '.'.repeat(this.dots));
+    if (this.label) {
+      setKitText(this.label, this.text + '.'.repeat(this.dots));
+      markDirty(this.game);
+    }
   }
+}
+
+export function loadingZoom(): number {
+  return Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 }
 
 export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text?: string; leaving?: boolean }) {
@@ -131,7 +144,7 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const zoom = Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+    const zoom = loadingZoom();
     let game: Phaser.Game | undefined;
     let stopped = false;
     const start = () => {
@@ -150,6 +163,7 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
         ...PIXEL_ART_CONFIG,
         scale: { mode: Phaser.Scale.NONE, width: w * zoom, height: h * zoom },
       });
+      renderOnDemand(game);
       game.canvas.style.width = `${w}px`;
       game.canvas.style.height = `${h}px`;
       s.setMessage(message.current);

@@ -16,6 +16,13 @@ const AFTER = 2;
 /** Safety net: an on-demand game still draws at least this often, in case a change slipped past the checks. */
 const HEARTBEAT_MS = 500;
 
+export type RenderOnDemandOpts = {
+  /** Safety-net redraw interval in ms when idle (default 500; pass `Infinity` to disable). */
+  heartbeatMs?: number;
+  /** Override the default busy check (e.g. to ignore ambient idle loops so a scene can settle). */
+  isBusy?: (game: Phaser.Game) => boolean;
+};
+
 /** Destroy a game and release its WebGL context straight away (not at the next garbage collection). */
 export function destroyGame(game: Phaser.Game | null | undefined): void {
   if (!game) return;
@@ -82,7 +89,7 @@ export function wakeGame(game: Phaser.Game | null | undefined): void {
   if (game.isBooted) game.loop.wake();
 }
 
-function busy(game: Phaser.Game): boolean {
+export function isGameBusy(game: Phaser.Game): boolean {
   for (const s of game.scene.getScenes(true)) {
     if (s.tweens.getTweens().length > 0) return true;
     if (s.load.isLoading()) return true;
@@ -117,9 +124,11 @@ export function drawOnTimers(scene: Phaser.Scene): void {
  * frame, so nothing waits; only the GPU work is skipped. A WebGL canvas that is not drawn keeps showing its
  * last frame.
  */
-export function renderOnDemand(game: Phaser.Game): void {
+export function renderOnDemand(game: Phaser.Game, opts: RenderOnDemandOpts = {}): void {
   const c: Ctl = { frames: AFTER, last: 0, asleep: false };
   controls.set(game, c);
+  const heartbeatMs = opts.heartbeatMs ?? HEARTBEAT_MS;
+  const checkBusy = opts.isBusy ?? isGameBusy;
   const original = game.step.bind(game);
   game.step = (time: number, delta: number) => {
     if ((game as unknown as { pendingDestroy: boolean }).pendingDestroy || game.isPaused) {
@@ -135,8 +144,8 @@ export function renderOnDemand(game: Phaser.Game): void {
     ev.emit(Phaser.Core.Events.STEP, time, delta);
     game.scene.update(time, delta);
     ev.emit(Phaser.Core.Events.POST_STEP, time, delta);
-    if (busy(game)) c.frames = Math.max(c.frames, AFTER);
-    if (c.frames <= 0 && time - c.last < HEARTBEAT_MS) return;
+    if (checkBusy(game)) c.frames = Math.max(c.frames, AFTER);
+    if (c.frames <= 0 && (heartbeatMs === Infinity || time - c.last < heartbeatMs)) return;
     c.frames = Math.max(0, c.frames - 1);
     c.last = time;
     const r = game.renderer;
@@ -152,6 +161,7 @@ export function renderOnDemand(game: Phaser.Game): void {
       'pointerdown',
       'pointermove',
       'pointerup',
+      'pointerout',
       'pointercancel',
       'wheel',
       'touchstart',

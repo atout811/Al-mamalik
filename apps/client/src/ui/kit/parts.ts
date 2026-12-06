@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Patch } from './patch.ts';
-import { isRtl, kitText, setKitText, viewSize } from './text.ts';
+import { fitTextSize, isRtl, kitText, setKitText, viewSize } from './text.ts';
 import { COLORS, type PatchName } from './theme.ts';
 
 /* ------------------------------------------------------------------ panel */
@@ -77,19 +77,10 @@ export class KitButton extends Phaser.GameObjects.Container {
   private readonly up: Patch;
   private readonly down: Patch;
   private readonly text: Phaser.GameObjects.Text;
+  private readonly baseSize: number;
+  private readonly maxLabelW: number;
   private enabled: boolean;
   private readonly onTap: (() => void) | undefined;
-
-  private fitLabel(raw: string, size: number, maxW: number): void {
-    const opts = this.text.getData('opts') as { size?: number };
-    let sz = size;
-    while (sz > 18 && (this.text.height > sz * 1.7 || this.text.width > maxW)) {
-      sz -= 1;
-      opts.size = sz;
-      this.text.setFontSize(sz);
-      setKitText(this.text, raw);
-    }
-  }
 
   constructor(scene: Phaser.Scene, o: ButtonOpts) {
     super(scene, o.x, o.y);
@@ -113,16 +104,21 @@ export class KitButton extends Phaser.GameObjects.Container {
         );
     this.down.setVisible(false);
     if (grey) this.down.setAlpha(0.8);
+    this.baseSize = grey ? 24 : 26;
+    this.maxLabelW = bw - 28;
+    // Narrow phones: pre-measure the fitted size before creating the Phaser Text so only one texture is uploaded.
+    const fit = fitTextSize(o.label, this.maxLabelW, this.baseSize, 18, {
+      bold: true,
+      stroke: '#1d2733',
+    });
     this.text = kitText(scene, 0, -6, o.label, {
-      size: grey ? 24 : 26,
+      size: fit,
       bold: true,
       color: COLORS.cream,
       align: 'center',
       stroke: '#1d2733',
-      width: bw - 28,
+      width: this.maxLabelW,
     });
-    // A narrow button on a 360 px phone: step the label down until it sits on one line (or 18 px).
-    this.fitLabel(o.label, grey ? 24 : 26, bw - 28);
     this.add([this.up, this.down, this.text]);
     this.setSize(bw, bh);
     this.enabled = !o.disabled;
@@ -143,6 +139,7 @@ export class KitButton extends Phaser.GameObjects.Container {
       this.press(false);
     };
     this.on('pointerout', cancel);
+    this.on('pointercancel', cancel);
     this.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (
         o.holdMs &&
@@ -173,6 +170,15 @@ export class KitButton extends Phaser.GameObjects.Container {
   }
 
   setLabel(label: string): this {
+    const opts = this.text.getData('opts') as { size?: number; bold?: boolean; stroke?: string };
+    const fit = fitTextSize(label, this.maxLabelW, this.baseSize, 18, {
+      bold: opts.bold ?? true,
+      ...(opts.stroke ? { stroke: opts.stroke } : {}),
+    });
+    if (opts.size !== fit) {
+      opts.size = fit;
+      this.text.setFontSize(fit);
+    }
     setKitText(this.text, label);
     return this;
   }
@@ -227,23 +233,46 @@ export type RowOpts = {
   onTap?: () => void;
 };
 
-/** One tappable row on parchment. `x`,`y` = top-left; reading starts at the right edge for Arabic. */
-/** Narrow phones: a long title must stay on its plate's single line, so step the size down until it fits. */
-function shrinkToLine(
-  t: Phaser.GameObjects.Text,
-  raw: string,
-  size: number,
-  min: number,
-): Phaser.GameObjects.Text {
-  const opts = t.getData('opts') as { size?: number };
-  let sz = size;
-  while (sz > min && t.height > sz * 1.7) {
-    sz -= 1;
-    opts.size = sz;
-    t.setFontSize(sz);
-    setKitText(t, raw);
+type RowRefs = {
+  title: Phaser.GameObjects.Text;
+  subtitle: Phaser.GameObjects.Text | null;
+  value: Phaser.GameObjects.Text | null;
+  tw: number;
+  wrapTitle: boolean;
+};
+const rowRefs = new WeakMap<Phaser.GameObjects.Container, RowRefs>();
+
+/** Update a `kitRow`'s texts in place without recreating its container or nine-patch. */
+export function patchKitRow(
+  c: Phaser.GameObjects.Container,
+  next: Pick<RowOpts, 'title' | 'subtitle' | 'value'>,
+): boolean {
+  const refs = rowRefs.get(c);
+  if (!refs) return false;
+  if (!!next.subtitle !== !!refs.subtitle) return false;
+  if (!!next.value !== !!refs.value) return false;
+  if (!refs.wrapTitle) {
+    const titleSize = fitTextSize(next.title, refs.tw, 18, 13, { bold: true });
+    const opts = refs.title.getData('opts') as { size?: number };
+    if (opts.size !== titleSize) {
+      opts.size = titleSize;
+      refs.title.setFontSize(titleSize);
+    }
   }
-  return t;
+  setKitText(refs.title, next.title);
+  if (refs.subtitle && next.subtitle !== undefined) {
+    const subSize = fitTextSize(next.subtitle, refs.tw, 14, 11, {});
+    const opts = refs.subtitle.getData('opts') as { size?: number };
+    if (opts.size !== subSize) {
+      opts.size = subSize;
+      refs.subtitle.setFontSize(subSize);
+    }
+    setKitText(refs.subtitle, next.subtitle);
+  }
+  if (refs.value && next.value !== undefined) {
+    setKitText(refs.value, next.value);
+  }
+  return true;
 }
 
 export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Container {
@@ -258,28 +287,33 @@ export function kitRow(scene: Phaser.Scene, o: RowOpts): Phaser.GameObjects.Cont
     textX = rtl ? startX - 42 : startX + 42;
   }
   const tw = o.w - (o.wrapTitle && !o.icon ? (o.value ? 88 : 36) : 140);
+  const titleSize = o.wrapTitle ? 18 : fitTextSize(o.title, tw, 18, 13, { bold: true });
   const title = kitText(scene, textX, o.subtitle ? (h - 22) / 2 : h / 2, o.title, {
-    size: 18,
+    size: titleSize,
     bold: true,
     width: tw,
   });
-  parts.push(o.wrapTitle ? title : shrinkToLine(title, o.title, 18, 13));
+  parts.push(title);
+  let sub: Phaser.GameObjects.Text | null = null;
   if (o.subtitle) {
-    const sub = kitText(scene, textX, o.wrapTitle ? h - 15 : h / 2 + 11, o.subtitle, {
-      size: 14,
+    const subSize = fitTextSize(o.subtitle, tw, 14, 11, {});
+    sub = kitText(scene, textX, o.wrapTitle ? h - 15 : h / 2 + 11, o.subtitle, {
+      size: subSize,
       color: COLORS.inkSoft,
       width: tw,
     });
-    parts.push(shrinkToLine(sub, o.subtitle, 14, 11));
+    parts.push(sub);
   }
+  let val: Phaser.GameObjects.Text | null = null;
   if (o.value) {
     const far = rtl ? 18 : o.w - 18;
-    const t = kitText(scene, far, h / 2, o.value, { size: 18, bold: true, align: 'end', color: COLORS.good });
-    t.setOrigin(rtl ? 0 : 1, 0.5);
-    parts.push(t);
+    val = kitText(scene, far, h / 2, o.value, { size: 18, bold: true, align: 'end', color: COLORS.good });
+    val.setOrigin(rtl ? 0 : 1, 0.5);
+    parts.push(val);
   }
   const c = scene.add.container(o.x, o.y, parts);
   c.setSize(o.w, h);
+  rowRefs.set(c, { title, subtitle: sub, value: val, tw, wrapTitle: !!o.wrapTitle });
   if (o.onTap) {
     c.setInteractive(new Phaser.Geom.Rectangle(o.w / 2, h / 2, o.w, h), Phaser.Geom.Rectangle.Contains);
     c.on('pointerdown', () => c.setAlpha(0.75));
@@ -320,6 +354,16 @@ export function kitChip(
 
 /* --------------------------------------------------------------- progress */
 
+const barRefs = new WeakMap<Phaser.GameObjects.Container, { bar: Phaser.GameObjects.Image; inner: number }>();
+
+/** Update a `kitBar`'s fill ratio `[0, 1]` in place without rebuilding the bar. */
+export function patchKitBar(c: Phaser.GameObjects.Container, fill: number): boolean {
+  const refs = barRefs.get(c);
+  if (!refs) return false;
+  refs.bar.setDisplaySize(Math.max(1, refs.inner * Phaser.Math.Clamp(fill, 0, 1)), 24).setVisible(fill > 0);
+  return true;
+}
+
 /** Thick bar with fill 0–1. `x`,`y` = top-left, height 51. */
 export function kitBar(
   scene: Phaser.Scene,
@@ -332,7 +376,9 @@ export function kitBar(
   const inner = w - 24 - 14;
   const bar = scene.add.image(20, 14, 'ts:ui:barFill').setOrigin(0, 0).setCrop(0, 20, 64, 24);
   bar.setDisplaySize(Math.max(1, inner * Phaser.Math.Clamp(fill, 0, 1)), 24).setVisible(fill > 0);
-  return scene.add.container(x, y, [base, bar]).setSize(w, 51);
+  const c = scene.add.container(x, y, [base, bar]).setSize(w, 51);
+  barRefs.set(c, { bar, inner });
+  return c;
 }
 
 /* ------------------------------------------------------------------ toast */

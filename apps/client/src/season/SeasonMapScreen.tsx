@@ -6,7 +6,7 @@
  * The open card is one history step above the map, so the phone's back gesture (or Escape) closes the card
  * first; on the map itself, back keeps the rooms navigation from step 2.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ARENA_TERRAIN,
   isTruce,
@@ -107,6 +107,8 @@ import {
 
 /** How long today's decree card stays under the HUD before it folds away by itself. */
 const DECREE_NOTE_MS = 7000;
+const HIDDEN_FLOAT_STYLE: CSSProperties = { visibility: 'hidden', pointerEvents: 'none' };
+const EMPTY_PANEL_MODEL: PanelModel = { blocks: [] };
 
 const safeStorage = (): Storage | null => {
   try {
@@ -171,6 +173,11 @@ export function SeasonMapScreen({
   const doneTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(doneTimer.current), []);
   const [now, setNow] = useState(() => gameNow());
+  const syncNowIfStale = useCallback(() => {
+    const g = gameNow();
+    setNow((cur) => (g - cur > 2000 ? g : cur));
+  }, []);
+  const [deadlineRetry, setDeadlineRetry] = useState(0);
   const [stockOpen, setStockOpen] = useState(false);
   const [arenaOpen, setArenaOpen] = useState(false);
   const [formationFor, setFormationFor] = useState<string | null>(null);
@@ -291,6 +298,7 @@ export function SeasonMapScreen({
       api.roomMap(roomId).then(({ map: fresh, serverNow }) => {
         syncGameClock(serverNow);
         fetchedAt.current = serverNow;
+        setNow(serverNow);
         setMap(withMapDefaults(fresh));
         void checkInbox().catch(() => undefined);
       }),
@@ -425,9 +433,10 @@ export function SeasonMapScreen({
       setUnit(defaultUnit);
       setToast(null);
       setCardJump(resolved.tab === 'train' ? { id: 'train', n: Date.now() } : undefined);
+      syncNowIfStale();
       setSelected(id);
     },
-    [close, nav],
+    [close, nav, syncNowIfStale],
   );
   const openRef = useRef(open);
   openRef.current = open;
@@ -490,11 +499,34 @@ export function SeasonMapScreen({
     };
   }, [nav]);
 
-  // Affordability changes as the stock grows: refresh the card's "short" state every few seconds while open.
+  // Schedule boundary checks for season end & warning expiries instead of 5s state churn (countdowns tick inside Phaser).
   useEffect(() => {
-    const t = window.setInterval(() => setNow(gameNow()), selected || warningId ? 5000 : 30_000);
-    return () => window.clearInterval(t);
-  }, [selected, warningId]);
+    if (map.finalStandings) return;
+    const delay = realDelay(map.season.endsAt - gameNow());
+    if (delay <= 0) {
+      void reload().catch(() => undefined);
+      return;
+    }
+    const t = window.setTimeout(
+      () => void reload().catch(() => undefined),
+      Math.min(2_147_000_000, delay + 100),
+    );
+    return () => window.clearTimeout(t);
+  }, [map.finalStandings, map.season.endsAt, reload]);
+
+  useEffect(() => {
+    const t0 = gameNow();
+    const nextExp = map.warnings.reduce(
+      (min, w) => (w.arrivesAt > t0 && w.arrivesAt < min ? w.arrivesAt : min),
+      Infinity,
+    );
+    if (!Number.isFinite(nextExp)) return;
+    const t = window.setTimeout(
+      () => setNow(gameNow()),
+      Math.min(2_147_000_000, realDelay(nextExp - t0) + 50),
+    );
+    return () => window.clearTimeout(t);
+  }, [map.warnings, now]);
 
   // The map shows who is building where (a pawn hammering at the site).
   const economy = map.economy;
@@ -545,14 +577,14 @@ export function SeasonMapScreen({
     const t = window.setTimeout(
       () => {
         reload().catch(() => {
-          // A missed refresh only delays the timer; try again on the next tick.
-          setNow(gameNow());
+          // A missed refresh only delays the timer; retry on the next tick.
+          setDeadlineRetry((n) => n + 1);
         });
       },
       Math.min(2_147_000_000, realDelay(next - gameNow()) + 800),
     );
     return () => window.clearTimeout(t);
-  }, [economy, map.armies, map.warnings, reload, now]);
+  }, [economy, map.armies, map.warnings, reload, deadlineRetry]);
   useEffect(() => {
     const before = queueRef.current;
     const after = economy?.queue ?? [];
@@ -607,6 +639,7 @@ export function SeasonMapScreen({
       try {
         const { economy: next, serverNow } = await call();
         syncGameClock(serverNow);
+        setNow(serverNow);
         setMap((m) => ({ ...m, economy: next }));
         setConfirmCancel(null);
         say(ok(next), 'good');
@@ -640,6 +673,7 @@ export function SeasonMapScreen({
   spotlightTrainTap.current = (id) => open(id, 'train');
   const spotlightFormationTap = useRef<(regionId: string) => void>(() => undefined);
   spotlightFormationTap.current = (id) => openEditor(id);
+  const mapCoveredRef = useRef(!!initialMap.finalStandings);
   const makeScene = useCallback(
     (host: HTMLDivElement, dpr: number) => {
       const s = new SeasonMapScene(host, dpr, initialMap, (id) => select.current(id));
@@ -652,6 +686,13 @@ export function SeasonMapScreen({
       s.onZoomTier = (tier) => setFarZoom(tier === 'far');
       s.onSpotlightTrain = (id) => spotlightTrainTap.current(id);
       s.onSpotlightFormation = (id) => spotlightFormationTap.current(id);
+      s.events?.once?.('create', () => {
+        if (mapCoveredRef.current) {
+          s.game?.events?.once?.('postrender', () => {
+            if (mapCoveredRef.current) sleepGame(s.game);
+          });
+        }
+      });
       return s;
     },
     [initialMap],
@@ -856,23 +897,26 @@ export function SeasonMapScreen({
     nav.close('journal');
   };
   /** Mark cards seen (all when no ids): the list updates at once, then from the server's answer. */
-  const markSeen = (ids?: string[]) => {
-    setInbox((cur) => {
-      if (!cur) return cur;
-      const items = ids ? cur.items.filter((i) => !ids.includes(i.id)) : [];
-      return { items, unseen: Math.max(0, cur.unseen - (cur.items.length - items.length)) };
-    });
-    api
-      .markInboxSeen(roomId, ids)
-      .then(({ inbox: fresh }) => {
-        setInbox(fresh);
-        announced.current = new Set(fresh.items.map((i) => i.id));
-      })
-      .catch((err) => {
-        say(errorMessage(err), 'bad');
-        void checkInbox().catch(() => undefined);
+  const markSeen = useCallback(
+    (ids?: string[]) => {
+      setInbox((cur) => {
+        if (!cur) return cur;
+        const items = ids ? cur.items.filter((i) => !ids.includes(i.id)) : [];
+        return { items, unseen: Math.max(0, cur.unseen - (cur.items.length - items.length)) };
       });
-  };
+      api
+        .markInboxSeen(roomId, ids)
+        .then(({ inbox: fresh }) => {
+          setInbox(fresh);
+          announced.current = new Set(fresh.items.map((i) => i.id));
+        })
+        .catch((err) => {
+          say(errorMessage(err), 'bad');
+          void checkInbox().catch(() => undefined);
+        });
+    },
+    [roomId, say, checkInbox],
+  );
   const loadJournals = useCallback(() => {
     setJournalError(null);
     api
@@ -1633,12 +1677,16 @@ export function SeasonMapScreen({
             : {}),
         }
       : undefined;
-  const chooseWarning = (w: MapWarningView) => {
-    setWarningId(w.armyId);
-    scene.current?.focusWarning(w);
-    nav.open('warning');
-  };
-  const banner = warningBanner(map, now, chooseWarning);
+  const chooseWarning = useCallback(
+    (w: MapWarningView) => {
+      syncNowIfStale();
+      setWarningId(w.armyId);
+      scene.current?.focusWarning(w);
+      nav.open('warning');
+    },
+    [nav, syncNowIfStale],
+  );
+  const banner = useMemo(() => warningBanner(map, now, chooseWarning), [map, now, chooseWarning]);
   const warningModel = warningId
     ? warningSheet(map, warningId, now, {
         choose: chooseWarning,
@@ -1659,21 +1707,27 @@ export function SeasonMapScreen({
         },
       })
     : null;
-  const watchFromStack = (battleId: string, _itemId: string, why?: boolean) =>
-    openReplay(battleId, undefined, why);
-  const stack = inboxStack(
-    inbox,
-    watchFromStack,
-    (itemId) => markSeen([itemId]),
-    () => {
-      setInboxOpen(true);
-      nav.open('inbox');
-    },
-    map.regions.map((r) => r.id),
-    (regionId) => {
+  const watchFromStack = useCallback(
+    (battleId: string, _itemId: string, why?: boolean) => openReplay(battleId, undefined, why),
+    [openReplay],
+  );
+  const markSeenOne = useCallback((itemId: string) => markSeen([itemId]), [markSeen]);
+  const openInboxFromStack = useCallback(() => {
+    syncNowIfStale();
+    setInboxOpen(true);
+    nav.open('inbox');
+  }, [nav, syncNowIfStale]);
+  const regionIds = useMemo(() => map.regions.map((r) => r.id), [map.regions]);
+  const focusOpenRegion = useCallback(
+    (regionId: string) => {
       scene.current?.focusRegion(regionId);
       open(regionId);
     },
+    [open],
+  );
+  const stack = useMemo(
+    () => inboxStack(inbox, watchFromStack, markSeenOne, openInboxFromStack, regionIds, focusOpenRegion),
+    [inbox, watchFromStack, markSeenOne, openInboxFromStack, regionIds, focusOpenRegion],
   );
 
   const ownTabs: OwnRegionTabsUi | undefined =
@@ -1681,6 +1735,7 @@ export function SeasonMapScreen({
       ? {
           tab: regionTab,
           onTab: (t) => {
+            syncNowIfStale();
             setConfirmCancel(null);
             setExpandedSlot(null);
             setRegionTab(t);
@@ -1726,10 +1781,10 @@ export function SeasonMapScreen({
       )
     : null;
   const food = economy ? foodWarning(economy, now) : null;
-  const noteChips = [
-    ...(done ? [{ label: done, on: true }] : []),
-    ...(food ? [{ label: food, on: true }] : []),
-  ];
+  const noteChips = useMemo(
+    () => [...(done ? [{ label: done, on: true }] : []), ...(food ? [{ label: food, on: true }] : [])],
+    [done, food],
+  );
   const openSeasonInfo = () => {
     setMenuOpen(false);
     setDecreeOpen(true);
@@ -1849,14 +1904,17 @@ export function SeasonMapScreen({
       }
     : null;
 
-  // A full-screen overlay (formation board, battle replay, training arena) hides the map completely: stop its
-  // loop so the phone draws one scene, not two. The canvas keeps its last frame and wakes when the overlay goes.
-  const mapCovered = !!(attackSource || formationFor || replay || arenaOpen);
+  // A full-screen opaque overlay (SeasonFinalCard, formation board, battle replay, training arena) hides
+  // the map completely: stop its loop so the phone draws one scene, not two. Translucent modal sheets keep
+  // the map awake so spotlight/camera flights stay smooth, then M2's renderOnDemand settles to idle.
+  const mapCovered = !!(map.finalStandings || attackSource || formationFor || replay || arenaOpen);
+  mapCoveredRef.current = mapCovered;
   useEffect(() => {
     if (!mapCovered) return;
-    const g = scene.current?.game;
-    sleepGame(g);
-    return () => wakeGame(g);
+    const sc = scene.current;
+    const g = sc?.game;
+    if (g) sleepGame(g);
+    return () => wakeGame(g ?? sc?.game);
   }, [mapCovered]);
 
   // The ring's order buttons go off while a command is on its way; the work dock steps aside for sheets.
@@ -1890,10 +1948,14 @@ export function SeasonMapScreen({
     journalOpen ||
     pactRegionId
   );
-  const advisorAction = !anyModalOpen ? computeNextAction(map, now, dismissedAdvice) : null;
+  const rawAdvisorAction = useMemo(
+    () => computeNextAction(map, now, dismissedAdvice),
+    [map, now, dismissedAdvice],
+  );
+  const advisorVisible = !mapCovered && !anyModalOpen && !!rawAdvisorAction;
   useEffect(() => {
-    scene.current?.setDockBottomOffset(advisorAction ? 124 : 74);
-  }, [advisorAction]);
+    scene.current?.setDockBottomOffset(advisorVisible ? 124 : 74);
+  }, [advisorVisible]);
 
   const activeBottomTab: BottomNavTab =
     menuOpen || stockOpen || shieldOpen || decreeOpen || pushMode || arenaOpen
@@ -1904,40 +1966,131 @@ export function SeasonMapScreen({
           ? 'armies'
           : 'map';
 
-  const handleBottomTab = (tab: BottomNavTab) => {
-    if (tab === 'map') {
-      scene.current?.toggleFar();
-      return;
-    }
-    if (tab === 'armies') {
-      setArmiesOpen(true);
-      nav.open('armies');
-      return;
-    }
-    if (tab === 'news') {
-      if (bellBadge(inbox) > 0) {
-        setInboxOpen(true);
-        nav.open('inbox');
-        void checkInbox().catch(() => undefined);
-      } else {
-        openJournal.current();
+  const inboxRef = useRef(inbox);
+  inboxRef.current = inbox;
+  const handleBottomTab = useCallback(
+    (tab: BottomNavTab) => {
+      if (tab === 'map') {
+        scene.current?.toggleFar();
+        return;
       }
-      return;
+      syncNowIfStale();
+      if (tab === 'armies') {
+        setArmiesOpen(true);
+        nav.open('armies');
+        return;
+      }
+      if (tab === 'news') {
+        if (bellBadge(inboxRef.current) > 0) {
+          setInboxOpen(true);
+          nav.open('inbox');
+          void checkInbox().catch(() => undefined);
+        } else {
+          openJournal.current();
+        }
+        return;
+      }
+      setMenuOpen(true);
+      nav.open('menu');
+    },
+    [checkInbox, nav, syncNowIfStale],
+  );
+
+  const openStock = useCallback(() => {
+    syncNowIfStale();
+    setStockOpen(true);
+    nav.open('stock');
+  }, [nav, syncNowIfStale]);
+  const hudModel = useMemo<PanelModel | null>(
+    () => (economy ? { blocks: [hudBlock(economy, openStock)] } : null),
+    [economy, openStock],
+  );
+
+  const noteVisible =
+    !mapCovered && !warningId && (noteChips.length > 0 || !!decreeNote || !!banner || stack.length > 0);
+  const noteModel = useMemo<PanelModel>(
+    () => ({
+      ...(done ? { entrance: true } : {}),
+      blocks: [
+        // Only short-lived notes here; the season, day, rank and decree live in the menu (player feedback).
+        ...(noteChips.length ? [{ k: 'chips' as const, items: noteChips }] : []),
+        ...(decreeNote ? [decreeNoteBlock(decreeNote, dismissDecreeNote)] : []),
+        ...(banner ? [banner] : []),
+        ...stack,
+      ],
+    }),
+    [done, noteChips, decreeNote, dismissDecreeNote, banner, stack],
+  );
+  const everHadNote = useRef(false);
+  if (noteVisible) everHadNote.current = true;
+  const lastNoteModel = useRef<PanelModel>(EMPTY_PANEL_MODEL);
+  if (noteVisible) lastNoteModel.current = noteModel;
+
+  const advisorActionRef = useRef(rawAdvisorAction);
+  advisorActionRef.current = rawAdvisorAction;
+  const onAdvisorTap = useCallback(() => {
+    const act = advisorActionRef.current;
+    if (!act) return;
+    const tg = act.target;
+    scene.current?.focusRegion(tg.regionId);
+    if (tg.kind === 'region') {
+      open(tg.regionId, {
+        tab: tg.tab,
+        ...(tg.slot !== undefined ? { slot: tg.slot } : {}),
+      });
+    } else {
+      open(tg.regionId);
     }
-    setMenuOpen(true);
-    nav.open('menu');
-  };
+  }, [open]);
+  const onAdvisorDismiss = useCallback(() => {
+    const act = advisorActionRef.current;
+    if (!act) return;
+    setDismissedAdvice((prev) => {
+      const next = new Set(prev);
+      next.add(act.id);
+      return next;
+    });
+  }, []);
+  const advisorModel = useMemo<PanelModel>(
+    () =>
+      rawAdvisorAction
+        ? { blocks: [advisorPillBlock(rawAdvisorAction, onAdvisorTap, onAdvisorDismiss)] }
+        : EMPTY_PANEL_MODEL,
+    [rawAdvisorAction, onAdvisorTap, onAdvisorDismiss],
+  );
+  const everHadAdvisor = useRef(false);
+  if (rawAdvisorAction) everHadAdvisor.current = true;
+  const lastAdvisorModel = useRef<PanelModel>(EMPTY_PANEL_MODEL);
+  if (rawAdvisorAction) lastAdvisorModel.current = advisorModel;
 
   const activeWarnCount = activeWarnings(map, now).length;
+  const newsBadge = bellBadge(inbox);
+  const pushOff = pushIsOff(pushState);
+  const bottomNavModel = useMemo<PanelModel>(
+    () => ({
+      blocks: [
+        bottomNavBlock({
+          active: activeBottomTab,
+          farZoom,
+          warningCount: activeWarnCount,
+          newsBadge,
+          pushOff,
+          onTab: handleBottomTab,
+        }),
+      ],
+    }),
+    [activeBottomTab, farZoom, activeWarnCount, newsBadge, pushOff, handleBottomTab],
+  );
 
-  useEffect(() => {
-    if (!map.finalStandings && now >= map.season.endsAt) void reload().catch(() => undefined);
-  }, [map.finalStandings, map.season.endsAt, now, reload]);
-
-  if (map.finalStandings)
-    return (
-      <div className="world-map-wrap season-map">
-        <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={roomName} pixelArt />
+  return (
+    <div className="world-map-wrap season-map">
+      <AtlasCanvas
+        makeScene={makeScene}
+        sceneRef={scene}
+        label={map.finalStandings ? roomName : `خريطة ${roomName}`}
+        pixelArt
+      />
+      {map.finalStandings ? (
         <SeasonFinalCard
           standings={map.finalStandings}
           roomId={roomId}
@@ -1945,356 +2098,305 @@ export function SeasonMapScreen({
           onLobby={onLobby}
           onHome={onHome}
         />
-      </div>
-    );
-
-  return (
-    <div className="world-map-wrap season-map">
-      <AtlasCanvas makeScene={makeScene} sceneRef={scene} label={`خريطة ${roomName}`} pixelArt />
-      {economy && (
-        <PanelCanvas
-          mode="float"
-          className="season-hud-host"
-          label="المخزون"
-          model={{
-            blocks: [
-              hudBlock(economy, () => {
-                setStockOpen(true);
-                nav.open('stock');
-              }),
-            ],
-          }}
-        />
-      )}
-      {!warningId && (noteChips.length > 0 || decreeNote || banner || stack.length > 0) && (
-        <PanelCanvas
-          mode="float"
-          className={`map-note-host${economy ? ' under-hud' : ''}`}
-          label="الموسم"
-          model={{
-            ...(done ? { entrance: true } : {}),
-            blocks: [
-              // Only short-lived notes here; the season, day, rank and decree live in the menu (player feedback).
-              ...(noteChips.length ? [{ k: 'chips' as const, items: noteChips }] : []),
-              ...(decreeNote ? [decreeNoteBlock(decreeNote, dismissDecreeNote)] : []),
-              ...(banner ? [banner] : []),
-              ...stack,
-            ],
-          }}
-        />
-      )}
-      {advisorAction && (
-        <PanelCanvas
-          mode="float"
-          className="season-advisor-host"
-          label="الخطوة الجاية"
-          model={{
-            blocks: [
-              advisorPillBlock(
-                advisorAction,
-                () => {
-                  const tg = advisorAction.target;
-                  scene.current?.focusRegion(tg.regionId);
-                  if (tg.kind === 'region') {
-                    open(tg.regionId, {
-                      tab: tg.tab,
-                      ...(tg.slot !== undefined ? { slot: tg.slot } : {}),
-                    });
-                  } else {
-                    open(tg.regionId);
-                  }
-                },
-                () =>
-                  setDismissedAdvice((prev) => {
-                    const next = new Set(prev);
-                    next.add(advisorAction.id);
-                    return next;
-                  }),
-              ),
-            ],
-          }}
-        />
-      )}
-      {!mapCovered && (
-        <PanelCanvas
-          mode="float"
-          className="season-bottom-nav-host"
-          label="شريط التنقل"
-          model={{
-            blocks: [
-              bottomNavBlock({
-                active: activeBottomTab,
-                farZoom,
-                warningCount: activeWarnCount,
-                newsBadge: bellBadge(inbox),
-                pushOff: pushIsOff(pushState),
-                onTab: handleBottomTab,
-              }),
-            ],
-          }}
-        />
-      )}
-      {march && !march.target && (
-        <PanelCanvas
-          mode="float"
-          className="map-dock-host"
-          label="اختار الهدف"
-          model={{
-            blocks: [
-              {
-                k: 'card',
-                children: [
+      ) : (
+        <>
+          {hudModel && (
+            <PanelCanvas mode="float" className="season-hud-host" label="المخزون" model={hudModel} />
+          )}
+          {everHadNote.current && (
+            <div style={noteVisible ? undefined : HIDDEN_FLOAT_STYLE}>
+              <PanelCanvas
+                mode="float"
+                className={`map-note-host${economy ? ' under-hud' : ''}`}
+                label="الموسم"
+                model={noteVisible ? noteModel : lastNoteModel.current}
+              />
+            </div>
+          )}
+          {everHadAdvisor.current && (
+            <div style={advisorVisible ? undefined : HIDDEN_FLOAT_STYLE}>
+              <PanelCanvas
+                mode="float"
+                className="season-advisor-host"
+                label="الخطوة الجاية"
+                model={rawAdvisorAction ? advisorModel : lastAdvisorModel.current}
+              />
+            </div>
+          )}
+          <div style={mapCovered ? HIDDEN_FLOAT_STYLE : undefined}>
+            <PanelCanvas
+              mode="float"
+              className="season-bottom-nav-host"
+              label="شريط التنقل"
+              model={bottomNavModel}
+            />
+          </div>
+          {march && !march.target && (
+            <PanelCanvas
+              mode="float"
+              className="map-dock-host"
+              label="اختار الهدف"
+              model={{
+                blocks: [
                   {
-                    k: 'text',
-                    text: 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
-                    size: 15,
+                    k: 'card',
+                    children: [
+                      {
+                        k: 'text',
+                        text: 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
+                        size: 15,
+                      },
+                    ],
                   },
+                  { k: 'button', label: 'إلغاء الهجوم', color: 'grey', onTap: endMarch },
                 ],
-              },
-              { k: 'button', label: 'إلغاء الهجوم', color: 'grey', onTap: endMarch },
-            ],
-          }}
-        />
-      )}
-      {moveOrderPanel && (
-        <PanelCanvas mode="float" className="map-dock-host" label="تحريك الجيش" model={moveOrderPanel} />
-      )}
-      {orderModel && (
-        <PanelCanvas mode="modal" label="الجيش" model={{ ...orderModel, ...(toast ? { toast } : {}) }} />
-      )}
-      {setupSheet && (
-        <PanelCanvas mode="modal" label="هجوم" model={{ ...setupSheet, ...(toast ? { toast } : {}) }} />
-      )}
-      {armyModel && !card && (
-        <PanelCanvas mode="modal" label="الجيش" model={{ ...armyModel, ...(toast ? { toast } : {}) }} />
-      )}
-      {warningModel && <PanelCanvas mode="modal" label="إنذار الهجوم" model={warningModel} />}
-      {attackSource && (
-        <FormationEditor
-          key={attackEdit?.armyId ?? 'draft'}
-          roomId={roomId}
-          regionId={attackEdit?.armyId ?? 'attack'}
-          color={mine?.color ?? 0}
-          attack={attackSource}
-          navBack={(fn) => (editorBack.current = fn)}
-          onClose={closeEditor}
-          onBarracks={closeEditor}
-        />
-      )}
-      {replay && (
-        <ArenaPlayer
-          battle={replay.battle}
-          viewer={replay.viewer}
-          onClose={closeReplay}
-          startWhy={!!replay.why}
-          // The arena's dressing follows the region's real map terrain (by name: the replay carries no id).
-          mapTerrain={
-            (map.regions.find((r) => r.name !== null && r.name === replay.battle.regionName)?.terrain as
-              TerrainId | null | undefined) ?? null
-          }
-        />
-      )}
-      {arenaOpen && <TrainingArena roomId={roomId} onClose={closeArena} />}
-      {formationFor && (
-        <FormationEditor
-          roomId={roomId}
-          regionId={formationFor}
-          color={mine?.color ?? 0}
-          incoming={incomingFor(formationFor)}
-          navBack={(fn) => (editorBack.current = fn)}
-          onClose={closeEditor}
-          onBarracks={() => {
-            closeEditor();
-            say('الثكنة في كارت الإقليم: درّب من هنا', 'info');
-          }}
-        />
-      )}
-      {armiesModel && (
-        <PanelCanvas mode="modal" label="جيوشك" model={{ ...armiesModel, ...(toast ? { toast } : {}) }} />
-      )}
-      {menuModel && <PanelCanvas mode="modal" label="المزيد" model={menuModel} />}
-      {shieldOpen && mine && (
-        <PanelCanvas
-          mode="modal"
-          label="درع الغياب"
-          model={{
-            ...shieldSheet(
-              mine.shieldUntil,
-              map.shieldHoursLeft ?? shieldRemaining(0),
-              now,
-              politicsBusy,
-              (action) =>
-                void runPolitics(
-                  () => api.changeShield(roomId, action),
-                  action === 'activate' ? 'درع الغياب اشتغل' : 'درع الغياب انتهى',
+              }}
+            />
+          )}
+          {moveOrderPanel && (
+            <PanelCanvas mode="float" className="map-dock-host" label="تحريك الجيش" model={moveOrderPanel} />
+          )}
+          {orderModel && (
+            <PanelCanvas mode="modal" label="الجيش" model={{ ...orderModel, ...(toast ? { toast } : {}) }} />
+          )}
+          {setupSheet && (
+            <PanelCanvas mode="modal" label="هجوم" model={{ ...setupSheet, ...(toast ? { toast } : {}) }} />
+          )}
+          {armyModel && !card && (
+            <PanelCanvas mode="modal" label="الجيش" model={{ ...armyModel, ...(toast ? { toast } : {}) }} />
+          )}
+          {warningModel && <PanelCanvas mode="modal" label="إنذار الهجوم" model={warningModel} />}
+          {attackSource && (
+            <FormationEditor
+              key={attackEdit?.armyId ?? 'draft'}
+              roomId={roomId}
+              regionId={attackEdit?.armyId ?? 'attack'}
+              color={mine?.color ?? 0}
+              attack={attackSource}
+              navBack={(fn) => (editorBack.current = fn)}
+              onClose={closeEditor}
+              onBarracks={closeEditor}
+            />
+          )}
+          {replay && (
+            <ArenaPlayer
+              battle={replay.battle}
+              viewer={replay.viewer}
+              onClose={closeReplay}
+              startWhy={!!replay.why}
+              // The arena's dressing follows the region's real map terrain (by name: the replay carries no id).
+              mapTerrain={
+                (map.regions.find((r) => r.name !== null && r.name === replay.battle.regionName)?.terrain as
+                  TerrainId | null | undefined) ?? null
+              }
+            />
+          )}
+          {arenaOpen && <TrainingArena roomId={roomId} onClose={closeArena} />}
+          {formationFor && (
+            <FormationEditor
+              roomId={roomId}
+              regionId={formationFor}
+              color={mine?.color ?? 0}
+              incoming={incomingFor(formationFor)}
+              navBack={(fn) => (editorBack.current = fn)}
+              onClose={closeEditor}
+              onBarracks={() => {
+                closeEditor();
+                say('الثكنة في كارت الإقليم: درّب من هنا', 'info');
+              }}
+            />
+          )}
+          {armiesModel && (
+            <PanelCanvas mode="modal" label="جيوشك" model={{ ...armiesModel, ...(toast ? { toast } : {}) }} />
+          )}
+          {menuModel && <PanelCanvas mode="modal" label="المزيد" model={menuModel} />}
+          {shieldOpen && mine && (
+            <PanelCanvas
+              mode="modal"
+              label="درع الغياب"
+              model={{
+                ...shieldSheet(
+                  mine.shieldUntil,
+                  map.shieldHoursLeft ?? shieldRemaining(0),
+                  now,
+                  politicsBusy,
+                  (action) =>
+                    void runPolitics(
+                      () => api.changeShield(roomId, action),
+                      action === 'activate' ? 'درع الغياب اشتغل' : 'درع الغياب انتهى',
+                    ),
+                  () => {
+                    setShieldOpen(false);
+                    nav.close('shield');
+                  },
                 ),
-              () => {
-                setShieldOpen(false);
-                nav.close('shield');
-              },
-            ),
-            ...(toast ? { toast } : {}),
-          }}
-        />
-      )}
-      {pactRegionId && pactOwner && (
-        <PanelCanvas
-          mode="modal"
-          label="عهد عدم اعتداء"
-          model={{
-            ...pactSheet(
-              pactOwner.name,
-              myPact,
-              now,
-              politicsBusy,
-              (hours) =>
-                void runPolitics(
-                  () => api.offerRoomPact(roomId, { regionId: pactRegionId, hours }),
-                  'طلب العهد اتبعت',
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {pactRegionId && pactOwner && (
+            <PanelCanvas
+              mode="modal"
+              label="عهد عدم اعتداء"
+              model={{
+                ...pactSheet(
+                  pactOwner.name,
+                  myPact,
+                  now,
+                  politicsBusy,
+                  (hours) =>
+                    void runPolitics(
+                      () => api.offerRoomPact(roomId, { regionId: pactRegionId, hours }),
+                      'طلب العهد اتبعت',
+                      () => {
+                        setPactRegionId(null);
+                        nav.close('pact');
+                      },
+                    ),
+                  () => {
+                    if (myPact)
+                      void runPolitics(
+                        () => api.actOnRoomPact(roomId, myPact.id, 'cancel'),
+                        'إخطار الفسخ اتبعت',
+                      );
+                  },
                   () => {
                     setPactRegionId(null);
                     nav.close('pact');
                   },
                 ),
-              () => {
-                if (myPact)
-                  void runPolitics(() => api.actOnRoomPact(roomId, myPact.id, 'cancel'), 'إخطار الفسخ اتبعت');
-              },
-              () => {
-                setPactRegionId(null);
-                nav.close('pact');
-              },
-            ),
-            ...(toast ? { toast } : {}),
-          }}
-        />
-      )}
-      {decreeOpen && (
-        <PanelCanvas
-          mode="modal"
-          label="الموسم"
-          model={seasonInfoSheet({
-            roomName,
-            day,
-            totalDays,
-            rank: map.rank ?? null,
-            decree: map.decree ?? null,
-            combatV2,
-            combatV3,
-            onClose: () => {
-              setDecreeOpen(false);
-              nav.close('decree');
-            },
-          })}
-        />
-      )}
-      {pushMode && (
-        <PanelCanvas
-          mode="modal"
-          label="الإشعارات"
-          model={{
-            ...pushSheet({
-              state: pushState,
-              busy: pushBusy,
-              prompt: pushMode === 'prompt',
-              onEnable: turnOnPush,
-              onLater: closePush,
-              onClose: closePush,
-            }),
-            ...(toast ? { toast } : {}),
-          }}
-        />
-      )}
-      {away && (
-        <PanelCanvas
-          mode="modal"
-          label="وإنت غايب"
-          model={awaySheet(away, { onGo: goAway, onClose: closeAway })}
-        />
-      )}
-      {inboxOpen && (
-        <PanelCanvas
-          mode="modal"
-          label="الواردات"
-          model={{
-            ...inboxSheet(inbox, inboxLoaded, {
-              watch: (battleId, _itemId, why) =>
-                nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId, undefined, why))),
-              ok: (itemId) => markSeen([itemId]),
-              okAll: () => markSeen(),
-              now,
-              politicsBusy,
-              actOnPact: (id, action) =>
-                void runPolitics(
-                  () => api.actOnRoomPact(roomId, id, action),
-                  action === 'accept' ? 'العهد اتعمل' : 'طلب العهد اترفض',
-                ),
-              onClose: closeInbox,
-              onSwitchJournal: () => {
-                setInboxOpen(false);
-                setJournalOpen(true);
-                nav.swap('inbox', 'journal');
-                loadJournals();
-              },
-              regionIds: map.regions.map((r) => r.id),
-              warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
-              goWarning: (armyId) =>
-                nav.close('inbox', () => {
-                  setInboxOpen(false);
-                  const warning = mapRef.current.warnings.find(
-                    (w) => w.armyId === armyId && w.arrivesAt > gameNow(),
-                  );
-                  if (warning) chooseWarning(warning);
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {decreeOpen && (
+            <PanelCanvas
+              mode="modal"
+              label="الموسم"
+              model={seasonInfoSheet({
+                roomName,
+                day,
+                totalDays,
+                rank: map.rank ?? null,
+                decree: map.decree ?? null,
+                combatV2,
+                combatV3,
+                onClose: () => {
+                  setDecreeOpen(false);
+                  nav.close('decree');
+                },
+              })}
+            />
+          )}
+          {pushMode && (
+            <PanelCanvas
+              mode="modal"
+              label="الإشعارات"
+              model={{
+                ...pushSheet({
+                  state: pushState,
+                  busy: pushBusy,
+                  prompt: pushMode === 'prompt',
+                  onEnable: turnOnPush,
+                  onLater: closePush,
+                  onClose: closePush,
                 }),
-              goRegion: (regionId) =>
-                nav.close('inbox', () => {
-                  setInboxOpen(false);
-                  scene.current?.focusRegion(regionId);
-                  open(regionId);
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {away && (
+            <PanelCanvas
+              mode="modal"
+              label="وإنت غايب"
+              model={awaySheet(away, { onGo: goAway, onClose: closeAway })}
+            />
+          )}
+          {inboxOpen && (
+            <PanelCanvas
+              mode="modal"
+              label="الواردات"
+              model={{
+                ...inboxSheet(inbox, inboxLoaded, {
+                  watch: (battleId, _itemId, why) =>
+                    nav.close('inbox', () => (setInboxOpen(false), openReplay(battleId, undefined, why))),
+                  ok: (itemId) => markSeen([itemId]),
+                  okAll: () => markSeen(),
+                  now,
+                  politicsBusy,
+                  actOnPact: (id, action) =>
+                    void runPolitics(
+                      () => api.actOnRoomPact(roomId, id, action),
+                      action === 'accept' ? 'العهد اتعمل' : 'طلب العهد اترفض',
+                    ),
+                  onClose: closeInbox,
+                  onSwitchJournal: () => {
+                    setInboxOpen(false);
+                    setJournalOpen(true);
+                    nav.swap('inbox', 'journal');
+                    loadJournals();
+                  },
+                  regionIds: map.regions.map((r) => r.id),
+                  warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
+                  goWarning: (armyId) =>
+                    nav.close('inbox', () => {
+                      setInboxOpen(false);
+                      const warning = mapRef.current.warnings.find(
+                        (w) => w.armyId === armyId && w.arrivesAt > gameNow(),
+                      );
+                      if (warning) chooseWarning(warning);
+                    }),
+                  goRegion: (regionId) =>
+                    nav.close('inbox', () => {
+                      setInboxOpen(false);
+                      scene.current?.focusRegion(regionId);
+                      open(regionId);
+                    }),
                 }),
-            }),
-            ...(toast ? { toast } : {}),
-          }}
-        />
-      )}
-      {journalOpen && (
-        <PanelCanvas
-          mode="modal"
-          label="الجرنال"
-          model={{
-            ...journalSheet(journals, journalError, {
-              open: journalUnfolded,
-              copied,
-              toggle: (id) =>
-                setJournalUnfolded((cur) => {
-                  const next = new Set(cur);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {journalOpen && (
+            <PanelCanvas
+              mode="modal"
+              label="الجرنال"
+              model={{
+                ...journalSheet(journals, journalError, {
+                  open: journalUnfolded,
+                  copied,
+                  toggle: (id) =>
+                    setJournalUnfolded((cur) => {
+                      const next = new Set(cur);
+                      if (next.has(id)) next.delete(id);
+                      else next.add(id);
+                      return next;
+                    }),
+                  watch: (token) => openSharedReplay(token),
+                  copy: copyJournal,
+                  onClose: closeJournal,
+                  onSwitchInbox: () => {
+                    setJournalOpen(false);
+                    setInboxOpen(true);
+                    nav.swap('journal', 'inbox');
+                    void checkInbox().catch(() => undefined);
+                  },
                 }),
-              watch: (token) => openSharedReplay(token),
-              copy: copyJournal,
-              onClose: closeJournal,
-              onSwitchInbox: () => {
-                setJournalOpen(false);
-                setInboxOpen(true);
-                nav.swap('journal', 'inbox');
-                void checkInbox().catch(() => undefined);
-              },
-            }),
-            ...(toast ? { toast } : {}),
-          }}
-        />
-      )}
-      {economy && stockOpen && !card && (
-        <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, closeStock)} />
-      )}
-      {card && !(pactRegionId && pactOwner) && (
-        <PanelCanvas
-          mode="modal"
-          model={{ ...card, ...(toast ? { toast } : {}) }}
-          label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
-        />
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {economy && stockOpen && !card && (
+            <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, closeStock)} />
+          )}
+          {card && !(pactRegionId && pactOwner) && (
+            <PanelCanvas
+              mode="modal"
+              model={{ ...card, ...(toast ? { toast } : {}) }}
+              label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
+            />
+          )}
+        </>
       )}
     </div>
   );

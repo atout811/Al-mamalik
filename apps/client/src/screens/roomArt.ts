@@ -4,6 +4,7 @@
  */
 import Phaser from 'phaser';
 import type { RoomLobby } from '../api.ts';
+import { drawEmblemSymbol, FLAG_SYMBOLS } from '../ui/emblemArt.ts';
 import { COLORS, kitText, Patch, playerColor, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
@@ -11,20 +12,7 @@ import type { Block } from '../ui/panel/blocks.ts';
  * A kingdom's second cue beside its colour (docs/visual-language.md "Player colours"): a paper symbol on the
  * pennant, one per colour index, so close colours and colour-blind players still tell flags apart.
  */
-export const FLAG_SYMBOLS = [
-  'disc',
-  'diamond',
-  'triangle',
-  'square',
-  'cross',
-  'ring',
-  'crescent',
-  'saltire',
-  'bars',
-  'dots',
-  'chevron',
-  'star',
-] as const;
+export { FLAG_SYMBOLS };
 
 /** Pennant wave per frame (fly-end offset in px at 2× art scale). */
 const WAVES = [0, 2.5, 0, -2.5];
@@ -43,106 +31,9 @@ function drawFlag(g: Phaser.GameObjects.Graphics, ox: number, color: number, wav
   ].map(([x, y]) => new Phaser.Math.Vector2(ox + (x as number), y as number));
   g.fillStyle(playerColor(color), 1).fillPoints(pts, true);
   g.lineStyle(3.5, WORLD.ink, 1).strokePoints(pts, true, true);
-  drawSymbol(g, ox + 32, 22 + wave * 0.4, FLAG_SYMBOLS[color % FLAG_SYMBOLS.length] ?? 'disc');
+  drawEmblemSymbol(g, ox + 32, 22 + wave * 0.4, FLAG_SYMBOLS[color % FLAG_SYMBOLS.length] ?? 'disc');
   g.fillStyle(WORLD.paper, 1).fillCircle(ox + 15, 7, 5);
   g.lineStyle(2, WORLD.ink, 1).strokeCircle(ox + 15, 7, 5);
-}
-
-function drawSymbol(g: Phaser.GameObjects.Graphics, x: number, y: number, s: (typeof FLAG_SYMBOLS)[number]) {
-  const r = 6.5;
-  g.fillStyle(WORLD.paper, 1);
-  g.lineStyle(2, WORLD.ink, 1);
-  const poly = (pts: number[][]) => {
-    const v = pts.map(([a, b]) => new Phaser.Math.Vector2(x + (a as number), y + (b as number)));
-    g.fillPoints(v, true);
-    g.strokePoints(v, true, true);
-  };
-  switch (s) {
-    case 'disc':
-      g.fillCircle(x, y, r).strokeCircle(x, y, r);
-      break;
-    case 'diamond':
-      poly([
-        [0, -r - 1],
-        [r, 0],
-        [0, r + 1],
-        [-r, 0],
-      ]);
-      break;
-    case 'triangle':
-      poly([
-        [0, -r],
-        [r, r * 0.8],
-        [-r, r * 0.8],
-      ]);
-      break;
-    case 'square':
-      g.fillRect(x - r + 1, y - r + 1, 2 * r - 2, 2 * r - 2).strokeRect(
-        x - r + 1,
-        y - r + 1,
-        2 * r - 2,
-        2 * r - 2,
-      );
-      break;
-    case 'cross':
-      poly([
-        [-2.5, -r],
-        [2.5, -r],
-        [2.5, -2.5],
-        [r, -2.5],
-        [r, 2.5],
-        [2.5, 2.5],
-        [2.5, r],
-        [-2.5, r],
-        [-2.5, 2.5],
-        [-r, 2.5],
-        [-r, -2.5],
-        [-2.5, -2.5],
-      ]);
-      break;
-    case 'ring':
-      g.lineStyle(5, WORLD.ink, 1).strokeCircle(x, y, r - 1);
-      g.lineStyle(2.5, WORLD.paper, 1).strokeCircle(x, y, r - 1);
-      break;
-    case 'crescent':
-      g.fillCircle(x, y, r).strokeCircle(x, y, r);
-      g.fillStyle(WORLD.ink, 1).fillCircle(x + 3.5, y - 1, r - 1.5);
-      break;
-    case 'saltire':
-      g.lineStyle(6, WORLD.ink, 1)
-        .lineBetween(x - r, y - r, x + r, y + r)
-        .lineBetween(x + r, y - r, x - r, y + r);
-      g.lineStyle(3, WORLD.paper, 1)
-        .lineBetween(x - r + 1, y - r + 1, x + r - 1, y + r - 1)
-        .lineBetween(x + r - 1, y - r + 1, x - r + 1, y + r - 1);
-      break;
-    case 'bars':
-      for (const dy of [-4.5, 1.5])
-        g.fillRect(x - r, y + dy, 2 * r, 3.5).strokeRect(x - r, y + dy, 2 * r, 3.5);
-      break;
-    case 'dots':
-      for (const dx of [-3.8, 3.8]) g.fillCircle(x + dx, y, 3.4).strokeCircle(x + dx, y, 3.4);
-      break;
-    case 'chevron':
-      poly([
-        [-r, -r * 0.6],
-        [0, r * 0.3],
-        [r, -r * 0.6],
-        [r, r * 0.2],
-        [0, r],
-        [-r, r * 0.2],
-      ]);
-      break;
-    case 'star':
-      poly(
-        Array.from({ length: 10 }, (_, i) => {
-          const a = -Math.PI / 2 + (i * Math.PI) / 5;
-          const rr = i % 2 ? r * 0.45 : r + 1;
-          return [Math.cos(a) * rr, Math.sin(a) * rr];
-        }),
-      );
-      break;
-  }
 }
 
 /** Texture key of a 64×64 still flag (drawn at 2×, shown at 0.5 like the pack icons). */

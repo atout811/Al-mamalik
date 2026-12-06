@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import { destroyGame } from '../ui/gameLife.ts';
+import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import {
   autoFormation,
   expandTemplate,
@@ -252,6 +252,7 @@ export function FormationEditor({
           kind: attackRef.current ? 'attack' : 'defence',
           fordKey: attackRef.current ? (attackRef.current.targetRegionId ?? undefined) : regionId,
           faction: factionForKingdom(color),
+          color,
           tint: playerColor(color),
           draft: () => draft.current,
           saved: () => saved.current,
@@ -293,6 +294,10 @@ export function FormationEditor({
           height: Math.max(1, Math.round(el.clientHeight * dpr)),
         },
       });
+      renderOnDemand(game, {
+        heartbeatMs: Infinity,
+        isBusy: () => s.isRenderBusy(),
+      });
     };
     const timeout = window.setTimeout(start, 600);
     void Promise.all([
@@ -304,8 +309,11 @@ export function FormationEditor({
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         if (!game) return;
-        game.scale.resize(Math.round(el.clientWidth * dpr), Math.round(el.clientHeight * dpr));
-        scene.current?.scene.restart();
+        game.scale.resize(
+          Math.max(1, Math.round(el.clientWidth * dpr)),
+          Math.max(1, Math.round(el.clientHeight * dpr)),
+        );
+        scene.current?.relayout();
       }, 250);
     };
     window.addEventListener('resize', onResize);

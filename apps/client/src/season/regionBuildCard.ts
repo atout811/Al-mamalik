@@ -15,7 +15,7 @@ import {
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { COLORS, kitText, Patch, setKitText, WORLD } from '../ui/kit/index.ts';
+import { COLORS, kitText, Patch, recycleKitTexts, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { buildingTexture, type Faction, type TsBuilding } from '../ui/tsAssets.ts';
 import {
@@ -84,6 +84,26 @@ export function regionTabsGeometry(w: number): SegmentedTabRect[] {
   }));
 }
 
+type TabsData = {
+  tab: RegionTab;
+  onTab: (t: RegionTab) => void;
+  buildBadge: number;
+  trainBadge: number;
+  armyCount: number;
+};
+type TabsHandle = {
+  items: {
+    id: RegionTab;
+    baseLabel: string;
+    rect: SegmentedTabRect;
+    g: Phaser.GameObjects.Graphics;
+    t: Phaser.GameObjects.Text;
+    active: boolean;
+    label: string;
+  }[];
+};
+const tabsHandles = new WeakMap<Phaser.GameObjects.Container, TabsHandle>();
+
 /** Pinned 3-tab segmented bar (`topBar` block) in RTL order: الأرض والبناء · التدريب · الجيش. */
 export function regionTabsBar(opts: {
   tab: RegionTab;
@@ -93,12 +113,15 @@ export function regionTabsBar(opts: {
   armyCount?: number;
 }): Block {
   const { tab, onTab, buildBadge = 0, trainBadge = 0, armyCount = 0 } = opts;
+  const data: TabsData = { tab, onTab, buildBadge, trainBadge, armyCount };
   return {
     k: 'custom',
     h: 46,
-    sig: `rtabs:${tab}:${buildBadge}:${trainBadge}:${armyCount}`,
-    draw: ({ scene, parent, w, scrolled }) => {
+    sig: 'rtabs',
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const rects = regionTabsGeometry(w);
+      const items: TabsHandle['items'] = [];
       rects.forEach((rect, i) => {
         const item = TAB_ITEMS[i];
         if (!item) return;
@@ -129,13 +152,50 @@ export function regionTabsBar(opts: {
         zone.on('pointerout', () => g.setAlpha(1));
         zone.on('pointerup', () => {
           g.setAlpha(1);
-          if (!scrolled()) onTab(item.id);
+          if (!scrolled()) ((latest().data as TabsData | undefined) ?? data).onTab(item.id);
         });
         parent.add([g, t, zone]);
+        items.push({ id: item.id, baseLabel: item.label, rect, g, t, active, label });
       });
+      tabsHandles.set(parent, { items });
+    },
+    patch: ({ parent, latest }) => {
+      const h = tabsHandles.get(parent);
+      if (!h) return false;
+      const d = (latest().data as TabsData | undefined) ?? data;
+      for (const it of h.items) {
+        const active = it.id === d.tab;
+        const count = it.id === 'build' ? d.buildBadge : it.id === 'train' ? d.trainBadge : d.armyCount;
+        const label = count > 0 ? `${it.baseLabel} (${arDigits(count)})` : it.baseLabel;
+        if (active !== it.active) {
+          it.active = active;
+          it.g.clear();
+          it.g
+            .fillStyle(active ? 0x2d748f : 0xe8dcc0, 1)
+            .fillRoundedRect(it.rect.x, it.rect.y, it.rect.w, it.rect.h, 10);
+          it.g
+            .lineStyle(2.5, active ? 0x1a485a : 0x8a6a3b, 1)
+            .strokeRoundedRect(it.rect.x, it.rect.y, it.rect.w, it.rect.h, 10);
+          it.t.setColor(active ? COLORS.cream : COLORS.ink);
+        }
+        if (label !== it.label) {
+          it.label = label;
+          setKitText(it.t, label);
+          const maxW = it.rect.w - 10;
+          it.t.setScale(it.t.width > maxW ? maxW / it.t.width : 1);
+        }
+      }
+      return true;
     },
   };
 }
+
+type CostPipSlot = {
+  id: (typeof STOCK_RESOURCES)[number];
+  icon: Phaser.GameObjects.Image | null;
+  txt: Phaser.GameObjects.Text;
+};
+const costPipsSlots = new WeakMap<Phaser.GameObjects.Container, CostPipSlot[]>();
 
 /** Compact single-row cost pips drawn RTL from `right`. */
 function drawCostPips(
@@ -146,8 +206,9 @@ function drawCostPips(
   cost: StockCost,
   shortIds: ReadonlySet<string>,
   maxW: number,
-) {
+): Phaser.GameObjects.Container {
   const c = scene.add.container(right, y);
+  const slots: CostPipSlot[] = [];
   let x = 0;
   for (const id of STOCK_RESOURCES) {
     const n = cost[id];
@@ -160,12 +221,51 @@ function drawCostPips(
       color: shortIds.has(id) ? COLORS.bad : COLORS.ink,
     }).setOrigin(1, 0.5);
     c.add(txt);
+    slots.push({ id, icon, txt });
     x -= 18 + txt.width + 8;
   }
+  costPipsSlots.set(c, slots);
   const used = Math.max(1, -x - 8);
   if (used > maxW) c.setScale(Math.max(0.76, maxW / used));
   parent.add(c);
+  return c;
 }
+
+function patchCostPips(
+  c: Phaser.GameObjects.Container,
+  cost: StockCost,
+  shortIds: ReadonlySet<string>,
+  maxW: number,
+): boolean {
+  const slots = costPipsSlots.get(c);
+  if (!slots) return false;
+  const keys = STOCK_RESOURCES.filter((id) => !!cost[id]);
+  if (keys.length !== slots.length || keys.some((id, i) => slots[i]?.id !== id)) return false;
+  let x = 0;
+  for (const slot of slots) {
+    const n = cost[slot.id] ?? 0;
+    if (slot.icon) slot.icon.setX(x - 8);
+    slot.txt.setX(x - 18);
+    const str = num(n);
+    if (slot.txt.text !== str) setKitText(slot.txt, str);
+    slot.txt.setColor(shortIds.has(slot.id) ? COLORS.bad : COLORS.ink);
+    x -= 18 + slot.txt.width + 8;
+  }
+  const used = Math.max(1, -x - 8);
+  c.setScale(used > maxW ? Math.max(0.76, maxW / used) : 1);
+  return true;
+}
+
+type ActionPillHandle = {
+  bg: Phaser.GameObjects.Rectangle;
+  t: Phaser.GameObjects.Text;
+  w: number;
+  tone: 'blue' | 'red' | 'grey' | 'good';
+  onTap: () => void;
+};
+const actionPillHandles = new WeakMap<Phaser.GameObjects.Container, ActionPillHandle>();
+const pillFill = (tone: 'blue' | 'red' | 'grey' | 'good') =>
+  tone === 'red' ? 0x8a2a20 : tone === 'good' ? 0x2e6a3a : tone === 'grey' ? 0x6f685f : 0x2d748f;
 
 /** Compact pill action button (`>= 44 px` tall when standalone). */
 function actionPill(
@@ -179,10 +279,9 @@ function actionPill(
   scrolled: () => boolean,
   onTap: () => void,
 ): Phaser.GameObjects.Container {
-  const fill = tone === 'red' ? 0x8a2a20 : tone === 'good' ? 0x2e6a3a : tone === 'grey' ? 0x6f685f : 0x2d748f;
   const c = scene.add.container(x, y);
   const bg = scene.add
-    .rectangle(w / 2, h / 2, w, h, fill, 1)
+    .rectangle(w / 2, h / 2, w, h, pillFill(tone), 1)
     .setRounded(9)
     .setStrokeStyle(2, WORLD.ink, 1);
   const t = kitText(scene, w / 2, h / 2, label, {
@@ -192,26 +291,58 @@ function actionPill(
     align: 'center',
   }).setOrigin(0.5);
   if (t.width > w - 10) t.setScale((w - 10) / t.width);
+  const handle: ActionPillHandle = { bg, t, w, tone, onTap };
+  actionPillHandles.set(c, handle);
   const zone = scene.add.zone(0, 0, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
   zone.on('pointerdown', () => c.setAlpha(0.8));
   zone.on('pointerout', () => c.setAlpha(1));
   zone.on('pointerup', () => {
     c.setAlpha(1);
-    if (!scrolled()) onTap();
+    if (!scrolled()) handle.onTap();
   });
   c.add([bg, t, zone]);
   return c;
 }
 
+function patchActionPill(
+  c: Phaser.GameObjects.Container,
+  label: string,
+  tone: 'blue' | 'red' | 'grey' | 'good',
+): void {
+  const h = actionPillHandles.get(c);
+  if (!h) return;
+  if (h.tone !== tone) {
+    h.tone = tone;
+    h.bg.setFillStyle(pillFill(tone), 1);
+  }
+  if (h.t.text !== label) {
+    setKitText(h.t, label);
+    const maxW = h.w - 10;
+    h.t.setScale(h.t.width > maxW ? maxW / h.t.width : 1);
+  }
+}
+
+type QbData = {
+  entry: BuildQueueEntryView;
+  title: string;
+  artKey: string;
+  confirm: boolean;
+  ui: RegionBuildUi;
+};
+type QbHandle = { label: Phaser.GameObjects.Text; tick: () => void; btn: Phaser.GameObjects.Container };
+const qbHandles = new WeakMap<Phaser.GameObjects.Container, QbHandle>();
+
 /** Live queue row for a site or slot currently building/queued. */
 function queuedBuildRow(entry: BuildQueueEntryView, title: string, artKey: string, ui: RegionBuildUi): Block {
   const h = 76;
   const confirm = ui.confirmCancel === entry.id;
+  const data: QbData = { entry, title, artKey, confirm, ui };
   return {
     k: 'custom',
     h,
-    sig: `qb:${entry.id}:${entry.status}:${entry.completesAt}:${confirm}:${ui.busy}`,
-    draw: ({ scene, parent, w, scrolled }) => {
+    sig: `qb:${entry.id}`,
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       ensureSiteTextures(scene);
       const row = scene.add.container(0, 0, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
       const rim = scene.add.graphics();
@@ -240,12 +371,15 @@ function queuedBuildRow(entry: BuildQueueEntryView, title: string, artKey: strin
       }).setOrigin(1, 0.5);
       row.add([g, label]);
 
-      everySecond(scene, label, () => {
+      const tick = () => {
+        const d = (latest().data as QbData | undefined) ?? data;
+        const e = d.entry;
         g.clear();
-        if (confirm) setKitText(label, 'دوس تاني للتأكيد (نص التكلفة)');
-        else if (entry.status === 'in_progress' && entry.completesAt && entry.startedAt) {
-          const left = entry.completesAt - gameNow();
-          const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, entry.completesAt - entry.startedAt)));
+        label.setColor(d.confirm ? COLORS.bad : '#7a5208');
+        if (d.confirm) setKitText(label, 'دوس تاني للتأكيد (نص التكلفة)');
+        else if (e.status === 'in_progress' && e.completesAt && e.startedAt) {
+          const left = e.completesAt - gameNow();
+          const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, e.completesAt - e.startedAt)));
           setKitText(label, `بيتبني · ${countdown(left)}`);
           const end = right - label.width - 8;
           const len = Math.max(0, end - btnW - 18);
@@ -254,30 +388,52 @@ function queuedBuildRow(entry: BuildQueueEntryView, title: string, artKey: strin
             if (f > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - len * f, 50, len * f, 8, 4);
           }
         } else {
-          setKitText(label, `في الطابور (${arDigits(entry.queuePosition ?? 1)})`);
+          setKitText(label, `في الطابور (${arDigits(e.queuePosition ?? 1)})`);
         }
-        if (label.width > room) label.setScale(room / label.width);
-      });
+        label.setScale(label.width > room ? room / label.width : 1);
+      };
 
-      row.add(
-        actionPill(
-          scene,
-          10,
-          (h - 44) / 2,
-          btnW,
-          44,
-          confirm ? 'أكيد، الغيه' : 'إلغاء',
-          'red',
-          scrolled,
-          () => {
-            if (!ui.busy) ui.onCancelBuild(entry);
-          },
-        ),
+      const btn = actionPill(
+        scene,
+        10,
+        (h - 44) / 2,
+        btnW,
+        44,
+        confirm ? 'أكيد، الغيه' : 'إلغاء',
+        'red',
+        scrolled,
+        () => {
+          const d = (latest().data as QbData | undefined) ?? data;
+          if (!d.ui.busy) d.ui.onCancelBuild(d.entry);
+        },
       );
+      row.add(btn);
       parent.add(row);
+      qbHandles.set(parent, { label, tick, btn });
+      everySecond(scene, parent, tick);
+    },
+    patch: ({ parent, latest }) => {
+      const h = qbHandles.get(parent);
+      if (!h) return false;
+      const d = (latest().data as QbData | undefined) ?? data;
+      h.tick();
+      patchActionPill(h.btn, d.confirm ? 'أكيد، الغيه' : 'إلغاء', 'red');
+      return true;
     },
   };
 }
+
+type SGridData = { r: MapViewRegion; position: number; options: readonly RingOption[]; ui: RegionBuildUi };
+type SGridCardHandle = {
+  card: Phaser.GameObjects.Container;
+  bg: Phaser.GameObjects.Rectangle;
+  cost: Phaser.GameObjects.Container | null;
+  btnBg: Phaser.GameObjects.Rectangle;
+  bt: Phaser.GameObjects.Text;
+  cw: number;
+  off: boolean;
+};
+const sgridHandles = new WeakMap<Phaser.GameObjects.Container, SGridCardHandle[]>();
 
 /** 2×2 grid of all buildable slot buildings for an empty slot (zero pagination). */
 function emptySlotGrid(
@@ -290,14 +446,15 @@ function emptySlotGrid(
   const cardH = 114;
   const gap = 8;
   const h = rows * cardH + (rows - 1) * gap;
+  const data: SGridData = { r, position, options, ui };
   return {
     k: 'custom',
     h,
-    sig: `sgrid:${r.id}:${position}:${ui.faction}:${ui.busy}:${options
-      .map((o) => `${o.id}:${o.short?.length ?? 0}:${o.blocked ?? ''}`)
-      .join()}`,
-    draw: ({ scene, parent, w, scrolled }) => {
+    sig: `sgrid:${r.id}:${position}:${ui.faction}:${options.map((o) => o.id).join()}`,
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const cw = Math.floor((w - gap) / 2);
+      const handles: SGridCardHandle[] = [];
       options.forEach((opt, idx) => {
         const col = idx % 2;
         const rowIdx = Math.floor(idx / 2);
@@ -330,9 +487,10 @@ function emptySlotGrid(
         if (role.width > cw - 52) role.setScale((cw - 52) / role.width);
         card.add([name, role]);
 
+        let cost: Phaser.GameObjects.Container | null = null;
         if (opt.cost) {
           const shortSet = new Set(opt.short?.map((s) => s.id) ?? []);
-          drawCostPips(scene, card, cw - 8, 56, opt.cost, shortSet, cw - 16);
+          cost = drawCostPips(scene, card, cw - 8, 56, opt.cost, shortSet, cw - 16);
         }
 
         const btnLabel = opt.durationMs ? `ابني (${shortTime(opt.durationMs)})` : 'ابني';
@@ -350,22 +508,71 @@ function emptySlotGrid(
         if (bt.width > cw - 22) bt.setScale((cw - 22) / bt.width);
         card.add([btnBg, bt]);
 
+        const cardHandle: SGridCardHandle = { card, bg, cost, btnBg, bt, cw, off };
         const hit = scene.add.zone(0, 0, cw, cardH).setOrigin(0, 0).setInteractive({ useHandCursor: true });
-        hit.on('pointerdown', () => card.setAlpha(off ? 0.65 : 0.85));
-        hit.on('pointerout', () => card.setAlpha(off ? 0.76 : 1));
+        hit.on('pointerdown', () => card.setAlpha(cardHandle.off ? 0.65 : 0.85));
+        hit.on('pointerout', () => card.setAlpha(cardHandle.off ? 0.76 : 1));
         hit.on('pointerup', () => {
-          card.setAlpha(off ? 0.76 : 1);
-          if (scrolled() || ui.busy) return;
-          const reason = offText(opt);
-          if (reason) ui.onExplain(reason);
-          else ui.onOrder({ regionId: r.id, target: 'slot', position }, opt);
+          card.setAlpha(cardHandle.off ? 0.76 : 1);
+          const d = (latest().data as SGridData | undefined) ?? data;
+          const curOpt = d.options[idx] ?? opt;
+          if (scrolled() || d.ui.busy) return;
+          const reason = offText(curOpt);
+          if (reason) d.ui.onExplain(reason);
+          else d.ui.onOrder({ regionId: d.r.id, target: 'slot', position: d.position }, curOpt);
         });
         card.add(hit);
         parent.add(card);
+        handles.push(cardHandle);
       });
+      sgridHandles.set(parent, handles);
+    },
+    patch: ({ scene, parent, latest }) => {
+      const handles = sgridHandles.get(parent);
+      if (!handles) return false;
+      const d = (latest().data as SGridData | undefined) ?? data;
+      d.options.forEach((opt, idx) => {
+        const ch = handles[idx];
+        if (!ch) return;
+        const off = d.ui.busy || !!opt.blocked || !!opt.short?.length;
+        ch.off = off;
+        ch.card.setAlpha(off ? 0.76 : 1);
+        ch.bg.setStrokeStyle(2, off ? 0x8a5a3a : WORLD.ink, 1);
+        ch.btnBg.setFillStyle(off ? 0x6f685f : 0x2d748f, 1);
+        const btnLabel = opt.durationMs ? `ابني (${shortTime(opt.durationMs)})` : 'ابني';
+        if (ch.bt.text !== btnLabel) {
+          setKitText(ch.bt, btnLabel);
+          ch.bt.setScale(ch.bt.width > ch.cw - 22 ? (ch.cw - 22) / ch.bt.width : 1);
+        }
+        if (opt.cost) {
+          const shortSet = new Set(opt.short?.map((s) => s.id) ?? []);
+          if (ch.cost && !patchCostPips(ch.cost, opt.cost, shortSet, ch.cw - 16)) {
+            recycleKitTexts(scene, [ch.cost]);
+            ch.cost.destroy();
+            ch.cost = drawCostPips(scene, ch.card, ch.cw - 8, 56, opt.cost, shortSet, ch.cw - 16);
+          }
+        }
+      });
+      return true;
     },
   };
 }
+
+type BuiltSlotData = {
+  r: MapViewRegion;
+  position: number;
+  up: RingOption | null;
+  ui: RegionBuildUi;
+};
+type BuiltSlotHandle = {
+  row: Phaser.GameObjects.Container;
+  upBtn: Phaser.GameObjects.Container | null;
+  cost: Phaser.GameObjects.Container | null;
+  btnY: number;
+  maxCostW: number;
+  w: number;
+};
+const builtSlotHandles = new WeakMap<Phaser.GameObjects.Container, BuiltSlotHandle>();
 
 /** Built slot card (or maxed), with direct "درّب" shortcut on barracks. */
 function builtSlotRow(
@@ -379,11 +586,13 @@ function builtSlotRow(
   const up = opts.find((o) => o.kind === 'upgrade') ?? null;
   const isBarracks = building === 'barracks';
   const h = up || isBarracks ? 102 : 66;
+  const data: BuiltSlotData = { r, position, up, ui };
   return {
     k: 'custom',
     h,
-    sig: `bslot:${r.id}:${position}:${building}:${level}:${up?.blocked ?? ''}:${up?.short?.length ?? 0}:${ui.busy}:${ui.faction}`,
-    draw: ({ scene, parent, w, scrolled }) => {
+    sig: `bslot:${r.id}:${position}:${building}:${level}:${up ? 1 : 0}:${ui.faction}`,
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const row = scene.add.container(0, 0, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
       const tex = buildingTexture(ui.faction, SLOT_ART[building]);
       if (scene.textures.exists(tex)) {
@@ -405,28 +614,36 @@ function builtSlotRow(
       if (eff.width > room) eff.setScale(room / eff.width);
       row.add([title, eff]);
 
+      let upBtn: Phaser.GameObjects.Container | null = null;
+      let cost: Phaser.GameObjects.Container | null = null;
+      const btnY = h - 46;
+      let maxCostW = 0;
       if (h >= 100) {
-        const btnY = h - 46;
         let leftX = 10;
         if (isBarracks) {
-          row.add(actionPill(scene, leftX, btnY, 72, 40, 'درّب', 'blue', scrolled, ui.onOpenTrain));
+          row.add(
+            actionPill(scene, leftX, btnY, 72, 40, 'درّب', 'blue', scrolled, () => {
+              ((latest().data as BuiltSlotData | undefined) ?? data).ui.onOpenTrain();
+            }),
+          );
           leftX += 78;
         }
         if (up) {
           const off = ui.busy || !!up.blocked || !!up.short?.length;
           const upW = isBarracks ? 100 : 124;
           const label = up.durationMs ? `رقّي (${shortTime(up.durationMs)})` : 'رقّي';
-          row.add(
-            actionPill(scene, leftX, btnY, upW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
-              if (ui.busy) return;
-              const reason = offText(up);
-              if (reason) ui.onExplain(reason);
-              else ui.onOrder({ regionId: r.id, target: 'slot', position }, up);
-            }),
-          );
+          upBtn = actionPill(scene, leftX, btnY, upW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
+            const d = (latest().data as BuiltSlotData | undefined) ?? data;
+            if (d.ui.busy || !d.up) return;
+            const reason = offText(d.up);
+            if (reason) d.ui.onExplain(reason);
+            else d.ui.onOrder({ regionId: d.r.id, target: 'slot', position: d.position }, d.up);
+          });
+          row.add(upBtn);
+          maxCostW = w - leftX - upW - 22;
           if (up.cost) {
             const shortSet = new Set(up.short?.map((s) => s.id) ?? []);
-            drawCostPips(scene, row, w - 12, btnY + 20, up.cost, shortSet, w - leftX - upW - 22);
+            cost = drawCostPips(scene, row, w - 12, btnY + 20, up.cost, shortSet, maxCostW);
           }
         } else {
           row.add(
@@ -439,9 +656,45 @@ function builtSlotRow(
         }
       }
       parent.add(row);
+      builtSlotHandles.set(parent, { row, upBtn, cost, btnY, maxCostW, w });
+    },
+    patch: ({ scene, parent, latest }) => {
+      const ch = builtSlotHandles.get(parent);
+      if (!ch) return false;
+      const d = (latest().data as BuiltSlotData | undefined) ?? data;
+      if (ch.upBtn && d.up) {
+        const off = d.ui.busy || !!d.up.blocked || !!d.up.short?.length;
+        const label = d.up.durationMs ? `رقّي (${shortTime(d.up.durationMs)})` : 'رقّي';
+        patchActionPill(ch.upBtn, label, off ? 'grey' : 'blue');
+        if (d.up.cost) {
+          const shortSet = new Set(d.up.short?.map((s) => s.id) ?? []);
+          if (ch.cost && !patchCostPips(ch.cost, d.up.cost, shortSet, ch.maxCostW)) {
+            recycleKitTexts(scene, [ch.cost]);
+            ch.cost.destroy();
+            ch.cost = drawCostPips(scene, ch.row, ch.w - 12, ch.btnY + 20, d.up.cost, shortSet, ch.maxCostW);
+          }
+        }
+      }
+      return true;
     },
   };
 }
+
+type SiteRowData = {
+  r: MapViewRegion;
+  position: number;
+  primary: RingOption | null;
+  ui: RegionBuildUi;
+};
+type SiteRowHandle = {
+  row: Phaser.GameObjects.Container;
+  btn: Phaser.GameObjects.Container | null;
+  cost: Phaser.GameObjects.Container | null;
+  btnY: number;
+  btnW: number;
+  w: number;
+};
+const siteRowHandles = new WeakMap<Phaser.GameObjects.Container, SiteRowHandle>();
 
 /** One resource site row: stars, hourly output, cost pips, and 1-tap build/upgrade CTA. */
 function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Block | null {
@@ -456,11 +709,13 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
   const opts = ringOptions(r, { target: 'site', position }, ui.economy, ui.now, ui.durationMultiplier ?? 1);
   const primary = opts.find((o) => o.kind === 'build' || o.kind === 'upgrade') ?? null;
   const h = primary ? 98 : 66;
+  const data: SiteRowData = { r, position, primary, ui };
   return {
     k: 'custom',
     h,
-    sig: `site:${r.id}:${position}:${level}:${primary?.id ?? 'max'}:${primary?.blocked ?? ''}:${primary?.short?.length ?? 0}:${ui.busy}`,
-    draw: ({ scene, parent, w, scrolled }) => {
+    sig: `site:${r.id}:${position}:${level}:${primary?.id ?? 'max'}`,
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       ensureSiteTextures(scene);
       const row = scene.add.container(0, 0, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
       const ic = SITE_ICON[site.kind];
@@ -492,27 +747,59 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
       }).setOrigin(1, 0.5);
       row.add([title, sub]);
 
+      let btn: Phaser.GameObjects.Container | null = null;
+      let cost: Phaser.GameObjects.Container | null = null;
+      const btnY = h - 46;
+      const btnW = 122;
       if (primary) {
-        const btnY = h - 46;
-        const btnW = 122;
         const off = ui.busy || !!primary.blocked || !!primary.short?.length;
         const label = primary.durationMs
           ? `${primary.label} (${shortTime(primary.durationMs)})`
           : primary.label;
-        row.add(
-          actionPill(scene, 10, btnY, btnW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
-            if (ui.busy) return;
-            const reason = offText(primary);
-            if (reason) ui.onExplain(reason);
-            else ui.onOrder({ regionId: r.id, target: 'site', position }, primary);
-          }),
-        );
+        btn = actionPill(scene, 10, btnY, btnW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
+          const d = (latest().data as SiteRowData | undefined) ?? data;
+          if (d.ui.busy || !d.primary) return;
+          const reason = offText(d.primary);
+          if (reason) d.ui.onExplain(reason);
+          else d.ui.onOrder({ regionId: d.r.id, target: 'site', position: d.position }, d.primary);
+        });
+        row.add(btn);
         if (primary.cost) {
           const shortSet = new Set(primary.short?.map((s) => s.id) ?? []);
-          drawCostPips(scene, row, w - 12, btnY + 20, primary.cost, shortSet, w - btnW - 30);
+          cost = drawCostPips(scene, row, w - 12, btnY + 20, primary.cost, shortSet, w - btnW - 30);
         }
       }
       parent.add(row);
+      siteRowHandles.set(parent, { row, btn, cost, btnY, btnW, w });
+    },
+    patch: ({ scene, parent, latest }) => {
+      const ch = siteRowHandles.get(parent);
+      if (!ch) return false;
+      const d = (latest().data as SiteRowData | undefined) ?? data;
+      if (ch.btn && d.primary) {
+        const off = d.ui.busy || !!d.primary.blocked || !!d.primary.short?.length;
+        const label = d.primary.durationMs
+          ? `${d.primary.label} (${shortTime(d.primary.durationMs)})`
+          : d.primary.label;
+        patchActionPill(ch.btn, label, off ? 'grey' : 'blue');
+        if (d.primary.cost) {
+          const shortSet = new Set(d.primary.short?.map((s) => s.id) ?? []);
+          if (ch.cost && !patchCostPips(ch.cost, d.primary.cost, shortSet, ch.w - ch.btnW - 30)) {
+            recycleKitTexts(scene, [ch.cost]);
+            ch.cost.destroy();
+            ch.cost = drawCostPips(
+              scene,
+              ch.row,
+              ch.w - 12,
+              ch.btnY + 20,
+              d.primary.cost,
+              shortSet,
+              ch.w - ch.btnW - 30,
+            );
+          }
+        }
+      }
+      return true;
     },
   };
 }

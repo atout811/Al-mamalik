@@ -6,10 +6,12 @@
 import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { randomUUID } from 'node:crypto';
 import {
+  clockOf,
   generateSeasonMap,
   kingdomEconomy,
   realHoursMs,
   realRate,
+  seasonSettingsFrom,
   siteOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
   MARCH_RULES,
@@ -23,8 +25,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
-import { seasonClock, seasonClashClock } from './clock.ts';
-import { decreeForKingdom, seasonDecree } from './decree.ts';
+import { seasonDecree } from './decree.ts';
 import { publicPacts } from './politics.ts';
 import {
   decreeMultiplier,
@@ -148,12 +149,14 @@ async function slotsBy(db: Queryable, regionIds: readonly string[]) {
 export async function refreshSightings(db: Queryable, seasonId: string, kingdomId: string, now: UtcMillis) {
   const ids = [...(await visibleIds(db, seasonId, kingdomId))];
   if (!ids.length) return;
-  const regions = await db.query<RegionRow>(
-    'select id, name, terrain, richness, map_x, map_y, owner_kingdom_id from regions where id = any($1::uuid[])',
-    [ids],
-  );
-  const sites = await sitesBy(db, ids);
-  const slots = await slotsBy(db, ids);
+  const [regions, sites, slots] = await Promise.all([
+    db.query<RegionRow>(
+      'select id, name, terrain, richness, map_x, map_y, owner_kingdom_id from regions where id = any($1::uuid[])',
+      [ids],
+    ),
+    sitesBy(db, ids),
+    slotsBy(db, ids),
+  ]);
   const snaps = regions.map((r) => {
     const snap: RegionSnapshotV2 = {
       ownerId: r.owner_kingdom_id,
@@ -188,84 +191,128 @@ export async function readSeasonMap(
   kingdomId: string | null,
   now: UtcMillis = Date.now(),
 ): Promise<SeasonMapView> {
-  const kingdoms = await db.query<{
-    id: string;
-    name: string;
-    color: number;
-    capital_region_id: string | null;
-    regions: string;
-    shield_blocks_used: number;
-    shield_until: Date | null;
-    betrayal_until: Date | null;
-  }>(
-    `select k.id, k.name, k.color, k.capital_region_id, k.shield_blocks_used, k.shield_until, k.betrayal_until,
-       (select count(*) from regions r where r.owner_kingdom_id = k.id) as regions
-     from kingdoms k where k.season_id = $1 order by k.color`,
-    [season.id],
-  );
-  const regions = await db.query<RegionRow>(
-    `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, stabilizing_until from regions
-     where season_id = $1 order by start_slot nulls last, name`,
-    [season.id],
-  );
-  const roads = await db.query<{ region_a: string; region_b: string }>(
-    'select region_a, region_b from region_adjacency where season_id = $1 order by region_a, region_b',
-    [season.id],
-  );
-  const visible = kingdomId ? await visibleIds(db, season.id, kingdomId) : new Set<string>();
-  const sightings = kingdomId
-    ? await db.query<{ region_id: string; seen_at: string | Date; snapshot: RegionSnapshotV2 }>(
-        'select region_id, seen_at, snapshot from region_sightings where kingdom_id = $1',
-        [kingdomId],
-      )
-    : [];
+  const [kingdoms, regions, roads, sightings, calendarRows, reports, pacts, economy, ranking] =
+    await Promise.all([
+      db.query<{
+        id: string;
+        name: string;
+        color: number;
+        capital_region_id: string | null;
+        regions: string;
+        shield_blocks_used: number;
+        shield_until: Date | null;
+        betrayal_until: Date | null;
+      }>(
+        `select k.id, k.name, k.color, k.capital_region_id, k.shield_blocks_used, k.shield_until, k.betrayal_until,
+           (select count(*) from regions r where r.owner_kingdom_id = k.id) as regions
+         from kingdoms k where k.season_id = $1 order by k.color`,
+        [season.id],
+      ),
+      db.query<RegionRow>(
+        `select id, name, terrain, richness, map_x, map_y, owner_kingdom_id, stabilizing_until from regions
+         where season_id = $1 order by start_slot nulls last, name`,
+        [season.id],
+      ),
+      db.query<{ region_a: string; region_b: string }>(
+        'select region_a, region_b from region_adjacency where season_id = $1 order by region_a, region_b',
+        [season.id],
+      ),
+      kingdomId
+        ? db.query<{ region_id: string; seen_at: string | Date; snapshot: RegionSnapshotV2 }>(
+            'select region_id, seen_at, snapshot from region_sightings where kingdom_id = $1',
+            [kingdomId],
+          )
+        : Promise.resolve([]),
+      db.query<
+        Omit<Parameters<typeof seasonDecree>[0], 'starts_at' | 'ends_at' | 'map_seed'> & {
+          starts_at: Date | null;
+          ends_at: Date | null;
+          map_seed: string | null;
+        }
+      >('select id, config, map_seed, starts_at, ends_at, decrees_from from seasons where id = $1', [
+        season.id,
+      ]),
+      kingdomId
+        ? db.query<{ region_id: string; report: ScoutReport }>(
+            'select region_id, report from scouting_reports where kingdom_id = $1',
+            [kingdomId],
+          )
+        : Promise.resolve([]),
+      publicPacts(db, season.id, now),
+      kingdomId ? readEconomy(db, kingdomId) : Promise.resolve(null),
+      kingdomId ? gatherRanking(db, season.id, now) : Promise.resolve(null),
+    ]);
+
   const memory = new Map(sightings.map((s) => [s.region_id, s]));
-  const baseClock = await seasonClock(db, season.id);
-  const dailyClash = Boolean(await seasonClashClock(db, season.id));
+  const [calendar] = calendarRows;
+  const baseClock = clockOf(seasonSettingsFrom(calendar?.config));
+  const dailyClash = Boolean(
+    calendar?.starts_at &&
+    calendar.config &&
+    typeof calendar.config === 'object' &&
+    'dailyClash' in calendar.config &&
+    calendar.config.dailyClash === true,
+  );
   const clock = dailyClash ? { ...baseClock, truce: false } : baseClock;
-  const [calendar] = await db.query<Parameters<typeof seasonDecree>[0]>(
-    'select id, config, map_seed, starts_at, ends_at, decrees_from from seasons where id = $1',
-    [season.id],
-  );
-  const decree = kingdomId
-    ? await decreeForKingdom(db, kingdomId, now)
-    : calendar?.decrees_from && now >= calendar.decrees_from.getTime() && now < season.endsAt
-      ? seasonDecree(calendar, now).decree
+  const decree =
+    calendar?.starts_at &&
+    calendar.ends_at &&
+    calendar.map_seed &&
+    calendar.decrees_from &&
+    now >= calendar.decrees_from.getTime() &&
+    now < (kingdomId ? calendar.ends_at.getTime() : season.endsAt)
+      ? seasonDecree(calendar as Parameters<typeof seasonDecree>[0], now).decree
       : null;
-  const reports = kingdomId
-    ? await db.query<{ region_id: string; report: ScoutReport }>(
-        'select region_id, report from scouting_reports where kingdom_id = $1',
-        [kingdomId],
-      )
-    : [];
   const scoutByRegion = new Map(reports.map(({ region_id, report }) => [region_id, report]));
-  const visibleList = [...visible];
-  const sites = await sitesBy(db, visibleList);
   const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
-  const ownSlots = await slotsBy(db, visibleList);
-  const burns = await db.query<{ region_id: string; target: 'site' | 'slot'; position: number; at: Date }>(
-    `select region_id, target, position, at from (
-       select region_id, 'site' as target, position, burned_at as at from region_sites
-         where region_id = any($1::uuid[]) and burned_at > $2
-       union all
-       select region_id, 'slot', position, burned_at from region_slots
-         where region_id = any($1::uuid[]) and burned_at > $2) b
-     order by at desc`,
-    [visibleList, new Date(now - realHoursMs(clock, MARCH_RULES.smokeHours)).toISOString()],
-  );
+  const own = new Set(ownIds);
+  const visible = new Set<string>();
+  if (kingdomId) {
+    for (const id of ownIds) visible.add(id);
+    for (const road of roads) {
+      if (own.has(road.region_a)) visible.add(road.region_b);
+      if (own.has(road.region_b)) visible.add(road.region_a);
+    }
+  }
+  const visibleList = [...visible];
+  const [sites, ownSlots, burns, garrisons, armiesView] = await Promise.all([
+    visibleList.length
+      ? sitesBy(db, visibleList)
+      : Promise.resolve(new Map<string, { kind: string; stars: number; level: number }[]>()),
+    visibleList.length
+      ? slotsBy(db, visibleList)
+      : Promise.resolve(new Map<string, { building: string | null; level: number }[]>()),
+    visibleList.length
+      ? db.query<{ region_id: string; target: 'site' | 'slot'; position: number; at: Date }>(
+          `select region_id, target, position, at from (
+             select region_id, 'site' as target, position, burned_at as at from region_sites
+               where region_id = any($1::uuid[]) and burned_at > $2
+             union all
+             select region_id, 'slot', position, burned_at from region_slots
+               where region_id = any($1::uuid[]) and burned_at > $2) b
+           order by at desc`,
+          [visibleList, new Date(now - realHoursMs(clock, MARCH_RULES.smokeHours)).toISOString()],
+        )
+      : Promise.resolve([]),
+    ownIds.length
+      ? db.query<{ region_id: string; unit_type: string; count: number }>(
+          `select region_id, unit_type, sum(count)::int as count from (${REGION_TROOPS_SQL}) troops
+           where region_id = any($1::uuid[]) and count > 0 group by region_id, unit_type`,
+          [ownIds],
+        )
+      : Promise.resolve([]),
+    kingdomId
+      ? readArmies(db, season.id, kingdomId, visible, own, now)
+      : Promise.resolve({ armies: [], warnings: [] }),
+  ]);
+
   const burned = new Map<string, { at: number; target: 'site' | 'slot'; position: number }>();
   for (const b of burns)
     if (!burned.has(b.region_id))
       burned.set(b.region_id, { at: b.at.getTime(), target: b.target, position: b.position });
-  const garrisons = await db.query<{ region_id: string; unit_type: string; count: number }>(
-    `select region_id, unit_type, sum(count)::int as count from (${REGION_TROOPS_SQL}) troops
-     where region_id = any($1::uuid[]) and count > 0 group by region_id, unit_type`,
-    [ownIds],
-  );
   const capitals = new Map(
     kingdoms.flatMap((k) => (k.capital_region_id ? [[k.capital_region_id, k.id]] : [])),
   );
-  const own = new Set(ownIds);
   const myCapital = kingdoms.find((k) => k.id === kingdomId)?.capital_region_id ?? null;
   const eco = kingdomId
     ? kingdomEconomy({
@@ -382,7 +429,7 @@ export async function readSeasonMap(
     season: { ...season, clock, ...(dailyClash ? { dailyClash: true } : {}) },
     myKingdomId: kingdomId,
     shieldHoursLeft: shieldRemaining(kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0),
-    pacts: await publicPacts(db, season.id, now),
+    pacts,
     decree,
     kingdoms: kingdoms.map((k) => ({
       id: k.id,
@@ -397,10 +444,8 @@ export async function readSeasonMap(
     roads: roads
       .filter((x) => seenIds.has(x.region_a) || seenIds.has(x.region_b))
       .map((x) => [x.region_a, x.region_b]),
-    economy: kingdomId ? await readEconomy(db, kingdomId) : null,
-    ...(kingdomId
-      ? await readArmies(db, season.id, kingdomId, visible, new Set(ownIds), now)
-      : { armies: [], warnings: [] }),
-    rank: kingdomId ? rankOf(await gatherRanking(db, season.id, now), kingdomId) : null,
+    economy,
+    ...armiesView,
+    rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
   };
 }

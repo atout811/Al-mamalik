@@ -17,6 +17,7 @@ import {
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, Patch, setKitText, WORLD } from '../ui/kit/index.ts';
 import { fxKey, ICON, iconKey, T_SHADOW, type TsUnit } from '../ui/tsAssets.ts';
 import { resourceIcon } from './buildUi.ts';
@@ -142,12 +143,14 @@ export class MapBuild {
   setBusy(busy: boolean) {
     this.busy = busy;
     if (this.regionId) this.buildTray(false);
+    markDirty(this.h.scene.game);
   }
 
   setDockHidden(hidden: boolean) {
     this.dockHidden = hidden;
     this.syncDockVisibility();
     if (hidden) this.closeRing();
+    markDirty(this.h.scene.game);
   }
 
   setBottomOffset(px: number) {
@@ -155,6 +158,11 @@ export class MapBuild {
     if (next === this.bottomOffset) return;
     this.bottomOffset = next;
     if (this.dockCells.length) this.placeDock();
+    markDirty(this.h.scene.game);
+  }
+
+  hasPendingDock(): boolean {
+    return this.dockCells.some((c) => c.item.id !== 'more' && !c.item.done);
   }
 
   private syncDockVisibility() {
@@ -299,6 +307,7 @@ export class MapBuild {
       this.redraw();
     }
     this.syncDockVisibility();
+    markDirty(this.h.scene.game);
   }
 
   private refreshTray() {
@@ -314,7 +323,7 @@ export class MapBuild {
   private text(x: number, y: number, str: string, size: number, color: string, bold = true) {
     return kitText(this.h.scene, x, y, str, { size, bold, color, align: 'center' })
       .setOrigin(0.5)
-      .setResolution(this.h.dpr * 2);
+      .setResolution(Math.min(2, Math.max(1, this.h.dpr)));
   }
 
   private buildTray(animate: boolean) {
@@ -362,7 +371,7 @@ export class MapBuild {
       align: 'start',
     })
       .setOrigin(1, 0.5)
-      .setResolution(this.h.dpr * 2);
+      .setResolution(Math.min(2, Math.max(1, this.h.dpr)));
     if (title.width > titleMaxW) title.setScale(titleMaxW / title.width);
     const sub = kitText(s, titleX, g.y + 37, model.subtitle, {
       size: 12,
@@ -371,7 +380,7 @@ export class MapBuild {
       align: 'start',
     })
       .setOrigin(1, 0.5)
-      .setResolution(this.h.dpr * 2);
+      .setResolution(Math.min(2, Math.max(1, this.h.dpr)));
     if (sub.width > titleMaxW) sub.setScale(titleMaxW / sub.width);
     tray.add([title, sub]);
 
@@ -407,6 +416,7 @@ export class MapBuild {
     }
 
     this.layout();
+    markDirty(this.h.scene.game);
     if (animate && !this.h.reduced()) {
       tray.y = 48;
       tray.alpha = 0.2;
@@ -606,7 +616,7 @@ export class MapBuild {
     const tw = Math.max(120, rect.w - 82);
     const title = kitText(s, tx, 26, model.title, { size: 16, bold: true, color: COLORS.ink, align: 'start' })
       .setOrigin(1, 0.5)
-      .setResolution(this.h.dpr * 2);
+      .setResolution(Math.min(2, Math.max(1, this.h.dpr)));
     if (title.width > tw) title.setScale(tw / title.width);
     const eff = kitText(s, tx, 50, model.effectLine, {
       size: 13,
@@ -616,7 +626,7 @@ export class MapBuild {
       width: tw,
     })
       .setOrigin(1, 0.5)
-      .setResolution(this.h.dpr * 2);
+      .setResolution(Math.min(2, Math.max(1, this.h.dpr)));
     c.add([title, eff]);
 
     if (model.primary) {
@@ -931,6 +941,7 @@ export class MapBuild {
         onComplete: () => icon.destroy(),
       });
     });
+    markDirty(s.game);
   }
 
   // ----------------------------------------------------------------- work dock
@@ -938,6 +949,7 @@ export class MapBuild {
   markDone(d: DockDone) {
     this.done.set(d.id, d);
     this.syncDock(true);
+    markDirty(this.h.scene.game);
   }
 
   private items(): DockItem[] {

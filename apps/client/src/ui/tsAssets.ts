@@ -332,6 +332,12 @@ export type LoadOptions = {
   units?: readonly TsUnit[];
   /** Only these animations of each unit (default all), e.g. ['idle'] for a card icon. */
   anims?: readonly string[];
+  /** Only these buildings (default all). */
+  buildings?: readonly TsBuilding[];
+  /** Load archer arrows when loading `units` (default true). */
+  arrows?: boolean;
+  /** Only these particle FX sheets (default all). */
+  fx?: readonly TsFx[];
   /** Only these ground tilesets, 1–5 (default all). */
   tilesets?: readonly number[];
   /** Load only these terrain textures when the scene just needs a few icons. */
@@ -369,12 +375,14 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
           );
         }
       }
-      imageOnce(arrowTexture(f), `Units/${cap(f)} Units/Archer/Arrow.png`);
+      if (opts.arrows ?? true) {
+        imageOnce(arrowTexture(f), `Units/${cap(f)} Units/Archer/Arrow.png`);
+      }
     }
   }
   if (groups.includes('buildings')) {
     for (const f of factions) {
-      for (const b of TS_BUILDINGS) {
+      for (const b of opts.buildings ?? TS_BUILDINGS) {
         imageOnce(buildingTexture(f, b), `Buildings/${cap(f)} Buildings/${BUILDING_SIZE[b].file}.png`);
       }
     }
@@ -392,7 +400,10 @@ export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void 
       if (!opts.terrainKeys || opts.terrainKeys.includes(s.key)) sheetOnce(s.key, s.file, s.fw, s.fh);
   }
   if (groups.includes('fx')) {
-    for (const x of FX_SHEETS) sheetOnce(fxKey(x.name), `Particle FX/${x.file}.png`, x.size, x.size);
+    for (const x of FX_SHEETS) {
+      if (opts.fx && !opts.fx.includes(x.name)) continue;
+      sheetOnce(fxKey(x.name), `Particle FX/${x.file}.png`, x.size, x.size);
+    }
   }
 }
 

@@ -186,23 +186,26 @@ export async function listRooms(db: Queryable, playerId: string): Promise<RoomSu
 }
 
 export async function getLobby(db: Queryable, playerId: string, roomId: string): Promise<RoomLobbyView> {
-  const [room] = await db.query<{ id: string; name: string; invite_code: string; role: string | null }>(
-    `select r.id, r.name, r.invite_code, m.role from rooms r
-     join room_members m on m.room_id = r.id and m.player_id = $2 and m.left_at is null
-     where r.id = $1`,
-    [roomId, playerId],
-  );
+  const [[room], season] = await Promise.all([
+    db.query<{ id: string; name: string; invite_code: string; role: string | null }>(
+      `select r.id, r.name, r.invite_code, m.role from rooms r
+       join room_members m on m.room_id = r.id and m.player_id = $2 and m.left_at is null
+       where r.id = $1`,
+      [roomId, playerId],
+    ),
+    currentSeason(db, roomId),
+  ]);
   // Not a member looks the same as no room: rooms are private to their members.
   if (!room) throw new ApiError(404, 'not_found');
-  const season = await currentSeason(db, roomId);
   const running = season && season.status !== 'lobby';
   const members = await db.query<{
     player_id: string;
     name: string;
     role: 'owner' | 'member';
     color: number | null;
+    kingdom_id: string | null;
   }>(
-    `select m.player_id, p.display_name as name, m.role, k.color
+    `select m.player_id, p.display_name as name, m.role, k.color, k.id as kingdom_id
      from room_members m
      join players p on p.id = m.player_id
      left join kingdoms k on k.season_id = $2 and k.player_id = m.player_id
@@ -233,15 +236,7 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           settings: seasonSettingsFrom(season.config),
           ...(seasonCombatV2(season.config) ? { combatV2: true as const } : {}),
           ...(seasonCombatV3(season.config) ? { combatV3: true as const } : {}),
-          myKingdomId:
-            running && mine
-              ? ((
-                  await db.query<{ id: string }>(
-                    'select id from kingdoms where season_id = $1 and player_id = $2',
-                    [season.id, playerId],
-                  )
-                )[0]?.id ?? null)
-              : null,
+          myKingdomId: running && mine ? (mine.kingdom_id ?? null) : null,
         }
       : null,
     minPlayers: ROOM.minPlayersToStart,
@@ -269,19 +264,23 @@ async function isMember(db: Queryable, roomId: string, playerId: string): Promis
 /** What an invite link shows before you join: room name, who owns it, how full it is. */
 export async function previewInvite(db: Queryable, playerId: string, code: string): Promise<InvitePreview> {
   const room = await roomByCode(db, code);
-  const [owner] = await db.query<{ name: string }>(
-    `select p.display_name as name from room_members m join players p on p.id = m.player_id
-     where m.room_id = $1 and m.role = 'owner'`,
-    [room.id],
-  );
-  const season = await currentSeason(db, room.id);
+  const [[owner], season, memberCount, alreadyMember] = await Promise.all([
+    db.query<{ name: string }>(
+      `select p.display_name as name from room_members m join players p on p.id = m.player_id
+       where m.room_id = $1 and m.role = 'owner'`,
+      [room.id],
+    ),
+    currentSeason(db, room.id),
+    activeCount(db, room.id),
+    isMember(db, room.id, playerId),
+  ]);
   return {
     name: room.name,
     ownerName: owner?.name ?? '',
-    memberCount: await activeCount(db, room.id),
+    memberCount,
     maxMembers: ROOM.maxMembers,
     started: season?.status === 'active',
-    alreadyMember: await isMember(db, room.id, playerId),
+    alreadyMember,
   };
 }
 
@@ -538,20 +537,28 @@ export async function getSeasonMap(
   roomId: string,
   now: number = Date.now(),
 ): Promise<SeasonMapView> {
-  if (!(await isMember(db, roomId, playerId))) throw new ApiError(404, 'not_found');
-  let season = await currentSeason(db, roomId);
+  const [member, initialSeason] = await Promise.all([
+    isMember(db, roomId, playerId),
+    currentSeason(db, roomId),
+  ]);
+  if (!member) throw new ApiError(404, 'not_found');
+  let season = initialSeason;
   if (season?.status === 'active') {
-    await processDueEvents(db, now, { seasonId: season.id });
-    season = await currentSeason(db, roomId);
+    const handled = await processDueEvents(db, now, { seasonId: season.id });
+    if (handled > 0 && (!season.ends_at || now >= season.ends_at.getTime())) {
+      season = await currentSeason(db, roomId);
+    }
   }
   if (!season || season.status === 'lobby' || !season.starts_at || !season.ends_at)
     throw new ApiError(409, 'season_not_started');
-  const [mine] = await db.query<{ id: string }>(
-    'select id from kingdoms where season_id = $1 and player_id = $2',
-    [season.id, playerId],
-  );
   const end = season.ends_at.getTime();
-  const standings = season.status === 'ended' ? await readFinalStandings(db, season.id) : null;
+  const [[mine], standings] = await Promise.all([
+    db.query<{ id: string }>('select id from kingdoms where season_id = $1 and player_id = $2', [
+      season.id,
+      playerId,
+    ]),
+    season.status === 'ended' ? readFinalStandings(db, season.id) : Promise.resolve(null),
+  ]);
   const map = await readSeasonMap(
     db,
     {

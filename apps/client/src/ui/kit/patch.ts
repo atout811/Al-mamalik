@@ -7,6 +7,7 @@ export class Patch extends Phaser.GameObjects.Container {
   private readonly spec: PatchSpec;
   private readonly kind: PatchName;
   private readonly parts: Phaser.GameObjects.Image[] = [];
+  private sized = false;
   /** Minimum size that still shows the corners without overlap. */
   readonly minW: number;
   readonly minH: number;
@@ -47,6 +48,8 @@ export class Patch extends Phaser.GameObjects.Container {
     const { cols, rows } = this.spec;
     const W = Math.max(w / this.art, this.minW);
     const H = rows.length === 1 ? rows[0][1] : Math.max(h / this.art, this.minH);
+    if (this.sized && W === this.width && H === this.height) return this;
+    this.sized = true;
     const cw = [cols[0][1], W - cols[0][1] - cols[2][1], cols[2][1]];
     const rh = rows.length === 1 ? [rows[0][1]] : [rows[0][1], H - rows[0][1] - rows[2]![1], rows[2]![1]];
     let y = 0;

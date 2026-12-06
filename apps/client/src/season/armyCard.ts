@@ -68,6 +68,7 @@ export function splitSheet(ui: SplitUi): PanelModel {
     if (have < 1) continue;
     blocks.push({
       k: 'stepper',
+      liveKey: `split-step:${u}`,
       label: `${UNIT_PLURAL[u]} للجيش الجديد (من ${arDigits(have)})`,
       value: ui.counts[u] ?? 0,
       min: 0,
@@ -79,12 +80,14 @@ export function splitSheet(ui: SplitUi): PanelModel {
   const moved = armyTotal(ui.counts);
   blocks.push({
     k: 'text',
+    liveKey: 'split-summary',
     text: `الجديد ${arDigits(moved)} · الأصلي ${arDigits(headCount(a) - moved)}`,
     size: 15,
     tone: 'ink',
   });
   blocks.push({
     k: 'buttons',
+    liveKey: 'split-actions',
     items: [
       { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
       {

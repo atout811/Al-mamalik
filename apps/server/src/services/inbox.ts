@@ -34,20 +34,22 @@ export async function resolveWarning(tx: Queryable, armyId: string, at: UtcMilli
 
 /** Unseen cards, newest first (a warning for an army that has not arrived yet sorts with the rest). */
 export async function listInbox(db: Queryable, kingdomId: string, now: UtcMillis): Promise<InboxView> {
-  const rows = await db.query<{ id: string; kind: InboxKind; data: unknown; created_at: Date }>(
-    `select i.id, i.kind,
-       case when i.kind = 'pact_offer' then i.data - 'proposerId' ||
-         jsonb_build_object('marked', coalesce(k.betrayal_until > $3, false))
-       else i.data end as data, i.created_at
-     from inbox_items i left join kingdoms k on k.id::text = i.data->>'proposerId'
-     where i.kingdom_id = $1 and i.seen_at is null
-     order by i.created_at desc, i.id limit $2`,
-    [kingdomId, INBOX_LIMIT, new Date(now).toISOString()],
-  );
-  const [count] = await db.query<{ n: number }>(
-    'select count(*)::int as n from inbox_items where kingdom_id = $1 and seen_at is null',
-    [kingdomId],
-  );
+  const [rows, [count]] = await Promise.all([
+    db.query<{ id: string; kind: InboxKind; data: unknown; created_at: Date }>(
+      `select i.id, i.kind,
+         case when i.kind = 'pact_offer' then i.data - 'proposerId' ||
+           jsonb_build_object('marked', coalesce(k.betrayal_until > $3, false))
+         else i.data end as data, i.created_at
+       from inbox_items i left join kingdoms k on k.id::text = i.data->>'proposerId'
+       where i.kingdom_id = $1 and i.seen_at is null
+       order by i.created_at desc, i.id limit $2`,
+      [kingdomId, INBOX_LIMIT, new Date(now).toISOString()],
+    ),
+    db.query<{ n: number }>(
+      'select count(*)::int as n from inbox_items where kingdom_id = $1 and seen_at is null',
+      [kingdomId],
+    ),
+  ]);
   return {
     items: rows.map((r) => ({
       id: r.id,

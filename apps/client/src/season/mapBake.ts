@@ -10,7 +10,36 @@
  */
 import Phaser from 'phaser';
 
-type Area = { x: number; y: number; w: number; h: number; z: number };
+const SCALE_STEP = 1.4;
+const MIN_SCALE = 0.05;
+const DEFAULT_MAX_TEX = 2048;
+const MAX_TEX_CAP = 4096;
+
+/**
+ * Quantize effective bake scale (`zoom * dpr`) into discrete buckets (`<= 1.4x` ratio) so continuous zoom
+ * flights and pinches only re-bake at tier boundaries instead of every frame.
+ */
+export function quantizeBakeScale(z: number): number {
+  const safe = Math.max(MIN_SCALE, z);
+  const exp = Math.ceil(Math.log(safe * 0.999) / Math.log(SCALE_STEP));
+  return Math.pow(SCALE_STEP, exp);
+}
+
+/** Query WebGL `MAX_TEXTURE_SIZE`, safely bounded to `[512, 4096]` (defaults to `2048` if unavailable). */
+export function maxBakeTextureSize(scene: Phaser.Scene): number {
+  const renderer = scene.renderer as
+    { gl?: { MAX_TEXTURE_SIZE: number; getParameter: (p: number) => unknown } } | undefined;
+  const gl = renderer?.gl;
+  if (gl && typeof gl.getParameter === 'function') {
+    const raw = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      return Math.min(MAX_TEX_CAP, Math.max(512, Math.floor(raw)));
+    }
+  }
+  return DEFAULT_MAX_TEX;
+}
+
+type Area = { x: number; y: number; w: number; h: number; z: number; bucketZ: number };
 
 export class MapBake {
   private readonly groups = new Map<string, Phaser.GameObjects.Graphics[]>();
@@ -50,13 +79,15 @@ export class MapBake {
    * the device pixel ratio the camera multiplies in.
    */
   update(cx: number, cy: number, zoom: number, viewW: number, viewH: number, dpr: number): void {
+    if (zoom <= 0 || viewW <= 0 || viewH <= 0 || dpr <= 0) return;
     const z = zoom * dpr;
+    const bucketZ = quantizeBakeScale(z);
     const halfW = viewW / (2 * zoom);
     const halfH = viewH / (2 * zoom);
     const a = this.area;
     const inside =
       !!a &&
-      a.z === z &&
+      a.bucketZ === bucketZ &&
       cx - halfW >= a.x &&
       cy - halfH >= a.y &&
       cx + halfW <= a.x + a.w &&
@@ -64,14 +95,16 @@ export class MapBake {
     if (inside && !this.dirty) return;
     const w = 2 * halfW * (1 + 2 * this.margin);
     const h = 2 * halfH * (1 + 2 * this.margin);
-    // Whole device pixels, and a scroll on the device-pixel grid so texels land exactly on screen pixels.
-    const pw = Math.ceil(w * z);
-    const ph = Math.ceil(h * z);
-    const x = Math.floor((cx - w / 2) * z) / z;
-    const y = Math.floor((cy - h / 2) * z) / z;
-    this.area = { x, y, w: pw / z, h: ph / z, z };
+    const maxTex = maxBakeTextureSize(this.scene);
+    // Clamp backing dimensions to MAX_TEXTURE_SIZE while scaling bakeZ proportionally so world coverage (w, h) never clips.
+    const bakeZ = Math.min(bucketZ, (maxTex - 1) / w, (maxTex - 1) / h);
+    const pw = Math.max(1, Math.min(maxTex, Math.ceil(w * bakeZ)));
+    const ph = Math.max(1, Math.min(maxTex, Math.ceil(h * bakeZ)));
+    const x = Math.floor((cx - w / 2) * bakeZ) / bakeZ;
+    const y = Math.floor((cy - h / 2) * bakeZ) / bakeZ;
+    this.area = { x, y, w: pw / bakeZ, h: ph / bakeZ, z: bakeZ, bucketZ };
     this.dirty = false;
-    this.draw(x, y, pw, ph, z);
+    this.draw(x, y, pw, ph, bakeZ);
   }
 
   private draw(x: number, y: number, pw: number, ph: number, z: number): void {

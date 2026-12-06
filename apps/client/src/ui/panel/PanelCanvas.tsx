@@ -11,13 +11,7 @@ import { destroyGame, ignoreTouchMouse, renderOnDemand, sleepGame, wakeGame } fr
 import type { InputRect, PanelMode, PanelModel } from './blocks.ts';
 import { PanelScene, type PanelHost } from './PanelScene.ts';
 
-export function PanelCanvas({
-  model,
-  mode = 'page',
-  label,
-  className = '',
-  mapToolSeals = false,
-}: {
+export type PanelCanvasProps = {
   model: PanelModel;
   mode?: PanelMode;
   label?: string;
@@ -25,12 +19,21 @@ export function PanelCanvas({
   className?: string;
   /** Draw world map controls with the same vector seals as the navigation. */
   mapToolSeals?: boolean;
-}) {
+};
+
+export function PanelCanvas({
+  model,
+  mode = 'page',
+  label,
+  className = '',
+  mapToolSeals = false,
+}: PanelCanvasProps) {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<Phaser.Game | null>(null);
   const scene = useRef<PanelScene | null>(null);
   const latest = useRef(model);
   latest.current = model;
+  const sentModel = useRef<PanelModel | null>(null);
   const [rects, setRects] = useState<InputRect[]>([]);
   const [height, setHeight] = useState<number | null>(null);
   const zoom = panelZoom();
@@ -61,6 +64,8 @@ export function PanelCanvas({
     let pooled: Pooled | null = null;
     const start = () => {
       if (game.current || stopped) return;
+      const initialModel = latest.current;
+      sentModel.current = initialModel;
       pooled = takePooled(poolKey(mode, mapToolSeals, zoom));
       if (pooled) {
         // A finished sheet's game: same WebGL context and textures, no boot, no loading.
@@ -69,11 +74,11 @@ export function PanelCanvas({
         el.appendChild(pooled.game.canvas);
         pooled.game.scale.parent = el;
         fit();
-        pooled.scene.attach(panelHost, latest.current);
+        pooled.scene.attach(panelHost, initialModel);
         wakeGame(pooled.game);
         return;
       }
-      const made = makePanelGame(el, zoom, mode, mapToolSeals, panelHost, latest.current);
+      const made = makePanelGame(el, zoom, mode, mapToolSeals, panelHost, initialModel);
       pooled = made;
       game.current = made.game;
       scene.current = made.scene;
@@ -97,13 +102,16 @@ export function PanelCanvas({
       if (pooled) releasePooled(pooled, panelHost);
       game.current = null;
       scene.current = null;
+      sentModel.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useLayoutEffect(() => {
-    scene.current?.setModel(model);
-  });
+    if (!scene.current || sentModel.current === model) return;
+    sentModel.current = model;
+    scene.current.setModel(model);
+  }, [model]);
 
   const inputs = model.blocks.flatMap((b) => collectInputs(b));
   const docked = mode === 'sheet' && !model.onClose;
@@ -175,10 +183,15 @@ function sameRects(a: readonly InputRect[], b: readonly InputRect[]): boolean {
  * context was never released, so the browser eventually dropped the oldest one, the map. Now a closed panel's
  * game goes to sleep in a small pool and the next panel of the same kind takes it over.
  */
-type Pooled = { game: Phaser.Game; scene: PanelScene; key: string };
+type Pooled = { game: Phaser.Game; scene: PanelScene; key: string; mode: PanelMode };
 const pool: Pooled[] = [];
-/** Idle games kept per kind (a sheet over a sheet needs two). */
-const POOL_PER_KEY = 2;
+/** Idle games kept per key for modals/pages/sheets (`1` bounds WebGL contexts); float hosts preserve `2` so map toggles stay warm. */
+export const POOL_PER_KEY = 1;
+const FLOAT_POOL_PER_KEY = 2;
+
+export function poolLimitForMode(mode: PanelMode): number {
+  return mode === 'float' ? FLOAT_POOL_PER_KEY : POOL_PER_KEY;
+}
 
 const poolKey = (mode: PanelMode, seals: boolean, zoom: number) => `${mode}|${seals ? 1 : 0}|${zoom}`;
 
@@ -192,7 +205,7 @@ function releasePooled(p: Pooled, host: PanelHost): void {
   p.scene.detach(host);
   sleepGame(p.game);
   p.game.canvas?.remove();
-  if (pool.filter((q) => q.key === p.key).length >= POOL_PER_KEY) destroyGame(p.game);
+  if (pool.filter((q) => q.key === p.key).length >= poolLimitForMode(p.mode)) destroyGame(p.game);
   else pool.push(p);
 }
 
@@ -224,10 +237,10 @@ function makePanelGame(
       height: Math.max(1, el.clientHeight) * zoom,
     },
   });
-  renderOnDemand(game);
+  renderOnDemand(game, { heartbeatMs: Infinity });
   if (game.isBooted) ignoreTouchMouse(game.canvas);
   else game.events.once(Phaser.Core.Events.BOOT, () => ignoreTouchMouse(game.canvas));
-  return { game, scene, key: poolKey(mode, mapToolSeals, zoom) };
+  return { game, scene, key: poolKey(mode, mapToolSeals, zoom), mode };
 }
 
 /**
@@ -288,8 +301,8 @@ const WARM_PAGE: Pick<PanelModel, 'title' | 'blocks'> = {
   ],
 };
 
-function panelZoom(): number {
-  return Math.min(3, Math.max(1, Math.round(window.devicePixelRatio || 1)));
+export function panelZoom(): number {
+  return Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 }
 
 let fontsDone = false;

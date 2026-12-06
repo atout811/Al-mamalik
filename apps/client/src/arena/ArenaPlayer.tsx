@@ -11,8 +11,13 @@ import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import type { BattleMood } from './arenaAtmosphere.ts';
 import { ArenaScene } from './ArenaScene.ts';
 import { arenaShareMessage, replayNames } from './share.ts';
+
+export function arenaDpr(): number {
+  return Math.min(window.devicePixelRatio || 1, 2);
+}
 
 export function ArenaPlayer({
   battle,
@@ -26,6 +31,7 @@ export function ArenaPlayer({
   onRetry,
   mapTerrain = null,
   startWhy = false,
+  mood = null,
 }: {
   battle: BattleReplayView;
   viewer: SimSideId | null;
@@ -42,6 +48,8 @@ export function ArenaPlayer({
   mapTerrain?: TerrainId | null;
   /** Open on the result's why card (the inbox's "ليه؟"). */
   startWhy?: boolean;
+  /** Optional DEV lighting mood override (`day` | `dusk` | `night`). */
+  mood?: BattleMood | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ArenaScene | null>(null);
@@ -89,7 +97,7 @@ export function ArenaPlayer({
       );
     };
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const dpr = arenaDpr();
     let game: Phaser.Game | undefined;
     let stopped = false;
     const start = () => {
@@ -116,6 +124,8 @@ export function ArenaPlayer({
           ...(actions.current.onRetry ? { onRetry: () => actions.current.onRetry?.() } : {}),
           mapTerrain,
           startWhy,
+          foughtAt: battle.foughtAt,
+          ...(mood ? { mood } : {}),
         },
         dpr,
       );
@@ -147,7 +157,10 @@ export function ArenaPlayer({
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         if (!game) return;
-        game.scale.resize(Math.round(el.clientWidth * dpr), Math.round(el.clientHeight * dpr));
+        game.scale.resize(
+          Math.max(1, Math.round(el.clientWidth * dpr)),
+          Math.max(1, Math.round(el.clientHeight * dpr)),
+        );
         scene.current?.scene.restart();
       }, 250);
     };
@@ -165,7 +178,7 @@ export function ArenaPlayer({
       scene.current = null;
       destroyGame(game);
     };
-  }, [battle, viewer, publicPage, shareToken, visualV2, hybrid, mapTerrain, startWhy]);
+  }, [battle, viewer, publicPage, shareToken, visualV2, hybrid, mapTerrain, startWhy, mood]);
 
   return createPortal(
     <div className="replay-overlay" role={publicPage ? 'main' : 'dialog'} aria-label="ساحة المعركة" dir="rtl">

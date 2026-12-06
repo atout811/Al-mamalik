@@ -385,4 +385,64 @@ describe('rooms', () => {
     );
     expect(journal?.fires_at.getTime()).toBe(NOW + 3 * 3_600_000);
   });
+
+  it('returns finalStandings immediately when getSeasonMap crosses season.ends_at and skips redundant season refresh before end', async () => {
+    const room = await roomOfThree();
+    await app.inject({
+      method: 'POST',
+      url: `/rooms/${room.id}/settings`,
+      headers: as(A),
+      payload: { days: 7, speed: 8, truce: false },
+    });
+    const season = (await start(A, room.id)).json().room.season as { id: string; endsAt: number };
+
+    let seasonLookups = 0;
+    const origQuery = db.query.bind(db);
+    db.query = (async <T>(sql: string, params?: readonly unknown[]) => {
+      if (sql.includes('from seasons where room_id = $1')) seasonLookups += 1;
+      return origQuery<T>(sql, params);
+    }) as typeof db.query;
+
+    const getMap = async (who = A) =>
+      (await app.inject({ method: 'GET', url: `/rooms/${room.id}/map`, headers: as(who) })).json()
+        .map as SeasonMapView;
+
+    // Active season, 0 due events: only 1 currentSeason query.
+    seasonLookups = 0;
+    clock = NOW + 1_000;
+    const early = await getMap();
+    expect(seasonLookups).toBe(1);
+    expect(early.finalStandings).toBeUndefined();
+
+    // Active season, due daily_journal runs (handled > 0) before ends_at: still only 1 currentSeason query.
+    const [journalEvent] = await origQuery<{ fires_at: Date }>(
+      "select fires_at from scheduled_events where season_id = $1 and type = 'daily_journal' and status = 'pending'",
+      [season.id],
+    );
+    expect(journalEvent).toBeDefined();
+    if (!journalEvent) throw new Error('missing pending daily_journal');
+    seasonLookups = 0;
+    clock = journalEvent.fires_at.getTime();
+    expect(clock).toBeLessThan(season.endsAt);
+    const mid = await getMap();
+    expect(seasonLookups).toBe(1);
+    expect(mid.finalStandings).toBeUndefined();
+    expect(await origQuery("select id from chronicle_entries where kind = 'daily'")).toHaveLength(1);
+
+    // Crossing season.ends_at directly in getSeasonMap (no manual processDueEvents): refreshes season & returns finalStandings immediately.
+    seasonLookups = 0;
+    clock = season.endsAt;
+    const ended = await getMap();
+    expect(seasonLookups).toBe(2);
+    expect(ended.finalStandings).toHaveLength(3);
+    expect(ended.finalStandings?.[0]?.titles).toEqual(['king']);
+    expect((await lobby(A, room.id)).json().room.season.status).toBe('ended');
+
+    // Subsequent map read once already ended: 1 currentSeason query, finalStandings still returned.
+    seasonLookups = 0;
+    clock = season.endsAt + 60_000;
+    const after = await getMap(B);
+    expect(seasonLookups).toBe(1);
+    expect(after.finalStandings).toEqual(ended.finalStandings);
+  });
 });

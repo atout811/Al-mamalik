@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('phaser', () => ({
+  default: {
+    Scene: vi.fn(),
+    GameObjects: { Container: vi.fn() },
+    AUTO: 0,
+    Scale: { NONE: 0 },
+  },
+}));
+
+vi.mock('../ui/gameLife.ts', () => ({
+  destroyGame: vi.fn(),
+  drawOnTimers: vi.fn(),
+  markDirty: vi.fn(),
+  renderOnDemand: vi.fn(),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+describe('Rooms & LoadingScreen M4 optimizations', () => {
+  it('dedupes concurrent in-flight api.rooms() requests and allows fresh fetch after completion', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ rooms: [{ id: 'r1', name: 'شلة', isOwner: true, memberCount: 2, season: null }] }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('window', { location: { origin: 'http://localhost', search: '' } });
+
+    const { api } = await import('../api.ts');
+    const [a, b] = await Promise.all([api.rooms(), api.rooms()]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(a.rooms).toHaveLength(1);
+    expect(b.rooms).toHaveLength(1);
+
+    // Subsequent explicit reload after settlement issues a new GET /rooms request
+    await api.rooms();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('caps loadingZoom at 2 on 3x devices', async () => {
+    const { loadingZoom } = await import('../ui/LoadingScreen.tsx');
+    vi.stubGlobal('window', { devicePixelRatio: 1 });
+    expect(loadingZoom()).toBe(1);
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    expect(loadingZoom()).toBe(2);
+    vi.stubGlobal('window', { devicePixelRatio: 3 });
+    expect(loadingZoom()).toBe(2);
+  });
+});

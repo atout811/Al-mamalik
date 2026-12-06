@@ -40,6 +40,25 @@ export const SIM_TO_MAP: Readonly<Record<SimTerrain, TerrainId>> = {
   river: 'river',
 };
 
+const STAGE_TILESET: Readonly<Record<TerrainId, 1 | 2 | 3 | 4 | 5>> = {
+  plains: 1,
+  pasture: 2,
+  river: 2,
+  forest: 3,
+  gold_mine: 4,
+  ruins: 4,
+  mountain: 5,
+  great_citadel: 1,
+};
+
+/** Picks one of the 5 Tiny Swords ground tilesets for the arena stage. */
+export function terrainTileset(
+  mapTerrain: TerrainId | null | undefined,
+  simTerrain: SimTerrain,
+): 1 | 2 | 3 | 4 | 5 {
+  return STAGE_TILESET[mapTerrain ?? SIM_TO_MAP[simTerrain]];
+}
+
 interface Mix {
   readonly kinds: readonly (readonly [PropKind, number])[];
   /** Props per 100 px of width, per band. */

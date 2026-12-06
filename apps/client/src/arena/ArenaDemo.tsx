@@ -19,6 +19,7 @@ import {
   type SimTerrain,
   type TerrainId,
 } from '@mamalik/shared';
+import type { BattleMood } from './arenaAtmosphere.ts';
 import { ArenaPlayer } from './ArenaPlayer.tsx';
 
 const V3_SHOWCASE_ARMY: SimSide = {
@@ -43,6 +44,17 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
     : 'plain';
   const [seed, setSeed] = useState(Number(params.get('seed') ?? 1));
   const publicPage = params.has('public');
+  const moodParam = params.get('mood');
+  const mood: BattleMood | null =
+    moodParam === 'day' || moodParam === 'dusk' || moodParam === 'night' ? moodParam : null;
+  const parseColor = (raw: string | null): number | null | undefined => {
+    if (raw === null) return undefined;
+    if (raw === 'null') return null;
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n >= 0 ? n % 12 : undefined;
+  };
+  const c1 = parseColor(params.get('c1'));
+  const c2 = parseColor(params.get('c2'));
   const battle = useMemo((): BattleReplayView => {
     const d = DUMMY_ARMIES[dummy];
     const combat = params.get('combat');
@@ -52,19 +64,24 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
       ? simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed, simCfg)
       : simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed);
     const march = params.has('march');
+    const attackerColor = c1 !== undefined ? c1 : 0;
+    const defenderColor = c2 !== undefined ? c2 : march ? 1 : null;
     return {
       id: '',
       kind: march ? 'march' : 'training',
       regionName: march ? 'وادي النخيل' : null,
-      attacker: { name: 'كريم', color: 0 },
-      defender: march ? { name: 'سارة', color: 1 } : { name: null, color: null },
+      attacker: { name: 'كريم', color: attackerColor },
+      defender:
+        march || defenderColor !== null
+          ? { name: 'سارة', color: defenderColor }
+          : { name: null, color: null },
       winner: result.winner,
       goal: march ? 'raid' : null,
       effect: march ? { loot: { food: 120, gold: 30 } } : { dummy },
       foughtAt: 0,
       log,
     };
-  }, [dummy, terrain, seed, params]);
+  }, [dummy, terrain, seed, params, c1, c2]);
   return (
     <ArenaPlayer
       key={seed}
@@ -79,6 +96,7 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
       onRetry={() => setSeed((s) => s + 1)}
       mapTerrain={(params.get('map') as TerrainId | null) ?? null}
       startWhy={params.has('why')}
+      mood={mood}
     />
   );
 }

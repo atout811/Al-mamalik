@@ -486,9 +486,18 @@ export interface MarchPreview {
   drops: { regionId: string; name: string; units: Record<string, number>; count: number }[];
 }
 
+let roomsInFlight: Promise<{ rooms: RoomSummary[] }> | null = null;
+
 const realApi = {
   me: () => request<Me>('GET', '/me'),
-  rooms: () => request<{ rooms: RoomSummary[] }>('GET', '/rooms'),
+  rooms: () => {
+    if (!roomsInFlight) {
+      roomsInFlight = request<{ rooms: RoomSummary[] }>('GET', '/rooms').finally(() => {
+        roomsInFlight = null;
+      });
+    }
+    return roomsInFlight;
+  },
   room: (roomId: string) => request<{ room: RoomLobby }>('GET', `/rooms/${roomId}`),
   createRoom: (name: string) => request<{ room: RoomLobby }>('POST', '/rooms', { name }),
   invitePreview: (code: string) =>

@@ -25,9 +25,11 @@ type Walker = {
   room: number;
   idle: string;
   move: string;
+  graze: string | null;
   target: [number, number] | null;
   until: number;
   speed: number;
+  stepCount: number;
 };
 
 /** A group of objects that belong to one owner (cleared together). */
@@ -50,6 +52,7 @@ export class MapLife {
   private walkers: Walker[] = [];
   private lastCull = -1e9;
   private lastTime = 0;
+  private paused = false;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -100,8 +103,16 @@ export class MapLife {
     }
   }
 
-  /** A sheep or pawn that wanders within `room` of `home`. Both keys are looping sheets. */
-  walker(idle: string, move: string, home: [number, number], room: number, scale: number, speed: number) {
+  /** A sheep or pawn that wanders within `room` of `home` (with optional `graze` idle anim). */
+  walker(
+    idle: string,
+    move: string,
+    home: [number, number],
+    room: number,
+    scale: number,
+    speed: number,
+    graze?: string,
+  ) {
     if (!this.scene.textures.exists(idle) || !this.scene.textures.exists(move)) return;
     const s = this.scene.add
       .sprite(home[0], home[1], idle, 0)
@@ -116,8 +127,41 @@ export class MapLife {
           .setDepth(4.6)
       : null;
     this.world.add(shadow ? [shadow, s] : [s]);
-    this.walkers.push({ s, shadow, home, room, idle, move, target: null, until: 0, speed });
-    if (!this.reduced() && this.scene.anims.exists(idle)) s.play(idle);
+    this.walkers.push({
+      s,
+      shadow,
+      home,
+      room,
+      idle,
+      move,
+      graze: graze ?? null,
+      target: null,
+      until: 0,
+      speed,
+      stepCount: 0,
+    });
+    if (!this.reduced() && !this.paused && this.scene.anims.exists(idle)) s.play(idle);
+  }
+
+  setAmbientPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      for (const list of this.loops.values())
+        for (const l of list) if (l.s.anims?.isPlaying) l.s.anims.pause();
+      for (const w of this.walkers) if (w.s.anims?.isPlaying) w.s.anims.pause();
+    } else {
+      this.lastCull = -1e9;
+      if (!this.reduced()) {
+        for (const w of this.walkers) {
+          if (w.s.anims?.isPaused) w.s.anims.resume();
+          else if (!w.s.anims?.isPlaying) {
+            const key = w.target ? w.move : w.idle;
+            if (this.scene.anims.exists(key)) w.s.play(key);
+          }
+        }
+      }
+    }
   }
 
   walkerObjects(): Phaser.GameObjects.GameObject[] {
@@ -127,7 +171,7 @@ export class MapLife {
   tick(time: number, view: Phaser.Geom.Rectangle, close: boolean) {
     const dt = Math.min(0.1, Math.max(0, (time - this.lastTime) / 1000));
     this.lastTime = time;
-    if (this.reduced()) return;
+    if (this.reduced() || this.paused) return;
     const seen = (x: number, y: number) =>
       close && x > view.x - PAD && x < view.right + PAD && y > view.y - PAD && y < view.bottom + PAD;
     if (time - this.lastCull > CULL_MS) {
@@ -156,8 +200,14 @@ export class MapLife {
       if (!seen(w.s.x, w.s.y)) continue;
       if (!w.target) {
         if (time < w.until) continue;
-        const a = Math.random() * Math.PI * 2;
-        const d = w.room * (0.25 + Math.random() * 0.5);
+        const hash = (salt: number) => {
+          const v =
+            Math.sin((w.home[0] * 0.13 + w.home[1] * 0.07 + w.stepCount * 11.3 + salt) * 12.9898) *
+            43758.5453;
+          return v - Math.floor(v);
+        };
+        const a = hash(1) * Math.PI * 2;
+        const d = w.room * (0.25 + hash(2) * 0.5);
         w.target = [w.home[0] + Math.cos(a) * d, w.home[1] + Math.sin(a) * d * 0.7];
         if (this.scene.anims.exists(w.move)) w.s.play(w.move);
       }
@@ -169,8 +219,10 @@ export class MapLife {
       if (dist <= step) {
         w.s.setPosition(tx, ty);
         w.target = null;
-        w.until = time + 2500 + Math.random() * 5000;
-        if (this.scene.anims.exists(w.idle)) w.s.play(w.idle);
+        w.stepCount += 1;
+        w.until = time + 2600 + ((w.stepCount * 1733) % 4200);
+        const rest = w.graze && w.stepCount % 2 === 1 && this.scene.anims.exists(w.graze) ? w.graze : w.idle;
+        if (this.scene.anims.exists(rest)) w.s.play(rest);
       } else {
         w.s.setPosition(w.s.x + (dx / dist) * step, w.s.y + (dy / dist) * step).setFlipX(dx < 0);
       }
@@ -187,7 +239,7 @@ export class MapLife {
       }
     for (const w of this.walkers) {
       if (reduced) w.s.stop().setFrame(0);
-      else if (this.scene.anims.exists(w.idle)) w.s.play(w.idle);
+      else if (!this.paused && this.scene.anims.exists(w.idle)) w.s.play(w.idle);
     }
     for (const list of this.smokes.values())
       for (const sm of list)

@@ -20,9 +20,11 @@ import {
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { rosterUnits } from '../rules.ts';
-import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
+import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { everySecond } from './buildUi.ts';
 import { durationText } from './economyView.ts';
+import { gameNow } from './gameClock.ts';
 import { chipTime } from './mapArmies.ts';
 import {
   activeWarnings,
@@ -136,6 +138,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
     any = true;
     blocks.push({
       k: 'stepper',
+      liveKey: `march-step:${u}`,
       label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
       value: d.counts[u] ?? 0,
       min: 0,
@@ -153,6 +156,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
     const guard = homeGuardSize(from?.slots?.find((s) => s.building === 'fort')?.level ?? 0);
     blocks.push({
       k: 'text',
+      liveKey: 'march-home',
       text: emptied
         ? `⚠ هيفضل في البيت ${arDigits(0)}: الإقليم هيدافع عنه الحرس المجاني بس (${arDigits(guard)} حشد). أي حد يهجم عليه ممكن ياخده.`
         : `هيفضل في البيت ${arDigits(left)}`,
@@ -290,6 +294,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
   const n = countTotal(d.counts);
   blocks.push({
     k: 'buttons',
+    liveKey: 'march-actions',
     items: [
       { label: 'إلغاء', color: 'grey', onTap: ui.onClose },
       {
@@ -383,6 +388,15 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
   return { maxHeight: 0.7, onClose: ui.onClose, blocks };
 }
 
+type WarnBannerData = {
+  w: MapWarningView;
+  who: string;
+  regionName: string;
+  more: string;
+  onTap: (w: MapWarningView) => void;
+};
+const warnBannerTickers = new WeakMap<Phaser.GameObjects.Container, () => void>();
+
 /** Solid red, tappable, under the HUD: the most urgent attack on me (and how many more). */
 export function warningBanner(
   map: SeasonMapView,
@@ -393,9 +407,53 @@ export function warningBanner(
   const w = list[0];
   if (!w) return null;
   const who = map.kingdoms.find((k) => k.id === w.attackerKingdomId)?.name ?? 'جيش';
+  const regionName = name(map, w.regionId);
   const more = list.length > 1 ? ` (+${arDigits(list.length - 1)})` : '';
-  const text = `⚠ جيش ${who} جاي على ${name(map, w.regionId)} · ${chipTime(w.arrivesAt - now)}${more}`;
-  return tapBar(`warn:${text}`, text, 0x8a2a20, COLORS.cream, () => onTap(w));
+  const data: WarnBannerData = { w, who, regionName, more, onTap };
+  const h = 44;
+  return {
+    k: 'custom',
+    h,
+    sig: 'warn:banner',
+    data,
+    draw: ({ scene, parent, w: width, latest }) => {
+      const g = scene.add.graphics();
+      g.fillStyle(0x8a2a20, 1).fillRoundedRect(0, 0, width, h, h / 2);
+      g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(0, 0, width, h, h / 2);
+      const room = width - 28;
+      const t = kitText(scene, width - 16, h / 2, '', {
+        size: 14,
+        bold: true,
+        color: COLORS.cream,
+      }).setOrigin(1, 0.5);
+      const c = scene.add.container(0, 0, [g, t]);
+      const zone = scene.add.zone(0, 0, width, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+      zone.on('pointerdown', () => c.setAlpha(0.8));
+      zone.on('pointerout', () => c.setAlpha(1));
+      zone.on('pointerup', () => {
+        c.setAlpha(1);
+        const d = (latest().data as WarnBannerData | undefined) ?? data;
+        d.onTap(d.w);
+      });
+      parent.add([c, zone]);
+      const tick = () => {
+        const d = (latest().data as WarnBannerData | undefined) ?? data;
+        const text = `⚠ جيش ${d.who} جاي على ${d.regionName} · ${chipTime(d.w.arrivesAt - gameNow())}${d.more}`;
+        if (t.text !== text) {
+          setKitText(t, text);
+          t.setScale(t.width > room ? room / t.width : 1);
+        }
+      };
+      warnBannerTickers.set(parent, tick);
+      everySecond(scene, parent, tick);
+    },
+    patch: ({ parent }) => {
+      const tick = warnBannerTickers.get(parent);
+      if (!tick) return false;
+      tick();
+      return true;
+    },
+  };
 }
 
 export function warningSheet(
@@ -446,52 +504,5 @@ export function warningSheet(
     maxHeight: WARNING_SHEET_MAX_HEIGHT,
     onClose: actions.close,
     blocks,
-  };
-}
-
-function tapBar(
-  sig: string,
-  text: string,
-  fill: number,
-  ink: string,
-  onTap: () => void,
-  onDismiss?: () => void,
-): Block {
-  const h = 44;
-  return {
-    k: 'custom',
-    h,
-    sig,
-    draw: ({ scene, parent, w }) => {
-      const g = scene.add.graphics();
-      g.fillStyle(fill, 1).fillRoundedRect(0, 0, w, h, h / 2);
-      g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(0, 0, w, h, h / 2);
-      const room = w - 28 - (onDismiss ? 44 : 0);
-      const t = kitText(scene, w - 16, h / 2, text, { size: 14, bold: true, color: ink }).setOrigin(1, 0.5);
-      if (t.width > room) t.setScale(room / t.width);
-      const c = scene.add.container(0, 0, [g, t]);
-      const zone = scene.add
-        .zone(onDismiss ? 44 : 0, 0, w - (onDismiss ? 44 : 0), h)
-        .setOrigin(0, 0)
-        .setInteractive({ useHandCursor: true });
-      zone.on('pointerdown', () => c.setAlpha(0.8));
-      zone.on('pointerout', () => c.setAlpha(1));
-      zone.on('pointerup', () => {
-        c.setAlpha(1);
-        onTap();
-      });
-      parent.add([c, zone]);
-      if (onDismiss) {
-        const x = kitText(scene, 22, h / 2, '✕', {
-          size: 16,
-          bold: true,
-          color: ink,
-          align: 'center',
-        }).setOrigin(0.5);
-        const dz = scene.add.zone(0, 0, 44, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
-        dz.on('pointerup', onDismiss);
-        parent.add([x, dz]);
-      }
-    },
   };
 }

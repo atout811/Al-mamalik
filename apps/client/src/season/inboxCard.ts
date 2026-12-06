@@ -45,6 +45,14 @@ function pill(
   parent.add([g, t, zone]);
 }
 
+type ResultCardData = {
+  onWatch: (() => void) | null;
+  onOk: () => void;
+  onRegion: (() => void) | null;
+  onWarning: (() => void) | null;
+  onWhy: (() => void) | null;
+};
+
 /** One result card: headline, detail line, then the buttons (two for a battle, one for the rest). */
 export function resultCard(
   item: InboxItemView,
@@ -67,11 +75,13 @@ export function resultCard(
       : (item.kind === 'warning' && warningActive) || item.kind === 'wages'
         ? COLORS.bad
         : COLORS.ink;
+  const data: ResultCardData = { onWatch, onOk, onRegion, onWarning, onWhy };
   return {
     k: 'custom',
     h: CARD_H,
     sig: `result:${item.id}:${title}:${detail}:${onWatch ? 1 : 0}:${onRegion ? 1 : 0}:${onWarning ? 1 : 0}:${onWhy ? 1 : 0}`,
-    draw: ({ scene, parent, w }) => {
+    data,
+    draw: ({ scene, parent, w, latest }) => {
       const g = scene.add.graphics();
       g.fillStyle(WORLD.paper, 1).fillRoundedRect(0, 0, w, CARD_H, 14);
       g.lineStyle(3, WORLD.ink, 1).strokeRoundedRect(0, 0, w, CARD_H, 14);
@@ -84,13 +94,13 @@ export function resultCard(
       if (sub.width > room) sub.setScale(room / sub.width);
       parent.add(sub);
       const y = CARD_H - BTN_H - 10;
-      const buttons: { label: string; tap: () => void; w?: number }[] = [
-        ...(onWatch ? [{ label: 'شوف المعركة', tap: onWatch }] : []),
+      const buttons: { label: string; tap: (d: ResultCardData) => void; w?: number }[] = [
+        ...(onWatch ? [{ label: 'شوف المعركة', tap: (d: ResultCardData) => d.onWatch?.() }] : []),
         // "ليه كسبت / ليه خسرت": the replay opens on its why card. A short pill, so the others keep 12 px+.
-        ...(onWhy ? [{ label: 'ليه؟', tap: onWhy, w: WHY_W }] : []),
-        ...(onRegion ? [{ label: 'روح للإقليم', tap: onRegion }] : []),
-        ...(onWarning ? [{ label: 'شوف الإنذار', tap: onWarning }] : []),
-        { label: 'تمام', tap: onOk },
+        ...(onWhy ? [{ label: 'ليه؟', tap: (d: ResultCardData) => d.onWhy?.(), w: WHY_W }] : []),
+        ...(onRegion ? [{ label: 'روح للإقليم', tap: (d: ResultCardData) => d.onRegion?.() }] : []),
+        ...(onWarning ? [{ label: 'شوف الإنذار', tap: (d: ResultCardData) => d.onWarning?.() }] : []),
+        { label: 'تمام', tap: (d: ResultCardData) => d.onOk() },
       ];
       const fixed = buttons.reduce((n, b) => n + (b.w ?? 0), 0);
       const flex = buttons.filter((b) => !b.w).length;
@@ -99,10 +109,13 @@ export function resultCard(
       buttons.forEach((button, index) => {
         const bwi = button.w ?? bw;
         x -= bwi;
-        pill(scene, parent, x, y, bwi, button.label, index === 0 && !!(onWatch || onWarning), button.tap);
+        pill(scene, parent, x, y, bwi, button.label, index === 0 && !!(onWatch || onWarning), () =>
+          button.tap((latest().data as ResultCardData | undefined) ?? data),
+        );
         x -= 6;
       });
     },
+    patch: () => true,
   };
 }
 

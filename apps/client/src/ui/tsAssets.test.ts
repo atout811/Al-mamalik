@@ -85,3 +85,39 @@ it('maps game units to pack units', () => {
   expect(spriteForUnit('swordsman')).toBe('warrior');
   expect(spriteForUnit('whatever')).toBe('warrior');
 });
+
+it('supports selective buildings, arrows, and fx loading without breaking defaults', () => {
+  const bldOnly = fakeScene();
+  loadTsAssets(bldOnly.scene as never, {
+    groups: ['buildings'],
+    factions: ['blue'],
+    buildings: ['castle', 'tower'],
+  });
+  expect(bldOnly.files.map((f) => f.key)).toEqual(['ts:bld:blue:castle', 'ts:bld:blue:tower']);
+
+  const noArrows = fakeScene();
+  loadTsAssets(noArrows.scene as never, {
+    groups: ['units'],
+    factions: ['blue'],
+    units: ['archer'],
+    anims: ['idle'],
+    arrows: false,
+  });
+  expect(noArrows.files.map((f) => f.key)).toEqual(['ts:unit:blue:archer:idle']);
+
+  const withArrows = fakeScene();
+  loadTsAssets(withArrows.scene as never, {
+    groups: ['units'],
+    factions: ['blue'],
+    units: ['archer'],
+    anims: ['idle'],
+  });
+  expect(withArrows.files.map((f) => f.key)).toEqual(['ts:unit:blue:archer:idle', 'ts:arrow:blue']);
+
+  const fxOnly = fakeScene();
+  loadTsAssets(fxOnly.scene as never, {
+    groups: ['fx'],
+    fx: ['fire1', 'dust1'],
+  });
+  expect(fxOnly.files.map((f) => f.key)).toEqual(['ts:fx:dust1', 'ts:fx:fire1']);
+});

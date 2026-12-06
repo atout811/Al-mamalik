@@ -10,6 +10,7 @@
 import type Phaser from 'phaser';
 import type { MapArmyView, MapWarningView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { emblemIconKey } from '../ui/emblemArt.ts';
 import { kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 import { T_SHADOW, unitTexture } from '../ui/tsAssets.ts';
 import type { Pt } from './mapGeometry.ts';
@@ -35,6 +36,14 @@ const CHIP_LIFT = 44;
 const MARKER_DEPTH = 2900;
 
 type Chip = { c: Phaser.GameObjects.Container; bg: Phaser.GameObjects.Graphics; t: Phaser.GameObjects.Text };
+type LeafParticle = {
+  g: Phaser.GameObjects.Rectangle;
+  vx: number;
+  vy: number;
+  vr: number;
+  born: number;
+  life: number;
+};
 type Marker = {
   group: ArmyGroup;
   pts: Pt[];
@@ -44,7 +53,12 @@ type Marker = {
   chip: Chip | null;
   chipText: string;
   at: { x: number; y: number; angle: number };
+  lastLeafAt: number;
+  leafSeq: number;
 };
+
+const LEAF_COLORS = [0x4f9a3c, 0x6ab04c, 0x8fb54a] as const;
+const MAX_LEAVES = 24;
 
 export interface MapArmiesHost {
   scene: Phaser.Scene;
@@ -53,6 +67,7 @@ export interface MapArmiesHost {
   dpr: number;
   /** The drawn road from `from` to `to` (oriented), or null when it is not drawn. */
   road: (from: string, to: string) => Pt[] | null;
+  regionTerrain?: (id: string) => string | undefined;
   screen: (p: Pt) => Pt;
   zoom: () => number;
   far: () => boolean;
@@ -61,12 +76,16 @@ export interface MapArmiesHost {
 
 export class MapArmies {
   private markers: Marker[] = [];
+  private leaves: LeafParticle[] = [];
   private fetchedAt = 0;
+  private lastLeafTick = 0;
+  private paused = false;
 
   constructor(private readonly h: MapArmiesHost) {}
 
   /** Replace every marker (after a map reload). */
   set(armies: readonly MapArmyView[], warnings: readonly MapWarningView[], fetchedAt: number) {
+    this.clearLeaves();
     for (const m of this.markers) {
       m.close.destroy();
       m.far.destroy();
@@ -116,11 +135,16 @@ export class MapArmies {
       figures.sort((a, b) => a.y - b.y);
       close.add(figures);
     }
-    // The owner's colour as a pennant dot above the lead figure: the second cue beside the sprite colour.
-    const tag = scene.add.graphics();
-    tag.fillStyle(colour, 1).fillCircle(0, -31, 5);
-    tag.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, -31, 5);
-    close.add(tag);
+    // The owner's colour + secondary emblem medallion above the lead figure.
+    if (typeof scene.make?.graphics === 'function') {
+      const medallionKey = emblemIconKey(scene, group.lead.color);
+      close.add(scene.add.image(0, -31, medallionKey).setDisplaySize(14, 14));
+    } else {
+      const tag = scene.add.graphics();
+      tag.fillStyle(colour, 1).fillCircle(0, -31, 5);
+      tag.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, -31, 5);
+      close.add(tag);
+    }
     if (group.armies.length > 1) {
       const badge = scene.add.container(18, -23);
       const g = scene.add.graphics();
@@ -133,7 +157,7 @@ export class MapArmies {
         align: 'center',
         stroke: '#3a2210',
       }).setOrigin(0.5);
-      t.setResolution(this.h.dpr * 2);
+      t.setResolution(Math.min(2, Math.max(1, this.h.dpr)));
       badge.add([g, t]);
       close.add(badge);
     }
@@ -166,12 +190,23 @@ export class MapArmies {
         align: 'center',
         ...(danger ? { color: '#f4ead2' } : {}),
       }).setOrigin(0.5);
-      t.setResolution(this.h.dpr);
+      t.setResolution(Math.min(2, Math.max(1, this.h.dpr)));
       const c = scene.add.container(0, 0, [bg, t]).setData('danger', danger).setData('colour', colour);
       hud.add(c);
       chip = { c, bg, t };
     }
-    return { group, pts, close, figures, far, chip, chipText: '', at: { x: 0, y: 0, angle: 0 } };
+    return {
+      group,
+      pts,
+      close,
+      figures,
+      far,
+      chip,
+      chipText: '',
+      at: { x: 0, y: 0, angle: 0 },
+      lastLeafAt: 0,
+      leafSeq: 0,
+    };
   }
 
   private paintChip(m: Marker, text: string) {
@@ -196,6 +231,10 @@ export class MapArmies {
   update(now: number) {
     const far = this.h.far();
     const zoom = this.h.zoom();
+    const reduced = this.h.reduced();
+    const fxNow = performance.now();
+    this.stepLeaves(fxNow, far || reduced);
+
     for (const m of this.markers) {
       const p = pointAlong(m.pts, onRoad(liveProgress(m.group.lead, this.fetchedAt, now)));
       m.at = p;
@@ -211,6 +250,16 @@ export class MapArmies {
         .setRotation(p.angle)
         .setScale(1 / Math.max(0.05, zoom))
         .setDepth(3500);
+
+      if (!far && !reduced && !this.paused && this.h.regionTerrain && fxNow - m.lastLeafAt >= 320) {
+        const fromT = this.h.regionTerrain(m.group.lead.from);
+        const toT = this.h.regionTerrain(m.group.lead.to);
+        if (fromT === 'forest' || toT === 'forest') {
+          m.lastLeafAt = fxNow;
+          this.spawnLeaves(m, fxNow);
+        }
+      }
+
       if (!m.chip) continue;
       const at = m.group.chipAt ?? now;
       const time = chipTime(at - now);
@@ -222,6 +271,71 @@ export class MapArmies {
       const [sx, sy] = this.h.screen([p.x, p.y]);
       m.chip.c.setVisible(!far).setPosition(sx, sy - CHIP_LIFT);
     }
+  }
+
+  private spawnLeaves(m: Marker, fxNow: number) {
+    const { scene, world } = this.h;
+    const count = 1 + (m.leafSeq % 2);
+    for (let k = 0; k < count; k++) {
+      if (this.leaves.length >= MAX_LEAVES) {
+        const oldest = this.leaves.shift();
+        oldest?.g.destroy();
+      }
+      m.leafSeq += 1;
+      const side = m.leafSeq % 2 === 0 ? 1 : -1;
+      const bx = m.at.x - Math.cos(m.at.angle) * 8 + side * 4;
+      const by = m.at.y - Math.sin(m.at.angle) * 8 - 3;
+      const color = LEAF_COLORS[m.leafSeq % LEAF_COLORS.length] ?? 0x4f9a3c;
+      const rect = scene.add.rectangle(bx, by, 4, 2.5, color, 0.9).setDepth(MARKER_DEPTH - 2 + by / 10_000);
+      world.add(rect);
+      this.leaves.push({
+        g: rect,
+        vx: -Math.cos(m.at.angle) * 14 + side * 10,
+        vy: -12 - (m.leafSeq % 3) * 4,
+        vr: side * 3.5,
+        born: fxNow,
+        life: 440,
+      });
+    }
+  }
+
+  private stepLeaves(fxNow: number, clear: boolean) {
+    if (clear) {
+      this.clearLeaves();
+      this.lastLeafTick = fxNow;
+      return;
+    }
+    const dt = this.lastLeafTick ? Math.min(0.05, Math.max(0, (fxNow - this.lastLeafTick) / 1000)) : 0.016;
+    this.lastLeafTick = fxNow;
+    for (let i = this.leaves.length - 1; i >= 0; i--) {
+      const leaf = this.leaves[i] as LeafParticle;
+      const age = fxNow - leaf.born;
+      if (age >= leaf.life) {
+        leaf.g.destroy();
+        this.leaves.splice(i, 1);
+        continue;
+      }
+      const t = age / leaf.life;
+      leaf.g.x += leaf.vx * dt;
+      leaf.g.y += (leaf.vy + t * 22) * dt;
+      leaf.g.rotation += leaf.vr * dt;
+      leaf.g.setAlpha(0.9 * (1 - t));
+    }
+  }
+
+  private clearLeaves() {
+    for (const l of this.leaves) l.g.destroy();
+    this.leaves = [];
+  }
+
+  destroy() {
+    this.clearLeaves();
+    for (const m of this.markers) {
+      m.close.destroy();
+      m.far.destroy();
+      m.chip?.c.destroy();
+    }
+    this.markers = [];
   }
 
   /**
@@ -248,11 +362,28 @@ export class MapArmies {
     return best?.group ?? null;
   }
 
+  setAmbientPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) this.clearLeaves();
+    for (const m of this.markers)
+      for (const f of m.figures) {
+        if (paused || this.h.reduced()) {
+          if (f.anims?.isPlaying) f.anims.pause();
+        } else if (f.anims?.isPaused) {
+          f.anims.resume();
+        } else if (!f.anims?.isPlaying && this.h.scene.anims.exists(f.texture.key)) {
+          playFrom(f, f.texture.key, f.x + 12);
+        }
+      }
+  }
+
   motionChanged() {
+    if (this.h.reduced()) this.clearLeaves();
     for (const m of this.markers)
       for (const f of m.figures) {
         if (this.h.reduced()) f.stop().setFrame(0);
-        else if (this.h.scene.anims.exists(f.texture.key)) f.play(f.texture.key);
+        else if (!this.paused && this.h.scene.anims.exists(f.texture.key)) f.play(f.texture.key);
       }
   }
 }

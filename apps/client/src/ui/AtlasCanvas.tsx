@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import Phaser from 'phaser';
-import { destroyGame } from './gameLife.ts';
+import { destroyGame, renderOnDemand } from './gameLife.ts';
 import type { AtlasScene } from './AtlasScene.ts';
 import { PIXEL_ART_CONFIG } from './tsAssets.ts';
 
@@ -46,6 +46,10 @@ export function AtlasCanvas<T extends AtlasScene>({
         audio: { noAudio: true },
         input: { keyboard: interactive, mouse: interactive, touch: interactive, gamepad: false },
         scale: { mode: Phaser.Scale.NONE, width, height },
+      });
+      renderOnDemand(game, {
+        heartbeatMs: scene.onDemandHeartbeatMs(),
+        isBusy: () => scene.isRenderBusy(),
       });
     };
     // Let Cairo shape the cached canvas labels. Segoe UI and Tahoma cover offline devices.

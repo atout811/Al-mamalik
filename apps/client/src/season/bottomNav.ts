@@ -2,8 +2,9 @@
  * Fixed 4-tab labeled bottom navigation bar on the season map:
  * الخريطة/العالم · جيوشي · الأخبار · المزيد (RTL order, >= 90x64 px touch targets at 360-430 px).
  */
+import type Phaser from 'phaser';
 import { arDigits } from '../digits.ts';
-import { COLORS, kitText, paintGlyph, Patch, type GlyphName } from '../ui/kit/index.ts';
+import { COLORS, kitText, paintGlyph, Patch, setKitText, type GlyphName } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
 export type BottomNavTab = 'map' | 'armies' | 'news' | 'more';
@@ -48,6 +49,30 @@ export function bottomNavGeometry(
   return { x, w, slots };
 }
 
+type BottomNavData = {
+  active: BottomNavTab;
+  farZoom: boolean;
+  warningCount: number;
+  newsBadge: number;
+  pushOff: boolean;
+  onTab: (tab: BottomNavTab) => void;
+};
+type BottomNavSlotHandle = {
+  slot: BottomNavSlot;
+  bg: Phaser.GameObjects.Graphics;
+  icon: Phaser.GameObjects.Graphics;
+  label: Phaser.GameObjects.Text;
+  badgeDisc: Phaser.GameObjects.Arc | null;
+  badgeNum: Phaser.GameObjects.Text | null;
+  pushDot: Phaser.GameObjects.Arc | null;
+  isOn: boolean;
+  alarm: boolean;
+  labelText: string;
+  badgeCount: number;
+  pushOff: boolean;
+};
+const bottomNavHandles = new WeakMap<Phaser.GameObjects.Container, BottomNavSlotHandle[]>();
+
 export function bottomNavBlock(opts: {
   active: BottomNavTab;
   farZoom: boolean;
@@ -57,17 +82,20 @@ export function bottomNavBlock(opts: {
   onTab: (tab: BottomNavTab) => void;
 }): Block {
   const { active, farZoom, warningCount, newsBadge, pushOff, onTab } = opts;
+  const data: BottomNavData = { active, farZoom, warningCount, newsBadge, pushOff, onTab };
   return {
     k: 'custom',
     h: BOTTOM_NAV_H,
-    sig: `bnav:${active}:${farZoom ? 1 : 0}:${warningCount}:${newsBadge}:${pushOff ? 1 : 0}`,
-    draw: ({ scene, parent, w }) => {
+    sig: 'bnav',
+    data,
+    draw: ({ scene, parent, w, latest }) => {
       const geo = bottomNavGeometry(w, farZoom);
       parent.add(new Patch(scene, 'table', geo.x - 6, 0, geo.w + 12, 92, 0.5));
       const trim = scene.add.graphics();
       trim.fillStyle(0xf2c14e, 1).fillRect(geo.x, 0, geo.w, 2.5);
       parent.add(trim);
 
+      const handles: BottomNavSlotHandle[] = [];
       geo.slots.forEach((slot) => {
         const isOn = slot.id === active;
         const alarm = slot.id === 'armies' && warningCount > 0;
@@ -91,19 +119,37 @@ export function bottomNavBlock(opts: {
         parent.add([bg, icon, label]);
 
         const badgeCount = slot.id === 'armies' ? warningCount : slot.id === 'news' ? newsBadge : 0;
-        if (badgeCount > 0) {
+        let badgeDisc: Phaser.GameObjects.Arc | null = null;
+        let badgeNum: Phaser.GameObjects.Text | null = null;
+        let pushDot: Phaser.GameObjects.Arc | null = null;
+        if (slot.id === 'armies' || slot.id === 'news') {
           const bx = cx + 16;
           const by = 13;
-          const disc = scene.add.circle(bx, by, 9.5, 0xb8453b).setStrokeStyle(1.8, 0xf4ead2);
-          const num = kitText(scene, bx, by, badgeCount > 9 ? `${arDigits(9)}+` : arDigits(badgeCount), {
-            size: 11,
-            bold: true,
-            color: COLORS.cream,
-            align: 'center',
-          }).setOrigin(0.5);
-          parent.add([disc, num]);
-        } else if (slot.id === 'more' && pushOff) {
-          parent.add(scene.add.circle(cx + 15, 13, 5, 0xb8453b).setStrokeStyle(1.5, 0xf4ead2));
+          badgeDisc = scene.add
+            .circle(bx, by, 9.5, 0xb8453b)
+            .setStrokeStyle(1.8, 0xf4ead2)
+            .setVisible(badgeCount > 0);
+          badgeNum = kitText(
+            scene,
+            bx,
+            by,
+            badgeCount > 0 ? (badgeCount > 9 ? `${arDigits(9)}+` : arDigits(badgeCount)) : arDigits(0),
+            {
+              size: 11,
+              bold: true,
+              color: COLORS.cream,
+              align: 'center',
+            },
+          )
+            .setOrigin(0.5)
+            .setVisible(badgeCount > 0);
+          parent.add([badgeDisc, badgeNum]);
+        } else if (slot.id === 'more') {
+          pushDot = scene.add
+            .circle(cx + 15, 13, 5, 0xb8453b)
+            .setStrokeStyle(1.5, 0xf4ead2)
+            .setVisible(pushOff);
+          parent.add(pushDot);
         }
 
         const hit = scene.add
@@ -121,10 +167,72 @@ export function bottomNavBlock(opts: {
         hit.on('pointerup', () => {
           icon.y = 24;
           bg.setAlpha(1);
-          onTab(slot.id);
+          ((latest().data as BottomNavData | undefined) ?? data).onTab(slot.id);
         });
         parent.add(hit);
+        handles.push({
+          slot,
+          bg,
+          icon,
+          label,
+          badgeDisc,
+          badgeNum,
+          pushDot,
+          isOn,
+          alarm,
+          labelText: slot.label,
+          badgeCount,
+          pushOff,
+        });
       });
+      bottomNavHandles.set(parent, handles);
+    },
+    patch: ({ parent, latest }) => {
+      const handles = bottomNavHandles.get(parent);
+      if (!handles) return false;
+      const d = (latest().data as BottomNavData | undefined) ?? data;
+      for (const sh of handles) {
+        const isOn = sh.slot.id === d.active;
+        const alarm = sh.slot.id === 'armies' && d.warningCount > 0;
+        if (isOn !== sh.isOn) {
+          sh.isOn = isOn;
+          sh.bg.clear();
+          if (isOn) {
+            sh.bg
+              .fillStyle(0xf2c14e, 0.16)
+              .fillRoundedRect(sh.slot.x + 6, 6, sh.slot.w - 12, BOTTOM_NAV_H - 10, 10);
+          }
+        }
+        if (alarm !== sh.alarm || isOn !== (sh.label.style.color === COLORS.gold)) {
+          sh.alarm = alarm;
+          sh.icon.clear();
+          paintGlyph(sh.icon, sh.slot.glyph, alarm ? 0xd9483b : isOn ? 0xf2c14e : 0xf4ead2);
+          sh.label.setColor(alarm ? '#ff9b8f' : isOn ? COLORS.gold : COLORS.cream);
+        }
+        if (sh.slot.id === 'map') {
+          const nextLabel = d.farZoom ? 'أرضك' : 'العالم';
+          if (nextLabel !== sh.labelText) {
+            sh.labelText = nextLabel;
+            setKitText(sh.label, nextLabel);
+          }
+        }
+        if (sh.badgeDisc && sh.badgeNum) {
+          const badgeCount = sh.slot.id === 'armies' ? d.warningCount : d.newsBadge;
+          if (badgeCount !== sh.badgeCount) {
+            sh.badgeCount = badgeCount;
+            sh.badgeDisc.setVisible(badgeCount > 0);
+            sh.badgeNum.setVisible(badgeCount > 0);
+            if (badgeCount > 0) {
+              setKitText(sh.badgeNum, badgeCount > 9 ? `${arDigits(9)}+` : arDigits(badgeCount));
+            }
+          }
+        }
+        if (sh.pushDot && d.pushOff !== sh.pushOff) {
+          sh.pushOff = d.pushOff;
+          sh.pushDot.setVisible(d.pushOff);
+        }
+      }
+      return true;
     },
   };
 }

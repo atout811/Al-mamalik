@@ -23,11 +23,11 @@ import { arDigits } from '../digits.ts';
 import { isCombatV3, rosterUnits } from '../rules.ts';
 import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
 import { CAVALRY_W, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
-import { COLORS, Patch, WORLD, kitText, setKitText } from '../ui/kit/index.ts';
+import { COLORS, Patch, WORLD, kitText, recycleKitTexts, setKitText } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { UNIT_DEFS, buildingTexture, unitTexture, type Faction, type TsUnit } from '../ui/tsAssets.ts';
 import { offText, ringOptions, shortTime } from './buildRing.ts';
-import { ROW_BTN_H, costLine, everySecond, rowButton } from './buildUi.ts';
+import { ROW_BTN_H, costLine, everySecond, patchCostLine, patchRowButton, rowButton } from './buildUi.ts';
 import { countdown, durationText, slotAction, slotEntry } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import {
@@ -152,6 +152,15 @@ function rowFrame(scene: Phaser.Scene, y: number, w: number, h: number, warm: bo
   return row;
 }
 
+type PillBtnHandle = {
+  bg: Phaser.GameObjects.Rectangle;
+  text: Phaser.GameObjects.Text;
+  w: number;
+  fill: number;
+  onTap: () => void;
+};
+const pillBtnHandles = new WeakMap<Phaser.GameObjects.Container, PillBtnHandle>();
+
 function pillBtn(
   scene: Phaser.Scene,
   x: number,
@@ -176,18 +185,70 @@ function pillBtn(
     align: 'center',
   }).setOrigin(0.5);
   if (t.width > w - 10) t.setScale((w - 10) / t.width);
+  const handle: PillBtnHandle = { bg, text: t, w, fill, onTap };
+  pillBtnHandles.set(c, handle);
   const zone = scene.add.zone(0, 0, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
   zone.on('pointerdown', () => c.setAlpha(0.8));
   zone.on('pointerout', () => c.setAlpha(1));
   zone.on('pointerup', () => {
     c.setAlpha(1);
-    if (!scrolled()) onTap();
+    if (!scrolled()) handle.onTap();
   });
   c.add([bg, t, zone]);
   return c;
 }
 
+function patchPillBtn(
+  c: Phaser.GameObjects.Container,
+  label: string,
+  fill: number,
+  onTap?: () => void,
+): void {
+  const h = pillBtnHandles.get(c);
+  if (!h) return;
+  if (onTap) h.onTap = onTap;
+  if (h.fill !== fill) {
+    h.fill = fill;
+    h.bg.setFillStyle(fill, 1);
+  }
+  if (h.text.text !== label) {
+    setKitText(h.text, label);
+    const maxW = h.w - 10;
+    h.text.setScale(h.text.width > maxW ? maxW / h.text.width : 1);
+  }
+}
+
 // ------------------------------------------------------------------------------------------- no barracks
+
+type BQueueData = {
+  queued: BuildQueueEntryView;
+  confirm: boolean;
+  ui: TrainUi;
+};
+type BQueueHandle = {
+  label: Phaser.GameObjects.Text;
+  tick: () => void;
+  cancelBtn: Phaser.GameObjects.Container | null;
+};
+const bqueueHandles = new WeakMap<Phaser.GameObjects.Container, BQueueHandle>();
+
+type NoBarracksData = {
+  emptyPos: number;
+  act: ReturnType<typeof slotAction>;
+  dur: number;
+  short: readonly { id: keyof KingdomEconomyView['stock']; need: number }[];
+  blockedReason: string | null;
+  ui: TrainUi;
+};
+type NoBarracksHandle = {
+  card: Phaser.GameObjects.Container;
+  costContainer: Phaser.GameObjects.Container | null;
+  durText: Phaser.GameObjects.Text | null;
+  blockedText: Phaser.GameObjects.Text | null;
+  ctaBtn: Phaser.GameObjects.Container;
+  w: number;
+};
+const noBarracksHandles = new WeakMap<Phaser.GameObjects.Container, NoBarracksHandle>();
 
 function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
   const queued = ui.economy.queue.find(
@@ -195,12 +256,14 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
   );
   if (queued) {
     const confirm = ui.confirmBuildCancel === queued.id;
+    const data: BQueueData = { queued, confirm, ui };
     return [
       {
         k: 'custom',
         h: 112,
-        sig: `bqueue:${queued.id}:${queued.status}:${queued.completesAt}:${confirm}:${ui.busy}`,
-        draw: ({ scene, parent, w, scrolled }) => {
+        sig: `bqueue:${queued.id}:${ui.onCancelBuild ? 1 : 0}`,
+        data,
+        draw: ({ scene, parent, w, scrolled, latest }) => {
           const card = rowFrame(scene, 0, w, 112, true);
           const tex = buildingTexture(ui.faction, 'barracks');
           if (scene.textures.exists(tex)) {
@@ -222,41 +285,52 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
             color: confirm ? COLORS.bad : '#7a5208',
           }).setOrigin(1, 0.5);
           card.add([g, label]);
-          everySecond(scene, label, () => {
+          const tick = () => {
+            const d = (latest().data as BQueueData | undefined) ?? data;
+            const q = d.queued;
             g.clear();
-            if (confirm) setKitText(label, 'دوس تاني للتأكيد (نص التكلفة)');
-            else if (queued.status === 'in_progress' && queued.completesAt && queued.startedAt) {
-              const left = queued.completesAt - gameNow();
-              const f = Math.min(
-                1,
-                Math.max(0, 1 - left / Math.max(1, queued.completesAt - queued.startedAt)),
-              );
+            label.setColor(d.confirm ? COLORS.bad : '#7a5208');
+            if (d.confirm) setKitText(label, 'دوس تاني للتأكيد (نص التكلفة)');
+            else if (q.status === 'in_progress' && q.completesAt && q.startedAt) {
+              const left = q.completesAt - gameNow();
+              const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, q.completesAt - q.startedAt)));
               setKitText(label, `باقي ${countdown(left)}`);
               const len = Math.max(20, right - 24);
               g.fillStyle(0x3a2210, 0.2).fillRoundedRect(right - len, 68, len, 8, 4);
               if (f > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(right - len * f, 68, len * f, 8, 4);
             } else {
-              setKitText(label, `مستنية في الطابور (${arDigits(queued.queuePosition ?? 1)})`);
+              setKitText(label, `مستنية في الطابور (${arDigits(q.queuePosition ?? 1)})`);
             }
-          });
+          };
+          let cancelBtn: Phaser.GameObjects.Container | null = null;
           if (ui.onCancelBuild) {
-            card.add(
-              pillBtn(
-                scene,
-                12,
-                58,
-                108,
-                44,
-                confirm ? 'أكيد، الغيها' : 'إلغاء البناء',
-                0x8a2a20,
-                scrolled,
-                () => {
-                  if (!ui.busy) ui.onCancelBuild?.(queued);
-                },
-              ),
+            cancelBtn = pillBtn(
+              scene,
+              12,
+              58,
+              108,
+              44,
+              confirm ? 'أكيد، الغيها' : 'إلغاء البناء',
+              0x8a2a20,
+              scrolled,
+              () => {
+                const d = (latest().data as BQueueData | undefined) ?? data;
+                if (!d.ui.busy) d.ui.onCancelBuild?.(d.queued);
+              },
             );
+            card.add(cancelBtn);
           }
           parent.add(card);
+          bqueueHandles.set(parent, { label, tick, cancelBtn });
+          everySecond(scene, parent, tick);
+        },
+        patch: ({ parent, latest }) => {
+          const h = bqueueHandles.get(parent);
+          if (!h) return false;
+          const d = (latest().data as BQueueData | undefined) ?? data;
+          h.tick();
+          if (h.cancelBtn) patchPillBtn(h.cancelBtn, d.confirm ? 'أكيد، الغيها' : 'إلغاء البناء', 0x8a2a20);
+          return true;
         },
       },
     ];
@@ -275,13 +349,15 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
       : short.length
         ? `ناقصك ${short.map((s) => `${arDigits(s.need)}`).join(' و')} لبناء الثكنة`
         : null;
+    const data: NoBarracksData = { emptyPos, act, dur, short, blockedReason, ui };
 
     return [
       {
         k: 'custom',
         h: 196,
-        sig: `nobarracks:${r.id}:${emptyPos}:${act.ok ? short.map((s) => s.id).join() : act.reason}:${ui.busy}:${ui.faction}`,
-        draw: ({ scene, parent, w, scrolled }) => {
+        sig: `nobarracks:${r.id}:${emptyPos}:${ui.faction}:${act.ok ? 1 : 0}`,
+        data,
+        draw: ({ scene, parent, w, scrolled, latest }) => {
           const card = rowFrame(scene, 0, w, 196, false);
           const tex = buildingTexture(ui.faction, 'barracks');
           if (scene.textures.exists(tex)) {
@@ -306,42 +382,66 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
           ).setOrigin(1, 0.5);
           card.add(desc);
 
+          let costContainer: Phaser.GameObjects.Container | null = null;
+          let durText: Phaser.GameObjects.Text | null = null;
+          let blockedText: Phaser.GameObjects.Text | null = null;
           if (act.ok) {
             const shortSet = new Set(short.map((s) => s.id));
-            card.add(costLine(scene, w - 14, 108, act.cost, shortSet, w - 110));
-            card.add(
-              kitText(scene, 14, 108, shortTime(dur), {
-                size: 13,
-                bold: true,
-                color: '#7a5208',
-              }).setOrigin(0, 0.5),
-            );
+            costContainer = costLine(scene, w - 14, 108, act.cost, shortSet, w - 110);
+            durText = kitText(scene, 14, 108, shortTime(dur), {
+              size: 13,
+              bold: true,
+              color: '#7a5208',
+            }).setOrigin(0, 0.5);
+            card.add([costContainer, durText]);
           } else {
-            card.add(
-              kitText(scene, w - 14, 108, blockedReason ?? 'مش متاح دلوقتي', {
-                size: 13,
-                bold: true,
-                color: COLORS.bad,
-              }).setOrigin(1, 0.5),
-            );
+            blockedText = kitText(scene, w - 14, 108, blockedReason ?? 'مش متاح دلوقتي', {
+              size: 13,
+              bold: true,
+              color: COLORS.bad,
+            }).setOrigin(1, 0.5);
+            card.add(blockedText);
           }
 
-          card.add(
-            rowButton(scene, {
-              x: 12,
-              y: 134,
-              w: w - 24,
-              label: act.ok ? `ابني ثكنة هنا (${shortTime(dur)})` : 'ابني ثكنة هنا',
-              dim: ui.busy || !!blockedReason,
-              scrolled,
-              onTap: () => {
-                if (ui.busy) return;
-                if (blockedReason) ui.onExplain(blockedReason);
-                else ui.onBuildBarracks?.(emptyPos);
-              },
-            }),
-          );
+          const ctaBtn = rowButton(scene, {
+            x: 12,
+            y: 134,
+            w: w - 24,
+            label: act.ok ? `ابني ثكنة هنا (${shortTime(dur)})` : 'ابني ثكنة هنا',
+            dim: ui.busy || !!blockedReason,
+            scrolled,
+            onTap: () => {
+              const d = (latest().data as NoBarracksData | undefined) ?? data;
+              if (d.ui.busy) return;
+              if (d.blockedReason) d.ui.onExplain(d.blockedReason);
+              else d.ui.onBuildBarracks?.(d.emptyPos);
+            },
+          });
+          card.add(ctaBtn);
           parent.add(card);
+          noBarracksHandles.set(parent, { card, costContainer, durText, blockedText, ctaBtn, w });
+        },
+        patch: ({ scene, parent, latest }) => {
+          const h = noBarracksHandles.get(parent);
+          if (!h) return false;
+          const d = (latest().data as NoBarracksData | undefined) ?? data;
+          if (d.act.ok) {
+            const shortSet = new Set(d.short.map((s) => s.id));
+            if (h.costContainer && !patchCostLine(h.costContainer, d.act.cost, shortSet, h.w - 110)) {
+              recycleKitTexts(scene, [h.costContainer]);
+              h.costContainer.destroy();
+              h.costContainer = costLine(scene, h.w - 14, 108, d.act.cost, shortSet, h.w - 110);
+              h.card.add(h.costContainer);
+            }
+            if (h.durText) setKitText(h.durText, shortTime(d.dur));
+          } else if (h.blockedText) {
+            setKitText(h.blockedText, d.blockedReason ?? 'مش متاح دلوقتي');
+          }
+          patchRowButton(h.ctaBtn, {
+            label: d.act.ok ? `ابني ثكنة هنا (${shortTime(d.dur)})` : 'ابني ثكنة هنا',
+            dim: d.ui.busy || !!d.blockedReason,
+          });
+          return true;
         },
       },
     ];
@@ -374,6 +474,19 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
 
 // ------------------------------------------------------------------------------------------- zero-scroll trainer
 
+type UStripData = {
+  ui: TrainUi;
+  selected: SimUnit;
+  level: number;
+  barracksSlot: number;
+  upOpt: ReturnType<typeof ringOptions>[number] | null;
+};
+type UStripHandle = {
+  upBtn: Phaser.GameObjects.Container | null;
+  tiles: { u: SimUnit; bg: Phaser.GameObjects.Rectangle }[];
+};
+const stripHandles = new WeakMap<Phaser.GameObjects.Container, UStripHandle>();
+
 function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, selected: SimUnit): Block {
   const units = rosterUnits();
   const cap = maxBatch(level);
@@ -391,12 +504,15 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
       : null;
 
   const h = units.length >= 7 ? 138 : 120;
-  const sig = `ustrip:${r.id}:${level}:${selected}:${ui.faction}:${units.length}:${qEntry?.status ?? ''}:${upOpt?.blocked ?? ''}:${upOpt?.short?.length ?? 0}:${ui.busy}`;
+  const headerMode = qEntry ? 'q' : upOpt ? 'u' : 'm';
+  const sig = `ustrip:${r.id}:${level}:${ui.faction}:${units.length}:${headerMode}`;
+  const data: UStripData = { ui, selected, level, barracksSlot, upOpt };
   return {
     k: 'custom',
     h,
     sig,
-    draw: ({ scene, parent, w, scrolled }) => {
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       // Top header bar (0..44)
       parent.add(
         kitText(scene, w, 22, `ثكنة م ${arDigits(level)} · الدفعة لحد ${arDigits(cap)}`, {
@@ -405,6 +521,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
           color: COLORS.ink,
         }).setOrigin(1, 0.5),
       );
+      let upBtn: Phaser.GameObjects.Container | null = null;
       if (qEntry) {
         parent.add(
           kitText(scene, 0, 22, 'بتترقّى…', { size: 13, bold: true, color: '#7a5208' }).setOrigin(0, 0.5),
@@ -412,25 +529,25 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
       } else if (upOpt) {
         const off = ui.busy || !!upOpt.blocked || !!upOpt.short?.length;
         const lbl = upOpt.durationMs ? `رقّي (${shortTime(upOpt.durationMs)})` : 'رقّي';
-        parent.add(
-          pillBtn(
-            scene,
-            0,
-            0,
-            106,
-            44,
-            lbl,
-            off ? 0x6f685f : 0x2d748f,
-            scrolled,
-            () => {
-              if (ui.busy) return;
-              const reason = offText(upOpt);
-              if (reason) ui.onExplain(reason);
-              else if (barracksSlot >= 0) ui.onUpgradeBarracks?.(barracksSlot);
-            },
-            12,
-          ),
+        upBtn = pillBtn(
+          scene,
+          0,
+          0,
+          106,
+          44,
+          lbl,
+          off ? 0x6f685f : 0x2d748f,
+          scrolled,
+          () => {
+            const d = (latest().data as UStripData | undefined) ?? data;
+            if (d.ui.busy || !d.upOpt) return;
+            const reason = offText(d.upOpt);
+            if (reason) d.ui.onExplain(reason);
+            else if (d.barracksSlot >= 0) d.ui.onUpgradeBarracks?.(d.barracksSlot);
+          },
+          12,
         );
+        parent.add(upBtn);
       } else {
         parent.add(
           kitText(scene, 0, 22, 'أعلى مستوى ✓', { size: 12, bold: true, color: COLORS.good }).setOrigin(
@@ -443,6 +560,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
       // Horizontal RTL unit portrait strip (reflows to 2 rows when single-row < 44 px)
       const rects = trainStripGeometry(w, units.length);
       const stripY = 45;
+      const tiles: { u: SimUnit; bg: Phaser.GameObjects.Rectangle }[] = [];
       units.forEach((u, i) => {
         const rect = rects[i];
         if (!rect) return;
@@ -489,15 +607,106 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
           .setOrigin(0, 0)
           .setInteractive({ useHandCursor: true });
         hit.on('pointerup', () => {
-          if (scrolled() || ui.busy) return;
-          if (!open) ui.onExplain(unitLockedText(u));
-          else ui.onPick(u);
+          if (scrolled()) return;
+          const d = (latest().data as UStripData | undefined) ?? data;
+          if (d.ui.busy) return;
+          if (!unitUnlocked(u, d.level)) d.ui.onExplain(unitLockedText(u));
+          else d.ui.onPick(u);
         });
         tile.add(hit);
         parent.add(tile);
+        tiles.push({ u, bg });
       });
+      stripHandles.set(parent, { upBtn, tiles });
+    },
+    patch: ({ parent, latest }) => {
+      const h = stripHandles.get(parent);
+      if (!h) return false;
+      const d = (latest().data as UStripData | undefined) ?? data;
+      if (h.upBtn && d.upOpt) {
+        const off = d.ui.busy || !!d.upOpt.blocked || !!d.upOpt.short?.length;
+        const lbl = d.upOpt.durationMs ? `رقّي (${shortTime(d.upOpt.durationMs)})` : 'رقّي';
+        patchPillBtn(h.upBtn, lbl, off ? 0x6f685f : 0x2d748f);
+      }
+      for (const tile of h.tiles) {
+        const active = tile.u === d.selected;
+        tile.bg
+          .setFillStyle(active ? 0xfff3cc : WORLD.paper, 1)
+          .setStrokeStyle(active ? 3 : 1.8, active ? 0xc99a2e : 0x8a6a3b, 1);
+      }
+      return true;
     },
   };
+}
+
+type OrderData = {
+  u: SimUnit;
+  count: number;
+  can: number;
+  blocker: string | null;
+  summary: ReturnType<typeof trainSummary>;
+  shortIds: Set<keyof KingdomEconomyView['stock']>;
+  presets: number[];
+  cap: number;
+  ui: TrainUi;
+  v3: boolean;
+};
+type OrderHandle = {
+  lastUnit: SimUnit;
+  card: Phaser.GameObjects.Container;
+  w: number;
+  iconHolder: Phaser.GameObjects.Container;
+  nameText: Phaser.GameObjects.Text;
+  secText: Phaser.GameObjects.Text;
+  roleText: Phaser.GameObjects.Text;
+  countersHolder: Phaser.GameObjects.Container;
+  valText: Phaser.GameObjects.Text;
+  minusBtn: Phaser.GameObjects.Container;
+  plusBtn: Phaser.GameObjects.Container;
+  presetBtns: { btn: Phaser.GameObjects.Container; last: boolean; presetVal: number | undefined }[];
+  costContainer: Phaser.GameObjects.Container;
+  durText: Phaser.GameObjects.Text;
+  ctaBtn: Phaser.GameObjects.Container;
+};
+const orderHandles = new WeakMap<Phaser.GameObjects.Container, OrderHandle>();
+
+function drawCounterMarks(
+  scene: Phaser.Scene,
+  holder: Phaser.GameObjects.Container,
+  faction: Faction,
+  u: SimUnit,
+  w: number,
+  v3: boolean,
+): void {
+  const { beats, beatenBy } = countersOf(u, v3);
+  if (beats.length || beatenBy.length) {
+    let cx = w - 14;
+    const drawMark = (label: string, others: readonly SimUnit[], good: boolean) => {
+      const t = kitText(scene, cx, 48, label, {
+        size: 12,
+        bold: true,
+        color: good ? COLORS.good : COLORS.bad,
+      }).setOrigin(1, 0.5);
+      holder.add(t);
+      cx -= t.width + 5;
+      for (const other of others) {
+        const mi = unitIcon(scene, faction, other, cx - 10, 48, 18);
+        if (mi) holder.add(mi);
+        cx -= 22;
+      }
+      cx -= 8;
+    };
+    if (beats.length) drawMark('بيغلب', beats, true);
+    if (beatenBy.length) drawMark('بيخسر قدام', beatenBy, false);
+  } else {
+    const hint =
+      u === 'catapult'
+        ? 'بتكسر الأسوار ورماة الأبراج من بعيد'
+        : u === 'healer'
+          ? 'بيعالج الفرق اللي جنبه في المعركة'
+          : 'وحدة عامة رخيصة بدون مضاد';
+    holder.add(kitText(scene, w - 14, 48, hint, { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5));
+  }
 }
 
 function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: SimUnit): Block {
@@ -511,63 +720,39 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
   const presets = [5, 10, 20].filter((n) => n <= cap);
   const v3 = isCombatV3();
   const h = 222;
+  const data: OrderData = { u, count, can, blocker, summary, shortIds, presets, cap, ui, v3 };
 
   return {
     k: 'custom',
     h,
-    sig: `uorder:${r.id}:${level}:${u}:${count}:${can}:${blocker ?? ''}:${summary.durationMs}:${[...shortIds].join()}:${ui.busy}:${ui.faction}:${v3}`,
-    draw: ({ scene, parent, w, scrolled }) => {
+    sig: `uorder:${r.id}:${level}:${ui.faction}:${v3}`,
+    data,
+    draw: ({ scene, parent, w, scrolled, latest }) => {
       const card = rowFrame(scene, 0, w, h, false);
 
       // 1) Unit identity (y = 6..41)
+      const iconHolder = scene.add.container(0, 0);
       const icon = unitIcon(scene, ui.faction, u, w - 32, 24, 38);
-      if (icon) card.add(icon);
+      if (icon) iconHolder.add(icon);
+      card.add(iconHolder);
       const tx = w - 60;
-      card.add(kitText(scene, tx, 14, UNIT_NAME[u], { size: 16, bold: true }).setOrigin(1, 0.5));
-      card.add(
-        kitText(scene, 12, 14, `${arDigits(def.seconds)} ث للجندي`, {
-          size: 12,
-          bold: true,
-          color: COLORS.inkSoft,
-        }).setOrigin(0, 0.5),
-      );
-      const role = kitText(scene, tx, 32, UNIT_ROLE[u], { size: 12, color: COLORS.inkSoft }).setOrigin(
+      const nameText = kitText(scene, tx, 14, UNIT_NAME[u], { size: 16, bold: true }).setOrigin(1, 0.5);
+      const secText = kitText(scene, 12, 14, `${arDigits(def.seconds)} ث للجندي`, {
+        size: 12,
+        bold: true,
+        color: COLORS.inkSoft,
+      }).setOrigin(0, 0.5);
+      const roleText = kitText(scene, tx, 32, UNIT_ROLE[u], { size: 12, color: COLORS.inkSoft }).setOrigin(
         1,
         0.5,
       );
-      if (role.width > tx - 14) role.setScale((tx - 14) / role.width);
-      card.add(role);
+      if (roleText.width > tx - 14) roleText.setScale((tx - 14) / roleText.width);
+      card.add([nameText, secText, roleText]);
 
       // 2) Counter hints (y = 40..57)
-      const { beats, beatenBy } = countersOf(u, v3);
-      if (beats.length || beatenBy.length) {
-        let cx = w - 14;
-        const drawMark = (label: string, others: readonly SimUnit[], good: boolean) => {
-          const t = kitText(scene, cx, 48, label, {
-            size: 12,
-            bold: true,
-            color: good ? COLORS.good : COLORS.bad,
-          }).setOrigin(1, 0.5);
-          card.add(t);
-          cx -= t.width + 5;
-          for (const other of others) {
-            const mi = unitIcon(scene, ui.faction, other, cx - 10, 48, 18);
-            if (mi) card.add(mi);
-            cx -= 22;
-          }
-          cx -= 8;
-        };
-        if (beats.length) drawMark('بيغلب', beats, true);
-        if (beatenBy.length) drawMark('بيخسر قدام', beatenBy, false);
-      } else {
-        const hint =
-          u === 'catapult'
-            ? 'بتكسر الأسوار ورماة الأبراج من بعيد'
-            : u === 'healer'
-              ? 'بيعالج الفرق اللي جنبه في المعركة'
-              : 'وحدة عامة رخيصة بدون مضاد';
-        card.add(kitText(scene, w - 14, 48, hint, { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5));
-      }
+      const countersHolder = scene.add.container(0, 0);
+      drawCounterMarks(scene, countersHolder, ui.faction, u, w, v3);
+      card.add(countersHolder);
 
       // 3) Stepper row (y = 60..104, 44 px tall)
       const stepY = 60;
@@ -578,45 +763,44 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
         .rectangle(mid, stepY + 22, boxW, 42, 0xfbf3df, 1)
         .setRounded(8)
         .setStrokeStyle(2, 0x8a6a3b, 1);
-      const val = kitText(scene, mid, stepY + 22, arDigits(count), {
+      const valText = kitText(scene, mid, stepY + 22, arDigits(count), {
         size: 20,
         bold: true,
         color: COLORS.ink,
         align: 'center',
       }).setOrigin(0.5);
-      card.add([box, val]);
-      card.add(
-        pillBtn(
-          scene,
-          mid - boxW / 2 - 8 - stepW,
-          stepY,
-          stepW,
-          44,
-          '−',
-          count <= 1 ? 0x6f685f : 0xb8453b,
-          scrolled,
-          () => {
-            if (!ui.busy && count > 1) ui.onCount(count - 1);
-          },
-          20,
-        ),
+      card.add([box, valText]);
+      const minusBtn = pillBtn(
+        scene,
+        mid - boxW / 2 - 8 - stepW,
+        stepY,
+        stepW,
+        44,
+        '−',
+        count <= 1 ? 0x6f685f : 0xb8453b,
+        scrolled,
+        () => {
+          const d = (latest().data as OrderData | undefined) ?? data;
+          if (!d.ui.busy && d.count > 1) d.ui.onCount(d.count - 1);
+        },
+        20,
       );
-      card.add(
-        pillBtn(
-          scene,
-          mid + boxW / 2 + 8,
-          stepY,
-          stepW,
-          44,
-          '+',
-          count >= cap ? 0x6f685f : 0x3d6fa5,
-          scrolled,
-          () => {
-            if (!ui.busy && count < cap) ui.onCount(count + 1);
-          },
-          20,
-        ),
+      const plusBtn = pillBtn(
+        scene,
+        mid + boxW / 2 + 8,
+        stepY,
+        stepW,
+        44,
+        '+',
+        count >= cap ? 0x6f685f : 0x3d6fa5,
+        scrolled,
+        () => {
+          const d = (latest().data as OrderData | undefined) ?? data;
+          if (!d.ui.busy && d.count < d.cap) d.ui.onCount(d.count + 1);
+        },
+        20,
       );
+      card.add([minusBtn, plusBtn]);
 
       // 4) Quick presets row (y = 109..153, 44 px tall)
       const qGap = 6;
@@ -624,77 +808,153 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
       const weights = [...presets.map(() => 1), 1.65];
       const uw = (innerW - qGap * (weights.length - 1)) / weights.reduce((a, b) => a + b, 0);
       let qx = w - 12;
+      const presetBtns: {
+        btn: Phaser.GameObjects.Container;
+        last: boolean;
+        presetVal: number | undefined;
+      }[] = [];
       weights.forEach((wt, idx) => {
         const bw = Math.floor(uw * wt);
         qx -= bw;
         const last = idx === weights.length - 1;
         const presetVal = presets[idx];
         const activePreset = last ? count === can && can > 0 : count === presetVal;
-        card.add(
-          pillBtn(
-            scene,
-            qx,
-            109,
-            bw,
-            44,
-            last ? (can > 0 ? `الأقصى ${arDigits(can)}` : 'الأقصى') : arDigits(presetVal ?? 0),
-            activePreset ? 0x1f4e63 : 0x2d748f,
-            scrolled,
-            () => {
-              if (ui.busy) return;
-              if (last) {
-                if (can > 0) ui.onCount(can);
-                else ui.onExplain('مفيش موارد تكفي جندي واحد');
-              } else if (presetVal) {
-                ui.onCount(presetVal);
-              }
-            },
-            12,
-          ),
+        const btn = pillBtn(
+          scene,
+          qx,
+          109,
+          bw,
+          44,
+          last ? (can > 0 ? `الأقصى ${arDigits(can)}` : 'الأقصى') : arDigits(presetVal ?? 0),
+          activePreset ? 0x1f4e63 : 0x2d748f,
+          scrolled,
+          () => {
+            const d = (latest().data as OrderData | undefined) ?? data;
+            if (d.ui.busy) return;
+            if (last) {
+              if (d.can > 0) d.ui.onCount(d.can);
+              else d.ui.onExplain('مفيش موارد تكفي جندي واحد');
+            } else if (presetVal) {
+              d.ui.onCount(presetVal);
+            }
+          },
+          12,
         );
+        card.add(btn);
+        presetBtns.push({ btn, last, presetVal });
         qx -= qGap;
       });
 
       // 5) Cost + total time (y = 155..171)
-      card.add(costLine(scene, w - 12, 163, summary.cost, shortIds, w - 110));
-      card.add(
-        kitText(scene, 12, 163, durationText(summary.durationMs), {
-          size: 13,
-          bold: true,
-          color: '#7a5208',
-        }).setOrigin(0, 0.5),
-      );
+      const costContainer = costLine(scene, w - 12, 163, summary.cost, shortIds, w - 110);
+      const durText = kitText(scene, 12, 163, durationText(summary.durationMs), {
+        size: 13,
+        bold: true,
+        color: '#7a5208',
+      }).setOrigin(0, 0.5);
+      card.add([costContainer, durText]);
 
       // 6) Primary CTA (y = 175..219, 44 px tall)
       const disabled = ui.busy || !!blocker || summary.short.length > 0;
       const ctaFill = disabled ? 0x6f685f : 0x2d748f;
-      card.add(
-        pillBtn(
-          scene,
-          12,
-          175,
-          w - 24,
-          44,
-          `درّب ${arDigits(count)} ${UNIT_PLURAL[u]}`,
-          ctaFill,
-          scrolled,
-          () => {
-            if (ui.busy) return;
-            if (blocker) ui.onExplain(blocker);
-            else if (summary.short.length)
-              ui.onExplain(
-                `ناقصك ${summary.short.map((s) => `${arDigits(s.need)}`).join(' و')} من الموارد الحمرا`,
-              );
-            else ui.onTrain(u);
-          },
-          15,
-        ),
+      const ctaBtn = pillBtn(
+        scene,
+        12,
+        175,
+        w - 24,
+        44,
+        `درّب ${arDigits(count)} ${UNIT_PLURAL[u]}`,
+        ctaFill,
+        scrolled,
+        () => {
+          const d = (latest().data as OrderData | undefined) ?? data;
+          if (d.ui.busy) return;
+          if (d.blocker) d.ui.onExplain(d.blocker);
+          else if (d.summary.short.length)
+            d.ui.onExplain(
+              `ناقصك ${d.summary.short.map((s) => `${arDigits(s.need)}`).join(' و')} من الموارد الحمرا`,
+            );
+          else d.ui.onTrain(d.u);
+        },
+        15,
       );
+      card.add(ctaBtn);
 
       parent.add(card);
+      orderHandles.set(parent, {
+        lastUnit: u,
+        card,
+        w,
+        iconHolder,
+        nameText,
+        secText,
+        roleText,
+        countersHolder,
+        valText,
+        minusBtn,
+        plusBtn,
+        presetBtns,
+        costContainer,
+        durText,
+        ctaBtn,
+      });
+    },
+    patch: ({ scene, parent, latest }) => {
+      const h = orderHandles.get(parent);
+      if (!h) return false;
+      const d = (latest().data as OrderData | undefined) ?? data;
+      if (d.u !== h.lastUnit) {
+        h.lastUnit = d.u;
+        h.iconHolder.removeAll(true);
+        const icon = unitIcon(scene, d.ui.faction, d.u, h.w - 32, 24, 38);
+        if (icon) h.iconHolder.add(icon);
+        setKitText(h.nameText, UNIT_NAME[d.u]);
+        setKitText(h.secText, `${arDigits(TRAIN_UNITS[d.u].seconds)} ث للجندي`);
+        setKitText(h.roleText, UNIT_ROLE[d.u]);
+        const tx = h.w - 60;
+        h.roleText.setScale(h.roleText.width > tx - 14 ? (tx - 14) / h.roleText.width : 1);
+        recycleKitTexts(scene, [h.countersHolder]);
+        h.countersHolder.removeAll(true);
+        drawCounterMarks(scene, h.countersHolder, d.ui.faction, d.u, h.w, d.v3);
+      }
+
+      const countStr = arDigits(d.count);
+      if (h.valText.text !== countStr) setKitText(h.valText, countStr);
+      patchPillBtn(h.minusBtn, '−', d.count <= 1 ? 0x6f685f : 0xb8453b);
+      patchPillBtn(h.plusBtn, '+', d.count >= d.cap ? 0x6f685f : 0x3d6fa5);
+
+      for (const p of h.presetBtns) {
+        const activePreset = p.last ? d.count === d.can && d.can > 0 : d.count === p.presetVal;
+        const lbl = p.last
+          ? d.can > 0
+            ? `الأقصى ${arDigits(d.can)}`
+            : 'الأقصى'
+          : arDigits(p.presetVal ?? 0);
+        patchPillBtn(p.btn, lbl, activePreset ? 0x1f4e63 : 0x2d748f);
+      }
+
+      if (!patchCostLine(h.costContainer, d.summary.cost, d.shortIds, h.w - 110)) {
+        recycleKitTexts(scene, [h.costContainer]);
+        h.costContainer.destroy();
+        h.costContainer = costLine(scene, h.w - 12, 163, d.summary.cost, d.shortIds, h.w - 110);
+        h.card.add(h.costContainer);
+      }
+      const durStr = durationText(d.summary.durationMs);
+      if (h.durText.text !== durStr) setKitText(h.durText, durStr);
+
+      const disabled = d.ui.busy || !!d.blocker || d.summary.short.length > 0;
+      patchPillBtn(h.ctaBtn, `درّب ${arDigits(d.count)} ${UNIT_PLURAL[d.u]}`, disabled ? 0x6f685f : 0x2d748f);
+      return true;
     },
   };
 }
+
+type TrainQueueData = { rows: TrainingEntryView[]; ui: TrainUi };
+type TrainQueueHandle = {
+  tick: () => void;
+  rowBtns: { btn: Phaser.GameObjects.Container; label: Phaser.GameObjects.Text; id: string }[];
+};
+const tqHandles = new WeakMap<Phaser.GameObjects.Container, TrainQueueHandle>();
 
 /** The running and waiting batches of this region's barracks, with countdown and cancel. */
 function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
@@ -702,18 +962,25 @@ function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
   if (!rows.length) {
     return { k: 'text', text: 'طابور الثكنة فاضي حالياً.', tone: 'muted', size: 13 };
   }
+  const data: TrainQueueData = { rows, ui };
   return {
     k: 'custom',
     h: rows.length * (Q_ROW_H + GAP) - GAP,
-    sig: `tq:${ui.busy}:${ui.confirmCancel}:${rows.map((t) => `${t.id}:${t.status}:${t.completesAt}:${t.queuePosition}`).join()}`,
+    sig: `tq:${rows.map((t) => t.id).join(',')}`,
+    data,
     draw: (ctx) => {
-      const { scene, parent, w } = ctx;
+      const { scene, parent, w, latest } = ctx;
+      const right = w - 12;
+      const room = w - 12 - BTN_W - 20;
+      const items: {
+        id: string;
+        g: Phaser.GameObjects.Graphics;
+        label: Phaser.GameObjects.Text;
+        btn: Phaser.GameObjects.Container;
+      }[] = [];
       rows.forEach((t, i) => {
-        const running = t.status === 'in_progress';
         const confirm = ui.confirmCancel === t.id;
         const row = rowFrame(scene, i * (Q_ROW_H + GAP), w, Q_ROW_H, false);
-        const right = w - 12;
-        const room = w - 12 - BTN_W - 20;
         const icon = unitIcon(scene, ui.faction, t.unit, w - 28, 28, 34);
         if (icon) row.add(icon);
         const textRight = right - 38;
@@ -731,38 +998,70 @@ function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
           color: confirm ? COLORS.bad : '#7a5208',
         }).setOrigin(1, 0.5);
         row.add(label);
-        everySecond(scene, label, () => {
-          g.clear();
-          if (confirm) setKitText(label, 'هيرجعلك نص التكلفة بس');
+        const btn = rowButton(scene, {
+          x: 10,
+          y: (Q_ROW_H - ROW_BTN_H) / 2,
+          w: BTN_W,
+          color: 'red',
+          label: confirm ? 'أيوه، الغيه' : 'إلغاء',
+          dim: ui.busy,
+          scrolled: ctx.scrolled,
+          onTap: () => {
+            const d = (latest().data as TrainQueueData | undefined) ?? data;
+            const cur = d.rows[i] ?? t;
+            if (!d.ui.busy) d.ui.onCancel(cur);
+          },
+        });
+        row.add(btn);
+        parent.add(row);
+        items.push({ id: t.id, g, label, btn });
+      });
+
+      const tick = () => {
+        const d = (latest().data as TrainQueueData | undefined) ?? data;
+        items.forEach((it, i) => {
+          const t = d.rows[i];
+          if (!t) return;
+          const running = t.status === 'in_progress';
+          const confirm = d.ui.confirmCancel === t.id;
+          it.g.clear();
+          it.label.setColor(confirm ? COLORS.bad : '#7a5208');
+          if (confirm) setKitText(it.label, 'هيرجعلك نص التكلفة بس');
           else if (running && t.completesAt && t.startedAt) {
             const left = t.completesAt - gameNow();
             const f = Math.min(1, Math.max(0, 1 - left / Math.max(1, t.completesAt - t.startedAt)));
-            setKitText(label, `باقي ${countdown(left)}`);
-            const end = right - label.width - 8;
+            setKitText(it.label, `باقي ${countdown(left)}`);
+            const end = right - it.label.width - 8;
             const len = Math.max(0, Math.min(room, end - 14));
-            g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 45, len, 7, 3.5);
-            if (f > 0) g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - len * f, 45, len * f, 7, 3.5);
+            it.g.fillStyle(0x3a2210, 0.2).fillRoundedRect(end - len, 45, len, 7, 3.5);
+            if (f > 0) it.g.fillStyle(0x2e6a3a, 1).fillRoundedRect(end - len * f, 45, len * f, 7, 3.5);
           } else {
-            setKitText(label, `مستني (${arDigits(t.queuePosition ?? 1)}) · ${durationText(t.durationMs)}`);
+            setKitText(it.label, `مستني (${arDigits(t.queuePosition ?? 1)}) · ${durationText(t.durationMs)}`);
           }
-          if (label.width > room + 16) label.setScale((room + 16) / label.width);
+          it.label.setScale(it.label.width > room + 16 ? (room + 16) / it.label.width : 1);
         });
-        row.add(
-          rowButton(scene, {
-            x: 10,
-            y: (Q_ROW_H - ROW_BTN_H) / 2,
-            w: BTN_W,
-            color: 'red',
-            label: confirm ? 'أيوه، الغيه' : 'إلغاء',
-            dim: ui.busy,
-            scrolled: ctx.scrolled,
-            onTap: () => {
-              if (!ui.busy) ui.onCancel(t);
-            },
-          }),
-        );
-        parent.add(row);
+      };
+      tqHandles.set(parent, {
+        tick,
+        rowBtns: items.map((it) => ({ id: it.id, btn: it.btn, label: it.label })),
       });
+      everySecond(scene, parent, tick);
+    },
+    patch: ({ parent, latest }) => {
+      const h = tqHandles.get(parent);
+      if (!h) return false;
+      const d = (latest().data as TrainQueueData | undefined) ?? data;
+      h.tick();
+      h.rowBtns.forEach((rb, i) => {
+        const t = d.rows[i];
+        if (!t) return;
+        const confirm = d.ui.confirmCancel === t.id;
+        patchRowButton(rb.btn, {
+          label: confirm ? 'أيوه، الغيه' : 'إلغاء',
+          dim: d.ui.busy,
+        });
+      });
+      return true;
     },
   };
 }

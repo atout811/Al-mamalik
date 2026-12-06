@@ -3,10 +3,11 @@
  * The frame and its edge scenery are outside the simulation board; features, cells and the ford are untouched.
  */
 import type Phaser from 'phaser';
-import type { SimLog } from '@mamalik/shared';
+import type { SimLog, TerrainId } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/theme.ts';
 import { T_FOAM, tilesetTexture } from '../ui/tsAssets.ts';
 import { WALL_FRAMES } from '../kingdom/townLayout.ts';
+import { terrainTileset } from './dressing.ts';
 import type { ArenaLayout } from './layout.ts';
 
 type StageLog = Pick<SimLog, 'board' | 'terrain' | 'features'>;
@@ -100,6 +101,7 @@ export function paintHybridStage(
   log: StageLog,
   textured = false,
   reduced = false,
+  mapTerrain?: TerrainId | null,
 ): HybridStageBounds {
   const b = hybridStageBounds(L, log.board);
   const w = b.right - b.left;
@@ -111,10 +113,9 @@ export function paintHybridStage(
   base.fillStyle(CLIFF_DARK, 1).fillRect(b.left, b.top, w, b.cliffBottom - b.top);
   base.fillStyle(WORLD.grass, 1).fillRect(b.left, b.top, w, h);
   if (textured) {
-    scene.add
-      .tileSprite(b.left, b.top, w, h, tilesetTexture(1), WALL_FRAMES.grass)
-      .setOrigin(0)
-      .setDepth(-12);
+    const setId = terrainTileset(mapTerrain, log.terrain);
+    const texKey = scene.textures.exists(tilesetTexture(setId)) ? tilesetTexture(setId) : tilesetTexture(1);
+    scene.add.tileSprite(b.left, b.top, w, h, texKey, WALL_FRAMES.grass).setOrigin(0).setDepth(-12);
   }
   const g = scene.add.graphics().setDepth(-11);
   const gap = Math.max(1, Math.min(3, L.cellW * 0.07));

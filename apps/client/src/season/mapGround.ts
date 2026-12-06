@@ -10,18 +10,29 @@
  * by hand ten times a second, only for the pieces on screen.
  */
 import type Phaser from 'phaser';
-import type { MapViewRegion } from '@mamalik/shared';
+import { createRng, type MapViewRegion } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
+import { registerWaveFilters, WaterRippleController } from '../ui/shaders/waveShaders.ts';
 import { T_FOAM, TILE, tilesetTexture } from '../ui/tsAssets.ts';
-import type { Pt, SeasonGeometry } from './mapGeometry.ts';
+import { inset, type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { playFrom } from './mapLife.ts';
 
-/** Tilesets the ground needs (load with `tilesets`). 1 summer grass, 2 lush, 3 deep green, 4 dry olive. */
-export const GROUND_TILESETS = [1, 2, 3, 4] as const;
+/** Tilesets the ground needs: 1 summer, 2 lush, 3 deep forest, 4 dry olive/gold, 5 cool slate highland. */
+export const GROUND_TILESETS = [1, 2, 3, 4, 5] as const;
 type TilesetN = (typeof GROUND_TILESETS)[number];
-const TERRAIN_SET: Record<string, TilesetN> = { plains: 1, forest: 3, mountain: 4, river: 2 };
+const TERRAIN_SET: Record<string, TilesetN> = {
+  plains: 1,
+  great_citadel: 1,
+  pasture: 2,
+  river: 2,
+  forest: 3,
+  gold_mine: 4,
+  ruins: 4,
+  mountain: 5,
+};
 /** Tile cells (column, row) in the 64 px tileset grid. */
 const GRASS: Pt = [1, 1];
+const PLATEAU: Pt = [6, 1];
 const CLIFF: Pt = [6, 4];
 /** World units per 64 px pack tile (the sea uses the same scale). */
 const TILE_WORLD = 32;
@@ -148,7 +159,8 @@ export function paintGround(
   landPath(BUMP_R);
   ctx.clip('nonzero');
   regions.forEach((r, i) => {
-    const set = r.terrain ? TERRAIN_SET[r.terrain] : undefined;
+    const terrain = r.terrain as string | null;
+    const set = terrain ? TERRAIN_SET[terrain] : undefined;
     const cell = geo.cells[i];
     const centre = geo.centres[i];
     if (!cell || cell.length < 3 || !centre) return;
@@ -158,7 +170,15 @@ export function paintGround(
       trace(ctx, cell);
       ctx.fill();
     }
-    if (r.terrain === 'river') paintRiver(ctx, centre, inner(cell, centre));
+    const radius = inner(cell, centre);
+    if (terrain === 'mountain') {
+      paintMountainPlateau(ctx, cell, centre, pattern(5, PLATEAU), pattern(5, CLIFF));
+    } else if (terrain === 'plains' || terrain === 'gold_mine' || terrain === 'ruins') {
+      paintSandPatches(ctx, cell, centre, radius, r.id);
+    } else if (terrain === 'great_citadel') {
+      paintCitadelCourtyard(ctx, centre, radius);
+    }
+    if (terrain === 'river') paintRiver(ctx, centre, radius);
   });
   ctx.restore();
 
@@ -186,6 +206,104 @@ function inner(cell: readonly Pt[], [cx, cy]: Pt) {
   return best;
 }
 
+/** Raised slate highland plateau and cliff drop inside mountain regions (uses Tilemap_color5). */
+function paintMountainPlateau(
+  ctx: Ctx,
+  cell: readonly Pt[],
+  centre: Pt,
+  plateauFill: CanvasPattern | string,
+  cliffFill: CanvasPattern | string,
+) {
+  const top = inset(cell, centre, 0.62);
+  if (top.length < 3) return;
+  ctx.save();
+  ctx.beginPath();
+  trace(ctx, cell);
+  ctx.clip();
+
+  // Dark foot shadow under the cliff drop
+  ctx.fillStyle = 'rgba(47, 79, 75, 0.55)';
+  ctx.beginPath();
+  trace(ctx, top, 0, 9);
+  ctx.fill();
+
+  // Cliff face edge drop
+  ctx.fillStyle = cliffFill;
+  ctx.beginPath();
+  trace(ctx, top, 0, 5.5);
+  ctx.fill();
+
+  // Dark rim + raised plateau top
+  ctx.strokeStyle = '#2f4f4b';
+  ctx.lineWidth = 2;
+  ctx.fillStyle = plateauFill;
+  ctx.beginPath();
+  trace(ctx, top);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Subtle Arabesque warm sandy patches inside arid/plains regions, keeping the central landmark clear. */
+function paintSandPatches(ctx: Ctx, cell: readonly Pt[], [cx, cy]: Pt, r: number, regionId: string) {
+  const rng = createRng(`${regionId}:sand`);
+  ctx.save();
+  ctx.beginPath();
+  trace(ctx, cell);
+  ctx.clip();
+  const count = 3;
+  for (let k = 0; k < count; k++) {
+    const a = (k * 2.1 + rng.next() * 0.9) % (Math.PI * 2);
+    const dist = r * (0.42 + rng.next() * 0.34);
+    const px = cx + Math.cos(a) * dist;
+    const py = cy + Math.sin(a) * dist;
+    const rx = Math.max(8, r * (0.22 + rng.next() * 0.14));
+    const ry = rx * (0.55 + rng.next() * 0.25);
+    ctx.fillStyle = k % 2 === 0 ? 'rgba(222, 197, 142, 0.42)' : 'rgba(201, 174, 116, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, a * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Warm sandstone courtyard plaza beneath the Great Citadel. */
+function paintCitadelCourtyard(ctx: Ctx, [cx, cy]: Pt, r: number) {
+  const plazaR = Math.max(26, Math.min(46, r * 0.55));
+  ctx.save();
+  ctx.fillStyle = '#3a2210';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 4, plazaR + 2, plazaR * 0.72 + 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#d9c08a';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 4, plazaR, plazaR * 0.7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.clip();
+  ctx.fillStyle = '#e8d9a8';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2, plazaR * 0.78, plazaR * 0.52, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(138, 90, 58, 0.42)';
+  ctx.lineWidth = 1.2;
+  for (let gx = cx - plazaR; gx <= cx + plazaR; gx += 12) {
+    ctx.beginPath();
+    ctx.moveTo(gx, cy - plazaR);
+    ctx.lineTo(gx, cy + plazaR);
+    ctx.stroke();
+  }
+  for (let gy = cy - plazaR; gy <= cy + plazaR; gy += 10) {
+    ctx.beginPath();
+    ctx.moveTo(cx - plazaR, gy);
+    ctx.lineTo(cx + plazaR, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** A stream across a river region: dark bank, pale foam edge, pack water. */
 function paintRiver(ctx: Ctx, [cx, cy]: Pt, r: number) {
   const k = r * 0.95;
@@ -210,18 +328,34 @@ function paintRiver(ctx: Ctx, [cx, cy]: Pt, r: number) {
   stroke(10, '#47aba9');
 }
 
-/** The animated foam ring and the sea's slow life. */
+/** The animated foam ring and the sea's slow life (plus WebGL water ripple shader on the sea tile). */
 export class SeaLife {
   private foam: Phaser.GameObjects.Image[] = [];
   private rocks: Phaser.GameObjects.Sprite[] = [];
   private glints: { img: Phaser.GameObjects.Image; x: number; phase: number }[] = [];
+  private rippleCtrl: WaterRippleController | null = null;
   private frame = -1;
+  private motionOn = true;
+  private paused = false;
 
   constructor(
     private readonly scene: Phaser.Scene,
     world: Phaser.GameObjects.Layer,
     geo: SeasonGeometry,
+    seaTile?: Phaser.GameObjects.TileSprite | null,
   ) {
+    if (seaTile && registerWaveFilters(scene)) {
+      seaTile.enableFilters();
+      seaTile.setFiltersFocusContext(true);
+      const ctrl = new WaterRippleController(scene.cameras.main, {
+        amplitude: 0.0024,
+        frequency: this.viewportFrequency(),
+        speed: 2.0,
+        reduced: false,
+      });
+      seaTile.filters?.internal.add(ctrl);
+      this.rippleCtrl = ctrl;
+    }
     const [cx, cy] = geo.centre;
     if (scene.textures.exists(T_FOAM)) {
       const tex = scene.textures.get(T_FOAM);
@@ -266,12 +400,12 @@ export class SeaLife {
       world.add(img);
       this.glints.push({ img, x, phase: k * 1.3 });
     }
-    // A few rocks in the shallows, fixed per map (no randomness at run time).
+    // Coastal rocks in the shallows across all 4 variants, fixed per map (no randomness at run time).
     const keys = WATER_ROCKS.filter((k) => scene.textures.exists(k));
     if (keys.length)
-      for (let k = 0; k < 7; k++) {
+      for (let k = 0; k < 10; k++) {
         const a = k * 2.399 + 0.7;
-        const r = geo.coastAt(a) + 46 + ((k * 37) % 70);
+        const r = geo.coastAt(a) + 42 + ((k * 37) % 74);
         const s = scene.add
           .sprite(cx + Math.cos(a) * r, cy + Math.sin(a) * r, keys[k % keys.length] as string, 0)
           .setScale(0.55)
@@ -281,17 +415,51 @@ export class SeaLife {
       }
   }
 
-  /** Start or stop the looping pieces (reduced motion stops them on their first frame). */
-  setMotion(on: boolean) {
-    for (const r of this.rocks) {
-      if (on && this.scene.anims.exists(r.texture.key)) playFrom(r, r.texture.key, r.x);
-      else r.stop().setFrame(0);
-    }
-    if (!on) for (const f of this.foam) f.setFrame(foamFrame(f.getData('k') as number));
+  private viewportFrequency(): number {
+    const w = this.scene.cameras?.main?.width || this.scene.scale?.width || 390;
+    return Math.max(18, Math.min(46, Math.round(w / 11)));
   }
 
-  /** Step the foam (10 fps, on-screen pieces only) and drift the glints. */
+  /** Start or stop the looping pieces (reduced motion stops them on their first frame). */
+  setMotion(on: boolean) {
+    this.motionOn = on;
+    this.applyMotion();
+  }
+
+  /** Pause or resume ambient sea animations without resetting frames when idle-settling. */
+  setAmbientPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.applyMotion();
+  }
+
+  private applyMotion() {
+    const active = this.motionOn && !this.paused;
+    if (this.rippleCtrl) {
+      this.rippleCtrl.reduced = !this.motionOn;
+      this.rippleCtrl.active = active;
+    }
+    for (const r of this.rocks) {
+      if (!this.motionOn) {
+        r.stop().setFrame(0);
+      } else if (this.paused) {
+        if (r.anims?.isPlaying) r.anims.pause();
+      } else if (r.anims?.isPaused) {
+        r.anims.resume();
+      } else if (!r.anims?.isPlaying && this.scene.anims.exists(r.texture.key)) {
+        playFrom(r, r.texture.key, r.x);
+      }
+    }
+    if (!this.motionOn) for (const f of this.foam) f.setFrame(foamFrame(f.getData('k') as number));
+  }
+
+  /** Step the foam (10 fps, on-screen pieces only), drift the glints, and advance the water shader. */
   tick(time: number, view: Phaser.Geom.Rectangle) {
+    if (!this.motionOn || this.paused) return;
+    if (this.rippleCtrl && this.rippleCtrl.active && !this.rippleCtrl.reduced) {
+      this.rippleCtrl.time = time / 1000;
+      this.rippleCtrl.frequency = this.viewportFrequency();
+    }
     const pad = 60;
     const seen = (x: number, y: number) =>
       x > view.x - pad && x < view.right + pad && y > view.y - pad && y < view.bottom + pad;

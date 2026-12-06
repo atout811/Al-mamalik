@@ -17,7 +17,9 @@ import {
   dayHeroes,
   formatGroupJournal,
   rankJournalScores,
+  seasonSettingsFrom,
   topBattles,
+  type ClashClock,
   type JournalBattle,
   type JournalData,
   type JournalRegionChange,
@@ -27,7 +29,6 @@ import {
 import { randomBytes } from 'node:crypto';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonSettings, seasonClashClock } from './clock.ts';
 import { completeArrival } from './march.ts';
 import { seasonDecree } from './decree.ts';
 import { enqueuePush } from './push.ts';
@@ -59,6 +60,23 @@ export async function scheduleJournal(
   );
 }
 
+function clashClockFrom(
+  startsAt: Date | null,
+  endsAt: Date | null,
+  config: unknown,
+  speed: number,
+): (ClashClock & { endsAt: number | null }) | null {
+  if (
+    !startsAt ||
+    !config ||
+    typeof config !== 'object' ||
+    !('dailyClash' in config) ||
+    config.dailyClash !== true
+  )
+    return null;
+  return { startsAt: startsAt.getTime(), speed, endsAt: endsAt?.getTime() ?? null };
+}
+
 /** Seasons that started before this step (or lost their event) get the next 09:00 on first read. */
 export async function ensureJournalScheduled(tx: Queryable, seasonId: string, now: UtcMillis): Promise<void> {
   const [pending] = await tx.query(
@@ -66,14 +84,14 @@ export async function ensureJournalScheduled(tx: Queryable, seasonId: string, no
     [seasonId, DAILY_JOURNAL_EVENT],
   );
   if (pending) return;
-  const [season] = await tx.query<{ starts_at: Date }>(
-    "select starts_at from seasons where id = $1 and status = 'active' and ends_at > $2 for no key update",
+  const [season] = await tx.query<{ starts_at: Date; ends_at: Date | null; config: unknown }>(
+    "select starts_at, ends_at, config from seasons where id = $1 and status = 'active' and ends_at > $2 for no key update",
     [seasonId, iso(now)],
   );
   if (!season) return;
-  const { speed } = await seasonSettings(tx, seasonId);
+  const { speed } = seasonSettingsFrom(season.config);
   const start = season.starts_at.getTime();
-  const clash = await seasonClashClock(tx, seasonId);
+  const clash = clashClockFrom(season.starts_at, season.ends_at, season.config, speed);
   const at = clash ? nextClashAt(now, clash) : nextJournalAtFor(speed, start, now);
   await scheduleJournal(tx, seasonId, at, clash ? clashDayKey(at, clash) : journalDayKey(speed, start, at));
 }
@@ -188,9 +206,9 @@ export async function completeJournal(
   if (!season || season.status !== 'active' || !season.starts_at) return;
   if (season.ends_at && firesAt >= season.ends_at.getTime()) return;
 
-  const { speed } = await seasonSettings(tx, seasonId);
+  const { speed } = seasonSettingsFrom(season.config);
   const start = season.starts_at.getTime();
-  const clash = await seasonClashClock(tx, seasonId);
+  const clash = clashClockFrom(season.starts_at, season.ends_at, season.config, speed);
   const day = clash ? clashDayKey(firesAt, clash) : journalDayKey(speed, start, firesAt);
   const [exists] = await tx.query(
     'select 1 from chronicle_entries where season_id = $1 and kind = $2 and day = $3',

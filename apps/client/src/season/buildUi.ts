@@ -3,7 +3,7 @@
  * 9-slice at half art scale (a 48 px row button), a cost line with pack resource icons, the danger chip and
  * the HUD bar (WoodTable) with the five resources.
  */
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
 import {
   STOCK_RESOURCES,
   STOCK_RESOURCE_NAMES,
@@ -14,6 +14,7 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { COLORS, Patch, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
+import { onKitDestroy } from '../ui/kit/text.ts';
 import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow } from './economyView.ts';
@@ -49,6 +50,13 @@ export type RowButtonOpts = {
   scrolled: () => boolean;
 };
 
+type RowBtnHandle = {
+  text: Phaser.GameObjects.Text;
+  w: number;
+  onTap: () => void;
+};
+const rowBtnHandles = new WeakMap<Phaser.GameObjects.Container, RowBtnHandle>();
+
 /** The Big Blue/Red Button at half art scale: 48 px tall, pressed frame while held. */
 export function rowButton(scene: Phaser.Scene, o: RowButtonOpts): Phaser.GameObjects.Container {
   const h = ROW_BTN_H;
@@ -67,6 +75,8 @@ export function rowButton(scene: Phaser.Scene, o: RowButtonOpts): Phaser.GameObj
   const c = scene.add.container(o.x, o.y, [up, down, text]);
   c.setSize(o.w, h);
   if (o.dim) c.setAlpha(0.5);
+  const handle: RowBtnHandle = { text, w: o.w, onTap: o.onTap };
+  rowBtnHandles.set(c, handle);
   let held = false;
   const press = (on: boolean) => {
     held = on;
@@ -80,11 +90,34 @@ export function rowButton(scene: Phaser.Scene, o: RowButtonOpts): Phaser.GameObj
   hit.on('pointerup', () => {
     const was = held;
     press(false);
-    if (was && !o.scrolled()) o.onTap();
+    if (was && !o.scrolled()) handle.onTap();
   });
   c.add(hit);
   return c;
 }
+
+/** Update a `rowButton`'s label, dim state, or tap callback in place without recreating it. */
+export function patchRowButton(
+  c: Phaser.GameObjects.Container,
+  o: { label?: string; dim?: boolean; onTap?: () => void },
+): void {
+  const h = rowBtnHandles.get(c);
+  if (!h) return;
+  if (o.onTap) h.onTap = o.onTap;
+  if (o.dim !== undefined) c.setAlpha(o.dim ? 0.5 : 1);
+  if (o.label !== undefined && h.text.text !== o.label) {
+    setKitText(h.text, o.label);
+    const maxW = h.w - 16;
+    h.text.setScale(h.text.width > maxW ? maxW / h.text.width : 1);
+  }
+}
+
+type CostSlot = {
+  id: StockResource;
+  icon: Phaser.GameObjects.Image | null;
+  text: Phaser.GameObjects.Text;
+};
+const costLineSlots = new WeakMap<Phaser.GameObjects.Container, CostSlot[]>();
 
 /**
  * Cost as pack icons and numbers, laid right to left from `right`. Short resources are red.
@@ -99,6 +132,7 @@ export function costLine(
   maxW: number,
 ): Phaser.GameObjects.Container {
   const c = scene.add.container(right, y);
+  const slots: CostSlot[] = [];
   let x = 0;
   for (const id of STOCK_RESOURCES) {
     const n = cost[id];
@@ -111,11 +145,42 @@ export function costLine(
       color: short.has(id) ? COLORS.bad : COLORS.ink,
     }).setOrigin(1, 0.5);
     c.add(t);
+    slots.push({ id, icon, text: t });
     x -= 21 + t.width + 10;
   }
+  costLineSlots.set(c, slots);
   const used = -x - 10;
   if (used > maxW) c.setScale(Math.max(0.86, maxW / used));
   return c;
+}
+
+/**
+ * Update an existing `costLine` in place when the set of non-zero resource keys matches.
+ * Returns `false` if the resource keys changed and the container should be rebuilt.
+ */
+export function patchCostLine(
+  c: Phaser.GameObjects.Container,
+  cost: StockCost,
+  short: ReadonlySet<StockResource>,
+  maxW: number,
+): boolean {
+  const slots = costLineSlots.get(c);
+  if (!slots) return false;
+  const keys = STOCK_RESOURCES.filter((id) => !!cost[id]);
+  if (keys.length !== slots.length || keys.some((id, i) => slots[i]?.id !== id)) return false;
+  let x = 0;
+  for (const slot of slots) {
+    const n = cost[slot.id] ?? 0;
+    if (slot.icon) slot.icon.setX(x - 9);
+    slot.text.setX(x - 21);
+    const nextText = num(n);
+    if (slot.text.text !== nextText) setKitText(slot.text, nextText);
+    slot.text.setColor(short.has(slot.id) ? COLORS.bad : COLORS.ink);
+    x -= 21 + slot.text.width + 10;
+  }
+  const used = Math.max(1, -x - 10);
+  c.setScale(used > maxW ? Math.max(0.86, maxW / used) : 1);
+  return true;
 }
 
 /** Danger chip (solid red, white text) with a one-line state, e.g. cut off from the capital. */
@@ -138,16 +203,64 @@ export function dangerChip(text: string): Block {
   };
 }
 
-/** Run `fn` every second while `owner` lives. */
+type SceneTicker = {
+  callbacks: Set<() => void>;
+  event: Phaser.Time.TimerEvent | null;
+  boundDestroy: boolean;
+};
+const sceneTickers = new WeakMap<Phaser.Scene, SceneTicker>();
+
+/**
+ * Run `fn` every second while `owner` lives.
+ * Shares one 1-second `TimerEvent` per `scene` and cleans up via `onKitDestroy` so pooled `Text` objects
+ * never leak timers or defeat `recycleKitTexts`.
+ */
 export function everySecond(scene: Phaser.Scene, owner: Phaser.GameObjects.GameObject, fn: () => void) {
   fn();
-  const ev = scene.time.addEvent({ delay: 1000, loop: true, callback: fn });
-  owner.once(Phaser.GameObjects.Events.DESTROY, () => ev.remove());
+  let ticker = sceneTickers.get(scene);
+  if (!ticker) {
+    ticker = { callbacks: new Set(), event: null, boundDestroy: false };
+    sceneTickers.set(scene, ticker);
+  }
+  if (!ticker.boundDestroy && typeof scene.events?.once === 'function') {
+    ticker.boundDestroy = true;
+    const t = ticker;
+    scene.events.once('destroy', () => {
+      t.callbacks.clear();
+      t.event?.remove();
+      t.event = null;
+    });
+  }
+  ticker.callbacks.add(fn);
+  if (!ticker.event) {
+    const t = ticker;
+    ticker.event = scene.time.addEvent({
+      delay: 1000,
+      loop: true,
+      callback: () => {
+        for (const cb of [...t.callbacks]) {
+          if (t.callbacks.has(cb)) cb();
+        }
+      },
+    });
+  }
+  onKitDestroy(owner, () => {
+    const t = sceneTickers.get(scene);
+    if (!t) return;
+    t.callbacks.delete(fn);
+    if (t.callbacks.size === 0 && t.event) {
+      t.event.remove();
+      t.event = null;
+    }
+  });
 }
 
 /* -------------------------------------------------------------------- HUD */
 
 export const HUD_H = 52;
+
+type HudData = { economy: KingdomEconomyView; onTap: () => void };
+const hudTickers = new WeakMap<Phaser.GameObjects.Container, () => void>();
 
 /**
  * The HUD bar: WoodTable with the five resources in one row. Each cell: pack icon, the amount (counting up
@@ -155,15 +268,13 @@ export const HUD_H = 52;
  * resources sheet that a tap opens.
  */
 export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block {
-  const sig = `hud:${economy.updatedAt}:${STOCK_RESOURCES.map((k) => {
-    const s = economy.stock[k];
-    return `${s.amount}/${s.cap}/${s.ratePerHour}`;
-  }).join(',')}`;
+  const data: HudData = { economy, onTap };
   return {
     k: 'custom',
     h: HUD_H,
-    sig,
-    draw: ({ scene, parent, w }) => {
+    sig: 'hud',
+    data,
+    draw: ({ scene, parent, w, latest }) => {
       const bw = Math.min(w, HUD_MAX_W);
       const x0 = (w - bw) / 2;
       // The table's top edge sits above the screen; its wooden body and bottom rim make the bar.
@@ -187,8 +298,9 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
         parent.add([g, ...(icon ? [icon] : []), amount, bar]);
         return { id, amount, bar, left: cx - cw / 2 + 6, barW: cw - 12 };
       });
-      everySecond(scene, parent, () => {
-        for (const line of stockNow(economy, gameNow())) {
+      const tick = () => {
+        const eco = (latest().data as HudData | undefined)?.economy ?? economy;
+        for (const line of stockNow(eco, gameNow())) {
           const c = cells.find((x) => x.id === line.id);
           if (!c) continue;
           setKitText(c.amount, num(line.amount));
@@ -204,7 +316,9 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
               .fillStyle(line.near ? 0xffd54a : WORLD.grass, 1)
               .fillRoundedRect(c.left + c.barW * (1 - f), 35, c.barW * f, 5, 2);
         }
-      });
+      };
+      hudTickers.set(parent, tick);
+      everySecond(scene, parent, tick);
       // The whole bar is one button: it opens the resources sheet.
       const hit = scene.add.rectangle(x0, 0, bw, HUD_H, 0xffffff, 0.001).setOrigin(0, 0);
       hit.setInteractive({ useHandCursor: true });
@@ -213,9 +327,15 @@ export function hudBlock(economy: KingdomEconomyView, onTap: () => void): Block 
       hit.on('pointerup', () => {
         const was = parent.alpha < 1;
         parent.setAlpha(1);
-        if (was) onTap();
+        if (was) ((latest().data as HudData | undefined)?.onTap ?? onTap)();
       });
       parent.add(hit);
+    },
+    patch: ({ parent }) => {
+      const tick = hudTickers.get(parent);
+      if (!tick) return false;
+      tick();
+      return true;
     },
   };
 }
@@ -233,6 +353,8 @@ function fillText(line: ReturnType<typeof stockNow>[number]): string {
   return `${rateText(line.rate)} في الساعة، يتملى بعد ${durationText(ms)}`;
 }
 
+const stockTickers = new WeakMap<Phaser.GameObjects.Container, () => void>();
+
 /** The resources sheet: each resource's stock, cap, rate and when it fills up. */
 export function stockSheet(economy: KingdomEconomyView, onClose: () => void): PanelModel {
   const rowH = 64;
@@ -245,8 +367,9 @@ export function stockSheet(economy: KingdomEconomyView, onClose: () => void): Pa
       {
         k: 'custom',
         h: STOCK_RESOURCES.length * (rowH + gap) - gap,
-        sig: `stock:${economy.updatedAt}`,
-        draw: ({ scene, parent, w }) => {
+        sig: 'stock',
+        data: economy,
+        draw: ({ scene, parent, w, latest }) => {
           const rows = STOCK_RESOURCES.map((id, i) => {
             const y = i * (rowH + gap);
             const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, rowH, 0.5)]);
@@ -258,17 +381,26 @@ export function stockSheet(economy: KingdomEconomyView, onClose: () => void): Pa
             parent.add(row);
             return { id, t1, t2 };
           });
-          everySecond(scene, parent, () => {
-            for (const line of stockNow(economy, gameNow())) {
+          const tick = () => {
+            const eco = (latest().data as KingdomEconomyView | undefined) ?? economy;
+            for (const line of stockNow(eco, gameNow())) {
               const r = rows.find((x) => x.id === line.id);
               if (!r) continue;
               setKitText(r.t1, `${STOCK_RESOURCE_NAMES[line.id]}: ${num(line.amount)} من ${num(line.cap)}`);
               r.t1.setColor(line.near ? '#7a5208' : COLORS.ink);
               setKitText(r.t2, fillText(line));
               r.t2.setColor(line.full ? COLORS.bad : COLORS.inkSoft);
-              if (r.t2.width > w - 70) r.t2.setScale((w - 70) / r.t2.width);
+              r.t2.setScale(r.t2.width > w - 70 ? (w - 70) / r.t2.width : 1);
             }
-          });
+          };
+          stockTickers.set(parent, tick);
+          everySecond(scene, parent, tick);
+        },
+        patch: ({ parent }) => {
+          const tick = stockTickers.get(parent);
+          if (!tick) return false;
+          tick();
+          return true;
         },
       },
       ...upkeepBlocks(economy),

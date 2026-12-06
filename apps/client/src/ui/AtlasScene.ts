@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { drawOnTimers, isGameBusy, markDirty } from './gameLife.ts';
 import { hex, pigment } from './sceneArt.ts';
 
 export interface Viewport {
@@ -55,8 +56,27 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected zoomed(): void {}
   protected animate(_time: number): void {}
   protected motionChanged(): void {}
+  protected onActivity(): void {}
   protected acceptsPointer(_x: number, _y: number): boolean {
     return true;
+  }
+
+  /** Whether the camera, pointer, or active particle bursts are currently in motion. */
+  protected hasCameraMotion(): boolean {
+    return (
+      this.target !== null || this.vx !== 0 || this.vy !== 0 || this.pointers.size > 0 || this.bursts.size > 0
+    );
+  }
+
+  /** Heartbeat interval for `renderOnDemand` (scenes with settled idle can override to `Infinity`). */
+  public onDemandHeartbeatMs(): number {
+    return 500;
+  }
+
+  /** Whether `renderOnDemand` should continue drawing frames continuously right now. */
+  public isRenderBusy(): boolean {
+    if (this.hasCameraMotion()) return true;
+    return this.game ? isGameBusy(this.game) : false;
   }
 
   protected sparks(x: number, y: number, depth: number, color: number, shake = false): void {
@@ -81,8 +101,11 @@ export abstract class AtlasScene extends Phaser.Scene {
       .setDepth(depth);
     this.bursts.add(emitter);
     emitter.explode(9);
+    this.onActivity();
+    markDirty(this.game);
     this.time.delayedCall(450, () => {
       if (this.bursts.delete(emitter)) emitter.destroy();
+      markDirty(this.game);
     });
     if (shake) this.cameras.main.shake(115, 0.003);
   }
@@ -109,6 +132,7 @@ export abstract class AtlasScene extends Phaser.Scene {
   }
 
   create() {
+    if ((this.time as Phaser.Time.Clock | undefined)?.addEvent) drawOnTimers(this);
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const updateMotion = () => {
       this.reduced = motion.matches;
@@ -120,6 +144,8 @@ export abstract class AtlasScene extends Phaser.Scene {
         this.bursts.clear();
       }
       this.motionChanged();
+      this.onActivity();
+      markDirty(this.game);
       this.animate(performance.now());
     };
     this.reduced = motion.matches;
@@ -140,6 +166,8 @@ export abstract class AtlasScene extends Phaser.Scene {
         if (e.button !== 0 || this.pointers.size >= 2) return;
         const p = local(e);
         if (!this.acceptsPointer(p.x, p.y)) return;
+        this.onActivity();
+        markDirty(this.game);
         if (
           this.claimId === null &&
           this.pointers.size === 0 &&
@@ -182,6 +210,8 @@ export abstract class AtlasScene extends Phaser.Scene {
       (e) => {
         const p = this.pointers.get(e.pointerId);
         if (!p) return;
+        this.onActivity();
+        markDirty(this.game);
         const q = local(e);
         if (this.claimId === e.pointerId) {
           p.x = q.x;
@@ -232,6 +262,8 @@ export abstract class AtlasScene extends Phaser.Scene {
     );
     const end = (e: PointerEvent) => {
       this.clearHold();
+      this.onActivity();
+      markDirty(this.game);
       if (this.claimId === e.pointerId) {
         const q = this.pointers.get(e.pointerId);
         const at = q ? local(e) : null;
@@ -272,6 +304,8 @@ export abstract class AtlasScene extends Phaser.Scene {
         this.target = null;
         this.vx = this.vy = 0;
         this.anchorZoom(this.zoom * (e.deltaY > 0 ? 0.87 : 1.15), p.x, p.y);
+        this.onActivity();
+        markDirty(this.game);
       },
       { ...options, passive: false },
     );
@@ -290,6 +324,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     this.events.once('shutdown', stop);
     this.events.once('destroy', stop);
     this.ready = true;
+    markDirty(this.game);
     observer.observe(host);
   }
 
@@ -310,6 +345,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     this.minZoom = Math.min(width / this.fitWidth, height / this.fitHeight);
     this.target = null;
     this.zoom = this.limitZoom(opening ?? this.minZoom * relative);
+    this.onActivity();
     this.apply();
   }
 
@@ -350,6 +386,8 @@ export abstract class AtlasScene extends Phaser.Scene {
   protected focus(x: number, y: number, zoom: number) {
     this.vx = this.vy = 0;
     this.target = { x, y, zoom: this.limitZoom(zoom) };
+    this.onActivity();
+    markDirty(this.game);
     if (this.reduced) this.finishFlight();
   }
 
@@ -370,6 +408,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     this.y = this.target.y;
     this.zoom = this.target.zoom;
     this.target = null;
+    this.onActivity();
     this.apply();
   }
 
@@ -383,6 +422,7 @@ export abstract class AtlasScene extends Phaser.Scene {
     this.x = Phaser.Math.Clamp(this.x, this.width / 2 - halfW, this.width / 2 + halfW);
     this.y = Phaser.Math.Clamp(this.y, this.height / 2 - halfH, this.height / 2 + halfH);
     this.cameras.main.setZoom(this.zoom * this.dpr).centerOn(this.x, this.y);
+    markDirty(this.game);
     this.zoomed();
   }
 

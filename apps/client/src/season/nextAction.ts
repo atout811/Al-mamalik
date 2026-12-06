@@ -3,9 +3,10 @@
  * without blocking the player. Guides new players through barracks -> first squad -> first bandit attack,
  * and reminds returning players about near-full stockpiles or idle builders.
  */
+import type Phaser from 'phaser';
 import type { MapViewRegion, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
+import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { siteAction, slotAction, slotEntry, stockNow } from './economyView.ts';
 import { activeWarnings } from './marchView.ts';
@@ -154,13 +155,26 @@ export function computeNextAction(
   return null;
 }
 
+type AdvisorData = { action: NextAction; onTap: () => void; onDismiss: () => void };
+type AdvisorHandle = {
+  g: Phaser.GameObjects.Graphics;
+  label: Phaser.GameObjects.Text;
+  w: number;
+  maxTxtW: number;
+  tone: 'gold' | 'info';
+  text: string;
+};
+const advisorHandles = new WeakMap<Phaser.GameObjects.Container, AdvisorHandle>();
+
 export function advisorPillBlock(action: NextAction, onTap: () => void, onDismiss: () => void): Block {
   const h = 46;
+  const data: AdvisorData = { action, onTap, onDismiss };
   return {
     k: 'custom',
     h,
-    sig: `adv:${action.id}:${action.text}:${action.tone}`,
-    draw: ({ scene, parent, w }) => {
+    sig: 'adv',
+    data,
+    draw: ({ scene, parent, w, latest }) => {
       const bgColor = action.tone === 'gold' ? 0xfff3cc : WORLD.paper;
       const borderColor = action.tone === 'gold' ? 0xc99a2e : WORLD.ink;
       const g = scene.add.graphics();
@@ -202,15 +216,35 @@ export function advisorPillBlock(action: NextAction, onTap: () => void, onDismis
       mainHit.on('pointerout', () => g.setAlpha(1));
       mainHit.on('pointerup', () => {
         g.setAlpha(1);
-        onTap();
+        ((latest().data as AdvisorData | undefined) ?? data).onTap();
       });
 
       const closeHit = scene.add
         .zone(0, 0, dismissW, h)
         .setOrigin(0, 0)
         .setInteractive({ useHandCursor: true });
-      closeHit.on('pointerup', onDismiss);
+      closeHit.on('pointerup', () => ((latest().data as AdvisorData | undefined) ?? data).onDismiss());
       parent.add([mainHit, closeHit]);
+      advisorHandles.set(parent, { g, label, w, maxTxtW, tone: action.tone, text: action.text });
+    },
+    patch: ({ parent, latest }) => {
+      const ah = advisorHandles.get(parent);
+      if (!ah) return false;
+      const d = (latest().data as AdvisorData | undefined) ?? data;
+      if (d.action.tone !== ah.tone) {
+        ah.tone = d.action.tone;
+        const bgColor = ah.tone === 'gold' ? 0xfff3cc : WORLD.paper;
+        const borderColor = ah.tone === 'gold' ? 0xc99a2e : WORLD.ink;
+        ah.g.clear();
+        ah.g.fillStyle(bgColor, 0.96).fillRoundedRect(0, 0, ah.w, h, 14);
+        ah.g.lineStyle(2.5, borderColor, 1).strokeRoundedRect(0, 0, ah.w, h, 14);
+      }
+      if (d.action.text !== ah.text) {
+        ah.text = d.action.text;
+        setKitText(ah.label, ah.text);
+        ah.label.setScale(ah.label.width > ah.maxTxtW ? ah.maxTxtW / ah.label.width : 1);
+      }
+      return true;
     },
   };
 }

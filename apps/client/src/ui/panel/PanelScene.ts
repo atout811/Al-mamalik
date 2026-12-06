@@ -25,15 +25,20 @@ import {
   poolKitTexts,
   prepareKit,
   recycleKitTexts,
+  setKitText,
   viewSize,
 } from '../kit/index.ts';
+import { patchKitBar, patchKitRow } from '../kit/parts.ts';
 import { play } from '../sound.ts';
 import { drawOnTimers, markDirty } from '../gameLife.ts';
 import { TOOL_D, TOOL_GAP, toolSeal } from '../kit/toolSeal.ts';
 import {
-  modelSig,
+  panelSignature,
   resolveBlock,
+  samePanelModel,
   type Block,
+  type CustomBlock,
+  type CustomCtx,
   type InputRect,
   type PanelMode,
   type PanelModel,
@@ -70,6 +75,70 @@ const TONE: Record<Tone, string> = {
 };
 type Path = readonly (string | number)[];
 
+type PatchHandle =
+  | { k: 'gap'; block: Extract<Block, { k: 'gap' }> }
+  | { k: 'title'; block: Extract<Block, { k: 'title' }> }
+  | {
+      k: 'heading';
+      block: Extract<Block, { k: 'heading' }>;
+      text: Phaser.GameObjects.Text;
+      h: number;
+    }
+  | {
+      k: 'text';
+      block: Extract<Block, { k: 'text' }>;
+      text: Phaser.GameObjects.Text;
+      x: number;
+      w: number;
+      h: number;
+    }
+  | { k: 'row'; block: Extract<Block, { k: 'row' }>; row: Phaser.GameObjects.Container }
+  | { k: 'button'; block: Extract<Block, { k: 'button' }>; btn: KitButton }
+  | { k: 'buttons'; block: Extract<Block, { k: 'buttons' }>; btns: KitButton[] }
+  | {
+      k: 'chips';
+      block: Extract<Block, { k: 'chips' }>;
+      chips: { g: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text; cw: number; rowH: number }[];
+    }
+  | {
+      k: 'bar';
+      block: Extract<Block, { k: 'bar' }>;
+      bar: Phaser.GameObjects.Container;
+      labelText: Phaser.GameObjects.Text | null;
+      parent: Phaser.GameObjects.Container;
+      x: number;
+      y: number;
+      w: number;
+    }
+  | {
+      k: 'steps';
+      block: Extract<Block, { k: 'steps' }>;
+      labelText: Phaser.GameObjects.Text;
+      gfx: Phaser.GameObjects.Graphics;
+      x: number;
+      y: number;
+      w: number;
+    }
+  | {
+      k: 'stepper';
+      block: Extract<Block, { k: 'stepper' }>;
+      labelText: Phaser.GameObjects.Text;
+      valueText: Phaser.GameObjects.Text;
+      buttons: { c: Phaser.GameObjects.Container; delta: number }[];
+      x: number;
+      w: number;
+    }
+  | {
+      k: 'input';
+      block: Extract<Block, { k: 'input' }>;
+      labelText: Phaser.GameObjects.Text;
+      x: number;
+      w: number;
+    }
+  | { k: 'tools'; block: Extract<Block, { k: 'tools' }> }
+  | { k: 'card'; block: Extract<Block, { k: 'card' }>; children: PatchHandle[] }
+  | { k: 'custom'; block: CustomBlock; ctx: CustomCtx };
+
 export class PanelScene extends Phaser.Scene {
   private model: PanelModel = { blocks: [] };
   private sig = '';
@@ -97,6 +166,10 @@ export class PanelScene extends Phaser.Scene {
   private lastSize = '';
   private opened = false;
   private pending = false;
+  private bodyHandles: PatchHandle[] = [];
+  private topHandles: PatchHandle[] = [];
+  private lastPushedScroll = NaN;
+  private lastPushedFixedY = NaN;
 
   constructor(
     private readonly zoom: number,
@@ -209,6 +282,10 @@ export class PanelScene extends Phaser.Scene {
     this.toastId = null;
     this.toastBanner = null;
     this.lastSize = '';
+    this.bodyHandles = [];
+    this.topHandles = [];
+    this.lastPushedScroll = NaN;
+    this.lastPushedFixedY = NaN;
   }
 
   create(): void {
@@ -273,9 +350,11 @@ export class PanelScene extends Phaser.Scene {
         this.dismissGesture = null;
         const x = p.x / this.zoom;
         const y = p.y / this.zoom;
-        const dismiss = gesture.handle
-          ? y - gesture.y >= DISMISS_DRAG
-          : Math.hypot(x - gesture.x, y - gesture.y) < 10 && !this.frame?.contains(x, y - this.fixed.y);
+        const dismiss =
+          !p.wasCanceled &&
+          (gesture.handle
+            ? y - gesture.y >= DISMISS_DRAG
+            : Math.hypot(x - gesture.x, y - gesture.y) < 10 && !this.frame?.contains(x, y - this.fixed.y));
         if (dismiss) {
           this.model.onClose?.();
           return;
@@ -284,6 +363,7 @@ export class PanelScene extends Phaser.Scene {
       }
       // A flick keeps the page moving (and drawing) for a moment; a finger that stopped before lifting does not.
       const flick =
+        !p.wasCanceled &&
         !!this.drag &&
         this.moved &&
         this.lock === 0 &&
@@ -296,8 +376,21 @@ export class PanelScene extends Phaser.Scene {
         this.time.delayedCall(40, () => this.setModel(this.model));
       }
     };
+    const cancel = () => {
+      const gesture = this.dismissGesture;
+      this.drag = null;
+      this.dismissGesture = null;
+      this.fling = 0;
+      this.moved = false;
+      if (gesture?.handle) this.positionSheet(0);
+      if (this.pending) {
+        this.pending = false;
+        this.time.delayedCall(40, () => this.setModel(this.model));
+      }
+    };
     this.input.on('pointerup', finish);
     this.input.on('pointerupoutside', finish);
+    this.input.on('pointercancel', cancel);
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => {
       if (this.lock === 0) this.setScroll(this.scroll + dy);
     });
@@ -314,10 +407,13 @@ export class PanelScene extends Phaser.Scene {
     if (!this.fling) return;
     const dt = Math.min(delta, 40);
     const before = this.scroll;
-    this.setScroll(this.scroll + this.fling * dt);
+    const nextScroll = this.scroll + this.fling * dt;
     this.fling *= Math.exp(-dt / FLING_DECAY);
-    // Stop at either end, or once it has slowed to a crawl.
-    if (this.scroll === before || Math.abs(this.fling) < FLING_STOP) this.fling = 0;
+    const max = Math.max(0, this.contentH - this.view.h);
+    const clamped = Phaser.Math.Clamp(nextScroll, 0, max);
+    const stopping = clamped === before || Math.abs(this.fling) < FLING_STOP;
+    if (stopping) this.fling = 0;
+    this.setScroll(nextScroll, stopping);
   }
 
   /** False while the scene waits in the panel pool with nothing to show. */
@@ -352,6 +448,7 @@ export class PanelScene extends Phaser.Scene {
   }
 
   setModel(model: PanelModel): void {
+    const prevModel = this.model;
     this.model = model;
     if (!this.built || !this.attached) return;
     this.showToast();
@@ -360,8 +457,16 @@ export class PanelScene extends Phaser.Scene {
       this.pending = true;
       return;
     }
+    if (this.sig !== '' && samePanelModel(prevModel, model)) {
+      if (!this.tryUpdateCustomData(prevModel, model)) this.rebuild();
+      return;
+    }
     const sig = panelSignature(model);
-    if (sig === this.sig) return;
+    if (sig === this.sig) {
+      if (!this.tryUpdateCustomData(prevModel, model)) this.rebuild();
+      return;
+    }
+    if (this.sig !== '' && this.tryPatch(prevModel, model, sig)) return;
     this.rebuild();
   }
 
@@ -384,12 +489,19 @@ export class PanelScene extends Phaser.Scene {
     );
   }
 
-  private setScroll(v: number): void {
+  private setScroll(v: number, forceInputs = false): void {
     const max = Math.max(0, this.contentH - this.view.h);
     this.scroll = Phaser.Math.Clamp(v, 0, max);
     this.body.setScroll(0, this.scroll);
     markDirty(this.game);
-    this.pushInputs();
+    if (
+      this.inputs.length > 0 &&
+      (forceInputs ||
+        Number.isNaN(this.lastPushedScroll) ||
+        Math.abs(this.scroll - this.lastPushedScroll) >= 1)
+    ) {
+      this.pushInputs();
+    }
   }
 
   private relayoutIfSized(): void {
@@ -398,6 +510,8 @@ export class PanelScene extends Phaser.Scene {
   }
 
   private pushInputs(): void {
+    this.lastPushedScroll = this.scroll;
+    this.lastPushedFixedY = this.fixed.y;
     if (this.inputs.length === 0) {
       this.host.onInputs([]);
       return;
@@ -437,11 +551,15 @@ export class PanelScene extends Phaser.Scene {
     this.inputs = [];
     this.anchors.clear();
     this.lock = 0;
+    this.bodyHandles = [];
+    this.topHandles = [];
+    this.lastPushedScroll = NaN;
+    this.lastPushedFixedY = NaN;
     const { w, h } = viewSize(this);
 
     if (this.mode === 'float') {
       this.view = { x: 0, y: 0, w, h };
-      this.contentH = this.renderBlocks(this.model.blocks, 0, 0, w, this.content, []);
+      this.contentH = this.renderBlocks(this.model.blocks, 0, 0, w, this.content, [], 0, this.bodyHandles);
       this.host.onMeasure(Math.ceil(this.contentH));
       if (this.model.entrance && !this.opened) {
         this.opened = true;
@@ -453,18 +571,19 @@ export class PanelScene extends Phaser.Scene {
     } else if (this.mode === 'page') {
       const cw = Math.min(w - 24, MAX_W);
       this.view = { x: (w - cw) / 2, y: 0, w: cw, h };
-      this.contentH = this.renderBlocks(this.model.blocks, 0, 14, cw, this.content, []) + 14 + 24;
+      this.contentH =
+        this.renderBlocks(this.model.blocks, 0, 14, cw, this.content, [], 0, this.bodyHandles) + 14 + 24;
     } else {
       this.buildSheet(w, h);
     }
     this.positionSheet(this.fixed.y);
     // The mobile keyboard can resize the panel while its native input still has focus.
-    this.setScroll(this.scrollForFocusedInput());
+    this.setScroll(this.scrollForFocusedInput(), true);
     const jump = this.model.scrollTo;
     if (jump && jump.n !== this.scrolledTo) {
       this.scrolledTo = jump.n;
       const at = this.anchors.get(jump.id);
-      if (at !== undefined) this.setScroll(at);
+      if (at !== undefined) this.setScroll(at, true);
     }
     this.pushInputs();
   }
@@ -479,7 +598,12 @@ export class PanelScene extends Phaser.Scene {
       this.view.w * this.zoom,
       this.view.h * this.zoom,
     );
-    if (this.inputs.length) this.pushInputs();
+    if (
+      this.inputs.length &&
+      (Number.isNaN(this.lastPushedFixedY) || offset === 0 || Math.abs(offset - this.lastPushedFixedY) >= 1)
+    ) {
+      this.pushInputs();
+    }
   }
 
   private buildSheet(w: number, h: number): void {
@@ -488,17 +612,15 @@ export class PanelScene extends Phaser.Scene {
     const dismissable = !!this.model.onClose;
     const headH = dismissable ? 64 : 60;
     const inner = sw - 2 * PANEL_PAD;
-    // The body is drawn once, straight into its scrolling container (it sits at 0,0 whatever the sheet's
-    // height turns out to be); only the small top bar is measured on a throwaway container first.
-    const bodyH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, []);
+    // Both body and topBar are built once; topBar is positioned and added after the frame for z-order.
+    const bodyH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, [], 0, this.bodyHandles);
     let topH = 0;
+    let bar: Phaser.GameObjects.Container | null = null;
     if (this.model.topBar?.length) {
       const bodyInputs = this.inputs;
       this.inputs = [];
-      const probe = this.add.container(0, 0);
-      topH = this.renderBlocks(this.model.topBar, 0, 0, inner, probe, [], TOP_BASE) + 8;
-      recycleKitTexts(this, [probe]);
-      probe.destroy(true);
+      bar = this.add.container(sx + PANEL_PAD, 0);
+      topH = this.renderBlocks(this.model.topBar, 0, 0, inner, bar, [], TOP_BASE, this.topHandles) + 8;
       this.inputs = bodyInputs;
     }
     const needed = headH + topH + bodyH + PANEL_PAD + 12;
@@ -529,9 +651,8 @@ export class PanelScene extends Phaser.Scene {
       width: sw - 2 * PANEL_PAD - 70,
     });
     this.fixed.add(title);
-    if (topH) {
-      const bar = this.add.container(sx + PANEL_PAD, top + headH);
-      this.renderBlocks(this.model.topBar ?? [], 0, 0, inner, bar, [], TOP_BASE);
+    if (bar) {
+      bar.setPosition(sx + PANEL_PAD, top + headH);
       this.fixed.add(bar);
     }
     if (dismissable) {
@@ -599,11 +720,12 @@ export class PanelScene extends Phaser.Scene {
     parent: Phaser.GameObjects.Container,
     base: Path,
     offset = 0,
+    handles?: PatchHandle[],
   ): number {
     let cy = y;
     blocks.forEach((b, i) => {
       const path: Path = base.length === 0 ? [i + offset] : [...base, i];
-      cy += this.renderOne(b, x, cy, w, parent, path) + GAP;
+      cy += this.renderOne(b, x, cy, w, parent, path, handles) + GAP;
     });
     return Math.max(0, cy - GAP - y);
   }
@@ -619,11 +741,14 @@ export class PanelScene extends Phaser.Scene {
     w: number,
     parent: Phaser.GameObjects.Container,
     path: Path,
+    handles?: PatchHandle[],
   ): number {
     switch (b.k) {
       case 'gap':
+        handles?.push({ k: 'gap', block: b });
         return b.h ?? 8;
       case 'tools': {
+        handles?.push({ k: 'tools', block: b });
         // One coherent set: 48 px round seals (as in the tab bar), 10 px apart, centred in the host column.
         b.items.forEach((it, j) => {
           const cy = TOOL_D / 2 + j * (TOOL_D + TOOL_GAP);
@@ -663,6 +788,7 @@ export class PanelScene extends Phaser.Scene {
         return b.items.length * (TOOL_D + TOOL_GAP) - TOOL_GAP;
       }
       case 'title': {
+        handles?.push({ k: 'title', block: b });
         const ban = kitBanner(this, x + w / 2, y + 46, Math.min(w, 340), b.text, b.color ?? 'blue');
         parent.add(ban);
         return 92;
@@ -678,6 +804,7 @@ export class PanelScene extends Phaser.Scene {
         t.setOrigin(t.originX, 0);
         parent.add(t);
         if (b.anchor && parent === this.content) this.anchors.set(b.anchor, y);
+        handles?.push({ k: 'heading', block: b, text: t, h: t.height });
         return t.height;
       }
       case 'text': {
@@ -689,7 +816,9 @@ export class PanelScene extends Phaser.Scene {
         });
         t.setOrigin(t.originX, 0);
         parent.add(t);
-        return Math.max(20, t.height);
+        const h = Math.max(20, t.height);
+        handles?.push({ k: 'text', block: b, text: t, x, w, h });
+        return h;
       }
       case 'row': {
         const rowH = b.h ?? (b.subtitle ? 66 : 56);
@@ -706,6 +835,7 @@ export class PanelScene extends Phaser.Scene {
           ...(b.onTap ? { onTap: this.tapOf(path) } : {}),
         });
         parent.add(row);
+        handles?.push({ k: 'row', block: b, row });
         return rowH;
       }
       case 'button': {
@@ -723,6 +853,7 @@ export class PanelScene extends Phaser.Scene {
         });
         parent.add(btn);
         btn.y = y + btn.height / 2;
+        handles?.push({ k: 'button', block: b, btn });
         return btn.height;
       }
       case 'buttons': {
@@ -731,6 +862,7 @@ export class PanelScene extends Phaser.Scene {
         const bw = Math.min(200, (w - gap * (n - 1)) / n);
         // First item at the right edge (RTL reading order).
         let rowH = 96;
+        const btns: KitButton[] = [];
         b.items.forEach((it, j) => {
           const btn = new KitButton(this, {
             x: x + w - bw / 2 - j * (bw + gap),
@@ -744,25 +876,29 @@ export class PanelScene extends Phaser.Scene {
             onTap: this.tapOf([...path, 'items', j], it.holdMs),
           });
           parent.add(btn);
+          btns.push(btn);
           rowH = Math.max(rowH, btn.height);
         });
+        handles?.push({ k: 'buttons', block: b, btns });
         return rowH;
       }
       case 'chips':
-        return this.renderChips(b, x, y, w, parent, path);
+        return this.renderChips(b, x, y, w, parent, path, handles);
       case 'bar': {
         const bar = kitBar(this, x, y, w, b.fill);
         parent.add(bar);
+        let labelText: Phaser.GameObjects.Text | null = null;
         if (b.label) {
-          const t = kitText(this, x + w / 2, y + 25, b.label, {
+          labelText = kitText(this, x + w / 2, y + 25, b.label, {
             size: 15,
             bold: true,
             color: COLORS.cream,
             align: 'center',
             stroke: '#2a1c10',
           });
-          parent.add(t);
+          parent.add(labelText);
         }
+        handles?.push({ k: 'bar', block: b, bar, labelText, parent, x, y, w });
         return 51;
       }
       case 'steps': {
@@ -770,18 +906,13 @@ export class PanelScene extends Phaser.Scene {
         t.setOrigin(1, 0);
         parent.add(t);
         const g = this.add.graphics();
-        const gap = 5;
-        const width = (w - gap * (b.total - 1)) / b.total;
-        const fill = b.tone === 'good' ? 0x497443 : b.tone === 'bad' ? 0xa44236 : 0xa77327;
-        for (let i = 0; i < b.total; i++) {
-          const left = x + w - width - i * (width + gap);
-          g.fillStyle(i < b.filled ? fill : 0xd4c3a2).fillRoundedRect(left, y + 25, width, 7, 3);
-        }
+        this.drawSteps(g, x, y, w, b);
         parent.add(g);
+        handles?.push({ k: 'steps', block: b, labelText: t, gfx: g, x, y, w });
         return 32;
       }
       case 'stepper':
-        return this.renderStepper(b, x, y, w, parent, path);
+        return this.renderStepper(b, x, y, w, parent, path, handles);
       case 'input': {
         const l = kitText(this, this.startX(b.label, x, w), y + 12, b.label, {
           size: TYPE.body.size,
@@ -795,14 +926,15 @@ export class PanelScene extends Phaser.Scene {
         parent.add(g);
         const m = parent.getWorldTransformMatrix();
         this.inputs.push({ id: b.id, x: m.tx + x + 4, y: m.ty + y + 32, w: w - 8, h: 42 });
+        handles?.push({ k: 'input', block: b, labelText: l, x, w });
         return 80;
       }
       case 'card':
-        return this.renderCard(b, x, y, w, parent, path);
+        return this.renderCard(b, x, y, w, parent, path, handles);
       case 'custom': {
         const sub = this.add.container(x, y);
         parent.add(sub);
-        b.draw({
+        const ctx: CustomCtx = {
           scene: this,
           parent: sub,
           w,
@@ -816,9 +948,29 @@ export class PanelScene extends Phaser.Scene {
             return { x: pt.x, y: pt.y };
           },
           tick: () => this.setModelSigDirty(),
-        });
+          latest: () => (this.blockAt(path) as CustomBlock | undefined) ?? b,
+        };
+        b.draw(ctx);
+        handles?.push({ k: 'custom', block: b, ctx });
         return b.h;
       }
+    }
+  }
+
+  private drawSteps(
+    g: Phaser.GameObjects.Graphics,
+    x: number,
+    y: number,
+    w: number,
+    b: Extract<Block, { k: 'steps' }>,
+  ): void {
+    g.clear();
+    const gap = 5;
+    const width = (w - gap * (b.total - 1)) / b.total;
+    const fill = b.tone === 'good' ? 0x497443 : b.tone === 'bad' ? 0xa44236 : 0xa77327;
+    for (let i = 0; i < b.total; i++) {
+      const left = x + w - width - i * (width + gap);
+      g.fillStyle(i < b.filled ? fill : 0xd4c3a2).fillRoundedRect(left, y + 25, width, 7, 3);
     }
   }
 
@@ -833,6 +985,7 @@ export class PanelScene extends Phaser.Scene {
     w: number,
     parent: Phaser.GameObjects.Container,
     path: Path,
+    handles?: PatchHandle[],
   ): number {
     const sub = this.add.container(x, y);
     parent.add(sub);
@@ -847,7 +1000,9 @@ export class PanelScene extends Phaser.Scene {
       sub.add(t);
       cy += t.height + 4;
     }
-    cy += this.renderBlocks(b.children, PAD, cy, w - 2 * PAD, sub, [...path, 'children']);
+    const children: PatchHandle[] = [];
+    cy += this.renderBlocks(b.children, PAD, cy, w - 2 * PAD, sub, [...path, 'children'], 0, children);
+    handles?.push({ k: 'card', block: b, children });
     const total = cy + PAD;
     const bg = new Patch(this, 'paper', 0, 0, w, total, 1);
     sub.addAt(bg, 0);
@@ -861,11 +1016,18 @@ export class PanelScene extends Phaser.Scene {
     w: number,
     parent: Phaser.GameObjects.Container,
     path: Path,
+    handles?: PatchHandle[],
   ): number {
     const rowH = b.tiles ? 62 : 48;
     let cx = x + w;
     let cy = y;
     const tap = (j: number) => this.tapOf([...path, 'items', j]);
+    const chipHandles: {
+      g: Phaser.GameObjects.Graphics;
+      label: Phaser.GameObjects.Text;
+      cw: number;
+      rowH: number;
+    }[] = [];
     b.items.forEach((it, j) => {
       const label = kitText(this, 0, 0, it.label, { size: 16, bold: true, align: 'center' });
       const iconSpace = it.icon && !b.tiles ? 26 : 0;
@@ -906,8 +1068,10 @@ export class PanelScene extends Phaser.Scene {
         c.on('pointerup', tap(j));
       } else if (it.disabled) c.setAlpha(0.5);
       parent.add(c);
+      chipHandles.push({ g, label, cw, rowH });
       cx = left - 8;
     });
+    handles?.push({ k: 'chips', block: b, chips: chipHandles });
     return cy + rowH - y;
   }
 
@@ -918,10 +1082,12 @@ export class PanelScene extends Phaser.Scene {
     w: number,
     parent: Phaser.GameObjects.Container,
     path: Path,
+    handles?: PatchHandle[],
   ): number {
     const l = kitText(this, this.startX(b.label, x, w), y + 12, b.label, { size: 16, bold: true, width: w });
     parent.add(l);
     const step = b.step ?? 1;
+    const buttons: { c: Phaser.GameObjects.Container; delta: number }[] = [];
     const mk = (cx: number, label: string, delta: number) => {
       const bw = 56;
       const off = delta < 0 ? b.value <= b.min : b.value >= b.max;
@@ -936,42 +1102,412 @@ export class PanelScene extends Phaser.Scene {
       });
       const c0 = this.add.container(cx - bw / 2, y + 32, [g0, t0]);
       c0.setSize(bw, 52).setAlpha(off ? 0.4 : 1);
-      if (!off) {
-        c0.setInteractive(new Phaser.Geom.Rectangle(bw / 2, 26, bw, 52), Phaser.Geom.Rectangle.Contains);
-        c0.on('pointerup', () => {
-          if (this.moved) return;
-          const cur = this.blockAt(path) as typeof b | undefined;
-          const cv = cur?.value ?? b.value;
-          (cur?.onChange ?? b.onChange)(Phaser.Math.Clamp(cv + delta, b.min, b.max));
-        });
-      }
+      c0.setInteractive(new Phaser.Geom.Rectangle(bw / 2, 26, bw, 52), Phaser.Geom.Rectangle.Contains);
+      if (c0.input) c0.input.enabled = !off;
+      c0.on('pointerup', () => {
+        if (this.moved) return;
+        const cur = this.blockAt(path) as typeof b | undefined;
+        const cv = cur?.value ?? b.value;
+        const cmin = cur?.min ?? b.min;
+        const cmax = cur?.max ?? b.max;
+        if (delta < 0 ? cv <= cmin : cv >= cmax) return;
+        (cur?.onChange ?? b.onChange)(Phaser.Math.Clamp(cv + delta, cmin, cmax));
+      });
       parent.add(c0);
+      buttons.push({ c: c0, delta });
     };
     const mid = x + w / 2;
     const g = this.add.graphics();
     g.fillStyle(0xfbf3df, 1).fillRoundedRect(mid - 44, y + 32, 88, 52, 8);
     g.lineStyle(3, 0x8a6a3b, 1).strokeRoundedRect(mid - 44, y + 32, 88, 52, 8);
     parent.add(g);
-    parent.add(kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center' }));
+    const valText = kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center' });
+    parent.add(valText);
     mk(mid - 44 - 8 - 28, '−', -step);
     mk(mid + 44 + 8 + 28, '+', step);
     if (step === 1 && b.max - b.min >= 20) {
       mk(mid - 44 - 8 - 56 - 8 - 28, '−10', -10);
       mk(mid + 44 + 8 + 56 + 8 + 28, '+10', 10);
     }
+    handles?.push({ k: 'stepper', block: b, labelText: l, valueText: valText, buttons, x, w });
     return 88;
+  }
+
+  /* ----------------------------------------------------------- patch */
+
+  private tryUpdateCustomData(prevModel: PanelModel, nextModel: PanelModel): boolean {
+    if (
+      !this.patchCustomDataList(this.topHandles, prevModel.topBar ?? [], nextModel.topBar ?? []) ||
+      !this.patchCustomDataList(this.bodyHandles, prevModel.blocks, nextModel.blocks)
+    ) {
+      return false;
+    }
+    markDirty(this.game);
+    return true;
+  }
+
+  private patchCustomDataList(
+    handles: PatchHandle[],
+    prevBlocks: readonly Block[],
+    nextBlocks: readonly Block[],
+  ): boolean {
+    for (let i = 0; i < handles.length; i++) {
+      const h = handles[i];
+      const prev = prevBlocks[i];
+      const next = nextBlocks[i];
+      if (!h || !prev || !next) continue;
+      if (h.k === 'card' && prev.k === 'card' && next.k === 'card') {
+        if (!this.patchCustomDataList(h.children, prev.children, next.children)) return false;
+        h.block = next;
+        continue;
+      }
+      if (h.k === 'custom' && prev.k === 'custom' && next.k === 'custom') {
+        if (next.patch && next.data !== undefined && next.data !== prev.data) {
+          if (!next.patch({ ...h.ctx, prev })) return false;
+          h.block = next;
+        }
+      }
+    }
+    return true;
+  }
+
+  private tryPatch(prevModel: PanelModel, nextModel: PanelModel, nextSig: string): boolean {
+    if (!canPatchModel(prevModel, nextModel, this.mode)) return false;
+    const nextTop = nextModel.topBar ?? [];
+    if (!canPatchList(this.topHandles, nextTop) || !canPatchList(this.bodyHandles, nextModel.blocks)) {
+      return false;
+    }
+    if (
+      !this.applyPatchList(this.topHandles, nextTop) ||
+      !this.applyPatchList(this.bodyHandles, nextModel.blocks)
+    ) {
+      return false;
+    }
+    this.sig = nextSig;
+    if (nextModel.scrollKey !== this.lastScrollKey) {
+      this.lastScrollKey = nextModel.scrollKey;
+      this.setScroll(0, true);
+    }
+    const jump = nextModel.scrollTo;
+    if (jump && jump.n !== this.scrolledTo) {
+      this.scrolledTo = jump.n;
+      const at = this.anchors.get(jump.id);
+      if (at !== undefined) this.setScroll(at, true);
+    }
+    markDirty(this.game);
+    return true;
+  }
+
+  private applyPatchList(handles: PatchHandle[], nextBlocks: readonly Block[]): boolean {
+    for (let i = 0; i < handles.length; i++) {
+      const h = handles[i];
+      const next = nextBlocks[i];
+      if (!h || !next || !this.applyPatchOne(h, next)) return false;
+    }
+    return true;
+  }
+
+  private applyPatchOne(h: PatchHandle, next: Block): boolean {
+    switch (h.k) {
+      case 'gap':
+      case 'title':
+      case 'tools':
+        h.block = next as typeof h.block;
+        return true;
+      case 'heading': {
+        const b = next as Extract<Block, { k: 'heading' }>;
+        const prev = h.block;
+        if (b.tone !== prev.tone) h.text.setColor(TONE[b.tone ?? 'ink']);
+        if (b.text !== prev.text) {
+          setKitText(h.text, b.text);
+          h.text.setOrigin(h.text.originX, 0);
+          if (Math.abs(h.text.height - h.h) > 0.5) return false;
+        }
+        h.block = b;
+        return true;
+      }
+      case 'text': {
+        const b = next as Extract<Block, { k: 'text' }>;
+        const prev = h.block;
+        if (b.tone !== prev.tone) h.text.setColor(TONE[b.tone ?? 'ink']);
+        if (b.text !== prev.text) {
+          h.text.setX(b.center ? h.x + h.w / 2 : this.startX(b.text, h.x, h.w));
+          setKitText(h.text, b.text);
+          h.text.setOrigin(h.text.originX, 0);
+          if (Math.abs(Math.max(20, h.text.height) - h.h) > 0.5) return false;
+        }
+        h.block = b;
+        return true;
+      }
+      case 'row': {
+        const b = next as Extract<Block, { k: 'row' }>;
+        const prev = h.block;
+        if (b.title !== prev.title || b.subtitle !== prev.subtitle || b.value !== prev.value) {
+          if (
+            !patchKitRow(h.row, {
+              title: b.title,
+              ...(b.subtitle !== undefined ? { subtitle: b.subtitle } : {}),
+              ...(b.value !== undefined ? { value: b.value } : {}),
+            })
+          )
+            return false;
+        }
+        h.block = b;
+        return true;
+      }
+      case 'button': {
+        const b = next as Extract<Block, { k: 'button' }>;
+        const prev = h.block;
+        if (b.label !== prev.label) h.btn.setLabel(b.label);
+        if (!!b.disabled !== !!prev.disabled) h.btn.setEnabled(!b.disabled);
+        h.block = b;
+        return true;
+      }
+      case 'buttons': {
+        const b = next as Extract<Block, { k: 'buttons' }>;
+        const prev = h.block;
+        b.items.forEach((it, j) => {
+          const btn = h.btns[j];
+          const pit = prev.items[j];
+          if (!btn || !pit) return;
+          if (it.label !== pit.label) btn.setLabel(it.label);
+          if (!!it.disabled !== !!pit.disabled) btn.setEnabled(!it.disabled);
+        });
+        h.block = b;
+        return true;
+      }
+      case 'chips': {
+        const b = next as Extract<Block, { k: 'chips' }>;
+        const prev = h.block;
+        b.items.forEach((it, j) => {
+          const ch = h.chips[j];
+          const pit = prev.items[j];
+          if (!ch || !pit || !!it.on === !!pit.on) return;
+          const on = !!it.on;
+          ch.g.clear();
+          ch.g.fillStyle(on ? 0x3d6fa5 : 0xe8dcc0, 1).fillRoundedRect(0, 0, ch.cw, ch.rowH, 10);
+          ch.g.lineStyle(3, on ? 0x1f3d63 : 0x8a6a3b, 1).strokeRoundedRect(0, 0, ch.cw, ch.rowH, 10);
+          ch.label.setColor(on ? COLORS.cream : COLORS.ink);
+        });
+        h.block = b;
+        return true;
+      }
+      case 'bar': {
+        const b = next as Extract<Block, { k: 'bar' }>;
+        const prev = h.block;
+        if (b.fill !== prev.fill) patchKitBar(h.bar, b.fill);
+        if (b.label !== prev.label) {
+          if (b.label) {
+            if (h.labelText) {
+              setKitText(h.labelText, b.label);
+              h.labelText.setVisible(true);
+            } else {
+              h.labelText = kitText(this, h.x + h.w / 2, h.y + 25, b.label, {
+                size: 15,
+                bold: true,
+                color: COLORS.cream,
+                align: 'center',
+                stroke: '#2a1c10',
+              });
+              const idx = h.parent.getIndex(h.bar);
+              h.parent.addAt(h.labelText, idx + 1);
+            }
+          } else if (h.labelText) {
+            h.labelText.setVisible(false);
+          }
+        }
+        h.block = b;
+        return true;
+      }
+      case 'steps': {
+        const b = next as Extract<Block, { k: 'steps' }>;
+        const prev = h.block;
+        if (b.tone !== prev.tone) h.labelText.setColor(TONE[b.tone ?? 'ink']);
+        if (b.label !== prev.label) setKitText(h.labelText, b.label);
+        if (b.filled !== prev.filled || b.tone !== prev.tone) this.drawSteps(h.gfx, h.x, h.y, h.w, b);
+        h.block = b;
+        return true;
+      }
+      case 'stepper': {
+        const b = next as Extract<Block, { k: 'stepper' }>;
+        const prev = h.block;
+        if (b.label !== prev.label) {
+          h.labelText.setX(this.startX(b.label, h.x, h.w));
+          setKitText(h.labelText, b.label);
+        }
+        if (b.value !== prev.value) {
+          setKitText(h.valueText, arDigits(b.value));
+          for (const btn of h.buttons) {
+            const off = btn.delta < 0 ? b.value <= b.min : b.value >= b.max;
+            btn.c.setAlpha(off ? 0.4 : 1);
+            if (btn.c.input) btn.c.input.enabled = !off;
+          }
+        }
+        h.block = b;
+        return true;
+      }
+      case 'input': {
+        const b = next as Extract<Block, { k: 'input' }>;
+        if (b.label !== h.block.label) {
+          h.labelText.setX(this.startX(b.label, h.x, h.w));
+          setKitText(h.labelText, b.label);
+        }
+        h.block = b;
+        return true;
+      }
+      case 'card': {
+        const b = next as Extract<Block, { k: 'card' }>;
+        if (!this.applyPatchList(h.children, b.children)) return false;
+        h.block = b;
+        return true;
+      }
+      case 'custom': {
+        const b = next as CustomBlock;
+        const prev = h.block;
+        if (b.sig === prev.sig && (b.data === undefined || b.data === prev.data || !b.patch)) {
+          h.block = b;
+          return true;
+        }
+        if (!b.patch || !b.patch({ ...h.ctx, prev })) return false;
+        h.block = b;
+        return true;
+      }
+    }
   }
 }
 
 export const PANEL_FONT = FONTS.body;
 
-function customSigs(blocks?: readonly Block[]): string {
-  if (!blocks?.length) return '';
-  return blocks
-    .map((b) => (b.k === 'custom' ? b.sig : b.k === 'card' ? customSigs(b.children) : ''))
-    .join('');
+function canPatchModel(prev: PanelModel, next: PanelModel, mode: PanelMode): boolean {
+  if (!!prev.onClose !== !!next.onClose) return false;
+  if (mode !== 'float' && mode !== 'page' && prev.title !== next.title) return false;
+  if (prev.maxHeight !== next.maxHeight) return false;
+  if (!!prev.regionDefenceArt !== !!next.regionDefenceArt) return false;
+  if (!!prev.siteArt !== !!next.siteArt) return false;
+  if (prev.buildingArt !== next.buildingArt || prev.unitArt !== next.unitArt) return false;
+  if ((prev.topBar?.length ?? 0) !== (next.topBar?.length ?? 0)) return false;
+  if (prev.blocks.length !== next.blocks.length) return false;
+  return true;
 }
 
-function panelSignature(m: PanelModel): string {
-  return `${modelSig(m)}|${customSigs(m.topBar)}|${customSigs(m.blocks)}`;
+function canPatchList(handles: readonly PatchHandle[], nextBlocks: readonly Block[]): boolean {
+  if (handles.length !== nextBlocks.length) return false;
+  for (let i = 0; i < handles.length; i++) {
+    const h = handles[i];
+    const next = nextBlocks[i];
+    if (!h || !next || !canPatchOne(h, next)) return false;
+  }
+  return true;
+}
+
+function canPatchOne(h: PatchHandle, next: Block): boolean {
+  if (h.block.k !== next.k) return false;
+  if ((h.block.liveKey ?? undefined) !== (next.liveKey ?? undefined)) return false;
+  switch (h.k) {
+    case 'gap': {
+      const b = next as Extract<Block, { k: 'gap' }>;
+      return (h.block.h ?? 8) === (b.h ?? 8);
+    }
+    case 'title': {
+      const b = next as Extract<Block, { k: 'title' }>;
+      return h.block.text === b.text && h.block.color === b.color;
+    }
+    case 'heading': {
+      const b = next as Extract<Block, { k: 'heading' }>;
+      return h.block.anchor === b.anchor && isRtl(h.block.text) === isRtl(b.text);
+    }
+    case 'text': {
+      const b = next as Extract<Block, { k: 'text' }>;
+      return h.block.size === b.size && !!h.block.center === !!b.center;
+    }
+    case 'row': {
+      const b = next as Extract<Block, { k: 'row' }>;
+      return (
+        (h.block.h ?? (h.block.subtitle ? 66 : 56)) === (b.h ?? (b.subtitle ? 66 : 56)) &&
+        !!h.block.subtitle === !!b.subtitle &&
+        !!h.block.value === !!b.value &&
+        h.block.icon === b.icon &&
+        !!h.block.onTap === !!b.onTap &&
+        !!h.block.wrapTitle === !!b.wrapTitle &&
+        isRtl(h.block.title) === isRtl(b.title)
+      );
+    }
+    case 'button': {
+      const b = next as Extract<Block, { k: 'button' }>;
+      return h.block.color === b.color && h.block.w === b.w && h.block.holdMs === b.holdMs;
+    }
+    case 'buttons': {
+      const b = next as Extract<Block, { k: 'buttons' }>;
+      return (
+        h.block.items.length === b.items.length &&
+        h.block.items.every((it, i) => {
+          const nit = b.items[i];
+          return !!nit && it.color === nit.color && it.w === nit.w && it.holdMs === nit.holdMs;
+        })
+      );
+    }
+    case 'chips': {
+      const b = next as Extract<Block, { k: 'chips' }>;
+      return (
+        !!h.block.tiles === !!b.tiles &&
+        h.block.items.length === b.items.length &&
+        h.block.items.every((it, i) => {
+          const nit = b.items[i];
+          return (
+            !!nit &&
+            it.label === nit.label &&
+            it.icon === nit.icon &&
+            it.symbol === nit.symbol &&
+            !!it.disabled === !!nit.disabled &&
+            !!it.onTap === !!nit.onTap
+          );
+        })
+      );
+    }
+    case 'bar':
+      return true;
+    case 'steps': {
+      const b = next as Extract<Block, { k: 'steps' }>;
+      return h.block.total === b.total;
+    }
+    case 'stepper': {
+      const b = next as Extract<Block, { k: 'stepper' }>;
+      return h.block.min === b.min && h.block.max === b.max && (h.block.step ?? 1) === (b.step ?? 1);
+    }
+    case 'input': {
+      const b = next as Extract<Block, { k: 'input' }>;
+      return (
+        h.block.id === b.id &&
+        h.block.type === b.type &&
+        h.block.maxLength === b.maxLength &&
+        !!h.block.ltr === !!b.ltr &&
+        isRtl(h.block.label) === isRtl(b.label)
+      );
+    }
+    case 'tools': {
+      const b = next as Extract<Block, { k: 'tools' }>;
+      return (
+        h.block.items.length === b.items.length &&
+        h.block.items.every((it, i) => {
+          const nit = b.items[i];
+          return (
+            !!nit &&
+            it.label === nit.label &&
+            it.icon === nit.icon &&
+            it.glyph === nit.glyph &&
+            (it.badge ?? 0) === (nit.badge ?? 0) &&
+            !!it.off === !!nit.off
+          );
+        })
+      );
+    }
+    case 'card': {
+      const b = next as Extract<Block, { k: 'card' }>;
+      return h.block.title === b.title && canPatchList(h.children, b.children);
+    }
+    case 'custom': {
+      const b = next as CustomBlock;
+      return h.block.h === b.h && (h.block.sig === b.sig || !!b.patch);
+    }
+  }
 }

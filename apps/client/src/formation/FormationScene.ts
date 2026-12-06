@@ -40,6 +40,7 @@ import {
 } from '../ui/kit/index.ts';
 import { toolSeal } from '../ui/kit/toolSeal.ts';
 import { play } from '../ui/sound.ts';
+import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import {
   buildingTexture,
   iconKey,
@@ -55,6 +56,9 @@ import { squadSlots } from '../arena/layout.ts';
 import { isCombatV3, rosterUnits } from '../rules.ts';
 import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
 import { CAVALRY_H, CAVALRY_W, cavalryFrameKey, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
+import { emblemIconKey } from '../ui/emblemArt.ts';
+import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
+import { baseFaction, colorTexture } from '../season/factionArt.ts';
 import { applyPreset, ATTACK_PRESETS, type AttackPresetId } from './forecast.ts';
 import { drawTerrainGlyph } from './terrainGlyph.ts';
 import { featureSpot, FORD_LABEL, terrainMarks, type TerrainMarks } from './terrainMarks.ts';
@@ -117,6 +121,8 @@ export interface FormationSceneOpts {
   /** Picks the river's ford lane: the defended region's id (the sim's `arena.fordKey`). */
   readonly fordKey?: string | undefined;
   readonly faction: Faction;
+  /** Optional 0–11 kingdom colour (null = neutral); drives 12-colour palette swap + emblem. */
+  readonly color?: number | null;
   /** Owner colour for count badges. */
   readonly tint: number;
   /** The draft to start from (the host keeps it across restarts). */
@@ -190,6 +196,33 @@ const hash01 = (a: number, b: number): number => {
   return s - Math.floor(s);
 };
 
+function sameHover(a: Cell | 'reserve' | null, b: Cell | 'reserve' | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a === 'reserve' || b === 'reserve') return false;
+  return a.col === b.col && a.row === b.row;
+}
+
+function squadTier(unit: SimUnit, size: number): number {
+  if (unit === 'catapult') return 1;
+  if (unit === 'cavalry') return size >= 5 ? 2 : 1;
+  return size >= 10 ? 3 : size >= 5 ? 2 : 1;
+}
+
+type SquadNode = {
+  art: Phaser.GameObjects.Container;
+  badgeText: Phaser.GameObjects.Text;
+  unit: SimUnit;
+  size: number;
+  tier: number;
+  x: number;
+  y: number;
+  cw: number;
+  ch: number;
+  fig: number;
+  selected: boolean;
+  inReserve: boolean;
+};
+
 export class FormationScene extends Phaser.Scene {
   private L!: FormationLayout;
   private w = 0;
@@ -202,19 +235,30 @@ export class FormationScene extends Phaser.Scene {
   private fordRow: number | null = null;
   private riverField = false;
   private piecesMode = false;
+  private staticNodes: Phaser.GameObjects.GameObject[] = [];
   private layer: Phaser.GameObjects.Container | undefined;
   /** Tray cards and inspector text: above the wood tray. */
   private top: Phaser.GameObjects.Container | undefined;
   private ui: Phaser.GameObjects.GameObject[] = [];
+  private gridGfx: Phaser.GameObjects.Graphics | undefined;
+  private gridQuiet = false;
+  private synergyNodes: Phaser.GameObjects.GameObject[] = [];
+  private squadNodes = new Map<number, SquadNode>();
+  private groundAnims: Phaser.GameObjects.Sprite[] = [];
+  private layerAnims: Phaser.GameObjects.Sprite[] = [];
+  private animsSettled = false;
+  private settleTimer: Phaser.Time.TimerEvent | undefined;
+  private inspectorVal: Phaser.GameObjects.Text | undefined;
+  private forecastText: Phaser.GameObjects.Text | undefined;
   private press: { what: Press; x: number; y: number; id: number } | undefined;
   private dragging = false;
   private ghost: Phaser.GameObjects.Container | undefined;
   private hover: Cell | 'reserve' | null = null;
-  private highlight?: Phaser.GameObjects.Graphics;
+  private highlight: Phaser.GameObjects.Graphics | undefined;
   private repeat: Phaser.Time.TimerEvent | undefined;
   private modalOpen = false;
-  private counter?: Phaser.GameObjects.Text;
-  private saveBtn?: KitButton;
+  private counter: Phaser.GameObjects.Text | undefined;
+  private saveBtn: KitButton | undefined;
   private waitingForView = false;
 
   constructor(
@@ -227,21 +271,123 @@ export class FormationScene extends Phaser.Scene {
   preload() {
     loadTsAssets(this, {
       groups: ['ui', 'units', 'terrain', 'buildings'],
-      factions: [this.opts.faction],
-      tilesets: [1],
+      factions: [this.effectiveFaction],
+      anims: ['idle'],
+      arrows: false,
+      terrainKeys: [
+        'ts:tree:1',
+        'ts:tree:2',
+        'ts:rock:1',
+        'ts:rock:2',
+        'ts:rock:3',
+        'ts:rock:4',
+        'ts:cloud:3',
+        'ts:cloud:5',
+      ],
+      buildings: ['tower'],
+    });
+  }
+
+  private get effectiveColor(): number | null {
+    if (this.opts.color !== undefined) return this.opts.color;
+    const idx = (['blue', 'red', 'yellow', 'purple'] as const).indexOf(
+      this.opts.faction as 'blue' | 'red' | 'yellow' | 'purple',
+    );
+    return idx >= 0 ? idx : null;
+  }
+
+  private get effectiveFaction(): Faction {
+    return baseFaction(this.effectiveColor);
+  }
+
+  private hasWebGL(): boolean {
+    const r = this.renderer as Phaser.Renderer.WebGL.WebGLRenderer | undefined;
+    return Boolean(r && r.type === Phaser.WEBGL && r.gl);
+  }
+
+  isRenderBusy(): boolean {
+    if (!this.sys?.isActive()) return false;
+    if (this.tweens.getTweens().length > 0 || this.load.isLoading()) return true;
+    return !this.reduced && !this.animsSettled && this.groundAnims.length + this.layerAnims.length > 0;
+  }
+
+  private bumpActivity() {
+    markDirty(this.game);
+    if (this.reduced) return;
+    if (this.animsSettled) {
+      this.animsSettled = false;
+      this.anims.resumeAll();
+    }
+    this.settleTimer?.remove();
+    this.settleTimer = this.time.delayedCall(800, () => {
+      if (!this.sys?.isActive() || this.dragging || this.press || this.repeat) return;
+      this.animsSettled = true;
+      this.anims.pauseAll();
     });
   }
 
   create() {
     this.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.animsSettled = this.reduced;
     this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(WORLD.grass);
-    // Booted before the server answered: the art is in, the board comes with the first view (`refresh`).
-    this.waitingForView = !this.opts.view();
-    if (this.waitingForView) return;
+    drawOnTimers(this);
     prepareKit(this);
     registerTsAnimations(this);
+    registerPaletteSwapFilter(this);
+    ensureCatapultArt(this, this.effectiveFaction);
+    ensureCavalryArt(this, this.effectiveFaction);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
+    this.input.on('pointerdown', this.onDown, this);
+    this.input.on('pointermove', this.onMove, this);
+    this.input.on('pointerup', this.onUp, this);
+    this.input.on('pointerupoutside', this.onUp, this);
+    this.input.on('pointercancel', this.onCancel, this);
+    this.events.once('shutdown', () => {
+      this.input.off('pointerdown', this.onDown, this);
+      this.input.off('pointermove', this.onMove, this);
+      this.input.off('pointerup', this.onUp, this);
+      this.input.off('pointerupoutside', this.onUp, this);
+      this.input.off('pointercancel', this.onCancel, this);
+      this.stopRepeat();
+      this.settleTimer?.remove();
+      this.settleTimer = undefined;
+      this.clearViewNodes();
+    });
+    // Booted before the server answered: the art is in, the board comes with the first view (`refresh`).
+    this.waitingForView = !this.opts.view();
+    if (this.waitingForView) {
+      markDirty(this.game);
+      return;
+    }
+    this.initWithView();
+  }
+
+  private clearViewNodes() {
+    for (const o of this.staticNodes) o.destroy();
+    this.staticNodes = [];
+    for (const o of this.ui) o.destroy();
+    this.ui = [];
+    this.layer?.destroy();
+    this.top?.destroy();
+    this.ghost?.destroy();
+    this.layer = undefined;
+    this.top = undefined;
+    this.ghost = undefined;
+    this.highlight = undefined;
+    this.counter = undefined;
+    this.saveBtn = undefined;
+    this.inspectorVal = undefined;
+    this.forecastText = undefined;
+    this.gridGfx = undefined;
+    this.synergyNodes = [];
+    this.squadNodes.clear();
+    this.groundAnims = [];
+    this.layerAnims = [];
+    this.iconSpots = [];
+  }
+
+  private initWithView() {
     this.riverField = this.opts.view().terrain === 'river';
     this.draft = this.opts.draft();
     this.L = formationLayout(
@@ -254,36 +400,41 @@ export class FormationScene extends Phaser.Scene {
       reserveCount(this.draft) > 0,
     );
     this.sel = null;
+    const before = this.children.list.length;
     this.paintGround();
     this.paintChrome();
     this.highlight = this.add.graphics().setDepth(3000);
+    this.staticNodes.push(...this.children.list.slice(before));
     this.render();
-    this.input.on('pointerdown', this.onDown, this);
-    this.input.on('pointermove', this.onMove, this);
-    this.input.on('pointerup', this.onUp, this);
-    this.input.on('pointerupoutside', this.onUp, this);
-    this.events.once('shutdown', () => {
-      this.input.off('pointerdown', this.onDown, this);
-      this.input.off('pointermove', this.onMove, this);
-      this.input.off('pointerup', this.onUp, this);
-      this.input.off('pointerupoutside', this.onUp, this);
-      this.ui = [];
-      this.layer = undefined;
-      this.top = undefined;
-    });
+  }
+
+  relayout() {
+    if (!this.sys.isActive()) return;
+    this.w = this.scale.width / this.dpr;
+    this.h = this.scale.height / this.dpr;
+    if (this.waitingForView || !this.opts.view()) return;
+    this.clearViewNodes();
+    this.initWithView();
+    this.bumpActivity();
   }
 
   // ------------------------------------------------------------------ host API
 
   toast(text: string, kind: ToastKind = 'info') {
-    if (this.sys.isActive()) kitToast(this, text, kind, 1800, FE_HEADER + 40);
+    if (this.sys.isActive()) {
+      kitToast(this, text, kind, 1800, FE_HEADER + 40);
+      this.bumpActivity();
+    }
   }
 
   /** The host replaced the draft (template picked, saved, reloaded). */
   refresh() {
     if (!this.sys.isActive()) return;
+    this.bumpActivity();
     if (this.waitingForView) {
-      if (this.opts.view()) this.scene.restart();
+      if (!this.opts.view()) return;
+      this.waitingForView = false;
+      this.initWithView();
       return;
     }
     this.draft = this.opts.draft();
@@ -300,6 +451,7 @@ export class FormationScene extends Phaser.Scene {
       return;
     }
     this.modalOpen = true;
+    this.bumpActivity();
     kitModal(this, {
       title: 'فيه تعديل مش محفوظ',
       body: 'لو خرجت دلوقتي التشكيلة هترجع زي ما كانت.',
@@ -434,7 +586,10 @@ export class FormationScene extends Phaser.Scene {
           .setOrigin(0.5, 0.92)
           .setScale(0.26 * (L.cellW / 60))
           .setDepth(-6);
-        if (!this.reduced && this.anims.exists(key)) t.play({ key, startFrame: (f.x * 3 + f.y) % 8 });
+        if (!this.reduced && this.anims.exists(key)) {
+          t.play({ key, startFrame: (f.x * 3 + f.y) % 8 });
+          this.groundAnims.push(t);
+        }
       } else if (f.kind === 'rock') {
         this.add
           .image(cx, cy, `ts:rock:${1 + ((f.x + f.y) % 4)}`)
@@ -528,10 +683,14 @@ export class FormationScene extends Phaser.Scene {
     toolSeal(this, this.w - 30, FE_HEADER / 2, undefined, iconKey(ICON.close), undefined, () =>
       this.requestClose(),
     ).setDepth(5001);
+    this.add
+      .image(this.w - 68, FE_HEADER / 2, emblemIconKey(this, this.effectiveColor))
+      .setDisplaySize(22, 22)
+      .setDepth(5002);
     const name = this.opts.regionName;
     const guard = this.opts.view().homeGuard;
     const titleText = `تشكيلة ${name}${guard > 0 ? ` · حرس ${arDigits(guard)}` : ''}`;
-    const titleMax = this.w - 60 - 84;
+    const titleMax = this.w - 84 - 84;
     if (this.riverField) {
       const scale = 0.46;
       kitBanner(
@@ -546,7 +705,7 @@ export class FormationScene extends Phaser.Scene {
         .setScale(scale)
         .setDepth(5001);
     } else {
-      const title = kitText(this, this.w - 60, FE_HEADER / 2, titleText, {
+      const title = kitText(this, this.w - 84, FE_HEADER / 2, titleText, {
         size: 17,
         bold: true,
         color: COLORS.cream,
@@ -583,16 +742,19 @@ export class FormationScene extends Phaser.Scene {
   /** Everything: the board layer and the interactive kit objects (seals, chips, buttons). */
   private render() {
     if (this.L.reserve.h < FE_RESERVE && reserveCount(this.draft) > 0) {
-      this.scene.restart();
+      this.clearViewNodes();
+      this.initWithView();
       return;
     }
     for (const o of this.ui) o.destroy();
     this.ui = [];
+    this.forecastText = undefined;
     this.renderLayer();
     if (this.sel?.kind === 'squad') this.drawInspectorControls(this.sel.index);
     this.drawTemplateBar();
     this.drawFooter();
     this.drawEmpty();
+    this.bumpActivity();
   }
 
   /** The board, reserve, tray and counters only: safe while a finger holds a stepper seal. */
@@ -601,6 +763,11 @@ export class FormationScene extends Phaser.Scene {
     this.top?.destroy();
     this.layer = this.add.container(0, 0).setDepth(0);
     this.top = this.add.container(0, 0).setDepth(4050);
+    this.gridGfx = undefined;
+    this.synergyNodes = [];
+    this.squadNodes.clear();
+    this.layerAnims = [];
+    this.inspectorVal = undefined;
     this.drawGrid();
     this.drawPieces();
     this.drawSquads();
@@ -626,9 +793,14 @@ export class FormationScene extends Phaser.Scene {
   }
 
   private drawGrid() {
-    const g = this.add.graphics();
-    this.layer?.add(g);
+    if (!this.gridGfx) {
+      this.gridGfx = this.add.graphics();
+      this.layer?.add(this.gridGfx);
+    }
+    const g = this.gridGfx;
+    g.clear();
     const quiet = this.riverField && !this.sel && !this.dragging && !this.piecesMode;
+    this.gridQuiet = quiet;
     for (let col = 0; col < COLS; col++)
       for (let row = 0; row < ROWS; row++) {
         const r = this.cellRect({ col, row });
@@ -649,8 +821,9 @@ export class FormationScene extends Phaser.Scene {
       const picked = this.sel?.kind === 'piece' && this.sel.index === i;
       const gr = this.add.graphics();
       if (p.piece === 'tower') {
+        const towerKey = colorTexture(this, this.effectiveColor, (f) => buildingTexture(f, 'tower'));
         const img = this.add
-          .image(x, y + ch * 0.18, buildingTexture(this.opts.faction, 'tower'))
+          .image(x, y + ch * 0.18, towerKey)
           .setOrigin(0.5, 1)
           .setScale((ch * 1.1) / 256)
           .setAlpha(this.piecesMode ? 1 : 0.85);
@@ -687,20 +860,33 @@ export class FormationScene extends Phaser.Scene {
   }
 
   /** Three figures and a count badge, like the arena's battle squad. */
-  private squadArt(unit: SimUnit, size: number, x: number, y: number, cw: number, chh: number, fig: number) {
+  private squadArt(
+    unit: SimUnit,
+    size: number,
+    x: number,
+    y: number,
+    cw: number,
+    chh: number,
+    fig: number,
+    selected = false,
+  ) {
     const c = this.add.container(x, y);
     const slots = squadSlots(cw, chh);
+    const color = this.effectiveColor;
+    const baseF = this.effectiveFaction;
+    const figNodes: (Phaser.GameObjects.Image | Phaser.GameObjects.Sprite)[] = [];
     if (unit === 'catapult') {
       // One machine in the cell (never three): drawn in code, faction pennant, count badge as for any squad.
-      ensureCatapultArt(this, this.opts.faction);
-      const img = this.add
-        .image(0, slots.figs[1]?.dy ?? 0, catapultIconKey(this.opts.faction))
-        .setOrigin(0.5, 0.7);
+      ensureCatapultArt(this, baseF);
+      const catKey = colorTexture(this, color, catapultIconKey);
+      const img = this.add.image(0, slots.figs[1]?.dy ?? 0, catKey).setOrigin(0.5, 0.7);
       img.setScale(Math.min(cw * 0.9, 58) / CATAPULT_W).setFlipX(true);
       c.add(img);
+      figNodes.push(img);
     } else if (unit === 'cavalry') {
-      ensureCavalryArt(this, this.opts.faction);
-      const riderKey = unitTexture(this.opts.faction, 'lancer', 'idle' as never);
+      ensureCavalryArt(this, baseF);
+      const horseKey = colorTexture(this, color, (f) => cavalryFrameKey(f, 0));
+      const riderKey = colorTexture(this, color, (f) => unitTexture(f, 'lancer', 'idle' as never));
       const cavSlots = (size >= 5 ? [slots.figs[0], slots.figs[2]] : [slots.figs[1]]).filter(
         (s): s is { dx: number; dy: number } => Boolean(s),
       );
@@ -708,7 +894,7 @@ export class FormationScene extends Phaser.Scene {
       const horseH = CAVALRY_H * horseScale;
       cavSlots.forEach((s, i) => {
         const horse = this.add
-          .image(s.dx, s.dy + horseH * 0.14, cavalryFrameKey(this.opts.faction, 0))
+          .image(s.dx, s.dy + horseH * 0.14, horseKey)
           .setOrigin(0.5, 0.86)
           .setScale(horseScale)
           .setFlipX(true);
@@ -718,20 +904,34 @@ export class FormationScene extends Phaser.Scene {
           .setOrigin(0.5, 0.66)
           .setScale((fig / 76) * SPRITE_SCALE.lancer * 0.56)
           .setFlipX(true);
-        if (!this.reduced && this.anims.exists(riderKey))
+        if (!this.reduced && this.anims.exists(riderKey)) {
           rider.play({ key: riderKey, startFrame: (i * 3 + size) % 6 });
+          this.layerAnims.push(rider);
+        }
         c.add(rider);
+        figNodes.push(horse, rider);
       });
     } else {
       const u = SPRITE[unit];
-      const key = unitTexture(this.opts.faction, u, 'idle' as never);
+      const key = colorTexture(this, color, (f) => unitTexture(f, u, 'idle' as never));
       const shown = size >= 10 ? 3 : size >= 5 ? 2 : 1;
       slots.figs.slice(3 - shown).forEach((s, i) => {
         const f = this.add.sprite(s.dx, s.dy, key, 0).setOrigin(0.5, 0.66);
         f.setScale((fig / 76) * SPRITE_SCALE[u]).setFlipX(true);
-        if (!this.reduced && this.anims.exists(key)) f.play({ key, startFrame: (i * 3 + size) % 6 });
+        if (!this.reduced && this.anims.exists(key)) {
+          f.play({ key, startFrame: (i * 3 + size) % 6 });
+          this.layerAnims.push(f);
+        }
         c.add(f);
+        figNodes.push(f);
       });
+    }
+    if (selected && !this.reduced && this.hasWebGL()) {
+      for (const node of figNodes) {
+        node.enableFilters();
+        const glow = node.filters?.internal.addGlow(GOLD, 3, 0, 1, false, 4, 4);
+        glow?.setPaddingOverride(null);
+      }
     }
     const bg = this.add.graphics();
     bg.fillStyle(this.opts.tint, 1).lineStyle(1.5, WORLD.ink, 1);
@@ -750,6 +950,7 @@ export class FormationScene extends Phaser.Scene {
       stroke: '#2b2118',
     });
     c.add([bg, t]);
+    c.setData('badgeText', t);
     return c;
   }
 
@@ -765,12 +966,65 @@ export class FormationScene extends Phaser.Scene {
         g.lineStyle(3, GOLD, 1).strokeRoundedRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 6);
         this.layer?.add(g);
       }
-      const art = this.squadArt(s.unit, s.size, r.x + r.w / 2, r.y + r.h / 2, cellW, cellH, figure);
+      const ax = r.x + r.w / 2;
+      const ay = r.y + r.h / 2;
+      const art = this.squadArt(s.unit, s.size, ax, ay, cellW, cellH, figure, picked);
       if (this.piecesMode) art.setAlpha(0.45);
       if (this.dragging && this.press?.what.kind === 'squad' && this.press.what.index === i)
         art.setAlpha(0.3);
       this.layer?.add(art);
+      this.squadNodes.set(i, {
+        art,
+        badgeText: art.getData('badgeText') as Phaser.GameObjects.Text,
+        unit: s.unit,
+        size: s.size,
+        tier: squadTier(s.unit, s.size),
+        x: ax,
+        y: ay,
+        cw: cellW,
+        ch: cellH,
+        fig: figure,
+        selected: picked,
+        inReserve: false,
+      });
     });
+  }
+
+  private clearSynergies() {
+    for (const n of this.synergyNodes) n.destroy();
+    this.synergyNodes = [];
+  }
+
+  private updateSquadNodeSize(index: number, newSize: number) {
+    const entry = this.squadNodes.get(index);
+    if (!entry) return;
+    const nextTier = squadTier(entry.unit, newSize);
+    if (nextTier === entry.tier && entry.badgeText?.active) {
+      entry.size = newSize;
+      setKitText(entry.badgeText, arDigits(newSize));
+      return;
+    }
+    const nextArt = this.squadArt(
+      entry.unit,
+      newSize,
+      entry.x,
+      entry.y,
+      entry.cw,
+      entry.ch,
+      entry.fig,
+      entry.selected,
+    );
+    nextArt.setAlpha(entry.art.alpha);
+    if (this.layer) {
+      const idx = this.layer.getIndex(entry.art);
+      if (idx >= 0) this.layer.addAt(nextArt, idx);
+      else this.layer.add(nextArt);
+    }
+    entry.art.destroy();
+    entry.art = nextArt;
+    entry.badgeText = nextArt.getData('badgeText') as Phaser.GameObjects.Text;
+    entry.size = newSize;
+    entry.tier = nextTier;
   }
 
   /** Draws 3 px dashed gold/emerald Combat V3 synergy tethers when a qualifying squad is selected. */
@@ -852,6 +1106,7 @@ export class FormationScene extends Phaser.Scene {
     if (!tethers.length) return;
     const g = this.add.graphics();
     this.layer?.add(g);
+    this.synergyNodes.push(g);
     const labeled = new Set<string>();
     for (const t of tethers) {
       const a = this.cellCenter(t.from);
@@ -876,6 +1131,7 @@ export class FormationScene extends Phaser.Scene {
       bg.fillRoundedRect(mx - pw / 2, my - ph / 2, pw, ph, 6);
       bg.strokeRoundedRect(mx - pw / 2, my - ph / 2, pw, ph, 6);
       this.layer?.add([bg, txt]);
+      this.synergyNodes.push(bg, txt);
     }
   }
 
@@ -916,10 +1172,28 @@ export class FormationScene extends Phaser.Scene {
       bg.fillStyle(WORLD.paper, 1).lineStyle(picked ? 3 : 1.5, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
       this.layer?.add(bg);
-      const art = this.squadArt(s.unit, s.size, r.x + r.w / 2, r.y + r.h / 2 - 2, r.w * 1.2, r.h, r.h * 0.42);
+      const ax = r.x + r.w / 2;
+      const ay = r.y + r.h / 2 - 2;
+      const cw = r.w * 1.2;
+      const fig = r.h * 0.42;
+      const art = this.squadArt(s.unit, s.size, ax, ay, cw, r.h, fig, picked);
       if (this.dragging && this.press?.what.kind === 'squad' && this.press.what.index === i)
         art.setAlpha(0.3);
       this.layer?.add(art);
+      this.squadNodes.set(i, {
+        art,
+        badgeText: art.getData('badgeText') as Phaser.GameObjects.Text,
+        unit: s.unit,
+        size: s.size,
+        tier: squadTier(s.unit, s.size),
+        x: ax,
+        y: ay,
+        cw,
+        ch: r.h,
+        fig,
+        selected: picked,
+        inReserve: true,
+      });
     });
     if (this.draft.cells.length < FORMATION.maxSquads && !this.piecesMode) {
       const r = reserveSlot(L, k, n);
@@ -964,8 +1238,12 @@ export class FormationScene extends Phaser.Scene {
     }
     const left = remaining(this.draft, ctx);
     const roster = rosterUnits();
-    ensureCatapultArt(this, this.opts.faction);
-    ensureCavalryArt(this, this.opts.faction);
+    const color = this.effectiveColor;
+    const baseF = this.effectiveFaction;
+    ensureCatapultArt(this, baseF);
+    ensureCavalryArt(this, baseF);
+    const catKey = colorTexture(this, color, catapultIconKey);
+    const cavKey = colorTexture(this, color, cavalryIconKey);
     roster.forEach((u, i) => {
       const r = trayCard(this.L, i, roster.length);
       const count = left[u] ?? 0;
@@ -977,7 +1255,7 @@ export class FormationScene extends Phaser.Scene {
       bg.fillStyle(none ? 0xc9bb98 : WORLD.paper, 1).lineStyle(picked ? 3 : 2, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
       card.add(bg);
-      const key = unitTexture(this.opts.faction, SPRITE[u], 'idle' as never);
+      const key = colorTexture(this, color, (f) => unitTexture(f, SPRITE[u], 'idle' as never));
       const compact = r.h < 60;
       if (compact) {
         const iconX = r.x + r.w - 19;
@@ -985,14 +1263,14 @@ export class FormationScene extends Phaser.Scene {
         const fig =
           u === 'catapult'
             ? this.add
-                .image(iconX, iconY + 2, catapultIconKey(this.opts.faction))
+                .image(iconX, iconY + 2, catKey)
                 .setOrigin(0.5, 0.55)
                 .setScale(Math.min(28, r.h - 10) / CATAPULT_W)
                 .setFlipX(true)
                 .setAlpha(none ? 0.4 : 1)
             : u === 'cavalry'
               ? this.add
-                  .image(iconX, iconY + 2, cavalryIconKey(this.opts.faction))
+                  .image(iconX, iconY + 2, cavKey)
                   .setOrigin(0.5, 0.55)
                   .setScale(Math.min(28, r.h - 10) / CAVALRY_W)
                   .setFlipX(true)
@@ -1028,14 +1306,14 @@ export class FormationScene extends Phaser.Scene {
         const fig =
           u === 'catapult'
             ? this.add
-                .image(r.x + r.w / 2, r.y + r.h * 0.3, catapultIconKey(this.opts.faction))
+                .image(r.x + r.w / 2, r.y + r.h * 0.3, catKey)
                 .setOrigin(0.5, 0.7)
                 .setScale(Math.min(r.w * 0.9, 46) / CATAPULT_W)
                 .setFlipX(true)
                 .setAlpha(none ? 0.4 : 1)
             : u === 'cavalry'
               ? this.add
-                  .image(r.x + r.w / 2, r.y + r.h * 0.3, cavalryIconKey(this.opts.faction))
+                  .image(r.x + r.w / 2, r.y + r.h * 0.3, cavKey)
                   .setOrigin(0.5, 0.7)
                   .setScale(Math.min(r.w * 0.9, 46) / CAVALRY_W)
                   .setFlipX(true)
@@ -1079,13 +1357,13 @@ export class FormationScene extends Phaser.Scene {
     if (!s) return;
     const { min, max } = sizeRange(this.draft, this.ctx, index);
     const y1 = this.L.tray.y + 28;
-    const val = kitText(this, 88, y1, arDigits(s.size), {
+    const val = (this.inspectorVal = kitText(this, 88, y1, arDigits(s.size), {
       size: 22,
       font: 'display',
       color: COLORS.cream,
       align: 'center',
       stroke: '#2b2118',
-    });
+    }));
     this.top?.add(val);
     const name = kitText(this, this.w - 16, y1, `${TRAIN_UNITS[s.unit].pluralAr}`, {
       size: 17,
@@ -1129,7 +1407,18 @@ export class FormationScene extends Phaser.Scene {
         return;
       }
       this.setDraft(r.draft);
-      this.renderLayer();
+      const nextSize = r.draft.cells[index]?.size ?? cur;
+      this.updateSquadNodeSize(index, nextSize);
+      if (this.inspectorVal?.active) setKitText(this.inspectorVal, arDigits(nextSize));
+      if (this.forecastText?.active && this.opts.forecast) {
+        const line = this.opts.forecast(this.draft.cells);
+        setKitText(this.forecastText, line);
+        this.forecastText.setScale(1);
+        if (this.forecastText.width > this.w - 28)
+          this.forecastText.setScale((this.w - 28) / this.forecastText.width);
+      }
+      this.refreshSave();
+      this.bumpActivity();
     };
     const seal = (x: number, label: string, d: number) => {
       const c = toolSeal(this, x, y1, undefined, undefined, label, () => undefined).setDepth(4100);
@@ -1259,12 +1548,12 @@ export class FormationScene extends Phaser.Scene {
     // Plan preview: one line under the chips (paper band, ink text, 13 px+).
     if (this.opts.forecast) {
       const line = this.opts.forecast(this.draft.cells);
-      const tx = kitText(this, this.w / 2, T.y + FE_TBAR + FE_FORECAST / 2 - 3, line, {
+      const tx = (this.forecastText = kitText(this, this.w / 2, T.y + FE_TBAR + FE_FORECAST / 2 - 3, line, {
         size: 13,
         bold: true,
         align: 'center',
         color: COLORS.ink,
-      }).setDepth(4100);
+      }).setDepth(4100));
       if (tx.width > this.w - 28) tx.setScale((this.w - 28) / tx.width);
       this.ui.push(tx);
     }
@@ -1475,6 +1764,7 @@ export class FormationScene extends Phaser.Scene {
   }
 
   private onDown(p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
+    this.bumpActivity();
     if (this.modalOpen || over.length || this.press) return;
     const { x, y } = this.world(p);
     const what = this.hitTest(x, y);
@@ -1501,13 +1791,18 @@ export class FormationScene extends Phaser.Scene {
       }
       this.dragging = true;
       this.startGhost(w);
-      this.render();
+      if (w.kind === 'squad') this.squadNodes.get(w.index)?.art.setAlpha(0.3);
+      this.clearSynergies();
+      if (this.riverField && this.gridQuiet) this.drawGrid();
+      this.drawHighlight();
+      this.bumpActivity();
     }
     this.ghost?.setPosition(x, y - 18);
+    markDirty(this.game);
     const c = cellAt(this.L, x, y, COLS, ROWS);
     const next: Cell | 'reserve' | null =
       c ?? (inRect(this.L.reserve, x, y) && pr.what.kind !== 'piece' ? 'reserve' : null);
-    if (JSON.stringify(next) !== JSON.stringify(this.hover)) {
+    if (!sameHover(next, this.hover)) {
       this.hover = next;
       this.drawHighlight();
     }
@@ -1518,6 +1813,7 @@ export class FormationScene extends Phaser.Scene {
     const pr = this.press;
     if (!pr || p.id !== pr.id) return;
     this.press = undefined;
+    this.bumpActivity();
     const { x, y } = this.world(p);
     if (this.dragging) {
       this.dragging = false;
@@ -1531,6 +1827,24 @@ export class FormationScene extends Phaser.Scene {
     }
     if (Math.hypot(x - pr.x, y - pr.y) >= DRAG_PX) return;
     this.tap(pr.what);
+  }
+
+  private onCancel() {
+    this.stopRepeat();
+    const pr = this.press;
+    this.press = undefined;
+    if (this.dragging) {
+      this.dragging = false;
+      this.ghost?.destroy();
+      this.ghost = undefined;
+      this.hover = null;
+      if (pr?.what.kind === 'squad')
+        this.squadNodes.get(pr.what.index)?.art.setAlpha(this.piecesMode ? 0.45 : 1);
+      this.drawSynergies();
+      if (this.riverField && !this.sel && !this.piecesMode && !this.gridQuiet) this.drawGrid();
+      this.drawHighlight();
+    }
+    this.bumpActivity();
   }
 
   private startGhost(w: Press) {
@@ -1565,7 +1879,10 @@ export class FormationScene extends Phaser.Scene {
   private drop(w: Press, target: Cell | 'reserve' | null) {
     const ctx = this.ctx;
     if (!target) {
-      this.render();
+      if (w.kind === 'squad') this.squadNodes.get(w.index)?.art.setAlpha(this.piecesMode ? 0.45 : 1);
+      this.drawSynergies();
+      if (this.riverField && !this.sel && !this.piecesMode && !this.gridQuiet) this.drawGrid();
+      this.bumpActivity();
       return;
     }
     if (w.kind === 'tray') {
@@ -1575,7 +1892,11 @@ export class FormationScene extends Phaser.Scene {
       this.apply(moveSquad(this.draft, ctx, w.index, target === 'reserve' ? null : target));
     } else if (w.kind === 'piece' && target !== 'reserve') {
       this.apply(movePiece(this.draft, w.index, target));
-    } else this.render();
+    } else {
+      this.drawSynergies();
+      if (this.riverField && !this.sel && !this.piecesMode && !this.gridQuiet) this.drawGrid();
+      this.bumpActivity();
+    }
   }
 
   private tap(w: Press) {

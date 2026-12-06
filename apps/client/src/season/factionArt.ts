@@ -2,23 +2,52 @@
  * The 12 player colours on pack sprites (docs/visual-language.md "Player colours"). The pack ships blue, red,
  * yellow and purple; colours 0–3 use those sheets as they are. The other eight are a palette swap of the blue
  * sheet: every blue pixel (roofs, banners, tunics) gets the player's hue, saturation and lightness, the rest
- * (stone, wood, skin, outlines) stays. Done once per texture on a canvas when the scene starts, so it costs
- * nothing per frame and needs no shader.
+ * (stone, wood, skin, outlines) stays. Baked once per texture via GPU shader (`FilterPaletteSwap`) when WebGL
+ * is available, falling back cleanly to a CPU canvas pass (`swapPixels`) on Canvas or headless environments.
  */
 import type Phaser from 'phaser';
-import { playerColor } from '../ui/kit/theme.ts';
+import { playerColor, WORLD } from '../ui/kit/theme.ts';
 import type { Faction } from '../ui/tsAssets.ts';
 
 const NATIVE: readonly Faction[] = ['blue', 'red', 'yellow', 'purple'];
 
-/** The pack sheet a colour is drawn from: its own for 0–3, blue (to be swapped) for the rest. */
-export function baseFaction(color: number): Faction {
+export type GpuPaletteBaker = (
+  scene: Phaser.Scene,
+  baseKey: string,
+  targetHex: number,
+  outKey: string,
+) => boolean;
+
+let gpuBaker: GpuPaletteBaker | null = null;
+
+/** Registers the WebGL GPU palette-swap baker (called by `paletteSwapFilter.ts`). */
+export function registerGpuPaletteBaker(baker: GpuPaletteBaker): void {
+  gpuBaker = baker;
+}
+
+/**
+ * The pack sheet a colour is drawn from: `'black'` for neutral (`null`/`undefined`/`< 0`), its own for 0–3,
+ * `'blue'` (to be swapped) for 4–11.
+ */
+export function baseFaction(color: number | null | undefined): Faction {
+  if (color === null || color === undefined || color < 0) return 'black';
   return NATIVE[color % 12] ?? 'blue';
 }
 
+/** Alias for `baseFaction` handling nullable kingdom colours. */
+export function resolveKingdomFaction(color: number | null | undefined): Faction {
+  return baseFaction(color);
+}
+
+/** Display hex colour for a kingdom (`WORLD.neutral` when neutral/bandits). */
+export function resolveKingdomHex(color: number | null | undefined): number {
+  if (color === null || color === undefined || color < 0) return WORLD.neutral;
+  return playerColor(color);
+}
+
 /** Factions to load so every colour in `colors` can be drawn. */
-export function factionsFor(colors: readonly number[]): Faction[] {
-  const set = new Set<Faction>(colors.map(baseFaction));
+export function factionsFor(colors: readonly (number | null | undefined)[]): Faction[] {
+  const set = new Set<Faction>(colors.map((c) => baseFaction(c)));
   return set.size ? [...set] : ['blue'];
 }
 
@@ -70,18 +99,50 @@ export function swapPixels(data: Uint8ClampedArray, target: number): void {
   }
 }
 
+function syncAnimation(scene: Phaser.Scene, base: string, key: string): void {
+  const anim = scene.anims?.get(base);
+  if (anim && !scene.anims.exists(key)) {
+    scene.anims.create({
+      key,
+      frames: anim.frames.map((f) => ({ key, frame: f.frame.name })),
+      frameRate: anim.frameRate,
+      repeat: anim.repeat,
+    });
+  }
+}
+
 /**
- * Texture key for `color` drawn from the sheet that `keyOf(faction)` names. Colours 0–3 return the pack key;
- * the rest get a recoloured copy (same frames), and a looping animation of the same key when the blue sheet
- * has one. Returns the blue key unchanged if the canvas is not available.
+ * Texture key for `color` drawn from the sheet that `keyOf(faction)` names.
+ * - `null` / `< 0`: returns `keyOf('black')`
+ * - Colours 0–3: returns the pack key (`keyOf(NATIVE[c])`)
+ * - Colours 4–11: returns a recoloured copy (same frames) baked via GPU shader or CPU canvas fallback, and a
+ *   matching animation of the same key when the blue sheet has one. Returns the blue key unchanged if neither
+ *   GPU nor Canvas baking is available.
  */
-export function colorTexture(scene: Phaser.Scene, color: number, keyOf: (f: Faction) => string): string {
-  const base = keyOf(baseFaction(color));
-  if (color % 12 < NATIVE.length || !scene.textures.exists(base)) return base;
-  const key = `${base}@c${color % 12}`;
-  if (scene.textures.exists(key)) return key;
+export function colorTexture(
+  scene: Phaser.Scene,
+  color: number | null | undefined,
+  keyOf: (f: Faction) => string,
+): string {
+  if (color === null || color === undefined || color < 0) return keyOf('black');
+  const idx = color % 12;
+  const base = keyOf(baseFaction(idx));
+  if (idx < NATIVE.length || !scene.textures.exists(base)) return base;
+  const key = `${base}@c${idx}`;
+  if (scene.textures.exists(key)) {
+    syncAnimation(scene, base, key);
+    return key;
+  }
+
+  const targetHex = playerColor(idx);
+  if (gpuBaker?.(scene, base, targetHex, key)) {
+    syncAnimation(scene, base, key);
+    return key;
+  }
+
   const src = scene.textures.get(base);
-  const img = src.getSourceImage() as HTMLImageElement;
+  const img = src.getSourceImage() as HTMLImageElement | HTMLCanvasElement | undefined;
+  if (!img || !img.width || !img.height || typeof document === 'undefined') return base;
   const canvas = document.createElement('canvas');
   canvas.width = img.width;
   canvas.height = img.height;
@@ -89,21 +150,15 @@ export function colorTexture(scene: Phaser.Scene, color: number, keyOf: (f: Fact
   if (!ctx) return base;
   ctx.drawImage(img, 0, 0);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  swapPixels(pixels.data, playerColor(color));
+  swapPixels(pixels.data, targetHex);
   ctx.putImageData(pixels, 0, 0);
   const tex = scene.textures.addCanvas(key, canvas);
   if (!tex) return base;
   for (const name of src.getFrameNames()) {
+    if (name === '__BASE') continue;
     const f = src.get(name);
-    tex.add(name, 0, f.cutX, f.cutY, f.cutWidth, f.cutHeight);
+    if (f) tex.add(name, 0, f.cutX, f.cutY, f.cutWidth, f.cutHeight);
   }
-  const anim = scene.anims.get(base);
-  if (anim && !scene.anims.exists(key))
-    scene.anims.create({
-      key,
-      frames: anim.frames.map((f) => ({ key, frame: f.frame.name })),
-      frameRate: anim.frameRate,
-      repeat: anim.repeat,
-    });
+  syncAnimation(scene, base, key);
   return key;
 }

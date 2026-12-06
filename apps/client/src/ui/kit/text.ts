@@ -40,13 +40,19 @@ const RLE = String.fromCharCode(0x202b);
 const PDF = String.fromCharCode(0x202c);
 let scratch: CanvasRenderingContext2D | null = null;
 
+function measureCtx(): CanvasRenderingContext2D | null {
+  if (!scratch && typeof document !== 'undefined') {
+    scratch = document.createElement('canvas').getContext('2d');
+  }
+  return scratch;
+}
+
 function wrapArabic(text: string, width: number | undefined, font: string): string {
   const paragraphs = text.split('\n');
   const out: string[] = [];
   let ctx: CanvasRenderingContext2D | null = null;
   if (width) {
-    scratch ??= document.createElement('canvas').getContext('2d');
-    ctx = scratch;
+    ctx = measureCtx();
     if (ctx) ctx.font = font;
   }
   for (const p of paragraphs) {
@@ -79,6 +85,31 @@ function prepare(text: string, o: Stored, fontCss: string): { text: string; rtl:
 const textSize = (o: TextOpts): number => Math.round((o.size ?? TYPE.headline.size) * (o.scale ?? 1));
 const fontCss = (o: TextOpts): string =>
   `${o.bold ? 'bold ' : ''}${textSize(o)}px ${FONTS[o.font ?? 'body']}`;
+
+/**
+ * Compute the largest font size in `[minSize, maxSize]` so `text` fits on a single line within `maxW` px,
+ * using 2D canvas `measureText` before any Phaser `Text` texture is created or uploaded.
+ */
+export function fitTextSize(
+  text: string,
+  maxW: number,
+  maxSize: number,
+  minSize: number,
+  o: Omit<TextOpts, 'size' | 'width'> = {},
+): number {
+  if (maxSize <= minSize) return minSize;
+  if (maxW <= 0 || text.includes('\n')) return minSize;
+  const ctx = measureCtx();
+  if (!ctx) return maxSize;
+  const role = o.role ? TYPE[o.role] : undefined;
+  const base: TextOpts = { ...role, ...o };
+  for (let sz = maxSize; sz > minSize; sz -= 1) {
+    ctx.font = fontCss({ ...base, size: sz });
+    const strokePad = o.stroke ? Math.max(2, Math.round(sz / 6)) : 0;
+    if (ctx.measureText(text).width + strokePad <= maxW) return sz;
+  }
+  return minSize;
+}
 const hangs = (align: 'start' | 'center' | 'end', rtl: boolean): 'left' | 'center' | 'right' =>
   align === 'center' ? 'center' : (align === 'start') === rtl ? 'right' : 'left';
 const originOf = (a: 'left' | 'center' | 'right'): number => (a === 'center' ? 0.5 : a === 'right' ? 1 : 0);
@@ -195,6 +226,32 @@ class TextPool {
 }
 
 const pools = new WeakMap<Phaser.Scene, TextPool>();
+const destroyCallbacks = new WeakMap<Phaser.GameObjects.GameObject, (() => void)[]>();
+const destroyListeners = new WeakMap<Phaser.GameObjects.GameObject, () => void>();
+
+function runDestroyCallbacks(obj: Phaser.GameObjects.GameObject): void {
+  const list = destroyCallbacks.get(obj);
+  destroyCallbacks.delete(obj);
+  destroyListeners.delete(obj);
+  if (!list) return;
+  for (const fn of list) fn();
+}
+
+/**
+ * Register a cleanup callback that runs once when `obj` is destroyed OR when `recycleKitTexts` returns a
+ * pooled `Text` object to `TextPool`, ensuring external timers/listeners never leak across pooled reuses.
+ */
+export function onKitDestroy(obj: Phaser.GameObjects.GameObject, fn: () => void): void {
+  let list = destroyCallbacks.get(obj);
+  if (!list) {
+    list = [];
+    destroyCallbacks.set(obj, list);
+    const listener = () => runDestroyCallbacks(obj);
+    destroyListeners.set(obj, listener);
+    obj.once(DESTROY, listener);
+  }
+  list.push(fn);
+}
 
 /** Let this scene reuse kit texts across rebuilds (see `recycleKitTexts`). */
 export function poolKitTexts(scene: Phaser.Scene): void {
@@ -219,13 +276,19 @@ export function recycleKitTexts(scene: Phaser.Scene, roots: readonly Phaser.Game
     if (o.type !== 'Text' || !o.active || o.input) return;
     const t = o as Phaser.GameObjects.Text;
     if (t.getData(KEY) === undefined || t.getData(PRINT) !== print(t)) return;
-    // Something besides its container and its data (a ticking timer) is tied to this text's life: let it go.
+    // Something besides its container, its data, or `onKitDestroy` is tied to this text's life: let it go.
     const parent = t.parentContainer as
       (Phaser.GameObjects.Container & { onChildDestroyed?: unknown }) | null;
+    const kitListener = destroyListeners.get(t);
     const own = (fn: unknown) =>
       (!!parent && fn === parent.onChildDestroyed) ||
-      fn === (t.data as { destroy?: unknown } | null)?.destroy;
+      fn === (t.data as { destroy?: unknown } | null)?.destroy ||
+      (!!kitListener && fn === kitListener);
     if (!t.listeners(DESTROY).every(own)) return;
+    if (kitListener) {
+      t.off(DESTROY, kitListener);
+      runDestroyCallbacks(t);
+    }
     if (parent) {
       parent.remove(t);
       // Phaser's remove leaves the container's destroy listener on the child: drop it here.

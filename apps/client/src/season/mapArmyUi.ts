@@ -11,6 +11,8 @@
 import Phaser from 'phaser';
 import type { MapArmyView, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { drawEmblemSymbol, emblemForColor, emblemIconKey } from '../ui/emblemArt.ts';
+import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 import { unitTexture } from '../ui/tsAssets.ts';
 import { colorTexture } from './factionArt.ts';
@@ -74,6 +76,7 @@ type Banner = {
   chipBg: Phaser.GameObjects.Graphics;
   chipText: Phaser.GameObjects.Text;
   icon: Phaser.GameObjects.Graphics;
+  emblem: Phaser.GameObjects.Image | null;
   chipW: number;
   sig: string;
 };
@@ -143,6 +146,7 @@ export class MapArmyUi {
   private busy = false;
   private flashChip: Phaser.GameObjects.Container | null = null;
   private flashFor: { id: string; until: number } | null = null;
+  private paused = false;
 
   constructor(
     private readonly h: ArmyUiHost,
@@ -156,6 +160,7 @@ export class MapArmyUi {
   setBusy(busy: boolean) {
     this.busy = busy;
     for (const c of this.cells) c.c.setAlpha(this.alpha(c.opt));
+    markDirty(this.h.scene.game);
   }
 
   private alpha(o: ArmyRingOption) {
@@ -165,7 +170,7 @@ export class MapArmyUi {
   private text(x: number, y: number, str: string, size: number, color: string) {
     return kitText(this.h.scene, x, y, str, { size, bold: true, color, align: 'center' })
       .setOrigin(0.5)
-      .setResolution(this.h.dpr * 2);
+      .setResolution(Math.min(2, Math.max(1, this.h.dpr)));
   }
 
   // ----------------------------------------------------------------- banners
@@ -262,6 +267,8 @@ export class MapArmyUi {
       .lineTo(15, -20)
       .closePath()
       .strokePath();
+    const sym = emblemForColor(a.color);
+    if (sym) drawEmblemSymbol(pennant, 21.5, -26.5, sym, 3.1, WORLD.paper, WORLD.ink);
     c.add(pennant);
     world.add(c);
     if (!this.h.reduced())
@@ -277,10 +284,14 @@ export class MapArmyUi {
 
     const chipBg = scene.add.graphics();
     const icon = scene.add.graphics();
+    const emblem =
+      typeof scene.make?.graphics === 'function'
+        ? scene.add.image(0, 0, emblemIconKey(scene, a.color)).setDisplaySize(14, 14)
+        : null;
     const t = this.text(0, 0, '', 13, COLORS.ink);
-    const chip = scene.add.container(0, 0, [chipBg, icon, t]);
+    const chip = scene.add.container(0, 0, emblem ? [chipBg, emblem, icon, t] : [chipBg, icon, t]);
     hud.add(chip);
-    const b: Banner = { army: a, at, c, figures, chip, chipBg, chipText: t, icon, chipW: 0, sig: '' };
+    const b: Banner = { army: a, at, c, figures, chip, chipBg, chipText: t, icon, emblem, chipW: 0, sig: '' };
     this.paintChip(b);
     return b;
   }
@@ -291,12 +302,19 @@ export class MapArmyUi {
     if (sig === b.sig) return;
     b.sig = sig;
     setKitText(b.chipText, arDigits(headCount(a)));
-    const w = Math.max(48, Math.ceil(b.chipText.width) + 40);
+    const emblemW = b.emblem ? 16 : 0;
+    const w = Math.max(54, Math.ceil(b.chipText.width) + 40 + emblemW);
     b.chipW = w;
     const g = b.chipBg.clear();
     g.fillStyle(WORLD.paper, 1).fillRoundedRect(-w / 2, -CHIP_H / 2, w, CHIP_H, CHIP_H / 2);
     g.lineStyle(2, WORLD.ink, 1).strokeRoundedRect(-w / 2, -CHIP_H / 2, w, CHIP_H, CHIP_H / 2);
-    b.chipText.setX(-6);
+    if (b.emblem) {
+      b.emblem.setTexture(emblemIconKey(this.h.scene, a.color)).setDisplaySize(14, 14);
+      b.emblem.setPosition(-w / 2 + 13, 0);
+      b.chipText.setX(2);
+    } else {
+      b.chipText.setX(-6);
+    }
     paintStateIcon(b.icon, stateIcon(a.status));
     b.icon.setPosition(w / 2 - 14, 0);
   }
@@ -313,11 +331,26 @@ export class MapArmyUi {
     this.layoutFlash();
   }
 
+  setAmbientPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    for (const b of this.banners)
+      for (const f of b.figures) {
+        if (paused || this.h.reduced()) {
+          if (f.anims?.isPlaying) f.anims.pause();
+        } else if (f.anims?.isPaused) {
+          f.anims.resume();
+        } else if (!f.anims?.isPlaying && this.h.scene.anims.exists(f.texture.key)) {
+          playFrom(f, f.texture.key, f.x + 11);
+        }
+      }
+  }
+
   motionChanged() {
     for (const b of this.banners)
       for (const f of b.figures) {
         if (this.h.reduced()) f.stop().setFrame(0);
-        else if (this.h.scene.anims.exists(f.texture.key)) f.play(f.texture.key);
+        else if (!this.paused && this.h.scene.anims.exists(f.texture.key)) f.play(f.texture.key);
       }
   }
 
@@ -337,6 +370,7 @@ export class MapArmyUi {
     this.openId = armyId;
     this.h.focusAt(b.at);
     this.buildRing(true);
+    markDirty(this.h.scene.game);
   }
 
   closeRing() {
@@ -346,6 +380,7 @@ export class MapArmyUi {
     this.nameChip?.destroy();
     this.ring = this.ringMark = this.nameChip = null;
     this.cells = [];
+    markDirty(this.h.scene.game);
   }
 
   private buildRing(animate: boolean) {
@@ -474,16 +509,19 @@ export class MapArmyUi {
     if (!up || !down) return;
     up.setVisible(false);
     down.setVisible(true);
+    markDirty(this.h.scene.game);
     this.h.scene.time.delayedCall(140, () => {
       if (!up.scene) return;
       up.setVisible(true);
       down.setVisible(false);
+      markDirty(this.h.scene.game);
     });
   }
 
   private shake(c: Phaser.GameObjects.Container) {
     if (this.h.reduced()) return;
     const x0 = c.x;
+    markDirty(this.h.scene.game);
     this.h.scene.tweens.add({
       targets: c,
       x: { from: x0 - 5, to: x0 + 5 },
@@ -566,6 +604,7 @@ export class MapArmyUi {
     const at = this.armyAt(a);
     if (at) this.h.flyTo(at);
     this.layoutFlash();
+    markDirty(s.game);
   }
 
   private armyAt(a: MapArmyView): Pt | null {
@@ -596,6 +635,7 @@ export class MapArmyUi {
     this.flashChip?.destroy();
     this.flashChip = null;
     this.flashFor = null;
+    markDirty(this.h.scene.game);
   }
 
   // ----------------------------------------------------------------- training: soldiers walk to the banner
@@ -637,5 +677,6 @@ export class MapArmyUi {
         },
       });
     });
+    markDirty(s.game);
   }
 }
