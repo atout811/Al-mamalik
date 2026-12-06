@@ -6,7 +6,7 @@
  *   additive torch light pools + `fire2` braziers at capital gates & watchtowers during `dusk` / `night`.
  */
 import Phaser from 'phaser';
-import { GAME_TIME_ZONE, toLocal, truceAt, type SeasonClock } from '@mamalik/shared';
+import type { SeasonClock } from '@mamalik/shared';
 import { fxKey } from '../ui/tsAssets.ts';
 import { playFrom } from './mapLife.ts';
 
@@ -34,32 +34,14 @@ export const NIGHT_MOON_TINT_MATRIX: readonly number[] = [
   0.86, 0, 0, 0, 0, 0, 0.96, 0, 0, 4, 0, 0, 1.08, 0, 12, 0, 0, 0, 1, 0,
 ];
 
-function localCairoHour(clock: SeasonClock, nowMs: number, season?: { startsAt?: number }): number {
-  if (clock.speed > 1 && season?.startsAt !== undefined && season.startsAt > 0) {
-    const startLocal = toLocal(season.startsAt, GAME_TIME_ZONE);
-    const anchor =
-      Date.UTC(startLocal.year, startLocal.month - 1, startLocal.day, startLocal.hour, startLocal.minute) +
-      (season.startsAt % 60_000);
-    const gameMs = anchor + (nowMs - season.startsAt) * clock.speed;
-    return toLocal(gameMs, 'UTC').hour;
-  }
-  return toLocal(nowMs, GAME_TIME_ZONE).hour;
-}
-
 /**
- * Classifies the world map's atmospheric mood from the season's truce and Cairo/virtual local hour:
- * - `'night'` during active truce (`01:00–09:00` when `clock.truce` is enabled)
- * - `'dusk'` from `18:00` cutoff through `21:59` (covering the `21:00` daily clash!)
- * - `'day'` otherwise.
+ * World-map lighting stays in `'day'` mode (night/dusk dimming disabled per owner decision 2026-12-07).
  */
 export function resolveMapMood(
-  clock: SeasonClock,
-  nowMs: number,
-  season?: { startsAt?: number; dailyClash?: boolean },
+  _clock: SeasonClock,
+  _nowMs: number,
+  _season?: { startsAt?: number; dailyClash?: boolean },
 ): MapMood {
-  if (truceAt(clock, nowMs)) return 'night';
-  const hour = localCairoHour(clock, nowMs, season);
-  if (hour >= 18 && hour < 22) return 'dusk';
   return 'day';
 }
 

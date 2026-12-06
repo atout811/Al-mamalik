@@ -94,16 +94,15 @@ function fakeWebGLScene() {
 }
 
 describe('mapAtmosphere', () => {
-  it('resolves day, dusk (18:00-21:59 Cairo), and truce night cleanly', () => {
+  it('always resolves day mood (night/dusk dimming disabled)', () => {
     // 2026-06-01 in Africa/Cairo is UTC+3 (EEST)
     const cairoHourUtc = (h: number) => Date.UTC(2026, 5, 1, h - 3, 30, 0);
 
     expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(12))).toBe('day');
-    expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(19))).toBe('dusk');
-    expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(21))).toBe('dusk');
+    expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(19))).toBe('day');
+    expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(21))).toBe('day');
     expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(22))).toBe('day');
-    // 01:00-09:00 Cairo truce -> night when truce is enabled, day when truce is off
-    expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(3))).toBe('night');
+    expect(resolveMapMood({ speed: 1, truce: true }, cairoHourUtc(3))).toBe('day');
     expect(resolveMapMood({ speed: 1, truce: false }, cairoHourUtc(3))).toBe('day');
   });
 

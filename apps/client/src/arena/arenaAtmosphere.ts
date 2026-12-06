@@ -6,7 +6,6 @@
  *   explicit FBO focus context / edge padding, and freeze cleanly when `reduced === true`.
  */
 import Phaser from 'phaser';
-import { toLocal } from '@mamalik/shared';
 import { WaterRippleController, WindSwayController, registerWaveFilters } from '../ui/shaders/waveShaders.ts';
 
 export type BattleMood = 'day' | 'dusk' | 'night';
@@ -23,13 +22,9 @@ export const NIGHT_COLOR_MATRIX: readonly number[] = [
   0.571, 0.049, 0.049, 0, 0, 0.053, 0.616, 0.053, 0, 0, 0.06, 0.06, 0.7, 0, 6, 0, 0, 0, 1, 0,
 ];
 
-/** Pure battle mood resolver using `Africa/Cairo` wall-clock hour of `foughtAt` or explicit `override`. */
-export function resolveBattleMood(foughtAt?: number | null, override?: BattleMood | null): BattleMood {
+/** Battle lighting stays in `'day'` mode (night/dusk dimming disabled per owner decision 2026-12-07), unless an explicit DEV override is passed. */
+export function resolveBattleMood(_foughtAt?: number | null, override?: BattleMood | null): BattleMood {
   if (override === 'day' || override === 'dusk' || override === 'night') return override;
-  if (!foughtAt || foughtAt <= 0 || !Number.isFinite(foughtAt)) return 'day';
-  const { hour } = toLocal(foughtAt);
-  if (hour >= 17 && hour < 20) return 'dusk';
-  if (hour >= 20 || hour < 5) return 'night';
   return 'day';
 }
 

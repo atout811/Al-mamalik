@@ -234,7 +234,7 @@ describe('resolveBattleMood (Africa/Cairo battle lighting)', () => {
     );
   });
 
-  it('classifies Cairo day, dusk (17-19), and 21:00 daily-clash night across DST', () => {
+  it('stays day across all Cairo hours (night/dusk dimming disabled)', () => {
     const noonWinter = fromLocal({ year: 2026, month: 12, day: 6, hour: 13, minute: 30 });
     const duskWinter = fromLocal({ year: 2026, month: 12, day: 6, hour: 18, minute: 15 });
     const clashNight = fromLocal({ year: 2026, month: 12, day: 6, hour: 21, minute: 0 });
@@ -242,9 +242,9 @@ describe('resolveBattleMood (Africa/Cairo battle lighting)', () => {
     const noonSummer = fromLocal({ year: 2026, month: 7, day: 15, hour: 12, minute: 0 });
 
     expect(resolveBattleMood(noonWinter)).toBe('day');
-    expect(resolveBattleMood(duskWinter)).toBe('dusk');
-    expect(resolveBattleMood(clashNight)).toBe('night');
-    expect(resolveBattleMood(preDawn)).toBe('night');
+    expect(resolveBattleMood(duskWinter)).toBe('day');
+    expect(resolveBattleMood(clashNight)).toBe('day');
+    expect(resolveBattleMood(preDawn)).toBe('day');
     expect(resolveBattleMood(noonSummer)).toBe('day');
   });
 });

@@ -153,13 +153,7 @@ import {
   type V4SquadFrame,
 } from './timelineV4.ts';
 import { paintArenaGroundTexture, paintClashRoad, paintFortV2 } from './sceneryArt.ts';
-import {
-  hybridCameraPose,
-  hybridWidePose,
-  selectHybridMoments,
-  type HybridPose,
-  type HybridMoment,
-} from './hybridCamera.ts';
+import { hybridWidePose, type HybridPose } from './hybridCamera.ts';
 import { hybridWaterColumns, paintHybridStage } from './hybridStage.ts';
 import {
   dressArena,
@@ -224,10 +218,9 @@ const ROUND_BEAT = 620;
 const MOMENT_HOLD = 950;
 const MAX_SCARS = 24;
 const SYNERGY_PULSE_MS = 650;
-/** Key moments: the hit-stop (real ms), the time scale while it holds, and the camera's lean-in. */
+/** Key moments: the hit-stop (real ms) and the time scale while it holds. Camera stays steady (no zoom). */
 const HIT_STOP_MS = 300;
 const HIT_STOP_SCALE = 0.04;
-const PUNCH_ZOOM = 1.18;
 /** The slim button scale for the why card (52 px tall art, the tap target included). */
 const SLIM_K = 0.62;
 /** The why card's strength strip height. */
@@ -485,7 +478,11 @@ export function arenaPreloadPlan(
 
 export class ArenaScene extends Phaser.Scene {
   private readonly isV4: boolean;
-  private readonly features: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
+  private readonly features: readonly {
+    readonly kind: SimFeatureKind;
+    readonly x: number;
+    readonly y: number;
+  }[];
   private readonly frames: Frame[];
   private readonly moments: Map<number, KeyMoment>;
   /** Terrain moments told in the narration line (rate-limited, see narration.ts). */
@@ -507,13 +504,15 @@ export class ArenaScene extends Phaser.Scene {
   private v4FiredMoments = new Set<number>();
   private v4LastMomentAt = -Infinity;
   private v4DraggingScrub = false;
-  private scrubTrack?: {
-    readonly x: number;
-    readonly y: number;
-    readonly w: number;
-    readonly fill: Phaser.GameObjects.Graphics;
-    readonly thumb: Phaser.GameObjects.GameObject & { setPosition: (x: number, y: number) => unknown };
-  } | undefined;
+  private scrubTrack?:
+    | {
+        readonly x: number;
+        readonly y: number;
+        readonly w: number;
+        readonly fill: Phaser.GameObjects.Graphics;
+        readonly thumb: Phaser.GameObjects.GameObject & { setPosition: (x: number, y: number) => unknown };
+      }
+    | undefined;
   private playing = true;
   private speed = 1;
   private finished = false;
@@ -552,17 +551,15 @@ export class ArenaScene extends Phaser.Scene {
   /** Round-0 synergy pills and rings (auto-removed after 650 ms or on skip). */
   private synergyNodes: Phaser.GameObjects.GameObject[] = [];
   private hudCamera: Phaser.Cameras.Scene2D.Camera | undefined;
-  private hybridMoments: ReadonlyMap<number, HybridMoment> = new Map();
   /** Round pacing on top of the player's speed: movement-only rounds run fast, falls and breaks dwell. */
   private tempo = 1;
   /** A key moment's or tactical hit-stop's shared deadline (`performance.now()` ms). */
   private stopTimer: number | undefined;
   private stopUntil = 0;
   private lastTacticalStopAt = 0;
-  /** Draws the header, narration, footer and cards; the main camera is the battlefield, free to lean in. */
+  /** Draws the header, narration, footer and cards; the main camera is the battlefield. */
   private uiCam: Phaser.Cameras.Scene2D.Camera | undefined;
   private pendingCamSync = new Set<Phaser.GameObjects.GameObject>();
-  private zoom = { k: 1, x: 0, y: 0 };
   /** The inbox's "ليه؟" opened the why card once; a replay then plays normally. */
   private whyShown = false;
 
@@ -648,7 +645,6 @@ export class ArenaScene extends Phaser.Scene {
     this.stopTimer = undefined;
     this.stopUntil = 0;
     this.lastTacticalStopAt = 0;
-    this.zoom = { k: 1, x: 0, y: 0 };
     this.applyTime();
     this.pendingCamSync.clear();
     if (!this.opts.hybrid) {
@@ -823,7 +819,6 @@ export class ArenaScene extends Phaser.Scene {
       .add(0, 0, this.scale.width, this.scale.height)
       .setZoom(this.dpr)
       .setOrigin(0, 0);
-    this.hybridMoments = new Map(selectHybridMoments(this.log, this.frames, this.reduced));
     this.restoreHybridWide();
   }
 
@@ -837,41 +832,6 @@ export class ArenaScene extends Phaser.Scene {
 
   private restoreHybridWide() {
     if (this.opts.hybrid && this.hudCamera) this.setHybridPose(hybridWidePose(this.L));
-  }
-
-  private cinematicRound(round: number, attackAt: number, settle: number): number {
-    const moment = this.hybridMoments.get(round);
-    if (!moment || !this.hudCamera || this.reduced) return 0;
-    const wide = hybridWidePose(this.L);
-    const close = hybridCameraPose(this.L, this.log.board, moment);
-    if (close.zoom <= 1.01) return 0;
-    const zoomAt = Math.max(0, attackAt - 220);
-    const blend = (from: HybridPose, to: HybridPose, value: number) =>
-      this.setHybridPose({
-        zoom: from.zoom + (to.zoom - from.zoom) * value,
-        centerX: from.centerX + (to.centerX - from.centerX) * value,
-        centerY: from.centerY + (to.centerY - from.centerY) * value,
-      });
-    this.time.delayedCall(zoomAt, () =>
-      this.tweens.addCounter({
-        from: 0,
-        to: 1,
-        duration: 220,
-        ease: 'Sine.easeInOut',
-        onUpdate: (t) => blend(wide, close, t.getValue() ?? 0),
-      }),
-    );
-    this.time.delayedCall(Math.max(settle + 280, zoomAt + 240), () =>
-      this.tweens.addCounter({
-        from: 0,
-        to: 1,
-        duration: 240,
-        ease: 'Sine.easeInOut',
-        onUpdate: (t) => blend(close, wide, t.getValue() ?? 0),
-        onComplete: () => this.restoreHybridWide(),
-      }),
-    );
-    return 580;
   }
 
   // ------------------------------------------------------------------ ground
@@ -1723,11 +1683,7 @@ export class ArenaScene extends Phaser.Scene {
       actor.gone = s.state !== 'field';
       actor.onTower = this.isOnStandingTowerV4(s, frame);
       this.resetEngine(actor);
-      actor.dir = s.moving
-        ? s.moving.to.x >= s.moving.from.x
-          ? 1
-          : -1
-        : this.homeDir(actor);
+      actor.dir = s.moving ? (s.moving.to.x >= s.moving.from.x ? 1 : -1) : this.homeDir(actor);
       actor.lean = stand.get(s.id) ?? 'none';
       for (const t of actor.floats.items()) t.destroy();
       actor.floats.clear();
@@ -2095,11 +2051,10 @@ export class ArenaScene extends Phaser.Scene {
     });
     const closing = [...after].some(([id, lean]) => during.get(id) !== lean);
 
-    // The key moment leans in just before the fall, so the hit-stop holds the blow.
+    // The key moment shows its banner just before the fall (camera stays steady — no zoom).
     if (key) this.time.delayedCall(Math.max(0, settle - 60), () => this.moment(key, !breaking));
     const beat = closing ? Math.max(ROUND_BEAT, this.ms(SHUFFLE_MS) + 120) : ROUND_BEAT;
-    const cinematicHold = this.cinematicRound(r, attackAt, settle);
-    const length = Math.max(settle + beat, 1550) + (key ? MOMENT_HOLD : 0) + cinematicHold;
+    const length = Math.max(settle + beat, 1550) + (key ? MOMENT_HOLD : 0);
     this.next = this.time.delayedCall(length, () => this.playRound(r + 1));
   }
 
@@ -2556,13 +2511,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** Arrows on an arc, turning along their path, with a small dust puff where they land. */
-  private arrow(
-    fromId: number,
-    toId: number,
-    pieceId?: number,
-    volleyExtra = false,
-    flightMs?: number,
-  ) {
+  private arrow(fromId: number, toId: number, pieceId?: number, volleyExtra = false, flightMs?: number) {
     const a = this.actors.get(fromId);
     const b = this.actors.get(toId);
     if (!a || !b) return;
@@ -2776,9 +2725,7 @@ export class ArenaScene extends Phaser.Scene {
           if (!f.visible) return;
           const moving =
             !this.reduced &&
-            (this.walking.has(f) ||
-              a.motion.some((m) => m.moving) ||
-              (a.gone && Math.abs(f.angle) < 15));
+            (this.walking.has(f) || a.motion.some((m) => m.moving) || (a.gone && Math.abs(f.angle) < 15));
           const pose: CavalryPose = moving
             ? (((Math.floor(this.time.now / 75) + i) % CAVALRY_GALLOP_FRAMES) as CavalryPose)
             : 0;
@@ -2892,7 +2839,10 @@ export class ArenaScene extends Phaser.Scene {
         a.onTower = false;
         const frames = this.runFrames(a);
         const span = Math.max(1, s.moving.arriveT - s.moving.startT);
-        const cells = Math.max(1, Math.hypot(s.moving.to.x - s.moving.from.x, s.moving.to.y - s.moving.from.y));
+        const cells = Math.max(
+          1,
+          Math.hypot(s.moving.to.x - s.moving.from.x, s.moving.to.y - s.moving.from.y),
+        );
         const { steps, frameRate } = gait(frames, cells, span);
         const bob = bobAt(s.moving.progress, steps) * this.bobPx;
         const leanDeg = this.reduced ? 0 : a.dir * WALK_LEAN_DEG * leanAt(s.moving.progress);
@@ -2901,7 +2851,9 @@ export class ArenaScene extends Phaser.Scene {
           const gate = this.anim(a, f);
           if (!gate.moving) gate.startMove(frameRate, footOffset(i, frames));
           const p = this.slotPos(a, i);
-          f.setPosition(p.x, p.y - bob).setDepth(p.y).setAngle(leanDeg);
+          f.setPosition(p.x, p.y - bob)
+            .setDepth(p.y)
+            .setAngle(leanDeg);
         });
         this.placeBadge(a);
       } else {
@@ -3018,7 +2970,8 @@ export class ArenaScene extends Phaser.Scene {
         if (!a || a.gone) return;
         if (!this.reduced && a.x > 0 && a.x < this.w) {
           this.fx('dust1', a.x, a.y + this.cellH * 0.22, 0.28);
-          if (a.simUnit === 'cavalry') this.particles?.emitHoofDust(a.x, a.y + this.cellH * 0.2, a.dir, false);
+          if (a.simUnit === 'cavalry')
+            this.particles?.emitHoofDust(a.x, a.y + this.cellH * 0.2, a.dir, false);
         }
         return;
       }
@@ -3414,8 +3367,8 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /**
-   * A key moment (moments.ts): a banner across the arena, the camera leaning in on the squad it is about, and
-   * a short hit-stop. Under reduced motion only the banner shows, still.
+   * A key moment (moments.ts): a banner across the arena and a short hit-stop (camera stays steady; no zoom).
+   * Under reduced motion only the banner shows, still.
    */
   private moment(m: KeyMoment, cue: boolean) {
     const ribbon = kitBanner(
@@ -3437,44 +3390,7 @@ export class ArenaScene extends Phaser.Scene {
       onComplete: () => ribbon.destroy(),
     });
     if (this.reduced || this.opts.hybrid) return;
-    const piece = m.piece === undefined ? undefined : this.pieces.get(m.piece);
-    const a = m.squad === null ? undefined : this.actors.get(m.squad);
-    const fx = piece ? piece.x : a ? a.x : this.w / 2;
-    const fy = piece ? piece.y : a ? a.y : this.boardY + (this.log.board.rows * this.cellH) / 2;
-    this.punch(fx, fy);
-  }
-
-  /** The battlefield camera leans in on (x, y), holds through a hit-stop, then eases back. */
-  private punch(x: number, y: number) {
-    const cam = this.cameras.main;
-    const z = this.zoom;
-    this.tweens.killTweensOf(z);
-    z.x = Phaser.Math.Clamp(x, 0, this.w);
-    z.y = Phaser.Math.Clamp(y, HEADER, this.h - FOOTER);
-    const set = () => {
-      // Origin (0, 0): the point stays where it is on screen while everything around it grows.
-      cam.setZoom(this.dpr * z.k).setScroll(z.x * (1 - 1 / z.k), z.y * (1 - 1 / z.k));
-    };
-    this.tweens.add({
-      targets: z,
-      k: PUNCH_ZOOM,
-      duration: 140,
-      ease: 'Quad.easeOut',
-      onUpdate: set,
-      onComplete: () => {
-        set();
-        this.hitStop();
-        this.tweens.add({
-          targets: z,
-          k: 1,
-          delay: 260,
-          duration: 420,
-          ease: 'Sine.easeInOut',
-          onUpdate: set,
-          onComplete: set,
-        });
-      },
-    });
+    this.hitStop();
   }
 
   /** About 0.3 s of near-frozen time (real time, whatever the speed), then the round goes on. */
@@ -3514,14 +3430,12 @@ export class ArenaScene extends Phaser.Scene {
     this.applyTime();
   }
 
-  /** Back to the plain view: no lean-in, no hit-stop (skip, replay). */
+  /** Back to the plain view: no hit-stop (skip, replay). */
   private resetCamera() {
     window.clearTimeout(this.stopTimer);
     this.stopTimer = undefined;
     this.stopUntil = 0;
     this.lastTacticalStopAt = 0;
-    this.tweens.killTweensOf(this.zoom);
-    this.zoom.k = 1;
     this.cameras.main.setZoom(this.dpr).setScroll(0, 0);
     this.tempo = 1;
     this.applyTime();
@@ -4005,10 +3919,16 @@ export class ArenaScene extends Phaser.Scene {
     }
     // Strength strip: one bar per round, up = the winner ahead, down = behind, in that side's colour.
     y += 8;
-    const label = kitText(this, x0 + pw - 24, y + 6, this.isV4 ? 'مين كان متقدم كل ثانية' : 'مين كان متقدم كل جولة', {
-      size: 12,
-      color: COLORS.inkSoft,
-    });
+    const label = kitText(
+      this,
+      x0 + pw - 24,
+      y + 6,
+      this.isV4 ? 'مين كان متقدم كل ثانية' : 'مين كان متقدم كل جولة',
+      {
+        size: 12,
+        color: COLORS.inkSoft,
+      },
+    );
     const g = this.add.graphics();
     const sx = x0 + 24;
     const sw = pw - 48;
