@@ -52,6 +52,8 @@ export const SITE_MAX_LEVEL = 5;
 /** Output multiplier by level (index = level; level 0 = nothing built). */
 export const SITE_LEVEL_OUTPUT: readonly number[] = [0, 1, 1.8, 2.6, 3.4, 4.2];
 export const SITE_COST_GROWTH = 2.6;
+/** Share of rounded wood/stone upgrade costs paid in gold (L2+ only). */
+export const SITE_UPGRADE_GOLD_SHARE = 0.1;
 /** Build time by target level, minutes (index = level). Level 1 takes minutes, high levels hours (GDD §6). */
 export const SITE_BUILD_MINUTES: readonly number[] = [0, 3, 20, 60, 150, 300];
 
@@ -67,35 +69,35 @@ export const SLOT_BUILDING_DEFS: Readonly<Record<SlotBuilding, SlotBuildingDef>>
   barracks: {
     nameAr: 'ثكنة',
     costs: [
-      { wood: 120, stone: 80 },
-      { wood: 250, stone: 180, iron: 40 },
-      { wood: 500, stone: 350, iron: 100, gold: 60 },
+      { wood: 110, stone: 70, gold: 20 },
+      { wood: 225, stone: 160, iron: 40, gold: 45 },
+      { wood: 450, stone: 315, iron: 100, gold: 145 },
     ],
     minutes: [10, 60, 180],
   },
   fort: {
     nameAr: 'حصن',
     costs: [
-      { wood: 100, stone: 150 },
-      { wood: 200, stone: 400, iron: 60 },
-      { wood: 350, stone: 750, iron: 150, gold: 100 },
+      { wood: 90, stone: 135, gold: 25 },
+      { wood: 180, stone: 360, iron: 60, gold: 60 },
+      { wood: 315, stone: 675, iron: 150, gold: 210 },
     ],
     minutes: [15, 90, 240],
   },
   watchtower: {
     nameAr: 'برج مراقبة',
     costs: [
-      { wood: 120, stone: 60 },
-      { wood: 240, stone: 140, iron: 40 },
+      { wood: 110, stone: 55, gold: 15 },
+      { wood: 215, stone: 125, iron: 40, gold: 40 },
     ],
     minutes: [20, 75],
   },
   storehouse: {
     nameAr: 'مخزن',
     costs: [
-      { wood: 100, stone: 60 },
-      { wood: 220, stone: 150 },
-      { wood: 450, stone: 320, iron: 50 },
+      { wood: 90, stone: 55, gold: 15 },
+      { wood: 200, stone: 135, gold: 35 },
+      { wood: 405, stone: 290, iron: 50, gold: 75 },
     ],
     minutes: [8, 45, 150],
   },

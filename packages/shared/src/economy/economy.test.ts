@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { BUILD_LANES, ECONOMY_START, SLOT_BUILDINGS, STOCKPILE, STOCK_RESOURCES } from '../config/economy.ts';
+import {
+  BUILD_LANES,
+  ECONOMY_START,
+  SITE_BUILDINGS,
+  SITE_COST_GROWTH,
+  SLOT_BUILDINGS,
+  STOCKPILE,
+  STOCK_RESOURCES,
+} from '../config/economy.ts';
 import { MAP_SITE_KINDS } from '../config/mapgen.ts';
 import {
   addStock,
@@ -59,6 +67,24 @@ describe('production', () => {
         expect(Object.keys(slotBuildCost(b, l)).length).toBeGreaterThan(0);
     }
     expect(slotMaxLevel('fort')).toBe(3);
+  });
+
+  it('shifts material costs into gold without raising total costs or blocking level-one recovery', () => {
+    for (const kind of MAP_SITE_KINDS) {
+      expect(siteBuildCost(kind, 1)).toEqual(SITE_BUILDINGS[kind].baseCost);
+      for (let level = 2; level <= 5; level++) {
+        const old = Object.values(SITE_BUILDINGS[kind].baseCost).reduce(
+          (sum, amount) => sum + Math.round(((amount ?? 0) * SITE_COST_GROWTH ** (level - 1)) / 5) * 5,
+          0,
+        );
+        const cost = siteBuildCost(kind, level);
+        expect(Object.values(cost).reduce((sum, amount) => sum + (amount ?? 0), 0)).toBe(old);
+        expect(cost.gold).toBeGreaterThan(0);
+      }
+    }
+    expect(siteBuildCost('farmland', 2)).toEqual({ wood: 115, stone: 45, gold: 20 });
+    expect(slotBuildCost('barracks', 1)).toEqual({ wood: 110, stone: 70, gold: 20 });
+    expect(slotBuildCost('fort', 3)).toEqual({ wood: 315, stone: 675, iron: 150, gold: 210 });
   });
 
   it('no single cost needs more than the storehouse-free floor at low levels', () => {

@@ -10,6 +10,7 @@ import {
   SITE_COST_GROWTH,
   SITE_LEVEL_OUTPUT,
   SITE_MAX_LEVEL,
+  SITE_UPGRADE_GOLD_SHARE,
   SLOT_BUILDINGS,
   SLOT_BUILDING_DEFS,
   STOCKPILE,
@@ -54,9 +55,18 @@ export function siteOutputPerHour(kind: MapSiteKind, stars: number, level: numbe
 /** Cost of raising a site's building to `level` (1 = first build). */
 export function siteBuildCost(kind: MapSiteKind, level: number): StockCost {
   const growth = SITE_COST_GROWTH ** (level - 1);
-  return Object.fromEntries(
+  const cost: Partial<Record<StockResource, number>> = Object.fromEntries(
     Object.entries(SITE_BUILDINGS[kind].baseCost).map(([r, n]) => [r, round5(n * growth)]),
   );
+  if (level >= 2) {
+    for (const resource of ['wood', 'stone'] as const) {
+      const material = cost[resource] ?? 0;
+      const wages = round5(material * SITE_UPGRADE_GOLD_SHARE);
+      cost[resource] = material - wages;
+      cost.gold = (cost.gold ?? 0) + wages;
+    }
+  }
+  return cost;
 }
 
 export const siteBuildMs = (level: number): number => (SITE_BUILD_MINUTES[level] ?? 0) * MS_PER_MINUTE;

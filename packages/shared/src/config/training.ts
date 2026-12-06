@@ -34,7 +34,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     id: 'spearman',
     nameAr: 'رماحة',
     pluralAr: 'رماحة',
-    cost: { food: 30, wood: 30, iron: 5 },
+    cost: { food: 30, wood: 25, iron: 5, gold: 5 },
     seconds: 45,
     unlockLevel: 1,
     upkeep: { food: 1, gold: 0.25 },
@@ -52,7 +52,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     id: 'archer',
     nameAr: 'رامي',
     pluralAr: 'رماة',
-    cost: { food: 25, wood: 40, iron: 5 },
+    cost: { food: 25, wood: 35, iron: 5, gold: 5 },
     seconds: 50,
     unlockLevel: 1,
     upkeep: { food: 1, gold: 0.25 },
@@ -60,7 +60,7 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
   /**
    * Combat V2 seasons only (`planTrain` refuses it elsewhere). A squad is 5 men (`FORMATION.squadMaxByUnit`);
    * 5 catapults cost about the same as the 15-man archer squad (batch of 5: food 300, wood 500, iron 150, gold 75
-   * against 375/600/75/0), take the same barracks time (750 s) and the same upkeep (food 15, gold 3.75 per hour).
+   * against 375/525/75/75), take the same barracks time (750 s) and the same upkeep (food 15, gold 3.75 per hour).
    */
   catapult: {
     id: 'catapult',

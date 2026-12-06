@@ -17,7 +17,11 @@ const base = { regionOwned: true, barracksLevel: 1, unit: 'spearman', count: 10,
 describe('planTrain', () => {
   it('prices and times a batch; starts now when idle', () => {
     const p = planTrain(base);
-    expect(p).toMatchObject({ ok: true, startsNow: true, cost: { food: 300, wood: 300, iron: 50 } });
+    expect(p).toMatchObject({
+      ok: true,
+      startsNow: true,
+      cost: { food: 300, wood: 250, iron: 50, gold: 50 },
+    });
     expect(p.ok && p.durationMs).toBe(10 * 45 * 1000);
   });
   it('level speeds up and enlarges batches', () => {
@@ -39,7 +43,7 @@ describe('planTrain', () => {
   it('refunds all while waiting and half once running', () => {
     const paid = trainCost('spearman', 5);
     expect(trainRefund(paid, 'queued')).toEqual(paid);
-    expect(trainRefund(paid, 'in_progress')).toEqual({ food: 75, wood: 75, iron: 12 });
+    expect(trainRefund(paid, 'in_progress')).toEqual({ food: 75, wood: 62, iron: 12, gold: 12 });
   });
 });
 
