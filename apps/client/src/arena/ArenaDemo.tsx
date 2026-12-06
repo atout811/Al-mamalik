@@ -8,11 +8,13 @@ import { useMemo, useState } from 'react';
 import {
   BATTLE_SIM_V2,
   BATTLE_SIM_V3,
+  BATTLE_SIM_V4,
   DUMMY_ARMIES,
   DUMMY_IDS,
   SAMPLE_FORMATION,
   SIM_TERRAINS,
   simulateBattle,
+  simulateBattleV4,
   type BattleReplayView,
   type DummyId,
   type SimSide,
@@ -58,11 +60,17 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
   const battle = useMemo((): BattleReplayView => {
     const d = DUMMY_ARMIES[dummy];
     const combat = params.get('combat');
-    const simCfg = combat === 'v3' ? BATTLE_SIM_V3 : combat === 'v2' ? BATTLE_SIM_V2 : undefined;
-    const attacker = combat === 'v3' && params.has('v3army') ? V3_SHOWCASE_ARMY : SAMPLE_FORMATION;
-    const { result, log } = simCfg
-      ? simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed, simCfg)
-      : simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed);
+    const attacker =
+      (combat === 'v3' || combat === 'v4') && params.has('v3army') ? V3_SHOWCASE_ARMY : SAMPLE_FORMATION;
+    const { result, log } =
+      combat === 'v4'
+        ? simulateBattleV4(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed, BATTLE_SIM_V4)
+        : (() => {
+            const simCfg = combat === 'v3' ? BATTLE_SIM_V3 : combat === 'v2' ? BATTLE_SIM_V2 : undefined;
+            return simCfg
+              ? simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed, simCfg)
+              : simulateBattle(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed);
+          })();
     const march = params.has('march');
     const attackerColor = c1 !== undefined ? c1 : 0;
     const defenderColor = c2 !== undefined ? c2 : march ? 1 : null;

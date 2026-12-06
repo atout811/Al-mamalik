@@ -6,6 +6,7 @@ export * from './season.ts';
 export * from './army.ts';
 export * from './battle.ts';
 export * from './battleSim.ts';
+export * from './battleSimV4.ts';
 export * from './fortify.ts';
 export * from './garrison.ts';
 export * from './siege.ts';

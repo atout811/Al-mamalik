@@ -4,3 +4,4 @@ export * from './replay.ts';
 export * from './terrain.ts';
 export * from './normalize.ts';
 export * from './placement.ts';
+export * from './v4/index.ts';

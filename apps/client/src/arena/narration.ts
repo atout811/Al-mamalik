@@ -2,7 +2,18 @@
  * The one narration line under the arena header, in Egyptian Arabic (GDD §8 "مشهد المعركة"), plus the
  * result card's words. Pure functions of the log; digits are Arabic-Indic.
  */
-import type { SimAbilityId, SimEvent, SimLog, SimSideId, SimSynergyId, SimUnit } from '@mamalik/shared';
+import {
+  isSimV4Log,
+  type AnySimLog,
+  type SimAbilityId,
+  type SimEvent,
+  type SimLog,
+  type SimSideId,
+  type SimSynergyId,
+  type SimUnit,
+  type SimV4Event,
+  type SimV4Log,
+} from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { KeyMoment } from './moments.ts';
 import type { SideLosses } from './timeline.ts';
@@ -46,7 +57,10 @@ const army = (name: string): string => (name.startsWith('جيش') ? name : `جي
 
 export type SideNames = Readonly<Record<SimSideId, string>>;
 
-function castDescription(cast: Extract<SimEvent, { t: 'cast' }>, caster: string): string {
+function castDescription(
+  cast: { readonly ability: SimAbilityId; readonly targets: readonly number[] },
+  caster: string,
+): string {
   switch (cast.ability) {
     case 'cleave':
       return `${caster} نفّذوا ${ABILITY_AR.cleave}!`;
@@ -200,16 +214,186 @@ export function pickMoments(log: SimLog): Map<number, string> {
 
 export const openingLine = (place: string): string => `المعركة بدأت في ${place}`;
 
+export interface V4NarrationCue {
+  readonly tMs: number;
+  readonly text: string;
+  readonly moment: MomentKind | null;
+}
+
+/**
+ * Continuous Arabic narration cues for Combat V4 (`sim_version` 7), timestamped to `SimV4Event`s and
+ * rate-limited so minor combat chatter never flickers or overrides big moments.
+ */
+export function buildV4NarrationCues(log: SimV4Log, names: SideNames): V4NarrationCue[] {
+  const cues: V4NarrationCue[] = [];
+  const squad = (id: number) => log.squads[id];
+  const who = (id: number) => {
+    const s = squad(id);
+    return s ? `${UNIT_AR[s.unit]} ${names[s.side]}` : 'فرقة';
+  };
+
+  const toldTerrain = new Set<TerrainLineKind>();
+  const wet = new Set<number>();
+  let firstClash = false;
+  let lastMajorT = -Infinity;
+  let lastMinorT = -Infinity;
+  let lastTerrainT = -Infinity;
+  let recentKills: Record<SimSideId, number> = { attacker: 0, defender: 0 };
+  let windowStartT = 0;
+
+  const pushMajor = (tMs: number, text: string, moment: MomentKind) => {
+    cues.push({ tMs, text, moment });
+    lastMajorT = tMs;
+  };
+  const pushMinor = (tMs: number, text: string) => {
+    if (tMs - lastMajorT < 900 || tMs - lastMinorT < 1800) return;
+    cues.push({ tMs, text, moment: null });
+    lastMinorT = tMs;
+  };
+  const pushTerrain = (tMs: number, kind: TerrainLineKind, text: string) => {
+    if (toldTerrain.has(kind)) return;
+    if (tMs - lastMajorT < 900 || tMs - lastTerrainT < 2500) return;
+    toldTerrain.add(kind);
+    cues.push({ tMs, text, moment: null });
+    lastTerrainT = tMs;
+    lastMinorT = tMs;
+  };
+
+  for (let i = 0; i < log.events.length; i++) {
+    const e = log.events[i];
+    if (!e) continue;
+    if (e.t - windowStartT >= 1500) {
+      recentKills = { attacker: 0, defender: 0 };
+      windowStartT = e.t;
+    }
+
+    switch (e.kind) {
+      case 'break':
+        pushMajor(e.t, `صفوف ${army(names[e.side])} انهارت`, 'collapse');
+        break;
+      case 'wall':
+        if (e.broken) {
+          const piece = log.pieces[e.piece];
+          pushMajor(e.t, `${piece ? PIECE_AR[piece.kind] : 'السور'} وقع! ${who(e.s)} فتحوا الطريق`, 'broken');
+        } else {
+          pushMinor(e.t, 'بيخبطوا في الحصن');
+        }
+        break;
+      case 'death': {
+        const critHit = log.events.some(
+          (h): h is Extract<SimV4Event, { kind: 'hit' }> =>
+            h.kind === 'hit' && h.t === e.t && h.target === e.s && Boolean(h.crit),
+        );
+        if (critHit) {
+          const killer = log.events.find(
+            (h): h is Extract<SimV4Event, { kind: 'hit' }> =>
+              h.kind === 'hit' && h.t === e.t && h.target === e.s && Boolean(h.crit),
+          );
+          if (killer) {
+            pushMajor(e.t, `ضربة قاضية! ${who(killer.s)} خلّصوا على ${who(e.s)}`, 'crit');
+          } else {
+            pushMajor(e.t, `${who(e.s)} اتبادوا عن آخرهم`, 'wiped');
+          }
+        } else {
+          pushMajor(e.t, `${who(e.s)} اتبادوا عن آخرهم`, 'wiped');
+        }
+        wet.delete(e.s);
+        break;
+      }
+      case 'rout':
+        pushMajor(e.t, `${who(e.s)} انهاروا وهربوا من الساحة`, 'rout');
+        wet.delete(e.s);
+        break;
+      case 'cast':
+        pushMajor(e.t, castDescription(e, who(e.s)), 'ability');
+        break;
+      case 'wade':
+        wet.add(e.s);
+        break;
+      case 'dry':
+        wet.delete(e.s);
+        break;
+      case 'ford':
+        pushTerrain(e.t, 'ford', `${army(names[squad(e.s)?.side ?? 'attacker'])} عدّى من المخاضة`);
+        break;
+      case 'enter':
+        pushMinor(e.t, 'الاحتياط نزل مكان اللي وقعوا');
+        break;
+      case 'move':
+        if (!firstClash) pushMinor(e.t, 'الجيشين بيقربوا من بعض');
+        break;
+      case 'heal':
+        pushMinor(e.t, 'الحكما بيداووا الجرحى');
+        break;
+      case 'hit': {
+        if (e.broken && e.piece !== undefined) {
+          const piece = log.pieces[e.piece];
+          pushMajor(e.t, `${piece ? PIECE_AR[piece.kind] : 'السور'} وقع! ${who(e.s)} فتحوا الطريق`, 'broken');
+          break;
+        }
+        if (wet.has(e.target) && squad(e.s)?.unit === 'archer') {
+          pushTerrain(e.t, 'wade', `${who(e.target)} بيعدّوا النهر تحت السهام`);
+        } else if (e.cover) {
+          pushTerrain(e.t, 'cover', `الشجر حمى ${who(e.target)}`);
+        } else if (e.high) {
+          pushTerrain(e.t, 'high', `${who(e.s)} من فوق الجبل`);
+        }
+        recentKills[squad(e.s)?.side ?? 'attacker'] += e.killed;
+        if (!firstClash && e.dmg > 0) {
+          firstClash = true;
+          cues.push({ tMs: e.t, text: 'الجيشين اشتبكوا!', moment: null });
+          lastMinorT = e.t;
+          break;
+        }
+        if (e.charge) {
+          pushMinor(e.t, `${who(e.s)} اندفعوا على ${who(e.target)}!`);
+          break;
+        }
+        if (recentKills.attacker !== recentKills.defender) {
+          const ahead: SimSideId = recentKills.attacker > recentKills.defender ? 'attacker' : 'defender';
+          pushMinor(e.t, `${army(names[ahead])} بيضغط جامد`);
+        }
+        break;
+      }
+      case 'attack':
+      case 'cohesion':
+      case 'synergy':
+      case 'charge':
+      case 'end':
+        break;
+    }
+  }
+  return cues;
+}
+
+/** Returns the active Arabic narration line at `tMs` (scrub-safe). */
+export function narrateV4At(
+  cues: readonly V4NarrationCue[],
+  tMs: number,
+  fallback: string,
+): string {
+  let active = fallback;
+  for (const c of cues) {
+    if (c.tMs > tMs) break;
+    active = c.text;
+  }
+  return active;
+}
+
 /** Big line of the result card. */
-export function resultTitle(log: SimLog, names: SideNames): string {
+export function resultTitle(log: AnySimLog, names: SideNames): string {
   const s = log.summary;
-  if (s.winner === 'defender' && s.reason === 'timeout')
+  if (s.winner === 'defender' && s.reason === 'timeout') {
+    if (isSimV4Log(log)) {
+      return `${army(names.defender)} صمد ${arDigits(Math.ceil(log.durationMs / 1000))} ثانية`;
+    }
     return `${army(names.defender)} صمد ${arDigits(s.rounds)} جولة`;
+  }
   return `${army(names[s.winner])} كسب`;
 }
 
 /** A factual terminal reason and one recorded event, not an inferred explanation of victory. */
-export function resultEvidence(log: SimLog): string {
+export function resultEvidence(log: AnySimLog): string {
   const reason =
     log.summary.reason === 'timeout'
       ? 'الوقت خلص والمدافع صمد'
@@ -220,7 +404,9 @@ export function resultEvidence(log: SimLog): string {
           : 'الطرف الخاسر خرج من المعركة';
   const broken = log.summary.brokenPieces.length;
   if (broken) return `${reason} • تحطم ${arDigits(broken)} حواجز`;
-  const routed = log.rounds.flat().filter((e) => e.t === 'rout').length;
+  const routed = isSimV4Log(log)
+    ? log.events.filter((e) => e.kind === 'rout').length
+    : log.rounds.flat().filter((e) => e.t === 'rout').length;
   if (routed) return `${reason} • انسحاب ${arDigits(routed)} فرق`;
   return reason;
 }
@@ -281,7 +467,7 @@ export function effectLine(
 // ---------------------------------------------------------------------------------------------- key moments
 
 /** The short banner across the arena for a staged moment (batch 2). */
-export function momentBanner(log: SimLog, m: KeyMoment): string {
+export function momentBanner(log: AnySimLog, m: KeyMoment): string {
   switch (m.kind) {
     case 'firstBlood':
       return 'أول فرقة وقعت!';
@@ -290,6 +476,14 @@ export function momentBanner(log: SimLog, m: KeyMoment): string {
     case 'critKill':
       return 'ضربة قاضية!';
     case 'abilityTurn': {
+      if (isSimV4Log(log)) {
+        const atT = m.tMs ?? 0;
+        const cast = log.events.find(
+          (e): e is Extract<SimV4Event, { kind: 'cast' }> =>
+            e.kind === 'cast' && e.s === m.squad && Math.abs(e.t - atT) <= 50,
+        );
+        return cast ? `${ABILITY_AR[cast.ability]}!` : 'قدرة خاصة!';
+      }
       const round = log.rounds[m.round - 1] ?? [];
       const cast = round.find(
         (e): e is Extract<SimEvent, { t: 'cast' }> => e.t === 'cast' && e.s === m.squad,
@@ -311,14 +505,27 @@ export function momentBanner(log: SimLog, m: KeyMoment): string {
   }
 }
 
-/** The narration line for a staged moment's round (it wins over the round's usual line). */
-export function momentLine(log: SimLog, m: KeyMoment, names: SideNames): string {
+/** The narration line for a staged moment's round/timestamp (it wins over the usual line). */
+export function momentLine(log: AnySimLog, m: KeyMoment, names: SideNames): string {
   const who = (id: number | null) => {
     const s = id === null ? undefined : log.squads[id];
     return s ? `${UNIT_AR[s.unit]} ${names[s.side]}` : 'فرقة';
   };
   const killer = (id: number | null): string | null => {
     if (id === null) return null;
+    if (isSimV4Log(log)) {
+      const atT = m.tMs ?? 0;
+      const hits = log.events.filter(
+        (e): e is Extract<SimV4Event, { kind: 'hit' }> =>
+          e.kind === 'hit' &&
+          e.target === id &&
+          e.t <= atT &&
+          atT - e.t <= 1000 &&
+          (m.kind !== 'counterKill' || Boolean(e.counter)),
+      );
+      const best = hits.sort((a, b) => (a.t === atT ? 1 : 0) - (b.t === atT ? 1 : 0) || b.dmg - a.dmg).at(-1);
+      return best ? who(best.s) : null;
+    }
     const round = log.rounds[m.round - 1] ?? [];
     const hits = round.filter(
       (e): e is Extract<SimEvent, { t: 'hit' }> =>
@@ -341,6 +548,14 @@ export function momentLine(log: SimLog, m: KeyMoment, names: SideNames): string 
       return k ? `ضربة قاضية! ${k} خلّصوا على ${who(m.squad)}` : `ضربة قاضية على ${who(m.squad)}`;
     }
     case 'abilityTurn': {
+      if (isSimV4Log(log)) {
+        const atT = m.tMs ?? 0;
+        const cast = log.events.find(
+          (e): e is Extract<SimV4Event, { kind: 'cast' }> =>
+            e.kind === 'cast' && e.s === m.squad && Math.abs(e.t - atT) <= 50,
+        );
+        return cast ? castDescription(cast, who(m.squad)) : `${who(m.squad)} نفّذوا قدرة خاصة!`;
+      }
       const round = log.rounds[m.round - 1] ?? [];
       const cast = round.find(
         (e): e is Extract<SimEvent, { t: 'cast' }> => e.t === 'cast' && e.s === m.squad,

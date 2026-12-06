@@ -427,3 +427,5 @@ export const COHESION = {
   pursuit: 0.15,
   flankMultiplier: 1.3,
 } as const;
+
+export type SimCohesionConfig = { readonly [K in keyof typeof COHESION]: number };

@@ -37,7 +37,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonIsCombatV2, seasonIsCombatV3 } from './clock.ts';
+import { seasonIsCombatV2, seasonIsCombatV3, seasonIsCombatV4 } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -331,6 +331,7 @@ export async function setRegionFormation(
       fortLevel,
       combatV2: await seasonIsCombatV2(tx, seasonId),
       combatV3: await seasonIsCombatV3(tx, seasonId),
+      combatV4: await seasonIsCombatV4(tx, seasonId),
     });
     if (problem) throw new ApiError(409, problem);
     await upsertRegionFormation(tx, kingdomId, regionId, { templateId: null, ...cmd }, at);
@@ -429,7 +430,8 @@ export async function createTemplate(
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
-    if (validateTemplate(cmd.cells, { combatV2, combatV3 })) throw new ApiError(409, 'formation_bad_cell');
+    const combatV4 = await seasonIsCombatV4(tx, seasonId);
+    if (validateTemplate(cmd.cells, { combatV2, combatV3, combatV4 })) throw new ApiError(409, 'formation_bad_cell');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const used = (await templateRows(tx, kingdomId)).map((t) => t.slot);
     const slot = Array.from({ length: FORMATION.templatesMax }, (_, i) => i + 1).find(
@@ -466,7 +468,8 @@ export async function updateTemplate(
     if (!t) throw new ApiError(404, 'not_found');
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
-    if (cmd.cells && validateTemplate(cmd.cells, { combatV2, combatV3 }))
+    const combatV4 = await seasonIsCombatV4(tx, seasonId);
+    if (cmd.cells && validateTemplate(cmd.cells, { combatV2, combatV3, combatV4 }))
       throw new ApiError(409, 'formation_bad_cell');
     if (cmd.name !== undefined) await checkName(tx, kingdomId, cmd.name, templateId);
     if (cmd.isDefault && t.kind !== 'defence') throw new ApiError(409, 'formation_bad_cell');
@@ -558,6 +561,7 @@ export async function setArmyFormation(
       available: await armyUnits(tx, armyId),
       combatV2: await seasonIsCombatV2(tx, seasonId),
       combatV3: await seasonIsCombatV3(tx, seasonId),
+      combatV4: await seasonIsCombatV4(tx, seasonId),
     });
     if (problem) throw new ApiError(409, problem);
     await tx.query(

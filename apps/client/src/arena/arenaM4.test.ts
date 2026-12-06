@@ -1,6 +1,12 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle, type SimLog } from '@mamalik/shared';
+import {
+  DUMMY_ARMIES,
+  SAMPLE_FORMATION,
+  simulateBattle,
+  simulateBattleV4,
+  type SimLog,
+} from '@mamalik/shared';
 
 type CleanupFn = () => void;
 
@@ -212,6 +218,8 @@ function makeDisplayObj(depth = 0, scene?: { children: { list: unknown[] }; even
     setTexture: vi.fn().mockReturnThis(),
     enableFilters: vi.fn().mockReturnThis(),
     play: vi.fn().mockReturnThis(),
+    stop: vi.fn().mockReturnThis(),
+    setRotation: vi.fn().mockReturnThis(),
     once: vi.fn().mockReturnThis(),
     clear: vi.fn().mockReturnThis(),
     fillStyle: vi.fn().mockReturnThis(),
@@ -647,6 +655,91 @@ describe('ArenaPlayer & ArenaScene M4 optimizations', () => {
       expect(scene.events.listenerCount('prerender')).toBe(0);
     }
   });
+
+  it('plays SimV4Log continuously in update(), cycles 1x/2x/4x speed, seeks cleanly, and finishes at durationMs', async () => {
+    vi.stubGlobal('window', {
+      matchMedia: () => ({ matches: true }),
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+    });
+    const { ArenaScene } = await import('./ArenaScene.ts');
+    const v4 = simulateBattleV4(
+      SAMPLE_FORMATION,
+      DUMMY_ARMIES.fenced.side,
+      { terrain: 'river', fortLevel: DUMMY_ARMIES.fenced.fortLevel, fordKey: 'r1' },
+      'scene-v4',
+    ).log;
+    expect(v4.durationMs).toBeGreaterThan(1000);
+
+    const scene = new ArenaScene(
+      {
+        log: v4,
+        title: 'معركة النهر',
+        place: 'النهر',
+        attacker: { name: 'كريم', color: 0 },
+        defender: { name: 'سارة', color: 1 },
+        kind: 'march',
+        effect: {},
+        viewer: 'attacker',
+        publicPage: false,
+        onClose: vi.fn(),
+        onShare: vi.fn(),
+      },
+      2,
+    );
+    scene.create();
+
+    const state = scene as unknown as {
+      isV4: boolean;
+      v4TimeMs: number;
+      speed: number;
+      finished: boolean;
+      actors: Map<number, { x: number; y: number; men: number; gone: boolean }>;
+      toggleSpeed: () => void;
+    };
+    expect(state.isV4).toBe(true);
+    expect(state.v4TimeMs).toBe(0);
+
+    // Advance 250ms at 1x
+    scene.update(100, 100);
+    scene.update(200, 100);
+    scene.update(250, 50);
+    expect(state.v4TimeMs).toBe(250);
+
+    // Speed toggle cycles 1 -> 2 -> 4 -> 1 for V4
+    state.toggleSpeed();
+    expect(state.speed).toBe(2);
+    scene.update(350, 100);
+    expect(state.v4TimeMs).toBe(450);
+
+    state.toggleSpeed();
+    expect(state.speed).toBe(4);
+    scene.update(450, 100);
+    expect(state.v4TimeMs).toBe(850);
+
+    state.toggleSpeed();
+    expect(state.speed).toBe(1);
+
+    // Seek to mid-battle and verify scrubbing backwards/forwards works cleanly
+    const mid = Math.round(v4.durationMs * 0.5);
+    scene.seekV4(mid);
+    expect(state.v4TimeMs).toBe(mid);
+    expect(state.finished).toBe(false);
+
+    // Advance past durationMs in 100ms ticks -> finishes cleanly
+    for (let i = 0; i < Math.ceil(v4.durationMs / 100) + 5 && !state.finished; i++) {
+      scene.update(1000 + i * 100, 100);
+    }
+    expect(state.finished).toBe(true);
+    expect(state.v4TimeMs).toBe(v4.durationMs);
+
+    // Seeking backwards from finished state re-opens playback cleanly
+    scene.seekV4(100);
+    expect(state.finished).toBe(false);
+    expect(state.v4TimeMs).toBe(100);
+
+    scene.events.emit('shutdown');
+  });
 });
 
 describe('TrainingArena pastCache invalidation & roomId sync', () => {
@@ -875,6 +968,60 @@ describe('TrainingArena pastCache invalidation & roomId sync', () => {
     host.rerender({ roomId: 'room-x', onClose: vi.fn() });
     model = trainingMocks.lastPanelModel as { blocks: { liveKey?: string; text?: string }[] };
     expect(model.blocks.some((b) => b.liveKey === 'past:0')).toBe(true);
+    host.unmount();
+  });
+
+  it('ignores stale out-of-order roomBattles responses after roomId changes', async () => {
+    const { TrainingArena } = await import('./TrainingArena.tsx');
+
+    let resolveSlowRoom!: (val: { battles: unknown[] }) => void;
+    let resolveFastRoom!: (val: { battles: unknown[] }) => void;
+    trainingMocks.roomBattles.mockImplementation((rid: string) => {
+      if (rid === 'room-slow') {
+        return new Promise((r) => {
+          resolveSlowRoom = r;
+        });
+      }
+      return new Promise((r) => {
+        resolveFastRoom = r;
+      });
+    });
+
+    const host = mountComponent(TrainingArena, { roomId: 'room-slow', onClose: vi.fn() });
+    host.rerender({ roomId: 'room-fast', onClose: vi.fn() });
+
+    resolveFastRoom({ battles: [] });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    let model = trainingMocks.lastPanelModel as { blocks: { liveKey?: string; text?: string }[] };
+    expect(model.blocks.some((b) => b.liveKey === 'past:0')).toBe(false);
+    expect(model.blocks.find((b) => b.liveKey === 'past-status')?.text).toBe(
+      'لسه ماتدربتش. اختار خصم من فوق.',
+    );
+
+    // Now the stale 'room-slow' request resolves with a battle -> MUST NOT overwrite 'room-fast' UI!
+    resolveSlowRoom({
+      battles: [
+        {
+          id: 'b-stale',
+          kind: 'training',
+          regionName: null,
+          role: 'attacker',
+          opponentName: null,
+          won: true,
+          foughtAt: 1000,
+        },
+      ],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    model = trainingMocks.lastPanelModel as { blocks: { liveKey?: string; text?: string }[] };
+    expect(model.blocks.some((b) => b.liveKey === 'past:0')).toBe(false);
+    expect(model.blocks.find((b) => b.liveKey === 'past-status')?.text).toBe(
+      'لسه ماتدربتش. اختار خصم من فوق.',
+    );
     host.unmount();
   });
 });

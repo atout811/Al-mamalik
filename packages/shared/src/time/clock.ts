@@ -57,6 +57,12 @@ export const seasonCombatV2 = (config: unknown): boolean =>
 export const seasonCombatV3 = (config: unknown): boolean =>
   Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV3'] === true);
 
+/**
+ * Combat V4: the season fights with continuous tactical combat (`BATTLE_SIM_V4`, `simVersion: 7`).
+ */
+export const seasonCombatV4 = (config: unknown): boolean =>
+  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV4'] === true);
+
 /** Checks settings sent by the room owner. Returns an error code or null. */
 export function validateSeasonSettings(
   s: Partial<SeasonSettings> & { combatV2?: unknown; combatV3?: unknown },

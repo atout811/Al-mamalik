@@ -1,4 +1,4 @@
-import type { BattleReplayView } from '@mamalik/shared';
+import { isSimV4Log, type BattleReplayView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { SideNames } from './narration.ts';
 
@@ -23,5 +23,8 @@ export function arenaShareMessage(
         ? `${n.attacker} كسب واحتل الإقليم`
         : `${n.attacker} كسب`
       : `${n.defender} صمد`;
-  return `⚔️ ${place}: ${n.attacker} ضد ${n.defender}\n${outcome} في ${arDigits(b.log.summary.rounds)} جولة\nاتفرج عليها: ${link}`;
+  const dur = isSimV4Log(b.log)
+    ? `${arDigits(Math.ceil(b.log.durationMs / 1000))} ثانية`
+    : `${arDigits(b.log.summary.rounds)} جولة`;
+  return `⚔️ ${place}: ${n.attacker} ضد ${n.defender}\n${outcome} في ${dur}\nاتفرج عليها: ${link}`;
 }

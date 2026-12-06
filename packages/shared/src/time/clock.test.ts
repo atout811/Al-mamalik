@@ -8,6 +8,7 @@ import {
   realRate,
   seasonCombatV2,
   seasonCombatV3,
+  seasonCombatV4,
   seasonRealMs,
   seasonSettingsFrom,
   validateSeasonSettings,
@@ -48,6 +49,8 @@ describe('season clock', () => {
     expect(seasonCombatV2({})).toBe(false);
     expect(seasonCombatV3({ combatV3: true })).toBe(true);
     expect(seasonCombatV3({})).toBe(false);
+    expect(seasonCombatV4({ combatV4: true })).toBe(true);
+    expect(seasonCombatV4({})).toBe(false);
   });
 
   it('scales durations and rates by the speed', () => {

@@ -3,7 +3,7 @@
  * board (never on it), from Tiny Swords art the arena already loads. Seeded from the log, so one battle always
  * looks the same. The four sim terrains still shape the board itself; this only tells a gold mine from ruins.
  */
-import type { SimLog, SimTerrain, TerrainId } from '@mamalik/shared';
+import type { AnySimLog, SimTerrain, TerrainId } from '@mamalik/shared';
 import type { HybridStageBounds } from './hybridStage.ts';
 import type { ArenaLayout } from './layout.ts';
 
@@ -173,7 +173,7 @@ const VARIANTS: Readonly<Record<PropKind, number>> = {
 };
 
 /** A stable seed for a battle's log (same log, same number). */
-export function logSeed(log: SimLog): number {
+export function logSeed(log: AnySimLog): number {
   let h = 2166136261;
   const mix = (n: number) => {
     h ^= n & 0xffff;

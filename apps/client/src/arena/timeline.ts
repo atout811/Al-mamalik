@@ -2,7 +2,18 @@
  * Replay state from a v2 sim log (step 6). Pure: frame 0 is the start, frame r is the board after round r.
  * The client only reads the log; it never decides anything (architecture rule 4).
  */
-import type { SimEvent, SimLog, SimPieceKind, SimSideId, SimSynergyId, SimUnit } from '@mamalik/shared';
+import {
+  BATTLE_SIM_V4,
+  isSimV4Log,
+  type AnySimLog,
+  type SimEvent,
+  type SimFeatureKind,
+  type SimLog,
+  type SimPieceKind,
+  type SimSideId,
+  type SimSynergyId,
+  type SimUnit,
+} from '@mamalik/shared';
 import type { Lean } from './layout.ts';
 
 export type SquadState = 'field' | 'reserve' | 'dead' | 'fled';
@@ -215,10 +226,24 @@ export interface SideLosses {
 
 const sum = (r: Readonly<Record<string, number>>): number => Object.values(r).reduce((a, b) => a + b, 0);
 
-/** Totals for the result card, from the sim's own summary. */
-export function losses(log: SimLog, side: SimSideId): SideLosses {
+/** Totals for the result card, from the sim's own summary (v4/v5/v6 and V4). */
+export function losses(log: AnySimLog, side: SimSideId): SideLosses {
   const s = log.summary[side];
   return { start: sum(s.start), lost: sum(s.lost), fled: sum(s.fled), left: sum(s.remaining) };
+}
+
+/**
+ * Board terrain features for either `SimLog` (stored in `log.features`) or `SimV4Log` (derived
+ * deterministically from `log.terrain` and `log.ford`, matching `simulateBattleV4`).
+ */
+export function logFeatures(
+  log: AnySimLog,
+): readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[] {
+  if (!isSimV4Log(log)) return log.features;
+  const { terrain, terrainRules } = BATTLE_SIM_V4.base;
+  return terrain[log.terrain].filter(
+    (f) => !(f.kind === 'water' && f.x === terrainRules.riverX && f.y === log.ford),
+  );
 }
 
 /**

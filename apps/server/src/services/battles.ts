@@ -9,16 +9,17 @@ import {
   SAMPLE_FORMATION,
   publicEffect,
   simulateBattle,
+  simulateBattleV4,
+  type AnySimLog,
   type BattleReplayView,
   type SimArena,
-  type SimLog,
   type SimSide,
   type TrainingCommand,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonBattleSim } from './clock.ts';
+import { seasonBattleSim, seasonIsCombatV4 } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 /** A fresh secret seed (GDD §8): drawn when the battle fires, stored, never sent to a client. */
@@ -41,7 +42,7 @@ export interface RecordBattle {
   winner: 'attacker' | 'defender';
   effect: Record<string, unknown>;
   seed: string;
-  log: SimLog;
+  log: AnySimLog;
   foughtAt: UtcMillis;
 }
 
@@ -83,7 +84,7 @@ interface ReplayRow {
   goal: 'occupy' | 'raid' | null;
   effect: unknown;
   fought_at: Date;
-  log: SimLog;
+  log: AnySimLog;
 }
 
 const REPLAY_SELECT = `
@@ -218,13 +219,19 @@ async function runTrainingBatch(
   const [season] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
     kingdomId,
   ]);
-  const cfg = season ? await seasonBattleSim(db, season.season_id) : undefined;
+  const isV4 = season ? await seasonIsCombatV4(db, season.season_id) : false;
+  const cfg = season && !isV4 ? await seasonBattleSim(db, season.season_id) : undefined;
   const fights = commands.map((cmd) => {
     const dummy = DUMMY_ARMIES[cmd.dummy];
     const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
     const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
     try {
-      return { dummy, fought: simulateBattle(attacker, dummy.side, arena, seed, cfg) };
+      return {
+        dummy,
+        fought: isV4
+          ? simulateBattleV4(attacker, dummy.side, arena, seed)
+          : simulateBattle(attacker, dummy.side, arena, seed, cfg),
+      };
     } catch (err) {
       if (err instanceof RangeError) throw new ApiError(400, 'bad_request');
       throw err;

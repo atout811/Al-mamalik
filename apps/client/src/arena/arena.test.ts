@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle, type SimLog } from '@mamalik/shared';
+import { DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle, simulateBattleV4, type SimLog } from '@mamalik/shared';
 import {
   ABILITY_AR,
   effectLine,
@@ -15,6 +15,7 @@ import {
   terrainLines,
   UNIT_AR,
 } from './narration.ts';
+import { arenaShareMessage } from './share.ts';
 import { buildFrames, figureCount, losses } from './timeline.ts';
 
 const names = { attacker: 'كريم', defender: 'سارة' };
@@ -253,5 +254,27 @@ describe('terrain narration (sim v3)', () => {
     expect(castRound.text).toContain('دعاء الجماعة');
     expect(castRound.text).toContain('٢');
     expect(castRound.text).not.toMatch(/[0-9]/);
+  });
+
+  it('computes losses and share message identically for SimV4Log', () => {
+    const v4 = simulateBattleV4(SAMPLE_FORMATION, DUMMY_ARMIES.balanced.side, { terrain: 'plain' }, 1).log;
+    const att = losses(v4, 'attacker');
+    const def = losses(v4, 'defender');
+    expect(att.start).toBe(SAMPLE_FORMATION.squads.reduce((n, s) => n + s.size, 0));
+    expect(att.lost + att.fled + att.left).toBe(att.start);
+    expect(def.lost + def.fled + def.left).toBe(def.start);
+    const msg = arenaShareMessage(
+      {
+        attacker: { name: 'كريم', color: 0 },
+        defender: { name: 'سارة', color: 1 },
+        kind: 'march',
+        regionName: 'وادي النخيل',
+        winner: v4.summary.winner,
+        effect: {},
+        log: v4,
+      },
+      'https://example.com/s/abc',
+    );
+    expect(msg).toContain('ثانية');
   });
 });

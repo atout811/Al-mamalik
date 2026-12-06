@@ -3,12 +3,26 @@
  * they never add terrain to a replay, block a cell, or calculate battle outcomes.
  */
 import type Phaser from 'phaser';
-import type { SimLog, SimPieceKind } from '@mamalik/shared';
+import type { AnySimLog, SimFeatureKind, SimPieceKind, SimTerrain } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/theme.ts';
 import type { ArenaLayout } from './layout.ts';
+import { logFeatures } from './timeline.ts';
 
 type GroundLayout = Pick<ArenaLayout, 'boardX' | 'boardY' | 'cellW' | 'cellH'>;
-type GroundLog = Pick<SimLog, 'board' | 'terrain' | 'features' | 'pieces'>;
+type GroundLog =
+  | (Pick<AnySimLog, 'board' | 'terrain' | 'pieces'> & {
+      readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
+      readonly ford?: number;
+    })
+  | AnySimLog;
+function featuresOf(log: {
+  readonly terrain?: SimTerrain;
+  readonly ford?: number;
+  readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
+}): readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[] {
+  if ('features' in log && Array.isArray(log.features)) return log.features;
+  return logFeatures(log as AnySimLog);
+}
 type Shape =
   | {
       readonly kind: 'rect' | 'ellipse';
@@ -105,8 +119,9 @@ function paint(g: Phaser.GameObjects.Graphics, marks: readonly Mark[]): void {
 export function groundTexture(layout: GroundLayout, log: GroundLog): readonly GroundMark[] {
   const { boardX, boardY, cellW: cw, cellH: ch } = layout;
   const cols = log.board.cols * 2 + log.board.gap;
-  const blocked = new Set([...log.features, ...log.pieces].map((p) => `${p.x}:${p.y}`));
-  const waterCols = new Set(log.features.filter((f) => f.kind === 'water').map((f) => f.x));
+  const feats = featuresOf(log);
+  const blocked = new Set([...feats, ...log.pieces].map((p) => `${p.x}:${p.y}`));
+  const waterCols = new Set(feats.filter((f) => f.kind === 'water').map((f) => f.x));
   const marks: GroundMark[] = [];
   const density = log.terrain === 'forest' ? 0.86 : 0.7;
   for (let y = 0; y < log.board.rows; y++) {
@@ -145,15 +160,19 @@ export function paintArenaGroundTexture(
   paint(g, groundTexture(layout, log));
 }
 
+type RoadLog =
+  | Pick<AnySimLog, 'board' | 'ford'> & {
+      readonly terrain?: SimTerrain;
+      readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
+    };
+
 /** Worn dirt clash-road across rows 1–3 (presentation-only, skips river columns except the ford). */
-export function clashRoadMarks(
-  layout: GroundLayout,
-  log: Pick<SimLog, 'board' | 'features' | 'ford'>,
-): readonly Mark[] {
+export function clashRoadMarks(layout: GroundLayout, log: RoadLog): readonly Mark[] {
   const { boardX, boardY, cellW: cw, cellH: ch } = layout;
   const cols = log.board.cols * 2 + log.board.gap;
-  const waterCols = new Set(log.features.filter((f) => f.kind === 'water').map((f) => f.x));
-  const blockedRocks = new Set(log.features.filter((f) => f.kind === 'rock').map((f) => `${f.x}:${f.y}`));
+  const feats = featuresOf(log);
+  const waterCols = new Set(feats.filter((f) => f.kind === 'water').map((f) => f.x));
+  const blockedRocks = new Set(feats.filter((f) => f.kind === 'rock').map((f) => `${f.x}:${f.y}`));
   const marks: Mark[] = [];
   const startRow = Math.min(1, Math.max(0, log.board.rows - 1));
   const endRow = Math.min(3, log.board.rows - 1);
@@ -183,11 +202,7 @@ export function clashRoadMarks(
   return marks;
 }
 
-export function paintClashRoad(
-  g: Phaser.GameObjects.Graphics,
-  layout: GroundLayout,
-  log: Pick<SimLog, 'board' | 'features' | 'ford'>,
-): void {
+export function paintClashRoad(g: Phaser.GameObjects.Graphics, layout: GroundLayout, log: RoadLog): void {
   paint(g, clashRoadMarks(layout, log));
 }
 

@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { ARENA, DUMMY_IDS, SIM_TERRAINS, type DummyId } from '../config/arena.ts';
 import { ALL_SIM_UNITS, BATTLE_SIM, type SimTerrain } from '../config/battleSim.ts';
-import type { SimLog, SimSide } from './types.ts';
+import type { AnySimLog, SimSide } from './index.ts';
 
 export interface ReplaySideView {
   /** Kingdom name; null = bandits (march) or the training dummy. */
@@ -35,7 +35,7 @@ export interface BattleReplayView {
   readonly goal: 'occupy' | 'raid' | null;
   readonly effect: ReplayEffectView;
   readonly foughtAt: number;
-  readonly log: SimLog;
+  readonly log: AnySimLog;
 }
 
 /** Keeps only the effect fields a replay may show. */

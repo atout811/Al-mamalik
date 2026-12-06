@@ -3,10 +3,20 @@
  * the numbers come from the log's hit flags (counter, cover, high, wet, pieceDmg, broken) and the frames.
  * Egyptian Arabic, Arabic-Indic digits.
  */
-import type { SimAbilityId, SimLog, SimSideId, SimSynergyId, SimUnit } from '@mamalik/shared';
+import {
+  BATTLE_SIM_V4,
+  isSimV4Log,
+  type AnySimLog,
+  type SimAbilityId,
+  type SimSideId,
+  type SimSynergyId,
+  type SimUnit,
+  type SimV4Log,
+} from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { ABILITY_AR, PIECE_AR, SYNERGY_AR, UNIT_AR, type SideNames } from './narration.ts';
 import { buildFrames } from './timeline.ts';
+import { sampleV4 } from './timelineV4.ts';
 
 export interface SquadDamage {
   readonly id: number;
@@ -74,8 +84,10 @@ export interface BattleInsight {
   readonly chargeHits: Readonly<Record<SimSideId, number>>;
   /** The round the battle turned toward the winner, with the swing of the lead (0..2). */
   readonly turning: { readonly round: number; readonly swing: number } | null;
-  /** Lead after each round, from the winner's side looking (−1..1): the strip under the bullets. */
+  /** Lead after each round (or 1s bucket in V4), from the winner's side looking (−1..1): the strip under the bullets. */
   readonly strip: readonly number[];
+  /** True when analyzed from a continuous Combat V4 (`sim_version: 7`) log. */
+  readonly isV4?: true;
 }
 
 const sides = ['attacker', 'defender'] as const;
@@ -98,7 +110,242 @@ const MELEE_GUARD = new Set<SimUnit>(['levy', 'swordsman', 'spearman', 'cavalry'
 /** A turning point must swing the lead at least this much in one round (or cross into the winner's favour). */
 export const TURNING_MIN = 0.08;
 
-export function analyzeBattle(log: SimLog, viewer: SimSideId | null): BattleInsight {
+function analyzeBattleV4(log: SimV4Log, viewer: SimSideId | null): BattleInsight {
+  const roundMs = BATTLE_SIM_V4.roundMs;
+  const winner = log.summary.winner;
+  const me = viewer ?? winner;
+  const sideOf = (id: number): SimSideId => log.squads[id]?.side ?? 'attacker';
+  const per = new Map<number, { dmg: number; kills: number }>();
+  const dmg = zero();
+  const counter = zero();
+  const cover = zero();
+  const healedHp = zero();
+  const healedBack = zero();
+  const chargeHits = zero();
+  const casts: Record<SimSideId, Record<SimAbilityId, number>> = {
+    attacker: emptyCasts(),
+    defender: emptyCasts(),
+  };
+  const synActiveSince: Record<SimSideId, Partial<Record<SimSynergyId, number>>> = {
+    attacker: {},
+    defender: {},
+  };
+  const synActiveMs: Record<SimSideId, Record<SimSynergyId, number>> = {
+    attacker: emptySynergies(),
+    defender: emptySynergies(),
+  };
+  const pairs = new Map<string, number>();
+  let high = 0;
+  let wet = 0;
+  let soaked = 0;
+  let wallHits = 0;
+  const breaches: { round: number; kind: 'fence' | 'wall' | 'tower' }[] = [];
+  let breakEvent: { side: SimSideId; round: number } | null = null;
+  let earlyLoss: { side: SimSideId; unit: 'healer' | 'catapult'; round: number } | null = null;
+  let unguardedBacklineLoss: { side: SimSideId; unit: 'archer' | 'catapult'; round: number } | null = null;
+
+  const pos = log.squads.map((s) => ({
+    side: s.side,
+    unit: s.unit,
+    x: s.x,
+    y: s.y,
+    alive: s.x !== null,
+  }));
+
+  for (const e of log.events) {
+    const bucket = Math.floor(e.t / roundMs) + 1;
+    switch (e.kind) {
+      case 'enter': {
+        const p = pos[e.s];
+        if (p) {
+          p.x = e.x;
+          p.y = e.y;
+          p.alive = true;
+        }
+        break;
+      }
+      case 'move': {
+        const p = pos[e.s];
+        if (p) {
+          p.x = e.to.x;
+          p.y = e.to.y;
+        }
+        break;
+      }
+      case 'break':
+        breakEvent = { side: e.side, round: bucket };
+        break;
+      case 'cast':
+        casts[sideOf(e.s)][e.ability] += 1;
+        break;
+      case 'synergy': {
+        const active = e.squads.length > 0;
+        const since = synActiveSince[e.side][e.synergy];
+        if (active && since === undefined) {
+          synActiveSince[e.side][e.synergy] = e.t;
+        } else if (!active && since !== undefined) {
+          synActiveMs[e.side][e.synergy] += Math.max(0, e.t - since);
+          synActiveSince[e.side][e.synergy] = undefined;
+        }
+        break;
+      }
+      case 'heal': {
+        const side = sideOf(e.s);
+        healedHp[side] += e.hp;
+        healedBack[side] += e.back;
+        break;
+      }
+      case 'death':
+      case 'rout': {
+        const sq = log.squads[e.s];
+        const p = pos[e.s];
+        if (sq && e.t <= 6 * roundMs) {
+          if (!earlyLoss && (sq.unit === 'healer' || sq.unit === 'catapult')) {
+            earlyLoss = { side: sq.side, unit: sq.unit, round: bucket };
+          }
+          if (!unguardedBacklineLoss && (sq.unit === 'archer' || sq.unit === 'catapult')) {
+            const sfx = p?.x ?? null;
+            const sfy = p?.y ?? null;
+            const fwd = sq.side === 'attacker' ? 1 : -1;
+            const hasGuardAhead =
+              sfx !== null &&
+              sfy !== null &&
+              pos.some(
+                (o) =>
+                  o.side === sq.side &&
+                  o.alive &&
+                  o.x !== null &&
+                  o.y === sfy &&
+                  MELEE_GUARD.has(o.unit) &&
+                  fwd * (o.x - sfx) > 0,
+              );
+            if (!hasGuardAhead) {
+              unguardedBacklineLoss = { side: sq.side, unit: sq.unit, round: bucket };
+            }
+          }
+        }
+        if (p) p.alive = false;
+        break;
+      }
+      case 'wall':
+        wallHits += 1;
+        if (e.broken) breaches.push({ round: bucket, kind: log.pieces[e.piece]?.kind ?? 'wall' });
+        break;
+      case 'hit': {
+        const side = sideOf(e.s);
+        const rec = per.get(e.s) ?? { dmg: 0, kills: 0 };
+        rec.dmg += e.dmg;
+        rec.kills += e.killed;
+        per.set(e.s, rec);
+        dmg[side] += e.dmg;
+        if (e.charge) chargeHits[side] += 1;
+        if (e.counter) {
+          counter[side] += e.dmg;
+          const from = log.squads[e.s]?.unit;
+          const to = log.squads[e.target]?.unit;
+          if (from && to) {
+            const key = `${side}:${from}:${to}`;
+            pairs.set(key, (pairs.get(key) ?? 0) + e.dmg);
+          }
+        }
+        if (e.cover) cover[other(side)] += 1;
+        if (e.high) high += 1;
+        if (e.wet) wet += 1;
+        if (e.pieceDmg) soaked += e.pieceDmg;
+        if (e.broken) breaches.push({ round: bucket, kind: log.pieces[e.piece ?? -1]?.kind ?? 'wall' });
+        break;
+      }
+      case 'attack':
+      case 'wade':
+      case 'ford':
+      case 'dry':
+      case 'charge':
+      case 'cohesion':
+      case 'end':
+        break;
+    }
+  }
+
+  for (const side of sides) {
+    for (const syn of ['phalanx', 'guardedBackline', 'healerSanctuary'] as const) {
+      const since = synActiveSince[side][syn];
+      if (since !== undefined) {
+        synActiveMs[side][syn] += Math.max(0, log.durationMs - since);
+      }
+    }
+  }
+  const synergies: Record<SimSideId, Record<SimSynergyId, number>> = {
+    attacker: {
+      phalanx: Math.round(synActiveMs.attacker.phalanx / roundMs),
+      guardedBackline: Math.round(synActiveMs.attacker.guardedBackline / roundMs),
+      healerSanctuary: Math.round(synActiveMs.attacker.healerSanctuary / roundMs),
+    },
+    defender: {
+      phalanx: Math.round(synActiveMs.defender.phalanx / roundMs),
+      guardedBackline: Math.round(synActiveMs.defender.guardedBackline / roundMs),
+      healerSanctuary: Math.round(synActiveMs.defender.healerSanctuary / roundMs),
+    },
+  };
+
+  const top = {} as Record<SimSideId, SquadDamage | null>;
+  const counterPair = {} as Record<SimSideId, CounterPair | null>;
+  for (const side of sides) {
+    let best: SquadDamage | null = null;
+    for (const [id, p] of per) {
+      const sq = log.squads[id];
+      if (!sq || sq.side !== side) continue;
+      if (!best || p.dmg > best.dmg)
+        best = { id, side, unit: sq.unit, dmg: Math.round(p.dmg), kills: p.kills };
+    }
+    top[side] = best;
+    let pair: CounterPair | null = null;
+    for (const [key, d] of pairs) {
+      const [s, from, to] = key.split(':') as [SimSideId, SimUnit, SimUnit];
+      if (s === side && (!pair || d > pair.dmg)) pair = { from, to, dmg: Math.round(d) };
+    }
+    counterPair[side] = pair;
+  }
+
+  const sign = winner === 'attacker' ? 1 : -1;
+  const buckets = Math.max(0, Math.ceil(log.durationMs / roundMs));
+  const strip: number[] = [];
+  for (let b = 1; b <= buckets; b++) {
+    const f = sampleV4(log, Math.min(log.durationMs, b * roundMs));
+    strip.push((f.strength.attacker - f.strength.defender) * sign);
+  }
+
+  return {
+    winner,
+    me,
+    won: me === winner,
+    personal: viewer !== null,
+    top,
+    dmg: { attacker: Math.round(dmg.attacker), defender: Math.round(dmg.defender) },
+    counter: { attacker: Math.round(counter.attacker), defender: Math.round(counter.defender) },
+    counterPair,
+    cover,
+    high,
+    wet,
+    soaked: Math.round(soaked),
+    wallHits,
+    breaches,
+    pieces: log.pieces.filter((p) => p.kind !== 'tower').length,
+    breakEvent,
+    earlyLoss,
+    unguardedBacklineLoss,
+    healedHp: { attacker: Math.round(healedHp.attacker), defender: Math.round(healedHp.defender) },
+    healedBack,
+    casts,
+    synergies,
+    chargeHits,
+    turning: turningPoint(strip),
+    strip,
+    isV4: true,
+  };
+}
+
+export function analyzeBattle(log: AnySimLog, viewer: SimSideId | null): BattleInsight {
+  if (isSimV4Log(log)) return analyzeBattleV4(log, viewer);
   const frames = buildFrames(log);
   const winner = log.summary.winner;
   const me = viewer ?? winner;
@@ -330,10 +577,11 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
   }
 
   // The ground and the fort.
+  const stepUnit = i.isV4 ? 'الثانية' : 'الجولة';
   const firstBreach = i.breaches[0];
   if (firstBreach) {
     const piece = PIECE_AR[firstBreach.kind];
-    const at = `في الجولة ${arDigits(firstBreach.round)}`;
+    const at = `في ${stepUnit} ${arDigits(firstBreach.round)}`;
     out.push({
       kind: 'ground',
       text: !i.personal
@@ -372,10 +620,10 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
   if (i.turning && i.strip.length > 2) {
     const r = arDigits(i.turning.round);
     const text = !i.personal
-      ? `الجولة ${r} قلبت المعركة لصالح ${names[i.winner]}`
+      ? `${stepUnit} ${r} قلبت المعركة لصالح ${names[i.winner]}`
       : i.won
-        ? `الجولة ${r} هي اللي قلبت الكفة لصالحك`
-        : `من الجولة ${r} الكفة مالت عليك`;
+        ? `${stepUnit} ${r} هي اللي قلبت الكفة لصالحك`
+        : `من ${stepUnit} ${r} الكفة مالت عليك`;
     out.push({ kind: 'turn', text, weight: Math.min(1.5, i.turning.swing * 4) });
   }
 
@@ -384,10 +632,10 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
     const broke = i.breakEvent.side;
     const at = arDigits(i.breakEvent.round);
     const line = !i.personal
-      ? `صفوف ${names[broke]} انهارت في الجولة ${at}`
+      ? `صفوف ${names[broke]} انهارت في ${stepUnit} ${at}`
       : broke === i.me
-        ? `تماسك صفوفك انهار في الجولة ${at}`
-        : `تماسك صفوف ${names[them]} انهار في الجولة ${at}`;
+        ? `تماسك صفوفك انهار في ${stepUnit} ${at}`
+        : `تماسك صفوف ${names[them]} انهار في ${stepUnit} ${at}`;
     out.push({ kind: 'turn', text: line, weight: 1.4 });
   }
   if (i.earlyLoss) {
@@ -400,7 +648,7 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
       i.unguardedBacklineLoss.round === i.earlyLoss.round;
     out.push({
       kind: 'top',
-      text: `${unitAr} ${who} وقعوا بدري في الجولة ${arDigits(i.earlyLoss.round)}${unguarded ? ' من غير صف قدامهم' : ''}`,
+      text: `${unitAr} ${who} وقعوا بدري في ${stepUnit} ${arDigits(i.earlyLoss.round)}${unguarded ? ' من غير صف قدامهم' : ''}`,
       weight: 0.75,
     });
   } else if (i.unguardedBacklineLoss) {
@@ -408,7 +656,7 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
     const who = i.personal ? (u.side === i.me ? 'بتوعك' : 'بتوعهم') : names[u.side];
     out.push({
       kind: 'top',
-      text: `${UNIT_AR[u.unit]} ${who} وقعوا بدري في الجولة ${arDigits(u.round)} من غير صف قدامهم`,
+      text: `${UNIT_AR[u.unit]} ${who} وقعوا بدري في ${stepUnit} ${arDigits(u.round)} من غير صف قدامهم`,
       weight: 0.74,
     });
   }
@@ -457,7 +705,7 @@ export function whyBullets(i: BattleInsight, names: SideNames, max = 3): string[
   if (bestSyn) {
     out.push({
       kind: 'top',
-      text: `${SYNERGY_AR[bestSyn.syn]} ${of(bestSyn.side)} فضلت شغالة ${arDigits(bestSyn.rounds)} جولات`,
+      text: `${SYNERGY_AR[bestSyn.syn]} ${of(bestSyn.side)} فضلت شغالة ${arDigits(bestSyn.rounds)} ${i.isV4 ? 'ثانية' : 'جولات'}`,
       weight: Math.min(0.65, 0.32 + bestSyn.rounds * 0.05),
     });
   }
