@@ -604,6 +604,24 @@ export function SeasonMapScreen({
     showDone(text);
   }, [economy, showDone]);
 
+  // Affordability in an open region sheet follows the same live clock as the resource HUD.
+  useEffect(() => {
+    if (!selected) return;
+    const tick = () => setNow(gameNow());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [selected]);
+
+  // Mobile browsers suspend timers in the background; refresh authoritative stock on return.
+  useEffect(() => {
+    const resume = () => {
+      if (!document.hidden) void reload().catch(() => undefined);
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => document.removeEventListener('visibilitychange', resume);
+  }, [reload]);
+
   // Soldiers eat all the time and starvation happens on the server: while any soldier stands, look again each minute.
   // Armies march and warnings go out on the server: look again each minute while the map is open.
   useEffect(() => {

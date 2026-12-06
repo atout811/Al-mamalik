@@ -543,7 +543,7 @@ function emptySlotGrid(
           const d = (latest().data as SGridData | undefined) ?? data;
           const curOpt = d.options[idx] ?? opt;
           if (scrolled() || d.ui.busy) return;
-          const reason = offText(curOpt);
+          const reason = offText(curOpt, d.ui.economy, gameNow());
           if (reason) d.ui.onExplain(reason);
           else d.ui.onOrder({ regionId: d.r.id, target: 'slot', position: d.position }, curOpt);
         });
@@ -661,7 +661,7 @@ function builtSlotRow(
           upBtn = actionPill(scene, leftX, btnY, upW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
             const d = (latest().data as BuiltSlotData | undefined) ?? data;
             if (d.ui.busy || !d.up) return;
-            const reason = offText(d.up);
+            const reason = offText(d.up, d.ui.economy, gameNow());
             if (reason) d.ui.onExplain(reason);
             else d.ui.onOrder({ regionId: d.r.id, target: 'slot', position: d.position }, d.up);
           });
@@ -785,7 +785,7 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
         btn = actionPill(scene, 10, btnY, btnW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
           const d = (latest().data as SiteRowData | undefined) ?? data;
           if (d.ui.busy || !d.primary) return;
-          const reason = offText(d.primary);
+          const reason = offText(d.primary, d.ui.economy, gameNow());
           if (reason) d.ui.onExplain(reason);
           else d.ui.onOrder({ regionId: d.r.id, target: 'site', position: d.position }, d.primary);
         });

@@ -75,6 +75,21 @@ describe('ringOptions', () => {
     expect(o[0]?.short?.map((s) => s.id)).toEqual(['stone']);
     expect(offText(o[0] as never)).toBe('ناقصك ١٠ حجر');
   });
+  it('rechecks an old build or upgrade option against live stock at tap time', () => {
+    const base = economy();
+    const e = economy({ stock: { ...base.stock, stone: { amount: 10, ratePerHour: 1000, cap: 800 } } });
+    for (const target of [
+      { target: 'site', position: 0 },
+      { target: 'site', position: 2 },
+      { target: 'slot', position: 0 },
+      { target: 'slot', position: 1 },
+    ] as const) {
+      const option = ringOptions(region, target, e, T0)[0]!;
+      expect(offText(option)).not.toBeNull();
+      expect(offText(option, e, T0 + HOUR)).toBeNull();
+      expect(offText(option, e, T0)).not.toBeNull();
+    }
+  });
   it('a built site offers upgrade + info; the top level offers info only', () => {
     const up = ringOptions(region, { target: 'site', position: 2 }, economy(), T0);
     expect(up.map((x) => x.kind)).toEqual(['upgrade', 'info']);

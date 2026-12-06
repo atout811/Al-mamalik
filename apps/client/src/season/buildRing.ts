@@ -18,6 +18,7 @@ import { arDigits } from '../digits.ts';
 import {
   num,
   shortText,
+  shortOf,
   siteAction,
   siteEntry,
   slotAction,
@@ -171,9 +172,10 @@ export const slotCanBuild = (
   ringOptions(r, { target: 'slot', position }, e, now).length > 0;
 
 /** The toast for a button that is off: a missing resource ("ناقصك …") or the blocked reason. */
-export function offText(o: RingOption): string | null {
+export function offText(o: RingOption, economy?: KingdomEconomyView, now?: number): string | null {
   if (o.blocked) return o.blocked;
-  if (o.short?.length) return shortText(o.short);
+  const short = economy && now !== undefined && o.cost ? shortOf(economy, o.cost, now) : o.short;
+  if (short?.length) return shortText(short);
   return null;
 }
 

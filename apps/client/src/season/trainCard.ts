@@ -28,7 +28,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { UNIT_DEFS, buildingTexture, unitTexture, type Faction, type TsUnit } from '../ui/tsAssets.ts';
 import { offText, ringOptions, shortTime } from './buildRing.ts';
 import { ROW_BTN_H, costLine, everySecond, patchCostLine, patchRowButton, rowButton } from './buildUi.ts';
-import { countdown, durationText, slotAction, slotEntry } from './economyView.ts';
+import { countdown, durationText, shortOf, shortText, slotAction, slotEntry } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import {
   UNIT_NAME,
@@ -434,8 +434,10 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
             onTap: () => {
               const d = (latest().data as NoBarracksData | undefined) ?? data;
               if (d.ui.busy) return;
-              if (d.blockedReason) d.ui.onExplain(d.blockedReason);
-              else d.ui.onBuildBarracks?.(d.emptyPos);
+              const short = d.act.ok ? shortOf(d.ui.economy, d.act.cost, gameNow()) : [];
+              if (!d.act.ok && d.blockedReason) d.ui.onExplain(d.blockedReason);
+              else if (short.length) d.ui.onExplain(shortText(short));
+              else if (d.act.ok) d.ui.onBuildBarracks?.(d.emptyPos);
             },
           });
           card.add(ctaBtn);
@@ -562,7 +564,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
           () => {
             const d = (latest().data as UStripData | undefined) ?? data;
             if (d.ui.busy || !d.upOpt) return;
-            const reason = offText(d.upOpt);
+            const reason = offText(d.upOpt, d.ui.economy, gameNow());
             if (reason) d.ui.onExplain(reason);
             else if (d.barracksSlot >= 0) d.ui.onUpgradeBarracks?.(d.barracksSlot);
           },
