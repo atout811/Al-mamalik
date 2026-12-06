@@ -1364,18 +1364,13 @@ export class SeasonMapScene extends AtlasScene {
         onExplain: (text) => this.onExplain?.(text),
         onPickTarget: (t) => {
           const r = this.view_.regions.find((x) => x.id === t.regionId);
-          if (t.target === 'slot') {
-            const slot = r?.slots?.[t.position];
-            if (slot?.building === 'barracks') {
-              this.routeOwnRegion(t.regionId, { tab: 'train' });
-              return;
-            }
-            if (!slot?.building) {
-              this.routeOwnRegion(t.regionId, { tab: 'build', slot: t.position });
-              return;
-            }
+          // Construction is managed inside the region sheet, not through map objects.
+          // Keep the approved barracks-to-training shortcut.
+          if (t.target === 'slot' && r?.slots?.[t.position]?.building === 'barracks') {
+            this.routeOwnRegion(t.regionId, { tab: 'train' });
+            return true;
           }
-          this.routeOwnRegion(t.regionId, { tab: 'build' });
+          return false;
         },
         onSpotlight: (regionId) => this.applySpotlight(regionId),
         onTrain: (regionId) => this.onSpotlightTrain?.(regionId),

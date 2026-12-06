@@ -87,7 +87,7 @@ export type BuildHandlers = {
   onOrder: (t: BuildTarget, o: RingOption) => void;
   onCancel: (entry: BuildQueueEntryView) => void;
   onExplain: (text: string) => void;
-  onPickTarget?: (t: BuildTarget) => void;
+  onPickTarget: (t: BuildTarget) => boolean;
   onSpotlight?: (regionId: string | null) => void;
   onTrain?: (regionId: string) => void;
   onFormation?: (regionId: string) => void;
@@ -898,9 +898,7 @@ export class MapBuild {
     if (!canPick) return false;
     const t = this.pick(sx, sy);
     if (!t) return false;
-    if (this.on.onPickTarget) this.on.onPickTarget(t);
-    else this.openRegion(t.regionId, t);
-    return true;
+    return this.on.onPickTarget(t);
   }
 
   // ----------------------------------------------------------------- pay animation & juice

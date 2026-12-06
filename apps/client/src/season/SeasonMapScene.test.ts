@@ -372,6 +372,7 @@ vi.mock('../ui/arabicDioramaArt.ts', () => ({
 }));
 
 import { SeasonMapScene } from './SeasonMapScene.ts';
+import type { MapBuild } from './mapBuild.ts';
 
 function sampleMap(opts?: { betrayal?: boolean }): SeasonMapView {
   const now = Date.now();
@@ -495,6 +496,23 @@ function makeScene(dpr = 2, betrayal = true) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('SeasonMapScene M2 optimizations', () => {
+  it('only routes map building picks directly to training, never to a construction tray', () => {
+    const { scene } = makeScene(2, false);
+    const { build } = scene as unknown as { build: MapBuild };
+    scene.onOpenRegion = vi.fn();
+    const pick = vi.spyOn(build, 'pick');
+    pick.mockReturnValue({ regionId: 'r1', target: 'site', position: 0 });
+    expect(build.tap(-100, -100, true)).toBe(false);
+    pick.mockReturnValue({ regionId: 'r1', target: 'slot', position: 1 });
+    expect(build.tap(-100, -100, true)).toBe(false);
+    expect(scene.onOpenRegion).not.toHaveBeenCalled();
+    expect(build.ringOpen).toBe(false);
+    pick.mockReturnValue({ regionId: 'r1', target: 'slot', position: 0 });
+    expect(build.tap(-100, -100, true)).toBe(true);
+    expect(scene.onOpenRegion).toHaveBeenCalledExactlyOnceWith('r1', { tab: 'train' });
+    expect(build.ringOpen).toBe(false);
+  });
+
   it('guards ui.setSize and reuses farDramaGfx and farDramaObjs across repeated zoomed() calls', () => {
     const { scene } = makeScene(2, true);
     const priv = scene as unknown as {

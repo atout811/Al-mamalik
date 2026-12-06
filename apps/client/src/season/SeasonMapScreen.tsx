@@ -1665,7 +1665,7 @@ export function SeasonMapScreen({
                   onTrain: () => {
                     if (foreign.kind !== 'no_troops') return;
                     scene.current?.focusRegion(foreign.trainAt);
-                    open(foreign.trainAt);
+                    open(foreign.trainAt, { tab: 'train' });
                   },
                 },
               }
