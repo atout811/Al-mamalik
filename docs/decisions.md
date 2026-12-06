@@ -684,6 +684,12 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 - Owner approved economy rebalance and deploy. Adopt the gentler simulation-tested candidate: pay ~10% of wood/stone site upgrade costs (L2+, rounded per resource to 5) and slot-building material costs in gold; keep initial L1 resource sites gold-free. Spearman and archer recruitment transfer 5 wood into 5 gold per soldier (wood 25/35 respectively). Total nominal prices unchanged; all production, upkeep, levy and other unit costs, build times, storage, and upgrade growth unchanged.
 - Initial 20% construction / 10 gold recruitment candidate was rejected after the matched seed-1 simulation showed gold empty 25% of kingdom-days. Final candidate gold capped 20% vs baseline 46%, empty 19% vs 8%. Monitor gold shortages; see progress for detailed metrics and remaining validation. No administration fee or market change approved. Previously paid queue entries retain their original refund basis; newly submitted orders use new prices.
 
+## 2026-12-06: Combat V4 continuous tactical combat
+
+- Hesham approved the V4 design, implementation and rollout to the currently running season. Replace global action rounds with independently timed movement, attacks, healing and casts; preserve the formation grid for deployment and hidden navigation, squad-level simulation, terrain, forts, existing unit identities and async fairness. The server generates deterministic timestamped logs; Phaser replays them without global movement/attack barriers.
+- Freeze V3 and historical replays. Prototype offline first, validate balance, path legality, casualty accounting and replay compatibility, then deploy compatible server/client code before activating V4 for subsequent battles in the running season. No reset or rewriting completed battles. Specific timing values and balance parameters remain experimental.
+- Record every meaningful verified implementation checkpoint in progress.md immediately for Neon/Claude handoff.
+
 ## 2026-12-06: region-sheet-only construction (owner clarification)
 
 - All build and upgrade actions live inside the unified region sheet. World-map resource and slot objects must not open a direct construction menu or preselect a build slot; ordinary territory selection opens the region sheet. Retain the barracks-to-training shortcut, army ring and passive work dock. This supersedes the empty-slot shortcut in the 2026-12-05 unified-sheet decision and the earlier construction ring/spotlight tray.
