@@ -142,6 +142,8 @@ type ArmyOrder =
   | { kind: 'merge'; armyId: string; picked: string | null }
   | { kind: 'rename'; armyId: string; name: string };
 
+type RegionPicker = 'transfer' | 'attack-source' | 'attack-target';
+
 const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
 
@@ -183,6 +185,7 @@ export function SeasonMapScreen({
   const [count, setCount] = useState(5);
   /** One army order being set up on the map (v2.1): move (pick a region), split, merge or rename. */
   const [armyOrder, setArmyOrder] = useState<ArmyOrder | null>(null);
+  const [regionPicker, setRegionPicker] = useState<RegionPicker | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The "خلص" chip under the HUD lives TOAST_MS, like the toasts. Its timer is a ref, not an effect cleanup:
@@ -457,9 +460,56 @@ export function SeasonMapScreen({
   );
   const openRef = useRef(open);
   openRef.current = open;
+  const clearRegionPicker = () => {
+    setRegionPicker(null);
+    scene.current?.setTargets(null);
+    scene.current?.clearSelection();
+  };
+  const closeRegionPicker = () => {
+    clearRegionPicker();
+    nav.close('regionpicker');
+  };
+  const openRegionPicker = (picker: RegionPicker) => {
+    if (busy || nav.isOpen('regionpicker')) return;
+    setRegionPicker(picker);
+    nav.open('regionpicker');
+  };
   const select = useRef(open);
   select.current = (id: string | null) => {
     const order = armyOrderRef.current;
+    const m = marchRef.current;
+    const currentMap = mapRef.current;
+    if (regionPicker) {
+      scene.current?.clearSelection();
+      if (!id) return;
+      if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
+        if (!regionMoveTargets(currentMap, order.fromId).includes(id))
+          return say('اختار إقليم منوّر بالدهبي', 'bad');
+        setArmyOrder({ ...order, toId: id });
+      } else if (regionPicker === 'attack-source' && m?.target) {
+        const source = availableAttackRegions(currentMap, m.target).find((region) => region.id === id);
+        if (!source) return say('اختار إقليم منوّر بالدهبي', 'bad');
+        if (m.from !== id || m.armyId) {
+          const counts: SimCounts = {};
+          for (const unit of rosterUnits()) {
+            const count = Math.min(m.counts[unit] ?? 0, source.garrison?.[unit] ?? 0);
+            if (count > 0) counts[unit] = count;
+          }
+          setMarch({
+            ...draftFor(id, m.target),
+            counts,
+            goal: m.goal,
+            raidAction: m.raidAction,
+            burn: m.burn,
+          });
+        }
+      } else if (regionPicker === 'attack-target' && m) {
+        if (!marchTargets(currentMap, m.from).includes(id)) return say('اختار إقليم منوّر بالدهبي', 'bad');
+        if (m.target !== id) setMarch(withAttackTarget(m, id));
+      }
+      closeRegionPicker();
+      return;
+    }
     if (order?.kind === 'move') {
       if (!id) return;
       const a = mapRef.current.armies.find((x) => x.id === order.armyId);
@@ -473,17 +523,16 @@ export function SeasonMapScreen({
       return;
     }
     if (order) return;
-    const m = marchRef.current;
+    if (m?.target) return;
     if (m && !m.target) {
       if (!id) return;
-      if (!marchTargets(mapRef.current, m.from).includes(id)) {
+      scene.current?.clearSelection();
+      if (!marchTargets(currentMap, m.from).includes(id)) {
         say('الأرض دي مش على طريق من أرضك هنا', 'bad');
         return;
       }
       scene.current?.setTargets(null);
-      scene.current?.clearSelection();
-      const goals = goalsFor(mapRef.current, id);
-      setMarch({ ...m, target: id, goal: goals.occupy ? 'occupy' : goals.raid ? 'raid' : null });
+      setMarch(withAttackTarget(m, id));
       return;
     }
     open(id);
@@ -1124,6 +1173,9 @@ export function SeasonMapScreen({
       case 'card':
         drop();
         return true;
+      case 'regionpicker':
+        clearRegionPicker();
+        return true;
       case 'march':
         quitMarch.current();
         return true;
@@ -1205,11 +1257,34 @@ export function SeasonMapScreen({
       previewFailed: null,
     };
   };
-  const sourcesFor = (target: string) =>
-    availableAttackRegions(map, target).map((r) => ({
-      id: r.id,
-      name: `${r.name ?? 'إقليم'} · ${arDigits(countTotal(r.garrison ?? {}))} جندي`,
-    }));
+  const withAttackTarget = (draft: MarchDraft, target: string): MarchDraft => {
+    const goals = goalsFor(mapRef.current, target);
+    return {
+      ...draft,
+      target,
+      goal: goals.occupy ? 'occupy' : goals.raid ? 'raid' : null,
+      raidAction: 'loot',
+      burn: null,
+      confirmEmpty: false,
+      preview: null,
+      previewFailed: null,
+    };
+  };
+  useEffect(() => {
+    if (!regionPicker) return;
+    const order = armyOrderRef.current;
+    const draft = marchRef.current;
+    if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
+      scene.current?.setTargets(regionMoveTargets(map, order.fromId));
+      scene.current?.setPicked(order.fromId);
+    } else if (regionPicker === 'attack-source' && draft?.target) {
+      scene.current?.setTargets(availableAttackRegions(map, draft.target).map((region) => region.id));
+      scene.current?.setPicked(draft.target);
+    } else if (regionPicker === 'attack-target' && draft) {
+      scene.current?.setTargets(marchTargets(map, draft.from));
+      scene.current?.setPicked(draft.from);
+    }
+  }, [map, regionPicker]);
   const endMarch = () => {
     quitMarch.current();
     nav.close('march');
@@ -1365,15 +1440,16 @@ export function SeasonMapScreen({
       ? marchSheet({
           map,
           draft: march,
-          sources: sourcesFor(march.target),
+          canChangeSource: availableAttackRegions(map, march.target).some(
+            (region) => region.id !== march.from || !!march.armyId,
+          ),
+          canChangeTarget: marchTargets(map, march.from).some((id) => id !== march.target),
           ...(sheetArmy ? { army: sheetArmy } : {}),
           templates,
           now,
           busy,
-          onFrom: (id) => {
-            if (availableAttackRegions(map, march.target ?? undefined).some((r) => r.id === id))
-              setMarch(draftFor(id, march.target));
-          },
+          onChooseSource: () => openRegionPicker('attack-source'),
+          onChooseTarget: () => openRegionPicker('attack-target'),
           onCount: (u, n) =>
             setMarch((m) =>
               m
@@ -1578,13 +1654,13 @@ export function SeasonMapScreen({
       return moveTroopsSheet({
         map,
         fromRegionId: armyOrder.fromId,
-        targets,
+        canChooseTarget: targets.length > 0,
         toRegionId: armyOrder.toId,
         counts: armyOrder.counts,
         preview,
         now,
         busy,
-        onTarget: (toId) => setArmyOrder((o) => (o?.kind === 'moveTroops' ? { ...o, toId } : o)),
+        onChooseTarget: () => openRegionPicker('transfer'),
         onCount: (u, n) =>
           setArmyOrder((o) => (o?.kind === 'moveTroops' ? { ...o, counts: { ...o.counts, [u]: n } } : o)),
         onSetAll: (counts) => setArmyOrder((o) => (o?.kind === 'moveTroops' ? { ...o, counts } : o)),
@@ -1750,7 +1826,7 @@ export function SeasonMapScreen({
                   setArmyOrder({
                     kind: 'moveTroops',
                     fromId: selected,
-                    toId: selMoveTargets[0] ?? null,
+                    toId: null,
                     counts,
                   });
                   nav.swap('card', 'armyorder');
@@ -2117,8 +2193,12 @@ export function SeasonMapScreen({
     [economy, openStock],
   );
 
+  const pickingRegion = !!(regionPicker || (march && !march.target) || armyOrder?.kind === 'move');
   const noteVisible =
-    !mapCovered && !warningId && (noteChips.length > 0 || !!decreeNote || !!banner || stack.length > 0);
+    !mapCovered &&
+    !pickingRegion &&
+    !warningId &&
+    (noteChips.length > 0 || !!decreeNote || !!banner || stack.length > 0);
   const noteModel = useMemo<PanelModel>(
     () => ({
       ...(done ? { entrance: true } : {}),
@@ -2236,7 +2316,7 @@ export function SeasonMapScreen({
               />
             </div>
           )}
-          <div style={mapCovered ? HIDDEN_FLOAT_STYLE : undefined}>
+          <div style={mapCovered || pickingRegion ? HIDDEN_FLOAT_STYLE : undefined}>
             <PanelCanvas
               mode="float"
               className="season-bottom-nav-host"
@@ -2244,24 +2324,36 @@ export function SeasonMapScreen({
               model={bottomNavModel}
             />
           </div>
-          {march && !march.target && (
+          {(regionPicker || (march && !march.target)) && (
             <PanelCanvas
               mode="float"
-              className="map-dock-host"
-              label="اختار الهدف"
+              className="map-dock-host region-picker-host"
+              label="اختار الإقليم من الخريطة"
               model={{
+                ...(toast ? { toast } : {}),
                 blocks: [
                   {
                     k: 'card',
                     children: [
                       {
                         k: 'text',
-                        text: 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
+                        text:
+                          regionPicker === 'transfer'
+                            ? 'اختار من الخريطة إقليم منوّر بالدهبي تنقل له القوات.'
+                            : regionPicker === 'attack-source'
+                              ? 'اختار من الخريطة إقليم منوّر بالدهبي تطلّع منه القوات.'
+                              : 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
                         size: 15,
                       },
                     ],
                   },
-                  { k: 'button', label: 'إلغاء الهجوم', color: 'grey', onTap: endMarch },
+                  {
+                    k: 'row',
+                    title: regionPicker ? 'رجوع' : 'إلغاء الهجوم',
+                    value: '‹',
+                    h: 44,
+                    onTap: regionPicker ? closeRegionPicker : endMarch,
+                  },
                 ],
               }}
             />
@@ -2269,10 +2361,10 @@ export function SeasonMapScreen({
           {moveOrderPanel && (
             <PanelCanvas mode="float" className="map-dock-host" label="تحريك الجيش" model={moveOrderPanel} />
           )}
-          {orderModel && (
+          {!regionPicker && orderModel && (
             <PanelCanvas mode="modal" label="الجيش" model={{ ...orderModel, ...(toast ? { toast } : {}) }} />
           )}
-          {setupSheet && (
+          {!regionPicker && setupSheet && (
             <PanelCanvas mode="modal" label="هجوم" model={{ ...setupSheet, ...(toast ? { toast } : {}) }} />
           )}
           {armyModel && !card && (

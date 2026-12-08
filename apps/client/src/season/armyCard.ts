@@ -202,13 +202,13 @@ export function renameSheet(ui: RenameUi): PanelModel {
 export type MoveTroopsUi = {
   map: SeasonMapView;
   fromRegionId: string;
-  targets: string[];
+  canChooseTarget: boolean;
   toRegionId: string | null;
   counts: SimCounts;
   preview: MovePreview;
   now: number;
   busy: boolean;
-  onTarget: (id: string) => void;
+  onChooseTarget: () => void;
   onCount: (u: (typeof ALL_SIM_UNITS)[number], n: number) => void;
   onSetAll: (counts: SimCounts) => void;
   onExplain: (text: string) => void;
@@ -225,20 +225,6 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
   const blocks: Block[] = [
     { k: 'title', text: `تحريك قوات من ${regionName(ui.map, ui.fromRegionId)}`, color: 'blue' },
   ];
-
-  blocks.push({ k: 'heading', text: 'إلى إقليم' });
-  if (ui.targets.length > 0) {
-    blocks.push({
-      k: 'chips',
-      items: ui.targets.map((id) => ({
-        label: regionName(ui.map, id),
-        on: id === ui.toRegionId,
-        onTap: () => ui.onTarget(id),
-      })),
-    });
-  } else {
-    blocks.push({ k: 'text', text: 'مفيش إقليم تاني من أرضك متوصل بطريق من هنا.', tone: 'muted' });
-  }
 
   blocks.push({ k: 'heading', text: 'الجنود' });
   if (totalHere > 0) {
@@ -272,6 +258,22 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
       step: have >= 50 ? 5 : 1,
       onChange: (n) => ui.onCount(u, n),
     });
+  }
+
+  if (ui.toRegionId) {
+    blocks.push({ k: 'text', text: 'الوجهة: ' + regionName(ui.map, ui.toRegionId) });
+  }
+  if (ui.canChooseTarget) {
+    blocks.push({
+      k: 'button',
+      label: ui.toRegionId ? 'غيّر الوجهة من الخريطة' : 'اختار الإقليم من الخريطة',
+      color: 'blue',
+      onTap: () => {
+        if (!ui.busy) ui.onChooseTarget();
+      },
+    });
+  } else {
+    blocks.push({ k: 'text', text: 'مفيش إقليم تاني من أرضك متوصل بطريق من هنا.', tone: 'muted' });
   }
 
   const blocker = !ui.toRegionId

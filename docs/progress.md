@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **Map region picker (2026-12-08, `fix/map-region-picker`):** verified client change ready to push from the isolated deploy-based worktree. Returning-army diversion and direct attacks are the next, separately approved feature on `codex/returning-army-redirect`.
+
 - **Unified region forces — no reserve, no standing armies, no caps (2026-12-06, owner approved & implemented):** Hesham approved removing the reserve-soldier concept, named standing armies, and all army/march caps so every trained soldier immediately belongs to its region's forces and can move freely to any connected owned region or attack directly.
   - `packages/shared`: removed `ARMY_RULES.maxArmies`, `canRaiseArmy` always returns `true`, added `MoveTroopsCommand` in `commands.ts`.
   - `apps/server` & `supabase`: `armyRoster.ts` (`receiveTraining`, `standArmy`, `settleDefenders`, `takeRegionTroops`) stores all stationed forces in `garrisons` (and transparently folds any pre-migration standing armies on read/deduction); `freeArmies.ts` adds `moveTroops` (`POST /rooms/:roomId/troops/move` in `app.ts`); `march.ts` musters attacks directly from region forces without a cap and `readArmies` returns only in-transit armies (`moving`/`marching`/`fighting`/`returning`); added live-season migration `supabase/migrations/20261206180000_region_forces_no_reserve.sql`.
@@ -58,6 +60,8 @@
   - **Branch state:** committed on `v2-balance` and pushed to `origin/codex/deploy-playtest` (`origin/v2-balance` still at `ac0a12d`; also note earlier staged daily-clash production activation gate remains open until live Postgres concurrency/recovery is verified).
 
 ### Completed in code
+
+- **Map region picker (2026-12-08):** `SeasonMapScreen.tsx`, `armyCard.ts`, `marchCard.ts`, `seasonNav.ts` and `styles.css` reuse highlighted Phaser regions for troop transfer and attack source/target. Transfer starts with no selected destination; cancel restores the draft, and changed attack targets request a new preview. `pnpm exec vitest run --project client src/season` passed 22 files/894 tests. Edge touch at 390×844 transferred 4 levies through the isolated server after checking cancellation and invalid taps; 360×640 and 390×844 verified changing attack origin and target with live previews. Physical phone unverified. Full client suite still reports the existing digit and night-mood boundary failures; typecheck still reports the existing `arena/insight.ts:188` error.
 
 - `packages/shared/src/battle/normalize.ts` and `normalize.test.ts`: opt-in candidate using 15-person
   normalized squads, preferred placement, a board cap of 8 per side, overflow and explicit reserves.

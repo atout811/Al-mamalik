@@ -61,14 +61,15 @@ export type MarchDraft = {
 export type MarchUi = {
   map: SeasonMapView;
   draft: MarchDraft;
-  /** Own regions with soldiers that can reach the target (more than one: the player picks). */
-  sources: { id: string; name: string }[];
+  canChangeSource: boolean;
+  canChangeTarget: boolean;
   /** The army being sent (army mode): shown as one line instead of the region's unit steppers. */
   army?: MapArmyView;
   templates: readonly FormationTemplateView[];
   now: number;
   busy: boolean;
-  onFrom: (id: string) => void;
+  onChooseSource: () => void;
+  onChooseTarget: () => void;
   onCount: (u: SimUnit, n: number) => void;
   onFormation: (f: MarchFormation) => void;
   onEditFormation: () => void;
@@ -120,18 +121,20 @@ export function marchSheet(ui: MarchUi): PanelModel {
       tone: 'muted',
     },
   ];
-  if (ui.sources.length > 1 || (ui.sources.length === 1 && !!d.armyId))
-    blocks.push(
-      { k: 'heading', text: 'الجيش طالع من' },
-      {
-        k: 'chips',
-        items: ui.sources.map((s) => ({
-          label: s.name,
-          on: s.id === (d.armyId ?? d.from),
-          onTap: () => ui.onFrom(s.id),
-        })),
-      },
-    );
+  if (!ui.army) blocks.push({ k: 'text', text: 'الجيش طالع من ' + name(map, d.from), size: 14 });
+  if (ui.canChangeTarget || ui.canChangeSource) {
+    blocks.push({
+      k: 'buttons',
+      items: [
+        ...(ui.canChangeTarget
+          ? [{ label: 'غيّر الهدف', color: 'blue' as const, onTap: ui.onChooseTarget }]
+          : []),
+        ...(ui.canChangeSource
+          ? [{ label: 'غيّر إقليم الانطلاق', color: 'blue' as const, onTap: ui.onChooseSource }]
+          : []),
+      ],
+    });
+  }
 
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
