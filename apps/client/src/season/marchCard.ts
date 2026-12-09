@@ -45,6 +45,7 @@ export type MarchFormation =
 export type MarchDraft = {
   /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */
   armyId?: string;
+  redirect?: true;
   from: string;
   target: string | null;
   counts: SimCounts;
@@ -61,14 +62,15 @@ export type MarchDraft = {
 export type MarchUi = {
   map: SeasonMapView;
   draft: MarchDraft;
-  /** Own regions with soldiers that can reach the target (more than one: the player picks). */
-  sources: { id: string; name: string }[];
+  canChangeSource: boolean;
+  canChangeTarget: boolean;
   /** The army being sent (army mode): shown as one line instead of the region's unit steppers. */
   army?: MapArmyView;
   templates: readonly FormationTemplateView[];
   now: number;
   busy: boolean;
-  onFrom: (id: string) => void;
+  onChooseSource: () => void;
+  onChooseTarget: () => void;
   onCount: (u: SimUnit, n: number) => void;
   onFormation: (f: MarchFormation) => void;
   onEditFormation: () => void;
@@ -87,7 +89,12 @@ const name = (map: SeasonMapView, id: string | null) =>
 export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
   if (
     d.armyId &&
-    !map.armies.some((a) => a.id === d.armyId && a.mine && a.status === 'idle' && a.regionId === d.from)
+    !map.armies.some(
+      (a) =>
+        a.id === d.armyId &&
+        a.mine &&
+        (d.redirect ? a.status === 'returning' : a.status === 'idle' && a.regionId === d.from),
+    )
   )
     return 'الجيش مش جاهز للهجوم دلوقتي. اختار جيش تاني من جيوشك.';
   const current = d.armyId ? map.armies.find((a) => a.id === d.armyId) : undefined;
@@ -120,18 +127,20 @@ export function marchSheet(ui: MarchUi): PanelModel {
       tone: 'muted',
     },
   ];
-  if (ui.sources.length > 1 || (ui.sources.length === 1 && !!d.armyId))
-    blocks.push(
-      { k: 'heading', text: 'الجيش طالع من' },
-      {
-        k: 'chips',
-        items: ui.sources.map((s) => ({
-          label: s.name,
-          on: s.id === (d.armyId ?? d.from),
-          onTap: () => ui.onFrom(s.id),
-        })),
-      },
-    );
+  if (!ui.army) blocks.push({ k: 'text', text: 'الجيش طالع من ' + name(map, d.from), size: 14 });
+  if (ui.canChangeTarget || ui.canChangeSource) {
+    blocks.push({
+      k: 'buttons',
+      items: [
+        ...(ui.canChangeTarget
+          ? [{ label: 'غيّر الهدف', color: 'blue' as const, onTap: ui.onChooseTarget }]
+          : []),
+        ...(ui.canChangeSource
+          ? [{ label: 'غيّر إقليم الانطلاق', color: 'blue' as const, onTap: ui.onChooseSource }]
+          : []),
+      ],
+    });
+  }
 
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
@@ -141,7 +150,17 @@ export function marchSheet(ui: MarchUi): PanelModel {
       title: ui.army.name ?? 'الجيش',
       children: [
         { k: 'text', text: `${arDigits(countTotal(d.counts))} جندي: ${unitsLine(d.counts)}`, size: 15 },
-        { k: 'text', text: `طالع من ${name(map, d.from)}. الجيش كله بيطلع.`, size: 14, tone: 'muted' },
+        {
+          k: 'text',
+          text: d.redirect
+            ? 'الجيش كله هيهاجم من مكانه على الطريق.'
+            : `طالع من ${name(map, d.from)}. الجيش كله بيطلع.`,
+          size: 14,
+          tone: 'muted',
+        },
+        ...(d.redirect && ui.army.cargo
+          ? [{ k: 'text' as const, text: 'الغنيمة اللي شايلها هتفضل معاه.', size: 14 }]
+          : []),
       ],
     });
   for (const u of ui.army ? [] : rosterUnits()) {
@@ -297,7 +316,9 @@ export function marchSheet(ui: MarchUi): PanelModel {
     if (owner)
       blocks.push({
         k: 'text',
-        text: `${owner.name} هيعرف قبل ما توصل بـ ${arDigits(3)} ساعات، وممكن يعدّل دفاعه.`,
+        text: d.redirect
+          ? `${owner.name} هيتحذّر أول ما تأكّد الهجوم، ويقدر يعدّل دفاعه.`
+          : `${owner.name} هيعرف قبل ما توصل بـ ${arDigits(3)} ساعات، وممكن يعدّل دفاعه.`,
         size: 14,
         tone: 'muted',
       });
@@ -338,6 +359,7 @@ export type ArmySheetUi = {
   busy: boolean;
   confirmRecall: string | null;
   onRecall: (a: MapArmyView) => void;
+  onRedirect: (a: MapArmyView) => void;
   onFormation: (a: MapArmyView) => void;
   onClose: () => void;
 };
@@ -385,6 +407,13 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
         text: 'جاي عليك. عدّل تشكيلة الإقليم أو ابعت جنود زيادة قبل ما يوصل.',
         size: 14,
         tone: 'bad',
+      });
+    if (a.mine && a.status === 'returning')
+      blocks.push({
+        k: 'button',
+        label: 'غيّر وجهة الجيش',
+        color: 'blue',
+        onTap: () => !ui.busy && ui.onRedirect(a),
       });
     if (a.mine && a.status === 'marching')
       blocks.push({

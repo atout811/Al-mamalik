@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MapArmyView, SeasonMapView } from '@mamalik/shared';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
-import { mergeSheet, movePanel, renameSheet, splitSheet, unitsLine } from './armyCard.ts';
+import { mergeSheet, movePanel, moveTroopsSheet, renameSheet, splitSheet, unitsLine } from './armyCard.ts';
 
 const army = (id: string, over: Partial<MapArmyView> = {}): MapArmyView => ({
   id,
@@ -91,6 +91,52 @@ describe('mergeSheet and renameSheet', () => {
     expect(m.blocks.some((b) => b.k === 'input')).toBe(true);
     expect(buttons(m)[1]?.color).toBe('blue');
     expect(buttons(renameSheet({ ...base, name: '  ' }))[1]?.color).toBe('grey');
+  });
+});
+
+describe('moveTroopsSheet', () => {
+  it('opens the map after editing counts and requires a reviewed destination before sending', () => {
+    const onChooseTarget = vi.fn();
+    const onConfirm = vi.fn();
+    const onExplain = vi.fn();
+    const ui = {
+      map: {
+        ...map([]),
+        regions: [
+          { id: 'a', name: 'سهل', garrison: { levy: 8 } },
+          { id: 'b', name: 'مرج' },
+        ],
+      } as SeasonMapView,
+      fromRegionId: 'a',
+      canChooseTarget: true,
+      counts: { levy: 4 },
+      now: 0,
+      busy: false,
+      onChooseTarget,
+      onCount: vi.fn(),
+      onSetAll: vi.fn(),
+      onExplain,
+      onConfirm,
+      onClose: vi.fn(),
+    };
+    const draft = moveTroopsSheet({ ...ui, toRegionId: null, preview: null });
+    const pickIndex = draft.blocks.findIndex((b) => b.k === 'button');
+    expect(pickIndex).toBeGreaterThan(draft.blocks.findIndex((b) => b.k === 'stepper'));
+    const pick = draft.blocks[pickIndex];
+    if (pick?.k === 'button') pick.onTap?.();
+    expect(onChooseTarget).toHaveBeenCalledOnce();
+    buttons(draft)[1]?.onTap?.();
+    expect(onExplain).toHaveBeenCalledOnce();
+    expect(onConfirm).not.toHaveBeenCalled();
+
+    const ready = moveTroopsSheet({
+      ...ui,
+      toRegionId: 'b',
+      preview: { path: ['a', 'b'], ms: 3600000, arrivesAt: 3600000 },
+    });
+    expect(ready.blocks).toContainEqual(expect.objectContaining({ k: 'text', text: 'الوجهة: مرج' }));
+    buttons(ready)[1]?.onTap?.();
+    expect(onConfirm).toHaveBeenCalledOnce();
   });
 });
 

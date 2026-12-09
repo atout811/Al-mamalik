@@ -54,6 +54,7 @@ export * from './economy/economy.ts';
 export * from './training/training.ts';
 export * from './formation/formation.ts';
 export * from './march/march.ts';
+export * from './march/redirect.ts';
 export * from './season/decree.ts';
 export * from './season/politics.ts';
 export * from './config/politicsV2.ts';

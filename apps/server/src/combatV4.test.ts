@@ -369,16 +369,24 @@ describe('a Combat V4 season', { timeout: 30_000 }, () => {
   it('R3: deducts pursuit deaths from surviving free guard on V4 logs without leaking guard into real garrison', async () => {
     await setup('v4');
     setBattleSeedSource(() => 'v4-r3-guard-pursuit-seed');
-    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [kB, target]);
-    // Fort level 0 gives homeGuardSize(0) = 40 -> 28 real troops + 12 free guard (reserve).
-    await setGarrison(target, { levy: 10, spearman: 18 });
-    await setGarrison(home, { spearman: 70, swordsman: 50, cavalry: 20 });
+    await db.query("update regions set owner_kingdom_id = $1, terrain = 'plains' where id = $2", [
+      kB,
+      target,
+    ]);
+    await db.query(
+      "update region_slots set building = 'fort', level = 3 where region_id = $1 and position = 0",
+      [target],
+    );
+    // The level-3 fort gives 76 total defenders. This setup leaves enough of the 56 free guards
+    // alive at cohesion break for the 2% pursuit loss to round to at least one.
+    await setGarrison(target, { levy: 4, spearman: 16 });
+    await setGarrison(home, { archer: 60 });
 
     const first = (
       await post('armies', {
         fromRegionId: home,
         targetRegionId: target,
-        units: { spearman: 35, swordsman: 25, cavalry: 10 },
+        units: { archer: 30 },
         goal: 'raid',
         raidAction: 'loot',
       })
@@ -388,15 +396,19 @@ describe('a Combat V4 season', { timeout: 30_000 }, () => {
       await post('armies', {
         fromRegionId: home,
         targetRegionId: target,
-        units: { spearman: 35, swordsman: 25, cavalry: 10 },
+        units: { archer: 30 },
         goal: 'raid',
         raidAction: 'loot',
       })
     ).json().army as { armyId: string; arrivesAt: number };
     clock = first.arrivesAt;
 
-    const [a1] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [first.armyId]);
-    const [a2] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [second.armyId]);
+    const [a1] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [
+      first.armyId,
+    ]);
+    const [a2] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [
+      second.armyId,
+    ]);
     const guardRemaining = new Map<string, number>();
 
     await db.transaction((tx) =>
@@ -430,8 +442,9 @@ describe('a Combat V4 season', { timeout: 30_000 }, () => {
         .map((s) => s.id),
     );
     const guardStart = (b1?.squads ?? []).find((s) => guardIds.has(s.id))?.size ?? 0;
-    expect(guardStart).toBe(12);
+    expect(guardStart).toBe(56);
     let expectedGuard = guardStart;
+    let pursuitDeaths = 0;
     let active = true;
     for (const e of b1?.events ?? []) {
       if (e.kind === 'hit' && guardIds.has(e.target)) expectedGuard -= e.killed;
@@ -441,16 +454,19 @@ describe('a Combat V4 season', { timeout: 30_000 }, () => {
         active = false;
       } else if (e.kind === 'rout' && guardIds.has(e.s)) active = false;
       else if (e.kind === 'break' && e.side === 'defender' && active && expectedGuard > 0) {
-        expectedGuard -= Math.round(expectedGuard * BATTLE_SIM_V4.cohesion.pursuit);
+        pursuitDeaths = Math.round(expectedGuard * BATTLE_SIM_V4.cohesion.pursuit);
+        expectedGuard -= pursuitDeaths;
       }
     }
+    expect(pursuitDeaths).toBeGreaterThan(0);
     expect(expectedGuard).toBeGreaterThan(0);
     expect(expectedGuard).toBeLessThan(guardStart);
     expect(guardAfter1).toBe(expectedGuard);
     expect(realLevyAfter1).toBe(
       (b1?.summary.defender.remaining.levy ?? 0) + (b1?.summary.defender.fled.levy ?? 0) - expectedGuard,
     );
-    expect(realLevyAfter1).toBeLessThanOrEqual(10);
+    expect(realLevyAfter1).toBeGreaterThan(0);
+    expect(realLevyAfter1).toBeLessThanOrEqual(4);
     expect(b2?.summary.defender.start.levy ?? 0).toBe(expectedGuard + realLevyAfter1);
   });
 });

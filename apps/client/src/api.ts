@@ -554,7 +554,19 @@ const realApi = {
     request<{ armyId: string }>('POST', `/rooms/${roomId}/armies/${armyId}/merge`, { sourceArmyId }),
   renameArmy: (roomId: string, armyId: string, name: string) =>
     request<{ armyId: string; name: string }>('POST', `/rooms/${roomId}/armies/${armyId}/rename`, { name }),
-  previewArmyAttack: (roomId: string, armyId: string, targetRegionId: string) =>
+  previewReturnRedirect: (roomId: string, armyId: string, targetRegionId: string) =>
+    request<{ path: string[]; arrivesAt: number }>(
+      'POST',
+      `/rooms/${roomId}/armies/${armyId}/redirect/preview`,
+      { targetRegionId },
+    ),
+  redirectReturn: (roomId: string, armyId: string, targetRegionId: string) =>
+    request<{ economy: KingdomEconomyView; serverNow: number; move?: { path: string[]; arrivesAt: number } }>(
+      'POST',
+      `/rooms/${roomId}/armies/${armyId}/redirect`,
+      { targetRegionId },
+    ),
+  previewArmyAttack: (roomId: string, armyId: string, targetRegionId: string, redirect?: true) =>
     request<{
       preview: {
         path: string[];
@@ -563,7 +575,7 @@ const realApi = {
         pactPartner?: string;
         pactId?: string;
       };
-    }>('POST', `/rooms/${roomId}/armies/${armyId}/attack/preview`, { targetRegionId }),
+    }>('POST', `/rooms/${roomId}/armies/${armyId}/attack/preview`, { targetRegionId, redirect }),
   armyAttack: (roomId: string, armyId: string, body: AttackArmyCommand) =>
     request<{ economy: KingdomEconomyView; serverNow: number; army?: { armyId: string; arrivesAt: number } }>(
       'POST',

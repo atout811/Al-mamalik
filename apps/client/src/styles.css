@@ -862,6 +862,9 @@ main.game > .loading-screen,
   inline-size: auto;
   inset-block-end: calc(74px + env(safe-area-inset-bottom));
 }
+.panel-float.map-dock-host.region-picker-host {
+  inset-block-end: calc(8px + env(safe-area-inset-bottom));
+}
 .panel-float.map-note-host {
   inset-inline: 12px;
   inline-size: auto;

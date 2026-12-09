@@ -126,7 +126,7 @@ function analyzeBattleV4(log: SimV4Log, viewer: SimSideId | null): BattleInsight
     attacker: emptyCasts(),
     defender: emptyCasts(),
   };
-  const synActiveSince: Record<SimSideId, Partial<Record<SimSynergyId, number>>> = {
+  const synActiveSince: Record<SimSideId, Partial<Record<SimSynergyId, number | undefined>>> = {
     attacker: {},
     defender: {},
   };

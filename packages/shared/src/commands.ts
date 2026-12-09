@@ -355,6 +355,7 @@ export const API_ERRORS = [
   'burn_target_missing',
   'too_many_armies',
   'attack_template_not_found',
+  'army_not_returning',
   'army_not_recallable',
   'clash_pending',
   'bad_days',
@@ -431,7 +432,9 @@ export const StartMarchCommand = z.strictObject({
     .optional(),
 });
 export type StartMarchCommand = z.infer<typeof StartMarchCommand>;
-export const AttackArmyCommand = StartMarchCommand.omit({ fromRegionId: true, units: true });
+export const AttackArmyCommand = StartMarchCommand.omit({ fromRegionId: true, units: true }).extend({
+  redirect: z.literal(true).optional(),
+});
 export type AttackArmyCommand = z.infer<typeof AttackArmyCommand>;
 
 /** Before sending: the road and the arrival time for these units (nothing is written). */
@@ -440,5 +443,5 @@ export const PreviewMarchCommand = StartMarchCommand.pick({
   targetRegionId: true,
   units: true,
 });
-export const PreviewArmyAttackCommand = AttackArmyCommand.pick({ targetRegionId: true });
+export const PreviewArmyAttackCommand = AttackArmyCommand.pick({ targetRegionId: true, redirect: true });
 export type PreviewMarchCommand = z.infer<typeof PreviewMarchCommand>;

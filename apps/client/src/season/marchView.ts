@@ -141,7 +141,7 @@ export interface ArmyGroup {
   kind: ArmyKind;
   /** Arrival shown on the chip: own armies (timer) and incoming ones (red ⚠). Null for others. */
   chipAt: number | null;
-  /** An own army walking home with loot. */
+  /** An own army carrying loot. */
   loot: boolean;
 }
 
@@ -185,7 +185,7 @@ export function groupArmies(
       armies: sorted,
       kind,
       chipAt: kind === 'other' ? null : lead.arrivesAt,
-      loot: sorted.some((a) => a.mine && a.status === 'returning' && !!a.cargo),
+      loot: sorted.some((a) => a.mine && !!a.cargo),
     });
   }
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));

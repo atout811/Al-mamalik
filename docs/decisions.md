@@ -702,6 +702,12 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 - Players pick exact unit counts directly from any owned region to move between connected owned regions (`POST /rooms/:roomId/troops/move`, 1 game hour per road at slowest unit speed, no truce, no warning) or to march against a target (`POST /rooms/:roomId/armies`).
 - **No cap** on standing forces, simultaneous own-land moves, or simultaneous marches. Supersedes the v2.1 free-armies / 3-army-cap / reserve rules in GDD §7. Live-season migration `supabase/migrations/20261206180000_region_forces_no_reserve.sql` folds existing standing armies into their region garrisons without losing troops.
 
+## 2026-12-08 Map selection and returning armies
+
+- Hesham chose direct map selection for troop transfers and attack origins and targets.
+- A returning army can divert to connected owned land or launch a fresh attack directly. It continues or reverses on its current road, then traverses owned intermediate regions before the target. Public warning starts at confirmation. Apply the usual shield and pact rules, the full warning window and, in daily-clash seasons, the first eligible clash after the travel ETA.
+- Carry previous loot into the new order and subtract it from capacity for new loot. Credit it once when survivors settle in an owned region. A wiped army loses its cargo.
+
 ## 2026-12-09: Gemini joins the agent team; reviewers adopt adapted craft checks (owner decision)
 
 - Gemini (Neon) now works on the project alongside Claude Code and Codex. It reads `AGENTS.md` through `.gemini/settings.json`, and the six reviewers are mirrored in `.gemini/agents/*.md`; the Claude, Codex and Gemini sets must say the same thing.

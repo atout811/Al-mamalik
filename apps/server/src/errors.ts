@@ -99,6 +99,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   burn_target_missing: 'That region has no such site or slot.',
   too_many_armies: 'Wait for an army to come home before sending another.',
   attack_template_not_found: 'Pick one of your attack templates.',
+  army_not_returning: 'Only an army still returning can change destination.',
   army_not_recallable: 'Only an army still on its outbound road can be called back.',
   clash_pending: 'The daily clash is still settling. Try again shortly.',
   bad_days: 'Pick a season length between 1 and 21 days.',

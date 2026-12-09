@@ -16,6 +16,7 @@ export const OVERLAY_KEY = 'mamalikOverlay';
 export type OverlayId =
   | 'card'
   | 'march'
+  | 'regionpicker'
   | 'army'
   | 'armies'
   | 'armyorder'

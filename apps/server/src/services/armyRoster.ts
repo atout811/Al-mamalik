@@ -25,6 +25,7 @@ interface ArmyRecord {
   start_fraction: number;
   cargo: Record<string, number>;
   leg_id: string | null;
+  scheduled_event_id: string | null;
   legacy_detachment: boolean;
   abroad: boolean;
 }
