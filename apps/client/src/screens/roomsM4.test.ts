@@ -51,4 +51,22 @@ describe('Rooms & LoadingScreen M4 optimizations', () => {
     vi.stubGlobal('window', { devicePixelRatio: 3 });
     expect(loadingZoom()).toBe(2);
   });
+
+  it('music row on the rooms screen flips the shared setting', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    const { musicRow } = await import('../ui/panel/shared.ts');
+    const { audioPreferences, setAudioPreference } = await import('../ui/sound.ts');
+    const { AUDIO_KEYS } = await import('../ui/audioSettings.ts');
+    setAudioPreference('music', true);
+    const row = musicRow(audioPreferences());
+    expect(row).toMatchObject({ k: 'row', title: 'الموسيقى', value: 'شغالة' });
+    if (row.k === 'row') row.onTap?.();
+    expect(audioPreferences().music).toBe(false);
+    expect(store.get(AUDIO_KEYS.music)).toBe('0');
+    expect(musicRow(audioPreferences())).toMatchObject({ value: 'مقفولة' });
+  });
 });

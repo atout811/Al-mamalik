@@ -18,7 +18,7 @@ import { arDigits as ar } from '../digits.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
-import { TITLE_LEAD } from '../ui/panel/shared.ts';
+import { musicRow, TITLE_LEAD, useAudioPreferences } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
@@ -232,6 +232,7 @@ function Home({
   reload: () => Promise<void>;
   go: Go;
 }) {
+  const audio = useAudioPreferences();
   const actions: Block = {
     k: 'buttons',
     items: [
@@ -278,7 +279,12 @@ function Home({
       { k: 'gap', h: 4 },
       actions,
     ];
-  return <PanelCanvas model={{ blocks: [...TITLE_LEAD, ...body] }} label="غرفك" />;
+  return (
+    <PanelCanvas
+      model={{ blocks: [...TITLE_LEAD, ...body, { k: 'gap', h: 4 }, musicRow(audio)] }}
+      label="غرفك"
+    />
+  );
 }
 
 function CreateRoom({ go }: { go: Go }) {

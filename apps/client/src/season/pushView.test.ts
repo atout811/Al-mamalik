@@ -8,6 +8,9 @@ describe('push view', () => {
     expect(pushIsOff('on')).toBe(false);
     expect(pushIsOff(null)).toBe(false);
     expect(pushIsOff('unsupported')).toBe(false);
+    expect(pushIsOff('server-off')).toBe(false);
+    expect(shouldPromptPush('server-off', false)).toBe(false);
+    expect(pushRow('server-off').subtitle).toContain('السيرفر');
   });
   it('asks once, only where asking can help', () => {
     expect(shouldPromptPush('off', false)).toBe(true);
@@ -20,7 +23,7 @@ describe('push view', () => {
     expect(pushRow('needs-install').subtitle).toContain('الرئيسية');
   });
   it('keeps each subtitle to one line of the More row at 360 px (no overlap with the title)', () => {
-    for (const s of ['on', 'needs-install', 'denied', 'unsupported', 'off', null] as const)
+    for (const s of ['on', 'needs-install', 'denied', 'unsupported', 'server-off', 'off', null] as const)
       expect(pushRow(s).subtitle.length).toBeLessThanOrEqual(28);
   });
   it('shows the install steps on iPhone and an enable button otherwise', () => {

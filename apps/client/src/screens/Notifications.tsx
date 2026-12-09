@@ -13,7 +13,10 @@ export function Notifications() {
   useEffect(() => {
     currentPushState()
       .then(setState)
-      .catch(() => setState('unsupported'));
+      .catch((err) => {
+        setState('off');
+        setError(errorMessage(err));
+      });
   }, []);
 
   const run = async (action: () => Promise<PushState>) => {
@@ -31,6 +34,8 @@ export function Notifications() {
   const status: Block[] = [];
   if (state === 'unsupported')
     status.push({ k: 'text', text: 'المتصفح ده مش بيدعم الإشعارات.', tone: 'muted' });
+  if (state === 'server-off')
+    status.push({ k: 'text', text: 'الإشعارات مش متفعلة على السيرفر لسه.', tone: 'muted' });
   if (state === 'needs-install')
     status.push({
       k: 'text',

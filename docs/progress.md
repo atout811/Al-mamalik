@@ -6,6 +6,7 @@
 
 ### Checkout and state
 
+- **Rooms music toggle + push "unsupported" fix (2026-12-09, branch `fix/room-music-push` off `07090db`, worktree `../Al-Mamalik-wt-music-push`, uncommitted):** Rooms home now ends with the music row (`musicRow` in `ui/panel/shared.ts`, same `mamalik.music` setting as the season menu). Push: live API `GET /push/key` returned `{"publicKey":null}` (observed), so `enablePush` reported "browser unsupported" on every browser. New `server-off` PushState with its own copy (`push.ts`, `pushView.ts`, `Notifications.tsx`); SW registration no longer hangs on `ready` (5 s timeout, registers if missing). Client typecheck + 73/73 files / 1263 tests pass; focused 3 files 13/13. Real-phone rendering not checked. **Open:** owner must set `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` on the Northflank API and worker; until then players see "server-off".
 - **Review bug batch (2026-12-09, branch `fix/review-bugs-2026-12-09` off `ca4b71b`, uncommitted):** Bugs from the 2026-12-09 whole-game review, rechecked on deploy head.
   - **Fixed:**
     - Bots now attack from region forces: `POST armies` with `fromRegionId`/`units`. Inland regions use `troops/move` toward the frontier (`apps/worker/src/season/bots.ts`). Seed 7, 6p, 21d, `--daily-clash` went from 0 battles/stalemate to 68 battles, 9 moves and 0 violations. New flag: attackers win 85% on plains (41 fights), balance evidence only.

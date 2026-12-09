@@ -27,6 +27,8 @@ export function pushRow(s: PushState | null): { subtitle: string; value: string 
       return { subtitle: 'اسمح بيها من إعدادات الموقع', value: 'متوقفة' };
     case 'unsupported':
       return { subtitle: 'المتصفح ده مش بيدعمها', value: '—' };
+    case 'server-off':
+      return { subtitle: 'مش متفعلة على السيرفر لسه', value: '—' };
     case 'off':
       return { subtitle: 'دوس عشان تتنبه لو حد هجم', value: 'متوقفة' };
     default:
@@ -81,6 +83,11 @@ export function pushSheet(ui: PushSheetUi): PanelModel {
         size: 14,
         tone: 'bad',
       },
+      { k: 'button', label: 'تمام', color: 'blue', onTap: ui.onClose },
+    );
+  } else if (ui.state === 'server-off') {
+    blocks.push(
+      { k: 'text', text: 'الإشعارات مش متفعلة على السيرفر لسه.', size: 14, tone: 'muted' },
       { k: 'button', label: 'تمام', color: 'blue', onTap: ui.onClose },
     );
   } else if (ui.state === 'unsupported') {

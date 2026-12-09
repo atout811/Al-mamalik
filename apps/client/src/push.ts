@@ -2,6 +2,7 @@ import { api } from './api.ts';
 
 export type PushState =
   | 'unsupported' // no service worker / PushManager in this browser
+  | 'server-off' // the server has no VAPID key yet: not the browser's fault
   | 'needs-install' // iPhone/iPad in Safari: push works only after "Add to Home Screen"
   | 'denied' // the user blocked notifications in the browser
   | 'off' // can be turned on
@@ -27,12 +28,27 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
+const READY_TIMEOUT_MS = 5000;
+
+/** The service worker registration, registering it first when needed; never hangs (unlike `ready` alone). */
+async function pushRegistration(): Promise<ServiceWorkerRegistration | null> {
+  const existing = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  const reg = existing ?? (await registerServiceWorker());
+  if (!reg) return null;
+  if (reg.active) return reg;
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), READY_TIMEOUT_MS));
+  return Promise.race([navigator.serviceWorker.ready, timeout]);
+}
+
 export async function currentPushState(): Promise<PushState> {
   if (isIos() && !isStandalone()) return 'needs-install';
   if (!pushSupported()) return 'unsupported';
   if (Notification.permission === 'denied') return 'denied';
-  const reg = await navigator.serviceWorker.ready;
-  return (await reg.pushManager.getSubscription()) ? 'on' : 'off';
+  const reg = await pushRegistration();
+  if (!reg) return 'unsupported';
+  if (await reg.pushManager.getSubscription()) return 'on';
+  const { publicKey } = await api.pushKey().catch(() => ({ publicKey: undefined }));
+  return publicKey === null ? 'server-off' : 'off';
 }
 
 function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
@@ -45,11 +61,13 @@ function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
 
 /** Asks permission, subscribes this device and tells the server. Returns the new state. */
 export async function enablePush(): Promise<PushState> {
+  if (!pushSupported()) return 'unsupported';
   const { publicKey } = await api.pushKey();
-  if (!publicKey) return 'unsupported';
+  if (!publicKey) return 'server-off';
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off';
-  const reg = await navigator.serviceWorker.ready;
+  const reg = await pushRegistration();
+  if (!reg) return 'unsupported';
   const sub =
     (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) }));
@@ -62,8 +80,8 @@ export async function enablePush(): Promise<PushState> {
 }
 
 export async function disablePush(): Promise<PushState> {
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
+  const reg = await pushRegistration();
+  const sub = await reg?.pushManager.getSubscription();
   if (sub) {
     await api.pushUnsubscribe(sub.endpoint).catch(() => undefined);
     await sub.unsubscribe();

@@ -25,3 +25,8 @@ export function audioRows(settings: AudioSettings, h?: number): Block[] {
     onTap: () => setAudioPreference(key, !audioPreferences()[key]),
   }));
 }
+
+/** Just the music row, for screens outside a season (rooms): same setting and storage as the season menu. */
+export function musicRow(settings: AudioSettings, h?: number): Block {
+  return audioRows(settings, h)[0] as Block;
+}
