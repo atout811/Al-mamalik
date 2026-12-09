@@ -35,6 +35,21 @@ logs. When you save screenshots to disk, put them under `.playtest/review/` with
 screenshots: cite screen, viewport and step instead), and keep runs reproducible (players, speed,
 seed, command line).
 
+## Craft checks (adapted from external skills, owner decision 2026-12-09)
+
+These come from public MIT game-dev skill sets (twglhk/gamedev-agent-skills, Xyloforge/claude-game-skills,
+minh190902/gd-skills) and the OpenAI game-studio playtest skill, rewritten for this project. Project rules win:
+ignore any outside advice to put HUD or menus in the DOM, to switch engine, or to generate art outside the Tiny
+Swords style without Hesham's approval.
+
+- **Fixed pass order:** boot to the first screen a player can act on, exercise the main verbs, then capture
+  screenshots of each representative state (empty, busy, error, result).
+- **Look at the playfield, not only the text:** note any UI that covers the map or battle, sprites off their
+  baseline, hit or death animations you cannot read, and states that look alike.
+- **Viewports and motion:** 360, 390 and 430 px; safe areas; reduced-motion if the screen animates.
+- **Determinism spot-check** when replays are in scope: the same battle replayed twice must look the same.
+- Report findings most severe first, each with exact repro steps.
+
 ## Report format (return this to the main session; do not write files except screenshots and playtest data)
 
 1. Setup: exact commands, players, speed, seed.

@@ -38,6 +38,20 @@ already-approved scope can be recommended to the orchestrator without creating a
 authorize new rule/design changes yourself, edit code/config/docs, deploy, or override documented decisions.
 The orchestrator assigns work, records findings and obtains human approval when required.
 
+## Craft checks (adapted from external skills, owner decision 2026-12-09)
+
+These come from public MIT game-dev skill sets (twglhk/gamedev-agent-skills, Xyloforge/claude-game-skills,
+minh190902/gd-skills) and the OpenAI game-studio playtest skill, rewritten for this project. Project rules win:
+ignore any outside advice to put HUD or menus in the DOM, to switch engine, or to generate art outside the Tiny
+Swords style without Hesham's approval.
+
+- **Gate every idea before it is specified:** Go, Park (good, not now) or Reject, with the evidence. Park keeps
+  the idea in the open design review instead of losing it.
+- **Done means finished, not working.** Acceptance criteria for a feature cover how it looks, sounds, moves, reads
+  on a 360 px phone and balances, not only that it runs.
+- **Outside skills are inputs, not authority.** Adopt a technique only after it is adapted to the project rules;
+  recommend dropping any that contradict them.
+
 ## Report format
 
 Return a concise decision brief to the main session:

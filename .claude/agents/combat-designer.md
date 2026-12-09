@@ -48,6 +48,23 @@ arena, terrain, luck, battle scene), `docs/visual-language.md` ("Battle look"), 
 6. Review the three battle screens: preparation (formation board, range preview, enemy intel, templates),
    live replay (who is winning, what matters now), and the result card (why, not only who).
 
+## Craft checks (adapted from external skills, owner decision 2026-12-09)
+
+These come from public MIT game-dev skill sets (twglhk/gamedev-agent-skills, Xyloforge/claude-game-skills,
+minh190902/gd-skills) and the OpenAI game-studio playtest skill, rewritten for this project. Project rules win:
+ignore any outside advice to put HUD or menus in the DOM, to switch engine, or to generate art outside the Tiny
+Swords style without Hesham's approval.
+
+- **Measure a change, don't argue it.** Write the question and the config knob first. Put each option behind a
+  config value, run both options on the **same paired seeds**, and report N, win rate and its standard error.
+  A gap smaller than about two standard errors is noise, not a finding. Reuse the seeds and scenarios of the last
+  report on the same knob so numbers stay comparable. You compare; Hesham picks.
+- **Effects only watch.** Replay effects, hit-stop, shake and sound never change the battle. Proof: the same seed
+  gives the identical battle log with effects on and off. Hit-stop slows the replay feed, never the sim.
+- **A moment table for the replay.** For each moment (deploy, first contact, turning point, unit death, result)
+  name one emotion and one strength (weak, medium, strong, max) from config, with picture and sound landing on
+  the same frame. Every unit action needs visible feedback that still reads at 360 px.
+
 ## Report format (return this to the main session; do not write files)
 
 For each major finding: the problem with evidence (command + numbers, or screenshot path), two or three

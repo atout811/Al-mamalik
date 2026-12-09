@@ -6,6 +6,7 @@ land, sets army formations for auto-chess battles, and makes (and breaks) treati
 has to be online at the same time as anyone else.
 
 > `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex) must say the same thing. When you edit one, edit the other.
+> Gemini reads `AGENTS.md` too (set in `.gemini/settings.json`), so it needs no instruction file of its own.
 
 ## Read these first (the only design sources)
 
@@ -137,7 +138,9 @@ Hesham is the human owner and final approver. The AI game-director owns the crea
 design recommendations; it defines review objectives and synthesizes cross-reviewed evidence. The main session
 is the orchestrator: it picks the reviewers a task
 needs, gives each a clear scope, collects their findings and brings the user one decision brief. Reviewers live in
-`.claude/agents/*.md` (Claude Code) and `.codex/agents/*.toml` (Codex); the two sets must say the same thing.
+`.claude/agents/*.md` (Claude Code), `.codex/agents/*.toml` (Codex) and `.gemini/agents/*.md` (Gemini, added
+2026-12-09); the three sets must say the same thing. Each reviewer has a "Craft checks" section adapted from
+public MIT game-dev skills (user decision, 2026-12-09); project rules override anything those skills say.
 
 | Agent             | Covers                                                                                                   |
 | ----------------- | -------------------------------------------------------------------------------------------------------- |
@@ -161,7 +164,8 @@ approves** → implementation on a branch → `playtester` checks it through the
   `docs/decisions.md` and `docs/GDD.md`. No new docs files for reviews.
 - Every claim is tagged observed, simulated, hypothesis or needs real friends. Sims prove balance, not fun.
 - Cheaper models per agent (user decision, 2026-12-04): reviewers run on Sonnet (game-director at high effort,
-  the rest at medium), `playtester` on Haiku at low effort; Codex mirrors set the same reasoning effort.
+  the rest at medium), `playtester` on Haiku at low effort; Codex mirrors set the same reasoning effort;
+  Gemini mirrors inherit the session model.
   Prototype code and simulation sweeps go to a Sonnet `general-purpose` agent. The main session keeps
   orchestration, final review of briefs and everything sent to the owner.
 - Use the fewest agents that cover the task: a bug fix needs none, a screen needs `art-director`, a battle rule

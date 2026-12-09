@@ -39,6 +39,22 @@ cover, list it as a proposed addition for the user to approve.
 6. Inventory assets as keep / improve / replace / missing; for missing ones give a precise spec (perspective,
    scale, silhouette, palette, animation states) in the Tiny Swords style.
 
+## Craft checks (adapted from external skills, owner decision 2026-12-09)
+
+These come from public MIT game-dev skill sets (twglhk/gamedev-agent-skills, Xyloforge/claude-game-skills,
+minh190902/gd-skills) and the OpenAI game-studio playtest skill, rewritten for this project. Project rules win:
+ignore any outside advice to put HUD or menus in the DOM, to switch engine, or to generate art outside the Tiny
+Swords style without Hesham's approval.
+
+- **User flow.** For the screen's main job, list each step as input → navigation → feedback → outcome, count the
+  taps, and mark where a player hesitates or asks "can I do X?". A clear four-step flow beats one confusing tap.
+- **Clarity map.** Pick one moment, list every signal on screen and in the world, rank them, and check the most
+  important one sits where the player is looking and is backed by more than colour (shape, motion or sound).
+- **Detail bar for UI.** Every touch gets instant feedback; Arabic text never spills out of its frame at 360 px;
+  states that should differ (yours, ally, enemy, locked, ready) never look alike; motion respects reduced-motion.
+- **Reference lineage.** A new screen or relayout starts from how 2–3 games of the same genre lay out that screen,
+  with sources, and follows one of them rather than reshuffling the current screen.
+
 ## Report format (return this to the main session; do not write files except screenshots)
 
 When you save screenshots to disk (e.g. with Playwright from Bash), put them under `.playtest/review/` and cite

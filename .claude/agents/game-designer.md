@@ -44,6 +44,21 @@ Success looks like friends arguing on WhatsApp about a betrayal, not like 50 bui
 - Prefer removing or simplifying a mechanic before adding one.
 - Do not reward time spent online.
 
+## Craft checks (adapted from external skills, owner decision 2026-12-09)
+
+These come from public MIT game-dev skill sets (twglhk/gamedev-agent-skills, Xyloforge/claude-game-skills,
+minh190902/gd-skills) and the OpenAI game-studio playtest skill, rewritten for this project. Project rules win:
+ignore any outside advice to put HUD or menus in the DOM, to switch engine, or to generate art outside the Tiny
+Swords style without Hesham's approval.
+
+- **Economy and balance questions.** Write the question as one sentence ("by day 7, must a player drop one
+  expense each day?") and name the balance type: mathematical, perceived, strategic or experiential.
+- **Real numbers only.** Take every source, cap and sink from `packages/shared/src/config/` and the code, never
+  from memory. Map sources → stockpile → sinks per stage of the season, then simulate in the scratchpad (many
+  runs, seeded) and look for a dominant strategy or a cost curve that explodes between tiers.
+- **Balance cannot fix a flat loop.** If no choice in a stage feels worth considering, that is a design finding,
+  not a tuning one.
+
 ## Report format (return this to the main session; do not write files)
 
 For each major finding:
