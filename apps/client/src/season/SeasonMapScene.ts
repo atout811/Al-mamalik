@@ -3,7 +3,7 @@
  * diorama style (docs/visual-language.md): territories with owner-colour borders, roads, site sprites with ★,
  * castles at capitals, clouds over land nobody has seen.
  *
- * Two zooms: close (nameplates "region · owner", sites and stars) and far (a flag and a name chip at every
+ * Two zooms: close (region names at the closest band, sites; stars and levels at the closest band) and far (a flag and a name chip at every
  * capital). Labels live on a second, unzoomed camera so they keep one readable size at any zoom; far-zoom
  * chips are placed so they never overlap. Tapping a region at the close zoom opens its card; at the far zoom
  * it flies in first, because far-zoom territories are smaller than a finger.
@@ -89,6 +89,7 @@ import {
   type Pt,
   type SeasonGeometry,
 } from './mapGeometry.ts';
+import { detailVisible, nameAlpha, nameScale, territoryEdgeRuns } from './mapDeclutter.ts';
 import {
   ensureSiteTextures,
   SITE_ANIM,
@@ -100,6 +101,15 @@ import {
 
 /** Screen px per world unit at which the close zoom (sites, nameplates) takes over from the far zoom. */
 export const CLOSE_ZOOM = 0.85;
+/** Region names fade in from NAME_ZOOM_FROM to full at NAME_ZOOM_FULL; below that they would cover the land. */
+export const NAME_ZOOM_FROM = 1.0;
+export const NAME_ZOOM_FULL = 1.2;
+/** Name text scales with zoom around NAME_SCALE_REF, kept within [NAME_SCALE_MIN, NAME_SCALE_MAX]. */
+const NAME_SCALE_REF = 1.2;
+const NAME_SCALE_MIN = 0.8;
+const NAME_SCALE_MAX = 1.1;
+/** Star badges and building level discs show from this zoom up, and always on the picked region. */
+export const DETAIL_ZOOM = 1.4;
 const OPENING_ZOOM = 1.15;
 const MAX_ZOOM = 2.4;
 /** Labels sit below this many px of top chrome (the season chip) and above this much bottom room. */
@@ -178,7 +188,12 @@ type Label = {
   obj: Phaser.GameObjects.Container;
   /** Anchor offset from the region centre (world units) before projecting. */
   dy: number;
+  /** A plain region name: fades and scales with zoom. Other labels (status chips) keep full size. */
+  name?: boolean;
 };
+
+/** A star badge or level disc, shown only at the closest zoom or on the picked region. */
+type DetailBadge = { obj: Phaser.GameObjects.GameObject; region: number };
 type FarChip = {
   kingdom: string;
   region: number;
@@ -197,6 +212,7 @@ export class SeasonMapScene extends AtlasScene {
   private ui!: Phaser.Cameras.Scene2D.Camera;
   private closeObjects: Phaser.GameObjects.GameObject[] = [];
   private nameplates: Label[] = [];
+  private details: DetailBadge[] = [];
   private farChips: FarChip[] = [];
   private clouds: { img: Phaser.GameObjects.Image; x: number; y: number; phase: number }[] = [];
   private sea: SeaLife | null = null;
@@ -717,6 +733,11 @@ export class SeasonMapScene extends AtlasScene {
     t.setOrigin(0.5).setResolution(Math.min(2, Math.max(1, this.pixelRatio)));
     badge.add([g, t]);
     add(badge);
+    const region = this.geo.regionAt(x, y);
+    if (region !== null) {
+      this.details.push({ obj: badge, region });
+      badge.setVisible(this.detailShown(region));
+    }
     if (!levelLook(level).flag) return;
     const flag = this.add
       .sprite(x + 9, y - 14, wavingFlagKey(this, this.myColor()), 0)
@@ -734,6 +755,7 @@ export class SeasonMapScene extends AtlasScene {
       o.destroy();
     }
     this.builders = [];
+    this.details = this.details.filter((d) => d.obj.active);
     this.bars = [];
     this.slotBuilders = [];
     this.builderPawns = [];
@@ -1518,6 +1540,12 @@ export class SeasonMapScene extends AtlasScene {
     const fill = bake.make(2);
     const seams = bake.make(3);
     const bands = bake.make(4);
+    // Unseen land has no owner on the map; neutral land is never filled or outlined.
+    const edgeRuns = territoryEdgeRuns(
+      this.geo.cells,
+      this.view_.regions.map((r) => (r.fog === 'unseen' ? null : r.ownerId)),
+    );
+    const mine = this.view_.myKingdomId;
     this.view_.regions.forEach((r, i) => {
       const cell = this.geo.cells[i];
       const centre = this.geo.centres[i];
@@ -1532,10 +1560,16 @@ export class SeasonMapScene extends AtlasScene {
       const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
       if (owner && r.fog !== 'unseen') {
         const colour = playerColor(owner.color);
-        fill.fillStyle(colour, r.fog === 'remembered' ? 0.1 : 0.17).fillPoints(pts, true);
-        bands
-          .lineStyle(7, colour, r.fog === 'remembered' ? 0.6 : 1)
-          .strokePoints(this.poly(inset(cell, centre, 0.955)), true, true);
+        const own = mine !== null && r.ownerId === mine;
+        const dim = r.fog === 'remembered';
+        fill.fillStyle(colour, dim ? 0.1 : own ? 0.22 : 0.16).fillPoints(pts, true);
+        // Outer border of the kingdom: thick. Edges between two regions of the same owner: faint.
+        for (const run of edgeRuns[i] ?? []) {
+          const line = this.poly(inset(run.pts, centre, 0.955));
+          if (run.kind === 'border') bands.lineStyle(7, colour, dim ? 0.6 : 1);
+          else bands.lineStyle(2, colour, dim ? 0.2 : 0.3);
+          bands.strokePoints(line, run.closed, true);
+        }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
       if (r.fog === 'unseen') {
@@ -1544,7 +1578,9 @@ export class SeasonMapScene extends AtlasScene {
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.72)), true);
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.45)), true);
       }
-      seams.lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : 0.35).strokePoints(pts, true, true);
+      seams
+        .lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : owner ? 0.22 : 0.35)
+        .strokePoints(pts, true, true);
     });
     bake.set('territory', [fill, seams, bands]);
   }
@@ -1754,6 +1790,7 @@ export class SeasonMapScene extends AtlasScene {
     const radius = Math.max(capital ? 60 : 50, Math.min(room * 0.82, capital ? 66 : 56));
     const span = Math.min(Math.PI * 1.45, (n - 1) * (SITE_STEP / radius));
     const faded = r.fog === 'remembered' ? 0.7 : 1;
+    const ri = this.view_.regions.indexOf(r);
     sites.forEach((s, k) => {
       const a = -Math.PI / 2 + (n > 1 ? -span / 2 + (span * k) / (n - 1) : 0);
       const x = cx + Math.cos(a) * radius;
@@ -1783,15 +1820,21 @@ export class SeasonMapScene extends AtlasScene {
       const cw = 3 * STAR + 8;
       const ch = STAR + 4;
       const top = SITE_BOX * 0.3 + 2;
-      parts.push(this.pill(0, top + ch / 2, cw, ch, WORLD.paper, 1.5));
+      // The ★ badge is a detail: hidden at the default close zoom, shown at the closest band or when picked.
+      const starParts: Phaser.GameObjects.GameObject[] = [
+        this.pill(0, top + ch / 2, cw, ch, WORLD.paper, 1.5),
+      ];
       for (let st = 0; st < 3; st++) {
         // Filled stars from the start (right) side, as Arabic reads.
-        parts.push(
+        starParts.push(
           this.add
             .image((1 - st) * STAR, top + ch / 2, st < s.stars ? STAR_KEY : STAR_EMPTY_KEY)
             .setDisplaySize(STAR, STAR),
         );
       }
+      const badge = this.add.container(0, 0, starParts).setVisible(this.detailShown(ri));
+      this.details.push({ obj: badge, region: ri });
+      parts.push(badge);
       this.sitePos.set(`${r.id}:${k}`, [x, y]);
       const marker = this.add
         .container(x, y, parts)
@@ -1883,28 +1926,72 @@ export class SeasonMapScene extends AtlasScene {
     return { c, w };
   }
 
+  /**
+   * Region names only: outlined text, no pill. Who owns the land shows as territory colour; politics status
+   * lives on the far-zoom kingdom chips. Names fade with zoom (see zoomed()).
+   */
   private makeNameplates() {
     this.view_.regions.forEach((r, i) => {
       if (r.fog === 'unseen' || !r.name) return;
       const owner = r.ownerId ? this.ownerOf.get(r.ownerId) : undefined;
-      const mine = r.ownerId !== null && r.ownerId === this.view_.myKingdomId;
-      const who = owner ? (mine ? 'إنت' : owner.name) : 'قطاع طرق';
-      const name = r.name;
-      const status = this.politicsLabel(r.ownerId);
-      const suffix = status ? ` · ${status}` : '';
-      const { c } = this.chip(
-        `${name} · ${who}${suffix}`,
-        owner ? playerColor(owner.color) : WORLD.neutral,
-        status ? 220 : 170,
-        13,
-        (cut) =>
-          `${clipName(name, Math.max(3, name.length - cut))} · ${clipName(who, Math.max(3, who.length - cut))}${suffix}`,
-        owner ? owner.color : null,
-      );
-      if (r.fog === 'remembered') c.setAlpha(0.8);
+      const t = kitText(this, 0, 0, `‏${clipName(r.name, 14)}`, {
+        size: 13,
+        bold: true,
+        color: '#fff8e4',
+        stroke: '#1b1410',
+        align: 'center',
+      })
+        .setOrigin(0.5)
+        .setResolution(this.pixelRatio);
+      const parts: Phaser.GameObjects.GameObject[] = [t];
+      // A small owner-colour dot beside the name (start side) keeps ownership readable without words.
+      if (owner) {
+        parts.push(this.disc(t.width / 2 + 9, 0, 4, playerColor(owner.color)));
+      }
+      const c = this.add.container(0, 0, parts);
+      const rest = r.fog === 'remembered' ? 0.8 : 1;
+      c.setData('rest', rest);
       this.hud.add(c);
-      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 46 : 40 });
+      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 46 : 40, name: true });
     });
+  }
+
+  /** Place the nameplates for the current zoom and show the zoom-gated badges. */
+  private layoutNames(tier: 'close' | 'far') {
+    this.applyDetail();
+    const nameA = nameAlpha(this.zoom, NAME_ZOOM_FROM, NAME_ZOOM_FULL);
+    const nameS = nameScale(this.zoom, NAME_SCALE_REF, NAME_SCALE_MIN, NAME_SCALE_MAX);
+    for (const p of this.nameplates) {
+      const c = this.geo.centres[p.region];
+      if (!c) continue;
+      const [sx, sy] = this.screen([c[0], c[1] + p.dy]);
+      // A region name fades out when zoomed out (it would cover the land), except on the picked region.
+      const a = !p.name ? 1 : this.selected === p.region ? 1 : nameA;
+      const on =
+        tier === 'close' &&
+        a > 0 &&
+        sx > -80 &&
+        sx < this.view.width + 80 &&
+        sy > -20 &&
+        sy < this.view.height + 20;
+      p.obj.setVisible(on);
+      if (on) {
+        p.obj.setPosition(sx, sy + 12);
+        if (p.name) p.obj.setAlpha(a * ((p.obj.getData('rest') as number | undefined) ?? 1)).setScale(nameS);
+      }
+    }
+  }
+
+  private detailShown(region: number): boolean {
+    return this.tier !== 'far' && detailVisible(this.zoom, DETAIL_ZOOM, this.selected === region);
+  }
+
+  /** Show or hide the ★ badges and level discs for the current zoom and the picked region. */
+  private applyDetail() {
+    this.details = this.details.filter((d) => d.obj.active);
+    for (const d of this.details) {
+      (d.obj as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.detailShown(d.region));
+    }
   }
 
   private makeFarChips() {
@@ -1972,15 +2059,7 @@ export class SeasonMapScene extends AtlasScene {
       for (const o of this.closeObjects)
         (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(tier === 'close');
     }
-    for (const p of this.nameplates) {
-      const c = this.geo.centres[p.region];
-      if (!c) continue;
-      const [sx, sy] = this.screen([c[0], c[1] + p.dy]);
-      const on =
-        tier === 'close' && sx > -80 && sx < this.view.width + 80 && sy > -20 && sy < this.view.height + 20;
-      p.obj.setVisible(on);
-      if (on) p.obj.setPosition(sx, sy + 12);
-    }
+    this.layoutNames(tier);
     if (tier === 'far') this.closeRing();
     this.build?.layoutAll();
     this.armyUi?.update();
@@ -2257,6 +2336,8 @@ export class SeasonMapScene extends AtlasScene {
         g.lineStyle(5, 0xffffff, 1).strokePoints(this.poly(cell), true, true);
       }
     }
+    // The picked region keeps its name, stars and levels even when zoomed out.
+    if (this.ui && this.tier) this.layoutNames(this.tier);
     markDirty(this.game);
   }
 

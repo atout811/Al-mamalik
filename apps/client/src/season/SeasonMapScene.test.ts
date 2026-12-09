@@ -599,6 +599,42 @@ describe('SeasonMapScene M2 optimizations', () => {
     expect(scene.isRenderBusy()).toBe(false);
   });
 
+  it('draws region nameplates with the name only: no owner, no politics status', () => {
+    const { scene } = makeScene(2, true);
+    const priv = scene as unknown as { nameplates: { name?: boolean }[] };
+    expect(priv.nameplates.filter((n) => n.name).length).toBeGreaterThan(0);
+    const texts = createdTexts.map((t) => t.text);
+    expect(texts.some((t) => t.includes('القاهرة'))).toBe(true);
+    for (const t of texts) {
+      if (t.includes('القاهرة') || t.includes('دمشق')) {
+        expect(t).not.toContain('·');
+        expect(t).not.toContain('إنت');
+        expect(t).not.toContain('ناقض العهد');
+      }
+    }
+  });
+
+  it('gates star badges and level discs by zoom band, except on the picked region', () => {
+    const { scene } = makeScene(2, false);
+    const priv = scene as unknown as {
+      details: { obj: { visible: boolean; active: boolean }; region: number }[];
+      detailShown: (region: number) => boolean;
+      tier: string | null;
+      zoom: number;
+      selected: number | null;
+    };
+    priv.tier = 'close';
+    priv.selected = null;
+    priv.zoom = 1.15;
+    expect(priv.detailShown(0)).toBe(false);
+    priv.zoom = 2;
+    expect(priv.detailShown(0)).toBe(true);
+    priv.zoom = 1.15;
+    priv.selected = 1;
+    expect(priv.detailShown(1)).toBe(true);
+    expect(priv.detailShown(0)).toBe(false);
+  });
+
   it('safely handles focusRegion, drawSelection, focusWarning, setTargets, and toggleFar before create()', () => {
     createdTexts.length = 0;
     vi.stubGlobal(
