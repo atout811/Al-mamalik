@@ -284,7 +284,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   raid_action_required: 'اختار الغارة نهب ولا حرق.',
   burn_target_required: 'اختار المبنى اللي هتحرقه.',
   burn_target_missing: 'المبنى ده مش موجود في الإقليم.',
-  too_many_armies: 'وصلت للحد الأقصى: ٣ جيوش. استخدم جيش جاهز أو ادمج جيشين في نفس الإقليم قبل التقسيم.',
+  too_many_armies: `وصلت للحد الأقصى: ${arDigits(3)} جيوش. استخدم جيش جاهز أو ادمج جيشين في نفس الإقليم قبل التقسيم.`,
   attack_template_not_found: 'اختار قالب هجوم من قوالبك.',
   army_not_returning: 'الجيش مش راجع على الطريق دلوقتي.',
   army_not_recallable: 'الجيش ده مش على طريق الذهاب، مايتسحبش.',

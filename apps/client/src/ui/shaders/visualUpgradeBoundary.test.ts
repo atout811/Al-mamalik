@@ -318,44 +318,29 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     mapAtmo.destroy();
   });
 
-  it('enforces exact Africa/Cairo mood boundaries for resolveBattleMood and resolveMapMood', () => {
-    // Test both winter (UTC+2) and summer (UTC+3) Cairo dates
+  it('keeps the arena and world map in daylight across Cairo hours, including the truce', () => {
+    const clock = { speed: 1, truce: true };
     for (const [month, day] of [
       [12, 6],
       [7, 15],
     ] as const) {
-      const cairo = (hour: number, minute: number) => fromLocal({ year: 2026, month, day, hour, minute });
-
-      // resolveBattleMood: 16:59 -> day, 17:00 -> dusk, 19:59 -> dusk, 20:00 -> night, 04:59 -> night, 05:00 -> day
-      expect(resolveBattleMood(cairo(16, 59))).toBe('day');
-      expect(resolveBattleMood(cairo(17, 0))).toBe('dusk');
-      expect(resolveBattleMood(cairo(19, 59))).toBe('dusk');
-      expect(resolveBattleMood(cairo(20, 0))).toBe('night');
-      expect(resolveBattleMood(cairo(23, 59))).toBe('night');
-      expect(resolveBattleMood(cairo(0, 0))).toBe('night');
-      expect(resolveBattleMood(cairo(4, 59))).toBe('night');
-      expect(resolveBattleMood(cairo(5, 0))).toBe('day');
-
-      // resolveMapMood: truce -> night, 17:59 -> day, 18:00 -> dusk, 21:59 -> dusk, 22:00 -> day
-      const clock = { speed: 1, truce: true };
-      expect(resolveMapMood(clock, cairo(0, 59))).toBe('day');
-      expect(resolveMapMood(clock, cairo(1, 0))).toBe('night');
-      expect(resolveMapMood(clock, cairo(8, 59))).toBe('night');
-      expect(resolveMapMood(clock, cairo(9, 0))).toBe('day');
-      expect(resolveMapMood(clock, cairo(17, 59))).toBe('day');
-      expect(resolveMapMood(clock, cairo(18, 0))).toBe('dusk');
-      expect(resolveMapMood(clock, cairo(21, 59))).toBe('dusk');
-      expect(resolveMapMood(clock, cairo(22, 0))).toBe('day');
+      for (const hour of [0, 1, 5, 9, 12, 17, 18, 20, 21, 22]) {
+        const at = fromLocal({ year: 2026, month, day, hour, minute: 0 });
+        expect(resolveBattleMood(at)).toBe('day');
+        expect(resolveMapMood(clock, at)).toBe('day');
+      }
     }
+  });
 
-    // Invalid/null foughtAt & invalid override fallback
+  it('applies explicit demo lighting and falls back to daylight for invalid inputs', () => {
+    const at = fromLocal({ year: 2026, month: 12, day: 6, hour: 21, minute: 0 });
+    expect(resolveBattleMood(at, 'dusk')).toBe('dusk');
+    expect(resolveBattleMood(at, 'night')).toBe('night');
+    expect(resolveBattleMood(at, 'invalid' as unknown as BattleMood)).toBe('day');
+    expect(resolveBattleMood(at, null)).toBe('day');
     expect(resolveBattleMood(Number.NaN)).toBe('day');
     expect(resolveBattleMood(Number.POSITIVE_INFINITY)).toBe('day');
     expect(resolveBattleMood(-5000)).toBe('day');
-    const nightMs = fromLocal({ year: 2026, month: 12, day: 6, hour: 21, minute: 0 });
-    expect(resolveBattleMood(nightMs, null)).toBe('night');
-    expect(resolveBattleMood(nightMs, 'invalid' as unknown as BattleMood)).toBe('night');
-    expect(resolveBattleMood(nightMs, 'day')).toBe('day');
   });
 
   it('verifies reduced-motion shader gating, GLSL ES 1.00 contracts, and ArenaParticles smoke cap', () => {

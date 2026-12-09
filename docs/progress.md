@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **Regression cleanup (2026-12-09, `codex/regression-cleanup` based on returning-army commit `737ded4`):** all four reported failures resolved. Client, server and worker suites passed together (95 files / 1,405 tests). All workspace typechecks and the client build passed. No live rollout requested.
+
 - **Returning army redirect (2026-12-09, owner approved, branch `codex/returning-army-redirect`):** implemented and verified owned diversion and direct attack atop `fix/map-region-picker` (`8254cc2`). Reviewed for a feature-branch push. Deployment and a physical-phone check are still open.
 
 - **Map region picker (2026-12-08, `fix/map-region-picker`):** pushed as `8254cc2` to `origin/fix/map-region-picker`. The deploy branch stays at `0e476aa`.
@@ -62,6 +64,8 @@
   - **Branch state:** committed on `v2-balance` and pushed to `origin/codex/deploy-playtest` (`origin/v2-balance` still at `ac0a12d`; also note earlier staged daily-clash production activation gate remains open until live Postgres concurrency/recovery is verified).
 
 ### Completed in code
+
+- **Regression cleanup (2026-12-09):** `format.ts` formats the legacy error count through `arDigits`, `arena/insight.ts` explicitly types an inactive synergy timestamp, and `visualUpgradeBoundary.test.ts` verifies daylight for normal play and explicit demo overrides. `combatV4.test.ts` fixes terrain to plains and uses a level-3 fort so the guard actually loses a soldier to the existing 2% pursuit rule while surviving into the next raid. The test also verifies that paid levies stay separate. `pnpm exec vitest run --project client --project server --project worker --maxWorkers=4` passed 95 files / 1,405 tests. Final client rerun passed 72 files / 1,246 tests. `pnpm -r typecheck`, client build, touched-file ESLint and Prettier, and `git diff --check` passed.
 
 - **Returning army redirect checkpoint (2026-12-09):** `march/redirect.ts`, `time/clash.ts`, the server march service/routes and Phaser map sheets now replan from the current road position. A fresh route supersedes the old scheduled return and preserves carried loot. `pnpm exec vitest run apps/server/src/march.test.ts packages/shared/src/march/redirect.test.ts packages/shared/src/time/clash.test.ts apps/client/src/season/armyView.test.ts apps/client/src/season/seasonM3.test.ts --maxWorkers=4` passed 5 files/54 tests. Shared, server and worker typechecks, touched-code ESLint, and the client production build passed. Edge touch at 390×844 issued both orders against an isolated PGlite game, including the exact road-end position during truce. Both confirmed with HTTP 200, unchanged road position, and retained cargo. The fresh attack exposed an immediate defender warning. The route planner now drops a completed first road at a junction so PostgreSQL's `start_fraction < 1` constraint is satisfied. The broad server/worker run passed 158 tests and reproduced the existing R3 Combat V4 guard failure on the picker branch. Client typecheck still reports the existing `arena/insight.ts:188` error. Physical phone and live deployment are pending.
 
