@@ -260,3 +260,30 @@ describe('Combat V4 moments, narration & why card', () => {
     expect(whyBullets(walledInsight, names).every((b) => !/[0-9]/.test(b))).toBe(true);
   });
 });
+
+describe('open reserves replay (Combat V4)', () => {
+  it('samples a battle with many enter events without losing or inventing squads', () => {
+    const squads = [
+      ...[0, 1, 2, 3, 4].map((row) => ({ unit: 'levy' as const, size: 60, col: 0, row })),
+      ...[1, 2, 3].map((row) => ({ unit: 'archer' as const, size: 60, col: 1, row })),
+      ...Array.from({ length: 24 }, (_, i) => ({
+        unit: i % 2 ? ('spearman' as const) : ('swordsman' as const),
+        size: 60,
+        col: null,
+        row: null,
+      })),
+    ];
+    const side: SimSide = { squads };
+    const { log } = simulateBattleV4(side, side, { terrain: 'plain' }, 'many-enters', BATTLE_SIM_V4);
+    const enters = log.events.filter((e) => e.kind === 'enter');
+    expect(enters.length).toBeGreaterThan(8);
+    const frame = sampleV4(log, log.durationMs);
+    expect(frame.squads).toHaveLength(log.squads.length);
+    for (const e of enters) {
+      const at = sampleV4(log, e.t);
+      expect(at.squads[e.s]?.state).not.toBe('reserve');
+    }
+    const first = sampleV4(log, 0);
+    expect(first.squads.filter((s) => s.state === 'reserve').length).toBeGreaterThanOrEqual(48);
+  });
+});

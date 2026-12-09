@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ARENA } from '../config/arena.ts';
-import { AUTO_TEMPLATE, FORMATION } from '../config/formation.ts';
+import { AUTO_TEMPLATE, FORMATION, squadMaxFor } from '../config/formation.ts';
 import { simulateBattle } from '../battle/sim.ts';
 import {
   autoFormation,
@@ -14,6 +14,7 @@ import {
   placeFortPieces,
   templateFromFormation,
   unassigned,
+  withLeftoverReserves,
   validateFormation,
   validateTemplate,
   type FormationCell,
@@ -350,5 +351,77 @@ describe('small garrisons fill the board first', () => {
     const out = autoFormation({ levy: 500 }, 1);
     expect(out.filter((c) => c.col !== null)).toHaveLength(6);
     expect(out).toHaveLength(8);
+  });
+});
+
+describe('Combat V4 open reserves', () => {
+  const MIX = {
+    levy: 120,
+    spearman: 140,
+    swordsman: 120,
+    archer: 140,
+    healer: 40,
+    cavalry: 30,
+    catapult: 10,
+  };
+  const total = (cells: readonly FormationCell[]) => cells.reduce((n, c) => n + c.size, 0);
+
+  it('legacy rules still leave troops out: 375 of 600 fight in 8 squads', () => {
+    const out = autoFormation(MIX, 0, 'attack');
+    expect(out).toHaveLength(FORMATION.maxSquads);
+    expect(total(out)).toBe(375);
+  });
+
+  it('V4 places all 600: the board stays at 8 squads, the rest are reserve squads within each unit cap', () => {
+    const out = autoFormation(MIX, 0, 'attack', true);
+    expect(total(out)).toBe(600);
+    expect(formationCounts(out)).toEqual(MIX);
+    expect(out.filter((c) => c.col !== null)).toHaveLength(8);
+    expect(out.length).toBeGreaterThan(8);
+    expect(out.length).toBeLessThanOrEqual(FORMATION.maxSquadsOpen);
+    for (const c of out) expect(c.size).toBeLessThanOrEqual(squadMaxFor(c.unit));
+    expect(validateFormation({ kind: 'attack', cells: out, available: MIX, combatV4: true })).toBeNull();
+    expect(validateFormation({ kind: 'attack', cells: out, available: MIX, combatV4: false })).toBe(
+      'formation_too_many_squads',
+    );
+  });
+
+  it('a defender keeps its fort-level board cap; the rest wait in reserve', () => {
+    const out = autoFormation({ levy: 500, spearman: 200 }, 0, 'defence', true);
+    expect(total(out)).toBe(700);
+    expect(out.filter((c) => c.col !== null)).toHaveLength(6);
+  });
+
+  it('board cells stay capped even with open reserves', () => {
+    const cells = [
+      ...[0, 1, 2, 3, 4].map((row) => sq('levy', 10, 0, row)),
+      sq('levy', 10, 1, 0),
+      sq('levy', 10, 1, 1),
+      sq('levy', 10, 1, 2),
+      sq('levy', 10, 1, 3),
+    ];
+    expect(validateFormation({ kind: 'attack', cells, available: { levy: 90 }, combatV4: true })).toBe(
+      'formation_board_full',
+    );
+  });
+
+  it('a saved formation gets troops added since saving as reserve squads (V4 only)', () => {
+    const saved = [sq('levy', 20, 0, 2)];
+    const garrison = { levy: 150, archer: 3 };
+    expect(fitToGarrison(saved, garrison)).toEqual(saved);
+    const out = fitToGarrison(saved, garrison, { openReserves: true });
+    expect(total(out)).toBe(153);
+    expect(out[0]).toEqual(saved[0]);
+    expect(out.slice(1).every((c) => c.col === null)).toBe(true);
+  });
+
+  it('leftover reserves fold a last few under the squad minimum into a squad with room', () => {
+    const out = withLeftoverReserves([sq('levy', 30, 0, 2)], { levy: 33 });
+    expect(out).toEqual([sq('levy', 33, 0, 2)]);
+  });
+
+  it('never exceeds the ceiling', () => {
+    const out = withLeftoverReserves([], { levy: 60 * (FORMATION.maxSquadsOpen + 10) });
+    expect(out).toHaveLength(FORMATION.maxSquadsOpen);
   });
 });

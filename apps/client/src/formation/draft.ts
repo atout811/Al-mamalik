@@ -27,6 +27,33 @@ export interface DraftContext {
   readonly fortLevel: number;
   /** Attack boards hold more squads and no fort pieces (step 9). */
   readonly kind?: FormationKind;
+  /** Combat V4 open reserves: the board stays capped, but any number of reserve squads may wait (up to a ceiling). */
+  readonly openReserves?: boolean;
+}
+
+/** Most squads the editor lets a side hold: 8 in older rules, the open-reserve ceiling in Combat V4. */
+export const squadLimit = (ctx: Pick<DraftContext, 'openReserves'>): number =>
+  ctx.openReserves ? FORMATION.maxSquadsOpen : FORMATION.maxSquads;
+
+/** One tile of the reserve strip: a single squad, or (open reserves) every reserve squad of one unit stacked. */
+export interface ReserveTile {
+  readonly unit: SimUnit;
+  /** Draft indexes of the squads it stands for; the first is the one a tap or drag picks. */
+  readonly indexes: readonly number[];
+  readonly men: number;
+}
+
+/** The reserve strip's tiles. Open reserves stack by unit so 30 reserve squads still fit in a few touch targets. */
+export function reserveTiles(d: Draft, openReserves = false): ReserveTile[] {
+  const tiles: ReserveTile[] = [];
+  d.cells.forEach((c, i) => {
+    if (c.col !== null) return;
+    const same = openReserves ? tiles.findIndex((t) => t.unit === c.unit) : -1;
+    const t = same >= 0 ? tiles[same] : undefined;
+    if (t) tiles[same] = { unit: t.unit, indexes: [...t.indexes, i], men: t.men + c.size };
+    else tiles.push({ unit: c.unit, indexes: [i], men: c.size });
+  });
+  return tiles;
 }
 
 export type Cell = { readonly col: number; readonly row: number };
@@ -65,7 +92,7 @@ export function trayBlocked(d: Draft, ctx: DraftContext, unit: SimUnit): string 
   // The last few of a unit (under a squad's minimum) make a small squad only when its other squads are full.
   if (left < FORMATION.squadMin && d.cells.some((c) => c.unit === unit && c.size < squadMaxFor(unit)))
     return 'زوّد الفرقة اللي عندك من النوع ده';
-  if (d.cells.length >= FORMATION.maxSquads) return `وصلت لـ ${arDigits(FORMATION.maxSquads)} فرق`;
+  if (d.cells.length >= squadLimit(ctx)) return `وصلت لـ ${arDigits(squadLimit(ctx))} فرق`;
   return null;
 }
 

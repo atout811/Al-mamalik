@@ -7,8 +7,10 @@ import {
   moveSquad,
   remaining,
   reserveCount,
+  reserveTiles,
   resizeSquad,
   sizeRange,
+  squadLimit,
   trayBlocked,
   type Draft,
 } from './draft.ts';
@@ -153,5 +155,50 @@ describe('formation draft with heavy cavalry (Combat V3)', () => {
     expect(
       validateFormation({ kind: 'defence', cells: d.cells, available: v3.garrison, combatV3: false }),
     ).not.toBeNull();
+  });
+});
+
+describe('open reserves (Combat V4)', () => {
+  const big = { garrison: { levy: 900, archer: 300 }, fortLevel: 0, kind: 'attack' as const };
+  const reserve = (unit: 'levy' | 'archer', size = 20) => ({ unit, size, col: null, row: null });
+
+  it('older rules stop at 8 squads, V4 at the open ceiling', () => {
+    const eight: Draft = { cells: Array.from({ length: 8 }, () => reserve('levy', 5)), fortPieces: [] };
+    expect(trayBlocked(eight, big, 'levy')).not.toBeNull();
+    const open = { ...big, openReserves: true };
+    expect(trayBlocked(eight, open, 'levy')).toBeNull();
+    const full: Draft = {
+      cells: Array.from({ length: squadLimit(open) }, () => reserve('levy', 5)),
+      fortPieces: [],
+    };
+    expect(trayBlocked(full, open, 'levy')).not.toBeNull();
+  });
+
+  it('the board stays capped even when reserves are open', () => {
+    const open = { ...big, openReserves: true };
+    let d: Draft = { cells: [], fortPieces: [] };
+    for (let i = 0; i < 8; i++) d = must(addSquad(d, open, 'levy', { col: i % 3, row: Math.floor(i / 3) }));
+    expect(addSquad(d, open, 'levy', { col: 2, row: 4 }).ok).toBe(false);
+    d = must(addSquad(d, open, 'levy', null));
+    expect(d.cells).toHaveLength(9);
+    expect(boardCount(d)).toBe(8);
+  });
+
+  it('reserveTiles stacks reserve squads by unit in open mode and lists each squad otherwise', () => {
+    const d: Draft = {
+      cells: [
+        reserve('levy'),
+        { unit: 'levy', size: 20, col: 0, row: 0 },
+        reserve('archer'),
+        reserve('levy', 10),
+      ],
+      fortPieces: [],
+    };
+    expect(reserveTiles(d)).toHaveLength(3);
+    const tiles = reserveTiles(d, true);
+    expect(tiles).toEqual([
+      { unit: 'levy', indexes: [0, 3], men: 30 },
+      { unit: 'archer', indexes: [2], men: 20 },
+    ]);
   });
 });

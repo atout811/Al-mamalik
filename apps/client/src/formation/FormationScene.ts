@@ -53,7 +53,7 @@ import {
 } from '../ui/tsAssets.ts';
 import { paintRiver } from '../ui/riverArt.ts';
 import { squadSlots } from '../arena/layout.ts';
-import { isCombatV3, rosterUnits } from '../rules.ts';
+import { isCombatV3, isCombatV4, rosterUnits } from '../rules.ts';
 import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
 import { CAVALRY_H, CAVALRY_W, cavalryFrameKey, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
@@ -72,11 +72,13 @@ import {
   remaining,
   removeSquad,
   reserveCount,
+  reserveTiles,
   resizeSquad,
   sameDraft,
   sameSquads,
   sizeRange,
   squadAt,
+  squadLimit,
   trayBlocked,
   type Cell,
   type Draft,
@@ -479,7 +481,12 @@ export class FormationScene extends Phaser.Scene {
 
   private get ctx(): DraftContext {
     const v = this.opts.view();
-    return { garrison: v.garrison, fortLevel: v.fortLevel, kind: this.opts.kind ?? 'defence' };
+    return {
+      garrison: v.garrison,
+      fortLevel: v.fortLevel,
+      kind: this.opts.kind ?? 'defence',
+      openReserves: isCombatV4(),
+    };
   }
 
   private cellRect(c: Cell): Rect {
@@ -789,7 +796,14 @@ export class FormationScene extends Phaser.Scene {
 
   private updateCounters() {
     const total = this.draft.cells.length;
-    if (this.counter) setKitText(this.counter, `${arDigits(total)}/${arDigits(FORMATION.maxSquads)} فرق`);
+    // Open reserves (Combat V4): only the board is capped, so the counter is just how many squads there are.
+    if (this.counter)
+      setKitText(
+        this.counter,
+        this.ctx.openReserves
+          ? `${arDigits(total)} فرق`
+          : `${arDigits(total)}/${arDigits(FORMATION.maxSquads)} فرق`,
+      );
   }
 
   private drawGrid() {
@@ -1164,10 +1178,13 @@ export class FormationScene extends Phaser.Scene {
       if (t.width > RESERVE_LABEL_W - 4) t.setScale((RESERVE_LABEL_W - 4) / t.width);
     let k = 0;
     const n = this.reserveSlots();
-    this.draft.cells.forEach((s, i) => {
-      if (s.col !== null) return;
+    const open = isCombatV4();
+    for (const tile of reserveTiles(this.draft, open)) {
+      const i = tile.indexes[0] as number;
+      const s = this.draft.cells[i] as Draft['cells'][number];
       const r = reserveSlot(L, k++, n);
-      const picked = this.sel?.kind === 'squad' && this.sel.index === i;
+      const picked =
+        this.sel?.kind === 'squad' && tile.indexes.includes((this.sel as { index: number }).index);
       const bg = this.add.graphics();
       bg.fillStyle(WORLD.paper, 1).lineStyle(picked ? 3 : 1.5, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
@@ -1194,8 +1211,18 @@ export class FormationScene extends Phaser.Scene {
         selected: picked,
         inReserve: true,
       });
-    });
-    if (this.draft.cells.length < FORMATION.maxSquads && !this.piecesMode) {
+      if (tile.indexes.length > 1) {
+        // A stack of reserve squads of one unit: the first one shows, with how many stand behind it.
+        const count = kitText(this, r.x + 3, r.y + 1, `×${arDigits(tile.indexes.length)}`, {
+          size: 12,
+          bold: true,
+          color: COLORS.cream,
+          stroke: '#2b2118',
+        }).setOrigin(0, 0);
+        this.layer?.add(count);
+      }
+    }
+    if (this.draft.cells.length < squadLimit(this.ctx) && !this.piecesMode) {
       const r = reserveSlot(L, k, n);
       const d = this.add.graphics().lineStyle(1.5, 0xf4ead2, 0.7);
       dashRect(d, r, 5, 4);
@@ -1205,8 +1232,8 @@ export class FormationScene extends Phaser.Scene {
 
   /** Slots drawn in the reserve strip: each reserve squad, plus the empty drop slot while there is room. */
   private reserveSlots(): number {
-    const free = this.draft.cells.length < FORMATION.maxSquads && !this.piecesMode ? 1 : 0;
-    return reserveCount(this.draft) + free;
+    const free = this.draft.cells.length < squadLimit(this.ctx) && !this.piecesMode ? 1 : 0;
+    return reserveTiles(this.draft, isCombatV4()).length + free;
   }
 
   private drawTray() {
@@ -1747,9 +1774,9 @@ export class FormationScene extends Phaser.Scene {
     if (inRect(this.L.reserve, x, y) && !this.piecesMode) {
       let k = 0;
       const n = this.reserveSlots();
-      for (let i = 0; i < this.draft.cells.length; i++) {
-        if (this.draft.cells[i]?.col !== null) continue;
-        if (inRect(reserveSlot(this.L, k++, n), x, y)) return { kind: 'squad', index: i };
+      for (const tile of reserveTiles(this.draft, isCombatV4())) {
+        if (inRect(reserveSlot(this.L, k++, n), x, y))
+          return { kind: 'squad', index: tile.indexes[0] as number };
       }
       return { kind: 'reserve' };
     }

@@ -29,6 +29,7 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { factionForKingdom, PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
+import { isCombatV4 } from '../rules.ts';
 import { sameDraft, sameSquads, type Draft } from './draft.ts';
 import { forecastLine, forecastMatchup, type ForecastEnemy } from './forecast.ts';
 import { FormationScene } from './FormationScene.ts';
@@ -143,7 +144,7 @@ export function FormationEditor({
     if (a) {
       a.load()
         .then(({ units, cells }) => {
-          const initial = cells.length ? cells : autoFormation(units, 0, 'attack');
+          const initial = cells.length ? cells : autoFormation(units, 0, 'attack', isCombatV4());
           adopt(attackView(a, units, initial, a.templates));
         })
         .catch((err) => setFailed(errorMessage(err)));
@@ -370,7 +371,10 @@ export function FormationEditor({
         onTap: () => {
           setMenu(null);
           draft.current = {
-            cells: expandTemplate(t.cells, viewRef.current?.garrison ?? {}, { kind: 'attack' }),
+            cells: expandTemplate(t.cells, viewRef.current?.garrison ?? {}, {
+              kind: 'attack',
+              openReserves: isCombatV4(),
+            }),
             fortPieces: [],
           };
           scene.current?.refresh();

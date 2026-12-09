@@ -101,7 +101,9 @@ export interface ValidateInput {
 export function validateFormation(f: ValidateInput): FormationError | null {
   const { kind, cells } = f;
   const pieces = f.fortPieces ?? [];
-  if (cells.length > FORMATION.maxSquads) return 'formation_too_many_squads';
+  // Combat V4 opens the reserves: only the board is capped (below); the total has a safety ceiling.
+  if (cells.length > (f.combatV4 ? FORMATION.maxSquadsOpen : FORMATION.maxSquads))
+    return 'formation_too_many_squads';
   const taken = new Set<string>();
   let board = 0;
   for (const c of cells) {
@@ -170,13 +172,15 @@ export function fairSplit(total: number, shares: readonly number[]): number[] {
  * Fills a template from a garrison. Template order is priority: the first squads get the board, squads past
  * the board cap become reserves, template squads smaller than `squadMin` are not formed. Soldiers left over fill
  * squads (largest stack first) while there is room; the last few of a unit join a squad of theirs with room, or
- * stand as a small squad, so everyone in the garrison fights.
+ * stand as a small squad, so everyone in the garrison fights. With `openReserves` (Combat V4) the board is still
+ * capped but reserve squads are not (up to `FORMATION.maxSquadsOpen`), so every soldier is formed into a squad.
  */
 export function expandTemplate(
   template: readonly TemplateCell[],
   garrison: SimCounts,
-  opts: { kind: FormationKind; fortLevel?: number },
+  opts: { kind: FormationKind; fortLevel?: number; openReserves?: boolean },
 ): FormationCell[] {
+  const limit = opts.openReserves ? FORMATION.maxSquadsOpen : FORMATION.maxSquads;
   const sizes = new Array<number>(template.length).fill(0);
   for (const u of ALL_SIM_UNITS) {
     // Too few soldiers for every squad of this unit: drop the squads farthest from the front middle and give
@@ -210,7 +214,7 @@ export function expandTemplate(
   let board = 0;
   template.forEach((c, i) => {
     const size = sizes[i] ?? 0;
-    if (size < FORMATION.squadMin || out.length >= FORMATION.maxSquads) return;
+    if (size < FORMATION.squadMin || out.length >= limit) return;
     const key = `${c.col},${c.row}`;
     if (board < cap && inBounds(c.col, c.row) && !taken.has(key)) {
       taken.add(key);
@@ -224,7 +228,7 @@ export function expandTemplate(
   // in reserve.
   const free = BOARD_ORDER.filter((c) => !taken.has(`${c.col},${c.row}`));
   const left = unassigned(out, garrison);
-  while (out.length < FORMATION.maxSquads) {
+  while (out.length < limit) {
     const best = ALL_SIM_UNITS.filter((u) => (left[u] ?? 0) >= FORMATION.squadMin).sort(
       (a, b) => (left[b] ?? 0) - (left[a] ?? 0),
     )[0];
@@ -246,7 +250,7 @@ export function expandTemplate(
       out[i] = { ...c, size: c.size + add };
       n -= add;
     }
-    if (n > 0 && out.length < FORMATION.maxSquads) {
+    if (n > 0 && out.length < limit) {
       const cell = board < cap ? free.shift() : undefined;
       if (cell) board += 1;
       out.push({ unit: u, size: n, col: cell?.col ?? null, row: cell?.row ?? null });
@@ -288,6 +292,7 @@ export function autoFormation(
   garrison: SimCounts,
   fortLevel = 0,
   kind: FormationKind = 'defence',
+  openReserves = false,
 ): FormationCell[] {
   let template = (garrison.catapult ?? 0) > 0 ? withCatapults(AUTO_TEMPLATE) : AUTO_TEMPLATE;
   if ((garrison.cavalry ?? 0) > 0) {
@@ -298,7 +303,7 @@ export function autoFormation(
       AUTO_CAVALRY_CELLS[1] as TemplateCell,
     ];
   }
-  const out = expandTemplate(template, garrison, { kind, fortLevel });
+  const out = expandTemplate(template, garrison, { kind, fortLevel, openReserves });
   for (let col = 0; col < cols; col++) {
     const here = out
       .map((c, i) => ({ c, i }))
@@ -353,7 +358,11 @@ export function validateTemplate(
  * The saved formation against what stands there now (soldiers die, move away or starve between saving and the
  * battle). Each unit over its count shrinks from its last squad back (reserves go first); empty squads leave.
  */
-export function fitToGarrison(cells: readonly FormationCell[], garrison: SimCounts): FormationCell[] {
+export function fitToGarrison(
+  cells: readonly FormationCell[],
+  garrison: SimCounts,
+  opts?: { openReserves?: boolean },
+): FormationCell[] {
   const sizes = cells.map((c) => c.size);
   for (const u of ALL_SIM_UNITS) {
     let over = (formationCounts(cells)[u] ?? 0) - (garrison[u] ?? 0);
@@ -370,7 +379,35 @@ export function fitToGarrison(cells: readonly FormationCell[], garrison: SimCoun
       over -= cut;
     }
   }
-  return cells.map((c, i) => ({ ...c, size: sizes[i] ?? 0 })).filter((c) => c.size > 0);
+  const fitted = cells.map((c, i) => ({ ...c, size: sizes[i] ?? 0 })).filter((c) => c.size > 0);
+  return opts?.openReserves ? withLeftoverReserves(fitted, garrison) : fitted;
+}
+
+/**
+ * Combat V4 open reserves: soldiers no squad holds (troops added since the formation was saved, or never placed)
+ * stand in reserve squads of up to the unit's squad max, so everyone fights. A last few under the squad minimum
+ * join a squad of their unit with room. Stops at `FORMATION.maxSquadsOpen` squads.
+ */
+export function withLeftoverReserves(cells: readonly FormationCell[], garrison: SimCounts): FormationCell[] {
+  const out = [...cells];
+  const left = unassigned(out, garrison);
+  for (const u of ALL_SIM_UNITS) {
+    let n = left[u] ?? 0;
+    while (n >= FORMATION.squadMin && out.length < FORMATION.maxSquadsOpen) {
+      const size = Math.min(squadMaxFor(u), n);
+      out.push({ unit: u, size, col: null, row: null });
+      n -= size;
+    }
+    for (let i = 0; n > 0 && i < out.length; i++) {
+      const c = out[i];
+      if (!c || c.unit !== u || c.size >= squadMaxFor(u)) continue;
+      const add = Math.min(n, squadMaxFor(u) - c.size);
+      out[i] = { ...c, size: c.size + add };
+      n -= add;
+    }
+    if (n > 0 && out.length < FORMATION.maxSquadsOpen) out.push({ unit: u, size: n, col: null, row: null });
+  }
+  return out;
 }
 
 /** Keeps the fort pieces the current fort level still allows (a burned fort loses pieces), in order. */
@@ -434,7 +471,7 @@ export const TemplateCellSchema = z.strictObject({
 
 /** Set a region's defence formation by hand (unlinks it from its template). */
 export const SetFormationCommand = z.strictObject({
-  cells: z.array(FormationCellSchema).max(FORMATION.maxSquads),
+  cells: z.array(FormationCellSchema).max(FORMATION.maxSquadsOpen),
   fortPieces: z
     .array(FortPieceSchema)
     .max(cols * rows)
@@ -444,7 +481,7 @@ export type SetFormationCommand = z.infer<typeof SetFormationCommand>;
 
 /** Set a marching army's attack formation. */
 export const SetAttackFormationCommand = z.strictObject({
-  cells: z.array(FormationCellSchema).min(1).max(FORMATION.maxSquads),
+  cells: z.array(FormationCellSchema).min(1).max(FORMATION.maxSquadsOpen),
 });
 export type SetAttackFormationCommand = z.infer<typeof SetAttackFormationCommand>;
 

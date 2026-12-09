@@ -41,7 +41,7 @@ import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } f
 import { copyText } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
-import { rosterUnits } from '../rules.ts';
+import { isCombatV4, rosterUnits } from '../rules.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
@@ -1550,8 +1550,8 @@ export function SeasonMapScreen({
           f.kind === 'cells'
             ? f.cells
             : t
-              ? expandTemplate(t.cells, m.counts, { kind: 'attack' })
-              : autoFormation(m.counts, 0, 'attack');
+              ? expandTemplate(t.cells, m.counts, { kind: 'attack', openReserves: isCombatV4() })
+              : autoFormation(m.counts, 0, 'attack', isCombatV4());
         return Promise.resolve({ units: m.counts, cells });
       },
       save: (cells) => {

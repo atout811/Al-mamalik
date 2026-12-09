@@ -15,6 +15,7 @@ import {
   type SimUnit,
   type TemplateCell,
 } from '@mamalik/shared';
+import { isCombatV4 } from '../rules.ts';
 import { arDigits } from '../digits.ts';
 import { UNIT_AR } from '../arena/narration.ts';
 
@@ -242,5 +243,5 @@ export const ATTACK_PRESETS: readonly AttackPreset[] = [
 /** A preset filled from the army's soldiers (the shared fill rule, attack board). */
 export function applyPreset(id: AttackPresetId, army: SimCounts): FormationCell[] {
   const p = ATTACK_PRESETS.find((x) => x.id === id);
-  return p ? expandTemplate(p.cells, army, { kind: 'attack' }) : [];
+  return p ? expandTemplate(p.cells, army, { kind: 'attack', openReserves: isCombatV4() }) : [];
 }

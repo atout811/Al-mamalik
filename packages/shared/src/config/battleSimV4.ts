@@ -46,6 +46,12 @@ export interface BattleSimV4Config {
   readonly wadeDelayMs: number;
   /** Delay before a reserve squad enters a vacated cell. */
   readonly reserveEnterMs: number;
+  /**
+   * Open reserves (owner-approved 2026-12-09): squads on the board stay capped at `base.maxSquads`, but a side
+   * may bring any number of reserve squads up to this safety ceiling (it only bounds sim cost; formations are
+   * built to fit under it, so every soldier fights).
+   */
+  readonly maxSquadsPerSide: number;
   /** Duration of Spearman's Brace buff once cast. */
   readonly braceDurationMs: number;
   /** Duration of Archer Volley's damage suppression debuff. */
@@ -68,6 +74,7 @@ export const BATTLE_SIM_V4: BattleSimV4Config = {
   idleMs: 250,
   wadeDelayMs: 2000,
   reserveEnterMs: 1000,
+  maxSquadsPerSide: 96,
   braceDurationMs: 1500,
   suppressDurationMs: 1500,
   cohesionIntervalMs: 1000,

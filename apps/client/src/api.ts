@@ -132,6 +132,8 @@ export interface RoomLobby {
     combatV2?: true;
     /** Combat V3 ruleset (heavy cavalry, abilities, synergies). Absent: not V3. */
     combatV3?: true;
+    /** Combat V4 ruleset (continuous combat, open reserves). */
+    combatV4?: true;
   } | null;
   minPlayers: number;
   maxMembers: number;

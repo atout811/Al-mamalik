@@ -22,7 +22,7 @@ import { TITLE_LEAD } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
-import { setCombatV2, setCombatV3 } from '../rules.ts';
+import { setCombatV2, setCombatV3, setCombatV4 } from '../rules.ts';
 import { syncGameClock } from '../season/gameClock.ts';
 import { clip, emptySeats, memberRows } from './roomArt.ts';
 
@@ -498,6 +498,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       const { room: r } = await api.room(roomId);
       setCombatV2(r.season?.combatV2 === true);
       setCombatV3(r.season?.combatV3 === true);
+      setCombatV4(r.season?.combatV4 === true);
       setRoom(r);
       setError(null);
       if (r.season?.status === 'active') go({ k: 'map', roomId });
@@ -585,6 +586,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       const { room: r } = await api.roomSettings(roomId, patch);
       setCombatV2(r.season?.combatV2 === true);
       setCombatV3(r.season?.combatV3 === true);
+      setCombatV4(r.season?.combatV4 === true);
       play('page');
       setRoom(r);
     } catch (err) {
@@ -818,6 +820,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       syncGameClock(serverNow);
       setCombatV2(room.season?.combatV2 === true);
       setCombatV3(room.season?.combatV3 === true);
+      setCombatV4(room.season?.combatV4 === true);
       setData({ map, room });
     } catch (err) {
       if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });

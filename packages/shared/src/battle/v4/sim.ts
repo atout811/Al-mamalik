@@ -8,7 +8,6 @@
  */
 import {
   ALL_SIM_UNITS,
-  type BattleSimConfig,
   type SimPieceKind,
   type SimSiegeConfig,
   type SimUnit,
@@ -116,9 +115,13 @@ const dist = (ax: number, ay: number, bx: number, by: number): number =>
 const round1 = (v: number): number => Math.round(v * 10) / 10;
 const EPS = 1e-9;
 
-function validateSideV4(side: SimSide, who: SimSideId, base: BattleSimConfig): void {
+function validateSideV4(side: SimSide, who: SimSideId, cfg: BattleSimV4Config): void {
+  const base = cfg.base;
   const { cols, rows } = base.board;
-  if (side.squads.length > base.maxSquads) throw new RangeError(`${who}: more than ${base.maxSquads} squads`);
+  if (side.squads.length > cfg.maxSquadsPerSide)
+    throw new RangeError(`${who}: more than ${cfg.maxSquadsPerSide} squads`);
+  if (side.squads.filter((sq) => sq.col !== null || sq.row !== null).length > base.maxSquads)
+    throw new RangeError(`${who}: more than ${base.maxSquads} squads on the board`);
   const cells = new Set<string>();
   for (const sq of side.squads) {
     const known =
@@ -177,8 +180,8 @@ export function simulateBattleV4(
   cfg: BattleSimV4Config = BATTLE_SIM_V4,
 ): { result: SimV4Result; log: SimV4Log } {
   const base = cfg.base;
-  validateSideV4(attacker, 'attacker', base);
-  validateSideV4(defender, 'defender', base);
+  validateSideV4(attacker, 'attacker', cfg);
+  validateSideV4(defender, 'defender', cfg);
   if (attacker.squads.length === 0) throw new RangeError('attacker: no squads');
   if (arena.fortLevel !== undefined) {
     const problem = checkFortPieces(arena.fortLevel, defender.fortPieces, base);

@@ -10,6 +10,7 @@ import {
   ALL_SIM_UNITS,
   BATTLE_SIM_V3,
   BATTLE_SIM_V4,
+  FORMATION,
   TRAIN_UNITS,
   isSimV4Log,
   simulateBattle,
@@ -25,6 +26,7 @@ import { setBattleSeedSource } from './services/battles.ts';
 import { processDueEvents } from './services/events.ts';
 import { regionTroops } from './services/armyRoster.ts';
 import { completeArrival } from './services/march.ts';
+import { resolveArmyAttack, resolveRegionDefence } from './services/formations.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -468,5 +470,155 @@ describe('a Combat V4 season', { timeout: 30_000 }, () => {
     expect(realLevyAfter1).toBeGreaterThan(0);
     expect(realLevyAfter1).toBeLessThanOrEqual(4);
     expect(b2?.summary.defender.start.levy ?? 0).toBe(expectedGuard + realLevyAfter1);
+  });
+});
+
+describe('Combat V4 open reserves', { timeout: 30_000 }, () => {
+  const MIX = {
+    levy: 120,
+    spearman: 140,
+    swordsman: 120,
+    archer: 140,
+    healer: 40,
+    cavalry: 30,
+    catapult: 10,
+  };
+  const LEGACY_MIX = { levy: 150, spearman: 180, swordsman: 140, archer: 120, healer: 10 };
+  const men = (cells: readonly { size: number }[]) => cells.reduce((n, c) => n + c.size, 0);
+
+  async function ownTarget(): Promise<void> {
+    await db.query("update regions set owner_kingdom_id = $1, terrain = 'plains' where id = $2", [
+      kB,
+      target,
+    ]);
+  }
+
+  it('V4: a big garrison and a big army both field every soldier, the board capped, the rest in reserve', async () => {
+    await setup('v4');
+    await ownTarget();
+    await setGarrison(target, MIX);
+    const def = await resolveRegionDefence(db, target);
+    expect(def.side.squads.length).toBeGreaterThan(FORMATION.maxSquads);
+    expect(men(def.side.squads)).toBe(600);
+    expect(def.side.squads.filter((s) => s.col !== null).length).toBeLessThanOrEqual(8);
+
+    await setGarrison(home, MIX);
+    const army = (
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: MIX,
+        goal: 'raid',
+        raidAction: 'loot',
+      })
+    ).json().army as { armyId: string };
+    const atk = await resolveArmyAttack(db, army.armyId);
+    expect(atk.squads.length).toBeGreaterThan(FORMATION.maxSquads);
+    expect(men(atk.squads)).toBe(600);
+    expect(atk.squads.filter((s) => s.col !== null)).toHaveLength(8);
+  });
+
+  it('legacy seasons keep the 8-squad cap, so a big side leaves troops out', async () => {
+    await setup('default');
+    await ownTarget();
+    await setGarrison(target, LEGACY_MIX);
+    const def = await resolveRegionDefence(db, target);
+    expect(def.side.squads.length).toBeLessThanOrEqual(FORMATION.maxSquads);
+    expect(men(def.side.squads)).toBeLessThan(600);
+    // More than 8 cells is refused outright (reserves count inside the 8).
+    const nine = Array.from({ length: 9 }, () => ({ unit: 'levy', size: 20, col: null, row: null }));
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/rooms/${roomId}/regions/${target}/formation`,
+      headers: as(B),
+      payload: { cells: nine, fortPieces: [] },
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe('formation_too_many_squads');
+  });
+
+  it('V4: a saved formation gets later reinforcements as reserve squads; saving >8 cells is accepted only in V4', async () => {
+    await setup('v4');
+    await ownTarget();
+    await setGarrison(target, { levy: 300 });
+    const reserves = Array.from({ length: 6 }, () => ({ unit: 'levy', size: 20, col: null, row: null }));
+    const cells = [
+      { unit: 'levy', size: 60, col: 0, row: 2 },
+      ...reserves,
+      { unit: 'levy', size: 60, col: null, row: null },
+    ];
+    const saved = await db.query<{ id: string }>('select id from kingdoms where id = $1', [kB]);
+    expect(saved).toHaveLength(1);
+    const res = await app.inject({
+      method: 'PUT',
+      url: `/rooms/${roomId}/regions/${target}/formation`,
+      headers: as(B),
+      payload: { cells, fortPieces: [] },
+    });
+    expect(res.statusCode).toBe(200);
+    const def = await resolveRegionDefence(db, target);
+    expect(men(def.side.squads)).toBe(300);
+    expect(def.side.squads.length).toBeGreaterThan(8);
+  });
+
+  it('V4: guard accounting counts reserve guard squads, including ones that never entered', async () => {
+    await setup('v4');
+    setBattleSeedSource(() => 'v4-open-guard-seed');
+    await ownTarget();
+    await db.query(
+      "update region_slots set building = 'fort', level = 3 where region_id = $1 and position = 0",
+      [target],
+    );
+    // 76 - 5 = 71 free guards: two reserve squads (60 + 11) behind five spearmen.
+    await setGarrison(target, { spearman: 5 });
+    await setGarrison(home, { archer: 80 });
+    const def = await resolveRegionDefence(db, target);
+    expect(def.militia).toBe(71);
+    expect(def.side.squads.slice(-2).map((s) => [s.unit, s.size, s.col])).toEqual([
+      ['levy', 60, null],
+      ['levy', 11, null],
+    ]);
+    const { armyId, arrivesAt } = (
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: { archer: 60 },
+        goal: 'raid',
+        raidAction: 'loot',
+      })
+    ).json().army as { armyId: string; arrivesAt: number };
+    clock = arrivesAt;
+    const [row] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [armyId]);
+    const guardRemaining = new Map<string, number>();
+    await db.transaction((tx) => completeArrival(tx, { armyId, legId: row?.leg_id }, clock, guardRemaining));
+    const [battle] = await db.query<{ log: SimV4Log }>('select log from battles');
+    const log = battle?.log as SimV4Log;
+    const guardIds = new Set(
+      log.squads
+        .filter((s) => s.side === 'defender')
+        .slice(-2)
+        .map((s) => s.id),
+    );
+    let alive = 71;
+    const state = new Map([...guardIds].map((i) => [i, { alive: log.squads[i]?.size ?? 0, active: true }]));
+    for (const e of log.events) {
+      const g =
+        'target' in e ? state.get(e.target as number) : 's' in e ? state.get(e.s as number) : undefined;
+      if (e.kind === 'hit' && g) g.alive -= e.killed;
+      else if (e.kind === 'heal' && g) g.alive += e.back;
+      else if (e.kind === 'death' && g) {
+        g.alive = 0;
+        g.active = false;
+      } else if (e.kind === 'rout' && g) g.active = false;
+      else if (e.kind === 'break' && e.side === 'defender')
+        for (const x of state.values())
+          if (x.active && x.alive > 0) x.alive -= Math.round(x.alive * BATTLE_SIM_V4.cohesion.pursuit);
+    }
+    alive = [...state.values()].reduce((n, g) => n + g.alive, 0);
+    expect(guardRemaining.get(target)).toBe(alive);
+    // Soldiers that never entered the fight are alive and counted.
+    const entered = new Set(log.events.filter((e) => e.kind === 'enter').map((e) => (e as { s: number }).s));
+    const neverEntered = [...guardIds].filter((i) => !entered.has(i));
+    for (const i of neverEntered) expect(state.get(i)?.alive).toBeGreaterThan(0);
   });
 });

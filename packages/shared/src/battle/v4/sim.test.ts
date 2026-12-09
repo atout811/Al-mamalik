@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ABILITIES_V3, ALL_SIM_UNITS, SYNERGIES_V3 } from '../../config/battleSim.ts';
 import { BATTLE_SIM_V4, type BattleSimV4Config } from '../../config/battleSimV4.ts';
-import { validateFormation, validateTemplate } from '../../formation/formation.ts';
+import { autoFormation, formationToSimSide, validateFormation, validateTemplate } from '../../formation/formation.ts';
 import { planTrain } from '../../training/training.ts';
 import { isSimV4Log, type AnySimLog, type SimV4Log } from './types.ts';
 import type { SimLog, SimSide, SimSquadInput } from '../types.ts';
@@ -766,3 +766,74 @@ describe('Combat V4 balance sanity (SIMULATED)', () => {
     expect(w).toBeGreaterThan(50);
   });
 });
+
+describe('Combat V4 open reserves (owner-approved 2026-12-09)', () => {
+  const MIX = {
+    levy: 120,
+    spearman: 140,
+    swordsman: 120,
+    archer: 140,
+    healer: 40,
+    cavalry: 30,
+    catapult: 10,
+  };
+  const big = (): SimSide =>
+    formationToSimSide({ cells: autoFormation(MIX, 0, 'attack', true), fortPieces: [] });
+  const sum = (s: SimSide): number => s.squads.reduce((n, q) => n + q.size, 0);
+
+  it('the sim takes many reserve squads but caps the board at 8 and the total at the ceiling', () => {
+    expect(big().squads.length).toBeGreaterThan(8);
+    const board = (n: number): SimSquadInput[] =>
+      Array.from({ length: n }, (_, i) => sq('levy', 10, i % 3, Math.floor(i / 3)));
+    expect(() => simulateBattleV4(side(board(9)), side(MIX_ONE), plain, 1)).toThrow(/on the board/);
+    const reserves = Array.from({ length: BATTLE_SIM_V4.maxSquadsPerSide + 1 }, () =>
+      sq('levy', 5, null, null),
+    );
+    expect(() =>
+      simulateBattleV4(side([sq('levy', 10, 0, 0), ...reserves]), side(MIX_ONE), plain, 1),
+    ).toThrow(/more than/);
+  });
+
+  it('600 v 600: every soldier is accounted for, reserves keep entering, and runs are deterministic', () => {
+    const a = big();
+    const d = big();
+    expect(sum(a)).toBe(600);
+    let entered = 0;
+    for (let seed = 0; seed < 20; seed++) {
+      const one = simulateBattleV4(a, d, plain, `reserve-${seed}`);
+      const two = simulateBattleV4(a, d, plain, `reserve-${seed}`);
+      expect(two).toEqual(one);
+      checkLog(one.log);
+      for (const who of ['attacker', 'defender'] as const) {
+        const s = one.result[who];
+        let start = 0;
+        for (const u of ALL_SIM_UNITS) {
+          start += s.start[u] ?? 0;
+          expect((s.remaining[u] ?? 0) + (s.fled[u] ?? 0) + (s.lost[u] ?? 0)).toBe(s.start[u] ?? 0);
+        }
+        expect(start).toBe(600);
+      }
+      entered += one.log.events.filter((e) => e.kind === 'enter').length;
+    }
+    // Over 20 battles reserves came in many times (each side holds 8 on the board and 8+ in reserve).
+    expect(entered).toBeGreaterThan(20 * 4);
+  });
+
+  it('a reserve that never enters still counts as survivors (and flees with pursuit on a break)', () => {
+    // A strong attacker on the board with 2 reserve squads behind; the defender breaks quickly.
+    const { result, log } = simulateBattleV4(
+      side([sq('swordsman', 60, 0, 2), sq('swordsman', 60, null, null), sq('swordsman', 60, null, null)]),
+      side([sq('levy', 5, 0, 2, 'hold')]),
+      plain,
+      3,
+      fixedV4(),
+    );
+    checkLog(log);
+    expect(result.winner).toBe('attacker');
+    const a = result.attacker;
+    expect(a.remaining.swordsman + a.fled.swordsman + a.lost.swordsman).toBe(180);
+    expect(a.remaining.swordsman).toBeGreaterThanOrEqual(120);
+  });
+});
+
+const MIX_ONE: SimSquadInput[] = [sq('levy', 10, 0, 2)];

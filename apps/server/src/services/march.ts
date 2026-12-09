@@ -601,7 +601,7 @@ export async function startMarch(
         [cmd.formation.templateId, kingdomId],
       );
       if (!t) throw new ApiError(409, 'attack_template_not_found');
-      cells = expandTemplate(t.cells, units, { kind: 'attack' });
+      cells = expandTemplate(t.cells, units, { kind: 'attack', openReserves: combatV4 });
     } else if (cmd.formation) {
       cells = cmd.formation.cells;
     }

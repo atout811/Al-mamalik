@@ -11,6 +11,7 @@ import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { ALL_SIM_UNITS } from './config/battleSim.ts';
 import { FormationCellSchema } from './formation/formation.ts';
+import { FORMATION } from './config/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
@@ -427,7 +428,7 @@ export const StartMarchCommand = z.strictObject({
   formation: z
     .union([
       z.strictObject({ templateId: z.string().uuid() }),
-      z.strictObject({ cells: z.array(FormationCellSchema).max(8) }),
+      z.strictObject({ cells: z.array(FormationCellSchema).max(FORMATION.maxSquadsOpen) }),
     ])
     .optional(),
 });
