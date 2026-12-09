@@ -212,7 +212,7 @@ export class ReplayHud extends Phaser.Scene {
     if (this.controls.publicPage) this.button(exitX, centreY, 'الممالك', this.controls.onClose, 58);
     else
       kitIconButton(this, exitX, centreY, iconKey(ICON.close), this.withTap(this.controls.onClose), {
-        color: 'red',
+        color: 'blue',
       }).setScale(0.7);
     if (this.live) this.liveBadge(inset + 54, 11);
     const outlined: TextOpts = {

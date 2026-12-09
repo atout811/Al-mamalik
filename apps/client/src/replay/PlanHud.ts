@@ -88,7 +88,7 @@ export class PlanHud extends Phaser.Scene {
       width: w - 96,
     });
     kitIconButton(this, inset + w - 32, 31, iconKey(ICON.close), this.tap(m.onClose), {
-      color: 'red',
+      color: 'blue',
     }).setScale(0.62);
 
     if (m.sides) {

@@ -20,15 +20,15 @@ export const shouldPromptPush = (s: PushState | null, alreadyAsked: boolean): bo
 export function pushRow(s: PushState | null): { subtitle: string; value: string } {
   switch (s) {
     case 'on':
-      return { subtitle: 'شغّالة: هتتنبه لما حد يهجم عليك وقت ما بنا يخلص', value: 'شغّالة' };
+      return { subtitle: 'بتنبهك لو حد هجم أو بنا خلص', value: 'شغّالة' };
     case 'needs-install':
-      return { subtitle: 'على الآيفون لازم تضيف اللعبة للشاشة الرئيسية الأول', value: '‹' };
+      return { subtitle: 'ضيف اللعبة للشاشة الرئيسية', value: '‹' };
     case 'denied':
-      return { subtitle: 'المتصفح مانعها: اسمح بيها من إعدادات الموقع', value: 'متوقفة' };
+      return { subtitle: 'اسمح بيها من إعدادات الموقع', value: 'متوقفة' };
     case 'unsupported':
-      return { subtitle: 'المتصفح ده مش بيدعم الإشعارات', value: '—' };
+      return { subtitle: 'المتصفح ده مش بيدعمها', value: '—' };
     case 'off':
-      return { subtitle: 'متوقفة: دوس علشان تتنبه لما حد يهجم عليك', value: 'متوقفة' };
+      return { subtitle: 'دوس عشان تتنبه لو حد هجم', value: 'متوقفة' };
     default:
       return { subtitle: 'بنشوف حالتها…', value: '…' };
   }

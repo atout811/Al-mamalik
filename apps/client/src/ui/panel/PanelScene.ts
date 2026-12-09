@@ -673,7 +673,7 @@ export class PanelScene extends Phaser.Scene {
         top + headH / 2 + 2,
         iconKey(ICON.close),
         () => this.model.onClose?.(),
-        { color: 'red', shape: 'round' },
+        { color: 'blue', shape: 'round' },
       );
       close.setScale(0.8);
       this.fixed.add(close);

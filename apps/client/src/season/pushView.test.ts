@@ -19,6 +19,10 @@ describe('push view', () => {
     expect(pushRow('on').value).toBe('شغّالة');
     expect(pushRow('needs-install').subtitle).toContain('الرئيسية');
   });
+  it('keeps each subtitle to one line of the More row at 360 px (no overlap with the title)', () => {
+    for (const s of ['on', 'needs-install', 'denied', 'unsupported', 'off', null] as const)
+      expect(pushRow(s).subtitle.length).toBeLessThanOrEqual(28);
+  });
   it('shows the install steps on iPhone and an enable button otherwise', () => {
     const noop = () => undefined;
     const ui = { busy: false, prompt: true, onEnable: noop, onLater: noop, onClose: noop };

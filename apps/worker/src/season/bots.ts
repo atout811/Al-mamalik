@@ -230,24 +230,34 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
   if (bot.rng() > aggression) return;
   const adj = adjacency(map);
   const owner = new Map(map.regions.map((r) => [r.id, r] as const));
-  for (const army of myArmies) {
-    if (army.status !== 'idle' || !army.regionId) continue;
-    const total = Object.values(army.units ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
-    if (total < 25) continue;
-    const frontier = mine.flatMap((region) => {
-      const targets = (adj.get(region.id) ?? [])
-        .map((id) => owner.get(id))
-        .filter((t): t is MapViewRegion => !!t && t.ownerId !== bot.kingdomId && t.fog !== 'unseen');
-      return targets.length ? [{ region, targets }] : [];
-    });
-    const here = frontier.find(({ region }) => region.id === army.regionId);
+  // Region forces (no standing armies since region_forces_no_reserve): attack straight from a frontier
+  // region, or walk the troops of an inland region one step toward the frontier.
+  const frontier = mine.flatMap((region) => {
+    const targets = (adj.get(region.id) ?? [])
+      .map((id) => owner.get(id))
+      .filter((t): t is MapViewRegion => !!t && t.ownerId !== bot.kingdomId && t.fog !== 'unseen');
+    return targets.length ? [{ region, targets }] : [];
+  });
+  const frontierIds = new Set(frontier.map(({ region }) => region.id));
+  const forces = (r: MapViewRegion): Partial<Record<SimUnit, number>> => {
+    const g = r.garrison ?? {};
+    return Object.fromEntries(Object.entries(g).filter(([, n]) => (n ?? 0) > 0)) as Partial<
+      Record<SimUnit, number>
+    >;
+  };
+  const size = (u: Partial<Record<SimUnit, number>>) =>
+    Object.values(u).reduce((sum, n) => sum + (n ?? 0), 0);
+  for (const region of mine) {
+    const units = forces(region);
+    if (size(units) < 25) continue;
+    const here = frontier.find((f) => f.region.id === region.id);
     if (!here) {
-      for (const { region } of frontier) {
-        if ((await call(ctx, bot, 'POST', `armies/${army.id}/move`, { targetRegionId: region.id })).ok) {
-          bot.stats.moves++;
-          break;
-        }
-      }
+      const step = (adj.get(region.id) ?? []).find((id) => frontierIds.has(id));
+      if (!step) continue;
+      if (
+        (await call(ctx, bot, 'POST', 'troops/move', { fromRegionId: region.id, toRegionId: step, units })).ok
+      )
+        bot.stats.moves++;
       continue;
     }
     const { targets } = here;
@@ -260,7 +270,9 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
     const hostile = !!target.ownerId;
     const loot = bot.rng() < 0.6;
     const body: Record<string, unknown> = {
+      fromRegionId: region.id,
       targetRegionId: target.id,
+      units,
       goal: !hostile ? 'occupy' : bot.rng() < 0.5 ? 'occupy' : 'raid',
     };
     if (body.goal === 'raid') {
@@ -270,7 +282,7 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
         body.burnTarget = { type: 'site', position: Math.max(0, pos) };
       }
     }
-    if ((await call(ctx, bot, 'POST', `armies/${army.id}/attack`, body)).ok) {
+    if ((await call(ctx, bot, 'POST', 'armies', body)).ok) {
       bot.stats.marches += 1;
       break;
     }
