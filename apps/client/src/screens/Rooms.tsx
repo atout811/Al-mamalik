@@ -491,6 +491,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const [copied, setCopied] = useState<'link' | 'code' | 'failed' | null>(null);
   const [pushState, setPushState] = useState<PushState | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const audio = useAudioPreferences();
   useEffect(() => {
     void currentPushState()
       .then(setPushState)
@@ -799,6 +800,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
         .catch((err) => setActionError(errorMessage(err)))
         .finally(() => setPushBusy(false));
     }),
+    musicRow(audio),
     {
       k: 'buttons',
       items: [
