@@ -21,13 +21,17 @@ function timeAxis(clock: ClashClock) {
 }
 
 /** Order at exactly 18:00 is eligible; orders even a millisecond later wait for tomorrow. */
-export function planDailyClash(orderedAt: UtcMillis, clock: ClashClock) {
+export function planDailyClash(orderedAt: UtcMillis, clock: ClashClock, earliestArrival = orderedAt) {
   const axis = timeAxis(clock);
   const gameNow = axis.toGame(orderedAt);
   const local = toLocal(gameNow, axis.zone);
   const cutoff = fromLocal({ ...local, hour: DAILY_CLASH.cutoffHour, minute: 0 }, axis.zone);
-  const day = addLocalDays(local, gameNow <= cutoff ? 0 : 1);
-  const clash = fromLocal({ ...day, hour: DAILY_CLASH.clashHour, minute: 0 }, axis.zone);
+  let day = addLocalDays(local, gameNow <= cutoff ? 0 : 1);
+  let clash = fromLocal({ ...day, hour: DAILY_CLASH.clashHour, minute: 0 }, axis.zone);
+  if (axis.toReal(clash) < earliestArrival) {
+    clash = axis.toGame(nextClashAt(earliestArrival - 1, clock));
+    day = toLocal(clash, axis.zone);
+  }
   return {
     warnAt: orderedAt,
     arrivesAt: axis.toReal(clash),

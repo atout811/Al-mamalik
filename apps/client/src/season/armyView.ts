@@ -8,6 +8,7 @@ import {
   armyTotal,
   ownLandMoveMs,
   ownLandPath,
+  redirectRoute,
   splitArmyCounts,
   type MapArmyView,
   type SeasonClock,
@@ -58,6 +59,19 @@ export function regionMoveTargets(map: SeasonMapView, fromRegionId: string): str
 export function moveTargets(map: SeasonMapView, a: MapArmyView): string[] {
   if (!a.regionId) return [];
   return regionMoveTargets(map, a.regionId);
+}
+
+export function redirectTargets(map: SeasonMapView, army: MapArmyView, hostileOnly = false): string[] {
+  if (!map.myKingdomId || !army.mine || army.status !== 'returning') return [];
+  const owned = new Set(map.regions.filter((r) => r.ownerId === map.myKingdomId).map((r) => r.id));
+  const roads = map.roads.map(([a, b]) => ({ a, b, crossesRiver: false }));
+  const regions = map.regions.map((r) => ({ id: r.id, terrain: r.terrain ?? ('plains' as const) }));
+  return map.regions
+    .filter(
+      (r) => r.fog !== 'unseen' && (owned.has(r.id) ? !hostileOnly && r.id !== army.targetRegionId : true),
+    )
+    .filter((r) => redirectRoute(regions, roads, owned, army, r.id))
+    .map((r) => r.id);
 }
 
 export type MovePreview = { path: string[]; ms: number; arrivesAt: number } | null;

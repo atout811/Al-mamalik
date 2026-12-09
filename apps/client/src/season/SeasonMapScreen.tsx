@@ -82,6 +82,7 @@ import {
   movePreview,
   regionMovePreview,
   regionMoveTargets,
+  redirectTargets,
   type ArmyRingId,
 } from './armyView.ts';
 import { seasonClock } from './seasonClock.ts';
@@ -137,12 +138,13 @@ const safeStorage = (): Storage | null => {
 /** One army order being set up (v2.1): a move waits for a region tap, the others are small sheets. */
 type ArmyOrder =
   | { kind: 'moveTroops'; fromId: string; toId: string | null; counts: SimCounts }
+  | { kind: 'redirectReturn'; armyId: string; toId: string | null }
   | { kind: 'move'; armyId: string; to: string | null }
   | { kind: 'split'; armyId: string; counts: SimCounts }
   | { kind: 'merge'; armyId: string; picked: string | null }
   | { kind: 'rename'; armyId: string; name: string };
 
-type RegionPicker = 'transfer' | 'attack-source' | 'attack-target';
+type RegionPicker = 'transfer' | 'attack-source' | 'attack-target' | 'redirect' | 'redirect-attack';
 
 const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
@@ -186,6 +188,8 @@ export function SeasonMapScreen({
   /** One army order being set up on the map (v2.1): move (pick a region), split, merge or rename. */
   const [armyOrder, setArmyOrder] = useState<ArmyOrder | null>(null);
   const [regionPicker, setRegionPicker] = useState<RegionPicker | null>(null);
+  const [redirectPreview, setRedirectPreview] = useState<{ arrivesAt: number } | null>(null);
+  const [redirectError, setRedirectError] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // The "خلص" chip under the HUD lives TOAST_MS, like the toasts. Its timer is a ref, not an effect cleanup:
@@ -465,9 +469,9 @@ export function SeasonMapScreen({
     scene.current?.setTargets(null);
     scene.current?.clearSelection();
   };
-  const closeRegionPicker = () => {
+  const closeRegionPicker = (then?: () => void) => {
     clearRegionPicker();
-    nav.close('regionpicker');
+    nav.close('regionpicker', then);
   };
   const openRegionPicker = (picker: RegionPicker) => {
     if (busy || nav.isOpen('regionpicker')) return;
@@ -482,7 +486,31 @@ export function SeasonMapScreen({
     if (regionPicker) {
       scene.current?.clearSelection();
       if (!id) return;
-      if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
+      if (regionPicker === 'redirect' || regionPicker === 'redirect-attack') {
+        const armyId = order?.kind === 'redirectReturn' ? order.armyId : m?.armyId;
+        const army = currentMap.armies.find((a) => a.id === armyId);
+        if (!army || !redirectTargets(currentMap, army, regionPicker === 'redirect-attack').includes(id))
+          return say('اختار إقليم منوّر بالدهبي', 'bad');
+        const owned = currentMap.regions.some((r) => r.id === id && r.ownerId === currentMap.myKingdomId);
+        if (order?.kind === 'redirectReturn' && owned) {
+          if (order.toId !== id) {
+            setRedirectPreview(null);
+            setRedirectError(null);
+            setArmyOrder({ ...order, toId: id });
+          }
+        } else if (order?.kind === 'redirectReturn') {
+          closeRegionPicker(() => {
+            setArmyOrder(null);
+            beginMarch(
+              { ...draftFor(army.from, id), armyId: army.id, counts: army.units ?? {}, redirect: true },
+              'armyorder',
+            );
+          });
+          return;
+        } else if (m && m.target !== id) {
+          setMarch(withAttackTarget(m, id));
+        }
+      } else if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
         if (!regionMoveTargets(currentMap, order.fromId).includes(id))
           return say('اختار إقليم منوّر بالدهبي', 'bad');
         setArmyOrder({ ...order, toId: id });
@@ -1274,7 +1302,12 @@ export function SeasonMapScreen({
     if (!regionPicker) return;
     const order = armyOrderRef.current;
     const draft = marchRef.current;
-    if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
+    if (regionPicker === 'redirect' || regionPicker === 'redirect-attack') {
+      const armyId = order?.kind === 'redirectReturn' ? order.armyId : draft?.armyId;
+      const army = map.armies.find((a) => a.id === armyId);
+      scene.current?.setTargets(army ? redirectTargets(map, army, regionPicker === 'redirect-attack') : []);
+      scene.current?.setPicked(army?.targetRegionId ?? null);
+    } else if (regionPicker === 'transfer' && order?.kind === 'moveTroops') {
       scene.current?.setTargets(regionMoveTargets(map, order.fromId));
       scene.current?.setPicked(order.fromId);
     } else if (regionPicker === 'attack-source' && draft?.target) {
@@ -1289,10 +1322,10 @@ export function SeasonMapScreen({
     quitMarch.current();
     nav.close('march');
   };
-  const beginMarch = (d: MarchDraft) => {
+  const beginMarch = (d: MarchDraft, from: 'card' | 'armyorder' = 'card') => {
     marchRef.current = d;
     // The card's history entry becomes the march's: nothing popped, the address never changes.
-    nav.swap('card', 'march');
+    nav.swap(from, 'march');
     drop();
     loadTemplates();
     setMarch(d);
@@ -1328,6 +1361,7 @@ export function SeasonMapScreen({
   const previewKey = march?.target
     ? JSON.stringify([
         march.armyId,
+        march.redirect ? map.armies.find((a) => a.id === march.armyId)?.legEndsAt : undefined,
         march.from,
         march.target,
         march.counts,
@@ -1344,7 +1378,7 @@ export function SeasonMapScreen({
     let stale = false;
     const t = window.setTimeout(() => {
       (m.armyId
-        ? api.previewArmyAttack(roomId, m.armyId, body.targetRegionId)
+        ? api.previewArmyAttack(roomId, m.armyId, body.targetRegionId, m.redirect)
         : api.previewMarch(roomId, body)
       )
         .then(
@@ -1400,6 +1434,7 @@ export function SeasonMapScreen({
     };
     const armyBody: AttackArmyCommand = {
       targetRegionId: body.targetRegionId,
+      ...(m.redirect ? { redirect: true } : {}),
       previewPactId: body.previewPactId,
       goal: body.goal,
       ...(body.raidAction ? { raidAction: body.raidAction } : {}),
@@ -1440,16 +1475,21 @@ export function SeasonMapScreen({
       ? marchSheet({
           map,
           draft: march,
-          canChangeSource: availableAttackRegions(map, march.target).some(
-            (region) => region.id !== march.from || !!march.armyId,
-          ),
-          canChangeTarget: marchTargets(map, march.from).some((id) => id !== march.target),
+          canChangeSource:
+            !march.redirect &&
+            availableAttackRegions(map, march.target).some(
+              (region) => region.id !== march.from || !!march.armyId,
+            ),
+          canChangeTarget: (march.redirect && sheetArmy
+            ? redirectTargets(map, sheetArmy, true)
+            : marchTargets(map, march.from)
+          ).some((id) => id !== march.target),
           ...(sheetArmy ? { army: sheetArmy } : {}),
           templates,
           now,
           busy,
           onChooseSource: () => openRegionPicker('attack-source'),
-          onChooseTarget: () => openRegionPicker('attack-target'),
+          onChooseTarget: () => openRegionPicker(march.redirect ? 'redirect-attack' : 'attack-target'),
           onCount: (u, n) =>
             setMarch((m) =>
               m
@@ -1566,6 +1606,15 @@ export function SeasonMapScreen({
               setConfirmRecall(null);
             });
         },
+        onRedirect: (a) => {
+          if (!redirectTargets(map, a).length) return say('مفيش إقليم متاح من الطريق ده', 'bad');
+          setArmyIds(null);
+          setRedirectPreview(null);
+          setRedirectError(null);
+          setArmyOrder({ kind: 'redirectReturn', armyId: a.id, toId: null });
+          nav.swap('army', 'armyorder');
+          openRegionPicker('redirect');
+        },
         onFormation: (a) => {
           loadTemplates();
           closeArmy();
@@ -1643,8 +1692,82 @@ export function SeasonMapScreen({
     armyOrder && armyOrder.kind !== 'moveTroops'
       ? map.armies.find((a) => a.id === armyOrder.armyId && a.mine)
       : undefined;
+  const redirectArmyId = armyOrder?.kind === 'redirectReturn' ? armyOrder.armyId : null;
+  const redirectTo = armyOrder?.kind === 'redirectReturn' ? armyOrder.toId : null;
+  const redirectLegEnd = redirectArmyId && orderArmy?.legEndsAt;
+  useEffect(() => {
+    if (!redirectArmyId || !redirectTo) return;
+    let stale = false;
+    setRedirectPreview(null);
+    setRedirectError(null);
+    api
+      .previewReturnRedirect(roomId, redirectArmyId, redirectTo)
+      .then((preview) => {
+        if (!stale) setRedirectPreview(preview);
+      })
+      .catch((err: unknown) => {
+        if (!stale) setRedirectError(errorMessage(err));
+      });
+    return () => {
+      stale = true;
+    };
+  }, [roomId, redirectArmyId, redirectTo, redirectLegEnd]);
+
   const orderModel = (() => {
     if (!armyOrder) return null;
+    if (armyOrder.kind === 'redirectReturn') {
+      const target = map.regions.find((r) => r.id === redirectTo);
+      const eligible = orderArmy?.status === 'returning';
+      const ready = eligible && !!redirectPreview && target?.ownerId === map.myKingdomId;
+      return {
+        onClose: closeOrder,
+        blocks: [
+          { k: 'title', text: 'غيّر وجهة الجيش', color: 'blue' },
+          {
+            k: 'text',
+            text: !eligible
+              ? 'الجيش مش راجع على الطريق دلوقتي.'
+              : !target
+                ? 'اختار الوجهة من الخريطة.'
+                : (redirectError ??
+                  (redirectPreview
+                    ? `الجيش راجع لـ ${target.name ?? 'الإقليم'}، يوصل ${arrivalText(redirectPreview.arrivesAt, now)}`
+                    : 'بنحسب وقت الوصول…')),
+          },
+          ...(eligible
+            ? [
+                {
+                  k: 'button' as const,
+                  label: 'اختار الإقليم من الخريطة',
+                  color: 'blue' as const,
+                  onTap: () => openRegionPicker('redirect'),
+                },
+              ]
+            : []),
+          {
+            k: 'buttons',
+            items: [
+              { label: 'إلغاء', color: 'grey', onTap: closeOrder },
+              {
+                label: 'أكّد تغيير الوجهة',
+                color: ready ? 'blue' : 'grey',
+                disabled: busy || !ready,
+                onTap: () => {
+                  if (!ready || !redirectTo) return;
+                  void orderRun(
+                    () => api.redirectReturn(roomId, armyOrder.armyId, redirectTo),
+                    (r) =>
+                      r.move
+                        ? `الوجهة اتغيّرت، الجيش يوصل ${arrivalText(r.move.arrivesAt, r.serverNow)}`
+                        : 'الوجهة اتغيّرت',
+                  );
+                },
+              },
+            ],
+          },
+        ],
+      } satisfies PanelModel;
+    }
     if (armyOrder.kind === 'moveTroops') {
       const targets = regionMoveTargets(map, armyOrder.fromId);
       const preview =
@@ -2342,7 +2465,9 @@ export function SeasonMapScreen({
                             ? 'اختار من الخريطة إقليم منوّر بالدهبي تنقل له القوات.'
                             : regionPicker === 'attack-source'
                               ? 'اختار من الخريطة إقليم منوّر بالدهبي تطلّع منه القوات.'
-                              : 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
+                              : regionPicker === 'redirect'
+                                ? 'اختار إقليم منوّر ترجع له أو تهجم عليه.'
+                                : 'اختار على الخريطة الأرض اللي هتهجم عليها (المنوّرة بالدهبي).',
                         size: 15,
                       },
                     ],
@@ -2352,7 +2477,7 @@ export function SeasonMapScreen({
                     title: regionPicker ? 'رجوع' : 'إلغاء الهجوم',
                     value: '‹',
                     h: 44,
-                    onTap: regionPicker ? closeRegionPicker : endMarch,
+                    onTap: regionPicker ? () => closeRegionPicker() : endMarch,
                   },
                 ],
               }}

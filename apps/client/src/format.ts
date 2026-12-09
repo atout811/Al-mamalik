@@ -286,6 +286,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   burn_target_missing: 'المبنى ده مش موجود في الإقليم.',
   too_many_armies: 'وصلت للحد الأقصى: ٣ جيوش. استخدم جيش جاهز أو ادمج جيشين في نفس الإقليم قبل التقسيم.',
   attack_template_not_found: 'اختار قالب هجوم من قوالبك.',
+  army_not_returning: 'الجيش مش راجع على الطريق دلوقتي.',
   army_not_recallable: 'الجيش ده مش على طريق الذهاب، مايتسحبش.',
   clash_pending: 'معارك ساعة الحرب لسه بتتحسم، جرّب بعد شوية.',
   bad_days: `اختار مدة من يوم لـ ${arDigits(21)} يوم.`,

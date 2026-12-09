@@ -3,7 +3,7 @@
  * - one marker per road segment (merged armies get a count badge);
  * - three small soldiers in the owner's colour walk the road, placed from progress 0..1 every frame (no tweens);
  * - own armies carry a small paper timer chip, an attack on me a red ⚠ chip; anyone else's is dimmer, no chip;
- * - an own army walking home with loot carries a sack;
+ * - an own army carrying loot shows a sack;
  * - far zoom: a dot with a small arrow only.
  * Chips live on the unzoomed label layer so they keep one readable size.
  */

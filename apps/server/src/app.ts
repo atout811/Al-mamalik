@@ -40,7 +40,14 @@ import { ApiError, refusal } from './errors.ts';
 import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
 import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
-import { previewArmyAttack, previewMarch, recallArmy, startMarch } from './services/march.ts';
+import {
+  previewArmyAttack,
+  previewMarch,
+  previewReturnRedirect,
+  recallArmy,
+  redirectReturn,
+  startMarch,
+} from './services/march.ts';
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
 import { changeShield, sendScout, proposePact, respondToPact } from './services/politics.ts';
@@ -397,6 +404,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       moveArmy(deps.db, k, param(req, 'armyId'), MoveArmyCommand.parse(req.body).targetRegionId, at),
     ),
   );
+  app.post('/rooms/:roomId/armies/:armyId/redirect/preview', (req) =>
+    armyRoute(req, (k, at) =>
+      previewReturnRedirect(
+        deps.db,
+        k,
+        param(req, 'armyId'),
+        MoveArmyCommand.parse(req.body).targetRegionId,
+        at,
+      ),
+    ),
+  );
+  app.post('/rooms/:roomId/armies/:armyId/redirect', async (req) => {
+    const { targetRegionId } = MoveArmyCommand.parse(req.body);
+    let move: Awaited<ReturnType<typeof redirectReturn>> | undefined;
+    const out = await buildRoute(req, async (k, at) => {
+      move = await redirectReturn(deps.db, k, param(req, 'armyId'), targetRegionId, at);
+    });
+    return { ...out, move };
+  });
   app.post('/rooms/:roomId/armies/:armyId/split', (req) =>
     armyRoute(req, (k, at) =>
       splitArmy(deps.db, k, param(req, 'armyId'), SplitArmyCommand.parse(req.body).units, at),
@@ -421,10 +447,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { ...out, army };
   });
   app.post('/rooms/:roomId/armies/:armyId/attack/preview', async (req) => {
-    const { targetRegionId } = PreviewArmyAttackCommand.parse(req.body);
+    const { targetRegionId, redirect } = PreviewArmyAttackCommand.parse(req.body);
     const user = await requireUser(req);
     const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
-    return { preview: await previewArmyAttack(deps.db, k, param(req, 'armyId'), targetRegionId, now()) };
+    return {
+      preview: await previewArmyAttack(deps.db, k, param(req, 'armyId'), targetRegionId, now(), redirect),
+    };
   });
 
   // March and battle (step 9). The answer carries the economy, since upkeep and garrisons changed.

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { MARCH_RULES, isTruce, type SeasonMapView } from '@mamalik/shared';
+import { MARCH_RULES, carryCapacity, isTruce, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { setBattleSeedSource } from './services/battles.ts';
-import { completeArrival } from './services/march.ts';
+import { completeArrival, completeReturn } from './services/march.ts';
 import { ensureJournalScheduled } from './services/journal.ts';
 import { regionTroops } from './services/armyRoster.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
@@ -311,6 +311,108 @@ describe('march: warning, raids and the return', () => {
     expect((await stockOf(kA))?.food ?? 0).toBeGreaterThan(foodBefore + (loot.food ?? 0) - 1);
     await run();
     expect((await garrisonOf(home)).spearman).toBe(home2.spearman); // idempotent
+  });
+
+  async function startLootReturn() {
+    const order = await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 100 });
+    expect(order.statusCode).toBe(200);
+    const { armyId, arrivesAt } = order.json().army;
+    clock = arrivesAt;
+    await run();
+    const [oldReturn] = await db.query<{ id: string; payload: Record<string, unknown>; fires_at: Date }>(
+      "select id, payload, fires_at from scheduled_events where payload->>'armyId' = $1 and type = 'army_returns'",
+      [armyId],
+    );
+    if (!oldReturn) throw new Error('expected a return after the raid');
+    clock = Math.floor((clock + oldReturn.fires_at.getTime()) / 2);
+    const returning = (await getMap()).armies.find((a) => a.id === armyId);
+    expect(returning?.status).toBe('returning');
+    expect(returning?.progress).toBeCloseTo(0.5, 1);
+    expect(returning?.cargo).toBeDefined();
+    return { armyId: String(armyId), returning, oldReturn };
+  }
+
+  it('reverses from the current road, warns immediately, and carries the original loot into a second raid', async () => {
+    const { armyId, returning, oldReturn } = await startLootReturn();
+    const base = `armies/${armyId}/attack`;
+    const confirmPayload = { targetRegionId: target, redirect: true, goal: 'raid', raidAction: 'loot' };
+    const preview = await post(`${base}/preview`, { targetRegionId: target, redirect: true });
+    expect(preview.statusCode).toBe(200);
+    expect((await post(base, confirmPayload, B)).statusCode).toBe(404);
+    const order = await post(base, confirmPayload);
+    expect(order.statusCode).toBe(200);
+    const next = order.json().army;
+    expect(next).toMatchObject({ armyId, path: [home, target], warnAt: clock });
+    expect((await post(base, confirmPayload)).json().error).toBe('army_not_returning');
+    expect(next.arrivesAt).toBe(preview.json().preview.arrivesAt);
+    expect(next.arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
+    const reversed = (await getMap()).armies.find((a) => a.id === armyId);
+    expect(reversed).toMatchObject({ status: 'marching', from: home, to: target, cargo: returning?.cargo });
+    expect((reversed?.progress ?? 0) + (returning?.progress ?? 0)).toBeCloseTo(1, 5);
+    expect((await getMap(B)).warnings).toContainEqual(expect.objectContaining({ armyId, warnedAt: clock }));
+    await db.transaction((tx) => completeReturn(tx, oldReturn.payload, oldReturn.fires_at.getTime()));
+    expect((await army())?.cargo).toEqual(returning?.cargo);
+    expect((await army())?.status).toBe('marching');
+
+    await setGarrison(target, { levy: 1 });
+    clock = next.arrivesAt;
+    await run();
+    const battles = await db.query<{ effect: { loot?: Record<string, number> } }>(
+      'select effect from battles where army_id = $1 order by fought_at',
+      [armyId],
+    );
+    expect(battles).toHaveLength(2);
+    const secondReturn = (await getMap()).armies.find((a) => a.id === armyId);
+    const originalLoad = Object.values(returning?.cargo ?? {}).reduce((sum, n) => sum + n, 0);
+    const newLoot = Object.values(battles[1]?.effect.loot ?? {}).reduce((sum, n) => sum + n, 0);
+    expect(newLoot).toBeLessThanOrEqual(Math.max(0, carryCapacity(secondReturn?.units ?? {}) - originalLoad));
+    const cargo = (await army())?.cargo as Record<string, number>;
+    for (const [resource, carried] of Object.entries(returning?.cargo ?? {})) {
+      expect(cargo[resource]).toBe(carried + (battles[1]?.effect.loot?.[resource] ?? 0));
+    }
+  });
+
+  it('diverts to an owned region, invalidates the old return and settles there once', async () => {
+    const { armyId, returning, oldReturn } = await startLootReturn();
+    const map = await getMap();
+    const destination = map.regions.find((r) => r.ownerId === kA && r.id !== home)?.id;
+    if (!destination) throw new Error('expected a second owned region');
+    const base = `armies/${armyId}/redirect`;
+    expect((await post(base, { targetRegionId: target })).json().error).toBe('not_your_region');
+    const preview = await post(`${base}/preview`, { targetRegionId: destination });
+    expect(preview.statusCode).toBe(200);
+    const initial = await garrisonOf(destination);
+    const order = await post(base, { targetRegionId: destination });
+    expect(order.statusCode).toBe(200);
+    expect(order.json().move).toEqual(preview.json());
+    const redirected = (await getMap()).armies.find((a) => a.id === armyId);
+    expect(redirected).toMatchObject({
+      status: 'returning',
+      targetRegionId: destination,
+      cargo: returning?.cargo,
+    });
+    expect(redirected?.progress).toBeCloseTo(returning?.progress ?? 0, 5);
+    expect(await db.query('select status from scheduled_events where id = $1', [oldReturn.id])).toEqual([
+      { status: 'cancelled' },
+    ]);
+    await db.transaction((tx) => completeReturn(tx, oldReturn.payload, oldReturn.fires_at.getTime()));
+    expect(await garrisonOf(destination)).toEqual(initial);
+
+    const eta = order.json().move.arrivesAt;
+    clock = eta - 1;
+    await run();
+    const stillOnRoad = (await getMap()).armies.find((a) => a.id === armyId);
+    expect(stillOnRoad?.units?.spearman).toBeGreaterThan(0);
+    clock = eta;
+    await run();
+    const settled = await garrisonOf(destination);
+    expect(settled.spearman).toBe((initial.spearman ?? 0) + (stillOnRoad?.units?.spearman ?? 0));
+    expect((await army())?.cargo).toEqual({});
+    await run();
+    expect(await garrisonOf(destination)).toEqual(settled);
+    expect(await db.query("select data->'loot' as loot from inbox_items where kind = 'returned'")).toEqual([
+      { loot: returning?.cargo },
+    ]);
   });
 
   it('a small army carries only what it can', async () => {

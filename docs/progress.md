@@ -6,7 +6,9 @@
 
 ### Checkout and state
 
-- **Map region picker (2026-12-08, `fix/map-region-picker`):** verified client change ready to push from the isolated deploy-based worktree. Returning-army diversion and direct attacks are the next, separately approved feature on `codex/returning-army-redirect`.
+- **Returning army redirect (2026-12-09, owner approved, branch `codex/returning-army-redirect`):** implemented and verified owned diversion and direct attack atop `fix/map-region-picker` (`8254cc2`). Reviewed for a feature-branch push. Deployment and a physical-phone check are still open.
+
+- **Map region picker (2026-12-08, `fix/map-region-picker`):** pushed as `8254cc2` to `origin/fix/map-region-picker`. The deploy branch stays at `0e476aa`.
 
 - **Unified region forces — no reserve, no standing armies, no caps (2026-12-06, owner approved & implemented):** Hesham approved removing the reserve-soldier concept, named standing armies, and all army/march caps so every trained soldier immediately belongs to its region's forces and can move freely to any connected owned region or attack directly.
   - `packages/shared`: removed `ARMY_RULES.maxArmies`, `canRaiseArmy` always returns `true`, added `MoveTroopsCommand` in `commands.ts`.
@@ -60,6 +62,8 @@
   - **Branch state:** committed on `v2-balance` and pushed to `origin/codex/deploy-playtest` (`origin/v2-balance` still at `ac0a12d`; also note earlier staged daily-clash production activation gate remains open until live Postgres concurrency/recovery is verified).
 
 ### Completed in code
+
+- **Returning army redirect checkpoint (2026-12-09):** `march/redirect.ts`, `time/clash.ts`, the server march service/routes and Phaser map sheets now replan from the current road position. A fresh route supersedes the old scheduled return and preserves carried loot. `pnpm exec vitest run apps/server/src/march.test.ts packages/shared/src/march/redirect.test.ts packages/shared/src/time/clash.test.ts apps/client/src/season/armyView.test.ts apps/client/src/season/seasonM3.test.ts --maxWorkers=4` passed 5 files/54 tests. Shared, server and worker typechecks, touched-code ESLint, and the client production build passed. Edge touch at 390×844 issued both orders against an isolated PGlite game, including the exact road-end position during truce. Both confirmed with HTTP 200, unchanged road position, and retained cargo. The fresh attack exposed an immediate defender warning. The route planner now drops a completed first road at a junction so PostgreSQL's `start_fraction < 1` constraint is satisfied. The broad server/worker run passed 158 tests and reproduced the existing R3 Combat V4 guard failure on the picker branch. Client typecheck still reports the existing `arena/insight.ts:188` error. Physical phone and live deployment are pending.
 
 - **Map region picker (2026-12-08):** `SeasonMapScreen.tsx`, `armyCard.ts`, `marchCard.ts`, `seasonNav.ts` and `styles.css` reuse highlighted Phaser regions for troop transfer and attack source/target. Transfer starts with no selected destination; cancel restores the draft, and changed attack targets request a new preview. `pnpm exec vitest run --project client src/season` passed 22 files/894 tests. Edge touch at 390×844 transferred 4 levies through the isolated server after checking cancellation and invalid taps; 360×640 and 390×844 verified changing attack origin and target with live previews. Physical phone unverified. Full client suite still reports the existing digit and night-mood boundary failures; typecheck still reports the existing `arena/insight.ts:188` error.
 
