@@ -5,7 +5,7 @@ import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
 import { setBattleSeedSource } from './services/battles.ts';
-import { completeArrival, completeReturn } from './services/march.ts';
+import { completeArrival, completeReturn, rerouteOrphanedReturns } from './services/march.ts';
 import { ensureJournalScheduled } from './services/journal.ts';
 import { regionTroops } from './services/armyRoster.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
@@ -612,6 +612,70 @@ describe('march: recall and the night truce', () => {
     await run();
     expect((await garrisonOf(home)).spearman).toBe(50);
     expect((await post(`armies/${(await army())?.id}/recall`)).json().error).toBe('army_not_recallable');
+  });
+
+  /** Makes sure the capital is another region than `home`, so losing `home` leaves the kingdom standing. */
+  async function capitalAwayFromHome() {
+    const [k] = await db.query<{ capital_region_id: string }>(
+      'select capital_region_id from kingdoms where id = $1',
+      [kA],
+    );
+    if (k && k.capital_region_id !== home) return k.capital_region_id;
+    const [other] = await db.query<{ id: string }>(
+      'select id from regions where owner_kingdom_id = $1 and id <> $2 order by id limit 1',
+      [kA, home],
+    );
+    if (!other) throw new Error('expected a second owned region');
+    await db.query('update kingdoms set capital_region_id = $2 where id = $1', [kA, other.id]);
+    return other.id;
+  }
+
+  it('an army walking back to a region that falls turns to the capital and settles there', async () => {
+    const capital = await capitalAwayFromHome();
+    await setGarrison(home, { spearman: 50 });
+    await march({}, { spearman: 50 });
+    clock += 2 * HOUR;
+    const armyId = (await army())?.id as string;
+    const backAt = (await post(`armies/${armyId}/recall`)).json().arrivesAt as number;
+    const [oldReturn] = await db.query<{ id: string }>(
+      "select id from scheduled_events where type = 'army_returns' and status = 'pending'",
+    );
+    clock += 10 * MIN;
+    await give(kB, home);
+    await db.transaction((tx) => rerouteOrphanedReturns(tx, kA, clock));
+    const rerouted = (await getMap()).armies.find((a) => a.id === armyId);
+    expect(rerouted).toMatchObject({ status: 'returning', targetRegionId: capital });
+    expect(rerouted?.arrivesAt).not.toBe(backAt);
+    expect(await db.query('select status from scheduled_events where id = $1', [oldReturn?.id])).toEqual([
+      { status: 'cancelled' },
+    ]);
+    expect(await pushes('الجيش غيّر طريقه')).toHaveLength(1);
+    const before = (await garrisonOf(capital)).spearman ?? 0;
+    clock = (rerouted?.arrivesAt ?? 0) + MIN;
+    await run();
+    expect((await garrisonOf(capital)).spearman).toBe(before + 50);
+    expect((await garrisonOf(home)).spearman ?? 0).toBe(0);
+  });
+
+  it('recalling an army whose home already fell sends it to the capital', async () => {
+    const capital = await capitalAwayFromHome();
+    await setGarrison(home, { spearman: 50 });
+    await march({}, { spearman: 50 });
+    clock += 2 * HOUR;
+    await give(kB, home);
+    const armyId = (await army())?.id as string;
+    const rec = await post(`armies/${armyId}/recall`);
+    expect(rec.statusCode).toBe(200);
+    const view = (await getMap()).armies.find((a) => a.id === armyId);
+    expect(view).toMatchObject({
+      status: 'returning',
+      targetRegionId: capital,
+      arrivesAt: rec.json().arrivesAt,
+    });
+    const before = (await garrisonOf(capital)).spearman ?? 0;
+    clock = (rec.json().arrivesAt as number) + MIN;
+    await run();
+    expect((await garrisonOf(capital)).spearman).toBe(before + 50);
   });
 
   it('only the owner can recall', async () => {

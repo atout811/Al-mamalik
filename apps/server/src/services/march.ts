@@ -361,8 +361,15 @@ async function redirectHomePlan(db: Queryable, a: ArmyLeg, target: string, now: 
   if (!context.regions.some((r) => r.id === target)) throw new ApiError(404, 'region_not_found');
   if (!context.owned.has(target)) throw new ApiError(403, 'not_your_region');
   const route = await returningRoute(db, a, context, target, now);
+  const times = await returnLegTimes(db, a, route, now);
+  if (!times) throw new ApiError(409, 'bad_units');
+  if (times.closed) throw new ApiError(409, 'season_closed');
+  return { route, context, ...times };
+}
+
+async function returnLegTimes(db: Queryable, a: ArmyLeg, route: RoadRedirect, now: UtcMillis) {
   const speed = armyMarchSpeed(await armyUnits(db, a.id));
-  if (speed === null) throw new ApiError(409, 'bad_units');
+  if (speed === null) return null;
   const clock = await marchClock(db, a.season_id);
   const travelMs = Math.round((route.hours / speed) * 3_600_000);
   const eta = addAwakeGameTime(clock, now, travelMs);
@@ -377,8 +384,84 @@ async function redirectHomePlan(db: Queryable, a: ArmyLeg, target: string, now: 
       : [];
   const morningFloor = clash ? (event?.payload.morningFloor ?? a.arrives_at.getTime()) : now;
   const arrivesAt = Math.max(now + 1, eta, morningFloor);
-  if (clash && clash.endsAt !== null && arrivesAt >= clash.endsAt) throw new ApiError(409, 'season_closed');
-  return { route, context, arrivesAt, morningFloor };
+  const closed = !!clash && clash.endsAt !== null && arrivesAt >= clash.endsAt;
+  return { arrivesAt, morningFloor, closed };
+}
+
+/** Puts a returning army on a new road home: one new leg, its return event and its border crossings. */
+async function startReturnLeg(
+  tx: Queryable,
+  a: ArmyLeg,
+  route: RoadRedirect,
+  context: Awaited<ReturnType<typeof readRedirectMap>>,
+  arrivesAt: number,
+  morningFloor: number,
+  now: UtcMillis,
+) {
+  await supersedeReturn(tx, a.id);
+  const legId = randomUUID();
+  const payload = { armyId: a.id, kingdomId: a.kingdom_id, legId };
+  const event = await schedule(
+    tx,
+    a.season_id,
+    ARMY_RETURNS_EVENT,
+    { ...payload, morningFloor },
+    arrivesAt,
+    `army_returns:${legId}`,
+  );
+  await tx.query(
+    `update armies set path = $2, start_fraction = $3, departs_at = $4, arrives_at = $5,
+       leg_id = $6, scheduled_event_id = $7, abroad = $8 where id = $1`,
+    [
+      a.id,
+      JSON.stringify(route.path),
+      route.startFraction,
+      iso(now),
+      iso(arrivesAt),
+      legId,
+      event,
+      abroadOnRoad(route.path, 0, context.owned),
+    ],
+  );
+  await scheduleRedirectBorders(tx, a.season_id, payload, route, context, now, arrivesAt, 'returning');
+}
+
+/**
+ * The region a returning army was heading for is no longer its kingdom's (it fell while the army was away).
+ * Send the army to the capital now, by the shortest road from where it stands. It may cross any land to get
+ * there, as it is already on its way home, so it can never be left with no road and no home.
+ */
+export async function rerouteOrphanedReturns(tx: Queryable, kingdomId: string, now: UtcMillis) {
+  const orphans = await tx.query<{ id: string }>(
+    `select a.id from armies a
+     left join regions r on r.id = (a.path->>(jsonb_array_length(a.path) - 1))::uuid
+     where a.kingdom_id = $1 and a.status = 'returning' and a.arrives_at > $2
+       and r.owner_kingdom_id is distinct from a.kingdom_id
+     order by a.created_order`,
+    [kingdomId, iso(now)],
+  );
+  if (!orphans.length) return;
+  const capital = await homeRegion(tx, kingdomId, []);
+  if (!capital) return; // Nowhere left to go: the return event retires the army as before.
+  for (const { id } of orphans) {
+    const a = await lockArmy(tx, id);
+    if (!a || a.status !== 'returning' || a.path.at(-1) === capital) continue;
+    const context = await readRedirectMap(tx, a);
+    const anyLand = new Set(context.regions.map((r) => r.id));
+    const cum = pathHours(context.regions, context.roads, a.path);
+    const pos = armyPositionAt(toTimes(a), cum, now, await marchClock(tx, a.season_id));
+    const route = redirectRoute(context.regions, context.roads, anyLand, pos, capital);
+    const times = route && (await returnLegTimes(tx, a, route, now));
+    if (!route || !times) continue; // The return event still falls back to the capital on arrival.
+    await startReturnLeg(tx, a, route, context, times.arrivesAt, times.morningFloor, now);
+    const player = await playerOf(tx, kingdomId);
+    if (player)
+      await enqueuePush(tx, player, {
+        title: 'الجيش غيّر طريقه',
+        body: `الإقليم اللي كان راجع له اتاخد، فراجع على ${await regionNameOf(tx, capital)}`,
+        url: '/',
+      });
+  }
 }
 
 export async function previewReturnRedirect(
@@ -401,35 +484,10 @@ export async function redirectReturn(
   now: UtcMillis,
 ) {
   return db.transaction(async (tx) => {
-    const seasonId = await lockCommandSeason(tx, kingdomId, now);
+    await lockCommandSeason(tx, kingdomId, now);
     const a = await returningArmy(tx, kingdomId, armyId, now);
     const { route, context, arrivesAt, morningFloor } = await redirectHomePlan(tx, a, target, now);
-    await supersedeReturn(tx, armyId);
-    const legId = randomUUID();
-    const payload = { armyId, kingdomId, legId };
-    const event = await schedule(
-      tx,
-      seasonId,
-      ARMY_RETURNS_EVENT,
-      { ...payload, morningFloor },
-      arrivesAt,
-      `army_returns:${legId}`,
-    );
-    await tx.query(
-      `update armies set path = $2, start_fraction = $3, departs_at = $4, arrives_at = $5,
-         leg_id = $6, scheduled_event_id = $7, abroad = $8 where id = $1`,
-      [
-        armyId,
-        JSON.stringify(route.path),
-        route.startFraction,
-        iso(now),
-        iso(arrivesAt),
-        legId,
-        event,
-        abroadOnRoad(route.path, 0, context.owned),
-      ],
-    );
-    await scheduleRedirectBorders(tx, seasonId, payload, route, context, now, arrivesAt, 'returning');
+    await startReturnLeg(tx, a, route, context, arrivesAt, morningFloor, now);
     await recomputeEconomy(tx, kingdomId, now);
     return { path: route.path, arrivesAt };
   });
@@ -757,7 +815,17 @@ export async function recallArmy(
     if (context) {
       const home = await homeRegion(tx, a.kingdom_id, [a.origin_region_id]);
       if (!home) throw new ApiError(409, 'no_road');
-      safeRoute = await returningRoute(tx, a, context, home, now);
+      safeRoute = await returningRoute(tx, a, context, home, now).catch(async (e: unknown) => {
+        // No friendly road left (land fell behind it): go home across any land rather than stay stuck.
+        if (!(e instanceof ApiError) || e.code !== 'no_road') throw e;
+        return returningRoute(
+          tx,
+          a,
+          { ...context, owned: new Set(context.regions.map((r) => r.id)) },
+          home,
+          now,
+        );
+      });
       const speed = armyMarchSpeed(await armyUnits(tx, a.id));
       if (speed === null) throw new ApiError(409, 'bad_units');
       plan = {
@@ -805,7 +873,11 @@ export async function recallArmy(
       await recomputeEconomy(tx, kingdomId, now);
     } else if (a.abroad) await scheduleHomeBorder(tx, a, plan.path, plan.startFraction, now, plan.arrivesAt);
     await resolveWarning(tx, tripRef(a), now);
-    return { arrivesAt: plan.arrivesAt };
+    await rerouteOrphanedReturns(tx, kingdomId, now);
+    const [after] = await tx.query<{ arrives_at: Date }>('select arrives_at from armies where id = $1', [
+      a.id,
+    ]);
+    return { arrivesAt: after?.arrives_at.getTime() ?? plan.arrivesAt };
   });
 }
 
@@ -1184,6 +1256,7 @@ export async function completeArrival(
   if (occupied) {
     await occupy(tx, a.season_id, region.id, a.kingdom_id, firesAt);
     effect.occupied = true;
+    if (defenderId) await rerouteOrphanedReturns(tx, defenderId, firesAt);
   }
 
   const battleId = await recordBattle(tx, {
@@ -1239,6 +1312,7 @@ export async function completeArrival(
       [a.id, JSON.stringify(path), iso(firesAt), iso(back), JSON.stringify(cargo), ev],
     );
     await scheduleHomeBorder(tx, a, path, 0, firesAt, back);
+    await rerouteOrphanedReturns(tx, a.kingdom_id, firesAt);
   }
   await recomputeEconomy(tx, a.kingdom_id, firesAt);
   if (defenderId) await recomputeEconomy(tx, defenderId, firesAt);
