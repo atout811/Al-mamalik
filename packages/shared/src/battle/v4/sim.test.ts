@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ABILITIES_V3, ALL_SIM_UNITS, SYNERGIES_V3 } from '../../config/battleSim.ts';
 import { BATTLE_SIM_V4, type BattleSimV4Config } from '../../config/battleSimV4.ts';
-import { autoFormation, formationToSimSide, validateFormation, validateTemplate } from '../../formation/formation.ts';
+import {
+  autoFormation,
+  formationToSimSide,
+  validateFormation,
+  validateTemplate,
+} from '../../formation/formation.ts';
 import { planTrain } from '../../training/training.ts';
 import { isSimV4Log, type AnySimLog, type SimV4Log } from './types.ts';
 import type { SimLog, SimSide, SimSquadInput } from '../types.ts';
@@ -39,18 +44,8 @@ const fixedV4 = (overrides: Partial<BattleSimV4Config> = {}): BattleSimV4Config 
 
 const ATTACKERS: SimSquadInput[][] = [
   MIXED,
-  [
-    sq('cavalry', 10, 1, 0),
-    sq('cavalry', 10, 1, 4),
-    sq('swordsman', 20, 0, 2),
-    sq('archer', 15, 2, 2),
-  ],
-  [
-    sq('levy', 30, 0, 0),
-    sq('levy', 30, 0, 4),
-    sq('catapult', 5, 2, 2),
-    sq('spearman', 20, 0, 2),
-  ],
+  [sq('cavalry', 10, 1, 0), sq('cavalry', 10, 1, 4), sq('swordsman', 20, 0, 2), sq('archer', 15, 2, 2)],
+  [sq('levy', 30, 0, 0), sq('levy', 30, 0, 4), sq('catapult', 5, 2, 2), sq('spearman', 20, 0, 2)],
 ];
 
 /** Replays a V4 log and throws on any illegal move, cell sharing, obstacle entry, time order or accounting error. */
@@ -60,9 +55,7 @@ function checkLog(log: SimV4Log): void {
   const squadMeta = new Map(log.squads.map((s) => [s.id, s]));
   const broken = new Set<number>();
   const rocks = new Set(
-    BATTLE_SIM_V4.base.terrain[log.terrain]
-      .filter((f) => f.kind === 'rock')
-      .map((f) => `${f.x},${f.y}`),
+    BATTLE_SIM_V4.base.terrain[log.terrain].filter((f) => f.kind === 'rock').map((f) => `${f.x},${f.y}`),
   );
   const pos = new Map<
     number,
@@ -276,7 +269,12 @@ describe('Combat V4 core invariants & gating', () => {
       for (let i = 0; i < ATTACKERS.length; i++) {
         for (let s = 0; s < 10; s++) {
           const att = side([...(ATTACKERS[i] as SimSquadInput[]), sq('levy', 20, null, null)]);
-          const { log } = simulateBattleV4(att, defFort, { terrain, fordKey: `k-${s}` }, `t-${terrain}-${i}-${s}`);
+          const { log } = simulateBattleV4(
+            att,
+            defFort,
+            { terrain, fordKey: `k-${s}` },
+            `t-${terrain}-${i}-${s}`,
+          );
           checkLog(log);
         }
       }
@@ -405,10 +403,7 @@ describe('Combat V4 terrains, forts, units, reserves, abilities, synergies & coh
         sq('catapult', 5, 1, 1, 'hold'),
         sq('catapult', 5, 1, 3, 'hold'),
       ]),
-      side(
-        [sq('archer', 40, 1, 2), sq('levy', 60, 2, 4, 'hold')],
-        [{ piece: 'tower', col: 1, row: 2 }],
-      ),
+      side([sq('archer', 40, 1, 2), sq('levy', 60, 2, 4, 'hold')], [{ piece: 'tower', col: 1, row: 2 }]),
       plain,
       1,
       fixedV4(),
@@ -535,7 +530,9 @@ describe('Combat V4 terrains, forts, units, reserves, abilities, synergies & coh
         },
       }),
     );
-    const braceCast = braceRun.log.events.find((e) => e.kind === 'cast' && e.s === 1 && e.ability === 'brace');
+    const braceCast = braceRun.log.events.find(
+      (e) => e.kind === 'cast' && e.s === 1 && e.ability === 'brace',
+    );
     expect(braceCast).toBeDefined();
     // During braceDurationMs, spearman reflects melee hits from levy back onto levy (s=1 -> target=0).
     const reflectHits = braceRun.log.events.filter(
@@ -571,7 +568,9 @@ describe('Combat V4 terrains, forts, units, reserves, abilities, synergies & coh
         },
       }),
     );
-    const volleyEv = volleyRun.log.events.find((e) => e.kind === 'cast' && e.s === 0 && e.ability === 'volley');
+    const volleyEv = volleyRun.log.events.find(
+      (e) => e.kind === 'cast' && e.s === 0 && e.ability === 'volley',
+    );
     expect(volleyEv && volleyEv.kind === 'cast' && volleyEv.targets).toHaveLength(2);
     // Verify suppressed spearman deals ×0.85 damage after volley hits (at t=1840, affecting t=2200 -> hitT=2550).
     const baseNoSup = simulateBattleV4(
@@ -643,11 +642,7 @@ describe('Combat V4 terrains, forts, units, reserves, abilities, synergies & coh
     );
 
     const sanc = simulateBattleV4(
-      side([
-        sq('levy', 40, 0, 0, 'hold'),
-        sq('levy', 40, 0, 2, 'hold'),
-        sq('healer', 10, 0, 1),
-      ]),
+      side([sq('levy', 40, 0, 0, 'hold'), sq('levy', 40, 0, 2, 'hold'), sq('healer', 10, 0, 1)]),
       side([sq('swordsman', 15, 0, 0)]),
       plain,
       1,
@@ -758,7 +753,12 @@ describe('Combat V4 balance sanity (SIMULATED)', () => {
     );
     let w = 0;
     for (let s = 0; s < 100; s++) {
-      const { result, log } = simulateBattleV4(side(cat185), fortDef, { terrain: 'plain', fortLevel: 2 }, `fort50-${s}`);
+      const { result, log } = simulateBattleV4(
+        side(cat185),
+        fortDef,
+        { terrain: 'plain', fortLevel: 2 },
+        `fort50-${s}`,
+      );
       checkLog(log);
       if (result.winner === 'attacker') w++;
     }
@@ -767,7 +767,7 @@ describe('Combat V4 balance sanity (SIMULATED)', () => {
   });
 });
 
-describe('Combat V4 open reserves (owner-approved 2026-12-09)', () => {
+describe('Combat V4 opening deployment and legacy reserve input', () => {
   const MIX = {
     levy: 120,
     spearman: 140,
@@ -778,14 +778,15 @@ describe('Combat V4 open reserves (owner-approved 2026-12-09)', () => {
     catapult: 10,
   };
   const big = (): SimSide =>
-    formationToSimSide({ cells: autoFormation(MIX, 0, 'attack', true), fortPieces: [] });
+    formationToSimSide({ cells: autoFormation(MIX, 0, 'attack', { fullDeployment: true }), fortPieces: [] });
   const sum = (s: SimSide): number => s.squads.reduce((n, q) => n + q.size, 0);
 
-  it('the sim takes many reserve squads but caps the board at 8 and the total at the ceiling', () => {
+  it('the sim accepts all legal cells and rejects invalid cells or unbounded squad arrays', () => {
     expect(big().squads.length).toBeGreaterThan(8);
     const board = (n: number): SimSquadInput[] =>
       Array.from({ length: n }, (_, i) => sq('levy', 10, i % 3, Math.floor(i / 3)));
-    expect(() => simulateBattleV4(side(board(9)), side(MIX_ONE), plain, 1)).toThrow(/on the board/);
+    expect(() => simulateBattleV4(side(board(15)), side(MIX_ONE), plain, 1)).not.toThrow();
+    expect(() => simulateBattleV4(side(board(16)), side(MIX_ONE), plain, 1)).toThrow(/off the board/);
     const reserves = Array.from({ length: BATTLE_SIM_V4.maxSquadsPerSide + 1 }, () =>
       sq('levy', 5, null, null),
     );
@@ -794,7 +795,7 @@ describe('Combat V4 open reserves (owner-approved 2026-12-09)', () => {
     ).toThrow(/more than/);
   });
 
-  it('600 v 600: every soldier is accounted for, reserves keep entering, and runs are deterministic', () => {
+  it('600 v 600: every soldier starts on the board, totals stay exact, and runs are deterministic', () => {
     const a = big();
     const d = big();
     expect(sum(a)).toBe(600);
@@ -804,6 +805,7 @@ describe('Combat V4 open reserves (owner-approved 2026-12-09)', () => {
       const two = simulateBattleV4(a, d, plain, `reserve-${seed}`);
       expect(two).toEqual(one);
       checkLog(one.log);
+      expect(one.log.squads.every((s) => s.x !== null && s.y !== null)).toBe(true);
       for (const who of ['attacker', 'defender'] as const) {
         const s = one.result[who];
         let start = 0;
@@ -815,8 +817,7 @@ describe('Combat V4 open reserves (owner-approved 2026-12-09)', () => {
       }
       entered += one.log.events.filter((e) => e.kind === 'enter').length;
     }
-    // Over 20 battles reserves came in many times (each side holds 8 on the board and 8+ in reserve).
-    expect(entered).toBeGreaterThan(20 * 4);
+    expect(entered).toBe(0);
   });
 
   it('a reserve that never enters still counts as survivors (and flees with pursuit on a break)', () => {

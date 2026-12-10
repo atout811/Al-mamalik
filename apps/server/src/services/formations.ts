@@ -11,6 +11,7 @@ import { armyUnits, regionTroops } from './armyRoster.ts';
 import {
   ARENA_TERRAIN,
   autoFormation,
+  deployFormation,
   withHomeGuard,
   FORMATION,
   expandTemplate,
@@ -83,7 +84,7 @@ async function ownRegion(q: Queryable, kingdomId: string, regionId: string): Pro
   return r;
 }
 
-/** Combat V4 open reserves apply to the season this region belongs to. */
+/** Whether this region uses full deployment. */
 async function regionIsV4(q: Queryable, regionId: string): Promise<boolean> {
   const [r] = await q.query<{ season_id: string }>('select season_id from regions where id = $1', [regionId]);
   return r ? seasonIsCombatV4(q, r.season_id) : false;
@@ -133,8 +134,8 @@ async function resolveDefenceBase(
   const fortLevel = await slotLevel(q, regionId, 'fort');
   const row = await regionFormationRow(q, regionId);
   const pieces = placeFortPieces(row?.fort_pieces ?? [], fortLevel);
-  const openReserves = await regionIsV4(q, regionId);
-  const opts = { kind: 'defence' as const, fortLevel, openReserves };
+  const fullDeployment = await regionIsV4(q, regionId);
+  const opts = { kind: 'defence' as const, fortLevel, fullDeployment, fortPieces: pieces };
   if (row?.template_id) {
     const [t] = await q.query<TemplateRow>('select * from formation_templates where id = $1', [
       row.template_id,
@@ -152,7 +153,9 @@ async function resolveDefenceBase(
   }
   if (row)
     return {
-      cells: fitToGarrison(row.cells, garrison, { openReserves }),
+      cells: fullDeployment
+        ? deployFormation(row.cells, garrison, pieces)
+        : fitToGarrison(row.cells, garrison),
       fortPieces: pieces,
       source: 'saved',
       templateId: null,
@@ -164,7 +167,7 @@ async function resolveDefenceBase(
   return {
     cells: t
       ? expandTemplate(t.cells, garrison, opts)
-      : autoFormation(garrison, fortLevel, 'defence', openReserves),
+      : autoFormation(garrison, fortLevel, 'defence', { fullDeployment, fortPieces: pieces }),
     fortPieces: pieces,
     source: t ? 'template' : 'auto',
     templateId: t?.id ?? null,
@@ -212,17 +215,6 @@ function capSquadsForGuard(cells: readonly FormationCell[]): FormationCell[] {
   return out;
 }
 
-/** The home guard as reserve squads (Combat V4): full levy squads, then the remainder. */
-function guardReserves(militia: number): FormationCell[] {
-  const out: FormationCell[] = [];
-  for (let left = militia; left > 0;) {
-    const size = Math.min(squadMaxFor('levy'), left);
-    out.push({ unit: 'levy', size, col: null, row: null });
-    left -= size;
-  }
-  return out;
-}
-
 /** Adds the free home guard: levy on the board when nobody is stationed, a levy reserve when the garrison is small. */
 async function resolveDefence(
   q: Queryable,
@@ -237,12 +229,7 @@ async function resolveDefence(
   if (!militia) return d;
   const empty = Object.values(d.garrison).every((n) => !n);
   if (await regionIsV4(q, regionId)) {
-    // Open reserves: no trimming. The guard stands after the garrison squads, as reserve squads of up to a levy
-    // squad's size, so the guard is always the trailing squads of the side (march.ts tracks it that way).
-    const cells = empty
-      ? autoFormation({ levy: militia }, d.fortLevel, 'defence', true)
-      : [...d.cells, ...guardReserves(militia)];
-    return { ...d, cells, militia };
+    return { ...d, cells: deployFormation(d.cells, d.garrison, d.fortPieces, militia), militia };
   }
   const cells = empty
     ? autoFormation({ levy: militia }, d.fortLevel)
@@ -277,9 +264,13 @@ async function armyIsV4(q: Queryable, armyId: string): Promise<boolean> {
 export async function resolveArmyAttack(q: Queryable, armyId: string): Promise<SimSide> {
   const units = await armyUnits(q, armyId);
   const [row] = await q.query<FormationRow>('select cells from formations where army_id = $1', [armyId]);
-  const openReserves = await armyIsV4(q, armyId);
-  let cells = row ? fitToGarrison(row.cells, units, { openReserves }) : [];
-  if (!cells.some((c) => c.col !== null)) cells = autoFormation(units, 0, 'attack', openReserves);
+  const fullDeployment = await armyIsV4(q, armyId);
+  const saved = row?.cells ?? [];
+  const fitted = fullDeployment ? deployFormation(saved, units) : fitToGarrison(saved, units);
+  const cells =
+    saved.some((c) => c.col !== null) && fitted.some((c) => c.col !== null)
+      ? fitted
+      : autoFormation(units, 0, 'attack', { fullDeployment });
   return formationToSimSide({ cells, fortPieces: [] });
 }
 
@@ -421,7 +412,8 @@ export async function linkRegionTemplate(
         cells: expandTemplate(t.cells, now.garrison, {
           kind: 'defence',
           fortLevel: now.fortLevel,
-          openReserves: await regionIsV4(tx, regionId),
+          fullDeployment: await regionIsV4(tx, regionId),
+          fortPieces: row?.fort_pieces ?? now.fortPieces,
         }),
         fortPieces: row?.fort_pieces ?? now.fortPieces,
       },
@@ -441,8 +433,15 @@ async function refillLinked(q: Queryable, templateId: string, at: UtcMillis) {
   for (const f of linked) {
     const garrison = await regionTroops(q, f.region_id);
     const fortLevel = await slotLevel(q, f.region_id, 'fort');
-    const openReserves = await regionIsV4(q, f.region_id);
-    const cells = expandTemplate(t.cells, garrison, { kind: 'defence', fortLevel, openReserves });
+    const fullDeployment = await regionIsV4(q, f.region_id);
+    const saved = await regionFormationRow(q, f.region_id);
+    const fortPieces = placeFortPieces(saved?.fort_pieces ?? [], fortLevel);
+    const cells = expandTemplate(t.cells, garrison, {
+      kind: 'defence',
+      fortLevel,
+      fullDeployment,
+      fortPieces,
+    });
     await q.query('update formations set cells = $2::jsonb, updated_at = $3 where id = $1', [
       f.id,
       JSON.stringify(cells),

@@ -1550,8 +1550,8 @@ export function SeasonMapScreen({
           f.kind === 'cells'
             ? f.cells
             : t
-              ? expandTemplate(t.cells, m.counts, { kind: 'attack', openReserves: isCombatV4() })
-              : autoFormation(m.counts, 0, 'attack', isCombatV4());
+              ? expandTemplate(t.cells, m.counts, { kind: 'attack', fullDeployment: isCombatV4() })
+              : autoFormation(m.counts, 0, 'attack', { fullDeployment: isCombatV4() });
         return Promise.resolve({ units: m.counts, cells });
       },
       save: (cells) => {

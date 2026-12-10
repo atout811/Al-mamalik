@@ -20,7 +20,7 @@ export const setCombatV3 = (on: boolean): void => {
 };
 export const isCombatV3 = (): boolean => combatV3;
 
-/** Combat V4 seasons: reserves are open (any number of reserve squads; the board stays capped). */
+/** Combat V4 seasons deploy all troops from the opening frame. */
 export const setCombatV4 = (on: boolean): void => {
   combatV4 = on;
 };

@@ -27,34 +27,13 @@ export interface DraftContext {
   readonly fortLevel: number;
   /** Attack boards hold more squads and no fort pieces (step 9). */
   readonly kind?: FormationKind;
-  /** Combat V4 open reserves: the board stays capped, but any number of reserve squads may wait (up to a ceiling). */
-  readonly openReserves?: boolean;
+  readonly fullDeployment?: boolean;
 }
 
-/** Most squads the editor lets a side hold: 8 in older rules, the open-reserve ceiling in Combat V4. */
-export const squadLimit = (ctx: Pick<DraftContext, 'openReserves'>): number =>
-  ctx.openReserves ? FORMATION.maxSquadsOpen : FORMATION.maxSquads;
+export const squadLimit = (ctx: Pick<DraftContext, 'fullDeployment'>): number =>
+  ctx.fullDeployment ? FORMATION.deploymentCells : FORMATION.maxSquads;
 
-/** One tile of the reserve strip: a single squad, or (open reserves) every reserve squad of one unit stacked. */
-export interface ReserveTile {
-  readonly unit: SimUnit;
-  /** Draft indexes of the squads it stands for; the first is the one a tap or drag picks. */
-  readonly indexes: readonly number[];
-  readonly men: number;
-}
-
-/** The reserve strip's tiles. Open reserves stack by unit so 30 reserve squads still fit in a few touch targets. */
-export function reserveTiles(d: Draft, openReserves = false): ReserveTile[] {
-  const tiles: ReserveTile[] = [];
-  d.cells.forEach((c, i) => {
-    if (c.col !== null) return;
-    const same = openReserves ? tiles.findIndex((t) => t.unit === c.unit) : -1;
-    const t = same >= 0 ? tiles[same] : undefined;
-    if (t) tiles[same] = { unit: t.unit, indexes: [...t.indexes, i], men: t.men + c.size };
-    else tiles.push({ unit: c.unit, indexes: [i], men: c.size });
-  });
-  return tiles;
-}
+export const reserveIndexes = (d: Draft): number[] => d.cells.flatMap((c, i) => (c.col === null ? [i] : []));
 
 export type Cell = { readonly col: number; readonly row: number };
 export type DraftResult = { ok: true; draft: Draft; index?: number } | { ok: false; why: string };
@@ -90,9 +69,16 @@ export function trayBlocked(d: Draft, ctx: DraftContext, unit: SimUnit): string 
   const left = remaining(d, ctx)[unit] ?? 0;
   if (left < 1) return 'مفيش جنود كفاية من النوع ده';
   // The last few of a unit (under a squad's minimum) make a small squad only when its other squads are full.
-  if (left < FORMATION.squadMin && d.cells.some((c) => c.unit === unit && c.size < squadMaxFor(unit)))
+  if (
+    !ctx.fullDeployment &&
+    left < FORMATION.squadMin &&
+    d.cells.some((c) => c.unit === unit && c.size < squadMaxFor(unit))
+  )
     return 'زوّد الفرقة اللي عندك من النوع ده';
-  if (d.cells.length >= squadLimit(ctx)) return `وصلت لـ ${arDigits(squadLimit(ctx))} فرق`;
+  if (d.cells.length >= squadLimit(ctx))
+    return ctx.fullDeployment
+      ? 'كل الخانات متشكّلة، زوّد العدد في الفرقة'
+      : `وصلت لـ ${arDigits(squadLimit(ctx))} فرق`;
   return null;
 }
 
@@ -100,10 +86,11 @@ export function trayBlocked(d: Draft, ctx: DraftContext, unit: SimUnit): string 
 export function addSquad(d: Draft, ctx: DraftContext, unit: SimUnit, at: Cell | null): DraftResult {
   const blocked = trayBlocked(d, ctx, unit);
   if (blocked) return no(blocked);
+  if (!at && ctx.fullDeployment) return no('اختار خانة على اللوح');
   if (at && squadAt(d, at) >= 0) return no('الخانة دي فيها فرقة');
   const stand = at && standBlocked(d, unit, at);
   if (stand) return no(stand);
-  if (at && boardCount(d) >= boardSquadCap(ctx.kind ?? 'defence', ctx.fortLevel))
+  if (!ctx.fullDeployment && at && boardCount(d) >= boardSquadCap(ctx.kind ?? 'defence', ctx.fortLevel))
     return no('الساحة مليانة، حطها في الاحتياط');
   const size = Math.min(FORMATION.squadDefault, remaining(d, ctx)[unit] ?? 0, squadMaxFor(unit));
   const cell: FormationCell = { unit, size, col: at?.col ?? null, row: at?.row ?? null };
@@ -116,6 +103,7 @@ export function moveSquad(d: Draft, ctx: DraftContext, index: number, to: Cell |
   if (!s) return no('الفرقة مش موجودة');
   const cells = [...d.cells];
   if (!to) {
+    if (ctx.fullDeployment) return no('اختار خانة على اللوح');
     cells[index] = { ...s, col: null, row: null };
     return ok({ ...d, cells }, index);
   }
@@ -130,7 +118,11 @@ export function moveSquad(d: Draft, ctx: DraftContext, index: number, to: Cell |
       if (back) return no(back);
     }
     if (o) cells[other] = { ...o, col: s.col, row: s.row };
-  } else if (s.col === null && boardCount(d) >= boardSquadCap(ctx.kind ?? 'defence', ctx.fortLevel)) {
+  } else if (
+    !ctx.fullDeployment &&
+    s.col === null &&
+    boardCount(d) >= boardSquadCap(ctx.kind ?? 'defence', ctx.fortLevel)
+  ) {
     return no('الساحة مليانة: الحصن بيشيل كده بس');
   }
   cells[index] = { ...s, col: to.col, row: to.row };
@@ -142,7 +134,7 @@ export function sizeRange(d: Draft, ctx: DraftContext, index: number): { min: nu
   const s = d.cells[index];
   if (!s) return { min: FORMATION.squadMin, max: FORMATION.squadMin };
   const free = remaining(d, ctx)[s.unit] ?? 0;
-  const most = Math.min(squadMaxFor(s.unit), s.size + free);
+  const most = ctx.fullDeployment ? s.size + free : Math.min(squadMaxFor(s.unit), s.size + free);
   // Fewer than a squad's minimum of this unit in all: the squad is just those few.
   const min = Math.min(FORMATION.squadMin, most);
   return { min, max: Math.max(min, most) };

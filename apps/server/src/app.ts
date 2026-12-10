@@ -21,7 +21,7 @@ import {
   ScoutCommand,
   ProposePactCommand,
   PactActionCommand,
-  TrainingCommand,
+  TrainingDeploymentCommand,
   UpdateProfileCommand,
   CreateTemplateCommand,
   LinkTemplateCommand,
@@ -635,7 +635,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/training', async (req) => {
     const user = await requireUser(req);
     const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
-    const body = TrainingCommand.parse(req.body ?? {});
+    const body = TrainingDeploymentCommand.parse(req.body ?? {});
     if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
     return { battle: await runTraining(deps.db, kingdomId, body, now(), seed()) };
   });
@@ -650,12 +650,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       original?: unknown;
       revised?: unknown;
     } | null;
-    const original = TrainingCommand.parse({
+    const original = TrainingDeploymentCommand.parse({
       dummy: input?.dummy,
       terrain: input?.terrain,
       squads: input?.original,
     });
-    const revised = TrainingCommand.parse({
+    const revised = TrainingDeploymentCommand.parse({
       dummy: input?.dummy,
       terrain: input?.terrain,
       squads: input?.revised,

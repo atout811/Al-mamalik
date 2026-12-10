@@ -1561,6 +1561,7 @@ export class ArenaScene extends Phaser.Scene {
       }
     });
     setKitText(actor.badgeText, arDigits(men));
+    actor.badgeText.setScale(Math.min(1, 26 / actor.badgeText.width));
     actor.badge.setVisible(men > 0 && !actor.gone);
     if (men <= 0 || actor.gone) actor.chargeAura.setVisible(false);
   }

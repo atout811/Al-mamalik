@@ -44,8 +44,9 @@ export function formationLayout(
   riverField = false,
   forecastRow = false,
   hasReserves = true,
+  fullDeployment = false,
 ): FormationLayout {
-  const reserveH = hasReserves ? FE_RESERVE : FE_RESERVE_COMPACT;
+  const reserveH = fullDeployment ? 0 : hasReserves ? FE_RESERVE : FE_RESERVE_COMPACT;
   const footer = { x: 0, y: h - FE_FOOTER, w, h: FE_FOOTER };
   const tray = { x: 0, y: footer.y - FE_TRAY, w, h: FE_TRAY };
   const reserve = { x: 8, y: tray.y - reserveH, w: w - 16, h: reserveH };

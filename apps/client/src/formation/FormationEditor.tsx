@@ -15,6 +15,7 @@ import {
   expandTemplate,
   FORMATION,
   formationCounts,
+  deployFormation,
   templateFromFormation,
   type FormationCell,
   type SimCounts,
@@ -144,7 +145,12 @@ export function FormationEditor({
     if (a) {
       a.load()
         .then(({ units, cells }) => {
-          const initial = cells.length ? cells : autoFormation(units, 0, 'attack', isCombatV4());
+          const fullDeployment = isCombatV4();
+          const initial = cells.length
+            ? fullDeployment
+              ? deployFormation(cells, units)
+              : cells
+            : autoFormation(units, 0, 'attack', { fullDeployment });
           adopt(attackView(a, units, initial, a.templates));
         })
         .catch((err) => setFailed(errorMessage(err)));
@@ -209,7 +215,10 @@ export function FormationEditor({
     async (after?: () => void) => {
       const v = viewRef.current;
       if (!v) return;
-      const d = draft.current;
+      const current = draft.current;
+      const d = isCombatV4()
+        ? { ...current, cells: deployFormation(current.cells, v.garrison, current.fortPieces) }
+        : current;
       const a = attackRef.current;
       if (a) {
         const done = await run(
@@ -271,10 +280,14 @@ export function FormationEditor({
             const a = attackRef.current;
             const enemy = a ? (a.enemy ?? null) : incomingRef.current;
             if (!a && !enemy) return 'التوقع: مفيش جيش جاي عليك دلوقتي';
-            const f = forecastMatchup(formationCounts(cells), enemy, {
-              mineDefends: !a,
-              myFortLevel: viewRef.current?.fortLevel ?? 0,
-            });
+            const f = forecastMatchup(
+              isCombatV4() ? (viewRef.current?.garrison ?? {}) : formationCounts(cells),
+              enemy,
+              {
+                mineDefends: !a,
+                myFortLevel: viewRef.current?.fortLevel ?? 0,
+              },
+            );
             return forecastLine(f, enemy);
           },
         },
@@ -333,7 +346,8 @@ export function FormationEditor({
   const v = view;
   const current = v?.templates.find((t) => t.id === v.templateId);
   const defence = v?.templates.filter((t) => t.kind === 'defence') ?? [];
-  const asTemplate = () => templateFromFormation(draft.current.cells, viewRef.current?.garrison ?? {});
+  const asTemplate = () =>
+    templateFromFormation(draft.current.cells, viewRef.current?.garrison ?? {}, isCombatV4());
 
   const link = (t: FormationTemplateView | null) => {
     setMenu(null);
@@ -373,7 +387,7 @@ export function FormationEditor({
           draft.current = {
             cells: expandTemplate(t.cells, viewRef.current?.garrison ?? {}, {
               kind: 'attack',
-              openReserves: isCombatV4(),
+              fullDeployment: isCombatV4(),
             }),
             fortPieces: [],
           };
@@ -532,7 +546,7 @@ export function FormationEditor({
           const { templates } = await api.createTemplate(roomId, {
             name: n,
             kind: 'attack',
-            cells: templateFromFormation(draft.current.cells, viewRef.current?.garrison ?? {}),
+            cells: templateFromFormation(draft.current.cells, viewRef.current?.garrison ?? {}, isCombatV4()),
           });
           const cur = viewRef.current;
           return cur ? attackView(a, cur.garrison, saved.current.cells, templates) : null;
@@ -620,7 +634,11 @@ export function FormationEditor({
       {trial && v && (
         <TrainingArena
           roomId={roomId}
-          squads={draft.current.cells.map((c) => ({ ...c }))}
+          squads={
+            isCombatV4()
+              ? deployFormation(draft.current.cells, v.garrison, draft.current.fortPieces)
+              : draft.current.cells.map((c) => ({ ...c }))
+          }
           originalSquads={saved.current.cells.map((c) => ({ ...c }))}
           armyName={`تشكيلة ${v.regionName}`}
           initialTerrain={v.terrain}

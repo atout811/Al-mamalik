@@ -14,6 +14,9 @@ import {
   type BattleReplayView,
   type SimArena,
   type SimSide,
+  TrainingCommand as LegacyTrainingCommand,
+  deployFormation,
+  formationCounts,
   type TrainingCommand,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -224,12 +227,25 @@ async function runTrainingBatch(
   const fights = commands.map((cmd) => {
     const dummy = DUMMY_ARMIES[cmd.dummy];
     const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
+    if (!isV4 && !LegacyTrainingCommand.safeParse(cmd).success) throw new ApiError(400, 'bad_request');
     const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
     try {
       return {
         dummy,
         fought: isV4
-          ? simulateBattleV4(attacker, dummy.side, arena, seed)
+          ? simulateBattleV4(
+              { squads: deployFormation(attacker.squads, formationCounts(attacker.squads)) },
+              {
+                ...dummy.side,
+                squads: deployFormation(
+                  dummy.side.squads,
+                  formationCounts(dummy.side.squads),
+                  dummy.side.fortPieces,
+                ),
+              },
+              arena,
+              seed,
+            )
           : simulateBattle(attacker, dummy.side, arena, seed, cfg),
       };
     } catch (err) {

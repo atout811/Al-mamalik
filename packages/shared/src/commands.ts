@@ -428,7 +428,7 @@ export const StartMarchCommand = z.strictObject({
   formation: z
     .union([
       z.strictObject({ templateId: z.string().uuid() }),
-      z.strictObject({ cells: z.array(FormationCellSchema).max(FORMATION.maxSquadsOpen) }),
+      z.strictObject({ cells: z.array(FormationCellSchema).max(FORMATION.deploymentCells) }),
     ])
     .optional(),
 });

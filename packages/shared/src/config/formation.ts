@@ -3,7 +3,6 @@
  * pieces may go, and the built-in formation a region uses before its owner sets one. Logic: `formation/*.ts`.
  */
 import { BATTLE_SIM, type SimPieceKind, type SimUnit } from './battleSim.ts';
-import { BATTLE_SIM_V4 } from './battleSimV4.ts';
 
 export interface TemplateCellDef {
   readonly unit: SimUnit;
@@ -27,8 +26,8 @@ export const FORMATION = {
   squadDefault: 20,
   /** All squads of one side, reserves included (GDD §8: up to 8). */
   maxSquads: BATTLE_SIM.maxSquads,
-  /** Combat V4 open reserves (owner-approved 2026-12-09): the board stays capped, reserves may go up to this ceiling. */
-  maxSquadsOpen: BATTLE_SIM_V4.maxSquadsPerSide,
+  /** V4 deploys one squad in each legal starting cell. */
+  deploymentCells: BATTLE_SIM.board.cols * BATTLE_SIM.board.rows,
   /** Defender squads on the board by fort level (GDD §8: 6 to 8 by fort level); the rest wait in reserve. */
   defenceBoard: { 0: 6, 1: 6, 2: 7, 3: 8 } as Readonly<Record<number, number>>,
   /** Attacker squads on the board. */

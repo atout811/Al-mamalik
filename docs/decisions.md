@@ -734,3 +734,7 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 - **Capital start sites (new seasons):** `MAPGEN.startSites.capital` = farmland, forest, quarry, iron_mine, gold_vein, all 2★ (was farmland 2★, forest 2★, quarry 1★, gold_vein 1★). Purpose: a player who loses every other region can come back from the capital alone (design rule 4). Extras unchanged. Supersedes the capital line of the step-3 start-sites decision.
 - **Region sheet wording (owner feedback from the live season):** site rows read `· مستوى N` instead of `· م N`; stars get the caption `غنى الأرض` and the section a hint line that stars are fixed land richness and level is the building; site buttons read `رقّي لمستوى N (time)`, or `ناقص <resource>` when short; build-lane chips read `بنّايين شغالين X من ٢` and `بنّا العاصمة X من ١`.
 - **Map borders:** the thick owner-colour line is drawn only on a kingdom's outer frontier; seams between two regions of the same kingdom use the normal thin seam (supersedes the faint same-owner inner lines of the 2026-12-09 declutter, item D).
+
+## 2026-12-10 — Full battle deployment in V4 (owner decision)
+
+- Hesham requested that every committed soldier fight from the start for attackers and defenders. This supersedes the 2026-12-09 open-reserves policy, including its board and reserve limits. Both sides use the available formation tiles. Extra soldiers join squads of their own type when the tiles fill up. The home guard also starts on the board.

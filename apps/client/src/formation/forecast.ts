@@ -243,5 +243,5 @@ export const ATTACK_PRESETS: readonly AttackPreset[] = [
 /** A preset filled from the army's soldiers (the shared fill rule, attack board). */
 export function applyPreset(id: AttackPresetId, army: SimCounts): FormationCell[] {
   const p = ATTACK_PRESETS.find((x) => x.id === id);
-  return p ? expandTemplate(p.cells, army, { kind: 'attack', openReserves: isCombatV4() }) : [];
+  return p ? expandTemplate(p.cells, army, { kind: 'attack', fullDeployment: isCombatV4() }) : [];
 }

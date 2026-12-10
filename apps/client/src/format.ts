@@ -269,7 +269,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   not_enough_troops: 'مفيش جيش جاهز في الإقليم فيه العدد والأنواع اللي اخترتها. راجع جيوشك.',
   too_many_moves: 'فيه مجموعات كتير في الطريق. استنى شوية.',
   formation_too_many_squads: `أقصى حاجة ${arDigits(FORMATION.maxSquads)} فرق، والاحتياط محسوب منهم.`,
-  formation_board_full: 'الحصن مش شايل فرق أكتر على اللوح. ودّي فرقة للاحتياط.',
+  formation_board_full: 'عدد الفرق أكبر من المسموح على اللوح.',
   formation_bad_cell: 'كل فرقة في خانة لوحدها جوه نصّك من الساحة.',
   formation_bad_size: `حجم الفرقة لازم يبقى بين ${arDigits(FORMATION.squadMin)} و${arDigits(FORMATION.squadMax)}، إلا آخر كام جندي من النوع لو باقي فرقه مليانة.`,
   formation_not_enough_troops: 'الفرق محتاجة جنود أكتر من اللي في الحامية.',

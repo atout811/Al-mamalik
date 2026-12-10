@@ -120,8 +120,6 @@ function validateSideV4(side: SimSide, who: SimSideId, cfg: BattleSimV4Config): 
   const { cols, rows } = base.board;
   if (side.squads.length > cfg.maxSquadsPerSide)
     throw new RangeError(`${who}: more than ${cfg.maxSquadsPerSide} squads`);
-  if (side.squads.filter((sq) => sq.col !== null || sq.row !== null).length > base.maxSquads)
-    throw new RangeError(`${who}: more than ${base.maxSquads} squads on the board`);
   const cells = new Set<string>();
   for (const sq of side.squads) {
     const known =
@@ -196,11 +194,7 @@ export function simulateBattleV4(
   const rules = base.terrainRules;
 
   const statsOf = (u: SimUnit): SimUnitStats =>
-    u === 'catapult' && siege
-      ? siege.stats
-      : u === 'cavalry' && cav
-        ? cav.stats
-        : base.units[u];
+    u === 'catapult' && siege ? siege.stats : u === 'cavalry' && cav ? cav.stats : base.units[u];
   const isCounter = (a: SimUnit, b: SimUnit): boolean =>
     base.multiCounters ? (base.multiCounters[a]?.includes(b) ?? false) : base.counters[a] === b;
   const isMeleeUnit = (u: SimUnit): boolean =>
@@ -333,8 +327,7 @@ export function simulateBattleV4(
       return false;
     return true;
   };
-  const nearTreeAt = (x: number, y: number): boolean =>
-    treeCells.some((t) => dist(x, y, t.x, t.y) <= 1);
+  const nearTreeAt = (x: number, y: number): boolean => treeCells.some((t) => dist(x, y, t.x, t.y) <= 1);
   const nearTree = (s: { x: number; y: number }): boolean => nearTreeAt(s.x, s.y);
   const inWaterAt = (x: number, y: number): boolean => featureAt.get(`${x},${y}`) === 'water';
   const inWater = (s: { x: number; y: number }): boolean => inWaterAt(s.x, s.y);
@@ -800,7 +793,8 @@ export function simulateBattleV4(
       const suppressed = ab !== undefined && now < s.suppressedUntil;
 
       if (picked.kind === 'wall') {
-        const hitT = now + tm.windupMs + tm.flightMsPerCell * dist(fightX(s), s.y, picked.piece.x, picked.piece.y);
+        const hitT =
+          now + tm.windupMs + tm.flightMsPerCell * dist(fightX(s), s.y, picked.piece.x, picked.piece.y);
         impacts.push({
           kind: 'wall',
           t: hitT,
@@ -823,15 +817,17 @@ export function simulateBattleV4(
       if (s.unit === 'archer' && ab && s.charge >= ab.maxCharge) {
         setCharge(s, 0);
         const nearPrimary = field().filter(
-          (e) => e.side !== s.side && e !== target && dist(target.x, target.y, e.x, e.y) <= ab.volley.secondaryRange,
+          (e) =>
+            e.side !== s.side &&
+            e !== target &&
+            dist(target.x, target.y, e.x, e.y) <= ab.volley.secondaryRange,
         );
         const reach = rangeOf(s);
         const pool =
           nearPrimary.length > 0
             ? nearPrimary
             : field().filter(
-                (e) =>
-                  e.side !== s.side && e !== target && dist(fightX(s), s.y, fightX(e), e.y) <= reach,
+                (e) => e.side !== s.side && e !== target && dist(fightX(s), s.y, fightX(e), e.y) <= reach,
               );
         const sec = pickOne(pool);
         const hitT1 = now + tm.windupMs + tm.flightMsPerCell * dist(fightX(s), s.y, fightX(target), target.y);
@@ -1039,8 +1035,7 @@ export function simulateBattleV4(
       splashMenCap?: number;
     },
   ): void => {
-    const guardedMult =
-      syn && guardedSquads.has(attacker.id) ? syn.guardedBackline.damageMultiplier : 1;
+    const guardedMult = syn && guardedSquads.has(attacker.id) ? syn.guardedBackline.damageMultiplier : 1;
     const dmgWithSyn = dmgBase * guardedMult;
     const cover = attacker.unit === 'archer' ? arrowCover(attacker, to) : 1;
     const treeCovered = attacker.unit === 'archer' && treeCoverAt(to);
@@ -1202,12 +1197,10 @@ export function simulateBattleV4(
 
     if (imp.ability === 'cleave' && ab) {
       const primaryFactor =
-        1 + (ab.cleave.primaryMultiplier - 1) * (Math.min(imp.men, ab.canonicalSquadSize) / Math.max(1, imp.men));
+        1 +
+        (ab.cleave.primaryMultiplier - 1) * (Math.min(imp.men, ab.canonicalSquadSize) / Math.max(1, imp.men));
       const adjFoes = field().filter(
-        (e) =>
-          e.side !== s.side &&
-          e !== to &&
-          dist(to.x, to.y, e.x, e.y) <= ab.cleave.splashRange,
+        (e) => e.side !== s.side && e !== to && dist(to.x, to.y, e.x, e.y) <= ab.cleave.splashRange,
       );
       const splash = pickOne(adjFoes);
       applySquadStrike(s, imp.men, to, strikeDmg, baseStrike.crit, baseStrike.counter, {
@@ -1337,7 +1330,8 @@ export function simulateBattleV4(
       }
 
       const tImp = imp ? imp.t : Number.MAX_SAFE_INTEGER;
-      const tEntry = entryIdx >= 0 ? (pendingEntries[entryIdx] as ReserveEntry).readyT : Number.MAX_SAFE_INTEGER;
+      const tEntry =
+        entryIdx >= 0 ? (pendingEntries[entryIdx] as ReserveEntry).readyT : Number.MAX_SAFE_INTEGER;
       const tAct = actor ? actor.nextT : Number.MAX_SAFE_INTEGER;
       const tNext = Math.min(tImp, tEntry, nextRoutT, nextCohesionT, tAct);
 

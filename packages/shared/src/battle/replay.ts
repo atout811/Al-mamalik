@@ -55,9 +55,9 @@ export function publicEffect(raw: unknown): ReplayEffectView {
   return out;
 }
 
-const SquadSchema = z.strictObject({
+const DeploymentSquadSchema = z.strictObject({
   unit: z.enum(ALL_SIM_UNITS),
-  size: z.number().int().min(1).max(ARENA.trainingSquadMax),
+  size: z.number().int().min(1),
   col: z
     .number()
     .int()
@@ -72,15 +72,15 @@ const SquadSchema = z.strictObject({
     .nullable(),
 });
 
-/** Training arena: my formation (attacking) against one dummy army, on a chosen terrain. */
-export const TrainingCommand = z.strictObject({
+/** The wire format also accepts full deployment. The server selects the rules from the season. */
+export const TrainingDeploymentCommand = z.strictObject({
   dummy: z.enum(DUMMY_IDS),
   terrain: z.enum(SIM_TERRAINS as [SimTerrain, ...SimTerrain[]]).default('plain'),
   /** Omitted = the standard sample army (formations arrive in step 8). */
   squads: z
-    .array(SquadSchema)
+    .array(DeploymentSquadSchema)
     .min(1)
-    .max(BATTLE_SIM.maxSquads)
+    .max(BATTLE_SIM.board.cols * BATTLE_SIM.board.rows)
     .refine(
       (s) => {
         const cells = s.filter((q) => q.col !== null && q.row !== null).map((q) => `${q.col},${q.row}`);
@@ -93,7 +93,13 @@ export const TrainingCommand = z.strictObject({
     })
     .optional(),
 });
-export type TrainingCommand = z.infer<typeof TrainingCommand>;
+export const TrainingCommand = TrainingDeploymentCommand.refine(
+  ({ squads }) =>
+    !squads ||
+    (squads.length <= BATTLE_SIM.maxSquads && squads.every((s) => s.size <= ARENA.trainingSquadMax)),
+  { message: 'formation exceeds legacy training limits' },
+);
+export type TrainingCommand = z.infer<typeof TrainingDeploymentCommand>;
 
 /** The army used when the training command brings no formation of its own. */
 export const SAMPLE_FORMATION: SimSide = {

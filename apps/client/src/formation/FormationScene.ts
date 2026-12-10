@@ -72,7 +72,7 @@ import {
   remaining,
   removeSquad,
   reserveCount,
-  reserveTiles,
+  reserveIndexes,
   resizeSquad,
   sameDraft,
   sameSquads,
@@ -400,6 +400,7 @@ export class FormationScene extends Phaser.Scene {
       this.riverField,
       !!this.opts.forecast,
       reserveCount(this.draft) > 0,
+      this.ctx.fullDeployment,
     );
     this.sel = null;
     const before = this.children.list.length;
@@ -485,7 +486,7 @@ export class FormationScene extends Phaser.Scene {
       garrison: v.garrison,
       fortLevel: v.fortLevel,
       kind: this.opts.kind ?? 'defence',
-      openReserves: isCombatV4(),
+      fullDeployment: isCombatV4(),
     };
   }
 
@@ -697,12 +698,13 @@ export class FormationScene extends Phaser.Scene {
     const name = this.opts.regionName;
     const guard = this.opts.view().homeGuard;
     const titleText = `تشكيلة ${name}${guard > 0 ? ` · حرس ${arDigits(guard)}` : ''}`;
-    const titleMax = this.w - 84 - 84;
+    const titleStart = this.ctx.fullDeployment ? 106 : 84;
+    const titleMax = this.w - titleStart - 84;
     if (this.riverField) {
       const scale = 0.46;
       kitBanner(
         this,
-        84 + titleMax / 2,
+        titleStart + titleMax / 2,
         FE_HEADER / 2 + 2,
         titleMax / scale,
         titleText,
@@ -733,7 +735,7 @@ export class FormationScene extends Phaser.Scene {
         5002,
       );
     };
-    this.counter = chip(8, 72);
+    this.counter = chip(8, this.ctx.fullDeployment ? 94 : 72);
     // Template bar (paper) and footer (wood).
     this.add
       .existing(new Patch(this, 'paper', 4, L.tbar.y + 4, this.w - 8, L.tbar.h - 6, 0.5))
@@ -748,7 +750,7 @@ export class FormationScene extends Phaser.Scene {
 
   /** Everything: the board layer and the interactive kit objects (seals, chips, buttons). */
   private render() {
-    if (this.L.reserve.h < FE_RESERVE && reserveCount(this.draft) > 0) {
+    if (!this.ctx.fullDeployment && this.L.reserve.h < FE_RESERVE && reserveCount(this.draft) > 0) {
       this.clearViewNodes();
       this.initWithView();
       return;
@@ -796,14 +798,15 @@ export class FormationScene extends Phaser.Scene {
 
   private updateCounters() {
     const total = this.draft.cells.length;
-    // Open reserves (Combat V4): only the board is capped, so the counter is just how many squads there are.
-    if (this.counter)
+    if (this.counter) {
       setKitText(
         this.counter,
-        this.ctx.openReserves
-          ? `${arDigits(total)} فرق`
+        this.ctx.fullDeployment
+          ? `${arDigits(this.draft.cells.reduce((n, c) => n + c.size, 0))} جندي على اللوح`
           : `${arDigits(total)}/${arDigits(FORMATION.maxSquads)} فرق`,
       );
+      this.counter.setScale(Math.min(1, (this.ctx.fullDeployment ? 86 : 64) / this.counter.width));
+    }
   }
 
   private drawGrid() {
@@ -964,6 +967,7 @@ export class FormationScene extends Phaser.Scene {
       stroke: '#2b2118',
     });
     c.add([bg, t]);
+    if (t.width > 30) t.setScale(30 / t.width);
     c.setData('badgeText', t);
     return c;
   }
@@ -1016,6 +1020,7 @@ export class FormationScene extends Phaser.Scene {
     if (nextTier === entry.tier && entry.badgeText?.active) {
       entry.size = newSize;
       setKitText(entry.badgeText, arDigits(newSize));
+      entry.badgeText.setScale(Math.min(1, 30 / entry.badgeText.width));
       return;
     }
     const nextArt = this.squadArt(
@@ -1150,6 +1155,7 @@ export class FormationScene extends Phaser.Scene {
   }
 
   private drawReserve() {
+    if (this.ctx.fullDeployment) return;
     const { L } = this;
     const R = L.reserve;
     const g = this.add.graphics();
@@ -1178,13 +1184,10 @@ export class FormationScene extends Phaser.Scene {
       if (t.width > RESERVE_LABEL_W - 4) t.setScale((RESERVE_LABEL_W - 4) / t.width);
     let k = 0;
     const n = this.reserveSlots();
-    const open = isCombatV4();
-    for (const tile of reserveTiles(this.draft, open)) {
-      const i = tile.indexes[0] as number;
+    for (const i of reserveIndexes(this.draft)) {
       const s = this.draft.cells[i] as Draft['cells'][number];
       const r = reserveSlot(L, k++, n);
-      const picked =
-        this.sel?.kind === 'squad' && tile.indexes.includes((this.sel as { index: number }).index);
+      const picked = this.sel?.kind === 'squad' && this.sel.index === i;
       const bg = this.add.graphics();
       bg.fillStyle(WORLD.paper, 1).lineStyle(picked ? 3 : 1.5, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
@@ -1211,16 +1214,6 @@ export class FormationScene extends Phaser.Scene {
         selected: picked,
         inReserve: true,
       });
-      if (tile.indexes.length > 1) {
-        // A stack of reserve squads of one unit: the first one shows, with how many stand behind it.
-        const count = kitText(this, r.x + 3, r.y + 1, `×${arDigits(tile.indexes.length)}`, {
-          size: 12,
-          bold: true,
-          color: COLORS.cream,
-          stroke: '#2b2118',
-        }).setOrigin(0, 0);
-        this.layer?.add(count);
-      }
     }
     if (this.draft.cells.length < squadLimit(this.ctx) && !this.piecesMode) {
       const r = reserveSlot(L, k, n);
@@ -1233,7 +1226,7 @@ export class FormationScene extends Phaser.Scene {
   /** Slots drawn in the reserve strip: each reserve squad, plus the empty drop slot while there is room. */
   private reserveSlots(): number {
     const free = this.draft.cells.length < squadLimit(this.ctx) && !this.piecesMode ? 1 : 0;
-    return reserveTiles(this.draft, isCombatV4()).length + free;
+    return reserveIndexes(this.draft).length + free;
   }
 
   private drawTray() {
@@ -1482,18 +1475,21 @@ export class FormationScene extends Phaser.Scene {
       this.ui.push(b);
     };
     btn(0, 'تمام', () => this.select(null), 'grey');
-    btn(1, s.col === null ? 'للساحة' : 'للاحتياط', () => {
-      if (s.col !== null) {
-        this.apply(moveSquad(this.draft, ctx, index, null));
-        return;
-      }
-      const free = this.firstFreeCell();
-      if (!free) {
-        this.toast('مفيش خانة فاضية', 'bad');
-        return;
-      }
-      this.apply(moveSquad(this.draft, ctx, index, free));
-    });
+    if (ctx.fullDeployment) {
+      btn(1, 'أقصى عدد', () => step(sizeRange(this.draft, ctx, index).max));
+    } else
+      btn(1, s.col === null ? 'للساحة' : 'للاحتياط', () => {
+        if (s.col !== null) {
+          this.apply(moveSquad(this.draft, ctx, index, null));
+          return;
+        }
+        const free = this.firstFreeCell();
+        if (!free) {
+          this.toast('مفيش خانة فاضية', 'bad');
+          return;
+        }
+        this.apply(moveSquad(this.draft, ctx, index, free));
+      });
     btn(
       2,
       'شيل الفرقة',
@@ -1771,12 +1767,11 @@ export class FormationScene extends Phaser.Scene {
       const s = squadAt(this.draft, c);
       return s >= 0 ? { kind: 'squad', index: s } : { kind: 'cell', cell: c };
     }
-    if (inRect(this.L.reserve, x, y) && !this.piecesMode) {
+    if (!this.ctx.fullDeployment && inRect(this.L.reserve, x, y) && !this.piecesMode) {
       let k = 0;
       const n = this.reserveSlots();
-      for (const tile of reserveTiles(this.draft, isCombatV4())) {
-        if (inRect(reserveSlot(this.L, k++, n), x, y))
-          return { kind: 'squad', index: tile.indexes[0] as number };
+      for (const index of reserveIndexes(this.draft)) {
+        if (inRect(reserveSlot(this.L, k++, n), x, y)) return { kind: 'squad', index };
       }
       return { kind: 'reserve' };
     }
@@ -1828,7 +1823,10 @@ export class FormationScene extends Phaser.Scene {
     markDirty(this.game);
     const c = cellAt(this.L, x, y, COLS, ROWS);
     const next: Cell | 'reserve' | null =
-      c ?? (inRect(this.L.reserve, x, y) && pr.what.kind !== 'piece' ? 'reserve' : null);
+      c ??
+      (!this.ctx.fullDeployment && inRect(this.L.reserve, x, y) && pr.what.kind !== 'piece'
+        ? 'reserve'
+        : null);
     if (!sameHover(next, this.hover)) {
       this.hover = next;
       this.drawHighlight();
