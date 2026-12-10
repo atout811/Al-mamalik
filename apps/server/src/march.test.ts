@@ -308,7 +308,12 @@ describe('march: warning, raids and the return', () => {
     // Survivors depend on the battle's secret seed; the point is that they come home.
     expect(home2.spearman).toBeGreaterThan(0);
     expect((await army())?.status).toBe('done');
-    expect((await stockOf(kA))?.food ?? 0).toBeGreaterThan(foodBefore + (loot.food ?? 0) - 1);
+    // The stockpile is lazy and the raiders' upkeep drains food on the long road (economy v2 puts the
+    // starting food rate close to break-even), so `foodBefore` may have run dry by now. The loot must land on
+    // top of whatever is left: at least the loot itself, never more than the old stock plus the loot.
+    const foodAfter = (await stockOf(kA))?.food ?? 0;
+    expect(foodAfter).toBeGreaterThanOrEqual((loot.food ?? 0) - 1);
+    expect(foodAfter).toBeLessThanOrEqual(foodBefore + (loot.food ?? 0) + 1);
     await run();
     expect((await garrisonOf(home)).spearman).toBe(home2.spearman); // idempotent
   });

@@ -25,70 +25,69 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     id: 'levy',
     nameAr: 'حشد',
     pluralAr: 'حشد',
-    cost: { food: 20, wood: 10 },
+    cost: { food: 12, wood: 6 },
     seconds: 20,
     unlockLevel: 1,
-    upkeep: { food: 0.5, gold: 0 },
+    upkeep: { food: 0.3, gold: 0 },
   },
   spearman: {
     id: 'spearman',
     nameAr: 'رماحة',
     pluralAr: 'رماحة',
-    cost: { food: 30, wood: 25, iron: 5, gold: 5 },
+    cost: { food: 18, wood: 15, iron: 4 },
     seconds: 45,
     unlockLevel: 1,
-    upkeep: { food: 1, gold: 0.25 },
+    upkeep: { food: 0.6, gold: 0.15 },
   },
   swordsman: {
     id: 'swordsman',
     nameAr: 'سيّاف',
     pluralAr: 'سيافة',
-    cost: { food: 30, iron: 15, gold: 5 },
+    cost: { food: 18, iron: 10 },
     seconds: 50,
     unlockLevel: 1,
-    upkeep: { food: 1, gold: 0.25 },
+    upkeep: { food: 0.6, gold: 0.15 },
   },
   archer: {
     id: 'archer',
     nameAr: 'رامي',
     pluralAr: 'رماة',
-    cost: { food: 25, wood: 35, iron: 5, gold: 5 },
+    cost: { food: 15, wood: 20, iron: 3 },
     seconds: 50,
     unlockLevel: 1,
-    upkeep: { food: 1, gold: 0.25 },
+    upkeep: { food: 0.6, gold: 0.15 },
   },
   /**
-   * Combat V2 seasons only (`planTrain` refuses it elsewhere). A squad is 5 men (`FORMATION.squadMaxByUnit`);
-   * 5 catapults cost about the same as the 15-man archer squad (batch of 5: food 300, wood 500, iron 150, gold 75
-   * against 375/525/75/75), take the same barracks time (750 s) and the same upkeep (food 15, gold 3.75 per hour).
+   * Combat V2+ seasons only (`planTrain` refuses it elsewhere). A squad is 5 men (`FORMATION.squadMaxByUnit`);
+   * 5 catapults cost food 175, wood 300, iron 90, gold 50 and take 750 s at barracks L1.
    */
   catapult: {
     id: 'catapult',
     nameAr: 'منجنيق',
     pluralAr: 'مجانيق',
-    cost: { food: 60, wood: 100, iron: 30, gold: 15 },
+    cost: { food: 35, wood: 60, iron: 18, gold: 10 },
     seconds: 150,
     unlockLevel: 2,
-    upkeep: { food: 3, gold: 0.75 },
+    upkeep: { food: 1.8, gold: 0.45 },
   },
   healer: {
     id: 'healer',
     nameAr: 'حكيم',
     pluralAr: 'حكماء',
-    cost: { food: 40, wood: 20, gold: 20 },
+    cost: { food: 25, wood: 12, gold: 12 },
     seconds: 90,
     unlockLevel: 2,
-    upkeep: { food: 1, gold: 0.5 },
+    upkeep: { food: 0.6, gold: 0.3 },
   },
-  /** Combat V3 seasons only (`planTrain` refuses it elsewhere). */
+  /** Combat V3+ seasons only (`planTrain` refuses it elsewhere). */
   cavalry: {
     id: 'cavalry',
     nameAr: 'فارس',
     pluralAr: 'فرسان',
-    cost: { food: 45, iron: 25, gold: 20 },
+    cost: { food: 28, iron: 15, gold: 12 },
     seconds: 100,
     unlockLevel: 2,
-    upkeep: { food: 2, gold: 0.75 },
+    upkeep: { food: 1.2, gold: 0.45 },
   },
 };
 

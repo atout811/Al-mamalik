@@ -4,6 +4,8 @@ import {
   nextJournalAtFor,
   siteBuildMs,
   trainMs,
+  DECREES,
+  SITE_BUILDINGS,
   type InboxView,
   type KingdomEconomyView,
   type SeasonMapView,
@@ -197,6 +199,9 @@ it('warns before betraying, ends the pact, marks new offers and reports the publ
 
 it('settles the previous daily rate at the speed-scaled boundary and announces the next decree', async () => {
   const boundary = START + 6 * hour;
+  // Base food rate with no decree: the capital's farmland plus the 1★ farm seeded below add up to 4 star-levels at L1.
+  const foodRate = SITE_BUILDINGS.farmland.perStar * 4;
+  const harvest = DECREES.find((d) => d.effect === 'food')?.multiplier ?? 1;
   await db.query("update seasons set decrees_from = starts_at, map_seed = 'test-19' where id = $1", [
     season.seasonId,
   ]);
@@ -212,7 +217,7 @@ it('settles the previous daily rate at the speed-scaled boundary and announces t
   });
   const first = await map();
   expect(first.decree?.effect).toBe('food');
-  expect(first.economy?.stock.food.ratePerHour).toBeCloseTo(60);
+  expect(first.economy?.stock.food.ratePerHour).toBeCloseTo(foodRate * harvest);
   await db.query('update kingdoms set food_amount = 0, resources_updated_at = $2 where id = $1', [
     mine().id,
     iso(boundary - hour / 2),
@@ -220,7 +225,10 @@ it('settles the previous daily rate at the speed-scaled boundary and announces t
   now = boundary;
   const second = await map();
   expect(second.decree?.effect).toBe('wood');
-  expect(second.economy?.stock.food).toMatchObject({ amount: 30, ratePerHour: 48 });
+  expect(second.economy?.stock.food).toMatchObject({
+    amount: (foodRate * harvest) / 2,
+    ratePerHour: foodRate,
+  }); // half an hour settled at the old (decreed) rate
   expect((await get('journals')).json().journals[0].tomorrowDecree.effect).toBe('build');
 });
 

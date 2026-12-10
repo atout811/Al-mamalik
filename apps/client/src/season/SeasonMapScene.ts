@@ -1563,12 +1563,15 @@ export class SeasonMapScene extends AtlasScene {
         const own = mine !== null && r.ownerId === mine;
         const dim = r.fog === 'remembered';
         fill.fillStyle(colour, dim ? 0.1 : own ? 0.22 : 0.16).fillPoints(pts, true);
-        // Outer border of the kingdom: thick. Edges between two regions of the same owner: faint.
+        // Only the kingdom's outer frontier gets the thick owner-colour line (each side draws its own, inset into
+        // its own cell, so two touching kingdoms both stay readable). Seams between two regions of the same
+        // kingdom are left to the normal thin seam below.
+        // strokePoints' third argument closes the path: an open run must pass false, or Phaser draws a
+        // segment from its last point back to its first, which lies along the shared inner seam.
         for (const run of edgeRuns[i] ?? []) {
+          if (run.kind !== 'border') continue;
           const line = this.poly(inset(run.pts, centre, 0.955));
-          if (run.kind === 'border') bands.lineStyle(7, colour, dim ? 0.6 : 1);
-          else bands.lineStyle(2, colour, dim ? 0.2 : 0.3);
-          bands.strokePoints(line, run.closed, true);
+          bands.lineStyle(7, colour, dim ? 0.6 : 1).strokePoints(line, run.closed, run.closed);
         }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
@@ -1578,9 +1581,7 @@ export class SeasonMapScene extends AtlasScene {
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.72)), true);
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.45)), true);
       }
-      seams
-        .lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : owner ? 0.22 : 0.35)
-        .strokePoints(pts, true, true);
+      seams.lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : 0.35).strokePoints(pts, true, true);
     });
     bake.set('territory', [fill, seams, bands]);
   }

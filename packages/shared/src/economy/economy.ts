@@ -58,12 +58,14 @@ export function siteBuildCost(kind: MapSiteKind, level: number): StockCost {
   const cost: Partial<Record<StockResource, number>> = Object.fromEntries(
     Object.entries(SITE_BUILDINGS[kind].baseCost).map(([r, n]) => [r, round5(n * growth)]),
   );
-  if (level >= 2) {
+  if (level >= 2 && SITE_UPGRADE_GOLD_SHARE > 0) {
     for (const resource of ['wood', 'stone'] as const) {
       const material = cost[resource] ?? 0;
       const wages = round5(material * SITE_UPGRADE_GOLD_SHARE);
-      cost[resource] = material - wages;
-      cost.gold = (cost.gold ?? 0) + wages;
+      if (wages > 0) {
+        cost[resource] = material - wages;
+        cost.gold = (cost.gold ?? 0) + wages;
+      }
     }
   }
   return cost;

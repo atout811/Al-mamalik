@@ -40,6 +40,24 @@ describe('territoryEdgeRuns', () => {
   });
 });
 
+describe('territoryEdgeRuns frontier cases', () => {
+  it('two kingdoms touching: both sides keep a border run on the shared edge', () => {
+    const runs = territoryEdgeRuns(cells.slice(0, 2), ['a', 'b']);
+    expect(runs[0]).toEqual([{ kind: 'border', pts: cells[0], closed: true }]);
+    expect(runs[1]).toEqual([{ kind: 'border', pts: cells[1], closed: true }]);
+  });
+  it('a kingdom split by another gets a full border around each pocket', () => {
+    const runs = territoryEdgeRuns(cells, ['a', 'b', 'a']);
+    expect(runs[0]).toEqual([{ kind: 'border', pts: cells[0], closed: true }]);
+    expect(runs[2]).toEqual([{ kind: 'border', pts: cells[2], closed: true }]);
+  });
+  it('coast edges stay border while the shared same-owner edge is inner', () => {
+    const end = territoryEdgeRuns(cells, ['a', 'a', 'a'])[0] ?? [];
+    expect(end.filter((r) => r.kind === 'inner')).toHaveLength(1);
+    expect(end.filter((r) => r.kind === 'border')[0]?.pts).toHaveLength(4);
+  });
+});
+
 describe('zoom bands', () => {
   it('fades names between the two thresholds', () => {
     expect(nameAlpha(1, 1.1, 1.3)).toBe(0);

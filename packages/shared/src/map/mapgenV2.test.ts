@@ -29,6 +29,38 @@ describe('generateSeasonMap', () => {
     expect(() => generateSeasonMap(4.5, 'x')).toThrow(RangeError);
   });
 
+  it('puts gold veins on some normal land, uncommonly (decisions.md 2026-12-07)', () => {
+    let neutral = 0;
+    let gold = 0;
+    for (let s = 0; s < 20; s++) {
+      for (const r of generateSeasonMap(8, `gold-${s}`).regions) {
+        if (r.startOf !== null || r.richness === 'rich') continue;
+        neutral++;
+        gold += r.sites.filter((x) => x.kind === 'gold_vein').length;
+      }
+    }
+    expect(gold).toBeGreaterThan(0);
+    expect(gold / neutral).toBeLessThan(0.25);
+  });
+
+  it('gives every capital one 2★ site of each resource (comeback from the capital alone)', () => {
+    const kinds = ['farmland', 'forest', 'quarry', 'iron_mine', 'gold_vein'];
+    for (const players of [3, 8, 20]) {
+      for (const seed of ['cap-a', 'cap-b', 'cap-c']) {
+        const m = generateSeasonMap(players, seed);
+        for (const s of m.starts) {
+          const sites = m.regions[s.capital]!.sites;
+          expect(sites).toHaveLength(5);
+          for (const k of kinds) {
+            const of = sites.filter((x) => x.kind === k);
+            expect(of).toHaveLength(1);
+            expect(of[0]!.stars).toBe(2);
+          }
+        }
+      }
+    }
+  });
+
   for (const players of [3, 8, 12, 20]) {
     describe(`${players} players`, () => {
       const maps = ['alpha', 'beta', 'gamma'].map((seed) => generateSeasonMap(players, seed));
@@ -111,7 +143,6 @@ describe('generateSeasonMap', () => {
             expect(r.sites.length).toBeGreaterThanOrEqual(min);
             expect(r.sites.length).toBeLessThanOrEqual(max);
             if (r.richness === 'rich') expect(r.sites.some((s) => s.stars === 3)).toBe(true);
-            else expect(r.sites.some((s) => s.kind === 'gold_vein')).toBe(false);
           }
         }
       });

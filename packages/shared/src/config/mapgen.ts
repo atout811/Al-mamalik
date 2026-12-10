@@ -76,14 +76,14 @@ export const MAPGEN = {
     normal: [0.45, 0.45, 0.1],
     rich: [0.2, 0.5, 0.3],
   } as Record<Richness, readonly [number, number, number]>,
-  /** Kind weights for regular sites (gold veins are rare: only the rare site of a rich region, or the start). */
+  /** Kind weights for regular sites (gold veins are uncommon on normal land, rich regions still get a 3★ rare site). */
   kindWeights: {
     farmland: 1,
-    forest: 1,
-    quarry: 0.8,
-    iron_mine: 0.6,
-    pasture: 0.7,
-    gold_vein: 0,
+    forest: 1.35,
+    quarry: 0.85,
+    iron_mine: 0.9,
+    pasture: 0.55,
+    gold_vein: 0.25,
   } as Record<MapSiteKind, number>,
   /** The rare 3★ site of a rich region. */
   rareKindWeights: {
@@ -103,17 +103,18 @@ export const MAPGEN = {
     capital: [
       { kind: 'farmland', stars: 2 },
       { kind: 'forest', stars: 2 },
-      { kind: 'quarry', stars: 1 },
-      { kind: 'gold_vein', stars: 1 },
+      { kind: 'quarry', stars: 2 },
+      { kind: 'iron_mine', stars: 2 },
+      { kind: 'gold_vein', stars: 2 },
     ],
     extras: [
       [
         { kind: 'farmland', stars: 1 },
-        { kind: 'iron_mine', stars: 1 },
+        { kind: 'iron_mine', stars: 2 },
         { kind: 'pasture', stars: 1 },
       ],
       [
-        { kind: 'forest', stars: 1 },
+        { kind: 'forest', stars: 2 },
         { kind: 'quarry', stars: 1 },
         { kind: 'farmland', stars: 1 },
       ],

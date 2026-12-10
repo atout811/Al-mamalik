@@ -54,20 +54,18 @@ describe('train view', () => {
     expect(counterOf('levy')).toEqual({ beats: null, beatenBy: null });
   });
   it('caps what you can afford by stock and batch size', () => {
-    // spearman: food 30, wood 25, iron 5, gold 5 → food/gold 10, wood 12, iron 20
-    expect(affordableCount(eco(), 1, 'spearman', 0)).toBe(10);
-    expect(affordableCount(eco(), 1, 'levy', 0)).toBe(15); // wood 300/10=30, food 300/20=15
-    expect(affordableCount(eco({ stock: { ...eco().stock, food: stock(3000) } }), 1, 'levy', 0)).toBe(20);
+    // spearman (2026-12-07, no gold): food 18, wood 15, iron 4 → food 16, wood 20, iron 25
+    expect(affordableCount(eco(), 1, 'spearman', 0)).toBe(16);
+    // levy: food 12, wood 6 → food 25, wood 50, then the batch size caps it
+    expect(affordableCount(eco(), 1, 'levy', 0)).toBe(20);
+    expect(affordableCount(eco({ stock: { ...eco().stock, food: stock(30) } }), 1, 'levy', 0)).toBe(2);
   });
   it('names what is short', () => {
-    expect(trainSummary(eco(), 1, 'spearman', 20, 0).short.map((s) => s.id)).toEqual([
-      'food',
-      'wood',
-      'gold',
-    ]);
+    expect(trainSummary(eco(), 1, 'spearman', 25, 0).short.map((s) => s.id)).toEqual(['food', 'wood']);
+    // Tier-1 units cost no gold since 2026-12-07, so an empty treasury does not block them.
     const noGold = eco({ stock: { ...eco().stock, gold: stock(0) } });
-    expect(affordableCount(noGold, 1, 'spearman', 0)).toBe(0);
-    expect(affordableCount(noGold, 1, 'levy', 0)).toBe(15);
+    expect(affordableCount(noGold, 1, 'spearman', 0)).toBe(16);
+    expect(affordableCount(noGold, 1, 'levy', 0)).toBe(20);
   });
   it('explains refusals', () => {
     expect(trainBlocker(eco(), region(1), 'healer', 1)).toContain('مستوى');

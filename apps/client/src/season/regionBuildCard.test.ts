@@ -11,7 +11,7 @@ vi.mock('phaser', () => ({
   },
 }));
 
-import { buildTabBlocks, regionTabsGeometry } from './regionBuildCard.ts';
+import { buildTabBlocks, regionTabsGeometry, siteButtonLabel } from './regionBuildCard.ts';
 import { regionCardModel } from './regionCard.ts';
 import { trainBlocks, trainStripGeometry } from './trainCard.ts';
 
@@ -110,6 +110,37 @@ describe('Unified Region Sheet & Zero-Scroll Trainer', () => {
         });
       }
     }
+  });
+
+  it('labels lanes chips, the stars hint and the upgrade button clearly', () => {
+    const noop = () => undefined;
+    const blocks = buildTabBlocks(makeRegion(false), {
+      economy,
+      faction: 'blue',
+      now: T0,
+      busy: false,
+      expandedSlot: null,
+      confirmCancel: null,
+      onExpandSlot: noop,
+      onOrder: noop,
+      onCancelBuild: noop,
+      onExplain: noop,
+      onOpenTrain: noop,
+    });
+    const chips = blocks.find((b) => b.k === 'chips');
+    const labels = chips && chips.k === 'chips' ? chips.items.map((c) => c.label) : [];
+    expect(labels).toContain('بنّايين شغالين ٠ من ٢');
+    expect(labels.some((l) => l.startsWith('بنّا العاصمة'))).toBe(!!makeRegion(false).isCapital);
+    expect(blocks.some((b) => b.k === 'text' && b.text.includes('غنى الأرض'))).toBe(true);
+  });
+
+  it('siteButtonLabel names the target level, time, and missing resource', () => {
+    const up = { id: 'upgrade', kind: 'upgrade', label: 'رقّي', durationMs: 20 * 60_000 } as const;
+    expect(siteButtonLabel(up, 1)).toBe('رقّي لمستوى ٢ (٢٠ د)');
+    expect(siteButtonLabel({ ...up, short: [{ id: 'iron', need: 5 }] }, 1)).toBe('ناقص حديد');
+    expect(siteButtonLabel({ id: 'build', kind: 'build', label: 'ابني', durationMs: 60_000 }, 0)).toBe(
+      'ابني (١ د)',
+    );
   });
 
   it('places slot buildings above resource sites and expands empty slots into a 2x2 grid', () => {

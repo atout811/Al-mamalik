@@ -157,10 +157,10 @@ describe('train', () => {
     clock += trainMs('archer', 8, 1) + MIN;
     await processDueEvents(db, clock, {});
     const e = eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) }));
-    expect(e.upkeep).toEqual({ food: 8, gold: 2 });
+    expect(e.upkeep).toEqual({ food: 4.8, gold: 1.2 });
     const map = await getMap();
     const prod = map.regions.find((r) => r.id === regionId)?.economy?.production;
-    expect(e.stock.food.ratePerHour).toBeCloseTo((prod?.food ?? 0) - 8);
+    expect(e.stock.food.ratePerHour).toBeCloseTo((prod?.food ?? 0) - 4.8);
   });
 
   it('refuses locked units, big batches, a full queue and poor kingdoms; cancel refunds', async () => {
@@ -177,7 +177,7 @@ describe('train', () => {
     expect(paid.food.amount).toBeLessThan(start.food.amount);
     const cancelled = eco(await post(`train/${waiting?.id}/cancel`));
     expect(cancelled.training).toHaveLength(1);
-    expect(cancelled.stock.wood.amount).toBeCloseTo(paid.wood.amount + 50, 0);
+    expect(cancelled.stock.wood.amount).toBeCloseTo(paid.wood.amount + 30, 0);
     expect((await post(`train/${waiting?.id}/cancel`)).statusCode).toBe(409);
     // fill the queue, then one more is refused
     for (let i = 0; i < 3; i++)
@@ -204,7 +204,7 @@ describe('train', () => {
     const out = eco(await post(`train/${running?.id}/cancel`));
     expect(out.training).toHaveLength(1);
     expect(out.training[0]?.status).toBe('in_progress');
-    expect(TRAIN_UNITS.levy.cost.food).toBe(20);
+    expect(TRAIN_UNITS.levy.cost.food).toBe(12);
   });
 });
 
@@ -244,7 +244,7 @@ describe('starvation', () => {
 describe('unpaid wages', () => {
   const setup = async (gold: number) => {
     const { region, me } = await capital();
-    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 200)`, [
+    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 500)`, [
       region.id,
     ]);
     await db.query(`update kingdoms set gold_amount = $3, resources_updated_at = $2 where id = $1`, [
@@ -264,12 +264,12 @@ describe('unpaid wages', () => {
   it('with no gold the soldiers desert 2% an hour; a recompute adds no extra loss', async () => {
     const { region, me } = await setup(0);
     await processDueEvents(db, clock + 1, {});
-    expect((await garrisonOf(region.id)).archer).toBe(196);
+    expect((await garrisonOf(region.id)).archer).toBe(490);
     await db.transaction((tx) => recomputeEconomy(tx, me.id, clock + 10 * MIN));
     await processDueEvents(db, clock + 30 * MIN, {});
-    expect((await garrisonOf(region.id)).archer).toBe(196);
+    expect((await garrisonOf(region.id)).archer).toBe(490);
     await processDueEvents(db, clock + HOUR + 5, {});
-    expect((await garrisonOf(region.id)).archer).toBe(192);
+    expect((await garrisonOf(region.id)).archer).toBe(480);
     expect((await wages(me.id)).map((w) => w.data.stage)).toEqual(['desertion']);
     // Gold is already gone: no "gold is running out" warning is scheduled or sent.
     await processDueEvents(db, clock + 7 * HOUR, {});
@@ -277,7 +277,7 @@ describe('unpaid wages', () => {
   });
 
   it('warns once before gold runs out', async () => {
-    const { me } = await setup(100);
+    const { me } = await setup(30);
     await processDueEvents(db, clock + 1, {});
     expect((await wages(me.id)).map((w) => w.data.stage)).toEqual(['low']);
   });

@@ -589,8 +589,6 @@ export function checkSeasonMap(map: SeasonMapV2): string[] {
         bad.push(`${where} ${r.richness} with ${r.sites.length} sites`);
       if (r.richness === 'rich' && !r.sites.some((s) => s.stars === 3))
         bad.push(`${where} rich without a 3★`);
-      if (r.richness !== 'rich' && r.sites.some((s) => s.kind === 'gold_vein'))
-        bad.push(`${where} gold vein outside a rich region`);
       if (!Object.values(r.bandits).some((c) => (c ?? 0) > 0)) bad.push(`${where} neutral without bandits`);
     } else if (Object.keys(r.bandits).length) bad.push(`${where} start region with bandits`);
   }

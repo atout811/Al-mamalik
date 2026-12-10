@@ -33,16 +33,16 @@ export interface SiteBuildingDef {
 
 /** The building that stands on each site kind, and what it makes. */
 export const SITE_BUILDINGS: Readonly<Record<MapSiteKind, SiteBuildingDef>> = {
-  farmland: { nameAr: 'مزرعة', resource: 'food', perStar: 12, baseCost: { wood: 50, stone: 20 } },
-  forest: { nameAr: 'حطّاب', resource: 'wood', perStar: 8, baseCost: { wood: 30, stone: 30 } },
-  quarry: { nameAr: 'محجر', resource: 'stone', perStar: 5, baseCost: { wood: 60, stone: 10 } },
-  iron_mine: { nameAr: 'منجم حديد', resource: 'iron', perStar: 5, baseCost: { wood: 70, stone: 40 } },
-  // v2 has no horses: a pasture feeds the kingdom at half a farm's rate (decisions.md, step 4).
-  pasture: { nameAr: 'زريبة', resource: 'food', perStar: 6, baseCost: { wood: 40, stone: 10 } },
+  farmland: { nameAr: 'مزرعة', resource: 'food', perStar: 14, baseCost: { wood: 50, stone: 20 } },
+  forest: { nameAr: 'حطّاب', resource: 'wood', perStar: 12, baseCost: { wood: 30, stone: 30 } },
+  quarry: { nameAr: 'محجر', resource: 'stone', perStar: 7, baseCost: { wood: 60, stone: 10 } },
+  iron_mine: { nameAr: 'منجم حديد', resource: 'iron', perStar: 9, baseCost: { wood: 70, stone: 40 } },
+  // v2 has no horses: a pasture feeds the kingdom at ~half a farm's rate (decisions.md, step 4).
+  pasture: { nameAr: 'زريبة', resource: 'food', perStar: 8, baseCost: { wood: 40, stone: 10 } },
   gold_vein: {
     nameAr: 'منجم دهب',
     resource: 'gold',
-    perStar: 14,
+    perStar: 18,
     baseCost: { wood: 80, stone: 60, iron: 20 },
   },
 };
@@ -52,8 +52,8 @@ export const SITE_MAX_LEVEL = 5;
 /** Output multiplier by level (index = level; level 0 = nothing built). */
 export const SITE_LEVEL_OUTPUT: readonly number[] = [0, 1, 1.8, 2.6, 3.4, 4.2];
 export const SITE_COST_GROWTH = 2.6;
-/** Share of rounded wood/stone upgrade costs paid in gold (L2+ only). */
-export const SITE_UPGRADE_GOLD_SHARE = 0.1;
+/** Share of rounded wood/stone upgrade costs paid in gold (L2+ only; 0 = gold-free construction). */
+export const SITE_UPGRADE_GOLD_SHARE = 0;
 /** Build time by target level, minutes (index = level). Level 1 takes minutes, high levels hours (GDD §6). */
 export const SITE_BUILD_MINUTES: readonly number[] = [0, 3, 20, 60, 150, 300];
 
@@ -69,35 +69,35 @@ export const SLOT_BUILDING_DEFS: Readonly<Record<SlotBuilding, SlotBuildingDef>>
   barracks: {
     nameAr: 'ثكنة',
     costs: [
-      { wood: 110, stone: 70, gold: 20 },
-      { wood: 225, stone: 160, iron: 40, gold: 45 },
-      { wood: 450, stone: 315, iron: 100, gold: 145 },
+      { wood: 120, stone: 80 },
+      { wood: 250, stone: 180, iron: 40 },
+      { wood: 500, stone: 350, iron: 100 },
     ],
     minutes: [10, 60, 180],
   },
   fort: {
     nameAr: 'حصن',
     costs: [
-      { wood: 90, stone: 135, gold: 25 },
-      { wood: 180, stone: 360, iron: 60, gold: 60 },
-      { wood: 315, stone: 675, iron: 150, gold: 210 },
+      { wood: 100, stone: 150 },
+      { wood: 200, stone: 400, iron: 60 },
+      { wood: 350, stone: 750, iron: 150 },
     ],
     minutes: [15, 90, 240],
   },
   watchtower: {
     nameAr: 'برج مراقبة',
     costs: [
-      { wood: 110, stone: 55, gold: 15 },
-      { wood: 215, stone: 125, iron: 40, gold: 40 },
+      { wood: 120, stone: 60 },
+      { wood: 240, stone: 140, iron: 40 },
     ],
     minutes: [20, 75],
   },
   storehouse: {
     nameAr: 'مخزن',
     costs: [
-      { wood: 90, stone: 55, gold: 15 },
-      { wood: 200, stone: 135, gold: 35 },
-      { wood: 405, stone: 290, iron: 50, gold: 75 },
+      { wood: 100, stone: 60 },
+      { wood: 220, stone: 150 },
+      { wood: 450, stone: 320, iron: 50 },
     ],
     minutes: [8, 45, 150],
   },

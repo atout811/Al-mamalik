@@ -7,6 +7,7 @@ import type Phaser from 'phaser';
 import {
   SITE_BUILDINGS,
   SLOT_BUILDING_DEFS,
+  STOCK_RESOURCE_NAMES,
   STOCK_RESOURCES,
   type BuildQueueEntryView,
   type KingdomEconomyView,
@@ -356,7 +357,7 @@ function queuedBuildRow(entry: BuildQueueEntryView, title: string, artKey: strin
       const btnW = 104;
       const right = w - 58;
       const room = right - btnW - 14;
-      const head = kitText(scene, right, 22, `${title} · م ${arDigits(entry.targetLevel)}`, {
+      const head = kitText(scene, right, 22, `${title} · مستوى ${arDigits(entry.targetLevel)}`, {
         size: 15,
         bold: true,
       }).setOrigin(1, 0.5);
@@ -628,10 +629,16 @@ function builtSlotRow(
       }
       const tx = w - 58;
       const room = tx - 12;
-      const title = kitText(scene, tx, 20, `${SLOT_BUILDING_DEFS[building].nameAr} · م ${arDigits(level)}`, {
-        size: 16,
-        bold: true,
-      }).setOrigin(1, 0.5);
+      const title = kitText(
+        scene,
+        tx,
+        20,
+        `${SLOT_BUILDING_DEFS[building].nameAr} · مستوى ${arDigits(level)}`,
+        {
+          size: 16,
+          bold: true,
+        },
+      ).setOrigin(1, 0.5);
       if (title.width > room) title.setScale(room / title.width);
       const eff = kitText(scene, tx, 40, SLOT_EFFECT[building](level), {
         size: 12,
@@ -706,6 +713,19 @@ function builtSlotRow(
   };
 }
 
+/** Site CTA text: names the target level, or the missing resource when the button is greyed out. */
+export function siteButtonLabel(o: RingOption, level: number): string {
+  if (!o.blocked && o.short?.length) {
+    return `ناقص ${o.short
+      .slice(0, 2)
+      .map((x) => STOCK_RESOURCE_NAMES[x.id])
+      .join(' و')}`;
+  }
+  const base = o.kind === 'upgrade' ? `رقّي لمستوى ${arDigits(level + 1)}` : o.label;
+  // Parentheses, not "·": in RTL Phaser text the level and the time digits ran together on the playtest screenshot.
+  return o.durationMs ? `${base} (${shortTime(o.durationMs)})` : base;
+}
+
 type SiteRowData = {
   r: MapViewRegion;
   position: number;
@@ -759,7 +779,12 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
             .setDisplaySize(16, 16),
         );
       }
-      const titleText = level > 0 ? `${def.nameAr} · م ${arDigits(level)}` : def.nameAr;
+      row.add(
+        kitText(scene, 44, 35, 'غنى الأرض', { size: 10, color: COLORS.inkSoft, align: 'center' }).setOrigin(
+          0.5,
+        ),
+      );
+      const titleText = level > 0 ? `${def.nameAr} · مستوى ${arDigits(level)}` : def.nameAr;
       const title = kitText(scene, tx, 20, titleText, { size: 15, bold: true }).setOrigin(1, 0.5);
       if (title.width > tx - 72) title.setScale((tx - 72) / title.width);
       const rateStr =
@@ -776,12 +801,10 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
       let btn: Phaser.GameObjects.Container | null = null;
       let cost: Phaser.GameObjects.Container | null = null;
       const btnY = h - 46;
-      const btnW = 122;
+      const btnW = 150;
       if (primary) {
         const off = ui.busy || !!primary.blocked || !!primary.short?.length;
-        const label = primary.durationMs
-          ? `${primary.label} (${shortTime(primary.durationMs)})`
-          : primary.label;
+        const label = siteButtonLabel(primary, level);
         btn = actionPill(scene, 10, btnY, btnW, 40, label, off ? 'grey' : 'blue', scrolled, () => {
           const d = (latest().data as SiteRowData | undefined) ?? data;
           if (d.ui.busy || !d.primary) return;
@@ -804,9 +827,7 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
       const d = (latest().data as SiteRowData | undefined) ?? data;
       if (ch.btn && d.primary) {
         const off = d.ui.busy || !!d.primary.blocked || !!d.primary.short?.length;
-        const label = d.primary.durationMs
-          ? `${d.primary.label} (${shortTime(d.primary.durationMs)})`
-          : d.primary.label;
+        const label = siteButtonLabel(d.primary, d.r.sites?.[d.position]?.level ?? 0);
         patchActionPill(ch.btn, label, off ? 'grey' : 'blue');
         if (d.primary.cost) {
           const shortSet = new Set(d.primary.short?.map((s) => s.id) ?? []);
@@ -843,9 +864,9 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
           : null;
   const infoChips: { label: string }[] = [
     ...(landChip ? [{ label: landChip }] : []),
-    { label: `عمّال ${arDigits(lanes.main.active)}/${arDigits(lanes.main.maxActive)}` },
+    { label: `بنّايين شغالين ${arDigits(lanes.main.active)} من ${arDigits(lanes.main.maxActive)}` },
     ...(r.isCapital
-      ? [{ label: `العاصمة ${arDigits(lanes.capital.active)}/${arDigits(lanes.capital.maxActive)}` }]
+      ? [{ label: `بنّا العاصمة ${arDigits(lanes.capital.active)} من ${arDigits(lanes.capital.maxActive)}` }]
       : []),
   ];
 
@@ -910,6 +931,14 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
   // Section 2: Resource sites
   const sites = r.sites ?? [];
   blocks.push({ k: 'heading', text: 'مواقع الموارد' });
+  if (sites.length) {
+    blocks.push({
+      k: 'text',
+      text: 'النجوم = غنى الأرض وثابتة · المستوى = مبناك وبيترقّى',
+      tone: 'muted',
+      size: 12,
+    });
+  }
   if (!sites.length) {
     blocks.push({ k: 'text', text: 'مفيش مواقع موارد هنا.', tone: 'muted', size: 14 });
   } else {

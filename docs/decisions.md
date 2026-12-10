@@ -720,3 +720,17 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 ## 2026-12-09: Combat V4 open reserves (owner-approved)
 
 - V4 counted reserves inside the 8-squad cap, so a 600-troop mixed army fielded only 375. Hesham approved for `combatV4` seasons: the cap (attack 8, defence 6–8 by fort) applies to board squads only; every other committed soldier forms reserve squads (up to each unit's squad max) that enter as board squads fall. Safety ceiling 96 squads per side (`BATTLE_SIM_V4.maxSquadsPerSide`). Saved formations get leftover troops added as reserves at battle time (players cannot hold troops out). The V4 home guard joins as levy reserve squads without trimming. Editor shows same-unit reserves as one stacked "×N" tile. V1–V3 unchanged. For Combat V5, troop count stays uncapped and the board-squad cap will scale with arena size after phone testing (direction, not yet a rule).
+
+## 2026-12-07: economy & recruitment rebalance — gold-free construction, higher production, lower training/upkeep (owner decision)
+
+- Supersedes the 2026-12-06 gold-in-construction rebalance after live-season playtest feedback (gold veins too scarce for universal gold sinks, wood/iron too tight for distributed regional garrisons and Combat V5 army diversity).
+- **Gold-free construction:** `SITE_UPGRADE_GOLD_SHARE = 0` (site upgrades L2+ and all slot buildings cost wood/stone/iron only, zero gold). Gold is reserved for army upkeep, Tier-2 unit recruitment (`healer`, `cavalry`, `catapult`), expansion admin (7+ regions), and a future gold shop.
+- **Higher production (`perStar`):** `farmland` 14, `pasture` 8, `forest` 12 (+50%), `quarry` 7, `iron_mine` 9 (+80%), `gold_vein` 18 (+29%). Effective immediately on running seasons; stockpile 12h cap scales automatically.
+- **Lower recruitment costs & upkeep (~40%):** Tier-1 units (`levy`, `spearman`, `swordsman`, `archer`) require zero gold to recruit; all unit recruitment costs and hourly food/gold upkeep reduced by ~40% (`config/training.ts`).
+- **Map generation (`config/mapgen.ts`, new seasons):** starting extra `iron_mine` and `forest` raised to `2★`; neutral `kindWeights` updated to `forest: 1.35, quarry: 0.85, iron_mine: 0.9, pasture: 0.55, gold_vein: 0.25`.
+
+## 2026-12-10: capital starts with every resource at 2★; clearer region sheet; kingdom frontier only (owner decision)
+
+- **Capital start sites (new seasons):** `MAPGEN.startSites.capital` = farmland, forest, quarry, iron_mine, gold_vein, all 2★ (was farmland 2★, forest 2★, quarry 1★, gold_vein 1★). Purpose: a player who loses every other region can come back from the capital alone (design rule 4). Extras unchanged. Supersedes the capital line of the step-3 start-sites decision.
+- **Region sheet wording (owner feedback from the live season):** site rows read `· مستوى N` instead of `· م N`; stars get the caption `غنى الأرض` and the section a hint line that stars are fixed land richness and level is the building; site buttons read `رقّي لمستوى N (time)`, or `ناقص <resource>` when short; build-lane chips read `بنّايين شغالين X من ٢` and `بنّا العاصمة X من ١`.
+- **Map borders:** the thick owner-colour line is drawn only on a kingdom's outer frontier; seams between two regions of the same kingdom use the normal thin seam (supersedes the faint same-owner inner lines of the 2026-12-09 declutter, item D).

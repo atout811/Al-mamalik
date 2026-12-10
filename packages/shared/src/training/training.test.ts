@@ -20,7 +20,7 @@ describe('planTrain', () => {
     expect(p).toMatchObject({
       ok: true,
       startsNow: true,
-      cost: { food: 300, wood: 250, iron: 50, gold: 50 },
+      cost: { food: 180, wood: 150, iron: 40 },
     });
     expect(p.ok && p.durationMs).toBe(10 * 45 * 1000);
   });
@@ -43,14 +43,14 @@ describe('planTrain', () => {
   it('refunds all while waiting and half once running', () => {
     const paid = trainCost('spearman', 5);
     expect(trainRefund(paid, 'queued')).toEqual(paid);
-    expect(trainRefund(paid, 'in_progress')).toEqual({ food: 75, wood: 62, iron: 12, gold: 12 });
+    expect(trainRefund(paid, 'in_progress')).toEqual({ food: 45, wood: 37, iron: 10 });
   });
 });
 
 describe('upkeep', () => {
   it('home soldiers eat and cost salary; abroad food doubles, gold does not', () => {
-    expect(upkeepPerHour({ spearman: 10 })).toEqual({ food: 10, gold: 2.5 });
-    expect(upkeepPerHour({}, { spearman: 10 })).toEqual({ food: 20, gold: 2.5 });
+    expect(upkeepPerHour({ spearman: 10 })).toEqual({ food: 6, gold: 1.5 });
+    expect(upkeepPerHour({}, { spearman: 10 })).toEqual({ food: 12, gold: 1.5 });
     expect(upkeepPerHour({ levy: 10 }).gold).toBe(0);
   });
   it('net rate subtracts upkeep and food can run out', () => {

@@ -35,9 +35,9 @@ const T0 = Date.UTC(2026, 11, 1, 12);
 describe('production', () => {
   it('scales with stars and level, nothing before the first build', () => {
     expect(siteOutputPerHour('farmland', 2, 0)).toBe(0);
-    expect(siteOutputPerHour('farmland', 1, 1)).toBe(12);
-    expect(siteOutputPerHour('farmland', 2, 1)).toBe(24);
-    expect(siteOutputPerHour('farmland', 3, 3)).toBeCloseTo(3 * 12 * 2.6);
+    expect(siteOutputPerHour('farmland', 1, 1)).toBe(14);
+    expect(siteOutputPerHour('farmland', 2, 1)).toBe(28);
+    expect(siteOutputPerHour('farmland', 3, 3)).toBeCloseTo(3 * 14 * 2.6);
   });
 
   it('pasture makes a little food', () => {
@@ -69,22 +69,25 @@ describe('production', () => {
     expect(slotMaxLevel('fort')).toBe(3);
   });
 
-  it('shifts material costs into gold without raising total costs or blocking level-one recovery', () => {
+  it('keeps site upgrades and slot buildings gold-free', () => {
     for (const kind of MAP_SITE_KINDS) {
       expect(siteBuildCost(kind, 1)).toEqual(SITE_BUILDINGS[kind].baseCost);
       for (let level = 2; level <= 5; level++) {
-        const old = Object.values(SITE_BUILDINGS[kind].baseCost).reduce(
+        const expectedTotal = Object.values(SITE_BUILDINGS[kind].baseCost).reduce(
           (sum, amount) => sum + Math.round(((amount ?? 0) * SITE_COST_GROWTH ** (level - 1)) / 5) * 5,
           0,
         );
         const cost = siteBuildCost(kind, level);
-        expect(Object.values(cost).reduce((sum, amount) => sum + (amount ?? 0), 0)).toBe(old);
-        expect(cost.gold).toBeGreaterThan(0);
+        expect(Object.values(cost).reduce((sum, amount) => sum + (amount ?? 0), 0)).toBe(expectedTotal);
+        expect(cost.gold).toBeUndefined();
       }
     }
-    expect(siteBuildCost('farmland', 2)).toEqual({ wood: 115, stone: 45, gold: 20 });
-    expect(slotBuildCost('barracks', 1)).toEqual({ wood: 110, stone: 70, gold: 20 });
-    expect(slotBuildCost('fort', 3)).toEqual({ wood: 315, stone: 675, iron: 150, gold: 210 });
+    for (const b of SLOT_BUILDINGS) {
+      for (let l = 1; l <= slotMaxLevel(b); l++) expect(slotBuildCost(b, l).gold).toBeUndefined();
+    }
+    expect(siteBuildCost('farmland', 2)).toEqual({ wood: 130, stone: 50 });
+    expect(slotBuildCost('barracks', 1)).toEqual({ wood: 120, stone: 80 });
+    expect(slotBuildCost('fort', 3)).toEqual({ wood: 350, stone: 750, iron: 150 });
   });
 
   it('no single cost needs more than the storehouse-free floor at low levels', () => {
@@ -113,14 +116,14 @@ describe('kingdom economy', () => {
   const eco = kingdomEconomy({ kingdomId: 'k', capitalId: 'cap', regions, roads });
 
   it('sums own regions only', () => {
-    expect(eco.ratePerHour.food).toBe(24);
-    expect(eco.ratePerHour.wood).toBe(8);
+    expect(eco.ratePerHour.food).toBe(28);
+    expect(eco.ratePerHour.wood).toBe(12);
     expect(eco.regions.has('enemy')).toBe(false);
   });
 
   it('a region cut off from the capital produces half', () => {
     expect(eco.regions.get('far')?.supplied).toBe(false);
-    expect(eco.regions.get('far')?.production.stone).toBe(2.5);
+    expect(eco.regions.get('far')?.production.stone).toBe(3.5);
     expect(eco.regions.get('near')?.supplied).toBe(true);
   });
 
@@ -134,7 +137,7 @@ describe('kingdom economy', () => {
 
   it('no capital means nothing is supplied', () => {
     const e = kingdomEconomy({ kingdomId: 'k', capitalId: null, regions, roads });
-    expect(e.ratePerHour.food).toBe(12);
+    expect(e.ratePerHour.food).toBe(14);
   });
 });
 
