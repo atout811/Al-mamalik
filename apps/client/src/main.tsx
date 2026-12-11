@@ -5,7 +5,7 @@ import { App } from './App.tsx';
 import { takeInviteFromUrl } from './screens/Rooms.tsx';
 import { DEMO } from './demo.ts';
 import { SharedReplay } from './share/SharedReplay.tsx';
-import { registerServiceWorker } from './push.ts';
+import { registerServiceWorker, startPresence } from './push.ts';
 import { PLAYTEST_CLIENT } from './playtest.ts';
 import { listenForAudioGestures } from './ui/sound.ts';
 import './styles.css';
@@ -63,3 +63,4 @@ createRoot(root).render(
 );
 
 if (!PLAYTEST_CLIENT) void registerServiceWorker();
+if (!DEMO) startPresence();

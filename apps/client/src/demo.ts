@@ -852,6 +852,7 @@ export const demoApi = {
   pushKey: () => Promise.resolve({ publicKey: null }),
   pushSubscribe: () => Promise.resolve({}),
   pushUnsubscribe: () => Promise.resolve({}),
+  presence: () => Promise.resolve(),
   seasons: () => Promise.resolve({ seasons: [w().season], serverNow: Date.now(), seasonAdmin: false }),
   join: () => Promise.resolve({ kingdomId: 'k0', pending: false }),
   startSeason: () => Promise.resolve({ result: 'unchanged' }),

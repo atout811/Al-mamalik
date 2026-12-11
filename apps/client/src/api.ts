@@ -94,6 +94,21 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return json as T;
 }
 
+/**
+ * Tells the server whether the game is on screen, so it holds back push notifications meanwhile.
+ * Silent: skipped when logged out, never throws, and survives the page closing (keepalive).
+ */
+async function reportPresence(active: boolean): Promise<void> {
+  const token = playtestToken ?? (await supabase?.auth.getSession())?.data.session?.access_token;
+  if (!token) return;
+  await fetch(`${BASE}/presence`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ active }),
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
 export const getPlaytestClock = () =>
   request<{ gameNow: number; speed: number; paused: boolean }>('GET', '/dev/clock');
 
@@ -623,6 +638,7 @@ const realApi = {
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
     request<unknown>('PUT', '/push/subscription', sub),
   pushUnsubscribe: (endpoint: string) => request<unknown>('DELETE', '/push/subscription', { endpoint }),
+  presence: reportPresence,
   seasons: () =>
     request<{ seasons: SeasonSummary[]; serverNow: number; seasonAdmin: boolean }>('GET', '/seasons'),
   startSeason: (seasonId: string) => request<{ result: string }>('POST', `/admin/seasons/${seasonId}/start`),

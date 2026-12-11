@@ -113,6 +113,38 @@ describe('outbox', () => {
     expect(await drainPushOutbox(db, counting, new Date(clock))).toBe(1);
   });
 
+  it('holds back pushes while the game is open, and sends again once it is closed', async () => {
+    await subscribe();
+    const presence = (active: boolean) =>
+      app.inject({ method: 'PUT', url: '/presence', headers, payload: { active } });
+    expect((await presence(true)).statusCode).toBe(204);
+
+    let calls = 0;
+    const send: PushSender = async () => void (calls += 1);
+    await enqueuePush(db, USER, { title: 't', body: 'open', url: '/' });
+    expect(await drainPushOutbox(db, send, new Date(clock))).toBe(0);
+    expect(calls).toBe(0);
+    expect(await pending()).toBe(0); // done, not retried later
+    const [row] = await db.query<{ last_error: string }>('select last_error from push_outbox');
+    expect(row?.last_error).toBe('in_app');
+
+    // A report that stopped arriving (phone killed the app) expires on its own.
+    clock += 76_000;
+    await enqueuePush(db, USER, { title: 't', body: 'stale', url: '/' });
+    expect(await drainPushOutbox(db, send, new Date(clock))).toBe(1);
+
+    await presence(true);
+    await presence(false);
+    await enqueuePush(db, USER, { title: 't', body: 'closed', url: '/' });
+    expect(await drainPushOutbox(db, send, new Date(clock))).toBe(1);
+    expect(calls).toBe(2);
+  });
+
+  it('needs login to report presence', async () => {
+    const res = await app.inject({ method: 'PUT', url: '/presence', payload: { active: true } });
+    expect(res.statusCode).toBe(401);
+  });
+
   it('marks a message done when the player has no devices', async () => {
     await enqueuePush(db, USER, { title: 't', body: 'b', url: '/' });
     const send: PushSender = async () => {

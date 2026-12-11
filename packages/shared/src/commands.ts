@@ -36,6 +36,10 @@ export type PushSubscriptionCommand = z.infer<typeof PushSubscriptionCommand>;
 export const PushUnsubscribeCommand = z.object({ endpoint: z.string().url().max(1000) });
 export type PushUnsubscribeCommand = z.infer<typeof PushUnsubscribeCommand>;
 
+/** The game is open on screen (true) or was hidden/closed (false). While open, no push is sent. */
+export const PresenceCommand = z.strictObject({ active: z.boolean() });
+export type PresenceCommand = z.infer<typeof PresenceCommand>;
+
 export const CreateRoomCommand = z.strictObject({ name: name(ROOM.nameMin, ROOM.nameMax) });
 export type CreateRoomCommand = z.infer<typeof CreateRoomCommand>;
 

@@ -15,6 +15,7 @@ import {
   JoinRoomCommand,
   PushSubscriptionCommand,
   PushUnsubscribeCommand,
+  PresenceCommand,
   STORAGE_HOURS,
   InboxSeenCommand,
   ShieldCommand,
@@ -64,7 +65,7 @@ import {
 } from './services/formations.ts';
 import { listInbox, markInboxSeen } from './services/inbox.ts';
 import { ensureJournalScheduled, listJournals, seasonOfKingdom } from './services/journal.ts';
-import { deleteSubscription, saveSubscription } from './services/push.ts';
+import { deleteSubscription, saveSubscription, setPresence } from './services/push.ts';
 import {
   roomKingdom,
   openNextSeason,
@@ -576,6 +577,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const body = PushUnsubscribeCommand.parse(req.body);
     await deleteSubscription(deps.db, user.id, body.endpoint);
+    return reply.status(204).send();
+  });
+
+  app.put('/presence', async (req, reply) => {
+    const user = await requireUser(req);
+    const body = PresenceCommand.parse(req.body);
+    await setPresence(deps.db, user.id, body.active, new Date(now()));
     return reply.status(204).send();
   });
 

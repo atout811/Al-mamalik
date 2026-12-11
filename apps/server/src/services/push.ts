@@ -2,6 +2,8 @@ import { sendNotification, setVapidDetails } from 'web-push';
 import type { Db, Queryable } from '../db.ts';
 
 const MAX_ATTEMPTS = 5;
+/** How long one "the game is open" report counts. The client reports every 30 s while visible. */
+export const PRESENCE_TTL_MS = 75_000;
 
 export interface PushPayload {
   readonly title: string;
@@ -52,6 +54,14 @@ export async function deleteSubscription(db: Db, playerId: string, endpoint: str
   ]);
 }
 
+/** Records that the player has the game open on screen (or just hid/closed it). */
+export async function setPresence(db: Db, playerId: string, active: boolean, now: Date): Promise<void> {
+  await db.query('update players set app_active_until = $2 where id = $1', [
+    playerId,
+    active ? new Date(now.getTime() + PRESENCE_TTL_MS).toISOString() : null,
+  ]);
+}
+
 /** Queues a notification. Call it inside the same transaction as the change it announces. */
 export async function enqueuePush(tx: Queryable, playerId: string, payload: PushPayload): Promise<void> {
   await tx.query('insert into push_outbox (player_id, title, body, url) values ($1, $2, $3, $4)', [
@@ -65,6 +75,7 @@ export async function enqueuePush(tx: Queryable, playerId: string, payload: Push
 interface OutboxRow {
   id: string;
   player_id: string;
+  in_app: boolean;
   title: string;
   body: string;
   url: string;
@@ -80,15 +91,26 @@ const isGone = (err: unknown) => {
  * Sends every waiting notification to all of the player's devices. A dead device (404/410) is
  * removed. A message is marked sent once at least one device took it, or the player has no devices.
  * If every device failed for another reason it is retried, up to MAX_ATTEMPTS. Returns how many were sent.
+ * A player who has the game open right now gets nothing: the message is marked done (last_error 'in_app'),
+ * since they see the change in the game itself.
  */
 export async function drainPushOutbox(db: Db, send: PushSender, now: Date): Promise<number> {
   const rows = await db.query<OutboxRow>(
-    `select id, player_id, title, body, url, attempts from push_outbox
-     where sent_at is null and attempts < $1 order by id limit 100`,
-    [MAX_ATTEMPTS],
+    `select o.id, o.player_id, o.title, o.body, o.url, o.attempts,
+            coalesce(p.app_active_until > $2, false) as in_app
+       from push_outbox o join players p on p.id = o.player_id
+      where o.sent_at is null and o.attempts < $1 order by o.id limit 100`,
+    [MAX_ATTEMPTS, now.toISOString()],
   );
   let sent = 0;
   for (const row of rows) {
+    if (row.in_app) {
+      await db.query(`update push_outbox set sent_at = $2, last_error = 'in_app' where id = $1`, [
+        row.id,
+        now.toISOString(),
+      ]);
+      continue;
+    }
     const subs = await db.query<{ id: string; endpoint: string; p256dh: string; auth: string }>(
       'select id, endpoint, p256dh, auth from push_subscriptions where player_id = $1',
       [row.player_id],

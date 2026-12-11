@@ -59,3 +59,38 @@ describe('push state', () => {
     await expect(push.currentPushState()).resolves.toBe('on');
   });
 });
+
+describe('presence', () => {
+  it('reports open now and every 30 s while visible, and closed when hidden', async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    const calls: boolean[] = [];
+    vi.doMock('./api.ts', () => ({ api: { presence: async (a: boolean) => void calls.push(a) } }));
+    const { startPresence, PRESENCE_BEAT_MS } = await import('./push.ts');
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' }) as unknown as Document;
+    const win = Object.assign(new EventTarget(), {
+      setInterval: (f: () => void, ms: number) => setInterval(f, ms),
+      clearInterval: (t: number) => clearInterval(t),
+    }) as unknown as Window;
+
+    const stop = startPresence(doc, win);
+    expect(calls).toEqual([true]);
+    vi.advanceTimersByTime(PRESENCE_BEAT_MS);
+    expect(calls).toEqual([true, true]);
+
+    (doc as unknown as { visibilityState: string }).visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(PRESENCE_BEAT_MS * 3);
+    expect(calls).toEqual([true, true, false]); // no beats while hidden
+
+    (doc as unknown as { visibilityState: string }).visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    win.dispatchEvent(new Event('pagehide'));
+    expect(calls).toEqual([true, true, false, true, false]);
+
+    stop();
+    vi.advanceTimersByTime(PRESENCE_BEAT_MS * 3);
+    expect(calls).toHaveLength(5);
+    vi.useRealTimers();
+  });
+});

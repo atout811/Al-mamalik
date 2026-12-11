@@ -28,6 +28,31 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   }
 }
 
+/** While the game is on screen, tell the server every PRESENCE_BEAT_MS (it trusts each report for 75 s). */
+export const PRESENCE_BEAT_MS = 30_000;
+
+/**
+ * No push while the game is open: reports "open" now and every 30 s while the page is visible, and
+ * "closed" as soon as it is hidden (home button, another app, screen off) or closed.
+ */
+export function startPresence(doc: Document = document, win: Window = window): () => void {
+  const visible = () => doc.visibilityState === 'visible';
+  const report = () => void api.presence(visible());
+  const beat = () => {
+    if (visible()) report();
+  };
+  const hidden = () => void api.presence(false);
+  doc.addEventListener('visibilitychange', report);
+  win.addEventListener('pagehide', hidden);
+  const timer = win.setInterval(beat, PRESENCE_BEAT_MS);
+  beat();
+  return () => {
+    doc.removeEventListener('visibilitychange', report);
+    win.removeEventListener('pagehide', hidden);
+    win.clearInterval(timer);
+  };
+}
+
 const READY_TIMEOUT_MS = 5000;
 
 /** The service worker registration, registering it first when needed; never hangs (unlike `ready` alone). */
