@@ -9,6 +9,7 @@ import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
+import { MARKET, MARKET_RESOURCES } from './config/market.ts';
 import { ALL_SIM_UNITS } from './config/battleSim.ts';
 import { FormationCellSchema } from './formation/formation.ts';
 import { FORMATION } from './config/formation.ts';
@@ -80,6 +81,14 @@ export const TrainCommand = z.object({
   count: z.number().int().min(1).max(10_000),
 });
 export type TrainCommand = z.infer<typeof TrainCommand>;
+
+/** Gold market: buy or sell `quantity` bundles of one resource (rules in `market/market.ts`). */
+export const MarketTradeCommand = z.strictObject({
+  resource: z.enum(MARKET_RESOURCES),
+  side: z.enum(['buy', 'sell']),
+  quantity: z.number().int().min(1).max(MARKET.maxQuantity),
+});
+export type MarketTradeCommand = z.infer<typeof MarketTradeCommand>;
 
 /** The drawn attack. The server cleans it with `sanitizeAttackPlan` before use. */
 export const AttackPlanSchema = z.object({
@@ -304,6 +313,11 @@ export const API_ERRORS = [
   'own_shield_active',
   'target_shield_active',
   'market_storage_full',
+  'market_bad_quantity',
+  'market_not_enough_gold',
+  'market_not_enough_resource',
+  'market_resource_full',
+  'market_gold_full',
   'caravan_after_season',
   'army_not_marching',
   'drop_not_on_route',

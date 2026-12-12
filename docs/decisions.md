@@ -738,3 +738,10 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 ## 2026-12-10 — Full battle deployment in V4 (owner decision)
 
 - Hesham requested that every committed soldier fight from the start for attackers and defenders. This supersedes the 2026-12-09 open-reserves policy, including its board and reserve limits. Both sides use the available formation tiles. Extra soldiers join squads of their own type when the tiles fill up. The home guard also starts on the board.
+
+## 2026-12-12 — Gold market (owner decision)
+
+- Hesham approved a gold market (السوق), opened from a HUD button as an in-game panel. Players buy food, wood, stone or iron with gold, and may also sell those four for gold.
+- **Pricing:** trades are in bundles (base: 20 food, 20 wood, 10 stone or 10 iron for 10 gold). Each bundle of the same resource bought in one market day costs 15% more. Selling pays 40% of the base buy price, and each further bundle of the same resource sold that day pays 15% less. The market day resets at the 21:00 Cairo clash. A buy then sell can never make a profit. All numbers live in `packages/shared/config/market.ts`.
+- **Delivery:** instant, into the stockpile. A trade that would push a resource over its cap is refused, not clipped.
+- Supersedes the GDD line that deferred the open market. Trading with other players by caravan is unchanged.

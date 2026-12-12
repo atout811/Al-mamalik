@@ -8,6 +8,7 @@ import {
   SplitArmyCommand,
   MergeArmyCommand,
   RenameArmyCommand,
+  MarketTradeCommand,
   TrainBatchCommand,
   BuildSlotCommand,
   UpgradeCommand,
@@ -40,6 +41,7 @@ import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
 import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
+import { marketTrade, readMarket } from './services/market.ts';
 import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
 import {
   previewArmyAttack,
@@ -373,6 +375,29 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/rooms/:roomId/build/:entryId/cancel', (req) =>
     buildRoute(req, (k, at) => cancelBuild(deps.db, k, param(req, 'entryId'), at)),
   );
+
+  // Gold market: today's prices, and one buy or sell. Both answer with the economy and the new prices.
+  app.get('/rooms/:roomId/market', async (req) => {
+    const user = await requireUser(req);
+    const at = now();
+    const k = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
+    await settleSeason(k, at);
+    return {
+      market: await readMarket(deps.db, k, at),
+      economy: await readEconomy(deps.db, k),
+      serverNow: now(),
+    };
+  });
+
+  app.post('/rooms/:roomId/market/trade', async (req) => {
+    const user = await requireUser(req);
+    const at = now();
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
+    await settleSeason(kingdomId, at);
+    await assertClashReady(deps.db, kingdomId, at);
+    const market = await marketTrade(deps.db, kingdomId, MarketTradeCommand.parse(req.body), at);
+    return { market, economy: await readEconomy(deps.db, kingdomId), serverNow: now() };
+  });
 
   // Training and garrisons (step 7): same shape as building, the answer is the owner's economy.
   app.post('/rooms/:roomId/train', (req) =>

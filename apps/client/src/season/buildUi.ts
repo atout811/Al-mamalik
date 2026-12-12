@@ -405,7 +405,11 @@ function fillText(line: ReturnType<typeof stockNow>[number]): string {
 const stockTickers = new WeakMap<Phaser.GameObjects.Container, () => void>();
 
 /** The resources sheet: each resource's stock, cap, rate and when it fills up. */
-export function stockSheet(economy: KingdomEconomyView, onClose: () => void): PanelModel {
+export function stockSheet(
+  economy: KingdomEconomyView,
+  onClose: () => void,
+  onMarket?: () => void,
+): PanelModel {
   const rowH = 64;
   const gap = 8;
   return {
@@ -469,6 +473,16 @@ export function stockSheet(economy: KingdomEconomyView, onClose: () => void): Pa
         },
       },
       ...upkeepBlocks(economy),
+      ...(onMarket
+        ? [
+            {
+              k: 'button' as const,
+              label: 'السوق: اشتري وبيع بالدهب',
+              color: 'blue' as const,
+              onTap: onMarket,
+            },
+          ]
+        : []),
       {
         k: 'text',
         text: `المخزن بيشيل ${arDigits(STOCKPILE.hours)} ساعة إنتاج. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,

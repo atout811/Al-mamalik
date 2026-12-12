@@ -22,6 +22,7 @@ export type OverlayId =
   | 'armyorder'
   | 'warning'
   | 'stock'
+  | 'market'
   | 'menu'
   | 'editor'
   | 'arena'

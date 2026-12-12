@@ -70,6 +70,7 @@ describe('schema v2', () => {
       'garrisons',
       'inbox_items',
       'kingdoms',
+      'market_counters',
       'players',
       'push_outbox',
       'push_subscriptions',

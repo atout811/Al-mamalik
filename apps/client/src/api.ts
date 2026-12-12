@@ -170,6 +170,8 @@ import type {
   JournalData,
   DummyId,
   KingdomEconomyView,
+  MarketTradeCommand,
+  MarketView,
   SeasonMapView,
   SimSquadInput,
   SimTerrain,
@@ -543,6 +545,17 @@ const realApi = {
     request<{ economy: KingdomEconomyView; serverNow: number }>(
       'POST',
       `/rooms/${roomId}/build/${entryId}/cancel`,
+    ),
+  market: (roomId: string) =>
+    request<{ market: MarketView; economy: KingdomEconomyView; serverNow: number }>(
+      'GET',
+      `/rooms/${roomId}/market`,
+    ),
+  marketTrade: (roomId: string, body: MarketTradeCommand) =>
+    request<{ market: MarketView; economy: KingdomEconomyView; serverNow: number }>(
+      'POST',
+      `/rooms/${roomId}/market/trade`,
+      body,
     ),
   trainUnits: (roomId: string, body: { regionId: string; unit: SimUnit; count: number }) =>
     request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/train`, body),

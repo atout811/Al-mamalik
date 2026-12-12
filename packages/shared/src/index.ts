@@ -61,3 +61,5 @@ export * from './config/politicsV2.ts';
 export * from './config/decrees.ts';
 
 export * from './army/freeArmies.ts';
+export * from './config/market.ts';
+export * from './market/market.ts';

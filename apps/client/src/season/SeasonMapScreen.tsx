@@ -32,6 +32,10 @@ import {
   type TerrainId,
   type BuildQueueEntryView,
   type KingdomEconomyView,
+  type MarketResource,
+  type MarketSide,
+  type MarketView,
+  STOCK_RESOURCE_NAMES,
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
@@ -57,6 +61,7 @@ import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } f
 import type { RegionTab } from './regionBuildCard.ts';
 import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
+import { bundlesText, marketSheet } from './marketCard.ts';
 import { advisorPillBlock, computeNextAction } from './nextAction.ts';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet } from './politicsCard.ts';
 import type { TrainUi } from './trainCard.ts';
@@ -203,6 +208,9 @@ export function SeasonMapScreen({
   }, []);
   const [deadlineRetry, setDeadlineRetry] = useState(0);
   const [stockOpen, setStockOpen] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
+  const [market, setMarket] = useState<MarketView | null>(null);
+  const [marketQty, setMarketQty] = useState(1);
   const [arenaOpen, setArenaOpen] = useState(false);
   const [formationFor, setFormationFor] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -776,6 +784,47 @@ export function SeasonMapScreen({
       : `${entryName(q)} مستني في الطابور (${arDigits(q.queuePosition ?? 1)})`;
   };
 
+  const openMarket = useCallback(() => {
+    syncNowIfStale();
+    setMarketOpen(true);
+    setMarket(null);
+    nav.open('market');
+    api
+      .market(roomId)
+      .then(({ market: m, economy: e, serverNow }) => {
+        syncGameClock(serverNow);
+        setMarket(m);
+        setMap((cur) => ({ ...cur, economy: e }));
+      })
+      .catch((err) => {
+        say(errorMessage(err), 'bad');
+        setMarketOpen(false);
+        nav.close('market');
+      });
+  }, [nav, roomId, say, syncNowIfStale]);
+  const closeMarket = () => {
+    setMarketOpen(false);
+    nav.close('market');
+  };
+  const tradeAtMarket = (resource: MarketResource, side: MarketSide, quantity: number) => {
+    let result: MarketView | null = null;
+    void run(
+      () =>
+        api.marketTrade(roomId, { resource, side, quantity }).then((r) => {
+          result = r.market;
+          setMarket(r.market);
+          return r;
+        }),
+      () => {
+        const l = (result as MarketView | null)?.lines.find((x) => x.resource === resource);
+        const what = `${bundlesText(quantity)} ${STOCK_RESOURCE_NAMES[resource]}`;
+        return side === 'buy'
+          ? `اشتريت ${what}. الرزمة الجاية بـ${arDigits(l?.buyPrice ?? 0)} دهب`
+          : `بعت ${what}. الرزمة الجاية بتدّي ${arDigits(l?.sellPayout ?? 0)} دهب`;
+      },
+    );
+  };
+
   const armyAction = useRef<(id: ArmyRingId | 'rename', armyId: string) => void>(() => undefined);
   const orderTap = useRef<(t: BuildTarget, o: RingOption) => void>(() => undefined);
   const cancelBuildTap = useRef<(q: BuildQueueEntryView) => void>(() => undefined);
@@ -1222,6 +1271,9 @@ export function SeasonMapScreen({
         return true;
       case 'stock':
         setStockOpen(false);
+        return true;
+      case 'market':
+        setMarketOpen(false);
         return true;
       case 'menu':
         setMenuOpen(false);
@@ -2152,6 +2204,17 @@ export function SeasonMapScreen({
               nav.open('stock');
             },
           },
+          {
+            k: 'row' as const,
+            title: 'السوق',
+            subtitle: 'اشتري وبيع موارد بالدهب',
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              if (economy) openMarket();
+            },
+          },
           ...(mine
             ? [
                 {
@@ -2250,6 +2313,7 @@ export function SeasonMapScreen({
     dockHidden ||
     menuOpen ||
     stockOpen ||
+    marketOpen ||
     shieldOpen ||
     decreeOpen ||
     pushMode ||
@@ -2268,7 +2332,7 @@ export function SeasonMapScreen({
   }, [advisorVisible]);
 
   const activeBottomTab: BottomNavTab =
-    menuOpen || stockOpen || shieldOpen || decreeOpen || pushMode || arenaOpen
+    menuOpen || stockOpen || marketOpen || shieldOpen || decreeOpen || pushMode || arenaOpen
       ? 'more'
       : inboxOpen || journalOpen
         ? 'news'
@@ -2717,7 +2781,33 @@ export function SeasonMapScreen({
             />
           )}
           {economy && stockOpen && !card && (
-            <PanelCanvas mode="modal" label="المخزون" model={stockSheet(economy, closeStock)} />
+            <PanelCanvas
+              mode="modal"
+              label="المخزون"
+              model={stockSheet(economy, closeStock, () => {
+                closeStock();
+                openMarket();
+              })}
+            />
+          )}
+          {economy && marketOpen && !card && (
+            <PanelCanvas
+              mode="modal"
+              label="السوق"
+              model={{
+                ...marketSheet({
+                  economy,
+                  market,
+                  now: gameNow(),
+                  quantity: marketQty,
+                  busy,
+                  setQuantity: setMarketQty,
+                  trade: tradeAtMarket,
+                  onClose: closeMarket,
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
           )}
           {card && !(pactRegionId && pactOwner) && (
             <PanelCanvas

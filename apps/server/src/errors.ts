@@ -176,6 +176,11 @@ const hints: Record<RefusalDetails['code'], string> = {
   own_shield_active: 'End your absence shield before starting a march.',
   target_shield_active: 'Wait for the target’s absence shield to end.',
   market_storage_full: 'Make room for the received resource or exchange fewer lots.',
+  market_bad_quantity: 'Trade between 1 and 20 bundles at a time.',
+  market_not_enough_gold: 'Wait for more gold or buy fewer bundles.',
+  market_not_enough_resource: 'Sell fewer bundles than your stockpile holds.',
+  market_resource_full: 'Spend some of that resource first, or buy fewer bundles.',
+  market_gold_full: 'Spend some gold first, or sell fewer bundles.',
   caravan_after_season: 'Choose a closer partner so the shipment arrives before the season ends.',
   drop_not_on_route:
     'A garrison can only be left in one of your own regions that the road passes through. Run march --preview to see the road.',
