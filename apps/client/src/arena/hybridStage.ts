@@ -3,7 +3,7 @@
  * The frame and its edge scenery are outside the simulation board; features, cells and the ford are untouched.
  */
 import type Phaser from 'phaser';
-import type { AnySimLog, SimFeatureKind, TerrainId } from '@mamalik/shared';
+import type { LegacySimLog, SimFeatureKind, TerrainId } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/theme.ts';
 import { T_FOAM, tilesetTexture } from '../ui/tsAssets.ts';
 import { WALL_FRAMES } from '../kingdom/townLayout.ts';
@@ -11,7 +11,7 @@ import { terrainTileset } from './dressing.ts';
 import type { ArenaLayout } from './layout.ts';
 import { logFeatures } from './timeline.ts';
 
-type StageLog = Pick<AnySimLog, 'board' | 'terrain' | 'ford'> & {
+type StageLog = Pick<LegacySimLog, 'board' | 'terrain' | 'ford'> & {
   readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
 };
 export interface HybridStageBounds {
@@ -52,7 +52,8 @@ interface Decor {
 
 /** River cut-outs and decoration exclusion are keyed only to the logged water columns. */
 export function hybridWaterColumns(log: StageLog): readonly number[] {
-  const feats = 'features' in log && Array.isArray(log.features) ? log.features : logFeatures(log as AnySimLog);
+  const feats =
+    'features' in log && Array.isArray(log.features) ? log.features : logFeatures(log as LegacySimLog);
   return [...new Set(feats.filter((f) => f.kind === 'water').map((f) => f.x))].sort((a, b) => a - b);
 }
 

@@ -5,7 +5,7 @@
 import {
   BATTLE_SIM_V4,
   isSimV4Log,
-  type AnySimLog,
+  type LegacySimLog,
   type SimEvent,
   type SimFeatureKind,
   type SimLog,
@@ -227,7 +227,7 @@ export interface SideLosses {
 const sum = (r: Readonly<Record<string, number>>): number => Object.values(r).reduce((a, b) => a + b, 0);
 
 /** Totals for the result card, from the sim's own summary (v4/v5/v6 and V4). */
-export function losses(log: AnySimLog, side: SimSideId): SideLosses {
+export function losses(log: LegacySimLog, side: SimSideId): SideLosses {
   const s = log.summary[side];
   return { start: sum(s.start), lost: sum(s.lost), fled: sum(s.fled), left: sum(s.remaining) };
 }
@@ -237,7 +237,7 @@ export function losses(log: AnySimLog, side: SimSideId): SideLosses {
  * deterministically from `log.terrain` and `log.ford`, matching `simulateBattleV4`).
  */
 export function logFeatures(
-  log: AnySimLog,
+  log: LegacySimLog,
 ): readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[] {
   if (!isSimV4Log(log)) return log.features;
   const { terrain, terrainRules } = BATTLE_SIM_V4.base;

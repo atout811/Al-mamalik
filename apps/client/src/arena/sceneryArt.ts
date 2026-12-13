@@ -3,25 +3,29 @@
  * they never add terrain to a replay, block a cell, or calculate battle outcomes.
  */
 import type Phaser from 'phaser';
-import type { AnySimLog, SimFeatureKind, SimPieceKind, SimTerrain } from '@mamalik/shared';
+import type { LegacySimLog, SimFeatureKind, SimPieceKind, SimTerrain } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/theme.ts';
 import type { ArenaLayout } from './layout.ts';
 import { logFeatures } from './timeline.ts';
 
 type GroundLayout = Pick<ArenaLayout, 'boardX' | 'boardY' | 'cellW' | 'cellH'>;
 type GroundLog =
-  | (Pick<AnySimLog, 'board' | 'terrain' | 'pieces'> & {
-      readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
+  | (Pick<LegacySimLog, 'board' | 'terrain' | 'pieces'> & {
+      readonly features?: readonly {
+        readonly kind: SimFeatureKind;
+        readonly x: number;
+        readonly y: number;
+      }[];
       readonly ford?: number;
     })
-  | AnySimLog;
+  | LegacySimLog;
 function featuresOf(log: {
   readonly terrain?: SimTerrain;
   readonly ford?: number;
   readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
 }): readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[] {
   if ('features' in log && Array.isArray(log.features)) return log.features;
-  return logFeatures(log as AnySimLog);
+  return logFeatures(log as LegacySimLog);
 }
 type Shape =
   | {
@@ -160,11 +164,10 @@ export function paintArenaGroundTexture(
   paint(g, groundTexture(layout, log));
 }
 
-type RoadLog =
-  | Pick<AnySimLog, 'board' | 'ford'> & {
-      readonly terrain?: SimTerrain;
-      readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
-    };
+type RoadLog = Pick<LegacySimLog, 'board' | 'ford'> & {
+  readonly terrain?: SimTerrain;
+  readonly features?: readonly { readonly kind: SimFeatureKind; readonly x: number; readonly y: number }[];
+};
 
 /** Worn dirt clash-road across rows 1–3 (presentation-only, skips river columns except the ford). */
 export function clashRoadMarks(layout: GroundLayout, log: RoadLog): readonly Mark[] {

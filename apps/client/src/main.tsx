@@ -13,7 +13,10 @@ import './styles.css';
 const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
 const BattleDemo = lazy(() => import('./replay/BattleDemo.tsx').then((m) => ({ default: m.BattleDemo })));
 const ArenaDemo = lazy(() => import('./arena/ArenaDemo.tsx').then((m) => ({ default: m.ArenaDemo })));
-const arenaDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('arena');
+const arenaDemo =
+  import.meta.env.DEV &&
+  (new URLSearchParams(location.search).has('arena') ||
+    new URLSearchParams(location.search).get('demo') === 'v5');
 const FormationDemo = lazy(() =>
   import('./formation/FormationDemo.tsx').then((m) => ({ default: m.FormationDemo })),
 );

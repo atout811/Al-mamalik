@@ -1,5 +1,5 @@
 /** Replay-only cinematic hints. The stored log and the frame it produced are the only sources of events/positions. */
-import { isSimV4Log, type AnySimLog, type SimEvent } from '@mamalik/shared';
+import { isSimV4Log, type LegacySimLog, type SimEvent } from '@mamalik/shared';
 import type { ArenaLayout } from './layout.ts';
 import type { Frame } from './timeline.ts';
 
@@ -27,7 +27,7 @@ interface Candidate extends HybridMoment {
 
 /** One actual event per round, at most two across a battle. Ties are deterministic; reduced motion stays wide. */
 export function selectHybridMoments(
-  log: AnySimLog,
+  log: LegacySimLog,
   frames: readonly Frame[],
   reduced = false,
 ): ReadonlyMap<number, HybridMoment> {
@@ -129,7 +129,7 @@ export function hybridWidePose(L: ArenaLayout, viewport = hybridFocusViewport(L)
  */
 export function hybridCameraPose(
   L: ArenaLayout,
-  board: AnySimLog['board'],
+  board: LegacySimLog['board'],
   moment: HybridMoment,
   viewport = hybridFocusViewport(L),
 ): HybridPose {

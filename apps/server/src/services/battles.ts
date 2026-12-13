@@ -15,7 +15,6 @@ import {
   autoFormationV5,
   formationToSimSideV5,
   placeFortPiecesV5,
-  type AnySimLog,
   type AnySimLogV5,
   type BattleReplayView,
   type SimArena,
@@ -115,8 +114,7 @@ export function toReplayView(row: ReplayRow): BattleReplayView {
     goal: row.goal,
     effect: publicEffect(row.effect),
     foughtAt: row.fought_at.getTime(),
-    // V5 logs (sim_version 8) pass through as-is; the client-facing `AnySimLog` widens in the client step.
-    log: row.log as AnySimLog,
+    log: row.log,
   };
 }
 

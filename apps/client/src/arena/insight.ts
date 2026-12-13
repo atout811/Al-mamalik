@@ -17,6 +17,7 @@ import { arDigits } from '../digits.ts';
 import { ABILITY_AR, PIECE_AR, SYNERGY_AR, UNIT_AR, type SideNames } from './narration.ts';
 import { buildFrames } from './timeline.ts';
 import { sampleV4 } from './timelineV4.ts';
+import { asLegacy } from './v5Adapter.ts';
 
 export interface SquadDamage {
   readonly id: number;
@@ -344,7 +345,8 @@ function analyzeBattleV4(log: SimV4Log, viewer: SimSideId | null): BattleInsight
   };
 }
 
-export function analyzeBattle(log: AnySimLog, viewer: SimSideId | null): BattleInsight {
+export function analyzeBattle(any: AnySimLog, viewer: SimSideId | null): BattleInsight {
+  const log = asLegacy(any);
   if (isSimV4Log(log)) return analyzeBattleV4(log, viewer);
   const frames = buildFrames(log);
   const winner = log.summary.winner;

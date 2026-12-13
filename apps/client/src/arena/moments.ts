@@ -13,6 +13,7 @@ import {
 } from '@mamalik/shared';
 import { buildFrames } from './timeline.ts';
 import { sampleV4 } from './timelineV4.ts';
+import { asLegacy } from './v5Adapter.ts';
 
 export type KeyMomentKind =
   | 'firstBlood'
@@ -76,8 +77,7 @@ function detectMomentsV4(log: SimV4Log): KeyMoment[] {
 
   const hitsOn = (id: number, atT: number) => {
     const exact = log.events.filter(
-      (h): h is Extract<SimV4Event, { kind: 'hit' }> =>
-        h.kind === 'hit' && h.target === id && h.t === atT,
+      (h): h is Extract<SimV4Event, { kind: 'hit' }> => h.kind === 'hit' && h.target === id && h.t === atT,
     );
     if (exact.length > 0) return exact;
     return log.events.filter(
@@ -135,7 +135,12 @@ function detectMomentsV4(log: SimV4Log): KeyMoment[] {
     }
 
     const left = standing[sq.side];
-    if (!lastStood[sq.side] && startedCount[sq.side] > 1 && left.size === 1 && standing[other(sq.side)].size > 0) {
+    if (
+      !lastStood[sq.side] &&
+      startedCount[sq.side] > 1 &&
+      left.size === 1 &&
+      standing[other(sq.side)].size > 0
+    ) {
       lastStood[sq.side] = true;
       out.push({ round, tMs: e.t, kind: 'lastStand', squad: [...left][0] ?? null, side: sq.side });
     }
@@ -156,7 +161,8 @@ function detectMomentsV4(log: SimV4Log): KeyMoment[] {
 }
 
 /** Every key moment in the log, in round/time order (several per round possible). */
-export function detectMoments(log: AnySimLog): KeyMoment[] {
+export function detectMoments(any: AnySimLog): KeyMoment[] {
+  const log = asLegacy(any);
   if (isSimV4Log(log)) return detectMomentsV4(log);
   const out: KeyMoment[] = [];
   const sideOf = (id: number): SimSideId => log.squads[id]?.side ?? 'attacker';
@@ -237,7 +243,8 @@ export function detectMoments(log: AnySimLog): KeyMoment[] {
 }
 
 /** The lead in strength after each round (or 1s bucket in V4): attacker share minus defender share (−1..1). */
-export function strengthLead(log: AnySimLog): number[] {
+export function strengthLead(any: AnySimLog): number[] {
+  const log = asLegacy(any);
   if (isSimV4Log(log)) {
     const roundMs = BATTLE_SIM_V4.roundMs;
     const count = Math.max(0, Math.ceil(log.durationMs / roundMs));
@@ -258,7 +265,8 @@ export function strengthLead(log: AnySimLog): number[] {
  * back. Returns the round its lead came back, or null.
  */
 export const COMEBACK_DEPTH = 0.15;
-export function comebackRound(log: AnySimLog): { round: number; side: SimSideId } | null {
+export function comebackRound(any: AnySimLog): { round: number; side: SimSideId } | null {
+  const log = asLegacy(any);
   const winner = log.summary.winner;
   const sign = winner === 'attacker' ? 1 : -1;
   const lead = strengthLead(log).map((l) => l * sign);

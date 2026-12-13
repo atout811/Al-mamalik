@@ -23,6 +23,7 @@ import {
 } from '@mamalik/shared';
 import type { BattleMood } from './arenaAtmosphere.ts';
 import { ArenaPlayer } from './ArenaPlayer.tsx';
+import { demoBattleV5, type DemoSizeV5 } from './demoV5.ts';
 
 const V3_SHOWCASE_ARMY: SimSide = {
   squads: [
@@ -60,10 +61,14 @@ export function ArenaDemo({ params }: { params: URLSearchParams }) {
   const battle = useMemo((): BattleReplayView => {
     const d = DUMMY_ARMIES[dummy];
     const combat = params.get('combat');
+    // Combat V5: `?demo=v5&terrain=river&size=big&fort=2` (terrain: plain | forest | mountain | river).
+    const v5 = params.get('demo') === 'v5' || combat === 'v5';
+    const v5Size = (params.get('size') ?? 'normal') as DemoSizeV5;
     const attacker =
       (combat === 'v3' || combat === 'v4') && params.has('v3army') ? V3_SHOWCASE_ARMY : SAMPLE_FORMATION;
-    const { result, log } =
-      combat === 'v4'
+    const { result, log } = v5
+      ? demoBattleV5(terrain, seed, v5Size, Number(params.get('fort') ?? 2))
+      : combat === 'v4'
         ? simulateBattleV4(attacker, d.side, { terrain, fortLevel: d.fortLevel }, seed, BATTLE_SIM_V4)
         : (() => {
             const simCfg = combat === 'v3' ? BATTLE_SIM_V3 : combat === 'v2' ? BATTLE_SIM_V2 : undefined;

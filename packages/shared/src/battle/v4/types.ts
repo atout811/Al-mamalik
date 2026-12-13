@@ -1,4 +1,5 @@
 import type { SimTerrain } from '../../config/battleSim.ts';
+import type { SimV5Log } from '../v5/types.ts';
 import type {
   SimAbilityId,
   SimLog,
@@ -154,7 +155,10 @@ export interface SimV4Log {
   readonly summary: SimV4Result;
 }
 
-export type AnySimLog = SimLog | SimV4Log;
+export type AnySimLog = SimLog | SimV4Log | SimV5Log;
+
+/** The V1-V4 logs: the ones whose board is the 8x5 cell grid (not the V5 free-form arena). */
+export type LegacySimLog = SimLog | SimV4Log;
 
 export function isSimV4Log<T extends { readonly sim_version: number }>(log: T): log is Extract<T, SimV4Log> {
   return log.sim_version === 7;

@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  isSimV5Log,
   DUMMY_ARMIES,
   DUMMY_IDS,
   SIM_TERRAINS,
@@ -20,6 +21,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { play } from '../ui/sound.ts';
 import { ArenaPlayer } from './ArenaPlayer.tsx';
 import { losses } from './timeline.ts';
+import { asLegacy } from './v5Adapter.ts';
 
 export const TERRAIN_AR: Record<SimTerrain, string> = {
   plain: 'سهل',
@@ -144,7 +146,7 @@ export function TrainingArena({
   const comparisonModel = useMemo<PanelModel | null>(() => {
     if (!comparison) return null;
     const summary = (b: BattleReplayView) =>
-      `${b.winner === 'attacker' ? 'انتصار' : 'هزيمة'} · خسائر ${arDigits(losses(b.log, 'attacker').lost)}`;
+      `${b.winner === 'attacker' ? 'انتصار' : 'هزيمة'} · خسائر ${arDigits(losses(asLegacy(b.log), 'attacker').lost)}`;
     return {
       title: 'مقارنة التدريب',
       blocks: [
@@ -271,7 +273,8 @@ export function TrainingArena({
         {...(dummy
           ? {
               // Same dummy, same ground, the formation being tried: the why card's "جرّب تاني".
-              onRetry: () => run(dummy, battle.log.terrain, true),
+              onRetry: () =>
+                run(dummy, isSimV5Log(battle.log) ? battle.log.arena.terrain : battle.log.terrain, true),
             }
           : {})}
         onClose={() => {

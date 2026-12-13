@@ -17,6 +17,7 @@ import {
 import { arDigits } from '../digits.ts';
 import type { KeyMoment } from './moments.ts';
 import type { SideLosses } from './timeline.ts';
+import { asLegacy } from './v5Adapter.ts';
 
 /** Squad names (plural, as a group of soldiers). */
 export const UNIT_AR: Record<SimUnit, string> = {
@@ -367,11 +368,7 @@ export function buildV4NarrationCues(log: SimV4Log, names: SideNames): V4Narrati
 }
 
 /** Returns the active Arabic narration line at `tMs` (scrub-safe). */
-export function narrateV4At(
-  cues: readonly V4NarrationCue[],
-  tMs: number,
-  fallback: string,
-): string {
+export function narrateV4At(cues: readonly V4NarrationCue[], tMs: number, fallback: string): string {
   let active = fallback;
   for (const c of cues) {
     if (c.tMs > tMs) break;
@@ -381,7 +378,8 @@ export function narrateV4At(
 }
 
 /** Big line of the result card. */
-export function resultTitle(log: AnySimLog, names: SideNames): string {
+export function resultTitle(any: AnySimLog, names: SideNames): string {
+  const log = asLegacy(any);
   const s = log.summary;
   if (s.winner === 'defender' && s.reason === 'timeout') {
     if (isSimV4Log(log)) {
@@ -393,7 +391,8 @@ export function resultTitle(log: AnySimLog, names: SideNames): string {
 }
 
 /** A factual terminal reason and one recorded event, not an inferred explanation of victory. */
-export function resultEvidence(log: AnySimLog): string {
+export function resultEvidence(any: AnySimLog): string {
+  const log = asLegacy(any);
   const reason =
     log.summary.reason === 'timeout'
       ? 'الوقت خلص والمدافع صمد'
@@ -467,7 +466,8 @@ export function effectLine(
 // ---------------------------------------------------------------------------------------------- key moments
 
 /** The short banner across the arena for a staged moment (batch 2). */
-export function momentBanner(log: AnySimLog, m: KeyMoment): string {
+export function momentBanner(any: AnySimLog, m: KeyMoment): string {
+  const log = asLegacy(any);
   switch (m.kind) {
     case 'firstBlood':
       return 'أول فرقة وقعت!';
@@ -506,7 +506,8 @@ export function momentBanner(log: AnySimLog, m: KeyMoment): string {
 }
 
 /** The narration line for a staged moment's round/timestamp (it wins over the usual line). */
-export function momentLine(log: AnySimLog, m: KeyMoment, names: SideNames): string {
+export function momentLine(any: AnySimLog, m: KeyMoment, names: SideNames): string {
+  const log = asLegacy(any);
   const who = (id: number | null) => {
     const s = id === null ? undefined : log.squads[id];
     return s ? `${UNIT_AR[s.unit]} ${names[s.side]}` : 'فرقة';

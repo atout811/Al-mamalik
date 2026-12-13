@@ -6,13 +6,14 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import { destroyGame } from '../ui/gameLife.ts';
-import type { BattleReplayView, SimSideId, TerrainId } from '@mamalik/shared';
+import { isSimV5Log, type BattleReplayView, type SimSideId, type TerrainId } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import type { BattleMood } from './arenaAtmosphere.ts';
 import { ArenaScene } from './ArenaScene.ts';
+import { ArenaSceneV5 } from './ArenaSceneV5.ts';
 import { arenaShareMessage, replayNames } from './share.ts';
 
 export function arenaDpr(): number {
@@ -52,7 +53,10 @@ export function ArenaPlayer({
   mood?: BattleMood | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<ArenaScene | null>(null);
+  const scene = useRef<{
+    toast: (text: string, kind?: 'info' | 'good' | 'bad') => void;
+    scene: Phaser.Scenes.ScenePlugin;
+  } | null>(null);
   const actions = useRef({ onClose, onAgain, onRetry });
   actions.current = { onClose, onAgain, onRetry };
   // Participants: make (or reuse) the link as soon as the replay opens, so the tap can share at once.
@@ -102,33 +106,33 @@ export function ArenaPlayer({
     let stopped = false;
     const start = () => {
       if (game || stopped) return;
-      const s = new ArenaScene(
-        {
-          log: battle.log,
-          title: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
-          place: battle.regionName ?? 'ساحة التدريب',
-          attacker: { name: names.attacker, color: battle.attacker.color },
-          defender: { name: names.defender, color: battle.defender.color },
-          kind: battle.kind,
-          effect: battle.effect,
-          viewer,
-          publicPage,
-          visualV2: import.meta.env.DEV && visualV2,
-          hybrid: import.meta.env.DEV && hybrid,
-          onClose: () => actions.current.onClose(),
-          onShare: share,
-          onOpenGame: () => {
-            location.href = '/';
-          },
-          ...(actions.current.onAgain ? { onAgain: () => actions.current.onAgain?.() } : {}),
-          ...(actions.current.onRetry ? { onRetry: () => actions.current.onRetry?.() } : {}),
-          mapTerrain,
-          startWhy,
-          foughtAt: battle.foughtAt,
-          ...(mood ? { mood } : {}),
+      const common = {
+        title: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
+        place: battle.regionName ?? 'ساحة التدريب',
+        attacker: { name: names.attacker, color: battle.attacker.color },
+        defender: { name: names.defender, color: battle.defender.color },
+        kind: battle.kind,
+        effect: battle.effect,
+        viewer,
+        publicPage,
+        visualV2: import.meta.env.DEV && visualV2,
+        hybrid: import.meta.env.DEV && hybrid,
+        onClose: () => actions.current.onClose(),
+        onShare: share,
+        onOpenGame: () => {
+          location.href = '/';
         },
-        dpr,
-      );
+        ...(actions.current.onAgain ? { onAgain: () => actions.current.onAgain?.() } : {}),
+        ...(actions.current.onRetry ? { onRetry: () => actions.current.onRetry?.() } : {}),
+        mapTerrain,
+        startWhy,
+        foughtAt: battle.foughtAt,
+        ...(mood ? { mood } : {}),
+      };
+      const log = battle.log;
+      const s = isSimV5Log(log)
+        ? new ArenaSceneV5({ ...common, log }, dpr)
+        : new ArenaScene({ ...common, log }, dpr);
       scene.current = s;
       game = new Phaser.Game({
         type: Phaser.AUTO,
@@ -144,6 +148,8 @@ export function ArenaPlayer({
           height: Math.max(1, Math.round(el.clientHeight * dpr)),
         },
       });
+      // DEV only: lets a headless check read the canvas and drive the replay (`window.__arena`).
+      if (import.meta.env.DEV) (window as unknown as { __arena?: unknown }).__arena = { game, scene: s };
     };
     // Let Cairo and Lalezar load first so the canvas text is shaped with them.
     const timeout = window.setTimeout(start, 600);

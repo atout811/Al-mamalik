@@ -191,11 +191,8 @@ export interface SimV5Log {
   readonly summary: SimV5Result;
 }
 
-/**
- * Every log shape the server stores. The client-facing `AnySimLog` (and `BattleReplayView.log`) stay V1-V4 until
- * the client learns V5 replays; the server widens with this type and the replay view casts V5 logs through.
- */
-export type AnySimLogV5 = AnySimLog | SimV5Log;
+/** Kept for the server imports; `AnySimLog` now includes V5. */
+export type AnySimLogV5 = AnySimLog;
 
 export function isSimV5Log(log: { readonly sim_version: number }): log is SimV5Log {
   return log.sim_version === 8;

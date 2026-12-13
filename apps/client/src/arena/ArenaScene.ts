@@ -9,7 +9,7 @@ import Phaser from 'phaser';
 import {
   BATTLE_SIM_V4,
   isSimV4Log,
-  type AnySimLog,
+  type LegacySimLog,
   type SimEvent,
   type SimFeatureKind,
   type SimLog,
@@ -166,7 +166,7 @@ export interface ArenaSide {
 }
 
 export interface ArenaOptions {
-  readonly log: AnySimLog;
+  readonly log: LegacySimLog;
   /** DEV-only presentation experiment; never changes the replay log. */
   readonly visualV2?: boolean;
   readonly hybrid?: boolean;
@@ -336,7 +336,7 @@ export interface ArenaPreloadPlan {
 }
 
 export function arenaPreloadPlan(
-  log: AnySimLog,
+  log: LegacySimLog,
   color: Readonly<Record<SimSideId, number | null>>,
   mapTerrain?: TerrainId | null,
 ): ArenaPreloadPlan {
@@ -1068,7 +1068,7 @@ export class ArenaScene extends Phaser.Scene {
     return this.insightCache;
   }
 
-  private get log(): AnySimLog {
+  private get log(): LegacySimLog {
     return this.opts.log;
   }
 

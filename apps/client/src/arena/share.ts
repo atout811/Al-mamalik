@@ -1,6 +1,7 @@
 import { isSimV4Log, type BattleReplayView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { SideNames } from './narration.ts';
+import { asLegacy } from './v5Adapter.ts';
 
 /** Side names for the arena: bandits and the training dummy have no kingdom. */
 export function replayNames(b: Pick<BattleReplayView, 'attacker' | 'defender' | 'kind'>): SideNames {
@@ -23,8 +24,9 @@ export function arenaShareMessage(
         ? `${n.attacker} كسب واحتل الإقليم`
         : `${n.attacker} كسب`
       : `${n.defender} صمد`;
-  const dur = isSimV4Log(b.log)
-    ? `${arDigits(Math.ceil(b.log.durationMs / 1000))} ثانية`
-    : `${arDigits(b.log.summary.rounds)} جولة`;
+  const log = asLegacy(b.log);
+  const dur = isSimV4Log(log)
+    ? `${arDigits(Math.ceil(log.durationMs / 1000))} ثانية`
+    : `${arDigits(log.summary.rounds)} جولة`;
   return `⚔️ ${place}: ${n.attacker} ضد ${n.defender}\n${outcome} في ${dur}\nاتفرج عليها: ${link}`;
 }
