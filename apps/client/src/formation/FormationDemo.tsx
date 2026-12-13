@@ -12,7 +12,9 @@ import {
   type SimCounts,
   type SimTerrain,
 } from '@mamalik/shared';
-import { setCombatV2, setCombatV3 } from '../rules.ts';
+import { setCombatV2, setCombatV3, setCombatV5 } from '../rules.ts';
+import { FormationEditorV5, type AttackSourceV5 } from './FormationEditorV5.tsx';
+import { v5api } from './v5api.ts';
 import { FormationEditor, type AttackSource } from './FormationEditor.tsx';
 import type { ForecastEnemy } from './forecast.ts';
 
@@ -30,7 +32,47 @@ const V3_ATTACK_CELLS: readonly FormationCell[] = [
   { unit: 'catapult', size: 5, col: 2, row: 2 },
 ];
 
+/**
+ * `&combat=v5&room=<id>&region=<id>` (with a playtest login, `?playtest=bot1`): the Combat V5 editor against the
+ * running playtest server. `&formation=attack` plans an attack on `region` with a sample army.
+ */
+function FormationDemoV5({ params }: { params: URLSearchParams }) {
+  setCombatV5(true);
+  const room = params.get('room') ?? '';
+  const region = params.get('region') ?? '';
+  const common = {
+    color: 0,
+    navBack: () => undefined,
+    onClose: () => location.reload(),
+    onBarracks: () => undefined,
+  };
+  if (params.get('formation') !== 'attack')
+    return <FormationEditorV5 roomId={room} regionId={region} {...common} />;
+  const attack: AttackSourceV5 = {
+    combat: 'v5',
+    title: 'هجوم على الهدف',
+    targetRegionId: region,
+    templates: [],
+    enemy: null,
+    load: async () => ({
+      units: { levy: 20, spearman: 30, archer: 20, cavalry: 8, healer: 6, catapult: 4 },
+      cells: [],
+      arena: (await v5api.regionArena(room, region)).arena,
+    }),
+    save: (cells) => Promise.resolve(cells),
+  };
+  return <FormationEditorV5 roomId={room} regionId="attack" attack={attack} {...common} />;
+}
+
 export function FormationDemo({ params }: { params: URLSearchParams }) {
+  return params.get('combat') === 'v5' ? (
+    <FormationDemoV5 params={params} />
+  ) : (
+    <FormationDemoV4 params={params} />
+  );
+}
+
+function FormationDemoV4({ params }: { params: URLSearchParams }) {
   const isV3 = params.get('combat') === 'v3';
   const [army] = useState<SimCounts>(() => {
     if (isV3) {

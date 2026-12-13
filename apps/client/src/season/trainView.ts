@@ -22,7 +22,7 @@ import {
   type SimUnit,
   type StockResource,
 } from '@mamalik/shared';
-import { isCombatV2, isCombatV3 } from '../rules.ts';
+import { isCombatV2, isCombatV3, isCombatV4, isCombatV5 } from '../rules.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
@@ -135,6 +135,8 @@ export function trainBlocker(
     count,
     combatV2: isCombatV2(),
     combatV3: isCombatV3(),
+    combatV4: isCombatV4(),
+    combatV5: isCombatV5(),
     running: mine.some((t) => t.status === 'in_progress'),
     waiting: mine.filter((t) => t.status === 'queued').length,
   });

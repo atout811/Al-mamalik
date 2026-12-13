@@ -9,13 +9,17 @@ import {
   COUNTERS_V3,
   DUMMY_ARMIES,
   expandTemplate,
+  expandTemplateV5,
   SIM_UNITS,
   type FormationCell,
+  type FormationCellV5,
   type SimCounts,
   type SimUnit,
+  type SimV5Arena,
   type TemplateCell,
 } from '@mamalik/shared';
 import { isCombatV4 } from '../rules.ts';
+import { presetTemplateV5 } from './draftV5.ts';
 import { arDigits } from '../digits.ts';
 import { UNIT_AR } from '../arena/narration.ts';
 
@@ -244,4 +248,10 @@ export const ATTACK_PRESETS: readonly AttackPreset[] = [
 export function applyPreset(id: AttackPresetId, army: SimCounts): FormationCell[] {
   const p = ATTACK_PRESETS.find((x) => x.id === id);
   return p ? expandTemplate(p.cells, army, { kind: 'attack', fullDeployment: isCombatV4() }) : [];
+}
+
+/** Combat V5: the same preset on the target's arena (rows spread over the band, columns step back from the front). */
+export function applyPresetV5(id: AttackPresetId, army: SimCounts, arena: SimV5Arena): FormationCellV5[] {
+  const p = ATTACK_PRESETS.find((x) => x.id === id);
+  return p ? expandTemplateV5(arena, 'attacker', presetTemplateV5(arena, 'attacker', p.cells), army) : [];
 }

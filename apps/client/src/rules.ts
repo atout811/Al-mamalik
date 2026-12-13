@@ -9,6 +9,7 @@ import { ALL_SIM_UNITS, COMBAT_V2_UNITS, SIM_UNITS, type SimUnit } from '@mamali
 let combatV2 = false;
 let combatV3 = false;
 let combatV4 = false;
+let combatV5 = false;
 
 export const setCombatV2 = (on: boolean): void => {
   combatV2 = on;
@@ -26,7 +27,13 @@ export const setCombatV4 = (on: boolean): void => {
 };
 export const isCombatV4 = (): boolean => combatV4;
 
+/** Combat V5 seasons: free-form deployment on a fine-cell arena, cavalry and catapults from the start. */
+export const setCombatV5 = (on: boolean): void => {
+  combatV5 = on;
+};
+export const isCombatV5 = (): boolean => combatV5;
+
 /** The units a player can see and field: 5 in default, +catapult in Combat V2, +cavalry in Combat V3. */
-export const rosterFor = (v2: boolean, v3 = false): readonly SimUnit[] =>
-  v3 ? ALL_SIM_UNITS : v2 ? COMBAT_V2_UNITS : SIM_UNITS;
-export const rosterUnits = (): readonly SimUnit[] => rosterFor(combatV2, combatV3);
+export const rosterFor = (v2: boolean, v3 = false, v5 = false): readonly SimUnit[] =>
+  v3 || v5 ? ALL_SIM_UNITS : v2 ? COMBAT_V2_UNITS : SIM_UNITS;
+export const rosterUnits = (): readonly SimUnit[] => rosterFor(combatV2, combatV3, combatV5);

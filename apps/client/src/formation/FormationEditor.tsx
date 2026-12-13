@@ -30,10 +30,11 @@ import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { factionForKingdom, PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
-import { isCombatV4 } from '../rules.ts';
+import { isCombatV4, isCombatV5 } from '../rules.ts';
 import { sameDraft, sameSquads, type Draft } from './draft.ts';
 import { forecastLine, forecastMatchup, type ForecastEnemy } from './forecast.ts';
 import { FormationScene } from './FormationScene.ts';
+import { FormationEditorV5, type AttackSourceV5 } from './FormationEditorV5.tsx';
 
 const toDraft = (v: RegionFormationView): Draft => ({ cells: [...v.cells], fortPieces: [...v.fortPieces] });
 
@@ -75,7 +76,22 @@ const attackView = (
 
 type Menu = { kind: 'templates'; confirmDelete?: boolean } | { kind: 'name'; templateId: string | null };
 
-export function FormationEditor({
+/** The editor for the season's ruleset: Combat V5 gets the free-form arena editor, the others the cell board. */
+export function FormationEditor(props: EditorProps) {
+  const { attack, demoView, ...rest } = props;
+  if (isCombatV5()) {
+    if (attack && !('combat' in attack)) return null;
+    return <FormationEditorV5 {...rest} {...(attack ? { attack } : {})} />;
+  }
+  if (attack && 'combat' in attack) return null;
+  return <FormationEditorV4 {...rest} {...(attack ? { attack } : {})} {...(demoView ? { demoView } : {})} />;
+}
+
+type EditorProps = Omit<Parameters<typeof FormationEditorV4>[0], 'attack'> & {
+  attack?: AttackSource | AttackSourceV5;
+};
+
+function FormationEditorV4({
   roomId,
   regionId,
   color,

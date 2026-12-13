@@ -10,6 +10,7 @@ import {
   MARCH_RULES,
   realHoursMs,
   type FormationCell,
+  type FormationCellV5,
   type FormationTemplateView,
   type MapArmyView,
   type MapWarningView,
@@ -40,7 +41,9 @@ import { countTotal, UNIT_PLURAL } from './trainView.ts';
 import { unitsLine } from './armyCard.ts';
 
 export type MarchFormation =
-  { kind: 'auto' } | { kind: 'template'; id: string } | { kind: 'cells'; cells: FormationCell[] };
+  | { kind: 'auto' }
+  | { kind: 'template'; id: string }
+  | { kind: 'cells'; cells: FormationCell[] | FormationCellV5[] };
 
 export type MarchDraft = {
   /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */

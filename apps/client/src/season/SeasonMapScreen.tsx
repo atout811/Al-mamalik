@@ -12,6 +12,10 @@ import {
   isTruce,
   seasonDayInfo,
   autoFormation,
+  autoFormationV5,
+  deployFormationV5,
+  expandTemplateV5,
+  isCellV5,
   decreeMultiplier,
   realHoursMs,
   shieldRemaining,
@@ -23,7 +27,11 @@ import {
   type DailyDecree,
   type InboxView,
   formatGroupJournal,
+  type FormationCell,
+  type FormationCellV5,
   type FormationTemplateView,
+  type FormationTemplateViewV5,
+  type TemplateCellV5,
   type MapArmyView,
   type MapWarningView,
   type SimSideId,
@@ -45,7 +53,7 @@ import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } f
 import { copyText } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
-import { isCombatV4, rosterUnits } from '../rules.ts';
+import { isCombatV4, isCombatV5, rosterUnits } from '../rules.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
@@ -69,6 +77,8 @@ import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView
 import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
+import type { AttackSourceV5 } from '../formation/FormationEditorV5.tsx';
+import { v5api } from '../formation/v5api.ts';
 import type { ForecastEnemy } from '../formation/forecast.ts';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import {
@@ -1482,7 +1492,7 @@ export function SeasonMapScreen({
       ...(m.formation.kind === 'template'
         ? { formation: { templateId: m.formation.id } }
         : m.formation.kind === 'cells'
-          ? { formation: { cells: m.formation.cells } }
+          ? { formation: { cells: m.formation.cells as FormationCell[] } }
           : {}),
     };
     const armyBody: AttackArmyCommand = {
@@ -1587,10 +1597,59 @@ export function SeasonMapScreen({
       .sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
     return w ? { units: w.units, approx: w.approxSize } : null;
   };
-  let attackSource: AttackSource | null = null;
-  if (attackEdit && attackEdit.armyId === null && march?.target) {
+  let attackSourceV4: AttackSource | null = null;
+  let attackSourceV5: AttackSourceV5 | null = null;
+  if (isCombatV5() && attackEdit && attackEdit.armyId === null && march?.target) {
+    // Combat V5: the plan is made on the arena of the target region, my band at the bottom.
     const m = march;
-    attackSource = {
+    const target = m.target as string;
+    attackSourceV5 = {
+      combat: 'v5',
+      title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
+      targetRegionId: target,
+      enemy: knownGarrison(target),
+      templates: templates as unknown as FormationTemplateViewV5[],
+      load: async () => {
+        const { arena } = await v5api.regionArena(roomId, target);
+        const f = m.formation;
+        const t = f.kind === 'template' ? templates.find((x) => x.id === f.id) : undefined;
+        const cells =
+          f.kind === 'cells'
+            ? deployFormationV5(arena, 'attacker', f.cells.filter(isCellV5) as FormationCellV5[], m.counts)
+            : t
+              ? expandTemplateV5(arena, 'attacker', t.cells as unknown as TemplateCellV5[], m.counts)
+              : autoFormationV5(arena, 'attacker', m.counts);
+        return { units: m.counts, cells, arena };
+      },
+      save: (cells) => {
+        setMarch((x) => (x ? { ...x, formation: { kind: 'cells', cells: [...cells] } } : x));
+        return Promise.resolve(cells);
+      },
+    };
+  } else if (isCombatV5() && attackEdit?.armyId) {
+    const armyId = attackEdit.armyId;
+    const a = map.armies.find((x) => x.id === armyId);
+    attackSourceV5 = {
+      combat: 'v5',
+      title: a?.targetRegionId
+        ? `${a.name ?? 'جيشك'} على ${map.regions.find((r) => r.id === a.targetRegionId)?.name ?? 'الطريق'}`
+        : `تشكيلة ${a?.name ?? 'الجيش'}`,
+      targetRegionId: a?.targetRegionId ?? null,
+      enemy: knownGarrison(a?.targetRegionId),
+      templates: templates as unknown as FormationTemplateViewV5[],
+      load: async () => {
+        const { formation } = await v5api.armyFormation(roomId, armyId);
+        const arena =
+          formation.arena ??
+          (await v5api.regionArena(roomId, (a?.targetRegionId ?? a?.regionId) as string)).arena;
+        return { units: formation.units, cells: formation.cells, arena };
+      },
+      save: (cells) =>
+        v5api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
+    };
+  } else if (attackEdit && attackEdit.armyId === null && march?.target) {
+    const m = march;
+    attackSourceV4 = {
       title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
       terrain: arenaTerrain(m.target),
       targetRegionId: m.target,
@@ -1601,7 +1660,7 @@ export function SeasonMapScreen({
         const t = f.kind === 'template' ? templates.find((x) => x.id === f.id) : undefined;
         const cells =
           f.kind === 'cells'
-            ? f.cells
+            ? (f.cells as FormationCell[])
             : t
               ? expandTemplate(t.cells, m.counts, { kind: 'attack', fullDeployment: isCombatV4() })
               : autoFormation(m.counts, 0, 'attack', { fullDeployment: isCombatV4() });
@@ -1615,7 +1674,7 @@ export function SeasonMapScreen({
   } else if (attackEdit?.armyId) {
     const armyId = attackEdit.armyId;
     const a = map.armies.find((x) => x.id === armyId);
-    attackSource = {
+    attackSourceV4 = {
       title: a?.targetRegionId
         ? `${a.name ?? 'جيشك'} على ${map.regions.find((r) => r.id === a.targetRegionId)?.name ?? 'الطريق'}`
         : `تشكيلة ${a?.name ?? 'الجيش'}`,
@@ -1627,6 +1686,8 @@ export function SeasonMapScreen({
       save: (cells) => api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
     };
   }
+
+  const attackSource = attackSourceV4 ?? attackSourceV5;
 
   // A tapped army marker.
   const sheetArmies = (armyIds ?? [])
