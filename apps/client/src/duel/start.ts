@@ -292,6 +292,7 @@ class Practice extends Phaser.Scene {
         return b && b.id === s.id ? { ...s, x: s.x + (b.x - s.x) * t, y: s.y + (b.y - s.y) * t } : s;
       }),
       this.ms,
+      frames,
     );
     const second = Math.floor(Math.min(this.ms, end.ms) / 1000);
     this.done = this.ms >= end.ms + 900;
