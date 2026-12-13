@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { loadTsAssets } from '../ui/tsAssets.ts';
 import { COLORS, Patch, kitText, prepareKit, setKitText, UI_GAME_CONFIG } from '../ui/kit/index.ts';
+import { arDigits } from '../digits.ts';
 import { simulate, forestCover } from '../../../../packages/shared/src/duel/sim.ts';
 import { dt, type Duel, type Squad, type Terrain } from './model.ts';
 import {
@@ -27,9 +28,9 @@ const lands: Terrain[] = ['plain', 'river', 'forest', 'mountain'];
 const titles = { plain: 'السهل', river: 'النهر', forest: 'الغابة', mountain: 'الجبل' };
 const tips = {
   plain: 'أرض مفتوحة · مفيش حماية طبيعية',
-  river: '٣ كباري · الزحمة ممكن تغيّر طريق الفرسان',
+  river: `${arDigits(3)} كباري · الزحمة ممكن تغيّر طريق الفرسان`,
   forest: 'الشجر بينصّف ضرر السهام وبيزوّد مدى الرماة',
-  mountain: '٣ ممرات · غيّر الخصم لتجربة رماة المرتفع',
+  mountain: `${arDigits(3)} ممرات · غيّر الخصم لتجربة رماة المرتفع`,
 };
 const watch = {
   plain: 'مين وصل للصف الخلفي؟',
@@ -211,7 +212,7 @@ class Practice extends Phaser.Scene {
     setKitText(
       this.status,
       this.terrain === 'mountain' && this.flank === 'rear'
-        ? 'رماة الأحمر بدأوا فوق · ضررهم أعلى ٢٠٪'
+        ? `رماة الأحمر بدأوا فوق · ضررهم أعلى ${arDigits(20)}\u066a`
         : tips[this.terrain],
     );
     this.controls('رجّع فرقك', 'غيّر الخصم', 'ابدأ المعركة');
@@ -250,7 +251,7 @@ class Practice extends Phaser.Scene {
     this.speed = 1;
     this.paused = false;
     this.done = false;
-    this.controls('تعديل', 'سرعة ×١', 'وقّف مؤقتًا');
+    this.controls('تعديل', `سرعة ×${arDigits(1)}`, 'وقّف مؤقتًا');
     setKitText(this.hint, 'راقب أول اشتباك بين الجيشين');
   }
   private button(i: number) {
