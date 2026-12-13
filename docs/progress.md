@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- 2026-12-14 codex/v5-duel from deploy 94f4227, prototype checkpoint. Isolated V5 trial now has four terrains, four opponent presets, rerouting and drag guides. Run pnpm --filter @mamalik/client dev --port 5297 then /duel.html?river. No season changes. Verify lobby rules and roster before launch. Next test free drops near guide boundaries on phone, elevated archers and timeouts. The V5 design and river study remain in the recovery and v5-arena-pacing checkouts.
+
 - 2026-12-13 Hesham approved merging and pushing the visual changes to codex/deploy-playtest.
   Release base fd46790. Next verify remote HEAD and deployment status after push.
 
@@ -649,6 +651,21 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 - 2026-12-02: `v2-map-art-batch3` (client only) makes the season map the same Tiny Swords world as the arena: ground painted from the pack tiles with a bushy edge and cliff, terrain read from the tileset colour, animated foam ring, sea glints and water rocks; pack shadows, swaying trees, grazing sheep, glinting gold, chimney smoke, fire on burned sites and a few wanderers in your land (on-screen only, off under reduced motion); truce-night wash and vignette, cloud parallax, stepped fog; waving flags with a symbol per player; colours 4–11 as a palette swap of the blue sheets on castles, houses, soldiers and pawns; armies 30% larger; farm and iron mine composed from pack pieces; stars and level badges 12 px; HUD bars on the palette. Mobile gate checked headless at 360/390/430 × 812 and 390 × 640; Phaser Arabic text still to check on a real phone.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
+
+### 2026-12-13 V5 duel experiment
+
+- 2026-12-14 pre-push check. DUEL_MATRIX=all with pnpm --filter @mamalik/shared test src/duel passed 18/18, client test src/duel passed 3/3. pnpm --filter @mamalik/client build passed with a chunk size warning and no dist/duel.html. The dev-only entry runs locally. Server services/rooms.ts rejects settings changes on active seasons.
+
+- 2026-12-14 placement trial. Chrome 360 observed a six-pixel off-center cavalry drag keep the original position. A longer drag showed a middle-bridge alignment guide and landed on the archer row. apps/client/src/duel/placement.ts preserves grab offset, ignores short drags and previews legal soft alignment without a mandatory grid. Replay compares first contact for the same squad, opponent and terrain. Observed river seed 42 cavalry vs cavalry initially, vs spears after moving behind the right flank.
+- packages/shared/src/duel/sim.ts separates attack and movement RNG per squad and prefers a consistent passing side. DUEL_MATRIX=all rerun, 3,240 duels per version, 2,160 paired ±10 world-unit offsets bypassing UI. Outcome changes fell from 612 to 248, including 16 to 0 of 30 for the original left river nudge. Independent seeds 30–59 still flipped 277/2160. Horizontal reversal originally flipped 285/720 results (seeds 60–119, 3 blue cavalry starts, default red, four terrains). Using fixed defender orientation to resolve mirrored ties brought this to 0/720. Assumes symmetric maps and fixed defender presets. Revisit before live use. pnpm client duel tests 3/3, shared sim tests 14/14, four matrix runs, scoped ESLint, formatting and both typechecks passed.
+
+- 2026-12-14 second iteration. Hesham reported the default loss changed to a win after arbitrary edits and deferred animation feedback. Chrome 360 verified terrain switching, forest drag cover, mountain rear archer preset and playback. Prototype uses passable groves and a rear-third deployment snapshot for the mountain bonus. Shared duel sim now searches for a detour on stalls. River middle bridge narrowed from 160 to 120. No luck change.
+- Simulated against default red, seeds 0–99, blue cavalry default / center / right. River wins 44/29/41 vs previous 40/100/0. Both horses missed every strike in the old 30 default mirrors, now both engage in all 30. Still sensitive, moving blue 10 units left changed 16/30 winners. Mountain default blue wins 43/18/53, red rear archers 4/9/55. Forest 53/88/44 with 7 timeouts total. No general balance claim. PowerShell $env:DUEL_MATRIX='all' then pnpm --filter @mamalik/shared test src/duel passed 13/13 including 3,240 matrix duels. Both package typechecks, scoped ESLint and Prettier passed.
+
+- Implemented apps/client/duel.html and src/duel, packages/shared/src/duel. Local 90v90, seven squads each, free drag, plain or three bridges, seeded simulated contacts, first target feedback, pause, speed and replay. One animated marker per squad. Prototype omits morale, abilities, synergies and server integration. Healers alone cannot win. Verified pnpm --filter @mamalik/shared test src/duel (4/4), shared and client typecheck, scoped ESLint and Prettier. Chrome 360/390/430 emulation, final healer explanation verified at 430. Physical phone and friends pending.
+
+- First session, throwaway Phaser prototype. Can a player move one squad and predict a different first engagement on a river compared with open ground? Replay with the same seed and equal armies. Keep testing if a newcomer spots the change and voluntarily replans. Rework if the contact is hidden or tiny offsets dominate. Drop free placement if even clear contacts offer no actionable choice. Needs friends and phone testing.
+- Observed in Chrome 390×844 touch emulation. Dragged blue cavalry to center, switched plain then river and replayed at 4× twice. Seed 42 showed blue 54 vs red 10 at 23 s both times. Simulated against one fixed opponent, seeds 0–99. Moving only cavalry to (300,640) vs (510,640) gave 100 vs 0 blue wins on river and 40 vs 13 on plain. Rework candidate, no general balance claim.
 
 ### 2026-12-13 Shared unit integration
 
