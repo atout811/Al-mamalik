@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- 2026-12-14 codex/soldier-motion from deploy 94f4227 with standalone duel e92ebee, presentation checkpoint only. Run pnpm --filter @mamalik/client dev --port 5301 then /duel.html?river. Vertical views and projectiles available. Next integrate V5 room settings, formation validation, server resolution and stored replay before any V5 season. Phone review of cavalry turns and bridge crowding remains open.
+
 - 2026-12-14 codex/v5-duel from deploy 94f4227, prototype checkpoint. Isolated V5 trial now has four terrains, four opponent presets, rerouting and drag guides. Run pnpm --filter @mamalik/client dev --port 5297 then /duel.html?river. No season changes. Verify lobby rules and roster before launch. Next test free drops near guide boundaries on phone, elevated archers and timeouts. The V5 design and river study remain in the recovery and v5-arena-pacing checkouts.
 
 - 2026-12-13 Hesham approved merging and pushing the visual changes to codex/deploy-playtest.
@@ -177,6 +179,12 @@
   - **Branch state:** committed on `v2-balance` and pushed to `origin/codex/deploy-playtest` (`origin/v2-balance` still at `ac0a12d`; also note earlier staged daily-clash production activation gate remains open until live Postgres concurrency/recovery is verified).
 
 ### Completed in code
+
+- 2026-12-14 release check for soldier-motion. Client vitest run src/duel src/gallery 64/64 and shared DUEL_MATRIX=all vitest run src/duel 18/18. Client build passed but omits duel.html. Duel start.ts runs locally with seed 42. Server app.ts room settings and services/battles.ts stop at V4. No live V5 season support.
+
+- 2026-12-14 V5 duel art trial, apps/client/src/duel/{vertical,flight,flight.test,figures,motion,motion.test}.ts. Seven roles face along movement or aim. Arrows, arcing stones and healing lights arrive on recorded ticks. Observed Chrome 360x680 river seed 42 at 1x, all three in flight, no page errors. Cavalry silhouette changes abruptly on side turns. Client vitest run src/duel src/gallery 64/64, typecheck, ESLint apps/client/src/duel passed. Phone and accelerated browser review pending.
+
+- 2026-12-14 V5 duel prototype only. apps/client/src/duel/{motion,motion.test,figures,start}.ts sample preparation, recovery, idle loss reactions and falls from replay time. Observed Chrome 360x680 river 1x movement and healing without page errors, crowded middle bridge before final archer adjustment. Client vitest run src/duel src/gallery 60/60 including sampled arrow release at 1x/2x/4x, client typecheck and ESLint apps/client/src/duel passed. Physical phone pending.
 
 - **V4 full deployment checkpoint (2026-12-10):** `formation.ts` uses legal free tiles before increasing squad sizes. `services/formations.ts`, `march.ts` and the training endpoint use roster-aware deployment. `FormationScene.ts` removes the reserve strip and uses the available space for the board. Migration `20261210210000_full_battle_deployment.sql` expands the persisted formation limit. The focused formation, arena, replay, march and compatibility suites passed 327/327 tests across 27 files. Workspace typecheck, client production build, touched TypeScript lint and formatting, and `git diff --check` passed. Verified 600 vs. 600 starting placement, exact accounting, saved reinforcements, 12,000 levies above the old ceiling, and separate guard pursuit accounting across raids. Simulated 100 seeds per side in the swordsman comparison. With 120 soldiers on each side on plains, two concentrated squads beat eight spread squads 100/100 when attacking and 100/100 when defending. At 600 each, both plans deploy ten squads and the same comparison on plains returned 52/100 attacking and 49/100 defending. In the level-3 fort fixture at 600, the attacker won all runs with either plan. These are scenario results. Broader balance is open.
 
