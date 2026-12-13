@@ -278,7 +278,7 @@ export function regionCardModel(
       title: r.isCapital ? `${r.name ?? 'أرض'} · عاصمتك` : (r.name ?? 'أرضك'),
       siteArt: true,
       buildingArt: build.faction,
-      unitArt: build.faction,
+
       maxHeight: OWN_SHEET_MAX,
       scrollKey: `${r.id}:${tab}`,
       onClose,
@@ -357,7 +357,7 @@ export function regionCardModel(
   }
   return {
     siteArt: true,
-    ...(build ? { buildingArt: build.faction, unitArt: build.faction } : {}),
+    ...(build ? { buildingArt: build.faction } : {}),
     maxHeight: SHEET_MAX,
     onClose,
     blocks,
@@ -373,7 +373,7 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
   const faction = COLOR_FACTION[color % 12] ?? 'blue';
   const capital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
   const economy = map.economy;
-  const art: PanelModel = { blocks: [], siteArt: true, buildingArt: faction, unitArt: faction };
+  const art: PanelModel = { blocks: [], siteArt: true, buildingArt: faction };
   if (!capital || !economy) return art;
   const noop = () => undefined;
   const buildMult = decreeMultiplier(map.decree ?? null, 'build');
@@ -395,6 +395,7 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
       faction,
       now,
       busy: false,
+      color,
       unit: null,
       count: 1,
       confirmCancel: null,

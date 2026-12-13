@@ -92,6 +92,11 @@ The current schema predates v2. Change it through migrations, step by step.
 - When a game rule is unclear, check `docs/GDD.md`. If it's still unclear, ask instead of guessing, and note the
   decision in `docs/decisions.md`.
 - When a screen needs something `docs/visual-language.md` doesn't cover, propose the addition to the user first.
+- One visual identity across agents (2026-12-12). Read "Shared identity across agents" in that guide before
+  designing, including battle planning and replay. Reuse the shared Phaser kit. Flag cross-screen changes
+  to the other owner before modifying shared defaults. The visual refresh includes shared soldiers, terrain,
+  map art and motion. Defer battle and formation map assembly to the combat agent, who owns planning,
+  formations, battles, replays and results.
 - Mobile-first (360–430px wide), Arabic RTL from day one.
 - Don't create new top-level docs. Update the files in the table above.
 - Never discard uncommitted changes you didn't make (`git checkout -- <file>`, `git restore`, `git stash drop`):

@@ -940,6 +940,7 @@ export function SeasonMapScreen({
           economy,
           durationMultiplier: decreeMultiplier(map.decree, 'train'),
           buildDurationMultiplier: decreeMultiplier(map.decree, 'build'),
+          color: mine?.color ?? 0,
           faction: build.faction,
           now,
           busy,

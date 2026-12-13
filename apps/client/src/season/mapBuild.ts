@@ -1,3 +1,4 @@
+import type { SimUnit } from '@mamalik/shared';
 /**
  * Building on the map itself (Option A, 2026-12-05: Region Spotlight + Bottom Thumb-Zone Build Tray).
  * Replaces overlapping world-space pulsing hammers and radial rings with:
@@ -19,7 +20,7 @@ import {
 import { arDigits } from '../digits.ts';
 import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, Patch, setKitText, WORLD } from '../ui/kit/index.ts';
-import { fxKey, ICON, iconKey, T_SHADOW, type TsUnit } from '../ui/tsAssets.ts';
+import { fxKey, ICON, iconKey, T_SHADOW } from '../ui/tsAssets.ts';
 import { resourceIcon } from './buildUi.ts';
 import { hudCellCenter } from './hudLayout.ts';
 import {
@@ -74,7 +75,7 @@ export type BuildHost = {
   sitePos: (regionId: string, position: number) => Pt | null;
   slotPos: (regionId: string, position: number) => Pt | null;
   slotTexture: (b: SlotBuilding) => string;
-  unitTexture: (u: TsUnit) => string;
+  unitTexture: (u: SimUnit) => string;
   addClose: (o: Phaser.GameObjects.GameObject) => void;
   dropClose: (list: Phaser.GameObjects.GameObject[]) => void;
   focusAt: (p: Pt) => void;
@@ -95,14 +96,6 @@ export type BuildHandlers = {
 
 type HitBox = { rect: TrayRect; c: Phaser.GameObjects.Container; onTap: () => void };
 type DockCell = { item: DockItem; x: number; y: number; c: Phaser.GameObjects.Container };
-
-const UNIT_TEX: Record<string, TsUnit> = {
-  levy: 'pawn',
-  swordsman: 'warrior',
-  spearman: 'warrior',
-  archer: 'warrior',
-  healer: 'warrior',
-};
 
 const inBox = (r: TrayRect, x: number, y: number): boolean =>
   x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -990,10 +983,10 @@ export class MapBuild {
       const img = s.add.image(0, 1, icon.key, icon.frame ?? 0);
       return img.setScale(32 / Math.max(img.width, img.height));
     }
-    const key = this.h.unitTexture(art.type === 'army' ? 'warrior' : (UNIT_TEX[art.unit] ?? 'warrior'));
+    const key = this.h.unitTexture(art.type === 'army' ? 'swordsman' : art.unit);
     if (!s.textures.exists(key)) return null;
     const img = s.add.image(0, 2, key, 0);
-    return img.setScale(96 / img.width);
+    return img.setOrigin(0.5, 0.61).setScale(32 / 58);
   }
 
   private buildDock(items: DockItem[]) {

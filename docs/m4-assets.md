@@ -1,5 +1,14 @@
 # M4 assets: Tiny Swords
 
+## Mamluk Pixel Art region study (2026-12-12)
+
+The approved `visual-refs/mamluk-pixel.png` is an OpenAI image generation concept from the two original
+pixel studies. It is a reference only. The DEV diorama draws original castle, site, palm, worker, boat
+and terrain textures in `apps/client/src/diorama/` and reuses the existing Tiny Swords UI kit.
+The gallery and season share original procedural soldiers, horse, catapult and riverbank in apps/client/src/gallery/
+(soldiers.ts, guard.ts, cart.ts and ground.ts). For comparisons the gallery reuses the diorama palm, existing cavalry and catapult painters,
+and Tiny Swords unit sheets and UI under the same pack terms below.
+
 Pack: **Tiny Swords (Free Pack)** by Pixel Frog, https://pixelfrog-assets.itch.io/tiny-swords. Top-down pixel art,
 64 px grid, 10 fps animation. Licence: commercial use and edits allowed, no credit needed, **no redistribution**
 (keep the repo private). Raw pack: `art-src/Tiny Swords (Free Pack)/Tiny Swords (Free Pack)/` (git-ignored, never commit).

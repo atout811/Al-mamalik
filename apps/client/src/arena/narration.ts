@@ -33,7 +33,7 @@ export const ABILITY_AR: Readonly<Record<SimAbilityId, string>> = {
   cleave: 'شق الصف',
   brace: 'حائط الرماح',
   volley: 'وابل سهام',
-  massMend: 'دعاء الجماعة',
+  massMend: 'إسعاف ميداني',
 };
 
 export const SYNERGY_AR: Readonly<Record<SimSynergyId, string>> = {
@@ -69,7 +69,7 @@ function castDescription(
     case 'volley':
       return `${caster} أطلقوا ${ABILITY_AR.volley}!`;
     case 'massMend':
-      return `${caster} رفعوا ${ABILITY_AR.massMend} لـ${arDigits(cast.targets.length)} فرق`;
+      return `${caster} قدّموا ${ABILITY_AR.massMend} لـ${arDigits(cast.targets.length)} فرق`;
   }
 }
 

@@ -745,3 +745,21 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 - **Pricing:** trades are in bundles (base: 20 food, 20 wood, 10 stone or 10 iron for 10 gold). Each bundle of the same resource bought in one market day costs 15% more. Selling pays 40% of the base buy price, and each further bundle of the same resource sold that day pays 15% less. The market day resets at the 21:00 Cairo clash. A buy then sell can never make a profit. All numbers live in `packages/shared/config/market.ts`.
 - **Delivery:** instant, into the stockpile. A trade that would push a resource over its cap is refused, not clipped.
 - Supersedes the GDD line that deferred the open market. Trading with other players by caravan is unchanged.
+
+## 2026-12-12 — Shared visual identity and ownership (owner decision)
+
+- Hesham assigned the non-combat visual refresh separately from combat planning and battle redesign.
+  Both use the same art direction and design rules in `visual-language.md`. The combat agent retains
+  formation, battle, replay and result screens. No new art direction or gameplay change was approved here.
+
+## 2026-12-12 — Mamluk Pixel Art (owner approval)
+
+- Hesham subsequently approved the final hybrid pixel study as the shared art reference and authorized
+  implementation starting with an isolated interactive region in Phaser. See `visual-language.md`.
+  The non-combat rollout follows prototype review. Combat ownership is unchanged.
+
+## 2026-12-12 — Shared asset scope clarified by Hesham
+
+- The earlier combat boundary defers assembling battle and formation maps. Soldier art, terrain, map
+  assets and their motion are part of the common identity and should be prepared for reuse across scenes.
+  The combat agent keeps ownership of combat screen integration and behaviour.

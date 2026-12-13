@@ -4,7 +4,46 @@
 > isn't here, add it to this file first (with the user's OK), then build it. Game rules live in `docs/GDD.md`.
 > Agreed with the user on 2026-12-01. The discussion behind it is in `docs/archive/design-v2/`.
 
+## Shared identity across agents (2026-12-12)
+
+Hesham wants a single visual identity across the entire game. This guide is the reference for both workstreams.
+The visual refresh owns the world, non-combat UI and reusable art for soldiers, terrain and maps, including
+motion for later use in combat. The combat agent owns map assembly in planning and battles, formation, battle,
+replay and result screens, including their layouts and interaction. Shared styling applies to both.
+
+- **World and identity.** Use the small living pixel world below, the free pack and original matching art.
+  Carry the same kingdom colour and secondary symbol across views wherever identity is visible. Preserve fog
+  and scouting limits. A change in camera or scene must not change what a kingdom's symbol means.
+- **Materials and controls.** Use the Palette and component list below. Reuse `apps/client/src/ui/kit/`
+  (`theme.ts` for colours and patches, `text.ts` for Arabic text, `parts.ts` for controls, `index.ts` for exports).
+  Keep the same wood, paper, ink, buttons and state meanings in the world and in combat. Check all consumers
+  before changing a shared default. Coordinate changes that affect another agent's screens.
+- **Type and motion.** Apply Typography and Motion principles below. Check Lalezar titles, Cairo labels,
+  RTL digits, 12 px minimum and 14 px decision text at 360 px. Motion follows a game event, respects reduced
+  motion and leaves the resulting state readable. Keep scene-specific effects consistent with that hierarchy.
+- **Review.** Compare the same kingdom and a shared control side by side across screens at phone size.
+  Include a long Arabic name, selected and disabled states and a reduced-motion frame where applicable.
+  Call out missing device checks. If worktrees differ, compare the approved guide sections before integration.
+  Bring new visual conventions to Hesham here before adopting them. Concept images are proposals until approved.
+
 ## The chosen direction
+
+### Mamluk Pixel Art (approved 2026-12-12)
+
+[Approved reference for all agents](visual-refs/mamluk-pixel.png). This hybrid of the simple and detailed
+pixel studies supersedes the earlier mockup for art direction. The reference shows a close view. Its scale,
+composition and example kingdom colours do not prescribe map layout, player assignments or new game rules.
+
+- Keep chunky pixel silhouettes with stepped dark outlines, warm limestone, arched gates, a patterned dome
+  and restrained gold trim. Spend detail on focal surfaces. Leave quiet grass between interactive sites.
+- The example capital has two low towers, a clear entrance and one readable standard against open ground.
+  Carry the owner's colour and existing symbol. The blue and diamond in the study are one example.
+- Light from upper left with short grounded shadows to lower right. Group palms and reeds, step turquoise
+  shallows into deeper water, separate golden wheat, timber stacks and quarry blocks by shape at phone size.
+- Small workers have oversized heads, distinct loads and a clear stride. Animate cloth, water, footsteps
+  and other moving parts independently. Provide a composed still for reduced motion.
+- Use this same material, lighting and silhouette language in combat under the combat agent's direction.
+  Preserve the shared palette and typography below. Validate a playable region before wider rollout.
 
 The game looks like a **small living diorama** drawn in the Tiny Swords style we already own: chunky pixel
 sprites, soft green land, teal water with foam, wood and paper UI. The world is one continuous landmass. Kingdoms

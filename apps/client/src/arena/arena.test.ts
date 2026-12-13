@@ -251,7 +251,7 @@ describe('terrain narration (sim v3)', () => {
     expect(chargeRound.text).not.toMatch(/[0-9]/);
     const castRound = narrateRound(log, 3, names);
     expect(castRound.moment).toBe('ability');
-    expect(castRound.text).toContain('دعاء الجماعة');
+    expect(castRound.text).toContain('إسعاف ميداني');
     expect(castRound.text).toContain('٢');
     expect(castRound.text).not.toMatch(/[0-9]/);
   });

@@ -1,3 +1,4 @@
+import type { SimUnit } from '@mamalik/shared';
 /**
  * Free armies on the map (docs/visual-language.md: Army banner, Ring menu), drawn and hit-tested in Phaser:
  * - the banner of every own standing army: a pole with a pennant in the owner colour, three soldiers, and a
@@ -14,8 +15,8 @@ import { arDigits } from '../digits.ts';
 import { drawEmblemSymbol, emblemForColor, emblemIconKey } from '../ui/emblemArt.ts';
 import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
-import { unitTexture } from '../ui/tsAssets.ts';
-import { colorTexture } from './factionArt.ts';
+
+import { unitArt, unitScale, markerRole } from '../gallery/unitArt.ts';
 import { playFrom } from './mapLife.ts';
 import type { Pt } from './mapGeometry.ts';
 import {
@@ -217,7 +218,8 @@ export class MapArmyUi {
   private make(a: MapArmyView, at: Pt): Banner {
     const { scene, world, hud } = this.h;
     const colour = playerColor(a.color);
-    const key = colorTexture(scene, a.color, (f) => unitTexture(f, 'warrior', 'idle'));
+    const role = markerRole(a);
+    const key = unitArt(scene, role, a.color, 'idle', this.h.reduced());
     const c = scene.add.container(at[0], at[1]).setDepth(BANNER_DEPTH + at[1] / 10_000);
     const shadow = scene.add.graphics();
     shadow.fillStyle(WORLD.ink, 0.28).fillEllipse(0, 4, 48, 11);
@@ -227,8 +229,8 @@ export class MapArmyUi {
       [-11, -2, 7].forEach((fx, n) => {
         const s = scene.add
           .sprite(fx, n === 1 ? 6 : 3, key, 0)
-          .setOrigin(0.5, 0.72)
-          .setScale(FIGURE_SCALE);
+          .setOrigin(0.5, 78 / 88)
+          .setScale(unitScale(role, 76 * FIGURE_SCALE));
         if (!this.h.reduced() && scene.anims.exists(key)) playFrom(s, key, fx + 11);
         figures.push(s);
       });
@@ -644,18 +646,19 @@ export class MapArmyUi {
    * A finished batch: three soldiers walk from the barracks to the banner (or the reserve spot), then vanish
    * into it. Skipped under reduced motion.
    */
-  walk(from: Pt, to: Pt, color: number) {
+  walk(from: Pt, to: Pt, color: number, role: SimUnit) {
     if (this.h.reduced() || this.h.far()) return;
     const s = this.h.scene;
-    const key = colorTexture(s, color, (f) => unitTexture(f, 'warrior', 'run'));
+
+    const key = unitArt(s, role, color, 'run');
     if (!s.textures.exists(key)) return;
     const dist = Math.hypot(to[0] - from[0], to[1] - from[1]);
     const duration = Phaser.Math.Clamp(dist * 14, 450, 1400);
     [-7, 0, 7].forEach((off, i) => {
       const sprite = s.add
         .sprite(from[0] + off, from[1] + 6 + Math.abs(off) * 0.3, key, 0)
-        .setOrigin(0.5, 0.72)
-        .setScale(FIGURE_SCALE)
+        .setOrigin(0.5, 78 / 88)
+        .setScale(unitScale(role, 76 * FIGURE_SCALE))
         .setDepth(BANNER_DEPTH + 1)
         .setFlipX(to[0] < from[0]);
       if (s.anims.exists(key)) sprite.play(key);

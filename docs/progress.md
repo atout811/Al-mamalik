@@ -6,6 +6,85 @@
 
 ### Checkout and state
 
+- 2026-12-13 Hesham approved merging and pushing the visual changes to codex/deploy-playtest.
+  Release base fd46790. Next verify remote HEAD and deployment status after push.
+
+- 2026-12-13 Healer label updated to إسعاف ميداني on the same uncommitted branch. Refresh arena to review.
+
+- **2026-12-13 Shared unit integration** on codex/mamluk-pixel-prototype, fd46790 with uncommitted edits.
+  Hesham explicitly included formation and battle art only. Local isolated six-player PGlite season:
+  PLAYTEST_DIR=.playtest-art13, PLAYTEST_API_PORT=3187, PLAYTEST_CLIENT_PORT=5287,
+  pnpm playtest:start --players 6 --speed 1 and pnpm --filter @mamalik/client playtest.
+  Browser /?playtest=bot1. For all seven use .playtest-artvthree on 3189/5289 with --combat-v3
+  added to the start command. Chrome verified active combatV3=true. The separate --combat-v4
+  trial on 5288 returned combatV4=true without combatV3. Keep roster rules unchanged.
+  Client suite, typecheck, build and V4 demo replay passed. Next verify on physical mobile
+  and review with Hesham before any release. No production launch.
+
+- **2026-12-13 Swordsman actions** on codex/mamluk-pixel-prototype at fd46790, uncommitted.
+  Hesham requested animation of the new guard. Review /?gallery&moves&sword on port 5180.
+  Eight DEV previews only. Await review before wider adoption. Real phone still untested.
+
+- **2026-12-13 Swordsman redesign** on codex/mamluk-pixel-prototype at fd46790, uncommitted.
+  Review /?gallery&sword on port 5180. Original on left, new guard on right. Pending Hesham's
+  feedback before any rollout. This study covers walking only. No live or combat integration.
+
+- **2026-12-13 Cavalry motions** on codex/mamluk-pixel-prototype, fd46790 plus uncommitted work.
+  Open http://127.0.0.1:5180/?gallery&moves for the eight-action study. Next review with Hesham.
+  No gameplay, formation or battle scene integration. Physical device review remains open.
+
+- **2026-12-13 Rider review** on codex/mamluk-pixel-prototype at fd46790, uncommitted.
+  DEV /?gallery&rider on port 5180 shows the revised horse and original procedural swordsman.
+  Append &first for the earlier walk. /?gallery&trial preserves the rejected sword experiment.
+  Next review the new trot with Hesham before rollout. Real phone remains untested.
+
+- **2026-12-12 Gallery** on codex/mamluk-pixel-prototype from fd46790, uncommitted alongside the diorama.
+  Run pnpm --filter @mamalik/client playtest and open /?gallery (127.0.0.1:5180 here).
+  Hesham approved a standalone gallery and two samples. Review motion with him before broader rollout.
+  Hesham approved continuing after the two samples. The other five roles now render in the DEV
+  gallery. No combat integration or rollout.
+  Verified 2026-12-12 (Claude Code): gallery+diorama vitest 19/19; client tsc, ESLint, Prettier clean.
+  Edge via Playwright at 360×740, 390×844, 430×932: no page errors; pair, old/new compare, kingdom
+  switch, ×0.25, pause and frame stepping (فريم 8 من 36) observed; reduced motion starts paused.
+  Captures and two 390 videos in .playtest/review/claude (ignored). Browser pane draws black (WebGL).
+  Open: Hesham's motion review, real phone, faint seam in the compare button at 430.
+  Friends found the new sprites less soft than Tiny Swords. A chibi swordsman trial was rejected by
+  Hesham ("ugly; want handsome and strong, not playful") and deleted. An adult procedural swordsman
+  was also rejected ("very bad") and deleted. Hesham chose: start from the Tiny Swords warrior and
+  give it a Mamluk pass. Current trial, swordsman only: gallery/mamlukWarrior.ts edits the pack's run
+  sheet per frame (plume → turban on steel helmet with gold spike, cross → eye slit, kite → round
+  kingdom shield with gold rim, green blade → silver bent sabre); kingdom sheets are palette swaps,
+  so parts are found on the blue sheet. Pack animation kept (6 frames). Gallery default; tapping سياف
+  shows الجديد / الحاد / القديم. Tests 27/27 (decodes the real PNGs, all 4 kingdoms), tsc, ESLint,
+  Prettier clean; mamluk-warrior videos in .playtest/review/claude. Open: double ground shadow on the
+  stage, only the run sheet is converted, Hesham's verdict before other roles.
+  Hesham then rejected the Tiny Swords pass too ("a near copy of Tiny; we want our own identity") and
+  asked for a fresh direction. Concept canvas (not in the repo, private claude.ai artifact
+  https://claude.ai/artifact/DrAa4pa1WEqdYw7fxpW7cN): one vector rig of a Mamluk swordsman with a CSS
+  walk loop, in three proposed identities — shadow play (perforated leather puppets on a lit screen),
+  furusiyya miniature (flat colours, fine gold line), blazon (bold flat blocks, thick outline). Each
+  shows 4 kingdoms and map/formation/battle sizes; checked at 390 in Edge. Proposals only; awaiting
+  Hesham's pick. Generator script lives in the session scratchpad, not the repo.
+  Hesham rejected all three. Round 2 on the same canvas (page "الجولة ٢", round 1 kept on its own
+  page): a new heroic rig (~6.5 heads, cape, mail, nasal helmet under a turban, full beard) in four
+  directions — brass chess piece on a kingdom-enamel base with a hop motion, epic (gradient shading,
+  no outlines, dusk light), ink and gold (brush-edged ink on parchment, kingdom colour only on cape
+  and shield), faceted (hard two-tone facets, clean modern). Checked at 390 in Edge. Proposals only.
+
+- **2026-12-12 Mamluk Pixel Art**. Approval supersedes the pending visual choice below. Review edits carried
+  to `codex/mamluk-pixel-prototype` from deploy `fd46790`, uncommitted. Reference in docs/visual-refs,
+  guide and decisions updated. Isolated Phaser region at `?diorama` via `pnpm --filter @mamalik/client playtest`.
+  Preview on loopback port 5279. Owner found the initial movement choppy. Review the revised prototype and
+  proposed shared soldier/terrain sample next. Physical phone and cross-worktree handoff remain open.
+  Shared assets are in scope. Combat agent owns battle and formation map integration.
+
+- **2026-12-12 shared visual identity** on `codex/visual-review-dec12` at `fd46790`, docs only, uncommitted.
+  Scope confirmed in decisions.md and visual-language.md, mirrored in AGENTS.md and CLAUDE.md.
+  Combat planning through results stays with the combat agent. Share the guide across worktrees before
+  integration. Next decision is the non-combat style sample. No new artwork adopted.
+
+- **2026-12-12 visual review** on `codex/visual-review-dec12` from deploy `fd46790`, uncommitted review only. See Design review below. Pending Hesham's choice of cleanup alone or an Egyptian gateway comparison for one region. No game changes.
+
 - **Gold market (2026-12-12, owner authorized merge):** Owner approved the market (decisions.md 2026-12-12). Built on `feat/gold-market` (rebased onto deploy `5a7c50b`; migration renamed from `20261212120000` to avoid colliding with push presence), worktree `Desktop/Al-Mamalik-market`. Shared rules `packages/shared/src/market/market.ts` + config `config/market.ts`; migration `supabase/migrations/20261212130000_gold_market.sql` (`market_counters`); server `services/market.ts`, `GET /rooms/:roomId/market`, `POST /rooms/:roomId/market/trade`; client Phaser sheet `season/marketCard.ts`, opened from the المزيد menu and the stock sheet (bottom nav unchanged). Tests: shared 672/672; server 158/159 (only `schema.test.ts` formations ≤8-squads fails, pre-existing since the 15-cell migration; run with `--maxWorkers=2 --testTimeout=60000`); client 1274/1274 with `--maxWorkers=2 --testTimeout=60000` (default parallel run times out under load). Not verified: Arabic Phaser text and layout on a real phone; no market in `?demo` or the bot CLI. Merged to `codex/deploy-playtest` with the migration applied first to live Supabase `sssmxfuakzooxovzkaju` (owner authorized). Open: physical-phone check of the market sheet; API, worker and client redeploy. Gold value depends on the uncommitted `balance/economy-v2` changes.
 
 - **No push while the game is open (2026-12-12, owner requested after player complaints):** Implemented on `fix/push-suppress-when-open` (worktree `../Al-Mamalik-push`) from deploy head `250f847`. The client (`startPresence` in `apps/client/src/push.ts`, started in `main.tsx`) sends `PUT /presence {active}` when the page becomes visible and every 30 s while visible, and sends `{active:false}` when hidden or closed (keepalive fetch). The server stores `players.app_active_until` = now + 75 s (new migration `20261212120000_push_presence.sql`). `drainPushOutbox` marks a push for a player whose report has not expired as done, without sending it (`last_error = 'in_app'`), so it is not retried later. As a second layer, `sw.js` shows nothing when a focused, visible game window exists, except on Apple WebKit, where a push that shows nothing can cost the subscription. Verified: `apps/server/src/push.test.ts` 9/9 (held back while open, expires after 76 s, sends after close, 401 without login), `apps/client/src/push.test.ts` 6/6, typecheck clean. Fast-forwarded to `codex/deploy-playtest` as `09c1035` (owner authorized 2026-12-12). The migration was applied to live Supabase `sssmxfuakzooxovzkaju` (owner authorized), and the column was confirmed as a nullable `timestamptz`. Full server and worker run: 165/167. The 2 failures (`schema.test.ts` formations, worker bot season determinism) fail the same way on `250f847`. Open: API, worker and client running `09c1035`, and a physical-phone check. If a phone kills the app without a hidden event, pushes stay held for up to 75 s.
@@ -570,6 +649,109 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 - 2026-12-02: `v2-map-art-batch3` (client only) makes the season map the same Tiny Swords world as the arena: ground painted from the pack tiles with a bushy edge and cliff, terrain read from the tileset colour, animated foam ring, sea glints and water rocks; pack shadows, swaying trees, grazing sheep, glinting gold, chimney smoke, fire on burned sites and a few wanderers in your land (on-screen only, off under reduced motion); truce-night wash and vignette, cloud parallax, stepped fog; waving flags with a symbol per player; colours 4–11 as a palette swap of the blue sheets on castles, houses, soldiers and pawns; armies 30% larger; farm and iron mine composed from pack pieces; stars and level badges 12 px; HUD bars on the palette. Mobile gate checked headless at 360/390/430 × 812 and 390 × 640; Phaser Arabic text still to check on a real phone.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
+
+### 2026-12-13 Shared unit integration
+
+- Renamed massMend in arena/narration.ts and GDD §8, adjusted cast wording only.
+  pnpm --filter @mamalik/client test src/arena/arena.test.ts passed 15/15.
+
+- gallery/actions.ts and unitArt.ts share seven roles and eight preview clips each. Soldiers and
+  cart painters now include role-specific actions. Gallery links to /?gallery&moves&unit=archer etc.
+  Season training, garrison, dock and map marker consumers, FormationScene and ArenaScene wired.
+  Chrome touch saw the isolated map, formation and arena at 390, plus formation/arena at 360 and 430.
+  Client tests src/gallery/actions.test.ts and src/season/seasonM3.test.ts passed 14/14 including
+  56 clips checked against trimmed animation bounds and hidden enemy composition.
+  Barracks exit now uses the trained role. pnpm --filter @mamalik/client test --maxWorkers=2
+  --testTimeout=60000 passed 1331/1331 in 81 files. Client typecheck, scoped ESLint and build
+  passed (large chunk warning). Recorded Phaser demo /?arena=balanced&combat=v4&v3army&visual=hybrid&march&seed=1
+  through its result. Phone widths were Chrome emulation.
+
+### 2026-12-13 Swordsman actions
+
+- Gallery.tsx, MovesScene.ts, guard.ts and guardMotion.ts show idle, walk, run, charge, attack,
+  block, hit and fall with the existing playback controls. Chrome touch 360×640, 390×844 and
+  430×932 exercised the eight buttons. Reduced motion held at 360. Phaser canvas capture at 390
+  ran through the final fall. Scoped ESLint, client typecheck and test --maxWorkers=2 --testTimeout=60000
+  passed 1322/1322 including guardMotion.test.ts. No combat or formation changes.
+
+### 2026-12-13 Swordsman study
+
+- DEV gallery/guard.ts, atlas.ts and Gallery.tsx add a new 36-pose swordsman, retaining the first
+  study for synchronized comparison. Checked Chrome touch 360×640, 390×844 and 430×932, colour,
+  pair and pause, plus reduced motion at 360. Captured guard.mp4 from the 390 Phaser canvas.
+  Client test --maxWorkers=2 --testTimeout=60000 passed 1312/1312. Client typecheck and scoped
+  ESLint passed. No physical device check.
+
+### 2026-12-13 Cavalry motions
+
+- DEV gallery/MovesScene.ts, horseMotion.ts and soldiers.ts show idle, walk, trot, run, charge,
+  strike, hit and fall. Gallery.tsx links from cavalry comparison. Includes sequence, speed,
+  stepping and faction controls. Chrome touch emulation at 360×640, 390×844 and 430×932,
+  reduced motion still at 360. Recorded all eight from Phaser at 390 in all-moves.mp4.
+  Client typecheck, scoped ESLint and test --maxWorkers=2 --testTimeout=60000 passed 1312/1312,
+  including horseMotion.test.ts bounds, gallop contact, suspension and recovery checks.
+
+### 2026-12-13 Gallery rider
+
+- Observed in gallery/Gallery.tsx, atlas.ts and soldiers.ts. Default sword back to 36 poses.
+  Cavalry study adds diagonal trot, delayed rider motion, wrapped helmet, longer cape and horse trim.
+  Mounted preview travels 34 vs 24 art px/s. Avoided the extra ellipse on pack infantry.
+  Chrome touch at 360×640, 390×844 and 430×932 showed stable paused images. Reduced motion
+  started paused at 360. Frame forward/back restored the pose with minor screenshot differences.
+  Client typecheck, gallery ESLint and client test --maxWorkers=2 --testTimeout=60000 passed
+  (1302 tests). Captured both variants from Phaser. No battle integration or gameplay changes.
+
+### 2026-12-12 shared identity checkpoint
+
+- Observed 2026-12-12. Gallery cart.ts, atlas.ts and Gallery.tsx add a rolling catapult, cloth
+  animation and comparison against the existing static card. Chrome 360 and 390 showed both.
+  Targeted client test src/gallery/soldiers.test.ts verified all 36 cart poses and stepping.
+
+- Observed 2026-12-12. DEV main.tsx and apps/client/src/gallery/ render seven roles, four faction
+  colours, comparison, speed, pause, stepping and three size previews. New sword and cavalry atlases
+  use 36 poses each. Existing artwork supplies the other five roles, including a static catapult.
+  Chrome touch emulation at 360×640, 390×844 and 430×932 DPR 2 held identical paused screenshots
+  550 ms apart. Reduced motion at 360 held for 800 ms. Client typecheck and scoped ESLint passed.
+  No combat or live scene edits. Frame return matched the stage, with small text raster differences.
+  Final client test --maxWorkers=2 --testTimeout=60000 passed 1281/1281. Client build passed with
+  the existing size warning and no Gallery chunk. Chrome 390 recorded march.mp4 and compare.mp4
+  from the Phaser canvas. Median rAF interval 16.7 ms over 120 intervals, not device FPS.
+  Art review led to new roster portraits and moving flowers away from labels. Playtester confirmed
+  red livery, stepping and both comparisons at 360. Map preview assumes 1× zoom.
+
+- Motion experiment in `diorama/motion.ts`, Diorama.tsx and pixel painters. Replaced integer world travel
+  and four-step feet with continuous travel, eased turns and 12 gait phases. Wind has 16 phases and the
+  lift moves in single pixel steps. `pnpm --filter @mamalik/client test src/diorama/motion.test.ts` passed
+  both tests (20 s route sampled at 60 Hz, not device FPS). No changes to live map or combat.
+  Final stride timing uses sampled path length. Chrome 390×844 DPR 2 rendered 12 distinct worker images,
+  median requestAnimationFrame interval 16.7 ms over 119 intervals. Reduced-motion screenshots 650 ms apart
+  matched. Client typecheck, scoped ESLint and `test --maxWorkers=2 --testTimeout=60000` passed 1277/1277.
+- Observed duplicated art mappings in trainCard, FormationScene and ArenaScene. Proposal pending: compare
+  the seven current role silhouettes and two animated samples over shared ground at real display sizes.
+
+- Final pass moved palms off the road, enlarged the selection arc, separated worker arrivals and animated
+  wheat and crane. Client `test --maxWorkers=2 --testTimeout=60000` passed 1275/1275 before final path
+  and import refinements. Rechecked Chrome touch captures at all three widths, typecheck, scoped ESLint
+  and client build. DEV guard on the import removed the unused Diorama chunk from dist. Existing Vite
+  chunk-size warning remains. No real-device or live testing.
+
+- Implemented DEV-only `apps/client/src/diorama/` and lazy entry in main.tsx. Chrome touch checks at
+  360×640, 390×844 and 430×932 showed Arabic cards for palace, quarry, wheat and timber, retap and empty
+  ground reset. Screenshots 800 ms apart were identical with reduced motion at 360, different at 390/430.
+  `pnpm --filter @mamalik/client typecheck` passed after correcting the hull drawing and Scene override.
+  No season state, combat screens or deployment touched.
+
+- Owner approved the hybrid reference `visual-refs/mamluk-pixel.png` for both workstreams. Original generated
+  concept retained for art direction. No combat or production scene changes.
+
+- Confirmed one identity across workstreams. Verified with `rg 'ui/kit' apps/client/src/arena/ArenaScene.ts apps/client/src/formation/FormationScene.ts` that both import the shared kit. No scene edits or runtime tests.
+  The combat observations below are for its owner only. Delivery to other worktrees remains open.
+
+### 2026-12-12 visual and motion review (decision open)
+
+- Observed in local Chrome with touch emulation via `pnpm playtest:start --players 6 --speed 1` and `pnpm --filter @mamalik/client playtest` (ports 3276/5276). At 360×640, 390×844 and 430×932 the close capital has two flags on its silhouette (SeasonMapScene uses a waving flag and arabBannerKey overlay). Far view at 430 has small symbols. At 390 marketCard has nested frames and similarly prominent sell/buy buttons. At 360 the empty garrison formation directs the player to barracks.
+- Observed in `?arena&combat=v4&v3army&visual=hybrid&terrain=river&seed=7` at 390×844. A central banner masks the river engagement, and a horizontal line crosses narration (ArenaScene, ui/kit/patch). At 360×740 the separate V3 formation demo shows figures covering counts. Verify populated live formations separately.
+- Proposal after art, combat, cross-review and direction. Compare the same camera with clearer spacing versus an original gateway and shared emblem through the journal. Preserve visibility and zoom rules. Test banner in location ribbon and protect counts. Physical phones, reduced motion, 2× and recognition with friends remain unverified. Entry, diplomacy and season end recommendations are source-based.
 
 ### 2026-12-06 continuous combat review (V4 approved by Hesham; implementation pending)
 

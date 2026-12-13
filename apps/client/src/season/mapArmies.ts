@@ -12,16 +12,16 @@ import type { MapArmyView, MapWarningView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
-import { T_SHADOW, unitTexture } from '../ui/tsAssets.ts';
+import { T_SHADOW } from '../ui/tsAssets.ts';
 import type { Pt } from './mapGeometry.ts';
 import { chipTime, groupArmies, liveProgress, onRoad, pointAlong, type ArmyGroup } from './marchView.ts';
 
 export { chipTime } from './marchView.ts';
-import { colorTexture } from './factionArt.ts';
+import { unitArt, unitScale, markerRole } from '../gallery/unitArt.ts';
 import { playFrom } from './mapLife.ts';
 
 const DANGER = 0x8a2a20;
-/** 30% larger than the first cut so an army reads at 360 px; the soldiers run with the pack's run frames. */
+/** 30% larger than the first cut so an army reads at 360 px; scale relative to the original 76px figure. */
 const FIGURE_SCALE = 0.25;
 const FIGURES: readonly Pt[] = [
   [-12, -1],
@@ -103,7 +103,8 @@ export class MapArmies {
     const { scene, world, hud } = this.h;
     const colour = playerColor(group.lead.color);
     // The owner's colour on the pack soldier (colours 4–11 are palette swaps of the blue sheet).
-    const key = colorTexture(scene, group.lead.color, (f) => unitTexture(f, 'warrior', 'run'));
+    const role = markerRole(group.lead);
+    const key = unitArt(scene, role, group.lead.color, 'run', this.h.reduced());
     const close = scene.add.container(0, 0);
     // The pack's soft shadow under the soldiers so they read on any ground.
     if (scene.textures.exists(T_SHADOW))
@@ -127,7 +128,10 @@ export class MapArmies {
       close.add(g);
     } else {
       for (const [fx, fy] of FIGURES) {
-        const s = scene.add.sprite(fx, fy, key, 0).setOrigin(0.5, 0.72).setScale(FIGURE_SCALE);
+        const s = scene.add
+          .sprite(fx, fy, key, 0)
+          .setOrigin(0.5, 78 / 88)
+          .setScale(unitScale(role, 76 * FIGURE_SCALE));
         if (!this.h.reduced() && scene.anims.exists(key)) playFrom(s, key, fx + 12);
         figures.push(s);
       }

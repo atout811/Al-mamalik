@@ -1,3 +1,4 @@
+import { unitArt } from '../gallery/unitArt.ts';
 /**
  * The season's world map (step 3), the home screen of a running season. One round island in the Tiny Swords
  * diorama style (docs/visual-language.md): territories with owner-colour borders, roads, site sprites with ★,
@@ -336,7 +337,7 @@ export class SeasonMapScene extends AtlasScene {
       groups: ['buildings', 'terrain', 'units', 'ui', 'fx'],
       factions,
       buildings: ['castle', 'tower', 'barracks', 'house1'],
-      units: ['warrior', 'pawn'],
+      units: ['pawn'],
       anims: ['run', 'idle', 'hammer'],
       arrows: false,
       fx: ['fire1', 'fire2', 'fire3', 'dust1'],
@@ -546,17 +547,17 @@ export class SeasonMapScene extends AtlasScene {
   /** A training batch just finished: same ✓ in the dock. */
   trainDone(t: TrainingEntryView) {
     this.build?.markDone({ id: trainDockId(t), kind: 'train', regionId: t.regionId, art: trainArt(t) });
-    this.walkToBanner(t.regionId);
+    this.walkToBanner(t.regionId, t.unit);
     this.noteActivity();
   }
 
   /** The soldiers of a finished batch walk from the barracks to the army banner (or the reserve spot). */
-  private walkToBanner(regionId: string) {
+  private walkToBanner(regionId: string, role: TrainingEntryView['unit']) {
     const region = this.view_.regions.find((r) => r.id === regionId);
     const slot = region?.slots?.findIndex((s) => s.building === 'barracks') ?? -1;
     const from = slot >= 0 ? this.slotPos(regionId, slot) : null;
     const to = this.armyUi?.gatherSpot(regionId) ?? null;
-    if (from && to) this.armyUi?.walk(from, to, this.myColor());
+    if (from && to) this.armyUi?.walk(from, to, this.myColor(), role);
   }
 
   /** Remember when an own-land move began (the dock's progress ring); the move order's own time is exact. */
@@ -1355,7 +1356,7 @@ export class SeasonMapScene extends AtlasScene {
         sitePos: (id, pos) => this.sitePos.get(`${id}:${pos}`) ?? null,
         slotPos: (id, pos) => this.slotPos(id, pos),
         slotTexture: (b) => this.building(this.myColor(), SLOT_ART[b]),
-        unitTexture: (u) => this.tinted(this.myColor(), (f) => unitTexture(f, u, 'idle' as never)),
+        unitTexture: (u) => unitArt(this, u, this.myColor(), 'idle', true),
         addClose: (o) => {
           (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.tier !== 'far');
           this.closeObjects.push(o);

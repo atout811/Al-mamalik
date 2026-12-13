@@ -417,6 +417,11 @@ vi.mock('phaser', () => {
   };
 });
 
+vi.mock('../gallery/unitArt.ts', () => ({
+  unitArt: () => 'unitIcon',
+  unitScale: () => 1,
+  markerRole: () => 'swordsman',
+}));
 vi.mock('../ui/tsAssets.ts', () => ({
   ICON: { close: 1 },
   iconKey: (n: number) => `icon:${n}`,

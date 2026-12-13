@@ -20,6 +20,14 @@ const FormationDemo = lazy(() =>
 const formationDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('formation');
 const battleDemo = import.meta.env.DEV ? new URLSearchParams(location.search).get('battledemo') : null;
 const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
+const Gallery =
+  import.meta.env.DEV && new URLSearchParams(location.search).has('gallery')
+    ? lazy(() => import('./gallery/Gallery.tsx'))
+    : null;
+const Diorama =
+  import.meta.env.DEV && new URLSearchParams(location.search).has('diorama')
+    ? lazy(() => import('./diorama/Diorama.tsx'))
+    : null;
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
 if (!root) throw new Error('#root missing');
@@ -38,7 +46,15 @@ try {
 
 createRoot(root).render(
   <StrictMode>
-    {formationDemo ? (
+    {Gallery ? (
+      <Suspense fallback={null}>
+        <Gallery />
+      </Suspense>
+    ) : Diorama ? (
+      <Suspense fallback={null}>
+        <Diorama />
+      </Suspense>
+    ) : formationDemo ? (
       <Suspense fallback={null}>
         <FormationDemo params={new URLSearchParams(location.search)} />
       </Suspense>

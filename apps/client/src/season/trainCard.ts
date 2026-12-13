@@ -21,11 +21,11 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { isCombatV3, rosterUnits } from '../rules.ts';
-import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
-import { CAVALRY_W, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
+import { unitArt } from '../gallery/unitArt.ts';
+
 import { COLORS, Patch, WORLD, kitText, recycleKitTexts, setKitText } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
-import { UNIT_DEFS, buildingTexture, unitTexture, type Faction, type TsUnit } from '../ui/tsAssets.ts';
+import { buildingTexture, type Faction } from '../ui/tsAssets.ts';
 import { offText, ringOptions, shortTime } from './buildRing.ts';
 import { ROW_BTN_H, costLine, everySecond, patchCostLine, patchRowButton, rowButton } from './buildUi.ts';
 import { countdown, durationText, shortOf, shortText, slotAction, slotEntry } from './economyView.ts';
@@ -48,6 +48,7 @@ export type TrainUi = {
   durationMultiplier?: number;
   buildDurationMultiplier?: number;
   faction: Faction;
+  color?: number;
   now: number;
   busy: boolean;
   /** Unit card selected for a batch, or null (auto-defaults to first unlocked). */
@@ -71,16 +72,6 @@ export type TrainUi = {
   onCancelBuild?: (entry: BuildQueueEntryView) => void;
   otherBarracks?: { regionId: string; name: string } | null;
   onGoOtherBarracks?: (regionId: string) => void;
-};
-
-const SPRITE: Record<SimUnit, TsUnit> = {
-  levy: 'pawn',
-  swordsman: 'warrior',
-  spearman: 'lancer',
-  archer: 'archer',
-  healer: 'monk',
-  catapult: 'pawn',
-  cavalry: 'lancer',
 };
 
 const GAP = 8;
@@ -120,27 +111,21 @@ export function trainStripGeometry(w: number, count: number): StripTileRect[] {
   }));
 }
 
-/** The idle pose of a pack unit, cropped to its middle so the figure fills a `size` px box. */
-function unitIcon(scene: Phaser.Scene, faction: Faction, u: SimUnit, x: number, y: number, size: number) {
-  if (u === 'catapult') {
-    ensureCatapultArt(scene, faction);
-    return scene.add.image(x, y + size * 0.1, catapultIconKey(faction)).setScale(size / CATAPULT_W);
-  }
-  if (u === 'cavalry') {
-    ensureCavalryArt(scene, faction);
-    return scene.add.image(x, y + size * 0.08, cavalryIconKey(faction)).setScale(size / CAVALRY_W);
-  }
-  const sprite = SPRITE[u];
-  const key = unitTexture(faction, sprite, 'idle' as never);
-  if (!scene.textures.exists(key)) return null;
-  const f: number = UNIT_DEFS[sprite].frame;
-  const crop = f * 0.5;
-  const img = scene.add.image(x, y, key, 0);
-  img.setCrop(f * 0.25, f * 0.28, crop, crop);
-  img.setScale(size / crop);
-  return img;
+function unitIcon(
+  scene: Phaser.Scene,
+  color: number | undefined,
+  u: SimUnit,
+  x: number,
+  y: number,
+  size: number,
+) {
+  const key = unitArt(scene, u, color ?? 0, 'idle', true);
+  const height = u === 'cavalry' || u === 'swordsman' || u === 'spearman' ? 54 : 42;
+  return scene.add
+    .image(x, y, key, 0)
+    .setOrigin(0.5, (78 - height / 2) / 88)
+    .setScale(size / (u === 'cavalry' || u === 'catapult' ? 64 : 56));
 }
-
 function rowFrame(scene: Phaser.Scene, y: number, w: number, h: number, warm: boolean) {
   const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
   if (warm) {
@@ -598,7 +583,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
         tile.add(bg);
         if (!open) tile.setAlpha(0.6);
 
-        const icon = unitIcon(scene, ui.faction, u, rect.w / 2, compact ? 15 : 24, compact ? 22 : 38);
+        const icon = unitIcon(scene, ui.color, u, rect.w / 2, compact ? 15 : 24, compact ? 22 : 38);
         if (icon) tile.add(icon);
         const nm = kitText(scene, rect.w / 2, compact ? 35 : 56, UNIT_NAME[u], {
           size: compact ? 10 : 11,
@@ -696,7 +681,7 @@ const orderHandles = new WeakMap<Phaser.GameObjects.Container, OrderHandle>();
 function drawCounterMarks(
   scene: Phaser.Scene,
   holder: Phaser.GameObjects.Container,
-  faction: Faction,
+  color: number | undefined,
   u: SimUnit,
   w: number,
   v3: boolean,
@@ -713,7 +698,7 @@ function drawCounterMarks(
       holder.add(t);
       cx -= t.width + 5;
       for (const other of others) {
-        const mi = unitIcon(scene, faction, other, cx - 10, 48, 18);
+        const mi = unitIcon(scene, color, other, cx - 10, 48, 18);
         if (mi) holder.add(mi);
         cx -= 22;
       }
@@ -755,7 +740,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
 
       // 1) Unit identity (y = 6..41)
       const iconHolder = scene.add.container(0, 0);
-      const icon = unitIcon(scene, ui.faction, u, w - 32, 24, 38);
+      const icon = unitIcon(scene, ui.color, u, w - 32, 24, 38);
       if (icon) iconHolder.add(icon);
       card.add(iconHolder);
       const tx = w - 60;
@@ -774,7 +759,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
 
       // 2) Counter hints (y = 40..57)
       const countersHolder = scene.add.container(0, 0);
-      drawCounterMarks(scene, countersHolder, ui.faction, u, w, v3);
+      drawCounterMarks(scene, countersHolder, ui.color, u, w, v3);
       card.add(countersHolder);
 
       // 3) Stepper row (y = 60..104, 44 px tall)
@@ -929,7 +914,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
       if (d.u !== h.lastUnit) {
         h.lastUnit = d.u;
         h.iconHolder.removeAll(true);
-        const icon = unitIcon(scene, d.ui.faction, d.u, h.w - 32, 24, 38);
+        const icon = unitIcon(scene, d.ui.color, d.u, h.w - 32, 24, 38);
         if (icon) h.iconHolder.add(icon);
         setKitText(h.nameText, UNIT_NAME[d.u]);
         setKitText(h.secText, `${arDigits(TRAIN_UNITS[d.u].seconds)} ث للجندي`);
@@ -938,7 +923,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
         h.roleText.setScale(h.roleText.width > tx - 14 ? (tx - 14) / h.roleText.width : 1);
         recycleKitTexts(scene, [h.countersHolder]);
         h.countersHolder.removeAll(true);
-        drawCounterMarks(scene, h.countersHolder, d.ui.faction, d.u, h.w, d.v3);
+        drawCounterMarks(scene, h.countersHolder, d.ui.color, d.u, h.w, d.v3);
       }
 
       const countStr = arDigits(d.count);
@@ -1007,7 +992,7 @@ function trainQueueRows(r: MapViewRegion, ui: TrainUi): Block {
       rows.forEach((t, i) => {
         const confirm = ui.confirmCancel === t.id;
         const row = rowFrame(scene, i * (Q_ROW_H + GAP), w, Q_ROW_H, false);
-        const icon = unitIcon(scene, ui.faction, t.unit, w - 28, 28, 34);
+        const icon = unitIcon(scene, ui.color, t.unit, w - 28, 28, 34);
         if (icon) row.add(icon);
         const textRight = right - 38;
         const t1 = kitText(scene, textRight, 21, `${arDigits(t.count)} ${UNIT_PLURAL[t.unit]}`, {
@@ -1152,7 +1137,7 @@ function garrisonCells(r: MapViewRegion, ui: TrainUi): Block {
       const cw = Math.min(70, w / Math.max(1, have.length));
       have.forEach((u, i) => {
         const cx = w - cw / 2 - i * cw;
-        const icon = unitIcon(scene, ui.faction, u, cx, 26, 44);
+        const icon = unitIcon(scene, ui.color, u, cx, 26, 44);
         if (icon) parent.add(icon);
         parent.add(
           kitText(scene, cx, 56, arDigits(r.garrison?.[u] ?? 0), { size: 17, bold: true, align: 'center' }),

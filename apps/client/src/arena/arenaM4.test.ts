@@ -261,6 +261,10 @@ class MockCamera {
   }
 }
 
+vi.mock('../gallery/unitArt.ts', () => ({
+  unitArt: (_scene: unknown, role: string, color: number, action: string) => [role, color, action].join(':'),
+  unitScale: () => 1,
+}));
 vi.mock('phaser', () => {
   class Scene {
     scale = { width: 780, height: 1400 };

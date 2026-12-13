@@ -36,23 +36,8 @@ import {
   type ToastKind,
 } from '../ui/kit/index.ts';
 import { toolSeal } from '../ui/kit/toolSeal.ts';
-import {
-  CATAPULT_ARM,
-  CATAPULT_ARM_ORIGIN,
-  CATAPULT_PIVOT,
-  CATAPULT_W,
-  CATAPULT_H,
-  catapultArmKey,
-  catapultFrameKey,
-  ensureCatapultArt,
-} from '../ui/catapultArt.ts';
-import {
-  CAVALRY_GALLOP_FRAMES,
-  CAVALRY_W,
-  cavalryFrameKey,
-  ensureCavalryArt,
-  type CavalryPose,
-} from '../ui/cavalryArt.ts';
+import { unitArt, unitScale } from '../gallery/unitArt.ts';
+import { frames as artFrames } from '../gallery/atlas.ts';
 import { drawEmblemSymbol, emblemForColor, emblemIconKey } from '../ui/emblemArt.ts';
 import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
 import { registerWaveFilters } from '../ui/shaders/waveShaders.ts';
@@ -249,19 +234,10 @@ const SPRITE: Record<SimUnit, TsUnit> = {
   spearman: 'lancer',
   archer: 'archer',
   healer: 'monk',
-  // The catapult's crew are Pawns; the machine itself is drawn in code (ui/catapultArt.ts).
+  // Keep the legacy action timing groups for both replay formats.
   catapult: 'pawn',
-  // Heavy cavalry uses our procedural warhorse (ui/cavalryArt.ts) paired with a Lancer rider at 0.56×.
   cavalry: 'lancer',
 };
-const STRIKE: Record<TsUnit, string> = {
-  pawn: 'axe',
-  warrior: 'attack',
-  lancer: 'attack',
-  archer: 'shoot',
-  monk: 'heal',
-};
-/** The lancer sheet is drawn larger (320 px frames) than the others (192 px). */
 /** When a strike lands after the attack frames start, per sprite (timed to the pack's frames at 10 fps). */
 const LAND_AFTER: Record<TsUnit, number> = {
   pawn: 170,
@@ -272,7 +248,6 @@ const LAND_AFTER: Record<TsUnit, number> = {
 };
 /** How long the strike sheet plays before the figure stands ready again. */
 const SWING_MS: Record<TsUnit, number> = { pawn: 400, warrior: 420, lancer: 320, archer: 800, monk: 1000 };
-const SPRITE_SCALE: Record<TsUnit, number> = { pawn: 1, warrior: 1, lancer: 0.69, archer: 1, monk: 1 };
 const PLAYER_FACTION: readonly Faction[] = ['blue', 'red', 'yellow', 'purple'];
 type SealGlyph = 'play' | 'pause' | 'skip' | 'replay' | '1x' | '2x' | '4x';
 /** The share button art (94 px tall at full size) is drawn at this scale in the compact footer. */
@@ -280,7 +255,7 @@ const FOOTER_BUTTON_SCALE = FOOTER_BUTTON_H / 94;
 
 type Engine = {
   readonly box: Phaser.GameObjects.Container;
-  readonly arm: Phaser.GameObjects.Image;
+  readonly machine: Phaser.GameObjects.Sprite;
   /** Horizontal recoil offset (px) added in `update()` when firing. */
   recoilX: number;
   /** Fading out after its squad broke or died: still drawn until the fade ends. */
@@ -292,7 +267,6 @@ type Actor = {
   readonly side: SimSideId;
   readonly unit: TsUnit;
   readonly simUnit: SimUnit;
-  readonly faction: Faction;
   readonly color: number | null;
   readonly size: number;
   readonly figs: Phaser.GameObjects.Sprite[];
@@ -300,10 +274,10 @@ type Actor = {
   readonly badgeText: Phaser.GameObjects.Text;
   readonly chargeBar: Phaser.GameObjects.Graphics;
   readonly chargeAura: Phaser.GameObjects.Ellipse;
-  readonly horses?: Phaser.GameObjects.Image[] | undefined;
   x: number;
   y: number;
   men: number;
+  charging: boolean;
   charge: number;
   gone: boolean;
   /** Facing: 1 = right, -1 = left. */
@@ -373,26 +347,8 @@ export function arenaPreloadPlan(
   if (color.attacker === null && color.defender === null) set.add('purple');
 
   const neededUnits = [...new Set(log.squads.map((s) => SPRITE[s.unit]))];
-  const animSet = new Set<string>();
-  if (neededUnits.length) {
-    animSet.add('idle');
-    animSet.add('run');
-    for (const u of neededUnits) {
-      if (u === 'pawn') animSet.add('axe');
-      else if (u === 'warrior') {
-        animSet.add('attack');
-        animSet.add('attack2');
-      } else if (u === 'lancer') {
-        animSet.add('attack');
-        animSet.add('guard');
-      } else if (u === 'archer') {
-        animSet.add('shoot');
-      } else if (u === 'monk') {
-        animSet.add('heal');
-        animSet.add('healFx');
-      }
-    }
-  }
+  // The shared Mamluk sheets supply all figures. Preserve pack projectiles and healing FX.
+  const animSet = neededUnits.includes('monk') ? ['healFx'] : [];
 
   const terrain = mapTerrain ?? SIM_TO_MAP[log.terrain];
   const terrainKeys = new Set<string>(['ts:woodpile', 'ts:cloud:1', 'ts:cloud:2', 'ts:rock:2']);
@@ -462,7 +418,7 @@ export function arenaPreloadPlan(
       groups,
       factions: [...set],
       ...(neededUnits.length
-        ? { units: neededUnits, anims: [...animSet], arrows: neededUnits.includes('archer') }
+        ? { units: neededUnits, anims: animSet, arrows: neededUnits.includes('archer') }
         : {}),
       tilesets: [terrainTileset(mapTerrain, log.terrain)],
       terrainKeys: [...terrainKeys],
@@ -562,6 +518,7 @@ export class ArenaScene extends Phaser.Scene {
   private pendingCamSync = new Set<Phaser.GameObjects.GameObject>();
   /** The inbox's "ليه؟" opened the why card once; a replay then plays normally. */
   private whyShown = false;
+  private readonly chargeMoves = new Set<string>();
 
   constructor(
     private readonly opts: ArenaOptions,
@@ -577,6 +534,21 @@ export class ArenaScene extends Phaser.Scene {
       this.terrainSays = new Map();
       this.v4Moments = [...pickKeyMoments(detectMoments(opts.log)).values()];
       this.v4Cues = buildV4NarrationCues(opts.log, this.names);
+      // Charge is an impact flag in the log. Dress only the approach to that exact attack.
+      const charged = new Set(
+        opts.log.events.flatMap((e) =>
+          e.kind === 'hit' && e.charge ? [e.s + ':' + e.target + ':' + e.t] : [],
+        ),
+      );
+      const approach = new Map<number, number>();
+      for (const e of opts.log.events) {
+        if (e.kind === 'move') approach.set(e.s, e.t);
+        if (e.kind !== 'attack') continue;
+        const start = approach.get(e.s);
+        if (start !== undefined && charged.has(e.s + ':' + e.target + ':' + e.hitT))
+          this.chargeMoves.add(e.s + ':' + start);
+        approach.delete(e.s);
+      }
     } else {
       this.frames = buildFrames(opts.log);
       this.moments = pickKeyMoments(detectMoments(opts.log));
@@ -631,10 +603,6 @@ export class ArenaScene extends Phaser.Scene {
     registerTsAnimations(this);
     registerPaletteSwapFilter(this);
     registerWaveFilters(this);
-    ensureCavalryArt(this, this.faction.attacker);
-    ensureCavalryArt(this, this.faction.defender);
-    ensureCatapultArt(this, this.faction.attacker);
-    ensureCatapultArt(this, this.faction.defender);
     this.particles = new ArenaParticles(this, this.reduced);
     this.atmosphere = new ArenaAtmosphere(
       this,
@@ -1282,39 +1250,29 @@ export class ArenaScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ squads
 
-  private figBaseScale(simUnit: SimUnit, unit: TsUnit): number {
-    if (simUnit === 'cavalry') return this.figScale * 0.56;
-    return this.figScale * SPRITE_SCALE[unit] * (simUnit === 'catapult' ? 0.85 : 1);
+  private figBaseScale(role: SimUnit): number {
+    if (role === 'spearman') return Math.min(unitScale(role, this.L.figure), this.L.figure / 54);
+    if (role === 'catapult') return unitScale('levy', this.L.figure * 0.85);
+    return unitScale(role, role === 'cavalry' ? Math.min(this.L.figure, this.cellW * 0.78) : this.L.figure);
+  }
+
+  private crewRole(role: SimUnit) {
+    return role === 'catapult' ? 'levy' : role;
   }
 
   private paintSquads() {
     for (const s of this.log.squads) {
       const unit = SPRITE[s.unit];
-      const faction = this.faction[s.side];
+      const color = this.color[s.side] ?? (this.faction[s.side] === 'purple' ? 3 : null);
       const count = s.unit === 'catapult' ? [0] : s.unit === 'cavalry' ? [0, 1] : [0, 1, 2];
-      const idleKey = this.sideTexture(s.side, (f) => unitTexture(f, unit, 'idle' as never));
+      const idleKey = unitArt(this, this.crewRole(s.unit), color, 'idle', this.reduced);
       const figs = count.map(() => {
         const f = this.add.sprite(0, 0, idleKey, 0);
-        f.setScale(this.figBaseScale(s.unit, unit)).setFlipX(s.side === 'defender');
-        // Feet at the anchor: Tiny Swords figures stand at about two thirds of their frame.
-        f.setOrigin(0.5, s.unit === 'cavalry' ? 0.61 : 0.66);
+        f.setScale(this.figBaseScale(s.unit)).setFlipX(s.side === 'defender');
+        f.setOrigin(0.5, 78 / 88);
         f.setVisible(false);
         return f;
       });
-      let horses: Phaser.GameObjects.Image[] | undefined;
-      if (s.unit === 'cavalry') {
-        ensureCavalryArt(this, faction);
-        const hScale = Math.min(this.L.figure * 0.84, this.cellW * 0.78) / CAVALRY_W;
-        const horseKey = this.sideTexture(s.side, (f) => cavalryFrameKey(f, 0));
-        horses = count.map(() =>
-          this.add
-            .image(0, 0, horseKey)
-            .setOrigin(0.5, 0.88)
-            .setScale(hScale)
-            .setFlipX(s.side === 'defender')
-            .setVisible(false),
-        );
-      }
       const bg = this.add.graphics();
       bg.fillStyle(this.tint[s.side], 1).lineStyle(1.5, WORLD.ink, 1);
       bg.fillRoundedRect(-15, -BADGE_H / 2, 30, BADGE_H, 6).strokeRoundedRect(
@@ -1343,18 +1301,17 @@ export class ArenaScene extends Phaser.Scene {
         side: s.side,
         unit,
         simUnit: s.unit,
-        faction,
-        color: this.color[s.side],
+        color,
         size: s.size,
         figs,
         badge,
         badgeText,
         chargeBar,
         chargeAura,
-        ...(horses ? { horses } : {}),
         x: 0,
         y: 0,
         men: s.size,
+        charging: false,
         charge: 0,
         gone: false,
         dir: s.side === 'attacker' ? 1 : -1,
@@ -1365,7 +1322,7 @@ export class ArenaScene extends Phaser.Scene {
         onTower: false,
       };
       for (const f of figs) actor.motion.push(new FigureAnimator((req) => this.applyAnim(actor, f, req)));
-      if (s.unit === 'catapult') actor.engine = this.makeEngine(s.side, faction);
+      if (s.unit === 'catapult') actor.engine = this.makeEngine(color);
       this.actors.set(s.id, actor);
     }
   }
@@ -1373,7 +1330,7 @@ export class ArenaScene extends Phaser.Scene {
   /** A slow seeded breathing pulse on every figure, so squads that don't act still live (not under reduced motion). */
   private breathe(actor: Actor) {
     if (this.reduced) return;
-    const base = this.figBaseScale(actor.simUnit, actor.unit);
+    const base = this.figBaseScale(actor.simUnit);
     actor.figs.forEach((f, i) => {
       this.breaths.get(f)?.remove();
       f.setScale(base);
@@ -1406,31 +1363,45 @@ export class ArenaScene extends Phaser.Scene {
   private applyAnim(actor: Actor, fig: Phaser.GameObjects.Sprite, req: AnimRequest) {
     if (!fig.active) return;
     if (req.kind === 'idle') {
-      const key = this.sideTexture(actor.side, (f) => unitTexture(f, actor.unit, 'idle' as never));
+      const key = unitArt(this, this.crewRole(actor.simUnit), actor.color, 'idle', this.reduced);
+      if (actor.engine && !this.reduced && !actor.engine.fading)
+        actor.engine.machine.play(unitArt(this, 'catapult', actor.color, 'idle'), true);
       if (this.reduced) fig.setTexture(key, 0);
       else fig.play({ key, startFrame: (actor.id * 3 + actor.figs.indexOf(fig)) % 4 }, true);
       return;
     }
     if (req.kind === 'run') {
-      const key = this.sideTexture(actor.side, (f) => unitTexture(f, actor.unit, 'run' as never));
+      const key = unitArt(
+        this,
+        this.crewRole(actor.simUnit),
+        actor.color,
+        actor.charging ? 'charge' : 'run',
+        this.reduced,
+      );
+      if (actor.engine && !this.reduced && !actor.engine.fading)
+        actor.engine.machine.play(unitArt(this, 'catapult', actor.color, 'run'), true);
+      // Preserve the stride duration requested by the timeline, with the higher resolution poses.
+      const ratio = artFrames / this.runFrames(actor);
       if (this.reduced) fig.setTexture(key, 0);
       // Not "ignore if playing": a new walk sets its own frame rate (2 steps per cell).
       else
         fig.play({
           key,
           repeat: -1,
-          startFrame: req.startFrame ?? 0,
-          ...(req.frameRate ? { frameRate: req.frameRate } : {}),
+          startFrame: Math.floor((req.startFrame ?? 0) * ratio),
+          ...(req.frameRate ? { frameRate: req.frameRate * ratio } : {}),
         });
       return;
     }
     if (!fig.visible || actor.gone) return;
     // Restart every time it acts (never "ignore if playing"), so each shot or swing shows.
-    fig.play(this.sideTexture(actor.side, (f) => unitTexture(f, actor.unit, STRIKE[actor.unit] as never)));
+    if (this.reduced) return;
+    const key = unitArt(this, this.crewRole(actor.simUnit), actor.color, 'strike');
+    fig.play({ key, duration: SWING_MS[actor.unit] });
     const melee = actor.unit === 'warrior' || actor.unit === 'pawn' || actor.unit === 'lancer';
     if (!this.reduced) {
       // Attack anticipation & follow-through squash & stretch (pauses breathing cleanly during strike).
-      const base = this.figBaseScale(actor.simUnit, actor.unit);
+      const base = this.figBaseScale(actor.simUnit);
       const breathTw = this.breaths.get(fig);
       breathTw?.pause();
       this.tweens.chain({
@@ -1463,7 +1434,7 @@ export class ArenaScene extends Phaser.Scene {
     }
     // Looping sheets (the levy's axe) stop after one swing; then stand ready, still facing the target.
     this.time.delayedCall(SWING_MS[actor.unit], () => {
-      if (fig.active && fig.visible && !actor.gone) this.idle(actor, fig);
+      if (fig.active && fig.visible && !actor.gone && fig.texture.key === key) this.idle(actor, fig);
     });
   }
 
@@ -1549,7 +1520,7 @@ export class ArenaScene extends Phaser.Scene {
     actor.figs.forEach((f, i) => {
       const was = f.visible;
       const want = i < show && !actor.gone;
-      if (was && !want && animate) this.fall(f, i * 60);
+      if (was && !want && animate) this.fall(actor, f, i * 60);
       else f.setVisible(want);
       if (want && !was) {
         const p = this.slotPos(actor, i);
@@ -1595,12 +1566,13 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** One figure falls and fades where it stood (never pops out). */
-  private fall(f: Phaser.GameObjects.Sprite, delay = 0) {
+  private fall(actor: Actor, f: Phaser.GameObjects.Sprite, delay = 0) {
     if (!f.visible) return;
     f.stop();
+    if (!this.reduced)
+      f.play({ key: unitArt(this, this.crewRole(actor.simUnit), actor.color, 'fall'), duration: 480, delay });
     this.tweens.add({
       targets: f,
-      angle: f.flipX ? 85 : -85,
       y: f.y + 3,
       alpha: 0,
       delay: this.reduced ? 0 : delay,
@@ -1640,7 +1612,7 @@ export class ArenaScene extends Phaser.Scene {
       for (const t of actor.floats.items()) t.destroy();
       actor.floats.clear();
       if (s.x !== null && s.y !== null) this.placeAt(actor, s.x, s.y);
-      const base = this.figBaseScale(actor.simUnit, actor.unit);
+      const base = this.figBaseScale(actor.simUnit);
       for (const f of actor.figs) {
         f.filters?.internal.clear();
         f.setScale(base).setAlpha(1).setAngle(0).clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
@@ -1694,7 +1666,7 @@ export class ArenaScene extends Phaser.Scene {
         actor.y = this.cy(s.y);
         this.layoutFigs(actor);
       }
-      const base = this.figBaseScale(actor.simUnit, actor.unit);
+      const base = this.figBaseScale(actor.simUnit);
       for (const f of actor.figs) {
         f.filters?.internal.clear();
         f.setScale(base).setAlpha(1).setAngle(0).clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
@@ -2076,7 +2048,7 @@ export class ArenaScene extends Phaser.Scene {
     this.setMen(a, a.men);
     const dur = this.move(id, x, y, round, ENTER_MS);
     if (!this.reduced) {
-      const base = this.figBaseScale(a.simUnit, a.unit);
+      const base = this.figBaseScale(a.simUnit);
       this.time.delayedCall(dur + STAGGER_MAX, () => {
         if (a.gone) return;
         for (const f of a.figs) {
@@ -2426,11 +2398,11 @@ export class ArenaScene extends Phaser.Scene {
       case 'cleave': {
         for (const f of a.figs) {
           if (!f.visible) continue;
-          const k = this.sideTexture(a.side, (fac) => unitTexture(fac, 'warrior', 'attack2'));
+          const k = unitArt(this, a.simUnit, a.color, 'strike', this.reduced);
           if (!this.reduced && this.anims.exists(k)) {
-            f.play(k);
+            f.play({ key: k, duration: SWING_MS.warrior });
             this.time.delayedCall(SWING_MS.warrior, () => {
-              if (f.active && f.visible && !a.gone) this.idle(a, f);
+              if (f.active && f.visible && !a.gone && f.texture.key === k) this.idle(a, f);
             });
           } else {
             this.anim(a, f).request({ kind: 'strike' });
@@ -2447,15 +2419,16 @@ export class ArenaScene extends Phaser.Scene {
       case 'brace': {
         for (const f of a.figs) {
           if (!f.visible) continue;
-          const guardKey = this.sideTexture(a.side, (fac) => unitTexture(fac, 'lancer', 'guard'));
-          const atkKey = this.sideTexture(a.side, (fac) => unitTexture(fac, 'lancer', 'attack'));
+          const guardKey = unitArt(this, a.simUnit, a.color, 'block', this.reduced);
+          const atkKey = unitArt(this, a.simUnit, a.color, 'strike', this.reduced);
           if (!this.reduced && this.anims.exists(guardKey)) {
-            f.play(guardKey);
+            f.play({ key: guardKey, duration: 260 });
             this.time.delayedCall(260, () => {
               if (!f.active || !f.visible || a.gone) return;
-              if (this.anims.exists(atkKey)) f.play(atkKey);
+              if (f.texture.key === guardKey && this.anims.exists(atkKey))
+                f.play({ key: atkKey, duration: SWING_MS.lancer });
               this.time.delayedCall(SWING_MS.lancer, () => {
-                if (f.active && f.visible && !a.gone) this.idle(a, f);
+                if (f.active && f.visible && !a.gone && f.texture.key === atkKey) this.idle(a, f);
               });
             });
           }
@@ -2591,6 +2564,19 @@ export class ArenaScene extends Phaser.Scene {
       (f) => f.visible && (!this.opts.visualV2 || flags.piece === undefined || kill > 0),
     );
     for (const f of figs) {
+      // A flinch never interrupts a move or an ongoing cast.
+      if (
+        !this.reduced &&
+        !b.gone &&
+        this.anim(b, f).current === 'idle' &&
+        f.texture.key === unitArt(this, this.crewRole(b.simUnit), b.color, 'idle')
+      ) {
+        const hit = unitArt(this, this.crewRole(b.simUnit), b.color, 'hit');
+        f.play({ key: hit, duration: 280 });
+        this.time.delayedCall(280, () => {
+          if (f.active && f.visible && !b.gone && f.texture.key === hit) this.idle(b, f);
+        });
+      }
       f.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL);
       this.time.delayedCall(65, () => {
         if (!f.active) return;
@@ -2688,28 +2674,16 @@ export class ArenaScene extends Phaser.Scene {
 
   // ------------------------------------------------------------------ catapult (Combat V2)
 
-  /** The machine: frame with the faction pennant, the arm (cocked), a log pile from the pack beside it. */
-  private makeEngine(side: SimSideId, faction: Faction): Engine {
-    ensureCatapultArt(this, faction);
-    const frame = this.add.image(0, 0, this.sideTexture(side, catapultFrameKey));
-    const arm = this.add
-      .image(CATAPULT_PIVOT.x - CATAPULT_W / 2, CATAPULT_PIVOT.y - CATAPULT_H / 2, catapultArmKey)
-      .setOrigin(CATAPULT_ARM_ORIGIN.x, CATAPULT_ARM_ORIGIN.y)
-      .setAngle(CATAPULT_ARM.cocked);
-    const parts: Phaser.GameObjects.GameObject[] = [frame, arm];
-    if (this.textures.exists('ts:woodpile'))
-      parts.unshift(
-        this.add
-          .image(-CATAPULT_W * 0.3, CATAPULT_H * 0.28, 'ts:woodpile')
-          .setScale(0.24)
-          .setOrigin(0.5, 0.7),
-      );
-    const box = this.add.container(0, 0, parts).setVisible(false);
-    box.setScale(Math.min(this.cellW * 1.18, 66) / CATAPULT_W);
-    return { box, arm, recoilX: 0, fading: false };
+  /** One artist-authored cart travels with its crew. Keep the shot origin and recoil on the parent. */
+  private makeEngine(color: number | null): Engine {
+    const key = unitArt(this, 'catapult', color, 'idle', this.reduced);
+    const machine = this.add.sprite(0, 0, key, 0).setOrigin(0.5, 56 / 88);
+    if (!this.reduced) machine.play(key);
+    const box = this.add.container(0, 0, [machine]).setVisible(false);
+    box.setScale(Math.min(this.cellW * 1.18, 66) / 56);
+    return { box, machine, recoilX: 0, fading: false };
   }
 
-  /** The machine & horses follow their crew, so they walk, step back and fall with the squad. Called every frame. */
   override update(_time: number, delta: number) {
     this.atmosphere?.update(delta);
     if (this.isV4 && this.playing && !this.finished && !this.v4DraggingScrub) {
@@ -2718,27 +2692,6 @@ export class ArenaScene extends Phaser.Scene {
       this.stepV4(Math.min(this.v4Log.durationMs, this.v4TimeMs + dt * scale));
     }
     for (const a of this.actors.values()) {
-      if (a.horses) {
-        a.figs.forEach((f, i) => {
-          const h = a.horses?.[i];
-          if (!h) return;
-          h.setVisible(f.visible);
-          if (!f.visible) return;
-          const moving =
-            !this.reduced &&
-            (this.walking.has(f) || a.motion.some((m) => m.moving) || (a.gone && Math.abs(f.angle) < 15));
-          const pose: CavalryPose = moving
-            ? (((Math.floor(this.time.now / 75) + i) % CAVALRY_GALLOP_FRAMES) as CavalryPose)
-            : 0;
-          const key = this.sideTexture(a.side, (fac) => cavalryFrameKey(fac, pose));
-          if (h.texture.key !== key) h.setTexture(key);
-          h.setPosition(f.x + (f.flipX ? -2 : 2), f.y + this.L.figure * 0.26)
-            .setDepth(f.depth - 0.5)
-            .setFlipX(f.flipX)
-            .setAlpha(f.alpha)
-            .setAngle(f.angle);
-        });
-      }
       if (a.chargeAura.visible) {
         a.chargeAura.setPosition(a.x, a.y + this.cellH * 0.16);
       }
@@ -2750,7 +2703,7 @@ export class ArenaScene extends Phaser.Scene {
       const x = seen.reduce((n, f) => n + f.x, 0) / seen.length;
       const y = seen.reduce((n, f) => n + f.y, 0) / seen.length;
       const k = Math.abs(e.box.scaleX);
-      const halfCat = (CATAPULT_W * k) / 2;
+      const halfCat = (56 * k) / 2;
       const bx = Math.max(halfCat + 3, Math.min(this.w - halfCat - 3, x + a.dir * this.cellW * 0.14));
       e.box.setPosition(bx + e.recoilX, y - this.cellH * 0.04).setDepth(y + 4);
       e.box.setScale(a.dir * k, k);
@@ -2761,6 +2714,7 @@ export class ArenaScene extends Phaser.Scene {
     const e = a.engine;
     if (!e) return;
     e.fading = true;
+    if (!this.reduced) e.machine.play({ key: unitArt(this, 'catapult', a.color, 'fall'), duration: 600 });
     this.tweens.add({
       targets: e.box,
       alpha: 0,
@@ -2772,30 +2726,28 @@ export class ArenaScene extends Phaser.Scene {
 
   /** Back to a fresh machine (replay, or a reserve squad walking in). */
   private resetEngine(a: Actor) {
+    a.charging = false;
     const e = a.engine;
     if (!e) return;
     this.tweens.killTweensOf(e);
     this.tweens.killTweensOf(e.box);
-    this.tweens.killTweensOf(e.arm);
     e.recoilX = 0;
     e.fading = false;
     e.box.setAlpha(1);
-    e.arm.setAngle(CATAPULT_ARM.cocked);
+    if (!this.reduced) e.machine.play(unitArt(this, 'catapult', a.color, 'idle'));
   }
 
-  /** The arm swings: forward fast, a short settle, then back to cocked (three drawn states). */
   private fireEngine(a: Actor) {
     const e = a.engine;
-    const arm = e?.arm;
-    if (!e || !arm) return;
-    this.tweens.killTweensOf(arm);
+    if (!e || this.reduced) return;
     this.tweens.killTweensOf(e);
     e.recoilX = 0;
-    if (this.reduced) {
-      arm.setAngle(CATAPULT_ARM.release);
-      this.time.delayedCall(220, () => arm.setAngle(CATAPULT_ARM.cocked));
-      return;
-    }
+    const key = unitArt(this, 'catapult', a.color, 'strike');
+    e.machine.play({ key, duration: ENGINE_SWING_MS });
+    this.time.delayedCall(ENGINE_SWING_MS, () => {
+      if (!a.gone && e.machine.active && e.machine.texture.key === key)
+        e.machine.play(unitArt(this, 'catapult', a.color, 'idle'));
+    });
     this.tweens.add({
       targets: e,
       recoilX: -a.dir * 3,
@@ -2805,18 +2757,6 @@ export class ArenaScene extends Phaser.Scene {
       onComplete: () => {
         e.recoilX = 0;
       },
-    });
-    this.tweens.chain({
-      targets: arm,
-      tweens: [
-        { angle: CATAPULT_ARM.release, duration: ENGINE_RELEASE, ease: 'Quad.easeIn' },
-        { angle: CATAPULT_ARM.settle, duration: 220, ease: 'Sine.easeOut' },
-        {
-          angle: CATAPULT_ARM.cocked,
-          duration: ENGINE_SWING_MS - ENGINE_RELEASE - 220,
-          ease: 'Sine.easeInOut',
-        },
-      ],
     });
   }
 
@@ -2839,6 +2779,9 @@ export class ArenaScene extends Phaser.Scene {
         a.lean = 'none';
         a.onTower = false;
         const frames = this.runFrames(a);
+        const charging = a.simUnit === 'cavalry' && this.chargeMoves.has(a.id + ':' + s.moving.startT);
+        const variantChanged = charging !== a.charging;
+        a.charging = charging;
         const span = Math.max(1, s.moving.arriveT - s.moving.startT);
         const cells = Math.max(
           1,
@@ -2850,7 +2793,7 @@ export class ArenaScene extends Phaser.Scene {
         a.figs.forEach((f, i) => {
           if (!f.visible) return;
           const gate = this.anim(a, f);
-          if (!gate.moving) gate.startMove(frameRate, footOffset(i, frames));
+          if (!gate.moving || variantChanged) gate.startMove(frameRate, footOffset(i, frames));
           const p = this.slotPos(a, i);
           f.setPosition(p.x, p.y - bob)
             .setDepth(p.y)
@@ -2858,6 +2801,7 @@ export class ArenaScene extends Phaser.Scene {
         });
         this.placeBadge(a);
       } else {
+        a.charging = false;
         const wasMoving = a.motion.some((m) => m.moving);
         const nextLean = leansNow.get(s.id) ?? 'none';
         const leanChanged = a.lean !== nextLean;
@@ -2951,7 +2895,7 @@ export class ArenaScene extends Phaser.Scene {
         this.setMen(a, a.size);
         if (!this.reduced) {
           this.fx('dust1', a.x, a.y + this.cellH * 0.2, 0.42);
-          const base = this.figBaseScale(a.simUnit, a.unit);
+          const base = this.figBaseScale(a.simUnit);
           for (const f of a.figs) {
             if (!f.visible || !f.active) continue;
             f.setScale(base * 1.15);
@@ -3269,6 +3213,7 @@ export class ArenaScene extends Phaser.Scene {
     a.chargeAura.setVisible(false);
     a.chargeBar.clear();
     const edge = a.side === 'attacker' ? -40 : this.w + 40;
+    a.charging = false;
     a.dir = edge < a.x ? -1 : 1;
     this.floatOn(a, 'هربوا!', '#ffe7a8');
     this.fadeEngine(a);
@@ -3310,7 +3255,7 @@ export class ArenaScene extends Phaser.Scene {
     a.badge.setVisible(false);
     a.chargeAura.setVisible(false);
     a.chargeBar.clear();
-    a.figs.forEach((f, i) => this.fall(f, i * 70));
+    a.figs.forEach((f, i) => this.fall(a, f, i * 70));
     this.fadeEngine(a);
     if (!this.reduced) this.fx('dust2', a.x, a.y + this.cellH * 0.2, 0.45);
   }

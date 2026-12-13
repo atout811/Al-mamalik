@@ -47,15 +47,12 @@ import {
   ICON,
   loadTsAssets,
   registerTsAnimations,
-  unitTexture,
   type Faction,
-  type TsUnit,
 } from '../ui/tsAssets.ts';
 import { paintRiver } from '../ui/riverArt.ts';
 import { squadSlots } from '../arena/layout.ts';
 import { isCombatV3, isCombatV4, rosterUnits } from '../rules.ts';
-import { CATAPULT_W, catapultIconKey, ensureCatapultArt } from '../ui/catapultArt.ts';
-import { CAVALRY_H, CAVALRY_W, cavalryFrameKey, cavalryIconKey, ensureCavalryArt } from '../ui/cavalryArt.ts';
+import { unitArt, unitScale } from '../gallery/unitArt.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
 import { baseFaction, colorTexture } from '../season/factionArt.ts';
@@ -104,16 +101,6 @@ const { cols: COLS, rows: ROWS, gap: GAP } = BATTLE_SIM.board;
 const GOLD = 0xf2c14e;
 const DRAG_PX = 8;
 
-const SPRITE: Record<SimUnit, TsUnit> = {
-  levy: 'pawn',
-  swordsman: 'warrior',
-  spearman: 'lancer',
-  archer: 'archer',
-  healer: 'monk',
-  catapult: 'pawn', // placeholder: Combat V2 catapult art is UI work
-  cavalry: 'lancer',
-};
-const SPRITE_SCALE: Record<TsUnit, number> = { pawn: 1, warrior: 1, lancer: 0.69, archer: 1, monk: 1 };
 const PIECE_NAME = { fence: 'سياج', wall: 'سور', tower: 'برج' } as const;
 
 export interface FormationSceneOpts {
@@ -272,10 +259,8 @@ export class FormationScene extends Phaser.Scene {
 
   preload() {
     loadTsAssets(this, {
-      groups: ['ui', 'units', 'terrain', 'buildings'],
+      groups: ['ui', 'terrain', 'buildings'],
       factions: [this.effectiveFaction],
-      anims: ['idle'],
-      arrows: false,
       terrainKeys: [
         'ts:tree:1',
         'ts:tree:2',
@@ -336,8 +321,6 @@ export class FormationScene extends Phaser.Scene {
     prepareKit(this);
     registerTsAnimations(this);
     registerPaletteSwapFilter(this);
-    ensureCatapultArt(this, this.effectiveFaction);
-    ensureCavalryArt(this, this.effectiveFaction);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
     this.input.on('pointerdown', this.onDown, this);
@@ -889,60 +872,46 @@ export class FormationScene extends Phaser.Scene {
   ) {
     const c = this.add.container(x, y);
     const slots = squadSlots(cw, chh);
-    const color = this.effectiveColor;
-    const baseF = this.effectiveFaction;
-    const figNodes: (Phaser.GameObjects.Image | Phaser.GameObjects.Sprite)[] = [];
-    if (unit === 'catapult') {
-      // One machine in the cell (never three): drawn in code, faction pennant, count badge as for any squad.
-      ensureCatapultArt(this, baseF);
-      const catKey = colorTexture(this, color, catapultIconKey);
-      const img = this.add.image(0, slots.figs[1]?.dy ?? 0, catKey).setOrigin(0.5, 0.7);
-      img.setScale(Math.min(cw * 0.9, 58) / CATAPULT_W).setFlipX(true);
-      c.add(img);
-      figNodes.push(img);
-    } else if (unit === 'cavalry') {
-      ensureCavalryArt(this, baseF);
-      const horseKey = colorTexture(this, color, (f) => cavalryFrameKey(f, 0));
-      const riderKey = colorTexture(this, color, (f) => unitTexture(f, 'lancer', 'idle' as never));
-      const cavSlots = (size >= 5 ? [slots.figs[0], slots.figs[2]] : [slots.figs[1]]).filter(
-        (s): s is { dx: number; dy: number } => Boolean(s),
-      );
-      const horseScale = Math.min(cw * 0.68, fig * 1.45) / CAVALRY_W;
-      const horseH = CAVALRY_H * horseScale;
-      cavSlots.forEach((s, i) => {
-        const horse = this.add
-          .image(s.dx, s.dy + horseH * 0.14, horseKey)
-          .setOrigin(0.5, 0.86)
-          .setScale(horseScale)
-          .setFlipX(true);
-        c.add(horse);
-        const rider = this.add
-          .sprite(s.dx, s.dy - horseH * 0.04, riderKey, 0)
-          .setOrigin(0.5, 0.66)
-          .setScale((fig / 76) * SPRITE_SCALE.lancer * 0.56)
-          .setFlipX(true);
-        if (!this.reduced && this.anims.exists(riderKey)) {
-          rider.play({ key: riderKey, startFrame: (i * 3 + size) % 6 });
-          this.layerAnims.push(rider);
-        }
-        c.add(rider);
-        figNodes.push(horse, rider);
-      });
-    } else {
-      const u = SPRITE[unit];
-      const key = colorTexture(this, color, (f) => unitTexture(f, u, 'idle' as never));
-      const shown = size >= 10 ? 3 : size >= 5 ? 2 : 1;
-      slots.figs.slice(3 - shown).forEach((s, i) => {
-        const f = this.add.sprite(s.dx, s.dy, key, 0).setOrigin(0.5, 0.66);
-        f.setScale((fig / 76) * SPRITE_SCALE[u]).setFlipX(true);
-        if (!this.reduced && this.anims.exists(key)) {
-          f.play({ key, startFrame: (i * 3 + size) % 6 });
-          this.layerAnims.push(f);
-        }
-        c.add(f);
-        figNodes.push(f);
-      });
-    }
+    const key = unitArt(this, unit, this.effectiveColor, 'idle', this.reduced);
+    const shown = squadTier(unit, size);
+    // Retain the same slots and squad tiers. Fit the painted silhouette above its own count badge.
+    const positions =
+      unit === 'cavalry' || unit === 'catapult'
+        ? slots.figs.filter((_, i) => (shown === 1 ? i === 1 : i !== 1))
+        : slots.figs.slice(3 - shown);
+    const artHeight = unit === 'spearman' || unit === 'cavalry' ? 58 : unit === 'swordsman' ? 55 : 45;
+    const top = -chh / 2 + 3;
+    const room = slots.badge.dy - 11 - top;
+    const scale = Math.min(
+      unitScale(unit, fig),
+      (cw * (unit === 'cavalry' ? 0.68 : 0.9)) / 62,
+      (room * (shown === 1 ? 1 : 0.68)) / artHeight,
+    );
+    const free = room - artHeight * scale;
+    const minY = Math.min(...positions.map((s) => s.dy));
+    const maxY = Math.max(...positions.map((s) => s.dy));
+    const gap = Math.min(maxY - minY, free);
+    const figNodes = positions.map((slot, i) => {
+      const sprite = this.add
+        .sprite(
+          unit === 'catapult' ? 0 : slot.dx,
+          top +
+            artHeight * scale +
+            (free - gap) / 2 +
+            (shown > 1 ? ((slot.dy - minY) * gap) / (maxY - minY) : 0),
+          key,
+          0,
+        )
+        .setOrigin(0.5, 78 / 88)
+        .setScale(scale)
+        .setFlipX(true);
+      if (!this.reduced && this.anims.exists(key)) {
+        sprite.play({ key, startFrame: (i * 11 + size) % 36 });
+        this.layerAnims.push(sprite);
+      }
+      c.add(sprite);
+      return sprite;
+    });
     if (selected && !this.reduced && this.hasWebGL()) {
       for (const node of figNodes) {
         node.enableFilters();
@@ -1259,11 +1228,6 @@ export class FormationScene extends Phaser.Scene {
     const left = remaining(this.draft, ctx);
     const roster = rosterUnits();
     const color = this.effectiveColor;
-    const baseF = this.effectiveFaction;
-    ensureCatapultArt(this, baseF);
-    ensureCavalryArt(this, baseF);
-    const catKey = colorTexture(this, color, catapultIconKey);
-    const cavKey = colorTexture(this, color, cavalryIconKey);
     roster.forEach((u, i) => {
       const r = trayCard(this.L, i, roster.length);
       const count = left[u] ?? 0;
@@ -1275,33 +1239,23 @@ export class FormationScene extends Phaser.Scene {
       bg.fillStyle(none ? 0xc9bb98 : WORLD.paper, 1).lineStyle(picked ? 3 : 2, picked ? GOLD : WORLD.ink, 1);
       bg.fillRoundedRect(r.x, r.y, r.w, r.h, 8).strokeRoundedRect(r.x, r.y, r.w, r.h, 8);
       card.add(bg);
-      const key = colorTexture(this, color, (f) => unitTexture(f, SPRITE[u], 'idle' as never));
+      const key = unitArt(this, u, color, 'idle', true);
       const compact = r.h < 60;
+      const height = compact ? 26 : Math.min(r.w * 0.55, 36);
+      const width = compact ? 30 : Math.min(r.w * 0.9, 46);
+      const fig = this.add
+        .image(
+          compact ? r.x + r.w - 19 : r.x + r.w / 2,
+          compact ? r.y + r.h / 2 + height / 2 : r.y + (r.h - 48 + height) / 2,
+          key,
+          0,
+        )
+        .setOrigin(0.5, 78 / 88)
+        .setScale(Math.min(unitScale(u, height), width / 62))
+        .setFlipX(true)
+        .setAlpha(none ? 0.4 : 1);
+      card.add(fig);
       if (compact) {
-        const iconX = r.x + r.w - 19;
-        const iconY = r.y + r.h / 2;
-        const fig =
-          u === 'catapult'
-            ? this.add
-                .image(iconX, iconY + 2, catKey)
-                .setOrigin(0.5, 0.55)
-                .setScale(Math.min(28, r.h - 10) / CATAPULT_W)
-                .setFlipX(true)
-                .setAlpha(none ? 0.4 : 1)
-            : u === 'cavalry'
-              ? this.add
-                  .image(iconX, iconY + 2, cavKey)
-                  .setOrigin(0.5, 0.55)
-                  .setScale(Math.min(28, r.h - 10) / CAVALRY_W)
-                  .setFlipX(true)
-                  .setAlpha(none ? 0.4 : 1)
-              : this.add
-                  .sprite(iconX, iconY + 2, key, 0)
-                  .setOrigin(0.5, 0.56)
-                  .setScale((26 / 76) * (u === 'spearman' ? 0.54 : SPRITE_SCALE[SPRITE[u]]))
-                  .setFlipX(true)
-                  .setAlpha(none ? 0.4 : 1);
-        card.add(fig);
         const tx = r.x + (r.w - 34) / 2;
         const name = kitText(this, tx, r.y + 12, TRAIN_UNITS[u].pluralAr, {
           size: 11,
@@ -1323,30 +1277,6 @@ export class FormationScene extends Phaser.Scene {
         });
         card.add([name, pill, num]);
       } else {
-        const fig =
-          u === 'catapult'
-            ? this.add
-                .image(r.x + r.w / 2, r.y + r.h * 0.3, catKey)
-                .setOrigin(0.5, 0.7)
-                .setScale(Math.min(r.w * 0.9, 46) / CATAPULT_W)
-                .setFlipX(true)
-                .setAlpha(none ? 0.4 : 1)
-            : u === 'cavalry'
-              ? this.add
-                  .image(r.x + r.w / 2, r.y + r.h * 0.3, cavKey)
-                  .setOrigin(0.5, 0.7)
-                  .setScale(Math.min(r.w * 0.9, 46) / CAVALRY_W)
-                  .setFlipX(true)
-                  .setAlpha(none ? 0.4 : 1)
-              : this.add
-                  .sprite(r.x + r.w / 2, r.y + r.h * 0.34, key, 0)
-                  .setOrigin(0.5, 0.62)
-                  .setScale(
-                    (Math.min(r.w * 0.55, 36) / 76) * (u === 'spearman' ? 0.54 : SPRITE_SCALE[SPRITE[u]]),
-                  )
-                  .setFlipX(true)
-                  .setAlpha(none ? 0.4 : 1);
-        card.add(fig);
         const name = kitText(this, r.x + r.w / 2, r.y + r.h - 38, TRAIN_UNITS[u].pluralAr, {
           size: 13,
           bold: true,

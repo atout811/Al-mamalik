@@ -278,6 +278,7 @@ vi.mock('../ui/cavalryArt.ts', () => ({
 vi.mock('../ui/emblemArt.ts', () => ({ emblemIconKey: () => 'emb:0' }));
 vi.mock('../ui/shaders/paletteSwapFilter.ts', () => ({ registerPaletteSwapFilter: vi.fn() }));
 vi.mock('../season/factionArt.ts', () => ({
+  resolveKingdomHex: () => 0x3f8fb0,
   baseFaction: () => 'blue',
   colorTexture: (_s: unknown, _c: unknown, fn: (f: string) => string) => fn('blue'),
 }));
@@ -310,7 +311,7 @@ function makeView(): RegionFormationView {
 }
 
 describe('FormationScene M4 optimizations', () => {
-  it('selectively preloads idle units (no arrows), targeted terrainKeys, and tower building only', async () => {
+  it('preloads UI, targeted terrain and the tower without legacy unit sheets', async () => {
     const { FormationScene } = await import('./FormationScene.ts');
     const scene = new FormationScene(
       {
@@ -335,10 +336,8 @@ describe('FormationScene M4 optimizations', () => {
     scene.preload();
     expect(mocks.loadCalls).toEqual([
       {
-        groups: ['ui', 'units', 'terrain', 'buildings'],
+        groups: ['ui', 'terrain', 'buildings'],
         factions: ['blue'],
-        anims: ['idle'],
-        arrows: false,
         terrainKeys: [
           'ts:tree:1',
           'ts:tree:2',
