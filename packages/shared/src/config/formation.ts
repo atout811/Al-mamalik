@@ -75,3 +75,27 @@ export const AUTO_TEMPLATE: readonly TemplateCellDef[] = [
   { unit: 'healer', share: 1, col: 1, row: 2 },
   { unit: 'archer', share: 0.5, col: 1, row: 3 },
 ];
+
+/**
+ * Combat V5 formations: free-form cells `{unit, size, x, y}` in fine arena cells (see `formation/formationV5.ts`).
+ * `maxSquads` is the hard storage and command limit (the database CHECK uses the same number); the real cap
+ * of a battlefield is its own `squadCap` (30..48, derived from the deployment-band area).
+ */
+export const FORMATION_V5 = {
+  maxSquads: 48,
+  /** Highest x / y a stored cell may have (the database CHECK uses the same number). */
+  maxCoord: 63,
+  /** Fort pieces stored per region (one fort level never gives more than a handful). */
+  maxPieces: 12,
+} as const;
+
+/** Where each kind of unit prefers to stand in a V5 deployment band: depth 0 = front line, 1 = rear. */
+export const AUTO_V5_DEPTH: Readonly<Record<SimUnit, number>> = {
+  levy: 0,
+  spearman: 0,
+  swordsman: 0,
+  cavalry: 0.22,
+  archer: 0.4,
+  healer: 0.58,
+  catapult: 0.85,
+};

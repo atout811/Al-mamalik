@@ -55,6 +55,8 @@ export interface Ctx {
   app: ReturnType<typeof buildApp>;
   roomId: string;
   now: () => number;
+  /** Combat V5 season: formations are free-form cells, so the bots leave defence to the server's auto-deployment. */
+  combatV5?: boolean;
 }
 
 const SIM_MIX: Record<Personality, readonly SimUnit[]> = {
@@ -200,7 +202,7 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
   }
 
   // --- defence formations --------------------------------------------------------------------------
-  for (const r of mine) {
+  for (const r of ctx.combatV5 ? [] : mine) {
     const g = r.garrison;
     if (!g || bot.rng() > (p === 'turtle' ? 0.6 : 0.2)) continue;
     const units = (Object.keys(g) as SimUnit[]).filter((u) => (g[u] ?? 0) >= FORMATION.squadMin);

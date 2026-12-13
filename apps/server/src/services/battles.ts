@@ -10,7 +10,13 @@ import {
   publicEffect,
   simulateBattle,
   simulateBattleV4,
+  simulateBattleV5,
+  arenaV5For,
+  autoFormationV5,
+  formationToSimSideV5,
+  placeFortPiecesV5,
   type AnySimLog,
+  type AnySimLogV5,
   type BattleReplayView,
   type SimArena,
   type SimSide,
@@ -22,7 +28,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonBattleSim, seasonIsCombatV4 } from './clock.ts';
+import { seasonBattleSim, seasonIsCombatV4, seasonIsCombatV5 } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 /** A fresh secret seed (GDD §8): drawn when the battle fires, stored, never sent to a client. */
@@ -45,7 +51,7 @@ export interface RecordBattle {
   winner: 'attacker' | 'defender';
   effect: Record<string, unknown>;
   seed: string;
-  log: AnySimLog;
+  log: AnySimLogV5;
   foughtAt: UtcMillis;
 }
 
@@ -87,7 +93,7 @@ interface ReplayRow {
   goal: 'occupy' | 'raid' | null;
   effect: unknown;
   fought_at: Date;
-  log: AnySimLog;
+  log: AnySimLogV5;
 }
 
 const REPLAY_SELECT = `
@@ -109,7 +115,8 @@ export function toReplayView(row: ReplayRow): BattleReplayView {
     goal: row.goal,
     effect: publicEffect(row.effect),
     foughtAt: row.fought_at.getTime(),
-    log: row.log,
+    // V5 logs (sim_version 8) pass through as-is; the client-facing `AnySimLog` widens in the client step.
+    log: row.log as AnySimLog,
   };
 }
 
@@ -222,14 +229,39 @@ async function runTrainingBatch(
   const [season] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
     kingdomId,
   ]);
-  const isV4 = season ? await seasonIsCombatV4(db, season.season_id) : false;
+  const isV5 = season ? await seasonIsCombatV5(db, season.season_id) : false;
+  const isV4 = !isV5 && season ? await seasonIsCombatV4(db, season.season_id) : false;
   const cfg = season && !isV4 ? await seasonBattleSim(db, season.season_id) : undefined;
   const fights = commands.map((cmd) => {
     const dummy = DUMMY_ARMIES[cmd.dummy];
     const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
-    if (!isV4 && !LegacyTrainingCommand.safeParse(cmd).success) throw new ApiError(400, 'bad_request');
+    if (!isV4 && !isV5 && !LegacyTrainingCommand.safeParse(cmd).success)
+      throw new ApiError(400, 'bad_request');
     const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
     try {
+      if (isV5) {
+        // Combat V5 practice: both armies are deployed by the built-in V5 deployment on a stable practice arena.
+        const field = arenaV5For({
+          terrain: cmd.terrain,
+          key: `training:${dummy.id}:${cmd.terrain}`,
+          fortLevel: dummy.fortLevel,
+        });
+        const pieces = placeFortPiecesV5(field, [], dummy.fortLevel);
+        return {
+          dummy,
+          fought: simulateBattleV5(
+            formationToSimSideV5(autoFormationV5(field, 'attacker', formationCounts(attacker.squads))),
+            formationToSimSideV5(
+              autoFormationV5(field, 'defender', formationCounts(dummy.side.squads), 'defence', {
+                fortPieces: pieces,
+              }),
+              pieces,
+            ),
+            field,
+            seed,
+          ),
+        };
+      }
       return {
         dummy,
         fought: isV4

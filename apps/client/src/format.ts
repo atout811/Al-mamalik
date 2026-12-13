@@ -280,6 +280,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   formation_not_enough_troops: 'الفرق محتاجة جنود أكتر من اللي في الحامية.',
   formation_bad_piece: 'قطع الحصن دي مش مسموحة هنا.',
   formation_bad_placement: 'البرج للرماة بس، ومفيش فرقة تقف على السور.',
+  not_combat_v5: 'الموسم ده مش بقواعد القتال الخامسة.',
   formation_empty: 'حط فرقة واحدة على الأقل في الساحة.',
   template_limit: `عندك ${arDigits(FORMATION.templatesMax)} قوالب. امسح واحد الأول.`,
   template_name_taken: 'فيه قالب بالاسم ده. اختار اسم تاني.',

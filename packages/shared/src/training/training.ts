@@ -61,6 +61,8 @@ export interface TrainRequest {
   readonly combatV3?: boolean;
   /** The season fights with Combat V4: both catapult and cavalry may be trained. */
   readonly combatV4?: boolean;
+  /** The season fights with Combat V5: both catapult and cavalry may be trained. */
+  readonly combatV5?: boolean;
   readonly count: number;
   readonly running: boolean;
   readonly waiting: number;
@@ -82,8 +84,8 @@ export function planTrain(r: TrainRequest): BatchPlan {
   if (r.barracksLevel < 1) return { ok: false, error: 'no_barracks' };
   if (
     !isSimUnit(r.unit) ||
-    (r.unit === 'catapult' && !r.combatV2 && !r.combatV3 && !r.combatV4) ||
-    (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4)
+    (r.unit === 'catapult' && !r.combatV2 && !r.combatV3 && !r.combatV4 && !r.combatV5) ||
+    (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4 && !r.combatV5)
   )
     return { ok: false, error: 'unit_unavailable' };
   if (!unitUnlocked(r.unit, r.barracksLevel)) return { ok: false, error: 'unit_locked' };

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ARENA_TERRAIN,
   BATTLE_SIM_V4,
+  BATTLE_SIM_V5,
   COHESION,
   MARCH_RULES,
   STOCK_RESOURCES,
@@ -13,13 +14,16 @@ import {
   paidDefenceSurvivors,
   armyPositionAt,
   armyTotal,
+  arenaForRegion,
   buildRefund,
   carryCapacity,
   droppedLevel,
   dominantArmyUnit,
   expandTemplate,
+  expandTemplateV5,
   findRoute,
   isSimV4Log,
+  isSimV5Log,
   lootPlan,
   legEndsAt,
   pathHours,
@@ -33,13 +37,16 @@ import {
   sizeBucket,
   simulateBattle,
   simulateBattleV4,
+  simulateBattleV5,
   spendStock,
   stabilizingUntil,
   stockAt,
   survivorsOf,
   validateFormation,
+  validateFormationV5,
   warningMessage,
   type FormationCell,
+  type FormationCellV5,
   type MapArmyView,
   type MarchEdge,
   type RoadRedirect,
@@ -51,6 +58,7 @@ import {
   type StartMarchCommand,
   type AttackArmyCommand,
   type TemplateCell,
+  type TemplateCellV5,
   type TerrainId,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -58,7 +66,12 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts';
-import { resolveArmyAttack, resolveRegionDefence } from './formations.ts';
+import {
+  resolveArmyAttack,
+  resolveArmyAttackV5,
+  resolveRegionDefence,
+  resolveRegionDefenceV5,
+} from './formations.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import {
   seasonBattleSim,
@@ -67,6 +80,7 @@ import {
   seasonIsCombatV2,
   seasonIsCombatV3,
   seasonIsCombatV4,
+  seasonIsCombatV5,
 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
@@ -607,9 +621,10 @@ export async function startMarch(
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
     const combatV4 = await seasonIsCombatV4(tx, seasonId);
+    const combatV5 = await seasonIsCombatV5(tx, seasonId);
     if (
-      ((units.catapult ?? 0) > 0 && !combatV2 && !combatV3 && !combatV4) ||
-      ((units.cavalry ?? 0) > 0 && !combatV3 && !combatV4)
+      ((units.catapult ?? 0) > 0 && !combatV2 && !combatV3 && !combatV4 && !combatV5) ||
+      ((units.cavalry ?? 0) > 0 && !combatV3 && !combatV4 && !combatV5)
     )
       throw new ApiError(409, 'unit_unavailable');
 
@@ -652,21 +667,34 @@ export async function startMarch(
       burnTarget = cmd.burnTarget;
     }
 
-    let cells: FormationCell[] | null = null;
+    let cells: FormationCell[] | FormationCellV5[] | null = null;
+    // The arena the attack would be fought on (Combat V5 formations are placed on its ground).
+    const arena = combatV5 ? arenaForRegion(seasonId, target) : null;
     if (cmd.formation && 'templateId' in cmd.formation) {
-      const [t] = await tx.query<{ cells: TemplateCell[] }>(
+      const [t] = await tx.query<{ cells: TemplateCell[] | TemplateCellV5[] }>(
         `select cells from formation_templates where id = $1 and kingdom_id = $2 and kind = 'attack'`,
         [cmd.formation.templateId, kingdomId],
       );
       if (!t) throw new ApiError(409, 'attack_template_not_found');
-      cells = expandTemplate(t.cells, units, { kind: 'attack', fullDeployment: combatV4 });
+      cells = arena
+        ? expandTemplateV5(arena, 'attacker', t.cells as TemplateCellV5[], units)
+        : expandTemplate(t.cells as TemplateCell[], units, { kind: 'attack', fullDeployment: combatV4 });
     } else if (cmd.formation) {
-      cells = cmd.formation.cells;
+      cells = cmd.formation.cells as FormationCell[] | FormationCellV5[];
     }
-    if (cells) {
+    if (cells && cells.some((c) => 'x' in c !== combatV5)) throw new ApiError(409, 'formation_bad_cell');
+    if (cells && arena) {
+      const problem = validateFormationV5({
+        arena,
+        kind: 'attack',
+        cells: cells as FormationCellV5[],
+        available: units,
+      });
+      if (problem) throw new ApiError(409, problem);
+    } else if (cells) {
       const problem = validateFormation({
         kind: 'attack',
-        cells,
+        cells: cells as FormationCell[],
         available: units,
         combatV2,
         combatV3,
@@ -1136,16 +1164,30 @@ export async function completeArrival(
 
   const defenderId = region.owner_kingdom_id;
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
-  const attack = await resolveArmyAttack(tx, a.id);
-  const defence = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
+  const isV5 = await seasonIsCombatV5(tx, a.season_id);
+  const isV4 = !isV5 && (await seasonIsCombatV4(tx, a.season_id));
   const seed = newSeed();
-  const isV4 = await seasonIsCombatV4(tx, a.season_id);
-  const simCfg = isV4 ? undefined : await seasonBattleSim(tx, a.season_id);
-  const arena = { terrain: ARENA_TERRAIN[region.terrain], fortLevel: defence.fortLevel, fordKey: region.id };
+  const simCfg = isV4 || isV5 ? undefined : await seasonBattleSim(tx, a.season_id);
   // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
-  const fought = isV4
-    ? simulateBattleV4(attack, defence.side, arena, seed)
-    : simulateBattle(attack, defence.side, arena, seed, simCfg);
+  let defence: { militia: number; fortLevel: number };
+  let fought:
+    | ReturnType<typeof simulateBattle>
+    | ReturnType<typeof simulateBattleV4>
+    | ReturnType<typeof simulateBattleV5>;
+  if (isV5) {
+    const d5 = await resolveRegionDefenceV5(tx, region.id, guardRemaining?.get(region.id));
+    defence = d5;
+    const attack = await resolveArmyAttackV5(tx, a.id, d5.arena);
+    fought = simulateBattleV5(attack, d5.side, d5.arena, seed);
+  } else {
+    const attack = await resolveArmyAttack(tx, a.id);
+    const d = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
+    defence = d;
+    const arena = { terrain: ARENA_TERRAIN[region.terrain], fortLevel: d.fortLevel, fordKey: region.id };
+    fought = isV4
+      ? simulateBattleV4(attack, d.side, arena, seed)
+      : simulateBattle(attack, d.side, arena, seed, simCfg);
+  }
   const won = fought.result.winner === 'attacker';
   const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
   const garrison = await regionTroops(tx, region.id);
@@ -1162,8 +1204,11 @@ export async function completeArrival(
       guardStart -= s.size;
     }
     if (guardStart !== 0) throw new Error('daily_clash: guard allocation mismatch');
-    if (isSimV4Log(fought.log)) {
-      const pursuit = BATTLE_SIM_V4.cohesion.pursuit;
+    if (isSimV4Log(fought.log) || isSimV5Log(fought.log)) {
+      // V4 and V5 logs share the event kinds used here (hit.killed, heal.back, death, rout, break).
+      const pursuit = isSimV5Log(fought.log)
+        ? BATTLE_SIM_V5.cohesion.pursuit
+        : BATTLE_SIM_V4.cohesion.pursuit;
       for (const e of fought.log.events) {
         if (e.kind === 'hit') {
           const g = guardSquads.get(e.target);

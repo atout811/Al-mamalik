@@ -8,6 +8,7 @@ import {
   seasonCombatV2,
   seasonCombatV3,
   seasonCombatV4,
+  seasonCombatV5,
   seasonSettingsFrom,
   type ClashClock,
   type SeasonClock,
@@ -73,6 +74,12 @@ export async function seasonIsCombatV3(q: Queryable, seasonId: string): Promise<
 export async function seasonIsCombatV4(q: Queryable, seasonId: string): Promise<boolean> {
   const [row] = await q.query<{ config: unknown }>('select config from seasons where id = $1', [seasonId]);
   return seasonCombatV4(row?.config);
+}
+
+/** Does this season fight with Combat V5 (free-form warfare, `sim_version` 8)? Set by the room owner before the start. */
+export async function seasonIsCombatV5(q: Queryable, seasonId: string): Promise<boolean> {
+  const [row] = await q.query<{ config: unknown }>('select config from seasons where id = $1', [seasonId]);
+  return seasonCombatV5(row?.config);
 }
 
 /** The battle ruleset every battle of the season uses (`BATTLE_SIM` unless the season is Combat V2 or V3). */

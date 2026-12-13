@@ -156,6 +156,6 @@ export interface SimV4Log {
 
 export type AnySimLog = SimLog | SimV4Log;
 
-export function isSimV4Log(log: AnySimLog): log is SimV4Log {
+export function isSimV4Log<T extends { readonly sim_version: number }>(log: T): log is Extract<T, SimV4Log> {
   return log.sim_version === 7;
 }

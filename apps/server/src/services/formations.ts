@@ -10,7 +10,17 @@
 import { armyUnits, regionTroops } from './armyRoster.ts';
 import {
   ARENA_TERRAIN,
+  arenaForRegion,
+  arenaV5For,
   autoFormation,
+  autoFormationV5,
+  deployFormationV5,
+  expandTemplateV5,
+  formationToSimSideV5,
+  isCellV5,
+  placeFortPiecesV5,
+  validateFormationV5,
+  validateTemplateV5,
   deployFormation,
   withHomeGuard,
   FORMATION,
@@ -21,7 +31,19 @@ import {
   squadMaxFor,
   validateFormation,
   validateTemplate,
+  type ArmyFormationViewV5,
   type CreateTemplateCommand,
+  type CreateTemplateCommandV5,
+  type FormationCellV5,
+  type FormationTemplateViewV5,
+  type FortPieceCellV5,
+  type RegionFormationViewV5,
+  type SetAttackFormationCommandV5,
+  type SetFormationCommandV5,
+  type SimV5Arena,
+  type SimV5Side,
+  type TemplateCellV5,
+  type UpdateTemplateCommandV5,
   type FormationCell,
   type FormationKind,
   type FormationTemplateView,
@@ -38,13 +60,15 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonIsCombatV2, seasonIsCombatV3, seasonIsCombatV4 } from './clock.ts';
+import { seasonIsCombatV2, seasonIsCombatV3, seasonIsCombatV4, seasonIsCombatV5 } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
+import { visibleIds } from './seasonMap.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
 interface RegionRow {
   id: string;
+  season_id: string;
   name: string;
   terrain: TerrainId;
   owner_kingdom_id: string | null;
@@ -75,7 +99,7 @@ async function slotLevel(q: Queryable, regionId: string, building: 'fort' | 'bar
 /** The region, checked to be the kingdom's own. */
 async function ownRegion(q: Queryable, kingdomId: string, regionId: string): Promise<RegionRow> {
   const [r] = await q.query<RegionRow>(
-    `select r.id, r.name, r.terrain, r.owner_kingdom_id from regions r
+    `select r.id, r.season_id, r.name, r.terrain, r.owner_kingdom_id from regions r
      join kingdoms k on k.season_id = r.season_id where r.id = $1 and k.id = $2`,
     [regionId, kingdomId],
   );
@@ -300,8 +324,9 @@ export async function getRegionFormation(
   q: Queryable,
   kingdomId: string,
   regionId: string,
-): Promise<RegionFormationView> {
+): Promise<RegionFormationView | RegionFormationViewV5> {
   const r = await ownRegion(q, kingdomId, regionId);
+  if (await seasonIsCombatV5(q, r.season_id)) return getRegionFormationV5(q, kingdomId, r);
   const d = await resolveDefenceBase(q, regionId, kingdomId);
   return {
     regionId: r.id,
@@ -323,7 +348,11 @@ async function upsertRegionFormation(
   q: Queryable,
   kingdomId: string,
   regionId: string,
-  f: { templateId: string | null; cells: readonly FormationCell[]; fortPieces: readonly FortPieceCell[] },
+  f: {
+    templateId: string | null;
+    cells: readonly (FormationCell | FormationCellV5)[];
+    fortPieces: readonly (FortPieceCell | FortPieceCellV5)[];
+  },
   at: UtcMillis,
 ) {
   await q.query(
@@ -340,18 +369,34 @@ export async function setRegionFormation(
   db: Db,
   kingdomId: string,
   regionId: string,
-  cmd: SetFormationCommand,
+  cmd: SetFormationCommand | SetFormationCommandV5,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
-    await ownRegion(tx, kingdomId, regionId);
+    const region = await ownRegion(tx, kingdomId, regionId);
     const available = await regionTroops(tx, regionId);
     const fortLevel = await slotLevel(tx, regionId, 'fort');
+    const v5 = await seasonIsCombatV5(tx, seasonId);
+    if (!shapeMatches(cmd.cells, v5) || !shapeMatches(cmd.fortPieces, v5))
+      throw new ApiError(409, 'formation_bad_cell');
+    if (v5) {
+      const problem = validateFormationV5({
+        arena: arenaForRegion(seasonId, region, fortLevel),
+        kind: 'defence',
+        cells: cmd.cells as FormationCellV5[],
+        fortPieces: cmd.fortPieces as FortPieceCellV5[],
+        available,
+      });
+      if (problem) throw new ApiError(409, problem);
+      await upsertRegionFormation(tx, kingdomId, regionId, { templateId: null, ...cmd }, at);
+      return;
+    }
+    const v4 = cmd as SetFormationCommand;
     const problem = validateFormation({
       kind: 'defence',
-      cells: cmd.cells,
-      fortPieces: cmd.fortPieces,
+      cells: v4.cells,
+      fortPieces: v4.fortPieces,
       available,
       fortLevel,
       combatV2: await seasonIsCombatV2(tx, seasonId),
@@ -359,7 +404,7 @@ export async function setRegionFormation(
       combatV4: await seasonIsCombatV4(tx, seasonId),
     });
     if (problem) throw new ApiError(409, problem);
-    await upsertRegionFormation(tx, kingdomId, regionId, { templateId: null, ...cmd }, at);
+    await upsertRegionFormation(tx, kingdomId, regionId, { templateId: null, ...v4 }, at);
   });
 }
 
@@ -370,24 +415,30 @@ export async function linkRegionTemplate(
   regionId: string,
   templateId: string | null,
   at: UtcMillis,
-  fortPieces?: readonly FortPieceCell[],
+  fortPieces?: readonly (FortPieceCell | FortPieceCellV5)[],
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockCommandSeason(tx, kingdomId, at);
-    await ownRegion(tx, kingdomId, regionId);
+    const seasonId = await lockCommandSeason(tx, kingdomId, at);
+    const region = await ownRegion(tx, kingdomId, regionId);
+    const v5 = await seasonIsCombatV5(tx, seasonId);
+    if (fortPieces && !shapeMatches(fortPieces, v5)) throw new ApiError(409, 'formation_bad_cell');
+    if (v5) {
+      await linkRegionTemplateV5(tx, kingdomId, region, templateId, at, fortPieces as FortPieceCellV5[]);
+      return;
+    }
     const now = await resolveDefenceBase(tx, regionId, kingdomId);
     if (fortPieces) {
       const problem = validateFormation({
         kind: 'defence',
         cells: [],
-        fortPieces,
+        fortPieces: fortPieces as FortPieceCell[],
         available: {},
         fortLevel: now.fortLevel,
       });
       if (problem) throw new ApiError(409, problem);
     }
     const saved = await regionFormationRow(tx, regionId);
-    const row = fortPieces ? { fort_pieces: [...fortPieces] } : saved;
+    const row = fortPieces ? { fort_pieces: [...(fortPieces as FortPieceCell[])] } : saved;
     if (templateId === null) {
       await upsertRegionFormation(
         tx,
@@ -433,6 +484,21 @@ async function refillLinked(q: Queryable, templateId: string, at: UtcMillis) {
   for (const f of linked) {
     const garrison = await regionTroops(q, f.region_id);
     const fortLevel = await slotLevel(q, f.region_id, 'fort');
+    const v5region = await v5Region(q, f.region_id);
+    if (v5region) {
+      const arena = arenaForRegion(v5region.season_id, v5region, fortLevel);
+      const savedRow = await regionFormationRow(q, f.region_id);
+      const pieces = placeFortPiecesV5(arena, v5Pieces(savedRow?.fort_pieces), fortLevel);
+      const cells = expandTemplateV5(arena, 'defender', v5Template(t.cells), garrison, {
+        fortPieces: pieces,
+      });
+      await q.query('update formations set cells = $2::jsonb, updated_at = $3 where id = $1', [
+        f.id,
+        JSON.stringify(cells),
+        iso(at),
+      ]);
+      continue;
+    }
     const fullDeployment = await regionIsV4(q, f.region_id);
     const saved = await regionFormationRow(q, f.region_id);
     const fortPieces = placeFortPieces(saved?.fort_pieces ?? [], fortLevel);
@@ -461,7 +527,7 @@ async function checkName(q: Queryable, kingdomId: string, name: string, except?:
 export async function createTemplate(
   db: Db,
   kingdomId: string,
-  cmd: CreateTemplateCommand,
+  cmd: CreateTemplateCommand | CreateTemplateCommandV5,
   at: UtcMillis,
 ): Promise<string> {
   return db.transaction(async (tx) => {
@@ -469,8 +535,12 @@ export async function createTemplate(
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
     const combatV4 = await seasonIsCombatV4(tx, seasonId);
-    if (validateTemplate(cmd.cells, { combatV2, combatV3, combatV4 }))
-      throw new ApiError(409, 'formation_bad_cell');
+    const v5 = await seasonIsCombatV5(tx, seasonId);
+    if (!shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
+    const bad = v5
+      ? validateTemplateV5(cmd.cells as TemplateCellV5[], cmd.kind)
+      : validateTemplate(cmd.cells as TemplateCell[], { combatV2, combatV3, combatV4 });
+    if (bad) throw new ApiError(409, 'formation_bad_cell');
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const used = (await templateRows(tx, kingdomId)).map((t) => t.slot);
     const slot = Array.from({ length: FORMATION.templatesMax }, (_, i) => i + 1).find(
@@ -495,7 +565,7 @@ export async function updateTemplate(
   db: Db,
   kingdomId: string,
   templateId: string,
-  cmd: UpdateTemplateCommand,
+  cmd: UpdateTemplateCommand | UpdateTemplateCommandV5,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -508,7 +578,14 @@ export async function updateTemplate(
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
     const combatV4 = await seasonIsCombatV4(tx, seasonId);
-    if (cmd.cells && validateTemplate(cmd.cells, { combatV2, combatV3, combatV4 }))
+    const v5 = await seasonIsCombatV5(tx, seasonId);
+    if (cmd.cells && !shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
+    if (
+      cmd.cells &&
+      (v5
+        ? validateTemplateV5(cmd.cells as TemplateCellV5[], t.kind)
+        : validateTemplate(cmd.cells as TemplateCell[], { combatV2, combatV3, combatV4 }))
+    )
       throw new ApiError(409, 'formation_bad_cell');
     if (cmd.name !== undefined) await checkName(tx, kingdomId, cmd.name, templateId);
     if (cmd.isDefault && t.kind !== 'defence') throw new ApiError(409, 'formation_bad_cell');
@@ -552,14 +629,17 @@ export async function deleteTemplate(
 interface ArmyRow {
   id: string;
   kingdom_id: string;
+  season_id: string;
+  target_region_id: string | null;
   status: string;
   arrives_at: Date | null;
 }
 
 async function ownArmy(q: Queryable, kingdomId: string, armyId: string): Promise<ArmyRow> {
-  const [a] = await q.query<ArmyRow>('select id, kingdom_id, status, arrives_at from armies where id = $1', [
-    armyId,
-  ]);
+  const [a] = await q.query<ArmyRow>(
+    'select id, kingdom_id, season_id, target_region_id, status, arrives_at from armies where id = $1',
+    [armyId],
+  );
   if (!a || a.kingdom_id !== kingdomId || a.status === 'done') throw new ApiError(404, 'not_found');
   return a;
 }
@@ -568,8 +648,19 @@ export async function getArmyFormation(
   q: Queryable,
   kingdomId: string,
   armyId: string,
-): Promise<{ armyId: string; units: SimCounts; cells: FormationCell[] }> {
-  await ownArmy(q, kingdomId, armyId);
+): Promise<{ armyId: string; units: SimCounts; cells: FormationCell[] } | ArmyFormationViewV5> {
+  const army = await ownArmy(q, kingdomId, armyId);
+  if (await seasonIsCombatV5(q, army.season_id)) {
+    const arena = await armyArena(q, army);
+    const side = await resolveArmyAttackV5(q, armyId, arena);
+    return {
+      combat: 'v5',
+      armyId,
+      units: await armyUnits(q, armyId),
+      cells: side.squads.map((s) => ({ unit: s.unit, size: s.size, x: s.x, y: s.y })),
+      arena: army.target_region_id ? arena : null,
+    };
+  }
   const side = await resolveArmyAttack(q, armyId);
   return {
     armyId,
@@ -583,7 +674,7 @@ export async function setArmyFormation(
   db: Db,
   kingdomId: string,
   armyId: string,
-  cmd: SetAttackFormationCommand,
+  cmd: SetAttackFormationCommand | SetAttackFormationCommandV5,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -594,14 +685,23 @@ export async function setArmyFormation(
     // A march that has arrived is fought (or about to be): its plan is locked.
     if (a.status === 'marching' && a.arrives_at && at >= a.arrives_at.getTime())
       throw new ApiError(409, 'army_not_marching');
-    const problem = validateFormation({
-      kind: 'attack',
-      cells: cmd.cells,
-      available: await armyUnits(tx, armyId),
-      combatV2: await seasonIsCombatV2(tx, seasonId),
-      combatV3: await seasonIsCombatV3(tx, seasonId),
-      combatV4: await seasonIsCombatV4(tx, seasonId),
-    });
+    const v5 = await seasonIsCombatV5(tx, seasonId);
+    if (!shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
+    const problem = v5
+      ? validateFormationV5({
+          arena: await armyArena(tx, a),
+          kind: 'attack',
+          cells: cmd.cells as FormationCellV5[],
+          available: await armyUnits(tx, armyId),
+        })
+      : validateFormation({
+          kind: 'attack',
+          cells: cmd.cells as FormationCell[],
+          available: await armyUnits(tx, armyId),
+          combatV2: await seasonIsCombatV2(tx, seasonId),
+          combatV3: await seasonIsCombatV3(tx, seasonId),
+          combatV4: await seasonIsCombatV4(tx, seasonId),
+        });
     if (problem) throw new ApiError(409, problem);
     await tx.query(
       `insert into formations (kingdom_id, army_id, cells, updated_at) values ($1, $2, $3::jsonb, $4)
@@ -609,4 +709,275 @@ export async function setArmyFormation(
       [kingdomId, armyId, JSON.stringify(cmd.cells), iso(at)],
     );
   });
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Combat V5 (free-form deployment, sim_version 8). Formations are cells `{unit, size, x, y}` in fine arena
+// cells and fort pieces `{piece, x, y}`; the arena is the region's own (`arenaForRegion`). At battle time
+// everything saved is re-checked against the arena: a formation that no longer fits is repaired or replaced by
+// the built-in deployment, so a battle never fails because of a formation.
+// ---------------------------------------------------------------------------------------------------------
+
+/** Whether every cell has the shape of the season's ruleset (V5 cells carry `x`/`y`, older ones `col`/`row`). */
+function shapeMatches(cells: readonly object[], v5: boolean): boolean {
+  return cells.every((c) => isCellV5(c) === v5);
+}
+
+const asObjects = (raw: unknown): Record<string, unknown>[] =>
+  (Array.isArray(raw) ? raw : []).filter(
+    (c): c is Record<string, unknown> => Boolean(c) && typeof c === 'object' && isCellV5(c as object),
+  );
+const v5Cells = (raw: unknown): FormationCellV5[] =>
+  asObjects(raw).filter((c) => 'unit' in c && 'size' in c) as unknown as FormationCellV5[];
+const v5Pieces = (raw: unknown): FortPieceCellV5[] =>
+  asObjects(raw).filter((c) => 'piece' in c) as unknown as FortPieceCellV5[];
+const v5Template = (raw: unknown): TemplateCellV5[] =>
+  asObjects(raw).filter((c) => 'share' in c) as unknown as TemplateCellV5[];
+
+interface V5Region {
+  id: string;
+  name: string;
+  season_id: string;
+  terrain: TerrainId;
+}
+
+/** The region when its season fights with Combat V5, else null. */
+async function v5Region(q: Queryable, regionId: string): Promise<V5Region | null> {
+  const [r] = await q.query<V5Region>('select id, name, season_id, terrain from regions where id = $1', [
+    regionId,
+  ]);
+  return r && (await seasonIsCombatV5(q, r.season_id)) ? r : null;
+}
+
+/** An arena for an army with no target yet: legal ground to plan on (the real arena re-fits at battle time). */
+const referenceArena = (seasonId: string): SimV5Arena =>
+  arenaV5For({ terrain: 'plain', key: `${seasonId}:reference` });
+
+/** The arena an army's attack formation is checked against: its target region's, or the reference one. */
+async function armyArena(q: Queryable, a: { season_id: string; target_region_id: string | null }) {
+  if (!a.target_region_id) return referenceArena(a.season_id);
+  const [r] = await q.query<{ id: string; terrain: TerrainId }>(
+    'select id, terrain from regions where id = $1',
+    [a.target_region_id],
+  );
+  return r ? arenaForRegion(a.season_id, r) : referenceArena(a.season_id);
+}
+
+interface ResolvedDefenceV5 {
+  readonly cells: FormationCellV5[];
+  readonly fortPieces: FortPieceCellV5[];
+  readonly source: RegionFormationView['source'];
+  readonly templateId: string | null;
+  readonly fortLevel: number;
+  readonly garrison: SimCounts;
+  readonly arena: SimV5Arena;
+}
+
+/** V5 twin of `resolveDefenceBase`: what would defend the region now, deployed legally on its arena. */
+async function resolveDefenceBaseV5(
+  q: Queryable,
+  region: V5Region,
+  ownerId: string | null,
+): Promise<ResolvedDefenceV5> {
+  const garrison = await regionTroops(q, region.id);
+  const fortLevel = await slotLevel(q, region.id, 'fort');
+  const row = await regionFormationRow(q, region.id);
+  const arena = arenaForRegion(region.season_id, region, fortLevel);
+  const fortPieces = placeFortPiecesV5(arena, v5Pieces(row?.fort_pieces), fortLevel);
+  const opts = { fortPieces };
+  const base = { fortPieces, fortLevel, garrison, arena };
+  if (row?.template_id) {
+    const [t] = await q.query<TemplateRow>('select * from formation_templates where id = $1', [
+      row.template_id,
+    ]);
+    if (t)
+      return {
+        ...base,
+        cells: expandTemplateV5(arena, 'defender', v5Template(t.cells), garrison, opts),
+        source: 'template',
+        templateId: t.id,
+      };
+  }
+  if (row)
+    return {
+      ...base,
+      cells: deployFormationV5(arena, 'defender', v5Cells(row.cells), garrison, opts),
+      source: 'saved',
+      templateId: null,
+    };
+  const t = ownerId ? await defaultTemplate(q, ownerId) : undefined;
+  return {
+    ...base,
+    cells: t
+      ? expandTemplateV5(arena, 'defender', v5Template(t.cells), garrison, opts)
+      : autoFormationV5(arena, 'defender', garrison, 'defence', opts),
+    source: t ? 'template' : 'auto',
+    templateId: t?.id ?? null,
+  };
+}
+
+/**
+ * For the battle: the region's V5 defence as the sim's input, read at the moment the battle fires. The free home
+ * guard (levy) is appended as the LAST squad, so the daily-clash guard tracking can find it.
+ */
+export async function resolveRegionDefenceV5(
+  q: Queryable,
+  regionId: string,
+  militiaLimit?: number,
+): Promise<{
+  side: SimV5Side;
+  arena: SimV5Arena;
+  fortLevel: number;
+  militia: number;
+  cells: FormationCellV5[];
+}> {
+  const region = await v5Region(q, regionId);
+  if (!region) throw new Error('resolveRegionDefenceV5: the region is not in a Combat V5 season');
+  const [r] = await q.query<{ owner_kingdom_id: string | null }>(
+    'select owner_kingdom_id from regions where id = $1',
+    [regionId],
+  );
+  const ownerId = r?.owner_kingdom_id ?? null;
+  const d = await resolveDefenceBaseV5(q, region, ownerId);
+  // Only a player's land has a home guard; bandits fight with exactly the men they have (GDD §8).
+  const militia = ownerId
+    ? Math.min(withHomeGuard(d.garrison, d.fortLevel).militia, militiaLimit ?? Infinity)
+    : 0;
+  const cells = militia
+    ? deployFormationV5(d.arena, 'defender', d.cells, d.garrison, {
+        fortPieces: d.fortPieces,
+        homeGuard: militia,
+      })
+    : d.cells;
+  return {
+    side: formationToSimSideV5(cells, d.fortPieces),
+    arena: d.arena,
+    fortLevel: d.fortLevel,
+    militia,
+    cells,
+  };
+}
+
+/** For the battle: the army's V5 attack formation, re-fitted to the soldiers it has and the arena it fights on. */
+export async function resolveArmyAttackV5(
+  q: Queryable,
+  armyId: string,
+  arena: SimV5Arena,
+): Promise<SimV5Side> {
+  const units = await armyUnits(q, armyId);
+  const [row] = await q.query<FormationRow>('select cells from formations where army_id = $1', [armyId]);
+  return formationToSimSideV5(deployFormationV5(arena, 'attacker', v5Cells(row?.cells), units));
+}
+
+async function getRegionFormationV5(
+  q: Queryable,
+  kingdomId: string,
+  r: RegionRow,
+): Promise<RegionFormationViewV5> {
+  const d = await resolveDefenceBaseV5(q, r, kingdomId);
+  return {
+    combat: 'v5',
+    regionId: r.id,
+    regionName: r.name,
+    terrain: ARENA_TERRAIN[r.terrain] ?? 'plain',
+    fortLevel: d.fortLevel,
+    barracksLevel: await slotLevel(q, r.id, 'barracks'),
+    garrison: d.garrison,
+    homeGuard: withHomeGuard(d.garrison, d.fortLevel).militia,
+    cells: d.cells,
+    fortPieces: d.fortPieces,
+    source: d.source,
+    templateId: d.templateId,
+    templates: (await listTemplates(q, kingdomId)) as unknown as FormationTemplateViewV5[],
+    arena: d.arena,
+  };
+}
+
+async function linkRegionTemplateV5(
+  tx: Queryable,
+  kingdomId: string,
+  region: RegionRow,
+  templateId: string | null,
+  at: UtcMillis,
+  fortPieces?: readonly FortPieceCellV5[],
+): Promise<void> {
+  const now = await resolveDefenceBaseV5(tx, region, kingdomId);
+  if (fortPieces) {
+    const problem = validateFormationV5({
+      arena: now.arena,
+      kind: 'defence',
+      cells: [],
+      fortPieces,
+      available: {},
+    });
+    if (problem) throw new ApiError(409, problem);
+  }
+  const saved = await regionFormationRow(tx, region.id);
+  const pieces = fortPieces ?? v5Pieces(saved?.fort_pieces);
+  if (templateId === null) {
+    await upsertRegionFormation(
+      tx,
+      kingdomId,
+      region.id,
+      { templateId: null, cells: now.cells, fortPieces: fortPieces ?? now.fortPieces },
+      at,
+    );
+    return;
+  }
+  const [t] = await tx.query<TemplateRow>(
+    'select * from formation_templates where id = $1 and kingdom_id = $2',
+    [templateId, kingdomId],
+  );
+  if (!t || t.kind !== 'defence') throw new ApiError(404, 'not_found');
+  const placed = placeFortPiecesV5(now.arena, pieces, now.fortLevel);
+  await upsertRegionFormation(
+    tx,
+    kingdomId,
+    region.id,
+    {
+      templateId,
+      cells: expandTemplateV5(now.arena, 'defender', v5Template(t.cells), now.garrison, {
+        fortPieces: placed,
+      }),
+      fortPieces: pieces,
+    },
+    at,
+  );
+}
+
+/**
+ * The V5 battlefield of a region, for planning (Combat V5 seasons only). Terrain is public once the region is
+ * seen (now or remembered, same fog as the map), so a kingdom may see the arena of any region it has seen; one
+ * it has never seen answers 404, like an unknown region. `fortLevel` is only included for the kingdom's own land.
+ */
+export async function getRegionArena(
+  q: Queryable,
+  kingdomId: string,
+  regionId: string,
+): Promise<{ regionId: string; arena: SimV5Arena }> {
+  const [r] = await q.query<{
+    id: string;
+    season_id: string;
+    terrain: TerrainId;
+    owner_kingdom_id: string | null;
+  }>(
+    `select r.id, r.season_id, r.terrain, r.owner_kingdom_id from regions r
+     join kingdoms k on k.season_id = r.season_id where r.id = $1 and k.id = $2`,
+    [regionId, kingdomId],
+  );
+  if (!r) throw new ApiError(404, 'region_not_found');
+  if (!(await seasonIsCombatV5(q, r.season_id))) throw new ApiError(409, 'not_combat_v5');
+  const own = r.owner_kingdom_id === kingdomId;
+  if (!own) {
+    const seen = (await visibleIds(q, r.season_id, kingdomId)).has(r.id);
+    const [memory] = seen
+      ? [true]
+      : await q.query('select 1 from region_sightings where kingdom_id = $1 and region_id = $2', [
+          kingdomId,
+          r.id,
+        ]);
+    if (!memory) throw new ApiError(404, 'region_not_found');
+  }
+  const fortLevel = own ? await slotLevel(q, r.id, 'fort') : undefined;
+  return { regionId: r.id, arena: arenaForRegion(r.season_id, r, fortLevel) };
 }

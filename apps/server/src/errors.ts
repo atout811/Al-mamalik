@@ -88,6 +88,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   formation_not_enough_troops: 'The squads use more soldiers than stand there.',
   formation_bad_piece: 'Place only the fort pieces your fort level gives, each on an allowed cell.',
   formation_bad_placement: 'Only archers can stand on a tower, and nobody can stand on a wall.',
+  not_combat_v5: 'This season does not use Combat V5.',
   formation_empty: 'Put at least one squad on the board.',
   template_limit: 'Delete a template first: a kingdom keeps up to 5.',
   template_name_taken: 'Pick another name for the template.',

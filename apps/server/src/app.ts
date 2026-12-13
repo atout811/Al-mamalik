@@ -25,13 +25,13 @@ import {
   PactActionCommand,
   TrainingDeploymentCommand,
   UpdateProfileCommand,
-  CreateTemplateCommand,
-  LinkTemplateCommand,
-  SetAttackFormationCommand,
+  CreateTemplateCommandAny,
+  LinkTemplateCommandAny,
+  SetAttackFormationCommandAny,
   PreviewMarchCommand,
   StartMarchCommand,
-  SetFormationCommand,
-  UpdateTemplateCommand,
+  SetFormationCommandAny,
+  UpdateTemplateCommandAny,
   ARENA,
   type UtcMillis,
 } from '@mamalik/shared';
@@ -58,6 +58,7 @@ import {
   createTemplate,
   deleteTemplate,
   getArmyFormation,
+  getRegionArena,
   getRegionFormation,
   linkRegionTemplate,
   listTemplates,
@@ -257,6 +258,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       combatV2: pick('combatV2', isBool),
       combatV3: pick('combatV3', isBool),
       combatV4: pick('combatV4', isBool),
+      combatV5: pick('combatV5', isBool),
     };
     const bads = {
       days: 'bad_days',
@@ -265,8 +267,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       combatV2: 'bad_combat_v2',
       combatV3: 'bad_combat_v3',
       combatV4: 'bad_request',
+      combatV5: 'bad_request',
     } as const;
-    for (const k of ['days', 'speed', 'truce', 'combatV2', 'combatV3', 'combatV4'] as const)
+    for (const k of ['days', 'speed', 'truce', 'combatV2', 'combatV3', 'combatV4', 'combatV5'] as const)
       if (body[k] !== undefined && patch[k] === undefined) throw new ApiError(400, bads[k]);
     return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
@@ -521,6 +524,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return kingdomId;
   }
 
+  /** Combat V5: the region's battlefield geometry, for planning a formation or an attack. */
+  app.get('/rooms/:roomId/regions/:regionId/arena', async (req) => {
+    const k = await formationRoute(req);
+    return await getRegionArena(deps.db, k, param(req, 'regionId'));
+  });
+
   app.get('/rooms/:roomId/regions/:regionId/formation', async (req) => {
     const k = await formationRoute(req);
     return { formation: await getRegionFormation(deps.db, k, param(req, 'regionId')) };
@@ -528,14 +537,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.put('/rooms/:roomId/regions/:regionId/formation', async (req) => {
     const regionId = param(req, 'regionId');
-    const body = SetFormationCommand.parse(req.body);
+    const body = SetFormationCommandAny.parse(req.body);
     const k = await formationRoute(req, (k, at) => setRegionFormation(deps.db, k, regionId, body, at));
     return { formation: await getRegionFormation(deps.db, k, regionId) };
   });
 
   app.put('/rooms/:roomId/regions/:regionId/formation/template', async (req) => {
     const regionId = param(req, 'regionId');
-    const { templateId, fortPieces } = LinkTemplateCommand.parse(req.body);
+    const { templateId, fortPieces } = LinkTemplateCommandAny.parse(req.body);
     const k = await formationRoute(req, (k, at) =>
       linkRegionTemplate(deps.db, k, regionId, templateId, at, fortPieces),
     );
@@ -548,7 +557,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   app.post('/rooms/:roomId/formation-templates', async (req) => {
-    const body = CreateTemplateCommand.parse(req.body);
+    const body = CreateTemplateCommandAny.parse(req.body);
     let id = '';
     const k = await formationRoute(req, async (k, at) => {
       id = await createTemplate(deps.db, k, body, at);
@@ -558,7 +567,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.patch('/rooms/:roomId/formation-templates/:templateId', async (req) => {
     const templateId = param(req, 'templateId');
-    const body = UpdateTemplateCommand.parse(req.body);
+    const body = UpdateTemplateCommandAny.parse(req.body);
     const k = await formationRoute(req, (k, at) => updateTemplate(deps.db, k, templateId, body, at));
     return { templates: await listTemplates(deps.db, k) };
   });
@@ -576,7 +585,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.put('/rooms/:roomId/armies/:armyId/formation', async (req) => {
     const armyId = param(req, 'armyId');
-    const body = SetAttackFormationCommand.parse(req.body);
+    const body = SetAttackFormationCommandAny.parse(req.body);
     const k = await formationRoute(req, (k, at) => setArmyFormation(deps.db, k, armyId, body, at));
     return { formation: await getArmyFormation(deps.db, k, armyId) };
   });

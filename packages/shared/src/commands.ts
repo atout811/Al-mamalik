@@ -12,7 +12,8 @@ import { SLOT_BUILDINGS } from './config/economy.ts';
 import { MARKET, MARKET_RESOURCES } from './config/market.ts';
 import { ALL_SIM_UNITS } from './config/battleSim.ts';
 import { FormationCellSchema } from './formation/formation.ts';
-import { FORMATION } from './config/formation.ts';
+import { FormationCellV5Schema } from './formation/formationV5.ts';
+import { FORMATION, FORMATION_V5 } from './config/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
@@ -363,6 +364,7 @@ export const API_ERRORS = [
   'formation_not_enough_troops',
   'formation_bad_piece',
   'formation_bad_placement',
+  'not_combat_v5',
   'formation_empty',
   'template_limit',
   'template_name_taken',
@@ -447,6 +449,8 @@ export const StartMarchCommand = z.strictObject({
     .union([
       z.strictObject({ templateId: z.string().uuid() }),
       z.strictObject({ cells: z.array(FormationCellSchema).max(FORMATION.deploymentCells) }),
+      /** Combat V5 seasons: free-form cells (x, y in fine arena cells). */
+      z.strictObject({ cells: z.array(FormationCellV5Schema).max(FORMATION_V5.maxSquads) }),
     ])
     .optional(),
 });

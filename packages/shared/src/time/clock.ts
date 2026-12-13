@@ -63,6 +63,13 @@ export const seasonCombatV3 = (config: unknown): boolean =>
 export const seasonCombatV4 = (config: unknown): boolean =>
   Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV4'] === true);
 
+/**
+ * Combat V5 "Free-form Warfare": the season fights with the free-form simulator (`BATTLE_SIM_V5`, `simVersion: 8`).
+ * Exclusive with V2/V3/V4 (the room settings keep only one on).
+ */
+export const seasonCombatV5 = (config: unknown): boolean =>
+  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV5'] === true);
+
 /** Checks settings sent by the room owner. Returns an error code or null. */
 export function validateSeasonSettings(
   s: Partial<SeasonSettings> & { combatV2?: unknown; combatV3?: unknown },

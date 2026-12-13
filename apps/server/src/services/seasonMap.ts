@@ -112,7 +112,7 @@ type RegionRow = {
 };
 
 /** Regions a kingdom sees now: its own and their neighbours (GDD §4). */
-async function visibleIds(db: Queryable, seasonId: string, kingdomId: string): Promise<Set<string>> {
+export async function visibleIds(db: Queryable, seasonId: string, kingdomId: string): Promise<Set<string>> {
   const rows = await db.query<{ id: string }>(
     `with mine as (select id from regions where season_id = $1 and owner_kingdom_id = $2)
      select id from mine

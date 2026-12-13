@@ -1,14 +1,6 @@
 import type { SimPieceKind, SimTerrain, SimUnit } from '../../config/battleSim.ts';
-import type {
-  SimAbilityId,
-  SimLog,
-  SimLogPiece,
-  SimOrder,
-  SimResult,
-  SimSideId,
-  SimSynergyId,
-} from '../types.ts';
-import type { SimV4Log } from '../v4/types.ts';
+import type { AnySimLog } from '../v4/types.ts';
+import type { SimAbilityId, SimLogPiece, SimOrder, SimResult, SimSideId, SimSynergyId } from '../types.ts';
 
 /**
  * Combat V5 types (`sim_version` 8). Coordinates are fine cells: x to the right, y downwards, (0,0) top-left.
@@ -199,7 +191,11 @@ export interface SimV5Log {
   readonly summary: SimV5Result;
 }
 
-export type AnySimLogV5 = SimLog | SimV4Log | SimV5Log;
+/**
+ * Every log shape the server stores. The client-facing `AnySimLog` (and `BattleReplayView.log`) stay V1-V4 until
+ * the client learns V5 replays; the server widens with this type and the replay view casts V5 logs through.
+ */
+export type AnySimLogV5 = AnySimLog | SimV5Log;
 
 export function isSimV5Log(log: { readonly sim_version: number }): log is SimV5Log {
   return log.sim_version === 8;
