@@ -149,6 +149,7 @@ export interface RoomLobby {
     combatV3?: true;
     /** Combat V4 ruleset (continuous combat, open reserves). */
     combatV4?: true;
+    combatV5?: true;
   } | null;
   minPlayers: number;
   maxMembers: number;
