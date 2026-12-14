@@ -29,6 +29,7 @@ export type OverlayId =
   | 'replay'
   | 'inbox'
   | 'journal'
+  | 'diwan'
   | 'push'
   | 'shield'
   | 'pact'

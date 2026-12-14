@@ -63,6 +63,7 @@ import {
 } from './layout.ts';
 import {
   ABILITY_AR,
+  SYNERGY_AR,
   buildV4NarrationCues,
   effectLine,
   lossLine,
@@ -103,6 +104,9 @@ const MAX_FLOATS = 7;
 const FX_PER_ADVANCE = 10;
 /** A playhead jump longer than this is a seek: no one-shot effects. */
 const SEEK_GAP_MS = 450;
+const BADGE_H = 16;
+const MAX_SCARS = 24;
+const SYNERGY_PULSE_MS = 650;
 
 const BANNER: Record<Faction, BannerColor> = {
   blue: 'blue',
@@ -143,6 +147,12 @@ interface Actor {
   readonly unit: SimUnit;
   readonly color: number | null;
   readonly figs: Phaser.GameObjects.Sprite[];
+  readonly badge: Phaser.GameObjects.Container;
+  readonly badgeText: Phaser.GameObjects.Text;
+  readonly chargeBar: Phaser.GameObjects.Graphics;
+  /** Last badge values drawn, to avoid redundant text/graphics redraws. */
+  lastMen: number;
+  lastChargeW: number;
   /** What the figures are playing, so an animation restarts only when it changes. */
   mode: string;
   shown: number;
@@ -206,6 +216,10 @@ export class ArenaSceneV5 extends Phaser.Scene {
     | undefined;
   private card: Phaser.GameObjects.GameObject[] = [];
   private banners: Phaser.GameObjects.GameObject[] = [];
+  /** Persistent battle scars (arrow shafts, catapult scorches, fort rubble), capped at MAX_SCARS. */
+  private scars: Phaser.GameObjects.GameObject[] = [];
+  /** Opening synergy pulse rings and pills (auto-removed after SYNERGY_PULSE_MS or on seek/skip). */
+  private synergyNodes: Phaser.GameObjects.GameObject[] = [];
   private playing = true;
   private finished = false;
   private speed = 1;
@@ -315,6 +329,8 @@ export class ArenaSceneV5 extends Phaser.Scene {
       this.footerLayer = undefined;
       this.card = [];
       this.banners = [];
+      this.scars = [];
+      this.synergyNodes = [];
       this.ground?.destroy();
       this.ground = undefined;
       this.under = undefined;
@@ -333,6 +349,8 @@ export class ArenaSceneV5 extends Phaser.Scene {
         this.skip();
         this.showWhy(true);
       });
+    } else {
+      this.showOpeningSynergies();
     }
   }
 
@@ -554,7 +572,41 @@ export class ArenaSceneV5 extends Phaser.Scene {
           .setScale(scale(s.unit))
           .setVisible(false),
       );
-      return { id: s.id, side: s.side, unit: s.unit, color, figs, mode: '', shown: -1, px: 0, py: 0 };
+      const bg = this.add.graphics();
+      bg.fillStyle(this.tint[s.side], 1).lineStyle(1.5, WORLD.ink, 1);
+      bg.fillRoundedRect(-15, -BADGE_H / 2, 30, BADGE_H, 6).strokeRoundedRect(
+        -15,
+        -BADGE_H / 2,
+        30,
+        BADGE_H,
+        6,
+      );
+      const chargeBar = this.add.graphics();
+      const badgeText = kitText(this, 0, -1, arDigits(s.size), {
+        size: 12,
+        bold: true,
+        color: COLORS.cream,
+        align: 'center',
+        stroke: '#2b2118',
+      });
+      if (badgeText.width > 26) badgeText.setScale(26 / badgeText.width);
+      const badge = this.add.container(0, 0, [bg, chargeBar, badgeText]).setVisible(false);
+      return {
+        id: s.id,
+        side: s.side,
+        unit: s.unit,
+        color,
+        figs,
+        badge,
+        badgeText,
+        chargeBar,
+        lastMen: s.size,
+        lastChargeW: -1,
+        mode: '',
+        shown: -1,
+        px: 0,
+        py: 0,
+      };
     });
   }
 
@@ -627,18 +679,31 @@ export class ArenaSceneV5 extends Phaser.Scene {
         if (!f.visible) f.setVisible(true);
         if (changed) this.playFigure(a, f, i, mode);
       }
-      if (alive) {
-        const bw = F * 0.86;
-        const bx = cx - bw / 2;
-        const by = cy + F * 0.58 - towerLift * 0.9;
-        const fill = Math.max(0, Math.min(1, sq.men / sq.size));
+      if (alive && sq.men > 0) {
+        const badgeY = cy + F * 0.56 - towerLift * 0.9;
+        a.badge
+          .setPosition(cx, badgeY)
+          .setDepth(towerDepth !== null ? towerDepth + 1 : cy + F)
+          .setVisible(true);
+        if (sq.men !== a.lastMen) {
+          a.lastMen = sq.men;
+          a.badgeText.setScale(1);
+          setKitText(a.badgeText, arDigits(sq.men));
+          if (a.badgeText.width > 26) a.badgeText.setScale(26 / a.badgeText.width);
+        }
+        const cw = Math.round(Math.max(0, Math.min(1, sq.charge / 100)) * 24);
+        if (cw !== a.lastChargeW) {
+          a.lastChargeW = cw;
+          a.chargeBar.clear();
+          if (cw > 0) a.chargeBar.fillStyle(0xf2c14e, 1).fillRect(-12, BADGE_H / 2 - 3.5, cw, 2);
+        }
         if (g) {
-          g.fillStyle(0x3a2210, 0.9).fillRect(bx - 1, by - 1, bw + 2, 4);
-          g.fillStyle(this.tint[sq.side], 1).fillRect(bx, by, Math.max(1, bw * fill), 2);
           if (sq.charge >= 99)
             g.fillStyle(0xf2c14e, 0.4).fillEllipse(cx, cy + F * 0.32 - towerLift, F * 1.05, F * 0.45);
           if (sq.wet) g.lineStyle(1.5, 0xdcf8f0, 0.75).strokeEllipse(cx, cy + F * 0.34, F * 0.9, F * 0.3);
         }
+      } else if (a.badge.visible) {
+        a.badge.setVisible(false);
       }
     }
   }
@@ -825,7 +890,16 @@ export class ArenaSceneV5 extends Phaser.Scene {
     else if (e.crit) this.floatOn(e.target, 'ضربة قوية!', '#ffd24a');
     this.tick(e.crit ? 'hitHeavy' : 'hit');
     const shooter = this.log.squads[e.s]?.unit;
-    if (shooter === 'catapult') this.puff('explosion2', e.target, 0.4);
+    if (shooter === 'catapult') {
+      this.puff('explosion2', e.target, 0.4);
+      this.addScar('scorch', a.px, a.py + this.cell * 0.35);
+    } else if (shooter === 'archer') {
+      const from = this.actors[e.s];
+      const angle = from ? Math.atan2(a.py - from.py, a.px - from.px) : 0.4;
+      const jx = (hash01(e.t, e.target) - 0.5) * this.cell * 1.6;
+      const jy = (hash01(e.target, e.t) - 0.5) * this.cell * 1.1;
+      this.addScar('arrow', a.px + jx, a.py + this.cell * 0.25 + jy, angle);
+    }
   }
 
   private onHeal(target: number, healer: number, back: number) {
@@ -878,7 +952,95 @@ export class ArenaSceneV5 extends Phaser.Scene {
         s.play(key).once('animationcomplete', () => s.destroy());
       }
     }
+    if (broken) this.addScar('rubble', art.x, art.y + this.cell * 0.35);
+    else if (heavy) this.addScar('scorch', art.x, art.y + this.cell * 0.3);
     this.tick(broken ? 'buildStart' : 'hit');
+  }
+
+  /** Persistent battle scars (arrow shafts, catapult scorches, fort rubble), capped at MAX_SCARS. */
+  private addScar(kind: 'arrow' | 'scorch' | 'rubble', x: number, y: number, angle = 0) {
+    if (this.scars.length >= MAX_SCARS) return;
+    const F = this.cell * this.log.scale;
+    const g = this.add.graphics().setDepth(kind === 'scorch' ? -2.4 : kind === 'rubble' ? -2.3 : -2.2);
+    if (kind === 'scorch') {
+      const rw = F * 0.75;
+      const rh = F * 0.32;
+      g.fillStyle(0x2b2118, 0.34).fillEllipse(x, y, rw, rh);
+      g.fillStyle(0x4a3828, 0.26).fillEllipse(x, y, rw * 0.55, rh * 0.55);
+    } else if (kind === 'rubble') {
+      for (let i = 0; i < 4; i++) {
+        const ox = (hash01(x + i, y) - 0.5) * F * 0.9;
+        const oy = (hash01(y, x + i) - 0.5) * F * 0.45;
+        g.fillStyle(i % 2 === 0 ? 0x8d897c : 0x6b4528, 0.78).fillRect(x + ox, y + oy, F * 0.16, F * 0.1);
+      }
+    } else {
+      const len = Math.max(6, F * 0.26);
+      const dx = Math.cos(angle) * len;
+      const dy = Math.sin(angle) * len;
+      g.lineStyle(1.4, 0x4b2f1b, 0.78).lineBetween(x - dx * 0.5, y - dy * 0.5, x + dx * 0.5, y + dy * 0.5);
+      g.fillStyle(0xf0e2c0, 0.8).fillCircle(x - dx * 0.5, y - dy * 0.5, 1.3);
+    }
+    this.scars.push(g);
+  }
+
+  /** Opening synergy pulse (650 ms) with up to 3 Arabic paper/ink pills (>= 12 px), respecting reduced motion. */
+  private showOpeningSynergies() {
+    const opening = this.log.events
+      .filter(
+        (e): e is Extract<SimV5Event, { kind: 'synergy' }> =>
+          e.t === 0 && e.kind === 'synergy' && e.squads.length > 0,
+      )
+      .slice(0, 3);
+    if (!opening.length) return;
+    const F = this.cell * this.log.scale;
+    const nodes: Phaser.GameObjects.GameObject[] = [];
+    for (const item of opening) {
+      const color = item.synergy === 'healerSanctuary' ? 0x5a9a4a : 0xf2c14e;
+      for (const id of item.squads) {
+        const a = this.actors[id];
+        if (!a) continue;
+        const ring = this.add
+          .ellipse(a.px, a.py + F * 0.2, F * 1.15, F * 0.46)
+          .setFillStyle(color, 0.2)
+          .setStrokeStyle(2, color, 0.9)
+          .setDepth(-0.5);
+        nodes.push(ring);
+      }
+      const anchor = this.actors[item.squads[0] ?? -1];
+      if (!anchor) continue;
+      const label = SYNERGY_AR[item.synergy];
+      const px = Math.max(40, Math.min(this.w - 40, anchor.px));
+      const py = Math.max(HEADER + 16, anchor.py - F * 0.85);
+      const txt = kitText(this, 0, 0, label, {
+        size: 12,
+        bold: true,
+        align: 'center',
+        color: COLORS.ink,
+      });
+      const pw = Math.max(46, Math.ceil(txt.width + 14));
+      const ph = 20;
+      const bg = this.add.graphics();
+      bg.fillStyle(WORLD.paper, 0.96).lineStyle(1.5, color, 1);
+      bg.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 6).strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 6);
+      const pill = this.add.container(px, py, [bg, txt]).setDepth(DEPTH_FLOAT);
+      nodes.push(pill);
+    }
+    this.synergyNodes.push(...nodes);
+    const cleanup = () => {
+      for (const n of nodes) n.destroy();
+      this.synergyNodes = this.synergyNodes.filter((n) => !nodes.includes(n));
+    };
+    if (this.reduced) {
+      this.time.delayedCall(SYNERGY_PULSE_MS, cleanup);
+    } else {
+      this.tweens.add({
+        targets: nodes,
+        alpha: 0,
+        delay: SYNERGY_PULSE_MS,
+        duration: 220,
+        onComplete: cleanup,
+      });
+    }
   }
 
   private puff(name: TsFx, squad: number, k: number) {
@@ -961,6 +1123,8 @@ export class ArenaSceneV5 extends Phaser.Scene {
     this.floats.clear();
     for (const b of this.banners) b.destroy();
     this.banners = [];
+    for (const n of this.synergyNodes) n.destroy();
+    this.synergyNodes = [];
     for (const img of this.flights.values()) img.destroy();
     this.flights.clear();
     for (const a of this.actors) {
@@ -1189,6 +1353,10 @@ export class ArenaSceneV5 extends Phaser.Scene {
   seek(tMs: number) {
     const t = Math.max(0, Math.min(this.log.durationMs, tMs));
     this.clearTransient();
+    if (t === 0) {
+      for (const s of this.scars) s.destroy();
+      this.scars = [];
+    }
     if (this.finished && t < this.log.durationMs) {
       for (const o of this.card) o.destroy();
       this.card = [];

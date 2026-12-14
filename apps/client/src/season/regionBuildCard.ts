@@ -528,7 +528,7 @@ function emptySlotGrid(
         const name = kitText(scene, cw - 44, 17, opt.label, { size: 14, bold: true }).setOrigin(1, 0.5);
         if (name.width > cw - 52) name.setScale((cw - 52) / name.width);
         const role = kitText(scene, cw - 44, 34, opt.building ? SLOT_SHORT_ROLE[opt.building] : '', {
-          size: 11,
+          size: 12,
           color: COLORS.inkSoft,
         }).setOrigin(1, 0.5);
         if (role.width > cw - 52) role.setScale((cw - 52) / role.width);
@@ -800,7 +800,7 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
         );
       }
       row.add(
-        kitText(scene, 44, 35, 'غنى الأرض', { size: 10, color: COLORS.inkSoft, align: 'center' }).setOrigin(
+        kitText(scene, 44, 35, 'غنى الأرض', { size: 12, color: COLORS.inkSoft, align: 'center' }).setOrigin(
           0.5,
         ),
       );

@@ -3,6 +3,7 @@
  * the sheet with the iPhone "Add to Home Screen" steps, and the bell's "off" marker. Plain data; the Phaser
  * sheet is built from the panel kit.
  */
+import { arDigits } from '../digits.ts';
 import type { PushState } from '../push.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 
@@ -72,7 +73,7 @@ export function pushSheet(ui: PushSheetUi): PanelModel {
         size: 14,
         tone: 'muted',
       },
-      ...INSTALL_STEPS.map((t, i): Block => ({ k: 'text', text: `${i + 1}. ${t}`, size: 15 })),
+      ...INSTALL_STEPS.map((t, i): Block => ({ k: 'text', text: `${arDigits(i + 1)}. ${t}`, size: 15 })),
       { k: 'button', label: 'تمام', color: 'blue', onTap: ui.onClose },
     );
   } else if (ui.state === 'denied') {
@@ -124,6 +125,8 @@ export function pushCard(state: PushState | null, busy: boolean, onEnable: () =>
       onTap: () => !busy && onEnable(),
     });
   if (state === 'needs-install')
-    children.push(...INSTALL_STEPS.map((t, i): Block => ({ k: 'text', text: `${i + 1}. ${t}`, size: 14 })));
+    children.push(
+      ...INSTALL_STEPS.map((t, i): Block => ({ k: 'text', text: `${arDigits(i + 1)}. ${t}`, size: 14 })),
+    );
   return { k: 'card', title: 'الإشعارات', children };
 }

@@ -78,7 +78,7 @@ export function Login() {
           title: 'بص على إيميلك',
           children: [
             { k: 'text', text: `بعتنالك لينك دخول على ${email.trim()}. افتحه من نفس الموبايل.` },
-            { k: 'button', label: 'إيميل تاني؟', color: 'red', onTap: () => setState('idle') },
+            { k: 'button', label: 'إيميل تاني؟', color: 'blue', onTap: () => setState('idle') },
           ],
         }
       : { k: 'card', title: 'ادخل المملكة', children: form },

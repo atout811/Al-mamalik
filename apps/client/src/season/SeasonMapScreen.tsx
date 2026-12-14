@@ -50,7 +50,7 @@ import {
   type TrainingEntryView,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
-import { copyText } from '../share/text.ts';
+import { shareOrCopy } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
 import { isCombatV4, isCombatV5, rosterUnits } from '../rules.ts';
@@ -59,6 +59,8 @@ import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
 import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
+import type { SfxName } from '../ui/tsAssets.ts';
+import { detectNewIds, toastSfx } from './seasonSfx.ts';
 import { audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
 import type { PanelModel } from '../ui/panel/blocks.ts';
 import { hudBlock, setSeasonTimersPaused, stockSheet } from './buildUi.ts';
@@ -115,6 +117,7 @@ import {
 import { awaySheet } from './awayCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
+import { diwanSheet, type DiwanRow } from './diwanCard.ts';
 import { SeasonFinalCard } from './SeasonFinalCard.tsx';
 import {
   activeWarnings,
@@ -267,7 +270,9 @@ export function SeasonMapScreen({
       pump.current();
     }, TOAST_MS);
   };
-  const say = useCallback((text: string, kind: Toast['kind'] = 'info') => {
+  const say = useCallback((text: string, kind: Toast['kind'] = 'info', sfx?: SfxName | false) => {
+    const cue = toastSfx(kind, sfx);
+    if (cue) play(cue);
     if (toastQueue.current.some((t) => t.text === text)) return;
     toastId.current += 1;
     toastQueue.current.push({ id: toastId.current, text, kind });
@@ -313,10 +318,11 @@ export function SeasonMapScreen({
   const [inboxLoaded, setInboxLoaded] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
+  const [diwanOpen, setDiwanOpen] = useState(false);
   const [journals, setJournals] = useState<JournalEntry[] | null>(null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [journalUnfolded, setJournalUnfolded] = useState<Set<string>>(new Set());
-  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
+  const [copied, setCopied] = useState<{ id: string; ok: boolean; shared?: boolean } | null>(null);
   /** Cards already announced with a toast in this visit; the first load only fills the stack. */
   const announced = useRef<Set<string> | null>(null);
   const openJournal = useRef<() => void>(() => undefined);
@@ -326,13 +332,27 @@ export function SeasonMapScreen({
     const { inbox: fresh } = await api.roomInbox(roomId);
     setInbox(fresh);
     setInboxLoaded(true);
-    const known = announced.current;
-    announced.current = new Set(fresh.items.map((i) => i.id));
-    if (!known) return;
-    for (const i of fresh.items)
-      if (i.kind === 'battle' && !known.has(i.id))
-        say(`معركة خلصت في ${i.data.regionName}`, i.data.won ? 'good' : 'bad');
+    const { next, added } = detectNewIds(
+      announced.current,
+      fresh.items.map((i) => i.id),
+    );
+    announced.current = next;
+    if (!added.length) return;
+    const addedSet = new Set(added);
+    const newBattles = fresh.items.filter((i) => i.kind === 'battle' && addedSet.has(i.id));
+    if (newBattles.length) play('arrival');
+    for (const i of newBattles)
+      if (i.kind === 'battle') say(`معركة خلصت في ${i.data.regionName}`, i.data.won ? 'good' : 'bad', false);
   }, [roomId, say]);
+
+  /** Incoming attack warnings already seen this visit; a newly spotted march plays the arrival alert. */
+  const seenWarnings = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const ids = activeWarnings(map, gameNow()).map((w) => w.armyId);
+    const { next, added } = detectNewIds(seenWarnings.current, ids);
+    seenWarnings.current = next;
+    if (added.length) play('arrival');
+  }, [map]);
 
   /** Reload the map (levels, rates, queue, armies) and re-anchor the game clock. */
   const reload = useCallback(
@@ -347,12 +367,18 @@ export function SeasonMapScreen({
     [roomId, checkInbox],
   );
 
-  async function runPolitics(command: () => Promise<unknown>, message: string, done?: () => void) {
+  async function runPolitics(
+    command: () => Promise<unknown>,
+    message: string,
+    done?: () => void,
+    sfx?: SfxName,
+  ) {
     if (politicsPending.current) return;
     politicsPending.current = true;
     setPoliticsBusy(true);
     try {
       await command();
+      if (sfx) play(sfx);
       done?.();
       say(message, 'good');
       await reload();
@@ -754,6 +780,7 @@ export function SeasonMapScreen({
         !after.some((a) => a.id === t.id),
     );
     if (!ended) return;
+    play('buildDone');
     const text = `خلص تدريب ${arDigits(ended.count)} ${UNIT_PLURAL[ended.unit]}`;
     scene.current?.trainDone(ended);
     showDone(text);
@@ -832,7 +859,9 @@ export function SeasonMapScreen({
           ? `اشتريت ${what}. الرزمة الجاية بـ${arDigits(l?.buyPrice ?? 0)} دهب`
           : `بعت ${what}. الرزمة الجاية بتدّي ${arDigits(l?.sellPayout ?? 0)} دهب`;
       },
-    );
+    ).then((ok) => {
+      if (ok) play('coin');
+    });
   };
 
   const armyAction = useRef<(id: ArmyRingId | 'rename', armyId: string) => void>(() => undefined);
@@ -919,6 +948,7 @@ export function SeasonMapScreen({
       (e) => started(e, t.regionId, t.target, t.position),
     ).then((ok) => {
       if (!ok) return;
+      play('buildStart');
       scene.current?.paid(a.cost, t);
       maybePromptPush();
     });
@@ -969,7 +999,9 @@ export function SeasonMapScreen({
             void run(
               () => api.trainUnits(roomId, { regionId: selected, unit: targetUnit, count: n }),
               () => `بدأ تدريب ${arDigits(n)} ${UNIT_PLURAL[targetUnit]}`,
-            );
+            ).then((ok) => {
+              if (ok) play('train');
+            });
           },
           onCancel: (t) => {
             if (t.status === 'in_progress' && confirmCancel !== t.id) {
@@ -1108,9 +1140,30 @@ export function SeasonMapScreen({
   const copyJournal = (e: JournalEntry) => {
     // The text is rebuilt with this device's link base so the replay links open the same app.
     const text = formatGroupJournal(e, shareUrl('x').slice(0, -'/s/x'.length));
-    void copyText(text).then((ok) => {
-      setCopied({ id: e.id, ok });
+    void shareOrCopy(text).then((outcome) => {
+      if (outcome === 'cancelled') return;
+      setCopied({ id: e.id, ok: outcome !== 'failed', shared: outcome === 'shared' });
       window.setTimeout(() => setCopied(null), 2500);
+    });
+  };
+  const closeDiwan = () => {
+    setDiwanOpen(false);
+    nav.close('diwan');
+  };
+  const onSelectDiwanKingdom = (row: DiwanRow) => {
+    if (row.pactStatus === 'pending') {
+      setDiwanOpen(false);
+      setInboxOpen(true);
+      nav.swap('diwan', 'inbox');
+      void checkInbox().catch(() => undefined);
+      return;
+    }
+    if (!row.focusRegionId) return;
+    const rid = row.focusRegionId;
+    nav.close('diwan', () => {
+      setDiwanOpen(false);
+      scene.current?.focusRegion(rid);
+      open(rid);
     });
   };
   // ---------------------------------------------------------------- push notifications
@@ -1310,6 +1363,9 @@ export function SeasonMapScreen({
       case 'journal':
         setJournalOpen(false);
         return true;
+      case 'diwan':
+        setDiwanOpen(false);
+        return true;
       case 'push':
         setPushMode(null);
         return true;
@@ -1507,6 +1563,7 @@ export function SeasonMapScreen({
     setBusy(true);
     (m.armyId ? api.armyAttack(roomId, m.armyId, armyBody) : api.startMarch(roomId, body))
       .then(({ economy: next, serverNow, army }) => {
+        play('march');
         syncGameClock(serverNow);
         setMap((x) => ({ ...x, economy: next }));
         endMarch();
@@ -1750,11 +1807,12 @@ export function SeasonMapScreen({
     nav.open('armyorder');
   };
   /** Send an order, close the sheet, say what happened and look at the map again. */
-  const orderRun = async <T,>(call: () => Promise<T>, ok: (r: T) => string) => {
+  const orderRun = async <T,>(call: () => Promise<T>, ok: (r: T) => string, sfx?: SfxName) => {
     if (busy) return;
     setBusy(true);
     try {
       const r = await call();
+      if (sfx) play(sfx);
       closeOrder();
       say(ok(r), 'good');
       await reload();
@@ -1874,6 +1932,7 @@ export function SeasonMapScreen({
                       r.move
                         ? `الوجهة اتغيّرت، الجيش يوصل ${arrivalText(r.move.arrivesAt, r.serverNow)}`
                         : 'الوجهة اتغيّرت',
+                    'march',
                   );
                 },
               },
@@ -1919,6 +1978,7 @@ export function SeasonMapScreen({
             },
             (r) =>
               r.move ? `القوات اتحركت، توصل ${arrivalText(r.move.arrivesAt, gameNow())}` : 'القوات اتحركت',
+            'march',
           );
         },
         onClose: closeOrder,
@@ -1993,6 +2053,7 @@ export function SeasonMapScreen({
                   return r;
                 },
                 (r) => `${orderArmy.name ?? 'الجيش'} ماشي، يوصل ${arrivalText(r.arrivesAt, gameNow())}`,
+                'march',
               );
           },
           onClose: closeOrder,
@@ -2036,7 +2097,13 @@ export function SeasonMapScreen({
         now,
         map.season.clock?.speed ?? 1,
         politicsBusy,
-        () => void runPolitics(() => api.sendRoomScout(roomId, selected), 'تقرير الكشّاف وصل'),
+        () =>
+          void runPolitics(
+            () => api.sendRoomScout(roomId, selected),
+            'تقرير الكشّاف وصل',
+            undefined,
+            'confirm',
+          ),
       ),
     );
     if (owner)
@@ -2255,6 +2322,18 @@ export function SeasonMapScreen({
           },
           {
             k: 'row' as const,
+            title: 'الديوان',
+            subtitle: 'ترتيب الممالك والعهود والدبلوماسية',
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              setMenuOpen(false);
+              setDiwanOpen(true);
+              nav.swap('menu', 'diwan');
+            },
+          },
+          {
+            k: 'row' as const,
             title: 'المخزون',
             subtitle: 'الموارد، الإنتاج والأكل',
             value: '‹',
@@ -2382,6 +2461,7 @@ export function SeasonMapScreen({
     away ||
     inboxOpen ||
     journalOpen ||
+    diwanOpen ||
     pactRegionId
   );
   const rawAdvisorAction = useMemo(
@@ -2396,7 +2476,7 @@ export function SeasonMapScreen({
   const activeBottomTab: BottomNavTab =
     menuOpen || stockOpen || marketOpen || shieldOpen || decreeOpen || pushMode || arenaOpen
       ? 'more'
-      : inboxOpen || journalOpen
+      : inboxOpen || journalOpen || diwanOpen
         ? 'news'
         : armiesOpen
           ? 'armies'
@@ -2534,6 +2614,7 @@ export function SeasonMapScreen({
         <SeasonFinalCard
           standings={map.finalStandings}
           roomId={roomId}
+          roomName={roomName}
           isOwner={isOwner}
           onLobby={onLobby}
           onHome={onHome}
@@ -2680,6 +2761,8 @@ export function SeasonMapScreen({
                     void runPolitics(
                       () => api.changeShield(roomId, action),
                       action === 'activate' ? 'درع الغياب اشتغل' : 'درع الغياب انتهى',
+                      undefined,
+                      action === 'activate' ? 'confirm' : undefined,
                     ),
                   () => {
                     setShieldOpen(false);
@@ -2708,6 +2791,7 @@ export function SeasonMapScreen({
                         setPactRegionId(null);
                         nav.close('pact');
                       },
+                      'confirm',
                     ),
                   () => {
                     if (myPact)
@@ -2786,6 +2870,8 @@ export function SeasonMapScreen({
                     void runPolitics(
                       () => api.actOnRoomPact(roomId, id, action),
                       action === 'accept' ? 'العهد اتعمل' : 'طلب العهد اترفض',
+                      undefined,
+                      action === 'accept' ? 'confirm' : undefined,
                     ),
                   onClose: closeInbox,
                   onSwitchJournal: () => {
@@ -2793,6 +2879,11 @@ export function SeasonMapScreen({
                     setJournalOpen(true);
                     nav.swap('inbox', 'journal');
                     loadJournals();
+                  },
+                  onSwitchDiwan: () => {
+                    setInboxOpen(false);
+                    setDiwanOpen(true);
+                    nav.swap('inbox', 'diwan');
                   },
                   regionIds: map.regions.map((r) => r.id),
                   warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
@@ -2838,6 +2929,40 @@ export function SeasonMapScreen({
                     setInboxOpen(true);
                     nav.swap('journal', 'inbox');
                     void checkInbox().catch(() => undefined);
+                  },
+                  onSwitchDiwan: () => {
+                    setJournalOpen(false);
+                    setDiwanOpen(true);
+                    nav.swap('journal', 'diwan');
+                  },
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {diwanOpen && (
+            <PanelCanvas
+              mode="modal"
+              label="الديوان"
+              model={{
+                ...diwanSheet({
+                  map,
+                  now,
+                  inbox,
+                  journalRanking: journals?.[0]?.ranking ?? null,
+                  onSelectKingdom: onSelectDiwanKingdom,
+                  onClose: closeDiwan,
+                  onSwitchInbox: () => {
+                    setDiwanOpen(false);
+                    setInboxOpen(true);
+                    nav.swap('diwan', 'inbox');
+                    void checkInbox().catch(() => undefined);
+                  },
+                  onSwitchJournal: () => {
+                    setDiwanOpen(false);
+                    setJournalOpen(true);
+                    nav.swap('diwan', 'journal');
+                    loadJournals();
                   },
                 }),
                 ...(toast ? { toast } : {}),

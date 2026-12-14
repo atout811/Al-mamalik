@@ -68,11 +68,17 @@ describe('marketSheet', () => {
     const first = cards[0];
     if (first?.k !== 'card') throw new Error('no card');
     const row = first.children.find((c) => c.k === 'row');
-    expect(row).toMatchObject({ title: expect.stringContaining('أكل'), icon: 'ts:ui:icon4' });
+    expect(row).toMatchObject({
+      title: expect.stringContaining('أكل'),
+      value: expect.stringMatching(/شراء .+ · بيع .+/),
+      icon: 'ts:ui:icon4',
+    });
     const buttons = first.children.find((c) => c.k === 'buttons');
     if (buttons?.k !== 'buttons') throw new Error('no buttons');
     const [buy, sell] = buttons.items;
     expect(buy?.disabled).toBe(false);
+    expect(buy?.color).toBe('blue');
+    expect(sell?.color).toBe('blue');
     expect(buy?.label).toContain('اشتري');
     buy?.onTap?.();
     sell?.onTap?.();
@@ -96,6 +102,16 @@ describe('marketSheet', () => {
     const buttons = card?.k === 'card' ? card.children.find((c) => c.k === 'buttons') : undefined;
     if (buttons?.k !== 'buttons') throw new Error('no buttons');
     expect(buttons.items.every((b) => b.disabled)).toBe(true);
+  });
+
+  it('shows refusal reason when either buy or sell is blocked (not only both)', () => {
+    const sheet = marketSheet(opts(economy({ gold: s(5) }), market()));
+    const cards = sheet.blocks.filter((b) => b.k === 'card');
+    const foodCard = cards[0];
+    if (foodCard?.k !== 'card') throw new Error('no food card');
+    // Gold is too low to buy food, while selling food is still allowed -> buy.why alone must still render.
+    const note = foodCard.children.find((c) => c.k === 'text');
+    expect(note).toMatchObject({ k: 'text', text: 'الدهب مش كفاية.' });
   });
 });
 

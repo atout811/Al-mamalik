@@ -602,7 +602,7 @@ function headerAndUnitStrip(r: MapViewRegion, ui: TrainUi, level: number, select
             .setRounded(6)
             .setStrokeStyle(1, 0x8a2a20, 0.9);
           const lock = kitText(scene, rect.w / 2, lockY, `🔒 م${arDigits(TRAIN_UNITS[u].unlockLevel)}`, {
-            size: 10,
+            size: 12,
             bold: true,
             color: COLORS.bad,
             align: 'center',

@@ -155,7 +155,7 @@ export class MapArmies {
       g.fillStyle(colour, 1).fillCircle(0, 0, 8);
       g.lineStyle(1.5, WORLD.ink, 1).strokeCircle(0, 0, 8);
       const t = kitText(scene, 0, 0, arDigits(group.armies.length), {
-        size: 11,
+        size: 12,
         bold: true,
         color: '#ffffff',
         align: 'center',

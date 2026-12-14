@@ -135,7 +135,7 @@ export function bottomNavBlock(opts: {
             by,
             badgeCount > 0 ? (badgeCount > 9 ? `${arDigits(9)}+` : arDigits(badgeCount)) : arDigits(0),
             {
-              size: 11,
+              size: 12,
               bold: true,
               color: COLORS.cream,
               align: 'center',

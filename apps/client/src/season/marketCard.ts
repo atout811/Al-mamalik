@@ -129,7 +129,7 @@ export function marketSheet(o: MarketSheetOpts): PanelModel {
           k: 'row',
           title: `${STOCK_RESOURCE_NAMES[resource]} · الرزمة ${arDigits(line.bundle)}`,
           subtitle: `عندك ${arDigits(Math.floor(stock.amount))} من ${arDigits(Math.floor(stock.cap))}`,
-          value: `${arDigits(line.buyPrice)} / ${arDigits(line.sellPayout)}`,
+          value: `شراء ${arDigits(line.buyPrice)} · بيع ${arDigits(line.sellPayout)}`,
           icon: RESOURCE_ICONS[resource],
           h: 60,
         },
@@ -144,14 +144,26 @@ export function marketSheet(o: MarketSheetOpts): PanelModel {
             },
             {
               label: `بيع ب${arDigits(sell.gold)} دهب`,
-              color: 'red',
+              color: 'blue',
               disabled: busy || !sell.ok,
               onTap: () => o.trade(resource, 'sell', quantity),
             },
           ],
         },
-        ...(buy.why && sell.why
-          ? [{ k: 'text' as const, text: `${buy.why} / ${sell.why}`, size: 13, tone: 'muted' as const }]
+        ...(buy.why || sell.why
+          ? [
+              {
+                k: 'text' as const,
+                text:
+                  buy.why && sell.why
+                    ? buy.why === sell.why
+                      ? buy.why
+                      : `${buy.why} · ${sell.why}`
+                    : (buy.why ?? sell.why ?? ''),
+                size: 13,
+                tone: 'muted' as const,
+              },
+            ]
           : []),
       ],
     });

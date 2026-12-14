@@ -1,3 +1,4 @@
+import { finalStandingLine, SEASON_END_TITLE, type FinalStanding } from '@mamalik/shared';
 import type { SharedBattleView } from '../api.ts';
 
 /** The WhatsApp message: one short Arabic line about the fight, then the link. */
@@ -9,6 +10,12 @@ export function shareMessage(
   const outcome =
     b.result === 'attacker_won' ? (b.captured ? 'المهاجم كسب واحتل الإقليم' : 'المهاجم كسب') : 'المدافع صمد';
   return `⚔️ معركة ${b.regionName} في الممالك\n${who} — ${outcome}\nشوف تفاصيل المعركة: ${link}`;
+}
+
+/** Format the season-end standings for sharing on WhatsApp. */
+export function formatFinaleShare(standings: readonly FinalStanding[], roomName?: string): string {
+  const head = roomName ? `👑 ${SEASON_END_TITLE} — ${roomName}` : `👑 ${SEASON_END_TITLE}`;
+  return [head, ...standings.map((row) => finalStandingLine(row))].join('\n');
 }
 
 export async function copyText(text: string | Promise<string>): Promise<boolean> {
@@ -25,4 +32,20 @@ export async function copyText(text: string | Promise<string>): Promise<boolean>
   } catch {
     return false;
   }
+}
+
+/**
+ * Share text via the native Web Share sheet (`navigator.share`, one tap to WhatsApp on phones),
+ * falling back to clipboard copy on desktop or when Web Share is unavailable.
+ */
+export async function shareOrCopy(text: string): Promise<'shared' | 'copied' | 'cancelled' | 'failed'> {
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ text });
+      return 'shared';
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return 'cancelled';
+    }
+  }
+  return (await copyText(text)) ? 'copied' : 'failed';
 }

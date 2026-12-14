@@ -2,24 +2,28 @@ import { useEffect, useState } from 'react';
 import { SEASON_END_TITLE, type FinalStanding } from '@mamalik/shared';
 import { api } from '../api.ts';
 import { errorMessage } from '../format.ts';
+import { formatFinaleShare, shareOrCopy } from '../share/text.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { finalStandingBlocks } from './journalCard.ts';
 
 export function SeasonFinalCard({
   standings,
   roomId,
+  roomName,
   isOwner,
   onLobby,
   onHome,
 }: {
   standings: readonly FinalStanding[];
   roomId: string;
+  roomName?: string;
   isOwner: boolean;
   onLobby: () => void;
   onHome: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shareState, setShareState] = useState<'idle' | 'shared' | 'copied' | 'failed'>('idle');
   useEffect(() => {
     let live = true;
     const timer = window.setInterval(() => {
@@ -48,6 +52,24 @@ export function SeasonFinalCard({
     }
   }
 
+  function shareFinale() {
+    const text = formatFinaleShare(standings, roomName);
+    void shareOrCopy(text).then((outcome) => {
+      if (outcome === 'cancelled') return;
+      setShareState(outcome);
+      window.setTimeout(() => setShareState('idle'), 2500);
+    });
+  }
+
+  const shareLabel =
+    shareState === 'shared'
+      ? 'اتبعتت ✓'
+      : shareState === 'copied'
+        ? 'اتنسخ ✓'
+        : shareState === 'failed'
+          ? 'انسخه بإيدك'
+          : 'ابعت للواتس';
+
   return (
     <PanelCanvas
       mode="modal"
@@ -67,7 +89,10 @@ export function SeasonFinalCard({
               }
             : { k: 'text', text: 'مستنيين صاحب الغرفة', center: true },
         ],
-        blocks: finalStandingBlocks(standings),
+        blocks: [
+          ...finalStandingBlocks(standings),
+          { k: 'button', label: shareLabel, color: 'blue', onTap: shareFinale },
+        ],
       }}
     />
   );

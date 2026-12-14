@@ -30,7 +30,7 @@ describe('push view', () => {
     const noop = () => undefined;
     const ui = { busy: false, prompt: true, onEnable: noop, onLater: noop, onClose: noop };
     const ios = pushSheet({ ...ui, state: 'needs-install' });
-    expect(ios.blocks.filter((b) => b.k === 'text' && /^\d\./.test(b.text))).toHaveLength(4);
+    expect(ios.blocks.filter((b) => b.k === 'text' && /^[١-٩]\./.test(b.text))).toHaveLength(4);
     const off = pushSheet({ ...ui, state: 'off' });
     expect(off.blocks.some((b) => b.k === 'buttons')).toBe(true);
   });

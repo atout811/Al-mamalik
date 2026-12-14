@@ -59,13 +59,14 @@ export function entryLines(e: JournalEntry): string[] {
 export interface JournalUi {
   /** Entry ids that are unfolded. */
   open: ReadonlySet<string>;
-  /** Entry id whose copy button just ran, and whether it worked. */
-  copied: { id: string; ok: boolean } | null;
+  /** Entry id whose share/copy button just ran, and whether it worked. */
+  copied: { id: string; ok: boolean; shared?: boolean } | null;
   toggle: (id: string) => void;
   watch: (token: string) => void;
   copy: (e: JournalEntry) => void;
   onClose: () => void;
   onSwitchInbox?: () => void;
+  onSwitchDiwan?: () => void;
 }
 
 export function journalSheet(
@@ -107,7 +108,14 @@ export function journalSheet(
       if (e.finalStandings) {
         blocks.push(...finalStandingBlocks(e.finalStandings), {
           k: 'button',
-          label: ui.copied?.id === e.id ? (ui.copied.ok ? 'اتنسخ ✓' : 'انسخه بإيدك') : 'انسخ للواتس',
+          label:
+            ui.copied?.id === e.id
+              ? ui.copied.shared
+                ? 'اتبعتت ✓'
+                : ui.copied.ok
+                  ? 'اتنسخ ✓'
+                  : 'انسخه بإيدك'
+              : 'ابعت للواتس',
           onTap: () => ui.copy(e),
         });
         continue;
@@ -132,21 +140,29 @@ export function journalSheet(
       const lines = entryLines(e);
       if (lines.length)
         blocks.push({ k: 'card', children: lines.map((text): Block => ({ k: 'text', text, size: 15 })) });
-      const label = ui.copied?.id === e.id ? (ui.copied.ok ? 'اتنسخ ✓' : 'انسخه بإيدك') : 'انسخ للواتس';
+      const label =
+        ui.copied?.id === e.id
+          ? ui.copied.shared
+            ? 'اتبعتت ✓'
+            : ui.copied.ok
+              ? 'اتنسخ ✓'
+              : 'انسخه بإيدك'
+          : 'ابعت للواتس';
       blocks.push({ k: 'button', label, onTap: () => ui.copy(e) }, { k: 'gap', h: 8 });
     }
   return {
-    title: ui.onSwitchInbox ? 'الأخبار' : 'الجرنال',
+    title: ui.onSwitchInbox || ui.onSwitchDiwan ? 'الأخبار' : 'الجرنال',
     maxHeight: 0.92,
     onClose: ui.onClose,
-    ...(ui.onSwitchInbox
+    ...(ui.onSwitchInbox || ui.onSwitchDiwan
       ? {
           topBar: [
             {
               k: 'chips' as const,
               items: [
-                { label: 'التقارير', on: false, onTap: ui.onSwitchInbox },
+                ...(ui.onSwitchInbox ? [{ label: 'التقارير', on: false, onTap: ui.onSwitchInbox }] : []),
                 { label: 'الجرنال', on: true },
+                ...(ui.onSwitchDiwan ? [{ label: 'الديوان', on: false, onTap: ui.onSwitchDiwan }] : []),
               ],
             },
           ],

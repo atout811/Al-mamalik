@@ -45,6 +45,7 @@ import { ARENA_V5_TILESETS, paintArenaGroundV5 } from '../arena/arenaGroundV5.ts
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { baseFaction, colorTexture } from '../season/factionArt.ts';
 import { ATTACK_PRESETS, type AttackPresetId } from './forecast.ts';
+import { computeSynergyTethersV5 } from './synergiesV5.ts';
 import {
   addSquadV5,
   autoDraft,
@@ -469,8 +470,50 @@ export class FormationSceneV5 extends Phaser.Scene {
     this.tokens.clear();
     this.drawPieces();
     this.drawSquads();
+    this.drawSynergies();
     this.updateCounter();
     this.refreshSave();
+  }
+
+  /** Draws dashed gold/emerald Combat V5 spatial synergy tethers and compact Arabic badges. */
+  private drawSynergies() {
+    if (this.piecesMode || this.dragging || !this.layer) return;
+    const tethers = computeSynergyTethersV5({
+      cells: this.draft.cells,
+      fortPieces: this.draft.fortPieces,
+      side: this.side,
+      arena: this.arena,
+      selectedIndex: this.selected,
+    });
+    if (!tethers.length) return;
+    const focused = this.selected !== null;
+    const g = this.add.graphics().setDepth(900);
+    this.layer.add(g);
+    const labeled = new Set<string>();
+    for (const t of tethers) {
+      const a = cellCentre(this.B, t.from.x, t.from.y);
+      const b = cellCentre(this.B, t.to.x, t.to.y);
+      g.lineStyle(focused ? 3 : 2.2, t.color, focused ? 0.95 : 0.72);
+      dashLine(g, a.x, a.y, b.x, b.y);
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const labelKey = focused ? `${t.label}:${Math.round(mx / 24)},${Math.round(my / 24)}` : t.label;
+      if (labeled.has(labelKey)) continue;
+      labeled.add(labelKey);
+      const txt = kitText(this, mx, my, t.label, {
+        size: 12,
+        bold: true,
+        align: 'center',
+        color: COLORS.ink,
+      }).setDepth(902);
+      const pw = Math.max(44, txt.width + 12);
+      const ph = 20;
+      const bg = this.add.graphics().setDepth(901);
+      bg.fillStyle(WORLD.paper, focused ? 0.96 : 0.88).lineStyle(1.5, t.color, 1);
+      bg.fillRoundedRect(mx - pw / 2, my - ph / 2, pw, ph, 6);
+      bg.strokeRoundedRect(mx - pw / 2, my - ph / 2, pw, ph, 6);
+      this.layer.add([bg, txt]);
+    }
   }
 
   private updateCounter() {
