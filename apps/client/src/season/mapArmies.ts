@@ -8,13 +8,21 @@
  * Chips live on the unzoomed label layer so they keep one readable size.
  */
 import type Phaser from 'phaser';
-import type { MapArmyView, MapWarningView } from '@mamalik/shared';
+import type { MapArmyView, MapWarningView, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 import { T_SHADOW } from '../ui/tsAssets.ts';
 import type { Pt } from './mapGeometry.ts';
-import { chipTime, groupArmies, liveProgress, onRoad, pointAlong, type ArmyGroup } from './marchView.ts';
+import {
+  aidMarchGroup,
+  chipTime,
+  groupArmies,
+  liveProgress,
+  onRoad,
+  pointAlong,
+  type ArmyGroup,
+} from './marchView.ts';
 
 export { chipTime } from './marchView.ts';
 import { unitArt, unitScale, markerRole } from '../gallery/unitArt.ts';
@@ -84,7 +92,12 @@ export class MapArmies {
   constructor(private readonly h: MapArmiesHost) {}
 
   /** Replace every marker (after a map reload). */
-  set(armies: readonly MapArmyView[], warnings: readonly MapWarningView[], fetchedAt: number) {
+  set(
+    armies: readonly MapArmyView[],
+    warnings: readonly MapWarningView[],
+    fetchedAt: number,
+    map?: Pick<SeasonMapView, 'aid' | 'kingdoms'>,
+  ) {
     this.clearLeaves();
     for (const m of this.markers) {
       m.close.destroy();
@@ -96,6 +109,15 @@ export class MapArmies {
     for (const group of groupArmies(armies, warnings)) {
       const pts = this.h.road(group.lead.from, group.lead.to);
       if (pts) this.markers.push(this.make(group, pts));
+    }
+    for (const aid of map?.aid ?? []) {
+      const color = map?.kingdoms.find((kingdom) => kingdom.id === aid.senderId)?.color ?? 0;
+      const march = aidMarchGroup(aid, color, fetchedAt);
+      if (!march) continue;
+      const roads = march.path.slice(1).map((to, index) => this.h.road(march.path[index] ?? '', to));
+      if (roads.some((road) => road === null)) continue;
+      const pts = roads.flatMap((road, index) => (index === 0 ? (road ?? []) : (road?.slice(1) ?? [])));
+      if (pts.length > 1) this.markers.push(this.make(march.group, pts));
     }
   }
 
@@ -270,7 +292,13 @@ export class MapArmies {
       const lead = m.group.lead;
       this.paintChip(
         m,
-        m.group.kind === 'incoming' ? `⚠ ${time}` : lead.status === 'returning' ? `راجع · ${time}` : time,
+        m.group.aid
+          ? 'نجدة · ' + time
+          : m.group.kind === 'incoming'
+            ? `⚠ ${time}`
+            : lead.status === 'returning'
+              ? `راجع · ${time}`
+              : time,
       );
       const [sx, sy] = this.h.screen([p.x, p.y]);
       m.chip.c.setVisible(!far).setPosition(sx, sy - CHIP_LIFT);

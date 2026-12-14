@@ -32,6 +32,7 @@ const { values } = parseArgs({
     'combat-v4': { type: 'boolean' },
     /** Seed the new season with the Combat V5 ruleset (free-form warfare, sim_version 8). */
     'combat-v5': { type: 'boolean' },
+    'daily-clash': { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -132,7 +133,15 @@ try {
     else if (values['combat-v4']) await setSeasonSettings(localDb, owner, room.id, { combatV4: true });
     else if (values['combat-v3']) await setSeasonSettings(localDb, owner, room.id, { combatV3: true });
     else if (values['combat-v2']) await setSeasonSettings(localDb, owner, room.id, { combatV2: true });
-    const started = await startSeason(localDb, owner, room.id, startsAt);
+    const started = await startSeason(
+      localDb,
+      owner,
+      room.id,
+      startsAt,
+      undefined,
+      undefined,
+      values['daily-clash'] ?? false,
+    );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');
     console.log(`Room ${room.name} · code ${room.inviteCode}`);
@@ -142,7 +151,13 @@ try {
   await saveClock(db, seasonId, anchor);
   clock.apply(anchor);
 
-  app = buildApp({ db, verifyToken: verify, now: clock.now, appUrl: clientUrl });
+  app = buildApp({
+    db,
+    verifyToken: verify,
+    now: clock.now,
+    appUrl: clientUrl,
+    dailyClash: values['daily-clash'] ?? false,
+  });
   registerPlaytestRoutes(app, db, clock, verify, seasonId, () => stop());
   await app.listen({ host: '127.0.0.1', port: apiPort });
   console.log(`Playtest season ${seasonId}${saved ? ' (resumed)' : ''}\nAPI ${apiUrl}`);

@@ -194,6 +194,52 @@ describe('march targets and goals', () => {
     expect(marchTargets(clash, 'mine2')).toEqual(['cap', 'foe']);
   });
 
+  it('uses active full alliances and directional offensive passage as daily-clash transit', () => {
+    const clash: SeasonMapView = {
+      ...map,
+      season: { id: 's', number: 1, startsAt: 0, endsAt: 100, dailyClash: true },
+      regions: [
+        region('home', 'me'),
+        region('pass', 'p'),
+        region('allied', 'a'),
+        region('ally-back', 'a'),
+        region('enemy', 'e'),
+      ],
+      roads: [
+        ['home', 'pass'],
+        ['pass', 'allied'],
+        ['allied', 'ally-back'],
+        ['allied', 'enemy'],
+      ],
+      pacts: [{ id: 'pact', kind: 'full', kingdoms: ['me', 'a'], endsAt: 50, cancelling: false }],
+      agreements: [
+        {
+          id: 'passage',
+          revision: 0,
+          proposerId: 'me',
+          recipientId: 'p',
+          awaitingId: 'p',
+          terms: { kind: 'passage', purpose: 'offensive', hours: 1, price: 0 },
+          status: 'active',
+          expiresAt: 0,
+          endsAt: 40,
+          shipments: [],
+        },
+      ],
+    };
+    expect(marchTargets(clash, 'home', 20)).toEqual(['allied', 'enemy', 'pass']);
+    expect(marchTargets(clash, 'home', 40)).toEqual(['pass']);
+    const passage = clash.agreements?.[0];
+    if (!passage) throw new Error('Missing passage setup');
+    expect(
+      marchTargets(
+        { ...clash, agreements: [{ ...passage, proposerId: 'p', recipientId: 'me' }] },
+        'home',
+        20,
+      ),
+    ).toEqual(['pass']);
+  });
+
   it('bandits are occupied, capitals raided, other land either', () => {
     expect(goalsFor(map, 'bandit')).toEqual({ occupy: true, raid: false });
     expect(goalsFor(map, 'cap')).toEqual({ occupy: false, raid: true });

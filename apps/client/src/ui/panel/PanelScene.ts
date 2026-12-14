@@ -1085,13 +1085,17 @@ export class PanelScene extends Phaser.Scene {
     const l = kitText(this, this.startX(b.label, x, w), y + 12, b.label, { size: 16, bold: true, width: w });
     parent.add(l);
     const step = b.step ?? 1;
+    const hasTen = step === 1 && b.max - b.min >= 20;
+    const gap = hasTen ? (w >= 344 ? 8 : w >= 316 ? 6 : 4) : 8;
+    const valW = hasTen ? (w >= 344 ? 88 : Math.max(64, Math.min(82, Math.floor(w * 0.24)))) : 88;
+    const bw = hasTen ? Math.min(56, Math.max(44, Math.floor((w - valW - gap * 4) / 4))) : 56;
+    const btnFont = bw < 52 ? 17 : 20;
     const buttons: { c: Phaser.GameObjects.Container; delta: number }[] = [];
     const mk = (cx: number, label: string, delta: number) => {
-      const bw = 56;
       const off = delta < 0 ? b.value <= b.min : b.value >= b.max;
       const bg0 = new Patch(this, delta < 0 ? 'btnRed' : 'btnBlue', 0, 0, bw, 52, 0.5);
       const t0 = kitText(this, bw / 2, 24, label, {
-        size: 20,
+        size: btnFont,
         bold: true,
         align: 'center',
         color: COLORS.cream,
@@ -1114,14 +1118,15 @@ export class PanelScene extends Phaser.Scene {
       buttons.push({ c: c0, delta });
     };
     const mid = x + w / 2;
-    parent.add(new Patch(this, 'paper2', mid - 44, y + 32, 88, 52, 0.5));
+    const halfVal = valW / 2;
+    parent.add(new Patch(this, 'paper2', mid - halfVal, y + 32, valW, 52, 0.5));
     const valText = kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center' });
     parent.add(valText);
-    mk(mid - 44 - 8 - 28, '−', -step);
-    mk(mid + 44 + 8 + 28, '+', step);
-    if (step === 1 && b.max - b.min >= 20) {
-      mk(mid - 44 - 8 - 56 - 8 - 28, '−10', -10);
-      mk(mid + 44 + 8 + 56 + 8 + 28, '+10', 10);
+    mk(mid - halfVal - gap - bw / 2, '−', -step);
+    mk(mid + halfVal + gap + bw / 2, '+', step);
+    if (hasTen) {
+      mk(mid - halfVal - gap - bw - gap - bw / 2, '−10', -10);
+      mk(mid + halfVal + gap + bw + gap + bw / 2, '+10', 10);
     }
     handles?.push({ k: 'stepper', block: b, labelText: l, valueText: valText, buttons, x, w });
     return 88;

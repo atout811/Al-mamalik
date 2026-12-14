@@ -26,6 +26,9 @@ import {
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { seasonDecree } from './decree.ts';
+import { readCampaigns } from './campaigns.ts';
+import { readAgreements } from './agreements.ts';
+import { readAid } from './aid.ts';
 import { publicPacts } from './politics.ts';
 import {
   decreeMultiplier,
@@ -148,6 +151,16 @@ async function slotsBy(db: Queryable, regionIds: readonly string[]) {
 /** Records the kingdom's current view of every region it sees, for the fog's "last seen" memory. */
 export async function refreshSightings(db: Queryable, seasonId: string, kingdomId: string, now: UtcMillis) {
   const ids = [...(await visibleIds(db, seasonId, kingdomId))];
+  await saveSightings(db, kingdomId, now, ids);
+}
+
+/** Freeze each partner's own border view, never a copy of another alliance's intelligence. */
+export async function rememberPartner(db: Queryable, seasonId: string, a: string, b: string, now: number) {
+  await saveSightings(db, a, now, [...(await visibleIds(db, seasonId, b))]);
+  await saveSightings(db, b, now, [...(await visibleIds(db, seasonId, a))]);
+}
+
+async function saveSightings(db: Queryable, kingdomId: string, now: number, ids: string[]) {
   if (!ids.length) return;
   const [regions, sites, slots] = await Promise.all([
     db.query<RegionRow>(
@@ -266,12 +279,27 @@ export async function readSeasonMap(
   const scoutByRegion = new Map(reports.map(({ region_id, report }) => [region_id, report]));
   const ownIds = regions.filter((r) => kingdomId && r.owner_kingdom_id === kingdomId).map((r) => r.id);
   const own = new Set(ownIds);
+  const copies = kingdomId
+    ? await db.query<{ region_id: string; report: ScoutReport }>(
+        'select region_id,report from shared_scouts where kingdom_id=$1',
+        [kingdomId],
+      )
+    : [];
+  const sharedReports = new Map(copies.map((row) => [row.region_id, row.report]));
   const visible = new Set<string>();
   if (kingdomId) {
-    for (const id of ownIds) visible.add(id);
+    // Only direct partners' land and borders. Never combine another kingdom's fog snapshots.
+    const partners = new Set(
+      pacts.filter((p) => p.kind === 'full' && p.kingdoms.includes(kingdomId)).flatMap((p) => p.kingdoms),
+    );
+    const sight = new Set([
+      ...ownIds,
+      ...regions.filter((r) => r.owner_kingdom_id && partners.has(r.owner_kingdom_id)).map((r) => r.id),
+    ]);
+    for (const id of sight) visible.add(id);
     for (const road of roads) {
-      if (own.has(road.region_a)) visible.add(road.region_b);
-      if (own.has(road.region_b)) visible.add(road.region_a);
+      if (sight.has(road.region_a)) visible.add(road.region_b);
+      if (sight.has(road.region_b)) visible.add(road.region_a);
     }
   }
   const visibleList = [...visible];
@@ -333,8 +361,10 @@ export async function readSeasonMap(
 
   const view: MapViewRegion[] = regions.map((r) => {
     const scout = scoutByRegion.get(r.id);
+    const sharedScout = sharedReports.get(r.id);
     const base = {
       ...(scout ? { scout } : {}),
+      ...(sharedScout ? { sharedScout } : {}),
       id: r.id,
       x: r.map_x,
       y: r.map_y,
@@ -430,6 +460,9 @@ export async function readSeasonMap(
     myKingdomId: kingdomId,
     shieldHoursLeft: shieldRemaining(kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0),
     pacts,
+    campaigns: kingdomId ? await readCampaigns(db, kingdomId, now) : [],
+    agreements: kingdomId ? await readAgreements(db, kingdomId, now) : [],
+    aid: kingdomId ? await readAid(db, kingdomId, now) : [],
     decree,
     kingdoms: kingdoms.map((k) => ({
       id: k.id,

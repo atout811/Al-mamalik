@@ -1,6 +1,8 @@
 import type { UtcMillis } from '@mamalik/shared';
 
 import type { Db, Queryable } from '../db.ts';
+import { AGREEMENT_EVENT, completeAgreementEvent } from './agreements.ts';
+import { AID_ARRIVAL, AID_RETURN, completeAidArrival, completeAidReturn } from './aid.ts';
 import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
@@ -64,6 +66,9 @@ export type Handler = (
  * 9 (march/battle) and 10 (journal) register theirs here. An event with no handler fails and is retried.
  */
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  [AGREEMENT_EVENT]: completeAgreementEvent,
+  [AID_ARRIVAL]: completeAidArrival,
+  [AID_RETURN]: completeAidReturn,
   [SEASON_END_EVENT]: completeSeasonEnd,
   [BUILD_COMPLETE_EVENT]: completeBuild,
   [TRAIN_COMPLETE_EVENT]: completeTrain,

@@ -29,6 +29,9 @@ import {
 import { randomBytes } from 'node:crypto';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { completeCampaigns } from './campaigns.ts';
+import { endClashAid } from './aid.ts';
+import { settleProtectionAtClash } from './agreements.ts';
 import { completeArrival } from './march.ts';
 import { seasonDecree } from './decree.ts';
 import { enqueuePush } from './push.ts';
@@ -215,6 +218,7 @@ export async function completeJournal(
     [seasonId, JOURNAL_KIND, day],
   );
   if (!exists) {
+    let campaigns: string[] = [];
     if (clash) {
       // One season transaction and lock, so a retried journal can never publish a partial clash.
       const armies = await tx.query<{ id: string; arrives_at: Date; leg_id: string | null }>(
@@ -224,6 +228,7 @@ export async function completeJournal(
       );
       if (armies.some((a) => a.arrives_at.getTime() < firesAt))
         throw new Error('daily_clash: missed an earlier clash; refusing later formation resolution');
+      await settleProtectionAtClash(tx, seasonId, firesAt);
       const guardRemaining = new Map<string, number>();
       for (const army of armies)
         await completeArrival(
@@ -232,6 +237,8 @@ export async function completeJournal(
           army.arrives_at.getTime(),
           guardRemaining,
         );
+      await endClashAid(tx, seasonId, firesAt);
+      campaigns = await completeCampaigns(tx, seasonId, firesAt);
     }
     const facts = await gatherBattles(
       tx,
@@ -254,6 +261,7 @@ export async function completeJournal(
         Math.floor((Date.parse(day) - Date.parse(cairoDayKey(season.starts_at.getTime()))) / DAY_MS) + 1,
       ...(await gatherPolitics(tx, season, firesAt)),
       battles,
+      campaigns,
       battleTotal: facts.length,
       changes,
       ranking: await gatherRanking(tx, seasonId, firesAt),

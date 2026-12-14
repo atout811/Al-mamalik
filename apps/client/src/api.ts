@@ -31,6 +31,11 @@ import type {
   RegionOwner,
   PactAction,
   ProposePactCommand,
+  RequestAidCommand,
+  ProposeAgreementCommand,
+  ProposeCampaignCommand,
+  RespondAgreementCommand,
+  DispatchAidCommand,
   ScoutReport,
   RebellionCommand,
   VisibleDefence,
@@ -421,6 +426,13 @@ export interface RebellionPreview {
 type KingdomReply = { kingdom: KingdomView; serverNow: number };
 
 /** Troops left in an own region on the road. */
+export interface AidPreview {
+  path: string[];
+  arrivesAt: number;
+  clashAt: number;
+  returnsAt: number;
+}
+
 export interface MarchDrop {
   regionId: string;
   units: Record<string, number>;
@@ -673,6 +685,22 @@ const realApi = {
     request<{ report: ScoutReport }>('POST', `/rooms/${roomId}/scout`, { regionId }),
   offerRoomPact: (roomId: string, body: ProposePactCommand) =>
     request('POST', `/rooms/${roomId}/pacts`, body),
+  proposeRoomCampaign: (roomId: string, body: ProposeCampaignCommand) =>
+    request('POST', '/rooms/' + roomId + '/campaigns', body),
+  respondToRoomCampaign: (roomId: string, campaignId: string, action: 'accept' | 'decline' | 'withdraw') =>
+    request('POST', '/rooms/' + roomId + '/campaigns/' + campaignId, { action }),
+  proposeRoomAgreement: (roomId: string, body: ProposeAgreementCommand) =>
+    request('POST', '/rooms/' + roomId + '/agreements', body),
+  respondToRoomAgreement: (roomId: string, agreementId: string, body: RespondAgreementCommand) =>
+    request('POST', '/rooms/' + roomId + '/agreements/' + agreementId, body),
+  shareRoomScout: (roomId: string, regionId: string, recipientId: string) =>
+    request('POST', '/rooms/' + roomId + '/scout/share', { regionId, recipientId }),
+  requestRoomAid: (id: string, body: RequestAidCommand) =>
+    request('POST', '/rooms/' + id + '/aid/request', body),
+  previewRoomAid: (roomId: string, body: DispatchAidCommand) =>
+    request<{ preview: AidPreview }>('POST', '/rooms/' + roomId + '/aid/preview', body),
+  dispatchRoomAid: (id: string, body: DispatchAidCommand) =>
+    request('POST', '/rooms/' + id + '/aid/dispatch', body),
   actOnRoomPact: (roomId: string, pactId: string, action: PactAction) =>
     request('POST', `/rooms/${roomId}/pacts/${pactId}`, { action }),
   markInboxSeen: (roomId: string, ids?: string[]) =>

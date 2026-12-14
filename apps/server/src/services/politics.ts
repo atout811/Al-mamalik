@@ -1,6 +1,8 @@
+import { rememberPartner } from './seasonMap.ts';
 import { regionTroops } from './armyRoster.ts';
 import {
   ABSENCE_SHIELD,
+  ALLIANCES,
   NON_AGGRESSION,
   SCOUT,
   activePact,
@@ -16,6 +18,7 @@ import {
   stockAt,
   timedActive,
   type PactAction,
+  type PactKind,
   type PactState,
   type ProposePactCommand,
   type PublicPact,
@@ -25,6 +28,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
+import { endTreatyAid } from './aid.ts';
 import { recallPactArmies } from './march.ts';
 import { lockStock, writeStock } from './build.ts';
 import { seasonClock } from './clock.ts';
@@ -204,11 +208,14 @@ export async function sendScout(
 }
 
 interface TreatyRow {
+  season_id: string;
   id: string;
   proposer_id: string;
   recipient_id: string;
   duration_hours: number;
   status: PactState['status'];
+  kind: PactKind;
+  upgrade_of: string | null;
   proposal_ends_at: Date;
   ends_at: Date | null;
   notice_at: Date | null;
@@ -250,6 +257,7 @@ export async function publicPacts(tx: Queryable, seasonId: string, now: number):
     kingdoms: [p.proposer_id, p.recipient_id],
     endsAt: p.ends_at.getTime(),
     cancelling: p.notice_at !== null,
+    kind: p.kind,
   }));
 }
 
@@ -274,16 +282,52 @@ async function dismissOffer(tx: Queryable, treatyId: string, at: number) {
   );
 }
 
+const pactRank: Record<PactKind, number> = { nonAggression: 0, defensive: 1, full: 2 };
+
+async function checkAllianceLimits(
+  tx: Queryable,
+  seasonId: string,
+  pact: TreatyRow,
+  current: TreatyRow | null | undefined,
+  now: number,
+) {
+  if (pact.kind === 'nonAggression') return;
+  const active = (await publicPacts(tx, seasonId, now)).filter(
+    (p) => p.id !== current?.id && p.kind !== undefined && p.kind !== 'nonAggression',
+  );
+  const { proposer_id: proposer, recipient_id: recipient } = pact;
+  for (const kingdom of [proposer, recipient]) {
+    if (active.filter((p) => p.kingdoms.includes(kingdom)).length >= ALLIANCES.maxDefensiveAllies)
+      throw new ApiError(409, 'defensive_alliance_limit');
+  }
+  if (pact.kind !== 'full') return;
+
+  const full = active.filter((p) => p.kind === 'full');
+  const group = new Set([proposer, recipient]);
+  for (const kingdom of group) {
+    for (const {
+      kingdoms: [a, b],
+    } of full) {
+      if (a === kingdom) group.add(b);
+      if (b === kingdom) group.add(a);
+    }
+    if (group.size > ALLIANCES.maxFullGroup) throw new ApiError(409, 'full_alliance_limit');
+  }
+}
+
 export async function proposePact(db: Db, kingdomId: string, cmd: ProposePactCommand, now: number) {
   return db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, now);
     const { owner_kingdom_id: otherId } = await targetRegion(tx, seasonId, cmd.regionId);
     if (!otherId || otherId === kingdomId) throw new ApiError(409, 'same_kingdom');
+    const current = await findActivePact(tx, seasonId, kingdomId, otherId, now);
+    const upgradeOf =
+      current && !current.notice_at && pactRank[cmd.kind] > pactRank[current.kind] ? current.id : null;
     const expiresAt = now + realHoursMs(await seasonClock(tx, seasonId), NON_AGGRESSION.proposalHours);
     const [pact] = await tx.query<TreatyRow>(
-      `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, proposal_ends_at)
-       values ($1, $2, $3, $4, $5) returning *`,
-      [seasonId, kingdomId, otherId, cmd.hours, iso(expiresAt)],
+      `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, proposal_ends_at, kind, upgrade_of)
+       values ($1, $2, $3, $4, $5, $6, $7) returning *`,
+      [seasonId, kingdomId, otherId, cmd.hours, iso(expiresAt), cmd.kind, upgradeOf],
     );
     if (!pact) throw new Error('Treaty insert returned no row');
     await addInbox(
@@ -296,6 +340,8 @@ export async function proposePact(db: Db, kingdomId: string, cmd: ProposePactCom
         proposerId: kingdomId,
         proposerName: await kingdomName(tx, kingdomId),
         hours: cmd.hours,
+        kind: cmd.kind,
+        upgradeOf,
         expiresAt,
       },
       now,
@@ -322,7 +368,12 @@ export async function respondToPact(
     const otherId = kingdomId === pact.proposer_id ? pact.recipient_id : pact.proposer_id;
     const current = action === 'accept' ? await findActivePact(tx, seasonId, kingdomId, otherId, now) : null;
     const state = asPact(pact);
-    const problem = pactActionError(state, kingdomId, action, now, Boolean(current));
+    const isUpgrade =
+      current &&
+      pact.upgrade_of === current.id &&
+      !current.notice_at &&
+      pactRank[pact.kind] > pactRank[current.kind];
+    const problem = pactActionError(state, kingdomId, action, now, Boolean(current) && !isUpgrade);
     if (problem) throw new ApiError(409, problem);
     const clock = await seasonClock(tx, seasonId);
     if (action === 'cancel') {
@@ -351,12 +402,41 @@ export async function respondToPact(
     if (action === 'decline') {
       await tx.query("update treaties set status = 'declined' where id = $1", [treatyId]);
     } else {
+      if (pact.upgrade_of && !isUpgrade) throw new ApiError(409, 'pact_unavailable');
+      await checkAllianceLimits(tx, seasonId, pact, current, now);
+      const endsAt = now + realHoursMs(clock, pact.duration_hours);
+      if (current && isUpgrade) {
+        const upgradedEnd = Math.max(current.ends_at?.getTime() ?? 0, endsAt);
+        await tx.query('update treaties set kind = $2, ends_at = $3 where id = $1', [
+          current.id,
+          pact.kind,
+          iso(upgradedEnd),
+        ]);
+        await tx.query("update treaties set status = 'ended', accepted_at = $2 where id = $1", [
+          pact.id,
+          iso(now),
+        ]);
+        await pactDeadline(tx, seasonId, current, 'upgrade:' + pact.id, upgradedEnd);
+        await addInbox(
+          tx,
+          pact.proposer_id,
+          'pact_notice',
+          pact.id,
+          {
+            partnerName: await kingdomName(tx, pact.recipient_id),
+            endsAt: upgradedEnd,
+            upgradedTo: pact.kind,
+          },
+          now,
+        );
+        await dismissOffer(tx, treatyId, now);
+        return;
+      }
       // An expired row can still occupy the unique index if the worker has yet to see it.
       await tx.query(
         `update treaties set status = 'ended' where season_id = $1 and ${pair} and status = 'active' and ends_at <= $4`,
         [seasonId, kingdomId, otherId, iso(now)],
       );
-      const endsAt = now + realHoursMs(clock, pact.duration_hours);
       await tx.query("update treaties set status = 'active', accepted_at = $2, ends_at = $3 where id = $1", [
         treatyId,
         iso(now),
@@ -380,7 +460,9 @@ export async function completePactDeadline(tx: Queryable, payload: Record<string
     await tx.query("update treaties set status = 'expired' where id = $1", [p.id]);
     await dismissOffer(tx, p.id, at);
   } else if (p.status === 'active' && !activePact(asPact(p), at)) {
+    if (p.kind === 'full') await rememberPartner(tx, p.season_id, p.proposer_id, p.recipient_id, at);
     await tx.query("update treaties set status = 'ended' where id = $1", [p.id]);
+    await endTreatyAid(tx, p.id, at);
   }
 }
 
@@ -399,6 +481,8 @@ export async function betrayPact(
     "update treaties set status = 'betrayed', betrayed_at = $2, betrayer_id = $3 where id = $1",
     [pact.id, iso(now), attacker],
   );
+  await endTreatyAid(tx, pact.id, now);
+  if (pact.kind === 'full') await rememberPartner(tx, seasonId, attacker, victim, now);
   const mark = betrayalMarkEnd(now, await seasonClock(tx, seasonId));
   await tx.query('update kingdoms set betrayal_until = $2 where id = $1', [attacker, iso(mark)]);
   await schedule(tx, seasonId, BETRAYAL_MARK_END_EVENT, `betrayal-mark:${pact.id}`, mark, {
@@ -411,7 +495,7 @@ export async function betrayPact(
   ]);
   if (target)
     await enqueuePush(tx, target.player_id, {
-      title: 'عهد عدم اعتداء اتكسر',
+      title: pact.kind === 'nonAggression' ? 'عهد عدم اعتداء اتكسر' : 'التحالف اتكسر',
       body: `${attackerName} نقض العهد وبعت جيش عليك`,
       url: '/',
     });

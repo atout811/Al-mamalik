@@ -5,11 +5,19 @@ import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import type { SimCounts } from '../training/training.ts';
 
 export const ShieldCommand = z.object({ action: z.enum(['activate', 'end']) });
+export const ShareScoutCommand = z.strictObject({
+  regionId: z.string().uuid(),
+  recipientId: z.string().uuid(),
+});
 export const ScoutCommand = z.object({ regionId: z.string().uuid() });
 const [short, medium, long] = NON_AGGRESSION.durations;
+export const PactKind = z.enum(['nonAggression', 'defensive', 'full']);
+export type PactKind = z.infer<typeof PactKind>;
+
 export const ProposePactCommand = z.object({
   regionId: z.string().uuid(),
   hours: z.union([z.literal(short), z.literal(medium), z.literal(long)]),
+  kind: PactKind.default('nonAggression'),
 });
 export type ProposePactCommand = z.infer<typeof ProposePactCommand>;
 export const PactActionCommand = z.object({ action: z.enum(['accept', 'decline', 'cancel']) });
@@ -75,6 +83,7 @@ export interface PublicPact {
   readonly kingdoms: readonly [string, string];
   readonly endsAt: number;
   readonly cancelling: boolean;
+  readonly kind?: PactKind;
 }
 
 export interface PactState {

@@ -29,6 +29,8 @@ export * from './map/exposure.ts';
 export * from './map/bandits.ts';
 export * from './kingdom/startingKingdom.ts';
 export * from './commands.ts';
+export * from './aid.ts';
+export * from './config/aid.ts';
 export * from './journal/journal.ts';
 export * from './season/finalStandings.ts';
 export * from './inbox/inbox.ts';
@@ -64,3 +66,6 @@ export * from './config/decrees.ts';
 export * from './army/freeArmies.ts';
 export * from './config/market.ts';
 export * from './market/market.ts';
+
+export * from './agreements.ts';
+export * from './campaigns.ts';

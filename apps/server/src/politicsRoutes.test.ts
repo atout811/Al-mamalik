@@ -162,7 +162,13 @@ it('expires offers, supports decline, prevents duplicate active pacts and honour
   expect((await act(second, 'accept')).statusCode).toBe(409);
   expect((await act(live, 'cancel', A)).statusCode).toBe(200);
   expect((await map()).pacts).toEqual([
-    { id: live, kingdoms: [mine().id, theirs().id], endsAt: now + 3 * hour, cancelling: true },
+    {
+      id: live,
+      kingdoms: [mine().id, theirs().id],
+      endsAt: now + 3 * hour,
+      cancelling: true,
+      kind: 'nonAggression',
+    },
   ]);
   for (const who of [A, B]) expect((await inbox(who)).some((i) => i.kind === 'pact_notice')).toBe(true);
   now += 3 * hour;
@@ -364,4 +370,70 @@ it('keeps the build multiplier on a queued order and applies the training decree
   expect(trained.json<{ economy: KingdomEconomyView }>().economy.training[0]?.durationMs).toBe(
     (trainMs('levy', 10, 1) * 0.8) / 4,
   );
+});
+
+it('keeps the existing pact until both parties agree to upgrade it', async () => {
+  await giveTarget();
+  const live = await deal();
+  expect((await act(live, 'accept')).statusCode).toBe(200);
+  const proposeUpgrade = async (kind: 'defensive' | 'full') =>
+    (await post('pacts', { regionId: target(), hours: 72, kind })).json<{ pactId: string }>().pactId;
+  const declined = await proposeUpgrade('defensive');
+  expect((await act(declined, 'decline')).statusCode).toBe(200);
+  expect((await map()).pacts).toMatchObject([{ id: live, kind: 'nonAggression' }]);
+
+  const upgrade = await proposeUpgrade('defensive');
+  expect((await inbox(B)).find((i) => i.kind === 'pact_offer')?.data).toMatchObject({
+    treatyId: upgrade,
+    kind: 'defensive',
+    upgradeOf: live,
+  });
+  expect((await act(upgrade, 'accept', A)).statusCode).toBe(409);
+  expect((await map()).pacts).toMatchObject([{ id: live, kind: 'nonAggression' }]);
+  expect((await act(upgrade, 'accept')).statusCode).toBe(200);
+  expect((await map()).pacts).toMatchObject([{ id: live, kind: 'defensive', endsAt: now + 18 * hour }]);
+  expect((await act(upgrade, 'accept')).statusCode).toBe(409);
+
+  expect((await inbox(A)).find((i) => i.kind === 'pact_notice')?.data).toMatchObject({
+    upgradedTo: 'defensive',
+  });
+  const expired = await proposeUpgrade('full');
+  now += 3 * hour;
+  expect((await act(expired, 'accept')).statusCode).toBe(409);
+  expect((await map()).pacts).toMatchObject([{ id: live, kind: 'defensive' }]);
+
+  const full = await proposeUpgrade('full');
+  expect((await act(live, 'cancel', A)).statusCode).toBe(200);
+  expect((await act(full, 'accept')).statusCode).toBe(409);
+  expect((await map()).pacts).toMatchObject([{ id: live, kind: 'defensive', cancelling: true }]);
+});
+
+it('limits defensive allies and connected full alliances when accepting offers', async () => {
+  const c = '33333333-3333-4333-8333-333333333333';
+  const d = '44444444-4444-4444-8444-444444444444';
+  for (const playerId of [c, d]) {
+    await db.addAuthUser(playerId);
+    await db.query('insert into players (id, display_name) values ($1, $2)', [playerId, 'لاعب']);
+  }
+  season = await seedActiveSeason(
+    db,
+    [
+      { id: A, name: 'كريم' },
+      { id: B, name: 'منى' },
+      { id: c, name: 'علي' },
+      { id: d, name: 'سارة' },
+    ],
+    now,
+  );
+  const offer = async (sender: string, targetIndex: number, kind: 'full' | 'defensive') => {
+    const recipient = kingdom(targetIndex);
+    const response = await post('pacts', { regionId: recipient.capitalRegionId, hours: 24, kind }, sender);
+    expect(response.statusCode).toBe(200);
+    return act(response.json<{ pactId: string }>().pactId, 'accept', recipient.playerId);
+  };
+  expect((await offer(A, 1, 'full')).statusCode).toBe(200);
+  expect((await offer(B, 2, 'full')).statusCode).toBe(200);
+  expect((await offer(c, 3, 'full')).json().error).toBe('full_alliance_limit');
+  expect((await offer(A, 2, 'defensive')).statusCode).toBe(200);
+  expect((await offer(A, 3, 'defensive')).json().error).toBe('defensive_alliance_limit');
 });

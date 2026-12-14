@@ -38,6 +38,7 @@ import {
 } from './marchView.ts';
 import { SITE_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
+import { campaignDetail, campaignSide, marchCampaigns } from './campaignCard.ts';
 import { unitsLine } from './armyCard.ts';
 
 export type MarchFormation =
@@ -49,6 +50,7 @@ export type MarchDraft = {
   /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */
   armyId?: string;
   redirect?: true;
+  campaignId?: string | undefined;
   from: string;
   target: string | null;
   counts: SimCounts;
@@ -77,6 +79,7 @@ export type MarchUi = {
   onCount: (u: SimUnit, n: number) => void;
   onFormation: (f: MarchFormation) => void;
   onEditFormation: () => void;
+  onCampaign?: (id: string | undefined) => void;
   onGoal: (g: 'occupy' | 'raid') => void;
   onRaidAction: (a: 'loot' | 'burn') => void;
   onBurn: (b: { type: 'site' | 'slot'; position: number }) => void;
@@ -110,6 +113,12 @@ export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
     return 'اختار الهدف: احتلال ولا غارة';
   if (d.goal === 'raid' && d.raidAction === 'burn' && !d.burn) return 'اختار المبنى اللي هتحرقه';
   if (!d.preview) return d.previewFailed ?? 'بنحسب وقت الوصول…';
+  if (d.campaignId) {
+    const campaign = marchCampaigns(map, d.target, gameNow()).find((entry) => entry.id === d.campaignId);
+    if (!campaign || campaignSide(campaign, map.myKingdomId).role !== d.goal)
+      return 'راجع دورك في الحملة أو اختار هجوم مستقل.';
+    if (campaign.clashAt !== d.preview.arrivesAt) return 'الجيش هيوصل في حسم مختلف عن الحملة.';
+  }
   return null;
 }
 
@@ -145,6 +154,32 @@ export function marchSheet(ui: MarchUi): PanelModel {
     });
   }
 
+  const campaigns = d.redirect ? [] : marchCampaigns(map, d.target, ui.now);
+  if (campaigns.length || d.campaignId) {
+    blocks.push({
+      k: 'card',
+      title: 'المشاركة في حملة',
+      children: [
+        ...campaigns.map((campaign): Block => ({
+          k: 'row',
+          title: campaignDetail(campaign, map, ui.now),
+          value: campaign.id === d.campaignId ? '✓' : '',
+          wrapTitle: true,
+          h: 68,
+          onTap: () => {
+            if (!ui.busy) ui.onCampaign?.(campaign.id);
+          },
+        })),
+        {
+          k: 'button',
+          label: 'هجوم مستقل',
+          color: d.campaignId ? 'grey' : 'blue',
+          disabled: ui.busy,
+          onTap: () => ui.onCampaign?.(undefined),
+        },
+      ],
+    });
+  }
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
   if (ui.army)

@@ -298,6 +298,11 @@ export const API_ERRORS = [
   'quest_incomplete',
   'same_kingdom',
   'pact_exists',
+  'agreement_unavailable',
+  'agreement_terms',
+  'agreement_funds',
+  'defensive_alliance_limit',
+  'full_alliance_limit',
   'pact_unavailable',
   'pact_hostilities',
   'pact_partner_cannot_pay',
@@ -355,6 +360,11 @@ export const API_ERRORS = [
   'batch_too_big',
   'no_road',
   'bad_units',
+  'campaign_unavailable',
+  'aid_requires_alliance',
+  'aid_requires_clash',
+  'aid_target',
+  'aid_unavailable',
   'not_enough_troops',
   'too_many_moves',
   'formation_too_many_squads',
@@ -432,6 +442,7 @@ export const RenameArmyCommand = z.strictObject({ name: z.string().max(256) });
 
 /** Select troops from any owned region to march against a target. */
 export const StartMarchCommand = z.strictObject({
+  campaignId: z.string().uuid().optional(),
   fromRegionId: z.string().uuid(),
   targetRegionId: z.string().uuid(),
   /** The pact displayed in the march sheet, or null if the preview found none. */

@@ -97,6 +97,9 @@ function adjacency(map: SeasonMapView): Map<string, string[]> {
     adj.set(a, [...(adj.get(a) ?? []), b]);
     adj.set(b, [...(adj.get(b) ?? []), a]);
   }
+  // Roads arrive in random UUID order. Index seeded choices by the stable map order instead.
+  const order = new Map(map.regions.map((region, index) => [region.id, index]));
+  for (const neighbors of adj.values()) neighbors.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
   return adj;
 }
 

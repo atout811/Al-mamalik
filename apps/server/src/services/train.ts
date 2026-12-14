@@ -462,6 +462,16 @@ async function loseArmySoldiers(tx: Queryable, kingdomId: string, loss: (count: 
     ]);
   }
 
+  const aid = await tx.query<{ id: string; count: number }>(
+    "select id, count from allied_aid where sender_id = $1 and status <> 'requested' for update",
+    [kingdomId],
+  );
+  for (const a of aid) {
+    const n = loss(a.count);
+    lost += n;
+    if (n === a.count) await tx.query('delete from allied_aid where id = $1', [a.id]);
+    else if (n) await tx.query('update allied_aid set count = count - $2 where id = $1', [a.id, n]);
+  }
   return lost;
 }
 

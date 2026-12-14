@@ -10,6 +10,9 @@ import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
 
+import type { AgreementView } from '../agreements.ts';
+import type { AidView } from '../aid.ts';
+import type { CampaignView } from '../campaigns.ts';
 import type { DailyDecree } from '../config/decrees.ts';
 import type { PublicPact, ScoutReport } from '../season/politics.ts';
 import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
@@ -56,6 +59,7 @@ export interface MapViewRegion {
   stabilizingUntil: number | null;
   /** Visible regions only: the latest building burned here within MARCH_RULES.smokeHours (it smokes on the map). */
   scout?: ScoutReport;
+  sharedScout?: ScoutReport;
   burned?: { at: number; target: 'site' | 'slot'; position: number } | null;
 }
 
@@ -88,6 +92,9 @@ export interface SeasonMapView {
   };
   myKingdomId: string | null;
   shieldHoursLeft?: number;
+  campaigns?: readonly CampaignView[];
+  agreements?: readonly AgreementView[];
+  aid?: readonly AidView[];
   pacts?: readonly PublicPact[];
   decree?: DailyDecree | null;
   kingdoms: MapViewKingdom[];

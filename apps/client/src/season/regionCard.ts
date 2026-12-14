@@ -206,6 +206,7 @@ export function regionCardModel(
   },
   politics: readonly Block[] = [],
   ownTabs?: OwnRegionTabsUi,
+  aid: readonly Block[] = [],
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -221,6 +222,7 @@ export function regionCardModel(
       blocks: [
         { k: 'title', text: r.isCapital && owner ? `عاصمة ${owner.name}` : 'أرض مجهولة', color },
         ...politics,
+        ...aid,
         {
           k: 'text',
           text: 'محدش من مملكتك شاف الأرض دي لسه. لما توصل أرضك لجنبها هتبان مواقعها ونجومها.',
@@ -245,6 +247,7 @@ export function regionCardModel(
     } else if (tab === 'train') {
       if (train) blocks.push(...trainBlocks(r, train));
     } else {
+      blocks.push(...aid);
       if (train) {
         blocks.push(...garrisonBlocks(map, r, train));
         if (train.onFormation) {
@@ -318,6 +321,7 @@ export function regionCardModel(
     { k: 'chips', items: chips },
     ownerRow(who, role, owner?.color ?? null),
     ...politics,
+    ...aid,
     sitesCard,
   ];
   if (r.fog === 'remembered') {

@@ -797,6 +797,10 @@ From the 2026-12-14 art and retention review (findings in `progress.md`, Design 
 - **Retention:** build now, without a group test first: Book of Kings room history, the missing Fox and
   Merchant titles (GDD §12), a story-style shareable finale, and a push and vote to open the next season.
 
+### 2026-12-14 — Diplomacy phases approved by Hesham
+
+Implement GDD §10 in order. Mutual upgrades, two defensive allies, full groups of three. Trial one sender-controlled allied squad (30 troops) per region for one clash. Then scheduled trade, paid protection, dated intelligence, shared vision and scoped passage including offensive transit. Then coordinated sequential campaigns with individual cargo and optional compensation. Compare the provisional 10% bonus against no bonus before settling balance. Approval covers design and local implementation; release authorized 2026-12-15.
+
 ## 2026-12-15 — Stay with the pack; no new drawn art (owner decision)
 
 Supersedes the **Art source** line of the 2026-12-14 entry. The owner: every time we draw our own art the

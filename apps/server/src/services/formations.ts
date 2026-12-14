@@ -19,6 +19,8 @@ import {
   formationToSimSideV5,
   isCellV5,
   placeFortPiecesV5,
+  placementProblemV5,
+  type SimV5SquadInput,
   validateFormationV5,
   validateTemplateV5,
   deployFormation,
@@ -856,6 +858,49 @@ export async function resolveRegionDefenceV5(
     militia,
     cells,
   };
+}
+
+/** Reserve a separate squad for allied aid while preserving every local soldier and the final guard squad. */
+export function reserveAidV5(
+  arena: SimV5Arena,
+  side: SimV5Side,
+  aid: { slot: number; unit: SimV5SquadInput['unit']; count: number },
+  militia: number,
+): SimV5Side {
+  const zone = arena.zones.defender;
+  const preferredX = Math.floor((((aid.slot % 5) + 0.5) * arena.width) / 5);
+  const preferredY = Math.floor(zone.y0 + ((Math.floor(aid.slot / 5) + 0.5) * (zone.y1 - zone.y0 + 1)) / 3);
+  const cells: { x: number; y: number }[] = [];
+  for (let y = zone.y0; y <= zone.y1; y++) for (let x = 0; x < arena.width; x++) cells.push({ x, y });
+  const distance = (s: { x: number; y: number }) => (s.x - preferredX) ** 2 + (s.y - preferredY) ** 2;
+  cells.sort((a, b) => distance(a) - distance(b));
+  const legal = (squads: readonly SimV5SquadInput[]) =>
+    !placementProblemV5(arena, 'defender', squads, side.fortPieces);
+  const candidates = cells.map((cell) => ({ ...cell, unit: aid.unit, size: aid.count }));
+  const fit = candidates.find((slot) => legal([slot, ...side.squads]));
+  if (fit) return { ...side, squads: [fit, ...side.squads] };
+
+  // The local formation fills the ground. Consolidate its squads by unit so the aid can deploy
+  // independently, keeping the free home guard separate from paid levy.
+  const local = militia ? side.squads.slice(0, -1) : side.squads;
+  const compact = new Map<SimV5SquadInput['unit'], SimV5SquadInput>();
+  for (const squad of local) {
+    const first = compact.get(squad.unit);
+    compact.set(squad.unit, first ? { ...first, size: first.size + squad.size } : squad);
+  }
+  const guard = militia ? side.squads.at(-1) : undefined;
+  const roster = [...compact.values(), ...(guard ? [guard] : [])];
+  for (const slot of candidates) {
+    if (!legal([slot])) continue;
+    const squads: SimV5SquadInput[] = [slot];
+    for (const squad of roster) {
+      const cell = [squad, ...cells].find(({ x, y }) => legal([...squads, { ...squad, x, y }]));
+      if (!cell) break;
+      squads.push({ ...squad, x: cell.x, y: cell.y });
+    }
+    if (squads.length === roster.length + 1) return { ...side, squads };
+  }
+  throw new Error('V5 deployment has no legal formation for the allied aid and local troops');
 }
 
 /** For the battle: the army's V5 attack formation, re-fitted to the soldiers it has and the arena it fights on. */

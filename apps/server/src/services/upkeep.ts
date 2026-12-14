@@ -52,6 +52,11 @@ export async function kingdomUpkeep(
     [kingdomId],
   );
   for (const a of armies) addTo(a.abroad ? abroad : home, a.unit_type, a.n);
+  const aid = await tx.query<{ unit: string; count: number }>(
+    "select unit, count from allied_aid where sender_id = $1 and status <> 'requested'",
+    [kingdomId],
+  );
+  for (const a of aid) addTo(abroad, a.unit, a.count);
   const upkeep = upkeepPerHour(home, abroad);
   return { ...upkeep, food: upkeep.food * decreeMultiplier(decree, 'foodUpkeep') };
 }

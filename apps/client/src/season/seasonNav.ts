@@ -32,6 +32,9 @@ export type OverlayId =
   | 'diwan'
   | 'push'
   | 'shield'
+  | 'campaign'
+  | 'agreement'
+  | 'aid'
   | 'pact'
   | 'decree'
   | 'away';

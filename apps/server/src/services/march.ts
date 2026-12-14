@@ -64,15 +64,19 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { defendingAid, recallAidAfterOccupation, settleAid, warnDefensiveAllies } from './aid.ts';
+import { campaignForBattle, confirmCampaignMarch, withdrawCampaignMarch } from './campaigns.ts';
 import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, cancelBuildsForTarget, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { cancelTrainingIn } from './train.ts';
+import { passageOwners } from './passage.ts';
 import { refreshSightings } from './seasonMap.ts';
 import {
   resolveArmyAttack,
   resolveArmyAttackV5,
   resolveRegionDefence,
   resolveRegionDefenceV5,
+  reserveAidV5,
 } from './formations.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import {
@@ -189,10 +193,11 @@ export async function previewMarch(
     kingdomId,
   ]);
   if (!k) throw new ApiError(404, 'not_found');
+  const transit = await passageOwners(db, k.season_id, kingdomId, 'offensive', now);
   const regions = await db.query<{ id: string; terrain: TerrainId; owner_kingdom_id: string | null }>(
     `select id, terrain, owner_kingdom_id from regions
-     where season_id = $1 and (owner_kingdom_id = $2 or id = $3 or id = $4)`,
-    [k.season_id, kingdomId, cmd.targetRegionId, cmd.fromRegionId],
+     where season_id = $1 and (owner_kingdom_id = $2 or id = $3 or id = $4 or owner_kingdom_id=any($5::uuid[]))`,
+    [k.season_id, kingdomId, cmd.targetRegionId, cmd.fromRegionId, transit],
   );
   const from = regions.find((r) => r.id === cmd.fromRegionId);
   const target = regions.find((r) => r.id === cmd.targetRegionId);
@@ -207,11 +212,17 @@ export async function previewMarch(
   );
   const clash = await seasonClashClock(db, k.season_id);
   const route = findRoute(
-    regions,
+    regions.filter(
+      (r) =>
+        r.id === from.id ||
+        r.id === target.id ||
+        (r.owner_kingdom_id === kingdomId ? !clash : r.owner_kingdom_id !== target.owner_kingdom_id),
+    ),
     edges
       .filter(
         (e) =>
           !clash ||
+          transit.length > 0 ||
           (e.region_a === from.id && e.region_b === cmd.targetRegionId) ||
           (e.region_b === from.id && e.region_a === cmd.targetRegionId),
       )
@@ -233,8 +244,13 @@ export async function previewMarch(
       : undefined;
   const pactInfo = pact && partner ? { pactPartner: partner, pactId: pact.id } : {};
   if (clash) {
-    if (route.path.length !== 2) throw new ApiError(409, 'no_road');
-    const times = planDailyClash(now, clash);
+    const times = planDailyClash(
+      now,
+      clash,
+      route.path.length > 2
+        ? planMarchTimes(now, route.hours, units, await seasonClock(db, k.season_id)).arrivesAt
+        : now,
+    );
     if (clash.endsAt !== null && times.arrivesAt >= clash.endsAt) throw new ApiError(409, 'season_closed');
     return { ...pactInfo, path: route.path, arrivesAt: times.arrivesAt, truceHours: 0 };
   }
@@ -587,6 +603,7 @@ export async function startMarch(
     const standing = !returning && 'armyId' in cmd ? await standingArmy(tx, kingdomId, cmd.armyId) : null;
     const origin = 'fromRegionId' in cmd ? cmd.fromRegionId : standing?.region_id;
     const context = returning ? await readRedirectMap(tx, returning) : null;
+    const transit = returning ? [] : await passageOwners(tx, seasonId, kingdomId, 'offensive', now);
     const regions =
       context?.regions ??
       (await tx.query<{
@@ -597,8 +614,8 @@ export async function startMarch(
       }>(
         `select r.id, r.terrain, r.owner_kingdom_id,
               exists(select 1 from kingdoms c where c.capital_region_id = r.id) as is_capital
-       from regions r where r.season_id = $1 and (r.owner_kingdom_id = $2 or r.id = $3 or r.id = $4)`,
-        [seasonId, kingdomId, cmd.targetRegionId, origin],
+       from regions r where r.season_id = $1 and (r.owner_kingdom_id = $2 or r.id = $3 or r.id = $4 or r.owner_kingdom_id=any($5::uuid[]))`,
+        [seasonId, kingdomId, cmd.targetRegionId, origin, transit],
       ));
     const from = regions.find((r) => r.id === origin);
     const target = regions.find((r) => r.id === cmd.targetRegionId);
@@ -647,8 +664,13 @@ export async function startMarch(
       redirect ??
       (from &&
         findRoute(
-          regions,
-          clash
+          regions.filter(
+            (r) =>
+              r.id === from.id ||
+              r.id === target.id ||
+              (r.owner_kingdom_id === kingdomId ? !clash : r.owner_kingdom_id !== target.owner_kingdom_id),
+          ),
+          clash && !transit.length
             ? edges.filter(
                 ({ a, b }) => (a === from.id && b === target.id) || (b === from.id && a === target.id),
               )
@@ -712,7 +734,11 @@ export async function startMarch(
       returning && redirect
         ? await redirectAttackTimes(tx, returning, redirect, units, now)
         : clash
-          ? planDailyClash(now, clash)
+          ? planDailyClash(
+              now,
+              clash,
+              route.path.length > 2 ? planMarchTimes(now, route.hours, units, clock).arrivesAt : now,
+            )
           : planMarchTimes(
               now,
               route.hours,
@@ -726,8 +752,24 @@ export async function startMarch(
       await betrayPact(tx, seasonId, kingdomId, target.owner_kingdom_id, now, cmd.previewPactId ?? null);
     if (returning) await supersedeReturn(tx, armyId);
     const legId = randomUUID();
+    if (cmd.campaignId) {
+      if (!clash || !target.owner_kingdom_id) throw new ApiError(409, 'campaign_unavailable');
+      await confirmCampaignMarch(
+        tx,
+        cmd.campaignId,
+        kingdomId,
+        target.id,
+        cmd.goal,
+        times.arrivesAt,
+        armyId,
+        legId,
+      );
+    }
     const initialAbroad =
-      redirect && context ? abroadOnRoad(redirect.path, 0, context.owned) : route.path.length === 2;
+      redirect && context
+        ? abroadOnRoad(redirect.path, 0, context.owned)
+        : route.path.length === 2 ||
+          regions.find((r) => r.id === route.path[1])?.owner_kingdom_id !== kingdomId;
     await tx.query(
       `update armies set status = 'marching', region_id = null, goal = $2, raid_action = $3,
          raid_target = $4, origin_region_id = $5, target_region_id = $6, path = $7,
@@ -773,7 +815,7 @@ export async function startMarch(
         times.arrivesAt,
         'marching',
       );
-    } else if (route.path.length > 2) {
+    } else if (route.path.length > 2 && !initialAbroad) {
       const cum = await cumulativeHours(tx, seasonId, route.path);
       // The destination is foreign. Upkeep doubles when the army takes the last road.
       const previous = route.path.at(-3);
@@ -865,8 +907,21 @@ export async function recallPactArmies(
   }
 }
 
+export async function recallCampaignMarch(
+  tx: Queryable,
+  kingdom: string,
+  army: string,
+  leg: string,
+  at: number,
+) {
+  const a = await lockArmy(tx, army);
+  if (a?.kingdom_id === kingdom && a.status === 'marching' && a.leg_id === leg && a.arrives_at.getTime() > at)
+    await turnHome(tx, a, at);
+}
+
 async function turnHome(tx: Queryable, a: ArmyLeg, now: UtcMillis): Promise<{ arrivesAt: number }> {
   const kingdomId = a.kingdom_id;
+  await withdrawCampaignMarch(tx, a.leg_id, kingdomId);
   {
     const clash = await seasonClashClock(tx, a.season_id);
     const clock = await seasonClock(tx, a.season_id);
@@ -1028,6 +1083,7 @@ async function completeWarningFor(
     dailyClash: clash,
   });
   await enqueuePush(tx, player, { ...msg, url: '/' });
+  if (clash) await warnDefensiveAllies(tx, a.season_id, defender, a.kingdom_id, at, msg);
   const [attacker] = await tx.query<{ name: string }>('select name from kingdoms where id = $1', [
     a.kingdom_id,
   ]);
@@ -1275,6 +1331,8 @@ export async function completeArrival(
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
   const isV5 = await seasonIsCombatV5(tx, a.season_id);
   const isV4 = !isV5 && (await seasonIsCombatV4(tx, a.season_id));
+  const aid = guardRemaining ? await defendingAid(tx, region.id, firesAt) : undefined;
+  let aidDeployed = false;
   const seed = newSeed();
   const simCfg = isV4 || isV5 ? undefined : await seasonBattleSim(tx, a.season_id);
   // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
@@ -1287,20 +1345,56 @@ export async function completeArrival(
     const d5 = await resolveRegionDefenceV5(tx, region.id, guardRemaining?.get(region.id));
     defence = d5;
     const attack = await resolveArmyAttackV5(tx, a.id, d5.arena);
-    fought = simulateBattleV5(attack, d5.side, d5.arena, seed);
+    const arena = aid ? { ...d5.arena, squadCap: d5.arena.squadCap + 1 } : d5.arena;
+    const side = aid ? reserveAidV5(arena, d5.side, aid, d5.militia) : d5.side;
+    aidDeployed = Boolean(aid);
+    fought = simulateBattleV5(attack, side, arena, seed);
   } else {
     const attack = await resolveArmyAttack(tx, a.id);
     const d = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
     defence = d;
     const arena = { terrain: ARENA_TERRAIN[region.terrain], fortLevel: d.fortLevel, fordKey: region.id };
+    let side = d.side;
+    if (aid) {
+      const board = isV4 ? BATTLE_SIM_V4.base.board : simCfg?.board;
+      if (!board) throw new Error('missing battle board for aid placement');
+      const { rows, cols } = board;
+      const col = Math.floor(aid.slot / rows);
+      const row = aid.slot % rows;
+      const canPlace = col < cols;
+      const local = canPlace
+        ? side.squads.map((s) => (s.col === col && s.row === row ? { ...s, col: null, row: null } : s))
+        : side.squads;
+      side = {
+        ...side,
+        squads: [
+          { unit: aid.unit, size: aid.count, col: canPlace ? col : null, row: canPlace ? row : null },
+          ...local,
+        ],
+      };
+      aidDeployed = true;
+    }
     fought = isV4
-      ? simulateBattleV4(attack, d.side, arena, seed)
-      : simulateBattle(attack, d.side, arena, seed, simCfg);
+      ? simulateBattleV4(
+          attack,
+          side,
+          arena,
+          seed,
+          aid ? { ...BATTLE_SIM_V4, maxSquadsPerSide: BATTLE_SIM_V4.maxSquadsPerSide + 1 } : undefined,
+        )
+      : simulateBattle(
+          attack,
+          side,
+          arena,
+          seed,
+          aid && simCfg ? { ...simCfg, maxSquads: simCfg.maxSquads + 1 } : simCfg,
+        );
   }
   const won = fought.result.winner === 'attacker';
   const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
   const garrison = await regionTroops(tx, region.id);
   let defenderLeft = survivorsOf(fought.result.defender);
+  let aidAlive = aid?.count ?? 0;
   if (guardRemaining) {
     // The guard is appended after regular garrison squads (or is the whole defence if empty).
     // Track per-squad alive & active state across logged deaths, heals, routs, and cohesion break pursuit,
@@ -1313,6 +1407,9 @@ export async function completeArrival(
       guardStart -= s.size;
     }
     if (guardStart !== 0) throw new Error('daily_clash: guard allocation mismatch');
+    const aidSquad = aidDeployed ? fought.log.squads.find((s) => s.side === 'defender') : undefined;
+    const trackedAid = aidSquad ? { alive: aidSquad.size, active: true } : undefined;
+    if (aidSquad && trackedAid) guardSquads.set(aidSquad.id, trackedAid);
     if (isSimV4Log(fought.log) || isSimV5Log(fought.log)) {
       // V4 and V5 logs share the event kinds used here (hit.killed, heal.back, death, rout, break).
       const pursuit = isSimV5Log(fought.log)
@@ -1368,6 +1465,11 @@ export async function completeArrival(
           }
         }
     }
+    if (aid && aidSquad && trackedAid) {
+      guardSquads.delete(aidSquad.id);
+      aidAlive = trackedAid.alive;
+      defenderLeft = { ...defenderLeft, [aid.unit]: (defenderLeft[aid.unit] ?? 0) - aidAlive };
+    }
     let guardAlive = 0;
     for (const g of guardSquads.values()) guardAlive += g.alive;
     if (guardAlive < 0 || guardAlive > defence.militia)
@@ -1375,14 +1477,13 @@ export async function completeArrival(
     guardRemaining.set(region.id, guardAlive);
     defenderLeft = { ...defenderLeft, levy: Math.max(0, (defenderLeft.levy ?? 0) - guardAlive) };
   }
+  const paidStart = { ...fought.result.defender.start };
+  if (aid && aidDeployed) paidStart[aid.unit] = (paidStart[aid.unit] ?? 0) - aid.count;
   const defenderSurvivors = guardRemaining
-    ? afterFight(
-        garrison,
-        { ...fought.result.defender.start, levy: (fought.result.defender.start.levy ?? 0) - defence.militia },
-        defenderLeft,
-      )
+    ? afterFight(garrison, { ...paidStart, levy: (paidStart.levy ?? 0) - defence.militia }, defenderLeft)
     : paidDefenceSurvivors(garrison, fought.result.defender.start, defenderLeft, defence.militia);
   const occupied = won && a.goal === 'occupy';
+  if (aid) await settleAid(tx, aid, aidAlive, occupied, firesAt);
   if (occupied) guardRemaining?.set(region.id, 0);
   if (!occupied || defenderId) {
     const retreat = occupied && defenderId ? await homeRegion(tx, defenderId, []) : undefined;
@@ -1391,6 +1492,16 @@ export async function completeArrival(
   if (occupied) await tx.query('delete from garrisons where region_id = $1', [region.id]);
 
   const effect: Record<string, unknown> = {};
+  const campaign = await campaignForBattle(tx, a.leg_id);
+  if (campaign) effect.campaignId = campaign;
+  if (aid && aidDeployed) {
+    effect.aid = {
+      senderId: aid.sender_id,
+      unit: aid.unit,
+      dispatched: aid.count,
+      lost: aid.count - aidAlive,
+    };
+  }
   let loot: Record<string, number> = {};
   if (won && a.goal === 'raid' && a.raid_action === 'loot' && defenderId) {
     const stock = await lockStock(tx, defenderId);
@@ -1409,6 +1520,7 @@ export async function completeArrival(
   }
   if (occupied) {
     await occupy(tx, a.season_id, region.id, a.kingdom_id, firesAt, defenderId);
+    await recallAidAfterOccupation(tx, region.id, firesAt);
     effect.occupied = true;
     if (defenderId) await rerouteOrphanedReturns(tx, defenderId, firesAt);
   }

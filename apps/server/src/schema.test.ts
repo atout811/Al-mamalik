@@ -58,12 +58,16 @@ describe('schema v2', () => {
       "select table_name from information_schema.tables where table_schema = 'public' order by 1",
     );
     expect(rows.map((r) => r.table_name)).toEqual([
+      'agreement_shipments',
+      'allied_aid',
       'armies',
       'army_units',
       'battle_shares',
       'battles',
       'build_queue',
+      'campaigns',
       'chronicle_entries',
+      'diplomatic_agreements',
       'formation_templates',
       'formations',
       'garrison_moves',
@@ -73,6 +77,7 @@ describe('schema v2', () => {
       'market_counters',
       'next_season_votes',
       'players',
+      'protection_clashes',
       'push_outbox',
       'push_subscriptions',
       'region_adjacency',
@@ -85,6 +90,7 @@ describe('schema v2', () => {
       'scheduled_events',
       'scouting_reports',
       'seasons',
+      'shared_scouts',
       'training_queue',
       'treaties',
     ]);
@@ -160,7 +166,7 @@ describe('schema v2', () => {
     expect(await slot(4, 'barracks', 1)).toBe(true);
   });
 
-  it('formations: one per region or army, ≤ 8 squads, cells on the 3×5 board', async () => {
+  it('formations: one per region or army, ≤ 48 squads, legacy and V5 coordinates', async () => {
     const kingdomId = kingdom(0).id;
     const region = kingdom(0).capitalRegionId;
     const formation = (cells: unknown, regionId: string | null = region) =>
@@ -180,7 +186,14 @@ describe('schema v2', () => {
     expect(await formation([squad(0, 0, 'dragon')])).toBe(true);
     expect(await formation([squad(0, 0, 'archer', 0)])).toBe(true);
     expect(await formation([{ unit: 'archer', col: 0, row: 0 }])).toBe(true);
-    expect(await formation(Array.from({ length: 9 }, (_, i) => squad(i % 3, i % 5)))).toBe(true);
+    const fineCells = Array.from({ length: 48 }, (_, i) => ({
+      unit: 'archer',
+      size: 3,
+      x: i % 12,
+      y: Math.floor(i / 12),
+    }));
+    expect(await formation([...fineCells, { unit: 'archer', size: 3, x: 0, y: 4 }])).toBe(true);
+    expect(await formation(fineCells, kingdom(1).capitalRegionId)).toBe(false);
     expect(await formation([], null)).toBe(true); // neither region nor army
     // A reserve squad has no position; catapult and cavalry are allowed by the Combat V2/V3 unit checks.
     expect(

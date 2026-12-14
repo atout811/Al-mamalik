@@ -37,6 +37,8 @@ import {
   type SimSideId,
   type StartMarchCommand,
   type AttackArmyCommand,
+  type ProposeCampaignCommand,
+  type DispatchAidCommand,
   type TerrainId,
   type BuildQueueEntryView,
   type KingdomEconomyView,
@@ -50,7 +52,14 @@ import {
   type SimUnit,
   type TrainingEntryView,
 } from '@mamalik/shared';
-import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
+import {
+  api,
+  ApiRequestError,
+  getPlaytestClock,
+  shareUrl,
+  type AidPreview,
+  type JournalEntry,
+} from '../api.ts';
 import { shareOrCopy } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
@@ -74,7 +83,11 @@ import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
 import { advisorPillBlock, computeNextAction } from './nextAction.ts';
-import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet } from './politicsCard.ts';
+import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } from './politicsCard.ts';
+import type { Block } from '../ui/panel/blocks.ts';
+import { agreementDetail, agreementSheet, agreementTitle, type AgreementEditor } from './agreementCard.ts';
+import { campaignDetail, campaignSheet, campaignSide } from './campaignCard.ts';
+import { aidPreviewSheet, aidSheet, aidStatus, defensivePartners, type AidDraft } from './aidCard.ts';
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
@@ -125,6 +138,7 @@ import {
   activeWarnings,
   arrivalText,
   attackOption,
+  availableAttackArmies,
   availableAttackRegions,
   goalsFor,
   leavesEmpty,
@@ -231,6 +245,17 @@ export function SeasonMapScreen({
   const [menuOpen, setMenuOpen] = useState(false);
   const audio = useAudioPreferences();
   const [shieldOpen, setShieldOpen] = useState(false);
+  const [campaignPeer, setCampaignPeer] = useState<string | null>(null);
+  const [campaignDraft, setCampaignDraft] = useState<ProposeCampaignCommand | null>(null);
+  const [agreementPeer, setAgreementPeer] = useState<string | null>(null);
+  const [agreementEditor, setAgreementEditor] = useState<AgreementEditor | null>(null);
+  const [aidReview, setAidReview] = useState<{
+    order: DispatchAidCommand;
+    preview: AidPreview;
+  } | null>(null);
+  const aidReviewGeneration = useRef(0);
+  const [aidDraft, setAidDraft] = useState<AidDraft | null>(null);
+  const [pactKind, setPactKind] = useState<PactKind>('nonAggression');
   const [pactRegionId, setPactRegionId] = useState<string | null>(null);
   const [decreeOpen, setDecreeOpen] = useState(false);
   // Today's decree, announced once per game day under the HUD (the full info is in the menu's "الموسم" row).
@@ -582,6 +607,7 @@ export function SeasonMapScreen({
             ...draftFor(id, m.target),
             counts,
             goal: m.goal,
+            campaignId: m.campaignId,
             raidAction: m.raidAction,
             burn: m.burn,
           });
@@ -689,6 +715,11 @@ export function SeasonMapScreen({
       dayBoundary,
       ...map.kingdoms.flatMap((k) => [k.shieldUntil ?? Infinity, k.betrayalUntil ?? Infinity]),
       ...(map.pacts ?? []).map((p) => p.endsAt),
+      ...(map.aid ?? []).flatMap((aid) => [aid.arrivesAt ?? Infinity, aid.clashAt]),
+      ...(map.agreements ?? []).map((offer) =>
+        offer.status === 'offered' ? offer.expiresAt : (offer.endsAt ?? Infinity),
+      ),
+      ...(map.campaigns ?? []).map((campaign) => campaign.clashAt),
     ];
     const next = Math.min(...deadlines.filter((at) => at > from));
     if (!Number.isFinite(next)) return;
@@ -697,7 +728,7 @@ export function SeasonMapScreen({
       Math.min(2_147_000_000, realDelay(next - gameNow()) + 100),
     );
     return () => window.clearTimeout(timer);
-  }, [map.decree, map.kingdoms, map.pacts, map.season, reload]);
+  }, [map.aid, map.agreements, map.campaigns, map.decree, map.kingdoms, map.pacts, map.season, reload]);
   useEffect(() => {
     scene.current?.setMap(map, fetchedAt.current);
   }, [map]);
@@ -1357,6 +1388,19 @@ export function SeasonMapScreen({
       case 'shield':
         setShieldOpen(false);
         return true;
+      case 'campaign':
+        setCampaignPeer(null);
+        setCampaignDraft(null);
+        return true;
+      case 'agreement':
+        setAgreementPeer(null);
+        setAgreementEditor(null);
+        return true;
+      case 'aid':
+        aidReviewGeneration.current += 1;
+        setAidReview(null);
+        setAidDraft(null);
+        return true;
       case 'pact':
         setPactRegionId(null);
         return true;
@@ -1424,6 +1468,7 @@ export function SeasonMapScreen({
     const goals = goalsFor(mapRef.current, target);
     return {
       ...draft,
+      campaignId: undefined,
       target,
       goal: goals.occupy ? 'occupy' : goals.raid ? 'raid' : null,
       raidAction: 'loot',
@@ -1556,6 +1601,7 @@ export function SeasonMapScreen({
       fromRegionId: m.from,
       targetRegionId: m.target,
       previewPactId: m.preview.pactId ?? null,
+      ...(m.campaignId ? { campaignId: m.campaignId } : {}),
       units: m.counts as StartMarchCommand['units'],
       goal: m.goal,
       ...(m.goal === 'raid'
@@ -1570,6 +1616,7 @@ export function SeasonMapScreen({
     const armyBody: AttackArmyCommand = {
       targetRegionId: body.targetRegionId,
       ...(m.redirect ? { redirect: true } : {}),
+      ...(m.campaignId ? { campaignId: m.campaignId } : {}),
       previewPactId: body.previewPactId,
       goal: body.goal,
       ...(body.raidAction ? { raidAction: body.raidAction } : {}),
@@ -1643,7 +1690,16 @@ export function SeasonMapScreen({
             setAttackEdit({ armyId: null });
             nav.open('editor');
           },
-          onGoal: (g) => setMarch((m) => (m ? { ...m, goal: g } : m)),
+          onCampaign: (id) => {
+            const plan = map.campaigns?.find((entry) => entry.id === id);
+            setMarch((m) =>
+              m
+                ? { ...m, campaignId: id, goal: plan ? campaignSide(plan, map.myKingdomId).role : m.goal }
+                : m,
+            );
+          },
+          onGoal: (g) =>
+            setMarch((m) => (m ? { ...m, campaignId: g === m.goal ? m.campaignId : undefined, goal: g } : m)),
           onRaidAction: (a) => setMarch((m) => (m ? { ...m, raidAction: a } : m)),
           onBurn: (b) => setMarch((m) => (m ? { ...m, burn: b } : m)),
           onExplain: (text) => say(text, 'bad'),
@@ -2105,6 +2161,65 @@ export function SeasonMapScreen({
       return other !== null && map.regions.some((r) => r.id === other && r.ownerId === map.myKingdomId);
     });
   const politics = kingdomPolitics(owner, map.kingdoms, pacts, now);
+  const aidTarget = map.regions.find((region) => region.id === aidDraft?.targetRegionId);
+  const allies = defensivePartners(map, now);
+  const regionAid = (map.aid ?? []).filter((aid) => aid.targetRegionId === selected);
+  const aidRequest = regionAid.find((aid) => aid.status === 'requested' && aid.senderId === myKingdomId);
+  const aidBlocks: Block[] = [];
+  const openCampaigns = (peer: string) => {
+    setCampaignPeer(peer);
+    setCampaignDraft(null);
+    nav.open('campaign');
+  };
+  const closeCampaigns = () => {
+    setCampaignPeer(null);
+    setCampaignDraft(null);
+    nav.close('campaign');
+  };
+  const openAgreements = (peer: string) => {
+    setAgreementPeer(peer);
+    setAgreementEditor(null);
+    nav.open('agreement');
+  };
+  const closeAgreements = () => {
+    setAgreementPeer(null);
+    setAgreementEditor(null);
+    nav.close('agreement');
+  };
+  const agreements = map.agreements ?? [];
+  const agreementPartner = (offer: (typeof agreements)[number]) =>
+    offer.proposerId === myKingdomId ? offer.recipientId : offer.proposerId;
+  const closeAid = () => {
+    aidReviewGeneration.current += 1;
+    setAidReview(null);
+    setAidDraft(null);
+    nav.close('aid');
+  };
+  if (selected && myKingdomId) {
+    for (const aid of regionAid) {
+      aidBlocks.push({ k: 'text', text: aidStatus(aid, map, now), size: 14 });
+    }
+    if (
+      map.season.dailyClash &&
+      (isMine ? allies.length > 0 : owner && allies.includes(owner.id)) &&
+      (regionAid.length === 0 || (!isMine && aidRequest))
+    ) {
+      aidBlocks.push({
+        k: 'button',
+        label: isMine ? 'اطلب نجدة' : 'ابعت نجدة',
+        onTap: () => {
+          setAidDraft({
+            targetRegionId: selected,
+            mode: isMine ? 'request' : 'dispatch',
+            unit: aidRequest?.unit ?? 'swordsman',
+            count: aidRequest?.count ?? 1,
+            slot: 0,
+          });
+          nav.open('aid');
+        },
+      });
+    }
+  }
   if (selected && !isMine && map.myKingdomId) {
     politics.push(
       ...scoutBlocks(
@@ -2122,15 +2237,74 @@ export function SeasonMapScreen({
           ),
       ),
     );
+    if (selRegion?.sharedScout) {
+      politics.push(
+        ...scoutBlocks(
+          selRegion.sharedScout,
+          false,
+          now,
+          map.season.clock?.speed ?? 1,
+          politicsBusy,
+          () => {},
+          'تقرير حليف',
+        ),
+      );
+    }
+    if (selRegion?.scout) {
+      const recipients = map.kingdoms.filter(
+        (kingdom) =>
+          kingdom.id !== myKingdomId &&
+          pacts.some(
+            (pact) =>
+              myKingdomId &&
+              pact.kingdoms.includes(myKingdomId) &&
+              pact.kingdoms.includes(kingdom.id) &&
+              timedActive(pact.endsAt, now),
+          ),
+      );
+      if (recipients.length) {
+        politics.push({
+          k: 'card',
+          title: 'شارك تقريرك',
+          children: recipients.map((kingdom) => ({
+            k: 'button',
+            label: kingdom.name,
+            disabled: politicsBusy,
+            onTap: () =>
+              void runPolitics(
+                () => api.shareRoomScout(roomId, selected, kingdom.id),
+                'التقرير اتبعت',
+                undefined,
+                'confirm',
+              ),
+          })),
+        });
+      }
+    }
     if (owner)
       politics.push({
         k: 'button',
-        label: 'عهد عدم اعتداء',
+        label: 'العهود',
         onTap: () => {
+          setPactKind('nonAggression');
           setPactRegionId(selected);
           nav.open('pact');
         },
       });
+  }
+  if (selected && !isMine && myKingdomId && owner) {
+    politics.push({
+      k: 'button',
+      label: 'الاتفاقات',
+      onTap: () => openAgreements(owner.id),
+    });
+    if (
+      map.season.dailyClash &&
+      (allies.includes(owner.id) ||
+        map.campaigns?.some((campaign) => campaignSide(campaign, myKingdomId).peer === owner.id))
+    ) {
+      politics.push({ k: 'button', label: 'الحملات', onTap: () => openCampaigns(owner.id) });
+    }
   }
   const foreign = selected && !isMine ? attackOption(map, selected) : null;
   const selTroops = countTotal(selRegion?.garrison ?? {});
@@ -2281,6 +2455,7 @@ export function SeasonMapScreen({
         },
         politics,
         ownTabs,
+        aidBlocks,
       )
     : null;
   const food = economy ? foodWarning(economy, now) : null;
@@ -2478,7 +2653,10 @@ export function SeasonMapScreen({
     inboxOpen ||
     journalOpen ||
     diwanOpen ||
-    pactRegionId
+    pactRegionId ||
+    agreementPeer ||
+    campaignPeer ||
+    aidDraft
   );
   const rawAdvisorAction = useMemo(
     () => computeNextAction(map, now, dismissedAdvice),
@@ -2791,19 +2969,192 @@ export function SeasonMapScreen({
               }}
             />
           )}
+          {campaignPeer && (
+            <PanelCanvas
+              mode="modal"
+              label="الحملات"
+              model={{
+                ...campaignSheet({
+                  map,
+                  now,
+                  allyId: campaignPeer,
+                  canPropose: allies.includes(campaignPeer),
+                  draft: campaignDraft,
+                  busy: politicsBusy,
+                  edit: setCampaignDraft,
+                  close: closeCampaigns,
+                  propose: (terms) =>
+                    void runPolitics(
+                      () => api.proposeRoomCampaign(roomId, terms),
+                      'عرض الحملة اتبعت',
+                      () => setCampaignDraft(null),
+                      'confirm',
+                    ),
+                  respond: (id, action) =>
+                    void runPolitics(
+                      () => api.respondToRoomCampaign(roomId, id, action),
+                      { accept: 'الحملة اتقبلت', decline: 'الحملة اترفضت', withdraw: 'الانسحاب اتسجل' }[
+                        action
+                      ],
+                      undefined,
+                      'confirm',
+                    ),
+                  plan: (campaign) => {
+                    const side = campaignSide(campaign, myKingdomId);
+                    const army = availableAttackArmies(map, side.target)[0];
+                    const source = army?.regionId ?? availableAttackRegions(map, side.target)[0]?.id;
+                    if (!source) {
+                      say('مفيش إقليم فيه جنود وعلى طريق لهدف الحملة.', 'bad');
+                      return;
+                    }
+                    setCampaignPeer(null);
+                    setCampaignDraft(null);
+                    nav.close('campaign', () =>
+                      beginMarch({
+                        ...draftFor(source, side.target),
+                        ...(army ? { armyId: army.id, counts: army.units ?? {} } : {}),
+                        goal: side.role,
+                        campaignId: campaign.id,
+                      }),
+                    );
+                  },
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {agreementPeer && (
+            <PanelCanvas
+              mode="modal"
+              label="الاتفاقات"
+              model={{
+                ...agreementSheet({
+                  map,
+                  now,
+                  peerId: agreementPeer,
+                  agreements: agreements.filter((offer) => agreementPartner(offer) === agreementPeer),
+                  editor: agreementEditor,
+                  busy: politicsBusy,
+                  edit: setAgreementEditor,
+                  close: closeAgreements,
+                  submit: ({ terms, counter }) =>
+                    void runPolitics(
+                      () =>
+                        counter
+                          ? api.respondToRoomAgreement(roomId, counter.id, {
+                              action: 'counter',
+                              terms,
+                              revision: counter.revision,
+                            })
+                          : api.proposeRoomAgreement(roomId, { otherKingdomId: agreementPeer, terms }),
+                      'العرض اتبعت',
+                      () => setAgreementEditor(null),
+                      'confirm',
+                    ),
+                  respond: (offer, action) =>
+                    void runPolitics(
+                      () =>
+                        api.respondToRoomAgreement(roomId, offer.id, { action, revision: offer.revision }),
+                      action === 'accept' ? 'الاتفاق اتقبل' : 'العرض اترفض',
+                      undefined,
+                      'confirm',
+                    ),
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {aidDraft && aidTarget && (
+            <PanelCanvas
+              mode="modal"
+              label="النجدة"
+              model={{
+                ...(aidReview
+                  ? aidPreviewSheet(
+                      aidReview.order,
+                      aidReview.preview,
+                      map,
+                      now,
+                      politicsBusy,
+                      () =>
+                        void runPolitics(
+                          () =>
+                            api.dispatchRoomAid(roomId, {
+                              ...aidReview.order,
+                              expectedClashAt: aidReview.preview.clashAt,
+                            }),
+                          'فرقة النجدة اتحركت',
+                          closeAid,
+                          'confirm',
+                        ),
+                      () => setAidReview(null),
+                      closeAid,
+                    )
+                  : aidSheet(
+                      aidDraft,
+                      map,
+                      aidTarget,
+                      now,
+                      politicsBusy,
+                      (next) => {
+                        aidReviewGeneration.current += 1;
+                        setAidDraft(next);
+                      },
+                      (order) => {
+                        const force = {
+                          targetRegionId: order.targetRegionId,
+                          count: order.count,
+                          unit: order.unit,
+                        };
+                        if (order.mode === 'request') {
+                          void runPolitics(
+                            () => api.requestRoomAid(roomId, { ...force, allyId: order.partyId }),
+                            'طلب النجدة اتبعت',
+                            closeAid,
+                            'confirm',
+                          );
+                          return;
+                        }
+                        if (politicsPending.current) return;
+                        politicsPending.current = true;
+                        setPoliticsBusy(true);
+                        const command = { ...force, fromRegionId: order.partyId, slot: order.slot };
+                        const generation = aidReviewGeneration.current;
+                        void api
+                          .previewRoomAid(roomId, command)
+                          .then(({ preview }) => {
+                            if (generation === aidReviewGeneration.current)
+                              setAidReview({ order: command, preview });
+                          })
+                          .catch((err: unknown) => {
+                            if (generation === aidReviewGeneration.current) say(errorMessage(err), 'bad');
+                          })
+                          .finally(() => {
+                            politicsPending.current = false;
+                            setPoliticsBusy(false);
+                          });
+                      },
+                      closeAid,
+                    )),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
           {pactRegionId && pactOwner && (
             <PanelCanvas
               mode="modal"
-              label="عهد عدم اعتداء"
+              label="العهود"
               model={{
                 ...pactSheet(
                   pactOwner.name,
                   myPact,
                   now,
                   politicsBusy,
-                  (hours) =>
+                  pactKind,
+                  setPactKind,
+                  (hours, kind) =>
                     void runPolitics(
-                      () => api.offerRoomPact(roomId, { regionId: pactRegionId, hours }),
+                      () => api.offerRoomPact(roomId, { regionId: pactRegionId, hours, kind }),
                       'طلب العهد اتبعت',
                       () => {
                         setPactRegionId(null);
@@ -2884,6 +3235,55 @@ export function SeasonMapScreen({
                   okAll: () => markSeen(),
                   now,
                   politicsBusy,
+                  actions: [
+                    ...(map.campaigns ?? [])
+                      .filter(
+                        (campaign) =>
+                          campaign.clashAt > now &&
+                          ((campaign.status === 'proposed' && campaign.recipientId === myKingdomId) ||
+                            (campaign.status === 'active' && !campaignSide(campaign, myKingdomId).army)),
+                      )
+                      .map((campaign) => ({
+                        title: 'حملة',
+                        detail: campaignDetail(campaign, map, now),
+                        label: 'راجع الحملة',
+                        open: () =>
+                          nav.close('inbox', () => {
+                            setInboxOpen(false);
+                            openCampaigns(campaignSide(campaign, myKingdomId).peer);
+                          }),
+                      })),
+                    ...agreements
+                      .filter(
+                        (offer) =>
+                          offer.status === 'offered' &&
+                          offer.expiresAt > now &&
+                          offer.awaitingId === myKingdomId,
+                      )
+                      .map((offer) => ({
+                        title: agreementTitle(offer.terms),
+                        detail: agreementDetail(offer.terms, map, now),
+                        label: 'راجع العرض',
+                        open: () =>
+                          nav.close('inbox', () => {
+                            setInboxOpen(false);
+                            openAgreements(agreementPartner(offer));
+                          }),
+                      })),
+                    ...(map.aid ?? []).map((aid) => ({
+                      title:
+                        map.regions.find((region) => region.id === aid.targetRegionId)?.name ??
+                        'إقليم الحليف',
+                      detail: aidStatus(aid, map, now),
+                      label: 'افتح الإقليم',
+                      open: () =>
+                        nav.close('inbox', () => {
+                          setInboxOpen(false);
+                          scene.current?.focusRegion(aid.targetRegionId);
+                          open(aid.targetRegionId, { tab: 'army' });
+                        }),
+                    })),
+                  ],
                   actOnPact: (id, action) =>
                     void runPolitics(
                       () => api.actOnRoomPact(roomId, id, action),
@@ -3019,7 +3419,7 @@ export function SeasonMapScreen({
               }}
             />
           )}
-          {card && !(pactRegionId && pactOwner) && (
+          {card && !campaignPeer && !agreementPeer && !aidDraft && !(pactRegionId && pactOwner) && (
             <PanelCanvas
               mode="modal"
               model={{ ...card, ...(toast ? { toast } : {}) }}

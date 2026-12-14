@@ -540,7 +540,10 @@ export class SeasonMapScene extends AtlasScene {
   private hasLiveProgress(): boolean {
     if (this.bars.length > 0 || this.queue.length > 0) return true;
     if (this.build?.hasPendingDock()) return true;
-    return this.view_.armies.some((a) => a.status !== 'idle');
+    return (
+      this.view_.armies.some((a) => a.status !== 'idle') ||
+      (this.view_.aid ?? []).some((aid) => aid.status === 'marching')
+    );
   }
 
   private setAmbientPaused(paused: boolean): void {
@@ -999,7 +1002,7 @@ export class SeasonMapScene extends AtlasScene {
     }
     this.drawMarks();
     this.trackMoves(prev, map, fetchedAt);
-    this.armies?.set(map.armies, map.warnings, fetchedAt);
+    this.armies?.set(map.armies, map.warnings, fetchedAt, map);
     this.armies?.update(gameNow());
     this.armyUi?.set();
     this.drawTargets();
@@ -1594,7 +1597,7 @@ export class SeasonMapScene extends AtlasScene {
     });
     this.drawMarks();
     this.trackMoves(null, this.view_, this.fetchedAt);
-    this.armies.set(this.view_.armies, this.view_.warnings, this.fetchedAt);
+    this.armies.set(this.view_.armies, this.view_.warnings, this.fetchedAt, this.view_);
     this.armyUi.set();
     if (this.pendingBusy) {
       this.build.setBusy(true);
@@ -2522,6 +2525,10 @@ export class SeasonMapScene extends AtlasScene {
     }
     if (this.build?.tap(sx, sy, this.tier === 'close' && !this.targets)) return;
     const army = this.targets ? null : (this.armies?.hit(x, y) ?? null);
+    if (army?.aid && army.lead.targetRegionId) {
+      this.onSelect(army.lead.targetRegionId);
+      return;
+    }
     if (army && this.onArmy) {
       this.onArmy(army);
       return;

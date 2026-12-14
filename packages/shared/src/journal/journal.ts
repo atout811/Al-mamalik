@@ -95,6 +95,7 @@ export interface JournalData {
   /** Season day, 1-based. */
   readonly dayNumber: number;
   readonly shielded?: readonly string[];
+  readonly campaigns?: readonly string[];
   readonly pacts?: readonly { a: string; b: string }[];
   readonly betrayals?: readonly { attacker: string; victim: string }[];
   readonly tomorrowDecree?: DailyDecree;
@@ -200,6 +201,7 @@ export function journalPoliticsLines(data: JournalData): string[] {
   if (data.tomorrowDecree)
     lines.push(`مرسوم بكرة · ${data.tomorrowDecree.title} · ${data.tomorrowDecree.line}`);
   if (data.shielded?.length) lines.push(`في درع غياب · ${data.shielded.join('، ')}`);
+  for (const campaign of data.campaigns ?? []) lines.push(campaign);
   for (const p of data.pacts ?? []) lines.push(`${p.a} و${p.b} عملوا عهد عدم اعتداء`);
   for (const b of data.betrayals ?? []) lines.push(`${b.attacker} نقض العهد مع ${b.victim}`);
   return lines;

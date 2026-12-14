@@ -56,6 +56,7 @@ export function scoutBlocks(
   speed: number,
   busy: boolean,
   send: () => void,
+  title = 'تقرير الكشّاف',
 ): Block[] {
   const blocks: Block[] = [];
   if (report) {
@@ -71,7 +72,7 @@ export function scoutBlocks(
     const majority = report.majority ? `، أغلبهم ${UNIT_PLURAL[report.majority]}` : '';
     blocks.push({
       k: 'card',
-      title: 'تقرير الكشّاف',
+      title,
       children: [
         {
           k: 'text',
@@ -101,6 +102,13 @@ export function scoutBlocks(
   return blocks;
 }
 
+export type PactKind = NonNullable<PublicPact['kind']>;
+export const PACT_LABEL: Record<PactKind, string> = {
+  nonAggression: 'عهد عدم اعتداء',
+  defensive: 'تحالف دفاعي',
+  full: 'تحالف كامل',
+};
+
 export function kingdomPolitics(
   owner: MapViewKingdom | undefined,
   kingdoms: readonly MapViewKingdom[],
@@ -120,7 +128,7 @@ export function kingdomPolitics(
       blocks.push({
         k: 'text',
         size: 14,
-        text: `عهد عدم اعتداء مع ${partner.name} لحد ${arrivalText(pact.endsAt, now)}${pact.cancelling ? ' · بيتفسخ' : ''}`,
+        text: `${PACT_LABEL[pact.kind ?? 'nonAggression']} مع ${partner.name} لحد ${arrivalText(pact.endsAt, now)}${pact.cancelling ? ' · بيتفسخ' : ''}`,
       });
   }
   return blocks;
@@ -131,42 +139,66 @@ export function pactSheet(
   pact: PublicPact | undefined,
   now: number,
   busy: boolean,
-  propose: (hours: (typeof NON_AGGRESSION.durations)[number]) => void,
+  kind: PactKind,
+  selectKind: (kind: PactKind) => void,
+  propose: (hours: (typeof NON_AGGRESSION.durations)[number], kind: PactKind) => void,
   cancel: () => void,
   close: () => void,
 ): PanelModel {
-  return {
-    title: 'عهد عدم اعتداء',
-    maxHeight: 0.65,
-    onClose: close,
-    blocks: pact
-      ? [
-          { k: 'text', text: `العهد مع ${name} شغّال لحد ${arrivalText(pact.endsAt, now)}`, size: 16 },
-          {
-            k: 'text',
-            text: 'لما تطلب الفسخ، العهد بيفضل شغّال لحد ما الإخطار يخلص أو ميعاد العهد ييجي.',
-            size: 14,
-          },
-          {
-            k: 'button',
-            label: 'أكّد طلب فسخ العهد',
-            color: 'red',
-            disabled: busy || pact.cancelling,
-            onTap: cancel,
-          },
-        ]
-      : [
-          {
-            k: 'text',
-            text: `اختار مدة العهد مع ${name}. الطلب بينتهي بعد ${arDigits(NON_AGGRESSION.proposalHours)} ساعة.`,
-            size: 14,
-          },
-          ...NON_AGGRESSION.durations.map((hours): Block => ({
-            k: 'button',
-            label: `ابعت طلب لمدة ${arDigits(hours)} ساعة`,
-            disabled: busy,
-            onTap: () => propose(hours),
-          })),
-        ],
-  };
+  const kinds = Object.keys(PACT_LABEL) as PactKind[];
+  const current = pact ? kinds.indexOf(pact.kind ?? 'nonAggression') : -1;
+  const choices = pact?.cancelling ? [] : kinds.slice(current + 1);
+  const selected = choices.includes(kind) ? kind : choices[0];
+  const blocks: Block[] = [];
+  if (pact) {
+    blocks.push({
+      k: 'text',
+      text:
+        PACT_LABEL[pact.kind ?? 'nonAggression'] + ' مع ' + name + ' لحد ' + arrivalText(pact.endsAt, now),
+      size: 16,
+    });
+  }
+  if (selected) {
+    blocks.push(
+      { k: 'heading', text: pact ? 'ترقية العهد' : 'عهد مع ' + name },
+      {
+        k: 'chips',
+        items: choices.map((choice) => ({
+          label: PACT_LABEL[choice],
+          on: selected === choice,
+          disabled: busy,
+          onTap: () => selectKind(choice),
+        })),
+      },
+      {
+        k: 'text',
+        text:
+          'لازم الطرف التاني يوافق. الطلب بينتهي بعد ' + arDigits(NON_AGGRESSION.proposalHours) + ' ساعة.',
+        size: 14,
+      },
+      ...NON_AGGRESSION.durations.map((hours): Block => ({
+        k: 'button',
+        label: 'ابعت طلب لمدة ' + arDigits(hours) + ' ساعة',
+        disabled: busy,
+        onTap: () => propose(hours, selected),
+      })),
+    );
+  }
+  if (pact) {
+    blocks.push(
+      {
+        k: 'text',
+        text: 'العهد بيفضل شغّال لحد ما إخطار الفسخ يخلص أو ميعاد العهد ييجي.',
+        size: 14,
+      },
+      {
+        k: 'button',
+        label: 'أكّد طلب فسخ العهد',
+        color: 'red',
+        disabled: busy || pact.cancelling,
+        onTap: cancel,
+      },
+    );
+  }
+  return { title: 'العهود', maxHeight: 0.8, onClose: close, blocks };
 }

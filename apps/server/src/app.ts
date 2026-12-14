@@ -1,5 +1,12 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import {
+  ProposeCampaignCommand,
+  RespondCampaignCommand,
+  ProposeAgreementCommand,
+  RespondAgreementCommand,
+  ShareScoutCommand,
+  RequestAidCommand,
+  DispatchAidCommand,
   BuildSiteCommand,
   AttackArmyCommand,
   PreviewArmyAttackCommand,
@@ -53,6 +60,10 @@ import {
 } from './services/march.ts';
 import { cancelTrain, orderTrain } from './services/train.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
+import { proposeCampaign, respondCampaign } from './services/campaigns.ts';
+import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
+import { shareScout } from './services/intel.ts';
+import { requestAid, dispatchAid, previewAid } from './services/aid.ts';
 import { changeShield, sendScout, proposePact, respondToPact } from './services/politics.ts';
 import {
   createTemplate,
@@ -353,6 +364,62 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     politicsRoute(req, async (k, at) => ({
       report: await sendScout(deps.db, k, ScoutCommand.parse(req.body).regionId, at),
     })),
+  );
+  app.post('/rooms/:roomId/campaigns', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      campaign: await proposeCampaign(deps.db, k, ProposeCampaignCommand.parse(req.body), at),
+    })),
+  );
+  app.post('/rooms/:roomId/campaigns/:campaignId', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      campaign: await respondCampaign(
+        deps.db,
+        k,
+        param(req, 'campaignId'),
+        RespondCampaignCommand.parse(req.body),
+        at,
+      ),
+    })),
+  );
+  app.post('/rooms/:roomId/agreements', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      agreement: await proposeAgreement(deps.db, k, ProposeAgreementCommand.parse(req.body), at),
+    })),
+  );
+  app.post('/rooms/:roomId/agreements/:agreementId', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      agreement: await respondToAgreement(
+        deps.db,
+        k,
+        param(req, 'agreementId'),
+        RespondAgreementCommand.parse(req.body),
+        at,
+      ),
+    })),
+  );
+  app.post('/rooms/:roomId/scout/share', (req) =>
+    politicsRoute(req, async (k, at) => {
+      const cmd = ShareScoutCommand.parse(req.body);
+      await shareScout(deps.db, k, cmd.recipientId, cmd.regionId, at);
+      return { ok: true };
+    }),
+  );
+  app.post('/rooms/:roomId/aid/request', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await requestAid(deps.db, k, RequestAidCommand.parse(req.body), at);
+      return { ok: true };
+    }),
+  );
+  app.post('/rooms/:roomId/aid/preview', (req) =>
+    politicsRoute(req, async (k, at) => ({
+      preview: await previewAid(deps.db, k, DispatchAidCommand.parse(req.body), at),
+    })),
+  );
+  app.post('/rooms/:roomId/aid/dispatch', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await dispatchAid(deps.db, k, DispatchAidCommand.parse(req.body), at);
+      return { ok: true };
+    }),
   );
   app.post('/rooms/:roomId/pacts', (req) =>
     politicsRoute(req, async (k, at) => ({

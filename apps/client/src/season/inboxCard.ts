@@ -163,15 +163,23 @@ export function inboxSheet(
     goRegion: (regionId: string) => void;
     now?: number;
     politicsBusy?: boolean;
+    actions?: readonly { title: string; detail: string; label: string; open: () => void }[];
     actOnPact?: (id: string, action: 'accept' | 'decline') => void;
     onSwitchJournal?: () => void;
     onSwitchDiwan?: () => void;
   },
 ): PanelModel {
   const plan = sheetPlan(inbox, loaded);
-  const blocks: Block[] = [];
+  const blocks: Block[] = (handlers.actions ?? []).map((action) => ({
+    k: 'card',
+    title: action.title,
+    children: [
+      { k: 'text', text: action.detail, size: 14 },
+      { k: 'button', label: action.label, onTap: action.open },
+    ],
+  }));
   if (plan.state === 'loading') blocks.push({ k: 'text', text: 'بنحمّل', center: true, tone: 'muted' });
-  else if (plan.state === 'empty')
+  else if (plan.state === 'empty' && blocks.length === 0)
     blocks.push({
       k: 'card',
       children: [{ k: 'text', text: 'مفيش جديد. كل النتايج اتقرت ✓', center: true }],

@@ -4,6 +4,7 @@
  * the client draws on each card.
  */
 import { z } from 'zod';
+import type { PactKind } from '../season/politics.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 
 export type InboxKind = InboxItemView['kind'];
@@ -59,10 +60,18 @@ export type InboxItemView =
         hours: number;
         expiresAt: number;
         marked?: boolean;
+        kind?: PactKind;
+        upgradeOf?: string | null;
       };
     }
-  | { id: string; kind: 'pact_notice'; createdAt: UtcMillis; data: { partnerName: string; endsAt: number } }
+  | {
+      id: string;
+      kind: 'pact_notice';
+      createdAt: UtcMillis;
+      data: { partnerName: string; endsAt: number; upgradedTo?: PactKind };
+    }
   | { id: string; kind: 'betrayal'; createdAt: UtcMillis; data: { attackerName: string } }
+  | { id: string; kind: 'agreement'; createdAt: UtcMillis; data: { message: string } }
   | { id: string; kind: 'season_end'; createdAt: UtcMillis; data: { winner: string | null } };
 
 export interface InboxView {
@@ -98,7 +107,14 @@ export function inboxLootText(loot: Readonly<Record<string, number>> | undefined
 }
 
 /** One headline and one detail line for a card. */
+const pactLabels: Record<PactKind, string> = {
+  nonAggression: 'عهد عدم اعتداء',
+  defensive: 'تحالف دفاعي',
+  full: 'تحالف كامل',
+};
+
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
+  if (item.kind === 'agreement') return { title: item.data.message, detail: '' };
   if (item.kind === 'season_end')
     return { title: 'الموسم خلص', detail: item.data.winner ? `ملك الموسم · ${item.data.winner}` : '' };
   if (item.kind === 'shield')
@@ -108,9 +124,11 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
   if (item.kind === 'scout') return { title: `فيه كشّاف اتشاف عند حدود ${item.data.regionName}`, detail: '' };
   if (item.kind === 'pact_offer')
     return {
-      title: `عهد عدم اعتداء من ${item.data.proposerName}`,
+      title: `${item.data.upgradeOf ? 'ترقية العهد إلى ' : ''}${pactLabels[item.data.kind ?? 'nonAggression']} من ${item.data.proposerName}`,
       detail: `${digits(item.data.hours)} ساعة${item.data.marked ? ' · ناقض العهد' : ''}`,
     };
+  if (item.kind === 'pact_notice' && item.data.upgradedTo)
+    return { title: `العهد مع ${item.data.partnerName} اتطوّر`, detail: pactLabels[item.data.upgradedTo] };
   if (item.kind === 'pact_notice')
     return { title: `فسخ العهد مع ${item.data.partnerName}`, detail: 'العهد لسه شغّال لحد ميعاد الفسخ' };
   if (item.kind === 'betrayal')

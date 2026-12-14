@@ -6,3 +6,5 @@ export const NON_AGGRESSION = {
   noticeHours: 12,
   markHours: 72,
 } as const;
+
+export const ALLIANCES = { maxDefensiveAllies: 2, maxFullGroup: 3 } as const;

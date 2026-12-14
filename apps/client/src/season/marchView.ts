@@ -5,12 +5,15 @@
 import {
   arrivalLabel,
   awakeBetween,
+  timedActive,
   ALL_SIM_UNITS,
   type SimCounts,
   type MapArmyView,
+  type AidView,
   type MapWarningView,
   type SeasonMapView,
 } from '@mamalik/shared';
+import { gameNow } from './gameClock.ts';
 import { seasonClock, setSeasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import type { Pt } from './mapGeometry.ts';
@@ -65,31 +68,59 @@ export function pointAlong(pts: readonly Pt[], t: number): { x: number; y: numbe
   return { x: first[0], y: first[1], angle: 0 };
 }
 
-/**
- * Lands a march from `fromId` may target (server rule: the target is adjacent, or reached through own regions
- * only, and is not mine). Seen land only.
- */
-export function marchTargets(map: SeasonMapView, fromId: string): string[] {
+/** Foreign land reachable on known roads, using only transit allowed for the final owner. */
+export function marchTargets(map: SeasonMapView, fromId: string, now = gameNow()): string[] {
   const me = map.myKingdomId;
-  const byId = new Map(map.regions.map((r) => [r.id, r]));
+  const byId = new Map(map.regions.map((region) => [region.id, region]));
+  if (!me || byId.get(fromId)?.ownerId !== me) return [];
+  const transit = new Set<string>();
+  if (!map.season?.dailyClash) transit.add(me);
+  for (const pact of map.pacts ?? []) {
+    if (pact.kind === 'full' && pact.kingdoms.includes(me) && timedActive(pact.endsAt, now)) {
+      for (const id of pact.kingdoms) if (id !== me) transit.add(id);
+    }
+  }
+  for (const agreement of map.agreements ?? []) {
+    if (
+      agreement.status === 'active' &&
+      agreement.proposerId === me &&
+      timedActive(agreement.endsAt, now) &&
+      agreement.terms.kind === 'passage' &&
+      (agreement.terms.purpose === 'offensive' || agreement.terms.purpose === 'all')
+    ) {
+      transit.add(agreement.recipientId);
+    }
+  }
   const next = new Map<string, string[]>();
   for (const [a, b] of map.roads) {
     next.set(a, [...(next.get(a) ?? []), b]);
     next.set(b, [...(next.get(b) ?? []), a]);
   }
-  const seen = new Set([fromId]);
-  const queue = [fromId];
-  const out = new Set<string>();
-  while (queue.length) {
-    const at = queue.shift() as string;
-    for (const n of next.get(at) ?? []) {
-      if (seen.has(n)) continue;
-      seen.add(n);
-      const r = byId.get(n);
-      if (!r || r.fog === 'unseen') continue;
-      if (r.ownerId !== null && r.ownerId === me) {
-        if (!map.season?.dailyClash) queue.push(n);
-      } else out.add(n);
+
+  const targetsFrom = (excluded: string | null): Set<string> => {
+    const seen = new Set([fromId]);
+    const queue = [fromId];
+    const targets = new Set<string>();
+    for (const at of queue) {
+      for (const id of next.get(at) ?? []) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const region = byId.get(id);
+        if (!region || region.fog === 'unseen') continue;
+        const owner = region.ownerId;
+        if (owner !== me && (excluded === null || owner === excluded)) targets.add(id);
+        if (owner !== null && owner !== excluded && transit.has(owner)) queue.push(id);
+      }
+    }
+    return targets;
+  };
+
+  const out = targetsFrom(null);
+  for (const owner of transit) {
+    if (owner === me) continue;
+    const reachable = targetsFrom(owner);
+    for (const id of out) {
+      if (byId.get(id)?.ownerId === owner && !reachable.has(id)) out.delete(id);
     }
   }
   return [...out].sort();
@@ -143,6 +174,7 @@ export interface ArmyGroup {
   chipAt: number | null;
   /** An own army carrying loot. */
   loot: boolean;
+  aid?: true;
 }
 
 export const segmentKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
@@ -189,6 +221,57 @@ export function groupArmies(
     });
   }
   return out.sort((x, y) => (x.key < y.key ? -1 : 1));
+}
+
+/** Reuses the army marker with the sender's livery, while keeping aid out of army commands. */
+export function aidMarchGroup(
+  aid: AidView,
+  color: number,
+  fetchedAt: number,
+): { group: ArmyGroup; path: string[] } | null {
+  const path = aid.path;
+  const from = path?.[0];
+  const to = path?.at(-1);
+  if (
+    aid.status !== 'marching' ||
+    !path ||
+    !from ||
+    !to ||
+    from === to ||
+    aid.arrivesAt === null ||
+    aid.departsAt === undefined
+  )
+    return null;
+  const clock = seasonClock();
+  const duration = awakeBetween(clock, aid.departsAt, aid.arrivesAt);
+  const elapsed = awakeBetween(clock, aid.departsAt, fetchedAt);
+  const lead: MapArmyView = {
+    id: aid.id,
+    kingdomId: aid.senderId,
+    color,
+    mine: true,
+    status: 'marching',
+    from,
+    to,
+    legEndsAt: aid.arrivesAt,
+    progress: duration > 0 ? Math.min(1, Math.max(0, elapsed / duration)) : 0,
+    size: 'small',
+    targetRegionId: aid.targetRegionId,
+    arrivesAt: aid.arrivesAt,
+    units: { [aid.unit]: aid.count },
+  };
+  return {
+    group: {
+      key: 'aid:' + aid.id,
+      lead,
+      armies: [lead],
+      kind: 'mine',
+      chipAt: aid.arrivesAt,
+      loot: false,
+      aid: true,
+    },
+    path,
+  };
 }
 
 export const SIZE_NAME: Record<MapArmyView['size'], string> = {

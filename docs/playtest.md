@@ -6,7 +6,9 @@
 starts a fresh isolated PGlite season with the experimental daily-clash activation flag. The harness checks
 that march battles occur at 21:00 Cairo and each daily journal contains that clash's battle count, alongside
 existing invariants. Verified run: 60 battles, 21 journals, zero violations. This does not enable the flag for
-real seasons, existing seasons, or the browser playtest; real-device and Postgres concurrency gates remain open.
+real or existing seasons. Real-device and Postgres concurrency gates remain open.
+
+For a new local browser season, use `pnpm playtest:start --players 4 --speed 1 --combat-v5 --daily-clash` with a fresh PLAYTEST_DIR. Verified 2026-12-15 in a 390×844 browser. The flag is opt-in and does not convert a resumed season.
 
 > **Schema v2 (step 1, 2026-12-01):** the v1 game routes and the bot CLI (`pnpm bot`) are gone. `playtest:start`
 > seeds a room + active season with one capital per bot, and scripted bots only check in. Use `--reset` once to
