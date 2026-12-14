@@ -10,6 +10,14 @@ import type Phaser from 'phaser';
 import { T_SHADOW } from '../ui/tsAssets.ts';
 
 type Loop = { s: Phaser.GameObjects.Sprite; x: number; y: number };
+type Glint = {
+  obj: Phaser.GameObjects.Image | Phaser.GameObjects.Arc;
+  x: number;
+  y: number;
+  baseScale: number;
+  phase: number;
+  drift: number;
+};
 type Smoke = {
   puffs: Phaser.GameObjects.Arc[];
   x: number;
@@ -18,10 +26,29 @@ type Smoke = {
   rise: number;
   size: number;
 };
+type CloudShadow = {
+  obj: Phaser.GameObjects.Ellipse;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  bounds: number;
+};
+type BirdFlock = {
+  g: Phaser.GameObjects.Graphics;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  phase: number;
+  bounds: number;
+};
 type Walker = {
   s: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Image | null;
   home: [number, number];
+  dest: [number, number] | null;
+  goingToDest: boolean;
   room: number;
   idle: string;
   move: string;
@@ -48,8 +75,11 @@ const PAD = 90;
 
 export class MapLife {
   private loops = new Map<LifeGroup, Loop[]>();
+  private glints = new Map<LifeGroup, Glint[]>();
   private smokes = new Map<LifeGroup, Smoke[]>();
   private walkers: Walker[] = [];
+  private cloudShadows: CloudShadow[] = [];
+  private flocks: BirdFlock[] = [];
   private lastCull = -1e9;
   private lastTime = 0;
   private paused = false;
@@ -69,30 +99,104 @@ export class MapLife {
     this.lastCull = -1e9;
   }
 
-  /** Rising puffs: pale chimney smoke or dark smoke over a fire. Returns the puffs (caller owns them). */
+  /** Rising puffs: warm visible chimney smoke or dark smoke over a fire. Returns the puffs (caller owns them). */
   smoke(x: number, y: number, kind: 'chimney' | 'fire', phase: number, group: LifeGroup) {
     const chimney = kind === 'chimney';
-    const puffs = [0, 1, 2].map((k) =>
+    const puffs = [0, 1, 2, 3].map((k) =>
       this.scene.add
         .circle(
-          x,
-          y - k * 8,
-          chimney ? 3 + k : 5 + k * 2,
-          chimney ? 0xf0e2c0 : 0x3a2210,
-          chimney ? 0.5 : 0.45,
+          x + k * 2,
+          y - k * 9,
+          chimney ? 4.2 + k * 1.4 : 5.5 + k * 2,
+          chimney ? 0xfff6e2 : 0x3a2210,
+          chimney ? 0.58 : 0.48,
         )
         .setDepth(3200 + y),
     );
     this.world.add(puffs);
     const list = this.smokes.get(group) ?? [];
-    list.push({ puffs, x, y, phase, rise: chimney ? 22 : 30, size: chimney ? 2.5 : 4 });
+    list.push({ puffs, x, y, phase, rise: chimney ? 38 : 42, size: chimney ? 3.8 : 4.5 });
     this.smokes.set(group, list);
     return puffs;
   }
 
-  /** Forget a group's loops and smoke (their objects are destroyed by the caller). */
+  /** Soft drifting cloud shadows gliding slowly across the island for depth and living-sky feel. */
+  addCloudShadows(worldSize: number, count = 6) {
+    if (typeof this.scene.add.ellipse !== 'function') return;
+    for (let k = 0; k < count; k++) {
+      const rx = 95 + ((k * 37) % 75);
+      const ry = rx * 0.52;
+      const x = ((k * 0.618 + 0.12) % 1) * worldSize;
+      const y = ((k * 0.381 + 0.18) % 1) * worldSize;
+      const obj = this.scene.add.ellipse(x, y, rx * 2, ry * 2, 0x1b3a3a, 0.085).setDepth(2500);
+      this.world.add(obj);
+      this.cloudShadows.push({
+        obj,
+        x,
+        y,
+        vx: 9 + (k % 3) * 2.5,
+        vy: 3.5 + (k % 2) * 1.5,
+        bounds: worldSize,
+      });
+    }
+  }
+
+  /** Small V-formation flocks of tiny pixel birds gliding gently over the island. */
+  addBirdFlocks(worldSize: number, count = 4) {
+    for (let k = 0; k < count; k++) {
+      const x = ((k * 0.29 + 0.2) % 1) * worldSize;
+      const y = ((k * 0.47 + 0.15) % 1) * worldSize;
+      const g = this.scene.add.graphics().setPosition(x, y).setDepth(2650);
+      this.world.add(g);
+      const flock: BirdFlock = {
+        g,
+        x,
+        y,
+        vx: 16 + (k % 3) * 4,
+        vy: -5 + (k % 2) * 10,
+        phase: k * 1.7,
+        bounds: worldSize,
+      };
+      this.drawFlock(flock, 0);
+      this.flocks.push(flock);
+    }
+  }
+
+  private drawFlock(f: BirdFlock, flap: number) {
+    const g = f.g;
+    g.clear();
+    const wingY = Math.sin(flap) * 2.2;
+    const offsets: readonly [number, number][] = [
+      [0, 0],
+      [-7, -5],
+      [-7, 5],
+      [-14, -9],
+    ];
+    for (const [ox, oy] of offsets) {
+      g.lineStyle(1.6, 0x2a1f18, 0.72);
+      g.lineBetween(ox - 3, oy + wingY, ox, oy);
+      g.lineBetween(ox, oy, ox + 3, oy + wingY);
+    }
+  }
+
+  /** Register a subtle periodic resource/water glint standing at world (x, y). */
+  glint(
+    obj: Phaser.GameObjects.Image | Phaser.GameObjects.Arc,
+    x: number,
+    y: number,
+    phase: number,
+    drift = 0,
+    group: LifeGroup = 'world',
+  ) {
+    const list = this.glints.get(group) ?? [];
+    list.push({ obj, x, y, baseScale: obj.scaleX || 1, phase, drift });
+    this.glints.set(group, list);
+  }
+
+  /** Forget a group's loops, glints and smoke (their objects are destroyed by the caller). */
   clear(group: LifeGroup) {
     this.loops.delete(group);
+    this.glints.delete(group);
     this.smokes.delete(group);
     if (group === 'walkers') {
       for (const w of this.walkers) {
@@ -103,7 +207,7 @@ export class MapLife {
     }
   }
 
-  /** A sheep or pawn that wanders within `room` of `home` (with optional `graze` idle anim). */
+  /** A sheep or pawn that wanders within `room` of `home` (or commutes to `dest` if given). */
   walker(
     idle: string,
     move: string,
@@ -112,6 +216,7 @@ export class MapLife {
     scale: number,
     speed: number,
     graze?: string,
+    dest?: [number, number],
   ) {
     if (!this.scene.textures.exists(idle) || !this.scene.textures.exists(move)) return;
     const s = this.scene.add
@@ -131,6 +236,8 @@ export class MapLife {
       s,
       shadow,
       home,
+      dest: dest ?? null,
+      goingToDest: true,
       room,
       idle,
       move,
@@ -187,28 +294,61 @@ export class MapLife {
           } else if (!on && a.isPlaying) a.pause();
         }
     }
+    for (const list of this.glints.values())
+      for (const gl of list) {
+        if (!seen(gl.x, gl.y)) continue;
+        const wave = Math.sin(time / 1600 + gl.phase);
+        const pulse = Math.max(0, wave);
+        gl.obj.setAlpha(0.18 + pulse * 0.62);
+        gl.obj.setScale(gl.baseScale * (0.85 + pulse * 0.3));
+        if (gl.drift > 0) gl.obj.setPosition(gl.x + Math.cos(time / 2400 + gl.phase) * gl.drift, gl.y);
+      }
     for (const list of this.smokes.values())
       for (const sm of list) {
         if (!seen(sm.x, sm.y)) continue;
+        const n = sm.puffs.length;
         sm.puffs.forEach((p, k) => {
-          const t = (time / 2400 + sm.phase + k / 3) % 1;
-          p.setPosition(sm.x + Math.sin(t * 6 + k) * 3, sm.y - t * sm.rise).setAlpha(0.55 * (1 - t));
-          p.setRadius(sm.size + t * sm.size * 1.8);
+          const t = (time / 3000 + sm.phase + k / n) % 1;
+          p.setPosition(sm.x + t * 14 + Math.sin(t * 5 + k) * 3.5, sm.y - t * sm.rise).setAlpha(
+            0.62 * (1 - t) * Math.min(1, t * 4),
+          );
+          p.setRadius(sm.size + t * sm.size * 1.9);
         });
       }
+    for (const cs of this.cloudShadows) {
+      cs.x = (cs.x + cs.vx * dt + cs.bounds) % cs.bounds;
+      cs.y = (cs.y + cs.vy * dt + cs.bounds) % cs.bounds;
+      cs.obj.setPosition(cs.x, cs.y);
+    }
+    for (const f of this.flocks) {
+      f.x = (f.x + f.vx * dt + f.bounds) % f.bounds;
+      f.y = (f.y + f.vy * dt + f.bounds) % f.bounds;
+      const vis =
+        f.x > view.x - PAD && f.x < view.right + PAD && f.y > view.y - PAD && f.y < view.bottom + PAD;
+      f.g.setVisible(vis);
+      if (vis) {
+        f.g.setPosition(f.x, f.y);
+        this.drawFlock(f, time / 160 + f.phase);
+      }
+    }
     for (const w of this.walkers) {
       if (!seen(w.s.x, w.s.y)) continue;
       if (!w.target) {
         if (time < w.until) continue;
-        const hash = (salt: number) => {
-          const v =
-            Math.sin((w.home[0] * 0.13 + w.home[1] * 0.07 + w.stepCount * 11.3 + salt) * 12.9898) *
-            43758.5453;
-          return v - Math.floor(v);
-        };
-        const a = hash(1) * Math.PI * 2;
-        const d = w.room * (0.25 + hash(2) * 0.5);
-        w.target = [w.home[0] + Math.cos(a) * d, w.home[1] + Math.sin(a) * d * 0.7];
+        if (w.dest) {
+          w.target = w.goingToDest ? w.dest : w.home;
+          w.goingToDest = !w.goingToDest;
+        } else {
+          const hash = (salt: number) => {
+            const v =
+              Math.sin((w.home[0] * 0.13 + w.home[1] * 0.07 + w.stepCount * 11.3 + salt) * 12.9898) *
+              43758.5453;
+            return v - Math.floor(v);
+          };
+          const a = hash(1) * Math.PI * 2;
+          const d = w.room * (0.25 + hash(2) * 0.5);
+          w.target = [w.home[0] + Math.cos(a) * d, w.home[1] + Math.sin(a) * d * 0.7];
+        }
         if (this.scene.anims.exists(w.move)) w.s.play(w.move);
       }
       const [tx, ty] = w.target;
@@ -241,6 +381,11 @@ export class MapLife {
       if (reduced) w.s.stop().setFrame(0);
       else if (!this.paused && this.scene.anims.exists(w.idle)) w.s.play(w.idle);
     }
+    for (const list of this.glints.values())
+      for (const gl of list) {
+        gl.obj.setAlpha(reduced ? 0.35 : 0.45).setScale(gl.baseScale);
+        if (gl.drift > 0) gl.obj.setPosition(gl.x, gl.y);
+      }
     for (const list of this.smokes.values())
       for (const sm of list)
         sm.puffs.forEach((p, k) => p.setPosition(sm.x, sm.y - k * 8).setAlpha(reduced ? 0.35 : 0.5));

@@ -243,6 +243,10 @@ vi.mock('phaser', () => {
           setDisplaySize: vi.fn(() => im),
           setAlpha: vi.fn(() => im),
           setDepth: vi.fn(() => im),
+          setX: vi.fn((nx: number) => {
+            im.x = nx;
+            return im;
+          }),
           setPosition: vi.fn(() => im),
           setVisible: vi.fn((v: boolean) => {
             im.visible = v;
@@ -686,5 +690,70 @@ describe('SeasonMapScene M2 optimizations', () => {
     scene.create();
     expect(priv.selected).toBe(1);
     expect(priv.target).not.toBeNull();
+  });
+
+  it('shows mid-zoom kingdom labels between closeZoom and nameZoomFull, and hides them at close/far extremes', () => {
+    const { scene } = makeScene(2, false);
+    const priv = scene as unknown as {
+      midKingdomLabels: { region: number; obj: { visible: boolean; setAlpha: ReturnType<typeof vi.fn> } }[];
+      zoomed: () => void;
+      zoom: number;
+    };
+    expect(priv.midKingdomLabels.length).toBeGreaterThan(0);
+
+    // Mid-zoom (0.92): kingdom titles visible at full alpha
+    priv.zoom = 0.92;
+    priv.zoomed();
+    expect(priv.midKingdomLabels.some((m) => m.obj.visible)).toBe(true);
+
+    // Close zoom (1.3): region names take over, mid-zoom kingdom titles hide
+    priv.zoom = 1.3;
+    priv.zoomed();
+    expect(priv.midKingdomLabels.every((m) => !m.obj.visible)).toBe(true);
+
+    // Far zoom (0.5): far chips take over, mid-zoom kingdom titles hide
+    priv.zoom = 0.5;
+    priv.zoomed();
+    expect(priv.midKingdomLabels.every((m) => !m.obj.visible)).toBe(true);
+  });
+
+  it('keeps gentle ambient diorama alive while map is open and pauses immediately under a sheet', () => {
+    const { scene } = makeScene(2, false);
+    const priv = scene as unknown as {
+      animate: (t: number) => void;
+      ambientPaused: boolean;
+      lastActivityAt: number;
+    };
+    priv.lastActivityAt = performance.now() - 5000;
+    priv.animate(2000);
+    expect(priv.ambientPaused).toBe(false);
+
+    scene.setDockHidden(true);
+    priv.animate(2200);
+    expect(priv.ambientPaused).toBe(true);
+
+    scene.setDockHidden(false);
+    priv.animate(2400);
+    expect(priv.ambientPaused).toBe(false);
+  });
+
+  it('spawns tap ripple and landmark micro-pop on region tap, and skips them under reduced motion', () => {
+    const { scene } = makeScene(2, false);
+    const priv = scene as unknown as {
+      tap: (x: number, y: number) => void;
+      geo: { centre: [number, number] };
+      tweens: { add: ReturnType<typeof vi.fn> };
+      reduced: boolean;
+    };
+    const [cx, cy] = priv.geo.centre;
+    priv.tweens.add.mockClear();
+    priv.tap(cx, cy);
+    // At least the tap ripple tween is triggered
+    expect(priv.tweens.add).toHaveBeenCalled();
+
+    priv.tweens.add.mockClear();
+    priv.reduced = true;
+    priv.tap(cx, cy);
+    expect(priv.tweens.add).not.toHaveBeenCalled();
   });
 });

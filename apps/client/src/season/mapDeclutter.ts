@@ -21,6 +21,57 @@ export function detailVisible(zoom: number, detailZoom: number, onSelected: bool
   return zoom >= detailZoom || onSelected;
 }
 
+/**
+ * Mid-zoom kingdom title opacity: visible between `closeZoom` and `nameZoomFrom` (while region names are hidden),
+ * then crossfades cleanly out as region names fade in between `nameZoomFrom` and `nameZoomFull`.
+ */
+export function midKingdomAlpha(
+  zoom: number,
+  closeZoom: number,
+  nameZoomFrom: number,
+  nameZoomFull: number,
+): number {
+  if (zoom < closeZoom || zoom >= nameZoomFull) return 0;
+  if (zoom <= nameZoomFrom) return 1;
+  return 1 - (zoom - nameZoomFrom) / Math.max(1e-6, nameZoomFull - nameZoomFrom);
+}
+
+/**
+ * Compute upper-arch world positions for a region's resource sites, clamped inside `room` and capped to an upper
+ * arc so even 5 capital sites stay clear of the bottom slots and nameplate.
+ */
+export function siteArcPositions(
+  [cx, cy]: Pt,
+  room: number,
+  count: number,
+  capital: boolean,
+  siteStep: number,
+): Pt[] {
+  if (count <= 0) return [];
+  const maxR = capital ? 72 : 56;
+  const minR = Math.min(room * 0.66, capital ? 50 : 40);
+  const radius = Math.max(minR, Math.min(room * 0.78, maxR));
+  const span = count > 1 ? Math.min(Math.PI * 1.12, (count - 1) * (siteStep / Math.max(1, radius))) : 0;
+  const yBias = capital ? -10 : -4;
+  const out: Pt[] = [];
+  for (let k = 0; k < count; k++) {
+    const a = -Math.PI / 2 + (count > 1 ? -span / 2 + (span * k) / (count - 1) : 0);
+    out.push([cx + Math.cos(a) * radius, cy + Math.sin(a) * radius + yBias]);
+  }
+  return out;
+}
+
+/** True when `pt` is at least `minDist` away from every point in `occupied`. */
+export function isClearOfPoints([x, y]: Pt, occupied: readonly Pt[], minDist: number): boolean {
+  const minSq = minDist * minDist;
+  for (const [ox, oy] of occupied) {
+    const dx = x - ox;
+    const dy = y - oy;
+    if (dx * dx + dy * dy < minSq) return false;
+  }
+  return true;
+}
+
 /** 'border': outer edge of a territory (different owner, neutral land, or coast). 'inner': same owner both sides. */
 export type EdgeKind = 'border' | 'inner';
 

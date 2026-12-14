@@ -179,7 +179,17 @@ export function paintGround(
       paintCitadelCourtyard(ctx, centre, radius);
     }
     if (terrain === 'river') paintRiver(ctx, centre, radius);
+    paintMeadowDetails(ctx, cell, centre, radius, terrain ?? 'plains', r.id);
+    if (r.isCapital && terrain !== 'great_citadel') {
+      paintCapitalCourtyard(ctx, centre, radius);
+    }
   });
+  // Soft sunlit coastal rim along the island's edge for depth.
+  ctx.strokeStyle = 'rgba(232, 218, 168, 0.26)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  trace(ctx, coast);
+  ctx.stroke();
   ctx.restore();
 
   const key = `season:ground:${geo.size}`;
@@ -244,7 +254,7 @@ function paintMountainPlateau(
   ctx.restore();
 }
 
-/** Subtle Arabesque warm sandy patches inside arid/plains regions, keeping the central landmark clear. */
+/** Subtle sunlit warm earth clearings inside arid/plains regions, using soft radial blends (no hard ovals). */
 function paintSandPatches(ctx: Ctx, cell: readonly Pt[], [cx, cy]: Pt, r: number, regionId: string) {
   const rng = createRng(`${regionId}:sand`);
   ctx.save();
@@ -254,15 +264,95 @@ function paintSandPatches(ctx: Ctx, cell: readonly Pt[], [cx, cy]: Pt, r: number
   const count = 3;
   for (let k = 0; k < count; k++) {
     const a = (k * 2.1 + rng.next() * 0.9) % (Math.PI * 2);
-    const dist = r * (0.42 + rng.next() * 0.34);
+    const dist = r * (0.4 + rng.next() * 0.34);
     const px = cx + Math.cos(a) * dist;
     const py = cy + Math.sin(a) * dist;
-    const rx = Math.max(8, r * (0.22 + rng.next() * 0.14));
-    const ry = rx * (0.55 + rng.next() * 0.25);
-    ctx.fillStyle = k % 2 === 0 ? 'rgba(222, 197, 142, 0.42)' : 'rgba(201, 174, 116, 0.36)';
+    const rad = Math.max(12, r * (0.28 + rng.next() * 0.16));
+    const grad = ctx.createRadialGradient(px, py, 2, px, py, rad);
+    grad.addColorStop(0, k % 2 === 0 ? 'rgba(226, 203, 148, 0.34)' : 'rgba(204, 178, 120, 0.28)');
+    grad.addColorStop(1, 'rgba(226, 203, 148, 0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.ellipse(px, py, rx, ry, a * 0.5, 0, Math.PI * 2);
+    ctx.arc(px, py, rad, 0, Math.PI * 2);
     ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Grounded warm limestone & packed-earth courtyard beneath every capital castle. */
+function paintCapitalCourtyard(ctx: Ctx, [cx, cy]: Pt, r: number) {
+  const rx = Math.max(30, Math.min(44, r * 0.52));
+  const ry = rx * 0.68;
+  ctx.save();
+  // Soft packed-earth apron fading into grass
+  const apron = ctx.createRadialGradient(cx, cy + 4, rx * 0.45, cx, cy + 4, rx * 1.28);
+  apron.addColorStop(0, 'rgba(184, 152, 102, 0.46)');
+  apron.addColorStop(0.7, 'rgba(184, 152, 102, 0.22)');
+  apron.addColorStop(1, 'rgba(184, 152, 102, 0)');
+  ctx.fillStyle = apron;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 4, rx * 1.28, ry * 1.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm stone plaza core
+  ctx.fillStyle = 'rgba(217, 194, 144, 0.72)';
+  ctx.strokeStyle = 'rgba(104, 72, 42, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 4, rx * 0.86, ry * 0.84, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle inner paving highlight
+  ctx.fillStyle = 'rgba(236, 222, 180, 0.48)';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 2, rx * 0.62, ry * 0.58, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Subtle hand-crafted grass tufts & tiny meadow wildflowers baked into the land (zero per-frame cost). */
+function paintMeadowDetails(
+  ctx: Ctx,
+  cell: readonly Pt[],
+  [cx, cy]: Pt,
+  r: number,
+  terrain: string,
+  regionId: string,
+) {
+  if (terrain === 'mountain' || terrain === 'great_citadel') return;
+  const rng = createRng(`${regionId}:meadow`);
+  ctx.save();
+  ctx.beginPath();
+  trace(ctx, cell);
+  ctx.clip();
+  const tufts = terrain === 'forest' ? 10 : 7;
+  ctx.strokeStyle = terrain === 'forest' ? 'rgba(38, 72, 34, 0.34)' : 'rgba(64, 104, 38, 0.32)';
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = 'round';
+  for (let k = 0; k < tufts; k++) {
+    const a = rng.next() * Math.PI * 2;
+    const d = r * (0.28 + rng.next() * 0.62);
+    const x = cx + Math.cos(a) * d;
+    const y = cy + Math.sin(a) * d;
+    ctx.beginPath();
+    ctx.moveTo(x - 2.5, y);
+    ctx.lineTo(x - 4, y - 3.5);
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - 4.5);
+    ctx.moveTo(x + 2.5, y);
+    ctx.lineTo(x + 4, y - 3);
+    ctx.stroke();
+  }
+  if (terrain === 'plains' || terrain === 'pasture' || terrain === 'river') {
+    for (let k = 0; k < 5; k++) {
+      const a = rng.next() * Math.PI * 2;
+      const d = r * (0.34 + rng.next() * 0.54);
+      const x = cx + Math.cos(a) * d;
+      const y = cy + Math.sin(a) * d;
+      ctx.fillStyle = k % 2 === 0 ? 'rgba(255, 244, 196, 0.65)' : 'rgba(255, 214, 92, 0.55)';
+      ctx.fillRect(x, y, 2, 2);
+    }
   }
   ctx.restore();
 }

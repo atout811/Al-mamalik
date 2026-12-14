@@ -97,12 +97,19 @@ type TabsHandle = {
     id: RegionTab;
     baseLabel: string;
     rect: SegmentedTabRect;
-    g: Phaser.GameObjects.Graphics;
+    bgOn: Patch;
+    bgOff: Patch;
     t: Phaser.GameObjects.Text;
     active: boolean;
     label: string;
   }[];
 };
+function fitPatch(p: Patch, w: number, h: number): Patch {
+  const sx = p.outW > w ? w / p.outW : 1;
+  const sy = p.outH > h ? h / p.outH : 1;
+  if (sx < 1 || sy < 1) p.setScale(p.scaleX * sx, p.scaleY * sy);
+  return p;
+}
 const tabsHandles = new WeakMap<Phaser.GameObjects.Container, TabsHandle>();
 
 /** Pinned 3-tab segmented bar (`topBar` block) in RTL order: الأرض والبناء · التدريب · الجيش. */
@@ -129,34 +136,44 @@ export function regionTabsBar(opts: {
         const active = item.id === tab;
         const count = item.id === 'build' ? buildBadge : item.id === 'train' ? trainBadge : armyCount;
         const label = count > 0 ? `${item.label} (${arDigits(count)})` : item.label;
-        const g = scene.add.graphics();
-        g.fillStyle(active ? 0x2d748f : 0xe8dcc0, 1).fillRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
-        g.lineStyle(2.5, active ? 0x1a485a : 0x8a6a3b, 1).strokeRoundedRect(
-          rect.x,
-          rect.y,
+        const bgOn = fitPatch(
+          new Patch(scene, 'btnBlue', rect.x, rect.y, rect.w, rect.h, 0.5),
           rect.w,
           rect.h,
-          10,
         );
-        const t = kitText(scene, rect.x + rect.w / 2, rect.y + rect.h / 2, label, {
+        const bgOff = fitPatch(
+          new Patch(scene, 'paper2', rect.x, rect.y, rect.w, rect.h, 0.5),
+          rect.w,
+          rect.h,
+        );
+        bgOn.visible = active;
+        bgOff.visible = !active;
+        const t = kitText(scene, rect.x + rect.w / 2, rect.y + rect.h / 2 - (active ? 2 : 0), label, {
           size: 13,
           bold: true,
-          color: active ? COLORS.cream : COLORS.ink,
+          color: COLORS.cream,
           align: 'center',
         }).setOrigin(0.5);
-        if (t.width > rect.w - 10) t.setScale((rect.w - 10) / t.width);
+        if (t.width > rect.w - 14) t.setScale((rect.w - 14) / t.width);
         const zone = scene.add
           .zone(rect.x, rect.y, rect.w, 46)
           .setOrigin(0, 0)
           .setInteractive({ useHandCursor: true });
-        zone.on('pointerdown', () => g.setAlpha(0.82));
-        zone.on('pointerout', () => g.setAlpha(1));
+        zone.on('pointerdown', () => {
+          bgOn.setAlpha(0.82);
+          bgOff.setAlpha(0.82);
+        });
+        zone.on('pointerout', () => {
+          bgOn.setAlpha(1);
+          bgOff.setAlpha(1);
+        });
         zone.on('pointerup', () => {
-          g.setAlpha(1);
+          bgOn.setAlpha(1);
+          bgOff.setAlpha(1);
           if (!scrolled()) ((latest().data as TabsData | undefined) ?? data).onTab(item.id);
         });
-        parent.add([g, t, zone]);
-        items.push({ id: item.id, baseLabel: item.label, rect, g, t, active, label });
+        parent.add([bgOff, bgOn, t, zone]);
+        items.push({ id: item.id, baseLabel: item.label, rect, bgOn, bgOff, t, active, label });
       });
       tabsHandles.set(parent, { items });
     },
@@ -170,19 +187,15 @@ export function regionTabsBar(opts: {
         const label = count > 0 ? `${it.baseLabel} (${arDigits(count)})` : it.baseLabel;
         if (active !== it.active) {
           it.active = active;
-          it.g.clear();
-          it.g
-            .fillStyle(active ? 0x2d748f : 0xe8dcc0, 1)
-            .fillRoundedRect(it.rect.x, it.rect.y, it.rect.w, it.rect.h, 10);
-          it.g
-            .lineStyle(2.5, active ? 0x1a485a : 0x8a6a3b, 1)
-            .strokeRoundedRect(it.rect.x, it.rect.y, it.rect.w, it.rect.h, 10);
-          it.t.setColor(active ? COLORS.cream : COLORS.ink);
+          it.bgOn.visible = active;
+          it.bgOff.visible = !active;
+          it.t.setY(it.rect.y + it.rect.h / 2 - (active ? 2 : 0));
+          it.t.setColor(COLORS.cream);
         }
         if (label !== it.label) {
           it.label = label;
           setKitText(it.t, label);
-          const maxW = it.rect.w - 10;
+          const maxW = it.rect.w - 14;
           it.t.setScale(it.t.width > maxW ? maxW / it.t.width : 1);
         }
       }
@@ -258,17 +271,24 @@ function patchCostPips(
 }
 
 type ActionPillHandle = {
-  bg: Phaser.GameObjects.Rectangle;
+  bgBlue: Patch;
+  bgRed: Patch;
+  bgGrey: Patch;
   t: Phaser.GameObjects.Text;
   w: number;
   tone: 'blue' | 'red' | 'grey' | 'good';
   onTap: () => void;
 };
 const actionPillHandles = new WeakMap<Phaser.GameObjects.Container, ActionPillHandle>();
-const pillFill = (tone: 'blue' | 'red' | 'grey' | 'good') =>
-  tone === 'red' ? 0x8a2a20 : tone === 'good' ? 0x2e6a3a : tone === 'grey' ? 0x6f685f : 0x2d748f;
 
-/** Compact pill action button (`>= 44 px` tall when standalone). */
+function applyActionTone(h: ActionPillHandle, tone: 'blue' | 'red' | 'grey' | 'good') {
+  h.bgBlue.visible = tone === 'blue' || tone === 'good';
+  h.bgRed.visible = tone === 'red';
+  h.bgGrey.visible = tone === 'grey';
+  h.t.setColor(COLORS.cream);
+}
+
+/** Compact Tiny Swords 9-slice action button (`>= 44 px` tall when standalone). */
 function actionPill(
   scene: Phaser.Scene,
   x: number,
@@ -281,18 +301,18 @@ function actionPill(
   onTap: () => void,
 ): Phaser.GameObjects.Container {
   const c = scene.add.container(x, y);
-  const bg = scene.add
-    .rectangle(w / 2, h / 2, w, h, pillFill(tone), 1)
-    .setRounded(9)
-    .setStrokeStyle(2, WORLD.ink, 1);
-  const t = kitText(scene, w / 2, h / 2, label, {
+  const bgBlue = fitPatch(new Patch(scene, 'btnBlue', 0, 0, w, h, 0.5), w, h);
+  const bgRed = fitPatch(new Patch(scene, 'btnRed', 0, 0, w, h, 0.5), w, h);
+  const bgGrey = fitPatch(new Patch(scene, 'paper2', 0, 0, w, h, 0.5), w, h);
+  const t = kitText(scene, w / 2, h / 2 - 2, label, {
     size: 13,
     bold: true,
     color: COLORS.cream,
     align: 'center',
   }).setOrigin(0.5);
-  if (t.width > w - 10) t.setScale((w - 10) / t.width);
-  const handle: ActionPillHandle = { bg, t, w, tone, onTap };
+  if (t.width > w - 14) t.setScale((w - 14) / t.width);
+  const handle: ActionPillHandle = { bgBlue, bgRed, bgGrey, t, w, tone, onTap };
+  applyActionTone(handle, tone);
   actionPillHandles.set(c, handle);
   const zone = scene.add.zone(0, 0, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
   zone.on('pointerdown', () => c.setAlpha(0.8));
@@ -301,7 +321,7 @@ function actionPill(
     c.setAlpha(1);
     if (!scrolled()) handle.onTap();
   });
-  c.add([bg, t, zone]);
+  c.add([bgGrey, bgRed, bgBlue, t, zone]);
   return c;
 }
 
@@ -314,11 +334,11 @@ function patchActionPill(
   if (!h) return;
   if (h.tone !== tone) {
     h.tone = tone;
-    h.bg.setFillStyle(pillFill(tone), 1);
+    applyActionTone(h, tone);
   }
   if (h.t.text !== label) {
     setKitText(h.t, label);
-    const maxW = h.w - 10;
+    const maxW = h.w - 14;
     h.t.setScale(h.t.width > maxW ? maxW / h.t.width : 1);
   }
 }

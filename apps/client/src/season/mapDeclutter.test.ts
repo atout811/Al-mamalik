@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { detailVisible, nameAlpha, nameScale, territoryEdgeRuns } from './mapDeclutter.ts';
+import {
+  detailVisible,
+  isClearOfPoints,
+  midKingdomAlpha,
+  nameAlpha,
+  nameScale,
+  siteArcPositions,
+  territoryEdgeRuns,
+} from './mapDeclutter.ts';
 import type { Pt } from './mapGeometry.ts';
 
 // Three unit squares in a row: A | B | C
@@ -72,5 +80,33 @@ describe('zoom bands', () => {
     expect(detailVisible(1.15, 1.4, false)).toBe(false);
     expect(detailVisible(1.15, 1.4, true)).toBe(true);
     expect(detailVisible(1.5, 1.4, false)).toBe(true);
+  });
+  it('crossfades mid-zoom kingdom titles cleanly between closeZoom and nameZoomFull', () => {
+    expect(midKingdomAlpha(0.7, 0.85, 1.0, 1.2)).toBe(0);
+    expect(midKingdomAlpha(0.9, 0.85, 1.0, 1.2)).toBe(1);
+    expect(midKingdomAlpha(1.1, 0.85, 1.0, 1.2)).toBeCloseTo(0.5);
+    expect(midKingdomAlpha(1.25, 0.85, 1.0, 1.2)).toBe(0);
+  });
+});
+
+describe('siteArcPositions & clearance', () => {
+  it('keeps 5 capital sites inside the region room and clear of the bottom nameplate zone', () => {
+    const pts = siteArcPositions([100, 100], 85, 5, true, 52);
+    expect(pts).toHaveLength(5);
+    for (const [x, y] of pts) {
+      expect(Math.hypot(x - 100, y - 90)).toBeLessThanOrEqual(73);
+      // Must stay well above the bottom slots (cy + 36) and nameplate (cy + 52)
+      expect(y).toBeLessThan(125);
+    }
+  });
+  it('clamps sites inside tight cells so they do not spill across borders', () => {
+    const pts = siteArcPositions([0, 0], 45, 3, false, 52);
+    for (const [x, y] of pts) {
+      expect(Math.hypot(x, y + 4)).toBeLessThanOrEqual(45 * 0.79);
+    }
+  });
+  it('checks clearance against occupied site points', () => {
+    expect(isClearOfPoints([10, 10], [[10, 20]], 20)).toBe(false);
+    expect(isClearOfPoints([10, 10], [[40, 10]], 20)).toBe(true);
   });
 });

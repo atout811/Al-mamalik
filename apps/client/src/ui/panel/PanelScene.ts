@@ -10,7 +10,6 @@ import {
   COLORS,
   FONTS,
   KitButton,
-  PANEL_PAD,
   Patch,
   TYPE,
   glyphSeal,
@@ -18,7 +17,6 @@ import {
   kitBanner,
   kitBar,
   kitIconButton,
-  kitPanel,
   kitRow,
   kitText,
   kitToast,
@@ -98,7 +96,7 @@ type PatchHandle =
   | {
       k: 'chips';
       block: Extract<Block, { k: 'chips' }>;
-      chips: { g: Phaser.GameObjects.Graphics; label: Phaser.GameObjects.Text; cw: number; rowH: number }[];
+      chips: { bgOn: Patch; bgOff: Patch; label: Phaser.GameObjects.Text; cw: number; rowH: number }[];
     }
   | {
       k: 'bar';
@@ -615,8 +613,10 @@ export class PanelScene extends Phaser.Scene {
     const sw = Math.min(w, MAX_W);
     const sx = (w - sw) / 2;
     const dismissable = !!this.model.onClose;
-    const headH = dismissable ? 64 : 60;
-    const inner = sw - 2 * PANEL_PAD;
+    const sidePad = 30;
+    const bottomPad = 50;
+    const headH = dismissable ? 68 : 64;
+    const inner = sw - 2 * sidePad;
     // Both body and topBar are built once; topBar is positioned and added after the frame for z-order.
     const bodyH = this.renderBlocks(this.model.blocks, 0, 0, inner, this.content, [], 0, this.bodyHandles);
     let topH = 0;
@@ -624,18 +624,18 @@ export class PanelScene extends Phaser.Scene {
     if (this.model.topBar?.length) {
       const bodyInputs = this.inputs;
       this.inputs = [];
-      bar = this.add.container(sx + PANEL_PAD, 0);
+      bar = this.add.container(sx + sidePad, 0);
       topH = this.renderBlocks(this.model.topBar, 0, 0, inner, bar, [], TOP_BASE, this.topHandles) + 8;
       this.inputs = bodyInputs;
     }
-    const needed = headH + topH + bodyH + PANEL_PAD + 12;
+    const needed = headH + topH + bodyH + bottomPad + 10;
     this.host.onMeasure(Math.ceil(needed));
     const cap = this.model.maxHeight ? Math.round(h * this.model.maxHeight) : h;
     const panelH = Math.min(needed, cap, h - (dismissable || this.mode === 'modal' ? 40 : 0));
     const top = h - panelH;
-    const vh = panelH - headH - topH - PANEL_PAD;
+    const vh = Math.max(40, panelH - headH - topH - bottomPad);
     this.frame = new Phaser.Geom.Rectangle(sx, top, sw, panelH);
-    this.view = { x: sx + PANEL_PAD, y: top + headH + topH, w: inner, h: vh };
+    this.view = { x: sx + sidePad, y: top + headH + topH, w: inner, h: vh };
     this.contentH = bodyH;
 
     if (dismissable || this.mode === 'modal') {
@@ -647,35 +647,29 @@ export class PanelScene extends Phaser.Scene {
         this.tweens.add({ targets: dim, alpha: SCRIM_ALPHA, duration: 220 });
       }
     }
-    const frame = kitPanel(this, sx, top, sw, panelH, 'paper');
+    const frame = new Patch(this, 'banner', sx, top, sw, panelH, 0.5);
     this.fixed.add(frame);
-    const title = kitText(this, sx + sw - PANEL_PAD - 4, top + headH / 2 + 4, this.model.title ?? '', {
-      size: 24,
-      font: 'display',
-      bold: true,
-      width: sw - 2 * PANEL_PAD - 70,
-    });
-    this.fixed.add(title);
+    if (this.model.title) {
+      const ribW = Math.min(Math.round((sw - 2 * sidePad - (dismissable ? 56 : 0)) / 0.68), 380);
+      const ribX = dismissable ? sx + sw / 2 + 18 : sx + sw / 2;
+      const rib = kitBanner(this, ribX, top + headH / 2 + 3, ribW, this.model.title, 'blue', 24);
+      rib.setScale(0.66);
+      this.fixed.add(rib);
+    }
     if (bar) {
-      bar.setPosition(sx + PANEL_PAD, top + headH);
+      bar.setPosition(sx + sidePad, top + headH);
       this.fixed.add(bar);
     }
     if (dismissable) {
-      this.fixed.add(
-        this.add
-          .graphics()
-          .fillStyle(0x8a6a3b, 0.8)
-          .fillRoundedRect(w / 2 - 21, top + 8, 42, 4, 2),
-      );
       const close = kitIconButton(
         this,
-        sx + PANEL_PAD + 22,
+        sx + sidePad + 16,
         top + headH / 2 + 2,
         iconKey(ICON.close),
         () => this.model.onClose?.(),
         { color: 'blue', shape: 'round' },
       );
-      close.setScale(0.8);
+      close.setScale(0.76);
       this.fixed.add(close);
     }
     if (!this.opened) {
@@ -925,10 +919,8 @@ export class PanelScene extends Phaser.Scene {
           width: w,
         });
         parent.add(l);
-        const g = this.add.graphics();
-        g.fillStyle(0xfbf3df, 1).fillRoundedRect(x, y + 28, w, 50, 8);
-        g.lineStyle(3, 0x8a6a3b, 1).strokeRoundedRect(x, y + 28, w, 50, 8);
-        parent.add(g);
+        const inputBg = new Patch(this, 'paper2', x, y + 28, w, 50, 0.5);
+        parent.add(inputBg);
         const m = parent.getWorldTransformMatrix();
         this.inputs.push({ id: b.id, x: m.tx + x + 4, y: m.ty + y + 32, w: w - 8, h: 42 });
         handles?.push({ k: 'input', block: b, labelText: l, x, w });
@@ -1009,7 +1001,7 @@ export class PanelScene extends Phaser.Scene {
     cy += this.renderBlocks(b.children, PAD, cy, w - 2 * PAD, sub, [...path, 'children'], 0, children);
     handles?.push({ k: 'card', block: b, children });
     const total = cy + PAD;
-    const bg = new Patch(this, 'paper', 0, 0, w, total, 1);
+    const bg = new Patch(this, 'paper', 0, 0, w, total, 0.5);
     sub.addAt(bg, 0);
     return Math.max(total, bg.outH);
   }
@@ -1028,7 +1020,8 @@ export class PanelScene extends Phaser.Scene {
     let cy = y;
     const tap = (j: number) => this.tapOf([...path, 'items', j]);
     const chipHandles: {
-      g: Phaser.GameObjects.Graphics;
+      bgOn: Patch;
+      bgOff: Patch;
       label: Phaser.GameObjects.Text;
       cw: number;
       rowH: number;
@@ -1044,15 +1037,15 @@ export class PanelScene extends Phaser.Scene {
         cy += rowH + 8;
       }
       const left = cx - cw;
-      const g = this.add.graphics();
-      g.fillStyle(it.on ? 0x3d6fa5 : 0xe8dcc0, 1).fillRoundedRect(0, 0, cw, rowH, 10);
-      g.lineStyle(3, it.on ? 0x1f3d63 : 0x8a6a3b, 1).strokeRoundedRect(0, 0, cw, rowH, 10);
-      label
-        .setPosition((cw - iconSpace) / 2, b.tiles ? 44 : rowH / 2)
-        .setColor(it.on ? COLORS.cream : COLORS.ink);
+      const on = !!it.on;
+      const bgOn = new Patch(this, 'btnBlue', 0, 0, cw, rowH, 0.5);
+      const bgOff = new Patch(this, 'paper2', 0, 0, cw, rowH, 0.5);
+      bgOn.visible = on;
+      bgOff.visible = !on;
+      label.setPosition((cw - iconSpace) / 2, b.tiles ? 44 : rowH / 2 - (on ? 2 : 0)).setColor(COLORS.cream);
       const maxLabelW = cw - 16 - iconSpace;
       if (label.width > maxLabelW) label.setScale(maxLabelW / label.width);
-      const c = this.add.container(left, cy, [g, label]);
+      const c = this.add.container(left, cy, [bgOff, bgOn, label]);
       if (it.icon) {
         const icon = this.add.image(
           b.tiles ? cw / 2 : cw - 23,
@@ -1073,7 +1066,7 @@ export class PanelScene extends Phaser.Scene {
         c.on('pointerup', tap(j));
       } else if (it.disabled) c.setAlpha(0.5);
       parent.add(c);
-      chipHandles.push({ g, label, cw, rowH });
+      chipHandles.push({ bgOn, bgOff, label, cw, rowH });
       cx = left - 8;
     });
     handles?.push({ k: 'chips', block: b, chips: chipHandles });
@@ -1096,16 +1089,15 @@ export class PanelScene extends Phaser.Scene {
     const mk = (cx: number, label: string, delta: number) => {
       const bw = 56;
       const off = delta < 0 ? b.value <= b.min : b.value >= b.max;
-      const g0 = this.add.graphics();
-      g0.fillStyle(delta < 0 ? 0xb8453b : 0x3d6fa5, 1).fillRoundedRect(0, 0, bw, 52, 10);
-      g0.lineStyle(3, delta < 0 ? 0x6e2a24 : 0x1f3d63, 1).strokeRoundedRect(0, 0, bw, 52, 10);
-      const t0 = kitText(this, bw / 2, 26, label, {
+      const bg0 = new Patch(this, delta < 0 ? 'btnRed' : 'btnBlue', 0, 0, bw, 52, 0.5);
+      const t0 = kitText(this, bw / 2, 24, label, {
         size: 20,
         bold: true,
         align: 'center',
         color: COLORS.cream,
+        stroke: '#1d2733',
       });
-      const c0 = this.add.container(cx - bw / 2, y + 32, [g0, t0]);
+      const c0 = this.add.container(cx - bw / 2, y + 32, [bg0, t0]);
       c0.setSize(bw, 52).setAlpha(off ? 0.4 : 1);
       c0.setInteractive(new Phaser.Geom.Rectangle(bw / 2, 26, bw, 52), Phaser.Geom.Rectangle.Contains);
       if (c0.input) c0.input.enabled = !off;
@@ -1122,10 +1114,7 @@ export class PanelScene extends Phaser.Scene {
       buttons.push({ c: c0, delta });
     };
     const mid = x + w / 2;
-    const g = this.add.graphics();
-    g.fillStyle(0xfbf3df, 1).fillRoundedRect(mid - 44, y + 32, 88, 52, 8);
-    g.lineStyle(3, 0x8a6a3b, 1).strokeRoundedRect(mid - 44, y + 32, 88, 52, 8);
-    parent.add(g);
+    parent.add(new Patch(this, 'paper2', mid - 44, y + 32, 88, 52, 0.5));
     const valText = kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center' });
     parent.add(valText);
     mk(mid - 44 - 8 - 28, '−', -step);
@@ -1291,10 +1280,9 @@ export class PanelScene extends Phaser.Scene {
           const pit = prev.items[j];
           if (!ch || !pit || !!it.on === !!pit.on) return;
           const on = !!it.on;
-          ch.g.clear();
-          ch.g.fillStyle(on ? 0x3d6fa5 : 0xe8dcc0, 1).fillRoundedRect(0, 0, ch.cw, ch.rowH, 10);
-          ch.g.lineStyle(3, on ? 0x1f3d63 : 0x8a6a3b, 1).strokeRoundedRect(0, 0, ch.cw, ch.rowH, 10);
-          ch.label.setColor(on ? COLORS.cream : COLORS.ink);
+          ch.bgOn.visible = on;
+          ch.bgOff.visible = !on;
+          ch.label.setColor(COLORS.cream);
         });
         h.block = b;
         return true;

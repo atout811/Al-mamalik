@@ -90,7 +90,15 @@ import {
   type Pt,
   type SeasonGeometry,
 } from './mapGeometry.ts';
-import { detailVisible, nameAlpha, nameScale, territoryEdgeRuns } from './mapDeclutter.ts';
+import {
+  detailVisible,
+  isClearOfPoints,
+  midKingdomAlpha,
+  nameAlpha,
+  nameScale,
+  siteArcPositions,
+  territoryEdgeRuns,
+} from './mapDeclutter.ts';
 import {
   ensureSiteTextures,
   SITE_ANIM,
@@ -149,16 +157,92 @@ const SLOT_ART: Record<SlotBuilding, TsBuilding> = {
 /** Landmark scale hierarchy: castles dominate, region houses sit mid-size, sites stay compact. */
 const CAPITAL_SCALE = 0.34;
 const HOUSE_SCALE = 0.27;
-/** Ambient map motion settles to 0 FPS after this idle window (or immediately behind a modal scrim). */
+/** Active 60 FPS window after interaction; after this, open-map ambient life drops to a gentle 12 FPS cadence. */
 const IDLE_SETTLE_MS = 1200;
+/** Gentle diorama cadence (~12 FPS) while idle on the open map; drops to 0 FPS under sheets or reduced motion. */
+const AMBIENT_FRAME_MS = 84;
 
-/** Ribbon quads (no overlap, so soft alpha stays even): dark earth edge, then a lighter centre; both taper at the ends. */
-function paintRoad(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], faint: boolean) {
+/** Trim `trimPx` off both ends of a polyline so roads stop cleanly at settlement courtyards instead of stabbing under castles. */
+function trimPolyline(pts: readonly Pt[], trimStart: number, trimEnd: number): Pt[] {
+  if (pts.length < 2) return [...pts];
+  const dists = [0];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1] as Pt;
+    const b = pts[i] as Pt;
+    dists.push((dists[i - 1] as number) + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const total = dists[dists.length - 1] as number;
+  if (total <= trimStart + trimEnd + 12) return [];
+  const sampleAt = (target: number): Pt => {
+    for (let i = 1; i < dists.length; i++) {
+      const d0 = dists[i - 1] as number;
+      const d1 = dists[i] as number;
+      if (target <= d1 || i === dists.length - 1) {
+        const t = d1 > d0 ? (target - d0) / (d1 - d0) : 0;
+        const a = pts[i - 1] as Pt;
+        const b = pts[i] as Pt;
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      }
+    }
+    return pts[pts.length - 1] as Pt;
+  };
+  const out: Pt[] = [sampleAt(trimStart)];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const d = dists[i] as number;
+    if (d > trimStart && d < total - trimEnd) out.push(pts[i] as Pt);
+  }
+  out.push(sampleAt(total - trimEnd));
+  return out;
+}
+
+/** Stroke a polyline as a hand-drawn cartographic dashed line (avoids harsh geometric Voronoi grids). */
+function strokeDashed(
+  g: Phaser.GameObjects.Graphics,
+  pts: readonly Pt[],
+  dash: number,
+  gap: number,
+  closed: boolean,
+) {
+  if (pts.length < 2) return;
+  const count = closed ? pts.length : pts.length - 1;
+  const period = dash + gap;
+  let carry = 0;
+  for (let i = 0; i < count; i++) {
+    const a = pts[i] as Pt;
+    const b = pts[(i + 1) % pts.length] as Pt;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 0.5) continue;
+    let d = 0;
+    while (d < len) {
+      const inPeriod = (carry + d) % period;
+      if (inPeriod < dash) {
+        const seg = Math.min(dash - inPeriod, len - d);
+        const t0 = d / len;
+        const t1 = (d + seg) / len;
+        g.lineBetween(a[0] + dx * t0, a[1] + dy * t0, a[0] + dx * t1, a[1] + dy * t1);
+        d += seg;
+      } else {
+        d += Math.min(period - inPeriod, len - d);
+      }
+    }
+    carry = (carry + len) % period;
+  }
+}
+
+/**
+ * Soft worn dirt footpath: trimmed cleanly outside settlement courtyards so roads never form a thick spiderweb
+ * through castles and resource sites. Stronger when `emph` is true (e.g. while planning a march).
+ */
+function paintRoad(g: Phaser.GameObjects.Graphics, rawPts: readonly Pt[], faint: boolean, emph = false) {
+  const pts = trimPolyline(rawPts, 38, 38);
+  if (pts.length < 2) return;
   const n = pts.length - 1;
-  const fade = (i: number) => Math.min(1, Math.min(i, n - i) / 4);
+  const fade = (i: number) => Math.min(1, Math.min(i, n - i) / 3);
   const side = (c: Pt, d: Pt, w: number, f: number): Pt => {
     const l = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1;
-    const k = (w / 2) * (0.25 + 0.75 * f);
+    const k = (w / 2) * (0.2 + 0.8 * f);
     return [(-(d[1] - c[1]) / l) * k, ((d[0] - c[0]) / l) * k];
   };
   const ribbon = (w: number, colour: number, alpha: number) => {
@@ -168,7 +252,7 @@ function paintRoad(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], faint: bo
       const o1 = side(pts[Math.max(0, i - 1)] as Pt, q, w, fade(i));
       const o3 = side(p, pts[Math.min(n, i + 2)] as Pt, w, fade(i + 1));
       const mid = (fade(i) + fade(i + 1)) / 2;
-      g.fillStyle(colour, alpha * (faint ? 0.3 : 1) * (0.15 + 0.85 * mid));
+      g.fillStyle(colour, alpha * (faint ? 0.32 : 1) * (0.15 + 0.85 * mid));
       g.fillPoints(
         [
           new Phaser.Math.Vector2(p[0] + o1[0], p[1] + o1[1]),
@@ -180,8 +264,9 @@ function paintRoad(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], faint: bo
       );
     }
   };
-  ribbon(ROAD.width + 3, ROAD.edge, 0.6);
-  ribbon(ROAD.width - 1, ROAD.colour, 0.95);
+  const w = emph ? ROAD.width : 3.4;
+  ribbon(w + 2.2, ROAD.edge, emph ? 0.42 : 0.26);
+  ribbon(w - 0.6, ROAD.colour, emph ? 0.88 : 0.56);
 }
 
 type Label = {
@@ -213,8 +298,10 @@ export class SeasonMapScene extends AtlasScene {
   private ui!: Phaser.Cameras.Scene2D.Camera;
   private closeObjects: Phaser.GameObjects.GameObject[] = [];
   private nameplates: Label[] = [];
+  private midKingdomLabels: { region: number; obj: Phaser.GameObjects.Container }[] = [];
   private details: DetailBadge[] = [];
   private farChips: FarChip[] = [];
+  private landmarks = new Map<number, Phaser.GameObjects.Image>();
   private clouds: { img: Phaser.GameObjects.Image; x: number; y: number; phase: number }[] = [];
   private sea: SeaLife | null = null;
   private life: MapLife | null = null;
@@ -289,6 +376,7 @@ export class SeasonMapScene extends AtlasScene {
   }[] = [];
   private builderPawns: Phaser.GameObjects.Sprite[] = [];
   private lastActivityAt = 0;
+  private lastAmbientTick = -1e9;
   private ambientPaused = false;
   private dockHidden_ = false;
   private pendingBusy = false;
@@ -902,6 +990,9 @@ export class SeasonMapScene extends AtlasScene {
       for (const p of this.nameplates) p.obj.destroy();
       this.nameplates = [];
       this.makeNameplates();
+      for (const m of this.midKingdomLabels) m.obj.destroy();
+      this.midKingdomLabels = [];
+      this.makeMidKingdomLabels();
       for (const f of this.farChips) {
         f.full.destroy();
         f.compact.destroy();
@@ -1112,6 +1203,7 @@ export class SeasonMapScene extends AtlasScene {
     for (const o of drop) o.destroy();
     this.houses = [];
     this.castles = [];
+    this.landmarks.clear();
     this.life?.clear('castles');
     const close = (o: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Visible) => {
       o.setVisible(this.tier !== 'far');
@@ -1139,9 +1231,10 @@ export class SeasonMapScene extends AtlasScene {
           .setOrigin(0.5, 0.85)
           .setScale(CAPITAL_SCALE)
           .setDepth(10 + cy);
+        this.landmarks.set(i, castle);
         // The owner's flag on the keep: colour plus symbol, the second cue at the close zoom.
         const flag = this.add
-          .sprite(cx + 30, cy - 48, wavingFlagKey(this, owner.color), 0)
+          .sprite(cx + 28, cy - 46, wavingFlagKey(this, owner.color), 0)
           .setOrigin(0.27, 0.92)
           .setScale(0.46)
           .setDepth(10.5 + cy);
@@ -1153,9 +1246,9 @@ export class SeasonMapScene extends AtlasScene {
         if (r.fog !== 'unseen') {
           if (this.textures.exists(GATE_KEY)) {
             const gate = this.add
-              .image(cx, cy + 12, GATE_KEY)
+              .image(cx, cy + 10, GATE_KEY)
               .setOrigin(0.5, 0.85)
-              .setScale(0.36)
+              .setScale(0.34)
               .setDepth(10.2 + cy);
             this.world.add(gate);
             this.castles.push(gate);
@@ -1163,9 +1256,9 @@ export class SeasonMapScene extends AtlasScene {
           }
           if (this.textures.exists(DOME_KEY)) {
             const dome = this.add
-              .image(cx - 26, cy + 2, DOME_KEY)
+              .image(cx - 28, cy + 1, DOME_KEY)
               .setOrigin(0.5, 0.85)
-              .setScale(0.32)
+              .setScale(0.3)
               .setDepth(10.1 + cy);
             this.world.add(dome);
             this.castles.push(dome);
@@ -1174,14 +1267,14 @@ export class SeasonMapScene extends AtlasScene {
           const bKey = arabBannerKey(owner.color);
           if (this.textures.exists(bKey)) {
             const banner = this.add
-              .image(cx - 28, cy - 2, bKey)
+              .image(cx - 32, cy - 4, bKey)
               .setOrigin(0.22, 0.92)
-              .setScale(0.44)
+              .setScale(0.42)
               .setDepth(10.4 + cy);
             this.world.add(banner);
             this.castles.push(banner);
             close(banner);
-            this.banners.push({ img: banner, x: cx - 28, y: cy - 2, ctrl: null });
+            this.banners.push({ img: banner, x: cx - 32, y: cy - 4, ctrl: null });
           }
           torches.push({ x: cx, y: cy + 6, kind: 'capital' });
         }
@@ -1200,6 +1293,7 @@ export class SeasonMapScene extends AtlasScene {
         .setOrigin(0.5, 0.85)
         .setScale(HOUSE_SCALE)
         .setDepth(10 + cy);
+      this.landmarks.set(i, house);
       this.world.add(house);
       close(house);
       this.houses.push(house);
@@ -1246,14 +1340,29 @@ export class SeasonMapScene extends AtlasScene {
 
     if (me) {
       this.view_.regions.forEach((r, i) => {
-        if (n >= 6 || spawned.has(r.id) || r.ownerId !== me.id || r.fog === 'unseen') return;
+        if (n >= 8 || r.ownerId !== me.id || r.fog === 'unseen') return;
         const c = this.geo.centres[i];
         const cell = this.geo.cells[i];
         if (!c || !cell) return;
-        n++;
         const room = innerRadius(cell, c) * 0.9;
-        const home: [number, number] = [c[0] + room * 0.35, c[1] + room * 0.45];
-        life.walker(idle, run, home, room, 0.2, 10);
+        const keepDoor: [number, number] = [c[0] + 10, c[1] + 14];
+        const sites = r.sites ?? [];
+        // Purposeful commuting villagers walking between the keep and active resource sites.
+        const maxCommuters = r.isCapital ? 2 : 1;
+        let added = 0;
+        for (let k = 0; k < sites.length && added < maxCommuters && n < 8; k++) {
+          const siteAt = this.sitePos.get(`${r.id}:${k}`);
+          if (!siteAt) continue;
+          const dest: [number, number] = [siteAt[0], siteAt[1] + 8];
+          life.walker(idle, run, keepDoor, room, 0.21, 13 + added * 2, undefined, dest);
+          n++;
+          added++;
+        }
+        if (added === 0 && !spawned.has(r.id) && n < 8) {
+          n++;
+          const home: [number, number] = [c[0] + room * 0.35, c[1] + room * 0.45];
+          life.walker(idle, run, home, room, 0.2, 10);
+        }
       });
     }
     for (const o of life.walkerObjects()) {
@@ -1436,6 +1545,8 @@ export class SeasonMapScene extends AtlasScene {
       this.world.add(seaTile);
     }
     this.life = new MapLife(this, this.world, () => this.reduced);
+    this.life.addCloudShadows(size, 7);
+    this.life.addBirdFlocks(size, 4);
     const ground = paintGround(this, this.geo, this.view_.regions);
     this.painted = !!ground;
     if (ground) this.world.add(ground);
@@ -1469,6 +1580,7 @@ export class SeasonMapScene extends AtlasScene {
     this.warningGfx = this.add.graphics().setDepth(2800);
     this.world.add(this.warningGfx);
     this.makeNameplates();
+    this.makeMidKingdomLabels();
     this.makeFarChips();
     this.drawBuilders();
     this.ownerSig = this.ownersSig();
@@ -1563,16 +1675,23 @@ export class SeasonMapScene extends AtlasScene {
         const colour = playerColor(owner.color);
         const own = mine !== null && r.ownerId === mine;
         const dim = r.fog === 'remembered';
-        fill.fillStyle(colour, dim ? 0.1 : own ? 0.22 : 0.16).fillPoints(pts, true);
-        // Only the kingdom's outer frontier gets the thick owner-colour line (each side draws its own, inset into
-        // its own cell, so two touching kingdoms both stay readable). Seams between two regions of the same
-        // kingdom are left to the normal thin seam below.
-        // strokePoints' third argument closes the path: an open run must pass false, or Phaser draws a
-        // segment from its last point back to its first, which lies along the shared inner seam.
+        // Lighter territory wash so the painted meadows, wildflowers and courtyards shine through.
+        fill.fillStyle(colour, dim ? 0.08 : own ? 0.15 : 0.11).fillPoints(pts, true);
+        // Cartographic territory frontier: wide soft inner colour glow + crisp inked outer line;
+        // same-owner inner edges become ultra-subtle dotted lines so the kingdom reads as one realm.
         for (const run of edgeRuns[i] ?? []) {
-          if (run.kind !== 'border') continue;
-          const line = this.poly(inset(run.pts, centre, 0.955));
-          bands.lineStyle(7, colour, dim ? 0.6 : 1).strokePoints(line, run.closed, run.closed);
+          if (run.kind === 'inner') {
+            seams.lineStyle(1.2, WORLD.ink, 0.12);
+            strokeDashed(seams, run.pts, 5, 7, run.closed);
+            continue;
+          }
+          const glowLine = this.poly(inset(run.pts, centre, 0.92));
+          bands
+            .lineStyle(15, colour, dim ? 0.07 : own ? 0.18 : 0.13)
+            .strokePoints(glowLine, run.closed, run.closed);
+          const line = this.poly(inset(run.pts, centre, 0.96));
+          bands.lineStyle(6.8, WORLD.ink, dim ? 0.2 : 0.34).strokePoints(line, run.closed, run.closed);
+          bands.lineStyle(4.2, colour, dim ? 0.62 : 0.95).strokePoints(line, run.closed, run.closed);
         }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
@@ -1582,7 +1701,10 @@ export class SeasonMapScene extends AtlasScene {
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.72)), true);
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.45)), true);
       }
-      seams.lineStyle(2, WORLD.ink, r.fog === 'unseen' ? 0.12 : 0.35).strokePoints(pts, true, true);
+      if (!owner || r.fog === 'unseen') {
+        seams.lineStyle(1.3, WORLD.ink, r.fog === 'unseen' ? 0.1 : 0.18);
+        strokeDashed(seams, cell, 6, 6, true);
+      }
     });
     bake.set('territory', [fill, seams, bands]);
   }
@@ -1627,9 +1749,9 @@ export class SeasonMapScene extends AtlasScene {
       const bOwned = my !== null && this.region(ib).ownerId === my;
       const pts = roadCurve(pa, pb, `${a}|${b}`);
       this.roadPts.set(segmentKey(a, b), { from: a, pts });
-      if (aOwned || bOwned) paintRoad(mine, pts, faint);
-      if (aOwned && bOwned && !faint) paintRoad(far, pts, true);
-      paintRoad(all, pts, faint);
+      if (aOwned || bOwned) paintRoad(mine, pts, faint, false);
+      if (aOwned && bOwned && !faint) paintRoad(far, pts, true, false);
+      paintRoad(all, pts, faint, true);
     }
     this.roadsOwn = mine;
     this.roadsAll = all;
@@ -1665,12 +1787,35 @@ export class SeasonMapScene extends AtlasScene {
       if (!cell || !centre) return;
       const room = innerRadius(cell, centre);
       const rng = createRng(`${r.id}:decor`);
-      if (r.terrain && r.fog !== 'unseen') this.decorate(r.terrain, centre, room, rng);
-      if (r.sites?.length && r.fog !== 'unseen') this.drawSites(r, centre, room, r.isCapital);
+      const occupied: Pt[] = [centre, [centre[0], centre[1] + (r.isCapital ? 48 : 40)]];
+      if (r.sites?.length && r.fog !== 'unseen') {
+        occupied.push(...this.drawSites(r, centre, room, r.isCapital));
+      }
+      if (r.terrain && r.fog !== 'unseen') this.decorate(r.terrain, centre, room, rng, occupied);
     });
   }
 
-  private decorate(terrain: string, [cx, cy]: Pt, room: number, rng: ReturnType<typeof createRng>) {
+  private decorate(
+    terrain: string,
+    [cx, cy]: Pt,
+    room: number,
+    rng: ReturnType<typeof createRng>,
+    occupied: readonly Pt[],
+  ) {
+    if (terrain === 'river') {
+      // Subtle water shimmer glints drifting gently along the stream.
+      const k = room * 0.48;
+      for (const [dx, dy, phase] of [
+        [-k * 0.45, k * 0.08, 0.4],
+        [k * 0.38, -k * 0.12, 2.5],
+      ] as const) {
+        const shimmer = this.add.circle(cx + dx, cy + dy, 2.4, WORLD.foam, 0.45).setDepth(5 + cy + dy);
+        this.world.add(shimmer);
+        this.closeObjects.push(shimmer);
+        this.props.push(shimmer);
+        this.life?.glint(shimmer, cx + dx, cy + dy, phase, 4);
+      }
+    }
     if (terrain === 'great_citadel') {
       if (this.textures.exists(DOME_KEY)) {
         const dome = this.add
@@ -1712,13 +1857,23 @@ export class SeasonMapScene extends AtlasScene {
             : terrain === 'ruins'
               ? ['ts:rock:1', 'ts:rock:3', 'ts:bush:3', 'ts:bush:4']
               : ['ts:bush:1', 'ts:bush:2', 'ts:bush:3', 'ts:bush:4'];
-    const count = terrain === 'forest' ? 5 : terrain === 'mountain' ? 4 : terrain === 'gold_mine' ? 3 : 2;
+    const count = terrain === 'forest' ? 4 : terrain === 'mountain' ? 3 : terrain === 'gold_mine' ? 2 : 2;
+    const placed: Pt[] = [...occupied];
     for (let k = 0; k < count; k++) {
-      // Decorations hug the territory's edge; the middle is for the sites and the nameplate.
-      const a = rng.next() * Math.PI * 2;
-      const d = room * (0.76 + rng.next() * 0.2);
-      const x = cx + Math.cos(a) * d;
-      const y = cy + Math.sin(a) * d;
+      // Decorations hug the territory's outer rim and stay clear of sites, landmarks and nameplates.
+      let pos: Pt | null = null;
+      for (let tries = 0; tries < 6; tries++) {
+        const a = rng.next() * Math.PI * 2;
+        const d = room * (0.76 + rng.next() * 0.18);
+        const cand: Pt = [cx + Math.cos(a) * d, cy + Math.sin(a) * d];
+        if (isClearOfPoints(cand, placed, 28)) {
+          pos = cand;
+          break;
+        }
+      }
+      if (!pos) continue;
+      const [x, y] = pos;
+      placed.push(pos);
       const key = rng.pick(keys);
       if (!this.textures.exists(key)) continue;
       const tree = key.startsWith('ts:tree');
@@ -1753,6 +1908,23 @@ export class SeasonMapScene extends AtlasScene {
           this.props.push(sh);
         }
       }
+      // Natural grove pairing: tuck a smaller companion tree beside forest trees for handcrafted silhouettes.
+      if (tree && k < 2) {
+        const cx2 = x + (k % 2 === 0 ? 13 : -13);
+        const cy2 = y + 5;
+        const subKey = rng.pick(keys);
+        if (this.textures.exists(subKey) && isClearOfPoints([cx2, cy2], occupied, 24)) {
+          const sub = this.add
+            .sprite(cx2, cy2, subKey, 0)
+            .setOrigin(0.5, 0.9)
+            .setScale(scale * 0.78)
+            .setDepth(10 + cy2);
+          this.world.add(sub);
+          this.closeObjects.push(sub);
+          this.props.push(sub);
+          this.life?.loop(sub, cx2, cy2);
+        }
+      }
     }
 
     // Arabesque date palms on plains, pasture, river, and gold_mine regions (clear of centre sites & roads)
@@ -1761,10 +1933,19 @@ export class SeasonMapScene extends AtlasScene {
       for (let p = 0; p < palmCount; p++) {
         const key = PALM_KEYS[(p + Math.floor(rng.next() * 2)) % PALM_KEYS.length] as string;
         if (!this.textures.exists(key)) continue;
-        const a = rng.next() * Math.PI * 2;
-        const d = room * (0.72 + rng.next() * 0.2);
-        const x = cx + Math.cos(a) * d;
-        const y = cy + Math.sin(a) * d;
+        let pos: Pt | null = null;
+        for (let tries = 0; tries < 6; tries++) {
+          const a = rng.next() * Math.PI * 2;
+          const d = room * (0.74 + rng.next() * 0.18);
+          const cand: Pt = [cx + Math.cos(a) * d, cy + Math.sin(a) * d];
+          if (isClearOfPoints(cand, placed, 30)) {
+            pos = cand;
+            break;
+          }
+        }
+        if (!pos) continue;
+        const [x, y] = pos;
+        placed.push(pos);
         const palm = this.add
           .image(x, y, key)
           .setOrigin(0.5, 0.92)
@@ -1783,20 +1964,17 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   /**
-   * Sites on an arc around the centre, opening downwards where the nameplate hangs. The castle or house sits
-   * in the middle; the arc keeps clear of it. Each site has its ★ on a small paper chip right under it.
+   * Sites on an upper arch around the centre, keeping clear of the castle/house, bottom slots and nameplate.
+   * Each site has its ★ on a small paper chip right under it. Returns placed world positions for decor clearance.
    */
-  private drawSites(r: MapViewRegion, [cx, cy]: Pt, room: number, capital: boolean) {
+  private drawSites(r: MapViewRegion, [cx, cy]: Pt, room: number, capital: boolean): Pt[] {
     const sites = r.sites ?? [];
     const n = sites.length;
-    const radius = Math.max(capital ? 60 : 50, Math.min(room * 0.82, capital ? 66 : 56));
-    const span = Math.min(Math.PI * 1.45, (n - 1) * (SITE_STEP / radius));
+    const spots = siteArcPositions([cx, cy], room, n, capital, SITE_STEP);
     const faded = r.fog === 'remembered' ? 0.7 : 1;
     const ri = this.view_.regions.indexOf(r);
     sites.forEach((s, k) => {
-      const a = -Math.PI / 2 + (n > 1 ? -span / 2 + (span * k) / (n - 1) : 0);
-      const x = cx + Math.cos(a) * radius;
-      const y = cy + Math.sin(a) * radius - 4;
+      const [x, y] = spots[k] ?? [cx, cy - 40];
       const icon = SITE_ICON[s.kind];
       const parts: Phaser.GameObjects.GameObject[] = [];
       const loop = SITE_ANIM[s.kind];
@@ -1816,6 +1994,11 @@ export class SeasonMapScene extends AtlasScene {
           const glow = this.add.sprite(0, -3, 'ts:goldglow', 0).setOrigin(0.5, 0.75).setScale(0.24);
           this.life?.loop(glow, x, y);
           parts.push(glow);
+        }
+        if (s.kind === 'gold_vein' || s.kind === 'iron_mine') {
+          const spark = this.add.circle(4, -8, 2.2, s.kind === 'gold_vein' ? 0xffe27a : 0xdce8f4, 0.55);
+          this.life?.glint(spark, x, y, ri * 1.1 + k * 2.1);
+          parts.push(spark);
         }
         if (this.levels.has(`${r.id}:${k}`)) this.siteImg.set(`${r.id}:${k}`, img);
       }
@@ -1845,6 +2028,7 @@ export class SeasonMapScene extends AtlasScene {
       this.world.add(marker);
       this.closeObjects.push(marker);
     });
+    return spots;
   }
 
   /*
@@ -1954,15 +2138,57 @@ export class SeasonMapScene extends AtlasScene {
       const rest = r.fog === 'remembered' ? 0.8 : 1;
       c.setData('rest', rest);
       this.hud.add(c);
-      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 46 : 40, name: true });
+      this.nameplates.push({ region: i, obj: c, dy: r.isCapital ? 52 : 42, name: true });
     });
   }
 
-  /** Place the nameplates for the current zoom and show the zoom-gated badges. */
+  /** Mid-zoom kingdom titles over each visible capital: fill the gap between far chips and close region names. */
+  private makeMidKingdomLabels() {
+    for (const k of this.view_.kingdoms) {
+      const idx = this.view_.regions.findIndex((r) => r.id === k.capitalRegionId);
+      const r = this.view_.regions[idx];
+      if (idx < 0 || !r || r.fog === 'unseen') continue;
+      const t = kitText(this, 0, 0, `‏${clipName(k.name, 14)}`, {
+        size: 15,
+        bold: true,
+        color: '#fff6d8',
+        stroke: '#1b1410',
+        align: 'center',
+      })
+        .setOrigin(0.5)
+        .setResolution(Math.min(2, Math.max(1, this.pixelRatio)));
+      const parts: Phaser.GameObjects.GameObject[] = [t];
+      if (typeof this.make?.graphics === 'function') {
+        parts.push(this.add.image(t.width / 2 + 12, 0, emblemIconKey(this, k.color)).setDisplaySize(16, 16));
+      } else {
+        parts.push(this.disc(t.width / 2 + 11, 0, 5.5, playerColor(k.color)));
+      }
+      const c = this.add.container(0, 0, parts).setVisible(false);
+      this.hud.add(c);
+      this.midKingdomLabels.push({ region: idx, obj: c });
+    }
+  }
+
+  /** Place the nameplates and mid-zoom kingdom titles for the current zoom and show zoom-gated badges. */
   private layoutNames(tier: 'close' | 'far') {
     this.applyDetail();
     const nameA = nameAlpha(this.zoom, NAME_ZOOM_FROM, NAME_ZOOM_FULL);
     const nameS = nameScale(this.zoom, NAME_SCALE_REF, NAME_SCALE_MIN, NAME_SCALE_MAX);
+    const midA = midKingdomAlpha(this.zoom, CLOSE_ZOOM, NAME_ZOOM_FROM, 1.1);
+    for (const m of this.midKingdomLabels) {
+      const c = this.geo.centres[m.region];
+      if (!c) continue;
+      const [sx, sy] = this.screen([c[0], c[1] - 66]);
+      const on =
+        tier === 'close' &&
+        midA > 0 &&
+        sx > -90 &&
+        sx < this.view.width + 90 &&
+        sy > TOP_INSET - 24 &&
+        sy < this.view.height - BOTTOM_INSET;
+      m.obj.setVisible(on);
+      if (on) m.obj.setPosition(sx, sy).setAlpha(midA);
+    }
     for (const p of this.nameplates) {
       const c = this.geo.centres[p.region];
       if (!c) continue;
@@ -2166,13 +2392,39 @@ export class SeasonMapScene extends AtlasScene {
       const idx = this.view_.regions.findIndex((r) => r.id === k.capitalRegionId);
       if (idx >= 0 && this.geo.centres[idx]) betrayed.push({ kingdomId: k.id, regionIdx: idx });
     }
-    const sig = `${burnedIds.join(',')}|${arcs.map((a) => a.key).join(',')}|${betrayed.map((b) => b.kingdomId).join(',')}`;
+    const pactArcs: { fromId: string; toId: string; key: string }[] = [];
+    const seenPacts = new Set<string>();
+    for (const p of this.view_.pacts ?? []) {
+      const [ka, kb] = p.kingdoms;
+      if (!ka || !kb) continue;
+      const capA = this.view_.kingdoms.find((k) => k.id === ka)?.capitalRegionId;
+      const capB = this.view_.kingdoms.find((k) => k.id === kb)?.capitalRegionId;
+      if (!capA || !capB || capA === capB) continue;
+      const key = capA < capB ? `${capA}=${capB}` : `${capB}=${capA}`;
+      if (seenPacts.has(key)) continue;
+      seenPacts.add(key);
+      pactArcs.push({ fromId: capA, toId: capB, key });
+    }
+    const sig = `${burnedIds.join(',')}|${arcs.map((a) => a.key).join(',')}|${pactArcs.map((a) => a.key).join(',')}|${betrayed.map((b) => b.kingdomId).join(',')}`;
     if (sig === this.farDramaKey) return;
     this.farDramaKey = sig;
 
     const g = this.farDramaGfx;
     if (g) {
       g.clear();
+      for (const pact of pactArcs) {
+        const a = centreById.get(pact.fromId);
+        const b = centreById.get(pact.toId);
+        if (!a || !b) continue;
+        const pts = roadCurve(a, b, pact.key);
+        // Dashed gold treaty line between allied capitals (docs/visual-language.md "Politics line").
+        for (let k = 0; k < pts.length - 1; k += 2) {
+          const p0 = pts[k] as Pt;
+          const p1 = pts[k + 1] as Pt;
+          g.lineStyle(5, WORLD.ink, 0.35).lineBetween(p0[0], p0[1], p1[0], p1[1]);
+          g.lineStyle(2.8, 0xffd54a, 0.92).lineBetween(p0[0], p0[1], p1[0], p1[1]);
+        }
+      }
       for (const id of burnedIds) {
         const c = centreById.get(id);
         if (!c) continue;
@@ -2299,9 +2551,13 @@ export class SeasonMapScene extends AtlasScene {
     }
     if (this.tier === 'far' && !this.targets) {
       // Far-zoom territories are smaller than a finger: fly in first, open the card on the next tap.
+      this.spawnTapRipple(x, y);
       this.focus(x, y, OPENING_ZOOM);
       return;
     }
+    this.spawnTapRipple(x, y);
+    this.popLandmark(i);
+    this.nudgeAboveSheet(i);
     const region = this.region(i);
     if (
       !this.targets &&
@@ -2315,6 +2571,52 @@ export class SeasonMapScene extends AtlasScene {
     this.selected = i;
     this.drawSelection();
     this.onSelect(region.id);
+  }
+
+  /** Crisp, short-lived ground ring where the player tapped so the map feels directly responsive. */
+  private spawnTapRipple(x: number, y: number) {
+    if (this.reduced || !this.world) return;
+    const ring = this.add.circle(x, y, 8, 0xfff3c4, 0.22).setStrokeStyle(2.5, 0xffd54a, 0.9).setDepth(4100);
+    this.world.add(ring);
+    this.tweens.add({
+      targets: ring,
+      scale: 2.6,
+      alpha: 0,
+      duration: 280,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+  }
+
+  /** Gentle tactile squash-and-pop on a tapped region's castle or house. */
+  private popLandmark(regionIdx: number) {
+    if (this.reduced) return;
+    const img = this.landmarks.get(regionIdx);
+    if (!img || !img.active) return;
+    const base = (img.getData('popBase') as number | undefined) ?? img.scaleX;
+    img.setData('popBase', base);
+    this.tweens.killTweensOf(img);
+    img.setScale(base * 1.07, base * 0.9);
+    this.tweens.add({
+      targets: img,
+      scaleX: base,
+      scaleY: base,
+      duration: 140,
+      ease: 'Back.easeOut',
+    });
+  }
+
+  /** If the tapped region sits in the lower half where the bottom sheet opens, gently frame it above the sheet. */
+  private nudgeAboveSheet(regionIdx: number) {
+    if (!this.ready || this.targets) return;
+    const c = this.geo.centres[regionIdx];
+    if (!c) return;
+    const [, sy] = this.screen(c);
+    const safeBottom = this.view.height * 0.52;
+    if (sy > safeBottom) {
+      const shiftWorld = (sy - this.view.height * 0.36) / Math.max(0.5, this.zoom);
+      this.focus(this.x, this.y + shiftWorld, this.zoom);
+    }
   }
 
   private routeOwnRegion(regionId: string, opts: { tab?: RegionTab; slot?: number }) {
@@ -2334,8 +2636,10 @@ export class SeasonMapScene extends AtlasScene {
     if (this.selected !== null) {
       const cell = this.geo.cells[this.selected];
       if (cell) {
-        g.lineStyle(9, WORLD.ink, 0.5).strokePoints(this.poly(cell), true, true);
-        g.lineStyle(5, 0xffffff, 1).strokePoints(this.poly(cell), true, true);
+        const pts = this.poly(cell);
+        g.fillStyle(0xffd54a, 0.1).fillPoints(pts, true);
+        g.lineStyle(9, WORLD.ink, 0.52).strokePoints(pts, true, true);
+        g.lineStyle(4.5, 0xfff3c4, 1).strokePoints(pts, true, true);
       }
     }
     // The picked region keeps its name, stars and levels even when zoomed out.
@@ -2351,10 +2655,9 @@ export class SeasonMapScene extends AtlasScene {
       worldSize: this.geo.size,
     });
     const busy = this.hasActiveMotionOrTransientWork();
-    const settleWindow = this.reduced || this.dockHidden_ ? 0 : IDLE_SETTLE_MS;
-    const settled = !busy && performance.now() - this.lastActivityAt >= settleWindow;
-    if (settled !== this.ambientPaused) this.setAmbientPaused(settled);
-    if (settled) {
+    const hardPause = this.reduced || this.dockHidden_;
+    if (hardPause) {
+      if (!this.ambientPaused) this.setAmbientPaused(true);
       if (this.targets && this.targetGfx) this.targetGfx.setAlpha(0.95);
       if (!this.dockHidden_ && this.hasLiveProgress() && time - this.lastProgressTick >= 1000) {
         this.lastProgressTick = time;
@@ -2370,6 +2673,14 @@ export class SeasonMapScene extends AtlasScene {
         markDirty(this.game);
       }
       return;
+    }
+    if (this.ambientPaused) this.setAmbientPaused(false);
+    const active = busy || performance.now() - this.lastActivityAt < IDLE_SETTLE_MS;
+    if (!active) {
+      // Gentle living-diorama cadence (~12 FPS) while admiring the open map: keeps flags, smoke, waves and glints alive cheaply.
+      if (time - this.lastAmbientTick < AMBIENT_FRAME_MS) return;
+      this.lastAmbientTick = time;
+      markDirty(this.game);
     }
     this.armies?.update(gameNow());
     this.armyUi?.update();
@@ -2390,6 +2701,9 @@ export class SeasonMapScene extends AtlasScene {
     this.atmosphere?.tick(time);
     this.syncBannerWind(time);
     if (this.targetGfx && this.targets) this.targetGfx.setAlpha(0.65 + 0.35 * Math.sin(time / 260));
+    if (this.selected !== null && this.selection) {
+      this.selection.setAlpha(0.78 + 0.22 * Math.sin(time / 420));
+    }
     // Clouds drift slowly over unknown land and sit a little above the ground (parallax with the camera).
     const mid = this.geo.size / 2;
     const px = (this.x - mid) * 0.05;
