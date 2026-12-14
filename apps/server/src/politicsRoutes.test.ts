@@ -201,6 +201,54 @@ it('warns before betraying, ends the pact, marks new offers and reports the publ
   expect((await map(B)).kingdoms.find((k) => k.id === mine().id)?.betrayalUntil).toBeNull();
 });
 
+it('turns a marching army home without a battle when the pact is accepted mid-march', async () => {
+  // TLA+ trace (specs/tla): A marches on B, B accepts A's pact, the battle used to run with no betrayal.
+  await giveTarget();
+  const pactId = await deal();
+  const res = await post('armies', march());
+  expect(res.statusCode).toBe(200);
+  const { armyId } = res.json().army as { armyId: string };
+  now += 1;
+  expect((await act(pactId, 'accept')).statusCode).toBe(200);
+  expect((await map()).armies.find((a) => a.id === armyId)?.status).toBe('returning');
+  expect((await map(B)).kingdoms.find((k) => k.id === mine().id)?.betrayalUntil).toBeNull();
+  expect(
+    await db.query("select 1 from push_outbox where player_id = $1 and body like '%رجع من غير معركة%'", [A]),
+  ).toHaveLength(1);
+  now += 24 * hour;
+  await processDueEvents(db, now);
+  expect(await db.query('select 1 from battles where army_id = $1', [armyId])).toHaveLength(0);
+  expect((await map()).armies.find((a) => a.id === armyId)).toBeUndefined();
+  const [row] = await db.query<{ owner: string }>(
+    'select owner_kingdom_id as owner from regions where id = $1',
+    [target()],
+  );
+  expect(row?.owner).toBe(theirs().id);
+});
+
+it('does not fight a pact partner who took the target while the army marched', async () => {
+  // TLA+ trace (specs/tla): the target changes hands to a pact partner before the army arrives.
+  const offer = await post('pacts', { regionId: theirs().capitalRegionId, hours: 48 });
+  const pactId = offer.json<{ pactId: string }>().pactId;
+  expect((await act(pactId, 'accept')).statusCode).toBe(200);
+  const res = await post('armies', march());
+  expect(res.statusCode).toBe(200);
+  const { armyId } = res.json().army as { armyId: string };
+  await giveTarget();
+  now += 24 * hour;
+  await processDueEvents(db, now);
+  expect(await db.query('select 1 from battles where army_id = $1', [armyId])).toHaveLength(0);
+  const [row] = await db.query<{ owner: string }>(
+    'select owner_kingdom_id as owner from regions where id = $1',
+    [target()],
+  );
+  expect(row?.owner).toBe(theirs().id);
+  expect((await map(B)).kingdoms.find((k) => k.id === mine().id)?.betrayalUntil).toBeNull();
+  expect(
+    await db.query("select 1 from push_outbox where player_id = $1 and body like '%أرض حليف%'", [A]),
+  ).toHaveLength(1);
+});
+
 it('settles the previous daily rate at the speed-scaled boundary and announces the next decree', async () => {
   const boundary = START + 6 * hour;
   // Base food rate with no decree: the capital's farmland plus the 1★ farm seeded below add up to 4 star-levels at L1.

@@ -25,6 +25,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
+import { recallPactArmies } from './march.ts';
 import { lockStock, writeStock } from './build.ts';
 import { seasonClock } from './clock.ts';
 import { addInbox } from './inbox.ts';
@@ -362,6 +363,8 @@ export async function respondToPact(
         iso(endsAt),
       ]);
       await pactDeadline(tx, seasonId, pact, 'active', endsAt);
+      // Decision 2026-12-14: signing a pact turns home every army either side has marching on the other.
+      await recallPactArmies(tx, seasonId, kingdomId, otherId, now);
     }
     await dismissOffer(tx, treatyId, now);
   });

@@ -763,3 +763,12 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 - The earlier combat boundary defers assembling battle and formation maps. Soldier art, terrain, map
   assets and their motion are part of the common identity and should be prepared for reuse across scenes.
   The combat agent keeps ownership of combat screen integration and behaviour.
+
+## 2026-12-14 — A pact signed mid-march sends the armies home (owner decision)
+
+- Found by the TLA+ model of the war core (`specs/tla/WarCore.tla`): an army sent before a pact was
+  accepted still fought on arrival, with no betrayal mark.
+- Hesham chose: accepting a non-aggression pact turns home, at once and without a battle, every army
+  either side has marching on the other's land, as if recalled. Nobody gets the betrayal mark.
+- Hesham confirmed the same rule on arrival: if the target region belongs to an active pact partner when
+  the army arrives (for example a partner took it during the march), the army goes home without a battle.

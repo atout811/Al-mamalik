@@ -828,8 +828,47 @@ export async function recallArmy(
     const a = await lockArmy(tx, armyId);
     if (!a || a.kingdom_id !== kingdomId) throw new ApiError(404, 'not_found');
     if (a.status !== 'marching') throw new ApiError(409, 'army_not_recallable');
-    const clash = await seasonClashClock(tx, a.season_id);
     if (now >= a.arrives_at.getTime()) throw new ApiError(409, 'army_not_recallable');
+    return turnHome(tx, a, now);
+  });
+}
+
+/**
+ * A pact was just signed (decision 2026-12-14): every army either side has marching on the other's land
+ * turns home at once, as if recalled, so pact partners never fight without a betrayal.
+ */
+export async function recallPactArmies(
+  tx: Queryable,
+  seasonId: string,
+  kingdomId: string,
+  otherId: string,
+  now: UtcMillis,
+): Promise<void> {
+  const rows = await tx.query<{ id: string }>(
+    `select a.id from armies a join regions r on r.id = a.target_region_id
+     where a.season_id = $1 and a.status = 'marching' and a.arrives_at > $4
+       and ((a.kingdom_id = $2 and r.owner_kingdom_id = $3) or (a.kingdom_id = $3 and r.owner_kingdom_id = $2))
+     order by a.id`,
+    [seasonId, kingdomId, otherId, iso(now)],
+  );
+  for (const { id } of rows) {
+    const a = await lockArmy(tx, id);
+    if (!a || a.status !== 'marching' || now >= a.arrives_at.getTime()) continue;
+    await turnHome(tx, a, now);
+    const player = await playerOf(tx, a.kingdom_id);
+    if (player)
+      await enqueuePush(tx, player, {
+        title: 'الجيش راجع',
+        body: 'اتمضى عهد عدم اعتداء، فالجيش رجع من غير معركة',
+        url: '/',
+      });
+  }
+}
+
+async function turnHome(tx: Queryable, a: ArmyLeg, now: UtcMillis): Promise<{ arrivesAt: number }> {
+  const kingdomId = a.kingdom_id;
+  {
+    const clash = await seasonClashClock(tx, a.season_id);
     const clock = await seasonClock(tx, a.season_id);
     const cum = await cumulativeHours(tx, a.season_id, a.path);
     let plan = recallPlan(toTimes(a), cum, now, clash ? { ...clock, truce: false } : clock);
@@ -902,7 +941,7 @@ export async function recallArmy(
       a.id,
     ]);
     return { arrivesAt: after?.arrives_at.getTime() ?? plan.arrivesAt };
-  });
+  }
 }
 
 async function scheduleHomeBorder(
@@ -1132,6 +1171,46 @@ async function burn(
 }
 
 /** Worker handler: the army reached its target. Idempotent (only a `marching` army fights, once). */
+/** After a fight that did not keep the army there (or no fight at all), it walks home with its cargo. */
+async function sendHomeFromTarget(
+  tx: Queryable,
+  a: ArmyLeg,
+  firesAt: UtcMillis,
+  loot: Record<string, number>,
+) {
+  const clash = await seasonClashClock(tx, a.season_id);
+  const back = clash
+    ? planDailyClash(a.departs_at.getTime(), clash, a.arrives_at.getTime()).returnsAt
+    : returnArrival(
+        a.departs_at.getTime(),
+        a.arrives_at.getTime(),
+        firesAt,
+        await seasonClock(tx, a.season_id),
+      );
+  const ev = await schedule(
+    tx,
+    a.season_id,
+    ARMY_RETURNS_EVENT,
+    { armyId: a.id, kingdomId: a.kingdom_id, legId: a.leg_id },
+    back,
+    `army_returns:${tripRef(a)}`,
+  );
+  const homeIndex = Math.max(0, a.path.lastIndexOf(a.origin_region_id));
+  const path = a.path.slice(homeIndex).reverse();
+  const cargo = Object.fromEntries(
+    STOCK_RESOURCES.map((r) => [r, (a.cargo?.[r] ?? 0) + (loot[r] ?? 0)]).filter(
+      ([, count]) => Number(count) > 0,
+    ),
+  );
+  await tx.query(
+    `update armies set status = 'returning', abroad = true, path = $2::jsonb, start_fraction = 0, departs_at = $3,
+       arrives_at = $4, cargo = $5::jsonb, scheduled_event_id = $6 where id = $1`,
+    [a.id, JSON.stringify(path), iso(firesAt), iso(back), JSON.stringify(cargo), ev],
+  );
+  await scheduleHomeBorder(tx, a, path, 0, firesAt, back);
+  await rerouteOrphanedReturns(tx, a.kingdom_id, firesAt);
+}
+
 export async function completeArrival(
   tx: Queryable,
   payload: Record<string, unknown>,
@@ -1170,6 +1249,20 @@ export async function completeArrival(
   }
 
   const defenderId = region.owner_kingdom_id;
+  // Decision 2026-12-14: land that now belongs to a pact partner is not fought; the army goes home.
+  if (defenderId && (await findActivePact(tx, a.season_id, a.kingdom_id, defenderId, firesAt))) {
+    await sendHomeFromTarget(tx, a, firesAt, {});
+    await resolveWarning(tx, tripRef(a), firesAt);
+    await recomputeEconomy(tx, a.kingdom_id, firesAt);
+    const player = await playerOf(tx, a.kingdom_id);
+    if (player)
+      await enqueuePush(tx, player, {
+        title: 'الجيش راجع',
+        body: `${region.name} بقت أرض حليف ليك بعهد عدم اعتداء، فالجيش رجع من غير معركة`,
+        url: '/',
+      });
+    return;
+  }
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
   const isV5 = await seasonIsCombatV5(tx, a.season_id);
   const isV4 = !isV5 && (await seasonIsCombatV4(tx, a.season_id));
@@ -1334,37 +1427,7 @@ export async function completeArrival(
     await standArmy(tx, a, region.id, firesAt);
     await depositCargo(tx, a, firesAt);
   } else {
-    const clash = await seasonClashClock(tx, a.season_id);
-    const back = clash
-      ? planDailyClash(a.departs_at.getTime(), clash, a.arrives_at.getTime()).returnsAt
-      : returnArrival(
-          a.departs_at.getTime(),
-          a.arrives_at.getTime(),
-          firesAt,
-          await seasonClock(tx, a.season_id),
-        );
-    const ev = await schedule(
-      tx,
-      a.season_id,
-      ARMY_RETURNS_EVENT,
-      { armyId: a.id, kingdomId: a.kingdom_id, legId: a.leg_id },
-      back,
-      `army_returns:${tripRef(a)}`,
-    );
-    const homeIndex = Math.max(0, a.path.lastIndexOf(a.origin_region_id));
-    const path = a.path.slice(homeIndex).reverse();
-    const cargo = Object.fromEntries(
-      STOCK_RESOURCES.map((r) => [r, (a.cargo?.[r] ?? 0) + (loot[r] ?? 0)]).filter(
-        ([, count]) => Number(count) > 0,
-      ),
-    );
-    await tx.query(
-      `update armies set status = 'returning', abroad = true, path = $2::jsonb, start_fraction = 0, departs_at = $3,
-         arrives_at = $4, cargo = $5::jsonb, scheduled_event_id = $6 where id = $1`,
-      [a.id, JSON.stringify(path), iso(firesAt), iso(back), JSON.stringify(cargo), ev],
-    );
-    await scheduleHomeBorder(tx, a, path, 0, firesAt, back);
-    await rerouteOrphanedReturns(tx, a.kingdom_id, firesAt);
+    await sendHomeFromTarget(tx, a, firesAt, loot);
   }
   await recomputeEconomy(tx, a.kingdom_id, firesAt);
   if (defenderId) await recomputeEconomy(tx, defenderId, firesAt);
