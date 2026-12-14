@@ -708,6 +708,7 @@ Owner asked: he dislikes the art's "overall feel" and wants features that make f
 - **Retention, observed in code:** vassalage/rebellion/new capital exist only as score fields, error codes and config; capitals are raid-only (decisions.md, first loop), so GDD §11 comeback can never trigger; only 3 season titles (king, war, defence), Fox and Merchant missing; no room-history screen.
 - **Retention ideas (hypothesis, needs real friends):** Book of Kings room history + Fox/Merchant titles; story-style shareable finale; push/vote to open the next season; cosmetic legacy (visual only); one pre-announced week-3 event (owner approval per event). Cross-review: grudge ledger is a shaming risk, keep betrayals as neutral story only; cut the wager, hold rotating themes.
 - **Owner decided (2026-12-14, see decisions.md):** draw Mamluk sprites, starting with a capital slice; comeback = raid-only capitals + small "last stand" (numbers to design); history = neutral story, no betrayal counters; build retention now (Book of Kings, Fox/Merchant titles, story finale, next-season vote) without a group test first.
+- **Owner decided (2026-12-15, see decisions.md):** stop drawing our own art; the capital slice is cancelled; stay with the Tiny Swords pack. Already-shipped drawn pieces stay unless the owner says otherwise.
 - **Needs no decision:** fix the clipped market button; sheets should not cover the targeted region.
 - Screenshots: scratchpad `art-review/` of this session (not durable).
 

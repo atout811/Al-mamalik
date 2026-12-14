@@ -796,3 +796,10 @@ From the 2026-12-14 art and retention review (findings in `progress.md`, Design 
   only as factual story lines, with no counters and no "most betrayed" rankings.
 - **Retention:** build now, without a group test first: Book of Kings room history, the missing Fox and
   Merchant titles (GDD §12), a story-style shareable finale, and a push and vote to open the next season.
+
+## 2026-12-15 — Stay with the pack; no new drawn art (owner decision)
+
+Supersedes the **Art source** line of the 2026-12-14 entry. The owner: every time we draw our own art the
+result is worse than the pack. So we do not draw new sprites (no Mamluk capital slice). New visuals come from
+the free Tiny Swords pack. Work on the overall art feel uses layout, borders, sheet size and how the pack is
+used. Art pieces we already drew and shipped (Mamluk units, loading screen) are not changed by this entry.

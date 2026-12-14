@@ -74,7 +74,7 @@ We use the **free Tiny Swords pack** by Pixel Frog (<https://pixelfrog-assets.it
 It is "name your own price" at $0. The licence allows commercial use and editing, credit is optional, and
 redistributing or reselling the assets, or using them to train AI, is not allowed.
 Cavalry and walls are not in the free pack. We draw them ourselves in the same style, or postpone them.
-**Update 2026-12-14 (owner decision):** Mamluk pieces from the approved reference (capital, sites, terrain) may be drawn by us beyond the pack, in the reference style, starting with a capital slice checked on a real phone.
+**Update 2026-12-15 (owner decision, supersedes the 2026-12-14 update):** we do not draw new art. Every time we drew our own pieces they came out worse than the pack, so new visuals come from the Tiny Swords pack (its sprites, recolours and arrangement). Art-feel work goes into layout, borders, sheet size and use of the pack, not new sprites.
 The paid **Tiny Swords: Warfare** expansion (cavalry, king, walls, towers, siege; about $15–30, early access)
 is the upgrade path if we ever want to pay. It is not part of the plan now.
 
