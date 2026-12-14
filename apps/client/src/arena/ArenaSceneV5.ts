@@ -47,7 +47,7 @@ import {
   loadTsAssets,
   registerTsAnimations,
   T_FOAM,
-  T_WATER,
+  T_SHADOW,
   unitTexture,
   type Faction,
   type TsFx,
@@ -81,6 +81,7 @@ import { formatV4Clock } from './timelineV4.ts';
 import { eventRangeV5, projectilesV5, sampleV5, type V5Frame, type V5Projectile } from './timelineV5.ts';
 import { asLegacy, v5AsV4 } from './v5Adapter.ts';
 import type { ArenaOptions } from './ArenaScene.ts';
+import { ARENA_V5_TILESETS, paintArenaGroundV5, type ArenaGroundHandle } from './arenaGroundV5.ts';
 
 export type ArenaOptionsV5 = Omit<ArenaOptions, 'log' | 'visualV2' | 'hybrid'> & { readonly log: SimV5Log };
 
@@ -179,6 +180,7 @@ export class ArenaSceneV5 extends Phaser.Scene {
   private figure = 28;
   private actors: Actor[] = [];
   private pieces = new Map<number, PieceArt>();
+  private ground?: ArenaGroundHandle | undefined;
   private under?: Phaser.GameObjects.Graphics | undefined;
   private flights = new Map<number, Phaser.GameObjects.Image>();
   private floats = new Set<Phaser.GameObjects.GameObject>();
@@ -258,7 +260,7 @@ export class ArenaSceneV5 extends Phaser.Scene {
     const set = new Set<Faction>(nonNull.length ? factionsFor(nonNull) : []);
     if (colors.some((c) => c === null)) set.add('black');
     if (colors.every((c) => c === null)) set.add('purple');
-    const keys = new Set<string>(['ts:cloud:1', 'ts:rock:2', T_FOAM, T_WATER]);
+    const keys = new Set<string>(['ts:cloud:1', 'ts:rock:2', T_FOAM, T_SHADOW]);
     for (let i = 1; i <= 4; i++) {
       keys.add(`ts:rock:${i}`);
       keys.add(`ts:tree:${i}`);
@@ -272,8 +274,7 @@ export class ArenaSceneV5 extends Phaser.Scene {
       units: ['archer', 'monk'],
       anims: ['healFx'],
       arrows: true,
-      // Always the summer-green ground: the arena is a daytime field whatever the map terrain.
-      tilesets: [1],
+      tilesets: ARENA_V5_TILESETS,
       terrainKeys: [...keys],
       fx,
     });
@@ -314,6 +315,8 @@ export class ArenaSceneV5 extends Phaser.Scene {
       this.footerLayer = undefined;
       this.card = [];
       this.banners = [];
+      this.ground?.destroy();
+      this.ground = undefined;
       this.under = undefined;
       this.input?.off?.('pointermove');
       this.input?.off?.('pointerup');
@@ -375,176 +378,25 @@ export class ArenaSceneV5 extends Phaser.Scene {
     return this.boardY + (y + 0.5) * this.cell;
   }
 
-  private cellAt(x: number, y: number): string {
-    const row = this.log.arena.rows[y];
-    return row === undefined || x < 0 || x >= row.length ? '#' : (row[x] as string);
-  }
-
-  /** Daytime ground from the arena rows: grass, high ground with a cliff face, river, bridges, rocks, trees. */
+  /** Daytime ground from the arena rows: biome tilesets, cliffs, sculpted river, bridges, trees and cloud shadows. */
   private paintGround() {
-    const { arena } = this.log;
-    const c = this.cell;
-    const bx = this.boardX;
-    const by = this.boardY;
-    const setKey = 'ts:tiles:1';
-    // Grass: the pack's ground tile, 64 px scaled to four cells, across the whole play area.
-    const tile = c * 4;
-    const area = this.add
-      .tileSprite(
-        0,
-        HEADER,
-        this.w,
-        this.h - HEADER - FOOTER,
-        this.textures.exists(setKey) ? setKey : T_WATER,
-        10,
-      )
-      .setOrigin(0, 0)
-      .setDepth(-20)
-      .setTileScale(tile / 64, tile / 64);
-    area.setTilePosition(-bx % tile, -(by - HEADER) % tile);
-    if (!this.textures.exists(setKey)) area.setVisible(false);
-    const g = this.add.graphics().setDepth(-18);
-    g.fillStyle(WORLD.grass, this.textures.exists(setKey) ? 0 : 1).fillRect(
-      0,
-      HEADER,
-      this.w,
-      this.h - HEADER - FOOTER,
-    );
-
-    const row = (y: number) => arena.rows[y] ?? '';
-    // High ground: lighter turf, a stone cliff face under its southern edge.
-    const hi = this.add.graphics().setDepth(-17);
-    for (let y = 0; y < arena.height; y++) {
-      for (let x = 0; x < arena.width; x++) {
-        if (row(y)[x] !== '^') continue;
-        hi.fillStyle(0xb2cc62, 1).fillRect(bx + x * c, by + y * c, c + 0.5, c + 0.5);
-        if (this.cellAt(x, y + 1) !== '^') {
-          hi.fillStyle(WORLD.cliff, 1).fillRect(bx + x * c, by + (y + 1) * c, c + 0.5, c * 0.9);
-          hi.fillStyle(0x2f4f4b, 1).fillRect(bx + x * c, by + (y + 1) * c + c * 0.62, c + 0.5, c * 0.28);
-          if ((x + y) % 2 === 0)
-            hi.fillStyle(0x699084, 1).fillRect(bx + x * c + 1, by + (y + 1) * c + 1, c * 0.5, c * 0.2);
-        }
-        if (this.cellAt(x, y - 1) !== '^' && this.cellAt(x, y - 1) !== '#')
-          hi.fillStyle(0x98b44e, 1).fillRect(bx + x * c, by + y * c, c + 0.5, c * 0.18);
-      }
-    }
-    // River: flat sea tiles, a foam line wherever water meets land, and a few rocks in the current.
-    const wet = this.add.graphics().setDepth(-15);
-    for (let y = 0; y < arena.height; y++) {
-      let x = 0;
-      while (x < arena.width) {
-        if (row(y)[x] !== '~') {
-          x++;
-          continue;
-        }
-        let end = x;
-        while (end < arena.width && row(y)[end] === '~') end++;
-        this.add
-          .tileSprite(bx + x * c, by + y * c, (end - x) * c, c, T_WATER)
-          .setOrigin(0, 0)
-          .setDepth(-16)
-          .setTileScale(c / 32, c / 32);
-        x = end;
-      }
-    }
-    for (let y = 0; y < arena.height; y++)
-      for (let x = 0; x < arena.width; x++) {
-        if (row(y)[x] !== '~') continue;
-        wet.fillStyle(WORLD.foam, 0.8);
-        const edge = (nx: number, ny: number) => {
-          const k = this.cellAt(nx, ny);
-          return k !== '~' && k !== '#' && k !== '=';
-        };
-        if (edge(x, y - 1)) wet.fillRect(bx + x * c, by + y * c, c + 0.5, Math.max(1.5, c * 0.22));
-        if (edge(x, y + 1))
-          wet.fillRect(
-            bx + x * c,
-            by + (y + 1) * c - Math.max(1.5, c * 0.22),
-            c + 0.5,
-            Math.max(1.5, c * 0.22),
-          );
-        if ((x * 7 + y * 13) % 11 === 0) {
-          wet
-            .fillStyle(0xdcf8f0, 0.35)
-            .fillRect(bx + x * c + c * 0.2, by + y * c + c * 0.4, c * 0.9, Math.max(1, c * 0.12));
-        }
-      }
-    // Bridge and ford planks over the river.
-    const br = this.add.graphics().setDepth(-14);
-    for (let y = 0; y < arena.height; y++)
-      for (let x = 0; x < arena.width; x++) {
-        if (row(y)[x] !== '=') continue;
-        br.fillStyle(0xb9834a, 1).fillRect(bx + x * c, by + y * c, c + 0.5, c + 0.5);
-        br.fillStyle(0x8a5a30, 1).fillRect(
-          bx + x * c,
-          by + y * c + c - Math.max(1, c * 0.14),
-          c + 0.5,
-          Math.max(1, c * 0.14),
-        );
-        if (this.cellAt(x - 1, y) !== '=')
-          br.fillStyle(0x5a3a1a, 1).fillRect(bx + x * c, by + y * c, Math.max(1.5, c * 0.22), c + 0.5);
-        if (this.cellAt(x + 1, y) !== '=')
-          br.fillStyle(0x5a3a1a, 1).fillRect(
-            bx + (x + 1) * c - Math.max(1.5, c * 0.22),
-            by + y * c,
-            Math.max(1.5, c * 0.22),
-            c + 0.5,
-          );
-      }
-    // Blocked ground: rocks over a dark underlay.
-    const rk = this.add.graphics().setDepth(-13);
-    for (let y = 0; y < arena.height; y++)
-      for (let x = 0; x < arena.width; x++) {
-        if (row(y)[x] !== '#') continue;
-        rk.fillStyle(0x6f7a68, 1).fillRect(bx + x * c, by + y * c, c + 0.5, c + 0.5);
-        const key = `ts:rock:${1 + Math.floor(hash01(x, y) * 4)}`;
-        if (hash01(y, x * 3) < 0.6 && (x + y) % 2 === 0 && this.textures.exists(key))
-          this.add
-            .image(this.px(x), this.py(y) + c * 0.4, key)
-            .setOrigin(0.5, 1)
-            .setScale((c * 2.4) / 64)
-            .setDepth(-12.5 + y / 1000);
-      }
-    // Trees: one sprite per two cells of the wood, never on the bridge.
-    for (let y = 0; y < arena.height; y += 2)
-      for (let x = 0; x < arena.width; x += 2) {
-        let any = false;
-        for (let dy = 0; dy < 2; dy++)
-          for (let dx = 0; dx < 2; dx++) if (this.cellAt(x + dx, y + dy) === 'T') any = true;
-        if (!any) continue;
-        const key = `ts:tree:${1 + Math.floor(hash01(x, y) * 2)}`;
-        if (!this.textures.exists(key)) continue;
-        const s = this.add
-          .sprite(this.px(x) + c * 0.4, this.py(y) + c * 1.6, key, 0)
-          .setOrigin(0.5, 0.9)
-          .setScale((c * 3.4) / 192)
-          .setDepth(this.py(y) + c * 1.6);
-        if (!this.reduced && this.anims.exists(key)) s.play({ key, startFrame: (x + y) % 8 });
-      }
-    // Rocks in the water, a bush or two on the grass outside the board.
-    let rocks = 0;
-    for (let y = 0; y < arena.height && rocks < 5; y++)
-      for (let x = 0; x < arena.width && rocks < 5; x++) {
-        if (row(y)[x] !== '~' || hash01(x * 5, y) > 0.03) continue;
-        const key = `ts:waterrock:${1 + (rocks % 4)}`;
-        if (!this.textures.exists(key)) continue;
-        const s = this.add
-          .sprite(this.px(x), this.py(y), key, 0)
-          .setScale(c / 40)
-          .setDepth(-12);
-        if (!this.reduced && this.anims.exists(key)) s.play({ key, startFrame: rocks * 3 });
-        rocks++;
-      }
-    // A soft edge so the board reads as a field in the larger meadow.
-    const edge = this.add.graphics().setDepth(-11);
-    edge.lineStyle(2, 0x4a6b2b, 0.55).strokeRect(bx, by, arena.width * c, arena.height * c);
-    // The two deployment bands, faintly: where each army starts.
-    const band = (zone: { y0: number; y1: number }, color: number) =>
-      edge
-        .fillStyle(color, 0.07)
-        .fillRect(bx, by + zone.y0 * c, arena.width * c, (zone.y1 - zone.y0 + 1) * c);
-    band(arena.zones.defender, this.tint.defender);
-    band(arena.zones.attacker, this.tint.attacker);
+    this.ground?.destroy();
+    this.ground = paintArenaGroundV5(this, {
+      arena: this.log.arena,
+      terrain: this.log.arena.terrain,
+      boardX: this.boardX,
+      boardY: this.boardY,
+      cell: this.cell,
+      viewW: this.w,
+      viewH: this.h,
+      topY: HEADER,
+      bottomY: this.h - FOOTER,
+      dpr: this.dpr,
+      reduced: this.reduced,
+      mode: 'replay',
+      defenderTint: this.tint.defender,
+      attackerTint: this.tint.attacker,
+    });
   }
 
   // ------------------------------------------------------------------ fort pieces
@@ -619,14 +471,34 @@ export class ArenaSceneV5 extends Phaser.Scene {
       }
       return;
     }
-    gr.fillStyle(0x2b2118, 0.25).fillEllipse(x, y + F * 0.36, F * 1.0, F * 0.22);
+    gr.fillStyle(0x2b2118, 0.3).fillEllipse(x, y + F * 0.36, F * 1.08, F * 0.26);
     if (wall) {
-      gr.fillStyle(WORLD.ink, 1).fillRect(left - 1, top - 1, F + 2, F * 0.72 + 2);
-      gr.fillStyle(0xb5b1a3, 1).fillRect(left, top, F, F * 0.72);
-      gr.fillStyle(0xd7d1b9, 1).fillRect(left, top, F, F * 0.14);
-      for (let i = 1; i < 4; i++) gr.fillStyle(0x74766d, 1).fillRect(left, top + (F * 0.72 * i) / 4, F, 1);
-      for (let i = 0; i < 3; i++)
-        gr.fillStyle(WORLD.ink, 1).fillRect(left + F * (0.1 + i * 0.32), top - F * 0.1, F * 0.2, F * 0.12);
+      // Chunky Tiny Swords stone battlement wall with warm limestone blocks & sunlit merlons.
+      const wh = F * 0.72;
+      gr.fillStyle(WORLD.ink, 1).fillRoundedRect(left - 1.5, top - 1.5, F + 3, wh + 3, 2);
+      gr.fillStyle(0x9a9688, 1).fillRect(left, top, F, wh);
+      // Warm limestone upper face + dark grounded base course
+      gr.fillStyle(0xc8c2ad, 1).fillRect(left, top, F, wh * 0.32);
+      gr.fillStyle(0x6e6d63, 1).fillRect(left, top + wh * 0.74, F, wh * 0.26);
+      // Staggered stone brick courses
+      for (let row = 1; row < 3; row++) {
+        const ry = top + (wh * row) / 3;
+        gr.fillStyle(0x52524a, 0.85).fillRect(left, ry, F, 1.2);
+        const shift = row % 2 === 0 ? 0.16 : 0.34;
+        for (let col = 0; col < 3; col++) {
+          const bx = left + F * (shift + col * 0.33);
+          if (bx < left + F - 2) gr.fillRect(bx, ry - wh / 3, 1.2, wh / 3);
+        }
+      }
+      // Three raised stone merlons (crenellations) along the top with sunlit caps
+      for (let i = 0; i < 3; i++) {
+        const mx = left + F * (0.06 + i * 0.33);
+        const mw = F * 0.22;
+        const mh = F * 0.16;
+        gr.fillStyle(WORLD.ink, 1).fillRect(mx - 1, top - mh - 1, mw + 2, mh + 2);
+        gr.fillStyle(0xdcd6c0, 1).fillRect(mx, top - mh, mw, mh * 0.45);
+        gr.fillStyle(0xb5b09c, 1).fillRect(mx, top - mh * 0.55, mw, mh * 0.55);
+      }
     } else {
       for (let i = 0; i < 5; i++) {
         const sx = left + (F * (i + 0.2)) / 5;
@@ -704,6 +576,10 @@ export class ArenaSceneV5 extends Phaser.Scene {
       const dead = sq.state === 'dead';
       const cx = this.px(sq.x);
       let cy = this.py(sq.y);
+      // If standing on an intact defender tower, perch the squad cleanly ON TOP of the battlements!
+      const tower = this.intactTowerAt(frame, sq.x, sq.y);
+      const towerLift = tower ? F * 0.76 : 0;
+      const towerDepth = tower ? this.py(tower.y) + F * 0.58 : null;
       let alpha = 1;
       let want = 0;
       if (alive)
@@ -741,10 +617,11 @@ export class ArenaSceneV5 extends Phaser.Scene {
           continue;
         }
         const s = this.slot(want, i);
-        const fx = cx + s.dx * F;
-        const fy = cy + s.dy * F + F * 0.18;
+        const spread = tower ? 0.62 : 1;
+        const fx = cx + s.dx * F * spread;
+        const fy = cy + s.dy * F * spread + F * 0.18 - towerLift;
         f.setPosition(fx, fy)
-          .setDepth(fy)
+          .setDepth(towerDepth !== null ? towerDepth + i * 0.01 : fy)
           .setFlipX(facing < 0)
           .setAlpha(alpha);
         if (!f.visible) f.setVisible(true);
@@ -753,16 +630,26 @@ export class ArenaSceneV5 extends Phaser.Scene {
       if (alive) {
         const bw = F * 0.86;
         const bx = cx - bw / 2;
-        const by = cy + F * 0.58;
+        const by = cy + F * 0.58 - towerLift * 0.9;
         const fill = Math.max(0, Math.min(1, sq.men / sq.size));
         if (g) {
           g.fillStyle(0x3a2210, 0.9).fillRect(bx - 1, by - 1, bw + 2, 4);
           g.fillStyle(this.tint[sq.side], 1).fillRect(bx, by, Math.max(1, bw * fill), 2);
-          if (sq.charge >= 99) g.fillStyle(0xf2c14e, 0.4).fillEllipse(cx, cy + F * 0.32, F * 1.05, F * 0.45);
+          if (sq.charge >= 99)
+            g.fillStyle(0xf2c14e, 0.4).fillEllipse(cx, cy + F * 0.32 - towerLift, F * 1.05, F * 0.45);
           if (sq.wet) g.lineStyle(1.5, 0xdcf8f0, 0.75).strokeEllipse(cx, cy + F * 0.34, F * 0.9, F * 0.3);
         }
       }
     }
+  }
+
+  /** Return the intact tower piece under `(gx, gy)` if this squad is manning it, else null. */
+  private intactTowerAt(frame: V5Frame, gx: number, gy: number) {
+    for (const p of frame.pieces) {
+      if (p.kind !== 'tower' || p.broken) continue;
+      if (Math.hypot(gx - p.x, gy - p.y) <= 2.2) return p;
+    }
+    return null;
   }
 
   private playFigure(a: Actor, f: Phaser.GameObjects.Sprite, i: number, mode: string) {
@@ -811,7 +698,8 @@ export class ArenaSceneV5 extends Phaser.Scene {
 
   // ------------------------------------------------------------------ projectiles
 
-  private drawFlights(list: readonly V5Projectile[]) {
+  private drawFlights(list: readonly V5Projectile[], frame: V5Frame) {
+    const F = this.cell * this.log.scale;
     const seen = new Set<number>();
     for (const p of list) {
       const id = p.startT * 256 + p.s;
@@ -826,8 +714,9 @@ export class ArenaSceneV5 extends Phaser.Scene {
           .setScale(p.kind === 'arrow' ? 0.3 * (this.cell / 10.8) : 0.2 * (this.cell / 10.8));
         this.flights.set(id, img);
       }
+      const fromTower = this.intactTowerAt(frame, p.from.x, p.from.y) ? F * 0.76 : 0;
       const x0 = this.px(p.from.x);
-      const y0 = this.py(p.from.y) - this.figure * 0.4;
+      const y0 = this.py(p.from.y) - this.figure * 0.4 - fromTower;
       const x1 = this.px(p.to.x);
       const y1 = this.py(p.to.y) - this.figure * 0.25;
       const k = p.progress;
@@ -855,7 +744,7 @@ export class ArenaSceneV5 extends Phaser.Scene {
       const art = this.pieces.get(p.id);
       if (art) this.drawPiece(art, p.hp, p.maxHp, p.broken);
     }
-    this.drawFlights(projectilesV5(this.log, t));
+    this.drawFlights(projectilesV5(this.log, t), frame);
     this.updateHeader(frame);
     this.updateScrub(t);
     const line = narrateV4At(this.cues, t, openingLine(this.opts.place));
@@ -863,7 +752,8 @@ export class ArenaSceneV5 extends Phaser.Scene {
     this.lastT = t;
   }
 
-  override update(_time: number, delta: number) {
+  override update(time: number, delta: number) {
+    this.ground?.tick(time, Math.min(delta, 100) / 1000);
     if (!this.playing || this.finished || this.dragging) return;
     const next = Math.min(this.log.durationMs, this.t + Math.min(delta, 100) * this.speed);
     this.t = next;

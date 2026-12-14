@@ -12,7 +12,7 @@
  * shared ones (`draftV5.ts` → `placementProblemV5`), so the editor never offers what the server would refuse.
  */
 import Phaser from 'phaser';
-import { V5_CELL, type FormationKind, type SimCounts, type SimUnit, type SimV5Arena } from '@mamalik/shared';
+import { type FormationKind, type SimCounts, type SimUnit, type SimV5Arena } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import {
   COLORS,
@@ -35,10 +35,13 @@ import {
   ICON,
   loadTsAssets,
   registerTsAnimations,
+  T_FOAM,
+  T_SHADOW,
   type Faction,
 } from '../ui/tsAssets.ts';
 import { rosterUnits } from '../rules.ts';
 import { unitArt, unitScale } from '../gallery/unitArt.ts';
+import { ARENA_V5_TILESETS, paintArenaGroundV5 } from '../arena/arenaGroundV5.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { baseFaction, colorTexture } from '../season/factionArt.ts';
 import { ATTACK_PRESETS, type AttackPresetId } from './forecast.ts';
@@ -162,7 +165,27 @@ export class FormationSceneV5 extends Phaser.Scene {
     loadTsAssets(this, {
       groups: ['ui', 'terrain', 'buildings'],
       factions: [this.effectiveFaction],
-      terrainKeys: ['ts:tree:1', 'ts:tree:2', 'ts:rock:1', 'ts:rock:2', 'ts:rock:3', 'ts:rock:4'],
+      tilesets: ARENA_V5_TILESETS,
+      terrainKeys: [
+        T_FOAM,
+        T_SHADOW,
+        'ts:tree:1',
+        'ts:tree:2',
+        'ts:tree:3',
+        'ts:tree:4',
+        'ts:bush:1',
+        'ts:bush:2',
+        'ts:bush:3',
+        'ts:bush:4',
+        'ts:rock:1',
+        'ts:rock:2',
+        'ts:rock:3',
+        'ts:rock:4',
+        'ts:waterrock:1',
+        'ts:waterrock:2',
+        'ts:waterrock:3',
+        'ts:waterrock:4',
+      ],
       buildings: ['tower'],
     });
   }
@@ -328,47 +351,19 @@ export class FormationSceneV5 extends Phaser.Scene {
   private paintGround() {
     const { B, arena } = this;
     const c = B.cell;
-    const g = this.add.graphics().setDepth(-10);
-    // Page behind the board, then the grass with a faint mowing stripe every squad-footprint.
-    g.fillStyle(0x6f9a3a, 1).fillRect(0, FV_HEADER, this.w, this.h);
-    g.fillStyle(0x94ba50, 1).fillRect(B.x, B.y, B.w, B.h);
-    for (let y = 0; y < arena.height; y += K * 2)
-      g.fillStyle(0x86ad44, 0.55).fillRect(B.x, B.y + y * c, B.w, Math.min(K, arena.height - y) * c);
-    for (let y = 0; y < arena.height; y++) {
-      const row = arena.rows[y] ?? '';
-      for (let x = 0; x < arena.width; x++) {
-        const ch = row[x] ?? V5_CELL.blocked;
-        if (ch === V5_CELL.open) continue;
-        const r = this.cellRectPx(x, y);
-        if (ch === V5_CELL.water) {
-          g.fillStyle(WORLD.water, 1).fillRect(r.x, r.y, r.w + 0.5, r.h + 0.5);
-          if ((x + y * 2) % 5 === 0)
-            g.fillStyle(WORLD.foam, 0.55).fillRect(r.x + 1, r.y + c * 0.4, c * 0.8, 1.2);
-        } else if (ch === V5_CELL.bridge) {
-          g.fillStyle(0xa8793f, 1).fillRect(r.x, r.y, r.w + 0.5, r.h + 0.5);
-          if (x % 2 === 0) g.fillStyle(0x6e4a22, 0.5).fillRect(r.x, r.y, 1, r.h);
-        } else if (ch === V5_CELL.blocked) {
-          g.fillStyle(0x6f6d63, 1).fillRect(r.x, r.y, r.w + 0.5, r.h + 0.5);
-          g.fillStyle(0x8c8a7e, 1).fillRect(r.x, r.y, r.w + 0.5, Math.max(1, c * 0.3));
-          if (x % 3 === 1 && y % 3 === 1 && this.textures.exists('ts:rock:1'))
-            this.add
-              .image(r.x + c / 2, r.y + c / 2, `ts:rock:${1 + ((x + y) % 4)}`)
-              .setScale((c * 3.2) / 128)
-              .setDepth(-8);
-        } else if (ch === V5_CELL.tree) {
-          g.fillStyle(0x6a9a3c, 1).fillRect(r.x, r.y, r.w + 0.5, r.h + 0.5);
-          if ((x + y * 2) % 3 === 0 && this.textures.exists('ts:tree:1'))
-            this.add
-              .image(r.x + c / 2, r.y + c * 1.2, `ts:tree:${1 + ((x + y) % 2)}`)
-              .setOrigin(0.5, 0.92)
-              .setScale((c * 3.4) / 192)
-              .setDepth(-7 + y / 1000);
-        } else if (ch === V5_CELL.high) {
-          g.fillStyle(0xb9a56f, 1).fillRect(r.x, r.y, r.w + 0.5, r.h + 0.5);
-          if ((x + y) % 4 === 0) g.fillStyle(0x8e7c4d, 0.6).fillRect(r.x, r.y + c * 0.6, c, 1.2);
-        }
-      }
-    }
+    paintArenaGroundV5(this, {
+      arena,
+      boardX: B.x,
+      boardY: B.y,
+      cell: c,
+      viewW: this.w,
+      viewH: this.h,
+      topY: FV_HEADER,
+      bottomY: this.h,
+      dpr: this.dpr,
+      reduced: true,
+      mode: 'planning',
+    });
     // Deployment bands: mine lit and outlined, the enemy's dimmed.
     const me = arena.zones[this.side];
     const them = arena.zones[this.side === 'attacker' ? 'defender' : 'attacker'];
