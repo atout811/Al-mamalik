@@ -90,6 +90,7 @@ import {
   type Pt,
   type SeasonGeometry,
 } from './mapGeometry.ts';
+import { pixelCells } from './pixelEdge.ts';
 import {
   detailVisible,
   isClearOfPoints,
@@ -109,6 +110,33 @@ import {
 } from './siteArt.ts';
 
 /** Screen px per world unit at which the close zoom (sites, nameplates) takes over from the far zoom. */
+/** Size of one border block in world units: small steps at close zoom, a plain line from far away. */
+const BORDER_PX = 4;
+
+/** A solid pixel-edged band: square blocks of `colour` with an ink rim (borders and the picked region). */
+function pixelBand(
+  g: Phaser.GameObjects.Graphics,
+  pts: readonly Pt[],
+  closed: boolean,
+  colour: number,
+  alpha: number,
+  rimAlpha: number,
+) {
+  const cells = pixelCells(pts, BORDER_PX, closed);
+  g.fillStyle(WORLD.ink, rimAlpha);
+  for (const [x, y] of cells) g.fillRect(x - 1, y - 1, BORDER_PX + 2, BORDER_PX + 2);
+  g.fillStyle(colour, alpha);
+  for (const [x, y] of cells) g.fillRect(x, y, BORDER_PX, BORDER_PX);
+}
+
+/** A dotted pixel seam: every third block along the line, in faint ink. */
+function pixelDots(g: Phaser.GameObjects.Graphics, pts: readonly Pt[], closed: boolean, alpha: number) {
+  g.fillStyle(WORLD.ink, alpha);
+  pixelCells(pts, 3, closed).forEach(([x, y], i) => {
+    if (i % 3 === 0) g.fillRect(x, y, 3, 3);
+  });
+}
+
 export const CLOSE_ZOOM = 0.85;
 /** Region names fade in from NAME_ZOOM_FROM to full at NAME_ZOOM_FULL; below that they would cover the land. */
 export const NAME_ZOOM_FROM = 1.0;
@@ -193,42 +221,6 @@ function trimPolyline(pts: readonly Pt[], trimStart: number, trimEnd: number): P
   }
   out.push(sampleAt(total - trimEnd));
   return out;
-}
-
-/** Stroke a polyline as a hand-drawn cartographic dashed line (avoids harsh geometric Voronoi grids). */
-function strokeDashed(
-  g: Phaser.GameObjects.Graphics,
-  pts: readonly Pt[],
-  dash: number,
-  gap: number,
-  closed: boolean,
-) {
-  if (pts.length < 2) return;
-  const count = closed ? pts.length : pts.length - 1;
-  const period = dash + gap;
-  let carry = 0;
-  for (let i = 0; i < count; i++) {
-    const a = pts[i] as Pt;
-    const b = pts[(i + 1) % pts.length] as Pt;
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = Math.hypot(dx, dy);
-    if (len < 0.5) continue;
-    let d = 0;
-    while (d < len) {
-      const inPeriod = (carry + d) % period;
-      if (inPeriod < dash) {
-        const seg = Math.min(dash - inPeriod, len - d);
-        const t0 = d / len;
-        const t1 = (d + seg) / len;
-        g.lineBetween(a[0] + dx * t0, a[1] + dy * t0, a[0] + dx * t1, a[1] + dy * t1);
-        d += seg;
-      } else {
-        d += Math.min(period - inPeriod, len - d);
-      }
-    }
-    carry = (carry + len) % period;
-  }
 }
 
 /**
@@ -1059,7 +1051,10 @@ export class SeasonMapScene extends AtlasScene {
       this.pendingFocusRegionId = id;
       return;
     }
-    this.focus(c[0], c[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
+    // The region lands in the upper part of the screen, above the sheet that opens for it (sheets now stop at
+    // about 60% of the screen), instead of in the middle where the sheet hid it.
+    const z = Math.max(this.zoom, OPENING_ZOOM);
+    this.focus(c[0], c[1] + (0.2 * this.view.height) / z, z);
     this.drawSelection();
     this.noteActivity();
   }
@@ -1677,21 +1672,15 @@ export class SeasonMapScene extends AtlasScene {
         const dim = r.fog === 'remembered';
         // Lighter territory wash so the painted meadows, wildflowers and courtyards shine through.
         fill.fillStyle(colour, dim ? 0.08 : own ? 0.15 : 0.11).fillPoints(pts, true);
-        // Cartographic territory frontier: wide soft inner colour glow + crisp inked outer line;
-        // same-owner inner edges become ultra-subtle dotted lines so the kingdom reads as one realm.
+        // Pixel-edged frontier (owner decision 2026-12-15): a band of square blocks in the owner's colour with
+        // an ink rim, stepping on diagonals like the pack's pixel art; no soft glow. Same-owner inner edges are
+        // faint pixel dots so the kingdom reads as one realm.
         for (const run of edgeRuns[i] ?? []) {
           if (run.kind === 'inner') {
-            seams.lineStyle(1.2, WORLD.ink, 0.12);
-            strokeDashed(seams, run.pts, 5, 7, run.closed);
+            pixelDots(seams, run.pts, run.closed, 0.14);
             continue;
           }
-          const glowLine = this.poly(inset(run.pts, centre, 0.92));
-          bands
-            .lineStyle(15, colour, dim ? 0.07 : own ? 0.18 : 0.13)
-            .strokePoints(glowLine, run.closed, run.closed);
-          const line = this.poly(inset(run.pts, centre, 0.96));
-          bands.lineStyle(6.8, WORLD.ink, dim ? 0.2 : 0.34).strokePoints(line, run.closed, run.closed);
-          bands.lineStyle(4.2, colour, dim ? 0.62 : 0.95).strokePoints(line, run.closed, run.closed);
+          pixelBand(bands, inset(run.pts, centre, 0.96), run.closed, colour, dim ? 0.62 : 1, dim ? 0.3 : 0.6);
         }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
@@ -1701,10 +1690,7 @@ export class SeasonMapScene extends AtlasScene {
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.72)), true);
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.45)), true);
       }
-      if (!owner || r.fog === 'unseen') {
-        seams.lineStyle(1.3, WORLD.ink, r.fog === 'unseen' ? 0.1 : 0.18);
-        strokeDashed(seams, cell, 6, 6, true);
-      }
+      if (!owner || r.fog === 'unseen') pixelDots(seams, cell, true, r.fog === 'unseen' ? 0.1 : 0.2);
     });
     bake.set('territory', [fill, seams, bands]);
   }
@@ -2316,9 +2302,7 @@ export class SeasonMapScene extends AtlasScene {
     const cell = this.geo.cells[idx];
     const centre = this.geo.centres[idx];
     if (cell && centre) {
-      const border = this.poly(inset(cell, centre, 0.965));
-      g.lineStyle(8, WORLD.ink, 0.65).strokePoints(border, true, true);
-      g.lineStyle(4, 0xffd54a, 1).strokePoints(border, true, true);
+      pixelBand(g, inset(cell, centre, 0.965), true, 0xffd54a, 1, 0.65);
       if (this.ready) {
         const z = Math.max(this.zoom, 1.45);
         this.focus(centre[0], centre[1] + (0.14 * this.view.height) / z, z);
@@ -2638,8 +2622,7 @@ export class SeasonMapScene extends AtlasScene {
       if (cell) {
         const pts = this.poly(cell);
         g.fillStyle(0xffd54a, 0.1).fillPoints(pts, true);
-        g.lineStyle(9, WORLD.ink, 0.52).strokePoints(pts, true, true);
-        g.lineStyle(4.5, 0xfff3c4, 1).strokePoints(pts, true, true);
+        pixelBand(g, cell, true, 0xfff3c4, 1, 0.52);
       }
     }
     // The picked region keeps its name, stars and levels even when zoomed out.

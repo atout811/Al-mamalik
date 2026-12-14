@@ -101,7 +101,7 @@ export function splitSheet(ui: SplitUi): PanelModel {
       },
     ],
   });
-  return { maxHeight: 0.8, onClose: ui.onClose, blocks };
+  return { maxHeight: 0.68, onClose: ui.onClose, blocks };
 }
 
 export type MergeUi = {
@@ -316,7 +316,7 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
     ],
   });
 
-  return { maxHeight: 0.82, onClose: ui.onClose, blocks };
+  return { maxHeight: 0.68, onClose: ui.onClose, blocks };
 }
 
 export type MovePanelUi = {

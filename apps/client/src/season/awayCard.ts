@@ -9,7 +9,7 @@ export function awaySheet(
 ): PanelModel {
   return {
     title: 'وإنت غايب',
-    maxHeight: 0.8,
+    maxHeight: 0.7,
     onClose: ui.onClose,
     blocks: [
       { k: 'text', size: 14, tone: 'muted', text: `غبت ${formatDuration(s.awayMs)}` },

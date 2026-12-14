@@ -410,12 +410,25 @@ export function stockSheet(
   onClose: () => void,
   onMarket?: () => void,
 ): PanelModel {
-  const rowH = 64;
-  const gap = 8;
+  const rowH = 54;
+  const gap = 6;
   return {
     title: 'المخزون',
-    maxHeight: 0.7,
+    maxHeight: 0.62,
     onClose,
+    // The market button is pinned under the title so it is never pushed below the fold (it used to be clipped).
+    ...(onMarket
+      ? {
+          topBar: [
+            {
+              k: 'button' as const,
+              label: 'سوق الدهب',
+              color: 'blue' as const,
+              onTap: onMarket,
+            },
+          ],
+        }
+      : {}),
     blocks: [
       {
         k: 'custom',
@@ -428,8 +441,8 @@ export function stockSheet(
             const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, rowH, 0.5)]);
             const icon = resourceIcon(scene, w - 28, rowH / 2, id, 28);
             if (icon) row.add(icon);
-            const t1 = kitText(scene, w - 56, 21, '', { size: 16, bold: true }).setOrigin(1, 0.5);
-            const t2 = kitText(scene, w - 56, 45, '', { size: 14, color: COLORS.inkSoft }).setOrigin(1, 0.5);
+            const t1 = kitText(scene, w - 56, 18, '', { size: 16, bold: true }).setOrigin(1, 0.5);
+            const t2 = kitText(scene, w - 56, 39, '', { size: 13, color: COLORS.inkSoft }).setOrigin(1, 0.5);
             row.add([t1, t2]);
             parent.add(row);
             return { id, t1, t2, lastT1: '', lastT1Color: '', lastT2: '', lastT2Color: '' };
@@ -473,16 +486,6 @@ export function stockSheet(
         },
       },
       ...upkeepBlocks(economy),
-      ...(onMarket
-        ? [
-            {
-              k: 'button' as const,
-              label: 'السوق: اشتري وبيع بالدهب',
-              color: 'blue' as const,
-              onTap: onMarket,
-            },
-          ]
-        : []),
       {
         k: 'text',
         text: `المخزن بيشيل ${arDigits(STOCKPILE.hours)} ساعة إنتاج. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,

@@ -352,7 +352,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
       },
     ],
   });
-  return { maxHeight: 0.82, onClose: ui.onClose, blocks };
+  return { maxHeight: 0.68, onClose: ui.onClose, blocks };
 }
 
 export type ArmySheetUi = {
