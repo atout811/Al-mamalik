@@ -13,9 +13,14 @@ export function shareMessage(
 }
 
 /** Format the season-end standings for sharing on WhatsApp. */
-export function formatFinaleShare(standings: readonly FinalStanding[], roomName?: string): string {
+export function formatFinaleShare(
+  standings: readonly FinalStanding[],
+  roomName?: string,
+  story: readonly string[] = [],
+): string {
   const head = roomName ? `👑 ${SEASON_END_TITLE} — ${roomName}` : `👑 ${SEASON_END_TITLE}`;
-  return [head, ...standings.map((row) => finalStandingLine(row))].join('\n');
+  const tale = story.length ? ['', 'حكاية الموسم:', ...story] : [];
+  return [head, ...standings.map((row) => finalStandingLine(row)), ...tale].join('\n');
 }
 
 export async function copyText(text: string | Promise<string>): Promise<boolean> {

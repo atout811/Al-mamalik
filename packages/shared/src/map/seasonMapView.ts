@@ -12,7 +12,7 @@ import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts
 
 import type { DailyDecree } from '../config/decrees.ts';
 import type { PublicPact, ScoutReport } from '../season/politics.ts';
-import type { FinalStanding } from '../season/finalStandings.ts';
+import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
 
 export type MapFog = 'visible' | 'remembered' | 'unseen';
 
@@ -73,6 +73,9 @@ export interface MapViewKingdom {
 
 export interface SeasonMapView {
   finalStandings?: readonly FinalStanding[];
+  /** Set with `finalStandings`: the season story and who is ready for the next season. */
+  finalStory?: readonly string[];
+  nextSeason?: NextSeasonVotes;
   season: {
     id: string;
     number: number;

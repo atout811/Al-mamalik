@@ -84,6 +84,7 @@ import {
 } from './services/rooms.ts';
 import type { MapMaker } from './services/seasonMap.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
+import { readBookOfKings, voteNextSeason } from './services/seasonEnd.ts';
 
 // Schema v2 (step 1): the v1 game routes are gone. Rooms, map, build, train, formations and marches come
 // back one step at a time (docs/progress.md, steps 2–10).
@@ -291,6 +292,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/rooms/:roomId/seasons', async (req) => ({
     room: await openNextSeason(deps.db, (await requireUser(req)).id, param(req, 'roomId')),
+  }));
+
+  app.get('/rooms/:roomId/history', async (req) => ({
+    book: await readBookOfKings(deps.db, param(req, 'roomId'), (await requireUser(req)).id),
+  }));
+
+  app.post('/rooms/:roomId/next-vote', async (req) => ({
+    votes: await voteNextSeason(deps.db, param(req, 'roomId'), (await requireUser(req)).id),
   }));
 
   app.get('/rooms/:roomId/map', async (req) => {

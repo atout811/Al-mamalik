@@ -71,6 +71,7 @@ describe('schema v2', () => {
       'inbox_items',
       'kingdoms',
       'market_counters',
+      'next_season_votes',
       'players',
       'push_outbox',
       'push_subscriptions',

@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react';
-import { SEASON_END_TITLE, type FinalStanding } from '@mamalik/shared';
+import {
+  SEASON_END_TITLE,
+  type BookOfKingsView,
+  type FinalStanding,
+  type NextSeasonVotes,
+} from '@mamalik/shared';
 import { api } from '../api.ts';
 import { errorMessage } from '../format.ts';
 import { formatFinaleShare, shareOrCopy } from '../share/text.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { bookOfKingsSheet, nextSeasonBlocks, storyBlocks } from './bookOfKings.ts';
 import { finalStandingBlocks } from './journalCard.ts';
 
 export function SeasonFinalCard({
   standings,
+  story = [],
+  nextSeason,
   roomId,
   roomName,
   isOwner,
@@ -15,6 +23,8 @@ export function SeasonFinalCard({
   onHome,
 }: {
   standings: readonly FinalStanding[];
+  story?: readonly string[];
+  nextSeason?: NextSeasonVotes;
   roomId: string;
   roomName?: string;
   isOwner: boolean;
@@ -24,6 +34,27 @@ export function SeasonFinalCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shareState, setShareState] = useState<'idle' | 'shared' | 'copied' | 'failed'>('idle');
+  const [votes, setVotes] = useState(nextSeason);
+  const [voting, setVoting] = useState(false);
+  const [book, setBook] = useState<{ view: BookOfKingsView | null; error: string | null } | null>(null);
+  useEffect(() => setVotes(nextSeason), [nextSeason]);
+
+  function vote() {
+    setVoting(true);
+    void api
+      .voteNextSeason(roomId)
+      .then(({ votes: next }) => setVotes(next))
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setVoting(false));
+  }
+
+  function openBook() {
+    setBook({ view: null, error: null });
+    void api
+      .bookOfKings(roomId)
+      .then(({ book: view }) => setBook({ view, error: null }))
+      .catch((err: unknown) => setBook({ view: null, error: errorMessage(err) }));
+  }
   useEffect(() => {
     let live = true;
     const timer = window.setInterval(() => {
@@ -53,7 +84,7 @@ export function SeasonFinalCard({
   }
 
   function shareFinale() {
-    const text = formatFinaleShare(standings, roomName);
+    const text = formatFinaleShare(standings, roomName, story);
     void shareOrCopy(text).then((outcome) => {
       if (outcome === 'cancelled') return;
       setShareState(outcome);
@@ -69,6 +100,15 @@ export function SeasonFinalCard({
         : shareState === 'failed'
           ? 'انسخه بإيدك'
           : 'ابعت للواتس';
+
+  if (book)
+    return (
+      <PanelCanvas
+        mode="modal"
+        label="سجل الملوك"
+        model={bookOfKingsSheet({ book: book.view, error: book.error, onClose: () => setBook(null) })}
+      />
+    );
 
   return (
     <PanelCanvas
@@ -91,7 +131,15 @@ export function SeasonFinalCard({
         ],
         blocks: [
           ...finalStandingBlocks(standings),
-          { k: 'button', label: shareLabel, color: 'blue', onTap: shareFinale },
+          ...storyBlocks(story),
+          ...nextSeasonBlocks(votes, voting, vote),
+          {
+            k: 'buttons',
+            items: [
+              { label: shareLabel, color: 'blue', onTap: shareFinale },
+              { label: 'سجل الملوك', color: 'blue', onTap: openBook },
+            ],
+          },
         ],
       }}
     />

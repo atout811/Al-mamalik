@@ -1,4 +1,6 @@
 import type {
+  BookOfKingsView,
+  NextSeasonVotes,
   AttackPlanV2,
   AttackGoal,
   BattleLog,
@@ -526,6 +528,9 @@ const realApi = {
   leaveRoom: (roomId: string) => request<unknown>('POST', `/rooms/${roomId}/leave`),
   startRoomSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/start`),
   openNextSeason: (roomId: string) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/seasons`),
+  bookOfKings: (roomId: string) => request<{ book: BookOfKingsView }>('GET', `/rooms/${roomId}/history`),
+  voteNextSeason: (roomId: string) =>
+    request<{ votes: NextSeasonVotes }>('POST', `/rooms/${roomId}/next-vote`),
   roomSettings: (
     roomId: string,
     body: { days?: number; speed?: number; truce?: boolean; combatV2?: boolean; combatV3?: boolean },

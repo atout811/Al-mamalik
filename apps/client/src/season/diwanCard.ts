@@ -35,6 +35,8 @@ export interface DiwanSheetOpts {
   readonly onClose: () => void;
   readonly onSwitchInbox?: () => void;
   readonly onSwitchJournal?: () => void;
+  /** Opens the room's Book of Kings (past seasons). */
+  readonly onBookOfKings?: () => void;
 }
 
 const ROW_H = 68;
@@ -222,6 +224,11 @@ export function diwanSheet(opts: DiwanSheetOpts): PanelModel {
       blocks.push(diwanRowBlock(row, tappable ? () => opts.onSelectKingdom(row) : null), { k: 'gap', h: 6 });
     }
   }
+  if (opts.onBookOfKings)
+    blocks.push(
+      { k: 'gap', h: 4 },
+      { k: 'button', label: 'سجل الملوك', color: 'blue', onTap: opts.onBookOfKings },
+    );
   const hasTabs = !!(opts.onSwitchInbox || opts.onSwitchJournal);
   return {
     title: hasTabs ? 'الأخبار' : 'الديوان',

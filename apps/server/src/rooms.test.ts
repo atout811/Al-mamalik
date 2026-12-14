@@ -154,6 +154,85 @@ describe('rooms', () => {
     expect((await post('seasons')).json().error).toBe('season_not_ended');
   });
 
+  it('tells the season story, gives the fox title, takes next-season votes and keeps the Book of Kings', async () => {
+    const room = await roomOfThree();
+    const post = (path: string, who = A) =>
+      app.inject({ method: 'POST', url: `/rooms/${room.id}/${path}`, headers: as(who) });
+    const get = (path: string, who = A) =>
+      app.inject({ method: 'GET', url: `/rooms/${room.id}/${path}`, headers: as(who) });
+    await app.inject({
+      method: 'POST',
+      url: `/rooms/${room.id}/settings`,
+      headers: as(A),
+      payload: { days: 1, speed: 4, truce: false },
+    });
+    const season = (await start(A, room.id)).json().room.season as {
+      id: string;
+      endsAt: number;
+      myKingdomId: string;
+    };
+    expect((await post('next-vote', B)).json().error).toBe('season_not_ended');
+    const [victim] = await db.query<{ kingdom: string; region: string }>(
+      `select k.id as kingdom, r.id as region from kingdoms k join regions r on r.owner_kingdom_id = k.id
+       where k.season_id = $1 and k.player_id = $2 and r.id <> k.capital_region_id limit 1`,
+      [season.id, B],
+    );
+    if (!victim) throw new Error('missing region for second kingdom');
+    const at = (h: number) => new Date(season.endsAt - h * 3_600_000).toISOString();
+    // A betrays a pact with B, then wins the first battle against B and takes the region.
+    await db.query(
+      `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, status, proposal_ends_at,
+         betrayed_at, betrayer_id) values ($1, $2, $3, 24, 'betrayed', $4, $4, $2)`,
+      [season.id, season.myKingdomId, victim.kingdom, at(3)],
+    );
+    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [
+      season.myKingdomId,
+      victim.region,
+    ]);
+    await db.query(
+      `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id,
+        goal, result, effect, seed, sim_version, log, fought_at)
+       values ($1, $2, $3, $4, 'occupy', 'attacker', '{"occupied":true}', 'test', 2,
+         '{"summary":{"attacker":{"lost":{"levy":4}},"defender":{"lost":{"levy":9}}}}', $5)`,
+      [season.id, victim.region, season.myKingdomId, victim.kingdom, at(2)],
+    );
+    clock = season.endsAt;
+    await processDueEvents(db, clock);
+    const map = (await get('map', B)).json().map as SeasonMapView;
+    const [me] = await db.query<{ name: string }>('select name from kingdoms where id = $1', [
+      season.myKingdomId,
+    ]);
+    const [them] = await db.query<{ name: string }>('select name from kingdoms where id = $1', [
+      victim.kingdom,
+    ]);
+    const mine = map.finalStandings?.find((r) => r.name === me?.name);
+    expect(mine?.titles).toContain('fox');
+    expect(map.finalStory).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('ملك الموسم'),
+        `⚔️ ${me?.name} احتل ١ إقليم`,
+        expect.stringContaining(`${me?.name} ضد ${them?.name}`),
+        expect.stringMatching(new RegExp(`🗡️ يوم .+: ${me?.name} نقض العهد مع ${them?.name}`)),
+      ]),
+    );
+    expect(map.nextSeason).toEqual({ ready: [], members: 3, mine: false });
+
+    const vote = (await post('next-vote', B)).json().votes;
+    expect(vote).toEqual({ ready: [them?.name], members: 3, mine: true });
+    expect((await post('next-vote', B)).json().votes.ready).toHaveLength(1);
+    expect(
+      await db.query("select 1 from push_outbox where player_id = $1 and title = 'موسم جديد؟'", [A]),
+    ).toHaveLength(1);
+    expect((await get('map', A)).json().map.nextSeason).toMatchObject({ mine: false, ready: [them?.name] });
+
+    const book = (await get('history', C)).json().book;
+    expect(book.seasons).toHaveLength(1);
+    expect(book.seasons[0]).toMatchObject({ number: 1, story: map.finalStory });
+    expect(book.seasons[0].standings).toEqual(map.finalStandings);
+    await player(D, 'غريب');
+    expect((await get('history', D)).statusCode).toBe(404);
+  });
+
   it('create makes you the owner with a valid code and a lobby season', async () => {
     const res = await create(A, '  أصحاب الجامعة ');
     expect(res.statusCode).toBe(200);

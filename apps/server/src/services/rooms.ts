@@ -28,7 +28,7 @@ import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
 import { scheduleJournal } from './journal.ts';
 import { processDueEvents } from './events.ts';
-import { readFinalStandings, scheduleSeasonEnds } from './seasonEnd.ts';
+import { readFinalStandings, readFinalStory, readNextSeasonVotes, scheduleSeasonEnds } from './seasonEnd.ts';
 import { scheduleDecree } from './decree.ts';
 import {
   insertSeasonMap,
@@ -593,5 +593,10 @@ export async function getSeasonMap(
     mine?.id ?? null,
     Math.min(now, end),
   );
-  return standings ? { ...map, finalStandings: standings } : map;
+  if (!standings) return map;
+  const [finalStory, nextSeason] = await Promise.all([
+    readFinalStory(db, season.id),
+    readNextSeasonVotes(db, roomId, season.id, playerId),
+  ]);
+  return { ...map, finalStandings: standings, finalStory, nextSeason };
 }

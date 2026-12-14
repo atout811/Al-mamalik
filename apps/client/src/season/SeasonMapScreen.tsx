@@ -44,6 +44,7 @@ import {
   type MarketSide,
   type MarketView,
   STOCK_RESOURCE_NAMES,
+  type BookOfKingsView,
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
@@ -118,6 +119,7 @@ import { awaySheet } from './awayCard.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
 import { diwanSheet, type DiwanRow } from './diwanCard.ts';
+import { bookOfKingsSheet } from './bookOfKings.ts';
 import { SeasonFinalCard } from './SeasonFinalCard.tsx';
 import {
   activeWarnings,
@@ -319,6 +321,15 @@ export function SeasonMapScreen({
   const [inboxOpen, setInboxOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
   const [diwanOpen, setDiwanOpen] = useState(false);
+  // The Book of Kings opens inside the Diwan sheet (same nav entry), so back returns to the Diwan.
+  const [book, setBook] = useState<{ view: BookOfKingsView | null; error: string | null } | null>(null);
+  const openBook = () => {
+    setBook({ view: null, error: null });
+    void api
+      .bookOfKings(roomId)
+      .then(({ book: view }) => setBook({ view, error: null }))
+      .catch((err: unknown) => setBook({ view: null, error: errorMessage(err) }));
+  };
   const [journals, setJournals] = useState<JournalEntry[] | null>(null);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [journalUnfolded, setJournalUnfolded] = useState<Set<string>>(new Set());
@@ -1147,6 +1158,7 @@ export function SeasonMapScreen({
     });
   };
   const closeDiwan = () => {
+    setBook(null);
     setDiwanOpen(false);
     nav.close('diwan');
   };
@@ -1364,6 +1376,10 @@ export function SeasonMapScreen({
         setJournalOpen(false);
         return true;
       case 'diwan':
+        if (book) {
+          setBook(null);
+          return false;
+        }
         setDiwanOpen(false);
         return true;
       case 'push':
@@ -2613,6 +2629,8 @@ export function SeasonMapScreen({
       {map.finalStandings ? (
         <SeasonFinalCard
           standings={map.finalStandings}
+          {...(map.finalStory ? { story: map.finalStory } : {})}
+          {...(map.nextSeason ? { nextSeason: map.nextSeason } : {})}
           roomId={roomId}
           roomName={roomName}
           isOwner={isOwner}
@@ -2943,28 +2961,31 @@ export function SeasonMapScreen({
           {diwanOpen && (
             <PanelCanvas
               mode="modal"
-              label="الديوان"
+              label={book ? 'سجل الملوك' : 'الديوان'}
               model={{
-                ...diwanSheet({
-                  map,
-                  now,
-                  inbox,
-                  journalRanking: journals?.[0]?.ranking ?? null,
-                  onSelectKingdom: onSelectDiwanKingdom,
-                  onClose: closeDiwan,
-                  onSwitchInbox: () => {
-                    setDiwanOpen(false);
-                    setInboxOpen(true);
-                    nav.swap('diwan', 'inbox');
-                    void checkInbox().catch(() => undefined);
-                  },
-                  onSwitchJournal: () => {
-                    setDiwanOpen(false);
-                    setJournalOpen(true);
-                    nav.swap('diwan', 'journal');
-                    loadJournals();
-                  },
-                }),
+                ...(book
+                  ? bookOfKingsSheet({ book: book.view, error: book.error, onClose: () => setBook(null) })
+                  : diwanSheet({
+                      map,
+                      now,
+                      inbox,
+                      journalRanking: journals?.[0]?.ranking ?? null,
+                      onSelectKingdom: onSelectDiwanKingdom,
+                      onClose: closeDiwan,
+                      onSwitchInbox: () => {
+                        setDiwanOpen(false);
+                        setInboxOpen(true);
+                        nav.swap('diwan', 'inbox');
+                        void checkInbox().catch(() => undefined);
+                      },
+                      onSwitchJournal: () => {
+                        setDiwanOpen(false);
+                        setJournalOpen(true);
+                        nav.swap('diwan', 'journal');
+                        loadJournals();
+                      },
+                      onBookOfKings: openBook,
+                    })),
                 ...(toast ? { toast } : {}),
               }}
             />

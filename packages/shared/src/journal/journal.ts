@@ -90,6 +90,8 @@ export interface JournalHero {
 
 export interface JournalData {
   readonly finalStandings?: readonly FinalStanding[];
+  /** The season story told at the finale (decision 2026-12-14). */
+  readonly story?: readonly string[];
   /** Season day, 1-based. */
   readonly dayNumber: number;
   readonly shielded?: readonly string[];
