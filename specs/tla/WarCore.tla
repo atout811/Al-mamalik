@@ -26,7 +26,7 @@ CONSTANTS Kingdoms,   \* e.g. {k1, k2, k3}
           None,
           \* Switches for the fixes proposed in the review; FALSE = current code.
           FixPactOnAccept,   \* accepting a pact turns home armies marching between the two (decision 2026-12-14)
-          FixRecheckArrival  \* on arrival, a changed owner, shield or pact turns the army home
+          FixRecheckArrival  \* on arrival, an owner who never got the warning is not fought (decision 2026-12-14)
 
 Capitals == {Capital[k] : k \in Kingdoms}
 
@@ -161,9 +161,9 @@ Arrive(a, won) ==
           /\ loc' = [loc EXCEPT ![a] = t]
           /\ UNCHANGED <<owner, target, hitShielded, hitPactPartner, hitUnwarned>>
      ELSE IF (FixPactOnAccept /\ HasPact(k, d))
-             \/ (FixRecheckArrival /\ (d # warned[a] \/ (d # None /\ shield[d])))
+             \/ (FixRecheckArrival /\ d # warned[a])
      THEN \* Pact fix (decision 2026-12-14): the land now belongs to a pact partner.
-          \* Proposed recheck: owner changed since the warning, or is now shielded.
+          \* Unwarned-owner fix (decision 2026-12-14): owner changed since the warning.
           \* Either way the army turns home without a fight.
           /\ GoHome(a)
           /\ UNCHANGED <<owner, loc, hitShielded, hitPactPartner, hitUnwarned>>

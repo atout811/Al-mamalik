@@ -117,7 +117,7 @@ export async function processDueEvents(
     const [event] = await db.query<EventRow>(
       `select id, season_id, type, payload, fires_at from scheduled_events
        where status = 'pending' and fires_at <= $1 ${filter}
-       order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), (type = 'daily_journal'), id limit 1`,
+       order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), (type <> 'army_warning'), (type = 'daily_journal'), id limit 1`,
       params,
     );
     if (!event) return handled;
@@ -140,7 +140,7 @@ export async function processDueEvents(
           await tx.query(`select id from seasons where id = $1 for update`, [event.season_id]);
           const [first] = await tx.query<{ id: string }>(
             `select id from scheduled_events where season_id = $1 and status = 'pending' and fires_at <= $2
-             order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), (type = 'daily_journal'), id limit 1`,
+             order by fires_at, (type <> 'season_end'), (type <> 'daily_decree'), (type <> 'army_warning'), (type = 'daily_journal'), id limit 1`,
             [event.season_id, iso(now)],
           );
           if (first?.id !== event.id) return false;

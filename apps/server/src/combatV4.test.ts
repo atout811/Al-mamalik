@@ -25,7 +25,7 @@ import type { TokenVerifier } from './auth.ts';
 import { setBattleSeedSource } from './services/battles.ts';
 import { processDueEvents } from './services/events.ts';
 import { regionTroops } from './services/armyRoster.ts';
-import { completeArrival } from './services/march.ts';
+import { completeArrival, completeWarning } from './services/march.ts';
 import { resolveArmyAttack, resolveRegionDefence } from './services/formations.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -425,6 +425,9 @@ describe('a Combat V4 season', { timeout: 30_000 }, () => {
       second.armyId,
     ]);
     const guardRemaining = new Map<string, number>();
+    // Direct arrival calls skip the scheduled warnings; fire them first, as the worker would.
+    await db.transaction((tx) => completeWarning(tx, { armyId: first.armyId, legId: a1?.leg_id }, clock));
+    await db.transaction((tx) => completeWarning(tx, { armyId: second.armyId, legId: a2?.leg_id }, clock));
 
     await db.transaction((tx) =>
       completeArrival(tx, { armyId: first.armyId, legId: a1?.leg_id }, clock, guardRemaining),
@@ -610,6 +613,7 @@ describe('Combat V4 full deployment', { timeout: 30_000 }, () => {
     clock = arrivesAt;
     const [row] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [armyId]);
     const guardRemaining = new Map<string, number>();
+    await db.transaction((tx) => completeWarning(tx, { armyId, legId: row?.leg_id }, clock));
     await db.transaction((tx) => completeArrival(tx, { armyId, legId: row?.leg_id }, clock, guardRemaining));
     const [battle] = await db.query<{ log: SimV4Log }>('select log from battles');
     const log = battle?.log as SimV4Log;

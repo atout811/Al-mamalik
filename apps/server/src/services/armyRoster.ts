@@ -22,6 +22,7 @@ interface ArmyRecord {
   raid_action: 'loot' | 'burn' | null;
   raid_target: { type: 'site' | 'slot'; position: number } | null;
   warned_at: Date | null;
+  warned_kingdom_id: string | null;
   start_fraction: number;
   cargo: Record<string, number>;
   leg_id: string | null;

@@ -1,7 +1,8 @@
 ---- MODULE MC ----
 \* Run from specs/tla: sh run.sh <cfg>  (needs Java 17 and tla2tools.jar under ~/tools/tla)
-\*   Fairness_current.cfg  shield / pact / warning rules on current code (2 violations expected)
-\*   Fairness_fixed.cfg    same with both proposed fixes switched on (passes)
+\*   Fairness_current.cfg  shield / pact / warning rules before the 2026-12-14 fixes (2 violations)
+\*   PactFix.cfg           pact fix only (pact rule passes)
+\*   Deployed.cfg          both fixes as deployed 2026-12-14: every rule passes
 \*   Structure.cfg         armies on own land, no orphaned return, capitals held (passes)
 \*   Liveness.cfg          structure + no army stuck on a road (slow; partial run only)
 EXTENDS WarCore

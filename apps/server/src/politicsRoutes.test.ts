@@ -249,6 +249,39 @@ it('does not fight a pact partner who took the target while the army marched', a
   ).toHaveLength(1);
 });
 
+it('does not fight an owner who never got the warning; the army goes home', async () => {
+  // TLA+ trace (specs/tla): the target changes hands during the march, so its new owner was never warned.
+  const res = await post('armies', march());
+  expect(res.statusCode).toBe(200);
+  const { armyId } = res.json().army as { armyId: string };
+  await giveTarget();
+  now += 24 * hour;
+  await processDueEvents(db, now);
+  expect(await db.query('select 1 from battles where army_id = $1', [armyId])).toHaveLength(0);
+  const [row] = await db.query<{ owner: string }>(
+    'select owner_kingdom_id as owner from regions where id = $1',
+    [target()],
+  );
+  expect(row?.owner).toBe(theirs().id);
+  expect(
+    await db.query("select 1 from push_outbox where player_id = $1 and body like '%اتغيّر صاحبها%'", [A]),
+  ).toHaveLength(1);
+});
+
+it('still fights an owner who got the warning', async () => {
+  await giveTarget();
+  const res = await post('armies', march());
+  const { armyId } = res.json().army as { armyId: string };
+  now += 24 * hour;
+  await processDueEvents(db, now);
+  const [a] = await db.query<{ warned: string }>(
+    'select warned_kingdom_id as warned from armies where id = $1',
+    [armyId],
+  );
+  expect(a?.warned).toBe(theirs().id);
+  expect(await db.query('select 1 from battles where army_id = $1', [armyId])).toHaveLength(1);
+});
+
 it('settles the previous daily rate at the speed-scaled boundary and announces the next decree', async () => {
   const boundary = START + 6 * hour;
   // Base food rate with no decree: the capital's farmland plus the 1★ farm seeded below add up to 4 star-levels at L1.

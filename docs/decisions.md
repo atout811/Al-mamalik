@@ -772,3 +772,11 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
   either side has marching on the other's land, as if recalled. Nobody gets the betrayal mark.
 - Hesham confirmed the same rule on arrival: if the target region belongs to an active pact partner when
   the army arrives (for example a partner took it during the march), the army goes home without a battle.
+
+## 2026-12-14 — An owner who never got the warning is not fought (owner decision)
+
+- Found by the TLA+ model: when a region changed hands during a march, its new owner was attacked without
+  ever getting the warning (GDD §3, "3 h guaranteed warning").
+- Hesham chose: on arrival, if the target belongs to a kingdom that did not get this army's warning, the
+  army goes home without a battle. Bandit land is unaffected. In a daily clash, a second attack on a region
+  that the first attack just took also goes home.

@@ -732,7 +732,7 @@ export async function startMarch(
       `update armies set status = 'marching', region_id = null, goal = $2, raid_action = $3,
          raid_target = $4, origin_region_id = $5, target_region_id = $6, path = $7,
          departs_at = $8, arrives_at = $9, leg_id = $10, abroad = $11,
-         start_fraction = $12, warned_at = null where id = $1`,
+         start_fraction = $12, warned_at = null, warned_kingdom_id = null where id = $1`,
       [
         armyId,
         cmd.goal,
@@ -1005,8 +1005,12 @@ async function completeWarningFor(
     'select name, owner_kingdom_id from regions where id = $1',
     [a.target_region_id],
   );
-  await tx.query('update armies set warned_at = $2 where id = $1', [a.id, iso(at)]);
   const defender = region?.owner_kingdom_id;
+  await tx.query('update armies set warned_at = $2, warned_kingdom_id = $3 where id = $1', [
+    a.id,
+    iso(at),
+    defender && defender !== a.kingdom_id ? defender : null,
+  ]);
   if (!defender || defender === a.kingdom_id) return;
   const player = await playerOf(tx, defender);
   if (!player) return;
@@ -1249,8 +1253,11 @@ export async function completeArrival(
   }
 
   const defenderId = region.owner_kingdom_id;
-  // Decision 2026-12-14: land that now belongs to a pact partner is not fought; the army goes home.
-  if (defenderId && (await findActivePact(tx, a.season_id, a.kingdom_id, defenderId, firesAt))) {
+  // Decisions 2026-12-14: no battle against a pact partner, nor against an owner who never got this
+  // army's warning (the region changed hands during the march). The army goes home.
+  const partner = defenderId && (await findActivePact(tx, a.season_id, a.kingdom_id, defenderId, firesAt));
+  const unwarned = defenderId && a.warned_kingdom_id !== defenderId;
+  if (partner || unwarned) {
     await sendHomeFromTarget(tx, a, firesAt, {});
     await resolveWarning(tx, tripRef(a), firesAt);
     await recomputeEconomy(tx, a.kingdom_id, firesAt);
@@ -1258,7 +1265,9 @@ export async function completeArrival(
     if (player)
       await enqueuePush(tx, player, {
         title: 'الجيش راجع',
-        body: `${region.name} بقت أرض حليف ليك بعهد عدم اعتداء، فالجيش رجع من غير معركة`,
+        body: partner
+          ? `${region.name} بقت أرض حليف ليك بعهد عدم اعتداء، فالجيش رجع من غير معركة`
+          : `${region.name} اتغيّر صاحبها قبل ما الجيش يوصل، فرجع من غير معركة`,
         url: '/',
       });
     return;

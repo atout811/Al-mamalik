@@ -22,7 +22,7 @@ import { setBattleSeedSource } from './services/battles.ts';
 import { processDueEvents } from './services/events.ts';
 import { regionTroops } from './services/armyRoster.ts';
 import { resolveRegionDefence } from './services/formations.ts';
-import { completeArrival } from './services/march.ts';
+import { completeArrival, completeWarning } from './services/march.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -517,6 +517,7 @@ describe('a Combat V3 season', { timeout: 30_000 }, () => {
     clock = raid.json().army.arrivesAt as number;
     const [aRow] = await db.query<{ leg_id: string }>('select leg_id from armies where id = $1', [armyId]);
     const guardRemaining = new Map<string, number>();
+    await db.transaction((tx) => completeWarning(tx, { armyId, legId: aRow?.leg_id }, clock));
     await db.transaction((tx) => completeArrival(tx, { armyId, legId: aRow?.leg_id }, clock, guardRemaining));
     const [b] = await db.query<{ sim_version: number; log: SimLog }>(
       'select sim_version, log from battles where army_id = $1',
