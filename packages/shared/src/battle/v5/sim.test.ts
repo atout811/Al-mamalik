@@ -374,4 +374,33 @@ describe('Combat V5 terrain and forts', () => {
     expect(walled / R).toBeLessThan(bare / R - 0.15);
     expect(wallHits).toBeGreaterThan(0);
   });
+
+  it('attackers walk up to and break blocking walls in a walled-off mountain choke instead of idling', () => {
+    const cfg = fixedCfg();
+    // Narrow 5-cell pass at x = 16..20 through solid rock at y = 13..15, sealed by a wall at (18, 13).
+    const baseA = blankArena(base, 'mountain');
+    const rows = baseA.rows.map((r, y) => {
+      if (y < 13 || y > 15) return r;
+      return r
+        .split('')
+        .map((_, x) => (x >= 16 && x <= 20 ? '.' : '#'))
+        .join('');
+    });
+    const arena = { ...baseA, fortLevel: 2, rows };
+    const { result, log } = simulateBattleV5(
+      { squads: [{ unit: 'swordsman', size: 40, x: 18, y: 38 }] },
+      {
+        squads: [{ unit: 'levy', size: 10, x: 18, y: 5, order: 'hold' }],
+        fortPieces: [{ piece: 'wall', x: 18, y: 13 }],
+      },
+      arena,
+      'walled-choke',
+      cfg,
+    );
+    checkLogV5(log);
+    expect(result.brokenPieces).toContain(0);
+    expect(result.winner).toBe('attacker');
+    expect(result.reason).not.toBe('timeout');
+    expect((globalThis as { __v5stat?: unknown }).__v5stat).toBeUndefined();
+  });
 });

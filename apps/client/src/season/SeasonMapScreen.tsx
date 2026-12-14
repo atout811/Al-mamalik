@@ -2737,6 +2737,8 @@ export function SeasonMapScreen({
                 decree: map.decree ?? null,
                 combatV2,
                 combatV3,
+                combatV4: isCombatV4(),
+                combatV5: isCombatV5(),
                 onClose: () => {
                   setDecreeOpen(false);
                   nav.close('decree');

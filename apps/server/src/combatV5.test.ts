@@ -373,6 +373,33 @@ describe('a Combat V5 season: battles', { timeout: 120_000 }, () => {
     expect(compared.statusCode).toBe(200);
     expect(compared.json().original.log.sim_version).toBe(8);
     expect(compared.json().revised.log.sim_version).toBe(8);
+
+    // Compare with V5 free-form coordinates preserves submitted squad placements instead of overwriting with autoFormationV5.
+    const comparedV5 = await post('training/compare', {
+      dummy: 'fenced',
+      terrain: 'plain',
+      original: [
+        { unit: 'spearman', size: 20, x: 8, y: 36 },
+        { unit: 'archer', size: 15, x: 8, y: 42 },
+      ],
+      revised: [
+        { unit: 'spearman', size: 20, x: 26, y: 36 },
+        { unit: 'archer', size: 15, x: 26, y: 42 },
+      ],
+    });
+    expect(comparedV5.statusCode).toBe(200);
+    const origLog = comparedV5.json().original.log as SimV5Log;
+    const revLog = comparedV5.json().revised.log as SimV5Log;
+    const origAtk = origLog.squads.filter((s) => s.side === 'attacker');
+    const revAtk = revLog.squads.filter((s) => s.side === 'attacker');
+    expect(origAtk.map((s) => [s.x, s.y])).toEqual([
+      [8, 36],
+      [8, 42],
+    ]);
+    expect(revAtk.map((s) => [s.x, s.y])).toEqual([
+      [26, 36],
+      [26, 42],
+    ]);
   });
 
   async function barracksCapital(): Promise<string> {

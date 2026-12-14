@@ -35,7 +35,13 @@ import { enqueuePush } from './push.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { receiveTraining } from './armyRoster.ts';
 import { addInbox } from './inbox.ts';
-import { DESERTION_EVENT, GOLD_WARNING_EVENT, STARVATION_EVENT } from './upkeep.ts';
+import {
+  DESERTION_EVENT,
+  GOLD_WARNING_EVENT,
+  STARVATION_EVENT,
+  scheduleDesertion,
+  scheduleStarvation,
+} from './upkeep.ts';
 
 export const TRAIN_COMPLETE_EVENT = 'train_complete';
 export const GARRISON_ARRIVE_EVENT = 'garrison_arrive';
@@ -82,20 +88,51 @@ async function barracksLevel(tx: Queryable, regionId: string): Promise<number> {
   return s?.level ?? 0;
 }
 
+/** Cancels waiting and running training batches in `regionId`, refunding each row's kingdom. */
+export async function cancelTrainingIn(
+  tx: Queryable,
+  regionId: string,
+  at: UtcMillis,
+  kingdomId?: string,
+): Promise<void> {
+  const rows = await tx.query<TrainRow>(
+    kingdomId
+      ? `select * from training_queue where region_id = $1 and kingdom_id = $2 and status in ('queued', 'in_progress') for update`
+      : `select * from training_queue where region_id = $1 and status in ('queued', 'in_progress') for update`,
+    kingdomId ? [regionId, kingdomId] : [regionId],
+  );
+  for (const e of rows) {
+    if (e.scheduled_event_id) {
+      await tx.query(
+        `update scheduled_events set status = 'cancelled' where id = $1 and status = 'pending'`,
+        [e.scheduled_event_id],
+      );
+    }
+    await tx.query(`update training_queue set status = 'cancelled', position = null where id = $1`, [e.id]);
+    const stock = await lockStock(tx, e.kingdom_id);
+    const refund = trainRefund(e.cost_paid, e.status === 'in_progress' ? 'in_progress' : 'queued');
+    await writeStock(tx, e.kingdom_id, addStock(stock, refund, at));
+  }
+}
+
 /** Starts the region's next waiting batch if its barracks is idle, then renumbers what still waits. */
 async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: string, at: UtcMillis) {
-  const [running] = await tx.query('select 1 from training_queue where region_id = $1 and status = $2', [
-    regionId,
-    'in_progress',
-  ]);
+  const [running] = await tx.query(
+    'select 1 from training_queue where region_id = $1 and kingdom_id = $2 and status = $3',
+    [regionId, kingdomId, 'in_progress'],
+  );
   if (!running) {
+    const level = await barracksLevel(tx, regionId);
+    if (level <= 0) {
+      await cancelTrainingIn(tx, regionId, at, kingdomId);
+      return;
+    }
     const [next] = await tx.query<TrainRow>(
-      `select * from training_queue where region_id = $1 and status = 'queued'
+      `select * from training_queue where region_id = $1 and kingdom_id = $2 and status = 'queued'
        order by position, created_at limit 1`,
-      [regionId],
+      [regionId, kingdomId],
     );
     if (next) {
-      const level = (await barracksLevel(tx, regionId)) || 1;
       const completes =
         at +
         realMs(
@@ -126,8 +163,8 @@ async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: strin
   await tx.query(
     `update training_queue q set position = r.n from (
        select id, row_number() over (order by position, created_at) as n from training_queue
-       where region_id = $1 and status = 'queued') r where q.id = r.id`,
-    [regionId],
+       where region_id = $1 and kingdom_id = $2 and status = 'queued') r where q.id = r.id`,
+    [regionId, kingdomId],
   );
 }
 
@@ -156,8 +193,8 @@ export async function orderTrain(
     const [load] = await tx.query<{ running: number; waiting: number }>(
       `select count(*) filter (where status = 'in_progress')::int as running,
               count(*) filter (where status = 'queued')::int as waiting
-       from training_queue where region_id = $1`,
-      [region.id],
+       from training_queue where region_id = $1 and kingdom_id = $2`,
+      [region.id, kingdomId],
     );
     const rules = await kingdomCombatRules(tx, kingdomId);
     const plan = planTrain({
@@ -182,7 +219,10 @@ export async function orderTrain(
         have: Object.fromEntries(missing.map((r) => [r, Math.floor(have[r])])),
       });
     }
-    await writeStock(tx, kingdomId, spendStock(stock, plan.cost, now));
+    const spent = spendStock(stock, plan.cost, now);
+    await writeStock(tx, kingdomId, spent);
+    await scheduleStarvation(tx, kingdomId, spent, now);
+    await scheduleDesertion(tx, kingdomId, spent, now);
     await tx.query(
       `insert into training_queue (kingdom_id, region_id, unit_type, count, status, position, cost_paid, decree_multiplier)
        values ($1, $2, $3, $4, 'queued', $5, $6, $7)`,
@@ -321,7 +361,7 @@ export async function completeStarvation(
   const kingdomId = typeof payload.kingdomId === 'string' ? payload.kingdomId : null;
   if (!kingdomId) throw new Error('starvation: payload has no kingdomId');
   const stock = await lockStock(tx, kingdomId);
-  if (currentAmount(stock.food, firesAt) > 0.5) return;
+  if (currentAmount(stock.food, firesAt) > 0.5 || stock.food.ratePerHour >= 0) return;
   const rows = await tx.query<{ region_id: string; unit_type: string; count: number }>(
     `select g.region_id, g.unit_type, g.count from garrisons g join regions r on r.id = g.region_id
      where r.owner_kingdom_id = $1 and g.count > 0 for update of g`,

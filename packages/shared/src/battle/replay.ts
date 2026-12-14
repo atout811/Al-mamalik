@@ -5,6 +5,8 @@
 import { z } from 'zod';
 import { ARENA, DUMMY_IDS, SIM_TERRAINS, type DummyId } from '../config/arena.ts';
 import { ALL_SIM_UNITS, BATTLE_SIM, type SimTerrain } from '../config/battleSim.ts';
+import { BATTLE_SIM_V5 } from '../config/battleSimV5.ts';
+import { FORMATION_V5 } from '../config/formation.ts';
 import type { AnySimLog, SimSide } from './index.ts';
 
 export interface ReplaySideView {
@@ -72,31 +74,52 @@ const DeploymentSquadSchema = z.strictObject({
     .nullable(),
 });
 
-/** The wire format also accepts full deployment. The server selects the rules from the season. */
+const TrainingV5SquadSchema = z.strictObject({
+  unit: z.enum(ALL_SIM_UNITS),
+  size: z.number().int().min(1),
+  x: z
+    .number()
+    .int()
+    .min(0)
+    .max(BATTLE_SIM_V5.arena.width - 1),
+  y: z
+    .number()
+    .int()
+    .min(0)
+    .max(BATTLE_SIM_V5.arena.height - 1),
+});
+
+/** The wire format also accepts full deployment and V5 free-form squads. The server selects the rules from the season. */
 export const TrainingDeploymentCommand = z.strictObject({
   dummy: z.enum(DUMMY_IDS),
   terrain: z.enum(SIM_TERRAINS as [SimTerrain, ...SimTerrain[]]).default('plain'),
   /** Omitted = the standard sample army (formations arrive in step 8). */
   squads: z
-    .array(DeploymentSquadSchema)
-    .min(1)
-    .max(BATTLE_SIM.board.cols * BATTLE_SIM.board.rows)
-    .refine(
-      (s) => {
-        const cells = s.filter((q) => q.col !== null && q.row !== null).map((q) => `${q.col},${q.row}`);
-        return cells.length > 0 && new Set(cells).size === cells.length;
-      },
-      { message: 'squads need at least one board cell and no shared cells' },
-    )
-    .refine((s) => s.every((q) => (q.col === null) === (q.row === null)), {
-      message: 'reserve squads have both col and row null',
-    })
+    .union([
+      z
+        .array(DeploymentSquadSchema)
+        .min(1)
+        .max(BATTLE_SIM.board.cols * BATTLE_SIM.board.rows)
+        .refine(
+          (s) => {
+            const cells = s.filter((q) => q.col !== null && q.row !== null).map((q) => `${q.col},${q.row}`);
+            return cells.length > 0 && new Set(cells).size === cells.length;
+          },
+          { message: 'squads need at least one board cell and no shared cells' },
+        )
+        .refine((s) => s.every((q) => (q.col === null) === (q.row === null)), {
+          message: 'reserve squads have both col and row null',
+        }),
+      z.array(TrainingV5SquadSchema).min(1).max(FORMATION_V5.maxSquads),
+    ])
     .optional(),
 });
 export const TrainingCommand = TrainingDeploymentCommand.refine(
   ({ squads }) =>
     !squads ||
-    (squads.length <= BATTLE_SIM.maxSquads && squads.every((s) => s.size <= ARENA.trainingSquadMax)),
+    (squads.every((s) => 'col' in s) &&
+      squads.length <= BATTLE_SIM.maxSquads &&
+      squads.every((s) => s.size <= ARENA.trainingSquadMax)),
   { message: 'formation exceeds legacy training limits' },
 );
 export type TrainingCommand = z.infer<typeof TrainingDeploymentCommand>;

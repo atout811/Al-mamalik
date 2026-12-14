@@ -65,7 +65,9 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { newSeed, recordBattle } from './battles.ts';
-import { advanceLane, lockStock, recomputeEconomy, writeStock } from './build.ts';
+import { advanceLane, cancelBuildsForTarget, lockStock, recomputeEconomy, writeStock } from './build.ts';
+import { cancelTrainingIn } from './train.ts';
+import { refreshSightings } from './seasonMap.ts';
 import {
   resolveArmyAttack,
   resolveArmyAttackV5,
@@ -218,20 +220,6 @@ export async function previewMarch(
     cmd.targetRegionId,
   );
   if (!route) throw new ApiError(409, 'no_road');
-  if (clash) {
-    if (route.path.length !== 2) throw new ApiError(409, 'no_road');
-    const times = planDailyClash(now, clash);
-    if (clash.endsAt !== null && times.arrivesAt >= clash.endsAt) throw new ApiError(409, 'season_closed');
-    return { path: route.path, arrivesAt: times.arrivesAt, truceHours: 0 };
-  }
-  const clock = await seasonClock(db, k.season_id);
-  const times = planMarchTimes(
-    now,
-    route.hours,
-    units,
-    clock,
-    decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march'),
-  );
   const pact = target.owner_kingdom_id
     ? await findActivePact(db, k.season_id, kingdomId, target.owner_kingdom_id, now)
     : undefined;
@@ -243,9 +231,24 @@ export async function previewMarch(
           ])
         )[0]?.name
       : undefined;
+  const pactInfo = pact && partner ? { pactPartner: partner, pactId: pact.id } : {};
+  if (clash) {
+    if (route.path.length !== 2) throw new ApiError(409, 'no_road');
+    const times = planDailyClash(now, clash);
+    if (clash.endsAt !== null && times.arrivesAt >= clash.endsAt) throw new ApiError(409, 'season_closed');
+    return { ...pactInfo, path: route.path, arrivesAt: times.arrivesAt, truceHours: 0 };
+  }
+  const clock = await seasonClock(db, k.season_id);
+  const times = planMarchTimes(
+    now,
+    route.hours,
+    units,
+    clock,
+    decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march'),
+  );
   const plain = now + (times.travelHours * 3_600_000) / clock.speed;
   return {
-    ...(pact && partner ? { pactPartner: partner, pactId: pact.id } : {}),
+    ...pactInfo,
     path: route.path,
     arrivesAt: times.arrivesAt,
     truceHours: Math.max(0, Math.round(((times.arrivesAt - plain) / 3_600_000) * 10) / 10),
@@ -720,14 +723,7 @@ export async function startMarch(
     if (clash && clash.endsAt !== null && times.arrivesAt >= clash.endsAt)
       throw new ApiError(409, 'season_closed');
     if (target.owner_kingdom_id)
-      await betrayPact(
-        tx,
-        seasonId,
-        kingdomId,
-        target.owner_kingdom_id,
-        now,
-        returning ? (cmd.previewPactId ?? null) : cmd.previewPactId,
-      );
+      await betrayPact(tx, seasonId, kingdomId, target.owner_kingdom_id, now, cmd.previewPactId ?? null);
     if (returning) await supersedeReturn(tx, armyId);
     const legId = randomUUID();
     const initialAbroad =
@@ -1064,9 +1060,11 @@ async function occupy(
   regionId: string,
   by: string,
   at: UtcMillis,
+  previousOwnerId: string | null,
 ): Promise<void> {
   const until = stabilizingUntil(at, await seasonClock(tx, seasonId));
   await cancelBuildsIn(tx, regionId, at);
+  await cancelTrainingIn(tx, regionId, at);
   await tx.query('update regions set owner_kingdom_id = $2, stabilizing_until = $3 where id = $1', [
     regionId,
     by,
@@ -1082,6 +1080,10 @@ async function occupy(
     [regionId],
   );
   await tx.query('delete from formations where region_id = $1', [regionId]);
+  await refreshSightings(tx, seasonId, by, at);
+  if (previousOwnerId && previousOwnerId !== by) {
+    await refreshSightings(tx, seasonId, previousOwnerId, at);
+  }
   await schedule(
     tx,
     seasonId,
@@ -1100,8 +1102,8 @@ async function burn(
   at: UtcMillis,
 ): Promise<string | null> {
   if (target.type === 'site') {
-    const [s] = await tx.query<{ kind: string; level: number }>(
-      'select kind, level from region_sites where region_id = $1 and position = $2 for update',
+    const [s] = await tx.query<{ id: string; kind: string; level: number }>(
+      'select id, kind, level from region_sites where region_id = $1 and position = $2 for update',
       [regionId, target.position],
     );
     if (!s || s.level <= 0) return null;
@@ -1109,10 +1111,11 @@ async function burn(
       'update region_sites set level = $3, burned_at = $4 where region_id = $1 and position = $2',
       [regionId, target.position, droppedLevel(s.level), iso(at)],
     );
+    await cancelBuildsForTarget(tx, { siteId: s.id }, at);
     return s.kind;
   }
-  const [s] = await tx.query<{ building: string | null; level: number }>(
-    'select building, level from region_slots where region_id = $1 and position = $2 for update',
+  const [s] = await tx.query<{ id: string; building: string | null; level: number }>(
+    'select id, building, level from region_slots where region_id = $1 and position = $2 for update',
     [regionId, target.position],
   );
   if (!s || s.level <= 0 || !s.building) return null;
@@ -1121,6 +1124,10 @@ async function burn(
     `update region_slots set level = $3, building = $4, burned_at = $5 where region_id = $1 and position = $2`,
     [regionId, target.position, level, level === 0 ? null : s.building, iso(at)],
   );
+  await cancelBuildsForTarget(tx, { slotId: s.id }, at);
+  if (s.building === 'barracks' && level === 0) {
+    await cancelTrainingIn(tx, regionId, at);
+  }
   return s.building;
 }
 
@@ -1299,7 +1306,7 @@ export async function completeArrival(
     if (burned) effect.burned = burned;
   }
   if (occupied) {
-    await occupy(tx, a.season_id, region.id, a.kingdom_id, firesAt);
+    await occupy(tx, a.season_id, region.id, a.kingdom_id, firesAt, defenderId);
     effect.occupied = true;
     if (defenderId) await rerouteOrphanedReturns(tx, defenderId, firesAt);
   }

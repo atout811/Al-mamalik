@@ -391,8 +391,7 @@ export async function betrayPact(
 ) {
   const pact = await findActivePact(tx, seasonId, attacker, victim, now);
   if (!pact) return;
-  if (previewPactId !== undefined && previewPactId !== pact.id)
-    throw new ApiError(409, 'pact_confirmation_required');
+  if (previewPactId !== pact.id) throw new ApiError(409, 'pact_confirmation_required');
   await tx.query(
     "update treaties set status = 'betrayed', betrayed_at = $2, betrayer_id = $3 where id = $1",
     [pact.id, iso(now), attacker],

@@ -199,10 +199,10 @@ export function retuneStock(
   cap: StockAmounts,
   now: UtcMillis,
 ): Stockpile {
-  // A smaller cap (land lost) trims what is stored, so the stored amount never sits above its cap.
+  // A smaller cap (land or storehouse lost) trims what is stored; otherwise preserve over-cap loot/refunds.
   return mapStock(stock, now, (s, k) => ({
     ...s,
-    amount: Math.min(s.amount, cap[k]),
+    amount: cap[k] < s.cap ? Math.min(s.amount, cap[k]) : s.amount,
     ratePerHour: rate[k],
     cap: cap[k],
   }));

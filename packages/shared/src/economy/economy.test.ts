@@ -189,6 +189,24 @@ describe('stockpile', () => {
     const s = addStock(stock(1000, 10), { gold: 50 }, T0);
     expect(stockAt(s, T0 + H).gold).toBe(1050);
   });
+
+  it('retune preserves over-cap loot and refunds when cap did not shrink', () => {
+    const base = addStock(stock(1000, 10), { food: 250, gold: 150 }, T0);
+    const sameCap = { food: 1000, wood: 1000, stone: 1000, iron: 1000, gold: 1000 };
+    const retunedSame = retuneStock(base, { food: 20, wood: 0, stone: 0, iron: 0, gold: 10 }, sameCap, T0);
+    expect(retunedSame.food.amount).toBe(1250);
+    expect(retunedSame.gold.amount).toBe(1150);
+
+    const biggerCap = { ...sameCap, food: 1100, gold: 1500 };
+    const retunedBigger = retuneStock(
+      retunedSame,
+      { food: 20, wood: 0, stone: 0, iron: 0, gold: 10 },
+      biggerCap,
+      T0,
+    );
+    expect(retunedBigger.food.amount).toBe(1250);
+    expect(retunedBigger.gold.amount).toBe(1150);
+  });
 });
 
 describe('build queue', () => {

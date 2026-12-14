@@ -303,7 +303,7 @@ function CreateRoom({ go }: { go: Go }) {
     setError(null);
     try {
       const { room } = await api.createRoom(parsed.data.name);
-      await api.roomSettings(room.id, { combatV3: true }).catch(() => undefined);
+      await v5api.roomSettings(room.id, { combatV5: true }).catch(() => undefined);
       play('confirm');
       go({ k: 'lobby', roomId: room.id });
     } catch (err) {
@@ -622,6 +622,23 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     copiedTimer.current = window.setTimeout(() => setCopied(null), 2500);
   }
 
+  async function shareInvite(roomName: string, inviteCode: string, url: string) {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `الممالك — ${roomName}`,
+          text: `ادخل غرفتنا "${roomName}" في الممالك بكود ${inviteCode}`,
+          url,
+        });
+        play('confirm');
+        return;
+      } catch (err) {
+        if ((err as { name?: string }).name === 'AbortError') return;
+      }
+    }
+    await copy('link', url);
+  }
+
   if (!room) {
     const blocks: Block[] = error
       ? [
@@ -698,8 +715,13 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
           k: 'buttons',
           items: [
             {
-              label: copied === 'link' ? 'اتنسخ اللينك ✓' : 'انسخ اللينك',
-              onTap: () => void copy('link', link),
+              label:
+                copied === 'link'
+                  ? 'اتنسخ اللينك ✓'
+                  : typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+                    ? 'شارك اللينك'
+                    : 'انسخ اللينك',
+              onTap: () => void shareInvite(room.name, room.inviteCode, link),
             },
             {
               label: copied === 'code' ? 'اتنسخ الكود ✓' : 'انسخ الكود',
@@ -768,7 +790,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
               k: 'chips',
               items: [
                 ...(['v5', 'v4', 'v3', 'v2', 'default'] as const).map((id) => ({
-                  label: id === 'v3' ? 'V3 (الجديد)' : RULESET_LABEL[id],
+                  label: id === 'v5' ? 'V5 (الجديد)' : RULESET_LABEL[id],
                   on: ruleset === id,
                   onTap: () => void saveSettings(rulesetPatch(id)),
                 })),

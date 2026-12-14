@@ -658,8 +658,6 @@ export function simulateBattleV5(
   // Movement
   // -------------------------------------------------------------------------------------------------------
   const nav = createNavV5(W, H);
-  const stat = { find: 0, fail: 0, nodes: 0 };
-  (globalThis as { __v5stat?: typeof stat }).__v5stat = stat;
   const orthOf = (s: Squad): number => cfg.timing[s.unit].moveMs;
   const diagOf = (s: Squad): number => Math.round((orthOf(s) * cfg.diagonalPermille) / 1000);
   const stepCost = (s: Squad, dx: number, dy: number): number =>
@@ -704,31 +702,33 @@ export function simulateBattleV5(
    * Take one step towards the best of `cands` (nearest first, sticky to the current navigation target).
    * `goalAt(x, y, t)` says whether standing at (x, y) is close enough to `t`; `anchor(t)` is where `t` is.
    */
-  const approach = (
+  const approach = <T extends { readonly id: number }>(
     s: Squad,
-    cands: Squad[],
-    goalAt: (x: number, y: number, t: Squad) => boolean,
-    anchor: (t: Squad) => Point,
+    cands: T[],
+    goalAt: (x: number, y: number, t: T) => boolean,
+    anchor: (t: T) => Point,
     maxReach: number,
+    targetKey: (t: T) => number = (t) => t.id,
   ): boolean => {
     if (cands.length === 0) return false;
-    const key = (t: Squad): number => {
+    const key = (t: T): number => {
       const a = anchor(t);
       return dist(s.x, s.y, a.x, a.y) * 1000 + t.id;
     };
     const sorted = [...cands].sort((a, b) => key(a) - key(b));
-    const sticky = sorted.findIndex((t) => t.id === s.navTarget);
+    const sticky = sorted.findIndex((t) => targetKey(t) === s.navTarget);
     if (sticky > 0) sorted.unshift(...sorted.splice(sticky, 1));
 
     const tryCount = Math.min(3, sorted.length);
-    let jam: { t: Squad; a: Point; first: number } | undefined;
+    let jam: { t: T; a: Point; first: number } | undefined;
     for (let i = 0; i < tryCount && !jam; i++) {
-      const t = sorted[i] as Squad;
+      const t = sorted[i] as T;
+      const tid = targetKey(t);
       const a = anchor(t);
       // Follow the cached route while it is fresh, clear and still points at the same place.
       if (
         s.path &&
-        s.navTarget === t.id &&
+        s.navTarget === tid &&
         s.pathPos < s.path.length &&
         s.navAge < cfg.replanSteps &&
         dist(a.x, a.y, s.navTx, s.navTy) <= K
@@ -764,7 +764,7 @@ export function simulateBattleV5(
         const c = path[0] as number;
         s.path = path;
         s.pathPos = 1;
-        s.navTarget = t.id;
+        s.navTarget = tid;
         s.navTx = a.x;
         s.navTy = a.y;
         s.navAge = 0;
@@ -1079,6 +1079,26 @@ export function simulateBattleV5(
             });
             if (ab && !castThisAct) addCharge(s, ab.chargePerAction.wall);
             s.nextT = now + tm.attackMs;
+            return;
+          }
+        }
+        // Not in reach of a wall yet: walk up to the nearest blocking enemy wall so we can break it.
+        const blockingWalls = pieces.filter((p) => standing(p) && base.pieces[p.kind].blocksEnemy);
+        if (blockingWalls.length > 0) {
+          const wallGoal = (x: number, y: number, p: Piece): boolean => {
+            const d = dist(x, y, p.x, p.y);
+            return d <= rangeAt(s, x, y) && d >= minR;
+          };
+          if (
+            approach(
+              s,
+              blockingWalls,
+              wallGoal,
+              (p) => ({ x: p.x, y: p.y }),
+              maxRangeOf(s.unit),
+              (p) => -2 - p.id,
+            )
+          ) {
             return;
           }
         }

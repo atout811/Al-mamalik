@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   ARENA,
+  BATTLE_SIM,
   DUMMY_ARMIES,
   SAMPLE_FORMATION,
   publicEffect,
@@ -13,12 +14,16 @@ import {
   simulateBattleV5,
   arenaV5For,
   autoFormationV5,
+  deployFormationV5,
+  formationCountsV5,
   formationToSimSideV5,
   placeFortPiecesV5,
   type AnySimLogV5,
   type BattleReplayView,
+  type FormationCellV5,
   type SimArena,
   type SimSide,
+  type SimSquadInput,
   TrainingCommand as LegacyTrainingCommand,
   deployFormation,
   formationCounts,
@@ -232,23 +237,46 @@ async function runTrainingBatch(
   const cfg = season && !isV4 ? await seasonBattleSim(db, season.season_id) : undefined;
   const fights = commands.map((cmd) => {
     const dummy = DUMMY_ARMIES[cmd.dummy];
-    const attacker: SimSide = cmd.squads ? { squads: cmd.squads } : SAMPLE_FORMATION;
+    const firstSquad = cmd.squads?.[0];
+    const hasV5Squads = Boolean(firstSquad && 'x' in firstSquad);
+    if (!isV5 && hasV5Squads) throw new ApiError(400, 'bad_request');
+    const legacySquads = !hasV5Squads ? (cmd.squads as SimSquadInput[] | undefined) : undefined;
+    const attacker: SimSide = legacySquads ? { squads: legacySquads } : SAMPLE_FORMATION;
     if (!isV4 && !isV5 && !LegacyTrainingCommand.safeParse(cmd).success)
       throw new ApiError(400, 'bad_request');
     const arena: SimArena = { terrain: cmd.terrain, fortLevel: dummy.fortLevel };
     try {
       if (isV5) {
-        // Combat V5 practice: both armies are deployed by the built-in V5 deployment on a stable practice arena.
         const field = arenaV5For({
           terrain: cmd.terrain,
           key: `training:${dummy.id}:${cmd.terrain}`,
           fortLevel: dummy.fortLevel,
         });
         const pieces = placeFortPiecesV5(field, [], dummy.fortLevel);
+        let attackerCells: FormationCellV5[];
+        if (hasV5Squads) {
+          const submitted = cmd.squads as FormationCellV5[];
+          attackerCells = deployFormationV5(field, 'attacker', submitted, formationCountsV5(submitted));
+        } else if (legacySquads) {
+          const z = field.zones.attacker;
+          const mapped: FormationCellV5[] = legacySquads
+            .filter(
+              (q): q is SimSquadInput & { col: number; row: number } => q.col !== null && q.row !== null,
+            )
+            .map((q) => ({
+              unit: q.unit,
+              size: q.size,
+              x: Math.round(2 + (field.width - 5) * ((q.row + 0.5) / BATTLE_SIM.board.rows)),
+              y: Math.round(z.y0 + 1 + (z.y1 - z.y0 - 2) * (q.col / Math.max(1, BATTLE_SIM.board.cols - 1))),
+            }));
+          attackerCells = deployFormationV5(field, 'attacker', mapped, formationCounts(legacySquads));
+        } else {
+          attackerCells = autoFormationV5(field, 'attacker', formationCounts(SAMPLE_FORMATION.squads));
+        }
         return {
           dummy,
           fought: simulateBattleV5(
-            formationToSimSideV5(autoFormationV5(field, 'attacker', formationCounts(attacker.squads))),
+            formationToSimSideV5(attackerCells),
             formationToSimSideV5(
               autoFormationV5(field, 'defender', formationCounts(dummy.side.squads), 'defence', {
                 fortPieces: pieces,

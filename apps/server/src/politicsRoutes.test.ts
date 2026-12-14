@@ -173,12 +173,16 @@ it('warns before betraying, ends the pact, marks new offers and reports the publ
   await giveTarget();
   const journalAt = nextJournalAtFor(4, now, now);
   await scheduleJournal(db, season.seasonId, journalAt);
-  expect((await act(await deal(), 'accept')).statusCode).toBe(200);
-  expect((await post('armies/preview', previewBody())).json().preview.pactPartner).toBe('منى');
+  const pactId = await deal();
+  expect((await act(pactId, 'accept')).statusCode).toBe(200);
+  const preview = (await post('armies/preview', previewBody())).json().preview;
+  expect(preview.pactPartner).toBe('منى');
+  expect(preview.pactId).toBe(pactId);
   expect((await post('armies', { ...march(), previewPactId: null })).json().error).toBe(
     'pact_confirmation_required',
   );
-  expect((await post('armies', march())).statusCode).toBe(200);
+  expect((await post('armies', march())).json().error).toBe('pact_confirmation_required');
+  expect((await post('armies', { ...march(), previewPactId: pactId })).statusCode).toBe(200);
   expect((await map(B)).pacts).toEqual([]);
   const markEnds = now + 18 * hour;
   expect((await map(B)).kingdoms.find((k) => k.id === mine().id)?.betrayalUntil).toBe(markEnds);

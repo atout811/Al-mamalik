@@ -391,7 +391,10 @@ export async function orderBuild(
         have: Object.fromEntries(missing.map((r) => [r, Math.floor(have[r])])),
       });
     }
-    await writeStock(tx, kingdomId, spendStock(stock, plan.cost, now));
+    const spent = spendStock(stock, plan.cost, now);
+    await writeStock(tx, kingdomId, spent);
+    await scheduleStarvation(tx, kingdomId, spent, now);
+    await scheduleDesertion(tx, kingdomId, spent, now);
 
     const loads = await laneLoads(tx, kingdomId);
     const [entry] = await tx.query<{ id: string }>(
@@ -436,6 +439,32 @@ export async function cancelBuild(db: Db, kingdomId: string, entryId: string, no
     await tx.query(`update build_queue set status = 'cancelled', position = null where id = $1`, [entryId]);
     await advanceLane(tx, kingdomId, entry.lane, now);
   });
+}
+
+/** Cancels waiting/running build_queue entries for one site or slot, refunding and advancing each lane. */
+export async function cancelBuildsForTarget(
+  tx: Queryable,
+  target: { siteId: string } | { slotId: string },
+  at: UtcMillis,
+): Promise<void> {
+  const rows = await tx.query<QueueRow>(
+    'siteId' in target
+      ? `select * from build_queue where site_id = $1 and status in ('queued', 'in_progress') for update`
+      : `select * from build_queue where slot_id = $1 and status in ('queued', 'in_progress') for update`,
+    ['siteId' in target ? target.siteId : target.slotId],
+  );
+  for (const e of rows) {
+    if (e.scheduled_event_id) {
+      await tx.query(
+        `update scheduled_events set status = 'cancelled' where id = $1 and status = 'pending'`,
+        [e.scheduled_event_id],
+      );
+    }
+    await tx.query(`update build_queue set status = 'cancelled', position = null where id = $1`, [e.id]);
+    const stock = await lockStock(tx, e.kingdom_id);
+    await writeStock(tx, e.kingdom_id, addStock(stock, buildRefund(e.cost_paid, e.status), at));
+    await advanceLane(tx, e.kingdom_id, e.lane, at);
+  }
 }
 
 /** Worker handler: the build finished at `firesAt`. Idempotent: a done or cancelled entry is left alone. */

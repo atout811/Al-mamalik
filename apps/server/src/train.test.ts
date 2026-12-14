@@ -206,6 +206,35 @@ describe('train', () => {
     expect(out.training[0]?.status).toBe('in_progress');
     expect(TRAIN_UNITS.levy.cost.food).toBe(12);
   });
+
+  it('cancels remaining queued batches cleanly when the barracks is gone instead of scheduling a ghost batch', async () => {
+    const regionId = await withBarracks();
+    const { me } = await capital();
+    const a = eco(await post('train', { regionId, unit: 'levy', count: 10 }));
+    await post('train', { regionId, unit: 'levy', count: 5 });
+    const running = a.training[0];
+    // Simulate barracks destroyed before the running batch is cancelled.
+    await db.query(
+      `update region_slots set building = null, level = 0 where region_id = $1 and building = 'barracks'`,
+      [regionId],
+    );
+    const foodBefore = Number(
+      (await db.query<{ food_amount: string }>('select food_amount from kingdoms where id = $1', [me.id]))[0]
+        ?.food_amount,
+    );
+    const out = eco(await post(`train/${running?.id}/cancel`));
+    expect(out.training).toHaveLength(0);
+    const pending = await db.query(
+      `select 1 from scheduled_events where type = 'train_complete' and status = 'pending'`,
+    );
+    expect(pending).toHaveLength(0);
+    const foodAfter = Number(
+      (await db.query<{ food_amount: string }>('select food_amount from kingdoms where id = $1', [me.id]))[0]
+        ?.food_amount,
+    );
+    // 50% refund of running (10 * 12 / 2 = 60) + 100% refund of queued (5 * 12 = 60).
+    expect(foodAfter - foodBefore).toBe(120);
+  });
 });
 
 describe('starvation', () => {
@@ -238,6 +267,78 @@ describe('starvation', () => {
     expect(
       await db.query(`select 1 from scheduled_events where type = 'starvation' and status = 'pending'`),
     ).toHaveLength(0);
+  });
+
+  it('ignores starvation when food is 0 but net food rate is non-negative', async () => {
+    const { region, me } = await capital();
+    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'levy', 100)`, [
+      region.id,
+    ]);
+    await db.query(
+      `update kingdoms set food_amount = 0, food_rate_per_hour = 10, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
+    const [k] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+      me.id,
+    ]);
+    await db.query(
+      `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
+       values ($1, 'starvation', $2::jsonb, $3, 'starve-surplus-guard')`,
+      [k?.season_id, JSON.stringify({ kingdomId: me.id }), new Date(clock).toISOString()],
+    );
+    await processDueEvents(db, clock + 1, {});
+    expect((await garrisonOf(region.id)).levy).toBe(100);
+  });
+
+  it('reschedules starvation and desertion immediately after spending in orderTrain and orderBuild', async () => {
+    const regionId = await withBarracks();
+    const { me } = await capital();
+    await db.query(`update region_slots set level = 2 where region_id = $1 and building = 'barracks'`, [
+      regionId,
+    ]);
+    // Large garrison gives negative food & gold rates.
+    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 500)`, [
+      regionId,
+    ]);
+    await db.query(
+      `update kingdoms set food_amount = 500, gold_amount = 500, wood_amount = 500, stone_amount = 500,
+         resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
+    await db.transaction((tx) => recomputeEconomy(tx, me.id, clock));
+    const before = await db.query<{ type: string; fires_at: Date }>(
+      `select type, fires_at from scheduled_events where type in ('starvation', 'desertion') and status = 'pending'`,
+    );
+    const beforeStarve = before.find((e) => e.type === 'starvation')?.fires_at.getTime() ?? 0;
+    const beforeDesert = before.find((e) => e.type === 'desertion')?.fires_at.getTime() ?? 0;
+    expect(beforeStarve).toBeGreaterThan(clock);
+    expect(beforeDesert).toBeGreaterThan(clock);
+
+    // Training healers spends both food and gold, pulling both run-out times earlier.
+    expect((await post('train', { regionId, unit: 'healer', count: 5 })).statusCode).toBe(200);
+    const afterTrain = await db.query<{ type: string; fires_at: Date }>(
+      `select type, fires_at from scheduled_events where type in ('starvation', 'desertion') and status = 'pending'`,
+    );
+    const afterTrainStarve = afterTrain.find((e) => e.type === 'starvation')?.fires_at.getTime() ?? 0;
+    const afterTrainDesert = afterTrain.find((e) => e.type === 'desertion')?.fires_at.getTime() ?? 0;
+    expect(afterTrainStarve).toBeLessThan(beforeStarve);
+    expect(afterTrainDesert).toBeLessThan(beforeDesert);
+
+    // orderBuild also keeps starvation and desertion scheduled after spending.
+    await db.query(
+      `update scheduled_events set status = 'cancelled' where type in ('starvation', 'desertion') and status = 'pending'`,
+    );
+    const [site] = await db.query<{ position: number }>(
+      `select position from region_sites where region_id = $1 and level > 0 limit 1`,
+      [regionId],
+    );
+    expect(
+      (await post('build/upgrade', { regionId, target: 'site', position: site?.position ?? 0 })).statusCode,
+    ).toBe(200);
+    const afterBuild = await db.query<{ type: string }>(
+      `select type from scheduled_events where type in ('starvation', 'desertion') and status = 'pending'`,
+    );
+    expect(afterBuild.map((e) => e.type).sort()).toEqual(['desertion', 'starvation']);
   });
 });
 

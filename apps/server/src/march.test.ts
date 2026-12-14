@@ -1092,4 +1092,180 @@ describe('persistent army commands', () => {
     expect(await db.query('select id from battles')).toHaveLength(2);
     expect(Object.values(await garrisonOf(next.id)).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
   });
+
+  it('occupying a region cancels its training queue with refunds and refreshes sightings for both owners', async () => {
+    await give(kB, target);
+    await db.query(
+      `update region_slots set building = 'barracks', level = 2 where region_id = $1 and position = 0`,
+      [target],
+    );
+    await setGarrison(home, strong);
+    await setGarrison(target, { levy: 5 });
+    const sent = await march({ goal: 'occupy' }, strong);
+    expect(sent.statusCode).toBe(200);
+    const arrivesAt = sent.json().army.arrivesAt as number;
+
+    // Queue running + waiting training batches just before arrival so neither finishes early.
+    clock = arrivesAt - 10_000;
+    await db.query(
+      `update kingdoms set food_amount = 500, gold_amount = 500, resources_updated_at = $2 where id = $1`,
+      [kB, new Date(clock).toISOString()],
+    );
+    expect((await post('train', { regionId: target, unit: 'levy', count: 10 }, B)).statusCode).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'levy', count: 5 }, B)).statusCode).toBe(200);
+    const foodBeforeOccupy = Number(
+      (await db.query<{ food_amount: string }>('select food_amount from kingdoms where id = $1', [kB]))[0]
+        ?.food_amount,
+    );
+
+    clock = arrivesAt;
+    await run();
+
+    const activeTrain = await db.query(
+      `select 1 from training_queue where region_id = $1 and status in ('queued', 'in_progress')`,
+      [target],
+    );
+    expect(activeTrain).toHaveLength(0);
+    const pendingTrainEv = await db.query(
+      `select 1 from scheduled_events where type = 'train_complete' and status = 'pending'`,
+    );
+    expect(pendingTrainEv).toHaveLength(0);
+    const foodAfterOccupy = Number(
+      (await db.query<{ food_amount: string }>('select food_amount from kingdoms where id = $1', [kB]))[0]
+        ?.food_amount,
+    );
+    // Refunded 50% of running + 100% of waiting = 60 + 60 = 120 food (plus any production before occupy).
+    expect(foodAfterOccupy).toBeGreaterThanOrEqual(foodBeforeOccupy + 120);
+
+    // Fog-of-war sightings updated for new owner A and previous owner B.
+    const sightingsA = await db.query<{ snapshot: { ownerId: string | null } }>(
+      `select snapshot from region_sightings where kingdom_id = $1 and region_id = $2`,
+      [kA, target],
+    );
+    expect(sightingsA[0]?.snapshot.ownerId).toBe(kA);
+    const sightingsB = await db.query<{ seen_at: Date }>(
+      `select seen_at from region_sightings where kingdom_id = $1`,
+      [kB],
+    );
+    expect(sightingsB.some((s) => s.seen_at.getTime() === clock)).toBe(true);
+  });
+
+  it('burning a building cancels its conflicting build queue and burning a barracks to 0 cancels training', async () => {
+    await give(kB, target);
+    await db.query(
+      `update region_slots set building = 'barracks', level = 1 where region_id = $1 and position = 0`,
+      [target],
+    );
+    await setGarrison(home, strong);
+    await setGarrison(target, { levy: 5 });
+    const sent = await march(
+      { goal: 'raid', raidAction: 'burn', burnTarget: { type: 'slot', position: 0 } },
+      strong,
+    );
+    expect(sent.statusCode).toBe(200);
+    const arrivesAt = sent.json().army.arrivesAt as number;
+
+    // Start the barracks upgrade and a training batch just before the burn raid arrives.
+    clock = arrivesAt - 10_000;
+    await db.query(
+      `update kingdoms set food_amount = 1000, wood_amount = 1000, stone_amount = 1000, iron_amount = 1000, gold_amount = 1000,
+         resources_updated_at = $2 where id = $1`,
+      [kB, new Date(clock).toISOString()],
+    );
+    expect(
+      (await post('build/upgrade', { regionId: target, target: 'slot', position: 0 }, B)).statusCode,
+    ).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'levy', count: 10 }, B)).statusCode).toBe(200);
+
+    clock = arrivesAt;
+    await run();
+
+    const [slot] = await db.query<{ building: string | null; level: number }>(
+      `select building, level from region_slots where region_id = $1 and position = 0`,
+      [target],
+    );
+    expect(slot).toEqual({ building: null, level: 0 });
+    expect(
+      await db.query(
+        `select 1 from build_queue where kingdom_id = $1 and status in ('queued', 'in_progress')`,
+        [kB],
+      ),
+    ).toHaveLength(0);
+    expect(
+      await db.query(
+        `select 1 from training_queue where region_id = $1 and status in ('queued', 'in_progress')`,
+        [target],
+      ),
+    ).toHaveLength(0);
+    expect(
+      await db.query(
+        `select 1 from scheduled_events where type in ('build_complete', 'train_complete') and status = 'pending'`,
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('preserves raid loot above stockpile cap when returning army deposits cargo', async () => {
+    await give(kB, target);
+    await db.query(
+      `update kingdoms set food_amount = 2000, wood_amount = 2000, stone_amount = 2000, iron_amount = 2000, gold_amount = 2000,
+         resources_updated_at = $2 where id = $1`,
+      [kB, new Date(clock).toISOString()],
+    );
+    // Fill attacker A's stockpile right to its cap.
+    const [capRow] = await db.query<{ food_cap: string; gold_cap: string }>(
+      `select food_cap, gold_cap from kingdoms where id = $1`,
+      [kA],
+    );
+    const foodCap = Number(capRow?.food_cap ?? 0);
+    const goldCap = Number(capRow?.gold_cap ?? 0);
+    await db.query(
+      `update kingdoms set food_amount = food_cap, wood_amount = wood_cap, stone_amount = stone_cap,
+         iron_amount = iron_cap, gold_amount = gold_cap, resources_updated_at = $2 where id = $1`,
+      [kA, new Date(clock).toISOString()],
+    );
+
+    await setGarrison(home, strong);
+    await setGarrison(target, { levy: 5 });
+    const sent = await march({ goal: 'raid', raidAction: 'loot' }, strong);
+    expect(sent.statusCode).toBe(200);
+    clock = sent.json().army.arrivesAt;
+    await run();
+    // Refill A to cap right before return so cargo pushes A strictly above cap.
+    const returning = await army();
+    expect(returning?.status).toBe('returning');
+    clock = new Date(String(returning?.arrives_at)).getTime();
+    await db.query(
+      `update kingdoms set food_amount = food_cap, wood_amount = wood_cap, stone_amount = stone_cap,
+         iron_amount = iron_cap, gold_amount = gold_cap, resources_updated_at = $2 where id = $1`,
+      [kA, new Date(clock).toISOString()],
+    );
+    await run();
+
+    const [after] = await db.query<{ food_amount: string; gold_amount: string }>(
+      `select food_amount, gold_amount from kingdoms where id = $1`,
+      [kA],
+    );
+    expect(Number(after?.food_amount)).toBeGreaterThan(foodCap);
+    expect(Number(after?.gold_amount)).toBeGreaterThan(goldCap);
+  });
+
+  it('returns pactPartner and pactId in previewMarch during dailyClash seasons', async () => {
+    await give(kB, target);
+    await db.query(`update seasons set config = config || '{"dailyClash":true}'::jsonb where room_id = $1`, [
+      roomId,
+    ]);
+    const offered = await post('pacts', { regionId: target, hours: 24 }, A);
+    expect(offered.statusCode).toBe(200);
+    const pactId = offered.json().pactId as string;
+    expect((await post(`pacts/${pactId}`, { action: 'accept' }, B)).statusCode).toBe(200);
+
+    await setGarrison(home, strong);
+    const prev = await post('armies/preview', {
+      fromRegionId: home,
+      targetRegionId: target,
+      units: strong,
+    });
+    expect(prev.statusCode).toBe(200);
+    expect(prev.json().preview).toMatchObject({ pactPartner: 'منى', pactId });
+  });
 });

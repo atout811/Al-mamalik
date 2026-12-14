@@ -63,6 +63,10 @@ export function seasonInfoSheet(o: {
   combatV2?: boolean;
   /** The season fights with the Combat V3 rules (heavy cavalry, abilities, synergies). */
   combatV3?: boolean;
+  /** The season fights with the Combat V4 rules (full deployment). */
+  combatV4?: boolean;
+  /** The season fights with the Combat V5 rules (free-form warfare). */
+  combatV5?: boolean;
   onClose: () => void;
 }): PanelModel {
   return {
@@ -76,11 +80,15 @@ export function seasonInfoSheet(o: {
         value: `${arDigits(o.day)} من ${arDigits(o.totalDays)}`,
         h: 56,
       },
-      ...(o.combatV3
-        ? [{ k: 'row' as const, title: 'المعارك', value: 'معارك V3 (الفرسان والقدرات)', h: 56 }]
-        : o.combatV2
-          ? [{ k: 'row' as const, title: 'المعارك', value: 'القواعد الجديدة (تجريبي)', h: 56 }]
-          : []),
+      ...(o.combatV5
+        ? [{ k: 'row' as const, title: 'المعارك', value: 'معارك V5 (ساحة حرة)', h: 56 }]
+        : o.combatV4
+          ? [{ k: 'row' as const, title: 'المعارك', value: 'معارك V4 (الانتشار الكامل)', h: 56 }]
+          : o.combatV3
+            ? [{ k: 'row' as const, title: 'المعارك', value: 'معارك V3 (الفرسان والقدرات)', h: 56 }]
+            : o.combatV2
+              ? [{ k: 'row' as const, title: 'المعارك', value: 'القواعد الجديدة (تجريبي)', h: 56 }]
+              : []),
       ...(o.rank
         ? [
             {
