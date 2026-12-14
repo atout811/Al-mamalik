@@ -780,3 +780,19 @@ Hesham authorized the review team (`game-director` + `combat-designer` + `art-di
 - Hesham chose: on arrival, if the target belongs to a kingdom that did not get this army's warning, the
   army goes home without a battle. Bandit land is unaffected. In a daily clash, a second attack on a region
   that the first attack just took also goes home.
+
+## 2026-12-14 — Art source, comeback, room history and retention (owner decisions)
+
+From the 2026-12-14 art and retention review (findings in `progress.md`, Design review).
+
+- **Art source:** we may draw new Mamluk sprites ourselves, beyond the free Tiny Swords pack, in the style
+  of the approved Mamluk reference (`visual-refs/mamluk-pixel.png`). Start with a small slice: the capital
+  sprite and a pixel-edged owner tint on one region, compared on a real phone before any wider rollout.
+  The pack licence still applies to pack assets (no redistribution, no AI training on them).
+- **Comeback:** capitals stay raid-only. Instead of the vassalage branch of GDD §11, add a small
+  "last stand" fallback for a player who has lost nearly all their land (a short shield and a catch-up
+  bonus). Its exact trigger and numbers are still to be designed and approved.
+- **Room history:** the Book of Kings records each season's titles and a neutral story. Betrayals appear
+  only as factual story lines, with no counters and no "most betrayed" rankings.
+- **Retention:** build now, without a group test first: Book of Kings room history, the missing Fox and
+  Merchant titles (GDD §12), a story-style shareable finale, and a push and vote to open the next season.
