@@ -1,22 +1,14 @@
 /**
- * The painted loading screen: sea, drifting clouds, a small island with a blue castle and a warrior
- * pacing on guard, the game title and a message. Shown instead of spinners and blank screens.
- * It loads only a handful of pack files (about 20) so it appears at once.
+ * The painted loading screen: sea, drifting clouds, a small island with a blue castle and our Mamluk
+ * swordsman pacing on guard, the game title and a message. Shown instead of spinners and blank screens.
+ * It loads only a handful of pack files so it appears at once; the swordsman is drawn in code.
  */
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
+import { unitArt, unitScale } from '../gallery/unitArt.ts';
 import { destroyGame, drawOnTimers, markDirty, renderOnDemand } from './gameLife.ts';
 import { COLORS, kitText, setKitText, viewSize } from './kit/index.ts';
-import {
-  PIXEL_ART_CONFIG,
-  T_WATER,
-  TS_BASE,
-  buildingTexture,
-  loadTsAssets,
-  registerTsAnimations,
-  unitAnim,
-  unitTexture,
-} from './tsAssets.ts';
+import { PIXEL_ART_CONFIG, T_WATER, TS_BASE, buildingTexture, loadTsAssets } from './tsAssets.ts';
 
 export const SEA = '#4a9aa0';
 
@@ -30,7 +22,7 @@ class LoadingScene extends Phaser.Scene {
   }
 
   preload(): void {
-    loadTsAssets(this, { groups: ['buildings', 'units'], factions: ['blue'], units: ['warrior'] });
+    loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
     this.load.setPath(TS_BASE);
     this.load.image(T_WATER, encodeURI('Terrain/Tileset/Water Background color.png'));
     for (const n of [1, 2, 3, 4])
@@ -41,7 +33,6 @@ class LoadingScene extends Phaser.Scene {
     drawOnTimers(this);
     const cam = this.cameras.main;
     cam.setZoom(this.zoom).setOrigin(0, 0).setScroll(0, 0).setBackgroundColor(SEA);
-    registerTsAnimations(this);
     const { w, h } = viewSize(this);
     this.add
       .tileSprite(0, 0, w * 2, h * 2, T_WATER)
@@ -62,15 +53,21 @@ class LoadingScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScale(0.5);
 
-    const guard = this.add.sprite(cx - 70, cy + 80, unitTexture('blue', 'warrior', 'run')).setScale(0.5);
-    guard.play(unitAnim('blue', 'warrior', 'run'));
+    // Kingdom colour 0 is blue, to match the castle. The origin is the foot pivot of the unit frames.
+    const walk = unitArt(this, 'swordsman', 0, 'walk');
+    const guard = this.add
+      .sprite(cx - 70, cy + 94, walk, 0)
+      .setOrigin(0.5, 78 / 88)
+      .setScale(unitScale('swordsman', 50));
+    guard.play(walk);
     const pace = (to: number) => {
       guard.setFlipX(to < guard.x);
       this.tweens.add({
         targets: guard,
         x: to,
-        duration: 2600,
-        ease: 'Sine.easeInOut',
+        // Slow and even, so the walk cycle does not slide on the grass.
+        duration: 6000,
+        ease: 'Linear',
         onComplete: () => pace(to > cx ? cx - 70 : cx + 70),
       });
     };
