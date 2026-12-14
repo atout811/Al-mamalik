@@ -248,7 +248,7 @@ export function inboxSheet(
   }
   return {
     title: handlers.onSwitchJournal || handlers.onSwitchDiwan ? 'الأخبار' : 'الواردات',
-    maxHeight: 0.7,
+    maxHeight: 0.8,
     onClose: handlers.onClose,
     ...(handlers.onSwitchJournal || handlers.onSwitchDiwan
       ? {

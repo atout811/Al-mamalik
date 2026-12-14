@@ -138,7 +138,7 @@ export function myArmiesSheet(opts: {
 
   return {
     title: 'جيوشك',
-    maxHeight: 0.66,
+    maxHeight: 0.74,
     onClose: opts.onClose,
     blocks,
   };

@@ -90,7 +90,7 @@ export type MarketSheetOpts = {
 
 export function marketSheet(o: MarketSheetOpts): PanelModel {
   const { economy, market, now, quantity, busy } = o;
-  const base: PanelModel = { title: 'السوق', maxHeight: 0.7, onClose: o.onClose, blocks: [] };
+  const base: PanelModel = { title: 'السوق', maxHeight: 0.85, onClose: o.onClose, blocks: [] };
   if (!market) return { ...base, blocks: [{ k: 'text', text: 'بنفتح السوق...', center: true }] };
   const lines = stockNow(economy, now);
   const gold = lines.find((l) => l.id === 'gold');

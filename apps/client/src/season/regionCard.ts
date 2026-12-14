@@ -56,8 +56,8 @@ const RIBBON_FOR_COLOR: readonly BannerColor[] = [
 ];
 
 /** Foreign/unseen cards keep more of the dimmed map visible above them. */
-const SHEET_MAX = 0.58;
-const OWN_SHEET_MAX = 0.6;
+const SHEET_MAX = 0.7;
+const OWN_SHEET_MAX = 0.8;
 const ROW_H = 54;
 const ROW_GAP = 8;
 

@@ -232,7 +232,7 @@ export function diwanSheet(opts: DiwanSheetOpts): PanelModel {
   const hasTabs = !!(opts.onSwitchInbox || opts.onSwitchJournal);
   return {
     title: hasTabs ? 'الأخبار' : 'الديوان',
-    maxHeight: 0.7,
+    maxHeight: 0.88,
     onClose: opts.onClose,
     ...(hasTabs
       ? {

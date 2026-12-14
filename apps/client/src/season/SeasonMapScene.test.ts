@@ -106,7 +106,6 @@ vi.mock('phaser', () => {
           clear: vi.fn(() => g),
           fillStyle: vi.fn(() => g),
           fillPoints: vi.fn(() => g),
-          fillRect: vi.fn(() => g),
           fillCircle: vi.fn(() => g),
           fillEllipse: vi.fn(() => g),
           fillRoundedRect: vi.fn(() => g),
