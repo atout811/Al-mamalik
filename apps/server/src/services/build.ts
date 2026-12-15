@@ -14,6 +14,7 @@ import {
   addStock,
   buildRefund,
   decreeMultiplier,
+  demolishRefusal,
   isSlotBuilding,
   kingdomEconomy,
   netRate,
@@ -438,6 +439,51 @@ export async function cancelBuild(db: Db, kingdomId: string, entryId: string, no
     }
     await tx.query(`update build_queue set status = 'cancelled', position = null where id = $1`, [entryId]);
     await advanceLane(tx, kingdomId, entry.lane, now);
+  });
+}
+
+/** Pulls a slot building down at once, with no refund (owner decision 2026-12-16). Rules: `demolishRefusal`. */
+export async function demolishSlot(
+  db: Db,
+  kingdomId: string,
+  target: { regionId: string; position: number },
+  now: UtcMillis,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockCommandSeason(tx, kingdomId, now);
+    await lockStock(tx, kingdomId);
+    const [region] = await tx.query<{ id: string; owner_kingdom_id: string | null }>(
+      `select r.id, r.owner_kingdom_id from regions r join kingdoms k on k.season_id = r.season_id
+       where r.id = $1 and k.id = $2`,
+      [target.regionId, kingdomId],
+    );
+    if (!region) throw new ApiError(404, 'site_not_found');
+    const [slot] = await tx.query<{ id: string; building: string | null }>(
+      'select id, building from region_slots where region_id = $1 and position = $2 for update',
+      [region.id, target.position],
+    );
+    const orders = await tx.query(
+      `select 1 from build_queue where slot_id = $1 and status in ('queued', 'in_progress')
+       union all
+       select 1 from training_queue where region_id = $2 and $3 and status in ('queued', 'in_progress')`,
+      [slot?.id ?? null, region.id, slot?.building === 'barracks'],
+    );
+    const attackers = await tx.query(
+      `select 1 from armies where target_region_id = $1 and status = 'marching' and kingdom_id <> $2
+         and warned_at is not null limit 1`,
+      [region.id, kingdomId],
+    );
+    const refusal = demolishRefusal({
+      regionOwned: region.owner_kingdom_id === kingdomId,
+      slot: slot ?? null,
+      busy: orders.length > 0,
+      underAttack: attackers.length > 0,
+    });
+    if (refusal) throw new ApiError(REFUSAL_STATUS[refusal] ?? 409, refusal);
+    await tx.query('update region_slots set building = null, level = 0, burned_at = null where id = $1', [
+      slot?.id,
+    ]);
+    await recomputeEconomy(tx, kingdomId, now);
   });
 }
 

@@ -229,6 +229,23 @@ describe('march: warning, raids and the return', () => {
     );
   });
 
+  it('refuses to demolish while an attack is coming, and while the barracks trains', async () => {
+    await db.query(
+      `update region_slots set building = 'barracks', level = 1 where region_id = $1 and position = 0`,
+      [target],
+    );
+    const demolish = () => post('build/demolish', { regionId: target, position: 0 }, B);
+    expect((await post('train', { regionId: target, unit: 'levy', count: 1 }, B)).statusCode).toBe(200);
+    expect((await demolish()).json().error).toBe('demolish_busy');
+    await db.query(`update training_queue set status = 'cancelled', position = null`);
+
+    expect((await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 100 })).statusCode).toBe(200);
+    await run();
+    expect((await demolish()).json().error).toBe('demolish_under_attack');
+    await db.query(`update armies set status = 'returning' where target_region_id = $1`, [target]);
+    expect((await demolish()).statusCode).toBe(200);
+  });
+
   it('warns the defender immediately at departure; loot goes home with the survivors', async () => {
     const res = await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 100 });
     expect(res.statusCode).toBe(200);

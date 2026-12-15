@@ -51,6 +51,10 @@ export const SLOT_SHORT_ROLE: Record<SlotBuilding, string> = {
   fort: 'سور ودفاع',
   watchtower: 'كشف الجيوش',
   storehouse: 'سعة المخزن',
+  farmland: 'إنتاج أكل',
+  forest: 'إنتاج خشب',
+  quarry: 'إنتاج حجر',
+  iron_mine: 'إنتاج حديد',
 };
 
 export function trayGeometry(screenW: number, screenH: number): TrayGeometry {
@@ -246,7 +250,7 @@ export function buildTrayModel(
           ? q.status === 'in_progress'
             ? 'بيتبني دلوقتي'
             : 'محجوز في الطابور'
-          : SLOT_EFFECT[b](Math.max(1, level))
+          : SLOT_EFFECT[b](Math.max(1, level), slot?.ratePerHour)
         : '',
       ...(b ? { slotBuilding: b } : {}),
       primary,

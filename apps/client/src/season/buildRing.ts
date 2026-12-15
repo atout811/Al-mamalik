@@ -8,6 +8,9 @@ import {
   SLOT_BUILDING_DEFS,
   STOCK_RESOURCE_NAMES,
   maxBatch,
+  realRate,
+  slotOutputPerHour,
+  type SlotProducer,
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -15,6 +18,7 @@ import {
   type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { seasonClock } from './seasonClock.ts';
 import {
   num,
   shortText,
@@ -59,8 +63,14 @@ export const SLOT_RING_CHOICES: readonly SlotBuilding[] = SLOT_CHOICES.filter(
   (b) => b !== 'watchtower' || WATCHTOWER_ACTIVE,
 );
 
+/** "+14 أكل في الساعة": the server's current rate when it is known, else the plain rate of the level. */
+const producerEffect =
+  (b: SlotProducer) =>
+  (level: number, rate = realRate(seasonClock(), slotOutputPerHour(b, level))): string =>
+    `+${num(rate)} ${STOCK_RESOURCE_NAMES[SITE_BUILDINGS[b].resource]} في الساعة`;
+
 /** What each slot building does in this loop, in a few words. */
-export const SLOT_EFFECT: Record<SlotBuilding, (level: number) => string> = {
+export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) => string> = {
   barracks: (l) => `بتدرّب جنود: دفعة لحد ${arDigits(maxBatch(l))}`,
   fort: (l) => `سور مستوى ${arDigits(l)} للدفاع`,
   watchtower: (l) =>
@@ -68,6 +78,10 @@ export const SLOT_EFFECT: Record<SlotBuilding, (level: number) => string> = {
       ? 'يكشف أعداد كل نوع في الجيش اللي جاي عليك'
       : `رقّيه مستوى ${arDigits(2)} عشان يكشف أنواع الجيش اللي جاي`,
   storehouse: (l) => `المخزن يشيل ${arDigits(2 * l)} ساعة زيادة`,
+  farmland: producerEffect('farmland'),
+  forest: producerEffect('forest'),
+  quarry: producerEffect('quarry'),
+  iron_mine: producerEffect('iron_mine'),
 };
 
 const blockedText = (a: Extract<Action, { ok: false }>): string =>
@@ -111,7 +125,7 @@ const cancelOption = (entry: BuildQueueEntryView): RingOption => ({
 const infoOption: RingOption = { id: 'info', kind: 'info', label: 'معلومات' };
 
 /**
- * Buttons for one site or slot of an own region, 1–3 of them (the ring holds up to 4):
+ * Buttons for one site or slot of an own region:
  * a queued or running order → cancel + info; a built site or slot → upgrade + info (info alone at the top
  * level); an empty slot → one button per slot building that can still go there (no info: nothing to tell).
  */
@@ -195,7 +209,10 @@ export function infoLines(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 'pos
   const s = r.slots?.[t.position];
   if (!s?.building) return ['خانة فاضية'];
   const b = s.building as SlotBuilding;
-  return [`${SLOT_BUILDING_DEFS[b].nameAr}، مستوى ${arDigits(s.level)}`, SLOT_EFFECT[b](s.level)];
+  return [
+    `${SLOT_BUILDING_DEFS[b].nameAr}، مستوى ${arDigits(s.level)}`,
+    SLOT_EFFECT[b](s.level, s.ratePerHour),
+  ];
 }
 
 /** Short time for a button: "3 د", "1 س", "2 س 30 د". */

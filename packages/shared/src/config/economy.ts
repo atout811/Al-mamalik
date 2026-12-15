@@ -19,8 +19,31 @@ export const STOCK_RESOURCE_NAMES: Readonly<Record<StockResource, string>> = {
 };
 
 /** Slot buildings v2 can build. `houses` (still allowed by the schema) is dropped: v2 has no population. */
-export const SLOT_BUILDINGS = ['barracks', 'fort', 'watchtower', 'storehouse'] as const;
+export const SLOT_BUILDINGS = [
+  'barracks',
+  'fort',
+  'watchtower',
+  'storehouse',
+  'farmland',
+  'forest',
+  'quarry',
+  'iron_mine',
+] as const;
 export type SlotBuilding = (typeof SLOT_BUILDINGS)[number];
+
+/**
+ * Resource buildings a free slot can hold, named after the site kind they copy (owner decision 2026-12-16).
+ * Gold stays on the map's rare veins only.
+ */
+export const SLOT_PRODUCERS = [
+  'farmland',
+  'forest',
+  'quarry',
+  'iron_mine',
+] as const satisfies readonly (SlotBuilding & MapSiteKind)[];
+export type SlotProducer = (typeof SLOT_PRODUCERS)[number];
+/** A resource building in a slot makes what a site with this many stars makes. */
+export const SLOT_PRODUCER_STARS = 1;
 
 export interface SiteBuildingDef {
   readonly nameAr: string;
@@ -65,6 +88,23 @@ export interface SlotBuildingDef {
   readonly minutes: readonly number[];
 }
 
+/** A resource building in a slot costs and takes the same as on a site. */
+const producerDef = (kind: SlotProducer): SlotBuildingDef => {
+  const levels = Array.from({ length: SITE_MAX_LEVEL }, (_, i) => i + 1);
+  return {
+    nameAr: SITE_BUILDINGS[kind].nameAr,
+    costs: levels.map((l) =>
+      Object.fromEntries(
+        Object.entries(SITE_BUILDINGS[kind].baseCost).map(([r, n]) => [
+          r,
+          Math.round((n * SITE_COST_GROWTH ** (l - 1)) / 5) * 5,
+        ]),
+      ),
+    ),
+    minutes: levels.map((l) => SITE_BUILD_MINUTES[l] ?? 0),
+  };
+};
+
 export const SLOT_BUILDING_DEFS: Readonly<Record<SlotBuilding, SlotBuildingDef>> = {
   barracks: {
     nameAr: 'ثكنة',
@@ -101,6 +141,10 @@ export const SLOT_BUILDING_DEFS: Readonly<Record<SlotBuilding, SlotBuildingDef>>
     ],
     minutes: [8, 45, 150],
   },
+  farmland: producerDef('farmland'),
+  forest: producerDef('forest'),
+  quarry: producerDef('quarry'),
+  iron_mine: producerDef('iron_mine'),
 };
 
 export const STOCKPILE = {

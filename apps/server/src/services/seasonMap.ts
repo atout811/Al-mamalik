@@ -12,7 +12,9 @@ import {
   realHoursMs,
   realRate,
   seasonSettingsFrom,
+  isSlotProducer,
   siteOutputPerHour,
+  slotOutputPerHour,
   SUPPLY_CUT_OFF_FACTOR,
   MARCH_RULES,
   rankOf,
@@ -401,7 +403,22 @@ export async function readSeasonMap(
             : {}),
         })),
         slotCount: slots.length,
-        slots: mine ? slots.map((s) => ({ building: s.building, level: s.level })) : null,
+        slots: mine
+          ? slots.map((s) => ({
+              building: s.building,
+              level: s.level,
+              ...(isSlotProducer(s.building)
+                ? {
+                    ratePerHour: realRate(
+                      clock,
+                      slotOutputPerHour(s.building, s.level) *
+                        factor *
+                        decreeMultiplier(decree, SITE_BUILDINGS[s.building].resource),
+                    ),
+                  }
+                : {}),
+            }))
+          : null,
         garrison: mine
           ? Object.fromEntries(
               garrisons.filter((g) => g.region_id === r.id).map((g) => [g.unit_type, g.count]),

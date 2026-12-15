@@ -31,6 +31,8 @@ export interface MapViewSite {
 export interface MapViewSlot {
   building: string | null;
   level: number;
+  /** Resource buildings only: output per real hour now (supply, stabilizing and the decree applied). */
+  ratePerHour?: number;
 }
 
 export interface MapViewRegion {

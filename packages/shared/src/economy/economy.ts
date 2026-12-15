@@ -13,10 +13,13 @@ import {
   SITE_UPGRADE_GOLD_SHARE,
   SLOT_BUILDINGS,
   SLOT_BUILDING_DEFS,
+  SLOT_PRODUCERS,
+  SLOT_PRODUCER_STARS,
   STOCKPILE,
   STOCK_RESOURCES,
   SUPPLY_CUT_OFF_FACTOR,
   type SlotBuilding,
+  type SlotProducer,
   type StockAmounts,
   type StockCost,
   type StockResource,
@@ -41,6 +44,7 @@ export const zeroStock = (): Record<StockResource, number> => ({
 const round5 = (n: number) => Math.round(n / 5) * 5;
 
 export const isSlotBuilding = (b: unknown): b is SlotBuilding => SLOT_BUILDINGS.includes(b as SlotBuilding);
+export const isSlotProducer = (b: unknown): b is SlotProducer => SLOT_PRODUCERS.includes(b as SlotProducer);
 
 // ----------------------------------------------------------------------------------------------
 // Production and costs
@@ -51,6 +55,10 @@ export function siteOutputPerHour(kind: MapSiteKind, stars: number, level: numbe
   const mult = SITE_LEVEL_OUTPUT[Math.min(level, SITE_MAX_LEVEL)] ?? 0;
   return SITE_BUILDINGS[kind].perStar * stars * mult;
 }
+
+/** Output per hour of a resource building standing in a free slot; 0 for any other slot building. */
+export const slotOutputPerHour = (building: string | null, level: number): number =>
+  isSlotProducer(building) ? siteOutputPerHour(building, SLOT_PRODUCER_STARS, level) : 0;
 
 /** Cost of raising a site's building to `level` (1 = first build). */
 export function siteBuildCost(kind: MapSiteKind, level: number): StockCost {
@@ -150,7 +158,11 @@ export function kingdomEconomy(input: EconomyInput): KingdomEconomy {
     for (const s of r.sites) {
       production[SITE_BUILDINGS[s.kind].resource] += siteOutputPerHour(s.kind, s.stars, s.level) * factor;
     }
-    for (const s of r.slots) if (s.building === 'storehouse') storehouseLevels += s.level;
+    for (const s of r.slots) {
+      if (s.building === 'storehouse') storehouseLevels += s.level;
+      if (isSlotProducer(s.building))
+        production[SITE_BUILDINGS[s.building].resource] += slotOutputPerHour(s.building, s.level) * factor;
+    }
     for (const k of STOCK_RESOURCES) {
       production[k] *= decreeMultiplier(input.decree, k);
       total[k] += production[k];
@@ -319,6 +331,28 @@ export function planRegionBuild(req: BuildRequest): RegionBuildPlan {
   const lane = pickLane(req.isCapital, req.lanes);
   if (!lane) return fail('queue_full');
   return { ok: true, lane: lane.lane, startsNow: lane.startsNow, targetLevel, building, cost, durationMs };
+}
+
+export type DemolishRefusal =
+  'site_not_yours' | 'site_not_found' | 'site_not_built' | 'demolish_busy' | 'demolish_under_attack';
+
+/**
+ * Demolishing a slot building (owner decision 2026-12-16): at once, with no refund, and never while an enemy
+ * army is on its way to the region. Null when it may go ahead.
+ */
+export function demolishRefusal(req: {
+  readonly regionOwned: boolean;
+  /** Null when the slot does not exist. */
+  readonly slot: { readonly building: string | null } | null;
+  /** The building has a waiting or running order, or its barracks is training. */
+  readonly busy: boolean;
+  readonly underAttack: boolean;
+}): DemolishRefusal | null {
+  if (!req.regionOwned) return 'site_not_yours';
+  if (!req.slot) return 'site_not_found';
+  if (req.slot.building === null) return 'site_not_built';
+  if (req.underAttack) return 'demolish_under_attack';
+  return req.busy ? 'demolish_busy' : null;
 }
 
 /** Capital builds use the capital lane first, then the main lane; others use the main lane. Running beats waiting. */

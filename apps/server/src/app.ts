@@ -18,6 +18,7 @@ import {
   MarketTradeCommand,
   TrainBatchCommand,
   BuildSlotCommand,
+  DemolishSlotCommand,
   UpgradeCommand,
   CreateRoomCommand,
   JoinRoomCommand,
@@ -47,7 +48,7 @@ import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
 import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
-import { cancelBuild, orderBuild, readEconomy } from './services/build.ts';
+import { cancelBuild, demolishSlot, orderBuild, readEconomy } from './services/build.ts';
 import { marketTrade, readMarket } from './services/market.ts';
 import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
 import {
@@ -449,6 +450,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     buildRoute(req, (k, at) =>
       orderBuild(deps.db, k, { command: 'upgrade', ...UpgradeCommand.parse(req.body) }, at),
     ),
+  );
+
+  app.post('/rooms/:roomId/build/demolish', (req) =>
+    buildRoute(req, (k, at) => demolishSlot(deps.db, k, DemolishSlotCommand.parse(req.body), at)),
   );
 
   app.post('/rooms/:roomId/build/:entryId/cancel', (req) =>

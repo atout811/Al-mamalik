@@ -561,6 +561,12 @@ const realApi = {
       `/rooms/${roomId}/build/upgrade`,
       body,
     ),
+  demolishSlot: (roomId: string, body: { regionId: string; position: number }) =>
+    request<{ economy: KingdomEconomyView; serverNow: number }>(
+      'POST',
+      `/rooms/${roomId}/build/demolish`,
+      body,
+    ),
   cancelRoomBuild: (roomId: string, entryId: string) =>
     request<{ economy: KingdomEconomyView; serverNow: number }>(
       'POST',

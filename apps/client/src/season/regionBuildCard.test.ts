@@ -11,7 +11,7 @@ vi.mock('phaser', () => ({
   },
 }));
 
-import { buildTabBlocks, regionTabsGeometry, siteButtonLabel } from './regionBuildCard.ts';
+import { buildTabBlocks, demolishBlock, regionTabsGeometry, siteButtonLabel } from './regionBuildCard.ts';
 import { regionCardModel } from './regionCard.ts';
 import { trainBlocks, trainStripGeometry } from './trainCard.ts';
 
@@ -132,6 +132,14 @@ describe('Unified Region Sheet & Zero-Scroll Trainer', () => {
     expect(labels).toContain('بنّايين شغالين ٠ من ٢');
     expect(labels.some((l) => l.startsWith('بنّا العاصمة'))).toBe(!!makeRegion(false).isCapital);
     expect(blocks.some((b) => b.k === 'text' && b.text.includes('غنى الأرض'))).toBe(true);
+  });
+
+  it('demolishBlock: an incoming attack or a training barracks stops it', () => {
+    expect(demolishBlock('cap', 'fort', { economy })).toBeNull();
+    expect(demolishBlock('cap', 'fort', { economy, underAttack: true })).toContain('هجوم');
+    const training = [{ regionId: 'cap' }] as KingdomEconomyView['training'];
+    expect(demolishBlock('cap', 'barracks', { economy: { ...economy, training } })).toContain('التدريب');
+    expect(demolishBlock('cap', 'fort', { economy: { ...economy, training } })).toBeNull();
   });
 
   it('siteButtonLabel names the target level, time, and missing resource', () => {

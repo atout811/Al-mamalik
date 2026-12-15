@@ -5,6 +5,7 @@ import {
   SITE_BUILDINGS,
   SITE_COST_GROWTH,
   SLOT_BUILDINGS,
+  SLOT_PRODUCERS,
   STOCKPILE,
   STOCK_RESOURCES,
 } from '../config/economy.ts';
@@ -12,6 +13,8 @@ import { MAP_SITE_KINDS } from '../config/mapgen.ts';
 import {
   addStock,
   buildRefund,
+  demolishRefusal,
+  zeroStock,
   kingdomEconomy,
   pickLane,
   planRegionBuild,
@@ -119,6 +122,34 @@ describe('kingdom economy', () => {
     expect(eco.ratePerHour.food).toBe(28);
     expect(eco.ratePerHour.wood).toBe(12);
     expect(eco.regions.has('enemy')).toBe(false);
+  });
+
+  it('a resource building in a slot makes what a 1-star site makes, halved when cut off', () => {
+    const slots = SLOT_PRODUCERS.map((building) => ({ building, level: 2 }));
+    const at = (id: string, ownerId: string, s: typeof slots) => ({ id, ownerId, sites: [], slots: s });
+    const on = kingdomEconomy({
+      kingdomId: 'k',
+      capitalId: 'cap',
+      regions: [at('cap', 'k', slots), at('far', 'k', slots)],
+      roads: [],
+    });
+    const full = on.regions.get('cap')?.production ?? zeroStock();
+    for (const b of SLOT_PRODUCERS)
+      expect(full[SITE_BUILDINGS[b].resource]).toBeCloseTo(siteOutputPerHour(b, 1, 2));
+    expect(full.gold).toBe(0);
+    expect(on.regions.get('far')?.production.food).toBeCloseTo(full.food / 2);
+    for (const b of SLOT_PRODUCERS)
+      for (let l = 1; l <= slotMaxLevel(b); l++) expect(slotBuildCost(b, l)).toEqual(siteBuildCost(b, l));
+  });
+
+  it('demolishing needs own land, a building, no work and no incoming attack', () => {
+    const ok = { regionOwned: true, slot: { building: 'fort' }, busy: false, underAttack: false };
+    expect(demolishRefusal(ok)).toBeNull();
+    expect(demolishRefusal({ ...ok, regionOwned: false })).toBe('site_not_yours');
+    expect(demolishRefusal({ ...ok, slot: null })).toBe('site_not_found');
+    expect(demolishRefusal({ ...ok, slot: { building: null } })).toBe('site_not_built');
+    expect(demolishRefusal({ ...ok, busy: true })).toBe('demolish_busy');
+    expect(demolishRefusal({ ...ok, underAttack: true })).toBe('demolish_under_attack');
   });
 
   it('a region cut off from the capital produces half', () => {

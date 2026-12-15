@@ -190,6 +190,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   demolish_castle: 'مينفعش تهدم القلعة.',
   demolish_storage: 'لازم تسيب آخر مخزن وآخر صومعة.',
   demolish_busy: 'استنى الشغل اللي في المبنى يخلص.',
+  demolish_under_attack: 'مينفعش تهدم وفيه هجوم جاي على الإقليم.',
   move_busy: 'المبنى ده بيتبني أو بيتطوّر دلوقتي. استنى يخلص.',
   move_same_spot: 'ده نفس المكان.',
   road_empty_edit: 'ارسم طريق الأول.',

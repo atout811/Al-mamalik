@@ -873,3 +873,10 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 - Not chosen: a river along the region borders down to the sea, because water beside plains and forest regions would hide which region is the river one, and the land type sets the battle arena.
 - Mountain ground on the season map is now grey stone. The pack's blue slate looked like a lake from far away.
 - Hesham then asked to finish the mountain look and ship it together with the rivers. Design chosen by Claude: grey crags around the region's rim, lit from the upper left, with the middle open for the house, sites and slots, and a gap wherever a road passes.
+
+## 2026-12-16 — Demolish and resource buildings in free slots (owner decision)
+
+- Hesham asked for a demolish option on slot buildings. He chose: **no refund**, and **no demolishing while an attack is coming** to that region. It is instant and needs a second tap.
+- Hesham chose to let free slots hold a farm, lumber camp, quarry or iron mine at the output of a **1-star site**. Gold mines are excluded so the map's gold veins stay rare.
+- Chosen by Claude: same cost, time and max level as on a site; one of each kind per region (the existing slot rule); demolishing is refused while the building has an order or its barracks is training.
+- Hesham approved the quiet demolish button: ink outline with red text, solid red only while it waits for the confirming tap.

@@ -78,7 +78,15 @@ describe('buildTray geometry & view model', () => {
     const pick = buildTrayModel(region, { regionId: 'cap', target: 'slot', position: 1 }, economy, T0);
     expect(pick.mode).toBe('slot_pick');
     if (pick.mode === 'slot_pick') {
-      expect(pick.options.map((o) => o.building)).toEqual(['barracks', 'watchtower', 'storehouse']);
+      expect(pick.options.map((o) => o.building)).toEqual([
+        'barracks',
+        'watchtower',
+        'storehouse',
+        'farmland',
+        'forest',
+        'quarry',
+        'iron_mine',
+      ]);
     }
 
     const insp = buildTrayModel(region, { regionId: 'cap', target: 'site', position: 0 }, economy, T0);

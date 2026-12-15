@@ -141,6 +141,49 @@ describe('build commands', () => {
     );
   });
 
+  it('demolishes a slot building at once with no refund, then a farm fits there and raises food', async () => {
+    const { region, capitalId, map } = await outpost();
+    const fort = { regionId: capitalId, position: 0 };
+    const wood = amount(map.economy as KingdomEconomyView, 'wood');
+    expect((await post('demolish', { regionId: region.id, position: 0 })).json().error).toBe(
+      'site_not_built',
+    );
+    expect((await post('demolish', fort, B)).statusCode).toBe(403);
+    const res = await post('demolish', fort);
+    expect(res.statusCode).toBe(200);
+    expect(amount(res.json().economy, 'wood')).toBe(wood);
+    const slotNow = async () => (await getMap()).regions.find((r) => r.id === capitalId)?.slots?.[0];
+    expect(await slotNow()).toEqual({ building: null, level: 0 });
+
+    const food = (await getMap()).economy?.stock.food.ratePerHour ?? 0;
+    expect((await post('slot', { ...fort, building: 'gold_vein' })).statusCode).toBe(400);
+    expect((await post('slot', { ...fort, building: 'farmland' })).statusCode).toBe(200);
+    expect((await post('demolish', fort)).json().error).toBe('site_not_built');
+    clock = T0 + slotBuildMs('farmland', 1) + 1;
+    const after = await getMap();
+    const gain = (after.economy?.stock.food.ratePerHour ?? 0) - food;
+    expect(gain).toBeGreaterThan(0);
+    expect(await slotNow()).toMatchObject({ building: 'farmland', level: 1, ratePerHour: gain });
+
+    expect((await post('upgrade', { ...fort, target: 'slot' })).statusCode).toBe(200);
+    expect((await post('demolish', fort)).json().error).toBe('demolish_busy');
+  });
+
+  it('demolishing a storehouse lowers the cap and trims what is over it', async () => {
+    const { capitalId } = await outpost();
+    await db.query(
+      `update region_slots set building = 'storehouse', level = 3 where region_id = $1 and position = 1`,
+      [capitalId],
+    );
+    await db.query(`update kingdoms set wood_amount = 1400, wood_cap = 1550 where capital_region_id = $1`, [
+      capitalId,
+    ]);
+    const eco = (await post('demolish', { regionId: capitalId, position: 1 })).json()
+      .economy as KingdomEconomyView;
+    expect(eco.stock.wood.cap).toBeLessThan(1400);
+    expect(amount(eco, 'wood')).toBe(eco.stock.wood.cap);
+  });
+
   it('2 running, then waiting; cancel refunds and promotes the next', async () => {
     const { region } = await outpost();
     await post('slot', { regionId: region.id, position: 0, building: 'storehouse' });

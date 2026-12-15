@@ -92,6 +92,10 @@ const BUILDING_AR: Readonly<Record<string, string>> = {
   fort: 'الحصن',
   storehouse: 'المخزن',
   watchtower: 'برج المراقبة',
+  farmland: 'المزرعة',
+  forest: 'الحطّاب',
+  quarry: 'المحجر',
+  iron_mine: 'منجم الحديد',
 };
 
 const digits = (n: number | string) =>

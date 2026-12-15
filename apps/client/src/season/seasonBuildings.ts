@@ -1,9 +1,11 @@
 import type Phaser from 'phaser';
-import type { SlotBuilding } from '@mamalik/shared';
+import { isSlotProducer, type SlotBuilding, type SlotProducer } from '@mamalik/shared';
 import { buildingTexture, type Faction, type TsBuilding } from '../ui/tsAssets.ts';
 import capital from './capital-b.png?url';
 import { CAPITAL_KEY, buildingVariant } from './capitalArt.ts';
 import { colorTexture } from './factionArt.ts';
+import { siteSheetKey } from './seasonEnvironment.ts';
+import { SITE_ICON } from './siteIcons.ts';
 import house from './house.png?url';
 import barracks from './barracks.png?url';
 import fort from './fort.png?url';
@@ -11,8 +13,11 @@ import watchtower from './watchtower.png?url';
 import storehouse from './storehouse.png?url';
 
 export const HOUSE_KEY = 'season:house';
-const slots = { barracks, fort, watchtower, storehouse } satisfies Record<SlotBuilding, string>;
-const fallback: Record<SlotBuilding, TsBuilding> = {
+const slots = { barracks, fort, watchtower, storehouse } satisfies Record<
+  Exclude<SlotBuilding, SlotProducer>,
+  string
+>;
+const fallback: Record<Exclude<SlotBuilding, SlotProducer>, TsBuilding> = {
   barracks: 'barracks',
   fort: 'castle',
   watchtower: 'tower',
@@ -38,6 +43,8 @@ export function slotBuildingKey(
   color?: number,
   faction?: Faction,
 ): string {
+  // A resource building looks the same in a slot as on its site.
+  if (isSlotProducer(kind)) return siteSheetKey(scene, kind) ?? SITE_ICON[kind].key;
   const key = 'season:' + kind;
   if (!scene.textures.exists(key)) {
     if (faction) return buildingTexture(faction, fallback[kind]);

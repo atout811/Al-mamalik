@@ -35,6 +35,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   demolish_castle: 'The castle cannot be demolished.',
   demolish_storage: 'The last storehouse and granary must remain.',
   demolish_busy: 'Finish the work at this building before demolishing it.',
+  demolish_under_attack: 'An enemy army is on its way to this region.',
   move_busy: 'That building is being built, upgraded or repaired.',
   move_same_spot: 'It already stands there.',
   road_empty_edit: 'Nothing to change.',

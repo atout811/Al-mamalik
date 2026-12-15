@@ -51,6 +51,7 @@ import {
   type SimCounts,
   type SimUnit,
   type TrainingEntryView,
+  SLOT_BUILDING_DEFS,
 } from '@mamalik/shared';
 import {
   api,
@@ -78,7 +79,7 @@ import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildTarget, RingOption } from './buildRing.ts';
 import { durationText, entryName, slotAction } from './economyView.ts';
 import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } from './regionCard.ts';
-import type { RegionTab } from './regionBuildCard.ts';
+import { demolishKey, type RegionTab } from './regionBuildCard.ts';
 import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
@@ -2454,6 +2455,21 @@ export function SeasonMapScreen({
                 return;
               }
               cancelBuildTap.current(q);
+            },
+            underAttack: map.warnings.some((w) => w.regionId === selected && w.arrivesAt > now),
+            onDemolish: (t) => {
+              const key = demolishKey(t.regionId, t.position);
+              if (confirmCancel !== key) {
+                setConfirmCancel(key);
+                return;
+              }
+              void run(
+                () => api.demolishSlot(roomId, { regionId: t.regionId, position: t.position }),
+                () => `اتهدم: ${SLOT_BUILDING_DEFS[t.building].nameAr}. الخانة فضيت`,
+              ).then((ok) => {
+                // The order answers with the economy only; the empty slot comes with the map.
+                if (ok) void reload().catch(() => undefined);
+              });
             },
             onExplain: (text) => say(text, 'bad'),
             onOpenTrain: () => setRegionTab('train'),

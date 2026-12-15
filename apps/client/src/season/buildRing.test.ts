@@ -111,7 +111,15 @@ describe('ringOptions', () => {
   it('an empty slot offers the slot buildings that can still go there, as pictures, incl. watchtower', () => {
     const o = ringOptions(region, { target: 'slot', position: 1 }, economy(), T0);
     // The fort already stands here, so it is not offered again.
-    expect(o.map((x) => x.building)).toEqual(['barracks', 'watchtower', 'storehouse']);
+    expect(o.map((x) => x.building)).toEqual([
+      'barracks',
+      'watchtower',
+      'storehouse',
+      'farmland',
+      'forest',
+      'quarry',
+      'iron_mine',
+    ]);
     expect(o.every((x) => x.kind === 'build')).toBe(true);
   });
   it('a full queue turns the buttons off with the reason instead of hiding them', () => {
@@ -129,10 +137,9 @@ describe('ringOptions', () => {
     const o = ringOptions(region, { target: 'slot', position: 0 }, economy(), T0);
     expect(o.map((x) => x.id)).toEqual(['upgrade', 'info']);
   });
-  it('never more than 4 buttons', () => {
-    for (const position of [0, 1, 2]) {
-      expect(ringOptions(region, { target: 'slot', position }, economy(), T0).length).toBeLessThanOrEqual(4);
-    }
+  it('an empty slot never offers the same building twice', () => {
+    const ids = ringOptions(region, { target: 'slot', position: 1 }, economy(), T0).map((o) => o.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
   it('slotCanBuild: an empty slot yes, a slot with an order no', () => {
     expect(slotCanBuild(region, 1, economy(), T0)).toBe(true);

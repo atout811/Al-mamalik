@@ -43,15 +43,7 @@ export const TERRAIN_NAME: Record<MapTerrain, string> = {
 
 export const RICHNESS_NAME: Record<Richness, string> = { poor: 'فقيرة', normal: 'عادية', rich: 'غنية' };
 
-/** Texture (and frame) per site kind, drawn to fit a box of `SITE_BOX` px. */
-export const SITE_ICON: Record<MapSiteKind, { key: string; frame?: number }> = {
-  farmland: { key: 'v2:farm' },
-  forest: { key: 'ts:tree:3', frame: 0 },
-  quarry: { key: 'v2:quarry' },
-  iron_mine: { key: 'v2:ironmine' },
-  pasture: { key: 'ts:sheep:idle', frame: 0 },
-  gold_vein: { key: 'ts:goldstone:4' },
-};
+export { SITE_ICON } from './siteIcons.ts';
 
 /** Pack textures the site icons need (load them with `terrainKeys`; the farm also needs tileset 4). */
 export const SITE_TEXTURES = [

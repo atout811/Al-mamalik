@@ -12,6 +12,7 @@ import {
   type BuildQueueEntryView,
   type KingdomEconomyView,
   type MapViewRegion,
+  isSlotProducer,
   type SlotBuilding,
   type StockCost,
 } from '@mamalik/shared';
@@ -43,6 +44,25 @@ import {
 
 export type RegionTab = 'build' | 'train' | 'army';
 
+/** `confirmCancel` value while a slot building waits for the second demolish tap. */
+export const demolishKey = (regionId: string, position: number): string => `demolish:${regionId}:${position}`;
+
+/** Why this building cannot be demolished now, or null. The server checks the same rules. */
+export function demolishBlock(
+  regionId: string,
+  building: SlotBuilding,
+  ui: Pick<RegionBuildUi, 'economy' | 'underAttack'>,
+): string | null {
+  if (ui.underAttack) return 'مينفعش تهدم وفيه هجوم جاي على الإقليم';
+  if (building === 'barracks' && ui.economy.training?.some((t) => t.regionId === regionId))
+    return 'استنى التدريب يخلص أو الغيه الأول';
+  return null;
+}
+
+/** The line under the title while the second tap is awaited. */
+export const demolishWarning = (building: SlotBuilding): string =>
+  building === 'storehouse' ? 'مش هيرجعلك حاجة، والسعة هتقل' : 'متأكد؟ مش هيرجعلك حاجة';
+
 export type RegionBuildUi = {
   economy: KingdomEconomyView;
   durationMultiplier?: number;
@@ -55,6 +75,10 @@ export type RegionBuildUi = {
   onExpandSlot: (pos: number | null) => void;
   onOrder: (t: BuildTarget, o: RingOption) => void;
   onCancelBuild: (entry: BuildQueueEntryView) => void;
+  /** An enemy army is on its way here: nothing can be pulled down. */
+  underAttack?: boolean;
+  /** First tap asks, second tap demolishes (`demolishKey` in `confirmCancel`). */
+  onDemolish?: (t: { regionId: string; position: number; building: SlotBuilding }) => void;
   onExplain: (text: string) => void;
   onOpenTrain: () => void;
 };
@@ -265,22 +289,26 @@ function patchCostPips(
   return true;
 }
 
+/** `quiet`: outline and red text, for a destructive action that must not outshine the main button. */
+type ActionTone = 'blue' | 'red' | 'grey' | 'good' | 'quiet';
 type ActionPillHandle = {
+  outline: Phaser.GameObjects.Graphics;
   bgBlue: Patch;
   bgRed: Patch;
   bgGrey: Patch;
   t: Phaser.GameObjects.Text;
   w: number;
-  tone: 'blue' | 'red' | 'grey' | 'good';
+  tone: ActionTone;
   onTap: () => void;
 };
 const actionPillHandles = new WeakMap<Phaser.GameObjects.Container, ActionPillHandle>();
 
-function applyActionTone(h: ActionPillHandle, tone: 'blue' | 'red' | 'grey' | 'good') {
+function applyActionTone(h: ActionPillHandle, tone: ActionTone) {
   h.bgBlue.visible = tone === 'blue' || tone === 'good';
   h.bgRed.visible = tone === 'red';
   h.bgGrey.visible = tone === 'grey';
-  h.t.setColor(COLORS.cream);
+  h.outline.visible = tone === 'quiet';
+  h.t.setColor(tone === 'quiet' ? COLORS.bad : COLORS.cream);
 }
 
 /** Compact Tiny Swords 9-slice action button (`>= 44 px` tall when standalone). */
@@ -291,7 +319,7 @@ function actionPill(
   w: number,
   h: number,
   label: string,
-  tone: 'blue' | 'red' | 'grey' | 'good',
+  tone: ActionTone,
   scrolled: () => boolean,
   onTap: () => void,
 ): Phaser.GameObjects.Container {
@@ -299,6 +327,8 @@ function actionPill(
   const bgBlue = fitPatch(new Patch(scene, 'btnBlue', 0, 0, w, h, 0.5), w, h);
   const bgRed = fitPatch(new Patch(scene, 'btnRed', 0, 0, w, h, 0.5), w, h);
   const bgGrey = fitPatch(new Patch(scene, 'paper2', 0, 0, w, h, 0.5), w, h);
+  const outline = scene.add.graphics();
+  outline.lineStyle(1.5, WORLD.ink, 0.55).strokeRoundedRect(4, 4, w - 8, h - 8, 8);
   const t = kitText(scene, w / 2, h / 2 - 2, label, {
     size: 13,
     bold: true,
@@ -306,7 +336,7 @@ function actionPill(
     align: 'center',
   }).setOrigin(0.5);
   if (t.width > w - 14) t.setScale((w - 14) / t.width);
-  const handle: ActionPillHandle = { bgBlue, bgRed, bgGrey, t, w, tone, onTap };
+  const handle: ActionPillHandle = { outline, bgBlue, bgRed, bgGrey, t, w, tone, onTap };
   applyActionTone(handle, tone);
   actionPillHandles.set(c, handle);
   const zone = scene.add.zone(0, 0, w, h).setOrigin(0, 0).setInteractive({ useHandCursor: true });
@@ -316,15 +346,11 @@ function actionPill(
     c.setAlpha(1);
     if (!scrolled()) handle.onTap();
   });
-  c.add([bgGrey, bgRed, bgBlue, t, zone]);
+  c.add([outline, bgGrey, bgRed, bgBlue, t, zone]);
   return c;
 }
 
-function patchActionPill(
-  c: Phaser.GameObjects.Container,
-  label: string,
-  tone: 'blue' | 'red' | 'grey' | 'good',
-): void {
+function patchActionPill(c: Phaser.GameObjects.Container, label: string, tone: ActionTone): void {
   const h = actionPillHandles.get(c);
   if (!h) return;
   if (h.tone !== tone) {
@@ -481,7 +507,7 @@ type SGridCardHandle = {
 };
 const sgridHandles = new WeakMap<Phaser.GameObjects.Container, SGridCardHandle[]>();
 
-/** 2×2 grid of all buildable slot buildings for an empty slot (zero pagination). */
+/** Two-column grid of all buildable slot buildings for an empty slot (zero pagination). */
 function emptySlotGrid(
   r: MapViewRegion,
   position: number,
@@ -499,6 +525,7 @@ function emptySlotGrid(
     sig: `sgrid:${r.id}:${position}:${ui.faction}:${options.map((o) => o.id).join()}`,
     data,
     draw: ({ scene, parent, w, scrolled, latest }) => {
+      ensureSiteTextures(scene);
       const cw = Math.floor((w - gap) / 2);
       const handles: SGridCardHandle[] = [];
       options.forEach((opt, idx) => {
@@ -519,7 +546,7 @@ function emptySlotGrid(
         if (opt.building) {
           const tex = slotBuildingKey(scene, opt.building, ui.color, ui.faction);
           if (scene.textures.exists(tex)) {
-            const img = scene.add.image(cw - 24, 24, tex);
+            const img = scene.add.image(cw - 24, 24, tex, isSlotProducer(opt.building) ? 0 : undefined);
             img.setScale(30 / Math.max(img.width, img.height));
             card.add(img);
           }
@@ -613,6 +640,8 @@ type BuiltSlotData = {
 type BuiltSlotHandle = {
   row: Phaser.GameObjects.Container;
   upBtn: Phaser.GameObjects.Container | null;
+  demoBtn: Phaser.GameObjects.Container | null;
+  eff: Phaser.GameObjects.Text;
   cost: Phaser.GameObjects.Container | null;
   btnY: number;
   maxCostW: number;
@@ -631,23 +660,37 @@ function builtSlotRow(
   const opts = ringOptions(r, { target: 'slot', position }, ui.economy, ui.now, ui.durationMultiplier ?? 1);
   const up = opts.find((o) => o.kind === 'upgrade') ?? null;
   const isBarracks = building === 'barracks';
-  const h = up || isBarracks ? 102 : 66;
+  const h = up || isBarracks ? 106 : 66;
   const data: BuiltSlotData = { r, position, up, ui };
+  const look = (d: BuiltSlotData) => {
+    const confirm = d.ui.confirmCancel === demolishKey(d.r.id, d.position);
+    const blocked = d.ui.busy || !!demolishBlock(d.r.id, building, d.ui);
+    return {
+      eff: confirm
+        ? demolishWarning(building)
+        : SLOT_EFFECT[building](level, d.r.slots?.[d.position]?.ratePerHour),
+      effColor: confirm ? COLORS.bad : COLORS.inkSoft,
+      label: confirm ? 'أكيد، اهدم' : 'اهدم',
+      tone: (blocked ? 'grey' : confirm ? 'red' : 'quiet') as ActionTone,
+    };
+  };
+  const demoW = 78;
   return {
     k: 'custom',
     h,
-    sig: `bslot:${r.id}:${position}:${building}:${level}:${up ? 1 : 0}:${ui.faction}`,
+    sig: `bslot:${r.id}:${position}:${building}:${level}:${up ? 1 : 0}:${ui.onDemolish ? 1 : 0}:${ui.faction}`,
     data,
     draw: ({ scene, parent, w, scrolled, latest }) => {
+      ensureSiteTextures(scene);
       const row = scene.add.container(0, 0, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
       const tex = slotBuildingKey(scene, building, ui.color, ui.faction);
       if (scene.textures.exists(tex)) {
-        const img = scene.add.image(w - 30, 31, tex);
+        const img = scene.add.image(w - 30, 31, tex, isSlotProducer(building) ? 0 : undefined);
         img.setScale(38 / Math.max(img.width, img.height));
         row.add(img);
       }
       const tx = w - 58;
-      const room = tx - 12;
+      const room = tx - 12 - (ui.onDemolish ? demoW + 8 : 0);
       const title = kitText(
         scene,
         tx,
@@ -659,12 +702,22 @@ function builtSlotRow(
         },
       ).setOrigin(1, 0.5);
       if (title.width > room) title.setScale(room / title.width);
-      const eff = kitText(scene, tx, 40, SLOT_EFFECT[building](level), {
-        size: 12,
-        color: COLORS.inkSoft,
-      }).setOrigin(1, 0.5);
+      const first = look(data);
+      const eff = kitText(scene, tx, 40, first.eff, { size: 12, color: first.effColor }).setOrigin(1, 0.5);
       if (eff.width > room) eff.setScale(room / eff.width);
       row.add([title, eff]);
+
+      let demoBtn: Phaser.GameObjects.Container | null = null;
+      if (ui.onDemolish) {
+        demoBtn = actionPill(scene, 10, 8, demoW, 44, first.label, first.tone, scrolled, () => {
+          const d = (latest().data as BuiltSlotData | undefined) ?? data;
+          if (d.ui.busy) return;
+          const reason = demolishBlock(d.r.id, building, d.ui);
+          if (reason) d.ui.onExplain(reason);
+          else d.ui.onDemolish?.({ regionId: d.r.id, position: d.position, building });
+        });
+        row.add(demoBtn);
+      }
 
       let upBtn: Phaser.GameObjects.Container | null = null;
       let cost: Phaser.GameObjects.Container | null = null;
@@ -708,12 +761,20 @@ function builtSlotRow(
         }
       }
       parent.add(row);
-      builtSlotHandles.set(parent, { row, upBtn, cost, btnY, maxCostW, w });
+      builtSlotHandles.set(parent, { row, upBtn, demoBtn, eff, cost, btnY, maxCostW, w });
     },
     patch: ({ scene, parent, latest }) => {
       const ch = builtSlotHandles.get(parent);
       if (!ch) return false;
       const d = (latest().data as BuiltSlotData | undefined) ?? data;
+      const next = look(d);
+      ch.eff.setColor(next.effColor);
+      if (ch.eff.text !== next.eff) {
+        setKitText(ch.eff, next.eff);
+        const room = ch.w - 58 - 12 - (ch.demoBtn ? demoW + 8 : 0);
+        ch.eff.setScale(ch.eff.width > room ? room / ch.eff.width : 1);
+      }
+      if (ch.demoBtn) patchActionPill(ch.demoBtn, next.label, next.tone);
       if (ch.upBtn && d.up) {
         const off = d.ui.busy || !!d.up.blocked || !!d.up.short?.length;
         const label = d.up.durationMs ? `رقّي (${shortTime(d.up.durationMs)})` : 'رقّي';
@@ -929,7 +990,7 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
       blocks.push({
         k: 'row',
         title: `خانة فاضية ${arDigits(position + 1)}`,
-        subtitle: expanded ? 'اختار المبنى اللي عايز تبنيه' : 'دوس لبناء ثكنة أو سور أو برج أو مخزن',
+        subtitle: expanded ? 'اختار المبنى اللي عايز تبنيه' : 'دوس واختار مبنى أو مزرعة أو منجم',
         value: expanded ? '⌄' : '+ ابني',
         h: 60,
         onTap: () => ui.onExpandSlot(expanded ? null : position),

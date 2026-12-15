@@ -70,6 +70,11 @@ export const BuildSlotCommand = z.strictObject({
   building: z.enum(SLOT_BUILDINGS),
 });
 export type BuildSlotCommand = z.infer<typeof BuildSlotCommand>;
+export const DemolishSlotCommand = z.strictObject({
+  regionId: z.string().uuid(),
+  position: z.number().int().min(0).max(3),
+});
+export type DemolishSlotCommand = z.infer<typeof DemolishSlotCommand>;
 export const UpgradeCommand = z.strictObject({
   regionId: z.string().uuid(),
   target: z.enum(['site', 'slot']),
@@ -237,6 +242,7 @@ export const API_ERRORS = [
   'demolish_castle',
   'demolish_storage',
   'demolish_busy',
+  'demolish_under_attack',
   'move_busy',
   'move_same_spot',
   'road_empty_edit',
