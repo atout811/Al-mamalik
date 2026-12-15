@@ -143,9 +143,16 @@ export function marketSheet(o: MarketSheetOpts): PanelModel {
           k: 'row',
           title: `${STOCK_RESOURCE_NAMES[resource]} · الرزمة ${arDigits(line.bundle)}`,
           subtitle: `عندك ${arDigits(Math.floor(stock.amount))} من ${arDigits(Math.floor(stock.cap))}`,
-          value: `شراء ${arDigits(line.buyPrice)} · بيع ${arDigits(line.sellPayout)}`,
           icon: RESOURCE_ICONS[resource],
           h: 60,
+        },
+        // Its own line: next to the title it runs into the resource name on a phone.
+        {
+          k: 'text',
+          text: `سعر الرزمة: شراء ${arDigits(line.buyPrice)} · بيع ${arDigits(line.sellPayout)}`,
+          size: 15,
+          tone: 'good',
+          center: true,
         },
         {
           k: 'buttons',

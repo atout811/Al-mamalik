@@ -71,9 +71,11 @@ describe('marketSheet', () => {
     const row = first.children.find((c) => c.k === 'row');
     expect(row).toMatchObject({
       title: expect.stringContaining('أكل'),
-      value: expect.stringMatching(/شراء .+ · بيع .+/),
       icon: 'ts:ui:icon4',
     });
+    // Prices sit on their own line, never beside the resource name where they overlap it.
+    expect(row).not.toHaveProperty('value');
+    expect(first.children[1]).toMatchObject({ k: 'text', text: expect.stringMatching(/شراء .+ · بيع .+/) });
     const buttons = first.children.find((c) => c.k === 'buttons');
     if (buttons?.k !== 'buttons') throw new Error('no buttons');
     const [buy, sell] = buttons.items;
@@ -120,7 +122,7 @@ describe('marketSheet', () => {
     const foodCard = cards[0];
     if (foodCard?.k !== 'card') throw new Error('no food card');
     // Gold is too low to buy food, while selling food is still allowed -> buy.why alone must still render.
-    const note = foodCard.children.find((c) => c.k === 'text');
+    const note = foodCard.children.find((c) => c.k === 'text' && c.tone === 'muted');
     expect(note).toMatchObject({ k: 'text', text: 'الدهب مش كفاية.' });
   });
 });

@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-15-market-text',
+    date: '2026-12-15',
+    title: 'كلام السوق بقى واضح',
+    items: ['سعر الشراء والبيع في السوق بقى في سطر لوحده تحت اسم المورد، بدل ما كان داخل فيه.'],
+  },
+  {
     id: '2026-12-15-map-lighter',
     date: '2026-12-15',
     title: 'الخريطة بقت أخف على الموبايل',
