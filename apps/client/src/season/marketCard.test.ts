@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { KingdomEconomyView, MarketView } from '@mamalik/shared';
+import { buyPrice, type KingdomEconomyView, type MarketView } from '@mamalik/shared';
 
 vi.mock('phaser', () => ({
   default: {
@@ -35,8 +35,8 @@ const market = (bought = 0): MarketView => ({
   lines: (['food', 'wood', 'stone', 'iron'] as const).map((resource, i) => ({
     resource,
     bundle: i < 2 ? 20 : 10,
-    buyPrice: Math.round(10 * 1.15 ** bought),
-    sellPayout: 4,
+    buyPrice: buyPrice('food', bought),
+    sellPayout: 7,
     bought,
     sold: 0,
   })),
@@ -118,7 +118,7 @@ describe('marketSheet', () => {
 describe('tradeLook', () => {
   it('prices the whole quantity bundle by bundle', () => {
     const t = tradeLook(economy(), market(0), T0, 'food', 'buy', 3);
-    expect(t).toMatchObject({ ok: true, gold: 10 + 12 + 13, units: 60, why: null });
+    expect(t).toMatchObject({ ok: true, gold: 10 + 10 + 11, units: 60, why: null });
   });
   it('explains why a trade is not tappable', () => {
     expect(tradeLook(economy({ gold: s(5) }), market(), T0, 'food', 'buy', 1)).toMatchObject({

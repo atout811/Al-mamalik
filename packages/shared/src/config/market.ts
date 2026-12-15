@@ -1,7 +1,8 @@
 /**
  * The gold market (owner decision, 2026-12-12): spend gold on food, wood, stone and iron, or sell them for gold,
  * in bundles. The price of a resource rises for every bundle bought today and falls for every bundle sold today;
- * both counters reset at the daily clash (21:00 Africa/Cairo). All numbers are first-pass balance values.
+ * both counters reset at the daily clash (21:00 Africa/Cairo). Rebalanced 2026-12-15: buying tops out at twice the base
+ * price and selling never pays less than `sellFloor`. Keep `sellShare` under 1, or buy-then-sell becomes a profit.
  */
 export const MARKET_RESOURCES = ['food', 'wood', 'stone', 'iron'] as const;
 export type MarketResource = (typeof MARKET_RESOURCES)[number];
@@ -12,13 +13,15 @@ export const MARKET = {
   /** Gold for the first bundle bought today. */
   buyBase: { food: 10, wood: 10, stone: 10, iron: 10 } as Readonly<Record<MarketResource, number>>,
   /** Every further bundle of the same resource bought today costs this much more than the one before. */
-  buyGrowth: 1.15,
+  buyGrowth: 1.03,
+  /** A bundle never costs more than this many times its base price, however much was bought. */
+  buyCap: 2,
   /** The first bundle sold today pays this share of the base buy price. */
-  sellShare: 0.4,
+  sellShare: 0.7,
   /** Every further bundle of the same resource sold today pays this much of the one before. */
-  sellDecay: 0.85,
+  sellDecay: 0.97,
   /** The least a bundle can pay out, however much was sold. */
-  sellFloor: 1,
+  sellFloor: 4,
   /** Most bundles in one command. */
   maxQuantity: 20,
 } as const;

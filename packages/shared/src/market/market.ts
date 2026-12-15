@@ -25,7 +25,8 @@ export function marketDayKey(at: UtcMillis, clock: ClashClock): string {
 
 /** Gold for the bundle bought after `alreadyBought` others today. */
 export function buyPrice(resource: MarketResource, alreadyBought: number): number {
-  return Math.round(MARKET.buyBase[resource] * MARKET.buyGrowth ** Math.max(0, alreadyBought));
+  const growth = Math.min(MARKET.buyCap, MARKET.buyGrowth ** Math.max(0, alreadyBought));
+  return Math.round(MARKET.buyBase[resource] * growth);
 }
 
 /** Gold paid for the bundle sold after `alreadySold` others today. */

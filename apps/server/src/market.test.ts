@@ -71,10 +71,10 @@ describe('gold market', () => {
     const { market } = await quote();
     expect(market.maxQuantity).toBe(MARKET.maxQuantity);
     expect(market.lines.map((l) => [l.resource, l.bundle, l.buyPrice, l.sellPayout])).toEqual([
-      ['food', 20, 10, 4],
-      ['wood', 20, 10, 4],
-      ['stone', 10, 10, 4],
-      ['iron', 10, 10, 4],
+      ['food', 20, 10, 7],
+      ['wood', 20, 10, 7],
+      ['stone', 10, 10, 7],
+      ['iron', 10, 10, 7],
     ]);
     expect(market.resetsAt).toBe(Date.UTC(2026, 11, 1, 19)); // 21:00 Cairo
   });
@@ -84,9 +84,9 @@ describe('gold market', () => {
     const res = await trade({ resource: 'iron', side: 'buy', quantity: 3 });
     expect(res.statusCode).toBe(200);
     const { market, economy } = res.json() as { market: MarketView; economy: KingdomEconomyView };
-    expect(economy.stock.gold.amount).toBe(500 - (10 + 12 + 13));
+    expect(economy.stock.gold.amount).toBe(500 - (10 + 10 + 11));
     expect(economy.stock.iron.amount).toBe(30);
-    expect(line(market, 'iron')).toMatchObject({ bought: 3, buyPrice: 15, sellPayout: 4 });
+    expect(line(market, 'iron')).toMatchObject({ bought: 3, buyPrice: 11, sellPayout: 7 });
     expect(line(market, 'food')).toMatchObject({ buyPrice: 10, bought: 0 });
   });
 
@@ -96,9 +96,9 @@ describe('gold market', () => {
       market: MarketView;
       economy: KingdomEconomyView;
     };
-    expect(sold.economy.stock.gold.amount).toBe(107);
+    expect(sold.economy.stock.gold.amount).toBe(114);
     expect(sold.economy.stock.wood.amount).toBe(160);
-    expect(line(sold.market, 'wood')).toMatchObject({ sold: 2, sellPayout: 3, buyPrice: 10, bought: 0 });
+    expect(line(sold.market, 'wood')).toMatchObject({ sold: 2, sellPayout: 7, buyPrice: 10, bought: 0 });
     const bought = (await trade({ resource: 'wood', side: 'buy', quantity: 2 })).json() as {
       economy: KingdomEconomyView;
     };
@@ -137,12 +137,12 @@ describe('gold market', () => {
     await setStock(A, { gold: 500, food: 0 });
     await trade({ resource: 'food', side: 'buy', quantity: 2 });
     clock = Date.UTC(2026, 11, 1, 19) - 1; // 20:59:59.999 Cairo
-    expect(line((await quote()).market, 'food').buyPrice).toBe(13);
+    expect(line((await quote()).market, 'food').buyPrice).toBe(11);
     clock = Date.UTC(2026, 11, 1, 19); // 21:00 Cairo
     expect(line((await quote()).market, 'food')).toMatchObject({ buyPrice: 10, bought: 0 });
     const after = await trade({ resource: 'food', side: 'buy', quantity: 1 });
     expect(after.statusCode).toBe(200);
-    expect(line(after.json().market, 'food')).toMatchObject({ bought: 1, buyPrice: 12 });
+    expect(line(after.json().market, 'food')).toMatchObject({ bought: 1, buyPrice: 10 });
     clock += 24 * HOUR - 1;
     expect(line((await quote()).market, 'food').bought).toBe(1);
   });

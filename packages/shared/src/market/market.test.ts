@@ -17,17 +17,20 @@ const have = { food: 100, wood: 100, stone: 100, iron: 100, gold: 100 };
 const cap = { food: 1000, wood: 1000, stone: 1000, iron: 1000, gold: 1000 };
 
 describe('prices', () => {
-  it('buy starts at base and rises 15% per bundle bought today', () => {
-    expect([0, 1, 2, 3].map((n) => buyPrice('food', n))).toEqual([10, 12, 13, 15]);
-    expect(buyPrice('iron', 10)).toBe(Math.round(10 * 1.15 ** 10));
+  it('buy starts at base and rises 3% per bundle bought today, up to twice the base', () => {
+    expect([0, 1, 2, 3].map((n) => buyPrice('food', n))).toEqual([10, 10, 11, 11]);
+    expect(buyPrice('iron', 10)).toBe(13);
+    expect(buyPrice('iron', 24)).toBe(20);
+    expect(buyPrice('iron', 500)).toBe(20);
   });
-  it('sell starts at 40% of base and falls 15% per bundle sold, never under 1', () => {
-    expect([0, 1, 2, 3].map((n) => sellPayout('wood', n))).toEqual([4, 3, 3, 2]);
+  it('sell starts at 70% of base and falls 3% per bundle sold, never under the floor', () => {
+    expect([0, 3, 10, 20].map((n) => sellPayout('wood', n))).toEqual([7, 6, 5, 4]);
     expect(sellPayout('wood', 100)).toBe(MARKET.sellFloor);
   });
   it('quotes a run of bundles bundle by bundle', () => {
-    expect(quoteBundles('buy', 'stone', 2, 3)).toEqual({ prices: [13, 15, 17], total: 45 });
-    expect(quoteBundles('sell', 'stone', 0, 2)).toEqual({ prices: [4, 3], total: 7 });
+    expect(quoteBundles('buy', 'stone', 2, 3)).toEqual({ prices: [11, 11, 11], total: 33 });
+    expect(quoteBundles('sell', 'stone', 0, 2)).toEqual({ prices: [7, 7], total: 14 });
+    expect(quoteBundles('buy', 'stone', 0, 20).total).toBe(270);
     expect(quoteBundles('buy', 'stone', 0, 0)).toEqual({ prices: [], total: 0 });
   });
 });
@@ -69,11 +72,11 @@ describe('planMarketTrade', () => {
   const base = { counters: emptyCounters(), have, cap };
   it('buys: pays gold, gives units, priced bundle by bundle', () => {
     const p = planMarketTrade({ ...base, side: 'buy', resource: 'food', quantity: 3 });
-    expect(p).toMatchObject({ ok: true, gold: 35, units: 60, prices: [10, 12, 13] });
+    expect(p).toMatchObject({ ok: true, gold: 31, units: 60, prices: [10, 10, 11] });
   });
   it('sells: gives units, pays gold', () => {
     const p = planMarketTrade({ ...base, side: 'sell', resource: 'stone', quantity: 2 });
-    expect(p).toMatchObject({ ok: true, gold: 7, units: 20 });
+    expect(p).toMatchObject({ ok: true, gold: 14, units: 20 });
   });
   it('counters are separate per resource and per side', () => {
     const c = applyToCounters(
@@ -89,9 +92,9 @@ describe('planMarketTrade', () => {
       { ok: true, side: 'sell', resource: 'wood', quantity: 1, gold: 0, units: 0, prices: [] },
     );
     const lines = marketLines(c);
-    expect(lines.find((l) => l.resource === 'food')).toMatchObject({ buyPrice: 13, sellPayout: 4 });
-    expect(lines.find((l) => l.resource === 'wood')).toMatchObject({ buyPrice: 10, sellPayout: 3 });
-    expect(lines.find((l) => l.resource === 'iron')).toMatchObject({ buyPrice: 10, sellPayout: 4 });
+    expect(lines.find((l) => l.resource === 'food')).toMatchObject({ buyPrice: 11, sellPayout: 7 });
+    expect(lines.find((l) => l.resource === 'wood')).toMatchObject({ buyPrice: 10, sellPayout: 7 });
+    expect(lines.find((l) => l.resource === 'iron')).toMatchObject({ buyPrice: 10, sellPayout: 7 });
   });
   it('refuses instead of clipping', () => {
     const t = (o: object) => planMarketTrade({ ...base, side: 'buy', resource: 'food', quantity: 1, ...o });
@@ -104,7 +107,7 @@ describe('planMarketTrade', () => {
     const s = (o: object) => planMarketTrade({ ...base, side: 'sell', resource: 'iron', quantity: 1, ...o });
     expect(s({ have: { ...have, iron: 9 } })).toEqual({ ok: false, error: 'not_enough_resource' });
     expect(s({ have: { ...have, gold: 999 } })).toEqual({ ok: false, error: 'gold_full' });
-    expect(s({ have: { ...have, gold: 996 } }).ok).toBe(true);
+    expect(s({ have: { ...have, gold: 993 } }).ok).toBe(true);
   });
 });
 
