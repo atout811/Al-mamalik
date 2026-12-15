@@ -183,7 +183,13 @@ export class PanelScene extends Phaser.Scene {
     // The common art up front (UI, resource icons, site art), so a pooled panel rarely loads on open.
     loadTsAssets(this, {
       groups: ['ui', 'terrain'],
-      terrainKeys: [RESOURCE_ICONS.stone, RESOURCE_ICONS.iron, RESOURCE_ICONS.horses, ...SITE_TEXTURES],
+      terrainKeys: [
+        RESOURCE_ICONS.stone,
+        RESOURCE_ICONS.iron,
+        RESOURCE_ICONS.horses,
+        // The strips over the map never show sites, and each strip holds its own copy of what it loads.
+        ...(this.mode === 'float' ? [] : SITE_TEXTURES),
+      ],
     });
     this.queueArt(this.model);
   }

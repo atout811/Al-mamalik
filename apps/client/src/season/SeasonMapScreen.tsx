@@ -66,7 +66,7 @@ import { arDigits } from '../digits.ts';
 import { isCombatV4, isCombatV5, rosterUnits } from '../rules.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
-import { PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
+import { dropPooled, PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
 import { sleepGame, wakeGame } from '../ui/gameLife.ts';
 import { play } from '../ui/sound.ts';
 import type { SfxName } from '../ui/tsAssets.ts';
@@ -953,10 +953,11 @@ export function SeasonMapScreen({
   // my capital's card once off screen (inert: nothing on it can be tapped), so that card, the art of my colour
   // and the texts most cards share are ready before the first tap.
   useEffect(() => {
-    const t = window.setTimeout(
-      () => warmPanelPool('modal', warmRegionCard(mapRef.current, gameNow())),
-      2500,
-    );
+    const t = window.setTimeout(() => {
+      // The rooms pages are behind us: free their canvas before adding another.
+      dropPooled('page');
+      warmPanelPool('modal', warmRegionCard(mapRef.current, gameNow()));
+    }, 2500);
     return () => window.clearTimeout(t);
   }, []);
   const { day, total: totalDays } = seasonDayInfo(map.season, gameNow());

@@ -259,7 +259,7 @@ export const fxKey = (n: TsFx): string => `ts:fx:${n}`;
 
 // ---------------------------------------------------------------- ui
 
-/** Raw UI textures. Nine-patch frames are cut from these by `ui/kit/theme.ts`. */
+/** Raw UI textures: only the ones the game draws, because every canvas holds its own copy. Nine-patch frames are cut from these by `ui/kit/theme.ts`. */
 const UI = 'UI Elements/UI Elements';
 export const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'ts:ui:paper', file: `${UI}/Papers/RegularPaper.png` },
@@ -267,11 +267,8 @@ export const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'ts:ui:banner', file: `${UI}/Banners/Banner.png` },
   { key: 'ts:ui:table', file: `${UI}/Wood Table/WoodTable.png` },
   { key: 'ts:ui:ribbons', file: `${UI}/Ribbons/BigRibbons.png` },
-  { key: 'ts:ui:ribbonsSmall', file: `${UI}/Ribbons/SmallRibbons.png` },
   { key: 'ts:ui:barBase', file: `${UI}/Bars/BigBar_Base.png` },
   { key: 'ts:ui:barFill', file: `${UI}/Bars/BigBar_Fill.png` },
-  { key: 'ts:ui:barSmallBase', file: `${UI}/Bars/SmallBar_Base.png` },
-  { key: 'ts:ui:barSmallFill', file: `${UI}/Bars/SmallBar_Fill.png` },
   { key: 'ts:ui:btnBlue', file: `${UI}/Buttons/BigBlueButton_Regular.png` },
   { key: 'ts:ui:btnBluePressed', file: `${UI}/Buttons/BigBlueButton_Pressed.png` },
   { key: 'ts:ui:btnRed', file: `${UI}/Buttons/BigRedButton_Regular.png` },
@@ -284,9 +281,6 @@ export const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'ts:ui:roundBluePressed', file: `${UI}/Buttons/SmallBlueRoundButton_Pressed.png` },
   { key: 'ts:ui:roundRed', file: `${UI}/Buttons/SmallRedRoundButton_Regular.png` },
   { key: 'ts:ui:roundRedPressed', file: `${UI}/Buttons/SmallRedRoundButton_Pressed.png` },
-  { key: 'ts:ui:swords', file: `${UI}/Swords/Swords.png` },
-  { key: 'ts:ui:cursor1', file: `${UI}/Cursors/Cursor_01.png` },
-  { key: 'ts:ui:cursor2', file: `${UI}/Cursors/Cursor_02.png` },
   ...Array.from({ length: 12 }, (_, i) => ({
     key: iconKey(i + 1),
     file: `${UI}/Icons/Icon_${String(i + 1).padStart(2, '0')}.png`,
@@ -433,7 +427,12 @@ export function registerTsAnimations(scene: Phaser.Scene): void {
 }
 
 /** Phaser game-config fragment for crisp pixel art. Spread it into `new Phaser.Game({...})`. */
-export const PIXEL_ART_CONFIG = { pixelArt: true, roundPixels: true, antialias: false } as const;
+export const PIXEL_ART_CONFIG = {
+  pixelArt: true,
+  roundPixels: true,
+  antialias: false,
+  stencil: false,
+} as const;
 
 /** Every unit animation key for a faction, in a stable order (used by the kit demo and tests). */
 export function allUnitAnimKeys(f: Faction): string[] {

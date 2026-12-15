@@ -2699,6 +2699,7 @@ export class SeasonMapScene extends AtlasScene {
   protected override animate(time: number) {
     // After the camera settled for this frame: redraw the still layers only if the view left the baked area.
     this.bake?.update(this.x, this.y, this.zoom, this.view.width, this.view.height, this.pixelRatio, {
+      moving: this.hasCameraMotion(),
       deferUpsample: this.isZooming(),
       targetZoom: this.getTargetZoom(),
       worldSize: this.geo.size,

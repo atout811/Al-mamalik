@@ -22,8 +22,16 @@ export type GlyphName =
   | 'minus';
 export type SealState = 'idle' | 'active' | 'alarm' | 'pressed';
 
-/** Game-config fragment for chrome canvases: smooth vector edges. Spread into `new Phaser.Game({...})`. */
-export const UI_GAME_CONFIG = { pixelArt: false, roundPixels: false, antialias: true } as const;
+/**
+ * Game-config fragment for chrome canvases: smooth vector edges. Spread into `new Phaser.Game({...})`.
+ * No stencil buffers: nothing here uses stencil masks, and they cost as much memory as the picture itself.
+ */
+export const UI_GAME_CONFIG = {
+  pixelArt: false,
+  roundPixels: false,
+  antialias: true,
+  stencil: false,
+} as const;
 
 const INK = 0x1b1410;
 const INK_SOFT = 0x3a2c20;

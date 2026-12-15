@@ -3,10 +3,9 @@
  *
  * Phaser rebuilds a Graphics object from its command list on every frame: the territory fill alone was ~19k
  * commands, triangulated (earcut) again 60 times a second, and these few layers were ~85% of the map's frame
- * time. Here they are drawn at the camera's exact scale into a texture that covers the screen plus a margin,
- * and only that one image is drawn per frame. The picture is the same pixels as before (same zoom, no
- * resampling: one texel per device pixel). It is drawn again only when the layers change, the zoom changes
- * (a pinch or a flight costs what every frame used to) or the view pans past the margin.
+ * time. Here they are drawn into a texture that covers the screen plus a margin, at the screen's resolution or
+ * slightly above it, and only that one image is drawn per frame. It is drawn again only when the layers change,
+ * the view zooms past its resolution or pans past the margin.
  */
 import Phaser from 'phaser';
 
@@ -14,8 +13,14 @@ const SCALE_STEP = 2;
 const MIN_SCALE = 0.05;
 const DEFAULT_MAX_TEX = 2048;
 const MAX_TEX_CAP = 4096;
+/** Texels per device pixel, at most: room to zoom in a little before drawing again. Memory grows with its square. */
+const OVERSAMPLE = 1.25;
+/** While a finger is zooming, the texture may be this soft before it is drawn again; at rest it is always sharp. */
+const MOVING_SHARPNESS = 0.7;
 
 export type MapBakeUpdateOpts = {
+  /** The camera is moving: put off sharpening until it rests, unless the texture got too soft. */
+  moving?: boolean;
   /** Defer upsample re-baking (`bucketZ > current bucketZ`) while a camera flight is in progress. */
   deferUpsample?: boolean;
   /** Destination zoom of an active camera flight, used to cover zoom-out bounds in a single bake. */
@@ -48,7 +53,17 @@ export function maxBakeTextureSize(scene: Phaser.Scene): number {
   return DEFAULT_MAX_TEX;
 }
 
-type Area = { x: number; y: number; w: number; h: number; z: number; bucketZ: number };
+type Area = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Texels per world unit. */
+  z: number;
+  bucketZ: number;
+  /** Device pixels per world unit it was drawn for. */
+  forZ: number;
+};
 
 export class MapBake {
   private readonly groups = new Map<string, Phaser.GameObjects.Graphics[]>();
@@ -114,8 +129,10 @@ export class MapBake {
     const a = this.area;
     const inside = !!a && visMinX >= a.x && visMinY >= a.y && visMaxX <= a.x + a.w && visMaxY <= a.y + a.h;
     if (inside && !this.dirty) {
-      if (a.bucketZ === bucketZ) return;
-      if (deferUpsample && bucketZ > a.bucketZ) return;
+      // `forZ`: a texture held back by the GPU's size limit is not drawn again at the same zoom.
+      const soft = z > a.forZ * 1.02 && a.z < z * (opts?.moving ? MOVING_SHARPNESS : 0.999);
+      if (a.bucketZ === bucketZ && !soft) return;
+      if (deferUpsample && (soft || bucketZ > a.bucketZ)) return;
       if (targetZoom !== null && targetZoom < zoom) return;
     }
 
@@ -139,12 +156,13 @@ export class MapBake {
     const h = Math.max(1, by1 - by0);
     const maxTex = maxBakeTextureSize(this.scene);
     // Clamp backing dimensions to MAX_TEXTURE_SIZE while scaling bakeZ proportionally so world coverage (w, h) never clips.
-    const bakeZ = Math.min(chosenBucketZ, (maxTex - 1) / w, (maxTex - 1) / h);
+    const forZ = boundsZoom * dpr;
+    const bakeZ = Math.min(chosenBucketZ, forZ * OVERSAMPLE, (maxTex - 1) / w, (maxTex - 1) / h);
     const pw = Math.max(1, Math.min(maxTex, Math.ceil(w * bakeZ)));
     const ph = Math.max(1, Math.min(maxTex, Math.ceil(h * bakeZ)));
     const x = Math.floor(bx0 * bakeZ) / bakeZ;
     const y = Math.floor(by0 * bakeZ) / bakeZ;
-    this.area = { x, y, w: pw / bakeZ, h: ph / bakeZ, z: bakeZ, bucketZ: chosenBucketZ };
+    this.area = { x, y, w: pw / bakeZ, h: ph / bakeZ, z: bakeZ, bucketZ: chosenBucketZ, forZ };
     this.dirty = false;
     this.draw(x, y, pw, ph, bakeZ);
   }
@@ -152,11 +170,13 @@ export class MapBake {
   private draw(x: number, y: number, pw: number, ph: number, z: number): void {
     let rt = this.rt;
     if (!rt) {
-      rt = this.scene.make.renderTexture({ x, y, width: pw, height: ph }, false);
+      // Phaser 4.2.1 allocates a texture at the creation size and never frees it: create tiny, then resize.
+      rt = this.scene.make.renderTexture({ x, y, width: 2, height: 2 }, false);
       rt.setOrigin(0, 0).setDepth(this.depth);
       this.layer.add(rt);
       this.rt = rt;
-    } else if (rt.width !== pw || rt.height !== ph) rt.resize(pw, ph);
+    }
+    if (rt.width !== pw || rt.height !== ph) rt.resize(pw, ph);
     rt.setPosition(x, y).setScale(1 / z);
     rt.camera.setOrigin(0, 0).setZoom(z).setScroll(x, y);
     rt.clear();

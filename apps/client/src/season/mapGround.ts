@@ -199,7 +199,8 @@ export function paintGround(
 
   const key = `season:ground:${geo.size}`;
   if (scene.textures.exists(key)) scene.textures.remove(key);
-  scene.textures.addCanvas(key, canvas);
+  // As a plain image: `addCanvas` would also keep a second full copy of the pixels in memory.
+  scene.textures.addImage(key, canvas as unknown as HTMLImageElement);
   return scene.add
     .image(0, 0, key)
     .setOrigin(0, 0)

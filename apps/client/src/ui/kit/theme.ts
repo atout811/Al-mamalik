@@ -190,6 +190,7 @@ export const patchFrame = (name: PatchName, c: number, r: number): string => `ki
 export function prepareKit(scene: Phaser.Scene): void {
   for (const name of Object.keys(PATCHES) as PatchName[]) {
     const spec: PatchSpec = PATCHES[name];
+    if (!scene.textures.exists(spec.key)) continue;
     const tex = scene.textures.get(spec.key);
     for (let r = 0; r < spec.rows.length; r++) {
       for (let c = 0; c < 3; c++) {

@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-15-map-lighter',
+    date: '2026-12-15',
+    title: 'الخريطة بقت أخف على الموبايل',
+    items: ['شاشة الموسم بقت بتاخد حوالي نص ذاكرة الرسم اللي كانت بتاخدها.', 'شكل اللعبة زي ما هو.'],
+  },
+  {
     id: '2026-12-15-map-open-freeze',
     date: '2026-12-15',
     title: 'اللعبة بقت تفتح من غير تهنيج',

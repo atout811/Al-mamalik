@@ -255,6 +255,7 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
         remove: vi.fn((k: string) => textures.delete(k)),
         addDynamicTexture: vi.fn((k: string) => {
           const dt = {
+            setSize: vi.fn(),
             clear: vi.fn(),
             draw: vi.fn(() => {
               throw new Error('simulated WebGL draw failure');

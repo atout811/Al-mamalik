@@ -52,6 +52,7 @@ function fakeWebGLScene() {
   const textures = new Map<string, unknown>();
   const framesAdded: { name: string; cutX: number; cutY: number; cutW: number; cutH: number }[] = [];
   const dt = {
+    setSize: vi.fn().mockReturnThis(),
     clear: vi.fn().mockReturnThis(),
     draw: vi.fn().mockReturnThis(),
     render: vi.fn().mockReturnThis(),
@@ -190,7 +191,8 @@ describe('paletteSwapFilter', () => {
 
     const ok = bakePaletteTextureGPU(scene, 'ts:unit:blue:warrior:idle', 0x5a9a4a, 'baked:4');
     expect(ok).toBe(true);
-    expect(addDynamicTexture).toHaveBeenCalledWith('baked:4', 385, 193, false);
+    expect(addDynamicTexture).toHaveBeenCalledWith('baked:4', 2, 2, false);
+    expect(dt.setSize).toHaveBeenCalledWith(385, 193, false);
     expect(makeImage).toHaveBeenCalledWith({
       x: 385 / 2,
       y: 193 / 2,

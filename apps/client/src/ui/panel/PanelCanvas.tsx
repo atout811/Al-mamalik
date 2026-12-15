@@ -201,10 +201,22 @@ function takePooled(key: string): Pooled | null {
   return pool.splice(i, 1)[0] ?? null;
 }
 
+/** A sleeping game keeps its art but not a screen-sized drawing buffer; `fit` sizes it again on reuse. */
+function shrinkCanvas(game: Phaser.Game): void {
+  if (game.isBooted) game.scale.resize(1, 1);
+}
+
+/** Destroy the sleeping games of a mode the player will not need for a while. */
+export function dropPooled(mode: PanelMode): void {
+  for (let i = pool.length - 1; i >= 0; i--)
+    if (pool[i]?.mode === mode) for (const p of pool.splice(i, 1)) destroyGame(p.game);
+}
+
 function releasePooled(p: Pooled, host: PanelHost): void {
   p.scene.detach(host);
   sleepGame(p.game);
   p.game.canvas?.remove();
+  shrinkCanvas(p.game);
   if (pool.filter((q) => q.key === p.key).length >= poolLimitForMode(p.mode)) destroyGame(p.game);
   else pool.push(p);
 }
@@ -266,6 +278,7 @@ export function warmPanelPool(mode: PanelMode = 'modal', page?: PanelModel): voi
         made.scene.detach(noop);
         sleepGame(made.game);
         made.game.canvas.remove();
+        shrinkCanvas(made.game);
       }
       el.remove();
     };

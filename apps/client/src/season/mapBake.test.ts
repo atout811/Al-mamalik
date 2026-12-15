@@ -137,23 +137,48 @@ describe('MapBake', () => {
     expect(next / b3).toBeLessThanOrEqual(2);
   });
 
-  it('skips re-bakes across continuous zoom flights inside the same scale bucket', () => {
+  it('does not redraw during a small pinch, then sharpens once when it rests', () => {
     const { scene, layer, rts } = fakeScene(4096);
     const bake = new MapBake(scene, layer, 2);
     bake.set('territory', [bake.make(2)]);
 
-    // Continuous zoom-in steps within the 2.0 bucket (dpr=1, z in 1.05..1.9)
-    bake.update(500, 500, 1.05, 390, 844, 1);
-    bake.update(500, 500, 1.3, 390, 844, 1);
-    bake.update(500, 500, 1.6, 390, 844, 1);
-    bake.update(500, 500, 1.9, 390, 844, 1);
-
+    bake.update(500, 500, 1.05, 390, 844, 1, { moving: true });
+    bake.update(500, 500, 1.3, 390, 844, 1, { moving: true });
+    bake.update(500, 500, 1.6, 390, 844, 1, { moving: true });
+    bake.update(500, 500, 1.8, 390, 844, 1, { moving: true });
     expect(rts).toHaveLength(1);
     expect(rts[0]?.render).toHaveBeenCalledTimes(1);
 
+    // At rest: one sharp bake (at least one texel per device pixel), then nothing more at that zoom.
+    bake.update(500, 500, 1.8, 390, 844, 1);
+    bake.update(500, 500, 1.8, 390, 844, 1);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(2);
+    expect(1 / (rts[0]?.scaleX ?? 1)).toBeGreaterThanOrEqual(1.8);
+
     // Crossing into the next scale bucket triggers a single re-bake
     bake.update(500, 500, 2.1, 390, 844, 1);
-    expect(rts[0]?.render).toHaveBeenCalledTimes(2);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the texture small: created tiny, at most 1.25 texels per device pixel', () => {
+    const { scene, layer, rts } = fakeScene(4096);
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+    bake.update(500, 500, 1.15, 393, 780, 2);
+    // Phaser leaks the texture it allocates at creation, so that one must be tiny.
+    expect(vi.mocked(scene.make.renderTexture).mock.calls[0]?.[0]).toMatchObject({ width: 2, height: 2 });
+    const rt = rts[0];
+    if (!rt) throw new Error('expected renderTexture');
+    expect(1 / rt.scaleX).toBeGreaterThanOrEqual(1.15 * 2);
+    expect(rt.width * rt.height * 4).toBeLessThan(18 * 1024 * 1024);
+  });
+
+  it('does not redraw every frame when the GPU limit keeps the texture soft', () => {
+    const { scene, layer, rts } = fakeScene(1024);
+    const bake = new MapBake(scene, layer, 2);
+    bake.set('territory', [bake.make(2)]);
+    for (let i = 0; i < 5; i++) bake.update(500, 500, 2.4, 390, 844, 3);
+    expect(rts[0]?.render).toHaveBeenCalledTimes(1);
   });
 
   it('clamps backing dimensions to MAX_TEXTURE_SIZE while covering full world viewport without clipping', () => {

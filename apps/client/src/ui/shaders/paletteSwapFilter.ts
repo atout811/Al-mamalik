@@ -184,8 +184,10 @@ export function bakePaletteTextureGPU(
   const h = baseFrame?.realHeight || baseFrame?.height || sourceImg?.height || 0;
   if (w <= 0 || h <= 0) return false;
 
-  const dt = scene.textures.addDynamicTexture(outKey, w, h, false);
+  const dt = scene.textures.addDynamicTexture(outKey, 2, 2, false);
   if (!dt) return false;
+  // Phaser 4.2.1 allocates a texture at the creation size and never frees it: create tiny, then resize.
+  dt.setSize(w, h, false);
 
   let img: Phaser.GameObjects.Image | undefined;
   let ctrl: PaletteSwapController | undefined;
