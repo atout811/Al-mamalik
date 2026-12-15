@@ -97,10 +97,8 @@ it('lets the proposer accept countered terms, charges passage once, and checks d
 it('ships both sides on roads and skips a later installment without creating debt', async () => {
   const offer = await propose({
     kind: 'trade',
-    resource: 'food',
-    amount: 80,
-    wantResource: 'wood',
-    wantAmount: 50,
+    send: { food: 80 },
+    want: { wood: 50 },
     intervalHours: 8,
     installments: 2,
   });
@@ -120,13 +118,66 @@ it('ships both sides on roads and skips a later installment without creating deb
   });
 });
 
+it('loads several resources on one caravan, each with its own amount', async () => {
+  const offer = await propose({
+    kind: 'trade',
+    send: { food: 30, wood: 45 },
+    want: { gold: 20, wood: 10 },
+    intervalHours: 8,
+    installments: 1,
+  });
+  await accept(offer.id);
+  await events(at);
+  expect(await stock(a.id)).toMatchObject({ food: 70, wood: 55, gold: 100 });
+  expect(await stock(b.id)).toMatchObject({ food: 100, wood: 90, gold: 80 });
+  await events(at + 8 * hour);
+  expect(await stock(a.id)).toMatchObject({ food: 70, wood: 65, gold: 120 });
+  expect(await stock(b.id)).toMatchObject({ food: 130, wood: 135, gold: 80 });
+});
+
+it('sends nothing at all when one resource of the load is short', async () => {
+  const offer = await propose({
+    kind: 'trade',
+    send: { food: 30, wood: 101 },
+    intervalHours: 8,
+    installments: 1,
+  });
+  await accept(offer.id);
+  await events(at);
+  expect(await stock(a.id)).toMatchObject({ food: 100, wood: 100 });
+  expect((await readAgreements(db, a.id, at))[0]?.shipments).toMatchObject([{ status: 'missed' }]);
+});
+
+it('still runs a trade saved in the old one-resource shape', async () => {
+  const offer = await propose({ kind: 'trade', send: { food: 1 }, intervalHours: 8, installments: 1 });
+  await db.query('update diplomatic_agreements set terms=$2::jsonb where id=$1', [
+    offer.id,
+    JSON.stringify({
+      kind: 'trade',
+      resource: 'food',
+      amount: 25,
+      wantResource: 'wood',
+      wantAmount: 15,
+      intervalHours: 8,
+      installments: 1,
+    }),
+  ]);
+  expect((await readAgreements(db, b.id, at))[0]?.terms).toMatchObject({
+    send: { food: 25 },
+    want: { wood: 15 },
+  });
+  await accept(offer.id);
+  await events(at);
+  await events(at + 8 * hour);
+  expect(await stock(a.id)).toMatchObject({ food: 75, wood: 115 });
+  expect(await stock(b.id)).toMatchObject({ food: 125, wood: 85 });
+});
+
 it('does not debit either kingdom when the requested cargo is unaffordable', async () => {
   const offer = await propose({
     kind: 'trade',
-    resource: 'food',
-    amount: 25,
-    wantResource: 'wood',
-    wantAmount: 101,
+    send: { food: 25 },
+    want: { wood: 101 },
     intervalHours: 8,
     installments: 1,
   });
@@ -140,8 +191,7 @@ it('does not debit either kingdom when the requested cargo is unaffordable', asy
 it('intercepts a traveling shipment once when an unpermitted third kingdom takes the road', async () => {
   const offer = await propose({
     kind: 'trade',
-    resource: 'food',
-    amount: 20,
+    send: { food: 20 },
     intervalHours: 8,
     installments: 1,
   });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STOCK_RESOURCES } from './config/economy.ts';
+import { STOCK_RESOURCES, type StockCost, type StockResource } from './config/economy.ts';
 import { ALL_SIM_UNITS } from './config/battleSim.ts';
 import { AID } from './config/aid.ts';
 
@@ -16,20 +16,45 @@ const amount = z.number().int().positive().max(AGREEMENTS.maxAmount);
 const price = z.number().int().nonnegative().max(AGREEMENTS.maxAmount);
 const hours = z.number().int().positive().max(AGREEMENTS.maxHours);
 const id = z.string().uuid();
-const resource = z.enum(STOCK_RESOURCES);
+/** What one side loads on its caravan: any mix of resources, each with its own amount. */
+const cargo = z
+  .object({
+    food: amount.optional(),
+    wood: amount.optional(),
+    stone: amount.optional(),
+    iron: amount.optional(),
+    gold: amount.optional(),
+  } satisfies Record<StockResource, z.ZodOptional<typeof amount>>)
+  .strict()
+  .refine((load) => STOCK_RESOURCES.some((resource) => load[resource]), {
+    message: 'A caravan needs at least one resource',
+  })
+  // JSON has no undefined, so every key present carries an amount.
+  .transform((load) => load as StockCost);
 const purpose = z.enum(['trade', 'defensive', 'offensive', 'all']);
 export type PassagePurpose = Exclude<z.infer<typeof purpose>, 'all'>;
 
-export const AgreementTerms = z
-  .discriminatedUnion('kind', [
+/** Trades saved or sent before mixed cargo carried one resource per side; read them as today's shape. */
+function upgradeTrade(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || !('resource' in value)) return value;
+  const { resource, amount, wantResource, wantAmount, ...rest } = value as Record<string, unknown>;
+  const wants = wantResource !== undefined || wantAmount !== undefined;
+  return {
+    ...rest,
+    send: { [String(resource)]: amount },
+    ...(wants ? { want: { [String(wantResource)]: wantAmount } } : {}),
+  };
+}
+
+export const AgreementTerms = z.preprocess(
+  upgradeTrade,
+  z.discriminatedUnion('kind', [
     z.object({
       kind: z.literal('trade'),
-      resource,
-      amount,
+      send: cargo,
+      want: cargo.optional(),
       intervalHours: hours,
       installments: z.number().int().min(1).max(AGREEMENTS.maxInstallments),
-      wantResource: resource.optional(),
-      wantAmount: amount.optional(),
     }),
     z.object({
       kind: z.literal('protection'),
@@ -41,12 +66,8 @@ export const AgreementTerms = z
       price,
     }),
     z.object({ kind: z.literal('passage'), purpose, hours, price }),
-  ])
-  .refine(
-    (terms) =>
-      terms.kind !== 'trade' || (terms.wantResource === undefined) === (terms.wantAmount === undefined),
-    { message: 'An exchange requires both a requested resource and amount' },
-  );
+  ]),
+);
 export type AgreementTerms = z.infer<typeof AgreementTerms>;
 
 export const ProposeAgreementCommand = z.object({ otherKingdomId: id, terms: AgreementTerms });

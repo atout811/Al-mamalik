@@ -812,3 +812,7 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 
 - Hesham: buying climbs to about 1,000 gold, which makes no sense, and selling pays far too little next to it. Buying should be a good deal cheaper and selling should pay more.
 - **New numbers** (`packages/shared/src/config/market.ts`, values chosen by Claude to meet that request): buying starts at 10 gold a bundle as before, rises 3% per bundle (was 15%) and never passes 20. Selling starts at 7 (was 4), falls 3% per bundle (was 15%) and never pays under 4 (was 1). Supersedes the pricing numbers of the 2026-12-12 entry; bundle sizes, the 21:00 reset and the no-profit rule on buy-then-sell stay.
+
+## 2026-12-15 — Agreements carry several resources (owner request)
+
+- Hesham: one agreement should send specific amounts of several resources (food, wood, iron…) together, with each amount set separately. This replaces the one-resource-per-side trade. The requested return works the same way and stays optional.

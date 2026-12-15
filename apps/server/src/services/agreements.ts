@@ -1,5 +1,6 @@
 import {
   AGREEMENTS,
+  AgreementTerms,
   findRoute,
   realHoursMs,
   marchLegHours,
@@ -7,7 +8,6 @@ import {
   spendStock,
   stockShortfall,
   addStock,
-  type AgreementTerms,
   type AgreementView,
   type AgreementShipment,
   type PassagePurpose,
@@ -52,6 +52,9 @@ interface ShipmentRow {
   arrives_at: Date | null;
 }
 
+/** Rows saved before mixed cargo hold the old one-resource trade; parsing brings them up to date. */
+const withTerms = (row: AgreementRow): AgreementRow => ({ ...row, terms: AgreementTerms.parse(row.terms) });
+
 type Event =
   | { stage: 'offer' | 'passage' }
   | { stage: 'trade'; installment: number }
@@ -75,10 +78,12 @@ const asView = (row: AgreementRow, shipments: ShipmentRow[] = []): AgreementView
 });
 
 export async function readAgreements(tx: Queryable, kingdomId: string, at: number): Promise<AgreementView[]> {
-  const rows = await tx.query<AgreementRow>(
-    'select * from diplomatic_agreements where $1 in (proposer_id, recipient_id) order by expires_at desc, id',
-    [kingdomId],
-  );
+  const rows = (
+    await tx.query<AgreementRow>(
+      'select * from diplomatic_agreements where $1 in (proposer_id, recipient_id) order by expires_at desc, id',
+      [kingdomId],
+    )
+  ).map(withTerms);
   if (!rows.length) return [];
   const shipments = await tx.query<ShipmentRow>(
     'select * from agreement_shipments where agreement_id = any($1::uuid[]) order by installment, reverse, id',
@@ -203,12 +208,13 @@ export async function respondToAgreement(
 ): Promise<AgreementView> {
   return db.transaction(async (tx) => {
     const season = await lockCommandSeason(tx, kingdomId, at);
-    const [row] = await tx.query<AgreementRow>(
+    const [saved] = await tx.query<AgreementRow>(
       `select * from diplomatic_agreements where id=$1 and season_id=$2
        and status='offered' and awaiting_id=$3 and expires_at > $4 and revision=$5`,
       [id, season, kingdomId, iso(at), cmd.revision],
     );
-    if (!row) throw new ApiError(409, 'agreement_unavailable');
+    if (!saved) throw new ApiError(409, 'agreement_unavailable');
+    const row = withTerms(saved);
     if (cmd.action === 'decline') {
       await tx.query("update diplomatic_agreements set status='declined' where id=$1", [id]);
       await notify(tx, row, 'declined', 'عرض الاتفاق اترفض', at);
@@ -388,10 +394,9 @@ async function roads(tx: Queryable, seasonId: string) {
 
 function cargoFor(row: AgreementRow, reverse: boolean): StockCost {
   if (row.terms.kind !== 'trade') throw new Error('Expected caravan terms');
-  const { resource, amount, wantResource, wantAmount } = row.terms;
-  if (!reverse) return { [resource]: amount };
-  if (!wantResource || !wantAmount) throw new Error('Expected return cargo');
-  return { [wantResource]: wantAmount };
+  if (!reverse) return row.terms.send;
+  if (!row.terms.want) throw new Error('Expected return cargo');
+  return row.terms.want;
 }
 
 async function scheduleNextLeg(
@@ -449,7 +454,7 @@ async function sendCaravans(tx: Queryable, row: AgreementRow, installment: numbe
   const to = capitals.find((k) => k.id === row.recipient_id);
   const graph = await roads(tx, row.season_id);
   const allowed = await caravanPermissions(tx, row, at);
-  const directions = row.terms.wantResource ? [false, true] : [false];
+  const directions = row.terms.want ? [false, true] : [false];
   const plans = [];
   const clock = await seasonClock(tx, row.season_id);
   for (const reverse of directions) {
@@ -529,10 +534,11 @@ async function advanceCaravan(tx: Queryable, row: AgreementRow, id: string, inde
 
 export async function completeAgreementEvent(tx: Queryable, payload: Record<string, unknown>, at: number) {
   if (typeof payload.agreementId !== 'string') throw new Error('Agreement event missing agreementId');
-  const [row] = await tx.query<AgreementRow>('select * from diplomatic_agreements where id=$1', [
+  const [saved] = await tx.query<AgreementRow>('select * from diplomatic_agreements where id=$1', [
     payload.agreementId,
   ]);
-  if (!row) return;
+  if (!saved) return;
+  const row = withTerms(saved);
   if (payload.stage === 'offer' && row.status === 'offered' && row.expires_at.getTime() <= at) {
     await tx.query("update diplomatic_agreements set status='expired' where id=$1", [row.id]);
     return;

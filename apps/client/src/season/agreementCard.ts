@@ -9,6 +9,7 @@ import {
   type AgreementTerms,
   type AgreementView,
   type SeasonMapView,
+  type StockCost,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -42,16 +43,18 @@ const SHIPMENT: Record<AgreementView['shipments'][number]['status'], string> = {
   missed: 'الدفعة اتفوّتت',
 };
 
+/** "٣٠٠ أكل + ١٥٠ خشب", in the game's usual resource order. */
+function cargoText(cargo: StockCost): string {
+  return STOCK_RESOURCES.filter((resource) => cargo[resource])
+    .map((resource) => arDigits(cargo[resource] ?? 0) + ' ' + STOCK_RESOURCE_NAMES[resource])
+    .join(' + ');
+}
+
 export function agreementDetail(terms: AgreementTerms, map: SeasonMapView, now: number): string {
   if (terms.kind === 'trade') {
-    const value = arDigits(terms.amount) + ' ' + STOCK_RESOURCE_NAMES[terms.resource];
-    const exchange =
-      terms.wantResource && terms.wantAmount
-        ? ' مقابل ' + arDigits(terms.wantAmount) + ' ' + STOCK_RESOURCE_NAMES[terms.wantResource]
-        : '';
     return (
-      value +
-      exchange +
+      cargoText(terms.send) +
+      (terms.want ? ' مقابل ' + cargoText(terms.want) : '') +
       ' · كل ' +
       arDigits(terms.intervalHours) +
       ' ساعة · الدفعات ' +
@@ -89,6 +92,9 @@ export function agreementDetail(terms: AgreementTerms, map: SeasonMapView, now: 
 export function agreementTitle(terms: AgreementTerms): string {
   return KIND[terms.kind];
 }
+
+/** Amount a resource starts at when it is added to a caravan. */
+const CARGO_START = 100;
 
 export type AgreementEditor = { terms: AgreementTerms; counter?: AgreementView };
 
@@ -146,7 +152,7 @@ export function agreementSheet(opts: {
   }
 
   const defaults = (kind: AgreementTerms['kind']): AgreementTerms => {
-    if (kind === 'trade') return { kind, resource: 'food', amount: 1, intervalHours: 24, installments: 1 };
+    if (kind === 'trade') return { kind, send: { food: CARGO_START }, intervalHours: 24, installments: 1 };
     if (kind === 'passage') return { kind, purpose: 'trade', hours: 24, price: 0 };
     return {
       kind,
@@ -222,58 +228,60 @@ export function agreementSheet(opts: {
       items: [-1000, -100, 100, 1000].map((delta) => ({
         label: (delta < 0 ? '−' : '+') + arDigits(Math.abs(delta)),
         disabled: busy || (delta < 0 ? value === min : value === max),
-        onTap: () => onChange(Math.max(min, Math.min(max, value + delta))),
+        // From the minimum of 1, jump to round numbers (100, not 101).
+        onTap: () => onChange(Math.max(min, Math.min(max, (value === 1 ? 0 : value) + delta))),
       })),
     });
   };
+  /** Pick any mix of resources, then set each one's own amount. */
+  const cargo = (
+    heading: string,
+    amountLabel: string,
+    load: StockCost,
+    change: (load: StockCost) => void,
+  ) => {
+    blocks.push(
+      { k: 'heading', text: heading },
+      {
+        k: 'chips',
+        items: STOCK_RESOURCES.map((resource) => ({
+          label: STOCK_RESOURCE_NAMES[resource],
+          on: Boolean(load[resource]),
+          disabled: busy,
+          onTap: () => {
+            const { [resource]: picked, ...rest } = load;
+            change(picked ? rest : { ...load, [resource]: CARGO_START });
+          },
+        })),
+      },
+    );
+    for (const resource of STOCK_RESOURCES) {
+      const value = load[resource];
+      if (value)
+        step(amountLabel + ' ال' + STOCK_RESOURCE_NAMES[resource], value, 1, AGREEMENTS.maxAmount, (n) =>
+          change({ ...load, [resource]: n }),
+        );
+    }
+  };
 
   if (terms.kind === 'trade') {
-    blocks.push(
-      {
-        k: 'text',
-        text: 'مقدم العرض بيبعت الموارد في كل دفعة، والطرف التاني بيدفع المقابل المتفق عليه.',
-        size: 14,
-      },
-      { k: 'heading', text: 'المورد المرسل' },
-      choices(
-        STOCK_RESOURCES,
-        terms.resource,
-        (r) => STOCK_RESOURCE_NAMES[r],
-        (resource) => update({ ...terms, resource }),
-        busy,
-      ),
-    );
-    step('كمية الدفعة', terms.amount, 1, AGREEMENTS.maxAmount, (amount) => update({ ...terms, amount }));
+    blocks.push({
+      k: 'text',
+      text: 'مقدم العرض بيبعت الموارد في كل دفعة، والطرف التاني بيدفع المقابل المتفق عليه. اختار مورد أو أكتر، وحدد كمية كل واحد.',
+      size: 14,
+    });
+    cargo('الموارد المرسلة في الدفعة', 'كمية', terms.send, (send) => update({ ...terms, send }));
+    cargo('المقابل في الدفعة (اختياري)', 'المقابل من', terms.want ?? {}, (want) => {
+      const updated = { ...terms, want };
+      if (!Object.keys(want).length) delete (updated as Partial<typeof updated>).want;
+      update(updated);
+    });
     step('الساعات بين الدفعات', terms.intervalHours, 1, AGREEMENTS.maxHours, (intervalHours) =>
       update({ ...terms, intervalHours }),
     );
     step('عدد الدفعات', terms.installments, 1, AGREEMENTS.maxInstallments, (installments) =>
       update({ ...terms, installments }),
     );
-    blocks.push(
-      { k: 'heading', text: 'المقابل في الدفعة' },
-      choices(
-        ['none', ...STOCK_RESOURCES] as const,
-        terms.wantResource ?? 'none',
-        (resource) => (resource === 'none' ? 'من غير مقابل' : STOCK_RESOURCE_NAMES[resource]),
-        (resource) => {
-          const updated = { ...terms };
-          if (resource === 'none') {
-            delete updated.wantResource;
-            delete updated.wantAmount;
-          } else {
-            updated.wantResource = resource;
-            updated.wantAmount ??= 1;
-          }
-          update(updated);
-        },
-        busy,
-      ),
-    );
-    if (terms.wantAmount)
-      step('كمية المقابل', terms.wantAmount, 1, AGREEMENTS.maxAmount, (wantAmount) =>
-        update({ ...terms, wantAmount }),
-      );
   } else if (terms.kind === 'passage') {
     blocks.push(
       { k: 'text', text: 'اللي بيقبل بيسمح لمقدم العرض بالمرور في أرضه حسب النوع والمدة.', size: 14 },
@@ -333,6 +341,7 @@ export function agreementSheet(opts: {
       label: editor.counter ? 'ابعت العرض المعدّل' : 'ابعت العرض',
       disabled:
         busy ||
+        (terms.kind === 'trade' && !Object.keys(terms.send).length) ||
         (terms.kind === 'protection' &&
           (!regions.some((region) => region.id === terms.regionId) || !clashes.includes(terms.clashAt))),
       onTap: () => submit(editor),
