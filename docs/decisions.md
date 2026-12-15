@@ -872,3 +872,4 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 - Rivers of two neighbouring river regions meet at their shared border when one lies to the side of the other. On the coast the river opens into the sea; elsewhere it thins out. Small wave marks drift on the water and are hidden with reduced motion.
 - Not chosen: a river along the region borders down to the sea, because water beside plains and forest regions would hide which region is the river one, and the land type sets the battle arena.
 - Mountain ground on the season map is now grey stone. The pack's blue slate looked like a lake from far away.
+- Hesham then asked to finish the mountain look and ship it together with the rivers. Design chosen by Claude: grey crags around the region's rim, lit from the upper left, with the middle open for the house, sites and slots, and a gap wherever a road passes.

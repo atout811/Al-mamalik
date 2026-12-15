@@ -14,8 +14,9 @@ import { createRng, type MapViewRegion } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
 import { registerWaveFilters, WaterRippleController } from '../ui/shaders/waveShaders.ts';
 import { T_FOAM, TILE, tilesetTexture } from '../ui/tsAssets.ts';
-import { inset, type Pt, type SeasonGeometry } from './mapGeometry.ts';
+import { type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { playFrom } from './mapLife.ts';
+import { paintMountains, type Mountain } from './mapMountains.ts';
 import { paintRivers, type River } from './mapRivers.ts';
 
 /** Tilesets the ground needs: 1 summer, 2 lush, 3 deep forest, 4 dry olive/gold, 5 slate (tinted to grey stone here). */
@@ -33,7 +34,6 @@ const TERRAIN_SET: Record<string, TilesetN> = {
 };
 /** Tile cells (column, row) in the 64 px tileset grid. */
 const GRASS: Pt = [1, 1];
-const PLATEAU: Pt = [6, 1];
 const CLIFF: Pt = [6, 4];
 /** World units per 64 px pack tile (the sea uses the same scale). */
 const TILE_WORLD = 32;
@@ -85,6 +85,7 @@ export function paintGround(
   geo: SeasonGeometry,
   regions: readonly MapViewRegion[],
   rivers: readonly River[] = [],
+  mountains: readonly Mountain[] = [],
 ): Phaser.GameObjects.Image | null {
   if (!scene.textures.exists(tilesetTexture(1))) return null;
   const res = Math.min(1, MAX_TEXTURE / geo.size);
@@ -174,9 +175,7 @@ export function paintGround(
       ctx.fill();
     }
     const radius = inner(cell, centre);
-    if (terrain === 'mountain') {
-      paintMountainPlateau(ctx, cell, centre, pattern(5, PLATEAU), pattern(5, CLIFF));
-    } else if (terrain === 'plains' || terrain === 'gold_mine' || terrain === 'ruins') {
+    if (terrain === 'plains' || terrain === 'gold_mine' || terrain === 'ruins') {
       paintSandPatches(ctx, cell, centre, radius, r.id);
     } else if (terrain === 'great_citadel') {
       paintCitadelCourtyard(ctx, centre, radius);
@@ -194,6 +193,7 @@ export function paintGround(
   ctx.stroke();
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
+  paintMountains(ctx, geo, mountains);
   ctx.restore();
 
   const key = `season:ground:${geo.size}`;
@@ -232,44 +232,6 @@ function inner(cell: readonly Pt[], [cx, cy]: Pt) {
     best = Math.min(best, Math.hypot(a[0] + dx * t - cx, a[1] + dy * t - cy));
   }
   return best;
-}
-
-/** Raised stone highland plateau and cliff drop inside mountain regions (uses Tilemap_color5). */
-function paintMountainPlateau(
-  ctx: Ctx,
-  cell: readonly Pt[],
-  centre: Pt,
-  plateauFill: CanvasPattern | string,
-  cliffFill: CanvasPattern | string,
-) {
-  const top = inset(cell, centre, 0.62);
-  if (top.length < 3) return;
-  ctx.save();
-  ctx.beginPath();
-  trace(ctx, cell);
-  ctx.clip();
-
-  // Dark foot shadow under the cliff drop
-  ctx.fillStyle = 'rgba(58, 54, 46, 0.5)';
-  ctx.beginPath();
-  trace(ctx, top, 0, 9);
-  ctx.fill();
-
-  // Cliff face edge drop
-  ctx.fillStyle = cliffFill;
-  ctx.beginPath();
-  trace(ctx, top, 0, 5.5);
-  ctx.fill();
-
-  // Dark rim + raised plateau top
-  ctx.strokeStyle = '#55524a';
-  ctx.lineWidth = 2;
-  ctx.fillStyle = plateauFill;
-  ctx.beginPath();
-  trace(ctx, top);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
 }
 
 /** Subtle sunlit warm earth clearings inside arid/plains regions, using soft radial blends (no hard ovals). */

@@ -72,6 +72,7 @@ import { colorTexture, factionsFor } from './factionArt.ts';
 import { MapAtmosphere, resolveMapMood, type TorchAnchor } from './mapAtmosphere.ts';
 import { GROUND_TILESETS, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
 import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from './mapRivers.ts';
+import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
 import { MapBuild } from './mapBuild.ts';
@@ -1575,7 +1576,13 @@ export class SeasonMapScene extends AtlasScene {
     this.life.addCloudShadows(size, 7);
     this.life.addBirdFlocks(size, 4);
     this.rivers = planRivers(this.geo, this.view_.regions, this.view_.roads);
-    const ground = paintGround(this, this.geo, this.view_.regions, this.rivers);
+    const ground = paintGround(
+      this,
+      this.geo,
+      this.view_.regions,
+      this.rivers,
+      planMountains(this.geo, this.view_.regions, this.view_.roads, SITE_STEP),
+    );
     this.painted = !!ground;
     if (ground) {
       this.world.add(ground);
@@ -1878,7 +1885,7 @@ export class SeasonMapScene extends AtlasScene {
             : terrain === 'ruins'
               ? ['ts:rock:1', 'ts:rock:3', 'ts:bush:3', 'ts:bush:4']
               : ['ts:bush:1', 'ts:bush:2', 'ts:bush:3', 'ts:bush:4'];
-    const count = terrain === 'forest' ? 4 : terrain === 'mountain' ? 3 : terrain === 'gold_mine' ? 2 : 2;
+    const count = terrain === 'forest' ? 4 : terrain === 'mountain' ? 0 : terrain === 'gold_mine' ? 2 : 2;
     const placed: Pt[] = [...occupied];
     // Nothing grows in a river or on its crossings, or in front of a river region's ★ chips.
     const water =
