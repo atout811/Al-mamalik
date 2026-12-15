@@ -34,6 +34,9 @@ replay and result screens, including their layouts and interaction. Shared styli
 pixel studies supersedes the earlier mockup for art direction. The reference shows a close view. Its scale,
 composition and example kingdom colours do not prescribe map layout, player assignments or new game rules.
 
+- **Building perspective (approved 2026-12-15).** Use [angle B](visual-refs/building-angle-b.png) for all future building designs. Match the visible roof depth, open tower tops and foreshortened front walls against a neighbouring house at map scale. The projection guide used 57° elevation. The image is the visual target. Use the [approved capital](../apps/client/src/season/capital-b.png) for limestone shading, wood, stepped edges and short lower-right contact shadows.
+- **Season buildings (approved 2026-12-15).** The [house](../apps/client/src/season/house.png), [barracks](../apps/client/src/season/barracks.png), [fort](../apps/client/src/season/fort.png), [watchtower](../apps/client/src/season/watchtower.png) and [storehouse](../apps/client/src/season/storehouse.png) use 40×40 sprites. Preserve angle B roof depth with broad highlights, bright team trim, warm wood and simplified doors and windows.
+- **Season environment — palms & resource sites (approved 2026-12-15).** The 2 date palms (`palm1.png`, `palm2.png`) and 6 resource sites (`site-*.png`) use chunky, low-noise 40×40 × 48-frame (12fps) pixel spritesheets with `#25233a` stepped outlines and matching lower-right contact shadows so they read as one family with the buildings. Map trees remain on the existing Tiny Swords sprites (`ts:tree:1`–`4`).
 - Keep chunky pixel silhouettes with stepped dark outlines, warm limestone, arched gates, a patterned dome
   and restrained gold trim. Spend detail on focal surfaces. Leave quiet grass between interactive sites.
 - The example capital has two low towers, a clear entrance and one readable standard against open ground.

@@ -1,3 +1,11 @@
+import { CAPITAL_KEY, buildingVariant } from './capitalArt.ts';
+import { HOUSE_KEY, loadSeasonBuildings, slotBuildingKey } from './seasonBuildings.ts';
+import {
+  PALM_SHEETS,
+  createSeasonEnvironmentAnims,
+  loadSeasonEnvironment,
+  siteSheetKey,
+} from './seasonEnvironment.ts';
 import { unitArt } from '../gallery/unitArt.ts';
 /**
  * The season's world map (step 3), the home screen of a running season. One round island in the Tiny Swords
@@ -20,7 +28,6 @@ import {
   type MapWarningView,
   type SeasonMapView,
   type MapViewRegion,
-  type SlotBuilding,
 } from '@mamalik/shared';
 import { gameNow } from './gameClock.ts';
 import { MapArmies } from './mapArmies.ts';
@@ -148,12 +155,6 @@ const SLOT_STEP = 38;
 const SLOT_DY = 36;
 const SLOT_STEP_SPOTLIGHT = 54;
 const SLOT_DY_SPOTLIGHT = 44;
-const SLOT_ART: Record<SlotBuilding, TsBuilding> = {
-  barracks: 'barracks',
-  fort: 'castle',
-  watchtower: 'tower',
-  storehouse: 'house1',
-};
 /** Landmark scale hierarchy: castles dominate, region houses sit mid-size, sites stay compact. */
 const CAPITAL_SCALE = 0.34;
 const HOUSE_SCALE = 0.27;
@@ -419,6 +420,8 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   preload() {
+    loadSeasonEnvironment(this);
+    loadSeasonBuildings(this, true);
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
     const factions = factionsFor(this.view_.kingdoms.map((k) => k.color));
     loadTsAssets(this, {
@@ -491,6 +494,7 @@ export class SeasonMapScene extends AtlasScene {
 
   override create() {
     super.create();
+    createSeasonEnvironmentAnims(this);
     if (this.pendingFocusRegionId) {
       const id = this.pendingFocusRegionId;
       this.pendingFocusRegionId = null;
@@ -1229,15 +1233,20 @@ export class SeasonMapScene extends AtlasScene {
       if (!owner) return;
       if (r.isCapital) {
         this.shadow(cx, cy + 4, 74, this.castles);
+        const custom = this.textures.exists(CAPITAL_KEY);
         const castle = this.add
-          .image(cx, cy + 6, this.building(owner.color, 'castle'))
-          .setOrigin(0.5, 0.85)
-          .setScale(CAPITAL_SCALE)
+          .image(
+            cx,
+            cy + 6,
+            custom ? buildingVariant(this, owner.color, CAPITAL_KEY) : this.building(owner.color, 'castle'),
+          )
+          .setOrigin(0.5, custom ? 0.89 : 0.85)
+          .setScale(custom ? 0.84 : CAPITAL_SCALE)
           .setDepth(10 + cy);
         this.landmarks.set(i, castle);
         // The owner's flag on the keep: colour plus symbol, the second cue at the close zoom.
         const flag = this.add
-          .sprite(cx + 28, cy - 46, wavingFlagKey(this, owner.color), 0)
+          .sprite(cx + (custom ? 27 : 28), cy - (custom ? 29 : 46), wavingFlagKey(this, owner.color), 0)
           .setOrigin(0.27, 0.92)
           .setScale(0.46)
           .setDepth(10.5 + cy);
@@ -1245,6 +1254,12 @@ export class SeasonMapScene extends AtlasScene {
         this.castles.push(castle, flag);
         close(flag);
         this.life?.loop(flag, flag.x, flag.y, 'castles');
+
+        // The new artwork includes its own gate and dome and has no chimney.
+        if (custom) {
+          if (r.fog !== 'unseen') torches.push({ x: cx, y: cy + 6, kind: 'capital' });
+          return;
+        }
 
         if (r.fog !== 'unseen') {
           if (this.textures.exists(GATE_KEY)) {
@@ -1291,10 +1306,15 @@ export class SeasonMapScene extends AtlasScene {
       }
       if (r.fog === 'unseen') return;
       this.shadow(cx, cy + 3, 42, shadows);
+      const hasHouse = this.textures.exists(HOUSE_KEY);
       const house = this.add
-        .image(cx, cy + 4, this.building(owner.color, 'house1'))
+        .image(
+          cx,
+          cy + 4,
+          hasHouse ? buildingVariant(this, owner.color, HOUSE_KEY) : this.building(owner.color, 'house1'),
+        )
         .setOrigin(0.5, 0.85)
-        .setScale(HOUSE_SCALE)
+        .setScale(hasHouse ? 1.1 : HOUSE_SCALE)
         .setDepth(10 + cy);
       this.landmarks.set(i, house);
       this.world.add(house);
@@ -1467,7 +1487,7 @@ export class SeasonMapScene extends AtlasScene {
         size: () => ({ w: this.view.width, h: this.view.height }),
         sitePos: (id, pos) => this.sitePos.get(`${id}:${pos}`) ?? null,
         slotPos: (id, pos) => this.slotPos(id, pos),
-        slotTexture: (b) => this.building(this.myColor(), SLOT_ART[b]),
+        slotTexture: (b) => slotBuildingKey(this, b, this.myColor()),
         unitTexture: (u) => unitArt(this, u, this.myColor(), 'idle', true),
         addClose: (o) => {
           (o as unknown as Phaser.GameObjects.Components.Visible).setVisible(this.tier !== 'far');
@@ -1934,8 +1954,11 @@ export class SeasonMapScene extends AtlasScene {
     if (terrain === 'plains' || terrain === 'pasture' || terrain === 'river' || terrain === 'gold_mine') {
       const palmCount = terrain === 'pasture' || terrain === 'river' ? 2 : 1;
       for (let p = 0; p < palmCount; p++) {
-        const key = PALM_KEYS[(p + Math.floor(rng.next() * 2)) % PALM_KEYS.length] as string;
-        if (!this.textures.exists(key)) continue;
+        const variant = (p + Math.floor(rng.next() * 2)) % PALM_KEYS.length;
+        const sheet = PALM_SHEETS[variant];
+        const animated = sheet && this.textures.exists(sheet.key);
+        const key = animated ? sheet.key : PALM_KEYS[variant];
+        if (!key || !this.textures.exists(key)) continue;
         let pos: Pt | null = null;
         for (let tries = 0; tries < 6; tries++) {
           const a = rng.next() * Math.PI * 2;
@@ -1950,10 +1973,11 @@ export class SeasonMapScene extends AtlasScene {
         const [x, y] = pos;
         placed.push(pos);
         const palm = this.add
-          .image(x, y, key)
+          .sprite(x, y, key, 0)
           .setOrigin(0.5, 0.92)
-          .setScale(0.36)
+          .setScale(animated ? 0.96 : 0.36)
           .setDepth(10 + y);
+        if (animated) this.life?.loop(palm, x, y);
         this.world.add(palm);
         this.closeObjects.push(palm);
         this.props.push(palm);
@@ -1973,18 +1997,21 @@ export class SeasonMapScene extends AtlasScene {
   private drawSites(r: MapViewRegion, [cx, cy]: Pt, room: number, capital: boolean): Pt[] {
     const sites = r.sites ?? [];
     const n = sites.length;
-    const spots = siteArcPositions([cx, cy], room, n, capital, SITE_STEP);
+    const spots = siteArcPositions([cx, cy], room, n, capital, SITE_STEP).map(([x, y]) =>
+      capital ? ([cx + (x - cx) * 1.1, y - (y < cy - 25 ? 10 : 0)] as Pt) : ([x, y] as Pt),
+    );
     const faded = r.fog === 'remembered' ? 0.7 : 1;
     const ri = this.view_.regions.indexOf(r);
     sites.forEach((s, k) => {
       const [x, y] = spots[k] ?? [cx, cy - 40];
+      const customSite = siteSheetKey(this, s.kind);
       const icon = SITE_ICON[s.kind];
       const parts: Phaser.GameObjects.GameObject[] = [];
-      const loop = SITE_ANIM[s.kind];
-      if (this.textures.exists(icon.key)) {
+      const loop = customSite ?? SITE_ANIM[s.kind];
+      if (customSite || this.textures.exists(icon.key)) {
         const sh = this.shadow(x, y + 1, s.kind === 'forest' ? 30 : 26);
         if (sh) this.closeObjects.push(sh);
-        // Live sites: the sheep grazes, the tree sways, the gold glints (pack sheets, on screen only).
+        // Live sites: custom 40x40 animated sheets when loaded, falling back to pack icons/sheets.
         const img =
           loop && this.textures.exists(loop)
             ? this.add.sprite(0, 0, loop, 0)
@@ -1993,7 +2020,7 @@ export class SeasonMapScene extends AtlasScene {
         img.setScale((SITE_BOX / Math.max(img.width, img.height)) * (s.kind === 'forest' ? 1.45 : 1.1));
         if (img instanceof Phaser.GameObjects.Sprite) this.life?.loop(img, x, y);
         parts.push(img);
-        if (s.kind === 'gold_vein' && this.textures.exists('ts:goldglow')) {
+        if (!customSite && s.kind === 'gold_vein' && this.textures.exists('ts:goldglow')) {
           const glow = this.add.sprite(0, -3, 'ts:goldglow', 0).setOrigin(0.5, 0.75).setScale(0.24);
           this.life?.loop(glow, x, y);
           parts.push(glow);

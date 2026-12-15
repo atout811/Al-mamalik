@@ -18,7 +18,8 @@ import {
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, recycleKitTexts, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
-import { buildingTexture, type Faction, type TsBuilding } from '../ui/tsAssets.ts';
+import { slotBuildingKey } from './seasonBuildings.ts';
+import type { Faction } from '../ui/tsAssets.ts';
 import {
   offText,
   ringOptions,
@@ -46,6 +47,7 @@ export type RegionBuildUi = {
   economy: KingdomEconomyView;
   durationMultiplier?: number;
   faction: Faction;
+  color?: number;
   now: number;
   busy: boolean;
   expandedSlot: number | null;
@@ -55,13 +57,6 @@ export type RegionBuildUi = {
   onCancelBuild: (entry: BuildQueueEntryView) => void;
   onExplain: (text: string) => void;
   onOpenTrain: () => void;
-};
-
-export const SLOT_ART: Record<SlotBuilding, TsBuilding> = {
-  barracks: 'barracks',
-  fort: 'castle',
-  watchtower: 'tower',
-  storehouse: 'house1',
 };
 
 const TAB_ITEMS: readonly { id: RegionTab; label: string }[] = [
@@ -369,8 +364,12 @@ function queuedBuildRow(entry: BuildQueueEntryView, title: string, artKey: strin
       const rim = scene.add.graphics();
       rim.lineStyle(2.5, 0xc28a1a, 1).strokeRoundedRect(3, 3, w - 6, h - 6, 8);
       row.add(rim);
-      if (scene.textures.exists(artKey)) {
-        const img = scene.add.image(w - 30, 36, artKey, 0);
+      const texture =
+        entry.target === 'slot'
+          ? slotBuildingKey(scene, entry.building as SlotBuilding, ui.color, ui.faction)
+          : artKey;
+      if (scene.textures.exists(texture)) {
+        const img = scene.add.image(w - 30, 36, texture, 0);
         img.setScale(38 / Math.max(img.width, img.height));
         row.add(img);
       }
@@ -518,7 +517,7 @@ function emptySlotGrid(
         if (off) card.setAlpha(0.76);
 
         if (opt.building) {
-          const tex = buildingTexture(ui.faction, SLOT_ART[opt.building]);
+          const tex = slotBuildingKey(scene, opt.building, ui.color, ui.faction);
           if (scene.textures.exists(tex)) {
             const img = scene.add.image(cw - 24, 24, tex);
             img.setScale(30 / Math.max(img.width, img.height));
@@ -641,7 +640,7 @@ function builtSlotRow(
     data,
     draw: ({ scene, parent, w, scrolled, latest }) => {
       const row = scene.add.container(0, 0, [new Patch(scene, 'paper', 0, 0, w, h, 0.5)]);
-      const tex = buildingTexture(ui.faction, SLOT_ART[building]);
+      const tex = slotBuildingKey(scene, building, ui.color, ui.faction);
       if (scene.textures.exists(tex)) {
         const img = scene.add.image(w - 30, 31, tex);
         img.setScale(38 / Math.max(img.width, img.height));
@@ -903,14 +902,7 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
       const entry = slotEntry(ui.economy, r.id, position);
       if (entry) {
         const b = entry.building as SlotBuilding;
-        blocks.push(
-          queuedBuildRow(
-            entry,
-            SLOT_BUILDING_DEFS[b]?.nameAr ?? 'مبنى',
-            buildingTexture(ui.faction, SLOT_ART[b] ?? 'house1'),
-            ui,
-          ),
-        );
+        blocks.push(queuedBuildRow(entry, SLOT_BUILDING_DEFS[b]?.nameAr ?? 'مبنى', b, ui));
         return;
       }
       if (slot.building) {

@@ -368,7 +368,13 @@ vi.mock('phaser', () => {
     };
     textures = { exists: () => false };
     input = Object.assign(new EventEmitter(), { activePointer: { isDown: false } });
-    load = Object.assign(new EventEmitter(), { list: { size: 0 }, start: vi.fn() });
+    load = Object.assign(new EventEmitter(), {
+      list: { size: 0 },
+      start: vi.fn(),
+      path: '',
+      setPath: vi.fn(),
+      image: vi.fn(),
+    });
     timerEvents: { callback: () => void; remove: ReturnType<typeof vi.fn>; removed: boolean }[] = [];
     time = {
       addEvent: vi.fn((c: { callback: () => void }) => {

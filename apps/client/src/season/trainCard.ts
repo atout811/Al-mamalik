@@ -25,7 +25,8 @@ import { unitArt } from '../gallery/unitArt.ts';
 
 import { COLORS, Patch, WORLD, kitText, recycleKitTexts, setKitText } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
-import { buildingTexture, type Faction } from '../ui/tsAssets.ts';
+import { slotBuildingKey } from './seasonBuildings.ts';
+import type { Faction } from '../ui/tsAssets.ts';
 import { offText, ringOptions, shortTime } from './buildRing.ts';
 import { ROW_BTN_H, costLine, everySecond, patchCostLine, patchRowButton, rowButton } from './buildUi.ts';
 import { countdown, durationText, shortOf, shortText, slotAction, slotEntry } from './economyView.ts';
@@ -250,7 +251,7 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
         data,
         draw: ({ scene, parent, w, scrolled, latest }) => {
           const card = rowFrame(scene, 0, w, 112, true);
-          const tex = buildingTexture(ui.faction, 'barracks');
+          const tex = slotBuildingKey(scene, 'barracks', ui.color, ui.faction);
           if (scene.textures.exists(tex)) {
             const img = scene.add.image(w - 36, 46, tex);
             img.setScale(52 / Math.max(img.width, img.height));
@@ -365,7 +366,7 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
         data,
         draw: ({ scene, parent, w, scrolled, latest }) => {
           const card = rowFrame(scene, 0, w, 196, false);
-          const tex = buildingTexture(ui.faction, 'barracks');
+          const tex = slotBuildingKey(scene, 'barracks', ui.color, ui.faction);
           if (scene.textures.exists(tex)) {
             const img = scene.add.image(w - 42, 46, tex);
             img.setScale(58 / Math.max(img.width, img.height));

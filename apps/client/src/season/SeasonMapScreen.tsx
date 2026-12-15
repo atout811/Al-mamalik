@@ -2440,6 +2440,7 @@ export function SeasonMapScreen({
             economy,
             durationMultiplier: build.durationMultiplier ?? 1,
             faction: build.faction,
+            color: mine?.color ?? 0,
             now,
             busy,
             expandedSlot,

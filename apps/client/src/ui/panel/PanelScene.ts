@@ -1,3 +1,4 @@
+import { loadSeasonBuildings } from '../../season/seasonBuildings.ts';
 /**
  * Draws a `PanelModel` with the kit. One scene for pages, bottom sheets and modals.
  * Body content scrolls on its own camera (clipped by its viewport); the frame, dim and close seal are pinned.
@@ -194,7 +195,10 @@ export class PanelScene extends Phaser.Scene {
       loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
     }
     if (model.unitArt) loadTsAssets(this, { groups: ['units'], factions: [model.unitArt], anims: ['idle'] });
-    if (model.buildingArt) loadTsAssets(this, { groups: ['buildings'], factions: [model.buildingArt] });
+    if (model.buildingArt) {
+      loadSeasonBuildings(this);
+      loadTsAssets(this, { groups: ['buildings'], factions: [model.buildingArt] });
+    }
   }
 
   /**

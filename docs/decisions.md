@@ -840,3 +840,19 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 
 - Hesham: players complain that moving is slow, so all the small soldiers walk at the same speed. Levy, swordsman, spearman, archer and healer are all **1** (spearman was 0.9, healer 0.8). Cavalry stays 1.2 and the catapult 0.75, which now adds 33% to a foot march because the foot pace rose. New heavy soldiers or equipment added later may be slower.
 - Hesham: before deciding on an attack, near or far, the player sees how many regions the army crosses, the ground of each one, and the time it takes. The attack card lists them road by road with the total.
+
+## 2026-12-15 — Building perspective (owner decision)
+
+- Hesham chose [angle B](visual-refs/building-angle-b.png) as the perspective reference for future building designs. Material and shadow work continues separately.
+
+## 2026-12-15 — Finished capital (owner decision)
+
+- Hesham approved the [finished angle B capital](../apps/client/src/season/capital-b.png), including materials and shadows, and requested designs for the remaining buildings.
+
+## 2026-12-15 — Season building set (owner decision)
+
+- Hesham approved the combined 40×40 pixel treatment for the region house, barracks, fort, watchtower and storehouse. The approved capital stays unchanged.
+
+## 2026-12-15 — Season map palms, trees and resource sites (owner decision)
+
+- Hesham approved the chunky 40×40 animated pixel style (matching the season buildings, zero 1px noise, lower-right contact shadows) for the 2 date palms and 6 resource sites (farmland, forest, quarry, iron mine, gold vein, pasture), integrated as 48-frame 12fps spritesheets. Map trees stay on the existing Tiny Swords sprites (`ts:tree:1`–`4`) because their hand-drawn foliage detail fits the map better.

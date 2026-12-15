@@ -420,6 +420,7 @@ export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
         economy,
         durationMultiplier: buildMult,
         faction,
+        color,
         now,
         busy: false,
         expandedSlot: null,

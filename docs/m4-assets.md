@@ -96,3 +96,11 @@ tap with music enabled. Victory and defeat use short Kenney jingles.
 | ---------------------------------------------------------------------------- | ------: | ----------------------------------- |
 | [Loop_Market_Day_0.mp3](https://opengameart.org/content/medieval-market-day) | 2.60 MB | Map, capital and other game screens |
 | [battle_8.mp3](https://opengameart.org/content/medieval-battle)              | 3.16 MB | Battle replay                       |
+
+## Season capital (2026-12-15)
+
+- [capital-b.png](../apps/client/src/season/capital-b.png) is an original 110×110 sprite. Local ComfyUI FLUX.2 klein 4B with a project-generated 57° blockout, seed 744, followed by pixel cleanup, palette and contact shadow passes. [Angle B](visual-refs/building-angle-b.png) is the preceding perspective reference.
+
+- Season house, barracks, fort, watchtower and storehouse PNGs in apps/client/src/season are original project art. Local FLUX.2 klein with project-generated perspective guides (seed 814 for house, watchtower and fort, 815 for barracks and storehouse), followed by a custom 40×40 palette pass and hand-coded pixel details.
+
+- Season animated map environment sheets in `apps/client/src/season/` (`palm1.png`, `palm2.png`, `site-farmland.png`, `site-forest.png`, `site-quarry.png`, `site-iron_mine.png`, `site-gold_vein.png`, `site-pasture.png`) are original project art: 40×40 × 48-frame (12fps) pixel spritesheets matching the season building palette, dark `#25233a` stepped outlines, and 3-step lower-right contact shadows. Map trees continue using Tiny Swords `ts:tree:1`–`4`.
