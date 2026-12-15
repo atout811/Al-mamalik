@@ -13,6 +13,15 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-15-map-open-freeze',
+    date: '2026-12-15',
+    title: 'اللعبة بقت تفتح من غير تهنيج',
+    items: [
+      'صلّحنا مشكلة كانت بتخلي الموبايل يهنّج أو الشاشة تسودّ وقت فتح الخريطة.',
+      'شكل الأنهار والجبال زي ما هو.',
+    ],
+  },
+  {
     id: '2026-12-15-rivers-mountains',
     date: '2026-12-15',
     title: 'شكل جديد للأنهار والجبال',

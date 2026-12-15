@@ -7,6 +7,7 @@ import { createRng } from '@mamalik/shared';
 import { siteArcPositions } from './mapDeclutter.ts';
 import { innerRadius, pointInPolygon, type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { roadCurve } from './marchView.ts';
+import { PixelLayer } from './pixelLayer.ts';
 
 export interface Peak {
   /** Middle of the foot. */
@@ -123,14 +124,17 @@ export function paintMountains(
     cell.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
     ctx.closePath();
     ctx.clip();
-    const dot = (colour: string, x: number, y: number, w = 1, h = 1) => {
-      ctx.fillStyle = colour;
-      ctx.fillRect(Math.round(x), Math.round(y), w, h);
-    };
-    // Loose stones and dry tufts on the open ground.
-    const rng = createRng(`${m.region}:scree`);
     const xs = cell.map((p) => p[0]);
     const ys = cell.map((p) => p[1]);
+    // Both layers cover the cell; the clip above drops anything past its edge.
+    const x0 = Math.floor(Math.min(...xs));
+    const y0 = Math.floor(Math.min(...ys));
+    const w = Math.ceil(Math.max(...xs)) - x0;
+    const h = Math.ceil(Math.max(...ys)) - y0;
+    // Loose stones and dry tufts on the open ground.
+    const scree = new PixelLayer(x0, y0, w, h);
+    const dot = scree.dot.bind(scree);
+    const rng = createRng(`${m.region}:scree`);
     for (let k = 0; k < 46; k++) {
       const x = Math.min(...xs) + rng.next() * (Math.max(...xs) - Math.min(...xs));
       const y = Math.min(...ys) + rng.next() * (Math.max(...ys) - Math.min(...ys));
@@ -144,6 +148,7 @@ export function paintMountains(
         dot(STONE[4], x, y - 1, w - 1, 1);
       }
     }
+    scree.stamp(ctx);
     for (const p of m.peaks) {
       // Cast shadow to the lower right.
       ctx.fillStyle = 'rgba(58, 52, 42, 0.28)';
@@ -151,13 +156,15 @@ export function paintMountains(
       ctx.ellipse(p.x + p.r * 0.35, p.y + 1, p.r * 1.05, p.r * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    for (const p of m.peaks) paintPeak(dot, p);
+    const crags = new PixelLayer(x0, y0, w, h);
+    for (const p of m.peaks) paintPeak(crags, p);
+    crags.stamp(ctx);
     ctx.restore();
   }
 }
 
 /** One crag: a ragged outline, a lit left face, a shaded right face split by a crooked ridge, a pale top. */
-function paintPeak(dot: (colour: string, x: number, y: number, w?: number, h?: number) => void, p: Peak) {
+function paintPeak(layer: PixelLayer, p: Peak) {
   const seed = Math.round(p.x * 7 + p.y * 13);
   const top = Math.round(p.y - p.h);
   const foot = Math.round(p.y + p.r * 0.3);
@@ -184,7 +191,7 @@ function paintPeak(dot: (colour: string, x: number, y: number, w?: number, h?: n
         if (t < 0.3 && x < ridge + 1) shade = 5;
         if (t > 0.8 && x < ridge) shade = Math.min(shade, 3);
       }
-      dot(STONE[shade] as string, x, y);
+      layer.dot(STONE[shade] as string, x, y);
     }
   }
 }

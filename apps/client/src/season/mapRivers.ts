@@ -12,6 +12,7 @@ import type Phaser from 'phaser';
 import { createRng } from '@mamalik/shared';
 import { inset, pointInPolygon, type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { roadCurve } from './marchView.ts';
+import { PixelLayer } from './pixelLayer.ts';
 
 const RIVER = {
   /** Half-width of the water, in world units. */
@@ -319,10 +320,6 @@ const noise = (x: number, y: number) => {
   const l = (a: number, b: number, t: number) => a + (b - a) * t;
   return l(l(hash(xi, yi), hash(xi + 1, yi), u), l(hash(xi, yi + 1), hash(xi + 1, yi + 1), u), v);
 };
-const dot = (c: Ctx, colour: string, x: number, y: number, w = 1, h = 1) => {
-  c.fillStyle = colour;
-  c.fillRect(Math.round(x), Math.round(y), w, h);
-};
 
 /** Paint every river into the ground canvas (world units; the caller has clipped to the land). */
 export function paintRivers(ctx: Ctx, geo: SeasonGeometry, rivers: readonly River[]) {
@@ -378,11 +375,7 @@ function paintRiver(ctx: Ctx, river: River) {
         Math.abs(dy * Math.cos(c.angle) - dx * Math.sin(c.angle)) < 6.5 && Math.hypot(dx, dy) < c.half + 8
       );
     });
-  const layer = document.createElement('canvas');
-  layer.width = w;
-  layer.height = h;
-  const c = layer.getContext('2d');
-  if (!c) return;
+  const layer = new PixelLayer(x0, y0, w, h);
   const at = (x: number, y: number) => (y < 0 ? 99 : (dist[y * w + x] as number));
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
@@ -405,11 +398,10 @@ function paintRiver(ctx: Ctx, river: River) {
       else if (d < 4.6 + n * 1.6) colour = '#b49a5e';
       else if (d < RIVER.green + n * 8)
         colour = hash(gx, gy) > 0.9 ? '#6fa548' : n > 0.55 ? '#558c3c' : '#5e9740';
-      if (colour) dot(c, colour, x, y);
+      if (colour) layer.dot(colour, gx, gy);
     }
-  ctx.drawImage(layer, x0, y0);
 
-  for (const f of river.fields) paintField(ctx, f);
+  for (const f of river.fields) paintField(layer, f);
   const rng = createRng(`${river.region}:reeds`);
   const busy = (x: number, y: number) =>
     river.crossings.some((k) => Math.hypot(k.at[0] - x, k.at[1] - y) < k.half + 10);
@@ -420,7 +412,7 @@ function paintRiver(ctx: Ctx, river: River) {
     const s = (rng.next() < 0.5 ? 1 : -1) * (p.half + 1);
     const x = p.x - ((q.y - p.y) / l) * s;
     const y = p.y + ((q.x - p.x) / l) * s;
-    if (!busy(x, y)) paintReeds(ctx, x, y, rng);
+    if (!busy(x, y)) paintReeds(layer, x, y, rng);
   }
   river.ends.forEach((kind, e) => {
     if (kind !== 'tip') return;
@@ -430,33 +422,34 @@ function paintRiver(ctx: Ctx, river: River) {
       [3, -4, 2],
       [4, 2, 2],
     ] as const)
-      paintRock(ctx, p.x + dx, p.y + dy, r);
+      paintRock(layer, p.x + dx, p.y + dy, r);
   });
+  layer.stamp(ctx);
 }
 
-function paintReeds(ctx: Ctx, x: number, y: number, rng: { next(): number }) {
-  dot(ctx, 'rgba(47,79,75,0.4)', x - 4, y, 9, 2);
+function paintReeds(layer: PixelLayer, x: number, y: number, rng: { next(): number }) {
+  layer.dot('rgba(47,79,75,0.4)', x - 4, y, 9, 2);
   for (let k = 0; k < 5; k++) {
     const tall = 5 + Math.floor(rng.next() * 5);
-    dot(ctx, k % 2 ? '#3f7a36' : '#6aa544', x - 4 + k * 2, y - tall, 1, tall);
-    if (k % 2) dot(ctx, '#7a4a26', x - 4 + k * 2, y - tall - 3, 1, 3);
+    layer.dot(k % 2 ? '#3f7a36' : '#6aa544', x - 4 + k * 2, y - tall, 1, tall);
+    if (k % 2) layer.dot('#7a4a26', x - 4 + k * 2, y - tall - 3, 1, 3);
   }
 }
 
-function paintRock(ctx: Ctx, x: number, y: number, r: number) {
-  dot(ctx, '#2f4f4b', x - r, y - r + 1, r * 2 + 1, r * 2 - 1);
-  dot(ctx, '#2f4f4b', x - r + 1, y - r, r * 2 - 1, r * 2 + 1);
-  dot(ctx, '#8a8f88', x - r + 1, y - r + 1, r * 2 - 1, r * 2 - 1);
-  dot(ctx, '#bfc2b4', x - r + 1, y - r + 1, r, r - 1);
+function paintRock(layer: PixelLayer, x: number, y: number, r: number) {
+  layer.dot('#2f4f4b', x - r, y - r + 1, r * 2 + 1, r * 2 - 1);
+  layer.dot('#2f4f4b', x - r + 1, y - r, r * 2 - 1, r * 2 + 1);
+  layer.dot('#8a8f88', x - r + 1, y - r + 1, r * 2 - 1, r * 2 - 1);
+  layer.dot('#bfc2b4', x - r + 1, y - r + 1, r, r - 1);
 }
 
-function paintField(ctx: Ctx, f: River['fields'][number]) {
-  dot(ctx, '#4b3420', f.x - 1, f.y - 1, f.w + 2, f.h + 2);
-  dot(ctx, '#8a6238', f.x, f.y, f.w, f.h);
+function paintField(layer: PixelLayer, f: River['fields'][number]) {
+  layer.dot('#4b3420', f.x - 1, f.y - 1, f.w + 2, f.h + 2);
+  layer.dot('#8a6238', f.x, f.y, f.w, f.h);
   for (let r = 1; r < f.h - 1; r += 3)
     for (let k = 1; k < f.w - 1; k += 2) {
-      dot(ctx, f.ripe ? '#e3bf4a' : '#7fbf4a', f.x + k, f.y + r);
-      dot(ctx, f.ripe ? '#b88a2c' : '#4c8238', f.x + k, f.y + r + 1);
+      layer.dot(f.ripe ? '#e3bf4a' : '#7fbf4a', f.x + k, f.y + r);
+      layer.dot(f.ripe ? '#b88a2c' : '#4c8238', f.x + k, f.y + r + 1);
     }
 }
 
@@ -467,10 +460,7 @@ export function addCrossings(scene: Phaser.Scene, rivers: readonly River[]): Pha
     r.crossings.forEach((c, i) => {
       const reach = c.half + 5;
       const size = Math.ceil(reach * 2 + 14);
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = size;
-      const g = canvas.getContext('2d');
-      if (!g) return;
+      const layer = new PixelLayer(0, 0, size, size);
       const cos = Math.cos(c.angle);
       const sin = Math.sin(c.angle);
       for (let y = 0; y < size; y++)
@@ -483,17 +473,19 @@ export function addCrossings(scene: Phaser.Scene, rivers: readonly River[]): Pha
           if (!c.bridge) {
             const m = ((u % 6) + 6) % 6;
             if (Math.abs(u) < c.half && v < 3 && m < 4.4)
-              dot(g, v > 2 || m > 3.6 ? '#6f7365' : '#e0d6b7', x, y);
+              layer.dot(v > 2 || m > 3.6 ? '#6f7365' : '#e0d6b7', x, y);
             continue;
           }
           const su = dx * cos + (dy - 4) * sin;
           const sv = Math.abs((dy - 4) * cos - dx * sin);
-          if (Math.abs(su) < reach - 3 && sv < 6.5) dot(g, 'rgba(32,70,74,0.55)', x, y);
+          if (Math.abs(su) < reach - 3 && sv < 6.5) layer.dot('rgba(32,70,74,0.55)', x, y);
           if (Math.abs(u) > reach || v > 6.8) continue;
           const plank = ((u % 4) + 4) % 4 < 1 ? '#a07c4c' : '#c9a66c';
           const rail = Math.abs(u) > reach - 3.5 ? '#f2e4bd' : '#d9c08a';
-          dot(g, v > 5.8 || Math.abs(u) > reach - 1 ? '#4a3220' : v > 3.8 ? rail : plank, x, y);
+          layer.dot(v > 5.8 || Math.abs(u) > reach - 1 ? '#4a3220' : v > 3.8 ? rail : plank, x, y);
         }
+      const canvas = layer.toCanvas();
+      if (!canvas) return;
       const key = `season:crossing:${r.region}:${i}`;
       if (scene.textures.exists(key)) scene.textures.remove(key);
       scene.textures.addCanvas(key, canvas);
@@ -516,15 +508,11 @@ export class RiverFlow {
   constructor(scene: Phaser.Scene, world: Phaser.GameObjects.Layer, rivers: readonly River[]) {
     if (!rivers.length) return;
     if (!scene.textures.exists(FLOW_KEY)) {
-      const canvas = document.createElement('canvas');
-      canvas.width = 8;
-      canvas.height = 2;
-      const g = canvas.getContext('2d');
-      if (g) {
-        dot(g, '#dcf8f0', 2, 0, 5, 1);
-        dot(g, '#8fd6c8', 0, 1, 5, 1);
-      }
-      scene.textures.addCanvas(FLOW_KEY, canvas);
+      const mark = new PixelLayer(0, 0, 8, 2);
+      mark.dot('#dcf8f0', 2, 0, 5, 1);
+      mark.dot('#8fd6c8', 0, 1, 5, 1);
+      const canvas = mark.toCanvas();
+      if (canvas) scene.textures.addCanvas(FLOW_KEY, canvas);
     }
     for (const river of rivers) {
       const count = Math.max(4, Math.round(river.pts.length / 13));

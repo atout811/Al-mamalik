@@ -92,7 +92,8 @@ export function paintGround(
   const px = Math.ceil(geo.size * res);
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = px;
-  const ctx = canvas.getContext('2d');
+  // Painted on the CPU: on a phone the GPU is shared with the system UI, and a long queue there freezes both.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
   ctx.scale(res, res);
 
