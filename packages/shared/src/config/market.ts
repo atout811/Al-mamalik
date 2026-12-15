@@ -22,6 +22,13 @@ export const MARKET = {
   sellDecay: 0.97,
   /** The least a bundle can pay out, however much was sold. */
   sellFloor: 4,
+  /**
+   * Buy prices follow the kingdom's size (owner decision, 2026-12-15): regions owned against the average of all
+   * kingdoms in the season. At the average the factor is 1; every 100% above moves it up by `slopeAbove` and
+   * every 100% below moves it down by `slopeBelow`, within `min`..`max`. `min` is the lowest that still rounds to a
+   * first price (7) no lower than the best payout (7); any lower and the smallest kingdom could resell at a profit.
+   */
+  sizeFactor: { slopeAbove: 0.5, slopeBelow: 0.8, min: 0.65, max: 1.5 },
   /** Most bundles in one command. */
   maxQuantity: 20,
 } as const;

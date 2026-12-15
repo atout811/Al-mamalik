@@ -158,6 +158,38 @@ describe('gold market', () => {
     expect(anon.statusCode).toBe(401);
   });
 
+  it('buy prices follow kingdom size; a buy above the shown price is refused', async () => {
+    const owned = async (who: string) =>
+      Number(
+        (
+          await db.query<{ n: number }>(
+            'select count(*)::int as n from regions r join kingdoms k on k.id = r.owner_kingdom_id where k.player_id = $1',
+            [who],
+          )
+        )[0]?.n,
+      );
+    const start = await owned(A);
+    expect((await quote(A)).market.sizeFactor).toBe(1);
+    // A takes as many free regions again as everyone started with: 2x its start, average 4/3 of it.
+    await db.query(
+      `update regions set owner_kingdom_id = (select id from kingdoms where player_id = $1)
+       where id in (select id from regions where owner_kingdom_id is null order by id limit $2)`,
+      [A, start],
+    );
+    const [big, small] = [(await quote(A)).market, (await quote(B)).market];
+    expect(big.sizeFactor).toBeCloseTo(1.25);
+    expect(small.sizeFactor).toBeCloseTo(0.8);
+    expect(line(big, 'food')).toMatchObject({ buyPrice: 13, sellPayout: 7 });
+    expect(line(small, 'food')).toMatchObject({ buyPrice: 8, sellPayout: 7 });
+
+    await setStock(A, { gold: 500, food: 0 });
+    const stale = await trade({ resource: 'food', side: 'buy', quantity: 1, maxGold: 10 });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error).toBe('market_price_changed');
+    const ok = await trade({ resource: 'food', side: 'buy', quantity: 1, maxGold: 13 });
+    expect((ok.json() as { economy: KingdomEconomyView }).economy.stock.gold.amount).toBe(487);
+  });
+
   it('refuses once the season is over', async () => {
     clock = T0 + 40 * 24 * HOUR;
     const res = await trade({ resource: 'food', side: 'buy', quantity: 1 });

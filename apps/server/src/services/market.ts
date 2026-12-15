@@ -10,6 +10,7 @@ import {
   emptyCounters,
   marketDayKey,
   marketLines,
+  marketSizeFactor,
   nextClashAt,
   planMarketTrade,
   seasonSettingsFrom,
@@ -33,6 +34,7 @@ const REFUSAL_CODE = {
   not_enough_resource: 'market_not_enough_resource',
   resource_full: 'market_resource_full',
   gold_full: 'market_gold_full',
+  price_changed: 'market_price_changed',
 } as const;
 
 /** The season's clash axis: the market day resets at the daily clash (21:00 Cairo, or its virtual twin). */
@@ -58,12 +60,31 @@ async function readCounters(q: Queryable, kingdomId: string, day: string): Promi
   return out as MarketCounters;
 }
 
-function view(day: string, counters: MarketCounters, clock: ClashClock, at: UtcMillis): MarketView {
+/** The kingdom's regions against the season's average, landless kingdoms included. */
+async function readSizeFactor(q: Queryable, kingdomId: string): Promise<number> {
+  const [row] = await q.query<{ mine: number; average: number }>(
+    `select (select count(*)::int from regions r where r.owner_kingdom_id = me.id) as mine,
+       (select count(r.id)::float8 / count(distinct k.id) from kingdoms k
+          left join regions r on r.owner_kingdom_id = k.id where k.season_id = me.season_id) as average
+     from kingdoms me where me.id = $1`,
+    [kingdomId],
+  );
+  return row ? marketSizeFactor(Number(row.mine), Number(row.average)) : 1;
+}
+
+function view(
+  day: string,
+  counters: MarketCounters,
+  clock: ClashClock,
+  at: UtcMillis,
+  sizeFactor: number,
+): MarketView {
   return {
     day,
     resetsAt: nextClashAt(at, clock),
     maxQuantity: MARKET.maxQuantity,
-    lines: marketLines(counters),
+    sizeFactor,
+    lines: marketLines(counters, sizeFactor),
   };
 }
 
@@ -71,7 +92,8 @@ function view(day: string, counters: MarketCounters, clock: ClashClock, at: UtcM
 export async function readMarket(db: Queryable, kingdomId: string, at: UtcMillis): Promise<MarketView> {
   const clock = await marketClock(db, kingdomId);
   const day = marketDayKey(at, clock);
-  return view(day, await readCounters(db, kingdomId, day), clock, at);
+  const counters = await readCounters(db, kingdomId, day);
+  return view(day, counters, clock, at, await readSizeFactor(db, kingdomId));
 }
 
 /** Validates against the shared rules, then pays and delivers in one transaction. */
@@ -88,11 +110,14 @@ export async function marketTrade(
     const clock = await marketClock(tx, kingdomId);
     const day = marketDayKey(at, clock);
     const counters = await readCounters(tx, kingdomId, day);
+    const sizeFactor = await readSizeFactor(tx, kingdomId);
     const plan = planMarketTrade({
       side: cmd.side,
       resource: cmd.resource,
       quantity: cmd.quantity,
       counters,
+      sizeFactor,
+      ...(cmd.maxGold === undefined ? {} : { maxGold: cmd.maxGold }),
       have: stockAt(stock, at),
       cap: Object.fromEntries(Object.entries(stock).map(([r, s]) => [r, s.cap])) as never,
     });
@@ -113,6 +138,6 @@ export async function marketTrade(
        do update set bought = excluded.bought, sold = excluded.sold, updated_at = excluded.updated_at`,
       [kingdomId, day, plan.resource, c.bought, c.sold, new Date(at).toISOString()],
     );
-    return view(day, after, clock, at);
+    return view(day, after, clock, at, sizeFactor);
   });
 }

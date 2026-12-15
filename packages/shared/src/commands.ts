@@ -88,6 +88,8 @@ export const MarketTradeCommand = z.strictObject({
   resource: z.enum(MARKET_RESOURCES),
   side: z.enum(['buy', 'sell']),
   quantity: z.number().int().min(1).max(MARKET.maxQuantity),
+  /** Buying: the total shown on the button. The server refuses if the price has risen above it since. */
+  maxGold: z.number().int().min(0).optional(),
 });
 export type MarketTradeCommand = z.infer<typeof MarketTradeCommand>;
 
@@ -320,6 +322,7 @@ export const API_ERRORS = [
   'target_shield_active',
   'market_storage_full',
   'market_bad_quantity',
+  'market_price_changed',
   'market_not_enough_gold',
   'market_not_enough_resource',
   'market_resource_full',

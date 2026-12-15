@@ -28,14 +28,15 @@ const economy = (over: Partial<KingdomEconomyView['stock']> = {}): KingdomEconom
     training: [],
     moves: [],
   }) as unknown as KingdomEconomyView;
-const market = (bought = 0): MarketView => ({
+const market = (bought = 0, sizeFactor = 1): MarketView => ({
+  sizeFactor,
   day: '2026-12-01',
   resetsAt: T0 + 7 * 3_600_000,
   maxQuantity: 20,
   lines: (['food', 'wood', 'stone', 'iron'] as const).map((resource, i) => ({
     resource,
     bundle: i < 2 ? 20 : 10,
-    buyPrice: buyPrice('food', bought),
+    buyPrice: buyPrice('food', bought, sizeFactor),
     sellPayout: 7,
     bought,
     sold: 0,
@@ -82,8 +83,17 @@ describe('marketSheet', () => {
     expect(buy?.label).toContain('اشتري');
     buy?.onTap?.();
     sell?.onTap?.();
-    expect(o.trade).toHaveBeenNthCalledWith(1, 'food', 'buy', 5);
-    expect(o.trade).toHaveBeenNthCalledWith(2, 'food', 'sell', 5);
+    expect(o.trade).toHaveBeenNthCalledWith(1, 'food', 'buy', 5, 53);
+    expect(o.trade).toHaveBeenNthCalledWith(2, 'food', 'sell', 5, 33);
+  });
+
+  it('says why buying is dearer or cheaper for this kingdom, and nothing at average size', () => {
+    const texts = (f: number) =>
+      marketSheet(opts(economy(), market(0, f))).blocks.flatMap((b) => (b.k === 'text' ? [b.text] : []));
+    expect(texts(1)).toHaveLength(1);
+    expect(texts(1.25)[1]).toContain('أغلى');
+    expect(texts(0.8)[1]).toContain('أرخص');
+    expect(tradeLook(economy(), market(0, 1.5), T0, 'food', 'buy', 1).gold).toBe(15);
   });
 
   it('quantity chips switch the bundle count', () => {

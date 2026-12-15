@@ -10,7 +10,12 @@ import type { UtcMillis } from '../resources/currentAmount.ts';
 export type MarketSide = 'buy' | 'sell';
 export type MarketCounters = Readonly<Record<MarketResource, { bought: number; sold: number }>>;
 export type MarketRefusal =
-  'bad_quantity' | 'not_enough_gold' | 'not_enough_resource' | 'resource_full' | 'gold_full';
+  | 'bad_quantity'
+  | 'not_enough_gold'
+  | 'not_enough_resource'
+  | 'resource_full'
+  | 'gold_full'
+  | 'price_changed';
 
 export const isMarketResource = (x: string): x is MarketResource =>
   (MARKET_RESOURCES as readonly string[]).includes(x);
@@ -23,10 +28,21 @@ export function marketDayKey(at: UtcMillis, clock: ClashClock): string {
   return clashDayKey(nextClashAt(at, clock), clock);
 }
 
-/** Gold for the bundle bought after `alreadyBought` others today. */
-export function buyPrice(resource: MarketResource, alreadyBought: number): number {
+/**
+ * What a kingdom's size does to its buy prices: above 1 for a kingdom with more regions than the season's average,
+ * below 1 for a smaller one, so whoever fell behind can afford to come back.
+ */
+export function marketSizeFactor(regions: number, averageRegions: number): number {
+  if (averageRegions <= 0) return 1;
+  const { slopeAbove, slopeBelow, min, max } = MARKET.sizeFactor;
+  const gap = regions / averageRegions - 1;
+  return Math.min(max, Math.max(min, 1 + gap * (gap > 0 ? slopeAbove : slopeBelow)));
+}
+
+/** Gold for the bundle bought after `alreadyBought` others today, for a kingdom with this size factor. */
+export function buyPrice(resource: MarketResource, alreadyBought: number, sizeFactor = 1): number {
   const growth = Math.min(MARKET.buyCap, MARKET.buyGrowth ** Math.max(0, alreadyBought));
-  return Math.round(MARKET.buyBase[resource] * growth);
+  return Math.round(MARKET.buyBase[resource] * growth * sizeFactor);
 }
 
 /** Gold paid for the bundle sold after `alreadySold` others today. */
@@ -41,9 +57,12 @@ export function quoteBundles(
   resource: MarketResource,
   alreadyTraded: number,
   quantity: number,
+  sizeFactor = 1,
 ): { prices: number[]; total: number } {
   const prices = Array.from({ length: Math.max(0, quantity) }, (_, i) =>
-    side === 'buy' ? buyPrice(resource, alreadyTraded + i) : sellPayout(resource, alreadyTraded + i),
+    side === 'buy'
+      ? buyPrice(resource, alreadyTraded + i, sizeFactor)
+      : sellPayout(resource, alreadyTraded + i),
   );
   return { prices, total: prices.reduce((a, b) => a + b, 0) };
 }
@@ -70,6 +89,10 @@ export interface MarketPlanInput {
   /** Stock now (settled to the moment of the trade). */
   have: StockAmounts;
   cap: StockAmounts;
+  /** `marketSizeFactor` of the kingdom; only buying uses it. */
+  sizeFactor?: number;
+  /** The total the player was shown. A buy that now costs more is refused instead of overcharging. */
+  maxGold?: number;
 }
 
 /** Validates one trade against today's counters, the stock now and the caps. Never clips: it refuses. */
@@ -78,9 +101,16 @@ export function planMarketTrade(input: MarketPlanInput): MarketPlan {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > MARKET.maxQuantity)
     return { ok: false, error: 'bad_quantity' };
   const c = counters[resource];
-  const { prices, total } = quoteBundles(side, resource, side === 'buy' ? c.bought : c.sold, quantity);
+  const { prices, total } = quoteBundles(
+    side,
+    resource,
+    side === 'buy' ? c.bought : c.sold,
+    quantity,
+    input.sizeFactor,
+  );
   const units = MARKET.bundle[resource] * quantity;
   if (side === 'buy') {
+    if (input.maxGold !== undefined && total > input.maxGold) return { ok: false, error: 'price_changed' };
     if (have.gold + 1e-9 < total) return { ok: false, error: 'not_enough_gold' };
     if (have[resource] + units > cap[resource] + 1e-9) return { ok: false, error: 'resource_full' };
   } else {
@@ -121,14 +151,16 @@ export interface MarketView {
   /** When prices reset. */
   resetsAt: UtcMillis;
   maxQuantity: number;
+  /** What the kingdom's size does to its buy prices now (1 = average size). */
+  sizeFactor: number;
   lines: MarketLine[];
 }
 
-export function marketLines(counters: MarketCounters): MarketLine[] {
+export function marketLines(counters: MarketCounters, sizeFactor = 1): MarketLine[] {
   return MARKET_RESOURCES.map((resource) => ({
     resource,
     bundle: MARKET.bundle[resource],
-    buyPrice: buyPrice(resource, counters[resource].bought),
+    buyPrice: buyPrice(resource, counters[resource].bought, sizeFactor),
     sellPayout: sellPayout(resource, counters[resource].sold),
     bought: counters[resource].bought,
     sold: counters[resource].sold,
@@ -140,5 +172,6 @@ export const MARKET_REFUSAL_AR: Readonly<Record<MarketRefusal, string>> = {
   not_enough_gold: 'الدهب مش كفاية.',
   not_enough_resource: 'مفيش كفاية في المخزن.',
   resource_full: 'المخزن مش هيشيل الكمية دي.',
+  price_changed: 'السعر اتغيّر. شوف السعر الجديد وجرّب تاني.',
   gold_full: 'خزنة الدهب مش هتشيل الكمية دي.',
 };

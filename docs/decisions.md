@@ -824,3 +824,9 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 ## 2026-12-15 — Agents write the patch note with every update (owner decision)
 
 - Hesham: with every update, the agent writes in the patch notes exactly what changed. The rule is in `CLAUDE.md` and `AGENTS.md` (How we work).
+
+## 2026-12-15 — Market prices follow kingdom size (owner request)
+
+- Hesham: market prices should be dynamic. Whoever holds more regions on the map pays more than a weak player, so the weaker one has a chance to come back.
+- **Numbers** (`MARKET.sizeFactor`): Hesham set the largest discount at 35%, reached by the 3-region kingdoms of the live season (average 5.6). The rest was chosen by Claude to fit: with gap = own regions ÷ average regions per kingdom − 1, the buy price is multiplied by 1 + 0.5 × gap above the average and 1 + 0.8 × gap below it, kept between 0.65 and 1.5. Selling pays everyone the same. At 0.65 a first bundle costs 7 gold and sells for 7, so buying and reselling breaks even at best; a larger discount would make it a profit.
+- A buy is refused if the price rose above the total shown on the button.

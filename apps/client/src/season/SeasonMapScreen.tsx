@@ -887,15 +887,17 @@ export function SeasonMapScreen({
     setMarketOpen(false);
     nav.close('market');
   };
-  const tradeAtMarket = (resource: MarketResource, side: MarketSide, quantity: number) => {
+  const tradeAtMarket = (resource: MarketResource, side: MarketSide, quantity: number, gold: number) => {
     let result: MarketView | null = null;
     void run(
       () =>
-        api.marketTrade(roomId, { resource, side, quantity }).then((r) => {
-          result = r.market;
-          setMarket(r.market);
-          return r;
-        }),
+        api
+          .marketTrade(roomId, { resource, side, quantity, ...(side === 'buy' ? { maxGold: gold } : {}) })
+          .then((r) => {
+            result = r.market;
+            setMarket(r.market);
+            return r;
+          }),
       () => {
         const l = (result as MarketView | null)?.lines.find((x) => x.resource === resource);
         const what = `${bundlesText(quantity)} ${STOCK_RESOURCE_NAMES[resource]}`;
@@ -905,6 +907,12 @@ export function SeasonMapScreen({
       },
     ).then((ok) => {
       if (ok) play('coin');
+      // Refused: another kingdom's conquest may have moved the price, so show the current one.
+      else
+        void api
+          .market(roomId)
+          .then((r) => setMarket(r.market))
+          .catch(() => undefined);
     });
   };
 

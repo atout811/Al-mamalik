@@ -62,9 +62,11 @@ export function tradeLook(
   const have = Object.fromEntries(lines.map((l) => [l.id, l.amount])) as StockAmounts;
   const cap = Object.fromEntries(lines.map((l) => [l.id, l.cap])) as StockAmounts;
   const counters = countersOf(market);
-  const plan = planMarketTrade({ side, resource, quantity, counters, have, cap });
+  // A server from before size pricing sends no factor.
+  const sizeFactor = market.sizeFactor ?? 1;
+  const plan = planMarketTrade({ side, resource, quantity, counters, have, cap, sizeFactor });
   const c = counters[resource];
-  const quote = quoteBundles(side, resource, side === 'buy' ? c.bought : c.sold, quantity);
+  const quote = quoteBundles(side, resource, side === 'buy' ? c.bought : c.sold, quantity, sizeFactor);
   return {
     resource,
     side,
@@ -76,6 +78,15 @@ export function tradeLook(
   };
 }
 
+/** Why this kingdom's buy prices differ from the others', or null when they don't. */
+export function sizeNote(sizeFactor: number): string | null {
+  const percent = Math.round(Math.abs(sizeFactor - 1) * 100);
+  if (percent === 0) return null;
+  return sizeFactor > 1
+    ? `أراضيك أكتر من متوسط الممالك، فالشرا أغلى عليك ${arDigits(percent)}%.`
+    : `أراضيك أقل من متوسط الممالك، فالشرا أرخص ليك ${arDigits(percent)}%.`;
+}
+
 export type MarketSheetOpts = {
   economy: KingdomEconomyView;
   market: MarketView | null;
@@ -84,7 +95,8 @@ export type MarketSheetOpts = {
   quantity: number;
   busy: boolean;
   setQuantity: (n: number) => void;
-  trade: (resource: MarketResource, side: MarketSide, quantity: number) => void;
+  /** `gold` is the total shown on the button. */
+  trade: (resource: MarketResource, side: MarketSide, quantity: number, gold: number) => void;
   onClose: () => void;
 };
 
@@ -94,12 +106,14 @@ export function marketSheet(o: MarketSheetOpts): PanelModel {
   if (!market) return { ...base, blocks: [{ k: 'text', text: 'بنفتح السوق...', center: true }] };
   const lines = stockNow(economy, now);
   const gold = lines.find((l) => l.id === 'gold');
+  const note = sizeNote(market.sizeFactor ?? 1);
   const blocks: Block[] = [
     {
       k: 'text',
       size: 14,
       text: `الأسعار بتغلى مع كل رزمة بتشتريها وبتنزل مع كل رزمة بتبيعها، وبترجع لأولها الساعة ${arDigits(9)} بالليل.`,
     },
+    ...(note ? [{ k: 'text' as const, size: 14, text: note }] : []),
     {
       k: 'row',
       title: 'دهبك',
@@ -140,13 +154,13 @@ export function marketSheet(o: MarketSheetOpts): PanelModel {
               label: `اشتري ب${arDigits(buy.gold)} دهب`,
               color: 'blue',
               disabled: busy || !buy.ok,
-              onTap: () => o.trade(resource, 'buy', quantity),
+              onTap: () => o.trade(resource, 'buy', quantity, buy.gold),
             },
             {
               label: `بيع ب${arDigits(sell.gold)} دهب`,
               color: 'blue',
               disabled: busy || !sell.ok,
-              onTap: () => o.trade(resource, 'sell', quantity),
+              onTap: () => o.trade(resource, 'sell', quantity, sell.gold),
             },
           ],
         },

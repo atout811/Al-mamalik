@@ -155,6 +155,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   target_shield_active: 'الأرض دي محمية بدرع الغياب.',
   market_storage_full: 'المخزن مش هيساع الكمية. فضّي مكان أو بدّل كمية أقل.',
   market_bad_quantity: 'الكمية مش مظبوطة (من 1 لـ 20 رزمة).',
+  market_price_changed: 'السعر اتغيّر. شوف السعر الجديد وجرّب تاني.',
   market_not_enough_gold: 'الدهب مش كفاية.',
   market_not_enough_resource: 'مفيش كفاية في المخزن.',
   market_resource_full: 'المخزن مش هيشيل الكمية دي. اصرف منه الأول أو اشتري أقل.',

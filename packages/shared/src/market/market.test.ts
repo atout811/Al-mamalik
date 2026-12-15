@@ -6,6 +6,7 @@ import {
   emptyCounters,
   marketDayKey,
   marketLines,
+  marketSizeFactor,
   planMarketTrade,
   quoteBundles,
   sellPayout,
@@ -35,7 +36,48 @@ describe('prices', () => {
   });
 });
 
+describe('kingdom size', () => {
+  it('is neutral at the average, dearer above it and cheaper below it, within limits', () => {
+    expect(marketSizeFactor(4, 4)).toBe(1);
+    expect(marketSizeFactor(6, 4)).toBe(1.25);
+    expect(marketSizeFactor(3, 4)).toBe(0.8);
+    expect(marketSizeFactor(3, 5.6)).toBe(0.65); // 35% cheaper: the live season the owner set it on
+    expect(marketSizeFactor(40, 4)).toBe(MARKET.sizeFactor.max);
+    expect(marketSizeFactor(0, 4)).toBe(MARKET.sizeFactor.min);
+    expect(marketSizeFactor(0, 0)).toBe(1);
+  });
+  it('moves buy prices only', () => {
+    expect(quoteBundles('buy', 'food', 0, 10, 1.5).total).toBeGreaterThan(
+      quoteBundles('buy', 'food', 0, 10).total,
+    );
+    expect(quoteBundles('buy', 'food', 0, 10, 0.8).total).toBeLessThan(
+      quoteBundles('buy', 'food', 0, 10).total,
+    );
+    expect(quoteBundles('sell', 'food', 0, 10, 1.5)).toEqual(quoteBundles('sell', 'food', 0, 10));
+    expect(marketLines(emptyCounters(), 1.5)[0]).toMatchObject({ buyPrice: 15, sellPayout: 7 });
+  });
+  it('refuses a buy that costs more than the player was shown', () => {
+    const t = (maxGold: number) =>
+      planMarketTrade({
+        side: 'buy',
+        resource: 'food',
+        quantity: 1,
+        counters: emptyCounters(),
+        have,
+        cap,
+        sizeFactor: 1.5,
+        maxGold,
+      });
+    expect(t(10)).toEqual({ ok: false, error: 'price_changed' });
+    expect(t(15)).toMatchObject({ ok: true, gold: 15 });
+  });
+});
+
 describe('no arbitrage', () => {
+  it('even the cheapest kingdom never buys below the best payout', () => {
+    for (const r of MARKET_RESOURCES)
+      expect(buyPrice(r, 0, MARKET.sizeFactor.min)).toBeGreaterThanOrEqual(sellPayout(r, 0));
+  });
   it('a sell always pays less than a buy, whatever either counter says', () => {
     for (const r of MARKET_RESOURCES)
       for (let bought = 0; bought < 40; bought++)
