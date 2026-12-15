@@ -1,0 +1,81 @@
+/**
+ * Player-facing patch notes, newest first. Every deploy that changes something players can notice adds one
+ * entry at the top with a new `id`: plain Egyptian Arabic, what changed for the player, no internal names.
+ */
+export type PatchNote = {
+  /** Unique and never reused: each device remembers the last one it showed. */
+  id: string;
+  /** Cairo calendar date, YYYY-MM-DD. */
+  date: string;
+  title: string;
+  items: string[];
+};
+
+export const PATCH_NOTES: readonly PatchNote[] = [
+  {
+    id: '2026-12-15-updates',
+    date: '2026-12-15',
+    title: 'اتفاقات أقوى وسوق أرخص',
+    items: [
+      'الاتفاق الواحد بقى يشيل كذا مورد مع بعض، وكل مورد بكميته.',
+      'الشرا من السوق بقى أرخص، والبيع بيجيبلك دهب أكتر.',
+      'تقدر تساعد حليفك في الدفاع، وتعملوا حملة هجوم مع بعض.',
+      'شاشة «إيه الجديد» هتفتحلك مع كل تحديث، وهتلاقيها كمان في «المزيد».',
+      'لو اللعبة عندك على إصدار قديم، هيطلعلك تنبيه فوق.',
+    ],
+  },
+  {
+    id: '2026-12-14',
+    date: '2026-12-14',
+    title: 'نظام معارك جديد',
+    items: [
+      'في الغرف الجديدة: حط كل فرقة في أي مكان على أرض الإقليم نفسها.',
+      'لو عقدتوا عهد والجيوش في السكة، الجيوش بترجع من غير معركة.',
+      'مفيش معركة على حد ماوصلوش إنذار: الجيش بيرجع بيته.',
+      '«سجل الملوك» في الديوان بيحفظ حكاية كل موسم وألقابه.',
+    ],
+  },
+  {
+    id: '2026-12-12',
+    date: '2026-12-12',
+    title: 'السوق فتح',
+    items: ['اشتري وبيع الأكل والخشب والحجر والحديد بالدهب.', 'مفيش إشعارات بتوصلك واللعبة مفتوحة قدامك.'],
+  },
+];
+
+/**
+ * What to open by itself at startup. `seen` is the id stored on this device (null: nothing stored yet).
+ * Someone who never played gets nothing; a player from before this feature gets the newest entry only.
+ */
+export function unseenNotes(
+  notes: readonly PatchNote[],
+  seen: string | null,
+  returning: boolean,
+): readonly PatchNote[] {
+  if (seen === null) return returning ? notes.slice(0, 1) : [];
+  const at = notes.findIndex((n) => n.id === seen);
+  return at < 0 ? notes.slice(0, 1) : notes.slice(0, at);
+}
+
+const SEEN_KEY = 'mamalik.notesSeen';
+
+/** Reads what this device has not seen yet. Storage may be blocked (private mode): then nothing opens. */
+export function readUnseenNotes(storage: () => Storage = () => localStorage): readonly PatchNote[] {
+  try {
+    const s = storage();
+    const returning = Object.keys(s).some((k) => /^sb-.+-auth-token$/.test(k));
+    return unseenNotes(PATCH_NOTES, s.getItem(SEEN_KEY), returning);
+  } catch {
+    return [];
+  }
+}
+
+export function markNotesSeen(storage: () => Storage = () => localStorage): void {
+  const newest = PATCH_NOTES[0];
+  if (!newest) return;
+  try {
+    storage().setItem(SEEN_KEY, newest.id);
+  } catch {
+    // private mode: nothing to remember
+  }
+}

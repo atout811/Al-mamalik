@@ -816,3 +816,7 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 ## 2026-12-15 — Agreements carry several resources (owner request)
 
 - Hesham: one agreement should send specific amounts of several resources (food, wood, iron…) together, with each amount set separately. This replaces the one-resource-per-side trade. The requested return works the same way and stays optional.
+
+## 2026-12-15 — Patch notes and old-version alert (owner request)
+
+- Hesham: every update comes with a patch notes screen so players know what changed, and anyone on an old version sees an alert at the top telling them to close and reopen the game to get the update.

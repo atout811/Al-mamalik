@@ -846,6 +846,14 @@ main.game > .loading-screen,
   inline-size: auto;
   z-index: 31;
 }
+/* "You are on an old build": under the HUD, over sheets (30), under battles and the formation board (40). */
+.panel-float.update-notice {
+  position: fixed;
+  inset-inline: max(12px, calc(50% - 203px));
+  inset-block-start: calc(env(safe-area-inset-top) + 60px);
+  inline-size: auto;
+  z-index: 35;
+}
 /* Tool seals: a 56 px column (seal 48 + press room), 10 px from the edge. */
 .panel-float.map-tools-host {
   inset-block-start: 10px;

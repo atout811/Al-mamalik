@@ -129,6 +129,7 @@ import {
   type AwaySummary,
 } from './awayView.ts';
 import { awaySheet } from './awayCard.ts';
+import { patchNotesRow, patchNotesSheet } from '../updates/patchNotesSheet.ts';
 import { bellBadge } from './inboxView.ts';
 import { journalSheet } from './journalCard.ts';
 import { diwanSheet, type DiwanRow } from './diwanCard.ts';
@@ -346,6 +347,7 @@ export function SeasonMapScreen({
   const [inboxOpen, setInboxOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
   const [diwanOpen, setDiwanOpen] = useState(false);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
   // The Book of Kings opens inside the Diwan sheet (same nav entry), so back returns to the Diwan.
   const [book, setBook] = useState<{ view: BookOfKingsView | null; error: string | null } | null>(null);
   const openBook = () => {
@@ -1193,6 +1195,10 @@ export function SeasonMapScreen({
     setDiwanOpen(false);
     nav.close('diwan');
   };
+  const closeUpdates = () => {
+    setUpdatesOpen(false);
+    nav.close('updates');
+  };
   const onSelectDiwanKingdom = (row: DiwanRow) => {
     if (row.pactStatus === 'pending') {
       setDiwanOpen(false);
@@ -1425,6 +1431,9 @@ export function SeasonMapScreen({
           return false;
         }
         setDiwanOpen(false);
+        return true;
+      case 'updates':
+        setUpdatesOpen(false);
         return true;
       case 'push':
         setPushMode(null);
@@ -2589,6 +2598,11 @@ export function SeasonMapScreen({
               nav.open('arena');
             },
           },
+          patchNotesRow(() => {
+            setMenuOpen(false);
+            setUpdatesOpen(true);
+            nav.swap('menu', 'updates');
+          }, 64),
           {
             k: 'row' as const,
             title: 'غرفك',
@@ -2653,6 +2667,7 @@ export function SeasonMapScreen({
     inboxOpen ||
     journalOpen ||
     diwanOpen ||
+    updatesOpen ||
     pactRegionId ||
     agreementPeer ||
     campaignPeer ||
@@ -2668,7 +2683,7 @@ export function SeasonMapScreen({
   }, [advisorVisible]);
 
   const activeBottomTab: BottomNavTab =
-    menuOpen || stockOpen || marketOpen || shieldOpen || decreeOpen || pushMode || arenaOpen
+    menuOpen || stockOpen || marketOpen || shieldOpen || decreeOpen || pushMode || updatesOpen || arenaOpen
       ? 'more'
       : inboxOpen || journalOpen || diwanOpen
         ? 'news'
@@ -3357,6 +3372,9 @@ export function SeasonMapScreen({
                 ...(toast ? { toast } : {}),
               }}
             />
+          )}
+          {updatesOpen && (
+            <PanelCanvas mode="modal" label="إيه الجديد" model={patchNotesSheet(closeUpdates)} />
           )}
           {diwanOpen && (
             <PanelCanvas

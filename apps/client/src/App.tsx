@@ -12,6 +12,7 @@ import { Notifications } from './screens/Notifications.tsx';
 import { Account, Profile } from './screens/Profile.tsx';
 import { Rooms } from './screens/Rooms.tsx';
 import { supabase } from './supabase.ts';
+import { PatchNotesAuto } from './updates/PatchNotesAuto.tsx';
 import { HudCanvas, type HudData, type HudView } from './ui/hud/HudCanvas.tsx';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
@@ -236,6 +237,7 @@ export function App() {
     return (
       <TitleScreen>
         <Rooms />
+        <PatchNotesAuto />
       </TitleScreen>
     );
   }

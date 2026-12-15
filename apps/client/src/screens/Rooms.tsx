@@ -18,6 +18,7 @@ import { arDigits as ar } from '../digits.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { patchNotesRow, patchNotesSheet } from '../updates/patchNotesSheet.ts';
 import { musicRow, TITLE_LEAD, useAudioPreferences } from '../ui/panel/shared.ts';
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
@@ -237,6 +238,7 @@ function Home({
   go: Go;
 }) {
   const audio = useAudioPreferences();
+  const [updatesOpen, setUpdatesOpen] = useState(false);
   const actions: Block = {
     k: 'buttons',
     items: [
@@ -284,10 +286,23 @@ function Home({
       actions,
     ];
   return (
-    <PanelCanvas
-      model={{ blocks: [...TITLE_LEAD, ...body, { k: 'gap', h: 4 }, musicRow(audio)] }}
-      label="غرفك"
-    />
+    <>
+      <PanelCanvas
+        model={{
+          blocks: [
+            ...TITLE_LEAD,
+            ...body,
+            { k: 'gap', h: 4 },
+            musicRow(audio),
+            patchNotesRow(() => setUpdatesOpen(true)),
+          ],
+        }}
+        label="غرفك"
+      />
+      {updatesOpen && (
+        <PanelCanvas mode="modal" label="إيه الجديد" model={patchNotesSheet(() => setUpdatesOpen(false))} />
+      )}
+    </>
   );
 }
 

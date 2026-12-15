@@ -30,6 +30,7 @@ export type OverlayId =
   | 'inbox'
   | 'journal'
   | 'diwan'
+  | 'updates'
   | 'push'
   | 'shield'
   | 'campaign'

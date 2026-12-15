@@ -8,6 +8,7 @@ import { SharedReplay } from './share/SharedReplay.tsx';
 import { registerServiceWorker, startPresence } from './push.ts';
 import { PLAYTEST_CLIENT } from './playtest.ts';
 import { listenForAudioGestures } from './ui/sound.ts';
+import { UpdateNotice } from './updates/UpdateNotice.tsx';
 import './styles.css';
 
 const KitDemo = lazy(() => import('./ui/kit/KitDemo.tsx').then((m) => ({ default: m.KitDemo })));
@@ -76,7 +77,10 @@ createRoot(root).render(
     ) : shareToken ? (
       <SharedReplay token={shareToken} />
     ) : (
-      <App />
+      <>
+        <App />
+        <UpdateNotice />
+      </>
     )}
   </StrictMode>,
 );
