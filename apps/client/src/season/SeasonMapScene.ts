@@ -71,6 +71,7 @@ import { wavingFlagKey } from '../screens/roomArt.ts';
 import { colorTexture, factionsFor } from './factionArt.ts';
 import { MapAtmosphere, resolveMapMood, type TorchAnchor } from './mapAtmosphere.ts';
 import { GROUND_TILESETS, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
+import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from './mapRivers.ts';
 import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
 import { MapBuild } from './mapBuild.ts';
@@ -305,6 +306,8 @@ export class SeasonMapScene extends AtlasScene {
   private landmarks = new Map<number, Phaser.GameObjects.Image>();
   private clouds: { img: Phaser.GameObjects.Image; x: number; y: number; phase: number }[] = [];
   private sea: SeaLife | null = null;
+  private rivers: readonly River[] = [];
+  private riverFlow: RiverFlow | null = null;
   private life: MapLife | null = null;
   /** True once the land is painted from the pack tiles (false: the flat drawn fallback). */
   private painted = false;
@@ -563,6 +566,7 @@ export class SeasonMapScene extends AtlasScene {
     this.ambientPaused = paused;
     this.life?.setAmbientPaused(paused);
     this.sea?.setAmbientPaused(paused);
+    this.riverFlow?.setAmbientPaused(paused);
     this.armies?.setAmbientPaused(paused);
     this.armyUi?.setAmbientPaused(paused);
     for (const f of this.farChips) {
@@ -1570,10 +1574,18 @@ export class SeasonMapScene extends AtlasScene {
     this.life = new MapLife(this, this.world, () => this.reduced);
     this.life.addCloudShadows(size, 7);
     this.life.addBirdFlocks(size, 4);
-    const ground = paintGround(this, this.geo, this.view_.regions);
+    this.rivers = planRivers(this.geo, this.view_.regions, this.view_.roads);
+    const ground = paintGround(this, this.geo, this.view_.regions, this.rivers);
     this.painted = !!ground;
-    if (ground) this.world.add(ground);
-    else this.drawLand();
+    if (ground) {
+      this.world.add(ground);
+      for (const c of addCrossings(this, this.rivers)) this.world.add(c);
+      this.riverFlow = new RiverFlow(this, this.world, this.rivers);
+      this.riverFlow.setMotion(!this.reduced);
+    } else {
+      this.rivers = [];
+      this.drawLand();
+    }
     this.sea = new SeaLife(this, this.world, this.geo, seaTile);
     this.sea.setMotion(!this.reduced);
     this.atmosphere = new MapAtmosphere({
@@ -1825,20 +1837,6 @@ export class SeasonMapScene extends AtlasScene {
     rng: ReturnType<typeof createRng>,
     occupied: readonly Pt[],
   ) {
-    if (terrain === 'river') {
-      // Subtle water shimmer glints drifting gently along the stream.
-      const k = room * 0.48;
-      for (const [dx, dy, phase] of [
-        [-k * 0.45, k * 0.08, 0.4],
-        [k * 0.38, -k * 0.12, 2.5],
-      ] as const) {
-        const shimmer = this.add.circle(cx + dx, cy + dy, 2.4, WORLD.foam, 0.45).setDepth(5 + cy + dy);
-        this.world.add(shimmer);
-        this.closeObjects.push(shimmer);
-        this.props.push(shimmer);
-        this.life?.glint(shimmer, cx + dx, cy + dy, phase, 4);
-      }
-    }
     if (terrain === 'great_citadel') {
       if (this.textures.exists(DOME_KEY)) {
         const dome = this.add
@@ -1882,6 +1880,16 @@ export class SeasonMapScene extends AtlasScene {
               : ['ts:bush:1', 'ts:bush:2', 'ts:bush:3', 'ts:bush:4'];
     const count = terrain === 'forest' ? 4 : terrain === 'mountain' ? 3 : terrain === 'gold_mine' ? 2 : 2;
     const placed: Pt[] = [...occupied];
+    // Nothing grows in a river or on its crossings, or in front of a river region's ★ chips.
+    const water =
+      terrain === 'river' ? this.rivers.filter((v) => this.geo.centres[v.region]?.[0] === cx) : [];
+    const dry = (p: Pt) =>
+      water.every(
+        (v) =>
+          waterDistance(p, [v]) > 8 &&
+          v.crossings.every((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) > c.half + 12) &&
+          occupied.slice(2).every(([x, y]) => Math.abs(x - p[0]) > 30 || Math.abs(y + 20 - (p[1] - 18)) > 26),
+      );
     for (let k = 0; k < count; k++) {
       // Decorations hug the territory's outer rim and stay clear of sites, landmarks and nameplates.
       let pos: Pt | null = null;
@@ -1889,7 +1897,7 @@ export class SeasonMapScene extends AtlasScene {
         const a = rng.next() * Math.PI * 2;
         const d = room * (0.76 + rng.next() * 0.18);
         const cand: Pt = [cx + Math.cos(a) * d, cy + Math.sin(a) * d];
-        if (isClearOfPoints(cand, placed, 28)) {
+        if (isClearOfPoints(cand, placed, 28) && dry(cand)) {
           pos = cand;
           break;
         }
@@ -1960,11 +1968,11 @@ export class SeasonMapScene extends AtlasScene {
         const key = animated ? sheet.key : PALM_KEYS[variant];
         if (!key || !this.textures.exists(key)) continue;
         let pos: Pt | null = null;
-        for (let tries = 0; tries < 6; tries++) {
+        for (let tries = 0; tries < (terrain === 'river' ? 16 : 6); tries++) {
           const a = rng.next() * Math.PI * 2;
           const d = room * (0.74 + rng.next() * 0.18);
           const cand: Pt = [cx + Math.cos(a) * d, cy + Math.sin(a) * d];
-          if (isClearOfPoints(cand, placed, 30)) {
+          if (isClearOfPoints(cand, placed, 30) && dry(cand)) {
             pos = cand;
             break;
           }
@@ -2731,6 +2739,7 @@ export class SeasonMapScene extends AtlasScene {
     if (this.reduced) return;
     const view = this.cameras.main.worldView;
     this.sea?.tick(time, view);
+    this.riverFlow?.tick(time, view);
     this.life?.tick(time, view, this.tier !== 'far');
     this.atmosphere?.tick(time);
     this.syncBannerWind(time);
@@ -2793,6 +2802,7 @@ export class SeasonMapScene extends AtlasScene {
   protected override motionChanged() {
     if (this.reduced) for (const c of this.clouds) c.img.setPosition(c.x, c.y);
     this.sea?.setMotion(!this.reduced);
+    this.riverFlow?.setMotion(!this.reduced);
     this.life?.motionChanged();
     this.atmosphere?.motionChanged();
     this.syncBannerWind(this.time?.now ?? 0);

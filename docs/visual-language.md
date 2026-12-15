@@ -106,6 +106,8 @@ Taken from the Tiny Swords art so UI and world match. Exact values go into a the
 | ----------------- | -------------------------------------- | ------------------------------------ |
 | Grass             | `#8fb54a` (pack tile)                  | land                                 |
 | Water             | `#47aba9` (pack tile) + foam `#dcf8f0` | sea, lakes, rivers                   |
+| River banks (map) | earth `#7d5c38`, sand `#dbc28d`        | river regions on the season map      |
+| Mountain (map)    | pack slate tinted to `#9c9a8c`         | stone ground of mountain regions     |
 | Cliff             | `#4b7a73` / `#2f4f4b`                  | land edge depth                      |
 | Wood              | `#8a5a3a`, dark `#3a2210`              | HUD bars, trays                      |
 | Paper             | `#f0e2c0`                              | sheets, cards, chips                 |

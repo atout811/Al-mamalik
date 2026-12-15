@@ -2,7 +2,7 @@
  * The season map's ground and sea, painted from the Tiny Swords pack (docs/visual-language.md "Palette"):
  * - land: the pack's grass tile repeated and clipped to the coast, a bushy dark edge like the pack's own tile
  *   edges, the cliff tile below it, and each region's terrain read from the ground itself (a different
- *   tileset colour: deep green forest, slate highland, lush river land) instead of an alpha wash;
+ *   tileset colour: deep green forest, stone highland, lush river land) instead of an alpha wash;
  * - sea: the pack's animated foam ring along the coast, small glints drifting on the water near the coast
  *   (a few dozen tiny images, not a full-screen layer, to keep fill cost low) and animated rocks in the shallows.
  *
@@ -16,8 +16,9 @@ import { registerWaveFilters, WaterRippleController } from '../ui/shaders/waveSh
 import { T_FOAM, TILE, tilesetTexture } from '../ui/tsAssets.ts';
 import { inset, type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { playFrom } from './mapLife.ts';
+import { paintRivers, type River } from './mapRivers.ts';
 
-/** Tilesets the ground needs: 1 summer, 2 lush, 3 deep forest, 4 dry olive/gold, 5 cool slate highland. */
+/** Tilesets the ground needs: 1 summer, 2 lush, 3 deep forest, 4 dry olive/gold, 5 slate (tinted to grey stone here). */
 export const GROUND_TILESETS = [1, 2, 3, 4, 5] as const;
 type TilesetN = (typeof GROUND_TILESETS)[number];
 const TERRAIN_SET: Record<string, TilesetN> = {
@@ -83,6 +84,7 @@ export function paintGround(
   scene: Phaser.Scene,
   geo: SeasonGeometry,
   regions: readonly MapViewRegion[],
+  rivers: readonly River[] = [],
 ): Phaser.GameObjects.Image | null {
   if (!scene.textures.exists(tilesetTexture(1))) return null;
   const res = Math.min(1, MAX_TEXTURE / geo.size);
@@ -114,6 +116,7 @@ export function paintGround(
         TILE,
         TILE,
       );
+    if (set === 5) tintStone(tile);
     const p = ctx.createPattern(tile, 'repeat');
     const made = p ?? `#${WORLD.grass.toString(16)}`;
     if (p) p.setTransform(new DOMMatrix().scale(TILE_WORLD / TILE));
@@ -178,7 +181,6 @@ export function paintGround(
     } else if (terrain === 'great_citadel') {
       paintCitadelCourtyard(ctx, centre, radius);
     }
-    if (terrain === 'river') paintRiver(ctx, centre, radius);
     paintMeadowDetails(ctx, cell, centre, radius, terrain ?? 'plains', r.id);
     if (r.isCapital && terrain !== 'great_citadel') {
       paintCapitalCourtyard(ctx, centre, radius);
@@ -190,6 +192,8 @@ export function paintGround(
   ctx.beginPath();
   trace(ctx, coast);
   ctx.stroke();
+  // After the rim, so a river's mouth opens cleanly into the sea.
+  paintRivers(ctx, geo, rivers);
   ctx.restore();
 
   const key = `season:ground:${geo.size}`;
@@ -200,6 +204,20 @@ export function paintGround(
     .setOrigin(0, 0)
     .setScale(1 / res)
     .setDepth(1);
+}
+
+/** The pack's cool slate reads as water next to the sea and rivers: turn it into warm grey stone. */
+function tintStone(tile: HTMLCanvasElement) {
+  const c = tile.getContext('2d');
+  if (!c) return;
+  c.globalCompositeOperation = 'color';
+  c.fillStyle = '#9c9a8c';
+  c.fillRect(0, 0, tile.width, tile.height);
+  // Sunlit, so it stands apart from fogged land.
+  c.globalCompositeOperation = 'soft-light';
+  c.fillStyle = '#e6dfc8';
+  c.fillRect(0, 0, tile.width, tile.height);
+  c.globalCompositeOperation = 'source-over';
 }
 
 /** Distance from the centre to the nearest cell edge (same idea as mapGeometry.innerRadius). */
@@ -216,7 +234,7 @@ function inner(cell: readonly Pt[], [cx, cy]: Pt) {
   return best;
 }
 
-/** Raised slate highland plateau and cliff drop inside mountain regions (uses Tilemap_color5). */
+/** Raised stone highland plateau and cliff drop inside mountain regions (uses Tilemap_color5). */
 function paintMountainPlateau(
   ctx: Ctx,
   cell: readonly Pt[],
@@ -232,7 +250,7 @@ function paintMountainPlateau(
   ctx.clip();
 
   // Dark foot shadow under the cliff drop
-  ctx.fillStyle = 'rgba(47, 79, 75, 0.55)';
+  ctx.fillStyle = 'rgba(58, 54, 46, 0.5)';
   ctx.beginPath();
   trace(ctx, top, 0, 9);
   ctx.fill();
@@ -244,7 +262,7 @@ function paintMountainPlateau(
   ctx.fill();
 
   // Dark rim + raised plateau top
-  ctx.strokeStyle = '#2f4f4b';
+  ctx.strokeStyle = '#55524a';
   ctx.lineWidth = 2;
   ctx.fillStyle = plateauFill;
   ctx.beginPath();
@@ -392,30 +410,6 @@ function paintCitadelCourtyard(ctx: Ctx, [cx, cy]: Pt, r: number) {
     ctx.stroke();
   }
   ctx.restore();
-}
-
-/** A stream across a river region: dark bank, pale foam edge, pack water. */
-function paintRiver(ctx: Ctx, [cx, cy]: Pt, r: number) {
-  const k = r * 0.95;
-  const line: Pt[] = [
-    [cx - k, cy + k * 0.35],
-    [cx - k * 0.45, cy + k * 0.05],
-    [cx, cy + k * 0.2],
-    [cx + k * 0.4, cy - k * 0.1],
-    [cx + k, cy - k * 0.4],
-  ];
-  const stroke = (w: number, colour: string) => {
-    ctx.lineWidth = w;
-    ctx.strokeStyle = colour;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    line.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    ctx.stroke();
-  };
-  stroke(19, '#2f4f4b');
-  stroke(15, '#dcf8f0');
-  stroke(10, '#47aba9');
 }
 
 /** The animated foam ring and the sea's slow life (plus WebGL water ripple shader on the sea tile). */

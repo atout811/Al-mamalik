@@ -865,3 +865,10 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 
 - Hesham approved: while nobody is wounded, a Combat V5 healer stays close to the nearest infantry squad (swordsman, spearman or levy) from the start of the battle. Before, any ally beside it was enough, so it waited behind with the archers and arrived after the fight.
 - When no infantry is left, it stays beside any other ally, as before (chosen by Claude). A healer told to hold still holds. Heal range, heal amount and costs do not change.
+
+## 2026-12-15 — River regions on the map (owner approved)
+
+- Hesham compared three looks on the real map and chose **B, the green valley**: a winding river inside its own region with earth and sand banks, reeds, a green strip and small fields. It runs below the house. One road crosses on a bridge, the others on fords.
+- Rivers of two neighbouring river regions meet at their shared border when one lies to the side of the other. On the coast the river opens into the sea; elsewhere it thins out. Small wave marks drift on the water and are hidden with reduced motion.
+- Not chosen: a river along the region borders down to the sea, because water beside plains and forest regions would hide which region is the river one, and the land type sets the battle arena.
+- Mountain ground on the season map is now grey stone. The pack's blue slate looked like a lake from far away.
