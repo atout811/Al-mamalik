@@ -820,3 +820,7 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 ## 2026-12-15 — Patch notes and old-version alert (owner request)
 
 - Hesham: every update comes with a patch notes screen so players know what changed, and anyone on an old version sees an alert at the top telling them to close and reopen the game to get the update.
+
+## 2026-12-15 — Agents write the patch note with every update (owner decision)
+
+- Hesham: with every update, the agent writes in the patch notes exactly what changed. The rule is in `CLAUDE.md` and `AGENTS.md` (How we work).
