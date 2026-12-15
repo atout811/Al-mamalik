@@ -37,10 +37,10 @@ describe('march time', () => {
     expect(() => armyMarchHours(3, {})).toThrow();
   });
 
-  it('arrives when the clock says, with the warning 3 h before', () => {
+  it('arrives when the clock says, and warns immediately at departure', () => {
     const t = planMarchTimes(cairo(10), 8, { catapult: 10, levy: 5 });
     expect(t.arrivesAt - cairo(10)).toBeCloseTo((8 / 0.75) * H, -3);
-    expect(t.arrivesAt - t.warnAt).toBe(3 * H);
+    expect(t.warnAt).toBe(cairo(10));
   });
 
   it('a march that would land in the truce arrives at 09:00', () => {

@@ -70,7 +70,7 @@ describe('season clock', () => {
     const quick = planMarchTimes(night, 3.5, { levy: 10 }, fast);
     expect(normal.arrivesAt - (night - 6 * HOUR)).toBe(3.5 * HOUR);
     expect(quick.arrivesAt - night).toBe((3.5 * HOUR) / 8);
-    expect(quick.arrivesAt - quick.warnAt).toBe((3 * HOUR) / 8);
+    expect(quick.warnAt).toBe(night);
     expect(returnArrival(night, quick.arrivesAt, quick.arrivesAt, fast)).toBe(quick.arrivesAt * 2 - night);
     expect(stabilizingUntil(night, fast) - night).toBe(1.5 * HOUR);
   });

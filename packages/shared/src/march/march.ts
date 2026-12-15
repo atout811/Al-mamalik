@@ -5,7 +5,7 @@
 import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import { STOCK_RESOURCES, type StockAmounts, type StockCost } from '../config/economy.ts';
 import { MARCH_RULES, type ArmySizeBucket } from '../config/march.ts';
-import { GAME_TIME_ZONE, GUARANTEED_WARNING_HOURS, MIN_MARCH_HOURS } from '../config/season.ts';
+import { GAME_TIME_ZONE, MIN_MARCH_HOURS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
 import {
   addAwake,
@@ -49,7 +49,7 @@ export function armyMarchHours(routeHours: number, units: SimCounts): number {
 export interface MarchTimes {
   readonly travelHours: number;
   readonly arrivesAt: UtcMillis;
-  /** When the defender is told: 3 h before arrival, or at departure if the march is shorter. */
+  /** When the defender is told: immediately at departure. */
   readonly warnAt: UtcMillis;
 }
 
@@ -68,8 +68,7 @@ export function planMarchTimes(
   const arrivesAt = addAwakeGameTime(clock, departAt, Math.round(travelHours * MS_PER_HOUR));
   // An arrival exactly at 01:00 is still inside the truce: push it to 09:00.
   const settled = addAwake(clock, arrivesAt, 0);
-  const warnAt = Math.max(departAt, settled - realHoursMs(clock, GUARANTEED_WARNING_HOURS));
-  return { travelHours, arrivesAt: settled, warnAt };
+  return { travelHours, arrivesAt: settled, warnAt: departAt };
 }
 
 /** The unit types that set the army's pace, and when the rest would arrive without them. */

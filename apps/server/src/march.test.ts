@@ -229,16 +229,14 @@ describe('march: warning, raids and the return', () => {
     );
   });
 
-  it('warns the defender 3h before; loot goes home with the survivors', async () => {
+  it('warns the defender immediately at departure; loot goes home with the survivors', async () => {
     const res = await march({ goal: 'raid', raidAction: 'loot' }, { spearman: 100 });
     expect(res.statusCode).toBe(200);
     const { arrivesAt, warnAt } = res.json().army as { arrivesAt: number; warnAt: number };
-    expect(arrivesAt - warnAt).toBe(3 * HOUR);
+    expect(warnAt).toBe(clock);
+    expect(arrivesAt).toBeGreaterThan(clock);
 
-    // Before the warning B sees nothing; A's own army is visible to A.
-    expect((await getMap(B)).warnings).toEqual([]);
-    clock = warnAt;
-    await run();
+    // The warning fires immediately at departure, so B sees it right away.
     const seen = await getMap(B);
     expect(seen.warnings).toHaveLength(1);
     expect(seen.warnings[0]).toMatchObject({

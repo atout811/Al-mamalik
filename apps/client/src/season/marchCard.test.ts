@@ -112,13 +112,10 @@ describe('march sheet timing lines', () => {
     expect(rows({ preview: null, road: legs, target: 'a' }).items).toBeUndefined();
   });
 
-  it('gives the warning in real time for the season speed', () => {
-    expect(lines(fast)).toContain(`منعم هيعرف قبل ما توصل بـ ${arDigits(23)} د، وممكن يعدّل دفاعه.`);
-    expect(lines(NORMAL_CLOCK)).toContain(`منعم هيعرف قبل ما توصل بـ ${arDigits(3)} س، وممكن يعدّل دفاعه.`);
-  });
-
-  it('says the defender is warned at once for a redirect and in clash seasons', () => {
+  it('says the defender is warned at once for every attack', () => {
     const now = 'منعم هيتحذّر أول ما تأكّد الهجوم، ويقدر يعدّل دفاعه.';
+    expect(lines(fast)).toContain(now);
+    expect(lines(NORMAL_CLOCK)).toContain(now);
     expect(lines(fast, { redirect: true })).toContain(now);
     expect(lines(fast, { dailyClash: true })).toContain(now);
   });

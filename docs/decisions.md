@@ -856,3 +856,7 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 ## 2026-12-15 — Season map palms, trees and resource sites (owner decision)
 
 - Hesham approved the chunky 40×40 animated pixel style (matching the season buildings, zero 1px noise, lower-right contact shadows) for the 2 date palms and 6 resource sites (farmland, forest, quarry, iron mine, gold vein, pasture), integrated as 48-frame 12fps spritesheets. Map trees stay on the existing Tiny Swords sprites (`ts:tree:1`–`4`) because their hand-drawn foliage detail fits the map better.
+
+## 2026-12-15 — Immediate attack warning at departure (owner decision)
+
+- Hesham: attack warnings must fire immediately when the attack is sent, not 3 game hours before arrival (which shrinks to ~22.5 real minutes at ×8 speed and makes moving troops to defend impossible). `planMarchTimes` now sets `warnAt = departAt` so every player-targeted march warns at once, matching daily-clash and redirect marches. `MIN_MARCH_HOURS` (3 game hours) stays unchanged. Supersedes the delayed 3-hour warning line on the attack card from `fix/march-card-pace` (2026-12-15).

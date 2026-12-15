@@ -6,7 +6,6 @@
  * - the red warning banner under the HUD.
  */
 import {
-  GUARANTEED_WARNING_HOURS,
   homeGuardSize,
   MARCH_RULES,
   realHoursMs,
@@ -408,10 +407,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
     if (owner)
       blocks.push({
         k: 'text',
-        text:
-          d.redirect || map.season?.dailyClash
-            ? `${owner.name} هيتحذّر أول ما تأكّد الهجوم، ويقدر يعدّل دفاعه.`
-            : `${owner.name} هيعرف قبل ما توصل بـ ${durationText(realHoursMs(seasonClock(), GUARANTEED_WARNING_HOURS))}، وممكن يعدّل دفاعه.`,
+        text: `${owner.name} هيتحذّر أول ما تأكّد الهجوم، ويقدر يعدّل دفاعه.`,
         size: 14,
         tone: 'muted',
       });
