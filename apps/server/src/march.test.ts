@@ -473,6 +473,20 @@ describe('march: warning, raids and the return', () => {
     expect(p.path).toEqual([home, target]);
     expect(p.arrivesAt - clock).toBeGreaterThanOrEqual(3 * HOUR);
     expect(p.truceHours).toBeGreaterThanOrEqual(0);
+    const mixed = await post('armies/preview', {
+      fromRegionId: home,
+      targetRegionId: target,
+      units: { swordsman: 20, catapult: 1 },
+    });
+    const q = mixed.json().preview as {
+      arrivesAt: number;
+      slow?: { units: string[]; arrivesAt: number };
+      legs: { regionId: string; ms?: number }[];
+    };
+    expect(q.legs.map((l) => l.regionId)).toEqual([target]);
+    expect(q.legs[0]?.ms).toBeGreaterThan(0);
+    expect(q.slow?.units).toEqual(['catapult']);
+    expect(q.slow?.arrivesAt).toBeLessThan(q.arrivesAt);
     expect(await db.query("select 1 from armies where status <> 'standing'")).toHaveLength(0);
   });
 
@@ -1044,7 +1058,7 @@ describe('persistent army commands', () => {
     expect((await post(`armies/${royal}/move`, { targetRegionId: target })).statusCode).toBe(403);
     const move = await post(`armies/${royal}/move`, { targetRegionId: adjacent.id });
     expect(move.statusCode).toBe(200);
-    expect(move.json()).toMatchObject({ arrivesAt: clock + 1_125_000, warnAt: null });
+    expect(move.json()).toMatchObject({ arrivesAt: clock + 900_000, warnAt: null });
     expect((await getMap()).armies.find((a) => a.id === royal)).toMatchObject({
       status: 'moving',
       regionId: null,

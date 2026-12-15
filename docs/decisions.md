@@ -830,3 +830,13 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 - Hesham: market prices should be dynamic. Whoever holds more regions on the map pays more than a weak player, so the weaker one has a chance to come back.
 - **Numbers** (`MARKET.sizeFactor`): Hesham set the largest discount at 35%, reached by the 3-region kingdoms of the live season (average 5.6). The rest was chosen by Claude to fit: with gap = own regions ÷ average regions per kingdom − 1, the buy price is multiplied by 1 + 0.5 × gap above the average and 1 + 0.8 × gap below it, kept between 0.65 and 1.5. Selling pays everyone the same. At 0.65 a first bundle costs 7 gold and sells for 7, so buying and reselling breaks even at best; a larger discount would make it a profit.
 - A buy is refused if the price rose above the total shown on the button.
+
+## 2026-12-15 — Lighter catapult march delay (owner decision)
+
+- Hesham: the 50% delay a catapult puts on an army is too much. Catapult march speed goes from 0.6 to **0.75** (`MARCH_RULES.unitSpeed` in `packages/shared/src/config/march.ts`), so it makes a spearman-paced march 20% longer. It stays the slowest unit, and an army still walks at its slowest unit's pace.
+- The attack card names the slow units with the arrival without them, and shows the defender's warning in real time for the season speed.
+
+## 2026-12-15 — One march pace for foot soldiers, and the road on the attack card (owner decision)
+
+- Hesham: players complain that moving is slow, so all the small soldiers walk at the same speed. Levy, swordsman, spearman, archer and healer are all **1** (spearman was 0.9, healer 0.8). Cavalry stays 1.2 and the catapult 0.75, which now adds 33% to a foot march because the foot pace rose. New heavy soldiers or equipment added later may be slower.
+- Hesham: before deciding on an attack, near or far, the player sees how many regions the army crosses, the ground of each one, and the time it takes. The attack card lists them road by road with the total.

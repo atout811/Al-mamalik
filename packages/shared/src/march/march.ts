@@ -17,7 +17,7 @@ import {
 } from '../time/clock.ts';
 import { toLocal } from '../time/zoned.ts';
 import type { SimCounts } from '../training/training.ts';
-import { marchProgress } from '../army/march.ts';
+import { marchProgress, type MarchEdge } from '../army/march.ts';
 
 export const armyTotal = (units: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0), 0);
 
@@ -70,6 +70,67 @@ export function planMarchTimes(
   const settled = addAwake(clock, arrivesAt, 0);
   const warnAt = Math.max(departAt, settled - realHoursMs(clock, GUARANTEED_WARNING_HOURS));
   return { travelHours, arrivesAt: settled, warnAt };
+}
+
+/** The unit types that set the army's pace, and when the rest would arrive without them. */
+export interface MarchDrag {
+  readonly units: readonly SimUnit[];
+  readonly arrivesAt: UtcMillis;
+}
+
+/**
+ * Null when nothing slower than a foot soldier is in the army (foot soldiers never count as a drag, even beside
+ * cavalry), or when leaving the slow units home would not bring it sooner.
+ */
+export function marchDrag(
+  departAt: UtcMillis,
+  routeHours: number,
+  units: SimCounts,
+  clock: SeasonClock = NORMAL_CLOCK,
+  durationMultiplier = 1,
+): MarchDrag | null {
+  const pace = armyMarchSpeed(units);
+  if (pace === null || pace >= 1) return null;
+  const slow = ALL_SIM_UNITS.filter((u) => (units[u] ?? 0) > 0 && MARCH_RULES.unitSpeed[u] === pace);
+  const rest: SimCounts = Object.fromEntries(
+    ALL_SIM_UNITS.filter((u) => (units[u] ?? 0) > 0 && !slow.includes(u)).map((u) => [u, units[u]]),
+  );
+  if (armyTotal(rest) <= 0) return null;
+  const arrive = (army: SimCounts) =>
+    planMarchTimes(departAt, routeHours, army, clock, durationMultiplier).arrivesAt;
+  const arrivesAt = arrive(rest);
+  return arrivesAt < arrive(units) ? { units: slow, arrivesAt } : null;
+}
+
+/** One road of a march: the region it enters, whether it crosses a river, and how long the army walks it. */
+export interface MarchLeg {
+  readonly regionId: string;
+  readonly river: boolean;
+  /** Real milliseconds on this road, truce stops excluded. Absent when the arrival is a fixed clash hour. */
+  readonly ms?: number;
+}
+
+/**
+ * The whole walk shared over its roads by their length, so the parts always add up to the total (the 3 h
+ * minimum and the decree included). `startFraction` = how far into the first road the army already stands.
+ */
+export function marchLegs(
+  path: readonly string[],
+  cum: readonly number[],
+  edges: readonly MarchEdge[],
+  walkMs: number | null,
+  startFraction = 0,
+): MarchLeg[] {
+  const offset = startFraction * (cum[1] ?? 0);
+  const total = (cum.at(-1) ?? 0) - offset;
+  return path.slice(1).map((regionId, i) => {
+    const from = path[i];
+    const river = edges.some(
+      (e) => e.crossesRiver && ((e.a === from && e.b === regionId) || (e.b === from && e.a === regionId)),
+    );
+    const hours = (cum[i + 1] ?? 0) - (i === 0 ? offset : (cum[i] ?? 0));
+    return { regionId, river, ...(walkMs !== null && total > 0 ? { ms: (walkMs * hours) / total } : {}) };
+  });
 }
 
 /** Where an army is on its path: between `from` and `to`, `progress` of the way (0..1). */

@@ -30,6 +30,8 @@ import {
   planMarchGoal,
   planDailyClash,
   planMarchTimes,
+  marchDrag,
+  marchLegs,
   recallPlan,
   redirectRoute,
   returnArrival,
@@ -48,6 +50,8 @@ import {
   type FormationCell,
   type FormationCellV5,
   type MapArmyView,
+  type MarchDrag,
+  type MarchLeg,
   type MarchEdge,
   type RoadRedirect,
   type SeasonClock,
@@ -180,6 +184,10 @@ export interface MarchPreview {
   arrivesAt: number;
   /** Hours the night truce adds to the walk (0 when it does not get in the way). */
   truceHours: number;
+  /** The slowest unit types and when the army would arrive without them; absent when it makes no difference. */
+  slow?: MarchDrag;
+  /** Road by road: the regions the army enters, in order, the target last. */
+  legs: MarchLeg[];
 }
 
 /** What the march screen shows before "ابعت الجيش": the road and the arrival, truce included. Writes nothing. */
@@ -231,6 +239,13 @@ export async function previewMarch(
     cmd.targetRegionId,
   );
   if (!route) throw new ApiError(409, 'no_road');
+  const roads: MarchEdge[] = edges.map((e) => ({
+    a: e.region_a,
+    b: e.region_b,
+    crossesRiver: e.crosses_river,
+  }));
+  const legs = (walkMs: number | null) =>
+    marchLegs(route.path, pathHours(regions, roads, route.path), roads, walkMs);
   const pact = target.owner_kingdom_id
     ? await findActivePact(db, k.season_id, kingdomId, target.owner_kingdom_id, now)
     : undefined;
@@ -252,22 +267,20 @@ export async function previewMarch(
         : now,
     );
     if (clash.endsAt !== null && times.arrivesAt >= clash.endsAt) throw new ApiError(409, 'season_closed');
-    return { ...pactInfo, path: route.path, arrivesAt: times.arrivesAt, truceHours: 0 };
+    return { ...pactInfo, path: route.path, arrivesAt: times.arrivesAt, truceHours: 0, legs: legs(null) };
   }
   const clock = await seasonClock(db, k.season_id);
-  const times = planMarchTimes(
-    now,
-    route.hours,
-    units,
-    clock,
-    decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march'),
-  );
+  const multiplier = decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march');
+  const times = planMarchTimes(now, route.hours, units, clock, multiplier);
+  const slow = marchDrag(now, route.hours, units, clock, multiplier);
   const plain = now + (times.travelHours * 3_600_000) / clock.speed;
   return {
     ...pactInfo,
     path: route.path,
     arrivesAt: times.arrivesAt,
     truceHours: Math.max(0, Math.round(((times.arrivesAt - plain) / 3_600_000) * 10) / 10),
+    ...(slow ? { slow } : {}),
+    legs: legs(plain - now),
   };
 }
 
@@ -300,6 +313,13 @@ export async function previewArmyAttack(
       path: route.path,
       arrivesAt: times.arrivesAt,
       truceHours: times.truceHours,
+      legs: marchLegs(
+        route.path,
+        pathHours(context.regions, context.roads, route.path),
+        context.roads,
+        times.walkMs,
+        route.startFraction,
+      ),
       ...(pact && partner ? { pactId: pact.id, pactPartner: partner.name } : {}),
     };
   }
@@ -384,6 +404,8 @@ async function redirectAttackTimes(
   const plain = now + (travel.travelHours * 3_600_000) / clock.speed;
   return {
     ...times,
+    /** Null when the army only fights at the next clash, whatever the walk takes. */
+    walkMs: clash ? null : plain - now,
     truceHours: Math.max(0, Math.round(((travel.arrivesAt - plain) / 3_600_000) * 10) / 10),
   };
 }

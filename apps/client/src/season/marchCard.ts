@@ -6,6 +6,7 @@
  * - the red warning banner under the HUD.
  */
 import {
+  GUARANTEED_WARNING_HOURS,
   homeGuardSize,
   MARCH_RULES,
   realHoursMs,
@@ -14,6 +15,8 @@ import {
   type FormationTemplateView,
   type MapArmyView,
   type MapWarningView,
+  type MarchDrag,
+  type MarchLeg,
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
@@ -36,7 +39,7 @@ import {
   stayingHome,
   WARNING_SHEET_MAX_HEIGHT,
 } from './marchView.ts';
-import { SITE_NAME } from './siteArt.ts';
+import { SITE_NAME, TERRAIN_NAME } from './siteArt.ts';
 import { countTotal, UNIT_PLURAL } from './trainView.ts';
 import { campaignDetail, campaignSide, marchCampaigns } from './campaignCard.ts';
 import { unitsLine } from './armyCard.ts';
@@ -58,8 +61,17 @@ export type MarchDraft = {
   goal: 'occupy' | 'raid' | null;
   raidAction: 'loot' | 'burn';
   burn: { type: 'site' | 'slot'; position: number } | null;
-  preview: { arrivesAt: number; truceHours: number; pactPartner?: string; pactId?: string } | null;
+  preview: {
+    arrivesAt: number;
+    truceHours: number;
+    slow?: MarchDrag;
+    legs?: MarchLeg[];
+    pactPartner?: string;
+    pactId?: string;
+  } | null;
   previewFailed: string | null;
+  /** The road of the last preview: it stays on the sheet while a new time is being worked out. */
+  road?: MarchLeg[] | undefined;
   /** The send would leave the region with no own troops and the player was warned once (second tap sends). */
   confirmEmpty?: boolean;
 };
@@ -122,6 +134,38 @@ export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
   return null;
 }
 
+/** "إقليم واحد", "إقليمين", "3 أقاليم", "11 إقليم". */
+const regionCount = (n: number) =>
+  n === 1 ? 'إقليم واحد' : n === 2 ? 'إقليمين' : `${arDigits(n)} ${n <= 10 ? 'أقاليم' : 'إقليم'}`;
+
+/** Every region on the way to the target: its ground, what slows the army there, and the time it takes. */
+function roadCard(d: MarchDraft, map: SeasonMapView): Block | null {
+  const legs = d.preview?.legs ?? d.road;
+  if (!legs?.length || legs.at(-1)?.regionId !== d.target) return null;
+  const timed = d.preview?.legs;
+  const total = timed?.every((l) => l.ms !== undefined) ? timed.reduce((s, l) => s + (l.ms ?? 0), 0) : null;
+  return {
+    k: 'card',
+    // Parentheses, not "·": beside Arabic digits the dot reads as a zero.
+    title: `الطريق: ${regionCount(legs.length)}${total === null ? '' : ` (${durationText(total)})`}`,
+    children: legs.map((leg, i): Block => {
+      const terrain = map.regions.find((r) => r.id === leg.regionId)?.terrain;
+      const ms = timed?.[i]?.ms;
+      return {
+        k: 'row',
+        title: `${name(map, leg.regionId)}${i === legs.length - 1 ? ' (الهدف)' : ''}`,
+        subtitle: [
+          terrain ? TERRAIN_NAME[terrain] : 'أرض مجهولة',
+          ...(leg.river ? ['عبور نهر'] : []),
+          ...(leg.river || terrain === 'mountain' ? ['بيبطّأ الجيش'] : []),
+        ].join(' · '),
+        value: ms === undefined ? (d.preview ? '' : '…') : durationText(ms),
+        h: 56,
+      };
+    }),
+  };
+}
+
 /** The setup sheet, opened once a target is picked on the map. */
 export function marchSheet(ui: MarchUi): PanelModel {
   const { map, draft: d } = ui;
@@ -180,6 +224,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
       ],
     });
   }
+  const road = roadCard(d, map);
+  if (road) blocks.push(road);
   blocks.push({ k: 'heading', text: 'الجنود' });
   let any = false;
   if (ui.army)
@@ -344,6 +390,14 @@ export function marchSheet(ui: MarchUi): PanelModel {
       size: 15,
       tone: 'ink',
     });
+    const { slow } = d.preview;
+    if (slow)
+      blocks.push({
+        k: 'text',
+        text: `الأبطأ: ${slow.units.map((u) => UNIT_PLURAL[u]).join(' و')}. من ${slow.units.length > 1 ? 'غيرهم' : 'غيره'} يوصل بعد ${durationText(slow.arrivesAt - ui.now)}`,
+        size: 14,
+        tone: 'ink',
+      });
     if (d.preview.truceHours > 0)
       blocks.push({
         k: 'text',
@@ -354,9 +408,10 @@ export function marchSheet(ui: MarchUi): PanelModel {
     if (owner)
       blocks.push({
         k: 'text',
-        text: d.redirect
-          ? `${owner.name} هيتحذّر أول ما تأكّد الهجوم، ويقدر يعدّل دفاعه.`
-          : `${owner.name} هيعرف قبل ما توصل بـ ${arDigits(3)} ساعات، وممكن يعدّل دفاعه.`,
+        text:
+          d.redirect || map.season?.dailyClash
+            ? `${owner.name} هيتحذّر أول ما تأكّد الهجوم، ويقدر يعدّل دفاعه.`
+            : `${owner.name} هيعرف قبل ما توصل بـ ${durationText(realHoursMs(seasonClock(), GUARANTEED_WARNING_HOURS))}، وممكن يعدّل دفاعه.`,
         size: 14,
         tone: 'muted',
       });

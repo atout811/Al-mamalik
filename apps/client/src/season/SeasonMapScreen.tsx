@@ -1487,6 +1487,7 @@ export function SeasonMapScreen({
       ...draft,
       campaignId: undefined,
       target,
+      road: undefined,
       goal: goals.occupy ? 'occupy' : goals.raid ? 'raid' : null,
       raidAction: 'loot',
       burn: null,
@@ -1586,6 +1587,7 @@ export function SeasonMapScreen({
                 ? {
                     ...x,
                     preview,
+                    road: preview.legs,
                     previewFailed: null,
                   }
                 : x,

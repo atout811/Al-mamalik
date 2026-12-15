@@ -27,7 +27,8 @@ describe('free armies', () => {
 
   it('scales own-land moves using the slowest unit and applies no truce delay', () => {
     const clock = { speed: 4, truce: true };
-    expect(ownLandMoveMs(2, { levy: 1, healer: 1 }, clock)).toBe(2_250_000);
+    expect(ownLandMoveMs(2, { levy: 1, healer: 1 }, clock)).toBe(1_800_000);
+    expect(ownLandMoveMs(1, { levy: 1, catapult: 1 }, clock)).toBe(1_200_000);
     expect(ownLandMoveMs(1, { healer: 0, archer: 1 }, clock)).toBe(900_000);
     expect(ownLandMoveMs(1, {}, clock)).toBeNull();
   });

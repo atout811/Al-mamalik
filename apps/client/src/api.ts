@@ -6,6 +6,8 @@ import type {
   BattleLog,
   BanditLootEffect,
   SiegeLog,
+  MarchDrag,
+  MarchLeg,
   ApiErrorCode,
   BattleEstimate,
   RefusalDetails,
@@ -620,6 +622,8 @@ const realApi = {
         path: string[];
         arrivesAt: number;
         truceHours: number;
+        slow?: MarchDrag;
+        legs?: MarchLeg[];
         pactPartner?: string;
         pactId?: string;
       };
@@ -636,6 +640,8 @@ const realApi = {
         path: string[];
         arrivesAt: number;
         truceHours: number;
+        slow?: MarchDrag;
+        legs?: MarchLeg[];
         pactPartner?: string;
         pactId?: string;
       };

@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { pathHours } from '../army/march.ts';
 import { MARCH_RULES } from '../config/march.ts';
 import { isTruce } from '../time/truce.ts';
 import {
   afterFight,
   armyMarchHours,
+  armyMarchSpeed,
   armyPosition,
   armyTotal,
   carryCapacity,
   droppedLevel,
   legEndsAt,
   lootPlan,
+  marchDrag,
+  marchLegs,
   planMarchGoal,
   planMarchTimes,
   recallPlan,
@@ -29,13 +33,13 @@ describe('march time', () => {
   it('the slowest unit sets the pace and no march is shorter than 3 hours', () => {
     expect(armyMarchHours(1, { levy: 10 })).toBe(3);
     expect(armyMarchHours(9, { levy: 10 })).toBe(9);
-    expect(armyMarchHours(9, { levy: 10, healer: 2 })).toBeCloseTo(9 / 0.8);
+    expect(armyMarchHours(9, { levy: 10, catapult: 2 })).toBeCloseTo(9 / 0.75);
     expect(() => armyMarchHours(3, {})).toThrow();
   });
 
   it('arrives when the clock says, with the warning 3 h before', () => {
-    const t = planMarchTimes(cairo(10), 8, { spearman: 10, levy: 5 });
-    expect(t.arrivesAt - cairo(10)).toBeCloseTo((8 / 0.9) * H, -3);
+    const t = planMarchTimes(cairo(10), 8, { catapult: 10, levy: 5 });
+    expect(t.arrivesAt - cairo(10)).toBeCloseTo((8 / 0.75) * H, -3);
     expect(t.arrivesAt - t.warnAt).toBe(3 * H);
   });
 
@@ -60,6 +64,64 @@ describe('march time', () => {
     const t = planMarchTimes(cairo(12), 1, { levy: 10 });
     expect(t.warnAt).toBe(cairo(12));
     expect(t.arrivesAt).toBe(cairo(15));
+  });
+});
+
+describe('marchDrag', () => {
+  const fast = { speed: 8, truce: false };
+  it('names the slowest unit and when the rest would arrive without it', () => {
+    const units = { levy: 13, swordsman: 28, spearman: 18, archer: 20, catapult: 2 };
+    const route = 3.5 / 0.75; // one mountain road
+    expect(planMarchTimes(cairo(12), route, units, fast).arrivesAt - cairo(12)).toBe(2_800_000); // 46.7 min
+    const drag = marchDrag(cairo(12), route, units, fast);
+    expect(drag?.units).toEqual(['catapult']);
+    expect(((drag?.arrivesAt ?? 0) - cairo(12)) / 60_000).toBeCloseTo(35, 2);
+  });
+
+  it('never blames foot soldiers, even beside cavalry', () => {
+    expect(marchDrag(cairo(12), 8, { levy: 5, archer: 5, cavalry: 5 })).toBeNull();
+  });
+
+  it('every foot soldier walks at the same pace; cavalry is faster and the catapult slower', () => {
+    for (const unit of ['levy', 'swordsman', 'spearman', 'archer', 'healer'] as const)
+      expect(armyMarchSpeed({ [unit]: 1 })).toBe(1);
+    expect(armyMarchSpeed({ cavalry: 1 })).toBeGreaterThan(1);
+    expect(armyMarchSpeed({ catapult: 1 })).toBeLessThan(1);
+  });
+
+  it('is null when the whole army walks at one pace, or the minimum march hides the difference', () => {
+    expect(marchDrag(cairo(12), 8, { catapult: 5 })).toBeNull();
+    expect(marchDrag(cairo(12), 8, { levy: 5, archer: 5 })).toBeNull();
+    expect(marchDrag(cairo(12), 1, { levy: 5, catapult: 1 })).toBeNull();
+  });
+});
+
+describe('marchLegs', () => {
+  const regions = [
+    { id: 'a', terrain: 'plains' as const },
+    { id: 'b', terrain: 'plains' as const },
+    { id: 'c', terrain: 'mountain' as const },
+  ];
+  const edges = [
+    { a: 'a', b: 'b', crossesRiver: false },
+    { a: 'c', b: 'b', crossesRiver: true },
+  ];
+  const path = ['a', 'b', 'c'];
+  const cum = pathHours(regions, edges, path);
+
+  it('splits the walk by terrain and river, and the parts add up', () => {
+    const legs = marchLegs(path, cum, edges, 80 * 60_000);
+    expect(legs.map((l) => [l.regionId, l.river])).toEqual([
+      ['b', false],
+      ['c', true],
+    ]);
+    expect(legs.map((l) => Math.round((l.ms ?? 0) / 60_000))).toEqual([30, 50]);
+  });
+
+  it('counts only what is left of the first road, and gives no times for a clash arrival', () => {
+    const legs = marchLegs(path, cum, edges, 65 * 60_000, 0.5);
+    expect(legs.map((l) => Math.round((l.ms ?? 0) / 60_000))).toEqual([15, 50]);
+    expect(marchLegs(path, cum, edges, null)[0]).toEqual({ regionId: 'b', river: false });
   });
 });
 

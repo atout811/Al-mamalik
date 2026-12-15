@@ -5,14 +5,14 @@
 import type { SimUnit } from './battleSim.ts';
 
 export const MARCH_RULES = {
-  /** Relative pace per unit; the army walks at its slowest unit's pace (GDD §7). 1 = normal infantry. */
+  /** Relative pace per unit; the army walks at its slowest unit's pace (GDD §7). 1 = every foot soldier; only heavy gear is slower. */
   unitSpeed: {
     levy: 1,
-    spearman: 0.9,
+    spearman: 1,
     swordsman: 1,
     archer: 1,
-    healer: 0.8,
-    catapult: 0.6,
+    healer: 1,
+    catapult: 0.75,
     cavalry: 1.2,
   } as Readonly<Record<SimUnit, number>>,
   /** What one soldier carries home when a raid loots (total over all resources). */
