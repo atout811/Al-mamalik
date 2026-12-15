@@ -223,6 +223,73 @@ describe('Combat V5 units, abilities and synergies', () => {
   });
 });
 
+describe('Combat V5 healer movement', () => {
+  const arena = blankArena(buildArenaV5({ terrain: 'plain', key: 'healer' }));
+  const target: SimV5Side = { squads: [{ unit: 'levy', size: 60, x: 18, y: 8, order: 'hold' }] };
+  type Squads = SimV5Side['squads'];
+  const run = (squads: Squads): SimV5Log => {
+    const { log } = simulateBattleV5({ squads }, target, arena, 'healer', fixedCfg());
+    checkLogV5(log);
+    return log;
+  };
+  const cheb = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
+    Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+  const firstWoundT = (log: SimV5Log): number =>
+    log.events.find((e) => e.kind === 'hit' && e.dmg > 0 && log.squads[e.target]?.side === 'attacker')?.t ??
+    Infinity;
+  /** Where squad `id` stands (or is stepping to) just before `t`. */
+  const posAt = (log: SimV5Log, id: number, t: number): { x: number; y: number } => {
+    const start = log.squads[id] as { x: number; y: number };
+    let at = { x: start.x, y: start.y };
+    for (const e of log.events) if (e.kind === 'move' && e.s === id && e.t < t) at = e.to;
+    return at;
+  };
+
+  it('marches with the infantry before anyone is wounded, past the archers and catapults beside it', () => {
+    const log = run([
+      { unit: 'swordsman', size: 30, x: 18, y: 35 },
+      { unit: 'archer', size: 15, x: 15, y: 41, order: 'hold' },
+      { unit: 'catapult', size: 5, x: 21, y: 41, order: 'hold' },
+      { unit: 'healer', size: 10, x: 18, y: 41 },
+    ]);
+    const t = firstWoundT(log);
+    expect(t).toBeLessThan(Infinity);
+    // It starts 6 cells behind; the gap must not grow during the whole advance (over 20 cells).
+    expect(posAt(log, 0, t).y).toBeLessThan(15);
+    expect(cheb(posAt(log, 3, t), posAt(log, 0, t))).toBeLessThanOrEqual(6);
+    const firstHeal = log.events.find((e) => e.kind === 'heal');
+    expect(firstHeal?.kind === 'heal' && firstHeal.target).toBe(0);
+    expect((firstHeal?.t ?? Infinity) - t).toBeLessThanOrEqual(2000);
+  });
+
+  it.each(['swordsman', 'spearman', 'levy'] as const)('counts %s as infantry', (unit) => {
+    const log = run([
+      { unit, size: 30, x: 18, y: 35 },
+      { unit: 'archer', size: 15, x: 15, y: 41, order: 'hold' },
+      { unit: 'healer', size: 10, x: 18, y: 41 },
+    ]);
+    const t = firstWoundT(log);
+    expect(cheb(posAt(log, 2, t), posAt(log, 0, t))).toBeLessThanOrEqual(6);
+  });
+
+  it('stays beside any other ally when the army has no infantry', () => {
+    const log = run([
+      { unit: 'cavalry', size: 10, x: 18, y: 35 },
+      { unit: 'archer', size: 15, x: 15, y: 41, order: 'hold' },
+      { unit: 'healer', size: 10, x: 18, y: 41 },
+    ]);
+    expect(posAt(log, 2, firstWoundT(log))).toEqual({ x: 18, y: 41 });
+  });
+
+  it('a healer ordered to hold does not follow the infantry', () => {
+    const log = run([
+      { unit: 'swordsman', size: 30, x: 18, y: 35 },
+      { unit: 'healer', size: 10, x: 18, y: 41, order: 'hold' },
+    ]);
+    expect(log.events.some((e) => e.kind === 'move' && e.s === 1)).toBe(false);
+  });
+});
+
 describe('Combat V5 terrain and forts', () => {
   const base = buildArenaV5({ terrain: 'plain', key: 'scenario' });
   /** Both bands reach into the middle, so a ranged duel can start at a chosen distance. */

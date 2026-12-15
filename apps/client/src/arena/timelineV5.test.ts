@@ -39,13 +39,23 @@ describe('sampleV5', () => {
       expect(s.men).toBe(src.size);
     }
     const end = sampleV5(log, log.durationMs);
-    const last = new Map<number, { x: number; y: number }>();
-    for (const e of log.events) if (e.kind === 'move') last.set(e.s, e.to);
-    expect(last.size).toBeGreaterThan(0);
-    for (const [id, to] of last) {
+    const last = new Map<number, Extract<SimV5Event, { kind: 'move' }>>();
+    for (const e of log.events) if (e.kind === 'move') last.set(e.s, e);
+    let arrived = 0;
+    for (const [id, { from, to, arriveT }] of last) {
       const s = end.squads[id]!;
-      expect([s.x, s.y]).toEqual([to.x, to.y]);
+      if (arriveT <= log.durationMs) {
+        arrived++;
+        expect([s.x, s.y]).toEqual([to.x, to.y]);
+        continue;
+      }
+      // The battle ended during this step: the squad is still between the two cells.
+      for (const k of ['x', 'y'] as const) {
+        expect(s[k]).toBeGreaterThanOrEqual(Math.min(from[k], to[k]));
+        expect(s[k]).toBeLessThanOrEqual(Math.max(from[k], to[k]));
+      }
     }
+    expect(arrived).toBeGreaterThan(0);
   });
 
   it('interpolates between from and to while a step is in flight', () => {

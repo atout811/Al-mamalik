@@ -860,3 +860,8 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 ## 2026-12-15 — Immediate attack warning at departure (owner decision)
 
 - Hesham: attack warnings must fire immediately when the attack is sent, not 3 game hours before arrival (which shrinks to ~22.5 real minutes at ×8 speed and makes moving troops to defend impossible). `planMarchTimes` now sets `warnAt = departAt` so every player-targeted march warns at once, matching daily-clash and redirect marches. `MIN_MARCH_HOURS` (3 game hours) stays unchanged. Supersedes the delayed 3-hour warning line on the attack card from `fix/march-card-pace` (2026-12-15).
+
+## 2026-12-15 — Combat V5 healers march with the infantry (owner approved)
+
+- Hesham approved: while nobody is wounded, a Combat V5 healer stays close to the nearest infantry squad (swordsman, spearman or levy) from the start of the battle. Before, any ally beside it was enough, so it waited behind with the archers and arrived after the fight.
+- When no infantry is left, it stays beside any other ally, as before (chosen by Claude). A healer told to hold still holds. Heal range, heal amount and costs do not change.

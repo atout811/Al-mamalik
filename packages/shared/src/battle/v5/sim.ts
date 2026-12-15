@@ -154,6 +154,7 @@ export function simulateBattleV5(
     base.multiCounters ? (base.multiCounters[a]?.includes(b) ?? false) : base.counters[a] === b;
   const isMeleeUnit = (u: SimUnit): boolean =>
     u === 'levy' || u === 'swordsman' || u === 'spearman' || u === 'cavalry';
+  const isInfantry = (u: SimUnit): boolean => u === 'swordsman' || u === 'spearman' || u === 'levy';
   const minRangeOf = (u: SimUnit): number => (u === 'catapult' ? cfg.minRangeCells : 0);
 
   const rng = createRng(seed);
@@ -876,7 +877,11 @@ export function simulateBattleV5(
 
     if (!holds(s)) {
       const allies = field().filter((a) => a.side === s.side && a !== s && a.unit !== 'healer');
-      const goalSet = wounded.length > 0 ? wounded : allies;
+      // Nobody wounded yet: march with the nearest infantry, so the healer is in reach when the line is hit.
+      // With no infantry left on the field, stay beside any other ally.
+      const infantry = allies.filter((a) => isInfantry(a.unit));
+      const escorted = infantry.length > 0 ? infantry : allies;
+      const goalSet = wounded.length > 0 ? wounded : escorted;
       const reach = wounded.length > 0 ? reachH : K;
       const isGoal = (x: number, y: number, t: Squad): boolean => dist(x, y, t.x, t.y) <= reach;
       if (goalSet.length > 0 && !goalSet.some((t) => isGoal(s.x, s.y, t))) {
