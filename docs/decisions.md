@@ -880,3 +880,12 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 - Hesham chose to let free slots hold a farm, lumber camp, quarry or iron mine at the output of a **1-star site**. Gold mines are excluded so the map's gold veins stay rare.
 - Chosen by Claude: same cost, time and max level as on a site; one of each kind per region (the existing slot rule); demolishing is refused while the building has an order or its barracks is training.
 - Hesham approved the quiet demolish button: ink outline with red text, solid red only while it waits for the confirming tap.
+
+## 2026-12-16 — Season lengths and one night truce (owner decision)
+
+- Players found 21 days too long and had to divide the shown times by 8 in fast seasons. Hesham chose a **7-day season as the default**, with **14 and 21** as the other options. There is no speed choice any more: the length sets the pace (×3, ×1.5, ×1) and every time shown is real time. The full table is in GDD §3.
+- Attacks on players take at least 3 real hours at every length. Stockpile, shield, pact and offer hours are also real hours.
+- **Night truce:** no battles between players from 02:00 to 09:00 Cairo, the same for everyone. Building, training, moving, bandit attacks and sending attacks keep working. An attack on a player that would land inside it is fought at 09:00, shown before sending. This replaces the 01:00–09:00 truce that stopped armies.
+- Not chosen: a personal truce window for each player. Hesham did not like it.
+- Battles stay resolved on arrival in these seasons; the 21:00 daily clash stays an opt-in flag.
+- Chosen by Claude: market prices move more slowly when income is higher, so the market keeps the same weight at each length. Running seasons keep their old clock. A lobby that has not started moves to the 7-day default.

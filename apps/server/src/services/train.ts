@@ -12,7 +12,7 @@ import {
   stockAt,
   stockShortfall,
   trainMs,
-  realHoursMs,
+  fixedHoursMs,
   realMs,
   trainRefund,
   type SimCounts,
@@ -408,7 +408,7 @@ export async function completeDesertion(
      where r.owner_kingdom_id = $1 and g.count > 0 for update of g`,
     [kingdomId],
   );
-  const SIX_HOURS = realHoursMs(await kingdomClock(tx, kingdomId), 6);
+  const SIX_HOURS = fixedHoursMs(await kingdomClock(tx, kingdomId), 6);
   let lost = 0;
   for (const g of garrisons) {
     const n = desertionLoss(g.count);
@@ -485,10 +485,10 @@ export async function completeGoldWarning(
   if (!kingdomId) throw new Error('gold_low: payload has no kingdomId');
   const stock = await lockStock(tx, kingdomId);
   const clock = await kingdomClock(tx, kingdomId);
-  const SIX_HOURS = realHoursMs(clock, 6);
+  const SIX_HOURS = fixedHoursMs(clock, 6);
   const out = runsOutAt(stock.gold, firesAt);
   // Not running out, still far off, or already gone (the desertion card covers that).
-  if (out === null || out <= firesAt || out - firesAt > realHoursMs(clock, GOLD_WARNING_HOURS + 0.5)) return;
+  if (out === null || out <= firesAt || out - firesAt > fixedHoursMs(clock, GOLD_WARNING_HOURS + 0.5)) return;
   const ref = `low:${Math.floor(firesAt / SIX_HOURS)}`;
   const [seen] = await tx.query<{ n: number }>(
     `select count(*)::int as n from inbox_items where kingdom_id = $1 and kind = 'wages' and ref = $2`,

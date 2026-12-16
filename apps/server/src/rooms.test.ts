@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { isInviteCode, MAPGEN, ROOM, type SeasonMapView } from '@mamalik/shared';
+import {
+  isInviteCode,
+  MAPGEN,
+  NEW_SEASON_SETTINGS,
+  pacedSettings,
+  ROOM,
+  seasonEndFor,
+  type SeasonMapView,
+} from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -332,7 +340,7 @@ describe('rooms', () => {
     expect(res.statusCode).toBe(200);
     const view = res.json().room as Lobby;
     expect(view.season?.status).toBe('active');
-    expect(view.season?.endsAt).toBe(NOW + ROOM.seasonDays * 86_400_000);
+    expect(view.season?.endsAt).toBe(seasonEndFor(NEW_SEASON_SETTINGS, NOW));
     expect(view.season?.myKingdomId).toBeTruthy();
 
     const map = (await app.inject({ method: 'GET', url: `/rooms/${room.id}/map`, headers: as(B) })).json()
@@ -435,11 +443,9 @@ describe('rooms', () => {
     const room = await roomOfThree();
     const set = (who: string, payload: object) =>
       app.inject({ method: 'POST', url: `/rooms/${room.id}/settings`, headers: as(who), payload });
-    expect((await lobby(A, room.id)).json().room.season.settings).toEqual({
-      days: 21,
-      speed: 1,
-      truce: true,
-    });
+    expect((await lobby(A, room.id)).json().room.season.settings).toEqual(NEW_SEASON_SETTINGS);
+    expect((await set(A, { days: 14 })).json().room.season.settings).toEqual(pacedSettings(14));
+    expect((await set(A, { combatV5: true })).json().room.season.settings).toEqual(pacedSettings(14));
     expect((await set(B, { days: 7 })).statusCode).toBe(403);
     expect((await set(A, { days: 30 })).json().error).toBe('bad_days');
     expect((await set(A, { speed: 3 })).json().error).toBe('bad_speed');

@@ -4,6 +4,7 @@
  */
 import {
   clockOf,
+  daySpeed,
   battleSimFor,
   seasonCombatV2,
   seasonCombatV3,
@@ -45,7 +46,7 @@ export async function seasonClashClock(
     return null;
   return {
     startsAt: row.starts_at.getTime(),
-    speed: seasonSettingsFrom(row.config).speed,
+    speed: daySpeed(seasonSettingsFrom(row.config)),
     endsAt: row.ends_at?.getTime() ?? null,
   };
 }

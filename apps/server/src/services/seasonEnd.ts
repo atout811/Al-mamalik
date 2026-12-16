@@ -6,6 +6,7 @@ import {
   freezeStock,
   journalDayKey,
   seasonDayInfo,
+  daySpeed,
   seasonSettingsFrom,
   seasonStory,
   arabicDigits,
@@ -234,9 +235,9 @@ export async function completeSeasonEnd(
     })),
     betrayals.map((b) => ({ betrayerId: b.betrayer_id, succeeded: succeeded(b) })),
   );
-  const { speed, days } = seasonSettingsFrom(season.config);
+  const clock = seasonSettingsFrom(season.config);
   const dayOf = (at: Date) =>
-    seasonDayInfo({ startsAt: season.starts_at.getTime(), endsAt: end, clock: { speed } }, at.getTime()).day;
+    seasonDayInfo({ startsAt: season.starts_at.getTime(), endsAt: end, clock }, at.getTime()).day;
   const nameOf = (id: string | null) => ranking.find((r) => r.kingdomId === id)?.name ?? null;
   const story = seasonStory({
     standings,
@@ -256,7 +257,7 @@ export async function completeSeasonEnd(
     })),
   });
   const data: JournalData = {
-    dayNumber: days,
+    dayNumber: clock.days,
     finalStandings: standings,
     story,
     ranking,
@@ -272,7 +273,7 @@ export async function completeSeasonEnd(
     [
       seasonId,
       FINAL_JOURNAL_KIND,
-      journalDayKey(speed, season.starts_at.getTime(), end),
+      journalDayKey(daySpeed(clock), season.starts_at.getTime(), end),
       formatFinalJournal(standings, story),
       JSON.stringify(data),
       publishedAt,

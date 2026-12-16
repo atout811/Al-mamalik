@@ -161,7 +161,9 @@ function attackBlocks(
   if (f.truce && f.option.kind === 'attack')
     out.push({
       k: 'text',
-      text: `الهدنة دلوقتي: الجيش هيقف لحد ${arDigits(9)} الصبح.`,
+      text: f.pacedTruce
+        ? `هدنة الليل شغالة: لو بعت هجوم على لاعب وهيوصل قبل ${arDigits(9)} الصبح، المعركة تبدأ الساعة ${arDigits(9)}.`
+        : `الهدنة دلوقتي: الجيش هيقف لحد ${arDigits(9)} الصبح.`,
       tone: 'gold',
       size: 14,
     });
@@ -196,6 +198,8 @@ export function regionCardModel(
       onArmies?: () => void;
       /** Info only: an army sent now waits for the end of the night truce. */
       truce: boolean;
+      /** A paced season: only attacks on players wait, nobody halts on the road. */
+      pacedTruce?: boolean;
     };
   },
   /** Own region card: jump helpers + fallback when no troops exist. */

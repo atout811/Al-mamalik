@@ -8,6 +8,7 @@ import {
   STOCK_RESOURCES,
   STOCK_RESOURCE_NAMES,
   STOCKPILE,
+  fixedHoursMs,
   type KingdomEconomyView,
   type StockCost,
   type StockResource,
@@ -19,6 +20,7 @@ import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText, num, rateText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
+import { seasonClock } from './seasonClock.ts';
 import { HUD_MAX_W } from './hudLayout.ts';
 import { netWords } from './trainView.ts';
 
@@ -488,7 +490,7 @@ export function stockSheet(
       ...upkeepBlocks(economy),
       {
         k: 'text',
-        text: `المخزن بيشيل ${arDigits(STOCKPILE.hours)} ساعة إنتاج. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,
+        text: `المخزن بيشيل إنتاج ${durationText(fixedHoursMs(seasonClock(), STOCKPILE.hours))}. لما مورد يتملى، إنتاجه بيقف لحد ما تصرف منه. المخزن (المبنى) بيكبّره.`,
         tone: 'muted',
         size: 14,
       },

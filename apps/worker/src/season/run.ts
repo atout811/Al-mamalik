@@ -1,5 +1,5 @@
 /**
- * Headless bot season: `pnpm playtest:season [--players 6] [--seed 1] [--days 21] [--out dir]`.
+ * Headless bot season (7, 14 or 21 days play the real season; any other length plays base numbers): `pnpm playtest:season [--players 6] [--seed 1] [--days 21] [--out dir]`.
  * In-process PGlite + the real Fastify app (inject), a fake clock stepped one hour at a time. No ports.
  */
 import { fileURLToPath } from 'node:url';
@@ -101,12 +101,16 @@ const start = await app.inject({
 if (start.statusCode !== 200) throw new Error(`start failed: ${start.body}`);
 const ctx: Ctx = { app, roomId: room.id, now: () => clock, combatV5 };
 for (const b of bots) b.kingdomId = (await getMap(ctx, b)).myKingdomId ?? '';
-const seasonRows = await db.query<{ id: string }>('select id from seasons where room_id = $1', [room.id]);
+const seasonRows = await db.query<{ id: string; ends_at: Date }>(
+  'select id, ends_at from seasons where room_id = $1',
+  [room.id],
+);
 const seasonId = seasonRows[0]?.id ?? '';
 
 const dayRows: DayRow[] = [];
 const violations: string[] = [];
-const hours = days * 24;
+/** A 7, 14 or 21 day season ends at 22:00 on its last day, so its last day is a short one. */
+const hours = Math.ceil(((seasonRows[0]?.ends_at.getTime() ?? T0 + days * 24 * HOUR) - T0) / HOUR);
 let lastBattleCheck = '1970-01-01T00:00:00Z';
 const battleFacts = new Map<string, { fort: number }>();
 for (let h = 1; h <= hours; h++) {
@@ -129,8 +133,8 @@ for (let h = 1; h <= hours; h++) {
     if (!battleFacts.has(f.id)) battleFacts.set(f.id, { fort: f.fort ?? 0 });
     if (f.created_at.toISOString() > lastBattleCheck) lastBattleCheck = f.created_at.toISOString();
   }
-  if (h % 24 === 0) {
-    const day = h / 24;
+  if (h % 24 === 0 || h === hours) {
+    const day = Math.ceil(h / 24);
     const maps: SeasonMapView[] = [];
     for (const b of bots) maps.push(await getMap(ctx, b));
     const row = await collectStats(db, seasonId, day, clock, bots, maps);

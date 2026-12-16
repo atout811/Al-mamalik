@@ -9,7 +9,8 @@ import {
   betrayalMarkEnd,
   pactActionError,
   pactNoticeEnd,
-  realHoursMs,
+  fixedHoursMs,
+  paceRules,
   scoutError,
   scoutReport,
   shieldActivationError,
@@ -93,11 +94,12 @@ export async function changeShield(db: Db, kingdomId: string, action: 'activate'
          and (a.kingdom_id = $1 or r.owner_kingdom_id = $1) limit 1`,
       [kingdomId, seasonId],
     );
-    const problem = shieldActivationError(shield.shield_blocks_used, active, Boolean(marching));
+    const clock = await seasonClock(tx, seasonId);
+    const problem = shieldActivationError(shield.shield_blocks_used, active, Boolean(marching), clock);
     if (problem) throw new ApiError(409, problem);
     if (until !== null) await endShield(tx, kingdomId, shield.shield_blocks_used, until);
     const block = shield.shield_blocks_used + 1;
-    const endsAt = now + realHoursMs(await seasonClock(tx, seasonId), ABSENCE_SHIELD.blockHours);
+    const endsAt = now + fixedHoursMs(clock, ABSENCE_SHIELD.blockHours);
     await tx.query('update kingdoms set shield_until = $2, shield_blocks_used = $3 where id = $1', [
       kingdomId,
       iso(endsAt),
@@ -323,7 +325,10 @@ export async function proposePact(db: Db, kingdomId: string, cmd: ProposePactCom
     const current = await findActivePact(tx, seasonId, kingdomId, otherId, now);
     const upgradeOf =
       current && !current.notice_at && pactRank[cmd.kind] > pactRank[current.kind] ? current.id : null;
-    const expiresAt = now + realHoursMs(await seasonClock(tx, seasonId), NON_AGGRESSION.proposalHours);
+    const clock = await seasonClock(tx, seasonId);
+    if (!(paceRules(clock).pactHours as readonly number[]).includes(cmd.hours))
+      throw new ApiError(400, 'bad_request');
+    const expiresAt = now + fixedHoursMs(clock, NON_AGGRESSION.proposalHours);
     const [pact] = await tx.query<TreatyRow>(
       `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, proposal_ends_at, kind, upgrade_of)
        values ($1, $2, $3, $4, $5, $6, $7) returning *`,
@@ -404,7 +409,7 @@ export async function respondToPact(
     } else {
       if (pact.upgrade_of && !isUpgrade) throw new ApiError(409, 'pact_unavailable');
       await checkAllianceLimits(tx, seasonId, pact, current, now);
-      const endsAt = now + realHoursMs(clock, pact.duration_hours);
+      const endsAt = now + fixedHoursMs(clock, pact.duration_hours);
       if (current && isUpgrade) {
         const upgradedEnd = Math.max(current.ends_at?.getTime() ?? 0, endsAt);
         await tx.query('update treaties set kind = $2, ends_at = $3 where id = $1', [

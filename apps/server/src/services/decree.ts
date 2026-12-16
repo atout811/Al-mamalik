@@ -1,6 +1,6 @@
 import {
   decreeForDay,
-  realHoursMs,
+  seasonDayEndsAt,
   seasonDayInfo,
   seasonSettingsFrom,
   type DailyDecree,
@@ -38,7 +38,7 @@ export function seasonDecree(
     total,
     decree: decreeForDay(season.map_seed, day),
     clock,
-    nextAt: startsAt + realHoursMs(clock, day * 24),
+    nextAt: seasonDayEndsAt(clock, startsAt, day),
   };
 }
 
@@ -61,7 +61,7 @@ export async function scheduleDecree(
   endsAt: number,
   clock: SeasonClock,
 ) {
-  const at = startsAt + realHoursMs(clock, 24);
+  const at = seasonDayEndsAt(clock, startsAt, 1);
   await scheduleBoundary(tx, seasonId, kingdomId, at, endsAt);
 }
 

@@ -10,7 +10,13 @@ import {
   inviteLink,
   JoinRoomCommand,
   ROOM,
-  SEASON_SETTINGS,
+  MIN_MARCH_HOURS,
+  NEW_SEASON_SETTINGS,
+  NIGHT_TRUCE,
+  SEASON_PACES,
+  seasonEndFor,
+  seasonRealMs,
+  STOCKPILE,
   type SeasonSettings,
 } from '@mamalik/shared';
 import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonMapView } from '../api.ts';
@@ -84,25 +90,32 @@ const seasonLine = (r: RoomSummary): string => {
   return `${players} · الموسم ${ar(r.season.number)} شغال`;
 };
 
-/** Real-world length first: "الموسم كله 30 ساعة حقيقية بس (5 أيام جوه اللعبة)" (Arabic-Indic digits). */
+/** "الموسم 7 أيام". A custom test season (not 7, 14 or 21 days) says how long it really lasts. */
 export function seasonLengthText(s: SeasonSettings): string {
-  const days = `${ar(s.days)} ${s.days === 1 ? 'يوم' : s.days <= 10 ? 'أيام' : 'يوم'}`;
-  if (s.speed === 1) return `الموسم كله ${days} حقيقيين`;
-  const hours = Math.round((s.days * 24) / s.speed);
-  const real = hours >= 48 ? `${ar(Math.round(hours / 24))} يوم حقيقي` : `${ar(hours)} ساعة حقيقية`;
-  return `الموسم كله ${real} بس (${days} جوه اللعبة)`;
+  const daysText = (n: number) => `${ar(n)} ${n >= 3 && n <= 10 ? 'أيام' : 'يوم'}`;
+  if (s.paced) return `الموسم ${daysText(s.days)}`;
+  const hours = Math.round(seasonRealMs(s) / 3_600_000);
+  return `موسم تجربة مدته ${hours >= 48 ? daysText(Math.round(hours / 24)) : `${ar(hours)} ساعة`}`;
 }
 
 /** When the season would end if it started now, on the Cairo clock. */
 export function seasonEndIfNowText(s: SeasonSettings, now: number): string {
-  return `لو بدأ دلوقتي هيخلص ${formatGameTime(now + (s.days * 24 * 3_600_000) / s.speed)}`;
+  return `لو بدأ دلوقتي هيخلص ${ar(formatGameTime(seasonEndFor(s, now)))}`;
 }
 
-function seasonPaceText(s: SeasonSettings): string {
-  if (s.speed === 1) return s.truce ? 'موسم عادي.' : 'موسم عادي من غير هدنة الليل.';
-  const cap = Math.round((12 / s.speed) * 60);
-  const capText = cap >= 60 ? `${ar(Math.round(cap / 6) / 10)} ساعة` : `${ar(cap)} دقيقة`;
-  return `كل حاجة أسرع ${ar(s.speed)} مرات: الإنتاج والبنا والمشي. المخزن يتملى في ${capText}.${s.truce ? ' الهدنة شغالة بالليل.' : ''}`;
+/** What the picked length means for play, in real time only (owner decision, 2026-12-16). */
+export function seasonPaceText(s: SeasonSettings): string {
+  if (!s.paced) return 'إعدادات تجربة. اختار مدة من فوق عشان ترجع لموسم عادي.';
+  const feel =
+    s.days === 7
+      ? 'إيقاع سريع: الإنتاج والبنا والتدريب أسرع حاجة.'
+      : s.days === 14
+        ? 'إيقاع متوسط.'
+        : 'إيقاع هادي: الإنتاج والبنا والتدريب على مهلهم.';
+  const truce = s.truce
+    ? ` مفيش معارك بين اللاعبين من ${ar(NIGHT_TRUCE.startHour)} بالليل لـ ${ar(NIGHT_TRUCE.endHour)} الصبح.`
+    : '';
+  return `${feel} المخزن بيشيل إنتاج ${ar(STOCKPILE.hours)} ساعة، وأي هجوم على لاعب بياخد ${ar(MIN_MARCH_HOURS)} ساعات على الأقل.${truce}`;
 }
 
 /** The lobby line under the combat ruleset selector. */
@@ -682,7 +695,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const owner = room.members.find((m) => m.role === 'owner');
   const seatsShown = Math.min(room.maxMembers - count, Math.max(1, short));
 
-  const settings = room.season?.settings ?? { days: ROOM.seasonDays, speed: 1, truce: true };
+  const settings = room.season?.settings ?? NEW_SEASON_SETTINGS;
   const ruleset: RulesetId = rulesetOf(room.season);
   const startArea: Block[] = room.isOwner
     ? [
@@ -772,33 +785,15 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       title: 'إعدادات الموسم',
       children: room.isOwner
         ? [
-            {
-              k: 'stepper',
-              label: 'طول الموسم بأيام اللعبة',
-              value: settings.days,
-              min: SEASON_SETTINGS.days.min,
-              max: SEASON_SETTINGS.days.max,
-              onChange: (days) => void saveSettings({ days }),
-            },
-            { k: 'text', text: 'سرعة الوقت', tone: 'muted', size: 14 },
+            { k: 'text', text: 'مدة الموسم', tone: 'muted', size: 14 },
             {
               k: 'chips',
-              items: SEASON_SETTINGS.speeds.map((speed) => ({
-                label: speed === 1 ? 'عادي' : `×${ar(speed)}`,
-                on: settings.speed === speed,
+              items: SEASON_PACES.map(({ days }) => ({
+                label: days === 7 ? `${ar(days)} أيام` : `${ar(days)} يوم`,
+                on: settings.paced === true && settings.days === days,
                 disabled: busy !== null,
-                // A fast season usually wants the night truce off; the owner can turn it back on.
-                onTap: () =>
-                  void saveSettings(speed > 1 && settings.speed === 1 ? { speed, truce: false } : { speed }),
+                onTap: () => void saveSettings({ days }),
               })),
-            },
-            { k: 'text', text: `هدنة الليل (من ${ar(1)} لـ ${ar(9)} الصبح)`, tone: 'muted', size: 14 },
-            {
-              k: 'chips',
-              items: [
-                { label: 'شغالة', on: settings.truce, onTap: () => void saveSettings({ truce: true }) },
-                { label: 'مقفولة', on: !settings.truce, onTap: () => void saveSettings({ truce: false }) },
-              ],
             },
             { k: 'text', text: 'قواعد المعارك', tone: 'muted', size: 14 },
             {

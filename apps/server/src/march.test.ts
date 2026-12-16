@@ -52,6 +52,13 @@ beforeEach(async () => {
       headers: as(who),
       payload: { code: room.inviteCode },
     });
+  // These rules are written against the base numbers: 21 days, pace 1, the older clock.
+  await app.inject({
+    method: 'POST',
+    url: `/rooms/${roomId}/settings`,
+    headers: as(A),
+    payload: { days: 21, speed: 1 },
+  });
   await app.inject({ method: 'POST', url: `/rooms/${roomId}/start`, headers: as(A) });
   const map = await getMap();
   kA = map.myKingdomId ?? '';

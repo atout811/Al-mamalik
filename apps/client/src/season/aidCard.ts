@@ -1,6 +1,7 @@
 import {
   AID,
   ALL_SIM_UNITS,
+  daySpeed,
   timedActive,
   nextClashAt,
   type DispatchAidCommand,
@@ -153,7 +154,10 @@ export function aidPreviewSheet(
   const source = map.regions.find((region) => region.id === order.fromRegionId);
   const left = (source?.garrison?.[order.unit] ?? 0) - order.count;
   const names = preview.path.map((id) => map.regions.find((region) => region.id === id)?.name ?? 'إقليم');
-  const next = nextClashAt(now, { startsAt: map.season.startsAt, speed: map.season.clock?.speed ?? 1 });
+  const next = nextClashAt(now, {
+    startsAt: map.season.startsAt,
+    speed: daySpeed(map.season.clock ?? { speed: 1 }),
+  });
   const later = preview.clashAt > next;
   const blocks: Block[] = [
     { k: 'heading', text: 'الطريق' },

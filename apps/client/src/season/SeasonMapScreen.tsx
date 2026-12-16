@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ARENA_TERRAIN,
-  isTruce,
+  truceAt,
   seasonDayInfo,
   autoFormation,
   autoFormationV5,
@@ -17,7 +17,7 @@ import {
   expandTemplateV5,
   isCellV5,
   decreeMultiplier,
-  realHoursMs,
+  seasonDayEndsAt,
   shieldRemaining,
   timedActive,
   expandTemplate,
@@ -713,7 +713,7 @@ export function SeasonMapScreen({
     const clock = map.season.clock ?? { speed: 1, truce: true };
     const { day, total } = seasonDayInfo(map.season, from);
     const dayBoundary =
-      map.decree && day < total ? map.season.startsAt + realHoursMs(clock, day * 24) : Infinity;
+      map.decree && day < total ? seasonDayEndsAt(clock, map.season.startsAt, day) : Infinity;
     const deadlines = [
       dayBoundary,
       ...map.kingdoms.flatMap((k) => [k.shieldUntil ?? Infinity, k.betrayalUntil ?? Infinity]),
@@ -2247,7 +2247,6 @@ export function SeasonMapScreen({
         selRegion?.scout,
         canScout,
         now,
-        map.season.clock?.speed ?? 1,
         politicsBusy,
         () =>
           void runPolitics(
@@ -2259,17 +2258,7 @@ export function SeasonMapScreen({
       ),
     );
     if (selRegion?.sharedScout) {
-      politics.push(
-        ...scoutBlocks(
-          selRegion.sharedScout,
-          false,
-          now,
-          map.season.clock?.speed ?? 1,
-          politicsBusy,
-          () => {},
-          'تقرير حليف',
-        ),
-      );
+      politics.push(...scoutBlocks(selRegion.sharedScout, false, now, politicsBusy, () => {}, 'تقرير حليف'));
     }
     if (selRegion?.scout) {
       const recipients = map.kingdoms.filter(
@@ -2353,7 +2342,9 @@ export function SeasonMapScreen({
             ? {
                 foreign: {
                   option: foreign,
-                  truce: isTruce(now),
+                  truce:
+                    truceAt(seasonClock(), now) && (!map.season.clock?.paced || selRegion?.ownerId != null),
+                  pacedTruce: map.season.clock?.paced === true,
                   onAttack: () => attackAt(selected),
                   onArmies: () => {
                     drop();
@@ -2993,7 +2984,7 @@ export function SeasonMapScreen({
               model={{
                 ...shieldSheet(
                   mine.shieldUntil,
-                  map.shieldHoursLeft ?? shieldRemaining(0),
+                  map.shieldHoursLeft ?? shieldRemaining(0, seasonClock()),
                   now,
                   politicsBusy,
                   (action) =>

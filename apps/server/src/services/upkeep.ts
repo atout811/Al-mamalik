@@ -6,7 +6,7 @@ import {
   GOLD_WARNING_HOURS,
   decreeMultiplier,
   type DailyDecree,
-  realHoursMs,
+  fixedHoursMs,
   runsOutAt,
   upkeepPerHour,
   type SimCounts,
@@ -84,7 +84,7 @@ export async function scheduleStarvation(
     [kingdomId],
   );
   if (!k) return;
-  const HOUR = realHoursMs(await kingdomClock(tx, kingdomId), 1);
+  const HOUR = fixedHoursMs(await kingdomClock(tx, kingdomId), 1);
   const earliest = k.last_starved_at ? k.last_starved_at.getTime() + HOUR : 0;
   const at = Math.max(out, earliest, now);
   await tx.query(
@@ -124,7 +124,7 @@ export async function scheduleDesertion(
     [kingdomId],
   );
   if (!k) return;
-  const HOUR = realHoursMs(await kingdomClock(tx, kingdomId), 1);
+  const HOUR = fixedHoursMs(await kingdomClock(tx, kingdomId), 1);
   const earliest = k.last_deserted_at ? k.last_deserted_at.getTime() + HOUR : 0;
   const plan: [string, number, string][] = [
     [

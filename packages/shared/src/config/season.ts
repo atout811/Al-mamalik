@@ -6,12 +6,32 @@ export const SEASON_LENGTH_BY_PLAYERS = [
   { maxPlayers: 4, days: 14 },
   { maxPlayers: 20, days: 21 },
 ] as const;
-/** Room owner's season settings (docs/decisions.md, 2026-12-02): length in game days and game speed. */
+/** Older seasons and test tools only (docs/decisions.md, 2026-12-02): length in game days and game speed. */
 export const SEASON_SETTINGS = {
   days: { min: 1, max: 21, default: 21 },
   /** Game hours per real hour. ×8 makes a 7-day season last about 21 real hours. */
   speeds: [1, 2, 4, 8, 24],
 } as const;
+
+/**
+ * The season lengths a room owner can pick (owner decision, 2026-12-16). Every length plays about the same
+ * economy: production, upkeep, building and training run `pace` times the base numbers. Everything that protects
+ * people with jobs stays in real hours whatever the length: the 12 h stockpile, the 3 h warning, offers, notices,
+ * hunger and unpaid wages. Players never see the pace; every number on screen is real time.
+ */
+export const SEASON_PACES = [
+  { days: 7, pace: 3, shieldBlocks: 1, pactHours: [12, 24, 48] },
+  { days: 14, pace: 1.5, shieldBlocks: 2, pactHours: [24, 48, 72] },
+  { days: 21, pace: 1, shieldBlocks: 2, pactHours: [24, 48, 72] },
+] as const;
+export const DEFAULT_SEASON_DAYS = 7;
+
+/**
+ * Night truce of those seasons (owner decision, 2026-12-16): no battle between players from 02:00 to 09:00 Cairo.
+ * Nothing else stops. An attack on a player that would land inside it is fought at the end.
+ */
+export const NIGHT_TRUCE = { startHour: 2, endHour: 9 } as const;
+
 export const SEASON_LENGTH_DAYS = SEASON_LENGTH_BY_PLAYERS[1].days;
 export const seasonLengthForPlayers = (players: number): number =>
   SEASON_LENGTH_BY_PLAYERS.find((rule) => players <= rule.maxPlayers)?.days ?? SEASON_LENGTH_DAYS;

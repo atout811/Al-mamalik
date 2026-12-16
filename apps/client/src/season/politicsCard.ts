@@ -1,6 +1,8 @@
 import {
   ABSENCE_SHIELD,
+  fixedHoursMs,
   NON_AGGRESSION,
+  paceRules,
   SCOUT,
   timedActive,
   type MapViewKingdom,
@@ -9,8 +11,13 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { durationText } from './economyView.ts';
 import { arrivalText } from './marchView.ts';
+import { seasonClock } from './seasonClock.ts';
 import { UNIT_PLURAL } from './trainView.ts';
+
+/** A rule's hours as the player lives them: a fast test season runs them quicker, a normal one does not. */
+const shownHours = (hours: number): string => durationText(fixedHoursMs(seasonClock(), hours));
 
 export function shieldSheet(
   until: number | null | undefined,
@@ -26,7 +33,7 @@ export function shieldSheet(
     maxHeight: 0.6,
     onClose: close,
     blocks: [
-      { k: 'text', text: `فاضلك ${arDigits(remaining)} ساعة من درع الغياب في الموسم`, size: 16 },
+      { k: 'text', text: `فاضلك ${shownHours(remaining)} من درع الغياب في الموسم`, size: 16 },
       active && until
         ? {
             k: 'text',
@@ -35,7 +42,7 @@ export function shieldSheet(
           }
         : {
             k: 'text',
-            text: `الدرع بيقعد ${arDigits(ABSENCE_SHIELD.blockHours)} ساعة. طول ما هو شغال، محدش يقدر يبعت جيش عليك، وانت كمان ماتقدرش تبعت جيش.`,
+            text: `الدرع بيقعد ${shownHours(ABSENCE_SHIELD.blockHours)}. طول ما هو شغال، محدش يقدر يبعت جيش عليك، وانت كمان ماتقدرش تبعت جيش.`,
             size: 14,
           },
       {
@@ -53,14 +60,13 @@ export function scoutBlocks(
   report: ScoutReport | null | undefined,
   adjacent: boolean,
   now: number,
-  speed: number,
   busy: boolean,
   send: () => void,
   title = 'تقرير الكشّاف',
 ): Block[] {
   const blocks: Block[] = [];
   if (report) {
-    const hours = Math.floor((Math.max(0, now - report.scoutedAt) * speed) / 3_600_000);
+    const hours = Math.floor(Math.max(0, now - report.scoutedAt) / 3_600_000);
     const age =
       hours === 0
         ? 'من أقل من ساعة'
@@ -141,7 +147,7 @@ export function pactSheet(
   busy: boolean,
   kind: PactKind,
   selectKind: (kind: PactKind) => void,
-  propose: (hours: (typeof NON_AGGRESSION.durations)[number], kind: PactKind) => void,
+  propose: (hours: number, kind: PactKind) => void,
   cancel: () => void,
   close: () => void,
 ): PanelModel {
@@ -172,13 +178,12 @@ export function pactSheet(
       },
       {
         k: 'text',
-        text:
-          'لازم الطرف التاني يوافق. الطلب بينتهي بعد ' + arDigits(NON_AGGRESSION.proposalHours) + ' ساعة.',
+        text: 'لازم الطرف التاني يوافق. الطلب بينتهي بعد ' + shownHours(NON_AGGRESSION.proposalHours) + '.',
         size: 14,
       },
-      ...NON_AGGRESSION.durations.map((hours): Block => ({
+      ...paceRules(seasonClock()).pactHours.map((hours): Block => ({
         k: 'button',
-        label: 'ابعت طلب لمدة ' + arDigits(hours) + ' ساعة',
+        label: 'ابعت طلب لمدة ' + shownHours(hours),
         disabled: busy,
         onTap: () => propose(hours, selected),
       })),

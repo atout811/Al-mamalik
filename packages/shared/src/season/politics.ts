@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { SEASON_PACES } from '../config/season.ts';
 import { ABSENCE_SHIELD, NON_AGGRESSION, SCOUT } from '../config/politicsV2.ts';
-import { realHoursMs, type SeasonClock } from '../time/clock.ts';
+import { fixedHoursMs, NORMAL_CLOCK, paceRules, realHoursMs, type SeasonClock } from '../time/clock.ts';
 import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import type { SimCounts } from '../training/training.ts';
 
@@ -10,13 +11,14 @@ export const ShareScoutCommand = z.strictObject({
   recipientId: z.string().uuid(),
 });
 export const ScoutCommand = z.object({ regionId: z.string().uuid() });
-const [short, medium, long] = NON_AGGRESSION.durations;
+/** Every length any season offers; the server also checks the season's own list (`paceRules`). */
+const PACT_HOURS = [...new Set(SEASON_PACES.flatMap((p) => [...p.pactHours]))];
 export const PactKind = z.enum(['nonAggression', 'defensive', 'full']);
 export type PactKind = z.infer<typeof PactKind>;
 
 export const ProposePactCommand = z.object({
   regionId: z.string().uuid(),
-  hours: z.union([z.literal(short), z.literal(medium), z.literal(long)]),
+  hours: z.number().refine((h) => (PACT_HOURS as number[]).includes(h)),
   kind: PactKind.default('nonAggression'),
 });
 export type ProposePactCommand = z.infer<typeof ProposePactCommand>;
@@ -25,12 +27,13 @@ export type PactAction = z.infer<typeof PactActionCommand>['action'];
 
 export const timedActive = (until: number | null, now: number): boolean => until !== null && until > now;
 
-export const shieldRemaining = (used: number): number =>
-  ABSENCE_SHIELD.seasonHours - used * ABSENCE_SHIELD.blockHours;
+/** Hours of absence shield left: one day in a 7-day season, two in longer ones. */
+export const shieldRemaining = (used: number, clock: SeasonClock = NORMAL_CLOCK): number =>
+  Math.max(0, paceRules(clock).shieldBlocks - used) * ABSENCE_SHIELD.blockHours;
 
-export function shieldActivationError(used: number, active: boolean, marching: boolean) {
+export function shieldActivationError(used: number, active: boolean, marching: boolean, clock?: SeasonClock) {
   if (active) return 'shield_already_active';
-  if (shieldRemaining(used) < ABSENCE_SHIELD.blockHours) return 'shield_spent';
+  if (shieldRemaining(used, clock) < ABSENCE_SHIELD.blockHours) return 'shield_spent';
   return marching ? 'shield_armies_marching' : null;
 }
 
@@ -115,7 +118,7 @@ export function pactActionError(
 }
 
 export const pactNoticeEnd = (end: number, now: number, clock: SeasonClock): number =>
-  Math.min(end, now + realHoursMs(clock, NON_AGGRESSION.noticeHours));
+  Math.min(end, now + fixedHoursMs(clock, NON_AGGRESSION.noticeHours));
 
 export const betrayalMarkEnd = (now: number, clock: SeasonClock): number =>
   now + realHoursMs(clock, NON_AGGRESSION.markHours);

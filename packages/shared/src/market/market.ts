@@ -52,17 +52,19 @@ export function sellPayout(resource: MarketResource, alreadySold: number): numbe
 }
 
 /** Price of each of the next `quantity` bundles, in order, and their sum. */
+/** In a faster season both counters move prices `pace` times slower, because income is `pace` times higher. */
 export function quoteBundles(
   side: MarketSide,
   resource: MarketResource,
   alreadyTraded: number,
   quantity: number,
   sizeFactor = 1,
+  pace = 1,
 ): { prices: number[]; total: number } {
   const prices = Array.from({ length: Math.max(0, quantity) }, (_, i) =>
     side === 'buy'
-      ? buyPrice(resource, alreadyTraded + i, sizeFactor)
-      : sellPayout(resource, alreadyTraded + i),
+      ? buyPrice(resource, (alreadyTraded + i) / pace, sizeFactor)
+      : sellPayout(resource, (alreadyTraded + i) / pace),
   );
   return { prices, total: prices.reduce((a, b) => a + b, 0) };
 }
@@ -91,6 +93,8 @@ export interface MarketPlanInput {
   cap: StockAmounts;
   /** `marketSizeFactor` of the kingdom; only buying uses it. */
   sizeFactor?: number;
+  /** The season's pace (`marketPace`). */
+  pace?: number;
   /** The total the player was shown. A buy that now costs more is refused instead of overcharging. */
   maxGold?: number;
 }
@@ -107,6 +111,7 @@ export function planMarketTrade(input: MarketPlanInput): MarketPlan {
     side === 'buy' ? c.bought : c.sold,
     quantity,
     input.sizeFactor,
+    input.pace,
   );
   const units = MARKET.bundle[resource] * quantity;
   if (side === 'buy') {
@@ -153,15 +158,17 @@ export interface MarketView {
   maxQuantity: number;
   /** What the kingdom's size does to its buy prices now (1 = average size). */
   sizeFactor: number;
+  /** How much slower today's trades move the prices (`quoteBundles`). Absent = 1. */
+  pace?: number;
   lines: MarketLine[];
 }
 
-export function marketLines(counters: MarketCounters, sizeFactor = 1): MarketLine[] {
+export function marketLines(counters: MarketCounters, sizeFactor = 1, pace = 1): MarketLine[] {
   return MARKET_RESOURCES.map((resource) => ({
     resource,
     bundle: MARKET.bundle[resource],
-    buyPrice: buyPrice(resource, counters[resource].bought, sizeFactor),
-    sellPayout: sellPayout(resource, counters[resource].sold),
+    buyPrice: buyPrice(resource, counters[resource].bought / pace, sizeFactor),
+    sellPayout: sellPayout(resource, counters[resource].sold / pace),
     bought: counters[resource].bought,
     sold: counters[resource].sold,
   }));

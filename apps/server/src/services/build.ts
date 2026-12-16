@@ -167,10 +167,15 @@ export async function recomputeEconomy(
 ): Promise<KingdomEconomy> {
   const stock = await lockStock(tx, kingdomId);
   const decree = await decreeForKingdom(tx, kingdomId, now);
-  const eco = kingdomEconomy({ ...(await economyInput(tx, kingdomId, now)), decree });
-  // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
-  // A fast test season runs its rates faster in real time; the cap stays in units (time/clock.ts).
   const clock = await kingdomClock(tx, kingdomId);
+  const eco = kingdomEconomy({
+    ...(await economyInput(tx, kingdomId, now)),
+    decree,
+    capPace: clock.paced ? clock.speed : 1,
+  });
+  // The stored rate is production − soldiers' upkeep; the cap still follows production (GDD §5, §7).
+  // A fast test season runs its rates faster in real time while its cap stays in units; a paced season's cap
+  // follows the real rate, so it always holds 12 real hours (time/clock.ts).
   const perGameHour = netRate(eco.ratePerHour, await kingdomUpkeep(tx, kingdomId, decree));
   const perRealHour = Object.fromEntries(
     Object.entries(perGameHour).map(([r, v]) => [r, realRate(clock, v as number)]),

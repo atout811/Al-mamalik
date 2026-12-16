@@ -271,9 +271,10 @@ export async function previewMarch(
   }
   const clock = await seasonClock(db, k.season_id);
   const multiplier = decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march');
-  const times = planMarchTimes(now, route.hours, units, clock, multiplier);
-  const slow = marchDrag(now, route.hours, units, clock, multiplier);
-  const plain = now + (times.travelHours * 3_600_000) / clock.speed;
+  const againstPlayer = target.owner_kingdom_id !== null;
+  const times = planMarchTimes(now, route.hours, units, clock, multiplier, againstPlayer);
+  const slow = marchDrag(now, route.hours, units, clock, multiplier, againstPlayer);
+  const plain = now + times.walkMs;
   return {
     ...pactInfo,
     path: route.path,
@@ -302,7 +303,7 @@ export async function previewArmyAttack(
     const route = await returningRoute(db, army, context, targetRegionId, now);
     const units = await armyUnits(db, armyId);
     if (!armyTotal(units)) throw new ApiError(409, 'bad_units');
-    const times = await redirectAttackTimes(db, army, route, units, now);
+    const times = await redirectAttackTimes(db, army, route, units, now, target.owner_kingdom_id !== null);
     const pact = target.owner_kingdom_id
       ? await findActivePact(db, army.season_id, kingdomId, target.owner_kingdom_id, now)
       : null;
@@ -393,15 +394,16 @@ async function redirectAttackTimes(
   route: RoadRedirect,
   units: SimCounts,
   now: UtcMillis,
+  againstPlayer: boolean,
 ) {
   const clock = await marchClock(db, army.season_id);
   const clash = await seasonClashClock(db, army.season_id);
   const multiplier = decreeMultiplier(await decreeForKingdom(db, army.kingdom_id, now), 'march');
-  const travel = planMarchTimes(now, route.hours, units, clock, multiplier);
+  const travel = planMarchTimes(now, route.hours, units, clock, multiplier, againstPlayer);
   const times = clash ? planDailyClash(now, clash, travel.arrivesAt) : { ...travel, warnAt: now };
   if (clash && clash.endsAt !== null && times.arrivesAt >= clash.endsAt)
     throw new ApiError(409, 'season_closed');
-  const plain = now + (travel.travelHours * 3_600_000) / clock.speed;
+  const plain = now + travel.walkMs;
   return {
     ...times,
     /** Null when the army only fights at the next clash, whatever the walk takes. */
@@ -754,7 +756,7 @@ export async function startMarch(
     const clock = await seasonClock(tx, seasonId);
     const times =
       returning && redirect
-        ? await redirectAttackTimes(tx, returning, redirect, units, now)
+        ? await redirectAttackTimes(tx, returning, redirect, units, now, target.owner_kingdom_id !== null)
         : clash
           ? planDailyClash(
               now,
@@ -767,6 +769,7 @@ export async function startMarch(
               units,
               clock,
               decreeMultiplier(await decreeForKingdom(tx, kingdomId, now), 'march'),
+              target.owner_kingdom_id !== null,
             );
     if (clash && clash.endsAt !== null && times.arrivesAt >= clash.endsAt)
       throw new ApiError(409, 'season_closed');
@@ -941,6 +944,18 @@ export async function recallCampaignMarch(
     await turnHome(tx, a, at);
 }
 
+/**
+ * The most an army needs to walk the road it is on, without a wait for the night truce: the way back never
+ * includes that wait. Only paced seasons need it, because in the others the clock itself stops at night.
+ */
+async function ownWalkMs(tx: Queryable, a: ArmyLeg, clock: SeasonClock): Promise<number | undefined> {
+  const units = await armyUnits(tx, a.id);
+  if (!clock.paced || armyTotal(units) <= 0) return undefined;
+  const cum = await cumulativeHours(tx, a.season_id, a.path);
+  const hours = (cum.at(-1) ?? 0) - a.start_fraction * (cum[1] ?? 0);
+  return planMarchTimes(0, hours, units, clock, 1, true).walkMs;
+}
+
 async function turnHome(tx: Queryable, a: ArmyLeg, now: UtcMillis): Promise<{ arrivesAt: number }> {
   const kingdomId = a.kingdom_id;
   await withdrawCampaignMarch(tx, a.leg_id, kingdomId);
@@ -948,7 +963,13 @@ async function turnHome(tx: Queryable, a: ArmyLeg, now: UtcMillis): Promise<{ ar
     const clash = await seasonClashClock(tx, a.season_id);
     const clock = await seasonClock(tx, a.season_id);
     const cum = await cumulativeHours(tx, a.season_id, a.path);
-    let plan = recallPlan(toTimes(a), cum, now, clash ? { ...clock, truce: false } : clock);
+    let plan = recallPlan(
+      toTimes(a),
+      cum,
+      now,
+      clash ? { ...clock, truce: false } : clock,
+      await ownWalkMs(tx, a, clock),
+    );
     const wasRerouted = a.start_fraction > 0 || a.path[0] !== a.origin_region_id;
     const context = wasRerouted ? await readRedirectMap(tx, a) : null;
     let safeRoute: RoadRedirect | null = null;
@@ -1261,13 +1282,15 @@ async function sendHomeFromTarget(
   loot: Record<string, number>,
 ) {
   const clash = await seasonClashClock(tx, a.season_id);
+  const clock = await seasonClock(tx, a.season_id);
   const back = clash
     ? planDailyClash(a.departs_at.getTime(), clash, a.arrives_at.getTime()).returnsAt
     : returnArrival(
         a.departs_at.getTime(),
         a.arrives_at.getTime(),
         firesAt,
-        await seasonClock(tx, a.season_id),
+        clock,
+        await ownWalkMs(tx, a, clock),
       );
   const ev = await schedule(
     tx,

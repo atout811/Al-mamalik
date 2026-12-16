@@ -13,6 +13,7 @@ import {
   marketSizeFactor,
   nextClashAt,
   planMarketTrade,
+  daySpeed,
   seasonSettingsFrom,
   spendStock,
   stockAt,
@@ -38,15 +39,17 @@ const REFUSAL_CODE = {
 } as const;
 
 /** The season's clash axis: the market day resets at the daily clash (21:00 Cairo, or its virtual twin). */
-async function marketClock(q: Queryable, kingdomId: string): Promise<ClashClock> {
+async function marketClock(q: Queryable, kingdomId: string): Promise<ClashClock & { pace: number }> {
   const [row] = await q.query<{ config: unknown; starts_at: Date | null }>(
     `select s.config, s.starts_at from kingdoms k join seasons s on s.id = k.season_id where k.id = $1`,
     [kingdomId],
   );
   if (!row) throw new ApiError(404, 'not_found');
+  const settings = seasonSettingsFrom(row.config);
   return {
     startsAt: row.starts_at?.getTime() ?? 0,
-    speed: seasonSettingsFrom(row.config).speed,
+    speed: daySpeed(settings),
+    pace: settings.paced ? settings.speed : 1,
   };
 }
 
@@ -75,7 +78,7 @@ async function readSizeFactor(q: Queryable, kingdomId: string): Promise<number> 
 function view(
   day: string,
   counters: MarketCounters,
-  clock: ClashClock,
+  clock: ClashClock & { pace: number },
   at: UtcMillis,
   sizeFactor: number,
 ): MarketView {
@@ -84,7 +87,8 @@ function view(
     resetsAt: nextClashAt(at, clock),
     maxQuantity: MARKET.maxQuantity,
     sizeFactor,
-    lines: marketLines(counters, sizeFactor),
+    ...(clock.pace === 1 ? {} : { pace: clock.pace }),
+    lines: marketLines(counters, sizeFactor, clock.pace),
   };
 }
 
@@ -117,6 +121,7 @@ export async function marketTrade(
       quantity: cmd.quantity,
       counters,
       sizeFactor,
+      pace: clock.pace,
       ...(cmd.maxGold === undefined ? {} : { maxGold: cmd.maxGold }),
       have: stockAt(stock, at),
       cap: Object.fromEntries(Object.entries(stock).map(([r, s]) => [r, s.cap])) as never,

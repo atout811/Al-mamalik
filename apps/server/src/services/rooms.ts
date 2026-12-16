@@ -12,11 +12,14 @@ import {
   nextClashAt,
   nextJournalAtFor,
   ROOM,
-  seasonRealMs,
   seasonCombatV2,
   seasonCombatV3,
   seasonCombatV4,
   seasonCombatV5,
+  daySpeed,
+  lobbySettingsFrom,
+  pacedSettings,
+  seasonEndFor,
   seasonSettingsFrom,
   validateSeasonSettings,
   type SeasonMapView,
@@ -239,7 +242,8 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           status: season.status,
           startsAt: ms(season.starts_at),
           endsAt: ms(season.ends_at),
-          settings: seasonSettingsFrom(season.config),
+          settings:
+            season.status === 'lobby' ? lobbySettingsFrom(season.config) : seasonSettingsFrom(season.config),
           ...(seasonCombatV2(season.config) ? { combatV2: true as const } : {}),
           ...(seasonCombatV3(season.config) ? { combatV3: true as const } : {}),
           ...(seasonCombatV4(season.config) ? { combatV4: true as const } : {}),
@@ -392,10 +396,10 @@ export async function startSeason(
       await tx.query('update regions set owner_kingdom_id = $2 where id = any($1::uuid[])', [owned, k?.id]);
       kingdomIds.push(k?.id ?? '');
     }
-    const legacySettings = seasonSettingsFrom(season.config);
-    const settings = dailyClash ? { ...legacySettings, truce: false } : legacySettings;
+    const chosen = lobbySettingsFrom(season.config);
+    const settings = dailyClash ? { ...chosen, truce: false } : chosen;
     const startsAt = new Date(now);
-    const endsAt = new Date(now + seasonRealMs(settings));
+    const endsAt = new Date(seasonEndFor(settings, now));
     await tx.query(
       `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = $2,
          config = config || $5::jsonb where id = $1`,
@@ -416,16 +420,15 @@ export async function startSeason(
       await refreshSightings(tx, seasonId, k, now);
       await scheduleDecree(tx, seasonId, k, now, endsAt.getTime(), settings);
     }
-    const clashClock = { startsAt: now, speed: settings.speed };
-    const firstJournal = dailyClash
-      ? nextClashAt(now, clashClock)
-      : nextJournalAtFor(settings.speed, now, now);
+    const speed = daySpeed(settings);
+    const clashClock = { startsAt: now, speed };
+    const firstJournal = dailyClash ? nextClashAt(now, clashClock) : nextJournalAtFor(speed, now, now);
     if (!dailyClash || firstJournal < endsAt.getTime())
       await scheduleJournal(
         tx,
         seasonId,
         firstJournal,
-        dailyClash ? clashDayKey(firstJournal, clashClock) : journalDayKey(settings.speed, now, firstJournal),
+        dailyClash ? clashDayKey(firstJournal, clashClock) : journalDayKey(speed, now, firstJournal),
       );
     await scheduleSeasonEnds(tx, seasonId, null);
   });
@@ -450,7 +453,9 @@ export async function openNextSeason(db: Db, playerId: string, roomId: string): 
         roomId,
         season.number + 1,
         JSON.stringify({
-          ...seasonSettingsFrom(season.config),
+          // A season of an older kind hands over to the new default length; a paced one keeps its length.
+          paced: false,
+          ...lobbySettingsFrom(season.config),
           ...(seasonCombatV2(season.config) ? { combatV2: true } : {}),
           ...(seasonCombatV3(season.config) ? { combatV3: true } : {}),
           ...(seasonCombatV4(season.config) ? { combatV4: true } : {}),
@@ -519,9 +524,19 @@ export async function setSeasonSettings(
       else if (patch.combatV4 === true) only('combatV4');
       else if (patch.combatV3 === true) only('combatV3');
       else if (patch.combatV2 === true) only('combatV2');
+      const before = lobbySettingsFrom(season.config);
+      // 7, 14 or 21 days is a normal season. Any other length, or a speed, is a custom test season.
+      const paced =
+        clean.speed !== undefined
+          ? null
+          : clean.days !== undefined
+            ? pacedSettings(clean.days, clean.truce ?? before.truce)
+            : before.paced
+              ? { ...before, ...clean }
+              : null;
+      const custom = { days: before.days, speed: before.paced ? 1 : before.speed, ...clean };
       const next = {
-        ...seasonSettingsFrom(season.config),
-        ...clean,
+        ...(paced ?? { truce: before.truce, ...custom, paced: false }),
         ...rulesPatch,
       };
       await tx.query('update seasons set config = config || $2::jsonb where id = $1', [

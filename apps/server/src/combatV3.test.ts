@@ -71,6 +71,13 @@ async function setup(mode: 'default' | 'v2' | 'v3', opts: { start?: boolean } = 
     expect((await post('settings', { combatV3: true })).statusCode).toBe(200);
   }
   if (opts.start === false) return;
+  // These rules are written against the base numbers: 21 days, pace 1, the older clock.
+  await app.inject({
+    method: 'POST',
+    url: `/rooms/${roomId}/settings`,
+    headers: as(A),
+    payload: { days: 21, speed: 1 },
+  });
   await app.inject({ method: 'POST', url: `/rooms/${roomId}/start`, headers: as(A) });
   kA = ((await getMap()).myKingdomId as string) ?? '';
   const [pair] = await db.query<{ mine: string; other: string }>(

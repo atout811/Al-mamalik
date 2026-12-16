@@ -17,6 +17,7 @@ import {
   dayHeroes,
   formatGroupJournal,
   rankJournalScores,
+  daySpeed,
   seasonSettingsFrom,
   topBattles,
   type ClashClock,
@@ -92,7 +93,7 @@ export async function ensureJournalScheduled(tx: Queryable, seasonId: string, no
     [seasonId, iso(now)],
   );
   if (!season) return;
-  const { speed } = seasonSettingsFrom(season.config);
+  const speed = daySpeed(seasonSettingsFrom(season.config));
   const start = season.starts_at.getTime();
   const clash = clashClockFrom(season.starts_at, season.ends_at, season.config, speed);
   const at = clash ? nextClashAt(now, clash) : nextJournalAtFor(speed, start, now);
@@ -209,7 +210,7 @@ export async function completeJournal(
   if (!season || season.status !== 'active' || !season.starts_at) return;
   if (season.ends_at && firesAt >= season.ends_at.getTime()) return;
 
-  const { speed } = seasonSettingsFrom(season.config);
+  const speed = daySpeed(seasonSettingsFrom(season.config));
   const start = season.starts_at.getTime();
   const clash = clashClockFrom(season.starts_at, season.ends_at, season.config, speed);
   const day = clash ? clashDayKey(firesAt, clash) : journalDayKey(speed, start, firesAt);

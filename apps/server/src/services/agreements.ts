@@ -2,6 +2,7 @@ import {
   AGREEMENTS,
   AgreementTerms,
   findRoute,
+  fixedHoursMs,
   realHoursMs,
   marchLegHours,
   nextClashAt,
@@ -148,7 +149,7 @@ export async function proposeAgreement(db: Db, kingdomId: string, cmd: ProposeAg
       cmd.otherKingdomId,
     ]);
     if (!other || cmd.otherKingdomId === kingdomId) throw new ApiError(409, 'agreement_terms');
-    const expiresAt = at + realHoursMs(await seasonClock(tx, season), AGREEMENTS.offerHours);
+    const expiresAt = at + fixedHoursMs(await seasonClock(tx, season), AGREEMENTS.offerHours);
     const [row] = await tx.query<AgreementRow>(
       `insert into diplomatic_agreements (season_id,proposer_id,recipient_id,awaiting_id,terms,expires_at)
        values ($1,$2,$3,$3,$4::jsonb,$5) returning *`,
@@ -223,7 +224,7 @@ export async function respondToAgreement(
     if (cmd.action === 'counter') {
       if (cmd.terms.kind !== row.terms.kind) throw new ApiError(409, 'agreement_terms');
       const other = kingdomId === row.recipient_id ? row.proposer_id : row.recipient_id;
-      const expiresAt = at + realHoursMs(await seasonClock(tx, season), AGREEMENTS.offerHours);
+      const expiresAt = at + fixedHoursMs(await seasonClock(tx, season), AGREEMENTS.offerHours);
       await tx.query(
         'update diplomatic_agreements set terms=$2::jsonb,awaiting_id=$3,expires_at=$4,revision=revision+1 where id=$1',
         [id, JSON.stringify(cmd.terms), other, iso(expiresAt)],
@@ -254,7 +255,7 @@ export async function respondToAgreement(
       end = await setupProtection(tx, row, at);
       escrow = terms.price * (terms.clashes ?? 1);
     } else if (terms.kind === 'passage') {
-      end = at + realHoursMs(clock, terms.hours);
+      end = at + fixedHoursMs(clock, terms.hours);
       if (terms.price) {
         await debit(tx, row.proposer_id, { gold: terms.price }, at);
         await credit(tx, row.recipient_id, { gold: terms.price }, at);
@@ -265,7 +266,7 @@ export async function respondToAgreement(
         'select ends_at from seasons where id=$1',
         [season],
       );
-      end = at + realHoursMs(clock, terms.intervalHours) * (terms.installments - 1);
+      end = at + fixedHoursMs(clock, terms.intervalHours) * (terms.installments - 1);
       if (seasonRow?.ends_at && end >= seasonRow.ends_at.getTime())
         throw new ApiError(409, 'agreement_terms');
       for (let installment = 1; installment <= terms.installments; installment++)
@@ -273,7 +274,7 @@ export async function respondToAgreement(
           tx,
           row,
           { stage: 'trade', installment },
-          at + realHoursMs(clock, terms.intervalHours) * (installment - 1),
+          at + fixedHoursMs(clock, terms.intervalHours) * (installment - 1),
         );
     }
     await tx.query("update diplomatic_agreements set status='active',ends_at=$2,escrow=$3 where id=$1", [

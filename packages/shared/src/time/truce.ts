@@ -1,4 +1,9 @@
-import { GAME_TIME_ZONE, TRUCE_END_LOCAL_HOUR, TRUCE_START_LOCAL_HOUR } from '../config/season.ts';
+import {
+  GAME_TIME_ZONE,
+  NIGHT_TRUCE,
+  TRUCE_END_LOCAL_HOUR,
+  TRUCE_START_LOCAL_HOUR,
+} from '../config/season.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 import { addLocalDays, fromLocal, toLocal } from './zoned.ts';
 
@@ -12,6 +17,16 @@ function atLocalHour(t: UtcMillis, dayOffset: number, hour: number): UtcMillis {
   const day = addLocalDays(toLocal(t, GAME_TIME_ZONE), dayOffset);
   return fromLocal({ ...day, hour, minute: 0 }, GAME_TIME_ZONE);
 }
+
+/** True from 02:00 to 09:00 Cairo, when players' attacks on each other wait (`NIGHT_TRUCE`). */
+export function isNightTruce(t: UtcMillis): boolean {
+  const { hour } = toLocal(t, GAME_TIME_ZONE);
+  return hour >= NIGHT_TRUCE.startHour && hour < NIGHT_TRUCE.endHour;
+}
+
+/** The moment an attack on a player arriving at `t` is fought: `t`, or 09:00 when `t` is in the night truce. */
+export const afterNightTruce = (t: UtcMillis): UtcMillis =>
+  isNightTruce(t) ? atLocalHour(t, 0, NIGHT_TRUCE.endHour) : t;
 
 /** When the truce that `t` falls in ends (today 09:00). Only meaningful while `isTruce(t)`. */
 const truceEnd = (t: UtcMillis): UtcMillis => atLocalHour(t, 0, TRUCE_END_LOCAL_HOUR);

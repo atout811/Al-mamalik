@@ -13,8 +13,10 @@ import {
   awakeBetween,
   NORMAL_CLOCK,
   realHoursMs,
+  realMs,
   type SeasonClock,
 } from '../time/clock.ts';
+import { afterNightTruce } from '../time/truce.ts';
 import { toLocal } from '../time/zoned.ts';
 import type { SimCounts } from '../training/training.ts';
 import { marchProgress, type MarchEdge } from '../army/march.ts';
@@ -48,6 +50,8 @@ export function armyMarchHours(routeHours: number, units: SimCounts): number {
 
 export interface MarchTimes {
   readonly travelHours: number;
+  /** Real ms on the road, any wait for the truce left out. */
+  readonly walkMs: number;
   readonly arrivesAt: UtcMillis;
   /** When the defender is told: immediately at departure. */
   readonly warnAt: UtcMillis;
@@ -56,6 +60,9 @@ export interface MarchTimes {
 /**
  * The clock stops during the night truce (01:00–09:00 Cairo): an army still walking at 01:00 waits and goes on
  * at 09:00, and one that would arrive in the truce arrives at 09:00. So arrival never lands in the truce.
+ *
+ * Paced seasons: nobody halts. `againstPlayer` keeps the 3 real hours of warning whatever the pace, and an attack
+ * that would land in the night truce (02:00–09:00) is fought at 09:00. Bandit land only has the scaled minimum.
  */
 export function planMarchTimes(
   departAt: UtcMillis,
@@ -63,12 +70,20 @@ export function planMarchTimes(
   units: SimCounts,
   clock: SeasonClock = NORMAL_CLOCK,
   durationMultiplier = 1,
+  againstPlayer = false,
 ): MarchTimes {
-  const travelHours = Math.max(MIN_MARCH_HOURS, armyMarchHours(routeHours, units) * durationMultiplier);
+  const floor = clock.paced && againstPlayer ? MIN_MARCH_HOURS * clock.speed : MIN_MARCH_HOURS;
+  const travelHours = Math.max(floor, armyMarchHours(routeHours, units) * durationMultiplier);
+  const walkMs = realMs(clock, Math.round(travelHours * MS_PER_HOUR));
+  if (clock.paced) {
+    const lands = departAt + Math.round(walkMs);
+    const arrivesAt = clock.truce && againstPlayer ? afterNightTruce(lands) : lands;
+    return { travelHours, walkMs, arrivesAt, warnAt: departAt };
+  }
   const arrivesAt = addAwakeGameTime(clock, departAt, Math.round(travelHours * MS_PER_HOUR));
   // An arrival exactly at 01:00 is still inside the truce: push it to 09:00.
   const settled = addAwake(clock, arrivesAt, 0);
-  return { travelHours, arrivesAt: settled, warnAt: departAt };
+  return { travelHours, walkMs, arrivesAt: settled, warnAt: departAt };
 }
 
 /** The unit types that set the army's pace, and when the rest would arrive without them. */
@@ -87,6 +102,7 @@ export function marchDrag(
   units: SimCounts,
   clock: SeasonClock = NORMAL_CLOCK,
   durationMultiplier = 1,
+  againstPlayer = false,
 ): MarchDrag | null {
   const pace = armyMarchSpeed(units);
   if (pace === null || pace >= 1) return null;
@@ -96,7 +112,7 @@ export function marchDrag(
   );
   if (armyTotal(rest) <= 0) return null;
   const arrive = (army: SimCounts) =>
-    planMarchTimes(departAt, routeHours, army, clock, durationMultiplier).arrivesAt;
+    planMarchTimes(departAt, routeHours, army, clock, durationMultiplier, againstPlayer).arrivesAt;
   const arrivesAt = arrive(rest);
   return arrivesAt < arrive(units) ? { units: slow, arrivesAt } : null;
 }
@@ -209,16 +225,22 @@ export interface RecallPlan {
   readonly arrivesAt: UtcMillis;
 }
 
-/** Turning around: the army retraces what it walked, and needs as long to get back as it walked. */
+/**
+ * Turning around: the army retraces what it walked, and needs as long to get back as it walked. `walkMs` is the
+ * whole way's walking time when the trip also waits for the night truce, so the wait is not walked back.
+ */
 export function recallPlan(
   a: { path: readonly string[]; startFraction: number; departsAt: UtcMillis; arrivesAt: UtcMillis },
   cum: readonly number[],
   now: UtcMillis,
   clock: SeasonClock = NORMAL_CLOCK,
+  walkMs?: number,
 ): RecallPlan {
   const pos = armyPositionAt(a, cum, now, clock);
   const i = a.path.indexOf(pos.from);
-  const walked = Math.max(0, awakeBetween(clock, a.departsAt, now));
+  const trip = a.arrivesAt - a.departsAt;
+  const share = walkMs !== undefined && trip > walkMs ? walkMs / trip : 1;
+  const walked = Math.round(Math.max(0, awakeBetween(clock, a.departsAt, now)) * share);
   const minMs = MARCH_RULES.recallMinMinutes * 60_000;
   const arrivesAt = addAwake(clock, now, Math.max(minMs, walked));
   if (pos.progress <= 0.001) {
@@ -230,14 +252,16 @@ export function recallPlan(
   return { path: a.path.slice(0, i + 2).reverse(), startFraction: 1 - pos.progress, arrivesAt };
 }
 
-/** Time to walk back after a battle: as long as the way out took. */
+/** Time to walk back after a battle: as long as the way out took, without its wait for the truce (`walkMs`). */
 export function returnArrival(
   departsAt: UtcMillis,
   arrivesAt: UtcMillis,
   now: UtcMillis,
   clock: SeasonClock = NORMAL_CLOCK,
+  walkMs = Infinity,
 ): UtcMillis {
-  return addAwake(clock, now, Math.max(60_000, awakeBetween(clock, departsAt, arrivesAt)));
+  const out = Math.min(walkMs, awakeBetween(clock, departsAt, arrivesAt));
+  return addAwake(clock, now, Math.max(60_000, Math.round(out)));
 }
 
 // ----------------------------------------------------------------------------------------------

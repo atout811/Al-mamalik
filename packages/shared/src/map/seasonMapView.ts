@@ -88,7 +88,7 @@ export interface SeasonMapView {
     startsAt: number;
     endsAt: number;
     /** Speed and truce switch of a test season (time/clock.ts). Absent = a normal season. */
-    clock?: { speed: number; truce: boolean };
+    clock?: { speed: number; truce: boolean; paced?: true };
     /** New-season daily clash cadence; absent for legacy travel schedules. */
     dailyClash?: boolean;
   };

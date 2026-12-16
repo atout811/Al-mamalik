@@ -110,6 +110,8 @@ export interface EconomyInput {
   /** The moment the production is read at; needed for `stabilizingUntil` to count. */
   readonly now?: UtcMillis;
   readonly decree?: DailyDecree | null;
+  /** Pace of a paced season: production is stored this much faster, and the cap must still hold 12 real hours. */
+  readonly capPace?: number;
 }
 
 export interface RegionEconomy {
@@ -129,7 +131,7 @@ export interface KingdomEconomy {
   readonly storehouseLevels: number;
 }
 
-/** Stockpile cap for one resource: `hours` of production, never under the floor (both raised by storehouses). */
+/** Stockpile cap for one resource: `hours` of production (`ratePerHour` in real hours for a paced season), never under the floor (both raised by storehouses). */
 export function stockCap(ratePerHour: number, storehouseLevels: number): number {
   const hours = STOCKPILE.hours + STOCKPILE.storehouseHoursPerLevel * storehouseLevels;
   const floor = STOCKPILE.minCap + STOCKPILE.storehouseFloorPerLevel * storehouseLevels;
@@ -170,7 +172,7 @@ export function kingdomEconomy(input: EconomyInput): KingdomEconomy {
     regions.set(r.id, { supplied: isSupplied, stabilizing: calm < 1, production });
   }
   const cap = zeroStock();
-  for (const k of STOCK_RESOURCES) cap[k] = stockCap(total[k], storehouseLevels);
+  for (const k of STOCK_RESOURCES) cap[k] = stockCap(total[k] * (input.capPace ?? 1), storehouseLevels);
   return { regions, ratePerHour: total, cap, storehouseLevels };
 }
 

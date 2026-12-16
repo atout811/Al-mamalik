@@ -6,7 +6,9 @@
 import {
   SITE_BUILDINGS,
   SLOT_BUILDING_DEFS,
+  STOCKPILE,
   STOCK_RESOURCE_NAMES,
+  fixedHoursMs,
   maxBatch,
   realRate,
   slotOutputPerHour,
@@ -20,6 +22,7 @@ import {
 import { arDigits } from '../digits.ts';
 import { seasonClock } from './seasonClock.ts';
 import {
+  durationText,
   num,
   shortText,
   shortOf,
@@ -77,7 +80,8 @@ export const SLOT_EFFECT: Record<SlotBuilding, (level: number, rate?: number) =>
     l >= 2
       ? 'يكشف أعداد كل نوع في الجيش اللي جاي عليك'
       : `رقّيه مستوى ${arDigits(2)} عشان يكشف أنواع الجيش اللي جاي`,
-  storehouse: (l) => `المخزن يشيل ${arDigits(2 * l)} ساعة زيادة`,
+  storehouse: (l) =>
+    `المخزن يشيل إنتاج ${durationText(fixedHoursMs(seasonClock(), STOCKPILE.storehouseHoursPerLevel * l))} زيادة`,
   farmland: producerEffect('farmland'),
   forest: producerEffect('forest'),
   quarry: producerEffect('quarry'),

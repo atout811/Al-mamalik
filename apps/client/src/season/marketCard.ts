@@ -22,6 +22,7 @@ import { arDigits } from '../digits.ts';
 import { RESOURCE_ICONS } from '../ui/tsAssets.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { stockNow } from './economyView.ts';
+import { arrivalText } from './marchView.ts';
 
 /** Bundles per tap the player can pick. */
 export const MARKET_QUANTITIES = [1, 5, 10] as const;
@@ -64,9 +65,10 @@ export function tradeLook(
   const counters = countersOf(market);
   // A server from before size pricing sends no factor.
   const sizeFactor = market.sizeFactor ?? 1;
-  const plan = planMarketTrade({ side, resource, quantity, counters, have, cap, sizeFactor });
+  const pace = market.pace ?? 1;
+  const plan = planMarketTrade({ side, resource, quantity, counters, have, cap, sizeFactor, pace });
   const c = counters[resource];
-  const quote = quoteBundles(side, resource, side === 'buy' ? c.bought : c.sold, quantity, sizeFactor);
+  const quote = quoteBundles(side, resource, side === 'buy' ? c.bought : c.sold, quantity, sizeFactor, pace);
   return {
     resource,
     side,
@@ -111,7 +113,7 @@ export function marketSheet(o: MarketSheetOpts): PanelModel {
     {
       k: 'text',
       size: 14,
-      text: `الأسعار بتغلى مع كل رزمة بتشتريها وبتنزل مع كل رزمة بتبيعها، وبترجع لأولها الساعة ${arDigits(9)} بالليل.`,
+      text: `الأسعار بتغلى مع كل رزمة بتشتريها وبتنزل مع كل رزمة بتبيعها، وبترجع لأولها ${arrivalText(market.resetsAt, now)}.`,
     },
     ...(note ? [{ k: 'text' as const, size: 14, text: note }] : []),
     {

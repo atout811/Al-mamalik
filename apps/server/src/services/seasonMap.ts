@@ -475,7 +475,10 @@ export async function readSeasonMap(
   return {
     season: { ...season, clock, ...(dailyClash ? { dailyClash: true } : {}) },
     myKingdomId: kingdomId,
-    shieldHoursLeft: shieldRemaining(kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0),
+    shieldHoursLeft: shieldRemaining(
+      kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0,
+      clock,
+    ),
     pacts,
     campaigns: kingdomId ? await readCampaigns(db, kingdomId, now) : [],
     agreements: kingdomId ? await readAgreements(db, kingdomId, now) : [],

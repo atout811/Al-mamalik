@@ -5,6 +5,7 @@ import {
   STOCK_RESOURCES,
   STOCK_RESOURCE_NAMES,
   nextClashAt,
+  daySpeed,
   timedActive,
   type AgreementTerms,
   type AgreementView,
@@ -43,7 +44,7 @@ const SHIPMENT: Record<AgreementView['shipments'][number]['status'], string> = {
   missed: 'الدفعة اتفوّتت',
 };
 
-/** "٣٠٠ أكل + ١٥٠ خشب", in the game's usual resource order. */
+/** "300 أكل + 150 خشب", in the game's usual resource order. */
 function cargoText(cargo: StockCost): string {
   return STOCK_RESOURCES.filter((resource) => cargo[resource])
     .map((resource) => arDigits(cargo[resource] ?? 0) + ' ' + STOCK_RESOURCE_NAMES[resource])
@@ -131,7 +132,7 @@ export function agreementSheet(opts: {
   const { map, peerId, now, agreements, editor, busy, edit, submit, respond, close } = opts;
   const peer = map.kingdoms.find((entry) => entry.id === peerId);
   const title = 'اتفاقات مع ' + (peer?.name ?? 'المملكة');
-  const clock = { startsAt: map.season.startsAt, speed: map.season.clock?.speed ?? 1 };
+  const clock = { startsAt: map.season.startsAt, speed: daySpeed(map.season.clock ?? { speed: 1 }) };
   const me = map.myKingdomId;
   const regions = map.regions.filter((region) => region.ownerId === (editor?.counter?.proposerId ?? me));
   const clashes: number[] = [];

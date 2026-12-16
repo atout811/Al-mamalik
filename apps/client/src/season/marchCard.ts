@@ -8,6 +8,7 @@
 import {
   homeGuardSize,
   MARCH_RULES,
+  NIGHT_TRUCE,
   realHoursMs,
   type FormationCell,
   type FormationCellV5,
@@ -400,7 +401,9 @@ export function marchSheet(ui: MarchUi): PanelModel {
     if (d.preview.truceHours > 0)
       blocks.push({
         k: 'text',
-        text: `هدنة الليل بتأخره ${durationText(d.preview.truceHours * 3_600_000)}: الجيوش بتقف من ${arDigits(1)} لـ ${arDigits(9)} الصبح.`,
+        text: seasonClock().paced
+          ? `هدنة الليل: مفيش معارك بين اللاعبين من ${arDigits(NIGHT_TRUCE.startHour)} بالليل لـ ${arDigits(NIGHT_TRUCE.endHour)} الصبح، فالمعركة هتبدأ الساعة ${arDigits(NIGHT_TRUCE.endHour)}.`
+          : `هدنة الليل بتأخره ${durationText(d.preview.truceHours * 3_600_000)}: الجيوش بتقف من ${arDigits(1)} لـ ${arDigits(9)} الصبح.`,
         size: 14,
         tone: 'gold',
       });
