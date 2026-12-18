@@ -15,16 +15,32 @@ describe('lobby ruleset choice', () => {
     expect(rulesetOf({ combatV3: true })).toBe('v3');
     expect(rulesetOf({ combatV4: true })).toBe('v4');
     expect(rulesetOf({ combatV5: true })).toBe('v5');
+    expect(rulesetOf({ combatV6: true })).toBe('v6');
+    expect(rulesetOf({ combatV5: true, combatV6: true })).toBe('v6');
   });
 
   it('each choice turns every other ruleset off', () => {
-    expect(rulesetPatch('v5')).toEqual({ combatV2: false, combatV3: false, combatV4: false, combatV5: true });
-    expect(rulesetPatch('v4')).toEqual({ combatV2: false, combatV3: false, combatV4: true, combatV5: false });
+    expect(rulesetPatch('v5')).toEqual({
+      combatV2: false,
+      combatV3: false,
+      combatV4: false,
+      combatV5: true,
+      combatV6: false,
+    });
+    expect(rulesetPatch('v6')).toMatchObject({ combatV5: false, combatV6: true });
+    expect(rulesetPatch('v4')).toEqual({
+      combatV2: false,
+      combatV3: false,
+      combatV4: true,
+      combatV5: false,
+      combatV6: false,
+    });
     expect(rulesetPatch('default')).toEqual({
       combatV2: false,
       combatV3: false,
       combatV4: false,
       combatV5: false,
+      combatV6: false,
     });
     expect(RULESET_LABEL.v5).toContain('V5');
   });

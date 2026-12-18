@@ -42,6 +42,7 @@ import {
   completeStarvation,
   completeTrain,
 } from './train.ts';
+import { UNIT_UPGRADE_EVENT, completeUnitUpgrade } from './unitLevels.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 const MAX_ATTEMPTS = 5;
@@ -72,6 +73,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [SEASON_END_EVENT]: completeSeasonEnd,
   [BUILD_COMPLETE_EVENT]: completeBuild,
   [TRAIN_COMPLETE_EVENT]: completeTrain,
+  [UNIT_UPGRADE_EVENT]: completeUnitUpgrade,
   [GARRISON_ARRIVE_EVENT]: completeGarrisonMove,
   [STARVATION_EVENT]: completeStarvation,
   [DESERTION_EVENT]: completeDesertion,

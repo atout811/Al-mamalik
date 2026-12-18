@@ -73,6 +73,7 @@ describe('schema v2', () => {
       'garrison_moves',
       'garrisons',
       'inbox_items',
+      'kingdom_unit_levels',
       'kingdoms',
       'market_counters',
       'next_season_votes',
@@ -93,6 +94,7 @@ describe('schema v2', () => {
       'shared_scouts',
       'training_queue',
       'treaties',
+      'unit_upgrades',
     ]);
     const noRls = await db.query<{ relname: string }>(
       `select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -222,6 +224,44 @@ describe('schema v2', () => {
     expect(await template(2, 'داخلي', [], true)).toBe(true);
     expect(await template(2, 'داخلي', [{ unit: 'spearman', share: 1.5, col: 1, row: 2 }])).toBe(true);
     expect(await template(2, 'داخلي', [{ unit: 'spearman', share: 0.5, col: 1 }])).toBe(true);
+  });
+
+  it('Combat V6: the four new unit ids are storable; unit levels and upgrades keep their invariants', async () => {
+    const [k1] = [kingdom(0)];
+    for (const unit of ['shieldbearer', 'halberdier', 'sapper', 'hakim'])
+      expect(
+        await rejects('insert into garrisons (region_id, unit_type, count) values ($1, $2, 3)', [
+          seeded.neutralRegionId,
+          unit,
+        ]),
+      ).toBe(false);
+    expect(
+      await rejects("insert into garrisons (region_id, unit_type, count) values ($1, 'wizard', 3)", [
+        seeded.neutralRegionId,
+      ]),
+    ).toBe(true);
+    const level = (unit: string, lvl: number) =>
+      rejects('insert into kingdom_unit_levels (kingdom_id, unit_type, level) values ($1, $2, $3)', [
+        k1.id,
+        unit,
+        lvl,
+      ]);
+    expect(await level('levy', 2)).toBe(true);
+    expect(await level('archer', 0)).toBe(true);
+    expect(await level('archer', 5)).toBe(true);
+    expect(await level('archer', 4)).toBe(false);
+    expect(await level('archer', 3)).toBe(true); // one row per kingdom and type
+    const upgrade = (from: number, to: number, status = 'in_progress') =>
+      rejects(
+        `insert into unit_upgrades (kingdom_id, unit_type, from_level, to_level, status, completes_at)
+         values ($1, 'hakim', $2, $3, $4, now())`,
+        [k1.id, from, to, status],
+      );
+    expect(await upgrade(1, 3)).toBe(true);
+    expect(await upgrade(4, 5)).toBe(true);
+    expect(await upgrade(1, 2)).toBe(false);
+    expect(await upgrade(2, 3)).toBe(true); // one upgrade at a time per kingdom
+    expect(await upgrade(2, 3, 'done')).toBe(false);
   });
 
   it('armies, garrisons and battles keep their invariants', async () => {

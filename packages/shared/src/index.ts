@@ -54,6 +54,7 @@ export * from './raids/warCard.ts';
 export * from './rooms/invite.ts';
 export * from './economy/economy.ts';
 export * from './training/training.ts';
+export * from './training/unitLevels.ts';
 export * from './formation/formation.ts';
 export * from './formation/formationV5.ts';
 export * from './march/march.ts';

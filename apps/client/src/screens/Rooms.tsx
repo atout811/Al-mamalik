@@ -120,15 +120,17 @@ export function seasonPaceText(s: SeasonSettings): string {
 
 /** The lobby line under the combat ruleset selector. */
 const rulesetText = (r: RulesetId): string =>
-  r === 'v5'
-    ? 'معارك V5: كل فرقة تتحط في أي مكان على أرض الإقليم الحقيقية، والفرسان والمنجنيق من الأول.'
-    : r === 'v4'
-      ? 'معارك V4: كل الجنود بينزلوا الساحة من أول لحظة.'
-      : r === 'v3'
-        ? 'معارك V3: الفرسان التقيلة، قدرات مشحونة وتلاحم الصفوف.'
-        : r === 'v2'
-          ? 'القواعد التجريبية V2: الصف بينهار لو خسر تماسكه، وفيه منجنيق بيكسر الأسوار.'
-          : `المعارك العادية (${ar(5)} وحدات).`;
+  r === 'v6'
+    ? 'معارك V6: 12 مقاتل ضد 12، سبع أنواع، ومستويات ترقيها من العاصمة.'
+    : r === 'v5'
+      ? 'معارك V5: كل فرقة تتحط في أي مكان على أرض الإقليم الحقيقية، والفرسان والمنجنيق من الأول.'
+      : r === 'v4'
+        ? 'معارك V4: كل الجنود بينزلوا الساحة من أول لحظة.'
+        : r === 'v3'
+          ? 'معارك V3: الفرسان التقيلة، قدرات مشحونة وتلاحم الصفوف.'
+          : r === 'v2'
+            ? 'القواعد التجريبية V2: الصف بينهار لو خسر تماسكه، وفيه منجنيق بيكسر الأسوار.'
+            : `المعارك العادية (${ar(5)} وحدات).`;
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
 
@@ -626,6 +628,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       combatV3?: boolean;
       combatV4?: boolean;
       combatV5?: boolean;
+      combatV6?: boolean;
     },
   ) {
     setActionError(null);
@@ -799,7 +802,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
             {
               k: 'chips',
               items: [
-                ...(['v5', 'v4', 'v3', 'v2', 'default'] as const).map((id) => ({
+                ...(['v6', 'v5', 'v4', 'v3', 'v2', 'default'] as const).map((id) => ({
                   label: id === 'v5' ? 'V5 (الجديد)' : RULESET_LABEL[id],
                   on: ruleset === id,
                   onTap: () => void saveSettings(rulesetPatch(id)),

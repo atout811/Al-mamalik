@@ -105,6 +105,12 @@ export const seasonCombatV4 = (config: unknown): boolean =>
 export const seasonCombatV5 = (config: unknown): boolean =>
   Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV5'] === true);
 
+/**
+ * Combat V6: 12v12 single fighters, 7 types, kingdom-wide levels (`simVersion: 10`). Exclusive with V2..V5.
+ */
+export const seasonCombatV6 = (config: unknown): boolean =>
+  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV6'] === true);
+
 /** Checks settings sent by the room owner. Returns an error code or null. */
 export function validateSeasonSettings(
   s: Partial<SeasonSettings> & { combatV2?: unknown; combatV3?: unknown },

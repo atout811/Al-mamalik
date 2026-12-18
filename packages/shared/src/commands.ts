@@ -11,6 +11,7 @@ import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { MARKET, MARKET_RESOURCES } from './config/market.ts';
 import { ALL_SIM_UNITS } from './config/battleSim.ts';
+import { ALL_STORED_UNITS, V6_UNITS } from './config/v6Units.ts';
 import { FormationCellSchema } from './formation/formation.ts';
 import { FormationCellV5Schema } from './formation/formationV5.ts';
 import { FORMATION, FORMATION_V5 } from './config/formation.ts';
@@ -384,6 +385,8 @@ export const API_ERRORS = [
   'formation_bad_piece',
   'formation_bad_placement',
   'not_combat_v5',
+  'not_combat_v6',
+  'upgrade_in_progress',
   'formation_empty',
   'template_limit',
   'template_name_taken',
@@ -432,10 +435,14 @@ export const TradeOfferCommand = z
 /** v2 training and garrison commands (step 7). */
 export const TrainBatchCommand = z.strictObject({
   regionId: z.string().uuid(),
-  unit: z.enum(ALL_SIM_UNITS),
+  unit: z.enum(ALL_STORED_UNITS),
   count: z.number().int().min(1).max(500),
 });
 export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
+
+/** Combat V6: raise a unit type's kingdom-wide level by one. */
+export const UpgradeUnitCommand = z.strictObject({ unit: z.enum(V6_UNITS) });
+export type UpgradeUnitCommand = z.infer<typeof UpgradeUnitCommand>;
 
 const ArmyCountsCommand = z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(2147483647));
 export const MoveTroopsCommand = z.strictObject({

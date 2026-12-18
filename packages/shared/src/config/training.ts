@@ -4,9 +4,10 @@
  */
 import type { SimUnit } from './battleSim.ts';
 import type { StockAmounts, StockCost } from './economy.ts';
+import { V6_TRAIN, V6_UNIT_NAMES, type StoredUnitId, type V6Unit } from './v6Units.ts';
 
 export interface TrainUnitDef {
-  readonly id: SimUnit;
+  readonly id: StoredUnitId;
   readonly nameAr: string;
   /** Plural, for counts ("30 رماحة"). */
   readonly pluralAr: string;
@@ -18,6 +19,12 @@ export interface TrainUnitDef {
   readonly unlockLevel: number;
   /** Per soldier per hour while standing on own land. Food doubles abroad (`TRAIN_ABROAD_FOOD_MULTIPLIER`). */
   readonly upkeep: { readonly food: number; readonly gold: number };
+}
+
+function v6Def(id: V6Unit): TrainUnitDef {
+  const d = V6_TRAIN[id];
+  const n = V6_UNIT_NAMES[id];
+  return { id, nameAr: n.nameAr, pluralAr: n.pluralAr, ...d };
 }
 
 export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
@@ -89,6 +96,17 @@ export const TRAIN_UNITS: Readonly<Record<SimUnit, TrainUnitDef>> = {
     unlockLevel: 2,
     upkeep: { food: 1.2, gold: 0.45 },
   },
+};
+
+/** All seven V6 types as train defs (use this, not `TRAIN_UNITS`, in a `combatV6` season). */
+export const V6_TRAIN_UNITS: Readonly<Record<V6Unit, TrainUnitDef>> = {
+  shieldbearer: v6Def('shieldbearer'),
+  swordsman: v6Def('swordsman'),
+  halberdier: v6Def('halberdier'),
+  cavalry: v6Def('cavalry'),
+  archer: v6Def('archer'),
+  sapper: v6Def('sapper'),
+  hakim: v6Def('hakim'),
 };
 
 export interface BarracksLevelDef {

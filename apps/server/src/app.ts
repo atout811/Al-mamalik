@@ -17,6 +17,7 @@ import {
   RenameArmyCommand,
   MarketTradeCommand,
   TrainBatchCommand,
+  UpgradeUnitCommand,
   BuildSlotCommand,
   DemolishSlotCommand,
   UpgradeCommand,
@@ -60,6 +61,7 @@ import {
   startMarch,
 } from './services/march.ts';
 import { cancelTrain, orderTrain } from './services/train.ts';
+import { orderUpgrade, readRunningUpgrade, readUnitLevels } from './services/unitLevels.ts';
 import { assertClashReady, processDueEvents } from './services/events.ts';
 import { proposeCampaign, respondCampaign } from './services/campaigns.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
@@ -272,6 +274,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       combatV3: pick('combatV3', isBool),
       combatV4: pick('combatV4', isBool),
       combatV5: pick('combatV5', isBool),
+      combatV6: pick('combatV6', isBool),
     };
     const bads = {
       days: 'bad_days',
@@ -281,8 +284,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       combatV3: 'bad_combat_v3',
       combatV4: 'bad_request',
       combatV5: 'bad_request',
+      combatV6: 'bad_request',
     } as const;
-    for (const k of ['days', 'speed', 'truce', 'combatV2', 'combatV3', 'combatV4', 'combatV5'] as const)
+    for (const k of [
+      'days',
+      'speed',
+      'truce',
+      'combatV2',
+      'combatV3',
+      'combatV4',
+      'combatV5',
+      'combatV6',
+    ] as const)
       if (body[k] !== undefined && patch[k] === undefined) throw new ApiError(400, bads[k]);
     return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
@@ -486,6 +499,21 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // Training and garrisons (step 7): same shape as building, the answer is the owner's economy.
   app.post('/rooms/:roomId/train', (req) =>
     buildRoute(req, (k, at) => orderTrain(deps.db, k, TrainBatchCommand.parse(req.body), at)),
+  );
+
+  app.get('/rooms/:roomId/units/levels', async (req) => {
+    const k = await roomKingdom(deps.db, (await requireUser(req)).id, param(req, 'roomId'));
+    await settleSeason(k, now());
+    return {
+      levels: await readUnitLevels(deps.db, k),
+      upgrade: await readRunningUpgrade(deps.db, k),
+      serverNow: now(),
+    };
+  });
+
+  // Combat V6: raise a unit type's kingdom-wide level by one (cost and time from config).
+  app.post('/rooms/:roomId/units/upgrade', (req) =>
+    buildRoute(req, (k, at) => orderUpgrade(deps.db, k, UpgradeUnitCommand.parse(req.body).unit, at)),
   );
 
   app.post('/rooms/:roomId/train/:entryId/cancel', (req) =>

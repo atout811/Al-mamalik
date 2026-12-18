@@ -1,6 +1,6 @@
 /** Barracks batches and food and wage losses. */
 import {
-  TRAIN_UNITS,
+  trainDef,
   addStock,
   currentAmount,
   planTrain,
@@ -16,7 +16,7 @@ import {
   realMs,
   trainRefund,
   type SimCounts,
-  type SimUnit,
+  type StoredUnitId,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
@@ -28,6 +28,7 @@ import {
   seasonIsCombatV3,
   seasonIsCombatV4,
   seasonIsCombatV5,
+  seasonIsCombatV6,
 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
@@ -53,7 +54,7 @@ interface TrainRow {
   id: string;
   kingdom_id: string;
   region_id: string;
-  unit_type: SimUnit;
+  unit_type: StoredUnitId;
   count: number;
   status: 'queued' | 'in_progress' | 'done' | 'cancelled';
   position: number | null;
@@ -65,16 +66,23 @@ interface TrainRow {
 async function kingdomCombatRules(
   tx: Queryable,
   kingdomId: string,
-): Promise<{ combatV2: boolean; combatV3: boolean; combatV4: boolean; combatV5: boolean }> {
+): Promise<{
+  combatV2: boolean;
+  combatV3: boolean;
+  combatV4: boolean;
+  combatV5: boolean;
+  combatV6: boolean;
+}> {
   const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
     kingdomId,
   ]);
-  if (!k) return { combatV2: false, combatV3: false, combatV4: false, combatV5: false };
+  if (!k) return { combatV2: false, combatV3: false, combatV4: false, combatV5: false, combatV6: false };
   return {
     combatV2: await seasonIsCombatV2(tx, k.season_id),
     combatV3: await seasonIsCombatV3(tx, k.season_id),
     combatV4: await seasonIsCombatV4(tx, k.season_id),
     combatV5: await seasonIsCombatV5(tx, k.season_id),
+    combatV6: await seasonIsCombatV6(tx, k.season_id),
   };
 }
 
@@ -206,6 +214,7 @@ export async function orderTrain(
       combatV3: rules.combatV3,
       combatV4: rules.combatV4,
       combatV5: rules.combatV5,
+      combatV6: rules.combatV6,
       count: order.count,
       running: (load?.running ?? 0) > 0,
       waiting: load?.waiting ?? 0,
@@ -304,7 +313,7 @@ export async function completeTrain(
   if (player && kept) {
     await enqueuePush(tx, player, {
       title: 'التدريب خلص',
-      body: `${e.count} ${TRAIN_UNITS[e.unit_type].pluralAr} وصلوا إقليم ${await regionName(tx, e.region_id)}`,
+      body: `${e.count} ${trainDef(e.unit_type, (await kingdomCombatRules(tx, e.kingdom_id)).combatV6).pluralAr} وصلوا إقليم ${await regionName(tx, e.region_id)}`,
       url: '/',
     });
   }

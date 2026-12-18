@@ -16,6 +16,7 @@ import {
   seasonCombatV3,
   seasonCombatV4,
   seasonCombatV5,
+  seasonCombatV6,
   daySpeed,
   lobbySettingsFrom,
   pacedSettings,
@@ -69,6 +70,7 @@ export interface RoomSeasonView {
   combatV4?: true;
   /** Combat V5 ruleset (free-form warfare, sim_version 8) chosen by the owner for this season; absent when off. */
   combatV5?: true;
+  combatV6?: true;
 }
 
 export interface RoomLobbyView {
@@ -248,6 +250,7 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           ...(seasonCombatV3(season.config) ? { combatV3: true as const } : {}),
           ...(seasonCombatV4(season.config) ? { combatV4: true as const } : {}),
           ...(seasonCombatV5(season.config) ? { combatV5: true as const } : {}),
+          ...(seasonCombatV6(season.config) ? { combatV6: true as const } : {}),
           myKingdomId: running && mine ? (mine.kingdom_id ?? null) : null,
         }
       : null,
@@ -460,6 +463,7 @@ export async function openNextSeason(db: Db, playerId: string, roomId: string): 
           ...(seasonCombatV3(season.config) ? { combatV3: true } : {}),
           ...(seasonCombatV4(season.config) ? { combatV4: true } : {}),
           ...(seasonCombatV5(season.config) ? { combatV5: true } : {}),
+          ...(seasonCombatV6(season.config) ? { combatV6: true } : {}),
         }),
       ],
     );
@@ -480,11 +484,13 @@ export async function setSeasonSettings(
     combatV3?: boolean | undefined;
     combatV4?: boolean | undefined;
     combatV5?: boolean | undefined;
+    combatV6?: boolean | undefined;
   },
 ): Promise<RoomLobbyView> {
   if (
     (patch.combatV4 !== undefined && typeof patch.combatV4 !== 'boolean') ||
-    (patch.combatV5 !== undefined && typeof patch.combatV5 !== 'boolean')
+    (patch.combatV5 !== undefined && typeof patch.combatV5 !== 'boolean') ||
+    (patch.combatV6 !== undefined && typeof patch.combatV6 !== 'boolean')
   ) {
     throw new ApiError(400, 'bad_request');
   }
@@ -510,17 +516,26 @@ export async function setSeasonSettings(
     const season = await currentSeason(tx, roomId);
     if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
     if (season?.status === 'lobby') {
-      const rulesPatch: { combatV2?: boolean; combatV3?: boolean; combatV4?: boolean; combatV5?: boolean } = {
+      const rulesPatch: {
+        combatV2?: boolean;
+        combatV3?: boolean;
+        combatV4?: boolean;
+        combatV5?: boolean;
+        combatV6?: boolean;
+      } = {
         ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
         ...(patch.combatV3 !== undefined ? { combatV3: patch.combatV3 } : {}),
         ...(patch.combatV4 !== undefined ? { combatV4: patch.combatV4 } : {}),
         ...(patch.combatV5 !== undefined ? { combatV5: patch.combatV5 } : {}),
+        ...(patch.combatV6 !== undefined ? { combatV6: patch.combatV6 } : {}),
       };
       // The rulesets are exclusive: turning one on turns the others off.
-      const only = (on: 'combatV2' | 'combatV3' | 'combatV4' | 'combatV5') => {
-        for (const k of ['combatV2', 'combatV3', 'combatV4', 'combatV5'] as const) rulesPatch[k] = k === on;
+      const only = (on: 'combatV2' | 'combatV3' | 'combatV4' | 'combatV5' | 'combatV6') => {
+        for (const k of ['combatV2', 'combatV3', 'combatV4', 'combatV5', 'combatV6'] as const)
+          rulesPatch[k] = k === on;
       };
-      if (patch.combatV5 === true) only('combatV5');
+      if (patch.combatV6 === true) only('combatV6');
+      else if (patch.combatV5 === true) only('combatV5');
       else if (patch.combatV4 === true) only('combatV4');
       else if (patch.combatV3 === true) only('combatV3');
       else if (patch.combatV2 === true) only('combatV2');

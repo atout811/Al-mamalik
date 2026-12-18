@@ -50,6 +50,7 @@ export type RoomRulesPatch = {
   combatV3?: boolean;
   combatV4?: boolean;
   combatV5?: boolean;
+  combatV6?: boolean;
 };
 
 export const v5api = {

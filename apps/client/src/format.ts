@@ -293,6 +293,8 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   formation_bad_piece: 'قطع الحصن دي مش مسموحة هنا.',
   formation_bad_placement: 'البرج للرماة بس، ومفيش فرقة تقف على السور.',
   not_combat_v5: 'الموسم ده مش بقواعد القتال الخامسة.',
+  not_combat_v6: 'الموسم ده مش بقواعد القتال السادسة.',
+  upgrade_in_progress: 'فيه ترقية شغالة دلوقتي. استنى لما تخلص.',
   formation_empty: 'حط فرقة واحدة على الأقل في الساحة.',
   template_limit: `عندك ${arDigits(FORMATION.templatesMax)} قوالب. امسح واحد الأول.`,
   template_name_taken: 'فيه قالب بالاسم ده. اختار اسم تاني.',

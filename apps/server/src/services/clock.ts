@@ -10,6 +10,7 @@ import {
   seasonCombatV3,
   seasonCombatV4,
   seasonCombatV5,
+  seasonCombatV6,
   seasonSettingsFrom,
   type ClashClock,
   type SeasonClock,
@@ -81,6 +82,12 @@ export async function seasonIsCombatV4(q: Queryable, seasonId: string): Promise<
 export async function seasonIsCombatV5(q: Queryable, seasonId: string): Promise<boolean> {
   const [row] = await q.query<{ config: unknown }>('select config from seasons where id = $1', [seasonId]);
   return seasonCombatV5(row?.config);
+}
+
+/** Does this season fight with Combat V6 (12v12 single fighters, kingdom-wide unit levels, `sim_version` 10)? */
+export async function seasonIsCombatV6(q: Queryable, seasonId: string): Promise<boolean> {
+  const [row] = await q.query<{ config: unknown }>('select config from seasons where id = $1', [seasonId]);
+  return seasonCombatV6(row?.config);
 }
 
 /** The battle ruleset every battle of the season uses (`BATTLE_SIM` unless the season is Combat V2 or V3). */

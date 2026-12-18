@@ -17,11 +17,16 @@ import {
   TRAIN_QUEUE_WAITING,
   TRAIN_REFUND,
   TRAIN_UNITS,
+  V6_TRAIN_UNITS,
+  type TrainUnitDef,
   type UpkeepPerHour,
 } from '../config/training.ts';
+import { isV6Unit, type StoredUnitId } from '../config/v6Units.ts';
 import { MS_PER_HOUR, type ResourceState, type UtcMillis } from '../resources/currentAmount.ts';
 
 export type SimCounts = Partial<Record<SimUnit, number>>;
+/** Counts by any stored unit id (garrisons, armies): the V2-V5 units plus the V6-only ones. */
+export type StoredCounts = Partial<Record<StoredUnitId, number>>;
 
 export const isSimUnit = (s: unknown): s is SimUnit => ALL_SIM_UNITS.includes(s as SimUnit);
 export const simTotal = (u: SimCounts): number => ALL_SIM_UNITS.reduce((n, k) => n + (u[k] ?? 0), 0);
@@ -29,16 +34,24 @@ export const simTotal = (u: SimCounts): number => ALL_SIM_UNITS.reduce((n, k) =>
 /** Level 1..3 of the barracks; undefined below 1. */
 export const barracksDef = (level: number) => BARRACKS_LEVELS[Math.min(level, BARRACKS_LEVELS.length) - 1];
 export const maxBatch = (level: number): number => barracksDef(level)?.maxBatch ?? 0;
-export const unitUnlocked = (unit: SimUnit, level: number): boolean => level >= TRAIN_UNITS[unit].unlockLevel;
+/** The def of `unit` in a season; a `combatV6` season uses the V6 table for the seven V6 types. */
+export const trainDef = (unit: StoredUnitId, combatV6 = false): TrainUnitDef =>
+  isV6Unit(unit) && (combatV6 || !(ALL_SIM_UNITS as readonly string[]).includes(unit))
+    ? V6_TRAIN_UNITS[unit]
+    : TRAIN_UNITS[unit as SimUnit];
+export const unitUnlocked = (unit: StoredUnitId, level: number, combatV6 = false): boolean =>
+  level >= trainDef(unit, combatV6).unlockLevel;
 
 /** Milliseconds a batch takes in a barracks of `level`. */
-export function trainMs(unit: SimUnit, count: number, level: number): number {
+export function trainMs(unit: StoredUnitId, count: number, level: number, combatV6 = false): number {
   const f = barracksDef(level)?.speedFactor ?? 1;
-  return Math.round(TRAIN_UNITS[unit].seconds * count * f) * 1000;
+  return Math.round(trainDef(unit, combatV6).seconds * count * f) * 1000;
 }
 
-export function trainCost(unit: SimUnit, count: number): StockCost {
-  return Object.fromEntries(Object.entries(TRAIN_UNITS[unit].cost).map(([r, n]) => [r, (n ?? 0) * count]));
+export function trainCost(unit: StoredUnitId, count: number, combatV6 = false): StockCost {
+  return Object.fromEntries(
+    Object.entries(trainDef(unit, combatV6).cost).map(([r, n]) => [r, (n ?? 0) * count]),
+  );
 }
 
 export type TrainRefusal =
@@ -63,6 +76,8 @@ export interface TrainRequest {
   readonly combatV4?: boolean;
   /** The season fights with Combat V5: both catapult and cavalry may be trained. */
   readonly combatV5?: boolean;
+  /** The season fights with Combat V6: only the seven V6 types may be trained. */
+  readonly combatV6?: boolean;
   readonly count: number;
   readonly running: boolean;
   readonly waiting: number;
@@ -71,7 +86,7 @@ export interface TrainRequest {
 export type BatchPlan =
   | {
       readonly ok: true;
-      readonly unit: SimUnit;
+      readonly unit: StoredUnitId;
       readonly count: number;
       readonly cost: StockCost;
       readonly durationMs: number;
@@ -82,13 +97,15 @@ export type BatchPlan =
 export function planTrain(r: TrainRequest): BatchPlan {
   if (!r.regionOwned) return { ok: false, error: 'not_your_region' };
   if (r.barracksLevel < 1) return { ok: false, error: 'no_barracks' };
-  if (
+  if (r.combatV6) {
+    if (!isV6Unit(r.unit)) return { ok: false, error: 'unit_unavailable' };
+  } else if (
     !isSimUnit(r.unit) ||
     (r.unit === 'catapult' && !r.combatV2 && !r.combatV3 && !r.combatV4 && !r.combatV5) ||
     (r.unit === 'cavalry' && !r.combatV3 && !r.combatV4 && !r.combatV5)
   )
     return { ok: false, error: 'unit_unavailable' };
-  if (!unitUnlocked(r.unit, r.barracksLevel)) return { ok: false, error: 'unit_locked' };
+  if (!unitUnlocked(r.unit, r.barracksLevel, r.combatV6)) return { ok: false, error: 'unit_locked' };
   if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };
   if (r.count > maxBatch(r.barracksLevel)) return { ok: false, error: 'batch_too_big' };
   if (r.running && r.waiting >= TRAIN_QUEUE_WAITING) return { ok: false, error: 'queue_full' };
@@ -96,8 +113,8 @@ export function planTrain(r: TrainRequest): BatchPlan {
     ok: true,
     unit: r.unit,
     count: r.count,
-    cost: trainCost(r.unit, r.count),
-    durationMs: trainMs(r.unit, r.count, r.barracksLevel),
+    cost: trainCost(r.unit, r.count, r.combatV6),
+    durationMs: trainMs(r.unit, r.count, r.barracksLevel, r.combatV6),
     startsNow: !r.running,
   };
 }
