@@ -1007,3 +1007,10 @@ simulation. Not implemented yet.
 - **Real room first:** one small real season (4 friends, 1 day at ×8) measuring hope, rank churn and stories before
   any further anti-domination patch. Frozen meanwhile: diminishing returns on focus fire, 7%/level, neutral waves,
   command points or windows, and further V6x combat tuning. Art and character work continue.
+
+## 2026-12-19 — Combat V6 training and upgrade numbers (owner decision)
+
+- Hesham approved the step-2 proposals in `packages/shared/src/config` (V6 training and unit upgrades): one fighter
+  costs about 12–20 food plus small wood/iron/gold and trains in 12–25 s (a full 12 costs ~180–200 food, 3–5 min);
+  upgrade 1→2 costs ~100–160 food plus wood/iron/gold and takes 30–45 min, 2→3 ×2 and 3→4 ×4; one running upgrade
+  per kingdom; every kingdom starts at level 1. Exact values live in config.
