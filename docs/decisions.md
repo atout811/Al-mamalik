@@ -961,3 +961,8 @@ simulation. Not implemented yet.
   face for Sanad); one fixed frame and proportion (256 px, feet on line 232, ~2.5 heads); the naffat and hakim read
   as craftsman and physician, not magicians; one consistent pixel size.
 - Still proposals: the second skill of each character and its numbers, to be settled by simulation.
+
+## 2026-12-18 — Spearman renamed صَخر (owner decision)
+
+- Hesham renamed the Spearman from شوكة to **صَخر** (rock: the charge breaks on him). This supersedes the name in
+  "Character names and art style" above. The file is now `docs/characters/sakhr.md`.
