@@ -936,3 +936,15 @@ simulation. Not implemented yet.
 - A 7-unit sweep of the V6 sim (plain arena, simulated) found counters near-certain: the right counter comp won about
   100%, so a battle was decided by guessing the enemy comp. Hesham chose softer counters: a counter comp should win
   about **70%**, so placement and formation still matter. Tuning stays within the approved ±5% luck.
+
+## 2026-12-18 — 12v12 single fighters with one skill each (owner decision)
+
+- Hesham judged the 6v6 battle "empty and dead". After watching the `?v6x` prototype in both formats (12 single
+  fighters vs 8 squads of 5), he chose **12 single fighters per side**. This supersedes the 6-slot battle of the
+  earlier entry today.
+- Each unit type has **one active skill** on a mana bar that fills from dealing and taking damage and casts on its
+  own with a visible effect; a second skill unlocks with upgrades later.
+- New sizes: a region holds at most **18** (12-slot defence formation + up to 6 reserve that refills after a
+  defensive win); an attack army is up to **12**; the capital formation is 12 like any region.
+- Training a soldier stays cheap and fast so a weaker player can fill all 12 slots; the stronger player's edge is
+  upgrades and specialisation, not numbers.
