@@ -184,6 +184,14 @@ from its corner and the field fills the screen, so fighters stay large); this ch
 flanks, so balance is re-run on the diagonal field. Fighters use the front-3/4
 and back-3/4 views from `docs/characters/art-style.md`.
 
+**Combat V6 terrain (owner decision, 2026-12-18):** four arenas (plain, forest, mountain, river) with no props inside the
+play area: a clear, low-contrast diagonal centre, dressing on edges and corners only, at least 15% brightness separation
+between terrains. Three new components: (1) **terrain chip** (arena thumbnail + two unit icons with modifier arrows) on
+the attack card and region card; (2) **modifier arrow** (shape + colour, green up / red down) on affected unit slots on
+the formation board, which takes the terrain tint; (3) **replay terrain banner** (2 s at battle start), then a small
+arrow above the ring of affected units only, flashing on hits, static under reduced motion. Arena delivery spec is in
+`docs/characters/terrain.md`.
+
 **Combat V6 characters (owner decision, 2026-12-18):** the seven fighters use our own AI-drawn chibi style from Codex's
 study (`art-src/lab/codex/`) with six fixes, never Tiny Swords soldiers. Proportions, team vs role colours, directions,
 animation list and effect language are in `docs/characters/art-style.md`; per-character looks and skill visuals are in

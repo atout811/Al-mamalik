@@ -981,3 +981,14 @@ simulation. Not implemented yet.
   and flanks change, so V6x balance is re-run on the diagonal field.
 - Why diagonal: on a vertical field you always see your own side from the back; on the diagonal both sides show a
   three-quarter view, and the contact line is longer, which helps 12v12 readability.
+
+## 2026-12-18 — Combat V6 terrain: type modifiers, no obstacles (owner decision)
+
+- Flow: owner proposal → `combat-designer` + `art-director` → `game-director` synthesis → Hesham approved.
+- Four terrains stay. No fixed obstacles in the arena. Each terrain gives at most two arena-wide, symmetric modifiers:
+  plain Barq charge +10%, Balsam heal +10%; forest Haddam damage +10%, Watar damage −15%; mountain Watar range +15%,
+  Haddam speed −10%; river Sakhr damage +10%, Barq speed −10%. Starting values; the sim must keep any counter within
+  5 points of its no-terrain value.
+- Approved UI components: terrain chip, modifier arrow, replay terrain banner (`docs/visual-language.md`).
+- For Combat V6 this supersedes "Terrain in the battle sim (2026-12-02)" and the obstacle parts of "Terrain visuals
+  (2026-12-02)". Bridge, position-based zones and terrain consequences are parked. Spec: `docs/characters/terrain.md`.
