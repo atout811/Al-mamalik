@@ -992,3 +992,18 @@ simulation. Not implemented yet.
 - Approved UI components: terrain chip, modifier arrow, replay terrain banner (`docs/visual-language.md`).
 - For Combat V6 this supersedes "Terrain in the battle sim (2026-12-02)" and the obstacle parts of "Terrain visuals
   (2026-12-02)". Bridge, position-based zones and terrain consequences are parked. Spec: `docs/characters/terrain.md`.
+
+## 2026-12-18 — Foundation: protected core, objective score, real room first (owner decision)
+
+- Flow: Hesham asked for a broad review after patches kept failing; `game-director`, `game-designer`,
+  `combat-designer` independently → `cross-reviewer`; Hesham approved all three recommendations.
+- Diagnosis (simulated/hypothesis): production is equal from day 3, so presence is the scarce resource; land is
+  both score and production and transfers permanently, so brakes cannot stop the snowball. Domination has not been
+  observed on V6/V6x yet.
+- **Protected core:** the capital and the two starting regions can be looted but never occupied. Only frontier land
+  (neutral and later-taken regions) and a few central prize nodes change hands.
+- **Objective score:** season points move to 3–4 public objectives plus land counted sub-linearly instead of 20/40
+  per region. Exact objectives and numbers come after the economy sim; GDD §12 changes then.
+- **Real room first:** one small real season (4 friends, 1 day at ×8) measuring hope, rank churn and stories before
+  any further anti-domination patch. Frozen meanwhile: diminishing returns on focus fire, 7%/level, neutral waves,
+  command points or windows, and further V6x combat tuning. Art and character work continue.
