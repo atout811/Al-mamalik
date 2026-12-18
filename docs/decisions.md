@@ -930,3 +930,9 @@ simulation. Not implemented yet.
   It uses 6 slots like any region (supersedes the 8-squad capital formation).
 - **Land and economy (direction):** empire upkeep that grows with the number of regions, gold wages per soldier, and
   the existing half-output period for newly taken regions, no rebellion for now.
+
+## 2026-12-18 — Counters give an edge, not a win (owner decision)
+
+- A 7-unit sweep of the V6 sim (plain arena, simulated) found counters near-certain: the right counter comp won about
+  100%, so a battle was decided by guessing the enemy comp. Hesham chose softer counters: a counter comp should win
+  about **70%**, so placement and formation still matter. Tuning stays within the approved ±5% luck.
