@@ -20,7 +20,7 @@ Your job is to stop bad or conflicting changes before the user approves them, no
 - **Evidence**: is each claim observed, simulated or a guess? Was the experiment controlled? Does a sim result get
   sold as proof of fun? Check one or two key numbers yourself by rerunning the command when you can.
 - **Complexity**: does it add a system where removing or simplifying one would do? Does it reward time online?
-- **Side effects** on the rest of the game: economy, comeback, async play, the night truce, the 3h warning.
+- **Side effects** on the rest of the game: economy, comeback, async play, the night truce, the instant attack warning.
 - **Cost**: is the smallest playable version named, and is the playtest that would settle it concrete?
 
 ## Craft checks (adapted from external skills, owner decision 2026-12-09)

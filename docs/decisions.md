@@ -902,3 +902,31 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 - Design rule 3 now reads "night truce" instead of "battles only at the 21:00 daily clash" in `CLAUDE.md` and
   `AGENTS.md`. The opt-in daily-clash code path and `--daily-clash` harness flag still exist; removing them is
   separate work.
+
+## 2026-12-18 — Combat V6 direction: 6v6 characters, region garrisons, faster attacks (owner decisions)
+
+Settled point by point with Hesham. GDD §8 "Combat V6 — الاتجاه المعتمد" holds the full text; numbers are left to
+simulation. Not implemented yet.
+
+- **Battle:** 6 slots per side, one character per slot, any composition, no per-type cap. Each type beats about two
+  and loses to about two; position (front, back, flank) matters; counters must be visible mechanics in the replay.
+  Terrain bonuses and buffs come later.
+- **Roster, first release (7):** Shieldbearer, Axeman, Spearman, Cavalry, Archer, Naffat, Hakim. Cavalry flanks and
+  beats the back row (Archer, Naffat, Hakim) and loses to front-row units. Mob and catapult are dropped. Fidai is
+  parked for later.
+- **Upgrades:** kingdom-wide from the capital, per unit type: 4 levels, about +8–10% HP and damage each, one small
+  ability at L3, rising cost and time, one upgrade at a time, kept for the season.
+- **Regions:** barracks hold at most 12: a 6-slot defence formation plus up to 6 reserve. The reserve does not fight
+  the same battle; it refills the formation after a defensive win. One defensive trap per region. When a region
+  falls, its reserve retreats to the nearest connected owned region with room, or is lost if encircled.
+- **Attacks:** up to 6 soldiers gathered from any connected owned region. Winners stay as the new garrison; losers
+  return to their region or the nearest one with room.
+- **Time:** an attack on a player takes 1 to 3 real hours by route, with an instant warning. This replaces the
+  3-hour minimum (2026-12-15) and the "3h guaranteed warning" in design rule 3. Moving soldiers between own regions
+  takes half the attack time of the same road.
+- **Protection:** after any battle the region is protected for 1 real hour whoever won; armies arriving inside it
+  wait and fight when it ends, and each new battle opens a new hour.
+- **Capital:** never occupied; attacks can only loot it, up to a limited share that never touches a recovery floor.
+  It uses 6 slots like any region (supersedes the 8-squad capital formation).
+- **Land and economy (direction):** empire upkeep that grows with the number of regions, gold wages per soldier, and
+  the existing half-output period for newly taken regions, no rebellion for now.

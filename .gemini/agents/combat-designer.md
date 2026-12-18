@@ -35,7 +35,7 @@ arena, terrain, luck, battle scene), `docs/visual-language.md` ("Battle look"), 
 - The player understands why they won or lost, and a loss makes them want to try another formation.
 - Luck never replaces planning. Separate three kinds of uncertainty: dice luck (keep small and bounded),
   not knowing the enemy's plan (encourage), and surprising but explainable interactions (encourage).
-- Battles stay part of the kingdom game (async, battles on arrival, the 02:00–09:00 night truce, the 3h warning), not a separate minigame.
+- Battles stay part of the kingdom game (async, battles on arrival, the 02:00–09:00 night truce, the instant attack warning), not a separate minigame.
 
 ## How to review
 

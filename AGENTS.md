@@ -26,7 +26,7 @@ cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, revie
 
 1. People and politics matter more than numbers.
 2. Every decision has weight and a cost.
-3. Nobody is punished for having a job and a life (12h storage cap, 3h guaranteed warning, night truce 02:00–09:00 Cairo with no battles between players, absence shield).
+3. Nobody is punished for having a job and a life (12h storage cap, instant attack warning with attacks taking 1–3h, 1h protection after every battle, night truce 02:00–09:00 Cairo with no battles between players, absence shield).
 4. Whoever falls behind always has a way back (new capital, vassalage and rebellion, catch-up bonuses).
 
 Also decided in v2: no cap on session length or on the number of decisions per visit. Playing longer gives more
