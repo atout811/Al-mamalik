@@ -889,3 +889,16 @@ used. Art pieces we already drew and shipped (Mamluk units, loading screen) are 
 - Not chosen: a personal truce window for each player. Hesham did not like it.
 - Battles stay resolved on arrival in these seasons; the 21:00 daily clash stays an opt-in flag.
 - Chosen by Claude: market prices move more slowly when income is higher, so the market keeps the same weight at each length. Running seasons keep their old clock. A lobby that has not started moves to the 7-day default.
+
+## 2026-12-18 — No daily clash; battles on arrival with the night truce (owner decision)
+
+- Hesham removed the 21:00 daily clash. It is no longer a rule or an option for new design work. This supersedes
+  "Daily clash: battles at one fixed hour" (2026-12-04), "Daily clash home guard" (2026-12-04) and the
+  "21:00 daily clash stays an opt-in flag" line of 2026-12-16.
+- Attacks can be sent and fought at any hour. A battle resolves when the army arrives.
+- The only time limit is the night truce from 2026-12-16 (02:00–09:00 Cairo, the same for everyone, as in
+  `NIGHT_TRUCE` in `packages/shared/src/config/season.ts`): no battles between players. An attack that would land
+  inside it is fought at 09:00, shown before sending. Example: sent at 00:00, arriving at 02:00, fought at 09:00.
+- Design rule 3 now reads "night truce" instead of "battles only at the 21:00 daily clash" in `CLAUDE.md` and
+  `AGENTS.md`. The opt-in daily-clash code path and `--daily-clash` harness flag still exist; removing them is
+  separate work.

@@ -26,7 +26,7 @@ cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, revie
 
 1. People and politics matter more than numbers.
 2. Every decision has weight and a cost.
-3. Nobody is punished for having a job and a life (12h storage cap, 3h guaranteed warning, battles only at the 21:00 daily clash, absence shield).
+3. Nobody is punished for having a job and a life (12h storage cap, 3h guaranteed warning, night truce 02:00–09:00 Cairo with no battles between players, absence shield).
 4. Whoever falls behind always has a way back (new capital, vassalage and rebellion, catch-up bonuses).
 
 Also decided in v2: no cap on session length or on the number of decisions per visit. Playing longer gives more
@@ -56,15 +56,16 @@ tactical options, never more resources. There is no capital city-builder: all bu
    `min(cap, amount + rate × elapsed)`. Never tick resources on a loop. One stockpile per kingdom; cap = 12 hours
    of production.
 3. **Everything timed is a scheduled event.** A `scheduled_events` row with `fires_at`, `type`, `payload`.
-   The worker processes due events in `fires_at` order, idempotently (safe to retry). All battles of a day resolve together
-   at the daily clash (21:00 Africa/Cairo); production and building run all the time.
+   The worker processes due events in `fires_at` order, idempotently (safe to retry). A battle resolves when the army
+   arrives; one that would land in the night truce (02:00–09:00 Africa/Cairo) is fought at 09:00. There is no daily
+   clash hour (owner decision, 2026-12-18). Production and building run all the time.
 4. **Seeded battle simulator.** `simulateBattle(attacker, defender, arena, seed) → { result, log }`. Same input
    and seed always give the same output. The server draws a fresh secret seed when the battle fires, runs the sim
    once, and stores the seed and log. The client only replays the log. Luck comes only from the seed, in the forms
    and amounts set in `docs/GDD.md` §8. No `Math.random()` in `shared`.
 5. **The map is a graph.** `regions` + `region_adjacency`. Supply lines = graph search from the capital.
    Fog of war = per-player last-seen snapshot of each region.
-6. **All time is UTC in the database.** Convert to Africa/Cairo only for the clash hour, cutoffs and display.
+6. **All time is UTC in the database.** Convert to Africa/Cairo only for the truce hours and display.
 7. **Config, not constants.** Unit stats, build times, costs, luck values and point values live in
    `packages/shared/config/*.ts`, so balance changes never touch logic.
 8. **Rooms own everything.** Seasons, players, maps and the chronicle all hang off a `room`.
