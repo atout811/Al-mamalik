@@ -26,3 +26,4 @@ export * from './formation.ts';
 export * from './march.ts';
 export * from './decrees.ts';
 export * from './politicsV2.ts';
+export * from './battleSimV6x.ts';

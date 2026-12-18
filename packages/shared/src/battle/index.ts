@@ -6,3 +6,4 @@ export * from './normalize.ts';
 export * from './placement.ts';
 export * from './v4/index.ts';
 export * from './v5/index.ts';
+export * from './v6x/combat.ts';
