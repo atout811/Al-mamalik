@@ -177,6 +177,12 @@ Every screen is built from this list. A new screen that needs something else add
 
 ## Battle look (rules are in `docs/GDD.md`)
 
+**Combat V6 diagonal arena (owner decision, 2026-12-18):** the battle field is drawn on the diagonal, as in Codex's
+lab (`art-src/lab/codex/diagonal/`): the red side starts top-left, the teal side bottom-right, and the two lines
+meet across the screen's diagonal on a 360–430px portrait phone. This is presentation only: the sim keeps its own
+coordinates and the scene maps them onto the diagonal, so logs and results do not change. Fighters use the front-3/4
+and back-3/4 views from `docs/characters/art-style.md`.
+
 **Combat V6 characters (owner decision, 2026-12-18):** the seven fighters use our own AI-drawn chibi style from Codex's
 study (`art-src/lab/codex/`) with six fixes, never Tiny Swords soldiers. Proportions, team vs role colours, directions,
 animation list and effect language are in `docs/characters/art-style.md`; per-character looks and skill visuals are in

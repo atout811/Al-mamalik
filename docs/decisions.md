@@ -966,3 +966,9 @@ simulation. Not implemented yet.
 
 - Hesham renamed the Spearman from شوكة to **صَخر** (rock: the charge breaks on him). This supersedes the name in
   "Character names and art style" above. The file is now `docs/characters/sakhr.md`.
+
+## 2026-12-18 — Diagonal battle arena (owner decision)
+
+- Hesham approved the diagonal arena from Codex's lab (`art-src/lab/codex/diagonal/`): red starts top-left, teal
+  bottom-right, and the lines meet across the phone screen's diagonal. Presentation only: the sim keeps its own
+  coordinates, so logs and balance are unchanged. Recorded in `docs/visual-language.md` "Battle look".
