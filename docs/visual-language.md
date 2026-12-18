@@ -177,6 +177,11 @@ Every screen is built from this list. A new screen that needs something else add
 
 ## Battle look (rules are in `docs/GDD.md`)
 
+**Combat V6 characters (owner decision, 2026-12-18):** the seven fighters use our own AI-drawn chibi style from Codex's
+study (`art-src/lab/codex/`) with six fixes, never Tiny Swords soldiers. Proportions, team vs role colours, directions,
+animation list and effect language are in `docs/characters/art-style.md`; per-character looks and skill visuals are in
+`docs/characters/*.md`. This supersedes the realistic V6 prototype art in `apps/client/public/assets/v6/`.
+
 **Combat V4 approved direction (2026-12-06; not implemented yet):** keep the Tiny Swords diorama and formation board. Hide the navigation grid during combat; interpolate continuous paths and replay independently timed movement, attacks, impacts and healing concurrently. Use elapsed battle time instead of round count for V4 only. Keep legacy replay visuals and controls for old logs.
 
 - **One tile = one squad** of a single type. Up to 8 squads on a 3×5 half-board; extra squads wait in reserve

@@ -948,3 +948,16 @@ simulation. Not implemented yet.
   defensive win); an attack army is up to **12**; the capital formation is 12 like any region.
 - Training a soldier stays cheap and fast so a weaker player can fill all 12 slots; the stronger player's edge is
   upgrades and specialisation, not numbers.
+
+## 2026-12-18 — Character names and art style (owner decision)
+
+- Hesham approved the character files in `docs/characters/` as the reference for drawing and simulation, so Codex and
+  Claude can work in parallel.
+- **Names:** سَنَد (Shieldbearer), هَدّام (Axeman), شوكة (Spearman), بَرْق (Cavalry), وَتَر (Archer), شُعلة (Naffat),
+  بَلسَم (Hakim).
+- **Art style:** Codex's chibi study in `art-src/lab/codex/` becomes the official character style, replacing the
+  realistic V6 prototype art, with six fixes: draw Barq (missing); Mamluk conical helmet for the spearman and no ankh
+  (use crescent, eight-point star or cup); team colour only on a ground ring and one cloth piece (plus the shield
+  face for Sanad); one fixed frame and proportion (256 px, feet on line 232, ~2.5 heads); the naffat and hakim read
+  as craftsman and physician, not magicians; one consistent pixel size.
+- Still proposals: the second skill of each character and its numbers, to be settled by simulation.

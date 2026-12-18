@@ -18,6 +18,7 @@ has to be online at the same time as anyone else.
 | `docs/decisions.md`       | Small decisions made while building, newest last.                                                         |
 | `docs/playtest.md`        | How to run the local playtest harness.                                                                    |
 | `docs/m4-assets.md`       | Where each art and sound asset came from, and its licence.                                                |
+| `docs/characters/`        | Combat V6 characters: names, roles, counters, two skills each with numbers and visuals, and the art style. |
 
 Everything in `docs/archive/` is **history**, written before the v2 reset (2026-12-01). Don't follow it, don't
 cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, review batches).
