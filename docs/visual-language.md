@@ -179,8 +179,9 @@ Every screen is built from this list. A new screen that needs something else add
 
 **Combat V6 diagonal arena (owner decision, 2026-12-18):** the battle field is drawn on the diagonal, as in Codex's
 lab (`art-src/lab/codex/diagonal/`): the red side starts top-left, the teal side bottom-right, and the two lines
-meet across the screen's diagonal on a 360–430px portrait phone. This is presentation only: the sim keeps its own
-coordinates and the scene maps them onto the diagonal, so logs and results do not change. Fighters use the front-3/4
+meet across the screen's diagonal on a 360–430px portrait phone. The sim field itself is diagonal (each side deploys
+from its corner and the field fills the screen, so fighters stay large); this changes distances, charge paths and
+flanks, so balance is re-run on the diagonal field. Fighters use the front-3/4
 and back-3/4 views from `docs/characters/art-style.md`.
 
 **Combat V6 characters (owner decision, 2026-12-18):** the seven fighters use our own AI-drawn chibi style from Codex's

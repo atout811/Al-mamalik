@@ -972,3 +972,12 @@ simulation. Not implemented yet.
 - Hesham approved the diagonal arena from Codex's lab (`art-src/lab/codex/diagonal/`): red starts top-left, teal
   bottom-right, and the lines meet across the phone screen's diagonal. Presentation only: the sim keeps its own
   coordinates, so logs and balance are unchanged. Recorded in `docs/visual-language.md` "Battle look".
+
+## 2026-12-18 — The battle field itself is diagonal (owner decision)
+
+- Supersedes "presentation only" in "Diagonal battle arena" above. Rotating the drawing of the 100×140 field would
+  shrink fighters by about 40% on a portrait phone, so Hesham chose to make the sim field itself diagonal: each side
+  deploys from its corner (red top-left, teal bottom-right) and the field fills the screen. Distances, charge paths
+  and flanks change, so V6x balance is re-run on the diagonal field.
+- Why diagonal: on a vertical field you always see your own side from the back; on the diagonal both sides show a
+  three-quarter view, and the contact line is longer, which helps 12v12 readability.
