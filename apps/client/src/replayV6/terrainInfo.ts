@@ -33,4 +33,3 @@ export const TERRAIN_ARROWS: Record<TerrainV6, readonly { unit: V6Unit; up: bool
     { unit: 'cavalry', up: false },
   ],
 };
-
