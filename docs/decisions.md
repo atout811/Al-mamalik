@@ -1014,3 +1014,10 @@ simulation. Not implemented yet.
   costs about 12–20 food plus small wood/iron/gold and trains in 12–25 s (a full 12 costs ~180–200 food, 3–5 min);
   upgrade 1→2 costs ~100–160 food plus wood/iron/gold and takes 30–45 min, 2→3 ×2 and 3→4 ×4; one running upgrade
   per kingdom; every kingdom starts at level 1. Exact values live in config.
+
+## 2026-12-19 — Combat V6 march speed and carry for the new types (owner decision)
+
+- Hesham approved the step-3 proposal: on the map the four V6-only types march and carry loot like the nearest old
+  unit (shieldbearer like swordsman, halberdier like spearman, sapper like archer, hakim like healer). V6 upkeep
+  uses the approved V6 wage table. A V6 barracks holds 18 (12 formation + up to 6 reserve); attack armies ≤12;
+  no free home-guard levy in V6.
