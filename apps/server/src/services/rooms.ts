@@ -396,7 +396,11 @@ export async function startSeason(
       );
       // The capital and its two neighbours are the kingdom's on day one (GDD §4).
       const owned = [capital, ...start.extras.map((e) => regionIds[e])];
-      await tx.query('update regions set owner_kingdom_id = $2 where id = any($1::uuid[])', [owned, k?.id]);
+      // The same three regions are the kingdom's protected core (V6 never lets anyone occupy them).
+      await tx.query('update regions set owner_kingdom_id = $2, core_of_kingdom_id = $2 where id = any($1::uuid[])', [
+        owned,
+        k?.id,
+      ]);
       kingdomIds.push(k?.id ?? '');
     }
     const chosen = lobbySettingsFrom(season.config);

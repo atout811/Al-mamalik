@@ -29,6 +29,20 @@ export async function protectedUntil(q: Queryable, regionId: string): Promise<Ut
   return r?.protected_until ? r.protected_until.getTime() : null;
 }
 
+/**
+ * The region is part of its owner's protected core (capital + the 2 starting regions): an attacker can win the battle
+ * and loot, never occupy. The capital counts even where the flag was never written (older seasons).
+ */
+export async function isCoreRegion(q: Queryable, regionId: string): Promise<boolean> {
+  const [r] = await q.query<{ core: boolean }>(
+    `select (r.owner_kingdom_id is not null and (r.core_of_kingdom_id = r.owner_kingdom_id
+              or exists(select 1 from kingdoms c where c.capital_region_id = r.id))) as core
+     from regions r where r.id = $1`,
+    [regionId],
+  );
+  return r?.core === true;
+}
+
 /** Opens a new protection hour on the region (each new battle opens a new hour). */
 export async function protectRegion(q: Queryable, regionId: string, at: UtcMillis): Promise<UtcMillis> {
   const until = at + PROTECTION_MS;

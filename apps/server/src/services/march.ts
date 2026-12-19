@@ -97,6 +97,7 @@ import {
   connectedOwnRegions,
   placeUnderCap,
   protectRegion,
+  isCoreRegion,
   protectedUntil,
 } from './arrivalV6.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
@@ -193,6 +194,8 @@ export interface MarchStarted {
   departsAt: number;
   arrivesAt: number;
   warnAt: number | null;
+  /** Combat V6: the target is a protected core region, so a win loots but never occupies. */
+  targetIsCore?: true;
 }
 
 export interface MarchPreview {
@@ -206,10 +209,24 @@ export interface MarchPreview {
   slow?: MarchDrag;
   /** Road by road: the regions the army enters, in order, the target last. */
   legs: MarchLeg[];
+  /** Combat V6: the target is a protected core region, so a win loots but never occupies. */
+  targetIsCore?: true;
 }
 
 /** What the march screen shows before "ابعت الجيش": the road and the arrival, truce included. Writes nothing. */
 export async function previewMarch(
+  db: Queryable,
+  kingdomId: string,
+  cmd: PreviewMarchCommand,
+  now: UtcMillis,
+): Promise<MarchPreview> {
+  const p = await previewMarchPlain(db, kingdomId, cmd, now);
+  const [k] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [kingdomId]);
+  const core = !!k && (await seasonIsCombatV6(db, k.season_id)) && (await isCoreRegion(db, cmd.targetRegionId));
+  return core ? { ...p, targetIsCore: true } : p;
+}
+
+async function previewMarchPlain(
   db: Queryable,
   kingdomId: string,
   cmd: PreviewMarchCommand,
@@ -905,7 +922,15 @@ export async function startMarch(
       else await schedule(tx, seasonId, ARMY_WARNING_EVENT, payload, warnAt, `army_warning:${legId}`);
     }
     await recomputeEconomy(tx, kingdomId, now);
-    return { armyId, path: route.path, departsAt: now, arrivesAt: times.arrivesAt, warnAt };
+    const core = combatV6 && (await isCoreRegion(tx, target.id));
+    return {
+      armyId,
+      path: route.path,
+      departsAt: now,
+      arrivesAt: times.arrivesAt,
+      warnAt,
+      ...(core ? { targetIsCore: true as const } : {}),
+    };
   });
 }
 
@@ -1725,7 +1750,9 @@ async function completeArrivalV6(
   const won = fought ? fought.result.winner === 'attacker' : attack.fighters.length > 0;
   const attackerLeft = fought ? afterSimV6(units, fought.result.attacker) : units;
   const defenderLeft = fought ? afterSimV6(garrison, fought.result.defender) : {};
-  const occupied = won && a.goal === 'occupy';
+  // Protected core: an occupy march that wins takes loot instead; the region and its reserve stay with the owner.
+  const core = a.goal === 'occupy' && !!defenderId && (await isCoreRegion(tx, region.id));
+  const occupied = won && a.goal === 'occupy' && !core;
 
   const effect: Record<string, unknown> = {};
   const campaign = await campaignForBattle(tx, a.leg_id);
@@ -1733,7 +1760,8 @@ async function completeArrivalV6(
   // The defender's side of the region: survivors stay (defender win / raid), or leave with the reserve (occupation).
   await settleDefenders(tx, region.id, occupied ? {} : defenderLeft, firesAt);
   let loot: Record<string, number> = {};
-  if (won && a.goal === 'raid' && a.raid_action === 'loot' && defenderId) {
+  if (core) effect.core = true;
+  if (won && ((a.goal === 'raid' && a.raid_action === 'loot') || core) && defenderId) {
     const stock = await lockStock(tx, defenderId);
     const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
     loot = {
