@@ -32,6 +32,8 @@ const { values } = parseArgs({
     out: { type: 'string' },
     shots: { type: 'string' },
     'no-media': { type: 'boolean' },
+    /** Start the local season with the Combat V6 ruleset. */
+    'combat-v6': { type: 'boolean' },
     'max-battles': { type: 'string', default: '10' },
   },
 });
@@ -141,6 +143,7 @@ async function main() {
       String(players),
       '--speed',
       String(speed),
+      ...(values['combat-v6'] ? ['--combat-v6'] : []),
     ],
     { cwd: workspace, shell: true, env: { ...process.env, PLAYTEST: '1' }, stdio: 'ignore' },
   );

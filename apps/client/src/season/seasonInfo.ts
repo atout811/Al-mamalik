@@ -6,14 +6,20 @@ import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { breakdownLine, objectiveRows } from '../replayV6/scoreViewV6.ts';
 
-/** The menu row's subtitle: day and rank (the rank part only while the room has a ranking). */
+/**
+ * The menu row's subtitle: day and rank (the rank part only while the room has a ranking). A Combat V6 season
+ * passes its points (land + capital + objectives, the same number the leaderboard shows) and they follow the rank.
+ */
 export function seasonMenuSubtitle(
   day: number,
   totalDays: number,
   rank?: { rank: number; total: number } | null,
+  pointsV6?: number | null,
 ): string {
   const d = `اليوم ${arDigits(day)} من ${arDigits(totalDays)}`;
-  return rank ? `${d} · المركز ${arDigits(rank.rank)} من ${arDigits(rank.total)}` : d;
+  if (!rank) return d;
+  const r = `${d} · المركز ${arDigits(rank.rank)} من ${arDigits(rank.total)}`;
+  return pointsV6 === null || pointsV6 === undefined ? r : `${r} · ${arDigits(pointsV6)} نقطة`;
 }
 
 /** One stored value per season: the last game day whose decree was announced. */

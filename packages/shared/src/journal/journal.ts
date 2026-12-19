@@ -64,6 +64,20 @@ export interface JournalBattle {
   readonly occupied: boolean;
   /** Units lost on both sides together; orders "the biggest fights". */
   readonly casualties: number;
+  /** Combat V6 only: the field it was fought on. */
+  readonly terrain?: 'plain' | 'forest' | 'mountain' | 'river';
+  /** Combat V6 only: a protected core was beaten, so the win is loot, not land. */
+  readonly core?: boolean;
+  /** Combat V6 only: the core's 4 h loot shield was up, so nothing was taken. */
+  readonly lootShielded?: boolean;
+}
+
+/** Combat V6: a march that found the region empty and took it without a fight. */
+export interface JournalWalkover {
+  readonly regionName: string;
+  readonly attackerName: string;
+  /** Null = bandits. */
+  readonly defenderName: string | null;
 }
 
 export interface JournalRegionChange {
@@ -99,6 +113,10 @@ export interface JournalData {
   readonly pacts?: readonly { a: string; b: string }[];
   readonly betrayals?: readonly { attacker: string; victim: string }[];
   readonly tomorrowDecree?: DailyDecree;
+  /** Combat V6 only: regions taken without a fight in the window. */
+  readonly walkovers?: readonly JournalWalkover[];
+  /** Combat V6 only: objective points each kingdom earned in the window (highest first). */
+  readonly objectives?: readonly { name: string; points: number }[];
   /** The biggest fights of the window, most casualties first (at most JOURNAL_TOP_ITEMS). */
   readonly battles: readonly JournalBattle[];
   /** How many battles there were in all. */
@@ -183,14 +201,22 @@ export const arabicDigits = (n: number | string): string =>
 
 const kingdom = (name: string) => `مملكة ${name}`;
 
+const TERRAIN_AR = { plain: 'سهل', forest: 'غابة', mountain: 'جبل', river: 'نهر' } as const;
+
 export function journalBattleLine(b: JournalBattle, withIcon = true): string {
   const target = b.defenderName ? kingdom(b.defenderName) : 'قطاع الطرق';
   const icon = withIcon ? (b.attackerWon ? '⚔️ ' : '🛡️ ') : '';
-  if (b.attackerWon)
+  const where = b.terrain ? ` (${TERRAIN_AR[b.terrain]})` : '';
+  if (b.attackerWon) {
+    if (b.core)
+      return b.lootShielded
+        ? `${icon}${kingdom(b.attackerName)} كسبت معركة ${b.regionName}${where} في قلب ${target}، والغنيمة محمية`
+        : `${icon}${kingdom(b.attackerName)} كسبت معركة ${b.regionName}${where} في قلب ${target} وخدت الغنيمة`;
     return b.occupied
-      ? `${icon}${kingdom(b.attackerName)} أخدت ${b.regionName} من ${target}`
-      : `${icon}${kingdom(b.attackerName)} كسبت معركة ${b.regionName} ضد ${target}`;
-  return `${icon}${target} صدّ هجوم ${kingdom(b.attackerName)} على ${b.regionName}`;
+      ? `${icon}${kingdom(b.attackerName)} أخدت ${b.regionName}${where} من ${target}`
+      : `${icon}${kingdom(b.attackerName)} كسبت معركة ${b.regionName}${where} ضد ${target}`;
+  }
+  return `${icon}${target} صدّ هجوم ${kingdom(b.attackerName)} على ${b.regionName}${where}`;
 }
 
 /** The replay link for a battle. `base` is the app's public address (no trailing slash). */
@@ -215,7 +241,9 @@ export function formatGroupJournal(data: JournalData, linkBase: string): string 
   if (politics.length) lines.push(...politics, '');
   const [lead, ...others] = data.battles;
   if (!lead) {
-    lines.push('😴 يوم هادي، مفيش معارك إمبارح.');
+    lines.push(
+      data.walkovers?.length ? '😴 مفيش معارك إمبارح.' : '😴 يوم هادي، مفيش معارك إمبارح.',
+    );
   } else {
     lines.push('خبر اليوم', journalBattleLine(lead));
     if (linkBase) lines.push(`▶️ اتفرج: ${replayLink(linkBase, lead.token)}`);
@@ -235,6 +263,20 @@ export function formatGroupJournal(data: JournalData, linkBase: string): string 
         `• ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,
       );
   }
+
+  if (data.walkovers?.length) {
+    lines.push('', '🏳️ اتاخدت من غير معركة:');
+    for (const w of data.walkovers)
+      lines.push(
+        `• ${w.regionName}: ${kingdom(w.attackerName)} دخلتها من غير معركة${w.defenderName ? ` (كانت ${kingdom(w.defenderName)})` : ''}`,
+      );
+  }
+
+  if (data.objectives?.length)
+    lines.push(
+      '',
+      `⭐ نقاط الأهداف إمبارح: ${data.objectives.map((o) => `${kingdom(o.name)} +${arabicDigits(o.points)}`).join('، ')}`,
+    );
 
   if (data.ranking.length > 0) {
     lines.push('', '👑 الترتيب بالنقاط');

@@ -11,6 +11,7 @@ import { seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import { ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
+import { renderV6, v6DayRow, type V6Day } from './reportV6.ts';
 import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
 
 const arg = (name: string, d: string) => {
@@ -23,6 +24,8 @@ const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');
 /** Play the season with the Combat V5 ruleset (free-form warfare, sim_version 8). */
 const combatV5 = process.argv.includes('--combat-v5');
+/** Play the season with the Combat V6 ruleset (12 single fighters, sim_version 10). */
+const combatV6 = process.argv.includes('--combat-v6');
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 5, 7); // 09:00 Cairo
@@ -90,7 +93,7 @@ const settings = await app.inject({
   method: 'POST',
   url: `/rooms/${room.id}/settings`,
   headers: as(owner.playerId),
-  payload: { days, ...(combatV5 ? { combatV5: true } : {}) },
+  payload: { days, ...(combatV5 ? { combatV5: true } : {}), ...(combatV6 ? { combatV6: true } : {}) },
 });
 if (settings.statusCode !== 200) throw new Error(`season settings failed: ${settings.body}`);
 const start = await app.inject({
@@ -99,7 +102,7 @@ const start = await app.inject({
   headers: as(owner.playerId),
 });
 if (start.statusCode !== 200) throw new Error(`start failed: ${start.body}`);
-const ctx: Ctx = { app, roomId: room.id, now: () => clock, combatV5 };
+const ctx: Ctx = { app, roomId: room.id, now: () => clock, combatV5, combatV6 };
 for (const b of bots) b.kingdomId = (await getMap(ctx, b)).myKingdomId ?? '';
 const seasonRows = await db.query<{ id: string; ends_at: Date }>(
   'select id, ends_at from seasons where room_id = $1',
@@ -111,6 +114,7 @@ const dayRows: DayRow[] = [];
 const violations: string[] = [];
 /** A 7, 14 or 21 day season ends at 22:00 on its last day, so its last day is a short one. */
 const hours = Math.ceil(((seasonRows[0]?.ends_at.getTime() ?? T0 + days * 24 * HOUR) - T0) / HOUR);
+const v6Days: V6Day[] = [];
 let lastBattleCheck = '1970-01-01T00:00:00Z';
 const battleFacts = new Map<string, { fort: number }>();
 for (let h = 1; h <= hours; h++) {
@@ -139,6 +143,7 @@ for (let h = 1; h <= hours; h++) {
     for (const b of bots) maps.push(await getMap(ctx, b));
     const row = await collectStats(db, seasonId, day, clock, bots, maps);
     dayRows.push(row);
+    if (combatV6) v6Days.push(await v6DayRow(db, seasonId, day, clock));
     violations.push(...(await checkInvariants(db, seasonId, day, clock, bots, maps)));
   }
 }
@@ -172,6 +177,8 @@ console.log(
 );
 if (combatV5 && simVersions.some((r) => r.v !== 8))
   violations.push('a Combat V5 season fought a battle that is not sim_version 8');
+if (combatV6 && simVersions.some((r) => r.v !== 10))
+  violations.push('a Combat V6 season fought a battle that is not sim_version 10');
 const stats = await renderReport({
   db,
   seasonId,
@@ -186,6 +193,7 @@ const stats = await renderReport({
   wallMs: Date.now() - t0,
 });
 console.log(stats);
+if (combatV6) console.log(await renderV6(db, seasonId, seed, days, players, v6Days, clock, outDir));
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/.done`, new Date().toISOString());
 await db.close();

@@ -23,6 +23,8 @@ import {
   topBattles,
   type ClashClock,
   type JournalBattle,
+  type JournalWalkover,
+  v6BattleTerrain,
   type JournalData,
   type JournalRegionChange,
   type SimResult,
@@ -130,11 +132,14 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
     attacker_player: string;
     defender_name: string | null;
     result: 'attacker' | 'defender';
-    effect: { occupied?: boolean } | null;
+    effect: { occupied?: boolean; core?: boolean; lootShielded?: boolean } | null;
     summary: SimResult | null;
+    sim_version: number | null;
+    terrain: string | null;
   }>(
     `select b.id, r.name as region_name, ak.name as attacker_name, ak.player_id as attacker_player,
-            dk.name as defender_name, b.result, b.effect, b.log->'summary' as summary
+            dk.name as defender_name, b.result, b.effect, b.log->'summary' as summary,
+            b.sim_version, r.terrain
      from battles b
        join regions r on r.id = b.region_id
        join kingdoms ak on ak.id = b.attacker_kingdom_id
@@ -155,8 +160,48 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
       attackerWon: r.result === 'attacker',
       occupied: r.effect?.occupied === true,
       casualties: lost(r.summary?.attacker) + lost(r.summary?.defender),
+      // Combat V6 battles (sim_version 10) also tell the field and what the core rule did.
+      ...(r.sim_version === 10
+        ? {
+            terrain: v6BattleTerrain(r.terrain) as JournalBattle['terrain'] & string,
+            ...(r.effect?.core ? { core: true } : {}),
+            ...(r.effect?.lootShielded ? { lootShielded: true } : {}),
+          }
+        : {}),
     };
   });
+}
+
+/** Combat V6: marches that found the region empty (no battle row; the attacker's inbox card has no battleId). */
+async function gatherWalkovers(
+  tx: Queryable,
+  seasonId: string,
+  from: UtcMillis,
+  to: UtcMillis,
+): Promise<JournalWalkover[]> {
+  const rows = await tx.query<{ region: string; attacker: string; opponent: string | null }>(
+    `select i.data->>'regionName' as region, k.name as attacker, i.data->>'opponentName' as opponent
+     from inbox_items i join kingdoms k on k.id = i.kingdom_id
+     where k.season_id = $1 and i.kind = 'battle' and i.data->>'battleId' is null and i.data->>'role' = 'attacker'
+       and i.created_at > $2 and i.created_at <= $3
+     order by i.created_at, i.id`,
+    [seasonId, iso(from), iso(to)],
+  );
+  return rows.map((r) => ({
+    regionName: r.region,
+    attackerName: r.attacker,
+    defenderName: r.opponent && r.opponent !== 'قطاع الطرق' ? r.opponent : null,
+  }));
+}
+
+/** Combat V6: objective points each kingdom earned in the window, highest first. */
+async function gatherObjectives(tx: Queryable, seasonId: string, from: UtcMillis, to: UtcMillis) {
+  return tx.query<{ name: string; points: number }>(
+    `select k.name, sum(e.points)::int as points from score_events e join kingdoms k on k.id = e.kingdom_id
+     where e.season_id = $1 and e.awarded_at > $2 and e.awarded_at <= $3
+     group by k.name order by points desc, k.name`,
+    [seasonId, iso(from), iso(to)],
+  );
 }
 
 export async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMillis) {
@@ -248,12 +293,11 @@ export async function completeJournal(
       await endClashAid(tx, seasonId, firesAt);
       campaigns = await completeCampaigns(tx, seasonId, firesAt);
     }
-    const facts = await gatherBattles(
-      tx,
-      seasonId,
-      clash ? previousClashAt(firesAt, clash) : firesAt - journalWindowMs(speed),
-      firesAt,
-    );
+    const windowFrom = clash ? previousClashAt(firesAt, clash) : firesAt - journalWindowMs(speed);
+    const facts = await gatherBattles(tx, seasonId, windowFrom, firesAt);
+    const v6 = await seasonIsCombatV6(tx, seasonId);
+    const walkovers = v6 ? await gatherWalkovers(tx, seasonId, windowFrom, firesAt) : [];
+    const objectives = v6 ? await gatherObjectives(tx, seasonId, windowFrom, firesAt) : [];
     const top = topBattles(facts, JOURNAL_TOP_ITEMS);
     const battles: JournalBattle[] = [];
     for (const f of top) {
@@ -273,6 +317,8 @@ export async function completeJournal(
       battleTotal: facts.length,
       changes,
       ranking: await gatherRanking(tx, seasonId, firesAt),
+      ...(walkovers.length ? { walkovers } : {}),
+      ...(objectives.length ? { objectives } : {}),
       hero,
       flop,
     };

@@ -2,6 +2,7 @@
  * Season bots: play the real v2 loop through the HTTP routes (app.inject), so they use exactly the commands
  * a player's phone sends. Three personalities. All randomness comes from the seeded `rng`.
  */
+import { visitV6 } from './botsV6.ts';
 import type { buildApp } from '../../../server/src/app.ts';
 import {
   FORMATION,
@@ -57,6 +58,8 @@ export interface Ctx {
   now: () => number;
   /** Combat V5 season: formations are free-form cells, so the bots leave defence to the server's auto-deployment. */
   combatV5?: boolean;
+  /** Combat V6 season: the military half of a visit is `visitV6` (7 types, 18 barracks, up to 12 fighters). */
+  combatV6?: boolean;
 }
 
 const SIM_MIX: Record<Personality, readonly SimUnit[]> = {
@@ -185,6 +188,19 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
       await build('build/upgrade', { regionId: r.id, target: 'slot', position: at });
     else if (freeSlot(r) >= 0)
       await build('build/slot', { regionId: r.id, position: freeSlot(r), building: 'storehouse' });
+  }
+
+  if (ctx.combatV6) {
+    const adjV6 = adjacency(map);
+    await visitV6(ctx, bot, {
+      call: (method, path, payload) => call(ctx, bot, method, path, payload),
+      cur: (r) => current(map, now, r),
+      map,
+      mine,
+      barracksRegions,
+      adj: adjV6,
+    });
+    return;
   }
 
   // --- training ---------------------------------------------------------------------------------

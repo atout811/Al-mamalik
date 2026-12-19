@@ -163,6 +163,17 @@ describe('V6 arrival resolution', () => {
     expect(big?.n).toBeLessThanOrEqual(18);
   });
 
+  it('cavalry is one of the seven V6 types: an army with cavalry may march (it was refused as unit_unavailable)', async () => {
+    await setup();
+    await setGarrison(home, { cavalry: 4, shieldbearer: 4 });
+    const r = await post('armies', {
+      fromRegionId: home,
+      targetRegionId: target,
+      units: { cavalry: 4, shieldbearer: 4 },
+      goal: 'occupy',
+    });
+    expect(r.statusCode).toBe(200);
+  });
   it('attacker wins: sim_version 10, seed + compact log stored, region occupied, survivors garrison, protected 1 h', async () => {
     await setup();
     await setGarrison(home, { swordsman: 12 });

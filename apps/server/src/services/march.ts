@@ -704,9 +704,11 @@ export async function startMarch(
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
     const combatV4 = await seasonIsCombatV4(tx, seasonId);
     const combatV5 = await seasonIsCombatV5(tx, seasonId);
+    const combatV6 = await seasonIsCombatV6(tx, seasonId);
+    // Cavalry is one of the seven V6 types (V6 refuses catapults through the unit-id check below).
     if (
       ((units.catapult ?? 0) > 0 && !combatV2 && !combatV3 && !combatV4 && !combatV5) ||
-      ((units.cavalry ?? 0) > 0 && !combatV3 && !combatV4 && !combatV5)
+      ((units.cavalry ?? 0) > 0 && !combatV3 && !combatV4 && !combatV5 && !combatV6)
     )
       throw new ApiError(409, 'unit_unavailable');
 
@@ -756,7 +758,6 @@ export async function startMarch(
 
     // Combat V6: V6 ids only, an army of at most 12, formation = single fighters (validated by the V6 schema rules).
     await assertUnitIdsForSeason(tx, seasonId, Object.keys(units));
-    const combatV6 = await seasonIsCombatV6(tx, seasonId);
     if (combatV6 && cmd.formation && 'cells' in cmd.formation) throw new ApiError(409, 'formation_bad_cell');
     if (!combatV6 && cmd.formation && 'fighters' in cmd.formation)
       throw new ApiError(409, 'formation_bad_cell');

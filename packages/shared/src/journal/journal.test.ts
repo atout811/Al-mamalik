@@ -120,6 +120,42 @@ describe('formatGroupJournal', () => {
     // Digits in the text are Arabic-Indic only (links excepted).
     expect(text.replace(/https?:\S+/g, '')).not.toMatch(/[0-9]/);
   });
+  it('Combat V6: terrain, core loot, shielded loot, walkovers and the objective points of the day', () => {
+    const b = data.battles[0]!;
+    const text = formatGroupJournal(
+      {
+        ...data,
+        battles: [
+          { ...b, terrain: 'forest' },
+          { ...b, battleId: 'b3', token: 'V'.repeat(32), occupied: false, core: true, terrain: 'river' },
+          { ...b, battleId: 'b4', token: 'W'.repeat(32), occupied: false, core: true, lootShielded: true },
+        ],
+        battleTotal: 3,
+        walkovers: [
+          { regionName: 'الواحة', attackerName: 'سيف', defenderName: null },
+          { regionName: 'الوادي', attackerName: 'منى', defenderName: 'كريم' },
+        ],
+        objectives: [
+          { name: 'كريم', points: 25 },
+          { name: 'منى', points: 10 },
+        ],
+      },
+      'https://game.test',
+    );
+    expect(text).toContain('أخدت وادي النيل (غابة) من مملكة منى');
+    expect(text).toContain('كسبت معركة وادي النيل (نهر) في قلب مملكة منى وخدت الغنيمة');
+    expect(text).toContain('في قلب مملكة منى، والغنيمة محمية');
+    expect(text).toContain('🏳️ اتاخدت من غير معركة:');
+    expect(text).toContain('• الواحة: مملكة سيف دخلتها من غير معركة');
+    expect(text).toContain('• الوادي: مملكة منى دخلتها من غير معركة (كانت مملكة كريم)');
+    expect(text).toContain('⭐ نقاط الأهداف إمبارح: مملكة كريم +٢٥، مملكة منى +١٠');
+    expect(text).not.toContain('يوم هادي');
+    const walkOnly = formatGroupJournal(
+      { ...data, battles: [], battleTotal: 0, changes: [], walkovers: [{ regionName: 'الواحة', attackerName: 'سيف', defenderName: null }] },
+      '',
+    );
+    expect(walkOnly).toContain('😴 مفيش معارك إمبارح.');
+  });
   it('has a quiet-day line and no links without a base', () => {
     const quiet = formatGroupJournal(
       { ...data, battles: [], battleTotal: 0, changes: [], hero: null, flop: null },

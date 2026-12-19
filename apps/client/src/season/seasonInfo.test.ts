@@ -18,6 +18,9 @@ describe('season info', () => {
   it('sums up day and rank in the menu row', () => {
     expect(seasonMenuSubtitle(1, 5, { rank: 1, total: 4 })).toBe('اليوم ١ من ٥ · المركز ١ من ٤');
     expect(seasonMenuSubtitle(3, 21, null)).toBe('اليوم ٣ من ٢١');
+    // Combat V6: the points follow the rank; old seasons pass none and read as before.
+    expect(seasonMenuSubtitle(1, 5, { rank: 2, total: 4 }, 247)).toBe('اليوم ١ من ٥ · المركز ٢ من ٤ · ٢٤٧ نقطة');
+    expect(seasonMenuSubtitle(1, 5, { rank: 2, total: 4 }, undefined)).toBe('اليوم ١ من ٥ · المركز ٢ من ٤');
   });
 
   it('announces a decree once per game day', () => {

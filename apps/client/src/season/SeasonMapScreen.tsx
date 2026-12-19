@@ -2656,7 +2656,7 @@ export function SeasonMapScreen({
           {
             k: 'row' as const,
             title: `الموسم · ${roomName}`,
-            subtitle: seasonMenuSubtitle(day, totalDays, map.rank),
+            subtitle: seasonMenuSubtitle(day, totalDays, map.rank, map.scoreV6?.points),
             value: '‹',
             h: 64,
             onTap: openSeasonInfo,

@@ -49,6 +49,14 @@ export function entryLines(e: JournalEntry): string[] {
     lines.push(
       `🏰 ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,
     );
+  for (const w of e.walkovers ?? [])
+    lines.push(
+      `🏳️ ${w.regionName}: ${kingdom(w.attackerName)} دخلتها من غير معركة${w.defenderName ? ` (كانت ${kingdom(w.defenderName)})` : ''}`,
+    );
+  if (e.objectives?.length)
+    lines.push(
+      `⭐ نقاط الأهداف: ${e.objectives.map((o) => `${kingdom(o.name)} +${arabicDigits(o.points)}`).join('، ')}`,
+    );
   for (const r of e.ranking)
     lines.push(`${arabicDigits(r.rank)}- ${kingdom(r.name)}: ${arabicDigits(r.points)} نقطة`);
   if (e.hero) lines.push(`🏅 بطل اليوم: ${kingdom(e.hero.name)} (${arabicDigits(e.hero.count)} انتصار)`);
@@ -99,7 +107,7 @@ export function journalSheet(
         title: e.finalStandings ? 'الموسم خلص' : `اليوم ${arabicDigits(e.dayNumber)}`,
         ...(e.finalStandings
           ? {}
-          : { subtitle: e.battleTotal ? `${arabicDigits(e.battleTotal)} معارك` : 'يوم هادي' }),
+          : { subtitle: e.battleTotal ? `${arabicDigits(e.battleTotal)} معارك` : e.walkovers?.length ? 'من غير معارك' : 'يوم هادي' }),
         value: open ? '⌄' : '‹',
         h: 64,
         onTap: () => ui.toggle(e.id),
@@ -121,7 +129,13 @@ export function journalSheet(
         continue;
       }
       const [lead, ...others] = e.battles;
-      if (!lead) blocks.push({ k: 'text', text: '😴 يوم هادي، مفيش معارك.', center: true, tone: 'muted' });
+      if (!lead)
+        blocks.push({
+          k: 'text',
+          text: e.walkovers?.length ? '😴 مفيش معارك.' : '😴 يوم هادي، مفيش معارك.',
+          center: true,
+          tone: 'muted',
+        });
       else
         blocks.push({
           k: 'card',

@@ -4,6 +4,8 @@ import {
   FINAL_JOURNAL_KIND,
   SEASON_TITLES,
   TRAIN_UNITS,
+  V6_TRAIN,
+  type V6Unit,
   type SeasonMapView,
   type SimUnit,
 } from '@mamalik/shared';
@@ -290,8 +292,8 @@ export async function renderReport(r: ReportIn): Promise<string> {
   ))
     alive.set(row.u, row.n);
   const unitTable = trained.map((t) => {
-    const def = TRAIN_UNITS[t.u as SimUnit];
-    const cost = Object.values(def.cost).reduce((a, n) => a + (n ?? 0), 0);
+    const def = TRAIN_UNITS[t.u as SimUnit] ?? V6_TRAIN[t.u as V6Unit];
+    const cost = Object.values(def?.cost ?? {}).reduce((a, n) => a + (n ?? 0), 0);
     return { u: t.u, trained: t.n, lost: lost[t.u] ?? 0, alive: alive.get(t.u) ?? 0, cost };
   });
 
