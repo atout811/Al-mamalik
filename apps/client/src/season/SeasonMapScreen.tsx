@@ -1770,6 +1770,21 @@ export function SeasonMapScreen({
           busy,
           onChooseSource: () => openRegionPicker('attack-source'),
           onChooseTarget: () => openRegionPicker(march.redirect ? 'redirect-attack' : 'attack-target'),
+          onFill: (counts) =>
+            setMarch((m) =>
+              m
+                ? {
+                    ...m,
+                    counts,
+                    confirmEmpty: false,
+                    preview: null,
+                    formation:
+                      m.formation.kind === 'cells' || m.formation.kind === 'fighters'
+                        ? { kind: 'auto' }
+                        : m.formation,
+                  }
+                : m,
+            ),
           onCount: (u, n) =>
             setMarch((m) =>
               m

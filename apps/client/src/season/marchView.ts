@@ -6,7 +6,6 @@ import {
   arrivalLabel,
   awakeBetween,
   timedActive,
-  ALL_SIM_UNITS,
   type SimCounts,
   type MapArmyView,
   type AidView,
@@ -16,6 +15,7 @@ import {
 import { gameNow } from './gameClock.ts';
 import { seasonClock, setSeasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
+import { allUnitsNow, isCombatV6 } from '../rules.ts';
 import type { Pt } from './mapGeometry.ts';
 
 /** A gently bent path between two centres: a quadratic bezier whose bend is seeded by the road's ids. */
@@ -382,25 +382,82 @@ export function attackOption(map: SeasonMapView, targetId: string): AttackOption
 /** The share of each unit type a new march starts with; the rest stays home. */
 export const SAFE_SEND_SHARE = 0.6;
 
-const headCount = (c: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+const headCount = (c: SimCounts): number => allUnitsNow().reduce((n, u) => n + (c[u] ?? 0), 0);
 
 /** ~60% of every unit type (rounded down); a garrison of one soldier still sends something. */
 export function safeSend(garrison: SimCounts): SimCounts {
+  const units = allUnitsNow();
   const out: SimCounts = {};
-  for (const u of ALL_SIM_UNITS) {
+  for (const u of units) {
     const n = Math.floor((garrison[u] ?? 0) * SAFE_SEND_SHARE);
     if (n > 0) out[u] = n;
   }
   if (headCount(out) === 0) {
-    const biggest = [...ALL_SIM_UNITS].sort((a, b) => (garrison[b] ?? 0) - (garrison[a] ?? 0))[0];
+    const biggest = [...units].sort((a, b) => (garrison[b] ?? 0) - (garrison[a] ?? 0))[0];
     if (biggest && (garrison[biggest] ?? 0) > 0) out[biggest] = 1;
   }
+  return isCombatV6() ? capCounts(out, V6_ARMY_CAP) : out;
+}
+
+/** Combat V6: an attack army is at most this many single fighters. */
+export const V6_ARMY_CAP = 12;
+
+/** Trim `counts` to `cap` fighters in all, taking from the largest stack first (stable order). */
+export function capCounts(counts: SimCounts, cap: number): SimCounts {
+  const out: SimCounts = { ...counts };
+  let extra = headCount(out) - cap;
+  const order = [...allUnitsNow()].sort((a, b) => (out[b] ?? 0) - (out[a] ?? 0));
+  while (extra > 0) {
+    const u = order.sort((a, b) => (out[b] ?? 0) - (out[a] ?? 0))[0];
+    if (!u || (out[u] ?? 0) <= 0) break;
+    out[u] = (out[u] ?? 0) - 1;
+    extra--;
+  }
+  for (const u of allUnitsNow()) if ((out[u] ?? 0) <= 0) delete out[u];
   return out;
+}
+
+/**
+ * Combat V6 quick fill: up to `cap` fighters in the garrison's own mix (largest remainders, never above what
+ * is there). A garrison of `cap` or fewer sends everyone.
+ */
+export function fillArmy(garrison: SimCounts, cap = V6_ARMY_CAP): SimCounts {
+  const units = allUnitsNow().filter((u) => (garrison[u] ?? 0) > 0);
+  const total = units.reduce((n, u) => n + (garrison[u] ?? 0), 0);
+  const out: SimCounts = {};
+  if (total <= 0) return out;
+  if (total <= cap) {
+    for (const u of units) out[u] = garrison[u] ?? 0;
+    return out;
+  }
+  const quota = units.map((u) => {
+    const exact = ((garrison[u] ?? 0) * cap) / total;
+    return { u, n: Math.floor(exact), rem: exact - Math.floor(exact) };
+  });
+  let left = cap - quota.reduce((n, q) => n + q.n, 0);
+  for (const q of [...quota].sort((a, b) => b.rem - a.rem)) {
+    if (left <= 0) break;
+    if (q.n < (garrison[q.u] ?? 0)) {
+      q.n++;
+      left--;
+    }
+  }
+  for (const q of quota) if (q.n > 0) out[q.u] = q.n;
+  return out;
+}
+
+/** One line under the V6 march sheet saying what a win does on this target (no goal choice in V6). */
+export function v6OutcomeHint(
+  target: { isCapital?: boolean; ownerId: string | null } | undefined,
+  targetIsCore?: boolean,
+): string {
+  if (targetIsCore || target?.isCapital) return 'أرض محمية: غنيمة بس';
+  return 'لو كسبت هتاخد الإقليم';
 }
 
 /** Own soldiers that stay in the region after sending `sent` from `garrison`. */
 export function stayingHome(garrison: SimCounts, sent: SimCounts): number {
-  return ALL_SIM_UNITS.reduce((n, u) => n + Math.max(0, (garrison[u] ?? 0) - (sent[u] ?? 0)), 0);
+  return allUnitsNow().reduce((n, u) => n + Math.max(0, (garrison[u] ?? 0) - (sent[u] ?? 0)), 0);
 }
 
 /** True when the send would leave the region without any of its own troops (only the free home guard). */

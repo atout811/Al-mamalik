@@ -24,7 +24,7 @@ import {
   V6_UNIT_NAMES,
   isV6Unit,
 } from '@mamalik/shared';
-import { isCombatV2, isCombatV3, isCombatV4, isCombatV5, isCombatV6 } from '../rules.ts';
+import { allUnitsNow, isCombatV2, isCombatV3, isCombatV4, isCombatV5, isCombatV6 } from '../rules.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
@@ -171,7 +171,7 @@ export function trainBlocker(
 
 export const unlocked = (level: number, unit: SimUnit): boolean => unitUnlocked(unit, level);
 
-export const countTotal = (c: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
+export const countTotal = (c: SimCounts): number => allUnitsNow().reduce((n, u) => n + (c[u] ?? 0), 0);
 
 /** The food warning chip: food is draining and runs out soon (or already has). Null when all is well. */
 export function foodWarning(e: KingdomEconomyView, now: number): string | null {

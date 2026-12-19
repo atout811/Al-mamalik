@@ -34,10 +34,12 @@ import { chipTime } from './mapArmies.ts';
 import {
   activeWarnings,
   arrivalText,
+  fillArmy,
   goalsFor,
   leavesEmpty,
   SIZE_NAME,
   stayingHome,
+  v6OutcomeHint,
   WARNING_SHEET_MAX_HEIGHT,
 } from './marchView.ts';
 import { SITE_NAME, TERRAIN_NAME } from './siteArt.ts';
@@ -71,6 +73,7 @@ export type MarchDraft = {
     legs?: MarchLeg[];
     pactPartner?: string;
     pactId?: string;
+    targetIsCore?: true;
   } | null;
   previewFailed: string | null;
   /** The road of the last preview: it stays on the sheet while a new time is being worked out. */
@@ -92,6 +95,8 @@ export type MarchUi = {
   onChooseSource: () => void;
   onChooseTarget: () => void;
   onCount: (u: SimUnit, n: number) => void;
+  /** Combat V6 quick fill: replace all counts at once. */
+  onFill?: (counts: SimCounts) => void;
   onFormation: (f: MarchFormation) => void;
   onEditFormation: () => void;
   onCampaign?: (id: string | undefined) => void;
@@ -230,6 +235,21 @@ export function marchSheet(ui: MarchUi): PanelModel {
   const road = roadCard(d, map);
   if (road) blocks.push(road);
   blocks.push({ k: 'heading', text: 'الجنود' });
+  if (!ui.army && isCombatV6() && rosterUnits().some((u) => (from?.garrison?.[u] ?? 0) > 0)) {
+    const full = fillArmy(from?.garrison ?? {});
+    blocks.push({
+      k: 'chips',
+      liveKey: 'march-fill',
+      items: [
+        {
+          label: `املا ${arDigits(countTotal(full))}`,
+          on: false,
+          onTap: () => ui.onFill?.(full),
+        },
+        { label: 'صفّر', on: false, onTap: () => ui.onFill?.({}) },
+      ],
+    });
+  }
   let any = false;
   if (ui.army)
     blocks.push({
@@ -261,7 +281,9 @@ export function marchSheet(ui: MarchUi): PanelModel {
       value: d.counts[u] ?? 0,
       min: 0,
       // Combat V6: an attack army is at most 12 fighters in all.
-      max: isCombatV6() ? Math.max(0, Math.min(have, 12 - (countTotal(d.counts) - (d.counts[u] ?? 0)))) : have,
+      max: isCombatV6()
+        ? Math.max(0, Math.min(have, 12 - (countTotal(d.counts) - (d.counts[u] ?? 0))))
+        : have,
       step: have >= 50 ? 5 : 1,
       onChange: (n) => ui.onCount(u, n),
     });
@@ -309,71 +331,82 @@ export function marchSheet(ui: MarchUi): PanelModel {
     },
   );
 
-  const goals = d.target ? goalsFor(map, d.target) : { occupy: false, raid: false };
-  blocks.push(
-    { k: 'heading', text: 'الهدف' },
-    {
-      k: 'chips',
-      items: [
-        {
-          label: 'احتلال',
-          on: d.goal === 'occupy',
-          disabled: !goals.occupy,
-          onTap: () =>
-            goals.occupy ? ui.onGoal('occupy') : ui.onExplain('العاصمة ما بتتحتلش في الموسم ده: غارة بس'),
-        },
-        {
-          label: 'غارة',
-          on: d.goal === 'raid',
-          disabled: !goals.raid,
-          onTap: () => (goals.raid ? ui.onGoal('raid') : ui.onExplain('أرض قطاع الطرق بتتاخد بالاحتلال بس')),
-        },
-      ],
-    },
-  );
-  if (d.goal === 'occupy')
+  if (isCombatV6()) {
+    // Combat V6 has no goal choice: a win takes the land, except on a protected core (loot only).
     blocks.push({
       k: 'text',
-      text: `لو كسبت: الأرض بتبقى بتاعتك، كل مبنى بينزل مستوى، و${durationText(realHoursMs(seasonClock(), MARCH_RULES.stabilizingHours))} بتطلّع نص إنتاجها.`,
-      size: 14,
-      tone: 'muted',
+      text: v6OutcomeHint(target, d.preview?.targetIsCore),
+      size: 15,
+      tone: 'ink',
     });
-  if (d.goal === 'raid') {
-    blocks.push({
-      k: 'chips',
-      items: [
-        { label: 'نهب', on: d.raidAction === 'loot', onTap: () => ui.onRaidAction('loot') },
-        { label: 'حرق', on: d.raidAction === 'burn', onTap: () => ui.onRaidAction('burn') },
-      ],
-    });
-    if (d.raidAction === 'loot')
+  } else {
+    const goals = d.target ? goalsFor(map, d.target) : { occupy: false, raid: false };
+    blocks.push(
+      { k: 'heading', text: 'الهدف' },
+      {
+        k: 'chips',
+        items: [
+          {
+            label: 'احتلال',
+            on: d.goal === 'occupy',
+            disabled: !goals.occupy,
+            onTap: () =>
+              goals.occupy ? ui.onGoal('occupy') : ui.onExplain('العاصمة ما بتتحتلش في الموسم ده: غارة بس'),
+          },
+          {
+            label: 'غارة',
+            on: d.goal === 'raid',
+            disabled: !goals.raid,
+            onTap: () =>
+              goals.raid ? ui.onGoal('raid') : ui.onExplain('أرض قطاع الطرق بتتاخد بالاحتلال بس'),
+          },
+        ],
+      },
+    );
+    if (d.goal === 'occupy')
       blocks.push({
         k: 'text',
-        text: 'بتاخد من مخزونه على قد ما جيشك يشيل، ولحد خُمس المخزون.',
+        text: `لو كسبت: الأرض بتبقى بتاعتك، كل مبنى بينزل مستوى، و${durationText(realHoursMs(seasonClock(), MARCH_RULES.stabilizingHours))} بتطلّع نص إنتاجها.`,
         size: 14,
         tone: 'muted',
       });
-    else {
-      const sites = target?.sites ?? [];
-      const slots = target?.slotCount ?? 0;
-      blocks.push(
-        { k: 'text', text: 'اختار مبنى واحد ينزل مستوى. الحرق ما بينهبش حاجة.', size: 14, tone: 'muted' },
-        {
-          k: 'chips',
-          items: [
-            ...sites.map((s, i) => ({
-              label: `${SITE_NAME[s.kind]} ${'★'.repeat(s.stars)}`,
-              on: d.burn?.type === 'site' && d.burn.position === i,
-              onTap: () => ui.onBurn({ type: 'site', position: i }),
-            })),
-            ...Array.from({ length: slots }, (_, i) => ({
-              label: `خانة ${arDigits(i + 1)}`,
-              on: d.burn?.type === 'slot' && d.burn.position === i,
-              onTap: () => ui.onBurn({ type: 'slot', position: i }),
-            })),
-          ],
-        },
-      );
+    if (d.goal === 'raid') {
+      blocks.push({
+        k: 'chips',
+        items: [
+          { label: 'نهب', on: d.raidAction === 'loot', onTap: () => ui.onRaidAction('loot') },
+          { label: 'حرق', on: d.raidAction === 'burn', onTap: () => ui.onRaidAction('burn') },
+        ],
+      });
+      if (d.raidAction === 'loot')
+        blocks.push({
+          k: 'text',
+          text: 'بتاخد من مخزونه على قد ما جيشك يشيل، ولحد خُمس المخزون.',
+          size: 14,
+          tone: 'muted',
+        });
+      else {
+        const sites = target?.sites ?? [];
+        const slots = target?.slotCount ?? 0;
+        blocks.push(
+          { k: 'text', text: 'اختار مبنى واحد ينزل مستوى. الحرق ما بينهبش حاجة.', size: 14, tone: 'muted' },
+          {
+            k: 'chips',
+            items: [
+              ...sites.map((s, i) => ({
+                label: `${SITE_NAME[s.kind]} ${'★'.repeat(s.stars)}`,
+                on: d.burn?.type === 'site' && d.burn.position === i,
+                onTap: () => ui.onBurn({ type: 'site', position: i }),
+              })),
+              ...Array.from({ length: slots }, (_, i) => ({
+                label: `خانة ${arDigits(i + 1)}`,
+                on: d.burn?.type === 'slot' && d.burn.position === i,
+                onTap: () => ui.onBurn({ type: 'slot', position: i }),
+              })),
+            ],
+          },
+        );
+      }
     }
   }
 

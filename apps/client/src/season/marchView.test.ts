@@ -366,3 +366,57 @@ describe('safe send default', () => {
     expect(leavesEmpty({}, {})).toBe(false);
   });
 });
+
+import { afterEach } from 'vitest';
+import { setCombatV6 } from '../rules.ts';
+import { capCounts, fillArmy, v6OutcomeHint } from './marchView.ts';
+import { countTotal } from './trainView.ts';
+
+describe('Combat V6 march sheet helpers', () => {
+  afterEach(() => setCombatV6(false));
+  const c = (x: Record<string, number>) => x as never;
+  const sum = (c: Record<string, number | undefined>) =>
+    Object.values(c).reduce<number>((n, v) => n + (v ?? 0), 0);
+
+  it('fillArmy takes everyone when the garrison is 12 or fewer', () => {
+    setCombatV6(true);
+    expect(fillArmy(c({ swordsman: 5, hakim: 2 }))).toEqual({ swordsman: 5, hakim: 2 });
+  });
+  it('fillArmy fills 12 in the garrison mix and never exceeds what is there', () => {
+    setCombatV6(true);
+    const g = { swordsman: 20, archer: 10, shieldbearer: 2, hakim: 1 };
+    const f = fillArmy(c(g)) as Record<string, number>;
+    expect(sum(f)).toBe(12);
+    for (const [u, n] of Object.entries(f))
+      expect(n).toBeLessThanOrEqual((g as Record<string, number>)[u] ?? 0);
+    expect(f.swordsman).toBeGreaterThan(f.archer ?? 0);
+  });
+  it('fillArmy of nothing is empty', () => {
+    setCombatV6(true);
+    expect(fillArmy({})).toEqual({});
+  });
+  it('capCounts trims from the largest stack', () => {
+    setCombatV6(true);
+    expect(capCounts({ swordsman: 10, archer: 5 }, 12)).toEqual({ swordsman: 7, archer: 5 });
+  });
+  it('safeSend in V6 never passes 12', () => {
+    setCombatV6(true);
+    expect(countTotal(safeSend(c({ swordsman: 40, halberdier: 20 })))).toBe(12);
+  });
+  it('stay-home and totals count V6-only ids', () => {
+    setCombatV6(true);
+    const g = c({ shieldbearer: 4, halberdier: 3, sapper: 2, hakim: 1 });
+    expect(stayingHome(g, c({ shieldbearer: 1, sapper: 2 }))).toBe(7);
+    expect(countTotal(g)).toBe(10);
+    expect(leavesEmpty(g, g)).toBe(true);
+  });
+  it('V2-V5 rosters ignore V6-only ids as before', () => {
+    expect(stayingHome({ levy: 3, hakim: 5 } as never, {})).toBe(3);
+  });
+  it('outcome hint: occupy for plain land, loot only for a core', () => {
+    expect(v6OutcomeHint({ ownerId: 'k2' })).toBe('لو كسبت هتاخد الإقليم');
+    expect(v6OutcomeHint({ ownerId: null })).toBe('لو كسبت هتاخد الإقليم');
+    expect(v6OutcomeHint({ ownerId: 'k2', isCapital: true })).toBe('أرض محمية: غنيمة بس');
+    expect(v6OutcomeHint({ ownerId: 'k2' }, true)).toBe('أرض محمية: غنيمة بس');
+  });
+});

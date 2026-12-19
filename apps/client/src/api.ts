@@ -634,6 +634,7 @@ const realApi = {
         legs?: MarchLeg[];
         pactPartner?: string;
         pactId?: string;
+        targetIsCore?: true;
       };
     }>('POST', `/rooms/${roomId}/armies/${armyId}/attack/preview`, { targetRegionId, redirect }),
   armyAttack: (roomId: string, armyId: string, body: AttackArmyCommand) =>
@@ -652,6 +653,7 @@ const realApi = {
         legs?: MarchLeg[];
         pactPartner?: string;
         pactId?: string;
+        targetIsCore?: true;
       };
     }>('POST', `/rooms/${roomId}/armies/preview`, body),
   startMarch: (roomId: string, body: StartMarchCommand) =>
