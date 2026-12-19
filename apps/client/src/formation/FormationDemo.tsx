@@ -17,6 +17,7 @@ import { FormationEditorV5, type AttackSourceV5 } from './FormationEditorV5.tsx'
 import { v5api } from './v5api.ts';
 import { FormationEditor, type AttackSource } from './FormationEditor.tsx';
 import type { ForecastEnemy } from './forecast.ts';
+import { FormationDemoV6 } from './FormationDemoV6.tsx';
 
 const ARMY: SimCounts = { levy: 40, swordsman: 30, spearman: 30, archer: 30, healer: 10 };
 const ARMY_V3: SimCounts = { ...ARMY, catapult: 5, cavalry: 10 };
@@ -65,6 +66,7 @@ function FormationDemoV5({ params }: { params: URLSearchParams }) {
 }
 
 export function FormationDemo({ params }: { params: URLSearchParams }) {
+  if (params.get('combat') === 'v6') return <FormationDemoV6 params={params} />;
   return params.get('combat') === 'v5' ? (
     <FormationDemoV5 params={params} />
   ) : (

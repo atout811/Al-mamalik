@@ -29,7 +29,7 @@ import { musicRow, TITLE_LEAD, useAudioPreferences } from '../ui/panel/shared.ts
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
-import { setCombatV2, setCombatV3, setCombatV4, setCombatV5 } from '../rules.ts';
+import { setCombatV2, setCombatV3, setCombatV4, setCombatV5, setCombatV6 } from '../rules.ts';
 import { RULESET_LABEL, rulesetOf, rulesetPatch, type RulesetId } from './ruleset.ts';
 import { v5api } from '../formation/v5api.ts';
 import { syncGameClock } from '../season/gameClock.ts';
@@ -541,6 +541,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       setCombatV3(r.season?.combatV3 === true);
       setCombatV4(r.season?.combatV4 === true);
       setCombatV5(r.season?.combatV5 === true);
+      setCombatV6(r.season?.combatV6 === true);
       setRoom(r);
       setError(null);
       if (r.season?.status === 'active') go({ k: 'map', roomId });
@@ -638,6 +639,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       setCombatV3(r.season?.combatV3 === true);
       setCombatV4(r.season?.combatV4 === true);
       setCombatV5(r.season?.combatV5 === true);
+      setCombatV6(r.season?.combatV6 === true);
       play('page');
       setRoom(r);
     } catch (err) {
@@ -866,6 +868,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       setCombatV3(room.season?.combatV3 === true);
       setCombatV4(room.season?.combatV4 === true);
       setCombatV5(room.season?.combatV5 === true);
+      setCombatV6(room.season?.combatV6 === true);
       setData({ map, room });
     } catch (err) {
       if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });

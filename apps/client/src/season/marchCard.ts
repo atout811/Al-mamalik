@@ -5,6 +5,7 @@
  * - the army sheet for a tapped marker (owner, size, target and time for my own, recall);
  * - the red warning banner under the HUD.
  */
+import type { FormationFighterV6 } from '@mamalik/shared';
 import {
   homeGuardSize,
   MARCH_RULES,
@@ -47,7 +48,9 @@ import { unitsLine } from './armyCard.ts';
 export type MarchFormation =
   | { kind: 'auto' }
   | { kind: 'template'; id: string }
-  | { kind: 'cells'; cells: FormationCell[] | FormationCellV5[] };
+  | { kind: 'cells'; cells: FormationCell[] | FormationCellV5[] }
+  /** Combat V6: up to 12 single fighters in my own deploy frame. */
+  | { kind: 'fighters'; fighters: FormationFighterV6[] };
 
 export type MarchDraft = {
   /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */
@@ -297,8 +300,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
           onTap: () => ui.onFormation({ kind: 'template', id: t.id }),
         })),
         {
-          label: d.formation.kind === 'cells' ? 'بإيدك ✓' : 'رتّبها بإيدك',
-          on: d.formation.kind === 'cells',
+          label: d.formation.kind === 'cells' || d.formation.kind === 'fighters' ? 'بإيدك ✓' : 'رتّبها بإيدك',
+          on: d.formation.kind === 'cells' || d.formation.kind === 'fighters',
           onTap: () => ui.onEditFormation(),
         },
       ],

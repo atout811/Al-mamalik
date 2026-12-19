@@ -10,6 +10,7 @@ let combatV2 = false;
 let combatV3 = false;
 let combatV4 = false;
 let combatV5 = false;
+let combatV6 = false;
 
 export const setCombatV2 = (on: boolean): void => {
   combatV2 = on;
@@ -32,6 +33,12 @@ export const setCombatV5 = (on: boolean): void => {
   combatV5 = on;
 };
 export const isCombatV5 = (): boolean => combatV5;
+
+/** Combat V6 seasons: 12 v 12 single fighters on the diagonal field, kingdom-wide levels. */
+export const setCombatV6 = (on: boolean): void => {
+  combatV6 = on;
+};
+export const isCombatV6 = (): boolean => combatV6;
 
 /** The units a player can see and field: 5 in default, +catapult in Combat V2, +cavalry in Combat V3. */
 export const rosterFor = (v2: boolean, v3 = false, v5 = false): readonly SimUnit[] =>

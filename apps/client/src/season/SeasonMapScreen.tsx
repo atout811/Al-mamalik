@@ -31,6 +31,9 @@ import {
   type FormationCellV5,
   type FormationTemplateView,
   type FormationTemplateViewV5,
+  type FormationTemplateViewV6,
+  cleanCountsV6,
+  v6BattleTerrain,
   type TemplateCellV5,
   type MapArmyView,
   type MapWarningView,
@@ -64,7 +67,7 @@ import {
 import { shareOrCopy } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
-import { isCombatV4, isCombatV5, rosterUnits } from '../rules.ts';
+import { isCombatV4, isCombatV5, isCombatV6, rosterUnits } from '../rules.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { dropPooled, PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
@@ -95,6 +98,9 @@ import { SeasonMapScene } from './SeasonMapScene.ts';
 import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import type { AttackSourceV5 } from '../formation/FormationEditorV5.tsx';
+import type { AttackSourceV6 } from '../formation/FormationEditorV6.tsx';
+import { v6api } from '../formation/v6api.ts';
+import { autoDraftV6 } from '../formation/draftV6.ts';
 import { v5api } from '../formation/v5api.ts';
 import type { ForecastEnemy } from '../formation/forecast.ts';
 import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
@@ -1632,7 +1638,9 @@ export function SeasonMapScreen({
         ? { formation: { templateId: m.formation.id } }
         : m.formation.kind === 'cells'
           ? { formation: { cells: m.formation.cells as FormationCell[] } }
-          : {}),
+          : m.formation.kind === 'fighters'
+            ? { formation: { fighters: m.formation.fighters } }
+            : {}),
     };
     const armyBody: AttackArmyCommand = {
       targetRegionId: body.targetRegionId,
@@ -1702,7 +1710,10 @@ export function SeasonMapScreen({
                     counts: { ...m.counts, [u]: n },
                     confirmEmpty: false,
                     preview: null,
-                    formation: m.formation.kind === 'cells' ? { kind: 'auto' } : m.formation,
+                    formation:
+                      m.formation.kind === 'cells' || m.formation.kind === 'fighters'
+                        ? { kind: 'auto' }
+                        : m.formation,
                   }
                 : m,
             ),
@@ -1749,7 +1760,50 @@ export function SeasonMapScreen({
   };
   let attackSourceV4: AttackSource | null = null;
   let attackSourceV5: AttackSourceV5 | null = null;
-  if (isCombatV5() && attackEdit && attackEdit.armyId === null && march?.target) {
+  let attackSourceV6: AttackSourceV6 | null = null;
+  if (isCombatV6() && attackEdit && attackEdit.armyId === null && march?.target) {
+    // Combat V6: the formation is 12 single fighters in my own deploy frame; the terrain is the target's.
+    const m = march;
+    const target = m.target as string;
+    attackSourceV6 = {
+      combat: 'v6',
+      title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
+      terrain: v6BattleTerrain(map.regions.find((r) => r.id === target)?.terrain),
+      armyId: null,
+      templates: templates as unknown as FormationTemplateViewV6[],
+      load: () => {
+        const units = cleanCountsV6(m.counts);
+        return Promise.resolve({
+          units,
+          fighters: m.formation.kind === 'fighters' ? m.formation.fighters : autoDraftV6(units).fighters,
+        });
+      },
+      save: (fighters) => {
+        setMarch((x) => (x ? { ...x, formation: { kind: 'fighters', fighters: [...fighters] } } : x));
+        return Promise.resolve(fighters);
+      },
+    };
+  } else if (isCombatV6() && attackEdit?.armyId) {
+    const armyId = attackEdit.armyId;
+    const a = map.armies.find((x) => x.id === armyId);
+    attackSourceV6 = {
+      combat: 'v6',
+      title: a?.targetRegionId
+        ? `${a.name ?? 'جيشك'} على ${map.regions.find((r) => r.id === a.targetRegionId)?.name ?? 'الطريق'}`
+        : `تشكيلة ${a?.name ?? 'الجيش'}`,
+      terrain: v6BattleTerrain(map.regions.find((r) => r.id === (a?.targetRegionId ?? a?.regionId))?.terrain),
+      armyId,
+      scoutedRegionId: a?.targetRegionId ?? null,
+      templates: templates as unknown as FormationTemplateViewV6[],
+      load: () =>
+        v6api.armyFormation(roomId, armyId).then(({ formation }) => ({
+          units: formation.units,
+          fighters: formation.fighters,
+        })),
+      save: (fighters) =>
+        v6api.saveArmyFormation(roomId, armyId, fighters).then(({ formation }) => formation.fighters),
+    };
+  } else if (isCombatV5() && attackEdit && attackEdit.armyId === null && march?.target) {
     // Combat V5: the plan is made on the arena of the target region, my band at the bottom.
     const m = march;
     const target = m.target as string;
@@ -1837,7 +1891,7 @@ export function SeasonMapScreen({
     };
   }
 
-  const attackSource = attackSourceV4 ?? attackSourceV5;
+  const attackSource = attackSourceV4 ?? attackSourceV5 ?? attackSourceV6;
 
   // A tapped army marker.
   const sheetArmies = (armyIds ?? [])
