@@ -226,4 +226,3 @@ export async function completeScoreRead(
   }
   await scheduleScoreRead(q, seasonId, phase, firesAt);
 }
-

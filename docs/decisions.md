@@ -1051,3 +1051,6 @@ simulation. Not implemented yet.
   that arrives inside the shield still fights (no waiting) but takes no loot.
 - Builder's choices flagged for review: key sites = Great Citadel + 3-star resource sites outside any core; the x1.5
   applies to the ranked-win objective only; a pact counts as kept if accepted 12+ h before the day's end.
+- 2026-12-19, same day: Hesham approved the three builder's choices above (key sites = Great Citadel + 3-star resource
+  sites outside any core; x1.5 on the ranked-win objective only; a pact counts as kept if accepted 12+ h before the
+  day's end).
