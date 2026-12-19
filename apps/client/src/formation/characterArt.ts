@@ -46,6 +46,20 @@ export function loadCharacterArt(scene: Phaser.Scene): void {
   scene.load.setPath(prev);
 }
 
+/** A scene that can load the art on demand and redraw itself once it is in (the pooled panel scene does). */
+export interface CharacterArtHost {
+  requestCharacterArt(): void;
+}
+
+/**
+ * Asks the scene to load the art when it has none yet: a scene that implements `requestCharacterArt` loads it and
+ * redraws; any other scene keeps the placeholder.
+ */
+export function wantCharacterArt(scene: Phaser.Scene): void {
+  const host = scene as Partial<CharacterArtHost>;
+  if (typeof host.requestCharacterArt === 'function') host.requestCharacterArt();
+}
+
 /** True once the teal atlas of this unit is in the texture manager. */
 export const hasCharacterArt = (scene: Phaser.Scene, unit: V6Unit): boolean =>
   scene.textures.exists(artKey(unit, 'teal'));

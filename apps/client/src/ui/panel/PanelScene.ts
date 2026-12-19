@@ -30,6 +30,7 @@ import {
 import { patchKitBar, patchKitRow } from '../kit/parts.ts';
 import { play } from '../sound.ts';
 import { drawOnTimers, markDirty } from '../gameLife.ts';
+import { loadCharacterArt } from '../../formation/characterArt.ts';
 import { TOOL_D, TOOL_GAP, toolSeal } from '../kit/toolSeal.ts';
 import {
   panelSignature,
@@ -166,6 +167,7 @@ export class PanelScene extends Phaser.Scene {
   private lastSize = '';
   private opened = false;
   private pending = false;
+  private characterArtAsked = false;
   private bodyHandles: PatchHandle[] = [];
   private topHandles: PatchHandle[] = [];
   private lastPushedScroll = NaN;
@@ -455,6 +457,25 @@ export class PanelScene extends Phaser.Scene {
     const banner = kitToast(this, t.text, t.kind ?? 'info', 2000, TOAST_Y);
     this.toastBanner = banner;
     this.body.ignore(banner);
+  }
+
+  /**
+   * A V6 fighter token was drawn without its character art: load the seven atlases once (about 1.5 MB, browser
+   * cached afterwards) and redraw the page when they are in. Until then the token is the placeholder disc.
+   */
+  requestCharacterArt(): void {
+    if (this.characterArtAsked) return;
+    this.characterArtAsked = true;
+    loadCharacterArt(this);
+    if (this.load.list.size === 0) return;
+    this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+      if (!this.built || !this.attached) return;
+      // Never tear the page down under a finger: redraw once it lifts.
+      if (this.input.activePointer.isDown)
+        this.input.once(Phaser.Input.Events.POINTER_UP, () => this.rebuild());
+      else this.rebuild();
+    });
+    if (!this.load.isLoading()) this.load.start();
   }
 
   setModel(model: PanelModel): void {

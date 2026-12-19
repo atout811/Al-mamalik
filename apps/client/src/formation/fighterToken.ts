@@ -7,7 +7,7 @@ import type Phaser from 'phaser';
 import type { V6Unit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { kitText, WORLD } from '../ui/kit/index.ts';
-import { addFigure, hasCharacterArt, type Team, type View } from './characterArt.ts';
+import { addFigure, hasCharacterArt, wantCharacterArt, type Team, type View } from './characterArt.ts';
 
 const GOLD = 0xf2c14e;
 const TOKEN_R = 15;
@@ -34,6 +34,7 @@ export function drawFighterToken(
 ): Phaser.GameObjects.Container {
   const r = o.r ?? TOKEN_R;
   if (hasCharacterArt(scene, unit)) return artToken(scene, unit, level, r, o);
+  wantCharacterArt(scene);
   const g = scene.add.graphics();
   g.fillStyle(0x1b1410, 0.28).fillEllipse(0, r * 0.75, r * 2, r * 0.8);
   g.fillStyle(UNIT_FILL[unit], 1).lineStyle(2, WORLD.ink, 1);
