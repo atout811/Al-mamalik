@@ -17,7 +17,7 @@ describe('V6 roster and names', () => {
     expect(UNIT_PLURAL.swordsman).toBe('سيافة');
     setCombatV6(true);
     expect(UNIT_PLURAL.swordsman).toBe('هدّامين');
-    expect(UNIT_NAME.halberdier).toBe('صخر');
-    expect(UNIT_PLURAL.shieldbearer).toBe('حاملين الترس');
+    expect((UNIT_NAME as Record<string, string>).halberdier).toBe('صخر');
+    expect((UNIT_PLURAL as Record<string, string>).shieldbearer).toBe('حاملين الترس');
   });
 });
