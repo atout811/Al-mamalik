@@ -166,6 +166,13 @@ describe('protected core (combatV6)', () => {
       await setGarrison(home, { swordsman: 12 });
       await setGarrison(target, { archer: 2, hakim: 12 });
       const army = await attack();
+      // The random region ids pick a different neighbour per run, so the walk (and the lazy stock accrued until the
+      // arrival) differs. Pin B's stockpile at the arrival moment so only the rule itself is compared.
+      await db.query(
+        `update kingdoms set food_amount = 500, wood_amount = 500, stone_amount = 500, iron_amount = 500,
+           gold_amount = 500, resources_updated_at = $2 where id = $1`,
+        [kB, new Date(army.arrivesAt).toISOString()],
+      );
       clock = army.arrivesAt;
       await processDueEvents(db, clock, {});
       const b = await lastBattle();
