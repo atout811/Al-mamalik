@@ -22,6 +22,7 @@ import {
   type ToastKind,
 } from '../ui/kit/index.ts';
 import { UNIT_FILL, drawFighterToken } from './fighterToken.ts';
+import { loadCharacterArt } from './characterArt.ts';
 import { toolSeal } from '../ui/kit/toolSeal.ts';
 import { play } from '../ui/sound.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
@@ -117,6 +118,7 @@ export class FormationSceneV6 extends Phaser.Scene {
 
   preload() {
     loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
+    loadCharacterArt(this);
   }
 
   isRenderBusy(): boolean {

@@ -7,6 +7,7 @@ import type Phaser from 'phaser';
 import type { V6Unit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { kitText, WORLD } from '../ui/kit/index.ts';
+import { addFigure, hasCharacterArt, type Team, type View } from './characterArt.ts';
 
 const GOLD = 0xf2c14e;
 const TOKEN_R = 15;
@@ -21,14 +22,18 @@ export const UNIT_FILL: Record<V6Unit, number> = {
   hakim: 0xe8e0c8,
 };
 
-/** Draws one fighter (placeholder art): disc in the type's colour, a weapon glyph, the level badge. */
+/**
+ * Draws one fighter: the character art standing on a ground ring when the scene loaded it (`loadCharacterArt`),
+ * else the placeholder disc in the type's colour with a weapon glyph. Then the level badge.
+ */
 export function drawFighterToken(
   scene: Phaser.Scene,
   unit: V6Unit,
   level: number,
-  o: { r?: number; dim?: boolean; ring?: number | null; badge?: boolean } = {},
+  o: { r?: number; dim?: boolean; ring?: number | null; badge?: boolean; team?: Team; view?: View } = {},
 ): Phaser.GameObjects.Container {
   const r = o.r ?? TOKEN_R;
+  if (hasCharacterArt(scene, unit)) return artToken(scene, unit, level, r, o);
   const g = scene.add.graphics();
   g.fillStyle(0x1b1410, 0.28).fillEllipse(0, r * 0.75, r * 2, r * 0.8);
   g.fillStyle(UNIT_FILL[unit], 1).lineStyle(2, WORLD.ink, 1);
@@ -68,6 +73,37 @@ export function drawFighterToken(
       break;
   }
   if (o.badge === false) return scene.add.container(0, 0, [g]);
+  const c = scene.add.container(0, 0, [g, ...levelBadge(scene, r, level)]);
+  if (o.dim) c.setAlpha(0.62);
+  return c;
+}
+
+/** Figure size for a token of radius `r`: the body fills about the disc's height and a bit more. */
+export const figureSize = (r: number): number => r * 3.6;
+
+function artToken(
+  scene: Phaser.Scene,
+  unit: V6Unit,
+  level: number,
+  r: number,
+  o: { dim?: boolean; ring?: number | null; badge?: boolean; team?: Team; view?: View },
+): Phaser.GameObjects.Container {
+  const g = scene.add.graphics();
+  const foot = r * 0.85;
+  g.fillStyle(0x1b1410, 0.3).fillEllipse(0, foot, r * 2, r * 0.7);
+  if (o.ring != null) g.lineStyle(2.5, o.ring, 1).strokeEllipse(0, foot, r * 2.1, r * 0.8);
+  const fig = addFigure(scene, unit, { size: figureSize(r), team: o.team, view: o.view }).setPosition(
+    0,
+    foot,
+  );
+  const parts: Phaser.GameObjects.GameObject[] = [g, fig];
+  if (o.badge !== false) parts.push(...levelBadge(scene, r, level));
+  const c = scene.add.container(0, 0, parts);
+  if (o.dim) c.setAlpha(0.62);
+  return c;
+}
+
+function levelBadge(scene: Phaser.Scene, r: number, level: number): Phaser.GameObjects.GameObject[] {
   const badge = scene.add.graphics();
   badge.fillStyle(GOLD, 1).lineStyle(1.5, WORLD.ink, 1);
   badge.fillCircle(r * 0.8, r * 0.8, r * 0.46).strokeCircle(r * 0.8, r * 0.8, r * 0.46);
@@ -76,7 +112,5 @@ export function drawFighterToken(
     bold: true,
     align: 'center',
   });
-  const c = scene.add.container(0, 0, [g, badge, lv]);
-  if (o.dim) c.setAlpha(0.62);
-  return c;
+  return [badge, lv];
 }

@@ -16,6 +16,7 @@ import {
 } from '@mamalik/shared';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import {
+  actionsAt,
   advance,
   buildTrack,
   frameIndexAt,
@@ -251,5 +252,25 @@ describe('V6 score display', () => {
     const old = seasonInfoSheet(base);
     expect(titles(old)).not.toContain('أهداف النهارده');
     expect(titles(old)).toContain('المركز');
+  });
+});
+
+describe('actionsAt (character animation)', () => {
+  it('shows each attacker swinging right after its attack and each dead fighter dying', () => {
+    const atk = log.events.find((e) => e.kind === 'attack');
+    expect(atk).toBeDefined();
+    if (atk?.kind !== 'attack') return;
+    expect(actionsAt(log, atk.t + 10).get(atk.s)).toEqual({ kind: 'attack', ms: 10 });
+    const death = log.events.find((e) => e.kind === 'death');
+    if (death?.kind !== 'death') return;
+    const later = actionsAt(log, death.t + 500);
+    expect(later.get(death.s)).toEqual({ kind: 'death', ms: 500 });
+  });
+  it('a hit does not cut a young swing', () => {
+    for (const e of log.events) {
+      if (e.kind !== 'attack') continue;
+      const a = actionsAt(log, e.t + 50).get(e.s);
+      if (a && a.kind !== 'death') expect(a.kind === 'attack' || a.kind === 'skill').toBe(true);
+    }
   });
 });

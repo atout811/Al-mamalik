@@ -231,3 +231,53 @@ export const MAX_STEP_MS = 100;
 export function advance(t: number, deltaMs: number, speed: number, end: number): number {
   return Math.min(end, t + Math.min(MAX_STEP_MS, Math.max(0, deltaMs)) * speed);
 }
+
+export type ActionKind = 'attack' | 'skill' | 'hit' | 'death';
+export interface UnitAction {
+  readonly kind: ActionKind;
+  /** ms since the action started */
+  readonly ms: number;
+}
+
+/** Looks this far back for an action still being animated (the longest clip is under a second). */
+const ACTION_LOOKBACK_MS = Math.max(1200, REMAINS_MS);
+const ACTION_HOLD_MS = 400;
+
+/**
+ * What each fighter is doing at `at` for the character animation: its latest swing / shot / skill cast, a hit taken,
+ * or its death. Later actions replace earlier ones; a death always wins. The scene picks the clip and decides when
+ * an action's clip is over.
+ */
+export function actionsAt(log: CombatV6Log, at: number): Map<number, UnitAction> {
+  const out = new Map<number, UnitAction>();
+  const ev = log.events;
+  const set = (unit: number, kind: ActionKind, t: number) => {
+    const cur = out.get(unit);
+    if (cur?.kind === 'death') return;
+    // A hit does not cut a swing or a cast that is still young.
+    if (kind === 'hit' && cur && cur.kind !== 'hit' && cur.ms < ACTION_HOLD_MS) return;
+    out.set(unit, { kind, ms: at - t });
+  };
+  for (let i = firstEventAt(ev, at - ACTION_LOOKBACK_MS); i < ev.length; i += 1) {
+    const e = ev[i]!;
+    if (e.t > at) break;
+    switch (e.kind) {
+      case 'attack':
+        set(e.s, 'attack', e.t);
+        if (at >= e.hitT) set(e.target, 'hit', e.hitT);
+        break;
+      case 'hit':
+        set(e.target, 'hit', e.t);
+        break;
+      case 'skill':
+        set(e.s, 'skill', e.t);
+        break;
+      case 'death':
+        out.set(e.s, { kind: 'death', ms: at - e.t });
+        break;
+      default:
+        break;
+    }
+  }
+  return out;
+}

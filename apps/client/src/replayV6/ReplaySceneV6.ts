@@ -2,8 +2,9 @@
  * Combat V6 replay scene (Phaser): plays a `sim_version` 10 log on the diagonal field (red top-left, teal bottom-right).
  * The sim already decided everything; this only draws `logPlayback.ts` samples: fighters walking between 400 ms frames,
  * HP bars, projectiles, skill rings and banners, fire/rain zones, hit flashes, death remains for 2.5 s, a terrain
- * banner at the start and a winner beat plus the result card at the end. Fighters are placeholders (the step 7
- * `drawFighterToken`) until the real character art lands. Touch targets are at least 48 px.
+ * banner at the start and a winner beat plus the result card at the end. Fighters are the character atlases
+ * (`formation/characterArt.ts`, clips picked by `actionsAt`); the step 7 placeholder disc is the fallback when the art
+ * is missing. Touch targets are at least 48 px.
  *
  * Feel (docs/characters/art-style.md): a short hit-stop on every death and skill cast, projectiles that travel from
  * the shooter to the target between `t` and `hitT`, a lunge on melee swings, remains left where a fighter fell.
@@ -12,6 +13,18 @@ import Phaser from 'phaser';
 import { V6_UNIT_NAMES, type CombatV6Log, type V6Unit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawFighterToken, UNIT_FILL } from '../formation/FormationSceneV6.ts';
+import {
+  artKey,
+  clipMs,
+  FOOT_Y,
+  frameAt,
+  hasCharacterArt,
+  loadCharacterArt,
+  makeRedTeam,
+  type ClipName,
+  type View,
+} from '../formation/characterArt.ts';
+import { figureSize } from '../formation/fighterToken.ts';
 import { drawOnTimers } from '../ui/gameLife.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import {
@@ -19,6 +32,7 @@ import {
   buildTrack,
   logDuration,
   momentsAt,
+  actionsAt,
   REMAINS_MS,
   sampleAt,
   SKILL_BANNER_MS,
@@ -55,7 +69,15 @@ type Mode = 'intro' | 'play' | 'end';
 interface UnitView {
   token: Phaser.GameObjects.Container;
   r: number;
+  /** The character figure when the art is loaded (else the token is the placeholder disc). */
+  fig?: Phaser.GameObjects.Image;
+  unit: V6Unit;
+  view: View;
 }
+
+/** Defender (red, top-left) faces the camera; the attacker (teal, bottom-right) is seen from behind. */
+const SIDE_TEAM = { defender: 'red', attacker: 'teal' } as const;
+const SIDE_VIEW = { defender: 'front', attacker: 'back' } as const;
 
 export class ReplaySceneV6 extends Phaser.Scene {
   private w = 0;
@@ -99,8 +121,13 @@ export class ReplaySceneV6 extends Phaser.Scene {
     return { t: this.t, end: this.end, mode: this.mode, playing: this.playing, speed: this.speed };
   }
 
+  preload() {
+    loadCharacterArt(this);
+  }
+
   create() {
     this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(0x2b2118);
+    makeRedTeam(this);
     drawOnTimers(this);
     prepareKit(this);
     this.w = this.scale.width / this.dpr;
@@ -117,12 +144,24 @@ export class ReplaySceneV6 extends Phaser.Scene {
     this.remains = this.add.graphics().setDepth(5);
     log.units.forEach((u) => {
       const r = Math.max(9, Math.min(16, u.radius * this.s * 0.95));
-      const token = drawFighterToken(this, u.type as V6Unit, u.level, {
-        r,
-        ring: SIDE_COLOR[u.side],
-        badge: false,
-      });
-      this.views.push({ token, r });
+      const unit = u.type as V6Unit;
+      const view = SIDE_VIEW[u.side];
+      if (hasCharacterArt(this, unit)) {
+        // Ground ring in the side's colour under the feet, the figure standing on it.
+        const ring = this.add.graphics();
+        ring.fillStyle(0x1b1410, 0.3).fillEllipse(0, 0, r * 2, r * 0.7);
+        ring.lineStyle(2.5, SIDE_COLOR[u.side], 1).strokeEllipse(0, 0, r * 2.1, r * 0.8);
+        const size = figureSize(r) * (unit === 'cavalry' ? 1.12 : 1);
+        const fig = this.add
+          .image(0, 0, artKey(unit, SIDE_TEAM[u.side]), frameAt(this, unit, view, 'idle', 0))
+          .setOrigin(0.5, FOOT_Y)
+          .setDisplaySize(size, size);
+        const token = this.add.container(0, 0, [ring, fig]);
+        this.views.push({ token, r, fig, unit, view });
+      } else {
+        const token = drawFighterToken(this, unit, u.level, { r, ring: SIDE_COLOR[u.side], badge: false });
+        this.views.push({ token, r, unit, view });
+      }
     });
     this.hud = this.add.graphics().setDepth(2000);
     this.fxg = this.add.graphics().setDepth(1500);
@@ -570,6 +609,7 @@ export class ReplaySceneV6 extends Phaser.Scene {
     });
     // Remains where fighters fell: a flat disc and a cross, fading over 2.5 s.
     m.remains.forEach((r) => {
+      if (this.views[r.unit]?.fig) return;
       const a = 1 - r.age / REMAINS_MS;
       const x = this.px(r.x);
       const y = this.py(r.y);
@@ -578,25 +618,55 @@ export class ReplaySceneV6 extends Phaser.Scene {
       this.remains.lineStyle(3, SIDE_COLOR[side], 0.85 * a).lineBetween(x - 6, y - 4, x + 6, y + 4).lineBetween(x + 6, y - 4, x - 6, y + 4);
     });
     const lunge = new Map(m.lunges.map((l) => [l.unit, l]));
+    const actions = actionsAt(log, t);
+    const fallen = new Map(m.remains.map((r) => [r.unit, r]));
     samples.forEach((sm, i) => {
       const v = this.views[i]!;
       const u = log.units[i]!;
+      const act = actions.get(i);
+      if (v.fig) {
+        // Fallen: the death clip plays where the fighter fell, then it fades with the remains.
+        const fell = fallen.get(i);
+        if (!sm.alive && fell) {
+          v.fig.setFrame(frameAt(this, v.unit, v.view, 'death', fell.age));
+          v.fig.setFlipX(sm.faceLeft);
+          const x = this.px(fell.x);
+          const y = this.py(fell.y);
+          v.token.setVisible(true).setPosition(x, y).setDepth(90 + y / 10).setAlpha(1 - Math.max(0, fell.age - 1200) / (REMAINS_MS - 1200));
+          (v.token.list[0] as Phaser.GameObjects.Graphics | undefined)?.setVisible(false);
+          return;
+        }
+        v.token.setAlpha(1);
+        (v.token.list[0] as Phaser.GameObjects.Graphics | undefined)?.setVisible(true);
+        let clip: ClipName = sm.moving ? 'walk' : 'idle';
+        let ms = sm.moving ? sm.travel * 140 : t + i * 170;
+        if (act && act.kind !== 'death' && act.ms < clipMs(this, v.unit, v.view, act.kind)) {
+          clip = act.kind;
+          ms = act.ms;
+        } else if (this.mode === 'end' && sm.alive && u.side === log.summary.winner) {
+          clip = 'victory';
+          ms = this.modeAt;
+        }
+        v.fig.setFrame(frameAt(this, v.unit, v.view, clip, ms, clip === 'victory' ? true : undefined));
+        v.fig.setFlipX(sm.faceLeft);
+      }
       v.token.setVisible(sm.alive);
       if (!sm.alive) return;
       let x = this.px(sm.x);
-      let y = this.py(sm.y) - walkBob(sm.travel, sm.moving) * this.s * 0.6;
+      let y = this.py(sm.y) - (v.fig ? 0 : walkBob(sm.travel, sm.moving) * this.s * 0.6);
       const l = lunge.get(i);
       if (l) {
         const push = Math.sin(l.k * Math.PI) * 5;
         x += l.dx * push;
         y += l.dy * push;
       }
-      v.token.setPosition(x, y).setDepth(100 + y / 10);
+      // The art stands with its feet a little below the sample point, so its body sits on the point.
+      v.token.setPosition(x, v.fig ? y + v.r * 0.6 : y).setDepth(100 + y / 10);
       v.token.setScale(sm.faceLeft ? 1 : 1);
       // HP bar above, mana bar below it.
       const bw = Math.max(20, v.r * 2);
       const bx = x - bw / 2;
-      const by = y - v.r - 9;
+      const by = v.fig ? y + v.r * 0.6 - figureSize(v.r) * 0.8 - 4 : y - v.r - 9;
       const share = Math.max(0, Math.min(1, sm.hp / u.maxHp));
       this.hud.fillStyle(0x1b1410, 0.8).fillRect(bx - 1, by - 1, bw + 2, 6);
       this.hud.fillStyle(share > 0.35 ? 0x6bbf4a : 0xd9503f, 1).fillRect(bx, by, bw * share, 4);
