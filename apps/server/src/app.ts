@@ -97,6 +97,7 @@ import {
   startSeason,
 } from './services/rooms.ts';
 import type { MapMaker } from './services/seasonMap.ts';
+import { PREVIEW_V6, previewV6, type PreviewV6Request } from './services/previewV6.ts';
 import { createShare, getShared, previewHtml, rateLimiter, revokeShare } from './services/share.ts';
 import { readBookOfKings, voteNextSeason } from './services/seasonEnd.ts';
 
@@ -151,6 +152,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const politicsLimit = rateLimiter(20, 60_000, now);
   const createLimit = rateLimiter(20, 60_000, now);
   const trainingLimit = rateLimiter(ARENA.trainingPerMinute, 60_000, now);
+  const previewV6Limit = rateLimiter(PREVIEW_V6.perMinute, 60_000, now);
   const seed = deps.newSeed ?? newSeed;
   const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
 
@@ -780,6 +782,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     await deps.db.transaction((tx) => ensureJournalScheduled(tx, seasonId, now()));
     await processDueEvents(deps.db, now(), { seasonId });
     return { journals: await listJournals(deps.db, seasonId, appUrl), serverNow: now() };
+  });
+
+  /** Combat V6 preview: win rate of my formation over a few throwaway seeds. Read-only; rate-limited per player. */
+  app.post('/rooms/:roomId/preview-v6', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
+    const b = (req.body ?? {}) as Partial<PreviewV6Request>;
+    if (!b.mine || !b.against) throw new ApiError(400, 'bad_request');
+    if (!previewV6Limit(user.id)) throw new ApiError(429, 'rate_limited');
+    const [k] = await deps.db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [kingdomId]);
+    if (!k) throw new ApiError(404, 'not_found');
+    return { preview: await previewV6(deps.db, kingdomId, k.season_id, b as PreviewV6Request, seed()) };
   });
 
   /** Training arena: run my formation against a dummy army; returns the replay. Rate-limited per player. */

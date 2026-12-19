@@ -19,6 +19,7 @@ import {
   formationToSimSideV5,
   placeFortPiecesV5,
   type AnySimLogV5,
+  type CombatV6Log,
   type BattleReplayView,
   type FormationCellV5,
   type SimArena,
@@ -55,7 +56,7 @@ export interface RecordBattle {
   winner: 'attacker' | 'defender';
   effect: Record<string, unknown>;
   seed: string;
-  log: AnySimLogV5;
+  log: AnySimLogV5 | CombatV6Log;
   foughtAt: UtcMillis;
 }
 

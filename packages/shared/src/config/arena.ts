@@ -4,6 +4,7 @@
  */
 import type { SimSide } from '../battle/types.ts';
 import type { SimTerrain, SimUnit } from './battleSim.ts';
+import type { V6xTerrain } from './battleSimV6x.ts';
 import type { TerrainId } from './terrain.ts';
 
 /** Map terrain → arena terrain (GDD §8 "الأرض"). Lands without their own arena fight on the plain. */
@@ -17,6 +18,25 @@ export const ARENA_TERRAIN: Readonly<Record<TerrainId, SimTerrain>> = {
   ruins: 'plain',
   great_citadel: 'plain',
 };
+
+/**
+ * Map terrain → the 4 Combat V6 battle terrains (step 4). Same idea as `ARENA_TERRAIN`: a gold mine is hill country
+ * (mountain); pasture, ruins and the Great Citadel have no terrain modifier of their own and fight on the plain.
+ */
+export const V6_BATTLE_TERRAIN: Readonly<Record<TerrainId, V6xTerrain>> = {
+  plains: 'plain',
+  forest: 'forest',
+  mountain: 'mountain',
+  river: 'river',
+  gold_mine: 'mountain',
+  pasture: 'plain',
+  ruins: 'plain',
+  great_citadel: 'plain',
+};
+
+/** Unknown or missing terrain falls back to the plain (no modifier). */
+export const v6BattleTerrain = (terrain: string | null | undefined): V6xTerrain =>
+  (terrain && (V6_BATTLE_TERRAIN as Record<string, V6xTerrain>)[terrain]) || 'plain';
 
 export const SIM_TERRAINS: readonly SimTerrain[] = ['plain', 'forest', 'river', 'mountain'];
 

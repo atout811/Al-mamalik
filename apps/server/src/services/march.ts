@@ -2,6 +2,9 @@
 import { randomUUID } from 'node:crypto';
 import {
   ARENA_TERRAIN,
+  afterNightTruce,
+  simulateCombatV6,
+  v6BattleTerrain,
   BATTLE_SIM_V4,
   BATTLE_SIM_V5,
   COHESION,
@@ -83,7 +86,19 @@ import {
   resolveRegionDefenceV5,
   reserveAidV5,
 } from './formations.ts';
-import { assertUnitIdsForSeason, marchFormationV6 } from './formationsV6.ts';
+import {
+  assertUnitIdsForSeason,
+  marchFormationV6,
+  resolveArmyAttackV6,
+  resolveRegionDefenceV6,
+} from './formationsV6.ts';
+import {
+  afterSimV6,
+  connectedOwnRegions,
+  placeUnderCap,
+  protectRegion,
+  protectedUntil,
+} from './arrivalV6.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import {
   seasonBattleSim,
@@ -1395,6 +1410,10 @@ export async function completeArrival(
       });
     return;
   }
+  if (await seasonIsCombatV6(tx, a.season_id)) {
+    await completeArrivalV6(tx, a, region, units, payload, firesAt);
+    return;
+  }
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
   const isV5 = await seasonIsCombatV5(tx, a.season_id);
   const isV4 = !isV5 && (await seasonIsCombatV4(tx, a.season_id));
@@ -1661,6 +1680,161 @@ export async function completeArrival(
   }
 }
 
+/**
+ * Combat V6 arrival (step 4). Same shape as the V5 path: sim once with a fresh secret seed, store seed + compact log,
+ * then apply losses, occupation or loot, protection and the inbox. Differences, all from GDD §8 Combat V6:
+ * - the region is closed to battles for 1 h after any battle; an army arriving earlier waits (its arrival is moved);
+ * - the defence is the 12-slot formation; the reserve (garrison beyond it) does not fight;
+ * - an attacker win by occupation sends the defender's survivors and reserve to the nearest connected own region
+ *   with room under the 18 cap (what finds no room is lost); a defender win leaves the reserve in the garrison,
+ *   where the next battle's formation fills the empty slots from it;
+ * - a region with nobody in it is a walkover: no battle row, no seed, no log.
+ */
+async function completeArrivalV6(
+  tx: Queryable,
+  a: ArmyLeg,
+  region: { id: string; name: string; terrain: TerrainId; owner_kingdom_id: string | null },
+  units: SimCounts,
+  payload: Record<string, unknown>,
+  firesAt: UtcMillis,
+): Promise<void> {
+  const defenderId = region.owner_kingdom_id;
+  const until = await protectedUntil(tx, region.id);
+  if (until && until > firesAt) {
+    // Armies arriving inside the hour wait and fight when it ends (night truce still applies against players).
+    const clock = await seasonClock(tx, a.season_id);
+    const at = clock.truce && defenderId ? afterNightTruce(until) : until;
+    const ev = await schedule(tx, a.season_id, ARMY_ARRIVES_EVENT, payload, at, `army_arrives:${tripRef(a)}:p${until}`);
+    await tx.query('update armies set scheduled_event_id = $2 where id = $1', [a.id, ev]);
+    return;
+  }
+  await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
+  const garrison = await regionTroops(tx, region.id);
+  const defence = await resolveRegionDefenceV6(tx, region.id);
+  const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id);
+  const seed = newSeed();
+  const fought =
+    defence.fighters.length && attack.fighters.length
+      ? simulateCombatV6({
+          attacker: attack.fighters,
+          defender: defence.fighters,
+          terrain: v6BattleTerrain(region.terrain),
+          seed,
+        })
+      : null;
+  const won = fought ? fought.result.winner === 'attacker' : attack.fighters.length > 0;
+  const attackerLeft = fought ? afterSimV6(units, fought.result.attacker) : units;
+  const defenderLeft = fought ? afterSimV6(garrison, fought.result.defender) : {};
+  const occupied = won && a.goal === 'occupy';
+
+  const effect: Record<string, unknown> = {};
+  const campaign = await campaignForBattle(tx, a.leg_id);
+  if (campaign) effect.campaignId = campaign;
+  // The defender's side of the region: survivors stay (defender win / raid), or leave with the reserve (occupation).
+  await settleDefenders(tx, region.id, occupied ? {} : defenderLeft, firesAt);
+  let loot: Record<string, number> = {};
+  if (won && a.goal === 'raid' && a.raid_action === 'loot' && defenderId) {
+    const stock = await lockStock(tx, defenderId);
+    const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
+    loot = {
+      ...lootPlan(stockAt(stock, firesAt), Math.max(0, carryCapacity(attackerLeft) - alreadyCarried)),
+    };
+    if (Object.keys(loot).length) {
+      await writeStock(tx, defenderId, spendStock(stock, loot, firesAt));
+      effect.loot = loot;
+    }
+  }
+  if (won && a.goal === 'raid' && a.raid_action === 'burn' && a.raid_target) {
+    const burned = await burn(tx, region.id, a.raid_target, firesAt);
+    if (burned) effect.burned = burned;
+  }
+  if (occupied) {
+    await occupy(tx, a.season_id, region.id, a.kingdom_id, firesAt, defenderId);
+    effect.occupied = true;
+    if (defenderId) {
+      const room = await connectedOwnRegions(tx, a.season_id, defenderId, region.id);
+      const { placed, left } = await placeUnderCap(tx, room, defenderLeft, firesAt);
+      effect.retreated = Object.values(placed).reduce((n, c) => n + armyTotal(c), 0);
+      effect.lostInRetreat = armyTotal(left);
+      await rerouteOrphanedReturns(tx, defenderId, firesAt);
+    }
+  }
+  await protectRegion(tx, region.id, firesAt);
+
+  const battleId = fought
+    ? await recordBattle(tx, {
+        seasonId: a.season_id,
+        kind: 'march',
+        regionId: region.id,
+        armyId: a.id,
+        attackerKingdomId: a.kingdom_id,
+        defenderKingdomId: defenderId,
+        goal: a.goal ?? 'occupy',
+        winner: fought.result.winner,
+        effect,
+        seed,
+        log: fought.log,
+        foughtAt: firesAt,
+      })
+    : null;
+
+  await setArmyUnits(tx, a.id, attackerLeft);
+  if (!armyTotal(attackerLeft)) {
+    await retireArmy(tx, a.id, firesAt);
+  } else if (occupied) {
+    // Survivors become the garrison (the region was just emptied, so they fit; the cap is enforced anyway).
+    const around = await connectedOwnRegions(tx, a.season_id, a.kingdom_id, region.id);
+    await placeUnderCap(tx, [region.id, ...around], attackerLeft, firesAt);
+    await setArmyUnits(tx, a.id, {});
+    await retireArmy(tx, a.id, firesAt);
+    await depositCargo(tx, a, firesAt);
+  } else {
+    await sendHomeFromTarget(tx, a, firesAt, loot);
+  }
+  await recomputeEconomy(tx, a.kingdom_id, firesAt);
+  if (defenderId) await recomputeEconomy(tx, defenderId, firesAt);
+
+  await resolveWarning(tx, tripRef(a), firesAt);
+  const names = await tx.query<{ id: string; name: string }>(
+    'select id, name from kingdoms where id = any($1::uuid[])',
+    [[a.kingdom_id, ...(defenderId ? [defenderId] : [])]],
+  );
+  const nameOf = (id: string | null) => names.find((n) => n.id === id)?.name ?? null;
+  const link = battleId ? `/?battle=${battleId}` : '/';
+  const sides: [string | null, 'attacker' | 'defender'][] = [
+    [a.kingdom_id, 'attacker'],
+    [defenderId, 'defender'],
+  ];
+  for (const [kingdom, role] of sides) {
+    const player = await playerOf(tx, kingdom);
+    if (!player) continue;
+    const mine = (won ? 'attacker' : 'defender') === role;
+    await addInbox(
+      tx,
+      kingdom,
+      'battle',
+      battleId ?? tripRef(a),
+      {
+        battleId,
+        regionId: region.id,
+        regionName: region.name,
+        role,
+        opponentName: role === 'attacker' ? nameOf(defenderId) : nameOf(a.kingdom_id),
+        won: mine,
+        regionChange: occupied ? (role === 'attacker' ? 'gained' : 'lost') : null,
+        ...(effect.loot ? { loot: effect.loot } : {}),
+        ...(effect.burned ? { burned: effect.burned } : {}),
+      },
+      firesAt,
+    );
+    await enqueuePush(tx, player, {
+      title: 'معركة خلصت',
+      body: `${mine ? 'كسبت' : 'خسرت'} معركة ${region.name}. ${fought ? 'اتفرج على الإعادة' : 'الإقليم كان فاضي'}`,
+      url: link,
+    });
+  }
+}
+
 // ----------------------------------------------------------------------------------------------
 // return
 // ----------------------------------------------------------------------------------------------
@@ -1691,7 +1865,20 @@ export async function completeReturn(
   // Home is where it left from; if that was lost, the capital (never lost in this loop).
   const home = await homeRegion(tx, a.kingdom_id, [a.path.at(-1) ?? a.origin_region_id]);
   const settled = !!home && armyTotal(units) > 0;
-  if (settled) await standArmy(tx, a, home, firesAt);
+  if (settled && (await seasonIsCombatV6(tx, a.season_id))) {
+    // Combat V6: a barracks holds 18. Fill home, then the nearest connected own regions; what finds no room stays
+    // home as a standing (free) army, never lost.
+    const around = await connectedOwnRegions(tx, a.season_id, a.kingdom_id, home);
+    const { left } = await placeUnderCap(tx, [home, ...around], units, firesAt);
+    await setArmyUnits(tx, a.id, left);
+    if (armyTotal(left) > 0) {
+      await tx.query(
+        `update armies set status = 'standing', region_id = $2, abroad = false, scheduled_event_id = null
+         where id = $1`,
+        [a.id, home],
+      );
+    } else await retireArmy(tx, a.id, firesAt);
+  } else if (settled) await standArmy(tx, a, home, firesAt);
   else await retireArmy(tx, a.id, firesAt);
   const gain = settled ? await depositCargo(tx, a, firesAt) : {};
   await recomputeEconomy(tx, a.kingdom_id, firesAt);

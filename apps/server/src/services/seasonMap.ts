@@ -7,6 +7,7 @@ import { REGION_TROOPS_SQL } from './armyRoster.ts';
 import { randomUUID } from 'node:crypto';
 import {
   clockOf,
+  banditsToV6,
   generateSeasonMap,
   kingdomEconomy,
   realHoursMs,
@@ -27,6 +28,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { seasonIsCombatV6 } from './clock.ts';
 import { seasonDecree } from './decree.ts';
 import { readCampaigns } from './campaigns.ts';
 import { readAgreements } from './agreements.ts';
@@ -94,8 +96,14 @@ export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: Sea
      select region, pos from unnest($1::uuid[], $2::smallint[]) as t(region, pos)`,
     [slots.map((s) => s.region), slots.map((s) => s.pos)],
   );
+  // Combat V6: bandits use V6 ids (old squads become single fighters, `banditsToV6`).
+  const v6 = await seasonIsCombatV6(tx, seasonId);
   const troops = r.flatMap((x, i) =>
-    Object.entries(x.bandits).map(([unit, count]) => ({ region: ids[i], unit, count: count ?? 0 })),
+    Object.entries(v6 ? banditsToV6(x.bandits) : x.bandits).map(([unit, count]) => ({
+      region: ids[i],
+      unit,
+      count: count ?? 0,
+    })),
   );
   await tx.query(
     `insert into garrisons (region_id, unit_type, count)
