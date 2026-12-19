@@ -44,6 +44,7 @@ import {
 import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
 import { gatherRanking } from './journal.ts';
+import { scoreViewV6 } from './scoreV6.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -508,5 +509,8 @@ export async function readSeasonMap(
     economy,
     ...armiesView,
     rank: ranking && kingdomId ? rankOf(ranking, kingdomId) : null,
+    ...(ranking && kingdomId && (await seasonIsCombatV6(db, season.id))
+      ? { scoreV6: await scoreViewV6(db, season.id, kingdomId, ranking, now) }
+      : {}),
   };
 }

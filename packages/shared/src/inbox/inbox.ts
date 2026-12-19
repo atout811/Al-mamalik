@@ -10,7 +10,8 @@ import type { UtcMillis } from '../resources/currentAmount.ts';
 export type InboxKind = InboxItemView['kind'];
 
 export interface InboxBattleData {
-  readonly battleId: string;
+  /** Null in Combat V6 when the region was empty: a walkover has no battle and no replay. */
+  readonly battleId: string | null;
   /** Missing on cards created before region navigation was added. */
   readonly regionId?: string;
   readonly regionName: string;
@@ -21,6 +22,11 @@ export interface InboxBattleData {
   readonly regionChange: 'gained' | 'lost' | null;
   readonly loot?: Readonly<Record<string, number>>;
   readonly burned?: string;
+  /** Combat V6 effect flags (see `battle/effectV6.ts`). */
+  readonly core?: boolean;
+  readonly lootShielded?: boolean;
+  readonly retreated?: number;
+  readonly lostInRetreat?: number;
 }
 
 export interface InboxReturnedData {
@@ -172,8 +178,15 @@ export function inboxText(item: InboxItemView): { title: string; detail: string 
         ? `صدّيت ${against} عن ${d.regionName}`
         : `${against} هاجمك في ${d.regionName} وكسب`;
   const bits: string[] = [];
-  if (d.regionChange === 'gained') bits.push(`واخدت ${d.regionName}`);
-  if (d.regionChange === 'lost') bits.push(`${d.regionName} راحت منك`);
+  if (d.battleId === null) bits.push('اتاخدت من غير معركة');
+  else {
+    if (d.regionChange === 'gained') bits.push(`واخدت ${d.regionName}`);
+    if (d.regionChange === 'lost') bits.push(`${d.regionName} راحت منك`);
+  }
+  if (d.core) bits.push('قلب المملكة: غنيمة بس');
+  if (d.lootShielded) bits.push('الغنيمة محمية، مفيش غنيمة');
+  if (d.regionChange === 'lost' && d.retreated) bits.push(`${digits(d.retreated)} انسحبوا لأرضك`);
+  if (d.lostInRetreat) bits.push(`ضاع ${digits(d.lostInRetreat)} في الانسحاب`);
   const loot = inboxLootText(d.loot);
   if (loot) bits.push(d.role === 'attacker' ? `غنيمة: ${loot}` : `اتسرق منك: ${loot}`);
   if (d.burned) bits.push(`ولّعوا ${BUILDING_AR[d.burned] ?? d.burned}`);

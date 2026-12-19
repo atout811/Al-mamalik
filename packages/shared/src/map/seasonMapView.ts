@@ -17,6 +17,8 @@ import type { DailyDecree } from '../config/decrees.ts';
 import type { PublicPact, ScoutReport } from '../season/politics.ts';
 import type { FinalStanding, NextSeasonVotes } from '../season/finalStandings.ts';
 
+import type { ScoreV6View } from '../season/scoreV6.ts';
+
 export type MapFog = 'visible' | 'remembered' | 'unseen';
 
 export interface MapViewSite {
@@ -111,6 +113,8 @@ export interface SeasonMapView {
   warnings: MapWarningView[];
   /** Your standing by the journal's score (same `JOURNAL_SCORE`); null without a kingdom. */
   rank?: { rank: number; points: number; total: number } | null;
+  /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */
+  scoreV6?: ScoreV6View | null;
 }
 
 export type ArmySizeBucketView = 'small' | 'medium' | 'large';

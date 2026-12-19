@@ -121,3 +121,42 @@ export function rankScoresV6(rows: readonly ScoreRowV6Input[]) {
 /** The #1 kingdom is "the leader" only if someone is below it (day one, everyone level, has none). */
 export const leaderOfV6 = <T extends { rank: number }>(rows: readonly T[]): T | null =>
   rows.some((o) => o.rank > 1) ? (rows.find((o) => o.rank === 1) ?? null) : null;
+
+/** The four daily objective slots, in display order. `treaty` is shared by a kept pact (5) and a betrayal win (10). */
+export const OBJECTIVE_SLOTS = ['ranked_win', 'key_hold', 'repel', 'treaty'] as const;
+export type ObjectiveSlot = (typeof OBJECTIVE_SLOTS)[number];
+
+export interface ObjectiveSlotView {
+  readonly slot: ObjectiveSlot;
+  readonly done: boolean;
+  /** Points earned today (done) or the base points still on offer (not done). */
+  readonly points: number;
+}
+
+/** Today's four slots for one kingdom from its ledger rows of the day. */
+export function todayObjectivesV6(
+  rows: readonly { readonly slot: string; readonly points: number }[],
+): ObjectiveSlotView[] {
+  const base: Readonly<Record<ObjectiveSlot, number>> = {
+    ranked_win: BASE.ranked_win,
+    key_hold: BASE.key_hold,
+    repel: BASE.repel,
+    treaty: BASE.treaty_keep,
+  };
+  return OBJECTIVE_SLOTS.map((slot) => {
+    const hit = rows.find((r) => r.slot === slot);
+    return { slot, done: !!hit, points: hit ? hit.points : base[slot] };
+  });
+}
+
+/** The V6 score of one kingdom, as the client shows it (score bar, season card, leaderboard). */
+export interface ScoreV6View {
+  readonly points: number;
+  readonly regions: number;
+  readonly land: number;
+  readonly capital: number;
+  readonly ledger: number;
+  readonly today: readonly ObjectiveSlotView[];
+  /** The leaderboard (everyone in the room), best first. */
+  readonly board: readonly { readonly rank: number; readonly name: string; readonly points: number; readonly mine: boolean }[];
+}

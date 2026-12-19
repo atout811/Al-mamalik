@@ -11,6 +11,9 @@ import {
   objectiveSlot,
   leaderOfV6,
   rankScoresV6,
+  landPointsV6,
+  todayObjectivesV6,
+  type ScoreV6View,
   scoreDay,
   seasonSettingsFrom,
   type ObjectiveKind,
@@ -225,4 +228,33 @@ export async function completeScoreRead(
         await awardObjective(q, { seasonId, kingdomId: k, kind: 'treaty_keep', at: firesAt, ref: p.id });
   }
   await scheduleScoreRead(q, seasonId, phase, firesAt);
+}
+
+/** The V6 score as the client shows it: breakdown, today's four objective slots and the leaderboard. */
+export async function scoreViewV6(
+  q: Queryable,
+  seasonId: string,
+  kingdomId: string,
+  ranking: readonly { kingdomId: string; name: string; regions: number; points: number; rank: number }[],
+  now: UtcMillis,
+): Promise<ScoreV6View | null> {
+  const me = ranking.find((r) => r.kingdomId === kingdomId);
+  const clock = await scoreClock(q, seasonId);
+  if (!me || !clock) return null;
+  const day = scoreDay(clock.speed, clock.startsAt, now);
+  const rows = await q.query<{ slot: string; points: number }>(
+    'select slot, points from score_events where season_id = $1 and kingdom_id = $2 and cairo_day = $3',
+    [seasonId, kingdomId, day.key],
+  );
+  const land = landPointsV6(me.regions);
+  const ledger = me.points - land - SCORE_V6.independentCapital;
+  return {
+    points: me.points,
+    regions: me.regions,
+    land,
+    capital: SCORE_V6.independentCapital,
+    ledger,
+    today: todayObjectivesV6(rows),
+    board: ranking.map((r) => ({ rank: r.rank, name: r.name, points: r.points, mine: r.kingdomId === kingdomId })),
+  };
 }

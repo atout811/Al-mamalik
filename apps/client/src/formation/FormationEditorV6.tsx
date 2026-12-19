@@ -227,20 +227,18 @@ export function FormationEditorV6({
   const preview = useCallback(async () => {
     const a = attackRef.current;
     if (busy.current) return;
-    if (a && !a.armyId) {
-      say('التجربة بتشتغل على جيش واقف: احفظ الجيش وجرّب', 'info');
-      return;
-    }
     if (!draft.current.fighters.length) {
       say('حط جنود الأول', 'bad');
       return;
     }
-    if (!sameDraftV6(draft.current, saved.current) && !(await save())) return;
+    // A march still being planned has no army to save: its draft goes to the preview as it is.
+    const inline = !!a && !a.armyId;
+    if (!inline && !sameDraftV6(draft.current, saved.current) && !(await save())) return;
     busy.current = true;
     noteRef.current = 'بنجرّب…';
     scene.current?.refresh();
     try {
-      const mine = a ? { armyId: a.armyId as string } : { regionId };
+      const mine = inline ? { fighters: draft.current.fighters } : a ? { armyId: a.armyId as string } : { regionId };
       const terrain = viewRef.current?.terrain;
       const mirror = { comp: countsOfV6(draft.current.fighters) as Record<string, number> };
       let against: { scoutedRegionId?: string; comp?: Record<string, number> } = mirror;

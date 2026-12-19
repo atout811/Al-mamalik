@@ -132,7 +132,14 @@ export async function getReplay(db: Queryable, userId: string, battleId: string)
     [battleId, userId],
   );
   if (!row) throw new ApiError(404, 'not_found');
-  return toReplayView(row);
+  const view = toReplayView(row);
+  // Combat V6: the objectives this battle paid the viewer (ledger rows carry the battle id as `ref`).
+  const paid = await db.query<{ kind: string; points: number }>(
+    `select e.kind, e.points from score_events e join kingdoms k on k.id = e.kingdom_id
+     where e.ref = $1::text and k.player_id = $2 order by e.points desc`,
+    [battleId, userId],
+  );
+  return paid.length ? { ...view, objectives: paid } : view;
 }
 
 /** The replay behind a live share token (public, no login). */

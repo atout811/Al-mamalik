@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import { destroyGame } from '../ui/gameLife.ts';
-import { isSimV5Log, type BattleReplayView, type SimSideId, type TerrainId } from '@mamalik/shared';
+import { isCombatV6Log, isSimV5Log, type BattleReplayView, type SimSideId, type TerrainId } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { setBattleMusic } from '../ui/sound.ts';
@@ -15,25 +15,13 @@ import type { BattleMood } from './arenaAtmosphere.ts';
 import { ArenaScene } from './ArenaScene.ts';
 import { ArenaSceneV5 } from './ArenaSceneV5.ts';
 import { arenaShareMessage, replayNames } from './share.ts';
+import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 
 export function arenaDpr(): number {
   return Math.min(window.devicePixelRatio || 1, 2);
 }
 
-export function ArenaPlayer({
-  battle,
-  viewer,
-  publicPage = false,
-  shareToken,
-  visualV2 = false,
-  hybrid = false,
-  onClose,
-  onAgain,
-  onRetry,
-  mapTerrain = null,
-  startWhy = false,
-  mood = null,
-}: {
+interface ArenaPlayerProps {
   battle: BattleReplayView;
   viewer: SimSideId | null;
   publicPage?: boolean;
@@ -51,7 +39,39 @@ export function ArenaPlayer({
   startWhy?: boolean;
   /** Optional DEV lighting mood override (`day` | `dusk` | `night`). */
   mood?: BattleMood | null;
-}) {
+}
+
+/** V6 battles (`sim_version` 10) play in their own scene; every older version keeps the arena below. */
+export function ArenaPlayer(props: ArenaPlayerProps) {
+  const log = props.battle.log;
+  return isCombatV6Log(log) ? (
+    <ReplayPlayerV6
+      battle={props.battle}
+      log={log}
+      viewer={props.viewer === 'attacker' || props.viewer === 'defender' ? props.viewer : null}
+      publicPage={props.publicPage ?? false}
+      {...(props.shareToken ? { shareToken: props.shareToken } : {})}
+      onClose={props.onClose}
+    />
+  ) : (
+    <ArenaPlayerClassic {...props} />
+  );
+}
+
+function ArenaPlayerClassic({
+  battle,
+  viewer,
+  publicPage = false,
+  shareToken,
+  visualV2 = false,
+  hybrid = false,
+  onClose,
+  onAgain,
+  onRetry,
+  mapTerrain = null,
+  startWhy = false,
+  mood = null,
+}: ArenaPlayerProps) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<{
     toast: (text: string, kind?: 'info' | 'good' | 'bad') => void;

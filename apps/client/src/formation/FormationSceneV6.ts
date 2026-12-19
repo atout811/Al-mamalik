@@ -9,6 +9,7 @@
 import Phaser from 'phaser';
 import { FORMATION_V6, V6_UNIT_NAMES, type CountsV6, type FormationKind, type V6Unit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { TERRAIN_ARROWS, TERRAIN_GROUND, TERRAIN_NAME, type TerrainV6 } from '../replayV6/terrainInfo.ts';
 import {
   COLORS,
   KitButton,
@@ -52,40 +53,9 @@ const SLOT = 44;
 /** Room around the field so a fighter on the edge is not cut. */
 const PAD = 16;
 
-export type TerrainV6 = 'plain' | 'forest' | 'mountain' | 'river';
-const TERRAIN_NAME: Record<TerrainV6, string> = {
-  plain: 'سهل',
-  forest: 'غابة',
-  mountain: 'جبل',
-  river: 'نهر',
-};
-const TERRAIN_GROUND: Record<TerrainV6, number> = {
-  plain: 0x8fb54a,
-  forest: 0x4f8a3e,
-  mountain: 0x9a9384,
-  river: 0xc9bd8c,
-};
-/** The terrain chip's two arrows (docs/characters/terrain.md): who gets stronger (up) and weaker (down). */
-const TERRAIN_ARROWS: Record<TerrainV6, readonly { unit: V6Unit; up: boolean }[]> = {
-  plain: [
-    { unit: 'cavalry', up: true },
-    { unit: 'hakim', up: true },
-  ],
-  forest: [
-    { unit: 'swordsman', up: true },
-    { unit: 'archer', up: false },
-  ],
-  mountain: [
-    { unit: 'archer', up: true },
-    { unit: 'swordsman', up: false },
-  ],
-  river: [
-    { unit: 'halberdier', up: true },
-    { unit: 'cavalry', up: false },
-  ],
-};
+export type { TerrainV6 };
 
-const UNIT_FILL: Record<V6Unit, number> = {
+export const UNIT_FILL: Record<V6Unit, number> = {
   shieldbearer: 0x5b7fa6,
   swordsman: 0xb5523f,
   halberdier: 0x6f8f4a,

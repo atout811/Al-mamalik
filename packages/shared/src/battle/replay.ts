@@ -24,6 +24,20 @@ export interface ReplayEffectView {
   readonly burned?: string;
   /** Training: which dummy army. */
   readonly dummy?: DummyId;
+  /** Combat V6: the target was a protected core region (loot only, the region stays). */
+  readonly core?: boolean;
+  /** Combat V6: the core loot shield was up, so nothing was taken. */
+  readonly lootShielded?: boolean;
+  /** Combat V6: defenders that found room in a connected region after an occupation. */
+  readonly retreated?: number;
+  /** Combat V6: defenders that found no room and were lost. */
+  readonly lostInRetreat?: number;
+}
+
+/** An objective that paid out of one battle (the viewer's own; from the score ledger). */
+export interface ReplayObjectiveView {
+  readonly kind: string;
+  readonly points: number;
 }
 
 export interface BattleReplayView {
@@ -38,6 +52,8 @@ export interface BattleReplayView {
   readonly effect: ReplayEffectView;
   readonly foughtAt: number;
   readonly log: AnySimLog;
+  /** Combat V6: objective points this battle paid the viewer (empty or missing otherwise). */
+  readonly objectives?: readonly ReplayObjectiveView[];
 }
 
 /** Keeps only the effect fields a replay may show. */
@@ -52,6 +68,12 @@ export function publicEffect(raw: unknown): ReplayEffectView {
     out.loot = loot;
   }
   if (typeof e.burned === 'string') out.burned = e.burned;
+  if (e.core === true) out.core = true;
+  if (e.lootShielded === true) out.lootShielded = true;
+  for (const k of ['retreated', 'lostInRetreat'] as const) {
+    const v = e[k];
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = Math.floor(v);
+  }
   if (typeof e.dummy === 'string' && (DUMMY_IDS as readonly string[]).includes(e.dummy))
     out.dummy = e.dummy as DummyId;
   return out;

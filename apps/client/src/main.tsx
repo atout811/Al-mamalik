@@ -23,6 +23,8 @@ const FormationDemo = lazy(() =>
 );
 const formationDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('formation');
 const battleDemo = import.meta.env.DEV ? new URLSearchParams(location.search).get('battledemo') : null;
+const ReplayDemoV6 = lazy(() => import('./replayV6/ReplayDemoV6.tsx').then((m) => ({ default: m.ReplayDemoV6 })));
+const replayDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('replayv6');
 const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const Gallery =
   import.meta.env.DEV && new URLSearchParams(location.search).has('gallery')
@@ -57,6 +59,10 @@ createRoot(root).render(
     ) : Diorama ? (
       <Suspense fallback={null}>
         <Diorama />
+      </Suspense>
+    ) : replayDemoV6 ? (
+      <Suspense fallback={null}>
+        <ReplayDemoV6 params={new URLSearchParams(location.search)} />
       </Suspense>
     ) : formationDemo ? (
       <Suspense fallback={null}>

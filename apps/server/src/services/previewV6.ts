@@ -8,6 +8,9 @@ import {
   BANDIT_V6_ID,
   autoFormationV6,
   cleanCountsV6,
+  FORMATION_V6,
+  fromStoredFightersV6,
+  validateFormationV6,
   isV6Unit,
   simulateCombatV6,
   toCombatV6Side,
@@ -26,7 +29,12 @@ export const PREVIEW_V6 = { maxSeeds: 20, defaultSeeds: 10, perMinute: 6 } as co
 
 export interface PreviewV6Request {
   /** My formation: a region's defence formation, or a standing army's attack formation. */
-  readonly mine: { readonly regionId?: string; readonly armyId?: string };
+  readonly mine: {
+    readonly regionId?: string;
+    readonly armyId?: string;
+    /** An unsaved draft attack formation (at most 12 fighters inside the zone), played at my unit levels. */
+    readonly fighters?: readonly unknown[];
+  };
   /** The enemy: a comp (up to 12 fighters, auto-placed) or the last scouting report of a region. */
   readonly against: { readonly comp?: Record<string, number>; readonly scoutedRegionId?: string };
   readonly terrain?: string;
@@ -72,6 +80,13 @@ export async function previewV6(
     if (!r) throw new ApiError(403, 'not_your_region');
     const d = await resolveDefenceV6(db, r.id, kingdomId);
     mineFighters = toCombatV6Side(d.fighters, await readUnitLevels(db, kingdomId), 'attacker');
+  } else if (Array.isArray(req.mine.fighters)) {
+    // Step 8: a draft that is not saved yet. Read-only, capped at 12, zone and overlap checked; the roster is not
+    // (nothing is spent or revealed by a preview).
+    const draft = fromStoredFightersV6(req.mine.fighters.slice(0, FORMATION_V6.maxFighters + 1));
+    if (draft.length !== req.mine.fighters.length || validateFormationV6({ fighters: draft, kind: 'attack' }))
+      throw new ApiError(400, 'bad_request');
+    mineFighters = toCombatV6Side(draft, await readUnitLevels(db, kingdomId), 'attacker');
   } else throw new ApiError(400, 'bad_request');
   if (!mineFighters.length) throw new ApiError(409, 'not_enough_troops');
 

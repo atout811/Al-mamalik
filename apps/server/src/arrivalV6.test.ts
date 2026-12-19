@@ -352,6 +352,18 @@ describe('V6 preview (read-only)', () => {
     expect(p.terrain).toBe('forest');
     expect(p.enemyEstimated).toBe(false);
     expect(await counts()).toEqual(before);
+    // Step 8: an unsaved draft goes inline (read-only, still capped); a bad cell or 13 fighters is refused.
+    const draft = [
+      { unit: 'shieldbearer', x: 20, y: 20 },
+      { unit: 'archer', x: 10, y: 8 },
+    ];
+    const inline = await post('preview-v6', { mine: { fighters: draft }, against: { comp: { archer: 2 } }, seeds: 3 });
+    expect(inline.statusCode).toBe(200);
+    expect(inline.json().preview.games).toBe(3);
+    expect(inline.json().preview.mine).toEqual({ shieldbearer: 1, archer: 1 });
+    expect((await post('preview-v6', { mine: { fighters: [{ unit: 'archer', x: 99, y: 190 }] }, against: { comp: { archer: 1 } } })).statusCode).toBe(400);
+    expect((await post('preview-v6', { mine: { fighters: [] }, against: { comp: { archer: 1 } } })).statusCode).toBe(400);
+    expect(await counts()).toEqual(before);
     expect((await post('preview-v6', { mine: { regionId: kB }, against: { comp: { archer: 1 } } })).statusCode).toBe(403);
     expect((await post('preview-v6', { mine: { regionId: home }, against: { comp: { archer: 13 } } })).statusCode).toBe(400);
     let limited = 0;

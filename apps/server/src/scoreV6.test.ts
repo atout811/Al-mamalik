@@ -139,6 +139,12 @@ describe('objectives from battles (combatV6)', () => {
     const got = await rows('ranked_win');
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kingdom_id: kA, points: 15 });
+    // Step 8: the replay read tells each side what this battle paid it (A got 15, B nothing).
+    const battleId = (await db.query<{ id: string }>('select id from battles order by fought_at desc limit 1'))[0]!.id;
+    const replayOf = async (who: string) =>
+      (await app.inject({ method: 'GET', url: `/battles/${battleId}`, headers: as(who) })).json().battle;
+    expect((await replayOf(A)).objectives).toEqual([{ kind: 'ranked_win', points: 15 }]);
+    expect((await replayOf(B)).objectives).toBeUndefined();
     // The occupation changed the ranks afterwards, but the award used the rank before the fight.
     // A second ranked win on the same day is refused.
     expect(await awardObjective(db, { seasonId: await seasonId(), kingdomId: kA, kind: 'ranked_win', at: clock })).toBe(false);
@@ -296,8 +302,19 @@ describe('live score (combatV6)', () => {
     expect(mine.points).toBe(Math.round(10 * Math.sqrt(n)) + 100 + 25);
     expect(mine.rank).toBe(1);
     expect((await rankingV6(db, await seasonId(), clock)).find((x) => x.kingdomId === kA)?.points).toBe(mine.points);
+    // Step 8: the map read carries the V6 breakdown, today's four slots and the leaderboard.
+    const sv = (await getMap(A)).scoreV6!;
+    expect(sv).toMatchObject({ points: mine.points, regions: n, land: Math.round(10 * Math.sqrt(n)), capital: 100, ledger: 25 });
+    expect(sv.today.map((o) => [o.slot, o.done])).toEqual([
+      ['ranked_win', false],
+      ['key_hold', false],
+      ['repel', false],
+      ['treaty', false],
+    ]);
+    expect(sv.board.find((b) => b.mine)?.points).toBe(mine.points);
     await db.close();
     await setup(false);
+    expect((await getMap(A)).scoreV6).toBeUndefined();
     const old = await gatherRanking(db, await seasonId(), clock);
     const k = old.find((x) => x.kingdomId === kA)!;
     expect(k.points).toBe(k.regions * 20 + k.richRegions * 20 + k.battlesWon * 5);

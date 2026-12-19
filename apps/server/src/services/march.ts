@@ -1874,6 +1874,10 @@ async function completeArrivalV6(
         regionChange: occupied ? (role === 'attacker' ? 'gained' : 'lost') : null,
         ...(effect.loot ? { loot: effect.loot } : {}),
         ...(effect.burned ? { burned: effect.burned } : {}),
+        ...(effect.core ? { core: true } : {}),
+        ...(effect.lootShielded ? { lootShielded: true } : {}),
+        ...(effect.retreated ? { retreated: effect.retreated } : {}),
+        ...(effect.lostInRetreat ? { lostInRetreat: effect.lostInRetreat } : {}),
       },
       firesAt,
     );

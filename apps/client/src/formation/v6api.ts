@@ -48,7 +48,7 @@ export interface PreviewV6Answer {
 }
 
 export interface PreviewV6Body {
-  mine: { regionId?: string; armyId?: string };
+  mine: { regionId?: string; armyId?: string; fighters?: readonly FormationFighterV6[] };
   against: { comp?: Record<string, number>; scoutedRegionId?: string };
   terrain?: string;
   seeds?: number;
@@ -107,7 +107,7 @@ export const v6api = {
   /** Kingdom-wide unit levels (1 to 4); a type missing from the answer is level 1. */
   levels: (roomId: string) =>
     request<{ levels: Partial<Record<V6Unit, number>> }>('GET', `/rooms/${roomId}/units/levels`),
-  /** Read-only: win % of my SAVED formation over a few throwaway seeds. */
+  /** Read-only: win % of my SAVED formation (or an unsaved attack draft sent inline) over a few throwaway seeds. */
   preview: (roomId: string, body: PreviewV6Body) =>
     request<{ preview: PreviewV6Answer }>('POST', `/rooms/${roomId}/preview-v6`, body),
 };

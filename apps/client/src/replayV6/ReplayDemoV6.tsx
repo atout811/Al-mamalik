@@ -1,0 +1,107 @@
+/**
+ * Development only (`?replayv6=battle|score`, battle options: `&terrain=plain|forest|mountain|river`, `&seed=…`,
+ * `&effect=occupied|defended|core|shielded|retreat`, `&viewer=attacker|defender`, `&points=1`): the Combat V6 replay,
+ * result card and score list with no server. The battle log is simulated in the page with `simulateCombatV6`.
+ * Never shipped: main.tsx only reads the parameter in DEV.
+ */
+import { useMemo } from 'react';
+import {
+  autoFormationV6,
+  scorePointsV6,
+  simulateCombatV6,
+  toCombatV6Side,
+  todayObjectivesV6,
+  type BattleReplayView,
+  type CountsV6,
+  type ReplayEffectView,
+  type ScoreV6View,
+} from '@mamalik/shared';
+import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
+import { seasonInfoSheet } from '../season/seasonInfo.ts';
+import { ReplayPlayerV6 } from './ReplayPlayerV6.tsx';
+
+const ARMY: CountsV6 = { shieldbearer: 2, swordsman: 2, halberdier: 2, cavalry: 2, archer: 2, sapper: 1, hakim: 1 };
+const LEVELS = { shieldbearer: 2, swordsman: 3, halberdier: 2, cavalry: 2, archer: 4, sapper: 1, hakim: 3 };
+
+const EFFECTS: Record<string, ReplayEffectView> = {
+  occupied: { occupied: true, retreated: 5, lostInRetreat: 2, loot: { food: 120, gold: 30 } },
+  defended: {},
+  core: { core: true, loot: { wood: 80, iron: 40 } },
+  shielded: { core: true, lootShielded: true },
+  retreat: { occupied: true, retreated: 3, lostInRetreat: 4 },
+};
+
+export function ReplayDemoV6({ params }: { params: URLSearchParams }) {
+  if (params.get('replayv6') === 'score') return <ScoreDemo />;
+  return <BattleDemo params={params} />;
+}
+
+function BattleDemo({ params }: { params: URLSearchParams }) {
+  const t = params.get('terrain');
+  const terrain = t === 'forest' || t === 'mountain' || t === 'river' ? t : 'plain';
+  const seed = params.get('seed') ?? 'demo-1';
+  const viewer = params.get('viewer') === 'defender' ? 'defender' : 'attacker';
+  const view = useMemo((): BattleReplayView => {
+    const f = autoFormationV6(ARMY);
+    const { log, result } = simulateCombatV6({
+      attacker: toCombatV6Side(f, LEVELS, 'attacker'),
+      defender: toCombatV6Side(f, { ...LEVELS, cavalry: 3 }, 'defender'),
+      terrain,
+      seed,
+    });
+    const fx = EFFECTS[params.get('effect') ?? 'occupied'] ?? {};
+    return {
+      id: '',
+      kind: 'march',
+      regionName: 'مرج التين',
+      attacker: { name: 'كريم', color: 0 },
+      defender: { name: 'سارة', color: 1 },
+      winner: result.winner,
+      goal: 'occupy',
+      effect: fx,
+      foughtAt: 0,
+      log: log as unknown as BattleReplayView['log'],
+      ...(params.get('points') === '1' ? { objectives: [{ kind: 'ranked_win', points: 15 }] } : {}),
+    };
+  }, [terrain, seed, params]);
+  return (
+    <ReplayPlayerV6
+      key={seed}
+      battle={view}
+      log={view.log as never}
+      viewer={viewer}
+      onClose={() => location.reload()}
+    />
+  );
+}
+
+function ScoreDemo() {
+  const score: ScoreV6View = {
+    points: scorePointsV6(9, 25),
+    regions: 9,
+    land: 30,
+    capital: 100,
+    ledger: 25,
+    today: todayObjectivesV6([{ slot: 'repel', points: 10 }]),
+    board: [
+      { rank: 1, name: 'سارة', points: 190, mine: false },
+      { rank: 2, name: 'كريم', points: 155, mine: true },
+      { rank: 3, name: 'منى', points: 120, mine: false },
+      { rank: 4, name: 'يوسف', points: 110, mine: false },
+    ],
+  };
+  return (
+    <PanelCanvas
+      mode="modal"
+      label="الموسم"
+      model={seasonInfoSheet({
+        roomName: 'شلة الجامعة',
+        day: 6,
+        totalDays: 21,
+        rank: { rank: 2, points: 155, total: 4 },
+        scoreV6: score,
+        onClose: () => location.reload(),
+      })}
+    />
+  );
+}

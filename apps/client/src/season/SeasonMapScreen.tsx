@@ -3275,6 +3275,7 @@ export function SeasonMapScreen({
                 day,
                 totalDays,
                 rank: map.rank ?? null,
+                scoreV6: map.scoreV6 ?? null,
                 decree: map.decree ?? null,
                 combatV2,
                 combatV3,

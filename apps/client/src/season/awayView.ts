@@ -110,9 +110,14 @@ export function buildAway(i: AwayInput): AwaySummary | null {
     rows.push({
       id: b.id,
       title: t.title,
-      ...(t.detail ? { subtitle: `${t.detail} · شوف المعركة` } : { subtitle: 'شوف المعركة' }),
+      // A walkover (V6, empty region) has no replay: the row only opens the inbox.
+      ...(b.data.battleId
+        ? { subtitle: t.detail ? `${t.detail} · شوف المعركة` : 'شوف المعركة' }
+        : t.detail
+          ? { subtitle: t.detail }
+          : {}),
       tone: b.data.won ? 'good' : 'bad',
-      target: { kind: 'replay', battleId: b.data.battleId },
+      target: b.data.battleId ? { kind: 'replay', battleId: b.data.battleId } : { kind: 'inbox' },
     });
   }
   for (const b of battles) seenIds.push(b.id);
