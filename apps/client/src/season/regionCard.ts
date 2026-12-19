@@ -254,6 +254,9 @@ export function regionCardModel(
       blocks.push(...aid);
       if (train) {
         blocks.push(...garrisonBlocks(map, r, train));
+        if (r.isCapital && train.v6) {
+          blocks.push({ k: 'button', label: 'تطوير الجنود', color: 'blue', onTap: train.v6.onUpgrades });
+        }
         if (train.onFormation) {
           blocks.push({
             k: 'button',

@@ -33,6 +33,7 @@ export type OverlayId =
   | 'updates'
   | 'push'
   | 'shield'
+  | 'upgrades'
   | 'campaign'
   | 'agreement'
   | 'aid'

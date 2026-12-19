@@ -7,6 +7,7 @@ import type {
   ArmyFormationViewV6,
   FormationFighterV6,
   FormationTemplateViewV6,
+  KingdomEconomyView,
   RegionFormationViewV6,
   V6Unit,
 } from '@mamalik/shared';
@@ -106,7 +107,15 @@ export const v6api = {
     ),
   /** Kingdom-wide unit levels (1 to 4); a type missing from the answer is level 1. */
   levels: (roomId: string) =>
-    request<{ levels: Partial<Record<V6Unit, number>> }>('GET', `/rooms/${roomId}/units/levels`),
+    request<{
+      levels: Partial<Record<V6Unit, number>>;
+      upgrade?: { unit: string; toLevel: number; completesAt: string } | null;
+    }>('GET', `/rooms/${roomId}/units/levels`),
+  /** Starts the next level of one type (one upgrade runs at a time per kingdom). */
+  upgrade: (roomId: string, unit: V6Unit) =>
+    request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/units/upgrade`, {
+      unit,
+    }),
   /** Read-only: win % of my SAVED formation (or an unsaved attack draft sent inline) over a few throwaway seeds. */
   preview: (roomId: string, body: PreviewV6Body) =>
     request<{ preview: PreviewV6Answer }>('POST', `/rooms/${roomId}/preview-v6`, body),

@@ -188,6 +188,7 @@ import type {
   SimTerrain,
   SimCounts,
   SimUnit,
+  StoredUnitId,
   StartMarchCommand,
   AttackArmyCommand,
   SlotBuilding,
@@ -584,7 +585,7 @@ const realApi = {
       `/rooms/${roomId}/market/trade`,
       body,
     ),
-  trainUnits: (roomId: string, body: { regionId: string; unit: SimUnit; count: number }) =>
+  trainUnits: (roomId: string, body: { regionId: string; unit: StoredUnitId; count: number }) =>
     request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/train`, body),
   cancelTrain: (roomId: string, entryId: string) =>
     request<{ economy: KingdomEconomyView; serverNow: number }>(

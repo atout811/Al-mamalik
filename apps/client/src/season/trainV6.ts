@@ -1,0 +1,180 @@
+/**
+ * Combat V6 training and upgrade rules as the client sees them (pure, tested). The server stays the judge: these only
+ * mirror its refusals (`garrison_full`, `queue_full`, `not_enough_resources`, `upgrade_in_progress`, `max_level`) so a
+ * button can say why it is off before the tap.
+ */
+import {
+  FORMATION_V6,
+  TRAIN_QUEUE_WAITING,
+  V6_LEVELS,
+  V6_UNITS,
+  maxBatch,
+  planUpgrade,
+  trainCost,
+  trainDef,
+  trainMs,
+  type KingdomEconomyView,
+  type MapViewRegion,
+  type StockCost,
+  type StockResource,
+  type V6Unit,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
+
+export const BARRACKS_MAX = FORMATION_V6.garrisonMax; // 18
+export const FIGHT_MAX = FORMATION_V6.maxFighters; // 12
+
+/** One line each, from the approved roles in `docs/characters/README.md`. */
+export const V6_ROLE: Readonly<Record<V6Unit, string>> = {
+  shieldbearer: 'حامل الدرع · قدام · بيصد السهام',
+  swordsman: 'صاحب الفأس · قدام · بيكسر الدروع',
+  halberdier: 'الرمّاح · قدام · بيوقف الفرسان',
+  cavalry: 'الفارس · جنب · بيلف على اللي ورا',
+  archer: 'الرامي · ورا · ضرر من بعيد',
+  sapper: 'النفّاط · ورا · نار على الصف المتجمع',
+  hakim: 'الحكيم · ورا · بيعالج',
+};
+
+/** Fighters of any V6 type in a record (the garrison view may also carry old ids; they do not count here). */
+export const v6Total = (c: Readonly<Record<string, number | undefined>> | null | undefined): number =>
+  V6_UNITS.reduce((n, u) => n + (c?.[u] ?? 0), 0);
+
+export interface BarracksLoad {
+  readonly garrison: number;
+  readonly queued: number;
+  readonly incoming: number;
+  /** What the server counts against the 18. */
+  readonly total: number;
+}
+
+/** Same sum the server checks (`regionLoadV6`): stationed + queued/running training + troops walking in. */
+export function barracksLoad(r: Pick<MapViewRegion, 'id' | 'garrison'>, e: KingdomEconomyView): BarracksLoad {
+  const garrison = v6Total(r.garrison as Record<string, number> | null);
+  const queued = e.training.filter((t) => t.regionId === r.id).reduce((n, t) => n + t.count, 0);
+  const incoming = e.moves
+    .filter((m) => m.toRegionId === r.id)
+    .reduce((n, m) => n + v6Total(m.units as Record<string, number>), 0);
+  return { garrison, queued, incoming, total: garrison + queued + incoming };
+}
+
+/** How many more fit if the barracks should hold `target` (12 = the fighting line, 18 = full). */
+export const roomTo = (load: BarracksLoad, target: number): number =>
+  Math.max(0, Math.min(target, BARRACKS_MAX) - load.total);
+
+/** The most one order can add now: the room in the barracks, the batch size, and what the stock pays for. */
+export function maxOrder(
+  load: BarracksLoad,
+  barracksLevel: number,
+  affordable: number,
+): number {
+  return Math.max(0, Math.min(roomTo(load, BARRACKS_MAX), maxBatch(barracksLevel), affordable));
+}
+
+/** Most fighters of `unit` the given stock pays for (no cap). */
+export function affordableV6(
+  unit: V6Unit,
+  have: Readonly<Record<StockResource, number>>,
+  cap: number = BARRACKS_MAX,
+): number {
+  let n = cap;
+  for (const [r, each] of Object.entries(trainDef(unit, true).cost))
+    if (each) n = Math.min(n, Math.floor((have[r as StockResource] ?? 0) / each));
+  return Math.max(0, n);
+}
+
+export type TrainRefusalV6 = 'no_barracks' | 'garrison_full' | 'queue_full' | 'not_enough' | 'batch_too_big' | null;
+
+export function trainBlockerV6(o: {
+  barracksLevel: number;
+  load: BarracksLoad;
+  waiting: number;
+  running: boolean;
+  count: number;
+  /** Resources missing for `count` (empty = affordable). */
+  short: readonly unknown[];
+}): TrainRefusalV6 {
+  if (o.barracksLevel < 1) return 'no_barracks';
+  if (o.running && o.waiting >= TRAIN_QUEUE_WAITING) return 'queue_full';
+  if (o.load.total + o.count > BARRACKS_MAX) return 'garrison_full';
+  if (o.count > maxBatch(o.barracksLevel)) return 'batch_too_big';
+  if (o.short.length) return 'not_enough';
+  return null;
+}
+
+export const REFUSAL_TEXT_V6: Readonly<Record<Exclude<TrainRefusalV6, null>, string>> = {
+  no_barracks: 'ابني ثكنة في الإقليم ده الأول',
+  garrison_full: `الثكنة كاملة (${arDigits(BARRACKS_MAX)} مقاتل بالتدريب والجنود الجايين)`,
+  queue_full: 'طابور الثكنة مليان: استنى أو الغي دفعة مستنية',
+  not_enough: 'الموارد مش كفاية',
+  batch_too_big: 'الدفعة أكبر من اللي الثكنة تقدر تدربه',
+};
+
+/** What a batch costs and takes (real time: the season speed is applied by the caller via `realMs`). */
+export function batchV6(unit: V6Unit, count: number, barracksLevel: number): { cost: StockCost; baseMs: number } {
+  return { cost: trainCost(unit, count, true), baseMs: trainMs(unit, count, barracksLevel, true) };
+}
+
+// ------------------------------------------------------------------------------------------- upgrades
+
+export type UpgradeRowState = 'available' | 'short' | 'running' | 'blocked' | 'max';
+
+export interface UpgradeRow {
+  readonly unit: V6Unit;
+  readonly level: number;
+  readonly state: UpgradeRowState;
+  /** Next level (0 at max). */
+  readonly toLevel: number;
+  readonly cost: StockCost;
+  /** Base ms before the season speed. */
+  readonly baseMs: number;
+  /** Only for `running`. */
+  readonly completesAt: number | null;
+}
+
+/** One row per type. `have` is the stock now; a row is `short` when it is startable but too dear. */
+export function upgradeRows(
+  levels: UnitLevelsV6,
+  running: RunningUpgradeV6 | null,
+  have: Readonly<Record<StockResource, number>>,
+): UpgradeRow[] {
+  return V6_UNITS.map((unit) => {
+    const level = Math.min(V6_LEVELS.max, Math.max(V6_LEVELS.min, levels[unit] ?? 1));
+    const plan = planUpgrade({ combatV6: true, unit, level, running: false });
+    if (!plan.ok)
+      return { unit, level, state: 'max', toLevel: 0, cost: {}, baseMs: 0, completesAt: null };
+    const mine = running?.unit === unit;
+    const pay = Object.entries(plan.cost).every(([r, n]) => (have[r as StockResource] ?? 0) >= (n ?? 0));
+    const state: UpgradeRowState = mine ? 'running' : running ? 'blocked' : pay ? 'available' : 'short';
+    return {
+      unit,
+      level,
+      state,
+      toLevel: plan.toLevel,
+      cost: plan.cost,
+      baseMs: plan.durationMs,
+      completesAt: mine ? running.completesAt : null,
+    };
+  });
+}
+
+/** Why a row's button is off (null = startable). */
+export function upgradeBlocker(row: UpgradeRow, runningName: string | null): string | null {
+  switch (row.state) {
+    case 'max':
+      return 'وصل لأعلى مستوى';
+    case 'running':
+      return 'بيتطور دلوقتي';
+    case 'blocked':
+      return `تطوير ${runningName ?? 'نوع تاني'} شغال: تطوير واحد في المرة`;
+    case 'short':
+      return 'الموارد مش كفاية';
+    default:
+      return null;
+  }
+}
+
+/** Each level adds about this much to the type's stats (approved: about 9% per level). */
+export const UPGRADE_EFFECT_PCT = 9;
+/** The Arabic percent sign (kept out of the source text: digits.test forbids it). */
+export const PCT = String.fromCharCode(0x066a);

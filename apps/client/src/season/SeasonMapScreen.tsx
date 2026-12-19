@@ -53,6 +53,8 @@ import {
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
+  type V6Unit,
+  V6_UNIT_NAMES,
   type TrainingEntryView,
   SLOT_BUILDING_DEFS,
 } from '@mamalik/shared';
@@ -99,7 +101,10 @@ import { TrainingArena } from '../arena/TrainingArena.tsx';
 import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
 import type { AttackSourceV5 } from '../formation/FormationEditorV5.tsx';
 import type { AttackSourceV6 } from '../formation/FormationEditorV6.tsx';
+import { levelsState, refreshLevels, subscribeLevels } from '../formation/levelsV6.ts';
 import { v6api } from '../formation/v6api.ts';
+import { upgradeSheetV6 } from './upgradeCardV6.ts';
+import { BARRACKS_MAX } from './trainV6.ts';
 import { autoDraftV6 } from '../formation/draftV6.ts';
 import { v5api } from '../formation/v5api.ts';
 import type { ForecastEnemy } from '../formation/forecast.ts';
@@ -227,6 +232,10 @@ export function SeasonMapScreen({
   const [busy, setBusy] = useState(false);
   const [unit, setUnit] = useState<SimUnit | null>(null);
   const [count, setCount] = useState(5);
+  /** Combat V6: the type picked in the training tab, the upgrade sheet, and the shared levels source. */
+  const [unitV6, setUnitV6] = useState<V6Unit>('shieldbearer');
+  const [upgradesOpen, setUpgradesOpen] = useState(false);
+  const [levelsV6, setLevelsV6] = useState(levelsState);
   /** One army order being set up on the map (v2.1): move (pick a region), split, merge or rename. */
   const [armyOrder, setArmyOrder] = useState<ArmyOrder | null>(null);
   const [regionPicker, setRegionPicker] = useState<RegionPicker | null>(null);
@@ -864,6 +873,41 @@ export function SeasonMapScreen({
     [busy, reload, say],
   );
 
+  // Combat V6: kingdom unit levels (training tab, upgrade sheet and formation editor read the same store).
+  useEffect(() => {
+    if (!isCombatV6()) return;
+    const unsub = subscribeLevels(() => setLevelsV6(levelsState()));
+    void refreshLevels(roomId).catch(() => undefined);
+    return unsub;
+  }, [roomId]);
+  // When the running upgrade is due, ask the server again: every screen on the store updates.
+  const upgradeDue = levelsV6.upgrade?.completesAt ?? null;
+  useEffect(() => {
+    if (upgradeDue === null) return;
+    const t = window.setTimeout(
+      () => void refreshLevels(roomId).catch(() => undefined),
+      Math.min(2_147_000_000, Math.max(0, realDelay(upgradeDue - gameNow())) + 1500),
+    );
+    return () => window.clearTimeout(t);
+  }, [roomId, upgradeDue]);
+  const startUpgrade = (u: V6Unit) =>
+    void run(
+      () => v6api.upgrade(roomId, u),
+      () => `بدأ تطوير ${V6_UNIT_NAMES[u].nameAr}`,
+    ).then(() => {
+      // Refresh either way: on a refusal the server knows best (another upgrade may already run).
+      void refreshLevels(roomId).catch(() => undefined);
+    });
+  const openUpgrades = () => {
+    setUpgradesOpen(true);
+    nav.open('upgrades');
+    void refreshLevels(roomId).catch(() => undefined);
+  };
+  const closeUpgrades = () => {
+    setUpgradesOpen(false);
+    nav.close('upgrades');
+  };
+
   const started = (e: KingdomEconomyView, regionId: string, target: 'site' | 'slot', position: number) => {
     const q = e.queue.find((x) => x.regionId === regionId && x.target === target && x.position === position);
     if (!q) return 'اتحجز';
@@ -1023,7 +1067,7 @@ export function SeasonMapScreen({
     );
   const region = selected ? map.regions.find((r) => r.id === selected) : undefined;
   const level = region ? barracksLevel(region) : 0;
-  const batchCap = maxBatch(level) || 1;
+  const batchCap = isCombatV6() ? BARRACKS_MAX : maxBatch(level) || 1;
   const otherBarracksRegion = map.regions.find(
     (r) =>
       r.id !== selected &&
@@ -1050,6 +1094,27 @@ export function SeasonMapScreen({
           confirmBuildCancel: confirmCancel,
           onExplain: (text) => say(text, 'bad'),
           onFormation: () => openEditor(selected),
+          ...(isCombatV6()
+            ? {
+                v6: {
+                  unit: unitV6,
+                  count,
+                  levels: levelsV6.levels,
+                  upgrade: levelsV6.upgrade,
+                  onPick: setUnitV6,
+                  onCount: (n: number) => setCount(Math.max(1, Math.min(BARRACKS_MAX, n))),
+                  onTrain: (u: V6Unit, n: number) => {
+                    void run(
+                      () => api.trainUnits(roomId, { regionId: selected, unit: u, count: n }),
+                      () => `بدأ تدريب ${arDigits(n)} ${V6_UNIT_NAMES[u].pluralAr}`,
+                    ).then((ok) => {
+                      if (ok) play('train');
+                    });
+                  },
+                  onUpgrades: openUpgrades,
+                },
+              }
+            : {}),
           onPick: (u) => setUnit(u),
           onCount: (n) => setCount(Math.max(1, Math.min(batchCap, n))),
           onTrain: (pickedUnit) => {
@@ -1409,6 +1474,9 @@ export function SeasonMapScreen({
         return true;
       case 'shield':
         setShieldOpen(false);
+        return true;
+      case 'upgrades':
+        setUpgradesOpen(false);
         return true;
       case 'campaign':
         setCampaignPeer(null);
@@ -3031,6 +3099,26 @@ export function SeasonMapScreen({
             <PanelCanvas mode="modal" label="جيوشك" model={{ ...armiesModel, ...(toast ? { toast } : {}) }} />
           )}
           {menuModel && <PanelCanvas mode="modal" label="المزيد" model={menuModel} />}
+          {upgradesOpen && isCombatV6() && map.economy && (
+            <PanelCanvas
+              mode="modal"
+              label="تطوير الجنود"
+              model={{
+                ...upgradeSheetV6({
+                  economy: map.economy,
+                  now,
+                  levels: levelsV6.levels,
+                  upgrade: levelsV6.upgrade,
+                  busy,
+                  color: mine?.color ?? 0,
+                  onStart: startUpgrade,
+                  onExplain: (text) => say(text, 'bad'),
+                  close: closeUpgrades,
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
           {shieldOpen && mine && (
             <PanelCanvas
               mode="modal"

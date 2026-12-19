@@ -1,0 +1,127 @@
+/**
+ * Combat V6 unit upgrade sheet (modal, opened from the capital card and from the training tab): seven rows, level
+ * pips with the next step ghosted, next cost and time, "+9% تقريبًا", and the one upgrade that runs at a time with its
+ * countdown (the other rows say why they wait). Kingdom-wide, so it is a sheet of its own and not a region tab.
+ */
+import {
+  V6_UNIT_NAMES,
+  realMs,
+  type KingdomEconomyView,
+  type StockResource,
+  type V6Unit,
+} from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
+import { drawFighterToken } from '../formation/fighterToken.ts';
+import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
+import { COLORS, kitText, setKitText } from '../ui/kit/index.ts';
+import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { costLine, everySecond, rowButton } from './buildUi.ts';
+import { countdown, shortOf, stockNow } from './economyView.ts';
+import { gameNow } from './gameClock.ts';
+import { seasonClock } from './seasonClock.ts';
+import { drawPips, frame, timeText } from './trainCardV6.ts';
+import { PCT, UPGRADE_EFFECT_PCT, upgradeBlocker, upgradeRows, type UpgradeRow } from './trainV6.ts';
+
+export interface UpgradeSheetOpts {
+  economy: KingdomEconomyView;
+  now: number;
+  levels: UnitLevelsV6;
+  upgrade: RunningUpgradeV6 | null;
+  busy: boolean;
+  color?: number;
+  onStart: (unit: V6Unit) => void;
+  onExplain: (text: string) => void;
+  close: () => void;
+}
+
+const ROW_H = 108;
+const GAP = 8;
+
+function rows(o: UpgradeSheetOpts): Block {
+  const have = Object.fromEntries(stockNow(o.economy, o.now).map((s) => [s.id, s.amount])) as Record<
+    StockResource,
+    number
+  >;
+  const list = upgradeRows(o.levels, o.upgrade, have);
+  const runName = o.upgrade ? V6_UNIT_NAMES[o.upgrade.unit].nameAr : null;
+  return {
+    k: 'custom',
+    h: list.length * (ROW_H + GAP) - GAP,
+    sig: `v6up:${list.map((r) => `${r.unit}${r.level}${r.state}`).join()}:${o.upgrade?.completesAt ?? 0}:${o.busy ? 1 : 0}`,
+    draw: ({ scene, parent, w, scrolled }) => {
+      const ticks: (() => void)[] = [];
+      list.forEach((r: UpgradeRow, i) => {
+        const card = frame(scene, i * (ROW_H + GAP), w, ROW_H, r.state === 'running');
+        const tok = drawFighterToken(scene, r.unit, r.level, { r: 17, badge: false });
+        tok.setPosition(w - 30, 34);
+        card.add(tok);
+        const tx = w - 58;
+        card.add(kitText(scene, tx, 20, V6_UNIT_NAMES[r.unit].nameAr, { size: 16, bold: true }).setOrigin(1, 0.5));
+        card.add(drawPips(scene, 124, 20, r.level, 5, r.toLevel));
+        const infoW = tx - 124;
+        const info = kitText(scene, tx, 68, '', { size: 12, bold: true, color: '#7a5208' }).setOrigin(1, 0.5);
+        card.add(info);
+        if (r.state === 'max') {
+          card.add(
+            kitText(scene, tx, 46, `مستوى ${arDigits(r.level)}: أعلى مستوى ✓`, { size: 13, bold: true, color: '#2e6a3a' }).setOrigin(1, 0.5),
+          );
+        } else if (r.state === 'running') {
+          card.add(
+            kitText(scene, tx, 46, `بيتطور لمستوى ${arDigits(r.toLevel)}`, { size: 13, bold: true }).setOrigin(1, 0.5),
+          );
+          let last = '';
+          ticks.push(() => {
+            const t = `باقي ${countdown((r.completesAt ?? 0) - gameNow())}`;
+            if (t !== last) {
+              last = t;
+              setKitText(info, t);
+            }
+          });
+        } else {
+          const short = shortOf(o.economy, r.cost, o.now);
+          card.add(costLine(scene, tx, 46, r.cost, new Set(short.map((s) => s.id)), tx - 12));
+          setKitText(info, `+${arDigits(UPGRADE_EFFECT_PCT)}${PCT} تقريبًا - ${timeText(realMs(seasonClock(), r.baseMs))}`);
+          if (info.width > infoW) info.setScale(infoW / info.width);
+        }
+        if (r.state !== 'max') {
+          const why = upgradeBlocker(r, runName);
+          card.add(
+            rowButton(scene, {
+              x: 8,
+              y: 54,
+              w: 108,
+              label: r.state === 'running' ? 'شغال' : 'طوّر',
+              color: 'blue',
+              dim: o.busy || !!why,
+              scrolled,
+              onTap: () => {
+                if (o.busy) return;
+                if (why) o.onExplain(why);
+                else o.onStart(r.unit);
+              },
+            }),
+          );
+        }
+        parent.add(card);
+      });
+      if (ticks.length) everySecond(scene, parent, () => ticks.forEach((f) => f()));
+    },
+  };
+}
+
+export function upgradeSheetV6(o: UpgradeSheetOpts): PanelModel {
+  return {
+    title: 'تطوير الجنود',
+    maxHeight: 0.9,
+    onClose: o.close,
+    blocks: [
+      {
+        k: 'text',
+        text: 'المستوى للمملكة كلها: كل جنود النوع ده في كل الأقاليم بياخدوه. تطوير واحد بس في المرة.',
+        tone: 'muted',
+        size: 13,
+      },
+      rows(o),
+    ],
+  };
+}

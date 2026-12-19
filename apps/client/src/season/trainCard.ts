@@ -25,6 +25,7 @@ import { unitArt } from '../gallery/unitArt.ts';
 
 import { COLORS, Patch, WORLD, kitText, recycleKitTexts, setKitText } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
+import { trainBlocksV6, type TrainV6Ui } from './trainCardV6.ts';
 import { slotBuildingKey } from './seasonBuildings.ts';
 import type { Faction } from '../ui/tsAssets.ts';
 import { offText, ringOptions, shortTime } from './buildRing.ts';
@@ -71,6 +72,8 @@ export type TrainUi = {
   /** Upgrade the standing barracks from inside the Training tab. */
   onUpgradeBarracks?: (slotPosition: number) => void;
   onCancelBuild?: (entry: BuildQueueEntryView) => void;
+  /** Combat V6 season: the seven-type training tab replaces the older one. */
+  v6?: TrainV6Ui;
   otherBarracks?: { regionId: string; name: string } | null;
   onGoOtherBarracks?: (regionId: string) => void;
 };
@@ -1110,6 +1113,7 @@ export function trainBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
   if (level < 1) {
     return noBarracksBlocks(r, ui);
   }
+  if (ui.v6) return trainBlocksV6(r, ui, ui.v6);
   const unlocked = rosterUnits().filter((cand) => unitUnlocked(cand, level));
   const selected =
     ui.unit && unitUnlocked(ui.unit, level) ? ui.unit : (unlocked[0] ?? rosterUnits()[0] ?? 'levy');

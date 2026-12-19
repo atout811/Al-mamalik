@@ -1,0 +1,209 @@
+import { describe, expect, it, vi } from 'vitest';
+
+// The drawing modules pull Phaser (needs a browser window); these tests only build block data, never draw.
+vi.mock('phaser', () => ({ default: {}, Scene: class {}, GameObjects: {}, Math: {} }));
+vi.mock('../formation/fighterToken.ts', () => ({ drawFighterToken: vi.fn() }));
+vi.mock('../ui/kit/index.ts', () => ({
+  COLORS: {},
+  WORLD: {},
+  Patch: class {},
+  kitText: vi.fn(),
+  setKitText: vi.fn(),
+  recycleKitTexts: vi.fn(),
+}));
+vi.mock('./buildUi.ts', () => ({
+  ROW_BTN_H: 48,
+  costLine: vi.fn(),
+  everySecond: vi.fn(),
+  patchCostLine: vi.fn(),
+  patchRowButton: vi.fn(),
+  rowButton: vi.fn(),
+}));
+vi.mock('../gallery/unitArt.ts', () => ({ unitArt: vi.fn() }));
+vi.mock('./seasonBuildings.ts', () => ({ slotBuildingKey: vi.fn() }));
+vi.mock('./buildRing.ts', () => ({ offText: vi.fn(), ringOptions: vi.fn(() => []), shortTime: vi.fn() }));
+
+import type { KingdomEconomyView, MapViewRegion, StockResource } from '@mamalik/shared';
+import {
+  levelsState,
+  parseLevelsAnswer,
+  setLevelsState,
+  subscribeLevels,
+} from '../formation/levelsV6.ts';
+import { setCombatV6 } from '../rules.ts';
+import { trainBlocks, type TrainUi } from './trainCard.ts';
+import { gridRects, timeText } from './trainCardV6.ts';
+import {
+  BARRACKS_MAX,
+  affordableV6,
+  barracksLoad,
+  maxOrder,
+  roomTo,
+  trainBlockerV6,
+  upgradeBlocker,
+  upgradeRows,
+} from './trainV6.ts';
+
+const region = (garrison: Record<string, number>) =>
+  ({ id: 'r1', isCapital: false, garrison, slots: [{ building: 'barracks', level: 2 }] }) as unknown as MapViewRegion;
+const eco = (o: { training?: unknown[]; moves?: unknown[] } = {}) =>
+  ({
+    updatedAt: Date.now(),
+    stock: Object.fromEntries(
+      ['food', 'wood', 'stone', 'iron', 'gold'].map((r) => [r, { amount: 500, ratePerHour: 0, cap: 900 }]),
+    ),
+    queue: [],
+    training: o.training ?? [],
+    moves: o.moves ?? [],
+  }) as unknown as KingdomEconomyView;
+const rich = { food: 999, wood: 999, stone: 999, iron: 999, gold: 999 } as Record<StockResource, number>;
+
+describe('barracks load and fill-to-cap', () => {
+  it('counts garrison + queued training + troops walking in, as the server does', () => {
+    const e = eco({
+      training: [{ regionId: 'r1', count: 3 }, { regionId: 'other', count: 9 }],
+      moves: [{ toRegionId: 'r1', units: { archer: 2, cavalry: 1 } }, { toRegionId: 'x', units: { archer: 7 } }],
+    });
+    const load = barracksLoad(region({ shieldbearer: 4, archer: 1, levy: 50 }), e);
+    expect(load).toEqual({ garrison: 5, queued: 3, incoming: 3, total: 11 });
+    expect(roomTo(load, 12)).toBe(1);
+    expect(roomTo(load, BARRACKS_MAX)).toBe(7);
+  });
+  it('never goes negative and caps at 18', () => {
+    const full = barracksLoad(region({ archer: 20 }), eco());
+    expect(roomTo(full, 12)).toBe(0);
+    expect(roomTo(full, 18)).toBe(0);
+    expect(roomTo(barracksLoad(region({}), eco()), 99)).toBe(18);
+  });
+  it('max order = min(room, batch size, affordable)', () => {
+    const load = barracksLoad(region({ archer: 10 }), eco());
+    expect(maxOrder(load, 2, 99)).toBe(8);
+    expect(maxOrder(load, 2, 3)).toBe(3);
+    expect(maxOrder(barracksLoad(region({}), eco()), 1, 99)).toBe(18);
+  });
+  it('affordability follows the V6 train table', () => {
+    // cavalry: food 20, iron 10, gold 6
+    expect(affordableV6('cavalry', { ...rich, food: 100, iron: 25, gold: 100 })).toBe(2);
+    expect(affordableV6('cavalry', { ...rich, gold: 0 })).toBe(0);
+  });
+});
+
+describe('refusal states', () => {
+  const base = { barracksLevel: 2, load: { garrison: 8, queued: 0, incoming: 0, total: 8 }, waiting: 0, running: false, count: 4, short: [] };
+  it('allows an order that fits', () => expect(trainBlockerV6(base)).toBeNull());
+  it('no barracks', () => expect(trainBlockerV6({ ...base, barracksLevel: 0 })).toBe('no_barracks'));
+  it('barracks full counts queued and incoming', () =>
+    expect(trainBlockerV6({ ...base, load: { garrison: 8, queued: 4, incoming: 4, total: 16 }, count: 3 })).toBe('garrison_full'));
+  it('queue full only when one runs and 3 wait', () => {
+    expect(trainBlockerV6({ ...base, running: true, waiting: 3 })).toBe('queue_full');
+    expect(trainBlockerV6({ ...base, running: true, waiting: 2 })).toBeNull();
+  });
+  it('not enough resources', () => expect(trainBlockerV6({ ...base, short: [{}] })).toBe('not_enough'));
+  it('full beats not-enough (the server checks room first)', () =>
+    expect(trainBlockerV6({ ...base, count: 11, short: [{}] })).toBe('garrison_full'));
+});
+
+describe('upgrade rows', () => {
+  const levels = { shieldbearer: 1, swordsman: 4, halberdier: 2 };
+  it('available, short, max with nothing running', () => {
+    const rows = upgradeRows(levels, null, { ...rich, wood: 0 });
+    const by = (u: string) => rows.find((r) => r.unit === u)!;
+    expect(by('shieldbearer').state).toBe('short'); // needs wood
+    expect(by('swordsman').state).toBe('max');
+    expect(by('swordsman').toLevel).toBe(0);
+    expect(by('cavalry').state).toBe('available'); // missing row = level 1
+    expect(by('halberdier').toLevel).toBe(3);
+  });
+  it('costs double for 2→3 and quadruple for 3→4', () => {
+    const rows = upgradeRows({ archer: 1, halberdier: 2, sapper: 3 }, null, rich);
+    const f = (u: string) => rows.find((r) => r.unit === u)!.cost.food ?? 0;
+    expect(f('archer')).toBe(100);
+    expect(f('halberdier')).toBe(240);
+    expect(f('sapper')).toBe(520);
+  });
+  it('one running: that row is running, the others are blocked (max stays max)', () => {
+    const up = { unit: 'cavalry' as const, toLevel: 2, completesAt: Date.now() + 5000 };
+    const rows = upgradeRows(levels, up, rich);
+    expect(rows.find((r) => r.unit === 'cavalry')?.state).toBe('running');
+    expect(rows.find((r) => r.unit === 'cavalry')?.completesAt).toBe(up.completesAt);
+    expect(rows.find((r) => r.unit === 'archer')?.state).toBe('blocked');
+    expect(rows.find((r) => r.unit === 'swordsman')?.state).toBe('max');
+    const blocked = rows.find((r) => r.unit === 'archer')!;
+    expect(upgradeBlocker(blocked, 'برق')).toContain('برق');
+    expect(upgradeBlocker(rows.find((r) => r.unit === 'cavalry')!, 'برق')).toBe('بيتطور دلوقتي');
+    expect(upgradeBlocker(rows.find((r) => r.unit === 'swordsman')!, null)).toBe('وصل لأعلى مستوى');
+  });
+});
+
+describe('levels source refresh', () => {
+  it('parses the server answer and notifies subscribers once per refresh', () => {
+    const calls: number[] = [];
+    const off = subscribeLevels(() => calls.push(levelsState().levels.archer ?? 0));
+    setLevelsState(parseLevelsAnswer({ levels: { archer: 2 }, upgrade: { unit: 'archer', toLevel: 3, completesAt: '2026-12-19T10:00:00.000Z' } }));
+    expect(levelsState().upgrade).toEqual({ unit: 'archer', toLevel: 3, completesAt: Date.parse('2026-12-19T10:00:00.000Z') });
+    // the upgrade finished: the next answer has the new level and no running upgrade
+    setLevelsState(parseLevelsAnswer({ levels: { archer: 3 }, upgrade: null }));
+    expect(levelsState().upgrade).toBeNull();
+    off();
+    setLevelsState(parseLevelsAnswer({ levels: {} }));
+    expect(calls).toEqual([2, 3]);
+  });
+});
+
+describe('V6 vs older routing and layout', () => {
+  const ui = (v6: boolean) =>
+    ({
+      economy: eco(),
+      faction: 'blue',
+      now: Date.now(),
+      busy: false,
+      unit: null,
+      count: 5,
+      confirmCancel: null,
+      onPick: () => undefined,
+      onCount: () => undefined,
+      onTrain: () => undefined,
+      onCancel: () => undefined,
+      onExplain: () => undefined,
+      ...(v6
+        ? {
+            v6: {
+              unit: 'archer',
+              count: 5,
+              levels: {},
+              upgrade: null,
+              onPick: () => undefined,
+              onCount: () => undefined,
+              onTrain: () => undefined,
+              onUpgrades: () => undefined,
+            },
+          }
+        : {}),
+    }) as TrainUi;
+  it('a V6 ui gets the V6 tab (load bar first, upgrade door last)', () => {
+    setCombatV6(true);
+    const blocks = trainBlocks(region({ archer: 4 }), ui(true));
+    expect(blocks[0]).toMatchObject({ k: 'bar', label: expect.stringContaining('٤') });
+    expect(blocks.at(-1)).toMatchObject({ k: 'button', label: 'تطوير الجنود' });
+    setCombatV6(false);
+  });
+  it('without v6 the older training tab is kept', () => {
+    const blocks = trainBlocks(region({}), ui(false));
+    expect(blocks[0]?.k).toBe('custom');
+    expect(blocks.some((b) => b.k === 'button' && b.label === 'تطوير الجنود')).toBe(false);
+  });
+  it('type grid: 4 per row, RTL, tiles ≥ 44 px at 360 and 430', () => {
+    for (const w of [328, 398]) {
+      const g = gridRects(w, 7);
+      expect(g.every((r) => r.w >= 44 && r.h >= 44)).toBe(true);
+      expect(g[0]!.x + g[0]!.w).toBe(w); // first type on the right edge
+      expect(g[4]!.y).toBeGreaterThan(g[0]!.y);
+      expect(g.every((r) => r.x >= 0)).toBe(true);
+    }
+  });
+  it('time text covers seconds, minutes, hours', () => {
+    expect(timeText(12_000)).toBe('١٢ ث');
+    expect(timeText(125_000)).toBe('٢ د و٥ ث');
+    expect(timeText(3_600_000)).toBe('١ س');
+  });
+});

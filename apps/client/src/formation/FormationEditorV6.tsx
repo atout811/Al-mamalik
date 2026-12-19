@@ -27,6 +27,7 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { autoDraftV6, draftFromTemplateV6, sameDraftV6, type DraftV6 } from './draftV6.ts';
 import { FormationSceneV6, type TerrainV6 } from './FormationSceneV6.ts';
+import { levelsState, refreshLevels, subscribeLevels } from './levelsV6.ts';
 import { v6api } from './v6api.ts';
 
 /** An army's attack formation in a V6 season (a march being planned, or a standing army). */
@@ -113,13 +114,7 @@ export function FormationEditorV6({
   ];
 
   useEffect(() => {
-    void v6api
-      .levels(roomId)
-      .then((r) => {
-        levels.current = r.levels;
-        scene.current?.refresh();
-      })
-      .catch(() => undefined);
+    // Same levels source as the training and upgrade sheets: a finished upgrade redraws the badges here too.
     const a = attackRef.current;
     if (a) {
       a.load()
@@ -150,6 +145,17 @@ export function FormationEditorV6({
       })
       .catch((err) => setFailed(errorMessage(err)));
   }, [roomId, regionId, adopt]);
+
+  // Same levels source as the training and upgrade sheets: a finished upgrade redraws the badges here too.
+  useEffect(() => {
+    levels.current = levelsState().levels;
+    const unsub = subscribeLevels(() => {
+      levels.current = levelsState().levels;
+      scene.current?.refresh();
+    });
+    void refreshLevels(roomId).catch(() => undefined);
+    return unsub;
+  }, [roomId]);
 
   const finish = useCallback((then?: () => void) => {
     if (closing.current) return;
