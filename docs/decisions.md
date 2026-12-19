@@ -1021,3 +1021,12 @@ simulation. Not implemented yet.
   unit (shieldbearer like swordsman, halberdier like spearman, sapper like archer, hakim like healer). V6 upkeep
   uses the approved V6 wage table. A V6 barracks holds 18 (12 formation + up to 6 reserve); attack armies ≤12;
   no free home-guard levy in V6.
+
+## 2026-12-19 — Combat V6 arrival details (owner decision)
+
+- Hesham approved the step-4 proposals: in V6 seasons old bandit squads become 6–18 single fighters (about one per
+  2.5 men); when a region is occupied the defender's surviving formation fighters retreat together with the reserve
+  to the nearest connected own region with room (lost if none); an empty region is taken without a battle or replay;
+  a returning army that finds every barracks full stays home as a free army and is never lost. Region terrain maps to
+  the four battle terrains (plains/pasture/ruins/great_citadel → plain, gold_mine/mountain → mountain, forest and
+  river as themselves). Protection is 1h after any battle, as the GDD says. Army fatigue is not part of V6.
