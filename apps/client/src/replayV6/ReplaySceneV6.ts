@@ -627,11 +627,14 @@ export class ReplaySceneV6 extends Phaser.Scene {
       if (v.fig) {
         // Fallen: the death clip plays where the fighter fell, then it fades with the remains.
         const fell = fallen.get(i);
-        if (!sm.alive && fell) {
+        // The death event lands between two stored frames: show the fall from that moment, where it happened,
+        // not the walk on to the next frame and a hop back.
+        if (fell) {
           v.fig.setFrame(frameAt(this, v.unit, v.view, 'death', fell.age));
           v.fig.setFlipX(sm.faceLeft);
           const x = this.px(fell.x);
-          const y = this.py(fell.y);
+          // Same feet offset as the living figure, so the fall starts where it stood.
+          const y = this.py(fell.y) + v.r * 0.6;
           v.token.setVisible(true).setPosition(x, y).setDepth(90 + y / 10).setAlpha(1 - Math.max(0, fell.age - 1200) / (REMAINS_MS - 1200));
           (v.token.list[0] as Phaser.GameObjects.Graphics | undefined)?.setVisible(false);
           return;
@@ -639,8 +642,10 @@ export class ReplaySceneV6 extends Phaser.Scene {
         v.token.setAlpha(1);
         (v.token.list[0] as Phaser.GameObjects.Graphics | undefined)?.setVisible(true);
         let clip: ClipName = sm.moving ? 'walk' : 'idle';
-        let ms = sm.moving ? sm.travel * 140 : t + i * 170;
-        if (act && act.kind !== 'death' && act.ms < clipMs(this, v.unit, v.view, act.kind)) {
+        let ms = sm.moving ? sm.walkMs : t + i * 170;
+        // A hit while walking keeps the walk (the white flash shows the hit): a hit pose that slides looks wrong.
+        const hitWhileWalking = act?.kind === 'hit' && sm.moving;
+        if (act && act.kind !== 'death' && !hitWhileWalking && act.ms < clipMs(this, v.unit, v.view, act.kind)) {
           clip = act.kind;
           ms = act.ms;
         } else if (this.mode === 'end' && sm.alive && u.side === log.summary.winner) {

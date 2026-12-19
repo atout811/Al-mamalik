@@ -16,6 +16,7 @@ import {
 } from '@mamalik/shared';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import {
+  TELEPORT_STEP,
   actionsAt,
   advance,
   buildTrack,
@@ -62,7 +63,11 @@ describe('log interpolation', () => {
     const mid = sampleAt(log, track, (t0 + t1) / 2);
     const u = a.findIndex((r, i) => (r[4] & 1) !== 0 && (b[i]![4] & 1) !== 0 && r[0] !== b[i]![0]);
     expect(u).toBeGreaterThanOrEqual(0);
-    expect(mid[u]!.x).toBeCloseTo((a[u]![0] + b[u]![0]) / 2, 5);
+    // The path is a smooth curve through the frames: halfway is near the straight midpoint, not on it.
+    const lo = Math.min(a[u]![0], b[u]![0]);
+    const hi = Math.max(a[u]![0], b[u]![0]);
+    expect(mid[u]!.x).toBeGreaterThan(lo - (hi - lo) * 0.25);
+    expect(mid[u]!.x).toBeLessThan(hi + (hi - lo) * 0.25);
     expect(mid[u]!.hp).toBeCloseTo((a[u]![2] + b[u]![2]) / 2, 5);
   });
   it('clamps before the start and after the end', () => {
@@ -272,5 +277,32 @@ describe('actionsAt (character animation)', () => {
       const a = actionsAt(log, e.t + 50).get(e.s);
       if (a && a.kind !== 'death') expect(a.kind === 'attack' || a.kind === 'skill').toBe(true);
     }
+  });
+});
+
+describe('smooth walking', () => {
+  // A hand-made log: one unit walks 7 units a frame (a normal V6 pace), stops for one frame, walks on.
+  const xs = [0, 7, 14, 21, 21, 28, 35];
+  const walker: CombatV6Log = {
+    ...log,
+    units: [log.units[0]!],
+    frames: xs.map((x, f) => [f * 400, [[x, 50, 100, 0, 1]]] as const) as unknown as CombatV6Log['frames'],
+    events: [],
+  };
+  const tr = buildTrack(walker);
+  it('draws a normal walk as travel, never as a hop', () => {
+    expect(TELEPORT_STEP).toBeGreaterThan(80);
+    let prev = sampleAt(walker, tr, 0).at(0)!.x;
+    for (let at = 40; at <= 1200; at += 40) {
+      const x = sampleAt(walker, tr, at).at(0)!.x;
+      expect(x - prev).toBeLessThan(2);
+      expect(x).toBeGreaterThanOrEqual(prev - 1e-9);
+      prev = x;
+    }
+  });
+  it('keeps walking through a one-frame stop and times the legs from the start of the walk', () => {
+    for (let at = 0; at < 2400; at += 100) expect(sampleAt(walker, tr, at).at(0)!.moving).toBe(true);
+    expect(sampleAt(walker, tr, 1300).at(0)!.walkMs).toBe(1300);
+    expect(sampleAt(walker, tr, 2400).at(0)!.moving).toBe(false);
   });
 });

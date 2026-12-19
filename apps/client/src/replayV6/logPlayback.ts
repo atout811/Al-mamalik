@@ -16,33 +16,66 @@ export interface UnitSample {
   readonly faceLeft: boolean;
   /** Distance walked so far (field units): drives the walk bob, so a unit that stands still does not bob. */
   readonly travel: number;
-  /** True while the unit is changing position (more than a hair per second). */
+  /** True while the unit is walking (a one-frame stop inside a walk still counts). */
   readonly moving: boolean;
+  /** ms since the current walk began: drives the walk clip at its own pace, so the legs never race or freeze. */
+  readonly walkMs: number;
 }
 
 export interface Track {
   /** `travel[frame][unit]`: cumulative distance walked at that frame. */
   readonly travel: readonly (readonly number[])[];
+  /** `walkFrom[frame][unit]`: when the walk that is under way in the segment after that frame began (ms), or -1. */
+  readonly walkFrom: readonly (readonly number[])[];
 }
 
 /** Total length of the log in ms (the last frame; the sim stores the final state as a frame). */
 export const logDuration = (log: CombatV6Log): number => log.frames[log.frames.length - 1]?.[0] ?? 0;
 
-/** Cumulative walked distance per unit and frame. A jump bigger than `maxStep` (a dash, a retreat) is not walking. */
-export function buildTrack(log: CombatV6Log, maxStep = 6): Track {
+/**
+ * A move bigger than this between two stored frames is a teleport and is not drawn as travel. No V6 move is that
+ * big (units walk 16 to 32 a second, 400 ms apart; the longest jump is the Barq charge, 80), so in practice every
+ * move is drawn. The old 6 cut normal walking into hops.
+ */
+export const TELEPORT_STEP = 90;
+/** A segment where the unit moves less than this (field units in one frame interval) is standing still. */
+const STILL_STEP = 0.15;
+
+const segLen = (log: CombatV6Log, f: number, u: number): number => {
+  const a = log.frames[f]?.[1][u];
+  const b = log.frames[f + 1]?.[1][u];
+  return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
+};
+
+/**
+ * Cumulative walked distance per unit and frame, and when each walk began. A one-frame stop between two moving
+ * segments still counts as walking, so the figure does not flick to standing for 400 ms in the middle of a walk.
+ */
+export function buildTrack(log: CombatV6Log, maxStep = TELEPORT_STEP): Track {
   const travel: number[][] = [];
-  log.frames.forEach(([, rows], i) => {
-    const prev = travel[i - 1];
-    const before = log.frames[i - 1]?.[1];
-    travel.push(
-      rows.map((r, u) => {
-        if (!prev || !before) return 0;
-        const d = Math.hypot(r[0] - before[u]![0], r[1] - before[u]![1]);
-        return (prev[u] ?? 0) + (d <= maxStep ? d : 0);
-      }),
-    );
-  });
-  return { travel };
+  const walkFrom: number[][] = [];
+  const n = log.frames.length;
+  const units = log.frames[0]?.[1].length ?? 0;
+  const seg = (f: number, u: number) => {
+    const d = segLen(log, f, u);
+    return d > STILL_STEP && d <= maxStep;
+  };
+  for (let f = 0; f < n; f += 1) {
+    const prevT = travel[f - 1];
+    const prevW = walkFrom[f - 1];
+    const t: number[] = [];
+    const w: number[] = [];
+    for (let u = 0; u < units; u += 1) {
+      const d = f > 0 ? segLen(log, f - 1, u) : 0;
+      t.push((prevT?.[u] ?? 0) + (d <= maxStep ? d : 0));
+      const walking = seg(f, u) || (f > 0 && seg(f - 1, u) && seg(f + 1, u));
+      const before = prevW?.[u] ?? -1;
+      w.push(walking ? (before >= 0 ? before : log.frames[f]![0]) : -1);
+    }
+    travel.push(t);
+    walkFrom.push(w);
+  }
+  return { travel, walkFrom };
 }
 
 /** Index of the last frame with `t <= at` (0 when `at` is before the first frame). */
@@ -60,34 +93,65 @@ export function frameIndexAt(log: CombatV6Log, at: number): number {
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-/** Every unit's state at time `at` ms, clamped to the log. */
+/**
+ * Tangent at a stored point for the smooth path: the mean of the moves in and out, or zero where the unit starts,
+ * stops or turns back (so it eases instead of overshooting).
+ */
+function tangent(inX: number, inY: number, outX: number, outY: number): [number, number] {
+  const still = (x: number, y: number) => Math.hypot(x, y) <= STILL_STEP;
+  if (still(inX, inY) || still(outX, outY) || inX * outX + inY * outY <= 0) return [0, 0];
+  return [(inX + outX) / 2, (inY + outY) / 2];
+}
+
+/** Cubic Hermite between p0 and p1 with tangents m0, m1 (per segment), at k in 0..1. */
+const hermite = (p0: number, m0: number, p1: number, m1: number, k: number): number => {
+  const k2 = k * k;
+  const k3 = k2 * k;
+  return (2 * k3 - 3 * k2 + 1) * p0 + (k3 - 2 * k2 + k) * m0 + (-2 * k3 + 3 * k2) * p1 + (k3 - k2) * m1;
+};
+
+/** Every unit's state at time `at` ms, clamped to the log. Paths are smooth curves through the stored frames. */
 export function sampleAt(log: CombatV6Log, track: Track, at: number): UnitSample[] {
   const i = frameIndexAt(log, Math.max(0, at));
   const [t0, a] = log.frames[i]!;
   const next = log.frames[i + 1];
   const [t1, b] = next ?? [t0, a];
+  const before = log.frames[i - 1]?.[1];
+  const after = log.frames[i + 2]?.[1];
   const k = next && t1 > t0 ? Math.min(1, Math.max(0, (at - t0) / (t1 - t0))) : 0;
   const tr0 = track.travel[i]!;
   const tr1 = track.travel[next ? i + 1 : i]!;
+  const walk = track.walkFrom[i]!;
   return a.map((r, u) => {
     const n = b[u]!;
     const flags = r[4];
     const alive = (flags & COMBAT_V6_FLAG.alive) !== 0;
-    // A unit that dies or is placed far away between two frames does not glide across the field.
-    const jump = Math.hypot(n[0] - r[0], n[1] - r[1]) > 6;
-    const kk = jump || !alive ? 0 : k;
     const dx = n[0] - r[0];
     const dy = n[1] - r[1];
+    const jump = Math.hypot(dx, dy) > TELEPORT_STEP;
+    const kk = jump || !alive ? 0 : k;
+    // Neighbour moves for the tangents; a teleport next door counts as standing still.
+    const p = before?.[u];
+    const q = after?.[u];
+    const inX = p && Math.hypot(r[0] - p[0], r[1] - p[1]) <= TELEPORT_STEP ? r[0] - p[0] : 0;
+    const inY = p && Math.hypot(r[0] - p[0], r[1] - p[1]) <= TELEPORT_STEP ? r[1] - p[1] : 0;
+    const okOut = q && Math.hypot(q[0] - n[0], q[1] - n[1]) <= TELEPORT_STEP;
+    const outX = okOut ? q[0] - n[0] : 0;
+    const outY = okOut ? q[1] - n[1] : 0;
+    const [m0x, m0y] = tangent(inX, inY, dx, dy);
+    const [m1x, m1y] = tangent(dx, dy, outX, outY);
+    const from = walk[u] ?? -1;
     return {
-      x: lerp(r[0], n[0], kk),
-      y: lerp(r[1], n[1], kk),
+      x: kk === 0 ? r[0] : hermite(r[0], m0x, n[0], m1x, kk),
+      y: kk === 0 ? r[1] : hermite(r[1], m0y, n[1], m1y, kk),
       hp: lerp(r[2], n[2], k),
       mana: lerp(r[3], n[3], k),
       flags,
       alive,
       faceLeft: (flags & COMBAT_V6_FLAG.faceLeft) !== 0,
       travel: lerp(tr0[u] ?? 0, tr1[u] ?? 0, kk),
-      moving: alive && !jump && Math.hypot(dx, dy) > 0.15,
+      moving: alive && !jump && from >= 0,
+      walkMs: alive && from >= 0 ? Math.max(0, at - from) : 0,
     };
   });
 }
