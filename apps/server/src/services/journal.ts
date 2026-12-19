@@ -17,6 +17,7 @@ import {
   dayHeroes,
   formatGroupJournal,
   rankJournalScores,
+  rankScoresV6,
   daySpeed,
   seasonSettingsFrom,
   topBattles,
@@ -30,6 +31,8 @@ import {
 import { randomBytes } from 'node:crypto';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { ledgerTotals } from './scoreV6.ts';
+import { seasonIsCombatV6 } from './clock.ts';
 import { completeCampaigns } from './campaigns.ts';
 import { endClashAid } from './aid.ts';
 import { settleProtectionAtClash } from './agreements.ts';
@@ -184,15 +187,19 @@ export async function gatherRanking(tx: Queryable, seasonId: string, to: UtcMill
      from kingdoms k where k.season_id = $1`,
     [seasonId, iso(to)],
   );
-  return rankJournalScores(
-    rows.map((r) => ({
-      kingdomId: r.id,
-      name: r.name,
-      regions: r.regions,
-      richRegions: r.rich,
-      battlesWon: r.wins,
-    })),
-  );
+  const scoreRows = rows.map((r) => ({
+    kingdomId: r.id,
+    name: r.name,
+    regions: r.regions,
+    richRegions: r.rich,
+    battlesWon: r.wins,
+  }));
+  // Combat V6: land 10 x sqrt + independent capital + the objective ledger; no points per battle won.
+  if (await seasonIsCombatV6(tx, seasonId)) {
+    const ledger = await ledgerTotals(tx, seasonId, to);
+    return rankScoresV6(scoreRows.map((r) => ({ ...r, ledgerPoints: ledger.get(r.kingdomId) ?? 0 })));
+  }
+  return rankJournalScores(scoreRows);
 }
 
 /** Worker handler for `daily_journal`. */

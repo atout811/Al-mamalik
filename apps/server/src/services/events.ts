@@ -7,6 +7,7 @@ import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
+import { DAILY_SCORE_EVENT, completeScoreRead } from './scoreV6.ts';
 import { DAILY_DECREE_EVENT, completeDecree } from './decree.ts';
 import { SEASON_END_EVENT, completeSeasonEnd, scheduleSeasonEnds } from './seasonEnd.ts';
 import {
@@ -85,6 +86,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
   [DAILY_JOURNAL_EVENT]: completeJournal,
+  [DAILY_SCORE_EVENT]: completeScoreRead,
   [DAILY_DECREE_EVENT]: completeDecree,
   [SHIELD_END_EVENT]: completeShield,
   [PACT_DEADLINE_EVENT]: completePactDeadline,

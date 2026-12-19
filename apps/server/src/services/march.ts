@@ -99,8 +99,11 @@ import {
   protectRegion,
   isCoreRegion,
   protectedUntil,
+  coreLootShieldUntil,
+  startCoreLootShield,
 } from './arrivalV6.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
+import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
 import {
   seasonBattleSim,
   seasonClock,
@@ -1734,6 +1737,8 @@ async function completeArrivalV6(
     return;
   }
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
+  // Objective scoring: who counted as "above" is read before the battle changes anything.
+  const ranks = defenderId ? await rankingV6(tx, a.season_id, firesAt) : [];
   const garrison = await regionTroops(tx, region.id);
   const defence = await resolveRegionDefenceV6(tx, region.id);
   const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id);
@@ -1751,7 +1756,8 @@ async function completeArrivalV6(
   const attackerLeft = fought ? afterSimV6(units, fought.result.attacker) : units;
   const defenderLeft = fought ? afterSimV6(garrison, fought.result.defender) : {};
   // Protected core: an occupy march that wins takes loot instead; the region and its reserve stay with the owner.
-  const core = a.goal === 'occupy' && !!defenderId && (await isCoreRegion(tx, region.id));
+  const onCore = !!defenderId && (await isCoreRegion(tx, region.id));
+  const core = a.goal === 'occupy' && onCore;
   const occupied = won && a.goal === 'occupy' && !core;
 
   const effect: Record<string, unknown> = {};
@@ -1761,7 +1767,12 @@ async function completeArrivalV6(
   await settleDefenders(tx, region.id, occupied ? {} : defenderLeft, firesAt);
   let loot: Record<string, number> = {};
   if (core) effect.core = true;
-  if (won && ((a.goal === 'raid' && a.raid_action === 'loot') || core) && defenderId) {
+  // Core loot shield (GDD protected core): after a core loot the whole core is closed to loot for 4 h. An attack
+  // arriving inside it still fights (no waiting, unlike the 1 h protection) but takes nothing.
+  const shield = onCore && defenderId ? await coreLootShieldUntil(tx, defenderId) : null;
+  const shielded = !!shield && shield > firesAt;
+  if (shielded && won && ((a.goal === 'raid' && a.raid_action === 'loot') || core)) effect.lootShielded = true;
+  if (won && ((a.goal === 'raid' && a.raid_action === 'loot') || core) && defenderId && !shielded) {
     const stock = await lockStock(tx, defenderId);
     const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
     loot = {
@@ -1770,6 +1781,7 @@ async function completeArrivalV6(
     if (Object.keys(loot).length) {
       await writeStock(tx, defenderId, spendStock(stock, loot, firesAt));
       effect.loot = loot;
+      if (onCore) await startCoreLootShield(tx, defenderId, firesAt);
     }
   }
   if (won && a.goal === 'raid' && a.raid_action === 'burn' && a.raid_target) {
@@ -1806,6 +1818,16 @@ async function completeArrivalV6(
       })
     : null;
 
+  if (fought)
+    await awardBattleObjectives(tx, {
+      seasonId: a.season_id,
+      battleId,
+      attackerId: a.kingdom_id,
+      defenderId,
+      attackerWon: won,
+      at: firesAt,
+      ranks,
+    });
   await setArmyUnits(tx, a.id, attackerLeft);
   if (!armyTotal(attackerLeft)) {
     await retireArmy(tx, a.id, firesAt);

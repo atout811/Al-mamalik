@@ -4,6 +4,7 @@
  */
 import {
   FORMATION_V6,
+  SCORE_V6,
   V6_UNITS,
   isV6Unit,
   type CombatV6Result,
@@ -134,4 +135,21 @@ export async function placeUnderCap(
   }
   for (const k of Object.keys(left) as (keyof SimCounts)[]) if (!left[k]) delete left[k];
   return { placed, left };
+}
+
+/** The core loot shield of a kingdom (null = open): after its core was looted, no core region can be looted until then. */
+export async function coreLootShieldUntil(q: Queryable, kingdomId: string): Promise<UtcMillis | null> {
+  const [r] = await q.query<{ core_loot_shield_until: Date | null }>(
+    'select core_loot_shield_until from kingdoms where id = $1',
+    [kingdomId],
+  );
+  return r?.core_loot_shield_until ? r.core_loot_shield_until.getTime() : null;
+}
+
+/** Starts the 4 h shield (SCORE_V6.coreLootShieldHours) from a core loot at `at`. */
+export async function startCoreLootShield(q: Queryable, kingdomId: string, at: UtcMillis): Promise<void> {
+  await q.query('update kingdoms set core_loot_shield_until = $2 where id = $1', [
+    kingdomId,
+    iso(at + SCORE_V6.coreLootShieldHours * 3_600_000),
+  ]);
 }

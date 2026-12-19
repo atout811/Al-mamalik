@@ -24,3 +24,28 @@ export const JOURNAL_SCORE = {
   richRegion: 40,
   battleWon: 5,
 } as const;
+
+/**
+ * Combat V6 season score (owner decision 2026-12-19, GDD §12 "في مواسم V6"): a few public daily objectives, each at
+ * most once per player per Cairo day, plus land counted sub-linearly. Change the numbers here, never in the logic.
+ */
+export const SCORE_V6 = {
+  /** Points per objective (the treaty pair shares one daily slot). */
+  objectives: {
+    rankedWin: 15,
+    keyHold: 10,
+    repel: 10,
+    treatyKeep: 5,
+    betrayalWin: 10,
+  },
+  /** Land at season end = landFactor x sqrt(regions held), rounded. */
+  landFactor: 10,
+  /** Independent capital at season end (vassalage is not in the code yet, so every capital counts). */
+  independentCapital: 100,
+  /** Cairo hour the key-site hold is read. */
+  holdHour: 22,
+  /** A pact counts as "kept through the day" if it was accepted at least this long before the day ended. */
+  treatyMinActiveHours: 12,
+  /** After a core region is looted, the whole core cannot be looted again for this long (GDD protected core). */
+  coreLootShieldHours: 4,
+} as const;

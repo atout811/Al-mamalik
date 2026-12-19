@@ -31,6 +31,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
 import { scheduleJournal } from './journal.ts';
+import { startScoreReads } from './scoreV6.ts';
 import { processDueEvents } from './events.ts';
 import { readFinalStandings, readFinalStory, readNextSeasonVotes, scheduleSeasonEnds } from './seasonEnd.ts';
 import { scheduleDecree } from './decree.ts';
@@ -437,6 +438,7 @@ export async function startSeason(
         firstJournal,
         dailyClash ? clashDayKey(firstJournal, clashClock) : journalDayKey(speed, now, firstJournal),
       );
+    if (seasonCombatV6(season.config)) await startScoreReads(tx, seasonId, now);
     await scheduleSeasonEnds(tx, seasonId, null);
   });
   return getLobby(db, playerId, roomId);

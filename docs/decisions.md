@@ -1037,3 +1037,17 @@ simulation. Not implemented yet.
   takes raid loot (20% of stock, capped by carry) and never occupies; the defender keeps the region, survivors and
   reserve. The core does not move (new capital stays deferred per 2026-12-14). After a core region is looted, the
   owner's core gets **4 hours** of loot protection (to be implemented in step 6).
+
+## 2026-12-19 — Objective scoring numbers (owner decision)
+
+- Hesham approved the step-6 numbers for `combatV6` seasons only (V2-V5 scoring is unchanged). Daily objectives, each
+  at most once per player per Cairo day: win a battle against a player ranked above you at the moment of the battle
+  **15** (x1.5 when that player is rank 1); hold a key mid-map site at 22:00 Cairo **10**; repel an attack as the
+  defender **10**; treaty, one of the two per day: keep a treaty active to the end of the day **5**, or break one and
+  win an attack on the ex-partner **10**. End of season: land = **10 x sqrt(regions held)** rounded (replaces 20/40 per
+  region), independent capital **100**, vassals as before (not in code yet). Removed in V6: 5 per battle won and the
+  hourly Great Citadel points. Numbers live in `SCORE_V6` (`packages/shared/src/config/points.ts`).
+- Core loot shield: after a core region is looted, the owner's whole core cannot be looted for **4 hours**. An attack
+  that arrives inside the shield still fights (no waiting) but takes no loot.
+- Builder's choices flagged for review: key sites = Great Citadel + 3-star resource sites outside any core; the x1.5
+  applies to the ranked-win objective only; a pact counts as kept if accepted 12+ h before the day's end.

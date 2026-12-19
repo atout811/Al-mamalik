@@ -89,6 +89,7 @@ describe('schema v2', () => {
       'room_members',
       'rooms',
       'scheduled_events',
+      'score_events',
       'scouting_reports',
       'seasons',
       'shared_scouts',
