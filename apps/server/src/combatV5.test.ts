@@ -631,7 +631,7 @@ describe('Combat V5 database constraints', { timeout: 30_000 }, () => {
     expect(await rejects([{ unit: 'cavalry', size: 5, col: 2, row: 4 }])).toBe(false); // V4 cell
     expect(await rejects([{ unit: 'levy', size: 5, col: null, row: null }])).toBe(false); // V4 reserve
     expect(await rejects(Array.from({ length: 49 }, (_, i) => v5(i % 36, 40)))).toBe(true);
-    expect(await rejects([v5(64, 10)])).toBe(true);
+    expect(await rejects([v5(101, 10)])).toBe(true); // the V6 migration widened the DB bound from 63 to 100 x 200 (the app still bounds V5 cells)
     expect(await rejects([v5(-1, 10)])).toBe(true);
     expect(await rejects([v5(3.5, 10)])).toBe(true);
     expect(await rejects([v5('3', 10)])).toBe(true);
@@ -656,7 +656,7 @@ describe('Combat V5 database constraints', { timeout: 30_000 }, () => {
     };
     expect(await tpl([{ unit: 'archer', share: 0.5, x: 10, y: 40 }])).toBe(false);
     expect(await tpl([{ unit: 'archer', share: 0.5, col: 1, row: 2 }])).toBe(false);
-    expect(await tpl([{ unit: 'archer', share: 0.5, x: 70, y: 40 }])).toBe(true);
+    expect(await tpl([{ unit: 'archer', share: 0.5, x: 101, y: 40 }])).toBe(true);
     expect(await tpl([{ unit: 'archer', share: 1.5, x: 10, y: 40 }])).toBe(true);
     expect(await tpl([{ unit: 'archer', x: 10, y: 40 }])).toBe(true);
   });

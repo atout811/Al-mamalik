@@ -1,5 +1,5 @@
-import { ALL_SIM_UNITS } from '../config/battleSim.ts';
-import type { SimCounts } from '../training/training.ts';
+import { ALL_STORED_UNITS } from '../config/v6Units.ts';
+import type { StoredCounts } from '../training/training.ts';
 import { ARMY_RULES } from '../config/army.ts';
 import { afterFight, armyMarchSpeed, armyTotal } from '../march/march.ts';
 import { realHoursMs, type SeasonClock } from '../time/clock.ts';
@@ -20,19 +20,19 @@ export function canRaiseArmy(_count: number): boolean {
   return true;
 }
 
-export function addArmyCounts(...groups: readonly SimCounts[]): SimCounts {
-  const total: SimCounts = {};
-  for (const unit of ALL_SIM_UNITS) {
+export function addArmyCounts(...groups: readonly StoredCounts[]): StoredCounts {
+  const total: StoredCounts = {};
+  for (const unit of ALL_STORED_UNITS) {
     const n = groups.reduce((sum, group) => sum + (group[unit] ?? 0), 0);
     if (n) total[unit] = n;
   }
   return total;
 }
 
-export function splitArmyCounts(available: SimCounts, requested: SimCounts) {
-  const remaining: SimCounts = {};
-  const detached: SimCounts = {};
-  for (const unit of ALL_SIM_UNITS) {
+export function splitArmyCounts(available: StoredCounts, requested: StoredCounts) {
+  const remaining: StoredCounts = {};
+  const detached: StoredCounts = {};
+  for (const unit of ALL_STORED_UNITS) {
     const n = requested[unit] ?? 0;
     const have = available[unit] ?? 0;
     if (!Number.isSafeInteger(n) || n < 0 || n > have) return null;
@@ -74,7 +74,7 @@ export function ownLandPath(
   return null;
 }
 
-export function ownLandMoveMs(roads: number, units: SimCounts, clock: SeasonClock): number | null {
+export function ownLandMoveMs(roads: number, units: StoredCounts, clock: SeasonClock): number | null {
   const speed = armyMarchSpeed(units);
   return speed && roads > 0
     ? Math.round(realHoursMs(clock, (roads * ARMY_RULES.ownLandHoursPerRoad) / speed))
@@ -82,10 +82,13 @@ export function ownLandMoveMs(roads: number, units: SimCounts, clock: SeasonCloc
 }
 
 /** Allocate survivors by unit type with largest remainders, ties in input order. */
-export function distributeSurvivors(groups: readonly SimCounts[], survivors: SimCounts): SimCounts[] {
+export function distributeSurvivors(
+  groups: readonly StoredCounts[],
+  survivors: StoredCounts,
+): StoredCounts[] {
   const total = addArmyCounts(...groups);
-  const result: SimCounts[] = groups.map(() => ({}));
-  for (const unit of ALL_SIM_UNITS) {
+  const result: StoredCounts[] = groups.map(() => ({}));
+  for (const unit of ALL_STORED_UNITS) {
     const n = total[unit] ?? 0;
     if (!n) continue;
     const remaining = Math.min(n, survivors[unit] ?? 0);
@@ -106,11 +109,11 @@ export function distributeSurvivors(groups: readonly SimCounts[], survivors: Sim
 
 /** Remove free guard from the battle tally before charging paid troops for losses. */
 export function paidDefenceSurvivors(
-  all: SimCounts,
-  fought: SimCounts,
-  survivors: SimCounts,
+  all: StoredCounts,
+  fought: StoredCounts,
+  survivors: StoredCounts,
   guard: number,
-): SimCounts {
+): StoredCounts {
   if (!guard) return afterFight(all, fought, survivors);
   const paid = Math.max(0, (fought.levy ?? 0) - guard);
   const [, paidLeft] = distributeSurvivors([{ levy: guard }, { levy: paid }], survivors);

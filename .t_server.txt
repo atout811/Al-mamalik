@@ -1,0 +1,25 @@
+[41m[1m FAIL [22m[49m [30m[42m server [49m[39m src/combatV5.test.ts[2m > [22mCombat V5 database constraints[2m > [22maccepts V5 cells, keeps accepting V4 cells, and rejects malformed ones
+[31m[1mAssertionError[22m: expected false to be true // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- true[39m
+[31m+ false[39m
+
+[36m [2m❯[22m src/combatV5.test.ts:[2m634:41[22m[39m
+    [90m632| [39m    expect(await rejects([{ unit: 'levy', size: 5, col: null, row: nul…
+    [90m633| [39m    expect(await rejects(Array.from({ length: 49 }, (_, i) => v5(i % 3…
+    [90m634| [39m    [34mexpect[39m([35mawait[39m [34mrejects[39m([[34mv5[39m([34m64[39m[33m,[39m [34m10[39m)]))[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+    [90m   | [39m                                        [31m^[39m
+    [90m635| [39m    [34mexpect[39m([35mawait[39m [34mrejects[39m([[34mv5[39m([33m-[39m[34m1[39m[33m,[39m [34m10[39m)]))[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+    [90m636| [39m    [34mexpect[39m([35mawait[39m [34mrejects[39m([[34mv5[39m([34m3.5[39m[33m,[39m [34m10[39m)]))[33m.[39m[34mtoBe[39m([35mtrue[39m)[33m;[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m26 passed[39m[22m[90m (27)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m228 passed[39m[22m[90m (229)[39m
+[2m   Start at [22m 14:25:16
+[2m   Duration [22m 189.27s[2m (transform 2.11s, setup 0ms, collect 31.54s, tests 509.39s, environment 7ms, prepare 6.22s)[22m
+

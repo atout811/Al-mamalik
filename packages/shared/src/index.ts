@@ -57,6 +57,7 @@ export * from './training/training.ts';
 export * from './training/unitLevels.ts';
 export * from './formation/formation.ts';
 export * from './formation/formationV5.ts';
+export * from './formation/formationV6.ts';
 export * from './march/march.ts';
 export * from './march/redirect.ts';
 export * from './season/decree.ts';

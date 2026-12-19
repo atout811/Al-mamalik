@@ -21,6 +21,7 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
+import { assertGarrisonRoomV6 } from './formationsV6.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import {
   kingdomClock,
@@ -220,6 +221,8 @@ export async function orderTrain(
       waiting: load?.waiting ?? 0,
     });
     if (!plan.ok) throw new ApiError(REFUSAL_STATUS[plan.error] ?? 409, plan.error);
+    // Combat V6: a barracks holds at most 18 fighters (garrison + queued/running training + troops walking in).
+    if (rules.combatV6) await assertGarrisonRoomV6(tx, region.id, plan.count);
     const missing = stockShortfall(stock, plan.cost, now);
     if (missing.length) {
       const have = stockAt(stock, now);

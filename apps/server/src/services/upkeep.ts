@@ -15,7 +15,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
-import { kingdomClock } from './clock.ts';
+import { kingdomClock, seasonIsCombatV6 } from './clock.ts';
 
 export const STARVATION_EVENT = 'starvation';
 export const DESERTION_EVENT = 'desertion';
@@ -57,7 +57,10 @@ export async function kingdomUpkeep(
     [kingdomId],
   );
   for (const a of aid) addTo(abroad, a.unit, a.count);
-  const upkeep = upkeepPerHour(home, abroad);
+  const [ks] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    kingdomId,
+  ]);
+  const upkeep = upkeepPerHour(home, abroad, ks ? await seasonIsCombatV6(tx, ks.season_id) : false);
   return { ...upkeep, food: upkeep.food * decreeMultiplier(decree, 'foodUpkeep') };
 }
 

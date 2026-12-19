@@ -10,11 +10,11 @@ import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { MARKET, MARKET_RESOURCES } from './config/market.ts';
-import { ALL_SIM_UNITS } from './config/battleSim.ts';
 import { ALL_STORED_UNITS, V6_UNITS } from './config/v6Units.ts';
 import { FormationCellSchema } from './formation/formation.ts';
 import { FormationCellV5Schema } from './formation/formationV5.ts';
-import { FORMATION, FORMATION_V5 } from './config/formation.ts';
+import { FormationFighterV6Schema } from './formation/formationV6.ts';
+import { FORMATION, FORMATION_V5, FORMATION_V6 } from './config/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const name = (min: number, max: number) =>
@@ -259,6 +259,8 @@ export const API_ERRORS = [
   'queue_full',
   'not_enough_resources',
   'unit_unavailable',
+  'garrison_full',
+  'army_too_big',
   'bad_count',
   'no_training_building',
   'not_enough_population',
@@ -444,7 +446,8 @@ export type TrainBatchCommand = z.infer<typeof TrainBatchCommand>;
 export const UpgradeUnitCommand = z.strictObject({ unit: z.enum(V6_UNITS) });
 export type UpgradeUnitCommand = z.infer<typeof UpgradeUnitCommand>;
 
-const ArmyCountsCommand = z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(2147483647));
+/** Any stored unit id; the server refuses the ids that do not belong to the season's ruleset. */
+const ArmyCountsCommand = z.record(z.enum(ALL_STORED_UNITS), z.number().int().min(0).max(2147483647));
 export const MoveTroopsCommand = z.strictObject({
   fromRegionId: z.string().uuid(),
   toRegionId: z.string().uuid(),
@@ -463,7 +466,7 @@ export const StartMarchCommand = z.strictObject({
   targetRegionId: z.string().uuid(),
   /** The pact displayed in the march sheet, or null if the preview found none. */
   previewPactId: z.string().uuid().nullable().optional(),
-  units: z.record(z.enum(ALL_SIM_UNITS), z.number().int().min(0).max(100000)),
+  units: z.record(z.enum(ALL_STORED_UNITS), z.number().int().min(0).max(100000)),
   goal: z.enum(['occupy', 'raid']),
   /** Raid only: loot the stockpile, or burn one building down a level. */
   raidAction: z.enum(['loot', 'burn']).optional(),
@@ -478,6 +481,8 @@ export const StartMarchCommand = z.strictObject({
       z.strictObject({ cells: z.array(FormationCellSchema).max(FORMATION.deploymentCells) }),
       /** Combat V5 seasons: free-form cells (x, y in fine arena cells). */
       z.strictObject({ cells: z.array(FormationCellV5Schema).max(FORMATION_V5.maxSquads) }),
+      /** Combat V6 seasons: up to 12 single fighters in the side's own deploy frame. */
+      z.strictObject({ fighters: z.array(FormationFighterV6Schema).max(FORMATION_V6.maxFighters) }),
     ])
     .optional(),
 });

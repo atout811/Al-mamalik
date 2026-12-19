@@ -18,10 +18,26 @@ import {
 } from '../time/clock.ts';
 import { afterNightTruce } from '../time/truce.ts';
 import { toLocal } from '../time/zoned.ts';
-import type { SimCounts } from '../training/training.ts';
+import type { SimCounts, StoredCounts } from '../training/training.ts';
+import { ALL_STORED_UNITS, type StoredUnitId } from '../config/v6Units.ts';
 import { marchProgress, type MarchEdge } from '../army/march.ts';
 
-export const armyTotal = (units: SimCounts): number => ALL_SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0), 0);
+/**
+ * The four V6-only ids march and carry like the old unit of the same role (PROPOSED, step 3 of the V6 plan):
+ * shieldbearer = swordsman, halberdier = spearman, sapper = archer, hakim = healer.
+ */
+const V6_ONLY_LIKE = {
+  shieldbearer: 'swordsman',
+  halberdier: 'spearman',
+  sapper: 'archer',
+  hakim: 'healer',
+} as const;
+const likeSim = (u: StoredUnitId): SimUnit =>
+  u in V6_ONLY_LIKE ? V6_ONLY_LIKE[u as keyof typeof V6_ONLY_LIKE] : (u as SimUnit);
+
+/** Soldiers in a roster of any stored ids (the V6-only ids count too). */
+export const armyTotal = (units: StoredCounts): number =>
+  ALL_STORED_UNITS.reduce((n, u) => n + (units[u] ?? 0), 0);
 
 /** Stable tie break by unit catalogue order; never exposes the exact counts. */
 export function dominantArmyUnit(units: SimCounts): SimUnit | null {
@@ -31,18 +47,18 @@ export function dominantArmyUnit(units: SimCounts): SimUnit | null {
 }
 
 /** Pace of the slowest unit in the army; null for an empty one. */
-export function armyMarchSpeed(units: SimCounts): number | null {
+export function armyMarchSpeed(units: StoredCounts): number | null {
   let slowest: number | null = null;
-  for (const u of ALL_SIM_UNITS) {
+  for (const u of ALL_STORED_UNITS) {
     if ((units[u] ?? 0) <= 0) continue;
-    const s = MARCH_RULES.unitSpeed[u];
+    const s = MARCH_RULES.unitSpeed[likeSim(u)];
     if (slowest === null || s < slowest) slowest = s;
   }
   return slowest;
 }
 
 /** Hours on the road for a route of `routeHours` (speed 1): slowest unit sets the pace, never under 3 h. */
-export function armyMarchHours(routeHours: number, units: SimCounts): number {
+export function armyMarchHours(routeHours: number, units: StoredCounts): number {
   const speed = armyMarchSpeed(units);
   if (speed === null) throw new RangeError('armyMarchHours: empty army');
   return Math.max(MIN_MARCH_HOURS, routeHours / speed);
@@ -296,8 +312,8 @@ export function planMarchGoal(r: MarchGoalRequest): MarchGoalRefusal | null {
   return null;
 }
 
-export const carryCapacity = (units: SimCounts): number =>
-  ALL_SIM_UNITS.reduce((n, u) => n + (units[u] ?? 0) * MARCH_RULES.carryPerUnit[u], 0);
+export const carryCapacity = (units: StoredCounts): number =>
+  ALL_STORED_UNITS.reduce((n, u) => n + (units[u] ?? 0) * MARCH_RULES.carryPerUnit[likeSim(u)], 0);
 
 /**
  * Raid loot (GDD §8): 20% of each resource in the defender's stockpile, and no more than the army can carry

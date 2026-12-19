@@ -1,0 +1,20 @@
+
+[41m[1m FAIL [22m[49m [30m[42m client [49m[39m src/ui/panel/PanelScene.test.ts[2m > [22mPanelScene, PanelCanvas & gameLife M1 optimizations[2m > [22mcaps panelZoom at 2 and preserves float pooling while modal pool limit is 1
+[31m[1mError[22m: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+[36m [2m❯[22m src/ui/panel/PanelScene.test.ts:[2m368:3[22m[39m
+    [90m366| [39m
+    [90m367| [39m[34mdescribe[39m([32m'PanelScene, PanelCanvas & gameLife M1 optimizations'[39m[33m,[39m () [33m=>[39m {
+    [90m368| [39m  it('caps panelZoom at 2 and preserves float pooling while modal pool…
+    [90m   | [39m  [31m^[39m
+    [90m369| [39m    vi[33m.[39m[34mstubGlobal[39m([32m'window'[39m[33m,[39m { devicePixelRatio[33m:[39m [34m3[39m })[33m;[39m
+    [90m370| [39m    const { panelZoom, POOL_PER_KEY, poolLimitForMode } = await import…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/5]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m5 failed[39m[22m[2m | [22m[1m[32m97 passed[39m[22m[90m (102)[39m
+[2m      Tests [22m [1m[31m5 failed[39m[22m[2m | [22m[1m[32m1429 passed[39m[22m[90m (1434)[39m
+[2m   Start at [22m 14:28:30
+[2m   Duration [22m 21.31s[2m (transform 32.14s, setup 0ms, collect 226.95s, tests 52.18s, environment 57ms, prepare 73.72s)[22m
+

@@ -57,6 +57,7 @@ import {
   type SeasonClock,
   type MapWarningView,
   type SimCounts,
+  toStoredFighterV6,
   type SimUnit,
   type PreviewMarchCommand,
   type StartMarchCommand,
@@ -82,6 +83,7 @@ import {
   resolveRegionDefenceV5,
   reserveAidV5,
 } from './formations.ts';
+import { assertUnitIdsForSeason, marchFormationV6 } from './formationsV6.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import {
   seasonBattleSim,
@@ -91,6 +93,7 @@ import {
   seasonIsCombatV3,
   seasonIsCombatV4,
   seasonIsCombatV5,
+  seasonIsCombatV6,
 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
@@ -716,40 +719,58 @@ export async function startMarch(
       burnTarget = cmd.burnTarget;
     }
 
-    let cells: FormationCell[] | FormationCellV5[] | null = null;
-    // The arena the attack would be fought on (Combat V5 formations are placed on its ground).
-    const arena = combatV5 ? arenaForRegion(seasonId, target) : null;
-    if (cmd.formation && 'templateId' in cmd.formation) {
-      const [t] = await tx.query<{ cells: TemplateCell[] | TemplateCellV5[] }>(
-        `select cells from formation_templates where id = $1 and kingdom_id = $2 and kind = 'attack'`,
-        [cmd.formation.templateId, kingdomId],
+    // Combat V6: V6 ids only, an army of at most 12, formation = single fighters (validated by the V6 schema rules).
+    await assertUnitIdsForSeason(tx, seasonId, Object.keys(units));
+    const combatV6 = await seasonIsCombatV6(tx, seasonId);
+    if (combatV6 && cmd.formation && 'cells' in cmd.formation) throw new ApiError(409, 'formation_bad_cell');
+    if (!combatV6 && cmd.formation && 'fighters' in cmd.formation)
+      throw new ApiError(409, 'formation_bad_cell');
+    let v6Cells: Record<string, unknown>[] | null = null;
+    if (combatV6) {
+      const f = await marchFormationV6(
+        tx,
+        kingdomId,
+        units,
+        cmd.formation && !('cells' in cmd.formation) ? cmd.formation : undefined,
       );
-      if (!t) throw new ApiError(409, 'attack_template_not_found');
-      cells = arena
-        ? expandTemplateV5(arena, 'attacker', t.cells as TemplateCellV5[], units)
-        : expandTemplate(t.cells as TemplateCell[], units, { kind: 'attack', fullDeployment: combatV4 });
-    } else if (cmd.formation) {
-      cells = cmd.formation.cells as FormationCell[] | FormationCellV5[];
+      v6Cells = f ? f.map(toStoredFighterV6) : null;
     }
-    if (cells && cells.some((c) => 'x' in c !== combatV5)) throw new ApiError(409, 'formation_bad_cell');
-    if (cells && arena) {
-      const problem = validateFormationV5({
-        arena,
-        kind: 'attack',
-        cells: cells as FormationCellV5[],
-        available: units,
-      });
-      if (problem) throw new ApiError(409, problem);
-    } else if (cells) {
-      const problem = validateFormation({
-        kind: 'attack',
-        cells: cells as FormationCell[],
-        available: units,
-        combatV2,
-        combatV3,
-        combatV4,
-      });
-      if (problem) throw new ApiError(409, problem);
+    let cells: FormationCell[] | FormationCellV5[] | null = null;
+    if (!combatV6) {
+      // The arena the attack would be fought on (Combat V5 formations are placed on its ground).
+      const arena = combatV5 ? arenaForRegion(seasonId, target) : null;
+      if (cmd.formation && 'templateId' in cmd.formation) {
+        const [t] = await tx.query<{ cells: TemplateCell[] | TemplateCellV5[] }>(
+          `select cells from formation_templates where id = $1 and kingdom_id = $2 and kind = 'attack'`,
+          [cmd.formation.templateId, kingdomId],
+        );
+        if (!t) throw new ApiError(409, 'attack_template_not_found');
+        cells = arena
+          ? expandTemplateV5(arena, 'attacker', t.cells as TemplateCellV5[], units)
+          : expandTemplate(t.cells as TemplateCell[], units, { kind: 'attack', fullDeployment: combatV4 });
+      } else if (cmd.formation) {
+        cells = (cmd.formation as { cells: FormationCell[] | FormationCellV5[] }).cells;
+      }
+      if (cells && cells.some((c) => 'x' in c !== combatV5)) throw new ApiError(409, 'formation_bad_cell');
+      if (cells && arena) {
+        const problem = validateFormationV5({
+          arena,
+          kind: 'attack',
+          cells: cells as FormationCellV5[],
+          available: units,
+        });
+        if (problem) throw new ApiError(409, problem);
+      } else if (cells) {
+        const problem = validateFormation({
+          kind: 'attack',
+          cells: cells as FormationCell[],
+          available: units,
+          combatV2,
+          combatV3,
+          combatV4,
+        });
+        if (problem) throw new ApiError(409, problem);
+      }
     }
 
     const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, home, units, now);
@@ -815,12 +836,13 @@ export async function startMarch(
         redirect?.startFraction ?? 0,
       ],
     );
-    if (returning && !cells) await tx.query('delete from formations where army_id = $1', [armyId]);
-    if (cells)
+    const storedCells = v6Cells ?? cells;
+    if (returning && !storedCells) await tx.query('delete from formations where army_id = $1', [armyId]);
+    if (storedCells)
       await tx.query(
         `insert into formations (kingdom_id, army_id, cells, updated_at) values ($1, $2, $3::jsonb, $4)
          on conflict (army_id) do update set cells = excluded.cells, updated_at = excluded.updated_at`,
-        [kingdomId, armyId, JSON.stringify(cells), iso(now)],
+        [kingdomId, armyId, JSON.stringify(storedCells), iso(now)],
       );
 
     const payload = { armyId, kingdomId, legId, otherKingdomId: target.owner_kingdom_id };

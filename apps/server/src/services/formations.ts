@@ -34,6 +34,12 @@ import {
   validateFormation,
   validateTemplate,
   type ArmyFormationViewV5,
+  type ArmyFormationViewV6,
+  type CreateTemplateCommandV6,
+  type RegionFormationViewV6,
+  type SetAttackFormationCommandV6,
+  type SetFormationCommandV6,
+  type UpdateTemplateCommandV6,
   type CreateTemplateCommand,
   type CreateTemplateCommandV5,
   type FormationCellV5,
@@ -49,6 +55,7 @@ import {
   type FormationCell,
   type FormationKind,
   type FormationTemplateView,
+  type FormationTemplateViewV6,
   type FortPieceCell,
   type RegionFormationView,
   type SetAttackFormationCommand,
@@ -62,7 +69,24 @@ import {
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { seasonIsCombatV2, seasonIsCombatV3, seasonIsCombatV4, seasonIsCombatV5 } from './clock.ts';
+import {
+  seasonIsCombatV2,
+  seasonIsCombatV3,
+  seasonIsCombatV4,
+  seasonIsCombatV5,
+  seasonIsCombatV6,
+} from './clock.ts';
+import {
+  checkTemplateV6,
+  getArmyFormationV6,
+  getRegionFormationV6,
+  linkRegionTemplateV6,
+  listTemplatesV6,
+  refillLinkedV6,
+  setArmyFormationV6,
+  setRegionFormationV6,
+  storedTemplateV6,
+} from './formationsV6.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { visibleIds } from './seasonMap.ts';
 
@@ -114,6 +138,11 @@ async function ownRegion(q: Queryable, kingdomId: string, regionId: string): Pro
 async function regionIsV4(q: Queryable, regionId: string): Promise<boolean> {
   const [r] = await q.query<{ season_id: string }>('select season_id from regions where id = $1', [regionId]);
   return r ? seasonIsCombatV4(q, r.season_id) : false;
+}
+
+async function regionSeasonIsV6(q: Queryable, regionId: string): Promise<boolean> {
+  const [r] = await q.query<{ season_id: string }>('select season_id from regions where id = $1', [regionId]);
+  return r ? seasonIsCombatV6(q, r.season_id) : false;
 }
 
 const regionFormationRow = async (q: Queryable, regionId: string) =>
@@ -251,6 +280,8 @@ async function resolveDefence(
   const d = await resolveDefenceBase(q, regionId, ownerId);
   // Only a player's land has a home guard; bandits fight with exactly the men they have (GDD §8).
   if (!ownerId) return d;
+  // Combat V6 has no free levy: every fighter is a trained single fighter (step 3 of the V6 plan).
+  if (await regionSeasonIsV6(q, regionId)) return d;
   const militia = Math.min(withHomeGuard(d.garrison, d.fortLevel).militia, militiaLimit ?? Infinity);
   if (!militia) return d;
   const empty = Object.values(d.garrison).every((n) => !n);
@@ -312,7 +343,14 @@ function templateView(t: TemplateRow, linked: number): FormationTemplateView {
   };
 }
 
-export async function listTemplates(q: Queryable, kingdomId: string): Promise<FormationTemplateView[]> {
+export async function listTemplates(
+  q: Queryable,
+  kingdomId: string,
+): Promise<FormationTemplateView[] | FormationTemplateViewV6[]> {
+  const [k] = await q.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    kingdomId,
+  ]);
+  if (k && (await seasonIsCombatV6(q, k.season_id))) return listTemplatesV6(q, kingdomId);
   const rows = await templateRows(q, kingdomId);
   const counts = await q.query<{ template_id: string; n: number }>(
     `select template_id, count(*)::int as n from formations
@@ -326,8 +364,9 @@ export async function getRegionFormation(
   q: Queryable,
   kingdomId: string,
   regionId: string,
-): Promise<RegionFormationView | RegionFormationViewV5> {
+): Promise<RegionFormationView | RegionFormationViewV5 | RegionFormationViewV6> {
   const r = await ownRegion(q, kingdomId, regionId);
+  if (await seasonIsCombatV6(q, r.season_id)) return getRegionFormationV6(q, kingdomId, r);
   if (await seasonIsCombatV5(q, r.season_id)) return getRegionFormationV5(q, kingdomId, r);
   const d = await resolveDefenceBase(q, regionId, kingdomId);
   return {
@@ -342,7 +381,7 @@ export async function getRegionFormation(
     fortPieces: d.fortPieces,
     source: d.source,
     templateId: d.templateId,
-    templates: await listTemplates(q, kingdomId),
+    templates: (await listTemplates(q, kingdomId)) as FormationTemplateView[],
   };
 }
 
@@ -371,12 +410,15 @@ export async function setRegionFormation(
   db: Db,
   kingdomId: string,
   regionId: string,
-  cmd: SetFormationCommand | SetFormationCommandV5,
+  cmd: SetFormationCommand | SetFormationCommandV5 | SetFormationCommandV6,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const region = await ownRegion(tx, kingdomId, regionId);
+    const v6 = await seasonIsCombatV6(tx, seasonId);
+    if (v6 !== 'fighters' in cmd) throw new ApiError(409, 'formation_bad_cell');
+    if ('fighters' in cmd) return setRegionFormationV6(tx, kingdomId, regionId, cmd, at);
     const available = await regionTroops(tx, regionId);
     const fortLevel = await slotLevel(tx, regionId, 'fort');
     const v5 = await seasonIsCombatV5(tx, seasonId);
@@ -422,6 +464,10 @@ export async function linkRegionTemplate(
   await db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
     const region = await ownRegion(tx, kingdomId, regionId);
+    if (await seasonIsCombatV6(tx, seasonId)) {
+      if (fortPieces?.length) throw new ApiError(409, 'formation_bad_piece');
+      return linkRegionTemplateV6(tx, kingdomId, regionId, templateId, at);
+    }
     const v5 = await seasonIsCombatV5(tx, seasonId);
     if (fortPieces && !shapeMatches(fortPieces, v5)) throw new ApiError(409, 'formation_bad_cell');
     if (v5) {
@@ -529,20 +575,26 @@ async function checkName(q: Queryable, kingdomId: string, name: string, except?:
 export async function createTemplate(
   db: Db,
   kingdomId: string,
-  cmd: CreateTemplateCommand | CreateTemplateCommandV5,
+  cmd: CreateTemplateCommand | CreateTemplateCommandV5 | CreateTemplateCommandV6,
   at: UtcMillis,
 ): Promise<string> {
   return db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
+    const v6 = await seasonIsCombatV6(tx, seasonId);
+    if (v6 !== 'fighters' in cmd) throw new ApiError(409, 'formation_bad_cell');
+    const stored = 'fighters' in cmd ? storedTemplateV6(cmd.fighters) : null;
+    if ('fighters' in cmd) checkTemplateV6(cmd);
     const combatV2 = await seasonIsCombatV2(tx, seasonId);
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
     const combatV4 = await seasonIsCombatV4(tx, seasonId);
     const v5 = await seasonIsCombatV5(tx, seasonId);
-    if (!shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
-    const bad = v5
-      ? validateTemplateV5(cmd.cells as TemplateCellV5[], cmd.kind)
-      : validateTemplate(cmd.cells as TemplateCell[], { combatV2, combatV3, combatV4 });
-    if (bad) throw new ApiError(409, 'formation_bad_cell');
+    if ('cells' in cmd) {
+      if (!shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
+      const bad = v5
+        ? validateTemplateV5(cmd.cells as TemplateCellV5[], cmd.kind)
+        : validateTemplate(cmd.cells as TemplateCell[], { combatV2, combatV3, combatV4 });
+      if (bad) throw new ApiError(409, 'formation_bad_cell');
+    }
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const used = (await templateRows(tx, kingdomId)).map((t) => t.slot);
     const slot = Array.from({ length: FORMATION.templatesMax }, (_, i) => i + 1).find(
@@ -556,7 +608,15 @@ export async function createTemplate(
     const [row] = await tx.query<{ id: string }>(
       `insert into formation_templates (kingdom_id, slot, name, kind, is_default, cells, updated_at)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7) returning id`,
-      [kingdomId, slot, cmd.name, cmd.kind, isDefault, JSON.stringify(cmd.cells), iso(at)],
+      [
+        kingdomId,
+        slot,
+        cmd.name,
+        cmd.kind,
+        isDefault,
+        JSON.stringify(stored ?? ('cells' in cmd ? cmd.cells : [])),
+        iso(at),
+      ],
     );
     if (!row) throw new Error('template insert returned no row');
     return row.id;
@@ -567,11 +627,15 @@ export async function updateTemplate(
   db: Db,
   kingdomId: string,
   templateId: string,
-  cmd: UpdateTemplateCommand | UpdateTemplateCommandV5,
+  cmd: UpdateTemplateCommand | UpdateTemplateCommandV5 | UpdateTemplateCommandV6,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const seasonId = await lockCommandSeason(tx, kingdomId, at);
+    const v6 = await seasonIsCombatV6(tx, seasonId);
+    if ((v6 && 'cells' in cmd) || (!v6 && 'fighters' in cmd)) throw new ApiError(409, 'formation_bad_cell');
+    const newCells = 'fighters' in cmd && cmd.fighters ? storedTemplateV6(cmd.fighters) : null;
+    if ('fighters' in cmd) checkTemplateV6(cmd);
     const [t] = await tx.query<TemplateRow>(
       'select * from formation_templates where id = $1 and kingdom_id = $2 for update',
       [templateId, kingdomId],
@@ -581,12 +645,13 @@ export async function updateTemplate(
     const combatV3 = await seasonIsCombatV3(tx, seasonId);
     const combatV4 = await seasonIsCombatV4(tx, seasonId);
     const v5 = await seasonIsCombatV5(tx, seasonId);
-    if (cmd.cells && !shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
+    const oldCells = 'cells' in cmd ? cmd.cells : undefined;
+    if (oldCells && !shapeMatches(oldCells, v5)) throw new ApiError(409, 'formation_bad_cell');
     if (
-      cmd.cells &&
+      oldCells &&
       (v5
-        ? validateTemplateV5(cmd.cells as TemplateCellV5[], t.kind)
-        : validateTemplate(cmd.cells as TemplateCell[], { combatV2, combatV3, combatV4 }))
+        ? validateTemplateV5(oldCells as TemplateCellV5[], t.kind)
+        : validateTemplate(oldCells as TemplateCell[], { combatV2, combatV3, combatV4 }))
     )
       throw new ApiError(409, 'formation_bad_cell');
     if (cmd.name !== undefined) await checkName(tx, kingdomId, cmd.name, templateId);
@@ -603,11 +668,12 @@ export async function updateTemplate(
         templateId,
         cmd.name ?? null,
         cmd.isDefault ?? null,
-        cmd.cells ? JSON.stringify(cmd.cells) : null,
+        newCells ? JSON.stringify(newCells) : oldCells ? JSON.stringify(oldCells) : null,
         iso(at),
       ],
     );
-    if (cmd.cells) await refillLinked(tx, templateId, at);
+    if (newCells) await refillLinkedV6(tx, templateId, at);
+    else if (oldCells) await refillLinked(tx, templateId, at);
   });
 }
 
@@ -650,8 +716,11 @@ export async function getArmyFormation(
   q: Queryable,
   kingdomId: string,
   armyId: string,
-): Promise<{ armyId: string; units: SimCounts; cells: FormationCell[] } | ArmyFormationViewV5> {
+): Promise<
+  { armyId: string; units: SimCounts; cells: FormationCell[] } | ArmyFormationViewV5 | ArmyFormationViewV6
+> {
   const army = await ownArmy(q, kingdomId, armyId);
+  if (await seasonIsCombatV6(q, army.season_id)) return getArmyFormationV6(q, kingdomId, armyId);
   if (await seasonIsCombatV5(q, army.season_id)) {
     const arena = await armyArena(q, army);
     const side = await resolveArmyAttackV5(q, armyId, arena);
@@ -676,7 +745,7 @@ export async function setArmyFormation(
   db: Db,
   kingdomId: string,
   armyId: string,
-  cmd: SetAttackFormationCommand | SetAttackFormationCommandV5,
+  cmd: SetAttackFormationCommand | SetAttackFormationCommandV5 | SetAttackFormationCommandV6,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -687,6 +756,9 @@ export async function setArmyFormation(
     // A march that has arrived is fought (or about to be): its plan is locked.
     if (a.status === 'marching' && a.arrives_at && at >= a.arrives_at.getTime())
       throw new ApiError(409, 'army_not_marching');
+    if ((await seasonIsCombatV6(tx, seasonId)) !== 'fighters' in cmd)
+      throw new ApiError(409, 'formation_bad_cell');
+    if ('fighters' in cmd) return setArmyFormationV6(tx, kingdomId, armyId, cmd, at);
     const v5 = await seasonIsCombatV5(tx, seasonId);
     if (!shapeMatches(cmd.cells, v5)) throw new ApiError(409, 'formation_bad_cell');
     const problem = v5

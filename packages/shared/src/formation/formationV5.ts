@@ -711,9 +711,4 @@ export interface ArmyFormationViewV5 {
   readonly arena: SimV5Arena | null;
 }
 
-// The routes accept either shape; the service checks it against the season's ruleset.
-export const SetFormationCommandAny = z.union([SetFormationCommand, SetFormationCommandV5]);
-export const SetAttackFormationCommandAny = z.union([SetAttackFormationCommand, SetAttackFormationCommandV5]);
-export const CreateTemplateCommandAny = z.union([CreateTemplateCommand, CreateTemplateCommandV5]);
-export const UpdateTemplateCommandAny = z.union([UpdateTemplateCommand, UpdateTemplateCommandV5]);
-export const LinkTemplateCommandAny = z.union([LinkTemplateCommand, LinkTemplateCommandV5]);
+// The `*Any` union schemas of the routes live in `formationV6.ts` (V4, V5 and V6 shapes).

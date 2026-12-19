@@ -99,3 +99,20 @@ export const AUTO_V5_DEPTH: Readonly<Record<SimUnit, number>> = {
   healer: 0.58,
   catapult: 0.85,
 };
+
+/**
+ * Combat V6 formations (owner-approved 2026-12-19): single fighters on the diagonal field, in the side's own
+ * deploy frame (the defender's world frame; an attacker is the same frame turned 180 degrees about the field
+ * centre). A region's barracks hold `garrisonMax` fighters: `maxFighters` placed in the formation, the rest
+ * (up to `reserveMax`) in reserve. An attack army is `maxFighters` at most.
+ */
+export const FORMATION_V6 = {
+  maxFighters: 12,
+  reserveMax: 6,
+  garrisonMax: 18,
+  /** Two fighters may not stand closer than this (twice the 12v12 slot radius, `battleSimV6x`). */
+  minDistance: 11,
+  /** Highest x / y a stored fighter may have (the database CHECK uses the same numbers). */
+  maxX: 100,
+  maxY: 200,
+} as const;

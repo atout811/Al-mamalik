@@ -24,7 +24,8 @@ import {
   takeRegionTroops,
 } from './armyRoster.ts';
 import { recomputeEconomy } from './build.ts';
-import { seasonClock } from './clock.ts';
+import { seasonClock, seasonIsCombatV6 } from './clock.ts';
+import { assertGarrisonRoomV6, assertUnitIdsForSeason } from './formationsV6.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 export const ARMY_MOVE_EVENT = 'army_move_arrives';
@@ -53,6 +54,8 @@ export async function moveTroops(
     if (!owned.has(fromRegionId) || !owned.has(toRegionId)) throw new ApiError(403, 'not_your_region');
     const units = Object.fromEntries(Object.entries(rawUnits).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
     if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
+    await assertUnitIdsForSeason(tx, season, Object.keys(units));
+    if (await seasonIsCombatV6(tx, season)) await assertGarrisonRoomV6(tx, toRegionId, armyTotal(units));
     const roads = await tx.query<{ a: string; b: string }>(
       'select region_a as a, region_b as b from region_adjacency where season_id = $1',
       [season],

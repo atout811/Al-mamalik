@@ -1,0 +1,8 @@
+ [32m✓[39m [30m[46m worker [49m[39m src/season/season.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 44966[2mms[22m[39m
+   [33m[2m✓[22m[39m bot season runner[2m > [22mplays 4 days headless, with no invariant violations, and the same seed gives the same report [33m 44961[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m5 passed[39m[22m[90m (5)[39m
+[2m      Tests [22m [1m[32m13 passed[39m[22m[90m (13)[39m
+[2m   Start at [22m 14:24:20
+[2m   Duration [22m 49.65s[2m (transform 2.43s, setup 0ms, collect 20.82s, tests 48.31s, environment 1ms, prepare 2.42s)[22m
+

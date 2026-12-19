@@ -21,7 +21,7 @@ import {
   type TrainUnitDef,
   type UpkeepPerHour,
 } from '../config/training.ts';
-import { isV6Unit, type StoredUnitId } from '../config/v6Units.ts';
+import { ALL_STORED_UNITS, isV6Unit, type StoredUnitId } from '../config/v6Units.ts';
 import { MS_PER_HOUR, type ResourceState, type UtcMillis } from '../resources/currentAmount.ts';
 
 export type SimCounts = Partial<Record<SimUnit, number>>;
@@ -129,12 +129,19 @@ export function trainRefund(paid: StockCost, status: 'queued' | 'in_progress'): 
 // Upkeep and starvation
 // ----------------------------------------------------------------------------------------------
 
-/** Food and gold per hour for soldiers standing on own land, plus those `abroad` (food × 2). */
-export function upkeepPerHour(home: SimCounts, abroad: SimCounts = {}): UpkeepPerHour {
+/**
+ * Food and gold per hour for soldiers standing on own land, plus those `abroad` (food x 2). In a `combatV6`
+ * season the seven V6 types use the V6 wage table (`V6_TRAIN`, PROPOSED numbers), not the old `TRAIN_UNITS` one.
+ */
+export function upkeepPerHour(
+  home: StoredCounts,
+  abroad: StoredCounts = {},
+  combatV6 = false,
+): UpkeepPerHour {
   let food = 0;
   let gold = 0;
-  for (const u of ALL_SIM_UNITS) {
-    const d = TRAIN_UNITS[u].upkeep;
+  for (const u of ALL_STORED_UNITS) {
+    const d = trainDef(u, combatV6).upkeep;
     const h = home[u] ?? 0;
     const a = abroad[u] ?? 0;
     food += d.food * (h + a * TRAIN_ABROAD_FOOD_MULTIPLIER);
