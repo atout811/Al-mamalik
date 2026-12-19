@@ -1030,3 +1030,10 @@ simulation. Not implemented yet.
   a returning army that finds every barracks full stays home as a free army and is never lost. Region terrain maps to
   the four battle terrains (plains/pasture/ruins/great_citadel → plain, gold_mine/mountain → mountain, forest and
   river as themselves). Protection is 1h after any battle, as the GDD says. Army fatigue is not part of V6.
+
+## 2026-12-19 — Protected core details (owner decision)
+
+- Hesham approved step 5 as built: in V6 seasons a won attack on a kingdom's core (capital + its 2 starting regions)
+  takes raid loot (20% of stock, capped by carry) and never occupies; the defender keeps the region, survivors and
+  reserve. The core does not move (new capital stays deferred per 2026-12-14). After a core region is looted, the
+  owner's core gets **4 hours** of loot protection (to be implemented in step 6).
