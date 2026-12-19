@@ -4,7 +4,7 @@
  * (train, march, formation) asks `rosterUnits()`. Default seasons keep the five-unit roster and nothing else
  * changes.
  */
-import { ALL_SIM_UNITS, COMBAT_V2_UNITS, SIM_UNITS, type SimUnit } from '@mamalik/shared';
+import { ALL_SIM_UNITS, COMBAT_V2_UNITS, SIM_UNITS, V6_UNITS, type SimUnit } from '@mamalik/shared';
 
 let combatV2 = false;
 let combatV3 = false;
@@ -43,4 +43,9 @@ export const isCombatV6 = (): boolean => combatV6;
 /** The units a player can see and field: 5 in default, +catapult in Combat V2, +cavalry in Combat V3. */
 export const rosterFor = (v2: boolean, v3 = false, v5 = false): readonly SimUnit[] =>
   v3 || v5 ? ALL_SIM_UNITS : v2 ? COMBAT_V2_UNITS : SIM_UNITS;
-export const rosterUnits = (): readonly SimUnit[] => rosterFor(combatV2, combatV3, combatV5);
+export const rosterUnits = (): readonly SimUnit[] =>
+  // Combat V6 fields the seven V6 types (their ids are not all `SimUnit`s; every caller only indexes by id).
+  combatV6 ? (V6_UNITS as unknown as readonly SimUnit[]) : rosterFor(combatV2, combatV3, combatV5);
+/** Every unit id a card may list for a stack of troops in the current season (V6: the seven V6 types). */
+export const allUnitsNow = (): readonly SimUnit[] =>
+  combatV6 ? (V6_UNITS as unknown as readonly SimUnit[]) : ALL_SIM_UNITS;

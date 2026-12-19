@@ -12,6 +12,7 @@ import {
   type SimCounts,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { allUnitsNow } from '../rules.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import {
   armyChipText,
@@ -30,7 +31,7 @@ const regionName = (map: Pick<SeasonMapView, 'regions'>, id: string | null | und
 
 /** One line listing what the army holds: "10 levy · 4 archers" in Arabic digits. */
 export function unitsLine(units: SimCounts): string {
-  const parts = ALL_SIM_UNITS.filter((u) => (units[u] ?? 0) > 0).map(
+  const parts = allUnitsNow().filter((u) => (units[u] ?? 0) > 0).map(
     (u) => `${arDigits(units[u] ?? 0)} ${UNIT_PLURAL[u]}`,
   );
   return parts.length ? parts.join(' · ') : 'مفيش جنود';
@@ -63,7 +64,7 @@ export function splitSheet(ui: SplitUi): PanelModel {
     },
   ];
   if (blocked) blocks.push({ k: 'text', text: blocked, size: 15, tone: 'bad' });
-  for (const u of ALL_SIM_UNITS) {
+  for (const u of allUnitsNow()) {
     const have = unitsOf(a)[u] ?? 0;
     if (have < 1) continue;
     blocks.push({
@@ -229,7 +230,7 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
   blocks.push({ k: 'heading', text: 'الجنود' });
   if (totalHere > 0) {
     const half: SimCounts = {};
-    for (const u of ALL_SIM_UNITS) {
+    for (const u of allUnitsNow()) {
       const n = Math.floor((garrison[u] ?? 0) / 2);
       if (n > 0) half[u] = n;
     }
@@ -245,7 +246,7 @@ export function moveTroopsSheet(ui: MoveTroopsUi): PanelModel {
       ],
     });
   }
-  for (const u of ALL_SIM_UNITS) {
+  for (const u of allUnitsNow()) {
     const have = garrison[u] ?? 0;
     if (have < 1) continue;
     blocks.push({

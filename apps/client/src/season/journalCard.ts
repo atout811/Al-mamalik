@@ -36,7 +36,8 @@ export function battleRow(b: JournalBattle, onWatch: () => void): Block {
     k: 'row',
     title: journalBattleLine(b, false),
     value: 'إعادة ‹',
-    h: 72,
+    // The V6 line also names the field and the core rule, so it can wrap to four lines at 360 px.
+    h: journalBattleLine(b, false).length > 60 ? 100 : 72,
     wrapTitle: true,
     onTap: onWatch,
   };

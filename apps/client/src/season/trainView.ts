@@ -21,13 +21,15 @@ import {
   type SimCounts,
   type SimUnit,
   type StockResource,
+  V6_UNIT_NAMES,
+  isV6Unit,
 } from '@mamalik/shared';
-import { isCombatV2, isCombatV3, isCombatV4, isCombatV5 } from '../rules.ts';
+import { isCombatV2, isCombatV3, isCombatV4, isCombatV5, isCombatV6 } from '../rules.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
 
-export const UNIT_NAME: Record<SimUnit, string> = {
+const UNIT_NAME_BASE: Record<SimUnit, string> = {
   levy: 'حشد',
   swordsman: 'سيّاف',
   spearman: 'رمّاح',
@@ -36,7 +38,7 @@ export const UNIT_NAME: Record<SimUnit, string> = {
   catapult: 'منجنيق',
   cavalry: 'فارس',
 };
-export const UNIT_PLURAL: Record<SimUnit, string> = {
+const UNIT_PLURAL_BASE: Record<SimUnit, string> = {
   levy: 'حشد',
   swordsman: 'سيافة',
   spearman: 'رماحة',
@@ -45,6 +47,18 @@ export const UNIT_PLURAL: Record<SimUnit, string> = {
   catapult: 'مجانيق',
   cavalry: 'فرسان',
 };
+
+/**
+ * Names by unit id. In a Combat V6 season the seven V6 types read with their V6 names (the id `swordsman` is
+ * Axe, هدّام, and `shieldbearer` etc. have no old name), so every card that indexes by id follows the season.
+ */
+const byId = (base: Record<SimUnit, string>, v6: (u: keyof typeof V6_UNIT_NAMES) => string) =>
+  new Proxy(base, {
+    get: (t, k) =>
+      typeof k === 'string' && isCombatV6() && isV6Unit(k) ? v6(k) : (t as Record<string, string>)[k as string],
+  });
+export const UNIT_NAME: Record<SimUnit, string> = byId(UNIT_NAME_BASE, (u) => V6_UNIT_NAMES[u].nameAr);
+export const UNIT_PLURAL: Record<SimUnit, string> = byId(UNIT_PLURAL_BASE, (u) => V6_UNIT_NAMES[u].pluralAr);
 
 /** One line on what each unit is for (cards). */
 export const UNIT_ROLE: Record<SimUnit, string> = {

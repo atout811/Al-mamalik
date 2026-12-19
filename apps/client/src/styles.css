@@ -798,6 +798,10 @@ main.game > .loading-screen,
   inset: 0;
   z-index: 30;
 }
+/* A modal opened from inside another sheet (the V6 unit upgrade sheet over the region card). */
+.panel-modal.panel-above {
+  z-index: 31;
+}
 .native-input {
   position: absolute;
   -webkit-user-select: text;

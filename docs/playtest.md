@@ -10,6 +10,18 @@ real or existing seasons. Real-device and Postgres concurrency gates remain open
 
 For a new local browser season, use `pnpm playtest:start --players 4 --speed 1 --combat-v5 --daily-clash` with a fresh PLAYTEST_DIR. Verified 2026-12-15 in a 390×844 browser. The flag is opt-in and does not convert a resumed season.
 
+## Combat V6 local runs (2026-12-19)
+
+Headless bot season (no ports, PGlite, never Supabase): `pnpm playtest:season --players 6 --seed 1 --days 21 --combat-v6 --out .playtest/v6-s1`
+prints the usual report plus a V6 block (battles per day, occupations / core loots / shielded, walkovers, day-21
+points, objective vs land share, lead changes, `v6-journal-sample.txt`). `V6_BOT_CORES=1` makes the bots hunt
+protected cores first. Browser season: `pnpm playtest:start --players 4 --speed 1 --combat-v6 --reset` (use
+`PLAYTEST_DIR=.playtest-v6 PLAYTEST_API_PORT=3120 PLAYTEST_CLIENT_PORT=5200` for a second run; launch entries
+`playtest-v6-api` / `playtest-v6-client`), then `http://localhost:5200/?playtest=bot1`. `pnpm playtest:round --scripted 4 --days 21 --combat-v6`
+starts the same V6 season (the scripted round bots only check in). Advance time with `POST /dev/clock {"advanceHours":N}`;
+reload the page afterwards (the client's timers do not follow a clock jump). Verified 2026-12-19: 7 seasons, no 5xx.
+The checker's "stored over cap" lines are old (also in V5 runs): a region lost after the stock filled lowers the cap.
+
 > **Schema v2 (step 1, 2026-12-01):** the v1 game routes and the bot CLI (`pnpm bot`) are gone. `playtest:start`
 > seeds a room + active season with one capital per bot, and scripted bots only check in. Use `--reset` once to
 > drop an old v1 run. The bot sections below describe v1 and come back in step 11. The v1 bot is at commit `bbc3931`.

@@ -24,7 +24,7 @@ import {
 } from '@mamalik/shared';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
-import { rosterUnits } from '../rules.ts';
+import { isCombatV6, rosterUnits } from '../rules.ts';
 import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { everySecond } from './buildUi.ts';
@@ -260,7 +260,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
       label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
       value: d.counts[u] ?? 0,
       min: 0,
-      max: have,
+      // Combat V6: an attack army is at most 12 fighters in all.
+      max: isCombatV6() ? Math.max(0, Math.min(have, 12 - (countTotal(d.counts) - (d.counts[u] ?? 0)))) : have,
       step: have >= 50 ? 5 : 1,
       onChange: (n) => ui.onCount(u, n),
     });

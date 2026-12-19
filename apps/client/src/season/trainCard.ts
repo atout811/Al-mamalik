@@ -18,9 +18,13 @@ import {
   type SeasonMapView,
   type SimUnit,
   type TrainingEntryView,
+  V6_UNITS,
+  V6_UNIT_NAMES,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { isCombatV3, rosterUnits } from '../rules.ts';
+import { isCombatV3, isCombatV6, rosterUnits } from '../rules.ts';
+import { drawFighterToken } from '../formation/fighterToken.ts';
+import { levelOf } from '../formation/levelsV6.ts';
 import { unitArt } from '../gallery/unitArt.ts';
 
 import { COLORS, Patch, WORLD, kitText, recycleKitTexts, setKitText } from '../ui/kit/index.ts';
@@ -1155,11 +1159,65 @@ function garrisonCells(r: MapViewRegion, ui: TrainUi): Block {
   };
 }
 
+/** Combat V6: the barracks' fighters by type, as tokens with the kingdom level (the old roster has no V6 ids). */
+function garrisonCellsV6(r: MapViewRegion): Block {
+  const g = (r.garrison ?? {}) as Record<string, number | undefined>;
+  const have = V6_UNITS.filter((u) => (g[u] ?? 0) > 0);
+  return {
+    k: 'custom',
+    h: 78,
+    sig: `gcells6:${r.id}:${have.map((u) => `${u}${g[u]}l${levelOf(u)}`).join()}`,
+    draw: ({ scene, parent, w }) => {
+      const cw = Math.min(70, w / Math.max(1, have.length));
+      have.forEach((u, i) => {
+        const cx = w - cw / 2 - i * cw;
+        const tok = drawFighterToken(scene, u, levelOf(u), { r: 20 });
+        tok.setPosition(cx, 26);
+        parent.add(tok);
+        parent.add(kitText(scene, cx, 56, arDigits(g[u] ?? 0), { size: 17, bold: true, align: 'center' }));
+        parent.add(
+          kitText(scene, cx, 73, V6_UNIT_NAMES[u].pluralAr, {
+            size: 12,
+            color: COLORS.inkSoft,
+            align: 'center',
+          }),
+        );
+      });
+    },
+  };
+}
+
 /**
  * Region forces card: all stationed soldiers in this region belong directly to its forces and can move to
  * any connected owned region or march to attack (no reserve split).
  */
 export function garrisonBlocks(_map: SeasonMapView, r: MapViewRegion, ui: TrainUi): Block[] {
+  if (isCombatV6()) {
+    const g = (r.garrison ?? {}) as Record<string, number | undefined>;
+    const n = V6_UNITS.reduce((sum, u) => sum + (g[u] ?? 0), 0);
+    return [
+      {
+        k: 'card',
+        title: 'قوات الإقليم',
+        children: n
+          ? [
+              garrisonCellsV6(r),
+              { k: 'text', text: `${arDigits(n)} من ${arDigits(18)} جندي في الثكنة`, tone: 'ink', size: 14 },
+              ...(n > 12
+                ? [
+                    {
+                      k: 'text' as const,
+                      text: `${arDigits(12)} بيقاتلوا والباقي احتياط بيكمّل مكان اللي يقع`,
+                      tone: 'muted' as const,
+                      size: 14,
+                    },
+                  ]
+                : []),
+            ]
+          : [{ k: 'text', text: 'مفيش جنود في الإقليم ده لسه.', tone: 'muted' }],
+      },
+    ];
+  }
   const total = countTotal(r.garrison ?? {});
   const children: Block[] = total
     ? [

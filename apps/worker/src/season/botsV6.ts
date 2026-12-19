@@ -150,7 +150,10 @@ export async function visitV6(_ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       });
       if ((pre.body.preview as { targetIsCore?: boolean } | undefined)?.targetIsCore) cores.push(target);
     }
-    const attackOrder = [...ordered.filter((t) => !cores.includes(t)), ...(bot.rng() < 0.4 ? cores : [])];
+    // V6_BOT_CORES=1 (sim only): hunt cores first, to see core loots and the 4 h loot shield at work.
+    const attackOrder = process.env['V6_BOT_CORES']
+      ? [...cores, ...ordered.filter((t) => !cores.includes(t))]
+      : [...ordered.filter((t) => !cores.includes(t)), ...(bot.rng() < 0.4 ? cores : [])];
     for (const target of attackOrder) {
       const res = await call('POST', 'armies', {
         fromRegionId: region.id,

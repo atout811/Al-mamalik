@@ -3102,6 +3102,7 @@ export function SeasonMapScreen({
           {upgradesOpen && isCombatV6() && map.economy && (
             <PanelCanvas
               mode="modal"
+              className="panel-above"
               label="تطوير الجنود"
               model={{
                 ...upgradeSheetV6({
