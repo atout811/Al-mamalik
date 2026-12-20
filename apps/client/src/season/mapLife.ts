@@ -10,6 +10,7 @@ import type Phaser from 'phaser';
 import { T_SHADOW } from '../ui/tsAssets.ts';
 
 type Loop = { s: Phaser.GameObjects.Sprite; x: number; y: number };
+type Sway = { s: Phaser.GameObjects.Sprite; x: number; y: number; phase: number; amp: number };
 type Glint = {
   obj: Phaser.GameObjects.Image | Phaser.GameObjects.Arc;
   x: number;
@@ -75,6 +76,7 @@ const PAD = 90;
 
 export class MapLife {
   private loops = new Map<LifeGroup, Loop[]>();
+  private sways = new Map<LifeGroup, Sway[]>();
   private glints = new Map<LifeGroup, Glint[]>();
   private smokes = new Map<LifeGroup, Smoke[]>();
   private walkers: Walker[] = [];
@@ -97,6 +99,13 @@ export class MapLife {
     this.loops.set(group, list);
     s.setData('start', Math.floor(Math.abs(x * 7 + y * 3)) % 8);
     this.lastCull = -1e9;
+  }
+
+  /** Smooth sub-pixel GPU breeze sway around a sprite's anchored base (zero pixel slicing). */
+  sway(s: Phaser.GameObjects.Sprite, x: number, y: number, phase: number, amp = 0.045, group: LifeGroup = 'world') {
+    const list = this.sways.get(group) ?? [];
+    list.push({ s, x, y, phase, amp });
+    this.sways.set(group, list);
   }
 
   /** Rising puffs: warm visible chimney smoke or dark smoke over a fire. Returns the puffs (caller owns them). */
@@ -196,6 +205,7 @@ export class MapLife {
   /** Forget a group's loops, glints and smoke (their objects are destroyed by the caller). */
   clear(group: LifeGroup) {
     this.loops.delete(group);
+    this.sways.delete(group);
     this.glints.delete(group);
     this.smokes.delete(group);
     if (group === 'walkers') {
@@ -294,6 +304,11 @@ export class MapLife {
           } else if (!on && a.isPlaying) a.pause();
         }
     }
+    for (const list of this.sways.values())
+      for (const sw of list) {
+        if (!seen(sw.x, sw.y)) continue;
+        sw.s.setRotation(Math.sin(time / 1050 + sw.phase) * sw.amp);
+      }
     for (const list of this.glints.values())
       for (const gl of list) {
         if (!seen(gl.x, gl.y)) continue;
@@ -381,6 +396,10 @@ export class MapLife {
       if (reduced) w.s.stop().setFrame(0);
       else if (!this.paused && this.scene.anims.exists(w.idle)) w.s.play(w.idle);
     }
+    for (const list of this.sways.values())
+      for (const sw of list) {
+        if (reduced) sw.s.setRotation(0);
+      }
     for (const list of this.glints.values())
       for (const gl of list) {
         gl.obj.setAlpha(reduced ? 0.35 : 0.45).setScale(gl.baseScale);

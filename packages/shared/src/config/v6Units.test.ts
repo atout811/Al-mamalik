@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_SIM_UNITS } from './battleSim.ts';
-import { BATTLE_SIM_V6X, V6X_TYPES } from './battleSimV6x.ts';
+import { BATTLE_SIM_HEX, V6X_TYPES } from './battleSimHex.ts';
 import {
   ALL_STORED_UNITS,
   V6_ONLY_UNITS,
@@ -21,7 +21,7 @@ describe('Combat V6 unit vocabulary and economy config', () => {
       expect(Object.keys(V6_UPGRADES[u].cost).length).toBeGreaterThan(0);
     }
     expect(V6_UPGRADE_STEPS).toHaveLength(V6_LEVELS.max - V6_LEVELS.min);
-    expect(V6_LEVELS.max).toBe(BATTLE_SIM_V6X.levels.max);
+    expect(V6_LEVELS.max).toBe(BATTLE_SIM_HEX.levels.max);
   });
 
   it('the four V6-only ids are new; the other three reuse old ids', () => {

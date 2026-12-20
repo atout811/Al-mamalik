@@ -9,9 +9,9 @@ import ironMine from './site-iron_mine.png?url';
 import goldVein from './site-gold_vein.png?url';
 import pasture from './site-pasture.png?url';
 
-export const ENVIRONMENT_FRAME_SIZE = 40;
-export const ENVIRONMENT_FRAMES = 48;
-export const ENVIRONMENT_FPS = 12;
+export const ENVIRONMENT_FRAME_SIZE = 96;
+export const ENVIRONMENT_FRAMES = 12;
+export const ENVIRONMENT_FPS = 8;
 
 export const PALM_SHEETS = [
   { key: 'season:date-palm-left', url: palmLeft },

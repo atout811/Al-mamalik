@@ -19,9 +19,27 @@ import { playFrom } from './mapLife.ts';
 import { paintMountains, type Mountain } from './mapMountains.ts';
 import { paintRivers, type River } from './mapRivers.ts';
 
-/** Tilesets the ground needs: 1 summer, 2 lush, 3 deep forest, 4 dry olive/gold, 5 slate (tinted to grey stone here). */
+/** Tilesets the ground needs: 1 oasis plains, 2 lush river/oasis, 3 enchanted grove, 4 desert/ruins, 5 sandstone highlands. */
 export const GROUND_TILESETS = [1, 2, 3, 4, 5] as const;
 type TilesetN = (typeof GROUND_TILESETS)[number];
+const ARABIAN_BIOME_FILES: Record<TilesetN, string> = {
+  1: '/assets/map/biomes/biome-plains.png',
+  2: '/assets/map/biomes/biome-lush.png',
+  3: '/assets/map/biomes/biome-forest.png',
+  4: '/assets/map/biomes/biome-desert.png',
+  5: '/assets/map/biomes/biome-mountain.png',
+};
+const arabianBiomeKey = (n: TilesetN): string => `arabian:biome:${n}`;
+
+export function loadArabianBiomes(scene: Phaser.Scene): void {
+  const prev = scene.load.path;
+  scene.load.setPath('');
+  for (const n of GROUND_TILESETS) {
+    const key = arabianBiomeKey(n);
+    if (!scene.textures.exists(key)) scene.load.image(key, ARABIAN_BIOME_FILES[n]);
+  }
+  scene.load.setPath(prev);
+}
 const TERRAIN_SET: Record<string, TilesetN> = {
   plains: 1,
   great_citadel: 1,
@@ -102,6 +120,16 @@ export function paintGround(
     const key = `${set}:${c}:${r}`;
     const have = patterns.get(key);
     if (have) return have;
+    const isGrass = c === GRASS[0] && r === GRASS[1];
+    const arabianKey = arabianBiomeKey(set);
+    if (isGrass && scene.textures.exists(arabianKey)) {
+      const src = scene.textures.get(arabianKey).getSourceImage() as CanvasImageSource;
+      const p = ctx.createPattern(src, 'repeat');
+      const made = p ?? `#${WORLD.grass.toString(16)}`;
+      if (p) p.setTransform(new DOMMatrix().scale(0.85));
+      patterns.set(key, made);
+      return made;
+    }
     const tex = scene.textures.exists(tilesetTexture(set)) ? tilesetTexture(set) : tilesetTexture(1);
     const tile = document.createElement('canvas');
     tile.width = tile.height = TILE;
@@ -142,24 +170,46 @@ export function paintGround(
     }
   };
 
-  // The cliff below the land: a dark foot, then the pack's stone tile.
-  ctx.fillStyle = '#2f4f4b';
+  // The cliff below the land: a dark sandstone foot, then warm terracotta cliffs.
+  const hasArabian = scene.textures.exists(arabianBiomeKey(1));
+  ctx.fillStyle = hasArabian ? '#4a2c1a' : '#2f4f4b';
   ctx.beginPath();
   trace(ctx, coast, 0, CLIFF_DROP + 4);
   ctx.fill();
-  ctx.fillStyle = pattern(1, CLIFF);
+  ctx.fillStyle = hasArabian ? '#8f5633' : pattern(1, CLIFF);
   ctx.beginPath();
   trace(ctx, coast, 0, CLIFF_DROP);
   ctx.fill();
-  // Dark rim of the grass, then the grass.
-  ctx.fillStyle = '#2f4f4b';
+  // Dark rim of the land, then the sunlit oasis ground.
+  ctx.fillStyle = hasArabian ? '#3a2210' : '#2f4f4b';
   landPath(BUMP_R + 1.8);
   ctx.fill('nonzero');
   ctx.fillStyle = pattern(1, GRASS);
   landPath(BUMP_R);
   ctx.fill('nonzero');
 
-  // Terrain from the ground: each region's cell in its own tileset colour, clipped to the land.
+  // Terrain from the ground: organic feathered biome transitions (no hard straight Voronoi seams).
+  const organicTrace = (pts: readonly Pt[], seedStr: string) => {
+    const r = createRng(`bio:${seedStr}`);
+    const out: Pt[] = [];
+    for (let k = 0; k < pts.length; k++) {
+      const a = pts[k] as Pt;
+      const b = pts[(k + 1) % pts.length] as Pt;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const steps = Math.max(2, Math.min(6, Math.round(len / 28)));
+      for (let s = 0; s < steps; s++) {
+        const t = s / steps;
+        const wob = s === 0 ? 0 : (r.next() - 0.5) * Math.min(18, len * 0.16);
+        out.push([a[0] + dx * t + nx * wob, a[1] + dy * t + ny * wob]);
+      }
+    }
+    trace(ctx, out);
+  };
+
   ctx.save();
   landPath(BUMP_R);
   ctx.clip('nonzero');
@@ -170,12 +220,44 @@ export function paintGround(
     const centre = geo.centres[i];
     if (!cell || cell.length < 3 || !centre) return;
     if (set && set !== 1) {
-      ctx.fillStyle = pattern(set, GRASS);
+      const fill = pattern(set, GRASS);
+      ctx.save();
+      // Soft feathered edge pass so adjacent biomes blend organically like the Gate 0 mockup
+      if (hasArabian && 'filter' in ctx) {
+        ctx.filter = 'blur(8px)';
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        organicTrace(cell, r.id);
+        ctx.fill();
+        ctx.filter = 'none';
+      }
+      ctx.fillStyle = fill;
+      ctx.globalAlpha = hasArabian ? 0.78 : 1;
       ctx.beginPath();
-      trace(ctx, cell);
+      organicTrace(cell, r.id);
       ctx.fill();
+      ctx.restore();
     }
     const radius = inner(cell, centre);
+    if (hasArabian) {
+      // Non-repeating sunlit macro variation washes so large regions never look like flat wallpaper
+      const mr = createRng(`macro:${r.id}`);
+      for (let w = 0; w < 3; w++) {
+        const ang = mr.next() * Math.PI * 2;
+        const dist = radius * (0.15 + mr.next() * 0.55);
+        const wx = centre[0] + Math.cos(ang) * dist;
+        const wy = centre[1] + Math.sin(ang) * dist;
+        const rad = radius * (0.35 + mr.next() * 0.4);
+        const grad = ctx.createRadialGradient(wx, wy, 2, wx, wy, rad);
+        const warm = w % 2 === 0;
+        grad.addColorStop(0, warm ? 'rgba(255, 232, 160, 0.13)' : 'rgba(62, 118, 52, 0.10)');
+        grad.addColorStop(1, 'rgba(255, 232, 160, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(wx, wy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     if (terrain === 'plains' || terrain === 'gold_mine' || terrain === 'ruins') {
       paintSandPatches(ctx, cell, centre, radius, r.id);
     } else if (terrain === 'great_citadel') {

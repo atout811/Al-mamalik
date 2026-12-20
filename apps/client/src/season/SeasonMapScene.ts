@@ -70,7 +70,7 @@ import {
 import { wavingFlagKey } from '../screens/roomArt.ts';
 import { colorTexture, factionsFor } from './factionArt.ts';
 import { MapAtmosphere, resolveMapMood, type TorchAnchor } from './mapAtmosphere.ts';
-import { GROUND_TILESETS, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
+import { GROUND_TILESETS, loadArabianBiomes, paintGround, SeaLife, WATER_ROCKS } from './mapGround.ts';
 import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from './mapRivers.ts';
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
@@ -424,6 +424,7 @@ export class SeasonMapScene extends AtlasScene {
   }
 
   preload() {
+    loadArabianBiomes(this);
     loadSeasonEnvironment(this);
     loadSeasonBuildings(this, true);
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
@@ -1246,17 +1247,42 @@ export class SeasonMapScene extends AtlasScene {
             custom ? buildingVariant(this, owner.color, CAPITAL_KEY) : this.building(owner.color, 'castle'),
           )
           .setOrigin(0.5, custom ? 0.89 : 0.85)
-          .setScale(custom ? 0.84 : CAPITAL_SCALE)
+          .setScale(custom ? 0.38 : CAPITAL_SCALE)
           .setDepth(10 + cy);
         this.landmarks.set(i, castle);
         // The owner's flag on the keep: colour plus symbol, the second cue at the close zoom.
         const flag = this.add
-          .sprite(cx + (custom ? 27 : 28), cy - (custom ? 29 : 46), wavingFlagKey(this, owner.color), 0)
+          .sprite(cx + (custom ? 21 : 28), cy - (custom ? 26 : 46), wavingFlagKey(this, owner.color), 0)
           .setOrigin(0.27, 0.92)
           .setScale(0.46)
           .setDepth(10.5 + cy);
         this.world.add([castle, flag]);
         this.castles.push(castle, flag);
+        if (custom) {
+          // Living capital: twin animated gate lantern flames, warm glow, and rising chimney smoke
+          const lantern = this.add
+            .circle(cx, cy - 5, 8, 0xffcc55, 0.34)
+            .setBlendMode(Phaser.BlendModes.ADD)
+            .setDepth(11 + cy);
+          this.life?.glint(lantern, cx, cy - 5, i * 1.7);
+          this.world.add(lantern);
+          this.castles.push(lantern);
+          const fireKey = fxKey('fire2');
+          if (this.textures.exists(fireKey)) {
+            for (const dx of [-10, 10]) {
+              const torch = this.add
+                .sprite(cx + dx, cy - 7, fireKey, 0)
+                .setOrigin(0.5, 0.78)
+                .setScale(0.16)
+                .setDepth(11.5 + cy);
+              this.life?.loop(torch, cx + dx, cy - 7, 'castles');
+              this.world.add(torch);
+              this.castles.push(torch);
+            }
+          }
+          const puffs = this.life?.smoke(cx + 14, cy - 36, 'chimney', (i * 0.37) % 1, 'castles');
+          if (puffs) this.castles.push(...puffs);
+        }
         close(flag);
         this.life?.loop(flag, flag.x, flag.y, 'castles');
 
@@ -1303,9 +1329,11 @@ export class SeasonMapScene extends AtlasScene {
         }
 
         if (r.fog === 'unseen') return;
-        for (const p of this.life?.smoke(cx - 20, cy - 56, 'chimney', i * 0.37, 'castles') ?? []) {
-          close(p);
-          this.castles.push(p);
+        if (!custom) {
+          for (const p of this.life?.smoke(cx - 20, cy - 56, 'chimney', i * 0.37, 'castles') ?? []) {
+            close(p);
+            this.castles.push(p);
+          }
         }
         return;
       }
@@ -1319,7 +1347,7 @@ export class SeasonMapScene extends AtlasScene {
           hasHouse ? buildingVariant(this, owner.color, HOUSE_KEY) : this.building(owner.color, 'house1'),
         )
         .setOrigin(0.5, 0.85)
-        .setScale(hasHouse ? 1.1 : HOUSE_SCALE)
+        .setScale(hasHouse ? 0.34 : HOUSE_SCALE)
         .setDepth(10 + cy);
       this.landmarks.set(i, house);
       this.world.add(house);
@@ -1990,9 +2018,12 @@ export class SeasonMapScene extends AtlasScene {
         const palm = this.add
           .sprite(x, y, key, 0)
           .setOrigin(0.5, 0.92)
-          .setScale(animated ? 0.96 : 0.36)
+          .setScale(animated ? 0.42 : 0.36)
           .setDepth(10 + y);
-        if (animated) this.life?.loop(palm, x, y);
+        if (animated) {
+          this.life?.loop(palm, x, y);
+          this.life?.sway(palm, x, y, x * 0.05 + y * 0.03, 0.048);
+        }
         this.world.add(palm);
         this.closeObjects.push(palm);
         this.props.push(palm);

@@ -3,7 +3,6 @@
  * body with these; the client uses them to validate forms before sending.
  */
 import { z } from 'zod';
-import { FIELD_STANCES } from './config/regionField.ts';
 import { DIPLOMACY } from './config/politics.ts';
 import { ATTACK_GOALS } from './config/raids.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
@@ -11,11 +10,11 @@ import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { MARKET, MARKET_RESOURCES } from './config/market.ts';
 import { ALL_STORED_UNITS, V6_UNITS } from './config/v6Units.ts';
-import { FormationCellSchema } from './formation/formation.ts';
-import { FormationCellV5Schema } from './formation/formationV5.ts';
 import { FormationFighterV6Schema } from './formation/formationV6.ts';
-import { FORMATION, FORMATION_V5, FORMATION_V6 } from './config/formation.ts';
+import { FORMATION_V6 } from './config/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
+
+const FIELD_STANCES = ['hold', 'delay', 'ambush'] as const;
 
 const name = (min: number, max: number) =>
   z
@@ -474,14 +473,10 @@ export const StartMarchCommand = z.strictObject({
   burnTarget: z
     .strictObject({ type: z.enum(['site', 'slot']), position: z.number().int().min(0).max(4) })
     .optional(),
-  /** The attack formation: an attack template, or explicit cells. Empty = the built-in one. */
+  /** The attack formation: an attack template, or up to 12 fighters in own deploy frame. */
   formation: z
     .union([
       z.strictObject({ templateId: z.string().uuid() }),
-      z.strictObject({ cells: z.array(FormationCellSchema).max(FORMATION.deploymentCells) }),
-      /** Combat V5 seasons: free-form cells (x, y in fine arena cells). */
-      z.strictObject({ cells: z.array(FormationCellV5Schema).max(FORMATION_V5.maxSquads) }),
-      /** Combat V6 seasons: up to 12 single fighters in the side's own deploy frame. */
       z.strictObject({ fighters: z.array(FormationFighterV6Schema).max(FORMATION_V6.maxFighters) }),
     ])
     .optional(),

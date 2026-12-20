@@ -13,8 +13,17 @@ import {
   type V6Unit,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { replayNames } from '../arena/share.ts';
 import { TERRAIN_ARROWS, TERRAIN_NAME, type TerrainV6 } from './terrainInfo.ts';
+
+export function replayNames(b: Pick<BattleReplayView, 'attacker' | 'defender' | 'kind'>): {
+  attacker: string;
+  defender: string;
+} {
+  return {
+    attacker: b.attacker.name ?? 'جيش',
+    defender: b.defender.name ?? (b.kind === 'training' ? 'جيش التدريب' : 'قطاع الطرق'),
+  };
+}
 
 export type Viewer = 'attacker' | 'defender' | null;
 

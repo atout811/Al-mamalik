@@ -5,16 +5,14 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import { isCombatHexLog, type AnyCombatV6Log, type BattleReplayView } from '@mamalik/shared';
+import { type AnyCombatV6Log, type BattleReplayView } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
-import { replayNames } from '../arena/share.ts';
 import { copyText } from '../share/text.ts';
 import { destroyGame } from '../ui/gameLife.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { ReplaySceneHex } from './ReplaySceneHex.ts';
-import { ReplaySceneV6 } from './ReplaySceneV6.ts';
-import { resultCardV6, shareMessageV6, type Viewer } from './resultV6.ts';
+import { replayNames, resultCardV6, shareMessageV6, type Viewer } from './resultV6.ts';
 
 const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
 
@@ -53,7 +51,7 @@ export function ReplayPlayerV6({
     }
     let ready: string | null = null;
     void link?.then((url) => (ready = shareMessageV6(battle, log, url))).catch(() => undefined);
-    let scene: ReplaySceneV6 | ReplaySceneHex | null = null;
+    let scene: ReplaySceneHex | null = null;
     const onShare = link
       ? () => {
           if (ready && typeof navigator.share === 'function') {
@@ -83,9 +81,7 @@ export function ReplayPlayerV6({
         onClose: () => close.current(),
         ...(onShare ? { onShare } : {}),
       };
-      scene = isCombatHexLog(log)
-        ? new ReplaySceneHex({ ...baseOpts, log }, ratio)
-        : new ReplaySceneV6({ ...baseOpts, log }, ratio);
+      scene = new ReplaySceneHex({ ...baseOpts, log }, ratio);
       game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: el,

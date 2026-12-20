@@ -77,9 +77,14 @@ beforeEach(async () => {
   bandit = second.other;
   banditFrom = second.mine;
   await db.query('update regions set owner_kingdom_id = $2 where id = $1', [foe, kB]);
+  await db.query(
+    `insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 2)
+     on conflict (region_id, unit_type) do update set count = excluded.count`,
+    [foe],
+  );
   for (const region of new Set([home, banditFrom]))
     await db.query(
-      `insert into garrisons (region_id, unit_type, count) values ($1, 'swordsman', 60)
+      `insert into garrisons (region_id, unit_type, count) values ($1, 'swordsman', 12)
      on conflict (region_id, unit_type) do update set count = excluded.count`,
       [region],
     );
@@ -87,7 +92,7 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 const attack = (targetRegionId: string, fromRegionId = home) =>
-  post('armies', { fromRegionId, targetRegionId, units: { swordsman: 20 }, goal: 'occupy' });
+  post('armies', { fromRegionId, targetRegionId, units: { swordsman: 12 }, goal: 'occupy' });
 
 describe('a seven-day season', () => {
   it('ends at 22:00 on day 7 and holds 12 real hours of the production shown', async () => {
@@ -111,7 +116,7 @@ describe('a seven-day season', () => {
     const preview = await post('armies/preview', {
       fromRegionId: home,
       targetRegionId: foe,
-      units: { swordsman: 20 },
+      units: { swordsman: 12 },
     });
     expect(preview.json().preview).toMatchObject({ arrivesAt: cairo(2, 9), truceHours: 6.5 });
     expect((await attack(foe)).json().army.arrivesAt).toBe(cairo(2, 9));

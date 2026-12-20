@@ -261,26 +261,27 @@ export const fxKey = (n: TsFx): string => `ts:fx:${n}`;
 
 /** Raw UI textures: only the ones the game draws, because every canvas holds its own copy. Nine-patch frames are cut from these by `ui/kit/theme.ts`. */
 const UI = 'UI Elements/UI Elements';
-export const UI_IMAGES: readonly { key: string; file: string }[] = [
-  { key: 'ts:ui:paper', file: `${UI}/Papers/RegularPaper.png` },
-  { key: 'ts:ui:paper2', file: `${UI}/Papers/SpecialPaper.png` },
-  { key: 'ts:ui:banner', file: `${UI}/Banners/Banner.png` },
-  { key: 'ts:ui:table', file: `${UI}/Wood Table/WoodTable.png` },
-  { key: 'ts:ui:ribbons', file: `${UI}/Ribbons/BigRibbons.png` },
-  { key: 'ts:ui:barBase', file: `${UI}/Bars/BigBar_Base.png` },
+export const ARABIAN_UI = '../ui/arabian';
+const UI_IMAGES: readonly { key: string; file: string }[] = [
+  { key: 'ts:ui:paper', file: `${ARABIAN_UI}/RegularPaper.png` },
+  { key: 'ts:ui:paper2', file: `${ARABIAN_UI}/SpecialPaper.png` },
+  { key: 'ts:ui:banner', file: `${ARABIAN_UI}/Banner.png` },
+  { key: 'ts:ui:table', file: `${ARABIAN_UI}/WoodTable.png` },
+  { key: 'ts:ui:ribbons', file: `${ARABIAN_UI}/BigRibbons.png` },
+  { key: 'ts:ui:barBase', file: `${ARABIAN_UI}/BigBar_Base.png` },
   { key: 'ts:ui:barFill', file: `${UI}/Bars/BigBar_Fill.png` },
-  { key: 'ts:ui:btnBlue', file: `${UI}/Buttons/BigBlueButton_Regular.png` },
-  { key: 'ts:ui:btnBluePressed', file: `${UI}/Buttons/BigBlueButton_Pressed.png` },
-  { key: 'ts:ui:btnRed', file: `${UI}/Buttons/BigRedButton_Regular.png` },
-  { key: 'ts:ui:btnRedPressed', file: `${UI}/Buttons/BigRedButton_Pressed.png` },
+  { key: 'ts:ui:btnBlue', file: `${ARABIAN_UI}/BigBlueButton_Regular.png` },
+  { key: 'ts:ui:btnBluePressed', file: `${ARABIAN_UI}/BigBlueButton_Pressed.png` },
+  { key: 'ts:ui:btnRed', file: `${ARABIAN_UI}/BigRedButton_Regular.png` },
+  { key: 'ts:ui:btnRedPressed', file: `${ARABIAN_UI}/BigRedButton_Pressed.png` },
   { key: 'ts:ui:sqBlue', file: `${UI}/Buttons/SmallBlueSquareButton_Regular.png` },
   { key: 'ts:ui:sqBluePressed', file: `${UI}/Buttons/SmallBlueSquareButton_Pressed.png` },
   { key: 'ts:ui:sqRed', file: `${UI}/Buttons/SmallRedSquareButton_Regular.png` },
   { key: 'ts:ui:sqRedPressed', file: `${UI}/Buttons/SmallRedSquareButton_Pressed.png` },
-  { key: 'ts:ui:roundBlue', file: `${UI}/Buttons/SmallBlueRoundButton_Regular.png` },
-  { key: 'ts:ui:roundBluePressed', file: `${UI}/Buttons/SmallBlueRoundButton_Pressed.png` },
-  { key: 'ts:ui:roundRed', file: `${UI}/Buttons/SmallRedRoundButton_Regular.png` },
-  { key: 'ts:ui:roundRedPressed', file: `${UI}/Buttons/SmallRedRoundButton_Pressed.png` },
+  { key: 'ts:ui:roundBlue', file: `${ARABIAN_UI}/SmallBlueRoundButton_Regular.png` },
+  { key: 'ts:ui:roundBluePressed', file: `${ARABIAN_UI}/SmallBlueRoundButton_Pressed.png` },
+  { key: 'ts:ui:roundRed', file: `${ARABIAN_UI}/SmallRedRoundButton_Regular.png` },
+  { key: 'ts:ui:roundRedPressed', file: `${ARABIAN_UI}/SmallRedRoundButton_Pressed.png` },
   ...Array.from({ length: 12 }, (_, i) => ({
     key: iconKey(i + 1),
     file: `${UI}/Icons/Icon_${String(i + 1).padStart(2, '0')}.png`,

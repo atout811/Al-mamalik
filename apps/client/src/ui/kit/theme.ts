@@ -210,13 +210,13 @@ export const PLAYER_COLORS = [
 ] as const;
 export const playerColor = (i: number): number => PLAYER_COLORS[i % PLAYER_COLORS.length] ?? PLAYER_COLORS[0];
 
-/** World palette (docs/visual-language.md) for drawn map pieces. */
+/** World palette (Arabian Magical Fantasy, 2026-12-20) for drawn map pieces. */
 export const WORLD = {
-  grass: 0x8fb54a,
-  water: 0x47aba9,
-  foam: 0xdcf8f0,
-  cliff: 0x4b7a73,
+  grass: 0x6ea848,
+  water: 0x1c7c9c,
+  foam: 0xfff3d6,
+  cliff: 0x7d4a2d,
   ink: 0x3a2210,
-  paper: 0xf0e2c0,
+  paper: 0xf7ebd0,
   neutral: 0x56657e,
 } as const;

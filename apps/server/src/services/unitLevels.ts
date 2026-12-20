@@ -14,6 +14,7 @@ import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
 import { kingdomClock, seasonIsCombatV6 } from './clock.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
+import { scheduleDesertion, scheduleStarvation } from './upkeep.ts';
 
 export const UNIT_UPGRADE_EVENT = 'unit_upgrade';
 
@@ -53,7 +54,10 @@ export async function orderUpgrade(db: Db, kingdomId: string, unit: string, now:
         have: Object.fromEntries(missing.map((r) => [r, Math.floor(have[r])])),
       });
     }
-    await writeStock(tx, kingdomId, spendStock(stock, plan.cost, now));
+    const spent = spendStock(stock, plan.cost, now);
+    await writeStock(tx, kingdomId, spent);
+    await scheduleStarvation(tx, kingdomId, spent, now);
+    await scheduleDesertion(tx, kingdomId, spent, now);
     const completes = now + realMs(await kingdomClock(tx, kingdomId), plan.durationMs);
     const [row] = await tx.query<{ id: string }>(
       `insert into unit_upgrades (kingdom_id, unit_type, from_level, to_level, cost_paid, started_at, completes_at)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { simulateCombatV6 } from '../battle/v6x/combat.ts';
+import { simulateCombatHex } from '../battle/hex/sim.ts';
 import { FORMATION_V6 } from '../config/formation.ts';
 import { V6_UNITS } from '../config/v6Units.ts';
 import {
@@ -217,7 +217,7 @@ describe('storage and commands', () => {
       true,
     );
     expect(SetFormationCommandAny.safeParse({ fighters: [] }).success).toBe(true);
-    expect(SetFormationCommandAny.safeParse({ cells: [] }).success).toBe(true);
+    expect(SetFormationCommandAny.safeParse({ cells: [] }).success).toBe(false);
     expect(SetAttackFormationCommandAny.safeParse({ fighters: [] }).success).toBe(false);
     expect(SetAttackFormationCommandAny.safeParse({ fighters: [{ unit: 'levy', x: 1, y: 1 }] }).success).toBe(
       false,
@@ -241,17 +241,17 @@ describe('formation -> sim input', () => {
     expect(def.filter((f) => f.type === 'archer').every((f) => f.level === 3)).toBe(true);
     expect(def.filter((f) => f.type !== 'archer').every((f) => f.level === 1)).toBe(true);
   });
-  it('runs simulateCombatV6 deterministically for the same seed', () => {
+  it('runs simulateCombatHex deterministically for the same seed', () => {
     const input = {
       attacker: toCombatV6Side(fighters, { swordsman: 2 }, 'attacker'),
       defender: toCombatV6Side(fighters, {}, 'defender'),
       terrain: 'plain' as const,
       seed: 'fmv6',
     };
-    const a = simulateCombatV6(input);
-    const b = simulateCombatV6(input);
+    const a = simulateCombatHex(input);
+    const b = simulateCombatHex(input);
     expect(a.result).toEqual(b.result);
-    expect(a.log.frames.length).toBe(b.log.frames.length);
+    expect(a.log.events.length).toBe(b.log.events.length);
     expect(a.result.attacker.start).toBe(12);
     expect(a.result.defender.start).toBe(12);
   });

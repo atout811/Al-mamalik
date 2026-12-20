@@ -4,7 +4,6 @@
  */
 import { BUILDINGS, type BuildingId } from './config/buildings.ts';
 import { ARMY_ABROAD_UPKEEP_MULTIPLIER, ARMY_ABROAD_UPKEEP_RESOURCES } from './config/units.ts';
-import { REGION_DEFENCE } from './config/regionField.ts';
 import { RESOURCES, type ResourceId } from './config/resources.ts';
 import { MS_PER_HOUR } from './resources/currentAmount.ts';
 import { TERRAINS } from './config/terrain.ts';
@@ -73,7 +72,7 @@ export const ODDS_GLOSSARY: Readonly<Record<string, string>> = {
 /** Region stances for outposts (not the capital). */
 export const STANCE_WORDS: Readonly<Record<string, string>> = {
   hold: 'the garrison fights to the last man where it stands',
-  delay: `the garrison fights, then retreats to the nearest reachable friendly region at ${REGION_DEFENCE.fallbackLossPct}% losses`,
+  delay: 'the garrison fights, then retreats to the nearest reachable friendly region at 30% losses',
   ambush: 'the garrison hides and strikes first in forest and mountain regions',
 };
 

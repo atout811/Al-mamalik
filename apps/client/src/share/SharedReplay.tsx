@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { BattleReplayView } from '@mamalik/shared';
+import { isCombatHexLog, type BattleReplayView } from '@mamalik/shared';
 import { api } from '../api.ts';
-import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
+import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from '../ui/panel/shared.ts';
 
@@ -32,8 +32,17 @@ export function SharedReplay({ token }: { token: string }) {
     };
   }, [token]);
 
-  if (battle && battle.log?.sim_version >= 2)
-    return <ArenaPlayer battle={battle} viewer={null} publicPage shareToken={token} onClose={home} />;
+  if (battle && isCombatHexLog(battle.log))
+    return (
+      <ReplayPlayerV6
+        battle={battle}
+        log={battle.log}
+        viewer={null}
+        publicPage
+        shareToken={token}
+        onClose={home}
+      />
+    );
 
   const text = failed || battle ? 'اللينك ده مبقاش شغال، أو المعركة اتمسحت.' : 'بنجهّز الساحة…';
   return (

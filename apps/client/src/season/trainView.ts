@@ -4,10 +4,6 @@
  * The server re-checks every command with the same shared rules (`planTrain`, `planGarrisonMove`).
  */
 import {
-  BATTLE_SIM,
-  ALL_SIM_UNITS,
-  COUNTERS_V3,
-  SIM_UNITS,
   TRAIN_UNITS,
   maxBatch,
   planTrain,
@@ -21,10 +17,11 @@ import {
   type SimCounts,
   type SimUnit,
   type StockResource,
+  V6_TRAIN,
   V6_UNIT_NAMES,
   isV6Unit,
 } from '@mamalik/shared';
-import { allUnitsNow, isCombatV2, isCombatV3, isCombatV4, isCombatV5, isCombatV6 } from '../rules.ts';
+import { allUnitsNow, isCombatV6 } from '../rules.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { durationText, shortOf, stockNow, type Short } from './economyView.ts';
@@ -76,29 +73,12 @@ export function barracksLevel(r: MapViewRegion): number {
   return (r.slots ?? []).find((s) => s.building === 'barracks')?.level ?? 0;
 }
 
-/** The unit this one beats and the one that beats it (the sim's rock-paper-scissors); null when it has none. */
-export function counterOf(u: SimUnit): { beats: SimUnit | null; beatenBy: SimUnit | null } {
-  const beats = BATTLE_SIM.counters[u] ?? null;
-  const beatenBy = SIM_UNITS.find((o) => BATTLE_SIM.counters[o] === u) ?? null;
-  return { beats, beatenBy };
-}
-
-/** Multi-target counters for Combat V3 cards (falls back to single-target counterOf when combatV3 is off). */
-export function countersOf(
-  u: SimUnit,
-  combatV3 = false,
-): { beats: readonly SimUnit[]; beatenBy: readonly SimUnit[] } {
-  if (!combatV3) {
-    const { beats, beatenBy } = counterOf(u);
-    return { beats: beats ? [beats] : [], beatenBy: beatenBy ? [beatenBy] : [] };
-  }
-  const beats = COUNTERS_V3[u] ?? [];
-  const beatenBy = ALL_SIM_UNITS.filter((o) => (COUNTERS_V3[o] ?? []).includes(u));
-  return { beats, beatenBy };
+export function countersOf(_u: SimUnit, _combatV3 = false): { beats: readonly SimUnit[]; beatenBy: readonly SimUnit[] } {
+  return { beats: [], beatenBy: [] };
 }
 
 export const unitLockedText = (u: SimUnit): string =>
-  `يتفتح بثكنة مستوى ${arDigits(TRAIN_UNITS[u].unlockLevel)}`;
+  `يتفتح بثكنة مستوى ${arDigits(TRAIN_UNITS[u]?.unlockLevel ?? 1)}`;
 
 export function trainSummary(
   economy: KingdomEconomyView,
@@ -108,10 +88,16 @@ export function trainSummary(
   now: number,
   durationMultiplier = 1,
 ) {
-  const cost = trainCost(unit, count);
+  const def = TRAIN_UNITS[unit];
+  const cost = def
+    ? trainCost(unit, count)
+    : Object.fromEntries(
+        Object.entries(isV6Unit(unit) ? V6_TRAIN[unit].cost : {}).map(([k, v]) => [k, (v ?? 0) * count]),
+      );
+  const ms = def ? trainMs(unit, count, level) : (isV6Unit(unit) ? V6_TRAIN[unit].seconds : 60) * 1000 * count;
   return {
     cost,
-    durationMs: realMs(seasonClock(), trainMs(unit, count, level) * durationMultiplier),
+    durationMs: realMs(seasonClock(), ms * durationMultiplier),
     short: shortOf(economy, cost, now) as Short[],
   };
 }
@@ -128,7 +114,8 @@ export function affordableCount(
     number
   >;
   let n = maxBatch(level);
-  for (const [r, each] of Object.entries(TRAIN_UNITS[unit].cost)) {
+  const unitCost = TRAIN_UNITS[unit]?.cost ?? (isV6Unit(unit) ? V6_TRAIN[unit].cost : {});
+  for (const [r, each] of Object.entries(unitCost)) {
     if (each) n = Math.min(n, Math.floor(have[r as StockResource] / each));
   }
   return Math.max(0, n);
@@ -147,10 +134,10 @@ export function trainBlocker(
     barracksLevel: barracksLevel(r),
     unit,
     count,
-    combatV2: isCombatV2(),
-    combatV3: isCombatV3(),
-    combatV4: isCombatV4(),
-    combatV5: isCombatV5(),
+    combatV2: false,
+    combatV3: false,
+    combatV4: false,
+    combatV5: false,
     running: mine.some((t) => t.status === 'in_progress'),
     waiting: mine.filter((t) => t.status === 'queued').length,
   });

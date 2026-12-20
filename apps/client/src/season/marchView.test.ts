@@ -304,13 +304,13 @@ describe('attack action on a foreign card', () => {
     }) as unknown as SeasonMapView;
 
   it('attacks from the reaching region with the most soldiers', () => {
-    const map = base({ home: { garrison: { levy: 5 } }, north: { garrison: { levy: 20 } } });
+    const map = base({ home: { garrison: { swordsman: 5 } }, north: { garrison: { swordsman: 20 } } });
     const withArmies = {
       ...map,
       armies: [
-        army('small', { mine: true, status: 'idle', regionId: 'home', units: { levy: 5 } }),
-        army('big', { mine: true, status: 'idle', regionId: 'north', units: { levy: 20 } }),
-        army('away', { mine: true, status: 'returning', regionId: 'home', units: { levy: 100 } }),
+        army('small', { mine: true, status: 'idle', regionId: 'home', units: { swordsman: 5 } }),
+        army('big', { mine: true, status: 'idle', regionId: 'north', units: { swordsman: 20 } }),
+        army('away', { mine: true, status: 'returning', regionId: 'home', units: { swordsman: 100 } }),
       ],
     };
     expect(attackOption(withArmies, 'bandit')).toEqual({
@@ -321,8 +321,8 @@ describe('attack action on a foreign card', () => {
   });
   it('allows attacking directly from region forces and flags returning-only forces as unavailable', () => {
     const withRegionForces = {
-      ...base({ home: { garrison: { levy: 50 } } }),
-      armies: [army('away', { mine: true, status: 'returning', units: { levy: 50 } })],
+      ...base({ home: { garrison: { swordsman: 50 } } }),
+      armies: [army('away', { mine: true, status: 'returning', units: { swordsman: 50 } })],
     };
     expect(attackOption(withRegionForces, 'bandit')).toEqual({
       kind: 'attack',
@@ -351,18 +351,18 @@ import { leavesEmpty, safeSend, stayingHome } from './marchView.ts';
 
 describe('safe send default', () => {
   it('sends 60% of each unit and leaves the rest', () => {
-    const g = { levy: 10, archer: 5 };
-    expect(safeSend(g)).toEqual({ levy: 6, archer: 3 });
+    const g = { swordsman: 10, archer: 5 };
+    expect(safeSend(g)).toEqual({ swordsman: 6, archer: 3 });
     expect(stayingHome(g, safeSend(g))).toBe(6);
   });
   it('one soldier still goes (the warning then asks)', () => {
-    const g = { levy: 1 };
-    expect(safeSend(g)).toEqual({ levy: 1 });
+    const g = { swordsman: 1 };
+    expect(safeSend(g)).toEqual({ swordsman: 1 });
     expect(leavesEmpty(g, safeSend(g))).toBe(true);
   });
   it('leavesEmpty only when nothing stays', () => {
-    expect(leavesEmpty({ levy: 4 }, { levy: 4 })).toBe(true);
-    expect(leavesEmpty({ levy: 4 }, { levy: 3 })).toBe(false);
+    expect(leavesEmpty({ swordsman: 4 }, { swordsman: 4 })).toBe(true);
+    expect(leavesEmpty({ swordsman: 4 }, { swordsman: 3 })).toBe(false);
     expect(leavesEmpty({}, {})).toBe(false);
   });
 });
@@ -409,9 +409,6 @@ describe('Combat V6 march sheet helpers', () => {
     expect(stayingHome(g, c({ shieldbearer: 1, sapper: 2 }))).toBe(7);
     expect(countTotal(g)).toBe(10);
     expect(leavesEmpty(g, g)).toBe(true);
-  });
-  it('V2-V5 rosters ignore V6-only ids as before', () => {
-    expect(stayingHome({ levy: 3, hakim: 5 } as never, {})).toBe(3);
   });
   it('outcome hint: occupy for plain land, loot only for a core', () => {
     expect(v6OutcomeHint({ ownerId: 'k2' })).toBe('لو كسبت هتاخد الإقليم');

@@ -98,19 +98,13 @@ const richStock = (kingdomId: string) =>
   );
 
 describe('combatV6 flag', () => {
-  it('is exclusive with V2..V5 in both directions', async () => {
-    await setup({ combatV5: true }, false);
+  it('always enables combatV6', async () => {
+    await setup({}, false);
     const set = async (payload: object) =>
       (await app.inject({ method: 'POST', url: `/rooms/${roomId}/settings`, headers: as(A), payload })).json()
         .room.season;
     const s = await set({ combatV6: true });
     expect(s.combatV6).toBe(true);
-    expect(s.combatV5).toBeUndefined();
-    const t = await set({ combatV4: true });
-    expect(t.combatV4).toBe(true);
-    expect(t.combatV6).toBeUndefined();
-    const u = await set({ combatV6: false });
-    expect(u.combatV6).toBeUndefined();
   });
 
   it('rejects a non-boolean flag', async () => {
@@ -161,15 +155,6 @@ describe('V6 training', () => {
       [regionId],
     );
     expect(rows.find((r) => r.unit_type === 'hakim')?.count).toBe(3);
-  });
-
-  it('an old season refuses the V6-only units', async () => {
-    await setup({ combatV5: true });
-    const { regionId, kingdomId } = await capitalWithBarracks();
-    await richStock(kingdomId);
-    for (const unit of ['shieldbearer', 'halberdier', 'sapper', 'hakim'])
-      expect((await post('train', { regionId, unit, count: 1 })).json().error).toBe('unit_unavailable');
-    expect((await post('train', { regionId, unit: 'archer', count: 1 })).statusCode).toBe(200);
   });
 });
 
@@ -240,7 +225,7 @@ describe('V6 unit levels', () => {
     void HOUR;
   });
 
-  it('refuses an old unit, a bad body, too little stock and a non-V6 season', async () => {
+  it('refuses an old unit and too little stock', async () => {
     await setup({ combatV6: true });
     const { kingdomId } = await capitalWithBarracks();
     expect((await post('units/upgrade', { unit: 'levy' })).statusCode).toBe(400);
@@ -249,10 +234,5 @@ describe('V6 unit levels', () => {
       new Date(clock).toISOString(),
     ]);
     expect((await post('units/upgrade', { unit: 'archer' })).json().error).toBe('not_enough_resources');
-    await db.close();
-    db = undefined as unknown as TestDb;
-    await setup({ combatV5: true });
-    await capitalWithBarracks();
-    expect((await post('units/upgrade', { unit: 'archer' })).json().error).toBe('not_combat_v6');
   });
 });

@@ -1,32 +1,21 @@
 /** Hostile marches, battle resolution and returns for persistent armies. */
 import { randomUUID } from 'node:crypto';
 import {
-  ARENA_TERRAIN,
   afterNightTruce,
   simulateCombatHex,
   v6BattleTerrain,
-  BATTLE_SIM_V4,
-  BATTLE_SIM_V5,
-  COHESION,
   MARCH_RULES,
   STOCK_RESOURCES,
   addStock,
   addAwakeGameTime,
   armyMarchSpeed,
-  afterFight,
-  paidDefenceSurvivors,
   armyPositionAt,
   armyTotal,
-  arenaForRegion,
   buildRefund,
   carryCapacity,
   droppedLevel,
   dominantArmyUnit,
-  expandTemplate,
-  expandTemplateV5,
   findRoute,
-  isSimV4Log,
-  isSimV5Log,
   lootPlan,
   legEndsAt,
   pathHours,
@@ -40,18 +29,10 @@ import {
   returnArrival,
   roundArmySize,
   sizeBucket,
-  simulateBattle,
-  simulateBattleV4,
-  simulateBattleV5,
   spendStock,
   stabilizingUntil,
   stockAt,
-  survivorsOf,
-  validateFormation,
-  validateFormationV5,
   warningMessage,
-  type FormationCell,
-  type FormationCellV5,
   type MapArmyView,
   type MarchDrag,
   type MarchLeg,
@@ -65,27 +46,18 @@ import {
   type PreviewMarchCommand,
   type StartMarchCommand,
   type AttackArmyCommand,
-  type TemplateCell,
-  type TemplateCellV5,
   type TerrainId,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { defendingAid, recallAidAfterOccupation, settleAid, warnDefensiveAllies } from './aid.ts';
+import { warnDefensiveAllies } from './aid.ts';
 import { campaignForBattle, confirmCampaignMarch, withdrawCampaignMarch } from './campaigns.ts';
 import { newSeed, recordBattle } from './battles.ts';
 import { advanceLane, cancelBuildsForTarget, lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { cancelTrainingIn } from './train.ts';
 import { passageOwners } from './passage.ts';
 import { refreshSightings } from './seasonMap.ts';
-import {
-  resolveArmyAttack,
-  resolveArmyAttackV5,
-  resolveRegionDefence,
-  resolveRegionDefenceV5,
-  reserveAidV5,
-} from './formations.ts';
 import {
   assertUnitIdsForSeason,
   marchFormationV6,
@@ -104,16 +76,7 @@ import {
 } from './arrivalV6.ts';
 import { addInbox, resolveWarning } from './inbox.ts';
 import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
-import {
-  seasonBattleSim,
-  seasonClock,
-  seasonClashClock,
-  seasonIsCombatV2,
-  seasonIsCombatV3,
-  seasonIsCombatV4,
-  seasonIsCombatV5,
-  seasonIsCombatV6,
-} from './clock.ts';
+import { seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
 import { assertMarchUnshielded, betrayPact, findActivePact } from './politics.ts';
@@ -700,17 +663,8 @@ export async function startMarch(
         ? (Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts)
         : await armyUnits(tx, cmd.armyId);
     if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
-    const combatV2 = await seasonIsCombatV2(tx, seasonId);
-    const combatV3 = await seasonIsCombatV3(tx, seasonId);
-    const combatV4 = await seasonIsCombatV4(tx, seasonId);
-    const combatV5 = await seasonIsCombatV5(tx, seasonId);
     const combatV6 = await seasonIsCombatV6(tx, seasonId);
-    // Cavalry is one of the seven V6 types (V6 refuses catapults through the unit-id check below).
-    if (
-      ((units.catapult ?? 0) > 0 && !combatV2 && !combatV3 && !combatV4 && !combatV5) ||
-      ((units.cavalry ?? 0) > 0 && !combatV3 && !combatV4 && !combatV5 && !combatV6)
-    )
-      throw new ApiError(409, 'unit_unavailable');
+    if ((units.catapult ?? 0) > 0) throw new ApiError(409, 'unit_unavailable');
 
     // The road: adjacent, or a path through own regions (the target is the only foreign stop).
     const clash = await seasonClashClock(tx, seasonId);
@@ -756,58 +710,10 @@ export async function startMarch(
       burnTarget = cmd.burnTarget;
     }
 
-    // Combat V6: V6 ids only, an army of at most 12, formation = single fighters (validated by the V6 schema rules).
+    // Combat Hex: V6 ids only, an army of at most 12, formation = single fighters.
     await assertUnitIdsForSeason(tx, seasonId, Object.keys(units));
-    if (combatV6 && cmd.formation && 'cells' in cmd.formation) throw new ApiError(409, 'formation_bad_cell');
-    if (!combatV6 && cmd.formation && 'fighters' in cmd.formation)
-      throw new ApiError(409, 'formation_bad_cell');
-    let v6Cells: Record<string, unknown>[] | null = null;
-    if (combatV6) {
-      const f = await marchFormationV6(
-        tx,
-        kingdomId,
-        units,
-        cmd.formation && !('cells' in cmd.formation) ? cmd.formation : undefined,
-      );
-      v6Cells = f ? f.map(toStoredFighterV6) : null;
-    }
-    let cells: FormationCell[] | FormationCellV5[] | null = null;
-    if (!combatV6) {
-      // The arena the attack would be fought on (Combat V5 formations are placed on its ground).
-      const arena = combatV5 ? arenaForRegion(seasonId, target) : null;
-      if (cmd.formation && 'templateId' in cmd.formation) {
-        const [t] = await tx.query<{ cells: TemplateCell[] | TemplateCellV5[] }>(
-          `select cells from formation_templates where id = $1 and kingdom_id = $2 and kind = 'attack'`,
-          [cmd.formation.templateId, kingdomId],
-        );
-        if (!t) throw new ApiError(409, 'attack_template_not_found');
-        cells = arena
-          ? expandTemplateV5(arena, 'attacker', t.cells as TemplateCellV5[], units)
-          : expandTemplate(t.cells as TemplateCell[], units, { kind: 'attack', fullDeployment: combatV4 });
-      } else if (cmd.formation) {
-        cells = (cmd.formation as { cells: FormationCell[] | FormationCellV5[] }).cells;
-      }
-      if (cells && cells.some((c) => 'x' in c !== combatV5)) throw new ApiError(409, 'formation_bad_cell');
-      if (cells && arena) {
-        const problem = validateFormationV5({
-          arena,
-          kind: 'attack',
-          cells: cells as FormationCellV5[],
-          available: units,
-        });
-        if (problem) throw new ApiError(409, problem);
-      } else if (cells) {
-        const problem = validateFormation({
-          kind: 'attack',
-          cells: cells as FormationCell[],
-          available: units,
-          combatV2,
-          combatV3,
-          combatV4,
-        });
-        if (problem) throw new ApiError(409, problem);
-      }
-    }
+    const f = await marchFormationV6(tx, kingdomId, units, cmd.formation);
+    const storedCells = f ? f.map(toStoredFighterV6) : null;
 
     const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, home, units, now);
     const clock = await seasonClock(tx, seasonId);
@@ -872,7 +778,6 @@ export async function startMarch(
         redirect?.startFraction ?? 0,
       ],
     );
-    const storedCells = v6Cells ?? cells;
     if (returning && !storedCells) await tx.query('delete from formations where army_id = $1', [armyId]);
     if (storedCells)
       await tx.query(
@@ -1410,9 +1315,13 @@ export async function completeArrival(
   ]);
   if (!region) throw new Error('army_arrives: target region vanished');
 
-  // The region became ours meanwhile: no fight, the army just stays there.
+  // The region became ours meanwhile: no fight, the army just stays there (respecting the V6 18-cap).
   if (region.owner_kingdom_id === a.kingdom_id) {
-    await standArmy(tx, a, region.id, firesAt);
+    if (await seasonIsCombatV6(tx, a.season_id)) {
+      await settleArmyV6(tx, a, region.id, units, firesAt);
+    } else {
+      await standArmy(tx, a, region.id, firesAt);
+    }
     await depositCargo(tx, a, firesAt);
     await resolveWarning(tx, tripRef(a), firesAt);
     await recomputeEconomy(tx, a.kingdom_id, firesAt);
@@ -1439,274 +1348,7 @@ export async function completeArrival(
       });
     return;
   }
-  if (await seasonIsCombatV6(tx, a.season_id)) {
-    await completeArrivalV6(tx, a, region, units, payload, firesAt);
-    return;
-  }
-  await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
-  const isV5 = await seasonIsCombatV5(tx, a.season_id);
-  const isV4 = !isV5 && (await seasonIsCombatV4(tx, a.season_id));
-  const aid = guardRemaining ? await defendingAid(tx, region.id, firesAt) : undefined;
-  let aidDeployed = false;
-  const seed = newSeed();
-  const simCfg = isV4 || isV5 ? undefined : await seasonBattleSim(tx, a.season_id);
-  // Every battle of the season (march, raid, bandits, daily clash) uses the season's ruleset.
-  let defence: { militia: number; fortLevel: number };
-  let fought:
-    | ReturnType<typeof simulateBattle>
-    | ReturnType<typeof simulateBattleV4>
-    | ReturnType<typeof simulateBattleV5>;
-  if (isV5) {
-    const d5 = await resolveRegionDefenceV5(tx, region.id, guardRemaining?.get(region.id));
-    defence = d5;
-    const attack = await resolveArmyAttackV5(tx, a.id, d5.arena);
-    const arena = aid ? { ...d5.arena, squadCap: d5.arena.squadCap + 1 } : d5.arena;
-    const side = aid ? reserveAidV5(arena, d5.side, aid, d5.militia) : d5.side;
-    aidDeployed = Boolean(aid);
-    fought = simulateBattleV5(attack, side, arena, seed);
-  } else {
-    const attack = await resolveArmyAttack(tx, a.id);
-    const d = await resolveRegionDefence(tx, region.id, guardRemaining?.get(region.id));
-    defence = d;
-    const arena = { terrain: ARENA_TERRAIN[region.terrain], fortLevel: d.fortLevel, fordKey: region.id };
-    let side = d.side;
-    if (aid) {
-      const board = isV4 ? BATTLE_SIM_V4.base.board : simCfg?.board;
-      if (!board) throw new Error('missing battle board for aid placement');
-      const { rows, cols } = board;
-      const col = Math.floor(aid.slot / rows);
-      const row = aid.slot % rows;
-      const canPlace = col < cols;
-      const local = canPlace
-        ? side.squads.map((s) => (s.col === col && s.row === row ? { ...s, col: null, row: null } : s))
-        : side.squads;
-      side = {
-        ...side,
-        squads: [
-          { unit: aid.unit, size: aid.count, col: canPlace ? col : null, row: canPlace ? row : null },
-          ...local,
-        ],
-      };
-      aidDeployed = true;
-    }
-    fought = isV4
-      ? simulateBattleV4(
-          attack,
-          side,
-          arena,
-          seed,
-          aid ? { ...BATTLE_SIM_V4, maxSquadsPerSide: BATTLE_SIM_V4.maxSquadsPerSide + 1 } : undefined,
-        )
-      : simulateBattle(
-          attack,
-          side,
-          arena,
-          seed,
-          aid && simCfg ? { ...simCfg, maxSquads: simCfg.maxSquads + 1 } : simCfg,
-        );
-  }
-  const won = fought.result.winner === 'attacker';
-  const attackerLeft = afterFight(units, fought.result.attacker.start, survivorsOf(fought.result.attacker));
-  const garrison = await regionTroops(tx, region.id);
-  let defenderLeft = survivorsOf(fought.result.defender);
-  let aidAlive = aid?.count ?? 0;
-  if (guardRemaining) {
-    // The guard is appended after regular garrison squads (or is the whole defence if empty).
-    // Track per-squad alive & active state across logged deaths, heals, routs, and cohesion break pursuit,
-    // not a proportional approximation of real levy.
-    let guardStart = defence.militia;
-    const guardSquads = new Map<number, { alive: number; active: boolean }>();
-    for (const s of [...fought.log.squads].reverse()) {
-      if (s.side !== 'defender' || guardStart <= 0) continue;
-      guardSquads.set(s.id, { alive: s.size, active: true });
-      guardStart -= s.size;
-    }
-    if (guardStart !== 0) throw new Error('daily_clash: guard allocation mismatch');
-    const aidSquad = aidDeployed ? fought.log.squads.find((s) => s.side === 'defender') : undefined;
-    const trackedAid = aidSquad ? { alive: aidSquad.size, active: true } : undefined;
-    if (aidSquad && trackedAid) guardSquads.set(aidSquad.id, trackedAid);
-    if (isSimV4Log(fought.log) || isSimV5Log(fought.log)) {
-      // V4 and V5 logs share the event kinds used here (hit.killed, heal.back, death, rout, break).
-      const pursuit = isSimV5Log(fought.log)
-        ? BATTLE_SIM_V5.cohesion.pursuit
-        : BATTLE_SIM_V4.cohesion.pursuit;
-      for (const e of fought.log.events) {
-        if (e.kind === 'hit') {
-          const g = guardSquads.get(e.target);
-          if (g) g.alive -= e.killed;
-        } else if (e.kind === 'heal') {
-          const g = guardSquads.get(e.target);
-          if (g) g.alive += e.back;
-        } else if (e.kind === 'death') {
-          const g = guardSquads.get(e.s);
-          if (g) {
-            g.alive = 0;
-            g.active = false;
-          }
-        } else if (e.kind === 'rout') {
-          const g = guardSquads.get(e.s);
-          if (g) g.active = false;
-        } else if (e.kind === 'break' && e.side === 'defender') {
-          for (const g of guardSquads.values()) {
-            if (g.active && g.alive > 0) g.alive -= Math.round(g.alive * pursuit);
-          }
-        }
-      }
-    } else {
-      const pursuit = simCfg?.experiment?.cohesion
-        ? (simCfg.experiment.cohesionParams?.pursuit ?? COHESION.pursuit)
-        : 0;
-      for (const round of fought.log.rounds)
-        for (const e of round) {
-          if (e.t === 'hit') {
-            const g = guardSquads.get(e.to);
-            if (g) g.alive -= e.kill;
-          } else if (e.t === 'heal') {
-            const g = guardSquads.get(e.to);
-            if (g) g.alive += e.back;
-          } else if (e.t === 'die') {
-            const g = guardSquads.get(e.s);
-            if (g) {
-              g.alive = 0;
-              g.active = false;
-            }
-          } else if (e.t === 'rout') {
-            const g = guardSquads.get(e.s);
-            if (g) g.active = false;
-          } else if (e.t === 'break' && e.side === 'defender') {
-            for (const g of guardSquads.values()) {
-              if (g.active && g.alive > 0) g.alive -= Math.round(g.alive * pursuit);
-            }
-          }
-        }
-    }
-    if (aid && aidSquad && trackedAid) {
-      guardSquads.delete(aidSquad.id);
-      aidAlive = trackedAid.alive;
-      defenderLeft = { ...defenderLeft, [aid.unit]: (defenderLeft[aid.unit] ?? 0) - aidAlive };
-    }
-    let guardAlive = 0;
-    for (const g of guardSquads.values()) guardAlive += g.alive;
-    if (guardAlive < 0 || guardAlive > defence.militia)
-      throw new Error('daily_clash: invalid guard survivors');
-    guardRemaining.set(region.id, guardAlive);
-    defenderLeft = { ...defenderLeft, levy: Math.max(0, (defenderLeft.levy ?? 0) - guardAlive) };
-  }
-  const paidStart = { ...fought.result.defender.start };
-  if (aid && aidDeployed) paidStart[aid.unit] = (paidStart[aid.unit] ?? 0) - aid.count;
-  const defenderSurvivors = guardRemaining
-    ? afterFight(garrison, { ...paidStart, levy: (paidStart.levy ?? 0) - defence.militia }, defenderLeft)
-    : paidDefenceSurvivors(garrison, fought.result.defender.start, defenderLeft, defence.militia);
-  const occupied = won && a.goal === 'occupy';
-  if (aid) await settleAid(tx, aid, aidAlive, occupied, firesAt);
-  if (occupied) guardRemaining?.set(region.id, 0);
-  if (!occupied || defenderId) {
-    const retreat = occupied && defenderId ? await homeRegion(tx, defenderId, []) : undefined;
-    await settleDefenders(tx, region.id, occupied && !retreat ? {} : defenderSurvivors, firesAt, retreat);
-  }
-  if (occupied) await tx.query('delete from garrisons where region_id = $1', [region.id]);
-
-  const effect: Record<string, unknown> = {};
-  const campaign = await campaignForBattle(tx, a.leg_id);
-  if (campaign) effect.campaignId = campaign;
-  if (aid && aidDeployed) {
-    effect.aid = {
-      senderId: aid.sender_id,
-      unit: aid.unit,
-      dispatched: aid.count,
-      lost: aid.count - aidAlive,
-    };
-  }
-  let loot: Record<string, number> = {};
-  if (won && a.goal === 'raid' && a.raid_action === 'loot' && defenderId) {
-    const stock = await lockStock(tx, defenderId);
-    const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
-    loot = {
-      ...lootPlan(stockAt(stock, firesAt), Math.max(0, carryCapacity(attackerLeft) - alreadyCarried)),
-    };
-    if (Object.keys(loot).length) {
-      await writeStock(tx, defenderId, spendStock(stock, loot, firesAt));
-      effect.loot = loot;
-    }
-  }
-  if (won && a.goal === 'raid' && a.raid_action === 'burn' && a.raid_target) {
-    const burned = await burn(tx, region.id, a.raid_target, firesAt);
-    if (burned) effect.burned = burned;
-  }
-  if (occupied) {
-    await occupy(tx, a.season_id, region.id, a.kingdom_id, firesAt, defenderId);
-    await recallAidAfterOccupation(tx, region.id, firesAt);
-    effect.occupied = true;
-    if (defenderId) await rerouteOrphanedReturns(tx, defenderId, firesAt);
-  }
-
-  const battleId = await recordBattle(tx, {
-    seasonId: a.season_id,
-    kind: 'march',
-    regionId: region.id,
-    armyId: a.id,
-    attackerKingdomId: a.kingdom_id,
-    defenderKingdomId: defenderId,
-    goal: a.goal ?? 'occupy',
-    winner: fought.result.winner,
-    effect,
-    seed,
-    log: fought.log,
-    foughtAt: firesAt,
-  });
-
-  // The army: it stays as the new garrison, goes home with its loot, or is gone.
-  await setArmyUnits(tx, a.id, attackerLeft);
-  if (!armyTotal(attackerLeft)) {
-    await retireArmy(tx, a.id, firesAt);
-  } else if (occupied) {
-    await standArmy(tx, a, region.id, firesAt);
-    await depositCargo(tx, a, firesAt);
-  } else {
-    await sendHomeFromTarget(tx, a, firesAt, loot);
-  }
-  await recomputeEconomy(tx, a.kingdom_id, firesAt);
-  if (defenderId) await recomputeEconomy(tx, defenderId, firesAt);
-
-  await resolveWarning(tx, tripRef(a), firesAt);
-  const names = await tx.query<{ id: string; name: string }>(
-    'select id, name from kingdoms where id = any($1::uuid[])',
-    [[a.kingdom_id, ...(defenderId ? [defenderId] : [])]],
-  );
-  const nameOf = (id: string | null) => names.find((n) => n.id === id)?.name ?? null;
-  const link = `/?battle=${battleId}`;
-  const sides: [string | null, 'attacker' | 'defender'][] = [
-    [a.kingdom_id, 'attacker'],
-    [defenderId, 'defender'],
-  ];
-  for (const [kingdom, role] of sides) {
-    const player = await playerOf(tx, kingdom);
-    if (!player) continue;
-    const mine = fought.result.winner === role;
-    await addInbox(
-      tx,
-      kingdom,
-      'battle',
-      battleId,
-      {
-        battleId,
-        regionId: region.id,
-        regionName: region.name,
-        role,
-        opponentName: role === 'attacker' ? nameOf(defenderId) : nameOf(a.kingdom_id),
-        won: mine,
-        regionChange: occupied ? (role === 'attacker' ? 'gained' : 'lost') : null,
-        ...(effect.loot ? { loot: effect.loot } : {}),
-        ...(effect.burned ? { burned: effect.burned } : {}),
-      },
-      firesAt,
-    );
-    await enqueuePush(tx, player, {
-      title: 'معركة خلصت',
-      body: `${mine ? 'كسبت' : 'خسرت'} معركة ${region.name}. اتفرج على الإعادة`,
-      url: link,
-    });
-  }
+  await completeArrivalV6(tx, a, region, units, payload, firesAt);
 }
 
 /**
@@ -1734,7 +1376,7 @@ async function completeArrivalV6(
     const clock = await seasonClock(tx, a.season_id);
     const at = clock.truce && defenderId ? afterNightTruce(until) : until;
     const ev = await schedule(tx, a.season_id, ARMY_ARRIVES_EVENT, payload, at, `army_arrives:${tripRef(a)}:p${until}`);
-    await tx.query('update armies set scheduled_event_id = $2 where id = $1', [a.id, ev]);
+    await tx.query('update armies set scheduled_event_id = $2, arrives_at = $3 where id = $1', [a.id, ev, iso(at)]);
     return;
   }
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
@@ -1833,11 +1475,8 @@ async function completeArrivalV6(
   if (!armyTotal(attackerLeft)) {
     await retireArmy(tx, a.id, firesAt);
   } else if (occupied) {
-    // Survivors become the garrison (the region was just emptied, so they fit; the cap is enforced anyway).
-    const around = await connectedOwnRegions(tx, a.season_id, a.kingdom_id, region.id);
-    await placeUnderCap(tx, [region.id, ...around], attackerLeft, firesAt);
-    await setArmyUnits(tx, a.id, {});
-    await retireArmy(tx, a.id, firesAt);
+    // Survivors become the garrison (respecting the 18-cap; any overflow stays as a standing army, never lost).
+    await settleArmyV6(tx, a, region.id, attackerLeft, firesAt);
     await depositCargo(tx, a, firesAt);
   } else {
     await sendHomeFromTarget(tx, a, firesAt, loot);
@@ -1894,6 +1533,27 @@ async function completeArrivalV6(
 // return
 // ----------------------------------------------------------------------------------------------
 
+async function settleArmyV6(
+  tx: Queryable,
+  a: ArmyRow,
+  home: string,
+  units: SimCounts,
+  at: UtcMillis,
+): Promise<void> {
+  const around = await connectedOwnRegions(tx, a.season_id, a.kingdom_id, home);
+  const { left } = await placeUnderCap(tx, [home, ...around], units, at);
+  await setArmyUnits(tx, a.id, left);
+  if (armyTotal(left) > 0) {
+    await tx.query(
+      `update armies set status = 'standing', region_id = $2, abroad = false, scheduled_event_id = null
+       where id = $1`,
+      [a.id, home],
+    );
+  } else {
+    await retireArmy(tx, a.id, at);
+  }
+}
+
 async function depositCargo(tx: Queryable, a: ArmyRow, at: UtcMillis) {
   const cargo = a.cargo ?? {};
   const gain = Object.fromEntries(
@@ -1902,6 +1562,7 @@ async function depositCargo(tx: Queryable, a: ArmyRow, at: UtcMillis) {
   if (Object.keys(gain).length) {
     const stock = await lockStock(tx, a.kingdom_id);
     await writeStock(tx, a.kingdom_id, addStock(stock, gain, at));
+    await tx.query("update armies set cargo = '{}' where id = $1", [a.id]);
   }
   return gain;
 }
@@ -1923,16 +1584,7 @@ export async function completeReturn(
   if (settled && (await seasonIsCombatV6(tx, a.season_id))) {
     // Combat V6: a barracks holds 18. Fill home, then the nearest connected own regions; what finds no room stays
     // home as a standing (free) army, never lost.
-    const around = await connectedOwnRegions(tx, a.season_id, a.kingdom_id, home);
-    const { left } = await placeUnderCap(tx, [home, ...around], units, firesAt);
-    await setArmyUnits(tx, a.id, left);
-    if (armyTotal(left) > 0) {
-      await tx.query(
-        `update armies set status = 'standing', region_id = $2, abroad = false, scheduled_event_id = null
-         where id = $1`,
-        [a.id, home],
-      );
-    } else await retireArmy(tx, a.id, firesAt);
+    await settleArmyV6(tx, a, home, units, firesAt);
   } else if (settled) await standArmy(tx, a, home, firesAt);
   else await retireArmy(tx, a.id, firesAt);
   const gain = settled ? await depositCargo(tx, a, firesAt) : {};

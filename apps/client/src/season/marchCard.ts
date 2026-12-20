@@ -11,9 +11,7 @@ import {
   MARCH_RULES,
   NIGHT_TRUCE,
   realHoursMs,
-  type FormationCell,
-  type FormationCellV5,
-  type FormationTemplateView,
+  type FormationTemplateViewV6,
   type MapArmyView,
   type MapWarningView,
   type MarchDrag,
@@ -50,8 +48,7 @@ import { unitsLine } from './armyCard.ts';
 export type MarchFormation =
   | { kind: 'auto' }
   | { kind: 'template'; id: string }
-  | { kind: 'cells'; cells: FormationCell[] | FormationCellV5[] }
-  /** Combat V6: up to 12 single fighters in my own deploy frame. */
+  /** Combat Hex: up to 12 single fighters in my own deploy frame. */
   | { kind: 'fighters'; fighters: FormationFighterV6[] };
 
 export type MarchDraft = {
@@ -89,7 +86,7 @@ export type MarchUi = {
   canChangeTarget: boolean;
   /** The army being sent (army mode): shown as one line instead of the region's unit steppers. */
   army?: MapArmyView;
-  templates: readonly FormationTemplateView[];
+  templates: readonly FormationTemplateViewV6[];
   now: number;
   busy: boolean;
   onChooseSource: () => void;
@@ -323,8 +320,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
           onTap: () => ui.onFormation({ kind: 'template', id: t.id }),
         })),
         {
-          label: d.formation.kind === 'cells' || d.formation.kind === 'fighters' ? 'بإيدك ✓' : 'رتّبها بإيدك',
-          on: d.formation.kind === 'cells' || d.formation.kind === 'fighters',
+          label: d.formation.kind === 'fighters' ? 'بإيدك ✓' : 'رتّبها بإيدك',
+          on: d.formation.kind === 'fighters',
           onTap: () => ui.onEditFormation(),
         },
       ],

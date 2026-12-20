@@ -3,41 +3,29 @@ import {
   autoFormationV6,
   effectLinesV6,
   inboxText,
-  isCombatV6Log,
+  isCombatHexLog,
   objectiveLinesV6,
   publicEffect,
-  simulateCombatV6,
+  simulateCombatHex,
   todayObjectivesV6,
   toCombatV6Side,
   type BattleReplayView,
-  type CombatV6Log,
+  type CombatHexLog,
   type InboxItemView,
   type ScoreV6View,
 } from '@mamalik/shared';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
-import {
-  TELEPORT_STEP,
-  advance,
-  buildTrack,
-  frameIndexAt,
-  logDuration,
-  momentsAt,
-  MAX_STEP_MS,
-  REMAINS_MS,
-  sampleAt,
-  walkBob,
-} from './logPlayback.ts';
 import { resultCardV6, shareMessageV6 } from './resultV6.ts';
 import { breakdownLine, objectiveRows, scoreSummary } from './scoreViewV6.ts';
 
 const f = autoFormationV6({ shieldbearer: 2, swordsman: 2, halberdier: 2, cavalry: 2, archer: 2, sapper: 1, hakim: 1 });
-const fought = simulateCombatV6({
+const fought = simulateCombatHex({
   attacker: toCombatV6Side(f, {}, 'attacker'),
   defender: toCombatV6Side(f, {}, 'defender'),
   terrain: 'forest',
   seed: 'replay-test',
 });
-const log: CombatV6Log = fought.log;
+const log: CombatHexLog = fought.log;
 const view = (effect: BattleReplayView['effect'], over: Partial<BattleReplayView> = {}): BattleReplayView => ({
   id: 'b1',
   kind: 'march',
@@ -48,99 +36,32 @@ const view = (effect: BattleReplayView['effect'], over: Partial<BattleReplayView
   goal: 'occupy',
   effect,
   foughtAt: 0,
-  log: log as unknown as BattleReplayView['log'],
+  log,
   ...over,
 });
 
-describe('log interpolation', () => {
-  const track = buildTrack(log);
-  it('hits the frame values exactly and lies between frames halfway', () => {
-    const [t0, a] = log.frames[2]!;
-    const [t1, b] = log.frames[3]!;
-    const at0 = sampleAt(log, track, t0);
-    expect(at0[0]!.x).toBeCloseTo(a[0]![0], 5);
-    const mid = sampleAt(log, track, (t0 + t1) / 2);
-    const u = a.findIndex((r, i) => (r[4] & 1) !== 0 && (b[i]![4] & 1) !== 0 && r[0] !== b[i]![0]);
-    expect(u).toBeGreaterThanOrEqual(0);
-    // The path is a smooth curve through the frames: halfway is near the straight midpoint, not on it.
-    const lo = Math.min(a[u]![0], b[u]![0]);
-    const hi = Math.max(a[u]![0], b[u]![0]);
-    expect(mid[u]!.x).toBeGreaterThan(lo - (hi - lo) * 0.25);
-    expect(mid[u]!.x).toBeLessThan(hi + (hi - lo) * 0.25);
-    expect(mid[u]!.hp).toBeCloseTo((a[u]![2] + b[u]![2]) / 2, 5);
+describe('Hex replay card and effects', () => {
+  it('recognizes Hex logs', () => {
+    expect(isCombatHexLog(log)).toBe(true);
+    expect(isCombatHexLog({ sim_version: 10, frames: [] })).toBe(false);
   });
-  it('clamps before the start and after the end', () => {
-    expect(sampleAt(log, track, -500)[0]!.x).toBe(log.frames[0]![1][0]![0]);
-    const end = logDuration(log);
-    expect(sampleAt(log, track, end + 9999)[0]!.x).toBe(log.frames.at(-1)![1][0]![0]);
-    expect(frameIndexAt(log, end + 1)).toBe(log.frames.length - 1);
-    expect(frameIndexAt(log, 0)).toBe(0);
-  });
-  it('travel never decreases and a standing unit does not bob', () => {
-    for (let i = 1; i < track.travel.length; i += 1)
-      track.travel[i]!.forEach((d, u) => expect(d).toBeGreaterThanOrEqual(track.travel[i - 1]![u]! - 1e-9));
-    expect(walkBob(10, false)).toBe(0);
-    expect(walkBob(10, true)).toBeGreaterThanOrEqual(0);
-  });
-  it('advances by wall time x speed, capped per step, and stops at the end', () => {
-    expect(advance(0, 16, 2, 1000)).toBe(32);
-    expect(advance(0, 5000, 1, 1000)).toBe(MAX_STEP_MS);
-    expect(advance(990, 100, 2, 1000)).toBe(1000);
-  });
-  it('shows death remains for 2.5 s only', () => {
-    const d = log.events.find((e) => e.kind === 'death')!;
-    expect(momentsAt(log, d.t + 100).remains.some((r) => r.unit === d.s)).toBe(true);
-    expect(momentsAt(log, d.t + REMAINS_MS + 50).remains.some((r) => r.unit === d.s && r.age < 0)).toBe(false);
-    expect(momentsAt(log, d.t + REMAINS_MS + 50).remains.filter((r) => r.unit === d.s)).toHaveLength(0);
-  });
-  it('sees a ranged shot in flight between t and hitT', () => {
-    const a = log.events.find((e) => e.kind === 'attack' && e.ranged && e.hitT > e.t);
-    if (!a || a.kind !== 'attack') throw new Error('no ranged attack in the sample log');
-    const m = momentsAt(log, (a.t + a.hitT) / 2);
-    expect(m.projectiles.some((p) => Math.abs(p.k - 0.5) < 0.05)).toBe(true);
-  });
-});
 
-describe('sim_version routing', () => {
-  it('accepts only sim_version 10 compact logs', () => {
-    expect(isCombatV6Log(log)).toBe(true);
-    expect(isCombatV6Log({ sim_version: 5, frames: [] })).toBe(false);
-    expect(isCombatV6Log({ sim_version: 10 })).toBe(false);
-    expect(isCombatV6Log(null)).toBe(false);
-  });
-});
+  const ev = (effect: BattleReplayView['effect'], role: 'attacker' | 'defender' = 'attacker') =>
+    effectLinesV6({ role, winner: 'attacker', goal: 'occupy', effect });
 
-describe('result card text', () => {
-  const ev = (e: Parameters<typeof effectLinesV6>[0]['effect'], role: 'attacker' | 'defender' | null = 'attacker', winner: 'attacker' | 'defender' = 'attacker') =>
-    effectLinesV6({ role, winner, goal: 'occupy', effect: e });
-  it('occupied (attacker and defender) with retreat and losses', () => {
-    expect(ev({ occupied: true, retreated: 5, lostInRetreat: 2 })).toEqual([
-      'الإقليم اتاخد',
-      '٥ مقاتل انسحبوا لأقرب إقليم',
-      'ضاع ٢ في الانسحاب',
-      'الإقليم محمي ساعة',
-    ]);
-    expect(ev({ occupied: true }, 'defender')[0]).toBe('الإقليم راح منك');
-  });
-  it('defended: the reserve refills', () => {
-    expect(ev({}, 'defender', 'defender')[0]).toContain('الاحتياط');
-  });
-  it('core: loot only; loot shielded: no loot', () => {
-    expect(ev({ core: true, loot: { food: 100 } })).toEqual([
-      'قلب المملكة: غنيمة بس، الأرض مكانها',
-      'غنيمة: ١٠٠ أكل',
-      'الإقليم محمي ساعة',
-    ]);
+  it('builds effect lines for occupied, core, shielded and training', () => {
+    expect(ev({ occupied: true })).toContain('الإقليم اتاخد');
+    expect(ev({ occupied: true }, 'defender')).toContain('الإقليم راح منك');
+    expect(ev({ core: true, loot: { food: 40 } })).toContain('قلب المملكة: غنيمة بس، الأرض مكانها');
     const shielded = ev({ core: true, lootShielded: true });
     expect(shielded).toContain('الغنيمة محمية: مفيش غنيمة');
     expect(shielded.some((l) => l.startsWith('غنيمة'))).toBe(false);
-  });
-  it('defender sees stolen loot; training has no effect lines of a march', () => {
     expect(ev({ loot: { gold: 30 } }, 'defender')).toContain('اتسرق: ٣٠ دهب');
     expect(effectLinesV6({ role: 'attacker', winner: 'attacker', goal: null, effect: {}, kind: 'training' })).toEqual([
       'تدريب: مفيش خسارة ولا غنيمة',
     ]);
   });
+
   it('objectives from the ledger', () => {
     expect(objectiveLinesV6([{ kind: 'ranked_win', points: 15 }, { kind: 'repel', points: 10 }])).toEqual([
       '١٥ نقطة · كسبت على حد أعلى منك',
@@ -148,6 +69,7 @@ describe('result card text', () => {
     ]);
     expect(objectiveLinesV6(undefined)).toEqual([]);
   });
+
   it('builds the card: headline by viewer, losses by type, survivors, terrain chip', () => {
     const w = log.summary.winner;
     const mineWon = resultCardV6(view({}), log, w);
@@ -166,6 +88,7 @@ describe('result card text', () => {
     expect(mineWon.mine.rows.reduce((n, r) => n + r.lost, 0)).toBe(side.lost);
     expect(mineWon.mine.rows.every((r) => r.nameAr.length > 0)).toBe(true);
   });
+
   it('share line names the winner and the place', () => {
     expect(shareMessageV6(view({ occupied: true }), log, 'https://x/y')).toContain('https://x/y');
   });
@@ -256,31 +179,5 @@ describe('V6 score display', () => {
     const old = seasonInfoSheet(base);
     expect(titles(old)).not.toContain('أهداف النهارده');
     expect(titles(old)).toContain('المركز');
-  });
-});
-
-describe('smooth walking', () => {
-  // A hand-made log: one unit walks 7 units a frame (a normal V6 pace), stops for one frame, walks on.
-  const xs = [0, 7, 14, 21, 21, 28, 35];
-  const walker: CombatV6Log = {
-    ...log,
-    units: [log.units[0]!],
-    frames: xs.map((x, f) => [f * 400, [[x, 50, 100, 0, 1]]] as const) as unknown as CombatV6Log['frames'],
-    events: [],
-  };
-  const tr = buildTrack(walker);
-  it('draws a normal walk as travel, never as a hop', () => {
-    expect(TELEPORT_STEP).toBeGreaterThan(80);
-    let prev = sampleAt(walker, tr, 0).at(0)!.x;
-    for (let at = 40; at <= 1200; at += 40) {
-      const x = sampleAt(walker, tr, at).at(0)!.x;
-      expect(x - prev).toBeLessThan(2);
-      expect(x).toBeGreaterThanOrEqual(prev - 1e-9);
-      prev = x;
-    }
-  });
-  it('keeps walking through a one-frame stop', () => {
-    for (let at = 0; at < 2400; at += 100) expect(sampleAt(walker, tr, at).at(0)!.moving).toBe(true);
-    expect(sampleAt(walker, tr, 2400).at(0)!.moving).toBe(false);
   });
 });

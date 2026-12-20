@@ -8,7 +8,7 @@
  * The formation that fights is read when the battle fires, like V1-V5 (`resolveRegionDefenceV6`).
  */
 import {
-  ARENA_TERRAIN,
+  V6_BATTLE_TERRAIN,
   FORMATION,
   FORMATION_V6,
   autoFormationV6,
@@ -83,8 +83,11 @@ export async function regionLoadV6(q: Queryable, regionId: string): Promise<numb
     [regionId],
   );
   const [m] = await q.query<{ n: number }>(
-    `select coalesce(sum(u.count), 0)::int as n from armies a join army_units u on u.army_id = a.id
-     where a.target_region_id = $1 and a.status = 'moving' and a.legacy_detachment`,
+    `select coalesce(sum(u.count), 0)::int as n
+     from armies a
+     join army_units u on u.army_id = a.id
+     join regions r on r.id = a.target_region_id
+     where a.target_region_id = $1 and a.status = 'moving' and a.kingdom_id = r.owner_kingdom_id`,
     [regionId],
   );
   return garrison + (t?.n ?? 0) + (m?.n ?? 0);
@@ -236,7 +239,7 @@ export async function getRegionFormationV6(
     combat: 'v6',
     regionId: r.id,
     regionName: r.name,
-    terrain: ARENA_TERRAIN[r.terrain] ?? 'plain',
+    terrain: V6_BATTLE_TERRAIN[r.terrain] ?? 'plain',
     barracksLevel: b?.level ?? 0,
     garrison: d.garrison,
     garrisonMax: FORMATION_V6.garrisonMax,

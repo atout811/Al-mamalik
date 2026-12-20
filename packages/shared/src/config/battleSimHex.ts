@@ -1,9 +1,28 @@
 /**
- * Combat Hex primary simulator config (`sim_version: 11`).
+ * Combat Hex primary simulator config (`sim_version: 11`, loadout `12`).
  * 7x10 hex board, 12v12 single fighters, all 7 V6 roles, levels 1-4, defender edge, and symmetric terrain modifiers.
  * All balance numbers live here (architecture rule 7).
  */
-import { BATTLE_SIM_V6X, type V6xType } from './battleSimV6x.ts';
+
+export const V6X_TYPES = ['shieldbearer', 'swordsman', 'halberdier', 'cavalry', 'archer', 'sapper', 'hakim'] as const;
+export type V6xType = (typeof V6X_TYPES)[number];
+export type V6xStance = 'advance' | 'hold';
+export type V6xPriority = 'auto' | 'nearest' | 'backline' | 'lowest_hp';
+export const V6X_TERRAINS = ['plain', 'forest', 'mountain', 'river'] as const;
+export type V6xTerrain = (typeof V6X_TERRAINS)[number];
+export type V6xTerrainStat = 'dmg' | 'chargeDmg' | 'heal' | 'range' | 'speed';
+
+export interface V6xTerrainMod {
+  readonly type: V6xType;
+  readonly stat: V6xTerrainStat;
+  readonly mult: number;
+}
+
+export interface V6xTerrainConfig {
+  readonly id: V6xTerrain;
+  readonly nameAr: string;
+  readonly mods: readonly V6xTerrainMod[];
+}
 
 export interface HexTypeCfg {
   readonly hp: number;
@@ -19,8 +38,51 @@ export interface HexTypeCfg {
 
 export const BATTLE_SIM_HEX = {
   simVersion: 11 as const,
-  /** Approved 10% defender damage edge (matches Combat V6). */
-  defenderEdge: BATTLE_SIM_V6X.defenderEdge,
+  /** Approved 10% defender damage edge. */
+  defenderEdge: 1.1,
+  arenaWidth: 100,
+  arenaHeight: 200,
+  deploy: {
+    zoneDepth: 95,
+    rowDepths: [88, 74, 60] as readonly number[],
+    maxHalfWidth: 36,
+    columns: [-1, -1 / 3, 1 / 3, 1] as readonly number[],
+    slotRadius: 5.5,
+  },
+  terrains: {
+    plain: {
+      id: 'plain',
+      nameAr: 'سهل',
+      mods: [
+        { type: 'cavalry', stat: 'chargeDmg', mult: 1.1 },
+        { type: 'hakim', stat: 'heal', mult: 1.1 },
+      ],
+    },
+    forest: {
+      id: 'forest',
+      nameAr: 'غابة',
+      mods: [
+        { type: 'swordsman', stat: 'dmg', mult: 1.1 },
+        { type: 'archer', stat: 'dmg', mult: 0.85 },
+      ],
+    },
+    mountain: {
+      id: 'mountain',
+      nameAr: 'جبل',
+      mods: [
+        { type: 'archer', stat: 'range', mult: 1.15 },
+        { type: 'swordsman', stat: 'speed', mult: 0.9 },
+      ],
+    },
+    river: {
+      id: 'river',
+      nameAr: 'نهر',
+      mods: [
+        { type: 'halberdier', stat: 'dmg', mult: 1.1 },
+        { type: 'cavalry', stat: 'speed', mult: 0.9 },
+      ],
+    },
+  } as Readonly<Record<V6xTerrain, V6xTerrainConfig>>,
   cols: 7,
   rows: 10,
   deployRows: 4,
@@ -36,7 +98,15 @@ export const BATTLE_SIM_HEX = {
   variance: 0.08,
   arrowMsPerCell: 85,
   retargetMs: 120,
-  levels: BATTLE_SIM_V6X.levels,
+  levels: {
+    min: 1,
+    max: 4,
+    base: 2,
+    defaultLevel: 2,
+    hpDmgPerLevel: 0.09,
+    flatPerLevel: 0.08,
+    passiveFromLevel: 3,
+  },
   types: {
     shieldbearer: { hp: 780, armor: 0.35, atk: 112, range: 1, cycleMs: 2500, windupMs: 500, stepMs: 520 },
     swordsman: { hp: 640, armor: 0.12, atk: 164, range: 1, cycleMs: 2200, windupMs: 480, stepMs: 480 },

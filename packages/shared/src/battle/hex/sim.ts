@@ -2,17 +2,62 @@
  * Combat Hex primary deterministic simulator (`sim_version: 11`).
  * Pure and seeded: same formations + terrain + seed = same output, zero `Math.random()`.
  */
-import { BATTLE_SIM_HEX, type BattleSimHexConfig } from '../../config/battleSimHex.ts';
-import { BATTLE_SIM_V6X, V6X_TYPES, type V6xTerrain, type V6xType } from '../../config/battleSimV6x.ts';
 import {
-  validateCombatV6Input,
+  BATTLE_SIM_HEX,
+  V6X_TERRAINS,
+  V6X_TYPES,
+  type BattleSimHexConfig,
+  type V6xTerrain,
+  type V6xType,
+} from '../../config/battleSimHex.ts';
+import { LOADOUT_V12, type RelicId } from '../../config/loadoutV12.ts';
+import {
+  COMBAT_V6_MAX_PER_SIDE,
+  type CombatHexLoadout,
+  type CombatHexLog,
+  type CombatHexLogUnit,
+  type CombatV6Fighter,
   type CombatV6Input,
   type CombatV6Result,
   type CombatV6SideResult,
   type CombatV6Survivor,
-} from '../v6x/combat.ts';
-import type { V6xPassiveId, V6xSideId, V6xSkillId } from '../v6x/types.ts';
-import type { CombatHexLog, CombatHexLogUnit, HexCell, HexEvent, HexHitKind } from './types.ts';
+  type HexCell,
+  type HexEvent,
+  type HexHitKind,
+  type V6xPassiveId,
+  type V6xSideId,
+  type V6xSkillId,
+} from './types.ts';
+
+function validateSide(name: string, fighters: readonly CombatV6Fighter[], cfg: BattleSimHexConfig): void {
+  if (!Array.isArray(fighters)) throw new RangeError(`${name}: fighters must be an array`);
+  if (fighters.length < 1) throw new RangeError(`${name}: at least 1 fighter is required`);
+  if (fighters.length > COMBAT_V6_MAX_PER_SIDE) {
+    throw new RangeError(`${name}: at most ${COMBAT_V6_MAX_PER_SIDE} fighters (got ${fighters.length})`);
+  }
+  fighters.forEach((f, i) => {
+    if (!(V6X_TYPES as readonly string[]).includes(f.type)) {
+      throw new RangeError(`${name}[${i}]: unknown type ${String(f.type)}`);
+    }
+    if (!Number.isInteger(f.level) || f.level < cfg.levels.min || f.level > cfg.levels.max) {
+      throw new RangeError(`${name}[${i}]: level must be an integer ${cfg.levels.min}-${cfg.levels.max}`);
+    }
+    if (!Number.isFinite(f.x) || !Number.isFinite(f.y)) {
+      throw new RangeError(`${name}[${i}]: x and y must be finite numbers`);
+    }
+  });
+}
+
+export function validateCombatV6Input(input: CombatV6Input, cfg: BattleSimHexConfig = BATTLE_SIM_HEX): void {
+  validateSide('attacker', input.attacker, cfg);
+  validateSide('defender', input.defender, cfg);
+  if (!(V6X_TERRAINS as readonly string[]).includes(input.terrain)) {
+    throw new RangeError(`unknown terrain ${String(input.terrain)}`);
+  }
+  if (typeof input.seed !== 'string' || input.seed.length === 0) {
+    throw new RangeError('seed must be a non-empty string');
+  }
+}
 
 export const HEX_DIRS = {
   even: [
@@ -87,8 +132,8 @@ export function ownFrameToHexCell(x: number, y: number, taken: ReadonlySet<strin
 
 /** Maps a world-space fighter coordinate (defender top-left, attacker bottom-right) to a unique own-seat hex cell. */
 export function worldToHexCell(x: number, y: number, side: V6xSideId, taken: ReadonlySet<string>): HexCell {
-  const ox = side === 'defender' ? x : BATTLE_SIM_V6X.arenaWidth - x;
-  const oy = side === 'defender' ? y : BATTLE_SIM_V6X.arenaHeight - y;
+  const ox = side === 'defender' ? x : BATTLE_SIM_HEX.arenaWidth - x;
+  const oy = side === 'defender' ? y : BATTLE_SIM_HEX.arenaHeight - y;
   return ownFrameToHexCell(ox, oy, taken);
 }
 
@@ -138,6 +183,7 @@ interface U {
   rideAt: number;
   post: boolean;
   track: Set<number>;
+  usedEmber?: boolean;
   pushAt: number;
   walkUntil: number;
   energy: number;
@@ -177,7 +223,7 @@ const emptyPassives = (): Record<V6xPassiveId, number> => ({
 
 function terrainMult(terrain: V6xTerrain, type: V6xType, stat: 'dmg' | 'chargeDmg' | 'heal' | 'range' | 'speed'): number {
   let m = 1;
-  for (const mod of BATTLE_SIM_V6X.terrains[terrain].mods) {
+  for (const mod of BATTLE_SIM_HEX.terrains[terrain].mods) {
     if (mod.type === type && mod.stat === stat) m *= mod.mult;
   }
   return m;
@@ -186,10 +232,19 @@ function terrainMult(terrain: V6xTerrain, type: V6xType, stat: 'dmg' | 'chargeDm
 export function simulateCombatHex(
   input: CombatV6Input,
   cfg: BattleSimHexConfig = BATTLE_SIM_HEX,
+  loadout?: CombatHexLoadout,
 ): { result: CombatV6Result; log: CombatHexLog } {
   validateCombatV6Input(input);
+  const hasLoadout = Boolean(loadout?.attackerRelic || loadout?.defenderRelic || loadout?.defenderTrap);
+  const sideRelic: Record<V6xSideId, RelicId | undefined> = {
+    attacker: loadout?.attackerRelic,
+    defender: loadout?.defenderRelic,
+  };
+  let activeTrap = loadout?.defenderTrap ? { ...loadout.defenderTrap, spent: false } : null;
   const rng = makeRng(input.seed);
   const events: HexEvent[] = [];
+  if (sideRelic.attacker) events.push({ t: 0, k: 'relic', side: 'attacker', id: sideRelic.attacker });
+  if (sideRelic.defender) events.push({ t: 0, k: 'relic', side: 'defender', id: sideRelic.defender });
   const T = cfg.types;
   const units: U[] = [];
 
@@ -209,11 +264,22 @@ export function simulateCombatHex(
       const lvDiff = f.level - cfg.levels.base;
       const hpDmgScale = 1 + lvDiff * cfg.levels.hpDmgPerLevel;
       const flatScale = 1 + lvDiff * cfg.levels.flatPerLevel;
-      const hp = Math.round(base.hp * hpDmgScale);
+      const relic = sideRelic[side];
+      const isBack = f.type === 'archer' || f.type === 'sapper' || f.type === 'hakim';
+      const isFront = f.type === 'shieldbearer' || f.type === 'halberdier' || f.type === 'swordsman';
+      const relicHpMult =
+        relic === 'mirage_veil' && isBack
+          ? LOADOUT_V12.relics.mirage_veil.backlineHpMult
+          : relic === 'ember_banner'
+            ? LOADOUT_V12.relics.ember_banner.armyHpMult
+            : 1;
+      const relicStepMult =
+        relic === 'iron_tether' && isFront ? LOADOUT_V12.relics.iron_tether.frontlineStepMult : 1;
+      const hp = Math.round(base.hp * hpDmgScale * relicHpMult);
       const atk = base.atk * hpDmgScale * terrainMult(input.terrain, f.type, 'dmg');
       const healAmt = (base.heal ?? 0) * flatScale * terrainMult(input.terrain, f.type, 'heal');
       const range = Math.max(1, Math.round(base.range * terrainMult(input.terrain, f.type, 'range')));
-      const stepMs = Math.max(180, Math.round(base.stepMs / terrainMult(input.terrain, f.type, 'speed')));
+      const stepMs = Math.max(180, Math.round((base.stepMs / terrainMult(input.terrain, f.type, 'speed')) * relicStepMult));
       const chargeMult = cfg.ride.charge.mult * terrainMult(input.terrain, f.type, 'chargeDmg');
 
       units.push({
@@ -285,7 +351,7 @@ export function simulateCombatHex(
   const pending: Pending[] = [];
   const later = (ms: number, run: () => void) => pending.push({ t: t + ms, order: order++, run });
   const contact = { attacker: false, defender: false };
-  let blows: { s: U; target: U; dmg: number; hit: HexHitKind }[] = [];
+  let blows: { s: U; target: U; dmg: number; hit: HexHitKind; noContact?: true; noEnergy?: true }[] = [];
 
   const totalDamage: Record<V6xSideId, number> = { attacker: 0, defender: 0 };
   const healingDone: Record<V6xSideId, number> = { attacker: 0, defender: 0 };
@@ -319,17 +385,58 @@ export function simulateCombatHex(
       return !!a && a.side === u.side && isFoot(a);
     });
 
-  const jump = (u: U, to: HexCell) => {
+  const jump = (u: U, to: HexCell): boolean => {
     board[key(u.at)] = null;
     u.at = to;
     board[key(to)] = u;
+    let rooted = false;
+    if (
+      activeTrap &&
+      !activeTrap.spent &&
+      u.side === 'attacker' &&
+      (activeTrap.id === 'quicksand_sigil' || activeTrap.id === 'oil_rune')
+    ) {
+      const trapCell: HexCell = { c: activeTrap.c, r: activeTrap.r };
+      const rad =
+        activeTrap.id === 'quicksand_sigil'
+          ? LOADOUT_V12.traps.quicksand_sigil.triggerRadius
+          : LOADOUT_V12.traps.oil_rune.triggerRadius;
+      if (hexCellDist(to, trapCell) <= rad) {
+        activeTrap.spent = true;
+        events.push({ t, k: 'trap', id: activeTrap.id, at: trapCell, target: u.id });
+        if (activeTrap.id === 'quicksand_sigil') {
+          stun(u, LOADOUT_V12.traps.quicksand_sigil.rootMs);
+          rooted = true;
+        } else if (activeTrap.id === 'oil_rune') {
+          const burnDur = LOADOUT_V12.traps.oil_rune.burnDurMs;
+          const stepMs = Math.round(burnDur / 4);
+          const tickDmg = LOADOUT_V12.traps.oil_rune.burnDmgPerSec * 0.9;
+          const trapOwner = units.find((x) => x.side === 'defender')!;
+          for (let step = 1; step <= 4; step++) {
+            later(step * stepMs, () => {
+              for (const victim of units) {
+                if (victim.alive && victim.side === 'attacker' && hexCellDist(victim.at, trapCell) <= 1) {
+                  victim.burnUntil = Math.max(victim.burnUntil, t + stepMs + 100);
+                  blows.push({ s: trapOwner, target: victim, dmg: tickDmg, hit: 'burn', noContact: true });
+                }
+              }
+            });
+          }
+        }
+      }
+    }
+    return rooted;
   };
 
   const stun = (u: U, ms: number) => {
     if (!u.alive) return;
+    const dur =
+      sideRelic[u.side] === 'iron_tether' && isFoot(u)
+        ? Math.round(ms * LOADOUT_V12.relics.iron_tether.stunDurationMult)
+        : ms;
     u.commit++;
-    u.freeAt = Math.max(u.freeAt, t + ms);
-    events.push({ t, k: 'stun', s: u.id, ms });
+    u.freeAt = Math.max(u.freeAt, t + dur);
+    events.push({ t, k: 'stun', s: u.id, ms: dur });
   };
 
   const commitTo = (u: U, ms: number, run: () => void) => {
@@ -340,8 +447,17 @@ export function simulateCombatHex(
     });
   };
 
+  const pendingDmgTo = (e: U): number => {
+    let sum = 0;
+    for (const b of blows) if (b.target === e) sum += b.dmg;
+    return sum;
+  };
+
   const shove = (u: U, e: U) => {
+    if (sideRelic[e.side] === 'iron_tether' && isFoot(e)) return;
     if (!cfg.push.on || u.type !== 'shieldbearer' || t < u.pushAt || !isFoot(e) || !backed(u) || backed(e) || t < e.walkUntil) return;
+    const shieldNow = t < e.shieldUntil ? e.shield : 0;
+    if (e.hp + shieldNow - pendingDmgTo(e) <= 0) return;
     if (u.side === 'attacker' ? e.at.r >= u.at.r : e.at.r <= u.at.r) return;
     const to = rear(e)
       .filter((q) => !board[key(q)])
@@ -357,8 +473,16 @@ export function simulateCombatHex(
     events.push({ t, k: 'move', s: u.id, from: u.at, to: hole, ms: cfg.push.stepMs });
     jump(u, hole);
     u.walkUntil = t + cfg.push.stepMs;
-    u.freeAt = t + cfg.push.stepMs;
+    u.freeAt = Math.max(u.freeAt, t + cfg.push.stepMs);
     u.commit++;
+  };
+
+  const consumeEmber = (s: U): number => {
+    if (sideRelic[s.side] === 'ember_banner' && !s.usedEmber) {
+      s.usedEmber = true;
+      return LOADOUT_V12.relics.ember_banner.firstSkillMult;
+    }
+    return 1;
   };
 
   const strike = (s: U, target: U, mult: number, hit: HexHitKind, armorIgnoreOverride?: number) => {
@@ -387,10 +511,16 @@ export function simulateCombatHex(
     return best;
   };
 
+  const hiddenByMirage = (u: U, e: U): boolean =>
+    (u.type === 'archer' || u.type === 'sapper') &&
+    t < LOADOUT_V12.relics.mirage_veil.untargetableMs &&
+    sideRelic[e.side] === 'mirage_veil' &&
+    isBackline(e);
+
   const pickTarget = (u: U, range: number): U | null => {
     if (t < u.tauntUntil && u.tauntedBy?.alive && hexCellDist(u.at, u.tauntedBy.at) <= range) return u.tauntedBy;
-    if (u.target?.alive && hexCellDist(u.at, u.target.at) <= range) return u.target;
-    const inReach = foes(u).filter((e) => hexCellDist(u.at, e.at) <= range);
+    if (u.target?.alive && !hiddenByMirage(u, u.target) && hexCellDist(u.at, u.target.at) <= range) return u.target;
+    const inReach = foes(u).filter((e) => !hiddenByMirage(u, e) && hexCellDist(u.at, e.at) <= range);
     if (u.type === 'swordsman') {
       const armored = inReach.filter((e) => T[e.type].armor > 0);
       if (armored.length) return nearestIn(u, armored);
@@ -421,6 +551,33 @@ export function simulateCombatHex(
         events.push({ t, k: u.type === 'sapper' ? 'flask' : 'arrow', s: u.id, target: e.id, ms });
         later(ms, () => {
           if (e.alive) {
+            if (activeTrap && !activeTrap.spent && activeTrap.id === 'mirror_ward' && e.side === 'defender') {
+              activeTrap.spent = true;
+              events.push({ t, k: 'trap', id: 'mirror_ward', at: e.at, target: u.id });
+              if (u.alive) {
+                const roll = 1 - cfg.variance + rng() * cfg.variance * 2;
+                const guard = t < u.guardUntil ? cfg.taunt.takenMult : 1;
+                const armor = Math.max(0, T[u.type].armor - (t < u.shredUntil ? cfg.haddam.shredAmount : 0));
+                const edge = cfg.defenderEdge;
+                const dmg =
+                  u.atk *
+                  LOADOUT_V12.traps.mirror_ward.reflectShare *
+                  roll *
+                  (1 - armor) *
+                  guard *
+                  edge *
+                  (1 + rage * cfg.ragePerStep);
+                blows.push({
+                  s: e,
+                  target: u,
+                  dmg,
+                  hit: u.type === 'sapper' ? 'flask' : 'attack',
+                  noContact: true,
+                  noEnergy: true,
+                });
+              }
+              return;
+            }
             strike(u, e, 1, 'attack');
             if (u.type === 'sapper') {
               const spot = e.at;
@@ -435,7 +592,8 @@ export function simulateCombatHex(
         u.freeAt = t + cfg.retargetMs;
         return;
       }
-      strike(u, e, braced ? cfg.brace.mult : 1, hit);
+      const ember = braced ? consumeEmber(u) : 1;
+      strike(u, e, (braced ? cfg.brace.mult : 1) * ember, hit);
       if (braced) stun(e, cfg.brace.stunMs);
       shove(u, e);
     });
@@ -497,7 +655,7 @@ export function simulateCombatHex(
     events.push({ t, k: 'move', s: u.id, from: u.at, to: p, ms });
     jump(u, p);
     u.walkUntil = t + ms;
-    u.freeAt = t + ms;
+    u.freeAt = Math.max(u.freeAt, t + ms);
   };
 
   const pinned = (e: U, except: U): boolean =>
@@ -589,20 +747,51 @@ export function simulateCombatHex(
           return;
         }
         const cut = g2.path.findIndex((p) => spearFor(u, p));
+        const qCut =
+          activeTrap && !activeTrap.spent && u.side === 'attacker' && activeTrap.id === 'quicksand_sigil'
+            ? g2.path.findIndex(
+                (p) =>
+                  hexCellDist(p, { c: activeTrap!.c, r: activeTrap!.r }) <=
+                  LOADOUT_V12.traps.quicksand_sigil.triggerRadius,
+              )
+            : -1;
+        if (qCut >= 0 && (cut < 0 || qCut <= cut)) {
+          const to = g2.path[qCut]!;
+          const ms = ch.msPerCell * (qCut + 1);
+          events.push({ t, k: 'charge', s: u.id, target: g2.prey.id, from: u.at, to, ms });
+          jump(u, to);
+          u.target = g2.prey;
+          u.freeAt = Math.max(u.freeAt, t + ms + 150);
+          return;
+        }
         const spear = cut >= 0 ? spearFor(u, g2.path[cut]!) : undefined;
         if (spear && cfg.energy.on) spear.energy = 0;
         const to = cut >= 0 ? g2.path[cut]! : g2.path.at(-1)!;
         const ms = ch.msPerCell * (cut >= 0 ? cut + 1 : g2.path.length);
         events.push({ t, k: 'charge', s: u.id, target: g2.prey.id, from: u.at, to, ms });
-        jump(u, to);
+        const rooted = jump(u, to);
         u.target = g2.prey;
-        u.freeAt = t + ms + 150;
-        commitTo(u, ms, () => {
-          if (spear?.alive) stopHorse(u, spear);
-          else if (g2.prey.alive && hexCellDist(g2.prey.at, u.at) <= 1) {
-            u.track.clear();
-            strike(u, g2.prey, u.chargeMult, 'charge');
-            stun(g2.prey, ch.stunMs);
+        u.freeAt = Math.max(u.freeAt, t + ms + 150);
+        if (rooted) {
+          if (spear?.alive && cfg.energy.on) spear.energy = cfg.energy.max;
+          return;
+        }
+        const chargeCommit = u.commit;
+        later(ms, () => {
+          if (!u.alive || u.commit !== chargeCommit) {
+            if (spear?.alive && cfg.energy.on) spear.energy = cfg.energy.max;
+            if (u.alive) events.push({ t, k: 'cancel', s: u.id });
+            return;
+          }
+          if (spear?.alive && hexCellDist(spear.at, u.at) <= spear.range) {
+            stopHorse(u, spear);
+          } else {
+            if (spear?.alive && cfg.energy.on) spear.energy = cfg.energy.max;
+            if (g2.prey.alive && hexCellDist(g2.prey.at, u.at) <= 1) {
+              u.track.clear();
+              strike(u, g2.prey, u.chargeMult * consumeEmber(u), 'charge');
+              stun(g2.prey, ch.stunMs);
+            }
           }
         });
       });
@@ -613,7 +802,7 @@ export function simulateCombatHex(
     u.track.add(key(u.at));
     events.push({ t, k: 'move', s: u.id, from: u.at, to, ms, ride: true });
     jump(u, to);
-    u.freeAt = t + ms;
+    u.freeAt = Math.max(u.freeAt, t + ms);
     commitTo(u, ms, () => {
       const s = spearFor(u, u.at);
       if (s) stopHorse(u, s);
@@ -671,9 +860,10 @@ export function simulateCombatHex(
         return;
       }
       events.push({ t, k: 'sweep', s: u.id, targets: hitFoes.map((e) => e.id), ms: cfg.haddam.shredMs });
+      const ember = consumeEmber(u);
       for (const e of hitFoes) {
         e.shredUntil = Math.max(e.shredUntil, t + cfg.haddam.shredMs);
-        strike(u, e, cfg.haddam.sweepMult, 'sweep');
+        strike(u, e, cfg.haddam.sweepMult * ember, 'sweep');
       }
     });
     return true;
@@ -682,7 +872,7 @@ export function simulateCombatHex(
   const volley = (u: U): boolean => {
     if (!stageFree()) return false;
     const v = cfg.volley;
-    const enemies = foes(u);
+    const enemies = foes(u).filter((e) => !hiddenByMirage(u, e));
     let best: U | null = null;
     let bs = v.minEnemies - 0.5;
     for (const e of enemies) {
@@ -703,8 +893,9 @@ export function simulateCombatHex(
     events.push({ t, k: 'aim', s: u.id, at, ms: v.aimMs });
     commitTo(u, v.aimMs, () => {
       events.push({ t, k: 'volley', s: u.id, at, ms: v.fallMs });
+      const ember = consumeEmber(u);
       later(v.fallMs, () => {
-        for (const e of foes(u)) if (hexCellDist(e.at, at) <= 1) strike(u, e, v.mult, 'volley');
+        for (const e of foes(u)) if (hexCellDist(e.at, at) <= 1) strike(u, e, v.mult * ember, 'volley');
       });
     });
     return true;
@@ -713,7 +904,7 @@ export function simulateCombatHex(
   const cauldron = (u: U): boolean => {
     if (!stageFree()) return false;
     const sh = cfg.shoela;
-    const enemies = foes(u);
+    const enemies = foes(u).filter((e) => !hiddenByMirage(u, e));
     let best: U | null = null;
     let bs = sh.minEnemies - 0.5;
     for (const e of enemies) {
@@ -734,13 +925,14 @@ export function simulateCombatHex(
     events.push({ t, k: 'aim', s: u.id, at, ms: sh.aimMs });
     commitTo(u, sh.aimMs, () => {
       events.push({ t, k: 'cauldron', s: u.id, at, ms: sh.fallMs, durMs: sh.burnDurMs });
+      const ember = consumeEmber(u);
       const ticks = Math.max(1, Math.floor(sh.burnDurMs / sh.burnTickMs));
       for (let i = 0; i < ticks; i++) {
         later(sh.fallMs + i * sh.burnTickMs, () => {
           for (const e of foes(u)) {
             if (hexCellDist(e.at, at) <= 1) {
               e.burnUntil = Math.max(e.burnUntil, t + sh.burnTickMs + 100);
-              strike(u, e, 1, 'burn', sh.burnArmorIgnore);
+              strike(u, e, ember, 'burn', sh.burnArmorIgnore);
             }
           }
         });
@@ -877,7 +1069,7 @@ export function simulateCombatHex(
     events.push({ t, k: 'move', s: u.id, from: u.at, to: p, ms });
     jump(u, p);
     u.walkUntil = t + ms;
-    u.freeAt = t + ms;
+    u.freeAt = Math.max(u.freeAt, t + ms);
   };
 
   const decide = (u: U) => {
@@ -936,7 +1128,7 @@ export function simulateCombatHex(
       b.target.hp = Math.max(0, was - dmgLeft);
       totalDamage[b.s.side] += Math.round(b.dmg);
       if (cfg.energy.on) {
-        if (b.hit === 'attack') gain(b.s, cfg.energy.perHit[b.s.type]);
+        if (b.hit === 'attack' && !b.noEnergy) gain(b.s, cfg.energy.perHit[b.s.type]);
         gain(b.target, (cfg.energy.perLife * Math.min(was, dmgLeft)) / b.target.maxHp);
       }
       events.push({
@@ -951,7 +1143,7 @@ export function simulateCombatHex(
       });
       if (was > 0 && b.target.hp <= 0) fell.push({ u: b.target, by: b.s });
     }
-    for (const b of blows) if (isFoot(b.s)) contact[b.s.side] = true;
+    for (const b of blows) if (!b.noContact && isFoot(b.s)) contact[b.s.side] = true;
     blows = [];
     for (const { u, by } of fell) {
       u.alive = false;
@@ -1029,13 +1221,14 @@ export function simulateCombatHex(
   };
 
   const log: CombatHexLog = {
-    sim_version: cfg.simVersion,
+    sim_version: hasLoadout ? 12 : cfg.simVersion,
     terrain: input.terrain,
     cols: cfg.cols,
     rows: cfg.rows,
     units: logUnits,
     events,
     summary: result,
+    ...(hasLoadout && loadout ? { loadout } : {}),
   };
 
   return { result, log };

@@ -14,30 +14,18 @@
  *   expanding it is `fitToGarrisonV6` on its slots, so it works with any roster.
  */
 import { z } from 'zod';
-import { V6X_TYPES, type V6xPriority, type V6xStance } from '../config/battleSimV6x.ts';
-import { BATTLE_SIM_V6X } from '../config/battleSimV6x.ts';
+import { BATTLE_SIM_HEX, V6X_TYPES, type V6xPriority, type V6xStance } from '../config/battleSimHex.ts';
 import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
-import { buildV6xGeometry, v6xSlotWorld } from '../battle/v6x/geometry.ts';
 import { HEX_DEPLOY_CELLS } from '../battle/hex/sim.ts';
-import type { CombatV6Fighter } from '../battle/v6x/combat.ts';
-import type { V6xSideId } from '../battle/v6x/types.ts';
-import type { FormationKind } from './formation.ts';
-import {
-  CreateTemplateCommand,
-  LinkTemplateCommand,
-  SetAttackFormationCommand,
-  SetFormationCommand,
-  UpdateTemplateCommand,
-  type FormationError,
-} from './formation.ts';
-import {
-  CreateTemplateCommandV5,
-  LinkTemplateCommandV5,
-  SetAttackFormationCommandV5,
-  SetFormationCommandV5,
-  UpdateTemplateCommandV5,
-} from './formationV5.ts';
+import type { CombatV6Fighter, V6xSideId } from '../battle/hex/types.ts';
+
+export type FormationKind = 'defence' | 'attack';
+export type FormationErrorV6 =
+  | 'formation_too_many_squads'
+  | 'formation_bad_cell'
+  | 'formation_not_enough_troops'
+  | 'formation_empty';
 
 /** Counts of fighters by V6 type (a roster, garrison, army or reserve). */
 export type CountsV6 = Partial<Record<V6Unit, number>>;
@@ -55,11 +43,6 @@ export interface TemplateFighterV6 extends FormationFighterV6 {
   /** 1 / (slots of this unit in the template): per unit the shares sum to 1. */
   readonly share: number;
 }
-
-export type FormationErrorV6 = Extract<
-  FormationError,
-  'formation_too_many_squads' | 'formation_bad_cell' | 'formation_not_enough_troops' | 'formation_empty'
->;
 
 export const totalV6 = (c: CountsV6): number => V6_UNITS.reduce((n, u) => n + (c[u] ?? 0), 0);
 
@@ -79,13 +62,26 @@ export const countsOfV6 = (fighters: readonly { unit: V6Unit }[]): CountsV6 => {
   return out;
 };
 
-const geo = buildV6xGeometry();
+const FIELD_W = BATTLE_SIM_HEX.arenaWidth;
+const FIELD_H = BATTLE_SIM_HEX.arenaHeight;
+const DIAG_LEN = Math.hypot(FIELD_W, FIELD_H);
+const DIAG_DX = FIELD_W / DIAG_LEN;
+const DIAG_DY = FIELD_H / DIAG_LEN;
+
 /** Depth of a point from its own corner along the diagonal (larger = further forward). */
-export const depthOfV6 = (x: number, y: number): number => geo.depth('defender', x, y);
+export const depthOfV6 = (x: number, y: number): number => x * DIAG_DX + y * DIAG_DY;
 
 /** Own-frame point to the sim field: the defender is the frame itself, the attacker is turned 180 degrees. */
 export const toWorldV6 = (side: V6xSideId, x: number, y: number): { x: number; y: number } =>
-  side === 'defender' ? { x, y } : { x: BATTLE_SIM_V6X.arenaWidth - x, y: BATTLE_SIM_V6X.arenaHeight - y };
+  side === 'defender' ? { x, y } : { x: FIELD_W - x, y: FIELD_H - y };
+
+function slotWorldDefender(row: number, column: number): { x: number; y: number } {
+  const depth = BATTLE_SIM_HEX.deploy.rowDepths[row] ?? BATTLE_SIM_HEX.deploy.rowDepths[0]!;
+  const radius = BATTLE_SIM_HEX.deploy.slotRadius;
+  const halfW = Math.max(4, Math.min(BATTLE_SIM_HEX.deploy.maxHalfWidth, (FIELD_W / FIELD_H) * depth - radius / DIAG_DY - 0.5));
+  const lateral = (BATTLE_SIM_HEX.deploy.columns[column] ?? 0) * halfW;
+  return { x: depth * DIAG_DX - lateral * DIAG_DY, y: depth * DIAG_DY + lateral * DIAG_DX };
+}
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
   Math.hypot(a.x - b.x, a.y - b.y);
@@ -100,7 +96,7 @@ export function insideZoneV6(x: number, y: number): boolean {
     x <= FORMATION_V6.maxX &&
     y >= 0 &&
     y <= FORMATION_V6.maxY &&
-    (HEX_CELL_KEYS.has(`${x},${y}`) || depthOfV6(x, y) <= BATTLE_SIM_V6X.deploy.zoneDepth)
+    (HEX_CELL_KEYS.has(`${x},${y}`) || depthOfV6(x, y) <= BATTLE_SIM_HEX.deploy.zoneDepth)
   );
 }
 
@@ -148,7 +144,7 @@ type Slot = { readonly row: number; readonly col: number; readonly x: number; re
 /** The prototype layout: 3 rows (front first) x 4 columns, as integers in the own frame. */
 export const SLOTS_V6: readonly Slot[] = [0, 1, 2].flatMap((row) =>
   [0, 1, 2, 3].map((col) => {
-    const p = v6xSlotWorld('solo12', 'defender', row, col);
+    const p = slotWorldDefender(row, col);
     return { row, col, x: Math.round(p.x), y: Math.round(p.y) };
   }),
 );
@@ -484,25 +480,13 @@ export interface ArmyFormationViewV6 {
   readonly reserve: CountsV6;
 }
 
-// The routes accept any shape; the service checks it against the season's ruleset.
-export const SetFormationCommandAny = z.union([
-  SetFormationCommand,
-  SetFormationCommandV5,
-  SetFormationCommandV6,
-]);
-export const SetAttackFormationCommandAny = z.union([
-  SetAttackFormationCommand,
-  SetAttackFormationCommandV5,
-  SetAttackFormationCommandV6,
-]);
-export const CreateTemplateCommandAny = z.union([
-  CreateTemplateCommand,
-  CreateTemplateCommandV5,
-  CreateTemplateCommandV6,
-]);
-export const UpdateTemplateCommandAny = z.union([
-  UpdateTemplateCommand,
-  UpdateTemplateCommandV5,
-  UpdateTemplateCommandV6,
-]);
-export const LinkTemplateCommandAny = z.union([LinkTemplateCommand, LinkTemplateCommandV5]);
+export const LinkTemplateCommand = z.strictObject({
+  templateId: z.string().uuid().nullable(),
+});
+export type LinkTemplateCommand = z.infer<typeof LinkTemplateCommand>;
+
+export const SetFormationCommandAny = SetFormationCommandV6;
+export const SetAttackFormationCommandAny = SetAttackFormationCommandV6;
+export const CreateTemplateCommandAny = CreateTemplateCommandV6;
+export const UpdateTemplateCommandAny = UpdateTemplateCommandV6;
+export const LinkTemplateCommandAny = LinkTemplateCommand;

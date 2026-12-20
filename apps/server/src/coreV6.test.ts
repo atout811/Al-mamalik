@@ -181,19 +181,4 @@ describe('protected core (combatV6)', () => {
     }
     expect(runs[0]).toBe(runs[1]);
   }, 150_000); // two full season setups: slow under load
-
-  it('outside combatV6 nothing changes: the flag is ignored and no core signal is given', async () => {
-    await setup(false);
-    await giveToB(true);
-    await setGarrison(home, { swordsman: 12 });
-    await setGarrison(target, { archer: 2 });
-    const r = await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 12 }, goal: 'occupy' });
-    if (r.statusCode !== 200) return; // an older ruleset may refuse the march outright; either way no core signal
-    const army = r.json().army as { arrivesAt: number; targetIsCore?: boolean };
-    expect(army.targetIsCore).toBeUndefined();
-    clock = army.arrivesAt;
-    await processDueEvents(db, clock, {});
-    // V2-V5 never read the core flag: no core effect on the battle.
-    expect((await lastBattle())?.effect.core).toBeUndefined();
-  });
 });

@@ -227,6 +227,7 @@ type MockText = EventEmitter & {
   setDepth: () => MockText;
   setScrollFactor: () => MockText;
   setAngle: () => MockText;
+  setAlpha: () => MockText;
   clearTint: () => MockText;
   setAlign: (a: string) => MockText;
   setWordWrapWidth: () => MockText;
@@ -302,6 +303,7 @@ function makeText(x: number, y: number, text: string, style: Record<string, unkn
     setDepth: () => t,
     setScrollFactor: () => t,
     setAngle: () => t,
+    setAlpha: () => t,
     clearTint: () => t,
     setAlign: (a: string) => {
       t.style['align'] = a;

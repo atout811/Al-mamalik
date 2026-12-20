@@ -1,8 +1,10 @@
 import { drawGuard } from './guard.ts';
 import type Phaser from 'phaser';
-import { WALK_POSES, pose } from '../diorama/motion.ts';
 import { drawSoldier, stride } from './soldiers.ts';
 import { drawCart } from './cart.ts';
+
+const WALK_POSES = 12;
+const pose = (t: number, count: number) => ((Math.floor(t * count) % count) + count) % count;
 
 export const roles = ['swordsman', 'cavalry', 'levy', 'spearman', 'archer', 'healer', 'catapult'] as const;
 export type Role = (typeof roles)[number];

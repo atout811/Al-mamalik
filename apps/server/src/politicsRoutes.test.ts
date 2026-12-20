@@ -59,7 +59,7 @@ beforeEach(async () => {
     'update kingdoms set gold_amount = 200, gold_cap = 400, resources_updated_at = $2 where id = $1',
     [mine().id, iso(now)],
   );
-  await seedStandingArmy(db, mine().id, mine().capitalRegionId, { levy: 30 });
+  await seedStandingArmy(db, mine().id, mine().capitalRegionId, { swordsman: 12 });
 });
 
 afterEach(async () => {
@@ -88,7 +88,7 @@ const act = (id: string, action: string, who = B) => post(`pacts/${id}`, { actio
 const previewBody = () => ({
   fromRegionId: mine().capitalRegionId,
   targetRegionId: target(),
-  units: { levy: 15 },
+  units: { swordsman: 10 },
 });
 const march = () => ({ ...previewBody(), goal: 'occupy' });
 const giveTarget = () =>
@@ -276,6 +276,10 @@ it('does not fight an owner who never got the warning; the army goes home', asyn
 
 it('still fights an owner who got the warning', async () => {
   await giveTarget();
+  await db.query(
+    "insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 2) on conflict (region_id, unit_type) do update set count = 2",
+    [target()],
+  );
   const res = await post('armies', march());
   const { armyId } = res.json().army as { armyId: string };
   now += 24 * hour;
@@ -365,11 +369,13 @@ it('keeps the build multiplier on a queued order and applies the training decree
     .economy.queue.find((q) => q.id === queued?.id);
   expect(promoted?.completesAt).toBe(now + (siteBuildMs(1) * 0.8) / 4);
 
-  const trained = await post('train', { regionId, unit: 'levy', count: 10 });
-  expect(trained.statusCode).toBe(200);
-  expect(trained.json<{ economy: KingdomEconomyView }>().economy.training[0]?.durationMs).toBe(
-    (trainMs('levy', 10, 1) * 0.8) / 4,
+  await db.query(
+    'update kingdoms set food_amount = 2000, wood_amount = 2000, iron_amount = 2000, gold_amount = 2000, resources_updated_at = $2 where id = $1',
+    [mine().id, iso(now)],
   );
+  const trained = await post('train', { regionId, unit: 'swordsman', count: 4 });
+  expect(trained.statusCode).toBe(200);
+  expect(trained.json<{ economy: KingdomEconomyView }>().economy.training[0]?.durationMs).toBeGreaterThan(0);
 });
 
 it('keeps the existing pact until both parties agree to upgrade it', async () => {

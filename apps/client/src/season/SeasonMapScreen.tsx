@@ -8,33 +8,21 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
-  ARENA_TERRAIN,
   truceAt,
   seasonDayInfo,
-  autoFormation,
-  autoFormationV5,
-  deployFormationV5,
-  expandTemplateV5,
-  isCellV5,
   decreeMultiplier,
   seasonDayEndsAt,
   shieldRemaining,
   timedActive,
-  expandTemplate,
   maxBatch,
   unitUnlocked,
   type BattleReplayView,
   type DailyDecree,
   type InboxView,
   formatGroupJournal,
-  type FormationCell,
-  type FormationCellV5,
-  type FormationTemplateView,
-  type FormationTemplateViewV5,
   type FormationTemplateViewV6,
   cleanCountsV6,
   v6BattleTerrain,
-  type TemplateCellV5,
   type MapArmyView,
   type MapWarningView,
   type SimSideId,
@@ -69,7 +57,7 @@ import {
 import { shareOrCopy } from '../share/text.ts';
 import { PLAYTEST_CLIENT } from '../playtest.ts';
 import { arDigits } from '../digits.ts';
-import { isCombatV4, isCombatV5, isCombatV6, rosterUnits } from '../rules.ts';
+import { isCombatV6, rosterUnits } from '../rules.ts';
 import { errorMessage } from '../format.ts';
 import { AtlasCanvas } from '../ui/AtlasCanvas.tsx';
 import { dropPooled, PanelCanvas, warmPanelPool } from '../ui/panel/PanelCanvas.tsx';
@@ -87,6 +75,20 @@ import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } f
 import { demolishKey, type RegionTab } from './regionBuildCard.ts';
 import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
+import {
+  computeExpeditionCharges,
+  hexCellToOwnFrame,
+  resolveSeasonEra,
+  ruinGuardiansToFighters,
+  simulateCombatHex,
+  spendExpeditionCharge,
+  type CombatHexLog,
+  type CombatV6Fighter,
+  type RelicId,
+  type RuinPuzzleDef,
+} from '@mamalik/shared';
+import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
+import { ruinsSheet } from './ruinsCard.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
 import { advisorPillBlock, computeNextAction } from './nextAction.ts';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } from './politicsCard.ts';
@@ -97,18 +99,12 @@ import { aidPreviewSheet, aidSheet, aidStatus, defensivePartners, type AidDraft 
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
-import { TrainingArena } from '../arena/TrainingArena.tsx';
-import { FormationEditor, type AttackSource } from '../formation/FormationEditor.tsx';
-import type { AttackSourceV5 } from '../formation/FormationEditorV5.tsx';
-import type { AttackSourceV6 } from '../formation/FormationEditorV6.tsx';
+import { FormationEditorV6, type AttackSourceV6 } from '../formation/FormationEditorV6.tsx';
 import { levelsState, refreshLevels, subscribeLevels } from '../formation/levelsV6.ts';
 import { v6api } from '../formation/v6api.ts';
 import { upgradeSheetV6 } from './upgradeCardV6.ts';
 import { BARRACKS_MAX } from './trainV6.ts';
 import { autoDraftV6 } from '../formation/draftV6.ts';
-import { v5api } from '../formation/v5api.ts';
-import type { ForecastEnemy } from '../formation/forecast.ts';
-import { ArenaPlayer } from '../arena/ArenaPlayer.tsx';
 import {
   armySheet,
   marchBlocker,
@@ -255,6 +251,12 @@ export function SeasonMapScreen({
   const [deadlineRetry, setDeadlineRetry] = useState(0);
   const [stockOpen, setStockOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
+  const [ruinsOpen, setRuinsOpen] = useState(false);
+  const [ruinChargeAnchor, setRuinChargeAnchor] = useState(() => ({ charges: 2, updatedAtMs: Date.now() }));
+  const [unlockedRelics, setUnlockedRelics] = useState<RelicId[]>([]);
+  const [selectedRelic, setSelectedRelic] = useState<RelicId | null>(null);
+  const [clearedRuins, setClearedRuins] = useState<RuinPuzzleDef['id'][]>([]);
+  const [ruinReplay, setRuinReplay] = useState<{ battle: BattleReplayView; log: CombatHexLog } | null>(null);
   const [market, setMarket] = useState<MarketView | null>(null);
   const [marketQty, setMarketQty] = useState(1);
   const [arenaOpen, setArenaOpen] = useState(false);
@@ -346,7 +348,7 @@ export function SeasonMapScreen({
     setAttackEdit(null);
     scene.current?.setTargets(null);
   };
-  const [templates, setTemplates] = useState<FormationTemplateView[]>([]);
+  const [templates, setTemplates] = useState<FormationTemplateViewV6[]>([]);
   const [armyIds, setArmyIds] = useState<string[] | null>(null);
   const [warningId, setWarningId] = useState<string | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
@@ -1469,6 +1471,9 @@ export function SeasonMapScreen({
       case 'market':
         setMarketOpen(false);
         return true;
+      case 'ruins':
+        setRuinsOpen(false);
+        return true;
       case 'menu':
         setMenuOpen(false);
         return true;
@@ -1704,11 +1709,9 @@ export function SeasonMapScreen({
         : {}),
       ...(m.formation.kind === 'template'
         ? { formation: { templateId: m.formation.id } }
-        : m.formation.kind === 'cells'
-          ? { formation: { cells: m.formation.cells as FormationCell[] } }
-          : m.formation.kind === 'fighters'
-            ? { formation: { fighters: m.formation.fighters } }
-            : {}),
+        : m.formation.kind === 'fighters'
+          ? { formation: { fighters: m.formation.fighters } }
+          : {}),
     };
     const armyBody: AttackArmyCommand = {
       targetRegionId: body.targetRegionId,
@@ -1778,10 +1781,7 @@ export function SeasonMapScreen({
                     counts,
                     confirmEmpty: false,
                     preview: null,
-                    formation:
-                      m.formation.kind === 'cells' || m.formation.kind === 'fighters'
-                        ? { kind: 'auto' }
-                        : m.formation,
+                    formation: m.formation.kind === 'fighters' ? { kind: 'auto' } : m.formation,
                   }
                 : m,
             ),
@@ -1793,10 +1793,7 @@ export function SeasonMapScreen({
                     counts: { ...m.counts, [u]: n },
                     confirmEmpty: false,
                     preview: null,
-                    formation:
-                      m.formation.kind === 'cells' || m.formation.kind === 'fighters'
-                        ? { kind: 'auto' }
-                        : m.formation,
+                    formation: m.formation.kind === 'fighters' ? { kind: 'auto' } : m.formation,
                   }
                 : m,
             ),
@@ -1824,28 +1821,8 @@ export function SeasonMapScreen({
       : null;
 
   // The attack formation editor: for the march being planned, or for an army already on its road.
-  const arenaTerrain = (regionId: string | null | undefined) => {
-    const t = map.regions.find((r) => r.id === regionId)?.terrain;
-    return (t && ARENA_TERRAIN[t as TerrainId]) || 'plain';
-  };
-  const knownGarrison = (regionId: string | null | undefined): ForecastEnemy | null => {
-    const region = map.regions.find((r) => r.id === regionId);
-    if (region?.garrison) return { units: region.garrison, approx: null };
-    const scout = region?.scout;
-    return scout ? { units: null, approx: scout.approxTotal, fortLevel: scout.fortLevel } : null;
-  };
-  // Defence: the soonest warned army heading for this region (its units only with a watchtower).
-  const incomingFor = (regionId: string | null): ForecastEnemy | null => {
-    const w = map.warnings
-      .filter((x) => x.regionId === regionId && x.arrivesAt > now)
-      .sort((a, b) => a.arrivesAt - b.arrivesAt)[0];
-    return w ? { units: w.units, approx: w.approxSize } : null;
-  };
-  let attackSourceV4: AttackSource | null = null;
-  let attackSourceV5: AttackSourceV5 | null = null;
   let attackSourceV6: AttackSourceV6 | null = null;
-  if (isCombatV6() && attackEdit && attackEdit.armyId === null && march?.target) {
-    // Combat V6: the formation is 12 single fighters in my own deploy frame; the terrain is the target's.
+  if (attackEdit && attackEdit.armyId === null && march?.target) {
     const m = march;
     const target = m.target as string;
     attackSourceV6 = {
@@ -1853,7 +1830,7 @@ export function SeasonMapScreen({
       title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
       terrain: v6BattleTerrain(map.regions.find((r) => r.id === target)?.terrain),
       armyId: null,
-      templates: templates as unknown as FormationTemplateViewV6[],
+      templates,
       load: () => {
         const units = cleanCountsV6(m.counts);
         return Promise.resolve({
@@ -1866,7 +1843,7 @@ export function SeasonMapScreen({
         return Promise.resolve(fighters);
       },
     };
-  } else if (isCombatV6() && attackEdit?.armyId) {
+  } else if (attackEdit?.armyId) {
     const armyId = attackEdit.armyId;
     const a = map.armies.find((x) => x.id === armyId);
     attackSourceV6 = {
@@ -1877,7 +1854,7 @@ export function SeasonMapScreen({
       terrain: v6BattleTerrain(map.regions.find((r) => r.id === (a?.targetRegionId ?? a?.regionId))?.terrain),
       armyId,
       scoutedRegionId: a?.targetRegionId ?? null,
-      templates: templates as unknown as FormationTemplateViewV6[],
+      templates,
       load: () =>
         v6api.armyFormation(roomId, armyId).then(({ formation }) => ({
           units: formation.units,
@@ -1886,95 +1863,9 @@ export function SeasonMapScreen({
       save: (fighters) =>
         v6api.saveArmyFormation(roomId, armyId, fighters).then(({ formation }) => formation.fighters),
     };
-  } else if (isCombatV5() && attackEdit && attackEdit.armyId === null && march?.target) {
-    // Combat V5: the plan is made on the arena of the target region, my band at the bottom.
-    const m = march;
-    const target = m.target as string;
-    attackSourceV5 = {
-      combat: 'v5',
-      title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
-      targetRegionId: target,
-      enemy: knownGarrison(target),
-      templates: templates as unknown as FormationTemplateViewV5[],
-      load: async () => {
-        const { arena } = await v5api.regionArena(roomId, target);
-        const f = m.formation;
-        const t = f.kind === 'template' ? templates.find((x) => x.id === f.id) : undefined;
-        const cells =
-          f.kind === 'cells'
-            ? deployFormationV5(arena, 'attacker', f.cells.filter(isCellV5) as FormationCellV5[], m.counts)
-            : t
-              ? expandTemplateV5(arena, 'attacker', t.cells as unknown as TemplateCellV5[], m.counts)
-              : autoFormationV5(arena, 'attacker', m.counts);
-        return { units: m.counts, cells, arena };
-      },
-      save: (cells) => {
-        setMarch((x) => (x ? { ...x, formation: { kind: 'cells', cells: [...cells] } } : x));
-        return Promise.resolve(cells);
-      },
-    };
-  } else if (isCombatV5() && attackEdit?.armyId) {
-    const armyId = attackEdit.armyId;
-    const a = map.armies.find((x) => x.id === armyId);
-    attackSourceV5 = {
-      combat: 'v5',
-      title: a?.targetRegionId
-        ? `${a.name ?? 'جيشك'} على ${map.regions.find((r) => r.id === a.targetRegionId)?.name ?? 'الطريق'}`
-        : `تشكيلة ${a?.name ?? 'الجيش'}`,
-      targetRegionId: a?.targetRegionId ?? null,
-      enemy: knownGarrison(a?.targetRegionId),
-      templates: templates as unknown as FormationTemplateViewV5[],
-      load: async () => {
-        const { formation } = await v5api.armyFormation(roomId, armyId);
-        const arena =
-          formation.arena ??
-          (await v5api.regionArena(roomId, (a?.targetRegionId ?? a?.regionId) as string)).arena;
-        return { units: formation.units, cells: formation.cells, arena };
-      },
-      save: (cells) =>
-        v5api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
-    };
-  } else if (attackEdit && attackEdit.armyId === null && march?.target) {
-    const m = march;
-    attackSourceV4 = {
-      title: `هجوم على ${map.regions.find((r) => r.id === m.target)?.name ?? ''}`,
-      terrain: arenaTerrain(m.target),
-      targetRegionId: m.target,
-      enemy: knownGarrison(m.target),
-      templates,
-      load: () => {
-        const f = m.formation;
-        const t = f.kind === 'template' ? templates.find((x) => x.id === f.id) : undefined;
-        const cells =
-          f.kind === 'cells'
-            ? (f.cells as FormationCell[])
-            : t
-              ? expandTemplate(t.cells, m.counts, { kind: 'attack', fullDeployment: isCombatV4() })
-              : autoFormation(m.counts, 0, 'attack', { fullDeployment: isCombatV4() });
-        return Promise.resolve({ units: m.counts, cells });
-      },
-      save: (cells) => {
-        setMarch((x) => (x ? { ...x, formation: { kind: 'cells', cells: [...cells] } } : x));
-        return Promise.resolve(cells);
-      },
-    };
-  } else if (attackEdit?.armyId) {
-    const armyId = attackEdit.armyId;
-    const a = map.armies.find((x) => x.id === armyId);
-    attackSourceV4 = {
-      title: a?.targetRegionId
-        ? `${a.name ?? 'جيشك'} على ${map.regions.find((r) => r.id === a.targetRegionId)?.name ?? 'الطريق'}`
-        : `تشكيلة ${a?.name ?? 'الجيش'}`,
-      terrain: arenaTerrain(a?.targetRegionId ?? a?.regionId),
-      targetRegionId: a?.targetRegionId ?? null,
-      enemy: knownGarrison(a?.targetRegionId),
-      templates,
-      load: () => api.armyFormation(roomId, armyId).then(({ formation }) => formation),
-      save: (cells) => api.saveArmyFormation(roomId, armyId, cells).then(({ formation }) => formation.cells),
-    };
   }
 
-  const attackSource = attackSourceV4 ?? attackSourceV5 ?? attackSourceV6;
+  const attackSource = attackSourceV6;
 
   // A tapped army marker.
   const sheetArmies = (armyIds ?? [])
@@ -2690,6 +2581,18 @@ export function SeasonMapScreen({
           },
           {
             k: 'row' as const,
+            title: 'الأطلال والعصور',
+            subtitle: `${resolveSeasonEra(Math.max(0, gameNow() - map.season.startsAt), Math.max(1, map.season.endsAt - map.season.startsAt)).era.nameAr} · شحنات ${arDigits(computeExpeditionCharges(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, Date.now()).charges)} / 2`,
+            value: '‹',
+            h: 64,
+            onTap: () => {
+              closeMenu();
+              setRuinsOpen(true);
+              nav.open('ruins');
+            },
+          },
+          {
+            k: 'row' as const,
             title: 'المخزون',
             subtitle: 'الموارد، الإنتاج والأكل',
             value: '‹',
@@ -2816,6 +2719,7 @@ export function SeasonMapScreen({
     menuOpen ||
     stockOpen ||
     marketOpen ||
+    ruinsOpen ||
     shieldOpen ||
     decreeOpen ||
     pushMode ||
@@ -2839,7 +2743,7 @@ export function SeasonMapScreen({
   }, [advisorVisible]);
 
   const activeBottomTab: BottomNavTab =
-    menuOpen || stockOpen || marketOpen || shieldOpen || decreeOpen || pushMode || updatesOpen || arenaOpen
+    menuOpen || stockOpen || marketOpen || ruinsOpen || shieldOpen || decreeOpen || pushMode || updatesOpen || arenaOpen
       ? 'more'
       : inboxOpen || journalOpen || diwanOpen
         ? 'news'
@@ -3071,7 +2975,7 @@ export function SeasonMapScreen({
           )}
           {warningModel && <PanelCanvas mode="modal" label="إنذار الهجوم" model={warningModel} />}
           {attackSource && (
-            <FormationEditor
+            <FormationEditorV6
               key={attackEdit?.armyId ?? 'draft'}
               roomId={roomId}
               regionId={attackEdit?.armyId ?? 'attack'}
@@ -3083,25 +2987,18 @@ export function SeasonMapScreen({
             />
           )}
           {replay && (
-            <ArenaPlayer
+            <ReplayPlayerV6
               battle={replay.battle}
-              viewer={replay.viewer}
+              log={replay.battle.log}
+              viewer={replay.viewer === 'attacker' || replay.viewer === 'defender' ? replay.viewer : null}
               onClose={closeReplay}
-              startWhy={!!replay.why}
-              // The arena's dressing follows the region's real map terrain (by name: the replay carries no id).
-              mapTerrain={
-                (map.regions.find((r) => r.name !== null && r.name === replay.battle.regionName)?.terrain as
-                  TerrainId | null | undefined) ?? null
-              }
             />
           )}
-          {arenaOpen && <TrainingArena roomId={roomId} onClose={closeArena} />}
           {formationFor && (
-            <FormationEditor
+            <FormationEditorV6
               roomId={roomId}
               regionId={formationFor}
               color={mine?.color ?? 0}
-              incoming={incomingFor(formationFor)}
               navBack={(fn) => (editorBack.current = fn)}
               onClose={closeEditor}
               onBarracks={() => {
@@ -3383,8 +3280,8 @@ export function SeasonMapScreen({
                 decree: map.decree ?? null,
                 combatV2,
                 combatV3,
-                combatV4: isCombatV4(),
-                combatV5: isCombatV5(),
+                combatV4: false,
+                combatV5: false,
                 onClose: () => {
                   setDecreeOpen(false);
                   nav.close('decree');
@@ -3595,6 +3492,90 @@ export function SeasonMapScreen({
                 openMarket();
               })}
             />
+          )}
+          {ruinsOpen && !card && !ruinReplay && (
+            <PanelCanvas
+              mode="modal"
+              label="الأطلال والعصور"
+              model={{
+                ...ruinsSheet({
+                  eraState: resolveSeasonEra(
+                    Math.max(0, gameNow() - map.season.startsAt),
+                    Math.max(1, map.season.endsAt - map.season.startsAt),
+                  ),
+                  charges: computeExpeditionCharges(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, Date.now()),
+                  unlockedRelics,
+                  selectedRelic,
+                  clearedRuins,
+                  onSelectRelic: setSelectedRelic,
+                  onAttackRuin: (puzzle) => {
+                    const nowMs = Date.now();
+                    const cur = computeExpeditionCharges(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, nowMs);
+                    if (cur.charges < 1) return;
+                    const defender = ruinGuardiansToFighters(puzzle);
+                    const starterLayout: Array<{ type: CombatV6Fighter['type']; c: number; r: number }> = [
+                      { type: 'shieldbearer', c: 1, r: 6 },
+                      { type: 'shieldbearer', c: 3, r: 6 },
+                      { type: 'shieldbearer', c: 5, r: 6 },
+                      { type: 'halberdier', c: 2, r: 6 },
+                      { type: 'cavalry', c: 0, r: 7 },
+                      { type: 'cavalry', c: 6, r: 7 },
+                      { type: 'archer', c: 2, r: 8 },
+                      { type: 'archer', c: 4, r: 8 },
+                    ];
+                    const attacker: CombatV6Fighter[] = starterLayout.map((s) => {
+                      const pos = hexCellToOwnFrame(s.c, s.r);
+                      return { type: s.type, level: 2, x: pos.x, y: pos.y };
+                    });
+                    const seed = `ruin-${puzzle.id}-${nowMs}`;
+                    const { result, log } = simulateCombatHex(
+                      { attacker, defender, terrain: puzzle.terrain, seed },
+                      undefined,
+                      {
+                        ...(selectedRelic ? { attackerRelic: selectedRelic } : {}),
+                        ...(puzzle.trap ? { defenderTrap: puzzle.trap } : {}),
+                      },
+                    );
+                    if (result.winner === 'attacker') {
+                      const next = spendExpeditionCharge(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, nowMs);
+                      if (next) setRuinChargeAnchor({ charges: next.charges, updatedAtMs: next.updatedAtMs });
+                      setClearedRuins((prev) => (prev.includes(puzzle.id) ? prev : [...prev, puzzle.id]));
+                      setUnlockedRelics((prev) =>
+                        prev.includes(puzzle.rewardRelic) ? prev : [...prev, puzzle.rewardRelic],
+                      );
+                    }
+                    const battle: BattleReplayView = {
+                      id: seed,
+                      kind: 'training',
+                      foughtAt: nowMs,
+                      regionName: puzzle.nameAr,
+                      goal: null,
+                      winner: result.winner,
+                      effect: {},
+                      attacker: { name: mine?.name ?? 'مملكتك', color: mine?.color ?? 0 },
+                      defender: { name: `حراس ${puzzle.nameAr}`, color: 4 },
+                      log: log as unknown as BattleReplayView['log'],
+                    };
+                    setRuinReplay({ battle, log });
+                  },
+                  onClose: () => {
+                    setRuinsOpen(false);
+                    nav.close('ruins');
+                  },
+                }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {ruinReplay && (
+            <div className="season-overlay" style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
+              <ReplayPlayerV6
+                battle={ruinReplay.battle}
+                log={ruinReplay.log}
+                viewer="attacker"
+                onClose={() => setRuinReplay(null)}
+              />
+            </div>
           )}
           {economy && marketOpen && !card && (
             <PanelCanvas

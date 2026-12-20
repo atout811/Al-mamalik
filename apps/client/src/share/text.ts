@@ -1,11 +1,15 @@
 import { finalStandingLine, SEASON_END_TITLE, type FinalStanding } from '@mamalik/shared';
-import type { SharedBattleView } from '../api.ts';
+
+export interface ShareBattleSummary {
+  regionName: string;
+  attackerName: string;
+  defenderName: string | null;
+  result: 'attacker_won' | 'defender_won';
+  captured: boolean;
+}
 
 /** The WhatsApp message: one short Arabic line about the fight, then the link. */
-export function shareMessage(
-  b: Pick<SharedBattleView, 'regionName' | 'attackerName' | 'defenderName' | 'result' | 'captured'>,
-  link: string,
-): string {
+export function shareMessage(b: ShareBattleSummary, link: string): string {
   const who = `${b.attackerName} ضد ${b.defenderName ?? 'قطاع الطرق'}`;
   const outcome =
     b.result === 'attacker_won' ? (b.captured ? 'المهاجم كسب واحتل الإقليم' : 'المهاجم كسب') : 'المدافع صمد';

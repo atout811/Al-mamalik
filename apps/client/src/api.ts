@@ -1,36 +1,12 @@
 import type {
   BookOfKingsView,
   NextSeasonVotes,
-  AttackPlanV2,
-  AttackGoal,
-  BattleLog,
-  BanditLootEffect,
-  SiegeLog,
   MarchDrag,
   MarchLeg,
   ApiErrorCode,
-  BattleEstimate,
   RefusalDetails,
-  TroopRange,
-  FortEdit,
-  FortKind,
-  FortPiece,
-  GarrisonCommand,
-  DefenceRuleId,
-  KingdomResources,
-  UnitCounts,
   TerrainId,
   ResourceId,
-  SiteKind,
-  ScoreRow,
-  LateGameView,
-  ScoutSnapshot,
-  RegionFieldOrders,
-  Completion,
-  ResourceBreakdown,
-  Cargo,
-  PoliticsView,
-  RegionOwner,
   PactAction,
   ProposePactCommand,
   RequestAidCommand,
@@ -39,38 +15,12 @@ import type {
   RespondAgreementCommand,
   DispatchAidCommand,
   ScoutReport,
-  RebellionCommand,
-  VisibleDefence,
-} from '@mamalik/shared';
-import type {
-  FormationCell,
-  FormationTemplateView,
-  FortPieceCell,
-  RegionFormationView,
-  TemplateCell,
+  FormationTemplateViewV6,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
-import { DEMO, demoApi } from './demo.ts';
 import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
 
 const BASE = PLAYTEST_CLIENT ? '/api' : ((import.meta.env['VITE_API_URL'] as string | undefined) ?? '/api');
-
-/** What a share link shows: the report fields only. `log` is a v2 SiegeLog or an M1 BattleLog. */
-export interface SharedBattleView {
-  regionName: string;
-  attackerName: string;
-  defenderName: string | null;
-  result: 'attacker_won' | 'defender_won';
-  captured: boolean;
-  foughtAt: number;
-  log: BattleLog | SiegeLog;
-}
-
-/** The link people paste: the API's /s/:token preview page, which redirects to the app. */
-export const shareUrl = (token: string): string => {
-  const base = BASE.startsWith('http') ? BASE : `${location.origin}${BASE}`;
-  return `${base.replace(/\/+$/, '')}/s/${token}`;
-};
 
 export class ApiRequestError extends Error {
   constructor(
@@ -184,7 +134,6 @@ import type {
   MarketTradeCommand,
   MarketView,
   SeasonMapView,
-  SimSquadInput,
   SimTerrain,
   SimCounts,
   SimUnit,
@@ -219,199 +168,6 @@ export interface SeasonSummary {
   joinOpen: boolean;
 }
 
-/** A battle running now that this kingdom may watch: its own, or a pact partner's (M5 step 7). */
-export interface LiveBattleView {
-  id: string;
-  regionId: string;
-  regionName: string;
-  role: 'attacker' | 'defender' | 'ally';
-  attackerName: string;
-  defenderName: string | null;
-  capital: boolean;
-  startedAt: number;
-  endsAt: number;
-}
-
-/** The log of a battle up to the game clock; the whole log and the result once it is over. */
-export interface LiveBattleReply {
-  battle: LiveBattleView & { done: boolean };
-  tick: number;
-  log: SiegeLog;
-  result?: 'attacker_won' | 'defender_won';
-  serverNow: number;
-}
-
-export interface KingdomView {
-  id: string;
-  name: string;
-  season: { id: string; name: string; status: string; startsAt: number; endsAt: number };
-  capitalRegionId: string | null;
-  resources: KingdomResources;
-  resourceBreakdown: ResourceBreakdown;
-  results: Completion[];
-
-  regions: {
-    id: string;
-    name: string;
-    terrain: TerrainId;
-    hasIron: boolean;
-    fieldOrders: RegionFieldOrders | null;
-    exposed?: boolean;
-  }[];
-  buildings: {
-    regionId: string;
-    type: string;
-    level: number;
-    /** Capital production buildings: top-left cell (null: the default layout). */
-    col?: number | null;
-    row?: number | null;
-    /** Outside the walls: more output, but a raid can reach it (M5 step 8). */
-    outsideWalls?: boolean;
-    /** 0 sound, 1 damaged, 2 burned: lowers output until repaired. */
-    damage?: number;
-    repairUntil?: number | null;
-  }[];
-  militaryPopulation: number;
-  armies: {
-    id: string;
-    status: 'stationed' | 'marching';
-    regionId: string | null;
-    units: Partial<Record<string, number>>;
-    targetRegionId: string | null;
-    departsAt: number | null;
-    arrivesAt: number | null;
-    returning?: boolean;
-    returnStartFraction?: number;
-    /** Region ids walked, while marching. */
-    path: string[] | null;
-  }[];
-  training: {
-    id: string;
-    buildingType: string;
-    unit: string;
-    count: number;
-    status: 'queued' | 'in_progress';
-    position: number | null;
-    startedAt: number | null;
-    completesAt: number | null;
-  }[];
-  liveBattles: LiveBattleView[];
-  battles: {
-    id: string;
-    regionName: string;
-    role: 'attacker' | 'defender';
-    opponentName: string | null;
-    result: 'attacker_won' | 'defender_won';
-    captured: boolean;
-    outcome?: 'captured' | 'vassalised' | 'rebellion' | 'liberated' | null;
-    foughtAt: number;
-    log: BattleLog | SiegeLog;
-    goal?: AttackGoal;
-    effect?: GoalEffect | null;
-  }[];
-  incoming: { armyId: string; fromKingdomName: string; targetRegionId: string; arrivesAt: number }[];
-  fort: {
-    pieces: { kind: FortKind; col: number; row: number; hp: number; repairUntil?: number | null }[];
-    order: { id: string; place: FortPiece[]; startedAt: number; completesAt: number } | null;
-  };
-
-  /** Capital garrison split (reserve = the stationed troops not on the wall or at the gate). */
-  garrison: {
-    wall: UnitCounts;
-    gate: UnitCounts;
-    reserve: UnitCounts;
-    rule: DefenceRuleId;
-    posts?: { col: number; row: number }[];
-    reserveAt?: { col: number; row: number } | null;
-  };
-  /** Active pacts with their end time. */
-  pacts: {
-    id: string;
-    withKingdomId: string;
-    withName: string;
-    endsAt: number;
-    durationHours: number;
-    noticeBy: string | null;
-    renewalBy: string | null;
-  }[];
-  /** Set while this kingdom is somebody's vassal (its capital fell). */
-  vassalage: {
-    overlordId: string;
-    overlordName: string;
-    since: number;
-    rebellionAt: number | null;
-    fightAt: number | null;
-  } | null;
-  furyUntil: number | null;
-  standingDefence: boolean;
-  protectedUntil: number | null;
-  bonuses?: { catchUp: boolean; leader: boolean; buildTimeFactor: number; trainCostFactor: number };
-  vassals: { id: string; name: string }[];
-  queue: {
-    id: string;
-    regionId: string;
-    type: string;
-    targetLevel: number;
-    status: 'queued' | 'in_progress';
-    position: number | null;
-    startedAt: number | null;
-    completesAt: number | null;
-    col?: number | null;
-    row?: number | null;
-  }[];
-}
-
-/** A world resource site with its public staffing (M5 step 5). */
-export interface MapSite {
-  key: string;
-  kind: SiteKind;
-  /** Offset from the region centre, as a share of its radius. */
-  dx: number;
-  dy: number;
-  workers: number;
-  tools: boolean;
-  /** Idle after a raid until this time. */
-  idleUntil: number | null;
-  /** Output per hour right now (0 when empty or idle). */
-  ratePerHour: number;
-  /** 0 sound, 1 damaged, 2 burned (M5 step 8). */
-  damage?: number;
-  repairUntil?: number | null;
-}
-
-export interface MapRegion {
-  id: string;
-  name: string;
-  terrain: TerrainId;
-  x: number;
-  y: number;
-  ownerKingdomId: string | null;
-  ownerName: string | null;
-  oathbreakerUntil?: number | null;
-  occupiedById?: string | null;
-  occupiedByName?: string | null;
-  protectedUntil?: number | null;
-  isCapital: boolean;
-  hasIron: boolean;
-  sites?: MapSite[];
-  banditTroops: number;
-  banditRange?: TroopRange;
-  fortLevel?: number;
-  defence?: number;
-}
-
-export interface MapView {
-  seasonId: string;
-  myKingdomId: string;
-  regions: MapRegion[];
-  edges: { a: string; b: string; crossesRiver: boolean }[];
-  scores: ScoreRow[];
-  lateGame?: LateGameView;
-  rules?: { fullAllianceCap: number; ruinsEventsPerDay: number };
-  season: { startsAt: number; endsAt: number; mapWedges?: number; startPlayers?: number };
-}
-
-/** One day of the room's journal (`GET /rooms/:id/journals`): the data it was made from, and its text. */
 export interface JournalEntry extends JournalData {
   id: string;
   day: string;
@@ -420,16 +176,6 @@ export interface JournalEntry extends JournalData {
   text: string;
 }
 
-export interface RebellionPreview {
-  estimate: BattleEstimate;
-  firesAt: number;
-  serverNow: number;
-  occupierName: string;
-}
-
-type KingdomReply = { kingdom: KingdomView; serverNow: number };
-
-/** Troops left in an own region on the road. */
 export interface AidPreview {
   path: string[];
   arrivesAt: number;
@@ -437,91 +183,9 @@ export interface AidPreview {
   returnsAt: number;
 }
 
-export interface MarchDrop {
-  regionId: string;
-  units: Record<string, number>;
-}
-
-/** What a won plunder or burn did (M5 step 8), as stored on the battle. */
-export type GoalEffect =
-  | BanditLootEffect
-  | { goal: 'plunder'; taken: Partial<Record<ResourceId, number>>; total: number }
-  | { goal: 'burn'; kind: 'building' | 'site'; target: string; level: number; nothing?: true };
-
-/** The goal's expected effect in the march preview. */
-export interface GoalPreview {
-  goal: AttackGoal;
-  plunder?: { taken: Partial<Record<ResourceId, number>>; total: number };
-  burn?: { target: string; kind: 'building' | 'site'; targets: string[] };
-  blocked: string | null;
-}
-
-/** What a march is for (the attack goal), with the burn target when it is a burn. */
-export interface MarchGoal {
-  goal: AttackGoal;
-  burnTarget?: string;
-}
-
-export type RepairTarget =
-  | { kind: 'building'; type: string }
-  | { kind: 'site'; regionId: string; siteKey: string }
-  | { kind: 'fort'; col: number; row: number };
-
-/** What a raid on one site would take (the march preview, M5 step 5). */
-export interface RaidPreview {
-  siteKey: string;
-  kind: SiteKind;
-  resource: ResourceId;
-  workers: number;
-  stolen: number;
-  idleHours: number;
-  blocked: 'not_foreign' | 'no_site' | 'empty' | 'idle' | null;
-}
-
-/** What the server tells the march sheet before the order is sent. */
-export interface MarchPreview {
-  raid?: RaidPreview;
-  goal?: GoalPreview;
-  estimate: BattleEstimate;
-  winShare: number | null;
-  enoughUnits?: UnitCounts | null;
-  warGoals: AttackGoal[];
-  warBreaksPact: boolean;
-  breakPactId?: string;
-  pactEndsAt?: number;
-  vsLeader: boolean;
-  leaderBountyMultiplier: number;
-  targetRegionId: string;
-  target: {
-    regionId: string;
-    name: string;
-    isCapital: boolean;
-    owner: RegionOwner;
-    occupiedByName?: string | null;
-    protectedUntil?: number | null;
-  };
-  arrivesAt: number;
-  travelHours: number;
-  truceDelayHours: number;
-  capitalWarningDelayHours: number;
-  upkeep: {
-    atHome: Record<string, number>;
-    whileAway: Record<string, number>;
-    abroad: boolean;
-    surcharge: Record<string, number> | null;
-    delta: Record<string, number>;
-    foodRunsOutAt: number | null;
-    warnings: { resource: string; before: number; after: number; newlyNegative: boolean }[];
-  };
-  leftBehind: {
-    regionId: string;
-    name: string;
-    units: Record<string, number>;
-    count: number;
-    exposed: boolean;
-    enemyBorder: boolean;
-  };
-  drops: { regionId: string; name: string; units: Record<string, number>; count: number }[];
+export function shareUrl(token: string): string {
+  const origin = typeof location !== 'undefined' ? location.origin : '';
+  return `${origin}/?share=${encodeURIComponent(token)}`;
 }
 
 let roomsInFlight: Promise<{ rooms: RoomSummary[] }> | null = null;
@@ -549,7 +213,7 @@ const realApi = {
     request<{ votes: NextSeasonVotes }>('POST', `/rooms/${roomId}/next-vote`),
   roomSettings: (
     roomId: string,
-    body: { days?: number; speed?: number; truce?: boolean; combatV2?: boolean; combatV3?: boolean },
+    body: { days?: number; speed?: number; truce?: boolean; combatV6?: boolean },
   ) => request<{ room: RoomLobby }>('POST', `/rooms/${roomId}/settings`, body),
   roomMap: (roomId: string) =>
     request<{ map: SeasonMapView; serverNow: number }>('GET', `/rooms/${roomId}/map`),
@@ -668,18 +332,7 @@ const realApi = {
       `/rooms/${roomId}/armies/${armyId}/recall`,
     ),
   formationTemplates: (roomId: string) =>
-    request<{ templates: FormationTemplateView[] }>('GET', `/rooms/${roomId}/formation-templates`),
-  armyFormation: (roomId: string, armyId: string) =>
-    request<{ formation: { armyId: string; units: SimCounts; cells: FormationCell[] } }>(
-      'GET',
-      `/rooms/${roomId}/armies/${armyId}/formation`,
-    ),
-  saveArmyFormation: (roomId: string, armyId: string, cells: readonly FormationCell[]) =>
-    request<{ formation: { armyId: string; units: SimCounts; cells: FormationCell[] } }>(
-      'PUT',
-      `/rooms/${roomId}/armies/${armyId}/formation`,
-      { cells },
-    ),
+    request<{ templates: FormationTemplateViewV6[] }>('GET', `/rooms/${roomId}/formation-templates`),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
@@ -691,7 +344,6 @@ const realApi = {
   startSeason: (seasonId: string) => request<{ result: string }>('POST', `/admin/seasons/${seasonId}/start`),
   join: (seasonId: string, kingdomName: string) =>
     request<{ kingdomId: string; pending: boolean }>('POST', `/seasons/${seasonId}/join`, { kingdomName }),
-  map: (seasonId: string) => request<{ map: MapView; serverNow: number }>('GET', `/seasons/${seasonId}/map`),
   roomJournals: (roomId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/rooms/${roomId}/journals`),
   roomInbox: (roomId: string) => request<{ inbox: InboxView }>('GET', `/rooms/${roomId}/inbox`),
@@ -724,173 +376,8 @@ const realApi = {
   replay: (battleId: string) => request<{ battle: BattleReplayView }>('GET', `/battles/${battleId}`),
   sharedReplay: (token: string) => request<{ battle: BattleReplayView }>('GET', `/shared/${token}`),
   roomBattles: (roomId: string) => request<{ battles: BattleListItem[] }>('GET', `/rooms/${roomId}/battles`),
-  training: (roomId: string, body: { dummy: DummyId; terrain: SimTerrain; squads?: SimSquadInput[] }) =>
-    request<{ battle: BattleReplayView }>('POST', `/rooms/${roomId}/training`, body),
-  compareTraining: (
-    roomId: string,
-    body: { dummy: DummyId; terrain: SimTerrain; original: SimSquadInput[]; revised: SimSquadInput[] },
-  ) =>
-    request<{ original: BattleReplayView; revised: BattleReplayView }>(
-      'POST',
-      `/rooms/${roomId}/training/compare`,
-      body,
-    ),
-  regionFormation: (roomId: string, regionId: string) =>
-    request<{ formation: RegionFormationView }>('GET', `/rooms/${roomId}/regions/${regionId}/formation`),
-  saveFormation: (
-    roomId: string,
-    regionId: string,
-    body: { cells: readonly FormationCell[]; fortPieces: readonly FortPieceCell[] },
-  ) =>
-    request<{ formation: RegionFormationView }>(
-      'PUT',
-      `/rooms/${roomId}/regions/${regionId}/formation`,
-      body,
-    ),
-  linkFormation: (
-    roomId: string,
-    regionId: string,
-    body: { templateId: string | null; fortPieces?: readonly FortPieceCell[] },
-  ) =>
-    request<{ formation: RegionFormationView }>(
-      'PUT',
-      `/rooms/${roomId}/regions/${regionId}/formation/template`,
-      body,
-    ),
-  createTemplate: (
-    roomId: string,
-    body: { name: string; cells: readonly TemplateCell[]; isDefault?: boolean; kind?: 'defence' | 'attack' },
-  ) =>
-    request<{ id: string; templates: FormationTemplateView[] }>(
-      'POST',
-      `/rooms/${roomId}/formation-templates`,
-      body,
-    ),
-  updateTemplate: (
-    roomId: string,
-    templateId: string,
-    body: { name?: string; isDefault?: boolean; cells?: readonly TemplateCell[] },
-  ) =>
-    request<{ templates: FormationTemplateView[] }>(
-      'PATCH',
-      `/rooms/${roomId}/formation-templates/${templateId}`,
-      body,
-    ),
-  deleteTemplate: (roomId: string, templateId: string) =>
-    request<{ templates: FormationTemplateView[] }>(
-      'DELETE',
-      `/rooms/${roomId}/formation-templates/${templateId}`,
-    ),
   shareBattle: (battleId: string) => request<{ token: string }>('POST', `/battles/${battleId}/share`),
   unshareBattle: (battleId: string) => request<unknown>('DELETE', `/battles/${battleId}/share`),
-  liveBattle: (battleId: string) => request<LiveBattleReply>('GET', `/battles/${battleId}/live`),
-  shared: (token: string) => request<{ battle: SharedBattleView }>('GET', `/shared/${token}`),
-  kingdom: (id: string) => request<KingdomReply>('GET', `/kingdoms/${id}`),
-  politics: (id: string) => request<PoliticsView>('GET', `/kingdoms/${id}/politics`),
-  proposePact: (id: string, recipientId: string, durationHours: number) =>
-    request('POST', `/kingdoms/${id}/politics/treaties`, { recipientId, durationHours }),
-  treatyAction: (id: string, treatyId: string, action: 'accept' | 'reject' | 'break' | 'renew') =>
-    request('POST', `/kingdoms/${id}/politics/treaties/${treatyId}`, { action }),
-  sendGift: (id: string, recipientId: string, cargo: Cargo) =>
-    request<{ arrivesAt: number }>('POST', `/kingdoms/${id}/politics/gifts`, { recipientId, cargo }),
-  offerTrade: (id: string, give: Cargo, want: Cargo) =>
-    request('POST', `/kingdoms/${id}/politics/trades`, { give, want }),
-  tradeAction: (id: string, offerId: string, action: 'accept' | 'cancel') =>
-    request('POST', `/kingdoms/${id}/politics/trades/${offerId}`, { action }),
-  build: (kingdomId: string, regionId: string, type: string) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/builds`, { regionId, type }),
-  cancelBuild: (kingdomId: string, queueId: string) =>
-    request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/builds/${queueId}`),
-  fortify: (kingdomId: string, edit: FortEdit) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/fortifications`, edit),
-  setGarrison: (kingdomId: string, orders: GarrisonCommand) =>
-    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/garrison`, orders),
-  setRegionField: (kingdomId: string, regionId: string, orders: RegionFieldOrders) =>
-    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/regions/${regionId}/field`, orders),
-  cancelFort: (kingdomId: string) =>
-    request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/fortifications/order`),
-  train: (kingdomId: string, unit: string, count: number) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/training`, { unit, count }),
-
-  cancelTraining: (kingdomId: string, queueId: string) =>
-    request<KingdomReply>('DELETE', `/kingdoms/${kingdomId}/training/${queueId}`),
-  scout: (kingdomId: string, regionId: string) =>
-    request<{ scout: ScoutSnapshot | null; visible: VisibleDefence }>(
-      'GET',
-      `/kingdoms/${kingdomId}/scout/${regionId}`,
-    ),
-  sendScout: (kingdomId: string, regionId: string) =>
-    request<{ visible: VisibleDefence }>('POST', `/kingdoms/${kingdomId}/scout/${regionId}`),
-  previewRebellion: (kingdomId: string, order: RebellionCommand) =>
-    request<RebellionPreview>('POST', `/kingdoms/${kingdomId}/rebellion/preview`, order),
-  rebel: (kingdomId: string, order: RebellionCommand) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/rebellion`, order),
-  standingDefence: (kingdomId: string, enabled: boolean) =>
-    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/standing-defence`, { enabled }),
-  recall: (kingdomId: string, armyId: string) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches/${armyId}/recall`),
-  /** Renew a pact: the first call asks, the partner's call (or a lapsed pact's) completes it. Returns the refreshed kingdom. */
-  renewPact: async (kingdomId: string, treatyId: string): Promise<KingdomReply> => {
-    await request('POST', `/kingdoms/${kingdomId}/politics/treaties/${treatyId}`, { action: 'renew' });
-    return request<KingdomReply>('GET', `/kingdoms/${kingdomId}`);
-  },
-  dismiss: (kingdomId: string, regionId: string, units: Record<string, number>) =>
-    request<KingdomReply & { dismissed: number }>('POST', `/kingdoms/${kingdomId}/dismissals`, {
-      regionId,
-      units,
-    }),
-  marchPreview: (
-    kingdomId: string,
-    fromRegionId: string,
-    targetRegionId: string,
-    units: Record<string, number>,
-    plan?: AttackPlanV2,
-    drops?: MarchDrop[],
-    raidSite?: string,
-    goal?: MarchGoal,
-    findEnough = false,
-  ) =>
-    request<MarchPreview>('POST', `/kingdoms/${kingdomId}/marches/preview${findEnough ? '?enough=1' : ''}`, {
-      fromRegionId,
-      targetRegionId,
-      units,
-      ...(plan ? { plan } : {}),
-      ...(drops?.length ? { drops } : {}),
-      ...(raidSite ? { raidSite } : {}),
-      ...(goal && goal.goal !== 'capture' ? goal : {}),
-    }),
-  march: (
-    kingdomId: string,
-    fromRegionId: string,
-    targetRegionId: string,
-    units: Record<string, number>,
-    plan?: AttackPlanV2,
-    breakPactId?: string,
-    drops?: MarchDrop[],
-    raidSite?: string,
-    goal?: MarchGoal,
-  ) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/marches`, {
-      fromRegionId,
-      targetRegionId,
-      units,
-      ...(plan ? { plan } : {}),
-      ...(breakPactId ? { breakPactId } : {}),
-      ...(drops?.length ? { drops } : {}),
-      ...(raidSite ? { raidSite } : {}),
-      ...(goal && goal.goal !== 'capture' ? goal : {}),
-    }),
-  /** Pay for and start a repair (stone + wood, then time). */
-  repair: (kingdomId: string, target: RepairTarget) =>
-    request<KingdomReply>('POST', `/kingdoms/${kingdomId}/repairs`, target),
-  /** Set the crew of one world site (0 sends everyone home); `tools` buys its tools once. */
-  staffSite: (kingdomId: string, regionId: string, siteKey: string, workers: number, tools?: boolean) =>
-    request<KingdomReply>('PUT', `/kingdoms/${kingdomId}/sites`, {
-      regionId,
-      siteKey,
-      workers,
-      ...(tools ? { tools } : {}),
-    }),
 };
 
-export const api: typeof realApi = DEMO ? (demoApi as unknown as typeof realApi) : realApi;
+export const api = realApi;

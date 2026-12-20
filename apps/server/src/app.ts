@@ -32,7 +32,6 @@ import {
   ScoutCommand,
   ProposePactCommand,
   PactActionCommand,
-  TrainingDeploymentCommand,
   UpdateProfileCommand,
   CreateTemplateCommandAny,
   LinkTemplateCommandAny,
@@ -41,14 +40,13 @@ import {
   StartMarchCommand,
   SetFormationCommandAny,
   UpdateTemplateCommandAny,
-  ARENA,
   type UtcMillis,
 } from '@mamalik/shared';
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
 import { ApiError, refusal } from './errors.ts';
-import { compareTraining, getReplay, listBattles, newSeed, runTraining } from './services/battles.ts';
+import { getReplay, listBattles, newSeed } from './services/battles.ts';
 import { cancelBuild, demolishSlot, orderBuild, readEconomy } from './services/build.ts';
 import { marketTrade, readMarket } from './services/market.ts';
 import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
@@ -72,7 +70,6 @@ import {
   createTemplate,
   deleteTemplate,
   getArmyFormation,
-  getRegionArena,
   getRegionFormation,
   linkRegionTemplate,
   listTemplates,
@@ -151,7 +148,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const publicLimit = rateLimiter(60, 60_000, now);
   const politicsLimit = rateLimiter(20, 60_000, now);
   const createLimit = rateLimiter(20, 60_000, now);
-  const trainingLimit = rateLimiter(ARENA.trainingPerMinute, 60_000, now);
   const previewV6Limit = rateLimiter(PREVIEW_V6.perMinute, 60_000, now);
   const seed = deps.newSeed ?? newSeed;
   const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
@@ -272,32 +268,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       days: pick('days', isNum),
       speed: pick('speed', isNum),
       truce: pick('truce', isBool),
-      combatV2: pick('combatV2', isBool),
-      combatV3: pick('combatV3', isBool),
-      combatV4: pick('combatV4', isBool),
-      combatV5: pick('combatV5', isBool),
       combatV6: pick('combatV6', isBool),
     };
     const bads = {
       days: 'bad_days',
       speed: 'bad_speed',
       truce: 'bad_truce',
-      combatV2: 'bad_combat_v2',
-      combatV3: 'bad_combat_v3',
-      combatV4: 'bad_request',
-      combatV5: 'bad_request',
       combatV6: 'bad_request',
     } as const;
-    for (const k of [
-      'days',
-      'speed',
-      'truce',
-      'combatV2',
-      'combatV3',
-      'combatV4',
-      'combatV5',
-      'combatV6',
-    ] as const)
+    for (const k of ['days', 'speed', 'truce', 'combatV6'] as const)
       if (body[k] !== undefined && patch[k] === undefined) throw new ApiError(400, bads[k]);
     return { room: await setSeasonSettings(deps.db, user.id, param(req, 'roomId'), patch) };
   });
@@ -635,12 +614,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return kingdomId;
   }
 
-  /** Combat V5: the region's battlefield geometry, for planning a formation or an attack. */
-  app.get('/rooms/:roomId/regions/:regionId/arena', async (req) => {
-    const k = await formationRoute(req);
-    return await getRegionArena(deps.db, k, param(req, 'regionId'));
-  });
-
   app.get('/rooms/:roomId/regions/:regionId/formation', async (req) => {
     const k = await formationRoute(req);
     return { formation: await getRegionFormation(deps.db, k, param(req, 'regionId')) };
@@ -655,10 +628,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.put('/rooms/:roomId/regions/:regionId/formation/template', async (req) => {
     const regionId = param(req, 'regionId');
-    const { templateId, fortPieces } = LinkTemplateCommandAny.parse(req.body);
-    const k = await formationRoute(req, (k, at) =>
-      linkRegionTemplate(deps.db, k, regionId, templateId, at, fortPieces),
-    );
+    const { templateId } = LinkTemplateCommandAny.parse(req.body);
+    const k = await formationRoute(req, (k, at) => linkRegionTemplate(deps.db, k, regionId, templateId, at));
     return { formation: await getRegionFormation(deps.db, k, regionId) };
   });
 
@@ -794,40 +765,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const [k] = await deps.db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [kingdomId]);
     if (!k) throw new ApiError(404, 'not_found');
     return { preview: await previewV6(deps.db, kingdomId, k.season_id, b as PreviewV6Request, seed()) };
-  });
-
-  /** Training arena: run my formation against a dummy army; returns the replay. Rate-limited per player. */
-  app.post('/rooms/:roomId/training', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
-    const body = TrainingDeploymentCommand.parse(req.body ?? {});
-    if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
-    return { battle: await runTraining(deps.db, kingdomId, body, now(), seed()) };
-  });
-
-  /** Compare two training formations under identical conditions with a fresh server-only seed. */
-  app.post('/rooms/:roomId/training/compare', async (req) => {
-    const user = await requireUser(req);
-    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), now());
-    const input = req.body as {
-      dummy?: unknown;
-      terrain?: unknown;
-      original?: unknown;
-      revised?: unknown;
-    } | null;
-    const original = TrainingDeploymentCommand.parse({
-      dummy: input?.dummy,
-      terrain: input?.terrain,
-      squads: input?.original,
-    });
-    const revised = TrainingDeploymentCommand.parse({
-      dummy: input?.dummy,
-      terrain: input?.terrain,
-      squads: input?.revised,
-    });
-    if (!input?.original || !input?.revised) throw new ApiError(400, 'bad_request');
-    if (!trainingLimit(user.id)) throw new ApiError(429, 'rate_limited');
-    return compareTraining(deps.db, kingdomId, original, revised, now(), seed());
   });
 
   /** Public, read-only, no login: the one battle behind an unguessable token. */

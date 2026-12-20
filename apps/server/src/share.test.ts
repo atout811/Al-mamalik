@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { BATTLE_SIM, DUMMY_ARMIES, SAMPLE_FORMATION, simulateBattle } from '@mamalik/shared';
+import { autoFormationV6, simulateCombatHex, toCombatV6Side } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { seedActiveSeason } from './test/fixtures.ts';
@@ -35,12 +35,14 @@ beforeEach(async () => {
     [A, B, C].map((id) => ({ id, name: `مملكة ${id.slice(0, 1)}` })),
     STARTS,
   );
-  const { log } = simulateBattle(SAMPLE_FORMATION, DUMMY_ARMIES.balanced.side, { terrain: 'forest' }, 'x');
+  const att = toCombatV6Side(autoFormationV6({ shieldbearer: 3, swordsman: 3, archer: 3 }), {}, 'attacker');
+  const def = toCombatV6Side(autoFormationV6({ shieldbearer: 3, halberdier: 3, archer: 3 }), {}, 'defender');
+  const { log } = simulateCombatHex({ attacker: att, defender: def, terrain: 'forest', seed: 'x' });
   const [b] = await db.query<{ id: string }>(
     `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, goal, result,
        effect, seed, sim_version, log, fought_at)
      values ($1, $2, $3, $4, 'raid', 'attacker',
-       '{"loot":{"food":40},"stockLeft":{"food":999}}', 'very-secret-seed', 2, $5::jsonb, now())
+       '{"loot":{"food":40},"stockLeft":{"food":999}}', 'very-secret-seed', 11, $5::jsonb, now())
      returning id`,
     [seasonId, neutralRegionId, kingdoms[0]?.id, kingdoms[1]?.id, JSON.stringify(log)],
   );
@@ -83,7 +85,7 @@ describe('battle share links', () => {
     expect(b.winner).toBe('attacker');
     expect(b.attacker).toEqual({ name: 'مملكة 1', color: 0 });
     expect(b.effect).toEqual({ loot: { food: 40 } });
-    expect(b.log.sim_version).toBe(BATTLE_SIM.simVersion);
+    expect(b.log.sim_version).toBe(11);
     expect(res.body).not.toContain('very-secret-seed');
     expect(res.body).not.toContain('stockLeft');
   });
