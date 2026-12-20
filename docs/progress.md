@@ -6,6 +6,16 @@
 
 ### Checkout and state
 
+- **2026-12-20 · Repo, branch & remaining dead legacy code/asset cleanup (on `codex/deploy-playtest` off `f1c836f`, uncommitted, no patch note: internal cleanup with no player-visible change):**
+  - **Git hygiene:** Removed all `23` extra worktrees (`.claude/worktrees/*` + external worktrees), deleted all `202` local branches other than `codex/deploy-playtest`, deleted all `27` non-deploy remote branches on `origin`, and cleared `2` old stashes. Only `codex/deploy-playtest` / `origin/codex/deploy-playtest` and the main working tree remain.
+  - **Dead legacy code & old combat remnants removed:**
+    - `packages/shared`: deleted unused V1/legacy modules `army/battle.ts`, `army/split.ts`, `config/battle.ts`, `kingdom/upkeep.ts`, `season/score.ts` (+ `score.test.ts`), and `rules.ts`, and removed their exports from `index.ts` / `config/index.ts`.
+    - `apps/server`: removed dead `combatV2`–`combatV5` flags from `services/train.ts` and dropped `RULE_WORDS` / `STANCE_WORDS` imports from `errors.ts`.
+    - `apps/client`: deleted unreachable legacy files `armyNames.ts`, `gallery/mamlukTexture.ts`, `gallery/mamlukWarrior.{ts,test.ts}`, `screens/ruleset.ts`, `ui/panel/picker.ts`, and `useNow.ts`; removed dead `combatV2`–`combatV5` props/badges from `screens/Rooms.tsx`, `season/SeasonMapScreen.tsx`, and `season/seasonInfo.{ts,test.ts}`.
+  - **Unused legacy art assets removed:** Deleted `apps/client/public/assets/capital/` (V1 capital builder atlas, 0 refs), `apps/client/public/assets/ts/Terrain/Decorations/Rubber Duck/`, and `apps/client/public/assets/ts/UI Elements/UI Banners from the store page/`.
+  - **Verified:** `pnpm -r typecheck` `4/4` clean; `pnpm --filter @mamalik/client build` clean (`316` modules, `4.40s`); `packages/shared` + `apps/worker` + `apps/client` `105/105` files / `1,496/1,496` tests passed; `apps/server` `24/24` files / `207/207` tests passed (**total: 129/129 files, 1,703/1,703 tests passed**).
+  - **Open:** Owner authorization to commit & push the cleanup on `codex/deploy-playtest`.
+
 - **2026-12-20 · Arabian Dawn initial loading screen (`apps/client/src/ui/LoadingScreen.tsx`, uncommitted on `codex/deploy-playtest` off `327377a`; patch note `2026-12-20-loading-screen` added in `apps/client/src/updates/patchNotes.ts`):**
   - Replaced the legacy Tiny Swords sea/castle/code-drawn swordsman loading scene with the Arabian Dawn visual identity: `WORLD.water` (`#1c7c9c`) sky-to-sea gradient with warm golden dawn halo and sea ripples, breathing foam ring, sandstone coastal cliff + painterly `biome-plains.png` oasis island, Arabian Dawn `capital-b.png` centerpiece with warm pulsing gate lanterns, two animated 12-frame swaying date palms (`palm1.png`, `palm2.png`), V6 hero Sanad (`rig.webp`) pacing smoothly with grounded legs/body, gilded Arabian crimson title ribbon (`BigRibbons.png` via `kitBanner`) + subtitle, and a dark-cedar brass-trimmed status card (`SpecialPaper.png` via `kitPanel`) with animated gold progress bar and `prefers-reduced-motion` support. Uses `UI_GAME_CONFIG` (antialiased) and ~180 KB of cached game assets.
   - Added DEV-only `?loading=1` preview route in `apps/client/src/main.tsx` and extended `apps/client/src/screens/roomsM4.test.ts` to assert `SEA` matches `WORLD.water`.

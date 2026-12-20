@@ -1,6 +1,4 @@
 import {
-  RULE_WORDS,
-  STANCE_WORDS,
   shortfall,
   type ApiErrorCode,
   type RefusalDetails,
@@ -140,18 +138,14 @@ const hints: Record<RefusalDetails['code'], string> = {
   fort_needs_wall: 'Place this piece against a compatible wall.',
   fort_limit: 'Remove a piece or upgrade the castle to raise the limit.',
   fort_castle_level: 'Upgrade your castle first.',
-  garrison_bad_rule: `Choose a defence rule: ${Object.entries(RULE_WORDS)
-    .map(([id, text]) => `${id} (${text})`)
-    .join('; ')}.`,
+  garrison_bad_rule: 'Choose a valid defence rule.',
   garrison_bad_unit: 'Assign trained units to the garrison.',
   garrison_not_enough_units: 'Assign fewer troops and keep the rest in reserve.',
   garrison_wall_full: 'Free space on the wall or build more wall or tower pieces.',
   garrison_gate_full: 'Free space at the gate or build another gate.',
   garrison_bad_post: 'Place wall troops on a built wall or tower, and the reserve on a free cell.',
   field_bad_position: 'Use a post shown on this region’s field.',
-  field_bad_stance: `Choose a stance: ${Object.entries(STANCE_WORDS)
-    .map(([id, text]) => `${id} (${text})`)
-    .join('; ')}.`,
+  field_bad_stance: 'Choose a valid stance.',
   field_bad_threshold: 'Set a fallback loss percentage only for the delay stance.',
   field_bad_unit: 'Use trained units and whole troop counts.',
   rate_limited: 'Wait before trying again.',

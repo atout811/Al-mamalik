@@ -856,8 +856,6 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
       map={data.map}
       roomId={roomId}
       roomName={data.room.name}
-      combatV2={data.room.season?.combatV2 === true}
-      combatV3={data.room.season?.combatV3 === true}
       isOwner={data.room.isOwner}
       onLobby={onLobby}
       onHome={() => go({ k: 'home' })}

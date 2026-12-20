@@ -57,25 +57,12 @@ interface TrainRow {
   decree_multiplier: number;
 }
 
-async function kingdomCombatRules(
-  tx: Queryable,
-  kingdomId: string,
-): Promise<{
-  combatV2: boolean;
-  combatV3: boolean;
-  combatV4: boolean;
-  combatV5: boolean;
-  combatV6: boolean;
-}> {
+async function kingdomCombatRules(tx: Queryable, kingdomId: string): Promise<{ combatV6: boolean }> {
   const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
     kingdomId,
   ]);
-  if (!k) return { combatV2: false, combatV3: false, combatV4: false, combatV5: false, combatV6: false };
+  if (!k) return { combatV6: false };
   return {
-    combatV2: false,
-    combatV3: false,
-    combatV4: false,
-    combatV5: false,
     combatV6: await seasonIsCombatV6(tx, k.season_id),
   };
 }
@@ -203,11 +190,6 @@ export async function orderTrain(
       regionOwned: region.owner_kingdom_id === kingdomId,
       barracksLevel: await barracksLevel(tx, region.id),
       unit: order.unit,
-      // The catapult is trainable in Combat V2-V5; heavy cavalry is trainable in Combat V3-V5.
-      combatV2: rules.combatV2,
-      combatV3: rules.combatV3,
-      combatV4: rules.combatV4,
-      combatV5: rules.combatV5,
       combatV6: rules.combatV6,
       count: order.count,
       running: (load?.running ?? 0) > 0,
