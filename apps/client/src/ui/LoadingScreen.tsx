@@ -7,8 +7,8 @@
 import { useEffect, useRef } from 'react';
 import Phaser from 'phaser';
 import capitalUrl from '../season/capital-b.png?url';
-import palmLeftUrl from '../season/palm1.png?url';
-import palmRightUrl from '../season/palm2.png?url';
+import palmLeftUrl from '../season/painted-palm1.png?url';
+import palmRightUrl from '../season/painted-palm2.png?url';
 import {
   ENVIRONMENT_FPS,
   ENVIRONMENT_FRAME_SIZE,
@@ -73,7 +73,7 @@ class LoadingScene extends Phaser.Scene {
     this.load.image('ts:ui:ribbons', encodeURI(`${ARABIAN_UI}/BigRibbons.png`));
     this.load.image('ts:ui:paper2', encodeURI(`${ARABIAN_UI}/SpecialPaper.png`));
     for (const n of [1, 2, 3]) {
-      this.load.image(`ts:cloud:${n}`, encodeURI(`Terrain/Decorations/Clouds/Clouds_0${n}.png`));
+      this.load.image(`ts:cloud:${n}`, encodeURI(`../painted/Terrain/Decorations/Clouds/Clouds_0${n}.png`));
     }
   }
 

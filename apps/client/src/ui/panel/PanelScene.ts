@@ -1082,7 +1082,6 @@ export class PanelScene extends Phaser.Scene {
           b.tiles ? cw / 2 : cw - 23,
           b.tiles ? 19 : rowH / 2,
           it.icon,
-          it.icon === RESOURCE_ICONS.horses ? 0 : undefined,
         );
         icon.setScale(icon.width === 128 ? 0.36 : 23 / Math.max(icon.width, icon.height));
         c.add(icon);

@@ -5,6 +5,7 @@
 import type Phaser from 'phaser';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, paintGlyph, Patch, setKitText, type GlyphName } from '../ui/kit/index.ts';
+import { NAV_ICONS } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
 export type BottomNavTab = 'map' | 'armies' | 'news' | 'more';
@@ -60,7 +61,7 @@ type BottomNavData = {
 type BottomNavSlotHandle = {
   slot: BottomNavSlot;
   bg: Phaser.GameObjects.Graphics;
-  icon: Phaser.GameObjects.Graphics;
+  icon: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics;
   label: Phaser.GameObjects.Text;
   badgeDisc: Phaser.GameObjects.Arc | null;
   badgeNum: Phaser.GameObjects.Text | null;
@@ -105,9 +106,7 @@ export function bottomNavBlock(opts: {
         if (isOn) {
           bg.fillStyle(0xf2c14e, 0.16).fillRoundedRect(slot.x + 6, 6, slot.w - 12, BOTTOM_NAV_H - 10, 10);
         }
-        const icon = scene.add.graphics();
-        paintGlyph(icon, slot.glyph, alarm ? 0xd9483b : isOn ? 0xf2c14e : 0xf4ead2);
-        icon.setPosition(cx, 24).setScale(0.95);
+        const icon = navIcon(scene, slot, cx, isOn, alarm);
 
         const label = kitText(scene, cx, 50, slot.label, {
           size: 12,
@@ -205,8 +204,7 @@ export function bottomNavBlock(opts: {
         }
         if (alarm !== sh.alarm || isOn !== (sh.label.style.color === COLORS.gold)) {
           sh.alarm = alarm;
-          sh.icon.clear();
-          paintGlyph(sh.icon, sh.slot.glyph, alarm ? 0xd9483b : isOn ? 0xf2c14e : 0xf4ead2);
+          styleNavIcon(sh.icon, sh.slot, isOn, alarm);
           sh.label.setColor(alarm ? '#ff9b8f' : isOn ? COLORS.gold : COLORS.cream);
         }
         if (sh.slot.id === 'map') {
@@ -235,4 +233,40 @@ export function bottomNavBlock(opts: {
       return true;
     },
   };
+}
+
+/** Painted icon for a tab (falls back to the vector glyph when the painted texture is not loaded). */
+function navIcon(
+  scene: Phaser.Scene,
+  slot: BottomNavSlot,
+  cx: number,
+  isOn: boolean,
+  alarm: boolean,
+): Phaser.GameObjects.Image | Phaser.GameObjects.Graphics {
+  const key = NAV_ICONS[slot.id];
+  const icon = scene.textures.exists(key) ? scene.add.image(cx, 24, key) : scene.add.graphics().setPosition(cx, 24);
+  styleNavIcon(icon, slot, isOn, alarm);
+  return icon;
+}
+
+/** Active tab: full size and colour; others a little smaller and muted; an alarm tints the icon red. */
+function styleNavIcon(
+  icon: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics,
+  slot: BottomNavSlot,
+  isOn: boolean,
+  alarm: boolean,
+) {
+  if (!('setTint' in icon)) {
+    const g = icon as Phaser.GameObjects.Graphics;
+    g.clear();
+    paintGlyph(g, slot.glyph, alarm ? 0xd9483b : isOn ? 0xf2c14e : 0xf4ead2);
+    g.setScale(0.95);
+    return;
+  }
+  const size = isOn ? 34 : 29;
+  icon.setScale(size / Math.max(icon.width, icon.height));
+  icon.setAlpha(isOn || alarm ? 1 : 0.82);
+  if (alarm) icon.setTint(0xff9a8a);
+  else if (isOn) icon.clearTint();
+  else icon.setTint(0xd8ccb4);
 }

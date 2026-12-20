@@ -1,0 +1,10 @@
+{
+  "style": "Keep exactly the same character, colours, outline and painterly style as the reference image. Flat solid pure magenta background, whole body visible with margin, no ground, no shadow, no text",
+  "out": "../../../art-src/premium/raw",
+  "jobs": [
+    { "name": "sheepgraze", "ref": "../../../art-src/premium/raw/sheep-11.png", "prompt": "The same fluffy white sheep with its head lowered to the ground eating grass, side view facing right", "seeds": [11, 12] },
+    { "name": "workerhammer", "ref": "../../../art-src/premium/raw/worker-12.png", "prompt": "The same chibi worker holding a wooden hammer raised high above his head with both hands, ready to strike, front three-quarter view", "seeds": [11, 12] },
+    { "name": "workerstrike", "ref": "../../../art-src/premium/raw/worker-12.png", "prompt": "The same chibi worker bending forward striking down with a wooden hammer held low in front of him, front three-quarter view", "seeds": [11, 12] },
+    { "name": "workerwalk", "ref": "../../../art-src/premium/raw/worker-12.png", "prompt": "The same chibi worker walking, one foot forward, arms swinging, front three-quarter view", "seeds": [11, 12] }
+  ]
+}

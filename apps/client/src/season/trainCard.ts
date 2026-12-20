@@ -402,11 +402,13 @@ function noBarracksBlocks(r: MapViewRegion, ui: TrainUi): Block[] {
           if (act.ok) {
             const shortSet = new Set(short.map((s) => s.id));
             costContainer = costLine(scene, w - 14, 108, act.cost, shortSet, w - 110);
+            // align 'end' hangs RTL text from its left edge and survives setKitText (a bare setOrigin does not).
             durText = kitText(scene, 14, 108, shortTime(dur), {
               size: 13,
               bold: true,
               color: '#7a5208',
-            }).setOrigin(0, 0.5);
+              align: 'end',
+            });
             card.add([costContainer, durText]);
           } else {
             blockedText = kitText(scene, w - 14, 108, blockedReason ?? 'مش متاح دلوقتي', {
@@ -757,7 +759,8 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
         size: 12,
         bold: true,
         color: COLORS.inkSoft,
-      }).setOrigin(0, 0.5);
+        align: 'end',
+      });
       const roleText = kitText(scene, tx, 32, UNIT_ROLE[u], { size: 12, color: COLORS.inkSoft }).setOrigin(
         1,
         0.5,
@@ -867,7 +870,8 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
         size: 13,
         bold: true,
         color: '#7a5208',
-      }).setOrigin(0, 0.5);
+        align: 'end',
+      });
       card.add([costContainer, durText]);
 
       // 6) Primary CTA (y = 175..219, 44 px tall)

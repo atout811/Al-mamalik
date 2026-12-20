@@ -1,13 +1,13 @@
 import type Phaser from 'phaser';
 import type { MapSiteKind } from '@mamalik/shared';
-import palmLeft from './palm1.png?url';
-import palmRight from './palm2.png?url';
-import farmland from './site-farmland.png?url';
-import forest from './site-forest.png?url';
-import quarry from './site-quarry.png?url';
-import ironMine from './site-iron_mine.png?url';
-import goldVein from './site-gold_vein.png?url';
-import pasture from './site-pasture.png?url';
+import palmLeft from './painted-palm1.png?url';
+import palmRight from './painted-palm2.png?url';
+import farmland from './painted-site-farmland.png?url';
+import forest from './painted-site-forest.png?url';
+import quarry from './painted-site-quarry.png?url';
+import ironMine from './painted-site-iron_mine.png?url';
+import goldVein from './painted-site-gold_vein.png?url';
+import pasture from './painted-site-pasture.png?url';
 
 export const ENVIRONMENT_FRAME_SIZE = 96;
 export const ENVIRONMENT_FRAMES = 12;

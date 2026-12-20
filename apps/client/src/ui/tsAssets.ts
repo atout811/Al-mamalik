@@ -10,6 +10,7 @@
  * Keys are plain strings built by the helpers below, never typed by hand.
  */
 import type Phaser from 'phaser';
+import { PAINTED_FILES } from './paintedFiles.ts';
 
 // ---------------------------------------------------------------- factions
 
@@ -259,9 +260,21 @@ export const fxKey = (n: TsFx): string => `ts:fx:${n}`;
 
 // ---------------------------------------------------------------- ui
 
-/** Raw UI textures: only the ones the game draws, because every canvas holds its own copy. Nine-patch frames are cut from these by `ui/kit/theme.ts`. */
+/** Painted icons (tools/art/build_icons.py) in `public/assets/ui/painted/icons/`. */
+const PAINTED_ICONS = '../ui/painted/icons';
+
+/** Painted bottom-bar tab icons. */
+export const NAV_ICONS = {
+  map: 'paint:nav:map',
+  armies: 'paint:nav:armies',
+  news: 'paint:nav:news',
+  more: 'paint:nav:more',
+} as const;
+
 const UI = 'UI Elements/UI Elements';
-export const ARABIAN_UI = '../ui/arabian';
+/** Raw UI textures: only the ones the game draws, because every canvas holds its own copy. Nine-patch frames are cut from these by `ui/kit/theme.ts`. */
+/** Painted UI kit sheets (tools/art/build_ui.py), same nine-patch cells as the pack sheets they replace. */
+export const ARABIAN_UI = '../ui/painted';
 const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'ts:ui:paper', file: `${ARABIAN_UI}/RegularPaper.png` },
   { key: 'ts:ui:paper2', file: `${ARABIAN_UI}/SpecialPaper.png` },
@@ -269,7 +282,7 @@ const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'ts:ui:table', file: `${ARABIAN_UI}/WoodTable.png` },
   { key: 'ts:ui:ribbons', file: `${ARABIAN_UI}/BigRibbons.png` },
   { key: 'ts:ui:barBase', file: `${ARABIAN_UI}/BigBar_Base.png` },
-  { key: 'ts:ui:barFill', file: `${UI}/Bars/BigBar_Fill.png` },
+  { key: 'ts:ui:barFill', file: `${ARABIAN_UI}/BigBar_Fill.png` },
   { key: 'ts:ui:btnBlue', file: `${ARABIAN_UI}/BigBlueButton_Regular.png` },
   { key: 'ts:ui:btnBluePressed', file: `${ARABIAN_UI}/BigBlueButton_Pressed.png` },
   { key: 'ts:ui:btnRed', file: `${ARABIAN_UI}/BigRedButton_Regular.png` },
@@ -284,11 +297,18 @@ const UI_IMAGES: readonly { key: string; file: string }[] = [
   { key: 'ts:ui:roundRedPressed', file: `${ARABIAN_UI}/SmallRedRoundButton_Pressed.png` },
   ...Array.from({ length: 12 }, (_, i) => ({
     key: iconKey(i + 1),
-    file: `${UI}/Icons/Icon_${String(i + 1).padStart(2, '0')}.png`,
+    file:
+      i < 10
+        ? `${PAINTED_ICONS}/Icon_${String(i + 1).padStart(2, '0')}.png`
+        : `${UI}/Icons/Icon_${String(i + 1).padStart(2, '0')}.png`,
   })),
+  ...Object.entries(NAV_ICONS).map(([id, key]) => ({ key, file: `${PAINTED_ICONS}/nav-${id}.png` })),
+  { key: 'paint:res:stone', file: `${PAINTED_ICONS}/res-stone.png` },
+  { key: 'paint:res:iron', file: `${PAINTED_ICONS}/res-iron.png` },
+  { key: 'paint:res:horses', file: `${PAINTED_ICONS}/res-horses.png` },
 ];
 
-/** The pack's 64×64 icons, numbered 1–12 as in the file names. */
+/** The 64×64 icons, numbered 1–12 as in the pack's file names (1–10 are painted replacements). */
 export function iconKey(n: number): string {
   return `ts:ui:icon${n}`;
 }
@@ -311,9 +331,9 @@ export const RESOURCE_ICONS = {
   food: iconKey(ICON.meat),
   wood: iconKey(ICON.wood),
   gold: iconKey(ICON.gold),
-  stone: 'ts:rock:1',
-  iron: 'ts:tool:1',
-  horses: 'ts:sheep:idle',
+  stone: 'paint:res:stone',
+  iron: 'paint:res:iron',
+  horses: 'paint:res:horses',
 } as const;
 
 // ---------------------------------------------------------------- loader
@@ -340,7 +360,8 @@ export type LoadOptions = {
 };
 
 export const TS_BASE = '/assets/ts/';
-const url = (path: string): string => encodeURI(path);
+/** A pack file, or its painted replacement when one exists (docs/decisions.md 2026-12-20). */
+const url = (path: string): string => encodeURI(PAINTED_FILES.has(path) ? `../painted/${path}` : path);
 
 /** Queue the pack's files on the scene loader. Call inside `preload()`. */
 export function loadTsAssets(scene: Phaser.Scene, opts: LoadOptions = {}): void {
@@ -427,11 +448,14 @@ export function registerTsAnimations(scene: Phaser.Scene): void {
   for (const x of FX_SHEETS) makeAnim(scene, fxKey(x.name), x.frames, x.loop);
 }
 
-/** Phaser game-config fragment for crisp pixel art. Spread it into `new Phaser.Game({...})`. */
+/**
+ * Phaser game-config fragment for the game's canvases. Since the painted style (docs/decisions.md 2026-12-20) all
+ * art is painted, so textures are filtered smoothly; the name is kept so every canvas still shares one setting.
+ */
 export const PIXEL_ART_CONFIG = {
-  pixelArt: true,
-  roundPixels: true,
-  antialias: false,
+  pixelArt: false,
+  roundPixels: false,
+  antialias: true,
   stencil: false,
 } as const;
 

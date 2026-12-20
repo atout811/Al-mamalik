@@ -19,7 +19,7 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { markDirty } from '../ui/gameLife.ts';
-import { COLORS, kitText, Patch, setKitText, WORLD } from '../ui/kit/index.ts';
+import { COLORS, kitText, Patch, pedestalKey, selectRingKey, setKitText, WORLD } from '../ui/kit/index.ts';
 import { fxKey, ICON, iconKey, T_SHADOW } from '../ui/tsAssets.ts';
 import { resourceIcon } from './buildUi.ts';
 import { hudCellCenter } from './hudLayout.ts';
@@ -103,7 +103,7 @@ const inBox = (r: TrayRect, x: number, y: number): boolean =>
 export class MapBuild {
   private marks: Phaser.GameObjects.GameObject[] = [];
   private trayLayer: Phaser.GameObjects.Container | null = null;
-  private ringMark: Phaser.GameObjects.Graphics | null = null;
+  private ringMark: Phaser.GameObjects.Image | null = null;
   private hits: HitBox[] = [];
   private regionId: string | null = null;
   private target: BuildTarget | null = null;
@@ -217,13 +217,10 @@ export class MapBuild {
   /** Clean ground pedestal shown only inside the focused/spotlighted region for empty slots. */
   private buildPedestal([x, y]: Pt) {
     const s = this.h.scene;
-    const g = s.add.graphics();
-    g.fillStyle(WORLD.paper, 0.92).fillCircle(0, 0, 17);
-    g.lineStyle(2.5, WORLD.ink, 1).strokeCircle(0, 0, 17);
-    g.lineStyle(1.5, GOLD, 0.95).strokeCircle(0, 0, 14);
-    const parts: Phaser.GameObjects.GameObject[] = [g];
+    const plate = s.add.image(0, 2, pedestalKey(s)).setDisplaySize(44, 29);
+    const parts: Phaser.GameObjects.GameObject[] = [plate];
     if (s.textures.exists(iconKey(ICON.hammer))) {
-      parts.push(s.add.image(0, 0, iconKey(ICON.hammer)).setDisplaySize(20, 20));
+      parts.push(s.add.image(0, -3, iconKey(ICON.hammer)).setDisplaySize(22, 22));
     }
     const c = s.add.container(x, y, parts).setDepth(12 + y);
     this.keep(c);
@@ -339,9 +336,9 @@ export class MapBuild {
 
     // Highlight the currently selected site or slot on the spotlighted map above.
     if (this.target) {
-      const mark = s.add.graphics().setDepth(500);
-      mark.lineStyle(5, WORLD.ink, 0.7).strokeCircle(0, 0, 21);
-      mark.lineStyle(3, GOLD, 1).strokeCircle(0, 0, 21);
+      // Painted gold ring (radius 44 of 128 px) shown at radius ~21 px, breathing softly.
+      const mark = s.add.image(0, 0, selectRingKey(s)).setDepth(500).setDisplaySize(61, 61);
+      s.tweens.add({ targets: mark, scale: mark.scale * 1.06, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       this.h.hud.add(mark);
       this.ringMark = mark;
     }

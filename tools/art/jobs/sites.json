@@ -1,0 +1,15 @@
+{
+  "style": "Hand-painted mobile strategy game asset in the exact art style of the reference image: soft painterly cel shading, lit from the upper left, thick warm dark-brown outline, chunky readable cartoon silhouette, warm saturated colours, isometric three-quarter top view. One single compact object, isolated and centered on a flat solid pure magenta background, whole object visible with wide margin, no cast shadow, no light rays, no text, no people",
+  "ref": "../ref-capital.png",
+  "out": "../../../art-src/premium/raw",
+  "jobs": [
+    { "name": "s-farmland", "prompt": "A small square wheat field plot with golden ripe wheat rows, a low mud-brick border wall and a tiny irrigation channel of blue water, on a small diamond-shaped patch of earth", "seeds": [11, 12, 13, 14] },
+    { "name": "s-forest", "prompt": "A small lumber camp: two leafy green trees and a stack of cut brown logs with a tree stump and an axe, on a small diamond-shaped patch of grass", "seeds": [11, 12, 13, 14] },
+    { "name": "s-quarry", "prompt": "A small sandstone quarry: stacked cut tan stone blocks and a wooden hoisting frame with a rope, on a small diamond-shaped patch of sandy ground", "seeds": [11, 12, 13, 14] },
+    { "name": "s-iron_mine", "prompt": "A small mine entrance carved into a reddish-brown rock mound with wooden beams, a glowing lantern and a small mine cart with dark iron ore, on a small diamond-shaped patch of earth", "seeds": [11, 12, 13, 14] },
+    { "name": "s-gold_vein", "prompt": "A small cluster of shiny golden crystals and gold nuggets growing out of a tan sandstone rock outcrop with a small sack of gold, on a small diamond-shaped patch of sand", "seeds": [11, 12, 13, 14] },
+    { "name": "s-pasture", "prompt": "A small fenced green grass pen with a low wooden fence, one fluffy white sheep and a small wooden water trough, diamond-shaped", "seeds": [11, 12, 13, 14] },
+    { "name": "palm1", "prompt": "A single tall date palm tree with a gently curved brown trunk, lush green fronds and hanging orange date clusters, front view", "seeds": [11, 12, 13] },
+    { "name": "palm2", "prompt": "Two date palm trees growing from one small grassy sand mound, curved brown trunks leaning apart, green fronds, front view", "seeds": [11, 12, 13] }
+  ]
+}

@@ -78,6 +78,12 @@ It is "name your own price" at $0. The licence allows commercial use and editing
 redistributing or reselling the assets, or using them to train AI, is not allowed.
 Cavalry and walls are not in the free pack. We draw them ourselves in the same style, or postpone them.
 **Update 2026-12-15 (owner decision, supersedes the 2026-12-14 update):** we do not draw new art. Every time we drew our own pieces they came out worse than the pack, so new visuals come from the Tiny Swords pack (its sprites, recolours and arrangement). Art-feel work goes into layout, borders, sheet size and use of the pack, not new sprites.
+**Update 2026-12-20 (owner decision, supersedes the 2026-12-15 update above; see docs/decisions.md):** one painted
+Arabian Dawn style everywhere. Every Tiny Swords piece players see is replaced by painted art with the same frame
+sizes (trees, bushes, rocks, gold, sheep, clouds, coast foam, map workers, UI sheets, icons). Card and button
+frames are fully painted (cedar, brass, parchment, enamel). Each battle terrain has its own painted arena; the
+hex grid shows faintly in the replay and clearly only on the formation board. Map ground stays seamless repeating
+painted tiles. Light from the upper left, warm ink outline `#3a2210`, the approved capital as the style reference.
 The paid **Tiny Swords: Warfare** expansion (cavalry, king, walls, towers, siege; about $15–30, early access)
 is the upgrade path if we ever want to pay. It is not part of the plan now.
 

@@ -30,6 +30,7 @@ import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
 import type { ResultCardV6 } from './resultV6.ts';
+import { drawArena, loadArenaArt } from './arenaArt.ts';
 import { TERRAIN_GROUND } from './terrainInfo.ts';
 
 export const SIDE_COLOR = { defender: 0xc0463a, attacker: 0x2a9d8f } as const;
@@ -134,6 +135,7 @@ export class ReplaySceneHex extends Phaser.Scene {
 
   preload() {
     loadCharacterArt(this);
+    loadArenaArt(this, this.opts.log.terrain);
   }
 
   create() {
@@ -338,9 +340,12 @@ export class ReplaySceneHex extends Phaser.Scene {
   private drawGround() {
     const g = this.groundG;
     g.clear();
-    const ground = TERRAIN_GROUND[this.opts.log.terrain];
-    g.fillStyle(ground, 1);
-    g.fillRect(0, HEADER, this.w, this.h - HEADER - CONTROLS);
+    // The painted arena for this terrain. The replay needs no grid: only a faint footprint of each cell.
+    const painted = drawArena(this, this.opts.log.terrain, 0, HEADER, this.w, this.h - HEADER - CONTROLS, -1);
+    if (!painted) {
+      g.fillStyle(TERRAIN_GROUND[this.opts.log.terrain], 1);
+      g.fillRect(0, HEADER, this.w, this.h - HEADER - CONTROLS);
+    }
     const cols = this.opts.log.cols;
     const rows = this.opts.log.rows;
     for (let r = 0; r < rows; r++) {
@@ -351,6 +356,11 @@ export class ReplaySceneHex extends Phaser.Scene {
         for (let i = 0; i < 6; i++) {
           const a = (Math.PI / 3) * i + Math.PI / 6;
           pts.push(new Phaser.Math.Vector2(cx + Math.cos(a) * this.sx * 0.56, cy + Math.sin(a) * this.sy * 0.64));
+        }
+        if (painted) {
+          g.lineStyle(1, 0x1d140b, 0.07);
+          g.strokePoints(pts, true);
+          continue;
         }
         const tint = r < 4 ? SIDE_COLOR.defender : r > 5 ? SIDE_COLOR.attacker : 0x283214;
         g.fillStyle(tint, r < 4 || r > 5 ? 0.14 : 0.08);

@@ -10,6 +10,7 @@ import Phaser from 'phaser';
 import { FORMATION_V6, HEX_DEPLOY_CELLS, V6_UNIT_NAMES, type CountsV6, type FormationKind, type V6Unit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { TERRAIN_ARROWS, TERRAIN_GROUND, TERRAIN_NAME, type TerrainV6 } from '../replayV6/terrainInfo.ts';
+import { drawArena, loadArenaArt } from '../replayV6/arenaArt.ts';
 import {
   COLORS,
   KitButton,
@@ -49,11 +50,15 @@ export const FV6_FOOTER = 66;
 
 const GOLD = 0xf2c14e;
 const DRAG_PX = 8;
-const HIT_R = 24;
-const TOKEN_R = 15;
-const SLOT = 44;
-/** Room around the field so a fighter on the edge is not cut. */
-const PAD = 16;
+const HIT_R = 26;
+const SLOT = 46;
+/** Generous inset around the hex deploy grid so no hex ever collides with corner palms, rocks, or riverbanks. */
+const PAD_X = 32;
+const PAD_Y = 20;
+/** Natural 3/4 foreshortening: sy / sx keeps 7x4 hexes crisp and gives each row vertical breathing room. */
+const HEX_Y_RATIO = 0.56;
+/** Max war-table width so desktop viewports stay framed instead of stretching bars. */
+const MAX_CONTENT_W = 520;
 
 export type { TerrainV6 };
 export { UNIT_FILL, drawFighterToken };
@@ -89,9 +94,14 @@ type Press =
 export class FormationSceneV6 extends Phaser.Scene {
   private w = 0;
   private h = 0;
-  private s = 3; // px per field unit
+  private cx0 = 0; // left edge of centered content column
+  private cw = 0; // width of centered content column (<= MAX_CONTENT_W)
+  private sx = 3; // px per field X unit
+  private sy = 1.32; // px per field Y unit (3/4 foreshortened hex ratio)
   private bx = 0;
   private by = 0;
+  private boardRect = new Phaser.Geom.Rectangle(0, 0, 0, 0);
+  private tokenR = 18;
   private draft: DraftV6 = { fighters: [] };
   private ui: Phaser.GameObjects.GameObject[] = [];
   private staticNodes: Phaser.GameObjects.GameObject[] = [];
@@ -119,6 +129,7 @@ export class FormationSceneV6 extends Phaser.Scene {
   preload() {
     loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
     loadCharacterArt(this);
+    loadArenaArt(this, this.opts.terrain());
   }
 
   isRenderBusy(): boolean {
@@ -233,14 +244,34 @@ export class FormationSceneV6 extends Phaser.Scene {
   private build() {
     this.draft = this.opts.draft();
     this.selected = null;
+    this.cw = Math.min(this.w, MAX_CONTENT_W);
+    this.cx0 = (this.w - this.cw) / 2;
     const top = FV6_HEADER + FV6_BAR + 4;
     const bottom = this.h - FV6_FOOTER - FV6_NOTE - FV6_STRIP - 4;
-    const availH = Math.max(160, bottom - top);
-    this.s = Math.min((this.w - 16 - 2 * PAD) / FIELD_V6.w, (availH - 2 * PAD) / FIELD_V6.zoneBottom);
-    const bw = FIELD_V6.w * this.s;
-    const bh = FIELD_V6.zoneBottom * this.s;
-    this.bx = (this.w - bw) / 2;
-    this.by = top + Math.max(PAD, (availH - bh) / 2);
+    const availH = Math.max(180, bottom - top);
+    const frameW = this.cw - 16;
+    const frameH = availH - 8;
+    const frameX = this.cx0 + 8;
+    const frameY = top + 4;
+    this.boardRect.setTo(frameX, frameY, frameW, frameH);
+
+    // Match ReplaySceneHex's 10-row battlefield: enemy bank at top, river/clash in the middle,
+    // and YOUR 4 deploy rows (r=6 front .. r=9 back) cleanly inset in the lower sandy clearing below the river.
+    const deployTop = frameY + frameH * 0.57;
+    const deployAvailH = Math.max(116, frameY + frameH - deployTop - PAD_Y);
+    const maxSx = (frameW - 2 * PAD_X) / FIELD_V6.w;
+    const maxSy = deployAvailH / 92;
+    this.sx = Math.min(maxSx, maxSy / HEX_Y_RATIO);
+    this.sy = Math.min(maxSy, this.sx * HEX_Y_RATIO);
+
+    const bw = FIELD_V6.w * this.sx;
+    const bh = 100 * this.sy;
+    this.bx = frameX + (frameW - bw) / 2;
+    // Anchor bottom backline (y=14, r=9) neatly above the bottom edge so corner palms stay completely clear.
+    this.by = frameY + frameH - PAD_Y - bh;
+    const hrX = (13 * this.sx) / Math.sqrt(3);
+    this.tokenR = Math.round(Math.min(21, Math.max(15, hrX * 0.72)));
+
     const before = this.children.list.length;
     this.paintBoard();
     this.paintChrome();
@@ -249,71 +280,85 @@ export class FormationSceneV6 extends Phaser.Scene {
     this.render();
   }
 
-  private fx = (x: number) => this.bx + x * this.s;
-  private fy = (y: number) => this.by + y * this.s;
+  private fx = (x: number) => this.bx + x * this.sx;
+  /** Frontline (r=6, y=86) sits at the top of your deploy zone facing the river/enemy; backline (r=9, y=14) at the bottom. */
+  private fy = (y: number) => this.by + (100 - y) * this.sy;
+
+  private hexRadii() {
+    // Exact pointy-top hex tessellation with a subtle 5% visual gutter so each pad reads cleanly.
+    return {
+      rx: ((13 * this.sx) / Math.sqrt(3)) * 0.94,
+      ry: ((24 * this.sy) / 1.5) * 0.94,
+    };
+  }
+
+  private hexPoints(cx: number, cy: number, rx: number, ry: number): Phaser.Math.Vector2[] {
+    const pts: Phaser.Math.Vector2[] = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI / 3) * i + Math.PI / 6;
+      pts.push(new Phaser.Math.Vector2(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry));
+    }
+    return pts;
+  }
 
   private paintBoard() {
     const t = this.opts.terrain();
-    const s = this.s;
+    const { x: fx0, y: fy0, width: fw, height: fh } = this.boardRect;
+    const frame = this.add.graphics().setDepth(-7);
     const g = this.add.graphics().setDepth(-5);
-    const W = FIELD_V6.w;
-    const H = FIELD_V6.zoneBottom;
-    // Outside the deploy zone is dimmed; inside is lit. The zone edge is the line perpendicular to the diagonal.
-    g.fillStyle(0x1b1410, 1).fillRect(
-      this.bx - PAD - 3,
-      this.by - PAD - 3,
-      W * s + 2 * PAD + 6,
-      H * s + 2 * PAD + 6,
-    );
-    g.fillStyle(TERRAIN_GROUND[t], 0.45).fillRect(
-      this.bx - PAD,
-      this.by - PAD,
-      W * s + 2 * PAD,
-      H * s + 2 * PAD,
-    );
-    const zone = this.zonePolygon();
-    g.fillStyle(TERRAIN_GROUND[t], 1).fillPoints(zone, true);
-    g.fillStyle(0xfff3c2, 0.14).fillPoints(zone, true);
-    this.paintTerrainMarks(g, t);
-    g.lineStyle(3, GOLD, 0.95);
-    for (let i = 0; i < zone.length; i++) {
-      const a = zone[i];
-      const b = zone[(i + 1) % zone.length];
-      if (i === 2 && a && b) this.dash(g, a.x, a.y, b.x, b.y);
+
+    // Recessed cedar & hammered-brass outer frame around the painted battlefield.
+    frame.fillStyle(0x140d08, 1).fillRoundedRect(fx0 - 5, fy0 - 5, fw + 10, fh + 10, 14);
+    frame.lineStyle(2.5, 0xd9a441, 0.85).strokeRoundedRect(fx0 - 3, fy0 - 3, fw + 6, fh + 6, 12);
+    frame.lineStyle(1, 0x3a2210, 1).strokeRoundedRect(fx0 - 1, fy0 - 1, fw + 2, fh + 2, 10);
+
+    const painted = drawArena(this, t, fx0, fy0, fw, fh, -6);
+    if (!painted) {
+      g.fillStyle(TERRAIN_GROUND[t], 1).fillRect(fx0, fy0, fw, fh);
+      this.paintTerrainMarks(g, t);
     }
-    // 7x4 Hex deploy cells (shows where fighters stand in the primary Hex battle simulator).
-    const hrX = this.s * 6.8;
-    const hrY = this.s * 12.6;
-    g.lineStyle(1, 0xffffff, 0.24);
+
+    // No hard dark box cutting the arena — let the painted battlefield breathe cleanly.
+    // Just a soft, diegetic top ribbon badge for the enemy direction + subtle etched-gold frontline mark.
+    const { rx, ry } = this.hexRadii();
+    const frontY = this.fy(86) - ry - 6;
+
+    // Subtle etched battlefront line right above your frontline row (r=6), inset to match the board width.
+    const lineL = this.fx(6) - rx * 0.4;
+    const lineR = this.fx(94) + rx * 0.4;
+    g.lineStyle(1.5, 0x3a2210, 0.28);
+    this.dash(g, lineL, frontY + 1, lineR, frontY + 1);
+    g.lineStyle(1.5, 0xe8c474, 0.55);
+    this.dash(g, lineL, frontY, lineR, frontY);
+    g.fillStyle(0xe8c474, 0.72).fillCircle(lineL - 3, frontY, 2.5).fillCircle(lineR + 3, frontY, 2.5);
+
+    // Compact diegetic enemy-direction crest pill at top center (no floating cartoon flag sticker).
+    const pillW = 128;
+    const pillH = 24;
+    const pillX = fx0 + (fw - pillW) / 2;
+    const pillY = fy0 + 10;
+    g.fillStyle(0x26170e, 0.76).fillRoundedRect(pillX, pillY, pillW, pillH, 12);
+    g.lineStyle(1.2, 0xc9963b, 0.72).strokeRoundedRect(pillX, pillY, pillW, pillH, 12);
+    kitText(this, fx0 + fw / 2, pillY + pillH / 2, this.opts.kind === 'attack' ? 'جبهة الخصم' : 'جهة هجوم العدو', {
+      size: 12,
+      bold: true,
+      align: 'center',
+      color: COLORS.cream,
+      stroke: '#1b120b',
+    }).setDepth(-4);
+
+    // Diegetic etched-earth 7x4 hex sockets: quiet warm-ink carvings when idle (never harsh white wireframes).
     for (const cell of HEX_DEPLOY_CELLS) {
       const cx = this.fx(cell.x);
       const cy = this.fy(cell.y);
-      const pts: Phaser.Math.Vector2[] = [];
-      for (let i = 0; i < 6; i++) {
-        const a = (Math.PI / 3) * i + Math.PI / 6;
-        pts.push(new Phaser.Math.Vector2(cx + Math.cos(a) * hrX, cy + Math.sin(a) * hrY));
-      }
-      g.strokePoints(pts, true);
+      const isFront = cell.r === 6;
+      const pts = this.hexPoints(cx, cy, rx * 0.92, ry * 0.92);
+      const hiPts = this.hexPoints(cx + 0.8, cy + 0.8, rx * 0.92, ry * 0.92);
+      // Warm carved-sand shadow + subtle sunlit bevel lip
+      g.fillStyle(0x3a2210, isFront ? 0.09 : 0.06).fillPoints(pts, true);
+      g.lineStyle(1.2, 0xfff0c8, isFront ? 0.24 : 0.14).strokePoints(hiPts, true);
+      g.lineStyle(1.2, 0x3a2210, isFront ? 0.26 : 0.18).strokePoints(pts, true);
     }
-    // The red corner flag (the defender's corner; the attacker's frame is the same numbers turned round).
-    g.fillStyle(0xb5523f, 1).lineStyle(2, WORLD.ink, 1);
-    g.fillTriangle(this.fx(2), this.fy(2), this.fx(14), this.fy(5), this.fx(2), this.fy(9));
-    g.lineBetween(this.fx(2), this.fy(2), this.fx(2), this.fy(16));
-  }
-
-  /** The legal deploy zone in screen px: a trapezoid cut by the line `depth <= zoneDepth`. */
-  private zonePolygon(): Phaser.Math.Vector2[] {
-    const dx = 100 / Math.hypot(100, 200);
-    const dy = 200 / Math.hypot(100, 200);
-    const zd = 95;
-    const yAt = (x: number) => Math.min(FIELD_V6.zoneBottom, (zd - x * dx) / dy);
-    const p = PAD / this.s;
-    return [
-      new Phaser.Math.Vector2(this.fx(-p), this.fy(-p)),
-      new Phaser.Math.Vector2(this.fx(100 + p), this.fy(-p)),
-      new Phaser.Math.Vector2(this.fx(100 + p), this.fy(yAt(100 + p))),
-      new Phaser.Math.Vector2(this.fx(-p), this.fy(yAt(-p))),
-    ];
   }
 
   private dash(g: Phaser.GameObjects.Graphics, x1: number, y1: number, x2: number, y2: number) {
@@ -377,13 +422,13 @@ export class FormationSceneV6 extends Phaser.Scene {
   }
 
   private paintChrome() {
-    this.add.existing(new Patch(this, 'table', -6, FV6_HEADER - 94, this.w + 12, 94, 0.5)).setDepth(5000);
-    toolSeal(this, this.w - 30, FV6_HEADER / 2, undefined, iconKey(ICON.close), undefined, () =>
+    this.add.existing(new Patch(this, 'table', this.cx0 - 6, FV6_HEADER - 94, this.cw + 12, 94, 0.5)).setDepth(5000);
+    toolSeal(this, this.cx0 + this.cw - 30, FV6_HEADER / 2, undefined, iconKey(ICON.close), undefined, () =>
       this.requestClose(),
     ).setDepth(5001);
-    const titleMax = this.w - 84 - 12;
-    const title = kitText(this, this.w - 62, FV6_HEADER / 2, this.opts.title, {
-      size: 17,
+    const titleMax = this.cw - 84 - 12;
+    const title = kitText(this, this.cx0 + this.cw - 62, FV6_HEADER / 2, this.opts.title, {
+      size: 18,
       bold: true,
       color: COLORS.cream,
       stroke: '#2b2118',
@@ -391,7 +436,7 @@ export class FormationSceneV6 extends Phaser.Scene {
     if (title.width > titleMax) title.setScale(Math.max(0.7, titleMax / title.width));
     const tableTop = this.h - FV6_FOOTER - FV6_NOTE - FV6_STRIP;
     this.add
-      .existing(new Patch(this, 'table', -6, tableTop, this.w + 12, this.h - tableTop + 10, 0.5))
+      .existing(new Patch(this, 'table', this.cx0 - 6, tableTop, this.cw + 12, this.h - tableTop + 10, 0.5))
       .setDepth(4000);
   }
 
@@ -412,13 +457,26 @@ export class FormationSceneV6 extends Phaser.Scene {
     this.layer?.destroy();
     this.layer = this.add.container(0, 0).setDepth(10);
     const lv = this.opts.levels();
-    this.draft.fighters.forEach((f, i) => {
+    const { rx, ry } = this.hexRadii();
+    // Sort by screen y (descending field y = higher on screen, ascending screen y = closer to camera).
+    const order = this.draft.fighters.map((f, i) => ({ f, i })).sort((a, b) => this.fy(a.f.y) - this.fy(b.f.y));
+    for (const { f, i } of order) {
+      const px = this.fx(f.x);
+      const py = this.fy(f.y);
+      const sh = this.add.graphics();
+      if (i === this.selected) {
+        sh.fillStyle(GOLD, 0.24).fillPoints(this.hexPoints(px, py, rx, ry), true);
+        sh.lineStyle(2.5, GOLD, 0.95).strokePoints(this.hexPoints(px, py, rx, ry), true);
+      }
+      sh.fillStyle(0x1b120b, 0.34).fillEllipse(px, py + this.tokenR * 0.52, this.tokenR * 1.45, this.tokenR * 0.62);
+      this.layer.add(sh);
       const tok = drawFighterToken(this, f.unit, lv[f.unit] ?? 1, {
+        r: this.tokenR,
         ring: i === this.selected ? GOLD : null,
       });
-      tok.setPosition(this.fx(f.x), this.fy(f.y));
-      this.layer?.add(tok);
-    });
+      tok.setPosition(px, py - 4);
+      this.layer.add(tok);
+    }
   }
 
   /** Terrain chip (small field picture + the two characters with arrows), template chip and the counter. */
@@ -428,44 +486,52 @@ export class FormationSceneV6 extends Phaser.Scene {
     const edited = !sameDraftV6(this.draft, this.opts.saved());
     const base = this.opts.templateLabel();
     const label = base ? `${base}${edited ? ' (متعدل)' : ''}` : 'قوالب';
-    const tw = this.w - 12 - 8 - 150 - 12;
-    this.ui.push(...this.chip(this.w - 12 - tw, cy, tw, `${label}  ▾`, false, () => this.opts.onTemplates()));
-    // Terrain chip (left): name + two arrows with the type glyph.
-    const c = this.add.container(12, cy).setDepth(4100);
+    const terrainW = 152;
+    const tw = this.cw - 16 - 8 - terrainW;
+    this.ui.push(
+      ...this.chip(this.cx0 + this.cw - 8 - tw, cy, tw, `${label}  ▾`, false, () => this.opts.onTemplates()),
+    );
+    // Terrain chip (left): dark cedar & brass pill with terrain swatch + favored/countered fighters.
+    const c = this.add.container(this.cx0 + 8, cy).setDepth(4100);
     const g = this.add.graphics();
-    g.fillStyle(WORLD.paper, 1).lineStyle(2, WORLD.ink, 1);
-    g.fillRoundedRect(0, -22, 150, 44, 12).strokeRoundedRect(0, -22, 150, 44, 12);
+    g.fillStyle(0x2b1a10, 1).lineStyle(2, 0xd9a441, 0.85);
+    g.fillRoundedRect(0, -20, terrainW, 40, 10).strokeRoundedRect(0, -20, terrainW, 40, 10);
     g.fillStyle(TERRAIN_GROUND[t], 1)
-      .fillRoundedRect(119, -17, 26, 34, 8)
-      .strokeRoundedRect(119, -17, 26, 34, 8);
+      .lineStyle(1.5, 0x3a2210, 1)
+      .fillRoundedRect(terrainW - 32, -14, 24, 28, 7)
+      .strokeRoundedRect(terrainW - 32, -14, 24, 28, 7);
     c.add(g);
-    c.add(kitText(this, 112, 0, TERRAIN_NAME[t], { size: 14, bold: true }));
+    c.add(kitText(this, terrainW - 38, 0, TERRAIN_NAME[t], { size: 13, bold: true, color: COLORS.cream }));
     TERRAIN_ARROWS[t].forEach((a, i) => {
-      const ax = 24 + i * 28;
+      const ax = 22 + i * 28;
       const tok = drawFighterToken(this, a.unit, 1, { r: 9, badge: false });
       tok.setPosition(ax, 2);
       const ar = this.add.graphics();
-      ar.fillStyle(a.up ? 0x4d8f3c : 0xb8453b, 1).lineStyle(1, WORLD.ink, 1);
-      if (a.up) ar.fillTriangle(ax - 5, -9, ax + 5, -9, ax, -18);
-      else ar.fillTriangle(ax - 5, 13, ax + 5, 13, ax, 22);
+      ar.fillStyle(a.up ? 0x5ab847 : 0xd65347, 1).lineStyle(1, 0x1b120b, 1);
+      if (a.up) ar.fillTriangle(ax - 5, -9, ax + 5, -9, ax, -17);
+      else ar.fillTriangle(ax - 5, 11, ax + 5, 11, ax, 19);
       c.add([tok, ar]);
     });
     this.ui.push(c);
     this.drawCounter();
   }
 
-  /** "7 / 12" on the strip's label row (not on the board: a fighter may stand anywhere on it). */
+  /** "7 / 12 في الساحة" pill on the left of the strip's label row (never clips off-screen). */
   private drawCounter() {
     const n = this.draft.fighters.length;
     const y0 = this.h - FV6_FOOTER - FV6_NOTE - FV6_STRIP;
-    const t = kitText(this, 52, y0 + 12, `${arDigits(n)} / ${arDigits(FORMATION_V6.maxFighters)} في الساحة`, {
-      size: 13,
+    const txt = `${arDigits(n)} / ${arDigits(FORMATION_V6.maxFighters)} في الساحة`;
+    const g = this.add.graphics().setDepth(4090);
+    g.fillStyle(0x1b120b, 0.72).lineStyle(1.2, 0xd9a441, 0.75);
+    g.fillRoundedRect(this.cx0 + 10, y0 + 4, 112, 20, 10).strokeRoundedRect(this.cx0 + 10, y0 + 4, 112, 20, 10);
+    const t = kitText(this, this.cx0 + 66, y0 + 14, txt, {
+      size: 12,
       bold: true,
       align: 'center',
       color: COLORS.gold,
-      stroke: '#2b2118',
+      stroke: '#1b120b',
     }).setDepth(4100);
-    this.ui.push(t);
+    this.ui.push(g, t);
   }
 
   private chip(
@@ -478,13 +544,19 @@ export class FormationSceneV6 extends Phaser.Scene {
   ): Phaser.GameObjects.GameObject[] {
     const c = this.add.container(x, cy);
     const g = this.add.graphics();
-    g.fillStyle(on ? GOLD : WORLD.paper, 1).lineStyle(2, WORLD.ink, 1);
-    g.fillRoundedRect(0, -22, w, 44, 12).strokeRoundedRect(0, -22, w, 44, 12);
-    const tx = kitText(this, w / 2, 0, text, { size: 14, bold: true, align: 'center' });
-    if (tx.width > w - 12) tx.setScale((w - 12) / tx.width);
+    g.fillStyle(on ? GOLD : 0x2b1a10, 1).lineStyle(2, 0xd9a441, 0.85);
+    g.fillRoundedRect(0, -20, w, 40, 10).strokeRoundedRect(0, -20, w, 40, 10);
+    g.lineStyle(1, 0x1b120b, 0.6).strokeRoundedRect(2, -18, w - 4, 36, 8);
+    const tx = kitText(this, w / 2, 0, text, {
+      size: 14,
+      bold: true,
+      align: 'center',
+      color: on ? COLORS.ink : COLORS.cream,
+    });
+    if (tx.width > w - 16) tx.setScale((w - 16) / tx.width);
     c.add([g, tx]).setDepth(4100);
     const zone = this.add
-      .zone(x + w / 2, cy, w, 44)
+      .zone(x + w / 2, cy, w, 42)
       .setInteractive({ useHandCursor: true })
       .setDepth(4101);
     zone.on('pointerdown', () => c.setScale(0.97));
@@ -498,7 +570,7 @@ export class FormationSceneV6 extends Phaser.Scene {
     return [c, zone];
   }
 
-  /** The reserve strip: up to 6 slots, marked as not fighting. */
+  /** The reserve strip: up to 6 ornate war-table pedestals, marked as not fighting. */
   private drawStrip() {
     const roster = this.opts.roster() ?? {};
     const reserve = reserveOf(this.draft, roster);
@@ -506,20 +578,20 @@ export class FormationSceneV6 extends Phaser.Scene {
     const y0 = this.h - FV6_FOOTER - FV6_NOTE - FV6_STRIP;
     const slots = FORMATION_V6.reserveMax;
     const gap = 8;
-    const inner = this.w - 16;
-    const sw = Math.min(SLOT + 6, (inner - gap * (slots - 1)) / slots);
+    const inner = this.cw - 20;
+    const sw = Math.min(SLOT + 8, (inner - gap * (slots - 1)) / slots);
     const rowW = sw * slots + gap * (slots - 1);
-    const x0 = (this.w - rowW) / 2;
-    const cy = y0 + 46;
-    this.stripRect.setTo(0, y0, this.w, FV6_STRIP);
+    const x0 = this.cx0 + (this.cw - rowW) / 2;
+    const cy = y0 + 50;
+    this.stripRect.setTo(this.cx0, y0, this.cw, FV6_STRIP);
     const label = kitText(
       this,
-      this.w - 12,
-      y0 + 12,
+      this.cx0 + this.cw - 12,
+      y0 + 14,
       this.opts.kind === 'attack'
         ? `زيادة عن ${arDigits(FORMATION_V6.maxFighters)}: مش داخلة المعركة`
         : 'الاحتياط (مش بيحارب)',
-      { size: 13, bold: true, color: COLORS.cream, stroke: '#2b2118' },
+      { size: 13, bold: true, color: COLORS.cream, stroke: '#1b120b' },
     ).setDepth(4100);
     this.ui.push(label);
     const g = this.add.graphics().setDepth(4050);
@@ -527,22 +599,28 @@ export class FormationSceneV6 extends Phaser.Scene {
     for (let i = 0; i < slots; i++) {
       const x = x0 + i * (sw + gap);
       this.slotCentres.push({ x: x + sw / 2, y: cy });
-      g.fillStyle(0x1b1410, 0.35).lineStyle(2, 0xf4ead2, 0.55);
-      g.fillRoundedRect(x, cy - 22, sw, 44, 10).strokeRoundedRect(x, cy - 22, sw, 44, 10);
+      // Recessed gilded socket pedestal
+      g.fillStyle(0x160e09, 0.78).fillRoundedRect(x, cy - 22, sw, 44, 10);
+      g.lineStyle(1.8, 0xc8963c, 0.68).strokeRoundedRect(x, cy - 22, sw, 44, 10);
+      g.lineStyle(1, 0x3a2210, 0.9).strokeRoundedRect(x + 2, cy - 20, sw - 4, 40, 8);
+      if (!list[i]) {
+        // Subtle diamond socket mark in empty pedestals
+        g.fillStyle(0xd9a441, 0.16).fillCircle(x + sw / 2, cy, 4);
+      }
     }
     this.ui.push(g);
     const lv = this.opts.levels();
     list.slice(0, slots).forEach((u, i) => {
-      const tok = drawFighterToken(this, u, lv[u] ?? 1, { r: 14, dim: true });
+      const tok = drawFighterToken(this, u, lv[u] ?? 1, { r: 15, dim: true });
       const c = this.slotCentres[i];
       if (c) tok.setPosition(c.x, c.y).setDepth(4060);
       this.ui.push(tok);
     });
     if (list.length > slots) {
-      const more = kitText(this, x0 - 2, cy, `+${arDigits(list.length - slots)}`, {
+      const more = kitText(this, x0 - 4, cy, `+${arDigits(list.length - slots)}`, {
         size: 13,
         bold: true,
-        color: COLORS.cream,
+        color: COLORS.gold,
       }).setDepth(4100);
       this.ui.push(more);
     }
@@ -552,34 +630,34 @@ export class FormationSceneV6 extends Phaser.Scene {
     const text = this.opts.note() || this.selectedLine();
     if (!text) return;
     const y = this.h - FV6_FOOTER - FV6_NOTE / 2;
-    const tx = kitText(this, this.w / 2, y, text, {
+    const tx = kitText(this, this.cx0 + this.cw / 2, y, text, {
       size: 14,
       bold: true,
       align: 'center',
       color: COLORS.cream,
-      stroke: '#2b2118',
+      stroke: '#1b120b',
     }).setDepth(4100);
-    if (tx.width > this.w - 20) tx.setScale((this.w - 20) / tx.width);
+    if (tx.width > this.cw - 20) tx.setScale((this.cw - 20) / tx.width);
     this.ui.push(tx);
   }
 
   private selectedLine(): string {
     const f = this.selected !== null ? this.draft.fighters[this.selected] : undefined;
-    if (!f) return 'اسحب الجندي عشان تحركه';
+    if (!f) return 'اسحب الجندي على أي خلية عشان ترتب صفوفك';
     return `${V6_UNIT_NAMES[f.unit].nameAr} · مستوى ${arDigits(this.opts.levels()[f.unit] ?? 1)}`;
   }
 
   private drawFooter() {
     const y = this.h - FV6_FOOTER;
-    const gap = 6;
-    const bw = (this.w - 16 - gap * 2) / 3;
+    const gap = 8;
+    const bw = (this.cw - 20 - gap * 2) / 3;
     const k = 0.62;
     const mk = (i: number, label: string, color: 'blue' | 'grey', onTap: () => void) =>
       new KitButton(this, {
-        x: this.w - 8 - bw / 2 - i * (bw + gap),
+        x: this.cx0 + this.cw - 10 - bw / 2 - i * (bw + gap),
         y: y + FV6_FOOTER / 2 - 2,
         w: bw / k,
-        h: 86,
+        h: 84,
         label,
         color,
         onTap,
@@ -607,7 +685,20 @@ export class FormationSceneV6 extends Phaser.Scene {
   }
 
   private toField(px: number, py: number) {
-    return { x: (px - this.bx) / this.s, y: (py - this.by) / this.s };
+    return { x: (px - this.bx) / this.sx, y: 100 - (py - this.by) / this.sy };
+  }
+
+  private nearestHexCell(px: number, py: number) {
+    let best = HEX_DEPLOY_CELLS[0]!;
+    let bd = Infinity;
+    for (const cell of HEX_DEPLOY_CELLS) {
+      const d = Math.hypot(this.fx(cell.x) - px, this.fy(cell.y) - py);
+      if (d < bd) {
+        bd = d;
+        best = cell;
+      }
+    }
+    return best;
   }
 
   private slotAt(px: number, py: number): number {
@@ -636,8 +727,19 @@ export class FormationSceneV6 extends Phaser.Scene {
       return;
     }
     const f = this.toField(x, y);
-    const i = fighterAt(this.draft.fighters, f.x, f.y, HIT_R / this.s);
+    // Screen-space hit test so fighters feel natural under the finger regardless of 3/4 y-scale.
+    let i = -1;
+    let bd = HIT_R;
+    this.draft.fighters.forEach((ft, idx) => {
+      const d = Math.hypot(this.fx(ft.x) - x, this.fy(ft.y) - y);
+      if (d <= bd) {
+        bd = d;
+        i = idx;
+      }
+    });
     if (i < 0) {
+      void fighterAt;
+      void f;
       if (this.selected !== null) {
         this.selected = null;
         this.render();
@@ -668,34 +770,51 @@ export class FormationSceneV6 extends Phaser.Scene {
 
   private startGhost(pr: Press) {
     this.ghost?.destroy();
-    this.ghost = drawFighterToken(this, pr.unit, this.opts.levels()[pr.unit] ?? 1, { r: 18 }).setDepth(6000);
+    this.ghost = drawFighterToken(this, pr.unit, this.opts.levels()[pr.unit] ?? 1, {
+      r: Math.max(20, this.tokenR + 2),
+      ring: GOLD,
+    }).setDepth(6000);
     this.ghost.setPosition(pr.x, pr.y - 14);
   }
 
-  /** A live preview of what the drop would do: green ring if legal, red if not. */
+  /** Live drag feedback: softly illuminate valid hex sockets only while dragging, and glow the snapped target cell. */
   private paintTarget(px: number, py: number, pr: Press) {
     const o = this.overlay;
     if (!o) return;
     o.clear();
     const res = this.resolveDrop(px, py, pr);
     if (res === 'strip') {
-      o.lineStyle(3, GOLD, 1).strokeRoundedRect(4, this.stripRect.y + 2, this.w - 8, FV6_STRIP - 4, 10);
+      o.lineStyle(2.5, GOLD, 0.95).strokeRoundedRect(this.cx0 + 6, this.stripRect.y + 2, this.cw - 12, FV6_STRIP - 4, 10);
       return;
     }
-    o.lineStyle(3, res.ok ? 0x4d8f3c : 0xb8453b, 1).strokeCircle(px, py, 22);
+    const { rx, ry } = this.hexRadii();
+    const targetCell = this.nearestHexCell(px, py);
+    for (const cell of HEX_DEPLOY_CELLS) {
+      if (cell.c === targetCell.c && cell.r === targetCell.r) continue;
+      const pts = this.hexPoints(this.fx(cell.x), this.fy(cell.y), rx * 0.92, ry * 0.92);
+      o.fillStyle(GOLD, 0.08).fillPoints(pts, true);
+      o.lineStyle(1.2, GOLD, 0.34).strokePoints(pts, true);
+    }
+    const pts = this.hexPoints(this.fx(targetCell.x), this.fy(targetCell.y), rx * 0.94, ry * 0.94);
+    const col = res.ok ? 0x5ab847 : 0xd65347;
+    o.fillStyle(col, 0.28).fillPoints(pts, true);
+    o.lineStyle(2.5, col, 0.95).strokePoints(pts, true);
   }
 
-  /** What dropping at screen point (px, py) would do. */
+  /** What dropping at screen point (px, py) would do — snaps cleanly to the nearest hex deploy cell! */
   private resolveDrop(px: number, py: number, pr: Press): DropResult | 'strip' {
     if (py >= this.stripRect.y && this.stripRect.width > 0) {
       if (pr.from === 'reserve') return { ok: false, reason: 'none', draft: this.draft };
       const r = benchFighter(this.draft, pr.index, this.opts.kind);
       return r.ok ? 'strip' : r;
     }
-    const f = this.toField(px, py);
+    const cell = this.nearestHexCell(px, py);
+    const dist = Math.hypot(this.fx(cell.x) - px, this.fy(cell.y) - py);
+    const { rx } = this.hexRadii();
+    const target = dist <= rx * 2.1 ? { x: cell.x, y: cell.y } : this.toField(px, py);
     return pr.from === 'field'
-      ? moveFighter(this.draft, pr.index, f.x, f.y)
-      : bringFromReserve(this.draft, pr.unit, reserveOf(this.draft, this.opts.roster() ?? {}), f.x, f.y);
+      ? moveFighter(this.draft, pr.index, target.x, target.y)
+      : bringFromReserve(this.draft, pr.unit, reserveOf(this.draft, this.opts.roster() ?? {}), target.x, target.y);
   }
 
   private onUp(p: Phaser.Input.Pointer) {

@@ -435,6 +435,7 @@ vi.mock('../ui/tsAssets.ts', () => ({
   iconKey: (n: number) => `icon:${n}`,
   loadTsAssets: vi.fn(),
   PIXEL_ART_CONFIG: {},
+  NAV_ICONS: { map: 'nav:map', armies: 'nav:armies', news: 'nav:news', more: 'nav:more' },
   RESOURCE_ICONS: {
     food: 'food',
     wood: 'wood',

@@ -1076,3 +1076,14 @@ simulation. Not implemented yet.
   - **Parked for Milestone 2 ("Djinn & Shrines"):** 3 new Arabian fantasy units (`سَراب` Mirage Weaver, `رَصَد` Astrolabe
     Hexer, `مارِد` Sandstone Sentinel), 2nd Trap/Relic slot, and Watchtower/Fort cuts.
   - **Rejected:** Shrinking 5→3 resources (~170-file blast radius) and doubling `keyHold` in Era 3.
+
+## 2026-12-20 — Premium painterly look: one style everywhere (owner decision)
+
+- Hesham chose the painterly Arabian Dawn style as the **only** style for the whole game, after the art-director
+  style audit (`docs/progress.md`, Design review, 2026-12-20). Answers to the four open questions:
+  - **Tiny Swords on screen:** replace all of it (trees, bushes, rocks, sheep, gold, clouds, map workers, UI sheets,
+    icons), not only the pieces next to our buildings.
+  - **Card and button frames:** fully painted frames, not a smoothed copy of the pixel frames.
+  - **Battle arena:** a painted arena for each terrain type, with the hex grid only where the player needs it.
+  - **Map ground:** seamless repeating painted tiles (works with any generated map), not one painted island per map.
+- New art is made with the local FLUX.2 klein pipeline in `tools/art/` using the approved capital as a style reference.

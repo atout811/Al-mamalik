@@ -341,10 +341,55 @@ export function paintRivers(ctx: Ctx, geo: SeasonGeometry, rivers: readonly Rive
       ctx.arc(p.x, p.y, 24, 0, Math.PI * 2, area < 0);
     });
     ctx.clip('nonzero');
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
     paintRiver(ctx, river);
     ctx.restore();
   }
+}
+
+type Rgb = readonly [number, number, number];
+const rgb = (hex: string): Rgb => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+/** Colour by distance to the bank (negative in the water): smooth ramps, no hard steps. */
+const BANK_STOPS: readonly (readonly [number, Rgb, number])[] = [
+  [-8, rgb('#2c8790'), 1],
+  [-4.2, rgb('#3e9fa2'), 1],
+  [-2, rgb('#66bcb0'), 1],
+  [-0.7, rgb('#c9eee2'), 1],
+  [0, rgb('#7a5a37'), 1],
+  [1, rgb('#94734a'), 1],
+  [2.2, rgb('#d3b983'), 1],
+  [3.8, rgb('#ddc590'), 1],
+  [5.2, rgb('#b39a60'), 1],
+  [6.6, rgb('#679c44'), 1],
+  [RIVER.green - 1, rgb('#5e9740'), 0.95],
+  [RIVER.green + 4, rgb('#5e9740'), 0],
+];
+const EARTH: Rgb = rgb('#6b4a30');
+const DEEP_SHADE: Rgb = [26, 92, 98];
+const FORD: Rgb = [157, 206, 176];
+const WHITE_WATER: Rgb = [232, 232, 232];
+/** Move the colour in `c` toward `to` by `t` (0–1). */
+function toward(c: number[], to: Rgb, t: number) {
+  c[0] = (c[0] as number) + (to[0] - (c[0] as number)) * t;
+  c[1] = (c[1] as number) + (to[1] - (c[1] as number)) * t;
+  c[2] = (c[2] as number) + (to[2] - (c[2] as number)) * t;
+}
+
+function ramp(d: number, out: number[]) {
+  const s = BANK_STOPS;
+  let i = 0;
+  while (i < s.length - 2 && d > (s[i + 1] as (typeof s)[number])[0]) i++;
+  const [da, ca, aa] = s[i] as (typeof s)[number];
+  const [db, cb, ab] = s[i + 1] as (typeof s)[number];
+  const t = Math.min(1, Math.max(0, (d - da) / (db - da)));
+  const k = t * t * (3 - 2 * t);
+  out[0] = ca[0] + (cb[0] - ca[0]) * k;
+  out[1] = ca[1] + (cb[1] - ca[1]) * k;
+  out[2] = ca[2] + (cb[2] - ca[2]) * k;
+  out[3] = aa + (ab - aa) * k;
 }
 
 function paintRiver(ctx: Ctx, river: River) {
@@ -365,43 +410,53 @@ function paintRiver(ctx: Ctx, river: River) {
   }
   for (let i = 0; i < dist.length; i++)
     if ((dist[i] as number) < 99)
-      dist[i] = (dist[i] as number) + (noise(((i % w) + x0) / 6, (Math.floor(i / w) + y0) / 6) - 0.5) * 3.2;
-  const onFord = (x: number, y: number) =>
-    river.crossings.some((c) => {
-      if (c.bridge) return false;
+      dist[i] = (dist[i] as number) + (noise(((i % w) + x0) / 7, (Math.floor(i / w) + y0) / 7) - 0.5) * 2.6;
+  const fordAt = (x: number, y: number) => {
+    let best = 0;
+    for (const c of river.crossings) {
+      if (c.bridge) continue;
       const dx = x - c.at[0];
       const dy = y - c.at[1];
-      return (
-        Math.abs(dy * Math.cos(c.angle) - dx * Math.sin(c.angle)) < 6.5 && Math.hypot(dx, dy) < c.half + 8
-      );
-    });
+      const across = Math.abs(dy * Math.cos(c.angle) - dx * Math.sin(c.angle));
+      const along = Math.hypot(dx, dy) - c.half - 6;
+      best = Math.max(best, Math.min(1, Math.max(0, 1 - Math.max(across - 5, along) / 2.5)));
+    }
+    return best;
+  };
   const layer = new PixelLayer(x0, y0, w, h);
+  const data = layer.data;
   const at = (x: number, y: number) => (y < 0 ? 99 : (dist[y * w + x] as number));
+  const c: number[] = [0, 0, 0, 0];
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const d = at(x, y);
+      if (d >= RIVER.green + 4) continue;
       const gx = x + x0;
       const gy = y + y0;
-      const n = noise(gx / 9, gy / 5);
-      let colour: string | null = null;
+      ramp(d, c);
       if (d < 0) {
-        // The far bank shows its earth face above the water.
-        if (at(x, y - 1) >= 0 || at(x, y - 2) >= 0) colour = '#6b4a30';
-        else if (at(x, y - 3) >= 0) colour = '#2b6f74';
-        else if (onFord(gx, gy)) colour = hash(gx >> 1, gy >> 1) > 0.8 ? '#dcf8f0' : '#9dceb0';
-        else if (d > -1.3) colour = n > 0.42 ? '#dcf8f0' : '#8fd6c8';
-        else if (d > -3.4) colour = '#65bdb0';
-        else if (d > n * 2 - 7) colour = '#47aba9';
-        else colour = '#3a979b';
-      } else if (d < 1.2) colour = '#7d5c38';
-      else if (d < 3.4 + n * 1.6) colour = hash(gx, gy) > 0.86 ? '#c6a873' : '#dbc28d';
-      else if (d < 4.6 + n * 1.6) colour = '#b49a5e';
-      else if (d < RIVER.green + n * 8)
-        colour = hash(gx, gy) > 0.9 ? '#6fa548' : n > 0.55 ? '#558c3c' : '#5e9740';
-      if (colour) layer.dot(colour, gx, gy);
+        // The far bank shows its earth face above the water, fading into a darker band.
+        const face = Math.max(0, Math.min(1, (at(x, Math.max(0, y - 2)) + 0.8) / 1.2));
+        const dark = Math.max(0, Math.min(1, (at(x, Math.max(0, y - 4)) + 0.6) / 1.4)) * 0.35;
+        toward(c, DEEP_SHADE, dark);
+        toward(c, EARTH, face);
+        const ford = fordAt(gx, gy) * 0.75;
+        if (ford) toward(c, FORD, ford);
+        // Soft ripples: long pale streaks along the current.
+        const ripple = Math.max(0, noise(gx / 11, gy / 3.2) - 0.62) * 1.6 * Math.min(1, -d / 2);
+        toward(c, WHITE_WATER, ripple * 0.5);
+      }
+      // Painterly mottling at two sizes, stronger on the land.
+      const m = (noise(gx / 4, gy / 4) - 0.5) * (d < 0 ? 10 : 18) + (noise(gx / 15, gy / 15) - 0.5) * 12;
+      const i = (y * w + x) * 4;
+      data[i] = (c[0] as number) + m;
+      data[i + 1] = (c[1] as number) + m;
+      data[i + 2] = (c[2] as number) + m * 0.7;
+      data[i + 3] = (c[3] as number) * 255;
     }
+  layer.stamp(ctx);
 
-  for (const f of river.fields) paintField(layer, f);
+  for (const f of river.fields) paintField(ctx, f);
   const rng = createRng(`${river.region}:reeds`);
   const busy = (x: number, y: number) =>
     river.crossings.some((k) => Math.hypot(k.at[0] - x, k.at[1] - y) < k.half + 10);
@@ -412,84 +467,177 @@ function paintRiver(ctx: Ctx, river: River) {
     const s = (rng.next() < 0.5 ? 1 : -1) * (p.half + 1);
     const x = p.x - ((q.y - p.y) / l) * s;
     const y = p.y + ((q.x - p.x) / l) * s;
-    if (!busy(x, y)) paintReeds(layer, x, y, rng);
+    if (!busy(x, y)) paintReeds(ctx, x, y, rng);
   }
   river.ends.forEach((kind, e) => {
     if (kind !== 'tip') return;
     const p = river.pts[e ? river.pts.length - 2 : 1] as RiverPoint;
     for (const [dx, dy, r] of [
       [-4, -3, 3],
-      [3, -4, 2],
+      [3, -4, 2.2],
       [4, 2, 2],
     ] as const)
-      paintRock(layer, p.x + dx, p.y + dy, r);
+      paintRock(ctx, p.x + dx, p.y + dy, r);
   });
-  layer.stamp(ctx);
 }
 
-function paintReeds(layer: PixelLayer, x: number, y: number, rng: { next(): number }) {
-  layer.dot('rgba(47,79,75,0.4)', x - 4, y, 9, 2);
-  for (let k = 0; k < 5; k++) {
-    const tall = 5 + Math.floor(rng.next() * 5);
-    layer.dot(k % 2 ? '#3f7a36' : '#6aa544', x - 4 + k * 2, y - tall, 1, tall);
-    if (k % 2) layer.dot('#7a4a26', x - 4 + k * 2, y - tall - 3, 1, 3);
+function paintReeds(ctx: Ctx, x: number, y: number, rng: { next(): number }) {
+  ctx.fillStyle = 'rgba(40,74,70,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 0.5, 5.5, 1.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineCap = 'round';
+  for (let k = 0; k < 6; k++) {
+    const bx = x - 4 + k * 1.6;
+    const tall = 5 + rng.next() * 5;
+    const lean = (k - 2.5) * 0.45 + (rng.next() - 0.5);
+    ctx.strokeStyle = k % 2 ? '#3f7a36' : '#6fae48';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(bx, y);
+    ctx.quadraticCurveTo(bx + lean * 0.3, y - tall * 0.6, bx + lean, y - tall);
+    ctx.stroke();
+    if (k % 2) {
+      ctx.strokeStyle = '#7a4a26';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(bx + lean, y - tall);
+      ctx.lineTo(bx + lean * 1.15, y - tall - 2.4);
+      ctx.stroke();
+    }
   }
 }
 
-function paintRock(layer: PixelLayer, x: number, y: number, r: number) {
-  layer.dot('#2f4f4b', x - r, y - r + 1, r * 2 + 1, r * 2 - 1);
-  layer.dot('#2f4f4b', x - r + 1, y - r, r * 2 - 1, r * 2 + 1);
-  layer.dot('#8a8f88', x - r + 1, y - r + 1, r * 2 - 1, r * 2 - 1);
-  layer.dot('#bfc2b4', x - r + 1, y - r + 1, r, r - 1);
+function paintRock(ctx: Ctx, x: number, y: number, r: number) {
+  ctx.fillStyle = 'rgba(38,70,66,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(x + 0.6, y + r * 0.55, r * 1.15, r * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7d847a';
+  ctx.strokeStyle = '#3a4a46';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.ellipse(x, y, r, r * 0.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#a7aa9c';
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.15, y - r * 0.18, r * 0.75, r * 0.55, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(236,234,214,0.8)';
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.4, y - r * 0.4, r * 0.35, r * 0.22, -0.4, 0, Math.PI * 2);
+  ctx.fill();
 }
 
-function paintField(layer: PixelLayer, f: River['fields'][number]) {
-  layer.dot('#4b3420', f.x - 1, f.y - 1, f.w + 2, f.h + 2);
-  layer.dot('#8a6238', f.x, f.y, f.w, f.h);
-  for (let r = 1; r < f.h - 1; r += 3)
-    for (let k = 1; k < f.w - 1; k += 2) {
-      layer.dot(f.ripe ? '#e3bf4a' : '#7fbf4a', f.x + k, f.y + r);
-      layer.dot(f.ripe ? '#b88a2c' : '#4c8238', f.x + k, f.y + r + 1);
-    }
+function paintField(ctx: Ctx, f: River['fields'][number]) {
+  const round = (x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  };
+  ctx.fillStyle = 'rgba(60,40,22,0.35)';
+  round(f.x - 0.5, f.y + 0.6, f.w + 1.5, f.h + 1.2, 1.6);
+  ctx.fill();
+  ctx.fillStyle = '#8a6238';
+  ctx.strokeStyle = '#5a3d22';
+  ctx.lineWidth = 0.8;
+  round(f.x, f.y, f.w, f.h, 1.6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.lineCap = 'round';
+  for (let r = 1.6; r < f.h - 0.8; r += 2.4) {
+    ctx.strokeStyle = f.ripe ? '#e6c450' : '#86c450';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(f.x + 1.2, f.y + r);
+    ctx.lineTo(f.x + f.w - 1.2, f.y + r);
+    ctx.stroke();
+    ctx.strokeStyle = f.ripe ? 'rgba(160,110,30,0.7)' : 'rgba(60,110,48,0.7)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(f.x + 1.2, f.y + r + 0.8);
+    ctx.lineTo(f.x + f.w - 1.2, f.y + r + 0.8);
+    ctx.stroke();
+  }
 }
 
-/** The bridge and the ford's stepping stones: small images above the baked roads. */
+/** The bridge and the ford's stepping stones: small painted images above the baked roads. */
 export function addCrossings(scene: Phaser.Scene, rivers: readonly River[]): Phaser.GameObjects.Image[] {
   const out: Phaser.GameObjects.Image[] = [];
+  const S = 3; // drawn at 3x and shown at 1/3 so the edges stay crisp when zoomed in
   for (const r of rivers)
     r.crossings.forEach((c, i) => {
       const reach = c.half + 5;
       const size = Math.ceil(reach * 2 + 14);
-      const layer = new PixelLayer(0, 0, size, size);
-      const cos = Math.cos(c.angle);
-      const sin = Math.sin(c.angle);
-      for (let y = 0; y < size; y++)
-        for (let x = 0; x < size; x++) {
-          const dx = x + 0.5 - size / 2;
-          const dy = y + 0.5 - size / 2;
-          // Along and across the road.
-          const u = dx * cos + dy * sin;
-          const v = Math.abs(dy * cos - dx * sin);
-          if (!c.bridge) {
-            const m = ((u % 6) + 6) % 6;
-            if (Math.abs(u) < c.half && v < 3 && m < 4.4)
-              layer.dot(v > 2 || m > 3.6 ? '#6f7365' : '#e0d6b7', x, y);
-            continue;
-          }
-          const su = dx * cos + (dy - 4) * sin;
-          const sv = Math.abs((dy - 4) * cos - dx * sin);
-          if (Math.abs(su) < reach - 3 && sv < 6.5) layer.dot('rgba(32,70,74,0.55)', x, y);
-          if (Math.abs(u) > reach || v > 6.8) continue;
-          const plank = ((u % 4) + 4) % 4 < 1 ? '#a07c4c' : '#c9a66c';
-          const rail = Math.abs(u) > reach - 3.5 ? '#f2e4bd' : '#d9c08a';
-          layer.dot(v > 5.8 || Math.abs(u) > reach - 1 ? '#4a3220' : v > 3.8 ? rail : plank, x, y);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size * S;
+      const g = canvas.getContext('2d');
+      if (!g) return;
+      g.scale(S, S);
+      g.translate(size / 2, size / 2);
+      g.rotate(c.angle);
+      if (!c.bridge) {
+        for (let u = -c.half + 2; u < c.half - 1; u += 6) {
+          g.fillStyle = 'rgba(30,70,72,0.35)';
+          g.beginPath();
+          g.ellipse(u + 0.4, 1.2, 2.6, 2.2, 0, 0, Math.PI * 2);
+          g.fill();
+          const st = g.createRadialGradient(u - 0.8, -0.9, 0.3, u, 0, 2.8);
+          st.addColorStop(0, '#f1e9cf');
+          st.addColorStop(0.6, '#c9bf9e');
+          st.addColorStop(1, '#7c7a68');
+          g.fillStyle = st;
+          g.beginPath();
+          g.ellipse(u, 0, 2.4, 2.1, 0, 0, Math.PI * 2);
+          g.fill();
         }
-      const canvas = layer.toCanvas();
-      if (!canvas) return;
+      } else {
+        // Shadow on the water, then the deck, planks and rails.
+        g.fillStyle = 'rgba(24,62,66,0.45)';
+        g.beginPath();
+        g.roundRect(-reach + 2, -5.5 + 3.5, reach * 2 - 4, 12, 3);
+        g.fill();
+        g.fillStyle = '#4a3220';
+        g.beginPath();
+        g.roundRect(-reach, -6.8, reach * 2, 13.6, 2.5);
+        g.fill();
+        const deck = g.createLinearGradient(0, -5.6, 0, 5.6);
+        deck.addColorStop(0, '#d7b679');
+        deck.addColorStop(1, '#a9834f');
+        g.fillStyle = deck;
+        g.fillRect(-reach + 1, -5.6, reach * 2 - 2, 11.2);
+        g.strokeStyle = 'rgba(90,60,32,0.55)';
+        g.lineWidth = 0.45;
+        for (let u = -reach + 4; u < reach - 1; u += 3.2) {
+          g.beginPath();
+          g.moveTo(u, -5.4);
+          g.lineTo(u, 5.4);
+          g.stroke();
+        }
+        for (const v of [-5.6, 4]) {
+          const rail = g.createLinearGradient(0, v, 0, v + 1.8);
+          rail.addColorStop(0, '#f4e6be');
+          rail.addColorStop(1, '#b58f58');
+          g.fillStyle = rail;
+          g.fillRect(-reach + 1, v, reach * 2 - 2, 1.8);
+        }
+        g.fillStyle = '#5a3c24';
+        for (const u of [-reach + 1.5, reach - 1.5])
+          for (const v of [-6, 5.8]) {
+            g.beginPath();
+            g.arc(u, v, 1.4, 0, Math.PI * 2);
+            g.fill();
+          }
+      }
       const key = `season:crossing:${r.region}:${i}`;
       if (scene.textures.exists(key)) scene.textures.remove(key);
       scene.textures.addCanvas(key, canvas);
-      out.push(scene.add.image(c.at[0], c.at[1], key).setDepth(2.8));
+      out.push(scene.add.image(c.at[0], c.at[1], key).setScale(1 / S).setDepth(2.8));
     });
   return out;
 }
@@ -508,16 +656,27 @@ export class RiverFlow {
   constructor(scene: Phaser.Scene, world: Phaser.GameObjects.Layer, rivers: readonly River[]) {
     if (!rivers.length) return;
     if (!scene.textures.exists(FLOW_KEY)) {
-      const mark = new PixelLayer(0, 0, 8, 2);
-      mark.dot('#dcf8f0', 2, 0, 5, 1);
-      mark.dot('#8fd6c8', 0, 1, 5, 1);
-      const canvas = mark.toCanvas();
-      if (canvas) scene.textures.addCanvas(FLOW_KEY, canvas);
+      // A soft pale streak, drawn at 3x and shown at 1/3.
+      const canvas = document.createElement('canvas');
+      canvas.width = 27;
+      canvas.height = 9;
+      const g = canvas.getContext('2d');
+      if (g) {
+        const grad = g.createLinearGradient(0, 0, 27, 0);
+        grad.addColorStop(0, 'rgba(220,248,240,0)');
+        grad.addColorStop(0.6, 'rgba(232,252,246,0.95)');
+        grad.addColorStop(1, 'rgba(220,248,240,0)');
+        g.fillStyle = grad;
+        g.beginPath();
+        g.ellipse(13.5, 4.5, 13, 2.6, 0, 0, Math.PI * 2);
+        g.fill();
+        scene.textures.addCanvas(FLOW_KEY, canvas);
+      }
     }
     for (const river of rivers) {
       const count = Math.max(4, Math.round(river.pts.length / 13));
       for (let k = 0; k < count; k++) {
-        const img = scene.add.image(0, 0, FLOW_KEY).setDepth(2.6);
+        const img = scene.add.image(0, 0, FLOW_KEY).setScale(1 / 3).setDepth(2.6);
         world.add(img);
         this.marks.push({ img, river, phase: k / count, lane: (((k * 37) % 10) / 9 - 0.5) * 1.1 });
       }

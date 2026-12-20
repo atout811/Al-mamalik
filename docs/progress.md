@@ -6,6 +6,15 @@
 
 ### Checkout and state
 
+- **2026-12-21 · Premium painted look: the 6 audit findings fixed (branch `feat/premium-painterly` off `2cbdc02`, uncommitted; patch note `2026-12-21-painted-look`):**
+  - **Owner decisions (2026-12-20, `decisions.md`):** one painted style; replace all Tiny Swords on screen; fully painted frames; a painted arena per terrain; seamless tiled ground.
+  - **Pipeline:** `tools/art/` (`gen.mjs` ComfyUI FLUX.2 klein with the capital as ReferenceLatent style ref; `paint.py` cutout/fit/sway; `build_map.py`, `build_units.py`, `build_ui.py`, `build_icons.py`, `build_arena.py`, `painted-files.cjs`). Sources in `docs/m4-assets.md`.
+  - **Changed:** painted trees, bushes, rocks, gold, sheep, clouds, foam and map workers (5 colours) loaded in place of the pack files (`ui/paintedFiles.ts`); painted UI sheets and icons (`ui/tsAssets.ts` → `assets/ui/painted`), dedicated stone/iron/horse icons; `PIXEL_ART_CONFIG` now smooth filtering; painted frontier ribbon in `SeasonMapScene.drawTerritories`, enamel gem owner dots, painted pedestal and selection ring (`ui/kit/paint.ts`, `mapBuild.ts`), brass finial and shaded flag (`screens/roomArt.ts`); painted bottom-bar icons (`bottomNav.ts`); painted arena per terrain in the replay (faint grid) and formation board (`replayV6/arenaArt.ts`); train-card duration/seconds text no longer hangs off the left edge after a refresh (`align: 'end'` in `trainCard.ts`).
+  - **Verified:** `pnpm -r typecheck` 4/4 clean; client `vitest` 63/63 files, 1,131/1,131 tests (one run of three showed `mapMountains.test.ts` failing under full parallel load; it passes alone 4/4 and is untouched); client build clean (319 modules). Browser 390×844 headless Edge: replay, formation, map close, region card, train tab, armies sheet and bottom bar show the painted art, 0 console errors. Screenshots in thread storage `after/`.
+  - **River and sites (same day, owner asked for them before commit):** the 6 resource sites and 2 date palms repainted with FLUX (`tools/art/jobs/sites.json` → `build_sites.py` → `src/season/painted-*.png`, same 12×96px sheets; palms sway, forest/wheat crowns sway, gold and iron glint), loaded by `seasonEnvironment.ts`. River painting in `mapRivers.ts` rewritten: smooth distance ramps (deep → shallow → foam → wet bank → sand → grass fading out), soft far-bank face, ripple streaks, painterly mottling; reeds, tip rocks, river fields, ford stones and bridge drawn as vector shapes (bridge/fords at 3× then scaled 1/3); soft flow streaks. Still one stamp per river (`pixelLayer.test.ts` holds). Patch note item added to the unreleased `2026-12-21-painted-look`. Verified: client typecheck clean, eslint clean on the two files, client vitest 1,130/1,131 (only the known flaky `mapMountains.test.ts` under full load); headless Edge 390×844 map with river, bridge, ford and sites, 0 console errors.
+  - **Nano Banana art upgrade + Formation screen redesign (same day, uncommitted on `feat/premium-painterly`):** replaced all 5 map biome ground tiles (`apps/client/public/assets/map/biomes/biome-{plains,lush,forest,desert,mountain}.png`, 256×256) with Nano Banana hand-painted seamless tiles (eliminating cross-seams); replaced `apps/client/public/assets/arena/river.webp` (768×1664) with Nano Banana Arabian Dawn river ford arena; replaced `apps/client/public/assets/ui/painted/{SpecialPaper,RegularPaper,WoodTable}.png` with 9-sliced ornate Mamluk carved-cedar/brass-filigree/turquoise-gem frames. Redesigned `apps/client/src/formation/FormationSceneV6.ts` to eliminate coffin-stretched hexes (separate `sx`/`sy` at `0.54` 3/4 ratio, snap-to-hex drag preview, removed legacy V6x diagonal slash in favor of a gilded frontline + enemy vista band, scaled fighter tokens dynamically with grounded shadows, centered war-table chrome at `<=520px`, dark-cedar/brass chips, recessed gilded reserve sockets, and fixed counter pill clipping). Verified: `pnpm -r typecheck` 4/4 clean, `draftV6.test.ts` 14/14, `pnpm --filter @mamalik/client build` clean (319 modules), live 390×844 browser check with 0 console errors. Remaining Nano Banana upgrades queued after image-gen quota resets (~3h22m): the 6 map resource sites without isometric diamond bases (`painted-site-*.png`) and the other 3 battle arenas (`plain`, `forest`, `mountain`).
+  - **Open:** real-phone check; river banks still show slight stair edges at high zoom (ground texture resolution); still pixel: star pills and level discs, replay top/bottom bars. The old pixel `site-*.png`/`palm*.png` in `src/season/` are unused (remove on approval). Commit/merge needs owner authorization.
+
 - **2026-12-20 · Repo, branch & remaining dead legacy code/asset cleanup (on `codex/deploy-playtest` off `f1c836f`, uncommitted, no patch note: internal cleanup with no player-visible change):**
   - **Git hygiene:** Removed all `23` extra worktrees (`.claude/worktrees/*` + external worktrees), deleted all `202` local branches other than `codex/deploy-playtest`, deleted all `27` non-deploy remote branches on `origin`, and cleared `2` old stashes. Only `codex/deploy-playtest` / `origin/codex/deploy-playtest` and the main working tree remain.
   - **Dead legacy code & old combat remnants removed:**
@@ -852,6 +861,26 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 - 2026-12-02: `v2-map-art-batch3` (client only) makes the season map the same Tiny Swords world as the arena: ground painted from the pack tiles with a bushy edge and cliff, terrain read from the tileset colour, animated foam ring, sea glints and water rocks; pack shadows, swaying trees, grazing sheep, glinting gold, chimney smoke, fire on burned sites and a few wanderers in your land (on-screen only, off under reduced motion); truce-night wash and vignette, cloud parallax, stepped fog; waving flags with a symbol per player; colours 4–11 as a palette swap of the blue sheets on castles, houses, soldiers and pawns; armies 30% larger; farm and iron mine composed from pack pieces; stars and level badges 12 px; HUD bars on the palette. Mobile gate checked headless at 360/390/430 × 812 and 390 × 640; Phaser Arabic text still to check on a real phone.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
+
+### 2026-12-20 art-director style-consistency audit for the premium look (findings only, nothing approved or built)
+
+- **Owner direction (2026-12-20):** Hesham chose the painterly Arabian Dawn style as the single style for the premium look
+  (consistent with `decisions.md` 2026-12-20). The AI asset pipeline (style references/LoRA + post-process + approval
+  contact sheet) is a proposal, not approved yet.
+- **Evidence (observed, 390×844 headless Edge, isolated `.playtest-artaudit` season, processes stopped):** screenshots in
+  the thread storage `audit/` folder (not in the repo).
+- **High:** map mixes Tiny Swords pixel trees/bushes/sheep/rocks/pawns/clouds/foam with FLUX painterly buildings
+  (`SeasonMapScene.ts`, `siteArt.ts`, `mapAtmosphere.ts`); flat code-drawn region borders and pins; pixel resource HUD
+  and `ui/arabian/*` panel chrome (recoloured Tiny Swords) on region/train/army cards; flat code-drawn bottom nav;
+  formation and replay arena is a flat lime-green field with a hex grid, no terrain or depth, and flat beige HUD buttons
+  (`FormationSceneV6.ts`, `ReplaySceneHex.ts`). V6 chibi fighters and FLUX buildings are the strongest pieces and the
+  style reference.
+- **Layout bugs (observed):** train card clips a cost glyph at the left edge; `?trainv6` steppers cut off at the bottom.
+- **Not captured:** rooms/login, settings, patch notes, a march, a ruins card, the result card.
+- **Recommended slice (art-director, hypothesis):** map + HUD + region card first (HUD/nav icons → panel kit → biomes and
+  trees/rocks/bushes → borders), then the battle arena.
+- **Open owner decisions:** replace Tiny Swords units/buildings too or keep for neutrals; painted vs wood-and-gold
+  panel frame; painted arena per biome vs flat hex field; seamless biome tiles vs whole-island painting.
 
 ### 2026-12-20 full V6/Hex season review (deploy `9091507`; findings only, nothing approved)
 

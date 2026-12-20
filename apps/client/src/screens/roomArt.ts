@@ -30,10 +30,22 @@ function drawFlag(g: Phaser.GameObjects.Graphics, ox: number, color: number, wav
     [18, 35],
   ].map(([x, y]) => new Phaser.Math.Vector2(ox + (x as number), y as number));
   g.fillStyle(playerColor(color), 1).fillPoints(pts, true);
+  // Painted cloth: a shaded lower fold and a lit upper band (light from the upper left).
+  const v = (x: number, y: number) => new Phaser.Math.Vector2(ox + x, y);
+  g.fillStyle(WORLD.ink, 0.22).fillPoints(
+    [v(18, 26), v(40, 26 + wave * 0.5), v(54, 27 + wave), v(58, 33 + wave), v(40, 33 + wave * 0.5), v(18, 35)],
+    true,
+  );
+  g.fillStyle(0xffffff, 0.22).fillPoints(
+    [v(18, 9), v(40, 9 + wave * 0.5), v(58, 11 + wave), v(56, 15 + wave), v(40, 14 + wave * 0.5), v(18, 15)],
+    true,
+  );
   g.lineStyle(3.5, WORLD.ink, 1).strokePoints(pts, true, true);
   drawEmblemSymbol(g, ox + 32, 22 + wave * 0.4, FLAG_SYMBOLS[color % FLAG_SYMBOLS.length] ?? 'disc');
-  g.fillStyle(WORLD.paper, 1).fillCircle(ox + 15, 7, 5);
-  g.lineStyle(2, WORLD.ink, 1).strokeCircle(ox + 15, 7, 5);
+  // Brass finial, not a paper dot.
+  g.fillStyle(WORLD.ink, 1).fillCircle(ox + 15, 6, 6);
+  g.fillStyle(0xd9a441, 1).fillCircle(ox + 15, 6, 4.4);
+  g.fillStyle(0xfbe3a0, 1).fillCircle(ox + 13.8, 4.6, 1.8);
 }
 
 /** Texture key of a 64×64 still flag (drawn at 2×, shown at 0.5 like the pack icons). */

@@ -13,3 +13,5 @@ supabase/.temp/
 
 # Third-party art packs that may not be redistributed (see docs/decisions.md)
 art-src/
+__pycache__/
+*.pyc

@@ -10,6 +10,7 @@
  */
 export { prepareKit, COLORS, FONTS, PATCHES, TYPE, PLAYER_COLORS, playerColor, WORLD } from './theme.ts';
 export { Patch } from './patch.ts';
+export { shade, gemKey, pedestalKey, selectRingKey, paintedTexture } from './paint.ts';
 export {
   paintSeal,
   paintGlyph,

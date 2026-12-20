@@ -109,3 +109,23 @@ tap with music enabled. Victory and defeat use short Kenney jingles.
 - 2026-12-20. `rig.webp` + `rig.json` in the same folder hold the body and two legs of six fighters (all but Barq), cut from the same masters' `front_idle_0` and `back_idle_0` drawings by `apps/client/scripts/build-rig.py`. No new generated art.
 
 - 2026-12-20. The Hex lab embeds `lab/cell-combat/rig.webp` and `rig.json` copied from the local V6 footwork tree. Its body and boot cutouts originate from our own V6 idle drawings above via `apps/client/scripts/build-rig.py` in that tree. The lab uses Sanad, Sakhr and Watar parts and the original Barq atlas.
+
+## Painted replacements (2026-12-20)
+
+Made locally with ComfyUI FLUX.2 klein 4B (4 steps) by the scripts in `tools/art/`, using our own approved capital
+(`apps/client/src/season/capital-b.png`) as the style reference. Tiny Swords files are only measured (frame size,
+opaque box, pixel area) so replacements sit on the same feet line; they are never fed to the model. Raw
+generations go to `art-src/premium/raw/` (git-ignored); the picked seed of each piece is in the build scripts.
+
+| Output | Script (jobs) | Replaces |
+| --- | --- | --- |
+| `public/assets/painted/Terrain/**` | `build_map.py` (`jobs/map.json`, `sky.json`, `edits.json`) | trees 1–4, bushes 1–4, rocks 1–4, water rocks, gold stones 1–6 + shimmer, sheep idle/move/graze, tools 1 and 4, clouds 1/2/3/5, coast foam |
+| `public/assets/painted/Units/<Colour> Units/Pawn/*` | `build_units.py` (`edits.json`) | map worker idle, run, hammer in 5 colours (tunic hue-shifted) |
+| `public/assets/ui/painted/*.png` | `build_ui.py` (procedural, no model) | paper, special paper, banner, wood table, big buttons, ribbons, bar, round buttons |
+| `public/assets/ui/painted/icons/*` | `build_icons.py` (`jobs/icons.json`) | icons 1–10, stone/iron/horse resource icons, 4 bottom-bar tabs |
+| `public/assets/arena/<terrain>.webp` | `build_arena.py` (`jobs/arena.json`, `arena-clean.json`) | flat battle ground (plain, forest, mountain, river) |
+| `src/season/painted-site-*.png`, `painted-palm1/2.png` | `build_sites.py` (`jobs/sites.json`) | the 2026-12-15 pixel resource-site and date-palm sheets (same 12×96px layout, opaque mass and feet line) |
+
+The loader swaps a pack path for its painted copy through `apps/client/src/ui/paintedFiles.ts` (regenerate with
+`tools/art/painted-files.cjs`). Still Tiny Swords on screen: none found in the map, card, nav or battle screens;
+unused pack files stay in `public/assets/ts/`. The river (`season/mapRivers.ts`) is painted in code with smooth colour ramps, vector reeds, rocks, fields and bridge (2026-12-21). The old pixel site and palm sheets (`src/season/site-*.png`, `palm1/2.png`) are no longer loaded anywhere (map and loading screen use the painted ones).

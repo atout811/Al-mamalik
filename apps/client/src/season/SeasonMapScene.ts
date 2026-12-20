@@ -52,7 +52,7 @@ import {
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { markDirty } from '../ui/gameLife.ts';
-import { kitText, playerColor, prepareKit, WORLD } from '../ui/kit/index.ts';
+import { gemKey, kitText, playerColor, prepareKit, shade, WORLD } from '../ui/kit/index.ts';
 import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
 import { registerWaveFilters, WindSwayController } from '../ui/shaders/waveShaders.ts';
 import {
@@ -1755,13 +1755,28 @@ export class SeasonMapScene extends AtlasScene {
             strokeDashed(seams, run.pts, 5, 7, run.closed);
             continue;
           }
-          const glowLine = this.poly(inset(run.pts, centre, 0.92));
+          // Painted frontier ribbon: a soft wash fading inward, a cast shadow to the lower right (light from
+          // the upper left), an inked edge, the owner's colour and a lit top edge.
+          const k = dim ? 0.55 : 1;
           bands
-            .lineStyle(15, colour, dim ? 0.07 : own ? 0.18 : 0.13)
-            .strokePoints(glowLine, run.closed, run.closed);
-          const line = this.poly(inset(run.pts, centre, 0.96));
-          bands.lineStyle(6.8, WORLD.ink, dim ? 0.2 : 0.34).strokePoints(line, run.closed, run.closed);
-          bands.lineStyle(4.2, colour, dim ? 0.62 : 0.95).strokePoints(line, run.closed, run.closed);
+            .lineStyle(22, colour, (own ? 0.1 : 0.07) * k)
+            .strokePoints(this.poly(inset(run.pts, centre, 0.88)), run.closed, run.closed);
+          bands
+            .lineStyle(12, colour, (own ? 0.16 : 0.11) * k)
+            .strokePoints(this.poly(inset(run.pts, centre, 0.925)), run.closed, run.closed);
+          const ribbon = inset(run.pts, centre, 0.96);
+          const line = this.poly(ribbon);
+          bands
+            .lineStyle(7, WORLD.ink, 0.22 * k)
+            .strokePoints(this.poly(ribbon.map(([x, y]) => [x + 1.6, y + 2.2] as Pt)), run.closed, run.closed);
+          bands.lineStyle(7.4, WORLD.ink, dim ? 0.3 : 0.6).strokePoints(line, run.closed, run.closed);
+          bands.lineStyle(4.6, shade(colour, -0.18), dim ? 0.62 : 1).strokePoints(line, run.closed, run.closed);
+          bands
+            .lineStyle(2.6, colour, dim ? 0.62 : 1)
+            .strokePoints(this.poly(ribbon.map(([x, y]) => [x - 0.5, y - 0.7] as Pt)), run.closed, run.closed);
+          bands
+            .lineStyle(1, shade(colour, 0.5), dim ? 0.4 : 0.85)
+            .strokePoints(this.poly(ribbon.map(([x, y]) => [x - 0.9, y - 1.4] as Pt)), run.closed, run.closed);
         }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
@@ -2118,6 +2133,11 @@ export class SeasonMapScene extends AtlasScene {
       .setStrokeStyle(line, WORLD.ink, 1);
   }
 
+  /** Painted enamel-and-brass owner dot, `size` px across. */
+  private gem(x: number, y: number, size: number, color: number) {
+    return this.add.image(x, y, gemKey(this, color)).setDisplaySize(size, size);
+  }
+
   private disc(x: number, y: number, r: number, fill: number) {
     return this.add.circle(x, y, r, fill, 1).setStrokeStyle(1.5, WORLD.ink, 1);
   }
@@ -2182,7 +2202,7 @@ export class SeasonMapScene extends AtlasScene {
     if (emblemColor !== undefined && typeof this.make?.graphics === 'function') {
       parts.push(this.add.image(w / 2 - 13, 0, emblemIconKey(this, emblemColor)).setDisplaySize(14, 14));
     } else if (colour !== null) {
-      parts.push(this.disc(w / 2 - 13, 0, 6, colour));
+      parts.push(this.gem(w / 2 - 13, 0, 13, colour));
     }
     const c = this.add.container(0, 0, parts);
     return { c, w };
@@ -2208,7 +2228,7 @@ export class SeasonMapScene extends AtlasScene {
       const parts: Phaser.GameObjects.GameObject[] = [t];
       // A small owner-colour dot beside the name (start side) keeps ownership readable without words.
       if (owner) {
-        parts.push(this.disc(t.width / 2 + 9, 0, 4, playerColor(owner.color)));
+        parts.push(this.gem(t.width / 2 + 10, 0, 11, playerColor(owner.color)));
       }
       const c = this.add.container(0, 0, parts);
       const rest = r.fog === 'remembered' ? 0.8 : 1;
@@ -2237,7 +2257,7 @@ export class SeasonMapScene extends AtlasScene {
       if (typeof this.make?.graphics === 'function') {
         parts.push(this.add.image(t.width / 2 + 12, 0, emblemIconKey(this, k.color)).setDisplaySize(16, 16));
       } else {
-        parts.push(this.disc(t.width / 2 + 11, 0, 5.5, playerColor(k.color)));
+        parts.push(this.gem(t.width / 2 + 12, 0, 13, playerColor(k.color)));
       }
       const c = this.add.container(0, 0, parts).setVisible(false);
       this.hud.add(c);
