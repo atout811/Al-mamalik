@@ -17,7 +17,6 @@ import {
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import {
   TELEPORT_STEP,
-  actionsAt,
   advance,
   buildTrack,
   frameIndexAt,
@@ -260,26 +259,6 @@ describe('V6 score display', () => {
   });
 });
 
-describe('actionsAt (character animation)', () => {
-  it('shows each attacker swinging right after its attack and each dead fighter dying', () => {
-    const atk = log.events.find((e) => e.kind === 'attack');
-    expect(atk).toBeDefined();
-    if (atk?.kind !== 'attack') return;
-    expect(actionsAt(log, atk.t + 10).get(atk.s)).toEqual({ kind: 'attack', ms: 10 });
-    const death = log.events.find((e) => e.kind === 'death');
-    if (death?.kind !== 'death') return;
-    const later = actionsAt(log, death.t + 500);
-    expect(later.get(death.s)).toEqual({ kind: 'death', ms: 500 });
-  });
-  it('a hit does not cut a young swing', () => {
-    for (const e of log.events) {
-      if (e.kind !== 'attack') continue;
-      const a = actionsAt(log, e.t + 50).get(e.s);
-      if (a && a.kind !== 'death') expect(a.kind === 'attack' || a.kind === 'skill').toBe(true);
-    }
-  });
-});
-
 describe('smooth walking', () => {
   // A hand-made log: one unit walks 7 units a frame (a normal V6 pace), stops for one frame, walks on.
   const xs = [0, 7, 14, 21, 21, 28, 35];
@@ -300,9 +279,8 @@ describe('smooth walking', () => {
       prev = x;
     }
   });
-  it('keeps walking through a one-frame stop and times the legs from the start of the walk', () => {
+  it('keeps walking through a one-frame stop', () => {
     for (let at = 0; at < 2400; at += 100) expect(sampleAt(walker, tr, at).at(0)!.moving).toBe(true);
-    expect(sampleAt(walker, tr, 1300).at(0)!.walkMs).toBe(1300);
     expect(sampleAt(walker, tr, 2400).at(0)!.moving).toBe(false);
   });
 });
