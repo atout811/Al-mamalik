@@ -788,6 +788,53 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
 
+### 2026-12-20 full V6/Hex season review (deploy `9091507`; findings only, nothing approved)
+
+Worktree `.claude/worktrees/season-review`, branch `review/season-dec20`. Runs: 7-day `--combat-v6` bot
+seasons (5 stock, 3 all-active, 4 mixed, 4 same-brain 8 visits v 3 visits, 4 of those with 8 h protection) and one
+4-player local season played at 390x844 to the end (209 battles). Bots prove balance, not fun.
+
+- Observed: the V6 formation board draws the old diagonal zone over the hex cells. 5 of 28 cells are outside the drawn zone and
+  a drag there was refused; fighters are snapped to another cell when the battle starts.
+- Observed: attack sheet preselects about half the garrison (8 of 15) with no enemy strength; the tutorial's suggested
+  first attack, sent that way, lost. "ليه؟" on a hex battle only opens the replay. Result card reads "خسايرك: باقي ٤".
+  The defender is red in the replay but blue on the map. The barracks card names removed units and shows 10 min for a
+  3 min 20 s build. Two-line titles overlap the body in the "وإنت غايب" card.
+- Simulated: same bot logic, 8 visits v 3 visits a day: average 318 v 217 points; the active three filled 11 of 12
+  top-three places. 8 h protection: 313 v 218, so it does not fix the gap.
+- Simulated: 23-44 battles a day with active players (6 kingdoms). Gold was at cap on 62-83% of kingdom-days even for
+  bots that spend all they can. Observed loot from one core raid was 129 resources.
+- Simulated, auto formations, level 2, 60 fights each: 116 of 182 match-ups end at <=10% or >=90% (target about 70%).
+  Mirror attacker wins 24%; level 2 v 1 wins 74%, level 1 v 2 wins 2%. 25 hand-like layouts: 0-38%, median 15%, against
+  22% for auto.
+- Tests: 2640 passed; one hook timeout under load, passes alone (13/13). `season.test.ts` was not run.
+- Not tested: real phones, real friends, 14/21-day seasons, diplomacy between people.
+- Review-only bot switches (`SWEAT=135`, `SMART=1`) are in `apps/worker/src/season/` in that worktree, uncommitted.
+
+**Deferred fix list (Hesham, 2026-12-20: keep these, we will need them later).** Nothing here is fixed yet. Tick an item only
+when it is fixed and checked in the real client. Re-check each one against the code first: Milestone 1 may change these files.
+
+Bugs (no design decision needed):
+
+- [ ] Formation board: draw only the 28 hex cells and accept a drag onto any of them. Remove the old diagonal zone and dashed
+      line (`FormationSceneV6.ts`), snap drops to the cell and drop the old depth check (`insideZoneV6` in `formationV6.ts`),
+      and make `autoFormationV6` place fighters on hex cells, so nobody moves when the battle starts.
+- [ ] "ليه؟" on a hex battle must give a reason, not only open the replay (`inboxCard.ts`, `SeasonMapScreen.tsx`,
+      `ArenaPlayer.tsx`).
+- [ ] Result card wording "خسايرك: باقي ٤"; side counts clipped at the left edge (`ReplaySceneHex.ts`, `resultV6.ts`).
+- [ ] Replay side colours must match the players' map colours (the defender is always red).
+- [ ] Barracks card: remove the old unit names, show the real scaled build time (`trainCard.ts`).
+- [ ] "وإنت غايب" card: two-line titles overlap the body.
+- [ ] `carryPerUnit` (`config/march.ts`) has no entry for shieldbearer, halberdier, sapper and hakim.
+
+Need a proposal and Hesham's approval first (rules and balance):
+
+- [ ] First attack: show the enemy's strength and do not preselect a losing half-army for the tutorial's target.
+- [ ] Visits: more visits a day still win (318 v 217 points). Scheduled orders are an untested idea.
+- [ ] Counters nearer 70%, smaller level gaps, and hand-made formations that can beat auto.
+- [ ] Loot that matters and a use for gold (at cap on most days).
+- [ ] Fewer, weightier battles (209 in one 7-day season with 4 players).
+
 - 2026-12-15 observed: local ComfyUI FLUX.2 klein, node art-src/lab/tools/gen.mjs all 1 215 (hybrid run separately), tools/cutout.py and board.cjs from main checkout cwd with swordsman worktree actions. The initial diorama baseline was incorrect and removed from board.cjs. Six stills reviewed at 204 and 64/48 px max dimension. Generated guard omitted sword. No phone or motion validation.
 - 2026-12-15 observed: four-player local playtest 3178/5198 at 11ac6ea, bot1 Chrome 390x844. SeasonMapScene.ts uses owner castle + separate flag, gate, dome and banner. From art-src/lab run node map.cjs, trial.cjs, study.cjs then compare.cjs individually. Two browser-only overlay experiments beside unmodified baseline. No deploy.
 - 2026-12-15 observed: generated two castle/house pairs locally via node tools/bud.mjs all 1 459 and node tools/wing.mjs all 1 460 in art-src/lab. cutout.py --pixel 64/32, node fantasy.cjs then node worlds.cjs. Verified 390x844 season renders with adjusted flag anchors and existing settlement locations. Browser-only, blue samples only.
