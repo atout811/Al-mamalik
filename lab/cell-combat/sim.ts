@@ -12,15 +12,19 @@ import { CFG, type Cfg, type Side, type UnitType } from './config.ts';
 
 export interface Cell { readonly c: number; readonly r: number }
 export interface Fighter extends Cell { readonly type: UnitType }
-export type HitKind = 'attack' | 'brace' | 'leap' | 'charge' | 'volley';
+export type HitKind = 'attack' | 'brace' | 'leap' | 'charge' | 'volley' | 'sweep' | 'flask' | 'burn';
 export type Ev =
   | { t: number; k: 'move'; s: number; from: Cell; to: Cell; ms: number; ride?: true }
   | { t: number; k: 'windup'; s: number; target: number; ms: number; hit: HitKind }
   | { t: number; k: 'arrow'; s: number; target: number; ms: number }
+  | { t: number; k: 'flask'; s: number; target: number; ms: number }
   | { t: number; k: 'cancel'; s: number }
   | { t: number; k: 'hit'; s: number; target: number; dmg: number; hp: number; hit: HitKind; /** Charge after the blow: the striker's, the victim's. */ es?: number; et?: number }
+  | { t: number; k: 'heal'; s: number; target: number; amount: number; hp: number; kind: 'heal' | 'antidote'; es?: number }
   | { t: number; k: 'miss'; s: number; target: number }
   | { t: number; k: 'taunt'; s: number; targets: number[]; ms: number }
+  | { t: number; k: 'sweep'; s: number; targets: number[]; ms: number }
+  | { t: number; k: 'antidote'; s: number; at: Cell; targets: number[]; ms: number }
   | { t: number; k: 'rear'; s: number; target: number; ms: number }
   | { t: number; k: 'leap'; s: number; target: number; from: Cell; to: Cell; ms: number }
   | { t: number; k: 'charge'; s: number; target: number; from: Cell; to: Cell; ms: number }
@@ -32,6 +36,7 @@ export type Ev =
   | { t: number; k: 'stun'; s: number; ms: number }
   | { t: number; k: 'aim'; s: number; at: Cell; ms: number }
   | { t: number; k: 'volley'; s: number; at: Cell; ms: number }
+  | { t: number; k: 'cauldron'; s: number; at: Cell; ms: number; durMs: number }
   | { t: number; k: 'death'; s: number; killer: number }
   | { t: number; k: 'rage'; step: number }
   | { t: number; k: 'end'; winner: Side; reason: 'wiped' | 'timeout' };
@@ -99,6 +104,8 @@ interface U {
   tauntedBy: U | null; tauntUntil: number;
   guardUntil: number; tauntAt: number;
   braceAt: number; leapt: boolean; volleyAt: number;
+  sweepAt: number; cauldronAt: number; antidoteAt: number;
+  shredUntil: number; burnUntil: number; shield: number; shieldUntil: number;
   chargeAt: number; rideAt: number; post: boolean; track: Set<number>; pushAt: number; walkUntil: number;
   /** 0..max. Fills by landing and taking blows; a full fighter may use his skill. */
   energy: number;
@@ -123,6 +130,8 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
         id: units.length, side, type: f.type, at: p, hp, maxHp: hp, alive: true,
         freeAt: (f.type === 'barq' ? cfg.leap.atMs : cfg.startMs) + rng() * cfg.startJitterMs, target: null, commit: 0, tauntedBy: null, tauntUntil: 0,
         guardUntil: 0, tauntAt: 0, braceAt: 0, leapt: false, volleyAt: cfg.volley.firstMs + rng() * 1500,
+        sweepAt: 0, cauldronAt: cfg.shoela.firstMs, antidoteAt: cfg.balsam.firstMs,
+        shredUntil: 0, burnUntil: 0, shield: 0, shieldUntil: 0,
         chargeAt: 0, rideAt: 0, track: new Set(), pushAt: 0, walkUntil: 0, energy: cfg.energy.start[f.type], post: cfg.horse !== 'leap' && (f.type === 'sanad' || f.type === 'sakhr') && f.r >= cfg.rows - cfg.guard.rows,
       });
     }
@@ -157,7 +166,9 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
   const takeStage = (ms: number) => { stageUntil = Math.max(stageUntil, t + ms); };
 
   const foes = (u: U) => units.filter((e) => e.alive && e.side !== u.side);
-  const isFoot = (u: U) => u.type === 'sanad' || u.type === 'sakhr';
+  const allies = (u: U) => units.filter((a) => a.alive && a.side === u.side);
+  const isFoot = (u: U) => u.type === 'sanad' || u.type === 'haddam' || u.type === 'sakhr';
+  const isBackline = (u: U) => u.type === 'watar' || u.type === 'shoela' || u.type === 'balsam';
   /** One of the two cells behind him (towards his own edge) holds a comrade on foot. */
   const backed = (u: U): boolean =>
     rear(u).some((q) => { const a = board[key(q)]; return !!a && a.side === u.side && isFoot(a); });
@@ -181,10 +192,14 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
     u.freeAt = t + cfg.push.stepMs;
     u.commit++;
   };
-  const strike = (s: U, target: U, mult: number, hit: HitKind) => {
+  const strike = (s: U, target: U, mult: number, hit: HitKind, armorIgnoreOverride?: number) => {
     const roll = 1 - cfg.variance + rng() * cfg.variance * 2;
     const guard = t < target.guardUntil ? cfg.taunt.takenMult : 1;
-    const dmg = T[s.type].atk * mult * roll * (1 - T[target.type].armor) * guard * (1 + rage * cfg.ragePerStep);
+    const baseArmor = Math.max(0, T[target.type].armor - (t < target.shredUntil ? cfg.haddam.shredAmount : 0));
+    const ignore = armorIgnoreOverride ?? (s.type === 'haddam' ? cfg.haddam.armorIgnore : 0);
+    const armor = baseArmor * (1 - ignore);
+    const baseAtk = hit === 'burn' ? cfg.shoela.burnTickDmg : T[s.type].atk;
+    const dmg = baseAtk * mult * roll * (1 - armor) * guard * (1 + rage * cfg.ragePerStep);
     blows.push({ s, target, dmg, hit });
   };
   const stun = (u: U, ms: number) => {
@@ -220,7 +235,12 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
   const pickTarget = (u: U, range: number): U | null => {
     if (t < u.tauntUntil && u.tauntedBy?.alive && cellDist(u.at, u.tauntedBy.at) <= range) return u.tauntedBy;
     if (u.target?.alive && cellDist(u.at, u.target.at) <= range) return u.target;
-    return nearestIn(u, foes(u).filter((e) => cellDist(u.at, e.at) <= range));
+    const inReach = foes(u).filter((e) => cellDist(u.at, e.at) <= range);
+    if (u.type === 'haddam') {
+      const armored = inReach.filter((e) => T[e.type].armor > 0);
+      if (armored.length) return nearestIn(u, armored);
+    }
+    return nearestIn(u, inReach);
   };
 
   const attack = (u: U, e: U) => {
@@ -232,13 +252,18 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
     events.push({ t, k: 'windup', s: u.id, target: e.id, ms: c.windupMs, hit });
     u.freeAt = t + c.cycleMs * (cfg.cycleJitter ? 1 + (rng() * 2 - 1) * cfg.cycleJitter : 1);
     commitTo(u, c.windupMs, () => {
-      if (u.type === 'watar') {
+      if (u.type === 'watar' || u.type === 'shoela') {
         if (!e.alive) { events.push({ t, k: 'cancel', s: u.id }); u.freeAt = t + cfg.retargetMs; return; }
         const ms = Math.max(120, cellDist(u.at, e.at) * cfg.arrowMsPerCell);
-        events.push({ t, k: 'arrow', s: u.id, target: e.id, ms });
+        events.push({ t, k: u.type === 'shoela' ? 'flask' : 'arrow', s: u.id, target: e.id, ms });
         later(ms, () => {
-          if (e.alive) strike(u, e, 1, 'attack');
-          else events.push({ t, k: 'miss', s: u.id, target: e.id });
+          if (e.alive) {
+            strike(u, e, 1, 'attack');
+            if (u.type === 'shoela') {
+              const spot = e.at;
+              for (const x of foes(u)) if (x !== e && cellDist(x.at, spot) <= 1) strike(u, x, cfg.shoela.splashMult, 'flask');
+            }
+          } else events.push({ t, k: 'miss', s: u.id, target: e.id });
         });
         return;
       }
@@ -359,15 +384,15 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
     strike(spear, u, cfg.ride.stopMult, 'brace');
     stun(u, cfg.ride.stopStunMs);
   };
-  /** Cheapest way to a cell beside an enemy archer. */
+  /** Cheapest way to a cell beside an enemy backliner. */
   const route = (u: U): { path: Cell[]; cost: number; prey: U } | null => {
     const enemies = foes(u);
-    const prey = enemies.filter((e) => e.type === 'watar');
+    const prey = enemies.filter(isBackline);
     if (!prey.length) return null;
     const risk = (p: Cell) => {
       let n = 0;
       for (const e of enemies) {
-        if (e.type === 'watar') continue;
+        if (isBackline(e)) continue;
         const d = cellDist(p, e.at);
         if (e.type === 'sakhr' && d <= T.sakhr.range && !pinned(e, u)) n = Math.max(n, cfg.ride.inSpearReach);
         else if (d <= 1) n = Math.max(n, cfg.ride.nearEnemy);
@@ -405,7 +430,7 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
     if (t < u.rideAt) return false;
     if (!contact[u.side] && t < cfg.ride.waitMs) {
       const near = foes(u).some((e) => cellDist(e.at, u.at) <= 2);
-      const foot = units.some((a) => a.alive && a.side === u.side && a.type !== 'barq' && a.type !== 'watar');
+      const foot = units.some((a) => a.alive && a.side === u.side && isFoot(a));
       if (near || !foot) return near ? false : go(u);
       u.freeAt = t + 100;
       return true;
@@ -415,10 +440,10 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
   const go = (u: U): boolean => {
     // another horse in his way is a duel for the flank
     if (foes(u).some((e) => e.type === 'barq' && cellDist(e.at, u.at) <= 1)) return false;
-    if (foes(u).some((e) => e.type === 'watar' && cellDist(e.at, u.at) <= 1)) return false;
+    if (foes(u).some((e) => isBackline(e) && cellDist(e.at, u.at) <= 1)) return false;
     const way = route(u);
     if (!way || way.cost > cfg.ride.closedAt) {
-      if (foes(u).some((e) => e.type === 'watar')) events.push({ t, k: 'closed', s: u.id });
+      if (foes(u).some(isBackline)) events.push({ t, k: 'closed', s: u.id });
       u.rideAt = t + cfg.ride.recheckMs;
       return false;
     }
@@ -505,7 +530,161 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
     return true;
   };
 
+  const sweep = (u: U): boolean => {
+    if (!stageFree()) return false;
+    const near = foes(u).filter((e) => cellDist(e.at, u.at) <= 1);
+    if (near.length < 2 && !near.some((e) => e.type === 'sanad')) return false;
+    const primary = nearestIn(u, near)!;
+    u.target = primary;
+    u.sweepAt = t + cfg.haddam.cooldownMs;
+    u.energy = 0;
+    takeStage(cfg.stage.sweepMs);
+    events.push({ t, k: 'windup', s: u.id, target: primary.id, ms: cfg.haddam.windupMs, hit: 'sweep' });
+    u.freeAt = t + T.haddam.cycleMs * (cfg.cycleJitter ? 1 + (rng() * 2 - 1) * cfg.cycleJitter : 1);
+    commitTo(u, cfg.haddam.windupMs, () => {
+      const hitFoes = foes(u).filter((e) => cellDist(e.at, u.at) <= 1);
+      if (!hitFoes.length) { events.push({ t, k: 'cancel', s: u.id }); u.freeAt = t + cfg.retargetMs; return; }
+      events.push({ t, k: 'sweep', s: u.id, targets: hitFoes.map((e) => e.id), ms: cfg.haddam.shredMs });
+      for (const e of hitFoes) {
+        e.shredUntil = Math.max(e.shredUntil, t + cfg.haddam.shredMs);
+        strike(u, e, cfg.haddam.sweepMult, 'sweep');
+      }
+    });
+    return true;
+  };
+
+  const cauldron = (u: U): boolean => {
+    if (!stageFree()) return false;
+    const sh = cfg.shoela;
+    const enemies = foes(u);
+    let best: U | null = null;
+    let bs = sh.minEnemies - 0.5;
+    for (const e of enemies) {
+      if (cellDist(u.at, e.at) > sh.range) continue;
+      const s = enemies.filter((x) => cellDist(x.at, e.at) <= 1).length - flat(u.at, e.at) * 0.01;
+      if (s > bs) { bs = s; best = e; }
+    }
+    if (!best) return false;
+    const at = best.at;
+    u.cauldronAt = t + sh.cooldownMs;
+    u.energy = 0;
+    takeStage(sh.aimMs + sh.fallMs + cfg.stage.afterMs);
+    u.freeAt = t + T.shoela.cycleMs;
+    events.push({ t, k: 'aim', s: u.id, at, ms: sh.aimMs });
+    commitTo(u, sh.aimMs, () => {
+      events.push({ t, k: 'cauldron', s: u.id, at, ms: sh.fallMs, durMs: sh.burnDurMs });
+      const ticks = Math.max(1, Math.floor(sh.burnDurMs / sh.burnTickMs));
+      for (let i = 0; i < ticks; i++) {
+        later(sh.fallMs + i * sh.burnTickMs, () => {
+          for (const e of foes(u)) if (cellDist(e.at, at) <= 1) {
+            e.burnUntil = Math.max(e.burnUntil, t + sh.burnTickMs + 100);
+            strike(u, e, 1, 'burn', sh.burnArmorIgnore);
+          }
+        });
+      }
+    });
+    return true;
+  };
+
+  const antidote = (u: U): boolean => {
+    if (!stageFree()) return false;
+    const b = cfg.balsam;
+    const friends = allies(u);
+    let best: U | null = null;
+    let bs = 0;
+    for (const a of friends) {
+      if (cellDist(u.at, a.at) > T.balsam.range) continue;
+      const group = friends.filter((x) => cellDist(x.at, a.at) <= b.radius);
+      const missing = group.reduce((n, x) => n + (x.maxHp - x.hp), 0);
+      const burning = group.some((x) => t < x.burnUntil);
+      if (missing < b.minMissing && !burning) continue;
+      const score = missing + (burning ? 200 : 0);
+      if (score > bs) { bs = score; best = a; }
+    }
+    if (!best) return false;
+    const at = best.at;
+    const targets = friends.filter((x) => cellDist(x.at, at) <= b.radius);
+    u.antidoteAt = t + b.cooldownMs;
+    u.energy = 0;
+    takeStage(cfg.stage.antidoteMs);
+    u.freeAt = t + T.balsam.cycleMs;
+    events.push({ t, k: 'antidote', s: u.id, at, targets: targets.map((x) => x.id), ms: b.shieldMs });
+    commitTo(u, b.castMs, () => {
+      for (const a of targets) {
+        if (!a.alive) continue;
+        const before = a.hp;
+        a.hp = Math.min(a.maxHp, a.hp + b.heal);
+        a.shield = Math.max(a.shield, b.shield);
+        a.shieldUntil = Math.max(a.shieldUntil, t + b.shieldMs);
+        a.burnUntil = 0;
+        a.shredUntil = 0;
+        events.push({ t, k: 'heal', s: u.id, target: a.id, amount: Math.round(a.hp - before), hp: Math.ceil(a.hp), kind: 'antidote' });
+      }
+    });
+    return true;
+  };
+
+  const healAlly = (u: U): boolean => {
+    const friends = allies(u).filter((a) => a.hp < a.maxHp && cellDist(u.at, a.at) <= T.balsam.range);
+    if (!friends.length) return false;
+    friends.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || (a === u ? 1 : 0) - (b === u ? 1 : 0) || a.id - b.id);
+    const ally = friends[0]!;
+    const c = T.balsam;
+    u.target = ally;
+    events.push({ t, k: 'windup', s: u.id, target: ally.id, ms: c.windupMs, hit: 'attack' });
+    u.freeAt = t + c.cycleMs * (cfg.cycleJitter ? 1 + (rng() * 2 - 1) * cfg.cycleJitter : 1);
+    commitTo(u, c.windupMs, () => {
+      if (!ally.alive || cellDist(u.at, ally.at) > c.range) { events.push({ t, k: 'cancel', s: u.id }); u.freeAt = t + cfg.retargetMs; return; }
+      const before = ally.hp;
+      ally.hp = Math.min(ally.maxHp, ally.hp + (c.heal ?? 0));
+      if (cfg.energy.on) gain(u, cfg.energy.perHit.balsam);
+      events.push({ t, k: 'heal', s: u.id, target: ally.id, amount: Math.round(ally.hp - before), hp: Math.ceil(ally.hp), kind: 'heal', ...(cfg.energy.on ? { es: Math.round(u.energy) } : {}) });
+    });
+    return true;
+  };
+
+  const stepBalsam = (u: U) => {
+    const friends = allies(u).filter((a) => a !== u);
+    if (!friends.length) { u.freeAt = t + 250; return; }
+    const hurt = friends.filter((a) => a.hp < a.maxHp);
+    const pool = hurt.length ? hurt : friends;
+    pool.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || cellDist(u.at, a.at) - cellDist(u.at, b.at) || a.id - b.id);
+    const goalAlly = pool[0]!;
+    if (cellDist(u.at, goalAlly.at) <= T.balsam.range) { u.freeAt = t + 250; return; }
+    const from = new Map<number, Cell | null>([[key(u.at), null]]);
+    const depth = new Map<number, number>([[key(u.at), 0]]);
+    const queue: Cell[] = [u.at];
+    let goal: Cell | null = null;
+    for (let i = 0; i < queue.length; i++) {
+      const p = queue[i]!;
+      const d = depth.get(key(p))!;
+      if (cellDist(p, goalAlly.at) <= T.balsam.range) { goal = p; break; }
+      for (const q of around(p, u.side)) {
+        const k = key(q);
+        if (board[k] || depth.has(k)) continue;
+        depth.set(k, d + 1);
+        from.set(k, p);
+        queue.push(q);
+      }
+    }
+    if (!goal) { u.freeAt = t + 250; return; }
+    let p = goal;
+    for (let b = from.get(key(p)); b && key(b) !== key(u.at); b = from.get(key(p))) p = b;
+    if (key(p) === key(u.at)) { u.freeAt = t + 250; return; }
+    const ms = T.balsam.stepMs;
+    events.push({ t, k: 'move', s: u.id, from: u.at, to: p, ms });
+    jump(u, p);
+    u.walkUntil = t + ms;
+    u.freeAt = t + ms;
+  };
+
   const decide = (u: U) => {
+    if (u.type === 'balsam') {
+      if (charged(u, u.antidoteAt) && antidote(u)) return;
+      if (healAlly(u)) return;
+      stepBalsam(u);
+      return;
+    }
     if (u.type === 'barq' && cfg.horse !== 'leap' && ride(u)) return;
     if (u.type === 'barq' && cfg.horse === 'leap' && !u.leapt) {
       if (leap(u)) return;
@@ -513,7 +692,9 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
       if (u.freeAt > t) return;
     }
     if (u.type === 'sanad' && charged(u, u.tauntAt) && taunt(u)) return;
+    if (u.type === 'haddam' && charged(u, u.sweepAt) && sweep(u)) return;
     if (u.type === 'watar' && charged(u, u.volleyAt) && volley(u)) return;
+    if (u.type === 'shoela' && charged(u, u.cauldronAt) && cauldron(u)) return;
     const e = pickTarget(u, T[u.type].range);
     if (e) { attack(u, e); return; }
     if (u.post) {
@@ -540,15 +721,21 @@ export function simulate(attacker: readonly Fighter[], defender: readonly Fighte
     const fell: { u: U; by: U }[] = [];
     for (const b of blows) {
       const was = b.target.hp;
-      b.target.hp = Math.max(0, was - b.dmg);
+      let dmgLeft = b.dmg;
+      if (t < b.target.shieldUntil && b.target.shield > 0) {
+        const absorbed = Math.min(b.target.shield, dmgLeft);
+        b.target.shield -= absorbed;
+        dmgLeft -= absorbed;
+      }
+      b.target.hp = Math.max(0, was - dmgLeft);
       if (cfg.energy.on) {
         if (b.hit === 'attack') gain(b.s, cfg.energy.perHit[b.s.type]);
-        gain(b.target, (cfg.energy.perLife * Math.min(was, b.dmg)) / b.target.maxHp);
+        gain(b.target, (cfg.energy.perLife * Math.min(was, dmgLeft)) / b.target.maxHp);
       }
       events.push({ t, k: 'hit', s: b.s.id, target: b.target.id, dmg: Math.round(b.dmg), hp: Math.ceil(b.target.hp), hit: b.hit, ...(cfg.energy.on ? { es: Math.round(b.s.energy), et: Math.round(b.target.energy) } : {}) });
       if (was > 0 && b.target.hp <= 0) fell.push({ u: b.target, by: b.s });
     }
-    for (const b of blows) if (b.s.type === 'sanad' || b.s.type === 'sakhr') contact[b.s.side] = true;
+    for (const b of blows) if (isFoot(b.s)) contact[b.s.side] = true;
     blows = [];
     for (const { u, by } of fell) {
       u.alive = false;

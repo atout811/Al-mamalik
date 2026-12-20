@@ -5,13 +5,14 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import type { BattleReplayView, CombatV6Log } from '@mamalik/shared';
+import { isCombatHexLog, type AnyCombatV6Log, type BattleReplayView } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { replayNames } from '../arena/share.ts';
 import { copyText } from '../share/text.ts';
 import { destroyGame } from '../ui/gameLife.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import { ReplaySceneHex } from './ReplaySceneHex.ts';
 import { ReplaySceneV6 } from './ReplaySceneV6.ts';
 import { resultCardV6, shareMessageV6, type Viewer } from './resultV6.ts';
 
@@ -26,7 +27,7 @@ export function ReplayPlayerV6({
   onClose,
 }: {
   battle: BattleReplayView;
-  log: CombatV6Log;
+  log: AnyCombatV6Log;
   viewer: Viewer;
   publicPage?: boolean;
   shareToken?: string;
@@ -52,7 +53,7 @@ export function ReplayPlayerV6({
     }
     let ready: string | null = null;
     void link?.then((url) => (ready = shareMessageV6(battle, log, url))).catch(() => undefined);
-    let scene: ReplaySceneV6 | null = null;
+    let scene: ReplaySceneV6 | ReplaySceneHex | null = null;
     const onShare = link
       ? () => {
           if (ready && typeof navigator.share === 'function') {
@@ -75,17 +76,16 @@ export function ReplayPlayerV6({
     const start = () => {
       if (game || stopped) return;
       const names = replayNames(battle);
-      scene = new ReplaySceneV6(
-        {
-          log,
-          card: resultCardV6(battle, log, viewer),
-          place: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
-          names,
-          onClose: () => close.current(),
-          ...(onShare ? { onShare } : {}),
-        },
-        ratio,
-      );
+      const baseOpts = {
+        card: resultCardV6(battle, log, viewer),
+        place: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
+        names,
+        onClose: () => close.current(),
+        ...(onShare ? { onShare } : {}),
+      };
+      scene = isCombatHexLog(log)
+        ? new ReplaySceneHex({ ...baseOpts, log }, ratio)
+        : new ReplaySceneV6({ ...baseOpts, log }, ratio);
       game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: el,

@@ -160,8 +160,8 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
       attackerWon: r.result === 'attacker',
       occupied: r.effect?.occupied === true,
       casualties: lost(r.summary?.attacker) + lost(r.summary?.defender),
-      // Combat V6 battles (sim_version 10) also tell the field and what the core rule did.
-      ...(r.sim_version === 10
+      // Combat V6 battles (sim_version 10 legacy or 11 Hex primary) also tell the field and what the core rule did.
+      ...(r.sim_version === 10 || r.sim_version === 11
         ? {
             terrain: v6BattleTerrain(r.terrain) as JournalBattle['terrain'] & string,
             ...(r.effect?.core ? { core: true } : {}),

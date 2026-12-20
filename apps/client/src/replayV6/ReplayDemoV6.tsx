@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import {
   autoFormationV6,
   scorePointsV6,
-  simulateCombatV6,
+  simulateCombatHex,
   toCombatV6Side,
   todayObjectivesV6,
   type BattleReplayView,
@@ -43,7 +43,7 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
   const viewer = params.get('viewer') === 'defender' ? 'defender' : 'attacker';
   const view = useMemo((): BattleReplayView => {
     const f = autoFormationV6(ARMY);
-    const { log, result } = simulateCombatV6({
+    const { log, result } = simulateCombatHex({
       attacker: toCombatV6Side(f, LEVELS, 'attacker'),
       defender: toCombatV6Side(f, { ...LEVELS, cavalry: 3 }, 'defender'),
       terrain,

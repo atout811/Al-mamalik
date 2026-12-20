@@ -19,6 +19,7 @@ import { BATTLE_SIM_V6X } from '../config/battleSimV6x.ts';
 import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
 import { buildV6xGeometry, v6xSlotWorld } from '../battle/v6x/geometry.ts';
+import { HEX_DEPLOY_CELLS } from '../battle/hex/sim.ts';
 import type { CombatV6Fighter } from '../battle/v6x/combat.ts';
 import type { V6xSideId } from '../battle/v6x/types.ts';
 import type { FormationKind } from './formation.ts';
@@ -89,6 +90,8 @@ export const toWorldV6 = (side: V6xSideId, x: number, y: number): { x: number; y
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
   Math.hypot(a.x - b.x, a.y - b.y);
 
+const HEX_CELL_KEYS = new Set(HEX_DEPLOY_CELLS.map((cell) => `${cell.x},${cell.y}`));
+
 export function insideZoneV6(x: number, y: number): boolean {
   return (
     Number.isInteger(x) &&
@@ -97,7 +100,7 @@ export function insideZoneV6(x: number, y: number): boolean {
     x <= FORMATION_V6.maxX &&
     y >= 0 &&
     y <= FORMATION_V6.maxY &&
-    depthOfV6(x, y) <= BATTLE_SIM_V6X.deploy.zoneDepth
+    (HEX_CELL_KEYS.has(`${x},${y}`) || depthOfV6(x, y) <= BATTLE_SIM_V6X.deploy.zoneDepth)
   );
 }
 

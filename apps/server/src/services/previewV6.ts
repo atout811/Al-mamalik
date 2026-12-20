@@ -12,7 +12,7 @@ import {
   fromStoredFightersV6,
   validateFormationV6,
   isV6Unit,
-  simulateCombatV6,
+  simulateCombatHex,
   toCombatV6Side,
   totalV6,
   v6BattleTerrain,
@@ -115,7 +115,7 @@ export async function previewV6(
   let mineLeft = 0;
   let enemyLeft = 0;
   for (let i = 0; i < games; i++) {
-    const { result } = simulateCombatV6({
+    const { result } = simulateCombatHex({
       attacker: mineFighters,
       defender: enemy,
       terrain,

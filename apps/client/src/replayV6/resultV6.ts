@@ -7,8 +7,8 @@ import {
   objectiveLinesV6,
   V6_UNIT_NAMES,
   V6X_TYPES,
+  type AnyCombatV6Log,
   type BattleReplayView,
-  type CombatV6Log,
   type CombatV6SideResult,
   type V6Unit,
 } from '@mamalik/shared';
@@ -45,7 +45,7 @@ export function lossRows(side: Pick<CombatV6SideResult, 'byType'>): LossRow[] {
     .sort((a, b) => b.lost - a.lost);
 }
 
-export function resultCardV6(b: BattleReplayView, log: CombatV6Log, viewer: Viewer): ResultCardV6 {
+export function resultCardV6(b: BattleReplayView, log: AnyCombatV6Log, viewer: Viewer): ResultCardV6 {
   const names = replayNames(b);
   const s = log.summary;
   const me = viewer ?? 'attacker';
@@ -85,7 +85,7 @@ export const lossText = (rows: readonly LossRow[]): string =>
   rows.length ? rows.map((r) => `${arDigits(r.lost)} ${r.nameAr}`).join('، ') : 'ولا خسارة';
 
 /** The WhatsApp line for a V6 battle (the generic one reads a V2-V5 log). */
-export function shareMessageV6(b: BattleReplayView, log: CombatV6Log, link: string): string {
+export function shareMessageV6(b: BattleReplayView, log: AnyCombatV6Log, link: string): string {
   const n = replayNames(b);
   const place = b.regionName ? `معركة ${b.regionName}` : 'ساحة التدريب';
   const w = log.summary.winner === 'attacker' ? n.attacker : n.defender;

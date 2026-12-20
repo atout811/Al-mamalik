@@ -8,8 +8,11 @@ const W = FORMATIONS.wall!.f, B = FORMATIONS.bait!.f;
 const rng = makeRng('tests');
 const randomArmy = (): Fighter[] => {
   const cells = Array.from({ length: 28 }, (_, i) => ({ c: i % 7, r: 6 + Math.floor(i / 7) })).sort(() => rng() - 0.5);
-  const t: UnitType[] = ['sanad', 'sakhr', 'barq', 'watar'];
-  return cells.slice(0, 1 + Math.floor(rng() * 12)).map((c) => ({ ...c, type: t[Math.floor(rng() * 4)]! }));
+  const t: UnitType[] = ['sanad', 'haddam', 'sakhr', 'barq', 'watar', 'shoela', 'balsam'];
+  const army = cells.slice(0, 1 + Math.floor(rng() * 12)).map((c) => ({ ...c, type: t[Math.floor(rng() * t.length)]! }));
+  // Ensure at least one damage dealer so pure-healer armies don't stall until timeout.
+  if (army.every((u) => u.type === 'balsam')) army[0] = { ...army[0]!, type: 'sanad' };
+  return army;
 };
 const HORSES: Horse[] = ['leap', 'flank', 'charge'];
 const battles: Log[] = HORSES.flatMap((h) => Array.from({ length: 300 }, (_, i) => simulate(randomArmy(), randomArmy(), 'r' + i, withHorse(h))));
@@ -34,7 +37,7 @@ test('the two seats of the board are the same board', () => {
 });
 
 test('mirror matches favour neither side', () => {
-  for (const h of HORSES) for (const k of ['wall', 'bait', 'wings', 'storm']) {
+  for (const h of HORSES) for (const k of ['wall', 'bait', 'wings', 'storm', 'full', 'breakers']) {
     let w = 0;
     for (let i = 0; i < 1500; i++) w += +(simulate(FORMATIONS[k]!.f, FORMATIONS[k]!.f, 'mm' + i, withHorse(h)).winner === 'attacker');
     assert.ok(Math.abs(w / 1500 - 0.5) < 0.05, `${h} ${k} ${w / 1500}`);
@@ -61,7 +64,7 @@ test('nobody acts after death, and everybody dies from a blow landing at that mo
     for (const e of l.events) {
       if (e.k === 'hit') { hit.push(e); }
       if (e.k === 'death') { assert.ok(hit.some((h) => h.t === e.t && h.target === e.s && h.hp === 0)); dead.add(e.s); }
-      if (['move', 'windup', 'arrow', 'taunt', 'rear', 'leap', 'charge', 'aim', 'volley'].includes(e.k)) assert.ok(!dead.has((e as { s: number }).s), e.k);
+      if (['move', 'windup', 'arrow', 'flask', 'taunt', 'sweep', 'antidote', 'rear', 'leap', 'charge', 'aim', 'volley', 'cauldron'].includes(e.k)) assert.ok(!dead.has((e as { s: number }).s), e.k);
     }
   }
 });
@@ -121,11 +124,47 @@ test('a skill is used only on a full charge, and calls and volleys never overlap
     const full = l.units.map((u) => u.energy!); let free = 0;
     for (const e of l.events) {
       if (e.k === 'hit') { full[e.s] = e.es!; full[e.target] = e.et!; }
-      const who = e.k === 'taunt' || e.k === 'aim' || (e.k === 'windup' && e.hit === 'brace') ? e.s : -1;
+      if (e.k === 'heal' && e.es !== undefined) full[e.s] = e.es;
+      const who = e.k === 'taunt' || e.k === 'aim' || e.k === 'antidote' || (e.k === 'windup' && (e.hit === 'brace' || e.hit === 'sweep')) ? e.s : -1;
       if (who >= 0) { assert.ok(full[who]! >= 99, `${e.k} at ${full[who]}`); full[who] = 0; }
       if (e.k === 'rear') full[e.s] = 0;
       if (e.k === 'stopped') full[e.by] = 0;
-      if (e.k === 'taunt' || e.k === 'aim') { assert.ok(e.t >= free, e.k); free = e.t + (e.k === 'taunt' ? CFG.stage.tauntMs : CFG.volley.aimMs + CFG.volley.fallMs); }
+      if (e.k === 'taunt' || e.k === 'aim' || e.k === 'antidote' || (e.k === 'windup' && e.hit === 'sweep')) {
+        assert.ok(e.t >= free, e.k);
+        const dur = e.k === 'taunt' ? CFG.stage.tauntMs
+          : e.k === 'antidote' ? CFG.stage.antidoteMs
+          : e.k === 'windup' ? CFG.stage.sweepMs
+          : l.units[e.s]!.type === 'shoela' ? CFG.shoela.aimMs + CFG.shoela.fallMs : CFG.volley.aimMs + CFG.volley.fallMs;
+        free = e.t + dur;
+      }
     }
   }
+});
+
+test('Haddam breaks shield walls with sweep and armor shred', () => {
+  const axes = parse(['..HHH..', '.......', '.......', '.......']);
+  const shields = parse(['..SSS..', '.......', '.......', '.......']);
+  const l = simulate(axes, shields, 'haddam-1');
+  assert.ok(l.events.some((e) => e.k === 'sweep'));
+  assert.ok(l.events.some((e) => e.k === 'hit' && e.hit === 'sweep'));
+  let wins = 0;
+  for (let i = 0; i < 40; i++) wins += +(simulate(axes, shields, 'h' + i).winner === 'attacker');
+  assert.ok(wins > 24, `expected Haddam to beat Sanad, got ${wins}/40`);
+});
+
+test('Shoela splashes flasks and ignites clumps with cauldron burn', () => {
+  const fire = parse(['..SS...', '.......', '..FF...', '.......']);
+  const clump = parse(['..SSS..', '..KK...', '.......', '.......']);
+  const l = simulate(fire, clump, 'shoela-1');
+  assert.ok(l.events.some((e) => e.k === 'flask'));
+  assert.ok(l.events.some((e) => e.k === 'cauldron'));
+  assert.ok(l.events.some((e) => e.k === 'hit' && e.hit === 'burn'));
+});
+
+test('Balsam heals injured allies and casts antidote shield', () => {
+  const withHeal = parse(['..SS...', '.......', '..MM...', '.......']);
+  const foes = parse(['..SS...', '..KK...', '.......', '.......']);
+  const l = simulate(withHeal, foes, 'balsam-1');
+  assert.ok(l.events.some((e) => e.k === 'heal' && e.kind === 'heal' && e.amount > 0));
+  assert.ok(l.events.some((e) => e.k === 'antidote'));
 });

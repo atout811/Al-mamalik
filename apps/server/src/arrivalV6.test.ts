@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   V6_UNITS,
   banditsToV6,
-  simulateCombatV6,
+  simulateCombatHex,
   v6BattleTerrain,
   type SeasonMapView,
 } from '@mamalik/shared';
@@ -174,7 +174,7 @@ describe('V6 arrival resolution', () => {
     });
     expect(r.statusCode).toBe(200);
   });
-  it('attacker wins: sim_version 10, seed + compact log stored, region occupied, survivors garrison, protected 1 h', async () => {
+  it('attacker wins: sim_version 11, seed + hex log stored, region occupied, survivors garrison, protected 1 h', async () => {
     await setup();
     await setGarrison(home, { swordsman: 12 });
     await setGarrison(target, { archer: 2 });
@@ -182,10 +182,10 @@ describe('V6 arrival resolution', () => {
     clock = army.arrivesAt;
     await run();
     const [b] = await battles();
-    expect(b?.sim_version).toBe(10);
+    expect(b?.sim_version).toBe(11);
     expect(b?.seed).toBe(SEED);
     expect(b?.result).toBe('attacker');
-    expect(b?.log.sim_version).toBe(10);
+    expect(b?.log.sim_version).toBe(11);
     expect(await owner()).toBe(kA);
     const left = await regionTroops(db, target);
     expect(total(left)).toBeGreaterThan(0);
@@ -208,7 +208,7 @@ describe('V6 arrival resolution', () => {
     clock = army.arrivesAt;
     await run();
     const [b] = await battles();
-    const again = simulateCombatV6({
+    const again = simulateCombatHex({
       attacker: atk.fighters,
       defender: defence.fighters,
       terrain: v6BattleTerrain(terrain),

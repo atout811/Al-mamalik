@@ -7,7 +7,7 @@
  * Touch targets are at least 44 px: fighters 15 px radius + a 24 px hit radius, reserve slots 44 px.
  */
 import Phaser from 'phaser';
-import { FORMATION_V6, V6_UNIT_NAMES, type CountsV6, type FormationKind, type V6Unit } from '@mamalik/shared';
+import { FORMATION_V6, HEX_DEPLOY_CELLS, V6_UNIT_NAMES, type CountsV6, type FormationKind, type V6Unit } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { TERRAIN_ARROWS, TERRAIN_GROUND, TERRAIN_NAME, type TerrainV6 } from '../replayV6/terrainInfo.ts';
 import {
@@ -280,6 +280,20 @@ export class FormationSceneV6 extends Phaser.Scene {
       const a = zone[i];
       const b = zone[(i + 1) % zone.length];
       if (i === 2 && a && b) this.dash(g, a.x, a.y, b.x, b.y);
+    }
+    // 7x4 Hex deploy cells (shows where fighters stand in the primary Hex battle simulator).
+    const hrX = this.s * 6.8;
+    const hrY = this.s * 12.6;
+    g.lineStyle(1, 0xffffff, 0.24);
+    for (const cell of HEX_DEPLOY_CELLS) {
+      const cx = this.fx(cell.x);
+      const cy = this.fy(cell.y);
+      const pts: Phaser.Math.Vector2[] = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i + Math.PI / 6;
+        pts.push(new Phaser.Math.Vector2(cx + Math.cos(a) * hrX, cy + Math.sin(a) * hrY));
+      }
+      g.strokePoints(pts, true);
     }
     // The red corner flag (the defender's corner; the attacker's frame is the same numbers turned round).
     g.fillStyle(0xb5523f, 1).lineStyle(2, WORLD.ink, 1);

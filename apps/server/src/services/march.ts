@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ARENA_TERRAIN,
   afterNightTruce,
-  simulateCombatV6,
+  simulateCombatHex,
   v6BattleTerrain,
   BATTLE_SIM_V4,
   BATTLE_SIM_V5,
@@ -1746,7 +1746,7 @@ async function completeArrivalV6(
   const seed = newSeed();
   const fought =
     defence.fighters.length && attack.fighters.length
-      ? simulateCombatV6({
+      ? simulateCombatHex({
           attacker: attack.fighters,
           defender: defence.fighters,
           terrain: v6BattleTerrain(region.terrain),

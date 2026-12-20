@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from 'node:module';
 const here = import.meta.dirname + '/';
 const art = here + '../../apps/client/public/assets/v6/characters/';
 const A: Record<string, unknown> = {};
-for (const t of ['sanad', 'sakhr', 'barq', 'watar']) {
+for (const t of ['sanad', 'haddam', 'sakhr', 'barq', 'watar', 'shoela', 'balsam']) {
   const m = JSON.parse(readFileSync(art + t + '.json', 'utf8')) as { frames: Record<string, { frame: { x: number; y: number } }>; meta: { clips: unknown } };
   A[t] = {
     img: 'data:image/webp;base64,' + readFileSync(art + t + '.webp').toString('base64'),

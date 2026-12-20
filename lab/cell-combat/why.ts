@@ -8,7 +8,7 @@ const line = (n: string, cfg: Cfg, s = S) => console.log(n.padEnd(26), O.map((o)
 for (const h of ['leap', 'flank', 'charge'] as Horse[]) { const b = withHorse(h); line(h, b); line('  no volley', { ...b, volley: { ...b.volley, firstMs: 1e9 } }); line('  spears cannot stop horses', { ...b, brace: { ...b.brace, dashMult: 0, dashStunMs: 0 }, ride: { ...b.ride, stopMult: 0, stopStunMs: 0 } }); line('  archers -15% damage', { ...b, types: { ...b.types, watar: { ...b.types.watar, atk: b.types.watar.atk * 0.85 } } }); }
 // best reply with the very same 12 fighters
 const mutate = (f: Fighter[], r: () => number) => { const o = f.map((u) => ({ ...u })); for (let k = 0; k < 1 + Math.floor(r() * 3); k++) { const i = Math.floor(r() * 12), to = { c: Math.floor(r() * 7), r: 6 + Math.floor(r() * 4) }; const j = o.findIndex((u) => u.c === to.c && u.r === to.r); if (j >= 0) { o[j] = { ...o[j]!, c: o[i]!.c, r: o[i]!.r }; } o[i] = { ...o[i]!, ...to }; } return o; };
-const show = (f: Fighter[]) => [6, 7, 8, 9].map((r) => Array.from({ length: 7 }, (_, c) => { const u = f.find((x) => x.c === c && x.r === r); return u ? { sanad: 'S', sakhr: 'K', barq: 'B', watar: 'W' }[u.type] : '.'; }).join('')).join(' / ');
+const show = (f: Fighter[]) => [6, 7, 8, 9].map((r) => Array.from({ length: 7 }, (_, c) => { const u = f.find((x) => x.c === c && x.r === r); return u ? { sanad: 'S', haddam: 'H', sakhr: 'K', barq: 'B', watar: 'W', shoela: 'F', balsam: 'M' }[u.type] : '.'; }).join('')).join(' / ');
 for (const h of ['leap', 'charge'] as Horse[]) {
   const cfg = withHorse(h), r = makeRng('search' + h);
   let champ = FORMATIONS.wall!.f.map((u) => ({ ...u }));

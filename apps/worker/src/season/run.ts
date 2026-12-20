@@ -177,8 +177,8 @@ console.log(
 );
 if (combatV5 && simVersions.some((r) => r.v !== 8))
   violations.push('a Combat V5 season fought a battle that is not sim_version 8');
-if (combatV6 && simVersions.some((r) => r.v !== 10))
-  violations.push('a Combat V6 season fought a battle that is not sim_version 10');
+if (combatV6 && simVersions.some((r) => r.v !== 11))
+  violations.push('a Combat V6 season fought a battle that is not sim_version 11');
 const stats = await renderReport({
   db,
   seasonId,

@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import { destroyGame } from '../ui/gameLife.ts';
-import { isCombatV6Log, isSimV5Log, type BattleReplayView, type SimSideId, type TerrainId } from '@mamalik/shared';
+import { isAnyCombatV6Log, isSimV5Log, type BattleReplayView, type SimSideId, type TerrainId } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { setBattleMusic } from '../ui/sound.ts';
@@ -41,10 +41,10 @@ interface ArenaPlayerProps {
   mood?: BattleMood | null;
 }
 
-/** V6 battles (`sim_version` 10) play in their own scene; every older version keeps the arena below. */
+/** V6 battles (`sim_version` 10 legacy and 11 Hex primary) play in their own scene; older versions keep the arena below. */
 export function ArenaPlayer(props: ArenaPlayerProps) {
   const log = props.battle.log;
-  return isCombatV6Log(log) ? (
+  return isAnyCombatV6Log(log) ? (
     <ReplayPlayerV6
       battle={props.battle}
       log={log}

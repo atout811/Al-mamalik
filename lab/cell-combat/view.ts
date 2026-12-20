@@ -132,6 +132,9 @@ function snd(kind: string) {
   else if (kind === 'boom') { tone('sine', 150, 40, 0.3, 0.45); noise(700, 0.18, 0.3); }
   else if (kind === 'stop') { tone('sine', 190, 45, 0.35, 0.5); tone('triangle', 1250, 830, 0.28, 0.12); noise(2200, 0.1, 0.25); }
   else if (kind === 'taunt') { tone('square', 220, 330, 0.16, 0.06); tone('square', 330, 440, 0.2, 0.06, 0.13); }
+  else if (kind === 'sweep') { noise(520, 0.16, 0.28); tone('sawtooth', 160, 80, 0.22, 0.09); }
+  else if (kind === 'fire') { noise(1100, 0.22, 0.18); tone('sine', 240, 90, 0.2, 0.12); }
+  else if (kind === 'heal') { tone('triangle', 520, 780, 0.18, 0.08); tone('triangle', 780, 1040, 0.22, 0.06, 0.09); }
   else if (kind === 'death') tone('sine', 220, 70, 0.22, 0.18);
   else if (kind === 'win') [392, 494, 587, 784].forEach((f, i) => tone('triangle', f, f, 0.3, 0.12, i * 0.12));
   else if (kind === 'lose') [392, 349, 294].forEach((f, i) => tone('triangle', f, f * 0.98, 0.35, 0.1, i * 0.17));
@@ -141,13 +144,13 @@ function snd(kind: string) {
 type Of<K extends Ev['k']> = Extract<Ev, { k: K }>;
 interface Span { t: number; end: number }
 interface Act extends Span { clip: string; contact?: number; dx: number; dy: number; lunge?: boolean }
-interface Track { stops: number[]; moves: (Of<'move'> | Of<'leap'> | Of<'charge'> | Of<'push'>)[]; acts: Act[]; hits: Of<'hit'>[]; stuns: Span[]; taunted: Span[]; guard: Span[]; charge: { t: number; v: number }[]; death: number }
+interface Track { stops: number[]; moves: (Of<'move'> | Of<'leap'> | Of<'charge'> | Of<'push'>)[]; acts: Act[]; hits: Of<'hit'>[]; heals: Of<'heal'>[]; stuns: Span[]; taunted: Span[]; guard: Span[]; shred: Span[]; shield: Span[]; burn: Span[]; charge: { t: number; v: number }[]; death: number }
 /** Charge, shove and spear stop: the rest of the field goes quiet while one of them plays. */
 interface Moment extends Span { ids: number[]; pri: number }
 let log: Log;
 let tracks: Track[] = [];
 let moments: Moment[] = [];
-let arrows: { t: number; ms: number; s: number; target: number; hit: boolean }[] = [];
+let arrows: { t: number; ms: number; s: number; target: number; hit: boolean; kind: 'arrow' | 'flask' }[] = [];
 
 const on = (l: Span[], t: number) => l.some((s) => t >= s.t && t < s.end);
 const cellOf = (id: number, t: number): Cell => {
@@ -157,7 +160,7 @@ const cellOf = (id: number, t: number): Cell => {
 };
 function build(l: Log) {
   log = l;
-  tracks = l.units.map((u) => ({ stops: [], moves: [], acts: [], hits: [], stuns: [], taunted: [], guard: [], charge: u.energy === undefined ? [] : [{ t: 0, v: u.energy }], death: Infinity }));
+  tracks = l.units.map((u) => ({ stops: [], moves: [], acts: [], hits: [], heals: [], stuns: [], taunted: [], guard: [], shred: [], shield: [], burn: [], charge: u.energy === undefined ? [] : [{ t: 0, v: u.energy }], death: Infinity }));
   arrows = [];
   moments = [];
   const missed = new Set(l.events.flatMap((e) => (e.k === 'miss' ? [`${e.s}@${e.t}`] : [])));
@@ -165,14 +168,21 @@ function build(l: Log) {
     if (e.k === 'move' || e.k === 'leap' || e.k === 'charge' || e.k === 'push') tracks[e.s]!.moves.push(e);
     if (e.k === 'hit') {
       tracks[e.target]!.hits.push(e);
+      if (e.hit === 'burn') tracks[e.target]!.burn.push({ t: e.t, end: e.t + CFG.shoela.burnTickMs + 100 });
       if (e.es !== undefined) { tracks[e.s]!.charge.push({ t: e.t, v: e.es }); tracks[e.target]!.charge.push({ t: e.t, v: e.et! }); }
     }
-    if (e.k === 'taunt' || e.k === 'aim' || e.k === 'rear' || (e.k === 'windup' && e.hit === 'brace')) tracks[e.s]!.charge.push({ t: e.t, v: 0 });
+    if (e.k === 'heal') {
+      tracks[e.target]!.heals.push(e);
+      if (e.es !== undefined) tracks[e.s]!.charge.push({ t: e.t, v: e.es });
+    }
+    if (e.k === 'taunt' || e.k === 'aim' || e.k === 'rear' || e.k === 'antidote' || (e.k === 'windup' && (e.hit === 'brace' || e.hit === 'sweep'))) tracks[e.s]!.charge.push({ t: e.t, v: 0 });
     if (e.k === 'stopped') { tracks[e.s]!.stops.push(e.t); tracks[e.by]!.charge.push({ t: e.t, v: 0 }); moments.push({ t: e.t - 40, end: e.t + 800, ids: [e.s, e.by], pri: 3 }); }
     if (e.k === 'push') moments.push({ t: e.t - 40, end: e.t + 650, ids: [e.s, e.by], pri: 2 });
+    if (e.k === 'sweep') { for (const x of e.targets) tracks[x]!.shred.push({ t: e.t, end: e.t + e.ms }); moments.push({ t: e.t - 40, end: e.t + 550, ids: [e.s, ...e.targets], pri: 2 }); }
+    if (e.k === 'antidote') { for (const x of e.targets) tracks[x]!.shield.push({ t: e.t + CFG.balsam.castMs, end: e.t + CFG.balsam.castMs + e.ms }); moments.push({ t: e.t, end: e.t + 600, ids: [e.s, ...e.targets], pri: 1 }); }
     if (e.k === 'rear') moments.push({ t: e.t, end: e.t + e.ms + 450, ids: [e.s, e.target], pri: 1 });
     if (e.k === 'death') tracks[e.s]!.death = e.t;
-    if (e.k === 'arrow') arrows.push({ t: e.t, ms: e.ms, s: e.s, target: e.target, hit: !missed.has(`${e.s}@${Math.ceil((e.t + e.ms) / CFG.tickMs) * CFG.tickMs}`) });
+    if (e.k === 'arrow' || e.k === 'flask') arrows.push({ t: e.t, ms: e.ms, s: e.s, target: e.target, hit: !missed.has(`${e.s}@${Math.ceil((e.t + e.ms) / CFG.tickMs) * CFG.tickMs}`), kind: e.k });
   }
   const dir = (s: number, to: Cell, t: number) => { const a = cellOf(s, t); return { dx: cellX(to) - cellX(a), dy: cellY(to) - cellY(a) }; };
   const act = (s: number, a: Act) => {
@@ -186,12 +196,16 @@ function build(l: Log) {
       const prev = tracks[e.s]!.acts.at(-1);
       if (prev && prev.end > e.t) prev.end = e.t;
     }
-    if (e.k === 'windup') act(e.s, { t: e.t, end: e.t + e.ms + 380, contact: e.t + e.ms, clip: e.hit === 'brace' ? 'skill' : 'attack', ...dir(e.s, cellOf(e.target, e.t), e.t), lunge: l.units[e.s]!.type !== 'watar' });
+    if (e.k === 'windup') {
+      const ut = l.units[e.s]!.type;
+      act(e.s, { t: e.t, end: e.t + e.ms + 380, contact: e.t + e.ms, clip: e.hit === 'brace' || e.hit === 'sweep' ? 'skill' : 'attack', ...dir(e.s, cellOf(e.target, e.t), e.t), lunge: ut !== 'watar' && ut !== 'shoela' && ut !== 'balsam' });
+    }
     if (e.k === 'rear') act(e.s, { t: e.t, end: e.t + e.ms, clip: 'rear', ...dir(e.s, cellOf(e.target, e.t), e.t) });
     if (e.k === 'leap' || e.k === 'charge') act(e.s, { t: e.t, end: e.t + e.ms, clip: 'skill', dx: cellX(e.to) - cellX(e.from), dy: cellY(e.to) - cellY(e.from) });
     if (e.k === 'stopped') act(e.by, { t: e.t - 120, end: e.t + 420, contact: e.t, clip: 'skill', ...dir(e.by, cellOf(e.s, e.t), e.t), lunge: true });
     if (e.k === 'push') act(e.by, { t: e.t - 60, end: e.t + e.ms, contact: e.t, clip: 'skill', ...dir(e.by, e.from, e.t - 1), lunge: true });
     if (e.k === 'aim') act(e.s, { t: e.t, end: e.t + e.ms + 250, contact: e.t + e.ms, clip: 'skill', ...dir(e.s, e.at, e.t) });
+    if (e.k === 'antidote') act(e.s, { t: e.t, end: e.t + CFG.balsam.castMs + 320, contact: e.t + CFG.balsam.castMs, clip: 'skill', ...dir(e.s, e.at, e.t) });
     if (e.k === 'taunt') {
       act(e.s, { t: e.t, end: e.t + 450, clip: 'skill', dx: 0, dy: 0 });
       tracks[e.s]!.guard.push({ t: e.t, end: e.t + e.ms });
@@ -234,8 +248,9 @@ function pose(id: number, t: number): Pose {
     if ((a.dx || a.dy) && a.t >= faceT) { dx = a.dx; dy = a.dy; }
     if (tt < a.end) act = a;
   }
-  let hp = u.maxHp, hitAgo = Infinity, big = false, hit: Of<'hit'> | null = null;
-  for (const h of k.hits) { if (h.t > t) break; hp = h.hp; hitAgo = t - h.t; big = h.hit !== 'attack'; hit = h; }
+  let hp = u.maxHp, hpT = -1, hitAgo = Infinity, big = false, hit: Of<'hit'> | null = null;
+  for (const h of k.hits) { if (h.t > t) break; hp = h.hp; hpT = h.t; hitAgo = t - h.t; big = h.hit !== 'attack' && h.hit !== 'burn' && h.hit !== 'flask'; hit = h; }
+  for (const h of k.heals) { if (h.t > t) break; if (h.t >= hpT) { hp = h.hp; hpT = h.t; } }
   return { x, y, lift, moving, dx, dy, act, hp, stunned: on(k.stuns, tt), hit, hitAgo, big, step: stepN, bob };
 }
 
@@ -428,7 +443,7 @@ function drawUnit(id: number, t: number, f: { m: Moment; a: number } | null) {
   if (acting?.contact !== undefined) {
     const d = t - acting.contact, w = aim(0, 0, acting.dx, acting.dy);
     if (acting.lunge) {
-      const q = lunge(acting, t) * (u.type === 'sakhr' ? 0.62 : 0.52);
+      const q = lunge(acting, t) * (u.type === 'sakhr' ? 0.62 : u.type === 'haddam' ? 0.56 : 0.52);
       x += w.x * sx * q;
       y += w.y * sy * q;
       sxy += d < -60 ? 0.05 : d < 90 ? -0.05 : 0;
@@ -455,8 +470,8 @@ function drawUnit(id: number, t: number, f: { m: Moment; a: number } | null) {
   }
   if (p.hit) {
     // thrown away from where the blow came from, then back
-    const s = pose(p.hit.s, p.hit.t), arrow = log.units[p.hit.s]!.type === 'watar', w = aim(s.x, s.y, p.x, p.y), d = p.hitAgo;
-    const far = p.hit.hit === 'volley' ? 0.06 : (p.big ? 0.24 : arrow ? 0.09 : 0.17) * (u.type === 'sanad' ? 0.75 : u.type === 'barq' ? 0.8 : 1);
+    const s = pose(p.hit.s, p.hit.t), ranged = log.units[p.hit.s]!.type === 'watar' || log.units[p.hit.s]!.type === 'shoela', w = aim(s.x, s.y, p.x, p.y), d = p.hitAgo;
+    const far = p.hit.hit === 'volley' || p.hit.hit === 'burn' ? 0.06 : (p.big ? 0.24 : ranged ? 0.09 : 0.17) * (u.type === 'sanad' ? 0.75 : u.type === 'barq' ? 0.8 : 1);
     if (dead) { const q = 1 - (1 - Math.min(1, since / 340)) ** 3; x += w.x * sx * 0.42 * q; y += w.y * sy * 0.42 * q; up += Math.sin(Math.min(1, since / 260) * Math.PI) * size * 0.09; }
     else if (d < 320) {
       const q = impactWeight(d, 55, p.big ? 320 : 235);
@@ -475,6 +490,14 @@ function drawUnit(id: number, t: number, f: { m: Moment; a: number } | null) {
   for (const e of k.charge) { if (e.t > t) break; full = e.v; }
   if (!dead && k.charge.length && full >= CFG.energy.max) { g.strokeStyle = '#ffd84d'; g.lineWidth = 2; g.globalAlpha = (0.65 + 0.35 * Math.sin(t / 200)) * (1 - dim * 0.7); oval(groundX, groundY, sx * 0.47, sx * 0.21); g.stroke(); g.globalAlpha = 1; }
   if (!dead && on(k.guard, t)) { g.strokeStyle = '#fff'; g.lineWidth = 3; oval(groundX, groundY, sx * 0.55, sx * 0.25); g.stroke(); }
+  if (!dead && on(k.shield, t)) { g.strokeStyle = '#6ef0a6'; g.lineWidth = 2.5; g.globalAlpha = 0.75 * (1 - dim * 0.6); oval(groundX, groundY - size * 0.24, sx * 0.44, sx * 0.38); g.stroke(); g.globalAlpha = 1; }
+  if (!dead && on(k.shred, t)) { g.strokeStyle = '#ff9d42'; g.lineWidth = 2; g.setLineDash([4, 3]); oval(groundX, groundY, sx * 0.52, sx * 0.23); g.stroke(); g.setLineDash([]); }
+  if (!dead && on(k.burn, t)) {
+    const flick = Math.sin(t * 0.02 + id);
+    g.fillStyle = flick > 0 ? 'rgba(255,120,30,.55)' : 'rgba(255,190,60,.45)';
+    oval(groundX + flick * 4, groundY - size * 0.18, sx * 0.22, sx * 0.16);
+    g.fill();
+  }
   if (!horse && (clip === 'idle' || clip === 'walk')) {
     drawWalker(u.type, u.side, v, flip, p, id, t, dim * 0.42, x - groundX, y - groundY, rot * (flip ? -1 : 1));
   } else sprite(u.type, u.side, frame, x, y - up, flip, { white: p.big && p.hitAgo < 45 && !dead ? 0.18 : 0, dark: dim * 0.42, rot, sxy });
@@ -532,6 +555,25 @@ function drawUnder(t: number) {
   for (const e of log.events) {
     const d = t - e.t;
     if (d < 0) break;
+    if (e.k === 'cauldron' && d >= e.ms && d < e.ms + e.durMs) {
+      const x = PX(cellX(e.at)), y = PY(cellY(e.at)), rem = Math.min(1, (e.ms + e.durMs - d) / 450), pulse = 0.92 + 0.08 * Math.sin(t * 0.015);
+      g.save();
+      g.globalAlpha = 0.34 * rem;
+      g.fillStyle = '#ff5a1f';
+      oval(x, y, sx * 1.45 * pulse, sy * 1.28 * pulse);
+      g.fill();
+      g.globalAlpha = 0.42 * rem;
+      g.fillStyle = '#ffb347';
+      oval(x, y, sx * 0.9 * pulse, sy * 0.78 * pulse);
+      g.fill();
+      g.globalAlpha = 0.75 * rem;
+      g.strokeStyle = '#ff7b29';
+      g.lineWidth = 2.5;
+      oval(x, y, sx * 1.45 * pulse, sy * 1.28 * pulse);
+      g.stroke();
+      g.restore();
+      continue;
+    }
     if (d > 2600) continue;
     if ((e.k === 'move' && e.ride) || e.k === 'charge' || e.k === 'push') {
       const n = e.k === 'move' ? 2 : 7;
@@ -556,8 +598,9 @@ function drawUnder(t: number) {
       g.restore();
     }
     if (e.k === 'death' && d > 200 && d < 800) { const p = pose(e.s, e.t); for (let i = 0; i < 5; i++) puff(PX(p.x) + (i - 2) * sx * 0.22, PY(p.y) + (i % 2) * 4, (d - 200) / 600, 8, i); }
-    if (e.k === 'aim' && d < e.ms + CFG.volley.fallMs) {
-      const pr = d / (e.ms + CFG.volley.fallMs), x = PX(cellX(e.at)), y = PY(cellY(e.at)), col = COL[log.units[e.s]!.side];
+    if (e.k === 'aim' && d < e.ms + (log.units[e.s]!.type === 'shoela' ? CFG.shoela.fallMs : CFG.volley.fallMs)) {
+      const fall = log.units[e.s]!.type === 'shoela' ? CFG.shoela.fallMs : CFG.volley.fallMs;
+      const pr = d / (e.ms + fall), x = PX(cellX(e.at)), y = PY(cellY(e.at)), col = log.units[e.s]!.type === 'shoela' ? '#ff6a2b' : COL[log.units[e.s]!.side];
       g.fillStyle = col;
       g.strokeStyle = col;
       g.lineWidth = 2.5;
@@ -585,6 +628,26 @@ function drawUnder(t: number) {
       g.stroke();
       g.globalAlpha = 1;
     }
+    if (e.k === 'sweep' && d < 360) {
+      const p = pose(e.s, e.t), q = d / 360, r = 0.4 + q * 1.15;
+      g.save();
+      g.globalAlpha = 0.85 * (1 - q);
+      g.strokeStyle = '#ff9d42';
+      g.lineWidth = 6 * (1 - q * 0.5);
+      oval(PX(p.x), PY(p.y), sx * r, sy * r * 0.88);
+      g.stroke();
+      g.restore();
+    }
+    if (e.k === 'antidote' && d >= CFG.balsam.castMs && d < CFG.balsam.castMs + 550) {
+      const q = (d - CFG.balsam.castMs) / 550, x = PX(cellX(e.at)), y = PY(cellY(e.at)), r = 0.45 + q * 1.95;
+      g.save();
+      g.globalAlpha = 0.75 * (1 - q);
+      g.strokeStyle = '#6ef0a6';
+      g.lineWidth = 4.5 * (1 - q * 0.4);
+      oval(x, y, sx * r, sy * r * 0.88);
+      g.stroke();
+      g.restore();
+    }
   }
 }
 const fallSpot = (e: Of<'volley'>, i: number) => { const an = i * 2.4, rr = Math.sqrt((i + 0.4) / 14); return [PX(cellX(e.at)) + Math.cos(an) * sx * 1.3 * rr, PY(cellY(e.at)) + Math.sin(an) * sy * 1.12 * rr] as const; };
@@ -604,20 +667,51 @@ function drawOver(t: number, f: { m: Moment; a: number } | null) {
     const h = Math.min(46, Math.hypot(x1 - x0, y1 - y0) * 0.22);
     const at = (q: number) => [x0 + (x1 - x0) * q, y0 + (y1 - y0) * q - Math.sin(q * Math.PI) * h] as const;
     g.globalAlpha = hush(a.s, a.target);
-    shaft(...at(Math.max(0, p - 0.1)), ...at(Math.max(0.02, p)), tint(a.s));
+    if (a.kind === 'flask') {
+      const [fx, fy] = at(p);
+      g.fillStyle = '#ff6a2b';
+      oval(fx, fy, 6.5, 6.5);
+      g.fill();
+      g.fillStyle = '#ffe08a';
+      oval(fx, fy - 1, 3.2, 3.2);
+      g.fill();
+    } else shaft(...at(Math.max(0, p - 0.1)), ...at(Math.max(0.02, p)), tint(a.s));
     g.globalAlpha = 1;
   }
   for (const e of log.events) {
     const d = t - e.t;
     if (d < 0) break;
     if (d > 900) continue;
+    if (e.k === 'cauldron' && d < e.ms) {
+      const s = pose(e.s, e.t), q = d / e.ms;
+      const x0 = PX(s.x), y0 = PY(s.y) - size * 0.36, x1 = PX(cellX(e.at)), y1 = PY(cellY(e.at));
+      const cx = x0 + (x1 - x0) * q, cy = y0 + (y1 - y0) * q - Math.sin(q * Math.PI) * 68;
+      g.fillStyle = '#ff5a1f';
+      oval(cx, cy, 9, 9);
+      g.fill();
+      g.fillStyle = '#ffe08a';
+      oval(cx, cy - 2, 4.5, 4.5);
+      g.fill();
+    }
+    if (e.k === 'heal' && d < 520) {
+      const b = pose(e.target, e.t), q = d / 520;
+      g.save();
+      g.globalAlpha = 1 - q;
+      g.fillStyle = '#6ef0a6';
+      for (let i = 0; i < 3; i++) {
+        const ox2 = (i - 1) * 9, oy2 = -size * 0.25 - q * 24 - (i % 2) * 6;
+        g.fillRect(PX(b.x) + ox2 - 4, PY(b.y) + oy2 - 1.2, 8, 2.4);
+        g.fillRect(PX(b.x) + ox2 - 1.2, PY(b.y) + oy2 - 4, 2.4, 8);
+      }
+      g.restore();
+    }
     if (e.k === 'volley') for (let i = 0; i < 14; i++) {
       const [ax, ay] = fallSpot(e, i), q = (d - 130 - i * 12) / (e.ms - 270);
       if (q > 0 && q < 1) shaft(ax + (1 - q) * 40 + 5, ay - (1 - q) * 300 - 22, ax + (1 - q) * 40, ay - (1 - q) * 300, tint(e.s));
     }
     if (e.k === 'hit' && d < 260) {
       const a = pose(e.s, e.t), b = pose(e.target, e.t), type = log.units[e.s]!.type, w = aim(a.x, a.y, b.x, b.y), an = Math.atan2(w.y, w.x);
-      const big = e.hit === 'charge' || e.hit === 'brace' || e.hit === 'leap', x = PX(b.x) - w.x * sx * 0.12, y = PY(b.y) - size * 0.32 - w.y * sy * 0.08, h = hush(e.s, e.target);
+      const big = e.hit === 'charge' || e.hit === 'brace' || e.hit === 'leap' || e.hit === 'sweep', x = PX(b.x) - w.x * sx * 0.12, y = PY(b.y) - size * 0.32 - w.y * sy * 0.08, h = hush(e.s, e.target);
       const q = Math.min(1, d / (big ? 260 : 190));
       g.save();
       g.globalAlpha = (1 - q * q) * h;
@@ -628,19 +722,23 @@ function drawOver(t: number, f: { m: Moment; a: number } | null) {
         g.fillStyle = big ? '#ffe08a' : '#fffaf0';
         const l = sx * (big ? 1.25 : 0.95), th = sx * (big ? 0.15 : 0.1) * (1 - q);
         g.beginPath(); g.moveTo(-l * (1 - q * 0.7), 0); g.lineTo(0, -th); g.lineTo(sx * 0.32, 0); g.lineTo(0, th); g.closePath(); g.fill();
-      } else if (type !== 'watar') {
+      } else if (type === 'shoela') {
+        g.fillStyle = e.hit === 'burn' ? '#ff6a2b' : '#ffa23b';
+        oval(x, y, sx * (0.28 + q * 0.25), sx * (0.22 + q * 0.2));
+        g.fill();
+      } else if (type !== 'watar' && type !== 'balsam') {
         // a cut: a crescent that opens across the target
         g.translate(x - w.x * sx * 0.18, y - w.y * sx * 0.18);
         g.rotate(an);
         if (e.s % 2) g.scale(1, -1);
-        const rr = sx * (big ? 0.78 : 0.6), from = -1.25, to = from + 2.5 * Math.min(1, q * 2.4 + 0.25);
-        g.fillStyle = big ? '#ffe08a' : '#fffaf0';
+        const rr = sx * (big ? 0.84 : type === 'haddam' ? 0.68 : 0.6), from = -1.25, to = from + 2.5 * Math.min(1, q * 2.4 + 0.25);
+        g.fillStyle = type === 'haddam' ? '#ffb35c' : big ? '#ffe08a' : '#fffaf0';
         g.beginPath(); g.arc(0, 0, rr, from, to); g.ellipse(-rr * 0.12, 0, rr * (0.72 + 0.25 * q), rr * (0.9 + 0.08 * q), 0, to, from, true); g.closePath(); g.fill();
       }
       g.restore();
-      if (d < 130) { g.globalAlpha = h; const r = sx * (big ? 0.42 : type === 'watar' ? 0.17 : 0.26) * (1 - d / 190); star(x, y, r * 1.25, an, big ? '#ff9d2e' : '#ffd84d'); star(x, y, r * 0.8, an, '#fff'); }
+      if (d < 130) { g.globalAlpha = h; const r = sx * (big ? 0.42 : type === 'watar' || type === 'shoela' ? 0.19 : 0.26) * (1 - d / 190); star(x, y, r * 1.25, an, type === 'shoela' ? '#ff6a2b' : big ? '#ff9d2e' : '#ffd84d'); star(x, y, r * 0.8, an, '#fff'); }
       g.globalAlpha = (1 - q) * h;
-      g.fillStyle = big ? '#ffd84d' : '#fff6dc';
+      g.fillStyle = type === 'shoela' ? '#ff944d' : big ? '#ffd84d' : '#fff6dc';
       for (let i = 0, n = big ? 7 : type === 'watar' ? 0 : 3; i < n; i++) { const s = an + (i - (n - 1) / 2) * 0.42, l = sx * (0.2 + q * (big ? 0.85 : 0.5)); oval(x + Math.cos(s) * l, y + Math.sin(s) * l + q * q * 9, big ? 3.5 : 2.2, big ? 3.5 : 2.2); g.fill(); }
       g.globalAlpha = 1;
     }
@@ -658,6 +756,10 @@ function drawOver(t: number, f: { m: Moment; a: number } | null) {
     if (e.k === 'hit' && (e.hit === 'charge' || e.hit === 'leap')) say(e.target, ar(e.dmg), 0.6, 20, '#ffd84d');
     if (e.k === 'stopped') say(e.s, 'اتوقف!', 0.9, 24, '#fff');
     if (e.k === 'push') say(e.s, 'زقّة!', 0.9, 21, '#fff');
+    if (e.k === 'sweep') say(e.s, 'كاسحة!', 0.9, 20, '#ffb86c');
+    if (e.k === 'cauldron') say(e.s, 'نار!', 0.9, 19, '#ff8547');
+    if (e.k === 'antidote') say(e.s, 'ترياق!', 0.9, 18, '#6ef0a6');
+    if (e.k === 'heal' && e.kind === 'antidote' && e.amount > 0) say(e.target, '+' + ar(e.amount), 0.6, 16, '#6ef0a6');
     if (e.k === 'taunt') say(e.s, 'تعالوا لي', 0.85, 15, '#ffe08a');
     if (e.k === 'charge' && !log.events.some((x) => x.k === 'charge' && x !== e && x.t <= e.t && x.t > e.t - 700)) say(e.s, 'اندفاعة!', 0.9, 20, '#fff');
     if (e.k === 'closed') say(e.s, 'الطريق مقفول', 0.9, 14, '#ffe08a');
@@ -682,6 +784,8 @@ const FOES: Record<string, { name: string; f: Fighter[] }> = {
 };
 const RIDERS = parse(['..SSS..', '..KKK..', '.....BB', '.WWWW..']);
 const ARMIES: Record<string, { name: string; f: Fighter[] }> = {
+  full: { name: 'تشكيلة الـ ٧', f: FORMATIONS.full!.f },
+  breakers: { name: 'كسّار الدروع', f: FORMATIONS.breakers!.f },
   riders: { name: 'فرسان ع الجناح', f: RIDERS },
   wedge: { name: 'هجوم من النص', f: CENTRE.wedge },
   line: { name: 'صف مفرود', f: CENTRE.line },
@@ -767,8 +871,11 @@ function tick(dt: number) {
   T += dt * speed * slow;
   for (; heard < log.events.length && log.events[heard]!.t <= T; heard++) {
     const e = log.events[heard]!;
-    if (e.k === 'hit') snd(e.hit !== 'attack' ? 'boom' : log.units[e.target]!.type === 'sanad' ? 'shield' : 'hit');
+    if (e.k === 'hit') snd(e.hit === 'burn' || e.hit === 'flask' ? 'fire' : e.hit !== 'attack' ? 'boom' : log.units[e.target]!.type === 'sanad' ? 'shield' : 'hit');
     else if (e.k === 'arrow' || e.k === 'volley') snd('arrow');
+    else if (e.k === 'flask' || e.k === 'cauldron') snd('fire');
+    else if (e.k === 'sweep') { snd('sweep'); freeze = 65; }
+    else if (e.k === 'antidote') snd('heal');
     else if (e.k === 'leap' || e.k === 'taunt' || e.k === 'death') snd(e.k);
     else if (e.k === 'charge') snd('leap');
     else if (e.k === 'stopped') { snd('stop'); freeze = 110; }
@@ -806,9 +913,9 @@ export function story(l: Log): string[] {
     if (d > best) { best = d; from = t; }
   }
   const by = new Map<string, number>();
-  const plain: Record<UnitType, string> = { sanad: 'سيوف سند', sakhr: 'طعنات صخر', barq: 'سيوف الفرسان', watar: 'سهام وتر' };
+  const plain: Record<UnitType, string> = { sanad: 'سيوف سند', haddam: 'فأس هدّام', sakhr: 'طعنات صخر', barq: 'سيوف الفرسان', watar: 'سهام وتر', shoela: 'نار شعلة', balsam: 'علاج بلسم' };
   for (const h of hits) if (h.t >= from && h.t < from + 3000 && sideOf(h.s) === l.winner) {
-    const k = h.hit === 'volley' ? 'وابل السهام' : h.hit === 'leap' || h.hit === 'charge' ? 'اقتحام الفرسان' : plain[type(h.s)];
+    const k = h.hit === 'volley' ? 'وابل السهام' : h.hit === 'sweep' ? 'كاسحة هدّام' : h.hit === 'burn' ? 'قِدرة شعلة' : h.hit === 'leap' || h.hit === 'charge' ? 'اقتحام الفرسان' : plain[type(h.s)];
     by.set(k, (by.get(k) ?? 0) + h.dmg);
   }
   const top = [...by].sort((a, b) => b[1] - a[1])[0];
