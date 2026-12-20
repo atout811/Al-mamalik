@@ -42,8 +42,10 @@ describe('Rooms & LoadingScreen M4 optimizations', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('caps loadingZoom at 2 on 3x devices', async () => {
-    const { loadingZoom } = await import('../ui/LoadingScreen.tsx');
+  it('caps loadingZoom at 2 on 3x devices and matches Arabian Dawn sea palette', async () => {
+    const { loadingZoom, SEA } = await import('../ui/LoadingScreen.tsx');
+    const { WORLD } = await import('../ui/kit/theme.ts');
+    expect(SEA.toLowerCase()).toBe(`#${WORLD.water.toString(16).padStart(6, '0')}`);
     vi.stubGlobal('window', { devicePixelRatio: 1 });
     expect(loadingZoom()).toBe(1);
     vi.stubGlobal('window', { devicePixelRatio: 2 });

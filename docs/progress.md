@@ -6,6 +6,12 @@
 
 ### Checkout and state
 
+- **2026-12-20 · Arabian Dawn initial loading screen (`apps/client/src/ui/LoadingScreen.tsx`, uncommitted on `codex/deploy-playtest` off `327377a`; patch note `2026-12-20-loading-screen` added in `apps/client/src/updates/patchNotes.ts`):**
+  - Replaced the legacy Tiny Swords sea/castle/code-drawn swordsman loading scene with the Arabian Dawn visual identity: `WORLD.water` (`#1c7c9c`) sky-to-sea gradient with warm golden dawn halo and sea ripples, breathing foam ring, sandstone coastal cliff + painterly `biome-plains.png` oasis island, Arabian Dawn `capital-b.png` centerpiece with warm pulsing gate lanterns, two animated 12-frame swaying date palms (`palm1.png`, `palm2.png`), V6 hero Sanad (`rig.webp`) pacing smoothly with grounded legs/body, gilded Arabian crimson title ribbon (`BigRibbons.png` via `kitBanner`) + subtitle, and a dark-cedar brass-trimmed status card (`SpecialPaper.png` via `kitPanel`) with animated gold progress bar and `prefers-reduced-motion` support. Uses `UI_GAME_CONFIG` (antialiased) and ~180 KB of cached game assets.
+  - Added DEV-only `?loading=1` preview route in `apps/client/src/main.tsx` and extended `apps/client/src/screens/roomsM4.test.ts` to assert `SEA` matches `WORLD.water`.
+  - **Verified:** `pnpm -r typecheck` `4/4` clean; `pnpm exec vitest run apps/client/src/screens/roomsM4.test.ts` `3/3` passed; `pnpm --filter @mamalik/client build` clean (`322` modules, `4.18s`).
+  - **Open:** Live Chrome/real-phone visual check of `?loading=1` (Chrome DevTools remote debugging was not active in this session) before commit/push.
+
 - **2026-12-20 · TLA+ (TLC) formal model checking & bug fixes on Core Game Services (march/garrison/cargo/protection/economy/training, branch `feat/m1-arabian-fantasy-gate0`, uncommitted; patch note deferred until merge to `codex/deploy-playtest`):**
   - Modeled the server state machines (`march.ts`, `arrivalV6.ts`, `freeArmies.ts`, `formationsV6.ts`, `train.ts`, `unitLevels.ts`) in two TLA+ specs (`GameMarchGarrison.tla` and `GameEconomyDiplomacy.tla`) and ran TLC (`tla2tools.jar` + JDK 17).
   - **7 confirmed bugs caught by TLC counterexamples, reproduced in Postgres/Vitest (`apps/server/src/tlaInvariants.test.ts`, 7/7 failed pre-fix), and fixed:**

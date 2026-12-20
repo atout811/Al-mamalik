@@ -7,6 +7,7 @@ import { SharedReplay } from './share/SharedReplay.tsx';
 import { registerServiceWorker, startPresence } from './push.ts';
 import { PLAYTEST_CLIENT } from './playtest.ts';
 import { listenForAudioGestures } from './ui/sound.ts';
+import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { UpdateNotice } from './updates/UpdateNotice.tsx';
 import './styles.css';
 
@@ -19,6 +20,7 @@ const ReplayDemoV6 = lazy(() => import('./replayV6/ReplayDemoV6.tsx').then((m) =
 const replayDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('replayv6');
 const TrainDemoV6 = lazy(() => import('./season/TrainDemoV6.tsx').then((m) => ({ default: m.TrainDemoV6 })));
 const trainDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('trainv6');
+const loadingDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('loading');
 const kitDemo = DEMO && new URLSearchParams(location.search).has('kit');
 const shareToken = new URLSearchParams(location.search).get('share');
 const root = document.getElementById('root');
@@ -35,7 +37,9 @@ try {
 
 createRoot(root).render(
   <StrictMode>
-    {trainDemoV6 ? (
+    {loadingDemo ? (
+      <LoadingScreen text={new URLSearchParams(location.search).get('text') || 'بنحمّل'} />
+    ) : trainDemoV6 ? (
       <Suspense fallback={null}>
         <TrainDemoV6 params={new URLSearchParams(location.search)} />
       </Suspense>
