@@ -36,7 +36,7 @@ function makeMap(withArmy: boolean): SeasonMapView {
         sites: [],
         slotCount: 4,
         slots: [{ building: 'barracks', level: 1 }],
-        garrison: withArmy ? { levy: 5 } : null,
+        garrison: withArmy ? { swordsman: 5 } : null,
         stabilizingUntil: null,
         economy: null,
       },

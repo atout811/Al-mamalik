@@ -27,7 +27,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
       season.seasonId,
     ]);
     await db.query('update regions set owner_kingdom_id = $1 where id = $2', [b.id, targetRegionId]);
-    await seedStandingArmy(db, a.id, a.capitalRegionId, { levy: 65 });
+    await seedStandingArmy(db, a.id, a.capitalRegionId, { swordsman: 18 });
     const call = (who: typeof a, path: string, payload?: object) =>
       app.inject({
         method: payload ? 'POST' : 'GET',
@@ -36,7 +36,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
         ...(payload ? { payload } : {}),
       });
     const map = async (who: typeof a) => (await call(who, 'map')).json<{ map: SeasonMapView }>().map;
-    const force = { targetRegionId, unit: 'levy', count: 30 };
+    const force = { targetRegionId, unit: 'swordsman', count: 10 };
     const request = { ...force, allyId: a.id };
     const dispatch = { ...force, fromRegionId: a.capitalRegionId, slot: 4 };
     expect((await call(b, 'aid/request', request)).statusCode).toBe(409);
@@ -65,7 +65,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
       left,
       right,
     ]);
-    const march = { fromRegionId: a.capitalRegionId, targetRegionId: c.capitalRegionId, units: { levy: 5 } };
+    const march = { fromRegionId: a.capitalRegionId, targetRegionId: c.capitalRegionId, units: { swordsman: 5 } };
     expect((await call(a, 'armies/preview', march)).statusCode).toBe(409);
     const passage = { kind: 'passage', purpose: 'offensive', hours: 24, price: 0 };
     const offerPass = await call(a, 'agreements', { otherKingdomId: b.id, terms: passage });

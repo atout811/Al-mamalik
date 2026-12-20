@@ -14,7 +14,6 @@ import {
   type FinalStanding,
   type NextSeasonVotes,
   type JournalData,
-  type SimResult,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
@@ -188,7 +187,7 @@ export async function completeSeasonEnd(
     attacker_kingdom_id: string;
     defender_kingdom_id: string | null;
     result: string;
-    summary: SimResult | null;
+    summary: { attacker?: { lost?: number | Record<string, number> }; defender?: { lost?: number | Record<string, number> } } | null;
     occupied: boolean;
     region_name: string;
     fought_at: Date;
@@ -209,8 +208,11 @@ export async function completeSeasonEnd(
      order by betrayed_at, id`,
     [seasonId, publishedAt],
   );
-  const lost = (side?: SimResult['attacker']) =>
-    Object.values(side?.lost ?? {}).reduce((sum, n) => sum + n, 0);
+  const lost = (side?: { lost?: number | Record<string, number> } | null): number => {
+    if (!side?.lost) return 0;
+    if (typeof side.lost === 'number') return side.lost;
+    return Object.values(side.lost).reduce((sum, n) => sum + n, 0);
+  };
   const succeeded = (b: (typeof betrayals)[number]) => {
     const pair = [b.betrayer_id, b.victim_id];
     const first = battles.find(

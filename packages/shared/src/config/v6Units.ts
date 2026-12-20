@@ -5,7 +5,7 @@
  * 2026-12-19). Combat balance numbers live in `battleSimV6x.ts` and are frozen; only the economy numbers here are new.
  */
 import { ALL_SIM_UNITS } from './battleSim.ts';
-import { V6X_TYPES, type V6xType } from './battleSimV6x.ts';
+import { V6X_TYPES, type V6xType } from './battleSimHex.ts';
 import type { StockCost } from './economy.ts';
 
 /** The seven V6 types, as unit ids. Same strings as `V6X_TYPES`. */

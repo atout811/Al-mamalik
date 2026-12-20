@@ -12,10 +12,6 @@ import {
   nextClashAt,
   nextJournalAtFor,
   ROOM,
-  seasonCombatV2,
-  seasonCombatV3,
-  seasonCombatV4,
-  seasonCombatV5,
   seasonCombatV6,
   daySpeed,
   lobbySettingsFrom,
@@ -63,14 +59,6 @@ export interface RoomSeasonView {
   myKingdomId: string | null;
   /** Length, speed and truce switch (docs/decisions.md, 2026-12-02). Set by the owner in the lobby. */
   settings: SeasonSettings;
-  /** Combat V2 ruleset (cohesion, catapult) chosen by the owner for this season; absent when off. */
-  combatV2?: true;
-  /** Combat V3 ruleset (cavalry, abilities, synergies) chosen by the owner for this season; absent when off. */
-  combatV3?: true;
-  /** Combat V4 ruleset (continuous tactical combat) chosen by the owner for this season; absent when off. */
-  combatV4?: true;
-  /** Combat V5 ruleset (free-form warfare, sim_version 8) chosen by the owner for this season; absent when off. */
-  combatV5?: true;
   combatV6?: true;
 }
 
@@ -247,10 +235,6 @@ export async function getLobby(db: Queryable, playerId: string, roomId: string):
           endsAt: ms(season.ends_at),
           settings:
             season.status === 'lobby' ? lobbySettingsFrom(season.config) : seasonSettingsFrom(season.config),
-          ...(seasonCombatV2(season.config) ? { combatV2: true as const } : {}),
-          ...(seasonCombatV3(season.config) ? { combatV3: true as const } : {}),
-          ...(seasonCombatV4(season.config) ? { combatV4: true as const } : {}),
-          ...(seasonCombatV5(season.config) ? { combatV5: true as const } : {}),
           ...(seasonCombatV6(season.config) ? { combatV6: true as const } : {}),
           myKingdomId: running && mine ? (mine.kingdom_id ?? null) : null,
         }
@@ -465,11 +449,7 @@ export async function openNextSeason(db: Db, playerId: string, roomId: string): 
           // A season of an older kind hands over to the new default length; a paced one keeps its length.
           paced: false,
           ...lobbySettingsFrom(season.config),
-          ...(seasonCombatV2(season.config) ? { combatV2: true } : {}),
-          ...(seasonCombatV3(season.config) ? { combatV3: true } : {}),
-          ...(seasonCombatV4(season.config) ? { combatV4: true } : {}),
-          ...(seasonCombatV5(season.config) ? { combatV5: true } : {}),
-          ...(seasonCombatV6(season.config) ? { combatV6: true } : {}),
+          combatV6: true,
         }),
       ],
     );
@@ -486,18 +466,10 @@ export async function setSeasonSettings(
     days?: number | undefined;
     speed?: number | undefined;
     truce?: boolean | undefined;
-    combatV2?: boolean | undefined;
-    combatV3?: boolean | undefined;
-    combatV4?: boolean | undefined;
-    combatV5?: boolean | undefined;
     combatV6?: boolean | undefined;
   },
 ): Promise<RoomLobbyView> {
-  if (
-    (patch.combatV4 !== undefined && typeof patch.combatV4 !== 'boolean') ||
-    (patch.combatV5 !== undefined && typeof patch.combatV5 !== 'boolean') ||
-    (patch.combatV6 !== undefined && typeof patch.combatV6 !== 'boolean')
-  ) {
+  if (patch.combatV6 !== undefined && typeof patch.combatV6 !== 'boolean') {
     throw new ApiError(400, 'bad_request');
   }
   const clean: Partial<SeasonSettings> = {
@@ -505,11 +477,7 @@ export async function setSeasonSettings(
     ...(patch.speed !== undefined ? { speed: patch.speed } : {}),
     ...(patch.truce !== undefined ? { truce: patch.truce } : {}),
   };
-  const bad = validateSeasonSettings({
-    ...clean,
-    ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
-    ...(patch.combatV3 !== undefined ? { combatV3: patch.combatV3 } : {}),
-  });
+  const bad = validateSeasonSettings(clean);
   if (bad) throw new ApiError(400, bad);
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -522,29 +490,6 @@ export async function setSeasonSettings(
     const season = await currentSeason(tx, roomId);
     if (season?.status === 'active') throw new ApiError(409, 'season_already_started');
     if (season?.status === 'lobby') {
-      const rulesPatch: {
-        combatV2?: boolean;
-        combatV3?: boolean;
-        combatV4?: boolean;
-        combatV5?: boolean;
-        combatV6?: boolean;
-      } = {
-        ...(patch.combatV2 !== undefined ? { combatV2: patch.combatV2 } : {}),
-        ...(patch.combatV3 !== undefined ? { combatV3: patch.combatV3 } : {}),
-        ...(patch.combatV4 !== undefined ? { combatV4: patch.combatV4 } : {}),
-        ...(patch.combatV5 !== undefined ? { combatV5: patch.combatV5 } : {}),
-        ...(patch.combatV6 !== undefined ? { combatV6: patch.combatV6 } : {}),
-      };
-      // The rulesets are exclusive: turning one on turns the others off.
-      const only = (on: 'combatV2' | 'combatV3' | 'combatV4' | 'combatV5' | 'combatV6') => {
-        for (const k of ['combatV2', 'combatV3', 'combatV4', 'combatV5', 'combatV6'] as const)
-          rulesPatch[k] = k === on;
-      };
-      if (patch.combatV6 === true) only('combatV6');
-      else if (patch.combatV5 === true) only('combatV5');
-      else if (patch.combatV4 === true) only('combatV4');
-      else if (patch.combatV3 === true) only('combatV3');
-      else if (patch.combatV2 === true) only('combatV2');
       const before = lobbySettingsFrom(season.config);
       // 7, 14 or 21 days is a normal season. Any other length, or a speed, is a custom test season.
       const paced =
@@ -558,7 +503,7 @@ export async function setSeasonSettings(
       const custom = { days: before.days, speed: before.paced ? 1 : before.speed, ...clean };
       const next = {
         ...(paced ?? { truce: before.truce, ...custom, paced: false }),
-        ...rulesPatch,
+        combatV6: true,
       };
       await tx.query('update seasons set config = config || $2::jsonb where id = $1', [
         season.id,

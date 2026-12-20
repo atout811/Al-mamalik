@@ -34,8 +34,6 @@ vi.mock('phaser', () => {
 });
 
 import type Phaser from 'phaser';
-import { ArenaAtmosphere, resolveBattleMood, type BattleMood } from '../../arena/arenaAtmosphere.ts';
-import { ArenaParticles, MAX_SMOKE_EMITTERS } from '../../arena/arenaParticles.ts';
 import {
   baseFaction,
   colorTexture,
@@ -280,21 +278,7 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     expect(imgDestroy).toHaveBeenCalledTimes(1);
   });
 
-  it('never throws in Canvas/headless mode for ArenaAtmosphere or MapAtmosphere', () => {
-    const { scene: arenaCanvas } = makeCanvasScene();
-    for (const mood of ['day', 'dusk', 'night'] as const) {
-      const atmo = new ArenaAtmosphere(arenaCanvas, mood, false);
-      atmo.applyCameraGrading(360, 640);
-      atmo.addTorchPool(1, 100, 120, 130);
-      atmo.setPieceBroken(1, true);
-      atmo.addCampLantern(40, 80);
-      atmo.attachRiverRipple(180, 90, 400, 44);
-      const banner = arenaCanvas.add.image(40, 80, 'banner');
-      atmo.attachBannerSway(banner, 0);
-      atmo.update(16);
-      atmo.destroy();
-    }
-
+  it('never throws in Canvas/headless mode for MapAtmosphere', () => {
     const { scene: mapCanvas } = makeCanvasScene();
     const world = { add: vi.fn() } as unknown as Phaser.GameObjects.Layer;
     const hud = { addAt: vi.fn() } as unknown as Phaser.GameObjects.Layer;
@@ -327,24 +311,12 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     ] as const) {
       for (const hour of [0, 1, 5, 9, 12, 17, 18, 20, 21, 22]) {
         const at = fromLocal({ year: 2026, month, day, hour, minute: 0 });
-        expect(resolveBattleMood(at)).toBe('day');
         expect(resolveMapMood(clock, at)).toBe('day');
       }
     }
   });
 
-  it('applies explicit demo lighting and falls back to daylight for invalid inputs', () => {
-    const at = fromLocal({ year: 2026, month: 12, day: 6, hour: 21, minute: 0 });
-    expect(resolveBattleMood(at, 'dusk')).toBe('dusk');
-    expect(resolveBattleMood(at, 'night')).toBe('night');
-    expect(resolveBattleMood(at, 'invalid' as unknown as BattleMood)).toBe('day');
-    expect(resolveBattleMood(at, null)).toBe('day');
-    expect(resolveBattleMood(Number.NaN)).toBe('day');
-    expect(resolveBattleMood(Number.POSITIVE_INFINITY)).toBe('day');
-    expect(resolveBattleMood(-5000)).toBe('day');
-  });
-
-  it('verifies reduced-motion shader gating, GLSL ES 1.00 contracts, and ArenaParticles smoke cap', () => {
+  it('verifies reduced-motion shader gating and GLSL ES 1.00 contracts', () => {
     // GLSL contracts
     expect(PALETTE_SWAP_FRAG).toContain('c.rgb / c.a');
     expect(PALETTE_SWAP_FRAG).toContain('outRgb * c.a');
@@ -383,18 +355,5 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     const rippleCtrl = new WaterRippleController(scene.cameras.main, { amplitude: 0.01, reduced: true });
     rippleNode.setupUniforms(rippleCtrl, {});
     expect(rippleNode.programManager.setUniform).toHaveBeenCalledWith('uAmp', 0);
-
-    // ArenaParticles smoke cap & setReduced(true) cleanup
-    const { scene: pScene } = makeCanvasScene();
-    const particles = new ArenaParticles(pScene, false);
-    for (let i = 0; i < 10; i++) {
-      const ok = particles.attachPersistentSmoke(i * 25, 100);
-      expect(ok).toBe(i < MAX_SMOKE_EMITTERS);
-    }
-    expect(particles.activeSmokeCount).toBe(MAX_SMOKE_EMITTERS);
-    particles.setReduced(true);
-    expect(particles.activeSmokeCount).toBe(0);
-    expect(particles.attachPersistentSmoke(500, 100)).toBe(false);
-    particles.shutdown();
   });
 });

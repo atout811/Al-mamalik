@@ -7,7 +7,6 @@
  *
  * With base 120 s, level 1 takes 2 minutes and level 10 about 8 hours, as the GDD asks.
  */
-import { REGION_DEFENCE } from './regionField.ts';
 import type { ResourceCost, ResourceId } from './resources.ts';
 import type { TerrainId } from './terrain.ts';
 
@@ -277,7 +276,7 @@ export const BUILDINGS: Readonly<Record<BuildingId, BuildingDef>> = {
     nameAr: 'حصن',
     nameEn: 'Fort',
     location: 'region',
-    maxLevel: REGION_DEFENCE.fort.stoneLevel,
+    maxLevel: 2,
     cappedByCastle: false,
     baseCost: { wood: 120, stone: 150 },
     baseBuildSeconds: 120,

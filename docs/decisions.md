@@ -1054,3 +1054,25 @@ simulation. Not implemented yet.
 - 2026-12-19, same day: Hesham approved the three builder's choices above (key sites = Great Citadel + 3-star resource
   sites outside any core; x1.5 on the ranked-win objective only; a pact counts as kept if accepted 12+ h before the
   day's end).
+
+## 2026-12-20 — Arabian Magical Fantasy Overhaul & Living Loop Pivot (Milestone 1 "Arabian Dawn", owner decision)
+
+- Hesham approved the Game Director Decision Brief following a 3-round `/grill-me` session and full Design Review Team
+  pass (`game-designer`, `combat-designer`, `art-director`, `cross-reviewer`, `game-director`):
+  - **Superseded decisions:** Officially supersedes `2026-12-15` (stay with Tiny Swords only) and `2026-12-18` ("مفيش سحر
+    في اللعبة" / no magic), and defers `2026-12-18` ("real room first") until after Milestone 1.
+  - **Visual direction (Arabian/Eastern Magical Fantasy — "ألف ليلة وليلة × Clash"):** Replace Tiny Swords and 40×40
+    pixel icons on the World Map & Buildings (Phase 1A) and swap UI chrome via `PatchSpec` 9-slices (Phase 1B) together
+    in Milestone 1, harmonized to V6 fighters' warm `#3a2210` painterly-chibi outline and staying **≤ 122 MB GPU VRAM**
+    on mobile. **Gate 0:** 390×844 phone mockup approved on Hesham's real phone before any code changes.
+  - **Living Loop & 3-Era Pacing (scales to 7d/14d/21d):**
+    - Era 1 starters (4): `سند، صخر، وتر، برق` (preserves cavalry↔spear counter on Day 1); unlock `هدّام، شعلة، بلسم` in Era 2.
+    - **Instant PvE Hex Ruins** (deterministic 12v12 Hex puzzles with full enemy intel) gated by **Banked Expedition
+      Charges (cap 2, +1 per 12 real hours)** so 2-visit/day players keep 100% parity (Rule 3). Mid-map Contested Shrines
+      in Era 3 use instant PvE clear → fair async PvP hold.
+    - **Pre-battle preparation (`sim_version: 12`):** Freeze `sim_version: 11` for old logs; bump to `12` for **1 Trap +
+      1 Relic** per army (conditional trade-offs only, zero raw stat sticks, zero RNG procs).
+    - **Cuts in V6:** Remove Daily Decrees and Pasture.
+  - **Parked for Milestone 2 ("Djinn & Shrines"):** 3 new Arabian fantasy units (`سَراب` Mirage Weaver, `رَصَد` Astrolabe
+    Hexer, `مارِد` Sandstone Sentinel), 2nd Trap/Relic slot, and Watchtower/Fort cuts.
+  - **Rejected:** Shrinking 5→3 resources (~170-file blast radius) and doubling `keyHold` in Era 3.

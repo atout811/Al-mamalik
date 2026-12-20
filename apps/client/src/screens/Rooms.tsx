@@ -29,9 +29,7 @@ import { musicRow, TITLE_LEAD, useAudioPreferences } from '../ui/panel/shared.ts
 import { play } from '../ui/sound.ts';
 import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
-import { setCombatV2, setCombatV3, setCombatV4, setCombatV5, setCombatV6 } from '../rules.ts';
-import { RULESET_LABEL, rulesetOf, rulesetPatch, type RulesetId } from './ruleset.ts';
-import { v5api } from '../formation/v5api.ts';
+import { setCombatV6 } from '../rules.ts';
 import { syncGameClock } from '../season/gameClock.ts';
 import { clip, emptySeats, memberRows } from './roomArt.ts';
 
@@ -117,20 +115,6 @@ export function seasonPaceText(s: SeasonSettings): string {
     : '';
   return `${feel} المخزن بيشيل إنتاج ${ar(STOCKPILE.hours)} ساعة، وأي هجوم على لاعب بياخد ${ar(MIN_MARCH_HOURS)} ساعات على الأقل.${truce}`;
 }
-
-/** The lobby line under the combat ruleset selector. */
-const rulesetText = (r: RulesetId): string =>
-  r === 'v6'
-    ? 'معارك V6: 12 مقاتل ضد 12، سبع أنواع، ومستويات ترقيها من العاصمة.'
-    : r === 'v5'
-      ? 'معارك V5: كل فرقة تتحط في أي مكان على أرض الإقليم الحقيقية، والفرسان والمنجنيق من الأول.'
-      : r === 'v4'
-        ? 'معارك V4: كل الجنود بينزلوا الساحة من أول لحظة.'
-        : r === 'v3'
-          ? 'معارك V3: الفرسان التقيلة، قدرات مشحونة وتلاحم الصفوف.'
-          : r === 'v2'
-            ? 'القواعد التجريبية V2: الصف بينهار لو خسر تماسكه، وفيه منجنيق بيكسر الأسوار.'
-            : `المعارك العادية (${ar(5)} وحدات).`;
 
 const cardError = (text: string | null): Block[] => (text ? [{ k: 'text', text, tone: 'bad' }] : []);
 
@@ -333,7 +317,6 @@ function CreateRoom({ go }: { go: Go }) {
     setError(null);
     try {
       const { room } = await api.createRoom(parsed.data.name);
-      await v5api.roomSettings(room.id, { combatV5: true }).catch(() => undefined);
       play('confirm');
       go({ k: 'lobby', roomId: room.id });
     } catch (err) {
@@ -537,11 +520,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const refresh = useCallback(async () => {
     try {
       const { room: r } = await api.room(roomId);
-      setCombatV2(r.season?.combatV2 === true);
-      setCombatV3(r.season?.combatV3 === true);
-      setCombatV4(r.season?.combatV4 === true);
-      setCombatV5(r.season?.combatV5 === true);
-      setCombatV6(r.season?.combatV6 === true);
+      setCombatV6(true);
       setRoom(r);
       setError(null);
       if (r.season?.status === 'active') go({ k: 'map', roomId });
@@ -623,23 +602,11 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     }
   }
 
-  async function saveSettings(
-    patch: Partial<SeasonSettings> & {
-      combatV2?: boolean;
-      combatV3?: boolean;
-      combatV4?: boolean;
-      combatV5?: boolean;
-      combatV6?: boolean;
-    },
-  ) {
+  async function saveSettings(patch: Partial<SeasonSettings>) {
     setActionError(null);
     try {
-      const { room: r } = await v5api.roomSettings(roomId, patch);
-      setCombatV2(r.season?.combatV2 === true);
-      setCombatV3(r.season?.combatV3 === true);
-      setCombatV4(r.season?.combatV4 === true);
-      setCombatV5(r.season?.combatV5 === true);
-      setCombatV6(r.season?.combatV6 === true);
+      const { room: r } = await api.roomSettings(roomId, patch);
+      setCombatV6(true);
       play('page');
       setRoom(r);
     } catch (err) {
@@ -701,7 +668,6 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const seatsShown = Math.min(room.maxMembers - count, Math.max(1, short));
 
   const settings = room.season?.settings ?? NEW_SEASON_SETTINGS;
-  const ruleset: RulesetId = rulesetOf(room.season);
   const startArea: Block[] = room.isOwner
     ? [
         {
@@ -800,18 +766,6 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
                 onTap: () => void saveSettings({ days }),
               })),
             },
-            { k: 'text', text: 'قواعد المعارك', tone: 'muted', size: 14 },
-            {
-              k: 'chips',
-              items: [
-                ...(['v6', 'v5', 'v4', 'v3', 'v2', 'default'] as const).map((id) => ({
-                  label: id === 'v5' ? 'V5 (الجديد)' : RULESET_LABEL[id],
-                  on: ruleset === id,
-                  onTap: () => void saveSettings(rulesetPatch(id)),
-                })),
-              ],
-            },
-            { k: 'text', text: rulesetText(ruleset), tone: ruleset === 'default' ? 'muted' : 'gold' },
             {
               k: 'text',
               text: `${seasonLengthText(settings)}. ${seasonEndIfNowText(settings, minuteNow)}.`,
@@ -826,9 +780,6 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
               tone: 'gold',
             },
             { k: 'text', text: seasonPaceText(settings), tone: 'muted' },
-            ...(ruleset !== 'default'
-              ? [{ k: 'text' as const, text: rulesetText(ruleset), tone: 'gold' as const }]
-              : []),
           ],
     },
     pushCard(pushState, pushBusy, () => {
@@ -864,11 +815,7 @@ function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {
     try {
       const [{ map, serverNow }, { room }] = await Promise.all([api.roomMap(roomId), api.room(roomId)]);
       syncGameClock(serverNow);
-      setCombatV2(room.season?.combatV2 === true);
-      setCombatV3(room.season?.combatV3 === true);
-      setCombatV4(room.season?.combatV4 === true);
-      setCombatV5(room.season?.combatV5 === true);
-      setCombatV6(room.season?.combatV6 === true);
+      setCombatV6(true);
       setData({ map, room });
     } catch (err) {
       if ((err as { code?: string }).code === 'season_not_started') go({ k: 'lobby', roomId });

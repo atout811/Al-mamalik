@@ -15,13 +15,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { addToReserve, regionTroops, takeRegionTroops } from './armyRoster.ts';
-import {
-  seasonBattleSim,
-  seasonClashClock,
-  seasonClock,
-  seasonIsCombatV4,
-  seasonIsCombatV5,
-} from './clock.ts';
+import { seasonClashClock, seasonClock } from './clock.ts';
 import { recomputeEconomy } from './build.ts';
 import { passageOwners } from './passage.ts';
 import { enqueuePush } from './push.ts';
@@ -107,12 +101,8 @@ async function alliance(tx: Queryable, season: string, sender: string, recipient
   return treaty;
 }
 
-async function requireSupportedUnit(tx: Queryable, season: string, unit: SimUnit) {
-  if (unit !== 'catapult' && unit !== 'cavalry') return;
-  if ((await seasonIsCombatV4(tx, season)) || (await seasonIsCombatV5(tx, season))) return;
-  const cfg = await seasonBattleSim(tx, season);
-  if (!(unit === 'catapult' ? cfg.experiment?.siege : cfg.cavalry))
-    throw new ApiError(409, 'unit_unavailable');
+async function requireSupportedUnit(_tx: Queryable, _season: string, unit: SimUnit) {
+  if (unit === 'catapult') throw new ApiError(409, 'unit_unavailable');
 }
 
 async function roads(tx: Queryable, season: string, from: string, to: string, owners: string[]) {

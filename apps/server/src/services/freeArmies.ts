@@ -23,6 +23,7 @@ import {
   standingArmy,
   takeRegionTroops,
 } from './armyRoster.ts';
+import { connectedOwnRegions, placeUnderCap } from './arrivalV6.ts';
 import { recomputeEconomy } from './build.ts';
 import { seasonClock, seasonIsCombatV6 } from './clock.ts';
 import { assertGarrisonRoomV6, assertUnitIdsForSeason } from './formationsV6.ts';
@@ -106,13 +107,15 @@ export async function moveArmy(db: Db, kingdomId: string, armyId: string, target
       ).map((r) => r.id),
     );
     if (!owned.has(target)) throw new ApiError(403, 'not_your_region');
+    const units = await armyUnits(tx, armyId);
+    if (await seasonIsCombatV6(tx, season)) await assertGarrisonRoomV6(tx, target, armyTotal(units));
     const roads = await tx.query<{ a: string; b: string }>(
       'select region_a as a, region_b as b from region_adjacency where season_id = $1',
       [season],
     );
     const path = ownLandPath(owned, roads, army.region_id, target);
     if (!path) throw new ApiError(409, 'no_road');
-    const ms = ownLandMoveMs(path.length - 1, await armyUnits(tx, armyId), await seasonClock(tx, season));
+    const ms = ownLandMoveMs(path.length - 1, units, await seasonClock(tx, season));
     if (!ms) throw new ApiError(409, 'bad_units');
     const arrivesAt = at + ms;
     const legId = randomUUID();
@@ -140,9 +143,28 @@ export async function completeArmyMove(tx: Queryable, payload: Record<string, un
   if (typeof payload.armyId !== 'string') throw new Error('army_move_arrives: payload has no armyId');
   const army = await lockArmy(tx, payload.armyId);
   if (!army || army.status !== 'moving' || army.leg_id !== payload.legId) return;
+  const units = await armyUnits(tx, army.id);
   const home = await homeRegion(tx, army.kingdom_id, [army.target_region_id, army.origin_region_id]);
-  if (home && armyTotal(await armyUnits(tx, army.id))) await standArmy(tx, army, home, at);
-  else await retireArmy(tx, army.id, at);
+  if (home && armyTotal(units)) {
+    if (await seasonIsCombatV6(tx, army.season_id)) {
+      // Clear this moving army's units first so regionLoadV6(home) does not double-count it against itself.
+      await setArmyUnits(tx, army.id, {});
+      const around = await connectedOwnRegions(tx, army.season_id, army.kingdom_id, home);
+      const { left } = await placeUnderCap(tx, [home, ...around], units, at);
+      await setArmyUnits(tx, army.id, left);
+      if (armyTotal(left) > 0) {
+        await tx.query(
+          `update armies set status = 'standing', region_id = $2, abroad = false, scheduled_event_id = null, legacy_detachment = false
+           where id = $1`,
+          [army.id, home],
+        );
+      } else {
+        await retireArmy(tx, army.id, at);
+      }
+    } else {
+      await standArmy(tx, army, home, at);
+    }
+  } else await retireArmy(tx, army.id, at);
   await recomputeEconomy(tx, army.kingdom_id, at);
 }
 

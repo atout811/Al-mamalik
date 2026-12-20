@@ -78,50 +78,18 @@ export function seasonSettingsFrom(config: unknown): SeasonSettings {
   };
 }
 
-/**
- * Combat V2 (docs/decisions.md, 2026-12-05): the season fights with `BATTLE_SIM_V2` (cohesion, catapult). A separate
- * flag in `seasons.config` (default off) so `SeasonSettings` and its clients are unchanged.
- */
-export const seasonCombatV2 = (config: unknown): boolean =>
-  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV2'] === true);
-
-/**
- * Combat V3 (2026-12-06): the season fights with `BATTLE_SIM_V3` (cavalry, abilities, synergies). A separate
- * flag in `seasons.config` (default off) so existing v4/v5 rooms stay untouched.
- */
-export const seasonCombatV3 = (config: unknown): boolean =>
-  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV3'] === true);
-
-/**
- * Combat V4: the season fights with continuous tactical combat (`BATTLE_SIM_V4`, `simVersion: 7`).
- */
-export const seasonCombatV4 = (config: unknown): boolean =>
-  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV4'] === true);
-
-/**
- * Combat V5 "Free-form Warfare": the season fights with the free-form simulator (`BATTLE_SIM_V5`, `simVersion: 8`).
- * Exclusive with V2/V3/V4 (the room settings keep only one on).
- */
-export const seasonCombatV5 = (config: unknown): boolean =>
-  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV5'] === true);
-
-/**
- * Combat V6: 12v12 single fighters, 7 types, kingdom-wide levels (`simVersion: 10`). Exclusive with V2..V5.
- */
-export const seasonCombatV6 = (config: unknown): boolean =>
-  Boolean(config && typeof config === 'object' && (config as Record<string, unknown>)['combatV6'] === true);
+/** Every season uses Combat Hex (`simVersion: 11/12`). */
+export const seasonCombatV6 = (_config?: unknown): boolean => true;
 
 /** Checks settings sent by the room owner. Returns an error code or null. */
 export function validateSeasonSettings(
-  s: Partial<SeasonSettings> & { combatV2?: unknown; combatV3?: unknown },
-): 'bad_days' | 'bad_speed' | 'bad_truce' | 'bad_combat_v2' | 'bad_combat_v3' | null {
+  s: Partial<SeasonSettings>,
+): 'bad_days' | 'bad_speed' | 'bad_truce' | null {
   const { min, max } = SEASON_SETTINGS.days;
   if (s.days !== undefined && (!Number.isInteger(s.days) || s.days < min || s.days > max)) return 'bad_days';
   if (s.speed !== undefined && !(SEASON_SETTINGS.speeds as readonly number[]).includes(s.speed))
     return 'bad_speed';
   if (s.truce !== undefined && typeof s.truce !== 'boolean') return 'bad_truce';
-  if (s.combatV2 !== undefined && typeof s.combatV2 !== 'boolean') return 'bad_combat_v2';
-  if (s.combatV3 !== undefined && typeof s.combatV3 !== 'boolean') return 'bad_combat_v3';
   return null;
 }
 

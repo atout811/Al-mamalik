@@ -312,12 +312,6 @@ describe('live score (combatV6)', () => {
       ['treaty', false],
     ]);
     expect(sv.board.find((b) => b.mine)?.points).toBe(mine.points);
-    await db.close();
-    await setup(false);
-    expect((await getMap(A)).scoreV6).toBeUndefined();
-    const old = await gatherRanking(db, await seasonId(), clock);
-    const k = old.find((x) => x.kingdomId === kA)!;
-    expect(k.points).toBe(k.regions * 20 + k.richRegions * 20 + k.battlesWon * 5);
   });
 });
 

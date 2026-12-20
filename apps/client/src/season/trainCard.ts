@@ -22,7 +22,7 @@ import {
   V6_UNIT_NAMES,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { isCombatV3, isCombatV6, rosterUnits } from '../rules.ts';
+import { isCombatV6, rosterUnits } from '../rules.ts';
 import { drawFighterToken } from '../formation/fighterToken.ts';
 import { levelOf } from '../formation/levelsV6.ts';
 import { unitArt } from '../gallery/unitArt.ts';
@@ -734,7 +734,7 @@ function selectedUnitOrderCard(r: MapViewRegion, ui: TrainUi, level: number, u: 
   const summary = trainSummary(ui.economy, level, u, count, ui.now, ui.durationMultiplier);
   const shortIds = new Set(summary.short.map((s) => s.id));
   const presets = [5, 10, 20].filter((n) => n <= cap);
-  const v3 = isCombatV3();
+  const v3 = false;
   const h = 222;
   const data: OrderData = { u, count, can, blocker, summary, shortIds, presets, cap, ui, v3 };
 

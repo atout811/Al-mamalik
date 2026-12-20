@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { DISPLAY_NAME_MAX, UpdateProfileCommand } from '@mamalik/shared';
-import { api, type Me } from '../api.ts';
-import { supabase } from '../supabase.ts';
+import { api } from '../api.ts';
 import { errorMessage } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
-import { TITLE_LEAD, audioRows, useAudioPreferences } from '../ui/panel/shared.ts';
-import { useSeasonsBlocks } from './Seasons.tsx';
+import { TITLE_LEAD } from '../ui/panel/shared.ts';
 
 /** First visit: pick the name the group will see. */
 export function Profile({ onSaved }: { onSaved: () => void }) {
@@ -48,32 +46,4 @@ export function Profile({ onSaved }: { onSaved: () => void }) {
       label="أهلاً بيك"
     />
   );
-}
-
-/** The account page: who you are, sound, signing out, then your seasons. */
-export function Account({
-  me,
-  onOpenKingdom,
-  currentKingdomId,
-}: {
-  me: Me;
-  onOpenKingdom: (kingdomId: string) => void;
-  currentKingdomId: string | null;
-}) {
-  const audio = useAudioPreferences();
-  const seasons = useSeasonsBlocks(onOpenKingdom, currentKingdomId);
-  const who: Block[] = [{ k: 'heading', text: me.player?.displayName ?? '' }];
-  if (me.email) who.push({ k: 'text', text: me.email, tone: 'muted' });
-  who.push(...audioRows(audio), {
-    k: 'button',
-    label: 'خروج',
-    color: 'red',
-    onTap: () => void supabase?.auth.signOut(),
-  });
-  const blocks: Block[] = [
-    { k: 'title', text: 'حسابي', color: 'purple' },
-    { k: 'card', children: who },
-    ...seasons,
-  ];
-  return <PanelCanvas model={{ blocks }} label="حسابي" />;
 }

@@ -18,7 +18,7 @@ const army = (id: string, over: Partial<MapArmyView> = {}): MapArmyView => ({
   size: 'small',
   targetRegionId: null,
   arrivesAt: null,
-  units: { levy: 10, archer: 4 },
+  units: { swordsman: 10, archer: 4 },
   ...over,
 });
 const map = (armies: MapArmyView[]) =>
@@ -30,7 +30,7 @@ const buttons = (m: PanelModel) => {
 
 describe('unitsLine', () => {
   it('lists the unit types an army holds', () => {
-    expect(unitsLine({ levy: 10, archer: 4 })).toContain('١٠');
+    expect(unitsLine({ swordsman: 10, archer: 4 })).toContain('١٠');
     expect(unitsLine({})).toBe('مفيش جنود');
   });
 });
@@ -47,7 +47,7 @@ describe('splitSheet', () => {
     onClose: () => undefined,
   });
   it('has a stepper per unit type and a blue confirm when the split is fine', () => {
-    const m = splitSheet(ui({ levy: 5 }));
+    const m = splitSheet(ui({ swordsman: 5 }));
     expect(m.blocks.filter((b) => b.k === 'stepper')).toHaveLength(2);
     expect(buttons(m)[1]?.color).toBe('blue');
   });
@@ -60,7 +60,7 @@ describe('splitSheet', () => {
   });
   it('still allows splitting regardless of army count (no army cap)', () => {
     const three = [army('1'), army('2'), army('3')];
-    const m = splitSheet(ui({ levy: 5 }, three));
+    const m = splitSheet(ui({ swordsman: 5 }, three));
     expect(buttons(m)[1]?.color).toBe('blue');
   });
 });

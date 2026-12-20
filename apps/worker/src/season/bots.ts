@@ -220,25 +220,6 @@ export async function visit(ctx: Ctx, bot: Bot): Promise<void> {
     }
   }
 
-  // --- defence formations --------------------------------------------------------------------------
-  for (const r of ctx.combatV5 ? [] : mine) {
-    const g = r.garrison;
-    if (!g || bot.rng() > (p === 'turtle' ? 0.6 : 0.2)) continue;
-    const units = (Object.keys(g) as SimUnit[]).filter((u) => (g[u] ?? 0) >= FORMATION.squadMin);
-    if (units.length < 2) continue;
-    const front: SimUnit[] = ['spearman', 'levy', 'swordsman', 'archer', 'healer'];
-    const cells = units
-      .sort((a, b) => front.indexOf(a) - front.indexOf(b))
-      .slice(0, Math.min(FORMATION.maxSquads, 5))
-      .map((u, i) => ({
-        unit: u,
-        size: Math.max(FORMATION.squadMin, Math.min(FORMATION.squadMax, g[u] ?? 0)),
-        col: u === 'archer' || u === 'healer' ? 0 : 2,
-        row: i % 5,
-      }));
-    await call(ctx, bot, 'PUT', `regions/${r.id}/formation`, { cells, fortPieces: [] });
-  }
-
   // --- marching: recall, then attack ----------------------------------------------------------------
   const myArmies = map.armies.filter((a) => a.mine);
   for (const a of myArmies) {

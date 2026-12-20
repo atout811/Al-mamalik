@@ -22,10 +22,8 @@ const players = Math.min(12, Math.max(3, Number(arg('players', '6'))));
 const seed = arg('seed', '1');
 const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');
-/** Play the season with the Combat V5 ruleset (free-form warfare, sim_version 8). */
-const combatV5 = process.argv.includes('--combat-v5');
-/** Play the season with the Combat V6 ruleset (12 single fighters, sim_version 10). */
-const combatV6 = process.argv.includes('--combat-v6');
+/** All seasons run Combat Hex (12 single fighters, sim_version 11). */
+const combatV6 = true;
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 5, 7); // 09:00 Cairo
@@ -93,7 +91,7 @@ const settings = await app.inject({
   method: 'POST',
   url: `/rooms/${room.id}/settings`,
   headers: as(owner.playerId),
-  payload: { days, ...(combatV5 ? { combatV5: true } : {}), ...(combatV6 ? { combatV6: true } : {}) },
+  payload: { days, combatV6: true },
 });
 if (settings.statusCode !== 200) throw new Error(`season settings failed: ${settings.body}`);
 const start = await app.inject({
@@ -102,7 +100,7 @@ const start = await app.inject({
   headers: as(owner.playerId),
 });
 if (start.statusCode !== 200) throw new Error(`start failed: ${start.body}`);
-const ctx: Ctx = { app, roomId: room.id, now: () => clock, combatV5, combatV6 };
+const ctx: Ctx = { app, roomId: room.id, now: () => clock, combatV6 };
 for (const b of bots) b.kingdomId = (await getMap(ctx, b)).myKingdomId ?? '';
 const seasonRows = await db.query<{ id: string; ends_at: Date }>(
   'select id, ends_at from seasons where room_id = $1',
@@ -175,10 +173,8 @@ const simVersions = await db.query<{ v: number; n: number }>(
 console.log(
   `March battles by sim_version: ${simVersions.map((r) => `v${r.v} x${r.n}`).join(', ') || 'none'}`,
 );
-if (combatV5 && simVersions.some((r) => r.v !== 8))
-  violations.push('a Combat V5 season fought a battle that is not sim_version 8');
-if (combatV6 && simVersions.some((r) => r.v !== 11))
-  violations.push('a Combat V6 season fought a battle that is not sim_version 11');
+if (simVersions.some((r) => r.v !== 11 && r.v !== 12))
+  violations.push('a Hex season fought a battle that is not sim_version 11 or 12');
 const stats = await renderReport({
   db,
   seasonId,

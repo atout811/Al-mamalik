@@ -23,14 +23,7 @@ import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { assertGarrisonRoomV6 } from './formationsV6.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
-import {
-  kingdomClock,
-  seasonIsCombatV2,
-  seasonIsCombatV3,
-  seasonIsCombatV4,
-  seasonIsCombatV5,
-  seasonIsCombatV6,
-} from './clock.ts';
+import { kingdomClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
 import { enqueuePush } from './push.ts';
@@ -79,10 +72,10 @@ async function kingdomCombatRules(
   ]);
   if (!k) return { combatV2: false, combatV3: false, combatV4: false, combatV5: false, combatV6: false };
   return {
-    combatV2: await seasonIsCombatV2(tx, k.season_id),
-    combatV3: await seasonIsCombatV3(tx, k.season_id),
-    combatV4: await seasonIsCombatV4(tx, k.season_id),
-    combatV5: await seasonIsCombatV5(tx, k.season_id),
+    combatV2: false,
+    combatV3: false,
+    combatV4: false,
+    combatV5: false,
     combatV6: await seasonIsCombatV6(tx, k.season_id),
   };
 }
@@ -310,7 +303,8 @@ export async function completeTrain(
     e.id,
     kept ? 'done' : 'cancelled',
   ]);
-  await advanceBarracks(tx, e.kingdom_id, e.region_id, firesAt);
+  if (kept) await advanceBarracks(tx, e.kingdom_id, e.region_id, firesAt);
+  else await cancelTrainingIn(tx, e.region_id, firesAt, e.kingdom_id);
   await recomputeEconomy(tx, e.kingdom_id, firesAt);
   const player = await playerOf(tx, e.kingdom_id);
   if (player && kept) {

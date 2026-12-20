@@ -1,4 +1,3 @@
-import { rangeText, troopRange } from '../army/estimate.ts';
 import { SCOUTING } from '../config/map.ts';
 
 interface SupplyMap {
@@ -28,5 +27,7 @@ export function suppliedRegions(map: SupplyMap, capitalId: string | null): Set<s
 
 /** Round neutral strength into a range for display. */
 export function banditEstimate(troops: number): string {
-  return rangeText(troopRange(troops, SCOUTING.banditRangeStep));
+  const step = SCOUTING.banditRangeStep;
+  const low = Math.max(0, Math.floor(troops / step) * step);
+  return `${low}–${low + step}`;
 }

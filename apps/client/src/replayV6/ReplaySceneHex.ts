@@ -29,9 +29,12 @@ import { drawFighterToken } from '../formation/fighterToken.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
-import { HEADER, CONTROLS, SIDE_COLOR, type ReplaySceneV6Opts } from './ReplaySceneV6.ts';
 import type { ResultCardV6 } from './resultV6.ts';
 import { TERRAIN_GROUND } from './terrainInfo.ts';
+
+export const SIDE_COLOR = { defender: 0xc0463a, attacker: 0x2a9d8f } as const;
+export const HEADER = 52;
+export const CONTROLS = 84;
 
 type Of<K extends HexEvent['k']> = Extract<HexEvent, { k: K }>;
 interface Span {
@@ -59,8 +62,13 @@ interface UnitTrack {
   death: number;
 }
 
-export interface ReplaySceneHexOpts extends Omit<ReplaySceneV6Opts, 'log'> {
+export interface ReplaySceneHexOpts {
   readonly log: CombatHexLog;
+  readonly card: ResultCardV6;
+  readonly place: string;
+  readonly names: { attacker: string; defender: string };
+  readonly onClose: () => void;
+  readonly onShare?: () => void;
 }
 
 const SPEEDS = [1, 2, 4] as const;

@@ -1,4 +1,6 @@
-import { MIN_STORAGE_CAP, STORAGE_HOURS } from '../config/resources.ts';
+import { MIN_STORAGE_CAP, STORAGE_HOURS, type ResourceId } from '../config/resources.ts';
+
+export type KingdomResources = Record<ResourceId, ResourceState>;
 
 /** Milliseconds since the Unix epoch, UTC. All game time in `shared` uses this. */
 export type UtcMillis = number;

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BATTLE_SIM_HEX } from '../../config/battleSimHex.ts';
-import { V6X_TERRAINS, type V6xTerrain, type V6xType } from '../../config/battleSimV6x.ts';
+import { V6X_TERRAINS, type V6xTerrain, type V6xType } from '../../config/battleSimHex.ts';
 import { autoFormationV6, toCombatV6Side } from '../../formation/formationV6.ts';
 import { isAnyCombatV6Log, isCombatHexLog } from '../effectV6.ts';
-import type { CombatV6Input } from '../v6x/combat.ts';
+import type { CombatV6Input } from './types.ts';
 import { hexCellDist, hexCellToOwnFrame, ownFrameToHexCell, simulateCombatHex } from './sim.ts';
 
 const FULL_COUNTS: Partial<Record<V6xType, number>> = {

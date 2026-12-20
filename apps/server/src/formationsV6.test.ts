@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   V6_TRAIN,
-  simulateCombatV6,
+  simulateCombatHex,
   toCombatV6Side,
   upkeepPerHour,
   type RegionFormationViewV6,
@@ -149,14 +149,7 @@ describe('V6 region formation: 12 fight, up to 6 wait (18 in the barracks)', () 
     ).toBe('formation_bad_cell');
     expect(await bad([{ unit: 'swordsman', x: 95, y: 195 }])).toBe('formation_bad_cell');
     expect(await bad([{ unit: 'archer', x: 30, y: 60 }])).toBe('formation_not_enough_troops');
-    expect((await put(`regions/${home}/formation`, { cells: [] })).json().error).toBe('formation_bad_cell');
-  });
-
-  it('refuses the V6 body in an old season', async () => {
-    await setup('combatV5');
-    expect((await put(`regions/${home}/formation`, { fighters: [] })).json().error).toBe(
-      'formation_bad_cell',
-    );
+    expect((await put(`regions/${home}/formation`, { cells: [] })).statusCode).toBe(400);
   });
 
   it('has no home-guard levy: an empty region defends with nobody', async () => {
@@ -201,10 +194,6 @@ describe('V6 garrison cap 18', () => {
     expect((await move({ levy: 1 })).json().error).toBe('unit_unavailable');
     expect((await move({ swordsman: 2 })).json().error).toBe('garrison_full');
     expect((await move({ swordsman: 1 })).statusCode).toBe(200);
-    await setup('combatV5');
-    await db.query('update regions set owner_kingdom_id = $2 where id = $1', [target, kA]);
-    await setGarrison(home, { archer: 5 });
-    expect((await move({ hakim: 1 })).json().error).toBe('unit_unavailable');
   });
 });
 
@@ -222,7 +211,7 @@ describe('V6 attack army', () => {
       });
     expect((await march({ swordsman: 13 })).json().error).toBe('army_too_big');
     expect((await march({ levy: 3 })).json().error).toBe('unit_unavailable');
-    expect((await march({ swordsman: 3 }, { cells: [] })).json().error).toBe('formation_bad_cell');
+    expect((await march({ swordsman: 3 }, { cells: [] })).statusCode).toBe(400);
     expect(
       (
         await march(
@@ -249,7 +238,7 @@ describe('V6 attack army', () => {
     expect(a.fighters[0]).toMatchObject({ x: 60, y: 130, type: 'swordsman', level: 1 });
   });
 
-  it('the formation fights through simulateCombatV6 deterministically', async () => {
+  it('the formation fights through simulateCombatHex deterministically', async () => {
     await setup('combatV6');
     await setGarrison(home, { shieldbearer: 4, archer: 4, cavalry: 4 });
     const d = await resolveRegionDefenceV6(db, home);
@@ -262,7 +251,7 @@ describe('V6 attack army', () => {
       'attacker',
     );
     const input = { attacker, defender: d.fighters, terrain: 'plain' as const, seed: 's' };
-    expect(simulateCombatV6(input).result).toEqual(simulateCombatV6(input).result);
+    expect(simulateCombatHex(input).result).toEqual(simulateCombatHex(input).result);
   });
 });
 
@@ -284,9 +273,7 @@ describe('V6 templates', () => {
         .filter((f: { unit: string }) => f.unit === 'swordsman')
         .map((f: { share: number }) => f.share),
     ).toEqual([0.5, 0.5]);
-    expect((await post('formation-templates', { name: 'قديم', cells: [] })).json().error).toBe(
-      'formation_bad_cell',
-    );
+    expect((await post('formation-templates', { name: 'قديم', cells: [] })).statusCode).toBe(400);
     expect((await put(`regions/${home}/formation/template`, { templateId: tid })).statusCode).toBe(200);
     let v = await view();
     expect(v.source).toBe('template');

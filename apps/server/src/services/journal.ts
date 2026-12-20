@@ -27,7 +27,6 @@ import {
   v6BattleTerrain,
   type JournalData,
   type JournalRegionChange,
-  type SimResult,
   type UtcMillis,
 } from '@mamalik/shared';
 import { randomBytes } from 'node:crypto';
@@ -133,7 +132,7 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
     defender_name: string | null;
     result: 'attacker' | 'defender';
     effect: { occupied?: boolean; core?: boolean; lootShielded?: boolean } | null;
-    summary: SimResult | null;
+    summary: { attacker?: { lost?: number | Record<string, number> }; defender?: { lost?: number | Record<string, number> } } | null;
     sim_version: number | null;
     terrain: string | null;
   }>(
@@ -149,8 +148,11 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
     [seasonId, iso(from), iso(to)],
   );
   return rows.map((r): BattleFact => {
-    const lost = (s: SimResult['attacker'] | undefined) =>
-      Object.values(s?.lost ?? {}).reduce((a, n) => a + (Number(n) || 0), 0);
+    const lost = (s: { lost?: number | Record<string, number> } | undefined): number => {
+      if (!s?.lost) return 0;
+      if (typeof s.lost === 'number') return s.lost;
+      return Object.values(s.lost).reduce((a, n) => a + (Number(n) || 0), 0);
+    };
     return {
       battleId: r.id,
       regionName: r.region_name,

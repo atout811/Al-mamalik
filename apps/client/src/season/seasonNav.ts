@@ -23,6 +23,7 @@ export type OverlayId =
   | 'warning'
   | 'stock'
   | 'market'
+  | 'ruins'
   | 'menu'
   | 'editor'
   | 'arena'

@@ -131,11 +131,7 @@ try {
     if (!owner) throw new Error('no players');
     const room = await createRoom(localDb, owner, 'شلة التجربة');
     for (const id of rest) await joinRoom(localDb, id, room.inviteCode);
-    if (values['combat-v6']) await setSeasonSettings(localDb, owner, room.id, { combatV6: true });
-    else if (values['combat-v5']) await setSeasonSettings(localDb, owner, room.id, { combatV5: true });
-    else if (values['combat-v4']) await setSeasonSettings(localDb, owner, room.id, { combatV4: true });
-    else if (values['combat-v3']) await setSeasonSettings(localDb, owner, room.id, { combatV3: true });
-    else if (values['combat-v2']) await setSeasonSettings(localDb, owner, room.id, { combatV2: true });
+    await setSeasonSettings(localDb, owner, room.id, { combatV6: true });
     const started = await startSeason(
       localDb,
       owner,

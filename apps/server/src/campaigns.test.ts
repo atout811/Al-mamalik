@@ -37,7 +37,8 @@ it('confirms separate campaign legs and recalls only the ally that withdraws', a
        values ($1,$2,$3,48,'active','defensive',$4,$4,$4::timestamptz + interval '48 hours')`,
       [seasonId, a.id, b.id, now],
     );
-    for (const k of [a, b]) await seedStandingArmy(db, k.id, k.capitalRegionId, { spearman: 70 });
+    for (const k of [a, b]) await seedStandingArmy(db, k.id, k.capitalRegionId, { swordsman: 12 });
+    await seedStandingArmy(db, enemy.id, target, { archer: 2 });
     const campaign = await proposeCampaign(
       db,
       a.id,
@@ -51,7 +52,7 @@ it('confirms separate campaign legs and recalls only the ally that withdraws', a
       at,
     );
     expect(await readCampaigns(db, enemy.id, at)).toEqual([]);
-    const order = { targetRegionId: target, units: { spearman: 30 }, campaignId: campaign.id };
+    const order = { targetRegionId: target, units: { swordsman: 10 }, campaignId: campaign.id };
     await expect(
       startMarch(
         db,

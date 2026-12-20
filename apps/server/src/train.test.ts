@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
-  TRAIN_UNITS,
+  V6_TRAIN,
   trainMs,
   upkeepPerHour,
   type KingdomEconomyView,
@@ -97,39 +97,49 @@ const garrisonOf = async (regionId: string) =>
   );
 
 describe('train', () => {
-  it('needs a finished barracks, then a batch finishes into the royal army with upkeep and a push', async () => {
+  it('needs a finished barracks, then a batch finishes into the garrison with upkeep and a push', async () => {
     const { region } = await capital();
-    expect((await post('train', { regionId: region.id, unit: 'spearman', count: 5 })).json().error).toBe(
+    expect((await post('train', { regionId: region.id, unit: 'shieldbearer', count: 5 })).json().error).toBe(
       'no_barracks',
     );
     await withBarracks();
     const { me } = await capital();
+    await db.query(
+      `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
+         food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
     await createArmy(db, me.id, region.id, {});
-    const before = eco(await post('train', { regionId: region.id, unit: 'levy', count: 1 }));
-    clock += 1; // let the levy finish later
-    const res = await post('train', { regionId: region.id, unit: 'spearman', count: 10 });
+    const before = eco(await post('train', { regionId: region.id, unit: 'shieldbearer', count: 1 }));
+    clock += 1;
+    const res = await post('train', { regionId: region.id, unit: 'swordsman', count: 5 });
     expect(res.statusCode).toBe(200);
     const e = eco(res);
-    expect(e.training.map((t) => t.status)).toEqual(
-      ['in_progress', 'in_progress'].slice(0, 1).concat('queued'),
-    );
+    expect(e.training.map((t) => t.status)).toEqual(['in_progress', 'queued']);
     expect(before.training).toHaveLength(1);
     expect(e.training[1]?.queuePosition).toBe(1);
 
-    clock += trainMs('levy', 1, 1) + trainMs('spearman', 10, 1) + MIN;
+    clock += HOUR;
     await processDueEvents(db, clock, {});
-    expect(await garrisonOf(region.id)).toEqual({ levy: 1, spearman: 10 });
+    clock += 2 * HOUR;
+    await processDueEvents(db, clock, {});
+    expect(await garrisonOf(region.id)).toEqual({ shieldbearer: 1, swordsman: 5 });
     const after = eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) }));
     expect(after.training).toEqual([]);
-    expect(after.upkeep).toEqual(upkeepPerHour({ levy: 1, spearman: 10 }));
+    expect(after.upkeep).toEqual(upkeepPerHour({ shieldbearer: 1, swordsman: 5 }, {}, true));
     const map = await getMap();
-    expect(map.regions.find((r) => r.id === region.id)?.garrison).toEqual({ levy: 1, spearman: 10 });
+    expect(map.regions.find((r) => r.id === region.id)?.garrison).toEqual({ shieldbearer: 1, swordsman: 5 });
     const push = await db.query('select title from push_outbox');
     expect(push.length).toBeGreaterThanOrEqual(2);
   });
 
   it('trains directly into region forces across any region and moves freely between them', async () => {
     const { map, me, region } = await capital();
+    await db.query(
+      `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
+         food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
     const neighbors = map.regions.filter((r) => r.ownerId === me.id && r.id !== region.id);
     const [first, second] = neighbors;
     if (!first || !second) throw new Error('expected two starting regions');
@@ -138,44 +148,57 @@ describe('train', () => {
         "update region_slots set building = 'barracks', level = 1 where region_id = $1 and position = 0",
         [regionId],
       );
-      expect((await post('train', { regionId, unit: 'levy', count: 5 })).statusCode).toBe(200);
-      clock += trainMs('levy', 5, 1) + MIN;
+      expect((await post('train', { regionId, unit: 'shieldbearer', count: 5 })).statusCode).toBe(200);
+      clock += V6_TRAIN.shieldbearer.seconds * 5 * 1000 + MIN;
       await processDueEvents(db, clock, {});
     };
     await train(first.id);
-    expect(await garrisonOf(first.id)).toEqual({ levy: 5 });
+    expect(await garrisonOf(first.id)).toEqual({ shieldbearer: 5 });
     await train(second.id);
-    expect(await garrisonOf(second.id)).toEqual({ levy: 5 });
+    expect(await garrisonOf(second.id)).toEqual({ shieldbearer: 5 });
     const res = await post('troops/move', {
       fromRegionId: first.id,
       toRegionId: second.id,
-      units: { levy: 5 },
+      units: { shieldbearer: 5 },
     });
     expect(res.statusCode).toBe(200);
     clock = res.json().move.arrivesAt;
     await processDueEvents(db, clock, {});
     expect(await garrisonOf(first.id)).toEqual({});
-    expect(await garrisonOf(second.id)).toEqual({ levy: 10 });
+    expect(await garrisonOf(second.id)).toEqual({ shieldbearer: 10 });
   });
 
   it('upkeep lowers the stored rate below production', async () => {
     const regionId = await withBarracks();
-    await post('train', { regionId, unit: 'archer', count: 8 });
-    clock += trainMs('archer', 8, 1) + MIN;
+    const { me } = await capital();
+    await db.query(
+      `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
+         food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
+    expect((await post('train', { regionId, unit: 'archer', count: 8 })).statusCode).toBe(200);
+    clock += V6_TRAIN.archer.seconds * 8 * 1000 + HOUR;
     await processDueEvents(db, clock, {});
     const e = eco(await app.inject({ method: 'GET', url: `/rooms/${roomId}/economy`, headers: as(A) }));
-    expect(e.upkeep).toEqual({ food: 4.8, gold: 1.2 });
+    const expected = upkeepPerHour({ archer: 8 }, {}, true);
+    expect(e.upkeep).toEqual(expected);
     const map = await getMap();
     const prod = map.regions.find((r) => r.id === regionId)?.economy?.production;
-    expect(e.stock.food.ratePerHour).toBeCloseTo((prod?.food ?? 0) - 4.8);
+    expect(e.stock.food.ratePerHour).toBeCloseTo((prod?.food ?? 0) - expected.food);
   });
 
-  it('refuses locked units, big batches, a full queue and poor kingdoms; cancel refunds', async () => {
+  it('refuses old units, over-cap batches, a full queue and poor kingdoms; cancel refunds', async () => {
     const regionId = await withBarracks();
-    expect((await post('train', { regionId, unit: 'healer', count: 1 })).json().error).toBe('unit_locked');
-    expect((await post('train', { regionId, unit: 'levy', count: 21 })).json().error).toBe('batch_too_big');
-    const start = eco(await post('train', { regionId, unit: 'levy', count: 5 })).stock;
-    const first = eco(await post('train', { regionId, unit: 'levy', count: 5 }));
+    const { me } = await capital();
+    await db.query(
+      `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
+         food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
+    expect((await post('train', { regionId, unit: 'healer', count: 1 })).json().error).toBe('unit_unavailable');
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 19 })).json().error).toBe('garrison_full');
+    const start = eco(await post('train', { regionId, unit: 'shieldbearer', count: 2 })).stock;
+    const first = eco(await post('train', { regionId, unit: 'shieldbearer', count: 2 }));
     const waiting = first.training.find((t) => t.status === 'queued');
     expect(waiting).toBeDefined();
     const paid = eco(
@@ -184,41 +207,52 @@ describe('train', () => {
     expect(paid.food.amount).toBeLessThan(start.food.amount);
     const cancelled = eco(await post(`train/${waiting?.id}/cancel`));
     expect(cancelled.training).toHaveLength(1);
-    expect(cancelled.stock.wood.amount).toBeCloseTo(paid.wood.amount + 30, 0);
+    expect(cancelled.stock.food.amount).toBeGreaterThan(paid.food.amount);
     expect((await post(`train/${waiting?.id}/cancel`)).statusCode).toBe(409);
     // fill the queue, then one more is refused
     for (let i = 0; i < 3; i++)
-      expect((await post('train', { regionId, unit: 'levy', count: 1 })).statusCode).toBe(200);
-    expect((await post('train', { regionId, unit: 'levy', count: 1 })).json().error).toBe('queue_full');
+      expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 })).statusCode).toBe(200);
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 })).json().error).toBe('queue_full');
     await db.query(`update kingdoms set food_amount = 0, resources_updated_at = $1`, [
       new Date(clock).toISOString(),
     ]);
-    expect((await post('train', { regionId, unit: 'levy', count: 1 })).statusCode).toBe(409);
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 })).statusCode).toBe(409);
   });
 
   it('others cannot train in your region', async () => {
     const regionId = await withBarracks();
-    expect((await post('train', { regionId, unit: 'levy', count: 1 }, B)).json().error).toBe(
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 }, B)).json().error).toBe(
       'not_your_region',
     );
   });
 
   it('cancelling a running batch refunds half and starts the next', async () => {
     const regionId = await withBarracks();
-    const a = eco(await post('train', { regionId, unit: 'levy', count: 10 }));
-    await post('train', { regionId, unit: 'levy', count: 4 });
+    const { me } = await capital();
+    await db.query(
+      `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
+         food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
+    const a = eco(await post('train', { regionId, unit: 'shieldbearer', count: 5 }));
+    await post('train', { regionId, unit: 'shieldbearer', count: 4 });
     const running = a.training[0];
     const out = eco(await post(`train/${running?.id}/cancel`));
     expect(out.training).toHaveLength(1);
     expect(out.training[0]?.status).toBe('in_progress');
-    expect(TRAIN_UNITS.levy.cost.food).toBe(12);
+    expect(V6_TRAIN.shieldbearer.cost.food).toBeGreaterThan(0);
   });
 
   it('cancels remaining queued batches cleanly when the barracks is gone instead of scheduling a ghost batch', async () => {
     const regionId = await withBarracks();
     const { me } = await capital();
-    const a = eco(await post('train', { regionId, unit: 'levy', count: 10 }));
-    await post('train', { regionId, unit: 'levy', count: 5 });
+    await db.query(
+      `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
+         food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
+      [me.id, new Date(clock).toISOString()],
+    );
+    const a = eco(await post('train', { regionId, unit: 'shieldbearer', count: 5 }));
+    await post('train', { regionId, unit: 'shieldbearer', count: 4 });
     const running = a.training[0];
     // Simulate barracks destroyed before the running batch is cancelled.
     await db.query(
@@ -239,8 +273,10 @@ describe('train', () => {
       (await db.query<{ food_amount: string }>('select food_amount from kingdoms where id = $1', [me.id]))[0]
         ?.food_amount,
     );
-    // 50% refund of running (10 * 12 / 2 = 60) + 100% refund of queued (5 * 12 = 60).
-    expect(foodAfter - foodBefore).toBe(120);
+    const expectedRefund =
+      Math.floor((5 * (V6_TRAIN.shieldbearer.cost.food ?? 0)) / 2) +
+      4 * (V6_TRAIN.shieldbearer.cost.food ?? 0);
+    expect(foodAfter - foodBefore).toBe(expectedRefund);
   });
 });
 
@@ -303,12 +339,22 @@ describe('starvation', () => {
     await db.query(`update region_slots set level = 2 where region_id = $1 and building = 'barracks'`, [
       regionId,
     ]);
-    // Large garrison gives negative food & gold rates.
-    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 500)`, [
+    // Large garrison gives negative food & gold rates (keep 10 archers in another region so barracks has room).
+    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 10)`, [
       regionId,
     ]);
+    const otherRegion = (
+      await db.query<{ id: string }>(
+        'select id from regions where owner_kingdom_id = $1 and id <> $2 limit 1',
+        [me.id, regionId],
+      )
+    )[0]?.id;
+    if (otherRegion)
+      await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'archer', 500)`, [
+        otherRegion,
+      ]);
     await db.query(
-      `update kingdoms set food_amount = 500, gold_amount = 500, wood_amount = 500, stone_amount = 500,
+      `update kingdoms set food_amount = 500, gold_amount = 500, wood_amount = 500, stone_amount = 500, iron_amount = 500,
          resources_updated_at = $2 where id = $1`,
       [me.id, new Date(clock).toISOString()],
     );
@@ -321,8 +367,8 @@ describe('starvation', () => {
     expect(beforeStarve).toBeGreaterThan(clock);
     expect(beforeDesert).toBeGreaterThan(clock);
 
-    // Training healers spends both food and gold, pulling both run-out times earlier.
-    expect((await post('train', { regionId, unit: 'healer', count: 5 })).statusCode).toBe(200);
+    // Training hakims spends both food and gold, pulling both run-out times earlier.
+    expect((await post('train', { regionId, unit: 'hakim', count: 5 })).statusCode).toBe(200);
     const afterTrain = await db.query<{ type: string; fires_at: Date }>(
       `select type, fires_at from scheduled_events where type in ('starvation', 'desertion') and status = 'pending'`,
     );

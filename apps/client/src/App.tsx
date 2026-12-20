@@ -1,49 +1,19 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { currentAmount, describeLateGame, POINTS, RESOURCES, type ResourceId } from '@mamalik/shared';
-import { api, type MapView, type Me } from './api.ts';
+import { api, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
-import { errorMessage, formatCompact } from './format.ts';
+import { errorMessage } from './format.ts';
 import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
-import type { ArmySheet } from './screens/Army.tsx';
-import { Command } from './screens/Command.tsx';
 import { Login } from './screens/Login.tsx';
-import { Notifications } from './screens/Notifications.tsx';
-import { Account, Profile } from './screens/Profile.tsx';
+import { Profile } from './screens/Profile.tsx';
 import { Rooms } from './screens/Rooms.tsx';
 import { supabase } from './supabase.ts';
 import { PatchNotesAuto } from './updates/PatchNotesAuto.tsx';
-import { HudCanvas, type HudData, type HudView } from './ui/hud/HudCanvas.tsx';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
 import { TITLE_LEAD } from './ui/panel/shared.ts';
-import { play } from './ui/sound.ts';
-import { useKingdom } from './useKingdom.ts';
-import { ResourceDetails } from './screens/ResourceDetails.tsx';
-import { MomentNotice } from './ui/MomentNotice.tsx';
-import { useMoments } from './ui/useMoments.ts';
-import { TabBar, type TabId } from './ui/nav/TabBar.tsx';
-import { ReturnCard } from './ui/ReturnCard.tsx';
-import { useAway } from './ui/useAway.ts';
-import { summaryFromMoments, type AwayTarget } from './ui/away.ts';
-import { LiveBattle } from './replay/LiveBattle.tsx';
-import { ReplayPlayer } from './replay/ReplayPlayer.tsx';
-import { isSiegeLog } from './replay/state.ts';
-import type { MapCommand, MapSheet } from './screens/WorldMapScreen.tsx';
 
-const WorldMapScreen = lazy(() =>
-  import('./screens/WorldMapScreen.tsx').then((m) => ({ default: m.WorldMapScreen })),
-);
-// Politics (treaties, trade) is parked for v2: its screen is kept but not reachable.
-
-type Overlay =
-  | { kind: 'menu' | 'pull' }
-  | { kind: 'resource'; id: ResourceId }
-  | { kind: 'map'; sheet: MapSheet }
-  | { kind: 'command'; sheet: ArmySheet }
-  | { kind: 'replay' | 'live'; battleId: string };
-
-/** Full-screen frame used before the player has a kingdom: the screen itself is a Phaser panel. */
+/** Full-screen frame used for auth, profile, and rooms: every screen is a Phaser panel. */
 function TitleScreen({ children }: { children: ReactNode }) {
   return (
     <main className="game title-screen">
@@ -78,13 +48,6 @@ export function App() {
   const [session, setSession] = useState<Session | null | undefined>(DEMO ? ({} as Session) : undefined);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [kingdomId, setKingdomId] = useState<string | null>(null);
-  const [view, setView] = useState<HudView>('map');
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
-  const [mapCommand, setMapCommand] = useState<MapCommand | null>(null);
-
-  const [mapData, setMapData] = useState<MapView | null>(null);
-  const [mapDrawn, setMapDrawn] = useState(false);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -97,9 +60,7 @@ export function App() {
     setError(null);
     api
       .me()
-      .then((m) => {
-        setMe(m);
-      })
+      .then((m) => setMe(m))
       .catch((err: unknown) => setError(errorMessage(err)));
   }, []);
 
@@ -108,97 +69,6 @@ export function App() {
     if (playtestToken || sessionKey) loadMe();
     else setMe(null);
   }, [sessionKey, loadMe]);
-
-  const k = useKingdom(me?.player ? kingdomId : null);
-  const {
-    active: moment,
-    dismiss: dismissMoment,
-    burst,
-    clearBurst,
-  } = useMoments(k.kingdom, mapData, k.serverNow);
-  const burstSummary = useMemo(
-    () => (burst && k.kingdom ? summaryFromMoments(burst, k.kingdom) : null),
-    [burst, k.kingdom],
-  );
-  const away = useAway(k.kingdom, k.readNow, burstSummary, clearBurst);
-  const setMapSheet = useCallback((sheet: MapSheet) => {
-    setOverlay({ kind: 'map', sheet });
-  }, []);
-  const closeOverlay = () => setOverlay((current) => (current === overlay ? null : current));
-  const goAway = (target: AwayTarget) => {
-    if (target.kind === 'command') go('command');
-    else if (target.kind === 'replay' || target.kind === 'live') setOverlay(target);
-    else {
-      go('map');
-      if (target.kind === 'region') setMapCommand((c) => ({ regionId: target.regionId, n: (c?.n ?? 0) + 1 }));
-    }
-  };
-
-  const openKingdom = (id: string) => {
-    setKingdomId(id);
-    setView('map');
-    setMapDrawn(false);
-    setMapData(null);
-    setOverlay(null);
-  };
-  const go = (v: HudView) => {
-    if (view !== v) play('page');
-    setView(v);
-    setOverlay(null);
-  };
-  const onDrawn = useCallback(() => setMapDrawn(true), []);
-
-  // Never leave the player on the loading screen if the map is slow or fails.
-  useEffect(() => {
-    if (mapDrawn || !kingdomId) return;
-    const t = window.setTimeout(() => setMapDrawn(true), 25_000);
-    return () => window.clearTimeout(t);
-  }, [mapDrawn, kingdomId]);
-
-  const kingdom = k.kingdom;
-  const hud: HudData | null = useMemo(() => {
-    if (!kingdom) return null;
-    const mine = mapData?.scores.find((s) => s.kingdomId === mapData.myKingdomId);
-    const daysLeft = mapData ? Math.max(0, Math.ceil((mapData.season.endsAt - k.now) / 86_400_000)) : 0;
-    const late =
-      mapData?.lateGame && mine
-        ? describeLateGame(mapData.lateGame, mine, mapData.scores.length, mapData.myKingdomId, k.now)
-        : null;
-    return {
-      name: kingdom.name,
-      scoreLine:
-        mapData && mine
-          ? `المركز ${mine.rank} من ${mapData.scores.length} · ${mine.points} نقطة · باقي ${daysLeft} يوم${
-              mine.catchUp ? ' · مساعدة آخر الترتيب شغالة' : mine.leader ? ' · انت المتصدر' : ''
-            }`
-          : '',
-
-      scoreHelp: [
-        'إزاي بتتكسب النقط',
-        `عاصمتك مستقلة آخر الموسم: ${POINTS.independentCapital}`,
-        `كل تابع عندك: ${POINTS.perVassal}`,
-        `إقليم نادر (دهب، خيول، حديد): ${POINTS.rareRegion}`,
-        `إقليم عادي: ${POINTS.ordinaryRegion}`,
-        `كل معركة تكسبها: ${POINTS.battleWon} (${Math.round(POINTS.battleWon * (mapData?.lateGame?.leaderBountyMultiplier ?? 1.5))} لو كسبت المتصدر)`,
-        `كل ساعة تمسك فيها القلعة الكبرى: ${POINTS.citadelHour} (${POINTS.citadelHourLate} في آخر ${POINTS.citadelLateDays} أيام)`,
-        ...(late
-          ? [
-              '',
-              late.phase.ar,
-              ...[late.citadel, late.catchUp, late.leader].flatMap((l) => (l ? [l.ar] : [])),
-            ]
-          : []),
-        ...(mapData ? ['', ...mapData.scores.map((s) => `${s.rank}. ${s.name} — ${s.points}`)] : []),
-      ].join('\n'),
-      incoming: kingdom.incoming.length,
-      resources: RESOURCES.map((r) => {
-        const st = kingdom.resources[r.id];
-        const have = currentAmount(st, k.now);
-        return { id: r.id, have, cap: st.cap, label: formatCompact(have) };
-      }),
-      view,
-    };
-  }, [kingdom, mapData, k.now, view]);
 
   if (PLAYTEST_CLIENT && !playtestToken) {
     return <LoadingScreen text="Open a bot URL printed by the playtest runner" />;
@@ -233,148 +103,10 @@ export function App() {
       </TitleScreen>
     );
   }
-  if (!kingdomId) {
-    return (
-      <TitleScreen>
-        <Rooms />
-        <PatchNotesAuto />
-      </TitleScreen>
-    );
-  }
-
-  const loadingText = !kingdom ? 'بنحمّل' : view === 'map' && !mapDrawn ? 'بنفرد الخريطة' : null;
-  const dismissVisibleReturn = () => {
-    if (away.card && !loadingText && !overlay) away.dismiss();
-  };
-  const openHud = (kind: 'menu' | 'pull', open: boolean) => {
-    if (open) dismissVisibleReturn();
-    setOverlay(open ? { kind } : null);
-  };
-  const actions = {
-    onBack: () => go('map'),
-    onOpen: (next: HudView) => go(next),
-    onMenu: (open: boolean) => openHud('menu', open),
-    onPull: (open: boolean) => openHud('pull', open),
-    onResource: (id: ResourceId) => {
-      dismissVisibleReturn();
-      setOverlay((current) =>
-        current?.kind === 'resource' && current.id === id ? null : { kind: 'resource', id },
-      );
-    },
-  };
-  const onTab = (tab: TabId) => {
-    if (tab === 'more') openHud('menu', true);
-    else go(tab);
-  };
-  const menu = overlay?.kind === 'menu';
-  const pull = overlay?.kind === 'pull';
-  const replayId = overlay?.kind === 'replay' ? overlay.battleId : null;
-  const liveId = overlay?.kind === 'live' ? overlay.battleId : null;
-  const replaying = replayId ? kingdom?.battles.find((b) => b.id === replayId) : null;
-  const mapMoment = moment && 'regionId' in moment ? moment : null;
-  const sourceHidden = mapMoment && view !== 'map';
-
   return (
-    <main className="game">
-      <div className="hud-slot">
-        {hud && (
-          <HudCanvas data={{ ...hud, errorToast: k.actionError }} actions={actions} menu={menu} pull={pull} />
-        )}
-      </div>
-      <div className="stage">
-        {kingdom && (
-          <div className={`screen screen-map${view === 'map' ? '' : ' is-hidden'}`}>
-            <Suspense fallback={null}>
-              <WorldMapScreen
-                seasonId={kingdom.season.id}
-                state={k}
-                onOpenCommand={() => go('command')}
-                onMapData={setMapData}
-                onDrawn={onDrawn}
-                moment={view === 'map' ? mapMoment : null}
-                command={mapCommand}
-                sheet={overlay?.kind === 'map' && view === 'map' ? overlay.sheet : null}
-                setSheet={setMapSheet}
-                closeSheet={closeOverlay}
-              />
-            </Suspense>
-          </div>
-        )}
-        {view !== 'map' && (
-          <div key={view} className={`screen screen-${view} page`}>
-            <Suspense fallback={<LoadingScreen text="بنفرد المشهد" />}>
-              {view === 'command' && kingdom && (
-                <Command
-                  state={k}
-                  kingdomId={kingdom.id}
-                  sheet={overlay?.kind === 'command' ? overlay.sheet : null}
-                  setSheet={(sheet) => setOverlay({ kind: 'command', sheet })}
-                  closeSheet={closeOverlay}
-                />
-              )}
-
-              {view === 'alerts' && <Notifications />}
-              {view === 'profile' && (
-                <Account me={me} onOpenKingdom={openKingdom} currentKingdomId={kingdomId} />
-              )}
-            </Suspense>
-          </div>
-        )}
-        <div key={`fade-${view}`} className="scene-fade" aria-hidden />
-        <LoadingOverlay text={loadingText} />
-        {kingdom && moment && !loadingText && (
-          <MomentNotice
-            key={moment.id}
-            kingdom={kingdom}
-            moment={moment}
-            onClose={dismissMoment}
-            {...(sourceHidden ? { onShowSource: () => go('map') } : {})}
-          />
-        )}
-        {kingdom && away.card && !loadingText && !overlay && (
-          <ReturnCard summary={away.card} onGo={goAway} onClose={away.dismiss} />
-        )}
-        {kingdom && overlay?.kind === 'resource' && (
-          <ResourceDetails kingdom={kingdom} resource={overlay.id} now={k.now} onClose={closeOverlay} />
-        )}
-      </div>
-      <div className="tab-slot">
-        {kingdom && (
-          <TabBar data={{ view, incoming: kingdom.incoming.length, more: menu }} actions={{ onTab }} />
-        )}
-      </div>
-      {liveId && (
-        <LiveBattle
-          battleId={liveId}
-          role={kingdom?.liveBattles.find((b) => b.id === liveId)?.role ?? 'defender'}
-          onClose={closeOverlay}
-        />
-      )}
-      {replaying && isSiegeLog(replaying.log) && (
-        <ReplayPlayer
-          key={replaying.id}
-          log={replaying.log}
-          neutralDefender={replaying.role === 'attacker' && replaying.opponentName === null}
-          role={replaying.role}
-          title={replaying.regionName}
-          onClose={closeOverlay}
-        />
-      )}
-    </main>
+    <TitleScreen>
+      <Rooms />
+      <PatchNotesAuto />
+    </TitleScreen>
   );
-}
-
-/** Keeps the loading screen up for a moment after it is done so it fades out instead of cutting. */
-function LoadingOverlay({ text }: { text: string | null }) {
-  const [shown, setShown] = useState<string | null>(text);
-  useEffect(() => {
-    if (text) {
-      setShown(text);
-      return;
-    }
-    const t = window.setTimeout(() => setShown(null), 450);
-    return () => window.clearTimeout(t);
-  }, [text]);
-  if (!shown) return null;
-  return <LoadingScreen text={shown} leaving={!text} />;
 }

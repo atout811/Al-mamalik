@@ -6,9 +6,7 @@ import {
   NORMAL_CLOCK,
   realHoursMs,
   realRate,
-  seasonCombatV2,
-  seasonCombatV3,
-  seasonCombatV4,
+  seasonCombatV6,
   seasonRealMs,
   seasonSettingsFrom,
   validateSeasonSettings,
@@ -37,20 +35,10 @@ describe('season clock', () => {
 
   it('validates what the owner sends', () => {
     expect(validateSeasonSettings({ days: 7, speed: 8, truce: false })).toBeNull();
-    expect(
-      validateSeasonSettings({ days: 7, speed: 8, truce: false, combatV2: true, combatV3: true }),
-    ).toBeNull();
     expect(validateSeasonSettings({ days: 22 })).toBe('bad_days');
     expect(validateSeasonSettings({ days: 2.5 })).toBe('bad_days');
     expect(validateSeasonSettings({ speed: 3 })).toBe('bad_speed');
-    expect(validateSeasonSettings({ combatV2: 'yes' })).toBe('bad_combat_v2');
-    expect(validateSeasonSettings({ combatV3: 'yes' })).toBe('bad_combat_v3');
-    expect(seasonCombatV2({ combatV2: true })).toBe(true);
-    expect(seasonCombatV2({})).toBe(false);
-    expect(seasonCombatV3({ combatV3: true })).toBe(true);
-    expect(seasonCombatV3({})).toBe(false);
-    expect(seasonCombatV4({ combatV4: true })).toBe(true);
-    expect(seasonCombatV4({})).toBe(false);
+    expect(seasonCombatV6({})).toBe(true);
   });
 
   it('scales durations and rates by the speed', () => {
