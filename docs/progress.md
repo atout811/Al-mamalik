@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **2026-12-20 · Owner-authorized deploy branch merge.** Pushed `fde7195` from `codex/merge-hex-motion` to `origin/codex/deploy-playtest` and verified the remote ref. This supersedes the local-only status of the V6 motion and Hex entries below. V6 remains the client replay. Hex is a standalone lab, not the production simulator. Next check the merged replay on a phone and confirm hosting separately.
+
 - **2026-12-20 V6 weight, spacing and cavalry** — Continued locally in the same uncommitted footwork tree below. Compare Downloads/Mamalik-impact-review.mp4 (previous footwork left, new right, then 3× slower details) and Mamalik-forest7-impact.mp4. Next check on a real phone. No sim changes or deployment.
 
 - **2026-12-20 V6 replay footwork** — Local uncommitted `codex/v6-footing` at `../Mamalik-footing`, based on deploy `5ccad40` plus a copy of the unmerged Claude motion work below. Its comparison MP4 matched the owner's file byte for byte. Client only. Client typecheck and pnpm exec vitest run apps/client/src --testTimeout=20000 passed (1514/1514). Rendered the 26.8 s battle and a normal/half-speed comparison under Downloads (Mamalik-forest7-footwork.mp4 and Mamalik-footwork-comparison.mp4). Next check the forest-7 comparison on a real phone, especially fast turns and horse charges. No merge or push.
@@ -693,6 +695,8 @@ read-only in this session. Use the Claude agent definition as the canonical inst
 Codex reviewer until the mirror can be added. No game code or rules changed.
 
 ## Where we are (2026-12-01): design v2 reset
+
+- 2026-12-20 — Integrated Claude motion `3e31206`, V6 footwork `806d9b2` and Hex lab `2946768` at `fde7195`. Lab TypeScript now uses repository dependencies. Passed pnpm typecheck, client build, isolated client Vitest (1516/1516), lab tsc, node build.ts and node --test sim.test.ts motion.test.ts (16/16). Merged lab Chrome replay matched the guarded log. Full pnpm exec vitest run --testTimeout=30000 --maxWorkers=5 reported 2638 passed and four opt-in DUEL_MATRIX tests skipped, then exited 1 on a Vitest worker onTaskUpdate RPC timeout.
 
 - 2026-12-20 — Client replayV6 figureMotionV6, ReplaySceneV6 and logPlayback separate crowded poses before boot placement, keep feet planted through mirrors, align shots and charge contacts, distinguish blocked horses from actual movement, add hoof dust and weighted recoil. Forest-7 at 390×844, 50 ms samples of visible living pairs under 28 CSS px between token centres fell from 637 to 1 out of 87,288 (a proximity measure, not silhouette intersections). Same boot check as below averaged 0.035 px over 4,896 pairs. Client typecheck and pnpm exec vitest run apps/client/src --testTimeout=20000 passed 1516/1516, including replay 36/36. Added missing-sample checks and verified ESLint on figureMotionV6, its test, ReplaySceneV6 and logPlayback. Crowded artwork can still overlap.
 
