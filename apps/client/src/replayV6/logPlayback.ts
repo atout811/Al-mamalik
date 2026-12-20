@@ -18,8 +18,6 @@ export interface UnitSample {
   readonly travel: number;
   /** True while the unit is walking (a one-frame stop inside a walk still counts). */
   readonly moving: boolean;
-  /** ms since the current walk began: drives the walk clip at its own pace, so the legs never race or freeze. */
-  readonly walkMs: number;
 }
 
 export interface Track {
@@ -151,7 +149,6 @@ export function sampleAt(log: CombatV6Log, track: Track, at: number): UnitSample
       faceLeft: (flags & COMBAT_V6_FLAG.faceLeft) !== 0,
       travel: lerp(tr0[u] ?? 0, tr1[u] ?? 0, kk),
       moving: alive && !jump && from >= 0,
-      walkMs: alive && from >= 0 ? Math.max(0, at - from) : 0,
     };
   });
 }
@@ -203,34 +200,23 @@ export interface HitFlash {
   /** 0..1, 0 = just hit */
   readonly age: number;
 }
-export interface Lunge {
-  readonly unit: number;
-  /** unit vector towards the target */
-  readonly dx: number;
-  readonly dy: number;
-  /** 0..1 through the swing */
-  readonly k: number;
-}
-
 export interface Moments {
   readonly projectiles: Projectile[];
   readonly skills: SkillMoment[];
   readonly zones: ZoneView[];
   readonly remains: Remains[];
   readonly hits: HitFlash[];
-  readonly lunges: Lunge[];
 }
 
 export const REMAINS_MS = 2500;
 export const HIT_FLASH_MS = 220;
 export const SKILL_BANNER_MS = 1100;
-const SWING_MS = 260;
 /** Longest event lifetime we look back for (zones can last long, so they are scanned separately). */
 const LOOKBACK_MS = 3000;
 
-/** Everything that is mid-flight at time `at`: projectiles, skills, zones, remains, hit flashes, melee lunges. */
+/** Everything that is mid-flight at time `at`: projectiles, skills, zones, remains, hit flashes. */
 export function momentsAt(log: CombatV6Log, at: number): Moments {
-  const out: Moments = { projectiles: [], skills: [], zones: [], remains: [], hits: [], lunges: [] };
+  const out: Moments = { projectiles: [], skills: [], zones: [], remains: [], hits: [] };
   const ev = log.events;
   const start = firstEventAt(ev, at - Math.max(LOOKBACK_MS, REMAINS_MS));
   for (let i = start; i < ev.length; i += 1) {
@@ -245,9 +231,6 @@ export function momentsAt(log: CombatV6Log, at: number): Moments {
             k: e.hitT > e.t ? (at - e.t) / (e.hitT - e.t) : 1,
             side: e.s,
           });
-        } else if (!e.ranged && at - e.t < SWING_MS) {
-          const d = Math.hypot(e.tx - e.fx, e.ty - e.fy) || 1;
-          out.lunges.push({ unit: e.s, dx: (e.tx - e.fx) / d, dy: (e.ty - e.fy) / d, k: (at - e.t) / SWING_MS });
         }
         if (at >= e.hitT && at - e.hitT < HIT_FLASH_MS)
           out.hits.push({ target: e.target, age: (at - e.hitT) / HIT_FLASH_MS });
@@ -294,54 +277,4 @@ export const MAX_STEP_MS = 100;
 /** The new playback time after `deltaMs` of wall time at `speed`; stops at the end. */
 export function advance(t: number, deltaMs: number, speed: number, end: number): number {
   return Math.min(end, t + Math.min(MAX_STEP_MS, Math.max(0, deltaMs)) * speed);
-}
-
-export type ActionKind = 'attack' | 'skill' | 'hit' | 'death';
-export interface UnitAction {
-  readonly kind: ActionKind;
-  /** ms since the action started */
-  readonly ms: number;
-}
-
-/** Looks this far back for an action still being animated (the longest clip is under a second). */
-const ACTION_LOOKBACK_MS = Math.max(1200, REMAINS_MS);
-const ACTION_HOLD_MS = 400;
-
-/**
- * What each fighter is doing at `at` for the character animation: its latest swing / shot / skill cast, a hit taken,
- * or its death. Later actions replace earlier ones; a death always wins. The scene picks the clip and decides when
- * an action's clip is over.
- */
-export function actionsAt(log: CombatV6Log, at: number): Map<number, UnitAction> {
-  const out = new Map<number, UnitAction>();
-  const ev = log.events;
-  const set = (unit: number, kind: ActionKind, t: number) => {
-    const cur = out.get(unit);
-    if (cur?.kind === 'death') return;
-    // A hit does not cut a swing or a cast that is still young.
-    if (kind === 'hit' && cur && cur.kind !== 'hit' && cur.ms < ACTION_HOLD_MS) return;
-    out.set(unit, { kind, ms: at - t });
-  };
-  for (let i = firstEventAt(ev, at - ACTION_LOOKBACK_MS); i < ev.length; i += 1) {
-    const e = ev[i]!;
-    if (e.t > at) break;
-    switch (e.kind) {
-      case 'attack':
-        set(e.s, 'attack', e.t);
-        if (at >= e.hitT) set(e.target, 'hit', e.hitT);
-        break;
-      case 'hit':
-        set(e.target, 'hit', e.t);
-        break;
-      case 'skill':
-        set(e.s, 'skill', e.t);
-        break;
-      case 'death':
-        out.set(e.s, { kind: 'death', ms: at - e.t });
-        break;
-      default:
-        break;
-    }
-  }
-  return out;
 }

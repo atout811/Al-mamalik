@@ -3,10 +3,10 @@
  * The sim already decided everything; this only draws `logPlayback.ts` samples: fighters walking between 400 ms frames,
  * HP bars, projectiles, skill rings and banners, fire/rain zones, hit flashes, death remains for 2.5 s, a terrain
  * banner at the start and a winner beat plus the result card at the end. Fighters are the character atlases
- * (`formation/characterArt.ts`, clips picked by `actionsAt`); the step 7 placeholder disc is the fallback when the art
- * is missing. Touch targets are at least 48 px.
+ * (`formation/characterArt.ts`) moved by `figureMotionV6.ts`: one drawing cut into body and legs while standing and
+ * walking, drawn poses for swings, casts and falls. The step 7 placeholder disc is the fallback when the art is missing. Touch targets are at least 48 px.
  *
- * Feel (docs/characters/art-style.md): a short hit-stop on every death and skill cast, projectiles that travel from
+ * Feel (docs/characters/art-style.md): a short slow beat on deaths and heavy skills, projectiles that travel from
  * the shooter to the target between `t` and `hitT`, a lunge on melee swings, remains left where a fighter fell.
  */
 import Phaser from 'phaser';
@@ -15,13 +15,18 @@ import { arDigits } from '../digits.ts';
 import { drawFighterToken, UNIT_FILL } from '../formation/FormationSceneV6.ts';
 import {
   artKey,
-  clipMs,
+  clipFrame,
+  clipTiming,
   FOOT_Y,
   frameAt,
   hasCharacterArt,
+  hasRig,
   loadCharacterArt,
   makeRedTeam,
-  type ClipName,
+  mirrored,
+  rigBoots,
+  rigFrame,
+  rigTexture,
   type View,
 } from '../formation/characterArt.ts';
 import { figureSize } from '../formation/fighterToken.ts';
@@ -32,7 +37,6 @@ import {
   buildTrack,
   logDuration,
   momentsAt,
-  actionsAt,
   REMAINS_MS,
   sampleAt,
   SKILL_BANNER_MS,
@@ -40,6 +44,20 @@ import {
   walkBob,
   type Track,
 } from './logPlayback.ts';
+import {
+  breathAt,
+  buildHits,
+  buildMotion,
+  buildPoses,
+  FOOT_REACH,
+  footAt,
+  hitAt,
+  motionAt,
+  poseAt,
+  type FigureState,
+  type HitState,
+  type PoseState,
+} from './figureMotionV6.ts';
 import type { ResultCardV6 } from './resultV6.ts';
 import { TERRAIN_GROUND } from './terrainInfo.ts';
 
@@ -50,8 +68,10 @@ export const CONTROLS = 84;
 const PAD = 14;
 const INTRO_MS = 1900;
 const END_BEAT_MS = 1500;
-/** Playback freezes this long on a death or a skill cast. */
+/** Playback slows for this long (never freezes) on a death or a heavy blow: Haddam's sweep, Barq's charge. */
 export const HIT_STOP_MS = 80;
+const HIT_STOP_SPEED = 0.3;
+const HEAVY_SKILLS: ReadonlySet<string> = new Set(['sweep', 'charge']);
 const BTN = 52;
 const GOLD = 0xf2c14e;
 
@@ -71,9 +91,23 @@ interface UnitView {
   r: number;
   /** The character figure when the art is loaded (else the token is the placeholder disc). */
   fig?: Phaser.GameObjects.Image;
+  /** The same fighter as body + legs, for standing and walking (not for Barq). */
+  rig?: Rig;
   unit: V6Unit;
   view: View;
 }
+
+interface Rig {
+  root: Phaser.GameObjects.Container;
+  legs: readonly [Phaser.GameObjects.Image, Phaser.GameObjects.Image];
+  body: Phaser.GameObjects.Image;
+  boots: readonly [number, number];
+}
+
+/** Frame units (the art's 128 px square): where the body hangs on the hips, and the line under the feet. */
+const FRAME = 128;
+const HIP_Y = 98;
+const SOLE_Y = FOOT_Y * FRAME;
 
 /** Defender (red, top-left) faces the camera; the attacker (teal, bottom-right) is seen from behind. */
 const SIDE_TEAM = { defender: 'red', attacker: 'teal' } as const;
@@ -87,6 +121,9 @@ export class ReplaySceneV6 extends Phaser.Scene {
   private fy0 = 0;
   private track!: Track;
   private end = 0;
+  private motion!: ReturnType<typeof buildMotion>;
+  private poses!: ReturnType<typeof buildPoses>;
+  private hits!: ReturnType<typeof buildHits>;
   private t = 0;
   private speed: (typeof SPEEDS)[number] = 1;
   private playing = true;
@@ -135,6 +172,13 @@ export class ReplaySceneV6 extends Phaser.Scene {
     const { log } = this.opts;
     this.track = buildTrack(log);
     this.end = logDuration(log);
+    this.motion = buildMotion(log, this.track);
+    this.hits = buildHits(log, this.motion);
+    this.poses = buildPoses(log, (u, clip) => {
+      const unit = log.units[u]!;
+      const type = unit.type as V6Unit;
+      return hasCharacterArt(this, type) ? clipTiming(this, type, SIDE_VIEW[unit.side], clip) : { frames: 3, contact: 1 };
+    });
     const availH = this.h - HEADER - CONTROLS - PAD;
     const a = log.arena;
     this.s = Math.max(1.5, Math.min((this.w - PAD * 2) / a.width, availH / a.height));
@@ -157,7 +201,12 @@ export class ReplaySceneV6 extends Phaser.Scene {
           .setOrigin(0.5, FOOT_Y)
           .setDisplaySize(size, size);
         const token = this.add.container(0, 0, [ring, fig]);
-        this.views.push({ token, r, fig, unit, view });
+        const v: UnitView = { token, r, fig, unit, view };
+        if (hasRig(this, unit)) {
+          v.rig = this.makeRig(unit, view, SIDE_TEAM[u.side], size);
+          token.add(v.rig.root);
+        }
+        this.views.push(v);
       } else {
         const token = drawFighterToken(this, unit, u.level, { r, ring: SIDE_COLOR[u.side], badge: false });
         this.views.push({ token, r, unit, view });
@@ -180,6 +229,40 @@ export class ReplaySceneV6 extends Phaser.Scene {
     this.render(0);
     // DEV hook for headless checks (`window.__replayV6`).
     if (import.meta.env.DEV) (window as unknown as { __replayV6?: unknown }).__replayV6 = this;
+  }
+
+  /** Body and legs in frame units inside one scaled container, feet on (0, 0). */
+  private makeRig(unit: V6Unit, view: View, team: 'red' | 'teal', size: number): Rig {
+    const boots = rigBoots(this, unit, view);
+    const part = (name: 'body' | 'legL' | 'legR', px: number, py: number) =>
+      this.add.image(0, 0, rigTexture(team), rigFrame(unit, view, name)).setOrigin(px / FRAME, py / FRAME);
+    const legs = [part('legL', boots[0], SOLE_Y), part('legR', boots[1], SOLE_Y)] as const;
+    const body = part('body', FRAME / 2, HIP_Y);
+    const root = this.add.container(0, 0, [legs[0], legs[1], body]).setScale(size / FRAME);
+    return { root, legs, body, boots };
+  }
+
+  /** Standing and walking: planted feet that step with the ground covered, a body that breathes, dips and leans. */
+  private moveRig(rig: Rig, m: FigureState, walk: number, flip: number, breath: number, hit: HitState | null) {
+    const k = rig.root.scaleY;
+    const reach = (FOOT_REACH * this.s) / k;
+    rig.legs.forEach((leg, i) => {
+      const f = footAt(m.phase + i * 0.5);
+      // Walking brings the feet in under the body (most when it goes sideways); standing puts them back on their drawn marks.
+      const base = (rig.boots[i]! - FRAME / 2) * (1 - (0.12 + 0.3 * Math.abs(m.dirX)) * walk);
+      leg.setPosition(
+        base + f.along * reach * m.dirX * flip * walk,
+        (f.along * reach * m.dirY * 0.4 - f.lift * 9) * walk,
+      );
+      leg.setRotation(f.lift * 0.22 * m.dirX * flip * walk);
+    });
+    // The body is highest as one foot passes the other and lowest when both are down.
+    const dip = Math.cos(m.phase * Math.PI * 4);
+    const still = 1 - walk;
+    rig.body.setPosition(0, HIP_Y - SOLE_Y + dip * 1.6 * walk);
+    rig.body.setScale(1 + breath * 0.004 * still, 1 + breath * 0.013 * still);
+    const recoil = hit ? hit.push * (hit.heavy ? 0.13 : 0.07) * Math.sign(hit.dirX || 1) * flip : 0;
+    rig.body.setRotation((0.05 * m.dirX * flip + Math.sin(m.phase * Math.PI * 2) * 0.025) * walk + recoil);
   }
 
   // ------------------------------------------------------------------ geometry
@@ -576,21 +659,86 @@ export class ReplaySceneV6 extends Phaser.Scene {
       return;
     }
     this.holdUntil -= delta;
-    if (this.holdUntil > 0) return;
     const prev = this.t;
-    this.t = advance(this.t, delta, this.speed, this.end);
+    this.t = advance(this.t, delta * (this.holdUntil > 0 ? HIT_STOP_SPEED : 1), this.speed, this.end);
     if (this.crossed(prev, this.t)) this.holdUntil = HIT_STOP_MS;
     this.render(this.t);
     if (this.t >= this.end) this.enterEnd();
   }
 
-  /** A death or a skill cast happened in (from, to]: freeze for a moment. */
+  /** A death or a heavy skill happened in (from, to]: slow down for a moment. */
   private crossed(from: number, to: number): boolean {
     for (const e of this.opts.log.events) {
       if (e.t > to) break;
-      if (e.t > from && (e.kind === 'death' || e.kind === 'skill')) return true;
+      if (e.t > from && (e.kind === 'death' || (e.kind === 'skill' && HEAVY_SKILLS.has(e.skill)))) return true;
     }
     return false;
+  }
+
+  /** One fighter's drawing for this moment: the body + legs, or a drawn pose, shifted by its blow or the hit it takes. */
+  private drawFigure(
+    v: UnitView,
+    i: number,
+    mo: FigureState,
+    pose: PoseState | null,
+    hit: HitState | null,
+    clock: number,
+    fellMs: number | undefined,
+    winner: boolean,
+  ) {
+    const fig = v.fig!;
+    const ended = this.mode === 'end';
+    // Nobody is left mid-step when the battle stops.
+    const walk = ended ? mo.walk * Math.max(0, 1 - this.modeAt / 250) : mo.walk;
+    const breath = breathAt(clock, i);
+    const flip = mirrored(v.view, mo.turn < 0) ? -1 : 1;
+    const size = figureSize(v.r) * (v.unit === 'cavalry' ? 1.12 : 1);
+    const k = size / FRAME;
+    // Turning: the figure narrows and opens again on the other side.
+    const wide = Math.max(0.5, Math.abs(mo.turn));
+    let frame: string | null = null;
+    let tall = 1;
+    if (fellMs !== undefined) frame = frameAt(this, v.unit, v.view, 'death', fellMs);
+    else if (ended && winner) {
+      // One raised-arms pose, held: not a loop.
+      frame = clipFrame(this, v.unit, v.view, 'victory', this.modeAt < 220 ? 0 : 1);
+      tall = 1 + breath * 0.01;
+    } else if (pose) frame = clipFrame(this, v.unit, v.view, pose.clip, pose.frame);
+    else if (hit?.heavy && walk < 0.4) frame = clipFrame(this, v.unit, v.view, 'hit', hit.push > 0.5 ? 0 : 1);
+    else if (!v.rig) {
+      const p = mo.phase - Math.floor(mo.phase);
+      frame = walk > 0.35 ? clipFrame(this, v.unit, v.view, 'walk', Math.floor(p * 6)) : `${v.view}_idle_0`;
+      tall = 1 + breath * 0.009 * (1 - walk);
+    }
+    // Blow and recoil, in screen pixels.
+    let dx = 0;
+    let dy = 0;
+    if (pose && fellMs === undefined) {
+      dx += pose.dirX * pose.push * 5;
+      dy += pose.dirY * pose.push * 5;
+    }
+    if (hit && fellMs === undefined) {
+      const far = hit.heavy ? 4 : 3;
+      dx += hit.dirX * hit.push * far;
+      dy += hit.dirY * hit.push * far;
+    }
+    const flash = !!hit?.flash && fellMs === undefined;
+    const tint = (o: Phaser.GameObjects.Image) =>
+      flash ? o.setTint(0x8c8478).setTintMode(Phaser.TintModes.ADD) : o.clearTint().setTintMode(Phaser.TintModes.MULTIPLY);
+    const useRig = frame === null && !!v.rig;
+    fig.setVisible(!useRig);
+    v.rig?.root.setVisible(useRig);
+    if (useRig) {
+      const rig = v.rig!;
+      rig.root.setPosition(dx, dy).setScale(k * wide * flip, k);
+      this.moveRig(rig, mo, walk, flip, breath, hit);
+      tint(rig.body);
+      rig.legs.forEach(tint);
+    } else {
+      fig.setFrame(frame ?? `${v.view}_idle_0`).setPosition(dx, dy);
+      fig.setScale(k * wide * flip, k * tall);
+      tint(fig);
+    }
   }
 
   private render(t: number) {
@@ -617,57 +765,33 @@ export class ReplaySceneV6 extends Phaser.Scene {
       this.remains.fillStyle(0x1b1410, 0.35 * a).fillEllipse(x, y + 3, 24, 10);
       this.remains.lineStyle(3, SIDE_COLOR[side], 0.85 * a).lineBetween(x - 6, y - 4, x + 6, y + 4).lineBetween(x + 6, y - 4, x - 6, y + 4);
     });
-    const lunge = new Map(m.lunges.map((l) => [l.unit, l]));
-    const actions = actionsAt(log, t);
-    const fallen = new Map(m.remains.map((r) => [r.unit, r]));
+    // The battle clock has stopped by the result: the last one hit still finishes its fall, the standing keep breathing.
+    const fallen = new Map(m.remains.map((r) => [r.unit, r.age + (this.mode === 'end' ? this.modeAt : 0)]));
+    const clock = t + (this.mode === 'end' ? this.modeAt : 0);
     samples.forEach((sm, i) => {
       const v = this.views[i]!;
       const u = log.units[i]!;
-      const act = actions.get(i);
-      if (v.fig) {
-        // Fallen: the death clip plays where the fighter fell, then it fades with the remains.
-        const fell = fallen.get(i);
-        // The death event lands between two stored frames: show the fall from that moment, where it happened,
-        // not the walk on to the next frame and a hop back.
-        if (fell) {
-          v.fig.setFrame(frameAt(this, v.unit, v.view, 'death', fell.age));
-          v.fig.setFlipX(sm.faceLeft);
-          const x = this.px(fell.x);
-          // Same feet offset as the living figure, so the fall starts where it stood.
-          const y = this.py(fell.y) + v.r * 0.6;
-          v.token.setVisible(true).setPosition(x, y).setDepth(90 + y / 10).setAlpha(1 - Math.max(0, fell.age - 1200) / (REMAINS_MS - 1200));
-          (v.token.list[0] as Phaser.GameObjects.Graphics | undefined)?.setVisible(false);
-          return;
-        }
-        v.token.setAlpha(1);
-        (v.token.list[0] as Phaser.GameObjects.Graphics | undefined)?.setVisible(true);
-        let clip: ClipName = sm.moving ? 'walk' : 'idle';
-        let ms = sm.moving ? sm.walkMs : t + i * 170;
-        // A hit while walking keeps the walk (the white flash shows the hit): a hit pose that slides looks wrong.
-        const hitWhileWalking = act?.kind === 'hit' && sm.moving;
-        if (act && act.kind !== 'death' && !hitWhileWalking && act.ms < clipMs(this, v.unit, v.view, act.kind)) {
-          clip = act.kind;
-          ms = act.ms;
-        } else if (this.mode === 'end' && sm.alive && u.side === log.summary.winner) {
-          clip = 'victory';
-          ms = this.modeAt;
-        }
-        v.fig.setFrame(frameAt(this, v.unit, v.view, clip, ms, clip === 'victory' ? true : undefined));
-        v.fig.setFlipX(sm.faceLeft);
+      const mo = motionAt(this.motion[i]!, t);
+      const pose = poseAt(this.poses[i]!, t);
+      const hit = hitAt(this.hits[i]!, t);
+      const fell = fallen.get(i);
+      if (v.fig) this.drawFigure(v, i, mo, pose, hit, clock, fell, sm.alive && u.side === log.summary.winner);
+      const ring = v.token.list[0] as Phaser.GameObjects.Graphics | undefined;
+      if (v.fig && fell !== undefined) {
+        // The fall plays where the fighter stood (its path ends on the death event), then it fades with the remains.
+        const y = this.py(mo.y) + v.r * 0.6;
+        v.token.setVisible(true).setPosition(this.px(mo.x), y).setDepth(90 + y / 10);
+        v.token.setAlpha(Math.max(0, 1 - Math.max(0, fell - 1200) / (REMAINS_MS - 1200)));
+        ring?.setVisible(false);
+        return;
       }
-      v.token.setVisible(sm.alive);
+      v.token.setAlpha(1).setVisible(sm.alive);
+      ring?.setVisible(true);
       if (!sm.alive) return;
-      let x = this.px(sm.x);
-      let y = this.py(sm.y) - (v.fig ? 0 : walkBob(sm.travel, sm.moving) * this.s * 0.6);
-      const l = lunge.get(i);
-      if (l) {
-        const push = Math.sin(l.k * Math.PI) * 5;
-        x += l.dx * push;
-        y += l.dy * push;
-      }
+      const x = this.px(mo.x);
+      const y = this.py(mo.y) - (v.fig ? 0 : walkBob(sm.travel, sm.moving) * this.s * 0.6);
       // The art stands with its feet a little below the sample point, so its body sits on the point.
       v.token.setPosition(x, v.fig ? y + v.r * 0.6 : y).setDepth(100 + y / 10);
-      v.token.setScale(sm.faceLeft ? 1 : 1);
       // HP bar above, mana bar below it.
       const bw = Math.max(20, v.r * 2);
       const bx = x - bw / 2;
@@ -688,7 +812,8 @@ export class ReplaySceneV6 extends Phaser.Scene {
     // Hit flashes, projectiles, skill rings.
     m.hits.forEach((h) => {
       const sm = samples[h.target];
-      if (!sm) return;
+      // A figure flashes itself (`drawFigure`); the disc gets a white one over it.
+      if (!sm || this.views[h.target]?.fig) return;
       fx.fillStyle(0xffffff, 0.7 * (1 - h.age)).fillCircle(this.px(sm.x), this.py(sm.y), (this.views[h.target]?.r ?? 10) * (1 + h.age * 0.4));
     });
     m.projectiles.forEach((p) => {
