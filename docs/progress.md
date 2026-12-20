@@ -835,6 +835,34 @@ Need a proposal and Hesham's approval first (rules and balance):
 - [ ] Loot that matters and a use for gold (at cap on most days).
 - [ ] Fewer, weightier battles (209 in one 7-day season with 4 players).
 
+### 2026-12-20 review of Milestone 1 "Arabian Dawn" in progress (findings only; order below is a recommendation)
+
+Read: Gemini's V3 blueprint and decision brief, and the uncommitted code on `feat/m1-arabian-fantasy-gate0` (main checkout)
+as it was that day. Simulated with 300 seeds per match-up; the map was seen once in the local client at 390x844. No phone test.
+
+- Good: three eras, gradual unlocks, banked ruin charges (cap 2, +1 per 12 h), and parking the new characters for M2.
+- Simulated: ruins are too easy. The brief says 12v12, but `config/ruins.ts` has 6-7 guardians. Five auto formations of 12
+  (level 1 and 2) won 100% in almost every case; the lowest was 83% (12 archers, level 1, `djinn_crucible`).
+- Simulated, the mirror army of `loadoutV12.test.ts`, level 2, trap in column 3: the attacker wins 15% with no loadout, against
+  the brief's 45-55% target. `mirror_ward` lowers it to 6%, `oil_rune` gives 9-16% by row, `quicksand_sigil` stays at 15%.
+  Defender relics `mirage_veil` and `ember_banner` raise the attacker to 24%.
+- Observed: the relic balance test allows an 18% swing while the brief says 15%. From a 15% base, a relic that always loses
+  still passes. It tests attacker relics only; traps have no balance test.
+- Observed: traps and relics would sit on the formation board that still has the bugs listed above.
+- Hypothesis: ruin charges are fair for busy players, but do not change the visits gap in wars between players.
+- Observed: new buildings look much better, but the ground texture visibly repeats and biome borders are hard straight lines,
+  unlike the approved mockup.
+- Observed: eras, ruins and loadouts are not wired to the server or any screen yet. `GDD.md` and `visual-language.md` still
+  describe the old rules and look.
+
+Recommended order:
+
+- [ ] Commit the M1 work; update `GDD.md` and `visual-language.md` to the approved decisions.
+- [ ] Fix the formation board before adding traps and relics to it.
+- [ ] Make ruin guardians a real puzzle, then wire eras and ruins and playtest them on their own.
+- [ ] Then trap + relic, with balance tests near a 50% base, for both sides and for every trap.
+- [ ] Fix the ground repetition and biome borders. Leave AI video animation of buildings for later.
+
 - 2026-12-15 observed: local ComfyUI FLUX.2 klein, node art-src/lab/tools/gen.mjs all 1 215 (hybrid run separately), tools/cutout.py and board.cjs from main checkout cwd with swordsman worktree actions. The initial diorama baseline was incorrect and removed from board.cjs. Six stills reviewed at 204 and 64/48 px max dimension. Generated guard omitted sword. No phone or motion validation.
 - 2026-12-15 observed: four-player local playtest 3178/5198 at 11ac6ea, bot1 Chrome 390x844. SeasonMapScene.ts uses owner castle + separate flag, gate, dome and banner. From art-src/lab run node map.cjs, trial.cjs, study.cjs then compare.cjs individually. Two browser-only overlay experiments beside unmodified baseline. No deploy.
 - 2026-12-15 observed: generated two castle/house pairs locally via node tools/bud.mjs all 1 459 and node tools/wing.mjs all 1 460 in art-src/lab. cutout.py --pixel 64/32, node fantasy.cjs then node worlds.cjs. Verified 390x844 season renders with adjusted flag anchors and existing settlement locations. Browser-only, blue samples only.
