@@ -5,6 +5,13 @@
  */
 import { COMBAT_V6_FLAG, type CombatV6Event, type CombatV6Log } from '@mamalik/shared';
 
+/** Valid compact logs have one row per unit in every frame. Fail at a missing row or
+ * sample instead of propagating undefined through the geometry as NaN. */
+export function required<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error('Missing V6 replay data');
+  return value;
+}
+
 export interface UnitSample {
   readonly x: number;
   readonly y: number;
@@ -68,7 +75,7 @@ export function buildTrack(log: CombatV6Log, maxStep = TELEPORT_STEP): Track {
       t.push((prevT?.[u] ?? 0) + (d <= maxStep ? d : 0));
       const walking = seg(f, u) || (f > 0 && seg(f - 1, u) && seg(f + 1, u));
       const before = prevW?.[u] ?? -1;
-      w.push(walking ? (before >= 0 ? before : log.frames[f]![0]) : -1);
+      w.push(walking ? (before >= 0 ? before : required(log.frames[f])[0]) : -1);
     }
     travel.push(t);
     walkFrom.push(w);
@@ -83,7 +90,7 @@ export function frameIndexAt(log: CombatV6Log, at: number): number {
   let hi = f.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (f[mid]![0] <= at) lo = mid;
+    if (required(f[mid])[0] <= at) lo = mid;
     else hi = mid - 1;
   }
   return lo;
@@ -111,17 +118,17 @@ const hermite = (p0: number, m0: number, p1: number, m1: number, k: number): num
 /** Every unit's state at time `at` ms, clamped to the log. Paths are smooth curves through the stored frames. */
 export function sampleAt(log: CombatV6Log, track: Track, at: number): UnitSample[] {
   const i = frameIndexAt(log, Math.max(0, at));
-  const [t0, a] = log.frames[i]!;
+  const [t0, a] = required(log.frames[i]);
   const next = log.frames[i + 1];
   const [t1, b] = next ?? [t0, a];
   const before = log.frames[i - 1]?.[1];
   const after = log.frames[i + 2]?.[1];
   const k = next && t1 > t0 ? Math.min(1, Math.max(0, (at - t0) / (t1 - t0))) : 0;
-  const tr0 = track.travel[i]!;
-  const tr1 = track.travel[next ? i + 1 : i]!;
-  const walk = track.walkFrom[i]!;
+  const tr0 = required(track.travel[i]);
+  const tr1 = required(track.travel[next ? i + 1 : i]);
+  const walk = required(track.walkFrom[i]);
   return a.map((r, u) => {
-    const n = b[u]!;
+    const n = required(b[u]);
     const flags = r[4];
     const alive = (flags & COMBAT_V6_FLAG.alive) !== 0;
     const dx = n[0] - r[0];
@@ -159,13 +166,16 @@ export function firstEventAt(events: readonly CombatV6Event[], at: number): numb
   let hi = events.length;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (events[mid]!.t < at) lo = mid + 1;
+    if (required(events[mid]).t < at) lo = mid + 1;
     else hi = mid;
   }
   return lo;
 }
 
 export interface Projectile {
+  readonly target: number;
+  readonly hitT: number;
+  readonly firedAt: number;
   readonly from: { x: number; y: number };
   readonly to: { x: number; y: number };
   /** 0..1 along the path */
@@ -220,12 +230,13 @@ export function momentsAt(log: CombatV6Log, at: number): Moments {
   const ev = log.events;
   const start = firstEventAt(ev, at - Math.max(LOOKBACK_MS, REMAINS_MS));
   for (let i = start; i < ev.length; i += 1) {
-    const e = ev[i]!;
+    const e = required(ev[i]);
     if (e.t > at) break;
     switch (e.kind) {
       case 'attack': {
         if (e.ranged && at >= e.t && at < e.hitT) {
           out.projectiles.push({
+            target: e.target, hitT: e.hitT, firedAt: e.t,
             from: { x: e.fx, y: e.fy },
             to: { x: e.tx, y: e.ty },
             k: e.hitT > e.t ? (at - e.t) / (e.hitT - e.t) : 1,

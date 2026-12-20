@@ -40,7 +40,8 @@ import {
   REMAINS_MS,
   sampleAt,
   SKILL_BANNER_MS,
-  SPEEDS,
+  type SPEEDS,
+  required,
   walkBob,
   type Track,
 } from './logPlayback.ts';
@@ -49,9 +50,10 @@ import {
   buildHits,
   buildMotion,
   buildPoses,
-  FOOT_REACH,
-  footAt,
+  bootOffset,
   hitAt,
+  horseImpacts,
+  horseBeat,
   motionAt,
   poseAt,
   type FigureState,
@@ -102,6 +104,7 @@ interface Rig {
   legs: readonly [Phaser.GameObjects.Image, Phaser.GameObjects.Image];
   body: Phaser.GameObjects.Image;
   boots: readonly [number, number];
+  mirrored: boolean;
 }
 
 /** Frame units (the art's 128 px square): where the body hangs on the hips, and the line under the feet. */
@@ -110,6 +113,7 @@ const HIP_Y = 98;
 const SOLE_Y = FOOT_Y * FRAME;
 
 /** Defender (red, top-left) faces the camera; the attacker (teal, bottom-right) is seen from behind. */
+const replaySize = (r: number, unit: V6Unit) => figureSize(r) * (unit === 'cavalry' ? 1.06 : 0.95);
 const SIDE_TEAM = { defender: 'red', attacker: 'teal' } as const;
 const SIDE_VIEW = { defender: 'front', attacker: 'back' } as const;
 
@@ -122,6 +126,7 @@ export class ReplaySceneV6 extends Phaser.Scene {
   private track!: Track;
   private end = 0;
   private motion!: ReturnType<typeof buildMotion>;
+  private impacts!: ReturnType<typeof horseImpacts>;
   private poses!: ReturnType<typeof buildPoses>;
   private hits!: ReturnType<typeof buildHits>;
   private t = 0;
@@ -173,9 +178,10 @@ export class ReplaySceneV6 extends Phaser.Scene {
     this.track = buildTrack(log);
     this.end = logDuration(log);
     this.motion = buildMotion(log, this.track);
+    this.impacts = horseImpacts(log);
     this.hits = buildHits(log, this.motion);
     this.poses = buildPoses(log, (u, clip) => {
-      const unit = log.units[u]!;
+      const unit = required(log.units[u]);
       const type = unit.type as V6Unit;
       return hasCharacterArt(this, type) ? clipTiming(this, type, SIDE_VIEW[unit.side], clip) : { frames: 3, contact: 1 };
     });
@@ -195,7 +201,7 @@ export class ReplaySceneV6 extends Phaser.Scene {
         const ring = this.add.graphics();
         ring.fillStyle(0x1b1410, 0.3).fillEllipse(0, 0, r * 2, r * 0.7);
         ring.lineStyle(2.5, SIDE_COLOR[u.side], 1).strokeEllipse(0, 0, r * 2.1, r * 0.8);
-        const size = figureSize(r) * (unit === 'cavalry' ? 1.12 : 1);
+        const size = replaySize(r, unit);
         const fig = this.add
           .image(0, 0, artKey(unit, SIDE_TEAM[u.side]), frameAt(this, unit, view, 'idle', 0))
           .setOrigin(0.5, FOOT_Y)
@@ -239,22 +245,26 @@ export class ReplaySceneV6 extends Phaser.Scene {
     const legs = [part('legL', boots[0], SOLE_Y), part('legR', boots[1], SOLE_Y)] as const;
     const body = part('body', FRAME / 2, HIP_Y);
     const root = this.add.container(0, 0, [legs[0], legs[1], body]).setScale(size / FRAME);
-    return { root, legs, body, boots };
+    return { root, legs, body, boots, mirrored: false };
   }
 
   /** Standing and walking: planted feet that step with the ground covered, a body that breathes, dips and leans. */
-  private moveRig(rig: Rig, m: FigureState, walk: number, flip: number, breath: number, hit: HitState | null) {
+  private moveRig(rig: Rig, unit: number, m: FigureState, walk: number, flip: number, breath: number, hit: HitState | null) {
     const k = rig.root.scaleY;
-    const reach = (FOOT_REACH * this.s) / k;
     rig.legs.forEach((leg, i) => {
-      const f = footAt(m.phase + i * 0.5);
-      // Walking brings the feet in under the body (most when it goes sideways); standing puts them back on their drawn marks.
-      const base = (rig.boots[i]! - FRAME / 2) * (1 - (0.12 + 0.3 * Math.abs(m.dirX)) * walk);
-      leg.setPosition(
-        base + f.along * reach * m.dirX * flip * walk,
-        (f.along * reach * m.dirY * 0.4 - f.lift * 9) * walk,
-      );
-      leg.setRotation(f.lift * 0.22 * m.dirX * flip * walk);
+      const f = bootOffset(required(this.motion[unit]), m, i);
+      // Keep the same screen-side foot planted through a turn, even as the art is mirrored.
+      const index = rig.mirrored ? 1 - i : i;
+      const rest = required(rig.boots[index]) - FRAME / 2;
+      const stance = ((i === 0 ? -13 : 13) * k) / rig.root.scaleX;
+      const base = rest + (stance - rest) * walk;
+      // Undo the parent's mirror and turn scale. Both axes must cancel the full arena displacement.
+      const x = (f.x * this.s * walk) / rig.root.scaleX;
+      const y = ((f.y * this.s) / k - f.lift * 6) * walk;
+      leg.setPosition(base + x, y);
+      // Extend the shin under the tunic without moving the boot pivot.
+      leg.setScale(1, 1 + Math.max(0, y) / 40);
+      leg.setRotation(Math.atan2(x, 30 + y) * 0.5 + f.lift * 0.18 * m.dirX * flip * walk);
     });
     // The body is highest as one foot passes the other and lowest when both are down.
     const dip = Math.cos(m.phase * Math.PI * 4);
@@ -686,23 +696,47 @@ export class ReplaySceneV6 extends Phaser.Scene {
     fellMs: number | undefined,
     winner: boolean,
   ) {
-    const fig = v.fig!;
+    const fig = required(v.fig);
     const ended = this.mode === 'end';
     // Nobody is left mid-step when the battle stops.
     const walk = ended ? mo.walk * Math.max(0, 1 - this.modeAt / 250) : mo.walk;
     const breath = breathAt(clock, i);
-    const flip = mirrored(v.view, mo.turn < 0) ? -1 : 1;
-    const size = figureSize(v.r) * (v.unit === 'cavalry' ? 1.12 : 1);
+    const view = mo.back ? 'back' : 'front';
+    const mirror = mirrored(view, mo.turn < 0, v.unit);
+    if (v.view !== view || (v.rig && v.rig.mirrored !== mirror)) {
+      v.view = view;
+      const rig = v.rig;
+      if (rig) {
+        rig.mirrored = mirror;
+        rig.boots = rigBoots(this, v.unit, view);
+        rig.body.setFrame(rigFrame(v.unit, view, 'body')).setOrigin(0.5, HIP_Y / FRAME);
+        rig.legs.forEach((leg, j) => {
+          const index = mirror ? 1 - j : j;
+          leg.setFrame(rigFrame(v.unit, view, index === 0 ? 'legL' : 'legR')).setOrigin(required(rig.boots[index]) / FRAME, FOOT_Y);
+        });
+      }
+    }
+    const flip = mirror ? -1 : 1;
+    const size = replaySize(v.r, v.unit);
     const k = size / FRAME;
     // Turning: the figure narrows and opens again on the other side.
-    const wide = Math.max(0.5, Math.abs(mo.turn));
+    const wide = 0.82 + 0.18 * Math.abs(mo.turn);
     let frame: string | null = null;
     let tall = 1;
+    const horse = v.unit === 'cavalry' && fellMs === undefined && !ended;
+    const beat = horse ? horseBeat(required(this.impacts[i]), clock) : null;
     if (fellMs !== undefined) frame = frameAt(this, v.unit, v.view, 'death', fellMs);
     else if (ended && winner) {
       // One raised-arms pose, held: not a loop.
       frame = clipFrame(this, v.unit, v.view, 'victory', this.modeAt < 220 ? 0 : 1);
       tall = 1 + breath * 0.01;
+    } else if (beat?.stopped) {
+      frame = clipFrame(this, v.unit, view, 'hit', beat.age < 160 ? 1 : 0);
+    } else if (beat?.dash) {
+      // The extended gallop drawing leads into contact. Hooves land, then the horse gathers.
+      const age = beat.age;
+      const step = age < -220 ? 0 : age < -150 ? 1 : age < -80 ? 2 : age < 0 ? 3 : age < 100 ? 4 : 5;
+      frame = clipFrame(this, v.unit, view, 'skill', step);
     } else if (pose) frame = clipFrame(this, v.unit, v.view, pose.clip, pose.frame);
     else if (hit?.heavy && walk < 0.4) frame = clipFrame(this, v.unit, v.view, 'hit', hit.push > 0.5 ? 0 : 1);
     else if (!v.rig) {
@@ -713,12 +747,34 @@ export class ReplaySceneV6 extends Phaser.Scene {
     // Blow and recoil, in screen pixels.
     let dx = 0;
     let dy = 0;
-    if (pose && fellMs === undefined) {
-      dx += pose.dirX * pose.push * 5;
-      dy += pose.dirY * pose.push * 5;
+    let angle = 0;
+    if (horse) {
+      const facing = mo.turn < 0 ? -1 : 1;
+      if (beat?.stopped) {
+        // Pivot back on the hind hooves, then set the forelegs down.
+        angle = -facing * beat.settle * 0.31;
+        dy -= beat.settle * size * 0.081;
+        dx -= facing * beat.settle * 2;
+      } else if (beat?.dash) {
+        tall -= beat.settle * 0.07;
+        angle = facing * beat.settle * 0.07;
+      } else if (!pose) {
+        const flight = Math.max(0, -Math.cos(mo.phase * Math.PI * 2)) * walk;
+        dy -= size * flight * 0.047;
+        angle = facing * Math.sin(mo.phase * Math.PI * 2) * walk * 0.045;
+      }
+    }
+    if (pose && fellMs === undefined && !beat?.dash) {
+      const reach = v.unit === 'swordsman' || beat ? 6 : v.unit === 'archer' || v.unit === 'hakim' ? 1 : 4;
+      dx += pose.dirX * pose.push * reach;
+      dy += pose.dirY * pose.push * reach;
+      tall -= Math.max(0, -pose.push) * 0.09;
+      angle += pose.dirX * pose.push * 0.058;
     }
     if (hit && fellMs === undefined) {
-      const far = hit.heavy ? 4 : 3;
+      const far = hit.heavy ? 5 : 2.5;
+      angle += hit.dirX * hit.push * (hit.heavy ? 0.12 : 0.045);
+      tall -= hit.push * (hit.heavy ? 0.055 : 0.025);
       dx += hit.dirX * hit.push * far;
       dy += hit.dirY * hit.push * far;
     }
@@ -729,15 +785,40 @@ export class ReplaySceneV6 extends Phaser.Scene {
     fig.setVisible(!useRig);
     v.rig?.root.setVisible(useRig);
     if (useRig) {
-      const rig = v.rig!;
-      rig.root.setPosition(dx, dy).setScale(k * wide * flip, k);
-      this.moveRig(rig, mo, walk, flip, breath, hit);
+      const rig = required(v.rig);
+      rig.root.setPosition(0, 0).setScale(k * wide * flip, k);
+      this.moveRig(rig, i, mo, walk, flip, breath, hit);
+      rig.body.x += dx / rig.root.scaleX;
+      rig.body.y += dy / k;
       tint(rig.body);
       rig.legs.forEach(tint);
     } else {
       fig.setFrame(frame ?? `${v.view}_idle_0`).setPosition(dx, dy);
-      fig.setScale(k * wide * flip, k * tall);
+      fig.setScale(k * wide * flip, k * tall).setRotation(angle);
       tint(fig);
+    }
+  }
+
+  /** Sample hoof prints from past path positions, so pausing or seeking never leaves stale particles. */
+  private hoofDust(i: number, t: number) {
+    const path = required(this.motion[i]);
+    const beat = horseBeat(required(this.impacts[i]), t);
+    const interval = beat ? 55 : 105;
+    const first = Math.floor(t / interval);
+    for (let j = first; j >= 0 && t - j * interval < 320; j--) {
+      const age = (t - j * interval) / 320;
+      const m = motionAt(path, j * interval);
+      if (m.walk < 0.65) continue;
+      const x = this.px(m.x) - m.dirX * 12 + (j % 2 ? 3 : -3);
+      const y = this.py(m.y) + 10 - m.dirY * 9 - age * 5;
+      const r = (beat ? 4 : 2.5) + 4 * age;
+      this.remains.fillStyle(0xe4bf84, (beat ? 0.62 : 0.36) * (1 - age)).fillEllipse(x, y, r * 2, r);
+    }
+    if (beat && beat.age >= 0) {
+      const at = motionAt(path, beat.t);
+      const k = beat.age / 320;
+      this.remains.lineStyle(2.5 * (1 - k), 0xffdda0, 0.85 * (1 - k))
+        .strokeEllipse(this.px(at.x), this.py(at.y) + 10, 21 + 46 * k, 8 + 19 * k);
     }
   }
 
@@ -769,12 +850,13 @@ export class ReplaySceneV6 extends Phaser.Scene {
     const fallen = new Map(m.remains.map((r) => [r.unit, r.age + (this.mode === 'end' ? this.modeAt : 0)]));
     const clock = t + (this.mode === 'end' ? this.modeAt : 0);
     samples.forEach((sm, i) => {
-      const v = this.views[i]!;
-      const u = log.units[i]!;
-      const mo = motionAt(this.motion[i]!, t);
-      const pose = poseAt(this.poses[i]!, t);
-      const hit = hitAt(this.hits[i]!, t);
+      const v = required(this.views[i]);
+      const u = required(log.units[i]);
+      const mo = motionAt(required(this.motion[i]), t);
+      const pose = poseAt(required(this.poses[i]), t);
+      const hit = hitAt(required(this.hits[i]), t);
       const fell = fallen.get(i);
+      if (v.unit === 'cavalry' && sm.alive && fell === undefined) this.hoofDust(i, clock);
       if (v.fig) this.drawFigure(v, i, mo, pose, hit, clock, fell, sm.alive && u.side === log.summary.winner);
       const ring = v.token.list[0] as Phaser.GameObjects.Graphics | undefined;
       if (v.fig && fell !== undefined) {
@@ -793,9 +875,9 @@ export class ReplaySceneV6 extends Phaser.Scene {
       // The art stands with its feet a little below the sample point, so its body sits on the point.
       v.token.setPosition(x, v.fig ? y + v.r * 0.6 : y).setDepth(100 + y / 10);
       // HP bar above, mana bar below it.
-      const bw = Math.max(20, v.r * 2);
+      const bw = Math.max(20, v.r * 1.7);
       const bx = x - bw / 2;
-      const by = v.fig ? y + v.r * 0.6 - figureSize(v.r) * 0.8 - 4 : y - v.r - 9;
+      const by = v.fig ? y + v.r * 0.6 - replaySize(v.r, v.unit) * 0.81 - 5 : y - v.r - 9;
       const share = Math.max(0, Math.min(1, sm.hp / u.maxHp));
       this.hud.fillStyle(0x1b1410, 0.8).fillRect(bx - 1, by - 1, bw + 2, 6);
       this.hud.fillStyle(share > 0.35 ? 0x6bbf4a : 0xd9503f, 1).fillRect(bx, by, bw * share, 4);
@@ -817,9 +899,12 @@ export class ReplaySceneV6 extends Phaser.Scene {
       fx.fillStyle(0xffffff, 0.7 * (1 - h.age)).fillCircle(this.px(sm.x), this.py(sm.y), (this.views[h.target]?.r ?? 10) * (1 + h.age * 0.4));
     });
     m.projectiles.forEach((p) => {
-      const x = this.px(p.from.x + (p.to.x - p.from.x) * p.k);
-      const y = this.py(p.from.y + (p.to.y - p.from.y) * p.k);
-      const ang = Math.atan2(p.to.y - p.from.y, p.to.x - p.from.x);
+      // Use the same staged path for both ends so a shot meets the displaced silhouette.
+      const from = motionAt(required(this.motion[p.side]), p.firedAt);
+      const to = motionAt(required(this.motion[p.target]), p.hitT);
+      const x = this.px(from.x + (to.x - from.x) * p.k);
+      const y = this.py(from.y + (to.y - from.y) * p.k);
+      const ang = Math.atan2(to.y - from.y, to.x - from.x);
       fx.lineStyle(3, 0xfff3d6, 1).lineBetween(x - Math.cos(ang) * 9, y - Math.sin(ang) * 9, x, y);
       fx.fillStyle(0xf2c14e, 1).fillCircle(x, y, 2.5);
     });
@@ -841,8 +926,10 @@ export class ReplaySceneV6 extends Phaser.Scene {
     if (this.mode === 'end') {
       const win = log.summary.winner;
       samples.forEach((sm, i) => {
-        if (sm.alive && log.units[i]!.side === win) {
-          this.hud.lineStyle(3, 0xf2c14e, 0.5 + 0.5 * Math.sin(this.modeAt / 160)).strokeCircle(this.px(sm.x), this.py(sm.y), (this.views[i]?.r ?? 10) + 4);
+        if (sm.alive && required(log.units[i]).side === win) {
+          const pos = motionAt(required(this.motion[i]), t);
+          this.hud.lineStyle(3, 0xf2c14e, 0.5 + 0.5 * Math.sin(this.modeAt / 160))
+            .strokeCircle(this.px(pos.x), this.py(pos.y), (this.views[i]?.r ?? 10) + 4);
         }
       });
     }

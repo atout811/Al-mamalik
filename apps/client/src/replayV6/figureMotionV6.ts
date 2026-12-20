@@ -7,7 +7,7 @@
  * breathes, and a blow lands on the log's hit moment (the wind-up is drawn BEFORE the event, not after it).
  */
 import type { CombatV6Log } from '@mamalik/shared';
-import { logDuration, sampleAt, type Track } from './logPlayback.ts';
+import { required, logDuration, sampleAt, type Track } from './logPlayback.ts';
 
 const STEP = 50;
 /** Field units walked in one full cycle (two steps). Legs follow the distance, so they never race or slide. */
@@ -33,6 +33,7 @@ export interface FigureState {
   readonly dirY: number;
   /** -1 = faces left, 1 = faces right; in between while it turns. */
   readonly turn: number;
+  readonly back: boolean;
 }
 
 interface UnitTrack {
@@ -43,6 +44,7 @@ interface UnitTrack {
   readonly dirX: Float64Array;
   readonly dirY: Float64Array;
   readonly turn: Float64Array;
+  readonly depth: Float64Array;
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -61,12 +63,113 @@ function smooth(a: Float64Array, radius: number, last = a.length - 1): Float64Ar
     let weight = 0;
     for (let d = -r; d <= r; d += 1) {
       const w = 1 + Math.cos((Math.PI * d) / (r + 1));
-      sum += a[i + d]! * w;
+      sum += required(a[i + d]) * w;
       weight += w;
     }
     out[i] = sum / weight;
   }
   return out;
+}
+
+/** Separate crowded silhouettes before computing velocities and boot contacts. Work in arena
+ * coordinates, with a slightly wider footprint for horses. Never move a fighter by a full radius. */
+function stageFighters(log: CombatV6Log, grid: ReturnType<typeof sampleAt>[]) {
+  const radii = log.units.map(u => u.type === 'cavalry' ? 6.5 : 5.5);
+  return grid.map(row => {
+    const points = row.map(({ x, y }) => ({ x, y }));
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < points.length; i++) {
+        if (!required(row[i]).alive) continue;
+        const a = required(points[i]);
+        for (let j = 0; j < i; j++) {
+          if (!required(row[j]).alive) continue;
+          const b = required(points[j]);
+          const dx = a.x - b.x;
+          const dy = a.y - b.y;
+          const d = Math.hypot(dx, dy * 0.83);
+          const gap = required(radii[i]) + required(radii[j]) - d;
+          if (gap <= 0) continue;
+          const shift = gap * 0.44;
+          const sx = d ? dx * shift / d : shift;
+          const sy = d ? dy * shift / d : 0;
+          a.x += sx;
+          a.y += sy;
+          b.x -= sx;
+          b.y -= sy;
+        }
+      }
+    }
+    return points.map(({ x, y }, i) => {
+      const r = required(row[i]);
+      const dx = x - r.x;
+      const dy = y - r.y;
+      const k = 3.2 / Math.max(3.2, Math.hypot(dx, dy));
+      return {
+        x: Math.max(0, Math.min(log.arena.width, r.x + k * dx)),
+        y: Math.max(0, Math.min(log.arena.height, r.y + k * dy)),
+      };
+    });
+  });
+}
+
+export interface HorseImpact {
+  readonly t: number;
+  readonly stopped: boolean;
+  readonly dash: boolean;
+}
+
+export function horseImpacts(log: CombatV6Log): HorseImpact[][] {
+  const impacts: HorseImpact[][] = log.units.map(() => []);
+  for (const e of log.events) {
+    if (e.kind === 'dash') {
+      required(impacts[e.s]).push({ t: e.t, stopped: e.stoppedBy !== undefined, dash: true });
+    } else if (e.kind === 'attack' && e.charge) {
+      required(impacts[e.s]).push({ t: e.hitT, stopped: false, dash: false });
+    }
+  }
+  return impacts;
+}
+
+/** A stop beats a nearby ordinary strike. Weight loads before contact and settles more slowly. */
+export function horseBeat(impacts: readonly HorseImpact[], t: number) {
+  let active: HorseImpact | undefined;
+  for (const e of impacts) {
+    if (e.t > t + 300) break;
+    if (t - e.t >= 320 || (e.stopped && t < e.t)) continue;
+    if (!active || e.t <= t || active.t < t - 160) active = e;
+  }
+  if (!active) return null;
+  const age = t - active.t;
+  const settle = age < 0 ? 0 : age < 70 ? ease(age / 70) : 1 - ease((age - 70) / 250);
+  return { ...active, age, settle };
+}
+
+/** Only a charge skill actually displaces the horse. A brace can also emit a dash whose
+ * destination is the defender, while the horse stays put. Never ride through that defender. */
+function timeCharges(log: CombatV6Log, u: number, x: Float64Array, y: Float64Array, last: number) {
+  if (required(log.units[u]).type !== 'cavalry') return;
+  for (const e of log.events) {
+    if (e.kind !== 'dash' || e.s !== u) continue;
+    if (!log.events.some(a => a.kind === 'skill' && a.skill === 'charge' && a.s === u && a.t === e.t)) continue;
+    const impact = Math.round(e.t / STEP);
+    const start = Math.max(0, impact - 6);
+    const finish = Math.min(last, impact + 5);
+    if (impact > last || start === impact) continue;
+    // Approach from the existing path, accelerate into contact and rejoin the next samples.
+    const ax = required(x[start]);
+    const ay = required(y[start]);
+    for (let i = start + 1; i <= impact; i++) {
+      const k = (i - start) / (impact - start);
+      const progress = k * k * (1.7 - 0.7 * k);
+      x[i] = ax + (e.tx - ax) * progress;
+      y[i] = ay + (e.ty - ay) * progress;
+    }
+    for (let i = impact + 1; i < finish; i++) {
+      const k = ease((i - impact) / (finish - impact));
+      x[i] = e.tx + (required(x[i]) - e.tx) * k;
+      y[i] = e.ty + (required(y[i]) - e.ty) * k;
+    }
+  }
 }
 
 /** The whole battle's figure movement, on a 50 ms grid. */
@@ -76,29 +179,31 @@ export function buildMotion(log: CombatV6Log, track: Track): readonly UnitTrack[
   const deaths = new Map<number, { t: number; x: number; y: number }>();
   for (const e of log.events) if (e.kind === 'death') deaths.set(e.s, e);
   const grid = Array.from({ length: n }, (_, i) => sampleAt(log, track, Math.min(end, i * STEP)));
+  const staged = stageFighters(log, grid);
   return log.units.map((unit, u) => {
     const death = deaths.get(u);
     const last = death ? Math.min(n - 1, Math.max(0, Math.floor(death.t / STEP))) : n - 1;
-    const at = (i: number) => grid[Math.min(i, last)]![u]!;
-    const rawX = Float64Array.from({ length: n }, (_, i) => at(i).x);
-    const rawY = Float64Array.from({ length: n }, (_, i) => at(i).y);
+    const at = (i: number) => required(grid[Math.min(i, last)]?.[u]);
+    const rawX = Float64Array.from({ length: n }, (_, i) => required(staged[Math.min(i, last)]?.[u]).x);
+    const rawY = Float64Array.from({ length: n }, (_, i) => required(staged[Math.min(i, last)]?.[u]).y);
     const dash = new Float64Array(n);
     for (let i = 1; i <= last; i += 1) {
-      if ((Math.hypot(rawX[i]! - rawX[i - 1]!, rawY[i]! - rawY[i - 1]!) / STEP) * 1000 > DASH) {
+      if ((Math.hypot(required(rawX[i]) - required(rawX[i - 1]), required(rawY[i]) - required(rawY[i - 1])) / STEP) * 1000 > DASH) {
         for (let d = -3; d <= 3; d += 1) if (i + d >= 0 && i + d < n) dash[i + d] = 1;
       }
     }
     const keep = smooth(dash, 3);
     const softX = smooth(rawX, 5, last);
     const softY = smooth(rawY, 5, last);
-    const x = softX.map((v, i) => v + (rawX[i]! - v) * keep[i]!);
-    const y = softY.map((v, i) => v + (rawY[i]! - v) * keep[i]!);
+    const x = softX.map((v, i) => v + (required(rawX[i]) - v) * required(keep[i]));
+    const y = softY.map((v, i) => v + (required(rawY[i]) - v) * required(keep[i]));
+    timeCharges(log, u, x, y, last);
     if (death) {
       // End the walk exactly where the log says the fighter fell.
       for (let i = 0; i < n; i += 1) {
         const k = ease(1 - (last - i) / 6);
-        x[i] = x[i]! + (death.x - x[i]!) * k;
-        y[i] = y[i]! + (death.y - y[i]!) * k;
+        x[i] = required(x[i]) + (death.x - required(x[i])) * k;
+        y[i] = required(y[i]) + (death.y - required(y[i])) * k;
       }
     }
 
@@ -106,9 +211,9 @@ export function buildMotion(log: CombatV6Log, track: Track): readonly UnitTrack[
     const vx = new Float64Array(n);
     const vy = new Float64Array(n);
     for (let i = 1; i < n; i += 1) {
-      vx[i] = ((x[i]! - x[i - 1]!) / STEP) * 1000;
-      vy[i] = ((y[i]! - y[i - 1]!) / STEP) * 1000;
-      speed[i] = Math.hypot(vx[i]!, vy[i]!);
+      vx[i] = ((required(x[i]) - required(x[i - 1])) / STEP) * 1000;
+      vy[i] = ((required(y[i]) - required(y[i - 1])) / STEP) * 1000;
+      speed[i] = Math.hypot(required(vx[i]), required(vy[i]));
     }
     const walk = smooth(
       speed.map((s) => ease((s - WALK_FROM) / (WALK_FULL - WALK_FROM))),
@@ -119,7 +224,7 @@ export function buildMotion(log: CombatV6Log, track: Track): readonly UnitTrack[
     const phase = new Float64Array(n);
     phase[0] = (u * 0.37) % 1;
     for (let i = 1; i < n; i += 1) {
-      phase[i] = phase[i - 1]! + (Math.min(MAX_CADENCE, speed[i]! / cycle) * STEP) / 1000;
+      phase[i] = required(phase[i - 1]) + (Math.min(MAX_CADENCE, required(speed[i]) / cycle) * STEP) / 1000;
     }
     // Direction holds its last value while standing.
     const dx = new Float64Array(n);
@@ -128,25 +233,47 @@ export function buildMotion(log: CombatV6Log, track: Track): readonly UnitTrack[
     let hx = left0 ? -1 : 1;
     let hy = 0;
     for (let i = 0; i < n; i += 1) {
-      if (speed[i]! > WALK_FROM) {
-        hx = vx[i]! / speed[i]!;
-        hy = vy[i]! / speed[i]!;
+      if (required(speed[i]) > WALK_FROM) {
+        hx = required(vx[i]) / required(speed[i]);
+        hy = required(vy[i]) / required(speed[i]);
       }
       dx[i] = hx;
       dy[i] = hy;
     }
     // A look to the other side that does not last is ignored; a real turn takes about 150 ms.
-    const side = Float64Array.from({ length: n }, (_, i) => (at(i).faceLeft ? -1 : 1));
-    // A fighter looks at whoever it strikes, from the wind-up to the end of the blow.
-    for (const e of log.events) {
-      if (e.kind !== 'attack' || e.s !== u || Math.abs(e.tx - e.fx) < 3) continue;
-      const to = Math.min(n - 1, Math.ceil((e.t + 400) / STEP));
-      for (let i = Math.max(0, Math.floor((e.t - 450) / STEP)); i <= to; i += 1)
-        side[i] = Math.sign(e.tx - e.fx);
+    const side = new Float64Array(n);
+    const depth = new Float64Array(n);
+    let horizontal = left0 ? -1 : 1;
+    let vertical = unit.side === 'attacker' ? -1 : 1;
+    for (let i = 0; i < n; i += 1) {
+      // Keep the previous orientation on the ambiguous axis and during small collision nudges.
+      if (required(speed[i]) > WALK_FULL) {
+        if (Math.abs(required(dx[i])) > 0.25) horizontal = Math.sign(required(dx[i]));
+        if (Math.abs(required(dy[i])) > 0.25) vertical = Math.sign(required(dy[i]));
+      }
+      side[i] = horizontal;
+      depth[i] = vertical;
     }
-    const voted = smooth(side, 7, last).map((v, i) => (v === 0 ? side[i]! : Math.sign(v)));
-    for (let i = last + 1; i < n; i += 1) voted[i] = voted[last]!;
-    return { x, y, walk, phase, dirX: smooth(dx, 3), dirY: smooth(dy, 3), turn: smooth(voted, 1) };
+    // A new wind-up must not turn the fighter away from a blow still landing.
+    let previousContact = -Infinity;
+    for (const e of log.events) {
+      if ((e.kind !== 'attack' && e.kind !== 'skill') || e.s !== u) continue;
+      const ax = e.tx - (e.kind === 'attack' ? e.fx : e.x);
+      const ay = e.ty - (e.kind === 'attack' ? e.fy : e.y);
+      const from = Math.max(0, previousContact + 1, Math.floor((e.t - 300) / STEP));
+      previousContact = Math.ceil(e.t / STEP);
+      for (let i = from; i <= last; i += 1) {
+        if (i * STEP > e.t + 150 && required(speed[i]) > WALK_FULL) break;
+        if (i * STEP < e.t - 100 && required(speed[i]) > WALK_FULL && !(e.kind === 'skill' && e.skill === 'charge')) continue;
+        if (Math.abs(ax) > 2) side[i] = Math.sign(ax);
+        if (Math.abs(ay) > 2) depth[i] = Math.sign(ay);
+      }
+    }
+    const facing = smooth(depth, 3, last);
+    for (let i = last + 1; i < n; i += 1) facing[i] = required(facing[last]);
+    const voted = smooth(side, 3, last).map((v, i) => (v === 0 ? required(side[i]) : Math.sign(v)));
+    for (let i = last + 1; i < n; i += 1) voted[i] = required(voted[last]);
+    return { x, y, walk, phase, dirX: smooth(dx, 3), dirY: smooth(dy, 3), turn: smooth(voted, 1), depth: facing };
   });
 }
 
@@ -155,7 +282,7 @@ export function motionAt(track: UnitTrack, t: number): FigureState {
   const f = Math.min(n - 1, Math.max(0, t / STEP));
   const i = Math.floor(f);
   const j = Math.min(n - 1, i + 1);
-  const mix = (a: Float64Array) => a[i]! + (a[j]! - a[i]!) * (f - i);
+  const mix = (a: Float64Array) => required(a[i]) + (required(a[j]) - required(a[i])) * (f - i);
   return {
     x: mix(track.x),
     y: mix(track.y),
@@ -164,6 +291,7 @@ export function motionAt(track: UnitTrack, t: number): FigureState {
     dirX: mix(track.dirX),
     dirY: mix(track.dirY),
     turn: mix(track.turn),
+    back: mix(track.depth) < 0,
   };
 }
 
@@ -185,6 +313,38 @@ export function footAt(phase: number): Foot {
 
 /** How far a planted foot is carried each way (field units): half the ground covered in half a cycle. */
 export const FOOT_REACH = WALK_CYCLE / 4;
+
+/** A contact is fixed at the path position halfway through that stance. Invert the monotone
+ * distance clock to find it even when the fighter turns, accelerates or brakes during the step. */
+function contact(track: UnitTrack, phase: number) {
+  const phases = track.phase;
+  let lo = 0;
+  let hi = phases.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (required(phases[mid]) < phase) lo = mid;
+    else hi = mid;
+  }
+  const span = required(phases[hi]) - required(phases[lo]);
+  const k = span > 0 ? clamp01((phase - required(phases[lo])) / span) : 0;
+  const mix = (a: Float64Array) => required(a[lo]) + (required(a[hi]) - required(a[lo])) * k;
+  return { x: mix(track.x), y: mix(track.y) };
+}
+
+/** Boot offset relative to the moving body, in field units. Swing between successive ground contacts. */
+export function bootOffset(track: UnitTrack, m: FigureState, leg: number) {
+  const shift = leg * 0.5;
+  const start = Math.floor(m.phase + shift) - shift;
+  const p = m.phase - start;
+  const a = contact(track, start + 0.25);
+  const b = p > 0.5 ? contact(track, start + 1.25) : a;
+  const k = ease(2 * p - 1);
+  const x = a.x + (b.x - a.x) * k - m.x;
+  const y = a.y + (b.y - a.y) * k - m.y;
+  // Bound the reach on knockbacks, where cadence is capped.
+  const scale = FOOT_REACH / Math.max(FOOT_REACH, Math.hypot(x, y));
+  return { x: x * scale, y: y * scale, lift: footAt(p).lift };
+}
 
 /** Breath -1..1: slow, and every fighter on its own beat. */
 export const breathAt = (t: number, unit: number): number =>
@@ -248,7 +408,7 @@ export function buildPoses(
     const fx = e.kind === 'attack' ? e.fx : e.x;
     const fy = e.kind === 'attack' ? e.fy : e.y;
     const d = Math.hypot(e.tx - fx, e.ty - fy);
-    out[e.s]!.push({
+    required(out[e.s]).push({
       unit: e.s,
       clip: e.kind,
       at: poseTimes(e.t, c),
@@ -274,16 +434,16 @@ export interface PoseState {
 export function poseAt(poses: readonly Pose[], t: number): PoseState | null {
   let pose: Pose | undefined;
   for (const p of poses) {
-    if (p.at[0]! > t) break;
-    if (t >= p.at[p.at.length - 1]!) continue;
+    if (required(p.at[0]) > t) break;
+    if (t >= required(p.at[p.at.length - 1])) continue;
     if (pose && t < pose.contactT + CONTACT_MS / 2) continue;
     pose = p;
   }
   if (!pose) return null;
   let frame = 0;
-  while (frame + 2 < pose.at.length && pose.at[frame + 1]! <= t) frame += 1;
-  const start = pose.at[0]!;
-  const end = pose.at[pose.at.length - 1]!;
+  while (frame + 2 < pose.at.length && required(pose.at[frame + 1]) <= t) frame += 1;
+  const start = required(pose.at[0]);
+  const end = required(pose.at[pose.at.length - 1]);
   const before = pose.contactT - 50;
   const push =
     t < before
@@ -313,12 +473,18 @@ export function buildHits(log: CombatV6Log, motion: readonly UnitTrack[]): reado
     if (!from || !to) continue;
     const a = motionAt(from, t);
     const b = motionAt(to, t);
-    const d = Math.hypot(b.x - a.x, b.y - a.y);
-    out[e.target]!.push({
+    // A pass-through hit pushes along the charge, even when the rider ends beyond the victim.
+    const charge = e.kind === 'hit' && e.skill === 'charge'
+      ? log.events.find(d => d.kind === 'dash' && d.t === e.t && d.s === e.s)
+      : undefined;
+    const dx = charge?.kind === 'dash' ? charge.tx - charge.fx : b.x - a.x;
+    const dy = charge?.kind === 'dash' ? charge.ty - charge.fy : b.y - a.y;
+    const d = Math.hypot(dx, dy);
+    required(out[e.target]).push({
       t,
-      dirX: d > 0 ? (b.x - a.x) / d : 0,
-      dirY: d > 0 ? (b.y - a.y) / d : 0,
-      heavy: e.kind === 'hit',
+      dirX: d > 0 ? dx / d : 0,
+      dirY: d > 0 ? dy / d : 0,
+      heavy: e.kind === 'hit' || e.charge === true || log.units[e.s]?.type === 'swordsman',
     });
   }
   out.forEach((list) => list.sort((p, q) => p.t - q.t));

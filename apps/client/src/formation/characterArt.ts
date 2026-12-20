@@ -159,8 +159,9 @@ export function rigBoots(scene: Phaser.Scene, unit: V6Unit, view: View): readonl
 
 export const rigTexture = rigKey;
 
-/** The front drawings face right, the back ones face left: mirror the one that looks away from where it should. */
-export const mirrored = (view: View, faceLeft: boolean): boolean => (view === 'front') === faceLeft;
+/** Shoela carries the bomb on the right in both views. The other back drawings face left. */
+export const mirrored = (view: View, faceLeft: boolean, unit?: V6Unit): boolean =>
+  (view === 'front' || unit === 'sapper') === faceLeft;
 
 /** The frame name `ms` into a clip: looping clips wrap, the others hold their last frame. */
 export function frameAt(
