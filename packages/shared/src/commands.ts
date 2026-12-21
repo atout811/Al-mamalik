@@ -2,6 +2,7 @@
  * Shapes of the commands the client sends (architecture rule 1). The server parses every request
  * body with these; the client uses them to validate forms before sending.
  */
+import { CASTLE_POWERS } from './config/landmarks.ts';
 import { z } from 'zod';
 import { DIPLOMACY } from './config/politics.ts';
 import { ATTACK_GOALS } from './config/raids.ts';
@@ -332,6 +333,8 @@ export const API_ERRORS = [
   'market_storage_full',
   'market_bad_quantity',
   'market_price_changed',
+  'landmark_sealed',
+  'landmark_power_unavailable',
   'market_not_enough_gold',
   'market_not_enough_resource',
   'market_resource_full',
@@ -496,3 +499,6 @@ export const PreviewMarchCommand = StartMarchCommand.pick({
 });
 export const PreviewArmyAttackCommand = AttackArmyCommand.pick({ targetRegionId: true, redirect: true });
 export type PreviewMarchCommand = z.infer<typeof PreviewMarchCommand>;
+
+/** The castle's holder picks the day's power (landmark seasons). */
+export const CastlePowerCommand = z.object({ power: z.enum(CASTLE_POWERS) });

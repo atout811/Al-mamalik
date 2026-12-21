@@ -80,6 +80,7 @@ import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
 import { seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
+import { assertLandmarkOpen, castleMarchFactor, landmarkTaken } from './landmarks.ts';
 import { assertMarchUnshielded, betrayPact, findActivePact } from './politics.ts';
 import { enqueuePush } from './push.ts';
 
@@ -193,6 +194,11 @@ export async function previewMarch(
   return core ? { ...p, targetIsCore: true } : p;
 }
 
+/** Travel time factor of an attack: the day's decree and the castle's post power. */
+const attackTimeFactor = async (db: Queryable, kingdomId: string, now: UtcMillis): Promise<number> =>
+  decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march') *
+  (await castleMarchFactor(db, kingdomId, now));
+
 async function previewMarchPlain(
   db: Queryable,
   kingdomId: string,
@@ -214,6 +220,7 @@ async function previewMarchPlain(
   if (!from || !target) throw new ApiError(404, 'region_not_found');
   if (from.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
   await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
+  await assertLandmarkOpen(db, target.id, now);
   const units = Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
   if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
   const edges = await db.query<{ region_a: string; region_b: string; crosses_river: boolean }>(
@@ -272,7 +279,7 @@ async function previewMarchPlain(
     return { ...pactInfo, path: route.path, arrivesAt: times.arrivesAt, truceHours: 0, legs: legs(null) };
   }
   const clock = await seasonClock(db, k.season_id);
-  const multiplier = decreeMultiplier(await decreeForKingdom(db, kingdomId, now), 'march');
+  const multiplier = await attackTimeFactor(db, kingdomId, now);
   const againstPlayer = target.owner_kingdom_id !== null;
   const times = planMarchTimes(now, route.hours, units, clock, multiplier, againstPlayer);
   const slow = marchDrag(now, route.hours, units, clock, multiplier, againstPlayer);
@@ -302,6 +309,7 @@ export async function previewArmyAttack(
     if (!target) throw new ApiError(404, 'region_not_found');
     if (target.owner_kingdom_id === kingdomId) throw new ApiError(409, 'own_region_target');
     await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
+    await assertLandmarkOpen(db, target.id, now);
     const route = await returningRoute(db, army, context, targetRegionId, now);
     const units = await armyUnits(db, armyId);
     if (!armyTotal(units)) throw new ApiError(409, 'bad_units');
@@ -400,7 +408,7 @@ async function redirectAttackTimes(
 ) {
   const clock = await marchClock(db, army.season_id);
   const clash = await seasonClashClock(db, army.season_id);
-  const multiplier = decreeMultiplier(await decreeForKingdom(db, army.kingdom_id, now), 'march');
+  const multiplier = await attackTimeFactor(db, army.kingdom_id, now);
   const travel = planMarchTimes(now, route.hours, units, clock, multiplier, againstPlayer);
   const times = clash ? planDailyClash(now, clash, travel.arrivesAt) : { ...travel, warnAt: now };
   if (clash && clash.endsAt !== null && times.arrivesAt >= clash.endsAt)
@@ -658,6 +666,7 @@ export async function startMarch(
     });
     if (goalProblem) throw new ApiError(409, goalProblem);
     await assertMarchUnshielded(tx, kingdomId, target.owner_kingdom_id, now);
+    await assertLandmarkOpen(tx, target.id, now);
 
     const units =
       'units' in cmd
@@ -733,7 +742,7 @@ export async function startMarch(
               route.hours,
               units,
               clock,
-              decreeMultiplier(await decreeForKingdom(tx, kingdomId, now), 'march'),
+              await attackTimeFactor(tx, kingdomId, now),
               target.owner_kingdom_id !== null,
             );
     if (clash && clash.endsAt !== null && times.arrivesAt >= clash.endsAt)
@@ -1185,6 +1194,7 @@ async function occupy(
     by,
     iso(until),
   ]);
+  await landmarkTaken(tx, regionId, at);
   await tx.query(
     `update region_slots set building = case when level <= 1 then null else building end,
        level = greatest(level - 1, 0) where region_id = $1 and level > 0`,

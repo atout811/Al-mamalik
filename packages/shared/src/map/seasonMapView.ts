@@ -6,6 +6,7 @@
  * Sites, stars and owner are public for any seen region; building levels and garrisons only for your own.
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
+import type { LandmarksView } from '../season/landmarks.ts';
 import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
 import type { SlotBuilding, StockAmounts, StockCost } from '../config/economy.ts';
@@ -117,6 +118,8 @@ export interface SeasonMapView {
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard. */
   scoreV6?: ScoreV6View | null;
+  /** Landmark seasons only: the castle and the towers, public to everyone. */
+  landmarks?: LandmarksView;
 }
 
 export type ArmySizeBucketView = 'small' | 'medium' | 'large';

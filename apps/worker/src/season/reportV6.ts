@@ -18,6 +18,31 @@ export async function v6DayRow(db: Db, seasonId: string, day: number, at: number
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
+/** Who fought over and was paid for the scoring places (landmarks, or the old 3-star key sites). */
+async function placeLines(db: Db, seasonId: string): Promise<string[]> {
+  const paid = await db.query<{ kind: string; name: string; nights: number }>(
+    `select coalesce(l.kind, 'key site') as kind, k.name, count(*)::int as nights
+     from score_events e join kingdoms k on k.id = e.kingdom_id
+     left join season_landmarks l on l.region_id::text = e.ref
+     where e.season_id = $1 and e.slot = 'key_hold' group by 1, 2 order by 1, 3 desc, 2`,
+    [seasonId],
+  );
+  const fights = await db.query<{ kind: string; name: string; n: number; vs: number; taken: number }>(
+    `select l.kind, r.name, count(b.id)::int as n, count(b.defender_kingdom_id)::int as vs,
+       count(*) filter (where b.effect->>'occupied' = 'true')::int as taken
+     from season_landmarks l join regions r on r.id = l.region_id
+     left join battles b on b.region_id = l.region_id and b.kind = 'march'
+     where l.season_id = $1 group by 1, 2 order by 1, 2`,
+    [seasonId],
+  );
+  return [
+    `  nights paid: ${paid.map((p) => `${p.kind}:${p.name} x${p.nights}`).join(', ') || 'none'}`,
+    ...(fights.length
+      ? [`  landmark battles: ${fights.map((f) => `${f.kind} ${f.n} (vs players ${f.vs}, taken ${f.taken})`).join(', ')}`]
+      : []),
+  ];
+}
+
 export async function renderV6(
   db: Db,
   seasonId: string,
@@ -71,6 +96,7 @@ export async function renderV6(
     `  objective ledger by slot: ${slots.map((x) => `${x.slot} x${x.n}=${x.pts}`).join(', ')}`,
     `  lead changes: ${changes}; leaders by day: ${v6Days.map((d) => d.leader.replace('bot', '')).join(',')}`,
     `  battles per day: ${Array.from({ length: days }, (_, i) => battles.filter((b) => b.day === i + 1).length).join(',')}`,
+    ...(await placeLines(db, seasonId)),
   ].join('\n');
   const [sample] = await db.query<{ body: string }>(
     `select body from chronicle_entries where season_id = $1 and kind = 'daily'

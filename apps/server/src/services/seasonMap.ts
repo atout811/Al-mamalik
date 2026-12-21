@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import {
   clockOf,
   banditsToV6,
+  LANDMARKS,
   generateSeasonMap,
   kingdomEconomy,
   realHoursMs,
@@ -46,6 +47,7 @@ import { readEconomy } from './build.ts';
 import { readArmies } from './march.ts';
 import { gatherRanking } from './journal.ts';
 import { scoreViewV6 } from './scoreV6.ts';
+import { insertLandmarks, landmarksView } from './landmarks.ts';
 
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
@@ -101,7 +103,9 @@ export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: Sea
   // Combat V6: bandits use V6 ids (old squads become single fighters, `banditsToV6`).
   const v6 = await seasonIsCombatV6(tx, seasonId);
   const troops = r.flatMap((x, i) =>
-    Object.entries(v6 ? banditsToV6(x.bandits) : x.bandits).map(([unit, count]) => ({
+    Object.entries(
+      v6 ? banditsToV6(x.bandits, x.landmark && LANDMARKS.guards[x.landmark]) : x.bandits,
+    ).map(([unit, count]) => ({
       region: ids[i],
       unit,
       count: count ?? 0,
@@ -112,6 +116,7 @@ export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: Sea
      select region, unit, n from unnest($1::uuid[], $2::text[], $3::integer[]) as t(region, unit, n)`,
     [troops.map((t) => t.region), troops.map((t) => t.unit), troops.map((t) => t.count)],
   );
+  await insertLandmarks(tx, seasonId, plan, ids);
   return ids;
 }
 
@@ -482,10 +487,12 @@ export async function readSeasonMap(
     };
   });
   const expedition=kingdomId?await readExpedition(db,kingdomId,now):undefined;
+  const landmarks = await landmarksView(db, season.id, kingdomId, now);
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
     season: { ...season, clock, ...(calendar?.config && typeof calendar.config === "object" && "arabianDawn" in calendar.config && calendar.config.arabianDawn === true ? { arabianDawn: true } : {}), ...(dailyClash ? { dailyClash: true } : {}) },
     ...(expedition?{expedition}:{}),
+    ...(landmarks ? { landmarks } : {}),
     myKingdomId: kingdomId,
     shieldHoursLeft: shieldRemaining(
       kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0,

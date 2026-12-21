@@ -26,6 +26,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
+import { collectMarketCut } from './landmarks.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { scheduleDesertion, scheduleStarvation } from './upkeep.ts';
 
@@ -134,6 +135,7 @@ export async function marketTrade(
     await writeStock(tx, kingdomId, next);
     await scheduleStarvation(tx, kingdomId, next, at);
     await scheduleDesertion(tx, kingdomId, next, at);
+    if (plan.side === 'buy') await collectMarketCut(tx, kingdomId, plan.gold, at);
     const after = applyToCounters(counters, plan);
     const c = after[plan.resource];
     await tx.query(

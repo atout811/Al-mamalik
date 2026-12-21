@@ -91,6 +91,7 @@ describe('schema v2', () => {
       'scheduled_events',
       'score_events',
       'scouting_reports',
+      'season_landmarks',
       'seasons',
       'shared_scouts',
       'training_queue',

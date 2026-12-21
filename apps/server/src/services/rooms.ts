@@ -13,6 +13,7 @@ import {
   nextJournalAtFor,
   ROOM,
   seasonCombatV6,
+  withLandmarks,
   daySpeed,
   lobbySettingsFrom,
   pacedSettings,
@@ -337,6 +338,7 @@ export async function startSeason(
   makeMap: MapMaker = seasonMapMaker,
   mapSeed: () => string = () => randomBytes(16).toString('hex'),
   dailyClash = false,
+  landmarks = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -360,7 +362,7 @@ export async function startSeason(
     const seasonId = season.id;
 
     const seed = mapSeed();
-    const plan = makeMap(members.length, seed);
+    const plan = landmarks ? withLandmarks(makeMap, members.length, seed) : makeMap(members.length, seed);
     if (plan.starts.length !== members.length) throw new Error('map seats do not match the players');
     const regionIds = await insertSeasonMap(tx, seasonId, plan);
     const usedNames = new Set<string>();
@@ -399,7 +401,7 @@ export async function startSeason(
         startsAt.toISOString(),
         endsAt.toISOString(),
         seed,
-        JSON.stringify({ ...settings, dailyClash, arabianDawn: true }),
+        JSON.stringify({ ...settings, dailyClash, arabianDawn: true, ...(landmarks ? { landmarks } : {}) }),
       ],
     );
     for (const [i, k] of kingdomIds.entries()) {
