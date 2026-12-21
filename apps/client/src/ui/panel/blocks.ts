@@ -154,8 +154,20 @@ export type PanelModel = {
   /** Reset scroll to the top whenever this key changes (e.g. switching region tabs). */
   scrollKey?: string;
   onClose?: () => void;
+  /** New-player guide: the control to light up. */
+  spot?: PanelSpot;
   /** Float: briefly reveal a new world result. */
   entrance?: boolean;
+};
+
+/** One control of a panel: a top-level block, and optionally one button or chip in it, or a part of a custom block. */
+export type PanelSpot = {
+  /** Changes when the guide moves on: the panel then scrolls to the control once. */
+  key: string;
+  bar?: boolean;
+  block: number;
+  item?: number;
+  part?: (w: number) => { x: number; y: number; w: number; h: number };
 };
 
 /** Drawn pictures for the floating tool seals (same round seal as the tab bar). */

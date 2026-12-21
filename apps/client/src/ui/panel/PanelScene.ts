@@ -28,6 +28,7 @@ import {
   viewSize,
 } from '../kit/index.ts';
 import { patchKitBar, patchKitRow } from '../kit/parts.ts';
+import { drawSpot, type SpotRect } from '../kit/guideSpot.ts';
 import { play } from '../sound.ts';
 import { drawOnTimers, markDirty } from '../gameLife.ts';
 import { loadCharacterArt } from '../../formation/characterArt.ts';
@@ -170,6 +171,12 @@ export class PanelScene extends Phaser.Scene {
   private characterArtAsked = false;
   private bodyHandles: PatchHandle[] = [];
   private topHandles: PatchHandle[] = [];
+  /** Where each top-level block stands, for the guide's spotlight. */
+  private bodyRects: SpotRect[] = [];
+  private topRects: SpotRect[] = [];
+  private topBarBox: Phaser.GameObjects.Container | null = null;
+  private spotLayers: Phaser.GameObjects.Container[] = [];
+  private spotKey: string | null = null;
   private lastPushedScroll = NaN;
   private lastPushedFixedY = NaN;
 
@@ -296,6 +303,8 @@ export class PanelScene extends Phaser.Scene {
     this.lastSize = '';
     this.bodyHandles = [];
     this.topHandles = [];
+    this.spotLayers = [];
+    this.spotKey = null;
     this.lastPushedScroll = NaN;
     this.lastPushedFixedY = NaN;
   }
@@ -587,6 +596,10 @@ export class PanelScene extends Phaser.Scene {
     this.lock = 0;
     this.bodyHandles = [];
     this.topHandles = [];
+    this.bodyRects = [];
+    this.topRects = [];
+    this.topBarBox = null;
+    this.spotLayers = [];
     this.lastPushedScroll = NaN;
     this.lastPushedFixedY = NaN;
     const { w, h } = viewSize(this);
@@ -619,7 +632,66 @@ export class PanelScene extends Phaser.Scene {
       const at = this.anchors.get(jump.id);
       if (at !== undefined) this.setScroll(at, true);
     }
+    this.showSpot();
     this.pushInputs();
+  }
+
+  /** The control `spot` names, in the coordinates of the container its block was drawn in. */
+  private spotRect(): SpotRect | null {
+    const spot = this.model.spot;
+    if (!spot) return null;
+    const box = (spot.bar ? this.topRects : this.bodyRects)[spot.block];
+    const handle = (spot.bar ? this.topHandles : this.bodyHandles)[spot.block];
+    if (!box) return null;
+    if (spot.part) {
+      const p = spot.part(box.w);
+      return { x: box.x + p.x, y: box.y + p.y, w: p.w, h: p.h };
+    }
+    if (spot.item !== undefined && handle?.k === 'buttons') {
+      const btn = handle.btns[spot.item];
+      if (btn) return { x: btn.x - btn.width / 2, y: btn.y - btn.height / 2, w: btn.width, h: btn.height };
+    }
+    if (spot.item !== undefined && handle?.k === 'chips') {
+      const chip = handle.chips[spot.item];
+      const at = chip?.label.parentContainer;
+      if (chip && at) return { x: at.x, y: at.y, w: chip.cw, h: chip.rowH };
+    }
+    if (handle?.k === 'button') {
+      const btn = handle.btn;
+      return { x: btn.x - btn.width / 2, y: btn.y - btn.height / 2, w: btn.width, h: btn.height };
+    }
+    return box;
+  }
+
+  /** Dim the panel around the control the guide points at; scroll to it once per step. */
+  private showSpot(): void {
+    for (const c of this.spotLayers) {
+      this.tweens.killTweensOf(c.list);
+      c.destroy();
+    }
+    this.spotLayers = [];
+    const spot = this.model.spot;
+    const hole = this.spotRect();
+    if (!spot || !hole) {
+      this.spotKey = null;
+      return;
+    }
+    const page = { x: 0, y: 0, w: this.view.w, h: Math.max(this.contentH, this.view.h) };
+    if (spot.bar && this.topBarBox) {
+      this.spotLayers.push(drawSpot(this, this.content, page, null));
+      this.spotLayers.push(drawSpot(this, this.topBarBox, hole, hole));
+    } else this.spotLayers.push(drawSpot(this, this.content, page, hole));
+    // Once per step, and again when late content (a road preview) pushed the control away.
+    const key = `${spot.key}@${Math.round(hole.y / 8)}`;
+    if (this.spotKey !== key) {
+      this.spotKey = key;
+      if (!spot.bar) {
+        const bottom = hole.y + hole.h + 44;
+        if (hole.y < this.scroll || bottom > this.scroll + this.view.h)
+          this.setScroll(hole.y - (this.view.h - hole.h) / 2, true);
+      }
+    }
+    markDirty(this.game);
   }
 
   private positionSheet(offset: number): void {
@@ -656,6 +728,7 @@ export class PanelScene extends Phaser.Scene {
       const bodyInputs = this.inputs;
       this.inputs = [];
       bar = this.add.container(sx + sidePad, 0);
+      this.topBarBox = bar;
       topH = this.renderBlocks(this.model.topBar, 0, 0, inner, bar, [], TOP_BASE, this.topHandles) + 8;
       this.inputs = bodyInputs;
     }
@@ -755,7 +828,9 @@ export class PanelScene extends Phaser.Scene {
     let cy = y;
     blocks.forEach((b, i) => {
       const path: Path = base.length === 0 ? [i + offset] : [...base, i];
-      cy += this.renderOne(b, x, cy, w, parent, path, handles) + GAP;
+      const h = this.renderOne(b, x, cy, w, parent, path, handles);
+      if (base.length === 0) (offset ? this.topRects : this.bodyRects).push({ x, y: cy, w, h });
+      cy += h + GAP;
     });
     return Math.max(0, cy - GAP - y);
   }
@@ -1215,6 +1290,7 @@ export class PanelScene extends Phaser.Scene {
     }
     this.sig = nextSig;
     this.renderedModel = nextModel;
+    if (prevModel.spot || nextModel.spot) this.showSpot();
     if (nextModel.scrollKey !== this.lastScrollKey) {
       this.lastScrollKey = nextModel.scrollKey;
       this.setScroll(0, true);

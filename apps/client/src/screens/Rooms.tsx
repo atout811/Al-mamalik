@@ -23,6 +23,9 @@ import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonM
 import { arDigits as ar } from '../digits.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
+import { introSheet } from '../guide/guidePanels.ts';
+import { useGuide } from '../guide/guideState.ts';
+import { TrainingBattle } from '../guide/TrainingBattle.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { patchNotesRow, patchNotesSheet } from '../updates/patchNotesSheet.ts';
 import { musicRow, TITLE_LEAD, useAudioPreferences } from '../ui/panel/shared.ts';
@@ -508,6 +511,10 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const [copied, setCopied] = useState<'link' | 'code' | 'failed' | null>(null);
   const [pushState, setPushState] = useState<PushState | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [guide, setGuide] = useGuide();
+  const [training, setTraining] = useState(false);
+  const trainingRef = useRef(false);
+  trainingRef.current = training;
   const audio = useAudioPreferences();
   useEffect(() => {
     void currentPushState()
@@ -523,7 +530,8 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       setCombatV6(true);
       setRoom(r);
       setError(null);
-      if (r.season?.status === 'active') go({ k: 'map', roomId });
+      // A season that starts mid-training waits for the battle to close.
+      if (r.season?.status === 'active' && !trainingRef.current) go({ k: 'map', roomId });
     } catch (err) {
       // You left or were never in it: back home rather than an empty lobby.
       if ((err as { status?: number }).status === 404) go({ k: 'home' });
@@ -753,6 +761,14 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
     },
     {
       k: 'card',
+      title: 'معركة تدريب',
+      children: [
+        { k: 'text', text: 'اتعلم ترتّب جيشك وانت مستني. أقل من دقيقتين.', tone: 'muted' },
+        { k: 'button', label: 'جرّب مع سند', onTap: () => setTraining(true) },
+      ],
+    },
+    {
+      k: 'card',
       title: 'إعدادات الموسم',
       children: room.isOwner
         ? [
@@ -803,7 +819,34 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
       ],
     },
   ];
-  return <PanelCanvas model={{ blocks }} label={`لوبي ${room.name}`} />;
+  return (
+    <>
+      <PanelCanvas model={{ blocks }} label={`لوبي ${room.name}`} />
+      {guide.intro === null && !training && (
+        <PanelCanvas
+          mode="modal"
+          label="أهلًا بيك"
+          model={introSheet({
+            onStart: () => {
+              setGuide({ intro: 'yes' });
+              setTraining(true);
+            },
+            onSkip: () => setGuide({ intro: 'skip' }),
+          })}
+        />
+      )}
+      {training && (
+        <TrainingBattle
+          onClose={() => {
+            setGuide({ battle: true });
+            trainingRef.current = false;
+            setTraining(false);
+            void refresh();
+          }}
+        />
+      )}
+    </>
+  );
 }
 
 function SeasonMap({ roomId, go }: { roomId: string; go: Go }) {

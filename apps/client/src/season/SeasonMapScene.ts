@@ -52,6 +52,7 @@ import {
 import { AtlasScene } from '../ui/AtlasScene.ts';
 import { emblemIconKey } from '../ui/emblemArt.ts';
 import { markDirty } from '../ui/gameLife.ts';
+import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
 import { gemKey, kitText, playerColor, prepareKit, shade, WORLD } from '../ui/kit/index.ts';
 import { registerPaletteSwapFilter } from '../ui/shaders/paletteSwapFilter.ts';
 import { registerWaveFilters, WindSwayController } from '../ui/shaders/waveShaders.ts';
@@ -1679,6 +1680,11 @@ export class SeasonMapScene extends AtlasScene {
     if (this.pendingBottomOffset !== null) this.build.setBottomOffset(this.pendingBottomOffset);
     if (this.selected !== null) this.drawSelection();
     if (this.spotlightRegionId) this.paintSpotlightGfx(this.spotlightRegionId);
+    this.guideLayer = null;
+    if (this.guideRegionId) {
+      this.drawGuide();
+      this.events.once('create', () => this.flyToGuide());
+    }
     this.drawTargets();
     this.drawWarningFocus();
     this.farDramaKey = null;
@@ -2394,6 +2400,52 @@ export class SeasonMapScene extends AtlasScene {
     this.layoutFar(tier === 'far');
     this.armies?.update(gameNow());
     this.syncBannerWind(this.time?.now ?? 0);
+  }
+
+  /** New-player guide: dim the other lands and point a hand at this one (null: off). */
+  setGuideRegion(id: string | null) {
+    if (this.guideRegionId === id) return;
+    this.guideRegionId = id;
+    if (!this.ready) return;
+    this.drawGuide();
+    this.flyToGuide();
+  }
+
+  private flyToGuide() {
+    const id = this.guideRegionId;
+    // Fly there once per target: closing a sheet must not pull the camera away from where the player was looking.
+    if (!id || this.guideFocusedId === id) return;
+    this.guideFocusedId = id;
+    const centre = this.geo.centres[this.view_.regions.findIndex((r) => r.id === id)];
+    if (centre) this.focus(centre[0], centre[1] + 20, Math.max(this.zoom, OPENING_ZOOM));
+  }
+
+  private guideRegionId: string | null = null;
+  private guideFocusedId: string | null = null;
+  private guideLayer: Phaser.GameObjects.Container | null = null;
+
+  private drawGuide() {
+    if (this.guideLayer) {
+      this.tweens.killTweensOf(this.guideLayer.list);
+      this.guideLayer.destroy();
+      this.guideLayer = null;
+    }
+    const idx = this.view_.regions.findIndex((r) => r.id === this.guideRegionId);
+    const centre = this.geo.centres[idx];
+    const target = this.geo.cells[idx];
+    markDirty(this.game);
+    if (!centre || !target) return;
+    const g = this.add.graphics();
+    this.geo.cells.forEach((cell, i) => {
+      if (i !== idx) g.fillStyle(WORLD.ink, 0.4).fillPoints(this.poly(cell), true);
+    });
+    const border = this.poly(inset(target, centre, 0.965));
+    g.lineStyle(8, WORLD.ink, 0.65).strokePoints(border, true, true);
+    g.lineStyle(4, 0xffd54a, 1).strokePoints(border, true, true);
+    const hand = guideHand(this, 1.15).setPosition(centre[0] + 6, centre[1] + 16);
+    this.guideLayer = this.add.container(0, 0, [g, hand]).setDepth(4050);
+    this.world.add(this.guideLayer);
+    tapHand(this, hand);
   }
 
   private paintSpotlightGfx(regionId: string | null) {

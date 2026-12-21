@@ -172,6 +172,16 @@ All legacy squad/continuous combat visuals (`V1`–`V5` and `V6x`) have been rem
   painted chibi style (`docs/characters/art-style.md` and `docs/characters/*.md`), never Tiny Swords soldiers. Hollow
   team-colour ground rings, visible skill casts, and relic/trap indicators keep counters readable without hidden math.
 
+**New-player guide (owner-approved 2026-12-21).** Sanad (the shieldbearer art) speaks in one or two lines on light
+paper with a gold rim: a bubble above the bottom nav on the map, and a strip pinned on top of an open sheet.
+
+- **Spotlight:** everything except the wanted control is dimmed with ink (about 0.4 on the map, 0.5 in sheets), and
+  the control or land gets a gold ring. It is only a picture: every other control still works.
+- **Pointing hand:** one drawn cream hand with a teal cuff. It taps gently and then rests; on the training board it
+  drags along the wanted path. With reduced motion it stands still.
+- **Rules:** one control at a time, never two hands, a skip button always in view, and no second bubble while another
+  sheet is open. Code: `ui/kit/guideSpot.ts`, `guide/guidePanels.ts`.
+
 ## Motion principles
 
 1. **Motion has a source.** Soldiers walk along roads, smoke rises from a burnt site, clouds drift over fog. No

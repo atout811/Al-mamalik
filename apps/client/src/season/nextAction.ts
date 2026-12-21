@@ -10,6 +10,7 @@ import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { siteAction, slotAction, slotEntry, stockNow } from './economyView.ts';
 import { activeWarnings } from './marchView.ts';
+import { FIRST_ARMY } from '../guide/guideSteps.ts';
 import type { RegionTab } from './regionBuildCard.ts';
 import { countTotal } from './trainView.ts';
 
@@ -101,7 +102,7 @@ export function computeNextAction(
     });
   }
 
-  // Step 3/3: Early kingdom (<= 3 regions), has troops, no marching armies -> attack adjacent bandits
+  // Step 3/3: Early kingdom (<= 3 regions), enough troops to win, no marching armies -> attack adjacent bandits
   const marching = map.armies.some((a) => a.mine && (a.status === 'marching' || a.status === 'fighting'));
   if (ownRegions.length <= 3 && totalSoldiers >= 10 && !marching) {
     const ownSet = new Set(ownRegions.map((r) => r.id));
@@ -116,7 +117,7 @@ export function computeNextAction(
       .sort(
         (a, b) => (rankRichness[a.richness ?? 'normal'] ?? 1) - (rankRichness[b.richness ?? 'normal'] ?? 1),
       )[0];
-    if (bandit) {
+    if (bandit && totalSoldiers >= countTotal(FIRST_ARMY[bandit.richness ?? 'normal'])) {
       candidates.push({
         id: `onboard:expand:${bandit.id}`,
         text: `خطوة ${arDigits(3)}/${arDigits(3)}: وسّع مملكتك — هاجم ${bandit.name ?? 'أرض قطاع الطرق'}`,

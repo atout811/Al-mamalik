@@ -133,7 +133,9 @@ describe('computeNextAction', () => {
     expect(s2?.id).toBe('onboard:train');
     expect(s2?.target).toMatchObject({ kind: 'region', regionId: 'cap', tab: 'train' });
 
-    const s3 = computeNextAction(makeMap({ barracks: true, troops: 15 }), T0);
+    // 35 or more bandits stand on the poorest land: a small army is never sent to lose.
+    expect(computeNextAction(makeMap({ barracks: true, troops: 15 }), T0)?.id).not.toBe('onboard:expand:b1');
+    const s3 = computeNextAction(makeMap({ barracks: true, troops: 50 }), T0);
     expect(s3?.id).toBe('onboard:expand:b1');
     expect(s3?.target).toEqual({ kind: 'bandit', regionId: 'b1' });
   });

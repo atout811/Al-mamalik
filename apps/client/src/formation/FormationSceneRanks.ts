@@ -36,8 +36,11 @@ import {
   setKitText,
   type ToastKind,
 } from '../ui/kit/index.ts';
+import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
 import { play } from '../ui/sound.ts';
 import { loadTsAssets, registerTsAnimations } from '../ui/tsAssets.ts';
+import { loadCharacterArt } from './characterArt.ts';
+import { drawFighterToken } from './fighterToken.ts';
 import {
   drawRanksSquad,
   drawTerrainZones,
@@ -95,6 +98,15 @@ export interface FormationSceneRanksOpts {
   readonly trapState?: () => {
     readonly canPlace: boolean;
     readonly current: CombatRanksTrapPlacement | null;
+  };
+  /**
+   * Training battle: Sanad's line replaces the tools, only moving squads is possible, and `focus` says
+   * which squad the hand drags where, or that the start button is next.
+   */
+  readonly coach?: {
+    readonly text: () => string;
+    readonly focus: () => { squad: number; to: { x: number; y: number } } | 'start';
+    readonly onSkip: () => void;
   };
   readonly onTrapMove?: (x: number, y: number) => void;
   readonly onOpenTrapMenu?: () => void;
@@ -160,7 +172,19 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   preload() {
     loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
-    preloadRanksAssets(this);
+    if (!this.opts.coach) {
+      preloadRanksAssets(this);
+      return;
+    }
+    preloadRanksAssets(this, 'plain');
+    loadCharacterArt(this);
+    // The first battle of a new player on a slow phone: say something while the art arrives.
+    const wait = kitText(this, this.scale.width / 2, this.scale.height / 2, 'سند بيجهّز الساحة…', {
+      size: Math.round(18 * this.dpr),
+      bold: true,
+      color: '#f8ecd0',
+    }).setOrigin(0.5);
+    this.load.once('complete', () => wait.destroy());
   }
 
   isRenderBusy(): boolean {
@@ -199,7 +223,8 @@ export class FormationSceneRanks extends Phaser.Scene {
       this.clearUi();
     });
 
-    this.refresh();
+    // `refresh` skips a scene that is not running yet, and it only runs once `create` has returned.
+    this.events.once('create', () => this.refresh());
   }
 
   relayout() {
@@ -235,7 +260,7 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   requestClose() {
     if (this.modalOpen) return;
-    if (this.waiting || sameDraftV6(this.draft, this.opts.saved())) {
+    if (this.opts.coach || this.waiting || sameDraftV6(this.draft, this.opts.saved())) {
       this.opts.onClose();
       return;
     }
@@ -401,7 +426,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     const gap = 4;
     const padX = 8;
     const chipW = Math.floor((this.cw - padX * 2 - gap * (rowItems.length - 1)) / rowItems.length);
-    rowItems.forEach((it, idx) => {
+    if (!this.opts.coach) rowItems.forEach((it, idx) => {
       const rx = this.cx0 + this.cw - padX - chipW - idx * (chipW + gap);
       this.chip(rx, planY, chipW, 32, it.label, {
         ...(it.active !== undefined ? { active: it.active } : {}),
@@ -453,6 +478,11 @@ export class FormationSceneRanks extends Phaser.Scene {
           .setOrigin(0.5)
           .setDepth(25),
       );
+    }
+
+    if (this.opts.coach) {
+      this.buildCoach(this.opts.coach);
+      return;
     }
 
     // Bottom Contextual Actions Panel (2 compact rows)
@@ -694,6 +724,67 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.updateSaveBtn();
   }
 
+  /** Training battle footer: Sanad's line, the start button, and the way out. */
+  private buildCoach(coach: NonNullable<FormationSceneRanksOpts['coach']>) {
+    const top = this.h - (ACTIONS_H + NOTE_H + FOOTER_H) + 6;
+    const boxH = ACTIONS_H + NOTE_H - 10;
+    const x = this.cx0 + 8;
+    const w = this.cw - 16;
+    const box = this.addUi(this.add.graphics().setDepth(20));
+    box.fillStyle(0xfff3cc, 1).fillRoundedRect(x, top, w, boxH, 14);
+    box.lineStyle(2.5, 0xc99a2e, 1).strokeRoundedRect(x, top, w, boxH, 14);
+    this.addUi(
+      drawFighterToken(this, 'shieldbearer', 1, { r: 24, badge: false })
+        .setPosition(x + w - 44, top + boxH / 2)
+        .setDepth(21),
+    );
+    const say = this.addUi(
+      kitText(this, x + w - 86, top + boxH / 2, coach.text(), { size: 15, bold: true, width: w - 104 })
+        .setOrigin(1, 0.5)
+        .setDepth(21),
+    );
+    if (say.height > boxH - 8) say.setScale((boxH - 8) / say.height);
+
+    const y = this.h - 52;
+    const ready = coach.focus() === 'start';
+    const skipW = 100;
+    this.chip(x, y, skipW, 44, 'تخطّي', { tone: 'dark', onTap: coach.onSkip });
+    this.chip(x + skipW + 8, y, w - skipW - 8, 44, 'ابدأ المعركة', {
+      active: ready,
+      disabled: !ready,
+      onTap: () => this.opts.onSave(),
+    });
+    this.pointCoach(coach.focus(), x + skipW + 8 + (w - skipW) / 2, y);
+  }
+
+  /** The drawn hand: drags along the wanted path, or taps the start button. */
+  private pointCoach(
+    focus: ReturnType<NonNullable<FormationSceneRanksOpts['coach']>['focus']>,
+    startX: number,
+    startY: number,
+  ) {
+    const hand = this.addUi(guideHand(this).setDepth(40));
+    this.coachHand = hand;
+    if (focus === 'start') {
+      hand.setPosition(startX - 70, startY + 10);
+      tapHand(this, hand, -1);
+      return;
+    }
+    const s = this.draft.squads[focus.squad];
+    if (!s) return;
+    const at = (p: { x: number; y: number }) => ({
+      x: this.bx + (p.x / BATTLE_SIM_RANKS.width) * this.bw,
+      y: this.by + (p.y / BATTLE_SIM_RANKS.height) * this.bh,
+    });
+    const from = at(s);
+    const to = at(focus.to);
+    hand.setPosition(from.x, from.y);
+    if (this.still) return;
+    this.tweens.add({ targets: hand, x: to.x, y: to.y, duration: 1100, hold: 350, repeatDelay: 300, repeat: -1 });
+  }
+
+  private coachHand: Phaser.GameObjects.Container | null = null;
+
   private updateSaveBtn() {
     if (!this.saveBg || !this.saveTxt || !this.saveRect) return;
     const dirty = !sameDraftV6(this.draft, this.opts.saved());
@@ -737,7 +828,36 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.commitDraft(r.draft);
   }
 
-  private toField(px: number, py: number): { x: number; y: number } | null {
+  /** Dim the field except the squad to move and the place to drop it. */
+  private drawCoachPath(c: CanvasRenderingContext2D) {
+    const focus = this.opts.coach?.focus();
+    if (!focus || focus === 'start') return;
+    const s = this.draft.squads[focus.squad];
+    if (!s) return;
+    const w = squadWidthRanks(s) + 20;
+    const h = squadDepthRanks(s) + 20;
+    const boxes = [s, focus.to].map((p) => [p.x - w / 2, p.y - h / 2] as const);
+    c.save();
+    c.fillStyle = 'rgba(27,20,16,0.5)';
+    c.beginPath();
+    c.rect(0, 0, BATTLE_SIM_RANKS.width, BATTLE_SIM_RANKS.height);
+    for (const [x, y] of boxes) c.roundRect(x, y, w, h, 10);
+    c.fill('evenodd');
+    c.lineWidth = 3;
+    c.strokeStyle = '#ffd54a';
+    boxes.forEach(([x, y], i) => {
+      c.setLineDash(i === 0 ? [] : [7, 5]);
+      c.beginPath();
+      c.roundRect(x, y, w, h, 10);
+      c.stroke();
+    });
+    c.restore();
+  }
+
+  /** Canvas pixels (what Phaser's pointer reports) to field units; the layout is in CSS pixels. */
+  private toField(canvasX: number, canvasY: number): { x: number; y: number } | null {
+    const px = canvasX / this.dpr;
+    const py = canvasY / this.dpr;
     if (px < this.bx - 16 || px > this.bx + this.bw + 16 || py < this.by - 16 || py > this.by + this.bh + 16) {
       return null;
     }
@@ -775,7 +895,7 @@ export class FormationSceneRanks extends Phaser.Scene {
 
     // Check active squad's 3 handles first
     const active = this.selected >= 0 ? this.draft.squads[this.selected] : undefined;
-    if (active) {
+    if (active && !this.opts.coach) {
       const mode = handleAtPoint(active, terrain, pt.x, pt.y, 24);
       if (mode) {
         this.drag = {
@@ -809,6 +929,7 @@ export class FormationSceneRanks extends Phaser.Scene {
         play('tap');
         this.rebuildLayout();
       }
+      this.coachHand?.setVisible(false);
       this.redrawField();
       markDirty(this.game);
     }
@@ -850,6 +971,7 @@ export class FormationSceneRanks extends Phaser.Scene {
   private onUp() {
     if (!this.drag) return;
     this.drag = null;
+    if (this.opts.coach) this.rebuildLayout();
     this.redrawField();
     markDirty(this.game);
   }
@@ -1012,6 +1134,8 @@ export class FormationSceneRanks extends Phaser.Scene {
         c.fillText(arDigits(i + 1), s.x, s.y + 0.5);
       });
       c.restore();
+    } else if (this.opts.coach) {
+      this.drawCoachPath(c);
     } else if (this.selected >= 0) {
       // 3 drag handles around active squad
       const active = this.draft.squads[this.selected];

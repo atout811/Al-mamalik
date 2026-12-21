@@ -1111,3 +1111,13 @@ Approved rules:
   - Traps: `quicksand_sigil` (roots first attacker squad within `38px` for `3s` and breaks cavalry charge); `oil_rune` (burns first attacker squad within `38px` for `4s` + `-18` morale); `mirror_ward` (reflects `65%` of first ranged/oil volley hitting any defender squad back to shooter and negates it).
 - **Ruins & Bandits:** PvE Ruins (`قبر الكتيبة` plain, `برج الرياح` mountain, `بُوتقة الجن` forest) use a fixed practice roster (`80` player soldiers vs `100` revealed guardians + revealed trap), immutable seasonal seed per puzzle, and charge refund on loss (`2/2` charges, `+1/12h`). Neutral bandits scale `35–90` soldiers in `3–6` auto-deployed squads by region tier/stars.
 - **Mobile UI:** Full tactical tools (drag, width/depth/turn handles, 6 orders, split/disband) + 4 one-tap quick plans (`متوازن`, `جدار دروع`, `التفاف`, `حماية رماة`) + 5 templates + Arabian Dawn frames + `1×/2×/4×` replay + real-event "ليه كسبت / ليه خسرت" breakdown card.
+
+## 2026-12-21 — New-player guide "سند" (owner decision)
+
+Players complained they need a tutorial. Hesham approved this shape ("ابدأ بالشكل ده"):
+
+- **Now, part 1:** a training battle of about two minutes, with no gain or loss, also playable in the lobby.
+- **Now, part 2:** steps on the real map with dimming and a pointing hand: barracks → soldiers → attack a poor or
+  normal land → defence formation → a pact with a neighbour. Waiting steps show a countdown and progress resumes.
+- One or two lines per step and a skip button always. No gift soldiers or resources, and no game rule changes.
+- **Later, after someone who never played tries parts 1 and 2:** one-time tips in context, and a "how to play" page.
