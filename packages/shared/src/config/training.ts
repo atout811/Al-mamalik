@@ -116,11 +116,18 @@ export interface BarracksLevelDef {
   readonly speedFactor: number;
 }
 
-/** Barracks level 1..3 (`SLOT_BUILDING_DEFS.barracks`). */
+/** Barracks level 1..3 (`SLOT_BUILDING_DEFS.barracks`) for legacy tests. */
 export const BARRACKS_LEVELS: readonly BarracksLevelDef[] = [
   { maxBatch: 20, speedFactor: 1 },
   { maxBatch: 40, speedFactor: 0.8 },
   { maxBatch: 80, speedFactor: 0.6 },
+];
+
+/** Barracks level 1..3 for Tactical Ranks 100-man armies (owner decision 2026-12-21). */
+export const V6_BARRACKS_LEVELS: readonly BarracksLevelDef[] = [
+  { maxBatch: 25, speedFactor: 1 },
+  { maxBatch: 50, speedFactor: 0.8 },
+  { maxBatch: 100, speedFactor: 0.6 },
 ];
 
 /** Batches that may wait behind the running one, per barracks (one running at a time). */

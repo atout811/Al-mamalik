@@ -80,6 +80,7 @@ export interface MapViewKingdom {
 }
 
 export interface SeasonMapView {
+  expedition?: import('../season/expeditions.ts').ExpeditionView;
   finalStandings?: readonly FinalStanding[];
   /** Set with `finalStandings`: the season story and who is ready for the next season. */
   finalStory?: readonly string[];
@@ -93,6 +94,7 @@ export interface SeasonMapView {
     clock?: { speed: number; truce: boolean; paced?: true };
     /** New-season daily clash cadence; absent for legacy travel schedules. */
     dailyClash?: boolean;
+    arabianDawn?: boolean;
   };
   myKingdomId: string | null;
   shieldHoursLeft?: number;

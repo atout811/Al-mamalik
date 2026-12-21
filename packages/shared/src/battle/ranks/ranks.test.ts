@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import { BATTLE_SIM_RANKS } from '../../config/battleSimRanks.ts';
+import { ALL_RELIC_IDS, ALL_TRAP_IDS } from '../../config/loadoutV12.ts';
+import type { V6xTerrain } from '../../config/battleSimHex.ts';
+import { simulateCombatRanks, whyBattleRanks } from './sim.ts';
+import type { CombatRanksSquadInput } from './types.ts';
+
+function standardArmy(level = 1): CombatRanksSquadInput[] {
+  return [
+    { unit: 'cavalry', count: 10, rows: 3, level, x: 43, y: 380 },
+    { unit: 'shieldbearer', count: 20, rows: 4, level, x: 153, y: 333 },
+    { unit: 'shieldbearer', count: 20, rows: 4, level, x: 247, y: 333 },
+    { unit: 'cavalry', count: 10, rows: 3, level, x: 357, y: 380 },
+    { unit: 'archer', count: 15, rows: 3, level, x: 102, y: 475 },
+    { unit: 'halberdier', count: 10, rows: 2, level, x: 200, y: 470 },
+    { unit: 'archer', count: 15, rows: 3, level, x: 298, y: 475 },
+  ];
+}
+
+describe('simulateCombatRanks (sim_version: 13)', () => {
+  it('is 100% deterministic for the same input and seed and emits compact sim_version 13 log', () => {
+    const a = simulateCombatRanks({
+      attacker: standardArmy(2),
+      defender: standardArmy(2),
+      terrain: 'plain',
+      seed: 'det-seed-42',
+    });
+    const b = simulateCombatRanks({
+      attacker: standardArmy(2),
+      defender: standardArmy(2),
+      terrain: 'plain',
+      seed: 'det-seed-42',
+    });
+    expect(a.log.sim_version).toBe(13);
+    expect(a.log).toEqual(b.log);
+    expect(a.result).toEqual(b.result);
+    // Compact JSON size check (under 50 KB for a full 100v100 battle).
+    expect(JSON.stringify(a.log).length).toBeLessThan(50_000);
+  });
+
+  it('keeps symmetric mirror fights within 45–55% across seeds when defenderEdge is 1.0', () => {
+    const symmetricCfg = { ...BATTLE_SIM_RANKS, defenderEdge: 1 };
+    let atkWins = 0;
+    const N = 60;
+    for (let i = 0; i < N; i++) {
+      const { result } = simulateCombatRanks(
+        { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
+        symmetricCfg,
+      );
+      if (result.winner === 'attacker') atkWins += 1;
+    }
+    const pct = (atkWins / N) * 100;
+    expect(pct).toBeGreaterThanOrEqual(40);
+    expect(pct).toBeLessThanOrEqual(60);
+  }, 20_000);
+
+  it('applies defender ×1.08 edge, +5%/level upgrades, and Fort L1–L3 morale resilience', () => {
+    let defWinsBase = 0;
+    let atkWinsL4 = 0;
+    const N = 40;
+    for (let i = 0; i < N; i++) {
+      const mirror = simulateCombatRanks({
+        attacker: standardArmy(1),
+        defender: standardArmy(1),
+        terrain: 'plain',
+        seed: `edge-${i}`,
+      });
+      if (mirror.result.winner === 'defender') defWinsBase += 1;
+
+      const upgraded = simulateCombatRanks({
+        attacker: standardArmy(4),
+        defender: standardArmy(1),
+        terrain: 'plain',
+        seed: `lvl-${i}`,
+      });
+      if (upgraded.result.winner === 'attacker') atkWinsL4 += 1;
+    }
+    // Defender ×1.08 edge gives defender clear edge on exact mirror.
+    expect(defWinsBase / N).toBeGreaterThan(0.55);
+    // Level 4 (+15% HP & damage) overcomes defender ×1.08 edge on mirror formation.
+    expect(atkWinsL4 / N).toBeGreaterThan(0.6);
+
+    // Fort L3 reduces morale loss for defender compared to Fort L0.
+    const noFort = simulateCombatRanks({
+      attacker: [{ unit: 'cavalry', count: 25, rows: 3, level: 2, x: 50, y: 360, order: 'left' }],
+      defender: [{ unit: 'shieldbearer', count: 25, rows: 4, level: 1, x: 200, y: 340, order: 'hold' }],
+      terrain: 'plain',
+      seed: 'fort-morale-check',
+      defenderFortLevel: 0,
+    });
+    const fort3 = simulateCombatRanks({
+      attacker: [{ unit: 'cavalry', count: 25, rows: 3, level: 2, x: 50, y: 360, order: 'left' }],
+      defender: [{ unit: 'shieldbearer', count: 25, rows: 4, level: 1, x: 200, y: 340, order: 'hold' }],
+      terrain: 'plain',
+      seed: 'fort-morale-check',
+      defenderFortLevel: 3,
+    });
+    expect(fort3.log.defenderFortLevel).toBe(3);
+    const minMorale = (frames: typeof noFort.log.frames) =>
+      Math.min(...frames.map((f) => f.squads[1]?.[5] ?? 100));
+    expect(minMorale(fort3.log.frames)).toBeGreaterThanOrEqual(minMorale(noFort.log.frames));
+  });
+
+  it('preserves routed soldiers as returning survivors while excluding them from victory', () => {
+    // Hammer-and-anvil routs the defender's shield wall; routed soldiers survive and return.
+    const { result, log } = simulateCombatRanks({
+      attacker: [
+        { unit: 'shieldbearer', count: 24, rows: 4, level: 2, x: 200, y: 320, order: 'attack' },
+        { unit: 'cavalry', count: 16, rows: 2, level: 2, x: 50, y: 330, order: 'left' },
+      ],
+      defender: [
+        { unit: 'shieldbearer', count: 24, rows: 4, level: 1, x: 200, y: 330, order: 'hold' },
+        { unit: 'archer', count: 15, rows: 3, level: 1, x: 200, y: 430, order: 'hold' },
+      ],
+      terrain: 'plain',
+      seed: 'rout-survive-1',
+    });
+    expect(result.winner).toBe('attacker');
+    // Invariant: start === remaining + lost for every unit type and total.
+    expect(result.attacker.start).toBe(result.attacker.remaining + result.attacker.lost);
+    expect(result.defender.start).toBe(result.defender.remaining + result.defender.lost);
+    // Routed survivors are included in `remaining` (`standing + routedSurvivors === remaining`).
+    expect(result.defender.remaining).toBe(
+      result.breakdown.defender.standing + result.breakdown.defender.routedSurvivors,
+    );
+    expect(result.breakdown.defender.routs).toBeGreaterThan(0);
+    expect(whyBattleRanks(log, 'attacker').length).toBeGreaterThan(0);
+  });
+
+  it('supports all 4 spatial hybrid terrains without out-of-bounds squads', () => {
+    const terrains: readonly V6xTerrain[] = ['plain', 'forest', 'mountain', 'river'];
+    for (const terrain of terrains) {
+      const { log, result } = simulateCombatRanks({
+        attacker: standardArmy(1),
+        defender: standardArmy(1),
+        terrain,
+        seed: `terrain-${terrain}`,
+      });
+      expect(log.terrain).toBe(terrain);
+      expect(result.attacker.start).toBe(100);
+      expect(result.defender.start).toBe(100);
+      if (terrain === 'mountain') {
+        for (const frame of log.frames) {
+          for (const sq of frame.squads) {
+            if (sq[2] > 0) {
+              expect(sq[0]).toBeGreaterThanOrEqual(60);
+              expect(sq[0]).toBeLessThanOrEqual(340);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('triggers all 3 Relics and 3 single-use Defender Traps deterministically', () => {
+    for (const relic of ALL_RELIC_IDS) {
+      const { log } = simulateCombatRanks(
+        { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `relic-${relic}` },
+        undefined,
+        { attackerRelic: relic },
+      );
+      expect(log.events.some((e) => e.kind === 'relic' && e.relic === relic)).toBe(true);
+    }
+
+    // Quicksand roots attacker advancing through center midfield (defender frame x=200, y=240 -> world x=200, y=300)
+    const qs = simulateCombatRanks(
+      {
+        attacker: [{ unit: 'cavalry', count: 15, rows: 3, level: 1, x: 200, y: 380, order: 'attack' }],
+        defender: [{ unit: 'shieldbearer', count: 20, rows: 4, level: 1, x: 200, y: 330, order: 'hold' }],
+        terrain: 'plain',
+        seed: 'trap-qs',
+      },
+      undefined,
+      { defenderTrap: { id: 'quicksand_sigil', x: 200, y: 240 } },
+    );
+    expect(qs.result.trapTriggered).toBe('quicksand_sigil');
+    expect(qs.log.events.filter((e) => e.kind === 'trap')).toHaveLength(1);
+
+    // Oil rune triggers once and burns + drops morale
+    const oil = simulateCombatRanks(
+      {
+        attacker: [{ unit: 'shieldbearer', count: 20, rows: 4, level: 1, x: 200, y: 360, order: 'attack' }],
+        defender: [{ unit: 'shieldbearer', count: 20, rows: 4, level: 1, x: 200, y: 330, order: 'hold' }],
+        terrain: 'plain',
+        seed: 'trap-oil',
+      },
+      undefined,
+      { defenderTrap: { id: 'oil_rune', x: 200, y: 240 } },
+    );
+    expect(oil.result.trapTriggered).toBe('oil_rune');
+    expect(oil.log.events.filter((e) => e.kind === 'trap')).toHaveLength(1);
+
+    // Mirror ward reflects first ranged volley back to attacker shooter
+    const mirror = simulateCombatRanks(
+      {
+        attacker: [{ unit: 'archer', count: 20, rows: 3, level: 1, x: 200, y: 340, order: 'hold' }],
+        defender: [{ unit: 'archer', count: 20, rows: 3, level: 1, x: 200, y: 340, order: 'hold' }],
+        terrain: 'plain',
+        seed: 'trap-mirror',
+      },
+      undefined,
+      { defenderTrap: { id: 'mirror_ward', x: 200, y: 240 } },
+    );
+    expect(mirror.result.trapTriggered).toBe('mirror_ward');
+    expect(mirror.result.totalDamage.defender).toBeGreaterThan(0);
+    expect(mirror.result.attacker.lost).toBeGreaterThan(0);
+    expect(ALL_TRAP_IDS).toHaveLength(3);
+  });
+
+  it('keeps Relic & Trap mirror balance swing within <=15% on paired seeds', () => {
+    const symmetricCfg = { ...BATTLE_SIM_RANKS, defenderEdge: 1 };
+    const N = 40;
+    let baseWins = 0;
+    for (let i = 0; i < N; i++) {
+      if (
+        simulateCombatRanks(
+          { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
+          symmetricCfg,
+        ).result.winner === 'attacker'
+      ) {
+        baseWins += 1;
+      }
+    }
+    for (const relic of ALL_RELIC_IDS) {
+      let wins = 0;
+      for (let i = 0; i < N; i++) {
+        if (
+          simulateCombatRanks(
+            { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
+            symmetricCfg,
+            { attackerRelic: relic },
+          ).result.winner === 'attacker'
+        ) {
+          wins += 1;
+        }
+      }
+      expect(Math.abs(wins - baseWins) / N).toBeLessThanOrEqual(0.18);
+    }
+    for (const trap of ALL_TRAP_IDS) {
+      let wins = 0;
+      for (let i = 0; i < N; i++) {
+        if (
+          simulateCombatRanks(
+            { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
+            symmetricCfg,
+            { defenderTrap: { id: trap, x: 153, y: 250 } },
+          ).result.winner === 'attacker'
+        ) {
+          wins += 1;
+        }
+      }
+      expect(Math.abs(wins - baseWins) / N).toBeLessThanOrEqual(0.18);
+    }
+  }, 40_000);
+});

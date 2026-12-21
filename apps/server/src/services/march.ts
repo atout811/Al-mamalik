@@ -1,8 +1,9 @@
 /** Hostile marches, battle resolution and returns for persistent armies. */
 import { randomUUID } from 'node:crypto';
+import { readCombatLoadout, snapshotRelic } from './expeditions.ts';
 import {
   afterNightTruce,
-  simulateCombatHex,
+  simulateCombatRanks,
   v6BattleTerrain,
   MARCH_RULES,
   STOCK_RESOURCES,
@@ -41,7 +42,7 @@ import {
   type SeasonClock,
   type MapWarningView,
   type SimCounts,
-  toStoredFighterV6,
+  toStoredSquadRanks,
   type SimUnit,
   type PreviewMarchCommand,
   type StartMarchCommand,
@@ -710,12 +711,13 @@ export async function startMarch(
       burnTarget = cmd.burnTarget;
     }
 
-    // Combat Hex: V6 ids only, an army of at most 12, formation = single fighters.
+    // Tactical Ranks: active 7 unit ids only, up to 100 soldiers in 1–8 squads.
     await assertUnitIdsForSeason(tx, seasonId, Object.keys(units));
-    const f = await marchFormationV6(tx, kingdomId, units, cmd.formation);
-    const storedCells = f ? f.map(toStoredFighterV6) : null;
+    const f = await marchFormationV6(tx, kingdomId, units, cmd.formation, v6BattleTerrain(target.terrain));
+    const storedCells = f ? f.map(toStoredSquadRanks) : null;
 
     const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, home, units, now);
+    await snapshotRelic(tx, kingdomId, armyId, now);
     const clock = await seasonClock(tx, seasonId);
     const times =
       returning && redirect
@@ -1291,7 +1293,7 @@ export async function completeArrival(
   tx: Queryable,
   payload: Record<string, unknown>,
   firesAt: UtcMillis,
-  guardRemaining?: Map<string, number>,
+  _guardRemaining?: Map<string, number>,
 ): Promise<void> {
   const armyId = typeof payload.armyId === 'string' ? payload.armyId : null;
   if (!armyId) throw new Error('army_arrives: payload has no armyId');
@@ -1383,19 +1385,26 @@ async function completeArrivalV6(
   // Objective scoring: who counted as "above" is read before the battle changes anything.
   const ranks = defenderId ? await rankingV6(tx, a.season_id, firesAt) : [];
   const garrison = await regionTroops(tx, region.id);
+  const terrain = v6BattleTerrain(region.terrain);
   const defence = await resolveRegionDefenceV6(tx, region.id);
-  const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id);
+  const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id, terrain);
   const seed = newSeed();
   const fought =
-    defence.fighters.length && attack.fighters.length
-      ? simulateCombatHex({
-          attacker: attack.fighters,
-          defender: defence.fighters,
-          terrain: v6BattleTerrain(region.terrain),
-          seed,
-        })
+    defence.squads.length && attack.squads.length
+      ? simulateCombatRanks(
+          {
+            attacker: attack.squads,
+            defender: defence.squads,
+            terrain,
+            seed,
+            defenderFortLevel: defence.fortLevel,
+          },
+          undefined,
+          // Only consume a trap for an actual fight, never during a protection delay or walkover.
+          await readCombatLoadout(tx, a.kingdom_id, defenderId, region.id, firesAt, true, a.id),
+        )
       : null;
-  const won = fought ? fought.result.winner === 'attacker' : attack.fighters.length > 0;
+  const won = fought ? fought.result.winner === 'attacker' : attack.squads.length > 0;
   const attackerLeft = fought ? afterSimV6(units, fought.result.attacker) : units;
   const defenderLeft = fought ? afterSimV6(garrison, fought.result.defender) : {};
   // Protected core: an occupy march that wins takes loot instead; the region and its reserve stay with the owner.
@@ -1419,7 +1428,7 @@ async function completeArrivalV6(
     const stock = await lockStock(tx, defenderId);
     const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);
     loot = {
-      ...lootPlan(stockAt(stock, firesAt), Math.max(0, carryCapacity(attackerLeft) - alreadyCarried)),
+      ...lootPlan(stockAt(stock, firesAt), Math.max(0, carryCapacity(attackerLeft, true) - alreadyCarried)),
     };
     if (Object.keys(loot).length) {
       await writeStock(tx, defenderId, spendStock(stock, loot, firesAt));

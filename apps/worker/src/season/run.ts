@@ -22,7 +22,7 @@ const players = Math.min(12, Math.max(3, Number(arg('players', '6'))));
 const seed = arg('seed', '1');
 const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');
-/** All seasons run Combat Hex (12 single fighters, sim_version 11). */
+/** All seasons run Tactical Ranks (up to 100v100, sim_version 13). */
 const combatV6 = true;
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
 const HOUR = 3_600_000;
@@ -173,8 +173,8 @@ const simVersions = await db.query<{ v: number; n: number }>(
 console.log(
   `March battles by sim_version: ${simVersions.map((r) => `v${r.v} x${r.n}`).join(', ') || 'none'}`,
 );
-if (simVersions.some((r) => r.v !== 11 && r.v !== 12))
-  violations.push('a Hex season fought a battle that is not sim_version 11 or 12');
+if (simVersions.some((r) => r.v !== 13))
+  violations.push('a Tactical Ranks season fought a battle that is not sim_version 13');
 const stats = await renderReport({
   db,
   seasonId,

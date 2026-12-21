@@ -93,7 +93,12 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
   useEffect(() => subscribeLevels(() => bump((n) => n + 1)), []);
   useEffect(() => void refreshLevels('demo'), []);
 
-  const garrison = load === 'empty' ? {} : load === 'full' ? { shieldbearer: 5, swordsman: 4, archer: 5, hakim: 2, cavalry: 2 } : { shieldbearer: 4, archer: 3, cavalry: 1 };
+  const garrison =
+    load === 'empty'
+      ? {}
+      : load === 'full'
+        ? { shieldbearer: 45, swordsman: 30, archer: 40, hakim: 15, cavalry: 20 }
+        : { shieldbearer: 25, archer: 20, cavalry: 15 };
   const region = useMemo(
     () =>
       ({

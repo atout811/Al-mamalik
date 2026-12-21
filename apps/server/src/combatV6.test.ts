@@ -136,7 +136,7 @@ describe('V6 training', () => {
     // the shared ids use the V6 numbers only in a V6 season
     const v6 = planTrain({ ...base, unit: 'swordsman', combatV6: true, count: 10 });
     const old = planTrain({ ...base, unit: 'swordsman', count: 10 });
-    expect(v6.ok && v6.cost).toEqual({ food: 140, iron: 80 });
+    expect(v6.ok && v6.cost).toEqual({ food: 20, iron: 10 });
     expect(old.ok && old.cost).toEqual({ food: 180, iron: 100 });
   });
 
@@ -146,6 +146,17 @@ describe('V6 training', () => {
     await richStock(kingdomId);
     for (const unit of ['levy', 'spearman', 'healer'])
       expect((await post('train', { regionId, unit, count: 2 })).json().error).toBe('unit_unavailable');
+    for (const unit of ['swordsman', 'sapper', 'hakim']) {
+      expect((await post('train', { regionId, unit, count: 1 })).json().error).toBe('unit_unavailable');
+      expect((await post('units/upgrade', { unit })).json().error).toBe('unit_unavailable');
+    }
+    const [season] = await db.query<{ starts_at: Date; ends_at: Date }>(
+      "select starts_at, ends_at from seasons where status = 'active'",
+    );
+    if (!season) throw new Error('Expected an active season');
+    const start = season.starts_at.getTime();
+    clock = start + Math.ceil(((season.ends_at.getTime() - start) * 2) / 7);
+    await richStock(kingdomId);
     const res = await post('train', { regionId, unit: 'hakim', count: 3 });
     expect(res.statusCode).toBe(200);
     clock += Math.ceil(V6_TRAIN.hakim.seconds * 3 * 1000) + MIN;

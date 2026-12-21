@@ -1,14 +1,13 @@
 /**
- * Combat V6 calls for the formation editor. Same URLs as the older rulesets; the bodies are single fighters
- * (`{unit, x, y}` in the side's own deploy frame). The fetch helper repeats `v5api`'s (bearer token, JSON, the
- * server's `error` code on failure).
+ * Tactical Ranks formation & unit-level API calls. Same URLs as earlier rulesets; payloads carry
+ * Tactical Ranks squads (`RanksFormationSquad[]` in the side's own 400×540 deploy frame).
  */
 import type {
-  ArmyFormationViewV6,
-  FormationFighterV6,
-  FormationTemplateViewV6,
+  ArmyFormationViewRanks,
+  FormationTemplateViewRanks,
   KingdomEconomyView,
-  RegionFormationViewV6,
+  RanksFormationSquad,
+  RegionFormationViewRanks,
   V6Unit,
 } from '@mamalik/shared';
 import { ApiRequestError } from '../api.ts';
@@ -49,7 +48,7 @@ export interface PreviewV6Answer {
 }
 
 export interface PreviewV6Body {
-  mine: { regionId?: string; armyId?: string; fighters?: readonly FormationFighterV6[] };
+  mine: { regionId?: string; armyId?: string; squads?: readonly RanksFormationSquad[] };
   against: { comp?: Record<string, number>; scoutedRegionId?: string };
   terrain?: string;
   seeds?: number;
@@ -57,35 +56,35 @@ export interface PreviewV6Body {
 
 export const v6api = {
   regionFormation: (roomId: string, regionId: string) =>
-    request<{ formation: RegionFormationViewV6 }>('GET', `/rooms/${roomId}/regions/${regionId}/formation`),
-  saveFormation: (roomId: string, regionId: string, fighters: readonly FormationFighterV6[]) =>
-    request<{ formation: RegionFormationViewV6 }>('PUT', `/rooms/${roomId}/regions/${regionId}/formation`, {
-      fighters,
+    request<{ formation: RegionFormationViewRanks }>('GET', `/rooms/${roomId}/regions/${regionId}/formation`),
+  saveFormation: (roomId: string, regionId: string, squads: readonly RanksFormationSquad[]) =>
+    request<{ formation: RegionFormationViewRanks }>('PUT', `/rooms/${roomId}/regions/${regionId}/formation`, {
+      squads,
     }),
   linkFormation: (roomId: string, regionId: string, templateId: string | null) =>
-    request<{ formation: RegionFormationViewV6 }>(
+    request<{ formation: RegionFormationViewRanks }>(
       'PUT',
       `/rooms/${roomId}/regions/${regionId}/formation/template`,
       { templateId },
     ),
   armyFormation: (roomId: string, armyId: string) =>
-    request<{ formation: ArmyFormationViewV6 }>('GET', `/rooms/${roomId}/armies/${armyId}/formation`),
-  saveArmyFormation: (roomId: string, armyId: string, fighters: readonly FormationFighterV6[]) =>
-    request<{ formation: ArmyFormationViewV6 }>('PUT', `/rooms/${roomId}/armies/${armyId}/formation`, {
-      fighters,
+    request<{ formation: ArmyFormationViewRanks }>('GET', `/rooms/${roomId}/armies/${armyId}/formation`),
+  saveArmyFormation: (roomId: string, armyId: string, squads: readonly RanksFormationSquad[]) =>
+    request<{ formation: ArmyFormationViewRanks }>('PUT', `/rooms/${roomId}/armies/${armyId}/formation`, {
+      squads,
     }),
   templates: (roomId: string) =>
-    request<{ templates: FormationTemplateViewV6[] }>('GET', `/rooms/${roomId}/formation-templates`),
+    request<{ templates: FormationTemplateViewRanks[] }>('GET', `/rooms/${roomId}/formation-templates`),
   createTemplate: (
     roomId: string,
     body: {
       name: string;
-      fighters: readonly FormationFighterV6[];
+      squads: readonly RanksFormationSquad[];
       kind?: 'defence' | 'attack';
       isDefault?: boolean;
     },
   ) =>
-    request<{ id: string; templates: FormationTemplateViewV6[] }>(
+    request<{ id: string; templates: FormationTemplateViewRanks[] }>(
       'POST',
       `/rooms/${roomId}/formation-templates`,
       body,
@@ -93,15 +92,15 @@ export const v6api = {
   updateTemplate: (
     roomId: string,
     templateId: string,
-    body: { name?: string; isDefault?: boolean; fighters?: readonly FormationFighterV6[] },
+    body: { name?: string; isDefault?: boolean; squads?: readonly RanksFormationSquad[] },
   ) =>
-    request<{ templates: FormationTemplateViewV6[] }>(
+    request<{ templates: FormationTemplateViewRanks[] }>(
       'PATCH',
       `/rooms/${roomId}/formation-templates/${templateId}`,
       body,
     ),
   deleteTemplate: (roomId: string, templateId: string) =>
-    request<{ templates: FormationTemplateViewV6[] }>(
+    request<{ templates: FormationTemplateViewRanks[] }>(
       'DELETE',
       `/rooms/${roomId}/formation-templates/${templateId}`,
     ),
@@ -116,7 +115,7 @@ export const v6api = {
     request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/units/upgrade`, {
       unit,
     }),
-  /** Read-only: win % of my SAVED formation (or an unsaved attack draft sent inline) over a few throwaway seeds. */
+  /** Read-only: win % of my SAVED formation (or an unsaved attack draft sent inline) over throwaway seeds. */
   preview: (roomId: string, body: PreviewV6Body) =>
     request<{ preview: PreviewV6Answer }>('POST', `/rooms/${roomId}/preview-v6`, body),
 };

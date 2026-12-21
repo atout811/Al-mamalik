@@ -32,7 +32,7 @@ export async function readUnitLevels(q: Queryable, kingdomId: string): Promise<U
 /** Validates, pays and starts the upgrade of one unit type by one level. */
 export async function orderUpgrade(db: Db, kingdomId: string, unit: string, now: UtcMillis): Promise<void> {
   await db.transaction(async (tx) => {
-    const seasonId = await lockCommandSeason(tx, kingdomId, now);
+    const seasonId = await lockCommandSeason(tx, kingdomId, now, unit);
     const stock = await lockStock(tx, kingdomId);
     const levels = await readUnitLevels(tx, kingdomId);
     const [running] = await tx.query('select 1 from unit_upgrades where kingdom_id = $1 and status = $2', [

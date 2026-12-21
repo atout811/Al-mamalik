@@ -1,18 +1,18 @@
 /**
- * Region defence & army attack formations (Combat Hex, up to 12 fighters + 6 reserve = 18 barracks cap).
+ * Region defence & army attack formations (Tactical Ranks: 1–8 squads, up to 100 fighting + 50 reserve = 150 cap).
  * Delegates all placement/resolution rules to `formationsV6.ts`.
  */
 import {
   FORMATION,
-  type ArmyFormationViewV6,
-  type CreateTemplateCommandV6,
+  type ArmyFormationViewRanks,
+  type CreateTemplateCommandRanks,
   type FormationKind,
-  type FormationTemplateViewV6,
-  type RegionFormationViewV6,
-  type SetAttackFormationCommandV6,
-  type SetFormationCommandV6,
+  type FormationTemplateViewRanks,
+  type RegionFormationViewRanks,
+  type SetAttackFormationCommandRanks,
+  type SetFormationCommandRanks,
   type TerrainId,
-  type UpdateTemplateCommandV6,
+  type UpdateTemplateCommandRanks,
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
@@ -83,7 +83,7 @@ async function checkName(q: Queryable, kingdomId: string, name: string, except?:
   if (clash) throw new ApiError(409, 'template_name_taken');
 }
 
-export async function listTemplates(q: Queryable, kingdomId: string): Promise<FormationTemplateViewV6[]> {
+export async function listTemplates(q: Queryable, kingdomId: string): Promise<FormationTemplateViewRanks[]> {
   return listTemplatesV6(q, kingdomId);
 }
 
@@ -91,7 +91,7 @@ export async function getRegionFormation(
   q: Queryable,
   kingdomId: string,
   regionId: string,
-): Promise<RegionFormationViewV6> {
+): Promise<RegionFormationViewRanks> {
   const r = await ownRegion(q, kingdomId, regionId);
   return getRegionFormationV6(q, kingdomId, r);
 }
@@ -100,7 +100,7 @@ export async function setRegionFormation(
   db: Db,
   kingdomId: string,
   regionId: string,
-  cmd: SetFormationCommandV6,
+  cmd: SetFormationCommandRanks,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -127,13 +127,13 @@ export async function linkRegionTemplate(
 export async function createTemplate(
   db: Db,
   kingdomId: string,
-  cmd: CreateTemplateCommandV6,
+  cmd: CreateTemplateCommandRanks,
   at: UtcMillis,
 ): Promise<string> {
   return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     checkTemplateV6(cmd);
-    const stored = storedTemplateV6(cmd.fighters);
+    const stored = storedTemplateV6(cmd.squads);
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const rows = await tx.query<{ slot: number }>(
       'select slot from formation_templates where kingdom_id = $1',
@@ -162,13 +162,13 @@ export async function updateTemplate(
   db: Db,
   kingdomId: string,
   templateId: string,
-  cmd: UpdateTemplateCommandV6,
+  cmd: UpdateTemplateCommandRanks,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     checkTemplateV6(cmd);
-    const newCells = cmd.fighters ? storedTemplateV6(cmd.fighters) : null;
+    const newCells = cmd.squads ? storedTemplateV6(cmd.squads) : null;
     const [t] = await tx.query<TemplateRow>(
       'select id, slot, kind from formation_templates where id = $1 and kingdom_id = $2 for update',
       [templateId, kingdomId],
@@ -210,7 +210,7 @@ export async function getArmyFormation(
   q: Queryable,
   kingdomId: string,
   armyId: string,
-): Promise<ArmyFormationViewV6> {
+): Promise<ArmyFormationViewRanks> {
   const a = await ownArmy(q, kingdomId, armyId);
   return getArmyFormationV6(q, kingdomId, a.id);
 }
@@ -219,14 +219,14 @@ export async function setArmyFormation(
   db: Db,
   kingdomId: string,
   armyId: string,
-  cmd: SetAttackFormationCommandV6,
+  cmd: SetAttackFormationCommandRanks,
   at: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     const a = await ownArmy(tx, kingdomId, armyId);
-    if (a.status !== 'marching' && a.status !== 'stationed') throw new ApiError(409, 'army_not_marching');
-    if (a.status === 'marching' && a.arrives_at && a.arrives_at.getTime() <= at)
+    if (a.status !== 'marching' && a.status !== 'standing') throw new ApiError(409, 'army_not_marching');
+    if (a.status === 'marching' && a.arrives_at && at >= a.arrives_at.getTime())
       throw new ApiError(409, 'army_not_marching');
     await setArmyFormationV6(tx, kingdomId, a.id, cmd, at);
   });

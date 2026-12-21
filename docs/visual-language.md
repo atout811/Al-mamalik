@@ -11,7 +11,7 @@ The visual refresh owns the world, non-combat UI and reusable art for soldiers, 
 motion for later use in combat. The combat agent owns map assembly in planning and battles, formation, battle,
 replay and result screens, including their layouts and interaction. Shared styling applies to both.
 
-- **World and identity.** Use the small living pixel world below, the free pack and original matching art.
+- **World and identity.** Use the painted **Arabian Dawn** diorama style below (approved 2026-12-20; supersedes Tiny Swords and pixel-only art).
   Carry the same kingdom colour and secondary symbol across views wherever identity is visible. Preserve fog
   and scouting limits. A change in camera or scene must not change what a kingdom's symbol means.
 - **Materials and controls.** Use the Palette and component list below. Reuse `apps/client/src/ui/kit/`
@@ -28,70 +28,47 @@ replay and result screens, including their layouts and interaction. Shared styli
 
 ## The chosen direction
 
-### Mamluk Pixel Art (approved 2026-12-12)
+### Arabian Dawn — Painterly Diorama (approved 2026-12-20; supersedes Tiny Swords & pixel-only rules)
 
-[Approved reference for all agents](visual-refs/mamluk-pixel.png). This hybrid of the simple and detailed
-pixel studies supersedes the earlier mockup for art direction. The reference shows a close view. Its scale,
-composition and example kingdom colours do not prescribe map layout, player assignments or new game rules.
+One cohesive painted **Arabian Dawn** style everywhere across the map, buildings, UI chrome, battle arenas, and
+characters (see `docs/decisions.md` 2026-12-20). Every on-screen Tiny Swords piece is replaced with painted art at
+matching frame sizes (trees, bushes, rocks, gold, clouds, coast foam, map workers, UI sheets, icons).
 
-- **Building perspective (approved 2026-12-15).** Use [angle B](visual-refs/building-angle-b.png) for all future building designs. Match the visible roof depth, open tower tops and foreshortened front walls against a neighbouring house at map scale. The projection guide used 57° elevation. The image is the visual target. Use the [approved capital](../apps/client/src/season/capital-b.png) for limestone shading, wood, stepped edges and short lower-right contact shadows.
-- **Season buildings (approved 2026-12-15).** The [house](../apps/client/src/season/house.png), [barracks](../apps/client/src/season/barracks.png), [fort](../apps/client/src/season/fort.png), [watchtower](../apps/client/src/season/watchtower.png) and [storehouse](../apps/client/src/season/storehouse.png) use 40×40 sprites. Preserve angle B roof depth with broad highlights, bright team trim, warm wood and simplified doors and windows.
-- **Season environment — palms & resource sites (approved 2026-12-15).** The 2 date palms (`palm1.png`, `palm2.png`) and 6 resource sites (`site-*.png`) use chunky, low-noise 40×40 × 48-frame (12fps) pixel spritesheets with `#25233a` stepped outlines and matching lower-right contact shadows so they read as one family with the buildings. Map trees remain on the existing Tiny Swords sprites (`ts:tree:1`–`4`).
-- Keep chunky pixel silhouettes with stepped dark outlines, warm limestone, arched gates, a patterned dome
-  and restrained gold trim. Spend detail on focal surfaces. Leave quiet grass between interactive sites.
-- The example capital has two low towers, a clear entrance and one readable standard against open ground.
-  Carry the owner's colour and existing symbol. The blue and diamond in the study are one example.
-- Light from upper left with short grounded shadows to lower right. Group palms and reeds, step turquoise
-  shallows into deeper water, separate golden wheat, timber stacks and quarry blocks by shape at phone size.
-- Small workers have oversized heads, distinct loads and a clear stride. Animate cloth, water, footsteps
-  and other moving parts independently. Provide a composed still for reduced motion.
-- Use this same material, lighting and silhouette language in combat under the combat agent's direction.
-  Preserve the shared palette and typography below. Validate a playable region before wider rollout.
+- **Style anchor:** warm `#3a2210` ink outline, light from upper left with short grounded lower-right shadows,
+  carved cedar, brass filigree, gilded parchment, enamel gems, limestone domes, arched gates, and restrained gold trim.
+  Use the [approved capital](../apps/client/src/season/capital-b.png) and **angle B** roof/wall perspective
+  ([reference](visual-refs/building-angle-b.png), approved 2026-12-15) as the architectural and shading anchor.
+- **World & map ground:** one continuous landmass using seamless repeating painted biome tiles (plains, lush, forest,
+  desert, mountain), smooth painterly river valleys with bridges/fords, quiet ground between interactive sites, and
+  living animated palms & resource sites. Kingdoms are told apart by coloured borders, castles, and flags in their
+  owner's colour. Things happen on the map where you can see them: soldiers walk along roads, burnt sites smoke,
+  unknown land sits under clouds.
+- **UI frames:** fully painted 9-slice cedar/brass/parchment frames (never smoothed copies of old pixel UI).
+- **Characters & combat:** the seven battle fighters use our chibi painted style (`docs/characters/art-style.md`),
+  never Tiny Swords soldiers. Each battle terrain has its own painted arena; the hex grid is clear on the formation
+  board and faint during replay.
 
-The game looks like a **small living diorama** drawn in the Tiny Swords style we already own: chunky pixel
-sprites, soft green land, teal water with foam, wood and paper UI. The world is one continuous landmass. Kingdoms
-are told apart by coloured borders, castles and flags in their owner's colour. Things happen on the map where you
-can see them: soldiers walk along roads, burnt sites smoke, unknown land sits under clouds.
-
-We looked at three directions (diorama, war-table parchment, flat Mamluk mosaic). The user chose the diorama's
-art style, then rejected the first map (separate islands felt like isolated cases and the other kingdoms felt
-absent) and the first battle (too poor). Version 2 below fixes both and is what we agreed.
-
-**Reference frames** (mockups, not final art):
+**Layout reference frames** (early v2 layout mockups — keep layout/readability principles, apply Arabian Dawn art & Hex combat):
 
 - Live page: <https://claude.ai/artifact/HpD2aLGR6uAXawLkXKiwJu> (private to the user)
 - Snapshot: [`visual-refs/small-world-v2.png`](visual-refs/small-world-v2.png)
 
 | Frame           | What it shows                                                                                                                                                                                                                                                                                                                                |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Map, close zoom | Your land at about 1.35×. Each owned region is tinted in its owner's colour (yours slightly stronger) and each kingdom has a thick outer border, with faint lines between its own regions; neutral land is untinted. Sites are drawn inside regions (trees = forest, rocks = quarry, sheep = pasture, field = farm, gold stones = gold vein); ★ richness and building level discs show only at the closest zoom or on the picked region (building size still shows level). Roads between regions are the graph. Your army walks a road with a timer chip; an enemy army comes with a red warning chip. |
-| Map, far zoom   | The whole room: 12 kingdoms with a flag and name chip at each capital, the number of regions shown as small flags, alliance / war / broken-treaty lines between capitals, and fog with clouds over land not seen yet.                                                                                                                        |
-| Region card     | Bottom sheet (Banner paper) over the dimmed map: ribbon title in the owner's colour, the sites with stars, building and output, free slots, defence summary with squad figures, the last event ("كريم هجم امبارح…"), and actions.                                                                                                            |
-| Battle setup    | The arena takes the region's terrain (forest on a flank, river with a ford). Dashed 3×5 grid per side. Your squads on your half; the enemy half is under cloud except scouted squads. A wood tray at the bottom holds the 5 unit types with remaining counts.                                                                                |
-| Battle replay   | Same terrain without the grid. Squads move, arrows arc, dust at the clash, healer glow, squads drawn with fewer figures as they lose men. Two strength bars, round counter, one narration line, play / speed / "ابعتها للجروب".                                                                                                              |
-| Unit roster     | The 5 unit types with role and weakness, and a dashed slot for cavalry later.                                                                                                                                                                                                                                                                |
+| Map, close zoom | Your land at about 1.35×. Each owned region is tinted in its owner's colour (yours slightly stronger) and each kingdom has a thick outer border, with faint lines between its own regions; neutral land is untinted. Sites are drawn inside regions (trees = forest, rocks = quarry, field = farm, iron mine, gold vein); ★ richness and building level discs show only at the closest zoom or on the picked region (building size still shows level). Roads between regions are the graph. Your army walks a road with a timer chip; an enemy army comes with a red warning chip. |
+| Map, far zoom   | The whole room: up to 12 kingdoms with a flag and name chip at each capital, the number of regions shown as small flags, alliance / war / broken-treaty lines between capitals, and fog with clouds over land not seen yet.                                                                                                                    |
+| Region card     | Bottom sheet over the dimmed map: ribbon title in the owner's colour, the sites with stars, building and output, free slots, defence summary, the last event ("كريم هجم امبارح…"), and actions.                                                                                                                                                |
+| Battle setup    | Diagonal painted arena matching the region's terrain with a clear `7×4` hex deploy grid on your half, up to 12 single fighters, 6-slot reserve strip, terrain modifier chip, and relic/trap loadout.                                                                                                                                           |
+| Battle replay   | Same painted diagonal arena with faint hex grid. 12v12 single fighters clash with active skills, terrain banners, relic/trap effects, strength bars, playback speed (`1×` / `2×`), reason card, and "ابعتها للجروب".                                                                                                                             |
+| Unit roster     | The 7 battle characters (`سند، صخر، وتر، برق، هدّام، شعلة، بلسم`) with roles, counters, and kingdom upgrade levels (`1 → 4`).                                                                                                                                                                                                                |
 
-## Art source (decided 2026-12-01)
+## Art source (updated 2026-12-20)
 
-We use the **free Tiny Swords pack** by Pixel Frog (<https://pixelfrog-assets.itch.io/tiny-swords>).
-It is "name your own price" at $0. The licence allows commercial use and editing, credit is optional, and
-redistributing or reselling the assets, or using them to train AI, is not allowed.
-Cavalry and walls are not in the free pack. We draw them ourselves in the same style, or postpone them.
-**Update 2026-12-15 (owner decision, supersedes the 2026-12-14 update):** we do not draw new art. Every time we drew our own pieces they came out worse than the pack, so new visuals come from the Tiny Swords pack (its sprites, recolours and arrangement). Art-feel work goes into layout, borders, sheet size and use of the pack, not new sprites.
-**Update 2026-12-20 (owner decision, supersedes the 2026-12-15 update above; see docs/decisions.md):** one painted
-Arabian Dawn style everywhere. Every Tiny Swords piece players see is replaced by painted art with the same frame
-sizes (trees, bushes, rocks, gold, sheep, clouds, coast foam, map workers, UI sheets, icons). Card and button
-frames are fully painted (cedar, brass, parchment, enamel). Each battle terrain has its own painted arena; the
-hex grid shows faintly in the replay and clearly only on the formation board. Map ground stays seamless repeating
-painted tiles. Light from the upper left, warm ink outline `#3a2210`, the approved capital as the style reference.
-The paid **Tiny Swords: Warfare** expansion (cavalry, king, walls, towers, siege; about $15–30, early access)
-is the upgrade path if we ever want to pay. It is not part of the plan now.
-
-We compared it with other packs, free and paid: MiniWorld + Puny Characters (Shade, CC0), Mini Medieval + desert,
-Cute Fantasy, Tiny Kingdom Armies, Kenney Medieval RTS, CitrusGames units, Ivess tileset and VectoRaith's Arabian
-buildings. None covers soldiers, land, buildings and UI at the same quality and size, and mixing packs breaks the
-look. The comparison is at <https://claude.ai/artifact/6HrSfMYqsE3cDJjN8wdDRR> (private). We use VectoRaith's
-Arabian buildings only as a reference when drawing domes, arches and palms in our own style.
+- **Current source:** painted **Arabian Dawn** assets produced via our project art pipeline (`tools/art/`, logged in
+  `docs/m4-assets.md`) using the approved capital as style reference. No paid asset packs unless the user decides otherwise.
+- **History:** we originally started from Pixel Frog's free Tiny Swords pack (2026-12-01) and a Mamluk pixel hybrid
+  (2026-12-12 / 2026-12-15). On 2026-12-20 the owner superseded both with the single painted Arabian Dawn style
+  everywhere. Any remaining Tiny Swords files are legacy fallbacks being phased out, not a style target for new work.
 
 ## How each frame serves "people and politics"
 
@@ -161,16 +138,11 @@ Every screen is built from this list. A new screen that needs something else add
 | **Kingdom flag**                       | pole + pennant in player colour + name chip                                                                 | Far zoom only. Your own capital gets a white ring and "إنت".                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Politics line**                      | dashed line between capitals + label chip                                                                   | Alliance gold, war red, broken treaty grey with ✗.                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Fog**                                | dark gradient + drifting clouds (pack)                                                                      | Unknown land. Known but distant land stays visible.                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| **Battle squad**                       | 3 figures of one unit type + count badge                                                                    | Fewer figures as the squad shrinks. Badge in owner colour.                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| **Formation tile**                     | dashed outline; gold outline = drop target                                                                  | Setup only. Hidden during replay.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| **Unit tray card**                     | paper card with sprite, name, remaining count                                                               | Greyed when none left. Drag to a tile. Reflows into 2 RTL rows (`4+3`) when `n >= 6` so every card stays `>= 44×44 px` at `360 px`.                                                                                                                                                                                                                                                                                                                                              |
+| **Battle fighter**                     | 1 chibi character sprite + hollow team-colour ground ring + energy bar                                      | 12v12 single fighters on the `7×10` diagonal hex arena (`docs/characters/`).                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Hex formation cell**                 | 3/4-projected hex outline; gold highlight = valid snap drop target                                          | Clear on the `7×4` formation board; faint on the battle replay arena.                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Reserve socket & fighter token**     | recessed gilded reserve socket + character token with level pips                                            | Holds up to 6 reserve fighters in the formation editor; drag to/from hex cells.                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Terrain chip & modifier arrow**      | arena thumbnail + affected unit icons + green ↑ / red ↓ arrows                                              | Shown on region/attack cards and formation cells; replay shows a 2 s terrain banner then small arrows on affected fighters.                                                                                                                                                                                                                                                                                                                                                     |
 | **Strength bar**                       | rounded bar in player colour on dark wood                                                                   | Battle header.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| **Cohesion bar (Combat V2)**           | slim rounded gold strip (`#f2c14e` / `#d9a23b` low) on `#3a2210` wood base                                  | Sits directly under each side's strength bar in the arena header (`sim_version >= 5` only); drains toward the middle and reaches zero on army collapse.                                                                                                                                                                                                                                                                                                                          |
-| **Catapult (Combat V2)**               | drawn in Phaser Graphics (`catapultArt.ts`) + pack Pawn, Wood Resource, `Rock2`, `Explosion_02` / `Dust_02` | Wooden siege frame with two iron-hub wheels, faction-coloured pennant and 3-pose throwing arm (`cocked` / `release` / `settle`), drawn in Tiny Swords ink outline and flat fills (`56×44` base). In the arena: one Pawn crewman stands behind the machine alongside a small Wood Resource pile; throws a rotating `Rock2` stone on an arc (`Explosion_02` + `Dust_02` on wall/piece hits, `Dust_01` on squad hits). Cards and the formation tray use the static cocked-arm icon. |
-| **Heavy Cavalry (Combat V3)**          | drawn warhorse (`cavalryArt.ts`, `52×38`, 2 gallop poses) + pack `Lancer` (`0.56×` rider)                   | Chestnut warhorse with dark ink outline, flat fills, faction caparison and iron chamfron (`2` mounted figures per squad on the arena/formation board; static `cavalryIconKey` in tray & train strip).                                                                                                                                                                                                                                                                            |
-| **Charge cue & aura (Combat V3)**      | `2 px` gold bar inside `30×16` squad badge + `0xf2c14e` (`ADD`) ground aura                                 | Sits along the bottom edge of the existing `30×16` squad count badge (count text nudged `-1 px` so `BADGE_H = 16` stays unchanged); gold ground aura glows when `charge >= 100`.                                                                                                                                                                                                                                                                                                 |
-| **Synergy tether & pills (Combat V3)** | `3 px` dashed gold/emerald tethers (formation) + paper/ink pills (`>= 12 px`, arena)                        | Formation editor draws `3 px` dashed tethers between qualifying squads on selection with brief Arabic labels. Arena plays a `650 ms` Round-0 pulse and up to `3` pills (`تلاحم`, `حماية`, `حرم الحكيم`), then vanishes.                                                                                                                                                                                                                                                          |
-| **Arena living stage & battle scars**  | `hybridStage.ts` cutaway + `T_FOAM` river exit + `sceneryArt.ts` / `dressing.ts` + `MAX_SCARS = 24`         | Default arena stage across all terrains/versions: raised cutaway, flowing river exit, dirt clash-road across rows 1–3, flank camps/banners, subtle cloud shadows (`alpha <= 0.12`), wall torches (`fire2`), and capped persistent arrow/scorch/rubble scars (`prefers-reduced-motion` freezes loops).                                                                                                                                                                            |
 | **Ring menu**                          | 2–4 SmallBlueRoundButtons around a world object                                                             | Tap an army on the map: camera eases in, the ring opens around it. Icon + 12 px label under each. Construction and upgrades use the region sheet only.                                                                                                                                                                                                                                                                                                                    |
 | **Build marker**                       | dashed paper circle + hammer icon on the ground                                                             | Empty slot in an own region. No direct construction menu on tap; select the region and build via its sheet.                                                                                                                                                                                                                                                                                                                                                                                |
 | **Cost pips**                          | resource pack icons + digits on the action button                                                           | Missing resource: red digits and a short shake on tap. Paid: the icons fly from the HUD to the building.                                                                                                                                                                                                                                                                                                                                                                         |
@@ -181,52 +153,24 @@ Every screen is built from this list. A new screen that needs something else add
 | **Zero-scroll trainer**                | horizontal unit portrait strip + selected unit card + compact queue                                         | First unlocked unit is auto-selected; shows role, counters, `[−]/[+]` stepper + quick presets (`٥ / ١٠ / ٢٠ / الأقصى`), cost pips, primary `درّب` CTA, and compact queue strip without scrolling. Reflows into 2 RTL rows (`4+3`) when `n >= 6` so every tile stays `>= 44×44 px` at `360 px`. Shows a direct `ابني ثكنة هنا` CTA card when no barracks stands.                                                                                                                   |
 | **Bottom nav bar & advisor**           | WoodTable 4-tab bottom bar + slim paper advisor pill                                                        | Fixed 4-tab bar (`الخريطة`/`العالم`, `جيوشي`, `الأخبار`, `المزيد`) with icons, Arabic labels, and red count badges; slim dismissible/tappable paper advisor pill floating above it showing the single highest-priority next action.                                                                                                                                                                                                                                              |
 
-## Battle look (rules are in `docs/GDD.md`)
+## Battle look (Hex combat — rules are in `docs/GDD.md` §8)
 
-**Combat V6 diagonal arena (owner decision, 2026-12-18):** the battle field is drawn on the diagonal, as in Codex's
-lab (`art-src/lab/codex/diagonal/`): the red side starts top-left, the teal side bottom-right, and the two lines
-meet across the screen's diagonal on a 360–430px portrait phone. The sim field itself is diagonal (each side deploys
-from its corner and the field fills the screen, so fighters stay large); this changes distances, charge paths and
-flanks, so balance is re-run on the diagonal field. Fighters use the front-3/4
-and back-3/4 views from `docs/characters/art-style.md`.
+All legacy squad/continuous combat visuals (`V1`–`V5` and `V6x`) have been removed. The battle system uses a single
+**`7×10` diagonal hex arena** (`sim_version: 11/12`) with **12v12 single fighters**:
 
-**Combat V6 terrain (owner decision, 2026-12-18):** four arenas (plain, forest, mountain, river) with no props inside the
-play area: a clear, low-contrast diagonal centre, dressing on edges and corners only, at least 15% brightness separation
-between terrains. Three new components: (1) **terrain chip** (arena thumbnail + two unit icons with modifier arrows) on
-the attack card and region card; (2) **modifier arrow** (shape + colour, green up / red down) on affected unit slots on
-the formation board, which takes the terrain tint; (3) **replay terrain banner** (2 s at battle start), then a small
-arrow above the ring of affected units only, flashing on hits, static under reduced motion. Arena delivery spec is in
-`docs/characters/terrain.md`.
-
-**Combat V6 characters (owner decision, 2026-12-18):** the seven fighters use our own AI-drawn chibi style from Codex's
-study (`art-src/lab/codex/`) with six fixes, never Tiny Swords soldiers. Proportions, team vs role colours, directions,
-animation list and effect language are in `docs/characters/art-style.md`; per-character looks and skill visuals are in
-`docs/characters/*.md`. This supersedes the realistic V6 prototype art in `apps/client/public/assets/v6/`.
-
-**Combat V4 approved direction (2026-12-06; not implemented yet):** keep the Tiny Swords diorama and formation board. Hide the navigation grid during combat; interpolate continuous paths and replay independently timed movement, attacks, impacts and healing concurrently. Use elapsed battle time instead of round count for V4 only. Keep legacy replay visuals and controls for old logs.
-
-- **One tile = one squad** of a single type. Up to 8 squads on a 3×5 half-board; extra squads wait in reserve
-  (the tray shows them).
-- **Counters** (rules in `docs/GDD.md` §7–8): Spearmen beat Swordsmen (and Cavalry in Combat V3), Swordsmen beat Archers, Archers
-  beat Spearmen, and Combat V3 Cavalry beat Archers & Catapults; Levy has no counter; Archers target Healers. The roster card shows each unit's "beats" and
-  "beaten by" with small unit icons so players learn the triangle without reading rules.
-- **7 unit types (5 base from the pack + 2 opt-in drawn/hybrid units):** حشد Levy (Pawn), سيافة Swordsmen (Warrior), رماحة Spearmen (Lancer, on foot),
-  رماة Archers (Archer), حكيم Healer (Monk).
-  - **Combat V2 siege unit (opt-in seasons):** منجنيق Catapult (drawn machine + Pawn crew, `catapultArt.ts`; no paid Warfare pack).
-  - **Combat V3 heavy cavalry (opt-in seasons):** فارس / فرسان Cavalry (drawn chestnut warhorse in `cavalryArt.ts` + pack `Lancer` rider, `2` mounted figures per squad).
-- **Depth through position, terrain and information**, not more unit types. The arena is the attacked region's
-  terrain.
-- Sides face each other left and right because the sprites are side-view. On a portrait phone this fits 3 columns
-  per side with a river or gap in the middle.
-
-### Hybrid replay direction (owner approved 2026-12-05)
-
-- Living diorama + Persistent Battle Scars (`MAX_SCARS = 24`) is the default arena composition across all terrains and sim versions (2026-12-06): raised cutaway stage, flowing `T_FOAM` river exit, worn dirt clash-road, flank camps/banners, drifting cloud shadows, wall torches, and capped arrow/scorch/rubble scars. Preserve the exact logged terrain/formation cells.
-- Selective cinematic focus on real decisive logged events (breach, rout, heavy attack), with a
-  bounded brief close framing and return to the wide overview. Keep the wood/paper HUD and controls
-  stable; reduced motion and skip restore wide framing. No fabricated action or altered outcomes.
-- Use existing Tiny Swords assets and drawn compatible scenery. The concept image is directional,
-  not a literal asset/UI specification; no paid pack or new combat mechanics. Validate in DEV first.
+- **Diagonal hex arena (owner decision, 2026-12-18):** the battle field is diagonal on a 360–430px portrait phone —
+  red deploys top-left, teal deploys bottom-right, and the two lines meet across the diagonal so both sides show
+  front/back three-quarter views and fighters stay large. Each side deploys on a `7×4` hex grid (3/4 projected); the
+  hex grid is clear on the formation board and faint in the replay.
+- **Battle terrain (owner decision, 2026-12-18 & 2026-12-20):** four painted arenas (`plain`, `forest`, `mountain`,
+  `river`) with no props inside the play area — clear, low-contrast diagonal centre, dressing on edges/corners only,
+  at least 15% brightness separation between terrains. Three UI components: (1) **terrain chip** (arena thumbnail +
+  two unit icons with modifier arrows) on attack and region cards; (2) **modifier arrow** (green ↑ / red ↓) on affected
+  cells on the formation board; (3) **replay terrain banner** (2 s at battle start), then a small arrow above affected
+  fighters only, static under reduced motion. Spec: `docs/characters/terrain.md`.
+- **Battle characters (owner decision, 2026-12-18):** the 7 fighters (`سند، هدام، صخر، برق، وتر، شعلة، بلسم`) use our
+  painted chibi style (`docs/characters/art-style.md` and `docs/characters/*.md`), never Tiny Swords soldiers. Hollow
+  team-colour ground rings, visible skill casts, and relic/trap indicators keep counters readable without hidden math.
 
 ## Motion principles
 
@@ -235,8 +179,8 @@ animation list and effect language are in `docs/characters/art-style.md`; per-ch
 2. **Results stay after the motion ends.** Every effect leaves a state the player can see later.
 3. **UI motion is short.** Sheet slide about 200 ms, ribbon unfurl, button press using the pack's pressed frames.
    Nothing bounces for long.
-4. **The battle is the show.** Replays use the pack's run, attack, shoot and heal animations at 1× / 2×, with
-   dust and hit effects from `Particle FX`. This is the one place for spectacle.
+4. **The battle is the show.** Replays use our chibi character run, wind-up, strike, skill, and recoil animations at
+   `1×` / `2×` with clear impact/skill VFX. This is the one place for spectacle.
 5. **Respect reduced motion**: idle loops stop and the battle can skip to the result.
 
 ## Assets we still need
@@ -254,15 +198,15 @@ animation list and effect language are in `docs/characters/art-style.md`; per-ch
 
 ## Agreed
 
-- Art style: Tiny Swords "small world" diorama, wood and paper UI. No web-page look.
-- Art source: the free Tiny Swords pack only. Missing pieces are drawn by us in the same style. No paid packs now.
+- Art style: painted **Arabian Dawn** diorama (2026-12-20), carved cedar/brass/parchment UI. No web-page look.
+- Art source: project-generated painted assets (`tools/art/`, `docs/m4-assets.md`), replacing on-screen Tiny Swords art. No paid packs now.
 - The map is one continuous landmass with region borders, not islands.
-- Regions show their sites as sprites with ★ richness.
+- Regions show their sites as animated painted sprites with ★ richness.
 - Two map zooms: close (my land, sites) and far (whole room, flags, politics, fog).
 - 12 player colours via palette swap. Names are visible on regions and flags.
 - Region card is a bottom sheet with sites, free slots, defence, last event and actions.
-- Battles: one tile = one squad, 5 unit types from the pack, the region's terrain shapes the arena, enemy hidden
-  except scouted squads, replay with narration and a WhatsApp share button.
+- Battles: 12v12 single chibi fighters on a `7×10` diagonal hex arena (`sim_version: 11/12`), 7 characters, region's
+  terrain sets the painted arena and symmetric unit modifiers, replay with reason card and a WhatsApp share button.
 
 ## Open questions
 

@@ -1,7 +1,6 @@
 import { EXPEDITION_RULES, RUIN_PUZZLES, type RuinPuzzleDef } from '../config/ruins.ts';
 import type { SeasonEraId } from '../config/eras.ts';
-import { hexCellToOwnFrame } from '../battle/hex/sim.ts';
-import type { CombatV6Fighter } from '../battle/hex/types.ts';
+import type { CombatRanksSquadInput } from '../battle/ranks/types.ts';
 
 export interface ExpeditionChargeState {
   readonly charges: number;
@@ -47,7 +46,6 @@ export function spendExpeditionCharge(
 ): ExpeditionChargeState | null {
   const cur = computeExpeditionCharges(storedCharges, updatedAtMs, nowMs, bonusCap);
   if (cur.charges < 1) return null;
-  // If we were at cap, start the 12h timer from now; otherwise preserve partial progress.
   const anchor = cur.charges >= cur.cap ? nowMs : cur.updatedAtMs;
   const nextCharges = cur.charges - 1;
   return {
@@ -68,10 +66,16 @@ export function getRuinPuzzle(id: RuinPuzzleDef['id']): RuinPuzzleDef {
   return found;
 }
 
-/** Convert a ruin puzzle's fixed hex guardian layout into standard CombatV6Fighter[] (defender own-frame). */
-export function ruinGuardiansToFighters(puzzle: RuinPuzzleDef): CombatV6Fighter[] {
-  return puzzle.guardians.map((g) => {
-    const pos = hexCellToOwnFrame(g.c, g.r);
-    return { type: g.type, level: g.level, x: pos.x, y: pos.y };
-  });
+/** Convert a ruin puzzle's fixed Ranks guardian layout into CombatRanksSquadInput[] (defender own-frame). */
+export function ruinGuardiansToSquads(puzzle: RuinPuzzleDef): CombatRanksSquadInput[] {
+  return puzzle.guardianSquads.map((g) => ({
+    unit: g.unit,
+    count: g.count,
+    rows: g.rows,
+    level: g.level,
+    x: g.x,
+    y: g.y,
+    ...(g.angle !== undefined ? { angle: g.angle } : {}),
+    ...(g.order !== undefined ? { order: g.order } : {}),
+  }));
 }

@@ -1,5 +1,6 @@
 import type {
   BookOfKingsView,
+  ExpeditionCommand,
   NextSeasonVotes,
   MarchDrag,
   MarchLeg,
@@ -15,7 +16,7 @@ import type {
   RespondAgreementCommand,
   DispatchAidCommand,
   ScoutReport,
-  FormationTemplateViewV6,
+  FormationTemplateViewRanks,
 } from '@mamalik/shared';
 import { supabase } from './supabase.ts';
 import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
@@ -191,6 +192,7 @@ export function shareUrl(token: string): string {
 let roomsInFlight: Promise<{ rooms: RoomSummary[] }> | null = null;
 
 const realApi = {
+  expedition: (roomId:string,body:ExpeditionCommand)=>request<{battleId:string|null}>('POST',`/rooms/${roomId}/expedition`,body),
   me: () => request<Me>('GET', '/me'),
   rooms: () => {
     if (!roomsInFlight) {
@@ -332,7 +334,7 @@ const realApi = {
       `/rooms/${roomId}/armies/${armyId}/recall`,
     ),
   formationTemplates: (roomId: string) =>
-    request<{ templates: FormationTemplateViewV6[] }>('GET', `/rooms/${roomId}/formation-templates`),
+    request<{ templates: FormationTemplateViewRanks[] }>('GET', `/rooms/${roomId}/formation-templates`),
   saveProfile: (displayName: string) => request<{ player: Me['player'] }>('PUT', '/me', { displayName }),
   pushKey: () => request<{ publicKey: string | null }>('GET', '/push/key'),
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>

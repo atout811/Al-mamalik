@@ -30,7 +30,6 @@ import { scheduleJournal } from './journal.ts';
 import { startScoreReads } from './scoreV6.ts';
 import { processDueEvents } from './events.ts';
 import { readFinalStandings, readFinalStory, readNextSeasonVotes, scheduleSeasonEnds } from './seasonEnd.ts';
-import { scheduleDecree } from './decree.ts';
 import {
   insertSeasonMap,
   readSeasonMap,
@@ -393,14 +392,14 @@ export async function startSeason(
     const startsAt = new Date(now);
     const endsAt = new Date(seasonEndFor(settings, now));
     await tx.query(
-      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = $2,
+      `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = null,
          config = config || $5::jsonb where id = $1`,
       [
         seasonId,
         startsAt.toISOString(),
         endsAt.toISOString(),
         seed,
-        JSON.stringify({ ...settings, dailyClash }),
+        JSON.stringify({ ...settings, dailyClash, arabianDawn: true }),
       ],
     );
     for (const [i, k] of kingdomIds.entries()) {
@@ -410,7 +409,6 @@ export async function startSeason(
         await startKingdomEconomy(tx, k, capital, now);
       }
       await refreshSightings(tx, seasonId, k, now);
-      await scheduleDecree(tx, seasonId, k, now, endsAt.getTime(), settings);
     }
     const speed = daySpeed(settings);
     const clashClock = { startsAt: now, speed };

@@ -85,8 +85,8 @@ async function giveToB(core: boolean) {
     [kB, target, core ? kB : null, 'forest'],
   );
 }
-async function attack() {
-  const r = await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 12 }, goal: 'occupy' });
+async function attack(units: Record<string, number> = { cavalry: 60, swordsman: 40 }) {
+  const r = await post('armies', { fromRegionId: home, targetRegionId: target, units, goal: 'occupy' });
   expect(r.statusCode).toBe(200);
   return r.json().army as { armyId: string; arrivesAt: number; targetIsCore?: boolean };
 }
@@ -118,8 +118,8 @@ describe('protected core (combatV6)', () => {
   it('a won attack on a core region loots, never occupies; the defender keeps region and reserve', async () => {
     await setup();
     await giveToB(true);
-    await setGarrison(home, { swordsman: 12 });
-    await setGarrison(target, { archer: 2, hakim: 12 }); // beaten, with fighters over the 12 in formation
+    await setGarrison(home, { cavalry: 60, swordsman: 40 });
+    await setGarrison(target, { archer: 120 }); // beaten, with 20 fighters in reserve over the 100 fighting
     const army = await attack();
     expect(army.targetIsCore).toBe(true);
     const before = await regionTroops(db, target);
@@ -148,8 +148,8 @@ describe('protected core (combatV6)', () => {
   it('the same win on a non-core player region still occupies', async () => {
     await setup();
     await giveToB(false);
-    await setGarrison(home, { swordsman: 12 });
-    await setGarrison(target, { archer: 2 });
+    await setGarrison(home, { cavalry: 60, swordsman: 40 });
+    await setGarrison(target, { archer: 20 });
     const army = await attack();
     expect(army.targetIsCore).toBeUndefined();
     clock = army.arrivesAt;
@@ -163,8 +163,8 @@ describe('protected core (combatV6)', () => {
     for (let i = 0; i < 2; i++) {
       await setup();
       await giveToB(true);
-      await setGarrison(home, { swordsman: 12 });
-      await setGarrison(target, { archer: 2, hakim: 12 });
+      await setGarrison(home, { cavalry: 60, swordsman: 40 });
+      await setGarrison(target, { archer: 120 });
       const army = await attack();
       // The random region ids pick a different neighbour per run, so the walk (and the lazy stock accrued until the
       // arrival) differs. Pin B's stockpile at the arrival moment so only the rule itself is compared.

@@ -61,46 +61,46 @@ const rich = { food: 999, wood: 999, stone: 999, iron: 999, gold: 999 } as Recor
 describe('barracks load and fill-to-cap', () => {
   it('counts garrison + queued training + troops walking in, as the server does', () => {
     const e = eco({
-      training: [{ regionId: 'r1', count: 3 }, { regionId: 'other', count: 9 }],
-      moves: [{ toRegionId: 'r1', units: { archer: 2, cavalry: 1 } }, { toRegionId: 'x', units: { archer: 7 } }],
+      training: [{ regionId: 'r1', count: 15 }, { regionId: 'other', count: 9 }],
+      moves: [{ toRegionId: 'r1', units: { archer: 10, cavalry: 5 } }, { toRegionId: 'x', units: { archer: 7 } }],
     });
-    const load = barracksLoad(region({ shieldbearer: 4, archer: 1, levy: 50 }), e);
-    expect(load).toEqual({ garrison: 5, queued: 3, incoming: 3, total: 11 });
-    expect(roomTo(load, 12)).toBe(1);
-    expect(roomTo(load, BARRACKS_MAX)).toBe(7);
+    const load = barracksLoad(region({ shieldbearer: 40, archer: 20, levy: 50 }), e);
+    expect(load).toEqual({ garrison: 60, queued: 15, incoming: 15, total: 90 });
+    expect(roomTo(load, 100)).toBe(10);
+    expect(roomTo(load, BARRACKS_MAX)).toBe(60);
   });
-  it('never goes negative and caps at 18', () => {
-    const full = barracksLoad(region({ archer: 20 }), eco());
-    expect(roomTo(full, 12)).toBe(0);
-    expect(roomTo(full, 18)).toBe(0);
-    expect(roomTo(barracksLoad(region({}), eco()), 99)).toBe(18);
+  it('never goes negative and caps at 150', () => {
+    const full = barracksLoad(region({ archer: 160 }), eco());
+    expect(roomTo(full, 100)).toBe(0);
+    expect(roomTo(full, 150)).toBe(0);
+    expect(roomTo(barracksLoad(region({}), eco()), 200)).toBe(150);
   });
   it('max order = min(room, batch size, affordable)', () => {
-    const load = barracksLoad(region({ archer: 10 }), eco());
-    expect(maxOrder(load, 2, 99)).toBe(8);
-    expect(maxOrder(load, 2, 3)).toBe(3);
-    expect(maxOrder(barracksLoad(region({}), eco()), 1, 99)).toBe(18);
+    const load = barracksLoad(region({ archer: 130 }), eco());
+    expect(maxOrder(load, 2, 99)).toBe(20);
+    expect(maxOrder(load, 2, 12)).toBe(12);
+    expect(maxOrder(barracksLoad(region({}), eco()), 1, 99)).toBe(25);
   });
-  it('affordability follows the V6 train table', () => {
-    // cavalry: food 20, iron 10, gold 6
-    expect(affordableV6('cavalry', { ...rich, food: 100, iron: 25, gold: 100 })).toBe(2);
+  it('affordability follows the Ranks scaled V6 train table', () => {
+    // cavalry: food 3, iron 2, gold 1
+    expect(affordableV6('cavalry', { ...rich, food: 30, iron: 10, gold: 100 })).toBe(5);
     expect(affordableV6('cavalry', { ...rich, gold: 0 })).toBe(0);
   });
 });
 
 describe('refusal states', () => {
-  const base = { barracksLevel: 2, load: { garrison: 8, queued: 0, incoming: 0, total: 8 }, waiting: 0, running: false, count: 4, short: [] };
+  const base = { barracksLevel: 2, load: { garrison: 80, queued: 0, incoming: 0, total: 80 }, waiting: 0, running: false, count: 20, short: [] };
   it('allows an order that fits', () => expect(trainBlockerV6(base)).toBeNull());
   it('no barracks', () => expect(trainBlockerV6({ ...base, barracksLevel: 0 })).toBe('no_barracks'));
   it('barracks full counts queued and incoming', () =>
-    expect(trainBlockerV6({ ...base, load: { garrison: 8, queued: 4, incoming: 4, total: 16 }, count: 3 })).toBe('garrison_full'));
+    expect(trainBlockerV6({ ...base, load: { garrison: 100, queued: 25, incoming: 20, total: 145 }, count: 10 })).toBe('garrison_full'));
   it('queue full only when one runs and 3 wait', () => {
     expect(trainBlockerV6({ ...base, running: true, waiting: 3 })).toBe('queue_full');
     expect(trainBlockerV6({ ...base, running: true, waiting: 2 })).toBeNull();
   });
   it('not enough resources', () => expect(trainBlockerV6({ ...base, short: [{}] })).toBe('not_enough'));
   it('full beats not-enough (the server checks room first)', () =>
-    expect(trainBlockerV6({ ...base, count: 11, short: [{}] })).toBe('garrison_full'));
+    expect(trainBlockerV6({ ...base, load: { garrison: 140, queued: 0, incoming: 0, total: 140 }, count: 15, short: [{}] })).toBe('garrison_full'));
 });
 
 describe('upgrade rows', () => {

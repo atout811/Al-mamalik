@@ -4,6 +4,7 @@
  */
 import { inboxLootText } from '../inbox/inbox.ts';
 import type { CombatHexLog } from './hex/types.ts';
+import type { CombatRanksLog } from './ranks/types.ts';
 import type { ReplayEffectView, ReplayObjectiveView } from './replay.ts';
 
 const digits = (n: number | string) =>
@@ -47,9 +48,9 @@ const OBJECTIVE_AR: Readonly<Record<string, string>> = {
 export const objectiveLinesV6 = (objs: readonly ReplayObjectiveView[] | undefined): string[] =>
   (objs ?? []).map((o) => `${digits(o.points)} نقطة · ${OBJECTIVE_AR[o.kind] ?? o.kind}`);
 
-export type AnyCombatV6Log = CombatHexLog;
+export type AnyCombatV6Log = CombatHexLog | CombatRanksLog;
 
-/** True for a Combat Hex replay log (`sim_version` 11 or 12, hex cell events). */
+/** True for a Combat Hex replay log (`sim_version` 11 or 12, read-only historical replays). */
 export const isCombatHexLog = (l: unknown): l is CombatHexLog =>
   !!l &&
   typeof l === 'object' &&
@@ -58,5 +59,14 @@ export const isCombatHexLog = (l: unknown): l is CombatHexLog =>
   Array.isArray((l as { events?: unknown }).events) &&
   Array.isArray((l as { units?: unknown }).units);
 
-/** True for any Hex combat replay log (`sim_version` 11 or 12). */
-export const isAnyCombatV6Log = (l: unknown): l is AnyCombatV6Log => isCombatHexLog(l);
+/** True for a Tactical Ranks replay log (`sim_version` 13). */
+export const isCombatRanksLog = (l: unknown): l is CombatRanksLog =>
+  !!l &&
+  typeof l === 'object' &&
+  (l as { sim_version?: unknown }).sim_version === 13 &&
+  Array.isArray((l as { frames?: unknown }).frames) &&
+  Array.isArray((l as { squads?: unknown }).squads);
+
+/** True for any active or historical replay log (`sim_version` 11, 12, or 13). */
+export const isAnyCombatV6Log = (l: unknown): l is AnyCombatV6Log =>
+  isCombatRanksLog(l) || isCombatHexLog(l);

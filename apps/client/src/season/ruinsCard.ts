@@ -1,14 +1,17 @@
 /**
- * Eras & Instant PvE Ruins expedition sheet (الأطلال والعصور, Milestone 1, 2026-12-20).
+ * Eras & Instant PvE Ruins expedition sheet (الأطلال والعصور).
  * Pure PanelModel data for Phaser `PanelScene`: shows current Season Era, banked expedition charges
- * (cap 2, +1 per 12h for Rule 3 fairness), Relic loadout picker, and deterministic Hex Ruin puzzles.
+ * (cap 2, +1 per 12h for Rule 3 fairness), Relic loadout picker, and deterministic Tactical Ranks Ruin puzzles
+ * (80-soldier practice roster vs 100 revealed guardian squads + revealed trap).
  */
 import {
   ALL_RELIC_IDS,
   LOADOUT_V12,
   RUIN_PUZZLES,
+  V6_UNIT_NAMES,
   availableRuinPuzzles,
   type ExpeditionChargeState,
+  type RanksFormationSquad,
   type RelicId,
   type RuinPuzzleDef,
   type SeasonEraState,
@@ -31,6 +34,14 @@ function formatDurationAr(ms: number): string {
   if (days > 0) return `${arDigits(days)} ي ${arDigits(hours)} س`;
   if (hours > 0) return `${arDigits(hours)} س ${arDigits(mins)} د`;
   return `${arDigits(mins)} د`;
+}
+
+function positionLabelAr(x: number, y: number): string {
+  // Defender own-frame x/y mirrored 180° to attacker's view:
+  const ax = 400 - x;
+  const side = ax < 150 ? 'الشمال' : ax > 250 ? 'اليمين' : 'النص';
+  const depth = y < 365 ? 'قدّام' : y < 425 ? 'الوسط' : 'ورا';
+  return `${depth} (${side})`;
 }
 
 export interface RuinsSheetInput {
@@ -71,9 +82,11 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
     ],
   });
 
-  // 2. Relic Loadout Picker (1 Relic per army, sim_version: 12)
-  blocks.push({ k: 'heading', text: 'أثر الجيش (واحد لكل معركة)' });
-  if (unlockedRelics.length === 0) {
+  // 2. Relic Loadout Picker (1 Relic per army, active from Era 2)
+  blocks.push({ k: 'heading', text: 'أثر الدفاع والهجوم الجاي' });
+  if (!eraState.era.trapsAndRelicsOpen) {
+    blocks.push({ k: 'text', text: 'الآثار اللي بتكسبها بتفضل معاك، وتقدر تجهّزها من العصر التاني.' });
+  } else if (unlockedRelics.length === 0) {
     blocks.push({
       k: 'text',
       text: 'صفّي أي طَلَل تحت عشان تفتح أثر جديد وتجهّزه لجيشك قبل المعارك.',
@@ -100,11 +113,11 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
     }
   }
 
-  // 3. Instant PvE Hex Ruin Puzzles
-  blocks.push({ k: 'heading', text: 'الأطلال الفورية (معركة Hex الآن)' });
+  // 3. Instant PvE Tactical Ranks Ruin Puzzles
+  blocks.push({ k: 'heading', text: 'الأطلال الفورية (تحدي الصفوف)' });
   blocks.push({
     k: 'text',
-    text: 'القتال مع حراس الأطلال فوري عشان تجرّب تشكيلتك وتكسب آثار. لو خسرت الشحنة بترجعلك.',
+    text: 'جيش تدريب 80 جندي قدام 100 حارس مكشوفين. اكسب بالتكتيك عشان تفتح آثار وفخاخ؛ لو خسرت الشحنة بترجعلك.',
     tone: 'muted',
   });
 
@@ -114,18 +127,19 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
     const reward = LOADOUT_V12.relics[puzzle.rewardRelic];
     const trap = puzzle.trap ? LOADOUT_V12.traps[puzzle.trap.id] : null;
     const terrainLabel = TERRAIN_AR[puzzle.terrain] ?? puzzle.terrain;
-    const intel = `${arDigits(puzzle.guardians.length)} حراس · ${terrainLabel}${trap ? ` · فخ: ${trap.nameAr}` : ''}`;
+    const guardCount = puzzle.guardianSquads.reduce((s, g) => s + g.count, 0);
+    const intel = `${arDigits(guardCount)} حارس (${arDigits(puzzle.guardianSquads.length)} فرق) · ${terrainLabel}${trap ? ` · فخ: ${trap.nameAr}` : ''}`;
 
     blocks.push({
       k: 'row',
       title: `${puzzle.nameAr}${isCleared ? ' · ✓ تم التطهير' : ''}`,
       subtitle: isOpen ? `${intel} — الجائزة: ${reward.nameAr}` : `يفتح في العصر ${arDigits(puzzle.minEra)}`,
-      value: isOpen ? (charges.charges > 0 ? 'هجوم' : '0 شحنة') : 'مقفول',
+      value: isOpen ? (charges.charges > 0 ? 'جهّز' : '0 شحنة') : 'مقفول',
       h: 76,
       ...(isOpen && charges.charges > 0 ? { onTap: () => onAttackRuin(puzzle) } : {}),
     });
     if (isOpen) {
-      blocks.push({ k: 'text', text: `تلميح: ${puzzle.hintAr}`, tone: 'muted' });
+      blocks.push({ k: 'text', text: `تلميح: ${arDigits(puzzle.hintAr)}`, tone: 'muted' });
     }
   }
 
@@ -133,4 +147,58 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
     blocks,
     onClose,
   };
+}
+
+/** Briefing sheet for one Ruin puzzle before launching the Ranks formation editor or battle. */
+export function ruinPlan(
+  puzzle: RuinPuzzleDef,
+  squads: readonly RanksFormationSquad[],
+  edit: () => void,
+  fight: () => void,
+  onClose: () => void,
+  disabled: boolean,
+): PanelModel {
+  const blocks: Block[] = [
+    { k: 'title', text: puzzle.nameAr, color: 'blue' },
+    { k: 'text', text: arDigits(puzzle.hintAr) },
+    { k: 'heading', text: 'تشكيلة الحراس المكشوفة (100 حارس)' },
+  ];
+
+  const sorted = [...puzzle.guardianSquads].sort((a, b) => a.y - b.y || a.x - b.x);
+  for (const g of sorted) {
+    const orderNote = g.order === 'hold' ? ' · ثابت' : g.order === 'attack' ? ' · هجومي' : '';
+    blocks.push({
+      k: 'text',
+      text: `${arDigits(g.count)} ${V6_UNIT_NAMES[g.unit].nameAr} (مستوى ${arDigits(g.level)}) — ${positionLabelAr(g.x, g.y)}${orderNote}`,
+    });
+  }
+
+  if (puzzle.trap) {
+    const trap = LOADOUT_V12.traps[puzzle.trap.id];
+    const tx = 400 - puzzle.trap.x;
+    const side = tx < 150 ? 'الشمال' : tx > 250 ? 'اليمين' : 'النص';
+    blocks.push({
+      k: 'text',
+      text: `فخ مكشوف: ${trap.nameAr} في وسط الميدان (${side}). ${trap.summaryAr}`,
+      tone: 'muted',
+    });
+  }
+
+  const deployed = squads.reduce((s, sq) => s + sq.count, 0);
+  blocks.push(
+    { k: 'heading', text: 'جيشك للتدريب' },
+    {
+      k: 'text',
+      text: `${arDigits(deployed)} جندي في ${arDigits(squads.length)} فرق (مستوى ${arDigits(2)}). رتّب الصفوف والأوامر وارجع هنا؛ بتصرف شحنة واحدة لو كسبت بس.`,
+    },
+    { k: 'row', title: 'رتّب التشكيلة والأوامر', value: '‹', h: 60, onTap: edit },
+    {
+      k: 'row',
+      title: disabled ? 'الهجوم غير متاح' : 'هاجم الحراس',
+      subtitle: `المكافأة · ${LOADOUT_V12.relics[puzzle.rewardRelic].nameAr}`,
+      h: 68,
+      ...(!disabled ? { onTap: fight } : {}),
+    },
+  );
+  return { blocks, onClose };
 }

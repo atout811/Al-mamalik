@@ -1,12 +1,15 @@
 /**
- * Combat V6 result card as plain data (drawn by `ReplaySceneV6.ts`): winner line, losses by type, survivors, the
- * terrain chip, the effect lines and the objective points this battle paid. All text is Egyptian Arabic.
+ * Combat result card as plain data (drawn by `ReplaySceneRanks` and legacy `ReplaySceneHex`):
+ * winner line, losses by type, survivors (including routed survivors for Ranks), terrain chip,
+ * factual "ليه كسبت / ليه خسرت" breakdown lines, effect lines, and objective points.
  */
 import {
   effectLinesV6,
+  isCombatRanksLog,
   objectiveLinesV6,
   V6_UNIT_NAMES,
   V6X_TYPES,
+  whyBattleRanks,
   type AnyCombatV6Log,
   type BattleReplayView,
   type CombatV6SideResult,
@@ -21,7 +24,7 @@ export function replayNames(b: Pick<BattleReplayView, 'attacker' | 'defender' | 
 } {
   return {
     attacker: b.attacker.name ?? 'جيش',
-    defender: b.defender.name ?? (b.kind === 'training' ? 'جيش التدريب' : 'قطاع الطرق'),
+    defender: b.defender.name ?? (b.kind === 'training' ? 'حراس الطَلَل' : 'قطاع الطرق'),
   };
 }
 
@@ -41,8 +44,20 @@ export interface ResultCardV6 {
   readonly terrainName: string;
   readonly arrows: readonly { unit: V6Unit; up: boolean }[];
   /** "خسايرك" rows (the viewer's side; the attacker's when nobody is viewing). */
-  readonly mine: { readonly title: string; readonly rows: readonly LossRow[]; readonly survivors: number };
-  readonly theirs: { readonly title: string; readonly rows: readonly LossRow[]; readonly survivors: number };
+  readonly mine: {
+    readonly title: string;
+    readonly rows: readonly LossRow[];
+    readonly survivors: number;
+    readonly routedSurvivors?: number;
+  };
+  readonly theirs: {
+    readonly title: string;
+    readonly rows: readonly LossRow[];
+    readonly survivors: number;
+    readonly routedSurvivors?: number;
+  };
+  /** Factual Egyptian Arabic tactical breakdown lines (`whyBattleRanks`) for Ranks battles. */
+  readonly whyLines: readonly string[];
   readonly effectLines: readonly string[];
   readonly objectiveLines: readonly string[];
 }
@@ -68,7 +83,12 @@ export function resultCardV6(b: BattleReplayView, log: AnyCombatV6Log, viewer: V
       ? 'الوقت خلص، والأكتر دم فاضل كسب'
       : `${arDigits(Math.max(1, Math.round(s.durationMs / 1000)))} ثانية`;
   const terrain = log.terrain as TerrainV6;
-  const title = (side: 'attacker' | 'defender', who: string) => (viewer ? (side === me ? 'خسايرك' : 'خسايرهم') : `خسايِر ${who}`);
+  const title = (side: 'attacker' | 'defender', who: string) =>
+    viewer ? (side === me ? 'خسايرك' : 'خسايرهم') : `خساير ${who}`;
+  const isRanks = isCombatRanksLog(log);
+  const whyLines = isRanks ? whyBattleRanks(log, me).map((line) => arDigits(line)) : [];
+  const mineRouted = isRanks ? log.summary.breakdown[me].routedSurvivors : undefined;
+  const theirsRouted = isRanks ? log.summary.breakdown[them].routedSurvivors : undefined;
   return {
     tone,
     headline,
@@ -76,8 +96,19 @@ export function resultCardV6(b: BattleReplayView, log: AnyCombatV6Log, viewer: V
     terrain,
     terrainName: TERRAIN_NAME[terrain],
     arrows: TERRAIN_ARROWS[terrain],
-    mine: { title: title(me, names[me]), rows: lossRows(s[me]), survivors: s[me].remaining },
-    theirs: { title: title(them, names[them]), rows: lossRows(s[them]), survivors: s[them].remaining },
+    mine: {
+      title: title(me, names[me]),
+      rows: lossRows(s[me]),
+      survivors: s[me].remaining,
+      ...(mineRouted !== undefined ? { routedSurvivors: mineRouted } : {}),
+    },
+    theirs: {
+      title: title(them, names[them]),
+      rows: lossRows(s[them]),
+      survivors: s[them].remaining,
+      ...(theirsRouted !== undefined ? { routedSurvivors: theirsRouted } : {}),
+    },
+    whyLines,
     effectLines: effectLinesV6({
       role: viewer,
       winner: s.winner,
@@ -93,7 +124,7 @@ export function resultCardV6(b: BattleReplayView, log: AnyCombatV6Log, viewer: V
 export const lossText = (rows: readonly LossRow[]): string =>
   rows.length ? rows.map((r) => `${arDigits(r.lost)} ${r.nameAr}`).join('، ') : 'ولا خسارة';
 
-/** The WhatsApp line for a V6 battle (the generic one reads a V2-V5 log). */
+/** The WhatsApp line for a battle replay. */
 export function shareMessageV6(b: BattleReplayView, log: AnyCombatV6Log, link: string): string {
   const n = replayNames(b);
   const place = b.regionName ? `معركة ${b.regionName}` : 'ساحة التدريب';

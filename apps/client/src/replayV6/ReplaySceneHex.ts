@@ -1,16 +1,16 @@
 /**
- * Combat Hex primary replay scene (Phaser, `sim_version` 11): plays a `CombatHexLog` on the 7x10 hex battlefield
+ * Combat Hex primary replay scene (Phaser, `sim_version` 11/12): plays a `CombatHexLog` on the 7x10 hex battlefield
  * using the V6 character atlases (`characterArt.ts`) and shared UI kit (`docs/visual-language.md`).
  */
 import Phaser from 'phaser';
 import {
   BATTLE_SIM_HEX,
+  LOADOUT_V12,
   hexCellX,
   hexCellY,
   type CombatHexLog,
   type HexCell,
   type HexEvent,
-  type V6Unit,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import {
@@ -520,7 +520,13 @@ export class ReplaySceneHex extends Phaser.Scene {
     const evs = this.opts.log.events;
     for (; this.heard < evs.length && evs[this.heard]!.t <= this.simT; this.heard++) {
       const e = evs[this.heard]!;
-      if (e.k === 'stopped') {
+      if (e.k === 'relic') {
+        const row = e.side === 'attacker' ? 7 : 2;
+        this.spawnCallout(this.w / 2, this.py(hexCellY({ c: 3, r: row })), LOADOUT_V12.relics[e.id].nameAr, '#ffe08a');
+      } else if (e.k === 'trap') {
+        const x = Math.max(68, Math.min(this.w - 68, this.px(hexCellX(e.at))));
+        this.spawnCallout(x, this.py(hexCellY(e.at)), LOADOUT_V12.traps[e.id].nameAr, '#ffb86c');
+      } else if (e.k === 'stopped') {
         play('hit');
         this.freezeMs = 80;
         const p = this.poseOf(e.s, e.t);

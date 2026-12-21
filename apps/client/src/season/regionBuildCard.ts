@@ -64,6 +64,7 @@ export const demolishWarning = (building: SlotBuilding): string =>
   building === 'storehouse' ? 'مش هيرجعلك حاجة، والسعة هتقل' : 'متأكد؟ مش هيرجعلك حاجة';
 
 export type RegionBuildUi = {
+  suggestedSlot?: number | null;
   economy: KingdomEconomyView;
   durationMultiplier?: number;
   faction: Faction;
@@ -990,7 +991,7 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
       blocks.push({
         k: 'row',
         title: `خانة فاضية ${arDigits(position + 1)}`,
-        subtitle: expanded ? 'اختار المبنى اللي عايز تبنيه' : 'دوس واختار مبنى أو مزرعة أو منجم',
+        subtitle: ui.suggestedSlot === position ? (expanded ? 'اختار ثكنة عشان تبدأ جيشك' : 'دوس هنا وابني أول ثكنة') : expanded ? 'اختار المبنى اللي عايز تبنيه' : 'دوس واختار مبنى أو مزرعة أو منجم',
         value: expanded ? '⌄' : '+ ابني',
         h: 60,
         onTap: () => ui.onExpandSlot(expanded ? null : position),

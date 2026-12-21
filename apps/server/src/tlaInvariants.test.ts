@@ -117,9 +117,9 @@ describe('TLA+ game-logic invariants', () => {
     expect(r1.statusCode).toBe(200);
     const { armyId, arrivesAt } = r1.json().army as { armyId: string; arrivesAt: number };
 
-    // Fill all of A's owned regions to 18 so returning army overflows into a standing army.
+    // Fill all of A's owned regions to 150 so returning army overflows into a standing army.
     const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
-    for (const r of ownRegions) await setGarrison(r.id, { shieldbearer: 18 });
+    for (const r of ownRegions) await setGarrison(r.id, { shieldbearer: 150 });
 
     // Raid arrives and loots B.
     clock = arrivesAt + 1000;
@@ -143,19 +143,19 @@ describe('TLA+ game-logic invariants', () => {
     expect(afterReturn?.cargo).toEqual({});
   });
 
-  it('2. InvGarrisonCap: second marching army arriving on already-occupied own region respects 18 cap', async () => {
+  it('2. InvGarrisonCap: second marching army arriving on already-occupied own region respects 150 cap', async () => {
     await setup();
     await setGarrison(target, {});
-    await setGarrison(home, { swordsman: 18 });
+    await setGarrison(home, { swordsman: 150 });
 
     const m1 = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 9 }, goal: 'occupy' })
+      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 60 }, goal: 'occupy' })
     ).json().army as { armyId: string; arrivesAt: number };
     const m2 = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 9 }, goal: 'occupy' })
+      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 60 }, goal: 'occupy' })
     ).json().army as { armyId: string; arrivesAt: number };
 
-    // Process m1 first so target becomes owned by A, then fill target to 18 before m2 arrives.
+    // Process m1 first so target becomes owned by A, then fill target to 150 before m2 arrives.
     clock = m1.arrivesAt;
     // Delay m2 by 10s so m1 runs first
     await db.query("update scheduled_events set fires_at = $2 where payload->>'armyId' = $1 and type = 'army_arrives'", [
@@ -163,20 +163,20 @@ describe('TLA+ game-logic invariants', () => {
       new Date(m1.arrivesAt + 10_000).toISOString(),
     ]);
     await run();
-    await setGarrison(target, { swordsman: 18 });
-    // Fill all other A regions to 18 too
+    await setGarrison(target, { swordsman: 150 });
+    // Fill all other A regions to 150 too
     const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
-    for (const r of ownRegions) await setGarrison(r.id, { swordsman: 18 });
+    for (const r of ownRegions) await setGarrison(r.id, { swordsman: 150 });
 
     clock = m1.arrivesAt + 15_000;
     await run();
 
-    // Garrison in target must NEVER exceed 18, and m2's 9 troops must be conserved as a standing army!
-    expect(await garrisonOnlyTotal(target)).toBeLessThanOrEqual(18);
-    expect(total(await armyUnits(db, m2.armyId))).toBe(9);
+    // Garrison in target must NEVER exceed 150, and m2's 60 troops must be conserved as a standing army!
+    expect(await garrisonOnlyTotal(target)).toBeLessThanOrEqual(150);
+    expect(total(await armyUnits(db, m2.armyId))).toBe(60);
   });
 
-  it('3. InvGarrisonCap: moveArmy checks 18 cap and completeArmyMove fallback respects 18 cap', async () => {
+  it('3. InvGarrisonCap: moveArmy checks 150 cap and completeArmyMove fallback respects 150 cap', async () => {
     await setup();
     const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
     // Find two adjacent own regions
@@ -188,24 +188,24 @@ describe('TLA+ game-logic invariants', () => {
       [kA],
     );
     expect(adj).toBeDefined();
-    await setGarrison(adj!.a, { swordsman: 12 });
-    await setGarrison(adj!.b, { swordsman: 10 });
+    await setGarrison(adj!.a, { swordsman: 100 });
+    await setGarrison(adj!.b, { swordsman: 100 });
 
-    // Move 6 troops from a -> b (allowed: 10 + 6 = 16 <= 18)
-    const mv = await post('troops/move', { fromRegionId: adj!.a, toRegionId: adj!.b, units: { swordsman: 6 } });
+    // Move 40 troops from a -> b (allowed: 100 + 40 = 140 <= 150)
+    const mv = await post('troops/move', { fromRegionId: adj!.a, toRegionId: adj!.b, units: { swordsman: 40 } });
     expect(mv.statusCode).toBe(200);
     const { armyId, arrivesAt } = mv.json().move as { armyId: string; arrivesAt: number };
 
-    // While in transit, b is captured by B, and ALL of A's remaining regions are filled to 18!
+    // While in transit, b is captured by B, and ALL of A's remaining regions are filled to 150!
     await db.query('update regions set owner_kingdom_id = $1 where id = $2', [kB, adj!.b]);
-    for (const r of ownRegions) if (r.id !== adj!.b) await setGarrison(r.id, { shieldbearer: 18 });
+    for (const r of ownRegions) if (r.id !== adj!.b) await setGarrison(r.id, { shieldbearer: 150 });
 
     clock = arrivesAt + 1000;
     await run();
 
-    // Fallback to adj.a must NOT push garrisons above 18; overflow must stay standing!
-    expect(await garrisonOnlyTotal(adj!.a)).toBeLessThanOrEqual(18);
-    expect(total(await armyUnits(db, armyId))).toBe(6);
+    // Fallback to adj.a must NOT push garrisons above 150; overflow must stay standing!
+    expect(await garrisonOnlyTotal(adj!.a)).toBeLessThanOrEqual(150);
+    expect(total(await armyUnits(db, armyId))).toBe(40);
 
     // And trying to move that standing army into another full own region must be refused with garrison_full!
     const otherOwn = ownRegions.find((r) => r.id !== adj!.b && r.id !== adj!.a);
@@ -227,19 +227,19 @@ describe('TLA+ game-logic invariants', () => {
     expect(b2).toBeDefined();
     await db.query('update regions set owner_kingdom_id = $1 where id = any($2::uuid[])', [kB, [target, b2!.id]]);
     await setGarrison(target, {});
-    await setGarrison(b2!.id, { swordsman: 12 });
+    await setGarrison(b2!.id, { swordsman: 100 });
 
-    // B moves 12 troops from b2 -> target
-    const bMove = await post('troops/move', { fromRegionId: b2!.id, toRegionId: target, units: { swordsman: 12 } }, B);
+    // B moves 100 troops from b2 -> target
+    const bMove = await post('troops/move', { fromRegionId: b2!.id, toRegionId: target, units: { swordsman: 100 } }, B);
     expect(bMove.statusCode).toBe(200);
 
-    // A fills all its regions to 18 and occupies target with 12 troops
+    // A fills all its regions to 150 and occupies target with 100 troops
     const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
-    for (const r of ownRegions) await setGarrison(r.id, { swordsman: 18 });
+    for (const r of ownRegions) await setGarrison(r.id, { swordsman: 150 });
     const aMarch = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 12 }, goal: 'occupy' })
+      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 100 }, goal: 'occupy' })
     ).json().army as { armyId: string; arrivesAt: number };
-    await setGarrison(home, { swordsman: 18 });
+    await setGarrison(home, { swordsman: 150 });
 
     // A arrives BEFORE B's move finishes
     await db.query("update scheduled_events set fires_at = $2 where payload->>'armyId' = $1", [
@@ -249,9 +249,9 @@ describe('TLA+ game-logic invariants', () => {
     clock = aMarch.arrivesAt + 1000;
     await run();
 
-    // B's enemy moving troops must NOT count toward A's regionLoadV6, and all 12 of A's troops must be in target!
-    expect(await regionLoadV6(db, target)).toBe(12);
-    expect(total(await regionTroops(db, target))).toBe(12);
+    // B's enemy moving troops must NOT count toward A's regionLoadV6, and all 100 of A's troops must be in target!
+    expect(await regionLoadV6(db, target)).toBe(100);
+    expect(total(await regionTroops(db, target))).toBe(100);
   });
 
   it('5. InvDelayedArmyRecallable: protection-delayed army updates arrives_at and can be recalled', async () => {
@@ -332,8 +332,8 @@ describe('TLA+ game-logic invariants', () => {
     );
     await setGarrison(home, {});
 
-    expect((await post('train', { regionId: home, unit: 'swordsman', count: 1 })).statusCode).toBe(200);
-    expect((await post('train', { regionId: home, unit: 'swordsman', count: 1 })).statusCode).toBe(200);
+    expect((await post('train', { regionId: home, unit: 'halberdier', count: 1 })).statusCode).toBe(200);
+    expect((await post('train', { regionId: home, unit: 'halberdier', count: 1 })).statusCode).toBe(200);
 
     const [running] = await db.query<{ completes_at: Date }>(
       "select completes_at from training_queue where region_id = $1 and kingdom_id = $2 and status = 'in_progress'",

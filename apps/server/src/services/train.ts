@@ -122,11 +122,12 @@ async function advanceBarracks(tx: Queryable, kingdomId: string, regionId: strin
       [regionId, kingdomId],
     );
     if (next) {
+      const rules = await kingdomCombatRules(tx, kingdomId);
       const completes =
         at +
         realMs(
           await kingdomClock(tx, kingdomId),
-          trainMs(next.unit_type, next.count, level) * next.decree_multiplier,
+          trainMs(next.unit_type, next.count, level, rules.combatV6) * next.decree_multiplier,
         );
       const [k] = await tx.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
         kingdomId,
@@ -171,7 +172,7 @@ export async function orderTrain(
   now: UtcMillis,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    await lockCommandSeason(tx, kingdomId, now);
+    await lockCommandSeason(tx, kingdomId, now, order.unit);
     const stock = await lockStock(tx, kingdomId);
     const [region] = await tx.query<{ id: string; owner_kingdom_id: string | null }>(
       `select r.id, r.owner_kingdom_id from regions r join kingdoms k on k.season_id = r.season_id

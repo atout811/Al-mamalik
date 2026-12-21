@@ -1,15 +1,18 @@
 /**
- * Combat V6 formations (step 3): region defence of 12 + reserve up to 18, attack army up to 12, templates, V6 ids
- * only in V6 seasons, no home-guard levy, and the V6 wage table in upkeep.
+ * Tactical Ranks formations (`sim_version: 13`): region defence up to 100 in 1–8 squads + reserve up to 50
+ * (150 barracks cap), min 5 soldiers/squad anti-decoy rule, attack army up to 100, ratio templates, active
+ * unit ids only, no home-guard levy, and scaled Ranks upkeep table.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   V6_TRAIN,
-  simulateCombatHex,
-  toCombatV6Side,
+  autoFormationRanks,
+  countsOfRanks,
+  simulateCombatRanks,
+  toCombatRanksSide,
   upkeepPerHour,
-  type RegionFormationViewV6,
+  type RegionFormationViewRanks,
   type SeasonMapView,
 } from '@mamalik/shared';
 import { buildApp } from './app.ts';
@@ -93,76 +96,84 @@ async function setGarrison(regionId: string, units: Record<string, number>) {
       n,
     ]);
 }
-const view = async () => (await get(`regions/${home}/formation`)).json().formation as RegionFormationViewV6;
+const view = async () => (await get(`regions/${home}/formation`)).json().formation as RegionFormationViewRanks;
 const total = (c: Record<string, number | undefined>) =>
   Object.values(c).reduce((n: number, v) => n + (v ?? 0), 0);
 
-describe('V6 region formation: 12 fight, up to 6 wait (18 in the barracks)', () => {
-  it('shows 12 fighters and a reserve of 6 for a garrison of 18', async () => {
+describe('Tactical Ranks region formation: 100 fight, up to 50 wait (150 in the barracks)', () => {
+  it('shows 100 fighting soldiers and a reserve of 50 for a garrison of 150', async () => {
     await setup('combatV6');
-    await setGarrison(home, { shieldbearer: 6, swordsman: 4, archer: 5, hakim: 3 });
+    await setGarrison(home, { shieldbearer: 60, swordsman: 30, archer: 45, hakim: 15 });
     const v = await view();
-    expect(v.combat).toBe('v6');
-    expect(v.garrisonMax).toBe(18);
-    expect(v.fighters).toHaveLength(12);
-    expect(total(v.reserve)).toBe(6);
-    expect(total(v.garrison)).toBe(18);
+    expect(v.combat).toBe('ranks');
+    expect(v.garrisonMax).toBe(150);
+    expect(total(countsOfRanks(v.squads))).toBe(100);
+    expect(total(v.reserve)).toBe(50);
+    expect(total(v.garrison)).toBe(150);
     expect(v.source).toBe('auto');
   });
 
-  it('saves a hand-placed formation, keeps it as is, and fills new fighters into free slots', async () => {
+  it('saves a hand-placed squad formation, scales on changes, and adds newly trained units', async () => {
     await setup('combatV6');
-    await setGarrison(home, { swordsman: 2, archer: 1 });
-    const fighters = [
-      { unit: 'swordsman', x: 40, y: 70, stance: 'hold' },
-      { unit: 'archer', x: 20, y: 40 },
+    await db.query("update regions set terrain = 'plains' where id = $1", [home]);
+    await setGarrison(home, { swordsman: 20, archer: 15 });
+    const squads = [
+      { unit: 'swordsman', count: 20, rows: 4, x: 160, y: 340, order: 'hold' },
+      { unit: 'archer', count: 15, rows: 3, x: 240, y: 460 },
     ];
-    expect((await put(`regions/${home}/formation`, { fighters })).statusCode).toBe(200);
+    expect((await put(`regions/${home}/formation`, { squads })).statusCode).toBe(200);
     let v = await view();
     expect(v.source).toBe('saved');
-    expect(v.fighters).toHaveLength(3);
-    expect(v.fighters[0]).toMatchObject({ unit: 'swordsman', x: 40, y: 70, stance: 'hold' });
-    await setGarrison(home, { swordsman: 2, archer: 1, hakim: 1 });
+    expect(v.squads).toHaveLength(2);
+    expect(v.squads[0]).toMatchObject({ unit: 'swordsman', count: 20, x: 160, y: 340, order: 'hold' });
+
+    await setGarrison(home, { swordsman: 20, archer: 15, hakim: 10 });
     v = await view();
-    expect(v.fighters).toHaveLength(4);
-    expect(v.fighters.slice(0, 2)).toMatchObject([
-      { x: 40, y: 70 },
-      { x: 20, y: 40 },
-    ]);
+    expect(v.squads).toHaveLength(3);
+    expect(total(countsOfRanks(v.squads))).toBe(45);
   });
 
-  it('refuses 13, overlap, outside the zone, more than you have, and the old cell shape', async () => {
+  it('refuses >8 squads, decoys (<5), overlap, outside deploy zone, more than roster, and legacy shapes', async () => {
     await setup('combatV6');
-    await setGarrison(home, { swordsman: 14 });
-    const row = (i: number) => ({ unit: 'swordsman', x: 4 + (i % 4) * 22, y: 10 + Math.floor(i / 4) * 14 });
-    expect(
-      (await put(`regions/${home}/formation`, { fighters: Array.from({ length: 13 }, (_, i) => row(i)) }))
-        .statusCode,
-    ).toBe(400);
-    const bad = async (fighters: object[]) =>
-      (await put(`regions/${home}/formation`, { fighters })).json().error;
+    await db.query("update regions set terrain = 'plains' where id = $1", [home]);
+    await setGarrison(home, { swordsman: 60 });
+    const nine = Array.from({ length: 9 }, (_, i) => ({
+      unit: 'swordsman',
+      count: 5,
+      rows: 2,
+      x: 50 + (i % 3) * 100,
+      y: 310 + Math.floor(i / 3) * 70,
+    }));
+    expect((await put(`regions/${home}/formation`, { squads: nine })).statusCode).toBe(400);
+
+    const bad = async (squads: object[]) => (await put(`regions/${home}/formation`, { squads })).json().error;
+    // Anti-decoy (<5 when owning 60)
+    expect(await bad([{ unit: 'swordsman', count: 1, rows: 1, x: 150, y: 340 }])).toBe('formation_bad_size');
+    // Overlapping squads
     expect(
       await bad([
-        { unit: 'swordsman', x: 30, y: 60 },
-        { unit: 'swordsman', x: 33, y: 62 },
+        { unit: 'swordsman', count: 10, rows: 2, x: 200, y: 340 },
+        { unit: 'swordsman', count: 10, rows: 2, x: 205, y: 342 },
       ]),
     ).toBe('formation_bad_cell');
-    expect(await bad([{ unit: 'swordsman', x: 95, y: 195 }])).toBe('formation_bad_cell');
-    expect(await bad([{ unit: 'archer', x: 30, y: 60 }])).toBe('formation_not_enough_troops');
+    // Not enough troops of archer
+    expect(await bad([{ unit: 'archer', count: 10, rows: 2, x: 200, y: 450 }])).toBe('formation_not_enough_troops');
+    // Legacy body refused
+    expect((await put(`regions/${home}/formation`, { fighters: [] })).statusCode).toBe(400);
     expect((await put(`regions/${home}/formation`, { cells: [] })).statusCode).toBe(400);
   });
 
   it('has no home-guard levy: an empty region defends with nobody', async () => {
     await setup('combatV6');
     await setGarrison(home, {});
-    expect((await view()).fighters).toHaveLength(0);
+    expect((await view()).squads).toHaveLength(0);
     const d = await resolveRegionDefenceV6(db, home);
-    expect(d.fighters).toHaveLength(0);
+    expect(d.squads).toHaveLength(0);
   });
 });
 
-describe('V6 garrison cap 18', () => {
-  it('training refuses what would pass 18 (garrison + queue)', async () => {
+describe('Tactical Ranks garrison cap 150', () => {
+  it('training refuses what would pass 150 (garrison + queue)', async () => {
     await setup('combatV6');
     await db.query(
       `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000,
@@ -178,29 +189,30 @@ describe('V6 garrison cap 18', () => {
     clock += 11 * MIN;
     const { processDueEvents } = await import('./services/events.ts');
     await processDueEvents(db, clock, {});
-    await setGarrison(capital, { swordsman: 10 });
-    expect((await post('train', { regionId: capital, unit: 'archer', count: 8 })).statusCode).toBe(200);
+    await setGarrison(capital, { swordsman: 130 });
+    expect((await post('train', { regionId: capital, unit: 'archer', count: 20 })).statusCode).toBe(200);
     const res = await post('train', { regionId: capital, unit: 'archer', count: 1 });
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe('garrison_full');
   });
 
-  it('troop moves take V6 ids only in V6 seasons and respect the cap', async () => {
+  it('troop moves take active ids only and respect the 150 cap', async () => {
     await setup('combatV6');
     await db.query('update regions set owner_kingdom_id = $2 where id = $1', [target, kA]);
-    await setGarrison(home, { swordsman: 5 });
-    await setGarrison(target, { archer: 17 });
+    await setGarrison(home, { swordsman: 20 });
+    await setGarrison(target, { archer: 145 });
     const move = (units: object) => post('troops/move', { fromRegionId: home, toRegionId: target, units });
     expect((await move({ levy: 1 })).json().error).toBe('unit_unavailable');
-    expect((await move({ swordsman: 2 })).json().error).toBe('garrison_full');
-    expect((await move({ swordsman: 1 })).statusCode).toBe(200);
+    expect((await move({ swordsman: 10 })).json().error).toBe('garrison_full');
+    expect((await move({ swordsman: 5 })).statusCode).toBe(200);
   });
 });
 
-describe('V6 attack army', () => {
-  it('is at most 12 and its formation is checked against the V6 rules', async () => {
+describe('Tactical Ranks attack army', () => {
+  it('is at most 100 and its squad formation is checked against Ranks rules', async () => {
     await setup('combatV6');
-    await setGarrison(home, { swordsman: 14 });
+    await db.query("update regions set terrain = 'plains' where id = $1", [target]);
+    await setGarrison(home, { swordsman: 110 });
     const march = (units: Record<string, number>, formation?: object) =>
       post('armies', {
         fromRegionId: home,
@@ -209,67 +221,63 @@ describe('V6 attack army', () => {
         units,
         ...(formation ? { formation } : {}),
       });
-    expect((await march({ swordsman: 13 })).json().error).toBe('army_too_big');
-    expect((await march({ levy: 3 })).json().error).toBe('unit_unavailable');
-    expect((await march({ swordsman: 3 }, { cells: [] })).statusCode).toBe(400);
+    expect((await march({ swordsman: 101 })).json().error).toBe('army_too_big');
+    expect((await march({ levy: 5 })).json().error).toBe('unit_unavailable');
+    expect((await march({ swordsman: 10 }, { cells: [] })).statusCode).toBe(400);
     expect(
       (
         await march(
-          { swordsman: 2 },
+          { swordsman: 10 },
           {
-            fighters: [
-              { unit: 'swordsman', x: 40, y: 70 },
-              { unit: 'archer', x: 20, y: 40 },
+            squads: [
+              { unit: 'swordsman', count: 10, rows: 2, x: 160, y: 340 },
+              { unit: 'archer', count: 5, rows: 2, x: 240, y: 450 },
             ],
           },
         )
       ).json().error,
     ).toBe('formation_not_enough_troops');
-    const ok = await march({ swordsman: 12 }, { fighters: [{ unit: 'swordsman', x: 40, y: 70 }] });
+    const ok = await march(
+      { swordsman: 60 },
+      { squads: [{ unit: 'swordsman', count: 60, rows: 6, x: 200, y: 340, order: 'attack' }] },
+    );
     expect(ok.statusCode).toBe(200);
     const armyId = ok.json().army.armyId as string;
     const f = (await get(`armies/${armyId}/formation`)).json().formation;
-    expect(f.combat).toBe('v6');
-    expect(f.fighters).toHaveLength(12);
-    expect(f.fighters[0]).toMatchObject({ x: 40, y: 70 });
-    // the fight input: attacker frame turned 180 degrees, at the kingdom's levels
-    const a = await resolveArmyAttackV6(db, armyId, kA);
-    expect(a.fighters).toHaveLength(12);
-    expect(a.fighters[0]).toMatchObject({ x: 60, y: 130, type: 'swordsman', level: 1 });
+    expect(f.combat).toBe('ranks');
+    expect(f.squads).toHaveLength(1);
+    expect(f.squads[0]).toMatchObject({ x: 200, y: 340, count: 60, order: 'attack' });
+    const a = await resolveArmyAttackV6(db, armyId, kA, 'plain');
+    expect(a.squads).toHaveLength(1);
+    expect(a.squads[0]).toMatchObject({ x: 200, y: 340, unit: 'swordsman', count: 60, level: 1 });
   });
 
-  it('the formation fights through simulateCombatHex deterministically', async () => {
+  it('the formation fights through simulateCombatRanks deterministically', async () => {
     await setup('combatV6');
-    await setGarrison(home, { shieldbearer: 4, archer: 4, cavalry: 4 });
+    await setGarrison(home, { shieldbearer: 40, archer: 30, cavalry: 20 });
     const d = await resolveRegionDefenceV6(db, home);
-    const attacker = toCombatV6Side(
-      [
-        { unit: 'swordsman', x: 30, y: 60 },
-        { unit: 'swordsman', x: 50, y: 40 },
-      ],
-      {},
-      'attacker',
-    );
-    const input = { attacker, defender: d.fighters, terrain: 'plain' as const, seed: 's' };
-    expect(simulateCombatHex(input).result).toEqual(simulateCombatHex(input).result);
+    const attacker = toCombatRanksSide(autoFormationRanks({ swordsman: 50, archer: 30 }, 'plain'), {});
+    const input = { attacker, defender: d.squads, terrain: 'plain' as const, seed: 's', defenderFortLevel: d.fortLevel };
+    expect(simulateCombatRanks(input).result).toEqual(simulateCombatRanks(input).result);
   });
 });
 
-describe('V6 templates', () => {
-  it('creates, lists, links and refills, up to 5, V6 body only', async () => {
+describe('Tactical Ranks templates', () => {
+  it('creates, lists, links and refills, up to 5, Ranks squad body only', async () => {
     await setup('combatV6');
-    await setGarrison(home, { swordsman: 2, archer: 2 });
-    const fighters = [
-      { unit: 'swordsman', x: 40, y: 70 },
-      { unit: 'swordsman', x: 60, y: 50 },
-      { unit: 'archer', x: 20, y: 40 },
+    await db.query("update regions set terrain = 'plains' where id = $1", [home]);
+    await setGarrison(home, { swordsman: 40, archer: 20 });
+    const squads = [
+      { unit: 'swordsman', count: 20, rows: 4, x: 140, y: 340 },
+      { unit: 'swordsman', count: 20, rows: 4, x: 260, y: 340 },
+      { unit: 'archer', count: 20, rows: 3, x: 200, y: 460 },
     ];
-    const made = await post('formation-templates', { name: 'جدار', fighters });
+    const made = await post('formation-templates', { name: 'جدار', squads });
     expect(made.statusCode).toBe(200);
     const tid = made.json().id as string;
     const t = made.json().templates[0];
     expect(
-      t.fighters
+      t.squads
         .filter((f: { unit: string }) => f.unit === 'swordsman')
         .map((f: { share: number }) => f.share),
     ).toEqual([0.5, 0.5]);
@@ -277,33 +285,33 @@ describe('V6 templates', () => {
     expect((await put(`regions/${home}/formation/template`, { templateId: tid })).statusCode).toBe(200);
     let v = await view();
     expect(v.source).toBe('template');
-    expect(v.fighters).toHaveLength(4); // 3 slots + the 4th fighter fills a free slot
+    expect(total(countsOfRanks(v.squads))).toBe(60);
     await app.inject({
       method: 'PATCH',
       url: `/rooms/${roomId}/formation-templates/${tid}`,
       headers: as(A),
-      payload: { fighters: [{ unit: 'archer', x: 20, y: 40 }] },
+      payload: { squads: [{ unit: 'archer', count: 20, rows: 3, x: 200, y: 460 }] },
     });
     v = await view();
-    expect(v.fighters.filter((f) => f.unit === 'archer').length).toBeGreaterThanOrEqual(1);
+    expect(v.squads.some((f) => f.unit === 'archer')).toBe(true);
     for (let i = 0; i < 4; i++)
-      expect((await post('formation-templates', { name: `ن${i}`, fighters: [] })).statusCode).toBe(200);
-    expect((await post('formation-templates', { name: 'زيادة', fighters: [] })).json().error).toBe(
+      expect((await post('formation-templates', { name: `ن${i}`, squads: [] })).statusCode).toBe(200);
+    expect((await post('formation-templates', { name: 'زيادة', squads: [] })).json().error).toBe(
       'template_limit',
     );
   });
 });
 
-describe('V6 upkeep', () => {
-  it('uses the V6 wage table for swordsman/archer/cavalry in a V6 season, the old one elsewhere', async () => {
-    expect(upkeepPerHour({ swordsman: 10 }, {}, true)).toEqual({
-      food: V6_TRAIN.swordsman.upkeep.food * 10,
-      gold: V6_TRAIN.swordsman.upkeep.gold * 10,
+describe('Tactical Ranks upkeep', () => {
+  it('uses the scaled Ranks wage table in active seasons', async () => {
+    expect(upkeepPerHour({ swordsman: 100 }, {}, true)).toEqual({
+      food: V6_TRAIN.swordsman.upkeep.food * 100,
+      gold: V6_TRAIN.swordsman.upkeep.gold * 100,
     });
-    expect(upkeepPerHour({ swordsman: 10 })).not.toEqual(upkeepPerHour({ swordsman: 10 }, {}, true));
+    expect(upkeepPerHour({ swordsman: 100 })).not.toEqual(upkeepPerHour({ swordsman: 100 }, {}, true));
     await setup('combatV6');
-    await setGarrison(home, { cavalry: 3, hakim: 2 });
+    await setGarrison(home, { cavalry: 20, hakim: 10 });
     const u = await kingdomUpkeep(db, kA);
-    expect(u.food).toBeCloseTo(V6_TRAIN.cavalry.upkeep.food * 3 + V6_TRAIN.hakim.upkeep.food * 2, 6);
+    expect(u.food).toBeCloseTo(V6_TRAIN.cavalry.upkeep.food * 20 + V6_TRAIN.hakim.upkeep.food * 10, 6);
   });
 });

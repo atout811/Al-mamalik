@@ -1,15 +1,14 @@
 /**
  * Development only (`?replayv6=battle|score`, battle options: `&terrain=plain|forest|mountain|river`, `&seed=…`,
- * `&effect=occupied|defended|core|shielded|retreat`, `&viewer=attacker|defender`, `&points=1`): the Combat V6 replay,
- * result card and score list with no server. The battle log is simulated in the page with `simulateCombatV6`.
- * Never shipped: main.tsx only reads the parameter in DEV.
+ * `&effect=occupied|defended|core|shielded|retreat`, `&viewer=attacker|defender`, `&points=1`): Tactical Ranks
+ * 100v100 replay, factual breakdown card, and score list with no server.
  */
 import { useMemo } from 'react';
 import {
-  autoFormationV6,
+  autoFormationRanks,
   scorePointsV6,
-  simulateCombatHex,
-  toCombatV6Side,
+  simulateCombatRanks,
+  toCombatRanksSide,
   todayObjectivesV6,
   type BattleReplayView,
   type CountsV6,
@@ -20,15 +19,23 @@ import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import { ReplayPlayerV6 } from './ReplayPlayerV6.tsx';
 
-const ARMY: CountsV6 = { shieldbearer: 2, swordsman: 2, halberdier: 2, cavalry: 2, archer: 2, sapper: 1, hakim: 1 };
-const LEVELS = { shieldbearer: 2, swordsman: 3, halberdier: 2, cavalry: 2, archer: 4, sapper: 1, hakim: 3 };
+const ARMY: CountsV6 = {
+  shieldbearer: 25,
+  swordsman: 15,
+  halberdier: 15,
+  cavalry: 15,
+  archer: 15,
+  sapper: 8,
+  hakim: 7,
+};
+const LEVELS = { shieldbearer: 2, swordsman: 3, halberdier: 2, cavalry: 2, archer: 3, sapper: 1, hakim: 2 };
 
 const EFFECTS: Record<string, ReplayEffectView> = {
-  occupied: { occupied: true, retreated: 5, lostInRetreat: 2, loot: { food: 120, gold: 30 } },
+  occupied: { occupied: true, retreated: 28, lostInRetreat: 12, loot: { food: 120, gold: 30 } },
   defended: {},
   core: { core: true, loot: { wood: 80, iron: 40 } },
   shielded: { core: true, lootShielded: true },
-  retreat: { occupied: true, retreated: 3, lostInRetreat: 4 },
+  retreat: { occupied: true, retreated: 20, lostInRetreat: 18 },
 };
 
 export function ReplayDemoV6({ params }: { params: URLSearchParams }) {
@@ -39,16 +46,22 @@ export function ReplayDemoV6({ params }: { params: URLSearchParams }) {
 function BattleDemo({ params }: { params: URLSearchParams }) {
   const t = params.get('terrain');
   const terrain = t === 'forest' || t === 'mountain' || t === 'river' ? t : 'plain';
-  const seed = params.get('seed') ?? 'demo-1';
+  const seed = params.get('seed') ?? 'demo-ranks-1';
   const viewer = params.get('viewer') === 'defender' ? 'defender' : 'attacker';
   const view = useMemo((): BattleReplayView => {
-    const f = autoFormationV6(ARMY);
-    const { log, result } = simulateCombatHex({
-      attacker: toCombatV6Side(f, LEVELS, 'attacker'),
-      defender: toCombatV6Side(f, { ...LEVELS, cavalry: 3 }, 'defender'),
-      terrain,
-      seed,
-    });
+    const atkSquads = autoFormationRanks(ARMY, terrain, 'flank');
+    const defSquads = autoFormationRanks(ARMY, terrain, 'balanced');
+    const { log, result } = simulateCombatRanks(
+      {
+        attacker: toCombatRanksSide(atkSquads, LEVELS),
+        defender: toCombatRanksSide(defSquads, { ...LEVELS, shieldbearer: 3 }),
+        terrain,
+        seed,
+        defenderFortLevel: 1,
+      },
+      undefined,
+      { attackerRelic: 'ember_banner', defenderTrap: { id: 'quicksand_sigil', x: 200, y: 245 } },
+    );
     const fx = EFFECTS[params.get('effect') ?? 'occupied'] ?? {};
     return {
       id: '',
@@ -60,7 +73,7 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
       goal: 'occupy',
       effect: fx,
       foughtAt: 0,
-      log: log as unknown as BattleReplayView['log'],
+      log,
       ...(params.get('points') === '1' ? { objectives: [{ kind: 'ranked_win', points: 15 }] } : {}),
     };
   }, [terrain, seed, params]);
@@ -68,7 +81,7 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
     <ReplayPlayerV6
       key={seed}
       battle={view}
-      log={view.log as never}
+      log={view.log}
       viewer={viewer}
       onClose={() => location.reload()}
     />

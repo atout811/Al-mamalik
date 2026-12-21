@@ -15,7 +15,7 @@
  */
 import { z } from 'zod';
 import { BATTLE_SIM_HEX, V6X_TYPES, type V6xPriority, type V6xStance } from '../config/battleSimHex.ts';
-import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
+import { FORMATION, FORMATION_HEX } from '../config/formation.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
 import { HEX_DEPLOY_CELLS } from '../battle/hex/sim.ts';
 import type { CombatV6Fighter, V6xSideId } from '../battle/hex/types.ts';
@@ -93,9 +93,9 @@ export function insideZoneV6(x: number, y: number): boolean {
     Number.isInteger(x) &&
     Number.isInteger(y) &&
     x >= 0 &&
-    x <= FORMATION_V6.maxX &&
+    x <= FORMATION_HEX.maxX &&
     y >= 0 &&
-    y <= FORMATION_V6.maxY &&
+    y <= FORMATION_HEX.maxY &&
     (HEX_CELL_KEYS.has(`${x},${y}`) || depthOfV6(x, y) <= BATTLE_SIM_HEX.deploy.zoneDepth)
   );
 }
@@ -115,7 +115,7 @@ function fighterProblem(f: FormationFighterV6): boolean {
 function crowded(fighters: readonly { x: number; y: number }[]): boolean {
   for (let i = 0; i < fighters.length; i++)
     for (let j = i + 1; j < fighters.length; j++)
-      if (dist(fighters[i]!, fighters[j]!) < FORMATION_V6.minDistance) return true;
+      if (dist(fighters[i]!, fighters[j]!) < FORMATION_HEX.minDistance) return true;
   return false;
 }
 
@@ -127,7 +127,7 @@ export interface ValidateInputV6 {
 }
 
 export function validateFormationV6(f: ValidateInputV6): FormationErrorV6 | null {
-  if (f.fighters.length > FORMATION_V6.maxFighters) return 'formation_too_many_squads';
+  if (f.fighters.length > FORMATION_HEX.maxFighters) return 'formation_too_many_squads';
   if (f.kind === 'attack' && f.fighters.length === 0) return 'formation_empty';
   if (f.fighters.some(fighterProblem) || crowded(f.fighters)) return 'formation_bad_cell';
   if (f.available) {
@@ -220,7 +220,7 @@ const PLACE_ORDER: readonly V6Unit[] = [
 ];
 
 const free = (taken: readonly { x: number; y: number }[], p: { x: number; y: number }): boolean =>
-  taken.every((t) => dist(t, p) >= FORMATION_V6.minDistance);
+  taken.every((t) => dist(t, p) >= FORMATION_HEX.minDistance);
 
 /** A legal free point for `unit`: its preferred slots, then any slot, then a scan of the zone from the front. */
 function findSpot(unit: V6Unit, taken: readonly { x: number; y: number }[]): { x: number; y: number } | null {
@@ -231,15 +231,15 @@ function findSpot(unit: V6Unit, taken: readonly { x: number; y: number }[]): { x
   for (const s of SLOTS_V6) if (free(taken, s)) return { x: s.x, y: s.y };
   // A hand-placed formation can block every slot; scan the zone in 4-unit steps, front first.
   const cand: { x: number; y: number; d: number }[] = [];
-  for (let y = 0; y <= FORMATION_V6.maxY; y += 4)
-    for (let x = 0; x <= FORMATION_V6.maxX; x += 4)
+  for (let y = 0; y <= FORMATION_HEX.maxY; y += 4)
+    for (let x = 0; x <= FORMATION_HEX.maxX; x += 4)
       if (insideZoneV6(x, y)) cand.push({ x, y, d: depthOfV6(x, y) });
   cand.sort((a, b) => b.d - a.d || a.x - b.x);
   return cand.find((c) => free(taken, c)) ?? null;
 }
 
 /** Which fighters of `counts` stand in a formation of at most `room`: everyone, else the roster's mix. */
-export function pickFightersV6(counts: CountsV6, room: number = FORMATION_V6.maxFighters): CountsV6 {
+export function pickFightersV6(counts: CountsV6, room: number = FORMATION_HEX.maxFighters): CountsV6 {
   const have = cleanCountsV6(counts);
   const total = totalV6(have);
   if (room <= 0) return {};
@@ -263,7 +263,7 @@ export function pickFightersV6(counts: CountsV6, room: number = FORMATION_V6.max
 function placeMore(existing: readonly FormationFighterV6[], counts: CountsV6): FormationFighterV6[] {
   const out = [...existing];
   for (const u of PLACE_ORDER) {
-    for (let i = 0; i < (counts[u] ?? 0) && out.length < FORMATION_V6.maxFighters; i++) {
+    for (let i = 0; i < (counts[u] ?? 0) && out.length < FORMATION_HEX.maxFighters; i++) {
       const p = findSpot(u, out);
       if (p) out.push({ unit: u, x: p.x, y: p.y });
     }
@@ -295,13 +295,13 @@ export function fitToGarrisonV6(saved: readonly FormationFighterV6[], available:
     kept.push(...slots.slice(0, have[u] ?? 0));
   }
   // Keep the saved order so the editor does not shuffle.
-  const fighters = saved.filter((f) => kept.includes(f)).slice(0, FORMATION_V6.maxFighters);
+  const fighters = saved.filter((f) => kept.includes(f)).slice(0, FORMATION_HEX.maxFighters);
   const left = V6_UNITS.reduce<CountsV6>((acc, u) => {
     const n = (have[u] ?? 0) - fighters.filter((f) => f.unit === u).length;
     if (n > 0) acc[u] = n;
     return acc;
   }, {});
-  const filled = placeMore(fighters, pickFightersV6(left, FORMATION_V6.maxFighters - fighters.length));
+  const filled = placeMore(fighters, pickFightersV6(left, FORMATION_HEX.maxFighters - fighters.length));
   const used = countsOfV6(filled);
   const reserve: CountsV6 = {};
   for (const u of V6_UNITS) {
@@ -405,21 +405,21 @@ export function fromStoredFightersV6(cells: readonly unknown[]): FormationFighte
 const Unit = z.enum(V6X_TYPES);
 export const FormationFighterV6Schema = z.strictObject({
   unit: Unit,
-  x: z.number().int().min(0).max(FORMATION_V6.maxX),
-  y: z.number().int().min(0).max(FORMATION_V6.maxY),
+  x: z.number().int().min(0).max(FORMATION_HEX.maxX),
+  y: z.number().int().min(0).max(FORMATION_HEX.maxY),
   stance: z.enum(['advance', 'hold']).optional(),
   priority: z.enum(['auto', 'nearest', 'backline', 'lowest_hp']).optional(),
 });
 
-/** Set a region's defence in a Combat V6 season (up to 12 placed fighters; the rest of the garrison is reserve). */
+/** Set a region's defence in a Combat Hex season (legacy). */
 export const SetFormationCommandV6 = z.strictObject({
-  fighters: z.array(FormationFighterV6Schema).max(FORMATION_V6.maxFighters),
+  fighters: z.array(FormationFighterV6Schema).max(FORMATION_HEX.maxFighters),
 });
 export type SetFormationCommandV6 = z.infer<typeof SetFormationCommandV6>;
 
-/** Set a marching army's attack formation in a Combat V6 season. */
+/** Set a marching army's attack formation in a Combat Hex season (legacy). */
 export const SetAttackFormationCommandV6 = z.strictObject({
-  fighters: z.array(FormationFighterV6Schema).min(1).max(FORMATION_V6.maxFighters),
+  fighters: z.array(FormationFighterV6Schema).min(1).max(FORMATION_HEX.maxFighters),
 });
 export type SetAttackFormationCommandV6 = z.infer<typeof SetAttackFormationCommandV6>;
 
@@ -429,14 +429,14 @@ export const CreateTemplateCommandV6 = z.strictObject({
   name: TemplateName,
   kind: z.enum(['defence', 'attack']).default('defence'),
   isDefault: z.boolean().default(false),
-  fighters: z.array(FormationFighterV6Schema).max(FORMATION_V6.maxFighters),
+  fighters: z.array(FormationFighterV6Schema).max(FORMATION_HEX.maxFighters),
 });
 export type CreateTemplateCommandV6 = z.infer<typeof CreateTemplateCommandV6>;
 
 export const UpdateTemplateCommandV6 = z.strictObject({
   name: TemplateName.optional(),
   isDefault: z.boolean().optional(),
-  fighters: z.array(FormationFighterV6Schema).max(FORMATION_V6.maxFighters).optional(),
+  fighters: z.array(FormationFighterV6Schema).max(FORMATION_HEX.maxFighters).optional(),
 });
 export type UpdateTemplateCommandV6 = z.infer<typeof UpdateTemplateCommandV6>;
 
@@ -484,9 +484,3 @@ export const LinkTemplateCommand = z.strictObject({
   templateId: z.string().uuid().nullable(),
 });
 export type LinkTemplateCommand = z.infer<typeof LinkTemplateCommand>;
-
-export const SetFormationCommandAny = SetFormationCommandV6;
-export const SetAttackFormationCommandAny = SetAttackFormationCommandV6;
-export const CreateTemplateCommandAny = CreateTemplateCommandV6;
-export const UpdateTemplateCommandAny = UpdateTemplateCommandV6;
-export const LinkTemplateCommandAny = LinkTemplateCommand;

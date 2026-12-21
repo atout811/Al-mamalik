@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  autoFormationRanks,
   autoFormationV6,
   effectLinesV6,
   inboxText,
   isCombatHexLog,
+  isCombatRanksLog,
   objectiveLinesV6,
   publicEffect,
   simulateCombatHex,
+  simulateCombatRanks,
+  toCombatRanksSide,
   todayObjectivesV6,
   toCombatV6Side,
   type BattleReplayView,
@@ -41,9 +45,22 @@ const view = (effect: BattleReplayView['effect'], over: Partial<BattleReplayView
 });
 
 describe('Hex replay card and effects', () => {
-  it('recognizes Hex logs', () => {
+  it('recognizes Hex (read-only) and Ranks (active v13) logs and builds whyLines for Ranks', () => {
     expect(isCombatHexLog(log)).toBe(true);
+    expect(isCombatRanksLog(log)).toBe(false);
     expect(isCombatHexLog({ sim_version: 10, frames: [] })).toBe(false);
+
+    const ranksOut = simulateCombatRanks({
+      attacker: toCombatRanksSide(autoFormationRanks({ shieldbearer: 30, cavalry: 30, archer: 20 }, 'plain', 'flank'), {}),
+      defender: toCombatRanksSide(autoFormationRanks({ shieldbearer: 30, halberdier: 25, archer: 25 }, 'plain', 'balanced'), {}),
+      terrain: 'plain',
+      seed: 'ranks-replay-test',
+    });
+    expect(isCombatRanksLog(ranksOut.log)).toBe(true);
+    expect(isCombatHexLog(ranksOut.log)).toBe(false);
+    const ranksCard = resultCardV6(view({}, { log: ranksOut.log, winner: ranksOut.result.winner }), ranksOut.log, 'attacker');
+    expect(ranksCard.whyLines.length).toBeGreaterThan(0);
+    expect(ranksCard.mine.routedSurvivors).toBeTypeOf('number');
   });
 
   const ev = (effect: BattleReplayView['effect'], role: 'attacker' | 'defender' = 'attacker') =>

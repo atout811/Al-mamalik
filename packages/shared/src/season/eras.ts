@@ -25,7 +25,9 @@ export function resolveSeasonEra(elapsedMs: number, totalSeasonMs: number): Seas
     next = SEASON_ERAS[2];
   }
 
-  const nextEraInMs = next ? Math.max(0, Math.ceil(next.startFraction * safeTotal - Math.max(0, elapsedMs))) : 0;
+  const nextEraInMs = next
+    ? Math.max(0, Math.ceil(next.startFraction * safeTotal - Math.max(0, elapsedMs)))
+    : 0;
   return { era: current, nextEra: next, nextEraInMs, progress };
 }
 
@@ -39,4 +41,16 @@ export function unlockedV6UnitsForEra(id: SeasonEraId): readonly V6xType[] {
 
 export function isV6UnitUnlockedInEra(unit: V6xType, id: SeasonEraId): boolean {
   return eraById(id).unlockedUnits.includes(unit);
+}
+
+/** Legacy seasons keep their full roster. New seasons bind it to the server's start and end times. */
+export interface EraSeason {
+  readonly arabianDawn?: boolean;
+  readonly startsAt: number;
+  readonly endsAt: number;
+}
+
+export function unitsAtSeasonTime(season: EraSeason | undefined, now: number): readonly V6xType[] {
+  if (!season?.arabianDawn) return SEASON_ERAS[2].unlockedUnits;
+  return resolveSeasonEra(now - season.startsAt, season.endsAt - season.startsAt).era.unlockedUnits;
 }

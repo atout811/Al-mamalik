@@ -12,6 +12,7 @@ import {
   currentAmount,
   planRegionBuild,
   realRate,
+  realMs,
   siteOutputPerHour,
   type BuildCommandKind,
   type BuildQueueEntryView,
@@ -109,7 +110,7 @@ function toAction(
     building: plan.building,
     targetLevel: plan.targetLevel,
     cost: plan.cost,
-    durationMs: plan.durationMs,
+    durationMs: realMs(seasonClock(), plan.durationMs),
     startsNow: plan.startsNow,
     short: shortOf(e, plan.cost, now),
   };
@@ -186,6 +187,7 @@ export const siteRateAt = (r: MapViewRegion, position: number, level: number): n
 
 /** "3 دقايق", "ساعة و20 دقيقة", "5 ساعات" — build times on a card. */
 export function durationText(ms: number): string {
+  if (ms > 0 && ms < 3_600_000 && ms % 60_000) return countdown(ms);
   const min = Math.max(1, Math.round(ms / 60_000));
   const h = Math.floor(min / 60);
   const m = min % 60;

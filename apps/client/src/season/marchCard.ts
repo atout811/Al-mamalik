@@ -5,17 +5,18 @@
  * - the army sheet for a tapped marker (owner, size, target and time for my own, recall);
  * - the red warning banner under the HUD.
  */
-import type { FormationFighterV6 } from '@mamalik/shared';
 import {
+  FORMATION_V6,
   homeGuardSize,
   MARCH_RULES,
   NIGHT_TRUCE,
   realHoursMs,
-  type FormationTemplateViewV6,
+  type FormationTemplateViewRanks,
   type MapArmyView,
   type MapWarningView,
   type MarchDrag,
   type MarchLeg,
+  type RanksFormationSquad,
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
@@ -48,8 +49,8 @@ import { unitsLine } from './armyCard.ts';
 export type MarchFormation =
   | { kind: 'auto' }
   | { kind: 'template'; id: string }
-  /** Combat Hex: up to 12 single fighters in my own deploy frame. */
-  | { kind: 'fighters'; fighters: FormationFighterV6[] };
+  /** Tactical Ranks: 1–8 squads totaling up to 100 soldiers in my own deploy half. */
+  | { kind: 'squads'; squads: RanksFormationSquad[] };
 
 export type MarchDraft = {
   /** Set when a persistent army (v2.1) is sent: its whole roster goes, from the region it stands in. */
@@ -86,7 +87,7 @@ export type MarchUi = {
   canChangeTarget: boolean;
   /** The army being sent (army mode): shown as one line instead of the region's unit steppers. */
   army?: MapArmyView;
-  templates: readonly FormationTemplateViewV6[];
+  templates: readonly FormationTemplateViewRanks[];
   now: number;
   busy: boolean;
   onChooseSource: () => void;
@@ -277,11 +278,11 @@ export function marchSheet(ui: MarchUi): PanelModel {
       label: `${UNIT_PLURAL[u]} (عندك ${arDigits(have)})`,
       value: d.counts[u] ?? 0,
       min: 0,
-      // Combat V6: an attack army is at most 12 fighters in all.
+      // Tactical Ranks: an attack army is at most 100 soldiers in all.
       max: isCombatV6()
-        ? Math.max(0, Math.min(have, 12 - (countTotal(d.counts) - (d.counts[u] ?? 0))))
+        ? Math.max(0, Math.min(have, FORMATION_V6.maxFighters - (countTotal(d.counts) - (d.counts[u] ?? 0))))
         : have,
-      step: have >= 50 ? 5 : 1,
+      step: have >= 25 ? 5 : 1,
       onChange: (n) => ui.onCount(u, n),
     });
   }
@@ -320,8 +321,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
           onTap: () => ui.onFormation({ kind: 'template', id: t.id }),
         })),
         {
-          label: d.formation.kind === 'fighters' ? 'بإيدك ✓' : 'رتّبها بإيدك',
-          on: d.formation.kind === 'fighters',
+          label: d.formation.kind === 'squads' ? 'بإيدك ✓' : 'رتّبها بإيدك',
+          on: d.formation.kind === 'squads',
           onTap: () => ui.onEditFormation(),
         },
       ],

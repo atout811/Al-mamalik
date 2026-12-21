@@ -9,8 +9,9 @@ export type MapTerrain = (typeof MAP_TERRAINS)[number];
 export const RICHNESS_TIERS = ['poor', 'normal', 'rich'] as const;
 export type Richness = (typeof RICHNESS_TIERS)[number];
 
-export const MAP_SITE_KINDS = ['farmland', 'forest', 'quarry', 'iron_mine', 'pasture', 'gold_vein'] as const;
-export type MapSiteKind = (typeof MAP_SITE_KINDS)[number];
+export const MAP_SITE_KINDS = ['farmland', 'forest', 'quarry', 'iron_mine', 'gold_vein'] as const;
+/** Stored maps can still contain pastures. New maps draw only from MAP_SITE_KINDS. */
+export type MapSiteKind = (typeof MAP_SITE_KINDS)[number] | 'pasture';
 
 /** v2 unit types (GDD §7), as in the `garrisons.unit_type` check. */
 export const V2_UNITS = ['levy', 'swordsman', 'spearman', 'archer', 'healer'] as const;
@@ -82,7 +83,7 @@ export const MAPGEN = {
     forest: 1.35,
     quarry: 0.85,
     iron_mine: 0.9,
-    pasture: 0.55,
+    pasture: 0,
     gold_vein: 0.25,
   } as Record<MapSiteKind, number>,
   /** The rare 3★ site of a rich region. */
@@ -91,7 +92,7 @@ export const MAPGEN = {
     forest: 0.5,
     quarry: 0.5,
     iron_mine: 1,
-    pasture: 0.3,
+    pasture: 0,
     gold_vein: 1.4,
   } as Record<MapSiteKind, number>,
 
@@ -111,7 +112,7 @@ export const MAPGEN = {
       [
         { kind: 'farmland', stars: 1 },
         { kind: 'iron_mine', stars: 2 },
-        { kind: 'pasture', stars: 1 },
+        { kind: 'farmland', stars: 1 },
       ],
       [
         { kind: 'forest', stars: 2 },

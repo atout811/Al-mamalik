@@ -18,6 +18,13 @@ const troops = (m: SeasonMapV2, i: number) =>
   Object.values(m.regions[i]?.bandits ?? {}).reduce((s, x) => s + (x ?? 0), 0);
 
 describe('generateSeasonMap', () => {
+  it('excludes pastures from starter, regular and rare sites', () => {
+    for (const players of [3, 8, 20]) {
+      const map = generateSeasonMap(players, 'new-season');
+      expect(map.regions.flatMap((r) => r.sites.map((s) => s.kind))).not.toContain('pasture');
+    }
+  });
+
   it('is deterministic: same seed, same map; another seed, another map', () => {
     expect(generateSeasonMap(8, 'seed-1')).toEqual(generateSeasonMap(8, 'seed-1'));
     expect(generateSeasonMap(8, 'seed-1')).not.toEqual(generateSeasonMap(8, 'seed-2'));

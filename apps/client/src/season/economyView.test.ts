@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KingdomEconomyView, MapViewRegion } from '@mamalik/shared';
+import { setSeasonClock } from './seasonClock.ts';
 import { countdown, durationText, shortText, siteAction, slotAction, stockNow } from './economyView.ts';
 
 const HOUR = 3_600_000;
@@ -89,6 +90,15 @@ describe('site and slot actions', () => {
     });
     expect(siteAction(region, 0, e, T0)).toEqual({ ok: false, reason: 'busy' });
   });
+  it('shows barracks time at the selected season pace', () => {
+    const season = {id:'test', number:1, startsAt:0, endsAt:HOUR};
+    try {
+      for (const [speed, durationMs] of [[3, 200000], [1.5, 400000], [1, 600000]] as const) {
+        setSeasonClock({season:{...season, clock:{speed, truce:true, paced:true}}});
+        expect(slotAction(region, 1, economy(), T0, 'barracks')).toMatchObject({ok:true, durationMs});
+      }
+    } finally {setSeasonClock({season});}
+  });
   it('allows one of each slot building per region and refuses a full queue', () => {
     expect(slotAction(region, 1, economy(), T0, 'fort')).toEqual({ ok: false, reason: 'taken' });
     expect(slotAction(region, 1, economy(), T0, 'barracks').ok).toBe(true);
@@ -104,6 +114,7 @@ describe('site and slot actions', () => {
 
 describe('time text', () => {
   it('reads in Arabic-Indic digits', () => {
+    expect(durationText(200_000)).toBe('٣:٢٠');
     expect(durationText(3 * 60_000)).toBe('٣ د');
     expect(durationText(150 * 60_000)).toBe('ساعتين و٣٠ د');
     expect(countdown(65_000)).toBe('١:٠٥');

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/deploy-playtest]
   pull_request:
 
 jobs:
@@ -16,7 +16,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm format:check
-      - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm --filter @mamalik/client build
       - run: pnpm test:coverage
+        if: ${{ !cancelled() }}
+      - run: pnpm format:check
+        if: ${{ !cancelled() }}
+      - run: pnpm lint
+        if: ${{ !cancelled() }}

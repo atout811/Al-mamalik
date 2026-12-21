@@ -10,7 +10,7 @@ import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
 import { MARKET, MARKET_RESOURCES } from './config/market.ts';
 import { ALL_STORED_UNITS, V6_UNITS } from './config/v6Units.ts';
-import { FormationFighterV6Schema } from './formation/formationV6.ts';
+import { FormationSquadRanksSchema } from './formation/formationRanks.ts';
 import { FORMATION_V6 } from './config/formation.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
@@ -219,6 +219,7 @@ export const API_ERRORS = [
   'unauthorized',
   'forbidden',
   'bad_request',
+  'expedition_changed',
   'not_found',
   'profile_required',
   'season_closed',
@@ -473,11 +474,11 @@ export const StartMarchCommand = z.strictObject({
   burnTarget: z
     .strictObject({ type: z.enum(['site', 'slot']), position: z.number().int().min(0).max(4) })
     .optional(),
-  /** The attack formation: an attack template, or up to 12 fighters in own deploy frame. */
+  /** The attack formation: an attack template, or up to 8 squads (<= 100 soldiers) in own deploy frame. */
   formation: z
     .union([
       z.strictObject({ templateId: z.string().uuid() }),
-      z.strictObject({ fighters: z.array(FormationFighterV6Schema).max(FORMATION_V6.maxFighters) }),
+      z.strictObject({ squads: z.array(FormationSquadRanksSchema).max(FORMATION_V6.maxSquads) }),
     ])
     .optional(),
 });

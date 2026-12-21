@@ -25,6 +25,16 @@ export const MARCH_RULES = {
     catapult: 2,
     cavalry: 16,
   } as Readonly<Record<SimUnit, number>>,
+  /** Per-soldier carry capacity scaled for 100-man Tactical Ranks armies (`÷ ~8.3`, same total loot cap). */
+  carryPerUnitRanks: {
+    levy: 1,
+    spearman: 1.5,
+    swordsman: 1.5,
+    archer: 1,
+    healer: 0.5,
+    catapult: 0.25,
+    cavalry: 2,
+  } as Readonly<Record<SimUnit, number>>,
   /** Raid loot: at most this share of each resource in the defender's stockpile (GDD §8: ≤ 20%). */
   lootShare: 0.2,
   /** After an occupation the region makes only `stabilizingFactor` of its output for this long. */

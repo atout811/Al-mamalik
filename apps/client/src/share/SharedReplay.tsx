@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isCombatHexLog, type BattleReplayView } from '@mamalik/shared';
+import { isCombatHexLog, isCombatRanksLog, type BattleReplayView } from '@mamalik/shared';
 import { api } from '../api.ts';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
@@ -32,7 +32,7 @@ export function SharedReplay({ token }: { token: string }) {
     };
   }, [token]);
 
-  if (battle && isCombatHexLog(battle.log))
+  if (battle && (isCombatRanksLog(battle.log) || isCombatHexLog(battle.log)))
     return (
       <ReplayPlayerV6
         battle={battle}

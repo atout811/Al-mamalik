@@ -1150,7 +1150,7 @@ export class PanelScene extends Phaser.Scene {
     const mid = x + w / 2;
     const halfVal = valW / 2;
     parent.add(new Patch(this, 'paper2', mid - halfVal, y + 32, valW, 52, 0.5));
-    const valText = kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center' });
+    const valText = kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center', color: COLORS.cream });
     parent.add(valText);
     mk(mid - halfVal - gap - bw / 2, '−', -step);
     mk(mid + halfVal + gap + bw / 2, '+', step);

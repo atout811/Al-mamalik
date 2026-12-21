@@ -162,6 +162,7 @@ describe('infoLines and looks', () => {
     expect(levelLook(0).scale).toBeLessThan(levelLook(2).scale);
   });
   it('short times read in Arabic digits', () => {
+    expect(shortTime(200_000)).toBe('٣:٢٠');
     expect(shortTime(3 * 60_000)).toBe('٣ د');
     expect(shortTime(150 * 60_000)).toBe('٢ س ٣٠ د');
   });

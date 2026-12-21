@@ -21,4 +21,5 @@ export * from './march.ts';
 export * from './decrees.ts';
 export * from './politicsV2.ts';
 export * from './battleSimHex.ts';
+export * from './battleSimRanks.ts';
 export * from './v6Units.ts';

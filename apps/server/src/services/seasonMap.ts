@@ -29,6 +29,7 @@ import {
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { seasonIsCombatV6 } from './clock.ts';
+import {readExpedition} from './expeditions.ts';
 import { seasonDecree } from './decree.ts';
 import { readCampaigns } from './campaigns.ts';
 import { readAgreements } from './agreements.ts';
@@ -480,9 +481,11 @@ export async function readSeasonMap(
       stabilizingUntil: null,
     };
   });
+  const expedition=kingdomId?await readExpedition(db,kingdomId,now):undefined;
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
-    season: { ...season, clock, ...(dailyClash ? { dailyClash: true } : {}) },
+    season: { ...season, clock, ...(calendar?.config && typeof calendar.config === "object" && "arabianDawn" in calendar.config && calendar.config.arabianDawn === true ? { arabianDawn: true } : {}), ...(dailyClash ? { dailyClash: true } : {}) },
+    ...(expedition?{expedition}:{}),
     myKingdomId: kingdomId,
     shieldHoursLeft: shieldRemaining(
       kingdoms.find((k) => k.id === kingdomId)?.shield_blocks_used ?? 0,

@@ -165,6 +165,7 @@ export const ERROR_MESSAGES: Record<ApiErrorCode | 'internal' | 'network', strin
   rate_limited: 'كتير أوي، استنى شوية وجرب تاني.',
   unauthorized: 'لازم تسجل دخول تاني.',
   forbidden: 'مدير الموسم هو اللي يقدر يبدأه.',
+  expedition_changed: 'حالة الأطلال اتغيّرت، راجع الشحنات وجرّب تاني.',
   bad_request: 'فيه حاجة ناقصة أو غلط في البيانات.',
   not_found: 'مش لاقيين الحاجة دي.',
   profile_required: 'اكتب اسمك الأول.',

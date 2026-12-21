@@ -378,15 +378,15 @@ describe('Combat V6 march sheet helpers', () => {
   const sum = (c: Record<string, number | undefined>) =>
     Object.values(c).reduce<number>((n, v) => n + (v ?? 0), 0);
 
-  it('fillArmy takes everyone when the garrison is 12 or fewer', () => {
+  it('fillArmy takes everyone when the garrison is 100 or fewer', () => {
     setCombatV6(true);
-    expect(fillArmy(c({ swordsman: 5, hakim: 2 }))).toEqual({ swordsman: 5, hakim: 2 });
+    expect(fillArmy(c({ swordsman: 35, hakim: 20 }))).toEqual({ swordsman: 35, hakim: 20 });
   });
-  it('fillArmy fills 12 in the garrison mix and never exceeds what is there', () => {
+  it('fillArmy fills 100 in the garrison mix and never exceeds what is there', () => {
     setCombatV6(true);
-    const g = { swordsman: 20, archer: 10, shieldbearer: 2, hakim: 1 };
+    const g = { swordsman: 80, archer: 40, shieldbearer: 20, hakim: 10 };
     const f = fillArmy(c(g)) as Record<string, number>;
-    expect(sum(f)).toBe(12);
+    expect(sum(f)).toBe(100);
     for (const [u, n] of Object.entries(f))
       expect(n).toBeLessThanOrEqual((g as Record<string, number>)[u] ?? 0);
     expect(f.swordsman).toBeGreaterThan(f.archer ?? 0);
@@ -397,11 +397,11 @@ describe('Combat V6 march sheet helpers', () => {
   });
   it('capCounts trims from the largest stack', () => {
     setCombatV6(true);
-    expect(capCounts({ swordsman: 10, archer: 5 }, 12)).toEqual({ swordsman: 7, archer: 5 });
+    expect(capCounts({ swordsman: 80, archer: 50 }, 100)).toEqual({ swordsman: 50, archer: 50 });
   });
-  it('safeSend in V6 never passes 12', () => {
+  it('safeSend in V6 never passes 100', () => {
     setCombatV6(true);
-    expect(countTotal(safeSend(c({ swordsman: 40, halberdier: 20 })))).toBe(12);
+    expect(countTotal(safeSend(c({ swordsman: 120, halberdier: 80 })))).toBe(100);
   });
   it('stay-home and totals count V6-only ids', () => {
     setCombatV6(true);

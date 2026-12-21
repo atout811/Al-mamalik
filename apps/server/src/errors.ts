@@ -9,6 +9,7 @@ import {
 const hints: Record<RefusalDetails['code'], string> = {
   unauthorized: 'Sign in again.',
   forbidden: 'Ask a season admin to start it.',
+  expedition_changed: 'Expedition changed. Refresh and try again.',
   bad_request: 'Check the required fields and their values.',
   not_found: 'Refresh and select an available item.',
   profile_required: 'Set your profile name before joining.',

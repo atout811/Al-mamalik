@@ -3,6 +3,7 @@
  * and how armies on the same road merge into one calm marker (docs/visual-language.md "Map marker: army").
  */
 import {
+  FORMATION_V6,
   arrivalLabel,
   awakeBetween,
   timedActive,
@@ -399,8 +400,8 @@ export function safeSend(garrison: SimCounts): SimCounts {
   return isCombatV6() ? capCounts(out, V6_ARMY_CAP) : out;
 }
 
-/** Combat V6: an attack army is at most this many single fighters. */
-export const V6_ARMY_CAP = 12;
+/** Active combat army cap: up to 100 soldiers per battle (owner decision 2026-12-21). */
+export const V6_ARMY_CAP = FORMATION_V6.maxFighters;
 
 /** Trim `counts` to `cap` fighters in all, taking from the largest stack first (stable order). */
 export function capCounts(counts: SimCounts, cap: number): SimCounts {

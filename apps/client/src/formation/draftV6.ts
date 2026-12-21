@@ -1,129 +1,70 @@
 /**
- * Combat V6 formation editor logic (no Phaser): the draft is the list of placed fighters in the side's OWN deploy
- * frame (x 0..100, y 0..200, corner top-left). Everything legal comes from `@mamalik/shared` (`insideZoneV6`,
- * `validateFormationV6`, `fitToGarrisonV6`, `autoFormationV6`, `expandTemplateV6`); this file only decides what a
- * touch means: move, bench to the reserve, bring a reserve fighter in, swap. The server re-validates everything.
+ * Tactical Ranks formation editor logic (pure, no Phaser): up to 8 squads & 100 soldiers in the side's own
+ * 400×540 deploy half (`y: 282..520`). Wraps `@mamalik/shared` geometry, quick plans, templates and validator
+ * so every UI gesture stays legal and the server's `validateFormationRanks` remains the source of truth.
  */
-import { arDigits } from '../digits.ts';
 import {
+  BATTLE_SIM_RANKS,
   FORMATION_V6,
-  autoFormationV6,
-  cleanCountsV6,
-  countsOfV6,
-  expandTemplateV6,
-  fitToGarrisonV6,
-  insideZoneV6,
-  totalV6,
-  validateFormationV6,
+  RANKS_QUICK_PLANS,
   V6_UNITS,
+  autoFormationRanks,
+  cleanCountsV6,
+  countsOfRanks,
+  disbandSquadRanks,
+  expandTemplateRanks,
+  fitTeamToTerrainRanks,
+  placeSquadRanks,
+  reshapeSquadRanks,
+  squadDepthRanks,
+  squadHandlesRanks,
+  squadWidthRanks,
+  squadsOverlapRanks,
+  terrainBoundsRanks,
+  totalV6,
+  validateFormationRanks,
   type CountsV6,
-  type FormationFighterV6,
   type FormationKind,
-  type TemplateFighterV6,
+  type RanksFormationSquad,
+  type RanksOrder,
+  type RanksQuickPlanId,
+  type RanksReshapeMode,
+  type RanksTemplateSquad,
   type V6Unit,
+  type V6xTerrain,
 } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
 
 export interface DraftV6 {
-  readonly fighters: readonly FormationFighterV6[];
+  readonly squads: readonly RanksFormationSquad[];
 }
 
-/** Why a drop was refused: outside the deploy zone, too close to another fighter, or no room / no such unit. */
-export type DropRefusal = 'zone' | 'crowded' | 'full' | 'none' | 'attack_bench';
+export type DraftActionError =
+  | 'max_squads'
+  | 'min_squad'
+  | 'full'
+  | 'no_troops'
+  | 'overlap'
+  | 'none'
+  | 'attack_keep_all';
 
-export type DropResult =
-  { ok: true; draft: DraftV6; swapped?: V6Unit } | { ok: false; reason: DropRefusal; draft: DraftV6 };
+export type DraftActionResult =
+  | { readonly ok: true; readonly draft: DraftV6; readonly selected?: number }
+  | { readonly ok: false; readonly reason: DraftActionError; readonly draft: DraftV6 };
 
-/** The draft's field: deploy zone of the diagonal (x 0..100) and how far down it reaches (for drawing). */
-export const FIELD_V6 = { w: FORMATION_V6.maxX, zoneBottom: 108 } as const;
+export { RANKS_QUICK_PLANS, squadHandlesRanks, squadWidthRanks, squadDepthRanks };
+export type { RanksFormationSquad, RanksOrder, RanksQuickPlanId, RanksReshapeMode };
 
-const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+export const FIELD_RANKS = {
+  w: BATTLE_SIM_RANKS.width,
+  h: BATTLE_SIM_RANKS.height,
+  deployYMin: BATTLE_SIM_RANKS.deploy.yMin,
+  deployYMax: BATTLE_SIM_RANKS.deploy.yMax,
+} as const;
 
-export const clampPoint = (x: number, y: number) => ({
-  x: Math.round(Math.min(FORMATION_V6.maxX, Math.max(0, x))),
-  y: Math.round(Math.min(FORMATION_V6.maxY, Math.max(0, y))),
-});
-
-/** Is this spot legal for a fighter, ignoring fighter `skip` (the one being moved)? */
-export function spotProblem(
-  fighters: readonly FormationFighterV6[],
-  x: number,
-  y: number,
-  skip = -1,
-): 'zone' | 'crowded' | null {
-  if (!insideZoneV6(x, y)) return 'zone';
-  for (let i = 0; i < fighters.length; i++) {
-    const f = fighters[i];
-    if (f && i !== skip && dist(f, { x, y }) < FORMATION_V6.minDistance) return 'crowded';
-  }
-  return null;
-}
-
-/** Index of the fighter nearest to a field point within `radius` field units, or -1. */
-export function fighterAt(
-  fighters: readonly FormationFighterV6[],
-  x: number,
-  y: number,
-  radius: number,
-): number {
-  let best = -1;
-  let bestD = radius;
-  fighters.forEach((f, i) => {
-    const d = dist(f, { x, y });
-    if (d <= bestD) {
-      bestD = d;
-      best = i;
-    }
-  });
-  return best;
-}
-
-/** Drag a placed fighter to a new field point. Refused moves leave the draft as it was (the scene snaps back). */
-export function moveFighter(draft: DraftV6, index: number, x: number, y: number): DropResult {
-  const f = draft.fighters[index];
-  if (!f) return { ok: false, reason: 'none', draft };
-  const p = clampPoint(x, y);
-  const problem = spotProblem(draft.fighters, p.x, p.y, index);
-  if (problem) return { ok: false, reason: problem, draft };
-  const fighters = draft.fighters.map((g, i) => (i === index ? { ...g, x: p.x, y: p.y } : g));
-  return { ok: true, draft: { fighters } };
-}
-
-/** Drag a placed fighter onto the reserve strip: it stops fighting. An attack army has no bench. */
-export function benchFighter(draft: DraftV6, index: number, kind: FormationKind): DropResult {
-  if (!draft.fighters[index]) return { ok: false, reason: 'none', draft };
-  if (kind === 'attack') return { ok: false, reason: 'attack_bench', draft };
-  return { ok: true, draft: { fighters: draft.fighters.filter((_, i) => i !== index) } };
-}
-
-/**
- * Drag a reserve fighter of `unit` onto the field at (x, y). With room it joins; at 12, dropping it on a placed
- * fighter swaps them (that one goes to the reserve); anywhere else on a full field is refused.
- */
-export function bringFromReserve(
-  draft: DraftV6,
-  unit: V6Unit,
-  reserve: CountsV6,
-  x: number,
-  y: number,
-): DropResult {
-  if ((reserve[unit] ?? 0) < 1) return { ok: false, reason: 'none', draft };
-  const p = clampPoint(x, y);
-  if (draft.fighters.length < FORMATION_V6.maxFighters) {
-    const problem = spotProblem(draft.fighters, p.x, p.y);
-    if (problem) return { ok: false, reason: problem, draft };
-    return { ok: true, draft: { fighters: [...draft.fighters, { unit, x: p.x, y: p.y }] } };
-  }
-  const hit = fighterAt(draft.fighters, p.x, p.y, FORMATION_V6.minDistance);
-  if (hit < 0) return { ok: false, reason: 'full', draft };
-  const out = draft.fighters[hit];
-  if (!out) return { ok: false, reason: 'none', draft };
-  const fighters = draft.fighters.map((g, i) => (i === hit ? { unit, x: out.x, y: out.y } : g));
-  return { ok: true, draft: { fighters }, swapped: out.unit };
-}
-
-/** What stands in the reserve: the roster that exists minus the placed fighters. */
+/** Reserve soldiers not yet deployed in `draft`. */
 export function reserveOf(draft: DraftV6, available: CountsV6): CountsV6 {
-  const used = countsOfV6(draft.fighters);
+  const used = countsOfRanks(draft.squads);
   const out: CountsV6 = {};
   for (const u of V6_UNITS) {
     const n = (available[u] ?? 0) - (used[u] ?? 0);
@@ -132,45 +73,280 @@ export function reserveOf(draft: DraftV6, available: CountsV6): CountsV6 {
   return out;
 }
 
-/** The reserve as a list of unit ids (strip order = the unit list order). */
-export const reserveList = (reserve: CountsV6): V6Unit[] =>
-  V6_UNITS.flatMap((u) => Array.from({ length: reserve[u] ?? 0 }, () => u));
+/** Total soldiers currently deployed across all squads. */
+export const deployedTotal = (draft: DraftV6): number =>
+  draft.squads.reduce((sum, s) => sum + s.count, 0);
 
-/** The built-in "auto" arrangement of the roster (up to 12, the rest is the reserve). */
-export const autoDraftV6 = (available: CountsV6): DraftV6 => ({
-  fighters: fitToGarrisonV6(autoFormationV6(cleanCountsV6(available)), available).fighters,
+/** Built-in quick plan (balanced, shield_wall, flank, guard_bows) for the current roster & terrain. */
+export const autoDraftV6 = (
+  available: CountsV6,
+  terrain: V6xTerrain = 'plain',
+  plan: RanksQuickPlanId = 'balanced',
+): DraftV6 => ({
+  squads: autoFormationRanks(cleanCountsV6(available), terrain, plan),
 });
 
-/** A template applied to the roster that exists now. */
-export const draftFromTemplateV6 = (cells: readonly TemplateFighterV6[], available: CountsV6): DraftV6 => ({
-  fighters: expandTemplateV6(cells, available).fighters,
+/** Saved template expanded onto the current roster & terrain. */
+export const draftFromTemplateV6 = (
+  cells: readonly RanksTemplateSquad[],
+  available: CountsV6,
+  terrain: V6xTerrain = 'plain',
+): DraftV6 => ({
+  squads: expandTemplateRanks(cells, cleanCountsV6(available), terrain).squads,
 });
 
-/** Same placements (order-insensitive). */
+/** Order-preserving comparison of two Tactical Ranks drafts. */
 export function sameDraftV6(a: DraftV6, b: DraftV6): boolean {
-  if (a.fighters.length !== b.fighters.length) return false;
-  const key = (f: FormationFighterV6) => `${f.unit}:${f.x}:${f.y}:${f.stance ?? ''}:${f.priority ?? ''}`;
-  const ka = a.fighters.map(key).sort();
-  const kb = b.fighters.map(key).sort();
-  return ka.every((k, i) => k === kb[i]);
+  if (a.squads.length !== b.squads.length) return false;
+  const orderKey = (o: RanksOrder | undefined) =>
+    o === undefined ? '' : typeof o === 'object' ? `p:${o.protect}` : o;
+  for (let i = 0; i < a.squads.length; i++) {
+    const sa = a.squads[i]!;
+    const sb = b.squads[i]!;
+    if (
+      sa.unit !== sb.unit ||
+      sa.count !== sb.count ||
+      sa.rows !== sb.rows ||
+      Math.round(sa.x) !== Math.round(sb.x) ||
+      Math.round(sa.y) !== Math.round(sb.y) ||
+      Math.round(sa.angle ?? 0) !== Math.round(sb.angle ?? 0) ||
+      orderKey(sa.order) !== orderKey(sb.order)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
-/** Can this draft be saved as it is? (the server's `validateFormationV6`, same input) */
-export const draftProblem = (draft: DraftV6, kind: FormationKind, available: CountsV6) =>
-  validateFormationV6({ fighters: draft.fighters, kind, available });
+/** Server-matching validation check. */
+export const draftProblem = (
+  draft: DraftV6,
+  kind: FormationKind,
+  terrain: V6xTerrain,
+  available: CountsV6,
+) => validateFormationRanks({ squads: draft.squads, kind, terrain, available });
 
-/** Troops that cannot be seen on a 6-slot strip (region reserve is at most 6; an army above 12 can show more). */
-export const hiddenReserve = (reserve: CountsV6, slots: number): number =>
-  Math.max(0, totalV6(reserve) - slots);
+/** Hit-test the squad rectangle (rotated) or nearest center within pad. */
+export function squadAtPoint(squads: readonly RanksFormationSquad[], x: number, y: number): number {
+  let best = -1;
+  let bestDist = Infinity;
+  squads.forEach((s, i) => {
+    const hw = Math.max(20, squadWidthRanks(s) / 2 + 8);
+    const hd = Math.max(20, squadDepthRanks(s) / 2 + 8);
+    const dx = Math.abs(x - s.x);
+    const dy = Math.abs(y - s.y);
+    if (dx <= hw && dy <= hd) {
+      const d = Math.hypot(x - s.x, y - s.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+  });
+  return best;
+}
 
-/** Short Arabic reason for a refused drop. */
-export const refusalText = (r: DropRefusal): string =>
-  r === 'zone'
-    ? 'برّه منطقة النشر بتاعتك'
-    : r === 'crowded'
-      ? 'قريب أوي من جندي تاني'
-      : r === 'full'
-        ? `الساحة ${arDigits(FORMATION_V6.maxFighters)} جندي: ابدّل مع واحد`
-        : r === 'attack_bench'
-          ? 'كل جيش الهجوم بيحارب'
-          : 'مفيش جندي من النوع ده';
+/** Hit-test one of the 3 reshape handles (`turn`, `width`, `depth`) of the active squad. */
+export function handleAtPoint(
+  squad: RanksFormationSquad,
+  terrain: V6xTerrain,
+  x: number,
+  y: number,
+  radius = 22,
+): RanksReshapeMode | null {
+  for (const h of squadHandlesRanks(squad, terrain)) {
+    if (Math.hypot(x - h.x, y - h.y) <= radius) return h.mode;
+  }
+  return null;
+}
+
+/** Apply a move / turn / width / depth drag from `start` squad; rejects overlaps cleanly. */
+export function reshapeDraftSquad(
+  draft: DraftV6,
+  index: number,
+  start: RanksFormationSquad,
+  mode: RanksReshapeMode,
+  dx: number,
+  dy: number,
+  terrain: V6xTerrain,
+): DraftActionResult {
+  if (!draft.squads[index]) return { ok: false, reason: 'none', draft };
+  const next = reshapeSquadRanks(start, mode, dx, dy, terrain);
+  const collides = draft.squads.some((o, i) => i !== index && squadsOverlapRanks(next, o));
+  if (collides) return { ok: false, reason: 'overlap', draft };
+  const squads = draft.squads.map((s, i) => (i === index ? next : s));
+  return { ok: true, draft: { squads }, selected: index };
+}
+
+/** Update tactical order of squad `index`. */
+export function setSquadOrder(
+  draft: DraftV6,
+  index: number,
+  order: RanksOrder | undefined,
+): DraftV6 {
+  if (!draft.squads[index]) return draft;
+  const squads = draft.squads.map((s, i): RanksFormationSquad => {
+    if (i !== index) return s;
+    return {
+      unit: s.unit,
+      count: s.count,
+      rows: s.rows,
+      x: s.x,
+      y: s.y,
+      ...(s.angle !== undefined ? { angle: s.angle } : {}),
+      ...(order !== undefined ? { order } : {}),
+    };
+  });
+  return { squads };
+}
+
+/** Split squad `index` in half (requires count >= 10 and squads < 8 to respect the anti-decoy min-5 rule). */
+export function splitDraftSquad(
+  draft: DraftV6,
+  index: number,
+  terrain: V6xTerrain,
+): DraftActionResult {
+  const s = draft.squads[index];
+  if (!s) return { ok: false, reason: 'none', draft };
+  if (draft.squads.length >= FORMATION_V6.maxSquads) return { ok: false, reason: 'max_squads', draft };
+  if (s.count < FORMATION_V6.minSquadSize * 2) return { ok: false, reason: 'min_squad', draft };
+
+  const halfA = Math.ceil(s.count / 2);
+  const halfB = s.count - halfA;
+  const rowsA = Math.min(s.rows, halfA);
+  const rowsB = Math.min(s.rows, halfB);
+  const shift = Math.max(22, squadWidthRanks({ ...s, count: halfA, rows: rowsA }) / 2 + 8);
+  const a: RanksFormationSquad = placeSquadRanks(
+    { ...s, count: halfA, rows: rowsA, x: s.x - shift },
+    terrain,
+  );
+  const b: RanksFormationSquad = placeSquadRanks(
+    { unit: s.unit, count: halfB, rows: rowsB, x: s.x + shift, y: s.y, ...(s.angle !== undefined ? { angle: s.angle } : {}) },
+    terrain,
+  );
+  const next = draft.squads.map((sq, i) => (i === index ? a : sq));
+  next.push(b);
+  const fitted = fitTeamToTerrainRanks(next, terrain);
+  return { ok: true, draft: { squads: fitted }, selected: fitted.length - 1 };
+}
+
+/** Disband squad `index` back into the region reserve (disabled on attack formations, where all troops fight). */
+export function disbandDraftSquad(
+  draft: DraftV6,
+  index: number,
+  kind: FormationKind,
+): DraftActionResult {
+  if (!draft.squads[index]) return { ok: false, reason: 'none', draft };
+  if (kind === 'attack') return { ok: false, reason: 'attack_keep_all', draft };
+  const squads = disbandSquadRanks(draft.squads, index);
+  const nextSel = squads.length ? Math.min(index, squads.length - 1) : -1;
+  return { ok: true, draft: { squads }, selected: nextSel };
+}
+
+/** Adjust soldier count of squad `index` by `delta` (`+5`, `-5`, etc.), respecting reserve, 100 cap, and min-5 rule. */
+export function adjustSquadCount(
+  draft: DraftV6,
+  index: number,
+  delta: number,
+  available: CountsV6,
+  kind: FormationKind,
+  terrain: V6xTerrain,
+): DraftActionResult {
+  const s = draft.squads[index];
+  if (!s) return { ok: false, reason: 'none', draft };
+  const reserve = reserveOf(draft, available);
+  const room = FORMATION_V6.maxFighters - deployedTotal(draft);
+  const availUnit = available[s.unit] ?? 0;
+  const minAllowed = availUnit >= FORMATION_V6.minSquadSize ? FORMATION_V6.minSquadSize : 1;
+
+  if (delta > 0) {
+    const add = Math.min(delta, reserve[s.unit] ?? 0, room);
+    if (add <= 0) {
+      return { ok: false, reason: room <= 0 ? 'full' : 'no_troops', draft };
+    }
+    const updated = placeSquadRanks({ ...s, count: s.count + add }, terrain);
+    const list = draft.squads.map((sq, i) => (i === index ? updated : sq));
+    return { ok: true, draft: { squads: fitTeamToTerrainRanks(list, terrain) }, selected: index };
+  }
+
+  if (kind === 'attack') {
+    return { ok: false, reason: 'attack_keep_all', draft };
+  }
+  const nextCount = Math.max(minAllowed, s.count + delta);
+  if (nextCount === s.count) {
+    return { ok: false, reason: 'min_squad', draft };
+  }
+  const updated = placeSquadRanks(
+    { ...s, count: nextCount, rows: Math.min(s.rows, nextCount) },
+    terrain,
+  );
+  const list = draft.squads.map((sq, i) => (i === index ? updated : sq));
+  return { ok: true, draft: { squads: list }, selected: index };
+}
+
+/** Deploy soldiers of `unit` from the reserve: either creates a new squad or tops up an existing squad of that unit. */
+export function deployFromReserve(
+  draft: DraftV6,
+  unit: V6Unit,
+  available: CountsV6,
+  terrain: V6xTerrain,
+): DraftActionResult {
+  const reserve = reserveOf(draft, available);
+  const haveReserve = reserve[unit] ?? 0;
+  if (haveReserve <= 0) return { ok: false, reason: 'no_troops', draft };
+  const room = FORMATION_V6.maxFighters - deployedTotal(draft);
+  if (room <= 0) return { ok: false, reason: 'full', draft };
+
+  const totalOfUnit = available[unit] ?? 0;
+  const minNeed = totalOfUnit >= FORMATION_V6.minSquadSize ? FORMATION_V6.minSquadSize : 1;
+
+  // If we already have 8 squads or reserve is smaller than minSquadSize, reinforce an existing squad of this unit.
+  const existingIdx = draft.squads.findIndex((s) => s.unit === unit);
+  if ((draft.squads.length >= FORMATION_V6.maxSquads || Math.min(haveReserve, room) < minNeed) && existingIdx >= 0) {
+    const add = Math.min(haveReserve, room, 10);
+    const updated = placeSquadRanks(
+      { ...draft.squads[existingIdx]!, count: draft.squads[existingIdx]!.count + add },
+      terrain,
+    );
+    const list = draft.squads.map((sq, i) => (i === existingIdx ? updated : sq));
+    return { ok: true, draft: { squads: fitTeamToTerrainRanks(list, terrain) }, selected: existingIdx };
+  }
+
+  if (draft.squads.length >= FORMATION_V6.maxSquads) return { ok: false, reason: 'max_squads', draft };
+  const add = Math.min(haveReserve, room, 20);
+  if (add < minNeed) return { ok: false, reason: 'min_squad', draft };
+
+  const { xMin, xMax } = terrainBoundsRanks(terrain);
+  const rows = add >= 16 ? 4 : add >= 9 ? 3 : 2;
+  const startY = unit === 'archer' || unit === 'sapper' || unit === 'hakim' ? 468 : 365;
+  const candidate = placeSquadRanks(
+    { unit, count: add, rows, x: Math.round((xMin + xMax) / 2), y: startY },
+    terrain,
+  );
+  const fitted = fitTeamToTerrainRanks([...draft.squads, candidate], terrain);
+  return { ok: true, draft: { squads: fitted }, selected: fitted.length - 1 };
+}
+
+/** Short Arabic reason for a refused editor gesture. */
+export function refusalText(r: DraftActionError): string {
+  switch (r) {
+    case 'max_squads':
+      return `الحد الأقصى ${arDigits(FORMATION_V6.maxSquads)} فرق`;
+    case 'min_squad':
+      return `الفرقة لازم فيها ${arDigits(FORMATION_V6.minSquadSize)} جنود على الأقل`;
+    case 'full':
+      return `الميدان مكتمل (${arDigits(FORMATION_V6.maxFighters)} جندي)`;
+    case 'no_troops':
+      return 'مفيش جنود تانيين في الاحتياطي من النوع ده';
+    case 'overlap':
+      return 'المكان ده متداخل مع فرقة تانية';
+    case 'attack_keep_all':
+      return 'كل جيش الهجوم لازم ينزل المعركة';
+    default:
+      return 'التعديل مش متاح دلوقتي';
+  }
+}
+
+export function totalReserveCount(draft: DraftV6, available: CountsV6): number {
+  return totalV6(reserveOf(draft, available));
+}

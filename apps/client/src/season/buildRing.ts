@@ -22,6 +22,7 @@ import {
 import { arDigits } from '../digits.ts';
 import { seasonClock } from './seasonClock.ts';
 import {
+  countdown,
   durationText,
   num,
   shortText,
@@ -221,6 +222,7 @@ export function infoLines(r: MapViewRegion, t: Pick<BuildTarget, 'target' | 'pos
 
 /** Short time for a button: "3 د", "1 س", "2 س 30 د". */
 export function shortTime(ms: number): string {
+  if (ms > 0 && ms < 3_600_000 && ms % 60_000) return countdown(ms);
   const min = Math.max(1, Math.round(ms / 60_000));
   const h = Math.floor(min / 60);
   const m = min % 60;

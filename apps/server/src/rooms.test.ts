@@ -125,7 +125,7 @@ describe('rooms', () => {
     clock = season.endsAt;
     for (const path of ['build/site', 'train', 'shield'])
       expect((await post(path)).json().error).toBe('season_over');
-    expect((await post('formation-templates', A, { name: 'دفاع', fighters: [] })).json().error).toBe(
+    expect((await post('formation-templates', A, { name: 'دفاع', squads: [] })).json().error).toBe(
       'season_over',
     );
     const units = { levy: 1, swordsman: 0, archer: 0, spearman: 0, healer: 0 };

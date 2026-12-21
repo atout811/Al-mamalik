@@ -312,8 +312,10 @@ export function planMarchGoal(r: MarchGoalRequest): MarchGoalRefusal | null {
   return null;
 }
 
-export const carryCapacity = (units: StoredCounts): number =>
-  ALL_STORED_UNITS.reduce((n, u) => n + (units[u] ?? 0) * MARCH_RULES.carryPerUnit[likeSim(u)], 0);
+export const carryCapacity = (units: StoredCounts, combatV6 = false): number => {
+  const table = combatV6 ? MARCH_RULES.carryPerUnitRanks : MARCH_RULES.carryPerUnit;
+  return Math.floor(ALL_STORED_UNITS.reduce((n, u) => n + (units[u] ?? 0) * table[likeSim(u)], 0));
+};
 
 /**
  * Raid loot (GDD §8): 20% of each resource in the defender's stockpile, and no more than the army can carry

@@ -242,7 +242,7 @@ describe('march: warning, raids and the return', () => {
       [target],
     );
     const demolish = () => post('build/demolish', { regionId: target, position: 0 }, B);
-    expect((await post('train', { regionId: target, unit: 'swordsman', count: 1 }, B)).statusCode).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'halberdier', count: 1 }, B)).statusCode).toBe(200);
     expect((await demolish()).json().error).toBe('demolish_busy');
     await db.query(`update training_queue set status = 'cancelled', position = null`);
 
@@ -941,8 +941,8 @@ describe('persistent army commands', () => {
       `update kingdoms set food_amount = 4000, wood_amount = 4000, iron_amount = 4000, gold_amount = 4000, resources_updated_at = $2 where id = $1`,
       [kB, new Date(clock).toISOString()],
     );
-    expect((await post('train', { regionId: target, unit: 'swordsman', count: 5 }, B)).statusCode).toBe(200);
-    expect((await post('train', { regionId: target, unit: 'swordsman', count: 3 }, B)).statusCode).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'halberdier', count: 5 }, B)).statusCode).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'halberdier', count: 3 }, B)).statusCode).toBe(200);
     const foodBeforeOccupy = Number(
       (await db.query<{ food_amount: string }>('select food_amount from kingdoms where id = $1', [kB]))[0]
         ?.food_amount,
@@ -1004,7 +1004,7 @@ describe('persistent army commands', () => {
     expect(
       (await post('build/upgrade', { regionId: target, target: 'slot', position: 0 }, B)).statusCode,
     ).toBe(200);
-    expect((await post('train', { regionId: target, unit: 'swordsman', count: 10 }, B)).statusCode).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'halberdier', count: 10 }, B)).statusCode).toBe(200);
 
     clock = arrivesAt;
     await run();

@@ -5,6 +5,8 @@
  */
 import {
   V6_UNIT_NAMES,
+  unitsAtSeasonTime,
+  type EraSeason,
   realMs,
   type KingdomEconomyView,
   type StockResource,
@@ -13,7 +15,7 @@ import {
 import { arDigits } from '../digits.ts';
 import { drawFighterToken } from '../formation/fighterToken.ts';
 import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
-import { COLORS, kitText, setKitText } from '../ui/kit/index.ts';
+import { kitText, setKitText } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { costLine, everySecond, rowButton } from './buildUi.ts';
 import { countdown, shortOf, stockNow } from './economyView.ts';
@@ -25,6 +27,7 @@ import { PCT, UPGRADE_EFFECT_PCT, upgradeBlocker, upgradeRows, type UpgradeRow }
 export interface UpgradeSheetOpts {
   economy: KingdomEconomyView;
   now: number;
+  season?: EraSeason;
   levels: UnitLevelsV6;
   upgrade: RunningUpgradeV6 | null;
   busy: boolean;
@@ -42,7 +45,8 @@ function rows(o: UpgradeSheetOpts): Block {
     StockResource,
     number
   >;
-  const list = upgradeRows(o.levels, o.upgrade, have);
+  const units = unitsAtSeasonTime(o.season, o.now);
+  const list = upgradeRows(o.levels, o.upgrade, have).filter((row) => units.includes(row.unit));
   const runName = o.upgrade ? V6_UNIT_NAMES[o.upgrade.unit].nameAr : null;
   return {
     k: 'custom',
@@ -56,18 +60,27 @@ function rows(o: UpgradeSheetOpts): Block {
         tok.setPosition(w - 30, 34);
         card.add(tok);
         const tx = w - 58;
-        card.add(kitText(scene, tx, 20, V6_UNIT_NAMES[r.unit].nameAr, { size: 16, bold: true }).setOrigin(1, 0.5));
+        card.add(
+          kitText(scene, tx, 20, V6_UNIT_NAMES[r.unit].nameAr, { size: 16, bold: true }).setOrigin(1, 0.5),
+        );
         card.add(drawPips(scene, 124, 20, r.level, 5, r.toLevel));
         const infoW = tx - 124;
         const info = kitText(scene, tx, 68, '', { size: 12, bold: true, color: '#7a5208' }).setOrigin(1, 0.5);
         card.add(info);
         if (r.state === 'max') {
           card.add(
-            kitText(scene, tx, 46, `مستوى ${arDigits(r.level)}: أعلى مستوى ✓`, { size: 13, bold: true, color: '#2e6a3a' }).setOrigin(1, 0.5),
+            kitText(scene, tx, 46, `مستوى ${arDigits(r.level)}: أعلى مستوى ✓`, {
+              size: 13,
+              bold: true,
+              color: '#2e6a3a',
+            }).setOrigin(1, 0.5),
           );
         } else if (r.state === 'running') {
           card.add(
-            kitText(scene, tx, 46, `بيتطور لمستوى ${arDigits(r.toLevel)}`, { size: 13, bold: true }).setOrigin(1, 0.5),
+            kitText(scene, tx, 46, `بيتطور لمستوى ${arDigits(r.toLevel)}`, {
+              size: 13,
+              bold: true,
+            }).setOrigin(1, 0.5),
           );
           let last = '';
           ticks.push(() => {
@@ -80,7 +93,10 @@ function rows(o: UpgradeSheetOpts): Block {
         } else {
           const short = shortOf(o.economy, r.cost, o.now);
           card.add(costLine(scene, tx, 46, r.cost, new Set(short.map((s) => s.id)), tx - 12));
-          setKitText(info, `+${arDigits(UPGRADE_EFFECT_PCT)}${PCT} تقريبًا - ${timeText(realMs(seasonClock(), r.baseMs))}`);
+          setKitText(
+            info,
+            `+${arDigits(UPGRADE_EFFECT_PCT)}${PCT} تقريبًا - ${timeText(realMs(seasonClock(), r.baseMs))}`,
+          );
           if (info.width > infoW) info.setScale(infoW / info.width);
         }
         if (r.state !== 'max') {

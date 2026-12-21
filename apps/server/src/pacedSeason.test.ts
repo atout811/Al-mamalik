@@ -105,10 +105,8 @@ describe('a seven-day season', () => {
     );
     const shown = map.regions.reduce((n, r) => n + (r.economy?.production.food ?? 0), 0);
     expect(row?.cap).toBeCloseTo(Math.max(800, shown * 12), 3);
-    const [decree] = await db.query<{ at: Date }>(
-      "select min(fires_at) as at from scheduled_events where type = 'daily_decree'",
-    );
-    expect(decree?.at.getTime()).toBe(cairo(2, 0));
+    expect(map.decree).toBeNull();
+    expect(await db.query("select id from scheduled_events where type = 'daily_decree'")).toHaveLength(0);
   });
 
   it('holds a late attack on a player until 09:00, fights it then, and does not stretch the way home', async () => {

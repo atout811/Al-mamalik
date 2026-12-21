@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { ERA1_STARTER_UNITS, ERA2_UNLOCK_UNITS } from '../config/eras.ts';
-import { isV6UnitUnlockedInEra, resolveSeasonEra, unlockedV6UnitsForEra } from './eras.ts';
+import { isV6UnitUnlockedInEra, resolveSeasonEra, unitsAtSeasonTime, unlockedV6UnitsForEra } from './eras.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('3-Era season pacing (2026-12-20)', () => {
+  it.each([7, 14, 21])('gates only new %i-day seasons at the exact opening instant', (days) => {
+    const startsAt = 123456;
+    const season = { startsAt, endsAt: startsAt + days * DAY_MS };
+    const live = { ...season, arabianDawn: true };
+    const unlock = startsAt + (days / 7) * 2 * DAY_MS;
+    expect(unitsAtSeasonTime(season, startsAt)).toHaveLength(7);
+    expect(unitsAtSeasonTime(live, unlock - 1)).toEqual(ERA1_STARTER_UNITS);
+    expect(unitsAtSeasonTime(live, unlock)).toHaveLength(7);
+  });
+
   it('scales cleanly across 7d, 14d, and 21d seasons', () => {
     // 7-day default: D1-2 Era 1, D3-5 Era 2, D6-7 Era 3
     expect(resolveSeasonEra(0, 7 * DAY_MS).era.id).toBe(1);

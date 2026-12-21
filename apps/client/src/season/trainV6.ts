@@ -22,8 +22,8 @@ import {
 import { arDigits } from '../digits.ts';
 import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
 
-export const BARRACKS_MAX = FORMATION_V6.garrisonMax; // 18
-export const FIGHT_MAX = FORMATION_V6.maxFighters; // 12
+export const BARRACKS_MAX = FORMATION_V6.garrisonMax; // 150
+export const FIGHT_MAX = FORMATION_V6.maxFighters; // 100
 
 /** One line each, from the approved roles in `docs/characters/README.md`. */
 export const V6_ROLE: Readonly<Record<V6Unit, string>> = {
@@ -58,7 +58,7 @@ export function barracksLoad(r: Pick<MapViewRegion, 'id' | 'garrison'>, e: Kingd
   return { garrison, queued, incoming, total: garrison + queued + incoming };
 }
 
-/** How many more fit if the barracks should hold `target` (12 = the fighting line, 18 = full). */
+/** How many more fit if the barracks should hold `target` (100 = fighting line, 150 = full). */
 export const roomTo = (load: BarracksLoad, target: number): number =>
   Math.max(0, Math.min(target, BARRACKS_MAX) - load.total);
 
@@ -68,7 +68,7 @@ export function maxOrder(
   barracksLevel: number,
   affordable: number,
 ): number {
-  return Math.max(0, Math.min(roomTo(load, BARRACKS_MAX), maxBatch(barracksLevel), affordable));
+  return Math.max(0, Math.min(roomTo(load, BARRACKS_MAX), maxBatch(barracksLevel, true), affordable));
 }
 
 /** Most fighters of `unit` the given stock pays for (no cap). */
@@ -97,7 +97,7 @@ export function trainBlockerV6(o: {
   if (o.barracksLevel < 1) return 'no_barracks';
   if (o.running && o.waiting >= TRAIN_QUEUE_WAITING) return 'queue_full';
   if (o.load.total + o.count > BARRACKS_MAX) return 'garrison_full';
-  if (o.count > maxBatch(o.barracksLevel)) return 'batch_too_big';
+  if (o.count > maxBatch(o.barracksLevel, true)) return 'batch_too_big';
   if (o.short.length) return 'not_enough';
   return null;
 }
@@ -174,7 +174,7 @@ export function upgradeBlocker(row: UpgradeRow, runningName: string | null): str
   }
 }
 
-/** Each level adds about this much to the type's stats (approved: about 9% per level). */
-export const UPGRADE_EFFECT_PCT = 9;
+/** Each level adds +5% to the type's stats (owner decision 2026-12-21). */
+export const UPGRADE_EFFECT_PCT = 5;
 /** The Arabic percent sign (kept out of the source text: digits.test forbids it). */
 export const PCT = String.fromCharCode(0x066a);

@@ -12,6 +12,7 @@ import {
 import { readFinalStandings } from '../../../server/src/services/seasonEnd.ts';
 import type { Db } from '../../../server/src/db.ts';
 import type { Bot } from './bots.ts';
+import { resourceSnapshot } from './resourceSnapshot.ts';
 
 const RES = ['food', 'wood', 'stone', 'iron', 'gold'] as const;
 
@@ -31,6 +32,16 @@ interface KRow {
   name: string;
   [k: string]: unknown;
 }
+const snapshot = (k: KRow, r: (typeof RES)[number], now: number) =>
+  resourceSnapshot(
+    {
+      amount: Number(k[`${r}_amount`]),
+      ratePerHour: Number(k[`${r}_rate_per_hour`]),
+      cap: Number(k[`${r}_cap`]),
+      updatedAt: (k.resources_updated_at as Date).getTime(),
+    },
+    now,
+  );
 const kingdomRows = (db: Db, seasonId: string) =>
   db.query<KRow>('select * from kingdoms where season_id = $1 order by pick_order', [seasonId]);
 
@@ -61,18 +72,13 @@ export async function collectStats(
     'select owner_kingdom_id as k, count(*)::int as n from regions where season_id = $1 and owner_kingdom_id is not null group by 1',
     [seasonId],
   );
-  const elapsedOf = (k: KRow) => (now - (k.resources_updated_at as Date).getTime()) / 3_600_000;
   return {
     day,
     kingdoms: ks.map((k) => {
       const bot = bots.find((b) => b.kingdomId === k.id);
       const stock: DayRow['kingdoms'][number]['stock'] = {};
       for (const r of RES) {
-        const cap = k[`${r}_cap`] as number;
-        const cur = Math.min(
-          cap,
-          Math.max(0, (k[`${r}_amount`] as number) + (k[`${r}_rate_per_hour`] as number) * elapsedOf(k)),
-        );
+        const { cur, cap } = snapshot(k, r, now);
         stock[r] = { cur: Math.round(cur), cap: Math.round(cap) };
       }
       return {
@@ -99,10 +105,8 @@ export async function checkInvariants(
   const ks = await kingdomRows(db, seasonId);
   for (const k of ks)
     for (const r of RES) {
-      const amount = k[`${r}_amount`] as number;
-      const cap = k[`${r}_cap`] as number;
-      if (amount < -0.001) v(`${k.name} ${r} negative (${amount})`);
-      if (amount > cap + 0.5) v(`${k.name} ${r} stored ${Math.round(amount)} over cap ${Math.round(cap)}`);
+      const { violation } = snapshot(k, r, now);
+      if (violation) v(`${k.name} ${r} ${violation}`);
     }
   // Garrison and army counts: never negative, never more alive than were ever trained.
   const [neg] = await db.query<{ n: number }>(

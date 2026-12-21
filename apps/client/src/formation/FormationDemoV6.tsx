@@ -1,37 +1,37 @@
 /**
  * Development only (`?formation=defence|attack&combat=v6`, optional `&terrain=forest|mountain|river&roster=small|big`):
- * the Combat V6 formation editor against an in-memory stand-in for the server (a stubbed `fetch` for `/api/rooms/demo/…`),
- * so the screen can be driven in a browser with no database. Never shipped: main.tsx only reads the parameter in DEV.
+ * Tactical Ranks formation editor against an in-memory stubbed API so the screen can be driven in a browser
+ * with no database. Never shipped: main.tsx only reads the parameter in DEV.
  */
 import { useState } from 'react';
 import {
-  autoFormationV6,
-  fitToGarrisonV6,
-  templateFromFightersV6,
-  validateFormationV6,
+  FORMATION_V6,
+  autoFormationRanks,
+  templateFromSquadsRanks,
+  validateFormationRanks,
   type CountsV6,
-  type FormationFighterV6,
-  type FormationTemplateViewV6,
+  type FormationTemplateViewRanks,
+  type RanksFormationSquad,
   type V6Unit,
 } from '@mamalik/shared';
 import { setCombatV6 } from '../rules.ts';
 import { FormationEditorV6, type AttackSourceV6 } from './FormationEditorV6.tsx';
-import type { TerrainV6 } from './FormationSceneV6.ts';
+import type { TerrainV6 } from './FormationSceneRanks.ts';
 
 const BIG: CountsV6 = {
-  shieldbearer: 3,
-  swordsman: 2,
-  halberdier: 2,
-  cavalry: 3,
-  archer: 3,
-  sapper: 2,
-  hakim: 2,
+  shieldbearer: 30,
+  swordsman: 20,
+  halberdier: 20,
+  cavalry: 25,
+  archer: 25,
+  sapper: 15,
+  hakim: 10,
 };
-const SMALL: CountsV6 = { shieldbearer: 2, archer: 3, cavalry: 1, hakim: 1 };
+const SMALL: CountsV6 = { shieldbearer: 25, archer: 20, cavalry: 15, hakim: 10 };
 
 function installStub(garrison: CountsV6, terrain: TerrainV6) {
-  let fighters: FormationFighterV6[] = fitToGarrisonV6(autoFormationV6(garrison), garrison).fighters;
-  let templates: FormationTemplateViewV6[] = [];
+  let squads: RanksFormationSquad[] = autoFormationRanks(garrison, terrain);
+  let templates: FormationTemplateViewRanks[] = [];
   const levels: Partial<Record<V6Unit, number>> = {
     shieldbearer: 2,
     swordsman: 1,
@@ -47,13 +47,15 @@ function installStub(garrison: CountsV6, terrain: TerrainV6) {
     regionName: 'مرج التين',
     terrain,
     barracksLevel: 2,
+    fortLevel: 2,
     garrison,
-    garrisonMax: 18,
-    fighters,
+    garrisonMax: FORMATION_V6.garrisonMax,
+    squads,
     reserve: {},
     source: 'saved',
     templateId: null,
     templates,
+    trap: null,
   });
   const json = (o: unknown, status = 200) =>
     new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
@@ -68,15 +70,15 @@ function installStub(garrison: CountsV6, terrain: TerrainV6) {
     if (path === 'units/levels') return json({ levels });
     if (path.endsWith('/formation') && method === 'GET') return json({ formation: view() });
     if (path.endsWith('/formation') && method === 'PUT') {
-      const f = body['fighters'] as FormationFighterV6[];
-      const bad = validateFormationV6({ fighters: f, kind: 'defence', available: garrison });
+      const f = body['squads'] as RanksFormationSquad[];
+      const bad = validateFormationRanks({ squads: f, kind: 'defence', terrain, available: garrison });
       if (bad) return json({ error: bad }, 409);
-      fighters = f;
+      squads = f;
       return json({ formation: view() });
     }
     if (path === 'formation-templates' && method === 'GET') return json({ templates });
     if (path === 'formation-templates' && method === 'POST') {
-      const f = body['fighters'] as FormationFighterV6[];
+      const f = body['squads'] as RanksFormationSquad[];
       templates = [
         ...templates,
         {
@@ -85,7 +87,7 @@ function installStub(garrison: CountsV6, terrain: TerrainV6) {
           name: String(body['name']),
           kind: (body['kind'] as 'defence' | 'attack') ?? 'defence',
           isDefault: false,
-          fighters: templateFromFightersV6(f),
+          squads: templateFromSquadsRanks(f),
           linked: 0,
         },
       ];
@@ -97,8 +99,8 @@ function installStub(garrison: CountsV6, terrain: TerrainV6) {
     }
     if (path.startsWith('formation-templates/') && method === 'PATCH') {
       templates = templates.map((t) =>
-        path.endsWith(t.id) && body['fighters']
-          ? { ...t, fighters: templateFromFightersV6(body['fighters'] as FormationFighterV6[]) }
+        path.endsWith(t.id) && body['squads']
+          ? { ...t, squads: templateFromSquadsRanks(body['squads'] as RanksFormationSquad[]) }
           : t,
       );
       return json({ templates });
@@ -107,10 +109,10 @@ function installStub(garrison: CountsV6, terrain: TerrainV6) {
       return json({
         preview: {
           games: 10,
-          winPct: 60,
+          winPct: 65,
           terrain,
           enemyEstimated: false,
-          avgSurvivors: { mine: 4, enemy: 2 },
+          avgSurvivors: { mine: 42, enemy: 18 },
         },
       });
     return json({ error: 'not_found' }, 404);
@@ -141,7 +143,7 @@ export function FormationDemoV6({ params }: { params: URLSearchParams }) {
     terrain,
     armyId: null,
     templates: [],
-    load: () => Promise.resolve({ units: roster, fighters: [] }),
+    load: () => Promise.resolve({ units: roster, squads: [] }),
     save: (f) => Promise.resolve(f),
   };
   return <FormationEditorV6 regionId="attack" attack={attack} {...common} />;

@@ -20,7 +20,7 @@ import {
   type DailyDecree,
   type InboxView,
   formatGroupJournal,
-  type FormationTemplateViewV6,
+  type FormationTemplateViewRanks,
   cleanCountsV6,
   v6BattleTerrain,
   type MapArmyView,
@@ -77,18 +77,16 @@ import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
 import {
   computeExpeditionCharges,
-  hexCellToOwnFrame,
   resolveSeasonEra,
-  ruinGuardiansToFighters,
-  simulateCombatHex,
-  spendExpeditionCharge,
-  type CombatHexLog,
-  type CombatV6Fighter,
-  type RelicId,
+  RUIN_DETACHMENT,
+  RUIN_LEVELS,
+  autoFormationRanks,
+  type RanksFormationSquad,
+  type ExpeditionCommand,
   type RuinPuzzleDef,
 } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
-import { ruinsSheet } from './ruinsCard.ts';
+import { ruinsSheet,ruinPlan } from './ruinsCard.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
 import { advisorPillBlock, computeNextAction } from './nextAction.ts';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } from './politicsCard.ts';
@@ -246,11 +244,13 @@ export function SeasonMapScreen({
   const [stockOpen, setStockOpen] = useState(false);
   const [marketOpen, setMarketOpen] = useState(false);
   const [ruinsOpen, setRuinsOpen] = useState(false);
-  const [ruinChargeAnchor, setRuinChargeAnchor] = useState(() => ({ charges: 2, updatedAtMs: Date.now() }));
-  const [unlockedRelics, setUnlockedRelics] = useState<RelicId[]>([]);
-  const [selectedRelic, setSelectedRelic] = useState<RelicId | null>(null);
-  const [clearedRuins, setClearedRuins] = useState<RuinPuzzleDef['id'][]>([]);
-  const [ruinReplay, setRuinReplay] = useState<{ battle: BattleReplayView; log: CombatHexLog } | null>(null);
+  const [ruinEditor,setRuinEditor]=useState<RuinPuzzleDef|null>(null);
+  const [puzzle,setPuzzle]=useState<RuinPuzzleDef|null>(null);
+  const [ruinDraft, setRuinDraft] = useState<readonly RanksFormationSquad[]>(() =>
+    autoFormationRanks(RUIN_DETACHMENT, 'plain'),
+  );
+  const expedition=map.expedition;
+  const chargeState=expedition?computeExpeditionCharges(expedition.charges,expedition.updatedAtMs,gameNow()):null;
   const [market, setMarket] = useState<MarketView | null>(null);
   const [marketQty, setMarketQty] = useState(1);
   const [arenaOpen, setArenaOpen] = useState(false);
@@ -342,7 +342,7 @@ export function SeasonMapScreen({
     setAttackEdit(null);
     scene.current?.setTargets(null);
   };
-  const [templates, setTemplates] = useState<FormationTemplateViewV6[]>([]);
+  const [templates, setTemplates] = useState<FormationTemplateViewRanks[]>([]);
   const [armyIds, setArmyIds] = useState<string[] | null>(null);
   const [warningId, setWarningId] = useState<string | null>(null);
   const [confirmRecall, setConfirmRecall] = useState<string | null>(null);
@@ -436,6 +436,24 @@ export function SeasonMapScreen({
       say(errorMessage(err), 'bad');
     } finally {
       politicsPending.current = false;
+      setPoliticsBusy(false);
+    }
+  }
+
+  async function sendExpedition(action:ExpeditionCommand['action']){
+    if(!expedition||politicsPending.current)return;
+    politicsPending.current=true;
+    setPoliticsBusy(true);
+    try {
+      const {battleId}=await api.expedition(roomId,{revision:expedition.revision,action});
+      if(battleId){
+        setPuzzle(null);
+        openReplay(battleId,'attacker');
+      }else say('اتحفظ التجهيز','good');
+    }catch(err){say(errorMessage(err),'bad');}
+    finally{
+      await reload().catch(()=>undefined);
+      politicsPending.current=false;
       setPoliticsBusy(false);
     }
   }
@@ -1093,6 +1111,7 @@ export function SeasonMapScreen({
           ...(isCombatV6()
             ? {
                 v6: {
+                  season: map.season,
                   unit: unitV6,
                   count,
                   levels: levelsV6.levels,
@@ -1422,6 +1441,7 @@ export function SeasonMapScreen({
   const closeEditor = () => {
     editorBack.current = null;
     setFormationFor(null);
+    setRuinEditor(null);
     setAttackEdit(null);
     nav.close('editor');
   };
@@ -1466,6 +1486,7 @@ export function SeasonMapScreen({
         setMarketOpen(false);
         return true;
       case 'ruins':
+        if(puzzle){setPuzzle(null);return false;}
         setRuinsOpen(false);
         return true;
       case 'menu':
@@ -1528,6 +1549,7 @@ export function SeasonMapScreen({
         const ask = editorBack.current;
         if (ask && !ask()) return false;
         editorBack.current = null;
+        setRuinEditor(null);
         setFormationFor(null);
         setAttackEdit(null);
         return true;
@@ -1703,8 +1725,8 @@ export function SeasonMapScreen({
         : {}),
       ...(m.formation.kind === 'template'
         ? { formation: { templateId: m.formation.id } }
-        : m.formation.kind === 'fighters'
-          ? { formation: { fighters: m.formation.fighters } }
+        : m.formation.kind === 'squads'
+          ? { formation: { squads: m.formation.squads } }
           : {}),
     };
     const armyBody: AttackArmyCommand = {
@@ -1775,7 +1797,7 @@ export function SeasonMapScreen({
                     counts,
                     confirmEmpty: false,
                     preview: null,
-                    formation: m.formation.kind === 'fighters' ? { kind: 'auto' } : m.formation,
+                    formation: m.formation.kind === 'squads' ? { kind: 'auto' } : m.formation,
                   }
                 : m,
             ),
@@ -1787,7 +1809,7 @@ export function SeasonMapScreen({
                     counts: { ...m.counts, [u]: n },
                     confirmEmpty: false,
                     preview: null,
-                    formation: m.formation.kind === 'fighters' ? { kind: 'auto' } : m.formation,
+                    formation: m.formation.kind === 'squads' ? { kind: 'auto' } : m.formation,
                   }
                 : m,
             ),
@@ -1827,14 +1849,15 @@ export function SeasonMapScreen({
       templates,
       load: () => {
         const units = cleanCountsV6(m.counts);
+        const targetTerrain = v6BattleTerrain(map.regions.find((r) => r.id === target)?.terrain);
         return Promise.resolve({
           units,
-          fighters: m.formation.kind === 'fighters' ? m.formation.fighters : autoDraftV6(units).fighters,
+          squads: m.formation.kind === 'squads' ? m.formation.squads : autoDraftV6(units, targetTerrain).squads,
         });
       },
-      save: (fighters) => {
-        setMarch((x) => (x ? { ...x, formation: { kind: 'fighters', fighters: [...fighters] } } : x));
-        return Promise.resolve(fighters);
+      save: (squads) => {
+        setMarch((x) => (x ? { ...x, formation: { kind: 'squads', squads: [...squads] } } : x));
+        return Promise.resolve(squads);
       },
     };
   } else if (attackEdit?.armyId) {
@@ -1852,13 +1875,32 @@ export function SeasonMapScreen({
       load: () =>
         v6api.armyFormation(roomId, armyId).then(({ formation }) => ({
           units: formation.units,
-          fighters: formation.fighters,
+          squads: formation.squads,
         })),
-      save: (fighters) =>
-        v6api.saveArmyFormation(roomId, armyId, fighters).then(({ formation }) => formation.fighters),
+      save: (squads) =>
+        v6api.saveArmyFormation(roomId, armyId, squads).then(({ formation }) => formation.squads),
     };
   }
 
+  if (ruinEditor) {
+    attackSourceV6 = {
+      combat: 'v6',
+      title: ruinEditor.nameAr,
+      terrain: ruinEditor.terrain,
+      armyId: null,
+      practiceLevels: RUIN_LEVELS,
+      templates: [],
+      enemyPreview: {
+        squads: ruinEditor.guardianSquads,
+        ...(ruinEditor.trap ? { trap: ruinEditor.trap } : {}),
+      },
+      load: async () => ({ units: ruinEditor.playerRoster, squads: ruinDraft }),
+      save: async (squads) => {
+        setRuinDraft([...squads]);
+        return squads;
+      },
+    };
+  }
   const attackSource = attackSourceV6;
 
   // A tapped army marker.
@@ -2452,6 +2494,10 @@ export function SeasonMapScreen({
             setRegionTab(t);
           },
           buildUi: {
+            suggestedSlot: (() => {
+              const a = computeNextAction(map, now, dismissedAdvice);
+              return a?.id === 'onboard:barracks' && a.target.kind === 'region' && a.target.regionId === selected ? a.target.slot ?? null : null;
+            })(),
             economy,
             durationMultiplier: build.durationMultiplier ?? 1,
             faction: build.faction,
@@ -2573,10 +2619,10 @@ export function SeasonMapScreen({
               nav.swap('menu', 'diwan');
             },
           },
-          {
+          ...(chargeState&&!map.finalStandings?[{
             k: 'row' as const,
             title: 'الأطلال والعصور',
-            subtitle: `${resolveSeasonEra(Math.max(0, gameNow() - map.season.startsAt), Math.max(1, map.season.endsAt - map.season.startsAt)).era.nameAr} · شحنات ${arDigits(computeExpeditionCharges(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, Date.now()).charges)} / 2`,
+            subtitle: `${resolveSeasonEra(Math.max(0, gameNow() - map.season.startsAt), Math.max(1, map.season.endsAt - map.season.startsAt)).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`,
             value: '‹',
             h: 64,
             onTap: () => {
@@ -2584,7 +2630,7 @@ export function SeasonMapScreen({
               setRuinsOpen(true);
               nav.open('ruins');
             },
-          },
+          }]:[]),
           {
             k: 'row' as const,
             title: 'المخزون',
@@ -2993,6 +3039,20 @@ export function SeasonMapScreen({
               roomId={roomId}
               regionId={formationFor}
               color={mine?.color ?? 0}
+              {...(expedition
+                ? {
+                    defenceTrap: {
+                      open: resolveSeasonEra(
+                        gameNow() - map.season.startsAt,
+                        map.season.endsAt - map.season.startsAt,
+                      ).era.trapsAndRelicsOpen,
+                      charges: expedition.trapCharges,
+                      onPlace: async (rId, trap) => {
+                        await sendExpedition({ kind: 'place_trap', regionId: rId, trap });
+                      },
+                    },
+                  }
+                : {})}
               navBack={(fn) => (editorBack.current = fn)}
               onClose={closeEditor}
               onBarracks={() => {
@@ -3012,6 +3072,7 @@ export function SeasonMapScreen({
               label="تطوير الجنود"
               model={{
                 ...upgradeSheetV6({
+                  season: map.season,
                   economy: map.economy,
                   now,
                   levels: levelsV6.levels,
@@ -3483,89 +3544,29 @@ export function SeasonMapScreen({
               })}
             />
           )}
-          {ruinsOpen && !card && !ruinReplay && (
-            <PanelCanvas
-              mode="modal"
-              label="الأطلال والعصور"
-              model={{
-                ...ruinsSheet({
-                  eraState: resolveSeasonEra(
-                    Math.max(0, gameNow() - map.season.startsAt),
-                    Math.max(1, map.season.endsAt - map.season.startsAt),
-                  ),
-                  charges: computeExpeditionCharges(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, Date.now()),
-                  unlockedRelics,
-                  selectedRelic,
-                  clearedRuins,
-                  onSelectRelic: setSelectedRelic,
-                  onAttackRuin: (puzzle) => {
-                    const nowMs = Date.now();
-                    const cur = computeExpeditionCharges(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, nowMs);
-                    if (cur.charges < 1) return;
-                    const defender = ruinGuardiansToFighters(puzzle);
-                    const starterLayout: Array<{ type: CombatV6Fighter['type']; c: number; r: number }> = [
-                      { type: 'shieldbearer', c: 1, r: 6 },
-                      { type: 'shieldbearer', c: 3, r: 6 },
-                      { type: 'shieldbearer', c: 5, r: 6 },
-                      { type: 'halberdier', c: 2, r: 6 },
-                      { type: 'cavalry', c: 0, r: 7 },
-                      { type: 'cavalry', c: 6, r: 7 },
-                      { type: 'archer', c: 2, r: 8 },
-                      { type: 'archer', c: 4, r: 8 },
-                    ];
-                    const attacker: CombatV6Fighter[] = starterLayout.map((s) => {
-                      const pos = hexCellToOwnFrame(s.c, s.r);
-                      return { type: s.type, level: 2, x: pos.x, y: pos.y };
-                    });
-                    const seed = `ruin-${puzzle.id}-${nowMs}`;
-                    const { result, log } = simulateCombatHex(
-                      { attacker, defender, terrain: puzzle.terrain, seed },
-                      undefined,
-                      {
-                        ...(selectedRelic ? { attackerRelic: selectedRelic } : {}),
-                        ...(puzzle.trap ? { defenderTrap: puzzle.trap } : {}),
-                      },
-                    );
-                    if (result.winner === 'attacker') {
-                      const next = spendExpeditionCharge(ruinChargeAnchor.charges, ruinChargeAnchor.updatedAtMs, nowMs);
-                      if (next) setRuinChargeAnchor({ charges: next.charges, updatedAtMs: next.updatedAtMs });
-                      setClearedRuins((prev) => (prev.includes(puzzle.id) ? prev : [...prev, puzzle.id]));
-                      setUnlockedRelics((prev) =>
-                        prev.includes(puzzle.rewardRelic) ? prev : [...prev, puzzle.rewardRelic],
-                      );
-                    }
-                    const battle: BattleReplayView = {
-                      id: seed,
-                      kind: 'training',
-                      foughtAt: nowMs,
-                      regionName: puzzle.nameAr,
-                      goal: null,
-                      winner: result.winner,
-                      effect: {},
-                      attacker: { name: mine?.name ?? 'مملكتك', color: mine?.color ?? 0 },
-                      defender: { name: `حراس ${puzzle.nameAr}`, color: 4 },
-                      log: log as unknown as BattleReplayView['log'],
-                    };
-                    setRuinReplay({ battle, log });
+          {ruinsOpen && !card && !replay && !ruinEditor && expedition && chargeState && (
+            <PanelCanvas mode="modal" label="الأطلال والعصور" model={{
+              ...(puzzle ? ruinPlan(puzzle,ruinDraft,()=>{setRuinEditor(puzzle);nav.open('editor');},
+                ()=>void sendExpedition({kind:'fight',puzzleId:puzzle.id,squads:[...ruinDraft]}),
+                ()=>setPuzzle(null),politicsBusy || !chargeState.charges)
+              :ruinsSheet({
+                  eraState: resolveSeasonEra(gameNow() - map.season.startsAt,map.season.endsAt - map.season.startsAt),
+                  charges:chargeState,
+                  unlockedRelics:expedition.unlockedRelics,
+                  selectedRelic:expedition.selectedRelic,
+                  clearedRuins:expedition.clearedRuins,
+                  onSelectRelic: (relic)=>void sendExpedition({kind:'equip',relic}),
+                  onAttackRuin: (p) => {
+                    setPuzzle(p);
+                    setRuinDraft(autoFormationRanks(p.playerRoster, p.terrain));
                   },
                   onClose: () => {
                     setRuinsOpen(false);
                     nav.close('ruins');
                   },
-                }),
+                })),
                 ...(toast ? { toast } : {}),
-              }}
-            />
-          )}
-          {ruinReplay && (
-            <div className="season-overlay" style={{ position: 'fixed', inset: 0, zIndex: 60 }}>
-              <ReplayPlayerV6
-                battle={ruinReplay.battle}
-                log={ruinReplay.log}
-                viewer="attacker"
-                onClose={() => setRuinReplay(null)}
-              />
-            </div>
+            }}/>
           )}
           {economy && marketOpen && !card && (
             <PanelCanvas

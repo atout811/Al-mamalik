@@ -4,6 +4,7 @@
  */
 import { DUMMY_IDS, type DummyId } from '../config/arena.ts';
 import type { CombatHexLog } from './hex/types.ts';
+import type { CombatRanksLog } from './ranks/types.ts';
 
 export interface ReplaySideView {
   /** Kingdom name; null = bandits (march) or training dummy. */
@@ -47,7 +48,7 @@ export interface BattleReplayView {
   readonly goal: 'occupy' | 'raid' | null;
   readonly effect: ReplayEffectView;
   readonly foughtAt: number;
-  readonly log: CombatHexLog;
+  readonly log: CombatHexLog | CombatRanksLog;
   /** Objective points this battle paid the viewer. */
   readonly objectives?: readonly ReplayObjectiveView[];
 }

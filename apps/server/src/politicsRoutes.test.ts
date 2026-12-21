@@ -373,7 +373,7 @@ it('keeps the build multiplier on a queued order and applies the training decree
     'update kingdoms set food_amount = 2000, wood_amount = 2000, iron_amount = 2000, gold_amount = 2000, resources_updated_at = $2 where id = $1',
     [mine().id, iso(now)],
   );
-  const trained = await post('train', { regionId, unit: 'swordsman', count: 4 });
+  const trained = await post('train', { regionId, unit: 'halberdier', count: 4 });
   expect(trained.statusCode).toBe(200);
   expect(trained.json<{ economy: KingdomEconomyView }>().economy.training[0]?.durationMs).toBeGreaterThan(0);
 });

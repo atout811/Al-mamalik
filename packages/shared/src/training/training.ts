@@ -10,6 +10,7 @@ import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import type { StockAmounts, StockCost } from '../config/economy.ts';
 import {
   BARRACKS_LEVELS,
+  V6_BARRACKS_LEVELS,
   DESERTION_HOURLY_LOSS,
   HOME_GUARD,
   STARVATION_HOURLY_LOSS,
@@ -32,8 +33,11 @@ export const isSimUnit = (s: unknown): s is SimUnit => ALL_SIM_UNITS.includes(s 
 export const simTotal = (u: SimCounts): number => ALL_SIM_UNITS.reduce((n, k) => n + (u[k] ?? 0), 0);
 
 /** Level 1..3 of the barracks; undefined below 1. */
-export const barracksDef = (level: number) => BARRACKS_LEVELS[Math.min(level, BARRACKS_LEVELS.length) - 1];
-export const maxBatch = (level: number): number => barracksDef(level)?.maxBatch ?? 0;
+export const barracksDef = (level: number, combatV6 = false) => {
+  const table = combatV6 ? V6_BARRACKS_LEVELS : BARRACKS_LEVELS;
+  return table[Math.min(level, table.length) - 1];
+};
+export const maxBatch = (level: number, combatV6 = false): number => barracksDef(level, combatV6)?.maxBatch ?? 0;
 /** The def of `unit` in a season; a `combatV6` season uses the V6 table for the seven V6 types. */
 export const trainDef = (unit: StoredUnitId, combatV6 = false): TrainUnitDef =>
   isV6Unit(unit) && (combatV6 || !(ALL_SIM_UNITS as readonly string[]).includes(unit))
@@ -44,7 +48,7 @@ export const unitUnlocked = (unit: StoredUnitId, level: number, combatV6 = false
 
 /** Milliseconds a batch takes in a barracks of `level`. */
 export function trainMs(unit: StoredUnitId, count: number, level: number, combatV6 = false): number {
-  const f = barracksDef(level)?.speedFactor ?? 1;
+  const f = barracksDef(level, combatV6)?.speedFactor ?? 1;
   return Math.round(trainDef(unit, combatV6).seconds * count * f) * 1000;
 }
 
@@ -107,7 +111,7 @@ export function planTrain(r: TrainRequest): BatchPlan {
     return { ok: false, error: 'unit_unavailable' };
   if (!unitUnlocked(r.unit, r.barracksLevel, r.combatV6)) return { ok: false, error: 'unit_locked' };
   if (!Number.isInteger(r.count) || r.count < 1) return { ok: false, error: 'bad_count' };
-  if (r.count > maxBatch(r.barracksLevel)) return { ok: false, error: 'batch_too_big' };
+  if (r.count > maxBatch(r.barracksLevel, r.combatV6)) return { ok: false, error: 'batch_too_big' };
   if (r.running && r.waiting >= TRAIN_QUEUE_WAITING) return { ok: false, error: 'queue_full' };
   return {
     ok: true,

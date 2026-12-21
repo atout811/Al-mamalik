@@ -8,9 +8,12 @@ import type Phaser from 'phaser';
 import {
   TRAIN_QUEUE_WAITING,
   V6_LEVELS,
+  V6_TRAIN,
+  V6_TRAIN_BATCH_PRESETS,
   V6_UNITS,
   V6_UNIT_NAMES,
-  V6_TRAIN,
+  unitsAtSeasonTime,
+  type EraSeason,
   maxBatch,
   realMs,
   type KingdomEconomyView,
@@ -45,6 +48,7 @@ import {
 
 /** The V6 part of the screen's training state. */
 export type TrainV6Ui = {
+  season?: EraSeason;
   unit: V6Unit;
   count: number;
   levels: UnitLevelsV6;
@@ -119,16 +123,17 @@ export function gridRects(w: number, n: number): { x: number; y: number; w: numb
   }));
 }
 
-function typeGrid(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Block {
-  const rows = Math.ceil(V6_UNITS.length / COLS);
-  const lv = V6_UNITS.map((u) => v6.levels[u] ?? 1).join('');
+function typeGrid(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui, available: readonly V6Unit[]): Block {
+  const units = V6_UNITS.filter((u) => available.includes(u));
+  const rows = Math.ceil(units.length / COLS);
+  const lv = units.map((u) => v6.levels[u] ?? 1).join('');
   return {
     k: 'custom',
     h: rows * TILE_H + (rows - 1) * GAP,
     sig: `v6grid:${r.id}:${v6.unit}:${lv}:${ui.color ?? 0}`,
     draw: ({ scene, parent, w, scrolled }) => {
-      gridRects(w, V6_UNITS.length).forEach((rc, i) => {
-        const u = V6_UNITS[i];
+      gridRects(w, units.length).forEach((rc, i) => {
+        const u = units[i];
         if (!u) return;
         const on = u === v6.unit;
         const tile = frame(scene, 0, rc.w, rc.h, on);
@@ -164,7 +169,7 @@ type Detail = {
 };
 
 function detailCard(ui: TrainUi, d: Detail): Block {
-  const h = 148;
+  const h = 160;
   return {
     k: 'custom',
     h,
@@ -175,8 +180,14 @@ function detailCard(ui: TrainUi, d: Detail): Block {
       tok.setPosition(w - 36, 38);
       card.add(tok);
       const tx = w - 74;
-      const name = kitText(scene, tx, 20, V6_UNIT_NAMES[d.unit].nameAr, { size: 17, bold: true }).setOrigin(1, 0.5);
-      const role = kitText(scene, tx, 44, V6_ROLE[d.unit], { size: 12, color: COLORS.inkSoft }).setOrigin(1, 0.5);
+      const name = kitText(scene, tx, 20, V6_UNIT_NAMES[d.unit].nameAr, { size: 17, bold: true }).setOrigin(
+        1,
+        0.5,
+      );
+      const role = kitText(scene, tx, 44, V6_ROLE[d.unit], { size: 12, color: COLORS.inkSoft }).setOrigin(
+        1,
+        0.5,
+      );
       if (role.width > tx - 12) role.setScale((tx - 12) / role.width);
       card.add([name, role]);
       card.add(drawPips(scene, tx, 66, d.level));
@@ -192,13 +203,16 @@ function detailCard(ui: TrainUi, d: Detail): Block {
         bold: true,
         color: '#7a5208',
       }).setOrigin(1, 0.5);
-      const up = kitText(scene, 12, 118, upkeepText(d.unit), { size: 11, color: COLORS.inkSoft }).setOrigin(0, 0.5);
+      const up = kitText(scene, 12, 118, upkeepText(d.unit), { size: 11, color: COLORS.inkSoft }).setOrigin(
+        0,
+        0.5,
+      );
       const maxUp = w - 24 - time.width - 8;
       if (up.width > maxUp) up.setScale(maxUp / up.width);
       card.add([time, up]);
       card.add(
-        kitText(scene, w - 12, 136, 'التكلفة والوقت لكل الدفعة، والإعاشة للمقاتل الواحد', {
-          size: 10,
+        kitText(scene, w - 12, 138, 'التكلفة والوقت للدفعة، والإعاشة للفرد', {
+          size: 12,
           color: COLORS.inkSoft,
         }).setOrigin(1, 0.5),
       );
@@ -233,10 +247,17 @@ function queueRows(r: MapViewRegion, ui: TrainUi): Block {
         }
         const nm = known ? V6_UNIT_NAMES[u].pluralAr : String(t.unit);
         row.add(
-          kitText(scene, w - 56, 19, `${arDigits(t.count)} ${nm}`, { size: 15, bold: true }).setOrigin(1, 0.5),
+          kitText(scene, w - 56, 19, `${arDigits(t.count)} ${nm}`, { size: 15, bold: true }).setOrigin(
+            1,
+            0.5,
+          ),
         );
         const confirm = ui.confirmCancel === t.id;
-        const label = kitText(scene, w - 56, 43, '', { size: 13, bold: true, color: confirm ? COLORS.bad : '#7a5208' }).setOrigin(1, 0.5);
+        const label = kitText(scene, w - 56, 43, '', {
+          size: 13,
+          bold: true,
+          color: confirm ? COLORS.bad : '#7a5208',
+        }).setOrigin(1, 0.5);
         row.add(label);
         const btnW = 96;
         row.add(
@@ -278,14 +299,20 @@ function queueRows(r: MapViewRegion, ui: TrainUi): Block {
 
 /** Training tab of a V6 season. */
 export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Block[] {
+  const available = unitsAtSeasonTime(v6.season, ui.now);
+  if (!available.includes(v6.unit)) v6 = { ...v6, unit: 'shieldbearer' };
   const level = barracksLevel(r);
   const e: KingdomEconomyView = ui.economy;
   const load = barracksLoad(r, e);
   const mine = e.training.filter((t) => t.regionId === r.id);
-  const have = Object.fromEntries(stockNow(e, ui.now).map((s) => [s.id, s.amount])) as Record<StockResource, number>;
+  const have = Object.fromEntries(stockNow(e, ui.now).map((s) => [s.id, s.amount])) as Record<
+    StockResource,
+    number
+  >;
   const unit = v6.unit;
   const can = maxOrder(load, level, affordableV6(unit, have));
-  const cap = Math.max(1, Math.min(roomTo(load, BARRACKS_MAX), maxBatch(level)));
+  const batchCap = maxBatch(level, true);
+  const cap = Math.max(1, Math.min(roomTo(load, BARRACKS_MAX), batchCap));
   const count = Math.max(1, Math.min(cap, v6.count));
   const { cost, baseMs } = batchV6(unit, count, level);
   const ms = realMs(seasonClock(), baseMs * (ui.durationMultiplier ?? 1));
@@ -301,14 +328,14 @@ export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Blo
   const why = blocker === 'not_enough' ? shortText(short) : blocker ? REFUSAL_TEXT_V6[blocker] : null;
   const name = V6_UNIT_NAMES[unit].nameAr;
 
-  const room12 = Math.min(roomTo(load, FIGHT_MAX), maxBatch(level));
-  const room18 = Math.min(roomTo(load, BARRACKS_MAX), maxBatch(level));
+  const roomFight = Math.min(roomTo(load, FIGHT_MAX), batchCap);
+  const roomFull = Math.min(roomTo(load, BARRACKS_MAX), batchCap);
   const fill = (target: number, room: number) => () => {
     if (room > 0) v6.onCount(room);
     else
       ui.onExplain(
         target === FIGHT_MAX && load.total >= FIGHT_MAX
-          ? `الصف الأول (${arDigits(FIGHT_MAX)}) مكتمل`
+          ? `صف القتال (${arDigits(FIGHT_MAX)}) مكتمل`
           : REFUSAL_TEXT_V6.garrison_full,
       );
   };
@@ -328,21 +355,52 @@ export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Blo
       tone: 'muted',
       size: 12,
     },
-    typeGrid(r, ui, v6),
-    detailCard(ui, { unit, count, level: v6.levels[unit] ?? 1, ms, cost, short: new Set(short.map((s) => s.id)) }),
+    typeGrid(r, ui, v6, available),
+    ...(available.length < V6_UNITS.length
+      ? [{ k: 'text', text: 'هدّام وشعلة وبلسم بيفتحوا في العصر التاني.', tone: 'muted', size: 12 } as const]
+      : []),
+    detailCard(ui, {
+      unit,
+      count,
+      level: v6.levels[unit] ?? 1,
+      ms,
+      cost,
+      short: new Set(short.map((s) => s.id)),
+    }),
     {
       k: 'stepper',
       label: `العدد (يكفي ${arDigits(can)})`,
       value: count,
       min: 1,
       max: cap,
+      step: cap >= 25 ? 5 : 1,
       onChange: (n) => v6.onCount(n),
+    },
+    {
+      k: 'chips',
+      items: V6_TRAIN_BATCH_PRESETS.filter((n) => n <= batchCap).map((n) => {
+        const clamped = Math.min(n, cap);
+        return {
+          label: `+${arDigits(n)}`,
+          on: count === clamped && clamped === n,
+          disabled: n > cap,
+          onTap: () => v6.onCount(clamped),
+        };
+      }),
     },
     {
       k: 'buttons',
       items: [
-        { label: `كمّل لـ ${arDigits(FIGHT_MAX)}`, color: room12 > 0 ? 'blue' : 'grey', onTap: fill(FIGHT_MAX, room12) },
-        { label: `كمّل لـ ${arDigits(BARRACKS_MAX)}`, color: room18 > 0 ? 'blue' : 'grey', onTap: fill(BARRACKS_MAX, room18) },
+        {
+          label: `كمّل لـ ${arDigits(FIGHT_MAX)}`,
+          color: roomFight > 0 ? 'blue' : 'grey',
+          onTap: fill(FIGHT_MAX, roomFight),
+        },
+        {
+          label: `كمّل لـ ${arDigits(BARRACKS_MAX)}`,
+          color: roomFull > 0 ? 'blue' : 'grey',
+          onTap: fill(BARRACKS_MAX, roomFull),
+        },
       ],
     },
     {

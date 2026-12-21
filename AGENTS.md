@@ -2,7 +2,7 @@
 
 An async strategy game for friend groups. Each group plays in its own **room**, and members talk about it daily on
 WhatsApp. Each player owns land on one shared map, gathers resources, expands, raids or occupies other players'
-land, sets army formations for auto-chess battles, and makes (and breaks) treaties. Seasons last 21 days. Nobody
+land, sets army formations for auto-chess battles, and makes (and breaks) treaties. Seasons last 7 days by default (14 or 21 optional). Nobody
 has to be online at the same time as anyone else.
 
 > `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex) must say the same thing. When you edit one, edit the other.
@@ -18,7 +18,7 @@ has to be online at the same time as anyone else.
 | `docs/decisions.md`       | Small decisions made while building, newest last.                                                         |
 | `docs/playtest.md`        | How to run the local playtest harness.                                                                    |
 | `docs/m4-assets.md`       | Where each art and sound asset came from, and its licence.                                                |
-| `docs/characters/`        | Combat V6 characters: names, roles, counters, two skills each with numbers and visuals, and the art style. |
+| `docs/characters/`        | The 7 battle characters: names, roles, counters, skills, terrain modifiers, and the character art style.  |
 
 Everything in `docs/archive/` is **history**, written before the v2 reset (2026-12-01). Don't follow it, don't
 cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, review batches).
@@ -28,7 +28,7 @@ cite it as current, and don't resume old step lists (M1–M6, G0–G8, J1, revie
 1. People and politics matter more than numbers.
 2. Every decision has weight and a cost.
 3. Nobody is punished for having a job and a life (12h storage cap, instant attack warning with attacks taking 1–3h, 1h protection after every battle, night truce 02:00–09:00 Cairo with no battles between players, absence shield).
-4. Whoever falls behind always has a way back (new capital, vassalage and rebellion, catch-up bonuses).
+4. Whoever falls behind always has a way back (protected core of capital + 2 starting regions, dynamic market pricing, catch-up bonuses; vassalage/new capital deferred).
 
 Also decided in v2: no cap on session length or on the number of decisions per visit. Playing longer gives more
 tactical options, never more resources. There is no capital city-builder: all building happens on map regions.
@@ -45,8 +45,8 @@ tactical options, never more resources. There is no capital city-builder: all bu
 - **Database:** Postgres (Supabase for hosting + auth). Migrations in SQL, checked into the repo.
 - **Notifications:** Web Push via service worker. On iPhone it only works after "Add to Home Screen" (iOS 16.4+).
 - **Tests:** Vitest. `packages/shared` must have high test coverage; the battle sim gets golden-file tests.
-- **Art:** the free Tiny Swords pack only (see `docs/visual-language.md`). Missing pieces are drawn in the same
-  style. No paid packs unless the user decides otherwise.
+- **Art:** painted Arabian Dawn style everywhere (see `docs/visual-language.md` and `docs/m4-assets.md`);
+  on-screen Tiny Swords art has been replaced. No paid packs unless the user decides otherwise.
 
 ## Architecture rules (do not break these)
 
@@ -60,10 +60,18 @@ tactical options, never more resources. There is no capital city-builder: all bu
    The worker processes due events in `fires_at` order, idempotently (safe to retry). A battle resolves when the army
    arrives; one that would land in the night truce (02:00–09:00 Africa/Cairo) is fought at 09:00. There is no daily
    clash hour (owner decision, 2026-12-18). Production and building run all the time.
-4. **Seeded battle simulator.** `simulateBattle(attacker, defender, arena, seed) → { result, log }`. Same input
-   and seed always give the same output. The server draws a fresh secret seed when the battle fires, runs the sim
-   once, and stores the seed and log. The client only replays the log. Luck comes only from the seed, in the forms
-   and amounts set in `docs/GDD.md` §8. No `Math.random()` in `shared`.
+4. **Seeded battle simulator (Tactical Ranks `sim_version: 13`).** `simulateCombatRanks` (`sim_version: 13`, up to
+   100v100 soldiers in 1–8 squads on a 400×540 vertical field with 4 hybrid spatial terrains, owner decision
+   2026-12-21) is the active combat system for all new battles, previews, bandits, and ruins — Hex
+   (`sim_version: 11/12`) stays read-only for historical replays, and legacy V1–V5 / V6x (`sim_version: 10`) have
+   been removed and must not be revived. Same input and seed always give the same output. The server draws a fresh
+   secret seed when the battle fires, runs the sim once, and stores the seed and log. The client only replays the log.
+   Luck comes only from the seed, within `docs/GDD.md` §8 limits. No `Math.random()` in `shared`.
+   - **Temporary code naming note:** many active code files, types, and flags still contain `V6` in their internal
+     names (e.g. `v6Units.ts`, `formationV6.ts`, `upgradeCardV6.ts`, `combatV6`). These ARE the active combat &
+     season system (including kingdom-wide unit upgrades `1 → 4`, protected core, and objective scoring) —
+     never treat them as deleted legacy code, and never use `V1`–`V6` labels in docs or player-facing text. Renaming
+     internal `*V6*` code identifiers is deferred until after `codex/season-readiness` commits.
 5. **The map is a graph.** `regions` + `region_adjacency`. Supply lines = graph search from the capital.
    Fog of war = per-player last-seen snapshot of each region.
 6. **All time is UTC in the database.** Convert to Africa/Cairo only for the truce hours and display.
@@ -77,7 +85,7 @@ tactical options, never more resources. There is no capital city-builder: all bu
 (resource site, stars, building level), `region_slots` (free-slot buildings), `build_queue`, `garrisons`,
 `armies`, `formations` and `formation_templates`, `scheduled_events`, `battles` (seed + `log jsonb`), `treaties`,
 `caravans`, `scouting_reports`, `chronicle_entries`, `push_subscriptions`.
-The current schema predates v2. Change it through migrations, step by step.
+Change the schema through SQL migrations in `supabase/migrations/`, step by step.
 
 ## How we work
 
@@ -190,7 +198,7 @@ approves** → implementation on a branch → `playtester` checks it through the
 The game must never feel like a website. Every screen, including login, settings, the journal, menus, cards, lists,
 the score bar and dialogs, is a Phaser scene or in-game UI built from the components in `docs/visual-language.md`.
 It is never HTML panels or forms. Actions happen by touching the world: tap a region to open its card, drag
-squads onto the formation board, drag an army along a road to march. The only DOM allowed is a native input the
+fighters onto the formation board, drag an army along a road to march. The only DOM allowed is a native input the
 browser must own (email field, clipboard copy, push permission), and it must be overlaid and styled as part of the
 scene. Arabic text in Phaser uses `rtl: true` and must be checked on a real phone, because the preview pane does
 not draw Phaser text.

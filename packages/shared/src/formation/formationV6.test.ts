@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { simulateCombatHex } from '../battle/hex/sim.ts';
-import { FORMATION_V6 } from '../config/formation.ts';
+import { FORMATION_HEX } from '../config/formation.ts';
 import { V6_UNITS } from '../config/v6Units.ts';
 import {
-  CreateTemplateCommandAny,
-  SetAttackFormationCommandAny,
-  SetFormationCommandAny,
+  CreateTemplateCommandV6,
+  SetAttackFormationCommandV6,
+  SetFormationCommandV6,
   SLOTS_V6,
   autoFormationV6,
   countsOfV6,
@@ -34,7 +34,7 @@ const MIX: CountsV6 = {
 };
 const dist = (a: FormationFighterV6, b: FormationFighterV6) => Math.hypot(a.x - b.x, a.y - b.y);
 const noOverlap = (fs: readonly FormationFighterV6[]) =>
-  fs.every((a, i) => fs.every((b, j) => i >= j || dist(a, b) >= FORMATION_V6.minDistance));
+  fs.every((a, i) => fs.every((b, j) => i >= j || dist(a, b) >= FORMATION_HEX.minDistance));
 
 describe('validateFormationV6', () => {
   const ok: FormationFighterV6[] = [
@@ -152,9 +152,9 @@ describe('fitToGarrisonV6', () => {
   it('is the 18 = 12 + reserve rule: at most 12 fight, the rest wait', () => {
     const roster: CountsV6 = { shieldbearer: 6, archer: 6, cavalry: 6 };
     const fit = fitToGarrisonV6([], roster);
-    expect(fit.fighters).toHaveLength(FORMATION_V6.maxFighters);
-    expect(totalV6(fit.reserve)).toBe(FORMATION_V6.reserveMax);
-    expect(totalV6(countsOfV6(fit.fighters)) + totalV6(fit.reserve)).toBe(FORMATION_V6.garrisonMax);
+    expect(fit.fighters).toHaveLength(FORMATION_HEX.maxFighters);
+    expect(totalV6(fit.reserve)).toBe(FORMATION_HEX.reserveMax);
+    expect(totalV6(countsOfV6(fit.fighters)) + totalV6(fit.reserve)).toBe(FORMATION_HEX.garrisonMax);
   });
   it('still fills when hand placement blocks every prototype slot', () => {
     const wall = Array.from({ length: 8 }, (_, i) => ({
@@ -212,18 +212,18 @@ describe('storage and commands', () => {
     expect(stored[0]).toMatchObject({ size: 1 });
     expect(fromStoredFightersV6([...stored, { unit: 'levy', size: 5, x: 1, y: 1 }, null])).toEqual(f);
   });
-  it('the *Any schemas take V4, V5 and V6 bodies', () => {
-    expect(SetFormationCommandAny.safeParse({ fighters: [{ unit: 'archer', x: 40, y: 80 }] }).success).toBe(
+  it('the V6 schemas take legacy Hex bodies', () => {
+    expect(SetFormationCommandV6.safeParse({ fighters: [{ unit: 'archer', x: 40, y: 80 }] }).success).toBe(
       true,
     );
-    expect(SetFormationCommandAny.safeParse({ fighters: [] }).success).toBe(true);
-    expect(SetFormationCommandAny.safeParse({ cells: [] }).success).toBe(false);
-    expect(SetAttackFormationCommandAny.safeParse({ fighters: [] }).success).toBe(false);
-    expect(SetAttackFormationCommandAny.safeParse({ fighters: [{ unit: 'levy', x: 1, y: 1 }] }).success).toBe(
+    expect(SetFormationCommandV6.safeParse({ fighters: [] }).success).toBe(true);
+    expect(SetFormationCommandV6.safeParse({ cells: [] }).success).toBe(false);
+    expect(SetAttackFormationCommandV6.safeParse({ fighters: [] }).success).toBe(false);
+    expect(SetAttackFormationCommandV6.safeParse({ fighters: [{ unit: 'levy', x: 1, y: 1 }] }).success).toBe(
       false,
     );
     expect(
-      CreateTemplateCommandAny.safeParse({
+      CreateTemplateCommandV6.safeParse({
         name: 'x',
         fighters: [{ unit: 'hakim', x: 10, y: 10, stance: 'hold' }],
       }).success,

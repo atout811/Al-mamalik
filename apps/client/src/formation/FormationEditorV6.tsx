@@ -1,59 +1,85 @@
 /**
- * Combat V6 formation editor host: React mounts the Phaser scene (`FormationSceneV6`), keeps the draft, talks to the
- * server through `v6api`, and shows the template sheet and the name box as in-game panels over the canvas (same
- * pattern as `FormationEditorV5`). Opened by `FormationEditor` when the season is Combat V6: from the region card
- * (defence formation) and from the march / army flow (attack formation).
+ * Tactical Ranks formation editor host: React mounts `FormationSceneRanks`, keeps the draft, talks to
+ * the server through `v6api`, and shows the saved-template sheet, template name dialog, and Era-2
+ * defender trap modal as in-game `PanelCanvas` panels over the Phaser canvas.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import {
+  ALL_TRAP_IDS,
   FORMATION,
-  countsOfV6,
+  LOADOUT_V12,
+  countsOfRanks,
   totalV6,
+  type CombatRanksTrapPlacement,
   type CountsV6,
-  type FormationFighterV6,
-  type FormationTemplateViewV6,
-  type RegionFormationViewV6,
+  type FormationTemplateViewRanks,
+  type RanksFormationSquad,
+  type RanksQuickPlanId,
+  type RegionFormationViewRanks,
+  type RuinGuardianSquad,
+  type TrapId,
   type V6Unit,
 } from '@mamalik/shared';
 import { ApiRequestError } from '../api.ts';
 import { arDigits } from '../digits.ts';
 import { errorMessage } from '../format.ts';
 import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
-import { playerColor } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
-import { autoDraftV6, draftFromTemplateV6, sameDraftV6, type DraftV6 } from './draftV6.ts';
-import { FormationSceneV6, type TerrainV6 } from './FormationSceneV6.ts';
+import {
+  autoDraftV6,
+  deployedTotal,
+  draftFromTemplateV6,
+  sameDraftV6,
+  type DraftV6,
+} from './draftV6.ts';
+import { FormationSceneRanks, type TerrainV6 } from './FormationSceneRanks.ts';
 import { levelsState, refreshLevels, subscribeLevels } from './levelsV6.ts';
 import { v6api } from './v6api.ts';
 
-/** An army's attack formation in a V6 season (a march being planned, or a standing army). */
+/** An army's attack formation (a march being planned, a standing army, or an instant PvE ruin practice). */
 export type AttackSourceV6 = {
   combat: 'v6';
+  practiceLevels?: Partial<Record<V6Unit, number>>;
   title: string;
   terrain: TerrainV6;
-  /** A standing army can be previewed on the server; a march still being planned cannot yet. */
   armyId: string | null;
-  /** Target region when its garrison was scouted: the preview uses the report. */
   scoutedRegionId?: string | null;
-  templates: readonly FormationTemplateViewV6[];
-  load: () => Promise<{ units: CountsV6; fighters: readonly FormationFighterV6[] }>;
-  save: (fighters: readonly FormationFighterV6[]) => Promise<readonly FormationFighterV6[]>;
+  templates: readonly FormationTemplateViewRanks[];
+  enemyPreview?: {
+    readonly squads: readonly RuinGuardianSquad[];
+    readonly trap?: CombatRanksTrapPlacement;
+  };
+  load: () => Promise<{ units: CountsV6; squads: readonly RanksFormationSquad[] }>;
+  save: (squads: readonly RanksFormationSquad[]) => Promise<readonly RanksFormationSquad[]>;
+};
+
+/** Optional Era-2 trap inventory + persistence hook passed from SeasonMapScreen for region defence. */
+export type DefenceTrapHost = {
+  readonly open: boolean;
+  readonly charges: Partial<Record<TrapId, number>>;
+  readonly onPlace: (regionId: string, trap: CombatRanksTrapPlacement | null) => Promise<void>;
 };
 
 interface EditView {
   title: string;
   terrain: TerrainV6;
+  fortLevel: number;
   roster: CountsV6;
-  templates: readonly FormationTemplateViewV6[];
+  templates: readonly FormationTemplateViewRanks[];
   templateId: string | null;
   autoSource: boolean;
+  trap: CombatRanksTrapPlacement | null;
 }
 
-type Menu = { kind: 'templates' } | { kind: 'one'; id: string; confirmDelete?: boolean } | { kind: 'name' };
+type Menu =
+  | { kind: 'templates' }
+  | { kind: 'one'; id: string; confirmDelete?: boolean }
+  | { kind: 'name' }
+  | { kind: 'trap' };
 
 export function FormationEditorV6({
   roomId,
@@ -62,6 +88,7 @@ export function FormationEditorV6({
   onClose,
   onBarracks,
   attack,
+  defenceTrap,
   navBack,
 }: {
   roomId: string;
@@ -70,15 +97,18 @@ export function FormationEditorV6({
   onClose: () => void;
   onBarracks: () => void;
   attack?: AttackSourceV6;
+  defenceTrap?: DefenceTrapHost;
   navBack: (onBack: (() => boolean) | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const scene = useRef<FormationSceneV6 | null>(null);
+  const scene = useRef<FormationSceneRanks | null>(null);
   const [view, setView] = useState<EditView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const viewRef = useRef<EditView | null>(null);
-  const draft = useRef<DraftV6>({ fighters: [] });
-  const saved = useRef<DraftV6>({ fighters: [] });
+  const draft = useRef<DraftV6>({ squads: [] });
+  const saved = useRef<DraftV6>({ squads: [] });
+  const trapRef = useRef<CombatRanksTrapPlacement | null>(null);
+  const savedTrapRef = useRef<CombatRanksTrapPlacement | null>(null);
   const levels = useRef<Partial<Record<V6Unit, number>>>({});
   const noteRef = useRef('');
   const busy = useRef(false);
@@ -89,6 +119,8 @@ export function FormationEditorV6({
   actions.current = { onClose, onBarracks };
   const attackRef = useRef(attack);
   attackRef.current = attack;
+  const trapHostRef = useRef(defenceTrap);
+  trapHostRef.current = defenceTrap;
 
   const say = (text: string, kind: 'info' | 'good' | 'bad' = 'info') => scene.current?.toast(text, kind);
   const kind = attack ? 'attack' : 'defence';
@@ -97,42 +129,48 @@ export function FormationEditorV6({
     viewRef.current = v;
     setView(v);
     saved.current = d;
-    if (!keepDraft) draft.current = { fighters: [...d.fighters] };
+    if (!keepDraft) {
+      draft.current = { squads: [...d.squads] };
+      trapRef.current = v.trap ? { ...v.trap } : null;
+      savedTrapRef.current = v.trap ? { ...v.trap } : null;
+    }
     scene.current?.refresh();
   }, []);
 
-  const fromRegion = (f: RegionFormationViewV6): [EditView, DraftV6] => [
+  const fromRegion = (f: RegionFormationViewRanks): [EditView, DraftV6] => [
     {
       title: `تشكيلة ${f.regionName}`,
       terrain: f.terrain,
+      fortLevel: f.fortLevel ?? 0,
       roster: f.garrison,
       templates: f.templates,
       templateId: f.templateId,
       autoSource: f.source === 'auto',
+      trap: f.trap ?? null,
     },
-    { fighters: f.fighters },
+    { squads: f.squads },
   ];
 
   useEffect(() => {
-    // Same levels source as the training and upgrade sheets: a finished upgrade redraws the badges here too.
     const a = attackRef.current;
     if (a) {
       a.load()
         .then((r) => {
-          const fighters = r.fighters.length ? r.fighters : autoDraftV6(r.units).fighters;
+          const squads = r.squads.length ? r.squads : autoDraftV6(r.units, a.terrain).squads;
           adopt(
             {
               title: a.title,
               terrain: a.terrain,
+              fortLevel: 0,
               roster: r.units,
               templates: a.templates.filter((t) => t.kind === 'attack'),
               templateId: null,
-              autoSource: !r.fighters.length,
+              autoSource: !r.squads.length,
+              trap: null,
             },
-            { fighters },
+            { squads },
           );
-          // A fresh march: the auto layout is only a suggestion until saved, so the draft differs from "saved".
-          if (!r.fighters.length) saved.current = { fighters: [] };
+          if (!r.squads.length) saved.current = { squads: [] };
         })
         .catch((err) => setFailed(errorMessage(err)));
       return;
@@ -146,8 +184,11 @@ export function FormationEditorV6({
       .catch((err) => setFailed(errorMessage(err)));
   }, [roomId, regionId, adopt]);
 
-  // Same levels source as the training and upgrade sheets: a finished upgrade redraws the badges here too.
   useEffect(() => {
+    if (attackRef.current?.practiceLevels) {
+      levels.current = attackRef.current.practiceLevels;
+      return;
+    }
     levels.current = levelsState().levels;
     const unsub = subscribeLevels(() => {
       levels.current = levelsState().levels;
@@ -183,7 +224,6 @@ export function FormationEditorV6({
     };
   }, [navBack]);
 
-  /** Runs one server call; the answer becomes the truth on screen. */
   const run = useCallback(
     async (call: () => Promise<[EditView, DraftV6] | null>, ok?: string, keepDraft = false) => {
       if (busy.current) return false;
@@ -208,6 +248,14 @@ export function FormationEditorV6({
   const reloadRegion = async (): Promise<[EditView, DraftV6]> =>
     fromRegion((await v6api.regionFormation(roomId, regionId)).formation);
 
+  const trapChanged = () => {
+    const a = trapRef.current;
+    const b = savedTrapRef.current;
+    if (!a && !b) return false;
+    if (!a || !b) return true;
+    return a.id !== b.id || a.x !== b.x || a.y !== b.y;
+  };
+
   const save = useCallback(
     async (after?: () => void) => {
       const v = viewRef.current;
@@ -216,10 +264,16 @@ export function FormationEditorV6({
       const done = await run(
         async () => {
           if (a) {
-            const fighters = await a.save(draft.current.fighters);
-            return [v, { fighters }] as [EditView, DraftV6];
+            const squads = await a.save(draft.current.squads);
+            return [v, { squads }] as [EditView, DraftV6];
           }
-          return fromRegion((await v6api.saveFormation(roomId, regionId, draft.current.fighters)).formation);
+          const savedRes = await v6api.saveFormation(roomId, regionId, draft.current.squads);
+          if (trapChanged() && trapHostRef.current) {
+            await trapHostRef.current.onPlace(regionId, trapRef.current);
+            savedTrapRef.current = trapRef.current ? { ...trapRef.current } : null;
+          }
+          const [nv, nd] = fromRegion(savedRes.formation);
+          return [{ ...nv, trap: trapRef.current ? { ...trapRef.current } : null }, nd] as [EditView, DraftV6];
         },
         a ? 'اتحفظت تشكيلة الهجوم' : 'اتحفظت التشكيلة',
       );
@@ -229,24 +283,26 @@ export function FormationEditorV6({
     [roomId, regionId, run],
   );
 
-  /** "جرّب": saves first (the server tests the saved formation), then shows the win rate. */
   const preview = useCallback(async () => {
     const a = attackRef.current;
     if (busy.current) return;
-    if (!draft.current.fighters.length) {
+    if (a?.practiceLevels) {
+      say('احفظ ترتيبك وارجع للأطلال عشان تواجه الحراس', 'info');
+      return;
+    }
+    if (!draft.current.squads.length) {
       say('حط جنود الأول', 'bad');
       return;
     }
-    // A march still being planned has no army to save: its draft goes to the preview as it is.
     const inline = !!a && !a.armyId;
     if (!inline && !sameDraftV6(draft.current, saved.current) && !(await save())) return;
     busy.current = true;
     noteRef.current = 'بنجرّب…';
     scene.current?.refresh();
     try {
-      const mine = inline ? { fighters: draft.current.fighters } : a ? { armyId: a.armyId as string } : { regionId };
+      const mine = inline ? { squads: draft.current.squads } : a ? { armyId: a.armyId as string } : { regionId };
       const terrain = viewRef.current?.terrain;
-      const mirror = { comp: countsOfV6(draft.current.fighters) as Record<string, number> };
+      const mirror = { comp: countsOfRanks(draft.current.squads) as Record<string, number> };
       let against: { scoutedRegionId?: string; comp?: Record<string, number> } = mirror;
       if (a?.scoutedRegionId) against = { scoutedRegionId: a.scoutedRegionId };
       let mirrored = !a?.scoutedRegionId;
@@ -260,7 +316,7 @@ export function FormationEditorV6({
       }
       const p = res.preview;
       noteRef.current = `فوزك ${arDigits(p.winPct)}% من ${arDigits(p.games)} تجربة ${
-        mirrored ? '(ضد نسخة منك)' : p.enemyEstimated ? '(العدو تقدير)' : ''
+        mirrored ? '(ضد نفس العدد تلقائي)' : p.enemyEstimated ? '(العدو تقدير)' : ''
       }`;
     } catch (err) {
       noteRef.current = '';
@@ -271,7 +327,6 @@ export function FormationEditorV6({
     }
   }, [roomId, regionId, save]);
 
-  // Boot the Phaser game while the formation is still on its way from the server; the scene waits for it.
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -280,17 +335,16 @@ export function FormationEditorV6({
     let stopped = false;
     const start = () => {
       if (game || stopped) return;
-      const s = new FormationSceneV6(
+      const s = new FormationSceneRanks(
         {
           get title() {
             return viewRef.current?.title ?? attackRef.current?.title ?? '';
           },
           kind: attackRef.current ? 'attack' : 'defence',
           terrain: () => viewRef.current?.terrain ?? attackRef.current?.terrain ?? 'plain',
-          tint: playerColor(color),
-          color,
           roster: () => viewRef.current?.roster ?? null,
           levels: () => levels.current,
+          fortLevel: () => viewRef.current?.fortLevel ?? 0,
           templateLabel: () => {
             const v = viewRef.current;
             const t = v?.templates.find((x) => x.id === v.templateId);
@@ -303,21 +357,35 @@ export function FormationEditorV6({
           saved: () => saved.current,
           busy: () => busy.current,
           note: () => noteRef.current,
+          enemyPreview: () => attackRef.current?.enemyPreview ?? null,
+          trapState: () => {
+            const th = trapHostRef.current;
+            const hasCharge = ALL_TRAP_IDS.some((id) => (th?.charges[id] ?? 0) > 0);
+            return {
+              canPlace: !attackRef.current && !!th?.open && (hasCharge || !!trapRef.current),
+              current: trapRef.current,
+            };
+          },
+          onTrapMove: (x, y) => {
+            if (!trapRef.current) return;
+            trapRef.current = { ...trapRef.current, x, y };
+          },
+          onOpenTrapMenu: () => setMenu({ kind: 'trap' }),
           onChange: (d) => {
             draft.current = d;
             noteRef.current = '';
             scene.current?.refreshSave();
           },
-          onSave: () => void save(),
-          onSaveAndClose: () => void save(() => finish()),
-          onAuto: () => {
+          onQuickPlan: (plan: RanksQuickPlanId) => {
             const v = viewRef.current;
             if (!v) return;
-            draft.current = autoDraftV6(v.roster);
+            draft.current = autoDraftV6(v.roster, v.terrain, plan);
             noteRef.current = '';
             scene.current?.refresh();
-            say(draft.current.fighters.length ? 'التشكيلة جاهزة ✓' : 'مفيش جنود', 'good');
+            say(draft.current.squads.length ? 'التشكيلة جاهزة ✓' : 'مفيش جنود', 'good');
           },
+          onSave: () => void save(),
+          onSaveAndClose: () => void save(() => finish()),
           onTemplates: () => setMenu({ kind: 'templates' }),
           onPreview: () => void preview(),
           onClose: () => finish(),
@@ -340,8 +408,7 @@ export function FormationEditorV6({
         },
       });
       renderOnDemand(game, { heartbeatMs: Infinity, isBusy: () => s.isRenderBusy() });
-      // Dev/test handle (never read by the game): lets a browser test read the scene's screen positions.
-      if (import.meta.env.DEV) (window as unknown as { __v6scene?: FormationSceneV6 }).__v6scene = s;
+      if (import.meta.env.DEV) (window as unknown as { __v6scene?: FormationSceneRanks }).__v6scene = s;
     };
     const timeout = window.setTimeout(start, 600);
     void Promise.all([
@@ -371,8 +438,6 @@ export function FormationEditorV6({
     };
   }, [color, save, finish, preview, regionId]);
 
-  // ---------------------------------------------------------------- template sheet
-
   const v = view;
   const mine = (v?.templates ?? []).filter((t) => t.kind === kind);
   const total = v?.templates.length ?? 0;
@@ -384,11 +449,11 @@ export function FormationEditorV6({
     return [{ ...cur, templates }, saved.current];
   };
 
-  const apply = (t: FormationTemplateViewV6) => {
+  const apply = (t: FormationTemplateViewRanks) => {
     setMenu(null);
     const cur = viewRef.current;
     if (!cur) return;
-    draft.current = draftFromTemplateV6(t.fighters, cur.roster);
+    draft.current = draftFromTemplateV6(t.squads, cur.roster, cur.terrain);
     noteRef.current = '';
     scene.current?.refresh();
     say(`اترتبت على قالب «${t.name}»، احفظ لو عجبتك`, 'good');
@@ -406,7 +471,7 @@ export function FormationEditorV6({
       blocks.push({
         k: 'row',
         title: t.name,
-        subtitle: `${arDigits(t.fighters.length)} جندي`,
+        subtitle: `${arDigits(t.squads.length)} فرق`,
         value: 'استخدمه',
         h: 64,
         onTap: () => setMenu({ kind: 'one', id: t.id }),
@@ -415,7 +480,7 @@ export function FormationEditorV6({
       blocks.push({
         k: 'button',
         label: `احفظ التشكيلة كقالب ${attack ? 'هجوم' : 'دفاع'} جديد`,
-        disabled: !draft.current.fighters.length,
+        disabled: !draft.current.squads.length,
         onTap: () => {
           setName(`${attack ? 'هجوم' : 'دفاع'} ${arDigits(total + 1)}`);
           setMenu({ kind: 'name' });
@@ -435,18 +500,18 @@ export function FormationEditorV6({
     const t = mine.find((x) => x.id === id);
     if (!t) return [{ k: 'button', label: 'رجوع', onTap: () => setMenu({ kind: 'templates' }) }];
     return [
-      { k: 'text', text: `${arDigits(t.fighters.length)} جندي`, size: 14, tone: 'muted' },
+      { k: 'text', text: `${arDigits(t.squads.length)} فرق`, size: 14, tone: 'muted' },
       { k: 'button', label: 'استخدمه دلوقتي', onTap: () => apply(t) },
       {
         k: 'button',
         label: 'حدّثه بالتشكيلة الحالية',
         color: 'grey',
-        disabled: !draft.current.fighters.length,
+        disabled: !draft.current.squads.length,
         onTap: () => {
           setMenu(null);
           void run(
             async () => {
-              await v6api.updateTemplate(roomId, t.id, { fighters: draft.current.fighters });
+              await v6api.updateTemplate(roomId, t.id, { squads: draft.current.squads });
               return reloadTemplates();
             },
             'اتحدّث القالب',
@@ -479,6 +544,55 @@ export function FormationEditorV6({
     ];
   };
 
+  const trapBlocks = (): Block[] => {
+    const th = trapHostRef.current;
+    const cur = trapRef.current;
+    const blocks: Block[] = [
+      {
+        k: 'text',
+        text: 'اختار فخ للدفاع عن الإقليم ده، وبعدين اسحب علامته في وسط الميدان واضغط حفظ. الفخ بيشتغل مرة واحدة بس.',
+        size: 13,
+        tone: 'muted',
+      },
+    ];
+    for (const id of ALL_TRAP_IDS) {
+      const def = LOADOUT_V12.traps[id];
+      const count = th?.charges[id] ?? 0;
+      const isCurrent = cur?.id === id;
+      blocks.push({
+        k: 'row',
+        title: `${def.nameAr}${isCurrent ? ' · موضوع ✓' : ''}`,
+        subtitle: def.summaryAr,
+        value: isCurrent ? 'حالي' : `عندك ${arDigits(count)}`,
+        h: 72,
+        ...(isCurrent || count > 0
+          ? {
+              onTap: () => {
+                trapRef.current = { id, x: cur?.x ?? 200, y: cur?.y ?? 250 };
+                setMenu(null);
+                scene.current?.refresh();
+                say(`اتحط ${def.nameAr} — اسحبه للمكان اللي تحبه واضغط حفظ`, 'info');
+              },
+            }
+          : {}),
+      });
+    }
+    if (cur) {
+      blocks.push({
+        k: 'button',
+        label: 'شيل الفخ (بترجع الشحنة)',
+        color: 'red',
+        onTap: () => {
+          trapRef.current = null;
+          setMenu(null);
+          scene.current?.refresh();
+          say('اتشال الفخ — اضغط حفظ للتأكيد', 'info');
+        },
+      });
+    }
+    return blocks;
+  };
+
   const submitName = () => {
     const n = name.trim();
     if (!n) return;
@@ -488,7 +602,7 @@ export function FormationEditorV6({
         await v6api.createTemplate(roomId, {
           name: n,
           kind,
-          fighters: draft.current.fighters,
+          squads: draft.current.squads,
         });
         return reloadTemplates();
       },
@@ -550,13 +664,23 @@ export function FormationEditorV6({
               onChange: setName,
               onEnter: submitName,
             },
-            { k: 'text', text: 'اسم قصير زي "حدود" أو "هجوم سريع".', size: 14, tone: 'muted' },
+            { k: 'text', text: 'اسم قصير زي "حدود" أو "التفاف يمين".', size: 14, tone: 'muted' },
             { k: 'button', label: 'احفظ', disabled: !name.trim(), onTap: submitName },
           ],
           onClose: () => setMenu(null),
         }}
       />
     );
+  else if (menu?.kind === 'trap')
+    panel = (
+      <PanelCanvas
+        mode="modal"
+        label="فخ الدفاع"
+        model={{ title: 'فخ الدفاع', maxHeight: 0.8, blocks: trapBlocks(), onClose: () => setMenu(null) }}
+      />
+    );
+
+  void deployedTotal;
 
   return createPortal(
     <div className="replay-overlay" role="dialog" aria-label="التشكيلة" dir="rtl">

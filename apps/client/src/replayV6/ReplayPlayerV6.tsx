@@ -1,17 +1,19 @@
 /**
- * Mounts the Combat V6 replay scene full screen (the V6 counterpart of `ArenaPlayer`). React only creates the Phaser
- * game and does the share (Web Share API on phones, else the clipboard: both browser-owned).
+ * Mounts the active combat replay scene full screen: Tactical Ranks (`sim_version: 13`) via `ReplaySceneRanks`
+ * and read-only historical Hex (`sim_version: 11/12`) via `ReplaySceneHex`. React only hosts the Phaser canvas
+ * and owns the browser Web Share / clipboard copy action.
  */
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
-import { type AnyCombatV6Log, type BattleReplayView } from '@mamalik/shared';
+import { isCombatRanksLog, type AnyCombatV6Log, type BattleReplayView } from '@mamalik/shared';
 import { api, shareUrl } from '../api.ts';
 import { copyText } from '../share/text.ts';
 import { destroyGame } from '../ui/gameLife.ts';
 import { setBattleMusic } from '../ui/sound.ts';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
 import { ReplaySceneHex } from './ReplaySceneHex.ts';
+import { ReplaySceneRanks } from './ReplaySceneRanks.ts';
 import { replayNames, resultCardV6, shareMessageV6, type Viewer } from './resultV6.ts';
 
 const dpr = () => Math.min(window.devicePixelRatio || 1, 2);
@@ -51,7 +53,7 @@ export function ReplayPlayerV6({
     }
     let ready: string | null = null;
     void link?.then((url) => (ready = shareMessageV6(battle, log, url))).catch(() => undefined);
-    let scene: ReplaySceneHex | null = null;
+    let scene: ReplaySceneRanks | ReplaySceneHex | null = null;
     const onShare = link
       ? () => {
           if (ready && typeof navigator.share === 'function') {
@@ -81,7 +83,9 @@ export function ReplayPlayerV6({
         onClose: () => close.current(),
         ...(onShare ? { onShare } : {}),
       };
-      scene = new ReplaySceneHex({ ...baseOpts, log }, ratio);
+      scene = isCombatRanksLog(log)
+        ? new ReplaySceneRanks({ ...baseOpts, log }, ratio)
+        : new ReplaySceneHex({ ...baseOpts, log }, ratio);
       game = new Phaser.Game({
         type: Phaser.AUTO,
         parent: el,
