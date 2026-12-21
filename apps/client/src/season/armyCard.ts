@@ -5,7 +5,7 @@
  * Pure data and callbacks; the screen sends the commands.
  */
 import {
-  ALL_SIM_UNITS,
+  type ALL_SIM_UNITS,
   armyTotal,
   type MapArmyView,
   type SeasonMapView,
@@ -31,9 +31,9 @@ const regionName = (map: Pick<SeasonMapView, 'regions'>, id: string | null | und
 
 /** One line listing what the army holds: "10 levy · 4 archers" in Arabic digits. */
 export function unitsLine(units: SimCounts): string {
-  const parts = allUnitsNow().filter((u) => (units[u] ?? 0) > 0).map(
-    (u) => `${arDigits(units[u] ?? 0)} ${UNIT_PLURAL[u]}`,
-  );
+  const parts = allUnitsNow()
+    .filter((u) => (units[u] ?? 0) > 0)
+    .map((u) => `${arDigits(units[u] ?? 0)} ${UNIT_PLURAL[u]}`);
   return parts.length ? parts.join(' · ') : 'مفيش جنود';
 }
 

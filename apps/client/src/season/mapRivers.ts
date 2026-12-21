@@ -637,7 +637,12 @@ export function addCrossings(scene: Phaser.Scene, rivers: readonly River[]): Pha
       const key = `season:crossing:${r.region}:${i}`;
       if (scene.textures.exists(key)) scene.textures.remove(key);
       scene.textures.addCanvas(key, canvas);
-      out.push(scene.add.image(c.at[0], c.at[1], key).setScale(1 / S).setDepth(2.8));
+      out.push(
+        scene.add
+          .image(c.at[0], c.at[1], key)
+          .setScale(1 / S)
+          .setDepth(2.8),
+      );
     });
   return out;
 }
@@ -676,7 +681,10 @@ export class RiverFlow {
     for (const river of rivers) {
       const count = Math.max(4, Math.round(river.pts.length / 13));
       for (let k = 0; k < count; k++) {
-        const img = scene.add.image(0, 0, FLOW_KEY).setScale(1 / 3).setDepth(2.6);
+        const img = scene.add
+          .image(0, 0, FLOW_KEY)
+          .setScale(1 / 3)
+          .setDepth(2.6);
         world.add(img);
         this.marks.push({ img, river, phase: k / count, lane: (((k * 37) % 10) / 9 - 0.5) * 1.1 });
       }

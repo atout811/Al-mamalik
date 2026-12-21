@@ -115,20 +115,21 @@ export function scoreBlocksV6(score: ScoreV6View, rank: number | null, total: nu
       k: 'row',
       title: 'نقطك',
       subtitle: breakdownLine(score),
-      value: rank && total ? `${arDigits(score.points)} · المركز ${arDigits(rank)} من ${arDigits(total)}` : `${arDigits(score.points)}`,
+      value:
+        rank && total
+          ? `${arDigits(score.points)} · المركز ${arDigits(rank)} من ${arDigits(total)}`
+          : `${arDigits(score.points)}`,
       h: 72,
       wrapTitle: true,
     },
     { k: 'heading', text: 'أهداف النهارده' },
-    ...rows.map(
-      (r): Block => ({
-        k: 'row',
-        title: `${r.done ? '✓' : '○'} ${r.label}`,
-        value: r.points,
-        h: 56,
-        wrapTitle: true,
-      }),
-    ),
+    ...rows.map((r): Block => ({
+      k: 'row',
+      title: `${r.done ? '✓' : '○'} ${r.label}`,
+      value: r.points,
+      h: 56,
+      wrapTitle: true,
+    })),
     { k: 'heading', text: 'الترتيب' },
     {
       k: 'card',

@@ -188,8 +188,11 @@ export async function previewMarch(
   now: UtcMillis,
 ): Promise<MarchPreview> {
   const p = await previewMarchPlain(db, kingdomId, cmd, now);
-  const [k] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [kingdomId]);
-  const core = !!k && (await seasonIsCombatV6(db, k.season_id)) && (await isCoreRegion(db, cmd.targetRegionId));
+  const [k] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+    kingdomId,
+  ]);
+  const core =
+    !!k && (await seasonIsCombatV6(db, k.season_id)) && (await isCoreRegion(db, cmd.targetRegionId));
   return core ? { ...p, targetIsCore: true } : p;
 }
 
@@ -1377,8 +1380,19 @@ async function completeArrivalV6(
     // Armies arriving inside the hour wait and fight when it ends (night truce still applies against players).
     const clock = await seasonClock(tx, a.season_id);
     const at = clock.truce && defenderId ? afterNightTruce(until) : until;
-    const ev = await schedule(tx, a.season_id, ARMY_ARRIVES_EVENT, payload, at, `army_arrives:${tripRef(a)}:p${until}`);
-    await tx.query('update armies set scheduled_event_id = $2, arrives_at = $3 where id = $1', [a.id, ev, iso(at)]);
+    const ev = await schedule(
+      tx,
+      a.season_id,
+      ARMY_ARRIVES_EVENT,
+      payload,
+      at,
+      `army_arrives:${tripRef(a)}:p${until}`,
+    );
+    await tx.query('update armies set scheduled_event_id = $2, arrives_at = $3 where id = $1', [
+      a.id,
+      ev,
+      iso(at),
+    ]);
     return;
   }
   await tx.query("update armies set status = 'fighting' where id = $1", [a.id]);
@@ -1423,7 +1437,8 @@ async function completeArrivalV6(
   // arriving inside it still fights (no waiting, unlike the 1 h protection) but takes nothing.
   const shield = onCore && defenderId ? await coreLootShieldUntil(tx, defenderId) : null;
   const shielded = !!shield && shield > firesAt;
-  if (shielded && won && ((a.goal === 'raid' && a.raid_action === 'loot') || core)) effect.lootShielded = true;
+  if (shielded && won && ((a.goal === 'raid' && a.raid_action === 'loot') || core))
+    effect.lootShielded = true;
   if (won && ((a.goal === 'raid' && a.raid_action === 'loot') || core) && defenderId && !shielded) {
     const stock = await lockStock(tx, defenderId);
     const alreadyCarried = STOCK_RESOURCES.reduce((total, r) => total + (a.cargo?.[r] ?? 0), 0);

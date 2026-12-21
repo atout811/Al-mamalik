@@ -91,7 +91,7 @@ export async function connectedOwnRegions(
   }
   const seen = new Set<string>([from]);
   const order: string[] = [];
-  for (let queue = [from]; queue.length; ) {
+  for (let queue = [from]; queue.length;) {
     const step: string[] = [];
     for (const r of queue.flatMap((x) => [...(next.get(x) ?? [])].sort())) {
       if (seen.has(r) || !owned.has(r)) continue;
@@ -133,7 +133,7 @@ export async function placeUnderCap(
       placed[region] = put;
     }
   }
-  for (const k of Object.keys(left) as (keyof SimCounts)[]) if (!left[k]) delete left[k];
+  for (const k of Object.keys(left) as (keyof SimCounts)[]) if (!left[k]) Reflect.deleteProperty(left, k);
   return { placed, left };
 }
 

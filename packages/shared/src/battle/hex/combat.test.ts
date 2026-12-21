@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BATTLE_SIM_HEX } from '../../config/battleSimHex.ts';
 import { V6X_TERRAINS, type V6xTerrain, type V6xType } from '../../config/battleSimHex.ts';
 import { autoFormationV6, toCombatV6Side } from '../../formation/formationV6.ts';
@@ -42,15 +42,14 @@ describe('Combat Hex primary simulator (sim_version 11)', () => {
   });
 
   it('never calls Math.random during simulation', () => {
-    const orig = Math.random;
-    Math.random = () => {
+    const random = vi.spyOn(Math, 'random').mockImplementation(() => {
       throw new Error('Math.random forbidden');
-    };
+    });
     try {
       const { result } = simulateCombatHex(makeInput('no-math-random', 'forest'));
       expect(['attacker', 'defender']).toContain(result.winner);
     } finally {
-      Math.random = orig;
+      random.mockRestore();
     }
   });
 
@@ -103,7 +102,7 @@ describe('Combat Hex primary simulator (sim_version 11)', () => {
       for (const e of log.events) {
         if (e.k === 'move' || e.k === 'push') expect(hexCellDist(e.from, e.to)).toBe(1);
         if (e.k === 'move' || e.k === 'charge' || e.k === 'push') set(e.s, e.to.c, e.to.r);
-        if (e.k === 'death') at.delete(pos.get(e.s)!);
+        if (e.k === 'death') at.delete(pos.get(e.s) as string);
       }
     }
   });

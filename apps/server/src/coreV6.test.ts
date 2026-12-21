@@ -32,7 +32,8 @@ let target = '';
 const post = (path: string, payload: object = {}, who = A) =>
   app.inject({ method: 'POST', url: `/rooms/${roomId}/${path}`, headers: as(who), payload });
 const getMap = async (who = A) =>
-  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json().map as SeasonMapView;
+  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json()
+    .map as SeasonMapView;
 
 async function setup(combatV6 = true): Promise<void> {
   clock = T0;
@@ -52,7 +53,12 @@ async function setup(combatV6 = true): Promise<void> {
   ).json().room as { id: string; inviteCode: string };
   roomId = room.id;
   for (const who of [B, C])
-    await app.inject({ method: 'POST', url: '/rooms/join', headers: as(who), payload: { code: room.inviteCode } });
+    await app.inject({
+      method: 'POST',
+      url: '/rooms/join',
+      headers: as(who),
+      payload: { code: room.inviteCode },
+    });
   await post('settings', { days: 21, speed: 1, ...(combatV6 ? { combatV6: true } : {}) });
   await post('start');
   kA = ((await getMap(A)).myKingdomId as string) ?? '';
@@ -61,7 +67,7 @@ async function setup(combatV6 = true): Promise<void> {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour');
@@ -76,7 +82,11 @@ afterEach(async () => {
 async function setGarrison(regionId: string, units: Record<string, number>) {
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
-    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [regionId, u, n]);
+    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
+      regionId,
+      u,
+      n,
+    ]);
 }
 /** `target` becomes B's land, a core region when `core`; B has a stockpile to loot. */
 async function giveToB(core: boolean) {
@@ -91,10 +101,18 @@ async function attack(units: Record<string, number> = { cavalry: 60, swordsman: 
   return r.json().army as { armyId: string; arrivesAt: number; targetIsCore?: boolean };
 }
 const ownerOf = async (r = target) =>
-  (await db.query<{ owner_kingdom_id: string | null }>('select owner_kingdom_id from regions where id = $1', [r]))[0]
-    ?.owner_kingdom_id;
+  (
+    await db.query<{ owner_kingdom_id: string | null }>(
+      'select owner_kingdom_id from regions where id = $1',
+      [r],
+    )
+  )[0]?.owner_kingdom_id;
 const lastBattle = async () =>
-  (await db.query<{ result: string; effect: Record<string, unknown> }>('select result, effect from battles order by fought_at desc limit 1'))[0];
+  (
+    await db.query<{ result: string; effect: Record<string, unknown> }>(
+      'select result, effect from battles order by fought_at desc limit 1',
+    )
+  )[0];
 
 describe('protected core (combatV6)', () => {
   it('flags the capital and the two starting regions of every kingdom at season start', async () => {
@@ -141,7 +159,10 @@ describe('protected core (combatV6)', () => {
     expect(a?.status).toBe('returning');
     expect(Object.keys(await armyUnits(db, army.armyId)).length).toBeGreaterThan(0);
     // 1h protection still opens.
-    const [p] = await db.query<{ protected_until: Date | null }>('select protected_until from regions where id = $1', [target]);
+    const [p] = await db.query<{ protected_until: Date | null }>(
+      'select protected_until from regions where id = $1',
+      [target],
+    );
     expect(p?.protected_until?.getTime()).toBe(clock + 3_600_000);
   });
 

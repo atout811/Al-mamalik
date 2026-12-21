@@ -81,7 +81,9 @@ describe('Hex Combat TLA+ Invariant Verification', () => {
     expect(trapEv).toBeDefined();
     if (!trapEv || trapEv.k !== 'trap') return;
 
-    const reflectedHit = log.events.find((e) => e.k === 'hit' && e.t === trapEv.t && e.target === trapEv.target);
+    const reflectedHit = log.events.find(
+      (e) => e.k === 'hit' && e.t === trapEv.t && e.target === trapEv.target,
+    );
     expect(reflectedHit).toBeDefined();
     if (!reflectedHit || reflectedHit.k !== 'hit') return;
     // Archer atk is 196 * 0.65 ≈ 127 (must be > 80, NOT 0!)
@@ -101,7 +103,9 @@ describe('Hex Combat TLA+ Invariant Verification', () => {
 
     const trapEv = log.events.find((e) => e.k === 'trap' && e.id === 'oil_rune');
     expect(trapEv).toBeDefined();
-    const burnHits = log.events.filter((e): e is Extract<HexEvent, { k: 'hit' }> => e.k === 'hit' && e.hit === 'burn');
+    const burnHits = log.events.filter(
+      (e): e is Extract<HexEvent, { k: 'hit' }> => e.k === 'hit' && e.hit === 'burn',
+    );
     expect(burnHits.length).toBeGreaterThan(0);
     // Hakim has atk=0, so ALL defender totalDamage comes from oil_rune burn ticks!
     expect(result.totalDamage.defender).toBeGreaterThan(0);
@@ -129,12 +133,18 @@ describe('Hex Combat TLA+ Invariant Verification', () => {
     const firstSweep = ember.log.events.find((e) => e.k === 'sweep');
     expect(firstSweep).toBeDefined();
     if (!firstSweep || firstSweep.k !== 'sweep') return;
-    const baseHits = base.log.events.filter((e): e is Extract<HexEvent, { k: 'hit' }> => e.k === 'hit' && e.hit === 'sweep' && e.t === firstSweep.t);
-    const emberHits = ember.log.events.filter((e): e is Extract<HexEvent, { k: 'hit' }> => e.k === 'hit' && e.hit === 'sweep' && e.t === firstSweep.t);
+    const baseHits = base.log.events.filter(
+      (e): e is Extract<HexEvent, { k: 'hit' }> => e.k === 'hit' && e.hit === 'sweep' && e.t === firstSweep.t,
+    );
+    const emberHits = ember.log.events.filter(
+      (e): e is Extract<HexEvent, { k: 'hit' }> => e.k === 'hit' && e.hit === 'sweep' && e.t === firstSweep.t,
+    );
     if (baseHits.length >= 2 && emberHits.length >= 2) {
       // Every target hit by the first sweep should get the 1.2x ember boost
       for (let i = 0; i < Math.min(baseHits.length, emberHits.length); i++) {
-        expect(emberHits[i]!.dmg).toBeGreaterThan(baseHits[i]!.dmg);
+        expect((emberHits[i] as (typeof emberHits)[number]).dmg).toBeGreaterThan(
+          (baseHits[i] as (typeof baseHits)[number]).dmg,
+        );
       }
     }
   });
@@ -156,11 +166,19 @@ describe('Hex Combat TLA+ Invariant Verification', () => {
       fighter('sapper', 3, 8),
     ];
     for (let i = 0; i < 40; i++) {
-      const { log } = simulateCombatHex({ attacker: full, defender: full, terrain: 'plain', seed: `tla-zpush-${i}` });
+      const { log } = simulateCombatHex({
+        attacker: full,
+        defender: full,
+        terrain: 'plain',
+        seed: `tla-zpush-${i}`,
+      });
       const pushes = log.events.filter((e): e is Extract<HexEvent, { k: 'push' }> => e.k === 'push');
       for (const p of pushes) {
         const sameTickDeath = log.events.find((e) => e.k === 'death' && e.s === p.s && e.t === p.t);
-        expect(sameTickDeath, `seed tla-zpush-${i}: unit ${p.s} pushed and killed at t=${p.t}`).toBeUndefined();
+        expect(
+          sameTickDeath,
+          `seed tla-zpush-${i}: unit ${p.s} pushed and killed at t=${p.t}`,
+        ).toBeUndefined();
       }
     }
   });

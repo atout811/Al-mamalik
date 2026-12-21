@@ -7,43 +7,28 @@
       "w": 768,
       "h": 1664,
       "prompt": "Olive-green meadow with soft grass texture and a few small wildflowers, date palms, an oasis pool, and broken sandstone columns in the corners",
-      "seeds": [
-        31,
-        32,
-        33,
-        34,
-        35
-      ]
+      "seeds": [31, 32, 33, 34, 35]
     },
     {
       "name": "arena-forest",
       "w": 768,
       "h": 1664,
       "prompt": "Darker cooler green forest floor with dappled leaf shadows and fallen leaves, dense leafy trees and trunks along both long edges and corners",
-      "seeds": [
-        31,
-        32
-      ]
+      "seeds": [31, 32]
     },
     {
       "name": "arena-mountain",
       "w": 768,
       "h": 1664,
       "prompt": "Grey-brown rocky ground with warm gravel, low rocky cliffs along both left and right sides, a few boulders in the corners",
-      "seeds": [
-        31,
-        32
-      ]
+      "seeds": [31, 32]
     },
     {
       "name": "arena-river",
       "w": 768,
       "h": 1664,
       "prompt": "Sandy and grassy river banks, one narrow shallow turquoise river crossing horizontally through the exact middle with a wide sandy ford and a few wooden planks, dry corners with reeds",
-      "seeds": [
-        31,
-        32
-      ]
+      "seeds": [31, 32]
     }
   ]
 }

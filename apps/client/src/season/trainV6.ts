@@ -63,11 +63,7 @@ export const roomTo = (load: BarracksLoad, target: number): number =>
   Math.max(0, Math.min(target, BARRACKS_MAX) - load.total);
 
 /** The most one order can add now: the room in the barracks, the batch size, and what the stock pays for. */
-export function maxOrder(
-  load: BarracksLoad,
-  barracksLevel: number,
-  affordable: number,
-): number {
+export function maxOrder(load: BarracksLoad, barracksLevel: number, affordable: number): number {
   return Math.max(0, Math.min(roomTo(load, BARRACKS_MAX), maxBatch(barracksLevel, true), affordable));
 }
 
@@ -83,7 +79,8 @@ export function affordableV6(
   return Math.max(0, n);
 }
 
-export type TrainRefusalV6 = 'no_barracks' | 'garrison_full' | 'queue_full' | 'not_enough' | 'batch_too_big' | null;
+export type TrainRefusalV6 =
+  'no_barracks' | 'garrison_full' | 'queue_full' | 'not_enough' | 'batch_too_big' | null;
 
 export function trainBlockerV6(o: {
   barracksLevel: number;
@@ -111,7 +108,11 @@ export const REFUSAL_TEXT_V6: Readonly<Record<Exclude<TrainRefusalV6, null>, str
 };
 
 /** What a batch costs and takes (real time: the season speed is applied by the caller via `realMs`). */
-export function batchV6(unit: V6Unit, count: number, barracksLevel: number): { cost: StockCost; baseMs: number } {
+export function batchV6(
+  unit: V6Unit,
+  count: number,
+  barracksLevel: number,
+): { cost: StockCost; baseMs: number } {
   return { cost: trainCost(unit, count, true), baseMs: trainMs(unit, count, barracksLevel, true) };
 }
 
@@ -141,8 +142,7 @@ export function upgradeRows(
   return V6_UNITS.map((unit) => {
     const level = Math.min(V6_LEVELS.max, Math.max(V6_LEVELS.min, levels[unit] ?? 1));
     const plan = planUpgrade({ combatV6: true, unit, level, running: false });
-    if (!plan.ok)
-      return { unit, level, state: 'max', toLevel: 0, cost: {}, baseMs: 0, completesAt: null };
+    if (!plan.ok) return { unit, level, state: 'max', toLevel: 0, cost: {}, baseMs: 0, completesAt: null };
     const mine = running?.unit === unit;
     const pay = Object.entries(plan.cost).every(([r, n]) => (have[r as StockResource] ?? 0) >= (n ?? 0));
     const state: UpgradeRowState = mine ? 'running' : running ? 'blocked' : pay ? 'available' : 'short';

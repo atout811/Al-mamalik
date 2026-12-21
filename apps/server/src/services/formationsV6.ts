@@ -112,7 +112,10 @@ async function templateRows(q: Queryable, kingdomId: string): Promise<TemplateRo
 
 const templateSquads = (t: { cells: unknown[] }): RanksTemplateSquad[] => fromStoredTemplateRanks(t.cells);
 
-export async function listTemplatesV6(q: Queryable, kingdomId: string): Promise<FormationTemplateViewRanks[]> {
+export async function listTemplatesV6(
+  q: Queryable,
+  kingdomId: string,
+): Promise<FormationTemplateViewRanks[]> {
   const rows = await templateRows(q, kingdomId);
   const linked = await q.query<{ template_id: string; n: number }>(
     `select template_id, count(*)::int as n from formations
@@ -270,9 +273,10 @@ export async function getRegionFormationV6(
     "select building, level from region_slots where region_id = $1 and building in ('barracks', 'fort')",
     [r.id],
   );
-  const [trapRow] = await q.query<{ defence_trap: unknown }>('select defence_trap from regions where id = $1', [
-    r.id,
-  ]);
+  const [trapRow] = await q.query<{ defence_trap: unknown }>(
+    'select defence_trap from regions where id = $1',
+    [r.id],
+  );
   return {
     combat: 'ranks',
     regionId: r.id,
@@ -354,7 +358,9 @@ export async function linkRegionTemplateV6(
 
 /** Re-fills the stored squads of every region linked to a template. */
 export async function refillLinkedV6(q: Queryable, templateId: string, at: UtcMillis): Promise<void> {
-  const [t] = await q.query<TemplateRowRanks>('select * from formation_templates where id = $1', [templateId]);
+  const [t] = await q.query<TemplateRowRanks>('select * from formation_templates where id = $1', [
+    templateId,
+  ]);
   if (!t) return;
   const linked = await q.query<{ id: string; region_id: string; terrain: TerrainId }>(
     `select f.id, f.region_id, r.terrain from formations f join regions r on r.id = f.region_id
@@ -430,7 +436,9 @@ export async function setArmyFormationV6(
     [armyId],
   );
   const [tr] = a?.target_region_id
-    ? await tx.query<{ terrain: TerrainId }>('select terrain from regions where id = $1', [a.target_region_id])
+    ? await tx.query<{ terrain: TerrainId }>('select terrain from regions where id = $1', [
+        a.target_region_id,
+      ])
     : [];
   const terrain = v6BattleTerrain(tr?.terrain);
   const problem = validateFormationRanks({

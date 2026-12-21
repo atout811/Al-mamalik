@@ -14,8 +14,7 @@ export function shade(color: number, amount: number): number {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-export const css = (c: number, a = 1): string =>
-  `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
+export const css = (c: number, a = 1): string => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 
 const INK = WORLD.ink;
 const BRASS = 0xd9a441;
@@ -58,7 +57,14 @@ function inkCircle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: num
   ctx.stroke();
 }
 
-function softShadow(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, a: number) {
+function softShadow(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  a: number,
+) {
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
   g.addColorStop(0, css(INK, a));
   g.addColorStop(1, css(INK, 0));

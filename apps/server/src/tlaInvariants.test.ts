@@ -56,7 +56,12 @@ async function setup(): Promise<void> {
   ).json().room as { id: string; inviteCode: string };
   roomId = room.id;
   for (const who of [B, C])
-    await app.inject({ method: 'POST', url: '/rooms/join', headers: as(who), payload: { code: room.inviteCode } });
+    await app.inject({
+      method: 'POST',
+      url: '/rooms/join',
+      headers: as(who),
+      payload: { code: room.inviteCode },
+    });
   await post('settings', { days: 21, speed: 1, combatV6: true });
   await post('start');
   kA = ((await getMap(A)).myKingdomId as string) ?? '';
@@ -65,7 +70,7 @@ async function setup(): Promise<void> {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour');
@@ -79,20 +84,29 @@ afterEach(async () => {
 });
 
 const getMap = async (who = A) =>
-  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json().map as SeasonMapView;
+  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json()
+    .map as SeasonMapView;
 const post = (path: string, payload: object = {}, who = A) =>
   app.inject({ method: 'POST', url: `/rooms/${roomId}/${path}`, headers: as(who), payload });
 const run = () => processDueEvents(db, clock, {});
-const total = (c: Record<string, number | undefined>) => Object.values(c).reduce((n: number, v) => n + (v ?? 0), 0);
+const total = (c: Record<string, number | undefined>) =>
+  Object.values(c).reduce((n: number, v) => n + (v ?? 0), 0);
 
 async function setGarrison(regionId: string, units: Record<string, number>) {
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
-    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [regionId, u, n]);
+    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
+      regionId,
+      u,
+      n,
+    ]);
 }
 
 async function garrisonOnlyTotal(regionId: string): Promise<number> {
-  const [r] = await db.query<{ n: number }>('select coalesce(sum(count), 0)::int as n from garrisons where region_id = $1', [regionId]);
+  const [r] = await db.query<{ n: number }>(
+    'select coalesce(sum(count), 0)::int as n from garrisons where region_id = $1',
+    [regionId],
+  );
   return r?.n ?? 0;
 }
 
@@ -118,7 +132,9 @@ describe('TLA+ game-logic invariants', () => {
     const { armyId, arrivesAt } = r1.json().army as { armyId: string; arrivesAt: number };
 
     // Fill all of A's owned regions to 150 so returning army overflows into a standing army.
-    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
+    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
+      kA,
+    ]);
     for (const r of ownRegions) await setGarrison(r.id, { shieldbearer: 150 });
 
     // Raid arrives and loots B.
@@ -133,7 +149,9 @@ describe('TLA+ game-logic invariants', () => {
     expect(lootedTotal).toBeGreaterThan(0);
 
     // Army returns home, overflows into 'standing', and deposits cargo.
-    clock = ret!.arrives_at.getTime() + 1000;
+    clock =
+      (ret as { status: string; arrives_at: Date; cargo: Record<string, number> }).arrives_at.getTime() +
+      1000;
     await run();
     const [afterReturn] = await db.query<{ status: string; cargo: Record<string, number> }>(
       'select status, cargo from armies where id = $1',
@@ -149,23 +167,35 @@ describe('TLA+ game-logic invariants', () => {
     await setGarrison(home, { swordsman: 150 });
 
     const m1 = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 60 }, goal: 'occupy' })
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: { swordsman: 60 },
+        goal: 'occupy',
+      })
     ).json().army as { armyId: string; arrivesAt: number };
     const m2 = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 60 }, goal: 'occupy' })
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: { swordsman: 60 },
+        goal: 'occupy',
+      })
     ).json().army as { armyId: string; arrivesAt: number };
 
     // Process m1 first so target becomes owned by A, then fill target to 150 before m2 arrives.
     clock = m1.arrivesAt;
     // Delay m2 by 10s so m1 runs first
-    await db.query("update scheduled_events set fires_at = $2 where payload->>'armyId' = $1 and type = 'army_arrives'", [
-      m2.armyId,
-      new Date(m1.arrivesAt + 10_000).toISOString(),
-    ]);
+    await db.query(
+      "update scheduled_events set fires_at = $2 where payload->>'armyId' = $1 and type = 'army_arrives'",
+      [m2.armyId, new Date(m1.arrivesAt + 10_000).toISOString()],
+    );
     await run();
     await setGarrison(target, { swordsman: 150 });
     // Fill all other A regions to 150 too
-    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
+    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
+      kA,
+    ]);
     for (const r of ownRegions) await setGarrison(r.id, { swordsman: 150 });
 
     clock = m1.arrivesAt + 15_000;
@@ -178,7 +208,9 @@ describe('TLA+ game-logic invariants', () => {
 
   it('3. InvGarrisonCap: moveArmy checks 150 cap and completeArmyMove fallback respects 150 cap', async () => {
     await setup();
-    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
+    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
+      kA,
+    ]);
     // Find two adjacent own regions
     const [adj] = await db.query<{ a: string; b: string }>(
       `select r1.id as a, r2.id as b from regions r1
@@ -188,27 +220,37 @@ describe('TLA+ game-logic invariants', () => {
       [kA],
     );
     expect(adj).toBeDefined();
-    await setGarrison(adj!.a, { swordsman: 100 });
-    await setGarrison(adj!.b, { swordsman: 100 });
+    await setGarrison((adj as { a: string; b: string }).a, { swordsman: 100 });
+    await setGarrison((adj as { a: string; b: string }).b, { swordsman: 100 });
 
     // Move 40 troops from a -> b (allowed: 100 + 40 = 140 <= 150)
-    const mv = await post('troops/move', { fromRegionId: adj!.a, toRegionId: adj!.b, units: { swordsman: 40 } });
+    const mv = await post('troops/move', {
+      fromRegionId: (adj as { a: string; b: string }).a,
+      toRegionId: (adj as { a: string; b: string }).b,
+      units: { swordsman: 40 },
+    });
     expect(mv.statusCode).toBe(200);
     const { armyId, arrivesAt } = mv.json().move as { armyId: string; arrivesAt: number };
 
     // While in transit, b is captured by B, and ALL of A's remaining regions are filled to 150!
-    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [kB, adj!.b]);
-    for (const r of ownRegions) if (r.id !== adj!.b) await setGarrison(r.id, { shieldbearer: 150 });
+    await db.query('update regions set owner_kingdom_id = $1 where id = $2', [
+      kB,
+      (adj as { a: string; b: string }).b,
+    ]);
+    for (const r of ownRegions)
+      if (r.id !== (adj as { a: string; b: string }).b) await setGarrison(r.id, { shieldbearer: 150 });
 
     clock = arrivesAt + 1000;
     await run();
 
     // Fallback to adj.a must NOT push garrisons above 150; overflow must stay standing!
-    expect(await garrisonOnlyTotal(adj!.a)).toBeLessThanOrEqual(150);
+    expect(await garrisonOnlyTotal((adj as { a: string; b: string }).a)).toBeLessThanOrEqual(150);
     expect(total(await armyUnits(db, armyId))).toBe(40);
 
     // And trying to move that standing army into another full own region must be refused with garrison_full!
-    const otherOwn = ownRegions.find((r) => r.id !== adj!.b && r.id !== adj!.a);
+    const otherOwn = ownRegions.find(
+      (r) => r.id !== (adj as { a: string; b: string }).b && r.id !== (adj as { a: string; b: string }).a,
+    );
     if (otherOwn) {
       const badMove = await post(`armies/${armyId}/move`, { targetRegionId: otherOwn.id });
       expect(badMove.statusCode).toBe(409);
@@ -225,19 +267,33 @@ describe('TLA+ game-logic invariants', () => {
       [target, home],
     );
     expect(b2).toBeDefined();
-    await db.query('update regions set owner_kingdom_id = $1 where id = any($2::uuid[])', [kB, [target, b2!.id]]);
+    await db.query('update regions set owner_kingdom_id = $1 where id = any($2::uuid[])', [
+      kB,
+      [target, (b2 as { id: string }).id],
+    ]);
     await setGarrison(target, {});
-    await setGarrison(b2!.id, { swordsman: 100 });
+    await setGarrison((b2 as { id: string }).id, { swordsman: 100 });
 
     // B moves 100 troops from b2 -> target
-    const bMove = await post('troops/move', { fromRegionId: b2!.id, toRegionId: target, units: { swordsman: 100 } }, B);
+    const bMove = await post(
+      'troops/move',
+      { fromRegionId: (b2 as { id: string }).id, toRegionId: target, units: { swordsman: 100 } },
+      B,
+    );
     expect(bMove.statusCode).toBe(200);
 
     // A fills all its regions to 150 and occupies target with 100 troops
-    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [kA]);
+    const ownRegions = await db.query<{ id: string }>('select id from regions where owner_kingdom_id = $1', [
+      kA,
+    ]);
     for (const r of ownRegions) await setGarrison(r.id, { swordsman: 150 });
     const aMarch = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 100 }, goal: 'occupy' })
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: { swordsman: 100 },
+        goal: 'occupy',
+      })
     ).json().army as { armyId: string; arrivesAt: number };
     await setGarrison(home, { swordsman: 150 });
 
@@ -261,29 +317,45 @@ describe('TLA+ game-logic invariants', () => {
     await setGarrison(home, { swordsman: 12 });
 
     const m1 = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 4 }, goal: 'raid', raidAction: 'loot' })
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: { swordsman: 4 },
+        goal: 'raid',
+        raidAction: 'loot',
+      })
     ).json().army as { armyId: string; arrivesAt: number };
     const m2 = (
-      await post('armies', { fromRegionId: home, targetRegionId: target, units: { swordsman: 4 }, goal: 'raid', raidAction: 'loot' })
+      await post('armies', {
+        fromRegionId: home,
+        targetRegionId: target,
+        units: { swordsman: 4 },
+        goal: 'raid',
+        raidAction: 'loot',
+      })
     ).json().army as { armyId: string; arrivesAt: number };
 
     // m2 arrives 10 minutes after m1 (inside the 1h protection window)
     const m2FirstAt = m1.arrivesAt + 10 * 60_000;
-    await db.query('update armies set arrives_at = $2 where id = $1', [m2.armyId, new Date(m2FirstAt).toISOString()]);
-    await db.query("update scheduled_events set fires_at = $2 where payload->>'armyId' = $1 and type = 'army_arrives'", [
+    await db.query('update armies set arrives_at = $2 where id = $1', [
       m2.armyId,
       new Date(m2FirstAt).toISOString(),
     ]);
+    await db.query(
+      "update scheduled_events set fires_at = $2 where payload->>'armyId' = $1 and type = 'army_arrives'",
+      [m2.armyId, new Date(m2FirstAt).toISOString()],
+    );
 
     // Process m1 (opens 1h protection) and m2 (gets delayed to m1.arrivesAt + 1h)
     clock = m2FirstAt + 1000;
     await run();
 
-    const [delayed] = await db.query<{ status: string; arrives_at: Date }>('select status, arrives_at from armies where id = $1', [
-      m2.armyId,
-    ]);
+    const [delayed] = await db.query<{ status: string; arrives_at: Date }>(
+      'select status, arrives_at from armies where id = $1',
+      [m2.armyId],
+    );
     expect(delayed?.status).toBe('marching');
-    expect(delayed!.arrives_at.getTime()).toBeGreaterThan(clock);
+    expect((delayed as { status: string; arrives_at: Date }).arrives_at.getTime()).toBeGreaterThan(clock);
 
     // Player A must be able to recall the delayed army!
     const rec = await post(`armies/${m2.armyId}/recall`);
@@ -299,12 +371,19 @@ describe('TLA+ game-logic invariants', () => {
       [kA, new Date(clock).toISOString()],
     );
     // Schedule an initial desertion 4h out (200 / 50 = 4h)
-    const [kRow] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [kA]);
+    const [kRow] = await db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+      kA,
+    ]);
     const initialOut = clock + 4 * HOUR;
     await db.query(
       `insert into scheduled_events (season_id, type, payload, fires_at, idempotency_key)
        values ($1, 'desertion', $2::jsonb, $3, $4)`,
-      [kRow!.season_id, JSON.stringify({ kingdomId: kA }), new Date(initialOut).toISOString(), `desert:${kA}:${initialOut}`],
+      [
+        (kRow as { season_id: string }).season_id,
+        JSON.stringify({ kingdomId: kA }),
+        new Date(initialOut).toISOString(),
+        `desert:${kA}:${initialOut}`,
+      ],
     );
 
     const up = await post('units/upgrade', { unit: 'cavalry' });
@@ -315,7 +394,7 @@ describe('TLA+ game-logic invariants', () => {
       [kA],
     );
     expect(ev).toBeDefined();
-    expect(ev!.fires_at.getTime()).toBeLessThan(initialOut);
+    expect((ev as { fires_at: Date }).fires_at.getTime()).toBeLessThan(initialOut);
   });
 
   it('7. InvNoForeignTrainingStarted: completeTrain on a lost region cancels remaining queued batches instead of starting them', async () => {
@@ -344,7 +423,7 @@ describe('TLA+ game-logic invariants', () => {
     // Simulate region ownership changing to B before completeTrain fires
     await db.query('update regions set owner_kingdom_id = $1 where id = $2', [kB, home]);
 
-    clock = running!.completes_at.getTime() + 1000;
+    clock = (running as { completes_at: Date }).completes_at.getTime() + 1000;
     await run();
 
     const activeForA = await db.query<{ id: string; status: string }>(

@@ -6,6 +6,12 @@
 
 ### Checkout and state
 
+- **2026-12-22 · CI repair (merged into `codex/deploy-playtest` on the owner's word; no patch note, players see no change):**
+  - **Random test failures:** server tests fought with a fresh secret seed and picked their target region by random id. `apps/server/src/test/setup.ts` now gives every test the same seed list, and the fixtures order regions by map position. The expedition test uses an army that won 40 of 40 sampled seeds (the old one lost about 1 in 5).
+  - **Timeouts:** the default test timeout is 60 s in all four packages; whole-battle tests passed 5 s on the CI machine.
+  - **Lint and format:** 230 errors cleared. Non-null assertions became typed casts; comparing the compiled code before and after shows only the intended edits. `docs/` and the compact character atlas JSON are now in `.prettierignore`, because core documents must not be reformatted.
+  - **Open:** three `react-hooks/exhaustive-deps` warnings remain (warnings do not fail CI). GitHub itself runs the check only on the deploy branch or a PR.
+
 - **2026-12-22 · New-player guide "سند", parts 1 and 2 (owner-approved, merged into `codex/deploy-playtest` 2026-12-22 on the owner's word; patch note `2026-12-22-guide`):**
   - **Training battle:** `apps/client/src/guide/{TrainingBattle.tsx,trainingBattle.ts}`. One lesson (drag the archers behind the shields) on the real board through a new `coach` option of `FormationSceneRanks`, then the real replay. Simulated on the device, nothing is saved. Opened by the first question, the lobby card, and the season menu row "معركة تدريب" (the old "ساحة التدريب" row opened nothing and froze the map).
   - **Map steps:** `guide/guideSteps.ts` reads the step from the kingdom's real state: barracks → mixed army → nearest non-rich neutral land → home guard and defence formation → pact with the nearest kingdom. Device memory is in `guide/guideState.ts` (`mamalik.guide.v1`). `guide/guidePanels.ts` adds Sanad's strip and picks the control; `PanelModel.spot`, `ui/kit/guideSpot.ts` and `SeasonMapScene.setGuideRegion` draw the dimming, ring and hand.

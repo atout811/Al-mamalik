@@ -5,7 +5,6 @@
 import { visitV6 } from './botsV6.ts';
 import type { buildApp } from '../../../server/src/app.ts';
 import {
-  FORMATION,
   SITE_MAX_LEVEL,
   SLOT_BUILDING_DEFS,
   TRAIN_UNITS,

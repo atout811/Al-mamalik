@@ -236,8 +236,14 @@ describe('formation -> sim input', () => {
   it('maps the own frame to each side and applies kingdom levels', () => {
     const def = toCombatV6Side(fighters, { archer: 3 }, 'defender');
     const att = toCombatV6Side(fighters, {}, 'attacker');
-    expect(def[0]).toMatchObject({ x: fighters[0]!.x, y: fighters[0]!.y });
-    expect(att[0]).toMatchObject({ x: 100 - fighters[0]!.x, y: 200 - fighters[0]!.y });
+    expect(def[0]).toMatchObject({
+      x: (fighters[0] as FormationFighterV6).x,
+      y: (fighters[0] as FormationFighterV6).y,
+    });
+    expect(att[0]).toMatchObject({
+      x: 100 - (fighters[0] as FormationFighterV6).x,
+      y: 200 - (fighters[0] as FormationFighterV6).y,
+    });
     expect(def.filter((f) => f.type === 'archer').every((f) => f.level === 3)).toBe(true);
     expect(def.filter((f) => f.type !== 'archer').every((f) => f.level === 1)).toBe(true);
   });

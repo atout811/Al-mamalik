@@ -134,4 +134,7 @@ export interface CombatRanksOutput {
 }
 
 /** Structural compatibility check: `CombatRanksResult` carries every field `afterSimV6` / `resultV6` needs. */
-export type CombatSideCompat = Pick<CombatV6Result, 'winner' | 'reason' | 'durationMs' | 'attacker' | 'defender' | 'totalDamage' | 'healingDone'>;
+export type CombatSideCompat = Pick<
+  CombatV6Result,
+  'winner' | 'reason' | 'durationMs' | 'attacker' | 'defender' | 'totalDamage' | 'healingDone'
+>;

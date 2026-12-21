@@ -43,7 +43,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import { ExpeditionCommand } from '@mamalik/shared';
-import {commandExpedition} from './services/expeditions.ts';
+import { commandExpedition } from './services/expeditions.ts';
 import { z, ZodError } from 'zod';
 import type { AuthUser, TokenVerifier } from './auth.ts';
 import type { Db } from './db.ts';
@@ -352,7 +352,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   app.post('/rooms/:roomId/expedition', (req) =>
-    politicsRoute(req, (k, at) => commandExpedition(deps.db,k,ExpeditionCommand.parse(req.body),at)),
+    politicsRoute(req, (k, at) => commandExpedition(deps.db, k, ExpeditionCommand.parse(req.body), at)),
   );
   app.post('/rooms/:roomId/shield', (req) =>
     politicsRoute(req, async (k, at) => {
@@ -767,9 +767,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const b = (req.body ?? {}) as Partial<PreviewV6Request>;
     if (!b.mine || !b.against) throw new ApiError(400, 'bad_request');
     if (!previewV6Limit(user.id)) throw new ApiError(429, 'rate_limited');
-    const [k] = await deps.db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [kingdomId]);
+    const [k] = await deps.db.query<{ season_id: string }>('select season_id from kingdoms where id = $1', [
+      kingdomId,
+    ]);
     if (!k) throw new ApiError(404, 'not_found');
-    return { preview: await previewV6(deps.db, kingdomId, k.season_id, b as PreviewV6Request, seed(), now()) };
+    return {
+      preview: await previewV6(deps.db, kingdomId, k.season_id, b as PreviewV6Request, seed(), now()),
+    };
   });
 
   /** Public, read-only, no login: the one battle behind an unguessable token. */

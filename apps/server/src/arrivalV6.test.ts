@@ -62,7 +62,12 @@ async function setup(): Promise<void> {
   ).json().room as { id: string; inviteCode: string };
   roomId = room.id;
   for (const who of [B, C])
-    await app.inject({ method: 'POST', url: '/rooms/join', headers: as(who), payload: { code: room.inviteCode } });
+    await app.inject({
+      method: 'POST',
+      url: '/rooms/join',
+      headers: as(who),
+      payload: { code: room.inviteCode },
+    });
   await post('settings', { days: 21, speed: 1, combatV6: true });
   await post('start');
   kA = ((await getMap(A)).myKingdomId as string) ?? '';
@@ -71,7 +76,7 @@ async function setup(): Promise<void> {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour');
@@ -84,7 +89,8 @@ afterEach(async () => {
 });
 
 const getMap = async (who = A) =>
-  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json().map as SeasonMapView;
+  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json()
+    .map as SeasonMapView;
 const post = (path: string, payload: object = {}, who = A) =>
   app.inject({ method: 'POST', url: `/rooms/${roomId}/${path}`, headers: as(who), payload });
 const run = () => processDueEvents(db, clock, {});
@@ -92,7 +98,11 @@ const run = () => processDueEvents(db, clock, {});
 async function setGarrison(regionId: string, units: Record<string, number>) {
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
-    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [regionId, u, n]);
+    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
+      regionId,
+      u,
+      n,
+    ]);
 }
 async function attack(units: Record<string, number>, goal: 'occupy' | 'raid' = 'occupy') {
   const r = await post('armies', {
@@ -106,19 +116,27 @@ async function attack(units: Record<string, number>, goal: 'occupy' | 'raid' = '
   return r.json().army as { armyId: string; arrivesAt: number };
 }
 const owner = async (regionId = target) =>
-  (await db.query<{ owner_kingdom_id: string | null }>('select owner_kingdom_id from regions where id = $1', [regionId]))[0]
-    ?.owner_kingdom_id;
+  (
+    await db.query<{ owner_kingdom_id: string | null }>(
+      'select owner_kingdom_id from regions where id = $1',
+      [regionId],
+    )
+  )[0]?.owner_kingdom_id;
 const battles = () =>
-  db.query<{ sim_version: number; seed: string; result: string; log: { sim_version: number; squads: unknown[] } }>(
-    "select sim_version, seed, result, log from battles where kind = 'march'",
-  );
-const total = (c: Record<string, number | undefined>) => Object.values(c).reduce((n: number, v) => n + (v ?? 0), 0);
+  db.query<{
+    sim_version: number;
+    seed: string;
+    result: string;
+    log: { sim_version: number; squads: unknown[] };
+  }>("select sim_version, seed, result, log from battles where kind = 'march'");
+const total = (c: Record<string, number | undefined>) =>
+  Object.values(c).reduce((n: number, v) => n + (v ?? 0), 0);
 async function ownTargetForB(withNeighbour: boolean): Promise<string | null> {
   await db.query("update regions set owner_kingdom_id = $1, terrain = 'forest' where id = $2", [kB, target]);
   if (!withNeighbour) return null;
   const [n] = await db.query<{ id: string }>(
     `select o.id from region_adjacency a join regions o on o.id = case when a.region_a = $1 then a.region_b else a.region_a end
-     where $1 in (a.region_a, a.region_b) and o.id <> $2 and o.owner_kingdom_id is null order by o.id limit 1`,
+     where $1 in (a.region_a, a.region_b) and o.id <> $2 and o.owner_kingdom_id is null order by o.map_x, o.map_y limit 1`,
     [target, home],
   );
   if (!n) throw new Error('no second neighbour');
@@ -134,7 +152,8 @@ describe('terrain mapping and bandit scaling (shared)', () => {
     expect(v6BattleTerrain('mountain')).toBe('mountain');
     expect(v6BattleTerrain('river')).toBe('river');
     expect(v6BattleTerrain('gold_mine')).toBe('mountain');
-    for (const t of ['pasture', 'ruins', 'great_citadel', 'nonsense', undefined, null]) expect(v6BattleTerrain(t)).toBe('plain');
+    for (const t of ['pasture', 'ruins', 'great_citadel', 'nonsense', undefined, null])
+      expect(v6BattleTerrain(t)).toBe('plain');
   });
   it('scales neutral bandits to 35..90 soldiers in active unit types', () => {
     for (const old of [
@@ -156,11 +175,13 @@ describe('terrain mapping and bandit scaling (shared)', () => {
 describe('Tactical Ranks arrival resolution', () => {
   it('persists an expedition exactly once, keeps losses free, and rejects early gear', async () => {
     await setup();
+    // The ruin's seed holds the random season id, so this army must win on any seed (40 of 40 sampled).
     const strongRoster = async () =>
-      toCombatRanksSide(
-        autoFormationRanks({ shieldbearer: 30, cavalry: 35, archer: 35 }, 'plain', 'flank'),
-        { shieldbearer: 4, cavalry: 4, archer: 4 },
-      );
+      toCombatRanksSide(autoFormationRanks({ shieldbearer: 50, archer: 50 }, 'plain'), {
+        shieldbearer: 4,
+        cavalry: 4,
+        archer: 4,
+      });
     await expect(resolveExpedition(db, kA, 'djinn_crucible', 0, clock, strongRoster)).rejects.toMatchObject({
       code: 'unit_unavailable',
     });
@@ -180,7 +201,9 @@ describe('Tactical Ranks arrival resolution', () => {
       trapCharges: { quicksand_sigil: 1 },
     });
     expect((await getMap(B)).expedition).toMatchObject({ charges: 2, unlockedRelics: [] });
-    expect((await post('expedition', { revision: 2, action: { kind: 'equip', relic: 'iron_tether' } })).statusCode).toBe(409);
+    expect(
+      (await post('expedition', { revision: 2, action: { kind: 'equip', relic: 'iron_tether' } })).statusCode,
+    ).toBe(409);
     expect(await db.query("select id from battles where kind = 'training'")).toHaveLength(2);
     if (!state) throw new Error('no state');
     expect(computeExpeditionCharges(state.charges, state.updatedAtMs, clock + 12 * HOUR).charges).toBe(2);
@@ -213,7 +236,8 @@ describe('Tactical Ranks arrival resolution', () => {
     expect((await equip(B, 'mirage_veil')).statusCode).toBe(200);
     // Place trap via the real expedition command
     expect(
-      (await post('expedition', { revision: 1, action: { kind: 'place_trap', regionId: target, trap } }, B)).statusCode,
+      (await post('expedition', { revision: 1, action: { kind: 'place_trap', regionId: target, trap } }, B))
+        .statusCode,
     ).toBe(200);
     expect((await getMap(B)).expedition?.trapCharges.quicksand_sigil).toBe(0);
 
@@ -235,7 +259,9 @@ describe('Tactical Ranks arrival resolution', () => {
         loadout: { attackerRelic: 'iron_tether', defenderRelic: 'mirage_veil', defenderTrap: trap },
       },
     });
-    expect(await db.query('select defence_trap from regions where id = $1', [target])).toEqual([{ defence_trap: null }]);
+    expect(await db.query('select defence_trap from regions where id = $1', [target])).toEqual([
+      { defence_trap: null },
+    ]);
     for (const who of [A, B]) {
       const replay = await app.inject({ method: 'GET', url: `/battles/${stored.id}`, headers: as(who) });
       expect(replay.statusCode).toBe(200);
@@ -286,7 +312,10 @@ describe('Tactical Ranks arrival resolution', () => {
     const left = await regionTroops(db, target);
     expect(total(left)).toBeGreaterThan(0);
     expect(left.archer ?? 0).toBe(0);
-    const [r] = await db.query<{ protected_until: Date }>('select protected_until from regions where id = $1', [target]);
+    const [r] = await db.query<{ protected_until: Date }>(
+      'select protected_until from regions where id = $1',
+      [target],
+    );
     expect(r?.protected_until.getTime()).toBe(clock + HOUR);
     expect(total(await armyUnits(db, army.armyId))).toBe(0);
   });
@@ -296,9 +325,9 @@ describe('Tactical Ranks arrival resolution', () => {
     await setGarrison(home, { swordsman: 50, archer: 30 });
     await setGarrison(target, { halberdier: 40, shieldbearer: 30 });
     const army = await attack({ swordsman: 50, archer: 30 });
-    const [{ terrain }] = (await db.query<{ terrain: string }>('select terrain from regions where id = $1', [target])) as [
-      { terrain: string },
-    ];
+    const [{ terrain }] = (await db.query<{ terrain: string }>('select terrain from regions where id = $1', [
+      target,
+    ])) as [{ terrain: string }];
     const battleTerrain = v6BattleTerrain(terrain);
     const defence = await resolveRegionDefenceV6(db, target);
     const atk = await resolveArmyAttackV6(db, army.armyId, kA, battleTerrain);
@@ -334,7 +363,10 @@ describe('Tactical Ranks arrival resolution', () => {
     expect(defenceCount).toBe(Math.min(100, total(troops)));
     const [a] = await db.query<{ status: string }>('select status from armies where id = $1', [army.armyId]);
     expect(['returning', 'done']).toContain(a?.status);
-    const [r] = await db.query<{ protected_until: Date }>('select protected_until from regions where id = $1', [target]);
+    const [r] = await db.query<{ protected_until: Date }>(
+      'select protected_until from regions where id = $1',
+      [target],
+    );
     expect(r?.protected_until.getTime()).toBe(clock + HOUR);
   });
 
@@ -363,7 +395,10 @@ describe('Tactical Ranks arrival resolution', () => {
   it('the reserve is lost when no connected own region exists', async () => {
     await setup();
     await ownTargetForB(false);
-    await db.query('update regions set owner_kingdom_id = null where owner_kingdom_id = $1 and id <> $2', [kB, target]);
+    await db.query('update regions set owner_kingdom_id = null where owner_kingdom_id = $1 and id <> $2', [
+      kB,
+      target,
+    ]);
     await setGarrison(home, { cavalry: 60, swordsman: 40 });
     await setGarrison(target, { archer: 120 });
     const army = await attack({ cavalry: 60, swordsman: 40 });
@@ -388,7 +423,10 @@ describe('Tactical Ranks arrival resolution', () => {
     await setGarrison(target, { archer: 15 });
     const army = await attack({ swordsman: 100 });
     const until = army.arrivesAt + 2 * HOUR;
-    await db.query('update regions set protected_until = $2 where id = $1', [target, new Date(until).toISOString()]);
+    await db.query('update regions set protected_until = $2 where id = $1', [
+      target,
+      new Date(until).toISOString(),
+    ]);
     clock = army.arrivesAt;
     await run();
     expect(await battles()).toHaveLength(0);
@@ -412,7 +450,9 @@ describe('Tactical Ranks arrival resolution', () => {
     await run();
     const [a] = await db.query<{ status: string }>('select status from armies where id = $1', [army.armyId]);
     if (a?.status === 'returning') {
-      const [ret] = await db.query<{ arrives_at: Date }>('select arrives_at from armies where id = $1', [army.armyId]);
+      const [ret] = await db.query<{ arrives_at: Date }>('select arrives_at from armies where id = $1', [
+        army.armyId,
+      ]);
       clock = (ret?.arrives_at.getTime() ?? clock) + 1;
       await run();
     }
@@ -423,7 +463,10 @@ describe('Tactical Ranks arrival resolution', () => {
       [kA, home],
     );
     const inGarrison = (
-      await db.query<{ n: number }>('select coalesce(sum(count), 0)::int as n from garrisons where region_id = $1', [home])
+      await db.query<{ n: number }>(
+        'select coalesce(sum(count), 0)::int as n from garrisons where region_id = $1',
+        [home],
+      )
     )[0]?.n;
     expect(inGarrison).toBeLessThanOrEqual(150);
     expect(total(homeTroops)).toBe((inGarrison ?? 0) + (free?.n ?? 0));
@@ -461,20 +504,38 @@ describe('Tactical Ranks preview (read-only)', () => {
       { unit: 'shieldbearer', count: 20, rows: 4, x: 160, y: 340 },
       { unit: 'archer', count: 15, rows: 3, x: 240, y: 450 },
     ];
-    const inline = await post('preview-v6', { mine: { squads: draft }, against: { comp: { archer: 20 } }, seeds: 3 });
+    const inline = await post('preview-v6', {
+      mine: { squads: draft },
+      against: { comp: { archer: 20 } },
+      seeds: 3,
+    });
     expect(inline.statusCode).toBe(200);
     expect(inline.json().preview.games).toBe(3);
     expect(inline.json().preview.mine).toEqual({ shieldbearer: 20, archer: 15 });
     expect(
-      (await post('preview-v6', { mine: { squads: [{ unit: 'archer', count: 10, rows: 2, x: 200, y: 100 }] }, against: { comp: { archer: 10 } } })).statusCode,
+      (
+        await post('preview-v6', {
+          mine: { squads: [{ unit: 'archer', count: 10, rows: 2, x: 200, y: 100 }] },
+          against: { comp: { archer: 10 } },
+        })
+      ).statusCode,
     ).toBe(400);
-    expect((await post('preview-v6', { mine: { squads: [] }, against: { comp: { archer: 10 } } })).statusCode).toBe(400);
+    expect(
+      (await post('preview-v6', { mine: { squads: [] }, against: { comp: { archer: 10 } } })).statusCode,
+    ).toBe(400);
     expect(await counts()).toEqual(before);
-    expect((await post('preview-v6', { mine: { regionId: kB }, against: { comp: { archer: 10 } } })).statusCode).toBe(403);
-    expect((await post('preview-v6', { mine: { regionId: home }, against: { comp: { archer: 101 } } })).statusCode).toBe(400);
+    expect(
+      (await post('preview-v6', { mine: { regionId: kB }, against: { comp: { archer: 10 } } })).statusCode,
+    ).toBe(403);
+    expect(
+      (await post('preview-v6', { mine: { regionId: home }, against: { comp: { archer: 101 } } })).statusCode,
+    ).toBe(400);
     let limited = 0;
     for (let i = 0; i < 8; i++)
-      if ((await post('preview-v6', { mine: { regionId: home }, against: { comp: { archer: 10 } }, seeds: 1 })).statusCode === 429)
+      if (
+        (await post('preview-v6', { mine: { regionId: home }, against: { comp: { archer: 10 } }, seeds: 1 }))
+          .statusCode === 429
+      )
         limited++;
     expect(limited).toBeGreaterThan(0);
   });

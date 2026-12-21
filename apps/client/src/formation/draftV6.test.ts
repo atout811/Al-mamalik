@@ -40,7 +40,9 @@ describe('autoDraftV6 (Tactical Ranks)', () => {
     expect(d.squads.length).toBeGreaterThan(0);
     expect(d.squads.length).toBeLessThanOrEqual(FORMATION_V6.maxSquads);
     expect(deployedTotal(d)).toBe(100);
-    expect(validateFormationRanks({ squads: d.squads, kind: 'defence', terrain: 'plain', available: ROSTER })).toBeNull();
+    expect(
+      validateFormationRanks({ squads: d.squads, kind: 'defence', terrain: 'plain', available: ROSTER }),
+    ).toBeNull();
     expect(totalReserveCount(d, ROSTER)).toBe(40);
   });
 
@@ -49,7 +51,9 @@ describe('autoDraftV6 (Tactical Ranks)', () => {
     const d = autoDraftV6(small, 'mountain', 'shield_wall');
     expect(deployedTotal(d)).toBe(22);
     expect(totalReserveCount(d, small)).toBe(0);
-    expect(validateFormationRanks({ squads: d.squads, kind: 'defence', terrain: 'mountain', available: small })).toBeNull();
+    expect(
+      validateFormationRanks({ squads: d.squads, kind: 'defence', terrain: 'mountain', available: small }),
+    ).toBeNull();
   });
 });
 
@@ -67,7 +71,9 @@ describe('squad reshape, split, disband, count and orders', () => {
     if (moved.ok) {
       expect(moved.draft.squads[0]!.x).toBe(160);
       expect(moved.draft.squads[0]!.y).toBe(375);
-      expect(validateFormationRanks({ squads: moved.draft.squads, kind: 'defence', terrain: 'plain' })).toBeNull();
+      expect(
+        validateFormationRanks({ squads: moved.draft.squads, kind: 'defence', terrain: 'plain' }),
+      ).toBeNull();
     }
     const turned = reshapeDraftSquad(base, 0, base.squads[0]!, 'turn', 24, 0, 'plain');
     expect(turned.ok).toBe(true);
@@ -83,7 +89,9 @@ describe('squad reshape, split, disband, count and orders', () => {
     if (sp.ok) {
       expect(sp.draft.squads).toHaveLength(3);
       expect(deployedTotal(sp.draft)).toBe(36);
-      expect(validateFormationRanks({ squads: sp.draft.squads, kind: 'defence', terrain: 'plain' })).toBeNull();
+      expect(
+        validateFormationRanks({ squads: sp.draft.squads, kind: 'defence', terrain: 'plain' }),
+      ).toBeNull();
     }
     const tiny: DraftV6 = { squads: [{ unit: 'archer', count: 8, rows: 2, x: 200, y: 450 }] };
     expect(splitDraftSquad(tiny, 0, 'plain')).toMatchObject({ ok: false, reason: 'min_squad' });
@@ -112,7 +120,14 @@ describe('squad reshape, split, disband, count and orders', () => {
     if (dep.ok) {
       expect(dep.draft.squads).toHaveLength(3);
       expect(reserveOf(dep.draft, avail).cavalry).toBeUndefined();
-      expect(validateFormationRanks({ squads: dep.draft.squads, kind: 'defence', terrain: 'plain', available: avail })).toBeNull();
+      expect(
+        validateFormationRanks({
+          squads: dep.draft.squads,
+          kind: 'defence',
+          terrain: 'plain',
+          available: avail,
+        }),
+      ).toBeNull();
     }
   });
 });
@@ -123,7 +138,9 @@ describe('templates and hit testing', () => {
     const small: CountsV6 = { shieldbearer: 15, archer: 12 };
     const d = draftFromTemplateV6(tpl, small, 'forest');
     expect(deployedTotal(d)).toBe(27);
-    expect(validateFormationRanks({ squads: d.squads, kind: 'defence', terrain: 'forest', available: small })).toBeNull();
+    expect(
+      validateFormationRanks({ squads: d.squads, kind: 'defence', terrain: 'forest', available: small }),
+    ).toBeNull();
   });
 
   it('sameDraftV6 and squadAtPoint behave consistently', () => {

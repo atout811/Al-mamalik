@@ -54,7 +54,11 @@ async function kingdomProgress(tx: Queryable, id: string, at: number) {
   return { progress: row.expedition ?? newExpedition(start), era };
 }
 
-export async function readExpedition(tx: Queryable, id: string, at: number): Promise<ExpeditionView | undefined> {
+export async function readExpedition(
+  tx: Queryable,
+  id: string,
+  at: number,
+): Promise<ExpeditionView | undefined> {
   const state = await kingdomProgress(tx, id, at);
   if (!state) return undefined;
   const rows = await tx.query<{ id: string; defence_trap: unknown }>(
@@ -168,7 +172,8 @@ export async function resolveExpedition(
     const next = spendExpeditionCharge(progress.charges, progress.updatedAtMs, at);
     if (!next || progress.revision !== revision) throw new ApiError(409, 'expedition_changed');
     const attacker = await roster(tx);
-    if (attacker.some((s) => !era.unlockedUnits.includes(s.unit))) throw new ApiError(409, 'unit_unavailable');
+    if (attacker.some((s) => !era.unlockedUnits.includes(s.unit)))
+      throw new ApiError(409, 'unit_unavailable');
     const attackerRelic = era.trapsAndRelicsOpen ? equipped(progress) : null;
     // One immutable seed per puzzle in this season. Retries cannot reroll a formation.
     const seed = `ruin:${seasonId}:${puzzle.id}`;
@@ -202,7 +207,8 @@ export async function resolveExpedition(
       progress.charges = next.charges;
       progress.updatedAtMs = next.updatedAtMs;
       if (!progress.clearedRuins.includes(puzzle.id)) progress.clearedRuins.push(puzzle.id);
-      if (!progress.unlockedRelics.includes(puzzle.rewardRelic)) progress.unlockedRelics.push(puzzle.rewardRelic);
+      if (!progress.unlockedRelics.includes(puzzle.rewardRelic))
+        progress.unlockedRelics.push(puzzle.rewardRelic);
       if (puzzle.trap) {
         const key = puzzle.trap.id;
         progress.trapCharges[key] = (progress.trapCharges[key] ?? 0) + puzzle.rewardTrapCharges;
@@ -240,7 +246,12 @@ export async function readCombatLoadout(
   const state = await kingdomProgress(tx, id, at);
   if (!state?.era.trapsAndRelicsOpen) return {};
   const attackerRelic = armyId
-    ? (await tx.query<{ march_relic: RelicId | null }>('select march_relic from armies where id = $1 and kingdom_id = $2', [armyId, id]))[0]?.march_relic
+    ? (
+        await tx.query<{ march_relic: RelicId | null }>(
+          'select march_relic from armies where id = $1 and kingdom_id = $2',
+          [armyId, id],
+        )
+      )[0]?.march_relic
     : equipped(state.progress);
   const own: CombatRanksLoadout = attackerRelic ? { attackerRelic } : {};
   if (!consume || !defenderId || !regionId) return own;

@@ -318,7 +318,12 @@ export class FormationSceneRanks extends Phaser.Scene {
     w: number,
     h: number,
     label: string,
-    opts: { active?: boolean; disabled?: boolean; tone?: 'gold' | 'teal' | 'red' | 'dark'; onTap: () => void },
+    opts: {
+      active?: boolean;
+      disabled?: boolean;
+      tone?: 'gold' | 'teal' | 'red' | 'dark';
+      onTap: () => void;
+    },
   ) {
     const g = this.addUi(this.add.graphics().setDepth(20));
     const fill = opts.disabled
@@ -369,10 +374,20 @@ export class FormationSceneRanks extends Phaser.Scene {
     // Header chrome
     const bg = this.addUi(this.add.graphics().setDepth(10));
     bg.fillStyle(0x2b2118, 1).fillRect(0, 0, this.w, HEADER_H + PLANS_H);
-    bg.fillStyle(0x2b2118, 1).fillRect(0, this.h - (ACTIONS_H + NOTE_H + FOOTER_H), this.w, ACTIONS_H + NOTE_H + FOOTER_H);
+    bg.fillStyle(0x2b2118, 1).fillRect(
+      0,
+      this.h - (ACTIONS_H + NOTE_H + FOOTER_H),
+      this.w,
+      ACTIONS_H + NOTE_H + FOOTER_H,
+    );
     bg.lineStyle(1, 0x5c422c, 1)
       .lineBetween(0, HEADER_H + PLANS_H, this.w, HEADER_H + PLANS_H)
-      .lineBetween(0, this.h - (ACTIONS_H + NOTE_H + FOOTER_H), this.w, this.h - (ACTIONS_H + NOTE_H + FOOTER_H));
+      .lineBetween(
+        0,
+        this.h - (ACTIONS_H + NOTE_H + FOOTER_H),
+        this.w,
+        this.h - (ACTIONS_H + NOTE_H + FOOTER_H),
+      );
 
     // Close button (top-left)
     this.chip(this.cx0 + 8, 7, 36, 36, '✕', { onTap: () => this.requestClose() });
@@ -394,7 +409,12 @@ export class FormationSceneRanks extends Phaser.Scene {
     const sqCount = this.draft.squads.length;
     const titleStr = this.opts.title || 'التشكيلة';
     const titleTxt = this.addUi(
-      kitText(this, this.cx0 + this.cw / 2, 16, titleStr, { size: 15, bold: true, color: COLORS.cream, align: 'center' })
+      kitText(this, this.cx0 + this.cw / 2, 16, titleStr, {
+        size: 15,
+        bold: true,
+        color: COLORS.cream,
+        align: 'center',
+      })
         .setOrigin(0.5)
         .setDepth(15),
     );
@@ -410,7 +430,12 @@ export class FormationSceneRanks extends Phaser.Scene {
 
     // Row 2: 4 Quick Plans + Templates + Preview
     const planY = HEADER_H + 3;
-    const rowItems: { label: string; active?: boolean; tone?: 'gold' | 'teal' | 'dark'; onTap: () => void }[] = [
+    const rowItems: {
+      label: string;
+      active?: boolean;
+      tone?: 'gold' | 'teal' | 'dark';
+      onTap: () => void;
+    }[] = [
       ...RANKS_QUICK_PLANS.map((p) => ({
         label: p.nameAr,
         active: this.activePlan === p.id,
@@ -426,14 +451,15 @@ export class FormationSceneRanks extends Phaser.Scene {
     const gap = 4;
     const padX = 8;
     const chipW = Math.floor((this.cw - padX * 2 - gap * (rowItems.length - 1)) / rowItems.length);
-    if (!this.opts.coach) rowItems.forEach((it, idx) => {
-      const rx = this.cx0 + this.cw - padX - chipW - idx * (chipW + gap);
-      this.chip(rx, planY, chipW, 32, it.label, {
-        ...(it.active !== undefined ? { active: it.active } : {}),
-        ...(it.tone !== undefined ? { tone: it.tone } : {}),
-        onTap: it.onTap,
+    if (!this.opts.coach)
+      rowItems.forEach((it, idx) => {
+        const rx = this.cx0 + this.cw - padX - chipW - idx * (chipW + gap);
+        this.chip(rx, planY, chipW, 32, it.label, {
+          ...(it.active !== undefined ? { active: it.active } : {}),
+          ...(it.tone !== undefined ? { tone: it.tone } : {}),
+          onTap: it.onTap,
+        });
       });
-    });
 
     // Compute board rect keeping exact 400:540 vertical aspect ratio
     const topY = HEADER_H + PLANS_H + 4;
@@ -504,7 +530,10 @@ export class FormationSceneRanks extends Phaser.Scene {
             .setDepth(20),
         );
       } else {
-        const uw = Math.min(92, Math.floor((this.cw - 16 - 4 * (unitsWithRes.length - 1)) / unitsWithRes.length));
+        const uw = Math.min(
+          92,
+          Math.floor((this.cw - 16 - 4 * (unitsWithRes.length - 1)) / unitsWithRes.length),
+        );
         unitsWithRes.forEach((u, idx) => {
           const rx = this.cx0 + this.cw - 8 - uw - idx * (uw + 4);
           this.chip(rx, actTop, uw, 36, `${V6_UNIT_NAMES[u].nameAr} (${arDigits(res[u] ?? 0)})`, {
@@ -780,7 +809,15 @@ export class FormationSceneRanks extends Phaser.Scene {
     const to = at(focus.to);
     hand.setPosition(from.x, from.y);
     if (this.still) return;
-    this.tweens.add({ targets: hand, x: to.x, y: to.y, duration: 1100, hold: 350, repeatDelay: 300, repeat: -1 });
+    this.tweens.add({
+      targets: hand,
+      x: to.x,
+      y: to.y,
+      duration: 1100,
+      hold: 350,
+      repeatDelay: 300,
+      repeat: -1,
+    });
   }
 
   private coachHand: Phaser.GameObjects.Container | null = null;
@@ -858,7 +895,12 @@ export class FormationSceneRanks extends Phaser.Scene {
   private toField(canvasX: number, canvasY: number): { x: number; y: number } | null {
     const px = canvasX / this.dpr;
     const py = canvasY / this.dpr;
-    if (px < this.bx - 16 || px > this.bx + this.bw + 16 || py < this.by - 16 || py > this.by + this.bh + 16) {
+    if (
+      px < this.bx - 16 ||
+      px > this.bx + this.bw + 16 ||
+      py < this.by - 16 ||
+      py > this.by + this.bh + 16
+    ) {
       return null;
     }
     return {
@@ -957,7 +999,15 @@ export class FormationSceneRanks extends Phaser.Scene {
 
     const dx = pt.x - this.drag.startFx;
     const dy = pt.y - this.drag.startFy;
-    const res = reshapeDraftSquad(this.draft, this.drag.index, this.drag.startSquad, this.drag.mode, dx, dy, terrain);
+    const res = reshapeDraftSquad(
+      this.draft,
+      this.drag.index,
+      this.drag.startSquad,
+      this.drag.mode,
+      dx,
+      dy,
+      terrain,
+    );
     if (res.ok) {
       this.activePlan = null;
       this.draft = res.draft;
@@ -1057,7 +1107,12 @@ export class FormationSceneRanks extends Phaser.Scene {
       c.strokeStyle = 'rgba(242,193,78,0.40)';
       c.lineWidth = 1.2;
       c.setLineDash([4, 4]);
-      c.strokeRect(Math.max(xMin, z.xMin), z.yMin, Math.min(xMax, z.xMax) - Math.max(xMin, z.xMin), z.yMax - z.yMin);
+      c.strokeRect(
+        Math.max(xMin, z.xMin),
+        z.yMin,
+        Math.min(xMax, z.xMax) - Math.max(xMin, z.xMin),
+        z.yMax - z.yMin,
+      );
       c.restore();
       drawTrapMarker(c, trap, trap.x, trap.y, this.drag?.kind === 'trap', false);
     }

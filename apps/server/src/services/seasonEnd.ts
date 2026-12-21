@@ -187,7 +187,10 @@ export async function completeSeasonEnd(
     attacker_kingdom_id: string;
     defender_kingdom_id: string | null;
     result: string;
-    summary: { attacker?: { lost?: number | Record<string, number> }; defender?: { lost?: number | Record<string, number> } } | null;
+    summary: {
+      attacker?: { lost?: number | Record<string, number> };
+      defender?: { lost?: number | Record<string, number> };
+    } | null;
     occupied: boolean;
     region_name: string;
     fought_at: Date;

@@ -28,7 +28,13 @@ export async function renderV6(
   endAt: number,
   outDir: string,
 ): Promise<string> {
-  const battles = await db.query<{ day: number; result: string; goal: string; effect: Record<string, unknown> | null; defender: string | null }>(
+  const battles = await db.query<{
+    day: number;
+    result: string;
+    goal: string;
+    effect: Record<string, unknown> | null;
+    defender: string | null;
+  }>(
     `select floor(extract(epoch from (b.fought_at - s.starts_at)) / 86400)::int + 1 as day, b.result, b.goal, b.effect,
             b.defender_kingdom_id as defender
      from battles b join seasons s on s.id = b.season_id where b.season_id = $1 and b.kind = 'march'`,

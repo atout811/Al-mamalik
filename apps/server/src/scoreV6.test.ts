@@ -4,12 +4,11 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { SeasonMapView } from '@mamalik/shared';
+import type { JournalScoreRow, ScoreV6View, SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { setBattleSeedSource } from './services/battles.ts';
 import { processDueEvents } from './services/events.ts';
-import { armyUnits, regionTroops } from './services/armyRoster.ts';
 import { gatherRanking } from './services/journal.ts';
 import { awardObjective, completeScoreRead, rankingV6 } from './services/scoreV6.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -35,7 +34,8 @@ let target = '';
 const post = (path: string, payload: object = {}, who = A) =>
   app.inject({ method: 'POST', url: `/rooms/${roomId}/${path}`, headers: as(who), payload });
 const getMap = async (who = A) =>
-  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json().map as SeasonMapView;
+  (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json()
+    .map as SeasonMapView;
 
 async function setup(combatV6 = true): Promise<void> {
   clock = T0;
@@ -55,7 +55,12 @@ async function setup(combatV6 = true): Promise<void> {
   ).json().room as { id: string; inviteCode: string };
   roomId = room.id;
   for (const who of [B, C])
-    await app.inject({ method: 'POST', url: '/rooms/join', headers: as(who), payload: { code: room.inviteCode } });
+    await app.inject({
+      method: 'POST',
+      url: '/rooms/join',
+      headers: as(who),
+      payload: { code: room.inviteCode },
+    });
   await post('settings', { days: 21, speed: 1, ...(combatV6 ? { combatV6: true } : {}) });
   await post('start');
   kA = ((await getMap(A)).myKingdomId as string) ?? '';
@@ -65,7 +70,7 @@ async function setup(combatV6 = true): Promise<void> {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour');
@@ -76,7 +81,6 @@ afterEach(async () => {
   setBattleSeedSource(null);
   await db?.close();
 });
-
 
 const rows = (kind?: string) =>
   db.query<{ kingdom_id: string; kind: string; points: number; cairo_day: string; ref: string | null }>(
@@ -91,21 +95,28 @@ async function boost(kingdomId: string, points: number) {
     [kingdomId, `seed-${seedN++}`, points, new Date(T0).toISOString()],
   );
 }
-const seasonId = async () => (await db.query<{ id: string }>('select id from seasons limit 1'))[0]!.id;
+const seasonId = async () =>
+  ((await db.query<{ id: string }>('select id from seasons limit 1'))[0] as { id: string }).id;
 const lastBattle = async () =>
-  (await db.query<{ result: string; effect: Record<string, unknown> }>('select result, effect from battles order by fought_at desc limit 1'))[0];
+  (
+    await db.query<{ result: string; effect: Record<string, unknown> }>(
+      'select result, effect from battles order by fought_at desc limit 1',
+    )
+  )[0];
 async function setGarrison(regionId: string, units: Record<string, number>) {
   await db.query('delete from garrisons where region_id = $1', [regionId]);
   for (const [u, n] of Object.entries(units))
-    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [regionId, u, n]);
+    await db.query('insert into garrisons (region_id, unit_type, count) values ($1, $2, $3)', [
+      regionId,
+      u,
+      n,
+    ]);
 }
 async function giveToB(core: boolean) {
-  await db.query('update regions set owner_kingdom_id = $1, core_of_kingdom_id = $3, terrain = $4 where id = $2', [
-    kB,
-    target,
-    core ? kB : null,
-    'forest',
-  ]);
+  await db.query(
+    'update regions set owner_kingdom_id = $1, core_of_kingdom_id = $3, terrain = $4 where id = $2',
+    [kB, target, core ? kB : null, 'forest'],
+  );
 }
 async function attack(units: Record<string, number> = { swordsman: 12 }) {
   const r = await post('armies', { fromRegionId: home, targetRegionId: target, units, goal: 'occupy' });
@@ -120,7 +131,13 @@ const pinStock = (at: number) =>
     [kB, new Date(at).toISOString()],
   );
 const shieldOf = async () =>
-  (await db.query<{ s: Date | null }>('select core_loot_shield_until as s from kingdoms where id = $1', [kB]))[0]!.s;
+  (
+    (
+      await db.query<{ s: Date | null }>('select core_loot_shield_until as s from kingdoms where id = $1', [
+        kB,
+      ])
+    )[0] as { s: Date | null }
+  ).s;
 const T_HOLD = Date.UTC(2026, 11, 1, 20); // 22:00 Cairo on day 1
 const T_TREATY = Date.UTC(2026, 11, 1, 21, 59);
 
@@ -140,18 +157,29 @@ describe('objectives from battles (combatV6)', () => {
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kingdom_id: kA, points: 15 });
     // Step 8: the replay read tells each side what this battle paid it (A got 15, B nothing).
-    const battleId = (await db.query<{ id: string }>('select id from battles order by fought_at desc limit 1'))[0]!.id;
+    const battleId = (
+      (await db.query<{ id: string }>('select id from battles order by fought_at desc limit 1'))[0] as {
+        id: string;
+      }
+    ).id;
     const replayOf = async (who: string) =>
       (await app.inject({ method: 'GET', url: `/battles/${battleId}`, headers: as(who) })).json().battle;
     expect((await replayOf(A)).objectives).toEqual([{ kind: 'ranked_win', points: 15 }]);
     expect((await replayOf(B)).objectives).toBeUndefined();
     // The occupation changed the ranks afterwards, but the award used the rank before the fight.
     // A second ranked win on the same day is refused.
-    expect(await awardObjective(db, { seasonId: await seasonId(), kingdomId: kA, kind: 'ranked_win', at: clock })).toBe(false);
+    expect(
+      await awardObjective(db, { seasonId: await seasonId(), kingdomId: kA, kind: 'ranked_win', at: clock }),
+    ).toBe(false);
     expect(await rows('ranked_win')).toHaveLength(1);
     // ...and a new day pays again.
     expect(
-      await awardObjective(db, { seasonId: await seasonId(), kingdomId: kA, kind: 'ranked_win', at: clock + 86_400_000 }),
+      await awardObjective(db, {
+        seasonId: await seasonId(),
+        kingdomId: kA,
+        kind: 'ranked_win',
+        at: clock + 86_400_000,
+      }),
     ).toBe(true);
   });
 
@@ -192,7 +220,9 @@ describe('objectives from battles (combatV6)', () => {
     const got = await rows('repel');
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ kingdom_id: kB, points: 10 });
-    expect(await awardObjective(db, { seasonId: await seasonId(), kingdomId: kB, kind: 'repel', at: clock })).toBe(false);
+    expect(
+      await awardObjective(db, { seasonId: await seasonId(), kingdomId: kB, kind: 'repel', at: clock }),
+    ).toBe(false);
   });
 
   it('bandit land pays no objective', async () => {
@@ -223,7 +253,13 @@ describe('objectives from battles (combatV6)', () => {
     await db.query(
       `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, status, proposal_ends_at, accepted_at, ends_at)
        values ($1, $2, $3, 72, 'active', $4, $4, $5)`,
-      [await seasonId(), kA, kC, new Date(T0 - 3_600_000).toISOString(), new Date(T0 + 72 * 3_600_000).toISOString()],
+      [
+        await seasonId(),
+        kA,
+        kC,
+        new Date(T0 - 3_600_000).toISOString(),
+        new Date(T0 + 72 * 3_600_000).toISOString(),
+      ],
     );
     await completeScoreRead(db, { seasonId: await seasonId(), phase: 'treaty' }, T_TREATY);
     const keeps = await rows('treaty_keep');
@@ -248,7 +284,9 @@ describe('daily readings (combatV6)', () => {
     await db.query('update regions set owner_kingdom_id = $1 where id = $2', [kA, target]);
     // A "prize" node: a 3-star site outside any core. (V2 maps store only 4 terrains, so there is no citadel row.)
     await db.query('update region_sites set stars = 3 where region_id = $1', [target]);
-    expect((await db.query('select 1 from region_sites where region_id = $1', [target])).length).toBeGreaterThan(0);
+    expect(
+      (await db.query('select 1 from region_sites where region_id = $1', [target])).length,
+    ).toBeGreaterThan(0);
     clock = T_HOLD;
     await processDueEvents(db, clock, {});
     expect(await rows('key_hold')).toHaveLength(1);
@@ -281,7 +319,13 @@ describe('daily readings (combatV6)', () => {
     await db.query(
       `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, status, proposal_ends_at, accepted_at, ends_at)
        values ($1, $2, $3, 24, 'active', $4, $4, $5)`,
-      [s, kA, kC, new Date(T_TREATY - 3_600_000).toISOString(), new Date(T_TREATY + 23 * 3_600_000).toISOString()],
+      [
+        s,
+        kA,
+        kC,
+        new Date(T_TREATY - 3_600_000).toISOString(),
+        new Date(T_TREATY + 23 * 3_600_000).toISOString(),
+      ],
     );
     await completeScoreRead(db, { seasonId: s, phase: 'treaty' }, T_TREATY);
     await completeScoreRead(db, { seasonId: s, phase: 'treaty' }, T_TREATY);
@@ -297,14 +341,28 @@ describe('live score (combatV6)', () => {
     await setup();
     await boost(kA, 25);
     const r = await gatherRanking(db, await seasonId(), clock);
-    const mine = r.find((x) => x.kingdomId === kA)!;
-    const n = (await db.query<{ n: number }>('select count(*)::int as n from regions where owner_kingdom_id = $1', [kA]))[0]!.n;
+    const mine = r.find((x) => x.kingdomId === kA) as JournalScoreRow;
+    const n = (
+      (
+        await db.query<{ n: number }>('select count(*)::int as n from regions where owner_kingdom_id = $1', [
+          kA,
+        ])
+      )[0] as { n: number }
+    ).n;
     expect(mine.points).toBe(Math.round(10 * Math.sqrt(n)) + 100 + 25);
     expect(mine.rank).toBe(1);
-    expect((await rankingV6(db, await seasonId(), clock)).find((x) => x.kingdomId === kA)?.points).toBe(mine.points);
+    expect((await rankingV6(db, await seasonId(), clock)).find((x) => x.kingdomId === kA)?.points).toBe(
+      mine.points,
+    );
     // Step 8: the map read carries the V6 breakdown, today's four slots and the leaderboard.
-    const sv = (await getMap(A)).scoreV6!;
-    expect(sv).toMatchObject({ points: mine.points, regions: n, land: Math.round(10 * Math.sqrt(n)), capital: 100, ledger: 25 });
+    const sv = (await getMap(A)).scoreV6 as ScoreV6View;
+    expect(sv).toMatchObject({
+      points: mine.points,
+      regions: n,
+      land: Math.round(10 * Math.sqrt(n)),
+      capital: 100,
+      ledger: 25,
+    });
     expect(sv.today.map((o) => [o.slot, o.done])).toEqual([
       ['ranked_win', false],
       ['key_hold', false],
@@ -329,12 +387,15 @@ describe('core loot shield (combatV6)', () => {
     expect((await shieldOf())?.getTime()).toBe(clock + 4 * 3_600_000);
 
     // Second attack, inside the shield (the shield is pinned relative to the arrival so the walk time cannot matter).
-    await db.query("update regions set protected_until = null where id = $1", [target]);
+    await db.query('update regions set protected_until = null where id = $1', [target]);
     await setGarrison(home, { swordsman: 12 });
     await setGarrison(target, { archer: 2 });
     const second = await attack();
     await pinStock(second.arrivesAt);
-    await db.query('update kingdoms set core_loot_shield_until = $2 where id = $1', [kB, new Date(second.arrivesAt + 3_600_000).toISOString()]);
+    await db.query('update kingdoms set core_loot_shield_until = $2 where id = $1', [
+      kB,
+      new Date(second.arrivesAt + 3_600_000).toISOString(),
+    ]);
     clock = second.arrivesAt;
     await processDueEvents(db, clock, {});
     const inside = await lastBattle();
@@ -344,12 +405,15 @@ describe('core loot shield (combatV6)', () => {
     expect(await shieldOf()).toEqual(new Date(second.arrivesAt + 3_600_000)); // not extended by a refused loot
 
     // Third attack, shield over.
-    await db.query("update regions set protected_until = null where id = $1", [target]);
+    await db.query('update regions set protected_until = null where id = $1', [target]);
     await setGarrison(home, { swordsman: 12 });
     await setGarrison(target, { archer: 2 });
     const third = await attack();
     await pinStock(third.arrivesAt);
-    await db.query('update kingdoms set core_loot_shield_until = $2 where id = $1', [kB, new Date(third.arrivesAt - 1).toISOString()]);
+    await db.query('update kingdoms set core_loot_shield_until = $2 where id = $1', [
+      kB,
+      new Date(third.arrivesAt - 1).toISOString(),
+    ]);
     clock = third.arrivesAt;
     await processDueEvents(db, clock, {});
     const after = await lastBattle();

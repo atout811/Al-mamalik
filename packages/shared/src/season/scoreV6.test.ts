@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCORE_V6 } from '../config/points.ts';
-import { rankJournalScores } from '../journal/journal.ts';
+import { rankJournalScores, type JournalScoreRow } from '../journal/journal.ts';
 import {
   holdReadAt,
   isKeySite,
@@ -50,11 +50,31 @@ describe('V6 score numbers', () => {
 describe('V6 removed sources', () => {
   const row = { kingdomId: 'a', name: 'أ', regions: 4, richRegions: 1, battlesWon: 10 };
   it('V5 still pays 5 per battle won and 20/40 per region; V6 does not', () => {
-    const v5 = rankJournalScores([row])[0]!;
+    const v5 = rankJournalScores([row])[0] as JournalScoreRow;
     expect(v5.points).toBe(3 * 20 + 40 + 10 * 5);
-    const v6 = rankScoresV6([{ ...row, ledgerPoints: 0 }])[0]!;
+    const v6 = rankScoresV6([{ ...row, ledgerPoints: 0 }])[0] as {
+      rank: number;
+      points: number;
+      kingdomId: string;
+      name: string;
+      regions: number;
+      richRegions: number;
+      battlesWon: number;
+    };
     expect(v6.points).toBe(20 + 100);
-    expect(rankScoresV6([{ ...row, battlesWon: 0, ledgerPoints: 0 }])[0]!.points).toBe(v6.points);
+    expect(
+      (
+        rankScoresV6([{ ...row, battlesWon: 0, ledgerPoints: 0 }])[0] as {
+          rank: number;
+          points: number;
+          kingdomId: string;
+          name: string;
+          regions: number;
+          richRegions: number;
+          battlesWon: number;
+        }
+      ).points,
+    ).toBe(v6.points);
   });
   it('ranks by points; ties share a rank; leader needs someone below', () => {
     const rows = rankScoresV6([

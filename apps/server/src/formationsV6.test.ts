@@ -70,7 +70,7 @@ async function setup(flag: 'combatV6' | 'combatV5'): Promise<void> {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour');
@@ -96,7 +96,8 @@ async function setGarrison(regionId: string, units: Record<string, number>) {
       n,
     ]);
 }
-const view = async () => (await get(`regions/${home}/formation`)).json().formation as RegionFormationViewRanks;
+const view = async () =>
+  (await get(`regions/${home}/formation`)).json().formation as RegionFormationViewRanks;
 const total = (c: Record<string, number | undefined>) =>
   Object.values(c).reduce((n: number, v) => n + (v ?? 0), 0);
 
@@ -157,7 +158,9 @@ describe('Tactical Ranks region formation: 100 fight, up to 50 wait (150 in the 
       ]),
     ).toBe('formation_bad_cell');
     // Not enough troops of archer
-    expect(await bad([{ unit: 'archer', count: 10, rows: 2, x: 200, y: 450 }])).toBe('formation_not_enough_troops');
+    expect(await bad([{ unit: 'archer', count: 10, rows: 2, x: 200, y: 450 }])).toBe(
+      'formation_not_enough_troops',
+    );
     // Legacy body refused
     expect((await put(`regions/${home}/formation`, { fighters: [] })).statusCode).toBe(400);
     expect((await put(`regions/${home}/formation`, { cells: [] })).statusCode).toBe(400);
@@ -257,7 +260,13 @@ describe('Tactical Ranks attack army', () => {
     await setGarrison(home, { shieldbearer: 40, archer: 30, cavalry: 20 });
     const d = await resolveRegionDefenceV6(db, home);
     const attacker = toCombatRanksSide(autoFormationRanks({ swordsman: 50, archer: 30 }, 'plain'), {});
-    const input = { attacker, defender: d.squads, terrain: 'plain' as const, seed: 's', defenderFortLevel: d.fortLevel };
+    const input = {
+      attacker,
+      defender: d.squads,
+      terrain: 'plain' as const,
+      seed: 's',
+      defenderFortLevel: d.fortLevel,
+    };
     expect(simulateCombatRanks(input).result).toEqual(simulateCombatRanks(input).result);
   });
 });
@@ -277,9 +286,7 @@ describe('Tactical Ranks templates', () => {
     const tid = made.json().id as string;
     const t = made.json().templates[0];
     expect(
-      t.squads
-        .filter((f: { unit: string }) => f.unit === 'swordsman')
-        .map((f: { share: number }) => f.share),
+      t.squads.filter((f: { unit: string }) => f.unit === 'swordsman').map((f: { share: number }) => f.share),
     ).toEqual([0.5, 0.5]);
     expect((await post('formation-templates', { name: 'قديم', cells: [] })).statusCode).toBe(400);
     expect((await put(`regions/${home}/formation/template`, { templateId: tid })).statusCode).toBe(200);

@@ -65,7 +65,11 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
       left,
       right,
     ]);
-    const march = { fromRegionId: a.capitalRegionId, targetRegionId: c.capitalRegionId, units: { swordsman: 5 } };
+    const march = {
+      fromRegionId: a.capitalRegionId,
+      targetRegionId: c.capitalRegionId,
+      units: { swordsman: 5 },
+    };
     expect((await call(a, 'armies/preview', march)).statusCode).toBe(409);
     const passage = { kind: 'passage', purpose: 'offensive', hours: 24, price: 0 };
     const offerPass = await call(a, 'agreements', { otherKingdomId: b.id, terms: passage });

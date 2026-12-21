@@ -37,7 +37,8 @@ export const barracksDef = (level: number, combatV6 = false) => {
   const table = combatV6 ? V6_BARRACKS_LEVELS : BARRACKS_LEVELS;
   return table[Math.min(level, table.length) - 1];
 };
-export const maxBatch = (level: number, combatV6 = false): number => barracksDef(level, combatV6)?.maxBatch ?? 0;
+export const maxBatch = (level: number, combatV6 = false): number =>
+  barracksDef(level, combatV6)?.maxBatch ?? 0;
 /** The def of `unit` in a season; a `combatV6` season uses the V6 table for the seven V6 types. */
 export const trainDef = (unit: StoredUnitId, combatV6 = false): TrainUnitDef =>
   isV6Unit(unit) && (combatV6 || !(ALL_SIM_UNITS as readonly string[]).includes(unit))

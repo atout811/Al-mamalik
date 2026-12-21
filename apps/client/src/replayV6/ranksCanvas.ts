@@ -53,11 +53,7 @@ export function preloadRanksAssets(scene: Phaser.Scene, terrain?: V6xTerrain): v
   scene.load.setPath(prevPath);
 }
 
-export function drawTerrainZones(
-  c: CanvasRenderingContext2D,
-  terrain: V6xTerrain,
-  planning: boolean,
-): void {
+export function drawTerrainZones(c: CanvasRenderingContext2D, terrain: V6xTerrain, planning: boolean): void {
   const spec = BATTLE_SIM_RANKS.terrains[terrain];
   c.save();
   c.direction = 'rtl';
@@ -395,9 +391,8 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
           ? Math.min(1, Math.floor(o.phase * 2))
           : o.clip === 'attack'
             ? Math.min(3, Math.floor(o.phase * 4))
-            : Math.floor(
-                o.timeMs / (o.clip === 'idle' ? 280 : unit === 'cavalry' ? 72 : 110) + j * 0.35,
-              ) % (o.clip === 'walk' ? 6 : 4);
+            : Math.floor(o.timeMs / (o.clip === 'idle' ? 280 : unit === 'cavalry' ? 72 : 110) + j * 0.35) %
+              (o.clip === 'walk' ? 6 : 4);
       const frameName = `${Math.cos(rad) >= 0 ? 'back_' : 'front_'}${o.clip}_${k}`;
       const f = atlas.has(frameName) ? atlas.get(frameName) : atlas.get('front_idle_0');
       const size = unit === 'cavalry' ? 19 : 16;
@@ -447,7 +442,7 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
   if (showLv) {
     c.fillStyle = focus ? '#75410e' : '#ffe694';
     c.font = 'bold 9.5px Cairo, sans-serif';
-    c.fillText(`م${arDigits(o.level!)}`, pillW / 2 - 9, by + 0.5);
+    c.fillText(`م${arDigits(o.level as number)}`, pillW / 2 - 9, by + 0.5);
   }
 
   if (planning && !showOrders && mine && !focus && o.order) {

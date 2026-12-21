@@ -25,10 +25,12 @@ export const DAILY_SCORE_EVENT = 'daily_score';
 const iso = (t: UtcMillis) => new Date(t).toISOString();
 
 export async function scoreClock(q: Queryable, seasonId: string) {
-  const [s] = await q.query<{ starts_at: Date | null; ends_at: Date | null; config: unknown; status: string }>(
-    'select starts_at, ends_at, config, status from seasons where id = $1',
-    [seasonId],
-  );
+  const [s] = await q.query<{
+    starts_at: Date | null;
+    ends_at: Date | null;
+    config: unknown;
+    status: string;
+  }>('select starts_at, ends_at, config, status from seasons where id = $1', [seasonId]);
   if (!s?.starts_at) return null;
   return {
     speed: daySpeed(seasonSettingsFrom(s.config)),
@@ -41,7 +43,14 @@ export async function scoreClock(q: Queryable, seasonId: string) {
 /** Pays one objective unless this player already has that slot today. True when it was paid. */
 export async function awardObjective(
   q: Queryable,
-  a: { seasonId: string; kingdomId: string; kind: ObjectiveKind; at: UtcMillis; ref?: string | null; vsLeader?: boolean },
+  a: {
+    seasonId: string;
+    kingdomId: string;
+    kind: ObjectiveKind;
+    at: UtcMillis;
+    ref?: string | null;
+    vsLeader?: boolean;
+  },
 ): Promise<boolean> {
   const clock = await scoreClock(q, a.seasonId);
   if (!clock) return false;
@@ -66,7 +75,11 @@ export async function awardObjective(
 }
 
 /** Ledger points per kingdom awarded up to `to`. */
-export async function ledgerTotals(q: Queryable, seasonId: string, to: UtcMillis): Promise<Map<string, number>> {
+export async function ledgerTotals(
+  q: Queryable,
+  seasonId: string,
+  to: UtcMillis,
+): Promise<Map<string, number>> {
   const rows = await q.query<{ kingdom_id: string; total: number }>(
     `select kingdom_id, sum(points)::int as total from score_events
      where season_id = $1 and awarded_at <= $2 group by kingdom_id`,
@@ -120,10 +133,23 @@ export async function awardBattleObjectives(
     const def = b.ranks.find((r) => r.kingdomId === b.defenderId);
     if (att && def && def.rank < att.rank) {
       const vsLeader = leaderOfV6(b.ranks)?.kingdomId === b.defenderId;
-      await awardObjective(q, { seasonId: b.seasonId, kingdomId: b.attackerId, kind: 'ranked_win', at: b.at, ref, vsLeader });
+      await awardObjective(q, {
+        seasonId: b.seasonId,
+        kingdomId: b.attackerId,
+        kind: 'ranked_win',
+        at: b.at,
+        ref,
+        vsLeader,
+      });
     }
     if (await isBetrayalWin(q, b.seasonId, b.attackerId, b.defenderId, b.at, b.battleId))
-      await awardObjective(q, { seasonId: b.seasonId, kingdomId: b.attackerId, kind: 'betrayal_win', at: b.at, ref });
+      await awardObjective(q, {
+        seasonId: b.seasonId,
+        kingdomId: b.attackerId,
+        kind: 'betrayal_win',
+        at: b.at,
+        ref,
+      });
   } else {
     await awardObjective(q, { seasonId: b.seasonId, kingdomId: b.defenderId, kind: 'repel', at: b.at, ref });
   }
@@ -214,7 +240,13 @@ export async function completeScoreRead(
       [seasonId],
     );
     for (const h of holders)
-      await awardObjective(q, { seasonId, kingdomId: h.owner, kind: 'key_hold', at: firesAt, ref: h.region_id });
+      await awardObjective(q, {
+        seasonId,
+        kingdomId: h.owner,
+        kind: 'key_hold',
+        at: firesAt,
+        ref: h.region_id,
+      });
   } else {
     const minMs = (SCORE_V6.treatyMinActiveHours * 3_600_000) / clock.speed;
     const pacts = await q.query<{ id: string; proposer_id: string; recipient_id: string }>(
@@ -255,6 +287,11 @@ export async function scoreViewV6(
     capital: SCORE_V6.independentCapital,
     ledger,
     today: todayObjectivesV6(rows),
-    board: ranking.map((r) => ({ rank: r.rank, name: r.name, points: r.points, mine: r.kingdomId === kingdomId })),
+    board: ranking.map((r) => ({
+      rank: r.rank,
+      name: r.name,
+      points: r.points,
+      mine: r.kingdomId === kingdomId,
+    })),
   };
 }

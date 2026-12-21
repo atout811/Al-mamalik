@@ -1,6 +1,6 @@
 ---
 name: game-designer
-description: "Independent game design reviewer for Al-Mamalik. Use for whole-game reviews of the core loop, decisions, politics, comeback, boredom and emergent stories. Read-only; returns evidence-backed findings to the main session."
+description: 'Independent game design reviewer for Al-Mamalik. Use for whole-game reviews of the core loop, decisions, politics, comeback, boredom and emergent stories. Read-only; returns evidence-backed findings to the main session.'
 kind: local
 tools:
   - read_file

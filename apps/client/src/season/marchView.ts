@@ -414,7 +414,7 @@ export function capCounts(counts: SimCounts, cap: number): SimCounts {
     out[u] = (out[u] ?? 0) - 1;
     extra--;
   }
-  for (const u of allUnitsNow()) if ((out[u] ?? 0) <= 0) delete out[u];
+  for (const u of allUnitsNow()) if ((out[u] ?? 0) <= 0) Reflect.deleteProperty(out, u);
   return out;
 }
 

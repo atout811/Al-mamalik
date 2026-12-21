@@ -20,9 +20,17 @@ import {
 } from '@mamalik/shared';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import { resultCardV6, shareMessageV6 } from './resultV6.ts';
-import { breakdownLine, objectiveRows, scoreSummary } from './scoreViewV6.ts';
+import { breakdownLine, objectiveRows, scoreSummary, type ObjectiveRow } from './scoreViewV6.ts';
 
-const f = autoFormationV6({ shieldbearer: 2, swordsman: 2, halberdier: 2, cavalry: 2, archer: 2, sapper: 1, hakim: 1 });
+const f = autoFormationV6({
+  shieldbearer: 2,
+  swordsman: 2,
+  halberdier: 2,
+  cavalry: 2,
+  archer: 2,
+  sapper: 1,
+  hakim: 1,
+});
 const fought = simulateCombatHex({
   attacker: toCombatV6Side(f, {}, 'attacker'),
   defender: toCombatV6Side(f, {}, 'defender'),
@@ -30,7 +38,10 @@ const fought = simulateCombatHex({
   seed: 'replay-test',
 });
 const log: CombatHexLog = fought.log;
-const view = (effect: BattleReplayView['effect'], over: Partial<BattleReplayView> = {}): BattleReplayView => ({
+const view = (
+  effect: BattleReplayView['effect'],
+  over: Partial<BattleReplayView> = {},
+): BattleReplayView => ({
   id: 'b1',
   kind: 'march',
   regionName: 'مرج التين',
@@ -51,14 +62,24 @@ describe('Hex replay card and effects', () => {
     expect(isCombatHexLog({ sim_version: 10, frames: [] })).toBe(false);
 
     const ranksOut = simulateCombatRanks({
-      attacker: toCombatRanksSide(autoFormationRanks({ shieldbearer: 30, cavalry: 30, archer: 20 }, 'plain', 'flank'), {}),
-      defender: toCombatRanksSide(autoFormationRanks({ shieldbearer: 30, halberdier: 25, archer: 25 }, 'plain', 'balanced'), {}),
+      attacker: toCombatRanksSide(
+        autoFormationRanks({ shieldbearer: 30, cavalry: 30, archer: 20 }, 'plain', 'flank'),
+        {},
+      ),
+      defender: toCombatRanksSide(
+        autoFormationRanks({ shieldbearer: 30, halberdier: 25, archer: 25 }, 'plain', 'balanced'),
+        {},
+      ),
       terrain: 'plain',
       seed: 'ranks-replay-test',
     });
     expect(isCombatRanksLog(ranksOut.log)).toBe(true);
     expect(isCombatHexLog(ranksOut.log)).toBe(false);
-    const ranksCard = resultCardV6(view({}, { log: ranksOut.log, winner: ranksOut.result.winner }), ranksOut.log, 'attacker');
+    const ranksCard = resultCardV6(
+      view({}, { log: ranksOut.log, winner: ranksOut.result.winner }),
+      ranksOut.log,
+      'attacker',
+    );
     expect(ranksCard.whyLines.length).toBeGreaterThan(0);
     expect(ranksCard.mine.routedSurvivors).toBeTypeOf('number');
   });
@@ -74,16 +95,18 @@ describe('Hex replay card and effects', () => {
     expect(shielded).toContain('الغنيمة محمية: مفيش غنيمة');
     expect(shielded.some((l) => l.startsWith('غنيمة'))).toBe(false);
     expect(ev({ loot: { gold: 30 } }, 'defender')).toContain('اتسرق: ٣٠ دهب');
-    expect(effectLinesV6({ role: 'attacker', winner: 'attacker', goal: null, effect: {}, kind: 'training' })).toEqual([
-      'تدريب: مفيش خسارة ولا غنيمة',
-    ]);
+    expect(
+      effectLinesV6({ role: 'attacker', winner: 'attacker', goal: null, effect: {}, kind: 'training' }),
+    ).toEqual(['تدريب: مفيش خسارة ولا غنيمة']);
   });
 
   it('objectives from the ledger', () => {
-    expect(objectiveLinesV6([{ kind: 'ranked_win', points: 15 }, { kind: 'repel', points: 10 }])).toEqual([
-      '١٥ نقطة · كسبت على حد أعلى منك',
-      '١٠ نقطة · صديت هجوم',
-    ]);
+    expect(
+      objectiveLinesV6([
+        { kind: 'ranked_win', points: 15 },
+        { kind: 'repel', points: 10 },
+      ]),
+    ).toEqual(['١٥ نقطة · كسبت على حد أعلى منك', '١٠ نقطة · صديت هجوم']);
     expect(objectiveLinesV6(undefined)).toEqual([]);
   });
 
@@ -113,7 +136,9 @@ describe('Hex replay card and effects', () => {
 
 describe('public effect and inbox text', () => {
   it('keeps the V6 flags and drops junk', () => {
-    expect(publicEffect({ core: true, lootShielded: true, retreated: 3.9, lostInRetreat: 0, seed: 'x' })).toEqual({
+    expect(
+      publicEffect({ core: true, lootShielded: true, retreated: 3.9, lostInRetreat: 0, seed: 'x' }),
+    ).toEqual({
       core: true,
       lootShielded: true,
       retreated: 3,
@@ -141,7 +166,9 @@ describe('public effect and inbox text', () => {
     expect(inboxText(card({ core: true, lootShielded: true })).detail).toBe(
       'قلب المملكة: غنيمة بس · الغنيمة محمية، مفيش غنيمة',
     );
-    const d = inboxText(card({ role: 'defender', won: false, regionChange: 'lost', retreated: 4, lostInRetreat: 2 })).detail;
+    const d = inboxText(
+      card({ role: 'defender', won: false, regionChange: 'lost', retreated: 4, lostInRetreat: 2 }),
+    ).detail;
     expect(d).toContain('٤ انسحبوا لأرضك');
     expect(d).toContain('ضاع ٢ في الانسحاب');
   });
@@ -177,8 +204,8 @@ describe('V6 score display', () => {
   it('rows, breakdown and summary text', () => {
     const rows = objectiveRows(score);
     expect(rows.map((r) => r.done)).toEqual([false, false, true, false]);
-    expect(rows[2]!.points).toBe('١٠');
-    expect(rows[3]!.points).toBe('٥ أو ١٠');
+    expect((rows[2] as ObjectiveRow).points).toBe('١٠');
+    expect((rows[3] as ObjectiveRow).points).toBe('٥ أو ١٠');
     expect(breakdownLine(score)).toBe('أرض ٣٠ + العاصمة ١٠٠ + أهداف ٢٥');
     expect(scoreSummary(score)).toEqual({
       total: '١٥٥ نقطة',
@@ -187,7 +214,13 @@ describe('V6 score display', () => {
     });
   });
   it('the season sheet shows the V6 blocks in V6 and the plain rank row otherwise', () => {
-    const base = { roomName: 'غرفة', day: 3, totalDays: 21, rank: { rank: 2, points: 155, total: 2 }, onClose: () => undefined };
+    const base = {
+      roomName: 'غرفة',
+      day: 3,
+      totalDays: 21,
+      rank: { rank: 2, points: 155, total: 2 },
+      onClose: () => undefined,
+    };
     const v6 = seasonInfoSheet({ ...base, scoreV6: score });
     const titles = (m: ReturnType<typeof seasonInfoSheet>) =>
       m.blocks.map((b) => ('title' in b ? b.title : 'text' in b ? b.text : '')).join('|');

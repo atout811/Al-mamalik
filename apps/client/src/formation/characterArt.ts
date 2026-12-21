@@ -36,7 +36,8 @@ interface Clip {
 const RIG = 'v6c:rig';
 export type RigPart = 'body' | 'legL' | 'legR';
 const rigKey = (team: Team): string => (team === 'red' ? `${RIG}:red` : RIG);
-export const rigFrame = (unit: V6Unit, view: View, part: RigPart): string => `${ART_OF[unit]}_${view}_${part}`;
+export const rigFrame = (unit: V6Unit, view: View, part: RigPart): string =>
+  `${ART_OF[unit]}_${view}_${part}`;
 
 /** The drawing on which the blow lands, where it is not the third one. */
 const ATTACK_CONTACT: Partial<Record<V6Unit, Record<View, number>>> = {
@@ -136,7 +137,8 @@ export function clipTiming(
 ): { frames: number; contact: number } | undefined {
   const c = clipOf(scene, unit, view, clip);
   if (!c) return undefined;
-  const contact = clip === 'attack' ? (ATTACK_CONTACT[unit]?.[view] ?? 2) : Math.round((c.windupMs ?? 200) / 100);
+  const contact =
+    clip === 'attack' ? (ATTACK_CONTACT[unit]?.[view] ?? 2) : Math.round((c.windupMs ?? 200) / 100);
   return { frames: c.frames.length, contact: Math.min(contact, c.frames.length - 1) };
 }
 

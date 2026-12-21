@@ -9,11 +9,7 @@ import Phaser from 'phaser';
 import capitalUrl from '../season/capital-b.png?url';
 import palmLeftUrl from '../season/painted-palm1.png?url';
 import palmRightUrl from '../season/painted-palm2.png?url';
-import {
-  ENVIRONMENT_FPS,
-  ENVIRONMENT_FRAME_SIZE,
-  ENVIRONMENT_FRAMES,
-} from '../season/seasonEnvironment.ts';
+import { ENVIRONMENT_FPS, ENVIRONMENT_FRAME_SIZE, ENVIRONMENT_FRAMES } from '../season/seasonEnvironment.ts';
 import { destroyGame, drawOnTimers, markDirty, renderOnDemand } from './gameLife.ts';
 import {
   COLORS,
@@ -41,7 +37,9 @@ const KEY_ISLAND = 'loading:island';
 const RIG_FOOT_Y = 0.90625;
 
 function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  return (
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  );
 }
 
 class LoadingScene extends Phaser.Scene {

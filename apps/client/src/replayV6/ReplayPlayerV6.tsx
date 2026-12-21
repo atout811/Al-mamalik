@@ -63,10 +63,13 @@ export function ReplayPlayerV6({
             );
             return;
           }
-          void link!
+          void (link as Promise<string>)
             .then((url) => copyText(shareMessageV6(battle, log, url)))
             .then((ok) =>
-              scene?.say(ok ? 'اللينك اتنسخ، الزقه في الجروب' : 'معرفناش ننسخ، جرّب تاني', ok ? 'good' : 'bad'),
+              scene?.say(
+                ok ? 'اللينك اتنسخ، الزقه في الجروب' : 'معرفناش ننسخ، جرّب تاني',
+                ok ? 'good' : 'bad',
+              ),
             );
         }
       : undefined;

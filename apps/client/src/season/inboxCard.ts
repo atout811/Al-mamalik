@@ -133,11 +133,11 @@ export function inboxStack(
     const region = battleRegion(i, regionIds);
     return resultCard(
       i,
-      isBattle(i) && i.data.battleId ? () => watch(i.data.battleId!, i.id) : null,
+      isBattle(i) && i.data.battleId ? () => watch(i.data.battleId as string, i.id) : null,
       () => ok(i.id),
       region ? () => goRegion(region) : null,
       null,
-      isBattle(i) && i.data.battleId ? () => watch(i.data.battleId!, i.id, true) : null,
+      isBattle(i) && i.data.battleId ? () => watch(i.data.battleId as string, i.id, true) : null,
     );
   });
   if (more > 0)
@@ -234,11 +234,11 @@ export function inboxSheet(
       blocks.push(
         resultCard(
           i,
-          isBattle(i) && i.data.battleId ? () => handlers.watch(i.data.battleId!, i.id) : null,
+          isBattle(i) && i.data.battleId ? () => handlers.watch(i.data.battleId as string, i.id) : null,
           () => handlers.ok(i.id),
           region ? () => handlers.goRegion(region) : null,
           warning ? () => handlers.goWarning(warning) : null,
-          isBattle(i) && i.data.battleId ? () => handlers.watch(i.data.battleId!, i.id, true) : null,
+          isBattle(i) && i.data.battleId ? () => handlers.watch(i.data.battleId as string, i.id, true) : null,
         ),
         { k: 'gap', h: 8 },
       );

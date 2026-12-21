@@ -17,18 +17,15 @@ import {
   squadDepthRanks,
   squadWidthRanks,
   type CombatRanksEvent,
+  type CombatRanksFrame,
+  type CombatRanksFrameSquad,
   type CombatRanksLog,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
-import {
-  drawDustPuff,
-  drawRanksSquad,
-  drawTerrainZones,
-  preloadRanksAssets,
-} from './ranksCanvas.ts';
+import { drawDustPuff, drawRanksSquad, drawTerrainZones, preloadRanksAssets } from './ranksCanvas.ts';
 import type { ResultCardV6 } from './resultV6.ts';
 
 export interface ReplaySceneRanksOpts {
@@ -104,10 +101,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.h = this.scale.height / this.dpr;
 
     const lastFrame = this.opts.log.frames.at(-1);
-    this.durationMs = Math.max(
-      BATTLE_SIM_RANKS.tickMs,
-      (lastFrame?.tick ?? 1) * BATTLE_SIM_RANKS.tickMs,
-    );
+    this.durationMs = Math.max(BATTLE_SIM_RANKS.tickMs, (lastFrame?.tick ?? 1) * BATTLE_SIM_RANKS.tickMs);
 
     // Compute centered 400:540 battlefield rect
     const availW = Math.min(480, this.w - 12);
@@ -120,9 +114,14 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
     const bgKey = `ranks-arena-${this.opts.log.terrain}`;
     if (this.textures.exists(bgKey)) {
-      this.add.image(this.bx + this.bw / 2, this.by + this.bh / 2, bgKey).setDisplaySize(this.bw, this.bh).setDepth(1);
+      this.add
+        .image(this.bx + this.bw / 2, this.by + this.bh / 2, bgKey)
+        .setDisplaySize(this.bw, this.bh)
+        .setDepth(1);
     } else {
-      this.add.rectangle(this.bx + this.bw / 2, this.by + this.bh / 2, this.bw, this.bh, 0x526b36).setDepth(1);
+      this.add
+        .rectangle(this.bx + this.bw / 2, this.by + this.bh / 2, this.bw, this.bh, 0x526b36)
+        .setDepth(1);
     }
 
     const texKey = 'replay-ranks-canvas';
@@ -132,7 +131,10 @@ export class ReplaySceneRanks extends Phaser.Scene {
       this.canvasTex = tex;
       this.ctx = tex.getContext();
       this.ctx.scale(2, 2);
-      this.add.image(this.bx + this.bw / 2, this.by + this.bh / 2, texKey).setDisplaySize(this.bw, this.bh).setDepth(2);
+      this.add
+        .image(this.bx + this.bw / 2, this.by + this.bh / 2, texKey)
+        .setDisplaySize(this.bw, this.bh)
+        .setDepth(2);
     }
 
     this.add.graphics().setDepth(3).lineStyle(2, 0x8f6b3a, 1).strokeRect(this.bx, this.by, this.bw, this.bh);
@@ -156,7 +158,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
     const log = this.opts.log;
     const extras: string[] = [];
-    if (log.defenderFortLevel && log.defenderFortLevel > 0) extras.push(`حصن م${arDigits(log.defenderFortLevel)}`);
+    if (log.defenderFortLevel && log.defenderFortLevel > 0)
+      extras.push(`حصن م${arDigits(log.defenderFortLevel)}`);
     if (log.loadout?.attackerRelic) extras.push(LOADOUT_V12.relics[log.loadout.attackerRelic].nameAr);
     if (log.loadout?.defenderRelic) extras.push(LOADOUT_V12.relics[log.loadout.defenderRelic].nameAr);
     const title = extras.length ? `${this.opts.place} · ${extras.join(' · ')}` : this.opts.place;
@@ -226,11 +229,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
       y,
       bw,
       48,
-      `×${arDigits(SPEEDS[this.speedIdx]!)}`,
+      `×${arDigits(SPEEDS[this.speedIdx] as 1 | 2 | 4)}`,
       0xe3d3a8,
       () => {
         this.speedIdx = (this.speedIdx + 1) % SPEEDS.length;
-        if (this.speedTxt) setKitText(this.speedTxt, `×${arDigits(SPEEDS[this.speedIdx]!)}`);
+        if (this.speedTxt) setKitText(this.speedTxt, `×${arDigits(SPEEDS[this.speedIdx] as 1 | 2 | 4)}`);
       },
     );
 
@@ -254,7 +257,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
       return;
     }
     if (this.mode === 'play' && !this.paused) {
-      this.simT += dt * SPEEDS[this.speedIdx]!;
+      this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4);
       this.processAudio();
       if (this.simT >= this.durationMs) {
         this.simT = this.durationMs;
@@ -276,8 +279,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private processAudio() {
     const tick = this.simT / BATTLE_SIM_RANKS.tickMs;
     const evs = this.opts.log.events;
-    while (this.heardEventIdx < evs.length && evs[this.heardEventIdx]!.tick <= tick) {
-      const ev = evs[this.heardEventIdx]!;
+    while (this.heardEventIdx < evs.length && (evs[this.heardEventIdx] as CombatRanksEvent).tick <= tick) {
+      const ev = evs[this.heardEventIdx] as CombatRanksEvent;
       this.heardEventIdx++;
       if (ev.kind === 'charge' || ev.kind === 'brace' || ev.kind === 'trap') play('hitHeavy');
       else if (ev.kind === 'rout') play('hit');
@@ -296,21 +299,27 @@ export class ReplaySceneRanks extends Phaser.Scene {
     let lo = 0;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (frames[mid]!.tick <= tick) lo = mid;
+      if ((frames[mid] as CombatRanksFrame).tick <= tick) lo = mid;
       else hi = mid - 1;
     }
-    const f0 = frames[lo]!;
-    const f1 = frames[Math.min(frames.length - 1, lo + 1)]!;
+    const f0 = frames[lo] as CombatRanksFrame;
+    const f1 = frames[Math.min(frames.length - 1, lo + 1)] as CombatRanksFrame;
     const span = Math.max(1, f1.tick - f0.tick);
     const alpha = f1.tick === f0.tick ? 0 : Math.max(0, Math.min(1, (tick - f0.tick) / span));
 
     // Find recent shot frame within 5 ticks for projectiles & impact bursts
     let shotFrameIdx = lo;
-    while (shotFrameIdx > 0 && tick - frames[shotFrameIdx]!.tick < 5 && !frames[shotFrameIdx]!.shots?.length) {
+    while (
+      shotFrameIdx > 0 &&
+      tick - (frames[shotFrameIdx] as CombatRanksFrame).tick < 5 &&
+      !(frames[shotFrameIdx] as CombatRanksFrame).shots?.length
+    ) {
       shotFrameIdx--;
     }
     const shotFrame =
-      frames[shotFrameIdx]?.shots?.length && tick - frames[shotFrameIdx]!.tick < 5 ? frames[shotFrameIdx] : undefined;
+      frames[shotFrameIdx]?.shots?.length && tick - (frames[shotFrameIdx] as CombatRanksFrame).tick < 5
+        ? frames[shotFrameIdx]
+        : undefined;
     const shotAge = shotFrame ? Math.max(0, Math.min(1, (tick - shotFrame.tick) / 5)) : 1;
 
     c.clearRect(0, 0, BATTLE_SIM_RANKS.width, BATTLE_SIM_RANKS.height);
@@ -318,7 +327,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
     // Compute interpolated poses
     const poses = log.squads.map((meta, i) => {
-      const a = f0.squads[i]!;
+      const a = f0.squads[i] as CombatRanksFrameSquad;
       const b = f1.squads[i] ?? a;
       const n = a[2];
       const rows = a[3];
@@ -357,7 +366,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     let defAlive = 0;
 
     for (let i = 0; i < poses.length; i++) {
-      const p = poses[i]!;
+      const p = poses[i] as (typeof poses)[number];
       if (p.n <= 0) continue;
       if (p.meta.side === 'attacker') atkAlive += p.n;
       else defAlive += p.n;
@@ -388,7 +397,12 @@ export class ReplaySceneRanks extends Phaser.Scene {
         const dy = -Math.cos(rad);
         for (let k = 0; k < 4; k++) {
           const dp = (this.simT / 420 + k / 4) % 1;
-          drawDustPuff(c, p.x - dx * (12 + dp * 18) + dy * (k % 2 ? 5 : -5), p.y - dy * (12 + dp * 18) - dx * (k % 2 ? 5 : -5), dp);
+          drawDustPuff(
+            c,
+            p.x - dx * (12 + dp * 18) + dy * (k % 2 ? 5 : -5),
+            p.y - dy * (12 + dp * 18) - dx * (k % 2 ? 5 : -5),
+            dp,
+          );
         }
         if (p.charging) {
           c.save();
@@ -455,7 +469,12 @@ export class ReplaySceneRanks extends Phaser.Scene {
           c.lineTo(x + (a.x - b.x) * 0.12, y + (a.y - b.y) * 0.12);
           c.stroke();
 
-          if (unit === 'archer' && log.terrain === 'forest' && inTreesRanks(b.x, log.terrain) && shotAge < 0.7) {
+          if (
+            unit === 'archer' &&
+            log.terrain === 'forest' &&
+            inTreesRanks(b.x, log.terrain) &&
+            shotAge < 0.7
+          ) {
             c.save();
             c.strokeStyle = `rgba(148,245,174,${(1 - shotAge / 0.7) * 0.85})`;
             c.lineWidth = 2;
@@ -556,7 +575,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const seen = new Set<string>();
     const active: { ev: CombatRanksEvent; age: number }[] = [];
     for (let i = events.length - 1; i >= 0; i--) {
-      const ev = events[i]!;
+      const ev = events[i] as CombatRanksEvent;
       if (ev.tick > tick) continue;
       if (tick - ev.tick > 14) break;
       if (ev.kind === 'relic') continue;

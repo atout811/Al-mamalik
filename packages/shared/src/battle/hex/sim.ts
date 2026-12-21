@@ -89,7 +89,8 @@ export function hexCellDist(a: HexCell, b: HexCell): number {
   return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
 }
 
-const flat = (a: HexCell, b: HexCell): number => Math.hypot(hexCellX(a) - hexCellX(b), hexCellY(a) - hexCellY(b));
+const flat = (a: HexCell, b: HexCell): number =>
+  Math.hypot(hexCellX(a) - hexCellX(b), hexCellY(a) - hexCellY(b));
 
 export const mirrorHexCell = (f: HexCell, cfg: BattleSimHexConfig = BATTLE_SIM_HEX): HexCell => ({
   c: cfg.cols - 1 - f.c,
@@ -117,7 +118,7 @@ export const HEX_DEPLOY_CELLS: readonly (HexCell & { readonly x: number; readonl
 
 /** Maps any own-frame (x, y) to the nearest free hex deploy cell (c: 0..6, r: 6..9). */
 export function ownFrameToHexCell(x: number, y: number, taken: ReadonlySet<string>): HexCell {
-  let best = HEX_DEPLOY_CELLS[0]!;
+  let best = HEX_DEPLOY_CELLS[0] as HexCell & { readonly x: number; readonly y: number };
   let bd = Infinity;
   for (const cell of HEX_DEPLOY_CELLS) {
     if (taken.has(`${cell.c},${cell.r}`)) continue;
@@ -221,7 +222,11 @@ const emptyPassives = (): Record<V6xPassiveId, number> => ({
   balsam_bandage: 0,
 });
 
-function terrainMult(terrain: V6xTerrain, type: V6xType, stat: 'dmg' | 'chargeDmg' | 'heal' | 'range' | 'speed'): number {
+function terrainMult(
+  terrain: V6xTerrain,
+  type: V6xType,
+  stat: 'dmg' | 'chargeDmg' | 'heal' | 'range' | 'speed',
+): number {
   let m = 1;
   for (const mod of BATTLE_SIM_HEX.terrains[terrain].mods) {
     if (mod.type === type && mod.stat === stat) m *= mod.mult;
@@ -240,7 +245,7 @@ export function simulateCombatHex(
     attacker: loadout?.attackerRelic,
     defender: loadout?.defenderRelic,
   };
-  let activeTrap = loadout?.defenderTrap ? { ...loadout.defenderTrap, spent: false } : null;
+  const activeTrap = loadout?.defenderTrap ? { ...loadout.defenderTrap, spent: false } : null;
   const rng = makeRng(input.seed);
   const events: HexEvent[] = [];
   if (sideRelic.attacker) events.push({ t: 0, k: 'relic', side: 'attacker', id: sideRelic.attacker });
@@ -279,7 +284,10 @@ export function simulateCombatHex(
       const atk = base.atk * hpDmgScale * terrainMult(input.terrain, f.type, 'dmg');
       const healAmt = (base.heal ?? 0) * flatScale * terrainMult(input.terrain, f.type, 'heal');
       const range = Math.max(1, Math.round(base.range * terrainMult(input.terrain, f.type, 'range')));
-      const stepMs = Math.max(180, Math.round((base.stepMs / terrainMult(input.terrain, f.type, 'speed')) * relicStepMult));
+      const stepMs = Math.max(
+        180,
+        Math.round((base.stepMs / terrainMult(input.terrain, f.type, 'speed')) * relicStepMult),
+      );
       const chargeMult = cfg.ride.charge.mult * terrainMult(input.terrain, f.type, 'chargeDmg');
 
       units.push({
@@ -341,7 +349,18 @@ export function simulateCombatHex(
 
   const around = (p: HexCell, side: V6xSideId): HexCell[] =>
     [0, 1, 2, 3, 4, 5]
-      .map((i) => (p.r & 1 ? HEX_DIRS.odd : HEX_DIRS.even)[(side === 'attacker' ? i : i + 3) % 6]!)
+      .map(
+        (i) =>
+          (p.r & 1 ? HEX_DIRS.odd : HEX_DIRS.even)[(side === 'attacker' ? i : i + 3) % 6] as
+            | readonly [-1, -1]
+            | readonly [0, -1]
+            | readonly [1, 0]
+            | readonly [0, 1]
+            | readonly [-1, 1]
+            | readonly [-1, 0]
+            | readonly [1, -1]
+            | readonly [1, 1],
+      )
       .map(([dc, dr]) => ({ c: p.c + dc, r: p.r + dr }))
       .filter((q) => q.c >= 0 && q.c < cfg.cols && q.r >= 0 && q.r < cfg.rows);
 
@@ -378,7 +397,8 @@ export function simulateCombatHex(
   const allies = (u: U) => units.filter((a) => a.alive && a.side === u.side);
   const isFoot = (u: U) => u.type === 'shieldbearer' || u.type === 'swordsman' || u.type === 'halberdier';
   const isBackline = (u: U) => u.type === 'archer' || u.type === 'sapper' || u.type === 'hakim';
-  const rear = (u: U): HexCell[] => around(u.at, u.side).filter((q) => (u.side === 'attacker' ? q.r > u.at.r : q.r < u.at.r));
+  const rear = (u: U): HexCell[] =>
+    around(u.at, u.side).filter((q) => (u.side === 'attacker' ? q.r > u.at.r : q.r < u.at.r));
   const backed = (u: U): boolean =>
     rear(u).some((q) => {
       const a = board[key(q)];
@@ -411,7 +431,7 @@ export function simulateCombatHex(
           const burnDur = LOADOUT_V12.traps.oil_rune.burnDurMs;
           const stepMs = Math.round(burnDur / 4);
           const tickDmg = LOADOUT_V12.traps.oil_rune.burnDmgPerSec * 0.9;
-          const trapOwner = units.find((x) => x.side === 'defender')!;
+          const trapOwner = units.find((x) => x.side === 'defender') as U;
           for (let step = 1; step <= 4; step++) {
             later(step * stepMs, () => {
               for (const victim of units) {
@@ -455,7 +475,16 @@ export function simulateCombatHex(
 
   const shove = (u: U, e: U) => {
     if (sideRelic[e.side] === 'iron_tether' && isFoot(e)) return;
-    if (!cfg.push.on || u.type !== 'shieldbearer' || t < u.pushAt || !isFoot(e) || !backed(u) || backed(e) || t < e.walkUntil) return;
+    if (
+      !cfg.push.on ||
+      u.type !== 'shieldbearer' ||
+      t < u.pushAt ||
+      !isFoot(e) ||
+      !backed(u) ||
+      backed(e) ||
+      t < e.walkUntil
+    )
+      return;
     const shieldNow = t < e.shieldUntil ? e.shield : 0;
     if (e.hp + shieldNow - pendingDmgTo(e) <= 0) return;
     if (u.side === 'attacker' ? e.at.r >= u.at.r : e.at.r <= u.at.r) return;
@@ -488,7 +517,10 @@ export function simulateCombatHex(
   const strike = (s: U, target: U, mult: number, hit: HexHitKind, armorIgnoreOverride?: number) => {
     const roll = 1 - cfg.variance + rng() * cfg.variance * 2;
     const guard = t < target.guardUntil ? cfg.taunt.takenMult : 1;
-    const baseArmor = Math.max(0, T[target.type].armor - (t < target.shredUntil ? cfg.haddam.shredAmount : 0));
+    const baseArmor = Math.max(
+      0,
+      T[target.type].armor - (t < target.shredUntil ? cfg.haddam.shredAmount : 0),
+    );
     const ignore = armorIgnoreOverride ?? (s.type === 'swordsman' ? cfg.haddam.armorIgnore : 0);
     const armor = baseArmor * (1 - ignore);
     const flatScale = 1 + (s.level - cfg.levels.base) * cfg.levels.flatPerLevel;
@@ -518,8 +550,10 @@ export function simulateCombatHex(
     isBackline(e);
 
   const pickTarget = (u: U, range: number): U | null => {
-    if (t < u.tauntUntil && u.tauntedBy?.alive && hexCellDist(u.at, u.tauntedBy.at) <= range) return u.tauntedBy;
-    if (u.target?.alive && !hiddenByMirage(u, u.target) && hexCellDist(u.at, u.target.at) <= range) return u.target;
+    if (t < u.tauntUntil && u.tauntedBy?.alive && hexCellDist(u.at, u.tauntedBy.at) <= range)
+      return u.tauntedBy;
+    if (u.target?.alive && !hiddenByMirage(u, u.target) && hexCellDist(u.at, u.target.at) <= range)
+      return u.target;
     const inReach = foes(u).filter((e) => !hiddenByMirage(u, e) && hexCellDist(u.at, e.at) <= range);
     if (u.type === 'swordsman') {
       const armored = inReach.filter((e) => T[e.type].armor > 0);
@@ -581,7 +615,8 @@ export function simulateCombatHex(
             strike(u, e, 1, 'attack');
             if (u.type === 'sapper') {
               const spot = e.at;
-              for (const x of foes(u)) if (x !== e && hexCellDist(x.at, spot) <= 1) strike(u, x, cfg.shoela.splashMult, 'flask');
+              for (const x of foes(u))
+                if (x !== e && hexCellDist(x.at, spot) <= 1) strike(u, x, cfg.shoela.splashMult, 'flask');
             }
           } else events.push({ t, k: 'miss', s: u.id, target: e.id });
         });
@@ -612,8 +647,8 @@ export function simulateCombatHex(
     const nowGap = Math.min(...enemies.map((e) => hexCellDist(u.at, e.at)));
     let cs = nowGap * 100;
     for (let i = 0; i < queue.length; i++) {
-      const p = queue[i]!;
-      const d = depth.get(key(p))!;
+      const p = queue[i] as HexCell;
+      const d = depth.get(key(p)) as number;
       if (d * 100 - 150 > gs) break;
       for (const e of enemies) {
         const gap = hexCellDist(p, e.at);
@@ -659,11 +694,21 @@ export function simulateCombatHex(
   };
 
   const pinned = (e: U, except: U): boolean =>
-    e.freeAt > t && e.target !== null && e.target !== except && e.target.alive && hexCellDist(e.at, e.target.at) <= e.range;
+    e.freeAt > t &&
+    e.target !== null &&
+    e.target !== except &&
+    e.target.alive &&
+    hexCellDist(e.at, e.target.at) <= e.range;
 
   const spearFor = (u: U, at: HexCell): U | undefined =>
     foes(u)
-      .filter((e) => e.type === 'halberdier' && charged(e, e.braceAt) && hexCellDist(e.at, at) <= e.range && !pinned(e, u))
+      .filter(
+        (e) =>
+          e.type === 'halberdier' &&
+          charged(e, e.braceAt) &&
+          hexCellDist(e.at, at) <= e.range &&
+          !pinned(e, u),
+      )
       .sort((a, b) => flat(a.at, at) - flat(b.at, at) || a.id - b.id)[0];
 
   const stopHorse = (u: U, spear: U) => {
@@ -696,20 +741,25 @@ export function simulateCombatHex(
     const done = new Set<number>();
     while (open.length) {
       let bi = 0;
-      for (let i = 1; i < open.length; i++) if (cost.get(key(open[i]!))! < cost.get(key(open[bi]!))! - 1e-9) bi = i;
-      const p = open.splice(bi, 1)[0]!;
+      for (let i = 1; i < open.length; i++)
+        if (
+          (cost.get(key(open[i] as HexCell)) as number) <
+          (cost.get(key(open[bi] as HexCell)) as number) - 1e-9
+        )
+          bi = i;
+      const p = open.splice(bi, 1)[0] as HexCell;
       if (done.has(key(p))) continue;
       done.add(key(p));
       const hit = prey.filter((e) => hexCellDist(p, e.at) <= 1).sort((a, b) => a.hp - b.hp || a.id - b.id)[0];
       if (hit) {
         const path: HexCell[] = [];
         for (let q: HexCell | undefined = p; q && key(q) !== key(u.at); q = from.get(key(q))) path.unshift(q);
-        return { path, cost: cost.get(key(p))!, prey: hit };
+        return { path, cost: cost.get(key(p)) as number, prey: hit };
       }
       for (const q of around(p, u.side)) {
         const k = key(q);
         if (board[k] || done.has(k)) continue;
-        const c = cost.get(key(p))! + 1 + risk(q) + (u.track.has(k) ? cfg.ride.backtrack : 0);
+        const c = (cost.get(key(p)) as number) + 1 + risk(q) + (u.track.has(k) ? cfg.ride.backtrack : 0);
         if (c < (cost.get(k) ?? Infinity) - 1e-9) {
           cost.set(k, c);
           from.set(k, p);
@@ -731,8 +781,13 @@ export function simulateCombatHex(
     }
     u.target = way.prey;
     const ch = cfg.ride.charge;
-    const end = way.path.at(-1)!;
-    if (charged(u, u.chargeAt) && way.path.length >= ch.minCells && way.path.length <= ch.maxCells && hexCellDist(u.at, end) === way.path.length) {
+    const end = way.path.at(-1) as HexCell;
+    if (
+      charged(u, u.chargeAt) &&
+      way.path.length >= ch.minCells &&
+      way.path.length <= ch.maxCells &&
+      hexCellDist(u.at, end) === way.path.length
+    ) {
       u.chargeAt = t + ch.cooldownMs;
       u.energy = 0;
       markCast('charge');
@@ -751,12 +806,14 @@ export function simulateCombatHex(
           activeTrap && !activeTrap.spent && u.side === 'attacker' && activeTrap.id === 'quicksand_sigil'
             ? g2.path.findIndex(
                 (p) =>
-                  hexCellDist(p, { c: activeTrap!.c, r: activeTrap!.r }) <=
-                  LOADOUT_V12.traps.quicksand_sigil.triggerRadius,
+                  hexCellDist(p, {
+                    c: (activeTrap as NonNullable<typeof activeTrap>).c,
+                    r: (activeTrap as NonNullable<typeof activeTrap>).r,
+                  }) <= LOADOUT_V12.traps.quicksand_sigil.triggerRadius,
               )
             : -1;
         if (qCut >= 0 && (cut < 0 || qCut <= cut)) {
-          const to = g2.path[qCut]!;
+          const to = g2.path[qCut] as HexCell;
           const ms = ch.msPerCell * (qCut + 1);
           events.push({ t, k: 'charge', s: u.id, target: g2.prey.id, from: u.at, to, ms });
           jump(u, to);
@@ -764,9 +821,9 @@ export function simulateCombatHex(
           u.freeAt = Math.max(u.freeAt, t + ms + 150);
           return;
         }
-        const spear = cut >= 0 ? spearFor(u, g2.path[cut]!) : undefined;
+        const spear = cut >= 0 ? spearFor(u, g2.path[cut] as HexCell) : undefined;
         if (spear && cfg.energy.on) spear.energy = 0;
-        const to = cut >= 0 ? g2.path[cut]! : g2.path.at(-1)!;
+        const to = cut >= 0 ? (g2.path[cut] as HexCell) : (g2.path.at(-1) as HexCell);
         const ms = ch.msPerCell * (cut >= 0 ? cut + 1 : g2.path.length);
         events.push({ t, k: 'charge', s: u.id, target: g2.prey.id, from: u.at, to, ms });
         const rooted = jump(u, to);
@@ -797,7 +854,7 @@ export function simulateCombatHex(
       });
       return true;
     }
-    const to = way.path[0]!;
+    const to = way.path[0] as HexCell;
     const ms = Math.max(160, Math.round(cfg.ride.stepMs / terrainMult(input.terrain, 'cavalry', 'speed')));
     u.track.add(key(u.at));
     events.push({ t, k: 'move', s: u.id, from: u.at, to, ms, ride: true });
@@ -844,7 +901,7 @@ export function simulateCombatHex(
     if (!stageFree()) return false;
     const near = foes(u).filter((e) => hexCellDist(e.at, u.at) <= 1);
     if (near.length < 2 && !near.some((e) => e.type === 'shieldbearer')) return false;
-    const primary = nearestIn(u, near)!;
+    const primary = nearestIn(u, near) as U;
     u.target = primary;
     u.sweepAt = t + cfg.haddam.cooldownMs;
     u.energy = 0;
@@ -968,7 +1025,9 @@ export function simulateCombatHex(
     takeStage(cfg.stage.antidoteMs);
     u.freeAt = t + T.hakim.cycleMs;
     events.push({ t, k: 'antidote', s: u.id, at, targets: targets.map((x) => x.id), ms: b.shieldMs });
-    const flatScale = (1 + (u.level - cfg.levels.base) * cfg.levels.flatPerLevel) * terrainMult(input.terrain, 'hakim', 'heal');
+    const flatScale =
+      (1 + (u.level - cfg.levels.base) * cfg.levels.flatPerLevel) *
+      terrainMult(input.terrain, 'hakim', 'heal');
     const healVal = b.heal * flatScale;
     const shieldVal = b.shield * flatScale;
     commitTo(u, b.castMs, () => {
@@ -982,7 +1041,15 @@ export function simulateCombatHex(
         a.shieldUntil = Math.max(a.shieldUntil, t + b.shieldMs);
         a.burnUntil = 0;
         a.shredUntil = 0;
-        events.push({ t, k: 'heal', s: u.id, target: a.id, amount: healed, hp: Math.ceil(a.hp), kind: 'antidote' });
+        events.push({
+          t,
+          k: 'heal',
+          s: u.id,
+          target: a.id,
+          amount: healed,
+          hp: Math.ceil(a.hp),
+          kind: 'antidote',
+        });
       }
     });
     return true;
@@ -991,8 +1058,10 @@ export function simulateCombatHex(
   const healAlly = (u: U): boolean => {
     const friends = allies(u).filter((a) => a.hp < a.maxHp && hexCellDist(u.at, a.at) <= u.range);
     if (!friends.length) return false;
-    friends.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || (a === u ? 1 : 0) - (b === u ? 1 : 0) || a.id - b.id);
-    const ally = friends[0]!;
+    friends.sort(
+      (a, b) => a.hp / a.maxHp - b.hp / b.maxHp || (a === u ? 1 : 0) - (b === u ? 1 : 0) || a.id - b.id,
+    );
+    const ally = friends[0] as U;
     const c = T.hakim;
     u.target = ally;
     events.push({ t, k: 'windup', s: u.id, target: ally.id, ms: c.windupMs, hit: 'attack' });
@@ -1030,8 +1099,11 @@ export function simulateCombatHex(
     }
     const hurt = friends.filter((a) => a.hp < a.maxHp);
     const pool = hurt.length ? hurt : friends;
-    pool.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp || hexCellDist(u.at, a.at) - hexCellDist(u.at, b.at) || a.id - b.id);
-    const goalAlly = pool[0]!;
+    pool.sort(
+      (a, b) =>
+        a.hp / a.maxHp - b.hp / b.maxHp || hexCellDist(u.at, a.at) - hexCellDist(u.at, b.at) || a.id - b.id,
+    );
+    const goalAlly = pool[0] as U;
     if (hexCellDist(u.at, goalAlly.at) <= u.range) {
       u.freeAt = t + 250;
       return;
@@ -1041,8 +1113,8 @@ export function simulateCombatHex(
     const queue: HexCell[] = [u.at];
     let goal: HexCell | null = null;
     for (let i = 0; i < queue.length; i++) {
-      const p = queue[i]!;
-      const d = depth.get(key(p))!;
+      const p = queue[i] as HexCell;
+      const d = depth.get(key(p)) as number;
       if (hexCellDist(p, goalAlly.at) <= u.range) {
         goal = p;
         break;
@@ -1091,7 +1163,9 @@ export function simulateCombatHex(
     }
     if (u.post) {
       const enemies = foes(u);
-      const wake = enemies.some((x) => hexCellDist(x.at, u.at) <= cfg.guard.wakeRange) || !enemies.some((x) => x.type === 'cavalry');
+      const wake =
+        enemies.some((x) => hexCellDist(x.at, u.at) <= cfg.guard.wakeRange) ||
+        !enemies.some((x) => x.type === 'cavalry');
       if (!wake) {
         u.freeAt = t + 200;
         return;
@@ -1169,7 +1243,7 @@ export function simulateCombatHex(
     const ready = units.filter((u) => u.alive && u.freeAt <= t);
     for (let i = ready.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
-      [ready[i], ready[j]] = [ready[j]!, ready[i]!];
+      [ready[i], ready[j]] = [ready[j] as U, ready[i] as U];
     }
     for (const u of ready) decide(u);
   }

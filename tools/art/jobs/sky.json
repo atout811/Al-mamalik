@@ -2,6 +2,12 @@
   "style": "Hand-painted mobile game asset, soft painterly shading, lit from the upper left. One single object isolated and centered on a flat solid pure green background, whole object visible with margin, no text",
   "out": "../../../art-src/premium/raw",
   "jobs": [
-    { "name": "cloud", "prompt": "A soft fluffy white cartoon cumulus cloud, wide and low, pale lavender shading underneath", "w": 1536, "h": 768, "seeds": [11, 12, 13, 14, 15, 16] }
+    {
+      "name": "cloud",
+      "prompt": "A soft fluffy white cartoon cumulus cloud, wide and low, pale lavender shading underneath",
+      "w": 1536,
+      "h": 768,
+      "seeds": [11, 12, 13, 14, 15, 16]
+    }
   ]
 }

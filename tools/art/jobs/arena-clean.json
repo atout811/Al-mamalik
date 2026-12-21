@@ -2,9 +2,37 @@
   "style": "Keep the image exactly the same: same layout, same props, same colours, same painterly style. Only remove every small person, soldier and figure, painting plain ground where they stood",
   "out": "../../../art-src/premium/raw",
   "jobs": [
-    { "name": "arena-plain-clean", "w": 768, "h": 1664, "ref": "../../../art-src/premium/raw/arena-plain-33.png", "prompt": "The same empty meadow arena with no people", "seeds": [41, 42] },
-    { "name": "arena-river-clean", "w": 768, "h": 1664, "ref": "../../../art-src/premium/raw/arena-river-32.png", "prompt": "The same empty river arena with no people", "seeds": [41, 42] },
-    { "name": "arena-forest-clean", "w": 768, "h": 1664, "ref": "../../../art-src/premium/raw/arena-forest-31.png", "prompt": "The same empty forest arena with no people", "seeds": [41] },
-    { "name": "arena-mountain-clean", "w": 768, "h": 1664, "ref": "../../../art-src/premium/raw/arena-mountain-32.png", "prompt": "The same empty rocky arena with no people", "seeds": [41] }
+    {
+      "name": "arena-plain-clean",
+      "w": 768,
+      "h": 1664,
+      "ref": "../../../art-src/premium/raw/arena-plain-33.png",
+      "prompt": "The same empty meadow arena with no people",
+      "seeds": [41, 42]
+    },
+    {
+      "name": "arena-river-clean",
+      "w": 768,
+      "h": 1664,
+      "ref": "../../../art-src/premium/raw/arena-river-32.png",
+      "prompt": "The same empty river arena with no people",
+      "seeds": [41, 42]
+    },
+    {
+      "name": "arena-forest-clean",
+      "w": 768,
+      "h": 1664,
+      "ref": "../../../art-src/premium/raw/arena-forest-31.png",
+      "prompt": "The same empty forest arena with no people",
+      "seeds": [41]
+    },
+    {
+      "name": "arena-mountain-clean",
+      "w": 768,
+      "h": 1664,
+      "ref": "../../../art-src/premium/raw/arena-mountain-32.png",
+      "prompt": "The same empty rocky arena with no people",
+      "seeds": [41]
+    }
   ]
 }

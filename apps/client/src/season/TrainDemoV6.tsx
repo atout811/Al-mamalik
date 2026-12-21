@@ -21,7 +21,7 @@ import { setCombatV6 } from '../rules.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { gameNow } from './gameClock.ts';
 import { seasonClock } from './seasonClock.ts';
-import { trainBlocksV6 } from './trainCardV6.ts';
+import { trainBlocksV6, type TrainV6Ui } from './trainCardV6.ts';
 import type { TrainUi } from './trainCard.ts';
 import { BARRACKS_MAX } from './trainV6.ts';
 import { upgradeSheetV6 } from './upgradeCardV6.ts';
@@ -43,7 +43,10 @@ function useStub(poor: boolean) {
         gold: mk(poor ? 4 : 140),
       },
       queue: [],
-      lanes: { main: { active: 0, queued: 0, maxActive: 2, maxQueued: 2 }, capital: { active: 0, queued: 0, maxActive: 1, maxQueued: 1 } },
+      lanes: {
+        main: { active: 0, queued: 0, maxActive: 2, maxQueued: 2 },
+        capital: { active: 0, queued: 0, maxActive: 1, maxQueued: 1 },
+      },
       upkeep: { food: 2, gold: 1 },
       training: [],
       moves: [],
@@ -60,7 +63,9 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
   const [count, setCount] = useState(5);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [upOpen, setUpOpen] = useState(params.get('sheet') === 'upgrades');
-  const [toast, setToast] = useState<{ id: number; text: string; kind: 'info' | 'good' | 'bad' } | null>(null);
+  const [toast, setToast] = useState<{ id: number; text: string; kind: 'info' | 'good' | 'bad' } | null>(
+    null,
+  );
   const [, bump] = useState(0);
   const [ready] = useState(() => {
     setCombatV6(true);
@@ -82,7 +87,11 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
         return json({
           levels: s.levels,
           upgrade: s.upgrade
-            ? { unit: s.upgrade.unit, toLevel: s.upgrade.toLevel, completesAt: new Date(s.upgrade.completesAt).toISOString() }
+            ? {
+                unit: s.upgrade.unit,
+                toLevel: s.upgrade.toLevel,
+                completesAt: new Date(s.upgrade.completesAt).toISOString(),
+              }
             : null,
         });
       }
@@ -110,7 +119,8 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
       }) as unknown as MapViewRegion,
     [load], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const say = (text: string, kind: 'info' | 'good' | 'bad' = 'info') => setToast({ id: Date.now(), text, kind });
+  const say = (text: string, kind: 'info' | 'good' | 'bad' = 'info') =>
+    setToast({ id: Date.now(), text, kind });
   const s = levelsState();
   const now = Date.now();
 
@@ -185,7 +195,7 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
         model={{
           title: 'مرج التين · التدريب',
           maxHeight: 1,
-          blocks: trainBlocksV6(region, train, train.v6!),
+          blocks: trainBlocksV6(region, train, train.v6 as TrainV6Ui),
           ...(toast ? { toast } : {}),
         }}
       />
@@ -207,7 +217,11 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
                 pay(plan.cost);
                 setLevelsState({
                   ...s,
-                  upgrade: { unit: u, toLevel: plan.toLevel, completesAt: Date.now() + realMs(seasonClock(), plan.durationMs) },
+                  upgrade: {
+                    unit: u,
+                    toLevel: plan.toLevel,
+                    completesAt: Date.now() + realMs(seasonClock(), plan.durationMs),
+                  },
                 });
                 say(`بدأ تطوير ${V6_UNIT_NAMES[u].nameAr}`, 'good');
               },

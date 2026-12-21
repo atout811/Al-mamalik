@@ -6,8 +6,6 @@ import type {
   MarchLeg,
   ApiErrorCode,
   RefusalDetails,
-  TerrainId,
-  ResourceId,
   PactAction,
   ProposePactCommand,
   RequestAidCommand,
@@ -130,14 +128,11 @@ import type {
   BattleReplayView,
   InboxView,
   JournalData,
-  DummyId,
   KingdomEconomyView,
   MarketTradeCommand,
   MarketView,
   SeasonMapView,
-  SimTerrain,
   SimCounts,
-  SimUnit,
   StoredUnitId,
   StartMarchCommand,
   AttackArmyCommand,
@@ -192,7 +187,8 @@ export function shareUrl(token: string): string {
 let roomsInFlight: Promise<{ rooms: RoomSummary[] }> | null = null;
 
 const realApi = {
-  expedition: (roomId:string,body:ExpeditionCommand)=>request<{battleId:string|null}>('POST',`/rooms/${roomId}/expedition`,body),
+  expedition: (roomId: string, body: ExpeditionCommand) =>
+    request<{ battleId: string | null }>('POST', `/rooms/${roomId}/expedition`, body),
   me: () => request<Me>('GET', '/me'),
   rooms: () => {
     if (!roomsInFlight) {

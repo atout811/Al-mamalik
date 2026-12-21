@@ -22,10 +22,7 @@ import type { CombatV6Fighter, V6xSideId } from '../battle/hex/types.ts';
 
 export type FormationKind = 'defence' | 'attack';
 export type FormationErrorV6 =
-  | 'formation_too_many_squads'
-  | 'formation_bad_cell'
-  | 'formation_not_enough_troops'
-  | 'formation_empty';
+  'formation_too_many_squads' | 'formation_bad_cell' | 'formation_not_enough_troops' | 'formation_empty';
 
 /** Counts of fighters by V6 type (a roster, garrison, army or reserve). */
 export type CountsV6 = Partial<Record<V6Unit, number>>;
@@ -76,9 +73,12 @@ export const toWorldV6 = (side: V6xSideId, x: number, y: number): { x: number; y
   side === 'defender' ? { x, y } : { x: FIELD_W - x, y: FIELD_H - y };
 
 function slotWorldDefender(row: number, column: number): { x: number; y: number } {
-  const depth = BATTLE_SIM_HEX.deploy.rowDepths[row] ?? BATTLE_SIM_HEX.deploy.rowDepths[0]!;
+  const depth = BATTLE_SIM_HEX.deploy.rowDepths[row] ?? (BATTLE_SIM_HEX.deploy.rowDepths[0] as number);
   const radius = BATTLE_SIM_HEX.deploy.slotRadius;
-  const halfW = Math.max(4, Math.min(BATTLE_SIM_HEX.deploy.maxHalfWidth, (FIELD_W / FIELD_H) * depth - radius / DIAG_DY - 0.5));
+  const halfW = Math.max(
+    4,
+    Math.min(BATTLE_SIM_HEX.deploy.maxHalfWidth, (FIELD_W / FIELD_H) * depth - radius / DIAG_DY - 0.5),
+  );
   const lateral = (BATTLE_SIM_HEX.deploy.columns[column] ?? 0) * halfW;
   return { x: depth * DIAG_DX - lateral * DIAG_DY, y: depth * DIAG_DY + lateral * DIAG_DX };
 }
@@ -115,7 +115,11 @@ function fighterProblem(f: FormationFighterV6): boolean {
 function crowded(fighters: readonly { x: number; y: number }[]): boolean {
   for (let i = 0; i < fighters.length; i++)
     for (let j = i + 1; j < fighters.length; j++)
-      if (dist(fighters[i]!, fighters[j]!) < FORMATION_HEX.minDistance) return true;
+      if (
+        dist(fighters[i] as { x: number; y: number }, fighters[j] as { x: number; y: number }) <
+        FORMATION_HEX.minDistance
+      )
+        return true;
   return false;
 }
 
@@ -148,7 +152,7 @@ export const SLOTS_V6: readonly Slot[] = [0, 1, 2].flatMap((row) =>
     return { row, col, x: Math.round(p.x), y: Math.round(p.y) };
   }),
 );
-const slotAt = (row: number, col: number): Slot => SLOTS_V6[row * 4 + col]!;
+const slotAt = (row: number, col: number): Slot => SLOTS_V6[row * 4 + col] as Slot;
 
 /** Preferred slots per type, in order: front row = shield/axe/spear, flanks = cavalry, back row = shooters. */
 const PREFER: Readonly<Record<V6Unit, readonly (readonly [number, number])[]>> = {

@@ -158,5 +158,10 @@ export interface ScoreV6View {
   readonly ledger: number;
   readonly today: readonly ObjectiveSlotView[];
   /** The leaderboard (everyone in the room), best first. */
-  readonly board: readonly { readonly rank: number; readonly name: string; readonly points: number; readonly mine: boolean }[];
+  readonly board: readonly {
+    readonly rank: number;
+    readonly name: string;
+    readonly points: number;
+    readonly mine: boolean;
+  }[];
 }

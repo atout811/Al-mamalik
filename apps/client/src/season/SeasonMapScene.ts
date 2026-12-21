@@ -1774,15 +1774,29 @@ export class SeasonMapScene extends AtlasScene {
           const line = this.poly(ribbon);
           bands
             .lineStyle(7, WORLD.ink, 0.22 * k)
-            .strokePoints(this.poly(ribbon.map(([x, y]) => [x + 1.6, y + 2.2] as Pt)), run.closed, run.closed);
+            .strokePoints(
+              this.poly(ribbon.map(([x, y]) => [x + 1.6, y + 2.2] as Pt)),
+              run.closed,
+              run.closed,
+            );
           bands.lineStyle(7.4, WORLD.ink, dim ? 0.3 : 0.6).strokePoints(line, run.closed, run.closed);
-          bands.lineStyle(4.6, shade(colour, -0.18), dim ? 0.62 : 1).strokePoints(line, run.closed, run.closed);
+          bands
+            .lineStyle(4.6, shade(colour, -0.18), dim ? 0.62 : 1)
+            .strokePoints(line, run.closed, run.closed);
           bands
             .lineStyle(2.6, colour, dim ? 0.62 : 1)
-            .strokePoints(this.poly(ribbon.map(([x, y]) => [x - 0.5, y - 0.7] as Pt)), run.closed, run.closed);
+            .strokePoints(
+              this.poly(ribbon.map(([x, y]) => [x - 0.5, y - 0.7] as Pt)),
+              run.closed,
+              run.closed,
+            );
           bands
             .lineStyle(1, shade(colour, 0.5), dim ? 0.4 : 0.85)
-            .strokePoints(this.poly(ribbon.map(([x, y]) => [x - 0.9, y - 1.4] as Pt)), run.closed, run.closed);
+            .strokePoints(
+              this.poly(ribbon.map(([x, y]) => [x - 0.9, y - 1.4] as Pt)),
+              run.closed,
+              run.closed,
+            );
         }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);

@@ -86,11 +86,19 @@ function turnToward(current: number, target: number, maxStep: number): number {
   return normAngle(current + Math.sign(diff) * maxStep);
 }
 
-export function ranksSquadSpan(n: number, rows: number, cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS): number {
+export function ranksSquadSpan(
+  n: number,
+  rows: number,
+  cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
+): number {
   return Math.ceil(Math.max(1, n) / Math.max(1, rows)) * cfg.fileWidth;
 }
 
-export function ranksSquadDepthLocal(n: number, rows: number, cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS): number {
+export function ranksSquadDepthLocal(
+  n: number,
+  rows: number,
+  cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
+): number {
   return Math.min(Math.max(1, n), Math.max(1, rows)) * cfg.rankDepth;
 }
 
@@ -99,7 +107,10 @@ export function ranksSquadWidth(
   cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
 ): number {
   const r = radiansOf(s.angle ?? 0);
-  return Math.abs(Math.cos(r)) * ranksSquadSpan(s.n, s.rows, cfg) + Math.abs(Math.sin(r)) * ranksSquadDepthLocal(s.n, s.rows, cfg);
+  return (
+    Math.abs(Math.cos(r)) * ranksSquadSpan(s.n, s.rows, cfg) +
+    Math.abs(Math.sin(r)) * ranksSquadDepthLocal(s.n, s.rows, cfg)
+  );
 }
 
 export function ranksSquadDepth(
@@ -107,17 +118,26 @@ export function ranksSquadDepth(
   cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
 ): number {
   const r = radiansOf(s.angle ?? 0);
-  return Math.abs(Math.sin(r)) * ranksSquadSpan(s.n, s.rows, cfg) + Math.abs(Math.cos(r)) * ranksSquadDepthLocal(s.n, s.rows, cfg);
+  return (
+    Math.abs(Math.sin(r)) * ranksSquadSpan(s.n, s.rows, cfg) +
+    Math.abs(Math.cos(r)) * ranksSquadDepthLocal(s.n, s.rows, cfg)
+  );
 }
 
-function bearing(a: { x: number; y: number; angle: number }, b: { x: number; y: number }): { front: number; side: number } {
+function bearing(
+  a: { x: number; y: number; angle: number },
+  b: { x: number; y: number },
+): { front: number; side: number } {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const r = radiansOf(a.angle);
   return { front: dx * Math.sin(r) - dy * Math.cos(r), side: dx * Math.cos(r) + dy * Math.sin(r) };
 }
 
-function arcOf(b: { x: number; y: number; angle: number }, a: { x: number; y: number }): 'front' | 'flank' | 'rear' {
+function arcOf(
+  b: { x: number; y: number; angle: number },
+  a: { x: number; y: number },
+): 'front' | 'flank' | 'rear' {
   const d = bearing(b, a);
   if (d.front <= -Math.abs(d.side)) return 'rear';
   if (Math.abs(d.side) > Math.abs(d.front)) return 'flank';
@@ -135,13 +155,23 @@ function gap(
   );
 }
 
-function openLane(a: LiveSquad, b: LiveSquad, units: readonly LiveSquad[], cfg: BattleSimRanksConfig): boolean {
+function openLane(
+  a: LiveSquad,
+  b: LiveSquad,
+  units: readonly LiveSquad[],
+  cfg: BattleSimRanksConfig,
+): boolean {
   return !units.some((o) => {
     if (!o.n || o === a || o === b) return false;
     let enter = 0;
     let exit = 1;
     for (const axis of ['x', 'y'] as const) {
-      const radius = (axis === 'x' ? ranksSquadWidth(o, cfg) + ranksSquadWidth(a, cfg) : ranksSquadDepth(o, cfg) + ranksSquadDepth(a, cfg)) / 2 + 2;
+      const radius =
+        (axis === 'x'
+          ? ranksSquadWidth(o, cfg) + ranksSquadWidth(a, cfg)
+          : ranksSquadDepth(o, cfg) + ranksSquadDepth(a, cfg)) /
+          2 +
+        2;
       const offset = o[axis] - a[axis];
       const travel = b[axis] - a[axis];
       if (!travel) {
@@ -181,7 +211,10 @@ function fitWorldSide(
 
   for (const s of squads) {
     s.rows = clamp(s.rows, Math.ceil(s.n / maxCols), Math.min(cfg.maxRows, s.n));
-    while ((ranksSquadDepth(s, cfg) > 238 || ranksSquadWidth(s, cfg) > maxX - minX) && s.rows < Math.min(cfg.maxRows, s.n)) {
+    while (
+      (ranksSquadDepth(s, cfg) > 238 || ranksSquadWidth(s, cfg) > maxX - minX) &&
+      s.rows < Math.min(cfg.maxRows, s.n)
+    ) {
       s.rows += 1;
     }
     const hw = ranksSquadWidth(s, cfg) / 2;
@@ -195,8 +228,8 @@ function fitWorldSide(
     let moved = false;
     for (let i = 0; i < squads.length; i++) {
       for (let j = i + 1; j < squads.length; j++) {
-        const a = squads[i]!;
-        const b = squads[j]!;
+        const a = squads[i] as LiveSquad;
+        const b = squads[j] as LiveSquad;
         const needX = (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2 + 4;
         const needY = (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2 + 11;
         const dx = b.x - a.x;
@@ -259,7 +292,9 @@ export function hitTacticalRanks(
     const wrap = arc !== 'front' ? myFiles : myFiles >= foeEdge * 1.4 ? foeEdge + 2 : foeEdge + 1;
     const contact = Math.min(myFiles, wrap);
     const rankFactor =
-      a.unit === 'halberdier' && Math.abs(attack.front) >= Math.abs(attack.side) && attack.front >= 0 ? 2 : 1.45;
+      a.unit === 'halberdier' && Math.abs(attack.front) >= Math.abs(attack.side) && attack.front >= 0
+        ? 2
+        : 1.45;
     engaged = Math.min(a.n, contact * rankFactor);
   } else {
     engaged = a.n * Math.min(1, 3.5 / Math.max(1, a.rows));
@@ -403,15 +438,7 @@ function quantizeSquad(u: LiveSquad, tick: number, cfg: BattleSimRanksConfig): C
     (u.charge >= cfg.combat.chargeMin ? RANKS_FLAG_CHARGING : 0) |
     (u.rootedUntil > tick ? RANKS_FLAG_ROOTED : 0) |
     (u.burnUntil > tick ? RANKS_FLAG_BURNING : 0);
-  return [
-    Math.round(u.x),
-    Math.round(u.y),
-    u.n,
-    u.rows,
-    Math.round(u.angle),
-    Math.round(u.morale),
-    flags,
-  ];
+  return [Math.round(u.x), Math.round(u.y), u.n, u.rows, Math.round(u.angle), Math.round(u.morale), flags];
 }
 
 function emptyBreakdown(): {
@@ -652,14 +679,20 @@ export function simulateCombatRanks(
       }
 
       const tryPose = (i: number, x: number, y: number, ang: number): boolean => {
-        const moving = units[i]!;
+        const moving = units[i] as LiveSquad;
         const candidate = { ...moving, x, y, angle: normAngle(ang) };
         const hw = ranksSquadWidth(candidate, cfg) / 2;
         const hd = ranksSquadDepth(candidate, cfg) / 2;
-        if (candidate.x < xMin + hw || candidate.x > xMax - hw || candidate.y < hd || candidate.y > cfg.height - hd) {
+        if (
+          candidate.x < xMin + hw ||
+          candidate.x > xMax - hw ||
+          candidate.y < hd ||
+          candidate.y > cfg.height - hd
+        ) {
           return false;
         }
-        if (units.some((other) => other !== moving && other.n > 0 && gap(candidate, other, cfg) < 1)) return false;
+        if (units.some((other) => other !== moving && other.n > 0 && gap(candidate, other, cfg) < 1))
+          return false;
         moving.x = candidate.x;
         moving.y = candidate.y;
         moving.angle = candidate.angle;
@@ -667,34 +700,48 @@ export function simulateCombatRanks(
       };
 
       const safeTurn = (i: number, desired: number, maxStep: number) => {
-        const moving = units[i]!;
+        const moving = units[i] as LiveSquad;
         const nextAngle = turnToward(moving.angle, desired, maxStep);
         if (nextAngle === moving.angle) return;
         const candidate = { ...moving, angle: nextAngle };
-        const x = clamp(moving.x, xMin + ranksSquadWidth(candidate, cfg) / 2, xMax - ranksSquadWidth(candidate, cfg) / 2);
-        const y = clamp(moving.y, ranksSquadDepth(candidate, cfg) / 2, cfg.height - ranksSquadDepth(candidate, cfg) / 2);
+        const x = clamp(
+          moving.x,
+          xMin + ranksSquadWidth(candidate, cfg) / 2,
+          xMax - ranksSquadWidth(candidate, cfg) / 2,
+        );
+        const y = clamp(
+          moving.y,
+          ranksSquadDepth(candidate, cfg) / 2,
+          cfg.height - ranksSquadDepth(candidate, cfg) / 2,
+        );
         tryPose(i, x, y, nextAngle);
       };
 
       const steer = (i: number, dx: number, dy: number, step: number, turnRate: number): number => {
-        const moving = units[i]!;
+        const moving = units[i] as LiveSquad;
         const len = Math.hypot(dx, dy);
         if (len < 0.001) return 0;
         const ux = (dx / len) * step;
         const uy = (dy / len) * step;
         const desired = normAngle((Math.atan2(ux, -uy) * 180) / Math.PI);
         const turned = turnToward(moving.angle, desired, turnRate);
-        if (tryPose(i, moving.x + ux, moving.y + uy, turned) || tryPose(i, moving.x + ux, moving.y + uy, moving.angle)) {
+        if (
+          tryPose(i, moving.x + ux, moving.y + uy, turned) ||
+          tryPose(i, moving.x + ux, moving.y + uy, moving.angle)
+        ) {
           return step;
         }
-        const bias = wings[i]!;
+        const bias = wings[i] as 1 | -1;
         for (const rad of detours) {
           const a = rad * bias;
           const rx = ux * Math.cos(a) - uy * Math.sin(a);
           const ry = ux * Math.sin(a) + uy * Math.cos(a);
           const dAng = normAngle((Math.atan2(rx, -ry) * 180) / Math.PI);
           const tAng = turnToward(moving.angle, dAng, turnRate);
-          if (tryPose(i, moving.x + rx, moving.y + ry, tAng) || tryPose(i, moving.x + rx, moving.y + ry, moving.angle)) {
+          if (
+            tryPose(i, moving.x + rx, moving.y + ry, tAng) ||
+            tryPose(i, moving.x + rx, moving.y + ry, moving.angle)
+          ) {
             return step;
           }
         }
@@ -705,8 +752,8 @@ export function simulateCombatRanks(
       const orderIndices = rng.shuffle(indices);
 
       for (const i of orderIndices) {
-        const a = prev[i]!;
-        const moving = units[i]!;
+        const a = prev[i] as (typeof prev)[number];
+        const moving = units[i] as LiveSquad;
         if (!a.n) continue;
 
         if (inWaterRanks(a.x, a.y, terrain, cfg)) {
@@ -756,7 +803,13 @@ export function simulateCombatRanks(
           explicitGuard ||
           (!!ward?.n &&
             !ward.routing &&
-            prev.some((u) => u.n > 0 && !u.routing && u.side !== a.side && (u.unit === 'cavalry' || u.unit === 'swordsman')));
+            prev.some(
+              (u) =>
+                u.n > 0 &&
+                !u.routing &&
+                u.side !== a.side &&
+                (u.unit === 'cavalry' || u.unit === 'swordsman'),
+            ));
         const lanes = new Set<number>();
 
         const mirageActiveFor = (u: LiveSquad) =>
@@ -765,7 +818,7 @@ export function simulateCombatRanks(
           tick <= LOADOUT_V12.relics.mirage_veil.untargetableTicks;
 
         for (let j = 0; j < prev.length; j++) {
-          const b = prev[j]!;
+          const b = prev[j] as (typeof prev)[number];
           if (!b.n || i === j) continue;
           const distance = gap(a, b, cfg);
           let score = distance;
@@ -787,12 +840,21 @@ export function simulateCombatRanks(
                 distance * (explicitGuard ? 0.1 : 0.3) -
                 (b.unit === 'cavalry' || b.unit === 'swordsman' ? 75 : 0);
             } else if (flank) {
-              score -= (BACKLINE_UNITS.has(b.unit) ? 320 : 0) + wings[i]! * (b.x - 200) * 0.4;
+              score -= (BACKLINE_UNITS.has(b.unit) ? 320 : 0) + (wings[i] as 1 | -1) * (b.x - 200) * 0.4;
             } else if (auto && a.unit === 'cavalry') {
               if (BACKLINE_UNITS.has(b.unit)) {
                 score -= b.unit === 'archer' ? 260 : 220;
-                if ((b.x - 200) * wings[i]! > 0) score -= 55;
-                if (prev.some((s) => s.n > 0 && !s.routing && s.unit === 'halberdier' && s.side === b.side && gap(s, b, cfg) < 65)) {
+                if ((b.x - 200) * (wings[i] as 1 | -1) > 0) score -= 55;
+                if (
+                  prev.some(
+                    (s) =>
+                      s.n > 0 &&
+                      !s.routing &&
+                      s.unit === 'halberdier' &&
+                      s.side === b.side &&
+                      gap(s, b, cfg) < 65,
+                  )
+                ) {
                   score += 55;
                 }
               }
@@ -820,7 +882,7 @@ export function simulateCombatRanks(
           continue;
         }
 
-        const b = prev[target]!;
+        const b = prev[target] as (typeof prev)[number];
         const distance = gap(a, b, cfg);
         if (screening) tactics[i] = 'guard';
         else if (flank || (auto && a.unit === 'cavalry' && BACKLINE_UNITS.has(b.unit))) tactics[i] = 'flank';
@@ -828,10 +890,13 @@ export function simulateCombatRanks(
         else if (a.unit === 'swordsman' && b.unit === 'shieldbearer') tactics[i] = 'press';
 
         const edge = ranksSquadWidth(a, cfg) / 2 + 10;
-        const lane = wings[i]! < 0 ? xMin + edge : xMax - edge;
+        const lane = (wings[i] as 1 | -1) < 0 ? xMin + edge : xMax - edge;
         const enemyFrontY = a.side === 'attacker' ? defMeleeMaxY : atkMeleeMinY;
         const pastFront = a.side === 'attacker' ? a.y <= enemyFrontY + 34 : a.y >= enemyFrontY - 34;
-        if ((flank || tactics[i] === 'flank') && ((Math.abs(a.x - lane) < 34 && pastFront) || distance <= 52)) {
+        if (
+          (flank || tactics[i] === 'flank') &&
+          ((Math.abs(a.x - lane) < 34 && pastFront) || distance <= 52)
+        ) {
           rounded[i] = true;
         }
         const riding = flank && !rounded[i] && distance > 22 && !pinnedAny;
@@ -860,7 +925,8 @@ export function simulateCombatRanks(
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         if (riding) {
-          const targetY = a.side === 'attacker' ? Math.min(b.y, enemyFrontY - 8) : Math.max(b.y, enemyFrontY + 8);
+          const targetY =
+            a.side === 'attacker' ? Math.min(b.y, enemyFrontY - 8) : Math.max(b.y, enemyFrontY + 8);
           dx = (lane - a.x) * 1.6;
           dy = targetY - a.y;
         } else if (screening && ward && gap(ward, b, cfg) > 55) {
@@ -881,7 +947,8 @@ export function simulateCombatRanks(
           waterSpec &&
           !flank &&
           !inWaterRanks(a.x, a.y, terrain, cfg) &&
-          ((a.y < waterSpec.yMin && b.y > waterSpec.yMax) || (a.y > waterSpec.yMax && b.y < waterSpec.yMin)) &&
+          ((a.y < waterSpec.yMin && b.y > waterSpec.yMax) ||
+            (a.y > waterSpec.yMax && b.y < waterSpec.yMin)) &&
           (a.x < waterSpec.fordMin + 12 || a.x > waterSpec.fordMax - 12)
         ) {
           const fordX = clamp(a.x, waterSpec.fordMin + 20, waterSpec.fordMax - 20);
@@ -908,7 +975,13 @@ export function simulateCombatRanks(
         }
 
         // Spatial defender traps (quicksand_sigil & oil_rune) trigger on first non-routing attacker entering radius.
-        if (activeTrap && activeTrap.id !== 'mirror_ward' && a.side === 'attacker' && moving.n > 0 && !moving.routing) {
+        if (
+          activeTrap &&
+          activeTrap.id !== 'mirror_ward' &&
+          a.side === 'attacker' &&
+          moving.n > 0 &&
+          !moving.routing
+        ) {
           const trapRadius =
             activeTrap.id === 'quicksand_sigil'
               ? LOADOUT_V12.traps.quicksand_sigil.triggerRadiusPx
@@ -919,11 +992,11 @@ export function simulateCombatRanks(
             if (activeTrap.id === 'quicksand_sigil') {
               moving.rootedUntil = tick + LOADOUT_V12.traps.quicksand_sigil.rootTicks;
               moving.charge = 0;
-              moraleDelta[i] = moraleDelta[i]! - LOADOUT_V12.traps.quicksand_sigil.moraleDrop;
+              moraleDelta[i] = (moraleDelta[i] as number) - LOADOUT_V12.traps.quicksand_sigil.moraleDrop;
             } else {
               moving.burnUntil = tick + LOADOUT_V12.traps.oil_rune.burnTicks;
               moving.burnPerVolley = moving.maxHpTotal * LOADOUT_V12.traps.oil_rune.burnHpSharePerVolley;
-              moraleDelta[i] = moraleDelta[i]! - LOADOUT_V12.traps.oil_rune.burnMoraleDrop;
+              moraleDelta[i] = (moraleDelta[i] as number) - LOADOUT_V12.traps.oil_rune.burnMoraleDrop;
             }
             const ev: CombatRanksEvent = {
               tick,
@@ -944,9 +1017,9 @@ export function simulateCombatRanks(
       // Apply ongoing oil_rune burn ticks on volley cadence.
       if (tick % cfg.volleyEveryTicks === 0) {
         for (let i = 0; i < units.length; i++) {
-          const u = units[i]!;
+          const u = units[i] as LiveSquad;
           if (u.n > 0 && u.burnUntil > tick && u.burnPerVolley > 0) {
-            delta[i] = delta[i]! + u.burnPerVolley;
+            delta[i] = (delta[i] as number) + u.burnPerVolley;
             totalDamage.defender += u.burnPerVolley;
           }
         }
@@ -955,17 +1028,17 @@ export function simulateCombatRanks(
       // Resolve volleys & heals simultaneously with ±4% seeded variance.
       const threats = units.map(() => new Set<string>());
       for (const [i, j] of shots) {
-        const a = prev[i]!;
-        const b = prev[j]!;
-        const nextA = units[i]!;
-        const nextB = units[j]!;
+        const a = prev[i] as (typeof prev)[number];
+        const b = prev[j] as (typeof prev)[number];
+        const nextA = units[i] as LiveSquad;
+        const nextB = units[j] as LiveSquad;
         if (!a.n || !b.n || a.routing) continue;
 
         if (a.side === b.side) {
           const healBoost = terrain === 'plain' ? cfg.terrainMods.plainHealBoost : 1;
           const healAmt = cfg.combat.volleyScale * a.n * a.healPerMan * healBoost;
-          delta[j] = delta[j]! - healAmt;
-          moraleDelta[j] = moraleDelta[j]! + (cfg.units.hakim.moraleHeal ?? 14) * healBoost;
+          delta[j] = (delta[j] as number) - healAmt;
+          moraleDelta[j] = (moraleDelta[j] as number) + (cfg.units.hakim.moraleHeal ?? 14) * healBoost;
           healingDone[a.side] += healAmt;
           // Hakim cleanses oil_rune burn on heal!
           if (nextB.burnUntil > tick) {
@@ -978,7 +1051,9 @@ export function simulateCombatRanks(
         const variance = 1 + (rng.next() * 2 - 1) * cfg.seedVariance;
         const arc = arcOf(b, a);
         const d = bearing(b, a);
-        threats[j]!.add(arc === 'rear' ? 'rear' : arc === 'flank' ? (d.side > 0 ? 'right' : 'left') : 'front');
+        (threats[j] as Set<string>).add(
+          arc === 'rear' ? 'rear' : arc === 'flank' ? (d.side > 0 ? 'right' : 'left') : 'front',
+        );
 
         const pinned =
           !a.melee &&
@@ -990,15 +1065,21 @@ export function simulateCombatRanks(
           b.unit === 'halberdier' &&
           !b.routing &&
           arc === 'front' &&
-          movedDist[j]! < 1.2;
+          (movedDist[j] as number) < 1.2;
 
         // Mirror Ward trap: reflects first attacker ranged/oil volley hitting any defender squad.
-        if (activeTrap?.id === 'mirror_ward' && a.side === 'attacker' && b.side === 'defender' && RANGED_ATTACK_UNITS.has(a.unit)) {
+        if (
+          activeTrap?.id === 'mirror_ward' &&
+          a.side === 'attacker' &&
+          b.side === 'defender' &&
+          RANGED_ATTACK_UNITS.has(a.unit)
+        ) {
           const emberBoost = nextA.emberCharges > 0;
           if (emberBoost) nextA.emberCharges -= 1;
           const { damage: rawDmg } = hitTacticalRanks(a, b, { pinned, charge: 0, terrain, cfg, emberBoost });
-          const reflected = cfg.combat.volleyScale * rawDmg * variance * LOADOUT_V12.traps.mirror_ward.reflectShare;
-          delta[i] = delta[i]! + reflected;
+          const reflected =
+            cfg.combat.volleyScale * rawDmg * variance * LOADOUT_V12.traps.mirror_ward.reflectShare;
+          delta[i] = (delta[i] as number) + reflected;
           totalDamage.defender += reflected;
           trapTriggered = 'mirror_ward';
           stats.defender.trapHits += 1;
@@ -1022,15 +1103,21 @@ export function simulateCombatRanks(
         if (emberBoost) nextA.emberCharges -= 1;
 
         if (braced) {
-          const { damage: cavDmg } = hitTacticalRanks(a, b, { charge: 0, braced: true, terrain, cfg, emberBoost });
+          const { damage: cavDmg } = hitTacticalRanks(a, b, {
+            charge: 0,
+            braced: true,
+            terrain,
+            cfg,
+            emberBoost,
+          });
           const { damage: spearDmg } = hitTacticalRanks(b, a, { charge: 0, terrain, cfg });
           const dToSpear = cfg.combat.volleyScale * cavDmg * variance;
           const dToCav = cfg.combat.volleyScale * spearDmg * cfg.combat.bracedSpearCounterMult * variance;
-          delta[j] = delta[j]! + dToSpear;
-          delta[i] = delta[i]! + dToCav;
+          delta[j] = (delta[j] as number) + dToSpear;
+          delta[i] = (delta[i] as number) + dToCav;
           totalDamage[a.side] += dToSpear;
           totalDamage[b.side] += dToCav;
-          moraleDelta[i] = moraleDelta[i]! - cfg.combat.bracedCavMoraleLoss;
+          moraleDelta[i] = (moraleDelta[i] as number) - cfg.combat.bracedCavMoraleLoss;
           nextA.charge = 0;
           stats[b.side].braces += 1;
           const ev: CombatRanksEvent = {
@@ -1054,7 +1141,7 @@ export function simulateCombatRanks(
           });
           if (treeCovered) stats[b.side].treeCoverShots += 1;
           const dealt = cfg.combat.volleyScale * rawDmg * variance;
-          delta[j] = delta[j]! + dealt;
+          delta[j] = (delta[j] as number) + dealt;
           totalDamage[a.side] += dealt;
 
           if (chargeVal >= cfg.combat.chargeMin && (a.unit === 'cavalry' || a.unit === 'swordsman')) {
@@ -1069,7 +1156,7 @@ export function simulateCombatRanks(
             if (b.relic === 'iron_tether' && INFANTRY_UNITS.has(b.unit)) {
               shock *= LOADOUT_V12.relics.iron_tether.chargeMoraleShockMult;
             }
-            moraleDelta[j] = moraleDelta[j]! - shock;
+            moraleDelta[j] = (moraleDelta[j] as number) - shock;
             if (a.unit === 'cavalry') {
               stats[a.side].charges += 1;
               const ev: CombatRanksEvent = {
@@ -1100,7 +1187,7 @@ export function simulateCombatRanks(
             allEvents.push(ev);
           }
           if (a.unit === 'sapper' && b.n >= cfg.combat.oilMoraleMinEnemies) {
-            moraleDelta[j] = moraleDelta[j]! - cfg.combat.oilMoraleDrop;
+            moraleDelta[j] = (moraleDelta[j] as number) - cfg.combat.oilMoraleDrop;
           }
         }
       }
@@ -1108,11 +1195,11 @@ export function simulateCombatRanks(
       // Apply casualties & morale checks simultaneously.
       const newlyRouted: number[] = [];
       for (let i = 0; i < units.length; i++) {
-        const a = units[i]!;
+        const a = units[i] as LiveSquad;
         if (!a.n) continue;
-        const priorN = prev[i]!.n;
-        const priorMorale = prev[i]!.morale;
-        a.hp = clamp(a.hp - delta[i]!, 0, a.n * a.unitHp);
+        const priorN = (prev[i] as (typeof prev)[number]).n;
+        const priorMorale = (prev[i] as (typeof prev)[number]).morale;
+        a.hp = clamp(a.hp - (delta[i] as number), 0, a.n * a.unitHp);
         a.n = Math.ceil(a.hp / a.unitHp);
         if (a.n <= 0) {
           a.n = 0;
@@ -1121,7 +1208,7 @@ export function simulateCombatRanks(
           continue;
         }
         if (tick % cfg.volleyEveryTicks === 0) {
-          const tSet = threats[i]!;
+          const tSet = threats[i] as Set<string>;
           const flanked = tSet.has('rear') || tSet.has('left') || tSet.has('right') || tSet.size > 1;
           const lossShock = ((flanked ? 95 : 58) * (priorN - a.n)) / a.startN;
           let dirPressure =
@@ -1133,12 +1220,15 @@ export function simulateCombatRanks(
           }
           const fortMult = a.side === 'defender' ? defenderFortMult : 1;
           const resilience =
-            (1 - cfg.combat.depthMoraleResiliencePerRank * Math.min(cfg.combat.depthMoraleMaxExtraRanks, a.rows - 1)) *
+            (1 -
+              cfg.combat.depthMoraleResiliencePerRank *
+                Math.min(cfg.combat.depthMoraleMaxExtraRanks, a.rows - 1)) *
             (a.unit === 'shieldbearer' ? cfg.combat.shieldMoraleResilience : 1) *
             fortMult;
-          const extraLoss = Math.max(0, -moraleDelta[i]!);
+          const extraLoss = Math.max(0, -(moraleDelta[i] as number));
           const moraleLoss = (lossShock + dirPressure + extraLoss) * resilience;
-          const moraleGain = Math.max(0, moraleDelta[i]!) + (tSet.size === 0 ? (a.routing ? 10 : 14) : 0);
+          const moraleGain =
+            Math.max(0, moraleDelta[i] as number) + (tSet.size === 0 ? (a.routing ? 10 : 14) : 0);
           a.morale = clamp(priorMorale - moraleLoss + moraleGain, 0, 100);
 
           if (!a.routing && a.morale <= 0) {
@@ -1185,9 +1275,9 @@ export function simulateCombatRanks(
 
       // Chain rout: nearby allies take morale shock when a comrade breaks.
       for (const r of newlyRouted) {
-        const broken = units[r]!;
+        const broken = units[r] as LiveSquad;
         for (let k = 0; k < units.length; k++) {
-          const other = units[k]!;
+          const other = units[k] as LiveSquad;
           if (k === r || !other.n || other.routing || other.side !== broken.side) continue;
           if (Math.hypot(other.x - broken.x, other.y - broken.y) <= cfg.combat.chainRoutRadius) {
             const fortMult = other.side === 'defender' ? defenderFortMult : 1;
@@ -1248,7 +1338,10 @@ export function simulateCombatRanks(
     winner = atkBuilt.standingHpShare > defBuilt.standingHpShare ? 'attacker' : 'defender';
   }
 
-  const makeBreakdown = (side: V6xSideId, built: ReturnType<typeof buildSideResult>): CombatRanksSideBreakdown => ({
+  const makeBreakdown = (
+    side: V6xSideId,
+    built: ReturnType<typeof buildSideResult>,
+  ): CombatRanksSideBreakdown => ({
     ...stats[side],
     standing: built.standing,
     routedSurvivors: built.routedSurvivors,
@@ -1286,7 +1379,9 @@ export function simulateCombatRanks(
     frames,
     events: allEvents,
     summary,
-    ...(loadout && (loadout.attackerRelic || loadout.defenderRelic || loadout.defenderTrap) ? { loadout } : {}),
+    ...(loadout && (loadout.attackerRelic || loadout.defenderRelic || loadout.defenderTrap)
+      ? { loadout }
+      : {}),
   };
 
   return { result: summary, log };
@@ -1311,7 +1406,8 @@ export function whyBattleRanks(log: CombatRanksLog, perspective: V6xSideId = 'at
   const myFlanks = me.flanks + me.rears;
   const oppFlanks = opp.flanks + opp.rears;
   if (myFlanks >= 2 && myFlanks > oppFlanks) lines.push(`جيشك ضرب من الجنب والخلف (${myFlanks} مرات)`);
-  else if (oppFlanks >= 2 && oppFlanks > myFlanks) lines.push(`العدو التفّ وضربك من الجنب والخلف (${oppFlanks} مرات)`);
+  else if (oppFlanks >= 2 && oppFlanks > myFlanks)
+    lines.push(`العدو التفّ وضربك من الجنب والخلف (${oppFlanks} مرات)`);
 
   if (log.summary.trapTriggered) {
     const tName = LOADOUT_V12.traps[log.summary.trapTriggered].nameAr;

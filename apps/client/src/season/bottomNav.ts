@@ -244,7 +244,9 @@ function navIcon(
   alarm: boolean,
 ): Phaser.GameObjects.Image | Phaser.GameObjects.Graphics {
   const key = NAV_ICONS[slot.id];
-  const icon = scene.textures.exists(key) ? scene.add.image(cx, 24, key) : scene.add.graphics().setPosition(cx, 24);
+  const icon = scene.textures.exists(key)
+    ? scene.add.image(cx, 24, key)
+    : scene.add.graphics().setPosition(cx, 24);
   styleNavIcon(icon, slot, isOn, alarm);
   return icon;
 }

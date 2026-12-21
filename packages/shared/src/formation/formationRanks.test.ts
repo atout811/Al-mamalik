@@ -35,23 +35,21 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
       { unit: 'shieldbearer', count: 1, rows: 1, x: 140, y: 330 },
       { unit: 'shieldbearer', count: 19, rows: 4, x: 260, y: 330 },
     ];
-    expect(
-      validateFormationRanks({ squads: decoy, kind: 'defence', available: { shieldbearer: 20 } }),
-    ).toBe('formation_bad_size');
+    expect(validateFormationRanks({ squads: decoy, kind: 'defence', available: { shieldbearer: 20 } })).toBe(
+      'formation_bad_size',
+    );
 
     // Only 3 archers left in garrison: allowed as 1 single squad of 3, refused if split into 2+1.
     const threeOk: RanksFormationSquad[] = [{ unit: 'archer', count: 3, rows: 1, x: 200, y: 450 }];
-    expect(
-      validateFormationRanks({ squads: threeOk, kind: 'defence', available: { archer: 3 } }),
-    ).toBeNull();
+    expect(validateFormationRanks({ squads: threeOk, kind: 'defence', available: { archer: 3 } })).toBeNull();
 
     const threeSplit: RanksFormationSquad[] = [
       { unit: 'archer', count: 2, rows: 1, x: 150, y: 450 },
       { unit: 'archer', count: 1, rows: 1, x: 250, y: 450 },
     ];
-    expect(
-      validateFormationRanks({ squads: threeSplit, kind: 'defence', available: { archer: 3 } }),
-    ).toBe('formation_bad_size');
+    expect(validateFormationRanks({ squads: threeSplit, kind: 'defence', available: { archer: 3 } })).toBe(
+      'formation_bad_size',
+    );
   });
 
   it('fits saved formations proportionally on losses and overflow, keeping up to 50 in reserve', () => {
@@ -84,9 +82,15 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
     const tpl = templateFromSquadsRanks(squads);
     expect(validateTemplateRanks(tpl)).toBeNull();
 
-    const expanded = expandTemplateRanks(tpl, { shieldbearer: 30, halberdier: 10, cavalry: 10, archer: 20 }, 'mountain');
+    const expanded = expandTemplateRanks(
+      tpl,
+      { shieldbearer: 30, halberdier: 10, cavalry: 10, archer: 20 },
+      'mountain',
+    );
     expect(totalV6(countsOfRanks(expanded.squads))).toBe(70);
-    expect(validateFormationRanks({ squads: expanded.squads, kind: 'defence', terrain: 'mountain' })).toBeNull();
+    expect(
+      validateFormationRanks({ squads: expanded.squads, kind: 'defence', terrain: 'mountain' }),
+    ).toBeNull();
 
     const stored = squads.map(toStoredSquadRanks);
     expect(fromStoredSquadsRanks(stored)).toEqual(squads);

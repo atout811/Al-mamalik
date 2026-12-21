@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { V6X_TYPES, type V6xTerrain } from '../config/battleSimHex.ts';
 import { BATTLE_SIM_RANKS, terrainBoundsRanks } from '../config/battleSimRanks.ts';
 import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
-import { ALL_TRAP_IDS, LOADOUT_V12, type TrapId } from '../config/loadoutV12.ts';
+import { ALL_TRAP_IDS, LOADOUT_V12 } from '../config/loadoutV12.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
 import { ranksSquadDepth, ranksSquadWidth } from '../battle/ranks/sim.ts';
 import type { CombatRanksSquadInput, CombatRanksTrapPlacement, RanksOrder } from '../battle/ranks/types.ts';
@@ -74,7 +74,9 @@ export interface RanksTemplateSquad {
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
 const normAngle = (deg: number) => ((Math.round(deg) % 360) + 360) % 360;
 
-export function countsOfRanks(squads: readonly { readonly unit: V6Unit; readonly count: number }[]): CountsV6 {
+export function countsOfRanks(
+  squads: readonly { readonly unit: V6Unit; readonly count: number }[],
+): CountsV6 {
   const out: CountsV6 = {};
   for (const s of squads) {
     if (s.count > 0) out[s.unit] = (out[s.unit] ?? 0) + s.count;
@@ -82,11 +84,17 @@ export function countsOfRanks(squads: readonly { readonly unit: V6Unit; readonly
   return out;
 }
 
-export const squadWidthRanks = (s: { readonly count: number; readonly rows: number; readonly angle?: number | undefined }) =>
-  ranksSquadWidth({ n: s.count, rows: s.rows, ...(s.angle !== undefined ? { angle: s.angle } : {}) });
+export const squadWidthRanks = (s: {
+  readonly count: number;
+  readonly rows: number;
+  readonly angle?: number | undefined;
+}) => ranksSquadWidth({ n: s.count, rows: s.rows, ...(s.angle !== undefined ? { angle: s.angle } : {}) });
 
-export const squadDepthRanks = (s: { readonly count: number; readonly rows: number; readonly angle?: number | undefined }) =>
-  ranksSquadDepth({ n: s.count, rows: s.rows, ...(s.angle !== undefined ? { angle: s.angle } : {}) });
+export const squadDepthRanks = (s: {
+  readonly count: number;
+  readonly rows: number;
+  readonly angle?: number | undefined;
+}) => ranksSquadDepth({ n: s.count, rows: s.rows, ...(s.angle !== undefined ? { angle: s.angle } : {}) });
 
 export function squadsOverlapRanks(a: RanksFormationSquad, b: RanksFormationSquad): boolean {
   if (a === b) return false;
@@ -101,13 +109,17 @@ export function placeSquadRanks(s: RanksFormationSquad, terrain: V6xTerrain = 'p
   const { xMin, xMax } = terrainBoundsRanks(terrain);
   const pad = BATTLE_SIM_RANKS.deploy.pad;
   const maxWidth = xMax - xMin - pad * 2;
-  const maxCols = Math.max(1, Math.min(BATTLE_SIM_RANKS.maxCols, Math.floor(maxWidth / BATTLE_SIM_RANKS.fileWidth)));
+  const maxCols = Math.max(
+    1,
+    Math.min(BATTLE_SIM_RANKS.maxCols, Math.floor(maxWidth / BATTLE_SIM_RANKS.fileWidth)),
+  );
   const count = Math.max(1, Math.round(s.count));
   let rows = clamp(Math.round(s.rows), Math.ceil(count / maxCols), Math.min(BATTLE_SIM_RANKS.maxRows, count));
   const angle = s.angle !== undefined ? normAngle(s.angle) : 0;
 
   while (
-    (ranksSquadDepth({ n: count, rows, angle }) > BATTLE_SIM_RANKS.deploy.yMax - BATTLE_SIM_RANKS.deploy.yMin ||
+    (ranksSquadDepth({ n: count, rows, angle }) >
+      BATTLE_SIM_RANKS.deploy.yMax - BATTLE_SIM_RANKS.deploy.yMin ||
       ranksSquadWidth({ n: count, rows, angle }) > maxWidth) &&
     rows < Math.min(BATTLE_SIM_RANKS.maxRows, count)
   ) {
@@ -157,8 +169,8 @@ export function fitTeamToTerrainRanks(
     let moved = false;
     for (let i = 0; i < out.length; i++) {
       for (let j = i + 1; j < out.length; j++) {
-        const a = out[i]!;
-        const b = out[j]!;
+        const a = out[i] as RanksFormationSquad;
+        const b = out[j] as RanksFormationSquad;
         const needX = (squadWidthRanks(a) + squadWidthRanks(b)) / 2 + 4;
         const needY = (squadDepthRanks(a) + squadDepthRanks(b)) / 2 + 10;
         const dx = b.x - a.x;
@@ -184,8 +196,16 @@ export function fitTeamToTerrainRanks(
           const ahd = squadDepthRanks(a) / 2;
           const bhw = squadWidthRanks(b) / 2;
           const bhd = squadDepthRanks(b) / 2;
-          out[i] = { ...a, x: Math.round(clamp(ax, minX + ahw, maxX - ahw)), y: Math.round(clamp(ay, minY + ahd, maxY - ahd)) };
-          out[j] = { ...b, x: Math.round(clamp(bx, minX + bhw, maxX - bhw)), y: Math.round(clamp(by, minY + bhd, maxY - bhd)) };
+          out[i] = {
+            ...a,
+            x: Math.round(clamp(ax, minX + ahw, maxX - ahw)),
+            y: Math.round(clamp(ay, minY + ahd, maxY - ahd)),
+          };
+          out[j] = {
+            ...b,
+            x: Math.round(clamp(bx, minX + bhw, maxX - bhw)),
+            y: Math.round(clamp(by, minY + bhd, maxY - bhd)),
+          };
         }
       }
     }
@@ -241,7 +261,11 @@ export function reshapeSquadRanks(
   } else if (mode === 'depth') {
     rows += Math.round(dy / 10);
   } else if (mode === 'width') {
-    const cols = clamp(Math.ceil(start.count / start.rows) + Math.round((dx * (start.x > 200 ? -1 : 1)) / 9), 1, start.count);
+    const cols = clamp(
+      Math.ceil(start.count / start.rows) + Math.round((dx * (start.x > 200 ? -1 : 1)) / 9),
+      1,
+      start.count,
+    );
     if (cols !== Math.ceil(start.count / start.rows)) {
       let best = Infinity;
       for (let r = 1; r <= Math.min(BATTLE_SIM_RANKS.maxRows, start.count); r++) {
@@ -267,13 +291,17 @@ export function reshapeSquadRanks(
 }
 
 /** Disbands squad `index` and repairs any `{ protect: j }` references on remaining squads. */
-export function disbandSquadRanks(squads: readonly RanksFormationSquad[], index: number): RanksFormationSquad[] {
+export function disbandSquadRanks(
+  squads: readonly RanksFormationSquad[],
+  index: number,
+): RanksFormationSquad[] {
   return squads
     .filter((_, i) => i !== index)
     .map((s) => {
       if (typeof s.order !== 'object') return s;
       if (s.order.protect === index) {
-        const { order: _drop, ...rest } = s;
+        const rest = { ...s };
+        delete rest.order;
         return rest;
       }
       if (s.order.protect > index) {
@@ -313,14 +341,20 @@ export function validateFormationRanks(input: ValidateInputRanks): RanksFormatio
   if (totalSoldiers > FORMATION_V6.maxFighters) return 'formation_too_many_squads';
 
   for (let i = 0; i < squads.length; i++) {
-    const s = squads[i]!;
+    const s = squads[i] as RanksFormationSquad;
     if (!isV6Unit(s.unit)) return 'formation_bad_cell';
-    if (!Number.isInteger(s.count) || s.count < 1 || s.count > FORMATION_V6.maxFighters) return 'formation_bad_size';
+    if (!Number.isInteger(s.count) || s.count < 1 || s.count > FORMATION_V6.maxFighters)
+      return 'formation_bad_size';
     if (!Number.isInteger(s.rows) || s.rows < 1 || s.rows > Math.min(BATTLE_SIM_RANKS.maxRows, s.count)) {
       return 'formation_bad_cell';
     }
     if (!Number.isInteger(s.x) || !Number.isInteger(s.y)) return 'formation_bad_cell';
-    if (s.x < xMin || s.x > xMax || s.y < BATTLE_SIM_RANKS.deploy.yMin || s.y > BATTLE_SIM_RANKS.deploy.yMax) {
+    if (
+      s.x < xMin ||
+      s.x > xMax ||
+      s.y < BATTLE_SIM_RANKS.deploy.yMin ||
+      s.y > BATTLE_SIM_RANKS.deploy.yMax
+    ) {
       return 'formation_bad_cell';
     }
     if (s.angle !== undefined && (!Number.isInteger(s.angle) || s.angle < 0 || s.angle >= 360)) {
@@ -340,7 +374,8 @@ export function validateFormationRanks(input: ValidateInputRanks): RanksFormatio
 
   for (let i = 0; i < squads.length; i++) {
     for (let j = i + 1; j < squads.length; j++) {
-      if (squadsOverlapRanks(squads[i]!, squads[j]!)) return 'formation_bad_cell';
+      if (squadsOverlapRanks(squads[i] as RanksFormationSquad, squads[j] as RanksFormationSquad))
+        return 'formation_bad_cell';
     }
   }
 
@@ -353,7 +388,10 @@ export function validateFormationRanks(input: ValidateInputRanks): RanksFormatio
   return null;
 }
 
-export function validateTrapPlacementRanks(trap: CombatRanksTrapPlacement, terrain: V6xTerrain = 'plain'): boolean {
+export function validateTrapPlacementRanks(
+  trap: CombatRanksTrapPlacement,
+  terrain: V6xTerrain = 'plain',
+): boolean {
   if (!(ALL_TRAP_IDS as readonly string[]).includes(trap.id)) return false;
   const { xMin, xMax } = terrainBoundsRanks(terrain);
   const z = LOADOUT_V12.trapZoneRanks;
@@ -432,7 +470,9 @@ export function autoFormationRanks(
   }
 
   // Assign coordinates & orders by role + quick plan.
-  const frontList = raw.filter((r) => FRONT_UNITS.includes(r.unit) && !(plan === 'guard_bows' && r.unit === 'halberdier'));
+  const frontList = raw.filter(
+    (r) => FRONT_UNITS.includes(r.unit) && !(plan === 'guard_bows' && r.unit === 'halberdier'),
+  );
   const cavList = raw.filter((r) => r.unit === 'cavalry');
   const guardList = plan === 'guard_bows' ? raw.filter((r) => r.unit === 'halberdier') : [];
   const backList = raw.filter((r) => BACK_UNITS.includes(r.unit));
@@ -521,10 +561,11 @@ function distributeByWeight(total: number, weights: readonly number[]): number[]
   if (sumW <= 0) return weights.map(() => 0);
   const exact = weights.map((w, i) => ({ i, q: (w / sumW) * total }));
   const out = exact.map((e) => Math.floor(e.q));
-  let rem = total - out.reduce((a, b) => a + b, 0);
+  const rem = total - out.reduce((a, b) => a + b, 0);
   const byFrac = [...exact].sort((a, b) => b.q - Math.floor(b.q) - (a.q - Math.floor(a.q)) || a.i - b.i);
   for (let k = 0; k < rem && k < byFrac.length; k++) {
-    out[byFrac[k]!.i]! += 1;
+    const { i } = byFrac[k] as { i: number; q: number };
+    out[i] = (out[i] as number) + 1;
   }
   return out;
 }
@@ -558,7 +599,9 @@ export function fitToGarrisonRanks(
   }
 
   const battlePool = pickFightersV6(have, FORMATION_V6.maxFighters);
-  const working: (RanksFormationSquad | null)[] = saved.slice(0, FORMATION_V6.maxSquads).map((s) => ({ ...s }));
+  const working: (RanksFormationSquad | null)[] = saved
+    .slice(0, FORMATION_V6.maxSquads)
+    .map((s) => ({ ...s }));
 
   // Allocate each unit's battle pool across its saved squads.
   for (const u of V6_UNITS) {
@@ -573,7 +616,7 @@ export function fitToGarrisonRanks(
       continue;
     }
 
-    const weights = idxs.map((i) => Math.max(1, working[i]!.count));
+    const weights = idxs.map((i) => Math.max(1, (working[i] as RanksFormationSquad).count));
     const counts = distributeByWeight(target, weights);
 
     // Enforce anti-decoy min size: merge small (<5) remnants into the largest sibling when target >= 5.
@@ -585,12 +628,16 @@ export function fitToGarrisonRanks(
         if (smallIdx >= 0) {
           let bestIdx = -1;
           for (let k = 0; k < counts.length; k++) {
-            if (k !== smallIdx && counts[k]! > 0 && (bestIdx < 0 || counts[k]! > counts[bestIdx]!)) {
+            if (
+              k !== smallIdx &&
+              (counts[k] as number) > 0 &&
+              (bestIdx < 0 || (counts[k] as number) > (counts[bestIdx] as number))
+            ) {
               bestIdx = k;
             }
           }
           if (bestIdx >= 0) {
-            counts[bestIdx]! += counts[smallIdx]!;
+            counts[bestIdx] = (counts[bestIdx] as number) + (counts[smallIdx] as number);
             counts[smallIdx] = 0;
             merged = true;
           }
@@ -603,12 +650,12 @@ export function fitToGarrisonRanks(
     }
 
     for (let k = 0; k < idxs.length; k++) {
-      const idx = idxs[k]!;
-      const n = counts[k]!;
+      const idx = idxs[k] as number;
+      const n = counts[k] as number;
       if (n <= 0) {
         working[idx] = null;
       } else {
-        const s = working[idx]!;
+        const s = working[idx] as RanksFormationSquad;
         working[idx] = { ...s, count: n, rows: clamp(s.rows, 1, Math.min(BATTLE_SIM_RANKS.maxRows, n)) };
       }
     }
@@ -628,7 +675,8 @@ export function fitToGarrisonRanks(
     if (typeof s.order !== 'object') return s;
     const mapped = indexMap.get(s.order.protect);
     if (mapped === undefined || mapped === newIdx) {
-      const { order: _drop, ...rest } = s;
+      const rest = { ...s };
+      delete rest.order;
       return rest;
     }
     return { ...s, order: { protect: mapped } };
@@ -700,10 +748,11 @@ export function validateTemplateRanks(cells: readonly RanksTemplateSquad[]): Ran
   if (cells.length > FORMATION_V6.maxSquads) return 'formation_too_many_squads';
   const sum: Record<string, number> = {};
   for (let i = 0; i < cells.length; i++) {
-    const c = cells[i]!;
+    const c = cells[i] as RanksTemplateSquad;
     if (!isV6Unit(c.unit)) return 'formation_bad_cell';
     if (!(c.share > 0 && c.share <= 1)) return 'formation_bad_cell';
-    if (!Number.isInteger(c.rows) || c.rows < 1 || c.rows > BATTLE_SIM_RANKS.maxRows) return 'formation_bad_cell';
+    if (!Number.isInteger(c.rows) || c.rows < 1 || c.rows > BATTLE_SIM_RANKS.maxRows)
+      return 'formation_bad_cell';
     if (
       !Number.isInteger(c.x) ||
       !Number.isInteger(c.y) ||
@@ -759,7 +808,12 @@ export function toStoredSquadRanks(s: RanksFormationSquad): Record<string, unkno
 
 function parseOrder(raw: unknown): RanksOrder | undefined {
   if (raw === 'hold' || raw === 'attack' || raw === 'left' || raw === 'right') return raw;
-  if (raw && typeof raw === 'object' && 'protect' in raw && Number.isInteger((raw as { protect: unknown }).protect)) {
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    'protect' in raw &&
+    Number.isInteger((raw as { protect: unknown }).protect)
+  ) {
     return { protect: (raw as { protect: number }).protect };
   }
   return undefined;
@@ -844,7 +898,13 @@ export function fromStoredTemplateRanks(cells: readonly unknown[]): RanksTemplat
 const UnitEnum = z.enum(V6X_TYPES);
 export const RanksOrderSchema = z.union([
   z.enum(['hold', 'attack', 'left', 'right']),
-  z.strictObject({ protect: z.number().int().min(0).max(FORMATION_V6.maxSquads - 1) }),
+  z.strictObject({
+    protect: z
+      .number()
+      .int()
+      .min(0)
+      .max(FORMATION_V6.maxSquads - 1),
+  }),
 ]);
 
 export const FormationSquadRanksSchema = z.strictObject({

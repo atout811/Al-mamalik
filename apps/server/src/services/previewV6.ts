@@ -73,16 +73,19 @@ export async function previewV6(
     if (!a) throw new ApiError(404, 'not_found');
     mineSquads = (await resolveArmyAttackV6(db, a.id, kingdomId, terrain)).squads;
   } else if (req.mine.regionId) {
-    const [r] = await db.query<{ id: string }>('select id from regions where id = $1 and owner_kingdom_id = $2', [
-      req.mine.regionId,
-      kingdomId,
-    ]);
+    const [r] = await db.query<{ id: string }>(
+      'select id from regions where id = $1 and owner_kingdom_id = $2',
+      [req.mine.regionId, kingdomId],
+    );
     if (!r) throw new ApiError(403, 'not_your_region');
     const d = await resolveDefenceV6(db, r.id, kingdomId, terrain);
     mineSquads = toCombatRanksSide(d.squads, await readUnitLevels(db, kingdomId));
   } else if (Array.isArray(req.mine.squads)) {
     const draft = fromStoredSquadsRanks(req.mine.squads.slice(0, FORMATION_V6.maxSquads + 1));
-    if (draft.length !== req.mine.squads.length || validateFormationRanks({ squads: draft, kind: 'attack', terrain })) {
+    if (
+      draft.length !== req.mine.squads.length ||
+      validateFormationRanks({ squads: draft, kind: 'attack', terrain })
+    ) {
       throw new ApiError(400, 'bad_request');
     }
     mineSquads = toCombatRanksSide(draft, await readUnitLevels(db, kingdomId));
@@ -98,10 +101,12 @@ export async function previewV6(
   if (req.against.comp) {
     comp = cleanCountsV6(req.against.comp);
   } else if (req.against.scoutedRegionId) {
-    const [s] = await db.query<{ report: { approxTotal?: number; majority?: string | null; fortLevel?: number } }>(
-      'select report from scouting_reports where kingdom_id = $1 and region_id = $2',
-      [kingdomId, req.against.scoutedRegionId],
-    );
+    const [s] = await db.query<{
+      report: { approxTotal?: number; majority?: string | null; fortLevel?: number };
+    }>('select report from scouting_reports where kingdom_id = $1 and region_id = $2', [
+      kingdomId,
+      req.against.scoutedRegionId,
+    ]);
     if (!s) throw new ApiError(404, 'not_found');
     const m = s.report.majority ?? '';
     const unit = (isV6Unit(m) ? m : BANDIT_V6_ID[m]) as V6Unit | undefined;

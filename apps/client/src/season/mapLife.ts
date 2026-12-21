@@ -102,7 +102,14 @@ export class MapLife {
   }
 
   /** Smooth sub-pixel GPU breeze sway around a sprite's anchored base (zero pixel slicing). */
-  sway(s: Phaser.GameObjects.Sprite, x: number, y: number, phase: number, amp = 0.045, group: LifeGroup = 'world') {
+  sway(
+    s: Phaser.GameObjects.Sprite,
+    x: number,
+    y: number,
+    phase: number,
+    amp = 0.045,
+    group: LifeGroup = 'world',
+  ) {
     const list = this.sways.get(group) ?? [];
     list.push({ s, x, y, phase, amp });
     this.sways.set(group, list);

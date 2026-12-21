@@ -91,13 +91,19 @@ describe('site and slot actions', () => {
     expect(siteAction(region, 0, e, T0)).toEqual({ ok: false, reason: 'busy' });
   });
   it('shows barracks time at the selected season pace', () => {
-    const season = {id:'test', number:1, startsAt:0, endsAt:HOUR};
+    const season = { id: 'test', number: 1, startsAt: 0, endsAt: HOUR };
     try {
-      for (const [speed, durationMs] of [[3, 200000], [1.5, 400000], [1, 600000]] as const) {
-        setSeasonClock({season:{...season, clock:{speed, truce:true, paced:true}}});
-        expect(slotAction(region, 1, economy(), T0, 'barracks')).toMatchObject({ok:true, durationMs});
+      for (const [speed, durationMs] of [
+        [3, 200000],
+        [1.5, 400000],
+        [1, 600000],
+      ] as const) {
+        setSeasonClock({ season: { ...season, clock: { speed, truce: true, paced: true } } });
+        expect(slotAction(region, 1, economy(), T0, 'barracks')).toMatchObject({ ok: true, durationMs });
       }
-    } finally {setSeasonClock({season});}
+    } finally {
+      setSeasonClock({ season });
+    }
   });
   it('allows one of each slot building per region and refuses a full queue', () => {
     expect(slotAction(region, 1, economy(), T0, 'fort')).toEqual({ ok: false, reason: 'taken' });

@@ -6,6 +6,7 @@ import {
   getRuinPuzzle,
   ruinGuardiansToSquads,
   spendExpeditionCharge,
+  type ExpeditionChargeState,
 } from './ruins.ts';
 import { simulateCombatRanks } from '../battle/ranks/sim.ts';
 import { autoFormationRanks, toCombatRanksSide } from '../formation/formationRanks.ts';
@@ -26,10 +27,16 @@ describe('Banked Expedition Charges & PvE Tactical Ranks Ruins (Rule 3 fairness)
     const t0 = 0;
     const spent1 = spendExpeditionCharge(2, t0, t0);
     expect(spent1?.charges).toBe(1);
-    const spent2 = spendExpeditionCharge(spent1!.charges, spent1!.updatedAtMs, t0);
+    const spent2 = spendExpeditionCharge(
+      (spent1 as ExpeditionChargeState).charges,
+      (spent1 as ExpeditionChargeState).updatedAtMs,
+      t0,
+    );
     expect(spent2?.charges).toBe(0);
-    expect(spendExpeditionCharge(0, spent2!.updatedAtMs, t0 + 1 * HOUR)).toBeNull();
-    expect(computeExpeditionCharges(0, spent2!.updatedAtMs, t0 + 24 * HOUR).charges).toBe(2);
+    expect(spendExpeditionCharge(0, (spent2 as ExpeditionChargeState).updatedAtMs, t0 + 1 * HOUR)).toBeNull();
+    expect(
+      computeExpeditionCharges(0, (spent2 as ExpeditionChargeState).updatedAtMs, t0 + 24 * HOUR).charges,
+    ).toBe(2);
   });
 
   it('converts every Ruin Puzzle into a deterministic 80-vs-100 Tactical Ranks battle with its trap', () => {

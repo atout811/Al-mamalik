@@ -178,19 +178,31 @@ export const BATTLE_SIM_RANKS = {
 
 export type BattleSimRanksConfig = typeof BATTLE_SIM_RANKS;
 
-export function inWaterRanks(x: number, y: number, terrain: V6xTerrain, cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS): boolean {
+export function inWaterRanks(
+  x: number,
+  y: number,
+  terrain: V6xTerrain,
+  cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
+): boolean {
   const w = cfg.terrains[terrain].water;
   if (!w) return false;
   return y >= w.yMin && y <= w.yMax && (x < w.fordMin || x > w.fordMax);
 }
 
-export function inTreesRanks(x: number, terrain: V6xTerrain, cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS): boolean {
+export function inTreesRanks(
+  x: number,
+  terrain: V6xTerrain,
+  cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
+): boolean {
   const t = cfg.terrains[terrain].trees;
   if (!t) return false;
   return x <= t.leftMax || x >= t.rightMin;
 }
 
-export function terrainBoundsRanks(terrain: V6xTerrain, cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS): { xMin: number; xMax: number } {
+export function terrainBoundsRanks(
+  terrain: V6xTerrain,
+  cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
+): { xMin: number; xMax: number } {
   const spec = cfg.terrains[terrain];
   return { xMin: spec.xMin, xMax: spec.xMax };
 }
@@ -200,7 +212,10 @@ export function ranksLevelMultiplier(level: number, cfg: BattleSimRanksConfig = 
   return 1 + (clamped - cfg.levels.base) * cfg.levels.hpDmgPerLevel;
 }
 
-export function fortMoraleMultiplier(fortLevel: number, cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS): number {
+export function fortMoraleMultiplier(
+  fortLevel: number,
+  cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
+): number {
   const idx = Math.max(0, Math.min(cfg.fortMoraleResilience.length - 1, Math.round(fortLevel)));
   return 1 - (cfg.fortMoraleResilience[idx] ?? 0);
 }

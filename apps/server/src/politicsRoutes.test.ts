@@ -3,7 +3,6 @@ import type { FastifyInstance } from 'fastify';
 import {
   nextJournalAtFor,
   siteBuildMs,
-  trainMs,
   DECREES,
   SITE_BUILDINGS,
   type InboxView,

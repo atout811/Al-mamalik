@@ -4,7 +4,15 @@
  * All balance numbers live here (architecture rule 7).
  */
 
-export const V6X_TYPES = ['shieldbearer', 'swordsman', 'halberdier', 'cavalry', 'archer', 'sapper', 'hakim'] as const;
+export const V6X_TYPES = [
+  'shieldbearer',
+  'swordsman',
+  'halberdier',
+  'cavalry',
+  'archer',
+  'sapper',
+  'hakim',
+] as const;
 export type V6xType = (typeof V6X_TYPES)[number];
 export type V6xStance = 'advance' | 'hold';
 export type V6xPriority = 'auto' | 'nearest' | 'backline' | 'lowest_hp';
@@ -127,7 +135,15 @@ export const BATTLE_SIM_HEX = {
     backtrack: 5,
     closedAt: 26,
     recheckMs: 2500,
-    charge: { minCells: 2, maxCells: 3, rearMs: 350, msPerCell: 110, mult: 1.1, stunMs: 350, cooldownMs: 6000 },
+    charge: {
+      minCells: 2,
+      maxCells: 3,
+      rearMs: 350,
+      msPerCell: 110,
+      mult: 1.1,
+      stunMs: 350,
+      cooldownMs: 6000,
+    },
     stopMult: 1.4,
     stopStunMs: 1500,
   },
@@ -158,7 +174,14 @@ export const BATTLE_SIM_HEX = {
   stage: { on: true, tauntMs: 900, sweepMs: 650, antidoteMs: 650, afterMs: 150 },
   guard: { rows: 2, wakeRange: 3 },
   volley: { firstMs: 4500, cooldownMs: 9000, aimMs: 450, fallMs: 650, range: 5, minEnemies: 2, mult: 0.8 },
-  haddam: { armorIgnore: 0.2, sweepMult: 1.35, shredAmount: 0.25, shredMs: 4000, windupMs: 420, cooldownMs: 8000 },
+  haddam: {
+    armorIgnore: 0.2,
+    sweepMult: 1.35,
+    shredAmount: 0.25,
+    shredMs: 4000,
+    windupMs: 420,
+    cooldownMs: 8000,
+  },
   shoela: {
     splashMult: 0.5,
     firstMs: 4500,
@@ -172,7 +195,16 @@ export const BATTLE_SIM_HEX = {
     burnTickDmg: 58,
     burnArmorIgnore: 0.5,
   },
-  balsam: { firstMs: 4000, cooldownMs: 8500, castMs: 350, radius: 2, minMissing: 160, heal: 185, shield: 110, shieldMs: 3500 },
+  balsam: {
+    firstMs: 4000,
+    cooldownMs: 8500,
+    castMs: 350,
+    radius: 2,
+    minMissing: 160,
+    heal: 185,
+    shield: 110,
+    shieldMs: 3500,
+  },
 };
 
 export type BattleSimHexConfig = typeof BATTLE_SIM_HEX;

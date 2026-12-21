@@ -29,7 +29,12 @@ function sampleArmy(level = 2): CombatV6Fighter[] {
 describe('sim_version 12 — 1 Trap + 1 Relic on Hex', () => {
   it('keeps sim_version 11 completely untouched when no loadout is passed', () => {
     const army = sampleArmy(2);
-    const { log } = simulateCombatHex({ attacker: army, defender: army, terrain: 'plain', seed: 'v11-freeze' });
+    const { log } = simulateCombatHex({
+      attacker: army,
+      defender: army,
+      terrain: 'plain',
+      seed: 'v11-freeze',
+    });
     expect(log.sim_version).toBe(11);
     expect(isCombatHexLog(log)).toBe(true);
     expect(log.events.some((e) => e.k === 'trap' || e.k === 'relic')).toBe(false);
@@ -42,8 +47,16 @@ describe('sim_version 12 — 1 Trap + 1 Relic on Hex', () => {
       defenderRelic: 'iron_tether' as RelicId,
       defenderTrap: { id: 'quicksand_sigil' as TrapId, c: 3, r: 5 },
     };
-    const a = simulateCombatHex({ attacker: army, defender: army, terrain: 'plain', seed: 'v12-det' }, undefined, loadout);
-    const b = simulateCombatHex({ attacker: army, defender: army, terrain: 'plain', seed: 'v12-det' }, undefined, loadout);
+    const a = simulateCombatHex(
+      { attacker: army, defender: army, terrain: 'plain', seed: 'v12-det' },
+      undefined,
+      loadout,
+    );
+    const b = simulateCombatHex(
+      { attacker: army, defender: army, terrain: 'plain', seed: 'v12-det' },
+      undefined,
+      loadout,
+    );
     expect(a.log.sim_version).toBe(12);
     expect(isCombatHexLog(a.log)).toBe(true);
     expect(a.log).toEqual(b.log);
@@ -58,7 +71,10 @@ describe('sim_version 12 — 1 Trap + 1 Relic on Hex', () => {
     const N = 200;
     let baseWins = 0;
     for (let i = 0; i < N; i++) {
-      const r = simulateCombatHex({ attacker: army, defender: army, terrain: 'plain', seed: `pair-${i}` }, evenCfg);
+      const r = simulateCombatHex(
+        { attacker: army, defender: army, terrain: 'plain', seed: `pair-${i}` },
+        evenCfg,
+      );
       if (r.result.winner === 'attacker') baseWins++;
     }
     const baseRate = baseWins / N;

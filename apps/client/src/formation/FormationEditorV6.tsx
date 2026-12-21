@@ -29,13 +29,7 @@ import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
-import {
-  autoDraftV6,
-  deployedTotal,
-  draftFromTemplateV6,
-  sameDraftV6,
-  type DraftV6,
-} from './draftV6.ts';
+import { autoDraftV6, deployedTotal, draftFromTemplateV6, sameDraftV6, type DraftV6 } from './draftV6.ts';
 import { FormationSceneRanks, type TerrainV6 } from './FormationSceneRanks.ts';
 import { levelsState, refreshLevels, subscribeLevels } from './levelsV6.ts';
 import { v6api } from './v6api.ts';
@@ -273,7 +267,10 @@ export function FormationEditorV6({
             savedTrapRef.current = trapRef.current ? { ...trapRef.current } : null;
           }
           const [nv, nd] = fromRegion(savedRes.formation);
-          return [{ ...nv, trap: trapRef.current ? { ...trapRef.current } : null }, nd] as [EditView, DraftV6];
+          return [{ ...nv, trap: trapRef.current ? { ...trapRef.current } : null }, nd] as [
+            EditView,
+            DraftV6,
+          ];
         },
         a ? 'اتحفظت تشكيلة الهجوم' : 'اتحفظت التشكيلة',
       );
@@ -300,7 +297,11 @@ export function FormationEditorV6({
     noteRef.current = 'بنجرّب…';
     scene.current?.refresh();
     try {
-      const mine = inline ? { squads: draft.current.squads } : a ? { armyId: a.armyId as string } : { regionId };
+      const mine = inline
+        ? { squads: draft.current.squads }
+        : a
+          ? { armyId: a.armyId as string }
+          : { regionId };
       const terrain = viewRef.current?.terrain;
       const mirror = { comp: countsOfRanks(draft.current.squads) as Record<string, number> };
       let against: { scoutedRegionId?: string; comp?: Record<string, number> } = mirror;

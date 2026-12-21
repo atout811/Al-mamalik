@@ -11,6 +11,7 @@ import {
   scorePoints,
   topBattles,
   type JournalData,
+  type JournalBattle,
 } from './journal.ts';
 
 const T = Date.UTC(2026, 11, 1, 10); // 12:00 Cairo
@@ -121,7 +122,7 @@ describe('formatGroupJournal', () => {
     expect(text.replace(/https?:\S+/g, '')).not.toMatch(/[0-9]/);
   });
   it('Combat V6: terrain, core loot, shielded loot, walkovers and the objective points of the day', () => {
-    const b = data.battles[0]!;
+    const b = data.battles[0] as JournalBattle;
     const text = formatGroupJournal(
       {
         ...data,
@@ -151,7 +152,13 @@ describe('formatGroupJournal', () => {
     expect(text).toContain('⭐ نقاط الأهداف إمبارح: مملكة كريم +٢٥، مملكة منى +١٠');
     expect(text).not.toContain('يوم هادي');
     const walkOnly = formatGroupJournal(
-      { ...data, battles: [], battleTotal: 0, changes: [], walkovers: [{ regionName: 'الواحة', attackerName: 'سيف', defenderName: null }] },
+      {
+        ...data,
+        battles: [],
+        battleTotal: 0,
+        changes: [],
+        walkovers: [{ regionName: 'الواحة', attackerName: 'سيف', defenderName: null }],
+      },
       '',
     );
     expect(walkOnly).toContain('😴 مفيش معارك إمبارح.');

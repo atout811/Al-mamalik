@@ -73,7 +73,9 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   const byId = new Map(map.regions.map((r) => [r.id, r] as const));
   const rivals = mine
     .flatMap((r) => (adj.get(r.id) ?? []).map((id) => byId.get(id)))
-    .filter((t): t is MapViewRegion => !!t && !!t.ownerId && t.ownerId !== bot.kingdomId && t.fog !== 'unseen');
+    .filter(
+      (t): t is MapViewRegion => !!t && !!t.ownerId && t.ownerId !== bot.kingdomId && t.fog !== 'unseen',
+    );
   if (p !== 'raider' && pactPartners.size === 0 && rivals.length && bot.rng() < 0.15) {
     const t = rivals[Math.floor(bot.rng() * rivals.length)];
     if (t) await call('POST', 'pacts', { regionId: t.id, hours: 48 });
@@ -143,7 +145,8 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       }
     }
     const bandits = targets.filter((t) => !t.ownerId);
-    const pool = bandits.length && (p !== 'raider' || bot.rng() < 0.5) ? bandits : targets.filter((t) => t.ownerId);
+    const pool =
+      bandits.length && (p !== 'raider' || bot.rng() < 0.5) ? bandits : targets.filter((t) => t.ownerId);
     const ordered = [...pool].sort(() => bot.rng() - 0.5);
     const cores: MapViewRegion[] = [];
     for (const target of ordered) {

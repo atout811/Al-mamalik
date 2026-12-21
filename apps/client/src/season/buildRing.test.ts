@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildQueueEntryView, KingdomEconomyView, MapViewRegion } from '@mamalik/shared';
-import { infoLines, levelLook, offText, ringOptions, shortTime, slotCanBuild } from './buildRing.ts';
+import {
+  infoLines,
+  levelLook,
+  offText,
+  ringOptions,
+  shortTime,
+  slotCanBuild,
+  type RingOption,
+} from './buildRing.ts';
 import { hudCellCenter } from './hudLayout.ts';
 
 const HOUR = 3_600_000;
@@ -84,7 +92,7 @@ describe('ringOptions', () => {
       { target: 'slot', position: 0 },
       { target: 'slot', position: 1 },
     ] as const) {
-      const option = ringOptions(region, target, e, T0)[0]!;
+      const option = ringOptions(region, target, e, T0)[0] as RingOption;
       expect(offText(option)).not.toBeNull();
       expect(offText(option, e, T0 + HOUR)).toBeNull();
       expect(offText(option, e, T0)).not.toBeNull();

@@ -1,6 +1,6 @@
 ---
 name: game-director
-description: "AI creative and product director for Al-Mamalik. Sets vision and review priorities, synthesizes cross-reviewed evidence, recommends coherent milestones and gates major decisions to Hesham. Read-only."
+description: 'AI creative and product director for Al-Mamalik. Sets vision and review priorities, synthesizes cross-reviewed evidence, recommends coherent milestones and gates major decisions to Hesham. Read-only.'
 kind: local
 tools:
   - read_file

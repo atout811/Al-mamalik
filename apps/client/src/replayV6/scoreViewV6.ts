@@ -23,7 +23,11 @@ export function objectiveRows(score: ScoreV6View): ObjectiveRow[] {
     slot: o.slot,
     label: arDigits(OBJECTIVE_LABEL[o.slot]),
     done: o.done,
-    points: o.done ? arDigits(o.points) : o.slot === 'treaty' ? `${arDigits(5)} أو ${arDigits(10)}` : arDigits(o.points),
+    points: o.done
+      ? arDigits(o.points)
+      : o.slot === 'treaty'
+        ? `${arDigits(5)} أو ${arDigits(10)}`
+        : arDigits(o.points),
   }));
 }
 

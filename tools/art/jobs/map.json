@@ -3,23 +3,87 @@
   "ref": "../ref-capital.png",
   "out": "../../../art-src/premium/raw",
   "jobs": [
-    { "name": "tree1", "prompt": "A tall leafy round-crowned green tree with a thick brown trunk, front view", "seeds": [11, 12] },
-    { "name": "tree2", "prompt": "A tall slender dark green cypress tree with a short brown trunk, front view", "seeds": [11, 12] },
-    { "name": "tree3", "prompt": "A round bushy silver-green olive tree with a twisted brown trunk, front view", "seeds": [11, 12] },
-    { "name": "tree4", "prompt": "A short wide acacia tree with a flat green canopy and a brown trunk, front view", "seeds": [11, 12] },
+    {
+      "name": "tree1",
+      "prompt": "A tall leafy round-crowned green tree with a thick brown trunk, front view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "tree2",
+      "prompt": "A tall slender dark green cypress tree with a short brown trunk, front view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "tree3",
+      "prompt": "A round bushy silver-green olive tree with a twisted brown trunk, front view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "tree4",
+      "prompt": "A short wide acacia tree with a flat green canopy and a brown trunk, front view",
+      "seeds": [11, 12]
+    },
     { "name": "bush1", "prompt": "A round leafy green shrub, front view", "seeds": [11, 12] },
-    { "name": "bush2", "prompt": "A round green oleander shrub with small pink flowers, front view", "seeds": [11, 12] },
-    { "name": "bush3", "prompt": "A low wide clump of green reeds and tall grass, front view", "seeds": [11, 12] },
-    { "name": "bush4", "prompt": "A small round green bush with a few red berries, front view", "seeds": [11, 12] },
-    { "name": "rock1", "prompt": "A single rounded tan sandstone boulder, three-quarter top view", "seeds": [11, 12] },
-    { "name": "rock2", "prompt": "Two tan sandstone rocks side by side, three-quarter top view", "seeds": [11, 12] },
-    { "name": "rock3", "prompt": "A flat grey-beige stone slab rock, three-quarter top view", "seeds": [11, 12] },
-    { "name": "rock4", "prompt": "A small pile of three rounded grey pebbles, three-quarter top view", "seeds": [11, 12] },
-    { "name": "wrock", "prompt": "A wet dark blue-grey sea rock with a little green moss on top, three-quarter top view", "seeds": [11, 12, 13, 14] },
-    { "name": "gold", "prompt": "A sandstone rock with shiny bright gold ore veins and gold nuggets, three-quarter top view", "seeds": [11, 12, 13, 14, 15, 16] },
-    { "name": "sheep", "prompt": "A fluffy white cartoon sheep with a dark brown face standing, side view facing right", "seeds": [11, 12] },
-    { "name": "tool1", "prompt": "A crossed iron pickaxe and iron hammer with wooden handles, game icon", "seeds": [11, 12] },
+    {
+      "name": "bush2",
+      "prompt": "A round green oleander shrub with small pink flowers, front view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "bush3",
+      "prompt": "A low wide clump of green reeds and tall grass, front view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "bush4",
+      "prompt": "A small round green bush with a few red berries, front view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "rock1",
+      "prompt": "A single rounded tan sandstone boulder, three-quarter top view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "rock2",
+      "prompt": "Two tan sandstone rocks side by side, three-quarter top view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "rock3",
+      "prompt": "A flat grey-beige stone slab rock, three-quarter top view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "rock4",
+      "prompt": "A small pile of three rounded grey pebbles, three-quarter top view",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "wrock",
+      "prompt": "A wet dark blue-grey sea rock with a little green moss on top, three-quarter top view",
+      "seeds": [11, 12, 13, 14]
+    },
+    {
+      "name": "gold",
+      "prompt": "A sandstone rock with shiny bright gold ore veins and gold nuggets, three-quarter top view",
+      "seeds": [11, 12, 13, 14, 15, 16]
+    },
+    {
+      "name": "sheep",
+      "prompt": "A fluffy white cartoon sheep with a dark brown face standing, side view facing right",
+      "seeds": [11, 12]
+    },
+    {
+      "name": "tool1",
+      "prompt": "A crossed iron pickaxe and iron hammer with wooden handles, game icon",
+      "seeds": [11, 12]
+    },
     { "name": "tool4", "prompt": "An iron pickaxe with a wooden handle, game icon", "seeds": [11, 12] },
-    { "name": "worker", "prompt": "A cute chibi Arab village worker with a big head, short body, white turban, simple blue tunic and brown sandals, standing, full body, front three-quarter view", "seeds": [11, 12, 13] }
+    {
+      "name": "worker",
+      "prompt": "A cute chibi Arab village worker with a big head, short body, white turban, simple blue tunic and brown sandals, standing, full body, front three-quarter view",
+      "seeds": [11, 12, 13]
+    }
   ]
 }

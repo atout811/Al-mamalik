@@ -58,9 +58,13 @@ export const v6api = {
   regionFormation: (roomId: string, regionId: string) =>
     request<{ formation: RegionFormationViewRanks }>('GET', `/rooms/${roomId}/regions/${regionId}/formation`),
   saveFormation: (roomId: string, regionId: string, squads: readonly RanksFormationSquad[]) =>
-    request<{ formation: RegionFormationViewRanks }>('PUT', `/rooms/${roomId}/regions/${regionId}/formation`, {
-      squads,
-    }),
+    request<{ formation: RegionFormationViewRanks }>(
+      'PUT',
+      `/rooms/${roomId}/regions/${regionId}/formation`,
+      {
+        squads,
+      },
+    ),
   linkFormation: (roomId: string, regionId: string, templateId: string | null) =>
     request<{ formation: RegionFormationViewRanks }>(
       'PUT',

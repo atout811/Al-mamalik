@@ -116,5 +116,13 @@ export const LOADOUT_V12 = {
   },
 } as const;
 
-export const ALL_RELIC_IDS = ['mirage_veil', 'iron_tether', 'ember_banner'] as const satisfies readonly RelicId[];
-export const ALL_TRAP_IDS = ['quicksand_sigil', 'oil_rune', 'mirror_ward'] as const satisfies readonly TrapId[];
+export const ALL_RELIC_IDS = [
+  'mirage_veil',
+  'iron_tether',
+  'ember_banner',
+] as const satisfies readonly RelicId[];
+export const ALL_TRAP_IDS = [
+  'quicksand_sigil',
+  'oil_rune',
+  'mirror_ward',
+] as const satisfies readonly TrapId[];

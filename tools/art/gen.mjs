@@ -28,26 +28,44 @@ async function upload(path) {
 
 function graph(text, seed, w, h, refName) {
   const g = {
-    1: { class_type: 'UNETLoader', inputs: { unet_name: 'flux-2-klein-4b.safetensors', weight_dtype: 'default' } },
-    2: { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_3_4b_fp4_flux2.safetensors', type: 'flux2', device: 'default' } },
+    1: {
+      class_type: 'UNETLoader',
+      inputs: { unet_name: 'flux-2-klein-4b.safetensors', weight_dtype: 'default' },
+    },
+    2: {
+      class_type: 'CLIPLoader',
+      inputs: { clip_name: 'qwen_3_4b_fp4_flux2.safetensors', type: 'flux2', device: 'default' },
+    },
     3: { class_type: 'VAELoader', inputs: { vae_name: 'flux2-vae.safetensors' } },
     4: { class_type: 'CLIPTextEncode', inputs: { text, clip: ['2', 0] } },
     5: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['4', 0] } },
-    6: { class_type: 'CFGGuider', inputs: { model: ['1', 0], positive: ['4', 0], negative: ['5', 0], cfg: 1 } },
+    6: {
+      class_type: 'CFGGuider',
+      inputs: { model: ['1', 0], positive: ['4', 0], negative: ['5', 0], cfg: 1 },
+    },
     7: { class_type: 'KSamplerSelect', inputs: { sampler_name: 'euler' } },
     8: { class_type: 'Flux2Scheduler', inputs: { steps: 4, width: w, height: h } },
     9: { class_type: 'EmptyFlux2LatentImage', inputs: { width: w, height: h, batch_size: 1 } },
     10: { class_type: 'RandomNoise', inputs: { noise_seed: seed } },
     11: {
       class_type: 'SamplerCustomAdvanced',
-      inputs: { noise: ['10', 0], guider: ['6', 0], sampler: ['7', 0], sigmas: ['8', 0], latent_image: ['9', 0] },
+      inputs: {
+        noise: ['10', 0],
+        guider: ['6', 0],
+        sampler: ['7', 0],
+        sigmas: ['8', 0],
+        latent_image: ['9', 0],
+      },
     },
     12: { class_type: 'VAEDecode', inputs: { samples: ['11', 0], vae: ['3', 0] } },
     13: { class_type: 'SaveImage', inputs: { images: ['12', 0], filename_prefix: 'mml' } },
   };
   if (refName) {
     g[20] = { class_type: 'LoadImage', inputs: { image: refName } };
-    g[21] = { class_type: 'ImageScaleToTotalPixels', inputs: { image: ['20', 0], upscale_method: 'lanczos', megapixels: 1, resolution_steps: 1 } };
+    g[21] = {
+      class_type: 'ImageScaleToTotalPixels',
+      inputs: { image: ['20', 0], upscale_method: 'lanczos', megapixels: 1, resolution_steps: 1 },
+    };
     g[22] = { class_type: 'VAEEncode', inputs: { pixels: ['21', 0], vae: ['3', 0] } };
     g[23] = { class_type: 'ReferenceLatent', inputs: { conditioning: ['4', 0], latent: ['22', 0] } };
     g[6].inputs.positive = ['23', 0];
@@ -56,7 +74,11 @@ function graph(text, seed, w, h, refName) {
 }
 
 async function run(g) {
-  const r = await fetch(`${API}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: g }) });
+  const r = await fetch(`${API}/prompt`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: g }),
+  });
   const body = await r.json();
   if (!r.ok) throw new Error(JSON.stringify(body));
   const id = body.prompt_id;
@@ -76,7 +98,7 @@ async function run(g) {
 const pick = only ? new Set(only.split(',')) : null;
 for (const job of cfg.jobs) {
   if (pick && !pick.has(job.name)) continue;
-  const refPath = job.ref === null ? null : job.ref ?? cfg.ref;
+  const refPath = job.ref === null ? null : (job.ref ?? cfg.ref);
   const refName = refPath ? await upload(resolve(base, refPath)) : null;
   const text = `${job.prompt}. ${job.style ?? cfg.style}`;
   for (const seed of job.seeds ?? [1]) {

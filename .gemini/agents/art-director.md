@@ -1,6 +1,6 @@
 ---
 name: art-director
-description: "Game UI/UX and art director for Al-Mamalik. Use for screenshot-backed reviews of screens, visual identity, assets, mobile usability, game feel and immersion. Read-only; returns findings and redesign proposals."
+description: 'Game UI/UX and art director for Al-Mamalik. Use for screenshot-backed reviews of screens, visual identity, assets, mobile usability, game feel and immersion. Read-only; returns findings and redesign proposals.'
 kind: local
 tools:
   - read_file

@@ -4,8 +4,7 @@ import { MARCH_RULES, carryCapacity, isTruce, type SeasonMapView } from '@mamali
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
-import { setBattleSeedSource } from './services/battles.ts';
-import { completeArrival, completeReturn, rerouteOrphanedReturns } from './services/march.ts';
+import { completeReturn, rerouteOrphanedReturns } from './services/march.ts';
 import { ensureJournalScheduled } from './services/journal.ts';
 import { regionTroops } from './services/armyRoster.ts';
 import { seedStandingArmy } from './test/fixtures.ts';
@@ -67,7 +66,7 @@ beforeEach(async () => {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour in the fixture map');
@@ -845,7 +844,6 @@ describe('staged daily clash', () => {
     expect(battles.length).toBeGreaterThanOrEqual(1);
     expect(battles[0]?.army_id).toBe(first.armyId);
   });
-
 });
 
 describe('persistent army commands', () => {
@@ -884,7 +882,8 @@ describe('persistent army commands', () => {
     await run();
     expect(await garrisonOf(adjacent.id)).toEqual({ swordsman: 10, archer: 2 });
     expect((await getMap()).regions.find((r) => r.id === adjacent.id)?.garrison).toEqual({
-      swordsman: 10, archer: 2,
+      swordsman: 10,
+      archer: 2,
     });
   });
 
@@ -899,7 +898,7 @@ describe('persistent army commands', () => {
     expect(Object.values(survivors).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
     const [next] = await db.query<{ id: string }>(
       `select r.id from regions r join regions captured on captured.season_id = r.season_id
-       where captured.id = $1 and r.owner_kingdom_id is null order by r.id limit 1`,
+       where captured.id = $1 and r.owner_kingdom_id is null order by r.map_x, r.map_y limit 1`,
       [target],
     );
     if (!next) throw new Error('expected another neutral region');
@@ -1004,7 +1003,9 @@ describe('persistent army commands', () => {
     expect(
       (await post('build/upgrade', { regionId: target, target: 'slot', position: 0 }, B)).statusCode,
     ).toBe(200);
-    expect((await post('train', { regionId: target, unit: 'halberdier', count: 10 }, B)).statusCode).toBe(200);
+    expect((await post('train', { regionId: target, unit: 'halberdier', count: 10 }, B)).statusCode).toBe(
+      200,
+    );
 
     clock = arrivesAt;
     await run();

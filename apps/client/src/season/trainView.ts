@@ -52,7 +52,9 @@ const UNIT_PLURAL_BASE: Record<SimUnit, string> = {
 const byId = (base: Record<SimUnit, string>, v6: (u: keyof typeof V6_UNIT_NAMES) => string) =>
   new Proxy(base, {
     get: (t, k) =>
-      typeof k === 'string' && isCombatV6() && isV6Unit(k) ? v6(k) : (t as Record<string, string>)[k as string],
+      typeof k === 'string' && isCombatV6() && isV6Unit(k)
+        ? v6(k)
+        : (t as Record<string, string>)[k as string],
   });
 export const UNIT_NAME: Record<SimUnit, string> = byId(UNIT_NAME_BASE, (u) => V6_UNIT_NAMES[u].nameAr);
 export const UNIT_PLURAL: Record<SimUnit, string> = byId(UNIT_PLURAL_BASE, (u) => V6_UNIT_NAMES[u].pluralAr);
@@ -73,7 +75,10 @@ export function barracksLevel(r: MapViewRegion): number {
   return (r.slots ?? []).find((s) => s.building === 'barracks')?.level ?? 0;
 }
 
-export function countersOf(_u: SimUnit, _combatV3 = false): { beats: readonly SimUnit[]; beatenBy: readonly SimUnit[] } {
+export function countersOf(
+  _u: SimUnit,
+  _combatV3 = false,
+): { beats: readonly SimUnit[]; beatenBy: readonly SimUnit[] } {
   return { beats: [], beatenBy: [] };
 }
 
@@ -94,7 +99,9 @@ export function trainSummary(
     : Object.fromEntries(
         Object.entries(isV6Unit(unit) ? V6_TRAIN[unit].cost : {}).map(([k, v]) => [k, (v ?? 0) * count]),
       );
-  const ms = def ? trainMs(unit, count, level) : (isV6Unit(unit) ? V6_TRAIN[unit].seconds : 60) * 1000 * count;
+  const ms = def
+    ? trainMs(unit, count, level)
+    : (isV6Unit(unit) ? V6_TRAIN[unit].seconds : 60) * 1000 * count;
   return {
     cost,
     durationMs: realMs(seasonClock(), ms * durationMultiplier),

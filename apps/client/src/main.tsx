@@ -16,7 +16,9 @@ const FormationDemoV6 = lazy(() =>
   import('./formation/FormationDemoV6.tsx').then((m) => ({ default: m.FormationDemoV6 })),
 );
 const formationDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('formation');
-const ReplayDemoV6 = lazy(() => import('./replayV6/ReplayDemoV6.tsx').then((m) => ({ default: m.ReplayDemoV6 })));
+const ReplayDemoV6 = lazy(() =>
+  import('./replayV6/ReplayDemoV6.tsx').then((m) => ({ default: m.ReplayDemoV6 })),
+);
 const replayDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('replayv6');
 const TrainDemoV6 = lazy(() => import('./season/TrainDemoV6.tsx').then((m) => ({ default: m.TrainDemoV6 })));
 const trainDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('trainv6');

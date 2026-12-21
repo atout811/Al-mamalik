@@ -4,7 +4,6 @@ import {
   cairoDayKey,
   inboxText,
   nextJournalAt,
-  scorePoints,
   toLocal,
   type InboxItemView,
   type InboxView,
@@ -73,7 +72,7 @@ beforeEach(async () => {
     `select m.id as mine, o.id as other from regions m
        join region_adjacency a on m.id in (a.region_a, a.region_b)
        join regions o on o.id = case when a.region_a = m.id then a.region_b else a.region_a end
-     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.id, o.id limit 1`,
+     where m.owner_kingdom_id = $1 and o.owner_kingdom_id is null order by m.map_x, m.map_y, o.map_x, o.map_y limit 1`,
     [kA],
   );
   if (!pair) throw new Error('no neutral neighbour in the fixture map');

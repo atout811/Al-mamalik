@@ -1153,11 +1153,7 @@ export class PanelScene extends Phaser.Scene {
       if (label.width > maxLabelW) label.setScale(maxLabelW / label.width);
       const c = this.add.container(left, cy, [bgOff, bgOn, label]);
       if (it.icon) {
-        const icon = this.add.image(
-          b.tiles ? cw / 2 : cw - 23,
-          b.tiles ? 19 : rowH / 2,
-          it.icon,
-        );
+        const icon = this.add.image(b.tiles ? cw / 2 : cw - 23, b.tiles ? 19 : rowH / 2, it.icon);
         icon.setScale(icon.width === 128 ? 0.36 : 23 / Math.max(icon.width, icon.height));
         c.add(icon);
       }
@@ -1225,7 +1221,12 @@ export class PanelScene extends Phaser.Scene {
     const mid = x + w / 2;
     const halfVal = valW / 2;
     parent.add(new Patch(this, 'paper2', mid - halfVal, y + 32, valW, 52, 0.5));
-    const valText = kitText(this, mid, y + 58, arDigits(b.value), { size: 24, bold: true, align: 'center', color: COLORS.cream });
+    const valText = kitText(this, mid, y + 58, arDigits(b.value), {
+      size: 24,
+      bold: true,
+      align: 'center',
+      color: COLORS.cream,
+    });
     parent.add(valText);
     mk(mid - halfVal - gap - bw / 2, '−', -step);
     mk(mid + halfVal + gap + bw / 2, '+', step);

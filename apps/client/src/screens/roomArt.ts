@@ -33,7 +33,14 @@ function drawFlag(g: Phaser.GameObjects.Graphics, ox: number, color: number, wav
   // Painted cloth: a shaded lower fold and a lit upper band (light from the upper left).
   const v = (x: number, y: number) => new Phaser.Math.Vector2(ox + x, y);
   g.fillStyle(WORLD.ink, 0.22).fillPoints(
-    [v(18, 26), v(40, 26 + wave * 0.5), v(54, 27 + wave), v(58, 33 + wave), v(40, 33 + wave * 0.5), v(18, 35)],
+    [
+      v(18, 26),
+      v(40, 26 + wave * 0.5),
+      v(54, 27 + wave),
+      v(58, 33 + wave),
+      v(40, 33 + wave * 0.5),
+      v(18, 35),
+    ],
     true,
   );
   g.fillStyle(0xffffff, 0.22).fillPoints(

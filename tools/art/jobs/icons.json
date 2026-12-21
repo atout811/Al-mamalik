@@ -6,146 +6,92 @@
     {
       "name": "i-hammer",
       "prompt": "A builder's hammer with an iron head and a wooden handle, diagonal",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-wood",
       "prompt": "A bundle of three chopped brown wooden logs tied with rope",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-gold",
       "prompt": "A small stack of shiny gold coins",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-food",
       "prompt": "A round loaf of golden bread with a small bunch of brown dates",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-sword",
       "prompt": "A curved steel scimitar sword with a golden hilt, diagonal",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-shield",
       "prompt": "A round wooden shield with a brass rim and a golden eight-pointed star in the middle",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-play",
       "prompt": "A golden right-pointing triangle play symbol",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-back",
       "prompt": "A thick golden curved arrow pointing to the left",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-close",
       "prompt": "A thick red enamel X cross symbol with a thin gold rim",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-gear",
       "prompt": "A brass cog gear wheel",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-stone",
       "prompt": "A small pile of three cut pale limestone blocks",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-iron",
       "prompt": "Two dark grey iron ingot bars stacked",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-horse",
       "prompt": "The head of a brown Arabian horse with a red bridle, side view facing right",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "n-map",
       "prompt": "An unrolled old parchment map with a dotted red route and a small compass",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "n-armies",
       "prompt": "Two crossed curved scimitars in front of a round brass shield",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "n-news",
       "prompt": "A rolled parchment scroll tied with a red ribbon and a red wax seal",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "n-more",
       "prompt": "A golden eight-pointed star ornament with a turquoise gem in the middle",
-      "seeds": [
-        21,
-        22
-      ]
+      "seeds": [21, 22]
     },
     {
       "name": "i-close2",
       "prompt": "A bold letter X made of two thick crossed red enamel bars with rounded ends and a thin gold edge, flat front view, nothing else",
-      "seeds": [
-        23,
-        24
-      ]
+      "seeds": [23, 24]
     }
   ]
 }

@@ -56,8 +56,16 @@ export interface RuinsSheetInput {
 }
 
 export function ruinsSheet(input: RuinsSheetInput): PanelModel {
-  const { eraState, charges, unlockedRelics, selectedRelic, clearedRuins, onSelectRelic, onAttackRuin, onClose } =
-    input;
+  const {
+    eraState,
+    charges,
+    unlockedRelics,
+    selectedRelic,
+    clearedRuins,
+    onSelectRelic,
+    onAttackRuin,
+    onClose,
+  } = input;
   const openPuzzles = availableRuinPuzzles(eraState.era.id);
   const blocks: Block[] = [{ k: 'title', text: 'الأطلال والعصور', color: 'blue' }];
 

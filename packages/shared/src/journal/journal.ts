@@ -241,9 +241,7 @@ export function formatGroupJournal(data: JournalData, linkBase: string): string 
   if (politics.length) lines.push(...politics, '');
   const [lead, ...others] = data.battles;
   if (!lead) {
-    lines.push(
-      data.walkovers?.length ? '😴 مفيش معارك إمبارح.' : '😴 يوم هادي، مفيش معارك إمبارح.',
-    );
+    lines.push(data.walkovers?.length ? '😴 مفيش معارك إمبارح.' : '😴 يوم هادي، مفيش معارك إمبارح.');
   } else {
     lines.push('خبر اليوم', journalBattleLine(lead));
     if (linkBase) lines.push(`▶️ اتفرج: ${replayLink(linkBase, lead.token)}`);

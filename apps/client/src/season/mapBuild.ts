@@ -338,7 +338,14 @@ export class MapBuild {
     if (this.target) {
       // Painted gold ring (radius 44 of 128 px) shown at radius ~21 px, breathing softly.
       const mark = s.add.image(0, 0, selectRingKey(s)).setDepth(500).setDisplaySize(61, 61);
-      s.tweens.add({ targets: mark, scale: mark.scale * 1.06, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      s.tweens.add({
+        targets: mark,
+        scale: mark.scale * 1.06,
+        duration: 700,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
       this.h.hud.add(mark);
       this.ringMark = mark;
     }

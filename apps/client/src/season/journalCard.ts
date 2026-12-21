@@ -108,7 +108,13 @@ export function journalSheet(
         title: e.finalStandings ? 'الموسم خلص' : `اليوم ${arabicDigits(e.dayNumber)}`,
         ...(e.finalStandings
           ? {}
-          : { subtitle: e.battleTotal ? `${arabicDigits(e.battleTotal)} معارك` : e.walkovers?.length ? 'من غير معارك' : 'يوم هادي' }),
+          : {
+              subtitle: e.battleTotal
+                ? `${arabicDigits(e.battleTotal)} معارك`
+                : e.walkovers?.length
+                  ? 'من غير معارك'
+                  : 'يوم هادي',
+            }),
         value: open ? '⌄' : '‹',
         h: 64,
         onTap: () => ui.toggle(e.id),

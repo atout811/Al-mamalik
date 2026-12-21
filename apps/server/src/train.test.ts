@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import {
-  V6_TRAIN,
-  trainMs,
-  upkeepPerHour,
-  type KingdomEconomyView,
-  type SeasonMapView,
-} from '@mamalik/shared';
+import { V6_TRAIN, upkeepPerHour, type KingdomEconomyView, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import type { TokenVerifier } from './auth.ts';
 import { processDueEvents } from './services/events.ts';
@@ -195,10 +189,18 @@ describe('train', () => {
          food_cap = 9000, wood_cap = 9000, iron_cap = 9000, gold_cap = 9000, resources_updated_at = $2 where id = $1`,
       [me.id, new Date(clock).toISOString()],
     );
-    expect((await post('train', { regionId, unit: 'healer', count: 1 })).json().error).toBe('unit_unavailable');
-    expect((await post('train', { regionId, unit: 'shieldbearer', count: 26 })).json().error).toBe('batch_too_big');
-    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'shieldbearer', 140)`, [regionId]);
-    expect((await post('train', { regionId, unit: 'shieldbearer', count: 11 })).json().error).toBe('garrison_full');
+    expect((await post('train', { regionId, unit: 'healer', count: 1 })).json().error).toBe(
+      'unit_unavailable',
+    );
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 26 })).json().error).toBe(
+      'batch_too_big',
+    );
+    await db.query(`insert into garrisons (region_id, unit_type, count) values ($1, 'shieldbearer', 140)`, [
+      regionId,
+    ]);
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 11 })).json().error).toBe(
+      'garrison_full',
+    );
     await db.query(`delete from garrisons where region_id = $1`, [regionId]);
     const start = eco(await post('train', { regionId, unit: 'shieldbearer', count: 2 })).stock;
     const first = eco(await post('train', { regionId, unit: 'shieldbearer', count: 2 }));
@@ -215,7 +217,9 @@ describe('train', () => {
     // fill the queue, then one more is refused
     for (let i = 0; i < 3; i++)
       expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 })).statusCode).toBe(200);
-    expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 })).json().error).toBe('queue_full');
+    expect((await post('train', { regionId, unit: 'shieldbearer', count: 1 })).json().error).toBe(
+      'queue_full',
+    );
     await db.query(`update kingdoms set food_amount = 0, resources_updated_at = $1`, [
       new Date(clock).toISOString(),
     ]);

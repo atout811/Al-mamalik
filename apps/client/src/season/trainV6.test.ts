@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // The drawing modules pull Phaser (needs a browser window); these tests only build block data, never draw.
-vi.mock('phaser', () => ({ default: {}, Scene: class {}, GameObjects: {}, Math: {} }));
+vi.mock('phaser', () => ({ default: {}, Scene: vi.fn(), GameObjects: {}, Math: {} }));
 vi.mock('../formation/fighterToken.ts', () => ({ drawFighterToken: vi.fn() }));
 vi.mock('../ui/kit/index.ts', () => ({
   COLORS: {},
   WORLD: {},
-  Patch: class {},
+  Patch: vi.fn(),
   kitText: vi.fn(),
   setKitText: vi.fn(),
   recycleKitTexts: vi.fn(),
@@ -24,12 +24,7 @@ vi.mock('./seasonBuildings.ts', () => ({ slotBuildingKey: vi.fn() }));
 vi.mock('./buildRing.ts', () => ({ offText: vi.fn(), ringOptions: vi.fn(() => []), shortTime: vi.fn() }));
 
 import type { KingdomEconomyView, MapViewRegion, StockResource } from '@mamalik/shared';
-import {
-  levelsState,
-  parseLevelsAnswer,
-  setLevelsState,
-  subscribeLevels,
-} from '../formation/levelsV6.ts';
+import { levelsState, parseLevelsAnswer, setLevelsState, subscribeLevels } from '../formation/levelsV6.ts';
 import { setCombatV6 } from '../rules.ts';
 import { trainBlocks, type TrainUi } from './trainCard.ts';
 import { gridRects, timeText } from './trainCardV6.ts';
@@ -42,10 +37,16 @@ import {
   trainBlockerV6,
   upgradeBlocker,
   upgradeRows,
+  type UpgradeRow,
 } from './trainV6.ts';
 
 const region = (garrison: Record<string, number>) =>
-  ({ id: 'r1', isCapital: false, garrison, slots: [{ building: 'barracks', level: 2 }] }) as unknown as MapViewRegion;
+  ({
+    id: 'r1',
+    isCapital: false,
+    garrison,
+    slots: [{ building: 'barracks', level: 2 }],
+  }) as unknown as MapViewRegion;
 const eco = (o: { training?: unknown[]; moves?: unknown[] } = {}) =>
   ({
     updatedAt: Date.now(),
@@ -61,8 +62,14 @@ const rich = { food: 999, wood: 999, stone: 999, iron: 999, gold: 999 } as Recor
 describe('barracks load and fill-to-cap', () => {
   it('counts garrison + queued training + troops walking in, as the server does', () => {
     const e = eco({
-      training: [{ regionId: 'r1', count: 15 }, { regionId: 'other', count: 9 }],
-      moves: [{ toRegionId: 'r1', units: { archer: 10, cavalry: 5 } }, { toRegionId: 'x', units: { archer: 7 } }],
+      training: [
+        { regionId: 'r1', count: 15 },
+        { regionId: 'other', count: 9 },
+      ],
+      moves: [
+        { toRegionId: 'r1', units: { archer: 10, cavalry: 5 } },
+        { toRegionId: 'x', units: { archer: 7 } },
+      ],
     });
     const load = barracksLoad(region({ shieldbearer: 40, archer: 20, levy: 50 }), e);
     expect(load).toEqual({ garrison: 60, queued: 15, incoming: 15, total: 90 });
@@ -89,25 +96,41 @@ describe('barracks load and fill-to-cap', () => {
 });
 
 describe('refusal states', () => {
-  const base = { barracksLevel: 2, load: { garrison: 80, queued: 0, incoming: 0, total: 80 }, waiting: 0, running: false, count: 20, short: [] };
+  const base = {
+    barracksLevel: 2,
+    load: { garrison: 80, queued: 0, incoming: 0, total: 80 },
+    waiting: 0,
+    running: false,
+    count: 20,
+    short: [],
+  };
   it('allows an order that fits', () => expect(trainBlockerV6(base)).toBeNull());
   it('no barracks', () => expect(trainBlockerV6({ ...base, barracksLevel: 0 })).toBe('no_barracks'));
   it('barracks full counts queued and incoming', () =>
-    expect(trainBlockerV6({ ...base, load: { garrison: 100, queued: 25, incoming: 20, total: 145 }, count: 10 })).toBe('garrison_full'));
+    expect(
+      trainBlockerV6({ ...base, load: { garrison: 100, queued: 25, incoming: 20, total: 145 }, count: 10 }),
+    ).toBe('garrison_full'));
   it('queue full only when one runs and 3 wait', () => {
     expect(trainBlockerV6({ ...base, running: true, waiting: 3 })).toBe('queue_full');
     expect(trainBlockerV6({ ...base, running: true, waiting: 2 })).toBeNull();
   });
   it('not enough resources', () => expect(trainBlockerV6({ ...base, short: [{}] })).toBe('not_enough'));
   it('full beats not-enough (the server checks room first)', () =>
-    expect(trainBlockerV6({ ...base, load: { garrison: 140, queued: 0, incoming: 0, total: 140 }, count: 15, short: [{}] })).toBe('garrison_full'));
+    expect(
+      trainBlockerV6({
+        ...base,
+        load: { garrison: 140, queued: 0, incoming: 0, total: 140 },
+        count: 15,
+        short: [{}],
+      }),
+    ).toBe('garrison_full'));
 });
 
 describe('upgrade rows', () => {
   const levels = { shieldbearer: 1, swordsman: 4, halberdier: 2 };
   it('available, short, max with nothing running', () => {
     const rows = upgradeRows(levels, null, { ...rich, wood: 0 });
-    const by = (u: string) => rows.find((r) => r.unit === u)!;
+    const by = (u: string) => rows.find((r) => r.unit === u) as UpgradeRow;
     expect(by('shieldbearer').state).toBe('short'); // needs wood
     expect(by('swordsman').state).toBe('max');
     expect(by('swordsman').toLevel).toBe(0);
@@ -116,7 +139,7 @@ describe('upgrade rows', () => {
   });
   it('costs double for 2→3 and quadruple for 3→4', () => {
     const rows = upgradeRows({ archer: 1, halberdier: 2, sapper: 3 }, null, rich);
-    const f = (u: string) => rows.find((r) => r.unit === u)!.cost.food ?? 0;
+    const f = (u: string) => (rows.find((r) => r.unit === u) as UpgradeRow).cost.food ?? 0;
     expect(f('archer')).toBe(100);
     expect(f('halberdier')).toBe(240);
     expect(f('sapper')).toBe(520);
@@ -128,10 +151,12 @@ describe('upgrade rows', () => {
     expect(rows.find((r) => r.unit === 'cavalry')?.completesAt).toBe(up.completesAt);
     expect(rows.find((r) => r.unit === 'archer')?.state).toBe('blocked');
     expect(rows.find((r) => r.unit === 'swordsman')?.state).toBe('max');
-    const blocked = rows.find((r) => r.unit === 'archer')!;
+    const blocked = rows.find((r) => r.unit === 'archer') as UpgradeRow;
     expect(upgradeBlocker(blocked, 'برق')).toContain('برق');
-    expect(upgradeBlocker(rows.find((r) => r.unit === 'cavalry')!, 'برق')).toBe('بيتطور دلوقتي');
-    expect(upgradeBlocker(rows.find((r) => r.unit === 'swordsman')!, null)).toBe('وصل لأعلى مستوى');
+    expect(upgradeBlocker(rows.find((r) => r.unit === 'cavalry') as UpgradeRow, 'برق')).toBe('بيتطور دلوقتي');
+    expect(upgradeBlocker(rows.find((r) => r.unit === 'swordsman') as UpgradeRow, null)).toBe(
+      'وصل لأعلى مستوى',
+    );
   });
 });
 
@@ -139,8 +164,17 @@ describe('levels source refresh', () => {
   it('parses the server answer and notifies subscribers once per refresh', () => {
     const calls: number[] = [];
     const off = subscribeLevels(() => calls.push(levelsState().levels.archer ?? 0));
-    setLevelsState(parseLevelsAnswer({ levels: { archer: 2 }, upgrade: { unit: 'archer', toLevel: 3, completesAt: '2026-12-19T10:00:00.000Z' } }));
-    expect(levelsState().upgrade).toEqual({ unit: 'archer', toLevel: 3, completesAt: Date.parse('2026-12-19T10:00:00.000Z') });
+    setLevelsState(
+      parseLevelsAnswer({
+        levels: { archer: 2 },
+        upgrade: { unit: 'archer', toLevel: 3, completesAt: '2026-12-19T10:00:00.000Z' },
+      }),
+    );
+    expect(levelsState().upgrade).toEqual({
+      unit: 'archer',
+      toLevel: 3,
+      completesAt: Date.parse('2026-12-19T10:00:00.000Z'),
+    });
     // the upgrade finished: the next answer has the new level and no running upgrade
     setLevelsState(parseLevelsAnswer({ levels: { archer: 3 }, upgrade: null }));
     expect(levelsState().upgrade).toBeNull();
@@ -196,8 +230,13 @@ describe('V6 vs older routing and layout', () => {
     for (const w of [328, 398]) {
       const g = gridRects(w, 7);
       expect(g.every((r) => r.w >= 44 && r.h >= 44)).toBe(true);
-      expect(g[0]!.x + g[0]!.w).toBe(w); // first type on the right edge
-      expect(g[4]!.y).toBeGreaterThan(g[0]!.y);
+      expect(
+        (g[0] as { x: number; y: number; w: number; h: number }).x +
+          (g[0] as { x: number; y: number; w: number; h: number }).w,
+      ).toBe(w); // first type on the right edge
+      expect((g[4] as { x: number; y: number; w: number; h: number }).y).toBeGreaterThan(
+        (g[0] as { x: number; y: number; w: number; h: number }).y,
+      );
       expect(g.every((r) => r.x >= 0)).toBe(true);
     }
   });

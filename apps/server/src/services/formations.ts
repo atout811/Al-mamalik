@@ -184,7 +184,13 @@ export async function updateTemplate(
     await tx.query(
       `update formation_templates set name = coalesce($2, name), is_default = coalesce($3, is_default),
          cells = coalesce($4::jsonb, cells), updated_at = $5 where id = $1`,
-      [templateId, cmd.name ?? null, cmd.isDefault ?? null, newCells ? JSON.stringify(newCells) : null, iso(at)],
+      [
+        templateId,
+        cmd.name ?? null,
+        cmd.isDefault ?? null,
+        newCells ? JSON.stringify(newCells) : null,
+        iso(at),
+      ],
     );
     if (newCells) await refillLinkedV6(tx, templateId, at);
   });

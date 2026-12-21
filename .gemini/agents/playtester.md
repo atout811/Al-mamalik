@@ -1,6 +1,6 @@
 ---
 name: playtester
-description: "Plays Al-Mamalik through the real playtest client and bot CLI to collect evidence: screenshots, bot seasons, battle videos, reproducible scenarios, and regressions after a change. Use after a change lands or to gather evidence for the other reviewers. Read-only on the repo."
+description: 'Plays Al-Mamalik through the real playtest client and bot CLI to collect evidence: screenshots, bot seasons, battle videos, reproducible scenarios, and regressions after a change. Use after a change lands or to gather evidence for the other reviewers. Read-only on the repo.'
 kind: local
 tools:
   - read_file

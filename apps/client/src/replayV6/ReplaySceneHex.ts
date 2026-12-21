@@ -9,6 +9,7 @@ import {
   hexCellX,
   hexCellY,
   type CombatHexLog,
+  type CombatHexLogUnit,
   type HexCell,
   type HexEvent,
 } from '@mamalik/shared';
@@ -206,36 +207,52 @@ export class ReplaySceneHex extends Phaser.Scene {
     this.projectiles = [];
 
     for (const e of l.events) {
-      if (e.k === 'move' || e.k === 'charge' || e.k === 'push') this.tracks[e.s]!.moves.push(e);
+      if (e.k === 'move' || e.k === 'charge' || e.k === 'push') (this.tracks[e.s] as UnitTrack).moves.push(e);
       if (e.k === 'hit') {
-        this.tracks[e.target]!.hits.push(e);
-        if (e.hit === 'burn') this.tracks[e.target]!.burn.push({ t: e.t, end: e.t + BATTLE_SIM_HEX.shoela.burnTickMs + 100 });
+        (this.tracks[e.target] as UnitTrack).hits.push(e);
+        if (e.hit === 'burn')
+          (this.tracks[e.target] as UnitTrack).burn.push({
+            t: e.t,
+            end: e.t + BATTLE_SIM_HEX.shoela.burnTickMs + 100,
+          });
         if (e.es !== undefined) {
-          this.tracks[e.s]!.charge.push({ t: e.t, v: e.es });
-          this.tracks[e.target]!.charge.push({ t: e.t, v: e.et ?? 0 });
+          (this.tracks[e.s] as UnitTrack).charge.push({ t: e.t, v: e.es });
+          (this.tracks[e.target] as UnitTrack).charge.push({ t: e.t, v: e.et ?? 0 });
         }
       }
       if (e.k === 'heal') {
-        this.tracks[e.target]!.heals.push(e);
-        if (e.es !== undefined) this.tracks[e.s]!.charge.push({ t: e.t, v: e.es });
+        (this.tracks[e.target] as UnitTrack).heals.push(e);
+        if (e.es !== undefined) (this.tracks[e.s] as UnitTrack).charge.push({ t: e.t, v: e.es });
       }
-      if (e.k === 'taunt' || e.k === 'aim' || e.k === 'rear' || e.k === 'antidote' || (e.k === 'windup' && (e.hit === 'brace' || e.hit === 'sweep'))) {
-        this.tracks[e.s]!.charge.push({ t: e.t, v: 0 });
+      if (
+        e.k === 'taunt' ||
+        e.k === 'aim' ||
+        e.k === 'rear' ||
+        e.k === 'antidote' ||
+        (e.k === 'windup' && (e.hit === 'brace' || e.hit === 'sweep'))
+      ) {
+        (this.tracks[e.s] as UnitTrack).charge.push({ t: e.t, v: 0 });
       }
-      if (e.k === 'stopped') this.tracks[e.by]!.charge.push({ t: e.t, v: 0 });
-      if (e.k === 'sweep') for (const x of e.targets) this.tracks[x]!.shred.push({ t: e.t, end: e.t + e.ms });
+      if (e.k === 'stopped') (this.tracks[e.by] as UnitTrack).charge.push({ t: e.t, v: 0 });
+      if (e.k === 'sweep')
+        for (const x of e.targets) (this.tracks[x] as UnitTrack).shred.push({ t: e.t, end: e.t + e.ms });
       if (e.k === 'antidote') {
-        for (const x of e.targets) this.tracks[x]!.shield.push({ t: e.t + BATTLE_SIM_HEX.balsam.castMs, end: e.t + BATTLE_SIM_HEX.balsam.castMs + e.ms });
+        for (const x of e.targets)
+          (this.tracks[x] as UnitTrack).shield.push({
+            t: e.t + BATTLE_SIM_HEX.balsam.castMs,
+            end: e.t + BATTLE_SIM_HEX.balsam.castMs + e.ms,
+          });
       }
-      if (e.k === 'taunt') this.tracks[e.s]!.guard.push({ t: e.t, end: e.t + e.ms });
-      if (e.k === 'stun') this.tracks[e.s]!.stuns.push({ t: e.t, end: e.t + e.ms });
-      if (e.k === 'death') this.tracks[e.s]!.death = e.t;
-      if (e.k === 'arrow' || e.k === 'flask') this.projectiles.push({ t: e.t, ms: e.ms, s: e.s, target: e.target, kind: e.k });
+      if (e.k === 'taunt') (this.tracks[e.s] as UnitTrack).guard.push({ t: e.t, end: e.t + e.ms });
+      if (e.k === 'stun') (this.tracks[e.s] as UnitTrack).stuns.push({ t: e.t, end: e.t + e.ms });
+      if (e.k === 'death') (this.tracks[e.s] as UnitTrack).death = e.t;
+      if (e.k === 'arrow' || e.k === 'flask')
+        this.projectiles.push({ t: e.t, ms: e.ms, s: e.s, target: e.target, kind: e.k });
     }
 
     const cellOf = (id: number, t: number): HexCell => {
-      let at: HexCell = l.units[id]!;
-      for (const m of this.tracks[id]!.moves) {
+      let at: HexCell = l.units[id] as CombatHexLogUnit;
+      for (const m of (this.tracks[id] as UnitTrack).moves) {
         if (m.t > t) break;
         at = m.to;
       }
@@ -246,17 +263,17 @@ export class ReplaySceneHex extends Phaser.Scene {
       return { dx: hexCellX(to) - hexCellX(a), dy: hexCellY(to) - hexCellY(a) };
     };
     const pushAct = (s: number, a: Act) => {
-      const prev = this.tracks[s]!.acts.at(-1);
+      const prev = (this.tracks[s] as UnitTrack).acts.at(-1);
       if (prev && prev.end > a.t) prev.end = a.t;
-      this.tracks[s]!.acts.push(a);
+      (this.tracks[s] as UnitTrack).acts.push(a);
     };
     for (const e of l.events) {
       if (e.k === 'move') {
-        const prev = this.tracks[e.s]!.acts.at(-1);
+        const prev = (this.tracks[e.s] as UnitTrack).acts.at(-1);
         if (prev && prev.end > e.t) prev.end = e.t;
       }
       if (e.k === 'windup') {
-        const ut = l.units[e.s]!.type;
+        const ut = (l.units[e.s] as CombatHexLogUnit).type;
         pushAct(e.s, {
           t: e.t,
           end: e.t + e.ms + 340,
@@ -267,19 +284,55 @@ export class ReplaySceneHex extends Phaser.Scene {
         });
       }
       if (e.k === 'charge') {
-        pushAct(e.s, { t: e.t, end: e.t + e.ms, clip: 'skill', dx: hexCellX(e.to) - hexCellX(e.from), dy: hexCellY(e.to) - hexCellY(e.from) });
+        pushAct(e.s, {
+          t: e.t,
+          end: e.t + e.ms,
+          clip: 'skill',
+          dx: hexCellX(e.to) - hexCellX(e.from),
+          dy: hexCellY(e.to) - hexCellY(e.from),
+        });
       }
-      if (e.k === 'stopped') pushAct(e.by, { t: e.t - 100, end: e.t + 380, contact: e.t, clip: 'skill', ...dir(e.by, cellOf(e.s, e.t), e.t), lunge: true });
-      if (e.k === 'push') pushAct(e.by, { t: e.t - 60, end: e.t + e.ms, contact: e.t, clip: 'skill', ...dir(e.by, e.from, e.t - 1), lunge: true });
-      if (e.k === 'aim') pushAct(e.s, { t: e.t, end: e.t + e.ms + 220, contact: e.t + e.ms, clip: 'skill', ...dir(e.s, e.at, e.t) });
+      if (e.k === 'stopped')
+        pushAct(e.by, {
+          t: e.t - 100,
+          end: e.t + 380,
+          contact: e.t,
+          clip: 'skill',
+          ...dir(e.by, cellOf(e.s, e.t), e.t),
+          lunge: true,
+        });
+      if (e.k === 'push')
+        pushAct(e.by, {
+          t: e.t - 60,
+          end: e.t + e.ms,
+          contact: e.t,
+          clip: 'skill',
+          ...dir(e.by, e.from, e.t - 1),
+          lunge: true,
+        });
+      if (e.k === 'aim')
+        pushAct(e.s, {
+          t: e.t,
+          end: e.t + e.ms + 220,
+          contact: e.t + e.ms,
+          clip: 'skill',
+          ...dir(e.s, e.at, e.t),
+        });
       if (e.k === 'taunt') pushAct(e.s, { t: e.t, end: e.t + 450, clip: 'skill', dx: 0, dy: 0 });
-      if (e.k === 'antidote') pushAct(e.s, { t: e.t, end: e.t + BATTLE_SIM_HEX.balsam.castMs + 320, contact: e.t + BATTLE_SIM_HEX.balsam.castMs, clip: 'skill', ...dir(e.s, e.at, e.t) });
+      if (e.k === 'antidote')
+        pushAct(e.s, {
+          t: e.t,
+          end: e.t + BATTLE_SIM_HEX.balsam.castMs + 320,
+          contact: e.t + BATTLE_SIM_HEX.balsam.castMs,
+          clip: 'skill',
+          ...dir(e.s, e.at, e.t),
+        });
     }
   }
 
   private poseOf(id: number, t: number) {
-    const u = this.opts.log.units[id]!;
-    const k = this.tracks[id]!;
+    const u = this.opts.log.units[id] as CombatHexLogUnit;
+    const k = this.tracks[id] as UnitTrack;
     let x = hexCellX(u);
     let y = hexCellY(u);
     let moving = false;
@@ -289,7 +342,34 @@ export class ReplaySceneHex extends Phaser.Scene {
     let faceT = -1;
     const tt = Math.min(t, k.death);
     for (let i = 0; i < k.moves.length; i++) {
-      const m = k.moves[i]!;
+      const m = k.moves[i] as
+        | {
+            readonly t: number;
+            readonly k: 'move';
+            readonly s: number;
+            readonly from: HexCell;
+            readonly to: HexCell;
+            readonly ms: number;
+            readonly ride?: true;
+          }
+        | {
+            readonly t: number;
+            readonly k: 'charge';
+            readonly s: number;
+            readonly target: number;
+            readonly from: HexCell;
+            readonly to: HexCell;
+            readonly ms: number;
+          }
+        | {
+            readonly t: number;
+            readonly k: 'push';
+            readonly s: number;
+            readonly by: number;
+            readonly from: HexCell;
+            readonly to: HexCell;
+            readonly ms: number;
+          };
       if (m.t > tt) break;
       const p = Math.min(1, (tt - m.t) / m.ms);
       const q = m.k === 'push' ? 1 - (1 - p) ** 3 : m.k === 'charge' ? chargeProgress(p) : smoothStep(p);
@@ -355,7 +435,9 @@ export class ReplaySceneHex extends Phaser.Scene {
         const pts: Phaser.Math.Vector2[] = [];
         for (let i = 0; i < 6; i++) {
           const a = (Math.PI / 3) * i + Math.PI / 6;
-          pts.push(new Phaser.Math.Vector2(cx + Math.cos(a) * this.sx * 0.56, cy + Math.sin(a) * this.sy * 0.64));
+          pts.push(
+            new Phaser.Math.Vector2(cx + Math.cos(a) * this.sx * 0.56, cy + Math.sin(a) * this.sy * 0.64),
+          );
         }
         if (painted) {
           g.lineStyle(1, 0x1d140b, 0.07);
@@ -445,10 +527,18 @@ export class ReplaySceneHex extends Phaser.Scene {
       if (this.pauseTxt) setKitText(this.pauseTxt, this.paused ? 'كمّل' : 'وقّف');
     });
 
-    this.speedTxt = this.addBtn(startX + (bw + gap), y, bw, 48, `×${arDigits(SPEEDS[this.speedIdx]!)}`, 0xe3d3a8, () => {
-      this.speedIdx = (this.speedIdx + 1) % SPEEDS.length;
-      if (this.speedTxt) setKitText(this.speedTxt, `×${arDigits(SPEEDS[this.speedIdx]!)}`);
-    });
+    this.speedTxt = this.addBtn(
+      startX + (bw + gap),
+      y,
+      bw,
+      48,
+      `×${arDigits(SPEEDS[this.speedIdx] as 1 | 2 | 4)}`,
+      0xe3d3a8,
+      () => {
+        this.speedIdx = (this.speedIdx + 1) % SPEEDS.length;
+        if (this.speedTxt) setKitText(this.speedTxt, `×${arDigits(SPEEDS[this.speedIdx] as 1 | 2 | 4)}`);
+      },
+    );
 
     this.addBtn(startX + (bw + gap) * 2, y, bw, 48, 'النتيجة', GOLD, () => {
       this.simT = this.durationMs;
@@ -496,7 +586,7 @@ export class ReplaySceneHex extends Phaser.Scene {
       if (this.freezeMs > 0) {
         this.freezeMs -= dt;
       } else {
-        this.simT += dt * SPEEDS[this.speedIdx]!;
+        this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4);
         this.processAudioAndCallouts();
         if (this.simT >= this.durationMs) {
           this.simT = this.durationMs;
@@ -518,11 +608,16 @@ export class ReplaySceneHex extends Phaser.Scene {
 
   private processAudioAndCallouts() {
     const evs = this.opts.log.events;
-    for (; this.heard < evs.length && evs[this.heard]!.t <= this.simT; this.heard++) {
-      const e = evs[this.heard]!;
+    for (; this.heard < evs.length && (evs[this.heard] as HexEvent).t <= this.simT; this.heard++) {
+      const e = evs[this.heard] as HexEvent;
       if (e.k === 'relic') {
         const row = e.side === 'attacker' ? 7 : 2;
-        this.spawnCallout(this.w / 2, this.py(hexCellY({ c: 3, r: row })), LOADOUT_V12.relics[e.id].nameAr, '#ffe08a');
+        this.spawnCallout(
+          this.w / 2,
+          this.py(hexCellY({ c: 3, r: row })),
+          LOADOUT_V12.relics[e.id].nameAr,
+          '#ffe08a',
+        );
       } else if (e.k === 'trap') {
         const x = Math.max(68, Math.min(this.w - 68, this.px(hexCellX(e.at))));
         this.spawnCallout(x, this.py(hexCellY(e.at)), LOADOUT_V12.traps[e.id].nameAr, '#ffb86c');
@@ -578,7 +673,10 @@ export class ReplaySceneHex extends Phaser.Scene {
       } else if (e.k === 'aim' && d < e.ms + 550) {
         const x = this.px(hexCellX(e.at));
         const y = this.py(hexCellY(e.at));
-        const col = l.units[e.s]!.type === 'sapper' ? 0xff6a2b : SIDE_COLOR[l.units[e.s]!.side];
+        const col =
+          (l.units[e.s] as CombatHexLogUnit).type === 'sapper'
+            ? 0xff6a2b
+            : SIDE_COLOR[(l.units[e.s] as CombatHexLogUnit).side];
         this.underG.fillStyle(col, 0.22);
         this.underG.fillEllipse(x, y, this.sx * 2.7, this.sy * 2.3);
         this.underG.lineStyle(2, col, 0.75);
@@ -587,8 +685,17 @@ export class ReplaySceneHex extends Phaser.Scene {
         const p = this.poseOf(e.s, e.t);
         const q = d / 360;
         this.underG.lineStyle(5 * (1 - q * 0.5), 0xff9d42, 0.85 * (1 - q));
-        this.underG.strokeEllipse(this.px(p.x), this.py(p.y), this.sx * (0.9 + q * 2.1), this.sy * (0.75 + q * 1.8));
-      } else if (e.k === 'antidote' && d >= BATTLE_SIM_HEX.balsam.castMs && d < BATTLE_SIM_HEX.balsam.castMs + 550) {
+        this.underG.strokeEllipse(
+          this.px(p.x),
+          this.py(p.y),
+          this.sx * (0.9 + q * 2.1),
+          this.sy * (0.75 + q * 1.8),
+        );
+      } else if (
+        e.k === 'antidote' &&
+        d >= BATTLE_SIM_HEX.balsam.castMs &&
+        d < BATTLE_SIM_HEX.balsam.castMs + 550
+      ) {
         const q = (d - BATTLE_SIM_HEX.balsam.castMs) / 550;
         const x = this.px(hexCellX(e.at));
         const y = this.py(hexCellY(e.at));
@@ -598,7 +705,12 @@ export class ReplaySceneHex extends Phaser.Scene {
         const p = this.poseOf(e.s, t);
         const q = d / 500;
         this.underG.lineStyle(4, 0xffffff, 0.8 * (1 - q));
-        this.underG.strokeEllipse(this.px(p.x), this.py(p.y), this.sx * (1 + q * 3), this.sy * (0.85 + q * 2.5));
+        this.underG.strokeEllipse(
+          this.px(p.x),
+          this.py(p.y),
+          this.sx * (1 + q * 3),
+          this.sy * (0.85 + q * 2.5),
+        );
       }
     }
 
@@ -611,7 +723,7 @@ export class ReplaySceneHex extends Phaser.Scene {
     let defMax = 0;
 
     for (const u of l.units) {
-      const k = this.tracks[u.id]!;
+      const k = this.tracks[u.id] as UnitTrack;
       const p = this.poseOf(u.id, t);
       const dead = t >= k.death;
       const since = t - k.death;
@@ -629,7 +741,7 @@ export class ReplaySceneHex extends Phaser.Scene {
         }
       }
 
-      const obj = this.sprites[u.id]!;
+      const obj = this.sprites[u.id] as Phaser.GameObjects.Sprite | Phaser.GameObjects.Container;
       if (dead && since > 1800) {
         obj.setVisible(false);
         continue;
@@ -694,7 +806,9 @@ export class ReplaySceneHex extends Phaser.Scene {
           : clip === 'walk'
             ? Math.floor(p.stepN * 6)
             : clip === 'attack' || clip === 'skill'
-              ? Math.floor(((t - (p.act?.t ?? t)) / Math.max(120, (p.act?.end ?? t + 300) - (p.act?.t ?? t))) * 4)
+              ? Math.floor(
+                  ((t - (p.act?.t ?? t)) / Math.max(120, (p.act?.end ?? t + 300) - (p.act?.t ?? t))) * 4,
+                )
               : Math.floor((t + u.id * 113) / 220);
         const fName = clipFrame(this, u.type, view, clip, Math.max(0, frameIdx));
         if (fName) obj.setFrame(fName);
@@ -747,7 +861,8 @@ export class ReplaySceneHex extends Phaser.Scene {
       if (e.k === 'hit' && d < 200) {
         const b = this.poseOf(e.target, e.t);
         const q = d / 200;
-        const col = e.hit === 'burn' || e.hit === 'flask' ? 0xff6a2b : e.hit === 'sweep' ? 0xffb35c : 0xffe08a;
+        const col =
+          e.hit === 'burn' || e.hit === 'flask' ? 0xff6a2b : e.hit === 'sweep' ? 0xffb35c : 0xffe08a;
         this.overG.fillStyle(col, 0.85 * (1 - q));
         this.overG.fillCircle(this.px(b.x), this.py(b.y) - this.unitSize * 0.34, 6 + q * 10);
       } else if (e.k === 'heal' && d < 420) {
@@ -791,8 +906,21 @@ export class ReplaySceneHex extends Phaser.Scene {
     root.add(panel);
 
     const headlineColor = card.tone === 'good' ? COLORS.good : card.tone === 'bad' ? COLORS.bad : COLORS.ink;
-    root.add(kitText(this, this.w / 2, py + 34, card.headline, { size: 22, bold: true, color: headlineColor, align: 'center' }).setOrigin(0.5, 0.5));
-    root.add(kitText(this, this.w / 2, py + 64, `${card.terrainName} · ${card.detail}`, { size: 13, color: COLORS.inkSoft, align: 'center' }).setOrigin(0.5, 0.5));
+    root.add(
+      kitText(this, this.w / 2, py + 34, card.headline, {
+        size: 22,
+        bold: true,
+        color: headlineColor,
+        align: 'center',
+      }).setOrigin(0.5, 0.5),
+    );
+    root.add(
+      kitText(this, this.w / 2, py + 64, `${card.terrainName} · ${card.detail}`, {
+        size: 13,
+        color: COLORS.inkSoft,
+        align: 'center',
+      }).setOrigin(0.5, 0.5),
+    );
 
     const lines: string[] = [
       `${card.mine.title}: باقي ${arDigits(card.mine.survivors)}`,
@@ -802,7 +930,14 @@ export class ReplaySceneHex extends Phaser.Scene {
     ];
     let ly = py + 98;
     for (const ln of lines.slice(0, 8)) {
-      root.add(kitText(this, this.w / 2, ly, ln, { size: 13, color: COLORS.ink, align: 'center', width: pw - 32 }).setOrigin(0.5, 0));
+      root.add(
+        kitText(this, this.w / 2, ly, ln, {
+          size: 13,
+          color: COLORS.ink,
+          align: 'center',
+          width: pw - 32,
+        }).setOrigin(0.5, 0),
+      );
       ly += 26;
     }
 

@@ -2,12 +2,7 @@
  * Battles: store a fought Hex battle (secret seed + log) and serve its replay to the two sides or via a share link.
  */
 import { randomBytes } from 'node:crypto';
-import {
-  publicEffect,
-  type AnyCombatV6Log,
-  type BattleReplayView,
-  type UtcMillis,
-} from '@mamalik/shared';
+import { publicEffect, type AnyCombatV6Log, type BattleReplayView, type UtcMillis } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
