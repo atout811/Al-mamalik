@@ -351,7 +351,6 @@ export class SeasonMapScene extends AtlasScene {
     y: number;
     ctrl: WindSwayController | null;
   }[] = [];
-  private props: Phaser.GameObjects.GameObject[] = [];
   private selection!: Phaser.GameObjects.Graphics;
   private tier: 'close' | 'far' | null = null;
   private lastLayout = '';
@@ -359,6 +358,10 @@ export class SeasonMapScene extends AtlasScene {
   private readonly ownerOf = new Map<string, { name: string; color: number }>();
   /** Where each drawn site marker stands (`regionId:position`), for the building pawns. */
   private readonly sitePos = new Map<string, Pt>();
+  /** The painted ground and river crossings, replaced together. */
+  private land: Phaser.GameObjects.Image[] = [];
+  /** Regions whose sites and decorations are on the map. */
+  private readonly drawnRegions = new Set<string>();
   /** Own sites' sprites (`regionId:position`): faded while nothing is built, with a level badge once built. */
   private readonly siteImg = new Map<string, Phaser.GameObjects.Image | Phaser.GameObjects.Sprite>();
   private levels = new Map<string, number>();
@@ -1031,6 +1034,10 @@ export class SeasonMapScene extends AtlasScene {
     const changedOwners = sig !== this.ownerSig;
     if (changedOwners) {
       this.ownerSig = sig;
+      if (this.hasNewLand()) {
+        this.paintLand();
+        this.drawRegionsArt();
+      }
       this.drawTerritories();
       this.drawRoads();
       this.drawBuildings();
@@ -1547,6 +1554,8 @@ export class SeasonMapScene extends AtlasScene {
       this,
       this.view_.kingdoms.map((k) => k.color),
     );
+    this.land = [];
+    this.drawnRegions.clear();
     this.world = this.add.layer();
     this.hud = this.add.layer();
     this.ui = this.cameras.add(0, 0, this.scale.width, this.scale.height, false, 'labels');
@@ -1650,26 +1659,7 @@ export class SeasonMapScene extends AtlasScene {
     this.life = new MapLife(this, this.world, () => this.reduced);
     this.life.addCloudShadows(size, 7);
     this.life.addBirdFlocks(size, 4);
-    this.rivers = planRivers(this.geo, this.view_.regions, this.view_.roads);
-    const ground = paintGround(
-      this,
-      this.geo,
-      this.view_.regions,
-      this.rivers,
-      planMountains(this.geo, this.view_.regions, this.view_.roads, SITE_STEP),
-      this.view_.season.kingdomsMap?.walls,
-      this.view_.roads,
-    );
-    this.painted = !!ground;
-    if (ground) {
-      this.world.add(ground);
-      for (const c of addCrossings(this, this.rivers)) this.world.add(c);
-      this.riverFlow = new RiverFlow(this, this.world, this.rivers);
-      this.riverFlow.setMotion(!this.reduced);
-    } else {
-      this.rivers = [];
-      this.drawLand();
-    }
+    this.paintLand();
     this.sea = new SeaLife(this, this.world, this.geo, seaTile);
     this.sea.setMotion(!this.reduced);
     this.atmosphere = new MapAtmosphere({
@@ -1953,21 +1943,56 @@ export class SeasonMapScene extends AtlasScene {
       this.bake?.invalidate();
   }
 
+  /** The ground with its rivers, woods and mountains. Painted again when land is discovered during a visit. */
+  private paintLand() {
+    performance.mark('season-land-paint:start');
+    for (const o of this.land) o.destroy();
+    this.land = [];
+    this.riverFlow?.destroy();
+    this.riverFlow = null;
+    this.rivers = planRivers(this.geo, this.view_.regions, this.view_.roads);
+    const ground = paintGround(
+      this,
+      this.geo,
+      this.view_.regions,
+      this.rivers,
+      planMountains(this.geo, this.view_.regions, this.view_.roads, SITE_STEP),
+      this.view_.season.kingdomsMap?.walls,
+      this.view_.roads,
+    );
+    this.painted = !!ground;
+    if (ground) {
+      this.land = [ground, ...addCrossings(this, this.rivers)];
+      for (const o of this.land) this.world.add(o);
+      this.riverFlow = new RiverFlow(this, this.world, this.rivers);
+      this.riverFlow.setMotion(!this.reduced);
+    } else {
+      this.rivers = [];
+      this.drawLand();
+    }
+    performance.measure('season-land-paint', 'season-land-paint:start');
+  }
+
+  /** Regions whose ground and sites are known but not drawn yet. */
+  private hasNewLand() {
+    return this.view_.regions.some((r) => r.fog !== 'unseen' && !this.drawnRegions.has(r.id));
+  }
+
   /** Decorations by terrain, then site markers with ★ (castles and houses: `drawBuildings`). */
   private drawRegionsArt() {
-    for (const o of this.props) o.destroy();
-    this.props = [];
     this.view_.regions.forEach((r, i) => {
+      if (r.fog === 'unseen' || this.drawnRegions.has(r.id)) return;
+      this.drawnRegions.add(r.id);
       const cell = this.geo.cells[i];
       const centre = this.geo.centres[i];
       if (!cell || !centre) return;
       const room = innerRadius(cell, centre);
       const rng = createRng(`${r.id}:decor`);
       const occupied: Pt[] = [centre, [centre[0], centre[1] + (r.isCapital ? 48 : 40)]];
-      if (r.sites?.length && r.fog !== 'unseen') {
+      if (r.sites?.length) {
         occupied.push(...this.drawSites(r, centre, room, r.isCapital));
       }
-      if (r.terrain && r.fog !== 'unseen') this.decorate(r.terrain, centre, room, rng, occupied);
+      if (r.terrain) this.decorate(r.terrain, centre, room, rng, occupied);
     });
   }
 
@@ -1987,7 +2012,6 @@ export class SeasonMapScene extends AtlasScene {
           .setDepth(10.1 + cy);
         this.world.add(dome);
         this.closeObjects.push(dome);
-        this.props.push(dome);
       }
       if (this.textures.exists(GATE_KEY)) {
         const gate = this.add
@@ -1997,7 +2021,6 @@ export class SeasonMapScene extends AtlasScene {
           .setDepth(10.2 + cy);
         this.world.add(gate);
         this.closeObjects.push(gate);
-        this.props.push(gate);
       }
       return;
     }
@@ -2070,7 +2093,6 @@ export class SeasonMapScene extends AtlasScene {
         .setDepth(10 + y);
       this.world.add(img);
       this.closeObjects.push(img);
-      this.props.push(img);
       if (img instanceof Phaser.GameObjects.Sprite) this.life?.loop(img, x, y);
       if (gold && this.textures.exists('ts:goldglow')) {
         const glow = this.add
@@ -2080,14 +2102,12 @@ export class SeasonMapScene extends AtlasScene {
           .setDepth(10.1 + y);
         this.world.add(glow);
         this.closeObjects.push(glow);
-        this.props.push(glow);
         this.life?.loop(glow, x, y);
       }
       if (tree || rock || gold) {
         const sh = this.shadow(x, y - 1, tree ? 30 : 20);
         if (sh) {
           this.closeObjects.push(sh);
-          this.props.push(sh);
         }
       }
       // Natural grove pairing: tuck a smaller companion tree beside forest trees for handcrafted silhouettes.
@@ -2103,7 +2123,6 @@ export class SeasonMapScene extends AtlasScene {
             .setDepth(10 + cy2);
           this.world.add(sub);
           this.closeObjects.push(sub);
-          this.props.push(sub);
           this.life?.loop(sub, cx2, cy2);
         }
       }
@@ -2142,11 +2161,9 @@ export class SeasonMapScene extends AtlasScene {
         }
         this.world.add(palm);
         this.closeObjects.push(palm);
-        this.props.push(palm);
         const sh = this.shadow(x, y - 1, 24);
         if (sh) {
           this.closeObjects.push(sh);
-          this.props.push(sh);
         }
       }
     }
@@ -2425,7 +2442,13 @@ export class SeasonMapScene extends AtlasScene {
     }
   }
 
+  /** Too many kingdoms for a name right under every flag: chips move off the flags and carry the owner's mark. */
+  private crowded() {
+    return this.view_.kingdoms.length > 12;
+  }
+
   private makeFarChips() {
+    const mark = (color: number) => (this.crowded() ? color : undefined);
     const mine = this.view_.myKingdomId;
     const ordered = [...this.view_.kingdoms].sort((a, b) => +(b.id === mine) - +(a.id === mine));
     for (const k of ordered) {
@@ -2438,11 +2461,12 @@ export class SeasonMapScene extends AtlasScene {
       const suffix = status ? ` · ${status}` : '';
       const compact = this.politicsLabel(k.id, true);
       const full = this.chip(
-        `${name} · ${count}${suffix}`,
+        `${name} (${count})${suffix}`,
         null,
-        status ? 190 : 140,
+        status ? 190 : this.crowded() ? 112 : 140,
         13,
-        (cut) => `${clipName(name, Math.max(4, name.length - cut))} · ${count}${suffix}`,
+        (cut) => `${clipName(name, Math.max(4, name.length - cut))} (${count})${suffix}`,
+        mark(k.color),
       );
       const short = this.chip(
         `${isMe ? 'إنت' : clipName(k.name, 5)}${compact ? ` ${compact}` : ''}`,
@@ -2450,6 +2474,7 @@ export class SeasonMapScene extends AtlasScene {
         compact ? 102 : 72,
         13,
         (cut) => `${clipName(k.name, Math.max(2, 5 - cut))}${compact ? ` ${compact}` : ''}`,
+        mark(k.color),
       );
       const flag = this.add.sprite(0, 0, wavingFlagKey(this, k.color), 0).setScale(0.5).setOrigin(0.27, 0.92);
       if (!this.reduced) flag.play(flag.texture.key);
@@ -2788,6 +2813,9 @@ export class SeasonMapScene extends AtlasScene {
         compactW: f.compactW,
       })),
       { w: this.view.width, h: this.view.height, top: TOP_INSET, bottom: BOTTOM_INSET },
+      this.crowded() ? 2 : 4,
+      30,
+      this.crowded() ? this.screen([...this.geo.centre] as Pt) : null,
     );
     this.farChips.forEach((f, i) => {
       const [ax, ay] = anchors[i] as Pt;

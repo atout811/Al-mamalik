@@ -1,10 +1,10 @@
 /**
- * 12-kingdom secondary identity cue (docs/visual-language.md "Player colours"):
+ * Secondary identity cue (docs/visual-language.md "Player colours"):
  * each colour index pairs with one crisp geometric emblem (`FLAG_SYMBOLS`), used on room flags,
  * circular medallions (`emblemIconKey`) in nameplates/headers, and Mamluk banners.
  */
 import type Phaser from 'phaser';
-import { playerColor, WORLD } from './kit/theme.ts';
+import { PLAYER_COLORS, playerColor, WORLD } from './kit/theme.ts';
 
 export const FLAG_SYMBOLS = [
   'disc',
@@ -26,8 +26,15 @@ export type EmblemSymbol = (typeof FLAG_SYMBOLS)[number];
 /** Maps a kingdom colour index to its emblem symbol, or `null` for neutral/bandits (`null`/`< 0`). */
 export function emblemForColor(color: number | null | undefined): EmblemSymbol | null {
   if (color === null || color === undefined || color < 0) return null;
-  return FLAG_SYMBOLS[color % FLAG_SYMBOLS.length] ?? 'disc';
+  return FLAG_SYMBOLS[(color % PLAYER_COLORS.length) % FLAG_SYMBOLS.length] ?? 'disc';
 }
+
+/** Colours 13–20 reuse the first eight symbols in ink on paper instead of paper on ink, so no two kingdoms match. */
+export const isDarkEmblem = (color: number): boolean => color % PLAYER_COLORS.length >= FLAG_SYMBOLS.length;
+
+/** Fill and outline for a colour's symbol. */
+export const emblemColors = (color: number): [fill: number, stroke: number] =>
+  isDarkEmblem(color) ? [WORLD.ink, WORLD.paper] : [WORLD.paper, WORLD.ink];
 
 function drawPolygon(
   g: Phaser.GameObjects.Graphics,
@@ -162,7 +169,7 @@ export function drawEmblemSymbol(
  */
 export function emblemIconKey(scene: Phaser.Scene, color: number | null | undefined): string {
   const isNeutral = color === null || color === undefined || color < 0;
-  const idx = isNeutral ? 'neutral' : color % 12;
+  const idx = isNeutral ? 'neutral' : color % PLAYER_COLORS.length;
   const key = `mm:emblem:${idx}`;
   if (scene.textures.exists(key)) return key;
 
@@ -173,7 +180,7 @@ export function emblemIconKey(scene: Phaser.Scene, color: number | null | undefi
 
   if (typeof idx === 'number') {
     const sym = emblemForColor(idx) ?? 'disc';
-    drawEmblemSymbol(g, 12, 12, sym, 5.2, WORLD.paper, WORLD.ink);
+    drawEmblemSymbol(g, 12, 12, sym, 5.2, ...emblemColors(idx));
   } else {
     // Neutral bandits: crossed iron/paper mark inside the slate medallion.
     g.lineStyle(2.4, WORLD.paper, 1).lineBetween(7.5, 7.5, 16.5, 16.5).lineBetween(16.5, 7.5, 7.5, 16.5);

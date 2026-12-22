@@ -12,7 +12,7 @@ import type { SimUnit } from '@mamalik/shared';
 import Phaser from 'phaser';
 import type { MapArmyView, SeasonMapView } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
-import { drawEmblemSymbol, emblemForColor, emblemIconKey } from '../ui/emblemArt.ts';
+import { drawEmblemSymbol, emblemColors, emblemForColor, emblemIconKey } from '../ui/emblemArt.ts';
 import { markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 
@@ -270,7 +270,7 @@ export class MapArmyUi {
       .closePath()
       .strokePath();
     const sym = emblemForColor(a.color);
-    if (sym) drawEmblemSymbol(pennant, 21.5, -26.5, sym, 3.1, WORLD.paper, WORLD.ink);
+    if (sym) drawEmblemSymbol(pennant, 21.5, -26.5, sym, 3.1, ...emblemColors(a.color ?? 0));
     c.add(pennant);
     world.add(c);
     if (!this.h.reduced())

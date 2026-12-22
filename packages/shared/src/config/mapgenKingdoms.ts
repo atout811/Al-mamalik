@@ -15,18 +15,26 @@ export const KINGDOMS_MAP = {
   regionsPerPlayer: 4,
   /**
    * Radii in the unit disk by player count (straight line between rows): the four roles, then the coast in a bay
-   * (a headland reaches 1). Found by a numeric search, so that the land that touches in the drawing is exactly the
+   * (a headland reaches 1). Found by a numeric search for the most room in the tightest region, so that the land that touches in the drawing is exactly the
    * land joined by a road or split by a ridge, and the capital is the largest region (`mapgenKingdoms.test.ts`).
    */
   layout: [
-    { players: 3, capital: 0.7, gate: 0.64, border: 0.6, heart: 0.28, bay: 0.795 },
-    { players: 4, capital: 0.709, gate: 0.577, border: 0.52, heart: 0.318, bay: 0.736 },
-    { players: 6, capital: 0.739, gate: 0.543, border: 0.481, heart: 0.367, bay: 0.767 },
-    { players: 8, capital: 0.755, gate: 0.53, border: 0.491, heart: 0.389, bay: 0.725 },
-    { players: 10, capital: 0.803, gate: 0.525, border: 0.508, heart: 0.406, bay: 0.723 },
-    { players: 13, capital: 0.864, gate: 0.507, border: 0.509, heart: 0.446, bay: 0.743 },
-    { players: 16, capital: 0.851, gate: 0.512, border: 0.526, heart: 0.495, bay: 0.717 },
-    { players: 20, capital: 0.92, gate: 0.563, border: 0.564, heart: 0.413, bay: 0.77 },
+    { players: 3, capital: 0.652, gate: 0.589, border: 0.61, heart: 0.255, bay: 0.743 },
+    { players: 4, capital: 0.763, gate: 0.436, border: 0.593, heart: 0.268, bay: 0.84 },
+    { players: 5, capital: 0.766, gate: 0.455, border: 0.576, heart: 0.254, bay: 0.84 },
+    { players: 6, capital: 0.756, gate: 0.491, border: 0.598, heart: 0.249, bay: 0.84 },
+    { players: 8, capital: 0.789, gate: 0.515, border: 0.657, heart: 0.344, bay: 0.84 },
+    { players: 10, capital: 0.784, gate: 0.565, border: 0.671, heart: 0.395, bay: 0.84 },
+    { players: 11, capital: 0.773, gate: 0.583, border: 0.678, heart: 0.403, bay: 0.84 },
+    { players: 12, capital: 0.766, gate: 0.595, border: 0.682, heart: 0.426, bay: 0.84 },
+    { players: 13, capital: 0.756, gate: 0.614, border: 0.683, heart: 0.431, bay: 0.838 },
+    { players: 14, capital: 0.755, gate: 0.625, border: 0.683, heart: 0.442, bay: 0.84 },
+    { players: 15, capital: 0.756, gate: 0.631, border: 0.683, heart: 0.457, bay: 0.84 },
+    { players: 16, capital: 0.767, gate: 0.618, border: 0.689, heart: 0.504, bay: 0.84 },
+    { players: 17, capital: 0.757, gate: 0.625, border: 0.688, heart: 0.514, bay: 0.823 },
+    { players: 18, capital: 0.766, gate: 0.627, border: 0.692, heart: 0.532, bay: 0.84 },
+    { players: 19, capital: 0.754, gate: 0.653, border: 0.69, heart: 0.513, bay: 0.837 },
+    { players: 20, capital: 0.759, gate: 0.644, border: 0.68, heart: 0.522, bay: 0.811 },
   ] as readonly KingdomsLayoutRow[],
   /**
    * The same land for all: easy land behind your gate, normal land shared with each neighbour, rich land round the

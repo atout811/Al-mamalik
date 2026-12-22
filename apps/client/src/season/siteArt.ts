@@ -9,7 +9,7 @@ import type { MapSiteKind, MapTerrain, Richness } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
 import type { Faction } from '../ui/tsAssets.ts';
 
-/** Nearest pack faction for each of the 12 player colours (castles, houses). The palette-swap shader is still to come. */
+/** Nearest pack faction for each of the 20 player colours (castles, houses). The palette-swap shader is still to come. */
 export const COLOR_FACTION: readonly Faction[] = [
   'blue',
   'red',
@@ -22,6 +22,14 @@ export const COLOR_FACTION: readonly Faction[] = [
   'blue',
   'yellow',
   'red',
+  'red',
+  'blue',
+  'blue',
+  'purple',
+  'yellow',
+  'purple',
+  'purple',
+  'blue',
   'red',
 ];
 

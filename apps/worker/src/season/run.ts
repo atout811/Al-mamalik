@@ -9,7 +9,7 @@ import { buildApp } from '../../../server/src/app.ts';
 import { processDueEvents } from '../../../server/src/services/events.ts';
 import { kingdomsMapMaker, seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
-import { ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
+import { MAX_SEASON_PLAYERS, ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
 import { renderV6, v6DayRow, type V6Day } from './reportV6.ts';
 import { checkInvariants, collectStats, renderReport, type DayRow } from './report.ts';
@@ -18,7 +18,7 @@ const arg = (name: string, d: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? (process.argv[i + 1] ?? d) : d;
 };
-const players = Math.min(12, Math.max(3, Number(arg('players', '6'))));
+const players = Math.min(MAX_SEASON_PLAYERS, Math.max(3, Number(arg('players', '6'))));
 const seed = arg('seed', '1');
 const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');

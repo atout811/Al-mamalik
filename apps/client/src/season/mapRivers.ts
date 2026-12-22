@@ -579,7 +579,7 @@ export function addCrossings(scene: Phaser.Scene, rivers: readonly River[]): Pha
       const size = Math.ceil(reach * 2 + 14);
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = size * S;
-      const g = canvas.getContext('2d');
+      const g = canvas.getContext('2d', { willReadFrequently: true });
       if (!g) return;
       g.scale(S, S);
       g.translate(size / 2, size / 2);
@@ -668,7 +668,7 @@ export class RiverFlow {
       const canvas = document.createElement('canvas');
       canvas.width = 27;
       canvas.height = 9;
-      const g = canvas.getContext('2d');
+      const g = canvas.getContext('2d', { willReadFrequently: true });
       if (g) {
         const grad = g.createLinearGradient(0, 0, 27, 0);
         grad.addColorStop(0, 'rgba(220,248,240,0)');
@@ -693,6 +693,11 @@ export class RiverFlow {
       }
     }
     this.place(0, null);
+  }
+
+  destroy() {
+    for (const m of this.marks) m.img.destroy();
+    this.marks.length = 0;
   }
 
   setMotion(on: boolean) {

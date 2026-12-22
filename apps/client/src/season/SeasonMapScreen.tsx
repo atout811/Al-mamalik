@@ -1068,7 +1068,7 @@ export function SeasonMapScreen({
           economy,
           durationMultiplier: decreeMultiplier(map.decree, 'build'),
           now,
-          faction: COLOR_FACTION[(mine?.color ?? 0) % 12] ?? 'blue',
+          faction: COLOR_FACTION[(mine?.color ?? 0) % COLOR_FACTION.length] ?? 'blue',
           busy,
         }
       : undefined;

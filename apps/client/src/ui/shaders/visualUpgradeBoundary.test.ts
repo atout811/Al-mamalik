@@ -163,15 +163,16 @@ function makeCanvasScene(sourceImg: { width: number; height: number } | undefine
 }
 
 describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
-  it('handles all 12 kingdom colors (0..11), neutral (null/-1), and wrap/out-of-bounds (12, 99)', () => {
-    expect(PLAYER_COLORS).toHaveLength(12);
+  it('handles all 20 kingdom colors (0..19), neutral (null/-1), and wrap/out-of-bounds (20, 99)', () => {
+    expect(PLAYER_COLORS).toHaveLength(20);
+    expect(new Set(PLAYER_COLORS).size).toBe(20);
     expect(FLAG_SYMBOLS).toHaveLength(12);
     expect(new Set(FLAG_SYMBOLS).size).toBe(12);
 
     const { scene } = makeMinimalGraphicsScene();
 
-    for (let c = 0; c < 12; c++) {
-      expect(emblemForColor(c)).toBe(FLAG_SYMBOLS[c]);
+    for (let c = 0; c < 20; c++) {
+      expect(emblemForColor(c)).toBe(FLAG_SYMBOLS[c % 12]);
       expect(emblemIconKey(scene, c)).toBe(`mm:emblem:${c}`);
       expect(resolveKingdomHex(c)).toBe(playerColor(c));
       expect(resolveKingdomFaction(c)).toBe(
@@ -189,17 +190,17 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
       expect(colorTexture(scene, neutral, (f) => `unit:${f}`)).toBe('unit:black');
     }
 
-    // Out-of-bounds wrap (12 -> 0, 99 -> 3, 100 -> 4)
-    expect(emblemForColor(12)).toBe(FLAG_SYMBOLS[0]);
-    expect(emblemForColor(99)).toBe(FLAG_SYMBOLS[99 % 12]);
-    expect(emblemIconKey(scene, 12)).toBe('mm:emblem:0');
-    expect(emblemIconKey(scene, 99)).toBe(`mm:emblem:${99 % 12}`);
-    expect(baseFaction(12)).toBe('blue');
-    expect(baseFaction(99)).toBe('purple');
-    expect(baseFaction(100)).toBe('blue');
-    expect(resolveKingdomHex(12)).toBe(playerColor(0));
-    expect(resolveKingdomHex(99)).toBe(playerColor(99 % 12));
-    expect(factionsFor([null, -1, 12, 99, 100])).toEqual(['black', 'blue', 'purple']);
+    // Out-of-bounds wrap (20 -> 0, 99 -> 19, 101 -> 1)
+    expect(emblemForColor(20)).toBe(FLAG_SYMBOLS[0]);
+    expect(emblemForColor(99)).toBe(FLAG_SYMBOLS[19 % 12]);
+    expect(emblemIconKey(scene, 20)).toBe('mm:emblem:0');
+    expect(emblemIconKey(scene, 99)).toBe(`mm:emblem:${99 % 20}`);
+    expect(baseFaction(20)).toBe('blue');
+    expect(baseFaction(99)).toBe('blue');
+    expect(baseFaction(101)).toBe('red');
+    expect(resolveKingdomHex(20)).toBe(playerColor(0));
+    expect(resolveKingdomHex(99)).toBe(playerColor(19));
+    expect(factionsFor([null, -1, 20, 99, 101])).toEqual(['black', 'blue', 'red']);
   });
 
   it('guards colorTexture and bakePaletteTextureGPU on Canvas/missing source dimensions without throwing', () => {

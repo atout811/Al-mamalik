@@ -2,8 +2,8 @@
 export const ROOM = {
   nameMin: 1,
   nameMax: 40,
-  /** One kingdom colour per member: the visual language has 12 player colours. */
-  maxMembers: 12,
+  /** One kingdom colour per member: the client has 20 player colours, and a season takes 3–20 (GDD §2). */
+  maxMembers: 20,
   /** The owner can start a season once this many members are in the lobby (GDD §2: 3–20). */
   minPlayersToStart: 3,
   inviteCodeLength: 6,

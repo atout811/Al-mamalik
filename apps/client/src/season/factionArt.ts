@@ -1,12 +1,12 @@
 /**
- * The 12 player colours on pack sprites (docs/visual-language.md "Player colours"). The pack ships blue, red,
- * yellow and purple; colours 0–3 use those sheets as they are. The other eight are a palette swap of the blue
+ * The 20 player colours on pack sprites (docs/visual-language.md "Player colours"). The pack ships blue, red,
+ * yellow and purple; colours 0–3 use those sheets as they are. The others are a palette swap of the blue
  * sheet: every blue pixel (roofs, banners, tunics) gets the player's hue, saturation and lightness, the rest
  * (stone, wood, skin, outlines) stays. Baked once per texture via GPU shader (`FilterPaletteSwap`) when WebGL
  * is available, falling back cleanly to a CPU canvas pass (`swapPixels`) on Canvas or headless environments.
  */
 import type Phaser from 'phaser';
-import { playerColor, WORLD } from '../ui/kit/theme.ts';
+import { PLAYER_COLORS, playerColor, WORLD } from '../ui/kit/theme.ts';
 import type { Faction } from '../ui/tsAssets.ts';
 
 const NATIVE: readonly Faction[] = ['blue', 'red', 'yellow', 'purple'];
@@ -27,11 +27,11 @@ export function registerGpuPaletteBaker(baker: GpuPaletteBaker): void {
 
 /**
  * The pack sheet a colour is drawn from: `'black'` for neutral (`null`/`undefined`/`< 0`), its own for 0–3,
- * `'blue'` (to be swapped) for 4–11.
+ * `'blue'` (to be swapped) for the rest.
  */
 export function baseFaction(color: number | null | undefined): Faction {
   if (color === null || color === undefined || color < 0) return 'black';
-  return NATIVE[color % 12] ?? 'blue';
+  return NATIVE[color % PLAYER_COLORS.length] ?? 'blue';
 }
 
 /** Alias for `baseFaction` handling nullable kingdom colours. */
@@ -115,7 +115,7 @@ function syncAnimation(scene: Phaser.Scene, base: string, key: string): void {
  * Texture key for `color` drawn from the sheet that `keyOf(faction)` names.
  * - `null` / `< 0`: returns `keyOf('black')`
  * - Colours 0–3: returns the pack key (`keyOf(NATIVE[c])`)
- * - Colours 4–11: returns a recoloured copy (same frames) baked via GPU shader or CPU canvas fallback, and a
+ * - Colours 4 and up: returns a recoloured copy (same frames) baked via GPU shader or CPU canvas fallback, and a
  *   matching animation of the same key when the blue sheet has one. Returns the blue key unchanged if neither
  *   GPU nor Canvas baking is available.
  */
@@ -125,7 +125,7 @@ export function colorTexture(
   keyOf: (f: Faction) => string,
 ): string {
   if (color === null || color === undefined || color < 0) return keyOf('black');
-  const idx = color % 12;
+  const idx = color % PLAYER_COLORS.length;
   const base = keyOf(baseFaction(idx));
   if (idx < NATIVE.length || !scene.textures.exists(base)) return base;
   const key = `${base}@c${idx}`;

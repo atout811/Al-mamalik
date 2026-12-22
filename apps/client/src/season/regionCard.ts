@@ -40,7 +40,7 @@ export type BuildUi = {
   busy: boolean;
 };
 
-/** Ribbon row nearest each of the 12 player colours (the pack has blue, red, yellow, purple; black is neutral). */
+/** Ribbon row nearest each of the 20 player colours (the pack has blue, red, yellow, purple; black is neutral). */
 const RIBBON_FOR_COLOR: readonly BannerColor[] = [
   'blue',
   'red',
@@ -53,6 +53,14 @@ const RIBBON_FOR_COLOR: readonly BannerColor[] = [
   'blue',
   'yellow',
   'red',
+  'red',
+  'blue',
+  'blue',
+  'purple',
+  'yellow',
+  'purple',
+  'purple',
+  'blue',
   'red',
 ];
 
@@ -219,7 +227,9 @@ export function regionCardModel(
   if (!r) return null;
   const owner = r.ownerId ? map.kingdoms.find((k) => k.id === r.ownerId) : undefined;
   const mine = !!owner && owner.id === map.myKingdomId;
-  const color: BannerColor = owner ? (RIBBON_FOR_COLOR[owner.color % 12] ?? 'blue') : 'black';
+  const color: BannerColor = owner
+    ? (RIBBON_FOR_COLOR[owner.color % RIBBON_FOR_COLOR.length] ?? 'blue')
+    : 'black';
 
   if (r.fog === 'unseen') {
     return {
@@ -394,7 +404,7 @@ export function regionCardModel(
  */
 export function warmRegionCard(map: SeasonMapView, now: number): PanelModel {
   const color = map.kingdoms.find((k) => k.id === map.myKingdomId)?.color ?? 0;
-  const faction = COLOR_FACTION[color % 12] ?? 'blue';
+  const faction = COLOR_FACTION[color % COLOR_FACTION.length] ?? 'blue';
   const capital = map.kingdoms.find((k) => k.id === map.myKingdomId)?.capitalRegionId;
   const economy = map.economy;
   const art: PanelModel = { blocks: [], siteArt: true, buildingArt: faction };

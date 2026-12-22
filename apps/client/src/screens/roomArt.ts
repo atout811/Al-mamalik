@@ -4,7 +4,7 @@
  */
 import Phaser from 'phaser';
 import type { RoomLobby } from '../api.ts';
-import { drawEmblemSymbol, FLAG_SYMBOLS } from '../ui/emblemArt.ts';
+import { drawEmblemSymbol, emblemColors, emblemForColor, FLAG_SYMBOLS } from '../ui/emblemArt.ts';
 import { COLORS, kitText, Patch, playerColor, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
@@ -48,7 +48,7 @@ function drawFlag(g: Phaser.GameObjects.Graphics, ox: number, color: number, wav
     true,
   );
   g.lineStyle(3.5, WORLD.ink, 1).strokePoints(pts, true, true);
-  drawEmblemSymbol(g, ox + 32, 22 + wave * 0.4, FLAG_SYMBOLS[color % FLAG_SYMBOLS.length] ?? 'disc');
+  drawEmblemSymbol(g, ox + 32, 22 + wave * 0.4, emblemForColor(color) ?? 'disc', 6.5, ...emblemColors(color));
   // Brass finial, not a paper dot.
   g.fillStyle(WORLD.ink, 1).fillCircle(ox + 15, 6, 6);
   g.fillStyle(0xd9a441, 1).fillCircle(ox + 15, 6, 4.4);

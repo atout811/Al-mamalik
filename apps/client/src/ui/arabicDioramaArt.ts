@@ -3,11 +3,11 @@
  * - Date palms (`mm:arab:palm:1`, `mm:arab:palm:2` — 64×80)
  * - Sandstone dome / oasis pavilion (`mm:arab:dome` — 64×64)
  * - Fortified Arabian gatehouse (`mm:arab:gate` — 64×64)
- * - Mamluk swallow-tail banners (`mm:arab:banner:<0..11>` — 48×64) with kingdom emblem
+ * - Mamluk swallow-tail banners (`mm:arab:banner:<0..19>` — 48×64) with kingdom emblem
  */
 import type Phaser from 'phaser';
-import { drawEmblemSymbol, emblemForColor } from './emblemArt.ts';
-import { playerColor } from './kit/theme.ts';
+import { drawEmblemSymbol, emblemForColor, isDarkEmblem } from './emblemArt.ts';
+import { PLAYER_COLORS, playerColor } from './kit/theme.ts';
 
 export const PALM_KEYS = ['mm:arab:palm:1', 'mm:arab:palm:2'] as const;
 export const DOME_KEY = 'mm:arab:dome';
@@ -27,7 +27,7 @@ const TURQUOISE = 0x3d8aa6;
 const TURQUOISE_HI = 0x5cb4d1;
 
 export function arabBannerKey(color: number): string {
-  const idx = ((Math.trunc(color) % 12) + 12) % 12;
+  const idx = ((Math.trunc(color) % PLAYER_COLORS.length) + PLAYER_COLORS.length) % PLAYER_COLORS.length;
   return `mm:arab:banner:${idx}`;
 }
 
@@ -233,7 +233,7 @@ function drawArabianGate(g: Phaser.GameObjects.Graphics): void {
 }
 
 function drawMamlukBanner(g: Phaser.GameObjects.Graphics, color: number): void {
-  const idx = ((Math.trunc(color) % 12) + 12) % 12;
+  const idx = ((Math.trunc(color) % PLAYER_COLORS.length) + PLAYER_COLORS.length) % PLAYER_COLORS.length;
   const silk = playerColor(idx);
   const symbol = emblemForColor(idx) ?? 'disc';
 
@@ -261,12 +261,13 @@ function drawMamlukBanner(g: Phaser.GameObjects.Graphics, color: number): void {
   g.fillStyle(INK, 0.16).fillRect(13, 27, 26, 4);
 
   // Secondary identity symbol in parchment cream
-  drawEmblemSymbol(g, 25, 23, symbol, 5.4, SANDSTONE, INK);
+  const dark = isDarkEmblem(idx);
+  drawEmblemSymbol(g, 25, 23, symbol, 5.4, dark ? INK : SANDSTONE, dark ? SANDSTONE : INK);
 }
 
 /**
  * Generates and caches procedural Arabic diorama textures (`mm:arab:palm:1..2`, `mm:arab:dome`,
- * `mm:arab:gate`, and `mm:arab:banner:<0..11>`) on `scene.textures`. Idempotent.
+ * `mm:arab:gate`, and `mm:arab:banner:<0..19>`) on `scene.textures`. Idempotent.
  */
 export function ensureArabicDioramaArt(scene: Phaser.Scene, colors: readonly number[] = []): void {
   const make = (key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void) => {

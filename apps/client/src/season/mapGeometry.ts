@@ -131,6 +131,10 @@ export const turnOf = (poly: readonly Pt[]): number =>
 
 /** Regions of the kingdoms map are drawn this much larger: a few big places instead of many small ones. */
 const KINGDOMS_SPACING = 1.45;
+/** Three wide wedges, or 15 and more narrow ones, leave thin regions: those worlds are larger, so every region keeps
+ * room for its buildings and name. */
+const kingdomsGrowth = (players: number): number =>
+  players < 4 ? 1.3 : 1 + 0.025 * Math.max(0, players - 14);
 /** Phones are tall: the land is this much narrower than it is high. */
 const KINGDOMS_NARROW = 0.8;
 
@@ -143,7 +147,7 @@ export function buildKingdomsGeometry(
   points: readonly { x: number; y: number; isCapital?: boolean }[],
 ): SeasonGeometry {
   const players = (points.length - 1) / KINGDOMS_MAP.regionsPerPlayer;
-  const size = Math.round(worldSize(points.length) * KINGDOMS_SPACING);
+  const size = Math.round(worldSize(points.length) * KINGDOMS_SPACING * kingdomsGrowth(players));
   const c = size / 2;
   const R = size * DRAW_RADIUS;
   const unit = points.map((p): Pt => [(p.x - 0.5) / DRAW_RADIUS, (p.y - 0.5) / DRAW_RADIUS]);
@@ -282,6 +286,20 @@ export interface PlacedLabel {
   compact: boolean;
 }
 
+/** Spots in rows of one label height, outwards first (open sea), then over the land. */
+function stepsFrom(lab: LabelBox, w: number, [cx, cy]: Pt): [number, number][] {
+  const d = Math.hypot(lab.x - cx, lab.y - cy) || 1;
+  const [ux, uy] = [(lab.x - cx) / d, (lab.y - cy) / d];
+  const out: [number, number][] = [];
+  for (let row = 1; row <= 6; row++)
+    for (const side of [1, -1])
+      for (const shift of [0, -0.3, 0.3, -0.6, 0.6]) {
+        const reach = side * (12 + row * (lab.h / 2 + 4));
+        out.push([lab.x + ux * (reach + side * Math.abs(ux) * w * 0.4) + shift * w, lab.y - 8 + uy * reach]);
+      }
+  return out;
+}
+
 /**
  * Greedy chip placement for the far zoom: each label tries below its anchor, then above, then the sides;
  * the first spot that overlaps no placed chip and stays inside the view wins. Labels that find none use
@@ -293,8 +311,12 @@ export function placeLabels(
   view: { w: number; h: number; top: number; bottom: number },
   gap = 4,
   lift = 30,
+  /** Many kingdoms: keep off every flag, and step away from or towards this point until there is room. */
+  around: Pt | null = null,
 ): PlacedLabel[] {
-  const placed: { l: number; r: number; t: number; b: number }[] = [];
+  const placed: { l: number; r: number; t: number; b: number }[] = around
+    ? labels.map(({ x, y }) => ({ l: x - 5, r: x + 17, t: y - 24, b: y + 3 }))
+    : [];
   const fits = (x: number, y: number, w: number, h: number) => {
     const box = { l: x - w / 2 - gap, r: x + w / 2 + gap, t: y - h / 2 - gap, b: y + h / 2 + gap };
     if (box.l < 0 || box.r > view.w || box.t < view.top || box.b > view.h - view.bottom) return null;
@@ -306,6 +328,7 @@ export function placeLabels(
       [lab.x, lab.y - lift - lab.h / 2],
       [lab.x - w / 2 - 14, lab.y - 6],
       [lab.x + w / 2 + 14, lab.y - 6],
+      ...(around ? stepsFrom(lab, w, around) : []),
     ];
     for (const [compact, w] of [
       [false, lab.w],
@@ -317,6 +340,19 @@ export function placeLabels(
           placed.push(box);
           return { x, y, compact };
         }
+      }
+    }
+    if (around) {
+      // Nothing free beside the flag: the nearest free place on the screen, so no name ever covers another.
+      const free: [number, number][] = [];
+      for (let y = view.top + lab.h; y < view.h - view.bottom; y += 6)
+        for (let x = lab.compactW / 2 + gap; x < view.w; x += 6) free.push([x, y]);
+      free.sort((a, b) => Math.hypot(a[0] - lab.x, a[1] - lab.y) - Math.hypot(b[0] - lab.x, b[1] - lab.y));
+      for (const [x, y] of free) {
+        const box = fits(x, y, lab.compactW, lab.h);
+        if (!box) continue;
+        placed.push(box);
+        return { x, y, compact: true };
       }
     }
     const [x, y] = spots(lab.compactW)[0] as [number, number];

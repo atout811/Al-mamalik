@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateKingdomsMap } from '@mamalik/shared';
-import { buildKingdomsGeometry, innerRadius, pointInPolygon, type Pt } from './mapGeometry.ts';
+import { buildKingdomsGeometry, innerRadius, placeLabels, pointInPolygon, type Pt } from './mapGeometry.ts';
 import { mapRoad } from './mapPasses.ts';
 import { planRidges } from './mapRidges.ts';
 import { planWoods } from './mapWoods.ts';
@@ -17,7 +17,7 @@ const build = (players: number) => {
 };
 
 describe('kingdoms map drawing (prototype)', () => {
-  for (const players of [3, 4, 5, 6, 8, 11, 15, 20]) {
+  for (let players = 3; players <= 20; players++) {
     it(`${players} players: taps, borders and buildings agree`, () => {
       const { map, regions, geo } = build(players);
       geo.cells.forEach((cell, i) => {
@@ -25,7 +25,7 @@ describe('kingdoms map drawing (prototype)', () => {
         expect(pointInPolygon(c, cell), `centre ${i}`).toBe(true);
         expect(geo.regionAt(...c)).toBe(i);
         // Room for a building and its name.
-        expect(innerRadius(cell, c), `room ${i}`).toBeGreaterThan(28);
+        expect(innerRadius(cell, c), `room ${i}`).toBeGreaterThan(players < 4 ? 37 : 44);
       });
       expect(geo.regionAt(0, 0)).toBeNull();
       // Every wall has mountains on it.
@@ -74,4 +74,31 @@ describe('kingdoms map drawing (prototype)', () => {
     expect(all).toBeGreaterThan(1000);
     expect(wrong / all).toBeLessThan(0.01);
   });
+});
+
+describe('name chips for a full room', () => {
+  for (const [w, h] of [
+    [360, 640],
+    [390, 844],
+    [430, 932],
+  ] as const)
+    it(`20 kingdoms fit without overlapping at ${w} px`, () => {
+      const { map, geo } = build(20);
+      const zoom = (w * 0.9) / (geo.land?.w ?? 1);
+      const [cx, cy] = geo.centre;
+      const at: Pt = [w / 2, h * 0.48];
+      const labels = map.starts.map(({ capital }, i) => {
+        const [x, y] = geo.centres[capital] as Pt;
+        const box = { x: at[0] + (x - cx) * zoom, y: at[1] + (y - cy) * zoom };
+        return { ...box, w: 70 + ((i * 37) % 43), h: 24, compactW: 72 };
+      });
+      const spots = placeLabels(labels, { w, h, top: 56, bottom: 64 }, 2, 30, at);
+      const width = (i: number) => (spots[i]?.compact ? 72 : (labels[i]?.w ?? 0));
+      spots.forEach((p, i) =>
+        spots.slice(0, i).forEach((q, j) => {
+          const clear = Math.abs(p.x - q.x) >= (width(i) + width(j)) / 2 || Math.abs(p.y - q.y) >= 24;
+          expect(clear, `${i} over ${j}`).toBe(true);
+        }),
+      );
+    });
 });

@@ -41,10 +41,10 @@ function fakeScene() {
 }
 
 describe('arabicDioramaArt', () => {
-  it('normalizes banner keys across all 12 kingdom colors', () => {
-    for (let c = 0; c < 12; c++) {
+  it('normalizes banner keys across all 20 kingdom colors', () => {
+    for (let c = 0; c < 20; c++) {
       expect(arabBannerKey(c)).toBe(`mm:arab:banner:${c}`);
-      expect(arabBannerKey(c + 12)).toBe(`mm:arab:banner:${c}`);
+      expect(arabBannerKey(c + 20)).toBe(`mm:arab:banner:${c}`);
     }
   });
 
