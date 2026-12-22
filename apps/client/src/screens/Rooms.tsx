@@ -34,7 +34,7 @@ import { SeasonMapScreen } from '../season/SeasonMapScreen.tsx';
 import { stayInSeason } from '../season/seasonNav.ts';
 import { setCombatV6 } from '../rules.ts';
 import { syncGameClock } from '../season/gameClock.ts';
-import { clip, emptySeats, memberRows } from './roomArt.ts';
+import { clip, emptySeats, memberRows, WIDE_LIST } from './roomArt.ts';
 
 type View =
   | { k: 'home' }
@@ -709,54 +709,56 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
         },
       ];
 
+  const inviteCard: Block = {
+    k: 'card',
+    title: 'ادعي صحابك',
+    children: [
+      { k: 'text', text: 'كود الغرفة', tone: 'muted', center: true, size: 14 },
+      { k: 'text', text: room.inviteCode.split('').join(' '), size: 32, center: true },
+      {
+        k: 'buttons',
+        items: [
+          {
+            label:
+              copied === 'link'
+                ? 'اتنسخ اللينك ✓'
+                : typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+                  ? 'شارك اللينك'
+                  : 'انسخ اللينك',
+            onTap: () => void shareInvite(room.name, room.inviteCode, link),
+          },
+          {
+            label: copied === 'code' ? 'اتنسخ الكود ✓' : 'انسخ الكود',
+            color: 'grey',
+            onTap: () => void copy('code', room.inviteCode),
+          },
+        ],
+      },
+      ...(copied === 'failed'
+        ? [
+            {
+              k: 'text' as const,
+              tone: 'bad' as const,
+              text: 'الموبايل منعنا ننسخ. اكتب الكود لصحابك بإيدك.',
+            },
+          ]
+        : []),
+    ],
+  };
+  // In a big room the start button comes before the long list.
+  const big = count > WIDE_LIST;
   const blocks: Block[] = [
     { k: 'gap', h: 12 },
     { k: 'title', text: room.name, color: 'red' },
-    {
-      k: 'card',
-      title: 'ادعي صحابك',
-      children: [
-        { k: 'text', text: 'كود الغرفة', tone: 'muted', center: true, size: 14 },
-        { k: 'text', text: room.inviteCode.split('').join(' '), size: 32, center: true },
-        {
-          k: 'buttons',
-          items: [
-            {
-              label:
-                copied === 'link'
-                  ? 'اتنسخ اللينك ✓'
-                  : typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-                    ? 'شارك اللينك'
-                    : 'انسخ اللينك',
-              onTap: () => void shareInvite(room.name, room.inviteCode, link),
-            },
-            {
-              label: copied === 'code' ? 'اتنسخ الكود ✓' : 'انسخ الكود',
-              color: 'grey',
-              onTap: () => void copy('code', room.inviteCode),
-            },
-          ],
-        },
-        ...(copied === 'failed'
-          ? [
-              {
-                k: 'text' as const,
-                tone: 'bad' as const,
-                text: 'الموبايل منعنا ننسخ. اكتب الكود لصحابك بإيدك.',
-              },
-            ]
-          : []),
-      ],
-    },
+    ...(count >= room.maxMembers ? [] : [inviteCard]),
     {
       k: 'card',
       title: `اللاعيبة (${ar(count)} من ${ar(room.maxMembers)})`,
       children: [
+        ...(big ? [...startArea, ...cardError(actionError ?? error), { k: 'gap' as const, h: 4 }] : []),
         memberRows(room.members),
         ...(seatsShown > 0 ? [emptySeats(seatsShown)] : []),
-        { k: 'gap', h: 4 },
-        ...startArea,
-        ...cardError(actionError ?? error),
+        ...(big ? [] : [{ k: 'gap' as const, h: 4 }, ...startArea, ...cardError(actionError ?? error)]),
       ],
     },
     {

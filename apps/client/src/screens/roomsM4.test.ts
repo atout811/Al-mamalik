@@ -72,3 +72,19 @@ describe('Rooms & LoadingScreen M4 optimizations', () => {
     expect(musicRow(audioPreferences())).toMatchObject({ value: 'مقفولة' });
   });
 });
+
+describe('lobby member list', () => {
+  it('keeps one column for small rooms and two, from the right, for big ones', async () => {
+    const { memberGrid } = await import('./roomArt.ts');
+    const small = memberGrid(6, 310);
+    expect(small.cardW).toBe(310);
+    expect(small.at(5)).toEqual({ x: 0, y: 5 * 68 });
+    for (const n of [7, 19, 20]) {
+      const g = memberGrid(n, 310);
+      expect(g.at(0).x + g.cardW).toBe(310);
+      expect(g.at(1)).toEqual({ x: 0, y: 0 });
+      expect(g.at(n - 1).y + 60).toBe(g.h);
+    }
+    expect(memberGrid(20, 310).h).toBeLessThan(700);
+  });
+});

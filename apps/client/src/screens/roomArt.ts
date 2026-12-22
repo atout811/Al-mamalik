@@ -5,7 +5,7 @@
 import Phaser from 'phaser';
 import type { RoomLobby } from '../api.ts';
 import { drawEmblemSymbol, emblemColors, emblemForColor, FLAG_SYMBOLS } from '../ui/emblemArt.ts';
-import { COLORS, kitText, Patch, playerColor, WORLD } from '../ui/kit/index.ts';
+import { COLORS, kitText, Patch, playerColor, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
 /**
@@ -95,33 +95,59 @@ export const clip = (s: string, max: number): string => (s.length > max ? `${s.s
 const MEMBER_H = 60;
 const MEMBER_GAP = 8;
 
-/** One card row per member: flag in their colour on the start side, name, and who they are. */
+/** Over this many members the list takes two columns: 20 single rows would be two phone screens long. */
+export const WIDE_LIST = 6;
+
+/** Where each member's card goes in a list `w` wide, reading from the right, and how tall the list is. */
+export function memberGrid(count: number, w: number) {
+  const cols = count > WIDE_LIST ? 2 : 1;
+  const cardW = (w - (cols - 1) * MEMBER_GAP) / cols;
+  const step = MEMBER_H + MEMBER_GAP;
+  return {
+    cardW,
+    h: Math.ceil(count / cols) * step - MEMBER_GAP,
+    at: (i: number) => ({
+      x: w - cardW - (i % cols) * (cardW + MEMBER_GAP),
+      y: Math.floor(i / cols) * step,
+    }),
+  };
+}
+
+/** One card per member: flag in their colour on the start side, name, and who they are. */
 export function memberRows(members: RoomLobby['members']): Block {
   return {
     k: 'custom',
-    h: members.length * (MEMBER_H + MEMBER_GAP) - MEMBER_GAP,
+    h: memberGrid(members.length, 0).h,
     sig: JSON.stringify(members),
-    draw: ({ scene, parent, w }) => {
+    draw: ({ scene, parent, w: full }) => {
+      const grid = memberGrid(members.length, full);
+      const w = grid.cardW;
+      const narrow = w < full;
       members.forEach((m, i) => {
-        const tags = [m.isMe ? 'إنت' : '', m.role === 'owner' ? 'صاحب الغرفة' : ''].filter(Boolean);
+        const owner = m.role === 'owner' ? (narrow && m.isMe ? 'صاحبها' : 'صاحب الغرفة') : '';
+        const tags = [m.isMe ? 'إنت' : '', owner].filter(Boolean);
         // Built by hand rather than with kitRow: the screen is Arabic, so the flag and name stay on the
         // right even when a player's name is Latin.
-        const y = i * (MEMBER_H + MEMBER_GAP);
-        const row = scene.add.container(0, y, [new Patch(scene, 'paper', 0, 0, w, MEMBER_H, 0.5)]);
-        row.add(scene.add.image(w - 34, MEMBER_H / 2, flagKey(scene, m.color)).setScale(0.5));
-        const textW = w - 76;
-        const name = kitText(scene, w - 58, tags.length ? 20 : MEMBER_H / 2, clip(m.name, 22), {
-          size: 17,
+        const { x, y } = grid.at(i);
+        const row = scene.add.container(x, y, [new Patch(scene, 'paper', 0, 0, w, MEMBER_H, 0.5)]);
+        const flagX = narrow ? 26 : 34;
+        const textX = w - (narrow ? 46 : 58);
+        row.add(scene.add.image(w - flagX, MEMBER_H / 2, flagKey(scene, m.color)).setScale(0.5));
+        const textW = textX - (narrow ? 12 : 18);
+        const name = kitText(scene, textX, tags.length ? 20 : MEMBER_H / 2, clip(m.name, narrow ? 15 : 22), {
+          size: narrow ? 15 : 17,
           bold: true,
         }).setOrigin(1, 0.5);
+        // Cut a long name before it has to shrink too small to read.
+        for (let n = m.name.length; n > 4 && name.width * 0.8 > textW; n--) setKitText(name, clip(m.name, n));
         if (name.width > textW) name.setScale(textW / name.width);
         row.add(name);
         if (tags.length)
           row.add(
-            kitText(scene, w - 58, 42, tags.join(' · '), { size: 14, color: COLORS.inkSoft }).setOrigin(
-              1,
-              0.5,
-            ),
+            kitText(scene, textX, 42, tags.join(' · '), {
+              size: narrow ? 13 : 14,
+              color: COLORS.inkSoft,
+            }).setOrigin(1, 0.5),
           );
         parent.add(row);
       });
