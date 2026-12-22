@@ -1121,3 +1121,20 @@ Players complained they need a tutorial. Hesham approved this shape ("ابدأ �
   normal land → defence formation → a pact with a neighbour. Waiting steps show a countdown and progress resumes.
 - One or two lines per step and a skip button always. No gift soldiers or resources, and no game rule changes.
 - **Later, after someone who never played tries parts 1 and 2:** one-time tips in context, and a "how to play" page.
+
+## 2026-12-22 — Map look: green valley with dawn light (owner decision)
+
+Hesham tried the live map trial (`apps/client/look.html`) and said it looks good and can be adopted
+("شكله حلو، وحاسس ان انت ممكن تعتمده"). This sets the look the season map moves to, still painted Arabian Dawn:
+
+- Dense forests, mountain ridges and groves made of separate pieces; larger palaces and villages; long violet shadows
+  and warm light from the upper left; winding tracks; kingdom borders that follow the land; violet clouds as fog.
+- It must work on any generated map, so no single painted picture per map.
+- He finds today's soldiers far below this level and asked for them to be improved too. The new soldiers are a
+  candidate until he approves them.
+
+## 2026-12-22 — New soldier art approved, with smoother motion in all directions (owner decision)
+
+Hesham approved the seven repainted soldiers from the map look trial ("اعتمد وكمل باقي الحركة") and asked for the rest
+of their motions, better and smooth, in all directions. This replaces the 2026-12-18 finish (heavy dark outline, two
+views) and keeps its rules: chibi proportions, one role mark each, one team cloth, Mamluk clothing, no wizards.

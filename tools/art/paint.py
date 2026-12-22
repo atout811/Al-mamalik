@@ -24,7 +24,7 @@ def _keyness(a: np.ndarray, key: str) -> np.ndarray:
 
 
 def cut(path: str, key: str = "magenta", lo: float = 40, hi: float = 150, keep_parts: int = 1,
-        min_part: float = 0.02) -> Image.Image:
+        min_part: float = 0.02, crop: bool = True) -> Image.Image:
     im = Image.open(path).convert("RGB")
     a = np.asarray(im).astype(np.float32)
     k = _keyness(a, key)
@@ -57,6 +57,8 @@ def cut(path: str, key: str = "magenta", lo: float = 40, hi: float = 150, keep_p
         alpha = np.where(grown, alpha, 0)
     rgba = np.dstack([rgb, alpha * 255]).astype(np.uint8)
     out = Image.fromarray(rgba, "RGBA")
+    if not crop:
+        return out
     box = out.getbbox()
     return out.crop(box) if box else out
 

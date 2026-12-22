@@ -17,6 +17,13 @@ import {
   type V6xType,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import {
+  preloadSoldiers,
+  SOLDIER_FRAMES,
+  soldierFrame,
+  type FallenSoldier,
+  type SoldierLayer,
+} from './soldierArt.ts';
 
 export const RANKS_ATLAS_NAME: Readonly<Record<V6xType, string>> = {
   shieldbearer: 'sanad',
@@ -29,6 +36,9 @@ export const RANKS_ATLAS_NAME: Readonly<Record<V6xType, string>> = {
 };
 
 export const RANKS_TERRAINS: readonly V6xTerrain[] = ['plain', 'forest', 'mountain', 'river'];
+
+/** Drawn size of a soldier's cell on the 400-wide field. Looks only: spacing and hits come from the simulator. */
+export const RANKS_SOLDIER_PX = { foot: 25, cavalry: 30 } as const;
 
 export const RANKS_TEAL = '#006965';
 export const RANKS_CLAY = '#b43525';
@@ -43,13 +53,7 @@ export function preloadRanksAssets(scene: Phaser.Scene, terrain?: V6xTerrain): v
       scene.load.image(key, `/assets/arena/${a}.webp`);
     }
   }
-  for (const name of Object.values(RANKS_ATLAS_NAME)) {
-    const key = `ranks-char-${name}`;
-    if (!scene.textures.exists(key)) {
-      const path = `/assets/v6/characters/${name}`;
-      scene.load.atlas(key, `${path}.webp`, `${path}.json`);
-    }
-  }
+  preloadSoldiers(scene, Object.values(RANKS_ATLAS_NAME));
   scene.load.setPath(prevPath);
 }
 
@@ -287,7 +291,7 @@ export function drawTrapMarker(
 }
 
 export interface DrawSquadOpts {
-  readonly scene: Phaser.Scene;
+  readonly soldiers: SoldierLayer;
   readonly c: CanvasRenderingContext2D;
   readonly unit: V6xType;
   readonly count: number;
@@ -312,6 +316,31 @@ export interface DrawSquadOpts {
   readonly terrain: V6xTerrain;
 }
 
+const soldierSize = (unit: V6xType): number =>
+  unit === 'cavalry' ? RANKS_SOLDIER_PX.cavalry : RANKS_SOLDIER_PX.foot;
+
+const tint = (css: string): number => Number.parseInt(css.slice(1), 16);
+
+/** One lost soldier: falls where they stood, lies for a moment and fades. */
+export function addFallenSoldier(layer: SoldierLayer, unit: V6xType, mine: boolean, f: FallenSoldier): void {
+  layer.add({
+    name: RANKS_ATLAS_NAME[unit],
+    mine,
+    x: f.x,
+    y: f.y,
+    size: soldierSize(unit),
+    angle: f.angle,
+    clip: 'fall',
+    frame: soldierFrame('fall', SOLDIER_FRAMES.fall, {
+      timeMs: 0,
+      phase: f.age / 0.45,
+      offset: 0,
+      gallop: false,
+    }),
+    alpha: Math.min(1, (1 - f.age) * 2.2),
+  });
+}
+
 export function drawRanksSquad(o: DrawSquadOpts): void {
   const { c, unit, count, rows: rawRows, x, y, angle: deg, mine, focus, planning, showOrders } = o;
   if (count <= 0) return;
@@ -326,21 +355,24 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
 
   c.save();
   c.translate(x, y);
-  if (o.routing) c.globalAlpha = 0.72;
 
-  c.save();
-  c.rotate(rad);
-  c.beginPath();
-  c.roundRect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, 5);
-  c.fillStyle = focus
+  // The squad's plate lies on the ground, under its soldiers.
+  const g = o.soldiers.ground;
+  g.save();
+  g.translate(x, y);
+  g.rotate(rad);
+  g.globalAlpha = o.routing ? 0.72 : 1;
+  g.beginPath();
+  g.roundRect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6, 5);
+  g.fillStyle = focus
     ? '#ffdf7766'
     : o.routing
       ? '#9e191944'
       : o.burning
         ? '#ff782238'
         : color + (planning ? '38' : '17');
-  c.fill();
-  c.strokeStyle = focus
+  g.fill();
+  g.strokeStyle = focus
     ? '#ffed99'
     : o.routing
       ? '#ff9180'
@@ -349,26 +381,22 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
         : o.burning
           ? '#ff9138'
           : color;
-  c.lineWidth = focus ? 2.5 : o.rooted || o.burning ? 1.8 : 1;
-  if (planning || o.routing || o.rooted || o.burning) c.stroke();
+  g.lineWidth = focus ? 2.5 : o.rooted || o.burning ? 1.8 : 1;
+  if (planning || o.routing || o.rooted || o.burning) g.stroke();
 
   if (mine && planning) {
-    c.beginPath();
-    c.moveTo(0, -h / 2 - 13);
-    c.lineTo(8, -h / 2 - 4);
-    c.lineTo(-8, -h / 2 - 4);
-    c.closePath();
-    c.fillStyle = focus ? '#ffe385' : '#92fff3';
-    c.fill();
-    c.strokeStyle = '#13423f';
-    c.lineWidth = 1;
-    c.stroke();
+    g.beginPath();
+    g.moveTo(0, -h / 2 - 13);
+    g.lineTo(8, -h / 2 - 4);
+    g.lineTo(-8, -h / 2 - 4);
+    g.closePath();
+    g.fillStyle = focus ? '#ffe385' : '#92fff3';
+    g.fill();
+    g.strokeStyle = '#13423f';
+    g.lineWidth = 1;
+    g.stroke();
   }
-  c.restore();
-
-  const atlasKey = `ranks-char-${RANKS_ATLAS_NAME[unit]}`;
-  const hasAtlas = o.scene.textures.exists(atlasKey);
-  const atlas = hasAtlas ? o.scene.textures.get(atlasKey) : null;
+  g.restore();
 
   for (let j = 0; j < count; j++) {
     const r = Math.floor((j * rows) / count);
@@ -379,45 +407,27 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
     const sx = dx * Math.cos(rad) - dy * Math.sin(rad);
     const sy = dx * Math.sin(rad) + dy * Math.cos(rad);
 
-    c.fillStyle = o.routing ? '#a8342a' : wet ? '#4cc8eb' : sheltered ? '#46b56d' : color;
-    c.beginPath();
-    c.ellipse(sx, sy + 3, 4.5, 2.1, 0, 0, Math.PI * 2);
-    c.fill();
-
-    if (atlas) {
-      const k = o.still
+    o.soldiers.add({
+      name: RANKS_ATLAS_NAME[unit],
+      mine,
+      x: x + sx,
+      y: y + sy,
+      size: soldierSize(unit),
+      angle: deg,
+      clip: o.still ? 'idle' : o.clip,
+      frame: o.still
         ? 0
-        : o.clip === 'hit'
-          ? Math.min(1, Math.floor(o.phase * 2))
-          : o.clip === 'attack'
-            ? Math.min(3, Math.floor(o.phase * 4))
-            : Math.floor(o.timeMs / (o.clip === 'idle' ? 280 : unit === 'cavalry' ? 72 : 110) + j * 0.35) %
-              (o.clip === 'walk' ? 6 : 4);
-      const frameName = `${Math.cos(rad) >= 0 ? 'back_' : 'front_'}${o.clip}_${k}`;
-      const f = atlas.has(frameName) ? atlas.get(frameName) : atlas.get('front_idle_0');
-      const size = unit === 'cavalry' ? 19 : 16;
-      if (f && f.source?.image) {
-        c.drawImage(
-          f.source.image as HTMLImageElement,
-          f.cutX,
-          f.cutY,
-          f.cutWidth,
-          f.cutHeight,
-          sx - size / 2,
-          sy - size * 0.56,
-          size,
-          size,
-        );
-      }
-    } else {
-      c.fillStyle = mine ? '#7ef0e3' : '#ff988a';
-      c.beginPath();
-      c.arc(sx, sy - 1, 3.8, 0, Math.PI * 2);
-      c.fill();
-    }
+        : soldierFrame(o.clip, SOLDIER_FRAMES[o.clip], {
+            timeMs: o.timeMs,
+            phase: o.phase,
+            offset: (j * 0.37) % 1,
+            gallop: unit === 'cavalry',
+          }),
+      alpha: o.routing ? 0.72 : 1,
+      ring: tint(o.routing ? '#a8342a' : wet ? '#4cc8eb' : sheltered ? '#46b56d' : color),
+    });
   }
 
-  c.globalAlpha = 1;
   const sqGeom = { count, rows, angle: deg };
   const dHalf = squadDepthRanks(sqGeom) / 2;
   const by = Math.max(12 - y, Math.min(528 - y, (mine ? 1 : -1) * (dHalf + 12)));
