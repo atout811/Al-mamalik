@@ -1178,3 +1178,13 @@ Hesham saw the playable prototype with 10, 15 and 20 players and its bot numbers
 - He also approved **trying** more points for a tower away from home. This was approval of a trial, not of the rule;
   the result is in `docs/progress.md`.
 - Real rooms keep the round map until he approves the switch.
+
+## 2026-12-22 — A tower between every two neighbouring islands (owner decision)
+
+Hesham saw the pictures and the bot comparison and approved it ("اعتمد"). It adds to the islands map above:
+
+- The bridge between two neighbouring islands stops at a small islet of one region with an ordinary 8-point tower. The
+  islands keep their own tower, so there are twice as many towers as islands.
+- This replaces the direct bridge between two islands. The bridges to the castle do not change.
+- The trial of more points for a tower away from home is closed: it changed nothing with bots, so it is not in the game.
+- Real rooms keep the round map until he approves the switch.
