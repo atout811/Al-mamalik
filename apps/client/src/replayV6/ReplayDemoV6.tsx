@@ -39,7 +39,7 @@ const EFFECTS: Record<string, ReplayEffectView> = {
 };
 
 export function ReplayDemoV6({ params }: { params: URLSearchParams }) {
-  if (params.get('replayv6') === 'score') return <ScoreDemo />;
+  if (params.get('replayv6') === 'score') return <ScoreDemo landmarks={params.get('landmarks') === '1'} />;
   return <BattleDemo params={params} />;
 }
 
@@ -88,9 +88,10 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
   );
 }
 
-function ScoreDemo() {
+/** `&landmarks=1`: the castle wording, with 20 players and long numbers. */
+function ScoreDemo({ landmarks }: { landmarks: boolean }) {
   const score: ScoreV6View = {
-    points: scorePointsV6(9, 25),
+    points: landmarks ? 1255 : scorePointsV6(9, 25),
     regions: 9,
     land: 30,
     capital: 100,
@@ -111,7 +112,8 @@ function ScoreDemo() {
         roomName: 'شلة الجامعة',
         day: 6,
         totalDays: 21,
-        rank: { rank: 2, points: 155, total: 4 },
+        rank: landmarks ? { rank: 12, points: 1255, total: 20 } : { rank: 2, points: 155, total: 4 },
+        landmarks,
         scoreV6: score,
         onClose: () => location.reload(),
       })}

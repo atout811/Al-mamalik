@@ -226,6 +226,14 @@ describe('V6 score display', () => {
       m.blocks.map((b) => ('title' in b ? b.title : 'text' in b ? b.text : '')).join('|');
     expect(titles(v6)).toContain('أهداف النهارده');
     expect(titles(v6)).toContain('✓ صدّ هجوم على أرضك');
+    // Two-line labels need the taller frame; the breakdown sits under the points row, not inside it.
+    const rowH = (label: string) => {
+      const row = v6.blocks.find((b) => b.k === 'row' && b.title.includes(label));
+      return row?.k === 'row' ? row.h : undefined;
+    };
+    expect(rowH('اكسب على حد')).toBe(80);
+    expect(rowH('صدّ هجوم')).toBe(56);
+    expect(titles(v6)).toContain(breakdownLine(score));
     const old = seasonInfoSheet(base);
     expect(titles(old)).not.toContain('أهداف النهارده');
     expect(titles(old)).toContain('المركز');

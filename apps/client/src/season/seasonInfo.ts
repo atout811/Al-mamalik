@@ -111,6 +111,9 @@ export function seasonInfoSheet(o: {
   };
 }
 
+/** The longest objective label (characters) that stays on one line at 360 px. */
+const ONE_LINE_LABEL = 20;
+
 /** Combat V6: total and breakdown, "أهداف النهارده" with done/not done, then the leaderboard. */
 export function scoreBlocksV6(
   score: ScoreV6View,
@@ -123,20 +126,21 @@ export function scoreBlocksV6(
     {
       k: 'row',
       title: 'نقطك',
-      subtitle: breakdownLine(score),
       value:
         rank && total
           ? `${arDigits(score.points)} · المركز ${arDigits(rank)} من ${arDigits(total)}`
           : `${arDigits(score.points)}`,
-      h: 72,
-      wrapTitle: true,
+      h: 56,
     },
+    // Under the row, not inside it: beside the total and the rank it has no room and ran over the frame.
+    { k: 'text', text: breakdownLine(score), tone: 'muted', size: 15 },
     { k: 'heading', text: 'أهداف النهارده' },
     ...rows.map((r): Block => ({
       k: 'row',
       title: `${r.done ? '✓' : '○'} ${r.label}`,
       value: r.points,
-      h: 56,
+      // Longer labels take two lines on a phone, which a 56 px frame cuts.
+      h: r.label.length > ONE_LINE_LABEL ? 80 : 56,
       wrapTitle: true,
     })),
     { k: 'heading', text: 'الترتيب' },

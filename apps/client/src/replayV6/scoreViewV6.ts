@@ -24,7 +24,7 @@ export function objectiveRows(score: ScoreV6View, landmarks = false): ObjectiveR
   return score.today.map((o) => ({
     slot: o.slot,
     label: arDigits(
-      landmarks && o.slot === 'key_hold' ? 'امسك القلعة أو برج لحد حساب الليلة' : OBJECTIVE_LABEL[o.slot],
+      landmarks && o.slot === 'key_hold' ? 'امسك القلعة أو برج\nلحد حساب الليلة' : OBJECTIVE_LABEL[o.slot],
     ),
     done: o.done,
     points: o.done
