@@ -1,0 +1,17 @@
+{
+  "style": "Hand-painted mobile strategy game asset in the exact art style of the reference image: soft painterly cel shading, lit from the upper left, thick warm dark-brown outline, chunky readable cartoon silhouette, warm saturated colours, isometric three-quarter top view. One single compact object, isolated and centered on a flat solid pure magenta background, whole object visible with wide margin, no cast shadow, no light rays, no text, no people",
+  "ref": "../ref-capital.png",
+  "out": "../../../art-src/premium/raw",
+  "jobs": [
+    {
+      "name": "l-castle",
+      "prompt": "A grand imperial Arabian citadel, much larger and more majestic than the reference: a wide golden sandstone fortress with two rings of crenellated walls, four thick round corner towers with small turquoise domes, a huge central keep crowned by one very large turquoise dome with a golden crescent, a monumental arched wooden gate with lit lanterns and turquoise tile trim, standing on a low rocky sandstone plateau",
+      "seeds": [31, 32, 33, 34]
+    },
+    {
+      "name": "l-tower",
+      "prompt": "One single tall slender round Arabian watchtower of golden sandstone, no castle and no walls around it: a tapering stone tower with a wooden balcony ring near the top, a burning golden beacon fire bowl under a small turquoise dome roof with a golden finial, a small arched door at the foot, standing on a small rocky base",
+      "seeds": [31, 32, 33, 34]
+    }
+  ]
+}

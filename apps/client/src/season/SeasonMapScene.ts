@@ -76,6 +76,7 @@ import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from '
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
+import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
 import { mapRoad } from './mapPasses.ts';
 import { paintMist } from './mapWoods.ts';
 import { MapBuild } from './mapBuild.ts';
@@ -367,6 +368,8 @@ export class SeasonMapScene extends AtlasScene {
   private roadsAll: Phaser.GameObjects.Graphics | null = null;
   private roadsFar: Phaser.GameObjects.Graphics | null = null;
   private allRoads = false;
+  /** Landmark seasons: regions with the castle or a tower. */
+  private landmarkRegions: ReadonlySet<string> = new Set();
   /** Kingdoms map: one soft mist over all unseen land. */
   private mist: Phaser.GameObjects.Image | null = null;
   /** Each drawn road's points, from the first id of its key to the second. */
@@ -460,6 +463,7 @@ export class SeasonMapScene extends AtlasScene {
   preload() {
     loadArabianBiomes(this);
     loadSeasonEnvironment(this);
+    loadLandmarkArt(this);
     loadSeasonBuildings(this, true);
     // Colours 4–11 are palette swaps of the blue sheets (factionArt.ts).
     const factions = factionsFor(this.view_.kingdoms.map((k) => k.color));
@@ -1240,6 +1244,7 @@ export class SeasonMapScene extends AtlasScene {
    * pawns wander in my own land.
    */
   private drawBuildings() {
+    this.landmarkRegions = new Set(this.view_.landmarks?.places.map((p) => p.regionId));
     for (const b of this.banners) {
       b.img.filters?.internal?.clear();
       b.ctrl?.destroy();
@@ -1270,6 +1275,8 @@ export class SeasonMapScene extends AtlasScene {
           if (pos) torches.push({ x: pos[0], y: pos[1], kind: 'watchtower' });
         });
       }
+      // The castle and the towers stand in the open for everyone, fog or not.
+      if (this.drawLandmark(r.id, i, centre)) return;
       if (!owner) return;
       if (r.isCapital) {
         this.shadow(cx, cy + 4, 74, this.castles);
@@ -2155,6 +2162,12 @@ export class SeasonMapScene extends AtlasScene {
     const spots = siteArcPositions([cx, cy], room, n, capital, SITE_STEP).map(([x, y]) =>
       capital ? ([cx + (x - cx) * 1.1, y - (y < cy - 25 ? 10 : 0)] as Pt) : ([x, y] as Pt),
     );
+    // The castle is far bigger than a house: its sites stand in a row in front of it.
+    if (this.view_.landmarks?.places.some((p) => p.kind === 'castle' && p.regionId === r.id))
+      spots.forEach((p, k) => {
+        p[0] = cx + (k - (n - 1) / 2) * SITE_STEP * 0.8;
+        p[1] = cy + 44 - Math.abs(k - (n - 1) / 2) * 7;
+      });
     const faded = r.fog === 'remembered' ? 0.7 : 1;
     const ri = this.view_.regions.indexOf(r);
     sites.forEach((s, k) => {
@@ -2244,7 +2257,7 @@ export class SeasonMapScene extends AtlasScene {
     for (const c of this.clouds) c.img.destroy();
     this.clouds = [];
     this.view_.regions.forEach((r, i) => {
-      if (r.fog !== 'unseen') return;
+      if (r.fog !== 'unseen' || this.landmarkRegions.has(r.id)) return;
       const c = this.geo.centres[i];
       if (!c) return;
       const rng = createRng(`${r.id}:cloud`);
@@ -2459,6 +2472,42 @@ export class SeasonMapScene extends AtlasScene {
         compactW: short.w,
       });
     }
+  }
+
+  /** The castle or a tower with its holder's domes and flag. False: this region has none. */
+  private drawLandmark(regionId: string, index: number, [cx, cy]: Pt): boolean {
+    const place = this.view_.landmarks?.places.find((p) => p.regionId === regionId);
+    if (!place) return false;
+    const owner = place.ownerId ? this.ownerOf.get(place.ownerId) : undefined;
+    const key = landmarkTexture(this, place.kind, owner?.color ?? null);
+    if (!key) return false;
+    const castle = place.kind === 'castle';
+    const h = LANDMARK_HEIGHT[place.kind];
+    this.shadow(cx, cy + 8, castle ? 104 : 40, this.castles);
+    const img = this.add
+      .image(cx, cy + 14, key)
+      .setOrigin(0.5, 1)
+      .setDepth(10 + cy);
+    img.setScale(h / img.height);
+    this.landmarks.set(index, img);
+    this.world.add(img);
+    this.castles.push(img);
+    if (owner) {
+      const flag = this.add
+        .sprite(
+          cx + (castle ? 30 : 12),
+          cy + 14 - h * (castle ? 0.62 : 0.55),
+          wavingFlagKey(this, owner.color),
+          0,
+        )
+        .setOrigin(0.27, 0.92)
+        .setScale(castle ? 0.6 : 0.46)
+        .setDepth(10.5 + cy);
+      this.world.add(flag);
+      this.castles.push(flag);
+      this.life?.loop(flag, flag.x, flag.y, 'castles');
+    }
+    return true;
   }
 
   private screen([x, y]: Pt): Pt {

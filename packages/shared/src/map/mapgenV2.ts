@@ -19,6 +19,7 @@ import {
   type Richness,
   type V2Unit,
 } from '../config/mapgen.ts';
+import type { LandmarkKind } from '../config/landmarks.ts';
 import { createRng, type Rng } from '../random.ts';
 
 export interface MapSitePlan {
@@ -43,6 +44,8 @@ export interface MapRegionPlan {
   readonly startOf: number | null;
   /** Bandits holding neutral land; empty for start regions. */
   readonly bandits: Readonly<Partial<Record<V2Unit, number>>>;
+  /** Landmark seasons only (`withLandmarks`). */
+  readonly landmark?: LandmarkKind;
 }
 
 export interface StartArea {

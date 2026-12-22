@@ -125,6 +125,7 @@ generations go to `art-src/premium/raw/` (git-ignored); the picked seed of each 
 | `public/assets/ui/painted/icons/*` | `build_icons.py` (`jobs/icons.json`) | icons 1–10, stone/iron/horse resource icons, 4 bottom-bar tabs |
 | `public/assets/arena/<terrain>.webp` | `build_arena.py` (`jobs/arena.json`, `arena-clean.json`) | flat battle ground (plain, forest, mountain, river) |
 | `src/season/painted-site-*.png`, `painted-palm1/2.png` | `build_sites.py` (`jobs/sites.json`) | the 2026-12-15 pixel resource-site and date-palm sheets (same 12×96px layout, opaque mass and feet line) |
+| `src/season/landmark-castle.png`, `landmark-tower.png` (2026-12-22) | `build_landmarks.py` (`jobs/landmarks.json`) | nothing: new castle and tower of landmark seasons |
 
 The loader swaps a pack path for its painted copy through `apps/client/src/ui/paintedFiles.ts` (regenerate with
 `tools/art/painted-files.cjs`). Still Tiny Swords on screen: none found in the map, card, nav or battle screens;

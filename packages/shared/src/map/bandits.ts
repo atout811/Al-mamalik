@@ -72,7 +72,11 @@ export const BANDIT_V6 = { min: 35, max: 90 } as const;
  * Bandits for a Tactical Ranks season. Maps mapgen ids to active unit ids and scales to 35..90 soldiers,
  * keeping the mix (largest remainder) with at least 5 soldiers per present type whenever the target allows.
  */
-export function banditsToV6(old: Readonly<Record<string, number | undefined>>): Record<string, number> {
+export function banditsToV6(
+  old: Readonly<Record<string, number | undefined>>,
+  /** Exact head count instead of the scaled one (landmark guards). */
+  size?: number,
+): Record<string, number> {
   const merged: Record<string, number> = {};
   for (const [id, n] of Object.entries(old)) {
     const to = BANDIT_V6_ID[id];
@@ -81,7 +85,8 @@ export function banditsToV6(old: Readonly<Record<string, number | undefined>>): 
   const ids = Object.keys(merged).sort();
   const men = ids.reduce((s, id) => s + (merged[id] ?? 0), 0);
   if (!men) return {};
-  const target = Math.min(BANDIT_V6.max, Math.max(BANDIT_V6.min, Math.round(men * BANDIT_RANKS_SCALE)));
+  const target =
+    size ?? Math.min(BANDIT_V6.max, Math.max(BANDIT_V6.min, Math.round(men * BANDIT_RANKS_SCALE)));
   const floorPerType = target >= ids.length * 5 ? 5 : 1;
   const exact = ids.map((id) => ({ id, q: ((merged[id] ?? 0) / men) * target }));
   const out: Record<string, number> = {};

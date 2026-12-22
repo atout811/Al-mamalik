@@ -16,6 +16,7 @@ import {
   MergeArmyCommand,
   RenameArmyCommand,
   MarketTradeCommand,
+  CastlePowerCommand,
   TrainBatchCommand,
   UpgradeUnitCommand,
   BuildSlotCommand,
@@ -51,6 +52,7 @@ import { ApiError, refusal } from './errors.ts';
 import { getReplay, listBattles, newSeed } from './services/battles.ts';
 import { cancelBuild, demolishSlot, orderBuild, readEconomy } from './services/build.ts';
 import { marketTrade, readMarket } from './services/market.ts';
+import { chooseCastlePower } from './services/landmarks.ts';
 import { mergeArmies, moveArmy, moveTroops, renameArmy, splitArmy } from './services/freeArmies.ts';
 import {
   previewArmyAttack,
@@ -118,6 +120,8 @@ export interface AppDeps {
   readonly makeMap?: MapMaker;
   /** Opt-in integration/playtest only until the staged clash activation gates pass. */
   readonly dailyClash?: boolean;
+  /** Trial (2026-12-22): new seasons get the castle and towers instead of the old key sites. */
+  readonly landmarks?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -294,6 +298,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.makeMap,
         deps.mapSeed,
         deps.dailyClash,
+        deps.landmarks,
       ),
     };
   });
@@ -457,6 +462,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.post('/rooms/:roomId/build/:entryId/cancel', (req) =>
     buildRoute(req, (k, at) => cancelBuild(deps.db, k, param(req, 'entryId'), at)),
+  );
+
+  // Landmark seasons: the castle's holder announces today's power.
+  app.post('/rooms/:roomId/landmarks/power', (req) =>
+    buildRoute(req, (k, at) => chooseCastlePower(deps.db, k, CastlePowerCommand.parse(req.body).power, at)),
   );
 
   // Gold market: today's prices, and one buy or sell. Both answer with the economy and the new prices.

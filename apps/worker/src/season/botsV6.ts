@@ -4,6 +4,7 @@
  * prefers targets outside protected cores, and handles pacts.
  */
 import {
+  CASTLE_POWERS,
   FORMATION_V6,
   V6_TRAIN,
   V6_UNITS,
@@ -48,6 +49,36 @@ const garrisonOf = (r: MapViewRegion): Counts => {
 };
 const total = (c: Counts) => Object.values(c).reduce((s, n) => s + (n ?? 0), 0);
 
+/**
+ * Regions whose nightly points this bot still wants: landmarks (two pay) or, in the old rules, any 3-star site
+ * (one pays). Both rule sets get the same drive, so a comparison measures the rules and not the bots.
+ */
+function wantedPlaces(map: SeasonMapView, me: string, now: number): Set<string> {
+  const places = map.landmarks
+    ? map.landmarks.places
+        .filter((l) => l.opensAt === null)
+        .map((l) => ({ id: l.regionId, owner: l.ownerId }))
+    : map.regions
+        .filter((r) => !r.isCapital && r.sites?.some((s) => s.stars === 3))
+        .map((r) => ({ id: r.id, owner: r.ownerId }));
+  const enough = map.landmarks ? 2 : 1;
+  if (now < map.season.startsAt || places.filter((p) => p.owner === me).length >= enough) return new Set();
+  return new Set(places.filter((p) => p.owner !== me).map((p) => p.id));
+}
+
+/** Roads from every region to the nearest of `goals`. */
+function roadsTo(goals: ReadonlySet<string>, adj: Map<string, string[]>): Map<string, number> {
+  const dist = new Map<string, number>([...goals].map((g) => [g, 0]));
+  const queue = [...goals];
+  for (const at of queue)
+    for (const next of adj.get(at) ?? [])
+      if (!dist.has(next)) {
+        dist.set(next, (dist.get(at) ?? 0) + 1);
+        queue.push(next);
+      }
+  return dist;
+}
+
 export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   const { call, cur, map, mine, adj } = env;
   const p = bot.personality;
@@ -55,6 +86,12 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   const mix = MIX[p].filter((unit) => available.includes(unit));
   const eco = map.economy;
   if (!eco) return;
+
+  const castle = map.landmarks?.places.find((l) => l.kind === 'castle');
+  if (castle?.powerHolderId === bot.kingdomId && !castle.power)
+    await call('POST', 'landmarks/power', {
+      power: CASTLE_POWERS[Math.floor(bot.rng() * CASTLE_POWERS.length)],
+    });
 
   // --- pacts: answer offers (60% accept), propose one to a neighbour sometimes ----------------------------
   if (bot.rng() < 0.5) {
@@ -120,8 +157,15 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
   // --- marching: at most 100 soldiers; non-core targets first ---------------------------------------------
   const aggression = p === 'raider' ? 1 : p === 'builder' ? 0.5 : 0.2;
   if (bot.rng() > aggression) return;
+  // An army walks through its own land first (GDD §7), so every border of the connected land is in reach.
+  const owned = new Set(mine.map((r) => r.id));
+  const reach = (from: string): string[] => {
+    const land = new Set([from]);
+    for (const at of land) for (const next of adj.get(at) ?? []) if (owned.has(next)) land.add(next);
+    return [...new Set([...land].flatMap((at) => adj.get(at) ?? []))].filter((t) => !owned.has(t));
+  };
   const frontier = mine.flatMap((region) => {
-    const targets = (adj.get(region.id) ?? [])
+    const targets = reach(region.id)
       .map((id) => byId.get(id))
       .filter(
         (t): t is MapViewRegion =>
@@ -132,6 +176,13 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       );
     return targets.length ? [{ region, targets }] : [];
   });
+  const goalRoads = roadsTo(wantedPlaces(map, bot.kingdomId, ctx.now()), adj);
+  const chasing = goalRoads.size > 0 && bot.rng() < 0.7;
+  const far = (id: string) => goalRoads.get(id) ?? 99;
+  if (chasing)
+    frontier.sort(
+      (a, b) => Math.min(...a.targets.map((t) => far(t.id))) - Math.min(...b.targets.map((t) => far(t.id))),
+    );
   for (const { region, targets } of frontier) {
     const g = garrisonOf(region);
     if (total(g) < (p === 'raider' ? 50 : 75)) continue;
@@ -145,9 +196,13 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       }
     }
     const bandits = targets.filter((t) => !t.ownerId);
-    const pool =
-      bandits.length && (p !== 'raider' || bot.rng() < 0.5) ? bandits : targets.filter((t) => t.ownerId);
+    const pool = chasing
+      ? targets
+      : bandits.length && (p !== 'raider' || bot.rng() < 0.5)
+        ? bandits
+        : targets.filter((t) => t.ownerId);
     const ordered = [...pool].sort(() => bot.rng() - 0.5);
+    if (chasing) ordered.sort((a, b) => far(a.id) - far(b.id));
     const cores: MapViewRegion[] = [];
     for (const target of ordered) {
       const pre = await call('POST', 'armies/preview', {

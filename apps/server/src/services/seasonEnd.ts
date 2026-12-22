@@ -20,6 +20,7 @@ import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
 import { addInbox } from './inbox.ts';
 import { gatherRanking } from './journal.ts';
+import { awardLandmarks } from './scoreV6.ts';
 import { enqueuePush } from './push.ts';
 
 export const SEASON_END_EVENT = 'season_end';
@@ -182,6 +183,7 @@ export async function completeSeasonEnd(
 
   const end = season.ends_at.getTime();
   const publishedAt = season.ends_at.toISOString();
+  await awardLandmarks(tx, seasonId, end, null);
   const ranking = await gatherRanking(tx, seasonId, end);
   const battles = await tx.query<{
     attacker_kingdom_id: string;

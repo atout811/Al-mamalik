@@ -22,6 +22,8 @@ const players = Math.min(12, Math.max(3, Number(arg('players', '6'))));
 const seed = arg('seed', '1');
 const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');
+/** The castle and towers trial (2026-12-22) instead of the old key sites. */
+const landmarks = process.argv.includes('--landmarks');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 13). */
 const combatV6 = true;
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
@@ -41,6 +43,7 @@ const app = buildApp({
   verifyToken: async (token) => ({ id: token.slice(5) }),
   now: () => clock,
   dailyClash,
+  landmarks,
   makeMap: arg('map', 'round') === 'kingdoms' ? kingdomsMapMaker : seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,

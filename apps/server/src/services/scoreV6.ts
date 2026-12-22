@@ -20,6 +20,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { readLandmarks, seasonUsesLandmarks } from './landmarks.ts';
 
 export const DAILY_SCORE_EVENT = 'daily_score';
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -50,6 +51,8 @@ export async function awardObjective(
     at: UtcMillis;
     ref?: string | null;
     vsLeader?: boolean;
+    /** Instead of the objective's own points (landmarks). */
+    points?: number;
   },
 ): Promise<boolean> {
   const clock = await scoreClock(q, a.seasonId);
@@ -66,7 +69,7 @@ export async function awardObjective(
       a.kind,
       objectiveSlot(a.kind),
       day.key,
-      objectivePoints(a.kind, a.vsLeader ?? false),
+      a.points ?? objectivePoints(a.kind, a.vsLeader ?? false),
       a.ref ?? null,
       iso(a.at),
     ],
@@ -215,6 +218,24 @@ export async function startScoreReads(q: Queryable, seasonId: string, now: UtcMi
   await scheduleScoreRead(q, seasonId, 'treaty', now);
 }
 
+/** Pays the landmark reading at `at`; `nextAt` null = the season's last one. No-op without landmarks. */
+export async function awardLandmarks(
+  q: Queryable,
+  seasonId: string,
+  at: UtcMillis,
+  nextAt: UtcMillis | null,
+): Promise<void> {
+  for (const a of await readLandmarks(q, seasonId, at, nextAt))
+    await awardObjective(q, {
+      seasonId,
+      kingdomId: a.kingdomId,
+      kind: 'key_hold',
+      at,
+      ref: a.regionId,
+      points: a.points,
+    });
+}
+
 /** Worker handler for `daily_score`: the 22:00 key-site hold and the end-of-day pact check. Idempotent. */
 export async function completeScoreRead(
   q: Queryable,
@@ -227,7 +248,10 @@ export async function completeScoreRead(
   const clock = await scoreClock(q, seasonId);
   if (!clock || !clock.active || (clock.endsAt !== null && firesAt >= clock.endsAt)) return;
 
-  if (phase === 'hold') {
+  if (phase === 'hold' && (await seasonUsesLandmarks(q, seasonId))) {
+    const next = nextScoreReadAt('hold', clock.speed, clock.startsAt, firesAt).at;
+    await awardLandmarks(q, seasonId, firesAt, Math.min(next, clock.endsAt ?? next));
+  } else if (phase === 'hold') {
     const holders = await q.query<{ owner: string; region_id: string }>(
       `select distinct on (r.owner_kingdom_id) r.owner_kingdom_id as owner, r.id as region_id
        from regions r

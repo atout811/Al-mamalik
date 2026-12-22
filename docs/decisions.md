@@ -1122,6 +1122,26 @@ Players complained they need a tutorial. Hesham approved this shape ("ابدأ �
 - One or two lines per step and a skip button always. No gift soldiers or resources, and no game rule changes.
 - **Later, after someone who never played tries parts 1 and 2:** one-time tips in context, and a "how to play" page.
 
+## 2026-12-22 — Scarce landmarks on the map: castle and towers (owner decision, trial)
+
+Hesham asked whether the map is right for the game. Finding: too little scarcity (at least as many "key sites" as
+players in all 30 sampled 4- and 6-player maps). He rejected four different landmarks because they would sit near
+some players and not others, then approved this version ("اعتمد وابدأ"). It is a trial: seasons use it only with
+`config.landmarks = true`, off by default. Numbers are first-pass, in `packages/shared/src/config/landmarks.ts`.
+
+- **Castle (القلعة):** one, in the middle region, equally far from everyone. Opens with era 2, 90 guards, 12 points.
+- **Towers (الأبراج):** identical, with no power. 2 / 3 / 4 for 4 / 6 / 8 players, only on maps where every player has
+  the same distances to them, one nearest tower each, shared with one rival. 80 guards, 8 points. For 3, 5 and 7
+  players no such spots exist, so those seasons get the castle only.
+- **Points** are read at 22:00 Cairo and need the landmark held since 19:00. A second landmark pays half, a third
+  nothing. The season's last night counts double. They replace the 10-point "key site" hold; 3-star sites are economy only.
+- **Castle power:** whoever is paid for the castle picks one, announced to all, until the next reading: see every
+  attack on the road (who against which region, not how many), 10% of the others' market purchases (up to 100 gold a
+  day, buyers pay no more), or attacks 20% faster (the 1-hour minimum on players stays). It ends when the castle falls.
+- An absence shield protects the land, but its owner's landmarks earn no points and no power meanwhile.
+- The castle and the double last night take the place of the never-built contested shrines of era 3.
+- **Next gates:** bots, then the screens, then a 7-day season with friends. GDD §12 changes only if the trial is kept.
+
 ## 2026-12-22 — Map direction "ج": kingdoms and passes (owner decision)
 
 Hesham saw the playable prototype and its bot numbers and approved the direction ("اعتمد "ج" وكمّل"):

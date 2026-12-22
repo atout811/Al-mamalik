@@ -38,6 +38,7 @@ const { values } = parseArgs({
     'daily-clash': { type: 'boolean' },
     /** Prototype map: `kingdoms`. Default: the round map. */
     map: { type: 'string' },
+    landmarks: { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -143,6 +144,7 @@ try {
       values.map === 'kingdoms' ? kingdomsMapMaker : undefined,
       undefined,
       values['daily-clash'] ?? false,
+      values.landmarks ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');
