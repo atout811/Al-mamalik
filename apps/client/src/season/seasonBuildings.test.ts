@@ -5,6 +5,7 @@ import { CAPITAL_KEY } from './capitalArt.ts';
 
 it('loads four distinct slot images for cards and two extra landmarks for the map, preserving loader paths', () => {
   const loaded = new Map<string, string>();
+  const dyed = new Set<string>();
   const load = {
     path: '/assets/ts/',
     setPath(p: string) {
@@ -15,12 +16,17 @@ it('loads four distinct slot images for cards and two extra landmarks for the ma
       loaded.set(key, url);
     }),
   };
-  const scene = { load, textures: { exists: (key: string) => loaded.has(key) } } as unknown as Phaser.Scene;
+  const scene = {
+    load,
+    textures: { exists: (key: string) => loaded.has(key) || dyed.has(key) },
+  } as unknown as Phaser.Scene;
   loadSeasonBuildings(scene);
   expect(load.path).toBe('/assets/ts/');
   expect(loaded.size).toBe(4);
   for (const kind of ['barracks', 'watchtower', 'storehouse', 'fort'] as const) {
-    expect(slotBuildingKey(scene, kind, 0)).toBe('season:' + kind);
+    // Dyed once per colour, the first colour too: its dome must match its flag.
+    dyed.add(`season:${kind}:0`);
+    expect(slotBuildingKey(scene, kind, 0)).toBe(`season:${kind}:0`);
   }
   loadSeasonBuildings(scene, true);
   expect(loaded.has(CAPITAL_KEY)).toBe(true);

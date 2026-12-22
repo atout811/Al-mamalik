@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER_COLORS } from '../ui/kit/theme.ts';
 import { baseFaction, factionsFor, hslToRgb, isTeamBlue, rgbToHsl, swapPixels } from './factionArt.ts';
 
-describe('faction art (12 player colours on the pack sheets)', () => {
-  it('uses the pack sheet for colours 0–3 and the blue sheet to swap for 4–11', () => {
-    expect([0, 1, 2, 3].map(baseFaction)).toEqual(['blue', 'red', 'yellow', 'purple']);
-    for (let c = 4; c < 12; c++) expect(baseFaction(c)).toBe('blue');
-    expect(factionsFor([1, 5, 9])).toEqual(['red', 'blue']);
+describe('faction art (player colours on the pack sheets)', () => {
+  it('swaps the blue sheet for every player and keeps black for bandits', () => {
+    PLAYER_COLORS.forEach((_, c) => expect(baseFaction(c)).toBe('blue'));
+    expect(baseFaction(null)).toBe('black');
+    expect(factionsFor([1, 5, null])).toEqual(['blue', 'black']);
     expect(factionsFor([])).toEqual(['blue']);
   });
 

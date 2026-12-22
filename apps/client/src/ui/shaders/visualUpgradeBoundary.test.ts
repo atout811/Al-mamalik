@@ -175,9 +175,7 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
       expect(emblemForColor(c)).toBe(FLAG_SYMBOLS[c % 12]);
       expect(emblemIconKey(scene, c)).toBe(`mm:emblem:${c}`);
       expect(resolveKingdomHex(c)).toBe(playerColor(c));
-      expect(resolveKingdomFaction(c)).toBe(
-        c < 4 ? (['blue', 'red', 'yellow', 'purple'] as const)[c] : 'blue',
-      );
+      expect(resolveKingdomFaction(c)).toBe('blue');
     }
 
     // Neutral variants
@@ -197,10 +195,10 @@ describe('Gate 2 Visual Upgrade Boundary & Fallback Regressions', () => {
     expect(emblemIconKey(scene, 99)).toBe(`mm:emblem:${99 % 20}`);
     expect(baseFaction(20)).toBe('blue');
     expect(baseFaction(99)).toBe('blue');
-    expect(baseFaction(101)).toBe('red');
+    expect(baseFaction(101)).toBe('blue');
     expect(resolveKingdomHex(20)).toBe(playerColor(0));
     expect(resolveKingdomHex(99)).toBe(playerColor(19));
-    expect(factionsFor([null, -1, 20, 99, 101])).toEqual(['black', 'blue', 'red']);
+    expect(factionsFor([null, -1, 20, 99, 101])).toEqual(['black', 'blue']);
   });
 
   it('guards colorTexture and bakePaletteTextureGPU on Canvas/missing source dimensions without throwing', () => {

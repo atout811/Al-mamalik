@@ -41,6 +41,12 @@
     - **Islets without the island towers** gave a similar share but favoured the seats beside the bridges (158 / 139 and 157 / 137), so both kinds stay.
     - **Checked:** shared 422, server 222, client 1,182, worker 14 pass; typecheck and eslint clean (3 old warnings). Side by side, the worker run also reported a vitest timeout from the load; run alone it exits clean. Screenshots with 10 and 20 players at 390x844, 15 at 430x932, 20 at 360x640, where one name hides behind the first-steps strip. No real-phone check.
 
+  - **Clearer player colours (2026-12-22, owner asked for each to stand apart; the exact 20 await his approval):**
+    - All 20 of `PLAYER_COLORS` changed, the first 12 included; the hue names of the first 12 stay, except lime, which is now mint. The two closest colours are 0.144 apart in OKLab, were 0.076 (blue and teal). `playerColors.test.ts` holds that floor and a distance from the bandits' grey.
+    - Buildings of the first four colours were drawn in the pack's own shades; every player's are now dyed from the blue sheet, so dome and flag match.
+    - This reaches every room once merged, so the unreleased `2026-12-22-journal-row` patch note names it. `docs/visual-language.md` still lists the old 12 until he approves.
+    - **Checked:** client 1,183 pass; typecheck, eslint and prettier clean. Screenshots with 20 players at 390x844 and 360x640. Not looked at: battle and lobby screens, a real phone.
+
 - **2026-12-22 · CI repair (merged into `codex/deploy-playtest` on the owner's word; no patch note, players see no change):**
   - **Random test failures:** server tests fought with a fresh secret seed and picked their target region by random id. `apps/server/src/test/setup.ts` now gives every test the same seed list, and the fixtures order regions by map position. The expedition test uses an army that won 40 of 40 sampled seeds (the old one lost about 1 in 5).
   - **Timeouts:** the default test timeout is 60 s in all four packages; whole-battle tests passed 5 s on the CI machine.

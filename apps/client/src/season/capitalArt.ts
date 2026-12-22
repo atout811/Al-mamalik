@@ -16,7 +16,6 @@ export function dyeBuilding(data: Uint8ClampedArray, target: number): void {
 }
 
 export function buildingVariant(scene: Phaser.Scene, color: number, base: string): string {
-  if (color === 0) return base;
   const key = base + ':' + color;
   if (scene.textures.exists(key)) return key;
   const image = scene.textures.get(base).getSourceImage() as HTMLImageElement;

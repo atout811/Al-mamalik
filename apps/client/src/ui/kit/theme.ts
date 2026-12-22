@@ -203,12 +203,16 @@ export function prepareKit(scene: Phaser.Scene): void {
   }
 }
 
-/** The 12 player colours (docs/visual-language.md § Palette), indexed by a kingdom's or member's `color`. */
+/**
+ * The 20 player colours, indexed by a kingdom's or member's `color`. Found by a numeric search for the largest
+ * distance between the two closest ones (`playerColors.test.ts`), first among the 12 that most rooms use.
+ */
 export const PLAYER_COLORS = [
-  0x3d8aa6, 0xc8544a, 0xc9a83d, 0x9a68a3, 0x5a9a4a, 0xd9823b, 0xd06a96, 0x2f9e8f, 0x4a5fa8, 0x9bb83a,
-  0x8a2f45, 0x8a5a3a,
-  // 13–20 (rooms of up to 20): ivory, sky, violet, dark green, magenta, lavender, charcoal, peach.
-  0xf2e8d2, 0x8fd3f0, 0x5b2c91, 0x2d5a34, 0xc81e9c, 0xb9a2f0, 0x2c2f3a, 0xf4b8a6,
+  // Blue, red, yellow, purple, green, orange, pink, turquoise, navy, mint, wine, brown.
+  0x0067c3, 0xd8362e, 0xffe24b, 0x7b3398, 0x00892d, 0xff9039, 0xff94ea, 0x00acbe, 0x0e1379, 0x7fde79,
+  0x5f002b, 0x784b00,
+  // 13–20 (rooms of up to 20): white, sky, olive, dark green, magenta, lavender, black, dusty rose.
+  0xfffcf5, 0x41f1ff, 0xa28800, 0x004400, 0xd12a92, 0x938cff, 0x0e1419, 0xccb8b2,
 ] as const;
 export const playerColor = (i: number): number => PLAYER_COLORS[i % PLAYER_COLORS.length] ?? PLAYER_COLORS[0];
 
