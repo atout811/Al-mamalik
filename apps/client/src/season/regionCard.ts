@@ -15,6 +15,7 @@ import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { flagKey } from '../screens/roomArt.ts';
 import { dangerChip } from './buildUi.ts';
+import type { LandmarkCard } from './landmarkCard.ts';
 import type { AttackOption } from './marchView.ts';
 import { buildTabBlocks, regionTabsBar, type RegionBuildUi, type RegionTab } from './regionBuildCard.ts';
 import {
@@ -211,6 +212,8 @@ export function regionCardModel(
   politics: readonly Block[] = [],
   ownTabs?: OwnRegionTabsUi,
   aid: readonly Block[] = [],
+  /** The castle or a tower stands here (`landmarkCard.ts`). */
+  landmark?: LandmarkCard | null,
 ): PanelModel | null {
   const r = map.regions.find((x) => x.id === regionId);
   if (!r) return null;
@@ -221,10 +224,16 @@ export function regionCardModel(
   if (r.fog === 'unseen') {
     return {
       siteArt: true,
+      ...(landmark ? { landmarkArt: true } : {}),
       maxHeight: SHEET_MAX,
       onClose,
       blocks: [
-        { k: 'title', text: r.isCapital && owner ? `عاصمة ${owner.name}` : 'أرض مجهولة', color },
+        {
+          k: 'title',
+          text: r.isCapital && owner ? `عاصمة ${owner.name}` : (landmark?.title ?? 'أرض مجهولة'),
+          color,
+        },
+        ...(landmark?.blocks ?? []),
         ...politics,
         ...aid,
         {
@@ -247,6 +256,7 @@ export function regionCardModel(
     if (war?.danger) blocks.push(dangerChip(war.danger));
 
     if (tab === 'build') {
+      if (landmark) blocks.push(...landmark.blocks);
       blocks.push(...buildTabBlocks(r, ownTabs.buildUi));
     } else if (tab === 'train') {
       if (train) blocks.push(...trainBlocks(r, train));
@@ -287,6 +297,7 @@ export function regionCardModel(
     return {
       title: r.isCapital ? `${r.name ?? 'أرض'} · عاصمتك` : (r.name ?? 'أرضك'),
       siteArt: true,
+      ...(landmark ? { landmarkArt: true } : {}),
       buildingArt: build.faction,
 
       maxHeight: OWN_SHEET_MAX,
@@ -327,6 +338,7 @@ export function regionCardModel(
     { k: 'title', text: r.name ?? 'أرض', color },
     { k: 'chips', items: chips },
     ownerRow(who, role, owner?.color ?? null),
+    ...(landmark?.blocks ?? []),
     ...politics,
     ...aid,
     sitesCard,
@@ -362,12 +374,13 @@ export function regionCardModel(
       tone: 'muted',
       size: 14,
     });
-    if (war?.foreign) {
+    if (war?.foreign && !landmark?.sealed) {
       blocks.splice(blocks.indexOf(sitesCard), 0, ...attackBlocks(war.foreign));
     }
   }
   return {
     siteArt: true,
+    ...(landmark ? { landmarkArt: true } : {}),
     ...(build ? { buildingArt: build.faction } : {}),
     maxHeight: SHEET_MAX,
     onClose,

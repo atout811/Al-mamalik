@@ -1,5 +1,5 @@
 /** Combat V6 score display as plain text rows (season card): the breakdown, today's objectives, the leaderboard. */
-import type { ObjectiveSlot, ScoreV6View } from '@mamalik/shared';
+import { LANDMARKS, type ObjectiveSlot, type ScoreV6View } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 
 /** What each daily slot rewards, in the words players see ("أهداف النهارده"). */
@@ -18,16 +18,22 @@ export interface ObjectiveRow {
   readonly points: string;
 }
 
-export function objectiveRows(score: ScoreV6View): ObjectiveRow[] {
+/** `landmarks`: the season pays the castle and the towers instead of the old key sites. */
+export function objectiveRows(score: ScoreV6View, landmarks = false): ObjectiveRow[] {
+  const { castle, tower } = LANDMARKS.points;
   return score.today.map((o) => ({
     slot: o.slot,
-    label: arDigits(OBJECTIVE_LABEL[o.slot]),
+    label: arDigits(
+      landmarks && o.slot === 'key_hold' ? 'امسك القلعة أو برج لحد حساب الليلة' : OBJECTIVE_LABEL[o.slot],
+    ),
     done: o.done,
     points: o.done
       ? arDigits(o.points)
       : o.slot === 'treaty'
         ? `${arDigits(5)} أو ${arDigits(10)}`
-        : arDigits(o.points),
+        : landmarks && o.slot === 'key_hold'
+          ? `${arDigits(tower)} أو ${arDigits(castle)}`
+          : arDigits(o.points),
   }));
 }
 

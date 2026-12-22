@@ -4,17 +4,19 @@
  * The live score = land (10 x sqrt) + independent capital + this ledger (see `rankingV6`).
  */
 import {
-  LANDMARKS,
+  landmarkPay,
   SCORE_V6,
   daySpeed,
   nextScoreReadAt,
   objectivePoints,
   objectiveSlot,
   leaderOfV6,
+  soleLeaderV6,
   rankScoresV6,
   landPointsV6,
   todayObjectivesV6,
   type ScoreV6View,
+  sameScoreDay,
   scoreDay,
   seasonSettingsFrom,
   type ObjectiveKind,
@@ -228,8 +230,11 @@ export async function awardLandmarks(
 ): Promise<void> {
   const awards = await readLandmarks(q, seasonId, at, nextAt);
   if (!awards.length) return;
+  // A season ending later the same game day pays that day once, at its end (the double reading).
+  const clock = await scoreClock(q, seasonId);
+  if (nextAt !== null && clock?.endsAt && sameScoreDay(clock.speed, clock.startsAt, at, clock.endsAt)) return;
   // The standing before tonight's points: they cannot change who counts as the leader.
-  const leader = leaderOfV6(await rankingV6(q, seasonId, at))?.kingdomId;
+  const leader = soleLeaderV6(await rankingV6(q, seasonId, at))?.kingdomId;
   for (const a of awards)
     await awardObjective(q, {
       seasonId,
@@ -237,7 +242,7 @@ export async function awardLandmarks(
       kind: 'key_hold',
       at,
       ref: a.regionId,
-      points: a.kingdomId === leader ? Math.round(a.points * LANDMARKS.leaderShare) : a.points,
+      points: landmarkPay(a.points, a.kingdomId === leader),
     });
 }
 

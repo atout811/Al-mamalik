@@ -8,9 +8,12 @@ import {
   addStock,
   castleOpensAt,
   clockOf,
+  daySpeed,
   heldLongEnough,
   landmarkPoints,
   marketCut,
+  nextScoreReadAt,
+  sameScoreDay,
   seasonHasLandmarks,
   seasonSettingsFrom,
   type CastlePower,
@@ -217,14 +220,25 @@ export async function landmarksView(
     power: CastlePower | null;
     starts_at: Date;
     ends_at: Date;
+    config: unknown;
   }>(
     `select l.region_id, l.kind, r.name, r.owner_kingdom_id as owner, l.held_since, l.power_holder_id,
-       l.power_until, l.power, s.starts_at, s.ends_at
+       l.power_until, l.power, s.starts_at, s.ends_at, s.config
      from season_landmarks l join regions r on r.id = l.region_id join seasons s on s.id = l.season_id
      where l.season_id = $1 order by l.kind, r.name`,
     [seasonId],
   );
-  if (!rows.length) return null;
+  const [first] = rows;
+  if (!first) return null;
+  const speed = daySpeed(clockOf(seasonSettingsFrom(first.config)));
+  const [startsAt, endsAt] = [first.starts_at.getTime(), first.ends_at.getTime()];
+  const next = nextScoreReadAt('hold', speed, startsAt, now).at;
+  const final = next >= endsAt || sameScoreDay(speed, startsAt, next, endsAt);
+  const reading = {
+    at: final ? endsAt : next,
+    minHeldMs: (LANDMARKS.minHeldHours * 3_600_000) / speed,
+    final,
+  };
   const places = rows.map((r) => {
     const base = {
       regionId: r.region_id,
@@ -244,13 +258,15 @@ export async function landmarksView(
       power: live ? r.power : null,
     };
   });
-  if (!kingdomId || (await activeCastlePower(db, kingdomId, now)) !== 'lighthouse') return { places };
+  if (!kingdomId || (await activeCastlePower(db, kingdomId, now)) !== 'lighthouse')
+    return { reading, places };
   const attacks = await db.query<{ kingdom_id: string; target_region_id: string }>(
     `select kingdom_id, target_region_id from armies
      where season_id = $1 and status = 'marching' and kingdom_id <> $2 order by arrives_at, id`,
     [seasonId, kingdomId],
   );
   return {
+    reading,
     places,
     sightings: attacks.map((a) => ({
       attackerKingdomId: a.kingdom_id,

@@ -6,6 +6,7 @@ import { loadSeasonBuildings } from '../../season/seasonBuildings.ts';
 import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
+import { loadLandmarkArt } from '../../season/landmarkArt.ts';
 import { SITE_TEXTURES } from '../../season/siteArt.ts';
 import {
   COLORS,
@@ -205,6 +206,7 @@ export class PanelScene extends Phaser.Scene {
 
   /** Queue what this model needs beyond the common art; files already in the texture cache are skipped. */
   private queueArt(model: PanelModel): void {
+    if (model.landmarkArt) loadLandmarkArt(this);
     if (model.regionDefenceArt) {
       loadTsAssets(this, { groups: ['terrain'], tilesets: [1] });
       loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });
@@ -233,7 +235,9 @@ export class PanelScene extends Phaser.Scene {
   private showWhenArtIsIn(): void {
     const host = this.host;
     this.queueArt(this.model);
-    if (this.load.list.size === 0) {
+    // Files an earlier host asked for may still be on the way: they are no longer in the list, so wait for them too.
+    const loading = this.load.isLoading();
+    if (this.load.list.size === 0 && !loading) {
       this.attached = true;
       this.rebuild();
       this.showToast();
@@ -246,7 +250,7 @@ export class PanelScene extends Phaser.Scene {
       this.rebuild();
       this.showToast();
     });
-    this.load.start();
+    if (!loading) this.load.start();
   }
 
   /**
@@ -1491,6 +1495,7 @@ function canPatchModel(prev: PanelModel, next: PanelModel, mode: PanelMode): boo
   if (prev.maxHeight !== next.maxHeight) return false;
   if (!!prev.regionDefenceArt !== !!next.regionDefenceArt) return false;
   if (!!prev.siteArt !== !!next.siteArt) return false;
+  if (!!prev.landmarkArt !== !!next.landmarkArt) return false;
   if (prev.buildingArt !== next.buildingArt || prev.unitArt !== next.unitArt) return false;
   if ((prev.topBar?.length ?? 0) !== (next.topBar?.length ?? 0)) return false;
   if (prev.blocks.length !== next.blocks.length) return false;

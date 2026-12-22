@@ -1,5 +1,6 @@
 import type {
   BookOfKingsView,
+  CastlePower,
   ExpeditionCommand,
   NextSeasonVotes,
   MarchDrag,
@@ -347,6 +348,10 @@ const realApi = {
   roomInbox: (roomId: string) => request<{ inbox: InboxView }>('GET', `/rooms/${roomId}/inbox`),
   changeShield: (roomId: string, action: 'activate' | 'end') =>
     request('POST', `/rooms/${roomId}/shield`, { action }),
+  chooseCastlePower: (roomId: string, power: CastlePower) =>
+    request<{ economy: KingdomEconomyView; serverNow: number }>('POST', `/rooms/${roomId}/landmarks/power`, {
+      power,
+    }),
   sendRoomScout: (roomId: string, regionId: string) =>
     request<{ report: ScoutReport }>('POST', `/rooms/${roomId}/scout`, { regionId }),
   offerRoomPact: (roomId: string, body: ProposePactCommand) =>

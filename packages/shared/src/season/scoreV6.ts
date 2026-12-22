@@ -61,6 +61,9 @@ export function scoreDay(speed: number, startsAt: UtcMillis, t: UtcMillis): Scor
   };
 }
 
+export const sameScoreDay = (speed: number, startsAt: UtcMillis, a: UtcMillis, b: UtcMillis): boolean =>
+  scoreDay(speed, startsAt, a).key === scoreDay(speed, startsAt, b).key;
+
 /** When the key-site hold is read: 22:00 Cairo (22/24 of a paced day). */
 export function holdReadAt(day: ScoreDay): UtcMillis {
   return day.startMs + Math.round(((day.endMs - day.startMs) * SCORE_V6.holdHour) / 24);
@@ -121,6 +124,12 @@ export function rankScoresV6(rows: readonly ScoreRowV6Input[]) {
 /** The #1 kingdom is "the leader" only if someone is below it (day one, everyone level, has none). */
 export const leaderOfV6 = <T extends { rank: number }>(rows: readonly T[]): T | null =>
   rows.some((o) => o.rank > 1) ? (rows.find((o) => o.rank === 1) ?? null) : null;
+
+/** The kingdom alone in first place; null while first place is shared. */
+export const soleLeaderV6 = <T extends { rank: number }>(rows: readonly T[]): T | null => {
+  const first = rows.filter((r) => r.rank === 1);
+  return first.length === 1 && rows.length > 1 ? (first[0] ?? null) : null;
+};
 
 /** The four daily objective slots, in display order. `treaty` is shared by a kept pact (5) and a betrayal win (10). */
 export const OBJECTIVE_SLOTS = ['ranked_win', 'key_hold', 'repel', 'treaty'] as const;

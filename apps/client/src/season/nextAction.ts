@@ -70,6 +70,16 @@ export function computeNextAction(
 
   const candidates: NextAction[] = [];
 
+  // The castle's power waits for its holder and lasts only until the next reading.
+  const castle = map.landmarks?.places.find((p) => p.kind === 'castle');
+  if (castle?.powerHolderId === myId && !castle.power && (castle.powerUntil ?? 0) > now)
+    candidates.push({
+      id: `castle:${castle.powerUntil}`,
+      text: 'القلعة معاك — اختار قوة النهارده',
+      tone: 'gold',
+      target: { kind: 'region', regionId: castle.regionId, tab: 'build' },
+    });
+
   // Step 1/3: No barracks finished and none queued/building
   if (!barracksRegion && !queuedBarracks) {
     const targetRegion =

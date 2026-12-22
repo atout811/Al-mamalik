@@ -1153,3 +1153,13 @@ Hesham saw the playable prototype and its bot numbers and approved the direction
 - **Order of work he approved:** strengthen the start and give trailing players a better chance until the
   first-to-last gap is near the round map's, then finish roads, fog and forests, then put the castle in the middle.
 - Exact numbers stay open until that tuning is done. Real rooms keep the round map until he approves the switch.
+
+## 2026-12-22 — Landmark points: the sole leader gets half (owner decision)
+
+Hesham saw the bot comparison and approved it ("اعتمدها وابدأ الكارت"). It adds to the landmark trial above:
+
+- At the nightly reading, a kingdom that is alone in first place gets half its landmark points; everyone else gets them
+  in full. A tie for first place cuts nobody. The castle's power is not affected. The standing is taken before that
+  night's points (`LANDMARKS.leaderShare`).
+- The card must tell the leader plainly that they get half, and why.
+- The rest of the first-to-last gap is left alone until a season with friends.

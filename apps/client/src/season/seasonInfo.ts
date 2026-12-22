@@ -67,6 +67,8 @@ export function seasonInfoSheet(o: {
   rank?: { rank: number; points: number; total: number } | null;
   /** Combat V6 seasons: the score breakdown, today's objectives and the leaderboard (replaces the plain rank row). */
   scoreV6?: ScoreV6View | null;
+  /** The season has a castle and towers. */
+  landmarks?: boolean;
   decree?: DailyDecree | null;
   onClose: () => void;
 }): PanelModel {
@@ -81,7 +83,9 @@ export function seasonInfoSheet(o: {
         value: `${arDigits(o.day)} من ${arDigits(o.totalDays)}`,
         h: 56,
       },
-      ...(o.scoreV6 ? scoreBlocksV6(o.scoreV6, o.rank?.rank ?? null, o.rank?.total ?? null) : []),
+      ...(o.scoreV6
+        ? scoreBlocksV6(o.scoreV6, o.rank?.rank ?? null, o.rank?.total ?? null, o.landmarks)
+        : []),
       ...(o.rank && !o.scoreV6
         ? [
             {
@@ -108,8 +112,13 @@ export function seasonInfoSheet(o: {
 }
 
 /** Combat V6: total and breakdown, "أهداف النهارده" with done/not done, then the leaderboard. */
-export function scoreBlocksV6(score: ScoreV6View, rank: number | null, total: number | null): Block[] {
-  const rows = objectiveRows(score);
+export function scoreBlocksV6(
+  score: ScoreV6View,
+  rank: number | null,
+  total: number | null,
+  landmarks = false,
+): Block[] {
+  const rows = objectiveRows(score, landmarks);
   return [
     {
       k: 'row',

@@ -37,6 +37,7 @@ import {
   type MarketView,
   STOCK_RESOURCE_NAMES,
   type BookOfKingsView,
+  type CastlePower,
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
@@ -70,6 +71,7 @@ import { hudBlock, setSeasonTimersPaused, stockSheet } from './buildUi.ts';
 import { gameNow, realDelay, syncGameClock } from './gameClock.ts';
 import type { BuildTarget, RingOption } from './buildRing.ts';
 import { durationText, entryName, slotAction } from './economyView.ts';
+import { CASTLE_POWER_TEXT, landmarkCard } from './landmarkCard.ts';
 import { regionCardModel, warmRegionCard, type BuildUi, type OwnRegionTabsUi } from './regionCard.ts';
 import { demolishKey, type RegionTab } from './regionBuildCard.ts';
 import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
@@ -213,6 +215,7 @@ export function SeasonMapScreen({
   const scene = useRef<SeasonMapScene | null>(null);
   const [map, setMap] = useState(initialMap);
   const [selected, setSelected] = useState<string | null>(null);
+  const [castlePick, setCastlePick] = useState<CastlePower | null>(null);
   const [regionTab, setRegionTab] = useState<RegionTab>('build');
   const [expandedSlot, setExpandedSlot] = useState<number | null>(null);
   const [armiesOpen, setArmiesOpen] = useState(false);
@@ -2587,6 +2590,22 @@ export function SeasonMapScreen({
         politics,
         ownTabs,
         aidBlocks,
+        landmarkCard({
+          map,
+          regionId: selected,
+          now,
+          picked: castlePick,
+          busy,
+          onPick: setCastlePick,
+          onAnnounce: (power) =>
+            void run(
+              () => api.chooseCastlePower(roomId, power),
+              () => `أعلنت ${CASTLE_POWER_TEXT[power].name} للكل`,
+            ).then((ok) => {
+              setCastlePick(null);
+              if (ok) void reload().catch(() => undefined);
+            }),
+        }),
       )
     : null;
   const food = economy ? foodWarning(economy, now) : null;
@@ -3502,6 +3521,7 @@ export function SeasonMapScreen({
                 totalDays,
                 rank: map.rank ?? null,
                 scoreV6: map.scoreV6 ?? null,
+                landmarks: !!map.landmarks,
                 decree: map.decree ?? null,
                 onClose: () => {
                   setDecreeOpen(false);

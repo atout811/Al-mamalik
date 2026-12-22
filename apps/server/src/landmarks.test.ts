@@ -164,6 +164,31 @@ describe('landmark season', () => {
     ]);
   });
 
+  it('cuts nobody while first place is shared', async () => {
+    await lead(0);
+    await lead(1);
+    await own(castle, 0, NIGHT - 5 * HOUR);
+    await own(towers[0] ?? '', 1, NIGHT - 5 * HOUR);
+    await read(NIGHT);
+    expect((await points()).sort()).toEqual([
+      [0, 12],
+      [1, 8],
+    ]);
+  });
+
+  it('pays the last game day once, at the season end', async () => {
+    const end = NIGHT + HOUR; // 23:00 Cairo
+    await db.query('update seasons set ends_at = $2 where id = $1', [seasonId, new Date(end).toISOString()]);
+    clock = NIGHT - HOUR;
+    expect((await view()).reading).toEqual({ at: end, minHeldMs: 3 * HOUR, final: true });
+    await lead(3);
+    await own(towers[0] ?? '', 2, NIGHT - 5 * HOUR);
+    await read(NIGHT);
+    expect(await points()).toEqual([]);
+    await completeSeasonEnd(db, { seasonId }, end, '99');
+    expect(await points()).toEqual([[2, 16]]);
+  });
+
   it('pays nothing and gives no power under an absence shield', async () => {
     await own(castle, 0, NIGHT - 5 * HOUR);
     await db.query('update kingdoms set shield_until = $2 where id = $1', [

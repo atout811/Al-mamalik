@@ -372,6 +372,7 @@ vi.mock('phaser', () => {
     input = Object.assign(new EventEmitter(), { activePointer: { isDown: false } });
     load = Object.assign(new EventEmitter(), {
       list: { size: 0 },
+      isLoading: () => false,
       start: vi.fn(),
       path: '',
       setPath: vi.fn(),

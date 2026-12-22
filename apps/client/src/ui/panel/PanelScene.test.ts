@@ -202,7 +202,11 @@ vi.mock('phaser', () => {
       add: () => new MockCamera(),
     };
     input = Object.assign(new EventEmitter(), { activePointer: { isDown: false } });
-    load = Object.assign(new EventEmitter(), { list: { size: 0 }, start: vi.fn() });
+    load = Object.assign(new EventEmitter(), {
+      list: { size: 0 },
+      start: vi.fn(),
+      isLoading: vi.fn(() => false),
+    });
     time = { addEvent: vi.fn((c) => c), delayedCall: vi.fn((_ms, fn: () => void) => fn()) };
     tweens = { add: vi.fn(), killAll: vi.fn(), killTweensOf: vi.fn() };
     registry = { get: vi.fn(() => 0), set: vi.fn() };
@@ -244,6 +248,7 @@ vi.mock('phaser', () => {
           READY: 'ready',
         },
       },
+      Loader: { Events: { COMPLETE: 'complete' } },
       Scale: { NONE: 0, Events: { RESIZE: 'resize' } },
       AUTO: 0,
       Geom: { Rectangle },
@@ -779,4 +784,21 @@ describe('PanelScene, PanelCanvas & gameLife M1 optimizations', () => {
     expect(s.pending).toBe(false);
     expect(sceneMocks.recycleCalls).toBe(rebuildsAfterBoot + 1);
   });
+});
+
+it('waits for art an earlier host asked for that is still loading', async () => {
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) });
+  const { PanelScene } = await import('./PanelScene.ts');
+  const host = () => ({ onMeasure: vi.fn(), onInputs: vi.fn(), mapToolSeals: false });
+  const scene = new PanelScene(1, 'modal', host());
+  scene.create();
+  const load = (scene as unknown as { load: EventEmitter & { isLoading: () => boolean; start: () => void } })
+    .load;
+  load.isLoading = () => true;
+  const rebuild = vi.spyOn(scene as unknown as { rebuild: () => void }, 'rebuild').mockReturnValue(undefined);
+  scene.attach(host(), { blocks: [] });
+  expect(rebuild).not.toHaveBeenCalled();
+  load.emit('complete');
+  expect(rebuild).toHaveBeenCalledTimes(1);
+  expect(load.start).not.toHaveBeenCalled();
 });

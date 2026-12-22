@@ -16,6 +16,10 @@ export function landmarkPoints(kinds: readonly LandmarkKind[], finalNight = fals
   return Math.round(total * (finalNight ? LANDMARKS.finalNightMultiplier : 1));
 }
 
+/** What a kingdom really gets of its landmark points: the sole leader only a share. */
+export const landmarkPay = (points: number, soleLeader: boolean): number =>
+  soleLeader ? Math.round(points * LANDMARKS.leaderShare) : points;
+
 /** Held long enough to pay at `at`? `heldSince` null = nobody has taken it. */
 export const heldLongEnough = (heldSince: UtcMillis | null, at: UtcMillis, clock: SeasonClock): boolean =>
   heldSince !== null && at - heldSince >= (LANDMARKS.minHeldHours * 3_600_000) / daySpeed(clock);
@@ -53,7 +57,29 @@ export interface LighthouseSighting {
 }
 
 export interface LandmarksView {
+  /** The next reading that pays: when, how long a landmark must have been held by then, and is it the last one. */
+  readonly reading: { readonly at: UtcMillis; readonly minHeldMs: number; readonly final: boolean };
   readonly places: readonly LandmarkView[];
   /** Only for the holder of the lighthouse power. */
   readonly sightings?: readonly LighthouseSighting[];
+}
+
+/** Points this kingdom gets at the next reading if nothing changes hands or rank before it. */
+export function landmarkForecast(
+  view: LandmarksView,
+  kingdomId: string,
+  o: { soleLeader: boolean; shieldUntil?: UtcMillis | null },
+): number {
+  const { at, minHeldMs, final } = view.reading;
+  if (o.shieldUntil && o.shieldUntil > at) return 0;
+  const held = view.places.filter(
+    (p) => p.ownerId === kingdomId && p.heldSince !== null && at - p.heldSince >= minHeldMs,
+  );
+  return landmarkPay(
+    landmarkPoints(
+      held.map((p) => p.kind),
+      final,
+    ),
+    o.soleLeader,
+  );
 }
