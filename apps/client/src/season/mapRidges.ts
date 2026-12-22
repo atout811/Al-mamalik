@@ -5,6 +5,7 @@
 import { createRng } from '@mamalik/shared';
 import type { Peak } from './mapMountains.ts';
 import type { Pt, SeasonGeometry } from './mapGeometry.ts';
+import { sharedBorder } from './mapPasses.ts';
 
 /** Peaks along each shared border in `walls` (region id pairs), a taller line with foothills beside it. */
 export function planRidges(
@@ -14,25 +15,12 @@ export function planRidges(
 ): Peak[] {
   const index = new Map(regions.map((r, i) => [r.id, i]));
   return walls.flatMap(([a, b]) => {
-    const ca = geo.cells[index.get(a) ?? -1] ?? [];
-    const cb = geo.cells[index.get(b) ?? -1] ?? [];
-    const line = ca.filter((p) => cb.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.05));
+    const line = sharedBorder(geo, index.get(a) ?? -1, index.get(b) ?? -1);
     if (line.length < 2) return [];
     const rng = createRng(`${a}|${b}:ridge`);
-    // The outline may start in the middle of the border: order the points along it.
-    const far = (from: Pt) =>
-      line.reduce(
-        (m, p) =>
-          Math.hypot(p[0] - from[0], p[1] - from[1]) > Math.hypot(m[0] - from[0], m[1] - from[1]) ? p : m,
-        from,
-      );
-    const end = far(line[0] as Pt);
-    const sorted = [...line].sort(
-      (p, q) => Math.hypot(p[0] - end[0], p[1] - end[1]) - Math.hypot(q[0] - end[0], q[1] - end[1]),
-    );
     const peaks: Peak[] = [];
     let last: Pt | null = null;
-    for (const p of sorted) {
+    for (const p of line) {
       if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 13) continue;
       last = p;
       const r = 12 + rng.next() * 5;

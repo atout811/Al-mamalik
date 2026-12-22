@@ -18,6 +18,7 @@ import { type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { playFrom } from './mapLife.ts';
 import { paintMountains, type Mountain } from './mapMountains.ts';
 import { paintPeaks, planRidges } from './mapRidges.ts';
+import { paintWoods, planWoods } from './mapWoods.ts';
 import { paintRivers, type River } from './mapRivers.ts';
 
 /** Tilesets the ground needs: 1 oasis plains, 2 lush river/oasis, 3 enchanted grove, 4 desert/ruins, 5 sandstone highlands. */
@@ -106,6 +107,7 @@ export function paintGround(
   rivers: readonly River[] = [],
   mountains: readonly Mountain[] = [],
   walls: readonly (readonly [string, string])[] = [],
+  roads: readonly (readonly [string, string])[] = [],
 ): Phaser.GameObjects.Image | null {
   if (!scene.textures.exists(tilesetTexture(1))) return null;
   const res = Math.min(1, MAX_TEXTURE / geo.size);
@@ -298,6 +300,7 @@ export function paintGround(
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
   if (geo.kingdoms) {
+    paintWoods(ctx, planWoods(geo, regions, roads));
     const ridges = planRidges(geo, regions, walls);
     paintPeaks(
       ctx,

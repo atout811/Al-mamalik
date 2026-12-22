@@ -1,5 +1,5 @@
 /**
- * PROTOTYPE (2026-12-22, not an approved rule): the "kingdoms and passes" map. Numbers for `map/mapgenKingdoms.ts`;
+ * The "kingdoms and passes" map (direction approved 2026-12-22, off in real rooms). Numbers for `map/mapgenKingdoms.ts`;
  * anything not here (site rolls, terrain weights, bandits, names) comes from `MAPGEN`.
  */
 import type { MapSiteKind, Richness } from './mapgen.ts';
@@ -28,8 +28,12 @@ export const KINGDOMS_MAP = {
     { players: 16, capital: 0.851, gate: 0.512, border: 0.526, heart: 0.495, bay: 0.717 },
     { players: 20, capital: 0.92, gate: 0.563, border: 0.564, heart: 0.413, bay: 0.77 },
   ] as readonly KingdomsLayoutRow[],
-  /** The same land for all: easy land behind your gate, rich land shared with each neighbour. */
-  tiers: { gate: 'poor', border: 'rich', heart: 'normal' } as Readonly<
+  /**
+   * The same land for all: easy land behind your gate, normal land shared with each neighbour, rich land round the
+   * middle. With rich borders 2 of a capital's 3 first targets were too strong (12 bot seasons: 12 of 72 kingdoms
+   * never expanded, against 4 of 72 this way).
+   */
+  tiers: { gate: 'poor', border: 'normal', heart: 'rich' } as Readonly<
     Record<Exclude<KingdomRole, 'capital'>, Richness>
   >,
   capitalSlots: 4,

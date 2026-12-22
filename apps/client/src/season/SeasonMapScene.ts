@@ -76,6 +76,8 @@ import { addCrossings, planRivers, RiverFlow, waterDistance, type River } from '
 import { planMountains } from './mapMountains.ts';
 import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
+import { mapRoad } from './mapPasses.ts';
+import { paintMist } from './mapWoods.ts';
 import { MapBuild } from './mapBuild.ts';
 import { MapArmyUi } from './mapArmyUi.ts';
 import { nextArmy, type ArmyRingId } from './armyView.ts';
@@ -242,11 +244,19 @@ function strokeDashed(
  * Soft worn dirt footpath: trimmed cleanly outside settlement courtyards so roads never form a thick spiderweb
  * through castles and resource sites. Stronger when `emph` is true (e.g. while planning a march).
  */
-function paintRoad(g: Phaser.GameObjects.Graphics, rawPts: readonly Pt[], faint: boolean, emph = false) {
-  const pts = trimPolyline(rawPts, 38, 38);
+function paintRoad(
+  g: Phaser.GameObjects.Graphics,
+  rawPts: readonly Pt[],
+  faint: boolean,
+  emph = false,
+  painted = false,
+) {
+  const pts = painted ? trimPolyline(rawPts, 24, 24) : trimPolyline(rawPts, 38, 38);
   if (pts.length < 2) return;
   const n = pts.length - 1;
-  const fade = (i: number) => Math.min(1, Math.min(i, n - i) / 3);
+  // A painted road keeps its width to the doorstep; only its last step fades.
+  const fade = (i: number) =>
+    painted ? (i === 0 || i === n ? 0.7 : 1) : Math.min(1, Math.min(i, n - i) / 3);
   const side = (c: Pt, d: Pt, w: number, f: number): Pt => {
     const l = Math.hypot(d[0] - c[0], d[1] - c[1]) || 1;
     const k = (w / 2) * (0.2 + 0.8 * f);
@@ -271,6 +281,21 @@ function paintRoad(g: Phaser.GameObjects.Graphics, rawPts: readonly Pt[], faint:
       );
     }
   };
+  if (painted) {
+    // Packed sand with a dark verge, a lit middle and a few stones: the same warm stone as the ridges.
+    const w = emph ? 9 : 7.5;
+    ribbon(w + 3, 0x5a3a20, 0.4);
+    ribbon(w, 0xc79a62, 0.95);
+    ribbon(w - 3.5, 0xe9cd94, 0.9);
+    if (faint) return;
+    for (let i = 2; i < n - 1; i += 2) {
+      const [x, y] = pts[i] as Pt;
+      const s = i % 4 ? 1 : -1;
+      g.fillStyle(0x8a6238, 0.8).fillCircle(x + s * 3.6, y + s * 1.4, 1.1);
+      g.fillStyle(0xfbe9c0, 0.8).fillCircle(x - s * 2.6, y + s * 0.8, 0.8);
+    }
+    return;
+  }
   const w = emph ? ROAD.width : 3.4;
   ribbon(w + 2.2, ROAD.edge, emph ? 0.42 : 0.26);
   ribbon(w - 0.6, ROAD.colour, emph ? 0.88 : 0.56);
@@ -342,6 +367,8 @@ export class SeasonMapScene extends AtlasScene {
   private roadsAll: Phaser.GameObjects.Graphics | null = null;
   private roadsFar: Phaser.GameObjects.Graphics | null = null;
   private allRoads = false;
+  /** Kingdoms map: one soft mist over all unseen land. */
+  private mist: Phaser.GameObjects.Image | null = null;
   /** Each drawn road's points, from the first id of its key to the second. */
   private readonly roadPts = new Map<string, { from: string; pts: Pt[] }>();
   private armies: MapArmies | null = null;
@@ -1624,6 +1651,7 @@ export class SeasonMapScene extends AtlasScene {
       this.rivers,
       planMountains(this.geo, this.view_.regions, this.view_.roads, SITE_STEP),
       this.view_.season.kingdomsMap?.walls,
+      this.view_.roads,
     );
     this.painted = !!ground;
     if (ground) {
@@ -1830,18 +1858,24 @@ export class SeasonMapScene extends AtlasScene {
         }
       }
       if (r.fog === 'remembered') fill.fillStyle(0x2f4f4b, 0.18).fillPoints(pts, true);
-      if (r.fog === 'unseen') {
+      if (r.fog === 'unseen' && !this.geo.kingdoms) {
         // Fog: a dark gradient towards the middle, in three soft steps (no extra full-size layer to blend).
         fill.fillStyle(0x2f4f4b, 0.28).fillPoints(pts, true);
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.72)), true);
         fill.fillStyle(0x2f4f4b, 0.14).fillPoints(this.poly(inset(cell, centre, 0.45)), true);
       }
-      if (!owner || r.fog === 'unseen') {
+      if ((!owner || r.fog === 'unseen') && !(this.geo.kingdoms && r.fog === 'unseen')) {
         seams.lineStyle(1.3, WORLD.ink, r.fog === 'unseen' ? 0.1 : 0.18);
         strokeDashed(seams, cell, 6, 6, true);
       }
     });
     bake.set('territory', [fill, seams, bands]);
+    if (this.geo.kingdoms) {
+      this.mist?.destroy();
+      const unseen = this.view_.regions.flatMap((r, i) => (r.fog === 'unseen' ? [i] : []));
+      this.mist = paintMist(this, this.geo, unseen);
+      if (this.mist) this.world.add(this.mist);
+    }
   }
 
   private drawRiver(g: Phaser.GameObjects.Graphics, [cx, cy]: Pt, r: number) {
@@ -1882,11 +1916,11 @@ export class SeasonMapScene extends AtlasScene {
       const faint = this.region(ia).fog === 'unseen' || this.region(ib).fog === 'unseen';
       const aOwned = my !== null && this.region(ia).ownerId === my;
       const bOwned = my !== null && this.region(ib).ownerId === my;
-      const pts = roadCurve(pa, pb, `${a}|${b}`);
+      const pts = mapRoad(this.geo, ia, ib, `${a}|${b}`);
       this.roadPts.set(segmentKey(a, b), { from: a, pts });
-      if (aOwned || bOwned) paintRoad(mine, pts, faint, false);
-      if (aOwned && bOwned && !faint) paintRoad(far, pts, true, false);
-      paintRoad(all, pts, faint, true);
+      if (aOwned || bOwned) paintRoad(mine, pts, faint, false, this.geo.kingdoms);
+      if (aOwned && bOwned && !faint) paintRoad(far, pts, !this.geo.kingdoms, false, this.geo.kingdoms);
+      paintRoad(all, pts, faint, true, this.geo.kingdoms);
     }
     this.roadsOwn = mine;
     this.roadsAll = all;
@@ -1978,7 +2012,17 @@ export class SeasonMapScene extends AtlasScene {
             : terrain === 'ruins'
               ? ['ts:rock:1', 'ts:rock:3', 'ts:bush:3', 'ts:bush:4']
               : ['ts:bush:1', 'ts:bush:2', 'ts:bush:3', 'ts:bush:4'];
-    const count = terrain === 'forest' ? 4 : terrain === 'mountain' ? 0 : terrain === 'gold_mine' ? 2 : 2;
+    // The kingdoms map paints its own woods into the ground (`mapWoods.ts`).
+    const count =
+      terrain === 'forest'
+        ? this.geo.kingdoms
+          ? 0
+          : 4
+        : terrain === 'mountain'
+          ? 0
+          : terrain === 'gold_mine'
+            ? 2
+            : 2;
     const placed: Pt[] = [...occupied];
     // Nothing grows in a river or on its crossings, or in front of a river region's ★ chips.
     const water =

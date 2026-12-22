@@ -6,7 +6,7 @@
 import { createRng } from '@mamalik/shared';
 import { siteArcPositions } from './mapDeclutter.ts';
 import { innerRadius, pointInPolygon, type Pt, type SeasonGeometry } from './mapGeometry.ts';
-import { roadCurve } from './marchView.ts';
+import { mapRoad } from './mapPasses.ts';
 import { PixelLayer } from './pixelLayer.ts';
 
 export interface Peak {
@@ -54,7 +54,7 @@ export function planMountains(
       const ib = index.get(b);
       return ia === undefined || ib === undefined || (ia !== i && ib !== i)
         ? []
-        : [roadCurve(geo.centres[ia] as Pt, geo.centres[ib] as Pt, `${a}|${b}`)];
+        : [mapRoad(geo, ia, ib, `${a}|${b}`)];
     });
     const sites = siteArcPositions(
       centre,

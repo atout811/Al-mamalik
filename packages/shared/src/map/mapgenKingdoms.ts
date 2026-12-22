@@ -1,5 +1,5 @@
 /**
- * PROTOTYPE (2026-12-22, not an approved rule): the "kingdoms and passes" map. Pure and seeded, same output shape
+ * The "kingdoms and passes" map (direction approved 2026-12-22, off in real rooms). Pure and seeded, same output shape
  * as `generateSeasonMap`.
  *
  * Every kingdom is one big protected capital on its own headland, with bays between the headlands. Around it, the

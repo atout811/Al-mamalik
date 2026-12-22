@@ -11,7 +11,7 @@
 import type Phaser from 'phaser';
 import { createRng } from '@mamalik/shared';
 import { inset, pointInPolygon, type Pt, type SeasonGeometry } from './mapGeometry.ts';
-import { roadCurve } from './marchView.ts';
+import { mapRoad } from './mapPasses.ts';
 import { PixelLayer } from './pixelLayer.ts';
 
 const RIVER = {
@@ -235,7 +235,7 @@ export function planRivers(
       const ia = index.get(a);
       const ib = index.get(b);
       if (ia === undefined || ib === undefined || (ia !== i && ib !== i)) continue;
-      const hit = crossing(roadCurve(geo.centres[ia] as Pt, geo.centres[ib] as Pt, `${a}|${b}`), pts);
+      const hit = crossing(mapRoad(geo, ia, ib, `${a}|${b}`), pts);
       if (hit && pointInPolygon(hit.at, inset(cell, centre, 0.93))) found.push(hit);
     }
     // The steepest crossing near the middle gets the bridge.
