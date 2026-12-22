@@ -211,7 +211,8 @@ paper with a gold rim: a bubble above the bottom nav on the map, and a strip pin
 
 - Art style: painted **Arabian Dawn** diorama (2026-12-20), carved cedar/brass/parchment UI. No web-page look.
 - Art source: project-generated painted assets (`tools/art/`, `docs/m4-assets.md`), replacing on-screen Tiny Swords art. No paid packs now.
-- The map is one continuous landmass with region borders, not islands.
+- The map is one continuous landmass with region borders. From 10 players up it is islands joined by bridges
+  (owner decision 2026-12-22, `docs/decisions.md`; real rooms switch when he approves).
 - Regions show their sites as animated painted sprites with ★ richness.
 - Two map zooms: close (my land, sites) and far (whole room, flags, politics, fog).
 - 20 player colours via palette swap. Names are visible on regions and flags.
