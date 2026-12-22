@@ -17,6 +17,7 @@ import { T_FOAM, TILE, tilesetTexture } from '../ui/tsAssets.ts';
 import { type Pt, type SeasonGeometry } from './mapGeometry.ts';
 import { playFrom } from './mapLife.ts';
 import { paintMountains, type Mountain } from './mapMountains.ts';
+import { paintPeaks, planRidges } from './mapRidges.ts';
 import { paintRivers, type River } from './mapRivers.ts';
 
 /** Tilesets the ground needs: 1 oasis plains, 2 lush river/oasis, 3 enchanted grove, 4 desert/ruins, 5 sandstone highlands. */
@@ -104,6 +105,7 @@ export function paintGround(
   regions: readonly MapViewRegion[],
   rivers: readonly River[] = [],
   mountains: readonly Mountain[] = [],
+  walls: readonly (readonly [string, string])[] = [],
 ): Phaser.GameObjects.Image | null {
   if (!scene.textures.exists(tilesetTexture(1))) return null;
   const res = Math.min(1, MAX_TEXTURE / geo.size);
@@ -169,6 +171,25 @@ export function paintGround(
       ctx.arc(x, y, r, 0, Math.PI * 2);
     }
   };
+
+  if (geo.kingdoms) {
+    // Shallows: pale turquoise that deepens away from the shore, wide in the bays.
+    ctx.save();
+    ctx.lineJoin = 'round';
+    for (const [w, a] of [
+      [120, 0.07],
+      [84, 0.1],
+      [52, 0.14],
+      [28, 0.2],
+    ] as const) {
+      ctx.strokeStyle = `rgba(150, 226, 208, ${a})`;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      trace(ctx, coast, 0, 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 
   // The cliff below the land: a dark sandstone foot, then warm terracotta cliffs.
   const hasArabian = scene.textures.exists(arabianBiomeKey(1));
@@ -276,7 +297,13 @@ export function paintGround(
   ctx.stroke();
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
-  paintMountains(ctx, geo, mountains);
+  if (geo.kingdoms) {
+    const ridges = planRidges(geo, regions, walls);
+    paintPeaks(
+      ctx,
+      [...mountains.flatMap((m) => m.peaks), ...ridges].sort((a, b) => a.y - b.y),
+    );
+  } else paintMountains(ctx, geo, mountains);
   ctx.restore();
 
   const key = `season:ground:${geo.size}`;

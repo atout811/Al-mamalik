@@ -14,6 +14,7 @@ export * from './army/march.ts';
 export * from './army/training.ts';
 export * from './battle/index.ts';
 export * from './map/mapgenV2.ts';
+export * from './map/mapgenKingdoms.ts';
 export * from './map/seasonMapView.ts';
 export * from './map/visibility.ts';
 export * from './map/bandits.ts';

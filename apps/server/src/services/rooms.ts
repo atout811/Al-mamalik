@@ -399,7 +399,14 @@ export async function startSeason(
         startsAt.toISOString(),
         endsAt.toISOString(),
         seed,
-        JSON.stringify({ ...settings, dailyClash, arabianDawn: true }),
+        JSON.stringify({
+          ...settings,
+          dailyClash,
+          arabianDawn: true,
+          ...(plan.layout === 'kingdoms'
+            ? { kingdomsMap: { walls: (plan.walls ?? []).map(([a, b]) => [regionIds[a], regionIds[b]]) } }
+            : {}),
+        }),
       ],
     );
     for (const [i, k] of kingdomIds.entries()) {

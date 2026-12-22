@@ -6,6 +6,13 @@
 
 ### Checkout and state
 
+- **2026-12-22 · Map prototype "kingdoms and passes" (branch `feat/map-kingdoms`, worktree `Al-Mamalik-kingdoms`, uncommitted; Hesham approved building the prototype, NOT the rules or the look; no patch note, real rooms never use it):**
+  - **Shape:** 4 regions per player + the middle (25 for 6 players, was 37; contested land stays 19). One big protected capital instead of capital + 2, with 3 ways out: its gate and a border region shared with each neighbour. Mountains block gate-to-border. Rules `packages/shared/src/{map,config}/mapgenKingdoms.ts`; drawing `buildKingdomsGeometry` in `apps/client/src/season/mapGeometry.ts` and `mapRidges.ts`.
+  - **Run it:** add `--map kingdoms` to `playtest:start` or `playtest:season`. The season config stores `kingdomsMap.walls`.
+  - **Tests:** 3-20 players: identical seats, nobody locked in when any one region closes, drawn borders match roads and ridges. Shared map tests 54/54, client map tests 52/52, server rooms + core 20/20, typecheck and eslint clean. Full suites not run.
+  - **Simulated, 6 bots, 7 days, seeds 1-6, round vs kingdoms:** battles 28.5 vs 31.8; against players 5.7 vs 8.5 (20% vs 27%); first-to-last gap 54.5 vs 70 points; kingdoms that ended with only their start land 2/36 vs 5/36; 0 violations.
+  - **Open:** the wider gap; the start has 14 stars and 4 slots (round map: 18 stars, 5-8 slots) because the schema allows 5 sites and 4 slots per region; regions are cramped at 3, 15 and 20 players; roads, fog and forests still have the old look; the castle and towers (`feat/map-landmarks`) are not on this map; no real-phone check.
+
 - **2026-12-22 · CI repair (merged into `codex/deploy-playtest` on the owner's word; no patch note, players see no change):**
   - **Random test failures:** server tests fought with a fresh secret seed and picked their target region by random id. `apps/server/src/test/setup.ts` now gives every test the same seed list, and the fixtures order regions by map position. The expedition test uses an army that won 40 of 40 sampled seeds (the old one lost about 1 in 5).
   - **Timeouts:** the default test timeout is 60 s in all four packages; whole-battle tests passed 5 s on the CI machine.

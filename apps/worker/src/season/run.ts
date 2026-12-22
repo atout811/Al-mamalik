@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { buildApp } from '../../../server/src/app.ts';
 import { processDueEvents } from '../../../server/src/services/events.ts';
-import { seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
+import { kingdomsMapMaker, seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import { ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
@@ -41,7 +41,7 @@ const app = buildApp({
   verifyToken: async (token) => ({ id: token.slice(5) }),
   now: () => clock,
   dailyClash,
-  makeMap: seasonMapMaker,
+  makeMap: arg('map', 'round') === 'kingdoms' ? kingdomsMapMaker : seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,
 });

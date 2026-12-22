@@ -93,7 +93,10 @@ import {
 } from './workDock.ts';
 import { seasonClock } from './seasonClock.ts';
 import {
+  buildKingdomsGeometry,
   buildSeasonGeometry,
+  offsetInward,
+  turnOf,
   innerRadius,
   inset,
   placeLabels,
@@ -406,8 +409,11 @@ export class SeasonMapScene extends AtlasScene {
     private view_: SeasonMapView,
     private readonly onSelect: (regionId: string | null) => void,
   ) {
-    const geo = buildSeasonGeometry(view_.regions);
-    super(host, pixelRatio, geo.size, geo.size, geo.size * 0.96, geo.size * 0.98, 1, {
+    const geo = view_.season.kingdomsMap
+      ? buildKingdomsGeometry(view_.regions)
+      : buildSeasonGeometry(view_.regions);
+    const fit = geo.land ? [geo.land.w * 1.08, geo.land.h * 1.1] : [geo.size * 0.96, geo.size * 0.98];
+    super(host, pixelRatio, geo.size, geo.size, fit[0] as number, fit[1] as number, 1, {
       opening: OPENING_ZOOM,
       max: MAX_ZOOM,
     });
@@ -1241,6 +1247,7 @@ export class SeasonMapScene extends AtlasScene {
       if (r.isCapital) {
         this.shadow(cx, cy + 4, 74, this.castles);
         const custom = this.textures.exists(CAPITAL_KEY);
+        const big = this.geo.kingdoms ? 1.4 : 1;
         const castle = this.add
           .image(
             cx,
@@ -1248,12 +1255,17 @@ export class SeasonMapScene extends AtlasScene {
             custom ? buildingVariant(this, owner.color, CAPITAL_KEY) : this.building(owner.color, 'castle'),
           )
           .setOrigin(0.5, custom ? 0.89 : 0.85)
-          .setScale(custom ? 0.38 : CAPITAL_SCALE)
+          .setScale(custom ? 0.38 * big : CAPITAL_SCALE)
           .setDepth(10 + cy);
         this.landmarks.set(i, castle);
         // The owner's flag on the keep: colour plus symbol, the second cue at the close zoom.
         const flag = this.add
-          .sprite(cx + (custom ? 21 : 28), cy - (custom ? 26 : 46), wavingFlagKey(this, owner.color), 0)
+          .sprite(
+            cx + (custom ? 21 * big : 28),
+            cy - (custom ? 26 * big : 46),
+            wavingFlagKey(this, owner.color),
+            0,
+          )
           .setOrigin(0.27, 0.92)
           .setScale(0.46)
           .setDepth(10.5 + cy);
@@ -1270,9 +1282,9 @@ export class SeasonMapScene extends AtlasScene {
           this.castles.push(lantern);
           const fireKey = fxKey('fire2');
           if (this.textures.exists(fireKey)) {
-            for (const dx of [-10, 10]) {
+            for (const dx of [-10 * big, 10 * big]) {
               const torch = this.add
-                .sprite(cx + dx, cy - 7, fireKey, 0)
+                .sprite(cx + dx, cy - 7 * big, fireKey, 0)
                 .setOrigin(0.5, 0.78)
                 .setScale(0.16)
                 .setDepth(11.5 + cy);
@@ -1281,7 +1293,7 @@ export class SeasonMapScene extends AtlasScene {
               this.castles.push(torch);
             }
           }
-          const puffs = this.life?.smoke(cx + 14, cy - 36, 'chimney', (i * 0.37) % 1, 'castles');
+          const puffs = this.life?.smoke(cx + 14 * big, cy - 36 * big, 'chimney', (i * 0.37) % 1, 'castles');
           if (puffs) this.castles.push(...puffs);
         }
         close(flag);
@@ -1611,6 +1623,7 @@ export class SeasonMapScene extends AtlasScene {
       this.view_.regions,
       this.rivers,
       planMountains(this.geo, this.view_.regions, this.view_.roads, SITE_STEP),
+      this.view_.season.kingdomsMap?.walls,
     );
     this.painted = !!ground;
     if (ground) {
@@ -1759,6 +1772,23 @@ export class SeasonMapScene extends AtlasScene {
           if (run.kind === 'inner') {
             seams.lineStyle(1.2, WORLD.ink, 0.12);
             strokeDashed(seams, run.pts, 5, 7, run.closed);
+            continue;
+          }
+          if (this.geo.kingdoms) {
+            // Embroidered cloth: soft colour fading inward, one quiet dark hem, the cloth, and a pale stitch.
+            const k = dim ? 0.55 : 1;
+            const way = turnOf(cell);
+            const at = (d: number) => this.poly(offsetInward(run.pts, run.closed, way, d));
+            for (const [w, d, a] of [
+              [22, 13, 0.1],
+              [12, 8, 0.14],
+            ] as const)
+              bands.lineStyle(w, colour, a * k).strokePoints(at(d), run.closed, run.closed);
+            const hem = offsetInward(run.pts, run.closed, way, 3.5);
+            bands.lineStyle(6, shade(colour, -0.45), 0.7 * k).strokePoints(at(3.5), run.closed, run.closed);
+            bands.lineStyle(4, colour, dim ? 0.6 : 0.95).strokePoints(at(3.5), run.closed, run.closed);
+            bands.lineStyle(1.1, 0xf7e6b8, 0.85 * k);
+            strokeDashed(bands, hem, 4, 4, run.closed);
             continue;
           }
           // Painted frontier ribbon: a soft wash fading inward, a cast shadow to the lower right (light from

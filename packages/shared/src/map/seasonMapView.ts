@@ -96,6 +96,8 @@ export interface SeasonMapView {
     /** New-season daily clash cadence; absent for legacy travel schedules. */
     dailyClash?: boolean;
     arabianDawn?: boolean;
+    /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
+    kingdomsMap?: { walls: [string, string][] };
   };
   myKingdomId: string | null;
   shieldHoursLeft?: number;

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import {
   clockOf,
   banditsToV6,
+  generateKingdomsMap,
   generateSeasonMap,
   kingdomEconomy,
   realHoursMs,
@@ -50,6 +51,8 @@ import { scoreViewV6 } from './scoreV6.ts';
 export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 
 export const seasonMapMaker: MapMaker = generateSeasonMap;
+/** Prototype map, only for the playtest runners (`--map kingdoms`). Real rooms never use it. */
+export const kingdomsMapMaker: MapMaker = generateKingdomsMap;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
 export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: SeasonMapV2): Promise<string[]> {
@@ -492,6 +495,9 @@ export async function readSeasonMap(
       'arabianDawn' in calendar.config &&
       calendar.config.arabianDawn === true
         ? { arabianDawn: true }
+        : {}),
+      ...(calendar?.config && typeof calendar.config === 'object' && 'kingdomsMap' in calendar.config
+        ? { kingdomsMap: calendar.config.kingdomsMap as NonNullable<SeasonMapView['season']['kingdomsMap']> }
         : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },

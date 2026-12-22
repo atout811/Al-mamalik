@@ -7,6 +7,7 @@ import { MAX_SEASON_PLAYERS, MIN_SEASON_PLAYERS } from '@mamalik/shared';
 import { buildApp } from '../../../server/src/app.ts';
 import { supabaseVerifier } from '../../../server/src/auth.ts';
 import { createRoom, joinRoom, setSeasonSettings, startSeason } from '../../../server/src/services/rooms.ts';
+import { kingdomsMapMaker } from '../../../server/src/services/seasonMap.ts';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { tick } from '../tick.ts';
 import { playtestVerifier } from './auth.ts';
@@ -35,6 +36,8 @@ const { values } = parseArgs({
     /** Seed the new season with the Combat V6 ruleset (12 single fighters, sim_version 10). */
     'combat-v6': { type: 'boolean' },
     'daily-clash': { type: 'boolean' },
+    /** Prototype map: `kingdoms`. Default: the round map. */
+    map: { type: 'string' },
     'starts-at': { type: 'string' },
   },
 });
@@ -137,7 +140,7 @@ try {
       owner,
       room.id,
       startsAt,
-      undefined,
+      values.map === 'kingdoms' ? kingdomsMapMaker : undefined,
       undefined,
       values['daily-clash'] ?? false,
     );

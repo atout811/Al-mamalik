@@ -98,7 +98,10 @@ function edgeAt(cell: readonly Pt[], [cx, cy]: Pt, angle: number): Pt {
 function sharedBorder(geo: SeasonGeometry, i: number, j: number): Pt | null {
   const a = geo.centres[i] as Pt;
   const b = geo.centres[j] as Pt;
+  const same = (p: Pt) => (geo.cells[j] ?? []).some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.05);
   const on = (geo.cells[i] ?? []).filter((p) => {
+    // Curved borders are not halfway between the centres: read the shared points themselves.
+    if (geo.kingdoms) return same(p);
     const own = Math.hypot(p[0] - a[0], p[1] - a[1]);
     return (
       Math.abs(own - Math.hypot(p[0] - b[0], p[1] - b[1])) < 0.5 &&

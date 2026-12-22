@@ -1121,3 +1121,15 @@ Players complained they need a tutorial. Hesham approved this shape ("ابدأ �
   normal land → defence formation → a pact with a neighbour. Waiting steps show a countdown and progress resumes.
 - One or two lines per step and a skip button always. No gift soldiers or resources, and no game rule changes.
 - **Later, after someone who never played tries parts 1 and 2:** one-time tips in context, and a "how to play" page.
+
+## 2026-12-22 — Map direction "ج": kingdoms and passes (owner decision)
+
+Hesham saw the playable prototype and its bot numbers and approved the direction ("اعتمد "ج" وكمّل"):
+
+- **Shape:** each kingdom sits on its own headland with bays between, curved borders and mountain ridges, in place of
+  the round map.
+- **Division:** 4 regions per player plus the middle (was 6 plus the middle). One big protected capital replaces the
+  capital + 2 starting regions. Every capital has 3 ways out: its own gate and a border region shared with each neighbour.
+- **Order of work he approved:** strengthen the start and give trailing players a better chance until the
+  first-to-last gap is near the round map's, then finish roads, fog and forests, then put the castle in the middle.
+- Exact numbers stay open until that tuning is done. Real rooms keep the round map until he approves the switch.

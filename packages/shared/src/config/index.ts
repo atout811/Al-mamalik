@@ -13,6 +13,7 @@ export * from './sites.ts';
 export * from './raids.ts';
 export * from './rooms.ts';
 export * from './mapgen.ts';
+export * from './mapgenKingdoms.ts';
 export * from './economy.ts';
 export * from './arena.ts';
 export * from './training.ts';

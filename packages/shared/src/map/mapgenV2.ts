@@ -59,6 +59,10 @@ export interface SeasonMapV2 {
   readonly roads: readonly (readonly [number, number])[];
   /** One per seat, in seat order (seat i goes to the i-th player). */
   readonly starts: readonly StartArea[];
+  /** Prototype "kingdoms and passes" map (`mapgenKingdoms.ts`). Absent = the round map. */
+  readonly layout?: 'kingdoms';
+  /** Touching regions with a mountain ridge between them: no road. Only on a `kingdoms` map. */
+  readonly walls?: readonly (readonly [number, number])[];
 }
 
 type P = readonly [number, number];
@@ -200,7 +204,11 @@ export function nearStars(
 
 // ------------------------------------------------------------------ rolls
 
-function weighted<K extends string>(rng: Rng, weights: Readonly<Record<K, number>>, keys: readonly K[]): K {
+export function weighted<K extends string>(
+  rng: Rng,
+  weights: Readonly<Record<K, number>>,
+  keys: readonly K[],
+): K {
   const total = keys.reduce((s, k) => s + Math.max(0, weights[k]), 0);
   let roll = rng.next() * total;
   for (const k of keys) {
@@ -235,7 +243,7 @@ export function banditsFor(tier: Richness, sites: readonly MapSitePlan[]): Parti
 }
 
 /** A neutral region's sites; a rich region's sites include its rare 3★ one. */
-function regularSites(rng: Rng, tier: Richness): MapSitePlan[] {
+export function regularSites(rng: Rng, tier: Richness): MapSitePlan[] {
   const { min, max } = MAPGEN.sitesPerTier[tier];
   const count = rng.int(min, max) - (tier === 'rich' ? 1 : 0);
   const sites: MapSitePlan[] = [];
@@ -563,7 +571,7 @@ export function generateSeasonMap(players: number, seed: string): SeasonMapV2 {
   throw new Error(`generateSeasonMap: no valid map for ${players} players and seed ${seed}`);
 }
 
-const starsOf = (sites: readonly MapSitePlan[]) => sites.reduce((s, x) => s + x.stars, 0);
+export const siteStars = (sites: readonly MapSitePlan[]) => sites.reduce((s, x) => s + x.stars, 0);
 
 /** Every rule the map must keep; returns the broken ones (empty = valid). Used by the generator and tests. */
 export function checkSeasonMap(map: SeasonMapV2): string[] {
@@ -594,7 +602,7 @@ export function checkSeasonMap(map: SeasonMapV2): string[] {
   }
   if (map.starts.length !== map.players) bad.push('start count');
   const areaStars = map.starts.map((s) =>
-    [s.capital, ...s.extras].reduce((sum, i) => sum + starsOf(map.regions[i]?.sites ?? []), 0),
+    [s.capital, ...s.extras].reduce((sum, i) => sum + siteStars(map.regions[i]?.sites ?? []), 0),
   );
   if (new Set(areaStars).size > 1) bad.push(`start areas differ in stars: ${areaStars.join(',')}`);
   const dist = map.starts.map((s) => hops(adj, s.capital));
@@ -612,7 +620,9 @@ export function checkSeasonMap(map: SeasonMapV2): string[] {
   );
   if (new Set(ring).size > 1) bad.push(`uneven start spacing: ${ring.join(',')}`);
   const neutral = map.regions.filter((r) => r.startOf === null).map((r) => r.index);
-  const near = nearStars(map.players, nearShares(dist, neutral), (i) => starsOf(map.regions[i]?.sites ?? []));
+  const near = nearStars(map.players, nearShares(dist, neutral), (i) =>
+    siteStars(map.regions[i]?.sites ?? []),
+  );
   if (Math.max(...near) - Math.min(...near) > 1e-9)
     bad.push(`near stars uneven: ${near.map((x) => x.toFixed(1)).join(',')}`);
   return bad;

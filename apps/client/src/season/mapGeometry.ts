@@ -4,6 +4,7 @@
  * roads are the Delaunay graph of the same centres, so borders and roads always agree.
  */
 import { Delaunay } from 'd3-delaunay';
+import { KINGDOMS_MAP, kingdomsCoast } from '@mamalik/shared';
 
 export type Pt = [number, number];
 
@@ -28,6 +29,10 @@ export interface SeasonGeometry {
   readonly cells: readonly (readonly Pt[])[];
   /** Index of the region whose territory holds the point, or null at sea. */
   readonly regionAt: (x: number, y: number) => number | null;
+  /** Width and height of the land, for the far view. Absent on the round map (it fills the world square). */
+  readonly land?: { readonly w: number; readonly h: number };
+  /** Prototype "kingdoms" map: curved borders, headlands and bays, painted ridges. */
+  readonly kingdoms?: true;
 }
 
 /** World size for a map of `count` regions: keeps neighbouring centres about REGION_SPACING apart. */
@@ -79,6 +84,153 @@ export function buildSeasonGeometry(points: readonly { x: number; y: number }[])
       centres.length && Math.hypot(x - c, y - c) <= coastAt(Math.atan2(y - c, x - c))
         ? delaunay.find(x, y)
         : null,
+  };
+}
+
+/** Area centre of a polygon; null when it has no area. */
+function centroid(poly: readonly Pt[]): Pt | null {
+  let a = 0;
+  let x = 0;
+  let y = 0;
+  poly.forEach(([px, py], i) => {
+    const [qx, qy] = poly[(i + 1) % poly.length] as Pt;
+    const f = px * qy - qx * py;
+    a += f;
+    x += (px + qx) * f;
+    y += (py + qy) * f;
+  });
+  return Math.abs(a) < 1 ? null : [x / (3 * a), y / (3 * a)];
+}
+
+/** Move a stretch of a cell's outline `d` units into the cell (cells run in one direction, `turn` = its sign). */
+export function offsetInward(run: readonly Pt[], closed: boolean, turn: number, d: number): Pt[] {
+  const n = run.length;
+  return run.map(([x, y], i) => {
+    // The direction over a few neighbours, so a corner is rounded instead of crossing itself.
+    let dx = 0;
+    let dy = 0;
+    for (let k = 1; k <= 3; k++) {
+      const a = run[closed ? (i - k + n) % n : Math.max(0, i - k)] as Pt;
+      const b = run[closed ? (i + k) % n : Math.min(n - 1, i + k)] as Pt;
+      dx += b[0] - a[0];
+      dy += b[1] - a[1];
+    }
+    const l = Math.hypot(dx, dy) || 1;
+    return [x - (dy / l) * d * turn, y + (dx / l) * d * turn];
+  });
+}
+
+/** +1 or -1: which way round a polygon's points run. */
+export const turnOf = (poly: readonly Pt[]): number =>
+  Math.sign(
+    poly.reduce((s, [x, y], i) => {
+      const [u, v] = poly[(i + 1) % poly.length] as Pt;
+      return s + x * v - u * y;
+    }, 0),
+  ) || 1;
+
+/** Regions of the kingdoms map are drawn this much larger: a few big places instead of many small ones. */
+const KINGDOMS_SPACING = 1.45;
+/** Phones are tall: the land is this much narrower than it is high. */
+const KINGDOMS_NARROW = 0.8;
+
+/**
+ * Prototype "kingdoms and passes" geometry. The same Voronoi land as the round map, cut by a coast with a headland
+ * at every capital, then bent by one smooth warp. Borders, centres and taps go through the same warp, so two
+ * neighbours still share exactly the same border points.
+ */
+export function buildKingdomsGeometry(
+  points: readonly { x: number; y: number; isCapital?: boolean }[],
+): SeasonGeometry {
+  const players = (points.length - 1) / KINGDOMS_MAP.regionsPerPlayer;
+  const size = Math.round(worldSize(points.length) * KINGDOMS_SPACING);
+  const c = size / 2;
+  const R = size * DRAW_RADIUS;
+  const unit = points.map((p): Pt => [(p.x - 0.5) / DRAW_RADIUS, (p.y - 0.5) / DRAW_RADIUS]);
+  const cap = unit[points.findIndex((p) => p.isCapital)] ?? [1, 0];
+  const turn = Math.atan2(cap[1], cap[0]);
+  const step = Math.sqrt(Math.PI / Math.max(1, points.length));
+  // Two gentle waves, scaled to a region: small enough that the bend never folds over itself.
+  const [k1, k2] = [(2 * Math.PI) / (1.35 * step), (2 * Math.PI) / (0.52 * step)];
+  const [a1, a2] = [0.07 * step, 0.02 * step];
+  const bend = ([x, y]: Pt): Pt => [
+    x + a1 * Math.sin(k1 * y + turn * 3) + a2 * Math.sin(k2 * y + k1 * x + 1.7),
+    y + a1 * Math.sin(k1 * x + turn * 5 + 2) + a2 * Math.sin(k2 * x - k1 * y + 4.1),
+  ];
+  const unbend = (q: Pt): Pt => {
+    let p = q;
+    for (let i = 0; i < 12; i++) {
+      const b = bend(p);
+      p = [p[0] + q[0] - b[0], p[1] + q[1] - b[1]];
+    }
+    return p;
+  };
+  const world = (p: Pt): Pt => {
+    const [x, y] = bend(p);
+    return [c + x * R * KINGDOMS_NARROW, c + y * R];
+  };
+  const shore = (a: number) =>
+    kingdomsCoast(players, a - turn) * (0.97 + 0.02 * Math.sin(7 * a + turn) + 0.012 * Math.sin(17 * a + 2));
+  const clamp = ([x, y]: Pt): Pt => {
+    const d = Math.hypot(x, y);
+    const r = shore(Math.atan2(y, x));
+    return d <= r ? [x, y] : [(x * r) / d, (y * r) / d];
+  };
+  const delaunay = Delaunay.from(unit);
+  const voronoi = delaunay.voronoi([-1.2, -1.2, 1.2, 1.2]);
+  const cells = unit.map((_, i) => {
+    const poly = voronoi.cellPolygon(i) ?? [];
+    const out: Pt[] = [];
+    for (let k = 0; k + 1 < poly.length; k++) {
+      const [ax, ay] = poly[k] as Pt;
+      const [bx, by] = poly[k + 1] as Pt;
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (step / 18)));
+      for (let s = 0; s < n; s++) {
+        const p: Pt = [ax + ((bx - ax) * s) / n, ay + ((by - ay) * s) / n];
+        const q = clamp(p);
+        // An edge that runs out at sea lands on a neighbour's shore: that stretch is not this region's.
+        if ((q[0] !== p[0] || q[1] !== p[1]) && delaunay.find(q[0], q[1]) !== i) continue;
+        out.push(world(q));
+      }
+    }
+    return out;
+  });
+  const coast: Pt[] = [];
+  for (let k = 0; k < 480; k++) {
+    const a = (k / 480) * Math.PI * 2;
+    coast.push(world([Math.cos(a) * shore(a), Math.sin(a) * shore(a)]));
+  }
+  const coastAt = (a: number) => {
+    // The coast point nearest to this heading; 480 points keep it within half a degree.
+    let best = R;
+    let off = Infinity;
+    for (const [x, y] of coast) {
+      const d = Math.abs(
+        Math.atan2(Math.sin(Math.atan2(y - c, x - c) - a), Math.cos(Math.atan2(y - c, x - c) - a)),
+      );
+      if (d < off) {
+        off = d;
+        best = Math.hypot(x - c, y - c);
+      }
+    }
+    return best;
+  };
+  return {
+    size,
+    centre: [c, c],
+    coastAt,
+    coast,
+    // Buildings stand in the middle of the land as drawn, not on the point that generated it.
+    centres: cells.map((cell, i) => centroid(cell) ?? world(unit[i] as Pt)),
+    cells,
+    regionAt: (x, y) => {
+      const p = unbend([(x - c) / (R * KINGDOMS_NARROW), (y - c) / R]);
+      return unit.length && Math.hypot(p[0], p[1]) <= shore(Math.atan2(p[1], p[0]))
+        ? delaunay.find(p[0], p[1])
+        : null;
+    },
+    land: { w: 2 * R * KINGDOMS_NARROW, h: 2 * R },
+    kingdoms: true,
   };
 }
 
