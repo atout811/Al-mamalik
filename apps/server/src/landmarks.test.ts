@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { castleOpensAt, type LandmarksView, type SeasonMapView } from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { activeCastlePower, landmarkTaken, readLandmarks } from './services/landmarks.ts';
-import { completeScoreRead } from './services/scoreV6.ts';
+import { awardObjective, completeScoreRead } from './services/scoreV6.ts';
 import { completeSeasonEnd } from './services/seasonEnd.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
 
@@ -39,6 +39,9 @@ const own = async (region: string, who: number, since: number) => {
   await landmarkTaken(db, region, since);
 };
 const read = (at: number) => completeScoreRead(db, { seasonId, phase: 'hold' }, at);
+/** Puts a kingdom far ahead with points from an earlier day. */
+const lead = (who: number) =>
+  awardObjective(db, { seasonId, kingdomId: kingdoms[who] ?? '', kind: 'repel', at: T0 + HOUR, points: 90 });
 const points = async () => {
   const rows = await db.query<{ kingdom_id: string; points: number }>(
     `select kingdom_id, points from score_events where season_id = $1 and slot = 'key_hold' order by awarded_at`,
@@ -141,12 +144,24 @@ describe('landmark season', () => {
   });
 
   it('pays holders of three hours, half for a second landmark, once', async () => {
+    await lead(3);
     await own(castle, 0, NIGHT - 5 * HOUR);
     await own(towers[0] ?? '', 0, NIGHT - 5 * HOUR);
     await own(towers[1] ?? '', 1, NIGHT - HOUR);
     await read(NIGHT);
     await read(NIGHT);
     expect(await points()).toEqual([[0, 16]]);
+  });
+
+  it('pays the sole leader half and everyone else in full', async () => {
+    await lead(0);
+    await own(castle, 0, NIGHT - 5 * HOUR);
+    await own(towers[0] ?? '', 1, NIGHT - 5 * HOUR);
+    await read(NIGHT);
+    expect((await points()).sort()).toEqual([
+      [0, 6],
+      [1, 8],
+    ]);
   });
 
   it('pays nothing and gives no power under an absence shield', async () => {
@@ -206,6 +221,7 @@ describe('landmark season', () => {
   });
 
   it('counts the last night, twice, before the final ranking', async () => {
+    await lead(3);
     await own(towers[0] ?? '', 2, endsAt - 5 * HOUR);
     await completeSeasonEnd(db, { seasonId }, endsAt, '99');
     expect(await points()).toEqual([[2, 16]]);

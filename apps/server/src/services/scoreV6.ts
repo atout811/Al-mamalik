@@ -4,6 +4,7 @@
  * The live score = land (10 x sqrt) + independent capital + this ledger (see `rankingV6`).
  */
 import {
+  LANDMARKS,
   SCORE_V6,
   daySpeed,
   nextScoreReadAt,
@@ -225,14 +226,18 @@ export async function awardLandmarks(
   at: UtcMillis,
   nextAt: UtcMillis | null,
 ): Promise<void> {
-  for (const a of await readLandmarks(q, seasonId, at, nextAt))
+  const awards = await readLandmarks(q, seasonId, at, nextAt);
+  if (!awards.length) return;
+  // The standing before tonight's points: they cannot change who counts as the leader.
+  const leader = leaderOfV6(await rankingV6(q, seasonId, at))?.kingdomId;
+  for (const a of awards)
     await awardObjective(q, {
       seasonId,
       kingdomId: a.kingdomId,
       kind: 'key_hold',
       at,
       ref: a.regionId,
-      points: a.points,
+      points: a.kingdomId === leader ? Math.round(a.points * LANDMARKS.leaderShare) : a.points,
     });
 }
 
