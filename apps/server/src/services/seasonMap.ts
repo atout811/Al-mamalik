@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import {
   clockOf,
   banditsToV6,
+  generateIslandsMap,
   generateKingdomsMap,
   LANDMARKS,
   generateSeasonMap,
@@ -55,6 +56,8 @@ export type MapMaker = (players: number, seed: string) => SeasonMapV2;
 export const seasonMapMaker: MapMaker = generateSeasonMap;
 /** Prototype map, only for the playtest runners (`--map kingdoms`). Real rooms never use it. */
 export const kingdomsMapMaker: MapMaker = generateKingdomsMap;
+/** Prototype (`--map islands`): islands and bridges from 10 players up, the kingdoms map below that. */
+export const islandsMapMaker: MapMaker = generateIslandsMap;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
 export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: SeasonMapV2): Promise<string[]> {

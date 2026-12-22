@@ -66,6 +66,32 @@ export interface SeasonMapV2 {
   readonly layout?: 'kingdoms';
   /** Touching regions with a mountain ridge between them: no road. Only on a `kingdoms` map. */
   readonly walls?: readonly (readonly [number, number])[];
+  /** Only on an "islands" map (`mapgenIslands.ts`): which land each region is on, and the bridges between lands. */
+  readonly islands?: MapIslands<number>;
+}
+
+/** Where the islands of a map lie, in island radii from its middle. `R` = how a region is named. */
+export interface MapIslands<R> {
+  /** The map square is this many island radii wide. */
+  readonly span: number;
+  readonly castle: {
+    readonly region: R;
+    readonly x: number;
+    readonly y: number;
+    readonly r: number;
+    /** Heading and reach of its cape towards each island. */
+    readonly arms: readonly (readonly [number, number])[];
+  };
+  readonly isles: readonly {
+    readonly players: number;
+    readonly x: number;
+    readonly y: number;
+    readonly turn: number;
+    /** In the order of `islePoints`; the last one is the tower land. */
+    readonly regions: readonly R[];
+  }[];
+  /** Roads over the sea. They are ordinary roads in every rule. */
+  readonly bridges: readonly (readonly [R, R])[];
 }
 
 type P = readonly [number, number];

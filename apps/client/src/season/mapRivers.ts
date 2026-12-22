@@ -196,10 +196,14 @@ export function planRivers(
       }
       const deg = 22 + rng.next() * 10;
       const edge = edgeAt(cell, centre, heading(deg));
-      const dx = edge[0] - geo.centre[0];
-      const dy = edge[1] - geo.centre[1];
+      const [ox, oy] = geo.bridges ? centre : geo.centre;
+      const dx = edge[0] - ox;
+      const dy = edge[1] - oy;
       const d = Math.hypot(dx, dy) || 1;
-      if (d > geo.coastAt(Math.atan2(dy, dx)) - 3)
+      const atSea = geo.bridges
+        ? geo.regionAt(edge[0] + (dx / d) * 14, edge[1] + (dy / d) * 14) === null
+        : d > geo.coastAt(Math.atan2(dy, dx)) - 3;
+      if (atSea)
         return {
           pts: [[edge[0] + (dx / d) * 16, edge[1] + (dy / d) * 16], mix(centre, edge, 0.9)],
           kind: 'sea',

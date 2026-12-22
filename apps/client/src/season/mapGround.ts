@@ -14,7 +14,8 @@ import { createRng, type MapViewRegion } from '@mamalik/shared';
 import { WORLD } from '../ui/kit/index.ts';
 import { registerWaveFilters, WaterRippleController } from '../ui/shaders/waveShaders.ts';
 import { T_FOAM, TILE, tilesetTexture } from '../ui/tsAssets.ts';
-import { type Pt, type SeasonGeometry } from './mapGeometry.ts';
+import type { Coast, Pt, SeasonGeometry } from './mapGeometry.ts';
+import { nearBridge, paintBridges } from './mapBridges.ts';
 import { playFrom } from './mapLife.ts';
 import { paintMountains, type Mountain } from './mapMountains.ts';
 import { paintPeaks, planRidges } from './mapRidges.ts';
@@ -158,16 +159,19 @@ export function paintGround(
     return made;
   };
 
-  const coast = geo.coast;
-  const [cx, cy] = geo.centre;
   // Bumps sit just outside the coast line, like the pack's rounded tile edges.
-  const bumps = resample(coast, BUMP_STEP).map(([x, y]): Pt => {
-    const d = Math.hypot(x - cx, y - cy) || 1;
-    return [x + ((x - cx) / d) * 1.5, y + ((y - cy) / d) * 1.5];
-  });
+  const bumps = geo.coasts.flatMap(({ line, centre: [cx, cy] }) =>
+    resample(line, BUMP_STEP).map(([x, y]): Pt => {
+      const d = Math.hypot(x - cx, y - cy) || 1;
+      return [x + ((x - cx) / d) * 1.5, y + ((y - cy) / d) * 1.5];
+    }),
+  );
+  const traceCoasts = (dy = 0) => {
+    for (const { line } of geo.coasts) trace(ctx, line, 0, dy);
+  };
   const landPath = (r: number) => {
     ctx.beginPath();
-    trace(ctx, coast);
+    traceCoasts();
     for (const [x, y] of bumps) {
       ctx.moveTo(x + r, y);
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -187,7 +191,7 @@ export function paintGround(
       ctx.strokeStyle = `rgba(150, 226, 208, ${a})`;
       ctx.lineWidth = w;
       ctx.beginPath();
-      trace(ctx, coast, 0, 6);
+      traceCoasts(6);
       ctx.stroke();
     }
     ctx.restore();
@@ -197,11 +201,11 @@ export function paintGround(
   const hasArabian = scene.textures.exists(arabianBiomeKey(1));
   ctx.fillStyle = hasArabian ? '#4a2c1a' : '#2f4f4b';
   ctx.beginPath();
-  trace(ctx, coast, 0, CLIFF_DROP + 4);
+  traceCoasts(CLIFF_DROP + 4);
   ctx.fill();
   ctx.fillStyle = hasArabian ? '#8f5633' : pattern(1, CLIFF);
   ctx.beginPath();
-  trace(ctx, coast, 0, CLIFF_DROP);
+  traceCoasts(CLIFF_DROP);
   ctx.fill();
   // Dark rim of the land, then the sunlit oasis ground.
   ctx.fillStyle = hasArabian ? '#3a2210' : '#2f4f4b';
@@ -295,7 +299,7 @@ export function paintGround(
   ctx.strokeStyle = 'rgba(232, 218, 168, 0.26)';
   ctx.lineWidth = 6;
   ctx.beginPath();
-  trace(ctx, coast);
+  traceCoasts();
   ctx.stroke();
   // After the rim, so a river's mouth opens cleanly into the sea.
   paintRivers(ctx, geo, rivers);
@@ -308,6 +312,7 @@ export function paintGround(
     );
   } else paintMountains(ctx, geo, mountains);
   ctx.restore();
+  if (geo.bridges) paintBridges(ctx, geo.bridges);
 
   const key = `season:ground:${geo.size}`;
   if (scene.textures.exists(key)) scene.textures.remove(key);
@@ -489,6 +494,18 @@ function paintCitadelCourtyard(ctx: Ctx, [cx, cy]: Pt, r: number) {
 }
 
 /** The animated foam ring and the sea's slow life (plus WebGL water ripple shader on the sea tile). */
+/** A point `out` units off the coast at heading `a`; the k-th one takes its turn round the islands. */
+function offshore(geo: SeasonGeometry, k: number, a: number, out: number): Pt {
+  if (!geo.bridges) {
+    const r = geo.coastAt(a) + out;
+    return [geo.centre[0] + Math.cos(a) * r, geo.centre[1] + Math.sin(a) * r];
+  }
+  const { line, centre } = geo.coasts[k % geo.coasts.length] as Coast;
+  const [x, y] = line[Math.floor((((a / (2 * Math.PI)) % 1) + 1) * line.length) % line.length] as Pt;
+  const d = Math.hypot(x - centre[0], y - centre[1]) || 1;
+  return [x + ((x - centre[0]) / d) * out, y + ((y - centre[1]) / d) * out];
+}
+
 export class SeaLife {
   private foam: Phaser.GameObjects.Image[] = [];
   private rocks: Phaser.GameObjects.Sprite[] = [];
@@ -516,13 +533,15 @@ export class SeaLife {
       seaTile.filters?.internal.add(ctrl);
       this.rippleCtrl = ctrl;
     }
-    const [cx, cy] = geo.centre;
     if (scene.textures.exists(T_FOAM)) {
       const tex = scene.textures.get(T_FOAM);
       for (let i = 0; i < FOAM_FRAMES; i++)
         if (!tex.has(foamFrame(i)))
           tex.add(foamFrame(i), 0, i * 192 + FOAM_CUT, FOAM_CUT, 192 - 2 * FOAM_CUT, 192 - 2 * FOAM_CUT);
-      resample(geo.coast, FOAM_STEP).forEach(([x, y], i) => {
+      const shores = geo.coasts.flatMap(({ line, centre }) =>
+        resample(line, FOAM_STEP).map(([x, y]) => ({ x, y, centre })),
+      );
+      shores.forEach(({ x, y, centre: [cx, cy] }, i) => {
         const d = Math.hypot(x - cx, y - cy) || 1;
         // The south coast has the cliff under it: the foam follows the cliff's foot there.
         const drop = CLIFF_DROP * Math.max(0, (y - cy) / d);
@@ -550,13 +569,9 @@ export class SeaLife {
     }
     // Glints in a ring of sea around the island, placed by a fixed spiral (no randomness at run time).
     for (let k = 0; k < 48; k++) {
-      const a = k * 2.399;
-      const r = geo.coastAt(a) + 34 + ((k * 53) % 220);
-      const x = cx + Math.cos(a) * r;
-      const img = scene.add
-        .image(x, cy + Math.sin(a) * r, GLINT_KEY)
-        .setAlpha(0.55)
-        .setDepth(0.2);
+      const [x, y] = offshore(geo, k, k * 2.399, 34 + ((k * 53) % 220));
+      if (geo.bridges && geo.regionAt(x, y) !== null) continue;
+      const img = scene.add.image(x, y, GLINT_KEY).setAlpha(0.55).setDepth(0.2);
       world.add(img);
       this.glints.push({ img, x, phase: k * 1.3 });
     }
@@ -564,10 +579,11 @@ export class SeaLife {
     const keys = WATER_ROCKS.filter((k) => scene.textures.exists(k));
     if (keys.length)
       for (let k = 0; k < 10; k++) {
-        const a = k * 2.399 + 0.7;
-        const r = geo.coastAt(a) + 42 + ((k * 37) % 74);
+        const [x, y] = offshore(geo, k, k * 2.399 + 0.7, 42 + ((k * 37) % 74));
+        // Between islands the water is narrow: no rock on land or under a bridge.
+        if (geo.bridges && (geo.regionAt(x, y) !== null || nearBridge(geo.bridges, [x, y]))) continue;
         const s = scene.add
-          .sprite(cx + Math.cos(a) * r, cy + Math.sin(a) * r, keys[k % keys.length] as string, 0)
+          .sprite(x, y, keys[k % keys.length] as string, 0)
           .setScale(0.55)
           .setDepth(0.6);
         world.add(s);

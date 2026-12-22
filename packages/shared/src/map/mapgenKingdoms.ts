@@ -9,7 +9,7 @@
  */
 import { KINGDOM_ROLES, KINGDOMS_MAP, kingdomsLayout, type KingdomRole } from '../config/mapgenKingdoms.ts';
 import { MAPGEN, MAP_TERRAINS, type MapTerrain, type Richness } from '../config/mapgen.ts';
-import { createRng } from '../random.ts';
+import { createRng, type Rng } from '../random.ts';
 import {
   adjacencyList,
   banditsFor,
@@ -23,8 +23,91 @@ import {
   type SeasonMapV2,
 } from './mapgenV2.ts';
 
-type Edge = readonly [number, number];
-const pair = (a: number, b: number): Edge => (a < b ? [a, b] : [b, a]);
+export type Edge = readonly [number, number];
+export const pair = (a: number, b: number): Edge => (a < b ? [a, b] : [b, a]);
+
+export const byIndex = (x: Edge, y: Edge) => x[0] - y[0] || x[1] - y[1];
+
+/** Terrain, name, sites, slots and bandits for every region: one draw per role, so every seat gets the same. */
+export function fillRegions(
+  rng: Rng,
+  {
+    count,
+    roads,
+    roleOf,
+    seatOf,
+    place,
+  }: {
+    count: number;
+    roads: readonly Edge[];
+    /** Null = rich land that belongs to nobody's kingdom (the middle, an island's tower land). */
+    roleOf: (i: number) => KingdomRole | null;
+    /** The seat of a capital region. */
+    seatOf: (i: number) => number;
+    /** Map position, 0..1. */
+    place: (i: number) => [number, number];
+  },
+): MapRegionPlan[] {
+  const adj = adjacencyList(count, roads);
+  const tier = (role: KingdomRole | null): Richness =>
+    role === null ? 'rich' : role === 'capital' ? MAPGEN.startTier.capital : KINGDOMS_MAP.tiers[role];
+
+  // One draw per role, dealt to every seat: the same kinds, stars and slots for all.
+  const sites = new Map<KingdomRole | null, MapSitePlan[]>();
+  const slots = new Map<KingdomRole | null, number>();
+  for (const role of [...KINGDOM_ROLES, null]) {
+    sites.set(role, role === 'capital' ? [...KINGDOMS_MAP.capitalSites] : regularSites(rng, tier(role)));
+    slots.set(
+      role,
+      role === 'capital'
+        ? KINGDOMS_MAP.capitalSlots
+        : MAPGEN.slots.min + (rng.chance(MAPGEN.secondSlotChance[tier(role)]) ? 1 : 0),
+    );
+  }
+
+  const terrain: MapTerrain[] = [];
+  for (let i = 0; i < count; i++) {
+    const near = (adj[i] ?? []).filter((v) => v < i && roleOf(v) !== 'capital').map((v) => terrain[v]);
+    const known = near.filter((t): t is MapTerrain => t !== undefined);
+    terrain.push(
+      roleOf(i) === 'capital' || roleOf(i) === null
+        ? 'plains'
+        : known.length && rng.chance(MAPGEN.terrainClump)
+          ? rng.pick(known)
+          : weighted(rng, MAPGEN.terrainWeights, MAP_TERRAINS),
+    );
+  }
+
+  const used = new Set<string>();
+  const nameFor = (t: MapTerrain) => {
+    const all = rng.shuffle(
+      MAPGEN.namePrefixes[t].flatMap((p) => MAPGEN.nameSuffixes.map((x) => `${p} ${x}`)),
+    );
+    const n = all.find((x) => !used.has(x)) ?? `${MAPGEN.namePrefixes[t][0]} ${used.size + 1}`;
+    used.add(n);
+    return n;
+  };
+
+  return terrain.map((t, i): MapRegionPlan => {
+    const role = roleOf(i);
+    const [x, y] = place(i);
+    const own = rng.shuffle(sites.get(role) ?? []);
+    const seat = role === 'capital' ? seatOf(i) : null;
+    return {
+      index: i,
+      name: nameFor(t),
+      terrain: t,
+      richness: tier(role),
+      x,
+      y,
+      sites: own,
+      slots: slots.get(role) ?? MAPGEN.slots.min,
+      capitalOf: seat,
+      startOf: seat,
+      bandits: seat === null ? banditsFor(tier(role), own) : {},
+    };
+  });
+}
 
 /** Region index of a role in seat `s`'s wedge. `border` and `heart` sit between seat s and seat s + 1. */
 export const kingdomRegion = (players: number, role: KingdomRole, s: number): number =>
@@ -63,72 +146,17 @@ export function generateKingdomsMap(players: number, seed: string): SeasonMapV2 
     roads.push(pair(at('heart', s), at('heart', s + 1)));
     roads.push(pair(at('heart', s), middle));
   }
-  const byIndex = (x: Edge, y: Edge) => x[0] - y[0] || x[1] - y[1];
   roads.sort(byIndex);
   walls.sort(byIndex);
-
-  const total = middle + 1;
-  const adj = adjacencyList(total, roads);
-  const roleOf = (i: number) =>
-    i === middle ? null : (KINGDOM_ROLES[Math.floor(i / players)] as KingdomRole);
-  const tier = (role: KingdomRole | null): Richness =>
-    role === null ? 'rich' : role === 'capital' ? MAPGEN.startTier.capital : KINGDOMS_MAP.tiers[role];
-
-  // One draw per role, dealt to every seat: the same kinds, stars and slots for all.
-  const sites = new Map<KingdomRole | null, MapSitePlan[]>();
-  const slots = new Map<KingdomRole | null, number>();
-  for (const role of [...KINGDOM_ROLES, null]) {
-    sites.set(role, role === 'capital' ? [...KINGDOMS_MAP.capitalSites] : regularSites(rng, tier(role)));
-    slots.set(
-      role,
-      role === 'capital'
-        ? KINGDOMS_MAP.capitalSlots
-        : MAPGEN.slots.min + (rng.chance(MAPGEN.secondSlotChance[tier(role)]) ? 1 : 0),
-    );
-  }
-
-  const terrain: MapTerrain[] = [];
-  for (let i = 0; i < total; i++) {
-    const near = (adj[i] ?? []).filter((v) => v < i && roleOf(v) !== 'capital').map((v) => terrain[v]);
-    const known = near.filter((t): t is MapTerrain => t !== undefined);
-    terrain.push(
-      roleOf(i) === 'capital' || i === middle
-        ? 'plains'
-        : known.length && rng.chance(MAPGEN.terrainClump)
-          ? rng.pick(known)
-          : weighted(rng, MAPGEN.terrainWeights, MAP_TERRAINS),
-    );
-  }
-
-  const used = new Set<string>();
-  const nameFor = (t: MapTerrain) => {
-    const all = rng.shuffle(
-      MAPGEN.namePrefixes[t].flatMap((p) => MAPGEN.nameSuffixes.map((x) => `${p} ${x}`)),
-    );
-    const n = all.find((x) => !used.has(x)) ?? `${MAPGEN.namePrefixes[t][0]} ${used.size + 1}`;
-    used.add(n);
-    return n;
-  };
-
-  const D = MAPGEN.layout.drawRadius;
-  const regions = terrain.map((t, i): MapRegionPlan => {
-    const role = roleOf(i);
-    const [x, y] = place(i);
-    const own = rng.shuffle(sites.get(role) ?? []);
-    const seat = role === 'capital' ? i % players : null;
-    return {
-      index: i,
-      name: nameFor(t),
-      terrain: t,
-      richness: tier(role),
-      x: 0.5 + x * D,
-      y: 0.5 + y * D,
-      sites: own,
-      slots: slots.get(role) ?? MAPGEN.slots.min,
-      capitalOf: seat,
-      startOf: seat,
-      bandits: seat === null ? banditsFor(tier(role), own) : {},
-    };
+  const regions = fillRegions(rng, {
+    count: middle + 1,
+    roads,
+    roleOf: (i) => (i === middle ? null : (KINGDOM_ROLES[Math.floor(i / players)] as KingdomRole)),
+    seatOf: (i) => i % players,
+    place: (i) => {
+      const [x, y] = place(i);
+      return [0.5 + x * MAPGEN.layout.drawRadius, 0.5 + y * MAPGEN.layout.drawRadius];
+    },
   });
   return {
     players,

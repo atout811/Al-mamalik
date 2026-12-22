@@ -78,6 +78,7 @@ import { MapBake } from './mapBake.ts';
 import { MapLife } from './mapLife.ts';
 import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt.ts';
 import { mapRoad } from './mapPasses.ts';
+import { buildIslandsGeometry } from './islandsGeometry.ts';
 import { paintMist } from './mapWoods.ts';
 import { MapBuild } from './mapBuild.ts';
 import { MapArmyUi } from './mapArmyUi.ts';
@@ -443,7 +444,9 @@ export class SeasonMapScene extends AtlasScene {
     private readonly onSelect: (regionId: string | null) => void,
   ) {
     const geo = view_.season.kingdomsMap
-      ? buildKingdomsGeometry(view_.regions)
+      ? view_.season.kingdomsMap.islands
+        ? buildIslandsGeometry(view_.regions, view_.season.kingdomsMap.islands)
+        : buildKingdomsGeometry(view_.regions)
       : buildSeasonGeometry(view_.regions);
     const fit = geo.land ? [geo.land.w * 1.08, geo.land.h * 1.1] : [geo.size * 0.96, geo.size * 0.98];
     super(host, pixelRatio, geo.size, geo.size, fit[0] as number, fit[1] as number, 1, {
@@ -1748,12 +1751,15 @@ export class SeasonMapScene extends AtlasScene {
 
   private drawLand() {
     const g = this.add.graphics().setDepth(1);
-    const coast = this.geo.coast;
     // Foam, the cliff edge just below the land, then the grass.
-    g.lineStyle(22, WORLD.foam, 0.55).strokePoints(this.poly(coast), true, true);
-    g.fillStyle(0x2f4f4b, 1).fillPoints(this.poly(coast.map(([x, y]) => [x, y + 14] as Pt)), true);
-    g.fillStyle(WORLD.cliff, 1).fillPoints(this.poly(coast.map(([x, y]) => [x, y + 8] as Pt)), true);
-    g.fillStyle(WORLD.grass, 1).fillPoints(this.poly(coast), true);
+    const lines = this.geo.coasts.map((c) => c.line);
+    const down = (line: readonly Pt[], dy: number) => this.poly(line.map(([x, y]) => [x, y + dy] as Pt));
+    for (const c of lines) g.lineStyle(22, WORLD.foam, 0.55).strokePoints(this.poly(c), true, true);
+    for (const c of lines) g.fillStyle(0x2f4f4b, 1).fillPoints(down(c, 14), true);
+    for (const c of lines) g.fillStyle(WORLD.cliff, 1).fillPoints(down(c, 8), true);
+    for (const c of lines) g.fillStyle(WORLD.grass, 1).fillPoints(this.poly(c), true);
+    for (const b of this.geo.bridges ?? [])
+      g.lineStyle(14, WORLD.cliff, 1).lineBetween(b.from[0], b.from[1], b.to[0], b.to[1]);
     this.world.add(g);
   }
 
@@ -2507,8 +2513,10 @@ export class SeasonMapScene extends AtlasScene {
     const key = landmarkTexture(this, place.kind, owner?.color ?? null);
     if (!key) return false;
     const castle = place.kind === 'castle';
-    const h = LANDMARK_HEIGHT[place.kind];
-    this.shadow(cx, cy + 8, castle ? 104 : 40, this.castles);
+    // Alone on its island the castle has room to be the largest building of the map.
+    const grow = castle && this.geo.bridges ? 1.5 : 1;
+    const h = LANDMARK_HEIGHT[place.kind] * grow;
+    this.shadow(cx, cy + 8, castle ? 104 * grow : 40, this.castles);
     const img = this.add
       .image(cx, cy + 14, key)
       .setOrigin(0.5, 1)
@@ -2787,6 +2795,17 @@ export class SeasonMapScene extends AtlasScene {
     }
   }
 
+  /** Screen boxes of the castle and the towers in the far view: names stay off them. */
+  private landmarkBoxes() {
+    return (this.view_.landmarks?.places ?? []).flatMap((l) => {
+      const at = this.geo.centres[this.view_.regions.findIndex((r) => r.id === l.regionId)];
+      if (!at) return [];
+      const [x, y] = this.screen([...at] as Pt);
+      const [w, h] = l.kind === 'castle' ? [24, 28] : [6, 15];
+      return [{ l: x - w, r: x + w, t: y - h, b: y + h / 2 }];
+    });
+  }
+
   private layoutFar(on: boolean) {
     const anchors = this.farChips.map((f) => {
       const c = this.geo.centres[f.region] as Pt;
@@ -2816,6 +2835,7 @@ export class SeasonMapScene extends AtlasScene {
       this.crowded() ? 2 : 4,
       30,
       this.crowded() ? this.screen([...this.geo.centre] as Pt) : null,
+      this.crowded() ? this.landmarkBoxes() : [],
     );
     this.farChips.forEach((f, i) => {
       const [ax, ay] = anchors[i] as Pt;

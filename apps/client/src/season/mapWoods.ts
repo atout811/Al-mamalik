@@ -139,7 +139,7 @@ export function paintMist(
   // Mist lies on the land, not on the sea.
   ctx.globalCompositeOperation = 'destination-in';
   ctx.beginPath();
-  trace(geo.coast);
+  for (const { line } of geo.coasts) trace(line);
   ctx.fill();
   if (scene.textures.exists(MIST_KEY)) scene.textures.remove(MIST_KEY);
   scene.textures.addImage(MIST_KEY, canvas as unknown as HTMLImageElement);

@@ -13,6 +13,7 @@ import {
   nextJournalAtFor,
   ROOM,
   seasonCombatV6,
+  nameIslands,
   withLandmarks,
   daySpeed,
   lobbySettingsFrom,
@@ -406,7 +407,14 @@ export async function startSeason(
           dailyClash,
           arabianDawn: true,
           ...(plan.layout === 'kingdoms'
-            ? { kingdomsMap: { walls: (plan.walls ?? []).map(([a, b]) => [regionIds[a], regionIds[b]]) } }
+            ? {
+                kingdomsMap: {
+                  walls: (plan.walls ?? []).map(([a, b]) => [regionIds[a], regionIds[b]]),
+                  ...(plan.islands
+                    ? { islands: nameIslands(plan.islands, (i) => regionIds[i] as string) }
+                    : {}),
+                },
+              }
             : {}),
           ...(landmarks ? { landmarks } : {}),
         }),

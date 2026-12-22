@@ -6,6 +6,7 @@
  * Sites, stars and owner are public for any seen region; building levels and garrisons only for your own.
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
+import type { MapIslands } from './mapgenV2.ts';
 import type { LandmarksView } from '../season/landmarks.ts';
 import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
 import type { SimUnit as V2Unit } from '../config/battleSim.ts';
@@ -98,7 +99,7 @@ export interface SeasonMapView {
     dailyClash?: boolean;
     arabianDawn?: boolean;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
-    kingdomsMap?: { walls: [string, string][] };
+    kingdomsMap?: { walls: [string, string][]; islands?: MapIslands<string> };
   };
   myKingdomId: string | null;
   shieldHoursLeft?: number;

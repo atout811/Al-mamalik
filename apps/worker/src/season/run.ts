@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createTestDb } from '../../../server/src/test/testDb.ts';
 import { buildApp } from '../../../server/src/app.ts';
 import { processDueEvents } from '../../../server/src/services/events.ts';
-import { kingdomsMapMaker, seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
+import { islandsMapMaker, kingdomsMapMaker, seasonMapMaker } from '../../../server/src/services/seasonMap.ts';
 import { setBattleSeedSource } from '../../../server/src/services/battles.ts';
 import { MAX_SEASON_PLAYERS, ROOM, toLocal, type SeasonMapView } from '@mamalik/shared';
 import { PERSONALITIES, getMap, hashSeed, mulberry32, visit, type Bot, type Ctx } from './bots.ts';
@@ -44,7 +44,7 @@ const app = buildApp({
   now: () => clock,
   dailyClash,
   landmarks,
-  makeMap: arg('map', 'round') === 'kingdoms' ? kingdomsMapMaker : seasonMapMaker,
+  makeMap: { kingdoms: kingdomsMapMaker, islands: islandsMapMaker }[arg('map', 'round')] ?? seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,
 });
@@ -193,7 +193,35 @@ const stats = await renderReport({
 });
 console.log(stats);
 if (combatV6) console.log(await renderV6(db, seasonId, seed, days, players, v6Days, clock, outDir));
+await printIslands();
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}/.done`, new Date().toISOString());
 await db.close();
 process.exit(violations.length ? 1 : 0);
+
+/** Islands map: who sat where (`e` = an end seat, beside a bridge) and how many battles crossed the sea. */
+async function printIslands() {
+  const view = await getMap(ctx, owner as Bot);
+  const islands = view.season.kingdomsMap?.islands;
+  if (!islands) return;
+  const isleOf = (region: string | null) => islands.isles.findIndex((x) => x.regions.includes(region ?? ''));
+  const home = new Map(view.kingdoms.map((k) => [k.id, k.capitalRegionId]));
+  const seats = bots.map((b) => {
+    const capital = home.get(b.kingdomId) ?? null;
+    const isle = islands.isles[isleOf(capital)];
+    const at = isle?.regions.indexOf(capital ?? '') ?? -1;
+    return `bot${b.index + 1}:${isleOf(capital)}${at === 0 || at === (isle?.players ?? 0) - 1 ? 'e' : 'm'}`;
+  });
+  const fights = await db.query<{ a: string; d: string | null; region_id: string }>(
+    `select attacker_kingdom_id as a, defender_kingdom_id as d, region_id from battles
+     where season_id = $1 and kind = 'march' and attacker_kingdom_id is not null`,
+    [seasonId],
+  );
+  const away = (f: { a: string; region_id: string }) =>
+    isleOf(f.region_id) >= 0 && isleOf(f.region_id) !== isleOf(home.get(f.a) ?? null);
+  const pvp = fights.filter((f) => f.d);
+  console.log(`  seats: ${seats.join(' ')}`);
+  console.log(
+    `  battles on another island: ${fights.filter(away).length}, vs players ${pvp.filter(away).length} of ${pvp.length}`,
+  );
+}

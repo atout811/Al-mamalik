@@ -15,6 +15,7 @@ export * from './army/training.ts';
 export * from './battle/index.ts';
 export * from './map/mapgenV2.ts';
 export * from './map/mapgenKingdoms.ts';
+export * from './map/mapgenIslands.ts';
 export * from './config/landmarks.ts';
 export * from './map/landmarks.ts';
 export * from './season/landmarks.ts';

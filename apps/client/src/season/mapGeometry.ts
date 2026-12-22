@@ -18,13 +18,28 @@ const WOBBLE = [
   [11, 0.3, 0.006],
 ] as const;
 
+export interface Coast {
+  readonly line: readonly Pt[];
+  /** A point inside, from which the whole outline can be seen. */
+  readonly centre: Pt;
+}
+
+/** A road over the sea between the shores of regions `a` and `b`. */
+export interface Bridge {
+  readonly a: number;
+  readonly b: number;
+  readonly from: Pt;
+  readonly to: Pt;
+}
+
 export interface SeasonGeometry {
   /** World is a square of this many units. */
   readonly size: number;
   readonly centre: Pt;
   /** Coast radius at an angle. */
   readonly coastAt: (angle: number) => number;
-  readonly coast: readonly Pt[];
+  /** The outline of every land: one on most maps, one per island on the islands map. */
+  readonly coasts: readonly Coast[];
   readonly centres: readonly Pt[];
   readonly cells: readonly (readonly Pt[])[];
   /** Index of the region whose territory holds the point, or null at sea. */
@@ -33,6 +48,8 @@ export interface SeasonGeometry {
   readonly land?: { readonly w: number; readonly h: number };
   /** Prototype "kingdoms" map: curved borders, headlands and bays, painted ridges. */
   readonly kingdoms?: true;
+  /** Only on the islands map (`islandsGeometry.ts`). */
+  readonly bridges?: readonly Bridge[];
 }
 
 /** World size for a map of `count` regions: keeps neighbouring centres about REGION_SPACING apart. */
@@ -77,7 +94,7 @@ export function buildSeasonGeometry(points: readonly { x: number; y: number }[])
     size,
     centre: [c, c],
     coastAt,
-    coast,
+    coasts: [{ line: coast, centre: [c, c] }],
     centres,
     cells,
     regionAt: (x, y) =>
@@ -88,7 +105,7 @@ export function buildSeasonGeometry(points: readonly { x: number; y: number }[])
 }
 
 /** Area centre of a polygon; null when it has no area. */
-function centroid(poly: readonly Pt[]): Pt | null {
+export function centroid(poly: readonly Pt[]): Pt | null {
   let a = 0;
   let x = 0;
   let y = 0;
@@ -129,6 +146,59 @@ export const turnOf = (poly: readonly Pt[]): number =>
     }, 0),
   ) || 1;
 
+/** One smooth warp for a land whose regions are `step` apart, and its inverse. Borders and taps both go through it. */
+export function bender(step: number, turn: number) {
+  // Two gentle waves, scaled to a region: small enough that the bend never folds over itself.
+  const [k1, k2] = [(2 * Math.PI) / (1.35 * step), (2 * Math.PI) / (0.52 * step)];
+  const [a1, a2] = [0.07 * step, 0.02 * step];
+  const bend = ([x, y]: Pt): Pt => [
+    x + a1 * Math.sin(k1 * y + turn * 3) + a2 * Math.sin(k2 * y + k1 * x + 1.7),
+    y + a1 * Math.sin(k1 * x + turn * 5 + 2) + a2 * Math.sin(k2 * x - k1 * y + 4.1),
+  ];
+  const unbend = (q: Pt): Pt => {
+    let p = q;
+    for (let i = 0; i < 12; i++) {
+      const b = bend(p);
+      p = [p[0] + q[0] - b[0], p[1] + q[1] - b[1]];
+    }
+    return p;
+  };
+  return { bend, unbend };
+}
+
+/** Voronoi cells of `unit` cut by a coast (`shore` = its radius at an angle), as world outlines. */
+export function landCells(
+  delaunay: Delaunay<Pt>,
+  unit: readonly Pt[],
+  shore: (angle: number) => number,
+  world: (p: Pt) => Pt,
+  step: number,
+): Pt[][] {
+  const clamp = ([x, y]: Pt): Pt => {
+    const d = Math.hypot(x, y);
+    const r = shore(Math.atan2(y, x));
+    return d <= r ? [x, y] : [(x * r) / d, (y * r) / d];
+  };
+  const voronoi = delaunay.voronoi([-1.2, -1.2, 1.2, 1.2]);
+  return unit.map((_, i) => {
+    const poly = voronoi.cellPolygon(i) ?? [];
+    const out: Pt[] = [];
+    for (let k = 0; k + 1 < poly.length; k++) {
+      const [ax, ay] = poly[k] as Pt;
+      const [bx, by] = poly[k + 1] as Pt;
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (step / 18)));
+      for (let s = 0; s < n; s++) {
+        const p: Pt = [ax + ((bx - ax) * s) / n, ay + ((by - ay) * s) / n];
+        const q = clamp(p);
+        // An edge that runs out at sea lands on a neighbour's shore: that stretch is not this region's.
+        if ((q[0] !== p[0] || q[1] !== p[1]) && delaunay.find(q[0], q[1]) !== i) continue;
+        out.push(world(q));
+      }
+    }
+    return out;
+  });
+}
+
 /** Regions of the kingdoms map are drawn this much larger: a few big places instead of many small ones. */
 const KINGDOMS_SPACING = 1.45;
 /** Three wide wedges, or 15 and more narrow ones, leave thin regions: those worlds are larger, so every region keeps
@@ -154,51 +224,15 @@ export function buildKingdomsGeometry(
   const cap = unit[points.findIndex((p) => p.isCapital)] ?? [1, 0];
   const turn = Math.atan2(cap[1], cap[0]);
   const step = Math.sqrt(Math.PI / Math.max(1, points.length));
-  // Two gentle waves, scaled to a region: small enough that the bend never folds over itself.
-  const [k1, k2] = [(2 * Math.PI) / (1.35 * step), (2 * Math.PI) / (0.52 * step)];
-  const [a1, a2] = [0.07 * step, 0.02 * step];
-  const bend = ([x, y]: Pt): Pt => [
-    x + a1 * Math.sin(k1 * y + turn * 3) + a2 * Math.sin(k2 * y + k1 * x + 1.7),
-    y + a1 * Math.sin(k1 * x + turn * 5 + 2) + a2 * Math.sin(k2 * x - k1 * y + 4.1),
-  ];
-  const unbend = (q: Pt): Pt => {
-    let p = q;
-    for (let i = 0; i < 12; i++) {
-      const b = bend(p);
-      p = [p[0] + q[0] - b[0], p[1] + q[1] - b[1]];
-    }
-    return p;
-  };
+  const { bend, unbend } = bender(step, turn);
   const world = (p: Pt): Pt => {
     const [x, y] = bend(p);
     return [c + x * R * KINGDOMS_NARROW, c + y * R];
   };
   const shore = (a: number) =>
     kingdomsCoast(players, a - turn) * (0.97 + 0.02 * Math.sin(7 * a + turn) + 0.012 * Math.sin(17 * a + 2));
-  const clamp = ([x, y]: Pt): Pt => {
-    const d = Math.hypot(x, y);
-    const r = shore(Math.atan2(y, x));
-    return d <= r ? [x, y] : [(x * r) / d, (y * r) / d];
-  };
   const delaunay = Delaunay.from(unit);
-  const voronoi = delaunay.voronoi([-1.2, -1.2, 1.2, 1.2]);
-  const cells = unit.map((_, i) => {
-    const poly = voronoi.cellPolygon(i) ?? [];
-    const out: Pt[] = [];
-    for (let k = 0; k + 1 < poly.length; k++) {
-      const [ax, ay] = poly[k] as Pt;
-      const [bx, by] = poly[k + 1] as Pt;
-      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (step / 18)));
-      for (let s = 0; s < n; s++) {
-        const p: Pt = [ax + ((bx - ax) * s) / n, ay + ((by - ay) * s) / n];
-        const q = clamp(p);
-        // An edge that runs out at sea lands on a neighbour's shore: that stretch is not this region's.
-        if ((q[0] !== p[0] || q[1] !== p[1]) && delaunay.find(q[0], q[1]) !== i) continue;
-        out.push(world(q));
-      }
-    }
-    return out;
-  });
+  const cells = landCells(delaunay, unit, shore, world, step);
   const coast: Pt[] = [];
   for (let k = 0; k < 480; k++) {
     const a = (k / 480) * Math.PI * 2;
@@ -223,7 +257,7 @@ export function buildKingdomsGeometry(
     size,
     centre: [c, c],
     coastAt,
-    coast,
+    coasts: [{ line: coast, centre: [c, c] }],
     // Buildings stand in the middle of the land as drawn, not on the point that generated it.
     centres: cells.map((cell, i) => centroid(cell) ?? world(unit[i] as Pt)),
     cells,
@@ -286,6 +320,9 @@ export interface PlacedLabel {
   compact: boolean;
 }
 
+/** Tries to seat the names of a full room, with whole names and then with short ones. */
+const ROUNDS = 8;
+
 /** Spots in rows of one label height, outwards first (open sea), then over the land. */
 function stepsFrom(lab: LabelBox, w: number, [cx, cy]: Pt): [number, number][] {
   const d = Math.hypot(lab.x - cx, lab.y - cy) || 1;
@@ -313,16 +350,20 @@ export function placeLabels(
   lift = 30,
   /** Many kingdoms: keep off every flag, and step away from or towards this point until there is room. */
   around: Pt | null = null,
+  /** Screen boxes no chip may cover (the castle and the towers). */
+  keep: readonly { l: number; r: number; t: number; b: number }[] = [],
 ): PlacedLabel[] {
-  const placed: { l: number; r: number; t: number; b: number }[] = around
-    ? labels.map(({ x, y }) => ({ l: x - 5, r: x + 17, t: y - 24, b: y + 3 }))
-    : [];
+  const placed = [
+    ...keep,
+    ...(around ? labels.map(({ x, y }) => ({ l: x - 5, r: x + 17, t: y - 24, b: y + 3 })) : []),
+  ];
   const fits = (x: number, y: number, w: number, h: number) => {
     const box = { l: x - w / 2 - gap, r: x + w / 2 + gap, t: y - h / 2 - gap, b: y + h / 2 + gap };
     if (box.l < 0 || box.r > view.w || box.t < view.top || box.b > view.h - view.bottom) return null;
     return placed.some((p) => box.l < p.r && box.r > p.l && box.t < p.b && box.b > p.t) ? null : box;
   };
-  return labels.map((lab) => {
+  const start = placed.length;
+  const place = (lab: LabelBox & { compactW: number }, short = false): PlacedLabel => {
     const spots = (w: number): [number, number][] => [
       [lab.x, lab.y + lab.h / 2 + 6],
       [lab.x, lab.y - lift - lab.h / 2],
@@ -330,11 +371,17 @@ export function placeLabels(
       [lab.x + w / 2 + 14, lab.y - 6],
       ...(around ? stepsFrom(lab, w, around) : []),
     ];
-    for (const [compact, w] of [
+    const sizes = [
       [false, lab.w],
       [true, lab.compactW],
-    ] as const) {
-      for (const [x, y] of spots(w)) {
+    ] as const;
+    // In a full room a short name beside its flag beats the whole name far from it.
+    const near = around ? 14 : Infinity;
+    const tries = sizes
+      .slice(short ? 1 : 0)
+      .map(([compact, w]) => ({ compact, w, at: spots(w).slice(0, near) }));
+    for (const { compact, w, at } of tries) {
+      for (const [x, y] of at) {
         const box = fits(x, y, w, lab.h);
         if (box) {
           placed.push(box);
@@ -344,18 +391,39 @@ export function placeLabels(
     }
     if (around) {
       // Nothing free beside the flag: the nearest free place on the screen, so no name ever covers another.
-      const free: [number, number][] = [];
-      for (let y = view.top + lab.h; y < view.h - view.bottom; y += 6)
-        for (let x = lab.compactW / 2 + gap; x < view.w; x += 6) free.push([x, y]);
-      free.sort((a, b) => Math.hypot(a[0] - lab.x, a[1] - lab.y) - Math.hypot(b[0] - lab.x, b[1] - lab.y));
-      for (const [x, y] of free) {
-        const box = fits(x, y, lab.compactW, lab.h);
-        if (!box) continue;
-        placed.push(box);
-        return { x, y, compact: true };
+      let best: { x: number; y: number; box: NonNullable<ReturnType<typeof fits>> } | null = null;
+      let least = Infinity;
+      for (let y = view.top + lab.h; y < view.h - view.bottom; y += 8)
+        for (let x = lab.compactW / 2 + gap; x < view.w; x += 8) {
+          const d = Math.hypot(x - lab.x, y - lab.y);
+          const box = d < least ? fits(x, y, lab.compactW, lab.h) : null;
+          if (box) [least, best] = [d, { x, y, box }];
+        }
+      if (best) {
+        placed.push(best.box);
+        return { x: best.x, y: best.y, compact: true };
       }
     }
     const [x, y] = spots(lab.compactW)[0] as [number, number];
     return { x: Math.min(view.w - lab.compactW / 2, Math.max(lab.compactW / 2, x)), y, compact: true };
-  });
+  };
+  if (!around) return labels.map((lab) => place(lab));
+  // A full room: whoever ended up far from their flag chooses first next time. Keep the best of a few rounds.
+  const first = labels.map((_, i) => i);
+  let order = first;
+  let best: PlacedLabel[] = [];
+  let least = Infinity;
+  for (let round = 0; round < 2 * ROUNDS; round++) {
+    // The second half uses short names only: they win when whole names push someone off their land.
+    if (round === ROUNDS) order = first;
+    placed.length = start;
+    const got: PlacedLabel[] = [];
+    for (const i of order) got[i] = place(labels[i] as (typeof labels)[number], round >= ROUNDS);
+    const away = got.map((p, i) => Math.hypot(p.x - (labels[i]?.x ?? 0), p.y - (labels[i]?.y ?? 0)));
+    const cost = away.reduce((sum, d) => sum + d * d, 0) + got.filter((p) => p.compact).length * 600;
+    if (cost < least) [least, best] = [cost, got];
+    const worst = away.indexOf(Math.max(...away));
+    order = [worst, ...order.filter((i) => i !== worst)];
+  }
+  return best;
 }
