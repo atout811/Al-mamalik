@@ -100,11 +100,12 @@ Taken from the Tiny Swords art so UI and world match. Exact values go into a the
 | Gain              | `#2e6a3a`                              | production, gains                    |
 | Neutral / bandits | pack black units `#56657e`             | bandits, unowned land                |
 
-**Player colours (12):** blue `#3d8aa6`, red `#c8544a`, yellow `#c9a83d`, purple `#9a68a3`, green `#5a9a4a`,
-orange `#d9823b`, pink `#d06a96`, teal `#2f9e8f`, navy `#4a5fa8`, lime `#9bb83a`, wine `#8a2f45`,
-brown `#8a5a3a`. The pack ships only blue, red, yellow, purple and black sprites, and black is kept for bandits.
-The other 8 colours are made by a
-**palette-swap shader** on the nearest base sprite (the mockup fakes this with CSS filters). A player's colour is
+**Player colours (20, owner-approved 2026-12-22):** blue `#0067c3`, red `#d8362e`, yellow `#ffe24b`, purple `#7b3398`,
+green `#00892d`, orange `#ff9039`, pink `#ff94ea`, turquoise `#00acbe`, navy `#0e1379`, mint `#7fde79`, wine `#5f002b`,
+brown `#784b00`; from the 13th player: white `#fffcf5`, sky `#41f1ff`, olive `#a28800`, dark green `#004400`, magenta
+`#d12a92`, lavender `#938cff`, black `#0e1419`, dusty rose `#ccb8b2`. Colours 13 to 20 reuse the first 8 symbols with
+the ink inverted. The pack's black sprites are kept for bandits. Every player's colour is made by a
+**palette swap** of the blue sprite, so buildings and soldiers match the flag. A player's colour is
 used for: region border band and tint, castle/house/tower, soldiers, nameplate ribbon, flag. Each player also needs a
 **second cue besides colour** (flag shape or symbol) so close colours and colour-blind players still work.
 
@@ -195,7 +196,7 @@ paper with a gold rim: a bubble above the bottom nav on the map, and a strip pin
 
 ## Assets we still need
 
-- Palette-swap shader for 8 extra player colours, plus a second identity cue per player (flag symbol).
+- Palette-swap shader for the player colours, plus a second identity cue per player (flag symbol).
 - Farm field sprite (drawn in code in the mockup), iron mine, a clearer gold vein.
 - Mountains / raised land. The tileset's cliff tiles need work to use.
 - Bridge over rivers, and a ford for the arena.
@@ -213,7 +214,7 @@ paper with a gold rim: a bubble above the bottom nav on the map, and a strip pin
 - The map is one continuous landmass with region borders, not islands.
 - Regions show their sites as animated painted sprites with ★ richness.
 - Two map zooms: close (my land, sites) and far (whole room, flags, politics, fog).
-- 12 player colours via palette swap. Names are visible on regions and flags.
+- 20 player colours via palette swap. Names are visible on regions and flags.
 - Region card is a bottom sheet with sites, free slots, defence, last event and actions.
 - Battles: 12v12 single chibi fighters on a `7×10` diagonal hex arena (`sim_version: 11/12`), 7 characters, region's
   terrain sets the painted arena and symmetric unit modifiers, replay with reason card and a WhatsApp share button.

@@ -1188,3 +1188,12 @@ Hesham saw the pictures and the bot comparison and approved it ("اعتمد"). I
 - This replaces the direct bridge between two islands. The bridges to the castle do not change.
 - The trial of more points for a tower away from home is closed: it changed nothing with bots, so it is not in the game.
 - Real rooms keep the round map until he approves the switch.
+
+## 2026-12-22 — Twenty player colours that stand apart (owner decision)
+
+Hesham asked for every player's colour to be distinct, saw the before and after picture and approved it ("اعتمد"):
+
+- All 20 colours are new, the first 12 included. The list is in `docs/visual-language.md`.
+- Buildings take the same colour as the flag, for every player.
+- The symbol on the flag stays as the second cue.
+- This applies to every room once merged, whatever its size.
