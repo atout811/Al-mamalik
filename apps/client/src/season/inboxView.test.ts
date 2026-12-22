@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { InboxItemView, InboxView } from '@mamalik/shared';
+import { inboxText, type InboxItemView, type InboxView } from '@mamalik/shared';
 import type { JournalEntry } from '../api.ts';
+import { arDigits } from '../digits.ts';
 import { activeWarning, battleRegion, bellBadge, sheetPlan, stackOf, STACK_MAX } from './inboxView.ts';
 import { entryLines, journalSheet, type JournalUi } from './journalCard.ts';
 
@@ -54,6 +55,27 @@ describe('inbox sheet', () => {
     expect(activeWarning(warning, ['a'])).toBe(true);
     expect(activeWarning(warning, [])).toBe(false);
   });
+  it('opens the region of a landmark card and says who took it', () => {
+    const news: InboxItemView = {
+      id: 'l',
+      kind: 'landmark',
+      createdAt: 1,
+      data: {
+        event: 'taken',
+        landmark: 'tower',
+        regionId: 't',
+        regionName: 'الواحة',
+        byName: 'كريم',
+        fromName: null,
+      },
+    };
+    expect(battleRegion(news, ['t'])).toBe('t');
+    expect(stackOf(view([news]))).toEqual({ shown: [], more: 1 });
+    expect(inboxText(news)).toEqual({
+      title: 'مملكة كريم خدت برج الواحة',
+      detail: `${arDigits(8)} نقط كل ليلة، من قطاع الطرق`,
+    });
+  });
   it('has loading and empty states, and "تمام على الكل" only for more than one card', () => {
     expect(sheetPlan(null, false).state).toBe('loading');
     expect(sheetPlan(view([]), true).state).toBe('empty');
@@ -98,6 +120,19 @@ describe('journal sheet', () => {
     copy: noop,
     onClose: noop,
     ...over,
+  });
+  it('tells a landmark once, on its own line', () => {
+    const lines = entryLines(
+      entry({
+        changes: [{ regionName: 'القلعة الكبرى', fromName: null, toName: 'كريم', landmark: 'castle' }],
+        castlePowers: [{ name: 'كريم', power: 'post' }],
+      }),
+    );
+    expect(lines.slice(0, 2)).toEqual([
+      '🚩 مملكة كريم خدت القلعة من قطاع الطرق',
+      '✨ مملكة كريم اختارت قوة البريد من القلعة',
+    ]);
+    expect(lines.join()).not.toContain('القلعة الكبرى');
   });
   it('has an empty state before the first 09:00', () => {
     expect(JSON.stringify(journalSheet([], null, ui()))).toContain('الساعة ٩ الصبح');

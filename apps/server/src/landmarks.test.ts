@@ -1,9 +1,17 @@
 /** Landmark seasons (trial, 2026-12-22): the reading, the castle's seal and powers, and the last night. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { castleOpensAt, type LandmarksView, type SeasonMapView } from '@mamalik/shared';
+import {
+  castleOpensAt,
+  journalLandmarkLines,
+  type InboxLandmarkData,
+  type JournalData,
+  type LandmarksView,
+  type SeasonMapView,
+} from '@mamalik/shared';
 import { buildApp } from './app.ts';
 import { activeCastlePower, landmarkTaken, readLandmarks } from './services/landmarks.ts';
+import { completeJournal } from './services/journal.ts';
 import { awardObjective, completeScoreRead } from './services/scoreV6.ts';
 import { completeSeasonEnd } from './services/seasonEnd.ts';
 import { createTestDb, type TestDb } from './test/testDb.ts';
@@ -214,6 +222,47 @@ describe('landmark season', () => {
     await own(castle, 1, clock);
     expect(await activeCastlePower(db, kingdoms[0] ?? '', clock)).toBeNull();
     expect((await view(0)).sightings).toBeUndefined();
+  });
+
+  it('tells everyone else who took a landmark and which power was announced', async () => {
+    const news = async (who: number) =>
+      (
+        await db.query<{ data: InboxLandmarkData }>(
+          `select data from inbox_items where kingdom_id = $1 and kind = 'landmark' order by created_at, ref`,
+          [kingdoms[who]],
+        )
+      ).map((r) => r.data);
+    await own(castle, 1, NIGHT - 6 * HOUR);
+    await db.query('update regions set owner_kingdom_id = $2 where id = $1', [castle, kingdoms[0]]);
+    // A retried event tells nobody twice.
+    for (let i = 0; i < 2; i++) await landmarkTaken(db, castle, NIGHT - 5 * HOUR, kingdoms[1]);
+    expect(await news(0)).toMatchObject([{ byName: 'لاعب1', fromName: null }]); // only the earlier capture
+    expect(await news(1)).toEqual([]); // lost it: the battle card says so
+    expect(await news(2)).toMatchObject([
+      { event: 'taken', landmark: 'castle', regionId: castle, byName: 'لاعب1', fromName: null },
+      { event: 'taken', landmark: 'castle', regionId: castle, byName: 'لاعب0', fromName: 'لاعب1' },
+    ]);
+    await read(NIGHT);
+    clock = NIGHT + HOUR;
+    expect((await post('landmarks/power', { power: 'market' })).statusCode).toBe(200);
+    expect((await news(1)).at(-1)).toMatchObject({ event: 'power', power: 'market', byName: 'لاعب0' });
+    expect(await news(0)).toHaveLength(1);
+
+    await db.query(
+      `insert into battles (season_id, region_id, attacker_kingdom_id, defender_kingdom_id, kind, goal, result, seed, sim_version, log, effect, fought_at)
+       values ($1, $2, $3, $4, 'march', 'occupy', 'attacker', 1, 13, '{}'::jsonb, '{"occupied":true}'::jsonb, $5)`,
+      [seasonId, castle, kingdoms[0], kingdoms[1], new Date(NIGHT - 5 * HOUR).toISOString()],
+    );
+    await db.transaction((tx) => completeJournal(tx, { seasonId }, NIGHT + 11 * HOUR));
+    const [entry] = await db.query<{ data: JournalData }>(
+      `select data from chronicle_entries where season_id = $1 and kind = 'daily' order by published_at desc limit 1`,
+      [seasonId],
+    );
+    expect(entry && journalLandmarkLines(entry.data)).toEqual([
+      '🚩 مملكة لاعب0 خدت القلعة من مملكة لاعب1',
+      '✨ مملكة لاعب0 اختارت قوة السوق من القلعة',
+    ]);
+    expect(JSON.stringify(entry?.data.battles)).not.toContain('source');
   });
 
   it('sets a cut of other purchases aside and pays it when the castle falls', async () => {

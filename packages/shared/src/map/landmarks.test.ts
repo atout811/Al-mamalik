@@ -3,6 +3,7 @@ import { LANDMARKS } from '../config/landmarks.ts';
 import {
   castleOpensAt,
   heldLongEnough,
+  landmarkLabel,
   landmarkPoints,
   marketCut,
   seasonHasLandmarks,
@@ -70,6 +71,8 @@ describe('landmark places', () => {
 describe('landmark rules', () => {
   it('pays the best landmark in full, the second at half and no third', () => {
     expect(landmarkPoints([])).toBe(0);
+    expect(landmarkLabel('tower', 'الواحة')).toBe('برج الواحة');
+    expect(landmarkLabel('tower', 'برج العنبر')).toBe('برج العنبر');
     expect(landmarkPoints(['tower'])).toBe(8);
     expect(landmarkPoints(['tower', 'castle'])).toBe(16);
     expect(landmarkPoints(['tower', 'castle', 'tower'])).toBe(16);

@@ -121,6 +121,27 @@ describe('formatGroupJournal', () => {
     // Digits in the text are Arabic-Indic only (links excepted).
     expect(text.replace(/https?:\S+/g, '')).not.toMatch(/[0-9]/);
   });
+  it('tells the landmarks first and never twice', () => {
+    const text = formatGroupJournal(
+      {
+        ...data,
+        changes: [
+          ...data.changes,
+          { regionName: 'القلعة الكبرى', fromName: null, toName: 'كريم', landmark: 'castle' },
+        ],
+        walkovers: [{ regionName: 'الواحة', attackerName: 'سيف', defenderName: 'منى', landmark: 'tower' }],
+        castlePowers: [{ name: 'كريم', power: 'lighthouse' }],
+      },
+      '',
+    );
+    expect(text).toContain(
+      '🚩 مملكة كريم خدت القلعة من قطاع الطرق\n🚩 مملكة سيف خدت برج الواحة من مملكة منى من غير معركة\n✨ مملكة كريم اختارت قوة المنارة من القلعة',
+    );
+    expect(text).not.toContain('• القلعة الكبرى');
+    expect(text).not.toContain('اتاخدت من غير معركة');
+    expect(text.indexOf('🚩')).toBeLessThan(text.indexOf('• وادي النيل'));
+  });
+
   it('Combat V6: terrain, core loot, shielded loot, walkovers and the objective points of the day', () => {
     const b = data.battles[0] as JournalBattle;
     const text = formatGroupJournal(

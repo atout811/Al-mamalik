@@ -9,7 +9,9 @@ export const isBattle = (i: InboxItemView): i is Extract<InboxItemView, { kind: 
 
 /** Only trust an explicit ID that is present on this season's map. */
 export const battleRegion = (i: InboxItemView, regionIds: readonly string[]): string | null =>
-  isBattle(i) && i.data.regionId && regionIds.includes(i.data.regionId) ? i.data.regionId : null;
+  (isBattle(i) || i.kind === 'landmark') && i.data.regionId && regionIds.includes(i.data.regionId)
+    ? i.data.regionId
+    : null;
 
 /** A warning is actionable only while its army is still in the map's live warnings. */
 export const activeWarning = (i: InboxItemView, warningArmyIds: readonly string[]): boolean =>

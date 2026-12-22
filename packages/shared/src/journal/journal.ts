@@ -4,6 +4,8 @@
  * `chronicle_entries.data`, the text is rebuilt from it with the app's link base.
  */
 import type { DailyDecree } from '../config/decrees.ts';
+import { CASTLE_POWER_AR, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
+import { landmarkLabel } from '../season/landmarks.ts';
 import { JOURNAL_SCORE } from '../config/points.ts';
 import { JOURNAL_LOCAL_HOUR, JOURNAL_TOP_ITEMS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
@@ -78,6 +80,8 @@ export interface JournalWalkover {
   readonly attackerName: string;
   /** Null = bandits. */
   readonly defenderName: string | null;
+  /** The region holds the castle or a tower. */
+  readonly landmark?: LandmarkKind;
 }
 
 export interface JournalRegionChange {
@@ -85,6 +89,8 @@ export interface JournalRegionChange {
   /** Null = bandits. */
   readonly fromName: string | null;
   readonly toName: string;
+  /** The region holds the castle or a tower. */
+  readonly landmark?: LandmarkKind;
 }
 
 export interface JournalScoreRow {
@@ -117,6 +123,8 @@ export interface JournalData {
   readonly walkovers?: readonly JournalWalkover[];
   /** Combat V6 only: objective points each kingdom earned in the window (highest first). */
   readonly objectives?: readonly { name: string; points: number }[];
+  /** Landmark seasons: the castle powers announced in the window. */
+  readonly castlePowers?: readonly { name: string; power: CastlePower }[];
   /** The biggest fights of the window, most casualties first (at most JOURNAL_TOP_ITEMS). */
   readonly battles: readonly JournalBattle[];
   /** How many battles there were in all. */
@@ -233,6 +241,28 @@ export function journalPoliticsLines(data: JournalData): string[] {
   return lines;
 }
 
+/** The castle and the towers: who took them, and the powers announced. Their regions are left out of the other lists. */
+export function journalLandmarkLines(data: JournalData): string[] {
+  const from = (name: string | null) => (name ? kingdom(name) : 'قطاع الطرق');
+  return [
+    ...data.changes.flatMap((c) =>
+      c.landmark
+        ? [`🚩 ${kingdom(c.toName)} خدت ${landmarkLabel(c.landmark, c.regionName)} من ${from(c.fromName)}`]
+        : [],
+    ),
+    ...(data.walkovers ?? []).flatMap((w) =>
+      w.landmark
+        ? [
+            `🚩 ${kingdom(w.attackerName)} خدت ${landmarkLabel(w.landmark, w.regionName)} من ${from(w.defenderName)} من غير معركة`,
+          ]
+        : [],
+    ),
+    ...(data.castlePowers ?? []).map(
+      (p) => `✨ ${kingdom(p.name)} اختارت قوة ${CASTLE_POWER_AR[p.power]} من القلعة`,
+    ),
+  ];
+}
+
 /** The message for the WhatsApp group: public facts only. */
 export function formatGroupJournal(data: JournalData, linkBase: string): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${arabicDigits(data.dayNumber)}`, ''];
@@ -254,17 +284,22 @@ export function formatGroupJournal(data: JournalData, linkBase: string): string 
     if (rest > 0) lines.push(`معارك تانية في اليوم: ${arabicDigits(rest)}`);
   }
 
-  if (data.changes.length > 0) {
+  const landmarks = journalLandmarkLines(data);
+  if (landmarks.length) lines.push('', ...landmarks);
+
+  const changes = data.changes.filter((c) => !c.landmark);
+  if (changes.length > 0) {
     lines.push('', '🏰 أقاليم غيرت إيدها:');
-    for (const c of data.changes)
+    for (const c of changes)
       lines.push(
         `• ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,
       );
   }
 
-  if (data.walkovers?.length) {
+  const walkovers = (data.walkovers ?? []).filter((w) => !w.landmark);
+  if (walkovers.length) {
     lines.push('', '🏳️ اتاخدت من غير معركة:');
-    for (const w of data.walkovers)
+    for (const w of walkovers)
       lines.push(
         `• ${w.regionName}: ${kingdom(w.attackerName)} دخلتها من غير معركة${w.defenderName ? ` (كانت ${kingdom(w.defenderName)})` : ''}`,
       );

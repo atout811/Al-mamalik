@@ -17,6 +17,7 @@ import {
   seasonHasLandmarks,
   seasonSettingsFrom,
   type CastlePower,
+  type InboxLandmarkData,
   type LandmarkKind,
   type LandmarksView,
   type SeasonMapV2,
@@ -25,6 +26,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
+import { addInbox } from './inbox.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 
 const iso = (t: UtcMillis) => new Date(t).toISOString();
@@ -73,7 +75,12 @@ async function payMarketIncome(
 }
 
 /** A region changed hands: the hold starts over, and a lost castle takes its power with it. */
-export async function landmarkTaken(tx: Queryable, regionId: string, at: UtcMillis): Promise<void> {
+export async function landmarkTaken(
+  tx: Queryable,
+  regionId: string,
+  at: UtcMillis,
+  previousOwnerId: string | null = null,
+): Promise<void> {
   const [row] = await tx.query<{ power_holder_id: string | null; market_income: number }>(
     'select power_holder_id, market_income from season_landmarks where region_id = $1 for update',
     [regionId],
@@ -85,6 +92,47 @@ export async function landmarkTaken(tx: Queryable, regionId: string, at: UtcMill
     [regionId, iso(at)],
   );
   await payMarketIncome(tx, row.power_holder_id, row.market_income, at);
+  const [land] = await tx.query<{ owner: string | null; previous: string | null }>(
+    `select r.owner_kingdom_id as owner, p.name as previous
+     from regions r left join kingdoms p on p.id = $2 where r.id = $1`,
+    [regionId, previousOwnerId],
+  );
+  // The one who lost it already has the battle card.
+  if (land?.owner)
+    await landmarkNews(tx, regionId, land.owner, [previousOwnerId], `taken:${regionId}:${at}`, at, {
+      event: 'taken',
+      fromName: land.previous,
+    });
+}
+
+/** Tells every kingdom of the season but `by` and `except`. A retried event is one card (`addInbox`). */
+async function landmarkNews(
+  tx: Queryable,
+  regionId: string,
+  by: string,
+  except: readonly (string | null)[],
+  ref: string,
+  at: UtcMillis,
+  news: { event: 'taken'; fromName: string | null } | { event: 'power'; power: CastlePower },
+): Promise<void> {
+  const [place] = await tx.query<{ kind: LandmarkKind; name: string; by_name: string; season_id: string }>(
+    `select l.kind, r.name, k.name as by_name, l.season_id from season_landmarks l
+     join regions r on r.id = l.region_id join kingdoms k on k.id = $2 where l.region_id = $1`,
+    [regionId, by],
+  );
+  if (!place) return;
+  const data: InboxLandmarkData = {
+    regionId,
+    regionName: place.name,
+    landmark: place.kind,
+    byName: place.by_name,
+    ...news,
+  };
+  const others = await tx.query<{ id: string }>('select id from kingdoms where season_id = $1', [
+    place.season_id,
+  ]);
+  for (const k of others)
+    if (k.id !== by && !except.includes(k.id)) await addInbox(tx, k.id, 'landmark', ref, data, at);
 }
 
 export interface LandmarkAward {
@@ -193,12 +241,16 @@ export async function chooseCastlePower(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, now);
-    const rows = await tx.query(
+    const [row] = await tx.query<{ region_id: string }>(
       `update season_landmarks set power = $2
        where power_holder_id = $1 and power_until > $3 and power is null returning region_id`,
       [kingdomId, power, iso(now)],
     );
-    if (!rows.length) throw new ApiError(409, 'landmark_power_unavailable');
+    if (!row) throw new ApiError(409, 'landmark_power_unavailable');
+    await landmarkNews(tx, row.region_id, kingdomId, [], `power:${row.region_id}:${now}`, now, {
+      event: 'power',
+      power,
+    });
   });
 }
 

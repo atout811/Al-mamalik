@@ -10,6 +10,14 @@ export const CASTLE_POWERS = ['lighthouse', 'market', 'post'] as const;
 /** lighthouse = see every attack on the road; market = a cut of the others' purchases; post = faster attacks. */
 export type CastlePower = (typeof CASTLE_POWERS)[number];
 
+/** Arabic names, as cards, reports and the journal write them. */
+export const LANDMARK_AR: Readonly<Record<LandmarkKind, string>> = { castle: 'القلعة', tower: 'برج' };
+export const CASTLE_POWER_AR: Readonly<Record<CastlePower, string>> = {
+  lighthouse: 'المنارة',
+  market: 'السوق',
+  post: 'البريد',
+};
+
 export const LANDMARKS = {
   /** Towers by player count. A count that is not here gets the castle only: no fair spots exist for it. */
   towersByPlayers: { 4: 2, 6: 3, 8: 4 } as Readonly<Record<number, number>>,

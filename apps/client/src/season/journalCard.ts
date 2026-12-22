@@ -7,6 +7,7 @@ import {
   arabicDigits,
   finalStandingLine,
   journalBattleLine,
+  journalLandmarkLines,
   journalPoliticsLines,
   type FinalStanding,
   type JournalBattle,
@@ -36,8 +37,8 @@ export function battleRow(b: JournalBattle, onWatch: () => void): Block {
     k: 'row',
     title: journalBattleLine(b, false),
     value: 'إعادة ‹',
-    // The V6 line also names the field and the core rule, so it can wrap to four lines at 360 px.
-    h: journalBattleLine(b, false).length > 60 ? 100 : 72,
+    // Two lines hold about 32 letters at 360 px; the V6 line also names the field and can take four.
+    h: journalBattleLine(b, false).length > 32 ? 100 : 72,
     wrapTitle: true,
     onTap: onWatch,
   };
@@ -45,12 +46,12 @@ export function battleRow(b: JournalBattle, onWatch: () => void): Block {
 
 /** The lines under the battles: region changes, the score table, hero and flop. */
 export function entryLines(e: JournalEntry): string[] {
-  const lines = journalPoliticsLines(e);
-  for (const c of e.changes)
+  const lines = [...journalLandmarkLines(e), ...journalPoliticsLines(e)];
+  for (const c of e.changes.filter((x) => !x.landmark))
     lines.push(
       `🏰 ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,
     );
-  for (const w of e.walkovers ?? [])
+  for (const w of (e.walkovers ?? []).filter((x) => !x.landmark))
     lines.push(
       `🏳️ ${w.regionName}: ${kingdom(w.attackerName)} دخلتها من غير معركة${w.defenderName ? ` (كانت ${kingdom(w.defenderName)})` : ''}`,
     );

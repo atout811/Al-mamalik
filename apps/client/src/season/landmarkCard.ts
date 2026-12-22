@@ -3,11 +3,12 @@
  * gets half, the castle's opening, and its power for the day. Public to everyone, fog or not.
  */
 import {
+  CASTLE_POWER_AR,
+  LANDMARK_AR,
   LANDMARKS,
   landmarkForecast,
   soleLeaderV6,
   type CastlePower,
-  type LandmarkKind,
   type LandmarkView,
   type SeasonMapView,
 } from '@mamalik/shared';
@@ -25,16 +26,14 @@ export interface LandmarkCard {
   readonly blocks: Block[];
 }
 
-const NAME: Readonly<Record<LandmarkKind, string>> = { castle: 'القلعة', tower: 'برج' };
-
 export const CASTLE_POWER_TEXT: Readonly<Record<CastlePower, { name: string; effect: string }>> = {
-  lighthouse: { name: 'المنارة', effect: 'تشوف مين رايح يهاجم مين' },
+  lighthouse: { name: CASTLE_POWER_AR.lighthouse, effect: 'تشوف مين رايح يهاجم مين' },
   market: {
-    name: 'السوق',
+    name: CASTLE_POWER_AR.market,
     effect: `${arDigits(LANDMARKS.market.share * 100)}% من مشتريات الباقي، لحد ${arDigits(LANDMARKS.market.dailyCap)} دهب`,
   },
   post: {
-    name: 'البريد',
+    name: CASTLE_POWER_AR.post,
     effect: `هجومك أسرع ${arDigits(Math.round((LANDMARKS.postSpeed - 1) * 100))}%`,
   },
 };
@@ -58,7 +57,7 @@ const heldText = (ms: number) =>
 
 function heroRow(place: LandmarkView, state: string, color: number | null): Block {
   const h = 104;
-  const name = NAME[place.kind];
+  const name = LANDMARK_AR[place.kind];
   return {
     k: 'custom',
     h,

@@ -1,4 +1,4 @@
-import { LANDMARKS, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
+import { LANDMARK_AR, LANDMARKS, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
 import { SEASON_ERAS } from '../config/eras.ts';
 import { daySpeed, type SeasonClock } from '../time/clock.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
@@ -83,3 +83,11 @@ export function landmarkForecast(
     o.soleLeader,
   );
 }
+
+/** "القلعة", or the tower's region name, with "برج" before it unless the name already starts so. */
+export const landmarkLabel = (kind: LandmarkKind, regionName: string): string =>
+  kind === 'castle'
+    ? LANDMARK_AR.castle
+    : regionName.startsWith(`${LANDMARK_AR.tower} `)
+      ? regionName
+      : `${LANDMARK_AR.tower} ${regionName}`;

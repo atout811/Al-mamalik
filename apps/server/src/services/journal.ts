@@ -21,7 +21,9 @@ import {
   daySpeed,
   seasonSettingsFrom,
   topBattles,
+  type CastlePower,
   type ClashClock,
+  type LandmarkKind,
   type JournalBattle,
   type JournalWalkover,
   v6BattleTerrain,
@@ -120,7 +122,8 @@ async function shareToken(tx: Queryable, battleId: string, playerId: string): Pr
 }
 
 interface BattleFact extends Omit<JournalBattle, 'token'> {
-  attackerPlayerId: string;
+  /** Not published with the battle. */
+  source: { playerId: string; landmark: LandmarkKind | null };
 }
 
 async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, to: UtcMillis) {
@@ -138,12 +141,14 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
     } | null;
     sim_version: number | null;
     terrain: string | null;
+    landmark: LandmarkKind | null;
   }>(
     `select b.id, r.name as region_name, ak.name as attacker_name, ak.player_id as attacker_player,
             dk.name as defender_name, b.result, b.effect, b.log->'summary' as summary,
-            b.sim_version, r.terrain
+            b.sim_version, r.terrain, l.kind as landmark
      from battles b
        join regions r on r.id = b.region_id
+       left join season_landmarks l on l.region_id = r.id
        join kingdoms ak on ak.id = b.attacker_kingdom_id
        left join kingdoms dk on dk.id = b.defender_kingdom_id
      where b.season_id = $1 and b.kind = 'march' and b.fought_at > $2 and b.fought_at <= $3
@@ -160,7 +165,7 @@ async function gatherBattles(tx: Queryable, seasonId: string, from: UtcMillis, t
       battleId: r.id,
       regionName: r.region_name,
       attackerName: r.attacker_name,
-      attackerPlayerId: r.attacker_player,
+      source: { playerId: r.attacker_player, landmark: r.landmark },
       defenderName: r.defender_name,
       attackerWon: r.result === 'attacker',
       occupied: r.effect?.occupied === true,
@@ -184,9 +189,16 @@ async function gatherWalkovers(
   from: UtcMillis,
   to: UtcMillis,
 ): Promise<JournalWalkover[]> {
-  const rows = await tx.query<{ region: string; attacker: string; opponent: string | null }>(
-    `select i.data->>'regionName' as region, k.name as attacker, i.data->>'opponentName' as opponent
+  const rows = await tx.query<{
+    region: string;
+    attacker: string;
+    opponent: string | null;
+    landmark: LandmarkKind | null;
+  }>(
+    `select i.data->>'regionName' as region, k.name as attacker, i.data->>'opponentName' as opponent,
+       l.kind as landmark
      from inbox_items i join kingdoms k on k.id = i.kingdom_id
+       left join season_landmarks l on l.region_id::text = i.data->>'regionId'
      where k.season_id = $1 and i.kind = 'battle' and i.data->>'battleId' is null and i.data->>'role' = 'attacker'
        and i.created_at > $2 and i.created_at <= $3
      order by i.created_at, i.id`,
@@ -196,7 +208,21 @@ async function gatherWalkovers(
     regionName: r.region,
     attackerName: r.attacker,
     defenderName: r.opponent && r.opponent !== 'قطاع الطرق' ? r.opponent : null,
+    ...(r.landmark ? { landmark: r.landmark } : {}),
   }));
+}
+
+/** Landmark seasons: the castle powers announced in the window, from the news cards the others got. */
+async function gatherCastlePowers(tx: Queryable, seasonId: string, from: UtcMillis, to: UtcMillis) {
+  return tx.query<{ name: string; power: CastlePower }>(
+    `select name, power from (
+       select distinct on (i.ref) i.data->>'byName' as name, i.data->>'power' as power, i.created_at
+       from inbox_items i join kingdoms k on k.id = i.kingdom_id
+       where k.season_id = $1 and i.kind = 'landmark' and i.data->>'event' = 'power'
+         and i.created_at > $2 and i.created_at <= $3
+       order by i.ref) p order by created_at`,
+    [seasonId, iso(from), iso(to)],
+  );
 }
 
 /** Combat V6: objective points each kingdom earned in the window, highest first. */
@@ -303,15 +329,21 @@ export async function completeJournal(
     const v6 = await seasonIsCombatV6(tx, seasonId);
     const walkovers = v6 ? await gatherWalkovers(tx, seasonId, windowFrom, firesAt) : [];
     const objectives = v6 ? await gatherObjectives(tx, seasonId, windowFrom, firesAt) : [];
+    const castlePowers = await gatherCastlePowers(tx, seasonId, windowFrom, firesAt);
     const top = topBattles(facts, JOURNAL_TOP_ITEMS);
     const battles: JournalBattle[] = [];
     for (const f of top) {
-      const { attackerPlayerId, ...rest } = f;
-      battles.push({ ...rest, token: await shareToken(tx, f.battleId, attackerPlayerId) });
+      const { source, ...rest } = f;
+      battles.push({ ...rest, token: await shareToken(tx, f.battleId, source.playerId) });
     }
     const changes: JournalRegionChange[] = facts
       .filter((f) => f.attackerWon && f.occupied)
-      .map((f) => ({ regionName: f.regionName, fromName: f.defenderName, toName: f.attackerName }));
+      .map((f) => ({
+        regionName: f.regionName,
+        fromName: f.defenderName,
+        toName: f.attackerName,
+        ...(f.source.landmark ? { landmark: f.source.landmark } : {}),
+      }));
     const { hero, flop } = dayHeroes(facts);
     const data: JournalData = {
       dayNumber:
@@ -324,6 +356,7 @@ export async function completeJournal(
       ranking: await gatherRanking(tx, seasonId, firesAt),
       ...(walkovers.length ? { walkovers } : {}),
       ...(objectives.length ? { objectives } : {}),
+      ...(castlePowers.length ? { castlePowers } : {}),
       hero,
       flop,
     };

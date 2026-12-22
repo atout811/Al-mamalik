@@ -1197,7 +1197,7 @@ async function occupy(
     by,
     iso(until),
   ]);
-  await landmarkTaken(tx, regionId, at);
+  await landmarkTaken(tx, regionId, at, previousOwnerId);
   await tx.query(
     `update region_slots set building = case when level <= 1 then null else building end,
        level = greatest(level - 1, 0) where region_id = $1 and level > 0`,

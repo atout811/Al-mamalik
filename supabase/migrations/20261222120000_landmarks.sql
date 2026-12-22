@@ -15,3 +15,10 @@ create table public.season_landmarks (
 create index season_landmarks_season_idx on public.season_landmarks (season_id);
 create unique index season_landmarks_castle_idx on public.season_landmarks (season_id) where kind = 'castle';
 alter table public.season_landmarks enable row level security;
+
+-- News of the landmarks: one taken, or the castle's power announced.
+alter table public.inbox_items drop constraint inbox_items_kind_check;
+alter table public.inbox_items add constraint inbox_items_kind_check check (kind in (
+  'battle', 'returned', 'warning', 'wages', 'shield', 'scout', 'pact_offer', 'pact_notice',
+  'betrayal', 'season_end', 'agreement', 'landmark'
+));

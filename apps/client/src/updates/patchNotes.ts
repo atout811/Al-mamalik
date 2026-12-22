@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-22-journal-row',
+    date: '2026-12-22',
+    title: 'الجرنال بقى أوضح',
+    items: ['اتصلح سطر المعركة في الجرنال: الكلام الطويل كان بيطلع بره الإطار.'],
+  },
+  {
     id: '2026-12-22-guide',
     date: '2026-12-22',
     title: 'سند هيعلمك اللعبة',

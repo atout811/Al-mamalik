@@ -4,6 +4,8 @@
  * the client draws on each card.
  */
 import { z } from 'zod';
+import { CASTLE_POWER_AR, LANDMARKS, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
+import { landmarkLabel } from '../season/landmarks.ts';
 import type { PactKind } from '../season/politics.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 
@@ -49,6 +51,17 @@ export interface InboxWagesData {
   readonly lost?: number;
 }
 
+/** Public news for every other kingdom: a landmark was taken, or the castle's holder announced a power. */
+export type InboxLandmarkData = {
+  readonly regionId: string;
+  readonly regionName: string;
+  readonly landmark: LandmarkKind;
+  readonly byName: string;
+} & (
+  | { readonly event: 'taken'; /** Null = bandits. */ readonly fromName: string | null }
+  | { readonly event: 'power'; readonly power: CastlePower }
+);
+
 export type InboxItemView =
   | { id: string; kind: 'battle'; createdAt: UtcMillis; data: InboxBattleData }
   | { id: string; kind: 'returned'; createdAt: UtcMillis; data: InboxReturnedData }
@@ -78,6 +91,7 @@ export type InboxItemView =
     }
   | { id: string; kind: 'betrayal'; createdAt: UtcMillis; data: { attackerName: string } }
   | { id: string; kind: 'agreement'; createdAt: UtcMillis; data: { message: string } }
+  | { id: string; kind: 'landmark'; createdAt: UtcMillis; data: InboxLandmarkData }
   | { id: string; kind: 'season_end'; createdAt: UtcMillis; data: { winner: string | null } };
 
 export interface InboxView {
@@ -123,7 +137,25 @@ const pactLabels: Record<PactKind, string> = {
   full: 'تحالف كامل',
 };
 
+const powerEffect: Record<CastlePower, string> = {
+  lighthouse: 'هتشوف كل هجوم ماشي ورايح فين، لحد الحساب الجاي',
+  market: 'هتكسب دهب من مشتريات الباقي، وسعرك مش هيتغير',
+  post: `هجومها أسرع ${digits(Math.round((LANDMARKS.postSpeed - 1) * 100))}%، لحد الحساب الجاي`,
+};
+
 export function inboxText(item: InboxItemView): { title: string; detail: string } {
+  if (item.kind === 'landmark') {
+    const d = item.data;
+    return d.event === 'taken'
+      ? {
+          title: `مملكة ${d.byName} خدت ${landmarkLabel(d.landmark, d.regionName)}`,
+          detail: `${digits(LANDMARKS.points[d.landmark])} ${LANDMARKS.points[d.landmark] > 10 ? 'نقطة' : 'نقط'} كل ليلة، من ${d.fromName ? `مملكة ${d.fromName}` : 'قطاع الطرق'}`,
+        }
+      : {
+          title: `مملكة ${d.byName} اختارت قوة ${CASTLE_POWER_AR[d.power]}`,
+          detail: powerEffect[d.power],
+        };
+  }
   if (item.kind === 'agreement') return { title: item.data.message, detail: '' };
   if (item.kind === 'season_end')
     return { title: 'الموسم خلص', detail: item.data.winner ? `ملك الموسم · ${item.data.winner}` : '' };
