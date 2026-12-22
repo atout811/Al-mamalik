@@ -5,7 +5,7 @@
  * An island is the kingdoms map opened on one side: 4–6 capitals on the outer coast, each with a gate behind it, a
  * border shared with each neighbour, hearts inside, and the island's tower land in the middle, on a bay that faces the
  * castle. The two end borders stand on the points of the bay. Bridges are ordinary roads between neutral lands: tower
- * land to the castle island, and end border to the next island's end border.
+ * land to the castle island, and end border to an islet that the next island's end border also reaches.
  */
 import { ISLANDS_MAP, isleLayout, type IslandsRow } from '../config/mapgenIslands.ts';
 import type { KingdomRole } from '../config/mapgenKingdoms.ts';
@@ -75,6 +75,7 @@ export const nameIslands = <A, B>(x: MapIslands<A>, name: (r: A) => B): MapIslan
   ...x,
   castle: { ...x.castle, region: name(x.castle.region) },
   isles: x.isles.map((i) => ({ ...i, regions: i.regions.map(name) })),
+  islets: x.islets.map((i) => ({ ...i, region: name(i.region) })),
   bridges: x.bridges.map(([a, b]) => [name(a), name(b)] as const),
 });
 
@@ -130,15 +131,19 @@ export function generateIslandsMap(players: number, seed: string): SeasonMapV2 {
   const castle = spots.length;
   spots.push([flip * row.castle.x, flip * row.castle.y]);
   roles.push(null);
+  const islets = row.islets.map(([x, y], i) => {
+    spots.push([flip * x, flip * y]);
+    roles.push(null);
+    return { region: castle + 1 + i, x: flip * x, y: flip * y, r: ISLANDS_MAP.isletRadius };
+  });
   const bridges: Edge[] = isles.flatMap((isle, i) => {
     const next = isles[(i + 1) % isles.length] as (typeof isles)[number];
     const here = isleIndex(isle.players);
+    const islet = castle + 1 + i;
     return [
       pair(isle.regions[here.tower] as number, castle),
-      pair(
-        isle.regions[here.border(isle.players)] as number,
-        next.regions[isleIndex(next.players).border(0)] as number,
-      ),
+      pair(isle.regions[here.border(isle.players)] as number, islet),
+      pair(next.regions[isleIndex(next.players).border(0)] as number, islet),
     ];
   });
   bridges.sort(byIndex);
@@ -177,6 +182,7 @@ export function generateIslandsMap(players: number, seed: string): SeasonMapV2 {
         arms: row.isles.map(({ arm }) => [arm[0] + half, arm[1]] as const),
       },
       isles,
+      islets,
       bridges,
     },
   };
@@ -188,7 +194,7 @@ export function checkIslandsMap(map: SeasonMapV2): string[] {
   const n = map.regions.length;
   const { islands } = map;
   if (!islands) return ['no islands'];
-  if (n !== map.players * 4 + islands.isles.length + 1) bad.push(`region count ${n}`);
+  if (n !== map.players * 4 + islands.isles.length * 2 + 1) bad.push(`region count ${n}`);
   const adj = adjacencyList(n, map.roads);
   if (!isConnected(adj)) bad.push('graph not connected');
   if (new Set(map.regions.map((r) => r.name)).size !== n) bad.push('duplicate region names');

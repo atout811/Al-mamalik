@@ -28,6 +28,7 @@ describe('generateIslandsMap (prototype)', () => {
         ...islands.isles.map((i) =>
           ring((a) => isleCoast(i.players, a) * isleLayout(i.players).scale, i.x, i.y, i.turn),
         ),
+        ...islands.islets.map((i) => ring(() => i.r, i.x, i.y, 0)),
       ];
       lands.forEach((land, i) => {
         for (const p of land) expect(Math.max(...p.map(Math.abs))).toBeLessThan(islands.span / 2);
@@ -72,17 +73,22 @@ describe('generateIslandsMap (prototype)', () => {
     expect((area[0] ?? 0) / mean).toBeGreaterThan(1.1);
   });
 
-  it('puts a tower on every island and the castle on its own, with bridges as ordinary roads', () => {
+  it('puts a tower on every island and islet and the castle on its own, with bridges as ordinary roads', () => {
     for (const players of [10, 13, 20]) {
       const map = withLandmarks(generateIslandsMap, players, 'x');
       const { islands } = map;
       if (!islands) throw new Error('no islands');
-      expect(map.regions.filter((r) => r.landmark === 'tower')).toHaveLength(islands.isles.length);
+      expect(map.regions.filter((r) => r.landmark === 'tower')).toHaveLength(islands.isles.length * 2);
       expect(map.regions[islands.castle.region]?.landmark).toBe('castle');
       const adj = adjacencyList(map.regions.length, map.roads);
       expect(adj[islands.castle.region]).toHaveLength(islands.isles.length);
       const roads = new Set(map.roads.map((e) => e.join(':')));
-      expect(islands.bridges).toHaveLength(islands.isles.length * 2);
+      expect(islands.bridges).toHaveLength(islands.isles.length * 3);
+      // An islet is reached from two islands, never from the same one twice.
+      for (const { region } of islands.islets) {
+        const homes = (adj[region] ?? []).map((r) => islands.isles.findIndex((i) => i.regions.includes(r)));
+        expect(new Set(homes).size).toBe(2);
+      }
       for (const b of islands.bridges) expect(roads.has(b.join(':'))).toBe(true);
     }
   });

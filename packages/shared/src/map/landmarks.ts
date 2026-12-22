@@ -15,13 +15,16 @@ const choose = (items: readonly number[], count: number): number[][] =>
 /**
  * The middle region, plus one tower set where every player has the same distances to the towers, exactly one
  * tower is nearest to each player, and every tower is nearest to exactly two. Null if the map has no such set.
- * On an islands map: the castle island, and one tower on every island.
+ * On an islands map: the castle island, and one tower on every island and on every islet between two.
  */
 export function landmarkSpots(map: SeasonMapV2): LandmarkSpots | null {
   if (map.islands)
     return {
       castle: map.islands.castle.region,
-      towers: map.islands.isles.map((x) => x.regions.at(-1) as number),
+      towers: [
+        ...map.islands.isles.map((x) => x.regions.at(-1) as number),
+        ...map.islands.islets.map((x) => x.region),
+      ],
     };
   const fromMiddle = (r: MapRegionPlan) => Math.hypot(r.x - 0.5, r.y - 0.5);
   const castle = map.regions.reduce((a, b) => (fromMiddle(b) < fromMiddle(a) ? b : a)).index;

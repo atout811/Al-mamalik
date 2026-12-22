@@ -1163,3 +1163,18 @@ Hesham saw the bot comparison and approved it ("اعتمدها وابدأ الك
   night's points (`LANDMARKS.leaderShare`).
 - The card must tell the leader plainly that they get half, and why.
 - The rest of the first-to-last gap is left alone until a season with friends.
+
+## 2026-12-22 — Map shape for 10 to 20 players: islands and bridges (owner decision)
+
+Hesham saw the playable prototype with 10, 15 and 20 players and its bot numbers and approved the shape ("اعتمد"):
+
+- **From 10 players up** the kingdoms map splits into islands of 4 to 6 kingdoms: 2 islands for 10 to 12 players, 3 for
+  13 to 15, 17 and 18, 4 for 16, 19 and 20. Below 10 it stays the one-island kingdoms map.
+- The castle has its own island in the middle; every island has one tower in its middle.
+- **Crossing is by bridge.** A bridge is an ordinary road between neutral lands, so marches, times and warnings work as
+  everywhere else. No naval units. Every island has 3 bridges: to the castle and to the two islands beside it (with 2
+  islands, two bridges join them).
+- Who shares an island is drawn every season.
+- He also approved **trying** more points for a tower away from home. This was approval of a trial, not of the rule;
+  the result is in `docs/progress.md`.
+- Real rooms keep the round map until he approves the switch.

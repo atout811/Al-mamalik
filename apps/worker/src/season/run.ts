@@ -220,6 +220,8 @@ async function printIslands() {
   const away = (f: { a: string; region_id: string }) =>
     isleOf(f.region_id) >= 0 && isleOf(f.region_id) !== isleOf(home.get(f.a) ?? null);
   const pvp = fights.filter((f) => f.d);
+  const cross = pvp.filter((f) => isleOf(home.get(f.a) ?? null) !== isleOf(home.get(f.d ?? '') ?? null));
+  console.log(`  battles between islands: ${cross.length} of ${pvp.length} vs players`);
   console.log(`  seats: ${seats.join(' ')}`);
   console.log(
     `  battles on another island: ${fights.filter(away).length}, vs players ${pvp.filter(away).length} of ${pvp.length}`,

@@ -1,6 +1,6 @@
 /**
  * Prototype "islands and bridges" geometry: every island is a small kingdoms map with its own coast and warp, the
- * castle has an island with a cape towards each of them, and a bridge joins the two nearest shores of a sea road.
+ * castle has an island with a cape towards each of them, an islet lies between neighbours, and a bridge joins the two nearest shores of a sea road.
  */
 import { Delaunay } from 'd3-delaunay';
 import { castleCoast, isleCoast, isleLayout, islePoints, type MapIslands } from '@mamalik/shared';
@@ -24,6 +24,7 @@ interface Land {
   readonly cells: readonly (readonly Pt[])[];
   readonly line: readonly Pt[];
   readonly centre: Pt;
+  readonly single?: true;
   readonly at: (x: number, y: number) => number | null;
 }
 
@@ -76,25 +77,42 @@ export function buildIslandsGeometry(
     };
   });
 
+  /** A land that is one region, with its building in the middle and not pulled towards a cape. */
+  const single = (region: string, x: number, y: number, shore: (a: number) => number): Land => {
+    const own = index.get(region) ?? -1;
+    const at = place(x, y);
+    const line = ring(220, shore).map((p): Pt => [at[0] + p[0] * ISLE_UNITS, at[1] + p[1] * ISLE_UNITS]);
+    return {
+      regions: [own],
+      cells: [line],
+      line,
+      centre: at,
+      single: true,
+      at: (px, py) => {
+        const [u, v] = [(px - at[0]) / ISLE_UNITS, (py - at[1]) / ISLE_UNITS];
+        return Math.hypot(u, v) <= shore(Math.atan2(v, u)) ? own : null;
+      },
+    };
+  };
   const { castle } = islands;
   const middle = place(castle.x, castle.y);
-  const shore = (a: number) =>
-    castleCoast(castle.r, castle.arms, a) * (1 + 0.025 * Math.sin(5 * a + 1) + 0.012 * Math.sin(13 * a));
-  const line = ring(220, shore).map((p): Pt => [
-    middle[0] + p[0] * ISLE_UNITS,
-    middle[1] + p[1] * ISLE_UNITS,
-  ]);
-  const keep = index.get(castle.region) ?? -1;
-  lands.push({
-    regions: [keep],
-    cells: [line],
-    line,
-    centre: middle,
-    at: (x, y) => {
-      const [u, v] = [(x - middle[0]) / ISLE_UNITS, (y - middle[1]) / ISLE_UNITS];
-      return Math.hypot(u, v) <= shore(Math.atan2(v, u)) ? keep : null;
-    },
-  });
+  lands.push(
+    single(
+      castle.region,
+      castle.x,
+      castle.y,
+      (a) =>
+        castleCoast(castle.r, castle.arms, a) * (1 + 0.025 * Math.sin(5 * a + 1) + 0.012 * Math.sin(13 * a)),
+    ),
+    ...islands.islets.map((i, k) =>
+      single(
+        i.region,
+        i.x,
+        i.y,
+        (a) => i.r * (1 + 0.07 * Math.sin(3 * a + 2 * k) + 0.035 * Math.sin(7 * a + k)),
+      ),
+    ),
+  );
 
   const cells: (readonly Pt[])[] = regions.map(() => []);
   const centres: Pt[] = regions.map(() => [0, 0]);
@@ -103,8 +121,7 @@ export function buildIslandsGeometry(
     land.regions.forEach((r, i) => {
       const cell = land.cells[i] ?? [];
       cells[r] = cell;
-      // The castle stands in the middle of its island, not pulled towards a cape.
-      centres[r] = r === keep ? middle : (centroid(cell) ?? land.centre);
+      centres[r] = land.single ? land.centre : (centroid(cell) ?? land.centre);
       landOf.set(r, land);
     });
 
@@ -116,10 +133,15 @@ export function buildIslandsGeometry(
   /** Does the straight way from a building to a point on its shore stay on its own land? */
   const direct = (r: number, p: Pt) => {
     const [x, y] = centres[r] as Pt;
-    return [0.2, 0.4, 0.6, 0.8, 0.92].every(
+    return [0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.86, 0.92, 0.97].every(
       (t) => landOf.get(r)?.at(x + (p[0] - x) * t, y + (p[1] - y) * t) === r,
     );
   };
+  /** Open water all the way between two shores? */
+  const water = (p: Pt, q: Pt) =>
+    [0.15, 0.25, 0.35, 0.5, 0.65, 0.75, 0.85].every((t) =>
+      lands.every((l) => l.at(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t) === null),
+    );
   const bridges = islands.bridges.map(([ia, ib]): Bridge => {
     const [a, b] = [index.get(ia) ?? -1, index.get(ib) ?? -1];
     const [near, far] = [beach(a).filter((p) => direct(a, p)), beach(b).filter((p) => direct(b, p))];
@@ -129,7 +151,7 @@ export function buildIslandsGeometry(
       for (const q of far) {
         // Short, and straight on from one building to the other rather than from a corner of the land.
         const way = 2 * gap(p, q) + gap(centres[a] as Pt, p) + gap(q, centres[b] as Pt);
-        if (way < cost) {
+        if (way < cost && water(p, q)) {
           cost = way;
           best = { from: p, to: q };
         }

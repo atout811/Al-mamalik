@@ -40,6 +40,8 @@ export interface IslandsRow {
     readonly turn: number;
     readonly arm: readonly [number, number];
   }[];
+  /** The islet between each island and the next one, in clear water near both ends. */
+  readonly islets: readonly (readonly [number, number])[];
 }
 
 export const ISLANDS_MAP = {
@@ -49,6 +51,8 @@ export const ISLANDS_MAP = {
   margin: 0.35,
   /** Half width of a castle cape, in radians. */
   armWidth: 0.3,
+  /** Radius of an islet: one region, with room for its tower. */
+  isletRadius: 0.13,
   layout: {
     4: {
       wedge: 0.943,
@@ -106,6 +110,10 @@ export const ISLANDS_MAP = {
         { players: 5, x: 0.187, y: 0.778, turn: 1.331, arm: [1.321, 0.3] },
         { players: 5, x: -0.188, y: -0.777, turn: -1.805, arm: [-1.793, 0.3] },
       ],
+      islets: [
+        [-0.856, 0.204],
+        [0.864, -0.196],
+      ],
     },
     {
       players: 11,
@@ -116,6 +124,10 @@ export const ISLANDS_MAP = {
         { players: 6, x: 0.014, y: 0.827, turn: 1.548, arm: [1.312, 0.3] },
         { players: 5, x: -0.022, y: -0.803, turn: -1.593, arm: [-1.593, 0.3] },
       ],
+      islets: [
+        [-0.878, 0.017],
+        [0.862, -0.023],
+      ],
     },
     {
       players: 12,
@@ -125,6 +137,10 @@ export const ISLANDS_MAP = {
       isles: [
         { players: 6, x: 0.001, y: 0.879, turn: 1.569, arm: [1.806, 0.3] },
         { players: 6, x: -0.001, y: -0.879, turn: -1.572, arm: [-1.81, 0.3] },
+      ],
+      islets: [
+        [-0.837, -0.008],
+        [0.843, -0.008],
       ],
     },
     {
@@ -137,6 +153,11 @@ export const ISLANDS_MAP = {
         { players: 4, x: -0.745, y: -0.897, turn: -2.257, arm: [-2.226, 0.411] },
         { players: 4, x: 0.736, y: -0.287, turn: -0.096, arm: [-0.148, 0.387] },
       ],
+      islets: [
+        [-0.803, -0.1],
+        [0.097, -0.82],
+        [0.577, 0.86],
+      ],
     },
     {
       players: 14,
@@ -148,6 +169,11 @@ export const ISLANDS_MAP = {
         { players: 5, x: 0.706, y: 0.992, turn: 0.941, arm: [1.079, 0.564] },
         { players: 4, x: -0.804, y: 0.085, turn: 3.139, arm: [-3.096, 0.36] },
       ],
+      islets: [
+        [1.395, -0.043],
+        [-0.485, 1.197],
+        [-0.205, -0.503],
+      ],
     },
     {
       players: 15,
@@ -158,6 +184,11 @@ export const ISLANDS_MAP = {
         { players: 5, x: 0.801, y: 1.01, turn: 1.097, arm: [0.995, 0.593] },
         { players: 5, x: -0.885, y: -0.061, turn: -3.09, arm: [-2.96, 0.693] },
         { players: 5, x: 0.888, y: -0.985, turn: -1.004, arm: [-0.913, 0.596] },
+      ],
+      islets: [
+        [-0.424, 1.077],
+        [-0.324, -1.143],
+        [1.556, 0.037],
       ],
     },
     {
@@ -171,6 +202,12 @@ export const ISLANDS_MAP = {
         { players: 4, x: -0.918, y: 0.985, turn: 2.385, arm: [2.378, 0.786] },
         { players: 4, x: -0.935, y: -0.893, turn: -2.355, arm: [-2.355, 0.839] },
       ],
+      islets: [
+        [1.001, -0.064],
+        [-0.039, 1.036],
+        [-0.999, 0.016],
+        [0.021, -1.004],
+      ],
     },
     {
       players: 17,
@@ -181,6 +218,11 @@ export const ISLANDS_MAP = {
         { players: 6, x: 0.883, y: -0.06, turn: 0, arm: [-0.17, 0.476] },
         { players: 6, x: -0.842, y: 0.994, turn: 2.194, arm: [2.227, 0.603] },
         { players: 5, x: -0.855, y: -1.05, turn: -2.139, arm: [-2.01, 0.658] },
+      ],
+      islets: [
+        [0.449, 1.152],
+        [-1.591, -0.048],
+        [0.369, -1.248],
       ],
     },
     {
@@ -193,29 +235,46 @@ export const ISLANDS_MAP = {
         { players: 6, x: -0.839, y: 1.036, turn: 2.155, arm: [2.254, 0.627] },
         { players: 6, x: -0.854, y: -1.049, turn: -2.23, arm: [-2.267, 0.593] },
       ],
+      islets: [
+        [0.444, 1.185],
+        [-1.596, -0.015],
+        [0.424, -1.235],
+      ],
     },
     {
       players: 19,
       w: 3.98,
       h: 4.089,
-      castle: { x: 0.046, y: 0.027, r: 0.5 },
+      castle: { x: -0.004, y: -0.073, r: 0.42 },
       isles: [
-        { players: 5, x: 1.005, y: -1.046, turn: -0.698, arm: [-0.758, 0.895] },
-        { players: 5, x: 1.008, y: 0.986, turn: 0.683, arm: [0.686, 0.82] },
-        { players: 5, x: -0.991, y: 1.073, turn: 2.2, arm: [2.273, 0.928] },
-        { players: 4, x: -0.944, y: -0.883, turn: -2.385, arm: [-2.399, 0.815] },
+        { players: 5, x: 1.005, y: -1.046, turn: -0.698, arm: [-0.635, 0.863] },
+        { players: 5, x: 1.008, y: 0.986, turn: 0.683, arm: [0.736, 0.917] },
+        { players: 5, x: -0.991, y: 1.073, turn: 2.2, arm: [2.168, 0.971] },
+        { players: 4, x: -0.944, y: -0.883, turn: -2.385, arm: [-2.455, 0.706] },
+      ],
+      islets: [
+        [0.7, -0.045],
+        [0.1, 0.78],
+        [-0.91, 0.035],
+        [-0.055, -0.94],
       ],
     },
     {
       players: 20,
       w: 4.024,
       h: 4.019,
-      castle: { x: -0.115, y: 0.048, r: 0.5 },
+      castle: { x: 0.135, y: -0.052, r: 0.42 },
       isles: [
-        { players: 5, x: -1.051, y: 1.012, turn: 2.556, arm: [2.414, 0.792] },
-        { players: 5, x: -0.987, y: -1.014, turn: -2.367, arm: [-2.353, 0.835] },
-        { players: 5, x: 1.013, y: -0.989, turn: -0.891, arm: [-0.819, 0.988] },
-        { players: 5, x: 0.949, y: 1.011, turn: 0.829, arm: [0.829, 0.897] },
+        { players: 5, x: -1.051, y: 1.012, turn: 2.556, arm: [2.501, 1.043] },
+        { players: 5, x: -0.987, y: -1.014, turn: -2.367, arm: [-2.611, 0.966] },
+        { players: 5, x: 1.013, y: -0.989, turn: -0.891, arm: [-0.971, 0.747] },
+        { players: 5, x: 0.949, y: 1.011, turn: 0.829, arm: [1.133, 0.834] },
+      ],
+      islets: [
+        [-0.695, -0.045],
+        [-0.065, -0.72],
+        [1.745, 0.035],
+        [-0.19, 0.87],
       ],
     },
   ] as readonly IslandsRow[],

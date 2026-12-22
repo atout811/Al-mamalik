@@ -90,6 +90,13 @@ export interface MapIslands<R> {
     /** In the order of `islePoints`; the last one is the tower land. */
     readonly regions: readonly R[];
   }[];
+  /** One-region islands halfway between two neighbouring islands: each has a tower in a landmark season. */
+  readonly islets: readonly {
+    readonly region: R;
+    readonly x: number;
+    readonly y: number;
+    readonly r: number;
+  }[];
   /** Roads over the sea. They are ordinary roads in every rule. */
   readonly bridges: readonly (readonly [R, R])[];
 }
