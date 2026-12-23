@@ -37,6 +37,11 @@ export function PanelCanvas({
   const [rects, setRects] = useState<InputRect[]>([]);
   const [height, setHeight] = useState<number | null>(null);
   const zoom = panelZoom();
+  /**
+   * Every Phaser game also listens on the window, so a tap on a native input would press whatever a game under
+   * this panel has at that spot. A press that starts on the input stays there; a drag that only ends on it does not.
+   */
+  const pressedInput = useRef(false);
 
   const fit = () => {
     const el = host.current;
@@ -113,7 +118,7 @@ export function PanelCanvas({
     scene.current.setModel(model);
   }, [model]);
 
-  const inputs = model.blocks.flatMap((b) => collectInputs(b));
+  const inputs = [...model.blocks, ...(model.bottomBar ?? [])].flatMap((b) => collectInputs(b));
   const docked = mode === 'sheet' && !model.onClose;
   return (
     <div
@@ -136,6 +141,8 @@ export function PanelCanvas({
             autoComplete={spec.type === 'email' ? 'email' : 'off'}
             maxLength={spec.maxLength}
             aria-label={spec.label}
+            placeholder={spec.action ? spec.label : undefined}
+            enterKeyHint={spec.action ? 'send' : undefined}
             value={spec.value}
             style={{
               left: r.left,
@@ -144,11 +151,21 @@ export function PanelCanvas({
               height: r.height,
               visibility: r.visible ? 'visible' : 'hidden',
             }}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            onMouseDown={(e) => {
+              pressedInput.current = true;
+              e.stopPropagation();
+            }}
+            onMouseUp={(e) => {
+              if (pressedInput.current) e.stopPropagation();
+              pressedInput.current = false;
+            }}
             onFocus={() => scene.current?.setFocusedInput(r.id)}
             onBlur={() => scene.current?.setFocusedInput(null)}
             onChange={(e) => spec.onChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') spec.onEnter?.();
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) spec.onEnter?.();
             }}
           />
         );

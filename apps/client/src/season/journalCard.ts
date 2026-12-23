@@ -15,6 +15,7 @@ import {
 } from '@mamalik/shared';
 import type { JournalEntry } from '../api.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
+import { newsTabs } from './newsTabs.ts';
 
 const kingdom = (n: string) => `مملكة ${n}`;
 
@@ -78,6 +79,8 @@ export interface JournalUi {
   onClose: () => void;
   onSwitchInbox?: () => void;
   onSwitchDiwan?: () => void;
+  onSwitchMessages?: () => void;
+  unreadMessages?: number;
 }
 
 export function journalSheet(
@@ -179,16 +182,7 @@ export function journalSheet(
     onClose: ui.onClose,
     ...(ui.onSwitchInbox || ui.onSwitchDiwan
       ? {
-          topBar: [
-            {
-              k: 'chips' as const,
-              items: [
-                ...(ui.onSwitchInbox ? [{ label: 'التقارير', on: false, onTap: ui.onSwitchInbox }] : []),
-                { label: 'الجرنال', on: true },
-                ...(ui.onSwitchDiwan ? [{ label: 'الديوان', on: false, onTap: ui.onSwitchDiwan }] : []),
-              ],
-            },
-          ],
+          topBar: newsTabs('journal', ui),
         }
       : {}),
     blocks,

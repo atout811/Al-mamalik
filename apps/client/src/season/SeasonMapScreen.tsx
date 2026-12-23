@@ -177,6 +177,8 @@ import {
   withMapDefaults,
 } from './marchView.ts';
 import { SeasonNav, type OverlayId } from './seasonNav.ts';
+import { chatSheet, messagesSheet } from './messagesCard.ts';
+import { useMessages } from './useMessages.ts';
 import { COLOR_FACTION } from './siteArt.ts';
 import {
   decreeNoteBlock,
@@ -401,6 +403,18 @@ export function SeasonMapScreen({
   const [inboxOpen, setInboxOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
   const [diwanOpen, setDiwanOpen] = useState(false);
+  const [messagesOpen, setMessagesOpen] = useState(false);
+  /** The open conversation came from the list, so closing it goes back there. */
+  const chatFromList = useRef(false);
+  const kingdomName = (id: string) => mapRef.current.kingdoms.find((k) => k.id === id)?.name ?? 'المملكة';
+  const messages = useMessages(
+    roomId,
+    (ids) => {
+      const id = ids[0];
+      if (id) say(ids.length > 1 ? 'وصلتك رسايل جديدة' : `رسالة جديدة من ${kingdomName(id)}`, 'info', false);
+    },
+    (text) => say(text, 'bad'),
+  );
   const [updatesOpen, setUpdatesOpen] = useState(false);
   // The Book of Kings opens inside the Diwan sheet (same nav entry), so back returns to the Diwan.
   const [book, setBook] = useState<{ view: BookOfKingsView | null; error: string | null } | null>(null);
@@ -418,6 +432,7 @@ export function SeasonMapScreen({
   /** Cards already announced with a toast in this visit; the first load only fills the stack. */
   const announced = useRef<Set<string> | null>(null);
   const openJournal = useRef<() => void>(() => undefined);
+  const openChat = useRef<(kingdomId: string) => void>(() => undefined);
 
   /** Unseen results from the server. A card that shows up after the first load also gets a short toast. */
   const checkInbox = useCallback(async () => {
@@ -554,6 +569,14 @@ export function SeasonMapScreen({
       const q = params.toString();
       history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
       openJournal.current();
+    }
+    // A message push opens "/?chat=<kingdom>".
+    const chatWith = params.get('chat');
+    if (chatWith) {
+      params.delete('chat');
+      const q = params.toString();
+      history.replaceState(history.state, '', `${location.pathname}${q ? `?${q}` : ''}${location.hash}`);
+      if (mapRef.current.kingdoms.some((k) => k.id === chatWith)) openChat.current(chatWith);
     }
     void checkInbox().catch(() => undefined);
   }, [openReplay, checkInbox]);
@@ -1331,6 +1354,31 @@ export function SeasonMapScreen({
       window.setTimeout(() => setCopied(null), 2500);
     });
   };
+  openChat.current = (kingdomId) => {
+    chatFromList.current = false;
+    messages.open(kingdomId);
+    setMessagesOpen(true);
+    nav.open('messages');
+  };
+  const closeMessages = () => {
+    messages.close();
+    setMessagesOpen(false);
+    nav.close('messages');
+  };
+  const closeChat = () => {
+    if (!chatFromList.current) return closeMessages();
+    messages.close();
+    void messages.refresh().catch(() => undefined);
+  };
+  /** From another tab of الأخبار: same history entry. */
+  const switchToMessages = (from: 'inbox' | 'journal' | 'diwan') => {
+    setInboxOpen(false);
+    setJournalOpen(false);
+    setDiwanOpen(false);
+    setMessagesOpen(true);
+    nav.swap(from, 'messages');
+    void messages.refresh().catch(() => undefined);
+  };
   const closeDiwan = () => {
     setBook(null);
     setDiwanOpen(false);
@@ -1598,6 +1646,14 @@ export function SeasonMapScreen({
           return false;
         }
         setDiwanOpen(false);
+        return true;
+      case 'messages':
+        if (messages.chat && chatFromList.current) {
+          messages.close();
+          return false;
+        }
+        messages.close();
+        setMessagesOpen(false);
         return true;
       case 'era':
         setEraCard(null);
@@ -2438,6 +2494,11 @@ export function SeasonMapScreen({
   if (selected && !isMine && myKingdomId && owner) {
     politics.push({
       k: 'button',
+      label: 'رسالة خاصة',
+      onTap: () => openChat.current(owner.id),
+    });
+    politics.push({
+      k: 'button',
       label: 'الاتفاقات',
       onTap: () => openAgreements(owner.id),
     });
@@ -2870,6 +2931,7 @@ export function SeasonMapScreen({
     inboxOpen ||
     journalOpen ||
     diwanOpen ||
+    messagesOpen ||
     updatesOpen ||
     pactRegionId ||
     agreementPeer ||
@@ -2934,12 +2996,15 @@ export function SeasonMapScreen({
     updatesOpen ||
     arenaOpen
       ? 'more'
-      : inboxOpen || journalOpen || diwanOpen
+      : inboxOpen || journalOpen || diwanOpen || messagesOpen
         ? 'news'
         : armiesOpen
           ? 'armies'
           : 'map';
 
+  const unreadMessages = messages.view?.unread ?? 0;
+  const unreadRef = useRef(unreadMessages);
+  unreadRef.current = unreadMessages;
   const inboxRef = useRef(inbox);
   inboxRef.current = inbox;
   const handleBottomTab = useCallback(
@@ -2959,6 +3024,9 @@ export function SeasonMapScreen({
           setInboxOpen(true);
           nav.open('inbox');
           void checkInbox().catch(() => undefined);
+        } else if (unreadRef.current > 0) {
+          setMessagesOpen(true);
+          nav.open('messages');
         } else {
           openJournal.current();
         }
@@ -3117,7 +3185,7 @@ export function SeasonMapScreen({
       : setupSheet;
 
   const activeWarnCount = activeWarnings(map, now).length;
-  const newsBadge = bellBadge(inbox);
+  const newsBadge = bellBadge(inbox) + unreadMessages;
   const pushOff = pushIsOff(pushState);
   const bottomNavModel = useMemo<PanelModel>(
     () => ({
@@ -3699,6 +3767,8 @@ export function SeasonMapScreen({
                     nav.swap('inbox', 'journal');
                     loadJournals();
                   },
+                  unreadMessages,
+                  onSwitchMessages: () => switchToMessages('inbox'),
                   onSwitchDiwan: () => {
                     setInboxOpen(false);
                     setDiwanOpen(true);
@@ -3749,12 +3819,64 @@ export function SeasonMapScreen({
                     nav.swap('journal', 'inbox');
                     void checkInbox().catch(() => undefined);
                   },
+                  unreadMessages,
+                  onSwitchMessages: () => switchToMessages('journal'),
                   onSwitchDiwan: () => {
                     setJournalOpen(false);
                     setDiwanOpen(true);
                     nav.swap('journal', 'diwan');
                   },
                 }),
+                ...(toast ? { toast } : {}),
+              }}
+            />
+          )}
+          {messagesOpen && (
+            <PanelCanvas
+              mode="modal"
+              label={messages.chat ? 'محادثة خاصة' : 'الرسايل'}
+              model={{
+                ...(messages.chat
+                  ? chatSheet({
+                      name: kingdomName(messages.chat.peerId),
+                      chat: messages.chat,
+                      now: gameNow(),
+                      draft: messages.draft,
+                      sending: messages.sending,
+                      onDraft: messages.setDraft,
+                      onSend: messages.send,
+                      onOlder: messages.older,
+                      onRetry: () => messages.chat && messages.retry(messages.chat.peerId),
+                      onClose: closeChat,
+                    })
+                  : messagesSheet({
+                      kingdoms: map.kingdoms,
+                      myId: myKingdomId,
+                      view: messages.view,
+                      now: gameNow(),
+                      onOpen: (id) => {
+                        chatFromList.current = true;
+                        messages.open(id);
+                      },
+                      onClose: closeMessages,
+                      onSwitchInbox: () => {
+                        setMessagesOpen(false);
+                        setInboxOpen(true);
+                        nav.swap('messages', 'inbox');
+                        void checkInbox().catch(() => undefined);
+                      },
+                      onSwitchJournal: () => {
+                        setMessagesOpen(false);
+                        setJournalOpen(true);
+                        nav.swap('messages', 'journal');
+                        loadJournals();
+                      },
+                      onSwitchDiwan: () => {
+                        setMessagesOpen(false);
+                        setDiwanOpen(true);
+                        nav.swap('messages', 'diwan');
+                      },
+                    })),
                 ...(toast ? { toast } : {}),
               }}
             />
@@ -3776,6 +3898,8 @@ export function SeasonMapScreen({
                       journalRanking: journals?.[0]?.ranking ?? null,
                       onSelectKingdom: onSelectDiwanKingdom,
                       onClose: closeDiwan,
+                      unreadMessages,
+                      onSwitchMessages: () => switchToMessages('diwan'),
                       onSwitchInbox: () => {
                         setDiwanOpen(false);
                         setInboxOpen(true);
@@ -3861,13 +3985,18 @@ export function SeasonMapScreen({
               }}
             />
           )}
-          {card && !campaignPeer && !agreementPeer && !aidDraft && !(pactRegionId && pactOwner) && (
-            <PanelCanvas
-              mode="modal"
-              model={{ ...(guidedCard ?? card), ...(toast ? { toast } : {}) }}
-              label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
-            />
-          )}
+          {card &&
+            !messagesOpen &&
+            !campaignPeer &&
+            !agreementPeer &&
+            !aidDraft &&
+            !(pactRegionId && pactOwner) && (
+              <PanelCanvas
+                mode="modal"
+                model={{ ...(guidedCard ?? card), ...(toast ? { toast } : {}) }}
+                label={card.blocks[0]?.k === 'title' ? card.blocks[0].text : 'الإقليم'}
+              />
+            )}
         </>
       )}
     </div>

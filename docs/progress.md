@@ -6,6 +6,14 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Private messages between players (owner request, GDD §10; branch `feat/private-messages`, worktree `../Al-Mamalik-messages`, from c9531f3; merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-private-messages`):**
+  - **Server:** `services/messages.ts`, four routes under `/rooms/:roomId/messages`, table `private_messages` (`20261223200000_private_messages.sql`, RLS on, no policy). Applied to the live database before the push and read back; no season was active. Not applied to the dev project.
+  - **Client:** "الرسايل" is the fourth tab of الأخبار (`season/newsTabs.ts`, shared by the four sheets), with `messagesCard.ts` and `useMessages.ts`; "رسالة خاصة" on a rival's region card; `/?chat=<kingdom>` from the push. Looks for new messages every 20 s, every 4 s in an open conversation.
+  - **Panel kit:** `bottomBar`, `stickToEnd`, a `bubble` block, an input with a button beside it, even chips with a count. The bubble is in `docs/visual-language.md`, approved by the owner with the release.
+  - **Fixed on the way:** a tap on a native input also pressed the game bar hidden under it (Phaser listens on the window), which opened a region card behind the sheet (`PanelCanvas.tsx`).
+  - **Checked:** client 1,220, server 238, shared 484 and worker 14 tests, typecheck, ESLint (3 old warnings), prettier, client build. Local season in the Browser pane at 360x800, 390x844, 430x932 and 360x460 (keyboard-sized): list, sending by Enter and button, a reply arriving in an open conversation, older messages, the push link, the region card button and back.
+  - **Open:** real phone (iPhone keyboard above all), push on a device, use by real friends.
+
 - **2026-12-23 · Season eras: land, pacts, castle (owner-approved, `docs/decisions.md`; branch `feat/season-eras`, worktree `../Al-Mamalik-eras`, from 1a797ff; merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-eras`):**
   - **Rules:** `ERA_RULES` and `SEASON_ERAS_V2` in `config/eras.ts`; `planEras` fixes the opening times when a season starts and stores them in `seasons.config.eraPlan`. A season without a plan keeps the older table. On in real rooms through `LIVE_SEASON.eras`; tests and playtests opt in (`--eras`).
   - **Server (`services/eras.ts`):** `era_peace` refuses attacks on players before the war (order, preview, redirect); points for the first three neutral lands; `era_opens` events send the push and the lower half's ruin charge; alliances pay 10 in the pact era; the 09:00 journal tells the opening, the lands (war) and the alliances (castle), without a second push.

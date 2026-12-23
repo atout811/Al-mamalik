@@ -78,6 +78,7 @@ describe('schema v2', () => {
       'market_counters',
       'next_season_votes',
       'players',
+      'private_messages',
       'protection_clashes',
       'push_outbox',
       'push_subscriptions',

@@ -31,6 +31,7 @@ export type OverlayId =
   | 'inbox'
   | 'journal'
   | 'diwan'
+  | 'messages'
   | 'updates'
   | 'push'
   | 'shield'

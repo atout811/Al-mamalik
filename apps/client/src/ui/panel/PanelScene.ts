@@ -27,6 +27,7 @@ import {
   recycleKitTexts,
   setKitText,
   viewSize,
+  WORLD,
 } from '../kit/index.ts';
 import { patchKitBar, patchKitRow } from '../kit/parts.ts';
 import { drawSpot, type SpotRect } from '../kit/guideSpot.ts';
@@ -56,6 +57,7 @@ export type PanelHost = {
 
 const MAX_W = 430;
 const TOP_BASE = 1000;
+const BOTTOM_BASE = 2000;
 const PAD = 28;
 const GAP = 10;
 const SCRIM_ALPHA = 0.25;
@@ -138,6 +140,7 @@ type PatchHandle =
       w: number;
     }
   | { k: 'tools'; block: Extract<Block, { k: 'tools' }> }
+  | { k: 'bubble'; block: Extract<Block, { k: 'bubble' }> }
   | { k: 'card'; block: Extract<Block, { k: 'card' }>; children: PatchHandle[] }
   | { k: 'custom'; block: CustomBlock; ctx: CustomCtx };
 
@@ -153,7 +156,8 @@ export class PanelScene extends Phaser.Scene {
   private focusedInput: string | null = null;
   private contentH = 0;
   private view = { x: 0, y: 0, w: 0, h: 0 };
-  private inputs: { id: string; x: number; y: number; w: number; h: number }[] = [];
+  /** `pinned`: in the bottom bar, so it never scrolls. */
+  private inputs: { id: string; x: number; y: number; w: number; h: number; pinned?: boolean }[] = [];
   private lock = 0;
   private anchors = new Map<string, number>();
   private scrolledTo = 0;
@@ -172,6 +176,7 @@ export class PanelScene extends Phaser.Scene {
   private characterArtAsked = false;
   private bodyHandles: PatchHandle[] = [];
   private topHandles: PatchHandle[] = [];
+  private bottomHandles: PatchHandle[] = [];
   /** Where each top-level block stands, for the guide's spotlight. */
   private bodyRects: SpotRect[] = [];
   private topRects: SpotRect[] = [];
@@ -522,7 +527,7 @@ export class PanelScene extends Phaser.Scene {
 
   private scrollForFocusedInput(): number {
     const input = this.inputs.find((rect) => rect.id === this.focusedInput);
-    if (!input) return this.scroll;
+    if (!input || input.pinned) return this.scroll;
     return Math.min(input.y, Math.max(this.scroll, input.y + input.h - this.view.h));
   }
 
@@ -549,6 +554,10 @@ export class PanelScene extends Phaser.Scene {
     }
   }
 
+  private atEnd(): boolean {
+    return this.scroll >= this.contentH - this.view.h - 8;
+  }
+
   private relayoutIfSized(): void {
     const key = `${this.scale.width}x${this.scale.height}`;
     if (this.built && this.attached && key !== this.lastSize) this.rebuild();
@@ -563,14 +572,15 @@ export class PanelScene extends Phaser.Scene {
     }
     this.host.onInputs(
       this.inputs.map((i) => {
-        const top = this.view.y + i.y - this.scroll;
+        const top = i.pinned ? i.y : this.view.y + i.y - this.scroll;
         return {
           id: i.id,
-          left: this.view.x + i.x,
+          left: i.pinned ? i.x : this.view.x + i.x,
           top: top + this.fixed.y,
           width: i.w,
           height: i.h,
           visible:
+            i.pinned ||
             i.id === this.focusedInput ||
             (top >= this.view.y - 2 && top + i.h <= this.view.y + this.view.h + 2),
         };
@@ -586,9 +596,12 @@ export class PanelScene extends Phaser.Scene {
     this.renderedModel = this.model;
     this.sig = panelSignature(this.model);
     this.lastSize = `${this.scale.width}x${this.scale.height}`;
+    // Measured on the page being replaced: a shorter view (keyboard) or a new line must not hide the end.
+    let toEnd = !!this.model.stickToEnd && this.atEnd();
     if (this.model.scrollKey !== this.lastScrollKey) {
       this.lastScrollKey = this.model.scrollKey;
       this.scroll = 0;
+      toEnd = !!this.model.stickToEnd;
     }
     // The old page's texts go back to the pool: most of the new page reuses them instead of drawing again.
     recycleKitTexts(this, [this.content, this.fixed]);
@@ -600,6 +613,7 @@ export class PanelScene extends Phaser.Scene {
     this.lock = 0;
     this.bodyHandles = [];
     this.topHandles = [];
+    this.bottomHandles = [];
     this.bodyRects = [];
     this.topRects = [];
     this.topBarBox = null;
@@ -629,7 +643,7 @@ export class PanelScene extends Phaser.Scene {
     }
     this.positionSheet(this.fixed.y);
     // The mobile keyboard can resize the panel while its native input still has focus.
-    this.setScroll(this.scrollForFocusedInput(), true);
+    this.setScroll(toEnd ? this.contentH : this.scrollForFocusedInput(), true);
     const jump = this.model.scrollTo;
     if (jump && jump.n !== this.scrolledTo) {
       this.scrolledTo = jump.n;
@@ -736,12 +750,24 @@ export class PanelScene extends Phaser.Scene {
       topH = this.renderBlocks(this.model.topBar, 0, 0, inner, bar, [], TOP_BASE, this.topHandles) + 8;
       this.inputs = bodyInputs;
     }
-    const needed = headH + topH + bodyH + bottomPad + 10;
+    let footH = 0;
+    let foot: Phaser.GameObjects.Container | null = null;
+    let footInputs: typeof this.inputs = [];
+    if (this.model.bottomBar?.length) {
+      const bodyInputs = this.inputs;
+      this.inputs = [];
+      foot = this.add.container(0, 0);
+      footH =
+        this.renderBlocks(this.model.bottomBar, 0, 0, inner, foot, [], BOTTOM_BASE, this.bottomHandles) + 10;
+      footInputs = this.inputs;
+      this.inputs = bodyInputs;
+    }
+    const needed = headH + topH + bodyH + footH + bottomPad + 10;
     this.host.onMeasure(Math.ceil(needed));
     const cap = this.model.maxHeight ? Math.round(h * this.model.maxHeight) : h;
     const panelH = Math.min(needed, cap, h - (dismissable || this.mode === 'modal' ? 40 : 0));
     const top = h - panelH;
-    const vh = Math.max(40, panelH - headH - topH - bottomPad);
+    const vh = Math.max(40, panelH - headH - topH - footH - bottomPad);
     this.frame = new Phaser.Geom.Rectangle(sx, top, sw, panelH);
     this.view = { x: sx + sidePad, y: top + headH + topH, w: inner, h: vh };
     this.contentH = bodyH;
@@ -767,6 +793,13 @@ export class PanelScene extends Phaser.Scene {
     if (bar) {
       bar.setPosition(sx + sidePad, top + headH);
       this.fixed.add(bar);
+    }
+    if (foot) {
+      const fx = sx + sidePad;
+      const fy = this.view.y + vh + 10;
+      foot.setPosition(fx, fy);
+      this.fixed.add(foot);
+      this.inputs.push(...footInputs.map((i) => ({ ...i, x: i.x + fx, y: i.y + fy, pinned: true })));
     }
     if (dismissable) {
       const close = kitIconButton(
@@ -800,9 +833,11 @@ export class PanelScene extends Phaser.Scene {
 
   /* ----------------------------------------------------------- blocks */
 
-  /** The latest block at a path; top-bar blocks are numbered from TOP_BASE so they never clash with the body. */
+  /** The latest block at a path; the pinned bars are numbered from TOP_BASE and BOTTOM_BASE, clear of the body. */
   private blockAt(path: Path): Record<string, unknown> | undefined {
     const first = path[0];
+    if (typeof first === 'number' && first >= BOTTOM_BASE)
+      return resolveBlock(this.model.bottomBar ?? [], [first - BOTTOM_BASE, ...path.slice(1)]);
     if (typeof first === 'number' && first >= TOP_BASE)
       return resolveBlock(this.model.topBar ?? [], [first - TOP_BASE, ...path.slice(1)]);
     return resolveBlock(this.model.blocks, path);
@@ -833,7 +868,8 @@ export class PanelScene extends Phaser.Scene {
     blocks.forEach((b, i) => {
       const path: Path = base.length === 0 ? [i + offset] : [...base, i];
       const h = this.renderOne(b, x, cy, w, parent, path, handles);
-      if (base.length === 0) (offset ? this.topRects : this.bodyRects).push({ x, y: cy, w, h });
+      if (base.length === 0 && offset < BOTTOM_BASE)
+        (offset ? this.topRects : this.bodyRects).push({ x, y: cy, w, h });
       cy += h + GAP;
     });
     return Math.max(0, cy - GAP - y);
@@ -1022,7 +1058,11 @@ export class PanelScene extends Phaser.Scene {
       }
       case 'stepper':
         return this.renderStepper(b, x, y, w, parent, path, handles);
+      case 'bubble':
+        handles?.push({ k: 'bubble', block: b });
+        return this.renderBubble(b, x, y, w, parent);
       case 'input': {
+        if (b.action) return this.renderInputRow(b, x, y, w, parent, path, handles);
         const l = kitText(this, this.startX(b.label, x, w), y + 12, b.label, {
           size: TYPE.body.size,
           bold: true,
@@ -1062,6 +1102,64 @@ export class PanelScene extends Phaser.Scene {
         return b.h;
       }
     }
+  }
+
+  private renderBubble(
+    b: Extract<Block, { k: 'bubble' }>,
+    x: number,
+    y: number,
+    w: number,
+    parent: Phaser.GameObjects.Container,
+  ): number {
+    const pad = 12;
+    const room = Math.round(w * 0.82) - 2 * pad;
+    const text = kitText(this, 0, 0, b.text, { size: 16, width: room });
+    const meta = kitText(this, 0, 0, b.meta, { size: 12, color: COLORS.inkSoft });
+    const bw = Math.min(w - 4, Math.max(text.width, meta.width, 48) + 2 * pad);
+    const bh = text.height + meta.height + 16;
+    // RTL: my own messages start from the right edge.
+    // The outline needs 2 px of room or the scroll area cuts it.
+    const left = b.mine ? x + w - bw - 2 : x + 2;
+    const g = this.add.graphics();
+    g.fillStyle(b.mine ? 0xf7ebd0 : WORLD.paper, 1).fillRoundedRect(left, y, bw, bh, 12);
+    g.lineStyle(b.mine ? 2.5 : 1.5, WORLD.ink, b.mine ? 1 : 0.75).strokeRoundedRect(left, y, bw, bh, 12);
+    text.setOrigin(text.originX, 0).setPosition(isRtl(b.text) ? left + bw - pad : left + pad, y + 7);
+    meta.setOrigin(1, 0).setPosition(left + bw - pad, y + 9 + text.height);
+    parent.add([g, text, meta]);
+    return bh + 2;
+  }
+
+  private renderInputRow(
+    b: Extract<Block, { k: 'input' }>,
+    x: number,
+    y: number,
+    w: number,
+    parent: Phaser.GameObjects.Container,
+    path: Path,
+    handles?: PatchHandle[],
+  ): number {
+    const h = 50;
+    const bw = 72;
+    const fw = w - bw - 8;
+    parent.add(new Patch(this, 'paper2', x + bw + 8, y, fw, h, 0.5));
+    const label = kitText(this, bw / 2, h / 2 - 2, b.action?.label ?? '', {
+      size: 16,
+      bold: true,
+      align: 'center',
+      color: COLORS.cream,
+    });
+    const btn = this.add.container(x, y, [new Patch(this, 'btnBlue', 0, 0, bw, h, 0.5), label]);
+    btn.setSize(bw, h).setAlpha(b.action?.disabled ? 0.5 : 1);
+    btn.setInteractive(new Phaser.Geom.Rectangle(bw / 2, h / 2, bw, h), Phaser.Geom.Rectangle.Contains);
+    btn.on('pointerup', () => {
+      const action = (this.blockAt(path) as typeof b | undefined)?.action;
+      if (!this.moved && action && !action.disabled) action.onTap();
+    });
+    parent.add(btn);
+    const m = parent.getWorldTransformMatrix();
+    this.inputs.push({ id: b.id, x: m.tx + x + bw + 12, y: m.ty + y + 4, w: fw - 8, h: h - 8 });
+    handles?.push({ k: 'input', block: b, labelText: label, x, w });
+    return h;
   }
 
   private drawSteps(
@@ -1139,9 +1237,10 @@ export class PanelScene extends Phaser.Scene {
     b.items.forEach((it, j) => {
       const label = kitText(this, 0, 0, it.label, { size: 16, bold: true, align: 'center' });
       const iconSpace = it.icon && !b.tiles ? 26 : 0;
-      const cw = b.tiles
-        ? (w - 8 * (b.items.length - 1)) / b.items.length
-        : Math.min(w, Math.max(64, label.width + 28 + iconSpace));
+      const cw =
+        b.tiles || b.even
+          ? (w - 8 * (b.items.length - 1)) / b.items.length
+          : Math.min(w, Math.max(64, label.width + 28 + iconSpace));
       if (cx - cw < x - 0.5 && cx !== x + w) {
         cx = x + w;
         cy += rowH + 8;
@@ -1160,6 +1259,18 @@ export class PanelScene extends Phaser.Scene {
         const icon = this.add.image(b.tiles ? cw / 2 : cw - 23, b.tiles ? 19 : rowH / 2, it.icon);
         icon.setScale(icon.width === 128 ? 0.36 : 23 / Math.max(icon.width, icon.height));
         c.add(icon);
+      }
+      if (it.badge) {
+        c.add(this.add.circle(6, 4, 10, 0x8a2a20).setStrokeStyle(1.5, WORLD.ink));
+        const count = it.badge > 9 ? `${arDigits(9)}+` : arDigits(it.badge);
+        c.add(
+          kitText(this, 6, 4, count, {
+            size: 12,
+            bold: true,
+            color: COLORS.cream,
+            align: 'center',
+          }).setOrigin(0.5),
+        );
       }
       if (it.symbol) c.add(kitText(this, cw / 2, 19, it.symbol, { size: 20, align: 'center' }));
       c.setSize(cw, rowH);
@@ -1247,7 +1358,8 @@ export class PanelScene extends Phaser.Scene {
   private tryUpdateCustomData(prevModel: PanelModel, nextModel: PanelModel): boolean {
     if (
       !this.patchCustomDataList(this.topHandles, prevModel.topBar ?? [], nextModel.topBar ?? []) ||
-      !this.patchCustomDataList(this.bodyHandles, prevModel.blocks, nextModel.blocks)
+      !this.patchCustomDataList(this.bodyHandles, prevModel.blocks, nextModel.blocks) ||
+      !this.patchCustomDataList(this.bottomHandles, prevModel.bottomBar ?? [], nextModel.bottomBar ?? [])
     ) {
       return false;
     }
@@ -1284,12 +1396,18 @@ export class PanelScene extends Phaser.Scene {
   private tryPatch(prevModel: PanelModel, nextModel: PanelModel, nextSig: string): boolean {
     if (!canPatchModel(prevModel, nextModel, this.mode)) return false;
     const nextTop = nextModel.topBar ?? [];
-    if (!canPatchList(this.topHandles, nextTop) || !canPatchList(this.bodyHandles, nextModel.blocks)) {
+    const nextBottom = nextModel.bottomBar ?? [];
+    if (
+      !canPatchList(this.topHandles, nextTop) ||
+      !canPatchList(this.bodyHandles, nextModel.blocks) ||
+      !canPatchList(this.bottomHandles, nextBottom)
+    ) {
       return false;
     }
     if (
       !this.applyPatchList(this.topHandles, nextTop) ||
-      !this.applyPatchList(this.bodyHandles, nextModel.blocks)
+      !this.applyPatchList(this.bodyHandles, nextModel.blocks) ||
+      !this.applyPatchList(this.bottomHandles, nextBottom)
     ) {
       return false;
     }
@@ -1298,7 +1416,7 @@ export class PanelScene extends Phaser.Scene {
     if (prevModel.spot || nextModel.spot) this.showSpot();
     if (nextModel.scrollKey !== this.lastScrollKey) {
       this.lastScrollKey = nextModel.scrollKey;
-      this.setScroll(0, true);
+      this.setScroll(nextModel.stickToEnd ? this.contentH : 0, true);
     }
     const jump = nextModel.scrollTo;
     if (jump && jump.n !== this.scrolledTo) {
@@ -1324,6 +1442,7 @@ export class PanelScene extends Phaser.Scene {
       case 'gap':
       case 'title':
       case 'tools':
+      case 'bubble':
         h.block = next as typeof h.block;
         return true;
       case 'heading': {
@@ -1459,7 +1578,7 @@ export class PanelScene extends Phaser.Scene {
       }
       case 'input': {
         const b = next as Extract<Block, { k: 'input' }>;
-        if (b.label !== h.block.label) {
+        if (!b.action && b.label !== h.block.label) {
           h.labelText.setX(this.startX(b.label, h.x, h.w));
           setKitText(h.labelText, b.label);
         }
@@ -1498,6 +1617,7 @@ function canPatchModel(prev: PanelModel, next: PanelModel, mode: PanelMode): boo
   if (!!prev.landmarkArt !== !!next.landmarkArt) return false;
   if (prev.buildingArt !== next.buildingArt || prev.unitArt !== next.unitArt) return false;
   if ((prev.topBar?.length ?? 0) !== (next.topBar?.length ?? 0)) return false;
+  if ((prev.bottomBar?.length ?? 0) !== (next.bottomBar?.length ?? 0)) return false;
   if (prev.blocks.length !== next.blocks.length) return false;
   return true;
 }
@@ -1562,6 +1682,7 @@ function canPatchOne(h: PatchHandle, next: Block): boolean {
       const b = next as Extract<Block, { k: 'chips' }>;
       return (
         !!h.block.tiles === !!b.tiles &&
+        !!h.block.even === !!b.even &&
         h.block.items.length === b.items.length &&
         h.block.items.every((it, i) => {
           const nit = b.items[i];
@@ -1570,6 +1691,7 @@ function canPatchOne(h: PatchHandle, next: Block): boolean {
             it.label === nit.label &&
             it.icon === nit.icon &&
             it.symbol === nit.symbol &&
+            (it.badge ?? 0) === (nit.badge ?? 0) &&
             !!it.disabled === !!nit.disabled &&
             !!it.onTap === !!nit.onTap
           );
@@ -1593,8 +1715,14 @@ function canPatchOne(h: PatchHandle, next: Block): boolean {
         h.block.type === b.type &&
         h.block.maxLength === b.maxLength &&
         !!h.block.ltr === !!b.ltr &&
+        h.block.action?.label === b.action?.label &&
+        !!h.block.action?.disabled === !!b.action?.disabled &&
         isRtl(h.block.label) === isRtl(b.label)
       );
+    }
+    case 'bubble': {
+      const b = next as Extract<Block, { k: 'bubble' }>;
+      return h.block.text === b.text && h.block.meta === b.meta && h.block.mine === b.mine;
     }
     case 'tools': {
       const b = next as Extract<Block, { k: 'tools' }>;

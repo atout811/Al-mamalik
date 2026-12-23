@@ -9,6 +9,7 @@ import { arDigits } from '../digits.ts';
 import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { resolveKingdomHex } from './factionArt.ts';
+import { newsTabs } from './newsTabs.ts';
 
 export type DiwanPactStatus = 'active' | 'cancelling' | 'pending' | null;
 
@@ -35,6 +36,8 @@ export interface DiwanSheetOpts {
   readonly onClose: () => void;
   readonly onSwitchInbox?: () => void;
   readonly onSwitchJournal?: () => void;
+  readonly onSwitchMessages?: () => void;
+  readonly unreadMessages?: number;
   /** Opens the room's Book of Kings (past seasons). */
   readonly onBookOfKings?: () => void;
 }
@@ -236,18 +239,7 @@ export function diwanSheet(opts: DiwanSheetOpts): PanelModel {
     onClose: opts.onClose,
     ...(hasTabs
       ? {
-          topBar: [
-            {
-              k: 'chips' as const,
-              items: [
-                ...(opts.onSwitchInbox ? [{ label: 'التقارير', on: false, onTap: opts.onSwitchInbox }] : []),
-                ...(opts.onSwitchJournal
-                  ? [{ label: 'الجرنال', on: false, onTap: opts.onSwitchJournal }]
-                  : []),
-                { label: 'الديوان', on: true },
-              ],
-            },
-          ],
+          topBar: newsTabs('diwan', opts),
         }
       : {}),
     blocks,

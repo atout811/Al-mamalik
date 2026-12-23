@@ -9,6 +9,7 @@ import { COLORS, kitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { activeWarning, battleRegion, isBattle, sheetPlan, stackOf } from './inboxView.ts';
 import { arrivalText } from './marchView.ts';
+import { newsTabs } from './newsTabs.ts';
 
 const CARD_H = 112;
 const BTN_H = 44;
@@ -167,6 +168,8 @@ export function inboxSheet(
     actOnPact?: (id: string, action: 'accept' | 'decline') => void;
     onSwitchJournal?: () => void;
     onSwitchDiwan?: () => void;
+    onSwitchMessages?: () => void;
+    unreadMessages?: number;
   },
 ): PanelModel {
   const plan = sheetPlan(inbox, loaded);
@@ -252,20 +255,7 @@ export function inboxSheet(
     onClose: handlers.onClose,
     ...(handlers.onSwitchJournal || handlers.onSwitchDiwan
       ? {
-          topBar: [
-            {
-              k: 'chips' as const,
-              items: [
-                { label: 'التقارير', on: true },
-                ...(handlers.onSwitchJournal
-                  ? [{ label: 'الجرنال', on: false, onTap: handlers.onSwitchJournal }]
-                  : []),
-                ...(handlers.onSwitchDiwan
-                  ? [{ label: 'الديوان', on: false, onTap: handlers.onSwitchDiwan }]
-                  : []),
-              ],
-            },
-          ],
+          topBar: newsTabs('inbox', handlers),
         }
       : {}),
     blocks,

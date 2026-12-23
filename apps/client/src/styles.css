@@ -821,6 +821,10 @@ main.game > .loading-screen,
   outline: none;
 }
 /* Browser autofill paints its own pale box and dark text: keep the plate's colours. */
+.native-input::placeholder {
+  color: #f4ead2;
+  opacity: 0.65;
+}
 .native-input:-webkit-autofill,
 .native-input:-webkit-autofill:focus {
   -webkit-text-fill-color: #f4ead2;

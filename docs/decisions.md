@@ -1300,3 +1300,15 @@ three eras of 2026-12-20 and the 2026-12-22 line that opened the castle with the
 
 Chosen by the main session: the countdown is on the map only in the 12 hours before an opening, and the full plan is in
 the season sheet, because players had complained that pinned season boxes cover the map.
+
+## 2026-12-23: private messages built (owner request; rule already in GDD §10 and §14)
+
+Hesham asked for private messages so every player can write to the others. The rule was approved earlier ("فيه رسايل خاصة
+جوه اللعبة للاتفاقات السرية"); public talk stays in the WhatsApp group.
+
+Chosen by the main session, not by him:
+
+- One conversation per pair of kingdoms, inside a season. A new season starts empty; sending stops when the season ends.
+- No pact, distance or era is needed to write. 300 characters a message, 20 messages a minute per player.
+- The push names the sender and never shows the text, one push per unread conversation. No "seen" mark for the sender.
+- Nothing about messages enters the journal, the inbox reports or the public map.

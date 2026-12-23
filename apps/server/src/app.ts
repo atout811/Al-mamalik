@@ -29,6 +29,9 @@ import {
   PresenceCommand,
   STORAGE_HOURS,
   InboxSeenCommand,
+  MESSAGES,
+  ReadMessagesCommand,
+  SendMessageCommand,
   ShieldCommand,
   ScoutCommand,
   ProposePactCommand,
@@ -82,6 +85,7 @@ import {
   updateTemplate,
 } from './services/formations.ts';
 import { listInbox, markInboxSeen } from './services/inbox.ts';
+import { listMessages, listThreads, markMessagesRead, sendMessage } from './services/messages.ts';
 import { ensureJournalScheduled, listJournals, seasonOfKingdom } from './services/journal.ts';
 import { deleteSubscription, saveSubscription, setPresence } from './services/push.ts';
 import {
@@ -156,6 +160,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const publicLimit = rateLimiter(60, 60_000, now);
   const politicsLimit = rateLimiter(20, 60_000, now);
   const createLimit = rateLimiter(20, 60_000, now);
+  const messageLimit = rateLimiter(MESSAGES.perMinute, 60_000, now);
   const previewV6Limit = rateLimiter(PREVIEW_V6.perMinute, 60_000, now);
   const seed = deps.newSeed ?? newSeed;
   const appUrl = (deps.appUrl ?? '').replace(/\/$/, '');
@@ -761,6 +766,40 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
     const body = InboxSeenCommand.parse(req.body ?? {});
     return { inbox: await markInboxSeen(deps.db, kingdomId, body.ids, now()) };
+  });
+
+  /** My private conversations. Only the two sides of a message can ever read it. */
+  app.get('/rooms/:roomId/messages', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
+    return { messages: await listThreads(deps.db, kingdomId) };
+  });
+
+  /** One conversation, newest page first; `?before=<id>` loads older messages. */
+  app.get('/rooms/:roomId/messages/:kingdomId', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
+    const raw = (req.query as Record<string, unknown>)['before'];
+    const before = raw === undefined ? undefined : Number(raw);
+    if (before !== undefined && !(Number.isSafeInteger(before) && before > 0))
+      throw new ApiError(400, 'bad_request');
+    return { page: await listMessages(deps.db, kingdomId, param(req, 'kingdomId'), before) };
+  });
+
+  app.post('/rooms/:roomId/messages/:kingdomId', async (req) => {
+    const user = await requireUser(req);
+    if (!messageLimit(user.id)) throw new ApiError(429, 'rate_limited');
+    const at = now();
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'), at);
+    const body = SendMessageCommand.parse(req.body);
+    return { message: await sendMessage(deps.db, kingdomId, param(req, 'kingdomId'), body, at) };
+  });
+
+  app.post('/rooms/:roomId/messages/:kingdomId/read', async (req) => {
+    const user = await requireUser(req);
+    const kingdomId = await roomKingdom(deps.db, user.id, param(req, 'roomId'));
+    const { upTo } = ReadMessagesCommand.parse(req.body);
+    return { messages: await markMessagesRead(deps.db, kingdomId, param(req, 'kingdomId'), upTo, now()) };
   });
 
   /** The room's daily journals, newest first. */

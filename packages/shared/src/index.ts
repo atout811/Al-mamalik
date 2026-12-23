@@ -28,6 +28,8 @@ export * from './config/aid.ts';
 export * from './journal/journal.ts';
 export * from './season/finalStandings.ts';
 export * from './inbox/inbox.ts';
+export * from './config/messages.ts';
+export * from './messages.ts';
 export * from './season/scoreV6.ts';
 export * from './politics.ts';
 export * from './season/phases.ts';

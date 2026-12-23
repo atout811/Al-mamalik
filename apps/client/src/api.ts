@@ -1,4 +1,8 @@
 import type {
+  MessagePage,
+  MessageThreadsView,
+  PrivateMessage,
+  SendMessageCommand,
   BookOfKingsView,
   CastlePower,
   ExpeditionCommand,
@@ -346,6 +350,19 @@ const realApi = {
   roomJournals: (roomId: string) =>
     request<{ journals: JournalEntry[]; serverNow: number }>('GET', `/rooms/${roomId}/journals`),
   roomInbox: (roomId: string) => request<{ inbox: InboxView }>('GET', `/rooms/${roomId}/inbox`),
+  messageThreads: (roomId: string) =>
+    request<{ messages: MessageThreadsView }>('GET', `/rooms/${roomId}/messages`),
+  messagePage: (roomId: string, kingdomId: string, before?: number) =>
+    request<{ page: MessagePage }>(
+      'GET',
+      `/rooms/${roomId}/messages/${kingdomId}${before ? `?before=${before}` : ''}`,
+    ),
+  sendMessage: (roomId: string, kingdomId: string, command: SendMessageCommand) =>
+    request<{ message: PrivateMessage }>('POST', `/rooms/${roomId}/messages/${kingdomId}`, command),
+  readMessages: (roomId: string, kingdomId: string, upTo: number) =>
+    request<{ messages: MessageThreadsView }>('POST', `/rooms/${roomId}/messages/${kingdomId}/read`, {
+      upTo,
+    }),
   changeShield: (roomId: string, action: 'activate' | 'end') =>
     request('POST', `/rooms/${roomId}/shield`, { action }),
   chooseCastlePower: (roomId: string, power: CastlePower) =>

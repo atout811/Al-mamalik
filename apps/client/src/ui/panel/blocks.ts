@@ -42,8 +42,12 @@ export type Block =
       k: 'chips';
       liveKey?: string;
       tiles?: boolean;
+      /** One row of equal chips across the width (sheet tabs). */
+      even?: boolean;
       items: {
         label: string;
+        /** A red count on the corner. 0 or missing: none. */
+        badge?: number;
         icon?: string;
         symbol?: string;
         on?: boolean;
@@ -75,7 +79,11 @@ export type Block =
       ltr?: boolean;
       onChange: (v: string) => void;
       onEnter?: () => void;
+      /** One row without a heading: the label shows inside the empty field, with this button beside it. */
+      action?: { label: string; disabled?: boolean; onTap: () => void };
     }
+  /** A message on a narrow paper card: mine on the start side, the other player's on the end side. */
+  | { k: 'bubble'; liveKey?: string; text: string; meta: string; mine: boolean }
   | {
       k: 'tools';
       liveKey?: string;
@@ -151,6 +159,10 @@ export type PanelModel = {
   blocks: Block[];
   /** Sheet and modal: blocks pinned under the title, outside the scroll (e.g. a row of jump buttons). */
   topBar?: Block[];
+  /** Sheet and modal: blocks pinned under the scroll (a message field). */
+  bottomBar?: Block[];
+  /** Opens at the end and stays there while new content arrives, unless the player scrolled up. */
+  stickToEnd?: boolean;
   /** Scroll the body to the heading with this anchor each time `n` changes. */
   scrollTo?: { id: string; n: number };
   /** Reset scroll to the top whenever this key changes (e.g. switching region tabs). */
@@ -207,7 +219,7 @@ function customSigs(blocks?: readonly Block[]): string {
 
 /** Combined structural + custom signature for a `PanelModel`. */
 export function panelSignature(m: PanelModel): string {
-  return `${modelSig(m)}|${customSigs(m.topBar)}|${customSigs(m.blocks)}`;
+  return `${modelSig(m)}|${customSigs(m.topBar)}|${customSigs(m.blocks)}|${customSigs(m.bottomBar)}`;
 }
 
 function sameJsonValue(a: unknown, b: unknown): boolean {
