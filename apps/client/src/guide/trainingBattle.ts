@@ -20,7 +20,7 @@ export const lessonArmy = (): RanksFormationSquad[] => [
 ];
 
 export const LESSON_ENEMY: readonly RanksFormationSquad[] = [
-  { unit: 'shieldbearer', count: 16, rows: 2, x: 200, y: 340 },
+  { unit: 'shieldbearer', count: 12, rows: 2, x: 200, y: 340 },
   { unit: 'swordsman', count: 14, rows: 2, x: 200, y: 420 },
 ];
 

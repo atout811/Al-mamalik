@@ -17,7 +17,11 @@ import {
   reshapeDraftSquad,
   reserveOf,
   sameDraftV6,
+  planDraftV6,
+  planNeeds,
+  setSquadCue,
   setSquadOrder,
+  setSquadPincer,
   splitDraftSquad,
   squadAtPoint,
   totalReserveCount,
@@ -129,6 +133,26 @@ describe('squad reshape, split, disband, count and orders', () => {
         }),
       ).toBeNull();
     }
+  });
+});
+
+describe('ready plans and timing', () => {
+  it('says what a plan is missing instead of laying out a plan that does nothing', () => {
+    const bows: CountsV6 = { shieldbearer: 30, archer: 20 };
+    for (const plan of ['anvil', 'pincer', 'waves', 'ambush'] as const)
+      expect(planNeeds(plan, planDraftV6(bows, 'plain', plan)), plan).toContain('محتاجة');
+    expect(planNeeds('free', planDraftV6(bows, 'plain', 'free'))).toBeNull();
+    expect(planNeeds('anvil', planDraftV6(ROSTER, 'plain', 'anvil'))).toBeNull();
+  });
+
+  it('splitting by hand keeps the timing, and the halves of a dividing squad take one side each', () => {
+    const one: DraftV6 = { squads: [{ unit: 'swordsman', count: 40, rows: 4, x: 200, y: 400 }] };
+    const split = splitDraftSquad(setSquadCue(setSquadPincer(one, 0), 0, 'contact'), 0, 'plain');
+    expect(split.ok).toBe(true);
+    const [a, b] = [...split.draft.squads].sort((p, q) => p.x - q.x);
+    expect(a).toMatchObject({ count: 20, order: 'left', cue: 'contact' });
+    expect(b).toMatchObject({ count: 20, order: 'right', cue: 'contact' });
+    expect(split.draft.squads.some((s) => s.pincer)).toBe(false);
   });
 });
 

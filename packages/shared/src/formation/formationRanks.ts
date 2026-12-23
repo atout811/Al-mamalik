@@ -1,6 +1,6 @@
 /**
- * Tactical Ranks formations (`sim_version: 13`, owner decision 2026-12-21):
- * Up to 100 soldiers split into 1–8 squads (`{ unit, count, rows, x, y, angle?, order? }`) in the side's OWN
+ * Tactical Ranks formations (owner decision 2026-12-21; timing 2026-12-23):
+ * Up to 100 soldiers split into 1–8 squads (`{ unit, count, rows, x, y, angle?, order?, cue?, pincer? }`) in the side's OWN
  * 400×540 deploy frame (bottom half y = 282..520, facing 0° north).
  *
  * - Minimum 5 soldiers per squad (unless total count of that unit type in the roster is < 5) prevents 1-man decoys.
@@ -63,8 +63,9 @@ export interface RanksFormationSquad {
   /** Facing in degrees (0 = north/forward), normalized 0..359. */
   readonly angle?: number | undefined;
   readonly order?: RanksOrder | undefined;
-  /** When the squad moves off; battle trial only, never stored. */
+  /** When the squad moves off (undefined = at once). */
   readonly cue?: RanksCue | undefined;
+  /** The squad divides in two and goes round both sides; stands instead of an order. */
   readonly pincer?: true | undefined;
 }
 
@@ -77,7 +78,26 @@ export interface RanksTemplateSquad {
   readonly y: number;
   readonly angle?: number | undefined;
   readonly order?: RanksOrder | undefined;
+  readonly cue?: RanksCue | undefined;
+  readonly pincer?: true | undefined;
 }
+
+export const RANKS_CUES = ['contact', 'late', 'near', 'shaken'] as const satisfies readonly RanksCue[];
+
+/** The timing part of a squad's plan, without empty fields. */
+const timingOf = (s: { readonly cue?: RanksCue | undefined; readonly pincer?: true | undefined }) => ({
+  ...(s.cue !== undefined ? { cue: s.cue } : {}),
+  ...(s.pincer ? { pincer: true as const } : {}),
+});
+
+/** A cue the rules know, and no order next to the divide order. */
+const validTiming = (s: {
+  readonly order?: RanksOrder | undefined;
+  readonly cue?: RanksCue | undefined;
+  readonly pincer?: true | undefined;
+}): boolean =>
+  (s.cue === undefined || RANKS_CUES.includes(s.cue)) &&
+  (s.pincer === undefined || (s.pincer === true && s.order === undefined));
 
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
 const normAngle = (deg: number) => ((Math.round(deg) % 360) + 360) % 360;
@@ -147,6 +167,7 @@ export function placeSquadRanks(s: RanksFormationSquad, terrain: V6xTerrain = 'p
     y,
     ...(angle !== 0 ? { angle } : {}),
     ...(s.order !== undefined ? { order: s.order } : {}),
+    ...timingOf(s),
   };
 }
 
@@ -368,7 +389,7 @@ export function validateFormationRanks(input: ValidateInputRanks): RanksFormatio
     if (s.angle !== undefined && (!Number.isInteger(s.angle) || s.angle < 0 || s.angle >= 360)) {
       return 'formation_bad_cell';
     }
-    if (!validOrder(s.order, i, squads.length)) return 'formation_bad_cell';
+    if (!validOrder(s.order, i, squads.length) || !validTiming(s)) return 'formation_bad_cell';
 
     // Minimum 5 soldiers per squad unless total of this unit type in roster/formation is < 5 (anti-decoy rule).
     const typePool = available ? (available[s.unit] ?? 0) : (used[s.unit] ?? 0);
@@ -813,8 +834,7 @@ export function toCombatRanksSide(
     y: s.y,
     ...(s.angle !== undefined ? { angle: s.angle } : {}),
     ...(s.order !== undefined ? { order: s.order } : {}),
-    ...(s.cue !== undefined ? { cue: s.cue } : {}),
-    ...(s.pincer ? { pincer: s.pincer } : {}),
+    ...timingOf(s),
   }));
 }
 
@@ -830,6 +850,7 @@ export function templateFromSquadsRanks(squads: readonly RanksFormationSquad[]):
     y: s.y,
     ...(s.angle !== undefined ? { angle: s.angle } : {}),
     ...(s.order !== undefined ? { order: s.order } : {}),
+    ...timingOf(s),
   }));
 }
 
@@ -855,7 +876,7 @@ export function validateTemplateRanks(cells: readonly RanksTemplateSquad[]): Ran
     if (c.angle !== undefined && (!Number.isInteger(c.angle) || c.angle < 0 || c.angle >= 360)) {
       return 'formation_bad_cell';
     }
-    if (!validOrder(c.order, i, cells.length)) return 'formation_bad_cell';
+    if (!validOrder(c.order, i, cells.length) || !validTiming(c)) return 'formation_bad_cell';
     sum[c.unit] = (sum[c.unit] ?? 0) + c.share;
   }
   return Object.values(sum).some((s) => s > 1 + 1e-4) ? 'formation_bad_cell' : null;
@@ -876,6 +897,7 @@ export function expandTemplateRanks(
     y: c.y,
     ...(c.angle !== undefined ? { angle: c.angle } : {}),
     ...(c.order !== undefined ? { order: c.order } : {}),
+    ...timingOf(c),
   }));
   return fitToGarrisonRanks(weighted, available, terrain);
 }
@@ -892,6 +914,7 @@ export function toStoredSquadRanks(s: RanksFormationSquad): Record<string, unkno
     y: s.y,
     ...(s.angle !== undefined && s.angle !== 0 ? { angle: normAngle(s.angle) } : {}),
     ...(s.order !== undefined ? { order: s.order } : {}),
+    ...timingOf(s),
   };
 }
 
@@ -906,6 +929,12 @@ function parseOrder(raw: unknown): RanksOrder | undefined {
     return { protect: (raw as { protect: number }).protect };
   }
   return undefined;
+}
+
+/** Unknown cues are dropped, so an older or newer record still loads. */
+function parseTiming(c: Record<string, unknown>, order: RanksOrder | undefined) {
+  const cue = RANKS_CUES.find((k) => k === c.cue);
+  return timingOf({ cue, pincer: c.pincer === true && order === undefined ? true : undefined });
 }
 
 /** Reads stored Ranks squads back from `formations.cells`. Legacy Hex single-fighter cells (no `rows`) return `[]`. */
@@ -941,6 +970,7 @@ export function fromStoredSquadsRanks(cells: readonly unknown[]): RanksFormation
       y: clamp(c.y, BATTLE_SIM_RANKS.deploy.yMin, BATTLE_SIM_RANKS.deploy.yMax),
       ...(angle !== undefined && angle !== 0 ? { angle } : {}),
       ...(order !== undefined ? { order } : {}),
+      ...parseTiming(c, order),
     });
   }
   return out;
@@ -977,6 +1007,7 @@ export function fromStoredTemplateRanks(cells: readonly unknown[]): RanksTemplat
       y: clamp(c.y, BATTLE_SIM_RANKS.deploy.yMin, BATTLE_SIM_RANKS.deploy.yMax),
       ...(angle !== undefined && angle !== 0 ? { angle } : {}),
       ...(order !== undefined ? { order } : {}),
+      ...parseTiming(c, order),
     });
   }
   return out;
@@ -1004,6 +1035,8 @@ export const FormationSquadRanksSchema = z.strictObject({
   y: z.number().int().min(BATTLE_SIM_RANKS.deploy.yMin).max(BATTLE_SIM_RANKS.deploy.yMax),
   angle: z.number().int().min(0).max(359).optional(),
   order: RanksOrderSchema.optional(),
+  cue: z.enum(RANKS_CUES).optional(),
+  pincer: z.literal(true).optional(),
 });
 
 export const TrapPlacementRanksSchema = z.strictObject({

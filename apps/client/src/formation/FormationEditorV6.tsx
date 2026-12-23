@@ -8,15 +8,16 @@ import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import {
   ALL_TRAP_IDS,
+  BATTLE_PLANS,
   FORMATION,
   LOADOUT_V12,
   countsOfRanks,
   totalV6,
+  type BattlePlanId,
   type CombatRanksTrapPlacement,
   type CountsV6,
   type FormationTemplateViewRanks,
   type RanksFormationSquad,
-  type RanksQuickPlanId,
   type RegionFormationViewRanks,
   type RuinGuardianSquad,
   type TrapId,
@@ -29,7 +30,15 @@ import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
-import { autoDraftV6, deployedTotal, draftFromTemplateV6, sameDraftV6, type DraftV6 } from './draftV6.ts';
+import {
+  autoDraftV6,
+  deployedTotal,
+  draftFromTemplateV6,
+  planDraftV6,
+  planNeeds,
+  sameDraftV6,
+  type DraftV6,
+} from './draftV6.ts';
 import { FormationSceneRanks, type TerrainV6 } from './FormationSceneRanks.ts';
 import { levelsState, refreshLevels, subscribeLevels } from './levelsV6.ts';
 import { v6api } from './v6api.ts';
@@ -105,6 +114,8 @@ export function FormationEditorV6({
   const savedTrapRef = useRef<CombatRanksTrapPlacement | null>(null);
   const levels = useRef<Partial<Record<V6Unit, number>>>({});
   const noteRef = useRef('');
+  /** The ready plan on the board, until the player changes something in it. */
+  const planRef = useRef<BattlePlanId | null>(null);
   const busy = useRef(false);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [name, setName] = useState('');
@@ -374,16 +385,29 @@ export function FormationEditorV6({
           onOpenTrapMenu: () => setMenu({ kind: 'trap' }),
           onChange: (d) => {
             draft.current = d;
+            planRef.current = null;
             noteRef.current = '';
             scene.current?.refreshSave();
           },
-          onQuickPlan: (plan: RanksQuickPlanId) => {
-            const v = viewRef.current;
-            if (!v) return;
-            draft.current = autoDraftV6(v.roster, v.terrain, plan);
-            noteRef.current = '';
-            scene.current?.refresh();
-            say(draft.current.squads.length ? 'التشكيلة جاهزة ✓' : 'مفيش جنود', 'good');
+          planner: {
+            plans: BATTLE_PLANS,
+            active: () => planRef.current,
+            onPlan: (id) => {
+              const v = viewRef.current;
+              if (!v) return;
+              const plan = id as BattlePlanId;
+              const next = planDraftV6(v.roster, v.terrain, plan);
+              const needs = planNeeds(plan, next);
+              if (!next.squads.length || needs) {
+                say(needs ?? 'مفيش جنود', 'bad');
+                scene.current?.refresh();
+                return;
+              }
+              draft.current = next;
+              planRef.current = plan;
+              noteRef.current = '';
+              scene.current?.refresh();
+            },
           },
           onSave: () => void save(),
           onSaveAndClose: () => void save(() => finish()),
@@ -455,6 +479,7 @@ export function FormationEditorV6({
     const cur = viewRef.current;
     if (!cur) return;
     draft.current = draftFromTemplateV6(t.squads, cur.roster, cur.terrain);
+    planRef.current = null;
     noteRef.current = '';
     scene.current?.refresh();
     say(`اترتبت على قالب «${t.name}»، احفظ لو عجبتك`, 'good');

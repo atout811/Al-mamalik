@@ -9,7 +9,8 @@ import {
   type ExpeditionChargeState,
 } from './ruins.ts';
 import { simulateCombatRanks } from '../battle/ranks/sim.ts';
-import { RANKS_QUICK_PLANS, autoFormationRanks, toCombatRanksSide } from '../formation/formationRanks.ts';
+import { BATTLE_PLANS, planFormation } from '../formation/battlePlans.ts';
+import { autoFormationRanks, toCombatRanksSide } from '../formation/formationRanks.ts';
 import { RUIN_LEVELS } from '../config/ruins.ts';
 
 const HOUR = 60 * 60 * 1000;
@@ -67,28 +68,34 @@ describe('Banked Expedition Charges & PvE Tactical Ranks Ruins (Rule 3 fairness)
       undefined,
       puzzle.trap ? { defenderTrap: puzzle.trap } : undefined,
     );
-    expect(runA.log.sim_version).toBe(14);
+    expect(runA.log.sim_version).toBe(15);
     expect(runA.log).toEqual(runB.log);
   });
 
-  it('every Ruin is winnable with a ready-made plan, but not with any plan', () => {
-    for (const puzzle of availableRuinPuzzles(2)) {
+  it.each(availableRuinPuzzles(2).map((p) => [p.id, p] as const))(
+    '%s is winnable with a ready-made plan, but not with any plan',
+    async (_id, puzzle) => {
       const defender = ruinGuardiansToSquads(puzzle);
-      const wins = RANKS_QUICK_PLANS.map((plan) => {
+      const wins: number[] = [];
+      for (const plan of BATTLE_PLANS) {
+        // Lets vitest's worker messages through.
+        await new Promise<void>((done) => setTimeout(done, 0));
         const attacker = toCombatRanksSide(
-          autoFormationRanks(puzzle.playerRoster, puzzle.terrain, plan.id),
+          planFormation(puzzle.playerRoster, puzzle.terrain, plan.id),
           RUIN_LEVELS,
         );
-        return Array.from({ length: 8 }, (_, i) =>
+        const won = Array.from({ length: 12 }, (_, i) =>
           simulateCombatRanks(
             { attacker, defender, terrain: puzzle.terrain, seed: `ru${i}` },
             undefined,
             puzzle.trap ? { defenderTrap: puzzle.trap } : undefined,
           ),
         ).filter((r) => r.result.winner === 'attacker').length;
-      });
-      expect(Math.max(...wins), puzzle.id).toBeGreaterThanOrEqual(4);
+        wins.push(won);
+      }
+      expect(Math.max(...wins), puzzle.id).toBeGreaterThanOrEqual(6);
       expect(Math.min(...wins), puzzle.id).toBeLessThanOrEqual(5);
-    }
-  });
+    },
+    240_000,
+  );
 });

@@ -276,13 +276,15 @@ describe('ranks rules', () => {
     }
   });
 
-  it('keeps mirror fights even without the defender edge', () => {
+  it('keeps mirror fights even without the defender edge', async () => {
     const cfg = { ...RULES, defenderEdge: 1 };
     let attacker = 0;
     const n = 120;
     for (let i = 0; i < n; i++) {
       const terrain = (['plain', 'forest', 'mountain', 'river'] as const)[i % 4] ?? 'plain';
       if (battle(army(), army(), cfg, `sym-${i}`, terrain).result.winner === 'attacker') attacker += 1;
+      // Lets vitest's worker messages through.
+      await new Promise<void>((done) => setTimeout(done, 0));
     }
     expect(attacker / n).toBeGreaterThanOrEqual(0.4);
     expect(attacker / n).toBeLessThanOrEqual(0.6);

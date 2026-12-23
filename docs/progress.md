@@ -1,10 +1,21 @@
 # Progress
 
-## Current handoff — Tactical Ranks Combat (`sim_version: 14`) & Arabian Dawn (M1)
+## Current handoff — Tactical Ranks Combat (`sim_version: 15`) & Arabian Dawn (M1)
 
-**Resume here, not the historical build plan below.** Tactical Ranks Combat (`sim_version: 14`, up to 100v100 soldiers in 1–8 squads on a 400×540 vertical field with 4 hybrid spatial terrains) is the active combat system for all new battles, previews, bandits, and PvE ruins; Hex (`sim_version: 11/12`) stays read-only for historical replays, and painted Arabian Dawn is the single visual style.
+**Resume here, not the historical build plan below.** Tactical Ranks Combat (`sim_version: 15`, up to 100v100 soldiers in 1–8 squads on a 400×540 vertical field with 4 hybrid spatial terrains) is the active combat system for all new battles, previews, bandits, and PvE ruins; Hex (`sim_version: 11/12`) stays read-only for historical replays, and painted Arabian Dawn is the single visual style.
 
 ### Checkout and state
+
+- **2026-12-23 · Battle planning is live for every season, running and new (`sim_version: 15`), branch `feat/battle-brain`, for `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-battle-plans`; decision in `docs/decisions.md`. Supersedes "no rule here is approved for seasons" in the trial entry below:**
+  - **Rules:** `BATTLE_SIM_RANKS` is now the `sim_version: 14` table plus `BATTLE_BRAIN`; players, bandits, ruins, previews and the training battle all use it. `BATTLE_SIM_RANKS_V14` stays for comparison. Stored battles play from their logs. No migration: `cue` and `pincer` are optional keys of the stored squads, templates and march command (`formation/formationRanks.ts`).
+  - **Screen (`FormationEditorV6.tsx`, `FormationSceneRanks.ts`):** five plans (`formation/battlePlans.ts`, was `trialPlans.ts`) + templates + try in one row, the "when" row, the divide order, a sentence for the selected squad. A plan without its key soldiers says what it needs (`planNeeds`).
+  - **Fixed, a side bias:** decimal noise and one-sided tie breaks made exact ties fall the same way for one side. The attacker won 30% of equal mirror fights of the test army under these rules; now 50% (n=2,198). Positions are rounded to a millionth (`exact` in `sim.ts`), and route and starting-place ties fall in each side's own frame. Swapping the two sides gives the same battle in 450 of 454 (was 33 of 82).
+  - **Fixed, found by the server tests:** shooters with no line of their own ran from melee for ever (3 archers beat 12 axes); now they step back only behind a friend. Riders kept a detour after their way had opened (60 Barq + 40 Haddam lost to 100 archers in 8 of 24 battles, now 0).
+  - **Refitted:** third Ruin's guardians (28 Sanad, 20 Haddam, 10 Barq, 36 Shoela, 6 Balsam): of 40 battles anvil wins 31, free 4. Every Ruin is winnable with one of the five plans and lost with another. Training enemy 26 soldiers instead of 30.
+  - **Simulated on the final rules, random armies:** plans 44-49% (n=523 each); waves is the weakest at 44%, and 35% against charge-heavy armies in this set (42% in the set before the last two fixes, n=67), so it is still the weak plan; the variants tried were not better. Movement: 12.1% of 2,340 battles have a squad that shuffles, spins or idles (11.8% before). 833 random battles keep the TLA+ rules; the model does not cover the parts changed, so TLC was not rerun.
+  - **Bots (`season/botsV6.ts`):** attack and defend with plans by personality. Three 7-day seasons of 6 bots (one with landmarks): 112 march battles, all `v15`, 0 rule violations.
+  - **Seen:** editor at 390x844 (defence) and 360x740 (attack, mountain) in headless Edge, no console errors, stubbed API.
+  - **Open:** real phone; fun with real friends; more soldier types. `AGENTS.md`/`CLAUDE.md` still say `sim_version: 13`.
 
 - **2026-12-23 · Battle planning trial (`sim_version: 15`), branch `feat/battle-brain`, worktree `../Al-Mamalik-brain`; merged into `codex/deploy-playtest` on the owner's word; no patch note, because players cannot reach it: `?trial=1` opens only in a development build and seasons still fight `sim_version: 14`:**
   - **Why:** the owner asked for battles that show the player's plan. Measured on the live rules: a melee squad stands idle for about 4 s or more in 21-23% of battles; heavy axes behind their own shields first strike at about 29 s.

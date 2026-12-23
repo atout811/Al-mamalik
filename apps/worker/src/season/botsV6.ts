@@ -8,9 +8,10 @@ import {
   FORMATION_V6,
   V6_TRAIN,
   V6_UNITS,
-  autoFormationRanks,
+  planFormation,
   unitsAtSeasonTime,
   v6BattleTerrain,
+  type BattlePlanId,
   type MapViewRegion,
   type SeasonMapView,
   type V6Unit,
@@ -24,6 +25,14 @@ const MIX: Record<Bot['personality'], readonly V6Unit[]> = {
   raider: ['swordsman', 'swordsman', 'cavalry', 'halberdier', 'archer', 'sapper'],
   turtle: ['shieldbearer', 'shieldbearer', 'halberdier', 'archer', 'archer', 'hakim'],
 };
+
+/** The ready plans each bot likes, attacking and at home. */
+const PLANS: Record<Bot['personality'], { attack: readonly BattlePlanId[]; home: readonly BattlePlanId[] }> =
+  {
+    builder: { attack: ['waves', 'anvil', 'free'], home: ['waves', 'ambush', 'free'] },
+    raider: { attack: ['pincer', 'anvil'], home: ['anvil', 'pincer'] },
+    turtle: { attack: ['waves', 'ambush'], home: ['ambush', 'waves'] },
+  };
 
 type Counts = Partial<Record<V6Unit, number>>;
 type Res = 'food' | 'wood' | 'stone' | 'iron' | 'gold';
@@ -144,13 +153,17 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
     if (top && available.includes(top[0])) await call('POST', 'units/upgrade', { unit: top[0] });
   }
 
-  // --- defence: server auto-fills; turtle sometimes saves an explicit Ranks formation ---------------------
+  const pickPlan = (when: 'attack' | 'home'): BattlePlanId => {
+    const liked = PLANS[p][when];
+    return liked[Math.floor(bot.rng() * liked.length)] ?? 'free';
+  };
+
+  // --- defence: server auto-fills; bots sometimes save a ready plan of their own ---------------------
   for (const r of mine) {
     const g = garrisonOf(r);
     if (total(g) < 20 || bot.rng() > (p === 'turtle' ? 0.5 : 0.15)) continue;
-    const plan = p === 'turtle' ? 'shield_wall' : p === 'raider' ? 'flank' : 'balanced';
     await call('PUT', `regions/${r.id}/formation`, {
-      squads: autoFormationRanks(g, v6BattleTerrain(r.terrain), plan),
+      squads: planFormation(g, v6BattleTerrain(r.terrain), pickPlan('home')),
     });
   }
 
@@ -221,6 +234,7 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
         targetRegionId: target.id,
         units,
         goal: 'occupy',
+        formation: { squads: planFormation(units, v6BattleTerrain(target.terrain), pickPlan('attack')) },
       });
       if (res.ok) {
         bot.stats.marches += 1;

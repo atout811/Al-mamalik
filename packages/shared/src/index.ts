@@ -39,7 +39,7 @@ export * from './training/training.ts';
 export * from './training/unitLevels.ts';
 export * from './formation/formationV6.ts';
 export * from './formation/formationRanks.ts';
-export * from './formation/trialPlans.ts';
+export * from './formation/battlePlans.ts';
 export * from './march/march.ts';
 export * from './march/redirect.ts';
 export * from './season/decree.ts';

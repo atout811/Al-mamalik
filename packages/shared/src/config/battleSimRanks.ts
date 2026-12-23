@@ -1,9 +1,9 @@
 /**
- * Tactical Ranks combat simulator config (`sim_version: 14`, owner decision 2026-12-23).
+ * Tactical Ranks combat simulator config (`sim_version: 15`, owner decision 2026-12-23).
  * Up to 100v100 soldiers in 1–8 squads on a 400×540 vertical battlefield with 4 hybrid spatial terrains.
  * All balance numbers live here (Architecture Rule 7).
  */
-import type { RanksBrain } from './battleBrain.ts';
+import { BATTLE_BRAIN, type RanksBrain } from './battleBrain.ts';
 import type { V6xTerrain, V6xType } from './battleSimHex.ts';
 
 export interface RanksUnitStats {
@@ -37,7 +37,7 @@ export interface RanksTerrainConfig {
 }
 
 /**
- * Battle rules that can differ between the live config and a trial config. A value of 0 (ticks/radius) or a
+ * Battle rules that can differ between the live config and an older one. A value of 0 (ticks/radius) or a
  * multiplier of 1 switches that rule off.
  */
 export interface RanksRules {
@@ -119,7 +119,7 @@ export interface RanksRules {
   readonly tieByHpShare: boolean;
   /** Both sides sidestep obstacles the same way in their own frame (exact 180-degree symmetry). */
   readonly mirroredDetours: boolean;
-  /** Squads that think by role, divide and wait for a cue (battle trial only). */
+  /** Squads that think by role, divide and wait for a cue (sim_version 15). */
   readonly brain?: RanksBrain;
 }
 
@@ -321,8 +321,8 @@ export type BattleSimRanksConfig = Omit<Widen<typeof BATTLE_SIM_RANKS_V13>, 'sim
   readonly rules: RanksRules;
 };
 
-/** The rules of every new battle (`sim_version: 14`, owner decision 2026-12-23). */
-export const BATTLE_SIM_RANKS: BattleSimRanksConfig = {
+/** The numbers of `sim_version: 14`: the base of the current rules, not used by new battles. */
+export const BATTLE_SIM_RANKS_V14: BattleSimRanksConfig = {
   ...BATTLE_SIM_RANKS_V13,
   simVersion: 14,
   /** Volleys already record a frame every 8 ticks; this keeps the log small. */
@@ -406,6 +406,13 @@ export const BATTLE_SIM_RANKS: BattleSimRanksConfig = {
     tieByHpShare: true,
     mirroredDetours: true,
   },
+};
+
+/** The rules of every new battle (`sim_version: 15`, owner decision 2026-12-23): the same numbers, squads that think. */
+export const BATTLE_SIM_RANKS: BattleSimRanksConfig = {
+  ...BATTLE_SIM_RANKS_V14,
+  simVersion: 15,
+  rules: { ...BATTLE_SIM_RANKS_V14.rules, brain: BATTLE_BRAIN },
 };
 
 export function inWaterRanks(

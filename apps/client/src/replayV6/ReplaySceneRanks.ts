@@ -231,7 +231,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private paused = false;
   private heardEventIdx = 0;
   private still = false;
-  /** Ticks of the few moments shown in slow motion (battle trial). */
+  /** Ticks of the few moments shown in slow motion. */
   private slowAt: number[] = [];
   private snap = true;
 

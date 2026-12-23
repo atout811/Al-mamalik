@@ -1,11 +1,11 @@
-/** Ready plans of the battle trial: a quick-plan layout plus who waits for what. Plans are written by role. */
+/** The ready plans: a quick-plan layout plus who waits for what. Plans are written by role. */
 import { BATTLE_BRAIN, type BattleRole } from '../config/battleBrain.ts';
 import type { V6xTerrain } from '../config/battleSimHex.ts';
 import type { RanksCue, RanksOrder } from '../battle/ranks/types.ts';
 import type { CountsV6 } from './formationV6.ts';
 import { autoFormationRanks, type RanksFormationSquad, type RanksQuickPlanId } from './formationRanks.ts';
 
-export type TrialPlanId = 'free' | 'anvil' | 'pincer' | 'waves' | 'ambush';
+export type BattlePlanId = 'free' | 'anvil' | 'pincer' | 'waves' | 'ambush';
 
 interface Part {
   /** `wings`: go round the side of the field the squad stands on. */
@@ -13,15 +13,15 @@ interface Part {
   readonly cue?: RanksCue;
 }
 
-export interface TrialPlan {
-  readonly id: TrialPlanId;
+export interface BattlePlan {
+  readonly id: BattlePlanId;
   readonly nameAr: string;
   readonly hintAr: string;
   readonly base: RanksQuickPlanId;
   readonly parts: Readonly<Partial<Record<BattleRole, Part>>>;
 }
 
-export const TRIAL_PLANS: readonly TrialPlan[] = [
+export const BATTLE_PLANS: readonly BattlePlan[] = [
   {
     id: 'free',
     nameAr: 'تلقائي',
@@ -65,12 +65,12 @@ export const TRIAL_PLANS: readonly TrialPlan[] = [
   },
 ];
 
-export function trialFormation(
+export function planFormation(
   counts: CountsV6,
   terrain: V6xTerrain,
-  id: TrialPlanId,
+  id: BattlePlanId,
 ): RanksFormationSquad[] {
-  const plan = TRIAL_PLANS.find((p) => p.id === id) ?? (TRIAL_PLANS[0] as TrialPlan);
+  const plan = BATTLE_PLANS.find((p) => p.id === id) ?? (BATTLE_PLANS[0] as BattlePlan);
   return autoFormationRanks(counts, terrain, plan.base).map((s): RanksFormationSquad => {
     const part = plan.parts[BATTLE_BRAIN.role[s.unit]];
     if (!part) return s;

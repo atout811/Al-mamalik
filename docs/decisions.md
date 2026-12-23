@@ -1258,3 +1258,21 @@ that gave the first era four soldiers:
 - Why: Sanad is beaten only by Haddam and Shoela, so with both locked, shields and spears were the best answer to
   everything. Simulated has-type win % in the first era: Sanad 84 to 65, Sakhr 80 to 57, Barq 47 to 57, Watar 29 to 46,
   Shoela 63. This closes the open question in the `sim_version: 14` entry.
+
+## 2026-12-23 — Battle planning goes live, `sim_version: 15` (owner decision)
+
+Hesham asked for battles where the player's plan, clever or foolish, is plain to see through a simple screen, tried the
+trial, had it merged and then approved putting it in running and new seasons ("طيب يلا كمل اللي ناقص"). It adds to the
+`sim_version: 14` rules of the same day; numbers, counters, field and squads stay.
+
+- **When:** each squad moves off at once, when the lines meet, 4 seconds later, when the enemy comes near, or when one of
+  its own squads wavers. A squad that is itself reached fights back whatever its cue.
+- **Divide order ("كماشة"):** a squad of 10 or more splits in two and goes round both sides.
+- **Five ready plans** (`BATTLE_PLANS`) replace the four quick plans on the board: free, anvil, pincer, waves, ambush. The
+  automatic defence uses the free one. A plan whose key soldiers are missing says so instead of doing nothing.
+- **Squads think by role:** they look for a way round their own lines, blocked axes of 16 or more divide by themselves,
+  shooters and healers give ground.
+- Stored battles replay from their own log, unchanged.
+
+Fitted by the main session, reported to him, not chosen by him: guardians of the third Ruin, the training battle's enemy
+(26 soldiers, was 30), and each bot personality's plans.

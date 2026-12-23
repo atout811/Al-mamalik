@@ -18,11 +18,14 @@ function standardArmy(level = 1): CombatRanksSquadInput[] {
   ];
 }
 
+/** Lets vitest's worker messages through in the middle of a long loop of battles. */
+const breathe = () => new Promise<void>((done) => setTimeout(done, 0));
+
 // Battles never pause, so without this the whole file (110 s on CI) keeps vitest's 60 s worker messages waiting.
 afterEach(() => new Promise<void>((done) => setTimeout(done, 20)));
 
-describe('simulateCombatRanks (sim_version: 14)', () => {
-  it('is 100% deterministic for the same input and seed and emits compact sim_version 14 log', () => {
+describe('simulateCombatRanks (sim_version: 15)', () => {
+  it('is 100% deterministic for the same input and seed and emits compact sim_version 15 log', () => {
     const a = simulateCombatRanks({
       attacker: standardArmy(2),
       defender: standardArmy(2),
@@ -35,14 +38,14 @@ describe('simulateCombatRanks (sim_version: 14)', () => {
       terrain: 'plain',
       seed: 'det-seed-42',
     });
-    expect(a.log.sim_version).toBe(14);
+    expect(a.log.sim_version).toBe(15);
     expect(a.log).toEqual(b.log);
     expect(a.result).toEqual(b.result);
     // Compact JSON size check (under 50 KB for a full 100v100 battle).
     expect(JSON.stringify(a.log).length).toBeLessThan(50_000);
   });
 
-  it('keeps symmetric mirror fights within 45–55% across seeds when defenderEdge is 1.0', () => {
+  it('keeps symmetric mirror fights within 45–55% across seeds when defenderEdge is 1.0', async () => {
     const symmetricCfg = { ...BATTLE_SIM_RANKS, defenderEdge: 1 };
     let atkWins = 0;
     const N = 60;
@@ -52,6 +55,7 @@ describe('simulateCombatRanks (sim_version: 14)', () => {
         symmetricCfg,
       );
       if (result.winner === 'attacker') atkWins += 1;
+      await breathe();
     }
     const pct = (atkWins / N) * 100;
     expect(pct).toBeGreaterThanOrEqual(40);
@@ -236,15 +240,30 @@ describe('simulateCombatRanks (sim_version: 14)', () => {
         seed: `e${i}`,
       };
     });
-    const wins = (loadout?: CombatRanksLoadout) =>
-      battles.filter((b) => simulateCombatRanks(b, cfg, loadout).result.winner === 'attacker').length;
-    let base: number | undefined;
-    const swing = (loadout: CombatRanksLoadout) => Math.abs(wins(loadout) - (base ??= wins())) / N;
-    it.each(ALL_RELIC_IDS)('%s', (relic) => {
-      expect(swing({ attackerRelic: relic })).toBeLessThanOrEqual(0.18);
-    });
-    it.each(ALL_TRAP_IDS)('%s', (id) => {
-      expect(swing({ defenderTrap: { id, x: 153, y: 250 } })).toBeLessThanOrEqual(0.18);
-    });
+    const wins = async (loadout?: CombatRanksLoadout) => {
+      let won = 0;
+      for (const b of battles) {
+        if (simulateCombatRanks(b, cfg, loadout).result.winner === 'attacker') won += 1;
+        await breathe();
+      }
+      return won;
+    };
+    let base: Promise<number> | undefined;
+    const swing = async (loadout: CombatRanksLoadout) =>
+      Math.abs((await wins(loadout)) - (await (base ??= wins()))) / N;
+    it.each(ALL_RELIC_IDS)(
+      '%s',
+      async (relic) => {
+        expect(await swing({ attackerRelic: relic })).toBeLessThanOrEqual(0.18);
+      },
+      240_000,
+    );
+    it.each(ALL_TRAP_IDS)(
+      '%s',
+      async (id) => {
+        expect(await swing({ defenderTrap: { id, x: 153, y: 250 } })).toBeLessThanOrEqual(0.18);
+      },
+      240_000,
+    );
   });
 });

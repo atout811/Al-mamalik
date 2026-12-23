@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { planFormation } from './battlePlans.ts';
 import { FORMATION_V6 } from '../config/formation.ts';
 import {
   RANKS_QUICK_PLANS,
@@ -94,6 +95,15 @@ describe('Tactical Ranks formations (1–8 squads, <= 100 fighting, 150 cap, min
 
     const stored = squads.map(toStoredSquadRanks);
     expect(fromStoredSquadsRanks(stored)).toEqual(squads);
+
+    const planned = planFormation({ ...roster, swordsman: 20 }, 'plain', 'pincer');
+    expect(planned.some((s) => s.pincer) && planned.some((s) => s.cue)).toBe(true);
+    const cells = JSON.parse(JSON.stringify(planned.map(toStoredSquadRanks))) as Record<string, unknown>[];
+    expect(fromStoredSquadsRanks(cells as never)).toEqual(planned);
+    // A cue from another version is dropped, not the squad.
+    const other = fromStoredSquadsRanks(cells.map((c) => ({ ...c, cue: 'someday' })) as never);
+    expect(other).toHaveLength(planned.length);
+    expect(other.some((s) => s.cue)).toBe(false);
 
     expect(validateTrapPlacementRanks({ id: 'quicksand_sigil', x: 200, y: 250 }, 'mountain')).toBe(true);
     expect(validateTrapPlacementRanks({ id: 'quicksand_sigil', x: 30, y: 250 }, 'mountain')).toBe(false);

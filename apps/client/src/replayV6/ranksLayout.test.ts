@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoFormationRanks,
-  BATTLE_SIM_TRIAL,
+  BATTLE_SIM_RANKS,
   RANKS_COUNTERS,
   simulateCombatRanks,
   toCombatRanksSide,
-  trialFormation,
+  planFormation,
   V6X_TYPES,
   type CountsV6,
 } from '@mamalik/shared';
@@ -168,16 +168,16 @@ describe('counters and team cloth', () => {
   });
 });
 
-describe('battle trial replay', () => {
+describe('replay of plans', () => {
   const army: CountsV6 = { shieldbearer: 40, swordsman: 40, archer: 20 };
   const { log } = simulateCombatRanks(
     {
-      attacker: toCombatRanksSide(trialFormation(army, 'plain', 'pincer'), {}),
-      defender: toCombatRanksSide(trialFormation(army, 'plain', 'free'), {}),
+      attacker: toCombatRanksSide(planFormation(army, 'plain', 'pincer'), {}),
+      defender: toCombatRanksSide(planFormation(army, 'plain', 'free'), {}),
       terrain: 'plain',
       seed: 'pincer-show',
     },
-    BATTLE_SIM_TRIAL,
+    BATTLE_SIM_RANKS,
   );
 
   it('a squad that divides leaves no bodies, and both halves show the logged men', () => {

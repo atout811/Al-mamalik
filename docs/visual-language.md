@@ -173,7 +173,7 @@ All legacy squad/continuous combat visuals (`V1`–`V5` and `V6x`) have been rem
   painted chibi style (`docs/characters/art-style.md` and `docs/characters/*.md`), never Tiny Swords soldiers. Hollow
   team-colour ground rings, visible skill casts, and relic/trap indicators keep counters readable without hidden math.
 
-**Tactical Ranks battle look (owner decision, 2026-12-23).** Used for `sim_version: 13/14`:
+**Tactical Ranks battle look (owner decision, 2026-12-23).** Used for `sim_version: 13/14/15`:
 
 - **One painted figure per soldier**, up to 100 a side, own cloth teal and enemy cloth red with a team ring at the feet;
   the fallen stay on the ground for a while. Soldier art is the set approved on 2026-12-22.

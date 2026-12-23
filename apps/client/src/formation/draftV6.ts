@@ -4,10 +4,13 @@
  * so every UI gesture stays legal and the server's `validateFormationRanks` remains the source of truth.
  */
 import {
+  BATTLE_BRAIN,
+  BATTLE_PLANS,
   BATTLE_SIM_RANKS,
   FORMATION_V6,
   RANKS_QUICK_PLANS,
   V6_UNITS,
+  V6_UNIT_NAMES,
   autoFormationRanks,
   cleanCountsV6,
   countsOfRanks,
@@ -15,6 +18,7 @@ import {
   expandTemplateRanks,
   fitTeamToTerrainRanks,
   placeSquadRanks,
+  planFormation,
   reshapeSquadRanks,
   squadDepthRanks,
   squadHandlesRanks,
@@ -23,6 +27,7 @@ import {
   terrainBoundsRanks,
   totalV6,
   validateFormationRanks,
+  type BattlePlanId,
   type CountsV6,
   type FormationKind,
   type RanksFormationSquad,
@@ -79,6 +84,23 @@ export const autoDraftV6 = (
 ): DraftV6 => ({
   squads: autoFormationRanks(cleanCountsV6(available), terrain, plan),
 });
+
+/** One of the ready plans, with who waits for what, for the current roster & terrain. */
+export const planDraftV6 = (available: CountsV6, terrain: V6xTerrain, plan: BattlePlanId): DraftV6 => ({
+  squads: planFormation(cleanCountsV6(available), terrain, plan),
+});
+
+/** Why this plan would change nothing with these soldiers (null = it works). */
+export function planNeeds(plan: BattlePlanId, planned: DraftV6): string | null {
+  const parts = BATTLE_PLANS.find((p) => p.id === plan)?.parts ?? {};
+  const doing = (u: V6Unit) => parts[BATTLE_BRAIN.role[u]];
+  const dividing = V6_UNITS.filter((u) => doing(u)?.order === 'pincer');
+  // A plan built on dividing is nothing without the squad that divides.
+  const strikes = dividing.length ? dividing : V6_UNITS.filter((u) => doing(u)?.cue !== undefined);
+  if (!strikes.length || !planned.squads.length || planned.squads.some((s) => strikes.includes(s.unit)))
+    return null;
+  return `الخطة دي محتاجة ${strikes.map((u) => V6_UNIT_NAMES[u].nameAr).join(' أو ')}`;
+}
 
 /** Saved template expanded onto the current roster & terrain. */
 export const draftFromTemplateV6 = (
@@ -189,7 +211,7 @@ export function setSquadOrder(draft: DraftV6, index: number, order: RanksOrder |
   return { squads };
 }
 
-/** Battle trial: squad `index` divides and goes round both sides; replaces its order. */
+/** Squad `index` divides and goes round both sides; replaces its order. */
 export function setSquadPincer(draft: DraftV6, index: number): DraftV6 {
   return {
     squads: setSquadOrder(draft, index, undefined).squads.map((s, i): RanksFormationSquad =>
@@ -198,7 +220,7 @@ export function setSquadPincer(draft: DraftV6, index: number): DraftV6 {
   };
 }
 
-/** Battle trial: when squad `index` moves off (undefined = at once). */
+/** When squad `index` moves off (undefined = at once). */
 export function setSquadCue(draft: DraftV6, index: number, cue: RanksCue | undefined): DraftV6 {
   return {
     squads: draft.squads.map((s, i): RanksFormationSquad => {
@@ -220,8 +242,10 @@ export function splitDraftSquad(draft: DraftV6, index: number, terrain: V6xTerra
   const rowsA = Math.min(s.rows, halfA);
   const rowsB = Math.min(s.rows, halfB);
   const shift = Math.max(22, squadWidthRanks({ ...s, count: halfA, rows: rowsA }) / 2 + 8);
+  // Both halves keep the timing; a squad told to divide has just done so, one half to each side.
+  const { pincer, ...rest } = s;
   const a: RanksFormationSquad = placeSquadRanks(
-    { ...s, count: halfA, rows: rowsA, x: s.x - shift },
+    { ...rest, count: halfA, rows: rowsA, x: s.x - shift, ...(pincer ? { order: 'left' as const } : {}) },
     terrain,
   );
   const b: RanksFormationSquad = placeSquadRanks(
@@ -232,6 +256,8 @@ export function splitDraftSquad(draft: DraftV6, index: number, terrain: V6xTerra
       x: s.x + shift,
       y: s.y,
       ...(s.angle !== undefined ? { angle: s.angle } : {}),
+      ...(s.cue !== undefined ? { cue: s.cue } : {}),
+      ...(pincer ? { order: 'right' as const } : {}),
     },
     terrain,
   );

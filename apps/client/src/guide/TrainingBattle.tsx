@@ -116,7 +116,6 @@ function LessonBoard({ onStart, onClose }: { onStart: (d: DraftV6) => void; onCl
             onSkip: () => actions.current.onClose(),
           },
           onChange: (d) => (draft = d),
-          onQuickPlan: () => undefined,
           onSave: () => actions.current.onStart(draft),
           onSaveAndClose: () => undefined,
           onTemplates: () => undefined,

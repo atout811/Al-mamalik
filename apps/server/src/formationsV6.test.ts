@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks formations (`sim_version: 14`): region defence up to 100 in 1–8 squads + reserve up to 50
+ * Tactical Ranks formations (`sim_version: 15`): region defence up to 100 in 1–8 squads + reserve up to 50
  * (150 barracks cap), min 5 soldiers/squad anti-decoy rule, attack army up to 100, ratio templates, active
  * unit ids only, no home-guard levy, and scaled Ranks upkeep table.
  */
@@ -253,6 +253,46 @@ describe('Tactical Ranks attack army', () => {
     const a = await resolveArmyAttackV6(db, armyId, kA, 'plain');
     expect(a.squads).toHaveLength(1);
     expect(a.squads[0]).toMatchObject({ x: 200, y: 340, unit: 'swordsman', count: 60, level: 1 });
+  });
+
+  it('keeps who waits for what: at home, on the march and in a template', async () => {
+    await setup('combatV6');
+    await db.query("update regions set terrain = 'plains' where id = any($1)", [[home, target]]);
+    await setGarrison(home, { shieldbearer: 30, swordsman: 40, cavalry: 20 });
+    const squads = [
+      { unit: 'shieldbearer', count: 30, rows: 4, x: 200, y: 330, order: 'hold' },
+      { unit: 'swordsman', count: 40, rows: 4, x: 200, y: 400, cue: 'contact', pincer: true },
+      { unit: 'cavalry', count: 20, rows: 3, x: 70, y: 470, order: 'left', cue: 'shaken' },
+    ];
+    expect((await put(`regions/${home}/formation`, { squads })).statusCode).toBe(200);
+    expect((await view()).squads).toEqual(squads);
+    expect((await resolveRegionDefenceV6(db, home)).squads).toMatchObject(squads);
+    const bad = (extra: object) =>
+      put(`regions/${home}/formation`, { squads: [{ ...squads[0], ...extra }, ...squads.slice(1)] });
+    expect((await bad({ cue: 'someday' })).statusCode).toBe(400);
+    expect((await bad({ pincer: true })).json().error).toBe('formation_bad_cell');
+
+    const made = await post('formation-templates', { name: 'كماشة', kind: 'attack', squads });
+    expect(made.statusCode).toBe(200);
+    expect(made.json().templates[0].squads).toMatchObject([
+      { order: 'hold' },
+      { cue: 'contact', pincer: true },
+      { order: 'left', cue: 'shaken' },
+    ]);
+    const sent = await post('armies', {
+      fromRegionId: home,
+      targetRegionId: target,
+      goal: 'occupy',
+      units: { shieldbearer: 15, swordsman: 20, cavalry: 10 },
+      formation: { templateId: made.json().id },
+    });
+    expect(sent.statusCode).toBe(200);
+    const army = await resolveArmyAttackV6(db, sent.json().army.armyId, kA, 'plain');
+    expect(army.squads).toMatchObject([
+      { unit: 'shieldbearer', count: 15, order: 'hold' },
+      { unit: 'swordsman', count: 20, cue: 'contact', pincer: true },
+      { unit: 'cavalry', count: 10, order: 'left', cue: 'shaken' },
+    ]);
   });
 
   it('the formation fights through simulateCombatRanks deterministically', async () => {

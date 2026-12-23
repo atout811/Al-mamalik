@@ -10,7 +10,6 @@ import {
   BATTLE_SIM_RANKS,
   FORMATION_V6,
   LOADOUT_V12,
-  RANKS_QUICK_PLANS,
   V6_UNITS,
   V6_UNIT_NAMES,
   validateTrapPlacementRanks,
@@ -20,7 +19,6 @@ import {
   type RanksFormationSquad,
   type RanksCue,
   type RanksOrder,
-  type RanksQuickPlanId,
   type RanksReshapeMode,
   type RuinGuardianSquad,
   type V6Unit,
@@ -114,7 +112,7 @@ export interface FormationSceneRanksOpts {
     readonly focus: () => { squad: number; to: { x: number; y: number } } | 'start';
     readonly onSkip: () => void;
   };
-  /** Battle trial: ready plans of its own, a "when" row for each squad and the divide-in-two order. */
+  /** The ready plans, with the "when" row for each squad and the divide-in-two order. Not in the training battle. */
   readonly planner?: {
     readonly plans: readonly { readonly id: string; readonly nameAr: string; readonly hintAr: string }[];
     readonly onPlan: (id: string) => void;
@@ -123,7 +121,6 @@ export interface FormationSceneRanksOpts {
   readonly onTrapMove?: (x: number, y: number) => void;
   readonly onOpenTrapMenu?: () => void;
   readonly onChange: (d: DraftV6) => void;
-  readonly onQuickPlan: (plan: RanksQuickPlanId) => void;
   readonly onSave: () => void;
   readonly onSaveAndClose: () => void;
   readonly onTemplates: () => void;
@@ -173,7 +170,6 @@ export class FormationSceneRanks extends Phaser.Scene {
   private get actionsH(): number {
     return ACTIONS_H + (this.opts.planner ? 42 : 0);
   }
-  private activePlan: RanksQuickPlanId | null = null;
   private drag: DragState | null = null;
   private modalOpen = false;
   private waiting = true;
@@ -253,7 +249,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.waiting = !this.opts.roster();
     this.draft = this.opts.draft();
     if (this.draft.squads.length === 0) this.selected = -1;
-    // After a trial plan nothing is selected, so the strip can explain the plan.
+    // After a ready plan nothing is selected, so the strip can explain the plan.
     else if (this.selected < 0 && this.opts.planner?.active()) this.selected = -1;
     else if (this.selected < 0 || this.selected >= this.draft.squads.length) this.selected = 0;
     this.rebuildLayout();
@@ -444,7 +440,7 @@ export class FormationSceneRanks extends Phaser.Scene {
         .setDepth(15),
     );
 
-    // Row 2: 4 Quick Plans + Templates + Preview
+    // Row 2: the ready plans + Templates + Preview
     const planY = HEADER_H + 3;
     const rowItems: {
       label: string;
@@ -462,18 +458,7 @@ export class FormationSceneRanks extends Phaser.Scene {
           this.opts.planner?.onPlan(p.id);
         },
       })),
-      ...(this.opts.planner ? [] : RANKS_QUICK_PLANS).map((p) => ({
-        label: p.nameAr,
-        active: this.activePlan === p.id,
-        onTap: () => {
-          this.activePlan = p.id;
-          this.pickProtect = false;
-          this.opts.onQuickPlan(p.id);
-        },
-      })),
-      ...(this.opts.planner
-        ? []
-        : [{ label: 'قوالب', tone: 'gold' as const, onTap: () => this.opts.onTemplates() }]),
+      { label: 'قوالب', tone: 'gold', onTap: () => this.opts.onTemplates() },
       { label: 'جرّب', tone: 'teal', onTap: () => this.opts.onPreview() },
     ];
     const gap = 4;
@@ -580,7 +565,6 @@ export class FormationSceneRanks extends Phaser.Scene {
                 return;
               }
               play('tap');
-              this.activePlan = null;
               this.selected = r.selected ?? this.draft.squads.length - 1;
               this.commitDraft(r.draft);
             },
@@ -702,7 +686,6 @@ export class FormationSceneRanks extends Phaser.Scene {
             return;
           }
           play('tap');
-          this.activePlan = null;
           this.pickProtect = false;
           this.selected = r.selected ?? this.selected;
           this.commitDraft(r.draft);
@@ -719,7 +702,6 @@ export class FormationSceneRanks extends Phaser.Scene {
             return;
           }
           play('tap');
-          this.activePlan = null;
           this.pickProtect = false;
           this.selected = r.selected ?? -1;
           this.commitDraft(r.draft);
@@ -758,15 +740,16 @@ export class FormationSceneRanks extends Phaser.Scene {
     });
 
     // Note / Fort / Protect hint strip, with the selected squad's counters above it
-    const counterLine = !this.pickProtect && activeSq ? countersLine(activeSq.unit) : null;
+    const note = this.opts.note();
+    const counterLine = !this.pickProtect && activeSq ? note || countersLine(activeSq.unit) : null;
     const noteY = this.h - FOOTER_H - (counterLine ? 10 : NOTE_H / 2) - 2;
     const fortLv = this.opts.fortLevel();
     const noteText = this.pickProtect
       ? 'دوس على الفرقة اللي عايز تحميها'
       : this.opts.planner && activeSq
         ? planSentence(activeSq)
-        : this.opts.planner?.plans.find((p) => p.id === this.opts.planner?.active())?.hintAr ||
-          this.opts.note() ||
+        : note ||
+          this.opts.planner?.plans.find((p) => p.id === this.opts.planner?.active())?.hintAr ||
           (fortLv > 0 && this.opts.kind === 'defence'
             ? `حصن مستوى ${arDigits(fortLv)}: +${arDigits(fortLv * 10)}% تماسك معنويات للدفاع`
             : this.opts.templateLabel() || 'اسحب الفرقة لتحريكها، والمقابض للتدوير والعرض والعمق');
@@ -914,7 +897,6 @@ export class FormationSceneRanks extends Phaser.Scene {
   private applyOrder(order: RanksOrder | undefined) {
     if (this.selected < 0) return;
     this.pickProtect = false;
-    this.activePlan = null;
     play('tap');
     this.commitDraft(setSquadOrder(this.draft, this.selected, order));
   }
@@ -934,7 +916,6 @@ export class FormationSceneRanks extends Phaser.Scene {
       return;
     }
     play('tap');
-    this.activePlan = null;
     this.commitDraft(r.draft);
   }
 
@@ -1082,7 +1063,6 @@ export class FormationSceneRanks extends Phaser.Scene {
       terrain,
     );
     if (res.ok) {
-      this.activePlan = null;
       this.draft = res.draft;
       this.opts.onChange(res.draft);
       this.updateSaveBtn();

@@ -1,9 +1,8 @@
 /**
- * How squads think in the battle trial (`sim_version: 15`). Behaviour hangs on a ROLE, not on a soldier type, so a new
- * type only needs a role here. Not used by live battles: `BATTLE_SIM_RANKS` has no brain.
+ * How squads think in battle (`sim_version: 15`). Behaviour hangs on a ROLE, not on a soldier type, so a new
+ * type only needs a role here.
  */
 import type { V6xType } from './battleSimHex.ts';
-import { BATTLE_SIM_RANKS, type BattleSimRanksConfig } from './battleSimRanks.ts';
 
 /** anchor: holds the line · breaker: opens it · guard: covers · raider: rides round · shooter · healer. */
 export type BattleRole = 'anchor' | 'breaker' | 'guard' | 'raider' | 'shooter' | 'healer';
@@ -61,9 +60,3 @@ export const BATTLE_CUES = {
   selfDefence: 40,
   latest: 200,
 } as const;
-
-export const BATTLE_SIM_TRIAL: BattleSimRanksConfig = {
-  ...BATTLE_SIM_RANKS,
-  simVersion: 15,
-  rules: { ...BATTLE_SIM_RANKS.rules, brain: BATTLE_BRAIN },
-};

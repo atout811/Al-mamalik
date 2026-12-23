@@ -1,4 +1,4 @@
-/** Words for the battle trial's plans: who, when, what. */
+/** Words for the plans on the board: who, when, what. */
 import { V6_UNIT_NAMES, type RanksCue, type RanksFormationSquad, type RanksOrder } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 

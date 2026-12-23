@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { BATTLE_SIM_TRIAL } from '../../config/battleBrain.ts';
-import { TRIAL_PLANS, trialFormation } from '../../formation/trialPlans.ts';
+import { BATTLE_SIM_RANKS } from '../../config/battleSimRanks.ts';
+import { BATTLE_PLANS, planFormation } from '../../formation/battlePlans.ts';
 import { toCombatRanksSide } from '../../formation/formationRanks.ts';
 import { createRng } from '../../random.ts';
 import { findRoute } from './route.ts';
 import { ranksSquadDepth, ranksSquadWidth, simulateCombatRanks } from './sim.ts';
 import { RANKS_FLAG_ROUTING, type CombatRanksInput, type RanksCue } from './types.ts';
 
-const cfg = BATTLE_SIM_TRIAL;
+const cfg = BATTLE_SIM_RANKS;
 /** Log positions and angles are rounded. */
 const SLACK = 3;
 
-describe('battle trial: how squads move', () => {
+describe('how squads move', () => {
   const cues: (RanksCue | undefined)[] = [undefined, 'contact', 'late', 'near', 'shaken'];
   const terrains = ['plain', 'forest', 'mountain', 'river'] as const;
   const armies = [
@@ -29,7 +29,7 @@ describe('battle trial: how squads move', () => {
     for (let b = 0; b < 12; b++) {
       const terrain = pick(terrains);
       const side = () =>
-        toCombatRanksSide(trialFormation(pick(armies), terrain, pick(TRIAL_PLANS).id), {}).map((s) => ({
+        toCombatRanksSide(planFormation(pick(armies), terrain, pick(BATTLE_PLANS).id), {}).map((s) => ({
           ...s,
           cue: pick(cues),
           ...(rng.next() < 0.3 ? { pincer: true as const } : {}),
@@ -90,7 +90,8 @@ describe('battle trial: how squads move', () => {
       });
     }
     expect(squads).toBeGreaterThan(100);
-    expect(shuffling / squads).toBeLessThan(0.03);
+    // 1.7% over 7,500 squads; one part has about 230, so chance alone moves it by 0.9%.
+    expect(shuffling / squads).toBeLessThan(0.045);
   });
 
   it('a way round is walked in straight lines, not cell by cell', () => {

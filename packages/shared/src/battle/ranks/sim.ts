@@ -96,10 +96,15 @@ const RANGED_ATTACK_UNITS: ReadonlySet<V6xType> = new Set(['archer', 'sapper']);
 
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x));
 const normAngle = (deg: number) => ((deg % 360) + 360) % 360;
+/**
+ * Drops the rounding noise of decimals. Both sides see the field turned by 180 degrees, so without this an exact tie
+ * ("in reach or not") falls differently for the attacker and the defender, and always the same way for one army.
+ */
+const exact = (v: number): number => Math.round(v * 1e6) / 1e6;
 const radiansOf = (angle: number) => (angle * Math.PI) / 180;
 
 function turnToward(current: number, target: number, maxStep: number): number {
-  const diff = ((((target - current) % 360) + 540) % 360) - 180;
+  const diff = (exact((((target - current) % 360) + 540) % 360) % 360) - 180;
   if (Math.abs(diff) <= maxStep) return normAngle(target);
   return normAngle(current + Math.sign(diff) * maxStep);
 }
@@ -149,7 +154,10 @@ function bearing(
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const r = radiansOf(a.angle);
-  return { front: dx * Math.sin(r) - dy * Math.cos(r), side: dx * Math.cos(r) + dy * Math.sin(r) };
+  return {
+    front: exact(dx * Math.sin(r) - dy * Math.cos(r)),
+    side: exact(dx * Math.cos(r) + dy * Math.sin(r)),
+  };
 }
 
 function arcOf(
@@ -167,9 +175,11 @@ function gap(
   b: { x: number; y: number; n: number; rows: number; angle: number },
   cfg: BattleSimRanksConfig,
 ): number {
-  return Math.hypot(
-    Math.max(0, Math.abs(a.x - b.x) - (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2),
-    Math.max(0, Math.abs(a.y - b.y) - (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2),
+  return exact(
+    Math.hypot(
+      Math.max(0, Math.abs(a.x - b.x) - (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2),
+      Math.max(0, Math.abs(a.y - b.y) - (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2),
+    ),
   );
 }
 
@@ -179,9 +189,11 @@ function overlap(
   b: { x: number; y: number; n: number; rows: number; angle: number },
   cfg: BattleSimRanksConfig,
 ): number {
-  return Math.min(
-    (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2 - Math.abs(a.x - b.x),
-    (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2 - Math.abs(a.y - b.y),
+  return exact(
+    Math.min(
+      (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2 - Math.abs(a.x - b.x),
+      (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2 - Math.abs(a.y - b.y),
+    ),
   );
 }
 
@@ -239,6 +251,9 @@ function fitWorldSide(
   const maxCols = Math.max(1, Math.min(cfg.maxCols, Math.floor((maxX - minX - 12) / cfg.fileWidth)));
   const scale = xMin === 0 && xMax === cfg.width ? 1 : (maxX - minX - 24) / 364;
 
+  // The defender's own right is the world's left: ties and roundings fall in the side's own frame.
+  const own = side === 'attacker' ? 1 : -1;
+
   for (const s of squads) {
     s.rows = clamp(s.rows, Math.ceil(s.n / maxCols), Math.min(cfg.maxRows, s.n));
     while (
@@ -249,7 +264,7 @@ function fitWorldSide(
     }
     const hw = ranksSquadWidth(s, cfg) / 2;
     const hd = ranksSquadDepth(s, cfg) / 2;
-    if (scale !== 1) s.x = Math.round(200 + (s.x - 200) * scale);
+    if (scale !== 1) s.x = 200 + own * Math.round(own * (s.x - 200) * scale);
     s.x = clamp(s.x, minX + hw, maxX - hw);
     s.y = clamp(s.y, minY + hd, maxY - hd);
   }
@@ -260,20 +275,20 @@ function fitWorldSide(
       for (let j = i + 1; j < squads.length; j++) {
         const a = squads[i] as LiveSquad;
         const b = squads[j] as LiveSquad;
-        const needX = (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2 + 4;
-        const needY = (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2 + 11;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
+        const needX = exact((ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2 + 4);
+        const needY = exact((ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2 + 11);
+        const dx = exact(b.x - a.x);
+        const dy = exact(b.y - a.y);
         if (Math.abs(dx) < needX && Math.abs(dy) < needY) {
           moved = true;
           const pushX = (needX - Math.abs(dx)) / 2 + 1;
           const pushY = (needY - Math.abs(dy)) / 2 + 1;
           if (Math.abs(dx) / needX >= Math.abs(dy) / needY) {
-            const dir = dx >= 0 ? 1 : -1;
+            const dir = dx * own >= 0 ? own : -own;
             a.x -= dir * pushX;
             b.x += dir * pushX;
           } else {
-            const dir = dy >= 0 ? 1 : -1;
+            const dir = dy * own >= 0 ? own : -own;
             a.y -= dir * pushY;
             b.y += dir * pushY;
           }
@@ -778,7 +793,7 @@ export function simulateCombatRanks(
     allEvents.push(ev);
   };
 
-  /* ------------------------------------------------------------------ squads that think (trial) */
+  /* ------------------------------------------------------------------ squads that think */
   type Spot = { x: number; y: number };
   const brain = rules.brain;
   const foeOf = (u: LiveSquad, e: LiveSquad) => e.n > 0 && !e.routing && e.side !== u.side;
@@ -829,15 +844,21 @@ export function simulateCombatRanks(
     const old = quarry[i] as { foe: number; tick: number };
     // Having chosen an enemy, it does not swap for another that is only slightly handier.
     const chosen = units[old.foe] && foeOf(u, units[old.foe] as LiveSquad) ? old.foe : (aims[i] as number);
+    // Each side looks for its way in its own frame, so ties fall the same for both.
+    const flip = facingSign(u) < 0;
+    const own = <P extends Spot>(p: P): P => (flip ? { ...p, x: cfg.width - p.x, y: cfg.height - p.y } : p);
     const way = findRoute({
-      from: u,
-      bounds: { x0: xMin + hw, x1: xMax - hw, y0: hd, y1: cfg.height - hd },
+      from: own({ x: u.x, y: u.y }),
+      bounds: flip
+        ? { x0: cfg.width - xMax + hw, x1: cfg.width - xMin - hw, y0: hd, y1: cfg.height - hd }
+        : { x0: xMin + hw, x1: xMax - hw, y0: hd, y1: cfg.height - hd },
       width: cfg.width,
       height: cfg.height,
-      boxes: others,
+      boxes: others.map(own),
       maxLength,
-      ...(wingOf[i] ? { side: wingOf[i] as number } : {}),
-      goal: (x, y) => {
+      ...(wingOf[i] ? { side: (wingOf[i] as number) * (flip ? -1 : 1) } : {}),
+      goal: (gx, gy) => {
+        const { x, y } = own({ x: gx, y: gy });
         let best = Infinity;
         for (const f of foes) {
           if (boxGap(x, y, f) > reach) continue;
@@ -850,7 +871,7 @@ export function simulateCombatRanks(
         }
         return best;
       },
-    });
+    })?.map(own);
     const end = way?.at(-1);
     if (!way || !end) return null;
     const near = foes.reduce((a, b) => (boxGap(end.x, end.y, b) < boxGap(end.x, end.y, a) ? b : a));
@@ -1043,7 +1064,7 @@ export function simulateCombatRanks(
       const role = brain.role[u.unit];
       if (tick - seen.tick >= 2 * cfg.volleyEveryTicks) {
         const could = (u.speedBase * (tick - seen.tick)) / 10;
-        if (tick > 24 && Math.hypot(u.x - seen.x, u.y - seen.y) < could * 0.5) stuck[i] = true;
+        if (tick > 24 && exact(Math.hypot(u.x - seen.x, u.y - seen.y) - could * 0.5) < 0) stuck[i] = true;
         anchors[i] = { x: u.x, y: u.y, tick };
       }
       // A friend is already fighting right in front: no way through there.
@@ -1063,6 +1084,13 @@ export function simulateCombatRanks(
       )
         stuck[i] = true;
       if (!stuck[i]) continue;
+      // Riders whose way has opened again go straight for their enemy: a detour then only costs time under fire.
+      const prey = units[aims[i] as number];
+      if (role === 'raider' && prey && foeOf(u, prey) && openLane(u, prey, units, cfg)) {
+        stuck[i] = false;
+        routes[i] = null;
+        continue;
+      }
       if (!wingOf[i] && u.n >= brain.split.minMen && brain.split.roles.includes(role)) {
         if (divide(i, tick, tickEvents))
           routes[units.length - 1] = planRoute(units.length - 1, brain.detour[role], tick);
@@ -1129,7 +1157,8 @@ export function simulateCombatRanks(
         undefined,
       );
     const back = a.side === 'attacker' ? 1 : -1;
-    const foe = all.find((e) => foeOf(a, e) && e.melee && gap(a, e, cfg) < brain.fallBack);
+    // With no line of its own left to get behind, running only wastes shots and draws the battle out.
+    const foe = line.length > 0 && all.find((e) => foeOf(a, e) && e.melee && gap(a, e, cfg) < brain.fallBack);
     if (foe) {
       const away = Math.max(1, Math.hypot(a.x - foe.x, a.y - foe.y));
       let gx = (a.x - foe.x) / away;
@@ -1200,14 +1229,14 @@ export function simulateCombatRanks(
 
       const tryPose = (i: number, x: number, y: number, ang: number): boolean => {
         const moving = units[i] as LiveSquad;
-        const candidate = { ...moving, x, y, angle: normAngle(ang) };
+        const candidate = { ...moving, x: exact(x), y: exact(y), angle: exact(normAngle(ang)) };
         const hw = ranksSquadWidth(candidate, cfg) / 2;
         const hd = ranksSquadDepth(candidate, cfg) / 2;
         if (
-          candidate.x < xMin + hw ||
-          candidate.x > xMax - hw ||
-          candidate.y < hd ||
-          candidate.y > cfg.height - hd
+          exact(candidate.x - xMin - hw) < 0 ||
+          exact(xMax - hw - candidate.x) < 0 ||
+          exact(candidate.y - hd) < 0 ||
+          exact(cfg.height - hd - candidate.y) < 0
         ) {
           return false;
         }
@@ -2269,7 +2298,7 @@ export function simulateCombatRanks(
   return { result: summary, log };
 }
 
-/** What became of the squads that were given a cue or told to divide (battle trial): only recorded facts. */
+/** What became of the squads that were given a cue or told to divide: only recorded facts. */
 function planOutcome(log: CombatRanksLog, side: V6xSideId): string[] {
   const lines: { text: string; weight: number }[] = [];
   log.squads.forEach((s, i) => {

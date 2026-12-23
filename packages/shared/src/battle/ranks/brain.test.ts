@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { BATTLE_CUES, BATTLE_SIM_TRIAL } from '../../config/battleBrain.ts';
-import { TRIAL_PLANS, trialFormation } from '../../formation/trialPlans.ts';
+import { BATTLE_CUES } from '../../config/battleBrain.ts';
+import { BATTLE_SIM_RANKS, BATTLE_SIM_RANKS_V14 } from '../../config/battleSimRanks.ts';
+import { BATTLE_PLANS, planFormation } from '../../formation/battlePlans.ts';
 import { toCombatRanksSide } from '../../formation/formationRanks.ts';
 import { createRng } from '../../random.ts';
 import { simulateCombatRanks, whyBattleRanks } from './sim.ts';
@@ -21,14 +22,14 @@ const squad = (
 ): CombatRanksSquadInput => ({ unit, count, rows: 4, level: 1, x, y, ...extra });
 const wall = [squad('shieldbearer', 25, 140, 330), squad('shieldbearer', 25, 260, 330)];
 const foe = [...wall, squad('archer', 30, 200, 430)];
-const fight = (last: CombatRanksSquadInput, seed = 'brain', cfg = BATTLE_SIM_TRIAL) => {
+const fight = (last: CombatRanksSquadInput, seed = 'brain', cfg = BATTLE_SIM_RANKS) => {
   const input: CombatRanksInput = { attacker: [...wall, last], defender: foe, terrain: 'plain', seed };
   return simulateCombatRanks(input, cfg);
 };
 const firstBlow = (out: ReturnType<typeof fight>, ids: number[]) =>
   out.log.frames.find((f) => f.shots?.some(([from]) => ids.includes(from)))?.tick ?? Infinity;
 
-describe('battle trial: squads that think', () => {
+describe('squads that think', () => {
   it('axes stuck behind their own line divide and strike round it', () => {
     const out = fight(squad('swordsman', 30, 200, 400));
     const split = out.log.events.find((e) => e.kind === 'split' && e.side === 'attacker');
@@ -71,7 +72,7 @@ describe('battle trial: squads that think', () => {
         terrain: 'plain',
         seed: 'self',
       },
-      BATTLE_SIM_TRIAL,
+      BATTLE_SIM_RANKS,
     );
     expect(firstBlow(out, [0])).toBeLessThan(200);
   });
@@ -88,19 +89,42 @@ describe('battle trial: squads that think', () => {
         terrain: 'plain',
         seed: 'waste',
       },
-      BATTLE_SIM_TRIAL,
+      BATTLE_SIM_RANKS,
     );
     expect(firstBlow(out, [2])).toBe(Infinity);
     expect(whyBattleRanks(out.log)[0]).toContain('واتقتل قبل ما يوصل');
   });
 
-  it('the live rules know no cues and never divide', () => {
-    const out = simulateCombatRanks({
-      attacker: [...wall, squad('swordsman', 30, 200, 400, { cue: 'contact', pincer: true })],
-      defender: foe,
-      terrain: 'plain',
-      seed: 'live',
-    });
+  it.each(['plain', 'forest', 'river'] as const)(
+    'a few bowmen with no line of their own do not run from axes for ever (%s)',
+    (terrain) => {
+      const side = (counts: object) => toCombatRanksSide(planFormation(counts, terrain, 'free'), {});
+      for (const [attacker, defender] of [
+        [{ swordsman: 12 }, { archer: 3 }],
+        [{ cavalry: 60, swordsman: 40 }, { archer: 100 }],
+      ] as const)
+        for (let i = 0; i < 4; i++)
+          expect(
+            simulateCombatRanks({
+              attacker: side(attacker),
+              defender: side(defender),
+              terrain,
+              seed: `bows-${i}`,
+            }).result.winner,
+          ).toBe('attacker');
+    },
+  );
+
+  it('the older rules know no cues and never divide', () => {
+    const out = simulateCombatRanks(
+      {
+        attacker: [...wall, squad('swordsman', 30, 200, 400, { cue: 'contact', pincer: true })],
+        defender: foe,
+        terrain: 'plain',
+        seed: 'older',
+      },
+      BATTLE_SIM_RANKS_V14,
+    );
     expect(out.log.sim_version).toBe(14);
     expect(out.log.squads).toHaveLength(6);
     expect(out.log.events.some((e) => e.kind === 'go' || e.kind === 'split')).toBe(false);
@@ -108,7 +132,7 @@ describe('battle trial: squads that think', () => {
 });
 
 /** The rules proved on the model in `specs/tla/BattleBrain.tla`, held against real battles. */
-describe('battle trial: real battles keep the rules of the TLA+ model', () => {
+describe('real battles keep the rules of the TLA+ model', () => {
   const cues: (RanksCue | undefined)[] = [undefined, 'contact', 'late', 'near', 'shaken'];
   const terrains = ['plain', 'forest', 'mountain', 'river'] as const;
   const armies = [
@@ -124,7 +148,7 @@ describe('battle trial: real battles keep the rules of the TLA+ model', () => {
     for (let b = 0; b < 10; b++) {
       const terrain = pick(terrains);
       const side = () => {
-        const squads = trialFormation(pick(armies), terrain, pick(TRIAL_PLANS).id);
+        const squads = planFormation(pick(armies), terrain, pick(BATTLE_PLANS).id);
         return toCombatRanksSide(squads, {}).map((s) => ({
           ...s,
           cue: pick(cues),
@@ -132,7 +156,7 @@ describe('battle trial: real battles keep the rules of the TLA+ model', () => {
         }));
       };
       const input = { attacker: side(), defender: side(), terrain, seed: `tla-${part}-${b}` };
-      const { log, result } = simulateCombatRanks(input as CombatRanksInput, BATTLE_SIM_TRIAL);
+      const { log, result } = simulateCombatRanks(input as CombatRanksInput, BATTLE_SIM_RANKS);
       for (const r of [result.attacker, result.defender]) expect(r.remaining + r.lost).toBe(r.start);
       log.squads.forEach((s, i) => {
         const own = log.events.filter((e) => e.actor === i);
@@ -142,7 +166,7 @@ describe('battle trial: real battles keep the rules of the TLA+ model', () => {
         divided += split.length;
         expect(go.length).toBeLessThanOrEqual(s.cue && !s.born ? 1 : 0);
         expect(split.length).toBeLessThanOrEqual(s.born ? 0 : 1);
-        if (s.born) expect(s.startN).toBeGreaterThanOrEqual(BATTLE_SIM_TRIAL.minSquadSize);
+        if (s.born) expect(s.startN).toBeGreaterThanOrEqual(BATTLE_SIM_RANKS.minSquadSize);
         if (split[0] && s.cue) expect(go[0]?.tick).toBeLessThanOrEqual(split[0].tick);
         let men = Infinity;
         for (const f of log.frames) {
@@ -181,7 +205,7 @@ describe('battle trial: real battles keep the rules of the TLA+ model', () => {
           terrain: 'plain',
           seed: `card-${b}`,
         },
-        BATTLE_SIM_TRIAL,
+        BATTLE_SIM_RANKS,
       );
       const line = whyBattleRanks(log)[0] ?? '';
       const kin = log.squads.filter((s) => s.id === 1 || s.born?.from === 1).map((s) => s.id);

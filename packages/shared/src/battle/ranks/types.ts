@@ -4,7 +4,7 @@ import type { CombatV6Result, CombatV6SideResult, V6xSideId } from '../hex/types
 
 export type RanksOrder = 'hold' | 'attack' | 'left' | 'right' | { readonly protect: number };
 
-/** When a squad moves off (battle trial). Missing = at once. */
+/** When a squad moves off. Missing = at once. */
 export type RanksCue = 'contact' | 'late' | 'near' | 'shaken';
 
 export interface CombatRanksSquadInput {
@@ -20,7 +20,7 @@ export interface CombatRanksSquadInput {
   readonly angle?: number;
   readonly order?: RanksOrder;
   readonly cue?: RanksCue;
-  /** Divide on moving off and go round both sides (battle trial). */
+  /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
 }
 
@@ -116,7 +116,7 @@ export interface CombatRanksLogSquad {
   readonly angle: number;
   readonly order?: RanksOrder;
   readonly cue?: RanksCue;
-  /** Divide on moving off and go round both sides (battle trial). */
+  /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
   /** Set on the half that left squad `from` during the battle. */
   readonly born?: { readonly tick: number; readonly from: number };
