@@ -6,9 +6,9 @@
 
 ### Checkout and state
 
-- **2026-12-23 · Battle planning for new real seasons (Claude), ready on a branch, NOT merged or released.** Worktree
+- **2026-12-23 · Battle planning for new real seasons (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج يلا").** Worktree
   `../Al-Mamalik-plan`, branch `feat/plan-seasons` from 0640659, with 891bbc4 (allied soldiers) merged in. Rules: `docs/decisions.md`.
-  Patch note `2026-12-24-battle-plan`. No migration.
+  Patch note `2026-12-23-battle-plan`. No migration.
   - **Switch:** `seasons.config.battlePlan`, set for new real seasons (`LIVE_SEASON.battlePlan`), `--plan` in the playtest scripts.
     Running seasons keep the old board, scout and preparations; the server refuses the new orders there.
   - **Built:** the server takes the side ambush in the march's preparation slot, charges 150 gold, keeps those men out of the line and
@@ -27,7 +27,7 @@
     and 46.0% against 48.8%, 578 battles). In even full armies the ambush came in 99.9% of battles.
   - **Open:** real phone; a saved template used with an ambush was not played on screen. Older than this work: a defender's
     rehearsal plays the defender as the attacker, so its percentage misleads; long unit lists overlap in the armies list.
-  - **Next:** the owner's word on merging and releasing.
+  - **Next:** tune all the attacker's preparations together towards 40 to 43%; the owner released with the numbers above.
 
 - **2026-12-23 · Allied soldiers (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وطبّق").** Worktree
   `../Al-Mamalik-allies`, branch `feat/allied-soldiers` from 9e82e14, rebased on 0640659. Rules: `docs/decisions.md`. Patch note

@@ -1508,3 +1508,10 @@ Hesham approved these rules and asked for the build ("موافق ابدا"). The
 - **Chosen while building, not yet confirmed by Hesham:** at least 5 soldiers; one ally per side; they must leave at least
   40 minutes before an attack lands; an unanswered request lapses after 12 hours; defence can be sent unasked, attack only on
   request; an ally with a pact with the defender cannot join; loot counts the surviving soldiers.
+
+## 2026-12-23 · Battle planning released for new seasons with the current balance
+
+- The owner approved merging the side ambush, squad targets, the two extra cues, the scout in words and the new board for new
+  real seasons ("ادمج يلا"), knowing that the attacker wins about 47% with the ambush and 45% with the other preparations when
+  both sides are fully prepared. This supersedes the condition that the 40 to 43% goal be met before release; the goal stands,
+  and the preparations are to be tuned together afterwards. Running seasons keep their rules.
