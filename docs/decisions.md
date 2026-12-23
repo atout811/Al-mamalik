@@ -1258,3 +1258,7 @@ that gave the first era four soldiers:
 - Why: Sanad is beaten only by Haddam and Shoela, so with both locked, shields and spears were the best answer to
   everything. Simulated has-type win % in the first era: Sanad 84 to 65, Sakhr 80 to 57, Barq 47 to 57, Watar 29 to 46,
   Shoela 63. This closes the open question in the `sim_version: 14` entry.
+
+## 2026-12-23 · تاج الممالك
+
+Hesham approved option 4 for the mobile icon and splash. A gold crown with a turquoise jewel on burgundy, without letters, reappears on a council map beneath the Arabic title.

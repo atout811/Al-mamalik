@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Crown branding** on `codex/crown-branding` from e4857eb, uncommitted. Option 4 implemented and verified locally, see Design review. Next check installed launch on a physical phone after authorized deployment.
+
 - **2026-12-23 · إعادة الشرح** from `codex/replay-guide`, approved for `codex/deploy-playtest` by the owner. The season’s المزيد menu and room lobby now offer Sanad’s introduction beside audio settings. Accepting restarts local training and map guidance against the current kingdom, even beyond three regions. Declining a replay preserves guide memory. See `apps/client/src/guide/{guidePanels,guideState}.ts`, `season/SeasonMapScreen.tsx`, `screens/Rooms.tsx`, patch note `2026-12-23-replay-guide`. Client typecheck and 1,206 tests passed. ESLint reported three existing hook warnings. Observed on Edge 390×844 (local bot1) that skipping returned to the map and starting opened training, then Sanad highlighted the barracks step after skipping combat. Lobby, expanded kingdom and physical phone untested. Next verify the published build and phone flow.
 
 - **2026-12-23 · Readable text in input fields (reported by the owner; pushed to `codex/deploy-playtest` on his word; patch note `2026-12-23-input-colors`):** typed text was dark ink on the dark `paper2` plate. `.native-input` in `apps/client/src/styles.css` (all fields: room name, code, email, player name, army and formation names) is now cream with a gold caret, and browser autofill gets the same colours. Verified by typing in the create-room screen at 390x844. Open: autofill and a real phone not tried.
@@ -999,6 +1001,17 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 - 2026-12-02: `v2-map-art-batch3` (client only) makes the season map the same Tiny Swords world as the arena: ground painted from the pack tiles with a bushy edge and cliff, terrain read from the tileset colour, animated foam ring, sea glints and water rocks; pack shadows, swaying trees, grazing sheep, glinting gold, chimney smoke, fire on burned sites and a few wanderers in your land (on-screen only, off under reduced motion); truce-night wash and vignette, cloud parallax, stepped fog; waving flags with a symbol per player; colours 4–11 as a palette swap of the blue sheets on castles, houses, soldiers and pawns; armies 30% larger; farm and iron mine composed from pack pieces; stars and level badges 12 px; HUD bars on the palette. Mobile gate checked headless at 360/390/430 × 812 and 390 × 640; Phaser Arabic text still to check on a real phone.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
+
+### 2026-12-23 · Mobile icon and splash proposal
+
+- Final Edge mobile check via Playwright at `http://localhost:5359/?loading` (360×640, 390×844, 430×932) recorded one splash request per load after switching Phaser to image preload reuse. Short-screen preview showed full width and the long Arabic status below the compass. Added padded maskable export. Checked built manifest dimensions from PNG headers with Node. Client typecheck, 1,206 tests, build and targeted ESLint passed again.
+
+- **Approved and implemented locally** — option 4, crown. `apps/client/public/crown-*`, manifest, index, duel, push icon, Phaser `ui/LoadingScreen.tsx`, patch note `2026-12-23-crown`. Client `pnpm --dir apps/client` typecheck, test (1,206 passed), build passed. Edge `/?loading` showed the crown and status at 360×740, 390×844 and 430×932. Initial 360×640 had side margins. Installed launch and physical phone untested.
+
+- Hesham requested alternatives without letters in the icon. Compared 1 gate, 2 banner, 3 falcon and 4 crown with matching splash illustrations in the same local folder below. Edge `--headless --window-size=1296,684 --screenshot=compare.png` on compare.html shows 48 px square and circular previews. The circular crop cuts the flagpole tip, while the crown and falcon face remain clear. No selection yet.
+
+- Observed in `apps/client/public/icon.svg` and `apps/client/src/ui/LoadingScreen.tsx` that the crown and island capital use different silhouettes. Proposal only — echo the crown in the battlements of `season/capital-b.png` and repeat the gate below two rival flags at dawn. Local concept and HTML preview in `~/Desktop/myshemsi/.codex/visualizations/2026/12/23/01a2a2e4-ca86-7132-800d-080059b22ef4/`.
+- Observed with Edge `--headless --window-size=480,780 --screenshot=test.png` on preview.html. At 48 px the circular mask clips the tower bases. At 360×780 the title reads but ribbon tips crop. Allow more margin if approved. Physical phone and installed launch untested.
 
 ### 2026-12-21 · Top-down army sketch (training prototype only)
 

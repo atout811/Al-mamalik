@@ -130,3 +130,7 @@ generations go to `art-src/premium/raw/` (git-ignored); the picked seed of each 
 The loader swaps a pack path for its painted copy through `apps/client/src/ui/paintedFiles.ts` (regenerate with
 `tools/art/painted-files.cjs`). Still Tiny Swords on screen: none found in the map, card, nav or battle screens;
 unused pack files stay in `public/assets/ts/`. The river (`season/mapRivers.ts`) is painted in code with smooth colour ramps, vector reeds, rocks, fields and bridge (2026-12-21). The old pixel site and palm sheets (`src/season/site-*.png`, `palm1/2.png`) are no longer loaded anywhere (map and loading screen use the painted ones).
+
+## 2026-12-23 · Mobile crown
+
+`apps/client/public/crown-*.png` and `crown-splash.webp` were generated with OpenAI ImageGen from the project's approved crown concept and exported with FFmpeg. No external art pack. The splash replaces the island and palms in the loading scene.

@@ -13,6 +13,12 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-23-crown',
+    date: '2026-12-23',
+    title: 'تاج الممالك',
+    items: ['أيقونة اللعبة على الموبايل بقت تاج دهبي بجوهرة فيروزي، وشاشة التحميل بتوريك التاج على خريطة الممالك.'],
+  },
+  {
     id: '2026-12-23-replay-guide',
     date: '2026-12-23',
     title: 'إعادة الشرح',

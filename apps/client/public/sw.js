@@ -30,7 +30,7 @@ self.addEventListener('push', (event) => {
       if (open) return undefined;
       return self.registration.showNotification(data.title || 'الممالك', {
         body: data.body || '',
-        icon: '/icon.svg',
+        icon: '/crown-192.png',
         badge: '/icon.svg',
         dir: 'rtl',
         lang: 'ar',

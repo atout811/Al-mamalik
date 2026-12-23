@@ -34,6 +34,7 @@ One cohesive painted **Arabian Dawn** style everywhere across the map, buildings
 characters (see `docs/decisions.md` 2026-12-20). Every on-screen Tiny Swords piece is replaced with painted art at
 matching frame sizes (trees, bushes, rocks, gold, clouds, coast foam, map workers, UI sheets, icons).
 
+- **Mobile identity (approved 2026-12-23):** تاج الممالك. The icon is a letter-free gold crown with a turquoise diamond on burgundy. The loading illustration shows the same crown on the council map at dawn, with the Arabic title on a red ribbon above and live status below.
 - **Style anchor:** warm `#3a2210` ink outline, light from upper left with short grounded lower-right shadows,
   carved cedar, brass filigree, gilded parchment, enamel gems, limestone domes, arched gates, and restrained gold trim.
   Use the [approved capital](../apps/client/src/season/capital-b.png) and **angle B** roof/wall perspective
