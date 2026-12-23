@@ -1243,3 +1243,8 @@ Fitted to the new rules by the main session while merging, reported to him, not 
 Mirage Veil −2% backline health (was −4%), the training battle's enemy, and the guide's first army (shields + spears).
 
 Open for him: which soldiers the first era opens. With only Sanad, Sakhr, Watar and Barq nothing beats Sanad.
+
+## 2026-12-23 — The game downloads its files once and keeps them on the device
+
+Asked for by Hesham and put live on his word. One download screen on the first open; later opens use the stored
+files, and an update downloads only what changed.

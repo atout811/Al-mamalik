@@ -6,6 +6,12 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Game files downloaded once and kept on the device (merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-download-once`):**
+  - **Why:** the host answers every asset with `max-age=0`, so each start asked for every picture again.
+  - **How:** `gameFilesPlugin.ts` writes `game-files.json` (485 files, 14.7 MB, size and hash) at build; `src/gameFiles.ts` stores missing or changed files in the browser cache `game-files`; `public/sw.js` serves `/assets/` from it. Starts on open, so signing in uses the time; the loading screen shows real progress after sign-in when 1.5 MB or more is missing, with a tap to enter after 20 s. A failure falls back to loading as before. Music (5.6 MB) is not stored; the page itself and the API always need the network.
+  - **Verified on the merged tree:** 1,205 client tests, typecheck, ESLint, prettier; production build in headless Edge at 390x844 with slowed files: 486 entries stored on the first start, 0 asset requests on the second, 1 after one changed file.
+  - **Open:** iPhone and Android phones; iOS may clear the store after long disuse, then it downloads again.
+
 - **2026-12-23 · New battle rules and replay (`sim_version: 14`), merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-battle-rules`:**
   - **Rules:** `BATTLE_SIM_RANKS` is the new table and rules; `BATTLE_SIM_RANKS_V13` is its base and is held by a hash test (`battle/ranks/rules.test.ts`). `isCombatRanksLog` accepts 13 and 14, so stored battles still play. `RANKS_PLAN_LAYOUTS` holds the quick plans for players, bots and automatic defence; this also ends the overlapping squads the old layouts could return. No migration.
   - **Replay:** `ReplaySceneRanks.ts` with `ranksLayout.ts`, `ranksSprites.ts`, `squadPill.ts`, on the soldier art of 2026-12-22. Counters: `config/countersRanks.ts`, `formation/countersText.ts`, training card. Dev page `?trial=1` picks both armies, the enemy's plan and the ground.

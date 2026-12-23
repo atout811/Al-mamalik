@@ -1,6 +1,22 @@
-// Al-Mamalik service worker: shows push notifications and focuses the app when one is tapped.
+// Al-Mamalik service worker: serves the game files stored by src/gameFiles.ts, shows push notifications and focuses
+// the app when one is tapped.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+
+// Only files already stored are answered here; everything else, and any storage problem, goes to the network as usual.
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith('/assets/')) return;
+  event.respondWith(
+    caches
+      .open('game-files')
+      .then((cache) => cache.match(url.pathname, { ignoreVary: true }))
+      .catch(() => undefined)
+      .then((stored) => stored || fetch(request)),
+  );
+});
 
 self.addEventListener('push', (event) => {
   let data = {};

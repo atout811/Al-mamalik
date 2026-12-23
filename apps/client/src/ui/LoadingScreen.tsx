@@ -45,6 +45,8 @@ function prefersReducedMotion(): boolean {
 class LoadingScene extends Phaser.Scene {
   private label: Phaser.GameObjects.Text | null = null;
   private text = 'بنحمّل';
+  private progress: number | null = null;
+  private drawBar: (() => void) | null = null;
   private dots = 0;
 
   constructor(private readonly zoom: number) {
@@ -257,6 +259,17 @@ class LoadingScene extends Phaser.Scene {
     shimmer.fillStyle(0xf2c14e, 1).fillRoundedRect(0, 0, fillW, barH - 2, 3);
     shimmer.fillStyle(0xfff0b8, 0.7).fillRoundedRect(3, 1, fillW - 6, 2, 1);
     shimmer.setPosition(barX + 1, barY + 1);
+    const done = this.add.graphics();
+    this.drawBar = () => {
+      const p = this.progress;
+      shimmer.setVisible(p === null);
+      done.clear();
+      if (p === null) return;
+      // Fills from the right, the way Arabic reads.
+      const len = Math.max(barH - 2, Math.round((barW - 2) * p));
+      done.fillStyle(0xf2c14e, 1).fillRoundedRect(barX + barW - 1 - len, barY + 1, len, barH - 2, 3);
+    };
+    this.drawBar();
     if (!reduced) {
       this.tweens.add({
         targets: shimmer,
@@ -283,6 +296,7 @@ class LoadingScene extends Phaser.Scene {
       this.tweens.killAll();
       this.time.removeAllEvents();
       this.label = null;
+      this.drawBar = null;
     });
   }
 
@@ -461,6 +475,13 @@ class LoadingScene extends Phaser.Scene {
     pace(cx + halfSpan);
   }
 
+  /** 0..1 fills the bar; null keeps the gliding shimmer. */
+  setProgress(progress: number | null): void {
+    this.progress = progress;
+    this.drawBar?.();
+    markDirty(this.game);
+  }
+
   setMessage(text: string): void {
     this.text = text.replace(/[….]+$/, '');
     if (this.label) {
@@ -474,11 +495,23 @@ export function loadingZoom(): number {
   return Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
 }
 
-export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text?: string; leaving?: boolean }) {
+export function LoadingScreen({
+  text = 'بنحمّل',
+  leaving = false,
+  progress = null,
+  onTap,
+}: {
+  text?: string;
+  leaving?: boolean;
+  progress?: number | null;
+  onTap?: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<LoadingScene | null>(null);
   const message = useRef(text);
   message.current = text;
+  const filled = useRef(progress);
+  filled.current = progress;
 
   useEffect(() => {
     const el = host.current;
@@ -506,6 +539,7 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
       game.canvas.style.width = `${w}px`;
       game.canvas.style.height = `${h}px`;
       s.setMessage(message.current);
+      s.setProgress(filled.current);
     };
     void document.fonts.load('bold 18px Cairo', 'العاصمة').then(start, start);
     const t = window.setTimeout(start, 250);
@@ -521,6 +555,10 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
     scene.current?.setMessage(text);
   }, [text]);
 
+  useEffect(() => {
+    scene.current?.setProgress(progress);
+  }, [progress]);
+
   return (
     <div
       ref={host}
@@ -529,6 +567,7 @@ export function LoadingScreen({ text = 'بنحمّل', leaving = false }: { text
       dir="ltr"
       role="status"
       aria-label={text}
+      onClick={onTap}
     />
   );
 }

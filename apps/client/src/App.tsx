@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { api, type Me } from './api.ts';
 import { DEMO } from './demo.ts';
+import { arDigits } from './digits.ts';
 import { errorMessage } from './format.ts';
 import { PLAYTEST_CLIENT, playtestToken } from './playtest.ts';
 import { Login } from './screens/Login.tsx';
 import { Profile } from './screens/Profile.tsx';
 import { Rooms } from './screens/Rooms.tsx';
 import { supabase } from './supabase.ts';
+import { useGameFiles } from './useGameFiles.ts';
 import { PatchNotesAuto } from './updates/PatchNotesAuto.tsx';
 import { LoadingScreen } from './ui/LoadingScreen.tsx';
 import { PanelCanvas } from './ui/panel/PanelCanvas.tsx';
@@ -48,6 +50,7 @@ export function App() {
   const [session, setSession] = useState<Session | null | undefined>(DEMO ? ({} as Session) : undefined);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const files = useGameFiles(!DEMO && !PLAYTEST_CLIENT);
 
   useEffect(() => {
     if (!supabase || DEMO) return;
@@ -101,6 +104,16 @@ export function App() {
       <TitleScreen>
         <Profile onSaved={loadMe} />
       </TitleScreen>
+    );
+  }
+  if (files.progress !== null) {
+    const pct = arDigits(`${Math.round(files.progress * 100)}%`);
+    return (
+      <LoadingScreen
+        text={files.canSkip ? `${pct} · دوس هنا تدخل والباقي بينزل` : `بننزّل اللعبة مرة واحدة · ${pct}`}
+        progress={files.progress}
+        {...(files.canSkip ? { onTap: files.skip } : {})}
+      />
     );
   }
   return (

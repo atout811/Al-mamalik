@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { gameFilesPlugin } from './gameFilesPlugin.ts';
 
 export default defineConfig(({ command, mode, isPreview }) => {
   const playtest = mode === 'playtest';
@@ -13,7 +14,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
     throw new Error('The playtest client requires PLAYTEST=1 and the Vite development server');
   }
   return {
-    plugins: [react()],
+    plugins: [react(), gameFilesPlugin()],
     envDir: playtest ? false : '../..',
     ...(playtest ? { cacheDir: `../../${process.env.PLAYTEST_DIR ?? '.playtest'}/vite` } : {}),
     define: { 'import.meta.env.PLAYTEST': JSON.stringify(playtest ? '1' : '0') },
