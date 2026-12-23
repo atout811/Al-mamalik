@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { BATTLE_SIM_RANKS } from '../../config/battleSimRanks.ts';
 import { ALL_RELIC_IDS, ALL_TRAP_IDS } from '../../config/loadoutV12.ts';
 import type { V6xTerrain } from '../../config/battleSimHex.ts';
@@ -17,6 +17,9 @@ function standardArmy(level = 1): CombatRanksSquadInput[] {
     { unit: 'archer', count: 15, rows: 3, level, x: 298, y: 475 },
   ];
 }
+
+// Battles never pause, so without this the whole file (110 s on CI) keeps vitest's 60 s worker messages waiting.
+afterEach(() => new Promise<void>((done) => setTimeout(done, 20)));
 
 describe('simulateCombatRanks (sim_version: 14)', () => {
   it('is 100% deterministic for the same input and seed and emits compact sim_version 14 log', () => {
