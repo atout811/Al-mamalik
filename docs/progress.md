@@ -7,7 +7,7 @@
 ### Checkout and state
 
 - **2026-12-23 · Islands map, castle and towers are on for every new season (merged into `codex/deploy-playtest` on the owner's word; patch notes `2026-12-23-islands` and `2026-12-23-big-rooms`):**
-  - `feat/map-kingdoms` merged with the new soldiers (`c42aa39`). `apps/server/src/main.ts` starts real seasons with `LIVE_SEASON` (`services/seasonMap.ts`): islands from 10 players, the kingdoms map below, landmarks at every size. This supersedes "off in real rooms" and "migration not applied" in the entries below. GDD §4, §10 and §12 updated.
+  - `feat/map-kingdoms` merged with the new soldiers (`c42aa39`). `apps/server/src/main.ts` starts real seasons with `LIVE_SEASON` (`services/seasonMap.ts`): islands from 10 players, the kingdoms map below, landmarks at every size. This supersedes "off in real rooms" and "migration not applied" in the entries below. GDD §4, §8 and §12 updated.
   - **Live database:** migration `landmarks` applied to `sssmxfuakzooxovzkaju` before the push; checked after: table empty, RLS on, inbox kind accepted, no active season. Not applied to the dev project.
   - **Checked on the merged code:** shared 422, server 226, client 1,191, worker 14 pass; typecheck, eslint (3 old warnings), prettier and the client build clean. New `liveSeason.test.ts` starts seasons of 3, 8, 10 and 20 with the production options. Map generation: 15 random seeds for each count from 3 to 20, no failure. Local playtest with 10 players at 390x844.
   - **Open:** no real-phone check of the islands map; no season with friends yet; first-to-last gap is wider than on the round map (bots).
