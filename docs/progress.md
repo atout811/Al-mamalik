@@ -6,7 +6,7 @@
 
 ### Checkout and state
 
-- **2026-12-24 · New-player guide reordered (Claude), built on `feat/guide-refresh`, not merged or deployed.** Worktree
+- **2026-12-24 · New-player guide reordered (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج").** Worktree
   `../Al-Mamalik-guide`, from 0b1126d with 7f3baf7 (home layout) merged in. Approved by the owner; rules in `docs/decisions.md`.
   Patch note `2026-12-24-guide`. Client only, no migration.
   - **Built:** goal screen; a resource upgrade during the barracks wait; the attack explains the buff and the second confirm tap;
@@ -19,7 +19,7 @@
   - **Checks after the merge:** client tests, typecheck, lint (warnings only) and build. Server, worker and shared code unchanged.
   - **Not checked:** real phone, a person who never played, x8 speed, a lost first battle on screen, and the scout, market and
     shield tips on screen (unit tests cover only the market one).
-  - **Next:** the owner tries it or approves the merge.
+  - **Next:** watch someone who never played go through it, on a real phone.
 
 - **2026-12-24 · Map buttons and five tabs (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج على طول").** Worktree `../Al-Mamalik-home`, branch
   `feat/home-layout` from 0b1126d. Client only. Rules in `docs/decisions.md`, patch note `2026-12-24-home-layout`.
