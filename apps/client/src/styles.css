@@ -812,12 +812,19 @@ main.game > .loading-screen,
   padding: 0 10px;
   border: 0;
   background: transparent;
-  color: #2b2118;
+  color: #f4ead2; /* COLORS.cream: the scene draws the dark paper2 plate behind it */
+  caret-color: #f2c14e;
   font:
     700 18px Cairo,
     system-ui,
     sans-serif;
   outline: none;
+}
+/* Browser autofill paints its own pale box and dark text: keep the plate's colours. */
+.native-input:-webkit-autofill,
+.native-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f4ead2;
+  box-shadow: inset 0 0 0 100px #3d2314;
 }
 .stage > .screen.page,
 .title-screen .screen.page {

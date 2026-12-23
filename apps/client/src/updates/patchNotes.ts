@@ -13,6 +13,14 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-23-input-colors',
+    date: '2026-12-23',
+    title: 'الكتابة بقت باينة',
+    items: [
+      'الكلام اللي بتكتبه في الخانات، زي اسم الغرفة والإيميل، بقى لونه فاتح وواضح على الخلفية الغامقة.',
+    ],
+  },
+  {
     id: '2026-12-23-shoela-first',
     date: '2026-12-23',
     title: 'شعلة معاك من أول يوم',

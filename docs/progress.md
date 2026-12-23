@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Readable text in input fields (reported by the owner; pushed to `codex/deploy-playtest` on his word; patch note `2026-12-23-input-colors`):** typed text was dark ink on the dark `paper2` plate. `.native-input` in `apps/client/src/styles.css` (all fields: room name, code, email, player name, army and formation names) is now cream with a gold caret, and browser autofill gets the same colours. Verified by typing in the create-room screen at 390x844. Open: autofill and a real phone not tried.
+
 - **2026-12-23 · Game files downloaded once and kept on the device (merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-download-once`):**
   - **Why:** the host answers every asset with `max-age=0`, so each start asked for every picture again.
   - **How:** `gameFilesPlugin.ts` writes `game-files.json` (485 files, 14.7 MB, size and hash) at build; `src/gameFiles.ts` stores missing or changed files in the browser cache `game-files`; `public/sw.js` serves `/assets/` from it. Starts on open, so signing in uses the time; the loading screen shows real progress after sign-in when 1.5 MB or more is missing, with a tap to enter after 20 s. A failure falls back to loading as before. Music (5.6 MB) is not stored; the page itself and the API always need the network.
