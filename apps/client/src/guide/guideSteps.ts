@@ -25,12 +25,12 @@ export const GUIDE_GUARD: Army = { shieldbearer: GUIDE_BATCH };
 
 /**
  * The first army that beats bandits of each land with the automatic formation (checked in `guide.test.ts` against
- * the real simulator). A single type loses even with more soldiers, so the guide always asks for a mix.
+ * the real simulator). Only soldiers of the first era: the others cannot be trained on day one.
  */
 export const FIRST_ARMY: Record<'poor' | 'normal' | 'rich', Army> = {
-  poor: { shieldbearer: 25, archer: 25 },
-  normal: { shieldbearer: 50, archer: 25 },
-  rich: { shieldbearer: 50, archer: 50 },
+  poor: { shieldbearer: 25, halberdier: 25 },
+  normal: { shieldbearer: 50, halberdier: 25 },
+  rich: { shieldbearer: 50, halberdier: 25, cavalry: 25 },
 };
 
 export type GuideStep = {
@@ -77,8 +77,9 @@ export function firstTarget(map: SeasonMapView, fromId: string, now: number): Ma
 
 /** The next batch still missing from `goal`, or null when enough of a mixed army stands or is in training. */
 export function nextOrder(have: Army, goal: Army): { unit: V6Unit; count: number } | null {
-  const types = Object.values(have).filter((n) => (n ?? 0) >= 10).length;
-  if (size(have) >= size(goal) && types >= Math.min(2, Object.keys(goal).length)) return null;
+  // Extra archers never replace the front line: shields and archers alone lose to the bandits.
+  const front = (Object.keys(goal) as V6Unit[]).every((u) => u === 'archer' || (have[u] ?? 0) >= 10);
+  if (size(have) >= size(goal) && front) return null;
   for (const [unit, want] of Object.entries(goal) as [V6Unit, number][]) {
     const missing = want - (have[unit] ?? 0);
     // Always a one-tap amount of the training card (5, 10 or 25).
@@ -141,7 +142,11 @@ export function computeGuideStep(map: SeasonMapView, g: GuideState, now: number)
         id: 'train',
         n: 2,
         text: `درّب ${arDigits(order.count)} ${V6_UNIT_NAMES[order.unit].nameAr}. ${
-          order.unit === 'archer' ? 'دول الرماة، بيضربوا من ورا التروس.' : 'التروس بتقف قدام وتستحمل.'
+          order.unit === 'archer'
+            ? 'دول الرماة، بيضربوا من ورا التروس.'
+            : order.unit === 'halberdier'
+              ? 'رماحهم طويلة، بيقفوا جنب التروس.'
+              : 'التروس بتقف قدام وتستحمل.'
         }`,
         regionId: base.id,
         order,

@@ -125,7 +125,8 @@ export interface FieldSoldier {
   readonly ring?: number;
 }
 
-const FEET = 0.906;
+/** Where the feet are inside a cell. */
+export const FEET = 0.906;
 const RING_KEY = 'soldier-ring';
 
 const { width: FIELD_W, height: FIELD_H } = BATTLE_SIM_RANKS;
@@ -323,4 +324,82 @@ export function fallenSoldiers(
     }
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ replay copies */
+
+/** Frame number of a drawing in the textures made by `soldierTexture` (and by `SoldierLayer`). */
+export function soldierFrameId(dir: SoldierDir, clip: SoldierClip, n: number): number {
+  const { col, row } = soldierCell(dir, clip, n);
+  return row * COLS + col;
+}
+
+/** Full-size sheets with the team ring under the feet: the replay zooms in, and needs one image per soldier. */
+const ringed = new Map<string, HTMLCanvasElement>();
+const ringedKey = (name: string, mine: boolean): string => `replay-soldier-${name}-${mine ? 'a' : 'd'}`;
+
+export function preloadReplaySoldiers(
+  scene: Phaser.Scene,
+  squads: readonly { readonly name: string; readonly mine: boolean }[],
+): void {
+  for (const { name, mine } of squads) {
+    const key = soldierKey(name);
+    if (!ringed.has(ringedKey(name, mine)) && !scene.textures.exists(key))
+      scene.load.image(key, `/assets/v6/soldiers/${name}.webp`);
+  }
+}
+
+/** One soldier's texture for one side, framed by `soldierFrameId`; undefined until its file has loaded. */
+export function soldierTexture(scene: Phaser.Scene, name: string, mine: boolean): string | undefined {
+  const { textures } = scene;
+  const key = ringedKey(name, mine);
+  if (textures.exists(key)) return key;
+  let canvas = ringed.get(key);
+  if (!canvas) {
+    const big = soldierKey(name);
+    if (!textures.exists(big)) return undefined;
+    canvas = document.createElement('canvas');
+    canvas.width = COLS * CELL;
+    canvas.height = ROWS * CELL;
+    const c = canvas.getContext('2d', { willReadFrequently: true });
+    if (!c) return undefined;
+    c.drawImage(textures.get(big).getSourceImage() as HTMLImageElement, 0, 0);
+    if (!mine) {
+      const px = c.getImageData(0, 0, canvas.width, canvas.height);
+      recolorTealToRed(px.data);
+      c.putImageData(px, 0, 0);
+    }
+    // The ring goes behind the figure; the fallen get none.
+    c.globalCompositeOperation = 'destination-over';
+    c.lineWidth = 2;
+    c.strokeStyle = mine ? '#8ffbea' : '#ffb09e';
+    c.fillStyle = mine ? 'rgba(0,120,112,0.85)' : 'rgba(190,46,30,0.85)';
+    for (const dir of DIR_ORDER) {
+      for (const clip of CLIP_ORDER) {
+        if (clip === 'fall') continue;
+        for (let n = 0; n < SOLDIER_FRAMES[clip]; n++) {
+          const { col, row } = soldierCell(dir, clip, n);
+          c.beginPath();
+          c.ellipse(
+            (col + 0.5) * CELL,
+            (row + FEET) * CELL - 1,
+            CELL * 0.22,
+            CELL * 0.085,
+            0,
+            0,
+            Math.PI * 2,
+          );
+          c.stroke();
+          c.fill();
+        }
+      }
+    }
+    c.globalCompositeOperation = 'source-over';
+    ringed.set(key, canvas);
+  }
+  const tex = textures.addCanvas(key, canvas);
+  if (!tex) return undefined;
+  for (let r = 0; r < ROWS; r++)
+    for (let col = 0; col < COLS; col++) tex.add(r * COLS + col, 0, col * CELL, r * CELL, CELL, CELL);
+  return key;
 }

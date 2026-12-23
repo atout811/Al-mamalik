@@ -40,7 +40,25 @@ export interface CombatRanksInput {
   readonly defenderFortLevel?: number;
 }
 
-export type RanksEventKind = 'charge' | 'brace' | 'flank' | 'rear' | 'rout' | 'rally' | 'trap' | 'relic';
+export type RanksEventKind =
+  | 'charge'
+  | 'brace'
+  | 'flank'
+  | 'rear'
+  | 'rout'
+  | 'rally'
+  | 'trap'
+  | 'relic'
+  /** Shield squad (`actor`) raised its wall: cuts arrows to itself and to friends behind it. */
+  | 'shieldwall'
+  /** Axe squad (`actor`) broke the brace and shield wall of `target`. */
+  | 'breach'
+  /** Archer squad (`actor`) loosed an aimed volley at `target`. */
+  | 'aimed'
+  /** Ranged squad (`actor`) ran out of ammunition and drew knives. */
+  | 'noammo'
+  /** Cavalry (`actor`) charged into sappers (`target`): their own fire pots burst among them. */
+  | 'potburst';
 
 export interface CombatRanksEvent {
   readonly tick: number;
@@ -116,7 +134,7 @@ export interface CombatRanksResult {
 }
 
 export interface CombatRanksLog {
-  readonly sim_version: 13;
+  readonly sim_version: 13 | 14;
   readonly terrain: V6xTerrain;
   readonly width: number;
   readonly height: number;

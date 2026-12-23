@@ -24,7 +24,7 @@ const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');
 /** The castle and towers trial (2026-12-22) instead of the old key sites. */
 const landmarks = process.argv.includes('--landmarks');
-/** All seasons run Tactical Ranks (up to 100v100, sim_version 13). */
+/** All seasons run Tactical Ranks (up to 100v100, sim_version 14). */
 const combatV6 = true;
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
 const HOUR = 3_600_000;
@@ -176,8 +176,8 @@ const simVersions = await db.query<{ v: number; n: number }>(
 console.log(
   `March battles by sim_version: ${simVersions.map((r) => `v${r.v} x${r.n}`).join(', ') || 'none'}`,
 );
-if (simVersions.some((r) => r.v !== 13))
-  violations.push('a Tactical Ranks season fought a battle that is not sim_version 13');
+if (simVersions.some((r) => r.v !== 14))
+  violations.push('a Tactical Ranks season fought a battle that is not sim_version 14');
 const stats = await renderReport({
   db,
   seasonId,

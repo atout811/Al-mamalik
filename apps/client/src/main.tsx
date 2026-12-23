@@ -20,6 +20,10 @@ const ReplayDemoV6 = lazy(() =>
   import('./replayV6/ReplayDemoV6.tsx').then((m) => ({ default: m.ReplayDemoV6 })),
 );
 const replayDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('replayv6');
+const TrialBattle = lazy(() =>
+  import('./replayV6/TrialBattle.tsx').then((m) => ({ default: m.TrialBattle })),
+);
+const trialBattle = import.meta.env.DEV && new URLSearchParams(location.search).has('trial');
 const TrainDemoV6 = lazy(() => import('./season/TrainDemoV6.tsx').then((m) => ({ default: m.TrainDemoV6 })));
 const trainDemoV6 = import.meta.env.DEV && new URLSearchParams(location.search).has('trainv6');
 const loadingDemo = import.meta.env.DEV && new URLSearchParams(location.search).has('loading');
@@ -41,6 +45,10 @@ createRoot(root).render(
   <StrictMode>
     {loadingDemo ? (
       <LoadingScreen text={new URLSearchParams(location.search).get('text') || 'بنحمّل'} />
+    ) : trialBattle ? (
+      <Suspense fallback={null}>
+        <TrialBattle />
+      </Suspense>
     ) : trainDemoV6 ? (
       <Suspense fallback={null}>
         <TrainDemoV6 params={new URLSearchParams(location.search)} />

@@ -20,8 +20,8 @@ export const lessonArmy = (): RanksFormationSquad[] => [
 ];
 
 export const LESSON_ENEMY: readonly RanksFormationSquad[] = [
-  { unit: 'shieldbearer', count: 24, rows: 3, x: 200, y: 340 },
-  { unit: 'archer', count: 14, rows: 2, x: 200, y: 430 },
+  { unit: 'shieldbearer', count: 16, rows: 2, x: 200, y: 340 },
+  { unit: 'swordsman', count: 14, rows: 2, x: 200, y: 420 },
 ];
 
 /** The archers stand behind the shields. */

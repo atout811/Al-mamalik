@@ -11,6 +11,7 @@ import {
   trainCost,
   trainMs,
   realMs,
+  RANKS_COUNTERS,
   unitUnlocked,
   type KingdomEconomyView,
   type MapViewRegion,
@@ -76,10 +77,12 @@ export function barracksLevel(r: MapViewRegion): number {
 }
 
 export function countersOf(
-  _u: SimUnit,
+  u: SimUnit,
   _combatV3 = false,
 ): { beats: readonly SimUnit[]; beatenBy: readonly SimUnit[] } {
-  return { beats: [], beatenBy: [] };
+  const c = isV6Unit(u) ? RANKS_COUNTERS[u] : undefined;
+  const ids = (list: readonly string[] = []) => list as readonly string[] as readonly SimUnit[];
+  return { beats: ids(c?.beats), beatenBy: ids(c?.losesTo) };
 }
 
 export const unitLockedText = (u: SimUnit): string =>

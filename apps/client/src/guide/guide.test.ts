@@ -1,4 +1,5 @@
 import {
+  ERA1_STARTER_UNITS,
   autoFormationRanks,
   banditsToV6,
   simulateCombatRanks,
@@ -100,12 +101,12 @@ describe('guide steps', () => {
     const t = { regionId: 'r1', unit: 'shieldbearer', count: 25, completesAt: T0 + 9 };
     expect(step({ barracks: true, training: [t] })).toMatchObject({
       id: 'train',
-      order: { unit: 'archer', count: 25 },
+      order: { unit: 'halberdier', count: 25 },
     });
     expect(
-      step({ barracks: true, garrison: { shieldbearer: 25 }, training: [{ ...t, unit: 'archer' }] }),
+      step({ barracks: true, garrison: { shieldbearer: 25 }, training: [{ ...t, unit: 'halberdier' }] }),
     ).toMatchObject({ id: 'train_wait', until: T0 + 9 });
-    const army = { shieldbearer: 25, archer: 25 };
+    const army = { shieldbearer: 25, halberdier: 25 };
     expect(step({ barracks: true, garrison: army })).toMatchObject({
       id: 'attack',
       regionId: 'b1',
@@ -124,7 +125,7 @@ describe('guide steps', () => {
   });
 
   it('asks for more soldiers when only a stronger land is in reach', () => {
-    const army = { shieldbearer: 25, archer: 25 };
+    const army = { shieldbearer: 25, halberdier: 25 };
     expect(step({ barracks: true, garrison: army, richness: 'normal' })).toMatchObject({ id: 'train' });
   });
 
@@ -134,9 +135,13 @@ describe('guide steps', () => {
     expect(step({}, { done: true })).toBeNull();
   });
 
-  it('never sends a one-type army, which loses to the same bandits', () => {
-    expect(nextOrder({ shieldbearer: 50 }, FIRST_ARMY.poor)).toEqual({ unit: 'archer', count: 25 });
-    expect(nextOrder({ shieldbearer: 10, archer: 22 }, FIRST_ARMY.poor)?.count).toBe(25);
+  it('asks for spears even when the shields come with archers, who lose to the same bandits', () => {
+    expect(nextOrder({ shieldbearer: 50 }, FIRST_ARMY.poor)).toEqual({ unit: 'halberdier', count: 25 });
+    expect(nextOrder({ shieldbearer: 25, archer: 25 }, FIRST_ARMY.poor)).toEqual({
+      unit: 'halberdier',
+      count: 25,
+    });
+    expect(nextOrder({ shieldbearer: 10, halberdier: 22 }, FIRST_ARMY.poor)?.count).toBe(25);
   });
 });
 
@@ -205,6 +210,11 @@ describe('training battle', () => {
 });
 
 describe('first army', () => {
+  it('asks only for soldiers a new season can train', () => {
+    for (const army of Object.values(FIRST_ARMY))
+      for (const unit of Object.keys(army)) expect(ERA1_STARTER_UNITS).toContain(unit);
+  });
+
   // The bandits of a land with no resource stars: what season maps place next to a new kingdom.
   it.each([
     ['poor', { levy: 12, spearman: 4 }],

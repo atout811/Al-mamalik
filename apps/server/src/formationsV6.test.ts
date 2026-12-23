@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks formations (`sim_version: 13`): region defence up to 100 in 1–8 squads + reserve up to 50
+ * Tactical Ranks formations (`sim_version: 14`): region defence up to 100 in 1–8 squads + reserve up to 50
  * (150 barracks cap), min 5 soldiers/squad anti-decoy rule, attack army up to 100, ratio templates, active
  * unit ids only, no home-guard levy, and scaled Ranks upkeep table.
  */

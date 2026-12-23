@@ -173,6 +173,14 @@ All legacy squad/continuous combat visuals (`V1`–`V5` and `V6x`) have been rem
   painted chibi style (`docs/characters/art-style.md` and `docs/characters/*.md`), never Tiny Swords soldiers. Hollow
   team-colour ground rings, visible skill casts, and relic/trap indicators keep counters readable without hidden math.
 
+**Tactical Ranks battle look (owner decision, 2026-12-23).** Used for `sim_version: 13/14`:
+
+- **One painted figure per soldier**, up to 100 a side, own cloth teal and enemy cloth red with a team ring at the feet;
+  the fallen stay on the ground for a while. Soldier art is the set approved on 2026-12-22.
+- **The camera follows the fight** and zooms in; a tap shows the whole field. Volleys, pots, shield walls, breaches and
+  the pot burst are drawn where they happen, each with a short Arabic pill.
+- **Counters are written, not hidden:** "بيغلب / بيخسر قدام" on the formation board and the training card.
+
 **New-player guide (owner-approved 2026-12-21).** Sanad (the shieldbearer art) speaks in one or two lines on light
 paper with a gold rim: a bubble above the bottom nav on the map, and a strip pinned on top of an open sheet.
 

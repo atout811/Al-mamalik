@@ -40,6 +40,7 @@ import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
 import { play } from '../ui/sound.ts';
 import { loadTsAssets, registerTsAnimations } from '../ui/tsAssets.ts';
 import { loadCharacterArt } from './characterArt.ts';
+import { countersLine } from './countersText.ts';
 import { createFieldCanvas, SoldierLayer } from '../replayV6/soldierArt.ts';
 import { drawFighterToken } from './fighterToken.ts';
 import {
@@ -73,7 +74,7 @@ export type TerrainV6 = V6xTerrain;
 const HEADER_H = 50;
 const PLANS_H = 38;
 const ACTIONS_H = 88;
-const NOTE_H = 22;
+const NOTE_H = 40;
 const FOOTER_H = 58;
 const MAX_CONTENT_W = 480;
 const GOLD = 0xf2c14e;
@@ -701,8 +702,9 @@ export class FormationSceneRanks extends Phaser.Scene {
       });
     });
 
-    // Note / Fort / Protect hint strip
-    const noteY = this.h - FOOTER_H - NOTE_H / 2 - 2;
+    // Note / Fort / Protect hint strip, with the selected squad's counters above it
+    const counterLine = !this.pickProtect && activeSq ? countersLine(activeSq.unit) : null;
+    const noteY = this.h - FOOTER_H - (counterLine ? 10 : NOTE_H / 2) - 2;
     const fortLv = this.opts.fortLevel();
     const noteText = this.pickProtect
       ? 'دوس على الفرقة اللي عايز تحميها'
@@ -710,16 +712,16 @@ export class FormationSceneRanks extends Phaser.Scene {
         (fortLv > 0 && this.opts.kind === 'defence'
           ? `حصن مستوى ${arDigits(fortLv)}: +${arDigits(fortLv * 10)}% تماسك معنويات للدفاع`
           : this.opts.templateLabel() || 'اسحب الفرقة لتحريكها، والمقابض للتدوير والعرض والعمق');
-    const noteObj = this.addUi(
-      kitText(this, this.cx0 + this.cw / 2, noteY, noteText, {
-        size: 11.5,
-        color: this.pickProtect ? '#ffe484' : '#d8c298',
-        align: 'center',
-      })
-        .setOrigin(0.5)
-        .setDepth(20),
-    );
-    if (noteObj.width > this.cw - 16) noteObj.setScale((this.cw - 16) / noteObj.width);
+    const strip = (y: number, text: string, color: string, bold = false) => {
+      const obj = this.addUi(
+        kitText(this, this.cx0 + this.cw / 2, y, text, { size: 12, color, bold, align: 'center' })
+          .setOrigin(0.5)
+          .setDepth(20),
+      );
+      if (obj.width > this.cw - 16) obj.setScale((this.cw - 16) / obj.width);
+    };
+    if (counterLine) strip(this.h - FOOTER_H - NOTE_H + 8, counterLine, '#ffe9b0', true);
+    strip(noteY, noteText, this.pickProtect ? '#ffe484' : '#d8c298');
 
     // Footer: Save + Back buttons (exact 46px height, centered inside FOOTER_H with 6px bottom margin)
     const footBtnH = 44;

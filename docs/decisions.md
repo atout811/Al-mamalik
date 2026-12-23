@@ -1223,3 +1223,23 @@ Hesham tried the live map trial (`apps/client/look.html`) and said it looks good
 Hesham approved the seven repainted soldiers from the map look trial ("اعتمد وكمل باقي الحركة") and asked for the rest
 of their motions, better and smooth, in all directions. This replaces the 2026-12-18 finish (heavy dark outline, two
 views) and keeps its rules: chibi proportions, one role mark each, one team cloth, Mamluk clothing, no wizards.
+
+## 2026-12-23 — New battle rules go live, `sim_version: 14` (owner decision)
+
+After playing the trial over several rounds Hesham asked to ship it all ("عايزين ندمج ده كله بقى في برانش ديبلوي عشان
+نطلع بهي"). This updates the 2026-12-21 Tactical Ranks numbers; the system, field, squads, orders and formations stay.
+
+- **Who strikes:** every soldier is drawn; the front of a squad strikes in melee, all archers shoot. Arrows run out
+  (Watar 11 volleys, Shoela 16), then weak knives; far shots are weaker.
+- **One signature move per type**, visible in the replay: shield wall, wall breach, aimed volley, set spears, cavalry
+  going for the backline, and pots that burst when cavalry reaches sappers who still throw.
+- **Counters** are the table in `docs/characters/README.md`, now shown to players on the board and the training card.
+- **The four quick plans** have new layouts, used by players, bots and automatic defence.
+- **A smaller army that is chosen and arranged well should often beat a bigger one.** Simulated: 90 against 100 wins
+  62% with a counter army and the best of the four plans, 45% with a random plan.
+
+Fitted to the new rules by the main session while merging, reported to him, not chosen by him: Ruin guardians
+(each Ruin is winnable with a ready-made plan, not with any plan), Ember Banner +15% / −2% army health (was +20% / −5%),
+Mirage Veil −2% backline health (was −4%), the training battle's enemy, and the guide's first army (shields + spears).
+
+Open for him: which soldiers the first era opens. With only Sanad, Sakhr, Watar and Barq nothing beats Sanad.

@@ -1,10 +1,19 @@
 # Progress
 
-## Current handoff — Tactical Ranks Combat (`sim_version: 13`) & Arabian Dawn (M1)
+## Current handoff — Tactical Ranks Combat (`sim_version: 14`) & Arabian Dawn (M1)
 
-**Resume here, not the historical build plan below.** Tactical Ranks Combat (`sim_version: 13`, up to 100v100 soldiers in 1–8 squads on a 400×540 vertical field with 4 hybrid spatial terrains) is the active combat system for all new battles, previews, bandits, and PvE ruins; Hex (`sim_version: 11/12`) stays read-only for historical replays, and painted Arabian Dawn is the single visual style.
+**Resume here, not the historical build plan below.** Tactical Ranks Combat (`sim_version: 14`, up to 100v100 soldiers in 1–8 squads on a 400×540 vertical field with 4 hybrid spatial terrains) is the active combat system for all new battles, previews, bandits, and PvE ruins; Hex (`sim_version: 11/12`) stays read-only for historical replays, and painted Arabian Dawn is the single visual style.
 
 ### Checkout and state
+
+- **2026-12-23 · New battle rules and replay (`sim_version: 14`), merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-battle-rules`:**
+  - **Rules:** `BATTLE_SIM_RANKS` is the new table and rules; `BATTLE_SIM_RANKS_V13` is its base and is held by a hash test (`battle/ranks/rules.test.ts`). `isCombatRanksLog` accepts 13 and 14, so stored battles still play. `RANKS_PLAN_LAYOUTS` holds the quick plans for players, bots and automatic defence; this also ends the overlapping squads the old layouts could return. No migration.
+  - **Replay:** `ReplaySceneRanks.ts` with `ranksLayout.ts`, `ranksSprites.ts`, `squadPill.ts`, on the soldier art of 2026-12-22. Counters: `config/countersRanks.ts`, `formation/countersText.ts`, training card. Dev page `?trial=1` picks both armies, the enemy's plan and the ground.
+  - **Simulated, all seven types (2,000 battles):** win % of armies that have a type against those that do not: Sanad 56, Sakhr 55, Haddam 55, Barq 60, Watar 51, Shoela 51, Balsam 50 (before: Watar about 81, Haddam 38). Twelve counters 55-76% (n=320 each). Plans with the same roster 44-56%. Timeouts 0% (round 3 numbers; before 26-38%).
+  - **Refitted while merging:** Ruin guardians, Ember Banner, Mirage Veil, training battle enemy, guide's first army. The relic test now uses varied armies: two exactly equal armies flip on a 1% change.
+  - **Verified on the merged tree:** typecheck of all four packages, ESLint, 445 shared, 1,202 client, 226 server and 14 worker tests (including the 4-day bot season), client production build; a full battle at 360x800, 390x844 and 430x932 in headless Chrome without console errors.
+  - **Open, needs the owner:** in the first era (Sanad, Sakhr, Watar, Barq only) nothing beats Sanad: has-type 84 Sanad, 80 Sakhr, 47 Barq, 29 Watar (n=700). Before this change it was as uneven the other way, Watar 86. Opening Shoela in the first era gives 65/57/46/57 and Shoela 63; opening Haddam gives 72/64/45/41 and Haddam 61.
+  - **Open:** real phone (speed, Arabic); fun with real friends; 25 shields + 25 archers now lose to a poor land; Barq against Shoela is weak in forest (about 47%); `guard_bows` is not proven better against cavalry, so no hint may promise it. `AGENTS.md`/`CLAUDE.md` still say `sim_version: 13`.
 
 - **2026-12-23 · Islands map, castle and towers are on for every new season (merged into `codex/deploy-playtest` on the owner's word; patch notes `2026-12-23-islands` and `2026-12-23-big-rooms`):**
   - `feat/map-kingdoms` merged with the new soldiers (`c42aa39`). `apps/server/src/main.ts` starts real seasons with `LIVE_SEASON` (`services/seasonMap.ts`): islands from 10 players, the kingdoms map below, landmarks at every size. This supersedes "off in real rooms" and "migration not applied" in the entries below. GDD §4, §8 and §12 updated.

@@ -11,10 +11,13 @@ import {
   toCombatRanksSide,
   todayObjectivesV6,
   type BattleReplayView,
+  type CombatRanksEvent,
+  type CombatRanksLog,
   type CountsV6,
   type ReplayEffectView,
   type ScoreV6View,
 } from '@mamalik/shared';
+import { nth } from './ranksLayout.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { seasonInfoSheet } from '../season/seasonInfo.ts';
 import { ReplayPlayerV6 } from './ReplayPlayerV6.tsx';
@@ -73,7 +76,7 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
       goal: 'occupy',
       effect: fx,
       foughtAt: 0,
-      log,
+      log: params.get('newevents') === '1' ? withNewEvents(log) : log,
       ...(params.get('points') === '1' ? { objectives: [{ kind: 'ranked_win', points: 15 }] } : {}),
     };
   }, [terrain, seed, params]);
@@ -86,6 +89,39 @@ function BattleDemo({ params }: { params: URLSearchParams }) {
       onClose={() => location.reload()}
     />
   );
+}
+
+/** `&newevents=1`: made-up shield wall, breach, aimed volley and empty quivers, to see how they are drawn. */
+function withNewEvents(log: CombatRanksLog): CombatRanksLog {
+  const squad = (side: 'attacker' | 'defender', unit: string) =>
+    log.squads.findIndex((s) => s.side === side && s.unit === unit);
+  const ev = (
+    tick: number,
+    kind: CombatRanksEvent['kind'],
+    actor: number,
+    target?: number,
+  ): CombatRanksEvent => {
+    const frame = log.frames.findLast((f) => f.tick <= tick) ?? nth(log.frames, 0);
+    const [x, y] = nth(frame.squads, actor);
+    return {
+      tick,
+      kind,
+      actor,
+      side: nth(log.squads, actor).side,
+      x,
+      y,
+      ...(target !== undefined ? { target } : {}),
+    };
+  };
+  const wall = squad('defender', 'shieldbearer');
+  const extra = [
+    ev(30, 'shieldwall', squad('attacker', 'shieldbearer')),
+    ev(32, 'shieldwall', wall),
+    ev(44, 'breach', squad('attacker', 'swordsman'), wall),
+    ev(48, 'aimed', squad('attacker', 'archer'), wall),
+    ev(90, 'noammo', squad('attacker', 'archer')),
+  ];
+  return { ...log, events: [...log.events, ...extra].sort((a, b) => a.tick - b.tick) };
 }
 
 /** `&landmarks=1`: the castle wording, with 20 players and long numbers. */

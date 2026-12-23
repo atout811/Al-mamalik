@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks battle simulator (`sim_version: 13`, owner decision 2026-12-21).
+ * Tactical Ranks battle simulator (`sim_version: 14`, owner decision 2026-12-23).
  * Pure, deterministic, seeded via `createRng(input.seed)` — zero `Math.random()`, zero I/O.
  *
  * World frame: 400×540 vertical arena.
@@ -47,11 +47,20 @@ interface LiveSquad {
   readonly level: number;
   readonly startN: number;
   readonly unitHp: number;
-  readonly powerBase: number;
+  powerBase: number;
   readonly healPerMan: number;
-  readonly speedBase: number;
-  readonly reachBase: number;
-  readonly melee: boolean;
+  speedBase: number;
+  reachBase: number;
+  /** Mutable: a ranged squad with an empty quiver fights with knives. */
+  melee: boolean;
+  /** Volleys left (Infinity = unlimited). */
+  ammo: number;
+  /** Consecutive ticks standing still. */
+  still: number;
+  wall: boolean;
+  wallDownUntil: number;
+  breachedUntil: number;
+  aimedReadyAt: number;
   readonly relic: RelicId | null;
   x: number;
   y: number;
@@ -270,6 +279,10 @@ export function hitTacticalRanks(
     terrain: V6xTerrain;
     cfg: BattleSimRanksConfig;
     emberBoost?: boolean;
+    /** The target's brace was broken by an axe. */
+    breached?: boolean;
+    /** The attacker met the target head on, whatever its bearing from the centre. */
+    faced?: boolean;
   },
 ): { damage: number; treeCovered: boolean } {
   const { terrain, cfg } = options;
@@ -278,7 +291,7 @@ export function hitTacticalRanks(
   if (a.routing || a.n <= 0) return { damage: 0, treeCovered: false };
 
   const attack = bearing(a, b);
-  const arc = arcOf(b, a);
+  const arc = options.faced ? 'front' : arcOf(b, a);
   const aFiles = Math.ceil(a.n / a.rows);
   const aDepth = Math.min(a.n, a.rows);
   const bFiles = Math.ceil(b.n / b.rows);
@@ -293,11 +306,11 @@ export function hitTacticalRanks(
     const contact = Math.min(myFiles, wrap);
     const rankFactor =
       a.unit === 'halberdier' && Math.abs(attack.front) >= Math.abs(attack.side) && attack.front >= 0
-        ? 2
-        : 1.45;
+        ? cfg.rules.spearRankFactor
+        : cfg.rules.meleeRankFactor;
     engaged = Math.min(a.n, contact * rankFactor);
   } else {
-    engaged = a.n * Math.min(1, 3.5 / Math.max(1, a.rows));
+    engaged = a.n * Math.min(1, cfg.rules.shootRanks / Math.max(1, a.rows));
   }
 
   let damage = a.powerBase * engaged;
@@ -317,7 +330,8 @@ export function hitTacticalRanks(
   if (a.morale < c.shakenThreshold) damage *= c.shakenMult;
 
   // Frontal rank brace for heavy/line infantry (shieldbearer / halberdier).
-  if (arc === 'front' && (b.unit === 'shieldbearer' || b.unit === 'halberdier') && !b.routing) {
+  const braceUp = !b.routing && !options.breached;
+  if (arc === 'front' && (b.unit === 'shieldbearer' || b.unit === 'halberdier') && braceUp) {
     damage /= 1 + c.frontBracePerRank * Math.min(c.frontBraceMaxExtraRanks, b.rows - 1);
   }
 
@@ -333,10 +347,11 @@ export function hitTacticalRanks(
           : b.unit === 'swordsman'
             ? c.cavVsAxe
             : c.cavVsBack;
-  } else if (a.unit === 'archer') {
+  } else if (a.unit === 'archer' && !a.melee) {
     if (b.unit === 'shieldbearer' && arc === 'front' && !b.routing) damage *= c.bowVsShieldFront;
+    else if (b.unit === 'swordsman') damage *= c.bowVsAxe;
     else if (b.unit !== 'shieldbearer' && b.unit !== 'cavalry') damage *= c.bowVsSoft;
-  } else if (a.unit === 'sapper') {
+  } else if (a.unit === 'sapper' && !a.melee) {
     damage *= Math.min(c.oilMaxMult, c.oilBase + b.n / c.oilPerEnemyDiv);
   }
 
@@ -344,7 +359,7 @@ export function hitTacticalRanks(
   let treeCovered = false;
   if (terrain === 'forest') {
     if (a.unit === 'swordsman') damage *= tm.forestAxeDmg;
-    if (a.unit === 'archer') {
+    if (a.unit === 'archer' && !a.melee) {
       damage *= b.unit === 'archer' ? tm.forestBowVsBowDmg : tm.forestBowDmg;
       if (inTreesRanks(b.x, terrain, cfg)) {
         damage *= tm.forestTreeArrowCover;
@@ -355,6 +370,12 @@ export function hitTacticalRanks(
     if (a.unit === 'halberdier') damage *= tm.riverSpearDmg;
     if (inWaterRanks(a.x, a.y, terrain, cfg)) damage *= tm.riverWaterDmg;
   }
+
+  const rules = cfg.rules;
+  // A ranged unit that drew knives loses the matchup edge (or handicap) of its missiles.
+  if (!(a.melee && RANGED_ATTACK_UNITS.has(a.unit))) damage *= rules.matchup[a.unit]?.[b.unit] ?? 1;
+  damage *= rules.terrainDamage[terrain]?.[a.unit] ?? 1;
+  if (a.melee) damage *= rules.meleeScale;
 
   // Charge momentum vs spear brace.
   if (chargeVal >= c.chargeMin && !options.braced) {
@@ -429,6 +450,12 @@ function makeLiveSquad(
     rootedUntil: 0,
     burnUntil: 0,
     burnPerVolley: 0,
+    ammo: cfg.rules.quiver[input.unit] ?? Infinity,
+    still: 0,
+    wall: false,
+    wallDownUntil: 0,
+    breachedUntil: 0,
+    aimedReadyAt: cfg.rules.aimed.firstTick,
   };
 }
 
@@ -536,6 +563,8 @@ export function simulateCombatRanks(
   loadout?: CombatRanksLoadout,
 ): CombatRanksOutput {
   const terrain = input.terrain;
+  const rules = cfg.rules;
+  const wallRule = rules.shieldWall;
   const { xMin, xMax } = terrainBoundsRanks(terrain, cfg);
   const waterSpec = cfg.terrains[terrain].water;
   const fortLevel = clamp(Math.round(input.defenderFortLevel ?? 0), 0, 3);
@@ -605,7 +634,22 @@ export function simulateCombatRanks(
   ];
 
   const reachOf = (u: LiveSquad) =>
-    u.reachBase * (terrain === 'mountain' && u.unit === 'archer' ? cfg.terrainMods.mountainBowRange : 1);
+    u.reachBase *
+    (terrain === 'mountain' && u.unit === 'archer' && !u.melee ? cfg.terrainMods.mountainBowRange : 1);
+  /** A squad still shooting (not one that drew knives). */
+  const isShooter = (u: LiveSquad) => RANGED_ATTACK_UNITS.has(u.unit) && !u.melee;
+  const lockedWith = (b: LiveSquad, side: V6xSideId, all: readonly LiveSquad[]) =>
+    all.some((e) => e.n > 0 && !e.routing && e.side === side && e.melee && gap(e, b, cfg) <= 14);
+  /** True when wall squad `w` stands between shooter `a` and its friend `b`. */
+  const covers = (w: LiveSquad, a: LiveSquad, b: LiveSquad) => {
+    if (w.id === b.id || w.side !== b.side || arcOf(w, a) !== 'front') return false;
+    const d = bearing(w, b);
+    return (
+      d.front < 0 &&
+      d.front >= -wallRule.coverDepth &&
+      Math.abs(d.side) <= ranksSquadSpan(w.n, w.rows, cfg) / 2 + wallRule.coverSlack
+    );
+  };
 
   const speedOf = (u: LiveSquad, tick: number) => {
     let s = u.speedBase;
@@ -639,7 +683,15 @@ export function simulateCombatRanks(
     return nearest;
   });
 
-  const wings = units.map((a) => (a.order === 'left' ? -1 : a.order === 'right' ? 1 : a.x < 200 ? -1 : 1));
+  /** Which way a side's own frame points in the world: the defender's is rotated 180 degrees. */
+  const facingSign = (a: LiveSquad) => (rules.mirroredDetours && a.side === 'defender' ? -1 : 1);
+  const wings = units.map((a) =>
+    a.order === 'left'
+      ? -1
+      : a.order === 'right'
+        ? 1
+        : facingSign(a) * (facingSign(a) * (a.x - 200) < 0 ? -1 : 1),
+  );
   const rounded = units.map(() => false);
   const movedDist = units.map(() => 0);
   const detours = [35, -35, 70, -70, 105, -105].map((deg) => (deg * Math.PI) / 180);
@@ -647,6 +699,50 @@ export function simulateCombatRanks(
   const totalDamage: Record<V6xSideId, number> = { attacker: 0, defender: 0 };
   const healingDone: Record<V6xSideId, number> = { attacker: 0, defender: 0 };
   const stats = { attacker: emptyBreakdown(), defender: emptyBreakdown() };
+
+  /** The side with more health left; an exact tie is a seeded coin toss, so neither side is favoured. */
+  const healthier = (attacker: number, defender: number): V6xSideId =>
+    attacker > defender || (attacker === defender && rng.next() < 0.5) ? 'attacker' : 'defender';
+
+  const holdTheField = (tick: number, tickEvents: CombatRanksEvent[]) => {
+    const share = (side: V6xSideId) => {
+      const own = units.filter((u) => u.side === side);
+      return own.reduce((sum, u) => sum + u.hp, 0) / own.reduce((sum, u) => sum + u.maxHpTotal, 0);
+    };
+    const holder = healthier(share('attacker'), share('defender'));
+    for (let k = tickEvents.length - 1; k >= 0; k--) {
+      const ev = tickEvents[k] as CombatRanksEvent;
+      if (ev.kind !== 'rout' || ev.side !== holder || ev.tick !== tick) continue;
+      const u = units[ev.actor as number] as LiveSquad;
+      u.routing = false;
+      u.morale = 1;
+      stats[holder].routs -= 1;
+      tickEvents.splice(k, 1);
+      allEvents.splice(allEvents.indexOf(ev), 1);
+    }
+  };
+
+  /** A ranged squad puts its missiles away: it becomes weak melee and closes in. */
+  const drawKnives = (k: number, tick: number, tickEvents: CombatRanksEvent[]) => {
+    const u = units[k] as LiveSquad;
+    if (u.melee) return;
+    u.melee = true;
+    u.ammo = 0;
+    u.powerBase *= rules.knife.powerMult;
+    u.speedBase *= rules.knife.speedMult;
+    u.reachBase = rules.knife.reach;
+    delete u.order;
+    const ev: CombatRanksEvent = {
+      tick,
+      kind: 'noammo',
+      side: u.side,
+      actor: k,
+      x: Math.round(u.x),
+      y: Math.round(u.y),
+    };
+    tickEvents.push(ev);
+    allEvents.push(ev);
+  };
 
   const indices = units.map((_, i) => i);
   let lastTick = 0;
@@ -731,7 +827,7 @@ export function simulateCombatRanks(
         ) {
           return step;
         }
-        const bias = wings[i] as 1 | -1;
+        const bias = facingSign(moving) * (wings[i] as 1 | -1);
         for (const rad of detours) {
           const a = rad * bias;
           const rx = ux * Math.cos(a) - uy * Math.sin(a);
@@ -792,17 +888,50 @@ export function simulateCombatRanks(
           pinnedFront ||
           prev.some((e) => e.n > 0 && !e.routing && e.side !== a.side && e.melee && gap(a, e, cfg) <= 14);
 
+        const pinnedBySpears =
+          pinnedFront &&
+          prev.some(
+            (e) =>
+              e.n > 0 &&
+              !e.routing &&
+              e.side !== a.side &&
+              e.unit === 'halberdier' &&
+              gap(a, e, cfg) <= 14 &&
+              arcOf(a, e) === 'front',
+          );
+
         let target = -1;
         let best = Infinity;
         const wardIdx = guards[i] ?? -1;
         const ward = wardIdx >= 0 ? prev[wardIdx] : undefined;
-        const explicitGuard = typeof a.order === 'object' && !!ward?.n && !ward.routing;
-        const flank = a.order === 'left' || a.order === 'right';
+        // A guard fights like anyone else until enemy horse threatens its ward.
+        const explicitGuard =
+          typeof a.order === 'object' &&
+          !!ward?.n &&
+          !ward.routing &&
+          (!rules.guardAlert ||
+            prev.some(
+              (u) =>
+                u.n > 0 &&
+                !u.routing &&
+                u.side !== a.side &&
+                u.unit === 'cavalry' &&
+                gap(u, ward, cfg) <= rules.guardAlert,
+            ));
+        // Raiders: cavalry rides for the enemy backline and does not stop for the line.
+        const raid =
+          a.unit === 'cavalry' &&
+          (!a.order || a.order === 'left' || a.order === 'right') &&
+          rules.cavalryRaid !== 'off' &&
+          !(rules.cavalryRaid === 'unpinned' ? pinnedAny : pinnedBySpears) &&
+          prev.some((u) => u.n > 0 && !u.routing && u.side !== a.side && BACKLINE_UNITS.has(u.unit));
+        const flank = a.order === 'left' || a.order === 'right' || raid;
         const auto = !a.order || (typeof a.order === 'object' && !explicitGuard);
         const screening =
           explicitGuard ||
           (!!ward?.n &&
             !ward.routing &&
+            !rules.guardAlert &&
             prev.some(
               (u) =>
                 u.n > 0 &&
@@ -831,9 +960,12 @@ export function simulateCombatRanks(
             score = -1000 - wound - moraleGap * 4 - (burning ? 120 : 0);
           } else {
             // Mirage Veil hides enemy backline squads from ranged attacks for the first 4 seconds.
-            if (RANGED_ATTACK_UNITS.has(a.unit) && mirageActiveFor(b)) continue;
+            if (isShooter(a) && mirageActiveFor(b)) continue;
             if (b.routing) score += 420;
-            if (distance <= reachOf(a) && !b.routing) score -= 600;
+            // A raider passes the line by: only backline squads are worth stopping for.
+            const passBy = raid && !BACKLINE_UNITS.has(b.unit);
+            if (passBy) score += 400;
+            if (distance <= reachOf(a) && !b.routing && !passBy) score -= 600;
             else if (screening && ward) {
               score =
                 gap(ward, b, cfg) +
@@ -901,6 +1033,35 @@ export function simulateCombatRanks(
         }
         const riding = flank && !rounded[i] && distance > 22 && !pinnedAny;
 
+        // Set spears: stand and face cavalry that is charging in, instead of chasing other targets.
+        if (rules.spearSet.radius > 0 && a.unit === 'halberdier' && !pinnedFront) {
+          const riderIdx = prev.findIndex(
+            (e) =>
+              e.n > 0 &&
+              !e.routing &&
+              e.side !== a.side &&
+              e.unit === 'cavalry' &&
+              e.charge >= rules.spearSet.minCharge &&
+              gap(a, e, cfg) <= rules.spearSet.radius &&
+              arcOf(a, e) !== 'rear',
+          );
+          const rider = prev[riderIdx];
+          if (rider) {
+            movedDist[i] = 0;
+            moving.charge = 0;
+            safeTurn(
+              i,
+              normAngle((Math.atan2(rider.x - a.x, -(rider.y - a.y)) * 180) / Math.PI),
+              rules.spearSet.turnRate,
+            );
+            if (tick % cfg.volleyEveryTicks === 0) {
+              if (gap(a, rider, cfg) <= reachOf(a)) shots.push([i, riderIdx]);
+              else if (distance <= reachOf(a)) shots.push([i, target]);
+            }
+            continue;
+          }
+        }
+
         if (distance <= reachOf(a) && !riding) {
           movedDist[i] = 0;
           const desired = normAngle((Math.atan2(b.x - a.x, -(b.y - a.y)) * 180) / Math.PI);
@@ -912,7 +1073,8 @@ export function simulateCombatRanks(
           continue;
         }
 
-        if (a.order === 'hold') {
+        // A holding squad still steps out to meet an enemy that has come this close.
+        if (a.order === 'hold' && !(distance <= rules.holdSally && b.side !== a.side)) {
           movedDist[i] = 0;
           moving.charge = 0;
           if (pinnedAny && !pinnedFront) {
@@ -1014,6 +1176,45 @@ export function simulateCombatRanks(
         }
       }
 
+      // Shield walls: standing still while a shooter is in front of the squad.
+      if (wallRule.standTicks > 0) {
+        for (let i = 0; i < units.length; i++) {
+          const u = units[i] as LiveSquad;
+          if (u.unit !== 'shieldbearer') continue;
+          u.still = !u.routing && (movedDist[i] as number) < wallRule.stillMove ? u.still + 1 : 0;
+          const up =
+            u.n > 0 &&
+            u.still >= wallRule.standTicks &&
+            tick >= u.wallDownUntil &&
+            tick >= u.breachedUntil &&
+            units.some(
+              (e) =>
+                e.n > 0 &&
+                !e.routing &&
+                e.side !== u.side &&
+                isShooter(e) &&
+                wallRule.blocks.includes(e.unit) &&
+                gap(u, e, cfg) <= reachOf(e) + wallRule.threatSlack &&
+                arcOf(u, e) === 'front',
+            );
+          if (up && !u.wall) {
+            const ev: CombatRanksEvent = {
+              tick,
+              kind: 'shieldwall',
+              side: u.side,
+              actor: i,
+              x: Math.round(u.x),
+              y: Math.round(u.y),
+            };
+            tickEvents.push(ev);
+            allEvents.push(ev);
+          }
+          u.wall = up;
+        }
+      }
+      // Snapshot so that every volley of this tick sees the same walls.
+      const walls = units.filter((u) => u.wall && u.n > 0).map((u) => ({ ...u }));
+
       // Apply ongoing oil_rune burn ticks on volley cadence.
       if (tick % cfg.volleyEveryTicks === 0) {
         for (let i = 0; i < units.length; i++) {
@@ -1048,6 +1249,12 @@ export function simulateCombatRanks(
           continue;
         }
 
+        const shooting = isShooter(a);
+        let dry = false;
+        if (shooting && nextA.ammo !== Infinity) {
+          nextA.ammo -= 1;
+          dry = nextA.ammo <= 0;
+        }
         const variance = 1 + (rng.next() * 2 - 1) * cfg.seedVariance;
         const arc = arcOf(b, a);
         const d = bearing(b, a);
@@ -1059,21 +1266,24 @@ export function simulateCombatRanks(
           !a.melee &&
           prev.some((e) => e.n > 0 && !e.routing && e.side !== a.side && e.melee && gap(a, e, cfg) <= 14);
         const chargeVal = a.charge;
+        const facing = bearing(b, a);
+        const faced =
+          arc === 'front' ||
+          (rules.braceArc === 'notRear' && arc !== 'rear') ||
+          (rules.braceArc === 'frontage' &&
+            facing.front > 0 &&
+            Math.abs(facing.side) <= ranksSquadSpan(b.n, b.rows, cfg) / 2 + b.reachBase);
         const braced =
           a.unit === 'cavalry' &&
           chargeVal >= cfg.combat.chargeMin &&
           b.unit === 'halberdier' &&
           !b.routing &&
-          arc === 'front' &&
-          (movedDist[j] as number) < 1.2;
+          tick >= b.breachedUntil &&
+          faced &&
+          (movedDist[j] as number) < rules.braceMaxMove;
 
         // Mirror Ward trap: reflects first attacker ranged/oil volley hitting any defender squad.
-        if (
-          activeTrap?.id === 'mirror_ward' &&
-          a.side === 'attacker' &&
-          b.side === 'defender' &&
-          RANGED_ATTACK_UNITS.has(a.unit)
-        ) {
+        if (activeTrap?.id === 'mirror_ward' && a.side === 'attacker' && b.side === 'defender' && shooting) {
           const emberBoost = nextA.emberCharges > 0;
           if (emberBoost) nextA.emberCharges -= 1;
           const { damage: rawDmg } = hitTacticalRanks(a, b, { pinned, charge: 0, terrain, cfg, emberBoost });
@@ -1096,6 +1306,7 @@ export function simulateCombatRanks(
           tickEvents.push(ev);
           allEvents.push(ev);
           activeTrap = null;
+          if (dry) drawKnives(i, tick, tickEvents);
           continue;
         }
 
@@ -1106,6 +1317,7 @@ export function simulateCombatRanks(
           const { damage: cavDmg } = hitTacticalRanks(a, b, {
             charge: 0,
             braced: true,
+            faced,
             terrain,
             cfg,
             emberBoost,
@@ -1132,15 +1344,95 @@ export function simulateCombatRanks(
           tickEvents.push(ev);
           allEvents.push(ev);
         } else {
+          let breached = tick < b.breachedUntil;
+          if (
+            rules.breachTicks > 0 &&
+            !breached &&
+            a.unit === 'swordsman' &&
+            chargeVal >= cfg.combat.chargeMin &&
+            (b.unit === 'shieldbearer' || b.unit === 'halberdier') &&
+            !b.routing
+          ) {
+            breached = true;
+            if (tick >= nextB.breachedUntil) {
+              nextB.breachedUntil = tick + rules.breachTicks;
+              nextB.wall = false;
+              const ev: CombatRanksEvent = {
+                tick,
+                kind: 'breach',
+                side: a.side,
+                actor: i,
+                target: j,
+                x: Math.round(b.x),
+                y: Math.round(b.y),
+              };
+              tickEvents.push(ev);
+              allEvents.push(ev);
+            }
+          }
+          // A flank or rear strike breaks the wall.
+          if (a.melee && arc !== 'front' && b.unit === 'shieldbearer') {
+            nextB.wallDownUntil = tick + wallRule.breakTicks;
+            nextB.wall = false;
+          }
           const { damage: rawDmg, treeCovered } = hitTacticalRanks(a, b, {
             pinned,
             charge: chargeVal,
             terrain,
             cfg,
             emberBoost,
+            breached,
           });
           if (treeCovered) stats[b.side].treeCoverShots += 1;
-          const dealt = cfg.combat.volleyScale * rawDmg * variance;
+          let ranged = 1;
+          if (shooting) {
+            const falloff = rules.rangeFalloff;
+            if (falloff.minMult < 1) {
+              const far = clamp(
+                (gap(a, b, cfg) / reachOf(a) - falloff.startShare) / (1 - falloff.startShare),
+                0,
+                1,
+              );
+              ranged *= 1 - (1 - falloff.minMult) * far;
+            }
+            const locked = lockedWith(b, a.side, prev);
+            if (locked) ranged *= rules.meleeLockMult;
+            let shielded = false;
+            if (wallRule.blocks.includes(a.unit)) {
+              if (arc === 'front' && walls.some((w) => w.id === b.id)) {
+                ranged *= wallRule.selfMult;
+                shielded = true;
+              } else if (walls.some((w) => covers(w, a, b))) {
+                ranged *= wallRule.coverMult;
+                shielded = true;
+              }
+            }
+            if (
+              rules.aimed.cooldownTicks > 0 &&
+              a.unit === 'archer' &&
+              tick >= a.aimedReadyAt &&
+              !pinned &&
+              !locked &&
+              !shielded &&
+              !treeCovered &&
+              !b.routing
+            ) {
+              ranged *= rules.aimed.mult;
+              nextA.aimedReadyAt = tick + rules.aimed.cooldownTicks;
+              const ev: CombatRanksEvent = {
+                tick,
+                kind: 'aimed',
+                side: a.side,
+                actor: i,
+                target: j,
+                x: Math.round(b.x),
+                y: Math.round(b.y),
+              };
+              tickEvents.push(ev);
+              allEvents.push(ev);
+            }
+          }
+          const dealt = cfg.combat.volleyScale * rawDmg * variance * ranged;
           delta[j] = (delta[j] as number) + dealt;
           totalDamage[a.side] += dealt;
 
@@ -1148,11 +1440,13 @@ export function simulateCombatRanks(
             nextA.charge = 0;
             const baseShock =
               a.unit === 'cavalry'
-                ? arc !== 'front' || !b.melee
+                ? arc !== 'front' || !cfg.units[b.unit].melee
                   ? cfg.combat.cavShockFlankOrSoft
                   : cfg.combat.cavShockFront
                 : cfg.combat.axeShock;
             let shock = baseShock * (emberBoost ? LOADOUT_V12.relics.ember_banner.firstStrikeMult : 1);
+            // Ground that blunts a type blunts its impact too.
+            shock *= rules.terrainDamage[terrain]?.[a.unit] ?? 1;
             if (b.relic === 'iron_tether' && INFANTRY_UNITS.has(b.unit)) {
               shock *= LOADOUT_V12.relics.iron_tether.chargeMoraleShockMult;
             }
@@ -1186,9 +1480,80 @@ export function simulateCombatRanks(
             tickEvents.push(ev);
             allEvents.push(ev);
           }
-          if (a.unit === 'sapper' && b.n >= cfg.combat.oilMoraleMinEnemies) {
+          if (a.unit === 'sapper' && shooting && b.n >= cfg.combat.oilMoraleMinEnemies) {
             moraleDelta[j] = (moraleDelta[j] as number) - cfg.combat.oilMoraleDrop;
           }
+        }
+        if (dry) drawKnives(i, tick, tickEvents);
+        // Horsemen among the shooters: they drop their missiles.
+        if (rules.cavalryOverrun && a.unit === 'cavalry' && !braced && isShooter(b)) {
+          const burst = rules.potBurst;
+          if (
+            burst.share > 0 &&
+            b.unit === 'sapper' &&
+            chargeVal >= cfg.combat.chargeMin &&
+            isShooter(units[j] as LiveSquad)
+          ) {
+            const burnt = burst.share * b.startN * b.unitHp;
+            delta[j] = (delta[j] as number) + burnt;
+            totalDamage[a.side] += burnt;
+            moraleDelta[j] = (moraleDelta[j] as number) - burst.morale;
+            const ev: CombatRanksEvent = {
+              tick,
+              kind: 'potburst',
+              side: a.side,
+              actor: i,
+              target: j,
+              x: Math.round(b.x),
+              y: Math.round(b.y),
+            };
+            tickEvents.push(ev);
+            allEvents.push(ev);
+          }
+          drawKnives(j, tick, tickEvents);
+        }
+      }
+
+      // Zone of control: a charge riding past a standing wall of points is caught.
+      if (tick % cfg.volleyEveryTicks === 0) {
+        for (let k = 0; k < units.length; k++) {
+          const zone = rules.zone[(units[k] as LiveSquad).unit];
+          const guard = prev[k] as (typeof prev)[number];
+          if (!zone || !guard.n || guard.routing || tick < guard.breachedUntil) continue;
+          if ((movedDist[k] as number) >= rules.braceMaxMove) continue;
+          const i = prev.findIndex(
+            (e, idx) =>
+              e.n > 0 &&
+              !e.routing &&
+              e.side !== guard.side &&
+              e.unit === 'cavalry' &&
+              e.charge >= cfg.combat.chargeMin &&
+              (units[idx] as LiveSquad).charge > 0 &&
+              gap(guard, e, cfg) <= zone.radius &&
+              arcOf(guard, e) !== 'rear' &&
+              // A rider already charging this squad is settled by the volley below.
+              !shots.some(([from, to]) => from === idx && to === k),
+          );
+          if (i < 0) continue;
+          const rider = prev[i] as (typeof prev)[number];
+          const { damage } = hitTacticalRanks(guard, rider, { charge: 0, terrain, cfg });
+          const dealt = cfg.combat.volleyScale * damage * zone.mult;
+          delta[i] = (delta[i] as number) + dealt;
+          totalDamage[guard.side] += dealt;
+          moraleDelta[i] = (moraleDelta[i] as number) - cfg.combat.bracedCavMoraleLoss * zone.mult;
+          (units[i] as LiveSquad).charge = 0;
+          stats[guard.side].braces += 1;
+          const ev: CombatRanksEvent = {
+            tick,
+            kind: 'brace',
+            side: guard.side,
+            actor: k,
+            target: i,
+            x: Math.round((guard.x + rider.x) / 2),
+            y: Math.round((guard.y + rider.y) / 2),
+          };
+          tickEvents.push(ev);
+          allEvents.push(ev);
         }
       }
 
@@ -1226,9 +1591,22 @@ export function simulateCombatRanks(
             (a.unit === 'shieldbearer' ? cfg.combat.shieldMoraleResilience : 1) *
             fortMult;
           const extraLoss = Math.max(0, -(moraleDelta[i] as number));
-          const moraleLoss = (lossShock + dirPressure + extraLoss) * resilience;
-          const moraleGain =
-            Math.max(0, moraleDelta[i] as number) + (tSet.size === 0 ? (a.routing ? 10 : 14) : 0);
+          const { startTick, moraleStep, lossWeight } = rules.fatigue;
+          const tired = startTick > 0 && tick >= startTick;
+          // Fatigue follows one rule for both sides: no fort, depth or relic reduces it.
+          const fatigue = tired
+            ? (Math.floor((tick - startTick) / cfg.volleyEveryTicks) + 1) *
+              moraleStep *
+              (1 + lossWeight * (1 - a.n / a.startN))
+            : 0;
+          const moraleLoss =
+            ((lossShock + dirPressure + extraLoss) * resilience + fatigue) *
+            (rules.moraleLossMult[a.unit] ?? 1) *
+            (rules.terrainMorale[terrain]?.[a.unit] ?? 1);
+          // Once exhausted, neither rest nor healing lifts morale.
+          const moraleGain = tired
+            ? 0
+            : Math.max(0, moraleDelta[i] as number) + (tSet.size === 0 ? (a.routing ? 10 : 14) : 0);
           a.morale = clamp(priorMorale - moraleLoss + moraleGain, 0, 100);
 
           if (!a.routing && a.morale <= 0) {
@@ -1301,6 +1679,9 @@ export function simulateCombatRanks(
         }
       }
 
+      // Both armies breaking at once: the side with more health left holds the field.
+      if (rules.tieByHpShare && !units.some((u) => u.n > 0 && !u.routing)) holdTheField(tick, tickEvents);
+
       const atkUp = units.some((u) => u.side === 'attacker' && u.n > 0 && !u.routing);
       const defUp = units.some((u) => u.side === 'defender' && u.n > 0 && !u.routing);
       const ending = !atkUp || !defUp || tick === cfg.maxTicks;
@@ -1330,7 +1711,7 @@ export function simulateCombatRanks(
     winner = 'defender';
     reason = 'wiped';
   } else if (atkBuilt.standing === 0 && defBuilt.standing === 0) {
-    winner = 'defender';
+    winner = rules.tieByHpShare ? healthier(atkBuilt.result.hpShare, defBuilt.result.hpShare) : 'defender';
     reason = 'wiped';
   } else {
     reason = 'timeout';

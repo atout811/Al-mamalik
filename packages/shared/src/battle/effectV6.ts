@@ -59,13 +59,14 @@ export const isCombatHexLog = (l: unknown): l is CombatHexLog =>
   Array.isArray((l as { events?: unknown }).events) &&
   Array.isArray((l as { units?: unknown }).units);
 
-/** True for a Tactical Ranks replay log (`sim_version` 13). */
+/** True for a Tactical Ranks replay log (`sim_version` 13 or 14). */
 export const isCombatRanksLog = (l: unknown): l is CombatRanksLog =>
   !!l &&
   typeof l === 'object' &&
-  (l as { sim_version?: unknown }).sim_version === 13 &&
+  ((l as { sim_version?: unknown }).sim_version === 13 ||
+    (l as { sim_version?: unknown }).sim_version === 14) &&
   Array.isArray((l as { frames?: unknown }).frames) &&
   Array.isArray((l as { squads?: unknown }).squads);
 
-/** True for any active or historical replay log (`sim_version` 11, 12, or 13). */
+/** True for any active or historical replay log (`sim_version` 11 to 14). */
 export const isAnyCombatV6Log = (l: unknown): l is AnyCombatV6Log => isCombatRanksLog(l) || isCombatHexLog(l);

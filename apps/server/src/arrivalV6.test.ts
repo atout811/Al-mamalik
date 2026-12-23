@@ -1,5 +1,5 @@
 /**
- * Tactical Ranks arrival (`sim_version: 13`): battle resolution on arrival (both win paths, reserve retreat & refill,
+ * Tactical Ranks arrival (`sim_version: 14`): battle resolution on arrival (both win paths, reserve retreat & refill,
  * 1h protection, terrain mapping, determinism, 35–90 bandits, 150 return cap, expeditions + trap placement/consumption)
  * and read-only preview.
  */
@@ -209,7 +209,7 @@ describe('Tactical Ranks arrival resolution', () => {
     expect(computeExpeditionCharges(state.charges, state.updatedAtMs, clock + 12 * HOUR).charges).toBe(2);
   });
 
-  it('freezes the dispatched relic, places & consumes the defence trap once and serves the same v13 log to both players', async () => {
+  it('freezes the dispatched relic, places & consumes the defence trap once and serves the same v14 log to both players', async () => {
     await setup();
     clock += 7 * 24 * HOUR;
     await run();
@@ -253,9 +253,9 @@ describe('Tactical Ranks arrival resolution', () => {
     const [stored] = rows;
     if (!stored) throw new Error('missing battle');
     expect(stored).toMatchObject({
-      sim_version: 13,
+      sim_version: 14,
       log: {
-        sim_version: 13,
+        sim_version: 14,
         loadout: { attackerRelic: 'iron_tether', defenderRelic: 'mirage_veil', defenderTrap: trap },
       },
     });
@@ -296,7 +296,7 @@ describe('Tactical Ranks arrival resolution', () => {
     expect(r.statusCode).toBe(200);
   });
 
-  it('attacker wins: sim_version 13, seed + ranks log stored, region occupied, survivors garrison, protected 1 h', async () => {
+  it('attacker wins: sim_version 14, seed + ranks log stored, region occupied, survivors garrison, protected 1 h', async () => {
     await setup();
     await setGarrison(home, { swordsman: 100 });
     await setGarrison(target, { archer: 15 });
@@ -304,10 +304,10 @@ describe('Tactical Ranks arrival resolution', () => {
     clock = army.arrivesAt;
     await run();
     const [b] = await battles();
-    expect(b?.sim_version).toBe(13);
+    expect(b?.sim_version).toBe(14);
     expect(b?.seed).toBe(SEED);
     expect(b?.result).toBe('attacker');
-    expect(b?.log.sim_version).toBe(13);
+    expect(b?.log.sim_version).toBe(14);
     expect(await owner()).toBe(kA);
     const left = await regionTroops(db, target);
     expect(total(left)).toBeGreaterThan(0);

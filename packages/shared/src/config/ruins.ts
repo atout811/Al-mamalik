@@ -23,7 +23,7 @@ export interface RuinPuzzleDef {
   readonly terrain: V6xTerrain;
   /** Fixed 80-soldier practice roster available to the player for this puzzle (owner decision 2026-12-21). */
   readonly playerRoster: Readonly<Partial<Record<V6xType, number>>>;
-  /** Revealed 100-soldier guardian formation (5–7 squads). */
+  /** Revealed 100-soldier guardian formation (4–7 squads). */
   readonly guardianSquads: readonly RuinGuardianSquad[];
   /** Revealed defender trap placed in defender's own 400×540 frame (`x: 20..380, y: 200..300`). */
   readonly trap?: { readonly id: TrapId; readonly x: number; readonly y: number };
@@ -80,11 +80,11 @@ export const RUIN_PUZZLES: readonly RuinPuzzleDef[] = [
     terrain: 'plain',
     playerRoster: RUIN_DETACHMENT,
     guardianSquads: [
-      { unit: 'shieldbearer', count: 25, rows: 5, level: 1, x: 132, y: 332, order: 'hold' },
-      { unit: 'shieldbearer', count: 25, rows: 5, level: 1, x: 268, y: 332, order: 'hold' },
-      { unit: 'halberdier', count: 15, rows: 3, level: 1, x: 74, y: 390 },
-      { unit: 'archer', count: 20, rows: 3, level: 1, x: 155, y: 446 },
-      { unit: 'archer', count: 15, rows: 3, level: 1, x: 250, y: 446 },
+      { unit: 'shieldbearer', count: 27, rows: 5, level: 1, x: 132, y: 332, order: 'hold' },
+      { unit: 'shieldbearer', count: 27, rows: 5, level: 1, x: 268, y: 332, order: 'hold' },
+      { unit: 'halberdier', count: 16, rows: 3, level: 1, x: 74, y: 392 },
+      { unit: 'archer', count: 15, rows: 3, level: 1, x: 145, y: 450 },
+      { unit: 'archer', count: 15, rows: 3, level: 1, x: 255, y: 450 },
     ],
     trap: { id: 'quicksand_sigil', x: 200, y: 245 },
     rewardRelic: 'iron_tether',
@@ -98,11 +98,10 @@ export const RUIN_PUZZLES: readonly RuinPuzzleDef[] = [
     terrain: 'mountain',
     playerRoster: RUIN_DETACHMENT,
     guardianSquads: [
-      { unit: 'halberdier', count: 22, rows: 4, level: 1, x: 145, y: 330, order: 'hold' },
-      { unit: 'halberdier', count: 22, rows: 4, level: 1, x: 255, y: 330, order: 'hold' },
-      { unit: 'cavalry', count: 12, rows: 3, level: 1, x: 112, y: 400 },
-      { unit: 'archer', count: 22, rows: 3, level: 1, x: 165, y: 465 },
-      { unit: 'archer', count: 22, rows: 3, level: 1, x: 255, y: 465 },
+      { unit: 'halberdier', count: 25, rows: 4, level: 1, x: 145, y: 330, order: 'hold' },
+      { unit: 'halberdier', count: 25, rows: 4, level: 1, x: 255, y: 330, order: 'hold' },
+      { unit: 'archer', count: 25, rows: 3, level: 1, x: 150, y: 455 },
+      { unit: 'archer', count: 25, rows: 3, level: 1, x: 255, y: 455 },
     ],
     trap: { id: 'mirror_ward', x: 200, y: 250 },
     rewardRelic: 'mirage_veil',
@@ -116,10 +115,10 @@ export const RUIN_PUZZLES: readonly RuinPuzzleDef[] = [
     terrain: 'forest',
     playerRoster: RUIN_DETACHMENT_ERA2,
     guardianSquads: [
-      { unit: 'shieldbearer', count: 24, rows: 4, level: 1, x: 145, y: 332, order: 'hold' },
-      { unit: 'swordsman', count: 18, rows: 4, level: 1, x: 255, y: 332, order: 'attack' },
-      { unit: 'halberdier', count: 14, rows: 3, level: 1, x: 200, y: 398, order: 'hold' },
-      { unit: 'sapper', count: 16, rows: 3, level: 1, x: 125, y: 460 },
+      { unit: 'shieldbearer', count: 28, rows: 5, level: 1, x: 145, y: 332, order: 'hold' },
+      { unit: 'swordsman', count: 20, rows: 4, level: 1, x: 255, y: 332, order: 'attack' },
+      { unit: 'cavalry', count: 10, rows: 3, level: 1, x: 340, y: 390 },
+      { unit: 'sapper', count: 14, rows: 3, level: 1, x: 125, y: 460 },
       { unit: 'sapper', count: 14, rows: 3, level: 1, x: 275, y: 460 },
       { unit: 'hakim', count: 14, rows: 3, level: 1, x: 200, y: 472 },
     ],

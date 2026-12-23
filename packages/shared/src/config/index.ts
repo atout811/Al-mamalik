@@ -25,3 +25,4 @@ export * from './politicsV2.ts';
 export * from './battleSimHex.ts';
 export * from './battleSimRanks.ts';
 export * from './v6Units.ts';
+export * from './countersRanks.ts';

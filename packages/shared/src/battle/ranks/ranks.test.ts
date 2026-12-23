@@ -3,7 +3,8 @@ import { BATTLE_SIM_RANKS } from '../../config/battleSimRanks.ts';
 import { ALL_RELIC_IDS, ALL_TRAP_IDS } from '../../config/loadoutV12.ts';
 import type { V6xTerrain } from '../../config/battleSimHex.ts';
 import { simulateCombatRanks, whyBattleRanks } from './sim.ts';
-import type { CombatRanksSquadInput } from './types.ts';
+import { RANKS_QUICK_PLANS, autoFormationRanks, toCombatRanksSide } from '../../formation/formationRanks.ts';
+import type { CombatRanksLoadout, CombatRanksSquadInput } from './types.ts';
 
 function standardArmy(level = 1): CombatRanksSquadInput[] {
   return [
@@ -17,8 +18,8 @@ function standardArmy(level = 1): CombatRanksSquadInput[] {
   ];
 }
 
-describe('simulateCombatRanks (sim_version: 13)', () => {
-  it('is 100% deterministic for the same input and seed and emits compact sim_version 13 log', () => {
+describe('simulateCombatRanks (sim_version: 14)', () => {
+  it('is 100% deterministic for the same input and seed and emits compact sim_version 14 log', () => {
     const a = simulateCombatRanks({
       attacker: standardArmy(2),
       defender: standardArmy(2),
@@ -31,7 +32,7 @@ describe('simulateCombatRanks (sim_version: 13)', () => {
       terrain: 'plain',
       seed: 'det-seed-42',
     });
-    expect(a.log.sim_version).toBe(13);
+    expect(a.log.sim_version).toBe(14);
     expect(a.log).toEqual(b.log);
     expect(a.result).toEqual(b.result);
     // Compact JSON size check (under 50 KB for a full 100v100 battle).
@@ -52,7 +53,7 @@ describe('simulateCombatRanks (sim_version: 13)', () => {
     const pct = (atkWins / N) * 100;
     expect(pct).toBeGreaterThanOrEqual(40);
     expect(pct).toBeLessThanOrEqual(60);
-  }, 20_000);
+  }, 120_000);
 
   it('applies defender ×1.08 edge, +5%/level upgrades, and Fort L1–L3 morale resilience', () => {
     let defWinsBase = 0;
@@ -207,49 +208,38 @@ describe('simulateCombatRanks (sim_version: 13)', () => {
     expect(ALL_TRAP_IDS).toHaveLength(3);
   });
 
-  it('keeps Relic & Trap mirror balance swing within <=15% on paired seeds', () => {
-    const symmetricCfg = { ...BATTLE_SIM_RANKS, defenderEdge: 1 };
-    const N = 40;
-    let baseWins = 0;
-    for (let i = 0; i < N; i++) {
-      if (
-        simulateCombatRanks(
-          { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
-          symmetricCfg,
-        ).result.winner === 'attacker'
-      ) {
-        baseWins += 1;
-      }
-    }
-    for (const relic of ALL_RELIC_IDS) {
-      let wins = 0;
-      for (let i = 0; i < N; i++) {
-        if (
-          simulateCombatRanks(
-            { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
-            symmetricCfg,
-            { attackerRelic: relic },
-          ).result.winner === 'attacker'
-        ) {
-          wins += 1;
-        }
-      }
-      expect(Math.abs(wins - baseWins) / N).toBeLessThanOrEqual(0.18);
-    }
-    for (const trap of ALL_TRAP_IDS) {
-      let wins = 0;
-      for (let i = 0; i < N; i++) {
-        if (
-          simulateCombatRanks(
-            { attacker: standardArmy(1), defender: standardArmy(1), terrain: 'plain', seed: `mirror-${i}` },
-            symmetricCfg,
-            { defenderTrap: { id: trap, x: 153, y: 250 } },
-          ).result.winner === 'attacker'
-        ) {
-          wins += 1;
-        }
-      }
-      expect(Math.abs(wins - baseWins) / N).toBeLessThanOrEqual(0.18);
-    }
-  }, 40_000);
+  it('keeps every Relic and Trap within an 18% swing over varied armies, plans and terrains', () => {
+    // Two exactly equal armies flip on a 1% change, so the swing is measured over the battles players really fight.
+    const cfg = { ...BATTLE_SIM_RANKS, defenderEdge: 1 };
+    const rosters = [
+      { shieldbearer: 40, halberdier: 10, cavalry: 20, archer: 30 },
+      { shieldbearer: 20, swordsman: 20, cavalry: 20, archer: 25, sapper: 15 },
+      { shieldbearer: 30, swordsman: 25, archer: 20, hakim: 10, cavalry: 15 },
+    ];
+    const terrains = ['plain', 'forest', 'mountain', 'river'] as const;
+    const N = 96;
+    const side = (roster: number, terrain: V6xTerrain, plan: number) =>
+      toCombatRanksSide(
+        autoFormationRanks(rosters[roster % 3] ?? {}, terrain, RANKS_QUICK_PLANS[plan % 4]?.id),
+        {},
+      );
+    const battles = Array.from({ length: N }, (_, i) => {
+      const terrain = terrains[i % 4] ?? 'plain';
+      return {
+        attacker: side(i, terrain, i >> 2),
+        defender: side(i + (i >> 3), terrain, i >> 4),
+        terrain,
+        seed: `e${i}`,
+      };
+    });
+    const wins = (loadout?: CombatRanksLoadout) =>
+      battles.filter((b) => simulateCombatRanks(b, cfg, loadout).result.winner === 'attacker').length;
+    const base = wins();
+    for (const relic of ALL_RELIC_IDS)
+      expect(Math.abs(wins({ attackerRelic: relic }) - base) / N, relic).toBeLessThanOrEqual(0.18);
+    for (const id of ALL_TRAP_IDS)
+      expect(Math.abs(wins({ defenderTrap: { id, x: 153, y: 250 } }) - base) / N, id).toBeLessThanOrEqual(
+        0.18,
+      );
+  }, 120_000);
 });

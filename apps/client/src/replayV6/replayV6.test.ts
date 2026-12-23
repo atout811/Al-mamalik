@@ -56,7 +56,7 @@ const view = (
 });
 
 describe('Hex replay card and effects', () => {
-  it('recognizes Hex (read-only) and Ranks (active v13) logs and builds whyLines for Ranks', () => {
+  it('recognizes Hex (read-only) and Ranks (13 and 14) logs and builds whyLines for Ranks', () => {
     expect(isCombatHexLog(log)).toBe(true);
     expect(isCombatRanksLog(log)).toBe(false);
     expect(isCombatHexLog({ sim_version: 10, frames: [] })).toBe(false);
@@ -74,6 +74,7 @@ describe('Hex replay card and effects', () => {
       seed: 'ranks-replay-test',
     });
     expect(isCombatRanksLog(ranksOut.log)).toBe(true);
+    expect(isCombatRanksLog({ ...ranksOut.log, sim_version: 13 })).toBe(true); // battles stored before 2026-12-23
     expect(isCombatHexLog(ranksOut.log)).toBe(false);
     const ranksCard = resultCardV6(
       view({}, { log: ranksOut.log, winner: ranksOut.result.winner }),

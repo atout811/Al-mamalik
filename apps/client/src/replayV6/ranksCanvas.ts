@@ -43,7 +43,8 @@ export const RANKS_SOLDIER_PX = { foot: 25, cavalry: 30 } as const;
 export const RANKS_TEAL = '#006965';
 export const RANKS_CLAY = '#b43525';
 
-export function preloadRanksAssets(scene: Phaser.Scene, terrain?: V6xTerrain): void {
+/** `soldiers: false` leaves the soldiers to the caller (the replay keeps larger copies for its camera). */
+export function preloadRanksAssets(scene: Phaser.Scene, terrain?: V6xTerrain, soldiers = true): void {
   const prevPath = scene.load.path;
   scene.load.setPath('');
   const arenas = terrain ? [terrain] : RANKS_TERRAINS;
@@ -53,7 +54,7 @@ export function preloadRanksAssets(scene: Phaser.Scene, terrain?: V6xTerrain): v
       scene.load.image(key, `/assets/arena/${a}.webp`);
     }
   }
-  preloadSoldiers(scene, Object.values(RANKS_ATLAS_NAME));
+  if (soldiers) preloadSoldiers(scene, Object.values(RANKS_ATLAS_NAME));
   scene.load.setPath(prevPath);
 }
 

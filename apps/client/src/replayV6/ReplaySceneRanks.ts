@@ -1,8 +1,8 @@
 /**
  * Tactical Ranks replay scene (Phaser 4, `sim_version: 13`): plays a server-recorded `CombatRanksLog`
- * purely from keyframes (zero simulation on the client) at 60 FPS with smooth pose interpolation,
- * painted Arabian Dawn terrain, spatial water/forest/mountain cues, tactical callout pills, 1×/2×/4×
- * speed controls, and the end-of-battle breakdown card (`whyBattleRanks`).
+ * purely from keyframes (zero simulation on the client). Every soldier is one sprite, sorted far to near over the
+ * whole field; a second camera follows the main clash; arrows, oil, healing, fallen bodies and tactical callouts
+ * are all read from the log. Ends with the breakdown card (`whyBattleRanks`).
  */
 import Phaser from 'phaser';
 import {
@@ -18,21 +18,54 @@ import {
   squadWidthRanks,
   type CombatRanksEvent,
   type CombatRanksFrame,
-  type CombatRanksFrameSquad,
   type CombatRanksLog,
+  type RanksEventKind,
+  type V6xType,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
+import { drawTerrainZones, preloadRanksAssets, RANKS_ATLAS_NAME } from './ranksCanvas.ts';
 import {
-  addFallenSoldier,
-  drawDustPuff,
-  drawRanksSquad,
-  drawTerrainZones,
-  preloadRanksAssets,
-} from './ranksCanvas.ts';
-import { createFieldCanvas, fallenSoldiers, SoldierLayer } from './soldierArt.ts';
+  nth,
+  buildCasualtyTimeline,
+  clampView,
+  declutterLabels,
+  epochAt,
+  FULL_VIEW,
+  hash01,
+  isDecisive,
+  isMeleeUnit,
+  rankOfSlot,
+  rowsFor,
+  slotLocal,
+  viewFor,
+  type CameraView,
+  type CasualtyTimeline,
+  type LabelBox,
+  type Point,
+} from './ranksLayout.ts';
+import {
+  EVENT_PILL_H,
+  EVENT_PILL_W,
+  eventPillTexture,
+  fieldTexture,
+  FX_RES,
+  makeFxTextures,
+  type PillStyle,
+} from './ranksSprites.ts';
+import {
+  FEET,
+  facingOf,
+  preloadReplaySoldiers,
+  SOLDIER_FRAMES,
+  soldierFrame,
+  soldierFrameId,
+  soldierTexture,
+  type SoldierClip,
+} from './soldierArt.ts';
+import { drawSquadPill, PILL_H, PILL_W, pillSpot } from './squadPill.ts';
 import type { ResultCardV6 } from './resultV6.ts';
 
 export interface ReplaySceneRanksOpts {
@@ -48,17 +81,97 @@ const HEADER = 56;
 const CONTROLS = 76;
 const SPEEDS = [1, 2, 4] as const;
 const INTRO_MS = 900;
-const END_BEAT_MS = 1300;
+const END_BEAT_MS = 1700;
 const GOLD = 0xf2c14e;
 const SIDE_COLOR = { attacker: 0x2a9d8f, defender: 0xc0463a } as const;
+
+/** World objects live far to the right, so the HUD camera and the battle camera never see each other's things. */
+const OX = 20_000;
+const MAX_CORPSES = 40;
+const CORPSE_HOLD = 60;
+const CORPSE_FADE = 30;
+const MAX_ARROWS = 110;
+const MAX_POTS = 12;
+const ARROWS_PER_VOLLEY = 24;
+/** Ticks a volley stays visible (flight plus the splash or glow where it lands). */
+const SHOT_LIFE = 9;
+const FLIGHT = 4.2;
+const PILL_TICKS = 14;
+const WALL_TICKS = 25;
+const BREACH_TICKS = 12;
+const POT_BURST_TICKS = 12;
+/** Side of a soldier's cell on the 400-wide field, and how far below their slot the feet stand. */
+const SOLDIER_SIZE = { foot: 29, cavalry: 34 } as const;
+const SOLDIER_DROP = 7;
+const sizeOf = (unit: V6xType): number => (unit === 'cavalry' ? SOLDIER_SIZE.cavalry : SOLDIER_SIZE.foot);
+
+const EVENT_STYLE: Partial<Record<RanksEventKind, PillStyle & { text: string; ring: number }>> = {
+  charge: { text: 'صدمة فرسان', fg: '#2b1808', bg: '#ffcf5c', ring: 0xffe484 },
+  brace: { text: 'صدّ الفرسان', fg: '#0e2830', bg: '#8ff3ff', ring: 0xa8f8ff },
+  rear: { text: 'هجوم من الخلف', fg: '#fff5eb', bg: '#c92d1e', ring: 0xff6f59 },
+  flank: { text: 'التفاف', fg: '#2b1708', bg: '#ffa94d', ring: 0xffc078 },
+  rout: { text: 'انهيار', fg: '#fff4f2', bg: '#9e1919', ring: 0xff7066 },
+  rally: { text: 'تماسك', fg: '#0c291f', bg: '#7df5c4', ring: 0x9effd6 },
+  trap: { text: 'فخ!', fg: '#2b1808', bg: '#ffe078', ring: 0xffae42 },
+  shieldwall: { text: 'جدار دروع', fg: '#f4fffd', bg: '#1f6f8a', ring: 0x9fdcef },
+  breach: { text: 'الجدار اتكسر', fg: '#2b1808', bg: '#ff9a62', ring: 0xffc49a },
+  aimed: { text: 'تصويب دقيق', fg: '#2b1808', bg: '#ffe78a', ring: 0xfff3b0 },
+  noammo: { text: 'طلّعوا السكاكين', fg: '#fff7db', bg: '#5c4634', ring: 0xd8c298 },
+  potburst: { text: 'الجرار ولّعت فيهم', fg: '#fff5eb', bg: '#d2491a', ring: 0xff9138 },
+};
+
+interface SquadView {
+  readonly unit: V6xType;
+  readonly side: 'attacker' | 'defender';
+  readonly level: number;
+  readonly texture: string;
+  readonly sprites: Phaser.GameObjects.Image[];
+  /** Eased slot position of each figure in the squad's own frame. */
+  readonly lx: Float32Array;
+  readonly ly: Float32Array;
+  /** World position of each figure as drawn this frame. */
+  readonly wx: Float32Array;
+  readonly wy: Float32Array;
+  readonly label: Phaser.GameObjects.Image;
+  labelSig: string;
+  order: readonly number[];
+  x: number;
+  y: number;
+  n: number;
+  rows: number;
+  angle: number;
+  morale: number;
+  flags: number;
+  moving: boolean;
+  /** Latest tick at or before now of: a melee blow struck or taken, a volley loosed, arrows received. */
+  meleeAt: number;
+  shotAt: number;
+  arrowedAt: number;
+  skillAt: number;
+  aimedAt: number;
+}
+
+/** Reused images: take as many as the frame needs, the rest are hidden. */
+class Pool {
+  private readonly items: Phaser.GameObjects.Image[];
+  private used = 0;
+  constructor(make: () => Phaser.GameObjects.Image, size: number) {
+    this.items = Array.from({ length: size }, make);
+  }
+  begin() {
+    this.used = 0;
+  }
+  next(): Phaser.GameObjects.Image | undefined {
+    return this.items[this.used++]?.setVisible(true);
+  }
+  end() {
+    for (let i = this.used; i < this.items.length; i++) nth(this.items, i).setVisible(false);
+  }
+}
 
 function lerpAngle(a: number, b: number, t: number): number {
   const diff = ((((b - a) % 360) + 540) % 360) - 180;
   return (a + diff * t + 360) % 360;
-}
-
-function isMelee(unit: string): boolean {
-  return unit === 'shieldbearer' || unit === 'halberdier' || unit === 'cavalry' || unit === 'swordsman';
 }
 
 export class ReplaySceneRanks extends Phaser.Scene {
@@ -69,19 +182,42 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private bw = 0;
   private bh = 0;
 
-  private soldiers!: SoldierLayer;
-  private canvasTex?: Phaser.Textures.CanvasTexture;
-  private ctx?: CanvasRenderingContext2D;
-  private hudG!: Phaser.GameObjects.Graphics;
-  private barsG!: Phaser.GameObjects.Graphics;
+  private atkBar!: Phaser.GameObjects.Rectangle;
+  private defBar!: Phaser.GameObjects.Rectangle;
   private atkCountTxt!: Phaser.GameObjects.Text;
   private defCountTxt!: Phaser.GameObjects.Text;
   private pauseTxt?: Phaser.GameObjects.Text;
   private speedTxt?: Phaser.GameObjects.Text;
+  private viewHint!: Phaser.GameObjects.Text;
+  private banner?: Phaser.GameObjects.Text;
   private resultGroup?: Phaser.GameObjects.Container | undefined;
+  private headSig = '';
+
+  private battleCam!: Phaser.Cameras.Scene2D.Camera;
+  private world!: Phaser.GameObjects.Layer;
+  private rings!: Pool;
+  private dots!: Pool;
+  private shields!: Pool;
+  private fxG!: Phaser.GameObjects.Graphics;
+  private squads: SquadView[] = [];
+  private corpses: Phaser.GameObjects.Image[] = [];
+  private arrows: Phaser.GameObjects.Image[] = [];
+  private pots: Phaser.GameObjects.Image[] = [];
+  private glows: Phaser.GameObjects.Image[] = [];
+  private pills: Phaser.GameObjects.Image[] = [];
+  private timeline!: CasualtyTimeline;
+
+  private view: CameraView = FULL_VIEW;
+  private goal: CameraView = FULL_VIEW;
+  private goalAge = 0;
+  private manual = false;
+  private readonly touches = new Map<number, Point>();
+  private dragged = 0;
+  private pinched = false;
 
   private mode: 'intro' | 'play' | 'end' = 'intro';
   private simT = 0;
+  private endT = 0;
   private durationMs = 0;
   private introLeft = INTRO_MS;
   private endLeft = END_BEAT_MS;
@@ -89,6 +225,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private paused = false;
   private heardEventIdx = 0;
   private still = false;
+  private snap = true;
 
   constructor(
     private readonly opts: ReplaySceneRanksOpts,
@@ -98,19 +235,31 @@ export class ReplaySceneRanks extends Phaser.Scene {
   }
 
   preload() {
-    preloadRanksAssets(this, this.opts.log.terrain);
+    preloadRanksAssets(this, this.opts.log.terrain, false);
+    preloadReplaySoldiers(
+      this,
+      this.opts.log.squads.map((s) => ({ name: RANKS_ATLAS_NAME[s.unit], mine: s.side === 'attacker' })),
+    );
   }
 
   create() {
     this.still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.cameras.main.setZoom(this.dpr).setOrigin(0, 0).setBackgroundColor(0x1e150e);
+    // The main camera only paints the background; the battle and the HUD each have their own above it.
+    this.cameras.main.setScroll(-OX, 0);
     drawOnTimers(this);
     prepareKit(this);
     this.w = this.scale.width / this.dpr;
     this.h = this.scale.height / this.dpr;
+    this.resultGroup = undefined;
+    this.headSig = '';
+    this.touches.clear();
+    this.snap = true;
+    this.view = this.goal = FULL_VIEW;
 
     const lastFrame = this.opts.log.frames.at(-1);
     this.durationMs = Math.max(BATTLE_SIM_RANKS.tickMs, (lastFrame?.tick ?? 1) * BATTLE_SIM_RANKS.tickMs);
+    this.timeline = buildCasualtyTimeline(this.opts.log);
 
     // Compute centered 400:540 battlefield rect
     const availW = Math.min(480, this.w - 12);
@@ -121,55 +270,194 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.bx = Math.round((this.w - this.bw) / 2);
     this.by = Math.round(HEADER + 4 + (availH - this.bh) / 2);
 
-    const bgKey = `ranks-arena-${this.opts.log.terrain}`;
-    if (this.textures.exists(bgKey)) {
-      this.add
-        .image(this.bx + this.bw / 2, this.by + this.bh / 2, bgKey)
-        .setDisplaySize(this.bw, this.bh)
-        .setDepth(1);
-    } else {
-      this.add
-        .rectangle(this.bx + this.bw / 2, this.by + this.bh / 2, this.bw, this.bh, 0x526b36)
-        .setDepth(1);
-    }
-
-    const texKey = 'replay-ranks-canvas';
-    this.soldiers = new SoldierLayer(
-      this,
-      { x: this.bx, y: this.by, scale: this.bw / BATTLE_SIM_RANKS.width },
-      this.dpr,
-      1.5,
+    this.world = this.add.layer();
+    this.battleCam = this.cameras.add(
+      Math.round(this.bx * this.dpr),
+      Math.round(this.by * this.dpr),
+      Math.round(this.bw * this.dpr),
+      Math.round(this.bh * this.dpr),
     );
-    const tex = createFieldCanvas(this, texKey);
-    if (tex) {
-      this.canvasTex = tex;
-      this.ctx = tex.getContext();
-      this.add
-        .image(this.bx + this.bw / 2, this.by + this.bh / 2, texKey)
-        .setDisplaySize(this.bw, this.bh)
-        .setDepth(2);
-    }
+    const ui = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+    ui.setZoom(this.dpr).setOrigin(0, 0);
+    this.cameras.main.ignore(this.world);
+    ui.ignore(this.world);
+    this.applyView();
 
-    this.add.graphics().setDepth(3).lineStyle(2, 0x8f6b3a, 1).strokeRect(this.bx, this.by, this.bw, this.bh);
-
-    this.hudG = this.add.graphics().setDepth(30);
-    this.barsG = this.add.graphics().setDepth(31);
+    this.buildField();
+    this.createChrome();
     this.createHud();
     this.createControls();
-    this.renderFrame();
+    this.createGestures();
+    this.renderFrame(0);
   }
 
   say(text: string, kind: ToastKind = 'info') {
     if (!this.sys?.isActive()) return;
-    kitToast(this, text, kind);
+    this.battleCam.ignore(kitToast(this, text, kind));
     markDirty(this.game);
   }
 
-  private createHud() {
-    this.hudG.clear();
-    this.hudG.fillStyle(0x2b2118, 0.96).fillRect(0, 0, this.w, HEADER);
-    this.hudG.fillStyle(0x2b2118, 0.96).fillRect(0, this.h - CONTROLS, this.w, CONTROLS);
+  /* ------------------------------------------------------------------ building */
 
+  private put<T extends Phaser.GameObjects.GameObject>(obj: T): T {
+    this.world.add(obj);
+    return obj;
+  }
+
+  private sprite(key: string, depth: number): Phaser.GameObjects.Image {
+    return this.put(
+      new Phaser.GameObjects.Image(this, OX, 0, key)
+        .setDepth(depth)
+        .setScale(1 / FX_RES)
+        .setVisible(false),
+    );
+  }
+
+  private buildField() {
+    const log = this.opts.log;
+    const { width, height } = BATTLE_SIM_RANKS;
+    const bgKey = `ranks-arena-${log.terrain}`;
+    this.put(
+      this.textures.exists(bgKey)
+        ? new Phaser.GameObjects.Image(this, OX + width / 2, height / 2, bgKey).setDisplaySize(width, height)
+        : new Phaser.GameObjects.Graphics(this, { x: OX, y: 0 })
+            .fillStyle(0x526b36, 1)
+            .fillRect(0, 0, width, height),
+    ).setDepth(0);
+
+    const zones = fieldTexture(
+      this,
+      'ranks-zones',
+      width,
+      height,
+      (c) => drawTerrainZones(c, log.terrain, false),
+      true,
+    );
+    this.put(
+      new Phaser.GameObjects.Image(this, OX + width / 2, height / 2, zones).setDisplaySize(width, height),
+    ).setDepth(1);
+    this.fxG = this.put(new Phaser.GameObjects.Graphics(this, { x: OX, y: 0 })).setDepth(4.5);
+
+    makeFxTextures(this);
+    this.rings = new Pool(() => this.sprite('ranks-fx-ring', 1.5), 48);
+    this.dots = new Pool(() => this.sprite('ranks-fx-dot', 1.6), 160);
+    this.shields = new Pool(() => this.sprite('ranks-fx-shield', 4.4), 64);
+    this.squads = log.squads.map((meta, i) => {
+      const texture =
+        soldierTexture(this, RANKS_ATLAS_NAME[meta.unit], meta.side === 'attacker') ?? '__MISSING';
+      const cell = texture === '__MISSING' ? 32 : 64;
+      const sprites = Array.from({ length: meta.startN }, (_, f) => {
+        const scale = (sizeOf(meta.unit) / cell) * (0.95 + hash01(i, f, 3) * 0.1);
+        return this.put(
+          new Phaser.GameObjects.Image(this, OX, 0, texture, 0)
+            .setOrigin(0.5, FEET)
+            .setScale(scale)
+            .setVisible(false),
+        );
+      });
+      const labelKey = fieldTexture(this, `ranks-label-${i}`, PILL_W, PILL_H, () => undefined, true);
+      return {
+        unit: meta.unit,
+        side: meta.side,
+        level: meta.level,
+        texture,
+        sprites,
+        lx: new Float32Array(meta.startN),
+        ly: new Float32Array(meta.startN),
+        wx: new Float32Array(meta.startN),
+        wy: new Float32Array(meta.startN),
+        label: this.sprite(labelKey, 6),
+        labelSig: '',
+        order: [],
+        x: meta.x,
+        y: meta.y,
+        n: meta.startN,
+        rows: meta.startRows,
+        angle: meta.angle,
+        morale: 100,
+        flags: 0,
+        moving: false,
+        meleeAt: -99,
+        shotAt: -99,
+        arrowedAt: -99,
+        skillAt: -99,
+        aimedAt: -99,
+      };
+    });
+
+    this.corpses = Array.from({ length: MAX_CORPSES }, () =>
+      this.put(
+        new Phaser.GameObjects.Image(this, OX, 0, this.squads[0]?.texture ?? '__MISSING')
+          .setOrigin(0.5, FEET)
+          .setDepth(1.8)
+          .setVisible(false),
+      ),
+    );
+    this.arrows = Array.from({ length: MAX_ARROWS }, () => this.sprite('ranks-fx-arrow', 4));
+    this.pots = Array.from({ length: MAX_POTS }, () => this.sprite('ranks-fx-pot', 4.1));
+    this.glows = Array.from({ length: MAX_POTS * 2 }, () => this.sprite('ranks-fx-fire', 4.2));
+    this.pills = Array.from({ length: 4 }, () => this.sprite('ranks-fx-heal', 7));
+  }
+
+  private buttonRow() {
+    const gap = 8;
+    const bw = Math.min(86, Math.floor((this.w - 28 - gap * 3) / 4));
+    const start = (this.w - (bw * 4 + gap * 3)) / 2 + bw / 2;
+    return { bw, xs: [0, 1, 2, 3].map((i) => start + (bw + gap) * i), y: this.h - CONTROLS / 2 };
+  }
+
+  private barRect() {
+    return { w: Math.max(40, (this.w - 124) / 2), y: 33, h: 10, left: 54 };
+  }
+
+  /** Everything on the HUD that never changes, painted once (a live Graphics would be rebuilt every frame). */
+  private createChrome() {
+    const key = 'ranks-chrome';
+    const res = this.dpr;
+    if (this.textures.exists(key)) this.textures.remove(key);
+    const tex = this.textures.createCanvas(key, Math.ceil(this.w * res), Math.ceil(this.h * res));
+    if (!tex) return;
+    const c = tex.getContext();
+    c.scale(res, res);
+    c.fillStyle = 'rgba(43,33,24,0.96)';
+    c.fillRect(0, 0, this.w, HEADER);
+    c.fillRect(0, this.h - CONTROLS, this.w, CONTROLS);
+    const bar = this.barRect();
+    c.fillStyle = '#150e08';
+    for (const x of [bar.left, this.w - bar.left - bar.w]) {
+      c.beginPath();
+      c.roundRect(x, bar.y, bar.w, bar.h, 4);
+      c.fill();
+    }
+    c.strokeStyle = '#8f6b3a';
+    c.lineWidth = 2;
+    c.strokeRect(this.bx - 1, this.by - 1, this.bw + 2, this.bh + 2);
+    const row = this.buttonRow();
+    c.strokeStyle = '#3a2210';
+    row.xs.forEach((x, i) => {
+      c.fillStyle = i === 2 ? '#f2c14e' : '#e3d3a8';
+      c.beginPath();
+      c.roundRect(x - row.bw / 2, row.y - 24, row.bw, 48, 10);
+      c.fill();
+      c.stroke();
+    });
+    tex.refresh();
+    this.add
+      .image(0, 0, key)
+      .setOrigin(0, 0)
+      .setScale(1 / res)
+      .setDepth(30);
+    this.atkBar = this.add
+      .rectangle(bar.left, bar.y, bar.w, bar.h, SIDE_COLOR.attacker)
+      .setOrigin(0, 0)
+      .setDepth(31);
+    this.defBar = this.add
+      .rectangle(this.w - bar.left, bar.y, bar.w, bar.h, SIDE_COLOR.defender)
+      .setOrigin(1, 0)
+      .setDepth(31);
+  }
+
+  private createHud() {
     const log = this.opts.log;
     const extras: string[] = [];
     if (log.defenderFortLevel && log.defenderFortLevel > 0)
@@ -200,6 +488,38 @@ export class ReplaySceneRanks extends Phaser.Scene {
     })
       .setOrigin(0.5, 0.5)
       .setDepth(32);
+
+    const spec = BATTLE_SIM_RANKS.terrains[log.terrain];
+    this.banner = kitText(this, this.w / 2, this.by + 18, `${spec.nameAr} • ${spec.shortRuleAr}`, {
+      size: 12,
+      bold: true,
+      color: '#ffe9b0',
+      align: 'center',
+    })
+      .setOrigin(0.5)
+      .setDepth(20)
+      .setBackgroundColor('#241710')
+      .setPadding(10, 4, 10, 4);
+    if (this.banner.width > this.bw - 12) this.banner.setScale((this.bw - 12) / this.banner.width);
+
+    // Under the field when the phone leaves room there, else in its bottom corner.
+    const below = this.h - CONTROLS - (this.by + this.bh) >= 24;
+    this.viewHint = kitText(
+      this,
+      this.bx + 6,
+      below ? this.by + this.bh + 23 : this.by + this.bh - 6,
+      'دوس للمشهد الكامل',
+      {
+        size: 12,
+        color: '#ffe9b0',
+        align: 'center',
+      },
+    )
+      .setOrigin(0, 1)
+      .setDepth(20)
+      .setBackgroundColor('rgba(36,23,16,0.82)')
+      .setPadding(9, 3, 9, 3)
+      .setVisible(false);
   }
 
   private addBtn(
@@ -208,13 +528,17 @@ export class ReplaySceneRanks extends Phaser.Scene {
     w: number,
     h: number,
     label: string,
-    fill: number,
+    fill: number | null,
     onTap: () => void,
     parent?: Phaser.GameObjects.Container,
   ): Phaser.GameObjects.Text {
-    const g = this.add.graphics().setDepth(34);
-    g.fillStyle(fill, 1).lineStyle(2, WORLD.ink, 1);
-    g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 10).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 10);
+    const made: Phaser.GameObjects.GameObject[] = [];
+    if (fill !== null) {
+      const g = this.add.graphics().setDepth(34);
+      g.fillStyle(fill, 1).lineStyle(2, WORLD.ink, 1);
+      g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 10).strokeRoundedRect(x - w / 2, y - h / 2, w, h, 10);
+      made.push(g);
+    }
     const t = kitText(this, x, y, label, { size: 14, bold: true, color: COLORS.ink, align: 'center' })
       .setOrigin(0.5)
       .setDepth(35);
@@ -223,70 +547,187 @@ export class ReplaySceneRanks extends Phaser.Scene {
       .setInteractive({ useHandCursor: true })
       .setDepth(36);
     hit.on('pointerup', onTap);
-    if (parent) parent.add([g, t, hit]);
+    if (parent) parent.add([...made, t, hit]);
     return t;
   }
 
   private createControls() {
-    const y = this.h - CONTROLS / 2;
-    const gap = 8;
-    const bw = Math.min(86, Math.floor((this.w - 28 - gap * 3) / 4));
-    const startX = (this.w - (bw * 4 + gap * 3)) / 2 + bw / 2;
+    const { bw, xs, y } = this.buttonRow();
 
-    this.pauseTxt = this.addBtn(startX, y, bw, 48, 'وقّف', 0xe3d3a8, () => {
+    this.pauseTxt = this.addBtn(nth(xs, 0), y, bw, 48, 'وقّف', null, () => {
       this.paused = !this.paused;
       if (this.pauseTxt) setKitText(this.pauseTxt, this.paused ? 'كمّل' : 'وقّف');
     });
 
     this.speedTxt = this.addBtn(
-      startX + (bw + gap),
+      nth(xs, 1),
       y,
       bw,
       48,
       `×${arDigits(SPEEDS[this.speedIdx] as 1 | 2 | 4)}`,
-      0xe3d3a8,
+      null,
       () => {
         this.speedIdx = (this.speedIdx + 1) % SPEEDS.length;
         if (this.speedTxt) setKitText(this.speedTxt, `×${arDigits(SPEEDS[this.speedIdx] as 1 | 2 | 4)}`);
       },
     );
 
-    this.addBtn(startX + (bw + gap) * 2, y, bw, 48, 'النتيجة', GOLD, () => {
+    this.addBtn(nth(xs, 2), y, bw, 48, 'النتيجة', null, () => {
       this.simT = this.durationMs;
       this.mode = 'end';
       this.endLeft = 0;
-      this.renderFrame();
+      this.snap = true;
+      this.view = this.goal = FULL_VIEW;
+      this.manual = false;
+      this.renderFrame(0);
       this.showResultCard();
     });
 
-    this.addBtn(startX + (bw + gap) * 3, y, bw, 48, 'قفل', 0xe3d3a8, () => this.opts.onClose());
+    this.addBtn(nth(xs, 3), y, bw, 48, 'قفل', null, () => this.opts.onClose());
   }
+
+  /* ------------------------------------------------------------------ gestures and camera */
+
+  private onField(p: Point): boolean {
+    return p.x >= this.bx && p.x <= this.bx + this.bw && p.y >= this.by && p.y <= this.by + this.bh;
+  }
+
+  private createGestures() {
+    this.input.addPointer(1);
+    const at = (p: Phaser.Input.Pointer): Point => ({ x: p.x / this.dpr, y: p.y / this.dpr });
+    const down = (p: Phaser.Input.Pointer) => {
+      const pt = at(p);
+      if (this.resultGroup || !this.onField(pt)) return;
+      if (!this.touches.size) {
+        this.dragged = 0;
+        this.pinched = false;
+      }
+      this.touches.set(p.id, pt);
+    };
+    const move = (p: Phaser.Input.Pointer) => {
+      const before = this.touches.get(p.id);
+      if (!before || !p.isDown) return;
+      const now = at(p);
+      const unit = (this.bw / BATTLE_SIM_RANKS.width) * this.view.zoom;
+      if (this.touches.size >= 2) {
+        const other = [...this.touches].find(([id]) => id !== p.id)?.[1];
+        if (other) {
+          const d0 = Math.hypot(before.x - other.x, before.y - other.y);
+          const d1 = Math.hypot(now.x - other.x, now.y - other.y);
+          if (d0 > 10) {
+            this.pinched = true;
+            this.manual = true;
+            this.view = clampView({ ...this.view, zoom: this.view.zoom * (d1 / d0) });
+          }
+        }
+      } else {
+        this.dragged += Math.hypot(now.x - before.x, now.y - before.y);
+        if (this.dragged > 8 && this.view.zoom > 1) {
+          this.manual = true;
+          this.view = clampView({
+            zoom: this.view.zoom,
+            x: this.view.x - (now.x - before.x) / unit,
+            y: this.view.y - (now.y - before.y) / unit,
+          });
+        }
+      }
+      this.touches.set(p.id, now);
+      this.applyView();
+    };
+    const up = (p: Phaser.Input.Pointer) => {
+      if (!this.touches.delete(p.id) || this.touches.size) return;
+      if (this.dragged > 8 || this.pinched || this.resultGroup) return;
+      // A tap: from any zoomed view back to the whole field, and from the whole field back to following.
+      if (this.view.zoom > 1.02) {
+        this.manual = true;
+        this.view = FULL_VIEW;
+        this.applyView();
+      } else {
+        this.manual = false;
+        this.goalAge = Infinity;
+      }
+    };
+    this.input.on('pointerdown', down);
+    this.input.on('pointermove', move);
+    this.input.on('pointerup', up);
+    this.input.on('pointerupoutside', up);
+    this.events.once('shutdown', () => {
+      this.input.off('pointerdown', down);
+      this.input.off('pointermove', move);
+      this.input.off('pointerup', up);
+      this.input.off('pointerupoutside', up);
+    });
+  }
+
+  private applyView() {
+    this.battleCam.setZoom(this.dpr * (this.bw / BATTLE_SIM_RANKS.width) * this.view.zoom);
+    this.battleCam.centerOn(OX + this.view.x, this.view.y);
+  }
+
+  /** Ease toward the clash; a decisive event outside the current view pulls the camera quickly. */
+  private followClash(dt: number, tick: number) {
+    if (this.manual || this.still) return;
+    const decisive: Point[] = [];
+    const events = this.opts.log.events;
+    for (const e of events) {
+      if (e.tick > tick) break;
+      if (tick - e.tick <= PILL_TICKS && isDecisive(e) && e.x !== undefined && e.y !== undefined) {
+        decisive.push({ x: e.x, y: e.y });
+      }
+    }
+    const hw = BATTLE_SIM_RANKS.width / 2 / this.view.zoom - 40;
+    const hh = BATTLE_SIM_RANKS.height / 2 / this.view.zoom - 24;
+    const hidden = decisive.some((p) => Math.abs(p.x - this.view.x) > hw || Math.abs(p.y - this.view.y) > hh);
+    this.goalAge += dt;
+    if (this.mode !== 'play') this.goal = FULL_VIEW;
+    else if (this.goalAge > 350 || hidden) {
+      this.goalAge = 0;
+      // Contact points: the squads trading blows right now. Until there are some, show the whole field.
+      const clash: Point[] = [];
+      for (const s of this.squads) {
+        if (s.n > 0 && tick - s.meleeAt <= 10) clash.push({ x: s.x, y: s.y });
+      }
+      this.goal = clash.length ? viewFor([...clash, ...decisive]) : FULL_VIEW;
+    }
+    const k = 1 - Math.exp(-dt / (hidden ? 140 : 650));
+    this.view = {
+      x: this.view.x + (this.goal.x - this.view.x) * k,
+      y: this.view.y + (this.goal.y - this.view.y) * k,
+      zoom: this.view.zoom + (this.goal.zoom - this.view.zoom) * k,
+    };
+    this.view = clampView(this.view);
+    this.applyView();
+  }
+
+  /* ------------------------------------------------------------------ playback */
 
   override update(_time: number, delta: number) {
     const dt = Math.min(50, delta);
     if (this.mode === 'intro') {
       this.introLeft -= dt;
       if (this.introLeft <= 0) this.mode = 'play';
-      this.renderFrame();
+      this.renderFrame(dt);
       return;
     }
-    if (this.mode === 'play' && !this.paused) {
+    if (this.mode === 'play') {
+      if (this.paused) return;
       this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4);
       this.processAudio();
       if (this.simT >= this.durationMs) {
         this.simT = this.durationMs;
         this.mode = 'end';
         this.endLeft = END_BEAT_MS;
+        this.endT = 0;
+        this.manual = false;
       }
-      this.renderFrame();
+      this.renderFrame(dt);
       return;
     }
-    if (this.mode === 'end') {
-      this.renderFrame();
-      if (this.endLeft > 0) {
-        this.endLeft -= dt;
-        if (this.endLeft <= 0) this.showResultCard();
-      }
+    this.endT += dt;
+    this.renderFrame(dt);
+    if (this.endLeft > 0) {
+      this.endLeft -= dt;
+      if (this.endLeft <= 0) this.showResultCard();
     }
   }
 
@@ -296,14 +737,19 @@ export class ReplaySceneRanks extends Phaser.Scene {
     while (this.heardEventIdx < evs.length && (evs[this.heardEventIdx] as CombatRanksEvent).tick <= tick) {
       const ev = evs[this.heardEventIdx] as CombatRanksEvent;
       this.heardEventIdx++;
-      if (ev.kind === 'charge' || ev.kind === 'brace' || ev.kind === 'trap') play('hitHeavy');
+      if (
+        ev.kind === 'charge' ||
+        ev.kind === 'brace' ||
+        ev.kind === 'trap' ||
+        ev.kind === 'breach' ||
+        ev.kind === 'potburst'
+      )
+        play('hitHeavy');
       else if (ev.kind === 'rout') play('hit');
     }
   }
 
-  private renderFrame() {
-    const c = this.ctx;
-    if (!c || !this.canvasTex) return;
+  private renderFrame(dt: number) {
     const log = this.opts.log;
     const frames = log.frames;
     if (!frames.length) return;
@@ -316,336 +762,634 @@ export class ReplaySceneRanks extends Phaser.Scene {
       if ((frames[mid] as CombatRanksFrame).tick <= tick) lo = mid;
       else hi = mid - 1;
     }
+    this.readPoses(lo, tick);
+    this.readActivity(lo, tick);
+    this.followClash(dt, tick);
+
+    this.rings.begin();
+    this.dots.begin();
+    this.shields.begin();
+    const fx = this.fxG.clear();
+    const winner = this.mode === 'end' ? log.summary.winner : null;
+    const clock = this.still ? 0 : this.simT + this.endT;
+    const ease =
+      this.snap || this.still ? 1 : 1 - Math.exp(-(dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4)) / 260);
+    for (let i = 0; i < this.squads.length; i++) this.drawSquad(i, tick, clock, ease, winner);
+    this.snap = false;
+
+    this.drawCorpses(tick);
+    this.drawVolleys(lo, tick);
+    this.drawWalls(tick, fx);
+    this.drawLabels();
+    this.drawEventPills(tick);
+    this.rings.end();
+    this.dots.end();
+    this.shields.end();
+    this.drawHud(tick);
+  }
+
+  /** Interpolated squad poses between the two keyframes around `tick`, and who stands in each slot. */
+  private readPoses(lo: number, tick: number) {
+    const frames = this.opts.log.frames;
     const f0 = frames[lo] as CombatRanksFrame;
     const f1 = frames[Math.min(frames.length - 1, lo + 1)] as CombatRanksFrame;
     const span = Math.max(1, f1.tick - f0.tick);
     const alpha = f1.tick === f0.tick ? 0 : Math.max(0, Math.min(1, (tick - f0.tick) / span));
-
-    // Find recent shot frame within 5 ticks for projectiles & impact bursts
-    let shotFrameIdx = lo;
-    while (
-      shotFrameIdx > 0 &&
-      tick - (frames[shotFrameIdx] as CombatRanksFrame).tick < 5 &&
-      !(frames[shotFrameIdx] as CombatRanksFrame).shots?.length
-    ) {
-      shotFrameIdx--;
-    }
-    const shotFrame =
-      frames[shotFrameIdx]?.shots?.length && tick - (frames[shotFrameIdx] as CombatRanksFrame).tick < 5
-        ? frames[shotFrameIdx]
-        : undefined;
-    const shotAge = shotFrame ? Math.max(0, Math.min(1, (tick - shotFrame.tick) / 5)) : 1;
-
-    c.clearRect(0, 0, BATTLE_SIM_RANKS.width, BATTLE_SIM_RANKS.height);
-    const ground = this.soldiers.ground;
-    this.soldiers.clear();
-    drawTerrainZones(ground, log.terrain, false);
-
-    // Compute interpolated poses
-    const poses = log.squads.map((meta, i) => {
-      const a = f0.squads[i] as CombatRanksFrameSquad;
+    for (let i = 0; i < this.squads.length; i++) {
+      const s = nth(this.squads, i);
+      const a = nth(f0.squads, i);
       const b = f1.squads[i] ?? a;
-      const n = a[2];
-      const rows = a[3];
-      const x = a[0] + (b[0] - a[0]) * alpha;
-      const y = a[1] + (b[1] - a[1]) * alpha;
-      const angle = lerpAngle(a[4], b[4], alpha);
-      const morale = a[5] + (b[5] - a[5]) * alpha;
-      const flags = a[6];
-      const moving = Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.3;
-      return {
-        meta,
-        x,
-        y,
-        n,
-        rows,
-        angle,
-        morale,
-        routing: (flags & RANKS_FLAG_ROUTING) !== 0,
-        charging: (flags & RANKS_FLAG_CHARGING) !== 0,
-        rooted: (flags & RANKS_FLAG_ROOTED) !== 0,
-        burning: (flags & RANKS_FLAG_BURNING) !== 0,
-        moving,
-      };
-    });
-
-    const shotTarget = new Map<number, number>();
-    const hitBy = new Map<number, number>();
-    if (shotFrame?.shots) {
-      for (const [from, to] of shotFrame.shots) {
-        shotTarget.set(from, to);
-        if (log.squads[from]?.side !== log.squads[to]?.side) hitBy.set(to, from);
-      }
+      // Before the first keyframe the squads stand as deployed.
+      const epochs = nth(this.timeline.epochs, i);
+      s.order = nth(epochs, epochAt(epochs, tick)).order;
+      s.n = s.order.length;
+      s.rows = rowsFor(Math.max(1, s.n), a[3]);
+      s.x = a[0] + (b[0] - a[0]) * alpha;
+      s.y = a[1] + (b[1] - a[1]) * alpha;
+      s.angle = lerpAngle(a[4], b[4], alpha);
+      s.morale = a[5] + (b[5] - a[5]) * alpha;
+      s.flags = a[6];
+      s.moving = Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.3;
     }
-
-    if (!this.still) {
-      for (const f of fallenSoldiers(frames, lo, tick, BATTLE_SIM_RANKS.tickMs)) {
-        const meta = log.squads[f.squad];
-        if (meta) addFallenSoldier(this.soldiers, meta.unit, meta.side === 'attacker', f);
-      }
-    }
-
-    let atkAlive = 0;
-    let defAlive = 0;
-
-    for (let i = 0; i < poses.length; i++) {
-      const p = poses[i] as (typeof poses)[number];
-      if (p.n <= 0) continue;
-      if (p.meta.side === 'attacker') atkAlive += p.n;
-      else defAlive += p.n;
-
-      const wet = inWaterRanks(p.x, p.y, log.terrain);
-      if (wet) {
-        const rip = this.still ? 0.45 : (this.simT / 850 + i * 0.27) % 1;
-        ground.save();
-        ground.strokeStyle = `rgba(176,244,255,${(1 - rip) * 0.72})`;
-        ground.lineWidth = 1.6;
-        ground.beginPath();
-        ground.ellipse(
-          p.x,
-          p.y + 4,
-          squadWidthRanks({ count: p.n, rows: p.rows, angle: p.angle }) * 0.44 + rip * 10,
-          squadDepthRanks({ count: p.n, rows: p.rows, angle: p.angle }) * 0.38 + rip * 7,
-          0,
-          0,
-          Math.PI * 2,
-        );
-        ground.stroke();
-        ground.restore();
-      }
-
-      if (!this.still && p.moving && p.meta.unit === 'cavalry') {
-        const rad = (p.angle * Math.PI) / 180;
-        const dx = Math.sin(rad);
-        const dy = -Math.cos(rad);
-        for (let k = 0; k < 4; k++) {
-          const dp = (this.simT / 420 + k / 4) % 1;
-          drawDustPuff(
-            ground,
-            p.x - dx * (12 + dp * 18) + dy * (k % 2 ? 5 : -5),
-            p.y - dy * (12 + dp * 18) - dx * (k % 2 ? 5 : -5),
-            dp,
-          );
-        }
-        if (p.charging) {
-          ground.save();
-          ground.strokeStyle = 'rgba(255,224,120,0.72)';
-          ground.lineWidth = 1.6;
-          for (const off of [-9, 0, 9]) {
-            const sx = p.x - dx * 15 + dy * off;
-            const sy = p.y - dy * 15 - dx * off;
-            ground.beginPath();
-            ground.moveTo(sx, sy);
-            ground.lineTo(sx - dx * 16, sy - dy * 16);
-            ground.stroke();
-          }
-          ground.restore();
-        }
-      }
-
-      const isHit = hitBy.has(i) && shotAge < 0.45;
-      const isAct = shotTarget.has(i) && shotAge < 0.85;
-      const clip = isHit ? 'hit' : isAct ? 'attack' : p.moving ? 'walk' : 'idle';
-
-      drawRanksSquad({
-        soldiers: this.soldiers,
-        c,
-        unit: p.meta.unit,
-        count: p.n,
-        rows: p.rows,
-        x: p.x,
-        y: p.y,
-        angle: p.angle,
-        level: p.meta.level,
-        morale: p.morale,
-        routing: p.routing,
-        rooted: p.rooted,
-        burning: p.burning,
-        mine: p.meta.side === 'attacker',
-        focus: false,
-        planning: false,
-        showOrders: false,
-        clip,
-        timeMs: this.simT,
-        phase: isHit ? shotAge / 0.45 : shotAge,
-        still: this.still,
-        terrain: log.terrain,
-      });
-    }
-
-    // Projectiles & combat impact bursts
-    if (shotFrame?.shots) {
-      for (const [from, to] of shotFrame.shots) {
-        const a = poses[from];
-        const b = poses[to];
-        if (!a || !b || a.n <= 0 || b.n <= 0) continue;
-        const unit = a.meta.unit;
-        if (!isMelee(unit)) {
-          const t = this.still ? 0.8 : Math.min(1, shotAge * 1.3);
-          const x = a.x + (b.x - a.x) * t;
-          const y = a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * 16;
-          const glow = unit === 'hakim' ? '#8affc2' : unit === 'sapper' ? '#ff8523' : '#fff3b8';
-          c.strokeStyle = glow;
-          c.lineWidth = unit === 'sapper' ? 2.4 : 1.5;
-          c.beginPath();
-          c.moveTo(x, y);
-          c.lineTo(x + (a.x - b.x) * 0.12, y + (a.y - b.y) * 0.12);
-          c.stroke();
-
-          if (
-            unit === 'archer' &&
-            log.terrain === 'forest' &&
-            inTreesRanks(b.x, log.terrain) &&
-            shotAge < 0.7
-          ) {
-            c.save();
-            c.strokeStyle = `rgba(148,245,174,${(1 - shotAge / 0.7) * 0.85})`;
-            c.lineWidth = 2;
-            c.beginPath();
-            c.arc(b.x, b.y, 12 + shotAge * 14, -Math.PI * 0.8, -Math.PI * 0.2);
-            c.stroke();
-            c.restore();
-          } else if (unit === 'sapper' && shotAge < 0.75) {
-            c.save();
-            c.strokeStyle = `rgba(255,126,36,${(1 - shotAge / 0.75) * 0.85})`;
-            c.fillStyle = `rgba(255,165,50,${(1 - shotAge / 0.75) * 0.25})`;
-            c.lineWidth = 2;
-            c.beginPath();
-            c.arc(b.x, b.y, 8 + shotAge * 24, 0, Math.PI * 2);
-            c.fill();
-            c.stroke();
-            c.restore();
-          } else if (unit === 'hakim' && shotAge < 0.8) {
-            c.save();
-            c.strokeStyle = `rgba(125,255,194,${(1 - shotAge / 0.8) * 0.85})`;
-            c.lineWidth = 2;
-            c.beginPath();
-            c.arc(b.x, b.y, 10 + shotAge * 18, 0, Math.PI * 2);
-            c.stroke();
-            c.restore();
-          }
-        } else if (shotAge < 0.45) {
-          const mx = (a.x + b.x) / 2;
-          const my = (a.y + b.y) / 2;
-          c.strokeStyle = '#ffe08a';
-          c.lineWidth = 1.6;
-          c.beginPath();
-          c.moveTo(mx - 6, my - 4);
-          c.lineTo(mx + 6, my + 4);
-          c.moveTo(mx + 5, my - 5);
-          c.lineTo(mx - 5, my + 5);
-          c.stroke();
-        }
-      }
-    }
-
-    // Floating tactical event pills (charge, brace, flank, rear, rout, rally, trap)
-    this.drawEventPills(c, log.events, tick);
-
-    // Opening terrain rule banner (first 2.2s)
-    if (this.simT < 2200) {
-      const spec = BATTLE_SIM_RANKS.terrains[log.terrain];
-      const a = this.simT > 1600 ? Math.max(0, (2200 - this.simT) / 600) : 1;
-      c.save();
-      c.direction = 'rtl';
-      c.globalAlpha = a * 0.94;
-      c.font = 'bold 12px Cairo, sans-serif';
-      const txt = `${spec.nameAr} • ${spec.shortRuleAr}`;
-      const w = Math.min(384, c.measureText(txt).width + 20);
-      c.fillStyle = '#241710';
-      c.strokeStyle = '#c99a56';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.roundRect(200 - w / 2, 10, w, 24, 8);
-      c.fill();
-      c.stroke();
-      c.fillStyle = '#ffe9b0';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(txt, 200, 22.5);
-      c.restore();
-    }
-
-    this.soldiers.flush();
-    this.canvasTex.refresh();
-
-    // Update top live headcount & strength bars
-    setKitText(this.atkCountTxt, arDigits(atkAlive));
-    setKitText(this.defCountTxt, arDigits(defAlive));
-    const barW = Math.max(40, (this.w - 124) / 2);
-    const barY = 33;
-    const atkStart = Math.max(1, log.summary.attacker.start);
-    const defStart = Math.max(1, log.summary.defender.start);
-    // Redrawn every frame, so it must start empty: without this the battle slowed down more with every second.
-    this.barsG.clear();
-    this.barsG.fillStyle(0x150e08, 1);
-    this.barsG.fillRoundedRect(54, barY, barW, 10, 5);
-    this.barsG.fillRoundedRect(this.w - 54 - barW, barY, barW, 10, 5);
-    this.barsG.fillStyle(SIDE_COLOR.attacker, 1);
-    this.barsG.fillRoundedRect(54, barY, barW * (atkAlive / atkStart), 10, 5);
-    const defW = barW * (defAlive / defStart);
-    this.barsG.fillStyle(SIDE_COLOR.defender, 1);
-    this.barsG.fillRoundedRect(this.w - 54 - defW, barY, defW, 10, 5);
   }
 
-  private drawEventPills(c: CanvasRenderingContext2D, events: readonly CombatRanksEvent[], tick: number) {
-    const meta: Record<string, { text: string; fg: string; bg: string; ring: string }> = {
-      charge: { text: 'صدمة فرسان', fg: '#2b1808', bg: '#ffcf5c', ring: '#ffe484' },
-      brace: { text: 'صدّ الفرسان', fg: '#0e2830', bg: '#8ff3ff', ring: '#a8f8ff' },
-      rear: { text: 'هجوم من الخلف', fg: '#fff5eb', bg: '#c92d1e', ring: '#ff6f59' },
-      flank: { text: 'التفاف', fg: '#2b1708', bg: '#ffa94d', ring: '#ffc078' },
-      rout: { text: 'انهيار', fg: '#fff4f2', bg: '#9e1919', ring: '#ff7066' },
-      rally: { text: 'تماسك', fg: '#0c291f', bg: '#7df5c4', ring: '#9effd6' },
-      trap: { text: 'فخ!', fg: '#2b1808', bg: '#ffe078', ring: '#ffae42' },
-    };
+  /** When each squad last struck, shot or was shot, read back from the recorded volleys and events. */
+  private readActivity(lo: number, tick: number) {
+    const log = this.opts.log;
+    for (const s of this.squads) s.meleeAt = s.shotAt = s.arrowedAt = s.skillAt = s.aimedAt = -99;
+    for (let f = lo; f >= 0; f--) {
+      const frame = log.frames[f] as CombatRanksFrame;
+      if (tick - frame.tick > 10) break;
+      if (frame.tick > tick || !frame.shots) continue;
+      for (const [from, to] of frame.shots) {
+        const a = this.squads[from];
+        const b = this.squads[to];
+        if (!a || !b) continue;
+        if (a.side !== b.side && this.fightsClose(from, frame.tick)) {
+          a.meleeAt = Math.max(a.meleeAt, frame.tick);
+          if (isMeleeUnit(b.unit)) b.meleeAt = Math.max(b.meleeAt, frame.tick);
+        } else {
+          a.shotAt = Math.max(a.shotAt, frame.tick);
+          if (a.unit === 'archer' && a.side !== b.side) b.arrowedAt = Math.max(b.arrowedAt, frame.tick);
+        }
+      }
+    }
+    for (const e of log.events) {
+      if (e.tick > tick) break;
+      const actor = e.actor === undefined ? undefined : this.squads[e.actor];
+      if (!actor || tick - e.tick > 10) continue;
+      if (e.kind === 'charge' || e.kind === 'brace') actor.skillAt = e.tick;
+      else if (e.kind === 'aimed') actor.aimedAt = actor.skillAt = e.tick;
+    }
+  }
+
+  private fightsClose(squad: number, tick: number): boolean {
+    const s = nth(this.squads, squad);
+    return isMeleeUnit(s.unit) || tick >= (this.timeline.outOfAmmoAt[squad] as number);
+  }
+
+  private drawSquad(
+    i: number,
+    tick: number,
+    clock: number,
+    ease: number,
+    winner: 'attacker' | 'defender' | null,
+  ) {
+    const s = nth(this.squads, i);
+    const rad = (s.angle * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const routing = (s.flags & RANKS_FLAG_ROUTING) !== 0;
+    const { dir, flip } = facingOf(s.angle);
+    const burning = (s.flags & RANKS_FLAG_BURNING) !== 0;
+    const terrain = this.opts.log.terrain;
+    const close = this.fightsClose(i, tick);
+    const fighting = tick - s.meleeAt <= 9;
+    const shooting = !close && tick - s.shotAt <= 7;
+    const skilled = tick - s.skillAt <= 8;
+    const walled = this.wallTick(i, tick) !== null;
+
+    // Ground marks under the squad.
+    if (s.n > 0) {
+      const width = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle });
+      const depth = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle });
+      if (inWaterRanks(s.x, s.y, terrain)) {
+        const rip = this.still ? 0.45 : (this.simT / 850 + i * 0.27) % 1;
+        this.ring(s.x, s.y + 4, width * 0.88 + rip * 20, depth * 0.76 + rip * 14, 0xb0f4ff, (1 - rip) * 0.72);
+      }
+      if (routing || burning || s.flags & RANKS_FLAG_ROOTED) {
+        this.ring(
+          s.x,
+          s.y + 2,
+          width + 14,
+          depth + 12,
+          routing ? 0xff9180 : burning ? 0xff9138 : 0xffd36b,
+          0.9,
+        );
+      }
+      if (!this.still && s.moving && s.unit === 'cavalry') {
+        const dx = sin;
+        const dy = -cos;
+        for (let k = 0; k < 4; k++) {
+          const p = (this.simT / 420 + k / 4) % 1;
+          const side = k % 2 ? 7 : -7;
+          this.dot(
+            s.x - dx * (14 + p * 20) + dy * side,
+            s.y - dy * (14 + p * 20) - dx * side + 5,
+            4 + p * 12,
+            3 + p * 8,
+            0xf1cc8a,
+            (1 - p) * 0.42,
+          );
+        }
+        if (s.flags & RANKS_FLAG_CHARGING) {
+          this.fxG.lineStyle(1.6, 0xffe078, 0.72);
+          for (const off of [-10, 0, 10]) {
+            const x = s.x - dx * 17 + dy * off;
+            const y = s.y - dy * 17 - dx * off;
+            this.fxG.lineBetween(x, y, x - dx * 18, y - dy * 18);
+          }
+        }
+      }
+    }
+
+    // `order` is by slot; hide whoever is no longer in it.
+    for (const sp of s.sprites) sp.setVisible(false);
+    for (let j = 0; j < s.order.length; j++) {
+      const f = s.order[j] as number;
+      const sp = s.sprites[f];
+      if (!sp) continue;
+      const slot = slotLocal(j, s.n, s.rows);
+      const tx = slot.x + (hash01(i, f, 1) - 0.5) * 3.2;
+      const ty = slot.y + (hash01(i, f, 2) - 0.5) * 2.8;
+      s.lx[f] = nth(s.lx, f) + (tx - nth(s.lx, f)) * ease;
+      s.ly[f] = nth(s.ly, f) + (ty - nth(s.ly, f)) * ease;
+      const x = s.x + nth(s.lx, f) * cos - nth(s.ly, f) * sin;
+      let y = s.y + nth(s.lx, f) * sin + nth(s.ly, f) * cos;
+      s.wx[f] = x;
+      s.wy[f] = y;
+      const phase = hash01(i, f, 4);
+      const rank = rankOfSlot(j, s.n, s.rows);
+
+      let clip: SoldierClip = 'idle';
+      let phaseOf = 0;
+      let still = this.still;
+      // A blow in close fighting repeats; each man swings at his own moment.
+      const swing = (clock / 760 + phase) % 1;
+      if (winner && !routing) {
+        if (s.side === winner && !this.still) y -= Math.max(0, Math.sin(this.endT / 170 + phase * 6.3)) * 3;
+      } else if (routing) {
+        clip = 'walk';
+      } else if (walled && rank === 0) {
+        still = true;
+      } else if (skilled && (rank < 2 || !isMeleeUnit(s.unit))) {
+        clip = 'attack';
+        phaseOf = (tick - s.skillAt) / 9;
+      } else if (shooting) {
+        clip = 'attack';
+        phaseOf = (tick - s.shotAt - phase * 1.5) / 8;
+      } else if (fighting && rank === 0) {
+        clip = 'attack';
+        phaseOf = swing;
+      } else if (tick - s.arrowedAt <= 4 && phase < 0.16) {
+        clip = 'hit';
+        phaseOf = (tick - s.arrowedAt) / 5;
+      } else if (s.moving && !fighting) {
+        clip = 'walk';
+      }
+      const drawing = still
+        ? 0
+        : soldierFrame(clip, SOLDIER_FRAMES[clip], {
+            timeMs: clock,
+            phase: phaseOf,
+            offset: phase,
+            gallop: s.unit === 'cavalry' || routing,
+          });
+      const id = soldierFrameId(dir, clip, drawing);
+      if (String(sp.frame.name) !== String(id) && sp.texture.has(String(id))) sp.setFrame(id, false, false);
+      sp.setVisible(true);
+      sp.setPosition(OX + x, y + SOLDIER_DROP);
+      sp.setFlipX(flip);
+      sp.setDepth(2 + Math.round(y) / 1000);
+      sp.setAlpha(routing ? 0.78 : 1);
+      if (burning) sp.setTint(0xffb27a);
+      else sp.clearTint();
+    }
+  }
+
+  private drawCorpses(tick: number) {
+    const list = this.timeline.corpses;
+    let lo = 0;
+    let hi = list.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (nth(list, mid).tick <= tick) lo = mid + 1;
+      else hi = mid;
+    }
+    for (const sp of this.corpses) sp.setVisible(false);
+    for (let k = lo - 1; k >= 0 && k >= lo - MAX_CORPSES; k--) {
+      const body = nth(list, k);
+      const age = tick - body.tick;
+      if (age > CORPSE_HOLD + CORPSE_FADE) break;
+      const s = nth(this.squads, body.squad);
+      const face = facingOf(body.angle);
+      const id = soldierFrameId(
+        face.dir,
+        'fall',
+        soldierFrame('fall', SOLDIER_FRAMES.fall, {
+          timeMs: 0,
+          phase: this.still ? 1 : age / 7,
+          offset: 0,
+          gallop: false,
+        }),
+      );
+      const sp = nth(this.corpses, k % MAX_CORPSES);
+      if (sp.texture.key !== s.texture || String(sp.frame.name) !== String(id)) sp.setTexture(s.texture, id);
+      sp.setDisplaySize(sizeOf(s.unit), sizeOf(s.unit))
+        .setPosition(OX + body.x, body.y + SOLDIER_DROP)
+        .setFlipX(face.flip)
+        .setTint(0xc4b6a8)
+        .setAlpha(age <= CORPSE_HOLD ? 0.95 : 0.95 * (1 - (age - CORPSE_HOLD) / CORPSE_FADE))
+        .setVisible(true);
+    }
+  }
+
+  /** Arrows, oil pots and their fire, healing light and melee sparks, all from the recorded volleys. */
+  private drawVolleys(lo: number, tick: number) {
+    const log = this.opts.log;
+    const fx = this.fxG;
+    let arrow = 0;
+    let pot = 0;
+    let glow = 0;
+    for (let f = lo; f >= 0; f--) {
+      const frame = log.frames[f] as CombatRanksFrame;
+      const age = tick - frame.tick;
+      if (age > SHOT_LIFE) break;
+      if (age < 0 || !frame.shots || this.mode === 'end') continue;
+      for (const [from, to] of frame.shots) {
+        const a = this.squads[from];
+        const b = this.squads[to];
+        if (!a || !b || a.n <= 0 || b.n <= 0) continue;
+        const width = squadWidthRanks({ count: b.n, rows: b.rows, angle: b.angle });
+        const depth = squadDepthRanks({ count: b.n, rows: b.rows, angle: b.angle });
+        const seed = frame.tick * 101 + from;
+
+        if (a.side === b.side) {
+          // Healing: a soft light on the wounded squad and a few rising crosses.
+          if (a.unit !== 'hakim' || age > 7 || glow >= this.glows.length) continue;
+          const p = age / 7;
+          nth(this.glows, glow++)
+            .setTexture('ranks-fx-heal')
+            .setPosition(OX + b.x, b.y)
+            .setScale(((width + 22) / 32 / FX_RES) * (0.85 + p * 0.3), (depth + 20) / 32 / FX_RES)
+            .setAlpha((1 - p) * 0.9)
+            .setVisible(true);
+          fx.lineStyle(1.8, 0xc9ffe0, 1 - p);
+          for (let k = 0; k < 4; k++) {
+            const x = b.x + (hash01(seed, k, 1) - 0.5) * width;
+            const y = b.y + (hash01(seed, k, 2) - 0.5) * depth - 8 - p * 14;
+            fx.lineBetween(x - 2.5, y, x + 2.5, y);
+            fx.lineBetween(x, y - 2.5, x, y + 2.5);
+          }
+          continue;
+        }
+
+        if (this.fightsClose(from, frame.tick)) {
+          if (age > 4) continue;
+          // Sparks where the two front ranks meet.
+          const mx = a.x + (b.x - a.x) * 0.5;
+          const my = a.y + (b.y - a.y) * 0.5;
+          const len = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+          const nx = -(b.y - a.y) / len;
+          const ny = (b.x - a.x) / len;
+          fx.lineStyle(1.4, 0xfff0b0, 1 - age / 4);
+          for (let k = 0; k < 3; k++) {
+            const off = (hash01(seed, k, 3) - 0.5) * Math.min(40, width);
+            const x = mx + nx * off;
+            const y = my + ny * off - 6;
+            const r = 2 + age * 0.7;
+            fx.lineBetween(x - r, y - r, x + r, y + r);
+            fx.lineBetween(x + r, y - r, x - r, y + r);
+          }
+          continue;
+        }
+
+        const oil = a.unit === 'sapper';
+        const aimed = a.aimedAt >= 0 && Math.abs(frame.tick - a.aimedAt) <= 4;
+        const shots = oil ? Math.min(4, Math.ceil(a.n / 3)) : Math.min(ARROWS_PER_VOLLEY, a.n);
+        for (let k = 0; k < shots; k++) {
+          const delay = hash01(seed, k, 1) * 1.6;
+          const t = this.still ? 0.75 : (age - delay) / FLIGHT;
+          const shooter = a.order[Math.floor((k * a.n) / shots)] as number;
+          const sx = a.wx[shooter] ?? a.x;
+          const sy = (a.wy[shooter] ?? a.y) - 6;
+          const ex = b.x + (hash01(seed, k, 2) - 0.5) * (width + (aimed ? -4 : 8));
+          const ey = b.y + (hash01(seed, k, 3) - 0.5) * (depth + (aimed ? -4 : 8));
+          const arc = oil ? 44 : 14 + hash01(seed, k, 4) * 26;
+          if (t < 0) continue;
+          if (t > 1) {
+            if (oil && glow < this.glows.length) {
+              const p = Math.min(1, (age - delay - FLIGHT) / 3.5);
+              if (p >= 1) continue;
+              nth(this.glows, glow++)
+                .setTexture('ranks-fx-fire')
+                .setPosition(OX + ex, ey - p * 4)
+                .setScale((16 + p * 22) / 32 / FX_RES)
+                .setAlpha(1 - p * p)
+                .setVisible(true);
+            } else if (!oil && t < 1.35 && hash01(seed, k, 5) < 0.5) {
+              // A few arrows stick where they land.
+              fx.lineStyle(1, 0x3a2210, 0.8);
+              fx.lineBetween(ex, ey + 3, ex + (sx < ex ? -2 : 2), ey - 3);
+            }
+            continue;
+          }
+          const x = sx + (ex - sx) * t;
+          const y = sy + (ey - sy) * t - Math.sin(t * Math.PI) * arc;
+          if (oil) {
+            if (pot >= this.pots.length) continue;
+            nth(this.pots, pot++)
+              .setPosition(OX + x, y)
+              .setRotation(t * 6)
+              .setScale(1.1 / FX_RES)
+              .setVisible(true);
+          } else {
+            if (arrow >= this.arrows.length) continue;
+            const slope = ey - sy - Math.cos(t * Math.PI) * Math.PI * arc;
+            const sp = nth(this.arrows, arrow++)
+              .setPosition(OX + x, y)
+              .setRotation(Math.atan2(slope, ex - sx))
+              .setScale((aimed ? 1.45 : 1) / FX_RES)
+              .setVisible(true);
+            if (aimed) sp.setTint(0xffd84a);
+            else sp.clearTint();
+          }
+        }
+        if (a.unit === 'archer' && log.terrain === 'forest' && inTreesRanks(b.x, log.terrain) && age < 4) {
+          fx.lineStyle(2, 0x94f5ae, 1 - age / 4);
+          fx.beginPath();
+          fx.arc(b.x, b.y, 14 + age * 3, -Math.PI * 0.8, -Math.PI * 0.2);
+          fx.strokePath();
+        }
+      }
+    }
+    // Cavalry in among the sappers: their own fire pots go off across the squad.
+    for (const e of log.events) {
+      if (e.tick > tick) break;
+      if (e.kind !== 'potburst' || tick - e.tick >= POT_BURST_TICKS) continue;
+      const b = e.target === undefined ? undefined : this.squads[e.target];
+      const cx = b?.n ? b.x : (e.x ?? 200);
+      const cy = b?.n ? b.y : (e.y ?? 270);
+      for (let k = 0; k < 14 && glow < this.glows.length; k++) {
+        const p = this.still ? 0.4 : (tick - e.tick - k * 0.5) / 7;
+        if (p < 0 || p >= 1) continue;
+        nth(this.glows, glow++)
+          .setTexture('ranks-fx-fire')
+          .setPosition(
+            OX + cx + (hash01(e.tick, k, 1) - 0.5) * 92,
+            cy + (hash01(e.tick, k, 2) - 0.5) * 48 - p * 8,
+          )
+          .setScale((22 + p * 34) / 32 / FX_RES)
+          .setAlpha(1 - p * p)
+          .setVisible(true);
+      }
+    }
+    for (let k = arrow; k < this.arrows.length; k++) nth(this.arrows, k).setVisible(false);
+    for (let k = pot; k < this.pots.length; k++) nth(this.pots, k).setVisible(false);
+    for (let k = glow; k < this.glows.length; k++) nth(this.glows, k).setVisible(false);
+  }
+
+  /** The tick a squad's shield wall went up, while it still stands. */
+  private wallTick(squad: number, tick: number): number | null {
+    let since: number | null = null;
+    for (const e of this.opts.log.events) {
+      if (e.tick > tick) break;
+      if (e.kind === 'shieldwall' && e.actor === squad && tick - e.tick <= WALL_TICKS) since = e.tick;
+      else if (e.kind === 'breach' && (e.target === squad || e.actor === squad)) since = null;
+    }
+    return since;
+  }
+
+  private ring(x: number, y: number, w: number, h: number, tint: number, alpha: number) {
+    this.rings
+      .next()
+      ?.setPosition(OX + x, y)
+      .setDisplaySize(w, h)
+      .setTint(tint)
+      .setAlpha(alpha);
+  }
+
+  private dot(x: number, y: number, w: number, h: number, tint: number, alpha: number) {
+    this.dots
+      .next()
+      ?.setPosition(OX + x, y)
+      .setDisplaySize(w, h)
+      .setTint(tint)
+      .setAlpha(alpha);
+  }
+
+  private drawWalls(tick: number, fx: Phaser.GameObjects.Graphics) {
+    if (this.mode === 'end') return;
+    for (let i = 0; i < this.squads.length; i++) {
+      const s = nth(this.squads, i);
+      if (s.n <= 0) continue;
+      const standing = this.wallTick(i, tick) !== null;
+      const broke = this.opts.log.events.find(
+        (e) => e.kind === 'breach' && e.target === i && e.tick <= tick && tick - e.tick <= BREACH_TICKS,
+      );
+      if (!standing && !broke) continue;
+      const rad = (s.angle * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const half = (Math.ceil(s.n / s.rows) * BATTLE_SIM_RANKS.fileWidth) / 2 + 3;
+      const front = -((s.rows - 1) / 2) * BATTLE_SIM_RANKS.rankDepth - 7;
+      const at = (lx: number, ly: number): Point => ({
+        x: s.x + lx * cos - ly * sin,
+        y: s.y + lx * sin + ly * cos + 3,
+      });
+      if (standing) {
+        const shields = Math.max(2, Math.floor((half * 2) / 9));
+        for (let k = 0; k < shields; k++) {
+          const p = at(-half + ((k + 0.5) * half * 2) / shields, front);
+          this.shields
+            .next()
+            ?.setPosition(OX + p.x, p.y)
+            .setTint(s.side === 'attacker' ? 0x7ff0df : 0xff9a86);
+        }
+      } else if (broke) {
+        const p = Math.max(0, (tick - broke.tick) / BREACH_TICKS);
+        fx.lineStyle(2.4, 0xffd9a0, 1 - p);
+        for (let k = 0; k < 5; k++) {
+          const q = at(-half + ((k + 0.5) * half * 2) / 5, front - p * 8);
+          fx.lineBetween(q.x - 4, q.y - 6, q.x + 1, q.y - 1);
+          fx.lineBetween(q.x + 1, q.y - 1, q.x - 2, q.y + 5);
+          fx.fillStyle(SIDE_COLOR[s.side], 1 - p).fillTriangle(
+            q.x + p * 14 * (hash01(i, k, 8) - 0.5),
+            q.y - p * 12,
+            q.x + 5,
+            q.y - p * 9,
+            q.x + 2,
+            q.y + 3 - p * 6,
+          );
+        }
+      }
+    }
+  }
+
+  private drawLabels() {
+    const scale = 1 / this.view.zoom;
+    const hw = (BATTLE_SIM_RANKS.width / 2) * scale;
+    const hh = (BATTLE_SIM_RANKS.height / 2) * scale;
+    const boxes: LabelBox[] = [];
+    const shown: SquadView[] = [];
+    for (const s of this.squads) {
+      if (s.n <= 0) {
+        s.label.setVisible(false);
+        continue;
+      }
+      const spot = pillSpot({ ...s, count: s.n, mine: s.side === 'attacker' });
+      if (Math.abs(s.x - this.view.x) < hw && Math.abs(s.y - this.view.y) < hh) {
+        spot.x = Math.max(this.view.x - hw + 28 * scale, Math.min(this.view.x + hw - 28 * scale, spot.x));
+        spot.y = Math.max(this.view.y - hh + 13 * scale, Math.min(this.view.y + hh - 13 * scale, spot.y));
+      }
+      boxes.push({ x: spot.x, y: spot.y, w: PILL_W * scale, h: PILL_H * scale });
+      shown.push(s);
+    }
+    declutterLabels(boxes, 2, BATTLE_SIM_RANKS.height - 2);
+    shown.forEach((s, i) => {
+      const routing = (s.flags & RANKS_FLAG_ROUTING) !== 0;
+      const morale = Math.round(s.morale / 5) * 5;
+      const wet = inWaterRanks(s.x, s.y, this.opts.log.terrain);
+      const sig = `${s.n}:${morale}:${routing ? 1 : 0}:${wet ? 1 : 0}`;
+      if (sig !== s.labelSig) {
+        s.labelSig = sig;
+        fieldTexture(
+          this,
+          s.label.texture.key,
+          PILL_W,
+          PILL_H,
+          (c) => {
+            c.translate(PILL_W / 2, PILL_H / 2);
+            drawSquadPill(c, {
+              unit: s.unit,
+              count: s.n,
+              level: s.level,
+              morale,
+              routing,
+              wet,
+              mine: s.side === 'attacker',
+            });
+          },
+          true,
+        );
+      }
+      s.label
+        .setPosition(OX + nth(boxes, i).x, nth(boxes, i).y)
+        .setScale(scale / FX_RES)
+        .setVisible(true);
+    });
+  }
+
+  private drawEventPills(tick: number) {
+    const events = this.opts.log.events;
     const seen = new Set<string>();
-    const active: { ev: CombatRanksEvent; age: number }[] = [];
+    const active: CombatRanksEvent[] = [];
     for (let i = events.length - 1; i >= 0; i--) {
       const ev = events[i] as CombatRanksEvent;
       if (ev.tick > tick) continue;
-      if (tick - ev.tick > 14) break;
-      if (ev.kind === 'relic') continue;
+      if (tick - ev.tick >= PILL_TICKS || this.mode === 'end') break;
+      if (!EVENT_STYLE[ev.kind]) continue;
+      // The burst already says why the sappers are left with knives.
+      if (
+        ev.kind === 'noammo' &&
+        this.opts.log.events.some((o) => o.kind === 'potburst' && o.tick === ev.tick && o.target === ev.actor)
+      )
+        continue;
       const key = `${ev.kind}:${ev.target ?? ev.actor ?? 0}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      active.push({ ev, age: (tick - ev.tick) / 14 });
-      if (active.length >= 4) break;
+      active.push(ev);
+    }
+    // Decisive moments first when there are more than the screen can carry.
+    active.sort((a, b) => Number(isDecisive(b)) - Number(isDecisive(a)));
+    active.length = Math.min(active.length, this.pills.length);
+
+    const scale = 1 / this.view.zoom;
+    const hw = BATTLE_SIM_RANKS.width / 2 / this.view.zoom;
+    const hh = BATTLE_SIM_RANKS.height / 2 / this.view.zoom;
+    const boxes = active.map((ev) => {
+      const age = (tick - ev.tick) / PILL_TICKS;
+      const ex = ev.x ?? this.squads[ev.actor ?? 0]?.x ?? 200;
+      const ey = ev.y ?? this.squads[ev.actor ?? 0]?.y ?? 270;
+      // Always inside what the camera shows.
+      return {
+        x: Math.max(this.view.x - hw + 48 * scale, Math.min(this.view.x + hw - 48 * scale, ex)),
+        y: Math.max(
+          this.view.y - hh + 16 * scale,
+          Math.min(this.view.y + hh - 16 * scale, ey - 18 - (this.still ? 0 : age * 20)),
+        ),
+        w: 86 * scale,
+        h: 21 * scale,
+      };
+    });
+    declutterLabels(boxes);
+    for (let i = 0; i < this.pills.length; i++) {
+      const pill = nth(this.pills, i);
+      const ev = active[i];
+      if (!ev) {
+        pill.setVisible(false);
+        continue;
+      }
+      const style = EVENT_STYLE[ev.kind] as PillStyle & { text: string; ring: number };
+      const age = (tick - ev.tick) / PILL_TICKS;
+      const label = ev.kind === 'trap' && ev.trap ? LOADOUT_V12.traps[ev.trap].nameAr : style.text;
+      const key = eventPillTexture(this, label, style);
+      if (pill.texture.key !== key) pill.setTexture(key);
+      pill
+        .setPosition(OX + nth(boxes, i).x, nth(boxes, i).y)
+        .setAlpha(Math.min(1, (1 - age) * 2.2))
+        .setDisplaySize(EVENT_PILL_W * scale, EVENT_PILL_H * scale)
+        .setVisible(true);
+      if (!this.still && age < 0.55 && ev.x !== undefined && ev.y !== undefined) {
+        const d = 20 + age * 88;
+        this.ring(ev.x, ev.y, d, d, style.ring, 1 - age);
+      }
+    }
+  }
+
+  private drawHud(tick: number) {
+    const log = this.opts.log;
+    const introA = this.simT < 1600 ? 1 : Math.max(0, (2200 - this.simT) / 600);
+    this.banner?.setAlpha(introA * 0.94);
+    const zoomed = this.view.zoom > 1.02;
+    const hint = this.mode === 'play' && !this.still && (zoomed || this.manual);
+    this.viewHint.setVisible(hint);
+    if (hint) {
+      const text = zoomed ? 'دوس للمشهد الكامل' : 'دوس تاني للمتابعة';
+      if (this.viewHint.getData('t') !== text) {
+        this.viewHint.setData('t', text);
+        setKitText(this.viewHint, text);
+        this.viewHint.setOrigin(0, 1);
+      }
     }
 
-    for (const { ev, age } of active) {
-      const m = meta[ev.kind];
-      if (!m || age < 0 || age >= 1) continue;
-      const label = ev.kind === 'trap' && ev.trap ? LOADOUT_V12.traps[ev.trap].nameAr : m.text;
-      const alpha = Math.min(1, (1 - age) * 2.2);
-      const ex = ev.x ?? 200;
-      const ey = ev.y ?? 270;
-      const x = Math.max(52, Math.min(348, ex));
-      const y = Math.max(24, Math.min(516, ey - (this.still ? 0 : age * 22)));
-      c.save();
-      c.direction = 'rtl';
-      c.globalAlpha = alpha;
-      if (!this.still && age < 0.55) {
-        c.strokeStyle = m.ring;
-        c.lineWidth = ev.kind === 'charge' || ev.kind === 'brace' || ev.kind === 'trap' ? 2.6 : 1.8;
-        c.beginPath();
-        c.arc(ex, ey, 10 + age * 44, 0, Math.PI * 2);
-        c.stroke();
-      }
-      c.font = 'bold 12px Cairo, sans-serif';
-      const w = Math.max(54, c.measureText(label).width + 14);
-      c.fillStyle = m.bg;
-      c.strokeStyle = '#25160c';
-      c.lineWidth = 1.4;
-      c.beginPath();
-      c.roundRect(x - w / 2, y - 10, w, 20, 7);
-      c.fill();
-      c.stroke();
-      c.fillStyle = m.fg;
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(label, x, y + 0.5);
-      c.restore();
+    // Live headcount (standing and still running) and strength bars.
+    let atk = 0;
+    let def = 0;
+    for (const s of this.squads) {
+      if (s.side === 'attacker') atk += s.n;
+      else def += s.n;
     }
+    const sig = `${atk}:${def}`;
+    if (sig === this.headSig && tick >= 0) return;
+    this.headSig = sig;
+    setKitText(this.atkCountTxt, arDigits(atk));
+    setKitText(this.defCountTxt, arDigits(def));
+    const bar = this.barRect().w;
+    this.atkBar.setSize(bar * (atk / Math.max(1, log.summary.attacker.start)), 10).setVisible(atk > 0);
+    this.defBar.setSize(bar * (def / Math.max(1, log.summary.defender.start)), 10).setVisible(def > 0);
+    // A rectangle keeps its old origin offset after a resize.
+    this.defBar.setDisplayOrigin(this.defBar.width, 0);
   }
 
   private showResultCard() {
@@ -653,8 +1397,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const card: ResultCardV6 = this.opts.card;
     const root = this.add.container(0, 0).setDepth(60);
     this.resultGroup = root;
+    this.viewHint.setVisible(false);
     root.add(this.add.rectangle(this.w / 2, this.h / 2, this.w, this.h, 0x0e0a06, 0.74).setInteractive());
-
     const pw = Math.min(360, this.w - 24);
     const ph = Math.min(520, this.h - 44);
     const px = (this.w - pw) / 2;
@@ -730,7 +1474,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
           this.resultGroup?.destroy();
           this.resultGroup = undefined;
           this.simT = 0;
+          this.endT = 0;
           this.heardEventIdx = 0;
+          this.snap = true;
+          this.manual = false;
+          this.view = this.goal = FULL_VIEW;
           this.mode = 'play';
           this.paused = false;
           if (this.pauseTxt) setKitText(this.pauseTxt, 'وقّف');

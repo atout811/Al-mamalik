@@ -23,6 +23,7 @@ import {
   type V6Unit,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { counterNames } from '../formation/countersText.ts';
 import { drawFighterToken } from '../formation/fighterToken.ts';
 import type { RunningUpgradeV6, UnitLevelsV6 } from '../formation/levelsV6.ts';
 import { COLORS, Patch, kitText, setKitText } from '../ui/kit/index.ts';
@@ -169,7 +170,8 @@ type Detail = {
 };
 
 function detailCard(ui: TrainUi, d: Detail): Block {
-  const h = 160;
+  const h = 182;
+  const counters = counterNames(d.unit);
   return {
     k: 'custom',
     h,
@@ -216,6 +218,14 @@ function detailCard(ui: TrainUi, d: Detail): Block {
           color: COLORS.inkSoft,
         }).setOrigin(1, 0.5),
       );
+      // Who it beats (right) and who beats it (left), each in its own half.
+      const half = (x: number, text: string, color: string) => {
+        const t = kitText(scene, x, 162, text, { size: 12, bold: true, color }).setOrigin(1, 0.5);
+        if (t.width > w / 2 - 16) t.setScale((w / 2 - 16) / t.width);
+        card.add(t);
+      };
+      half(w - 12, counters.beats ? `بيغلب: ${counters.beats}` : 'دعم: بيعالج', COLORS.good);
+      half(w / 2 - 4, `بيخسر قدام: ${counters.losesTo}`, COLORS.bad);
       parent.add(card);
       void ui;
     },

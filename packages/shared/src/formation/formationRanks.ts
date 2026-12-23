@@ -44,7 +44,7 @@ export interface RanksQuickPlanDef {
 export const RANKS_QUICK_PLANS: readonly RanksQuickPlanDef[] = [
   { id: 'balanced', nameAr: 'متوازن', hintAr: 'دروع قدام، فرسان على الجنبين، رماة ورا' },
   { id: 'shield_wall', nameAr: 'جدار دروع', hintAr: 'صف أمامي عميق وثابت يمتص الصدمات' },
-  { id: 'flank', nameAr: 'التفاف', hintAr: 'مطرقة فرسان شمال وسندان دروع يمين' },
+  { id: 'flank', nameAr: 'التفاف', hintAr: 'فرسان بتلف من الشمال على رماة العدو' },
   { id: 'guard_bows', nameAr: 'حماية رماة', hintAr: 'رماح مخصصة لحراسة الصف الخلفي' },
 ] as const;
 
@@ -416,8 +416,162 @@ function defaultRowsFor(unit: V6Unit, count: number, plan: RanksQuickPlanId): nu
   return Math.min(count, 3);
 }
 
-const FRONT_UNITS: readonly V6Unit[] = ['shieldbearer', 'swordsman', 'halberdier'];
 const BACK_UNITS: readonly V6Unit[] = ['archer', 'sapper', 'hakim'];
+const FRONT_ORDER: readonly V6Unit[] = ['shieldbearer', 'swordsman', 'halberdier'];
+
+type PlanOrder = 'hold' | 'attack' | 'left' | 'right';
+
+/** Where one quick plan puts each role, in the side's own deploy frame. */
+export interface RanksPlanLayout {
+  /** Ranks deep per kind of soldier. */
+  readonly rows: Readonly<Partial<Record<V6Unit, number>>>;
+  /** Front line, left to right, and its depth. */
+  readonly front: {
+    readonly units: readonly V6Unit[];
+    readonly x: readonly [number, number];
+    readonly y: number;
+    readonly order: Readonly<Partial<Record<V6Unit, PlanOrder>>>;
+  };
+  /** One entry per cavalry squad; a single squad takes the first. */
+  readonly cavalry: readonly { readonly x: number; readonly y: number; readonly order?: PlanOrder }[];
+  readonly back: {
+    readonly x: readonly [number, number];
+    readonly y: number;
+    readonly healerY: number;
+    readonly order?: PlanOrder;
+  };
+  /** A kind held back to protect the archers, if the roster has both. */
+  readonly guard?: { readonly unit: V6Unit; readonly y: number };
+}
+
+export type RanksPlanLayouts = Readonly<Record<RanksQuickPlanId, RanksPlanLayout>>;
+
+const DEFAULT_ROWS: Readonly<Partial<Record<V6Unit, number>>> = {
+  shieldbearer: 4,
+  halberdier: 3,
+  swordsman: 4,
+  cavalry: 3,
+  archer: 3,
+  sapper: 3,
+  hakim: 3,
+};
+
+/** The one-tap quick plans. */
+export const RANKS_PLAN_LAYOUTS: RanksPlanLayouts = {
+  balanced: {
+    rows: DEFAULT_ROWS,
+    front: { units: FRONT_ORDER, x: [110, 290], y: 332, order: { swordsman: 'attack' } },
+    cavalry: [
+      { x: 45, y: 374 },
+      { x: 355, y: 374 },
+    ],
+    back: { x: [110, 290], y: 456, healerY: 462 },
+  },
+  shield_wall: {
+    rows: { ...DEFAULT_ROWS, shieldbearer: 5, halberdier: 4 },
+    front: {
+      units: FRONT_ORDER,
+      x: [90, 310],
+      y: 326,
+      order: { shieldbearer: 'hold', halberdier: 'hold', swordsman: 'hold' },
+    },
+    cavalry: [
+      { x: 45, y: 374 },
+      { x: 355, y: 374 },
+    ],
+    back: { x: [110, 290], y: 420, healerY: 462 },
+  },
+  flank: {
+    rows: { ...DEFAULT_ROWS, cavalry: 2 },
+    front: { units: FRONT_ORDER, x: [110, 290], y: 326, order: {} },
+    cavalry: [
+      { x: 44, y: 316, order: 'left' },
+      { x: 356, y: 382 },
+    ],
+    back: { x: [110, 290], y: 456, healerY: 462 },
+  },
+  guard_bows: {
+    rows: DEFAULT_ROWS,
+    front: {
+      units: ['shieldbearer', 'swordsman'],
+      x: [90, 310],
+      y: 332,
+      order: { shieldbearer: 'hold' },
+    },
+    cavalry: [
+      { x: 45, y: 374 },
+      { x: 355, y: 374 },
+    ],
+    back: { x: [150, 250], y: 420, healerY: 462 },
+    guard: { unit: 'halberdier', y: 384 },
+  },
+};
+
+/** Fits a team to the ground; while squads still overlap, stands them deeper (and so narrower). */
+function fitDeeper(team: readonly RanksFormationSquad[], terrain: V6xTerrain): RanksFormationSquad[] {
+  let squads = team;
+  for (let extra = 0; ; extra++) {
+    const out = fitTeamToTerrainRanks(squads, terrain);
+    const clash = out.some((a, i) => out.some((b, j) => j > i && squadsOverlapRanks(a, b)));
+    if (!clash || extra >= 4) return out;
+    squads = squads.map((s) => ({ ...s, rows: Math.min(s.count, BATTLE_SIM_RANKS.maxRows, s.rows + 1) }));
+  }
+}
+
+/** The same squads as the default plan, placed by a layout table. */
+function layOut(
+  raw: readonly { readonly unit: V6Unit; readonly count: number }[],
+  layout: RanksPlanLayout,
+): RanksFormationSquad[] {
+  const spread = (i: number, len: number, [left, right]: readonly [number, number]) =>
+    Math.round(len <= 1 ? (left + right) / 2 : left + ((right - left) * i) / (len - 1));
+  const squad = (
+    item: { readonly unit: V6Unit; readonly count: number },
+    x: number,
+    y: number,
+    order?: RanksOrder,
+  ): RanksFormationSquad => ({
+    unit: item.unit,
+    count: item.count,
+    rows: item.count <= 2 ? 1 : Math.min(item.count, layout.rows[item.unit] ?? 3),
+    x,
+    y,
+    ...(order ? { order } : {}),
+  });
+
+  const guard = layout.guard;
+  const guards = guard ? raw.filter((r) => r.unit === guard.unit) : [];
+  const front = raw.filter((r) => layout.front.units.includes(r.unit) && r.unit !== guard?.unit);
+  const back = raw.filter((r) => BACK_UNITS.includes(r.unit));
+
+  const out = front.map((item, i) =>
+    squad(item, spread(i, front.length, layout.front.x), layout.front.y, layout.front.order[item.unit]),
+  );
+  raw
+    .filter((r) => r.unit === 'cavalry')
+    .forEach((item, i) => {
+      const spot = layout.cavalry[i % layout.cavalry.length] ?? { x: 45, y: 374 };
+      out.push(squad(item, spot.x, spot.y, spot.order));
+    });
+  const backStart = out.length;
+  back.forEach((item, i) => {
+    const y = item.unit === 'hakim' ? layout.back.healerY : layout.back.y;
+    out.push(
+      squad(
+        item,
+        spread(i, back.length, layout.back.x),
+        y,
+        item.unit === 'hakim' ? undefined : layout.back.order,
+      ),
+    );
+  });
+  const wardIdx = back.findIndex((r) => r.unit === 'archer');
+  guards.forEach((item, i) => {
+    const order: RanksOrder = wardIdx >= 0 ? { protect: backStart + wardIdx } : 'hold';
+    out.push(squad(item, spread(i, guards.length, [160, 240]), guard?.y ?? 404, order));
+  });
+  return out;
+}
 
 /**
  * Builds a clean tactical Ranks formation (1–8 squads, <= 100 soldiers, min 5/squad when possible)
@@ -469,82 +623,7 @@ export function autoFormationRanks(
     }
   }
 
-  // Assign coordinates & orders by role + quick plan.
-  const frontList = raw.filter(
-    (r) => FRONT_UNITS.includes(r.unit) && !(plan === 'guard_bows' && r.unit === 'halberdier'),
-  );
-  const cavList = raw.filter((r) => r.unit === 'cavalry');
-  const guardList = plan === 'guard_bows' ? raw.filter((r) => r.unit === 'halberdier') : [];
-  const backList = raw.filter((r) => BACK_UNITS.includes(r.unit));
-
-  const out: RanksFormationSquad[] = [];
-  const spreadX = (idx: number, len: number, leftX: number, rightX: number) =>
-    len <= 1 ? Math.round((leftX + rightX) / 2) : Math.round(leftX + ((rightX - leftX) * idx) / (len - 1));
-
-  // Frontline squads
-  frontList.forEach((item, idx) => {
-    const x = spreadX(idx, frontList.length, 130, 270);
-    const y = plan === 'shield_wall' ? 326 : plan === 'flank' ? 320 + idx * 6 : 332;
-    let order: RanksOrder | undefined;
-    if (plan === 'shield_wall') order = 'hold';
-    else if (plan === 'flank') order = idx === frontList.length - 1 ? 'hold' : 'attack';
-    else if (plan === 'guard_bows' && item.unit === 'shieldbearer') order = 'hold';
-    else if (item.unit === 'swordsman') order = 'attack';
-    out.push({
-      unit: item.unit,
-      count: item.count,
-      rows: defaultRowsFor(item.unit, item.count, plan),
-      x,
-      y,
-      ...(order ? { order } : {}),
-    });
-  });
-
-  // Cavalry squads
-  cavList.forEach((item, idx) => {
-    const leftSide = plan === 'flank' ? true : idx % 2 === 0;
-    const x = plan === 'flank' ? (idx === 0 ? 44 : 84) : leftSide ? 45 : 355;
-    const y = plan === 'flank' ? (idx === 0 ? 316 : 382) : 374;
-    const order: RanksOrder | undefined = plan === 'flank' ? 'left' : undefined;
-    out.push({
-      unit: item.unit,
-      count: item.count,
-      rows: defaultRowsFor(item.unit, item.count, plan),
-      x,
-      y,
-      ...(order ? { order } : {}),
-    });
-  });
-
-  // Backline squads
-  const backStartIdx = out.length;
-  backList.forEach((item, idx) => {
-    const x = spreadX(idx, backList.length, 110, 290);
-    const y = item.unit === 'hakim' ? 462 : plan === 'shield_wall' ? 430 : 456;
-    out.push({
-      unit: item.unit,
-      count: item.count,
-      rows: defaultRowsFor(item.unit, item.count, plan),
-      x,
-      y,
-    });
-  });
-
-  // Guard spears for `guard_bows` plan
-  const protectIdx = backList.length > 0 ? backStartIdx : -1;
-  guardList.forEach((item, idx) => {
-    const x = spreadX(idx, guardList.length, 160, 240);
-    out.push({
-      unit: item.unit,
-      count: item.count,
-      rows: defaultRowsFor(item.unit, item.count, plan),
-      x,
-      y: 404,
-      ...(protectIdx >= 0 ? { order: { protect: protectIdx } } : { order: 'hold' }),
-    });
-  });
-
-  return fitTeamToTerrainRanks(out, terrain);
+  return fitDeeper(layOut(raw, RANKS_PLAN_LAYOUTS[plan]), terrain);
 }
 
 // ------------------------------------------------------------------------------------------- auto-fit & reserve
