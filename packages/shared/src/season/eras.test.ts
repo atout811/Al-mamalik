@@ -29,12 +29,12 @@ describe('3-Era season pacing (2026-12-20)', () => {
     expect(resolveSeasonEra(15 * DAY_MS, 21 * DAY_MS).era.id).toBe(3);
   });
 
-  it('unlocks the approved 4 Era-1 starters and remaining 3 in Era 2', () => {
+  it('unlocks the approved 5 Era-1 starters and the remaining 2 in Era 2', () => {
     expect(unlockedV6UnitsForEra(1)).toEqual(ERA1_STARTER_UNITS);
     expect(isV6UnitUnlockedInEra('halberdier', 1)).toBe(true);
     expect(isV6UnitUnlockedInEra('cavalry', 1)).toBe(true);
     expect(isV6UnitUnlockedInEra('swordsman', 1)).toBe(false);
-    expect(isV6UnitUnlockedInEra('sapper', 1)).toBe(false);
+    expect(isV6UnitUnlockedInEra('sapper', 1)).toBe(true);
     expect(isV6UnitUnlockedInEra('hakim', 1)).toBe(false);
 
     for (const u of ERA2_UNLOCK_UNITS) {

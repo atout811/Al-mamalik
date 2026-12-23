@@ -1248,3 +1248,13 @@ Open for him: which soldiers the first era opens. With only Sanad, Sakhr, Watar 
 
 Asked for by Hesham and put live on his word. One download screen on the first open; later opens use the stored
 files, and an update downloads only what changed.
+
+## 2026-12-23 — Shoela opens in the first era (owner decision)
+
+Hesham approved it after seeing the numbers ("ماشي افتح شعلة من العصر الاول وانشرها"). It replaces the 2026-12-20 line
+that gave the first era four soldiers:
+
+- First era: Sanad, Sakhr, Watar, Barq and Shoela. Second era: Haddam and Balsam, with traps and relics as before.
+- Why: Sanad is beaten only by Haddam and Shoela, so with both locked, shields and spears were the best answer to
+  everything. Simulated has-type win % in the first era: Sanad 84 to 65, Sakhr 80 to 57, Barq 47 to 57, Watar 29 to 46,
+  Shoela 63. This closes the open question in the `sim_version: 14` entry.

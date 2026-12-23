@@ -18,11 +18,17 @@ export interface SeasonEraDef {
 }
 
 /**
- * Approved 2026-12-20 Era 1 starters (4): سند، صخر، وتر، برق (preserves cavalry<->spear counter on Day 1).
- * Era 2 unlocks remaining 3: هدّام، شعلة، بلسم.
+ * Era 1 starters (5): سند، صخر، وتر، برق، شعلة. Shoela was added 2026-12-23 because nothing else in the first era
+ * beats Sanad. Era 2 unlocks the remaining 2: هدّام، بلسم.
  */
-export const ERA1_STARTER_UNITS: readonly V6xType[] = ['shieldbearer', 'halberdier', 'archer', 'cavalry'];
-export const ERA2_UNLOCK_UNITS: readonly V6xType[] = ['swordsman', 'sapper', 'hakim'];
+export const ERA1_STARTER_UNITS: readonly V6xType[] = [
+  'shieldbearer',
+  'halberdier',
+  'archer',
+  'cavalry',
+  'sapper',
+];
+export const ERA2_UNLOCK_UNITS: readonly V6xType[] = ['swordsman', 'hakim'];
 export const ALL_V6_ERA_UNITS: readonly V6xType[] = [...ERA1_STARTER_UNITS, ...ERA2_UNLOCK_UNITS];
 
 /**
@@ -33,7 +39,7 @@ export const SEASON_ERAS: readonly [SeasonEraDef, SeasonEraDef, SeasonEraDef] = 
   {
     id: 1,
     nameAr: 'عصر التأسيس',
-    subtitleAr: 'التوسع، الأطلال الأولى، وأربع شخصيات أساسية',
+    subtitleAr: 'التوسع، الأطلال الأولى، وخمس شخصيات أساسية',
     startFraction: 0,
     unlockedUnits: ERA1_STARTER_UNITS,
     ruinsOpen: true,
@@ -44,7 +50,7 @@ export const SEASON_ERAS: readonly [SeasonEraDef, SeasonEraDef, SeasonEraDef] = 
   {
     id: 2,
     nameAr: 'عصر الأسرار',
-    subtitleAr: 'فتح هدّام وشعلة وبلسم + الفخاخ والآثار',
+    subtitleAr: 'فتح هدّام وبلسم + الفخاخ والآثار',
     startFraction: 2 / 7,
     unlockedUnits: ALL_V6_ERA_UNITS,
     ruinsOpen: true,

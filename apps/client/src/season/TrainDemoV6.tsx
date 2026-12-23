@@ -1,5 +1,5 @@
 /**
- * Development only (`?trainv6=1`, optional `&sheet=upgrades`, `&load=empty|mid|full`, `&poor=1`): the Combat V6 training
+ * Development only (`?trainv6=1`, optional `&sheet=upgrades`, `&load=empty|mid|full`, `&poor=1`, `&era=1`): the Combat V6 training
  * tab and the upgrade sheet against an in-memory stand-in for the server (a stubbed `fetch` for `/api/rooms/demo/…`),
  * so both can be driven in a browser with no database. Never shipped: main.tsx only reads the parameter in DEV.
  */
@@ -58,6 +58,11 @@ function useStub(poor: boolean) {
 export function TrainDemoV6({ params }: { params: URLSearchParams }) {
   const load = params.get('load') ?? 'mid';
   const poor = params.get('poor') === '1';
+  /** `&era=1`: day one, only the first era's soldiers. */
+  const season =
+    params.get('era') === '1'
+      ? { arabianDawn: true, startsAt: Date.now() - 3_600_000, endsAt: Date.now() + 6 * 86_400_000 }
+      : undefined;
   const [eco, setEco] = useStub(poor);
   const [unit, setUnit] = useState<V6Unit>('cavalry');
   const [count, setCount] = useState(5);
@@ -152,6 +157,7 @@ export function TrainDemoV6({ params }: { params: URLSearchParams }) {
     },
     onExplain: (t) => say(t, 'bad'),
     v6: {
+      ...(season ? { season } : {}),
       unit,
       count,
       levels: s.levels,

@@ -367,7 +367,7 @@ export function trainBlocksV6(r: MapViewRegion, ui: TrainUi, v6: TrainV6Ui): Blo
     },
     typeGrid(r, ui, v6, available),
     ...(available.length < V6_UNITS.length
-      ? [{ k: 'text', text: 'هدّام وشعلة وبلسم بيفتحوا في العصر التاني.', tone: 'muted', size: 12 } as const]
+      ? [{ k: 'text', text: 'هدّام وبلسم بيفتحوا في العصر التاني.', tone: 'muted', size: 12 } as const]
       : []),
     detailCard(ui, {
       unit,

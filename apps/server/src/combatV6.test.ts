@@ -146,7 +146,9 @@ describe('V6 training', () => {
     await richStock(kingdomId);
     for (const unit of ['levy', 'spearman', 'healer'])
       expect((await post('train', { regionId, unit, count: 2 })).json().error).toBe('unit_unavailable');
-    for (const unit of ['swordsman', 'sapper', 'hakim']) {
+    // Shoela opens in the first era (owner decision 2026-12-23)
+    expect((await post('train', { regionId, unit: 'sapper', count: 1 })).statusCode).toBe(200);
+    for (const unit of ['swordsman', 'hakim']) {
       expect((await post('train', { regionId, unit, count: 1 })).json().error).toBe('unit_unavailable');
       expect((await post('units/upgrade', { unit })).json().error).toBe('unit_unavailable');
     }
