@@ -6,7 +6,7 @@
 
 ### Checkout and state
 
-- **2026-12-23 · Battle planning trial (`sim_version: 15`), branch `feat/battle-brain`, worktree `../Al-Mamalik-brain`; committed on the branch, not pushed, not merged, not in any season:**
+- **2026-12-23 · Battle planning trial (`sim_version: 15`), branch `feat/battle-brain`, worktree `../Al-Mamalik-brain`; merged into `codex/deploy-playtest` on the owner's word; no patch note, because players cannot reach it: `?trial=1` opens only in a development build and seasons still fight `sim_version: 14`:**
   - **Why:** the owner asked for battles that show the player's plan. Measured on the live rules: a melee squad stands idle for about 4 s or more in 21-23% of battles; heavy axes behind their own shields first strike at about 29 s.
   - **Trial rules (`config/battleBrain.ts`, `battle/ranks/route.ts`, brain part of `sim.ts`):** behaviour by role; squads find a way round friends; blocked axes of 16+ divide in two; each squad can wait for a cue (contact, 4 s later, enemy near, own line shaken) or be told to divide. Live battles do not use any of it.
   - **Trial screen (`?trial=1`):** "when" row, divide order, five plans (`formation/trialPlans.ts`), one-sentence plan strip; replay shows waiting, moving off, dividing, direction and up to two slow moments; the result says what each planned squad did.
@@ -16,6 +16,10 @@
     - **Found and fixed:** the result card said "waited to the end" of a squad that was killed and "killed" of one that broke and ran; the waiting ring stayed on a routing squad. Both only in the trial.
     - **Against the simulator:** 820 random battles keep the rules; a smaller set is a permanent test in `brain.test.ts`.
     - **Not covered:** movement and routes on the field, balance, rounding; ticks are scaled down (4 instead of 450).
+  - **Movement check (owner asked, 2026-12-23):** same 1,200 random battles before and after, share of battles with at least one squad that: stands inside another 22.3% -> 0; spins on the spot 14.2% -> 3.7%; shuffles back and forth 16.3% -> 7.8%; idles with an open way 7.0% -> 2.1%; any of them 44.2% -> 11.8%. No squad left the field.
+    - **Changed (trial rules only, `sim.ts`, `route.ts`, `commit` in `battleBrain.ts`):** a squad divides only where both halves fit, else it tries again; a way round is straightened and kept until its enemy is gone; a blocked squad does not step back on its own step; shooters look for a way round too, and hold for a moment after giving ground; healers do not turn to each patient; halberdiers set spears only against riders heading at them.
+    - **Checked:** live rules identical in 80/80 battles. All five plans on new armies (n=264 each, about +/-6 points): 47.3-51.1%; waves against charge-heavy armies 32%, still weak. TLA+ model updated for "no room to divide": `BrainQuick`, `BrainEnds` pass and the seeded mistakes are caught; the 50-minute `Brain.cfg` was not rerun. 1,132 random battles keep the rules. Permanent tests: `movement.test.ts`.
+    - **Seen, not changed:** a survivor squad of one nearly dead soldier can be reported with health 0 because of rounding, about 0.3% of battles, in the live rules too.
   - **Open:** fun with real people; real phone; server storage of cues, bots using plans, more soldier types. No rule here is approved for seasons.
   - **Run:** `pnpm --filter @mamalik/client exec vite --port 5294` in the worktree, then `/?trial=1`.
 

@@ -14,6 +14,8 @@ export interface RanksBrain {
   readonly detour: Readonly<Record<BattleRole, number>>;
   /** A stuck squad of these roles with this many men divides and goes round both sides. */
   readonly split: { readonly roles: readonly BattleRole[]; readonly minMen: number };
+  /** How strongly a squad that took a way round sticks to the enemy it took it for (in distance). */
+  readonly commit: number;
   /** Raiders pull back after a charge and ride in again. Off (0 times): simulated, it costs battles. */
   readonly recharge: { readonly times: number; readonly ticks: number; readonly minTargetMorale: number };
   /** Shooters and healers step back behind a fighting friend when enemy foot is this close (0 = off). */
@@ -38,6 +40,7 @@ export const BATTLE_BRAIN: RanksBrain = {
   },
   detour: { anchor: 130, guard: 220, breaker: 420, raider: 420, shooter: 200, healer: 0 },
   split: { roles: ['breaker'], minMen: 16 },
+  commit: 200,
   recharge: { times: 0, ticks: 20, minTargetMorale: 55 },
   fallBack: 60,
   clearShot: 60,

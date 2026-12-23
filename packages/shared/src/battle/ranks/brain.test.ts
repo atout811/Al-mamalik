@@ -169,7 +169,8 @@ describe('battle trial: real battles keep the rules of the TLA+ model', () => {
         {
           attacker: [
             squad('shieldbearer', 8, 200, 300, { rows: 3 }),
-            squad('halberdier', 12, 200, 350, { rows: 3, cue: 'contact' }),
+            // The smaller squad is cut down, the bigger one breaks and runs.
+            squad('halberdier', b % 2 ? 8 : 12, 200, 350, { rows: 3, cue: 'contact' }),
           ],
           defender: [
             squad('shieldbearer', 20, 200, 300, { rows: 3 }),

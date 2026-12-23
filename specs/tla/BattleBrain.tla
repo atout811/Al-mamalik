@@ -97,7 +97,7 @@ NextSquad ==
   IF at = 2 THEN phase' = "fight" /\ at' = 1 ELSE phase' = phase /\ at' = at + 1
 
 Visit(s) ==
-  \E d \in {"far", "near", "self"}, low, stuck \in BOOLEAN :
+  \E d \in {"far", "near", "self"}, low, stuck, room \in BOOLEAN :
     LET called == CASE wait[s] = "contact" -> contactAt' >= 0
                     [] wait[s] = "late"    -> contactAt' >= 0 /\ tick >= contactAt' + Late
                     [] wait[s] = "near"    -> d # "far"
@@ -108,10 +108,11 @@ Visit(s) ==
        /\ IF stays THEN Whole /\ UNCHANGED <<wait, pincer, goes>>
           ELSE /\ wait' = [wait EXCEPT ![s] = "none"]
                /\ goes' = [goes EXCEPT ![s] = @ + (IF wait[s] # "none" THEN 1 ELSE 0)]
-               /\ pincer' = [pincer EXCEPT ![s] = FALSE]
+               \* without room for both halves it stays whole and tries again on the next tick
+               /\ pincer' = [pincer EXCEPT ![s] = @ /\ n[s] >= 2 * MinSize /\ ~room]
                /\ IF pincer[s]
-                    THEN IF n[s] >= 2 * MinSize THEN Divide(s, n[s] \div 2) ELSE Whole
-                    ELSE IF /\ stuck /\ init[Parent(s)].breaker /\ n[s] >= SplitMin
+                    THEN IF n[s] >= 2 * MinSize /\ room THEN Divide(s, n[s] \div 2) ELSE Whole
+                    ELSE IF /\ stuck /\ room /\ init[Parent(s)].breaker /\ n[s] >= SplitMin
                             /\ (~wing[s] \/ Bug = "divide_again") /\ s \in Squads
                          THEN Divide(s, n[s] \div 2) ELSE Whole
 
@@ -195,8 +196,10 @@ GoesOnce == \A s \in All : goes[s] <= 1 /\ (goes[s] = 1 => s \in Squads /\ init[
 DeadlineKept ==
   phase = "fight" /\ at = 1 => \A s \in All : Up(s) /\ wait[s] # "none" => tick < Latest /\ dist[s] # "self"
 WaitingStaysWhole == \A s \in Squads : wait[s] # "none" => splits[s] = 0
+\* The order to divide is dropped only once carried out, or when the squad has become too small for it.
 PincerObeyed ==
-  phase = "fight" /\ at = 1 => \A s \in All : Up(s) /\ wait[s] = "none" => ~pincer[s]
+  phase = "fight" /\ at = 1 => \A s \in All :
+    Up(s) /\ wait[s] = "none" /\ pincer[s] => splits[1] = 0 /\ n[s] >= 2 * MinSize
 
 CardTrue ==
   phase = "over" => \A s \in Squads :

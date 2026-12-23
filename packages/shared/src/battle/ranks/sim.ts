@@ -17,7 +17,7 @@ import {
   terrainBoundsRanks,
   type BattleSimRanksConfig,
 } from '../../config/battleSimRanks.ts';
-import { BATTLE_CUES } from '../../config/battleBrain.ts';
+import { BATTLE_CUES, type RanksBrain } from '../../config/battleBrain.ts';
 import { LOADOUT_V12, type RelicId, type TrapId } from '../../config/loadoutV12.ts';
 import { V6_UNIT_NAMES } from '../../config/v6Units.ts';
 import { createRng } from '../../random.ts';
@@ -170,6 +170,18 @@ function gap(
   return Math.hypot(
     Math.max(0, Math.abs(a.x - b.x) - (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2),
     Math.max(0, Math.abs(a.y - b.y) - (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2),
+  );
+}
+
+/** How deep two squads stand in one another (0 or less = apart). */
+function overlap(
+  a: { x: number; y: number; n: number; rows: number; angle: number },
+  b: { x: number; y: number; n: number; rows: number; angle: number },
+  cfg: BattleSimRanksConfig,
+): number {
+  return Math.min(
+    (ranksSquadWidth(a, cfg) + ranksSquadWidth(b, cfg)) / 2 - Math.abs(a.x - b.x),
+    (ranksSquadDepth(a, cfg) + ranksSquadDepth(b, cfg)) / 2 - Math.abs(a.y - b.y),
   );
 }
 
@@ -770,6 +782,14 @@ export function simulateCombatRanks(
   type Spot = { x: number; y: number };
   const brain = rules.brain;
   const foeOf = (u: LiveSquad, e: LiveSquad) => e.n > 0 && !e.routing && e.side !== u.side;
+  /** Is rider `e` heading for squad `a`, not just passing near it? */
+  const ridesAt = (e: LiveSquad, a: LiveSquad) => {
+    const d = bearing(e, a);
+    return (
+      d.front > 0 &&
+      Math.abs(d.side) <= (ranksSquadSpan(a.n, a.rows, cfg) + ranksSquadSpan(e.n, e.rows, cfg)) / 2
+    );
+  };
   /** Fighting hand to hand right now. */
   const engaged = (u: LiveSquad, all: readonly LiveSquad[]) =>
     all.some(
@@ -777,14 +797,21 @@ export function simulateCombatRanks(
     );
   const routes: (Spot[] | null)[] = units.map(() => null);
   const stuck = units.map(() => false);
+  /** The enemy each squad last went for, and the one its way round leads to: it sticks to that one. */
+  const aims = units.map(() => -1);
+  const quarry = units.map(() => ({ foe: -1, tick: -99 }));
   const anchors = units.map((u) => ({ x: u.x, y: u.y, tick: 0 }));
   /** Which wing a half of a divided squad took (0 = whole squad). */
   const wingOf = units.map(() => 0);
+  /** Last step each squad took, so that a blocked one does not shuffle left and right on the spot. */
+  const lastStep = units.map(() => ({ x: 0, y: 0, tick: -9 }));
+  /** When a shooter or healer last stepped back from enemy foot. */
+  const gaveGround = units.map(() => -99);
   const charges = units.map(() => 0);
   const pullBack = units.map(() => ({ until: 0, x: 0, y: 0 }));
   let contactAt = -1;
 
-  const planRoute = (i: number, maxLength: number): Spot[] | null => {
+  const planRoute = (i: number, maxLength: number, tick: number): Spot[] | null => {
     const u = units[i] as LiveSquad;
     const hw = ranksSquadWidth(u, cfg) / 2;
     const hd = ranksSquadDepth(u, cfg) / 2;
@@ -798,7 +825,11 @@ export function simulateCombatRanks(
         d: hd + ranksSquadDepth(o, cfg) / 2,
       }));
     const foes = others.filter((b) => foeOf(u, b.o));
-    return findRoute({
+    const reach = u.melee ? u.reachBase + 6 : u.reachBase - 6;
+    const old = quarry[i] as { foe: number; tick: number };
+    // Having chosen an enemy, it does not swap for another that is only slightly handier.
+    const chosen = units[old.foe] && foeOf(u, units[old.foe] as LiveSquad) ? old.foe : (aims[i] as number);
+    const way = findRoute({
       from: u,
       bounds: { x0: xMin + hw, x1: xMax - hw, y0: hd, y1: cfg.height - hd },
       width: cfg.width,
@@ -809,19 +840,39 @@ export function simulateCombatRanks(
       goal: (x, y) => {
         let best = Infinity;
         for (const f of foes) {
-          if (boxGap(x, y, f) > u.reachBase + 6) continue;
+          if (boxGap(x, y, f) > reach) continue;
           const arc = arcOf(f.o, { x, y });
           const price =
-            (arc === 'rear' ? 60 : arc === 'flank' ? 80 : 150) - (BACKLINE_UNITS.has(f.o.unit) ? 60 : 0);
+            (arc === 'rear' ? 60 : arc === 'flank' ? 80 : 150) -
+            (BACKLINE_UNITS.has(f.o.unit) ? 60 : 0) +
+            (f.o.id === chosen ? 0 : 90);
           if (price < best) best = price;
         }
         return best;
       },
     });
+    const end = way?.at(-1);
+    if (!way || !end) return null;
+    const near = foes.reduce((a, b) => (boxGap(end.x, end.y, b) < boxGap(end.x, end.y, a) ? b : a));
+    const foe = foes.find((f) => f.o.id === chosen && boxGap(end.x, end.y, f) <= reach) ?? near;
+    quarry[i] = { foe: foe.o.id, tick };
+    return way;
+  };
+  /** Still on a way that leads to its enemy? Then no new one is looked for. */
+  const onItsWay = (i: number, tick: number): boolean => {
+    const u = units[i] as LiveSquad;
+    const end = routes[i]?.at(-1);
+    const { foe, tick: since } = quarry[i] as { foe: number; tick: number };
+    const f = units[foe];
+    if (!end || !f || !foeOf(u, f) || (movedDist[i] as number) <= 0 || tick - since >= 48) return false;
+    return gap({ ...u, x: end.x, y: end.y }, f, cfg) <= (u.melee ? u.reachBase + 30 : u.reachBase);
   };
 
-  /** The squad opens in the middle; the new half is another squad from here on. */
-  const divide = (i: number, tick: number, tickEvents: CombatRanksEvent[]) => {
+  /**
+   * The squad opens in the middle; the new half is another squad from here on. Needs room for both halves: without it
+   * nothing happens and it returns false.
+   */
+  const divide = (i: number, tick: number, tickEvents: CombatRanksEvent[]): boolean => {
     const u = units[i] as LiveSquad;
     const r = radiansOf(u.angle);
     const step = ranksSquadSpan(u.n, u.rows, cfg) / 4 + 2;
@@ -835,15 +886,38 @@ export function simulateCombatRanks(
       startN: Math.round(u.startN * share),
       hp: u.hp * share,
       maxHpTotal: u.maxHpTotal * share,
-      x: u.x + Math.cos(r) * step,
-      y: u.y + Math.sin(r) * step,
     };
+    const room = (n: number, wing: 1 | -1, taken?: LiveSquad): LiveSquad | undefined => {
+      const spots: { cost: number; x: number; y: number }[] = [];
+      for (let out = 0; out <= 24; out += 4)
+        for (let back = -18; back <= 18; back += 6)
+          spots.push({
+            cost: out + Math.abs(back) * 1.5 + (back < 0 ? 1 : 0),
+            x: u.x + Math.cos(r) * wing * (step + out) - Math.sin(r) * back,
+            y: u.y + Math.sin(r) * wing * (step + out) + Math.cos(r) * back,
+          });
+      spots.sort((a, b) => a.cost - b.cost);
+      for (const { x, y } of spots) {
+        const at = { ...u, n, x, y };
+        const hw = ranksSquadWidth(at, cfg) / 2;
+        const hd = ranksSquadDepth(at, cfg) / 2;
+        if (x < xMin + hw || x > xMax - hw || y < hd || y > cfg.height - hd) continue;
+        if (taken && overlap(at, taken, cfg) > 0) continue;
+        if (!units.some((o) => o !== u && o.n > 0 && overlap(at, o, cfg) > 0)) return at;
+      }
+      return undefined;
+    };
+    const stay = room(u.n - away, -1);
+    const leave = stay && room(away, 1, stay);
+    if (!stay || !leave) return false;
+    half.x = leave.x;
+    half.y = leave.y;
     u.startN -= half.startN;
     u.n -= away;
     u.hp -= half.hp;
     u.maxHpTotal -= half.maxHpTotal;
-    u.x -= Math.cos(r) * step;
-    u.y -= Math.sin(r) * step;
+    u.x = stay.x;
+    u.y = stay.y;
     const right = half.x >= u.x ? 1 : -1;
     if (u.pincer) {
       delete u.pincer;
@@ -873,7 +947,11 @@ export function simulateCombatRanks(
     indices.push(j);
     routes.push(null);
     stuck.push(stuck[i] as boolean);
+    aims.push(aims[i] as number);
+    quarry.push({ foe: -1, tick: -99 });
     anchors.push({ x: half.x, y: half.y, tick });
+    lastStep.push({ x: 0, y: 0, tick: -9 });
+    gaveGround.push(gaveGround[i] as number);
     charges.push(charges[i] as number);
     pullBack.push({ until: 0, x: 0, y: 0 });
     const ev: CombatRanksEvent = {
@@ -887,6 +965,7 @@ export function simulateCombatRanks(
     };
     tickEvents.push(ev);
     allEvents.push(ev);
+    return true;
   };
 
   /** Before anyone moves: cues, squads told to divide, and squads stuck behind their own line. */
@@ -941,13 +1020,21 @@ export function simulateCombatRanks(
         allEvents.push(ev);
       }
       if (u.pincer) {
+        // Without room it tries again on the next tick.
         if (u.n >= 2 * cfg.minSquadSize) divide(i, tick, tickEvents);
         else delete u.pincer;
         continue;
       }
       if (tick % cfg.volleyEveryTicks !== 1) continue;
       const seen = anchors[i] as { x: number; y: number; tick: number };
-      if (!u.melee || u.order === 'hold' || typeof u.order === 'object' || engaged(u, units)) {
+      const inReach = !u.melee && units.some((e) => foeOf(u, e) && gap(u, e, cfg) <= reachOf(u));
+      if (
+        brain.role[u.unit] === 'healer' ||
+        inReach ||
+        u.order === 'hold' ||
+        typeof u.order === 'object' ||
+        engaged(u, units)
+      ) {
         stuck[i] = false;
         routes[i] = null;
         anchors[i] = { x: u.x, y: u.y, tick };
@@ -962,6 +1049,7 @@ export function simulateCombatRanks(
       // A friend is already fighting right in front: no way through there.
       if (
         role !== 'raider' &&
+        u.melee &&
         units.some((f) => {
           if (f === u || !f.n || f.routing || f.side !== u.side || !f.melee) return false;
           const d = bearing(u, f);
@@ -976,16 +1064,27 @@ export function simulateCombatRanks(
         stuck[i] = true;
       if (!stuck[i]) continue;
       if (!wingOf[i] && u.n >= brain.split.minMen && brain.split.roles.includes(role)) {
-        divide(i, tick, tickEvents);
-        routes[units.length - 1] = planRoute(units.length - 1, brain.detour[role]);
+        if (divide(i, tick, tickEvents))
+          routes[units.length - 1] = planRoute(units.length - 1, brain.detour[role], tick);
       }
-      routes[i] = planRoute(i, brain.detour[role]);
+      if (!onItsWay(i, tick)) routes[i] = planRoute(i, brain.detour[role], tick);
     }
   };
 
   /** What a squad likes or dislikes in an enemy, on top of the distance. */
   const taste = (i: number, a: LiveSquad, j: number, b: LiveSquad, all: readonly LiveSquad[]): number => {
     if (!brain) return 0;
+    const own = stuck[i] && (quarry[i] as { foe: number }).foe === j ? -brain.commit : 0;
+    return own + likes(i, a, j, b, all, brain);
+  };
+  const likes = (
+    i: number,
+    a: LiveSquad,
+    j: number,
+    b: LiveSquad,
+    all: readonly LiveSquad[],
+    brain: RanksBrain,
+  ): number => {
     if (isShooter(a)) {
       const walled = b.wall && rules.shieldWall.blocks.includes(a.unit) && arcOf(b, a) === 'front';
       return (walled ? brain.clearShot : 0) + (lockedWith(b, a.side, all) ? brain.clearShot : 0);
@@ -1045,6 +1144,15 @@ export function simulateCombatRanks(
         gy += ty / len;
       }
       movedDist[i] = steer(i, gx, gy, step, 0);
+      gaveGround[i] = tick;
+      return true;
+    }
+    // Having given ground it stays there for a while, instead of walking back into the same enemy.
+    if (
+      tick - (gaveGround[i] as number) < 3 * cfg.volleyEveryTicks &&
+      all.some((e) => foeOf(a, e) && e.melee && gap(a, e, cfg) < brain.fallBack * 1.5)
+    ) {
+      movedDist[i] = 0;
       return true;
     }
     if (role === 'healer' && brain.healerFollows) {
@@ -1110,7 +1218,8 @@ export function simulateCombatRanks(
             brain &&
             gap(moving, other, cfg) < 1 &&
             Math.hypot(candidate.x - other.x, candidate.y - other.y) >
-              Math.hypot(moving.x - other.x, moving.y - other.y)
+              Math.hypot(moving.x - other.x, moving.y - other.y) &&
+            overlap(candidate, other, cfg) <= Math.max(0, overlap(moving, other, cfg))
           );
         };
         if (units.some(touches)) return false;
@@ -1150,6 +1259,7 @@ export function simulateCombatRanks(
           tryPose(i, moving.x + ux, moving.y + uy, turned) ||
           tryPose(i, moving.x + ux, moving.y + uy, moving.angle)
         ) {
+          lastStep[i] = { x: ux, y: uy, tick };
           return step;
         }
         const bias = facingSign(moving) * (wings[i] as 1 | -1);
@@ -1157,12 +1267,24 @@ export function simulateCombatRanks(
           const a = rad * bias;
           const rx = ux * Math.cos(a) - uy * Math.sin(a);
           const ry = ux * Math.sin(a) + uy * Math.cos(a);
+          const was = lastStep[i] as { x: number; y: number; tick: number };
+          if (
+            brain &&
+            !moving.routing &&
+            tick - was.tick <= 2 * cfg.volleyEveryTicks &&
+            rx * was.x + ry * was.y < 0
+          ) {
+            // Going back on its last step: the way is shut, so it looks for another one instead.
+            stuck[i] = true;
+            continue;
+          }
           const dAng = normAngle((Math.atan2(rx, -ry) * 180) / Math.PI);
           const tAng = turnToward(moving.angle, dAng, turnRate);
           if (
             tryPose(i, moving.x + rx, moving.y + ry, tAng) ||
             tryPose(i, moving.x + rx, moving.y + ry, moving.angle)
           ) {
+            lastStep[i] = { x: rx, y: ry, tick };
             return step;
           }
         }
@@ -1349,6 +1471,7 @@ export function simulateCombatRanks(
 
         const b = prev[target] as (typeof prev)[number];
         const distance = gap(a, b, cfg);
+        if (b.side !== a.side) aims[i] = target;
         if (screening) tactics[i] = 'guard';
         else if (flank || (auto && a.unit === 'cavalry' && BACKLINE_UNITS.has(b.unit))) tactics[i] = 'flank';
         else if (lanes.has(target)) tactics[i] = 'break';
@@ -1378,7 +1501,8 @@ export function simulateCombatRanks(
               e.unit === 'cavalry' &&
               e.charge >= rules.spearSet.minCharge &&
               gap(a, e, cfg) <= rules.spearSet.radius &&
-              arcOf(a, e) !== 'rear',
+              arcOf(a, e) !== 'rear' &&
+              (!brain || ridesAt(e, a)),
           );
           const rider = prev[riderIdx];
           if (rider) {
@@ -1400,7 +1524,9 @@ export function simulateCombatRanks(
         if (distance <= reachOf(a) && !riding) {
           movedDist[i] = 0;
           const desired = normAngle((Math.atan2(b.x - a.x, -(b.y - a.y)) * 180) / Math.PI);
-          if (pinnedFront) safeTurn(i, desired, 4);
+          if (brain && b.side === a.side) {
+            // A healer tends whoever needs it without turning to each of them.
+          } else if (pinnedFront) safeTurn(i, desired, 4);
           else if (a.order !== 'hold' || arcOf(a, b) !== 'front') safeTurn(i, desired, a.melee ? 14 : 20);
           if (tick % cfg.volleyEveryTicks === 0) {
             shots.push([i, target]);
@@ -1459,6 +1585,14 @@ export function simulateCombatRanks(
         if (way?.length) {
           while (way.length > 1 && Math.hypot((way[0] as Spot).x - a.x, (way[0] as Spot).y - a.y) < 9)
             way.shift();
+          // There: from here on it goes for the enemy itself.
+          if (
+            way.length === 1 &&
+            Math.hypot((way[0] as Spot).x - a.x, (way[0] as Spot).y - a.y) <= speedOf(a, tick) / 10
+          )
+            way.pop();
+        }
+        if (way?.length) {
           dx = (way[0] as Spot).x - a.x;
           dy = (way[0] as Spot).y - a.y;
         }

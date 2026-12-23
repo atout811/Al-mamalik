@@ -23,6 +23,7 @@ export interface RouteInput {
 const CELL = 10;
 const WRONG_SIDE = 2.5;
 const CLEAR = 1.5;
+const CLOSE = 8;
 
 export function boxGap(x: number, y: number, b: RouteBox): number {
   return Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w), Math.max(0, Math.abs(y - b.y) - b.d));
@@ -83,7 +84,24 @@ export function findRoute(r: RouteInput): { x: number; y: number }[] | null {
     }
   }
   if (end < 0 || end === start) return null;
+  const cells: { x: number; y: number }[] = [];
+  for (let k = end; k !== start && k >= 0; k = from[k] as number) cells.unshift(at(k));
+  // Walk straight to the farthest place in sight: following every cell makes the block turn at each step.
+  const inSight = (a: { x: number; y: number }, b: { x: number; y: number }, first: boolean) => {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    // It may stand shoulder to shoulder with a friend, so the first steps are not checked.
+    for (let s = first ? CLOSE : 0; s < length; s += CELL / 3)
+      if (!open(a.x + ((b.x - a.x) * s) / length, a.y + ((b.y - a.y) * s) / length)) return false;
+    return true;
+  };
   const out: { x: number; y: number }[] = [];
-  for (let k = end; k !== start && k >= 0; k = from[k] as number) out.unshift(at(k));
+  let here: { x: number; y: number } = r.from;
+  for (let k = 0; k < cells.length;) {
+    let far = cells.length - 1;
+    while (far > k && !inSight(here, cells[far] as { x: number; y: number }, out.length === 0)) far--;
+    here = cells[far] as { x: number; y: number };
+    out.push(here);
+    k = far + 1;
+  }
   return out;
 }
