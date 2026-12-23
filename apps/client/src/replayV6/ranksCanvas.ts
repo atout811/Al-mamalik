@@ -12,10 +12,12 @@ import {
   squadDepthRanks,
   squadWidthRanks,
   type CombatRanksTrapPlacement,
+  type RanksCue,
   type RanksOrder,
   type V6xTerrain,
   type V6xType,
 } from '@mamalik/shared';
+import { cueLabel } from '../formation/planText.ts';
 import { arDigits } from '../digits.ts';
 import {
   preloadSoldiers,
@@ -310,6 +312,8 @@ export interface DrawSquadOpts {
   readonly planning: boolean;
   readonly showOrders: boolean;
   readonly order?: RanksOrder;
+  readonly cue?: RanksCue;
+  readonly pincer?: true;
   readonly clip: 'idle' | 'walk' | 'attack' | 'hit';
   readonly timeMs: number;
   readonly phase: number;
@@ -456,9 +460,12 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
     c.fillText(`م${arDigits(o.level as number)}`, pillW / 2 - 9, by + 0.5);
   }
 
-  if (planning && !showOrders && mine && !focus && o.order) {
-    const tag =
-      typeof o.order === 'object'
+  if (planning && !showOrders && mine && !focus && (o.order || o.cue || o.pincer)) {
+    const doing = !o.order
+      ? o.pincer
+        ? 'كماشة'
+        : ''
+      : typeof o.order === 'object'
         ? `احمي ${arDigits(o.order.protect + 1)}`
         : o.order === 'hold'
           ? 'اثبت'
@@ -467,18 +474,23 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
             : o.order === 'left'
               ? 'لف ◀'
               : 'لف ▶';
+    const tag = o.cue ? `${cueLabel(o.cue)}${doing ? ` · ${doing}` : ''}` : doing;
+    c.font = 'bold 10px Cairo, sans-serif';
+    const half = Math.max(22, c.measureText(tag).width / 2 + 5);
     const ty = by + 17;
+    // Keep the whole tag on the field.
+    const tx = Math.max(half + 3, Math.min(BATTLE_SIM_RANKS.width - half - 3, x)) - x;
     if (y + ty < 534) {
       c.fillStyle = 'rgba(26,18,12,.86)';
       c.strokeStyle = '#c89b5a';
       c.lineWidth = 1;
       c.beginPath();
-      c.roundRect(-22, ty - 7, 44, 14, 4);
+      c.roundRect(tx - half, ty - 7, half * 2, 14, 4);
       c.fill();
       c.stroke();
       c.fillStyle = '#ffe6a8';
       c.font = 'bold 10px Cairo, sans-serif';
-      c.fillText(tag, 0, ty + 0.5);
+      c.fillText(tag, tx, ty + 0.5);
     }
   }
 

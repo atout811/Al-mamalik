@@ -7,14 +7,15 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import {
-  autoFormationRanks,
-  RANKS_QUICK_PLANS,
+  BATTLE_SIM_TRIAL,
+  TRIAL_PLANS,
   simulateCombatRanks,
   toCombatRanksSide,
+  trialFormation,
   type BattleReplayView,
   type CountsV6,
   type RanksFormationSquad,
-  type RanksQuickPlanId,
+  type TrialPlanId,
   type V6xTerrain,
 } from '@mamalik/shared';
 import type { DraftV6 } from '../formation/draftV6.ts';
@@ -51,18 +52,21 @@ interface Setup {
 }
 
 const at = <T,>(list: readonly T[], i: number): T => list[i % list.length] as T;
-const lineUp = (s: Setup, army: number, plan: RanksQuickPlanId) =>
-  autoFormationRanks(at(ARMIES, army).units, at(GROUNDS, s.ground).id, plan);
-const enemyLine = (s: Setup) => lineUp(s, s.enemy, at(RANKS_QUICK_PLANS, s.enemyPlan).id);
+const lineUp = (s: Setup, army: number, plan: TrialPlanId) =>
+  trialFormation(at(ARMIES, army).units, at(GROUNDS, s.ground).id, plan);
+const enemyLine = (s: Setup) => lineUp(s, s.enemy, at(TRIAL_PLANS, s.enemyPlan).id);
 
 function fight(s: Setup, mine: readonly RanksFormationSquad[], seed: string): BattleReplayView {
   const terrain = at(GROUNDS, s.ground).id;
-  const { log, result } = simulateCombatRanks({
-    attacker: toCombatRanksSide(mine, {}),
-    defender: toCombatRanksSide(enemyLine(s), {}),
-    terrain,
-    seed,
-  });
+  const { log, result } = simulateCombatRanks(
+    {
+      attacker: toCombatRanksSide(mine, {}),
+      defender: toCombatRanksSide(enemyLine(s), {}),
+      terrain,
+      seed,
+    },
+    BATTLE_SIM_TRIAL,
+  );
   return {
     id: '',
     kind: 'training',
@@ -127,8 +131,8 @@ export function TrialBattle() {
             row(`العدو: ${at(ARMIES, setup.enemy).name}`, () =>
               setSetup({ ...setup, enemy: (setup.enemy + 1) % ARMIES.length }),
             ),
-            row(`خطة العدو: ${at(RANKS_QUICK_PLANS, setup.enemyPlan).nameAr}`, () =>
-              setSetup({ ...setup, enemyPlan: (setup.enemyPlan + 1) % RANKS_QUICK_PLANS.length }),
+            row(`خطة العدو: ${at(TRIAL_PLANS, setup.enemyPlan).nameAr}`, () =>
+              setSetup({ ...setup, enemyPlan: (setup.enemyPlan + 1) % TRIAL_PLANS.length }),
             ),
             row(`الأرض: ${at(GROUNDS, setup.ground).name}`, () =>
               setSetup({ ...setup, ground: (setup.ground + 1) % GROUNDS.length }),
@@ -138,7 +142,7 @@ export function TrialBattle() {
               label: 'رصّ جيشك',
               w: 290,
               onTap: () => {
-                setDraft({ squads: lineUp(setup, setup.mine, 'balanced') });
+                setDraft({ squads: lineUp(setup, setup.mine, 'free') });
                 setStage('board');
               },
             },
@@ -178,6 +182,7 @@ function TrialBoard(props: {
     };
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let draft = first;
+    let plan: TrialPlanId | null = null;
     let game: Phaser.Game | undefined;
     let stopped = false;
     const start = () => live.current.onStart(draft);
@@ -195,12 +200,21 @@ function TrialBoard(props: {
           draft: () => draft,
           saved: () => first,
           busy: () => false,
-          note: () => 'دوس جرّب عشان المعركة تبدأ',
+          note: () => 'اختار فرقة، وقول لها تعمل إيه وإمتى',
           enemyPreview: () => enemy,
-          onChange: (d) => (draft = d),
-          onQuickPlan: (plan) => {
-            draft = { squads: lineUp(setup, setup.mine, plan) };
-            scene.refresh();
+          onChange: (d) => {
+            draft = d;
+            plan = null;
+          },
+          onQuickPlan: () => undefined,
+          planner: {
+            plans: TRIAL_PLANS,
+            active: () => plan,
+            onPlan: (id) => {
+              plan = id as TrialPlanId;
+              draft = { squads: lineUp(setup, setup.mine, plan) };
+              scene.refresh();
+            },
           },
           onSave: start,
           onSaveAndClose: start,

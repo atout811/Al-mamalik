@@ -17,14 +17,18 @@ import {
   terrainBoundsRanks,
   type BattleSimRanksConfig,
 } from '../../config/battleSimRanks.ts';
+import { BATTLE_CUES } from '../../config/battleBrain.ts';
 import { LOADOUT_V12, type RelicId, type TrapId } from '../../config/loadoutV12.ts';
+import { V6_UNIT_NAMES } from '../../config/v6Units.ts';
 import { createRng } from '../../random.ts';
 import type { CombatV6SideResult, CombatV6Survivor, CombatV6TypeCount, V6xSideId } from '../hex/types.ts';
+import { boxGap, findRoute } from './route.ts';
 import {
   RANKS_FLAG_BURNING,
   RANKS_FLAG_CHARGING,
   RANKS_FLAG_ROOTED,
   RANKS_FLAG_ROUTING,
+  RANKS_FLAG_WAITING,
   type CombatRanksEvent,
   type CombatRanksFrame,
   type CombatRanksFrameSquad,
@@ -36,16 +40,17 @@ import {
   type CombatRanksResult,
   type CombatRanksSideBreakdown,
   type CombatRanksSquadInput,
+  type RanksCue,
   type RanksOrder,
 } from './types.ts';
 
 interface LiveSquad {
-  readonly id: number;
+  id: number;
   readonly side: V6xSideId;
   readonly inputIndex: number;
   readonly unit: V6xType;
   readonly level: number;
-  readonly startN: number;
+  startN: number;
   readonly unitHp: number;
   powerBase: number;
   readonly healPerMan: number;
@@ -79,6 +84,10 @@ interface LiveSquad {
   rootedUntil: number;
   burnUntil: number;
   burnPerVolley: number;
+  /** Still waiting for this cue. */
+  waiting?: RanksCue;
+  /** Divides as soon as it moves off. */
+  pincer?: true;
 }
 
 const BACKLINE_UNITS: ReadonlySet<V6xType> = new Set(['archer', 'sapper', 'hakim']);
@@ -456,6 +465,8 @@ function makeLiveSquad(
     wallDownUntil: 0,
     breachedUntil: 0,
     aimedReadyAt: cfg.rules.aimed.firstTick,
+    ...(cfg.rules.brain && input.cue ? { waiting: input.cue } : {}),
+    ...(cfg.rules.brain && input.pincer ? { pincer: input.pincer } : {}),
   };
 }
 
@@ -464,7 +475,8 @@ function quantizeSquad(u: LiveSquad, tick: number, cfg: BattleSimRanksConfig): C
     (u.routing ? RANKS_FLAG_ROUTING : 0) |
     (u.charge >= cfg.combat.chargeMin ? RANKS_FLAG_CHARGING : 0) |
     (u.rootedUntil > tick ? RANKS_FLAG_ROOTED : 0) |
-    (u.burnUntil > tick ? RANKS_FLAG_BURNING : 0);
+    (u.burnUntil > tick ? RANKS_FLAG_BURNING : 0) |
+    (u.waiting && !u.routing ? RANKS_FLAG_WAITING : 0);
   return [Math.round(u.x), Math.round(u.y), u.n, u.rows, Math.round(u.angle), Math.round(u.morale), flags];
 }
 
@@ -510,7 +522,8 @@ function buildSideResult(squads: readonly LiveSquad[]): {
   let totalMaxHp = 0;
   let totalHp = 0;
   let standingHp = 0;
-  const survivors: CombatV6Survivor[] = [];
+  // A squad that divided in battle comes home as one.
+  const home = new Map<number, { type: V6xType; level: number; hp: number; max: number }>();
 
   for (const s of squads) {
     const alive = s.n + s.escaped;
@@ -535,14 +548,21 @@ function buildSideResult(squads: readonly LiveSquad[]): {
     bt.lost += dead;
 
     if (alive > 0) {
-      survivors.push({
-        index: s.inputIndex,
-        type: s.unit,
-        level: s.level,
-        hpShare: Math.round((aliveHp / Math.max(1, s.maxHpTotal)) * 1000) / 1000,
-      });
+      const h = home.get(s.inputIndex) ?? { type: s.unit, level: s.level, hp: 0, max: 0 };
+      h.hp += aliveHp;
+      home.set(s.inputIndex, h);
     }
   }
+  for (const s of squads) {
+    const h = home.get(s.inputIndex);
+    if (h) h.max += s.maxHpTotal;
+  }
+  const survivors: CombatV6Survivor[] = [...home].map(([index, h]) => ({
+    index,
+    type: h.type,
+    level: h.level,
+    hpShare: Math.round((h.hp / Math.max(1, h.max)) * 1000) / 1000,
+  }));
 
   const byType: Record<V6xType, CombatV6TypeCount> = byTypeMap;
   const hpShare = totalMaxHp > 0 ? Math.round((totalHp / totalMaxHp) * 1000) / 1000 : 0;
@@ -610,6 +630,8 @@ export function simulateCombatRanks(
     y: Math.round(u.y),
     angle: Math.round(u.angle),
     ...(u.order !== undefined ? { order: u.order } : {}),
+    ...(u.waiting ? { cue: u.waiting } : {}),
+    ...(u.pincer ? { pincer: u.pincer } : {}),
   }));
 
   const allEvents: CombatRanksEvent[] = [];
@@ -744,17 +766,311 @@ export function simulateCombatRanks(
     allEvents.push(ev);
   };
 
+  /* ------------------------------------------------------------------ squads that think (trial) */
+  type Spot = { x: number; y: number };
+  const brain = rules.brain;
+  const foeOf = (u: LiveSquad, e: LiveSquad) => e.n > 0 && !e.routing && e.side !== u.side;
+  /** Fighting hand to hand right now. */
+  const engaged = (u: LiveSquad, all: readonly LiveSquad[]) =>
+    all.some(
+      (e) => foeOf(u, e) && (u.melee || e.melee) && gap(u, e, cfg) <= Math.max(14, u.melee ? u.reachBase : 0),
+    );
+  const routes: (Spot[] | null)[] = units.map(() => null);
+  const stuck = units.map(() => false);
+  const anchors = units.map((u) => ({ x: u.x, y: u.y, tick: 0 }));
+  /** Which wing a half of a divided squad took (0 = whole squad). */
+  const wingOf = units.map(() => 0);
+  const charges = units.map(() => 0);
+  const pullBack = units.map(() => ({ until: 0, x: 0, y: 0 }));
+  let contactAt = -1;
+
+  const planRoute = (i: number, maxLength: number): Spot[] | null => {
+    const u = units[i] as LiveSquad;
+    const hw = ranksSquadWidth(u, cfg) / 2;
+    const hd = ranksSquadDepth(u, cfg) / 2;
+    const others = units
+      .filter((o) => o !== u && o.n > 0)
+      .map((o) => ({
+        o,
+        x: o.x,
+        y: o.y,
+        w: hw + ranksSquadWidth(o, cfg) / 2,
+        d: hd + ranksSquadDepth(o, cfg) / 2,
+      }));
+    const foes = others.filter((b) => foeOf(u, b.o));
+    return findRoute({
+      from: u,
+      bounds: { x0: xMin + hw, x1: xMax - hw, y0: hd, y1: cfg.height - hd },
+      width: cfg.width,
+      height: cfg.height,
+      boxes: others,
+      maxLength,
+      ...(wingOf[i] ? { side: wingOf[i] as number } : {}),
+      goal: (x, y) => {
+        let best = Infinity;
+        for (const f of foes) {
+          if (boxGap(x, y, f) > u.reachBase + 6) continue;
+          const arc = arcOf(f.o, { x, y });
+          const price =
+            (arc === 'rear' ? 60 : arc === 'flank' ? 80 : 150) - (BACKLINE_UNITS.has(f.o.unit) ? 60 : 0);
+          if (price < best) best = price;
+        }
+        return best;
+      },
+    });
+  };
+
+  /** The squad opens in the middle; the new half is another squad from here on. */
+  const divide = (i: number, tick: number, tickEvents: CombatRanksEvent[]) => {
+    const u = units[i] as LiveSquad;
+    const r = radiansOf(u.angle);
+    const step = ranksSquadSpan(u.n, u.rows, cfg) / 4 + 2;
+    const away = Math.floor(u.n / 2);
+    const share = away / u.n;
+    const j = units.length;
+    const half: LiveSquad = {
+      ...u,
+      id: j,
+      n: away,
+      startN: Math.round(u.startN * share),
+      hp: u.hp * share,
+      maxHpTotal: u.maxHpTotal * share,
+      x: u.x + Math.cos(r) * step,
+      y: u.y + Math.sin(r) * step,
+    };
+    u.startN -= half.startN;
+    u.n -= away;
+    u.hp -= half.hp;
+    u.maxHpTotal -= half.maxHpTotal;
+    u.x -= Math.cos(r) * step;
+    u.y -= Math.sin(r) * step;
+    const right = half.x >= u.x ? 1 : -1;
+    if (u.pincer) {
+      delete u.pincer;
+      delete half.pincer;
+      u.order = right > 0 ? 'left' : 'right';
+      half.order = right > 0 ? 'right' : 'left';
+    }
+    units.push(half);
+    (u.side === 'attacker' ? atkSquads : defSquads).push(half);
+    logSquads.push({
+      ...(logSquads[i] as CombatRanksLogSquad),
+      id: j,
+      startN: away,
+      startRows: half.rows,
+      x: Math.round(half.x),
+      y: Math.round(half.y),
+      angle: Math.round(half.angle),
+      born: { tick, from: i },
+    });
+    guards.push(-1);
+    wings[i] = -right;
+    wings.push(right);
+    wingOf[i] = -right;
+    wingOf.push(right);
+    rounded.push(false);
+    movedDist.push(0);
+    indices.push(j);
+    routes.push(null);
+    stuck.push(stuck[i] as boolean);
+    anchors.push({ x: half.x, y: half.y, tick });
+    charges.push(charges[i] as number);
+    pullBack.push({ until: 0, x: 0, y: 0 });
+    const ev: CombatRanksEvent = {
+      tick,
+      kind: 'split',
+      side: u.side,
+      actor: i,
+      target: j,
+      x: Math.round((u.x + half.x) / 2),
+      y: Math.round((u.y + half.y) / 2),
+    };
+    tickEvents.push(ev);
+    allEvents.push(ev);
+  };
+
+  /** Before anyone moves: cues, squads told to divide, and squads stuck behind their own line. */
+  const think = (tick: number, tickEvents: CombatRanksEvent[]) => {
+    if (!brain) return;
+    const line = (u: LiveSquad) => u.n > 0 && u.melee;
+    if (
+      contactAt < 0 &&
+      units.some(
+        (u) => line(u) && !u.routing && units.some((e) => e.melee && foeOf(u, e) && gap(u, e, cfg) <= 14),
+      )
+    )
+      contactAt = tick;
+    for (let i = 0, count = units.length; i < count; i++) {
+      const u = units[i] as LiveSquad;
+      if (!u.n || u.routing) {
+        routes[i] = null;
+        continue;
+      }
+      if (u.waiting) {
+        const nearest = Math.min(...units.filter((e) => foeOf(u, e)).map((e) => gap(u, e, cfg)));
+        const called =
+          u.waiting === 'contact'
+            ? contactAt >= 0
+            : u.waiting === 'late'
+              ? contactAt >= 0 && tick >= contactAt + BATTLE_CUES.lateTicks
+              : u.waiting === 'near'
+                ? nearest <= BATTLE_CUES.nearRadius
+                : units.some(
+                    (f) =>
+                      f !== u &&
+                      f.side === u.side &&
+                      cfg.units[f.unit].melee &&
+                      (f.routing ||
+                        f.morale <= BATTLE_CUES.shakenMorale ||
+                        f.n <= f.startN * BATTLE_CUES.shakenShare),
+                  );
+        if (!called && nearest > BATTLE_CUES.selfDefence && tick < BATTLE_CUES.latest) {
+          anchors[i] = { x: u.x, y: u.y, tick };
+          continue;
+        }
+        delete u.waiting;
+        const ev: CombatRanksEvent = {
+          tick,
+          kind: 'go',
+          side: u.side,
+          actor: i,
+          x: Math.round(u.x),
+          y: Math.round(u.y),
+        };
+        tickEvents.push(ev);
+        allEvents.push(ev);
+      }
+      if (u.pincer) {
+        if (u.n >= 2 * cfg.minSquadSize) divide(i, tick, tickEvents);
+        else delete u.pincer;
+        continue;
+      }
+      if (tick % cfg.volleyEveryTicks !== 1) continue;
+      const seen = anchors[i] as { x: number; y: number; tick: number };
+      if (!u.melee || u.order === 'hold' || typeof u.order === 'object' || engaged(u, units)) {
+        stuck[i] = false;
+        routes[i] = null;
+        anchors[i] = { x: u.x, y: u.y, tick };
+        continue;
+      }
+      const role = brain.role[u.unit];
+      if (tick - seen.tick >= 2 * cfg.volleyEveryTicks) {
+        const could = (u.speedBase * (tick - seen.tick)) / 10;
+        if (tick > 24 && Math.hypot(u.x - seen.x, u.y - seen.y) < could * 0.5) stuck[i] = true;
+        anchors[i] = { x: u.x, y: u.y, tick };
+      }
+      // A friend is already fighting right in front: no way through there.
+      if (
+        role !== 'raider' &&
+        units.some((f) => {
+          if (f === u || !f.n || f.routing || f.side !== u.side || !f.melee) return false;
+          const d = bearing(u, f);
+          return (
+            d.front > 0 &&
+            gap(u, f, cfg) < 34 &&
+            Math.abs(d.side) < (ranksSquadSpan(f.n, f.rows, cfg) + ranksSquadSpan(u.n, u.rows, cfg)) / 2 &&
+            engaged(f, units)
+          );
+        })
+      )
+        stuck[i] = true;
+      if (!stuck[i]) continue;
+      if (!wingOf[i] && u.n >= brain.split.minMen && brain.split.roles.includes(role)) {
+        divide(i, tick, tickEvents);
+        routes[units.length - 1] = planRoute(units.length - 1, brain.detour[role]);
+      }
+      routes[i] = planRoute(i, brain.detour[role]);
+    }
+  };
+
+  /** What a squad likes or dislikes in an enemy, on top of the distance. */
+  const taste = (i: number, a: LiveSquad, j: number, b: LiveSquad, all: readonly LiveSquad[]): number => {
+    if (!brain) return 0;
+    if (isShooter(a)) {
+      const walled = b.wall && rules.shieldWall.blocks.includes(a.unit) && arcOf(b, a) === 'front';
+      return (walled ? brain.clearShot : 0) + (lockedWith(b, a.side, all) ? brain.clearShot : 0);
+    }
+    if (!a.melee || brain.role[a.unit] === 'raider') return 0;
+    const onIt = all.filter(
+      (f, k) =>
+        k !== i && k !== j && f.n > 0 && !f.routing && f.side === a.side && f.melee && gap(f, b, cfg) <= 14,
+    ).length;
+    return onIt >= 2 ? brain.crowded : 0;
+  };
+
+  /** Moves that come before the fight itself. Returns true when the squad has used its turn. */
+  const instinct = (
+    i: number,
+    a: LiveSquad,
+    tick: number,
+    all: readonly LiveSquad[],
+    steer: (i: number, dx: number, dy: number, step: number, turnRate: number) => number,
+    pinned: boolean,
+  ): boolean => {
+    if (!brain) return false;
+    const role = brain.role[a.unit];
+    const pull = pullBack[i] as { until: number; x: number; y: number };
+    const step = speedOf(a, tick) / 10;
+    if (role === 'raider') {
+      if (tick >= pull.until) return false;
+      (units[i] as LiveSquad).charge = 0;
+      movedDist[i] = steer(i, a.x - pull.x || 1, a.y - pull.y || 1, step, 60);
+      return true;
+    }
+    if ((role !== 'shooter' && role !== 'healer') || a.melee || a.waiting || pinned || a.order === 'hold')
+      return false;
+    if (tick % cfg.volleyEveryTicks === 0) return false;
+    const line = all.filter(
+      (f) => f.n > 0 && !f.routing && f.side === a.side && f.melee && brain.role[f.unit] !== 'raider',
+    );
+    const nearest = (p: Spot, list: readonly LiveSquad[]) =>
+      list.reduce<LiveSquad | undefined>(
+        (best, f) =>
+          !best || Math.hypot(f.x - p.x, f.y - p.y) < Math.hypot(best.x - p.x, best.y - p.y) ? f : best,
+        undefined,
+      );
+    const back = a.side === 'attacker' ? 1 : -1;
+    const foe = all.find((e) => foeOf(a, e) && e.melee && gap(a, e, cfg) < brain.fallBack);
+    if (foe) {
+      const away = Math.max(1, Math.hypot(a.x - foe.x, a.y - foe.y));
+      let gx = (a.x - foe.x) / away;
+      let gy = (a.y - foe.y) / away;
+      const friend = nearest(a, line);
+      if (friend) {
+        const reach = Math.max(1, Math.hypot(friend.x - foe.x, friend.y - foe.y));
+        const tx = friend.x + ((friend.x - foe.x) / reach) * 62 - a.x;
+        const ty = friend.y + ((friend.y - foe.y) / reach) * 62 - a.y;
+        const len = Math.max(1, Math.hypot(tx, ty));
+        gx += tx / len;
+        gy += ty / len;
+      }
+      movedDist[i] = steer(i, gx, gy, step, 0);
+      return true;
+    }
+    if (role === 'healer' && brain.healerFollows) {
+      const hurt = line
+        .filter((f) => engaged(f, all))
+        .sort((p, q) => p.hp / p.maxHpTotal - q.hp / q.maxHpTotal)[0];
+      if (hurt && gap(a, hurt, cfg) > reachOf(a) * 0.6) {
+        movedDist[i] = steer(i, hurt.x - a.x, hurt.y + back * 60 - a.y, step, 20);
+        return true;
+      }
+    }
+    return false;
+  };
+
   const indices = units.map((_, i) => i);
   let lastTick = 0;
 
   if (atkSquads.length > 0 && defSquads.length > 0) {
     for (let tick = 1; tick <= cfg.maxTicks; tick++) {
       lastTick = tick;
+      const tickEvents: CombatRanksEvent[] = [];
+      if (brain) think(tick, tickEvents);
       const tactics: (string | null)[] = units.map(() => null);
       const delta = units.map(() => 0);
       const moraleDelta = units.map(() => 0);
       const shots: [number, number][] = [];
-      const tickEvents: CombatRanksEvent[] = [];
 
       // Snapshot previous-tick poses for simultaneous targeting/volleys, while next poses update sequentially.
       const prev = units.map((u) => ({ ...u }));
@@ -787,8 +1103,17 @@ export function simulateCombatRanks(
         ) {
           return false;
         }
-        if (units.some((other) => other !== moving && other.n > 0 && gap(candidate, other, cfg) < 1))
-          return false;
+        const touches = (other: LiveSquad) => {
+          if (other === moving || other.n <= 0 || gap(candidate, other, cfg) >= 1) return false;
+          // Two halves of one squad start shoulder to shoulder: they may step apart.
+          return !(
+            brain &&
+            gap(moving, other, cfg) < 1 &&
+            Math.hypot(candidate.x - other.x, candidate.y - other.y) >
+              Math.hypot(moving.x - other.x, moving.y - other.y)
+          );
+        };
+        if (units.some(touches)) return false;
         moving.x = candidate.x;
         moving.y = candidate.y;
         moving.angle = candidate.angle;
@@ -900,6 +1225,13 @@ export function simulateCombatRanks(
               arcOf(a, e) === 'front',
           );
 
+        if (a.waiting) {
+          movedDist[i] = 0;
+          moving.charge = 0;
+          // Shooters keep shooting from where they stand; everyone else waits.
+          if (a.melee) continue;
+        }
+
         let target = -1;
         let best = Infinity;
         const wardIdx = guards[i] ?? -1;
@@ -999,6 +1331,7 @@ export function simulateCombatRanks(
                 score -= 45 + 45 * (1 - b.n / b.startN);
               }
             }
+            if (brain) score += taste(i, a, j, b, prev);
             const facing = bearing(a, b);
             score -= (28 * facing.front) / Math.max(1, Math.hypot(facing.front, facing.side));
           }
@@ -1032,6 +1365,8 @@ export function simulateCombatRanks(
           rounded[i] = true;
         }
         const riding = flank && !rounded[i] && distance > 22 && !pinnedAny;
+
+        if (brain && !snared && instinct(i, a, tick, prev, steer, pinnedAny)) continue;
 
         // Set spears: stand and face cavalry that is charging in, instead of chasing other targets.
         if (rules.spearSet.radius > 0 && a.unit === 'halberdier' && !pinnedFront) {
@@ -1117,6 +1452,15 @@ export function simulateCombatRanks(
           const fordY = a.y < waterSpec.yMin ? waterSpec.yMin + 12 : waterSpec.yMax - 12;
           dx = fordX - a.x;
           dy = fordY - a.y;
+        }
+
+        if (a.waiting) continue;
+        const way = routes[i];
+        if (way?.length) {
+          while (way.length > 1 && Math.hypot((way[0] as Spot).x - a.x, (way[0] as Spot).y - a.y) < 9)
+            way.shift();
+          dx = (way[0] as Spot).x - a.x;
+          dy = (way[0] as Spot).y - a.y;
         }
 
         const step = speedOf(a, tick) / 10;
@@ -1438,6 +1782,14 @@ export function simulateCombatRanks(
 
           if (chargeVal >= cfg.combat.chargeMin && (a.unit === 'cavalry' || a.unit === 'swordsman')) {
             nextA.charge = 0;
+            if (
+              brain?.role[a.unit] === 'raider' &&
+              (charges[i] as number) < brain.recharge.times &&
+              b.morale >= brain.recharge.minTargetMorale
+            ) {
+              charges[i] = (charges[i] as number) + 1;
+              pullBack[i] = { until: tick + brain.recharge.ticks, x: b.x, y: b.y };
+            }
             const baseShock =
               a.unit === 'cavalry'
                 ? arc !== 'front' || !cfg.units[b.unit].melee
@@ -1699,6 +2051,21 @@ export function simulateCombatRanks(
     }
   }
 
+  // Squads born in the battle stand empty in the frames before their birth.
+  const padded = frames.map((f) =>
+    f.squads.length === units.length
+      ? f
+      : {
+          ...f,
+          squads: units.map((_, i): CombatRanksFrameSquad => {
+            const own = f.squads[i];
+            if (own) return own;
+            const s = logSquads[i] as CombatRanksLogSquad;
+            return [s.x, s.y, 0, s.startRows, s.angle, 100, 0];
+          }),
+        },
+  );
+
   const atkBuilt = buildSideResult(atkSquads);
   const defBuilt = buildSideResult(defSquads);
 
@@ -1757,7 +2124,7 @@ export function simulateCombatRanks(
     height: cfg.height,
     defenderFortLevel: fortLevel,
     squads: logSquads,
-    frames,
+    frames: padded,
     events: allEvents,
     summary,
     ...(loadout && (loadout.attackerRelic || loadout.defenderRelic || loadout.defenderTrap)
@@ -1768,6 +2135,47 @@ export function simulateCombatRanks(
   return { result: summary, log };
 }
 
+/** What became of the squads that were given a cue or told to divide (battle trial): only recorded facts. */
+function planOutcome(log: CombatRanksLog, side: V6xSideId): string[] {
+  const lines: { text: string; weight: number }[] = [];
+  log.squads.forEach((s, i) => {
+    if (s.side !== side || s.born || (!s.cue && !s.pincer)) return;
+    const name = V6_UNIT_NAMES[s.unit].nameAr;
+    const mine = new Set([i, ...log.squads.filter((h) => h.born?.from === i).map((h) => h.id)]);
+    const own = log.events.filter((e) => e.actor !== undefined && mine.has(e.actor));
+    const go = s.cue ? own.find((e) => e.kind === 'go') : undefined;
+    const sides = own.filter((e) => e.kind === 'flank' || e.kind === 'rear' || e.kind === 'charge').length;
+    const struck = log.frames.some((f) =>
+      f.shots?.some(([from]) => mine.has(from) && (!go || f.tick >= go.tick)),
+    );
+    const at = go ? `${name} اتحرك في الثانية ${Math.round(go.tick / 10)}` : name;
+    // Its last rout had no rally after it: these men ran, they were not all cut down.
+    const broke = [...mine].some(
+      (k) =>
+        log.events.filter((e) => e.actor === k && (e.kind === 'rout' || e.kind === 'rally')).at(-1)?.kind ===
+        'rout',
+    );
+    const fell = [...mine].every((k) => (log.frames.at(-1)?.squads[k]?.[2] ?? 0) === 0);
+    if (s.cue && !go) {
+      const end = broke
+        ? 'انهار وهرب وهو لسه مستني'
+        : fell
+          ? 'اتقتل وهو لسه مستني'
+          : 'فضل مستني لحد ما المعركة خلصت';
+      lines.push({ text: `${name} ${end}`, weight: 90 });
+    } else if (sides) lines.push({ text: `${at} وضرب من الجنب والخلف ${sides} مرات`, weight: 50 + sides });
+    else if (struck) lines.push({ text: `${at} وضرب من قدام بس`, weight: 10 });
+    else {
+      const end = broke ? 'وانهار وهرب قبل ما يضرب' : fell ? 'واتقتل قبل ما يوصل' : 'ومالحقش يضرب';
+      lines.push({ text: `${at} ${end}`, weight: 80 });
+    }
+  });
+  return lines
+    .sort((a, b) => b.weight - a.weight)
+    .slice(0, 2)
+    .map((l) => l.text);
+}
+
 /**
  * Pure factual Egyptian Arabic reasons from a Tactical Ranks log ("ليه كسبت / ليه خسرت").
  * Strictly observed counts/events from the stored log — zero advice or speculation.
@@ -1775,7 +2183,7 @@ export function simulateCombatRanks(
 export function whyBattleRanks(log: CombatRanksLog, perspective: V6xSideId = 'attacker'): string[] {
   const me = log.summary.breakdown[perspective];
   const opp = log.summary.breakdown[perspective === 'attacker' ? 'defender' : 'attacker'];
-  const lines: string[] = [];
+  const lines: string[] = planOutcome(log, perspective);
 
   if (opp.routs > 0) lines.push(`انهارت معنويات ${opp.routs} فرق للعدو وهربت`);
   if (me.routs > 0) lines.push(`انهارت معنويات ${me.routs} فرق من جيشك`);

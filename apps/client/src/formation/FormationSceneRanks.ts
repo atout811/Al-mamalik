@@ -18,6 +18,7 @@ import {
   type CountsV6,
   type FormationKind,
   type RanksFormationSquad,
+  type RanksCue,
   type RanksOrder,
   type RanksQuickPlanId,
   type RanksReshapeMode,
@@ -41,6 +42,7 @@ import { play } from '../ui/sound.ts';
 import { loadTsAssets, registerTsAnimations } from '../ui/tsAssets.ts';
 import { loadCharacterArt } from './characterArt.ts';
 import { countersLine } from './countersText.ts';
+import { CUES, planSentence } from './planText.ts';
 import { createFieldCanvas, SoldierLayer } from '../replayV6/soldierArt.ts';
 import { drawFighterToken } from './fighterToken.ts';
 import {
@@ -59,7 +61,9 @@ import {
   reserveOf,
   reshapeDraftSquad,
   sameDraftV6,
+  setSquadCue,
   setSquadOrder,
+  setSquadPincer,
   splitDraftSquad,
   squadAtPoint,
   squadDepthRanks,
@@ -109,6 +113,12 @@ export interface FormationSceneRanksOpts {
     readonly text: () => string;
     readonly focus: () => { squad: number; to: { x: number; y: number } } | 'start';
     readonly onSkip: () => void;
+  };
+  /** Battle trial: ready plans of its own, a "when" row for each squad and the divide-in-two order. */
+  readonly planner?: {
+    readonly plans: readonly { readonly id: string; readonly nameAr: string; readonly hintAr: string }[];
+    readonly onPlan: (id: string) => void;
+    readonly active: () => string | null;
   };
   readonly onTrapMove?: (x: number, y: number) => void;
   readonly onOpenTrapMenu?: () => void;
@@ -160,6 +170,9 @@ export class FormationSceneRanks extends Phaser.Scene {
   private selected = 0;
   private pickProtect = false;
   private showReserve = false;
+  private get actionsH(): number {
+    return ACTIONS_H + (this.opts.planner ? 42 : 0);
+  }
   private activePlan: RanksQuickPlanId | null = null;
   private drag: DragState | null = null;
   private modalOpen = false;
@@ -240,6 +253,8 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.waiting = !this.opts.roster();
     this.draft = this.opts.draft();
     if (this.draft.squads.length === 0) this.selected = -1;
+    // After a trial plan nothing is selected, so the strip can explain the plan.
+    else if (this.selected < 0 && this.opts.planner?.active()) this.selected = -1;
     else if (this.selected < 0 || this.selected >= this.draft.squads.length) this.selected = 0;
     this.rebuildLayout();
     this.redrawField();
@@ -377,17 +392,17 @@ export class FormationSceneRanks extends Phaser.Scene {
     bg.fillStyle(0x2b2118, 1).fillRect(0, 0, this.w, HEADER_H + PLANS_H);
     bg.fillStyle(0x2b2118, 1).fillRect(
       0,
-      this.h - (ACTIONS_H + NOTE_H + FOOTER_H),
+      this.h - (this.actionsH + NOTE_H + FOOTER_H),
       this.w,
-      ACTIONS_H + NOTE_H + FOOTER_H,
+      this.actionsH + NOTE_H + FOOTER_H,
     );
     bg.lineStyle(1, 0x5c422c, 1)
       .lineBetween(0, HEADER_H + PLANS_H, this.w, HEADER_H + PLANS_H)
       .lineBetween(
         0,
-        this.h - (ACTIONS_H + NOTE_H + FOOTER_H),
+        this.h - (this.actionsH + NOTE_H + FOOTER_H),
         this.w,
-        this.h - (ACTIONS_H + NOTE_H + FOOTER_H),
+        this.h - (this.actionsH + NOTE_H + FOOTER_H),
       );
 
     // Close button (top-left)
@@ -437,7 +452,17 @@ export class FormationSceneRanks extends Phaser.Scene {
       tone?: 'gold' | 'teal' | 'dark';
       onTap: () => void;
     }[] = [
-      ...RANKS_QUICK_PLANS.map((p) => ({
+      ...(this.opts.planner?.plans ?? []).map((p) => ({
+        label: p.nameAr,
+        active: this.opts.planner?.active() === p.id,
+        onTap: () => {
+          this.pickProtect = false;
+          this.selected = -1;
+          play('tap');
+          this.opts.planner?.onPlan(p.id);
+        },
+      })),
+      ...(this.opts.planner ? [] : RANKS_QUICK_PLANS).map((p) => ({
         label: p.nameAr,
         active: this.activePlan === p.id,
         onTap: () => {
@@ -446,7 +471,9 @@ export class FormationSceneRanks extends Phaser.Scene {
           this.opts.onQuickPlan(p.id);
         },
       })),
-      { label: 'قوالب', tone: 'gold', onTap: () => this.opts.onTemplates() },
+      ...(this.opts.planner
+        ? []
+        : [{ label: 'قوالب', tone: 'gold' as const, onTap: () => this.opts.onTemplates() }]),
       { label: 'جرّب', tone: 'teal', onTap: () => this.opts.onPreview() },
     ];
     const gap = 4;
@@ -464,7 +491,7 @@ export class FormationSceneRanks extends Phaser.Scene {
 
     // Compute board rect keeping exact 400:540 vertical aspect ratio
     const topY = HEADER_H + PLANS_H + 4;
-    const bottomY = this.h - (ACTIONS_H + NOTE_H + FOOTER_H) - 4;
+    const bottomY = this.h - (this.actionsH + NOTE_H + FOOTER_H) - 4;
     const availH = Math.max(160, bottomY - topY);
     const availW = this.cw - 12;
     const scale = Math.min(availW / BATTLE_SIM_RANKS.width, availH / BATTLE_SIM_RANKS.height);
@@ -520,7 +547,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     }
 
     // Bottom Contextual Actions Panel (2 compact rows)
-    const actTop = this.h - (ACTIONS_H + NOTE_H + FOOTER_H) + 5;
+    const actTop = this.h - (this.actionsH + NOTE_H + FOOTER_H) + 5;
     const activeSq = this.selected >= 0 ? this.draft.squads[this.selected] : undefined;
 
     if (this.showReserve && roster) {
@@ -565,7 +592,7 @@ export class FormationSceneRanks extends Phaser.Scene {
       const orders: { label: string; active: boolean; onTap: () => void }[] = [
         {
           label: 'تلقائي',
-          active: !!activeSq && !activeSq.order && !this.pickProtect,
+          active: !!activeSq && !activeSq.order && !activeSq.pincer && !this.pickProtect,
           onTap: () => this.applyOrder(undefined),
         },
         {
@@ -588,6 +615,24 @@ export class FormationSceneRanks extends Phaser.Scene {
           active: activeSq?.order === 'right' && !this.pickProtect,
           onTap: () => this.applyOrder('right'),
         },
+        ...(this.opts.planner
+          ? [
+              {
+                label: 'كماشة',
+                active: !!activeSq?.pincer && !this.pickProtect,
+                onTap: () => {
+                  if (activeSq && activeSq.count < FORMATION_V6.minSquadSize * 2) {
+                    this.toast(refusalText('min_squad'), 'info');
+                    return;
+                  }
+                  if (this.selected < 0) return;
+                  this.pickProtect = false;
+                  play('tap');
+                  this.commitDraft(setSquadPincer(this.draft, this.selected));
+                },
+              },
+            ]
+          : []),
         {
           label: 'احمي',
           active: this.pickProtect || (typeof activeSq?.order === 'object' && !!activeSq.order),
@@ -614,7 +659,17 @@ export class FormationSceneRanks extends Phaser.Scene {
     }
 
     // Row 2: Squad count -5/+5, Split, Disband, Reserve toggle, and optional Trap picker
-    const row2Y = actTop + 42;
+    if (this.opts.planner) {
+      const cw = Math.floor((this.cw - 16 - 4 * (CUES.length - 1)) / CUES.length);
+      CUES.forEach((it, idx) => {
+        this.chip(this.cx0 + this.cw - 8 - cw - idx * (cw + 4), actTop + 42, cw, 36, it.label, {
+          active: !!activeSq && activeSq.cue === it.cue,
+          disabled: !activeSq,
+          onTap: () => this.applyCue(it.cue),
+        });
+      });
+    }
+    const row2Y = actTop + this.actionsH - ACTIONS_H + 42;
     const resCount = roster ? totalReserveCount(this.draft, roster) : 0;
     const trapSt = this.opts.trapState?.();
     const row2Items: {
@@ -708,10 +763,13 @@ export class FormationSceneRanks extends Phaser.Scene {
     const fortLv = this.opts.fortLevel();
     const noteText = this.pickProtect
       ? 'دوس على الفرقة اللي عايز تحميها'
-      : this.opts.note() ||
-        (fortLv > 0 && this.opts.kind === 'defence'
-          ? `حصن مستوى ${arDigits(fortLv)}: +${arDigits(fortLv * 10)}% تماسك معنويات للدفاع`
-          : this.opts.templateLabel() || 'اسحب الفرقة لتحريكها، والمقابض للتدوير والعرض والعمق');
+      : this.opts.planner && activeSq
+        ? planSentence(activeSq)
+        : this.opts.planner?.plans.find((p) => p.id === this.opts.planner?.active())?.hintAr ||
+          this.opts.note() ||
+          (fortLv > 0 && this.opts.kind === 'defence'
+            ? `حصن مستوى ${arDigits(fortLv)}: +${arDigits(fortLv * 10)}% تماسك معنويات للدفاع`
+            : this.opts.templateLabel() || 'اسحب الفرقة لتحريكها، والمقابض للتدوير والعرض والعمق');
     const strip = (y: number, text: string, color: string, bold = false) => {
       const obj = this.addUi(
         kitText(this, this.cx0 + this.cw / 2, y, text, { size: 12, color, bold, align: 'center' })
@@ -764,8 +822,8 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   /** Training battle footer: Sanad's line, the start button, and the way out. */
   private buildCoach(coach: NonNullable<FormationSceneRanksOpts['coach']>) {
-    const top = this.h - (ACTIONS_H + NOTE_H + FOOTER_H) + 6;
-    const boxH = ACTIONS_H + NOTE_H - 10;
+    const top = this.h - (this.actionsH + NOTE_H + FOOTER_H) + 6;
+    const boxH = this.actionsH + NOTE_H - 10;
     const x = this.cx0 + 8;
     const w = this.cw - 16;
     const box = this.addUi(this.add.graphics().setDepth(20));
@@ -859,6 +917,12 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.activePlan = null;
     play('tap');
     this.commitDraft(setSquadOrder(this.draft, this.selected, order));
+  }
+
+  private applyCue(cue: RanksCue | undefined) {
+    if (this.selected < 0) return;
+    play('tap');
+    this.commitDraft(setSquadCue(this.draft, this.selected, cue));
   }
 
   private nudgeCount(delta: number) {
@@ -1164,6 +1228,8 @@ export class FormationSceneRanks extends Phaser.Scene {
         planning: true,
         showOrders: this.pickProtect,
         ...(s.order !== undefined ? { order: s.order } : {}),
+        ...(s.cue !== undefined ? { cue: s.cue } : {}),
+        ...(s.pincer ? { pincer: s.pincer } : {}),
         clip: 'idle',
         timeMs: 0,
         phase: 0,

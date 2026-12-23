@@ -3,6 +3,7 @@
  * Up to 100v100 soldiers in 1–8 squads on a 400×540 vertical battlefield with 4 hybrid spatial terrains.
  * All balance numbers live here (Architecture Rule 7).
  */
+import type { RanksBrain } from './battleBrain.ts';
 import type { V6xTerrain, V6xType } from './battleSimHex.ts';
 
 export interface RanksUnitStats {
@@ -118,6 +119,8 @@ export interface RanksRules {
   readonly tieByHpShare: boolean;
   /** Both sides sidestep obstacles the same way in their own frame (exact 180-degree symmetry). */
   readonly mirroredDetours: boolean;
+  /** Squads that think by role, divide and wait for a cue (battle trial only). */
+  readonly brain?: RanksBrain;
 }
 
 /** The first rules: exactly the behaviour of `sim_version: 13` as released. */
@@ -314,7 +317,7 @@ type Widen<T> = T extends number
       : { readonly [K in keyof T]: Widen<T[K]> };
 
 export type BattleSimRanksConfig = Omit<Widen<typeof BATTLE_SIM_RANKS_V13>, 'simVersion' | 'rules'> & {
-  readonly simVersion: 13 | 14;
+  readonly simVersion: 13 | 14 | 15;
   readonly rules: RanksRules;
 };
 

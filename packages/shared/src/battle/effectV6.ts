@@ -64,7 +64,9 @@ export const isCombatRanksLog = (l: unknown): l is CombatRanksLog =>
   !!l &&
   typeof l === 'object' &&
   ((l as { sim_version?: unknown }).sim_version === 13 ||
-    (l as { sim_version?: unknown }).sim_version === 14) &&
+    (l as { sim_version?: unknown }).sim_version === 14 ||
+    // Battle trial.
+    (l as { sim_version?: unknown }).sim_version === 15) &&
   Array.isArray((l as { frames?: unknown }).frames) &&
   Array.isArray((l as { squads?: unknown }).squads);
 

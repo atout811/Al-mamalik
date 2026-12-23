@@ -141,7 +141,8 @@ export function buildCasualtyTimeline(log: CombatRanksLog): CasualtyTimeline {
     }
   }
   const epochs: Epoch[][] = log.squads.map((s) => [
-    { tick: 0, order: Array.from({ length: s.startN }, (_, i) => i) },
+    // A squad born in battle is empty until its birth.
+    { tick: 0, order: s.born ? [] : Array.from({ length: s.startN }, (_, i) => i) },
   ]);
   const corpses: Corpse[] = [];
   const fledAt: (number | null)[] = log.squads.map(() => null);
@@ -153,6 +154,16 @@ export function buildCasualtyTimeline(log: CombatRanksLog): CasualtyTimeline {
       const snap = frame.squads[i];
       if (!snap) continue;
       const [x, y, n, rows, angle, , flags] = snap;
+      if (meta.born && nth(epochs, i).length === 1) {
+        if (n > 0)
+          nth(epochs, i).push({ tick: frame.tick, order: Array.from({ length: meta.startN }, (_, f) => f) });
+      }
+      for (const [k, half] of log.squads.entries()) {
+        // The men who left for the other half walk away; they did not fall.
+        if (half.born?.from !== i || half.born.tick !== frame.tick || k === i) continue;
+        const whole = (nth(epochs, i).at(-1) as Epoch).order;
+        nth(epochs, i).push({ tick: frame.tick, order: whole.slice(0, whole.length - half.startN) });
+      }
       const last = nth(epochs, i).at(-1) as Epoch;
       const have = last.order.length;
       const routing = (flags & RANKS_FLAG_ROUTING) !== 0 || nth(wasRouting, i);
@@ -303,4 +314,13 @@ export function declutterLabels(
     }
     placed.push(box);
   }
+}
+
+/** At most two moments worth slowing down for: the first charge home and the rout that starts the end. */
+export function turningPoints(log: CombatRanksLog): number[] {
+  const first = log.events.find((e) => e.kind === 'charge' || e.kind === 'breach');
+  const rout = log.events.find((e) => e.kind === 'rout' && e.side !== log.summary.winner);
+  return [first, rout]
+    .flatMap((e) => (e ? [e.tick] : []))
+    .filter((t, i, all) => i === 0 || t - (all[0] as number) > 12);
 }

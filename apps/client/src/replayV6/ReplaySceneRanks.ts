@@ -12,6 +12,7 @@ import {
   RANKS_FLAG_CHARGING,
   RANKS_FLAG_ROOTED,
   RANKS_FLAG_ROUTING,
+  RANKS_FLAG_WAITING,
   inTreesRanks,
   inWaterRanks,
   squadDepthRanks,
@@ -40,6 +41,7 @@ import {
   rankOfSlot,
   rowsFor,
   slotLocal,
+  turningPoints,
   viewFor,
   type CameraView,
   type CasualtyTimeline,
@@ -117,6 +119,8 @@ const EVENT_STYLE: Partial<Record<RanksEventKind, PillStyle & { text: string; ri
   breach: { text: 'الجدار اتكسر', fg: '#2b1808', bg: '#ff9a62', ring: 0xffc49a },
   aimed: { text: 'تصويب دقيق', fg: '#2b1808', bg: '#ffe78a', ring: 0xfff3b0 },
   noammo: { text: 'طلّعوا السكاكين', fg: '#fff7db', bg: '#5c4634', ring: 0xd8c298 },
+  split: { text: 'اتقسموا!', fg: '#f4fffd', bg: '#0b5854', ring: 0x8ff3ff },
+  go: { text: 'دلوقتي!', fg: '#2b1808', bg: '#f2c14e', ring: 0xffe484 },
   potburst: { text: 'الجرار ولّعت فيهم', fg: '#fff5eb', bg: '#d2491a', ring: 0xff9138 },
 };
 
@@ -206,6 +210,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private glows: Phaser.GameObjects.Image[] = [];
   private pills: Phaser.GameObjects.Image[] = [];
   private timeline!: CasualtyTimeline;
+  /** Squads that appeared this frame: their men stand in place at once. */
+  private readonly fresh = new Set<number>();
 
   private view: CameraView = FULL_VIEW;
   private goal: CameraView = FULL_VIEW;
@@ -225,6 +231,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private paused = false;
   private heardEventIdx = 0;
   private still = false;
+  /** Ticks of the few moments shown in slow motion (battle trial). */
+  private slowAt: number[] = [];
   private snap = true;
 
   constructor(
@@ -260,6 +268,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const lastFrame = this.opts.log.frames.at(-1);
     this.durationMs = Math.max(BATTLE_SIM_RANKS.tickMs, (lastFrame?.tick ?? 1) * BATTLE_SIM_RANKS.tickMs);
     this.timeline = buildCasualtyTimeline(this.opts.log);
+    this.slowAt = this.opts.log.sim_version === 15 ? turningPoints(this.opts.log) : [];
 
     // Compute centered 400:540 battlefield rect
     const availW = Math.min(480, this.w - 12);
@@ -711,7 +720,9 @@ export class ReplaySceneRanks extends Phaser.Scene {
     }
     if (this.mode === 'play') {
       if (this.paused) return;
-      this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4);
+      const at = this.simT / BATTLE_SIM_RANKS.tickMs;
+      const slow = !this.still && this.slowAt.some((t) => at >= t - 3 && at <= t + 5);
+      this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4) * (slow ? 0.4 : 1);
       this.processAudio();
       if (this.simT >= this.durationMs) {
         this.simT = this.durationMs;
@@ -774,8 +785,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const clock = this.still ? 0 : this.simT + this.endT;
     const ease =
       this.snap || this.still ? 1 : 1 - Math.exp(-(dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4)) / 260);
-    for (let i = 0; i < this.squads.length; i++) this.drawSquad(i, tick, clock, ease, winner);
+    for (let i = 0; i < this.squads.length; i++)
+      this.drawSquad(i, tick, clock, this.fresh.has(i) ? 1 : ease, winner);
+    this.fresh.clear();
     this.snap = false;
+    this.drawIntent(tick);
 
     this.drawCorpses(tick);
     this.drawVolleys(lo, tick);
@@ -797,12 +811,15 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const alpha = f1.tick === f0.tick ? 0 : Math.max(0, Math.min(1, (tick - f0.tick) / span));
     for (let i = 0; i < this.squads.length; i++) {
       const s = nth(this.squads, i);
-      const a = nth(f0.squads, i);
-      const b = f1.squads[i] ?? a;
+      const b = f1.squads[i] ?? nth(f0.squads, i);
+      // Nobody walks across the field from an empty place.
+      const a = nth(f0.squads, i)[2] > 0 ? nth(f0.squads, i) : b;
+      const wasEmpty = s.n === 0;
       // Before the first keyframe the squads stand as deployed.
       const epochs = nth(this.timeline.epochs, i);
       s.order = nth(epochs, epochAt(epochs, tick)).order;
       s.n = s.order.length;
+      if (wasEmpty && s.n > 0) this.fresh.add(i);
       s.rows = rowsFor(Math.max(1, s.n), a[3]);
       s.x = a[0] + (b[0] - a[0]) * alpha;
       s.y = a[1] + (b[1] - a[1]) * alpha;
@@ -876,6 +893,10 @@ export class ReplaySceneRanks extends Phaser.Scene {
       if (inWaterRanks(s.x, s.y, terrain)) {
         const rip = this.still ? 0.45 : (this.simT / 850 + i * 0.27) % 1;
         this.ring(s.x, s.y + 4, width * 0.88 + rip * 20, depth * 0.76 + rip * 14, 0xb0f4ff, (1 - rip) * 0.72);
+      }
+      if (s.flags & RANKS_FLAG_WAITING && !this.still) {
+        const breath = 0.35 + 0.25 * Math.sin(this.simT / 260);
+        this.ring(s.x, s.y + 2, width + 16, depth + 14, 0xf2c14e, breath);
       }
       if (routing || burning || s.flags & RANKS_FLAG_ROOTED) {
         this.ring(
@@ -974,6 +995,41 @@ export class ReplaySceneRanks extends Phaser.Scene {
       sp.setAlpha(routing ? 0.78 : 1);
       if (burning) sp.setTint(0xffb27a);
       else sp.clearTint();
+    }
+  }
+
+  /** An arrow on the ground for a squad that just moved off on its cue or divided: where it is heading. */
+  private drawIntent(tick: number) {
+    const log = this.opts.log;
+    if (log.sim_version !== 15) return;
+    for (const e of log.events) {
+      if (e.tick > tick) break;
+      const age = (tick - e.tick) / 26;
+      if (age > 1 || (e.kind !== 'go' && e.kind !== 'split')) continue;
+      for (const k of e.kind === 'split' ? [e.actor, e.target] : [e.actor]) {
+        const s = k === undefined ? undefined : this.squads[k];
+        if (!s || k === undefined || s.n <= 0) continue;
+        const path = log.frames
+          .filter((f) => f.tick >= tick && f.tick <= e.tick + 45 && f.tick % 8 === 0)
+          .map((f) => f.squads[k])
+          .filter((p) => p !== undefined && p[2] > 0);
+        const end = path.at(-1);
+        if (!end || Math.hypot(end[0] - s.x, end[1] - s.y) < 26) continue;
+        this.fxG.lineStyle(4, s.side === 'attacker' ? 0x8ff3ff : 0xffa08f, 0.75 * (1 - age));
+        this.fxG.beginPath();
+        this.fxG.moveTo(s.x, s.y);
+        for (const p of path) if (p) this.fxG.lineTo(p[0], p[1]);
+        this.fxG.strokePath();
+        const before = path.at(-2) ?? [s.x, s.y];
+        const dir = Math.atan2(end[1] - before[1], end[0] - before[0]);
+        for (const turn of [2.5, -2.5])
+          this.fxG.lineBetween(
+            end[0],
+            end[1],
+            end[0] + Math.cos(dir + turn) * 13,
+            end[1] + Math.sin(dir + turn) * 13,
+          );
+      }
     }
   }
 

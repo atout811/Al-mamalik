@@ -15,7 +15,12 @@ import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
 import { ALL_TRAP_IDS, LOADOUT_V12 } from '../config/loadoutV12.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
 import { ranksSquadDepth, ranksSquadWidth } from '../battle/ranks/sim.ts';
-import type { CombatRanksSquadInput, CombatRanksTrapPlacement, RanksOrder } from '../battle/ranks/types.ts';
+import type {
+  CombatRanksSquadInput,
+  CombatRanksTrapPlacement,
+  RanksCue,
+  RanksOrder,
+} from '../battle/ranks/types.ts';
 import {
   LinkTemplateCommand,
   cleanCountsV6,
@@ -58,6 +63,9 @@ export interface RanksFormationSquad {
   /** Facing in degrees (0 = north/forward), normalized 0..359. */
   readonly angle?: number | undefined;
   readonly order?: RanksOrder | undefined;
+  /** When the squad moves off; battle trial only, never stored. */
+  readonly cue?: RanksCue | undefined;
+  readonly pincer?: true | undefined;
 }
 
 export interface RanksTemplateSquad {
@@ -805,6 +813,8 @@ export function toCombatRanksSide(
     y: s.y,
     ...(s.angle !== undefined ? { angle: s.angle } : {}),
     ...(s.order !== undefined ? { order: s.order } : {}),
+    ...(s.cue !== undefined ? { cue: s.cue } : {}),
+    ...(s.pincer ? { pincer: s.pincer } : {}),
   }));
 }
 

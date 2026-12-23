@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   autoFormationRanks,
+  BATTLE_SIM_TRIAL,
   RANKS_COUNTERS,
   simulateCombatRanks,
   toCombatRanksSide,
+  trialFormation,
   V6X_TYPES,
   type CountsV6,
 } from '@mamalik/shared';
@@ -20,6 +22,7 @@ import {
   FULL_VIEW,
   rankOfSlot,
   slotLocal,
+  turningPoints,
   viewFor,
 } from './ranksLayout.ts';
 import { recolorTealToRed } from '../formation/characterArt.ts';
@@ -162,5 +165,40 @@ describe('counters and team cloth', () => {
     recolorTealToRed(px);
     expect(nth(px, 0)).toBeGreaterThan(nth(px, 1) * 2);
     expect([...px.slice(4)]).toEqual([214, 150, 105, 255, 150, 150, 160, 255]);
+  });
+});
+
+describe('battle trial replay', () => {
+  const army: CountsV6 = { shieldbearer: 40, swordsman: 40, archer: 20 };
+  const { log } = simulateCombatRanks(
+    {
+      attacker: toCombatRanksSide(trialFormation(army, 'plain', 'pincer'), {}),
+      defender: toCombatRanksSide(trialFormation(army, 'plain', 'free'), {}),
+      terrain: 'plain',
+      seed: 'pincer-show',
+    },
+    BATTLE_SIM_TRIAL,
+  );
+
+  it('a squad that divides leaves no bodies, and both halves show the logged men', () => {
+    const halves = log.squads.filter((s) => s.born);
+    expect(halves.length).toBeGreaterThan(0);
+    const line = buildCasualtyTimeline(log);
+    for (const half of halves) {
+      const born = half.born as { tick: number; from: number };
+      expect(nth(line.epochs, half.id)[0]?.order).toEqual([]);
+      expect(line.corpses.some((c) => c.squad === born.from && c.tick === born.tick)).toBe(false);
+    }
+    for (const f of log.frames)
+      f.squads.forEach((s, i) => {
+        const epochs = nth(line.epochs, i);
+        expect(nth(epochs, epochAt(epochs, f.tick)).order).toHaveLength(s[2]);
+      });
+  });
+
+  it('slows down at most twice, in order', () => {
+    const slow = turningPoints(log);
+    expect(slow.length).toBeLessThanOrEqual(2);
+    expect([...slow].sort((a, b) => a - b)).toEqual(slow);
   });
 });

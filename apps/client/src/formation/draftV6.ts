@@ -26,6 +26,7 @@ import {
   type CountsV6,
   type FormationKind,
   type RanksFormationSquad,
+  type RanksCue,
   type RanksOrder,
   type RanksQuickPlanId,
   type RanksReshapeMode,
@@ -103,7 +104,9 @@ export function sameDraftV6(a: DraftV6, b: DraftV6): boolean {
       Math.round(sa.x) !== Math.round(sb.x) ||
       Math.round(sa.y) !== Math.round(sb.y) ||
       Math.round(sa.angle ?? 0) !== Math.round(sb.angle ?? 0) ||
-      orderKey(sa.order) !== orderKey(sb.order)
+      orderKey(sa.order) !== orderKey(sb.order) ||
+      sa.cue !== sb.cue ||
+      sa.pincer !== sb.pincer
     ) {
       return false;
     }
@@ -180,9 +183,29 @@ export function setSquadOrder(draft: DraftV6, index: number, order: RanksOrder |
       y: s.y,
       ...(s.angle !== undefined ? { angle: s.angle } : {}),
       ...(order !== undefined ? { order } : {}),
+      ...(s.cue !== undefined ? { cue: s.cue } : {}),
     };
   });
   return { squads };
+}
+
+/** Battle trial: squad `index` divides and goes round both sides; replaces its order. */
+export function setSquadPincer(draft: DraftV6, index: number): DraftV6 {
+  return {
+    squads: setSquadOrder(draft, index, undefined).squads.map((s, i): RanksFormationSquad =>
+      i === index ? { ...s, pincer: true } : s,
+    ),
+  };
+}
+
+/** Battle trial: when squad `index` moves off (undefined = at once). */
+export function setSquadCue(draft: DraftV6, index: number, cue: RanksCue | undefined): DraftV6 {
+  return {
+    squads: draft.squads.map((s, i): RanksFormationSquad => {
+      if (i !== index) return s;
+      return { ...s, cue };
+    }),
+  };
 }
 
 /** Split squad `index` in half (requires count >= 10 and squads < 8 to respect the anti-decoy min-5 rule). */
