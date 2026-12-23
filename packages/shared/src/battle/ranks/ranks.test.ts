@@ -208,7 +208,8 @@ describe('simulateCombatRanks (sim_version: 14)', () => {
     expect(ALL_TRAP_IDS).toHaveLength(3);
   });
 
-  it('keeps every Relic and Trap within an 18% swing over varied armies, plans and terrains', () => {
+  // One test per item: a single long one blocks the test runner on slow machines.
+  describe('keeps every Relic and Trap within an 18% swing over varied armies, plans and terrains', () => {
     // Two exactly equal armies flip on a 1% change, so the swing is measured over the battles players really fight.
     const cfg = { ...BATTLE_SIM_RANKS, defenderEdge: 1 };
     const rosters = [
@@ -234,12 +235,13 @@ describe('simulateCombatRanks (sim_version: 14)', () => {
     });
     const wins = (loadout?: CombatRanksLoadout) =>
       battles.filter((b) => simulateCombatRanks(b, cfg, loadout).result.winner === 'attacker').length;
-    const base = wins();
-    for (const relic of ALL_RELIC_IDS)
-      expect(Math.abs(wins({ attackerRelic: relic }) - base) / N, relic).toBeLessThanOrEqual(0.18);
-    for (const id of ALL_TRAP_IDS)
-      expect(Math.abs(wins({ defenderTrap: { id, x: 153, y: 250 } }) - base) / N, id).toBeLessThanOrEqual(
-        0.18,
-      );
-  }, 120_000);
+    let base: number | undefined;
+    const swing = (loadout: CombatRanksLoadout) => Math.abs(wins(loadout) - (base ??= wins())) / N;
+    it.each(ALL_RELIC_IDS)('%s', (relic) => {
+      expect(swing({ attackerRelic: relic })).toBeLessThanOrEqual(0.18);
+    });
+    it.each(ALL_TRAP_IDS)('%s', (id) => {
+      expect(swing({ defenderTrap: { id, x: 153, y: 250 } })).toBeLessThanOrEqual(0.18);
+    });
+  });
 });
