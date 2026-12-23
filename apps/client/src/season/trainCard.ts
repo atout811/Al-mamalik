@@ -20,6 +20,7 @@ import {
   type TrainingEntryView,
   V6_UNITS,
   V6_UNIT_NAMES,
+  FORMATION_V6,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { isCombatV6, rosterUnits } from '../rules.ts';
@@ -1206,12 +1207,17 @@ export function garrisonBlocks(_map: SeasonMapView, r: MapViewRegion, ui: TrainU
         children: n
           ? [
               garrisonCellsV6(r),
-              { k: 'text', text: `${arDigits(n)} من ${arDigits(18)} جندي في الثكنة`, tone: 'ink', size: 14 },
-              ...(n > 12
+              {
+                k: 'text',
+                text: `${arDigits(n)} من ${arDigits(FORMATION_V6.garrisonMax)} جندي`,
+                tone: 'ink',
+                size: 14,
+              },
+              ...(n > FORMATION_V6.maxFighters
                 ? [
                     {
                       k: 'text' as const,
-                      text: `${arDigits(12)} بيقاتلوا والباقي احتياط بيكمّل مكان اللي يقع`,
+                      text: `${arDigits(FORMATION_V6.maxFighters)} بيقاتلوا والباقي احتياط`,
                       tone: 'muted' as const,
                       size: 14,
                     },

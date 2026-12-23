@@ -42,7 +42,9 @@ export type OverlayId =
   | 'pact'
   | 'decree'
   | 'away'
-  | 'era';
+  | 'era'
+  | 'guidebook'
+  | 'guideresult';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;
 

@@ -129,6 +129,7 @@ export function FormationEditorV6({
   defenceTrap,
   defenceKit,
   battlePlan = false,
+  onGuided,
   navBack,
 }: {
   roomId: string;
@@ -141,6 +142,8 @@ export function FormationEditorV6({
   defenceKit?: DefenceKitHost;
   /** Seasons with a battle plan: the board of plans, targets and orders in three words. */
   battlePlan?: boolean;
+  /** The guide teaches this board: called once the defence is saved. */
+  onGuided?: () => void;
   navBack: (onBack: (() => boolean) | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -156,6 +159,10 @@ export function FormationEditorV6({
   const noteRef = useRef('');
   /** The ready plan on the board, until the player changes something in it. */
   const planRef = useRef<BattlePlanId | null>(null);
+  const guided = useRef(onGuided);
+  guided.current = onGuided;
+  /** The guide's board: nothing picked yet, something picked, saved. */
+  const guideAt = useRef<'plan' | 'save' | 'done'>('plan');
   const busy = useRef(false);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [name, setName] = useState('');
@@ -356,7 +363,12 @@ export function FormationEditorV6({
         },
         a ? 'اتحفظت تشكيلة الهجوم' : kitRef.current ? 'اتحفظ دفاعك' : 'اتحفظت التشكيلة',
       );
-      if (done) after?.();
+      if (done) {
+        guideAt.current = 'done';
+        scene.current?.refresh();
+        guided.current?.();
+        after?.();
+      }
       return done;
     },
     [roomId, regionId, run],
@@ -520,6 +532,7 @@ export function FormationEditorV6({
             : {}),
           onChange: (d) => {
             draft.current = d;
+            if (guideAt.current === 'plan') guideAt.current = 'save';
             planRef.current = null;
             noteRef.current = '';
             scene.current?.refreshSave();
@@ -539,6 +552,7 @@ export function FormationEditorV6({
                 return;
               }
               draft.current = next;
+              if (guideAt.current === 'plan') guideAt.current = 'save';
               planRef.current = plan;
               noteRef.current = '';
               scene.current?.refresh();
@@ -546,6 +560,23 @@ export function FormationEditorV6({
           },
           onSave: () => void save(),
           onSaveAndClose: () => void save(() => finish()),
+          // Only the board of plans has the row it points at.
+          ...(guided.current && battlePlan
+            ? {
+                guide: () =>
+                  guideAt.current === 'plan'
+                    ? {
+                        text: 'دول حراس بيتك. دوس «تلقائي»: خطة جاهزة، وكل فرقة تعرف دورها.',
+                        focus: 'plan' as const,
+                      }
+                    : guideAt.current === 'save'
+                      ? {
+                          text: 'حلو. حراسك هيحاربوا كده لوحدهم. احفظ الترتيب.',
+                          focus: 'save' as const,
+                        }
+                      : null,
+              }
+            : {}),
           onTemplates: () => setMenu({ kind: 'templates' }),
           onPreview: () => void preview(),
           onClose: () => finish(),

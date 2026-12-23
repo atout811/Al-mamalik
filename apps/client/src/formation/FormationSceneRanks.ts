@@ -90,6 +90,8 @@ const HEADER_H = 50;
 const PLANS_H = 38;
 const ACTIONS_H = 88;
 const NOTE_H = 40;
+/** Sanad's line over the field while the guide teaches the defence. */
+const GUIDE_H = 62;
 const FOOTER_H = 58;
 /** The trial board's whole panel: a line, the order's three words, their choices, and the buttons. */
 const LAB_H = 240;
@@ -161,6 +163,8 @@ export interface FormationSceneRanksOpts {
     readonly focus: () => { squad: number; to: { x: number; y: number } } | 'start';
     readonly onSkip: () => void;
   };
+  /** New-player guide on the real board: one line of Sanad's over the field, and the control it means. Blocks nothing. */
+  readonly guide?: () => { readonly text: string; readonly focus: 'plan' | 'save' } | null;
   /** The ready plans, with the "when" row for each squad and the divide-in-two order. Not in the training battle. */
   readonly planner?: {
     readonly plans: readonly { readonly id: string; readonly nameAr: string; readonly hintAr: string }[];
@@ -251,6 +255,8 @@ export class FormationSceneRanks extends Phaser.Scene {
     loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
     if (this.opts.kit) loadBuffIcons(this);
     if (this.opts.lab) loadOrderIcons(this);
+    // Sanad's face.
+    if (this.opts.guide) loadCharacterArt(this);
     if (!this.opts.coach) {
       preloadRanksAssets(this);
       return;
@@ -550,7 +556,9 @@ export class FormationSceneRanks extends Phaser.Scene {
       });
 
     // Compute board rect keeping exact 400:540 vertical aspect ratio
-    const topY = HEADER_H + this.plansH + 4;
+    const guide = this.opts.guide?.() ?? null;
+    if (guide) this.buildGuideLine(guide.text);
+    const topY = HEADER_H + this.plansH + 4 + (guide ? GUIDE_H : 0);
     const bottomY = this.h - this.panelH - 4;
     const availH = Math.max(160, bottomY - topY);
     const availW = this.cw - 12;
@@ -981,6 +989,10 @@ export class FormationSceneRanks extends Phaser.Scene {
           };
         }),
       );
+      // The first plan is the automatic one: the others need soldiers a new kingdom does not have yet.
+      const tileW = Math.floor((inner - 5 * (plans.length - 1)) / Math.max(1, plans.length));
+      this.pointGuide('plan', { x: left + inner - tileW, y: top + 32, w: tileW, h: 94 });
+      this.pointGuide('save', { x: mainX, y: footY, w: mainW, h: 44 });
       const say = this.opts.note() || plan?.hintAr || 'السهم على الأرض بيقول الفرقة رايحة فين';
       line(top + 152, say, '#d8c298', 12.5);
       return;
@@ -1507,6 +1519,39 @@ export class FormationSceneRanks extends Phaser.Scene {
     c.restore();
   }
 
+  private buildGuideLine(text: string) {
+    const x = this.cx0 + 8;
+    const y = HEADER_H + this.plansH + 4;
+    const w = this.cw - 16;
+    const h = GUIDE_H - 6;
+    const box = this.addUi(this.add.graphics().setDepth(20));
+    box.fillStyle(0xfff3cc, 1).fillRoundedRect(x, y, w, h, 14);
+    box.lineStyle(2.5, 0xc99a2e, 1).strokeRoundedRect(x, y, w, h, 14);
+    this.addUi(
+      drawFighterToken(this, 'shieldbearer', 1, { r: 15, badge: false })
+        .setPosition(x + w - 30, y + 33)
+        .setDepth(21),
+    );
+    const say = this.addUi(
+      kitText(this, x + w - 60, y + h / 2, text, { size: 14, bold: true, width: w - 74 })
+        .setOrigin(1, 0.5)
+        .setDepth(21),
+    );
+    if (say.height > h - 8) say.setScale((h - 8) / say.height);
+  }
+
+  /** The gold ring and the hand on the control the guide talks about. */
+  private pointGuide(focus: 'plan' | 'save', at: { x: number; y: number; w: number; h: number }) {
+    if (this.opts.guide?.()?.focus !== focus) return;
+    const ring = this.addUi(this.add.graphics().setDepth(38));
+    ring.lineStyle(5, 0x1b1410, 0.7).strokeRoundedRect(at.x - 3, at.y - 3, at.w + 6, at.h + 6, 10);
+    ring.lineStyle(3, 0xffd54a, 1).strokeRoundedRect(at.x - 3, at.y - 3, at.w + 6, at.h + 6, 10);
+    const hand = this.addUi(guideHand(this).setDepth(40));
+    // Beside the label, above the edge of the screen.
+    hand.setPosition(at.x + at.w * (focus === 'save' ? 0.2 : 0.5), at.y + (focus === 'save' ? 8 : at.h - 4));
+    tapHand(this, hand);
+  }
+
   /** Training battle footer: Sanad's line, the start button, and the way out. */
   private buildCoach(coach: NonNullable<FormationSceneRanksOpts['coach']>) {
     const top = this.h - this.panelH + 6;
@@ -1580,7 +1625,9 @@ export class FormationSceneRanks extends Phaser.Scene {
     if (!this.saveBg || !this.saveTxt || !this.saveRect) return;
     const { startLabel } = this.opts;
     const extra = this.opts.extraSave?.() ?? null;
-    const dirty = !!startLabel || !!extra || !sameDraftV6(this.draft, this.opts.saved());
+    // The guide asks for a save even when the picked plan is the one already standing.
+    const asked = this.opts.guide?.()?.focus === 'save';
+    const dirty = !!startLabel || !!extra || asked || !sameDraftV6(this.draft, this.opts.saved());
     const enabled = !this.opts.busy() && !this.waiting && this.draft.squads.length > 0;
     const { x, y, w, h } = this.saveRect;
     this.saveBg.clear();

@@ -1515,3 +1515,17 @@ Hesham approved these rules and asked for the build ("موافق ابدا"). The
   real seasons ("ادمج يلا"), knowing that the attacker wins about 47% with the ambush and 45% with the other preparations when
   both sides are fully prepared. This supersedes the condition that the 40 to 43% goal be met before release; the goal stands,
   and the preparations are to be tuned together afterwards. Running seasons keep their rules.
+
+## 2026-12-24 · New-player guide reordered (owner decision)
+
+Hesham approved all four parts ("اعتمد الترتيب ده وابدأ نفّذ الأربع أجزاء"). They replace the five steps of 2026-12-21.
+
+- **First visit:** the season's goal on one screen, the training battle, barracks, a resource upgrade while it builds, army,
+  attack with one line about the buff, defence with a ready plan, then "your army arrives in …, you can close the game".
+- **Return:** watch the first battle, see the points, choose the second land.
+- **Tips:** each system is explained once, when it first matters, at most one tip a visit: pact, scout, market, ruins, traps,
+  absence shield, castle. Players who skipped the steps get them too, and they can be switched off.
+- **«دليل اللعبة» in «المزيد»:** short pages on winning, resources, soldiers, battles, pacts and eras.
+- The pact left the first-day steps: a 12-hour pact ended before the war opened. No gifts and no game rule changes.
+- **Chosen while building, not yet confirmed by Hesham:** the pact tip appears from 24 hours before the war; no tip in a visit that
+  still had guide steps; a page about being away was added to the book.

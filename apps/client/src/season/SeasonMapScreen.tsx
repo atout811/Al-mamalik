@@ -52,6 +52,8 @@ import {
   DEFAULT_MARCH_KIT,
   type RegionKit,
   AID,
+  BATTLE_KIT,
+  ERA_RULES,
   fixedHoursMs,
 } from '@mamalik/shared';
 import { api, ApiRequestError, getPlaytestClock, shareUrl, type JournalEntry } from '../api.ts';
@@ -100,10 +102,22 @@ import {
   pactHint,
   regionHint,
   replayGuideRow,
+  resultSheet,
+  tipBubble,
+  tipHint,
   withHint,
 } from '../guide/guidePanels.ts';
-import { computeGuideStep, type GuideStep } from '../guide/guideSteps.ts';
-import { forSeason, startGuide, useGuide, type GuideState } from '../guide/guideState.ts';
+import { guideBookRow, guideBookSheet, type BookPage } from '../guide/guideBook.ts';
+import { beforeWar, computeGuideStep, startLands, type GuideStep } from '../guide/guideSteps.ts';
+import {
+  forSeason,
+  guideResult,
+  resultSeen,
+  startGuide,
+  useGuide,
+  type GuideState,
+} from '../guide/guideState.ts';
+import { nextTip, pactChoice, type Tip, type TipId } from '../guide/tips.ts';
 import { TrainingBattle } from '../guide/TrainingBattle.tsx';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } from './politicsCard.ts';
 import type { Block } from '../ui/panel/blocks.ts';
@@ -307,6 +321,15 @@ export function SeasonMapScreen({
   );
   const [askGuideOff, setAskGuideOff] = useState(false);
   const [replayGuide, setReplayGuide] = useState(false);
+  /** The first battle's report, open over the map. */
+  const [resultOpen, setResultOpen] = useState(false);
+  /** "دليل اللعبة": closed, its list of pages, or one page. */
+  const [guideBook, setGuideBook] = useState<BookPage | 'list' | null>(null);
+  /** One tip a visit: which one it is, and whether this visit's turn is over. */
+  const [visitTip, setVisitTip] = useState<TipId | null>(null);
+  const [tipSpent, setTipSpent] = useState(false);
+  /** The tip the player followed: its sheet lights the button it talked about. */
+  const [tipFollowed, setTipFollowed] = useState<Tip | null>(null);
   /** The land the guide points at; the map scene boots after the first render and picks it up then. */
   const guideRegionRef = useRef<string | null>(null);
   const [formationFor, setFormationFor] = useState<string | null>(null);
@@ -1399,6 +1422,10 @@ export function SeasonMapScreen({
     setDiwanOpen(false);
     nav.close('diwan');
   };
+  const closeGuideBook = () => {
+    setGuideBook(null);
+    nav.close('guidebook');
+  };
   const closeUpdates = () => {
     setUpdatesOpen(false);
     nav.close('updates');
@@ -1509,7 +1536,8 @@ export function SeasonMapScreen({
         inbox: (inbox?.items ?? []).filter((i) => i.kind !== 'warning'),
         newJournals,
       });
-      if (summary) {
+      // The guide tells the first battle itself.
+      if (summary && !guideRef.current.result && !guideResult(inbox, guideRef.current)) {
         setAway(summary);
         nav.open('away');
       }
@@ -1576,13 +1604,7 @@ export function SeasonMapScreen({
     });
   };
 
-  /** The defence board was opened and left: the guide's defence step is learnt. */
-  const guideDefended = () => {
-    if (formationFor && guideRef.current.intro === 'yes' && !guideRef.current.done)
-      markGuide({ defended: true });
-  };
   const closeEditor = () => {
-    guideDefended();
     editorBack.current = null;
     setFormationFor(null);
     setRuinEditor(null);
@@ -1590,6 +1612,9 @@ export function SeasonMapScreen({
     nav.close('editor');
   };
   const openEditor = (regionId: string) => {
+    // Seasons without the board of plans have no lesson on the board itself: opening it is enough.
+    const g = guideRef.current;
+    if (!mapRef.current.season.battlePlan && g.intro === 'yes' && !g.done) markGuide({ defended: true });
     setFormationFor(regionId);
     nav.open('editor');
   };
@@ -1695,6 +1720,18 @@ export function SeasonMapScreen({
       case 'updates':
         setUpdatesOpen(false);
         return true;
+      case 'guidebook':
+        // Back from a page is the list first.
+        if (guideBook && guideBook !== 'list') {
+          setGuideBook('list');
+          return false;
+        }
+        setGuideBook(null);
+        return true;
+      case 'guideresult':
+        setResultOpen(false);
+        guideResultDone();
+        return true;
       case 'push':
         setPushMode(null);
         return true;
@@ -1704,7 +1741,6 @@ export function SeasonMapScreen({
       case 'editor': {
         const ask = editorBack.current;
         if (ask && !ask()) return false;
-        guideDefended();
         editorBack.current = null;
         setRuinEditor(null);
         setFormationFor(null);
@@ -1927,7 +1963,7 @@ export function SeasonMapScreen({
         play('march');
         syncGameClock(serverNow);
         setMap((x) => ({ ...x, economy: next }));
-        markGuide({ attacked: true });
+        if (!guideRef.current.attacked) markGuide({ attacked: true, attackedAt: serverNow });
         endMarch();
         say(army ? `الجيش طلع، يوصل ${arrivalText(army.arrivesAt, serverNow)}` : 'الجيش طلع', 'good');
         // An ally can still join this attack: ask now, while there is time.
@@ -2765,9 +2801,17 @@ export function SeasonMapScreen({
     },
     [open],
   );
+  // The guide tells the first battle; its card does not repeat it on the map.
+  const guideResultId = guide.result?.id;
+  const stackInbox = useMemo(() => {
+    const items = inbox?.items.filter((i) => i.id !== guideResultId);
+    return inbox && items
+      ? { items, unseen: Math.max(0, inbox.unseen - (inbox.items.length - items.length)) }
+      : inbox;
+  }, [inbox, guideResultId]);
   const stack = useMemo(
-    () => inboxStack(inbox, watchFromStack, markSeenOne, openInboxFromStack, regionIds, focusOpenRegion),
-    [inbox, watchFromStack, markSeenOne, openInboxFromStack, regionIds, focusOpenRegion],
+    () => inboxStack(stackInbox, watchFromStack, markSeenOne, openInboxFromStack, regionIds, focusOpenRegion),
+    [stackInbox, watchFromStack, markSeenOne, openInboxFromStack, regionIds, focusOpenRegion],
   );
 
   const ownTabs: OwnRegionTabsUi | undefined =
@@ -3002,6 +3046,11 @@ export function SeasonMapScreen({
           },
           // Player feedback: music and sound effects switch here, in place (the menu stays open).
           ...audioRows(audio, 64),
+          guideBookRow(() => {
+            setMenuOpen(false);
+            setGuideBook('list');
+            nav.swap('menu', 'guidebook');
+          }),
           replayGuideRow(() => {
             closeMenu();
             setReplayGuide(true);
@@ -3091,6 +3140,8 @@ export function SeasonMapScreen({
     diwanOpen ||
     messagesOpen ||
     updatesOpen ||
+    guideBook ||
+    resultOpen ||
     pactRegionId ||
     agreementPeer ||
     campaignPeer ||
@@ -3119,11 +3170,41 @@ export function SeasonMapScreen({
     }, 900);
     return () => window.clearTimeout(t);
   }, [eraClear, eraNext, eraPlan, kid, map.finalStandings, nav, seasonId]);
-  const guideStep = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
-  const advisorVisible = !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || rawAdvisorAction);
+  // The first battle's report is kept from the inbox, so it is not lost when its card is marked read.
   useEffect(() => {
-    scene.current?.setDockBottomOffset(advisorVisible ? (guideStep ? 170 : 124) : 74);
-  }, [advisorVisible, !!guideStep]);
+    const result = guideResult(inbox, guide);
+    if (result) markGuide({ result });
+  }, [inbox, guide, markGuide]);
+  const guideStep = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
+  // After the steps: one tip a visit, and never in the visit the steps were part of. The castle's power and a kingdom
+  // still without an army come first.
+  useEffect(() => {
+    if (guideStep) setTipSpent(true);
+  }, [!!guideStep]);
+  const tip = useMemo<Tip | null>(
+    () =>
+      tipSpent ||
+      guideStep ||
+      !awaySettled ||
+      /^(castle|onboard:(barracks|train)$)/.test(rawAdvisorAction?.id ?? '')
+        ? null
+        : nextTip(map, guide, {
+            clock: seasonClock(),
+            now,
+            charges: chargeState?.charges ?? 0,
+            only: visitTip,
+          }),
+    [tipSpent, guideStep, awaySettled, rawAdvisorAction, map, guide, now, chargeState?.charges, visitTip],
+  );
+  const advisorVisible =
+    !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || tip || rawAdvisorAction);
+  useEffect(() => {
+    if (advisorVisible && tip) setVisitTip(tip.id);
+  }, [advisorVisible, tip?.id]);
+  const bubbleOn = !!(guideStep || tip);
+  useEffect(() => {
+    scene.current?.setDockBottomOffset(advisorVisible ? (bubbleOn ? 170 : 124) : 74);
+  }, [advisorVisible, bubbleOn]);
   const guideRegion = advisorVisible && guideStep && !guideStep.until ? guideStep.regionId : null;
   guideRegionRef.current = guideRegion;
   useEffect(() => {
@@ -3135,7 +3216,7 @@ export function SeasonMapScreen({
   useEffect(() => {
     if (!guideFinished) return;
     markGuide({ done: true });
-    say('خلصت أول خطواتك. المملكة بقت في إيدك!', 'good');
+    say('خلصت أول خطواتك. أي سؤال؟ «دليل اللعبة» في «المزيد».', 'good');
   }, [guideFinished]);
   useEffect(() => {
     if (!askGuideOff) return;
@@ -3152,6 +3233,7 @@ export function SeasonMapScreen({
     decreeOpen ||
     pushMode ||
     updatesOpen ||
+    guideBook ||
     arenaOpen
       ? 'more'
       : inboxOpen || journalOpen || diwanOpen || messagesOpen
@@ -3269,13 +3351,62 @@ export function SeasonMapScreen({
       return;
     }
     scene.current?.focusRegion(step.regionId);
-    if (step.id === 'attack' || step.id === 'pact') open(step.regionId);
+    if (step.id === 'march_wait') return;
+    if (step.id === 'result') {
+      setResultOpen(true);
+      nav.open('guideresult');
+      return;
+    }
+    if (step.id === 'attack') open(step.regionId);
     else
       open(step.regionId, {
-        tab: step.id.startsWith('barracks') ? 'build' : step.id === 'defence' ? 'army' : 'train',
+        tab:
+          step.id.startsWith('barracks') || step.id === 'site'
+            ? 'build'
+            : step.id === 'defence'
+              ? 'army'
+              : 'train',
         ...(step.slot !== undefined ? { slot: step.slot } : {}),
       });
-  }, [open, openTraining]);
+  }, [open, openTraining, nav]);
+  /** The report was read: a win leads to the next land, a loss back to the barracks. */
+  const guideResultDone = () => {
+    const { result } = guideRef.current;
+    if (!result) return;
+    markGuide(resultSeen(result));
+    if (inboxRef.current?.items.some((i) => i.id === result.id)) markSeen([result.id]);
+  };
+  const closeResult = () => {
+    setResultOpen(false);
+    nav.close('guideresult');
+    guideResultDone();
+  };
+  const tipRef = useRef(tip);
+  tipRef.current = tip;
+  const onTipClose = useCallback(() => {
+    const t = tipRef.current;
+    setTipSpent(true);
+    if (t) markGuide({ tips: [...guideRef.current.tips, t.id] });
+  }, [markGuide]);
+  const openMarketRef = useRef(openMarket);
+  openMarketRef.current = openMarket;
+  const onTipTap = useCallback(() => {
+    const t = tipRef.current;
+    if (!t) return;
+    onTipClose();
+    setTipFollowed(t);
+    if (t.id === 'market') openMarketRef.current();
+    else if (t.id === 'ruins') {
+      setRuinsOpen(true);
+      nav.open('ruins');
+    } else if (t.id === 'shield') {
+      setShieldOpen(true);
+      nav.open('shield');
+    } else if (t.regionId) {
+      scene.current?.focusRegion(t.regionId);
+      open(t.regionId, t.id === 'trap' ? { tab: 'army' } : undefined);
+    }
+  }, [nav, onTipClose, open]);
   const askGuideOffRef = useRef(askGuideOff);
   askGuideOffRef.current = askGuideOff;
   const onGuideSkip = useCallback(() => {
@@ -3299,11 +3430,16 @@ export function SeasonMapScreen({
               }),
             ],
           }
-        : rawAdvisorAction
-          ? { blocks: [advisorPillBlock(rawAdvisorAction, onAdvisorTap, onAdvisorDismiss)] }
-          : EMPTY_PANEL_MODEL,
+        : tip
+          ? { blocks: [tipBubble(tip, { onTap: onTipTap, onClose: onTipClose })] }
+          : rawAdvisorAction
+            ? { blocks: [advisorPillBlock(rawAdvisorAction, onAdvisorTap, onAdvisorDismiss)] }
+            : EMPTY_PANEL_MODEL,
     [
       guideStep,
+      tip,
+      onTipTap,
+      onTipClose,
       askGuideOff,
       guide.battle,
       onGuideTap,
@@ -3314,7 +3450,7 @@ export function SeasonMapScreen({
     ],
   );
   const everHadAdvisor = useRef(false);
-  const hasAdvice = !!(guideStep || rawAdvisorAction);
+  const hasAdvice = !!(guideStep || tip || rawAdvisorAction);
   if (hasAdvice) everHadAdvisor.current = true;
   const lastAdvisorModel = useRef<PanelModel>(EMPTY_PANEL_MODEL);
   if (hasAdvice) lastAdvisorModel.current = advisorModel;
@@ -3332,14 +3468,23 @@ export function SeasonMapScreen({
             now,
           }),
         )
-      : card;
+      : card && tipFollowed && selected === tipFollowed.regionId && !busy
+        ? withHint(card, tipHint(card, tipFollowed.id))
+        : card;
   const guidedPact = (m: PanelModel): PanelModel =>
-    guideStep?.id === 'pact' && pactRegionId === guideStep.regionId && !politicsBusy
-      ? withHint(m, pactHint(m))
+    tipFollowed?.id === 'pact' && pactRegionId === tipFollowed.regionId && !politicsBusy
+      ? withHint(m, pactHint(m, pactChoice(map, seasonClock(), now), beforeWar(map, now)))
       : m;
   const guidedSetup =
     setupSheet && guideStep?.id === 'attack' && march?.target === guideStep.regionId && !busy
-      ? withHint(setupSheet, marchHint(setupSheet, countTotal(march.counts), guideStep.send ?? 0))
+      ? withHint(
+          setupSheet,
+          marchHint(setupSheet, countTotal(march.counts), guideStep.send ?? 0, {
+            confirming: !!march.confirmEmpty,
+            beforeWar: beforeWar(map, now),
+            prepGold: map.season.battleKit ? BATTLE_KIT.preps.war_drums.gold : null,
+          }),
+        )
       : setupSheet;
 
   const activeWarnCount = activeWarnings(map, now).length;
@@ -3462,6 +3607,7 @@ export function SeasonMapScreen({
               mode="modal"
               label="أهلًا بيك"
               model={introSheet({
+                days: totalDays,
                 onStart: () => {
                   const next = startGuide(guide, replayGuide);
                   setReplayGuide(false);
@@ -3543,6 +3689,9 @@ export function SeasonMapScreen({
                       },
                     },
                   }
+                : {})}
+              {...(guideStep?.id === 'defence' && guideStep.regionId === formationFor
+                ? { onGuided: () => markGuide({ defended: true }) }
                 : {})}
               navBack={(fn) => (editorBack.current = fn)}
               onClose={closeEditor}
@@ -3750,7 +3899,7 @@ export function SeasonMapScreen({
                         () => api.offerRoomPact(roomId, { regionId: pactRegionId, hours, kind }),
                         'طلب العهد اتبعت',
                         () => {
-                          markGuide({ pacted: true });
+                          setTipFollowed(null);
                           setPactRegionId(null);
                           nav.close('pact');
                         },
@@ -4013,6 +4162,35 @@ export function SeasonMapScreen({
                     })),
                 ...(toast ? { toast } : {}),
               }}
+            />
+          )}
+          {guideBook && (
+            <PanelCanvas
+              mode="modal"
+              label="دليل اللعبة"
+              model={guideBookSheet({
+                map,
+                now,
+                page: guideBook === 'list' ? null : guideBook,
+                tipsOn: !guide.tipsOff,
+                onPage: (p) => setGuideBook(p ?? 'list'),
+                onTips: () => markGuide({ tipsOff: !guideRef.current.tipsOff }),
+                onClose: closeGuideBook,
+              })}
+            />
+          )}
+          {resultOpen && guide.result && !replay && (
+            <PanelCanvas
+              mode="modal"
+              label="نتيجة معركتك"
+              model={resultSheet(guide.result, {
+                points: map.scoreV6?.points ?? null,
+                racePoints: beforeWar(map, now) && ownCount > startLands(map) ? ERA_RULES.landRace.points : 0,
+                onWatch: () => {
+                  if (guide.result?.battleId) openReplay(guide.result.battleId);
+                },
+                onNext: closeResult,
+              })}
             />
           )}
           {updatesOpen && (

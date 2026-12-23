@@ -192,6 +192,8 @@ paper with a gold rim: a bubble above the bottom nav on the map, and a strip pin
   drags along the wanted path. With reduced motion it stands still.
 - **Rules:** one control at a time, never two hands, a skip button always in view, and no second bubble while another
   sheet is open. Code: `ui/kit/guideSpot.ts`, `guide/guidePanels.ts`.
+- **Tips (owner-approved 2026-12-24):** the same bubble without progress dots, with «فهمت» in place of the skip button; at
+  most one a visit. On the defence board Sanad's line sits over the field and the ring marks one control.
 
 ## Motion principles
 

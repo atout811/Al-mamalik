@@ -8,9 +8,20 @@ import {
   type V6xTerrain,
 } from '@mamalik/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { regionHint, withHint } from './guidePanels.ts';
+import { bookLines, guideBookSheet } from './guideBook.ts';
+import { marchHint, pactHint, regionHint, resultSheet, tipHint, withHint } from './guidePanels.ts';
 import { computeGuideStep, FIRST_ARMY, nextOrder } from './guideSteps.ts';
-import { forSeason, GUIDE_KEY, NEW_GUIDE, readGuide, startGuide, type GuideState } from './guideState.ts';
+import {
+  forSeason,
+  GUIDE_KEY,
+  guideResult,
+  NEW_GUIDE,
+  readGuide,
+  resultSeen,
+  startGuide,
+  type GuideState,
+} from './guideState.ts';
+import { nextTip, pactChoice, type TipId } from './tips.ts';
 import { fightLesson, LESSON_ARCHERS, LESSON_SPOT, lessonArmy, lessonReady } from './trainingBattle.ts';
 
 // Nothing here draws: the modules only need Phaser's names to exist while they load.
@@ -28,6 +39,13 @@ type Opts = {
   training?: unknown[];
   garrison?: Record<string, number>;
   richness?: 'poor' | 'normal' | 'rich';
+  sites?: unknown[];
+  stock?: Record<string, number>;
+  season?: object;
+  armies?: unknown[];
+  /** I hold the bandits' land too. */
+  grown?: boolean;
+  extra?: object;
 };
 /** Capital r1 (mine) next to neutral b1; e1 is a rival's capital behind it. */
 function makeMap(o: Opts = {}): SeasonMapView {
@@ -50,7 +68,7 @@ function makeMap(o: Opts = {}): SeasonMapView {
     ...x,
   });
   return {
-    season: { id: 's', startsAt: T0, endsAt: T0 + 7 * 86_400_000 },
+    season: { id: 's', startsAt: T0, endsAt: T0 + 7 * 86_400_000, kingdomsMap: true, ...o.season },
     myKingdomId: 'me',
     kingdoms: [
       { id: 'me', name: 'أنا' },
@@ -61,44 +79,62 @@ function makeMap(o: Opts = {}): SeasonMapView {
         isCapital: true,
         ownerId: 'me',
         garrison: o.garrison ?? {},
+        sites: o.sites ?? [],
         slots: [
           o.barracks ? { building: 'barracks', level: 1 } : { building: null, level: 0 },
           { building: null, level: 0 },
         ],
       }),
-      region('b1', { richness: o.richness ?? 'poor' }),
+      region('b1', { richness: o.richness ?? 'poor', ownerId: o.grown ? 'me' : null }),
+      region('b2', {}),
       region('e1', { isCapital: true, ownerId: 'you' }),
     ],
     roads: [
       ['r1', 'b1'],
+      ['b1', 'b2'],
       ['b1', 'e1'],
     ],
-    armies: [],
+    armies: o.armies ?? [],
     warnings: [],
     pacts: [],
     agreements: [],
-    economy: { queue: o.queue ?? [], training: o.training ?? [] },
+    economy: {
+      queue: o.queue ?? [],
+      training: o.training ?? [],
+      lanes: { main: { active: 0, queued: 0 }, capital: { active: 1, queued: 0 } },
+      updatedAt: T0,
+      stock: Object.fromEntries(
+        ['food', 'wood', 'stone', 'iron', 'gold'].map((id) => [
+          id,
+          { amount: o.stock?.[id] ?? 500, ratePerHour: 10, cap: 1000 },
+        ]),
+      ),
+    },
+    ...o.extra,
   } as unknown as SeasonMapView;
 }
 const step = (o: Opts, g: Partial<GuideState> = {}) => computeGuideStep(makeMap(o), { ...G, ...g }, T0);
 
 describe('guide steps', () => {
-  it('walks barracks → soldiers → attack → defence → pact from the real kingdom', () => {
+  const barracksQueued = {
+    target: 'slot',
+    building: 'barracks',
+    regionId: 'r1',
+    position: 0,
+    completesAt: T0 + 5,
+    status: 'in_progress',
+  };
+  const t = { regionId: 'r1', unit: 'shieldbearer', count: 25, completesAt: T0 + 9 };
+  const army = { shieldbearer: 25, halberdier: 25 };
+  const marching = { mine: true, status: 'marching', targetRegionId: 'b1', arrivesAt: T0 + 99 };
+
+  it('walks barracks → soldiers → attack → defence → "you can close now" from the real kingdom', () => {
     expect(step({})).toMatchObject({ id: 'barracks', regionId: 'r1', slot: 0 });
-    const q = {
-      target: 'slot',
-      building: 'barracks',
-      regionId: 'r1',
-      position: 0,
-      completesAt: T0 + 5,
-      status: 'in_progress',
-    };
-    expect(step({ queue: [q] })).toMatchObject({ id: 'barracks_wait', until: T0 + 5 });
+    expect(step({ queue: [barracksQueued] })).toMatchObject({ id: 'barracks_wait', until: T0 + 5 });
     expect(step({ barracks: true })).toMatchObject({
       id: 'train',
       order: { unit: 'shieldbearer', count: 25 },
     });
-    const t = { regionId: 'r1', unit: 'shieldbearer', count: 25, completesAt: T0 + 9 };
     expect(step({ barracks: true, training: [t] })).toMatchObject({
       id: 'train',
       order: { unit: 'halberdier', count: 25 },
@@ -106,22 +142,58 @@ describe('guide steps', () => {
     expect(
       step({ barracks: true, garrison: { shieldbearer: 25 }, training: [{ ...t, unit: 'halberdier' }] }),
     ).toMatchObject({ id: 'train_wait', until: T0 + 9 });
-    const army = { shieldbearer: 25, halberdier: 25 };
     expect(step({ barracks: true, garrison: army })).toMatchObject({
       id: 'attack',
       regionId: 'b1',
       send: 50,
     });
     const gone = { attacked: true };
-    expect(step({ barracks: true }, gone)).toMatchObject({
+    const armies = [marching];
+    expect(step({ barracks: true, armies }, gone)).toMatchObject({
       id: 'guard',
       order: { unit: 'shieldbearer', count: 25 },
     });
-    expect(step({ barracks: true, training: [t] }, gone)).toMatchObject({ id: 'guard_wait' });
-    expect(step({ barracks: true, garrison: { shieldbearer: 25 } }, gone)).toMatchObject({ id: 'defence' });
-    const def = { ...gone, defended: true };
-    expect(step({ barracks: true }, def)).toMatchObject({ id: 'pact', regionId: 'e1' });
-    expect(step({ barracks: true }, { ...def, pacted: true })).toBeNull();
+    expect(step({ barracks: true, armies, training: [t] }, gone)).toMatchObject({ id: 'guard_wait' });
+    expect(step({ barracks: true, armies, garrison: { shieldbearer: 25 } }, gone)).toMatchObject({
+      id: 'defence',
+    });
+    expect(step({ barracks: true, armies }, { ...gone, defended: true })).toMatchObject({
+      id: 'march_wait',
+      regionId: 'b1',
+      until: T0 + 99,
+    });
+  });
+
+  it('fills the barracks wait with a resource upgrade, once, and only when it can be paid', () => {
+    const sites = [
+      { kind: 'forest', stars: 1, level: 1 },
+      { kind: 'farmland', stars: 1, level: 1 },
+    ];
+    const queue = [barracksQueued];
+    expect(step({ queue, sites })).toMatchObject({ id: 'site', regionId: 'r1', site: 1 });
+    expect(step({ queue, sites, stock: { wood: 0, stone: 0, iron: 0 } })?.id).toBe('barracks_wait');
+    const upgrading = { target: 'site', regionId: 'r1', position: 1, status: 'in_progress' };
+    expect(step({ queue: [barracksQueued, upgrading], sites })?.id).toBe('barracks_wait');
+    expect(step({ barracks: true, sites })?.id).toBe('site');
+    const done = [{ ...sites[0], level: 2 }, sites[1]];
+    expect(step({ barracks: true, sites: done })?.id).toBe('train');
+  });
+
+  it('comes back with the result, then the second land, then stops', () => {
+    const result = { id: 'i1', battleId: 'x', regionId: 'b1', name: 'b1', won: true };
+    const home = { attacked: true, defended: true };
+    expect(step({ barracks: true, grown: true }, { ...home, result })).toMatchObject({ id: 'result' });
+    const next = { ...home, ...resultSeen(result) };
+    expect(step({ barracks: true, grown: true }, next)).toMatchObject({ id: 'train' });
+    expect(step({ barracks: true, grown: true, garrison: army }, next)).toMatchObject({
+      id: 'attack',
+      regionId: 'b2',
+    });
+    expect(step({ barracks: true, grown: true, armies: [marching] }, next)).toBeNull();
+    // A lost battle goes back to raising an army.
+    const lost = { ...home, ...resultSeen({ ...result, won: false }) };
+    expect(lost.attacked).toBe(false);
+    expect(step({ barracks: true }, lost)?.id).toBe('train');
   });
 
   it('asks for more soldiers when only a stronger land is in reach', () => {
@@ -147,7 +219,7 @@ describe('guide steps', () => {
 
 describe('guide memory', () => {
   it('replays training and resets one-off lessons while reading existing buildings from the map', () => {
-    const previous = { ...G, battle: true, done: true, attacked: true, defended: true, pacted: true };
+    const previous = { ...G, battle: true, done: true, attacked: true, defended: true, won: true };
     const restarted = startGuide(previous, true);
     expect(restarted).toEqual(G);
     expect(step({ barracks: true }, restarted)?.id).toBe('train');
@@ -166,7 +238,123 @@ describe('guide memory', () => {
   });
 });
 
+describe('the first report', () => {
+  const card = (x: object = {}, createdAt = T0) => ({
+    unseen: 1,
+    items: [
+      {
+        id: 'i1',
+        kind: 'battle',
+        createdAt,
+        data: {
+          battleId: 'x',
+          regionId: 'b1',
+          regionName: 'b1',
+          role: 'attacker',
+          opponentName: null,
+          won: true,
+          ...x,
+        },
+      },
+    ],
+  });
+  const sent = { ...G, attacked: true, attackedAt: T0 - 5 };
+  const read = (inbox: object, g: GuideState = sent) => guideResult(inbox as never, g);
+  it('is only my own attack on bandits, once, and never an older one', () => {
+    expect(read(card())).toMatchObject({ id: 'i1', battleId: 'x', won: true });
+    expect(read(card({ role: 'defender' }))).toBeNull();
+    expect(read(card({ opponentName: 'كريم' }))).toBeNull();
+    expect(read(card({}, T0 - 9))).toBeNull();
+    expect(read(card(), { ...sent, seenResult: 'i1' })).toBeNull();
+    expect(read(card(), { ...sent, attacked: false })).toBeNull();
+    expect(read(card(), { ...sent, done: true })).toBeNull();
+  });
+  it('shows points only for a win', () => {
+    const result = { id: 'i1', battleId: 'x', regionId: 'b1', name: 'b1', won: true };
+    const ui = { points: 117, racePoints: 3, onWatch: vi.fn(), onNext: vi.fn() };
+    const text = (won: boolean) => JSON.stringify(resultSheet({ ...result, won }, ui).blocks);
+    expect(text(true)).toContain('١١٧');
+    expect(text(false)).not.toContain('١١٧');
+  });
+});
+
+describe('tips', () => {
+  const clock = { speed: 3, truce: true, paced: true } as const;
+  const H = 3_600_000;
+  const quiet: GuideState = { ...G, done: true };
+  const tip = (o: Opts, g: Partial<GuideState> = {}, only: TipId | null = null, charges = 0) =>
+    nextTip(makeMap(o), { ...quiet, ...g }, { clock, now: T0, charges, only });
+  const plan = (hours: number) => ({
+    eraPlan: { warAt: T0 + hours * H, secretsAt: T0 + 99 * H, castleAt: T0 + 99 * H },
+  });
+
+  it('waits for the guide, honours the off switch, and also serves players who skipped', () => {
+    const o = { season: plan(10) };
+    expect(tip(o)).toMatchObject({ id: 'pact', regionId: 'e1' });
+    expect(tip(o, { intro: 'skip', done: false })?.id).toBe('pact');
+    expect(tip(o, { done: false })).toBeNull();
+    expect(tip(o, { intro: null })).toBeNull();
+    expect(tip(o, { tipsOff: true })).toBeNull();
+    expect(tip(o, { tips: ['pact'] })).toBeNull();
+  });
+  it('does not offer a pact long before the war', () => {
+    expect(tip({ season: plan(40) })).toBeNull();
+  });
+  it('keeps to the tip this visit started with', () => {
+    const o = { season: plan(10), stock: { food: 5 } };
+    expect(tip(o, { tips: ['pact'] })?.id).toBe('market');
+    expect(tip(o, { tips: ['pact'] }, 'pact')).toBeNull();
+    expect(tip(o, {}, 'market')?.id).toBe('market');
+  });
+  it('offers the ruins only with a charge ready and none cleared', () => {
+    const o = (clearedRuins: string[]) => ({
+      season: plan(40),
+      extra: { expedition: { clearedRuins, freeKits: 0 } },
+    });
+    expect(tip(o([]), {}, null, 1)?.id).toBe('ruins');
+    expect(tip(o([]), {}, null, 0)).toBeNull();
+    expect(tip(o(['wind_spire']), {}, null, 1)).toBeNull();
+  });
+  it('lights a pact length that outlives the opening of the war', () => {
+    expect(pactChoice(makeMap({ season: plan(20) }), clock, T0)).toBe(2);
+    expect(pactChoice(makeMap({ season: plan(5) }), clock, T0)).toBe(1);
+    expect(pactChoice(makeMap({}), clock, T0)).toBe(0);
+  });
+});
+
+describe('the book', () => {
+  it('has no page for eras or landmarks in a season without them', () => {
+    const ui = { now: T0, page: null, tipsOn: true, onPage: vi.fn(), onTips: vi.fn(), onClose: vi.fn() };
+    const list = (o: Opts) => JSON.stringify(guideBookSheet({ map: makeMap(o), ...ui }).blocks);
+    expect(list({})).not.toContain('العصور');
+    expect(list({ season: { eraPlan: { warAt: 1, secretsAt: 2, castleAt: 3 } } })).toContain('العصور');
+    expect(bookLines('win', makeMap()).join()).not.toContain('القلعة');
+    expect(bookLines('win', makeMap({ extra: { landmarks: { places: [] } } })).join()).toContain('القلعة');
+  });
+});
+
 describe('guide hints', () => {
+  it('explains the confirmation on the same button, so the sheet does not jump', () => {
+    const model = {
+      blocks: [
+        { k: 'chips', liveKey: 'march-fill', items: [] },
+        { k: 'buttons', liveKey: 'march-actions', items: [] },
+      ],
+    } as never;
+    const o = { confirming: false, beforeWar: true, prepGold: 150 };
+    expect(marchHint(model, 10, 50, o)?.spot).toMatchObject({ block: 0 });
+    const send = marchHint(model, 50, 50, o);
+    const confirm = marchHint(model, 50, 50, { ...o, confirming: true });
+    expect(send?.spot).toEqual(confirm?.spot);
+    expect(send?.text).not.toBe(confirm?.text);
+  });
+  it('points a followed tip at the button it named', () => {
+    const model = { blocks: [{ k: 'button', label: 'ابعت كشّاف · ٤٠ دهب' }] } as never;
+    expect(tipHint(model, 'scout')?.spot.block).toBe(0);
+    expect(tipHint(model, 'pact')).toBeNull();
+    const pact = { blocks: [1, 2, 3].map(() => ({ k: 'button', label: 'ابعت طلب لمدة' })) } as never;
+    expect(pactHint(pact, 1, true)?.spot.block).toBe(1);
+  });
   const ui = {
     expandedSlot: null,
     unit: 'shieldbearer',
