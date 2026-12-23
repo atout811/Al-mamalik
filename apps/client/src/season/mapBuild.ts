@@ -90,6 +90,8 @@ export type BuildHandlers = {
   onExplain: (text: string) => void;
   onPickTarget: (t: BuildTarget) => boolean;
   onSpotlight?: (regionId: string | null) => void;
+  /** The dock's row was rebuilt (its width may have changed). */
+  onDock?: () => void;
   onTrain?: (regionId: string) => void;
   onFormation?: (regionId: string) => void;
 };
@@ -152,6 +154,13 @@ export class MapBuild {
     this.bottomOffset = next;
     if (this.dockCells.length) this.placeDock();
     markDirty(this.h.scene.game);
+  }
+
+  /** Height the dock takes above the bars when its row reaches the buttons at the screen's edge; else 0. */
+  dockRoom(w: number): number {
+    const n = this.dockCells.length;
+    const half = (n * DOCK_D + (n - 1) * DOCK_GAP) / 2;
+    return n && w / 2 + half > w - 74 ? DOCK_D + DOCK_PILL_H + 12 : 0;
   }
 
   hasPendingDock(): boolean {
@@ -998,6 +1007,7 @@ export class MapBuild {
     this.dockCells = [];
     if (!items.length) {
       this.dock = null;
+      this.on.onDock?.();
       return;
     }
     const s = this.h.scene;
@@ -1047,6 +1057,7 @@ export class MapBuild {
     });
     this.dock = dock;
     this.placeDock();
+    this.on.onDock?.();
   }
 
   private placeDock() {

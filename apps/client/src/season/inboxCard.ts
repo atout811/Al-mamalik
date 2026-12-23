@@ -141,11 +141,17 @@ export function inboxStack(
       isBattle(i) && i.data.battleId ? () => watch(i.data.battleId as string, i.id, true) : null,
     );
   });
-  if (more > 0)
-    out.push({
-      k: 'chips',
-      items: [{ label: `وفيه ${arDigits(more)} كمان ‹`, on: true, onTap: openSheet }],
-    });
+  if (more > 0) {
+    // With no card above it the chip says what happened: "وفيه 1 كمان" alone tells the player nothing.
+    const first = shown.length ? undefined : inbox?.items[0];
+    const rest = more - 1;
+    const label = first
+      ? `${inboxText(first).title}${rest ? ` (+${arDigits(rest)})` : ''} ‹`
+      : shown.length
+        ? `وفيه ${arDigits(more)} كمان ‹`
+        : `عندك ${arDigits(more)} أخبار جديدة ‹`;
+    out.push({ k: 'chips', items: [{ label, onTap: openSheet }] });
+  }
   return out;
 }
 

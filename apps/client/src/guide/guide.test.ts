@@ -336,10 +336,8 @@ describe('the book', () => {
 describe('guide hints', () => {
   it('explains the confirmation on the same button, so the sheet does not jump', () => {
     const model = {
-      blocks: [
-        { k: 'chips', liveKey: 'march-fill', items: [] },
-        { k: 'buttons', liveKey: 'march-actions', items: [] },
-      ],
+      blocks: [{ k: 'chips', liveKey: 'march-fill', items: [] }],
+      bottomBar: [{ k: 'buttons', liveKey: 'march-actions', items: [] }],
     } as never;
     const o = { confirming: false, beforeWar: true, prepGold: 150 };
     expect(marchHint(model, 10, 50, o)?.spot).toMatchObject({ block: 0 });

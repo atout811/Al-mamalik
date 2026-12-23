@@ -278,14 +278,10 @@ export function marchSheet(ui: MarchUi): PanelModel {
   if (!ui.army) blocks.push({ k: 'text', text: 'الجيش طالع من ' + name(map, d.from), size: 14 });
   if (ui.canChangeTarget || ui.canChangeSource) {
     blocks.push({
-      k: 'buttons',
+      k: 'chips',
       items: [
-        ...(ui.canChangeTarget
-          ? [{ label: 'غيّر الهدف', color: 'blue' as const, onTap: ui.onChooseTarget }]
-          : []),
-        ...(ui.canChangeSource
-          ? [{ label: 'غيّر إقليم الانطلاق', color: 'blue' as const, onTap: ui.onChooseSource }]
-          : []),
+        ...(ui.canChangeTarget ? [{ label: 'غيّر الهدف', on: false, onTap: ui.onChooseTarget }] : []),
+        ...(ui.canChangeSource ? [{ label: 'غيّر إقليم الانطلاق', on: false, onTap: ui.onChooseSource }] : []),
       ],
     });
   }
@@ -542,7 +538,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
     blocks.push({ k: 'text', text: 'بنحسب وقت الوصول…', size: 14, tone: 'muted' });
 
   const n = countTotal(d.counts);
-  blocks.push({
+  // Pinned under the scroll: the send button is in sight however long the sheet gets.
+  const actions: Block = {
     k: 'buttons',
     liveKey: 'march-actions',
     items: [
@@ -563,8 +560,14 @@ export function marchSheet(ui: MarchUi): PanelModel {
         },
       },
     ],
-  });
-  return { maxHeight: 0.82, onClose: ui.onClose, blocks, ...(d.kit ? { buffArt: true } : {}) };
+  };
+  return {
+    maxHeight: 0.82,
+    onClose: ui.onClose,
+    blocks,
+    bottomBar: [actions],
+    ...(d.kit ? { buffArt: true } : {}),
+  };
 }
 
 export type ArmySheetUi = {

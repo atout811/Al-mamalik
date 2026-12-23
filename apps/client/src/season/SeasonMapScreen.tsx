@@ -93,6 +93,8 @@ import {
 } from '@mamalik/shared';
 import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { ruinsSheet, ruinPlan } from './ruinsCard.ts';
+import type { HomeUiState } from './mapHomeUi.ts';
+import { buildableRegions, freeBuilders, tourPager, tourStep } from './buildTour.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
 import { advisorPillBlock, computeNextAction } from './nextAction.ts';
 import {
@@ -213,6 +215,7 @@ import {
   decreeUnseen,
   markDecreeSeen,
   seasonInfoSheet,
+  seasonChipText,
   seasonMenuSubtitle,
 } from './seasonInfo.ts';
 
@@ -243,6 +246,14 @@ type RegionPicker = 'transfer' | 'attack-source' | 'attack-target' | 'redirect' 
 const TOAST_MS = 2500;
 type Toast = NonNullable<PanelModel['toast']>;
 
+/** The phone's own bars, in px: the panels take them from CSS, the map scene draws on a canvas and has to ask. */
+function safeInset(side: 'top' | 'bottom'): number {
+  const el = document.querySelector(side === 'top' ? '.season-hud-host' : '.season-bottom-nav-host');
+  if (!el) return 0;
+  const css = getComputedStyle(el);
+  return Number.parseFloat(side === 'top' ? css.top : css.paddingBottom) || 0;
+}
+
 export function SeasonMapScreen({
   map: rawMap,
   roomId,
@@ -267,7 +278,8 @@ export function SeasonMapScreen({
   const [regionTab, setRegionTab] = useState<RegionTab>('build');
   const [expandedSlot, setExpandedSlot] = useState<number | null>(null);
   const [armiesOpen, setArmiesOpen] = useState(false);
-  const [farZoom, setFarZoom] = useState(false);
+  /** The regions the "ابني" button walks through, kept as they were when it was pressed. */
+  const [buildTour, setBuildTour] = useState<readonly string[] | null>(null);
   const [dismissedAdvice, setDismissedAdvice] = useState<Set<string>>(() => new Set());
   const [cardJump, setCardJump] = useState<{ id: string; n: number } | undefined>(undefined);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
@@ -632,6 +644,7 @@ export function SeasonMapScreen({
 
   const drop = useCallback(() => {
     setSelected(null);
+    setBuildTour(null);
     setExpandedSlot(null);
     setConfirmCancel(null);
     setUnit(null);
@@ -669,11 +682,25 @@ export function SeasonMapScreen({
       setUnit(defaultUnit);
       setToast(null);
       setCardJump(resolved.tab === 'train' ? { id: 'train', n: Date.now() } : undefined);
+      setBuildTour(null);
       syncNowIfStale();
       setSelected(id);
     },
     [close, nav, syncNowIfStale],
   );
+  /** One stop of the build tour: fly there, open its build tab, keep the pager. */
+  const openTourStop = useCallback(
+    (ids: readonly string[], id: string) => {
+      scene.current?.focusRegion(id);
+      open(id, { tab: 'build' });
+      setBuildTour(ids);
+    },
+    [open],
+  );
+  const homeTap = useRef({ build: () => {}, season: () => {} });
+  /** What the map scene needs the moment it exists: the effects below run before the canvas is ready. */
+  const homeUiRef = useRef<HomeUiState | null>(null);
+  const dockOffsetRef = useRef(74);
   const openRef = useRef(open);
   openRef.current = open;
   const clearRegionPicker = () => {
@@ -1105,8 +1132,14 @@ export function SeasonMapScreen({
       s.onCancelBuild = (q) => cancelBuildTap.current(q);
       s.onExplain = (text) => explainTap.current(text);
       s.onOpenRegion = (id, opts) => openRef.current(id, opts);
-      s.onZoomTier = (tier) => setFarZoom(tier === 'far');
+      s.onHomeUi = {
+        onBuild: () => homeTap.current.build(),
+        onWorld: () => scene.current?.toggleFar(),
+        onSeason: () => homeTap.current.season(),
+      };
       s.setGuideRegion(guideRegionRef.current);
+      s.setDockBottomOffset(dockOffsetRef.current);
+      if (homeUiRef.current) s.setHomeUi(homeUiRef.current);
       s.onSpotlightTrain = (id) => spotlightTrainTap.current(id);
       s.onSpotlightFormation = (id) => spotlightFormationTap.current(id);
       s.events?.once?.('create', () => {
@@ -2905,6 +2938,14 @@ export function SeasonMapScreen({
         }),
       )
     : null;
+  if (card && selected && buildTour && buildTour.length > 1 && buildTour.includes(selected))
+    card.topBar = [
+      ...(card.topBar ?? []),
+      tourPager(buildTour, selected, (step) => {
+        const next = tourStep(buildTour, selected, step);
+        if (next) openTourStop(buildTour, next);
+      }),
+    ];
   const food = economy ? foodWarning(economy, now) : null;
   const eraSoon = map.finalStandings ? null : eraSoonText(map.season.eraPlan, now);
   const aidCall = aidCallText(map, now);
@@ -2964,18 +3005,6 @@ export function SeasonMapScreen({
             value: '‹',
             h: 64,
             onTap: openSeasonInfo,
-          },
-          {
-            k: 'row' as const,
-            title: 'الديوان',
-            subtitle: 'ترتيب الممالك والعهود والدبلوماسية',
-            value: '‹',
-            h: 64,
-            onTap: () => {
-              setMenuOpen(false);
-              setDiwanOpen(true);
-              nav.swap('menu', 'diwan');
-            },
           },
           ...(chargeState && !map.finalStandings
             ? [
@@ -3203,8 +3232,31 @@ export function SeasonMapScreen({
   }, [advisorVisible, tip?.id]);
   const bubbleOn = !!(guideStep || tip);
   useEffect(() => {
-    scene.current?.setDockBottomOffset(advisorVisible ? (bubbleOn ? 170 : 124) : 74);
+    // The bars stand above the phone's home indicator, so the dock and the buttons clear it too.
+    dockOffsetRef.current = (advisorVisible ? (bubbleOn ? 170 : 124) : 74) + safeInset('bottom');
+    scene.current?.setDockBottomOffset(dockOffsetRef.current);
   }, [advisorVisible, bubbleOn]);
+  const buildable = useMemo(() => buildableRegions(map, now), [map, now]);
+  const seasonChip = seasonChipText(map.rank?.rank ?? null, map.season.endsAt - now);
+  homeTap.current = {
+    build: () => {
+      const first = buildable[0];
+      if (first) openTourStop(buildable, first);
+    },
+    season: () => {
+      setDecreeOpen(true);
+      nav.open('decree');
+    },
+  };
+  const homeBuilders = economy && buildable.length && !guideStep ? freeBuilders(economy) : 0;
+  useEffect(() => {
+    homeUiRef.current = {
+      builders: homeBuilders,
+      season: map.finalStandings ? null : seasonChip,
+      top: (economy ? 54 : 0) + safeInset('top'),
+    };
+    scene.current?.setHomeUi(homeUiRef.current);
+  }, [homeBuilders, seasonChip, map.finalStandings, !!economy]);
   const guideRegion = advisorVisible && guideStep && !guideStep.until ? guideStep.regionId : null;
   guideRegionRef.current = guideRegion;
   useEffect(() => {
@@ -3236,11 +3288,13 @@ export function SeasonMapScreen({
     guideBook ||
     arenaOpen
       ? 'more'
-      : inboxOpen || journalOpen || diwanOpen || messagesOpen
-        ? 'news'
-        : armiesOpen
-          ? 'armies'
-          : 'map';
+      : diwanOpen
+        ? 'diwan'
+        : inboxOpen || journalOpen || messagesOpen
+          ? 'news'
+          : armiesOpen
+            ? 'armies'
+            : 'map';
 
   const unreadMessages = messages.view?.unread ?? 0;
   const unreadRef = useRef(unreadMessages);
@@ -3250,10 +3304,15 @@ export function SeasonMapScreen({
   const handleBottomTab = useCallback(
     (tab: BottomNavTab) => {
       if (tab === 'map') {
-        scene.current?.toggleFar();
+        scene.current?.goHome();
         return;
       }
       syncNowIfStale();
+      if (tab === 'diwan') {
+        setDiwanOpen(true);
+        nav.open('diwan');
+        return;
+      }
       if (tab === 'armies') {
         setArmiesOpen(true);
         nav.open('armies');
@@ -3293,7 +3352,7 @@ export function SeasonMapScreen({
     !mapCovered &&
     !pickingRegion &&
     !warningId &&
-    (noteChips.length > 0 || !!decreeNote || !!banner || stack.length > 0);
+    (noteChips.length > 0 || !!decreeNote || !!banner || (stack.length > 0 && !anyModalOpen));
   const noteModel = useMemo<PanelModel>(
     () => ({
       ...(done ? { entrance: true } : {}),
@@ -3302,10 +3361,10 @@ export function SeasonMapScreen({
         ...(noteChips.length ? [{ k: 'chips' as const, items: noteChips }] : []),
         ...(decreeNote ? [decreeNoteBlock(decreeNote, dismissDecreeNote)] : []),
         ...(banner ? [banner] : []),
-        ...stack,
+        ...(anyModalOpen ? [] : stack),
       ],
     }),
-    [done, noteChips, decreeNote, dismissDecreeNote, banner, stack],
+    [done, noteChips, decreeNote, dismissDecreeNote, banner, stack, anyModalOpen],
   );
   const everHadNote = useRef(false);
   if (noteVisible) everHadNote.current = true;
@@ -3415,7 +3474,8 @@ export function SeasonMapScreen({
       return;
     }
     setAskGuideOff(false);
-    markGuide({ done: true });
+    // Its battle card goes back to the usual place.
+    markGuide({ done: true, result: null });
   }, [markGuide]);
   const advisorModel = useMemo<PanelModel>(
     () =>
@@ -3495,7 +3555,6 @@ export function SeasonMapScreen({
       blocks: [
         bottomNavBlock({
           active: activeBottomTab,
-          farZoom,
           warningCount: activeWarnCount,
           newsBadge,
           pushOff,
@@ -3503,7 +3562,7 @@ export function SeasonMapScreen({
         }),
       ],
     }),
-    [activeBottomTab, farZoom, activeWarnCount, newsBadge, pushOff, handleBottomTab],
+    [activeBottomTab, activeWarnCount, newsBadge, pushOff, handleBottomTab],
   );
 
   return (
@@ -3536,7 +3595,7 @@ export function SeasonMapScreen({
             <div style={noteVisible ? undefined : HIDDEN_FLOAT_STYLE}>
               <PanelCanvas
                 mode="float"
-                className={`map-note-host${economy ? ' under-hud' : ''}`}
+                className={`map-note-host${economy ? ' under-hud' : ''}${seasonChip ? ' under-season' : ''}`}
                 label="الموسم"
                 model={noteVisible ? noteModel : lastNoteModel.current}
               />
@@ -4052,11 +4111,6 @@ export function SeasonMapScreen({
                   },
                   unreadMessages,
                   onSwitchMessages: () => switchToMessages('inbox'),
-                  onSwitchDiwan: () => {
-                    setInboxOpen(false);
-                    setDiwanOpen(true);
-                    nav.swap('inbox', 'diwan');
-                  },
                   regionIds: map.regions.map((r) => r.id),
                   warningArmyIds: map.warnings.filter((w) => w.arrivesAt > now).map((w) => w.armyId),
                   goWarning: (armyId) =>
@@ -4104,11 +4158,6 @@ export function SeasonMapScreen({
                   },
                   unreadMessages,
                   onSwitchMessages: () => switchToMessages('journal'),
-                  onSwitchDiwan: () => {
-                    setJournalOpen(false);
-                    setDiwanOpen(true);
-                    nav.swap('journal', 'diwan');
-                  },
                 }),
                 ...(toast ? { toast } : {}),
               }}
@@ -4210,20 +4259,6 @@ export function SeasonMapScreen({
                       journalRanking: journals?.[0]?.ranking ?? null,
                       onSelectKingdom: onSelectDiwanKingdom,
                       onClose: closeDiwan,
-                      unreadMessages,
-                      onSwitchMessages: () => switchToMessages('diwan'),
-                      onSwitchInbox: () => {
-                        setDiwanOpen(false);
-                        setInboxOpen(true);
-                        nav.swap('diwan', 'inbox');
-                        void checkInbox().catch(() => undefined);
-                      },
-                      onSwitchJournal: () => {
-                        setDiwanOpen(false);
-                        setJournalOpen(true);
-                        nav.swap('diwan', 'journal');
-                        loadJournals();
-                      },
                       onBookOfKings: openBook,
                     })),
                 ...(toast ? { toast } : {}),

@@ -16,6 +16,14 @@ import { countTotal } from './trainView.ts';
 const regionName = (map: SeasonMapView, id: string | null | undefined) =>
   map.regions.find((r) => r.id === id)?.name ?? 'إقليم';
 
+/** One line: past three kinds, the two biggest and how many soldiers are left out. The region's card lists them all. */
+function shortUnits(units: Parameters<typeof unitsLine>[0]): string {
+  const kinds = Object.entries(units).filter(([, n]) => (n ?? 0) > 0);
+  if (kinds.length <= 3) return unitsLine(units);
+  const top = Object.fromEntries(kinds.sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)).slice(0, 2));
+  return `${unitsLine(top)} · و${arDigits(countTotal(units) - countTotal(top))} غيرهم`;
+}
+
 function armySubtitle(map: SeasonMapView, a: MapArmyView, now: number): string {
   const units = unitsLine(unitsOf(a));
   if (a.status === 'idle') return `واقف في ${regionName(map, a.regionId)} — ${units}`;
@@ -74,7 +82,7 @@ export function myArmiesSheet(opts: {
   blocks.push({
     k: 'text',
     size: 14,
-    text: `إجمالي قواتك: ${arDigits(totalTroops)} جندي · في الأقاليم: ${arDigits(stationedCount)} · في الطريق: ${arDigits(transitCount)}${abroadCount ? ` · عند الحلفاء: ${arDigits(abroadCount)}` : ''}`,
+    text: `إجمالي قواتك: ${arDigits(totalTroops)} جندي · في الأقاليم: ${arDigits(stationedCount)} · ${transitCount ? `في الطريق: ${arDigits(transitCount)}` : 'مفيش حد في الطريق'}${abroadCount ? ` · عند الحلفاء: ${arDigits(abroadCount)}` : ''}`,
   });
 
   if (movingArmies.length > 0) {
@@ -115,7 +123,7 @@ export function myArmiesSheet(opts: {
       blocks.push({
         k: 'row',
         title: `${r.name ?? 'إقليم'} (${arDigits(n)} ${guests ? `+ ${arDigits(guests)} حليف` : 'جندي'})`,
-        subtitle: unitsLine(r.garrison ?? {}),
+        subtitle: shortUnits(r.garrison ?? {}),
         value: '‹',
         h: 64,
         onTap: () => opts.onFocusRegion(r.id, 'army'),

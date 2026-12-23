@@ -6,6 +6,34 @@
 
 ### Checkout and state
 
+- **2026-12-24 · New-player guide reordered (Claude), built on `feat/guide-refresh`, not merged or deployed.** Worktree
+  `../Al-Mamalik-guide`, from 0b1126d with 7f3baf7 (home layout) merged in. Approved by the owner; rules in `docs/decisions.md`.
+  Patch note `2026-12-24-guide`. Client only, no migration.
+  - **Built:** goal screen; a resource upgrade during the barracks wait; the attack explains the buff and the second confirm tap;
+    Sanad's line on the defence board, and the step counts only when the defence is saved; "you can close now" with the arrival time;
+    the first battle's report with points, then the second land; one-time tips (`guide/tips.ts`); «دليل اللعبة» (`guide/guideBook.ts`).
+  - **Fixed:** the army tab's 18 and 12 are now 150 and 100; the guide no longer assumes a start with 3 regions.
+  - **Played in headless Edge on fresh local seasons with the new-season flags:** at 390x844 the steps from barracks to the second-land
+    step, the ruins, pact and book sheets; at 360x740 the goal screen, skipping, the defence board, and the pact, trap and castle
+    tips. After merging 7f3baf7: barracks to the sent army, the return step, a tip and the menu at 390x844. No page errors.
+  - **Checks after the merge:** client tests, typecheck, lint (warnings only) and build. Server, worker and shared code unchanged.
+  - **Not checked:** real phone, a person who never played, x8 speed, a lost first battle on screen, and the scout, market and
+    shield tips on screen (unit tests cover only the market one).
+  - **Next:** the owner tries it or approves the merge.
+
+- **2026-12-24 · Map buttons and five tabs (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج على طول").** Worktree `../Al-Mamalik-home`, branch
+  `feat/home-layout` from 0b1126d. Client only. Rules in `docs/decisions.md`, patch note `2026-12-24-home-layout`.
+  - **Built:** `season/mapHomeUi.ts` (build and world buttons, season chip, drawn in the map scene), `season/buildTour.ts` (region
+    order and pager), five tabs, pinned send button on the attack sheet (`bottomBar`, with the guide's light on it), alert chip
+    that names the news, advice that puts a full store first for a kingdom with soldiers, builder and army texts without a lone zero.
+    The Diwan icon was painted by GPT Image through Codex in the style of the other tabs.
+  - **Fixed on the way:** the dock and the buttons now clear the phone's home indicator, and get their place at the first paint.
+  - **Checked:** client tests, typecheck, lint, format and build pass. Played in headless Edge at 390x844 and 360x640 on a
+    copy of the allied-soldiers trial data: both buttons, both arrows, a build ordered from the button (badge 3 to 2, dock beside the
+    buttons), five tabs, Diwan, season chip and its card, attack and army sheets.
+  - **Not checked:** a real phone, the guide's light on the pinned send button on screen, and an incoming attack with these buttons.
+  - **Next:** try it on a real phone, then quick reactions between players (proposed, not approved).
+
 - **2026-12-23 · Battle planning for new real seasons (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج يلا").** Worktree
   `../Al-Mamalik-plan`, branch `feat/plan-seasons` from 0640659, with 891bbc4 (allied soldiers) merged in. Rules: `docs/decisions.md`.
   Patch note `2026-12-23-battle-plan`. No migration.

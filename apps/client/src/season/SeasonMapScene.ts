@@ -80,6 +80,7 @@ import { LANDMARK_HEIGHT, landmarkTexture, loadLandmarkArt } from './landmarkArt
 import { mapRoad } from './mapPasses.ts';
 import { buildIslandsGeometry } from './islandsGeometry.ts';
 import { paintMist } from './mapWoods.ts';
+import { MapHomeUi, type HomeUiHandlers, type HomeUiState } from './mapHomeUi.ts';
 import { MapBuild } from './mapBuild.ts';
 import { MapArmyUi } from './mapArmyUi.ts';
 import { nextArmy, type ArmyRingId } from './armyView.ts';
@@ -399,6 +400,9 @@ export class SeasonMapScene extends AtlasScene {
   onExplain: ((text: string) => void) | null = null;
   onOpenRegion: ((regionId: string, opts?: { tab?: RegionTab; slot?: number }) => void) | null = null;
   onZoomTier: ((tier: 'close' | 'far') => void) | null = null;
+  onHomeUi: HomeUiHandlers | null = null;
+  private homeUi: MapHomeUi | null = null;
+  private homeUiState: HomeUiState | null = null;
   onSpotlightTrain: ((regionId: string) => void) | null = null;
   onSpotlightFormation: ((regionId: string) => void) | null = null;
   private build: MapBuild | null = null;
@@ -654,8 +658,17 @@ export class SeasonMapScene extends AtlasScene {
   /** Fit the whole island (the far zoom), or come back to the close zoom on the current centre. */
   toggleFar() {
     if (!this.ready) return;
-    if (this.tier === 'far') this.focus(this.x, this.y, Math.max(OPENING_ZOOM, CLOSE_ZOOM * 1.4));
+    if (this.tier === 'far') this.goHome();
     else this.zoomBy(0);
+    this.noteActivity();
+  }
+
+  /** Back over my capital at the close zoom, from wherever the player wandered. */
+  goHome() {
+    if (!this.ready) return;
+    const mine = this.view_.kingdoms.find((k) => k.id === this.view_.myKingdomId);
+    const at = this.geo.centres[this.view_.regions.findIndex((r) => r.id === mine?.capitalRegionId)];
+    this.focus(at?.[0] ?? this.x, at?.[1] ?? this.y, OPENING_ZOOM);
     this.noteActivity();
   }
 
@@ -779,6 +792,7 @@ export class SeasonMapScene extends AtlasScene {
   setDockHidden(hidden: boolean) {
     this.dockHidden_ = hidden;
     this.build?.setDockHidden(hidden);
+    this.layoutHomeUi();
     if (!hidden) this.noteActivity();
     else markDirty(this.game);
   }
@@ -787,7 +801,22 @@ export class SeasonMapScene extends AtlasScene {
   setDockBottomOffset(px: number) {
     this.pendingBottomOffset = px;
     this.build?.setBottomOffset(px);
+    this.layoutHomeUi();
     markDirty(this.game);
+  }
+
+  /** The build button, the world toggle and the season chip (`mapHomeUi.ts`). */
+  setHomeUi(state: HomeUiState) {
+    this.homeUiState = state;
+    this.homeUi?.set(state);
+    markDirty(this.game);
+  }
+
+  /** The buttons stand above the bars, and above the work dock when it is wide enough to reach them. */
+  private layoutHomeUi() {
+    if (!this.homeUi) return;
+    this.homeUi.setHidden(this.dockHidden_ || !!this.targets);
+    this.homeUi.setLift((this.pendingBottomOffset ?? 74) + (this.build?.dockRoom(this.view.width) ?? 0));
   }
 
   closeRing() {
@@ -1106,6 +1135,7 @@ export class SeasonMapScene extends AtlasScene {
     if (ids) this.closeRing();
     this.showAllRoads(!!ids);
     this.drawTargets();
+    this.layoutHomeUi();
     this.noteActivity();
   }
 
@@ -1620,6 +1650,7 @@ export class SeasonMapScene extends AtlasScene {
           return false;
         },
         onSpotlight: (regionId) => this.applySpotlight(regionId),
+        onDock: () => this.layoutHomeUi(),
         onTrain: (regionId) => this.onSpotlightTrain?.(regionId),
         onFormation: (regionId) => this.onSpotlightFormation?.(regionId),
       },
@@ -1719,6 +1750,16 @@ export class SeasonMapScene extends AtlasScene {
     }
     if (this.dockHidden_) this.build.setDockHidden(true);
     if (this.pendingBottomOffset !== null) this.build.setBottomOffset(this.pendingBottomOffset);
+    this.homeUi = new MapHomeUi(
+      this,
+      this.hud,
+      this.pixelRatio,
+      () => ({ w: this.view.width, h: this.view.height }),
+      () => this.onHomeUi,
+    );
+    this.homeUi.setFar(this.tier === 'far');
+    if (this.homeUiState) this.homeUi.set(this.homeUiState);
+    this.layoutHomeUi();
     if (this.selected !== null) this.drawSelection();
     if (this.spotlightRegionId) this.paintSpotlightGfx(this.spotlightRegionId);
     this.guideLayer = null;
@@ -2562,6 +2603,8 @@ export class SeasonMapScene extends AtlasScene {
     this.layoutNames(tier);
     if (tier === 'far') this.closeRing();
     this.build?.layoutAll();
+    this.homeUi?.setFar(tier === 'far');
+    this.homeUi?.layout();
     this.armyUi?.update();
     this.applyRoads();
     this.drawFarDrama();
@@ -2862,6 +2905,7 @@ export class SeasonMapScene extends AtlasScene {
       this.build.tap(sx, sy, true);
       return;
     }
+    if (this.homeUi?.tap(sx, sy)) return;
     if (!this.targets && this.tier === 'close') {
       const banner = this.armyUi?.pickBanner(sx, sy);
       if (banner) {

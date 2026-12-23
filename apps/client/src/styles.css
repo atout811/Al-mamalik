@@ -912,6 +912,10 @@ main.game > .loading-screen,
   inset-block-start: env(safe-area-inset-top);
   z-index: 7;
 }
+/* The season chip drawn on the map stands between the resource bar and the notes. */
+.panel-float.map-note-host.under-hud.under-season {
+  inset-block-start: calc(env(safe-area-inset-top) + 94px);
+}
 .panel-float.map-note-host.under-hud,
 .panel-float.map-tools-host.under-hud {
   inset-block-start: calc(env(safe-area-inset-top) + 60px);

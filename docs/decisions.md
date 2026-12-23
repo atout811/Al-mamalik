@@ -1516,6 +1516,18 @@ Hesham approved these rules and asked for the build ("موافق ابدا"). The
   both sides are fully prepared. This supersedes the condition that the 40 to 43% goal be met before release; the goal stands,
   and the preparations are to be tuned together afterwards. Running seasons keep their rules.
 
+## 2026-12-24: map buttons and five tabs (owner decision)
+
+- The bottom bar has five tabs: الخريطة, جيوشي, الديوان, الأخبار, المزيد. This replaces the four tabs of 2026-12-05.
+  Diwan leaves the tabs of الأخبار and the menu. الخريطة flies back to the player's own land.
+- "ابني" on the map opens the best region at once, with two arrows to walk through the others. It does not ask the player to
+  pick a region first. It shows only while a builder is free and something can be paid for.
+- "العالم" / "مملكتي" stays as a button beside it, for zooming out and coming back. Hesham first dropped it, then asked for it back.
+- Rejected: a "درّب" button, because inner regions often do not need soldiers and the game cannot know where they are wanted.
+  Dropped with it: a market button. Empty map is not filled with buttons for its own sake.
+- A small chip shows the rank and the time left. The season line had moved to the menu after player feedback about boxes covering
+  the map, so it stays one line.
+
 ## 2026-12-24 · New-player guide reordered (owner decision)
 
 Hesham approved all four parts ("اعتمد الترتيب ده وابدأ نفّذ الأربع أجزاء"). They replace the five steps of 2026-12-21.

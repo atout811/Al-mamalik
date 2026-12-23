@@ -274,17 +274,17 @@ export function marchHint(
       spot: { key: 'march:fill', block: fill, item: 0 },
       text: 'خد الجيش كله. جيش أكبر يعني خسارة أقل.',
     };
-  const block = blocks.findIndex((b) => b.k === 'buttons' && b.liveKey === 'march-actions');
+  const block = (model.bottomBar ?? []).findIndex((b) => b.k === 'buttons' && b.liveKey === 'march-actions');
   if (block < 0) return null;
   return {
     // The same key on purpose: the confirmation is the same button, so the sheet must not jump.
-    spot: { key: 'march:send', block, item: 1 },
+    spot: { key: 'march:send', foot: true, block, item: 1 },
     text: o.confirming
       ? o.beforeWar
         ? 'بيتأكد عشان البيت هيفضى. عادي: الحرب بين الممالك لسه مافتحتش. دوس تاني.'
         : 'بيتأكد عشان البيت هيفضى. دوس تاني، وبعدها ندرّب حراس على طول.'
       : o.prepGold !== null
-        ? `ميزة الهجوم ببلاش ومختارة ليك. التجهيزة بـ ${arDigits(o.prepGold)} دهب، سيبها دلوقتي. ابعت الجيش.`
+        ? `تحت: ميزة ببلاش ومختارة ليك، وتجهيزة بـ ${arDigits(o.prepGold)} دهب سيبها دلوقتي. ابعت الجيش.`
         : 'ابعت الجيش. هياخد وقت لحد ما يوصل، والمعركة بتحصل لوحدها.',
   };
 }

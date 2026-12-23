@@ -180,6 +180,8 @@ export class PanelScene extends Phaser.Scene {
   private bottomHandles: PatchHandle[] = [];
   /** Where each top-level block stands, for the guide's spotlight. */
   private bodyRects: SpotRect[] = [];
+  private bottomRects: SpotRect[] = [];
+  private bottomBarBox: Phaser.GameObjects.Container | null = null;
   private topRects: SpotRect[] = [];
   private topBarBox: Phaser.GameObjects.Container | null = null;
   private spotLayers: Phaser.GameObjects.Container[] = [];
@@ -617,6 +619,8 @@ export class PanelScene extends Phaser.Scene {
     this.topHandles = [];
     this.bottomHandles = [];
     this.bodyRects = [];
+    this.bottomRects = [];
+    this.bottomBarBox = null;
     this.topRects = [];
     this.topBarBox = null;
     this.spotLayers = [];
@@ -660,8 +664,10 @@ export class PanelScene extends Phaser.Scene {
   private spotRect(): SpotRect | null {
     const spot = this.model.spot;
     if (!spot) return null;
-    const box = (spot.bar ? this.topRects : this.bodyRects)[spot.block];
-    const handle = (spot.bar ? this.topHandles : this.bodyHandles)[spot.block];
+    const box = (spot.foot ? this.bottomRects : spot.bar ? this.topRects : this.bodyRects)[spot.block];
+    const handle = (spot.foot ? this.bottomHandles : spot.bar ? this.topHandles : this.bodyHandles)[
+      spot.block
+    ];
     if (!box) return null;
     if (spot.part) {
       const p = spot.part(box.w);
@@ -697,15 +703,16 @@ export class PanelScene extends Phaser.Scene {
       return;
     }
     const page = { x: 0, y: 0, w: this.view.w, h: Math.max(this.contentH, this.view.h) };
-    if (spot.bar && this.topBarBox) {
+    const pinned = spot.foot ? this.bottomBarBox : spot.bar ? this.topBarBox : null;
+    if (pinned) {
       this.spotLayers.push(drawSpot(this, this.content, page, null));
-      this.spotLayers.push(drawSpot(this, this.topBarBox, hole, hole));
+      this.spotLayers.push(drawSpot(this, pinned, hole, hole));
     } else this.spotLayers.push(drawSpot(this, this.content, page, hole));
     // Once per step, and again when late content (a road preview) pushed the control away.
     const key = `${spot.key}@${Math.round(hole.y / 8)}`;
     if (this.spotKey !== key) {
       this.spotKey = key;
-      if (!spot.bar) {
+      if (!pinned) {
         const bottom = hole.y + hole.h + 44;
         if (hole.y < this.scroll || bottom > this.scroll + this.view.h)
           this.setScroll(hole.y - (this.view.h - hole.h) / 2, true);
@@ -759,6 +766,7 @@ export class PanelScene extends Phaser.Scene {
       const bodyInputs = this.inputs;
       this.inputs = [];
       foot = this.add.container(0, 0);
+      this.bottomBarBox = foot;
       footH =
         this.renderBlocks(this.model.bottomBar, 0, 0, inner, foot, [], BOTTOM_BASE, this.bottomHandles) + 10;
       footInputs = this.inputs;
@@ -870,8 +878,13 @@ export class PanelScene extends Phaser.Scene {
     blocks.forEach((b, i) => {
       const path: Path = base.length === 0 ? [i + offset] : [...base, i];
       const h = this.renderOne(b, x, cy, w, parent, path, handles);
-      if (base.length === 0 && offset < BOTTOM_BASE)
-        (offset ? this.topRects : this.bodyRects).push({ x, y: cy, w, h });
+      if (base.length === 0)
+        (offset >= BOTTOM_BASE ? this.bottomRects : offset ? this.topRects : this.bodyRects).push({
+          x,
+          y: cy,
+          w,
+          h,
+        });
       cy += h + GAP;
     });
     return Math.max(0, cy - GAP - y);

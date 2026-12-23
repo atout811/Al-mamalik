@@ -67,15 +67,14 @@ function makeMap(withArmy: boolean): SeasonMapView {
 }
 
 describe('bottomNav & myArmiesSheet', () => {
-  it('fits 4 labeled RTL tabs >= 90x64 px across 360/390/430 px screens', () => {
+  it('fits 5 labeled RTL tabs >= 72x64 px across 360/390/430 px screens', () => {
     for (const w of [360, 390, 430]) {
-      const geo = bottomNavGeometry(w, false);
-      expect(geo.slots).toHaveLength(4);
-      expect(geo.slots.map((s) => s.id)).toEqual(['map', 'armies', 'news', 'more']);
-      expect(geo.slots[0]?.label).toBe('العالم');
-      expect(bottomNavGeometry(w, true).slots[0]?.label).toBe('أرضك');
+      const geo = bottomNavGeometry(w);
+      expect(geo.slots).toHaveLength(5);
+      expect(geo.slots.map((s) => s.id)).toEqual(['map', 'armies', 'diwan', 'news', 'more']);
+      expect(geo.slots[0]?.label).toBe('الخريطة');
       geo.slots.forEach((s, i) => {
-        expect(s.w).toBeGreaterThanOrEqual(90);
+        expect(s.w).toBeGreaterThanOrEqual(72);
         expect(s.h).toBe(BOTTOM_NAV_H);
         if (i > 0) {
           const prev = geo.slots[i - 1];
