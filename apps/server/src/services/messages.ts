@@ -121,6 +121,7 @@ export async function sendMessage(
     }
     if (!waiting)
       await enqueuePush(tx, peer.player_id, {
+        kind: 'message',
         title: `رسالة من ${peer.my_name}`,
         body: 'رسالة خاصة ليك. افتح اللعبة عشان تقراها',
         url: `/?chat=${kingdomId}`,

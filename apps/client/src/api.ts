@@ -7,6 +7,7 @@ import type {
   CastlePower,
   ExpeditionCommand,
   NextSeasonVotes,
+  PushLevel,
   MarchDrag,
   MarchLeg,
   ApiErrorCode,
@@ -341,6 +342,8 @@ const realApi = {
   pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
     request<unknown>('PUT', '/push/subscription', sub),
   pushUnsubscribe: (endpoint: string) => request<unknown>('DELETE', '/push/subscription', { endpoint }),
+  pushLevel: () => request<{ level: PushLevel }>('GET', '/push/level'),
+  setPushLevel: (level: PushLevel) => request<unknown>('PUT', '/push/level', { level }),
   presence: reportPresence,
   seasons: () =>
     request<{ seasons: SeasonSummary[]; serverNow: number; seasonAdmin: boolean }>('GET', '/seasons'),

@@ -403,7 +403,12 @@ export async function completeJournal(
       : 'يوم هادي إمبارح. شوف الترتيب';
     // An era opens at the same moment with a push of its own: one message is enough.
     for (const m of era ? [] : members)
-      await enqueuePush(tx, m.player_id, { title: 'جرنال الممالك طلع', body: text, url: '/?journal=1' });
+      await enqueuePush(tx, m.player_id, {
+        kind: 'journal',
+        title: 'جرنال الممالك طلع',
+        body: text,
+        url: '/?journal=1',
+      });
   }
 
   const next = clash ? nextClashAt(firesAt, clash) : nextJournalAtFor(speed, start, firesAt);

@@ -6,6 +6,14 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Calmer notifications (owner decision, `docs/decisions.md`, GDD §13; branch `feat/calm-notifications`, worktree `../Al-Mamalik-notifications`, from 58ca509; patch note `2026-12-23-calm-push`; not merged, not pushed):**
+  - **Rules:** `packages/shared/src/config/push.ts` per kind; `apps/server/src/services/pushPlan.ts` (pure) decides send, group, hold or skip; `push.ts` drains per player. Every `enqueuePush` names its `kind`; `enqueueIdle` fires when nothing is left to build or train.
+  - **Ally warning:** `warnDefensiveAllies` now runs in every season, not only daily-clash ones.
+  - **Client:** المزيد ثم الإشعارات opens three choices (`season/pushView.ts`); `GET/PUT /push/level`; `sw.js` replaces a notification that has the same tag.
+  - **Migration:** `20261223220000_calm_push.sql` (additive). **Apply it to the live database before the server and worker are deployed.** Not applied anywhere yet.
+  - **Checked:** server 259, shared 496, client 1,223, worker 14 tests, typecheck, ESLint (3 old warnings). Muted headless Edge at 390 and 360 with a stubbed subscription: menu row, sheet, all three choices.
+  - **Open:** a real push on a real Android and iPhone (grouping by tag above all). Allies cannot send aid in current seasons: `requestAid` still needs the daily clash (`aid_requires_clash`). An ally with the game open gets no sign of the attack inside the game. "Storage almost full" from GDD §13 was never built.
+
 - **2026-12-23 · Buffs, traps and preparations in real seasons (owner decision, `docs/decisions.md`; branch `feat/buffs-prototype`, worktree `../Al-Mamalik-buffs`, from c9531f3; patch note `2026-12-23-battle-kit`; merged into `codex/deploy-playtest` on the owner's word, on top of the private messages):**
   - **Switch:** `seasons.config.battleKit`, set by `LIVE_SEASON.battleKit` for new seasons; tests and playtests opt in (`--kit`). Without it a season keeps relics and the old traps, so that code stays.
   - **Rules:** numbers in `config/battleKit.ts`; prices and trap placement in `season/battleKit.ts`; the fight in `battle/ranks/sim.ts` (fourth argument `kit`). `kitLogFor` hides from a viewer what the other side brought and never used.

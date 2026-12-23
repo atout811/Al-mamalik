@@ -72,7 +72,7 @@ export async function completeEraOpening(
     [seasonId],
   );
   for (const k of kingdoms)
-    await enqueuePush(tx, k.player_id, { title: text.title, body: text.line, url: '/' });
+    await enqueuePush(tx, k.player_id, { kind: 'era', title: text.title, body: text.line, url: '/' });
   if (kind === 'secrets') return;
   const ranking = await rankingV6(tx, seasonId, firesAt);
   for (const r of ranking) {

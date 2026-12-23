@@ -500,6 +500,7 @@ export async function betrayPact(
   ]);
   if (target)
     await enqueuePush(tx, target.player_id, {
+      kind: 'betrayal',
       title: pact.kind === 'nonAggression' ? 'عهد عدم اعتداء اتكسر' : 'التحالف اتكسر',
       body: `${attackerName} نقض العهد وبعت جيش عليك`,
       url: '/',

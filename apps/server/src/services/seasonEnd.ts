@@ -119,6 +119,7 @@ export async function voteNextSeason(
     const who = votes.ready.at(-1) ?? '';
     for (const o of owners)
       await enqueuePush(db, o.player_id, {
+        kind: 'nextSeason',
         title: 'موسم جديد؟',
         body: `${who} جاهز للموسم الجاي (${arabicDigits(votes.ready.length)} من ${arabicDigits(votes.members)})`,
         url: '/',
@@ -296,7 +297,12 @@ export async function completeSeasonEnd(
   const body = winner ? `ملك الموسم · ${winner}. قول لو انت معانا في الموسم الجاي` : 'شوف الترتيب النهائي';
   for (const member of members) {
     await addInbox(tx, member.kingdom_id, 'season_end', seasonId, { winner }, end);
-    await enqueuePush(tx, member.player_id, { title: SEASON_END_TITLE, body, url: '/?journal=1' });
+    await enqueuePush(tx, member.player_id, {
+      kind: 'seasonEnd',
+      title: SEASON_END_TITLE,
+      body,
+      url: '/?journal=1',
+    });
   }
   const kingdoms = await tx.query<{ id: string }>('select id from kingdoms where season_id = $1', [seasonId]);
   for (const { id } of kingdoms) {

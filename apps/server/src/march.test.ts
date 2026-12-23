@@ -252,6 +252,24 @@ describe('march: warning, raids and the return', () => {
     expect((await demolish()).statusCode).toBe(200);
   });
 
+  it('tells the allies who promised to defend, once, and nobody else', async () => {
+    const pact = (kind: string) =>
+      db.query(
+        `insert into treaties (season_id, proposer_id, recipient_id, duration_hours, status, kind,
+           proposal_ends_at, accepted_at, ends_at)
+         select b.season_id, b.id, c.id, 48, 'active', $3, $4, $4, $4::timestamptz + interval '48 hours'
+         from kingdoms b, kingdoms c where b.player_id = $1 and c.player_id = $2`,
+        [B, C, kind, new Date(clock).toISOString()],
+      );
+    await pact('defensive');
+    expect((await march({ goal: 'raid', raidAction: 'loot' }, { swordsman: 12 })).statusCode).toBe(200);
+    await run();
+    const told = await pushes('جيش جاي لأرض حليفك');
+    expect(told.map((p) => p.player_id)).toEqual([C]);
+    expect(told[0]?.body).toContain('حوالي 10');
+    expect(await pushes('جيش جاي عليك')).toHaveLength(1);
+  });
+
   it('warns the defender immediately at departure; loot goes home with the survivors', async () => {
     const res = await march({ goal: 'raid', raidAction: 'loot' }, { swordsman: 12 });
     expect(res.statusCode).toBe(200);

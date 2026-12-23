@@ -48,7 +48,7 @@ import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import { kingdomClock } from './clock.ts';
 import { decreeForKingdom } from './decree.ts';
-import { enqueuePush } from './push.ts';
+import { enqueueIdle, enqueuePush } from './push.ts';
 import { kingdomUpkeep, scheduleDesertion, scheduleStarvation } from './upkeep.ts';
 
 export const BUILD_COMPLETE_EVENT = 'build_complete';
@@ -557,10 +557,12 @@ export async function completeBuild(
   ]);
   if (k) {
     await enqueuePush(tx, k.player_id, {
+      kind: 'build',
       title: 'البنا خلص',
       body: `${name} مستوى ${entry.target_level} في ${region?.name ?? ''}`.trim(),
       url: '/',
     });
+    await enqueueIdle(tx, k.player_id, entry.kingdom_id);
   }
 }
 

@@ -25,6 +25,7 @@ import {
   CreateRoomCommand,
   JoinRoomCommand,
   PushSubscriptionCommand,
+  PushLevelCommand,
   PushUnsubscribeCommand,
   PresenceCommand,
   STORAGE_HOURS,
@@ -87,7 +88,13 @@ import {
 import { listInbox, markInboxSeen } from './services/inbox.ts';
 import { listMessages, listThreads, markMessagesRead, sendMessage } from './services/messages.ts';
 import { ensureJournalScheduled, listJournals, seasonOfKingdom } from './services/journal.ts';
-import { deleteSubscription, saveSubscription, setPresence } from './services/push.ts';
+import {
+  deleteSubscription,
+  readPushLevel,
+  saveSubscription,
+  setPresence,
+  setPushLevel,
+} from './services/push.ts';
 import {
   roomKingdom,
   openNextSeason,
@@ -719,6 +726,16 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const user = await requireUser(req);
     const body = PushUnsubscribeCommand.parse(req.body);
     await deleteSubscription(deps.db, user.id, body.endpoint);
+    return reply.status(204).send();
+  });
+
+  app.get('/push/level', async (req) => ({
+    level: await readPushLevel(deps.db, (await requireUser(req)).id),
+  }));
+
+  app.put('/push/level', async (req, reply) => {
+    const user = await requireUser(req);
+    await setPushLevel(deps.db, user.id, PushLevelCommand.parse(req.body).level);
     return reply.status(204).send();
   });
 

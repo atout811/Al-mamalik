@@ -28,10 +28,26 @@ describe('push view', () => {
   });
   it('shows the install steps on iPhone and an enable button otherwise', () => {
     const noop = () => undefined;
-    const ui = { busy: false, prompt: true, onEnable: noop, onLater: noop, onClose: noop };
+    const ui = {
+      busy: false,
+      prompt: true,
+      level: null,
+      onEnable: noop,
+      onLevel: noop,
+      onDisable: noop,
+      onLater: noop,
+      onClose: noop,
+    };
     const ios = pushSheet({ ...ui, state: 'needs-install' });
     expect(ios.blocks.filter((b) => b.k === 'text' && /^[١-٩]\./.test(b.text))).toHaveLength(4);
     const off = pushSheet({ ...ui, state: 'off' });
     expect(off.blocks.some((b) => b.k === 'buttons')).toBe(true);
+    const marked = (state: 'on' | 'off', level: 'important' | 'all') =>
+      pushSheet({ ...ui, prompt: false, state, level }).blocks.flatMap((b) =>
+        b.k === 'row' && b.value ? [b.title] : [],
+      );
+    expect(marked('on', 'important')).toEqual(['المهم بس']);
+    expect(marked('on', 'all')).toEqual(['كل حاجة']);
+    expect(marked('off', 'important')).toEqual(['مقفولة']);
   });
 });

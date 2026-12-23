@@ -38,6 +38,7 @@ import {
   STOCK_RESOURCE_NAMES,
   type BookOfKingsView,
   type CastlePower,
+  type PushLevel,
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
@@ -331,6 +332,7 @@ export function SeasonMapScreen({
   pushStateRef.current = pushState;
   const [pushMode, setPushMode] = useState<'prompt' | 'menu' | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushLevel, setPushLevel] = useState<PushLevel | null>(null);
   const [eraCard, setEraCard] = useState<readonly EraOpening[] | null>(null);
   /** The away card had its turn (shown, or nothing to show): the era card may follow it. */
   const [awaySettled, setAwaySettled] = useState(false);
@@ -1420,6 +1422,11 @@ export function SeasonMapScreen({
   const openPush = (mode: 'prompt' | 'menu') => {
     setPushMode(mode);
     nav.open('push');
+    if (mode === 'menu')
+      void api
+        .pushLevel()
+        .then((r) => setPushLevel(r.level))
+        .catch((err) => say(errorMessage(err), 'bad'));
   };
   /** Once, right after the first build order: offer to be warned about attacks. */
   const maybePromptPush = () => {
@@ -1451,12 +1458,28 @@ export function SeasonMapScreen({
       .finally(() => setPushBusy(false));
   };
   const turnOffPush = () => {
-    void disablePush()
+    setPushBusy(true);
+    disablePush()
       .then((s) => {
         setPushState(s);
         say('الإشعارات اتقفلت', 'info');
       })
-      .catch((err) => say(errorMessage(err), 'bad'));
+      .catch((err) => say(errorMessage(err), 'bad'))
+      .finally(() => setPushBusy(false));
+  };
+  const pickPushLevel = (level: PushLevel) => {
+    setPushBusy(true);
+    // The permission question comes first: iPhone allows it only right after the tap.
+    (pushStateRef.current === 'on' ? Promise.resolve<PushState>('on') : enablePush())
+      .then(async (s) => {
+        setPushState(s);
+        await api.setPushLevel(level);
+        setPushLevel(level);
+        if (s === 'on') say(level === 'all' ? 'هيوصلك كل حاجة' : 'هيوصلك المهم بس', 'good');
+        else if (s === 'denied') say('المتصفح مانع الإشعارات', 'bad');
+      })
+      .catch((err) => say(errorMessage(err), 'bad'))
+      .finally(() => setPushBusy(false));
   };
 
   // ---------------------------------------------------------------- away card
@@ -2847,8 +2870,7 @@ export function SeasonMapScreen({
             h: 64,
             onTap: () => {
               closeMenu();
-              if (pushState === 'on') turnOffPush();
-              else openPush('menu');
+              openPush('menu');
             },
           },
           // Player feedback: music and sound effects switch here, in place (the menu stays open).
@@ -3694,7 +3716,10 @@ export function SeasonMapScreen({
                   state: pushState,
                   busy: pushBusy,
                   prompt: pushMode === 'prompt',
+                  level: pushLevel,
                   onEnable: turnOnPush,
+                  onLevel: pickPushLevel,
+                  onDisable: turnOffPush,
                   onLater: closePush,
                   onClose: closePush,
                 }),

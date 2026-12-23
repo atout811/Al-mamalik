@@ -68,12 +68,19 @@ export async function readAid(db: Queryable, kingdom: string, at: number): Promi
   ).map(view);
 }
 
-async function notify(tx: Queryable, kingdom: string, title: string, target: string) {
+async function notify(tx: Queryable, kingdom: string, title: string, target: string, expiresAt: number) {
   const [row] = await tx.query<{ player_id: string; name: string }>(
     'select k.player_id, r.name from kingdoms k cross join regions r where k.id = $1 and r.id = $2',
     [kingdom, target],
   );
-  if (row) await enqueuePush(tx, row.player_id, { title, body: row.name, url: '/' });
+  if (row)
+    await enqueuePush(tx, row.player_id, {
+      kind: 'aid',
+      title,
+      body: row.name,
+      url: '/',
+      expiresAt,
+    });
 }
 
 async function schedule(tx: Queryable, a: AidRow, type: string, at: number) {
@@ -145,7 +152,7 @@ export async function requestAid(
       if (prior.status === 'requested') {
         if (prior.count === cmd.count && prior.unit === cmd.unit) return view(prior);
         await tx.query('update allied_aid set count=$2,unit=$3 where id=$1', [prior.id, cmd.count, cmd.unit]);
-        await notify(tx, cmd.allyId, 'حليفك عدّل طلب النجدة', cmd.targetRegionId);
+        await notify(tx, cmd.allyId, 'حليفك عدّل طلب النجدة', cmd.targetRegionId, clashAt);
         return view({ ...prior, count: cmd.count, unit: cmd.unit });
       }
       throw new ApiError(409, 'aid_unavailable');
@@ -156,7 +163,7 @@ export async function requestAid(
       [season, treaty.id, cmd.allyId, recipient, cmd.targetRegionId, cmd.unit, cmd.count, iso(clashAt)],
     );
     if (!row) throw new Error('aid request insert failed');
-    await notify(tx, cmd.allyId, 'حليفك بيطلب نجدة', cmd.targetRegionId);
+    await notify(tx, cmd.allyId, 'حليفك بيطلب نجدة', cmd.targetRegionId, clashAt);
     return view(row);
   });
 }
@@ -261,7 +268,7 @@ export async function dispatchAid(
     );
     await schedule(tx, row, AID_ARRIVAL, arrivesAt);
     await recomputeEconomy(tx, sender, at);
-    await notify(tx, recipient, 'نجدة حليفك في الطريق', cmd.targetRegionId);
+    await notify(tx, recipient, 'نجدة حليفك في الطريق', cmd.targetRegionId, clashAt);
     return view(row);
   });
 }
@@ -369,7 +376,8 @@ export async function warnDefensiveAllies(
   defender: string,
   attacker: string,
   at: number,
-  msg: { title: string; body: string },
+  msg: { body: string },
+  arrivesAt: number,
 ) {
   const allies = await tx.query<{ player_id: string }>(
     `select distinct k.player_id from treaties t join kingdoms k
@@ -379,7 +387,13 @@ export async function warnDefensiveAllies(
     [season, defender, attacker, iso(at)],
   );
   for (const a of allies)
-    await enqueuePush(tx, a.player_id, { ...msg, title: 'جيش جاي لأرض حليفك', url: '/' });
+    await enqueuePush(tx, a.player_id, {
+      kind: 'allyAttack',
+      title: 'جيش جاي لأرض حليفك',
+      body: msg.body,
+      url: '/',
+      expiresAt: arrivesAt,
+    });
 }
 
 export async function recallAidAfterOccupation(tx: Queryable, target: string, at: number) {

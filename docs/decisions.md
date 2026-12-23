@@ -1367,3 +1367,17 @@ Owner's answers after reading the report, same day:
 - Buffs are free; only traps and preparations cost gold.
 - **For later, not designed yet:** gifts that may lie in a region and make its owner stronger.
 - Player text says "إقليم" or "الأطلال", never "طلل", which confuses.
+
+## 2026-12-23 — Calmer notifications (owner decision)
+
+Hesham said the notifications feel like spam and approved the whole proposal ("نفذ الاقتراح كله"). Evidence from the live
+playtest, 11 to 18 December: about 1,136 pushes to players with a device, 55% of them builds and training, 7% attack warnings,
+64% within 10 minutes of the previous one, about 80 per player on 15 December. Rules: GDD §13. This replaces the instant
+"build or training finished" push.
+
+- A defensive or full ally is told about every attack on their partner. It was tied to the old daily clash, so it never fired.
+- Numbers live in `packages/shared/src/config/push.ts`.
+
+Chosen by the main session while building, reported to him: battles are grouped per 30 minutes; hunger and desertion per
+3 hours; "everything" replaces the "all finished" push with the single ones and keeps the quiet night; "off" is per device,
+the other two follow the player; opening the game clears whatever was still waiting.

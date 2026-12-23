@@ -75,7 +75,7 @@ describe('outbox', () => {
   it('sends to every device, then marks the message sent', async () => {
     await subscribe();
     await subscribe({ endpoint: 'https://push.example/b', keys: { p256dh: 'p2', auth: 'a2' } });
-    await enqueuePush(db, USER, { title: 't', body: 'b', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'b', url: '/' });
 
     const got: string[] = [];
     const send: PushSender = async (sub) => void got.push(sub.endpoint);
@@ -87,7 +87,7 @@ describe('outbox', () => {
 
   it('drops a device the push service says is gone', async () => {
     await subscribe();
-    await enqueuePush(db, USER, { title: 't', body: 'b', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'b', url: '/' });
     const send: PushSender = async () => {
       throw Object.assign(new Error('gone'), { statusCode: 410 });
     };
@@ -98,7 +98,7 @@ describe('outbox', () => {
 
   it('retries after a temporary failure and gives up after five tries', async () => {
     await subscribe();
-    await enqueuePush(db, USER, { title: 't', body: 'b', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'b', url: '/' });
     const failing: PushSender = async () => {
       throw new Error('boom');
     };
@@ -109,7 +109,7 @@ describe('outbox', () => {
     expect(await drainPushOutbox(db, counting, new Date(clock))).toBe(0);
     expect(calls).toBe(0); // ...no longer tried
 
-    await enqueuePush(db, USER, { title: 't', body: 'b2', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'b2', url: '/' });
     expect(await drainPushOutbox(db, counting, new Date(clock))).toBe(1);
   });
 
@@ -121,7 +121,7 @@ describe('outbox', () => {
 
     let calls = 0;
     const send: PushSender = async () => void (calls += 1);
-    await enqueuePush(db, USER, { title: 't', body: 'open', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'open', url: '/' });
     expect(await drainPushOutbox(db, send, new Date(clock))).toBe(0);
     expect(calls).toBe(0);
     expect(await pending()).toBe(0); // done, not retried later
@@ -130,12 +130,12 @@ describe('outbox', () => {
 
     // A report that stopped arriving (phone killed the app) expires on its own.
     clock += 76_000;
-    await enqueuePush(db, USER, { title: 't', body: 'stale', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'stale', url: '/' });
     expect(await drainPushOutbox(db, send, new Date(clock))).toBe(1);
 
     await presence(true);
     await presence(false);
-    await enqueuePush(db, USER, { title: 't', body: 'closed', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'closed', url: '/' });
     expect(await drainPushOutbox(db, send, new Date(clock))).toBe(1);
     expect(calls).toBe(2);
   });
@@ -146,11 +146,88 @@ describe('outbox', () => {
   });
 
   it('marks a message done when the player has no devices', async () => {
-    await enqueuePush(db, USER, { title: 't', body: 'b', url: '/' });
+    await enqueuePush(db, USER, { kind: 'other', title: 't', body: 'b', url: '/' });
     const send: PushSender = async () => {
       throw new Error('must not be called');
     };
     await drainPushOutbox(db, send, new Date(clock));
     expect(await pending()).toBe(0);
+  });
+
+  const battle = (won: boolean) =>
+    enqueuePush(db, USER, { kind: 'battle', title: 'معركة خلصت', body: 'b', url: '/', data: { won } });
+  const drainInto = (got: string[], tags: (string | undefined)[] = []) =>
+    drainPushOutbox(
+      db,
+      async (_sub, p) => {
+        got.push(p.title);
+        tags.push(p.tag);
+      },
+      new Date(clock),
+    );
+
+  it('holds further battles for half an hour, then sends one summary until the game is opened', async () => {
+    await subscribe();
+    const got: string[] = [];
+    const tags: (string | undefined)[] = [];
+    await battle(true);
+    await drainInto(got, tags);
+    await battle(false);
+    clock += 10 * 60_000;
+    await drainInto(got, tags);
+    expect(got).toEqual(['معركة خلصت']);
+    expect(await pending()).toBe(1);
+    clock += 20 * 60_000;
+    await battle(true);
+    await drainInto(got, tags);
+    expect(got).toEqual(['معركة خلصت', '3 معارك خلصت']);
+    expect(tags).toEqual(['battle', 'battle']);
+
+    clock += 60_000;
+    for (const active of [true, false])
+      await app.inject({ method: 'PUT', url: '/presence', headers, payload: { active } });
+    clock += 3_600_000;
+    await battle(true);
+    await drainInto(got);
+    expect(got.at(-1)).toBe('معركة خلصت'); // the count starts over
+  });
+
+  it('forgets what was waiting once the game is opened', async () => {
+    await subscribe();
+    const got: string[] = [];
+    await battle(true);
+    await drainInto(got);
+    await battle(true);
+    await drainInto(got);
+    for (const active of [true, false])
+      await app.inject({ method: 'PUT', url: '/presence', headers, payload: { active } });
+    clock += 3_600_000;
+    await drainInto(got);
+    expect(got).toHaveLength(1);
+    expect(await pending()).toBe(0);
+  });
+
+  it('keeps the chosen level and applies it', async () => {
+    await subscribe();
+    const level = (payload?: object) =>
+      app.inject({
+        method: payload ? 'PUT' : 'GET',
+        url: '/push/level',
+        headers,
+        ...(payload && { payload }),
+      });
+    const build = () => enqueuePush(db, USER, { kind: 'build', title: 'البنا خلص', body: 'b', url: '/' });
+    const got: string[] = [];
+    expect((await level()).json()).toEqual({ level: 'important' });
+    await build();
+    await drainInto(got);
+    expect(got).toEqual([]);
+    expect(await pending()).toBe(0);
+    expect((await level({ level: 'loud' })).statusCode).toBe(400);
+    expect((await level({ level: 'all' })).statusCode).toBe(204);
+    expect((await level()).json()).toEqual({ level: 'all' });
+    await build();
+    await drainInto(got);
+    expect(got).toEqual(['البنا خلص']);
   });
 });

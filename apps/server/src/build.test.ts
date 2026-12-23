@@ -130,7 +130,7 @@ describe('build commands', () => {
     expect(after.economy?.queue).toEqual([]);
     expect(after.economy?.stock[SITE_BUILDINGS[site.kind].resource].ratePerHour).toBeGreaterThan(before);
     const pushes = await db.query<{ title: string }>('select title from push_outbox');
-    expect(pushes.map((p) => p.title)).toEqual(['البنا خلص']);
+    expect(pushes.map((p) => p.title)).toEqual(['البنا خلص', 'البنا والتدريب خلصوا']);
   });
 
   it('refuses other land, a missing site, a busy site, houses and unbuilt upgrades', async () => {
@@ -256,6 +256,6 @@ describe('build commands', () => {
     expect(await processDueEvents(db, T0 + siteBuildMs(1), {})).toBe(1);
     await db.transaction((tx) => completeBuild(tx, { entryId }, T0 + siteBuildMs(1)));
     const pushes = await db.query('select 1 from push_outbox');
-    expect(pushes).toHaveLength(1);
+    expect(pushes).toHaveLength(2); // the build, and "everything is finished"
   });
 });

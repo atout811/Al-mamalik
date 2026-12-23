@@ -6,6 +6,7 @@ import { CASTLE_POWERS } from './config/landmarks.ts';
 import { z } from 'zod';
 import { DIPLOMACY } from './config/politics.ts';
 import { ATTACK_GOALS } from './config/raids.ts';
+import { PUSH_LEVELS } from './config/push.ts';
 import { RESOURCE_IDS, type ResourceId } from './config/resources.ts';
 import { ROOM } from './config/rooms.ts';
 import { SLOT_BUILDINGS } from './config/economy.ts';
@@ -39,6 +40,9 @@ export type PushSubscriptionCommand = z.infer<typeof PushSubscriptionCommand>;
 
 export const PushUnsubscribeCommand = z.object({ endpoint: z.string().url().max(1000) });
 export type PushUnsubscribeCommand = z.infer<typeof PushUnsubscribeCommand>;
+
+export const PushLevelCommand = z.strictObject({ level: z.enum(PUSH_LEVELS) });
+export type PushLevelCommand = z.infer<typeof PushLevelCommand>;
 
 /** The game is open on screen (true) or was hidden/closed (false). While open, no push is sent. */
 export const PresenceCommand = z.strictObject({ active: z.boolean() });

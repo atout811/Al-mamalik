@@ -34,6 +34,8 @@ self.addEventListener('push', (event) => {
         badge: '/icon.svg',
         dir: 'rtl',
         lang: 'ar',
+        // The same tag replaces the older notification instead of piling up.
+        ...(data.tag ? { tag: data.tag, renotify: true } : {}),
         data: { url: data.url || '/' },
       });
     }),

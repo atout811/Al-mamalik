@@ -26,7 +26,8 @@ import { lockCommandSeason } from './seasonCommand.ts';
 import { kingdomClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
-import { enqueuePush } from './push.ts';
+import { enqueueIdle, enqueuePush } from './push.ts';
+import { desertionText, hungerText } from './pushPlan.ts';
 import { lockStock, recomputeEconomy, writeStock } from './build.ts';
 import { receiveTraining } from './armyRoster.ts';
 import { addInbox } from './inbox.ts';
@@ -292,10 +293,12 @@ export async function completeTrain(
   const player = await playerOf(tx, e.kingdom_id);
   if (player && kept) {
     await enqueuePush(tx, player, {
+      kind: 'training',
       title: 'التدريب خلص',
       body: `${e.count} ${trainDef(e.unit_type, (await kingdomCombatRules(tx, e.kingdom_id)).combatV6).pluralAr} وصلوا إقليم ${await regionName(tx, e.region_id)}`,
       url: '/',
     });
+    await enqueueIdle(tx, player, e.kingdom_id);
   }
 }
 
@@ -330,6 +333,7 @@ export async function completeGarrisonMove(
   const player = await playerOf(tx, m.kingdom_id);
   if (player && landed) {
     await enqueuePush(tx, player, {
+      kind: 'army',
       title: 'العساكر وصلت',
       body: `وصلوا ${await regionName(tx, landed)}`,
       url: '/',
@@ -371,9 +375,11 @@ export async function completeStarvation(
   const player = await playerOf(tx, kingdomId);
   if (player && lost > 0) {
     await enqueuePush(tx, player, {
+      kind: 'hunger',
       title: 'الأكل خلص',
-      body: `${lost} جندي هربوا من الجوع. ابني مزارع أو قلّل الجيش`,
+      body: hungerText(lost),
       url: '/',
+      data: { lost },
     });
   }
 }
@@ -428,9 +434,11 @@ export async function completeDesertion(
   const player = await playerOf(tx, kingdomId);
   if (player && first)
     await enqueuePush(tx, player, {
+      kind: 'desertion',
       title: 'الدهب خلص',
-      body: `${lost} جندي هربوا عشان المرتبات. اكسب دهب أو قلّل الجيش`,
+      body: desertionText(lost),
       url: '/',
+      data: { lost },
     });
 }
 
@@ -488,8 +496,10 @@ export async function completeGoldWarning(
   const player = await playerOf(tx, kingdomId);
   if (player)
     await enqueuePush(tx, player, {
+      kind: 'goldLow',
       title: 'الدهب هيخلص',
       body: 'المرتبات هتقف. اكسب دهب أو قلّل الجيش قبل ما العساكر يهربوا',
       url: '/',
+      expiresAt: out,
     });
 }

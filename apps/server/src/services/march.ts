@@ -531,6 +531,7 @@ export async function rerouteOrphanedReturns(tx: Queryable, kingdomId: string, n
     const player = await playerOf(tx, kingdomId);
     if (player)
       await enqueuePush(tx, player, {
+        kind: 'army',
         title: 'الجيش غيّر طريقه',
         body: `الإقليم اللي كان راجع له اتاخد، فراجع على ${await regionNameOf(tx, capital)}`,
         url: '/',
@@ -915,6 +916,7 @@ export async function recallPactArmies(
     const player = await playerOf(tx, a.kingdom_id);
     if (player)
       await enqueuePush(tx, player, {
+        kind: 'army',
         title: 'الجيش راجع',
         body: 'اتمضى عهد عدم اعتداء، فالجيش رجع من غير معركة',
         url: '/',
@@ -1115,8 +1117,9 @@ async function completeWarningFor(
     watchtowerLevel: tower?.level ?? 0,
     dailyClash: clash,
   });
-  await enqueuePush(tx, player, { ...msg, url: '/' });
-  if (clash) await warnDefensiveAllies(tx, a.season_id, defender, a.kingdom_id, at, msg);
+  const arrivesAt = a.arrives_at.getTime();
+  await enqueuePush(tx, player, { kind: 'attack', ...msg, url: '/', expiresAt: arrivesAt });
+  await warnDefensiveAllies(tx, a.season_id, defender, a.kingdom_id, at, msg, arrivesAt);
   const [attacker] = await tx.query<{ name: string }>('select name from kingdoms where id = $1', [
     a.kingdom_id,
   ]);
@@ -1361,6 +1364,7 @@ export async function completeArrival(
     const player = await playerOf(tx, a.kingdom_id);
     if (player)
       await enqueuePush(tx, player, {
+        kind: 'army',
         title: 'الجيش راجع',
         body: partner
           ? `${region.name} بقت أرض حليف ليك بعهد عدم اعتداء، فالجيش رجع من غير معركة`
@@ -1567,9 +1571,11 @@ async function completeArrivalV6(
       firesAt,
     );
     await enqueuePush(tx, player, {
+      kind: 'battle',
       title: 'معركة خلصت',
       body: `${mine ? 'كسبت' : 'خسرت'} معركة ${region.name}. ${fought ? 'اتفرج على الإعادة' : 'الإقليم كان فاضي'}`,
       url: link,
+      data: { won: mine },
     });
   }
 }
@@ -1646,6 +1652,7 @@ export async function completeReturn(
     );
   if (player && home && armyTotal(units) > 0) {
     await enqueuePush(tx, player, {
+      kind: 'army',
       title: 'الجيش رجع',
       body: Object.keys(gain).length
         ? `رجع ${await regionNameOf(tx, home)} ومعاه غنيمة`

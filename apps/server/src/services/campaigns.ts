@@ -51,7 +51,12 @@ async function tell(tx: Queryable, kingdom: string, title: string) {
     kingdom,
   ]);
   if (player)
-    await enqueuePush(tx, player.player_id, { title, body: 'افتح الدبلوماسية عشان تشوف الحملة', url: '/' });
+    await enqueuePush(tx, player.player_id, {
+      kind: 'campaign',
+      title,
+      body: 'افتح الدبلوماسية عشان تشوف الحملة',
+      url: '/',
+    });
 }
 
 export async function readCampaigns(db: Queryable, kingdom: string, at: number) {

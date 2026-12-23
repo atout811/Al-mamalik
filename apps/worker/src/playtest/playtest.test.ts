@@ -60,7 +60,7 @@ it('serves the playtest routes on a seeded v2 season', async () => {
       });
       expect(advanced.json<ClockView>().gameNow).toBe(startsAt + 2 * MS_PER_HOUR);
 
-      await enqueuePush(db, seats[1]?.id ?? '', { title: 't', body: 'hello', url: '/' });
+      await enqueuePush(db, seats[1]?.id ?? '', { kind: 'other', title: 't', body: 'hello', url: '/' });
       const notes = async () =>
         (await local.inject({ url: '/dev/notifications', headers: bot(2) })).json<Notifications>();
       expect(await notes()).toEqual({ unread: 1, latest: [{ title: 't', body: 'hello' }] });

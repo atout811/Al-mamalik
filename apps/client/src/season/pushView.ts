@@ -3,6 +3,7 @@
  * the sheet with the iPhone "Add to Home Screen" steps, and the bell's "off" marker. Plain data; the Phaser
  * sheet is built from the panel kit.
  */
+import type { PushLevel } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { PushState } from '../push.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -21,7 +22,7 @@ export const shouldPromptPush = (s: PushState | null, alreadyAsked: boolean): bo
 export function pushRow(s: PushState | null): { subtitle: string; value: string } {
   switch (s) {
     case 'on':
-      return { subtitle: 'بتنبهك لو حد هجم أو بنا خلص', value: 'شغّالة' };
+      return { subtitle: 'اختار إيه اللي يوصلك', value: 'شغّالة' };
     case 'needs-install':
       return { subtitle: 'ضيف اللعبة للشاشة الرئيسية', value: '‹' };
     case 'denied':
@@ -49,7 +50,12 @@ export type PushSheetUi = {
   busy: boolean;
   /** The prompt after the first build order, or the menu's settings page. */
   prompt: boolean;
+  /** What this player gets; null while it loads. */
+  level: PushLevel | null;
   onEnable: () => void;
+  /** Picks what to get; from "off" it also turns this device on. */
+  onLevel: (level: PushLevel) => void;
+  onDisable: () => void;
   onLater: () => void;
   onClose: () => void;
 };
@@ -59,9 +65,7 @@ export function pushSheet(ui: PushSheetUi): PanelModel {
   const blocks: Block[] = [
     {
       k: 'text',
-      text: ui.prompt
-        ? 'عايز تتنبه لما حد يهجم عليك؟'
-        : 'هنبعتلك تنبيه لما جيش يطلع عليك، ولما البنا والتدريب يخلصوا.',
+      text: ui.prompt ? 'عايز تتنبه لما حد يهجم عليك؟' : 'إيه اللي يوصلك وانت بره اللعبة؟',
       size: 17,
     },
   ];
@@ -96,11 +100,18 @@ export function pushSheet(ui: PushSheetUi): PanelModel {
       { k: 'text', text: 'المتصفح ده مش بيدعم الإشعارات.', size: 14, tone: 'muted' },
       { k: 'button', label: 'تمام', color: 'blue', onTap: ui.onClose },
     );
+  } else if (!ui.prompt) {
+    blocks.push(...levelRows(ui), {
+      k: 'text',
+      text: 'من 2 لـ 9 الصبح مش هيوصلك غير الهجوم عليك. الباقي بيستنى للصبح.'.replace(/\d/g, arDigits),
+      size: 14,
+      tone: 'muted',
+    });
   } else {
     blocks.push({
       k: 'buttons',
       items: [
-        { label: ui.prompt ? 'مش دلوقتي' : 'إلغاء', color: 'grey', onTap: ui.onLater },
+        { label: 'مش دلوقتي', color: 'grey', onTap: ui.onLater },
         {
           label: ui.busy ? 'ثانية…' : 'فعّل الإشعارات',
           color: 'blue',
@@ -110,6 +121,28 @@ export function pushSheet(ui: PushSheetUi): PanelModel {
     });
   }
   return { title: 'الإشعارات', maxHeight: 0.7, onClose: ui.onClose, blocks };
+}
+
+/** The three choices; the current one is marked. "Off" is for this device, the other two for the player. */
+function levelRows(ui: PushSheetUi): Block[] {
+  const on = ui.state === 'on';
+  const row = (title: string, subtitle: string, chosen: boolean, pick: () => void): Block => ({
+    k: 'row',
+    title,
+    subtitle,
+    value: chosen ? '✓' : '',
+    h: 64,
+    onTap: () => {
+      if (!ui.busy && !chosen) pick();
+    },
+  });
+  return [
+    row('المهم بس', 'الهجوم والحلفاء، والباقي متجمّع', on && ui.level === 'important', () =>
+      ui.onLevel('important'),
+    ),
+    row('كل حاجة', 'ومعاهم كل بنا وتدريب ورجوع جيش', on && ui.level === 'all', () => ui.onLevel('all')),
+    row('مقفولة', 'مفيش إشعارات على الجهاز ده', !on, ui.onDisable),
+  ];
 }
 
 /** The lobby's notifications card: one line, plus the enable button or the iPhone steps when they help. */
