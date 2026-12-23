@@ -16,6 +16,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Db, Queryable } from '../db.ts';
+import { assertPlanOrders } from './battleKit.ts';
 import { ApiError } from '../errors.ts';
 import { lockCommandSeason } from './seasonCommand.ts';
 import {
@@ -133,6 +134,7 @@ export async function createTemplate(
   return db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     checkTemplateV6(cmd);
+    await assertPlanOrders(tx, kingdomId, cmd.squads);
     const stored = storedTemplateV6(cmd.squads);
     await tx.query('select id from kingdoms where id = $1 for update', [kingdomId]);
     const rows = await tx.query<{ slot: number }>(
@@ -168,6 +170,7 @@ export async function updateTemplate(
   await db.transaction(async (tx) => {
     await lockCommandSeason(tx, kingdomId, at);
     checkTemplateV6(cmd);
+    await assertPlanOrders(tx, kingdomId, cmd.squads);
     const newCells = cmd.squads ? storedTemplateV6(cmd.squads) : null;
     const [t] = await tx.query<TemplateRow>(
       'select id, slot, kind from formation_templates where id = $1 and kingdom_id = $2 for update',

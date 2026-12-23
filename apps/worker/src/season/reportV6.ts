@@ -28,11 +28,12 @@ async function kitLines(db: Db, seasonId: string): Promise<string[]> {
   if (!rows.length) return [];
   const by = new Map<string, { n: number; won: number }>();
   for (const r of rows) {
+    const ambush = r.kit.ambush as { unit: string } | undefined;
     const trap = r.kit.trap as { id: string } | undefined;
     for (const key of [
       `buff ${String(r.kit.attackerBuff)}`,
       `against ${String(r.kit.defenderBuff)}`,
-      `prep ${String(r.kit.attackerPrep ?? 'none')}`,
+      `prep ${ambush ? `ambush ${ambush.unit}` : String(r.kit.attackerPrep ?? 'none')}`,
       `trap ${trap?.id ?? 'none'}${trap && !r.sprung ? ' (untouched)' : ''}`,
     ]) {
       const c = by.get(key) ?? { n: 0, won: 0 };

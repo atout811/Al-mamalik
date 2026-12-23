@@ -7,6 +7,7 @@ import {
   BANDIT_V6_ID,
   FORMATION_V6,
   MarchKitSchema,
+  ambushClosedOn,
   autoFormationRanks,
   cleanCountsV6,
   fromStoredSquadsRanks,
@@ -16,13 +17,17 @@ import {
   totalV6,
   v6BattleTerrain,
   validateFormationRanks,
+  scoutedArmy,
   type CountsV6,
+  type MarchAmbush,
+  type ScoutReport,
   type V6Unit,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { readCombatLoadout } from './expeditions.ts';
-import { kingdomHasBattleKit } from './battleKit.ts';
+import { hiddenOnMarch, kingdomHasBattleKit, withLevel } from './battleKit.ts';
 import { ApiError } from '../errors.ts';
+import { armyUnits } from './armyRoster.ts';
 import { seasonIsCombatV6 } from './clock.ts';
 import { resolveArmyAttackV6, resolveDefenceV6 } from './formationsV6.ts';
 import { readUnitLevels } from './unitLevels.ts';
@@ -68,14 +73,17 @@ export async function previewV6(
   const games = Math.min(PREVIEW_V6.maxSeeds, Math.max(1, Math.floor(req.seeds ?? PREVIEW_V6.defaultSeeds)));
   const terrain = v6BattleTerrain(req.terrain);
 
+  const chosen = MarchKitSchema.safeParse(req.kit);
+  let hidden: MarchAmbush | null = null;
   let mineSquads;
   if (req.mine.armyId) {
     const [a] = await db.query<{ id: string }>(
-      "select id from armies where id = $1 and kingdom_id = $2 and status = 'standing'",
+      "select id from armies where id = $1 and kingdom_id = $2 and status in ('standing', 'marching')",
       [req.mine.armyId, kingdomId],
     );
     if (!a) throw new ApiError(404, 'not_found');
-    mineSquads = (await resolveArmyAttackV6(db, a.id, kingdomId, terrain)).squads;
+    hidden = await hiddenOnMarch(db, a.id, await armyUnits(db, a.id), terrain);
+    mineSquads = (await resolveArmyAttackV6(db, a.id, kingdomId, terrain, hidden)).squads;
   } else if (req.mine.regionId) {
     const [r] = await db.query<{ id: string }>(
       'select id from regions where id = $1 and owner_kingdom_id = $2',
@@ -93,6 +101,7 @@ export async function previewV6(
       throw new ApiError(400, 'bad_request');
     }
     mineSquads = toCombatRanksSide(draft, await readUnitLevels(db, kingdomId));
+    if (chosen.success && !ambushClosedOn(terrain)) hidden = chosen.data.ambush ?? null;
   } else {
     throw new ApiError(400, 'bad_request');
   }
@@ -106,16 +115,20 @@ export async function previewV6(
     comp = cleanCountsV6(req.against.comp);
   } else if (req.against.scoutedRegionId) {
     const [s] = await db.query<{
-      report: { approxTotal?: number; majority?: string | null; fortLevel?: number };
+      report: Partial<ScoutReport>;
     }>('select report from scouting_reports where kingdom_id = $1 and region_id = $2', [
       kingdomId,
       req.against.scoutedRegionId,
     ]);
     if (!s) throw new ApiError(404, 'not_found');
-    const m = s.report.majority ?? '';
-    const unit = (isV6Unit(m) ? m : BANDIT_V6_ID[m]) as V6Unit | undefined;
-    if (!unit || !isV6Unit(unit)) throw new ApiError(409, 'bad_request');
-    comp = { [unit]: Math.min(FORMATION_V6.maxFighters, Math.max(1, Math.round(s.report.approxTotal ?? 1))) };
+    const about = Math.min(FORMATION_V6.maxFighters, Math.max(1, Math.round(s.report.approxTotal ?? 1)));
+    if (s.report.mix) comp = scoutedArmy(s.report.mix, about);
+    else {
+      const m = s.report.majority ?? '';
+      const unit = (isV6Unit(m) ? m : BANDIT_V6_ID[m]) as V6Unit | undefined;
+      if (!unit || !isV6Unit(unit)) throw new ApiError(409, 'bad_request');
+      comp = { [unit]: about };
+    }
     fortLevel = Math.max(0, Math.min(3, Math.round(s.report.fortLevel ?? 0)));
     estimated = true;
   } else {
@@ -126,12 +139,12 @@ export async function previewV6(
   const enemy = toCombatRanksSide(autoFormationRanks(comp, terrain), {});
   // Never probe a real defender's hidden equipment through hypothetical previews.
   const loadout = await readCombatLoadout(db, kingdomId, null, null, at, false);
-  const chosen = MarchKitSchema.safeParse(req.kit);
   const kit =
     chosen.success && (await kingdomHasBattleKit(db, kingdomId))
       ? {
           attackerBuff: chosen.data.buff,
           ...(chosen.data.prep ? { attackerPrep: chosen.data.prep } : {}),
+          ...(hidden ? { ambush: await withLevel(db, kingdomId, hidden) } : {}),
         }
       : undefined;
 
@@ -157,7 +170,7 @@ export async function previewV6(
   }
 
   const mine: CountsV6 = {};
-  for (const s of mineSquads) mine[s.unit] = (mine[s.unit] ?? 0) + s.count;
+  for (const s of [...mineSquads, ...(hidden ? [hidden] : [])]) mine[s.unit] = (mine[s.unit] ?? 0) + s.count;
   return {
     games,
     attackerWins: wins,

@@ -26,7 +26,7 @@ export interface CombatRanksSquadInput {
   readonly cue?: RanksCue;
   /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
-  readonly target?: RanksTarget;
+  readonly target?: RanksTarget | undefined;
 }
 
 export interface CombatRanksTrapPlacement {
@@ -138,7 +138,7 @@ export interface CombatRanksLogSquad {
   readonly cue?: RanksCue;
   /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
-  readonly target?: RanksTarget;
+  readonly target?: RanksTarget | undefined;
   /** Came in from the side during the battle; `born.from` is then the squad itself. */
   readonly ambush?: true;
   /** Set on the half that left squad `from` during the battle. */

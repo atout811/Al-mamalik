@@ -955,6 +955,8 @@ export class FormationSceneRanks extends Phaser.Scene {
       if (this.more) {
         line(top + 14, 'أدوات', '#ffe9b0');
         this.tiles(top + 34, 50, 4, tools);
+        // The rehearsal answers here: its button is in this drawer.
+        line(top + 110, this.opts.note(), '#d8c298');
         return;
       }
       const planner = this.opts.planner;

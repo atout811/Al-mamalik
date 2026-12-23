@@ -8,7 +8,7 @@ import {
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block } from '../ui/panel/blocks.ts';
-import { marchSheet, type MarchUi } from './marchCard.ts';
+import { marchBlocker, marchSheet, type MarchUi } from './marchCard.ts';
 import { setSeasonClock } from './seasonClock.ts';
 
 vi.mock('phaser', () => {
@@ -115,6 +115,35 @@ describe('what the army carries (battle kit)', () => {
 
   it('shows nothing of it in an older season', () => {
     expect(words(draftUi({ speed: 1, truce: false } as SeasonClock))).not.toContain('ميزة الهجوم');
+  });
+});
+
+describe('side ambush in the march sheet (battle plan)', () => {
+  const ambush = { unit: 'cavalry', count: 15, rows: 3, side: 'left' } as const;
+  const planUi = (terrain: string, draft: Partial<MarchUi['draft']>): MarchUi => {
+    const base = draftUi({ speed: 1, truce: false } as SeasonClock);
+    const kit: MarchKit = { buff: 'victory_call', prep: null };
+    const map = {
+      ...base.map,
+      season: { ...base.map.season, battleKit: true, battlePlan: true },
+      expedition: { freeKits: 1 },
+      regions: base.map.regions.map((r) => (r.id === 'b' ? { ...r, terrain } : r)),
+    } as unknown as SeasonMapView;
+    return { ...base, map, draft: { ...base.draft, kit, ...draft } };
+  };
+  const tiles = (ui: MarchUi) =>
+    marchSheet(ui)
+      .blocks.flatMap((b) => (b.k === 'custom' ? [b.sig] : []))
+      .join(' ');
+  const labels = (ui: MarchUi) => marchSheet(ui).blocks.flatMap((b) => (b.k === 'button' ? [b.label] : []));
+
+  it('waits for the squad, then names it', () => {
+    const bought = planUi('plains', { ambush: true });
+    expect(tiles(bought)).toContain('side_ambush');
+    expect(marchBlocker(bought.draft, bought.map)).toBe('حدّد فرقة الكمين الأول');
+    const ready = planUi('plains', { ambush: true, kit: { buff: 'victory_call', prep: null, ambush } });
+    expect(marchBlocker(ready.draft, ready.map)).toBeNull();
+    expect(labels(ready)).toContain(arDigits('في الكمين: 15 برق من الشمال'));
   });
 });
 

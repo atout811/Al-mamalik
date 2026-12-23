@@ -41,6 +41,8 @@ const { values } = parseArgs({
     landmarks: { type: 'boolean' },
     eras: { type: 'boolean' },
     kit: { type: 'boolean' },
+    /** With --kit: targets, newer cues, the side ambush and the scout in words. */
+    plan: { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -149,6 +151,7 @@ try {
       values.landmarks ?? false,
       values.eras ?? false,
       values.kit ?? false,
+      values.plan ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

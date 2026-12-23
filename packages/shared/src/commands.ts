@@ -267,6 +267,7 @@ export const API_ERRORS = [
   'unit_unavailable',
   'garrison_full',
   'army_too_big',
+  'ambush_not_allowed',
   'bad_count',
   'no_training_building',
   'not_enough_population',

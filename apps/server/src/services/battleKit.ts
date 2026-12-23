@@ -6,10 +6,16 @@
 import {
   DEFAULT_MARCH_KIT,
   DEFAULT_REGION_KIT,
+  V6_START_LEVEL,
   MarchKitSchema,
   RegionKitSchema,
-  prepPrice,
+  ambushClosedOn,
+  ambushFits,
+  cleanCountsV6,
+  marchKitPrice,
   seasonHasBattleKit,
+  seasonHasBattlePlan,
+  usesBattlePlan,
   spendStock,
   stockAt,
   trapPrice,
@@ -18,14 +24,19 @@ import {
   type BattleKit,
   type CombatRanksLog,
   type ExpeditionProgress,
+  type MarchAmbush,
   type MarchKit,
+  type RanksFormationSquad,
+  type SideAmbush,
   type RegionKit,
   type TerrainId,
   type UtcMillis,
+  type V6xTerrain,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { lockStock, writeStock } from './build.ts';
+import { readUnitLevels } from './unitLevels.ts';
 import { scheduleDesertion } from './upkeep.ts';
 
 export async function kingdomHasBattleKit(q: Queryable, kingdomId: string): Promise<boolean> {
@@ -34,6 +45,60 @@ export async function kingdomHasBattleKit(q: Queryable, kingdomId: string): Prom
     [kingdomId],
   );
   return seasonHasBattleKit(row?.config);
+}
+
+export async function kingdomHasBattlePlan(q: Queryable, kingdomId: string): Promise<boolean> {
+  const [row] = await q.query<{ config: unknown }>(
+    'select s.config from kingdoms k join seasons s on s.id = k.season_id where k.id = $1',
+    [kingdomId],
+  );
+  return seasonHasBattlePlan(row?.config);
+}
+
+/** Targets and the two newer cues belong to the seasons that show them: an older season keeps its own rules. */
+export async function assertPlanOrders(
+  q: Queryable,
+  kingdomId: string,
+  squads: readonly RanksFormationSquad[] | undefined,
+): Promise<void> {
+  if (squads && usesBattlePlan(squads) && !(await kingdomHasBattlePlan(q, kingdomId)))
+    throw new ApiError(409, 'unit_unavailable');
+}
+
+type Units = Readonly<Record<string, number | undefined>>;
+
+/** The squad a leaving army hides, or null. Refuses one the army cannot spare, or ground with no way round. */
+export async function ambushForMarch(
+  q: Queryable,
+  kingdomId: string,
+  kit: MarchKit | undefined,
+  units: Units,
+  terrain: V6xTerrain,
+): Promise<MarchAmbush | null> {
+  const hidden = kit?.ambush;
+  if (!hidden) return null;
+  if (
+    ambushClosedOn(terrain) ||
+    !ambushFits(cleanCountsV6(units), hidden) ||
+    !(await kingdomHasBattlePlan(q, kingdomId))
+  )
+    throw new ApiError(409, 'ambush_not_allowed');
+  return hidden;
+}
+
+/** The squad hiding in an army on its way. An army that lost too many soldiers since fights with everyone in line. */
+export async function hiddenOnMarch(
+  q: Queryable,
+  armyId: string,
+  units: Units,
+  terrain: V6xTerrain,
+): Promise<MarchAmbush | null> {
+  const [army] = await q.query<{ march_kit: unknown }>(
+    "select march_kit from armies where id = $1 and status in ('marching', 'fighting')",
+    [armyId],
+  );
+  const hidden = marchKitFrom(army?.march_kit).ambush;
+  return hidden && !ambushClosedOn(terrain) && ambushFits(cleanCountsV6(units), hidden) ? hidden : null;
 }
 
 export function regionKitFrom(raw: unknown): RegionKit {
@@ -104,7 +169,7 @@ export async function departWithKit(
   now: UtcMillis,
 ): Promise<{ readonly paid: boolean }> {
   const chosen = kit ?? DEFAULT_MARCH_KIT;
-  const gold = prepPrice(chosen.prep);
+  const gold = marchKitPrice(chosen);
   await payForKit(tx, kingdomId, progress, gold, now);
   await tx.query(
     'update armies set march_kit = $3::jsonb, march_relic = null where id = $1 and kingdom_id = $2',
@@ -113,20 +178,27 @@ export async function departWithKit(
   return { paid: gold > 0 };
 }
 
+export async function withLevel(q: Queryable, kingdomId: string, hidden: MarchAmbush): Promise<SideAmbush> {
+  return { ...hidden, level: (await readUnitLevels(q, kingdomId))[hidden.unit] ?? V6_START_LEVEL };
+}
+
 /** Both sides' kit for a battle that is really fought. Bandits have none. */
 export async function readBattleKit(
   tx: Queryable,
   armyId: string,
   regionId: string,
   defenderId: string | null,
+  hidden: MarchAmbush | null = null,
 ): Promise<BattleKit> {
-  const [army] = await tx.query<{ march_kit: unknown }>('select march_kit from armies where id = $1', [
-    armyId,
-  ]);
+  const [army] = await tx.query<{ march_kit: unknown; kingdom_id: string }>(
+    'select march_kit, kingdom_id from armies where id = $1',
+    [armyId],
+  );
   const attack = marchKitFrom(army?.march_kit);
   const own: BattleKit = {
     attackerBuff: attack.buff,
     ...(attack.prep ? { attackerPrep: attack.prep } : {}),
+    ...(hidden && army ? { ambush: await withLevel(tx, army.kingdom_id, hidden) } : {}),
   };
   if (!defenderId) return own;
   const [region] = await tx.query<{ defence_kit: unknown }>(

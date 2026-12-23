@@ -42,7 +42,7 @@ export interface SideAmbush {
   readonly level: number;
   /** Side of the attacker's own frame. */
   readonly side: 'left' | 'right';
-  readonly target?: RanksTarget;
+  readonly target?: RanksTarget | undefined;
 }
 
 /**

@@ -16,14 +16,11 @@ import {
   placeKitTrap,
   scoutMix,
   scoutSaw,
-  V6_UNIT_NAMES,
-  type SideAmbush,
-  type V6Unit,
+  type MarchAmbush,
   BATTLE_SIM_RANKS,
   createRng,
   isCombatRanksLog,
   type AttackBuffId,
-  type AttackPrepId,
   type DefenceBuffId,
   type KitTrap,
   type KitTrapId,
@@ -48,12 +45,14 @@ import {
   PREP_ICON,
   attackBuffChoices,
   defenceBuffChoices,
-  prepChoices,
+  planPrepChoices,
+  prepGold,
+  type PrepChoice,
   purseText,
   trapChoices,
-  type KitChoice,
 } from '../ui/kitChoices.ts';
 import { arDigits } from '../digits.ts';
+import { mixLines } from '../season/scoutText.ts';
 import { kitPicker } from '../ui/kitPicker.ts';
 import { ReplayPlayerV6 } from './ReplayPlayerV6.tsx';
 
@@ -99,13 +98,13 @@ const enemyLine = (s: Setup) => lineUp(s, s.enemy, at(BATTLE_PLANS, s.enemyPlan)
 const START_GOLD = 600;
 const NO_GOLD = 'الدهب خلص. ارجع واختار الدور من تاني عشان يتجدد.';
 
-type Hidden = Omit<SideAmbush, 'level'>;
+type Hidden = MarchAmbush;
 
 /** What the player brings. The trap stays, paid once, until it acts; a preparation is paid for one attack. */
 interface MyKit {
   readonly attack: AttackBuffId;
   readonly defence: DefenceBuffId;
-  readonly prep: AttackPrepId | 'side_ambush' | null;
+  readonly prep: PrepChoice | null;
   /** Bought with `side_ambush`: the squad that hides. */
   readonly ambush: Hidden | null;
   readonly trap: KitTrap | null;
@@ -120,34 +119,9 @@ const FRESH: MyKit = {
   gold: START_GOLD,
 };
 
-const prepGold = (id: AttackPrepId | 'side_ambush') =>
-  id === 'side_ambush' ? BATTLE_KIT.ambush.gold : BATTLE_KIT.preps[id].gold;
-/** The live preparations and the one under trial. */
-const trialPreps = (ground: V6xTerrain): KitChoice<AttackPrepId | 'side_ambush'>[] => [
-  ...prepChoices(),
-  ...((BATTLE_KIT.ambush.closedOn as readonly string[]).includes(ground)
-    ? []
-    : [
-        {
-          id: 'side_ambush' as const,
-          icon: 'ambush' as const,
-          name: BATTLE_KIT.ambush.nameAr,
-          effect: BATTLE_KIT.ambush.summaryAr,
-          drawback: BATTLE_KIT.ambush.drawbackAr,
-          price: `${BATTLE_KIT.ambush.gold} دهب`,
-        },
-      ]),
-];
-
-const names = (units: readonly V6Unit[]) => units.map((u) => V6_UNIT_NAMES[u].nameAr).join('، ');
 const scoutLines = (units: CountsV6): string[] => {
-  const mix = scoutMix(units);
-  return [
-    `الكشّاف: حوالي ${arDigits(mix.total)} جندي، من غير حصن`,
-    ...(mix.many.length ? [`كتير: ${names(mix.many)}`] : []),
-    ...(mix.some.length ? [`متوسط: ${names(mix.some)}`] : []),
-    ...(mix.few.length ? [`قليل: ${names(mix.few)}`] : []),
-  ];
+  const { total, ...mix } = scoutMix(units);
+  return [`الكشّاف: حوالي ${arDigits(total)} جندي، من غير حصن`, ...mixLines(mix)];
 };
 
 function battleKit(s: Setup, my: MyKit, seed: string): BattleKit {
@@ -209,7 +183,7 @@ export function TrialBattle() {
   });
   const [stage, setStage] = useState<'pick' | 'kit' | 'board' | 'replay'>('pick');
   const [my, setMy] = useState<MyKit>(FRESH);
-  const [seen, setSeen] = useState<{ prep: AttackPrepId | 'side_ambush'; trap: KitTrapId }>({
+  const [seen, setSeen] = useState<{ prep: PrepChoice; trap: KitTrapId }>({
     prep: 'war_drums',
     trap: 'fire_trench',
   });
@@ -278,7 +252,7 @@ export function TrialBattle() {
                     { k: 'heading' as const, text: `التجهيزة · ${purseText(my.gold, 0)}` },
                     ...kitPicker(
                       'prep',
-                      trialPreps(at(GROUNDS, setup.ground).id),
+                      planPrepChoices(0, at(GROUNDS, setup.ground).id),
                       seen.prep,
                       my.prep,
                       (c) => {

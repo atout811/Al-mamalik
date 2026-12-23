@@ -1,7 +1,14 @@
 /** Hostile marches, battle resolution and returns for persistent armies. */
 import { randomUUID } from 'node:crypto';
 import { equipMarch, readCombatLoadout } from './expeditions.ts';
-import { clearSprungTrap, kingdomHasBattleKit, marchKitFrom, readBattleKit } from './battleKit.ts';
+import {
+  ambushForMarch,
+  clearSprungTrap,
+  hiddenOnMarch,
+  kingdomHasBattleKit,
+  marchKitFrom,
+  readBattleKit,
+} from './battleKit.ts';
 import {
   afterNightTruce,
   simulateCombatRanks,
@@ -731,7 +738,9 @@ export async function startMarch(
 
     // Tactical Ranks: active 7 unit ids only, up to 100 soldiers in 1–8 squads.
     await assertUnitIdsForSeason(tx, seasonId, Object.keys(units));
-    const f = await marchFormationV6(tx, kingdomId, units, cmd.formation, v6BattleTerrain(target.terrain));
+    const battleground = v6BattleTerrain(target.terrain);
+    const hidden = await ambushForMarch(tx, kingdomId, cmd.kit, units, battleground);
+    const f = await marchFormationV6(tx, kingdomId, units, cmd.formation, battleground, hidden);
     const storedCells = f ? f.map(toStoredSquadRanks) : null;
 
     const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, home, units, now);
@@ -1421,9 +1430,10 @@ async function completeArrivalV6(
   const garrison = await regionTroops(tx, region.id);
   const terrain = v6BattleTerrain(region.terrain);
   const defence = await resolveRegionDefenceV6(tx, region.id);
-  const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id, terrain);
-  const seed = newSeed();
   const withKit = await kingdomHasBattleKit(tx, a.kingdom_id);
+  const hidden = withKit ? await hiddenOnMarch(tx, a.id, units, terrain) : null;
+  const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id, terrain, hidden);
+  const seed = newSeed();
   const fought =
     defence.squads.length && attack.squads.length
       ? simulateCombatRanks(
@@ -1439,7 +1449,7 @@ async function completeArrivalV6(
           withKit
             ? undefined
             : await readCombatLoadout(tx, a.kingdom_id, defenderId, region.id, firesAt, true, a.id),
-          withKit ? await readBattleKit(tx, a.id, region.id, defenderId) : undefined,
+          withKit ? await readBattleKit(tx, a.id, region.id, defenderId, hidden) : undefined,
         )
       : null;
   if (fought && withKit) await clearSprungTrap(tx, region.id, fought.log);

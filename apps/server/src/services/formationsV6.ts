@@ -17,6 +17,7 @@ import {
   fromStoredSquadsRanks,
   fromStoredTemplateRanks,
   isV6Unit,
+  lineWithout,
   templateFromSquadsRanks,
   toCombatRanksSide,
   toStoredSquadRanks,
@@ -31,6 +32,7 @@ import {
   type CreateTemplateCommandRanks,
   type FormationKind,
   type FormationTemplateViewRanks,
+  type MarchAmbush,
   type RanksFormationSquad,
   type RanksTemplateSquad,
   type RegionFormationViewRanks,
@@ -41,7 +43,7 @@ import {
   type UtcMillis,
   type V6xTerrain,
 } from '@mamalik/shared';
-import { kingdomHasBattleKit, regionKitFrom } from './battleKit.ts';
+import { assertPlanOrders, hiddenOnMarch, kingdomHasBattleKit, regionKitFrom } from './battleKit.ts';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { armyUnits, regionTroops } from './armyRoster.ts';
@@ -237,19 +239,26 @@ export async function resolveRegionDefenceV6(
   };
 }
 
-/** For the battle: army's attack formation fitted to its remaining soldiers (max 100 in 1–8 squads). */
+const autoLine = (units: CountsV6, hidden: MarchAmbush | null, terrain: V6xTerrain) =>
+  autoFormationRanks(units, terrain, undefined, FORMATION_V6.maxSquads - (hidden ? 1 : 0));
+
+/**
+ * For the battle: army's attack formation fitted to its remaining soldiers (max 100 in 1–8 squads), without the squad
+ * that hides.
+ */
 export async function resolveArmyAttackV6(
   q: Queryable,
   armyId: string,
   kingdomId: string,
   terrain: V6xTerrain = 'plain',
+  hidden: MarchAmbush | null = null,
 ): Promise<{ squads: CombatRanksSquadInput[]; reserve: CountsV6 }> {
-  const units = rosterOf(await armyUnits(q, armyId));
+  const units = lineWithout(rosterOf(await armyUnits(q, armyId)), hidden);
   const [row] = await q.query<{ cells: unknown[] }>('select cells from formations where army_id = $1', [
     armyId,
   ]);
   const saved = fromStoredSquadsRanks(row?.cells ?? []);
-  const fit = fitToGarrisonRanks(saved.length ? saved : autoFormationRanks(units, terrain), units, terrain);
+  const fit = fitToGarrisonRanks(saved.length ? saved : autoLine(units, hidden, terrain), units, terrain);
   return {
     squads: toCombatRanksSide(fit.squads, await readUnitLevels(q, kingdomId)),
     reserve: fit.reserve,
@@ -327,6 +336,7 @@ export async function setRegionFormationV6(
   const [r] = await tx.query<{ terrain: TerrainId }>('select terrain from regions where id = $1', [regionId]);
   const terrain = v6BattleTerrain(r?.terrain);
   const available = rosterOf(await regionTroops(tx, regionId));
+  await assertPlanOrders(tx, kingdomId, cmd.squads);
   const problem = validateFormationRanks({ squads: cmd.squads, kind: 'defence', terrain, available });
   if (problem) throw new ApiError(409, problem);
   await upsertRegionFormation(tx, kingdomId, regionId, null, cmd.squads, at);
@@ -398,7 +408,7 @@ export async function getArmyFormationV6(
   kingdomId: string,
   armyId: string,
 ): Promise<ArmyFormationViewRanks> {
-  const units = rosterOf(await armyUnits(q, armyId));
+  const all = rosterOf(await armyUnits(q, armyId));
   const [a] = await q.query<{ target_region_id: string | null }>(
     'select target_region_id from armies where id = $1',
     [armyId],
@@ -407,11 +417,13 @@ export async function getArmyFormationV6(
     ? await q.query<{ terrain: TerrainId }>('select terrain from regions where id = $1', [a.target_region_id])
     : [];
   const terrain = v6BattleTerrain(tr?.terrain);
+  const hidden = await hiddenOnMarch(q, armyId, all, terrain);
+  const units = lineWithout(all, hidden);
   const [row] = await q.query<{ cells: unknown[] }>('select cells from formations where army_id = $1', [
     armyId,
   ]);
   const saved = fromStoredSquadsRanks(row?.cells ?? []);
-  const fit = fitToGarrisonRanks(saved.length ? saved : autoFormationRanks(units, terrain), units, terrain);
+  const fit = fitToGarrisonRanks(saved.length ? saved : autoLine(units, hidden, terrain), units, terrain);
   void kingdomId;
   return {
     combat: 'ranks',
@@ -424,6 +436,17 @@ export async function getArmyFormationV6(
     squads: fit.squads,
     reserve: fit.reserve,
   };
+}
+
+/** The hidden squad is one of the 8, and its soldiers cannot stand in line too. */
+function attackProblem(
+  squads: readonly RanksFormationSquad[],
+  roster: CountsV6,
+  hidden: MarchAmbush | null,
+  terrain: V6xTerrain,
+) {
+  if (hidden && squads.length >= FORMATION_V6.maxSquads) return 'formation_too_many_squads' as const;
+  return validateFormationRanks({ squads, kind: 'attack', terrain, available: lineWithout(roster, hidden) });
 }
 
 export async function setArmyFormationV6(
@@ -443,12 +466,10 @@ export async function setArmyFormationV6(
       ])
     : [];
   const terrain = v6BattleTerrain(tr?.terrain);
-  const problem = validateFormationRanks({
-    squads: cmd.squads,
-    kind: 'attack',
-    terrain,
-    available: rosterOf(await armyUnits(tx, armyId)),
-  });
+  await assertPlanOrders(tx, kingdomId, cmd.squads);
+  const all = rosterOf(await armyUnits(tx, armyId));
+  const hidden = await hiddenOnMarch(tx, armyId, all, terrain);
+  const problem = attackProblem(cmd.squads, all, hidden, terrain);
   if (problem) throw new ApiError(409, problem);
   await tx.query(
     `insert into formations (kingdom_id, army_id, cells, updated_at) values ($1, $2, $3::jsonb, $4)
@@ -464,6 +485,7 @@ export async function marchFormationV6(
   units: Readonly<Record<string, number | undefined>>,
   formation: { templateId: string } | { squads: readonly RanksFormationSquad[] } | undefined,
   terrain: V6xTerrain = 'plain',
+  hidden: MarchAmbush | null = null,
 ): Promise<RanksFormationSquad[] | null> {
   const roster = rosterOf(units);
   if (totalV6(roster) > FORMATION_V6.maxFighters) throw new ApiError(409, 'army_too_big');
@@ -475,11 +497,12 @@ export async function marchFormationV6(
       [formation.templateId, kingdomId],
     );
     if (!t) throw new ApiError(409, 'attack_template_not_found');
-    squads = expandTemplateRanks(templateSquads(t), roster, terrain).squads;
+    squads = expandTemplateRanks(templateSquads(t), lineWithout(roster, hidden), terrain).squads;
   } else {
     squads = formation.squads;
+    await assertPlanOrders(tx, kingdomId, squads);
   }
-  const problem = validateFormationRanks({ squads, kind: 'attack', terrain, available: roster });
+  const problem = attackProblem(squads, roster, hidden, terrain);
   if (problem) throw new ApiError(409, problem);
   return [...squads];
 }

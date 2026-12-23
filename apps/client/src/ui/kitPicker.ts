@@ -24,6 +24,8 @@ export function kitPicker<Id extends string>(
       draw: ({ scene, parent, w, scrolled }) => {
         const gap = 8;
         const tw = Math.min(150, (w - gap * (choices.length - 1)) / choices.length);
+        // Four tiles on a small phone are narrower than the ring at its full size.
+        const ring = Math.min(37, tw / 2 - 3);
         const right = (w + tw * choices.length + gap * (choices.length - 1)) / 2;
         choices.forEach((c, i) => {
           const x = right - tw - i * (tw + gap);
@@ -33,11 +35,11 @@ export function kitPicker<Id extends string>(
           ]);
           const g = scene.add.graphics();
           if (on) {
-            g.fillStyle(0xffe27a, 0.3).fillCircle(tw / 2, 42, 37);
-            g.lineStyle(3, 0xffd34e, 1).strokeCircle(tw / 2, 42, 37);
-          } else if (c.id === seen) g.lineStyle(2, 0xf2c14e, 0.8).strokeCircle(tw / 2, 42, 37);
+            g.fillStyle(0xffe27a, 0.3).fillCircle(tw / 2, 42, ring);
+            g.lineStyle(3, 0xffd34e, 1).strokeCircle(tw / 2, 42, ring);
+          } else if (c.id === seen) g.lineStyle(2, 0xf2c14e, 0.8).strokeCircle(tw / 2, 42, ring);
           tile.add(g);
-          const img = scene.add.image(tw / 2, 42, buffIconKey(c.icon)).setDisplaySize(64, 64);
+          const img = scene.add.image(tw / 2, 42, buffIconKey(c.icon)).setDisplaySize(ring * 1.73, ring * 1.73);
           tile.add(img);
           const name = kitText(scene, tw / 2, 89, c.name, {
             size: 15,

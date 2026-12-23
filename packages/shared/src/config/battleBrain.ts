@@ -58,7 +58,13 @@ export const RANKS_TARGETS: Readonly<Record<RanksTarget, readonly V6xType[]>> = 
 export const TARGET_PULL = { far: 320, inReach: 200 } as const;
 
 /** A scout's words for the share of each kind of soldier, and the step their total is rounded to. */
-export const SCOUT_MIX = { many: 0.3, some: 0.15, round: 10 } as const;
+export const SCOUT_MIX = {
+  many: 0.3,
+  some: 0.15,
+  round: 10,
+  /** The share a rehearsal takes the two smaller words for; "many" gets the rest. */
+  guess: { some: 0.22, few: 0.08 },
+} as const;
 
 /** Player timing: a waiting squad moves off on its cue, or at the latest at `latest`. */
 export const BATTLE_CUES = {

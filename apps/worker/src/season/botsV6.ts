@@ -6,6 +6,10 @@
 import {
   ATTACK_BUFF_IDS,
   ATTACK_PREP_IDS,
+  ambushClosedOn,
+  ambushFits,
+  lineWithout,
+  type MarchAmbush,
   BATTLE_KIT,
   CASTLE_POWERS,
   DEFENCE_BUFF_IDS,
@@ -262,21 +266,43 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
       ? [...cores, ...ordered.filter((t) => !cores.includes(t))]
       : [...ordered.filter((t) => !cores.includes(t)), ...(bot.rng() < 0.4 ? cores : [])];
     for (const target of attackOrder) {
+      const ground = v6BattleTerrain(target.terrain);
+      // Paid only against a player: the bandits bring nothing to answer.
+      const pays = kit && !!target.ownerId && cur('gold') > BATTLE_KIT.preps.war_drums.gold * 1.5;
+      const spareUnits = V6_UNITS.filter((u) =>
+        ambushFits(units, { unit: u, count: BATTLE_KIT.ambush.maxMen }),
+      );
+      let ambush: MarchAmbush | undefined =
+        pays && map.season.battlePlan && spareUnits.length && !ambushClosedOn(ground) && bot.rng() < 0.4
+          ? {
+              unit: anyOf(spareUnits),
+              count: BATTLE_KIT.ambush.maxMen,
+              rows: 3,
+              side: anyOf(['left', 'right']),
+            }
+          : undefined;
+      let planned = planFormation(lineWithout(units, ambush), ground, pickPlan('attack'));
+      if (ambush && planned.length >= FORMATION_V6.maxSquads) {
+        ambush = undefined;
+        planned = planFormation(units, ground, 'free');
+      }
+      const squads = map.season.battlePlan
+        ? planned.map((s) =>
+            bot.rng() < 0.3 ? { ...s, target: anyOf(['back', 'horse', 'front'] as const) } : s,
+          )
+        : planned;
       const res = await call('POST', 'armies', {
         fromRegionId: region.id,
         targetRegionId: target.id,
         units,
         goal: 'occupy',
-        formation: { squads: planFormation(units, v6BattleTerrain(target.terrain), pickPlan('attack')) },
+        formation: { squads },
         ...(kit
           ? {
               kit: {
                 buff: anyOf(ATTACK_BUFF_IDS),
-                // Paid only against a player: the bandits bring nothing to answer.
-                prep:
-                  target.ownerId && cur('gold') > BATTLE_KIT.preps.war_drums.gold * 1.5
-                    ? anyOf(ATTACK_PREP_IDS)
-                    : null,
+                prep: pays && !ambush ? anyOf(ATTACK_PREP_IDS) : null,
+                ...(ambush ? { ambush } : {}),
               },
             }
           : {}),

@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { V6X_TYPES, type V6xTerrain } from '../config/battleSimHex.ts';
 import { BATTLE_SIM_RANKS, terrainBoundsRanks } from '../config/battleSimRanks.ts';
+import { RANKS_TARGETS } from '../config/battleBrain.ts';
 import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
 import type { RegionKit } from '../season/battleKit.ts';
 import { ALL_TRAP_IDS, LOADOUT_V12 } from '../config/loadoutV12.ts';
@@ -69,7 +70,7 @@ export interface RanksFormationSquad {
   readonly cue?: RanksCue | undefined;
   /** The squad divides in two and goes round both sides; stands instead of an order. */
   readonly pincer?: true | undefined;
-  /** Prototype: which enemies it goes for first. Not stored yet. */
+  /** Which enemies it goes for first. */
   readonly target?: RanksTarget | undefined;
 }
 
@@ -84,6 +85,7 @@ export interface RanksTemplateSquad {
   readonly order?: RanksOrder | undefined;
   readonly cue?: RanksCue | undefined;
   readonly pincer?: true | undefined;
+  readonly target?: RanksTarget | undefined;
 }
 
 export const RANKS_CUES = [
@@ -96,6 +98,10 @@ export const RANKS_CUES = [
 ] as const satisfies readonly RanksCue[];
 
 /** The timing part of a squad's plan, without empty fields. */
+/** Orders of seasons with `config.battlePlan` only. */
+export const usesBattlePlan = (squads: readonly Pick<RanksFormationSquad, 'cue' | 'target'>[]): boolean =>
+  squads.some((s) => !!s.target || s.cue === 'broken' || s.cue === 'horse');
+
 const timingOf = (s: {
   readonly cue?: RanksCue | undefined;
   readonly pincer?: true | undefined;
@@ -626,6 +632,8 @@ export function autoFormationRanks(
   counts: CountsV6,
   terrain: V6xTerrain = 'plain',
   plan: RanksQuickPlanId = 'balanced',
+  /** One less while a squad of this army hides. */
+  maxSquads: number = FORMATION_V6.maxSquads,
 ): RanksFormationSquad[] {
   const pool = pickFightersV6(counts, FORMATION_V6.maxFighters);
   const present = V6_UNITS.filter((u) => (pool[u] ?? 0) > 0);
@@ -649,7 +657,7 @@ export function autoFormationRanks(
       : ['shieldbearer', 'cavalry', 'archer', 'swordsman', 'halberdier'];
 
   for (const u of splitPriority) {
-    if (squadCount >= FORMATION_V6.maxSquads) break;
+    if (squadCount >= maxSquads) break;
     if (canSplit(u)) {
       splits.set(u, (splits.get(u) ?? 1) + 1);
       squadCount += 1;
@@ -947,10 +955,13 @@ function parseOrder(raw: unknown): RanksOrder | undefined {
   return undefined;
 }
 
+const TARGET_IDS = Object.keys(RANKS_TARGETS) as [RanksTarget, ...RanksTarget[]];
+
 /** Unknown cues are dropped, so an older or newer record still loads. */
 function parseTiming(c: Record<string, unknown>, order: RanksOrder | undefined) {
   const cue = RANKS_CUES.find((k) => k === c.cue);
-  return timingOf({ cue, pincer: c.pincer === true && order === undefined ? true : undefined });
+  const target = TARGET_IDS.find((k) => k === c.target);
+  return timingOf({ target, cue, pincer: c.pincer === true && order === undefined ? true : undefined });
 }
 
 /** Reads stored Ranks squads back from `formations.cells`. Legacy Hex single-fighter cells (no `rows`) return `[]`. */
@@ -1052,6 +1063,7 @@ export const FormationSquadRanksSchema = z.strictObject({
   angle: z.number().int().min(0).max(359).optional(),
   order: RanksOrderSchema.optional(),
   cue: z.enum(RANKS_CUES).optional(),
+  target: z.enum(TARGET_IDS).optional(),
   pincer: z.literal(true).optional(),
 });
 
@@ -1127,6 +1139,7 @@ export interface ArmyFormationViewRanks {
   readonly combat: 'ranks';
   readonly armyId: string;
   readonly terrain?: V6xTerrain;
+  /** The soldiers in line: a squad in ambush is not among them. */
   readonly units: CountsV6;
   readonly maxSoldiers: number;
   readonly maxSquads: number;

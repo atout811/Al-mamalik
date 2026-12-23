@@ -5,9 +5,11 @@ import {
   BATTLE_KIT,
   DEFENCE_BUFF_IDS,
   KIT_TRAP_IDS,
+  ambushClosedOn,
   type AttackPrepId,
   type BattleBuffId,
   type KitTrapId,
+  type V6xTerrain,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { BuffIcon } from './buffIcons.ts';
@@ -28,6 +30,11 @@ export const PREP_ICON: Readonly<Record<AttackPrepId, BuffIcon>> = {
   trap_guard: 'guard',
   rally_banner: 'banner',
 };
+
+/** What can take an attack's one preparation slot. */
+export type PrepChoice = AttackPrepId | 'side_ambush';
+export const prepGold = (id: PrepChoice): number =>
+  id === 'side_ambush' ? BATTLE_KIT.ambush.gold : BATTLE_KIT.preps[id].gold;
 
 export interface KitChoice<Id extends string = string> {
   readonly id: Id;
@@ -66,6 +73,23 @@ export const prepChoices = (free = 0): KitChoice<AttackPrepId>[] =>
       price: price(def.gold, free),
     };
   });
+
+/** The preparations of a season with a battle plan: the side ambush too, where the ground has a way round. */
+export const planPrepChoices = (free: number, ground: V6xTerrain): KitChoice<PrepChoice>[] => [
+  ...prepChoices(free),
+  ...(ambushClosedOn(ground)
+    ? []
+    : [
+        {
+          id: 'side_ambush' as const,
+          icon: 'ambush' as const,
+          name: BATTLE_KIT.ambush.nameAr,
+          effect: BATTLE_KIT.ambush.summaryAr,
+          drawback: BATTLE_KIT.ambush.drawbackAr,
+          price: price(BATTLE_KIT.ambush.gold, free),
+        },
+      ]),
+];
 
 /** `placed`: the trap already paid for in this land has no price. */
 export const trapChoices = (free = 0, placed: KitTrapId | null = null): KitChoice<KitTrapId>[] =>

@@ -11,8 +11,10 @@ import {
   BATTLE_KIT,
   BATTLE_PLANS,
   FORMATION,
+  FORMATION_V6,
   LOADOUT_V12,
   countsOfRanks,
+  lineWithout,
   totalV6,
   type BattlePlanId,
   type CombatRanksTrapPlacement,
@@ -28,7 +30,9 @@ import {
   type DefenceBuffId,
   type KitTrap,
   type KitTrapId,
+  type MarchAmbush,
   type MarchKit,
+  type RanksTarget,
   type RegionKit,
 } from '@mamalik/shared';
 import { BUFF_ICON, PREP_ICON, defenceBuffChoices, purseText, trapChoices } from '../ui/kitChoices.ts';
@@ -67,9 +71,18 @@ export type AttackSourceV6 = {
     readonly trap?: CombatRanksTrapPlacement;
   };
   load: () => Promise<{ units: CountsV6; squads: readonly RanksFormationSquad[] }>;
-  save: (squads: readonly RanksFormationSquad[]) => Promise<readonly RanksFormationSquad[]>;
+  save: (
+    squads: readonly RanksFormationSquad[],
+    ambush: MarchAmbush | null,
+  ) => Promise<readonly RanksFormationSquad[]>;
   /** Seasons with a battle kit: what this army carries, shown on the board and used in the trial. */
   kit?: MarchKit;
+  /** Seasons with a battle plan: the scout's words, and the side ambush when it holds the preparation slot. */
+  report?: readonly string[];
+  saw?: (t: RanksTarget) => boolean;
+  ambush?: { readonly squad: MarchAmbush | null };
+  /** Under the plans: what cannot be changed any more, such as the squad already hiding on the road. */
+  fixedNote?: string;
 };
 
 /** Seasons with a battle kit: what the player owns, and how the region's buff and trap are saved. */
@@ -115,6 +128,7 @@ export function FormationEditorV6({
   attack,
   defenceTrap,
   defenceKit,
+  battlePlan = false,
   navBack,
 }: {
   roomId: string;
@@ -125,6 +139,8 @@ export function FormationEditorV6({
   attack?: AttackSourceV6;
   defenceTrap?: DefenceTrapHost;
   defenceKit?: DefenceKitHost;
+  /** Seasons with a battle plan: the board of plans, targets and orders in three words. */
+  battlePlan?: boolean;
   navBack: (onBack: (() => boolean) | null) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -158,6 +174,19 @@ export function FormationEditorV6({
   const [kitSeen, setKitSeen] = useState<{ buff: DefenceBuffId; trap: KitTrapId; note?: string } | null>(
     null,
   );
+  const ambushRef = useRef<MarchAmbush | null>(attack?.ambush?.squad ?? null);
+  const savedAmbushRef = useRef<MarchAmbush | null>(ambushRef.current);
+  const ambushChanged = () => JSON.stringify(ambushRef.current) !== JSON.stringify(savedAmbushRef.current);
+  /** The soldiers who can stand in line: whoever hides is not among them. */
+  const lineRoster = (v: EditView): CountsV6 => lineWithout(v.roster, ambushRef.current);
+  /** Puts a ready arrangement on the board. The hidden squad is one of the 8, so it may have to come back. */
+  const arrange = useCallback((v: EditView, make: (units: CountsV6) => DraftV6): DraftV6 => {
+    const next = make(lineWithout(v.roster, ambushRef.current));
+    if (!ambushRef.current || next.squads.length < FORMATION_V6.maxSquads) return next;
+    ambushRef.current = null;
+    scene.current?.toast('الترتيب ده محتاج كل الفرق، فالكمين رجع للصف', 'info');
+    return make(v.roster);
+  }, []);
   const kitChanged = () => JSON.stringify(kitRef.current) !== JSON.stringify(savedKitRef.current);
 
   const say = (text: string, kind: 'info' | 'good' | 'bad' = 'info') => scene.current?.toast(text, kind);
@@ -248,7 +277,7 @@ export function FormationEditorV6({
   useEffect(() => {
     navBack(() => {
       if (closing.current) return true;
-      if (sameDraftV6(draft.current, saved.current) && !kitChanged()) {
+      if (sameDraftV6(draft.current, saved.current) && !kitChanged() && !ambushChanged()) {
         closing.current = true;
         return true;
       }
@@ -305,7 +334,8 @@ export function FormationEditorV6({
       const done = await run(
         async () => {
           if (a) {
-            const squads = await a.save(draft.current.squads);
+            const squads = await a.save(draft.current.squads, ambushRef.current);
+            savedAmbushRef.current = ambushRef.current;
             return [v, { squads }] as [EditView, DraftV6];
           }
           const savedRes = await v6api.saveFormation(roomId, regionId, draft.current.squads);
@@ -344,7 +374,9 @@ export function FormationEditorV6({
       return;
     }
     const inline = !!a && !a.armyId;
-    const kit = a?.kit ? { kit: a.kit } : {};
+    const kit = a?.kit
+      ? { kit: { ...a.kit, ...(ambushRef.current ? { ambush: ambushRef.current } : {}) } }
+      : {};
     if (!inline && !sameDraftV6(draft.current, saved.current) && !(await save())) return;
     busy.current = true;
     noteRef.current = 'بنجرّب…';
@@ -396,7 +428,26 @@ export function FormationEditorV6({
           },
           kind: attackRef.current ? 'attack' : 'defence',
           terrain: () => viewRef.current?.terrain ?? attackRef.current?.terrain ?? 'plain',
-          roster: () => viewRef.current?.roster ?? null,
+          roster: () => (viewRef.current ? lineRoster(viewRef.current) : null),
+          ...(battlePlan
+            ? {
+                lab: {
+                  ...(attackRef.current?.report ? { report: attackRef.current.report } : {}),
+                  ...(attackRef.current?.saw ? { saw: attackRef.current.saw } : {}),
+                  ...(attackRef.current?.ambush
+                    ? {
+                        ambush: {
+                          get: () => ambushRef.current,
+                          set: (next: MarchAmbush | null) => {
+                            ambushRef.current = next;
+                            noteRef.current = '';
+                          },
+                        },
+                      }
+                    : {}),
+                },
+              }
+            : {}),
           levels: () => levels.current,
           fortLevel: () => viewRef.current?.fortLevel ?? 0,
           templateLabel: () => {
@@ -410,7 +461,7 @@ export function FormationEditorV6({
           draft: () => draft.current,
           saved: () => saved.current,
           busy: () => busy.current,
-          note: () => noteRef.current,
+          note: () => noteRef.current || (attackRef.current?.fixedNote ?? ''),
           enemyPreview: () => attackRef.current?.enemyPreview ?? null,
           trapState: () => {
             const th = trapHostRef.current;
@@ -432,7 +483,10 @@ export function FormationEditorV6({
                   if (army)
                     return {
                       buff: BUFF_ICON[army.buff],
-                      prep: army.prep && PREP_ICON[army.prep],
+                      prep:
+                        attackRef.current?.ambush || army.ambush
+                          ? 'ambush'
+                          : army.prep && PREP_ICON[army.prep],
                       trap: null,
                     };
                   const kit = kitRef.current;
@@ -461,6 +515,9 @@ export function FormationEditorV6({
                 },
               }
             : {}),
+          ...(attackRef.current?.ambush
+            ? { extraSave: () => (ambushChanged() ? 'احفظ التشكيلة' : null) }
+            : {}),
           onChange: (d) => {
             draft.current = d;
             planRef.current = null;
@@ -474,7 +531,7 @@ export function FormationEditorV6({
               const v = viewRef.current;
               if (!v) return;
               const plan = id as BattlePlanId;
-              const next = planDraftV6(v.roster, v.terrain, plan);
+              const next = arrange(v, (units) => planDraftV6(units, v.terrain, plan));
               const needs = planNeeds(plan, next);
               if (!next.squads.length || needs) {
                 say(needs ?? 'مفيش جنود', 'bad');
@@ -539,7 +596,7 @@ export function FormationEditorV6({
       scene.current = null;
       destroyGame(game);
     };
-  }, [color, save, finish, preview, regionId]);
+  }, [color, save, finish, preview, regionId, battlePlan, arrange]);
 
   const v = view;
   const mine = (v?.templates ?? []).filter((t) => t.kind === kind);
@@ -556,7 +613,7 @@ export function FormationEditorV6({
     setMenu(null);
     const cur = viewRef.current;
     if (!cur) return;
-    draft.current = draftFromTemplateV6(t.squads, cur.roster, cur.terrain);
+    draft.current = arrange(cur, (units) => draftFromTemplateV6(t.squads, units, cur.terrain));
     planRef.current = null;
     noteRef.current = '';
     scene.current?.refresh();

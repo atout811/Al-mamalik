@@ -104,6 +104,8 @@ export interface SeasonMapView {
     eraPlan?: EraPlan;
     /** Buffs, paid traps and preparations instead of relics (seasons started since that decision, 2026-12-23). */
     battleKit?: true;
+    /** Targets, the newer cues, the side ambush and the scout's report in words. */
+    battlePlan?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: { walls: [string, string][]; islands?: MapIslands<string> };
   };

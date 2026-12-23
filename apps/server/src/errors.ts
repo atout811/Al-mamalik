@@ -52,6 +52,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   unit_unavailable: 'Choose an available unit.',
   garrison_full: 'The barracks hold at most 18 fighters.',
   army_too_big: 'An attack army is at most 12 fighters.',
+  ambush_not_allowed: 'This army cannot hide a squad here.',
   bad_count: 'Choose a valid batch size.',
   no_training_building: 'Build the required military building first.',
   not_enough_population:

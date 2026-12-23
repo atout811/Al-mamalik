@@ -22,6 +22,10 @@ import {
   formatGroupJournal,
   type FormationTemplateViewRanks,
   cleanCountsV6,
+  FORMATION_V6,
+  ambushClosedOn,
+  lineWithout,
+  scoutSaw,
   v6BattleTerrain,
   type MapArmyView,
   type MapWarningView,
@@ -115,13 +119,14 @@ import { aidPreviewSheet, aidSheet, aidStatus, defensivePartners, type AidDraft 
 import type { TrainUi } from './trainCard.ts';
 import { UNIT_PLURAL, barracksLevel, countTotal, foodWarning } from './trainView.ts';
 import { SeasonMapScene } from './SeasonMapScene.ts';
+import { boardReport, latestReport } from './scoutText.ts';
 import { FormationEditorV6, type AttackSourceV6 } from '../formation/FormationEditorV6.tsx';
 import { levelsState, refreshLevels, subscribeLevels } from '../formation/levelsV6.ts';
 import { v6api } from '../formation/v6api.ts';
 import { upgradeSheetV6 } from './upgradeCardV6.ts';
 import { BARRACKS_MAX } from './trainV6.ts';
-import { autoDraftV6 } from '../formation/draftV6.ts';
 import {
+  ambushText,
   armySheet,
   goldInStock,
   marchBlocker,
@@ -1730,8 +1735,17 @@ export function SeasonMapScreen({
   };
   const withAttackTarget = (draft: MarchDraft, target: string): MarchDraft => {
     const goals = goalsFor(mapRef.current, target);
+    const ground = v6BattleTerrain(mapRef.current.regions.find((r) => r.id === target)?.terrain);
+    const noAmbush = !!draft.ambush && ambushClosedOn(ground);
     return {
       ...draft,
+      ...(noAmbush && draft.kit
+        ? {
+            ambush: false,
+            kit: { buff: draft.kit.buff, prep: null },
+            ...(draft.formation.kind === 'squads' ? { formation: { kind: 'auto' as const } } : {}),
+          }
+        : {}),
       campaignId: undefined,
       target,
       road: undefined,
@@ -1951,6 +1965,7 @@ export function SeasonMapScreen({
                     confirmEmpty: false,
                     preview: null,
                     formation: m.formation.kind === 'squads' ? { kind: 'auto' } : m.formation,
+                    ...(m.kit?.ambush ? { kit: { buff: m.kit.buff, prep: null } } : {}),
                   }
                 : m,
             ),
@@ -1963,11 +1978,19 @@ export function SeasonMapScreen({
                     confirmEmpty: false,
                     preview: null,
                     formation: m.formation.kind === 'squads' ? { kind: 'auto' } : m.formation,
+                    ...(m.kit?.ambush ? { kit: { buff: m.kit.buff, prep: null } } : {}),
                   }
                 : m,
             ),
           onFormation: (f) => setMarch((m) => (m ? { ...m, formation: f } : m)),
-          onKit: (kit, kitSeen) => setMarch((m) => (m ? { ...m, kit, kitSeen } : m)),
+          onKit: (kit, kitSeen, ambush) => {
+            // Soldiers who were hiding are back in the line.
+            const back = !!march.kit?.ambush && !kit.ambush && march.formation.kind === 'squads';
+            if (back) say('فرقة الكمين رجعت للصف، والتشكيلة بقت تلقائي', 'info');
+            setMarch((m) =>
+              m ? { ...m, kit, kitSeen, ambush, ...(back ? { formation: { kind: 'auto' } } : {}) } : m,
+            );
+          },
           onEditFormation: () => {
             setAttackEdit({ armyId: null });
             nav.open('editor');
@@ -1991,6 +2014,13 @@ export function SeasonMapScreen({
       : null;
 
   // The attack formation editor: for the march being planned, or for an army already on its road.
+  /** The scout's words on the board, in the seasons whose report has them. */
+  const scoutOn = (regionId: string): Pick<AttackSourceV6, 'report' | 'saw'> => {
+    const region = map.regions.find((r) => r.id === regionId);
+    const report = latestReport(region?.scout, region?.sharedScout);
+    const mix = report?.mix;
+    return report && mix ? { report: boardReport(report, now), saw: (t) => scoutSaw(mix, t) } : {};
+  };
   let attackSourceV6: AttackSourceV6 | null = null;
   if (attackEdit && attackEdit.armyId === null && march?.target) {
     const m = march;
@@ -2005,14 +2035,31 @@ export function SeasonMapScreen({
       load: () => {
         const units = cleanCountsV6(m.counts);
         const targetTerrain = v6BattleTerrain(map.regions.find((r) => r.id === target)?.terrain);
+        // Before the ambush is picked nobody is split: a kind of 12 stays one squad that can hide.
+        const room = !m.ambush ? FORMATION_V6.maxSquads : m.kit?.ambush ? FORMATION_V6.maxSquads - 1 : 1;
+        const line = lineWithout(units, m.kit?.ambush);
         return Promise.resolve({
           units,
           squads:
-            m.formation.kind === 'squads' ? m.formation.squads : autoDraftV6(units, targetTerrain).squads,
+            m.formation.kind === 'squads'
+              ? m.formation.squads
+              : autoFormationRanks(line, targetTerrain, undefined, room),
         });
       },
-      save: (squads) => {
-        setMarch((x) => (x ? { ...x, formation: { kind: 'squads', squads: [...squads] } } : x));
+      ...scoutOn(target),
+      ...(m.ambush ? { ambush: { squad: m.kit?.ambush ?? null } } : {}),
+      save: (squads, ambush) => {
+        setMarch((x) =>
+          x
+            ? {
+                ...x,
+                formation: { kind: 'squads', squads: [...squads] },
+                ...(x.ambush && x.kit
+                  ? { kit: { buff: x.kit.buff, prep: null, ...(ambush ? { ambush } : {}) } }
+                  : {}),
+              }
+            : x,
+        );
         return Promise.resolve(squads);
       },
     };
@@ -2029,6 +2076,8 @@ export function SeasonMapScreen({
       scoutedRegionId: a?.targetRegionId ?? null,
       templates,
       ...(a?.kit ? { kit: a.kit } : {}),
+      ...(a?.targetRegionId ? scoutOn(a.targetRegionId) : {}),
+      ...(a?.kit?.ambush ? { fixedNote: ambushText(a.kit.ambush) } : {}),
       load: () =>
         v6api.armyFormation(roomId, armyId).then(({ formation }) => ({
           units: formation.units,
@@ -3371,6 +3420,7 @@ export function SeasonMapScreen({
               regionId={attackEdit?.armyId ?? 'attack'}
               color={mine?.color ?? 0}
               attack={attackSource}
+              battlePlan={!!map.season.battlePlan}
               navBack={(fn) => (editorBack.current = fn)}
               onClose={closeEditor}
               onBarracks={closeEditor}
@@ -3388,6 +3438,7 @@ export function SeasonMapScreen({
             <FormationEditorV6
               roomId={roomId}
               regionId={formationFor}
+              battlePlan={!!map.season.battlePlan}
               color={mine?.color ?? 0}
               {...(expedition && map.season.battleKit
                 ? {

@@ -1,4 +1,5 @@
 import { rememberPartner } from './seasonMap.ts';
+import { kingdomHasBattlePlan } from './battleKit.ts';
 import { regionTroops } from './armyRoster.ts';
 import {
   ABSENCE_SHIELD,
@@ -187,7 +188,8 @@ export async function sendScout(
       "select level from region_slots where region_id = $1 and building = 'fort'",
       [regionId],
     );
-    const report = scoutReport(troops, fort?.level ?? 0, clock, now);
+    const words = await kingdomHasBattlePlan(tx, kingdomId);
+    const report = scoutReport(troops, fort?.level ?? 0, clock, now, words);
     const paid = spendStock(stock, { gold: SCOUT.cost }, now);
     await writeStock(tx, kingdomId, paid);
     await scheduleDesertion(tx, kingdomId, paid, now);

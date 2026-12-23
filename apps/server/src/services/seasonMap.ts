@@ -31,6 +31,7 @@ import {
   type SeasonMapView,
   type UtcMillis,
   seasonHasBattleKit,
+  seasonHasBattlePlan,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { seasonIsCombatV6 } from './clock.ts';
@@ -67,6 +68,7 @@ export const LIVE_SEASON = {
   landmarks: true,
   eras: true,
   battleKit: true,
+  battlePlan: true,
 } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
@@ -521,6 +523,7 @@ export async function readSeasonMap(
         : {}),
       ...(eraPlan ? { eraPlan } : {}),
       ...(seasonHasBattleKit(calendar?.config) ? { battleKit: true as const } : {}),
+      ...(seasonHasBattlePlan(calendar?.config) ? { battlePlan: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),

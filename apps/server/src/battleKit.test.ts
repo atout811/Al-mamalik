@@ -1,5 +1,5 @@
 /** Buffs, paid traps and preparations (2026-12-23) through the real API and event handlers. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import {
   BATTLE_KIT,
@@ -33,6 +33,7 @@ let kA = '';
 let kB = '';
 let home = '';
 let target = '';
+let plan = false;
 
 const getMap = async (who = A) =>
   (await app.inject({ method: 'GET', url: `/rooms/${roomId}/map`, headers: as(who) })).json()
@@ -110,6 +111,7 @@ beforeEach(async () => {
     mapSeed: () => 'test-v6-arrival',
     eras: true,
     battleKit: true,
+    battlePlan: plan,
   });
   for (const who of [A, B, C]) {
     await db.addAuthUser(who);
@@ -330,5 +332,192 @@ describe('battle kit in a season', () => {
     });
     await win();
     expect((await getMap()).expedition).toMatchObject({ freeKits: 2 });
+  });
+});
+
+describe('battle plan in a season', () => {
+  beforeAll(() => void (plan = true));
+  afterAll(() => void (plan = false));
+  const HIDE = { unit: 'cavalry', count: 15, rows: 3, side: 'left', target: 'back' } as const;
+  const kit = { buff: 'victory_call', prep: null, ambush: HIDE } as const;
+  const squad = (unit: string, count: number, x: number, extra: object = {}) => ({
+    unit,
+    count,
+    rows: 4,
+    x,
+    y: 400,
+    ...extra,
+  });
+  const armyRow = async () =>
+    (
+      await db.query<{ id: string; status: string }>('select id, status from armies where kingdom_id = $1', [
+        kA,
+      ])
+    )[0];
+
+  it('takes the price once, hides the squad out of the line, and brings its survivors home', async () => {
+    await war();
+    // Under the store's limit, which a leaving army applies again.
+    await setGold(kA, 500);
+    await setGarrison(home, { shieldbearer: 60, cavalry: 40 });
+    await setGarrison(target, { archer: 20, halberdier: 30 });
+    const sent = await post('armies', {
+      fromRegionId: home,
+      targetRegionId: target,
+      units: { shieldbearer: 60, cavalry: 30 },
+      goal: 'raid',
+      raidAction: 'loot',
+      formation: {
+        squads: [
+          squad('shieldbearer', 60, 200, { target: 'horse', cue: 'broken' }),
+          squad('cavalry', 15, 330),
+        ],
+      },
+      kit,
+    });
+    expect(sent.statusCode).toBe(200);
+    expect(await gold(kA)).toBeCloseTo(500 - BATTLE_KIT.ambush.gold, 3);
+    const armyId = (await getMap()).armies.find((a) => a.mine)?.id ?? '';
+    expect((await getMap()).armies.find((a) => a.mine)?.kit?.ambush).toEqual(HIDE);
+    // On the road the hidden squad is fixed: the line is the rest, and it cannot be put back in it.
+    const line = await app.inject({
+      method: 'GET',
+      url: `/rooms/${roomId}/armies/${armyId}/formation`,
+      headers: as(A),
+    });
+    expect(line.json().formation.units).toEqual({ shieldbearer: 60, cavalry: 15 });
+    expect(line.json().formation.squads[0]).toMatchObject({ target: 'horse', cue: 'broken' });
+    const put = (cavalry: number) =>
+      app.inject({
+        method: 'PUT',
+        url: `/rooms/${roomId}/armies/${armyId}/formation`,
+        headers: as(A),
+        payload: {
+          squads: [squad('shieldbearer', 60, 200, { target: 'horse' }), squad('cavalry', cavalry, 330)],
+        },
+      });
+    expect((await put(30)).statusCode).toBe(409);
+    expect((await put(15)).statusCode).toBe(200);
+    const rehearsal = await post('preview-v6', { mine: { armyId }, against: { comp: { archer: 30 } } });
+    expect(rehearsal.json().preview?.mine).toEqual({ shieldbearer: 60, cavalry: 30 });
+
+    clock = (sent.json().army as { arrivesAt: number }).arrivesAt;
+    await processDueEvents(db, clock, {});
+    const [b] = await db.query<{ log: CombatRanksLog }>("select log from battles where kind = 'march'");
+    const log = b?.log as CombatRanksLog;
+    expect(log.kit?.ambush).toEqual({ ...HIDE, level: 1 });
+    const start = log.squads.filter((s) => s.side === 'attacker' && !s.born);
+    expect(start.reduce((n, s) => n + s.startN, 0)).toBe(75);
+    expect(log.events.some((e) => e.kind === 'ambush')).toBe(true);
+    // Whoever is left of the 90, hidden squad included, is what walks home.
+    const left = await db.query<{ unit_type: string; count: number }>(
+      'select unit_type, count from army_units where army_id = $1',
+      [armyId],
+    );
+    const { byType } = (
+      log as unknown as { result: { attacker: { byType: Record<string, { lost: number }> } } }
+    ).result.attacker;
+    const count = (u: string) => left.find((r) => r.unit_type === u)?.count ?? 0;
+    expect(count('cavalry')).toBe(30 - (byType['cavalry']?.lost ?? 0));
+    expect(count('shieldbearer')).toBe(60 - (byType['shieldbearer']?.lost ?? 0));
+  });
+
+  it('gives the defender the whole number of soldiers and no sign of an ambush', async () => {
+    await war();
+    await setGarrison(home, { shieldbearer: 70, cavalry: 15 });
+    await setGarrison(target, { archer: 30 });
+    const r = await attack({ shieldbearer: 70, cavalry: 15 }, kit);
+    expect(r.statusCode).toBe(200);
+    clock = (r.json().army as { arrivesAt: number }).arrivesAt - 60_000;
+    await processDueEvents(db, clock, {});
+    for (const who of [B, C]) {
+      const map = await getMap(who);
+      expect(JSON.stringify(map)).not.toContain('ambush');
+      if (who === B) expect(map.warnings[0]?.approxSize).toBeGreaterThanOrEqual(80);
+    }
+  });
+
+  it('refuses an ambush the rules do not allow, and takes no gold', async () => {
+    await war();
+    await setGarrison(home, { shieldbearer: 60, cavalry: 40 });
+    await setGarrison(target, { archer: 10 });
+    const send = (units: Record<string, number>, ambush: object, prep: string | null = null) =>
+      attack(units, { buff: 'victory_call', prep, ambush });
+    const units = { shieldbearer: 60, cavalry: 40 };
+    expect((await send(units, { ...HIDE, count: 11 })).statusCode).toBe(400);
+    expect((await send(units, { ...HIDE, count: 16 })).statusCode).toBe(400);
+    expect((await send(units, HIDE, 'war_drums')).statusCode).toBe(400);
+    expect((await send({ shieldbearer: 60, cavalry: 10 }, HIDE)).json().error).toBe('ambush_not_allowed');
+    expect((await send({ cavalry: 18 }, HIDE)).json().error).toBe('ambush_not_allowed');
+    await db.query("update regions set terrain = 'mountain' where id = $1", [target]);
+    expect((await send(units, HIDE)).json().error).toBe('ambush_not_allowed');
+    expect(await gold(kA)).toBeCloseTo(1000, 3);
+    expect(await armyRow()).not.toMatchObject({ status: 'marching' });
+  });
+
+  it('keeps targets in templates and in the defence', async () => {
+    await setGarrison(target, { shieldbearer: 30, archer: 30 });
+    const squads = [
+      squad('shieldbearer', 30, 120, { target: 'back', cue: 'horse' }),
+      squad('archer', 30, 280),
+    ];
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/rooms/${roomId}/regions/${target}/formation`,
+      headers: as(B),
+      payload: { squads },
+    });
+    expect(put.json().formation.squads[0]).toMatchObject({ target: 'back', cue: 'horse' });
+    expect((await post('formation-templates', { name: 'حدود', kind: 'defence', squads }, B)).statusCode).toBe(
+      200,
+    );
+    const read = await app.inject({
+      method: 'GET',
+      url: `/rooms/${roomId}/formation-templates`,
+      headers: as(B),
+    });
+    expect(read.json().templates[0].squads[0]).toMatchObject({ target: 'back', cue: 'horse' });
+  });
+
+  it('the scout gives every kind a word, and never the layout', async () => {
+    await setGarrison(target, { archer: 50, shieldbearer: 20, cavalry: 8 });
+    const { report } = (await post('scout', { regionId: target })).json();
+    expect(report).toMatchObject({
+      approxTotal: 80,
+      majority: null,
+      mix: { many: ['archer'], some: ['shieldbearer'], few: ['cavalry'] },
+    });
+    expect(Object.keys(report).sort()).toEqual(
+      ['approxTotal', 'fortLevel', 'majority', 'mix', 'nextScoutAt', 'scoutedAt'].sort(),
+    );
+    const guess = await post('preview-v6', {
+      mine: { squads: [squad('swordsman', 60, 200)] },
+      against: { scoutedRegionId: target },
+    });
+    expect(guess.json().preview).toMatchObject({ enemyEstimated: true });
+    expect(guess.json().preview.enemy.archer).toBeGreaterThan(guess.json().preview.enemy.shieldbearer);
+  });
+});
+
+describe('a season from before the battle plan', () => {
+  it('keeps its own orders, preparations and scout', async () => {
+    expect((await getMap()).season.battlePlan).toBeUndefined();
+    await war();
+    await setGarrison(home, { shieldbearer: 60, cavalry: 30 });
+    await setGarrison(target, { archer: 40 });
+    const hide = { unit: 'cavalry', count: 15, rows: 3, side: 'left' };
+    const units = { shieldbearer: 60, cavalry: 30 };
+    expect((await attack(units, { buff: 'victory_call', prep: null, ambush: hide })).json().error).toBe(
+      'ambush_not_allowed',
+    );
+    const aimed = [{ unit: 'archer', count: 40, rows: 4, x: 200, y: 400, target: 'back' }];
+    const put = await app.inject({
+      method: 'PUT',
+      url: `/rooms/${roomId}/regions/${target}/formation`,
+      headers: as(B),
+      payload: { squads: aimed },
+    });
+    expect(put.statusCode).toBe(409);
+    expect((await post('scout', { regionId: target })).json().report).toMatchObject({ majority: 'archer' });
   });
 });

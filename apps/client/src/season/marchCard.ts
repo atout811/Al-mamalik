@@ -21,12 +21,21 @@ import {
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
-  prepPrice,
   type AttackBuffId,
-  type AttackPrepId,
+  v6BattleTerrain,
+  V6_UNIT_NAMES,
+  type MarchAmbush,
   type MarchKit,
 } from '@mamalik/shared';
-import { attackBuffChoices, prepChoices, purseText } from '../ui/kitChoices.ts';
+import {
+  attackBuffChoices,
+  planPrepChoices,
+  prepChoices,
+  prepGold,
+  purseText,
+  type KitChoice,
+  type PrepChoice,
+} from '../ui/kitChoices.ts';
 import { kitPicker } from '../ui/kitPicker.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
@@ -87,7 +96,9 @@ export type MarchDraft = {
   confirmEmpty?: boolean;
   /** Seasons with a battle kit: what the army carries, and the tiles whose words are shown. */
   kit?: MarchKit;
-  kitSeen?: { buff: AttackBuffId; prep: AttackPrepId };
+  kitSeen?: { buff: AttackBuffId; prep: PrepChoice };
+  /** The side ambush holds the preparation slot; its squad (`kit.ambush`) is picked on the board. */
+  ambush?: boolean;
 };
 
 export type MarchUi = {
@@ -106,7 +117,7 @@ export type MarchUi = {
   /** Combat V6 quick fill: replace all counts at once. */
   onFill?: (counts: SimCounts) => void;
   onFormation: (f: MarchFormation) => void;
-  onKit?: (kit: MarchKit, seen: NonNullable<MarchDraft['kitSeen']>) => void;
+  onKit?: (kit: MarchKit, seen: NonNullable<MarchDraft['kitSeen']>, ambush: boolean) => void;
   onEditFormation: () => void;
   onCampaign?: (id: string | undefined) => void;
   onGoal: (g: 'occupy' | 'raid') => void;
@@ -141,6 +152,7 @@ export function marchBlocker(d: MarchDraft, map: SeasonMapView): string | null {
   if (!d.goal || (d.goal === 'occupy' && !goals.occupy) || (d.goal === 'raid' && !goals.raid))
     return 'اختار الهدف: احتلال ولا غارة';
   if (d.goal === 'raid' && d.raidAction === 'burn' && !d.burn) return 'اختار المبنى اللي هتحرقه';
+  if (d.ambush && !d.kit?.ambush) return 'حدّد فرقة الكمين الأول';
   if (!d.preview) return d.previewFailed ?? 'بنحسب وقت الوصول…';
   if (d.campaignId) {
     const campaign = marchCampaigns(map, d.target, gameNow()).find((entry) => entry.id === d.campaignId);
@@ -188,36 +200,60 @@ function kitBlocks(ui: MarchUi): Block[] {
   const { map, draft: d } = ui;
   if (!d.kit || !map.season.battleKit) return [];
   const { kit } = d;
-  const seen = d.kitSeen ?? { buff: kit.buff, prep: kit.prep ?? 'war_drums' };
+  const ambush = !!d.ambush;
+  const picked: PrepChoice | null = ambush ? 'side_ambush' : kit.prep;
+  const seen = d.kitSeen ?? { buff: kit.buff, prep: picked ?? 'war_drums' };
+  const ground = v6BattleTerrain(map.regions.find((r) => r.id === d.target)?.terrain);
   const free = map.expedition?.freeKits ?? 0;
   const gold = goldInStock(map, ui.now);
   return [
     { k: 'heading', text: 'ميزة الهجوم' },
     ...kitPicker('attack', attackBuffChoices(), seen.buff, kit.buff, (c) =>
-      ui.onKit?.({ ...kit, buff: c.id }, { ...seen, buff: c.id }),
+      ui.onKit?.({ ...kit, buff: c.id }, { ...seen, buff: c.id }, ambush),
     ),
     { k: 'heading', text: `التجهيزة · ${purseText(gold, free)}` },
-    ...kitPicker('prep', prepChoices(free), seen.prep, kit.prep, (c) => {
-      const next = { ...seen, prep: c.id };
-      if (kit.prep === c.id) return ui.onKit?.({ ...kit, prep: null }, next);
-      if (!free && prepPrice(c.id) > gold) {
-        ui.onKit?.(kit, next);
-        ui.onExplain('دهبك مش مكفّي التجهيزة دي');
-        return;
-      }
-      ui.onKit?.({ ...kit, prep: c.id }, next);
-    }),
+    ...kitPicker(
+      'prep',
+      map.season.battlePlan ? planPrepChoices(free, ground) : (prepChoices(free) as KitChoice<PrepChoice>[]),
+      seen.prep,
+      picked,
+      (c) => {
+        const next = { ...seen, prep: c.id };
+        const bare: MarchKit = { buff: kit.buff, prep: null };
+        if (picked === c.id) return ui.onKit?.(bare, next, false);
+        if (!free && prepGold(c.id) > gold) {
+          ui.onKit?.(kit, next, ambush);
+          ui.onExplain('دهبك مش مكفّي التجهيزة دي');
+          return;
+        }
+        ui.onKit?.(c.id === 'side_ambush' ? bare : { ...bare, prep: c.id }, next, c.id === 'side_ambush');
+      },
+    ),
+    ...(ambush
+      ? [
+          {
+            k: 'button' as const,
+            label: kit.ambush ? ambushText(kit.ambush) : 'حدّد فرقة الكمين',
+            color: kit.ambush ? ('grey' as const) : ('blue' as const),
+            onTap: ui.onEditFormation,
+          },
+        ]
+      : []),
     {
       k: 'text',
-      text: kit.prep
-        ? `${free ? 'التجهيزة دي ببلاش من الأطلال' : `هتدفع ${arDigits(prepPrice(kit.prep))} دهب لما الجيش يطلع`}، ومش هترجع حتى لو رجّعته.`
+      text: picked
+        ? `${free ? 'التجهيزة دي ببلاش من الأطلال' : `هتدفع ${arDigits(prepGold(picked))} دهب لما الجيش يطلع`}، ومش هترجع حتى لو رجّعته.`
         : 'التجهيزة اختيارية، وبتخلص مع الهجمة.',
       size: 14,
-      tone: kit.prep ? 'gold' : 'muted',
+      tone: picked ? 'gold' : 'muted',
       center: true,
     },
   ];
 }
+
+/** "في الكمين: 15 برق من الشمال". */
+export const ambushText = (a: MarchAmbush): string =>
+  `في الكمين: ${arDigits(a.count)} ${V6_UNIT_NAMES[a.unit].pluralAr} من ${a.side === 'left' ? 'الشمال' : 'اليمين'}`;
 
 export const goldInStock = (map: SeasonMapView, now: number): number =>
   map.economy ? (stockNow(map.economy, now).find((s) => s.id === 'gold')?.amount ?? 0) : 0;
@@ -576,9 +612,10 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
         `${a.status === 'returning' ? 'لـ' : 'على'} ${name(map, a.targetRegionId)} · يوصل ${arrivalText(a.arrivesAt, ui.now)}`,
       );
     if (a.kit) {
-      const { buff, prep } = a.kit;
+      const { buff, prep, ambush } = a.kit;
       const names = [BATTLE_KIT.buffs[buff].nameAr, ...(prep ? [BATTLE_KIT.preps[prep].nameAr] : [])];
       lines.push(`معاه ${names.join(' و')}`);
+      if (ambush) lines.push(ambushText(ambush));
     }
     if (a.cargo) {
       const loot = Object.values(a.cargo).reduce((s, n) => s + n, 0);

@@ -4,6 +4,9 @@ import { ABSENCE_SHIELD, NON_AGGRESSION, SCOUT } from '../config/politicsV2.ts';
 import { fixedHoursMs, NORMAL_CLOCK, paceRules, realHoursMs, type SeasonClock } from '../time/clock.ts';
 import { ALL_SIM_UNITS, type SimUnit } from '../config/battleSim.ts';
 import type { SimCounts } from '../training/training.ts';
+import { isV6Unit, type V6Unit } from '../config/v6Units.ts';
+import { scoutMix, type ScoutMix } from '../formation/scoutMix.ts';
+import { BANDIT_V6_ID } from '../map/bandits.ts';
 
 export const ShieldCommand = z.object({ action: z.enum(['activate', 'end']) });
 export const ShareScoutCommand = z.strictObject({
@@ -44,7 +47,10 @@ export function shieldMarchError(ownUntil: number | null, targetUntil: number | 
 
 export interface ScoutReport {
   readonly approxTotal: number;
+  /** Null in seasons whose report has `mix`. */
   readonly majority: SimUnit | null;
+  /** Every kind in the region by its share, reserve included (seasons with `config.battlePlan`). */
+  readonly mix?: Pick<ScoutMix, 'many' | 'some' | 'few'>;
   readonly fortLevel: number;
   readonly scoutedAt: number;
   readonly nextScoutAt: number;
@@ -66,8 +72,19 @@ export function scoutReport(
   fortLevel: number,
   clock: SeasonClock,
   now: number,
+  words = false,
 ): ScoutReport {
   const total = ALL_SIM_UNITS.reduce((sum, unit) => sum + (counts[unit] ?? 0), 0);
+  const after = { fortLevel, scoutedAt: now, nextScoutAt: now + realHoursMs(clock, SCOUT.cooldownHours) };
+  if (words) {
+    const units: Partial<Record<V6Unit, number>> = {};
+    for (const [id, n] of Object.entries(counts)) {
+      const unit = isV6Unit(id) ? id : BANDIT_V6_ID[id];
+      if (unit && isV6Unit(unit) && n) units[unit] = (units[unit] ?? 0) + n;
+    }
+    const { total: approxTotal, ...mix } = scoutMix(units);
+    return { approxTotal, majority: null, mix, ...after };
+  }
   const majority = ALL_SIM_UNITS.reduce<SimUnit | null>(
     (best, unit) => ((counts[unit] ?? 0) > (best ? (counts[best] ?? 0) : 0) ? unit : best),
     null,
@@ -75,9 +92,7 @@ export function scoutReport(
   return {
     approxTotal: Math.round(total / SCOUT.rounding) * SCOUT.rounding,
     majority,
-    fortLevel,
-    scoutedAt: now,
-    nextScoutAt: now + realHoursMs(clock, SCOUT.cooldownHours),
+    ...after,
   };
 }
 

@@ -1,4 +1,4 @@
-/** What a scout tells of an army: how big and of what, never how it stands. Prototype (`?trial=1`). */
+/** What a scout tells of an army: how big and of what, never how it stands. */
 import { V6_UNITS, type V6Unit } from '../config/v6Units.ts';
 import type { RanksTarget } from '../battle/ranks/types.ts';
 import { RANKS_TARGETS, SCOUT_MIX } from '../config/battleBrain.ts';
@@ -27,5 +27,29 @@ export function scoutMix(units: Partial<Record<V6Unit, number>>): ScoutMix {
 }
 
 /** Did the scout see anyone of this group? */
-export const scoutSaw = (mix: ScoutMix, target: RanksTarget): boolean =>
+export const scoutSaw = (mix: Pick<ScoutMix, 'many' | 'some' | 'few'>, target: RanksTarget): boolean =>
   [...mix.many, ...mix.some, ...mix.few].some((u) => RANKS_TARGETS[target].includes(u));
+
+/** An army that would give this report: a guess for the rehearsal, from the words alone. */
+export function scoutedArmy(
+  mix: Pick<ScoutMix, 'many' | 'some' | 'few'>,
+  total: number,
+): Partial<Record<V6Unit, number>> {
+  const { guess } = SCOUT_MIX;
+  const known = mix.some.length * guess.some + mix.few.length * guess.few;
+  // "Many" is whatever the other words leave, so the guess reads like the report it came from.
+  const share = { ...guess, many: Math.max(SCOUT_MIX.many, (1 - known) / Math.max(1, mix.many.length)) };
+  const parts = (['some', 'few', 'many'] as const).flatMap((w) =>
+    mix[w].map((unit) => ({ unit, share: share[w] })),
+  );
+  const sum = parts.reduce((n, p) => n + p.share, 0);
+  const out: Partial<Record<V6Unit, number>> = {};
+  let left = total;
+  parts.forEach((p, i) => {
+    const n =
+      i === parts.length - 1 ? left : Math.min(left, Math.max(1, Math.round((total * p.share) / sum)));
+    if (n > 0) out[p.unit] = n;
+    left -= n;
+  });
+  return out;
+}

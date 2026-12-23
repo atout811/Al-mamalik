@@ -29,7 +29,7 @@ import { lockCommandSeason } from './seasonCommand.ts';
 import type { Db, Queryable } from '../db.ts';
 import { recordBattle } from './battles.ts';
 import { ApiError } from '../errors.ts';
-import { departWithKit, setRegionKit } from './battleKit.ts';
+import { assertPlanOrders, departWithKit, setRegionKit } from './battleKit.ts';
 
 function normalizeTrap(raw: unknown): CombatRanksTrapPlacement | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -90,7 +90,8 @@ export async function commandExpedition(db: Db, id: string, cmd: ExpeditionComma
   if (action.kind === 'fight') {
     const puzzle = RUIN_PUZZLES.find((p) => p.id === action.puzzleId);
     if (!puzzle) throw new ApiError(409, 'unit_unavailable');
-    return resolveExpedition(db, id, action.puzzleId, cmd.revision, at, async () => {
+    return resolveExpedition(db, id, action.puzzleId, cmd.revision, at, async (tx) => {
+      await assertPlanOrders(tx, id, action.squads);
       const error = validateFormationRanks({
         squads: action.squads,
         kind: 'attack',

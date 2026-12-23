@@ -10,18 +10,37 @@ import {
   type AttackPrepId,
   type DefenceBuffId,
   type KitTrap,
+  type SideAmbush,
 } from '../config/battleKit.ts';
+import { RANKS_TARGETS } from '../config/battleBrain.ts';
 import { BATTLE_SIM_RANKS } from '../config/battleSimRanks.ts';
+import { FORMATION_V6 } from '../config/formation.ts';
+import { V6_UNITS, type V6Unit } from '../config/v6Units.ts';
 import type { V6xTerrain } from '../config/battleSimHex.ts';
+import type { RanksTarget } from '../battle/ranks/types.ts';
 
-/** What an army carries: one buff, and at most one preparation. Fixed when it leaves. */
-export const MarchKitSchema = z.strictObject({
-  buff: z.enum(ATTACK_BUFF_IDS),
-  prep: z.enum(ATTACK_PREP_IDS).nullable(),
+/** The squad that hides: out of the army's own soldiers, at the level its kingdom has. */
+export type MarchAmbush = Omit<SideAmbush, 'level'>;
+export const MarchAmbushSchema = z.strictObject({
+  unit: z.enum(V6_UNITS),
+  count: z.number().int().min(BATTLE_KIT.ambush.minMen).max(BATTLE_KIT.ambush.maxMen),
+  rows: z.number().int().min(1).max(BATTLE_SIM_RANKS.maxRows),
+  side: z.enum(['left', 'right']),
+  target: z.enum(Object.keys(RANKS_TARGETS) as [RanksTarget, ...RanksTarget[]]).optional(),
 });
+
+/** What an army carries: one buff, and at most one preparation, or a side ambush in its place. Fixed when it leaves. */
+export const MarchKitSchema = z
+  .strictObject({
+    buff: z.enum(ATTACK_BUFF_IDS),
+    prep: z.enum(ATTACK_PREP_IDS).nullable(),
+    ambush: MarchAmbushSchema.optional(),
+  })
+  .refine((k) => !k.prep || !k.ambush, 'one preparation');
 export interface MarchKit {
   readonly buff: AttackBuffId;
   readonly prep: AttackPrepId | null;
+  readonly ambush?: MarchAmbush | undefined;
 }
 
 export const KitTrapSchema = z.strictObject({
@@ -45,6 +64,34 @@ export const DEFAULT_REGION_KIT: RegionKit = { buff: BATTLE_KIT.defaults.defence
 /** `seasons.config.battleKit`: set when the season starts, never changed after. */
 export const seasonHasBattleKit = (config: unknown): boolean =>
   !!config && typeof config === 'object' && 'battleKit' in config && config.battleKit === true;
+
+/** `seasons.config.battlePlan`: targets, the two newer cues, the side ambush and the scout's report in words. */
+export const seasonHasBattlePlan = (config: unknown): boolean =>
+  seasonHasBattleKit(config) && (config as { battlePlan?: unknown }).battlePlan === true;
+
+export const ambushClosedOn = (terrain: V6xTerrain): boolean =>
+  (BATTLE_KIT.ambush.closedOn as readonly string[]).includes(terrain);
+
+/** The army's soldiers who stand in line while `hidden` waits. */
+export function lineWithout(
+  units: Readonly<Partial<Record<V6Unit, number>>>,
+  hidden: Pick<MarchAmbush, 'unit' | 'count'> | null | undefined,
+): Partial<Record<V6Unit, number>> {
+  if (!hidden) return { ...units };
+  const { [hidden.unit]: had = 0, ...rest } = units;
+  const left = had - hidden.count;
+  return left > 0 ? { ...rest, [hidden.unit]: left } : rest;
+}
+
+/** Can this army spare the squad? It needs the soldiers, and a line of at least one squad in front. */
+export function ambushFits(
+  units: Readonly<Partial<Record<V6Unit, number>>>,
+  hidden: Pick<MarchAmbush, 'unit' | 'count'>,
+): boolean {
+  if ((units[hidden.unit] ?? 0) < hidden.count) return false;
+  const line = Object.values(lineWithout(units, hidden)).reduce((n, c) => n + (c ?? 0), 0);
+  return line >= FORMATION_V6.minSquadSize;
+}
 
 /** Where the middle of a trap may be: the whole of it stays on the ground of the battle. */
 export function kitTrapRange(id: KitTrap['id'], terrain: V6xTerrain) {
@@ -71,3 +118,5 @@ export function validKitTrap(trap: KitTrap, terrain: V6xTerrain): boolean {
 export const trapPrice = (had: KitTrap | null, next: KitTrap | null): number =>
   next && next.id !== had?.id ? BATTLE_KIT.traps[next.id].gold : 0;
 export const prepPrice = (prep: AttackPrepId | null): number => (prep ? BATTLE_KIT.preps[prep].gold : 0);
+export const marchKitPrice = (kit: MarchKit): number =>
+  kit.ambush ? BATTLE_KIT.ambush.gold : prepPrice(kit.prep);

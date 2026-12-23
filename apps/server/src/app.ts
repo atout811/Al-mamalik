@@ -137,6 +137,8 @@ export interface AppDeps {
   readonly eras?: boolean;
   /** New seasons get buffs, paid traps and preparations instead of relics. Real rooms: `LIVE_SEASON`. */
   readonly battleKit?: boolean;
+  /** With `battleKit`: targets, newer cues, the side ambush, the scout in words. Real rooms: `LIVE_SEASON`. */
+  readonly battlePlan?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -317,6 +319,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.landmarks,
         deps.eras,
         deps.battleKit,
+        deps.battlePlan,
       ),
     };
   });

@@ -9,6 +9,7 @@ import {
   type PublicPact,
   type ScoutReport,
 } from '@mamalik/shared';
+import { fortText, mixLines, reportAge } from './scoutText.ts';
 import { arDigits } from '../digits.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { durationText } from './economyView.ts';
@@ -66,15 +67,6 @@ export function scoutBlocks(
 ): Block[] {
   const blocks: Block[] = [];
   if (report) {
-    const hours = Math.floor(Math.max(0, now - report.scoutedAt) / 3_600_000);
-    const age =
-      hours === 0
-        ? 'من أقل من ساعة'
-        : hours === 1
-          ? 'من ساعة'
-          : hours === 2
-            ? 'من ساعتين'
-            : `من ${arDigits(hours)} ساعات`;
     const majority = report.majority ? `، أغلبهم ${UNIT_PLURAL[report.majority]}` : '';
     blocks.push({
       k: 'card',
@@ -82,10 +74,11 @@ export function scoutBlocks(
       children: [
         {
           k: 'text',
-          text: `حوالي ${arDigits(report.approxTotal)} جندي${majority} · الحصن مستوى ${arDigits(report.fortLevel)}`,
+          text: `حوالي ${arDigits(report.approxTotal)} جندي${majority}، ${fortText(report)}`,
           size: 14,
         },
-        { k: 'text', text: age, tone: 'muted', size: 14 },
+        ...(report.mix ? mixLines(report.mix).map((text) => ({ k: 'text' as const, text, size: 15 })) : []),
+        { k: 'text', text: reportAge(report, now), tone: 'muted', size: 14 },
       ],
     });
   }
