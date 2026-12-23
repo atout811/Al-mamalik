@@ -1,10 +1,13 @@
 /** What a season with a battle plan adds: the side ambush an army carries, stored targets, and the scout in words. */
 import { describe, expect, it } from 'vitest';
+import { simulateCombatRanks } from '../battle/ranks/sim.ts';
+import type { V6Unit } from '../config/v6Units.ts';
 import {
   FormationSquadRanksSchema,
   autoFormationRanks,
   fromStoredSquadsRanks,
   fromStoredTemplateRanks,
+  toCombatRanksSide,
   templateFromSquadsRanks,
   toStoredSquadRanks,
   usesBattlePlan,
@@ -100,5 +103,37 @@ describe('the scout in words', () => {
       expect(scoutMix(guess)).toMatchObject(mix);
     }
     expect(scoutedArmy({ many: [], some: [], few: [] }, 40)).toEqual({});
+  });
+});
+
+describe('an ambush beside an ally', () => {
+  it('keeps the hidden squad, the ally and the losses of each apart', () => {
+    const line = (counts: Partial<Record<V6Unit, number>>) =>
+      toCombatRanksSide(autoFormationRanks(counts, 'plain'), {});
+    for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      const { result, log, allied } = simulateCombatRanks(
+        {
+          attacker: [
+            ...line({ shieldbearer: 45, archer: 40 }),
+            { unit: 'cavalry', count: 20, rows: 3, x: 200, y: 520, level: 1, allied: true },
+          ],
+          defender: line({ shieldbearer: 50, archer: 50 }),
+          terrain: 'plain',
+          seed,
+        },
+        undefined,
+        undefined,
+        { ambush: { unit: 'cavalry', count: 15, rows: 3, level: 1, side: 'left' } },
+      );
+      const hidden = log.squads.filter((s) => s.ambush);
+      expect(log.squads.filter((s) => s.allied && !s.ambush)).toHaveLength(1);
+      expect(hidden.every((s) => !s.allied && s.side === 'attacker')).toBe(true);
+      const lost = result.attacker.byType.cavalry?.lost ?? 0;
+      const allyLost = 20 - (allied?.attacker ?? 0);
+      expect(allyLost).toBeGreaterThanOrEqual(0);
+      // What the ally did not lose is the ambush's own loss: never more than hid, never below zero.
+      expect(lost - allyLost).toBeGreaterThanOrEqual(0);
+      expect(lost - allyLost).toBeLessThanOrEqual(15);
+    }
   });
 });

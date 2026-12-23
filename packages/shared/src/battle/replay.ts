@@ -2,6 +2,7 @@
  * Battle replay view types & public effect sanitizer (shared by `GET /battles/:id` and `/shared/:token`).
  * Never exposes the seed or kingdom stores.
  */
+import type { BattleAlly } from '../aid.ts';
 import { DUMMY_IDS, type DummyId } from '../config/arena.ts';
 import type { CombatHexLog } from './hex/types.ts';
 import type { CombatRanksLog } from './ranks/types.ts';
@@ -29,6 +30,8 @@ export interface ReplayEffectView {
   readonly retreated?: number;
   /** Defenders that found no room and were lost. */
   readonly lostInRetreat?: number;
+  /** Allied soldiers who fought beside a side. */
+  readonly allies?: readonly BattleAlly[];
 }
 
 /** An objective that paid out of one battle (the viewer's own; from the score ledger). */
@@ -70,6 +73,18 @@ export function publicEffect(raw: unknown): ReplayEffectView {
   for (const k of ['retreated', 'lostInRetreat'] as const) {
     const v = e[k];
     if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[k] = Math.floor(v);
+  }
+  if (Array.isArray(e.allies)) {
+    const allies = (e.allies as Partial<BattleAlly>[]).flatMap((a): BattleAlly[] =>
+      (a.side === 'attacker' || a.side === 'defender') &&
+      typeof a.name === 'string' &&
+      typeof a.unit === 'string' &&
+      typeof a.count === 'number' &&
+      typeof a.left === 'number'
+        ? [{ side: a.side, name: a.name, unit: a.unit, count: a.count, left: a.left }]
+        : [],
+    );
+    if (allies.length) out.allies = allies;
   }
   if (typeof e.dummy === 'string' && (DUMMY_IDS as readonly string[]).includes(e.dummy))
     out.dummy = e.dummy as DummyId;

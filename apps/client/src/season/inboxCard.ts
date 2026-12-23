@@ -69,7 +69,7 @@ export function resultCard(
     item.kind === 'warning' && !warningActive ? `الإنذار انتهى · ${item.data.regionName}` : text.title;
   const detail = item.kind === 'warning' && !warningActive ? 'الهجوم ده مبقاش جاي' : text.detail;
   const tone =
-    item.kind === 'battle'
+    item.kind === 'battle' || (item.kind === 'aid' && item.data.event === 'battle')
       ? item.data.won
         ? COLORS.good
         : COLORS.bad
@@ -164,7 +164,13 @@ export function inboxSheet(
     goRegion: (regionId: string) => void;
     now?: number;
     politicsBusy?: boolean;
-    actions?: readonly { title: string; detail: string; label: string; open: () => void }[];
+    actions?: readonly {
+      title: string;
+      detail: string;
+      label: string;
+      open: () => void;
+      refuse?: () => void;
+    }[];
     actOnPact?: (id: string, action: 'accept' | 'decline') => void;
     onSwitchJournal?: () => void;
     onSwitchDiwan?: () => void;
@@ -178,7 +184,20 @@ export function inboxSheet(
     title: action.title,
     children: [
       { k: 'text', text: action.detail, size: 14 },
-      { k: 'button', label: action.label, onTap: action.open },
+      action.refuse
+        ? {
+            k: 'buttons' as const,
+            items: [
+              { label: action.label, disabled: !!handlers.politicsBusy, onTap: action.open },
+              {
+                label: 'ارفض',
+                color: 'grey' as const,
+                disabled: !!handlers.politicsBusy,
+                onTap: action.refuse,
+              },
+            ],
+          }
+        : { k: 'button' as const, label: action.label, onTap: action.open },
     ],
   }));
   if (plan.state === 'loading') blocks.push({ k: 'text', text: 'بنحمّل', center: true, tone: 'muted' });
@@ -237,7 +256,9 @@ export function inboxSheet(
       blocks.push(
         resultCard(
           i,
-          isBattle(i) && i.data.battleId ? () => handlers.watch(i.data.battleId as string, i.id) : null,
+          (isBattle(i) || i.kind === 'aid') && i.data.battleId
+            ? () => handlers.watch(i.data.battleId as string, i.id)
+            : null,
           () => handlers.ok(i.id),
           region ? () => handlers.goRegion(region) : null,
           warning ? () => handlers.goWarning(warning) : null,

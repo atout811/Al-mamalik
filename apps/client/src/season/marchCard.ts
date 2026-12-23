@@ -576,6 +576,8 @@ export type ArmySheetUi = {
   onRecall: (a: MapArmyView) => void;
   onRedirect: (a: MapArmyView) => void;
   onFormation: (a: MapArmyView) => void;
+  /** Allied soldiers with (or asked to join) this army of mine, and the way to ask. */
+  allied?: (a: MapArmyView) => Block[];
   onClose: () => void;
 };
 
@@ -629,6 +631,7 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
         size: 14,
         tone: 'bad',
       });
+    if (a.mine) blocks.push(...(ui.allied?.(a) ?? []));
     if (a.mine && a.status === 'returning')
       blocks.push({
         k: 'button',
@@ -726,7 +729,13 @@ export function warningSheet(
   map: SeasonMapView,
   selectedId: string,
   now: number,
-  actions: { choose: (w: MapWarningView) => void; defend: (w: MapWarningView) => void; close: () => void },
+  actions: {
+    choose: (w: MapWarningView) => void;
+    defend: (w: MapWarningView) => void;
+    /** Present when an ally can still be asked for soldiers. */
+    askAlly?: ((w: MapWarningView) => void) | null;
+    close: () => void;
+  },
 ): PanelModel {
   const warnings = activeWarnings(map, now);
   const warning = warnings.find((w) => w.armyId === selectedId);
@@ -742,6 +751,16 @@ export function warningSheet(
         ...(warning.dominantUnit && !warning.units
           ? [{ k: 'text' as const, text: `أغلبهم ${UNIT_PLURAL[warning.dominantUnit]}`, size: 14 }]
           : []),
+        ...(warning.ally
+          ? [
+              {
+                k: 'text' as const,
+                text: `معاهم ${arDigits(warning.ally.count)} جندي من ${map.kingdoms.find((k) => k.id === warning.ally?.kingdomId)?.name ?? 'حليفهم'}`,
+                size: 15,
+                tone: 'bad' as const,
+              },
+            ]
+          : []),
         { k: 'text', text: `يوصل بعد ${chipTime(warning.arrivesAt - now)}`, size: 16, tone: 'bad' },
         {
           k: 'button',
@@ -751,6 +770,16 @@ export function warningSheet(
             !map.regions.some((r) => r.id === warning.regionId && r.ownerId === map.myKingdomId),
           onTap: () => actions.defend(warning),
         },
+        ...(actions.askAlly
+          ? [
+              {
+                k: 'button' as const,
+                label: 'اطلب جنود من حليف',
+                color: 'blue' as const,
+                onTap: () => actions.askAlly?.(warning),
+              },
+            ]
+          : []),
       ]
     : [{ k: 'text', text: 'لو حصلت معركة، نتيجتها هتظهر في الواردات.', size: 15 }];
   const others = warnings.filter((w) => w.armyId !== selectedId);

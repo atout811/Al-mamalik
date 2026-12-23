@@ -38,7 +38,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
     const map = async (who: typeof a) => (await call(who, 'map')).json<{ map: SeasonMapView }>().map;
     const force = { targetRegionId, unit: 'swordsman', count: 10 };
     const request = { ...force, allyId: a.id };
-    const dispatch = { ...force, fromRegionId: a.capitalRegionId, slot: 4 };
+    const dispatch = { ...force, fromRegionId: a.capitalRegionId };
     expect((await call(b, 'aid/request', request)).statusCode).toBe(409);
     const offer = await call(a, 'pacts', { regionId: targetRegionId, hours: 48, kind: 'defensive' });
     expect(offer.statusCode, offer.body).toBe(200);
@@ -132,16 +132,7 @@ it('keeps requests private and prevents spoofed, duplicate and over-cap dispatch
     expect((await map(c)).aid).toEqual([]);
     expect((await call(a, 'aid/dispatch', { ...dispatch, count: 31 })).statusCode).toBe(400);
     expect((await call(c, 'aid/dispatch', { ...dispatch, senderId: a.id })).statusCode).toBe(400);
-    const plan = await call(a, 'aid/preview', dispatch);
-    expect(plan.statusCode, plan.body).toBe(200);
-    const { path, clashAt, arrivesAt, returnsAt } = plan.json().preview;
-    expect(path).toEqual([a.capitalRegionId, targetRegionId]);
-    expect(arrivesAt).toBeLessThanOrEqual(clashAt);
-    expect(returnsAt).toBeGreaterThan(clashAt);
-    expect((await call(a, 'aid/dispatch', { ...dispatch, expectedClashAt: clashAt - 1 })).statusCode).toBe(
-      409,
-    );
-    const send = await call(a, 'aid/dispatch', { ...dispatch, expectedClashAt: clashAt });
+    const send = await call(a, 'aid/dispatch', dispatch);
     expect(send.statusCode, send.body).toBe(200);
     expect((await call(a, 'aid/dispatch', dispatch)).statusCode).toBe(409);
     expect((await map(b)).aid?.filter((x) => x.status === 'marching')).toHaveLength(1);

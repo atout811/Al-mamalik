@@ -32,6 +32,10 @@ export function effectLinesV6(i: EffectLineInput): string[] {
   if (loot) out.push(i.role === 'defender' ? `اتسرق: ${loot}` : `غنيمة: ${loot}`);
   if (e.retreated) out.push(`${digits(e.retreated)} مقاتل انسحبوا لأقرب إقليم`);
   if (e.lostInRetreat) out.push(`ضاع ${digits(e.lostInRetreat)} في الانسحاب`);
+  for (const a of e.allies ?? [])
+    out.push(
+      `${a.name} ساعد ${a.side === 'attacker' ? 'المهاجم' : 'المدافع'} بـ ${digits(a.count)} جندي، فضل منهم ${digits(a.left)}`,
+    );
   out.push('الإقليم محمي ساعة');
   return out;
 }

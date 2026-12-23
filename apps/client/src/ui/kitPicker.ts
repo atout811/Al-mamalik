@@ -39,7 +39,9 @@ export function kitPicker<Id extends string>(
             g.lineStyle(3, 0xffd34e, 1).strokeCircle(tw / 2, 42, ring);
           } else if (c.id === seen) g.lineStyle(2, 0xf2c14e, 0.8).strokeCircle(tw / 2, 42, ring);
           tile.add(g);
-          const img = scene.add.image(tw / 2, 42, buffIconKey(c.icon)).setDisplaySize(ring * 1.73, ring * 1.73);
+          const img = scene.add
+            .image(tw / 2, 42, buffIconKey(c.icon))
+            .setDisplaySize(ring * 1.73, ring * 1.73);
           tile.add(img);
           const name = kitText(scene, tw / 2, 89, c.name, {
             size: 15,

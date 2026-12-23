@@ -360,7 +360,8 @@ describe('battle plan in a season', () => {
     // Under the store's limit, which a leaving army applies again.
     await setGold(kA, 500);
     await setGarrison(home, { shieldbearer: 60, cavalry: 40 });
-    await setGarrison(target, { archer: 20, halberdier: 30 });
+    // Enough shields that the battle is still on when the hidden squad comes in.
+    await setGarrison(target, { shieldbearer: 70, halberdier: 30 });
     const sent = await post('armies', {
       fromRegionId: home,
       targetRegionId: target,
@@ -414,12 +415,22 @@ describe('battle plan in a season', () => {
       'select unit_type, count from army_units where army_id = $1',
       [armyId],
     );
-    const { byType } = (
-      log as unknown as { result: { attacker: { byType: Record<string, { lost: number }> } } }
-    ).result.attacker;
     const count = (u: string) => left.find((r) => r.unit_type === u)?.count ?? 0;
-    expect(count('cavalry')).toBe(30 - (byType['cavalry']?.lost ?? 0));
-    expect(count('shieldbearer')).toBe(60 - (byType['shieldbearer']?.lost ?? 0));
+    // Men still standing at the end; those who ran come home too, so the army can only be larger.
+    const standing = (u: string) =>
+      log.squads.reduce(
+        (n, s, i) =>
+          n + (s.side === 'attacker' && s.unit === u ? (log.frames.at(-1)?.squads[i]?.[2] ?? 0) : 0),
+        0,
+      );
+    for (const [unit, sentOut] of [
+      ['cavalry', 30],
+      ['shieldbearer', 60],
+    ] as const) {
+      expect(count(unit)).toBeGreaterThanOrEqual(standing(unit));
+      expect(count(unit)).toBeLessThanOrEqual(sentOut);
+    }
+    expect(count('cavalry') + count('shieldbearer')).toBeGreaterThan(0);
   });
 
   it('gives the defender the whole number of soldiers and no sign of an ambush', async () => {

@@ -673,14 +673,19 @@ export function simulateCombatRanks(
     Math.abs(u.x - trapAt.x) <= (trap.width + ranksSquadWidth(u, cfg)) / 2 &&
     Math.abs(u.y - trapAt.y) <= (trap.depth + ranksSquadDepth(u, cfg)) / 2;
 
-  const atkSquads = input.attacker
-    .filter((s) => s.count > 0)
-    .slice(0, cfg.maxSquads)
-    .map((s, idx) => makeLiveSquad(s, idx, 'attacker', idx, attackerRelic, cfg));
-  const defSquads = input.defender
-    .filter((s) => s.count > 0)
-    .slice(0, cfg.maxSquads)
-    .map((s, idx) => makeLiveSquad(s, atkSquads.length + idx, 'defender', idx, defenderRelic, cfg));
+  const inBattle = (side: readonly CombatRanksSquadInput[]) => {
+    const present = side.filter((s) => s.count > 0);
+    return [
+      ...present.filter((s) => !s.allied).slice(0, cfg.maxSquads),
+      ...present.filter((s) => s.allied).slice(0, 1),
+    ];
+  };
+  const attackerIn = inBattle(input.attacker);
+  const defenderIn = inBattle(input.defender);
+  const atkSquads = attackerIn.map((s, idx) => makeLiveSquad(s, idx, 'attacker', idx, attackerRelic, cfg));
+  const defSquads = defenderIn.map((s, idx) =>
+    makeLiveSquad(s, atkSquads.length + idx, 'defender', idx, defenderRelic, cfg),
+  );
 
   fitWorldSide(atkSquads, terrain, 'attacker', cfg);
   fitWorldSide(defSquads, terrain, 'defender', cfg);
@@ -698,7 +703,8 @@ export function simulateCombatRanks(
       { ...plan, x: 200, y: BATTLE_KIT.ambush.y, angle: plan.side === 'left' ? 90 : 270 },
       units.length,
       'attacker',
-      cfg.maxSquads,
+      // Past the eight squads and an ally's, so neither is counted as the other.
+      cfg.maxSquads + 1,
       attackerRelic,
       cfg,
     );
@@ -718,6 +724,9 @@ export function simulateCombatRanks(
     ...(u.waiting ? { cue: u.waiting } : {}),
     ...(u.pincer ? { pincer: u.pincer } : {}),
     ...(u.target ? { target: u.target } : {}),
+    ...((u.side === 'attacker' ? attackerIn : defenderIn)[u.inputIndex]?.allied
+      ? { allied: true as const }
+      : {}),
   }));
 
   const allEvents: CombatRanksEvent[] = [];
@@ -2703,7 +2712,17 @@ export function simulateCombatRanks(
     ...(kit ? { kit } : {}),
   };
 
-  return { result: summary, log };
+  const alliedLeft = (side: V6xSideId, list: readonly CombatRanksSquadInput[]) => {
+    const index = list.findIndex((s) => s.allied);
+    if (index < 0) return {};
+    const left = units
+      .filter((u) => u.side === side && u.inputIndex === index)
+      // A divided squad can round up to one man too many: count as `lost` does, never above its start.
+      .reduce((n, u) => n + Math.min(u.startN, u.n + u.escaped), 0);
+    return { [side]: left };
+  };
+  const allied = { ...alliedLeft('attacker', attackerIn), ...alliedLeft('defender', defenderIn) };
+  return { result: summary, log, ...(Object.keys(allied).length ? { allied } : {}) };
 }
 
 const TARGET_NAME: Readonly<Record<RanksTarget, string>> = {

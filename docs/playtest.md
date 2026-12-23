@@ -33,6 +33,9 @@ real rooms have. `--keen` makes the season bots look in every hour from 09:00 to
 Battle kit (2026-12-23): add `--kit` to `playtest:start` or `playtest:season` for buffs, paid traps and preparations, as new
 real seasons have. The season report then lists how often each was brought and who won.
 
+Battle plan (2026-12-23): add `--plan` beside `--kit` for the side ambush, squad targets, the two extra cues and the scout
+report in words, as new real seasons have. The season report then has one line per ambushing unit.
+
 > **Schema v2 (step 1, 2026-12-01):** the v1 game routes and the bot CLI (`pnpm bot`) are gone. `playtest:start`
 > seeds a room + active season with one capital per bot, and scripted bots only check in. Use `--reset` once to
 > drop an old v1 run. The bot sections below describe v1 and come back in step 11. The v1 bot is at commit `bbc3931`.

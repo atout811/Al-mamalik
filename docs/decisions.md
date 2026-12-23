@@ -1478,3 +1478,33 @@ Hesham approved the mock-up ("ابدا اعمل الشغل") and, after seeing i
   with one word's choices at a time. Rare tools sit behind "•••" and appear only when they can be used.
 - Each squad's order is an arrow on the ground. It shows what was asked, never a promised way.
 - On this screen the ready plan "الكمين" is called "الاستدراج", because the side ambush took the name.
+
+## 2026-12-23 · Politics: allied soldiers, bounties and a public Diwan (owner decision, not built)
+
+After the politics review Hesham approved these directions ("موافق برضه", "انا كدا موافق على دول"). Numbers still need
+simulation and his approval before release.
+
+- **Allied soldiers on both sides:** an ally can send up to 30 soldiers to help a defence, or to join an attack ("30 جندي في
+  مشاركة الهجوم برضه"). This replaces "no attack with an ally's soldiers" of 2026-12-14. It must work on arrival time, not
+  on the removed daily clash.
+- **Bounty:** a player publicly offers gold for taking a named region from its owner. The gold is held when it is offered.
+- **Diwan:** it shows who is allied with whom, and a pact can be offered from it directly.
+- **On top of the 100:** allied soldiers are added over the 100 limit, not counted inside it. Hesham: that is what gives
+  alliances a real use, so more of them will form.
+- **Rejected:** the shared points pot, and the three ideas offered instead of it (alliance with a goal, secret pact, gold
+  deposit).
+
+## 2026-12-23 · Allied soldiers, detailed rules (owner decision, released)
+
+Hesham approved these rules and asked for the build ("موافق ابدا"). They complete the politics entry of the same day.
+
+- Only a defensive or full ally sends. Up to 30 soldiers beside one side of a battle, on top of its 100.
+- **Defence:** they arrive in half an hour and stay until withdrawn or the alliance ends.
+- **Attack:** the leader asks, the ally accepts, and they join the march. The land is the leader's. Loot is split by the
+  number of soldiers.
+- They are the ally's real soldiers, and their dead are the ally's loss. The defender is told that they are coming and
+  from whom. The ally can withdraw before the battle, and the player it was helping is notified. No new points.
+- **Rejected:** barring first place from allied soldiers in attack.
+- **Chosen while building, not yet confirmed by Hesham:** at least 5 soldiers; one ally per side; they must leave at least
+  40 minutes before an attack lands; an unanswered request lapses after 12 hours; defence can be sent unasked, attack only on
+  request; an ally with a pact with the defender cannot join; loot counts the surviving soldiers.

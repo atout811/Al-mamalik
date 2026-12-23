@@ -6,6 +6,48 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Battle planning for new real seasons (Claude), ready on a branch, NOT merged or released.** Worktree
+  `../Al-Mamalik-plan`, branch `feat/plan-seasons` from 0640659, with 891bbc4 (allied soldiers) merged in. Rules: `docs/decisions.md`.
+  Patch note `2026-12-24-battle-plan`. No migration.
+  - **Switch:** `seasons.config.battlePlan`, set for new real seasons (`LIVE_SEASON.battlePlan`), `--plan` in the playtest scripts.
+    Running seasons keep the old board, scout and preparations; the server refuses the new orders there.
+  - **Built:** the server takes the side ambush in the march's preparation slot, charges 150 gold, keeps those men out of the line and
+    brings survivors home; targets and the two cues are stored; the scout reports each type in words; the board of the trial page now
+    serves attack, defence and armies on the road. Bots use all of it.
+  - **Fixed on the way:** the rehearsal was always refused for an army on the road; its answer was hidden while the "•••" drawer was
+    open; with an ambush bought the automatic line-up no longer splits a kind of 12 below the ambush minimum.
+  - **Played in headless Edge:** 360x740 (attack, scout, ambush, save, reopen, send, army on the road, battle, result), 360x640
+    (warning, trap, defence), 390x844 (mountain target: no ambush offered), 430x932 (a season without the switch: unchanged). The attack
+    was played again at 360x740 after the merge.
+  - **Tests after the merge:** shared 515, client 1,238, server and worker 287, typecheck, lint and build clean; 80 old battles
+    identical. Two 7-day bot seasons ran without violations.
+  - **Simulated, both sides fully prepared, not mountain:** attacker wins 46.8% with the ambush, 44.7% with the preparations already
+    live, 41.2% with none (1,569 paired battles, about ±2.5). No type is best on every ground. **The approved 40 to 43% is not met,
+    neither by the ambush nor by the live preparations.** Lowering the first-strike shock to 40 or 30 made no clear difference (48.1
+    and 46.0% against 48.8%, 578 battles). In even full armies the ambush came in 99.9% of battles.
+  - **Open:** real phone; a saved template used with an ambush was not played on screen. Older than this work: a defender's
+    rehearsal plays the defender as the attacker, so its percentage misleads; long unit lists overlap in the armies list.
+  - **Next:** the owner's word on merging and releasing.
+
+- **2026-12-23 · Allied soldiers (Claude), merged into `codex/deploy-playtest` on the owner's word ("ادمج وطبّق").** Worktree
+  `../Al-Mamalik-allies`, branch `feat/allied-soldiers` from 9e82e14, rebased on 0640659. Rules: `docs/decisions.md`. Patch note
+  `2026-12-23-allied-soldiers`.
+  - **Migration:** `20261223230000_allied_soldiers.sql` applied to the live database before the push and read back; no season was
+    active and no aid row existed. Not applied to the dev project.
+  - **Built:** `services/aid.ts`, `march.ts`, an allied squad in the sim, and the request, send, withdraw, warning, inbox, armies
+    and result screens.
+  - **Played at 390 px in the local client, before the rebase:** 90 + 30 attacked 70 + 30; request, answer, warning with the ally's
+    name, battle with both allied squads, result, survivors home, withdrawal and its notice.
+  - **Fixed at the merge:** the trial page's side ambush would have been counted as the ally's squad beside eight squads; and a
+    divided allied squad could report 31 survivors of 30.
+  - **Open, older than this work:** when a squad divides, the sim can round a half up by one man (15 shown as 16), so
+    `remaining` can be one too high. Losses are right. Not changed, since it touches every battle.
+  - **Tests after the rebase:** shared 506, client 1,235, server and worker 281, typecheck, lint, format and build clean. Run server
+    tests alone with `--maxWorkers=6`: under load their set-ups and worker messages time out.
+  - **Not checked:** a real phone, push delivery, and the loot split, refusal and defender's send-home on screen (server tests only).
+    A replay does not mark which squad is the ally's.
+  - **Next:** the Diwan (who is allied with whom, offer a pact from it), then the bounty.
+
 - **2026-12-23 · Battle planning prototype (Claude), trial page only; merged into `codex/deploy-playtest` on the owner's word.** Worktree `../Al-Mamalik-plan`, branch `feat/plan-prototype` from 58ca509, rebased on 3ab45a7. Launch entry `plan-trial` (port 5297, `/?trial=1`).
   - **Built:** target groups, cues `broken` and `horse`, side ambush (`BattleKit.ambush`), scout mix (`formation/scoutMix.ts`), path arrows (`KIT_PATHS`), three tabs for orders on the board (`BoardLab`, passed only by `TrialBattle.tsx`), result lines, ambush icon (Codex). On the owner's first feedback the hidden squad also goes back to the line by dragging (or to the other side, or into a squad of its kind), not only by the button. The live board does not pass `lab`. The formation schema on this branch already accepts the two cues, so recheck that before any merge.
   - **Simulated, side ambush, 15 men, not mountain:** attacker wins 43.8% with it, 44.6% with nothing, 51.4% with war drums (760 paired battles, about ±3.5). With both sides fully prepared 38.9% (954 battles, ±3) against 44.5% with the live preparations. No type and no target group clearly beat the drums, and entering 0, 1, 2 or 4 seconds after contact made no clear difference. It is weak, not too strong. The main line was the automatic one with 15 fewer men, so a hand-made plan around it is not measured.

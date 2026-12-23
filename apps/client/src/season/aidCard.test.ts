@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AID, type AidView, type MapViewRegion, type SeasonMapView } from '@mamalik/shared';
 import { aidMarchGroup } from './marchView.ts';
-import { aidPreviewSheet, aidSheet, defensivePartners } from './aidCard.ts';
+import {
+  aidBrief,
+  aidCallText,
+  aidCalls,
+  aidRow,
+  aidSheet,
+  attackPartners,
+  defensivePartners,
+} from './aidCard.ts';
 import { pactSheet } from './politicsCard.ts';
 
 describe('diplomacy sheets', () => {
@@ -25,39 +33,16 @@ describe('diplomacy sheets', () => {
     expect(propose).toHaveBeenCalledWith(expect.any(Number), 'defensive');
   });
 
-  it('requires explicit confirmation for an arrival that can only defend a later clash', () => {
-    const now = Date.UTC(2026, 11, 15, 12);
-    const map = {
-      season: { id: 's', number: 1, startsAt: now, endsAt: now + 259_200_000 },
-      regions: [{ id: 'home', name: 'المصدر', garrison: { cavalry: 12 } }],
-    } as unknown as SeasonMapView;
-    const confirm = vi.fn();
-    const model = aidPreviewSheet(
-      { fromRegionId: 'home', targetRegionId: 'ally', unit: 'cavalry', count: 5, slot: 0 },
-      {
-        path: ['home', 'ally'],
-        arrivesAt: now + 86_400_000,
-        clashAt: now + 100_000_000,
-        returnsAt: now + 110_000_000,
-      },
-      map,
-      now,
-      false,
-      confirm,
-      vi.fn(),
-      vi.fn(),
-    );
-    expect(model.blocks.some((block) => block.k === 'text' && block.tone === 'bad')).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
-    const send = model.blocks.find((block) => block.k === 'button' && block.color !== 'grey');
-    if (send?.k === 'button') send.onTap?.();
-    expect(confirm).toHaveBeenCalledOnce();
-  });
-
   it('only makes a travelling aid marker from a disclosed route', () => {
     const start = Date.UTC(2026, 11, 15, 12);
     const aid: AidView = {
       id: 'aid',
+      side: 'defence',
+      armyId: null,
+      regionName: 'الوادي',
+      againstId: null,
+      expiresAt: null,
+      battleAt: null,
       senderId: 'sender',
       recipientId: 'ally',
       targetRegionId: 'end',
@@ -67,7 +52,6 @@ describe('diplomacy sheets', () => {
       path: ['start', 'middle', 'end'],
       departsAt: start,
       arrivesAt: start + 7_200_000,
-      clashAt: start + 15_000_000,
     };
     const marker = aidMarchGroup(aid, 3, start + 3_600_000);
     expect(marker?.group).toMatchObject({
@@ -76,6 +60,39 @@ describe('diplomacy sheets', () => {
     });
     expect(marker?.path).toEqual(['start', 'middle', 'end']);
     expect(aidMarchGroup({ ...aid, status: 'returning' }, 3, start)).toBeNull();
+  });
+
+  it('announces only open requests waiting for my answer, and sums up soldiers with an ally in one line', () => {
+    const now = 1_000;
+    const ask: AidView = {
+      id: 'ask',
+      side: 'attack',
+      armyId: 'army',
+      regionName: 'الوادي',
+      againstId: 'foe',
+      expiresAt: now + 60_000,
+      battleAt: null,
+      senderId: 'me',
+      recipientId: 'ally',
+      targetRegionId: 'end',
+      unit: 'swordsman',
+      count: 30,
+      status: 'requested',
+      arrivesAt: null,
+    };
+    const map = {
+      myKingdomId: 'me',
+      kingdoms: [{ id: 'ally', name: 'سلمى' }],
+      aid: [
+        ask,
+        { ...ask, id: 'mine', senderId: 'ally', recipientId: 'me' },
+        { ...ask, id: 'old', expiresAt: now },
+      ],
+    } as unknown as SeasonMapView;
+    expect(aidCalls(map, now).map((aid) => aid.id)).toEqual(['ask']);
+    expect(aidCallText(map, now)).toBe('سلمى بيطلب جنودك');
+    expect(aidCallText({ ...map, aid: [] }, now)).toBeNull();
+    expect(aidBrief({ ...ask, status: 'defending' }, map, now)).toBe('مع سلمى · في الهجوم');
   });
 
   it('identifies active defence partners and bounds a dispatch to the source garrison', () => {
@@ -93,9 +110,8 @@ describe('diplomacy sheets', () => {
     expect(defensivePartners(map, 5)).toEqual(['ally']);
     const submit = vi.fn();
     const model = aidSheet(
-      { targetRegionId: target.id, mode: 'dispatch', unit: 'swordsman', count: AID.maxTroops, slot: 14 },
+      { regionId: target.id, regionName: 'الهدف', mode: 'dispatch', unit: 'swordsman', count: AID.maxTroops },
       map,
-      target,
       5,
       false,
       vi.fn(),
@@ -105,12 +121,42 @@ describe('diplomacy sheets', () => {
     model.blocks.find((block) => block.k === 'button')?.onTap?.();
     expect(submit).toHaveBeenCalledWith(
       expect.objectContaining({
-        targetRegionId: 'target',
+        regionId: 'target',
         partyId: 'source',
         unit: 'cavalry',
         count: 5,
-        slot: 14,
       }),
     );
+  });
+
+  it('asks for a second tap before soldiers leave, and never offers an ally of the target for an attack', () => {
+    const map = {
+      myKingdomId: 'me',
+      kingdoms: [{ id: 'ally', name: 'ليلى' }],
+      regions: [{ id: 'enemy-land', name: 'الوادي', ownerId: 'enemy' }],
+      pacts: [
+        { kind: 'full', kingdoms: ['me', 'ally'], endsAt: 100 },
+        { kind: 'defensive', kingdoms: ['me', 'torn'], endsAt: 100 },
+        { kind: 'nonAggression', kingdoms: ['torn', 'enemy'], endsAt: 100 },
+      ],
+    } as unknown as SeasonMapView;
+    expect(attackPartners(map, 'enemy-land', 5)).toEqual(['ally']);
+    const aid = {
+      id: 'aid',
+      side: 'defence',
+      status: 'defending',
+      senderId: 'me',
+      recipientId: 'ally',
+      targetRegionId: 'enemy-land',
+      unit: 'archer',
+      count: 9,
+      arrivesAt: 1,
+    } as unknown as AidView;
+    const label = (confirmId: string | null) => {
+      const b = aidRow(aid, map, 5, { busy: false, confirmId, send: vi.fn(), withdraw: vi.fn() }).at(-1);
+      return b?.k === 'button' ? b.label : '';
+    };
+    expect(label(null)).toBe('اسحب جنودك');
+    expect(label('aid')).toContain('أكيد؟');
   });
 });

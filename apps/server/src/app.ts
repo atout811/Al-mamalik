@@ -72,7 +72,7 @@ import { assertClashReady, processDueEvents } from './services/events.ts';
 import { proposeCampaign, respondCampaign } from './services/campaigns.ts';
 import { proposeAgreement, respondToAgreement } from './services/agreements.ts';
 import { shareScout } from './services/intel.ts';
-import { requestAid, dispatchAid, previewAid } from './services/aid.ts';
+import { requestAid, dispatchAid, withdrawAid } from './services/aid.ts';
 import { changeShield, sendScout, proposePact, respondToPact } from './services/politics.ts';
 import {
   createTemplate,
@@ -436,14 +436,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return { ok: true };
     }),
   );
-  app.post('/rooms/:roomId/aid/preview', (req) =>
-    politicsRoute(req, async (k, at) => ({
-      preview: await previewAid(deps.db, k, DispatchAidCommand.parse(req.body), at),
-    })),
-  );
   app.post('/rooms/:roomId/aid/dispatch', (req) =>
     politicsRoute(req, async (k, at) => {
       await dispatchAid(deps.db, k, DispatchAidCommand.parse(req.body), at);
+      return { ok: true };
+    }),
+  );
+  app.post('/rooms/:roomId/aid/:aidId/withdraw', (req) =>
+    politicsRoute(req, async (k, at) => {
+      await withdrawAid(
+        deps.db,
+        k,
+        z
+          .string()
+          .uuid()
+          .parse((req.params as { aidId: string }).aidId),
+        at,
+      );
       return { ok: true };
     }),
   );
