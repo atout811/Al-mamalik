@@ -16,6 +16,37 @@ export async function v6DayRow(db: Db, seasonId: string, day: number, at: number
   return { day, leader: rows[0]?.name ?? '', points: rows.map((r) => r.points) };
 }
 
+/** How often each buff, trap and preparation was brought to a battle between players, and who won it. */
+async function kitLines(db: Db, seasonId: string): Promise<string[]> {
+  const rows = await db.query<{ kit: Record<string, unknown>; winner: string; sprung: boolean }>(
+    `select b.log->'kit' as kit, b.result as winner,
+       (b.log->'events') @> '[{"kind":"kittrap"}]' as sprung
+     from battles b where b.season_id = $1 and b.kind = 'march' and b.defender_kingdom_id is not null
+       and b.log->'kit' is not null`,
+    [seasonId],
+  );
+  if (!rows.length) return [];
+  const by = new Map<string, { n: number; won: number }>();
+  for (const r of rows) {
+    const trap = r.kit.trap as { id: string } | undefined;
+    for (const key of [
+      `buff ${String(r.kit.attackerBuff)}`,
+      `against ${String(r.kit.defenderBuff)}`,
+      `prep ${String(r.kit.attackerPrep ?? 'none')}`,
+      `trap ${trap?.id ?? 'none'}${trap && !r.sprung ? ' (untouched)' : ''}`,
+    ]) {
+      const c = by.get(key) ?? { n: 0, won: 0 };
+      by.set(key, { n: c.n + 1, won: c.won + (r.winner === 'attacker' ? 1 : 0) });
+    }
+  }
+  return [
+    `  kit (attacker wins): ${[...by]
+      .sort()
+      .map(([k, c]) => `${k} ${c.won}/${c.n}`)
+      .join(', ')}`,
+  ];
+}
+
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 /** Who fought over and was paid for the scoring places (landmarks, or the old 3-star key sites). */
@@ -105,6 +136,7 @@ export async function renderV6(
     `  lead changes: ${changes}; leaders by day: ${v6Days.map((d) => d.leader.replace('bot', '')).join(',')}`,
     `  battles per day: ${Array.from({ length: days }, (_, i) => battles.filter((b) => b.day === i + 1).length).join(',')}`,
     ...(await placeLines(db, seasonId)),
+    ...(await kitLines(db, seasonId)),
   ].join('\n');
   const [sample] = await db.query<{ body: string }>(
     `select body from chronicle_entries where season_id = $1 and kind = 'daily'

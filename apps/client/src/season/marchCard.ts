@@ -6,6 +6,7 @@
  * - the red warning banner under the HUD.
  */
 import {
+  BATTLE_KIT,
   FORMATION_V6,
   homeGuardSize,
   MARCH_RULES,
@@ -20,14 +21,20 @@ import {
   type SeasonMapView,
   type SimCounts,
   type SimUnit,
+  prepPrice,
+  type AttackBuffId,
+  type AttackPrepId,
+  type MarchKit,
 } from '@mamalik/shared';
+import { attackBuffChoices, prepChoices, purseText } from '../ui/kitChoices.ts';
+import { kitPicker } from '../ui/kitPicker.ts';
 import { seasonClock } from './seasonClock.ts';
 import { arDigits } from '../digits.ts';
 import { isCombatV6, rosterUnits } from '../rules.ts';
 import { COLORS, kitText, setKitText, WORLD } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
 import { everySecond } from './buildUi.ts';
-import { durationText } from './economyView.ts';
+import { durationText, stockNow } from './economyView.ts';
 import { gameNow } from './gameClock.ts';
 import { chipTime } from './mapArmies.ts';
 import {
@@ -78,6 +85,9 @@ export type MarchDraft = {
   road?: MarchLeg[] | undefined;
   /** The send would leave the region with no own troops and the player was warned once (second tap sends). */
   confirmEmpty?: boolean;
+  /** Seasons with a battle kit: what the army carries, and the tiles whose words are shown. */
+  kit?: MarchKit;
+  kitSeen?: { buff: AttackBuffId; prep: AttackPrepId };
 };
 
 export type MarchUi = {
@@ -96,6 +106,7 @@ export type MarchUi = {
   /** Combat V6 quick fill: replace all counts at once. */
   onFill?: (counts: SimCounts) => void;
   onFormation: (f: MarchFormation) => void;
+  onKit?: (kit: MarchKit, seen: NonNullable<MarchDraft['kitSeen']>) => void;
   onEditFormation: () => void;
   onCampaign?: (id: string | undefined) => void;
   onGoal: (g: 'occupy' | 'raid') => void;
@@ -171,6 +182,45 @@ function roadCard(d: MarchDraft, map: SeasonMapView): Block | null {
     }),
   };
 }
+
+/** The buff the army carries (free, one) and the preparation bought for this attack (one or none). */
+function kitBlocks(ui: MarchUi): Block[] {
+  const { map, draft: d } = ui;
+  if (!d.kit || !map.season.battleKit) return [];
+  const { kit } = d;
+  const seen = d.kitSeen ?? { buff: kit.buff, prep: kit.prep ?? 'war_drums' };
+  const free = map.expedition?.freeKits ?? 0;
+  const gold = goldInStock(map, ui.now);
+  return [
+    { k: 'heading', text: 'ميزة الهجوم' },
+    ...kitPicker('attack', attackBuffChoices(), seen.buff, kit.buff, (c) =>
+      ui.onKit?.({ ...kit, buff: c.id }, { ...seen, buff: c.id }),
+    ),
+    { k: 'heading', text: `التجهيزة · ${purseText(gold, free)}` },
+    ...kitPicker('prep', prepChoices(free), seen.prep, kit.prep, (c) => {
+      const next = { ...seen, prep: c.id };
+      if (kit.prep === c.id) return ui.onKit?.({ ...kit, prep: null }, next);
+      if (!free && prepPrice(c.id) > gold) {
+        ui.onKit?.(kit, next);
+        ui.onExplain('دهبك مش مكفّي التجهيزة دي');
+        return;
+      }
+      ui.onKit?.({ ...kit, prep: c.id }, next);
+    }),
+    {
+      k: 'text',
+      text: kit.prep
+        ? `${free ? 'التجهيزة دي ببلاش من الأطلال' : `هتدفع ${arDigits(prepPrice(kit.prep))} دهب لما الجيش يطلع`}، ومش هترجع حتى لو رجّعته.`
+        : 'التجهيزة اختيارية، وبتخلص مع الهجمة.',
+      size: 14,
+      tone: kit.prep ? 'gold' : 'muted',
+      center: true,
+    },
+  ];
+}
+
+export const goldInStock = (map: SeasonMapView, now: number): number =>
+  map.economy ? (stockNow(map.economy, now).find((s) => s.id === 'gold')?.amount ?? 0) : 0;
 
 /** The setup sheet, opened once a target is picked on the map. */
 export function marchSheet(ui: MarchUi): PanelModel {
@@ -329,6 +379,8 @@ export function marchSheet(ui: MarchUi): PanelModel {
     },
   );
 
+  blocks.push(...kitBlocks(ui));
+
   if (isCombatV6()) {
     // Combat V6 has no goal choice: a win takes the land, except on a protected core (loot only).
     blocks.push({
@@ -476,7 +528,7 @@ export function marchSheet(ui: MarchUi): PanelModel {
       },
     ],
   });
-  return { maxHeight: 0.82, onClose: ui.onClose, blocks };
+  return { maxHeight: 0.82, onClose: ui.onClose, blocks, ...(d.kit ? { buffArt: true } : {}) };
 }
 
 export type ArmySheetUi = {
@@ -523,6 +575,11 @@ export function armySheet(ui: ArmySheetUi): PanelModel {
       lines.push(
         `${a.status === 'returning' ? 'لـ' : 'على'} ${name(map, a.targetRegionId)} · يوصل ${arrivalText(a.arrivesAt, ui.now)}`,
       );
+    if (a.kit) {
+      const { buff, prep } = a.kit;
+      const names = [BATTLE_KIT.buffs[buff].nameAr, ...(prep ? [BATTLE_KIT.preps[prep].nameAr] : [])];
+      lines.push(`معاه ${names.join(' و')}`);
+    }
     if (a.cargo) {
       const loot = Object.values(a.cargo).reduce((s, n) => s + n, 0);
       if (loot > 0) lines.push(`شايل غنيمة ${arDigits(Math.floor(loot))}`);

@@ -47,6 +47,8 @@ function positionLabelAr(x: number, y: number): string {
 export interface RuinsSheetInput {
   readonly eraState: SeasonEraState;
   readonly charges: ExpeditionChargeState;
+  /** Seasons with a battle kit: free traps or preparations left. */
+  readonly kit?: { readonly free: number };
   readonly unlockedRelics: readonly RelicId[];
   readonly selectedRelic: RelicId | null;
   readonly clearedRuins: readonly RuinPuzzleDef['id'][];
@@ -91,13 +93,24 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
   });
 
   // 2. Relic Loadout Picker (1 Relic per army, active from Era 2)
-  blocks.push({ k: 'heading', text: 'أثر الدفاع والهجوم الجاي' });
-  if (!eraState.era.trapsAndRelicsOpen) {
+  if (input.kit) {
+    blocks.push({ k: 'heading', text: 'مكاسبك من الأطلال' });
+    blocks.push({
+      k: 'text',
+      text: input.kit.free
+        ? `معاك ${arDigits(input.kit.free)} ببلاش: أول فخ أو تجهيزة تختارهم مش هتدفع فيهم دهب.`
+        : arDigits('كل فوز بيديك فخ أو تجهيزة ببلاش بدل 150 دهب.'),
+      tone: 'gold',
+    });
+  } else blocks.push({ k: 'heading', text: 'أثر الدفاع والهجوم الجاي' });
+  if (input.kit) {
+    // Buffs are picked where they are used: the attack sheet and the defence board.
+  } else if (!eraState.era.trapsAndRelicsOpen) {
     blocks.push({ k: 'text', text: 'الآثار اللي بتكسبها بتفضل معاك، وتقدر تجهّزها لما الفخاخ والآثار تفتح.' });
   } else if (unlockedRelics.length === 0) {
     blocks.push({
       k: 'text',
-      text: 'صفّي أي طَلَل تحت عشان تفتح أثر جديد وتجهّزه لجيشك قبل المعارك.',
+      text: 'صفّي أي إقليم أطلال تحت عشان تفتح أثر جديد وتجهّزه لجيشك قبل المعارك.',
       tone: 'muted',
     });
   } else {
@@ -125,28 +138,34 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
   blocks.push({ k: 'heading', text: 'الأطلال الفورية (تحدي الصفوف)' });
   blocks.push({
     k: 'text',
-    text: 'جيش تدريب 80 جندي قدام 100 حارس مكشوفين. اكسب بالتكتيك عشان تفتح آثار وفخاخ؛ لو خسرت الشحنة بترجعلك.',
+    text: arDigits(
+      `جيش تدريب 80 جندي قدام 100 حارس مكشوفين. اكسب بالتكتيك عشان ${input.kit ? 'تاخد الجايزة' : 'تفتح آثار وفخاخ'}؛ لو خسرت الشحنة بترجعلك.`,
+    ),
     tone: 'muted',
   });
 
   for (const puzzle of RUIN_PUZZLES) {
     const isOpen = openPuzzles.some((p) => p.id === puzzle.id);
     const isCleared = clearedRuins.includes(puzzle.id);
-    const reward = LOADOUT_V12.relics[puzzle.rewardRelic];
     const trap = puzzle.trap ? LOADOUT_V12.traps[puzzle.trap.id] : null;
     const terrainLabel = TERRAIN_AR[puzzle.terrain] ?? puzzle.terrain;
     const guardCount = puzzle.guardianSquads.reduce((s, g) => s + g.count, 0);
-    const intel = `${arDigits(guardCount)} حارس (${arDigits(puzzle.guardianSquads.length)} فرق) · ${terrainLabel}${trap ? ` · فخ: ${trap.nameAr}` : ''}`;
+    const intel = `${arDigits(guardCount)} حارس (${arDigits(puzzle.guardianSquads.length)} فرق) · ${terrainLabel}${trap && !input.kit ? ` · فخ: ${trap.nameAr}` : ''}`;
 
     blocks.push({
       k: 'row',
       title: `${puzzle.nameAr}${isCleared ? ' · ✓ تم التطهير' : ''}`,
-      subtitle: isOpen ? `${intel} — الجائزة: ${reward.nameAr}` : `يفتح في العصر ${arDigits(puzzle.minEra)}`,
+      subtitle: isOpen
+        ? input.kit
+          ? intel
+          : `${intel} — الجائزة: ${rewardText(puzzle, false)}`
+        : `يفتح في العصر ${arDigits(puzzle.minEra)}`,
       value: isOpen ? (charges.charges > 0 ? 'جهّز' : '0 شحنة') : 'مقفول',
       h: 76,
       ...(isOpen && charges.charges > 0 ? { onTap: () => onAttackRuin(puzzle) } : {}),
     });
     if (isOpen) {
+      if (input.kit) blocks.push({ k: 'text', text: `الجائزة: ${rewardText(puzzle, true)}`, tone: 'gold' });
       blocks.push({ k: 'text', text: `تلميح: ${arDigits(puzzle.hintAr)}`, tone: 'muted' });
     }
   }
@@ -157,6 +176,12 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
   };
 }
 
+/** What winning this ruin gives. */
+function rewardText(puzzle: RuinPuzzleDef, battleKit: boolean): string {
+  if (!battleKit) return LOADOUT_V12.relics[puzzle.rewardRelic].nameAr;
+  return puzzle.rewardFreeKits === 1 ? 'فخ أو تجهيزة ببلاش' : 'فخين أو تجهيزتين ببلاش';
+}
+
 /** Briefing sheet for one Ruin puzzle before launching the Ranks formation editor or battle. */
 export function ruinPlan(
   puzzle: RuinPuzzleDef,
@@ -165,6 +190,7 @@ export function ruinPlan(
   fight: () => void,
   onClose: () => void,
   disabled: boolean,
+  battleKit = false,
 ): PanelModel {
   const blocks: Block[] = [
     { k: 'title', text: puzzle.nameAr, color: 'blue' },
@@ -203,7 +229,7 @@ export function ruinPlan(
     {
       k: 'row',
       title: disabled ? 'الهجوم غير متاح' : 'هاجم الحراس',
-      subtitle: `المكافأة · ${LOADOUT_V12.relics[puzzle.rewardRelic].nameAr}`,
+      subtitle: `المكافأة · ${rewardText(puzzle, battleKit)}`,
       h: 68,
       ...(!disabled ? { onTap: fight } : {}),
     },

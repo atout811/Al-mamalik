@@ -26,6 +26,8 @@ const dailyClash = process.argv.includes('--daily-clash');
 const landmarks = process.argv.includes('--landmarks');
 /** The land, pact and castle eras (2026-12-23) instead of the older table. */
 const eras = process.argv.includes('--eras');
+/** Buffs, paid traps and preparations (2026-12-23) instead of relics. */
+const battleKit = process.argv.includes('--kit');
 /** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
 const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
@@ -49,6 +51,7 @@ const app = buildApp({
   dailyClash,
   landmarks,
   eras,
+  battleKit,
   makeMap: { kingdoms: kingdomsMapMaker, islands: islandsMapMaker }[arg('map', 'round')] ?? seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,

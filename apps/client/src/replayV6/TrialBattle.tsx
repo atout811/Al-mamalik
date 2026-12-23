@@ -1,13 +1,28 @@
 /**
  * Development only (`?trial=1`): a free battle with the game's own rules. Pick two
  * armies, the enemy's plan and the ground, arrange the squads on the real board, watch the real replay.
- * Everything runs on the device; nothing is saved.
+ * Everything runs on the device; nothing is saved. Also a place to try every
+ * buff, trap and preparation of `BATTLE_KIT`.
  */
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Phaser from 'phaser';
 import {
+  ATTACK_BUFF_IDS,
+  ATTACK_PREP_IDS,
+  BATTLE_KIT,
+  DEFENCE_BUFF_IDS,
+  KIT_TRAP_IDS,
+  placeKitTrap,
   BATTLE_SIM_RANKS,
+  createRng,
+  isCombatRanksLog,
+  type AttackBuffId,
+  type AttackPrepId,
+  type DefenceBuffId,
+  type KitTrap,
+  type KitTrapId,
+  type BattleKit,
   BATTLE_PLANS,
   simulateCombatRanks,
   toCombatRanksSide,
@@ -23,6 +38,16 @@ import { FormationSceneRanks } from '../formation/FormationSceneRanks.ts';
 import { destroyGame, renderOnDemand } from '../ui/gameLife.ts';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { PIXEL_ART_CONFIG } from '../ui/tsAssets.ts';
+import {
+  BUFF_ICON,
+  PREP_ICON,
+  attackBuffChoices,
+  defenceBuffChoices,
+  prepChoices,
+  purseText,
+  trapChoices,
+} from '../ui/kitChoices.ts';
+import { kitPicker } from '../ui/kitPicker.ts';
 import { ReplayPlayerV6 } from './ReplayPlayerV6.tsx';
 
 const ARMIES: readonly { readonly name: string; readonly units: CountsV6 }[] = [
@@ -45,6 +70,9 @@ const GROUNDS: readonly { readonly id: V6xTerrain; readonly name: string }[] = [
 ];
 
 interface Setup {
+  readonly role: 'attacker' | 'defender';
+  /** The enemy may bring a buff and a trap; the player is not told. */
+  readonly surprise: boolean;
   readonly mine: number;
   readonly enemy: number;
   readonly enemyPlan: number;
@@ -56,23 +84,63 @@ const lineUp = (s: Setup, army: number, plan: BattlePlanId) =>
   planFormation(at(ARMIES, army).units, at(GROUNDS, s.ground).id, plan);
 const enemyLine = (s: Setup) => lineUp(s, s.enemy, at(BATTLE_PLANS, s.enemyPlan).id);
 
-function fight(s: Setup, mine: readonly RanksFormationSquad[], seed: string): BattleReplayView {
+const START_GOLD = 600;
+const NO_GOLD = 'الدهب خلص. ارجع واختار الدور من تاني عشان يتجدد.';
+
+/** What the player brings. The trap stays, paid once, until it acts; a preparation is paid for one attack. */
+interface MyKit {
+  readonly attack: AttackBuffId;
+  readonly defence: DefenceBuffId;
+  readonly prep: AttackPrepId | null;
+  readonly trap: KitTrap | null;
+  readonly gold: number;
+}
+const FRESH: MyKit = {
+  attack: 'victory_call',
+  defence: 'mirror_shield',
+  prep: null,
+  trap: null,
+  gold: START_GOLD,
+};
+
+function battleKit(s: Setup, my: MyKit, seed: string): BattleKit {
+  const roll = createRng(`enemy-kit:${seed}`);
+  const brings = () => s.surprise && roll.next() < 0.65;
+  const any = <T,>(list: readonly T[]): T => at(list, Math.floor(roll.next() * list.length));
+  if (s.role === 'attacker')
+    return {
+      attackerBuff: my.attack,
+      ...(my.prep ? { attackerPrep: my.prep } : {}),
+      ...(brings()
+        ? { trap: placeKitTrap(any(KIT_TRAP_IDS), 135 + roll.next() * 130, 250, at(GROUNDS, s.ground).id) }
+        : {}),
+      ...(brings() ? { defenderBuff: any(DEFENCE_BUFF_IDS) } : {}),
+    };
+  return {
+    ...(brings() ? { attackerBuff: any(ATTACK_BUFF_IDS) } : {}),
+    ...(brings() ? { attackerPrep: any(ATTACK_PREP_IDS) } : {}),
+    defenderBuff: my.defence,
+    ...(my.trap ? { trap: my.trap } : {}),
+  };
+}
+
+function fight(s: Setup, mine: readonly RanksFormationSquad[], my: MyKit, seed: string): BattleReplayView {
   const terrain = at(GROUNDS, s.ground).id;
+  const own = toCombatRanksSide(mine, {});
+  const enemy = toCombatRanksSide(enemyLine(s), {});
+  const attacking = s.role === 'attacker';
   const { log, result } = simulateCombatRanks(
-    {
-      attacker: toCombatRanksSide(mine, {}),
-      defender: toCombatRanksSide(enemyLine(s), {}),
-      terrain,
-      seed,
-    },
+    { attacker: attacking ? own : enemy, defender: attacking ? enemy : own, terrain, seed },
     BATTLE_SIM_RANKS,
+    undefined,
+    battleKit(s, my, seed),
   );
   return {
     id: '',
     kind: 'training',
     regionName: null,
-    attacker: { name: 'إنت', color: 0 },
-    defender: { name: 'العدو', color: 1 },
+    attacker: { name: attacking ? 'إنت' : 'العدو', color: 0 },
+    defender: { name: attacking ? 'العدو' : 'إنت', color: 1 },
     winner: result.winner,
     goal: 'occupy',
     effect: {},
@@ -82,30 +150,125 @@ function fight(s: Setup, mine: readonly RanksFormationSquad[], seed: string): Ba
 }
 
 export function TrialBattle() {
-  const [setup, setSetup] = useState<Setup>({ mine: 0, enemy: 1, enemyPlan: 0, ground: 0 });
-  const [stage, setStage] = useState<'pick' | 'board' | 'replay'>('pick');
+  const [setup, setSetup] = useState<Setup>({
+    role: 'attacker',
+    surprise: true,
+    mine: 0,
+    enemy: 1,
+    enemyPlan: 0,
+    ground: 0,
+  });
+  const [stage, setStage] = useState<'pick' | 'kit' | 'board' | 'replay'>('pick');
+  const [my, setMy] = useState<MyKit>(FRESH);
+  const [seen, setSeen] = useState<{ prep: AttackPrepId; trap: KitTrapId }>({
+    prep: 'war_drums',
+    trap: 'fire_trench',
+  });
+  const [note, setNote] = useState('');
   const [draft, setDraft] = useState<DraftV6>({ squads: [] });
   const [battle, setBattle] = useState<BattleReplayView | null>(null);
   const round = useRef(0);
 
+  const afterBattle = () => {
+    const burned = isCombatRanksLog(battle?.log) && battle.log.events.some((e) => e.kind === 'kittrap');
+    if (setup.role === 'defender' && my.trap) {
+      if (burned) setMy({ ...my, trap: null });
+      setNote(burned ? 'الفخ اشتغل وخلص. عايز واحد تاني؟' : 'محدش داس الفخ، فلسه موجود من غير ما تدفع تاني.');
+    } else if (my.prep) {
+      setMy({ ...my, prep: null });
+      setNote('التجهيزة خلصت مع الهجمة. تدفع في واحدة تانية؟');
+    } else setNote('');
+    setStage('kit');
+  };
   if (stage === 'replay' && battle) {
-    return (
-      <ReplayPlayerV6 battle={battle} log={battle.log} viewer="attacker" onClose={() => setStage('board')} />
-    );
+    return <ReplayPlayerV6 battle={battle} log={battle.log} viewer={setup.role} onClose={afterBattle} />;
   }
   if (stage === 'board') {
     return (
       <TrialBoard
         setup={setup}
         first={draft}
+        my={my}
+        onTrap={(trap) => setMy((m) => ({ ...m, trap }))}
         onStart={(d) => {
           round.current += 1;
           setDraft(d);
-          setBattle(fight(setup, d.squads, `trial-${round.current}`));
+          setBattle(fight(setup, d.squads, my, `trial-${round.current}`));
           setStage('replay');
         }}
-        onClose={() => setStage('pick')}
+        onClose={() => setStage('kit')}
       />
+    );
+  }
+  if (stage === 'kit') {
+    const attacking = setup.role === 'attacker';
+    return createPortal(
+      <div className="replay-overlay" style={{ background: '#211811' }} dir="rtl">
+        <PanelCanvas
+          key={setup.role}
+          mode="modal"
+          label="المميزات"
+          model={{
+            title: attacking ? 'جهّز هجومك' : 'جهّز دفاعك',
+            maxHeight: 0.94,
+            buffArt: true,
+            onClose: () => setStage('pick'),
+            blocks: [
+              ...(note ? [{ k: 'text' as const, text: note, size: 15, center: true }] : []),
+              { k: 'heading', text: attacking ? 'ميزة الهجوم' : 'ميزة الدفاع' },
+              ...(attacking
+                ? [
+                    ...kitPicker('attack', attackBuffChoices(), my.attack, my.attack, (c) =>
+                      setMy({ ...my, attack: c.id }),
+                    ),
+                    { k: 'heading' as const, text: `التجهيزة · ${purseText(my.gold, 0)}` },
+                    ...kitPicker('prep', prepChoices(), seen.prep, my.prep, (c) => {
+                      setSeen({ ...seen, prep: c.id });
+                      const gold = my.gold + (my.prep ? BATTLE_KIT.preps[my.prep].gold : 0);
+                      const price = BATTLE_KIT.preps[c.id].gold;
+                      if (my.prep === c.id) setMy({ ...my, prep: null, gold });
+                      else if (gold >= price) setMy({ ...my, prep: c.id, gold: gold - price });
+                      else setNote(NO_GOLD);
+                    }),
+                  ]
+                : [
+                    ...kitPicker('defence', defenceBuffChoices(), my.defence, my.defence, (c) =>
+                      setMy({ ...my, defence: c.id }),
+                    ),
+                    { k: 'heading' as const, text: `الفخ · ${purseText(my.gold, 0)}` },
+                    ...kitPicker('trap', trapChoices(), seen.trap, my.trap?.id ?? null, (c) => {
+                      setSeen({ ...seen, trap: c.id });
+                      const gold = my.gold + (my.trap ? BATTLE_KIT.traps[my.trap.id].gold : 0);
+                      const price = BATTLE_KIT.traps[c.id].gold;
+                      if (my.trap?.id === c.id) setMy({ ...my, trap: null, gold });
+                      else if (gold >= price)
+                        setMy({
+                          ...my,
+                          trap: placeKitTrap(
+                            c.id,
+                            my.trap?.x ?? 200,
+                            my.trap?.y ?? 250,
+                            at(GROUNDS, setup.ground).id,
+                          ),
+                          gold: gold - price,
+                        });
+                      else setNote(NO_GOLD);
+                    }),
+                  ]),
+              {
+                k: 'button',
+                label: 'رصّ جيشك',
+                w: 290,
+                onTap: () => {
+                  if (!draft.squads.length) setDraft({ squads: lineUp(setup, setup.mine, 'free') });
+                  setStage('board');
+                },
+              },
+            ],
+          }}
+        />
+      </div>,
+      document.body,
     );
   }
   const row = (label: string, onTap: () => void) => ({
@@ -115,35 +278,52 @@ export function TrialBattle() {
     w: 290,
     onTap,
   });
+  const pair = (...items: [string, Partial<Setup>][]) => ({
+    k: 'buttons' as const,
+    items: items.map(([label, change]) => ({
+      label,
+      color: 'grey' as const,
+      onTap: () => setSetup({ ...setup, ...change }),
+    })),
+  });
   return createPortal(
     <div className="replay-overlay" style={{ background: '#211811' }} dir="rtl">
       <PanelCanvas
         mode="modal"
         label="تجربة القتال"
+        key="pick"
         model={{
           title: 'تجربة القتال',
           maxHeight: 0.9,
           blocks: [
             { k: 'text', text: 'دوس على أي سطر عشان تغيّره.', size: 15 },
-            row(`جيشك: ${at(ARMIES, setup.mine).name}`, () =>
-              setSetup({ ...setup, mine: (setup.mine + 1) % ARMIES.length }),
+            row(setup.role === 'attacker' ? 'إنت: بتهاجم' : 'إنت: بتدافع', () => {
+              const role = setup.role === 'attacker' ? 'defender' : 'attacker';
+              setSetup({ ...setup, role });
+              setMy(FRESH);
+            }),
+            row(setup.surprise ? 'مميزات العدو: مفاجأة' : 'مميزات العدو: من غير', () =>
+              setSetup({ ...setup, surprise: !setup.surprise }),
             ),
-            row(`العدو: ${at(ARMIES, setup.enemy).name}`, () =>
-              setSetup({ ...setup, enemy: (setup.enemy + 1) % ARMIES.length }),
+            pair(
+              [`جيشك: ${at(ARMIES, setup.mine).name}`, { mine: (setup.mine + 1) % ARMIES.length }],
+              [`العدو: ${at(ARMIES, setup.enemy).name}`, { enemy: (setup.enemy + 1) % ARMIES.length }],
             ),
-            row(`خطة العدو: ${at(BATTLE_PLANS, setup.enemyPlan).nameAr}`, () =>
-              setSetup({ ...setup, enemyPlan: (setup.enemyPlan + 1) % BATTLE_PLANS.length }),
-            ),
-            row(`الأرض: ${at(GROUNDS, setup.ground).name}`, () =>
-              setSetup({ ...setup, ground: (setup.ground + 1) % GROUNDS.length }),
+            pair(
+              [
+                `خطته: ${at(BATTLE_PLANS, setup.enemyPlan).nameAr}`,
+                { enemyPlan: (setup.enemyPlan + 1) % BATTLE_PLANS.length },
+              ],
+              [`الأرض: ${at(GROUNDS, setup.ground).name}`, { ground: (setup.ground + 1) % GROUNDS.length }],
             ),
             {
               k: 'button',
-              label: 'رصّ جيشك',
+              label: 'اختار ميزتك',
               w: 290,
               onTap: () => {
-                setDraft({ squads: lineUp(setup, setup.mine, 'free') });
-                setStage('board');
+                setDraft({ squads: [] });
+                setNote('');
+                setStage('kit');
               },
             },
           ],
@@ -157,6 +337,8 @@ export function TrialBattle() {
 function TrialBoard(props: {
   setup: Setup;
   first: DraftV6;
+  my: MyKit;
+  onTrap: (trap: KitTrap) => void;
   onStart: (d: DraftV6) => void;
   onClose: () => void;
 }) {
@@ -182,6 +364,7 @@ function TrialBoard(props: {
     };
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let draft = first;
+    let trap = live.current.my.trap;
     let plan: BattlePlanId | null = null;
     let game: Phaser.Game | undefined;
     let stopped = false;
@@ -191,7 +374,16 @@ function TrialBoard(props: {
       const scene: FormationSceneRanks = new FormationSceneRanks(
         {
           title: 'تجربة القتال',
-          kind: 'attack',
+          kind: setup.role === 'attacker' ? 'attack' : 'defence',
+          kit: () => {
+            const { my } = live.current;
+            const buff = BUFF_ICON[setup.role === 'attacker' ? my.attack : my.defence];
+            return { buff, prep: my.prep && PREP_ICON[my.prep], trap };
+          },
+          onKitTrapMove: (next) => {
+            trap = next;
+            live.current.onTrap(next);
+          },
           terrain: () => terrain,
           roster: () => units,
           levels: () => ({}),
@@ -200,7 +392,8 @@ function TrialBoard(props: {
           draft: () => draft,
           saved: () => first,
           busy: () => false,
-          note: () => '',
+          note: () => (trap ? `اسحب ${BATTLE_KIT.traps[trap.id].nameAr} للمكان اللي تحبه` : ''),
+          startLabel: 'ابدأ المعركة',
           enemyPreview: () => enemy,
           onChange: (d) => {
             draft = d;

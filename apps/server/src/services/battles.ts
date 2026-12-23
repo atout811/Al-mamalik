@@ -2,7 +2,14 @@
  * Battles: store a fought Hex battle (secret seed + log) and serve its replay to the two sides or via a share link.
  */
 import { randomBytes } from 'node:crypto';
-import { publicEffect, type AnyCombatV6Log, type BattleReplayView, type UtcMillis } from '@mamalik/shared';
+import {
+  isCombatRanksLog,
+  kitLogFor,
+  publicEffect,
+  type AnyCombatV6Log,
+  type BattleReplayView,
+  type UtcMillis,
+} from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 
@@ -69,17 +76,29 @@ interface ReplayRow {
   effect: unknown;
   fought_at: Date;
   log: AnyCombatV6Log;
+  attacker_player: string | null;
+  defender_player: string | null;
 }
 
 const REPLAY_SELECT = `
   select b.id, b.kind, r.name as region_name, ak.name as attacker_name, ak.color as attacker_color,
-         dk.name as defender_name, dk.color as defender_color, b.result, b.goal, b.effect, b.fought_at, b.log
+         dk.name as defender_name, dk.color as defender_color, b.result, b.goal, b.effect, b.fought_at, b.log,
+         ak.player_id as attacker_player, dk.player_id as defender_player
   from battles b
     left join regions r on r.id = b.region_id
     join kingdoms ak on ak.id = b.attacker_kingdom_id
     left join kingdoms dk on dk.id = b.defender_kingdom_id`;
 
-export function toReplayView(row: ReplayRow): BattleReplayView {
+/** `userId` null = a stranger with the link. What a side brought and never used is shown only to that side. */
+function toReplayView(row: ReplayRow, userId: string | null): BattleReplayView {
+  const side =
+    userId === null
+      ? null
+      : row.attacker_player === userId
+        ? 'attacker'
+        : row.defender_player === userId
+          ? 'defender'
+          : null;
   return {
     id: row.id,
     kind: row.kind,
@@ -90,7 +109,7 @@ export function toReplayView(row: ReplayRow): BattleReplayView {
     goal: row.goal,
     effect: publicEffect(row.effect),
     foughtAt: row.fought_at.getTime(),
-    log: row.log,
+    log: isCombatRanksLog(row.log) ? kitLogFor(row.log, side) : row.log,
   };
 }
 
@@ -102,7 +121,7 @@ export async function getReplay(db: Queryable, userId: string, battleId: string)
     [battleId, userId],
   );
   if (!row) throw new ApiError(404, 'not_found');
-  const view = toReplayView(row);
+  const view = toReplayView(row, userId);
   // Objectives this battle paid the viewer (ledger rows carry the battle id as `ref`).
   const paid = await db.query<{ kind: string; points: number }>(
     `select e.kind, e.points from score_events e join kingdoms k on k.id = e.kingdom_id
@@ -120,7 +139,7 @@ export async function getSharedReplay(db: Queryable, token: string): Promise<Bat
      where s.token = $1 and s.revoked_at is null`,
     [token],
   );
-  return row ? toReplayView(row) : null;
+  return row ? toReplayView(row, null) : null;
 }
 
 export interface BattleListItem {

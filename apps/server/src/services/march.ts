@@ -1,6 +1,7 @@
 /** Hostile marches, battle resolution and returns for persistent armies. */
 import { randomUUID } from 'node:crypto';
-import { readCombatLoadout, snapshotRelic } from './expeditions.ts';
+import { equipMarch, readCombatLoadout } from './expeditions.ts';
+import { clearSprungTrap, kingdomHasBattleKit, marchKitFrom, readBattleKit } from './battleKit.ts';
 import {
   afterNightTruce,
   simulateCombatRanks,
@@ -733,7 +734,7 @@ export async function startMarch(
     const storedCells = f ? f.map(toStoredSquadRanks) : null;
 
     const armyId = 'armyId' in cmd ? cmd.armyId : await musterFromRegion(tx, kingdomId, home, units, now);
-    await snapshotRelic(tx, kingdomId, armyId, now);
+    await equipMarch(tx, kingdomId, armyId, cmd.kit, now);
     const clock = await seasonClock(tx, seasonId);
     const times =
       returning && redirect
@@ -1418,6 +1419,7 @@ async function completeArrivalV6(
   const defence = await resolveRegionDefenceV6(tx, region.id);
   const attack = await resolveArmyAttackV6(tx, a.id, a.kingdom_id, terrain);
   const seed = newSeed();
+  const withKit = await kingdomHasBattleKit(tx, a.kingdom_id);
   const fought =
     defence.squads.length && attack.squads.length
       ? simulateCombatRanks(
@@ -1430,9 +1432,13 @@ async function completeArrivalV6(
           },
           undefined,
           // Only consume a trap for an actual fight, never during a protection delay or walkover.
-          await readCombatLoadout(tx, a.kingdom_id, defenderId, region.id, firesAt, true, a.id),
+          withKit
+            ? undefined
+            : await readCombatLoadout(tx, a.kingdom_id, defenderId, region.id, firesAt, true, a.id),
+          withKit ? await readBattleKit(tx, a.id, region.id, defenderId) : undefined,
         )
       : null;
+  if (fought && withKit) await clearSprungTrap(tx, region.id, fought.log);
   const won = fought ? fought.result.winner === 'attacker' : attack.squads.length > 0;
   const attackerLeft = fought ? afterSimV6(units, fought.result.attacker) : units;
   const defenderLeft = fought ? afterSimV6(garrison, fought.result.defender) : {};
@@ -1764,6 +1770,7 @@ export async function readArmies(
       view.raidAction = a.raid_action;
       view.units = units;
       if (Object.keys(a.cargo ?? {}).length) view.cargo = a.cargo;
+      if (a.march_kit && a.status === 'marching') view.kit = marchKitFrom(a.march_kit);
     }
     armies.push(view);
     if (incoming) {

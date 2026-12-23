@@ -18,6 +18,7 @@ import {
   type BattleSimRanksConfig,
 } from '../../config/battleSimRanks.ts';
 import { BATTLE_CUES, type RanksBrain } from '../../config/battleBrain.ts';
+import { BATTLE_KIT, type BattleKit, type KitTrapId } from '../../config/battleKit.ts';
 import { LOADOUT_V12, type RelicId, type TrapId } from '../../config/loadoutV12.ts';
 import { V6_UNIT_NAMES } from '../../config/v6Units.ts';
 import { createRng } from '../../random.ts';
@@ -608,6 +609,7 @@ export function simulateCombatRanks(
   input: CombatRanksInput,
   cfg: BattleSimRanksConfig = BATTLE_SIM_RANKS,
   loadout?: CombatRanksLoadout,
+  kit?: BattleKit,
 ): CombatRanksOutput {
   const terrain = input.terrain;
   const rules = cfg.rules;
@@ -630,6 +632,43 @@ export function simulateCombatRanks(
       }
     : null;
   let trapTriggered: TrapId | undefined;
+
+  // Battle kit (battleKit.ts). Without a kit nothing below changes a battle.
+  const call = kit?.attackerBuff === 'victory_call' ? BATTLE_KIT.buffs.victory_call : null;
+  const mirror = kit?.defenderBuff === 'mirror_shield' ? BATTLE_KIT.buffs.mirror_shield : null;
+  const storm = kit?.attackerBuff === 'sandstorm' ? BATTLE_KIT.buffs.sandstorm : null;
+  let steadfast = kit?.defenderBuff === 'steadfast' ? BATTLE_KIT.buffs.steadfast : null;
+  const trap = kit?.trap ? BATTLE_KIT.traps[kit.trap.id] : null;
+  const trapId = kit?.trap?.id;
+  const { fire_trench: trench, sand_pit: pit, wood_stakes: stakes } = BATTLE_KIT.traps;
+  const trapAt = kit?.trap ? { x: cfg.width - kit.trap.x, y: cfg.height - kit.trap.y } : { x: 0, y: 0 };
+  const prep = kit?.attackerPrep;
+  const drums = prep === 'war_drums' ? BATTLE_KIT.preps.war_drums : null;
+  const trapShare = prep === 'trap_guard' ? BATTLE_KIT.preps.trap_guard.trapShare : 1;
+  let banner = prep === 'rally_banner' ? BATTLE_KIT.preps.rally_banner : null;
+  /** Squad id -> until when it cannot run (rally banner, steadfast). */
+  const heldUntil = new Map<number, number>();
+  /** Squad id -> until when it cannot leave its place (steadfast, sand pit). It still turns and strikes. */
+  const rootedUntil = new Map<number, number>();
+  const isHeld = (i: number, tick: number) => tick < (heldUntil.get(i) ?? -1);
+  const isRooted = (i: number, tick: number) =>
+    tick < (rootedUntil.get(i) ?? -1) && !(units[i] as LiveSquad).routing;
+  let drumsHeard = false;
+  let callWeak = false;
+  let victoryCalls = 0;
+  /** Squad id -> tick its victory call ends and how fast it makes the squad. */
+  const called = new Map<number, { readonly until: number; readonly speed: number }>();
+  let mirrorUntil = -1;
+  let reflectedDamage = 0;
+  /** When the trap was set off (-1: still hidden), and the riders the stakes have already hurt. */
+  let trapAtTick = -1;
+  const staked = new Set<number>();
+  let stormBlocked = 0;
+  const burned: Record<V6xSideId, number> = { attacker: 0, defender: 0 };
+  const inTrap = (u: LiveSquad) =>
+    !!trap &&
+    Math.abs(u.x - trapAt.x) <= (trap.width + ranksSquadWidth(u, cfg)) / 2 &&
+    Math.abs(u.y - trapAt.y) <= (trap.depth + ranksSquadDepth(u, cfg)) / 2;
 
   const atkSquads = input.attacker
     .filter((s) => s.count > 0)
@@ -707,6 +746,9 @@ export function simulateCombatRanks(
     if (inWaterRanks(u.x, u.y, terrain, cfg)) s *= cfg.terrainMods.riverWaterSpeed;
     if (u.unit === 'cavalry' && inTreesRanks(u.x, terrain, cfg)) s *= cfg.terrainMods.forestTreeCavSpeed;
     if (u.rootedUntil > tick) s *= LOADOUT_V12.traps.quicksand_sigil.slowSpeedMult;
+    const heard = called.get(u.id);
+    if (heard && heard.until > tick) s *= heard.speed;
+    if (drums && u.side === 'attacker' && !u.routing && tick < drums.ticks) s *= drums.speedMult;
     return s;
   };
 
@@ -1280,6 +1322,10 @@ export function simulateCombatRanks(
         const moving = units[i] as LiveSquad;
         const len = Math.hypot(dx, dy);
         if (len < 0.001) return 0;
+        if (isRooted(i, tick)) {
+          safeTurn(i, normAngle((Math.atan2(dx, -dy) * 180) / Math.PI), turnRate);
+          return 0;
+        }
         const ux = (dx / len) * step;
         const uy = (dy / len) * step;
         const desired = normAngle((Math.atan2(ux, -uy) * 180) / Math.PI);
@@ -1733,6 +1779,84 @@ export function simulateCombatRanks(
         }
       }
 
+      if (drums && !drumsHeard) {
+        drumsHeard = true;
+        const ev: CombatRanksEvent = { tick, kind: 'prep', prep: 'war_drums', side: 'attacker' };
+        tickEvents.push(ev);
+        allEvents.push(ev);
+      }
+      if (storm && tick === 1) {
+        const ev: CombatRanksEvent = { tick, kind: 'buff', buff: 'sandstorm', side: 'attacker' };
+        tickEvents.push(ev);
+        allEvents.push(ev);
+      }
+      // The defender's paid trap: the first attacker in it sets it off (for the stakes, the first rider).
+      if (trap && trapId) {
+        const steps = (u: LiveSquad) =>
+          u.side === 'attacker' &&
+          u.n > 0 &&
+          !u.routing &&
+          (trapId !== 'wood_stakes' || u.unit === 'cavalry') &&
+          inTrap(u);
+        const first = trapAtTick < 0 ? units.findIndex(steps) : -1;
+        if (first >= 0) {
+          trapAtTick = tick;
+          stats.defender.trapHits += 1;
+          const ev: CombatRanksEvent = {
+            tick,
+            kind: 'kittrap',
+            kitTrap: trapId,
+            side: 'defender',
+            target: first,
+            x: Math.round(trapAt.x),
+            y: Math.round(trapAt.y),
+          };
+          tickEvents.push(ev);
+          allEvents.push(ev);
+          if (prep === 'trap_guard') {
+            const guard: CombatRanksEvent = { ...ev, kind: 'prep', prep, side: 'attacker' };
+            tickEvents.push(guard);
+            allEvents.push(guard);
+          }
+          if (trapId === 'sand_pit') {
+            const caught = units[first] as LiveSquad;
+            caught.charge = 0;
+            rootedUntil.set(first, tick + Math.round(pit.ticks * trapShare));
+            moraleDelta[first] = (moraleDelta[first] as number) - pit.morale * trapShare;
+          }
+        }
+        if (trapId === 'wood_stakes' && trapAtTick >= 0) {
+          units.forEach((u, i) => {
+            if (!steps(u)) return;
+            u.charge *= 1 - trapShare;
+            if (staked.has(i)) return;
+            staked.add(i);
+            const hurt = Math.min(u.hp, u.maxHpTotal * stakes.hpShare * trapShare);
+            delta[i] = (delta[i] as number) + hurt;
+            moraleDelta[i] = (moraleDelta[i] as number) - stakes.morale * trapShare;
+            burned.attacker += hurt / u.unitHp;
+            totalDamage.defender += hurt;
+          });
+        }
+        if (
+          trapId === 'fire_trench' &&
+          trapAtTick >= 0 &&
+          tick < trapAtTick + trench.ticks &&
+          tick % cfg.volleyEveryTicks === 0
+        ) {
+          units.forEach((u, i) => {
+            if (u.n <= 0 || !inTrap(u)) return;
+            const share = u.side === 'attacker' ? trapShare : 1;
+            const burn = Math.min(u.hp, u.maxHpTotal * trench.hpSharePerVolley * share);
+            delta[i] = (delta[i] as number) + burn;
+            moraleDelta[i] = (moraleDelta[i] as number) - trench.moralePerVolley * share;
+            u.burnUntil = Math.max(u.burnUntil, tick + cfg.volleyEveryTicks);
+            burned[u.side] += burn / u.unitHp;
+            if (u.side === 'attacker') totalDamage.defender += burn;
+          });
+        }
+      }
+
       // Resolve volleys & heals simultaneously with ±4% seeded variance.
       const threats = units.map(() => new Set<string>());
       for (const [i, j] of shots) {
@@ -1757,6 +1881,11 @@ export function simulateCombatRanks(
         }
 
         const shooting = isShooter(a);
+        // Sandstorm: no missile finds the attacker's army, and its own archers cannot see either.
+        if (storm && shooting && tick <= storm.ticks && (a.side === 'defender' || a.unit === 'archer')) {
+          if (a.side === 'defender') stormBlocked += 1;
+          continue;
+        }
         let dry = false;
         if (shooting && nextA.ammo !== Infinity) {
           nextA.ammo -= 1;
@@ -1815,6 +1944,32 @@ export function simulateCombatRanks(
           activeTrap = null;
           if (dry) drawKnives(i, tick, tickEvents);
           continue;
+        }
+
+        // Mirror shield: from the first missile, the whole defending army sends missiles back.
+        if (mirror && shooting && b.side === 'defender') {
+          if (mirrorUntil < 0) {
+            mirrorUntil = tick + mirror.ticks;
+            const ev: CombatRanksEvent = {
+              tick,
+              kind: 'buff',
+              buff: 'mirror_shield',
+              side: 'defender',
+              x: Math.round(b.x),
+              y: Math.round(b.y),
+            };
+            tickEvents.push(ev);
+            allEvents.push(ev);
+          }
+          if (tick < mirrorUntil) {
+            const { damage } = hitTacticalRanks(a, b, { pinned, charge: 0, terrain, cfg });
+            const back = cfg.combat.volleyScale * damage * variance * mirror.reflectShare;
+            delta[i] = (delta[i] as number) + back;
+            totalDamage.defender += back;
+            reflectedDamage += back / nextA.unitHp;
+            if (dry) drawKnives(i, tick, tickEvents);
+            continue;
+          }
         }
 
         const emberBoost = nextA.emberCharges > 0;
@@ -1892,6 +2047,8 @@ export function simulateCombatRanks(
           });
           if (treeCovered) stats[b.side].treeCoverShots += 1;
           let ranged = 1;
+          if (drums && !shooting && a.side === 'attacker' && tick < drums.strikeTicks)
+            ranged = drums.strikeMult;
           if (shooting) {
             const falloff = rules.rangeFalloff;
             if (falloff.minMult < 1) {
@@ -2122,7 +2279,7 @@ export function simulateCombatRanks(
           const moraleGain = tired
             ? 0
             : Math.max(0, moraleDelta[i] as number) + (tSet.size === 0 ? (a.routing ? 10 : 14) : 0);
-          a.morale = clamp(priorMorale - moraleLoss + moraleGain, 0, 100);
+          a.morale = clamp(priorMorale - moraleLoss + moraleGain, isHeld(i, tick) ? 1 : 0, 100);
 
           if (!a.routing && a.morale <= 0) {
             a.routing = true;
@@ -2175,6 +2332,7 @@ export function simulateCombatRanks(
           if (Math.hypot(other.x - broken.x, other.y - broken.y) <= cfg.combat.chainRoutRadius) {
             const fortMult = other.side === 'defender' ? defenderFortMult : 1;
             other.morale = Math.max(0, other.morale - cfg.combat.chainRoutMoraleLoss * fortMult);
+            if (isHeld(k, tick)) other.morale = Math.max(1, other.morale);
             if (other.morale <= 0) {
               other.routing = true;
               other.charge = 0;
@@ -2194,8 +2352,107 @@ export function simulateCombatRanks(
         }
       }
 
+      // Rally banner: the first of the attacker's squads to run turns back, once.
+      if (banner) {
+        const fled = units.find((u, i) => u.side === 'attacker' && u.n > 0 && u.routing && !prev[i]?.routing);
+        if (fled) {
+          fled.routing = false;
+          fled.morale = banner.morale;
+          const held = units.indexOf(fled);
+          heldUntil.set(held, tick + banner.holdTicks);
+          banner = null;
+          stats.attacker.rallies += 1;
+          const ev: CombatRanksEvent = {
+            tick,
+            kind: 'rally',
+            prep: 'rally_banner',
+            side: 'attacker',
+            actor: held,
+            x: Math.round(fled.x),
+            y: Math.round(fled.y),
+          };
+          tickEvents.push(ev);
+          allEvents.push(ev);
+        }
+      }
+
+      // Steadfast: the first of the defender's squads to break stands and fights on, without leaving its place.
+      if (steadfast) {
+        const broke = units.findIndex(
+          (u, i) => u.side === 'defender' && u.n > 0 && u.routing && !prev[i]?.routing,
+        );
+        if (broke >= 0) {
+          const u = units[broke] as LiveSquad;
+          u.routing = false;
+          u.morale = steadfast.morale;
+          heldUntil.set(broke, tick + steadfast.ticks);
+          rootedUntil.set(broke, tick + steadfast.ticks);
+          steadfast = null;
+          stats.defender.rallies += 1;
+          const ev: CombatRanksEvent = {
+            tick,
+            kind: 'buff',
+            buff: 'steadfast',
+            side: 'defender',
+            target: broke,
+            x: Math.round(u.x),
+            y: Math.round(u.y),
+          };
+          tickEvents.push(ev);
+          allEvents.push(ev);
+        }
+      }
+
       // Both armies breaking at once: the side with more health left holds the field.
       if (rules.tieByHpShare && !units.some((u) => u.n > 0 && !u.routing)) holdTheField(tick, tickEvents);
+
+      // Victory call: an enemy squad broke, so the nearest friend is called on.
+      if (call) {
+        const broke = units.flatMap((u, i) => {
+          const before = prev[i];
+          return before && before.n > 0 && !before.routing && (u.n <= 0 || u.routing) ? [u] : [];
+        });
+        const won = broke.filter((u) => u.side === 'defender');
+        for (const fallen of won) {
+          const near = units
+            .filter((u) => u.side === 'attacker' && u.n > 0 && !u.routing)
+            .sort(
+              (a, b) =>
+                Math.hypot(a.x - fallen.x, a.y - fallen.y) - Math.hypot(b.x - fallen.x, b.y - fallen.y) ||
+                a.id - b.id,
+            )[0];
+          if (!near) break;
+          victoryCalls += 1;
+          const strength = callWeak ? call.weakShare : 1;
+          called.set(near.id, { until: tick + call.ticks, speed: 1 + (call.speedMult - 1) * strength });
+          near.morale = Math.min(100, near.morale + call.morale * strength);
+          const ev: CombatRanksEvent = {
+            tick,
+            kind: 'buff',
+            buff: 'victory_call',
+            side: 'attacker',
+            target: near.id,
+            x: Math.round(near.x),
+            y: Math.round(near.y),
+          };
+          tickEvents.push(ev);
+          allEvents.push(ev);
+        }
+        const lost = broke.find((u) => u.side === 'attacker');
+        if (lost && !victoryCalls && !callWeak) {
+          callWeak = true;
+          const ev: CombatRanksEvent = {
+            tick,
+            kind: 'buffoff',
+            buff: 'victory_call',
+            side: 'attacker',
+            x: Math.round(lost.x),
+            y: Math.round(lost.y),
+          };
+          tickEvents.push(ev);
+          allEvents.push(ev);
+        }
+      }
 
       const atkUp = units.some((u) => u.side === 'attacker' && u.n > 0 && !u.routing);
       const defUp = units.some((u) => u.side === 'defender' && u.n > 0 && !u.routing);
@@ -2278,6 +2535,16 @@ export function simulateCombatRanks(
       defender: makeBreakdown('defender', defBuilt),
     },
     ...(trapTriggered ? { trapTriggered } : {}),
+    ...(kit
+      ? {
+          kit: {
+            victoryCalls,
+            reflected: Math.round(reflectedDamage),
+            stormBlocked,
+            burned: { attacker: Math.round(burned.attacker), defender: Math.round(burned.defender) },
+          },
+        }
+      : {}),
   };
 
   const log: CombatRanksLog = {
@@ -2293,6 +2560,7 @@ export function simulateCombatRanks(
     ...(loadout && (loadout.attackerRelic || loadout.defenderRelic || loadout.defenderTrap)
       ? { loadout }
       : {}),
+    ...(kit ? { kit } : {}),
   };
 
   return { result: summary, log };
@@ -2343,10 +2611,72 @@ function planOutcome(log: CombatRanksLog, side: V6xSideId): string[] {
  * Pure factual Egyptian Arabic reasons from a Tactical Ranks log ("ليه كسبت / ليه خسرت").
  * Strictly observed counts/events from the stored log — zero advice or speculation.
  */
+/**
+ * The log as one side may see it: what the other side brought and never used stays hidden (its trap is still in the
+ * ground for the next battle). `null` is a stranger with a share link.
+ */
+export function kitLogFor(log: CombatRanksLog, viewer: V6xSideId | null): CombatRanksLog {
+  if (!log.kit) return log;
+  const { attackerBuff, attackerPrep, defenderBuff, trap } = log.kit;
+  const seen = (test: (e: CombatRanksEvent) => boolean) => log.events.some(test);
+  const mine = (side: V6xSideId) => viewer === side;
+  return {
+    ...log,
+    kit: {
+      ...(attackerBuff && (mine('attacker') || seen((e) => e.buff === attackerBuff)) ? { attackerBuff } : {}),
+      ...(attackerPrep && (mine('attacker') || seen((e) => e.prep === attackerPrep)) ? { attackerPrep } : {}),
+      ...(defenderBuff && (mine('defender') || seen((e) => e.buff === defenderBuff)) ? { defenderBuff } : {}),
+      ...(trap && (mine('defender') || seen((e) => e.kind === 'kittrap')) ? { trap } : {}),
+    },
+  };
+}
+
 export function whyBattleRanks(log: CombatRanksLog, perspective: V6xSideId = 'attacker'): string[] {
   const me = log.summary.breakdown[perspective];
   const opp = log.summary.breakdown[perspective === 'attacker' ? 'defender' : 'attacker'];
   const lines: string[] = planOutcome(log, perspective);
+  const kit = log.summary.kit;
+  if (kit) {
+    const mine = perspective === 'attacker';
+    const weak = log.events.some((e) => e.kind === 'buffoff') ? ' بنص القوة' : '';
+    if (kit.victoryCalls)
+      lines.push(`نداء النصر ${mine ? 'قوّى فرقك' : 'قوّى فرق العدو'} ${kit.victoryCalls} مرات${weak}`);
+    if (log.kit?.attackerBuff === 'sandstorm')
+      lines.push(
+        kit.stormBlocked
+          ? `عاصفة الرمل وقّفت الرمي على ${mine ? 'جيشك' : 'جيش العدو'} أول ${BATTLE_KIT.buffs.sandstorm.ticks / 10} ثواني`
+          : 'عاصفة الرمل: محدش كان بيرمي في وقتها',
+      );
+    const prep = log.kit?.attackerPrep;
+    if (prep) {
+      const used = log.events.some((e) => e.prep === prep);
+      const name = BATTLE_KIT.preps[prep].nameAr;
+      const whose = mine ? 'جيشك' : 'جيش العدو';
+      if (used)
+        lines.push(
+          prep === 'war_drums'
+            ? `${name} سرّعت ${whose} وقوّت ضربته في الأول`
+            : prep === 'trap_guard'
+              ? `${name} نزّل ضرر الفخ على ${whose} للربع`
+              : `${name} رجّعت فرقة هربانة من ${whose} للقتال`,
+        );
+      // What was never used stays its owner's secret.
+      else if (mine) lines.push(`${name}: جيشك ما احتاجش التجهيزة دي`);
+    }
+    if (kit.reflected)
+      lines.push(`درع المرآة رجّع الطلقات وأسقط حوالي ${kit.reflected} من ${mine ? 'رماتك' : 'رماة العدو'}`);
+    else if (log.events.some((e) => e.buff === 'mirror_shield'))
+      lines.push('درع المرآة وقّف كل الطلقات ثانيتين');
+    if (log.events.some((e) => e.buff === 'steadfast'))
+      lines.push(`الثبات خلّى فرقة منهارة ${mine ? 'من العدو' : 'من جيشك'} تكمّل قتال`);
+    const sprung = log.events.find((e) => e.kind === 'kittrap')?.kitTrap;
+    const TRAP_LINE: Record<KitTrapId, string> = {
+      fire_trench: `خندق النار حرق حوالي ${kit.burned[perspective]} من جيشك و${kit.burned[mine ? 'defender' : 'attacker']} من العدو`,
+      sand_pit: `حفرة الرمال غرزت فرقة ${mine ? 'من جيشك' : 'من العدو'}`,
+      wood_stakes: `أوتاد الخشب كسرت هجمة فرسان ${mine ? 'جيشك' : 'العدو'} ووقّعت حوالي ${kit.burned.attacker}`,
+    };
+    if (sprung) lines.push(TRAP_LINE[sprung]);
+  }
 
   if (opp.routs > 0) lines.push(`انهارت معنويات ${opp.routs} فرق للعدو وهربت`);
   if (me.routs > 0) lines.push(`انهارت معنويات ${me.routs} فرق من جيشك`);

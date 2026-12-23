@@ -41,6 +41,7 @@ import {
   type UtcMillis,
   type V6xTerrain,
 } from '@mamalik/shared';
+import { kingdomHasBattleKit, regionKitFrom } from './battleKit.ts';
 import type { Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { armyUnits, regionTroops } from './armyRoster.ts';
@@ -273,8 +274,8 @@ export async function getRegionFormationV6(
     "select building, level from region_slots where region_id = $1 and building in ('barracks', 'fort')",
     [r.id],
   );
-  const [trapRow] = await q.query<{ defence_trap: unknown }>(
-    'select defence_trap from regions where id = $1',
+  const [trapRow] = await q.query<{ defence_trap: unknown; defence_kit: unknown }>(
+    'select defence_trap, defence_kit from regions where id = $1',
     [r.id],
   );
   return {
@@ -295,6 +296,7 @@ export async function getRegionFormationV6(
     templateId: d.templateId,
     templates: await listTemplatesV6(q, kingdomId),
     trap: parseStoredTrap(trapRow?.defence_trap),
+    ...((await kingdomHasBattleKit(q, kingdomId)) ? { kit: regionKitFrom(trapRow?.defence_kit) } : {}),
   };
 }
 

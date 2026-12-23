@@ -13,6 +13,7 @@ import { MARKET, MARKET_RESOURCES } from './config/market.ts';
 import { ALL_STORED_UNITS, V6_UNITS } from './config/v6Units.ts';
 import { FormationSquadRanksSchema } from './formation/formationRanks.ts';
 import { FORMATION_V6 } from './config/formation.ts';
+import { MarchKitSchema } from './season/battleKit.ts';
 import { isInviteCode, normalizeInviteCode } from './rooms/invite.ts';
 
 const FIELD_STANCES = ['hold', 'delay', 'ambush'] as const;
@@ -485,6 +486,8 @@ export const StartMarchCommand = z.strictObject({
       z.strictObject({ squads: z.array(FormationSquadRanksSchema).max(FORMATION_V6.maxSquads) }),
     ])
     .optional(),
+  /** Seasons with a battle kit: the buff and the paid preparation. Left out = the first buff and no preparation. */
+  kit: MarchKitSchema.optional(),
 });
 export type StartMarchCommand = z.infer<typeof StartMarchCommand>;
 export const AttackArmyCommand = StartMarchCommand.omit({ fromRegionId: true, units: true }).extend({

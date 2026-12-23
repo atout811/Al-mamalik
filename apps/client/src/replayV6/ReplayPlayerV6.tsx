@@ -83,6 +83,7 @@ export function ReplayPlayerV6({
         card: resultCardV6(battle, log, viewer),
         place: battle.regionName ? `معركة ${battle.regionName}` : 'ساحة التدريب',
         names,
+        viewer,
         onClose: () => close.current(),
         ...(onShare ? { onShare } : {}),
       };

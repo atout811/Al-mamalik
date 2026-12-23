@@ -5,6 +5,8 @@
  * reserve controls, optional revealed ruin guardians on the enemy half, and optional Era-2 defender trap
  * placement `(x, y)` on the midfield strip.
  */
+import { buffIconKey, loadBuffIcons, type BuffIcon } from '../ui/buffIcons.ts';
+import { TRAP_ICON } from '../ui/kitChoices.ts';
 import Phaser from 'phaser';
 import {
   BATTLE_SIM_RANKS,
@@ -13,6 +15,9 @@ import {
   V6_UNITS,
   V6_UNIT_NAMES,
   validateTrapPlacementRanks,
+  BATTLE_KIT,
+  placeKitTrap,
+  type KitTrap,
   type CombatRanksTrapPlacement,
   type CountsV6,
   type FormationKind,
@@ -81,7 +86,23 @@ const FOOTER_H = 58;
 const MAX_CONTENT_W = 480;
 const GOLD = 0xf2c14e;
 
+/** Seasons with a battle kit: the buff that goes to battle, and the defender's trap in the own frame. */
+export interface BoardKit {
+  readonly buff: BuffIcon | null;
+  /** The attacker's paid preparation, beside the buff. */
+  readonly prep?: BuffIcon | null;
+  readonly trap: KitTrap | null;
+}
+
 export interface FormationSceneRanksOpts {
+  readonly kit?: () => BoardKit;
+  /** The main button starts a battle at once instead of saving. */
+  readonly startLabel?: string;
+  readonly onKitTrapMove?: (trap: KitTrap) => void;
+  /** Opens the sheet of the defence buff and trap. */
+  readonly onOpenKit?: () => void;
+  /** Something beside the squads waits to be saved; the words of the save button for it. */
+  readonly extraSave?: () => string | null;
   readonly title: string;
   readonly kind: FormationKind;
   readonly terrain: () => V6xTerrain;
@@ -137,6 +158,7 @@ type DragState =
       startFx: number;
       startFy: number;
     }
+  | { kind: 'kitTrap' }
   | {
       kind: 'trap';
       startFx: number;
@@ -184,6 +206,7 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   preload() {
     loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
+    if (this.opts.kit) loadBuffIcons(this);
     if (!this.opts.coach) {
       preloadRanksAssets(this);
       return;
@@ -272,7 +295,12 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   requestClose() {
     if (this.modalOpen) return;
-    if (this.opts.coach || this.waiting || sameDraftV6(this.draft, this.opts.saved())) {
+    if (
+      this.opts.coach ||
+      this.opts.startLabel ||
+      this.waiting ||
+      (sameDraftV6(this.draft, this.opts.saved()) && !this.opts.extraSave?.())
+    ) {
       this.opts.onClose();
       return;
     }
@@ -728,6 +756,9 @@ export class FormationSceneRanks extends Phaser.Scene {
       });
     }
 
+    if (this.opts.onOpenKit)
+      row2Items.push({ label: 'تجهيز', tone: 'gold', active: true, onTap: () => this.opts.onOpenKit?.() });
+
     const r2w = Math.floor((this.cw - 16 - 4 * (row2Items.length - 1)) / row2Items.length);
     row2Items.forEach((it, idx) => {
       const rx = this.cx0 + this.cw - 8 - r2w - idx * (r2w + 4);
@@ -874,7 +905,9 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   private updateSaveBtn() {
     if (!this.saveBg || !this.saveTxt || !this.saveRect) return;
-    const dirty = !sameDraftV6(this.draft, this.opts.saved());
+    const { startLabel } = this.opts;
+    const extra = this.opts.extraSave?.() ?? null;
+    const dirty = !!startLabel || !!extra || !sameDraftV6(this.draft, this.opts.saved());
     const enabled = !this.opts.busy() && !this.waiting && this.draft.squads.length > 0;
     const { x, y, w, h } = this.saveRect;
     this.saveBg.clear();
@@ -882,7 +915,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     const stroke = !enabled ? 0x6b5a4d : dirty ? 0xfff0b2 : 0x76e0d4;
     this.saveBg.fillStyle(fill, 1).lineStyle(2, stroke, 1);
     this.saveBg.fillRoundedRect(x, y, w, h, 10).strokeRoundedRect(x, y, w, h, 10);
-    setKitText(this.saveTxt, dirty ? 'احفظ التشكيلة' : 'محفوظة ✓');
+    setKitText(this.saveTxt, startLabel ?? extra ?? (dirty ? 'احفظ التشكيلة' : 'محفوظة ✓'));
     this.saveTxt.setColor(!enabled ? '#9a8a7c' : dirty ? '#2b1808' : '#f4fffd');
   }
 
@@ -969,6 +1002,17 @@ export class FormationSceneRanks extends Phaser.Scene {
     if (!pt) return;
     const terrain = this.opts.terrain();
 
+    const kitTrap = this.opts.kit?.().trap;
+    if (
+      kitTrap &&
+      this.opts.onKitTrapMove &&
+      Math.abs(pt.x - kitTrap.x) <= BATTLE_KIT.traps[kitTrap.id].width / 2 &&
+      Math.abs(pt.y - kitTrap.y) <= 24
+    ) {
+      this.drag = { kind: 'kitTrap' };
+      return;
+    }
+
     // Check trap drag first on defence
     const trap = this.opts.trapState?.().current;
     if (trap && this.opts.onTrapMove && Math.hypot(pt.x - trap.x, pt.y - trap.y) <= 28) {
@@ -1037,6 +1081,15 @@ export class FormationSceneRanks extends Phaser.Scene {
     if (!pt) return;
     const terrain = this.opts.terrain();
 
+    if (this.drag.kind === 'kitTrap') {
+      const kitTrap = this.opts.kit?.().trap;
+      if (kitTrap) this.opts.onKitTrapMove?.(placeKitTrap(kitTrap.id, pt.x, pt.y, terrain));
+      this.updateSaveBtn();
+      this.redrawField();
+      markDirty(this.game);
+      return;
+    }
+
     if (this.drag.kind === 'trap') {
       const trap = this.opts.trapState?.().current;
       if (!trap) return;
@@ -1069,6 +1122,47 @@ export class FormationSceneRanks extends Phaser.Scene {
       this.redrawField();
       markDirty(this.game);
     }
+  }
+
+  /** The trap to drag, and the chosen buff in the corner of the field. */
+  private drawKit(c: CanvasRenderingContext2D) {
+    const kit = this.opts.kit?.();
+    if (!kit) return;
+    const icon = (name: BuffIcon, x: number, y: number, size: number) => {
+      const key = buffIconKey(name);
+      if (!this.textures.exists(key)) return;
+      c.drawImage(this.textures.get(key).getSourceImage() as CanvasImageSource, x, y, size, size);
+    };
+    if (kit.trap) {
+      const { id, x, y } = kit.trap;
+      const { width, depth } = BATTLE_KIT.traps[id];
+      c.save();
+      c.fillStyle = id === 'fire_trench' ? 'rgba(60,24,10,0.72)' : 'rgba(92,62,28,0.72)';
+      c.strokeStyle =
+        this.drag?.kind === 'kitTrap' ? '#ffe27a' : id === 'fire_trench' ? '#ff9138' : '#e2b566';
+      c.lineWidth = 2;
+      c.setLineDash([6, 4]);
+      c.beginPath();
+      c.roundRect(x - width / 2, y - depth / 2, width, depth, 8);
+      c.fill();
+      c.stroke();
+      c.restore();
+      icon(TRAP_ICON[id], x - 21, y - 27, 42);
+    }
+    const badges = [kit.buff, kit.prep].filter((b): b is BuffIcon => !!b);
+    badges.forEach((badge, i) => {
+      const y = 512 - i * 52;
+      c.save();
+      c.fillStyle = 'rgba(28,18,12,0.8)';
+      c.strokeStyle = '#f2c14e';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(372, y, 23, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
+      c.restore();
+      icon(badge, 353, y - 19, 38);
+    });
   }
 
   private onUp() {
@@ -1173,6 +1267,8 @@ export class FormationSceneRanks extends Phaser.Scene {
       ground.restore();
       drawTrapMarker(ground, trap, trap.x, trap.y, this.drag?.kind === 'trap', false);
     }
+
+    this.drawKit(ground);
 
     // Protect dashed lines
     ground.save();

@@ -1312,3 +1312,58 @@ Chosen by the main session, not by him:
 - No pact, distance or era is needed to write. 300 characters a message, 20 messages a minute per player.
 - The push names the sender and never shows the text, one push per unread conversation. No "seen" mark for the sender.
 - Nothing about messages enters the journal, the inbox reports or the public map.
+
+## 2026-12-23 — Relics become buffs, traps become a basic defence: direction approved for a prototype (owner decision)
+
+Hesham reviewed relics and traps, gave the direction below and asked for a prototype ("يلا ابدا النموذج"). Season rules do
+not change until he has tried it.
+
+- **Buffs instead of relics.** The player picks one by its icon when sending an army; defenders have their own buffs.
+  A buff belongs to the army's owner and is not shown to others.
+- **Attack:** sandstorm (only shooters stop, everyone else fights as usual) and the victory call, which replaces the ember
+  banner he disliked. **Defence:** the mirror shield covers the whole defending army and returns every shot for 2 seconds.
+- **Traps** are always available to a defender and cost gold. The naphtha trap is called "خندق النار" so its name explains it.
+- Scouting a trap away would ruin it, so the prototype scout says nothing about traps. Ruins may unlock extra buffs.
+- Icons are made by Codex with GPT image generation.
+
+Provisional, chosen by the main session and not approved as season rules: every number, the "steadfast" buff, one defence
+buff per region, paying again only after the trap fires, and a later paid spy that would tell only the trap's type.
+
+## 2026-12-23 — Attackers get a paid preparation, matching the defender's trap (owner decision, prototype)
+
+Hesham confirmed one buff per side and asked how to balance a defender who also has a trap. He approved the proposal, asking
+only for a clearer name for the trap protection.
+
+- The attacker picks one buff and may pay for one preparation per attack: war drums, trap guard ("واقي الفخاخ", was
+  "دروع مبلولة") or rally banner. The guard is a bet: the attacker is not told whether a trap is there.
+- The victory call is no longer lost when the attacker's squad breaks first; it works at half strength.
+- Target: two fully prepared sides fight about as evenly as two bare ones.
+
+Chosen by the main session while measuring, not approved numbers: the drums also strengthen melee by 12%, the guard cuts the
+trap to a quarter instead of a half, the rallied squad cannot run again for 5 seconds. Speed alone, half the trap and a plain
+rally added nothing measurable.
+
+## 2026-12-23 — Buffs, traps and preparations go into the real game (owner decision)
+
+After trying the prototype Hesham said "دخله ع اللعبة الحقيقة يلا بينا". This supersedes relics and the old traps (2026-12-20)
+for seasons that start from now on; the two prototype entries above now describe season rules.
+
+Chosen by the main session while building, reported to him:
+
+- **New seasons only** (`seasons.config.battleKit`). Running seasons finish with relics and the old traps.
+- **Open from the first day.** The "traps and relics" opening on the day after the war is gone from these seasons.
+- Every ruin win gives a free trap or preparation (third ruin: two), used before gold.
+- Whoever picks nothing gets the victory call or the mirror shield, so nobody is punished for not knowing (owner agreed).
+- A trap is spent only when somebody steps on it. Moving it is free; another kind is paid again, without a refund. It is lost
+  with the land. A preparation is paid with the order and does not come back if the army is recalled.
+- Nobody can scout or spy any of it. After the battle a side sees only what the other side really used.
+- Ruin battles have no buffs, so the puzzle is the same for everyone.
+- Numbers from the simulator: sandstorm 6 seconds instead of 8 (8 won too often against shooters; owner agreed), steadfast 8 seconds, sand pit
+  4 seconds, stakes take a quarter of the riders' health.
+
+Owner's answers after reading the report, same day:
+
+- **All four buffs are open to everyone from the first day.** The main session had locked steadfast and sandstorm behind the ruins.
+- Buffs are free; only traps and preparations cost gold.
+- **For later, not designed yet:** gifts that may lie in a region and make its owner stronger.
+- Player text says "إقليم" or "الأطلال", never "طلل", which confuses.

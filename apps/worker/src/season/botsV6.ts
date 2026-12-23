@@ -4,7 +4,13 @@
  * prefers targets outside protected cores, and handles pacts.
  */
 import {
+  ATTACK_BUFF_IDS,
+  ATTACK_PREP_IDS,
+  BATTLE_KIT,
   CASTLE_POWERS,
+  DEFENCE_BUFF_IDS,
+  KIT_TRAP_IDS,
+  placeKitTrap,
   FORMATION_V6,
   V6_TRAIN,
   V6_UNITS,
@@ -168,6 +174,30 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
     });
   }
 
+  // --- battle kit: a paid trap on the border land with most soldiers, when gold is not tight -----------
+  const kit = map.season.battleKit === true;
+  const anyOf = <T>(list: readonly T[]): T => list[Math.floor(bot.rng() * list.length)] as T;
+  const spare = p === 'turtle' ? 1.5 : 2.5;
+  if (kit && cur('gold') > BATTLE_KIT.traps.fire_trench.gold * spare) {
+    const border = mine
+      .filter((r) =>
+        (adj.get(r.id) ?? []).some((n) => (byId.get(n)?.ownerId ?? bot.kingdomId) !== bot.kingdomId),
+      )
+      .sort((a, b) => total(garrisonOf(b)) - total(garrisonOf(a)));
+    for (const r of border.slice(0, 3)) {
+      const read = await call('GET', `regions/${r.id}/formation`);
+      const has = (read.body.formation as { kit?: { trap: unknown } } | undefined)?.kit?.trap;
+      if (has) continue;
+      const { expedition } = (await call('GET', 'map')).body.map as SeasonMapView;
+      const trap = placeKitTrap(anyOf(KIT_TRAP_IDS), 120 + bot.rng() * 160, 250, v6BattleTerrain(r.terrain));
+      await call('POST', 'expedition', {
+        revision: expedition?.revision ?? 0,
+        action: { kind: 'defence_kit', regionId: r.id, kit: { buff: anyOf(DEFENCE_BUFF_IDS), trap } },
+      });
+      break;
+    }
+  }
+
   // --- marching: at most 100 soldiers; non-core targets first ---------------------------------------------
   const aggression = p === 'raider' ? 1 : p === 'builder' ? 0.5 : 0.2;
   if (bot.rng() > aggression) return;
@@ -238,6 +268,18 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
         units,
         goal: 'occupy',
         formation: { squads: planFormation(units, v6BattleTerrain(target.terrain), pickPlan('attack')) },
+        ...(kit
+          ? {
+              kit: {
+                buff: anyOf(ATTACK_BUFF_IDS),
+                // Paid only against a player: the bandits bring nothing to answer.
+                prep:
+                  target.ownerId && cur('gold') > BATTLE_KIT.preps.war_drums.gold * 1.5
+                    ? anyOf(ATTACK_PREP_IDS)
+                    : null,
+              },
+            }
+          : {}),
       });
       if (res.ok) {
         bot.stats.marches += 1;

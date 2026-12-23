@@ -5,7 +5,9 @@
  * are all read from the log. Ends with the breakdown card (`whyBattleRanks`).
  */
 import Phaser from 'phaser';
+import { buffIconKey, loadBuffIcons, type BuffIcon } from '../ui/buffIcons.ts';
 import {
+  BATTLE_KIT,
   BATTLE_SIM_RANKS,
   LOADOUT_V12,
   RANKS_FLAG_BURNING,
@@ -22,9 +24,12 @@ import {
   type CombatRanksLog,
   type RanksEventKind,
   type V6xType,
+  type KitTrap,
+  type KitTrapId,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
+import { BUFF_ICON, PREP_ICON, TRAP_ICON } from '../ui/kitChoices.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
 import { drawTerrainZones, preloadRanksAssets, RANKS_ATLAS_NAME } from './ranksCanvas.ts';
@@ -75,6 +80,7 @@ export interface ReplaySceneRanksOpts {
   readonly card: ResultCardV6;
   readonly place: string;
   readonly names: { readonly attacker: string; readonly defender: string };
+  readonly viewer?: 'attacker' | 'defender' | null;
   readonly onClose: () => void;
   readonly onShare?: () => void;
 }
@@ -121,8 +127,31 @@ const EVENT_STYLE: Partial<Record<RanksEventKind, PillStyle & { text: string; ri
   noammo: { text: 'طلّعوا السكاكين', fg: '#fff7db', bg: '#5c4634', ring: 0xd8c298 },
   split: { text: 'اتقسموا!', fg: '#f4fffd', bg: '#0b5854', ring: 0x8ff3ff },
   go: { text: 'دلوقتي!', fg: '#2b1808', bg: '#f2c14e', ring: 0xffe484 },
+  buff: { text: 'نداء النصر', fg: '#2b1808', bg: '#ffd84a', ring: 0xffe484 },
+  buffoff: { text: 'النداء ضعف', fg: '#fff7db', bg: '#5c4634', ring: 0xd8c298 },
+  kittrap: { text: 'خندق النار!', fg: '#fff5eb', bg: '#d2491a', ring: 0xff9138 },
   potburst: { text: 'الجرار ولّعت فيهم', fg: '#fff5eb', bg: '#d2491a', ring: 0xff9138 },
 };
+
+/** The picture and name shown large the first time a buff, trap or preparation acts. */
+const kitMoment = (e: CombatRanksEvent): { icon: BuffIcon; name: string } | null => {
+  if (e.prep) return { icon: PREP_ICON[e.prep], name: BATTLE_KIT.preps[e.prep].nameAr };
+  if (e.kind === 'kittrap') {
+    const id = e.kitTrap ?? 'fire_trench';
+    return { icon: TRAP_ICON[id], name: BATTLE_KIT.traps[id].nameAr };
+  }
+  if (e.kind !== 'buff') return null;
+  const id = e.buff ?? 'victory_call';
+  return { icon: BUFF_ICON[id], name: BATTLE_KIT.buffs[id].nameAr };
+};
+/** Traps that wait in the ground: each has its own colour. */
+const TRAP_LOOK: Readonly<Record<KitTrapId, { fill: number; line: number }>> = {
+  fire_trench: { fill: 0x3c180a, line: 0xff9138 },
+  sand_pit: { fill: 0x5e4320, line: 0xf0cf8a },
+  wood_stakes: { fill: 0x3a2a18, line: 0xd9a766 },
+};
+/** Ticks the large picture stays; the first ones run in slow motion. */
+const MOMENT_TICKS = 13;
 
 interface SquadView {
   readonly unit: V6xType;
@@ -234,6 +263,15 @@ export class ReplaySceneRanks extends Phaser.Scene {
   /** Ticks of the few moments shown in slow motion. */
   private slowAt: number[] = [];
   private snap = true;
+  /** Battle kit: first use of each buff or trap, and the pictures that go with it. */
+  private moments: { at: number; icon: BuffIcon; name: string }[] = [];
+  private momentArt: { img: Phaser.GameObjects.Image; txt: Phaser.GameObjects.Text }[] = [];
+  private mirrorAt = -999;
+  private trenchAt = -999;
+  private trenchG?: Phaser.GameObjects.Graphics;
+  private flames: Phaser.GameObjects.Image[] = [];
+  private horns: Phaser.GameObjects.Image[] = [];
+  private bannerImg?: Phaser.GameObjects.Image;
 
   constructor(
     private readonly opts: ReplaySceneRanksOpts,
@@ -244,6 +282,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
   preload() {
     preloadRanksAssets(this, this.opts.log.terrain, false);
+    if (this.opts.log.kit) loadBuffIcons(this);
     preloadReplaySoldiers(
       this,
       this.opts.log.squads.map((s) => ({ name: RANKS_ATLAS_NAME[s.unit], mine: s.side === 'attacker' })),
@@ -297,7 +336,253 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.createHud();
     this.createControls();
     this.createGestures();
+    this.createKit();
     this.renderFrame(0);
+  }
+
+  private createKit() {
+    const { log } = this.opts;
+    this.moments = [];
+    this.flames = [];
+    this.horns = [];
+    this.mirrorAt = this.trenchAt = -999;
+    if (!log.kit) return;
+    for (const e of log.events) {
+      const m = kitMoment(e);
+      if (!m || this.moments.some((o) => o.icon === m.icon)) continue;
+      this.moments.push({ at: e.tick, ...m });
+      if (m.icon === 'mirror') this.mirrorAt = e.tick;
+      if (e.kind === 'kittrap') this.trenchAt = e.tick;
+    }
+    this.slowAt = [...this.slowAt, ...this.moments.filter((m) => m.icon !== 'drum').map((m) => m.at + 3)];
+    if (log.kit.trap) {
+      this.trenchG = this.put(new Phaser.GameObjects.Graphics(this, { x: OX, y: 0 })).setDepth(1.55);
+      // Every third flame is a small bright core over the orange ones.
+      this.flames = Array.from({ length: log.kit.trap.id === 'fire_trench' ? 42 : 0 }, (_, k) => {
+        const f = this.sprite('ranks-fx-fire', k % 3 ? 4.2 : 4.3);
+        return k % 3 ? f : f.setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe07a);
+      });
+    }
+    if (log.kit.attackerPrep === 'rally_banner') this.bannerImg = this.sprite(buffIconKey('banner'), 6.6);
+    this.horns = Array.from({ length: 4 }, () => this.sprite(buffIconKey('horn'), 6.5));
+    this.momentArt = this.moments.map((m) => ({
+      img: this.add.image(0, 0, buffIconKey(m.icon)).setDepth(40).setVisible(false),
+      txt: kitText(this, 0, 0, m.name, { size: 18, bold: true, color: '#ffe9b0', align: 'center' })
+        .setOrigin(0.5)
+        .setDepth(41)
+        .setBackgroundColor('#241710')
+        .setPadding(12, 5, 12, 5)
+        .setVisible(false),
+    }));
+  }
+
+  /** Battle kit: the trap, the sandstorm, the shining army, the squads the horn called, and the large picture. */
+  private drawKit(tick: number, fx: Phaser.GameObjects.Graphics) {
+    const { log, viewer } = this.opts;
+    if (!log.kit) return;
+    const over = this.mode === 'end';
+    const trap = log.kit.trap;
+    const g = this.trenchG;
+    if (trap && g && trap.id !== 'fire_trench') this.drawGroundTrap(g, trap, tick, over);
+    if (trap && g && trap.id === 'fire_trench') {
+      const { width, depth, ticks } = BATTLE_KIT.traps.fire_trench;
+      const x = log.width - trap.x;
+      const y = log.height - trap.y;
+      const age = tick - this.trenchAt;
+      const lit = age >= 0 && this.trenchAt >= 0;
+      g.clear();
+      if (lit) {
+        g.fillStyle(0x24110a, 0.75).fillRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
+        if (age < ticks && !over) g.fillStyle(0xff7a1c, 0.28).fillEllipse(x, y, width + 34, depth + 34);
+      } else if (viewer === 'defender') {
+        g.fillStyle(0x3c180a, 0.45).fillRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
+        g.lineStyle(1.5, 0xff9138, 0.7).strokeRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
+      }
+      const power = Math.min(1, age / 3, (ticks - age) / 12);
+      this.flames.forEach((f, k) => {
+        const on = lit && age < ticks && !over && power > 0;
+        f.setVisible(on);
+        if (!on) return;
+        const core = k % 3 ? 1 : 0.6;
+        const p = this.still ? 0.4 : (tick / (5 + hash01(k, 1, 7) * 4) + hash01(k, 2, 7)) % 1;
+        f.setPosition(OX + x + (hash01(k, 3, 7) - 0.5) * width, y + (hash01(k, 4, 7) - 0.5) * depth - p * 20)
+          .setScale(
+            ((22 - p * 14) / 32 / FX_RES) * power * core,
+            ((40 - p * 14) / 32 / FX_RES) * power * core,
+          )
+          .setAlpha(1 - p * 0.75);
+      });
+    }
+    this.drawStorm(tick, fx, over);
+    const stood = log.events.find((e) => e.buff === 'steadfast');
+    const rock = stood && this.squads[stood.target ?? -1];
+    if (rock && rock.n > 0 && !over && tick >= stood.tick) {
+      const left = stood.tick + BATTLE_KIT.buffs.steadfast.ticks - tick;
+      if (left > 0) {
+        const w = squadWidthRanks({ count: rock.n, rows: rock.rows, angle: rock.angle }) + 26;
+        const h = squadDepthRanks({ count: rock.n, rows: rock.rows, angle: rock.angle }) + 30;
+        // A ring of chain links that stays closed until the time is up.
+        fx.fillStyle(0xb9c4cf, 0.2).fillEllipse(rock.x, rock.y - 2, w, h);
+        const links = 22;
+        for (let k = 0; k < links; k++) {
+          const t = (k / links) * Math.PI * 2;
+          const lx = rock.x + (Math.cos(t) * w) / 2;
+          const ly = rock.y - 2 + (Math.sin(t) * h) / 2;
+          fx.lineStyle(2.2, k % 2 ? 0xe8eef4 : 0x8794a3, Math.min(1, left / 8)).strokeEllipse(lx, ly, 8, 5.5);
+        }
+      }
+    }
+    const shine = tick - this.mirrorAt;
+    if (shine >= 0 && shine < BATTLE_KIT.buffs.mirror_shield.ticks && !over) {
+      const pulse = this.still ? 0.5 : 0.5 + Math.sin(tick * 1.4) * 0.25;
+      for (const s of this.squads) {
+        if (s.side !== 'defender' || s.n <= 0) continue;
+        const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 26;
+        const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 32;
+        fx.fillStyle(0x7ff0f5, 0.16 + pulse * 0.16).fillEllipse(s.x, s.y - 4, w, h);
+        fx.lineStyle(2.4, 0xd8ffff, 0.6 + pulse * 0.4).strokeEllipse(s.x, s.y - 4, w, h);
+      }
+    }
+    const drums = BATTLE_KIT.preps.war_drums;
+    if (log.kit.attackerPrep === 'war_drums' && tick < drums.ticks && !over) {
+      const beat = this.still ? 0.5 : (tick % 6) / 6;
+      for (const s of this.squads) {
+        if (s.side !== 'attacker' || s.n <= 0) continue;
+        const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 10 + beat * 22;
+        const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 14 + beat * 22;
+        fx.lineStyle(2.5, 0xffb347, 1 - beat).strokeEllipse(s.x, s.y - 2, w, h);
+      }
+    }
+    const rallied = log.events.find((e) => e.prep === 'rally_banner');
+    const back = rallied && this.squads[rallied.actor ?? -1];
+    const planted = !!back && back.n > 0 && !over && tick >= rallied.tick && tick < rallied.tick + 50;
+    this.bannerImg?.setVisible(planted);
+    if (planted) {
+      const w = squadWidthRanks({ count: back.n, rows: back.rows, angle: back.angle }) + 24;
+      const h = squadDepthRanks({ count: back.n, rows: back.rows, angle: back.angle }) + 28;
+      fx.lineStyle(3, 0x6ff0df, 0.95).strokeEllipse(back.x, back.y - 2, w, h);
+      this.bannerImg?.setPosition(OX + back.x, back.y - h / 2 - 8).setDisplaySize(34, 34);
+    }
+    let horn = 0;
+    const done = new Set<number>();
+    for (let i = log.events.length - 1; i >= 0; i--) {
+      const e = log.events[i] as CombatRanksEvent;
+      if (e.kind !== 'buff' || e.buff !== 'victory_call' || e.target === undefined || e.tick > tick) continue;
+      if (tick - e.tick > BATTLE_KIT.buffs.victory_call.ticks) break;
+      const s = this.squads[e.target];
+      const img = this.horns[horn];
+      if (!s || s.n <= 0 || !img || over || done.has(e.target)) continue;
+      done.add(e.target);
+      horn += 1;
+      const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 24;
+      const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 28;
+      const beat = this.still ? 0.5 : (tick % 8) / 8;
+      fx.lineStyle(3, 0xffd34e, 0.95).strokeEllipse(s.x, s.y - 2, w, h);
+      fx.lineStyle(2, 0xffe9a0, 1 - beat).strokeEllipse(s.x, s.y - 2, w + beat * 26, h + beat * 26);
+      img
+        .setPosition(OX + s.x + w / 2 - 4, s.y - h / 2 - 6)
+        .setDisplaySize(26, 26)
+        .setVisible(true);
+    }
+    for (let k = horn; k < this.horns.length; k++) nth(this.horns, k).setVisible(false);
+
+    // Two can act at the same moment (first shot and first step on the trench): they stand side by side.
+    const live = this.moments.filter((m) => !over && tick >= m.at && tick < m.at + MOMENT_TICKS);
+    const gap = Math.min(150, this.w / Math.max(1, live.length));
+    const size = live.length > 2 ? 72 : 104;
+    const y = this.by + Math.min(120, this.bh * 0.2);
+    this.moments.forEach((m, k) => {
+      const { img, txt } = nth(this.momentArt, k);
+      const slot = live.indexOf(m);
+      img.setVisible(slot >= 0);
+      txt.setVisible(slot >= 0);
+      if (slot < 0) return;
+      const p = (tick - m.at) / MOMENT_TICKS;
+      const pop = this.still ? 1 : p < 0.15 ? 0.5 + (p / 0.15) * 0.65 : Math.max(1, 1.15 - (p - 0.15));
+      const alpha = Math.min(1, (1 - p) * 4);
+      const x = this.w / 2 + (slot - (live.length - 1) / 2) * gap;
+      img
+        .setPosition(x, y)
+        .setDisplaySize(size * pop, size * pop)
+        .setAlpha(alpha);
+      txt.setPosition(x, y + size * 0.5 + 18).setAlpha(alpha);
+    });
+  }
+
+  /** The sand pit and the stakes: seen by the defender while they wait, and by everyone once they act. */
+  private drawGroundTrap(g: Phaser.GameObjects.Graphics, trap: KitTrap, tick: number, over: boolean) {
+    const { log, viewer } = this.opts;
+    const { width, depth } = BATTLE_KIT.traps[trap.id];
+    const look = TRAP_LOOK[trap.id];
+    const x = log.width - trap.x;
+    const y = log.height - trap.y;
+    const age = tick - this.trenchAt;
+    const sprung = this.trenchAt >= 0 && age >= 0;
+    g.clear();
+    if (!sprung && viewer !== 'defender') return;
+    if (trap.id === 'sand_pit') {
+      g.fillStyle(look.fill, sprung ? 0.85 : 0.4).fillEllipse(x, y, width, depth + 14);
+      g.lineStyle(1.8, look.line, sprung ? 0.95 : 0.6).strokeEllipse(x, y, width, depth + 14);
+      if (!sprung) return;
+      const active = age < BATTLE_KIT.traps.sand_pit.ticks && !over;
+      // Rings run to the middle while the pit pulls.
+      for (let k = 0; k < 4; k++) {
+        const p = active && !this.still ? 1 - ((tick / 14 + k / 4) % 1) : (k + 1) / 5;
+        g.lineStyle(2, 0xe8c27a, active ? 0.85 * p + 0.1 : 0.3).strokeEllipse(
+          x,
+          y,
+          width * p,
+          (depth + 14) * p,
+        );
+      }
+      return;
+    }
+    if (!sprung) g.fillStyle(look.fill, 0.35).fillRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
+    const rise = sprung ? (this.still ? 1 : Math.min(1, (age + 1) / 3)) : 0.35;
+    const n = 15;
+    for (let k = 0; k < n; k++) {
+      const sx = x - width / 2 + ((k + 0.5) / n) * width;
+      const sy = y + (k % 2 ? 5 : -3);
+      const len = 24 * rise;
+      const lean = (hash01(k, 5, 9) - 0.5) * 6;
+      g.lineStyle(5, 0x2b1a0c, sprung ? 0.95 : 0.6).lineBetween(sx, sy + 3, sx + lean, sy - len);
+      g.lineStyle(3, look.line, sprung ? 1 : 0.6).lineBetween(sx, sy + 3, sx + lean, sy - len);
+      g.lineStyle(2, 0xfff0cf, sprung ? 1 : 0.6).lineBetween(
+        sx + lean * 0.75,
+        sy - len * 0.75,
+        sx + lean,
+        sy - len,
+      );
+    }
+  }
+
+  /** Sand blowing across the attacking army while nobody can shoot it. */
+  private drawStorm(tick: number, fx: Phaser.GameObjects.Graphics, over: boolean) {
+    const { log } = this.opts;
+    const start = log.events.find((e) => e.buff === 'sandstorm');
+    const { ticks } = BATTLE_KIT.buffs.sandstorm;
+    if (!start || over || tick < start.tick || tick >= start.tick + ticks) return;
+    const power = Math.min(1, (tick - start.tick + 2) / 5, (start.tick + ticks - tick) / 8);
+    this.squads.forEach((s, i) => {
+      if (s.side !== 'attacker' || s.n <= 0) return;
+      const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 54;
+      const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 50;
+      fx.fillStyle(0xd9a85a, 0.26 * power).fillEllipse(s.x, s.y - 6, w, h);
+      fx.fillStyle(0xf1d08c, 0.16 * power).fillEllipse(s.x, s.y - 10, w * 0.72, h * 0.7);
+      for (let k = 0; k < 18; k++) {
+        const p = this.still ? hash01(i, k, 11) : (tick / (9 + hash01(i, k, 12) * 8) + hash01(i, k, 11)) % 1;
+        const v = (hash01(i, k, 13) - 0.5) * 0.95;
+        const reach = Math.sqrt(Math.max(0, 1 - 4 * v * v)) * w * 0.55;
+        const x = s.x - reach + p * reach * 2;
+        const y = s.y - 6 + v * h + Math.sin((p + hash01(i, k, 14)) * 6.28) * 3;
+        const len = 10 + hash01(i, k, 15) * 16;
+        fx.lineStyle(
+          k % 3 ? 1.6 : 3,
+          k % 2 ? 0xffe6b0 : 0xc78f43,
+          power * Math.sin(p * Math.PI) * 0.9,
+        ).lineBetween(x - len / 2, y, x + len / 2, y - 1.5);
+      }
+    });
   }
 
   say(text: string, kind: ToastKind = 'info') {
@@ -753,6 +1038,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
         ev.kind === 'brace' ||
         ev.kind === 'trap' ||
         ev.kind === 'breach' ||
+        ev.kind === 'buff' ||
+        ev.kind === 'kittrap' ||
         ev.kind === 'potburst'
       )
         play('hitHeavy');
@@ -794,6 +1081,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.drawCorpses(tick);
     this.drawVolleys(lo, tick);
     this.drawWalls(tick, fx);
+    this.drawKit(tick, fx);
     this.drawLabels();
     this.drawEventPills(tick);
     this.rings.end();
@@ -1143,6 +1431,22 @@ export class ReplaySceneRanks extends Phaser.Scene {
           const ey = b.y + (hash01(seed, k, 3) - 0.5) * (depth + (aimed ? -4 : 8));
           const arc = oil ? 44 : 14 + hash01(seed, k, 4) * 26;
           if (t < 0) continue;
+          const mirrored =
+            b.side === 'defender' &&
+            frame.tick >= this.mirrorAt &&
+            frame.tick < this.mirrorAt + BATTLE_KIT.buffs.mirror_shield.ticks;
+          if (mirrored && t > 1) {
+            // Sent back to the shooters.
+            const back = t - 1;
+            if (back > 1 || arrow >= this.arrows.length) continue;
+            nth(this.arrows, arrow++)
+              .setPosition(OX + ex + (sx - ex) * back, ey + (sy - ey) * back - Math.sin(back * Math.PI) * 18)
+              .setRotation(Math.atan2(sy - ey - Math.cos(back * Math.PI) * Math.PI * 18, sx - ex))
+              .setScale(1.5 / FX_RES)
+              .setTint(0x8ff3ff)
+              .setVisible(true);
+            continue;
+          }
           if (t > 1) {
             if (oil && glow < this.glows.length) {
               const p = Math.min(1, (age - delay - FLIGHT) / 3.5);
@@ -1354,7 +1658,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
       const ev = events[i] as CombatRanksEvent;
       if (ev.tick > tick) continue;
       if (tick - ev.tick >= PILL_TICKS || this.mode === 'end') break;
-      if (!EVENT_STYLE[ev.kind]) continue;
+      // These cover a whole army: the large picture says it.
+      if (!EVENT_STYLE[ev.kind] || ev.buff === 'mirror_shield' || ev.buff === 'sandstorm') continue;
       // The burst already says why the sappers are left with knives.
       if (
         ev.kind === 'noammo' &&
@@ -1398,7 +1703,14 @@ export class ReplaySceneRanks extends Phaser.Scene {
       }
       const style = EVENT_STYLE[ev.kind] as PillStyle & { text: string; ring: number };
       const age = (tick - ev.tick) / PILL_TICKS;
-      const label = ev.kind === 'trap' && ev.trap ? LOADOUT_V12.traps[ev.trap].nameAr : style.text;
+      const label =
+        ev.kind === 'trap' && ev.trap
+          ? LOADOUT_V12.traps[ev.trap].nameAr
+          : ev.kind === 'kittrap' && ev.kitTrap
+            ? `${BATTLE_KIT.traps[ev.kitTrap].nameAr}!`
+            : ev.buff === 'steadfast'
+              ? 'ثبتوا مكانهم'
+              : style.text;
       const key = eventPillTexture(this, label, style);
       if (pill.texture.key !== key) pill.setTexture(key);
       pill

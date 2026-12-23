@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ALL_RELIC_IDS, type RelicId, type TrapId } from '../config/loadoutV12.ts';
+import { RegionKitSchema } from './battleKit.ts';
 import { EXPEDITION_RULES, type RuinPuzzleDef } from '../config/ruins.ts';
 import { FORMATION_V6 } from '../config/formation.ts';
 import { FormationSquadRanksSchema, TrapPlacementRanksSchema } from '../formation/formationRanks.ts';
@@ -22,6 +23,12 @@ export const ExpeditionCommand = z.strictObject({
       regionId: z.string().uuid(),
       trap: TrapPlacementRanksSchema.nullable(),
     }),
+    /** Seasons with a battle kit: the region's defence buff and its paid trap. */
+    z.strictObject({
+      kind: z.literal('defence_kit'),
+      regionId: z.string().uuid(),
+      kit: RegionKitSchema,
+    }),
   ]),
 });
 export type ExpeditionCommand = z.infer<typeof ExpeditionCommand>;
@@ -34,6 +41,8 @@ export interface ExpeditionProgress {
   unlockedRelics: RelicId[];
   selectedRelic: RelicId | null;
   trapCharges: Partial<Record<TrapId, number>>;
+  /** Seasons with a battle kit: traps or preparations that cost no gold, won in the ruins. */
+  freeKits?: number;
 }
 
 export interface ExpeditionView extends ExpeditionProgress {

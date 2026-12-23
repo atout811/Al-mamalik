@@ -45,6 +45,8 @@ import {
   V6_UNIT_NAMES,
   type TrainingEntryView,
   SLOT_BUILDING_DEFS,
+  DEFAULT_MARCH_KIT,
+  type RegionKit,
 } from '@mamalik/shared';
 import {
   api,
@@ -120,6 +122,7 @@ import { BARRACKS_MAX } from './trainV6.ts';
 import { autoDraftV6 } from '../formation/draftV6.ts';
 import {
   armySheet,
+  goldInStock,
   marchBlocker,
   marchSheet,
   warningBanner,
@@ -1699,6 +1702,7 @@ export function SeasonMapScreen({
       burn: null,
       preview: null,
       previewFailed: null,
+      ...(map.season.battleKit ? { kit: DEFAULT_MARCH_KIT } : {}),
     };
   };
   const withAttackTarget = (draft: MarchDraft, target: string): MarchDraft => {
@@ -1851,6 +1855,7 @@ export function SeasonMapScreen({
         : m.formation.kind === 'squads'
           ? { formation: { squads: m.formation.squads } }
           : {}),
+      ...(m.kit ? { kit: m.kit } : {}),
     };
     const armyBody: AttackArmyCommand = {
       targetRegionId: body.targetRegionId,
@@ -1861,6 +1866,7 @@ export function SeasonMapScreen({
       ...(body.raidAction ? { raidAction: body.raidAction } : {}),
       ...(body.burnTarget ? { burnTarget: body.burnTarget } : {}),
       ...(body.formation ? { formation: body.formation } : {}),
+      ...(body.kit ? { kit: body.kit } : {}),
     };
     setBusy(true);
     (m.armyId ? api.armyAttack(roomId, m.armyId, armyBody) : api.startMarch(roomId, body))
@@ -1938,6 +1944,7 @@ export function SeasonMapScreen({
                 : m,
             ),
           onFormation: (f) => setMarch((m) => (m ? { ...m, formation: f } : m)),
+          onKit: (kit, kitSeen) => setMarch((m) => (m ? { ...m, kit, kitSeen } : m)),
           onEditFormation: () => {
             setAttackEdit({ armyId: null });
             nav.open('editor');
@@ -1971,6 +1978,7 @@ export function SeasonMapScreen({
       terrain: v6BattleTerrain(map.regions.find((r) => r.id === target)?.terrain),
       armyId: null,
       templates,
+      ...(m.kit ? { kit: m.kit } : {}),
       load: () => {
         const units = cleanCountsV6(m.counts);
         const targetTerrain = v6BattleTerrain(map.regions.find((r) => r.id === target)?.terrain);
@@ -1997,6 +2005,7 @@ export function SeasonMapScreen({
       armyId,
       scoutedRegionId: a?.targetRegionId ?? null,
       templates,
+      ...(a?.kit ? { kit: a.kit } : {}),
       load: () =>
         v6api.armyFormation(roomId, armyId).then(({ formation }) => ({
           units: formation.units,
@@ -3358,7 +3367,22 @@ export function SeasonMapScreen({
               roomId={roomId}
               regionId={formationFor}
               color={mine?.color ?? 0}
-              {...(expedition
+              {...(expedition && map.season.battleKit
+                ? {
+                    defenceKit: {
+                      gold: () => goldInStock(map, gameNow()),
+                      free: expedition.freeKits ?? 0,
+                      onSave: async (rId: string, kit: RegionKit) => {
+                        await api.expedition(roomId, {
+                          revision: mapRef.current.expedition?.revision ?? expedition.revision,
+                          action: { kind: 'defence_kit', regionId: rId, kit },
+                        });
+                        await reload().catch(() => undefined);
+                      },
+                    },
+                  }
+                : {})}
+              {...(expedition && !map.season.battleKit
                 ? {
                     defenceTrap: {
                       open: eraOfSeason(map.season, gameNow()).era.trapsAndRelicsOpen,
@@ -3945,9 +3969,11 @@ export function SeasonMapScreen({
                         void sendExpedition({ kind: 'fight', puzzleId: puzzle.id, squads: [...ruinDraft] }),
                       () => setPuzzle(null),
                       politicsBusy || !chargeState.charges,
+                      map.season.battleKit,
                     )
                   : ruinsSheet({
                       eraState: eraOfSeason(map.season, gameNow()),
+                      ...(map.season.battleKit ? { kit: { free: expedition.freeKits ?? 0 } } : {}),
                       charges: chargeState,
                       unlockedRelics: expedition.unlockedRelics,
                       selectedRelic: expedition.selectedRelic,

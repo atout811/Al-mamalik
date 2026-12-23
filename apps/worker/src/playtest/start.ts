@@ -40,6 +40,7 @@ const { values } = parseArgs({
     map: { type: 'string' },
     landmarks: { type: 'boolean' },
     eras: { type: 'boolean' },
+    kit: { type: 'boolean' },
     'starts-at': { type: 'string' },
   },
 });
@@ -147,6 +148,7 @@ try {
       values['daily-clash'] ?? false,
       values.landmarks ?? false,
       values.eras ?? false,
+      values.kit ?? false,
     );
     seasonId = started.season?.id;
     if (!seasonId) throw new Error('season did not start');

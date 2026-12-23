@@ -1,5 +1,6 @@
 import type { V6xTerrain, V6xType } from '../../config/battleSimHex.ts';
 import type { RelicId, TrapId } from '../../config/loadoutV12.ts';
+import type { AttackPrepId, BattleBuffId, BattleKit, KitTrapId } from '../../config/battleKit.ts';
 import type { CombatV6Result, CombatV6SideResult, V6xSideId } from '../hex/types.ts';
 
 export type RanksOrder = 'hold' | 'attack' | 'left' | 'right' | { readonly protect: number };
@@ -68,7 +69,15 @@ export type RanksEventKind =
   /** Squad (`actor`) divided; the other half fights on as squad `target`. */
   | 'split'
   /** Squad (`actor`) heard its cue and moved off. */
-  | 'go';
+  | 'go'
+  /** Buff `buff` of `side` took effect (on squad `target` when it helps one squad). */
+  | 'buff'
+  /** Buff `buff` of `side` is weaker from now on. */
+  | 'buffoff'
+  /** The attacker's preparation `prep` took effect. The rally banner is a `rally` event with `prep`. */
+  | 'prep'
+  /** Squad `target` set off the defender's trap `kitTrap`. */
+  | 'kittrap';
 
 export interface CombatRanksEvent {
   readonly tick: number;
@@ -80,6 +89,9 @@ export interface CombatRanksEvent {
   readonly y?: number;
   readonly trap?: TrapId;
   readonly relic?: RelicId;
+  readonly buff?: BattleBuffId;
+  readonly prep?: AttackPrepId;
+  readonly kitTrap?: KitTrapId;
 }
 
 /**
@@ -148,6 +160,14 @@ export interface CombatRanksResult {
   readonly healingDone: Readonly<Record<V6xSideId, number>>;
   readonly breakdown: Readonly<Record<V6xSideId, CombatRanksSideBreakdown>>;
   readonly trapTriggered?: TrapId | undefined;
+  /** What the kit did, for the result card. */
+  readonly kit?: {
+    readonly victoryCalls: number;
+    readonly reflected: number;
+    /** Defender volleys the sandstorm swallowed. */
+    readonly stormBlocked: number;
+    readonly burned: Readonly<Record<V6xSideId, number>>;
+  };
 }
 
 export interface CombatRanksLog {
@@ -161,6 +181,7 @@ export interface CombatRanksLog {
   readonly events: readonly CombatRanksEvent[];
   readonly summary: CombatRanksResult;
   readonly loadout?: CombatRanksLoadout;
+  readonly kit?: BattleKit;
 }
 
 export interface CombatRanksOutput {

@@ -342,6 +342,7 @@ export async function startSeason(
   dailyClash = false,
   landmarks = false,
   eras = false,
+  battleKit = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -396,7 +397,9 @@ export async function startSeason(
     const settings = dailyClash ? { ...chosen, truce: false } : chosen;
     const startsAt = new Date(now);
     const endsAt = new Date(seasonEndFor(settings, now));
-    const eraPlan = eras ? planEras(settings, startsAt.getTime(), endsAt.getTime()) : null;
+    const planned = eras ? planEras(settings, startsAt.getTime(), endsAt.getTime()) : null;
+    // Buffs and traps are open from the first day, so nothing opens on the day the relics used to.
+    const eraPlan = planned && battleKit ? { ...planned, secretsAt: 0 } : planned;
     await tx.query(
       `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = null,
          config = config || $5::jsonb where id = $1`,
@@ -421,6 +424,7 @@ export async function startSeason(
             : {}),
           ...(landmarks ? { landmarks } : {}),
           ...(eraPlan ? { eraPlan } : {}),
+          ...(battleKit ? { battleKit: true } : {}),
         }),
       ],
     );

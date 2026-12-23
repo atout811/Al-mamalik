@@ -24,7 +24,7 @@ export function replayNames(b: Pick<BattleReplayView, 'attacker' | 'defender' | 
 } {
   return {
     attacker: b.attacker.name ?? 'جيش',
-    defender: b.defender.name ?? (b.kind === 'training' ? 'حراس الطَلَل' : 'قطاع الطرق'),
+    defender: b.defender.name ?? (b.kind === 'training' ? 'حراس الأطلال' : 'قطاع الطرق'),
   };
 }
 

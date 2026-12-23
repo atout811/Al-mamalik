@@ -9,6 +9,7 @@ import type {
   RanksFormationSquad,
   RegionFormationViewRanks,
   V6Unit,
+  MarchKit,
 } from '@mamalik/shared';
 import { ApiRequestError } from '../api.ts';
 import { PLAYTEST_CLIENT, playtestToken } from '../playtest.ts';
@@ -51,6 +52,7 @@ export interface PreviewV6Body {
   mine: { regionId?: string; armyId?: string; squads?: readonly RanksFormationSquad[] };
   against: { comp?: Record<string, number>; scoutedRegionId?: string };
   terrain?: string;
+  kit?: MarchKit;
   seeds?: number;
 }
 

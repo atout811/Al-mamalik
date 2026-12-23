@@ -7,6 +7,7 @@
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
 import type { EraPlan } from '../season/eras.ts';
+import type { MarchKit } from '../season/battleKit.ts';
 import type { MapIslands } from './mapgenV2.ts';
 import type { LandmarksView } from '../season/landmarks.ts';
 import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
@@ -101,6 +102,8 @@ export interface SeasonMapView {
     arabianDawn?: boolean;
     /** When the war, the traps and the castle open; absent in seasons from before the 2026-12-23 eras. */
     eraPlan?: EraPlan;
+    /** Buffs, paid traps and preparations instead of relics (seasons started since that decision, 2026-12-23). */
+    battleKit?: true;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: { walls: [string, string][]; islands?: MapIslands<string> };
   };
@@ -156,6 +159,8 @@ export interface MapArmyView {
   raidAction?: 'loot' | 'burn' | null;
   units?: Partial<Record<V2Unit, number>>;
   cargo?: Record<string, number>;
+  /** What it carries to the battle; own armies in a season with a battle kit. */
+  kit?: MarchKit;
 }
 
 export interface MapWarningView {

@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { V6X_TYPES, type V6xTerrain } from '../config/battleSimHex.ts';
 import { BATTLE_SIM_RANKS, terrainBoundsRanks } from '../config/battleSimRanks.ts';
 import { FORMATION, FORMATION_V6 } from '../config/formation.ts';
+import type { RegionKit } from '../season/battleKit.ts';
 import { ALL_TRAP_IDS, LOADOUT_V12 } from '../config/loadoutV12.ts';
 import { V6_LEVELS, V6_START_LEVEL, V6_UNITS, isV6Unit, type V6Unit } from '../config/v6Units.ts';
 import { ranksSquadDepth, ranksSquadWidth } from '../battle/ranks/sim.ts';
@@ -1103,6 +1104,8 @@ export interface RegionFormationViewRanks {
   readonly templateId: string | null;
   readonly templates: readonly FormationTemplateViewRanks[];
   readonly trap?: CombatRanksTrapPlacement | null;
+  /** Seasons with a battle kit: the region's defence buff and trap. */
+  readonly kit?: RegionKit;
 }
 
 export interface ArmyFormationViewRanks {

@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NORMAL_CLOCK, type MarchDrag, type SeasonClock, type SeasonMapView } from '@mamalik/shared';
+import {
+  NORMAL_CLOCK,
+  type MarchDrag,
+  type SeasonClock,
+  type SeasonMapView,
+  type MarchKit,
+} from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 import { marchSheet, type MarchUi } from './marchCard.ts';
@@ -76,6 +82,41 @@ const lines = (clock: SeasonClock, opts: Opts = {}) =>
   marchSheet(draftUi(clock, opts))
     .blocks.filter((b): b is Extract<Block, { k: 'text' }> => b.k === 'text')
     .map((b) => b.text);
+
+describe('what the army carries (battle kit)', () => {
+  const HOUR = 60 * MIN;
+  const kitUi = (gold: number, free = 0) => {
+    const base = draftUi({ speed: 1, truce: false } as SeasonClock);
+    const line = { amount: 0, ratePerHour: 0, cap: 5000 };
+    const map = {
+      ...base.map,
+      season: { ...base.map.season, battleKit: true, endsAt: NOW + 24 * HOUR },
+      expedition: { freeKits: free },
+      economy: {
+        updatedAt: NOW,
+        stock: { food: line, wood: line, stone: line, iron: line, gold: { ...line, amount: gold } },
+      },
+    } as unknown as SeasonMapView;
+    const kit: MarchKit = { buff: 'victory_call', prep: 'war_drums' };
+    return { ...base, map, draft: { ...base.draft, kit } };
+  };
+  const words = (ui: MarchUi) =>
+    marchSheet(ui)
+      .blocks.flatMap((b) => ('text' in b ? [b.text] : []))
+      .join('\n');
+
+  it('names the purse and what the preparation costs, or that it is free', () => {
+    expect(words(kitUi(400))).toContain(arDigits('معاك 400 دهب'));
+    expect(words(kitUi(400))).toContain(arDigits('هتدفع 150 دهب'));
+    expect(words(kitUi(400, 2))).toContain(arDigits('معاك 400 دهب و2 ببلاش'));
+    expect(words(kitUi(400, 2))).not.toContain('هتدفع');
+    expect(marchSheet(kitUi(400)).buffArt).toBe(true);
+  });
+
+  it('shows nothing of it in an older season', () => {
+    expect(words(draftUi({ speed: 1, truce: false } as SeasonClock))).not.toContain('ميزة الهجوم');
+  });
+});
 
 describe('march sheet timing lines', () => {
   afterEach(() => setSeasonClock({ season: { clock: NORMAL_CLOCK } } as unknown as SeasonMapView));

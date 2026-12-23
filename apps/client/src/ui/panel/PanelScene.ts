@@ -7,6 +7,7 @@ import Phaser from 'phaser';
 import { arDigits } from '../../digits.ts';
 import { ICON, iconKey, loadTsAssets, RESOURCE_ICONS } from '../tsAssets.ts';
 import { loadLandmarkArt } from '../../season/landmarkArt.ts';
+import { loadBuffIcons } from '../buffIcons.ts';
 import { SITE_TEXTURES } from '../../season/siteArt.ts';
 import {
   COLORS,
@@ -212,6 +213,7 @@ export class PanelScene extends Phaser.Scene {
   /** Queue what this model needs beyond the common art; files already in the texture cache are skipped. */
   private queueArt(model: PanelModel): void {
     if (model.landmarkArt) loadLandmarkArt(this);
+    if (model.buffArt) loadBuffIcons(this);
     if (model.regionDefenceArt) {
       loadTsAssets(this, { groups: ['terrain'], tilesets: [1] });
       loadTsAssets(this, { groups: ['buildings'], factions: ['blue'] });

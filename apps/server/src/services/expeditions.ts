@@ -22,11 +22,14 @@ import {
   type RelicId,
   type RuinPuzzleDef,
   type TerrainId,
+  seasonHasBattleKit,
+  type MarchKit,
 } from '@mamalik/shared';
 import { lockCommandSeason } from './seasonCommand.ts';
 import type { Db, Queryable } from '../db.ts';
 import { recordBattle } from './battles.ts';
 import { ApiError } from '../errors.ts';
+import { departWithKit, setRegionKit } from './battleKit.ts';
 
 function normalizeTrap(raw: unknown): CombatRanksTrapPlacement | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -60,7 +63,7 @@ async function kingdomProgress(tx: Queryable, id: string, at: number) {
     { startsAt: start, endsAt: row.ends_at.getTime(), eraPlan: eraPlanFrom(row.config) },
     at,
   );
-  return { progress: row.expedition ?? newExpedition(start), era };
+  return { progress: row.expedition ?? newExpedition(start), era, kit: seasonHasBattleKit(row.config) };
 }
 
 export async function readExpedition(
@@ -109,7 +112,10 @@ export async function commandExpedition(db: Db, id: string, cmd: ExpeditionComma
     const { progress, era } = state;
     if (progress.revision !== cmd.revision) throw new ApiError(409, 'expedition_changed');
 
-    if (action.kind === 'equip') {
+    if ((action.kind === 'defence_kit') !== state.kit) throw new ApiError(409, 'unit_unavailable');
+    if (action.kind === 'defence_kit') {
+      await setRegionKit(tx, id, progress, action.regionId, action.kit, at);
+    } else if (action.kind === 'equip') {
       if (!era.trapsAndRelicsOpen || (action.relic && !progress.unlockedRelics.includes(action.relic))) {
         throw new ApiError(409, 'unit_unavailable');
       }
@@ -183,7 +189,8 @@ export async function resolveExpedition(
     const attacker = await roster(tx);
     if (attacker.some((s) => !era.unlockedUnits.includes(s.unit)))
       throw new ApiError(409, 'unit_unavailable');
-    const attackerRelic = era.trapsAndRelicsOpen ? equipped(progress) : null;
+    // With a battle kit a ruin is fought with soldiers only: the same puzzle for everyone.
+    const attackerRelic = era.trapsAndRelicsOpen && !state.kit ? equipped(progress) : null;
     // One immutable seed per puzzle in this season. Retries cannot reroll a formation.
     const seed = `ruin:${seasonId}:${puzzle.id}`;
     const { result, log } = simulateCombatRanks(
@@ -216,9 +223,11 @@ export async function resolveExpedition(
       progress.charges = next.charges;
       progress.updatedAtMs = next.updatedAtMs;
       if (!progress.clearedRuins.includes(puzzle.id)) progress.clearedRuins.push(puzzle.id);
-      if (!progress.unlockedRelics.includes(puzzle.rewardRelic))
+      if (state.kit) {
+        progress.freeKits = (progress.freeKits ?? 0) + puzzle.rewardFreeKits;
+      } else if (!progress.unlockedRelics.includes(puzzle.rewardRelic))
         progress.unlockedRelics.push(puzzle.rewardRelic);
-      if (puzzle.trap) {
+      if (puzzle.trap && !state.kit) {
         const key = puzzle.trap.id;
         progress.trapCharges[key] = (progress.trapCharges[key] ?? 0) + puzzle.rewardTrapCharges;
       }
@@ -233,9 +242,21 @@ function equipped(progress: ExpeditionProgress) {
   return relic && progress.unlockedRelics.includes(relic) ? relic : null;
 }
 
-export async function snapshotRelic(tx: Queryable, id: string, armyId: string, at: number) {
+/** Fixes what a leaving army carries: its buff and preparation, or the relic of an older season. */
+export async function equipMarch(
+  tx: Queryable,
+  id: string,
+  armyId: string,
+  kit: MarchKit | undefined,
+  at: number,
+) {
   const state = await kingdomProgress(tx, id, at);
   if (!state) return;
+  if (state.kit) {
+    const { paid } = await departWithKit(tx, id, armyId, kit, state.progress, at);
+    if (paid) await saveProgress(tx, id, state.progress);
+    return;
+  }
   await tx.query('update armies set march_relic = $3 where id = $1 and kingdom_id = $2', [
     armyId,
     id,
@@ -253,7 +274,7 @@ export async function readCombatLoadout(
   armyId?: string,
 ): Promise<CombatRanksLoadout> {
   const state = await kingdomProgress(tx, id, at);
-  if (!state?.era.trapsAndRelicsOpen) return {};
+  if (!state?.era.trapsAndRelicsOpen || state.kit) return {};
   const attackerRelic = armyId
     ? (
         await tx.query<{ march_relic: RelicId | null }>(

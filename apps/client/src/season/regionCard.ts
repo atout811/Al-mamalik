@@ -293,6 +293,13 @@ export function regionCardModel(
             color: 'blue',
             onTap: train.onFormation,
           });
+          if (map.season.battleKit)
+            blocks.push({
+              k: 'text',
+              text: 'ومن جوّه «تجهيز»: ميزة الدفاع والفخ.',
+              tone: 'muted',
+              center: true,
+            });
         }
         if (war?.onMove) {
           blocks.push({ k: 'button', label: 'تحريك قوات لإقليم تاني', color: 'blue', onTap: war.onMove });

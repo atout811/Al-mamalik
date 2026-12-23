@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { computeExpeditionCharges, resolveSeasonEra } from '@mamalik/shared';
+import { arDigits } from '../digits.ts';
 import { ruinsSheet } from './ruinsCard.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -42,5 +43,25 @@ describe('ruinsSheet (Milestone 1 Eras & Instant PvE Ruins)', () => {
     const ruinRows = model.blocks.filter((b) => b.k === 'row' && 'value' in b && b.value === '0 شحنة');
     expect(ruinRows.length).toBe(3);
     expect(ruinRows.every((r) => !('onTap' in r && r.onTap))).toBe(true);
+  });
+
+  it('shows free traps and preparations instead of relics in a season with a battle kit', () => {
+    const texts = (free: number) =>
+      JSON.stringify(
+        ruinsSheet({
+          eraState: resolveSeasonEra(0, 7 * DAY_MS),
+          charges: computeExpeditionCharges(2, 0, 0),
+          kit: { free },
+          unlockedRelics: [],
+          selectedRelic: null,
+          clearedRuins: [],
+          onSelectRelic: vi.fn(),
+          onAttackRuin: vi.fn(),
+          onClose: vi.fn(),
+        }).blocks,
+      );
+    expect(texts(0)).toContain('الجائزة: فخ أو تجهيزة ببلاش');
+    expect(texts(0)).not.toContain('أثر');
+    expect(texts(2)).toContain(`معاك ${arDigits(2)} ببلاش`);
   });
 });

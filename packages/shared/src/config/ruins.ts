@@ -29,6 +29,8 @@ export interface RuinPuzzleDef {
   readonly trap?: { readonly id: TrapId; readonly x: number; readonly y: number };
   readonly rewardRelic: RelicId;
   readonly rewardTrapCharges: number;
+  /** Seasons with a battle kit: the free traps or preparations of every win. */
+  readonly rewardFreeKits: number;
 }
 
 /**
@@ -89,6 +91,7 @@ export const RUIN_PUZZLES: readonly RuinPuzzleDef[] = [
     trap: { id: 'quicksand_sigil', x: 200, y: 245 },
     rewardRelic: 'iron_tether',
     rewardTrapCharges: 1,
+    rewardFreeKits: 1,
   },
   {
     id: 'wind_spire',
@@ -106,6 +109,7 @@ export const RUIN_PUZZLES: readonly RuinPuzzleDef[] = [
     trap: { id: 'mirror_ward', x: 200, y: 250 },
     rewardRelic: 'mirage_veil',
     rewardTrapCharges: 1,
+    rewardFreeKits: 1,
   },
   {
     id: 'djinn_crucible',
@@ -125,5 +129,6 @@ export const RUIN_PUZZLES: readonly RuinPuzzleDef[] = [
     trap: { id: 'oil_rune', x: 200, y: 245 },
     rewardRelic: 'ember_banner',
     rewardTrapCharges: 2,
+    rewardFreeKits: 2,
   },
 ] as const;

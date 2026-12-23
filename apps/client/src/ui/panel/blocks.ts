@@ -144,6 +144,8 @@ export type PanelModel = {
   regionDefenceArt?: boolean;
   /** Load the pack sprites used for map sites (forest, quarry, pasture, gold vein). */
   siteArt?: boolean;
+  /** Load the painted buff and trap icons. */
+  buffArt?: boolean;
   /** Load the castle and tower of a landmark season. */
   landmarkArt?: boolean;
   /** Load the pack buildings of this faction (slot buildings on a region card). */

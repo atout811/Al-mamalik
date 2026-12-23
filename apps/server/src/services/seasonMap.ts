@@ -30,6 +30,7 @@ import {
   type SeasonMapV2,
   type SeasonMapView,
   type UtcMillis,
+  seasonHasBattleKit,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { seasonIsCombatV6 } from './clock.ts';
@@ -61,7 +62,12 @@ export const kingdomsMapMaker: MapMaker = generateKingdomsMap;
 export const islandsMapMaker: MapMaker = generateIslandsMap;
 
 /** What a new season in a real room gets (owner decisions, 2026-12-23): the islands map, castle, towers and eras. */
-export const LIVE_SEASON = { makeMap: islandsMapMaker, landmarks: true, eras: true } as const;
+export const LIVE_SEASON = {
+  makeMap: islandsMapMaker,
+  landmarks: true,
+  eras: true,
+  battleKit: true,
+} as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
 export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: SeasonMapV2): Promise<string[]> {
@@ -514,6 +520,7 @@ export async function readSeasonMap(
         ? { kingdomsMap: calendar.config.kingdomsMap as NonNullable<SeasonMapView['season']['kingdomsMap']> }
         : {}),
       ...(eraPlan ? { eraPlan } : {}),
+      ...(seasonHasBattleKit(calendar?.config) ? { battleKit: true as const } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),

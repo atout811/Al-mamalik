@@ -25,6 +25,7 @@ interface ArmyRecord {
   warned_kingdom_id: string | null;
   start_fraction: number;
   cargo: Record<string, number>;
+  march_kit: unknown;
   leg_id: string | null;
   scheduled_event_id: string | null;
   legacy_detachment: boolean;

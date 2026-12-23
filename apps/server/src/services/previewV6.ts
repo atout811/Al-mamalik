@@ -6,6 +6,7 @@
 import {
   BANDIT_V6_ID,
   FORMATION_V6,
+  MarchKitSchema,
   autoFormationRanks,
   cleanCountsV6,
   fromStoredSquadsRanks,
@@ -20,6 +21,7 @@ import {
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
 import { readCombatLoadout } from './expeditions.ts';
+import { kingdomHasBattleKit } from './battleKit.ts';
 import { ApiError } from '../errors.ts';
 import { seasonIsCombatV6 } from './clock.ts';
 import { resolveArmyAttackV6, resolveDefenceV6 } from './formationsV6.ts';
@@ -37,6 +39,8 @@ export interface PreviewV6Request {
   /** The enemy: a comp (up to 100 soldiers, auto-placed) or the last scouting report of a region. */
   readonly against: { readonly comp?: Record<string, number>; readonly scoutedRegionId?: string };
   readonly terrain?: string;
+  /** Seasons with a battle kit: the buff and preparation chosen for this attack. The enemy's stays unknown. */
+  readonly kit?: unknown;
   readonly seeds?: number;
 }
 
@@ -122,6 +126,14 @@ export async function previewV6(
   const enemy = toCombatRanksSide(autoFormationRanks(comp, terrain), {});
   // Never probe a real defender's hidden equipment through hypothetical previews.
   const loadout = await readCombatLoadout(db, kingdomId, null, null, at, false);
+  const chosen = MarchKitSchema.safeParse(req.kit);
+  const kit =
+    chosen.success && (await kingdomHasBattleKit(db, kingdomId))
+      ? {
+          attackerBuff: chosen.data.buff,
+          ...(chosen.data.prep ? { attackerPrep: chosen.data.prep } : {}),
+        }
+      : undefined;
 
   let wins = 0;
   let mineLeft = 0;
@@ -137,6 +149,7 @@ export async function previewV6(
       },
       undefined,
       loadout,
+      kit,
     );
     if (result.winner === 'attacker') wins += 1;
     mineLeft += result.attacker.remaining;

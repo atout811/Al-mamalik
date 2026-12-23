@@ -56,7 +56,7 @@ export function isV6UnitUnlockedInEra(unit: V6xType, id: SeasonEraId): boolean {
 export interface EraPlan {
   /** Second era: attacks between players, Haddam and Balsam. */
   readonly warAt: number;
-  /** Traps and relics. */
+  /** Traps and relics. 0 in a season with a battle kit: its buffs and traps are open from the first day. */
   readonly secretsAt: number;
   /** Third era: the castle. */
   readonly castleAt: number;
@@ -129,7 +129,7 @@ export const eraPeaceUntil = (plan: EraPlan | null | undefined, now: number): nu
 export type EraOpening = 'war' | 'secrets' | 'castle';
 export const eraOpenings = (plan: EraPlan): readonly { kind: EraOpening; at: number }[] => [
   { kind: 'war', at: plan.warAt },
-  { kind: 'secrets', at: plan.secretsAt },
+  ...(plan.secretsAt > 0 ? [{ kind: 'secrets' as const, at: plan.secretsAt }] : []),
   { kind: 'castle', at: plan.castleAt },
 ];
 
