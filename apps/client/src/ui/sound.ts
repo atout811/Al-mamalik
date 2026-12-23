@@ -39,6 +39,25 @@ const VOLUME: Partial<Record<SoundName, number>> = {
   hitHeavy: 0.34,
   step: 0.25,
   waterStep: 0.28,
+  // Heard all through a battle: under the blows and the traps.
+  arrows: 0.05,
+  arrowsHit: 0.081,
+  clash: 0.068,
+  heal: 0.034,
+  potThrow: 0.062,
+  potSmash: 0.093,
+  aimed: 0.112,
+  mirror: 0.087,
+  shieldWall: 0.186,
+  storm: 0.093,
+  horn: 0.062,
+  sandPit: 0.124,
+  charge: 0.192,
+  brace: 0.186,
+  breach: 0.174,
+  stakes: 0.174,
+  fireTrap: 0.155,
+  burst: 0.18,
 };
 
 /** A short splash with a second, quieter spray. Generated once for this audio context. */
@@ -83,6 +102,12 @@ function sample(audio: AudioContext, name: SoundName) {
   return loading;
 }
 
+/** Fetches sounds ahead, so the first one of each kind is not late. */
+export function prepare(names: readonly SoundName[]): void {
+  if (!preferences.sfx || !context) return;
+  for (const name of names) void sample(context, name);
+}
+
 export function play(name: SoundName): void {
   if (!preferences.sfx || document.hidden || !context || !gain) return;
   const audio = context;
@@ -102,9 +127,10 @@ export function play(name: SoundName): void {
   });
 }
 
+// The files themselves are quiet: iPhones ignore an audio element's volume and would play them at full loudness.
 const TRACKS = {
-  ambient: 'Loop_Market_Day_0.mp3',
-  battle: 'battle_8.mp3',
+  ambient: 'market-soft.mp3',
+  battle: 'battle-soft.mp3',
 } as const;
 let track: keyof typeof TRACKS = 'ambient';
 let loadedTrack: keyof typeof TRACKS | undefined;
@@ -124,7 +150,6 @@ function updateMusic(): void {
     music = new Audio();
     music.preload = 'none';
     music.loop = true;
-    music.volume = 0.22;
   }
   if (loadedTrack !== track) {
     loadedTrack = track;

@@ -488,6 +488,25 @@ export const SFX = [
   'hitHeavy',
   'win',
   'lose',
+  // Battle effects (tools/audio/build_battle_sfx.py).
+  'arrows',
+  'arrowsHit',
+  'aimed',
+  'mirror',
+  'potThrow',
+  'potSmash',
+  'burst',
+  'charge',
+  'brace',
+  'breach',
+  'heal',
+  'shieldWall',
+  'fireTrap',
+  'sandPit',
+  'stakes',
+  'storm',
+  'horn',
+  'clash',
 ] as const;
 export type SfxName = (typeof SFX)[number];
 export const sfxKey = (n: SfxName): string => `sfx:${n}`;

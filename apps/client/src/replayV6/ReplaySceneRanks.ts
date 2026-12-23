@@ -29,7 +29,7 @@ import { arDigits } from '../digits.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import { BUFF_ICON, PREP_ICON, TRAP_ICON } from '../ui/kitChoices.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
-import { play } from '../ui/sound.ts';
+import { play, prepare } from '../ui/sound.ts';
 import { drawTerrainZones, preloadRanksAssets, RANKS_ATLAS_NAME } from './ranksCanvas.ts';
 import {
   nth,
@@ -60,6 +60,7 @@ import {
   makeFxTextures,
   type PillStyle,
 } from './ranksSprites.ts';
+import { battleCues, BattleSounds } from './ranksSound.ts';
 import { knockBack, preloadRanksFx, RanksFx } from './ranksFx.ts';
 import {
   FEET,
@@ -249,7 +250,9 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private endLeft = END_BEAT_MS;
   private speedIdx = 0;
   private paused = false;
-  private heardEventIdx = 0;
+  private sounds!: BattleSounds;
+  /** Real time played, for the gaps between sounds. */
+  private playedMs = 0;
   private still = false;
   /** Ticks of the few moments shown in slow motion. */
   private slowAt: number[] = [];
@@ -296,6 +299,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const lastFrame = this.opts.log.frames.at(-1);
     this.durationMs = Math.max(BATTLE_SIM_RANKS.tickMs, (lastFrame?.tick ?? 1) * BATTLE_SIM_RANKS.tickMs);
     this.timeline = buildCasualtyTimeline(this.opts.log);
+    this.sounds = new BattleSounds(battleCues(this.opts.log, this.timeline.outOfAmmoAt));
+    prepare(this.sounds.names());
     this.slowAt = this.opts.log.sim_version === 15 ? turningPoints(this.opts.log) : [];
 
     // Compute centered 400:540 battlefield rect
@@ -882,7 +887,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
       const at = this.simT / BATTLE_SIM_RANKS.tickMs;
       const slow = !this.still && this.slowAt.some((t) => at >= t - 3 && at <= t + 5);
       this.simT += dt * (SPEEDS[this.speedIdx] as 1 | 2 | 4) * (slow ? 0.4 : 1);
-      this.processAudio();
+      this.playedMs += delta;
+      for (const name of this.sounds.due(this.simT / BATTLE_SIM_RANKS.tickMs, this.playedMs)) play(name);
       if (this.simT >= this.durationMs) {
         this.simT = this.durationMs;
         this.mode = 'end';
@@ -898,26 +904,6 @@ export class ReplaySceneRanks extends Phaser.Scene {
     if (this.endLeft > 0) {
       this.endLeft -= dt;
       if (this.endLeft <= 0) this.showResultCard();
-    }
-  }
-
-  private processAudio() {
-    const tick = this.simT / BATTLE_SIM_RANKS.tickMs;
-    const evs = this.opts.log.events;
-    while (this.heardEventIdx < evs.length && (evs[this.heardEventIdx] as CombatRanksEvent).tick <= tick) {
-      const ev = evs[this.heardEventIdx] as CombatRanksEvent;
-      this.heardEventIdx++;
-      if (
-        ev.kind === 'charge' ||
-        ev.kind === 'brace' ||
-        ev.kind === 'trap' ||
-        ev.kind === 'breach' ||
-        ev.kind === 'buff' ||
-        ev.kind === 'kittrap' ||
-        ev.kind === 'potburst'
-      )
-        play('hitHeavy');
-      else if (ev.kind === 'rout') play('hit');
     }
   }
 
@@ -1534,7 +1520,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
           this.resultGroup = undefined;
           this.simT = 0;
           this.endT = 0;
-          this.heardEventIdx = 0;
+          this.sounds.restart();
           this.snap = true;
           this.manual = false;
           this.view = this.goal = FULL_VIEW;

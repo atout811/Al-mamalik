@@ -20,6 +20,9 @@ export interface Point {
 export const nth = <T>(list: ArrayLike<T>, i: number): T => list[i] as T;
 
 /** Deterministic 0..1 value from integers (stable looks and arrow paths, never game luck). */
+/** Ticks an arrow or a fire pot is in the air. */
+export const SHOT_FLIGHT = 4.2;
+
 export function hash01(a: number, b = 0, c = 0): number {
   let h = Math.imul(a + 0x7f4a7c15, 0x2c1b3c6d) ^ Math.imul(b + 0x165667b1, 0x297a2d39);
   h = Math.imul(h ^ Math.imul(c + 0x27d4eb2f, 0x85ebca6b), 0xc2b2ae35);

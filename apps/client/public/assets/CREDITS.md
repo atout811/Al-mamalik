@@ -36,10 +36,10 @@ Sound files in `sfx/`: Kenney interface-sounds, rpg-audio, impact-sounds and mus
 
 Music in `music/` is by **RandomMind** and released under CC0.
 
-| File                    | OpenGameArt source                                                         |
-| ----------------------- | -------------------------------------------------------------------------- |
-| `Loop_Market_Day_0.mp3` | [Medieval Market Day](https://opengameart.org/content/medieval-market-day) |
-| `battle_8.mp3`          | [Medieval Battle](https://opengameart.org/content/medieval-battle)         |
+| File              | OpenGameArt source                                                         |
+| ----------------- | -------------------------------------------------------------------------- |
+| `market-soft.mp3` | [Medieval Market Day](https://opengameart.org/content/medieval-market-day) |
+| `battle-soft.mp3` | [Medieval Battle](https://opengameart.org/content/medieval-battle)         |
 
 ## Third-party packs
 

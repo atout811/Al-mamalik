@@ -16,7 +16,7 @@ import {
   type KitTrap,
   type V6xType,
 } from '@mamalik/shared';
-import { hash01, nth } from './ranksLayout.ts';
+import { hash01, nth, SHOT_FLIGHT } from './ranksLayout.ts';
 
 const KEY = 'ranks-fx-painted';
 const CELL = 256;
@@ -63,8 +63,7 @@ type Cell = (typeof CELLS)[number];
 const GROUND = 1.6;
 const OVER = 4.6;
 const ARROWS_PER_VOLLEY = 24;
-/** Ticks in the air, and how long an arrow stays in the ground after it lands. */
-const FLIGHT = 4.2;
+/** Ticks an arrow stays in the ground after it lands. */
 const STUCK_TICKS = 26;
 
 export interface FxSquad {
@@ -272,7 +271,7 @@ export class RanksFx {
     for (let f = m.frame; f >= 0; f--) {
       const frame = nth(this.log.frames, f);
       const age = m.tick - frame.tick;
-      if (age > FLIGHT + 2 + STUCK_TICKS) break;
+      if (age > SHOT_FLIGHT + 2 + STUCK_TICKS) break;
       if (age < 0 || !frame.shots) continue;
       for (const [from, to] of frame.shots) {
         const a = m.squads[from];
@@ -391,7 +390,7 @@ export class RanksFx {
         );
         continue;
       }
-      const since = (t - 1) * FLIGHT;
+      const since = (t - 1) * SHOT_FLIGHT;
       const wet = this.wet(e.x, e.y);
       if (since < 2.4 && k % 2 === 0)
         this.put(wet ? 'splash' : 'land', e.x, e.y + 2, (aimed ? 13 : 9) + since * 2.5, {
@@ -439,7 +438,7 @@ export class RanksFx {
         this.put('potFly', p.x, p.y, 25, { flip: left, turn: left ? turn - Math.PI : turn, depth: 4.1 });
         continue;
       }
-      const since = (t - 1) * FLIGHT;
+      const since = (t - 1) * SHOT_FLIGHT;
       if (since < 2.6)
         this.put('smash', e.x, e.y - 5, 18 + since * 8, { alpha: 1.4 - since / 2.2, depth: OVER });
       const left = 8 - since;
@@ -728,6 +727,6 @@ function drawn(width: number): number {
 
 /** How far along its path a shot is: 0 leaves the hand, 1 lands. Reduced motion holds it near the target instead. */
 function flight(age: number, seed: number, k: number, still: boolean): number {
-  if (still) return age < 6 ? 0.75 : 1.01 + (age - 6) / FLIGHT;
-  return (age - hash01(seed, k, 1) * 1.6) / FLIGHT;
+  if (still) return age < 6 ? 0.75 : 1.01 + (age - 6) / SHOT_FLIGHT;
+  return (age - hash01(seed, k, 1) * 1.6) / SHOT_FLIGHT;
 }
