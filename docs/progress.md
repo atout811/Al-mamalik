@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Crown branding** 04ed707 integrated into `codex/deploy-playtest` over 3d065d3 with owner approval. Merged client typecheck, 1,210 tests and build passed. See Design review. Next verify live Pages and installed launch.
+
 - **2026-12-23 · Battle planning is live for every season, running and new (`sim_version: 15`), branch `feat/battle-brain`, for `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-battle-plans`; decision in `docs/decisions.md`. Supersedes "no rule here is approved for seasons" in the trial entry below:**
   - **Rules:** `BATTLE_SIM_RANKS` is now the `sim_version: 14` table plus `BATTLE_BRAIN`; players, bandits, ruins, previews and the training battle all use it. `BATTLE_SIM_RANKS_V14` stays for comparison. Stored battles play from their logs. No migration: `cue` and `pincer` are optional keys of the stored squads, templates and march command (`formation/formationRanks.ts`).
   - **Screen (`FormationEditorV6.tsx`, `FormationSceneRanks.ts`):** five plans (`formation/battlePlans.ts`, was `trialPlans.ts`) + templates + try in one row, the "when" row, the divide order, a sentence for the selected squad. A plan without its key soldiers says what it needs (`planNeeds`).
@@ -1027,6 +1029,17 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 - 2026-12-02: `v2-map-art-batch3` (client only) makes the season map the same Tiny Swords world as the arena: ground painted from the pack tiles with a bushy edge and cliff, terrain read from the tileset colour, animated foam ring, sea glints and water rocks; pack shadows, swaying trees, grazing sheep, glinting gold, chimney smoke, fire on burned sites and a few wanderers in your land (on-screen only, off under reduced motion); truce-night wash and vignette, cloud parallax, stepped fog; waving flags with a symbol per player; colours 4–11 as a palette swap of the blue sheets on castles, houses, soldiers and pawns; armies 30% larger; farm and iron mine composed from pack pieces; stars and level badges 12 px; HUD bars on the palette. Mobile gate checked headless at 360/390/430 × 812 and 390 × 640; Phaser Arabic text still to check on a real phone.
 
 ## Design review (2026-12-04): open findings, nothing approved or built yet
+
+### 2026-12-23 · Mobile icon and splash proposal
+
+- Final Edge mobile check via Playwright at `http://localhost:5359/?loading` (360×640, 390×844, 430×932) recorded one splash request per load after switching Phaser to image preload reuse. Short-screen preview showed full width and the long Arabic status below the compass. Added padded maskable export. Checked built manifest dimensions from PNG headers with Node. Client typecheck, 1,206 tests, build and targeted ESLint passed again.
+
+- **Approved and implemented locally** — option 4, crown. `apps/client/public/crown-*`, manifest, index, duel, push icon, Phaser `ui/LoadingScreen.tsx`, patch note `2026-12-23-crown`. Client `pnpm --dir apps/client` typecheck, test (1,206 passed), build passed. Edge `/?loading` showed the crown and status at 360×740, 390×844 and 430×932. Initial 360×640 had side margins. Installed launch and physical phone untested.
+
+- Hesham requested alternatives without letters in the icon. Compared 1 gate, 2 banner, 3 falcon and 4 crown with matching splash illustrations in the same local folder below. Edge `--headless --window-size=1296,684 --screenshot=compare.png` on compare.html shows 48 px square and circular previews. The circular crop cuts the flagpole tip, while the crown and falcon face remain clear. No selection yet.
+
+- Observed in `apps/client/public/icon.svg` and `apps/client/src/ui/LoadingScreen.tsx` that the crown and island capital use different silhouettes. Proposal only — echo the crown in the battlements of `season/capital-b.png` and repeat the gate below two rival flags at dawn. Local concept and HTML preview in `~/Desktop/myshemsi/.codex/visualizations/2026/12/23/01a2a2e4-ca86-7132-800d-080059b22ef4/`.
+- Observed with Edge `--headless --window-size=480,780 --screenshot=test.png` on preview.html. At 48 px the circular mask clips the tower bases. At 360×780 the title reads but ribbon tips crop. Allow more margin if approved. Physical phone and installed launch untested.
 
 ### 2026-12-21 · Top-down army sketch (training prototype only)
 

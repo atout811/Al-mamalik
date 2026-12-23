@@ -1276,3 +1276,7 @@ trial, had it merged and then approved putting it in running and new seasons ("�
 
 Fitted by the main session, reported to him, not chosen by him: guardians of the third Ruin, the training battle's enemy
 (26 soldiers, was 30), and each bot personality's plans.
+
+## 2026-12-23 · تاج الممالك
+
+Hesham approved option 4 for the mobile icon and splash. A gold crown with a turquoise jewel on burgundy, without letters, reappears on a council map beneath the Arabic title.
