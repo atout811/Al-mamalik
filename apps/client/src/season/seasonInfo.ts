@@ -70,6 +70,8 @@ export function seasonInfoSheet(o: {
   /** The season has a castle and towers. */
   landmarks?: boolean;
   decree?: DailyDecree | null;
+  /** The era now and what opens next (`eraBlocks`). */
+  era?: readonly Block[];
   onClose: () => void;
 }): PanelModel {
   return {
@@ -83,6 +85,7 @@ export function seasonInfoSheet(o: {
         value: `${arDigits(o.day)} من ${arDigits(o.totalDays)}`,
         h: 56,
       },
+      ...(o.era ?? []),
       ...(o.scoreV6
         ? scoreBlocksV6(o.scoreV6, o.rank?.rank ?? null, o.rank?.total ?? null, o.landmarks)
         : []),

@@ -31,7 +31,7 @@ export const LANDMARKS = {
   finalNightMultiplier: 2,
   /** A landmark pays only if held for this long before the reading. */
   minHeldHours: 3,
-  /** The castle cannot be attacked before this era opens. */
+  /** Seasons without an `eraPlan`: the castle cannot be attacked before this era opens. Others: `EraPlan.castleAt`. */
   castleOpensEra: 2,
   /** Soldiers guarding a landmark nobody took yet. */
   guards: { castle: 90, tower: 80 } as Readonly<Record<LandmarkKind, number>>,

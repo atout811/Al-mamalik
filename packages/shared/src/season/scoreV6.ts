@@ -1,11 +1,20 @@
+import { ERA_RULES } from '../config/eras.ts';
 import { LEADER_BOUNTY } from '../config/lateGame.ts';
 import { SCORE_V6 } from '../config/points.ts';
 import { GAME_TIME_ZONE } from '../config/season.ts';
+import type { EraPlan } from './eras.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
 
 /** Combat V6 season score: land (10 x sqrt) + independent capital + the daily objective ledger. */
-export const OBJECTIVE_KINDS = ['ranked_win', 'key_hold', 'repel', 'treaty_keep', 'betrayal_win'] as const;
+export const OBJECTIVE_KINDS = [
+  'ranked_win',
+  'key_hold',
+  'repel',
+  'treaty_keep',
+  'betrayal_win',
+  'land_race',
+] as const;
 export type ObjectiveKind = (typeof OBJECTIVE_KINDS)[number];
 
 /** Treaty keep and betrayal win share one slot, so a player never gets both on the same day. */
@@ -18,6 +27,7 @@ const BASE: Readonly<Record<ObjectiveKind, number>> = {
   repel: SCORE_V6.objectives.repel,
   treaty_keep: SCORE_V6.objectives.treatyKeep,
   betrayal_win: SCORE_V6.objectives.betrayalWin,
+  land_race: ERA_RULES.landRace.points,
 };
 
 /** Points an objective is worth. Only a win over the #1 kingdom ("ranked_win") gets the leader x1.5. */
@@ -25,6 +35,12 @@ export function objectivePoints(kind: ObjectiveKind, vsLeader = false): number {
   const base = BASE[kind];
   return kind === 'ranked_win' && vsLeader ? Math.round(base * LEADER_BOUNTY.multiplier) : base;
 }
+
+/** A pact kept through the day: a defensive or full alliance pays more during the pact era. */
+export const treatyKeepPoints = (kind: string, plan: EraPlan | null, at: UtcMillis): number =>
+  plan && at >= plan.warAt && at < plan.castleAt && kind !== 'nonAggression'
+    ? ERA_RULES.allianceKeepPoints
+    : BASE.treaty_keep;
 
 /** Land points: 10 x sqrt(regions held), rounded to a whole number. */
 export const landPointsV6 = (regions: number): number =>

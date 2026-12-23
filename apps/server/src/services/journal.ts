@@ -15,6 +15,8 @@ import {
   previousClashAt,
   clashDayKey,
   dayHeroes,
+  eraOpenings,
+  eraPlanFrom,
   formatGroupJournal,
   rankJournalScores,
   rankScoresV6,
@@ -225,6 +227,29 @@ async function gatherCastlePowers(tx: Queryable, seasonId: string, from: UtcMill
   );
 }
 
+/** What opened in the window; with the castle, every defensive and full alliance still standing. */
+async function gatherEra(
+  tx: Queryable,
+  seasonId: string,
+  config: unknown,
+  from: UtcMillis,
+  to: UtcMillis,
+): Promise<JournalData['era'] | null> {
+  const plan = eraPlanFrom(config);
+  const opened = plan ? eraOpenings(plan).filter((o) => o.at > from && o.at <= to) : [];
+  if (!opened.length) return null;
+  const alliances = opened.some((o) => o.kind === 'castle')
+    ? await tx.query<{ a: string; b: string }>(
+        `select a.name as a, b.name as b from treaties t
+           join kingdoms a on a.id = t.proposer_id join kingdoms b on b.id = t.recipient_id
+         where t.season_id = $1 and t.status = 'active' and t.kind <> 'nonAggression'
+           and (t.ends_at is null or t.ends_at > $2) order by t.accepted_at, t.id`,
+        [seasonId, iso(to)],
+      )
+    : null;
+  return { opened: opened.map((o) => o.kind), ...(alliances ? { alliances } : {}) };
+}
+
 /** Combat V6: objective points each kingdom earned in the window, highest first. */
 async function gatherObjectives(tx: Queryable, seasonId: string, from: UtcMillis, to: UtcMillis) {
   return tx.query<{ name: string; points: number }>(
@@ -330,6 +355,7 @@ export async function completeJournal(
     const walkovers = v6 ? await gatherWalkovers(tx, seasonId, windowFrom, firesAt) : [];
     const objectives = v6 ? await gatherObjectives(tx, seasonId, windowFrom, firesAt) : [];
     const castlePowers = await gatherCastlePowers(tx, seasonId, windowFrom, firesAt);
+    const era = await gatherEra(tx, seasonId, season.config, windowFrom, firesAt);
     const top = topBattles(facts, JOURNAL_TOP_ITEMS);
     const battles: JournalBattle[] = [];
     for (const f of top) {
@@ -357,6 +383,7 @@ export async function completeJournal(
       ...(walkovers.length ? { walkovers } : {}),
       ...(objectives.length ? { objectives } : {}),
       ...(castlePowers.length ? { castlePowers } : {}),
+      ...(era ? { era } : {}),
       hero,
       flop,
     };
@@ -374,7 +401,8 @@ export async function completeJournal(
     const text = lead
       ? `${data.battleTotal} معارك إمبارح. أهمها في ${lead.regionName}`
       : 'يوم هادي إمبارح. شوف الترتيب';
-    for (const m of members)
+    // An era opens at the same moment with a push of its own: one message is enough.
+    for (const m of era ? [] : members)
       await enqueuePush(tx, m.player_id, { title: 'جرنال الممالك طلع', body: text, url: '/?journal=1' });
   }
 

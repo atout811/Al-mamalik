@@ -24,6 +24,10 @@ const days = Number(arg('days', String(ROOM.seasonDays)));
 const dailyClash = process.argv.includes('--daily-clash');
 /** The castle and towers trial (2026-12-22) instead of the old key sites. */
 const landmarks = process.argv.includes('--landmarks');
+/** The land, pact and castle eras (2026-12-23) instead of the older table. */
+const eras = process.argv.includes('--eras');
+/** Bots that look in every hour from 09:00 to 23:00 Cairo, the way the real friends play, instead of 2 or 3 visits. */
+const keen = process.argv.includes('--keen');
 /** All seasons run Tactical Ranks (up to 100v100, sim_version 15). */
 const combatV6 = true;
 const outDir = arg('out', fileURLToPath(new URL('../../../../.playtest/season-report', import.meta.url)));
@@ -44,6 +48,7 @@ const app = buildApp({
   now: () => clock,
   dailyClash,
   landmarks,
+  eras,
   makeMap: { kingdoms: kingdomsMapMaker, islands: islandsMapMaker }[arg('map', 'round')] ?? seasonMapMaker,
   mapSeed: () => `${seed}-map`,
   newSeed: () => `${seed}-battle-${seedCounter++}`,
@@ -69,7 +74,9 @@ for (let i = 0; i < players; i++) {
     rng: mulberry32(hashSeed(`${seed}-bot-${i}`)),
     kingdomId: '',
     // Two or three visits a day between 09:00 and 23:00 Cairo.
-    visitHours: [first, first + 5 + Math.floor(master() * 3), 22 - Math.floor(master() * 2)],
+    visitHours: keen
+      ? Array.from({ length: 15 }, (_, h) => 9 + h)
+      : [first, first + 5 + Math.floor(master() * 3), 22 - Math.floor(master() * 2)],
     stats: { calls: 0, refused: {}, marches: 0, moves: 0, recalls: 0 },
   });
 }

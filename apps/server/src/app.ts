@@ -122,6 +122,8 @@ export interface AppDeps {
   readonly dailyClash?: boolean;
   /** New seasons get the castle and towers instead of the old key sites. Real rooms: `LIVE_SEASON`. */
   readonly landmarks?: boolean;
+  /** New seasons get the land, pact and castle eras. Real rooms: `LIVE_SEASON`. */
+  readonly eras?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */
   readonly newSeed?: () => string;
@@ -299,6 +301,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         deps.mapSeed,
         deps.dailyClash,
         deps.landmarks,
+        deps.eras,
       ),
     };
   });

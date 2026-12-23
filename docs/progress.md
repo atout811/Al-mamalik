@@ -6,6 +6,15 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Season eras: land, pacts, castle (owner-approved, `docs/decisions.md`; branch `feat/season-eras`, worktree `../Al-Mamalik-eras`, from 1a797ff; merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-eras`):**
+  - **Rules:** `ERA_RULES` and `SEASON_ERAS_V2` in `config/eras.ts`; `planEras` fixes the opening times when a season starts and stores them in `seasons.config.eraPlan`. A season without a plan keeps the older table. On in real rooms through `LIVE_SEASON.eras`; tests and playtests opt in (`--eras`).
+  - **Server (`services/eras.ts`):** `era_peace` refuses attacks on players before the war (order, preview, redirect); points for the first three neutral lands; `era_opens` events send the push and the lower half's ruin charge; alliances pay 10 in the pact era; the 09:00 journal tells the opening, the lands (war) and the alliances (castle), without a second push.
+  - **Client:** `season/eraCard.ts` has the card for each opening, the plan in the season sheet and the countdown in the last 12 hours. Rival land says when the war opens instead of an attack button.
+  - **Migration:** `20261223141344_season_eras.sql` (widens two checks on `score_events`) applied to the live database before the push and read back; no season was active. Not applied to the dev project.
+  - **Checked:** shared 482, server 233, client 1,213 and worker 14 tests, typecheck, ESLint (3 old warnings), prettier, client build. Headless Edge on a local season: map and season sheet in the land era, countdown, opening cards, at 390x844 and two at 360x640; no page errors.
+  - **Simulated, 7 days, kingdoms map, 0 violations, before / after:** 6 bots with 2-3 visits a day (5 seeds) first-to-last gap 89 / 74, battles 36 / 39; 6 bots looking in hourly (`--keen`, 4 seeds) gap 91 / 99, battles 163 / 153, day 1 battles 18 / 19, day 4 24 / 18; 5 bots hourly, no towers (2 seeds) gap 89 / 82, battles 138 / 138. The gap differences are within the spread between seeds. Hourly bots take about 8 lands on day 1; bots with 2-3 visits take almost none.
+  - **Open:** real phone; fun with friends; bots sign only plain pacts, so the alliance points are not simulated; day 4 is the quietest day after the war opens for hourly bots; islands map not simulated with eras; no shareable picture of the map at an opening, only the journal text.
+
 - **2026-12-23 · Crown branding** 04ed707 integrated into `codex/deploy-playtest` over 3d065d3 with owner approval. Merged client typecheck, 1,210 tests and build passed. See Design review. Published 1c98646 and verified Pages. Physical installed launch untested.
 
 - **2026-12-23 · Battle planning is live for every season, running and new (`sim_version: 15`), branch `feat/battle-brain`, for `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-battle-plans`; decision in `docs/decisions.md`. Supersedes "no rule here is approved for seasons" in the trial entry below:**

@@ -5,12 +5,15 @@
  */
 import type { DailyDecree } from '../config/decrees.ts';
 import { CASTLE_POWER_AR, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
+import { ERA_OPENING_AR, type EraOpening } from '../season/eras.ts';
 import { landmarkLabel } from '../season/landmarks.ts';
 import { JOURNAL_SCORE } from '../config/points.ts';
 import { JOURNAL_LOCAL_HOUR, JOURNAL_TOP_ITEMS } from '../config/season.ts';
 import { MS_PER_HOUR, type UtcMillis } from '../resources/currentAmount.ts';
 import { addLocalDays, fromLocal, toLocal } from '../time/zoned.ts';
 import type { FinalStanding } from '../season/finalStandings.ts';
+
+const ERA_ICON: Readonly<Record<EraOpening, string>> = { war: '⚔️', secrets: '🏺', castle: '🏰' };
 
 export const JOURNAL_KIND = 'daily';
 export const FINAL_JOURNAL_KIND = 'season_end';
@@ -124,6 +127,11 @@ export interface JournalData {
   /** Combat V6 only: objective points each kingdom earned in the window (highest first). */
   readonly objectives?: readonly { name: string; points: number }[];
   /** Landmark seasons: the castle powers announced in the window. */
+  /** What opened since the last journal, and with the castle the whole list of alliances. */
+  readonly era?: {
+    readonly opened: readonly EraOpening[];
+    readonly alliances?: readonly { a: string; b: string }[];
+  };
   readonly castlePowers?: readonly { name: string; power: CastlePower }[];
   /** The biggest fights of the window, most casualties first (at most JOURNAL_TOP_ITEMS). */
   readonly battles: readonly JournalBattle[];
@@ -241,6 +249,31 @@ export function journalPoliticsLines(data: JournalData): string[] {
   return lines;
 }
 
+/** The opening of an era. The war comes with who holds what, the castle with who stands with whom. */
+export function journalEraLines(data: JournalData): string[] {
+  const lines = (data.era?.opened ?? []).flatMap((kind) => {
+    const text = ERA_OPENING_AR[kind];
+    const extra =
+      kind === 'war'
+        ? [
+            `🗺️ الأراضي: ${[...data.ranking]
+              .sort((a, b) => b.regions - a.regions)
+              .map((r) => `${r.name} ${arabicDigits(r.regions)}`)
+              .join('، ')}`,
+          ]
+        : [];
+    return [`${ERA_ICON[kind]} ${text.title}`, text.line, ...extra];
+  });
+  const alliances = data.era?.alliances;
+  if (alliances)
+    lines.push(
+      alliances.length
+        ? `🤝 الأحلاف: ${alliances.map((p) => `${p.a} مع ${p.b}`).join('، ')}`
+        : '🤝 الأحلاف: مفيش، كل واحد لوحده',
+    );
+  return lines;
+}
+
 /** The castle and the towers: who took them, and the powers announced. Their regions are left out of the other lists. */
 export function journalLandmarkLines(data: JournalData): string[] {
   const from = (name: string | null) => (name ? kingdom(name) : 'قطاع الطرق');
@@ -267,6 +300,8 @@ export function journalLandmarkLines(data: JournalData): string[] {
 export function formatGroupJournal(data: JournalData, linkBase: string): string {
   const lines: string[] = [`📰 جرنال الممالك — اليوم ${arabicDigits(data.dayNumber)}`, ''];
 
+  const era = journalEraLines(data);
+  if (era.length) lines.push(...era, '');
   const politics = journalPoliticsLines(data);
   if (politics.length) lines.push(...politics, '');
   const [lead, ...others] = data.battles;

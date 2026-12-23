@@ -93,7 +93,7 @@ export function ruinsSheet(input: RuinsSheetInput): PanelModel {
   // 2. Relic Loadout Picker (1 Relic per army, active from Era 2)
   blocks.push({ k: 'heading', text: 'أثر الدفاع والهجوم الجاي' });
   if (!eraState.era.trapsAndRelicsOpen) {
-    blocks.push({ k: 'text', text: 'الآثار اللي بتكسبها بتفضل معاك، وتقدر تجهّزها من العصر التاني.' });
+    blocks.push({ k: 'text', text: 'الآثار اللي بتكسبها بتفضل معاك، وتقدر تجهّزها لما الفخاخ والآثار تفتح.' });
   } else if (unlockedRelics.length === 0) {
     blocks.push({
       k: 'text',

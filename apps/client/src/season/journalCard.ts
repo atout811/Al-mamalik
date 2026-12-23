@@ -7,6 +7,7 @@ import {
   arabicDigits,
   finalStandingLine,
   journalBattleLine,
+  journalEraLines,
   journalLandmarkLines,
   journalPoliticsLines,
   type FinalStanding,
@@ -46,7 +47,7 @@ export function battleRow(b: JournalBattle, onWatch: () => void): Block {
 
 /** The lines under the battles: region changes, the score table, hero and flop. */
 export function entryLines(e: JournalEntry): string[] {
-  const lines = [...journalLandmarkLines(e), ...journalPoliticsLines(e)];
+  const lines = [...journalEraLines(e), ...journalLandmarkLines(e), ...journalPoliticsLines(e)];
   for (const c of e.changes.filter((x) => !x.landmark))
     lines.push(
       `🏰 ${c.regionName}: ${c.fromName ? kingdom(c.fromName) : 'قطاع الطرق'} ← ${kingdom(c.toName)}`,

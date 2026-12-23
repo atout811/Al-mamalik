@@ -3,7 +3,8 @@ import {
   RUIN_PUZZLES,
   countsOfRanks,
   newExpedition,
-  resolveSeasonEra,
+  eraOfSeason,
+  eraPlanFrom,
   ruinGuardiansToSquads,
   simulateCombatRanks,
   spendExpeditionCharge,
@@ -42,15 +43,23 @@ function normalizeTrap(raw: unknown): CombatRanksTrapPlacement | null {
 }
 
 async function kingdomProgress(tx: Queryable, id: string, at: number) {
-  const [row] = await tx.query<{ expedition: ExpeditionProgress | null; starts_at: Date; ends_at: Date }>(
-    `select k.expedition, s.starts_at, s.ends_at
+  const [row] = await tx.query<{
+    expedition: ExpeditionProgress | null;
+    starts_at: Date;
+    ends_at: Date;
+    config: unknown;
+  }>(
+    `select k.expedition, s.starts_at, s.ends_at, s.config
      from kingdoms k join seasons s on s.id = k.season_id
      where k.id = $1 and s.config->>'arabianDawn' = 'true'`,
     [id],
   );
   if (!row) return null;
   const start = row.starts_at.getTime();
-  const { era } = resolveSeasonEra(at - start, row.ends_at.getTime() - start);
+  const { era } = eraOfSeason(
+    { startsAt: start, endsAt: row.ends_at.getTime(), eraPlan: eraPlanFrom(row.config) },
+    at,
+  );
   return { progress: row.expedition ?? newExpedition(start), era };
 }
 

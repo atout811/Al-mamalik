@@ -80,6 +80,7 @@ import { awardBattleObjectives, rankingV6 } from './scoreV6.ts';
 import { seasonClock, seasonClashClock, seasonIsCombatV6 } from './clock.ts';
 import { decreeMultiplier } from '@mamalik/shared';
 import { decreeForKingdom } from './decree.ts';
+import { assertEraWar, awardLandRace } from './eras.ts';
 import { assertLandmarkOpen, castleMarchFactor, landmarkTaken } from './landmarks.ts';
 import { assertMarchUnshielded, betrayPact, findActivePact } from './politics.ts';
 import { enqueuePush } from './push.ts';
@@ -223,6 +224,7 @@ async function previewMarchPlain(
   if (!from || !target) throw new ApiError(404, 'region_not_found');
   if (from.owner_kingdom_id !== kingdomId) throw new ApiError(403, 'not_your_region');
   await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
+  await assertEraWar(db, kingdomId, target.owner_kingdom_id, now);
   await assertLandmarkOpen(db, target.id, now);
   const units = Object.fromEntries(Object.entries(cmd.units).filter(([, n]) => (n ?? 0) > 0)) as SimCounts;
   if (armyTotal(units) <= 0) throw new ApiError(409, 'bad_units');
@@ -312,6 +314,7 @@ export async function previewArmyAttack(
     if (!target) throw new ApiError(404, 'region_not_found');
     if (target.owner_kingdom_id === kingdomId) throw new ApiError(409, 'own_region_target');
     await assertMarchUnshielded(db, kingdomId, target.owner_kingdom_id, now);
+    await assertEraWar(db, kingdomId, target.owner_kingdom_id, now);
     await assertLandmarkOpen(db, target.id, now);
     const route = await returningRoute(db, army, context, targetRegionId, now);
     const units = await armyUnits(db, armyId);
@@ -669,6 +672,7 @@ export async function startMarch(
     });
     if (goalProblem) throw new ApiError(409, goalProblem);
     await assertMarchUnshielded(tx, kingdomId, target.owner_kingdom_id, now);
+    await assertEraWar(tx, kingdomId, target.owner_kingdom_id, now);
     await assertLandmarkOpen(tx, target.id, now);
 
     const units =
@@ -1198,6 +1202,7 @@ async function occupy(
     iso(until),
   ]);
   await landmarkTaken(tx, regionId, at, previousOwnerId);
+  if (!previousOwnerId) await awardLandRace(tx, seasonId, by, regionId, at);
   await tx.query(
     `update region_slots set building = case when level <= 1 then null else building end,
        level = greatest(level - 1, 0) where region_id = $1 and level > 0`,

@@ -43,7 +43,7 @@ describe('3-Era season pacing (2026-12-20)', () => {
     }
   });
 
-  it('opens traps/relics in Era 2 and contested shrines in Era 3', () => {
+  it('opens traps and relics in Era 2 and keeps them in Era 3', () => {
     const e1 = resolveSeasonEra(0, 7 * DAY_MS).era;
     const e2 = resolveSeasonEra(3 * DAY_MS, 7 * DAY_MS).era;
     const e3 = resolveSeasonEra(6 * DAY_MS, 7 * DAY_MS).era;
@@ -51,7 +51,6 @@ describe('3-Era season pacing (2026-12-20)', () => {
     expect(e1.trapsAndRelicsOpen).toBe(false);
     expect(e2.trapsAndRelicsOpen).toBe(true);
     expect(e2.comebackBonusCharge).toBe(1);
-    expect(e2.contestedShrinesOpen).toBe(false);
-    expect(e3.contestedShrinesOpen).toBe(true);
+    expect(e3.trapsAndRelicsOpen).toBe(true);
   });
 });

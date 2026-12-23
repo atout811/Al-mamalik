@@ -3,6 +3,7 @@
  * and how armies on the same road merge into one calm marker (docs/visual-language.md "Map marker: army").
  */
 import {
+  eraPeaceUntil,
   FORMATION_V6,
   arrivalLabel,
   awakeBetween,
@@ -117,6 +118,9 @@ export function marchTargets(map: SeasonMapView, fromId: string, now = gameNow()
   };
 
   const out = targetsFrom(null);
+  // First era: neutral land only.
+  if (eraPeaceUntil(map.season?.eraPlan, now) !== null)
+    for (const id of out) if (byId.get(id)?.ownerId) out.delete(id);
   for (const owner of transit) {
     if (owner === me) continue;
     const reachable = targetsFrom(owner);
@@ -349,17 +353,21 @@ export type AttackOption =
   | { kind: 'attack'; fromId: string; fromName: string }
   | { kind: 'no_troops'; trainAt: string }
   | { kind: 'armies_unavailable' }
-  | { kind: 'no_land' };
+  | { kind: 'no_land' }
+  /** First era: no attacks between players until then. */
+  | { kind: 'era_peace'; until: number };
 
 /**
  * The attack action on a card of land that is not mine (seen land only; null otherwise). The source is my region
  * with the most soldiers among those that reach it; with none, the nearest region of mine with a barracks (or
  * any that reaches it) is where to train.
  */
-export function attackOption(map: SeasonMapView, targetId: string): AttackOption | null {
+export function attackOption(map: SeasonMapView, targetId: string, now = gameNow()): AttackOption | null {
   const target = map.regions.find((r) => r.id === targetId);
   if (!target || target.fog === 'unseen' || !map.myKingdomId || target.ownerId === map.myKingdomId)
     return null;
+  const peace = target.ownerId ? eraPeaceUntil(map.season?.eraPlan, now) : null;
+  if (peace !== null) return { kind: 'era_peace', until: peace };
   const mine = map.regions.filter((r) => r.ownerId === map.myKingdomId);
   const reach = mine.filter((r) => marchTargets(map, r.id).includes(targetId));
   if (!reach.length) return { kind: 'no_land' };

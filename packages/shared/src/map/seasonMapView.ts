@@ -6,6 +6,7 @@
  * Sites, stars and owner are public for any seen region; building levels and garrisons only for your own.
  * Every capital's place and owner is public (the far zoom is the politics view).
  */
+import type { EraPlan } from '../season/eras.ts';
 import type { MapIslands } from './mapgenV2.ts';
 import type { LandmarksView } from '../season/landmarks.ts';
 import type { MapSiteKind, MapTerrain, Richness } from '../config/mapgen.ts';
@@ -98,6 +99,8 @@ export interface SeasonMapView {
     /** New-season daily clash cadence; absent for legacy travel schedules. */
     dailyClash?: boolean;
     arabianDawn?: boolean;
+    /** When the war, the traps and the castle open; absent in seasons from before the 2026-12-23 eras. */
+    eraPlan?: EraPlan;
     /** Prototype "kingdoms and passes" map: headlands and bays; `walls` = touching regions split by mountains. */
     kingdomsMap?: { walls: [string, string][]; islands?: MapIslands<string> };
   };

@@ -27,6 +27,9 @@ Kingdoms map (2026-12-22): add `--map kingdoms` to `playtest:start` or `playtest
 Landmark trial (2026-12-22): add `--landmarks` to `playtest:season` for the castle and towers instead of the old key
 sites; the report then lists nights paid and landmark battles. Run the same seed without it to compare.
 
+Season eras (2026-12-23): add `--eras` to `playtest:start` or `playtest:season` for the land, pact and castle eras, as
+real rooms have. `--keen` makes the season bots look in every hour from 09:00 to 23:00 instead of 2 or 3 times a day.
+
 > **Schema v2 (step 1, 2026-12-01):** the v1 game routes and the bot CLI (`pnpm bot`) are gone. `playtest:start`
 > seeds a room + active season with one capital per bot, and scripted bots only check in. Use `--reset` once to
 > drop an old v1 run. The bot sections below describe v1 and come back in step 11. The v1 bot is at commit `bbc3931`.

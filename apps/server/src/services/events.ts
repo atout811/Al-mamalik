@@ -6,6 +6,7 @@ import { AID_ARRIVAL, AID_RETURN, completeAidArrival, completeAidReturn } from '
 import { ApiError } from '../errors.ts';
 import { ARMY_MOVE_EVENT, completeArmyMove } from './freeArmies.ts';
 import { BUILD_COMPLETE_EVENT, completeBuild } from './build.ts';
+import { ERA_OPENS_EVENT, completeEraOpening } from './eras.ts';
 import { DAILY_JOURNAL_EVENT, completeJournal } from './journal.ts';
 import { DAILY_SCORE_EVENT, completeScoreRead } from './scoreV6.ts';
 import { DAILY_DECREE_EVENT, completeDecree } from './decree.ts';
@@ -85,6 +86,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   [ARMY_ARRIVES_EVENT]: (tx, payload, at) => completeArrival(tx, payload, at),
   [ARMY_RETURNS_EVENT]: completeReturn,
   [REGION_STABILIZED_EVENT]: completeStabilized,
+  [ERA_OPENS_EVENT]: completeEraOpening,
   [DAILY_JOURNAL_EVENT]: completeJournal,
   [DAILY_SCORE_EVENT]: completeScoreRead,
   [DAILY_DECREE_EVENT]: completeDecree,

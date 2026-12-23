@@ -188,6 +188,7 @@ const hints: Record<RefusalDetails['code'], string> = {
   target_shield_active: 'Wait for the target’s absence shield to end.',
   market_storage_full: 'Make room for the received resource or exchange fewer lots.',
   market_bad_quantity: 'Trade between 1 and 20 bundles at a time.',
+  era_peace: 'Kingdoms cannot attack each other in the first era',
   landmark_sealed: 'The castle opens later in the season',
   landmark_power_unavailable: 'No castle power to choose now',
   market_price_changed: 'The price rose since it was shown. Check the new price and try again.',

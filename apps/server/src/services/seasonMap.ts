@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import {
   clockOf,
   banditsToV6,
+  eraPlanFrom,
   generateIslandsMap,
   generateKingdomsMap,
   LANDMARKS,
@@ -59,8 +60,8 @@ export const kingdomsMapMaker: MapMaker = generateKingdomsMap;
 /** Islands and bridges from 10 players up, the kingdoms map below that. */
 export const islandsMapMaker: MapMaker = generateIslandsMap;
 
-/** What a new season in a real room gets (owner decision, 2026-12-23): the islands map, castle and towers. */
-export const LIVE_SEASON = { makeMap: islandsMapMaker, landmarks: true } as const;
+/** What a new season in a real room gets (owner decisions, 2026-12-23): the islands map, castle, towers and eras. */
+export const LIVE_SEASON = { makeMap: islandsMapMaker, landmarks: true, eras: true } as const;
 
 /** Writes the plan's regions, roads, sites, slots and bandits; returns the new region ids by plan index. */
 export async function insertSeasonMap(tx: Queryable, seasonId: string, plan: SeasonMapV2): Promise<string[]> {
@@ -496,6 +497,7 @@ export async function readSeasonMap(
     };
   });
   const expedition = kingdomId ? await readExpedition(db, kingdomId, now) : undefined;
+  const eraPlan = eraPlanFrom(calendar?.config);
   const landmarks = await landmarksView(db, season.id, kingdomId, now);
   const seenIds = new Set(view.filter((r) => r.fog !== 'unseen').map((r) => r.id));
   return {
@@ -511,6 +513,7 @@ export async function readSeasonMap(
       ...(calendar?.config && typeof calendar.config === 'object' && 'kingdomsMap' in calendar.config
         ? { kingdomsMap: calendar.config.kingdomsMap as NonNullable<SeasonMapView['season']['kingdomsMap']> }
         : {}),
+      ...(eraPlan ? { eraPlan } : {}),
       ...(dailyClash ? { dailyClash: true } : {}),
     },
     ...(expedition ? { expedition } : {}),

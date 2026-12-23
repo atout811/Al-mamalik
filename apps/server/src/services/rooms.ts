@@ -2,7 +2,7 @@
  * Rooms (GDD §2): create, join by code or link, leave, lobby, and the owner starting a season.
  * Rules decided in docs/decisions.md (2026-12-01, step 2).
  */
-import { ROYAL_ARMY_NAME } from '@mamalik/shared';
+import { planEras, ROYAL_ARMY_NAME } from '@mamalik/shared';
 import { foundRoyalArmy } from './armyRoster.ts';
 import { randomInt, randomBytes } from 'node:crypto';
 import {
@@ -28,6 +28,7 @@ import {
 import type { Db, Queryable } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { startKingdomEconomy } from './build.ts';
+import { scheduleEras } from './eras.ts';
 import { scheduleJournal } from './journal.ts';
 import { startScoreReads } from './scoreV6.ts';
 import { processDueEvents } from './events.ts';
@@ -340,6 +341,7 @@ export async function startSeason(
   mapSeed: () => string = () => randomBytes(16).toString('hex'),
   dailyClash = false,
   landmarks = false,
+  eras = false,
 ): Promise<RoomLobbyView> {
   await db.transaction(async (tx) => {
     const [room] = await tx.query('select 1 from rooms where id = $1 for update', [roomId]);
@@ -394,6 +396,7 @@ export async function startSeason(
     const settings = dailyClash ? { ...chosen, truce: false } : chosen;
     const startsAt = new Date(now);
     const endsAt = new Date(seasonEndFor(settings, now));
+    const eraPlan = eras ? planEras(settings, startsAt.getTime(), endsAt.getTime()) : null;
     await tx.query(
       `update seasons set status = 'active', starts_at = $2, ends_at = $3, map_seed = $4, decrees_from = null,
          config = config || $5::jsonb where id = $1`,
@@ -417,6 +420,7 @@ export async function startSeason(
               }
             : {}),
           ...(landmarks ? { landmarks } : {}),
+          ...(eraPlan ? { eraPlan } : {}),
         }),
       ],
     );
@@ -439,6 +443,7 @@ export async function startSeason(
         dailyClash ? clashDayKey(firstJournal, clashClock) : journalDayKey(speed, now, firstJournal),
       );
     if (seasonCombatV6(season.config)) await startScoreReads(tx, seasonId, now);
+    if (eraPlan) await scheduleEras(tx, seasonId, eraPlan);
     await scheduleSeasonEnds(tx, seasonId, null);
   });
   return getLobby(db, playerId, roomId);

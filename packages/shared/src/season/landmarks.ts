@@ -1,5 +1,6 @@
 import { LANDMARK_AR, LANDMARKS, type CastlePower, type LandmarkKind } from '../config/landmarks.ts';
 import { SEASON_ERAS } from '../config/eras.ts';
+import type { EraPlan } from './eras.ts';
 import { daySpeed, type SeasonClock } from '../time/clock.ts';
 import type { UtcMillis } from '../resources/currentAmount.ts';
 
@@ -24,7 +25,12 @@ export const landmarkPay = (points: number, soleLeader: boolean): number =>
 export const heldLongEnough = (heldSince: UtcMillis | null, at: UtcMillis, clock: SeasonClock): boolean =>
   heldSince !== null && at - heldSince >= (LANDMARKS.minHeldHours * 3_600_000) / daySpeed(clock);
 
-export const castleOpensAt = (season: { startsAt: UtcMillis; endsAt: UtcMillis }): UtcMillis => {
+export const castleOpensAt = (season: {
+  startsAt: UtcMillis;
+  endsAt: UtcMillis;
+  eraPlan?: EraPlan | null;
+}): UtcMillis => {
+  if (season.eraPlan) return season.eraPlan.castleAt;
   const era = SEASON_ERAS.find((e) => e.id === LANDMARKS.castleOpensEra);
   return season.startsAt + Math.ceil((era?.startFraction ?? 0) * (season.endsAt - season.startsAt));
 };

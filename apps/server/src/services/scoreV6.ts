@@ -15,6 +15,7 @@ import {
   rankScoresV6,
   landPointsV6,
   todayObjectivesV6,
+  treatyKeepPoints,
   type ScoreV6View,
   sameScoreDay,
   scoreDay,
@@ -23,6 +24,7 @@ import {
   type UtcMillis,
 } from '@mamalik/shared';
 import type { Queryable } from '../db.ts';
+import { seasonEraPlan } from './eras.ts';
 import { readLandmarks, seasonUsesLandmarks } from './landmarks.ts';
 
 export const DAILY_SCORE_EVENT = 'daily_score';
@@ -56,6 +58,8 @@ export async function awardObjective(
     vsLeader?: boolean;
     /** Instead of the objective's own points (landmarks). */
     points?: number;
+    /** Instead of the objective's own daily slot (the first era's lands). */
+    slot?: string;
   },
 ): Promise<boolean> {
   const clock = await scoreClock(q, a.seasonId);
@@ -70,7 +74,7 @@ export async function awardObjective(
       a.seasonId,
       a.kingdomId,
       a.kind,
-      objectiveSlot(a.kind),
+      a.slot ?? objectiveSlot(a.kind),
       day.key,
       a.points ?? objectivePoints(a.kind, a.vsLeader ?? false),
       a.ref ?? null,
@@ -283,15 +287,23 @@ export async function completeScoreRead(
       });
   } else {
     const minMs = (SCORE_V6.treatyMinActiveHours * 3_600_000) / clock.speed;
-    const pacts = await q.query<{ id: string; proposer_id: string; recipient_id: string }>(
-      `select id, proposer_id, recipient_id from treaties
+    const plan = await seasonEraPlan(q, seasonId);
+    const pacts = await q.query<{ id: string; kind: string; proposer_id: string; recipient_id: string }>(
+      `select id, kind, proposer_id, recipient_id from treaties
        where season_id = $1 and status = 'active' and accepted_at <= $2 and (ends_at is null or ends_at >= $3)
-       order by id`,
+       order by kind = 'nonAggression', id`, // one slot a day: the pact that pays most goes first
       [seasonId, iso(firesAt - minMs), iso(firesAt)],
     );
     for (const p of pacts)
       for (const k of [p.proposer_id, p.recipient_id])
-        await awardObjective(q, { seasonId, kingdomId: k, kind: 'treaty_keep', at: firesAt, ref: p.id });
+        await awardObjective(q, {
+          seasonId,
+          kingdomId: k,
+          kind: 'treaty_keep',
+          at: firesAt,
+          ref: p.id,
+          points: treatyKeepPoints(p.kind, plan, firesAt),
+        });
   }
   await scheduleScoreRead(q, seasonId, phase, firesAt);
 }

@@ -7,6 +7,7 @@ import {
   LANDMARKS,
   addStock,
   castleOpensAt,
+  eraPlanFrom,
   clockOf,
   daySpeed,
   heldLongEnough,
@@ -54,13 +55,20 @@ export async function insertLandmarks(
 
 /** The castle is closed until its era opens. */
 export async function assertLandmarkOpen(q: Queryable, regionId: string, now: UtcMillis): Promise<void> {
-  const [row] = await q.query<{ starts_at: Date | null; ends_at: Date | null }>(
-    `select s.starts_at, s.ends_at from season_landmarks l join seasons s on s.id = l.season_id
+  const [row] = await q.query<{ starts_at: Date | null; ends_at: Date | null; config: unknown }>(
+    `select s.starts_at, s.ends_at, s.config from season_landmarks l join seasons s on s.id = l.season_id
      where l.region_id = $1 and l.kind = 'castle'`,
     [regionId],
   );
   if (!row?.starts_at || !row.ends_at) return;
-  if (now < castleOpensAt({ startsAt: row.starts_at.getTime(), endsAt: row.ends_at.getTime() }))
+  if (
+    now <
+    castleOpensAt({
+      startsAt: row.starts_at.getTime(),
+      endsAt: row.ends_at.getTime(),
+      eraPlan: eraPlanFrom(row.config),
+    })
+  )
     throw new ApiError(409, 'landmark_sealed');
 }
 
@@ -300,7 +308,7 @@ export async function landmarksView(
       heldSince: r.held_since?.getTime() ?? null,
     };
     if (r.kind === 'tower') return { ...base, opensAt: null };
-    const opensAt = castleOpensAt({ startsAt: r.starts_at.getTime(), endsAt: r.ends_at.getTime() });
+    const opensAt = castleOpensAt({ startsAt, endsAt, eraPlan: eraPlanFrom(first.config) });
     const live = r.power_until !== null && r.power_until.getTime() > now;
     return {
       ...base,

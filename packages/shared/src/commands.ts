@@ -334,6 +334,7 @@ export const API_ERRORS = [
   'market_bad_quantity',
   'market_price_changed',
   'landmark_sealed',
+  'era_peace',
   'landmark_power_unavailable',
   'market_not_enough_gold',
   'market_not_enough_resource',

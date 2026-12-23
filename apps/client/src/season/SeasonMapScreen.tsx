@@ -78,7 +78,9 @@ import { bottomNavBlock, type BottomNavTab } from './bottomNav.ts';
 import { myArmiesSheet } from './myArmiesCard.ts';
 import {
   computeExpeditionCharges,
-  resolveSeasonEra,
+  eraOfSeason,
+  eraOpenings,
+  type EraOpening,
   RUIN_DETACHMENT,
   RUIN_LEVELS,
   autoFormationRanks,
@@ -147,6 +149,14 @@ import {
   type AwayRow,
   type AwaySummary,
 } from './awayView.ts';
+import {
+  eraBlocks,
+  eraSheet,
+  eraSoonText,
+  markOpeningsSeen,
+  nextOpening,
+  unseenOpenings,
+} from './eraCard.ts';
 import { awaySheet } from './awayCard.ts';
 import { patchNotesRow, patchNotesSheet } from '../updates/patchNotesSheet.ts';
 import { bellBadge } from './inboxView.ts';
@@ -316,6 +326,9 @@ export function SeasonMapScreen({
   pushStateRef.current = pushState;
   const [pushMode, setPushMode] = useState<'prompt' | 'menu' | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
+  const [eraCard, setEraCard] = useState<readonly EraOpening[] | null>(null);
+  /** The away card had its turn (shown, or nothing to show): the era card may follow it. */
+  const [awaySettled, setAwaySettled] = useState(false);
   const [away, setAway] = useState<AwaySummary | null>(null);
   const awayChecked = useRef(false);
   const mapForSnap = useRef(map);
@@ -775,6 +788,7 @@ export function SeasonMapScreen({
       map.decree && day < total ? seasonDayEndsAt(clock, map.season.startsAt, day) : Infinity;
     const deadlines = [
       dayBoundary,
+      ...(map.season.eraPlan ? eraOpenings(map.season.eraPlan).map((o) => o.at) : []),
       ...map.kingdoms.flatMap((k) => [k.shieldUntil ?? Infinity, k.betrayalUntil ?? Infinity]),
       ...(map.pacts ?? []).map((p) => p.endsAt),
       ...(map.aid ?? []).flatMap((aid) => [aid.arrivesAt ?? Infinity, aid.clashAt]),
@@ -1415,9 +1429,11 @@ export function SeasonMapScreen({
         setAway(summary);
         nav.open('away');
       }
+      setAwaySettled(true);
       save();
     };
     if (!snap || t0 - snap.at < 60 * 60_000) {
+      setAwaySettled(true);
       save();
       return;
     }
@@ -1442,6 +1458,13 @@ export function SeasonMapScreen({
       if (awayChecked.current) leave();
     };
   }, [kid]);
+  // What opened since the last visit: one card, after the away card and never over another sheet.
+  const seasonId = map.season.id;
+  const eraPlan = map.season.eraPlan;
+  const closeEra = () => {
+    setEraCard(null);
+    nav.close('era');
+  };
   const closeAway = () => {
     const ids = away?.seenIds ?? [];
     setAway(null);
@@ -1575,6 +1598,9 @@ export function SeasonMapScreen({
           return false;
         }
         setDiwanOpen(false);
+        return true;
+      case 'era':
+        setEraCard(null);
         return true;
       case 'updates':
         setUpdatesOpen(false);
@@ -2618,9 +2644,14 @@ export function SeasonMapScreen({
       )
     : null;
   const food = economy ? foodWarning(economy, now) : null;
+  const eraSoon = map.finalStandings ? null : eraSoonText(map.season.eraPlan, now);
   const noteChips = useMemo(
-    () => [...(done ? [{ label: done, on: true }] : []), ...(food ? [{ label: food, on: true }] : [])],
-    [done, food],
+    () => [
+      ...(done ? [{ label: done, on: true }] : []),
+      ...(food ? [{ label: food, on: true }] : []),
+      ...(eraSoon ? [{ label: eraSoon }] : []),
+    ],
+    [done, food, eraSoon],
   );
   const openSeasonInfo = () => {
     setMenuOpen(false);
@@ -2687,7 +2718,7 @@ export function SeasonMapScreen({
                 {
                   k: 'row' as const,
                   title: 'الأطلال والعصور',
-                  subtitle: `${resolveSeasonEra(Math.max(0, gameNow() - map.season.startsAt), Math.max(1, map.season.endsAt - map.season.startsAt)).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`,
+                  subtitle: `${eraOfSeason(map.season, gameNow()).era.nameAr} · شحنات ${arDigits(chargeState.charges)} / 2`,
                   value: '‹',
                   h: 64,
                   onTap: () => {
@@ -2835,6 +2866,7 @@ export function SeasonMapScreen({
     decreeOpen ||
     pushMode ||
     away ||
+    eraCard ||
     inboxOpen ||
     journalOpen ||
     diwanOpen ||
@@ -2854,6 +2886,19 @@ export function SeasonMapScreen({
     (replayGuide || (guide.intro === null && !!economy && ownCount <= 3 && inboxLoaded)) &&
     !mapCovered &&
     !anyModalOpen;
+  const eraClear = !mapCovered && !anyModalOpen && !introVisible && awaySettled;
+  const eraNext = nextOpening(eraPlan, now)?.at ?? 0;
+  useEffect(() => {
+    if (!eraClear || !kid || map.finalStandings) return;
+    const opened = unseenOpenings(safeStorage(), seasonId, eraPlan, gameNow());
+    if (!opened.length) return;
+    const t = window.setTimeout(() => {
+      markOpeningsSeen(safeStorage(), seasonId, gameNow());
+      setEraCard(opened);
+      nav.open('era');
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [eraClear, eraNext, eraPlan, kid, map.finalStandings, nav, seasonId]);
   const guideStep = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
   const advisorVisible = !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || rawAdvisorAction);
   useEffect(() => {
@@ -3248,10 +3293,7 @@ export function SeasonMapScreen({
               {...(expedition
                 ? {
                     defenceTrap: {
-                      open: resolveSeasonEra(
-                        gameNow() - map.season.startsAt,
-                        map.season.endsAt - map.season.startsAt,
-                      ).era.trapsAndRelicsOpen,
+                      open: eraOfSeason(map.season, gameNow()).era.trapsAndRelicsOpen,
                       charges: expedition.trapCharges,
                       onPlace: async (rId, trap) => {
                         await sendExpedition({ kind: 'place_trap', regionId: rId, trap });
@@ -3543,6 +3585,7 @@ export function SeasonMapScreen({
                 scoreV6: map.scoreV6 ?? null,
                 landmarks: !!map.landmarks,
                 decree: map.decree ?? null,
+                era: map.finalStandings ? [] : eraBlocks(map.season, now),
                 onClose: () => {
                   setDecreeOpen(false);
                   nav.close('decree');
@@ -3565,6 +3608,13 @@ export function SeasonMapScreen({
                 }),
                 ...(toast ? { toast } : {}),
               }}
+            />
+          )}
+          {eraCard && (
+            <PanelCanvas
+              mode="modal"
+              label="العصر الجديد"
+              model={eraSheet(eraCard, map.season, now, closeEra)}
             />
           )}
           {away && (
@@ -3773,10 +3823,7 @@ export function SeasonMapScreen({
                       politicsBusy || !chargeState.charges,
                     )
                   : ruinsSheet({
-                      eraState: resolveSeasonEra(
-                        gameNow() - map.season.startsAt,
-                        map.season.endsAt - map.season.startsAt,
-                      ),
+                      eraState: eraOfSeason(map.season, gameNow()),
                       charges: chargeState,
                       unlockedRelics: expedition.unlockedRelics,
                       selectedRelic: expedition.selectedRelic,

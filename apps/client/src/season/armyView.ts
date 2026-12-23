@@ -5,6 +5,7 @@
  * rules come from `@mamalik/shared` (`freeArmies.ts`) and the server answers every order.
  */
 import {
+  eraPeaceUntil,
   armyTotal,
   ownLandMoveMs,
   ownLandPath,
@@ -16,6 +17,7 @@ import {
   type SimCounts,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
+import { gameNow } from './gameClock.ts';
 import { marchTargets } from './marchView.ts';
 
 export type ArmyState = MapArmyView['status'];
@@ -64,12 +66,14 @@ export function moveTargets(map: SeasonMapView, a: MapArmyView): string[] {
 export function redirectTargets(map: SeasonMapView, army: MapArmyView, hostileOnly = false): string[] {
   if (!map.myKingdomId || !army.mine || army.status !== 'returning') return [];
   const owned = new Set(map.regions.filter((r) => r.ownerId === map.myKingdomId).map((r) => r.id));
+  const peace = eraPeaceUntil(map.season?.eraPlan, gameNow()) !== null;
   const roads = map.roads.map(([a, b]) => ({ a, b, crossesRiver: false }));
   const regions = map.regions.map((r) => ({ id: r.id, terrain: r.terrain ?? ('plains' as const) }));
   return map.regions
     .filter(
       (r) => r.fog !== 'unseen' && (owned.has(r.id) ? !hostileOnly && r.id !== army.targetRegionId : true),
     )
+    .filter((r) => !peace || !r.ownerId || owned.has(r.id))
     .filter((r) => redirectRoute(regions, roads, owned, army, r.id))
     .map((r) => r.id);
 }

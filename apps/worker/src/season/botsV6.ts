@@ -9,6 +9,7 @@ import {
   V6_TRAIN,
   V6_UNITS,
   planFormation,
+  eraPeaceUntil,
   unitsAtSeasonTime,
   v6BattleTerrain,
   type BattlePlanId,
@@ -177,6 +178,7 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
     for (const at of land) for (const next of adj.get(at) ?? []) if (owned.has(next)) land.add(next);
     return [...new Set([...land].flatMap((at) => adj.get(at) ?? []))].filter((t) => !owned.has(t));
   };
+  const peace = eraPeaceUntil(map.season.eraPlan, ctx.now()) !== null;
   const frontier = mine.flatMap((region) => {
     const targets = reach(region.id)
       .map((id) => byId.get(id))
@@ -185,6 +187,7 @@ export async function visitV6(ctx: Ctx, bot: Bot, env: V6Env): Promise<void> {
           !!t &&
           t.ownerId !== bot.kingdomId &&
           t.fog !== 'unseen' &&
+          !(t.ownerId && peace) &&
           !(t.ownerId && pactPartners.has(t.ownerId)),
       );
     return targets.length ? [{ region, targets }] : [];

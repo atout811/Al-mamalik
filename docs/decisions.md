@@ -1280,3 +1280,23 @@ Fitted by the main session, reported to him, not chosen by him: guardians of the
 ## 2026-12-23 · تاج الممالك
 
 Hesham approved option 4 for the mobile icon and splash. A gold crown with a turquoise jewel on burgundy, without letters, reappears on a council map beneath the Arabic title.
+
+## 2026-12-23 — Season eras redesigned: land, pacts, castle (owner decision)
+
+Hesham asked to redesign the eras because they were full of mistakes and outdated. He rejected a secret "who will win"
+vote and a travelling crown, then approved the castle as the end of the season ("اعتمد عصر القلعة"). This replaces the
+three eras of 2026-12-20 and the 2026-12-22 line that opened the castle with the second era.
+
+- **Land era (day 1):** no attacks between players. Each of a kingdom's first three neutral lands pays 3 points.
+- **Pact era (days 2-4):** war, Haddam and Balsam on day 2; traps and relics on day 3; nothing new on day 4. A day kept in
+  a defensive or full alliance pays 10 instead of 5. A plain non-aggression pact stays at 5.
+- **Castle era (the last 3 days):** the castle opens and the journal lists every alliance. Points, powers, the leader's
+  half share and the double last night stay as they were.
+- Everything opens at 09:00 Cairo. A season started at 15:00 or later gets one more day of the land era. 14 and 21 day
+  seasons have 2 and 3 land days; the castle era is always 3 days.
+- Only seasons started from now on; running seasons keep the older table.
+- Found and settled on the way: the third era opened nothing, eras could open in the middle of the night, and the extra
+  ruin charge for the lower half (2026-12-20) had never been connected. It is now, within the cap of 2 charges.
+
+Chosen by the main session: the countdown is on the map only in the 12 hours before an opening, and the full plan is in
+the season sheet, because players had complained that pinned season boxes cover the map.

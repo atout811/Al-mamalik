@@ -40,7 +40,8 @@ export type OverlayId =
   | 'aid'
   | 'pact'
   | 'decree'
-  | 'away';
+  | 'away'
+  | 'era';
 
 export type NavHistory = Pick<History, 'state' | 'go' | 'pushState' | 'replaceState'>;
 

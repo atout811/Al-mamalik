@@ -10,6 +10,8 @@ import {
   type MapViewRegion,
   type SeasonMapView,
 } from '@mamalik/shared';
+import { formatDeadline } from '../format.ts';
+import { gameNow } from './gameClock.ts';
 import { arDigits } from '../digits.ts';
 import { COLORS, kitText, Patch, type BannerColor } from '../ui/kit/index.ts';
 import type { Block, PanelModel } from '../ui/panel/blocks.ts';
@@ -145,6 +147,13 @@ function attackBlocks(
         size: 14,
       },
     );
+  else if (f.option.kind === 'era_peace')
+    out.push({
+      k: 'text',
+      text: `عصر الأرض: مفيش هجوم بين الممالك. الحرب بتفتح ${arDigits(formatDeadline(f.option.until, gameNow()))}.`,
+      tone: 'gold',
+      size: 14,
+    });
   else if (f.option.kind === 'armies_unavailable')
     out.push(
       {
