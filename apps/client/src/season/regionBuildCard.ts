@@ -932,6 +932,16 @@ function siteRowBlock(r: MapViewRegion, position: number, ui: RegionBuildUi): Bl
   };
 }
 
+/** Never a lone zero: beside Arabic letters the zero reads as a dot. */
+const buildersText = (who: string, lane: { active: number; maxActive: number }) => {
+  const free = lane.maxActive - lane.active;
+  return free <= 0
+    ? `كل ${who} شغالين`
+    : free >= lane.maxActive
+      ? `كل ${who} فاضيين`
+      : `بنّايين فاضيين ${arDigits(free)} من ${arDigits(lane.maxActive)}`;
+};
+
 /** Tab 1 ("الأرض والبناء"): slot buildings (top, with 2×2 empty-slot grid) + resource sites. */
 export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
   const lanes = ui.economy.lanes;
@@ -945,9 +955,9 @@ export function buildTabBlocks(r: MapViewRegion, ui: RegionBuildUi): Block[] {
           : null;
   const infoChips: { label: string }[] = [
     ...(landChip ? [{ label: landChip }] : []),
-    { label: `بنّايين شغالين ${arDigits(lanes.main.active)} من ${arDigits(lanes.main.maxActive)}` },
+    { label: buildersText('البنّايين', lanes.main) },
     ...(r.isCapital
-      ? [{ label: `بنّا العاصمة ${arDigits(lanes.capital.active)} من ${arDigits(lanes.capital.maxActive)}` }]
+      ? [{ label: lanes.capital.active < lanes.capital.maxActive ? 'بنّا العاصمة فاضي' : 'بنّا العاصمة شغال' }]
       : []),
   ];
 

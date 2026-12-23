@@ -1,6 +1,7 @@
 /**
- * Fixed 4-tab labeled bottom navigation bar on the season map:
- * الخريطة/العالم · جيوشي · الأخبار · المزيد (RTL order, >= 90x64 px touch targets at 360-430 px).
+ * Fixed 5-tab labeled bottom navigation bar on the season map:
+ * الخريطة · جيوشي · الديوان · الأخبار · المزيد (RTL order, >= 72x64 px touch targets at 360-430 px).
+ * الخريطة flies home; zooming out to the whole island is the round button on the map (`mapHomeUi.ts`).
  */
 import type Phaser from 'phaser';
 import { arDigits } from '../digits.ts';
@@ -8,7 +9,7 @@ import { COLORS, kitText, paintGlyph, Patch, setKitText, type GlyphName } from '
 import { NAV_ICONS } from '../ui/tsAssets.ts';
 import type { Block } from '../ui/panel/blocks.ts';
 
-export type BottomNavTab = 'map' | 'armies' | 'news' | 'more';
+export type BottomNavTab = 'map' | 'armies' | 'diwan' | 'news' | 'more';
 
 export const BOTTOM_NAV_H = 64;
 export const BOTTOM_NAV_MAX_W = 430;
@@ -23,10 +24,7 @@ export type BottomNavSlot = {
   h: number;
 };
 
-export function bottomNavGeometry(
-  screenW: number,
-  farZoom: boolean,
-): {
+export function bottomNavGeometry(screenW: number): {
   x: number;
   w: number;
   slots: BottomNavSlot[];
@@ -34,8 +32,9 @@ export function bottomNavGeometry(
   const w = Math.min(screenW, BOTTOM_NAV_MAX_W);
   const x = Math.round((screenW - w) / 2);
   const defs: readonly { id: BottomNavTab; label: string; glyph: GlyphName }[] = [
-    { id: 'map', label: farZoom ? 'أرضك' : 'العالم', glyph: 'map' },
+    { id: 'map', label: 'الخريطة', glyph: 'map' },
     { id: 'armies', label: 'جيوشي', glyph: 'armies' },
+    { id: 'diwan', label: 'الديوان', glyph: 'pacts' },
     { id: 'news', label: 'الأخبار', glyph: 'journal' },
     { id: 'more', label: 'المزيد', glyph: 'more' },
   ];
@@ -52,7 +51,6 @@ export function bottomNavGeometry(
 
 type BottomNavData = {
   active: BottomNavTab;
-  farZoom: boolean;
   warningCount: number;
   newsBadge: number;
   pushOff: boolean;
@@ -68,7 +66,6 @@ type BottomNavSlotHandle = {
   pushDot: Phaser.GameObjects.Arc | null;
   isOn: boolean;
   alarm: boolean;
-  labelText: string;
   badgeCount: number;
   pushOff: boolean;
 };
@@ -76,21 +73,20 @@ const bottomNavHandles = new WeakMap<Phaser.GameObjects.Container, BottomNavSlot
 
 export function bottomNavBlock(opts: {
   active: BottomNavTab;
-  farZoom: boolean;
   warningCount: number;
   newsBadge: number;
   pushOff: boolean;
   onTab: (tab: BottomNavTab) => void;
 }): Block {
-  const { active, farZoom, warningCount, newsBadge, pushOff, onTab } = opts;
-  const data: BottomNavData = { active, farZoom, warningCount, newsBadge, pushOff, onTab };
+  const { active, warningCount, newsBadge, pushOff, onTab } = opts;
+  const data: BottomNavData = { active, warningCount, newsBadge, pushOff, onTab };
   return {
     k: 'custom',
     h: BOTTOM_NAV_H,
     sig: 'bnav',
     data,
     draw: ({ scene, parent, w, latest }) => {
-      const geo = bottomNavGeometry(w, farZoom);
+      const geo = bottomNavGeometry(w);
       parent.add(new Patch(scene, 'table', geo.x - 6, 0, geo.w + 12, 92, 0.5));
       const trim = scene.add.graphics();
       trim.fillStyle(0xf2c14e, 1).fillRect(geo.x, 0, geo.w, 2.5);
@@ -179,7 +175,6 @@ export function bottomNavBlock(opts: {
           pushDot,
           isOn,
           alarm,
-          labelText: slot.label,
           badgeCount,
           pushOff,
         });
@@ -206,13 +201,6 @@ export function bottomNavBlock(opts: {
           sh.alarm = alarm;
           styleNavIcon(sh.icon, sh.slot, isOn, alarm);
           sh.label.setColor(alarm ? '#ff9b8f' : isOn ? COLORS.gold : COLORS.cream);
-        }
-        if (sh.slot.id === 'map') {
-          const nextLabel = d.farZoom ? 'أرضك' : 'العالم';
-          if (nextLabel !== sh.labelText) {
-            sh.labelText = nextLabel;
-            setKitText(sh.label, nextLabel);
-          }
         }
         if (sh.badgeDisc && sh.badgeNum) {
           const badgeCount = sh.slot.id === 'armies' ? d.warningCount : d.newsBadge;

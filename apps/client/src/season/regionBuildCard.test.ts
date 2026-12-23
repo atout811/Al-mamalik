@@ -129,7 +129,7 @@ describe('Unified Region Sheet & Zero-Scroll Trainer', () => {
     });
     const chips = blocks.find((b) => b.k === 'chips');
     const labels = chips && chips.k === 'chips' ? chips.items.map((c) => c.label) : [];
-    expect(labels).toContain('بنّايين شغالين ٠ من ٢');
+    expect(labels).toContain('كل البنّايين فاضيين');
     expect(labels.some((l) => l.startsWith('بنّا العاصمة'))).toBe(!!makeRegion(false).isCapital);
     expect(blocks.some((b) => b.k === 'text' && b.text.includes('غنى الأرض'))).toBe(true);
   });

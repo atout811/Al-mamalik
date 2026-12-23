@@ -180,7 +180,10 @@ export type PanelModel = {
 export type PanelSpot = {
   /** Changes when the guide moves on: the panel then scrolls to the control once. */
   key: string;
+  /** In `topBar`. */
   bar?: boolean;
+  /** In `bottomBar`. */
+  foot?: boolean;
   block: number;
   item?: number;
   part?: (w: number) => { x: number; y: number; w: number; h: number };

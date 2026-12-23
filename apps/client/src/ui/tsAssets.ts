@@ -267,6 +267,7 @@ const PAINTED_ICONS = '../ui/painted/icons';
 export const NAV_ICONS = {
   map: 'paint:nav:map',
   armies: 'paint:nav:armies',
+  diwan: 'paint:nav:diwan',
   news: 'paint:nav:news',
   more: 'paint:nav:more',
 } as const;

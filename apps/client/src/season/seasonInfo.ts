@@ -22,6 +22,28 @@ export function seasonMenuSubtitle(
   return pointsV6 === null || pointsV6 === undefined ? r : `${r} · ${arDigits(pointsV6)} نقطة`;
 }
 
+/** "باقي 5 أيام": whole days while two or more are left, then hours. */
+export function seasonLeftText(ms: number): string | null {
+  if (ms <= 0) return null;
+  const hours = Math.floor(ms / 3_600_000);
+  if (hours < 1) return 'باقي أقل من ساعة';
+  if (hours < 48) {
+    if (hours === 1) return 'باقي ساعة';
+    if (hours === 2) return 'باقي ساعتين';
+    return `باقي ${arDigits(hours)} ${hours <= 10 ? 'ساعات' : 'ساعة'}`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days === 2) return 'باقي يومين';
+  return `باقي ${arDigits(days)} ${days <= 10 ? 'أيام' : 'يوم'}`;
+}
+
+/** The chip on the map: "المركز 1 · باقي 5 أيام" (rank only while the room has a ranking). */
+export function seasonChipText(rank: number | null, msLeft: number): string | null {
+  const left = seasonLeftText(msLeft);
+  if (!left) return null;
+  return rank === null ? left : `المركز ${arDigits(rank)} · ${left}`;
+}
+
 /** One stored value per season: the last game day whose decree was announced. */
 export const decreeSeenKey = (seasonId: string) => `mamalik.decree-seen.${seasonId}`;
 

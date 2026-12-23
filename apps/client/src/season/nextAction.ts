@@ -89,9 +89,16 @@ export function computeNextAction(
     const emptyPos = (targetRegion.slots ?? []).findIndex(
       (s, pos) => !s.building && !slotEntry(economy, targetRegion.id, pos),
     );
+    const place = targetRegion.name ?? 'عاصمتك';
+    const full = totalSoldiers > 0 && stockNow(economy, now).some((s) => s.full);
     candidates.push({
       id: 'onboard:barracks',
-      text: `خطوة ${arDigits(1)}/${arDigits(3)}: ابني ثكنة في ${targetRegion.name ?? 'عاصمتك'} عشان تبدأ جيشك`,
+      // A kingdom that already has soldiers is not starting its army; a full store is what costs it now.
+      text: full
+        ? `المخزون مليان والإنتاج واقف: ابني ثكنة في ${place}`
+        : totalSoldiers > 0
+          ? `ابني ثكنة في ${place} عشان تدرّب جنود جديدة`
+          : `خطوة ${arDigits(1)}/${arDigits(3)}: ابني ثكنة في ${place} عشان تبدأ جيشك`,
       tone: 'gold',
       target: {
         kind: 'region',

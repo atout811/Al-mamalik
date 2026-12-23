@@ -897,7 +897,6 @@ describe('M3 Season Cards, everySecond Ticker & In-Place Patching', () => {
         blocks: [
           bottomNavBlock({
             active: tab,
-            farZoom,
             warningCount: 1,
             newsBadge: 2,
             pushOff: false,

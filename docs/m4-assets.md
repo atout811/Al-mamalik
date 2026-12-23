@@ -159,3 +159,8 @@ loudness (FFmpeg `volume`, `libmp3lame -q:a 4`), about 1.2 MB each. iPhones igno
 18 Ogg files in `apps/client/public/assets/sfx/` (`arrows` to `clash` at the end of `SFX`, 209 KB) are built by
 `tools/audio/build_battle_sfx.py` from Kenney CC0 recordings (impact-sounds, rpg-audio) layered with generated sound: fire, blast,
 wind, bow, horn and chime have no recording behind them. No other source. `apps/client/src/replayV6/ranksSound.ts` times them.
+
+## 2026-12-24 · Diwan tab icon
+
+`apps/client/public/assets/ui/painted/icons/nav-diwan.png` (96 px, a crown on a cushion) was made by Codex with OpenAI image
+generation in the style of `nav-armies.png` and `nav-news.png`, then trimmed and scaled. No external art pack.
