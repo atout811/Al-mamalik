@@ -1197,3 +1197,29 @@ Hesham asked for every player's colour to be distinct, saw the before and after 
 - Buildings take the same colour as the flag, for every player.
 - The symbol on the flag stays as the second cue.
 - This applies to every room once merged, whatever its size.
+
+## 2026-12-23 — Real rooms play the islands map, the castle and the towers (owner decision)
+
+Hesham authorized the live table and the merge and asked for new seasons to use all of it ("هنلعب المواسم الجديدة على
+الجزر والكباري وكل التغييرات الجديدة"). This closes every "real rooms keep the round map" line above:
+
+- Every season started from now on uses the islands map (kingdoms map below 10 players) with the castle and towers,
+  at every room size (`LIVE_SEASON`). A season that already started keeps its own map and rules.
+- The first-pass numbers stay as they are until seasons with friends show otherwise.
+
+## 2026-12-22 — Map look: green valley with dawn light (owner decision)
+
+Hesham tried the live map trial (`apps/client/look.html`) and said it looks good and can be adopted
+("شكله حلو، وحاسس ان انت ممكن تعتمده"). This sets the look the season map moves to, still painted Arabian Dawn:
+
+- Dense forests, mountain ridges and groves made of separate pieces; larger palaces and villages; long violet shadows
+  and warm light from the upper left; winding tracks; kingdom borders that follow the land; violet clouds as fog.
+- It must work on any generated map, so no single painted picture per map.
+- He finds today's soldiers far below this level and asked for them to be improved too. The new soldiers are a
+  candidate until he approves them.
+
+## 2026-12-22 — New soldier art approved, with smoother motion in all directions (owner decision)
+
+Hesham approved the seven repainted soldiers from the map look trial ("اعتمد وكمل باقي الحركة") and asked for the rest
+of their motions, better and smooth, in all directions. This replaces the 2026-12-18 finish (heavy dark outline, two
+views) and keeps its rules: chibi proportions, one role mark each, one team cloth, Mamluk clothing, no wizards.

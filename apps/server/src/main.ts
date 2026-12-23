@@ -2,9 +2,11 @@ import { buildApp } from './app.ts';
 import { supabaseVerifier } from './auth.ts';
 import { createPgDb } from './db.ts';
 import { readEnv } from './env.ts';
+import { LIVE_SEASON } from './services/seasonMap.ts';
 
 const env = readEnv();
 const app = buildApp({
+  ...LIVE_SEASON,
   db: createPgDb(env.DATABASE_URL),
   verifyToken: supabaseVerifier({ supabaseUrl: env.SUPABASE_URL, jwtSecret: env.SUPABASE_JWT_SECRET }),
   vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,

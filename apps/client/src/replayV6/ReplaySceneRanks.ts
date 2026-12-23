@@ -25,7 +25,14 @@ import { arDigits } from '../digits.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
 import { COLORS, kitText, kitToast, prepareKit, setKitText, WORLD, type ToastKind } from '../ui/kit/index.ts';
 import { play } from '../ui/sound.ts';
-import { drawDustPuff, drawRanksSquad, drawTerrainZones, preloadRanksAssets } from './ranksCanvas.ts';
+import {
+  addFallenSoldier,
+  drawDustPuff,
+  drawRanksSquad,
+  drawTerrainZones,
+  preloadRanksAssets,
+} from './ranksCanvas.ts';
+import { createFieldCanvas, fallenSoldiers, SoldierLayer } from './soldierArt.ts';
 import type { ResultCardV6 } from './resultV6.ts';
 
 export interface ReplaySceneRanksOpts {
@@ -62,9 +69,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private bw = 0;
   private bh = 0;
 
+  private soldiers!: SoldierLayer;
   private canvasTex?: Phaser.Textures.CanvasTexture;
   private ctx?: CanvasRenderingContext2D;
   private hudG!: Phaser.GameObjects.Graphics;
+  private barsG!: Phaser.GameObjects.Graphics;
   private atkCountTxt!: Phaser.GameObjects.Text;
   private defCountTxt!: Phaser.GameObjects.Text;
   private pauseTxt?: Phaser.GameObjects.Text;
@@ -125,12 +134,16 @@ export class ReplaySceneRanks extends Phaser.Scene {
     }
 
     const texKey = 'replay-ranks-canvas';
-    if (this.textures.exists(texKey)) this.textures.remove(texKey);
-    const tex = this.textures.createCanvas(texKey, 800, 1080);
+    this.soldiers = new SoldierLayer(
+      this,
+      { x: this.bx, y: this.by, scale: this.bw / BATTLE_SIM_RANKS.width },
+      this.dpr,
+      1.5,
+    );
+    const tex = createFieldCanvas(this, texKey);
     if (tex) {
       this.canvasTex = tex;
       this.ctx = tex.getContext();
-      this.ctx.scale(2, 2);
       this.add
         .image(this.bx + this.bw / 2, this.by + this.bh / 2, texKey)
         .setDisplaySize(this.bw, this.bh)
@@ -140,6 +153,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.add.graphics().setDepth(3).lineStyle(2, 0x8f6b3a, 1).strokeRect(this.bx, this.by, this.bw, this.bh);
 
     this.hudG = this.add.graphics().setDepth(30);
+    this.barsG = this.add.graphics().setDepth(31);
     this.createHud();
     this.createControls();
     this.renderFrame();
@@ -323,7 +337,9 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const shotAge = shotFrame ? Math.max(0, Math.min(1, (tick - shotFrame.tick) / 5)) : 1;
 
     c.clearRect(0, 0, BATTLE_SIM_RANKS.width, BATTLE_SIM_RANKS.height);
-    drawTerrainZones(c, log.terrain, false);
+    const ground = this.soldiers.ground;
+    this.soldiers.clear();
+    drawTerrainZones(ground, log.terrain, false);
 
     // Compute interpolated poses
     const poses = log.squads.map((meta, i) => {
@@ -362,6 +378,13 @@ export class ReplaySceneRanks extends Phaser.Scene {
       }
     }
 
+    if (!this.still) {
+      for (const f of fallenSoldiers(frames, lo, tick, BATTLE_SIM_RANKS.tickMs)) {
+        const meta = log.squads[f.squad];
+        if (meta) addFallenSoldier(this.soldiers, meta.unit, meta.side === 'attacker', f);
+      }
+    }
+
     let atkAlive = 0;
     let defAlive = 0;
 
@@ -374,11 +397,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
       const wet = inWaterRanks(p.x, p.y, log.terrain);
       if (wet) {
         const rip = this.still ? 0.45 : (this.simT / 850 + i * 0.27) % 1;
-        c.save();
-        c.strokeStyle = `rgba(176,244,255,${(1 - rip) * 0.72})`;
-        c.lineWidth = 1.6;
-        c.beginPath();
-        c.ellipse(
+        ground.save();
+        ground.strokeStyle = `rgba(176,244,255,${(1 - rip) * 0.72})`;
+        ground.lineWidth = 1.6;
+        ground.beginPath();
+        ground.ellipse(
           p.x,
           p.y + 4,
           squadWidthRanks({ count: p.n, rows: p.rows, angle: p.angle }) * 0.44 + rip * 10,
@@ -387,8 +410,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
           0,
           Math.PI * 2,
         );
-        c.stroke();
-        c.restore();
+        ground.stroke();
+        ground.restore();
       }
 
       if (!this.still && p.moving && p.meta.unit === 'cavalry') {
@@ -398,25 +421,25 @@ export class ReplaySceneRanks extends Phaser.Scene {
         for (let k = 0; k < 4; k++) {
           const dp = (this.simT / 420 + k / 4) % 1;
           drawDustPuff(
-            c,
+            ground,
             p.x - dx * (12 + dp * 18) + dy * (k % 2 ? 5 : -5),
             p.y - dy * (12 + dp * 18) - dx * (k % 2 ? 5 : -5),
             dp,
           );
         }
         if (p.charging) {
-          c.save();
-          c.strokeStyle = 'rgba(255,224,120,0.72)';
-          c.lineWidth = 1.6;
+          ground.save();
+          ground.strokeStyle = 'rgba(255,224,120,0.72)';
+          ground.lineWidth = 1.6;
           for (const off of [-9, 0, 9]) {
             const sx = p.x - dx * 15 + dy * off;
             const sy = p.y - dy * 15 - dx * off;
-            c.beginPath();
-            c.moveTo(sx, sy);
-            c.lineTo(sx - dx * 16, sy - dy * 16);
-            c.stroke();
+            ground.beginPath();
+            ground.moveTo(sx, sy);
+            ground.lineTo(sx - dx * 16, sy - dy * 16);
+            ground.stroke();
           }
-          c.restore();
+          ground.restore();
         }
       }
 
@@ -425,7 +448,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
       const clip = isHit ? 'hit' : isAct ? 'attack' : p.moving ? 'walk' : 'idle';
 
       drawRanksSquad({
-        scene: this,
+        soldiers: this.soldiers,
         c,
         unit: p.meta.unit,
         count: p.n,
@@ -543,6 +566,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
       c.restore();
     }
 
+    this.soldiers.flush();
     this.canvasTex.refresh();
 
     // Update top live headcount & strength bars
@@ -552,14 +576,16 @@ export class ReplaySceneRanks extends Phaser.Scene {
     const barY = 33;
     const atkStart = Math.max(1, log.summary.attacker.start);
     const defStart = Math.max(1, log.summary.defender.start);
-    this.hudG.fillStyle(0x150e08, 1);
-    this.hudG.fillRoundedRect(54, barY, barW, 10, 5);
-    this.hudG.fillRoundedRect(this.w - 54 - barW, barY, barW, 10, 5);
-    this.hudG.fillStyle(SIDE_COLOR.attacker, 1);
-    this.hudG.fillRoundedRect(54, barY, barW * (atkAlive / atkStart), 10, 5);
+    // Redrawn every frame, so it must start empty: without this the battle slowed down more with every second.
+    this.barsG.clear();
+    this.barsG.fillStyle(0x150e08, 1);
+    this.barsG.fillRoundedRect(54, barY, barW, 10, 5);
+    this.barsG.fillRoundedRect(this.w - 54 - barW, barY, barW, 10, 5);
+    this.barsG.fillStyle(SIDE_COLOR.attacker, 1);
+    this.barsG.fillRoundedRect(54, barY, barW * (atkAlive / atkStart), 10, 5);
     const defW = barW * (defAlive / defStart);
-    this.hudG.fillStyle(SIDE_COLOR.defender, 1);
-    this.hudG.fillRoundedRect(this.w - 54 - defW, barY, defW, 10, 5);
+    this.barsG.fillStyle(SIDE_COLOR.defender, 1);
+    this.barsG.fillRoundedRect(this.w - 54 - defW, barY, defW, 10, 5);
   }
 
   private drawEventPills(c: CanvasRenderingContext2D, events: readonly CombatRanksEvent[], tick: number) {

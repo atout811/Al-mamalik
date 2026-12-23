@@ -120,7 +120,7 @@ export interface AppDeps {
   readonly makeMap?: MapMaker;
   /** Opt-in integration/playtest only until the staged clash activation gates pass. */
   readonly dailyClash?: boolean;
-  /** Trial (2026-12-22): new seasons get the castle and towers instead of the old key sites. */
+  /** New seasons get the castle and towers instead of the old key sites. Real rooms: `LIVE_SEASON`. */
   readonly landmarks?: boolean;
   readonly mapSeed?: () => string;
   /** Secret battle seeds (tests inject a fixed one). */

@@ -40,6 +40,7 @@ import { guideHand, tapHand } from '../ui/kit/guideSpot.ts';
 import { play } from '../ui/sound.ts';
 import { loadTsAssets, registerTsAnimations } from '../ui/tsAssets.ts';
 import { loadCharacterArt } from './characterArt.ts';
+import { createFieldCanvas, SoldierLayer } from '../replayV6/soldierArt.ts';
 import { drawFighterToken } from './fighterToken.ts';
 import {
   drawRanksSquad,
@@ -145,6 +146,7 @@ export class FormationSceneRanks extends Phaser.Scene {
   private bh = 0;
 
   private arenaImg?: Phaser.GameObjects.Image | undefined;
+  private soldiers?: SoldierLayer | undefined;
   private canvasTex?: Phaser.Textures.CanvasTexture | undefined;
   private canvasImg?: Phaser.GameObjects.Image | undefined;
   private ctx?: CanvasRenderingContext2D | undefined;
@@ -201,12 +203,10 @@ export class FormationSceneRanks extends Phaser.Scene {
     this.h = this.scale.height / this.dpr;
 
     const texKey = 'formation-ranks-canvas';
-    if (this.textures.exists(texKey)) this.textures.remove(texKey);
-    const tex = this.textures.createCanvas(texKey, 800, 1080);
+    const tex = createFieldCanvas(this, texKey);
     if (tex) {
       this.canvasTex = tex;
       this.ctx = tex.getContext();
-      this.ctx.scale(2, 2);
     }
 
     this.input.on('pointerdown', this.onDown, this);
@@ -483,6 +483,13 @@ export class FormationSceneRanks extends Phaser.Scene {
       fb.fillStyle(0x526b36, 1).fillRect(this.bx, this.by, this.bw, this.bh);
     }
 
+    this.soldiers = new SoldierLayer(
+      this,
+      { x: this.bx, y: this.by, scale: this.bw / BATTLE_SIM_RANKS.width },
+      this.dpr,
+      1.5,
+    );
+    for (const o of this.soldiers.objects) this.addUi(o);
     if (this.canvasTex) {
       this.canvasImg = this.add
         .image(this.bx + this.bw / 2, this.by + this.bh / 2, this.canvasTex.key)
@@ -1028,32 +1035,36 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   private redrawField() {
     const c = this.ctx;
-    if (!c || !this.canvasTex) return;
+    const soldiers = this.soldiers;
+    if (!c || !this.canvasTex || !soldiers) return;
     const terrain = this.opts.terrain();
     const { xMin, xMax } = BATTLE_SIM_RANKS.terrains[terrain];
 
     c.clearRect(0, 0, BATTLE_SIM_RANKS.width, BATTLE_SIM_RANKS.height);
+    // What lies on the ground, under the soldiers.
+    const ground = soldiers.ground;
+    soldiers.clear();
 
     // Top enemy half vs bottom player deploy half tint
-    c.fillStyle = 'rgba(133,35,15,0.12)';
-    c.fillRect(xMin, 0, xMax - xMin, 270);
-    c.fillStyle = 'rgba(0,101,97,0.08)';
-    c.fillRect(xMin, 270, xMax - xMin, 270);
+    ground.fillStyle = 'rgba(133,35,15,0.12)';
+    ground.fillRect(xMin, 0, xMax - xMin, 270);
+    ground.fillStyle = 'rgba(0,101,97,0.08)';
+    ground.fillRect(xMin, 270, xMax - xMin, 270);
 
-    drawTerrainZones(c, terrain, true);
+    drawTerrainZones(ground, terrain, true);
 
     // Midfield border line
-    c.fillStyle = '#75422f';
-    c.fillRect(xMin, 269, xMax - xMin, 2);
-    c.fillStyle = '#ffebad';
-    for (let x = xMin; x < xMax; x += 14) c.fillRect(x, 269, Math.min(8, xMax - x), 2);
+    ground.fillStyle = '#75422f';
+    ground.fillRect(xMin, 269, xMax - xMin, 2);
+    ground.fillStyle = '#ffebad';
+    for (let x = xMin; x < xMax; x += 14) ground.fillRect(x, 269, Math.min(8, xMax - x), 2);
 
     // Optional revealed Ruin enemy preview on top half (mirrored 180° from defender own-frame)
     const enemy = this.opts.enemyPreview?.();
     if (enemy) {
       for (const g of enemy.squads) {
         drawRanksSquad({
-          scene: this,
+          soldiers,
           c,
           unit: g.unit,
           count: g.count,
@@ -1075,7 +1086,7 @@ export class FormationSceneRanks extends Phaser.Scene {
       }
       if (enemy.trap) {
         drawTrapMarker(
-          c,
+          ground,
           enemy.trap,
           BATTLE_SIM_RANKS.width - enemy.trap.x,
           BATTLE_SIM_RANKS.height - enemy.trap.y,
@@ -1085,59 +1096,59 @@ export class FormationSceneRanks extends Phaser.Scene {
       }
     } else {
       // Subtle enemy side label
-      c.save();
-      c.direction = 'rtl';
-      c.fillStyle = 'rgba(38,20,14,0.68)';
-      c.beginPath();
-      c.roundRect(142, 18, 116, 22, 6);
-      c.fill();
-      c.fillStyle = '#ffc5b8';
-      c.font = 'bold 11px Cairo, sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText('جهة العدو', 200, 29.5);
-      c.restore();
+      ground.save();
+      ground.direction = 'rtl';
+      ground.fillStyle = 'rgba(38,20,14,0.68)';
+      ground.beginPath();
+      ground.roundRect(142, 18, 116, 22, 6);
+      ground.fill();
+      ground.fillStyle = '#ffc5b8';
+      ground.font = 'bold 11px Cairo, sans-serif';
+      ground.textAlign = 'center';
+      ground.textBaseline = 'middle';
+      ground.fillText('جهة العدو', 200, 29.5);
+      ground.restore();
     }
 
     // Own placed defence trap (draggable in midfield strip y: 200..300)
     const trap = this.opts.trapState?.().current;
     if (trap) {
       const z = LOADOUT_V12.trapZoneRanks;
-      c.save();
-      c.strokeStyle = 'rgba(242,193,78,0.40)';
-      c.lineWidth = 1.2;
-      c.setLineDash([4, 4]);
-      c.strokeRect(
+      ground.save();
+      ground.strokeStyle = 'rgba(242,193,78,0.40)';
+      ground.lineWidth = 1.2;
+      ground.setLineDash([4, 4]);
+      ground.strokeRect(
         Math.max(xMin, z.xMin),
         z.yMin,
         Math.min(xMax, z.xMax) - Math.max(xMin, z.xMin),
         z.yMax - z.yMin,
       );
-      c.restore();
-      drawTrapMarker(c, trap, trap.x, trap.y, this.drag?.kind === 'trap', false);
+      ground.restore();
+      drawTrapMarker(ground, trap, trap.x, trap.y, this.drag?.kind === 'trap', false);
     }
 
     // Protect dashed lines
-    c.save();
-    c.strokeStyle = 'rgba(255,234,154,0.55)';
-    c.lineWidth = 2;
-    c.setLineDash([5, 4]);
+    ground.save();
+    ground.strokeStyle = 'rgba(255,234,154,0.55)';
+    ground.lineWidth = 2;
+    ground.setLineDash([5, 4]);
     this.draft.squads.forEach((s) => {
       if (typeof s.order !== 'object') return;
       const ward = this.draft.squads[s.order.protect];
       if (!ward) return;
-      c.beginPath();
-      c.moveTo(s.x, s.y);
-      c.lineTo(ward.x, ward.y);
-      c.stroke();
+      ground.beginPath();
+      ground.moveTo(s.x, s.y);
+      ground.lineTo(ward.x, ward.y);
+      ground.stroke();
     });
-    c.restore();
+    ground.restore();
 
     // Player squads
     const levels = this.opts.levels();
     this.draft.squads.forEach((s, idx) => {
       drawRanksSquad({
-        scene: this,
+        soldiers,
         c,
         unit: s.unit,
         count: s.count,
@@ -1214,6 +1225,7 @@ export class FormationSceneRanks extends Phaser.Scene {
       }
     }
 
+    soldiers.flush();
     this.canvasTex.refresh();
   }
 }
