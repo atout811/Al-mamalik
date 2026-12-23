@@ -7,7 +7,7 @@
 ### Checkout and state
 
 - **2026-12-23 · Private messages between players (owner request, GDD §10; branch `feat/private-messages`, worktree `../Al-Mamalik-messages`, from c9531f3; merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-private-messages`):**
-  - **Server:** `services/messages.ts`, four routes under `/rooms/:roomId/messages`, table `private_messages` (`20261223200000_private_messages.sql`, RLS on, no policy). Applied to the live database before the push and read back; no season was active. Not applied to the dev project.
+  - **Server:** `services/messages.ts`, four routes under `/rooms/:roomId/messages`, table `private_messages` (`20261223200000_private_messages.sql`, RLS on, no policy). Applied to the live database before the push and read back; no season was active. Released as 4e5790c: CI passed, the public site serves the patch note and the live messages route answers 401 without sign-in. No message has been sent on the live site yet. Not applied to the dev project.
   - **Client:** "الرسايل" is the fourth tab of الأخبار (`season/newsTabs.ts`, shared by the four sheets), with `messagesCard.ts` and `useMessages.ts`; "رسالة خاصة" on a rival's region card; `/?chat=<kingdom>` from the push. Looks for new messages every 20 s, every 4 s in an open conversation.
   - **Panel kit:** `bottomBar`, `stickToEnd`, a `bubble` block, an input with a button beside it, even chips with a count. The bubble is in `docs/visual-language.md`, approved by the owner with the release.
   - **Fixed on the way:** a tap on a native input also pressed the game bar hidden under it (Phaser listens on the window), which opened a region card behind the sheet (`PanelCanvas.tsx`).
