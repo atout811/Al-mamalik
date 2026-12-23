@@ -6,6 +6,12 @@
 
 ### Checkout and state
 
+- **2026-12-23 · Painted battle effects in the replay (owner request; branch `feat/battle-effects`, worktree `../Al-Mamalik-effects`, from 9e82e14; patch note `2026-12-23-battle-effects`; merged into `codex/deploy-playtest` on the owner's word):**
+  - **Client only:** `replayV6/ranksFx.ts` draws arrows (team-coloured feathers, gold when aimed, blue when mirrored, some stay in the ground), Shoela's fire pots, charge, brace, breach, healing, shield wall, sandstorm and the three traps from one picture, `assets/v6/battle-fx.webp` (543 KB). The code-drawn versions in `ReplaySceneRanks.ts` and `ranksSprites.ts` are gone. Soldier art is unchanged.
+  - **Also:** first two ranks are thrown back by a charge or a burst; short ground shake; no word over charge, burst, breach, trap, shield wall and victory call; "التفاف" once per squad; the large buff or trap picture sits above the field when there is room (not at 360x640).
+  - **Checked:** client 1,223 tests, typecheck, ESLint, prettier. Headless Edge recordings at 390x844: all three traps on plain, plus forest, river, reduced motion, and mountain at 360x640; the three trap battles have the same events and winner as the live version. If the picture fails to load the battle plays without effects. Script time per frame about 0.8 to 1.1 ms against 0.7 to 0.8 before, on this computer.
+  - **Open:** real phone (smoothness above all); new effects have no sounds of their own. Video: `~/Downloads/Mamalik-Effects/Effects-Game.mp4`.
+
 - **2026-12-23 · Calmer notifications (owner decision, `docs/decisions.md`, GDD §13; branch `feat/calm-notifications`, worktree `../Al-Mamalik-notifications`, from 58ca509; patch note `2026-12-23-calm-push`; merged into `codex/deploy-playtest` on the owner's word):**
   - **Rules:** `packages/shared/src/config/push.ts` per kind; `apps/server/src/services/pushPlan.ts` (pure) decides send, group, hold or skip; `push.ts` drains per player. Every `enqueuePush` names its `kind`; `enqueueIdle` fires when nothing is left to build or train.
   - **Ally warning:** `warnDefensiveAllies` now runs in every season, not only daily-clash ones.

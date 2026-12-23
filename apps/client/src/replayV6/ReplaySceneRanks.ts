@@ -24,8 +24,6 @@ import {
   type CombatRanksLog,
   type RanksEventKind,
   type V6xType,
-  type KitTrap,
-  type KitTrapId,
 } from '@mamalik/shared';
 import { arDigits } from '../digits.ts';
 import { drawOnTimers, markDirty } from '../ui/gameLife.ts';
@@ -62,6 +60,7 @@ import {
   makeFxTextures,
   type PillStyle,
 } from './ranksSprites.ts';
+import { knockBack, preloadRanksFx, RanksFx } from './ranksFx.ts';
 import {
   FEET,
   facingOf,
@@ -98,16 +97,8 @@ const OX = 20_000;
 const MAX_CORPSES = 40;
 const CORPSE_HOLD = 60;
 const CORPSE_FADE = 30;
-const MAX_ARROWS = 110;
-const MAX_POTS = 12;
-const ARROWS_PER_VOLLEY = 24;
-/** Ticks a volley stays visible (flight plus the splash or glow where it lands). */
-const SHOT_LIFE = 9;
-const FLIGHT = 4.2;
 const PILL_TICKS = 14;
 const WALL_TICKS = 25;
-const BREACH_TICKS = 12;
-const POT_BURST_TICKS = 12;
 /** Side of a soldier's cell on the 400-wide field, and how far below their slot the feet stand. */
 const SOLDIER_SIZE = { foot: 29, cavalry: 34 } as const;
 const SOLDIER_DROP = 7;
@@ -133,6 +124,15 @@ const EVENT_STYLE: Partial<Record<RanksEventKind, PillStyle & { text: string; ri
   potburst: { text: 'الجرار ولّعت فيهم', fg: '#fff5eb', bg: '#d2491a', ring: 0xff9138 },
 };
 
+/** Events whose painted effect says it better than a word would. */
+const SHOWN_NOT_SAID: ReadonlySet<RanksEventKind> = new Set([
+  'charge',
+  'potburst',
+  'breach',
+  'kittrap',
+  'shieldwall',
+]);
+
 /** The picture and name shown large the first time a buff, trap or preparation acts. */
 const kitMoment = (e: CombatRanksEvent): { icon: BuffIcon; name: string } | null => {
   if (e.prep) return { icon: PREP_ICON[e.prep], name: BATTLE_KIT.preps[e.prep].nameAr };
@@ -143,12 +143,6 @@ const kitMoment = (e: CombatRanksEvent): { icon: BuffIcon; name: string } | null
   if (e.kind !== 'buff') return null;
   const id = e.buff ?? 'victory_call';
   return { icon: BUFF_ICON[id], name: BATTLE_KIT.buffs[id].nameAr };
-};
-/** Traps that wait in the ground: each has its own colour. */
-const TRAP_LOOK: Readonly<Record<KitTrapId, { fill: number; line: number }>> = {
-  fire_trench: { fill: 0x3c180a, line: 0xff9138 },
-  sand_pit: { fill: 0x5e4320, line: 0xf0cf8a },
-  wood_stakes: { fill: 0x3a2a18, line: 0xd9a766 },
 };
 /** Ticks the large picture stays; the first ones run in slow motion. */
 const MOMENT_TICKS = 13;
@@ -229,14 +223,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private battleCam!: Phaser.Cameras.Scene2D.Camera;
   private world!: Phaser.GameObjects.Layer;
   private rings!: Pool;
-  private dots!: Pool;
-  private shields!: Pool;
+  private fx!: RanksFx;
+  private shaken = false;
   private fxG!: Phaser.GameObjects.Graphics;
   private squads: SquadView[] = [];
   private corpses: Phaser.GameObjects.Image[] = [];
-  private arrows: Phaser.GameObjects.Image[] = [];
-  private pots: Phaser.GameObjects.Image[] = [];
-  private glows: Phaser.GameObjects.Image[] = [];
   private pills: Phaser.GameObjects.Image[] = [];
   private timeline!: CasualtyTimeline;
   /** Squads that appeared this frame: their men stand in place at once. */
@@ -267,9 +258,6 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private moments: { at: number; icon: BuffIcon; name: string }[] = [];
   private momentArt: { img: Phaser.GameObjects.Image; txt: Phaser.GameObjects.Text }[] = [];
   private mirrorAt = -999;
-  private trenchAt = -999;
-  private trenchG?: Phaser.GameObjects.Graphics;
-  private flames: Phaser.GameObjects.Image[] = [];
   private horns: Phaser.GameObjects.Image[] = [];
   private bannerImg?: Phaser.GameObjects.Image;
 
@@ -282,6 +270,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
   preload() {
     preloadRanksAssets(this, this.opts.log.terrain, false);
+    preloadRanksFx(this);
     if (this.opts.log.kit) loadBuffIcons(this);
     preloadReplaySoldiers(
       this,
@@ -343,26 +332,16 @@ export class ReplaySceneRanks extends Phaser.Scene {
   private createKit() {
     const { log } = this.opts;
     this.moments = [];
-    this.flames = [];
     this.horns = [];
-    this.mirrorAt = this.trenchAt = -999;
+    this.mirrorAt = -999;
     if (!log.kit) return;
     for (const e of log.events) {
       const m = kitMoment(e);
       if (!m || this.moments.some((o) => o.icon === m.icon)) continue;
       this.moments.push({ at: e.tick, ...m });
       if (m.icon === 'mirror') this.mirrorAt = e.tick;
-      if (e.kind === 'kittrap') this.trenchAt = e.tick;
     }
     this.slowAt = [...this.slowAt, ...this.moments.filter((m) => m.icon !== 'drum').map((m) => m.at + 3)];
-    if (log.kit.trap) {
-      this.trenchG = this.put(new Phaser.GameObjects.Graphics(this, { x: OX, y: 0 })).setDepth(1.55);
-      // Every third flame is a small bright core over the orange ones.
-      this.flames = Array.from({ length: log.kit.trap.id === 'fire_trench' ? 42 : 0 }, (_, k) => {
-        const f = this.sprite('ranks-fx-fire', k % 3 ? 4.2 : 4.3);
-        return k % 3 ? f : f.setBlendMode(Phaser.BlendModes.ADD).setTint(0xffe07a);
-      });
-    }
     if (log.kit.attackerPrep === 'rally_banner') this.bannerImg = this.sprite(buffIconKey('banner'), 6.6);
     this.horns = Array.from({ length: 4 }, () => this.sprite(buffIconKey('horn'), 6.5));
     this.momentArt = this.moments.map((m) => ({
@@ -376,44 +355,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
     }));
   }
 
-  /** Battle kit: the trap, the sandstorm, the shining army, the squads the horn called, and the large picture. */
+  /** Battle kit: the shining army, the squads the horn called, and the large picture. */
   private drawKit(tick: number, fx: Phaser.GameObjects.Graphics) {
-    const { log, viewer } = this.opts;
+    const { log } = this.opts;
     if (!log.kit) return;
     const over = this.mode === 'end';
-    const trap = log.kit.trap;
-    const g = this.trenchG;
-    if (trap && g && trap.id !== 'fire_trench') this.drawGroundTrap(g, trap, tick, over);
-    if (trap && g && trap.id === 'fire_trench') {
-      const { width, depth, ticks } = BATTLE_KIT.traps.fire_trench;
-      const x = log.width - trap.x;
-      const y = log.height - trap.y;
-      const age = tick - this.trenchAt;
-      const lit = age >= 0 && this.trenchAt >= 0;
-      g.clear();
-      if (lit) {
-        g.fillStyle(0x24110a, 0.75).fillRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
-        if (age < ticks && !over) g.fillStyle(0xff7a1c, 0.28).fillEllipse(x, y, width + 34, depth + 34);
-      } else if (viewer === 'defender') {
-        g.fillStyle(0x3c180a, 0.45).fillRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
-        g.lineStyle(1.5, 0xff9138, 0.7).strokeRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
-      }
-      const power = Math.min(1, age / 3, (ticks - age) / 12);
-      this.flames.forEach((f, k) => {
-        const on = lit && age < ticks && !over && power > 0;
-        f.setVisible(on);
-        if (!on) return;
-        const core = k % 3 ? 1 : 0.6;
-        const p = this.still ? 0.4 : (tick / (5 + hash01(k, 1, 7) * 4) + hash01(k, 2, 7)) % 1;
-        f.setPosition(OX + x + (hash01(k, 3, 7) - 0.5) * width, y + (hash01(k, 4, 7) - 0.5) * depth - p * 20)
-          .setScale(
-            ((22 - p * 14) / 32 / FX_RES) * power * core,
-            ((40 - p * 14) / 32 / FX_RES) * power * core,
-          )
-          .setAlpha(1 - p * 0.75);
-      });
-    }
-    this.drawStorm(tick, fx, over);
     const stood = log.events.find((e) => e.buff === 'steadfast');
     const rock = stood && this.squads[stood.target ?? -1];
     if (rock && rock.n > 0 && !over && tick >= stood.tick) {
@@ -450,7 +396,12 @@ export class ReplaySceneRanks extends Phaser.Scene {
         if (s.side !== 'attacker' || s.n <= 0) continue;
         const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 10 + beat * 22;
         const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 14 + beat * 22;
-        fx.lineStyle(2.5, 0xffb347, 1 - beat).strokeEllipse(s.x, s.y - 2, w, h);
+        fx.lineStyle(2, 0xffb347, (1 - beat) * Math.max(0, 0.7 - tick / 24)).strokeEllipse(
+          s.x,
+          s.y - 2,
+          w,
+          h,
+        );
       }
     }
     const rallied = log.events.find((e) => e.prep === 'rally_banner');
@@ -476,9 +427,9 @@ export class ReplaySceneRanks extends Phaser.Scene {
       horn += 1;
       const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 24;
       const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 28;
-      const beat = this.still ? 0.5 : (tick % 8) / 8;
-      fx.lineStyle(3, 0xffd34e, 0.95).strokeEllipse(s.x, s.y - 2, w, h);
-      fx.lineStyle(2, 0xffe9a0, 1 - beat).strokeEllipse(s.x, s.y - 2, w + beat * 26, h + beat * 26);
+      // The ring only announces the call; the horn stays for as long as it lasts.
+      const fresh = 0.95 - (tick - e.tick) / 12;
+      if (fresh > 0) fx.lineStyle(2.4, 0xffd34e, fresh).strokeEllipse(s.x, s.y - 2, w, h);
       img
         .setPosition(OX + s.x + w / 2 - 4, s.y - h / 2 - 6)
         .setDisplaySize(26, 26)
@@ -489,8 +440,11 @@ export class ReplaySceneRanks extends Phaser.Scene {
     // Two can act at the same moment (first shot and first step on the trench): they stand side by side.
     const live = this.moments.filter((m) => !over && tick >= m.at && tick < m.at + MOMENT_TICKS);
     const gap = Math.min(150, this.w / Math.max(1, live.length));
-    const size = live.length > 2 ? 72 : 104;
-    const y = this.by + Math.min(120, this.bh * 0.2);
+    // Above the field when the screen leaves room there, so the picture never hides what it announces.
+    const room = this.by - HEADER;
+    const above = room >= 84;
+    const size = above ? Math.min(96, room - 36) : live.length > 2 ? 64 : 84;
+    const y = above ? HEADER + 2 + size / 2 : this.by + Math.min(120, this.bh * 0.2);
     this.moments.forEach((m, k) => {
       const { img, txt } = nth(this.momentArt, k);
       const slot = live.indexOf(m);
@@ -505,83 +459,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
         .setPosition(x, y)
         .setDisplaySize(size * pop, size * pop)
         .setAlpha(alpha);
-      txt.setPosition(x, y + size * 0.5 + 18).setAlpha(alpha);
-    });
-  }
-
-  /** The sand pit and the stakes: seen by the defender while they wait, and by everyone once they act. */
-  private drawGroundTrap(g: Phaser.GameObjects.Graphics, trap: KitTrap, tick: number, over: boolean) {
-    const { log, viewer } = this.opts;
-    const { width, depth } = BATTLE_KIT.traps[trap.id];
-    const look = TRAP_LOOK[trap.id];
-    const x = log.width - trap.x;
-    const y = log.height - trap.y;
-    const age = tick - this.trenchAt;
-    const sprung = this.trenchAt >= 0 && age >= 0;
-    g.clear();
-    if (!sprung && viewer !== 'defender') return;
-    if (trap.id === 'sand_pit') {
-      g.fillStyle(look.fill, sprung ? 0.85 : 0.4).fillEllipse(x, y, width, depth + 14);
-      g.lineStyle(1.8, look.line, sprung ? 0.95 : 0.6).strokeEllipse(x, y, width, depth + 14);
-      if (!sprung) return;
-      const active = age < BATTLE_KIT.traps.sand_pit.ticks && !over;
-      // Rings run to the middle while the pit pulls.
-      for (let k = 0; k < 4; k++) {
-        const p = active && !this.still ? 1 - ((tick / 14 + k / 4) % 1) : (k + 1) / 5;
-        g.lineStyle(2, 0xe8c27a, active ? 0.85 * p + 0.1 : 0.3).strokeEllipse(
-          x,
-          y,
-          width * p,
-          (depth + 14) * p,
-        );
-      }
-      return;
-    }
-    if (!sprung) g.fillStyle(look.fill, 0.35).fillRoundedRect(x - width / 2, y - depth / 2, width, depth, 8);
-    const rise = sprung ? (this.still ? 1 : Math.min(1, (age + 1) / 3)) : 0.35;
-    const n = 15;
-    for (let k = 0; k < n; k++) {
-      const sx = x - width / 2 + ((k + 0.5) / n) * width;
-      const sy = y + (k % 2 ? 5 : -3);
-      const len = 24 * rise;
-      const lean = (hash01(k, 5, 9) - 0.5) * 6;
-      g.lineStyle(5, 0x2b1a0c, sprung ? 0.95 : 0.6).lineBetween(sx, sy + 3, sx + lean, sy - len);
-      g.lineStyle(3, look.line, sprung ? 1 : 0.6).lineBetween(sx, sy + 3, sx + lean, sy - len);
-      g.lineStyle(2, 0xfff0cf, sprung ? 1 : 0.6).lineBetween(
-        sx + lean * 0.75,
-        sy - len * 0.75,
-        sx + lean,
-        sy - len,
-      );
-    }
-  }
-
-  /** Sand blowing across the attacking army while nobody can shoot it. */
-  private drawStorm(tick: number, fx: Phaser.GameObjects.Graphics, over: boolean) {
-    const { log } = this.opts;
-    const start = log.events.find((e) => e.buff === 'sandstorm');
-    const { ticks } = BATTLE_KIT.buffs.sandstorm;
-    if (!start || over || tick < start.tick || tick >= start.tick + ticks) return;
-    const power = Math.min(1, (tick - start.tick + 2) / 5, (start.tick + ticks - tick) / 8);
-    this.squads.forEach((s, i) => {
-      if (s.side !== 'attacker' || s.n <= 0) return;
-      const w = squadWidthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 54;
-      const h = squadDepthRanks({ count: s.n, rows: s.rows, angle: s.angle }) + 50;
-      fx.fillStyle(0xd9a85a, 0.26 * power).fillEllipse(s.x, s.y - 6, w, h);
-      fx.fillStyle(0xf1d08c, 0.16 * power).fillEllipse(s.x, s.y - 10, w * 0.72, h * 0.7);
-      for (let k = 0; k < 18; k++) {
-        const p = this.still ? hash01(i, k, 11) : (tick / (9 + hash01(i, k, 12) * 8) + hash01(i, k, 11)) % 1;
-        const v = (hash01(i, k, 13) - 0.5) * 0.95;
-        const reach = Math.sqrt(Math.max(0, 1 - 4 * v * v)) * w * 0.55;
-        const x = s.x - reach + p * reach * 2;
-        const y = s.y - 6 + v * h + Math.sin((p + hash01(i, k, 14)) * 6.28) * 3;
-        const len = 10 + hash01(i, k, 15) * 16;
-        fx.lineStyle(
-          k % 3 ? 1.6 : 3,
-          k % 2 ? 0xffe6b0 : 0xc78f43,
-          power * Math.sin(p * Math.PI) * 0.9,
-        ).lineBetween(x - len / 2, y, x + len / 2, y - 1.5);
-      }
+      txt.setPosition(x, y + size * 0.5 + (above ? 15 : 18)).setAlpha(alpha);
     });
   }
 
@@ -634,8 +512,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
 
     makeFxTextures(this);
     this.rings = new Pool(() => this.sprite('ranks-fx-ring', 1.5), 48);
-    this.dots = new Pool(() => this.sprite('ranks-fx-dot', 1.6), 160);
-    this.shields = new Pool(() => this.sprite('ranks-fx-shield', 4.4), 64);
+    this.fx = new RanksFx(this, log, OX, (img) => this.put(img));
     this.squads = log.squads.map((meta, i) => {
       const texture =
         soldierTexture(this, RANKS_ATLAS_NAME[meta.unit], meta.side === 'attacker') ?? '__MISSING';
@@ -687,10 +564,7 @@ export class ReplaySceneRanks extends Phaser.Scene {
           .setVisible(false),
       ),
     );
-    this.arrows = Array.from({ length: MAX_ARROWS }, () => this.sprite('ranks-fx-arrow', 4));
-    this.pots = Array.from({ length: MAX_POTS }, () => this.sprite('ranks-fx-pot', 4.1));
-    this.glows = Array.from({ length: MAX_POTS * 2 }, () => this.sprite('ranks-fx-fire', 4.2));
-    this.pills = Array.from({ length: 4 }, () => this.sprite('ranks-fx-heal', 7));
+    this.pills = Array.from({ length: 4 }, () => this.sprite('ranks-fx-ring', 7));
   }
 
   private buttonRow() {
@@ -1065,8 +939,6 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.followClash(dt, tick);
 
     this.rings.begin();
-    this.dots.begin();
-    this.shields.begin();
     const fx = this.fxG.clear();
     const winner = this.mode === 'end' ? log.summary.winner : null;
     const clock = this.still ? 0 : this.simT + this.endT;
@@ -1079,14 +951,22 @@ export class ReplaySceneRanks extends Phaser.Scene {
     this.drawIntent(tick);
 
     this.drawCorpses(tick);
-    this.drawVolleys(lo, tick);
-    this.drawWalls(tick, fx);
+    this.drawTreeCover(lo, tick, fx);
+    const kick = this.fx.draw({
+      squads: this.squads,
+      frame: lo,
+      tick,
+      over: this.mode === 'end',
+      still: this.still,
+      showsTrap: this.opts.viewer === 'defender',
+      fightsClose: (squad, at) => this.fightsClose(squad, at),
+      wallTick: (squad, at) => this.wallTick(squad, at),
+    });
+    this.shake(kick, tick);
     this.drawKit(tick, fx);
     this.drawLabels();
     this.drawEventPills(tick);
     this.rings.end();
-    this.dots.end();
-    this.shields.end();
     this.drawHud(tick);
   }
 
@@ -1199,18 +1079,6 @@ export class ReplaySceneRanks extends Phaser.Scene {
       if (!this.still && s.moving && s.unit === 'cavalry') {
         const dx = sin;
         const dy = -cos;
-        for (let k = 0; k < 4; k++) {
-          const p = (this.simT / 420 + k / 4) % 1;
-          const side = k % 2 ? 7 : -7;
-          this.dot(
-            s.x - dx * (14 + p * 20) + dy * side,
-            s.y - dy * (14 + p * 20) - dx * side + 5,
-            4 + p * 12,
-            3 + p * 8,
-            0xf1cc8a,
-            (1 - p) * 0.42,
-          );
-        }
         if (s.flags & RANKS_FLAG_CHARGING) {
           this.fxG.lineStyle(1.6, 0xffe078, 0.72);
           for (const off of [-10, 0, 10]) {
@@ -1277,7 +1145,8 @@ export class ReplaySceneRanks extends Phaser.Scene {
       const id = soldierFrameId(dir, clip, drawing);
       if (String(sp.frame.name) !== String(id) && sp.texture.has(String(id))) sp.setFrame(id, false, false);
       sp.setVisible(true);
-      sp.setPosition(OX + x, y + SOLDIER_DROP);
+      const [kx, ky] = this.still ? [0, 0] : knockBack(this.opts.log.events, this.squads, i, rank, f, tick);
+      sp.setPosition(OX + x + kx, y + SOLDIER_DROP + ky);
       sp.setFlipX(flip);
       sp.setDepth(2 + Math.round(y) / 1000);
       sp.setAlpha(routing ? 0.78 : 1);
@@ -1358,165 +1227,37 @@ export class ReplaySceneRanks extends Phaser.Scene {
     }
   }
 
-  /** Arrows, oil pots and their fire, healing light and melee sparks, all from the recorded volleys. */
-  private drawVolleys(lo: number, tick: number) {
-    const log = this.opts.log;
-    const fx = this.fxG;
-    let arrow = 0;
-    let pot = 0;
-    let glow = 0;
+  /** A green arc over a squad in the trees that arrows are falling on: the leaves stop some of them. */
+  private drawTreeCover(lo: number, tick: number, fx: Phaser.GameObjects.Graphics) {
+    const { log } = this.opts;
+    if (log.terrain !== 'forest' || this.mode === 'end') return;
     for (let f = lo; f >= 0; f--) {
       const frame = log.frames[f] as CombatRanksFrame;
       const age = tick - frame.tick;
-      if (age > SHOT_LIFE) break;
-      if (age < 0 || !frame.shots || this.mode === 'end') continue;
-      for (const [from, to] of frame.shots) {
-        const a = this.squads[from];
+      if (age >= 4) break;
+      if (age < 0) continue;
+      for (const [from, to] of frame.shots ?? []) {
         const b = this.squads[to];
-        if (!a || !b || a.n <= 0 || b.n <= 0) continue;
-        const width = squadWidthRanks({ count: b.n, rows: b.rows, angle: b.angle });
-        const depth = squadDepthRanks({ count: b.n, rows: b.rows, angle: b.angle });
-        const seed = frame.tick * 101 + from;
-
-        if (a.side === b.side) {
-          // Healing: a soft light on the wounded squad and a few rising crosses.
-          if (a.unit !== 'hakim' || age > 7 || glow >= this.glows.length) continue;
-          const p = age / 7;
-          nth(this.glows, glow++)
-            .setTexture('ranks-fx-heal')
-            .setPosition(OX + b.x, b.y)
-            .setScale(((width + 22) / 32 / FX_RES) * (0.85 + p * 0.3), (depth + 20) / 32 / FX_RES)
-            .setAlpha((1 - p) * 0.9)
-            .setVisible(true);
-          fx.lineStyle(1.8, 0xc9ffe0, 1 - p);
-          for (let k = 0; k < 4; k++) {
-            const x = b.x + (hash01(seed, k, 1) - 0.5) * width;
-            const y = b.y + (hash01(seed, k, 2) - 0.5) * depth - 8 - p * 14;
-            fx.lineBetween(x - 2.5, y, x + 2.5, y);
-            fx.lineBetween(x, y - 2.5, x, y + 2.5);
-          }
-          continue;
-        }
-
-        if (this.fightsClose(from, frame.tick)) {
-          if (age > 4) continue;
-          // Sparks where the two front ranks meet.
-          const mx = a.x + (b.x - a.x) * 0.5;
-          const my = a.y + (b.y - a.y) * 0.5;
-          const len = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
-          const nx = -(b.y - a.y) / len;
-          const ny = (b.x - a.x) / len;
-          fx.lineStyle(1.4, 0xfff0b0, 1 - age / 4);
-          for (let k = 0; k < 3; k++) {
-            const off = (hash01(seed, k, 3) - 0.5) * Math.min(40, width);
-            const x = mx + nx * off;
-            const y = my + ny * off - 6;
-            const r = 2 + age * 0.7;
-            fx.lineBetween(x - r, y - r, x + r, y + r);
-            fx.lineBetween(x + r, y - r, x - r, y + r);
-          }
-          continue;
-        }
-
-        const oil = a.unit === 'sapper';
-        const aimed = a.aimedAt >= 0 && Math.abs(frame.tick - a.aimedAt) <= 4;
-        const shots = oil ? Math.min(4, Math.ceil(a.n / 3)) : Math.min(ARROWS_PER_VOLLEY, a.n);
-        for (let k = 0; k < shots; k++) {
-          const delay = hash01(seed, k, 1) * 1.6;
-          const t = this.still ? 0.75 : (age - delay) / FLIGHT;
-          const shooter = a.order[Math.floor((k * a.n) / shots)] as number;
-          const sx = a.wx[shooter] ?? a.x;
-          const sy = (a.wy[shooter] ?? a.y) - 6;
-          const ex = b.x + (hash01(seed, k, 2) - 0.5) * (width + (aimed ? -4 : 8));
-          const ey = b.y + (hash01(seed, k, 3) - 0.5) * (depth + (aimed ? -4 : 8));
-          const arc = oil ? 44 : 14 + hash01(seed, k, 4) * 26;
-          if (t < 0) continue;
-          const mirrored =
-            b.side === 'defender' &&
-            frame.tick >= this.mirrorAt &&
-            frame.tick < this.mirrorAt + BATTLE_KIT.buffs.mirror_shield.ticks;
-          if (mirrored && t > 1) {
-            // Sent back to the shooters.
-            const back = t - 1;
-            if (back > 1 || arrow >= this.arrows.length) continue;
-            nth(this.arrows, arrow++)
-              .setPosition(OX + ex + (sx - ex) * back, ey + (sy - ey) * back - Math.sin(back * Math.PI) * 18)
-              .setRotation(Math.atan2(sy - ey - Math.cos(back * Math.PI) * Math.PI * 18, sx - ex))
-              .setScale(1.5 / FX_RES)
-              .setTint(0x8ff3ff)
-              .setVisible(true);
-            continue;
-          }
-          if (t > 1) {
-            if (oil && glow < this.glows.length) {
-              const p = Math.min(1, (age - delay - FLIGHT) / 3.5);
-              if (p >= 1) continue;
-              nth(this.glows, glow++)
-                .setTexture('ranks-fx-fire')
-                .setPosition(OX + ex, ey - p * 4)
-                .setScale((16 + p * 22) / 32 / FX_RES)
-                .setAlpha(1 - p * p)
-                .setVisible(true);
-            } else if (!oil && t < 1.35 && hash01(seed, k, 5) < 0.5) {
-              // A few arrows stick where they land.
-              fx.lineStyle(1, 0x3a2210, 0.8);
-              fx.lineBetween(ex, ey + 3, ex + (sx < ex ? -2 : 2), ey - 3);
-            }
-            continue;
-          }
-          const x = sx + (ex - sx) * t;
-          const y = sy + (ey - sy) * t - Math.sin(t * Math.PI) * arc;
-          if (oil) {
-            if (pot >= this.pots.length) continue;
-            nth(this.pots, pot++)
-              .setPosition(OX + x, y)
-              .setRotation(t * 6)
-              .setScale(1.1 / FX_RES)
-              .setVisible(true);
-          } else {
-            if (arrow >= this.arrows.length) continue;
-            const slope = ey - sy - Math.cos(t * Math.PI) * Math.PI * arc;
-            const sp = nth(this.arrows, arrow++)
-              .setPosition(OX + x, y)
-              .setRotation(Math.atan2(slope, ex - sx))
-              .setScale((aimed ? 1.45 : 1) / FX_RES)
-              .setVisible(true);
-            if (aimed) sp.setTint(0xffd84a);
-            else sp.clearTint();
-          }
-        }
-        if (a.unit === 'archer' && log.terrain === 'forest' && inTreesRanks(b.x, log.terrain) && age < 4) {
-          fx.lineStyle(2, 0x94f5ae, 1 - age / 4);
-          fx.beginPath();
-          fx.arc(b.x, b.y, 14 + age * 3, -Math.PI * 0.8, -Math.PI * 0.2);
-          fx.strokePath();
-        }
+        if (this.squads[from]?.unit !== 'archer' || !b || b.n <= 0) continue;
+        if (this.fightsClose(from, frame.tick) || !inTreesRanks(b.x, log.terrain)) continue;
+        fx.lineStyle(2, 0x94f5ae, 1 - age / 4);
+        fx.beginPath();
+        fx.arc(b.x, b.y, 14 + age * 3, -Math.PI * 0.8, -Math.PI * 0.2);
+        fx.strokePath();
       }
     }
-    // Cavalry in among the sappers: their own fire pots go off across the squad.
-    for (const e of log.events) {
-      if (e.tick > tick) break;
-      if (e.kind !== 'potburst' || tick - e.tick >= POT_BURST_TICKS) continue;
-      const b = e.target === undefined ? undefined : this.squads[e.target];
-      const cx = b?.n ? b.x : (e.x ?? 200);
-      const cy = b?.n ? b.y : (e.y ?? 270);
-      for (let k = 0; k < 14 && glow < this.glows.length; k++) {
-        const p = this.still ? 0.4 : (tick - e.tick - k * 0.5) / 7;
-        if (p < 0 || p >= 1) continue;
-        nth(this.glows, glow++)
-          .setTexture('ranks-fx-fire')
-          .setPosition(
-            OX + cx + (hash01(e.tick, k, 1) - 0.5) * 92,
-            cy + (hash01(e.tick, k, 2) - 0.5) * 48 - p * 8,
-          )
-          .setScale((22 + p * 34) / 32 / FX_RES)
-          .setAlpha(1 - p * p)
-          .setVisible(true);
-      }
-    }
-    for (let k = arrow; k < this.arrows.length; k++) nth(this.arrows, k).setVisible(false);
-    for (let k = pot; k < this.pots.length; k++) nth(this.pots, k).setVisible(false);
-    for (let k = glow; k < this.glows.length; k++) nth(this.glows, k).setVisible(false);
+  }
+
+  /** A short shake on a heavy blow; the view goes back exactly to where it was. */
+  private shake(kick: number, tick: number) {
+    if (kick <= 0 && !this.shaken) return;
+    this.applyView();
+    this.shaken = kick > 0;
+    if (!this.shaken) return;
+    this.battleCam.centerOn(
+      OX + this.view.x + Math.sin(tick * 9) * kick,
+      this.view.y + Math.cos(tick * 11) * kick,
+    );
   }
 
   /** The tick a squad's shield wall went up, while it still stands. */
@@ -1537,63 +1278,6 @@ export class ReplaySceneRanks extends Phaser.Scene {
       .setDisplaySize(w, h)
       .setTint(tint)
       .setAlpha(alpha);
-  }
-
-  private dot(x: number, y: number, w: number, h: number, tint: number, alpha: number) {
-    this.dots
-      .next()
-      ?.setPosition(OX + x, y)
-      .setDisplaySize(w, h)
-      .setTint(tint)
-      .setAlpha(alpha);
-  }
-
-  private drawWalls(tick: number, fx: Phaser.GameObjects.Graphics) {
-    if (this.mode === 'end') return;
-    for (let i = 0; i < this.squads.length; i++) {
-      const s = nth(this.squads, i);
-      if (s.n <= 0) continue;
-      const standing = this.wallTick(i, tick) !== null;
-      const broke = this.opts.log.events.find(
-        (e) => e.kind === 'breach' && e.target === i && e.tick <= tick && tick - e.tick <= BREACH_TICKS,
-      );
-      if (!standing && !broke) continue;
-      const rad = (s.angle * Math.PI) / 180;
-      const cos = Math.cos(rad);
-      const sin = Math.sin(rad);
-      const half = (Math.ceil(s.n / s.rows) * BATTLE_SIM_RANKS.fileWidth) / 2 + 3;
-      const front = -((s.rows - 1) / 2) * BATTLE_SIM_RANKS.rankDepth - 7;
-      const at = (lx: number, ly: number): Point => ({
-        x: s.x + lx * cos - ly * sin,
-        y: s.y + lx * sin + ly * cos + 3,
-      });
-      if (standing) {
-        const shields = Math.max(2, Math.floor((half * 2) / 9));
-        for (let k = 0; k < shields; k++) {
-          const p = at(-half + ((k + 0.5) * half * 2) / shields, front);
-          this.shields
-            .next()
-            ?.setPosition(OX + p.x, p.y)
-            .setTint(s.side === 'attacker' ? 0x7ff0df : 0xff9a86);
-        }
-      } else if (broke) {
-        const p = Math.max(0, (tick - broke.tick) / BREACH_TICKS);
-        fx.lineStyle(2.4, 0xffd9a0, 1 - p);
-        for (let k = 0; k < 5; k++) {
-          const q = at(-half + ((k + 0.5) * half * 2) / 5, front - p * 8);
-          fx.lineBetween(q.x - 4, q.y - 6, q.x + 1, q.y - 1);
-          fx.lineBetween(q.x + 1, q.y - 1, q.x - 2, q.y + 5);
-          fx.fillStyle(SIDE_COLOR[s.side], 1 - p).fillTriangle(
-            q.x + p * 14 * (hash01(i, k, 8) - 0.5),
-            q.y - p * 12,
-            q.x + 5,
-            q.y - p * 9,
-            q.x + 2,
-            q.y + 3 - p * 6,
-          );
-        }
-      }
-    }
   }
 
   private drawLabels() {
@@ -1660,6 +1344,13 @@ export class ReplaySceneRanks extends Phaser.Scene {
       if (tick - ev.tick >= PILL_TICKS || this.mode === 'end') break;
       // These cover a whole army: the large picture says it.
       if (!EVENT_STYLE[ev.kind] || ev.buff === 'mirror_shield' || ev.buff === 'sandstorm') continue;
+      if (SHOWN_NOT_SAID.has(ev.kind) || ev.buff === 'victory_call') continue;
+      // Said once about each squad.
+      if (
+        ev.kind === 'flank' &&
+        events.some((o) => o.kind === 'flank' && o.target === ev.target && o.tick < ev.tick)
+      )
+        continue;
       // The burst already says why the sappers are left with knives.
       if (
         ev.kind === 'noammo' &&
