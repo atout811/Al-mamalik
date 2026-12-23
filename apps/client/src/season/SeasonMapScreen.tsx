@@ -90,9 +90,17 @@ import { ReplayPlayerV6 } from '../replayV6/ReplayPlayerV6.tsx';
 import { ruinsSheet, ruinPlan } from './ruinsCard.ts';
 import { bundlesText, marketSheet } from './marketCard.ts';
 import { advisorPillBlock, computeNextAction } from './nextAction.ts';
-import { guideBubble, introSheet, marchHint, pactHint, regionHint, withHint } from '../guide/guidePanels.ts';
+import {
+  guideBubble,
+  introSheet,
+  marchHint,
+  pactHint,
+  regionHint,
+  replayGuideRow,
+  withHint,
+} from '../guide/guidePanels.ts';
 import { computeGuideStep, type GuideStep } from '../guide/guideSteps.ts';
-import { forSeason, useGuide, type GuideState } from '../guide/guideState.ts';
+import { forSeason, startGuide, useGuide, type GuideState } from '../guide/guideState.ts';
 import { TrainingBattle } from '../guide/TrainingBattle.tsx';
 import { kingdomPolitics, pactSheet, scoutBlocks, shieldSheet, type PactKind } from './politicsCard.ts';
 import type { Block } from '../ui/panel/blocks.ts';
@@ -272,6 +280,7 @@ export function SeasonMapScreen({
     [setGuide],
   );
   const [askGuideOff, setAskGuideOff] = useState(false);
+  const [replayGuide, setReplayGuide] = useState(false);
   /** The land the guide points at; the map scene boots after the first render and picks it up then. */
   const guideRegionRef = useRef<string | null>(null);
   const [formationFor, setFormationFor] = useState<string | null>(null);
@@ -2743,6 +2752,10 @@ export function SeasonMapScreen({
           },
           // Player feedback: music and sound effects switch here, in place (the menu stays open).
           ...audioRows(audio, 64),
+          replayGuideRow(() => {
+            closeMenu();
+            setReplayGuide(true);
+          }),
           {
             k: 'row' as const,
             title: 'معركة تدريب',
@@ -2835,10 +2848,12 @@ export function SeasonMapScreen({
     () => computeNextAction(map, now, dismissedAdvice),
     [map, now, dismissedAdvice],
   );
-  // The first question is for kingdoms still at their start; anyone further along never sees it.
+  // Only the automatic invitation is limited to starting kingdoms.
   const ownCount = map.regions.filter((r) => r.ownerId && r.ownerId === map.myKingdomId).length;
   const introVisible =
-    guide.intro === null && !!economy && ownCount <= 3 && inboxLoaded && !mapCovered && !anyModalOpen;
+    (replayGuide || (guide.intro === null && !!economy && ownCount <= 3 && inboxLoaded)) &&
+    !mapCovered &&
+    !anyModalOpen;
   const guideStep = useMemo<GuideStep | null>(() => computeGuideStep(map, guide, now), [map, guide, now]);
   const advisorVisible = !mapCovered && !anyModalOpen && !introVisible && !!(guideStep || rawAdvisorAction);
   useEffect(() => {
@@ -3177,10 +3192,15 @@ export function SeasonMapScreen({
               label="أهلًا بيك"
               model={introSheet({
                 onStart: () => {
-                  markGuide({ intro: 'yes' });
-                  if (!guide.battle) openTraining();
+                  const next = startGuide(guide, replayGuide);
+                  setReplayGuide(false);
+                  setGuide(next);
+                  if (!next.battle) openTraining();
                 },
-                onSkip: () => markGuide({ intro: 'skip' }),
+                onSkip: () => {
+                  if (replayGuide) setReplayGuide(false);
+                  else markGuide({ intro: 'skip' });
+                },
               })}
             />
           )}

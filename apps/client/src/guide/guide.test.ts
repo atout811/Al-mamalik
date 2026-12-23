@@ -10,7 +10,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { regionHint, withHint } from './guidePanels.ts';
 import { computeGuideStep, FIRST_ARMY, nextOrder } from './guideSteps.ts';
-import { forSeason, GUIDE_KEY, NEW_GUIDE, readGuide, type GuideState } from './guideState.ts';
+import { forSeason, GUIDE_KEY, NEW_GUIDE, readGuide, startGuide, type GuideState } from './guideState.ts';
 import { fightLesson, LESSON_ARCHERS, LESSON_SPOT, lessonArmy, lessonReady } from './trainingBattle.ts';
 
 // Nothing here draws: the modules only need Phaser's names to exist while they load.
@@ -146,6 +146,13 @@ describe('guide steps', () => {
 });
 
 describe('guide memory', () => {
+  it('replays training and resets one-off lessons while reading existing buildings from the map', () => {
+    const previous = { ...G, battle: true, done: true, attacked: true, defended: true, pacted: true };
+    const restarted = startGuide(previous, true);
+    expect(restarted).toEqual(G);
+    expect(step({ barracks: true }, restarted)?.id).toBe('train');
+    expect(startGuide({ ...G, battle: true }, false).battle).toBe(true);
+  });
   const store = (v: string | null) => ({
     getItem: (k: string) => (k === GUIDE_KEY ? v : null),
     setItem: () => {},

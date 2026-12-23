@@ -6,6 +6,8 @@
 
 ### Checkout and state
 
+- **2026-12-23 · إعادة الشرح** from `codex/replay-guide`, approved for `codex/deploy-playtest` by the owner. The season’s المزيد menu and room lobby now offer Sanad’s introduction beside audio settings. Accepting restarts local training and map guidance against the current kingdom, even beyond three regions. Declining a replay preserves guide memory. See `apps/client/src/guide/{guidePanels,guideState}.ts`, `season/SeasonMapScreen.tsx`, `screens/Rooms.tsx`, patch note `2026-12-23-replay-guide`. Client typecheck and 1,206 tests passed. ESLint reported three existing hook warnings. Observed on Edge 390×844 (local bot1) that skipping returned to the map and starting opened training, then Sanad highlighted the barracks step after skipping combat. Lobby, expanded kingdom and physical phone untested. Next verify the published build and phone flow.
+
 - **2026-12-23 · Readable text in input fields (reported by the owner; pushed to `codex/deploy-playtest` on his word; patch note `2026-12-23-input-colors`):** typed text was dark ink on the dark `paper2` plate. `.native-input` in `apps/client/src/styles.css` (all fields: room name, code, email, player name, army and formation names) is now cream with a gold caret, and browser autofill gets the same colours. Verified by typing in the create-room screen at 390x844. Open: autofill and a real phone not tried.
 
 - **2026-12-23 · Game files downloaded once and kept on the device (merged into `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-download-once`):**
@@ -494,6 +496,8 @@
   - **Branch state:** committed on `v2-balance` and pushed to `origin/codex/deploy-playtest` (`origin/v2-balance` still at `ac0a12d`; also note earlier staged daily-clash production activation gate remains open until live Postgres concurrency/recovery is verified).
 
 ### Completed in code
+
+- 2026-12-23 · Added manual guide replay in the season menu and lobby. `pnpm --filter @mamalik/client test` passed 1,206 tests including the new `guide/guide.test.ts` regression for training reset and existing barracks.
 
 - 2026-12-14 release check for soldier-motion. Client vitest run src/duel src/gallery 64/64 and shared DUEL_MATRIX=all vitest run src/duel 18/18. Client build passed but omits duel.html. Duel start.ts runs locally with seed 42. Server app.ts room settings and services/battles.ts stop at V4. No live V5 season support.
 

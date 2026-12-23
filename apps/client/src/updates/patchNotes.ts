@@ -13,6 +13,14 @@ export type PatchNote = {
 
 export const PATCH_NOTES: readonly PatchNote[] = [
   {
+    id: '2026-12-23-replay-guide',
+    date: '2026-12-23',
+    title: 'إعادة الشرح',
+    items: [
+      'من «المزيد» على الخريطة أو من لوبي الغرفة، اختار «إعادة الشرح» عشان تجرّب معركة التدريب تاني وتكمّل مع سند حسب تقدّم مملكتك.',
+    ],
+  },
+  {
     id: '2026-12-23-input-colors',
     date: '2026-12-23',
     title: 'الكتابة بقت باينة',

@@ -235,6 +235,17 @@ export function withHint(model: PanelModel, hint: Hint | null): PanelModel {
   };
 }
 
+export function replayGuideRow(onTap: () => void): Block {
+  return {
+    k: 'row',
+    title: 'إعادة الشرح',
+    subtitle: 'معركة التدريب وخطوات مملكتك مع سند',
+    value: '‹',
+    h: 64,
+    onTap,
+  };
+}
+
 /** The very first question; also the way out for people who already know the game. */
 export function introSheet(o: { onStart: () => void; onSkip: () => void }): PanelModel {
   return {

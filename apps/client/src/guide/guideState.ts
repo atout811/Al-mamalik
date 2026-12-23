@@ -10,7 +10,7 @@ export type GuideState = {
   intro: 'yes' | 'skip' | null;
   /** The training battle was played to its end or skipped. */
   battle: boolean;
-  /** The map steps are over (finished or skipped): never shown again on this device. */
+  /** Map steps stay off until the player explicitly restarts the guide. */
   done: boolean;
   /** One-off facts of the season being guided. */
   seasonId: string | null;
@@ -51,6 +51,11 @@ export function readGuide(storage: Store | null): GuideState {
   } catch {
     return OFF;
   }
+}
+
+/** Only reset guide memory when the player accepts the replay. */
+export function startGuide(g: GuideState, replay: boolean): GuideState {
+  return { ...(replay ? NEW_GUIDE : g), seasonId: g.seasonId, intro: 'yes' };
 }
 
 /** Facts of another season do not count in this one. */

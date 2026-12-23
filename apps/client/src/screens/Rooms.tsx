@@ -23,8 +23,8 @@ import { api, type InvitePreview, type RoomLobby, type RoomSummary, type SeasonM
 import { arDigits as ar } from '../digits.ts';
 import { errorMessage, formatGameTime } from '../format.ts';
 import type { Block } from '../ui/panel/blocks.ts';
-import { introSheet } from '../guide/guidePanels.ts';
-import { useGuide } from '../guide/guideState.ts';
+import { introSheet, replayGuideRow } from '../guide/guidePanels.ts';
+import { startGuide, useGuide } from '../guide/guideState.ts';
 import { TrainingBattle } from '../guide/TrainingBattle.tsx';
 import { PanelCanvas } from '../ui/panel/PanelCanvas.tsx';
 import { patchNotesRow, patchNotesSheet } from '../updates/patchNotesSheet.ts';
@@ -512,6 +512,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   const [pushState, setPushState] = useState<PushState | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [guide, setGuide] = useGuide();
+  const [replayGuide, setReplayGuide] = useState(false);
   const [training, setTraining] = useState(false);
   const trainingRef = useRef(false);
   trainingRef.current = training;
@@ -808,6 +809,7 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
         .finally(() => setPushBusy(false));
     }),
     musicRow(audio),
+    replayGuideRow(() => setReplayGuide(true)),
     {
       k: 'buttons',
       items: [
@@ -824,16 +826,20 @@ function Lobby({ roomId, go }: { roomId: string; go: Go }) {
   return (
     <>
       <PanelCanvas model={{ blocks }} label={`لوبي ${room.name}`} />
-      {guide.intro === null && !training && (
+      {(replayGuide || guide.intro === null) && !training && (
         <PanelCanvas
           mode="modal"
           label="أهلًا بيك"
           model={introSheet({
             onStart: () => {
-              setGuide({ intro: 'yes' });
+              setGuide(startGuide(guide, replayGuide));
+              setReplayGuide(false);
               setTraining(true);
             },
-            onSkip: () => setGuide({ intro: 'skip' }),
+            onSkip: () => {
+              if (replayGuide) setReplayGuide(false);
+              else setGuide({ intro: 'skip' });
+            },
           })}
         />
       )}
