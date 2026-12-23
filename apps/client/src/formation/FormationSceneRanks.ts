@@ -16,7 +16,10 @@ import {
   V6_UNIT_NAMES,
   validateTrapPlacementRanks,
   BATTLE_KIT,
+  KIT_PATHS,
   placeKitTrap,
+  type RanksTarget,
+  type SideAmbush,
   type KitTrap,
   type CombatRanksTrapPlacement,
   type CountsV6,
@@ -45,7 +48,9 @@ import { play } from '../ui/sound.ts';
 import { loadTsAssets, registerTsAnimations } from '../ui/tsAssets.ts';
 import { loadCharacterArt } from './characterArt.ts';
 import { countersLine } from './countersText.ts';
-import { CUES, planSentence } from './planText.ts';
+import { CUES, planSentence, targetLabel } from './planText.ts';
+import { ACTS, PLAN_LOOK, WHEN, WHOM, actOf, orderPaths, pathPoint, type OrderAct } from './orderBoard.ts';
+import { loadOrderIcons, orderIconKey, type OrderIcon } from '../ui/orderIcons.ts';
 import { createFieldCanvas, SoldierLayer } from '../replayV6/soldierArt.ts';
 import { drawFighterToken } from './fighterToken.ts';
 import {
@@ -60,6 +65,7 @@ import {
   deployedTotal,
   disbandDraftSquad,
   handleAtPoint,
+  hideFromSquad,
   refusalText,
   reserveOf,
   reshapeDraftSquad,
@@ -67,12 +73,14 @@ import {
   setSquadCue,
   setSquadOrder,
   setSquadPincer,
+  setSquadTarget,
   splitDraftSquad,
   squadAtPoint,
   squadDepthRanks,
   squadHandlesRanks,
   squadWidthRanks,
   totalReserveCount,
+  type DraftActionResult,
   type DraftV6,
 } from './draftV6.ts';
 
@@ -83,8 +91,27 @@ const PLANS_H = 38;
 const ACTIONS_H = 88;
 const NOTE_H = 40;
 const FOOTER_H = 58;
+/** The trial board's whole panel: a line, the order's three words, their choices, and the buttons. */
+const LAB_H = 240;
 const MAX_CONTENT_W = 480;
 const GOLD = 0xf2c14e;
+/** The hiding places beside the field, for the side ambush. */
+const HIDE = { y: 236, inset: 34, w: 62, h: 76 } as const;
+const hideX = (side: 'left' | 'right') =>
+  side === 'left' ? HIDE.inset : BATTLE_SIM_RANKS.width - HIDE.inset;
+
+/** Planning ideas under trial (`?trial=1` only): the ordinary board does not pass it. */
+export interface BoardLab {
+  /** The scout's words about the enemy, line by line. */
+  readonly report?: readonly string[];
+  /** Did the scout see anyone of this group? */
+  readonly saw?: (t: RanksTarget) => boolean;
+  /** The side ambush was bought: the squad that hides, and how to change it. */
+  readonly ambush?: {
+    readonly get: () => Omit<SideAmbush, 'level'> | null;
+    readonly set: (next: Omit<SideAmbush, 'level'> | null) => void;
+  };
+}
 
 /** Seasons with a battle kit: the buff that goes to battle, and the defender's trap in the own frame. */
 export interface BoardKit {
@@ -95,6 +122,7 @@ export interface BoardKit {
 }
 
 export interface FormationSceneRanksOpts {
+  readonly lab?: BoardLab;
   readonly kit?: () => BoardKit;
   /** The main button starts a battle at once instead of saving. */
   readonly startLabel?: string;
@@ -159,6 +187,8 @@ type DragState =
       startFy: number;
     }
   | { kind: 'kitTrap' }
+  /** The hidden squad, under the finger once it really moves. */
+  | { kind: 'hidden'; startFx: number; startFy: number; moved: boolean }
   | {
       kind: 'trap';
       startFx: number;
@@ -192,7 +222,19 @@ export class FormationSceneRanks extends Phaser.Scene {
   private get actionsH(): number {
     return ACTIONS_H + (this.opts.planner ? 42 : 0);
   }
+  private get panelH(): number {
+    return this.opts.lab ? LAB_H : this.actionsH + NOTE_H + FOOTER_H;
+  }
+  private get plansH(): number {
+    return this.opts.lab ? 0 : PLANS_H;
+  }
   private drag: DragState | null = null;
+  private tab: 'act' | 'when' | 'whom' = 'act';
+  /** The rarely used tools are open in place of the choices. */
+  private more = false;
+  /** The hidden squad is the one being told what to do. */
+  private hiddenOn = false;
+  private lastAt: { x: number; y: number } | null = null;
   private modalOpen = false;
   private waiting = true;
   private still = false;
@@ -202,11 +244,13 @@ export class FormationSceneRanks extends Phaser.Scene {
     private readonly dpr: number,
   ) {
     super('formation-ranks');
+    if (opts.lab) this.selected = -1;
   }
 
   preload() {
     loadTsAssets(this, { groups: ['ui'], factions: ['blue'] });
     if (this.opts.kit) loadBuffIcons(this);
+    if (this.opts.lab) loadOrderIcons(this);
     if (!this.opts.coach) {
       preloadRanksAssets(this);
       return;
@@ -271,7 +315,11 @@ export class FormationSceneRanks extends Phaser.Scene {
     if (!this.sys?.isActive()) return;
     this.waiting = !this.opts.roster();
     this.draft = this.opts.draft();
-    if (this.draft.squads.length === 0) this.selected = -1;
+    if (this.hiddenOn && !this.opts.lab?.ambush?.get()) this.hiddenOn = false;
+    if (this.draft.squads.length === 0 || this.hiddenOn) this.selected = -1;
+    else if (this.opts.lab) {
+      if (this.selected >= this.draft.squads.length) this.selected = -1;
+    }
     // After a ready plan nothing is selected, so the strip can explain the plan.
     else if (this.selected < 0 && this.opts.planner?.active()) this.selected = -1;
     else if (this.selected < 0 || this.selected >= this.draft.squads.length) this.selected = 0;
@@ -362,6 +410,9 @@ export class FormationSceneRanks extends Phaser.Scene {
       active?: boolean;
       disabled?: boolean;
       tone?: 'gold' | 'teal' | 'red' | 'dark';
+      size?: number;
+      /** Words this far under the middle, below an icon. */
+      sink?: number;
       onTap: () => void;
     },
   ) {
@@ -383,7 +434,12 @@ export class FormationSceneRanks extends Phaser.Scene {
 
     const fg = opts.disabled ? '#8c7a6b' : opts.active ? '#2b1808' : '#f8ecd0';
     const txt = this.addUi(
-      kitText(this, x + w / 2, y + h / 2, label, { size: 12, bold: true, color: fg, align: 'center' })
+      kitText(this, x + w / 2, y + h / 2 + (opts.sink ?? 0), label, {
+        size: opts.size ?? 12,
+        bold: true,
+        color: fg,
+        align: 'center',
+      })
         .setOrigin(0.5)
         .setDepth(21),
     );
@@ -413,21 +469,11 @@ export class FormationSceneRanks extends Phaser.Scene {
 
     // Header chrome
     const bg = this.addUi(this.add.graphics().setDepth(10));
-    bg.fillStyle(0x2b2118, 1).fillRect(0, 0, this.w, HEADER_H + PLANS_H);
-    bg.fillStyle(0x2b2118, 1).fillRect(
-      0,
-      this.h - (this.actionsH + NOTE_H + FOOTER_H),
-      this.w,
-      this.actionsH + NOTE_H + FOOTER_H,
-    );
+    bg.fillStyle(0x2b2118, 1).fillRect(0, 0, this.w, HEADER_H + this.plansH);
+    bg.fillStyle(0x2b2118, 1).fillRect(0, this.h - this.panelH, this.w, this.panelH);
     bg.lineStyle(1, 0x5c422c, 1)
-      .lineBetween(0, HEADER_H + PLANS_H, this.w, HEADER_H + PLANS_H)
-      .lineBetween(
-        0,
-        this.h - (this.actionsH + NOTE_H + FOOTER_H),
-        this.w,
-        this.h - (this.actionsH + NOTE_H + FOOTER_H),
-      );
+      .lineBetween(0, HEADER_H + this.plansH, this.w, HEADER_H + this.plansH)
+      .lineBetween(0, this.h - this.panelH, this.w, this.h - this.panelH);
 
     // Close button (top-left)
     this.chip(this.cx0 + 8, 7, 36, 36, '✕', { onTap: () => this.requestClose() });
@@ -461,7 +507,8 @@ export class FormationSceneRanks extends Phaser.Scene {
     const maxTitleW = this.cw - 130;
     if (titleTxt.width > maxTitleW) titleTxt.setScale(maxTitleW / titleTxt.width);
 
-    const subStr = `${arDigits(deployed)}/${arDigits(FORMATION_V6.maxFighters)} جندي · ${arDigits(sqCount)}/${arDigits(FORMATION_V6.maxSquads)} فرق`;
+    const hiding = this.opts.lab?.ambush?.get();
+    const subStr = `${arDigits(deployed)}/${arDigits(FORMATION_V6.maxFighters)} جندي · ${arDigits(sqCount)}/${arDigits(FORMATION_V6.maxSquads)} فرق${hiding ? ` · كمين ${arDigits(hiding.count)}` : ''}`;
     this.addUi(
       kitText(this, this.cx0 + this.cw / 2, 36, subStr, { size: 11.5, color: '#e8d09e', align: 'center' })
         .setOrigin(0.5)
@@ -492,7 +539,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     const gap = 4;
     const padX = 8;
     const chipW = Math.floor((this.cw - padX * 2 - gap * (rowItems.length - 1)) / rowItems.length);
-    if (!this.opts.coach)
+    if (!this.opts.coach && !this.opts.lab)
       rowItems.forEach((it, idx) => {
         const rx = this.cx0 + this.cw - padX - chipW - idx * (chipW + gap);
         this.chip(rx, planY, chipW, 32, it.label, {
@@ -503,8 +550,8 @@ export class FormationSceneRanks extends Phaser.Scene {
       });
 
     // Compute board rect keeping exact 400:540 vertical aspect ratio
-    const topY = HEADER_H + PLANS_H + 4;
-    const bottomY = this.h - (this.actionsH + NOTE_H + FOOTER_H) - 4;
+    const topY = HEADER_H + this.plansH + 4;
+    const bottomY = this.h - this.panelH - 4;
     const availH = Math.max(160, bottomY - topY);
     const availW = this.cw - 12;
     const scale = Math.min(availW / BATTLE_SIM_RANKS.width, availH / BATTLE_SIM_RANKS.height);
@@ -558,47 +605,17 @@ export class FormationSceneRanks extends Phaser.Scene {
       this.buildCoach(this.opts.coach);
       return;
     }
+    if (this.opts.lab) {
+      this.buildLab(this.opts.lab);
+      return;
+    }
 
     // Bottom Contextual Actions Panel (2 compact rows)
-    const actTop = this.h - (this.actionsH + NOTE_H + FOOTER_H) + 5;
+    const actTop = this.h - this.panelH + 5;
     const activeSq = this.selected >= 0 ? this.draft.squads[this.selected] : undefined;
 
     if (this.showReserve && roster) {
-      // Reserve picker strip (tap unit to deploy a squad or reinforce)
-      const res = reserveOf(this.draft, roster);
-      const unitsWithRes = V6_UNITS.filter((u) => (res[u] ?? 0) > 0);
-      if (unitsWithRes.length === 0) {
-        this.addUi(
-          kitText(this, this.cx0 + this.cw / 2, actTop + 18, 'كل الجنود نزلوا الميدان بالفعل', {
-            size: 12,
-            color: '#d8c298',
-            align: 'center',
-          })
-            .setOrigin(0.5)
-            .setDepth(20),
-        );
-      } else {
-        const uw = Math.min(
-          92,
-          Math.floor((this.cw - 16 - 4 * (unitsWithRes.length - 1)) / unitsWithRes.length),
-        );
-        unitsWithRes.forEach((u, idx) => {
-          const rx = this.cx0 + this.cw - 8 - uw - idx * (uw + 4);
-          this.chip(rx, actTop, uw, 36, `${V6_UNIT_NAMES[u].nameAr} (${arDigits(res[u] ?? 0)})`, {
-            tone: 'teal',
-            onTap: () => {
-              const r = deployFromReserve(this.draft, u, roster, terrain);
-              if (!r.ok) {
-                this.toast(refusalText(r.reason), 'bad');
-                return;
-              }
-              play('tap');
-              this.selected = r.selected ?? this.draft.squads.length - 1;
-              this.commitDraft(r.draft);
-            },
-          });
-        });
-      }
+      this.buildReserve(actTop, 36, roster);
     } else {
       // Row 1: 6 Tactical Orders for selected squad
       const orders: { label: string; active: boolean; onTap: () => void }[] = [
@@ -633,14 +650,7 @@ export class FormationSceneRanks extends Phaser.Scene {
                 label: 'كماشة',
                 active: !!activeSq?.pincer && !this.pickProtect,
                 onTap: () => {
-                  if (activeSq && activeSq.count < FORMATION_V6.minSquadSize * 2) {
-                    this.toast(refusalText('min_squad'), 'info');
-                    return;
-                  }
-                  if (this.selected < 0) return;
-                  this.pickProtect = false;
-                  play('tap');
-                  this.commitDraft(setSquadPincer(this.draft, this.selected));
+                  this.applyPincer();
                 },
               },
             ]
@@ -649,13 +659,7 @@ export class FormationSceneRanks extends Phaser.Scene {
           label: 'احمي',
           active: this.pickProtect || (typeof activeSq?.order === 'object' && !!activeSq.order),
           onTap: () => {
-            if (!activeSq || this.draft.squads.length < 2) {
-              this.toast('محتاج فرقتين على الأقل عشان تحمي فرقة', 'info');
-              return;
-            }
-            this.pickProtect = !this.pickProtect;
-            this.rebuildLayout();
-            this.redrawField();
+            this.askProtect();
           },
         },
       ];
@@ -708,15 +712,7 @@ export class FormationSceneRanks extends Phaser.Scene {
           this.draft.squads.length >= FORMATION_V6.maxSquads ||
           activeSq.count < FORMATION_V6.minSquadSize * 2,
         onTap: () => {
-          const r = splitDraftSquad(this.draft, this.selected, terrain);
-          if (!r.ok) {
-            this.toast(refusalText(r.reason), 'bad');
-            return;
-          }
-          play('tap');
-          this.pickProtect = false;
-          this.selected = r.selected ?? this.selected;
-          this.commitDraft(r.draft);
+          this.split();
         },
       },
       {
@@ -724,15 +720,7 @@ export class FormationSceneRanks extends Phaser.Scene {
         tone: 'red',
         disabled: !activeSq || this.opts.kind === 'attack',
         onTap: () => {
-          const r = disbandDraftSquad(this.draft, this.selected, this.opts.kind);
-          if (!r.ok) {
-            this.toast(refusalText(r.reason), 'bad');
-            return;
-          }
-          play('tap');
-          this.pickProtect = false;
-          this.selected = r.selected ?? -1;
-          this.commitDraft(r.draft);
+          this.disband();
         },
       },
       {
@@ -803,10 +791,19 @@ export class FormationSceneRanks extends Phaser.Scene {
     const saveX = this.cx0 + this.cw - 8 - saveW;
     const backX = this.cx0 + 8;
 
-    this.saveRect = { x: saveX, y: footBtnY, w: saveW, h: footBtnH };
+    this.saveButton(saveX, footBtnY, saveW, footBtnH);
+    this.chip(backX, footBtnY, backW, footBtnH, 'رجوع', {
+      tone: 'dark',
+      onTap: () => this.requestClose(),
+    });
+    this.updateSaveBtn();
+  }
+
+  private saveButton(x: number, y: number, w: number, h: number) {
+    this.saveRect = { x, y, w, h };
     this.saveBg = this.addUi(this.add.graphics().setDepth(24));
     this.saveTxt = this.addUi(
-      kitText(this, saveX + saveW / 2, footBtnY + footBtnH / 2, 'احفظ التشكيلة', {
+      kitText(this, x + w / 2, y + h / 2, 'احفظ التشكيلة', {
         size: 14,
         bold: true,
         color: '#2b1808',
@@ -817,7 +814,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     );
     const saveHit = this.addUi(
       this.add
-        .zone(saveX + saveW / 2, footBtnY + footBtnH / 2, saveW, Math.max(48, footBtnH))
+        .zone(x + w / 2, y + h / 2, w, Math.max(48, h))
         .setInteractive({ useHandCursor: true })
         .setDepth(26),
     );
@@ -826,17 +823,691 @@ export class FormationSceneRanks extends Phaser.Scene {
         this.opts.onSave();
       }
     });
-
-    this.chip(backX, footBtnY, backW, footBtnH, 'رجوع', {
-      tone: 'dark',
-      onTap: () => this.requestClose(),
-    });
     this.updateSaveBtn();
+  }
+
+  private buildReserve(top: number, h: number, roster: CountsV6) {
+    // Reserve picker strip (tap unit to deploy a squad or reinforce)
+    const res = reserveOf(this.draft, roster);
+    const unitsWithRes = V6_UNITS.filter((u) => (res[u] ?? 0) > 0);
+    if (unitsWithRes.length === 0) {
+      this.addUi(
+        kitText(this, this.cx0 + this.cw / 2, top + h / 2, 'كل الجنود نزلوا الميدان بالفعل', {
+          size: 12,
+          color: '#d8c298',
+          align: 'center',
+        })
+          .setOrigin(0.5)
+          .setDepth(20),
+      );
+    } else {
+      const uw = Math.min(
+        92,
+        Math.floor((this.cw - 16 - 4 * (unitsWithRes.length - 1)) / unitsWithRes.length),
+      );
+      unitsWithRes.forEach((u, idx) => {
+        const rx = this.cx0 + this.cw - 8 - uw - idx * (uw + 4);
+        this.chip(rx, top, uw, h, `${V6_UNIT_NAMES[u].nameAr} (${arDigits(res[u] ?? 0)})`, {
+          tone: 'teal',
+          onTap: () => {
+            const r = deployFromReserve(this.draft, u, roster, this.opts.terrain());
+            if (!r.ok) {
+              this.toast(refusalText(r.reason), 'bad');
+              return;
+            }
+            play('tap');
+            this.selected = r.selected ?? this.draft.squads.length - 1;
+            this.commitDraft(r.draft);
+          },
+        });
+      });
+    }
+  }
+
+  private applyPincer() {
+    const s = this.draft.squads[this.selected];
+    if (!s) return;
+    if (s.count < FORMATION_V6.minSquadSize * 2) {
+      this.toast(refusalText('min_squad'), 'info');
+      return;
+    }
+    this.pickProtect = false;
+    play('tap');
+    this.commitDraft(setSquadPincer(this.draft, this.selected));
+  }
+
+  private askProtect() {
+    if (!this.draft.squads[this.selected] || this.draft.squads.length < 2) {
+      this.toast('محتاج فرقتين على الأقل عشان تحمي فرقة', 'info');
+      return;
+    }
+    this.pickProtect = !this.pickProtect;
+    this.repaint();
+  }
+
+  private split() {
+    this.keep(splitDraftSquad(this.draft, this.selected, this.opts.terrain()), this.selected);
+  }
+
+  private disband() {
+    this.keep(disbandDraftSquad(this.draft, this.selected, this.opts.kind), -1);
+  }
+
+  private keep(r: DraftActionResult, otherwise: number) {
+    if (!r.ok) {
+      this.toast(refusalText(r.reason), 'bad');
+      return;
+    }
+    play('tap');
+    this.pickProtect = false;
+    this.selected = r.selected ?? otherwise;
+    this.commitDraft(r.draft);
+  }
+
+  private repaint() {
+    this.rebuildLayout();
+    this.redrawField();
+    markDirty(this.game);
+  }
+
+  /** Trial board: ready plans while nothing is chosen, and one readable order for the chosen squad. */
+  private buildLab(lab: BoardLab) {
+    const top = this.h - LAB_H;
+    const s = this.draft.squads[this.selected];
+    const hidden = this.hiddenOn ? (lab.ambush?.get() ?? null) : null;
+    const line = (y: number, text: string, color: string, size = 13) => {
+      const obj = this.addUi(
+        kitText(this, this.cx0 + this.cw / 2, y, text, { size, color, bold: true, align: 'center' })
+          .setOrigin(0.5)
+          .setDepth(20),
+      );
+      if (obj.width > this.cw - 16) obj.setScale((this.cw - 16) / obj.width);
+    };
+    const footY = this.h - 52;
+    const tools = this.labTools(s, !!hidden);
+    if (!tools.length) this.more = false;
+    const left = this.cx0 + 8;
+    const inner = this.cw - 16;
+    const moreW = tools.length ? 52 : 0;
+    const mainX = left + (moreW ? moreW + 6 : 0);
+    const mainW = inner - (mainX - left);
+    if (moreW)
+      this.chip(left, footY, moreW, 44, '•••', {
+        active: this.more,
+        size: 15,
+        onTap: () => {
+          this.more = !this.more;
+          this.showReserve = false;
+          this.pickProtect = false;
+          play('tap');
+          this.repaint();
+        },
+      });
+
+    if (!s && !hidden) {
+      this.saveButton(mainX, footY, mainW, 44);
+      const roster = this.opts.roster();
+      if (this.showReserve && roster) {
+        line(top + 14, 'دوس على النوع اللي عايز تنزّله', '#ffe9b0');
+        this.buildReserve(top + 34, 50, roster);
+        return;
+      }
+      if (this.more) {
+        line(top + 14, 'أدوات', '#ffe9b0');
+        this.tiles(top + 34, 50, 4, tools);
+        return;
+      }
+      const planner = this.opts.planner;
+      const active = planner?.active();
+      const plan = planner?.plans.find((p) => p.id === active);
+      line(top + 14, 'خطة جاهزة، أو دوس على فرقة تظبطها', '#ffe9b0');
+      const plans = planner?.plans ?? [];
+      this.tiles(
+        top + 32,
+        94,
+        plans.length,
+        plans.map((p) => {
+          const look = PLAN_LOOK[p.id];
+          return {
+            label: look?.label ?? p.nameAr,
+            ...(look ? { icon: look.icon } : {}),
+            active: p.id === active,
+            onTap: () => {
+              play('tap');
+              planner?.onPlan(p.id);
+            },
+          };
+        }),
+      );
+      const say = this.opts.note() || plan?.hintAr || 'السهم على الأرض بيقول الفرقة رايحة فين';
+      line(top + 152, say, '#d8c298', 12.5);
+      return;
+    }
+
+    // "تمام" goes back to the whole plan.
+    this.chip(mainX, footY, mainW, 44, 'تمام', {
+      // Not the look of the start button, which takes its place after this tap.
+      tone: 'teal',
+      size: 15,
+      onTap: () => {
+        play('tap');
+        this.release();
+      },
+    });
+    const aim = hidden ? hidden.target : s?.target;
+    line(
+      top + 14,
+      this.pickProtect
+        ? 'دوس على الفرقة اللي عايز تحميها'
+        : aim && lab.saw?.(aim) === false
+          ? `الكشّاف ماشافش ${targetLabel(aim)} عنده. لو مالقوش حد هيقاتلوا عادي`
+          : hidden
+            ? `${V6_UNIT_NAMES[hidden.unit].nameAr} مستخبي، ويدخل بعد الاشتباك بـ ${arDigits(BATTLE_KIT.ambush.afterContact / 10)} ثواني`
+            : s
+              ? countersLine(s.unit)
+              : '',
+      this.pickProtect ? '#ffe484' : '#ffe9b0',
+      12.5,
+    );
+    const words = top + 28;
+    const grid = top + 78;
+    if (hidden) {
+      const change = (next: Omit<SideAmbush, 'level'>) => {
+        play('tap');
+        lab.ambush?.set(next);
+        this.refresh();
+      };
+      const { unit: kind, count, rows, side } = hidden;
+      const rest = { unit: kind, count, rows, side };
+      this.wordRow(words, [
+        {
+          label: `كمين من ${hidden.side === 'left' ? 'الشمال' : 'اليمين'}`,
+          onTap: () => change({ ...hidden, side: hidden.side === 'left' ? 'right' : 'left' }),
+        },
+        { label: 'رجّعهم للصف', onTap: () => this.unhide() },
+      ]);
+      this.tiles(
+        grid,
+        60,
+        4,
+        WHOM.map((t) => ({
+          label: t.label,
+          icon: t.icon,
+          active: hidden.target === t.target,
+          onTap: () => change(t.target ? { ...rest, target: t.target } : rest),
+        })),
+      );
+      return;
+    }
+    if (!s) return;
+    const act: OrderAct = this.pickProtect ? 'protect' : actOf(s);
+    const open = (tab: typeof this.tab) => () => {
+      this.tab = tab;
+      this.more = false;
+      this.pickProtect = false;
+      play('tap');
+      this.repaint();
+    };
+    this.wordRow(words, [
+      {
+        label: WHEN.find((w) => w.cue === s.cue)?.label ?? '',
+        active: !this.more && this.tab === 'when',
+        onTap: open('when'),
+      },
+      {
+        label: ACTS.find((a) => a.id === act)?.label ?? '',
+        active: !this.more && this.tab === 'act',
+        onTap: open('act'),
+      },
+      {
+        label: `على ${WHOM.find((w) => w.target === s.target)?.label ?? ''}`,
+        active: !this.more && this.tab === 'whom',
+        onTap: open('whom'),
+      },
+    ]);
+    if (this.more) this.tiles(grid, 50, 4, tools);
+    else if (this.tab === 'when')
+      this.tiles(
+        grid,
+        50,
+        4,
+        WHEN.map((w) => ({
+          label: w.label,
+          icon: w.icon,
+          active: s.cue === w.cue,
+          onTap: () => this.applyCue(w.cue),
+        })),
+      );
+    else if (this.tab === 'act')
+      this.tiles(
+        grid,
+        50,
+        4,
+        ACTS.map((a) => ({
+          label: a.label,
+          icon: a.icon,
+          active: act === a.id,
+          onTap: () => {
+            if (a.id === 'pincer') this.applyPincer();
+            else if (a.id === 'protect') this.askProtect();
+            else this.applyOrder(a.id === 'auto' ? undefined : a.id);
+          },
+        })),
+      );
+    else
+      this.tiles(
+        grid,
+        60,
+        4,
+        WHOM.map((t) => ({
+          label: t.label,
+          icon: t.icon,
+          active: s.target === t.target,
+          onTap: () => {
+            this.pickProtect = false;
+            play('tap');
+            this.commitDraft(setSquadTarget(this.draft, this.selected, t.target));
+          },
+        })),
+      );
+  }
+
+  /** What is behind the three dots: only what can be done now. */
+  private labTools(
+    s: RanksFormationSquad | undefined,
+    hidden: boolean,
+  ): { label: string; onTap: () => void }[] {
+    if (hidden) return [];
+    const roster = this.opts.roster();
+    const spare = roster ? totalReserveCount(this.draft, roster) : 0;
+    if (s) {
+      const free = this.opts.kind !== 'attack';
+      return [
+        ...(spare > 0 && deployedTotal(this.draft) < FORMATION_V6.maxFighters
+          ? [{ label: `زوّد ${arDigits(5)}`, onTap: () => this.nudgeCount(5) }]
+          : []),
+        ...(free && s.count > FORMATION_V6.minSquadSize
+          ? [{ label: `قلّل ${arDigits(5)}`, onTap: () => this.nudgeCount(-5) }]
+          : []),
+        ...(this.draft.squads.length < FORMATION_V6.maxSquads && s.count >= FORMATION_V6.minSquadSize * 2
+          ? [{ label: 'اقسمها اتنين', onTap: () => this.split() }]
+          : []),
+        ...(free ? [{ label: 'رجّعها احتياطي', onTap: () => this.disband() }] : []),
+      ];
+    }
+    const trap = this.opts.trapState?.();
+    return [
+      ...(spare > 0
+        ? [
+            {
+              label: `احتياطي ${arDigits(spare)}`,
+              onTap: () => {
+                this.showReserve = true;
+                this.more = false;
+                play('tap');
+                this.repaint();
+              },
+            },
+          ]
+        : []),
+      // Where the main button already starts the battle there is nothing to rehearse or store.
+      ...(this.opts.startLabel
+        ? []
+        : [
+            { label: 'جرّب', onTap: () => this.opts.onPreview() },
+            { label: 'قوالب', onTap: () => this.opts.onTemplates() },
+          ]),
+      ...(this.opts.kind === 'defence' && trap?.canPlace && this.opts.onOpenTrapMenu
+        ? [{ label: 'الفخ', onTap: () => this.opts.onOpenTrapMenu?.() }]
+        : []),
+      ...(this.opts.onOpenKit ? [{ label: 'التجهيز', onTap: () => this.opts.onOpenKit?.() }] : []),
+    ];
+  }
+
+  /** Nothing chosen: the whole plan again. */
+  private release() {
+    this.selected = -1;
+    this.hiddenOn = false;
+    this.pickProtect = false;
+    this.showReserve = false;
+    this.more = false;
+    this.repaint();
+  }
+
+  /** The order as a sentence, each word a button. */
+  private wordRow(y: number, items: readonly { label: string; active?: boolean; onTap: () => void }[]) {
+    const w = Math.floor((this.cw - 16 - 5 * (items.length - 1)) / items.length);
+    items.forEach((it, i) =>
+      this.chip(this.cx0 + this.cw - 8 - w - i * (w + 5), y, w, 44, it.label, { ...it, size: 14 }),
+    );
+  }
+
+  /** Choices in even columns from the right, each with its painted icon. */
+  private tiles(
+    y: number,
+    h: number,
+    cols: number,
+    items: readonly { label: string; icon?: OrderIcon; active?: boolean; onTap: () => void }[],
+  ) {
+    const w = Math.floor((this.cw - 16 - 5 * (cols - 1)) / cols);
+    items.forEach((it, i) => {
+      const x = this.cx0 + this.cw - 8 - w - (i % cols) * (w + 5);
+      const ty = y + Math.floor(i / cols) * (h + 4);
+      const key = it.icon && orderIconKey(it.icon);
+      const drawn = !!key && this.textures.exists(key);
+      this.chip(x, ty, w, h, it.label, { ...it, size: 12.5, ...(drawn ? { sink: h / 2 - 11 } : {}) });
+      if (!key || !drawn) return;
+      const size = Math.min(h - 20, w - 12);
+      this.addUi(
+        this.add
+          .image(x + w / 2, ty + (h - 18) / 2, key)
+          .setDisplaySize(size, size)
+          .setDepth(21),
+      );
+    });
+  }
+
+  /** What each squad was told, as an arrow on the ground with the icon of its moment. */
+  private drawOrders(g: CanvasRenderingContext2D, c: CanvasRenderingContext2D) {
+    if (!this.opts.lab) return;
+    const lane = BATTLE_SIM_RANKS.terrains[this.opts.terrain()];
+    const inset = this.opts.lab.ambush ? 40 : 24;
+    const chosen = this.selected >= 0 || this.hiddenOn;
+    this.draft.squads.forEach((s, i) => {
+      const mine = i === this.selected;
+      const alpha = mine ? 1 : chosen ? 0.28 : 0.85;
+      const act = actOf(s);
+      const paths = orderPaths(s, lane, inset);
+      for (const p of paths) {
+        const [a, b, d, e] = p;
+        const back = pathPoint(p, 0.94);
+        const turn = Math.atan2(e[1] - back[1], e[0] - back[0]);
+        g.save();
+        g.globalAlpha = alpha;
+        g.lineCap = 'round';
+        for (const [color, extra] of [
+          ['rgba(38,20,14,0.75)', 3],
+          ['#ffd54a', 0],
+        ] as const) {
+          g.strokeStyle = color;
+          g.fillStyle = color;
+          g.lineWidth = (mine ? 6 : 4.5) + extra;
+          g.setLineDash(mine ? [] : [12, 9]);
+          g.beginPath();
+          g.moveTo(a[0], a[1]);
+          g.bezierCurveTo(b[0], b[1], d[0], d[1], e[0], e[1]);
+          g.stroke();
+          g.setLineDash([]);
+          g.save();
+          g.translate(e[0], e[1]);
+          g.rotate(turn);
+          g.beginPath();
+          g.moveTo(14 + extra, 0);
+          g.lineTo(-7 - extra, -11 - extra);
+          g.lineTo(-7 - extra, 11 + extra);
+          g.closePath();
+          g.fill();
+          g.restore();
+        }
+        g.restore();
+      }
+      const first = paths[0];
+      const when = s.cue && WHEN.find((w) => w.cue === s.cue);
+      if (first && s.target) {
+        const whom = WHOM.find((w) => w.target === s.target);
+        if (whom) this.stamp(c, whom.icon, first[3][0], first[3][1] - 24, alpha);
+      }
+      if (when) {
+        const p = first ? pathPoint(first, 0.42) : ([s.x, s.y - squadDepthRanks(s) / 2 - 16] as const);
+        this.stamp(c, when.icon, p[0], p[1], alpha);
+      } else if (act === 'hold') this.stamp(c, 'hold', s.x, s.y - squadDepthRanks(s) / 2 - 16, alpha);
+    });
+  }
+
+  private stamp(c: CanvasRenderingContext2D, icon: OrderIcon, x: number, y: number, alpha: number) {
+    const key = orderIconKey(icon);
+    if (!this.textures.exists(key)) return;
+    c.save();
+    c.globalAlpha = alpha;
+    c.fillStyle = 'rgba(38,20,14,0.88)';
+    c.strokeStyle = '#ffd54a';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.arc(x, y, 15, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.drawImage(this.textures.get(key).getSourceImage() as CanvasImageSource, x - 12, y - 12, 24, 24);
+    c.restore();
+  }
+
+  /** The hidden squad goes back to the line: where it was dropped, or into the squad of its kind it was dropped on. */
+  private unhide(drop?: { x: number; y: number }) {
+    const ambush = this.opts.lab?.ambush;
+    const a = ambush?.get();
+    if (!ambush || !a) return;
+    const terrain = this.opts.terrain();
+    ambush.set(null);
+    const all = this.opts.roster();
+    const onto = drop ? squadAtPoint(this.draft.squads, drop.x, drop.y) : -1;
+    const joins = this.draft.squads[onto]?.unit === a.unit;
+    let back: DraftActionResult | null = !all
+      ? null
+      : joins
+        ? adjustSquadCount(this.draft, onto, a.count, all, this.opts.kind, terrain)
+        : deployFromReserve(this.draft, a.unit, all, terrain);
+    if (!back?.ok) {
+      ambush.set(a);
+      this.toast(refusalText(back ? back.reason : 'none'), 'bad');
+      this.refresh();
+      return;
+    }
+    const made = back.draft.squads.length > this.draft.squads.length ? (back.selected ?? -1) : -1;
+    const fresh = back.draft.squads[made];
+    if (fresh) {
+      let next = a.target ? setSquadTarget(back.draft, made, a.target) : back.draft;
+      if (drop) {
+        // On top of another squad there is no room: it stays at the free place found for it.
+        const at = next.squads[made] as RanksFormationSquad;
+        const moved = reshapeDraftSquad(next, made, at, 'move', drop.x - at.x, drop.y - at.y, terrain);
+        if (moved.ok) next = moved.draft;
+      }
+      back = { ...back, draft: next };
+    }
+    this.hiddenOn = false;
+    this.selected = back.selected ?? 0;
+    play('tap');
+    this.commitDraft(back.draft);
+  }
+
+  /** Lets go of the hidden squad: over the line it goes back, over the other side it changes sides. */
+  private dropHidden() {
+    const ambush = this.opts.lab?.ambush;
+    const a = ambush?.get();
+    const at = this.lastAt;
+    if (!ambush || !a || !at) return;
+    if (at.y >= BATTLE_SIM_RANKS.deploy.yMin) {
+      this.unhide(at);
+      return;
+    }
+    const side = at.x < BATTLE_SIM_RANKS.width / 2 ? 'left' : 'right';
+    if (side !== a.side && Math.abs(at.x - hideX(side)) <= HIDE.w) {
+      play('tap');
+      ambush.set({ ...a, side });
+    }
+    this.refresh();
+  }
+
+  /** A squad dropped on a hiding place waits there, out of the line. */
+  private tryHide(start: RanksFormationSquad, index: number): boolean {
+    const ambush = this.opts.lab?.ambush;
+    const at = this.lastAt;
+    if (!ambush || !at || Math.abs(at.y - HIDE.y) > HIDE.h / 2) return false;
+    const side = (['left', 'right'] as const).find((k) => Math.abs(at.x - hideX(k)) <= HIDE.w / 2 + 8);
+    if (!side) return false;
+    const before = { squads: this.draft.squads.map((s, i) => (i === index ? start : s)) };
+    const done = ambush.get() ? null : hideFromSquad(before, index, side);
+    if (!done) {
+      this.toast(
+        ambush.get()
+          ? 'الكمين فيه فرقة. رجّعها للصف الأول'
+          : before.squads.length >= FORMATION_V6.maxSquads
+            ? refusalText('max_squads')
+            : `الكمين من ${arDigits(BATTLE_KIT.ambush.minMen)} لـ ${arDigits(BATTLE_KIT.ambush.maxMen)} جندي، ولازم يفضل صف`,
+        'info',
+      );
+      this.commitDraft(before);
+      return true;
+    }
+    play('tap');
+    ambush.set(done.hidden);
+    this.hiddenOn = true;
+    this.selected = -1;
+    this.commitDraft(done.draft);
+    return true;
+  }
+
+  /** The two hiding places, and the squad that waits in one of them. */
+  private drawHiding(c: CanvasRenderingContext2D, soldiers: SoldierLayer) {
+    const ambush = this.opts.lab?.ambush;
+    if (!ambush) return;
+    const a = ambush.get();
+    const held = this.drag?.kind === 'hidden' && this.drag.moved ? this.lastAt : null;
+    const g = soldiers.ground;
+    for (const side of ['left', 'right'] as const) {
+      if (a && a.side !== side && !held) continue;
+      const x = hideX(side);
+      g.save();
+      g.fillStyle = a ? 'rgba(40,20,54,0.62)' : 'rgba(40,20,54,0.42)';
+      g.strokeStyle = this.hiddenOn ? '#ffe27a' : '#d9a8ff';
+      g.lineWidth = 2.5;
+      g.setLineDash([7, 5]);
+      g.beginPath();
+      g.roundRect(x - HIDE.w / 2, HIDE.y - HIDE.h / 2, HIDE.w, HIDE.h, 12);
+      g.fill();
+      g.stroke();
+      g.restore();
+      if (!a || held) {
+        c.save();
+        c.direction = 'rtl';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillStyle = '#f3dcff';
+        c.font = 'bold 17px Cairo, sans-serif';
+        c.fillText('كمين', x, HIDE.y - 10);
+        c.font = 'bold 13px Cairo, sans-serif';
+        c.fillText('اسحب هنا', x, HIDE.y + 13);
+        c.restore();
+      }
+    }
+    if (!a) return;
+    drawRanksSquad({
+      soldiers,
+      c,
+      unit: a.unit,
+      count: a.count,
+      rows: a.rows,
+      x: held?.x ?? hideX(a.side),
+      y: held?.y ?? HIDE.y,
+      angle: held && held.y >= BATTLE_SIM_RANKS.deploy.yMin ? 0 : a.side === 'left' ? 90 : 270,
+      level: 1,
+      mine: true,
+      focus: this.hiddenOn,
+      planning: true,
+      showOrders: false,
+      clip: 'idle',
+      timeMs: 0,
+      phase: 0,
+      still: true,
+      terrain: this.opts.terrain(),
+    });
+    const whom = a.target && !held && WHOM.find((w) => w.target === a.target);
+    if (whom) this.stamp(c, whom.icon, hideX(a.side), HIDE.y - HIDE.h / 2 - 12, 1);
+  }
+
+  /** The scout's words at the enemy's side of the field. */
+  private drawReport(c: CanvasRenderingContext2D) {
+    const lines = this.opts.lab?.report;
+    if (!lines?.length) return;
+    c.save();
+    c.direction = 'rtl';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = 'bold 18px Cairo, sans-serif';
+    const w = Math.min(388, Math.max(...lines.map((l) => c.measureText(l).width)) + 28);
+    c.fillStyle = 'rgba(38,20,14,0.82)';
+    c.strokeStyle = '#c89b5a';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.roundRect(200 - w / 2, 8, w, lines.length * 25 + 12, 10);
+    c.fill();
+    c.stroke();
+    lines.forEach((l, i) => {
+      c.fillStyle = i ? '#ffe9b0' : '#ffc5b8';
+      c.fillText(l, 200, 28 + i * 25, 376);
+    });
+    c.restore();
+  }
+
+  /** While a trap is dragged, in the enemy's red: where riders and foot soldiers usually come through on this ground. */
+  private drawPaths(g: CanvasRenderingContext2D, c: CanvasRenderingContext2D) {
+    const trap = this.opts.lab && this.drag?.kind === 'kitTrap' && this.opts.kit?.().trap;
+    if (!trap) return;
+    const lanes = KIT_PATHS[this.opts.terrain()];
+    const half = BATTLE_KIT.traps[trap.id].width / 2;
+    const horse = lanes.horse.map((x) => ({ x, on: Math.abs(trap.x - x) <= half }));
+    const footX = (lanes.foot.from + lanes.foot.to) / 2;
+    const footOn = trap.x >= lanes.foot.from && trap.x <= lanes.foot.to;
+    const arrow = (x: number, w: number, on: boolean) => {
+      const top = 128;
+      const tip = 306;
+      g.save();
+      g.fillStyle = on ? 'rgba(214,62,38,0.6)' : 'rgba(214,62,38,0.22)';
+      g.strokeStyle = on ? '#ffb39e' : 'rgba(255,190,172,0.55)';
+      g.lineWidth = on ? 2.5 : 1.5;
+      g.beginPath();
+      g.moveTo(x - w / 2, top);
+      g.lineTo(x + w / 2, top);
+      g.lineTo(x + w / 2, tip - 26);
+      g.lineTo(x + w / 2 + 12, tip - 26);
+      g.lineTo(x, tip);
+      g.lineTo(x - w / 2 - 12, tip - 26);
+      g.lineTo(x - w / 2, tip - 26);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.restore();
+    };
+    for (const h of horse) arrow(h.x, 24, h.on);
+    arrow(footX, (lanes.foot.to - lanes.foot.from) * 0.55, footOn);
+    const riders = horse.some((h) => h.on);
+    const text =
+      riders && footOn
+        ? 'هنا غالبًا بيعدّي الفرسان وبعض المشاة'
+        : riders
+          ? 'هنا غالبًا بيعدّي الفرسان'
+          : footOn
+            ? 'هنا غالبًا بيعدّي المشاة'
+            : 'هنا قليل لما حد يعدّي';
+    c.save();
+    c.direction = 'rtl';
+    c.font = 'bold 18px Cairo, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const w = c.measureText(text).width + 24;
+    const x = Math.max(w / 2 + 4, Math.min(BATTLE_SIM_RANKS.width - w / 2 - 4, trap.x));
+    const y = trap.y - 48;
+    c.fillStyle = 'rgba(38,20,14,0.86)';
+    c.beginPath();
+    c.roundRect(x - w / 2, y - 15, w, 30, 8);
+    c.fill();
+    c.fillStyle = '#ffe9b0';
+    c.fillText(text, x, y + 1);
+    c.restore();
   }
 
   /** Training battle footer: Sanad's line, the start button, and the way out. */
   private buildCoach(coach: NonNullable<FormationSceneRanksOpts['coach']>) {
-    const top = this.h - (this.actionsH + NOTE_H + FOOTER_H) + 6;
+    const top = this.h - this.panelH + 6;
     const boxH = this.actionsH + NOTE_H - 10;
     const x = this.cx0 + 8;
     const w = this.cw - 16;
@@ -1013,6 +1684,25 @@ export class FormationSceneRanks extends Phaser.Scene {
       return;
     }
 
+    this.lastAt = pt;
+    const waiting = this.opts.lab?.ambush?.get();
+    if (
+      waiting &&
+      Math.abs(pt.x - hideX(waiting.side)) <= HIDE.w / 2 + 6 &&
+      Math.abs(pt.y - HIDE.y) <= HIDE.h / 2 + 6
+    ) {
+      this.drag = { kind: 'hidden', startFx: pt.x, startFy: pt.y, moved: false };
+      this.hiddenOn = true;
+      this.selected = -1;
+      this.pickProtect = false;
+      this.showReserve = false;
+      play('tap');
+      this.rebuildLayout();
+      this.redrawField();
+      markDirty(this.game);
+      return;
+    }
+
     // Check trap drag first on defence
     const trap = this.opts.trapState?.().current;
     if (trap && this.opts.onTrapMove && Math.hypot(pt.x - trap.x, pt.y - trap.y) <= 28) {
@@ -1054,6 +1744,7 @@ export class FormationSceneRanks extends Phaser.Scene {
     const hit = squadAtPoint(this.draft.squads, pt.x, pt.y);
     if (hit >= 0) {
       const changed = hit !== this.selected;
+      this.hiddenOn = false;
       this.selected = hit;
       const sq = this.draft.squads[hit];
       if (!sq) return;
@@ -1066,12 +1757,16 @@ export class FormationSceneRanks extends Phaser.Scene {
         startFy: pt.y,
       };
       if (changed) {
+        this.more = false;
+        this.showReserve = false;
         play('tap');
         this.rebuildLayout();
       }
       this.coachHand?.setVisible(false);
       this.redrawField();
       markDirty(this.game);
+    } else if (this.opts.lab && (this.selected >= 0 || this.hiddenOn) && pt.y > 0 && pt.y < 540) {
+      this.release();
     }
   }
 
@@ -1080,6 +1775,14 @@ export class FormationSceneRanks extends Phaser.Scene {
     const pt = this.toField(pointer.x, pointer.y);
     if (!pt) return;
     const terrain = this.opts.terrain();
+    this.lastAt = pt;
+
+    if (this.drag.kind === 'hidden') {
+      if (Math.hypot(pt.x - this.drag.startFx, pt.y - this.drag.startFy) > 10) this.drag.moved = true;
+      this.redrawField();
+      markDirty(this.game);
+      return;
+    }
 
     if (this.drag.kind === 'kitTrap') {
       const kitTrap = this.opts.kit?.().trap;
@@ -1167,7 +1870,14 @@ export class FormationSceneRanks extends Phaser.Scene {
 
   private onUp() {
     if (!this.drag) return;
+    const drag = this.drag;
     this.drag = null;
+    if (drag.kind === 'hidden' && drag.moved) {
+      this.dropHidden();
+      markDirty(this.game);
+      return;
+    }
+    if (drag.kind === 'squad' && drag.mode === 'move' && this.tryHide(drag.startSquad, drag.index)) return;
     if (this.opts.coach) this.rebuildLayout();
     this.redrawField();
     markDirty(this.game);
@@ -1234,6 +1944,8 @@ export class FormationSceneRanks extends Phaser.Scene {
           true,
         );
       }
+    } else if (this.opts.lab?.report) {
+      this.drawReport(c);
     } else {
       // Subtle enemy side label
       ground.save();
@@ -1268,7 +1980,11 @@ export class FormationSceneRanks extends Phaser.Scene {
       drawTrapMarker(ground, trap, trap.x, trap.y, this.drag?.kind === 'trap', false);
     }
 
+    this.drawPaths(ground, c);
     this.drawKit(ground);
+    this.drawHiding(c, soldiers);
+    // The trap's own arrows have the ground while it is dragged.
+    if (this.drag?.kind !== 'kitTrap') this.drawOrders(ground, c);
 
     // Protect dashed lines
     ground.save();
@@ -1303,9 +2019,15 @@ export class FormationSceneRanks extends Phaser.Scene {
         focus: idx === this.selected,
         planning: true,
         showOrders: this.pickProtect,
-        ...(s.order !== undefined ? { order: s.order } : {}),
-        ...(s.cue !== undefined ? { cue: s.cue } : {}),
-        ...(s.pincer ? { pincer: s.pincer } : {}),
+        // The trial board says it with arrows instead of small words.
+        ...(this.opts.lab && !this.pickProtect
+          ? {}
+          : {
+              ...(s.order !== undefined ? { order: s.order } : {}),
+              ...(s.cue !== undefined ? { cue: s.cue } : {}),
+              ...(s.pincer ? { pincer: s.pincer } : {}),
+              ...(s.target ? { target: s.target } : {}),
+            }),
         clip: 'idle',
         timeMs: 0,
         phase: 0,

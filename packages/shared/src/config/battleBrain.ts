@@ -3,6 +3,7 @@
  * type only needs a role here.
  */
 import type { V6xType } from './battleSimHex.ts';
+import type { RanksTarget } from '../battle/ranks/types.ts';
 
 /** anchor: holds the line · breaker: opens it · guard: covers · raider: rides round · shooter · healer. */
 export type BattleRole = 'anchor' | 'breaker' | 'guard' | 'raider' | 'shooter' | 'healer';
@@ -47,6 +48,18 @@ export const BATTLE_BRAIN: RanksBrain = {
   healerFollows: true,
 };
 
+/** The groups a squad can be told to go for. */
+export const RANKS_TARGETS: Readonly<Record<RanksTarget, readonly V6xType[]>> = {
+  back: ['archer', 'sapper', 'hakim'],
+  horse: ['cavalry'],
+  front: ['shieldbearer', 'halberdier', 'swordsman'],
+};
+/** How strongly a squad prefers its target group (in distance), before and once an enemy is in reach. */
+export const TARGET_PULL = { far: 320, inReach: 200 } as const;
+
+/** A scout's words for the share of each kind of soldier, and the step their total is rounded to. */
+export const SCOUT_MIX = { many: 0.3, some: 0.15, round: 10 } as const;
+
 /** Player timing: a waiting squad moves off on its cue, or at the latest at `latest`. */
 export const BATTLE_CUES = {
   /** Ticks after the lines meet for the late cue. */
@@ -56,6 +69,9 @@ export const BATTLE_CUES = {
   /** A friend of the line this shaken, or with this share of its men left, calls the reserve. */
   shakenMorale: 55,
   shakenShare: 0.6,
+  /** Enemy horse counts as charging from this momentum on, once it is this close to one of ours. */
+  horseCharge: 0.3,
+  horseRadius: 35,
   /** Any waiting squad defends itself against an enemy this close. */
   selfDefence: 40,
   latest: 200,

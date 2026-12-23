@@ -4,6 +4,9 @@
  * relics; without a kit a battle is exactly the older battle.
  */
 
+import type { V6xTerrain, V6xType } from './battleSimHex.ts';
+import type { RanksTarget } from '../battle/ranks/types.ts';
+
 export type AttackBuffId = 'victory_call' | 'sandstorm';
 export type DefenceBuffId = 'mirror_shield' | 'steadfast';
 export type BattleBuffId = AttackBuffId | DefenceBuffId;
@@ -31,10 +34,40 @@ export interface KitTrap {
   readonly y: number;
 }
 
+/** Prototype: a squad of the army's own soldiers that waits out of sight and comes in from the side. */
+export interface SideAmbush {
+  readonly unit: V6xType;
+  readonly count: number;
+  readonly rows: number;
+  readonly level: number;
+  /** Side of the attacker's own frame. */
+  readonly side: 'left' | 'right';
+  readonly target?: RanksTarget;
+}
+
+/**
+ * Where attackers usually cross the trap strip, in the defender's own frame. Measured on 4,000 simulated
+ * battles (2026-12-23): riders keep to two narrow lanes, foot soldiers spread over the middle. How wide the
+ * defender lines up did not move them, so only the ground counts.
+ */
+export const KIT_PATHS: Readonly<
+  Record<
+    V6xTerrain,
+    { readonly horse: readonly number[]; readonly foot: { readonly from: number; readonly to: number } }
+  >
+> = {
+  plain: { horse: [50, 350], foot: { from: 90, to: 310 } },
+  forest: { horse: [60, 340], foot: { from: 90, to: 310 } },
+  mountain: { horse: [100, 300], foot: { from: 130, to: 270 } },
+  river: { horse: [45, 355], foot: { from: 120, to: 280 } },
+};
+
 /** What each side brings. */
 export interface BattleKit {
   readonly attackerBuff?: AttackBuffId;
   readonly attackerPrep?: AttackPrepId;
+  /** Takes the place of the preparation. */
+  readonly ambush?: SideAmbush;
   readonly defenderBuff?: DefenceBuffId;
   readonly trap?: KitTrap;
 }
@@ -104,6 +137,33 @@ export const BATTLE_KIT = {
       /** Ticks the squad cannot run again after turning back. */
       holdTicks: 50,
     },
+  },
+  ambush: {
+    nameAr: 'كمين الجنب',
+    summaryAr: 'فرقة تستخبى، وتدخل جري من الجنب بعد الاشتباك بـ 4 ثواني. أول ضربة تهزّ معنويات اللي قدامها',
+    drawbackAr: 'صفك يبدأ ناقص الفرقة دي',
+    gold: 150,
+    /** Fewer would be the best choice every time: they cost the line little and still turn the enemy round. */
+    minMen: 12,
+    maxMen: 15,
+    /** Ticks after the lines meet, and the latest tick of all. */
+    afterContact: 40,
+    latest: 200,
+    /**
+     * Morale the first enemy squad it strikes loses at once, by a full ambush of `maxMen`; a smaller one
+     * shakes them by its share.
+     */
+    shock: 50,
+    /** Until that strike it comes at a run, and few arrows find it: its speed, and its share of arrow damage. */
+    runMult: 2,
+    arrowMult: 0.3,
+    /** Mid-field in the world frame, and how far along the edge it looks for a free spot. */
+    y: 270,
+    search: 110,
+    /** Free ground it needs between itself and the nearest enemy. */
+    clearance: 16,
+    /** No way round the cliffs. */
+    closedOn: ['mountain'],
   },
   traps: {
     fire_trench: {

@@ -1381,3 +1381,100 @@ playtest, 11 to 18 December: about 1,136 pushes to players with a device, 55% of
 Chosen by the main session while building, reported to him: battles are grouped per 30 minutes; hunger and desertion per
 3 hours; "everything" replaces the "all finished" push with the single ones and keeps the quiet night; "off" is per device,
 the other two follow the player; opening the game clears whatever was still waiting.
+
+## 2026-12-23 · Target order: three groups, never a condition (owner decision, not built)
+
+Hesham asked what happens when the enemy has no soldiers of the targeted type, then approved this ("ثبّت الـ3 أهداف").
+It adds a target order to the `sim_version: 15` battle plans that are live on `codex/deploy-playtest`.
+
+- A squad can be told to go for one of three groups: **back line** (Watar, Shoela, Balsam), **cavalry** (Barq) or
+  **front line** (Sanad, Sakhr, Haddam). No order for a single soldier type.
+- The target is a preference. If the group is absent, dead or fled, the squad fights on by its normal role and never
+  stands waiting for it.
+
+Nothing else from the same discussion is approved yet: scout report, record of past battles, rehearsal, new cues, side
+ambush, trap path. The buried oil and Shoela combo is parked for a later talk on combos.
+
+## 2026-12-23 · Scout report tells the army mix, never the layout (owner decision, not built)
+
+Hesham rejected a spy that shows the formation: whoever is seen changes the plan, and whoever sees it wins. He then approved
+this instead ("ثبّت الكشّاف"). It replaces "about N, mostly X" in the scout report, and the formation-revealing spy of GDD §9.
+
+- The report keeps the rounded total, the fort level and its age, and gives each soldier type in the region one word by
+  its share of the soldiers there: **many** (30% or more), **medium** (15 to 29%), **few** (under 15%). Absent types are not listed.
+- It describes every soldier in the region, reserve included, so a defender can hide a type in the reserve.
+- Layout, orders, buff and trap stay secret. Price and cooldown stay as they are.
+- The three shares are starting values, to be tuned by testing.
+
+This settles "scout report" in the not-yet-approved list of the target order entry above; the rest of that list is still open.
+
+## 2026-12-23 · No record of past battles against an opponent (owner decision)
+
+Hesham found the proposed list of the last battles between two players useless and dropped it ("شيل السجل بس"). Changes to
+the rehearsal ("جرّب"), offered in the same message, are not approved.
+
+## 2026-12-23 · Two more cues: enemy squad breaks, enemy cavalry charges (owner decision, not built)
+
+Hesham approved both ("ثبّت التوقيتين"). They join the five cues of `sim_version: 15`.
+
+- **When one of their squads breaks:** the squad moves off when the first enemy squad routs.
+- **When their cavalry charges:** the squad moves off when enemy cavalry starts its charge. If the enemy has no cavalry, or
+  it is gone before charging, the cue becomes "when the lines meet".
+- As with the other cues, a waiting squad moves after 20 seconds at the latest and defends itself at once if reached.
+- Seven cues must be checked on a small phone before release.
+
+## 2026-12-23 · Side ambush, a fourth attack preparation (owner decision, not built)
+
+Hesham approved these rules ("ثبّت كمين الجنب"). It joins war drums, trap guard and rally banner in the battle kit.
+
+- **Cost:** 150 gold, and it takes the attack's one preparation slot.
+- **Squad:** one squad of 5 to 15 soldiers out of the army's own 100. It can be given one of the three target groups.
+- **Entry:** from the left or right edge at mid-field, 4 seconds after the lines meet, or after 20 seconds at the latest. If
+  the spot is taken it enters at the nearest free one on the same side.
+- **If the army breaks first,** the battle is lost and the squad goes home unharmed with the survivors.
+- **Ground:** not available on mountain. River water and forest trees slow it by the usual rules.
+- **Secrecy:** the defender's warning counts these soldiers in the army and gives no sign of an ambush.
+- **Before release, by simulation:** with both sides fully prepared the attacker still wins about 40 to 43%, and no single
+  soldier type is the best ambush on every ground. If cavalry wins too often, lower its limit in the ambush.
+
+## 2026-12-23 · Path arrows while placing a trap (owner decision, not built)
+
+Hesham approved these ("ثبّت أسهم الطريق"), because players could not tell where a trap belongs.
+
+- While the defender drags a trap, faint arrows from the enemy side show the usual ways in: the middle (mostly foot) and
+  the two sides (mostly cavalry and flanking). Mountain shows the middle only; on river the middle is the clearest.
+- An arrow lights up when the trap lies on it, with a line such as "هنا غالبًا بيعدّي الفرسان".
+- The arrows come from the ground and the defender's own formation only. They never read the enemy's army or plan, and the
+  text always says "usually".
+- They must be drawn from paths measured over many simulated battles, not from guesses.
+
+Offered in the same message and not confirmed by him: naming the squad caught in the sand pit on the result card.
+
+## 2026-12-23 · Side ambush, final prototype form (owner decision, trial page only, not released)
+
+Hesham asked for an ambush that helps its user, then approved this form ("ثبّت الكمين"). It adds to the side ambush entry
+of the same day and replaces its squad size. Everything else there stays.
+
+- **Size:** 12 to 15 soldiers, not 5 to 15. When 5 to 10 soldiers were allowed they were the best choice every time.
+- **Run in:** until its first strike the squad moves at double speed and takes 30% of arrow damage.
+- **Surprise:** its first strike takes 50 morale from the squad it hits, before that squad's own resistance. A smaller
+  ambush takes its share of 15 soldiers.
+- **Simulated, both sides fully prepared, not mountain:** the attacker wins 45.6% with 15 soldiers, 45.8% with another
+  preparation and 41.9% with none (2,912 paired battles, about ±1.8). Halberdiers and sappers gain nothing on average.
+- **Still to check before release:** no soldier type is the best ambush on every ground, and the 40 to 43% goal, which the
+  other preparations also passed in this sample.
+
+## 2026-12-23 · Path arrows on mountain (owner decision, trial page only, not released)
+
+Hesham approved keeping the side arrows on mountain ("اه سيب الاسهم"). This replaces "Mountain shows the middle only" in
+the path arrows entry of the same day. In simulated battles riders crossed along the two sides of the pass and foot
+soldiers through its middle, so mountain shows all three arrows like the other grounds.
+
+## 2026-12-23 · Planning screen: plans first, then one readable order (owner decision, trial page only, not released)
+
+Hesham approved the mock-up ("ابدا اعمل الشغل") and, after seeing it built, its merge ("ماشي حلو ادمج يلا").
+
+- Nothing chosen: the ready plans with icons and the start button. A chosen squad: when, what and on whom as three words,
+  with one word's choices at a time. Rare tools sit behind "•••" and appear only when they can be used.
+- Each squad's order is an arrow on the ground. It shows what was asked, never a promised way.
+- On this screen the ready plan "الكمين" is called "الاستدراج", because the side ambush took the name.

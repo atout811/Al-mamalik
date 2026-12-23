@@ -17,8 +17,8 @@ import {
   terrainBoundsRanks,
   type BattleSimRanksConfig,
 } from '../../config/battleSimRanks.ts';
-import { BATTLE_CUES, type RanksBrain } from '../../config/battleBrain.ts';
-import { BATTLE_KIT, type BattleKit, type KitTrapId } from '../../config/battleKit.ts';
+import { BATTLE_CUES, RANKS_TARGETS, TARGET_PULL, type RanksBrain } from '../../config/battleBrain.ts';
+import { BATTLE_KIT, type BattleKit, type KitTrapId, type SideAmbush } from '../../config/battleKit.ts';
 import { LOADOUT_V12, type RelicId, type TrapId } from '../../config/loadoutV12.ts';
 import { V6_UNIT_NAMES } from '../../config/v6Units.ts';
 import { createRng } from '../../random.ts';
@@ -43,6 +43,7 @@ import {
   type CombatRanksSquadInput,
   type RanksCue,
   type RanksOrder,
+  type RanksTarget,
 } from './types.ts';
 
 interface LiveSquad {
@@ -89,6 +90,7 @@ interface LiveSquad {
   waiting?: RanksCue;
   /** Divides as soon as it moves off. */
   pincer?: true;
+  target?: RanksTarget;
 }
 
 const BACKLINE_UNITS: ReadonlySet<V6xType> = new Set(['archer', 'sapper', 'hakim']);
@@ -495,6 +497,7 @@ function makeLiveSquad(
     aimedReadyAt: cfg.rules.aimed.firstTick,
     ...(cfg.rules.brain && input.cue ? { waiting: input.cue } : {}),
     ...(cfg.rules.brain && input.pincer ? { pincer: input.pincer } : {}),
+    ...(cfg.rules.brain && input.target ? { target: input.target } : {}),
   };
 }
 
@@ -683,6 +686,22 @@ export function simulateCombatRanks(
   fitWorldSide(defSquads, terrain, 'defender', cfg);
 
   const units: LiveSquad[] = [...atkSquads, ...defSquads];
+  /** The attacker's squad out of sight, until it comes in. */
+  let hidden: SideAmbush | null =
+    kit?.ambush && rules.brain && !(BATTLE_KIT.ambush.closedOn as readonly string[]).includes(terrain)
+      ? kit.ambush
+      : null;
+  /** The squad that came in and has not struck yet. */
+  let surprise = -1;
+  const hiddenSquad = (plan: SideAmbush): LiveSquad =>
+    makeLiveSquad(
+      { ...plan, x: 200, y: BATTLE_KIT.ambush.y, angle: plan.side === 'left' ? 90 : 270 },
+      units.length,
+      'attacker',
+      cfg.maxSquads,
+      attackerRelic,
+      cfg,
+    );
   const atkCount = atkSquads.length;
 
   const logSquads: CombatRanksLogSquad[] = units.map((u) => ({
@@ -698,6 +717,7 @@ export function simulateCombatRanks(
     ...(u.order !== undefined ? { order: u.order } : {}),
     ...(u.waiting ? { cue: u.waiting } : {}),
     ...(u.pincer ? { pincer: u.pincer } : {}),
+    ...(u.target ? { target: u.target } : {}),
   }));
 
   const allEvents: CombatRanksEvent[] = [];
@@ -748,6 +768,7 @@ export function simulateCombatRanks(
     if (u.rootedUntil > tick) s *= LOADOUT_V12.traps.quicksand_sigil.slowSpeedMult;
     const heard = called.get(u.id);
     if (heard && heard.until > tick) s *= heard.speed;
+    if (u.id === surprise && !u.routing) s *= BATTLE_KIT.ambush.runMult;
     if (drums && u.side === 'attacker' && !u.routing && tick < drums.ticks) s *= drums.speedMult;
     return s;
   };
@@ -838,6 +859,11 @@ export function simulateCombatRanks(
   /* ------------------------------------------------------------------ squads that think */
   type Spot = { x: number; y: number };
   const brain = rules.brain;
+  /** The group this squad goes for, while any of it still stands; without one it fights by its role. */
+  const wantedBy = (u: LiveSquad, all: readonly LiveSquad[]): readonly V6xType[] | null => {
+    const group = brain && u.target ? RANKS_TARGETS[u.target] : null;
+    return group && all.some((e) => foeOf(u, e) && group.includes(e.unit)) ? group : null;
+  };
   const foeOf = (u: LiveSquad, e: LiveSquad) => e.n > 0 && !e.routing && e.side !== u.side;
   /** Is rider `e` heading for squad `a`, not just passing near it? */
   const ridesAt = (e: LiveSquad, a: LiveSquad) => {
@@ -867,6 +893,8 @@ export function simulateCombatRanks(
   const charges = units.map(() => 0);
   const pullBack = units.map(() => ({ until: 0, x: 0, y: 0 }));
   let contactAt = -1;
+  /** Has any squad of this side fled or fallen yet? */
+  const broken: Record<V6xSideId, boolean> = { attacker: false, defender: false };
 
   const planRoute = (i: number, maxLength: number, tick: number): Spot[] | null => {
     const u = units[i] as LiveSquad;
@@ -883,6 +911,7 @@ export function simulateCombatRanks(
       }));
     const foes = others.filter((b) => foeOf(u, b.o));
     const reach = u.melee ? u.reachBase + 6 : u.reachBase - 6;
+    const wanted = wantedBy(u, units);
     const old = quarry[i] as { foe: number; tick: number };
     // Having chosen an enemy, it does not swap for another that is only slightly handier.
     const chosen = units[old.foe] && foeOf(u, units[old.foe] as LiveSquad) ? old.foe : (aims[i] as number);
@@ -907,7 +936,7 @@ export function simulateCombatRanks(
           const arc = arcOf(f.o, { x, y });
           const price =
             (arc === 'rear' ? 60 : arc === 'flank' ? 80 : 150) -
-            (BACKLINE_UNITS.has(f.o.unit) ? 60 : 0) +
+            ((wanted ? wanted.includes(f.o.unit) : BACKLINE_UNITS.has(f.o.unit)) ? 60 : 0) +
             (f.o.id === chosen ? 0 : 90);
           if (price < best) best = price;
         }
@@ -929,6 +958,72 @@ export function simulateCombatRanks(
     const f = units[foe];
     if (!end || !f || !foeOf(u, f) || (movedDist[i] as number) <= 0 || tick - since >= 48) return false;
     return gap({ ...u, x: end.x, y: end.y }, f, cfg) <= (u.melee ? u.reachBase + 30 : u.reachBase);
+  };
+
+  /** A squad that joins during the battle, with the memory every squad has. */
+  const enrol = (u: LiveSquad, tick: number, wing: 1 | -1, record: CombatRanksLogSquad) => {
+    units.push(u);
+    (u.side === 'attacker' ? atkSquads : defSquads).push(u);
+    logSquads.push(record);
+    guards.push(-1);
+    wings.push(wing);
+    wingOf.push(0);
+    rounded.push(false);
+    movedDist.push(0);
+    indices.push(u.id);
+    routes.push(null);
+    stuck.push(false);
+    aims.push(-1);
+    quarry.push({ foe: -1, tick: -99 });
+    anchors.push({ x: u.x, y: u.y, tick });
+    lastStep.push({ x: 0, y: 0, tick: -9 });
+    gaveGround.push(-99);
+    charges.push(0);
+    pullBack.push({ until: 0, x: 0, y: 0 });
+  };
+
+  /** The hidden squad steps in from its side, at the free spot nearest to mid-field. False = no room yet. */
+  const enterAmbush = (plan: SideAmbush, tick: number, tickEvents: CombatRanksEvent[]): boolean => {
+    const rule = BATTLE_KIT.ambush;
+    const u = hiddenSquad(plan);
+    const hw = ranksSquadWidth(u, cfg) / 2;
+    u.x = plan.side === 'left' ? xMin + hw : xMax - hw;
+    let found = false;
+    for (let off = 0; off <= rule.search && !found; off += 5)
+      for (const y of off ? [rule.y + off, rule.y - off] : [rule.y]) {
+        const at = { ...u, y };
+        if (units.some((o) => o.n > 0 && gap(at, o, cfg) < (foeOf(u, o) ? rule.clearance : 1))) continue;
+        u.y = y;
+        found = true;
+        break;
+      }
+    if (!found) return false;
+    enrol(u, tick, plan.side === 'left' ? -1 : 1, {
+      id: u.id,
+      side: u.side,
+      unit: u.unit,
+      level: u.level,
+      startN: u.startN,
+      startRows: u.rows,
+      x: Math.round(u.x),
+      y: Math.round(u.y),
+      angle: Math.round(u.angle),
+      ...(u.target ? { target: u.target } : {}),
+      ambush: true,
+      born: { tick, from: u.id },
+    });
+    surprise = u.id;
+    const ev: CombatRanksEvent = {
+      tick,
+      kind: 'ambush',
+      side: 'attacker',
+      actor: u.id,
+      x: Math.round(u.x),
+      y: Math.round(u.y),
+    };
+    tickEvents.push(ev);
+    allEvents.push(ev);
+    return true;
   };
 
   /**
@@ -988,9 +1083,7 @@ export function simulateCombatRanks(
       u.order = right > 0 ? 'left' : 'right';
       half.order = right > 0 ? 'right' : 'left';
     }
-    units.push(half);
-    (u.side === 'attacker' ? atkSquads : defSquads).push(half);
-    logSquads.push({
+    enrol(half, tick, right, {
       ...(logSquads[i] as CombatRanksLogSquad),
       id: j,
       startN: away,
@@ -1000,23 +1093,13 @@ export function simulateCombatRanks(
       angle: Math.round(half.angle),
       born: { tick, from: i },
     });
-    guards.push(-1);
     wings[i] = -right;
-    wings.push(right);
     wingOf[i] = -right;
-    wingOf.push(right);
-    rounded.push(false);
-    movedDist.push(0);
-    indices.push(j);
-    routes.push(null);
-    stuck.push(stuck[i] as boolean);
-    aims.push(aims[i] as number);
-    quarry.push({ foe: -1, tick: -99 });
-    anchors.push({ x: half.x, y: half.y, tick });
-    lastStep.push({ x: 0, y: 0, tick: -9 });
-    gaveGround.push(gaveGround[i] as number);
-    charges.push(charges[i] as number);
-    pullBack.push({ until: 0, x: 0, y: 0 });
+    wingOf[j] = right;
+    stuck[j] = stuck[i] as boolean;
+    aims[j] = aims[i] as number;
+    gaveGround[j] = gaveGround[i] as number;
+    charges[j] = charges[i] as number;
     const ev: CombatRanksEvent = {
       tick,
       kind: 'split',
@@ -1034,6 +1117,7 @@ export function simulateCombatRanks(
   /** Before anyone moves: cues, squads told to divide, and squads stuck behind their own line. */
   const think = (tick: number, tickEvents: CombatRanksEvent[]) => {
     if (!brain) return;
+    for (const u of units) if (u.routing || u.n <= 0) broken[u.side] = true;
     const line = (u: LiveSquad) => u.n > 0 && u.melee;
     if (
       contactAt < 0 &&
@@ -1042,6 +1126,13 @@ export function simulateCombatRanks(
       )
     )
       contactAt = tick;
+    if (
+      hidden &&
+      (tick >= BATTLE_KIT.ambush.latest ||
+        (contactAt >= 0 && tick >= contactAt + BATTLE_KIT.ambush.afterContact)) &&
+      enterAmbush(hidden, tick, tickEvents)
+    )
+      hidden = null;
     for (let i = 0, count = units.length; i < count; i++) {
       const u = units[i] as LiveSquad;
       if (!u.n || u.routing) {
@@ -1053,19 +1144,37 @@ export function simulateCombatRanks(
         const called =
           u.waiting === 'contact'
             ? contactAt >= 0
-            : u.waiting === 'late'
-              ? contactAt >= 0 && tick >= contactAt + BATTLE_CUES.lateTicks
-              : u.waiting === 'near'
-                ? nearest <= BATTLE_CUES.nearRadius
-                : units.some(
-                    (f) =>
-                      f !== u &&
-                      f.side === u.side &&
-                      cfg.units[f.unit].melee &&
-                      (f.routing ||
-                        f.morale <= BATTLE_CUES.shakenMorale ||
-                        f.n <= f.startN * BATTLE_CUES.shakenShare),
-                  );
+            : u.waiting === 'broken'
+              ? broken[u.side === 'attacker' ? 'defender' : 'attacker']
+              : u.waiting === 'horse'
+                ? units.some((e) => foeOf(u, e) && e.unit === 'cavalry')
+                  ? units.some(
+                      (e) =>
+                        foeOf(u, e) &&
+                        e.unit === 'cavalry' &&
+                        e.charge >= BATTLE_CUES.horseCharge &&
+                        units.some(
+                          (f) =>
+                            f.side === u.side &&
+                            f.n > 0 &&
+                            !f.routing &&
+                            gap(e, f, cfg) <= BATTLE_CUES.horseRadius,
+                        ),
+                    )
+                  : contactAt >= 0
+                : u.waiting === 'late'
+                  ? contactAt >= 0 && tick >= contactAt + BATTLE_CUES.lateTicks
+                  : u.waiting === 'near'
+                    ? nearest <= BATTLE_CUES.nearRadius
+                    : units.some(
+                        (f) =>
+                          f !== u &&
+                          f.side === u.side &&
+                          cfg.units[f.unit].melee &&
+                          (f.routing ||
+                            f.morale <= BATTLE_CUES.shakenMorale ||
+                            f.n <= f.startN * BATTLE_CUES.shakenShare),
+                      );
         if (!called && nearest > BATTLE_CUES.selfDefence && tick < BATTLE_CUES.latest) {
           anchors[i] = { x: u.x, y: u.y, tick };
           continue;
@@ -1447,11 +1556,13 @@ export function simulateCombatRanks(
                 u.unit === 'cavalry' &&
                 gap(u, ward, cfg) <= rules.guardAlert,
             ));
+        const wanted = wantedBy(a, prev);
         // Raiders: cavalry rides for the enemy backline and does not stop for the line.
         const raid =
           a.unit === 'cavalry' &&
           (!a.order || a.order === 'left' || a.order === 'right') &&
           rules.cavalryRaid !== 'off' &&
+          (!wanted || a.target === 'back') &&
           !(rules.cavalryRaid === 'unpinned' ? pinnedAny : pinnedBySpears) &&
           prev.some((u) => u.n > 0 && !u.routing && u.side !== a.side && BACKLINE_UNITS.has(u.unit));
         const flank = a.order === 'left' || a.order === 'right' || raid;
@@ -1494,12 +1605,16 @@ export function simulateCombatRanks(
             // A raider passes the line by: only backline squads are worth stopping for.
             const passBy = raid && !BACKLINE_UNITS.has(b.unit);
             if (passBy) score += 400;
-            if (distance <= reachOf(a) && !b.routing && !passBy) score -= 600;
+            if (distance <= reachOf(a) && !b.routing && !passBy)
+              score -= 600 + (wanted?.includes(b.unit) ? TARGET_PULL.inReach : 0);
             else if (screening && ward) {
               score =
                 gap(ward, b, cfg) +
                 distance * (explicitGuard ? 0.1 : 0.3) -
                 (b.unit === 'cavalry' || b.unit === 'swordsman' ? 75 : 0);
+            } else if (wanted) {
+              if (wanted.includes(b.unit)) score -= TARGET_PULL.far;
+              if (flank) score -= (wings[i] as 1 | -1) * (b.x - 200) * 0.4;
             } else if (flank) {
               score -= (BACKLINE_UNITS.has(b.unit) ? 320 : 0) + (wings[i] as 1 | -1) * (b.x - 200) * 0.4;
             } else if (auto && a.unit === 'cavalry') {
@@ -2049,6 +2164,7 @@ export function simulateCombatRanks(
           let ranged = 1;
           if (drums && !shooting && a.side === 'attacker' && tick < drums.strikeTicks)
             ranged = drums.strikeMult;
+          if (shooting && j === surprise) ranged *= BATTLE_KIT.ambush.arrowMult;
           if (shooting) {
             const falloff = rules.rangeFalloff;
             if (falloff.minMult < 1) {
@@ -2099,6 +2215,24 @@ export function simulateCombatRanks(
           const dealt = cfg.combat.volleyScale * rawDmg * variance * ranged;
           delta[j] = (delta[j] as number) + dealt;
           totalDamage[a.side] += dealt;
+
+          // The hidden squad's first strike: nobody saw it coming.
+          if (i === surprise && !b.routing) {
+            surprise = -1;
+            const { shock, maxMen } = BATTLE_KIT.ambush;
+            moraleDelta[j] = (moraleDelta[j] as number) - shock * Math.min(1, a.n / maxMen);
+            const ev: CombatRanksEvent = {
+              tick,
+              kind: 'surprise',
+              side: a.side,
+              actor: i,
+              target: j,
+              x: Math.round(b.x),
+              y: Math.round(b.y),
+            };
+            tickEvents.push(ev);
+            allEvents.push(ev);
+          }
 
           if (chargeVal >= cfg.combat.chargeMin && (a.unit === 'cavalry' || a.unit === 'swordsman')) {
             nextA.charge = 0;
@@ -2486,6 +2620,12 @@ export function simulateCombatRanks(
         },
   );
 
+  // Never came in: those soldiers go home unharmed, and cannot hold a field their army has lost.
+  if (hidden) {
+    const home = hiddenSquad(hidden);
+    home.routing = !atkSquads.some((u) => u.n > 0 && !u.routing);
+    atkSquads.push(home);
+  }
   const atkBuilt = buildSideResult(atkSquads);
   const defBuilt = buildSideResult(defSquads);
 
@@ -2566,11 +2706,17 @@ export function simulateCombatRanks(
   return { result: summary, log };
 }
 
+const TARGET_NAME: Readonly<Record<RanksTarget, string>> = {
+  back: 'للصف الخلفي',
+  horse: 'للفرسان',
+  front: 'للصف الأمامي',
+};
+
 /** What became of the squads that were given a cue or told to divide: only recorded facts. */
 function planOutcome(log: CombatRanksLog, side: V6xSideId): string[] {
   const lines: { text: string; weight: number }[] = [];
   log.squads.forEach((s, i) => {
-    if (s.side !== side || s.born || (!s.cue && !s.pincer)) return;
+    if (s.side !== side || (s.born && !s.ambush) || (!s.cue && !s.pincer)) return;
     const name = V6_UNIT_NAMES[s.unit].nameAr;
     const mine = new Set([i, ...log.squads.filter((h) => h.born?.from === i).map((h) => h.id)]);
     const own = log.events.filter((e) => e.actor !== undefined && mine.has(e.actor));
@@ -2601,6 +2747,27 @@ function planOutcome(log: CombatRanksLog, side: V6xSideId): string[] {
       lines.push({ text: `${at} ${end}`, weight: 80 });
     }
   });
+  log.squads.forEach((s, i) => {
+    if (s.side !== side || !s.target || (s.born && !s.ambush)) return;
+    const group = RANKS_TARGETS[s.target];
+    const isMark = (k: number) => {
+      const e = log.squads[k];
+      return !!e && e.side !== side && group.includes(e.unit);
+    };
+    const name = V6_UNIT_NAMES[s.unit].nameAr;
+    const goal = TARGET_NAME[s.target];
+    if (!log.squads.some((_, k) => isMark(k))) {
+      lines.push({ text: `${name} كان رايح ${goal}، ومالقاش، فقاتل عادي`, weight: 85 });
+      return;
+    }
+    const mine = new Set([i, ...log.squads.filter((h) => h.born?.from === i).map((h) => h.id)]);
+    const first = log.frames.find((f) => f.shots?.some(([from, to]) => mine.has(from) && isMark(to)));
+    lines.push(
+      first
+        ? { text: `${name} وصل ${goal} في الثانية ${Math.round(first.tick / 10)}`, weight: 60 }
+        : { text: `${name} ماوصلش ${goal}`, weight: 82 },
+    );
+  });
   return lines
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 2)
@@ -2617,7 +2784,7 @@ function planOutcome(log: CombatRanksLog, side: V6xSideId): string[] {
  */
 export function kitLogFor(log: CombatRanksLog, viewer: V6xSideId | null): CombatRanksLog {
   if (!log.kit) return log;
-  const { attackerBuff, attackerPrep, defenderBuff, trap } = log.kit;
+  const { attackerBuff, attackerPrep, ambush, defenderBuff, trap } = log.kit;
   const seen = (test: (e: CombatRanksEvent) => boolean) => log.events.some(test);
   const mine = (side: V6xSideId) => viewer === side;
   return {
@@ -2625,6 +2792,7 @@ export function kitLogFor(log: CombatRanksLog, viewer: V6xSideId | null): Combat
     kit: {
       ...(attackerBuff && (mine('attacker') || seen((e) => e.buff === attackerBuff)) ? { attackerBuff } : {}),
       ...(attackerPrep && (mine('attacker') || seen((e) => e.prep === attackerPrep)) ? { attackerPrep } : {}),
+      ...(ambush && (mine('attacker') || seen((e) => e.kind === 'ambush')) ? { ambush } : {}),
       ...(defenderBuff && (mine('defender') || seen((e) => e.buff === defenderBuff)) ? { defenderBuff } : {}),
       ...(trap && (mine('defender') || seen((e) => e.kind === 'kittrap')) ? { trap } : {}),
     },
@@ -2663,6 +2831,24 @@ export function whyBattleRanks(log: CombatRanksLog, perspective: V6xSideId = 'at
       // What was never used stays its owner's secret.
       else if (mine) lines.push(`${name}: جيشك ما احتاجش التجهيزة دي`);
     }
+    const sprang = log.events.find((e) => e.kind === 'ambush');
+    const shaken = log.events.find((e) => e.kind === 'surprise');
+    const victim = shaken?.target === undefined ? undefined : log.squads[shaken.target];
+    if (shaken && victim) {
+      // Fled within 5 seconds of the surprise: the ambush had a hand in it.
+      const fled = log.events.some(
+        (e) =>
+          e.kind === 'rout' &&
+          e.actor === shaken.target &&
+          e.tick >= shaken.tick &&
+          e.tick <= shaken.tick + 50,
+      );
+      lines.push(
+        `كمين ${mine ? 'جيشك' : 'العدو'} فاجئ ${V6_UNIT_NAMES[victim.unit].nameAr} ${mine ? 'العدو' : 'بتاعك'}${fled ? ' وهرب' : ' وهزّ معنوياته'}`,
+      );
+    } else if (sprang)
+      lines.push(`كمين ${mine ? 'جيشك' : 'العدو'} دخل من الجنب في الثانية ${Math.round(sprang.tick / 10)}`);
+    else if (mine && log.kit?.ambush) lines.push('المعركة خلصت قبل ما الكمين يدخل، وفرقته رجعت سليمة');
     if (kit.reflected)
       lines.push(`درع المرآة رجّع الطلقات وأسقط حوالي ${kit.reflected} من ${mine ? 'رماتك' : 'رماة العدو'}`);
     else if (log.events.some((e) => e.buff === 'mirror_shield'))

@@ -6,7 +6,10 @@ import type { CombatV6Result, CombatV6SideResult, V6xSideId } from '../hex/types
 export type RanksOrder = 'hold' | 'attack' | 'left' | 'right' | { readonly protect: number };
 
 /** When a squad moves off. Missing = at once. */
-export type RanksCue = 'contact' | 'late' | 'near' | 'shaken';
+export type RanksCue = 'contact' | 'late' | 'near' | 'shaken' | 'broken' | 'horse';
+
+/** Which enemies a squad goes for first: a preference, never a condition. */
+export type RanksTarget = 'back' | 'horse' | 'front';
 
 export interface CombatRanksSquadInput {
   readonly unit: V6xType;
@@ -23,6 +26,7 @@ export interface CombatRanksSquadInput {
   readonly cue?: RanksCue;
   /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
+  readonly target?: RanksTarget;
 }
 
 export interface CombatRanksTrapPlacement {
@@ -77,7 +81,11 @@ export type RanksEventKind =
   /** The attacker's preparation `prep` took effect. The rally banner is a `rally` event with `prep`. */
   | 'prep'
   /** Squad `target` set off the defender's trap `kitTrap`. */
-  | 'kittrap';
+  | 'kittrap'
+  /** The attacker's hidden squad (`actor`) came in from the side. */
+  | 'ambush'
+  /** Its first strike shook a squad (`target`). */
+  | 'surprise';
 
 export interface CombatRanksEvent {
   readonly tick: number;
@@ -130,6 +138,9 @@ export interface CombatRanksLogSquad {
   readonly cue?: RanksCue;
   /** Divide on moving off and go round both sides. */
   readonly pincer?: true;
+  readonly target?: RanksTarget;
+  /** Came in from the side during the battle; `born.from` is then the squad itself. */
+  readonly ambush?: true;
   /** Set on the half that left squad `from` during the battle. */
   readonly born?: { readonly tick: number; readonly from: number };
 }

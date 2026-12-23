@@ -12,6 +12,7 @@ export const BUFF_ICONS = [
   'drum',
   'guard',
   'banner',
+  'ambush',
 ] as const;
 export type BuffIcon = (typeof BUFF_ICONS)[number];
 

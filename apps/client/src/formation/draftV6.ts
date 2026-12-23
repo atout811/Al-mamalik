@@ -5,6 +5,7 @@
  */
 import {
   BATTLE_BRAIN,
+  BATTLE_KIT,
   BATTLE_PLANS,
   BATTLE_SIM_RANKS,
   FORMATION_V6,
@@ -33,6 +34,8 @@ import {
   type RanksFormationSquad,
   type RanksCue,
   type RanksOrder,
+  type RanksTarget,
+  type SideAmbush,
   type RanksQuickPlanId,
   type RanksReshapeMode,
   type RanksTemplateSquad,
@@ -128,7 +131,8 @@ export function sameDraftV6(a: DraftV6, b: DraftV6): boolean {
       Math.round(sa.angle ?? 0) !== Math.round(sb.angle ?? 0) ||
       orderKey(sa.order) !== orderKey(sb.order) ||
       sa.cue !== sb.cue ||
-      sa.pincer !== sb.pincer
+      sa.pincer !== sb.pincer ||
+      sa.target !== sb.target
     ) {
       return false;
     }
@@ -206,9 +210,63 @@ export function setSquadOrder(draft: DraftV6, index: number, order: RanksOrder |
       ...(s.angle !== undefined ? { angle: s.angle } : {}),
       ...(order !== undefined ? { order } : {}),
       ...(s.cue !== undefined ? { cue: s.cue } : {}),
+      // Guarding a squad and hunting a group do not go together.
+      ...(s.target && typeof order !== 'object' ? { target: s.target } : {}),
     };
   });
   return { squads };
+}
+
+/** Which enemies squad `index` goes for first (undefined = by its role). */
+export function setSquadTarget(draft: DraftV6, index: number, target: RanksTarget | undefined): DraftV6 {
+  return {
+    squads: draft.squads.map((s, i): RanksFormationSquad => {
+      if (i !== index) return s;
+      const { order, ...rest } = s;
+      delete (rest as { target?: RanksTarget }).target;
+      const kept = target && typeof order === 'object' ? undefined : order;
+      return { ...rest, ...(kept !== undefined ? { order: kept } : {}), ...(target ? { target } : {}) };
+    }),
+  };
+}
+
+/** Send up to 15 of squad `index` to hide at the side; what is left (5 or more, or nobody) stays in line. */
+export function hideFromSquad(
+  draft: DraftV6,
+  index: number,
+  side: 'left' | 'right',
+): { draft: DraftV6; hidden: Omit<SideAmbush, 'level'> } | null {
+  const s = draft.squads[index];
+  const { minMen, maxMen } = BATTLE_KIT.ambush;
+  if (!s || s.count < minMen) return null;
+  if (s.count <= maxMen && draft.squads.length < 2) return null;
+  // The hidden squad counts as one of the 8.
+  if (s.count > maxMen && draft.squads.length >= FORMATION_V6.maxSquads) return null;
+  const count = s.count <= maxMen ? s.count : Math.min(maxMen, s.count - FORMATION_V6.minSquadSize);
+  const left = s.count - count;
+  // The squads to protect are told by number: a squad that leaves moves the numbers after it.
+  const squads = left
+    ? draft.squads.map((q, i) => (i === index ? { ...s, count: left, rows: Math.min(s.rows, left) } : q))
+    : draft.squads.flatMap((q, i): RanksFormationSquad[] => {
+        if (i === index) return [];
+        if (typeof q.order !== 'object' || q.order.protect < index) return [q];
+        const { order, ...rest } = q;
+        return [
+          (order as { protect: number }).protect === index
+            ? rest
+            : { ...rest, order: { protect: (order as { protect: number }).protect - 1 } },
+        ];
+      });
+  return {
+    draft: { squads },
+    hidden: {
+      unit: s.unit,
+      count,
+      rows: Math.min(3, count),
+      side,
+      ...(s.target ? { target: s.target } : {}),
+    },
+  };
 }
 
 /** Squad `index` divides and goes round both sides; replaces its order. */
@@ -257,6 +315,7 @@ export function splitDraftSquad(draft: DraftV6, index: number, terrain: V6xTerra
       y: s.y,
       ...(s.angle !== undefined ? { angle: s.angle } : {}),
       ...(s.cue !== undefined ? { cue: s.cue } : {}),
+      ...(s.target ? { target: s.target } : {}),
       ...(pincer ? { order: 'right' as const } : {}),
     },
     terrain,

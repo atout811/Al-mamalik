@@ -119,6 +119,8 @@ const EVENT_STYLE: Partial<Record<RanksEventKind, PillStyle & { text: string; ri
   noammo: { text: 'طلّعوا السكاكين', fg: '#fff7db', bg: '#5c4634', ring: 0xd8c298 },
   split: { text: 'اتقسموا!', fg: '#f4fffd', bg: '#0b5854', ring: 0x8ff3ff },
   go: { text: 'دلوقتي!', fg: '#2b1808', bg: '#f2c14e', ring: 0xffe484 },
+  ambush: { text: 'كمين من الجنب!', fg: '#fff5eb', bg: '#7a3fa0', ring: 0xd9a8ff },
+  surprise: { text: 'اتفاجئوا!', fg: '#fff5eb', bg: '#7a3fa0', ring: 0xd9a8ff },
   buff: { text: 'نداء النصر', fg: '#2b1808', bg: '#ffd84a', ring: 0xffe484 },
   buffoff: { text: 'النداء ضعف', fg: '#fff7db', bg: '#5c4634', ring: 0xd8c298 },
   kittrap: { text: 'خندق النار!', fg: '#fff5eb', bg: '#d2491a', ring: 0xff9138 },

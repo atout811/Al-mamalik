@@ -48,6 +48,9 @@ function eventSound(e: CombatRanksEvent): SfxName | undefined {
       return e.buff ? BUFFS[e.buff] : 'hitHeavy';
     case 'trap':
       return e.trap === 'oil_rune' ? 'burst' : e.trap === 'quicksand_sigil' ? 'sandPit' : 'hitHeavy';
+    case 'ambush':
+    case 'surprise':
+      return 'hitHeavy';
     case 'rout':
       return 'hit';
     default:

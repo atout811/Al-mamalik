@@ -14,6 +14,11 @@ import {
   DEFENCE_BUFF_IDS,
   KIT_TRAP_IDS,
   placeKitTrap,
+  scoutMix,
+  scoutSaw,
+  V6_UNIT_NAMES,
+  type SideAmbush,
+  type V6Unit,
   BATTLE_SIM_RANKS,
   createRng,
   isCombatRanksLog,
@@ -46,7 +51,9 @@ import {
   prepChoices,
   purseText,
   trapChoices,
+  type KitChoice,
 } from '../ui/kitChoices.ts';
+import { arDigits } from '../digits.ts';
 import { kitPicker } from '../ui/kitPicker.ts';
 import { ReplayPlayerV6 } from './ReplayPlayerV6.tsx';
 
@@ -73,11 +80,16 @@ interface Setup {
   readonly role: 'attacker' | 'defender';
   /** The enemy may bring a buff and a trap; the player is not told. */
   readonly surprise: boolean;
+  /** What is known of the enemy: the scout's words, everything, or nothing. */
+  readonly view: 'scout' | 'open' | 'none';
   readonly mine: number;
   readonly enemy: number;
   readonly enemyPlan: number;
   readonly ground: number;
 }
+
+const VIEW_NAME = { scout: 'تقرير الكشّاف', open: 'كل حاجة', none: 'ولا حاجة' } as const;
+const NEXT_VIEW = { scout: 'open', open: 'none', none: 'scout' } as const;
 
 const at = <T,>(list: readonly T[], i: number): T => list[i % list.length] as T;
 const lineUp = (s: Setup, army: number, plan: BattlePlanId) =>
@@ -87,11 +99,15 @@ const enemyLine = (s: Setup) => lineUp(s, s.enemy, at(BATTLE_PLANS, s.enemyPlan)
 const START_GOLD = 600;
 const NO_GOLD = 'الدهب خلص. ارجع واختار الدور من تاني عشان يتجدد.';
 
+type Hidden = Omit<SideAmbush, 'level'>;
+
 /** What the player brings. The trap stays, paid once, until it acts; a preparation is paid for one attack. */
 interface MyKit {
   readonly attack: AttackBuffId;
   readonly defence: DefenceBuffId;
-  readonly prep: AttackPrepId | null;
+  readonly prep: AttackPrepId | 'side_ambush' | null;
+  /** Bought with `side_ambush`: the squad that hides. */
+  readonly ambush: Hidden | null;
   readonly trap: KitTrap | null;
   readonly gold: number;
 }
@@ -99,8 +115,39 @@ const FRESH: MyKit = {
   attack: 'victory_call',
   defence: 'mirror_shield',
   prep: null,
+  ambush: null,
   trap: null,
   gold: START_GOLD,
+};
+
+const prepGold = (id: AttackPrepId | 'side_ambush') =>
+  id === 'side_ambush' ? BATTLE_KIT.ambush.gold : BATTLE_KIT.preps[id].gold;
+/** The live preparations and the one under trial. */
+const trialPreps = (ground: V6xTerrain): KitChoice<AttackPrepId | 'side_ambush'>[] => [
+  ...prepChoices(),
+  ...((BATTLE_KIT.ambush.closedOn as readonly string[]).includes(ground)
+    ? []
+    : [
+        {
+          id: 'side_ambush' as const,
+          icon: 'ambush' as const,
+          name: BATTLE_KIT.ambush.nameAr,
+          effect: BATTLE_KIT.ambush.summaryAr,
+          drawback: BATTLE_KIT.ambush.drawbackAr,
+          price: `${BATTLE_KIT.ambush.gold} دهب`,
+        },
+      ]),
+];
+
+const names = (units: readonly V6Unit[]) => units.map((u) => V6_UNIT_NAMES[u].nameAr).join('، ');
+const scoutLines = (units: CountsV6): string[] => {
+  const mix = scoutMix(units);
+  return [
+    `الكشّاف: حوالي ${arDigits(mix.total)} جندي، من غير حصن`,
+    ...(mix.many.length ? [`كتير: ${names(mix.many)}`] : []),
+    ...(mix.some.length ? [`متوسط: ${names(mix.some)}`] : []),
+    ...(mix.few.length ? [`قليل: ${names(mix.few)}`] : []),
+  ];
 };
 
 function battleKit(s: Setup, my: MyKit, seed: string): BattleKit {
@@ -110,7 +157,8 @@ function battleKit(s: Setup, my: MyKit, seed: string): BattleKit {
   if (s.role === 'attacker')
     return {
       attackerBuff: my.attack,
-      ...(my.prep ? { attackerPrep: my.prep } : {}),
+      ...(my.prep && my.prep !== 'side_ambush' ? { attackerPrep: my.prep } : {}),
+      ...(my.ambush ? { ambush: { ...my.ambush, level: 1 } } : {}),
       ...(brings()
         ? { trap: placeKitTrap(any(KIT_TRAP_IDS), 135 + roll.next() * 130, 250, at(GROUNDS, s.ground).id) }
         : {}),
@@ -153,6 +201,7 @@ export function TrialBattle() {
   const [setup, setSetup] = useState<Setup>({
     role: 'attacker',
     surprise: true,
+    view: 'scout',
     mine: 0,
     enemy: 1,
     enemyPlan: 0,
@@ -160,7 +209,7 @@ export function TrialBattle() {
   });
   const [stage, setStage] = useState<'pick' | 'kit' | 'board' | 'replay'>('pick');
   const [my, setMy] = useState<MyKit>(FRESH);
-  const [seen, setSeen] = useState<{ prep: AttackPrepId; trap: KitTrapId }>({
+  const [seen, setSeen] = useState<{ prep: AttackPrepId | 'side_ambush'; trap: KitTrapId }>({
     prep: 'war_drums',
     trap: 'fire_trench',
   });
@@ -175,7 +224,8 @@ export function TrialBattle() {
       if (burned) setMy({ ...my, trap: null });
       setNote(burned ? 'الفخ اشتغل وخلص. عايز واحد تاني؟' : 'محدش داس الفخ، فلسه موجود من غير ما تدفع تاني.');
     } else if (my.prep) {
-      setMy({ ...my, prep: null });
+      setMy({ ...my, prep: null, ambush: null });
+      setDraft({ squads: [] });
       setNote('التجهيزة خلصت مع الهجمة. تدفع في واحدة تانية؟');
     } else setNote('');
     setStage('kit');
@@ -190,13 +240,17 @@ export function TrialBattle() {
         first={draft}
         my={my}
         onTrap={(trap) => setMy((m) => ({ ...m, trap }))}
+        onAmbush={(ambush) => setMy((m) => ({ ...m, ambush }))}
         onStart={(d) => {
           round.current += 1;
           setDraft(d);
           setBattle(fight(setup, d.squads, my, `trial-${round.current}`));
           setStage('replay');
         }}
-        onClose={() => setStage('kit')}
+        onClose={(d) => {
+          setDraft(d);
+          setStage('kit');
+        }}
       />
     );
   }
@@ -222,14 +276,23 @@ export function TrialBattle() {
                       setMy({ ...my, attack: c.id }),
                     ),
                     { k: 'heading' as const, text: `التجهيزة · ${purseText(my.gold, 0)}` },
-                    ...kitPicker('prep', prepChoices(), seen.prep, my.prep, (c) => {
-                      setSeen({ ...seen, prep: c.id });
-                      const gold = my.gold + (my.prep ? BATTLE_KIT.preps[my.prep].gold : 0);
-                      const price = BATTLE_KIT.preps[c.id].gold;
-                      if (my.prep === c.id) setMy({ ...my, prep: null, gold });
-                      else if (gold >= price) setMy({ ...my, prep: c.id, gold: gold - price });
-                      else setNote(NO_GOLD);
-                    }),
+                    ...kitPicker(
+                      'prep',
+                      trialPreps(at(GROUNDS, setup.ground).id),
+                      seen.prep,
+                      my.prep,
+                      (c) => {
+                        setSeen({ ...seen, prep: c.id });
+                        const gold = my.gold + (my.prep ? prepGold(my.prep) : 0);
+                        const price = prepGold(c.id);
+                        // Soldiers who were hiding are back in the line.
+                        if (my.ambush) setDraft({ squads: [] });
+                        if (my.prep === c.id) setMy({ ...my, prep: null, ambush: null, gold });
+                        else if (gold >= price)
+                          setMy({ ...my, prep: c.id, ambush: null, gold: gold - price });
+                        else setNote(NO_GOLD);
+                      },
+                    ),
                   ]
                 : [
                     ...kitPicker('defence', defenceBuffChoices(), my.defence, my.defence, (c) =>
@@ -297,11 +360,25 @@ export function TrialBattle() {
           maxHeight: 0.9,
           blocks: [
             { k: 'text', text: 'دوس على أي سطر عشان تغيّره.', size: 15 },
-            row(setup.role === 'attacker' ? 'إنت: بتهاجم' : 'إنت: بتدافع', () => {
-              const role = setup.role === 'attacker' ? 'defender' : 'attacker';
-              setSetup({ ...setup, role });
-              setMy(FRESH);
-            }),
+            {
+              k: 'buttons',
+              items: [
+                {
+                  label: setup.role === 'attacker' ? 'إنت: بتهاجم' : 'إنت: بتدافع',
+                  color: 'grey',
+                  onTap: () => {
+                    const role = setup.role === 'attacker' ? 'defender' : 'attacker';
+                    setSetup({ ...setup, role });
+                    setMy(FRESH);
+                  },
+                },
+                {
+                  label: `عارف عنه: ${VIEW_NAME[setup.view]}`,
+                  color: 'grey',
+                  onTap: () => setSetup({ ...setup, view: NEXT_VIEW[setup.view] }),
+                },
+              ],
+            },
             row(setup.surprise ? 'مميزات العدو: مفاجأة' : 'مميزات العدو: من غير', () =>
               setSetup({ ...setup, surprise: !setup.surprise }),
             ),
@@ -339,8 +416,9 @@ function TrialBoard(props: {
   first: DraftV6;
   my: MyKit;
   onTrap: (trap: KitTrap) => void;
+  onAmbush: (a: Hidden | null) => void;
   onStart: (d: DraftV6) => void;
-  onClose: () => void;
+  onClose: (d: DraftV6) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef(props);
@@ -365,6 +443,10 @@ function TrialBoard(props: {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     let draft = first;
     let trap = live.current.my.trap;
+    let hidden = live.current.my.ambush;
+    const foe = at(ARMIES, setup.enemy).units;
+    const inLine = (): CountsV6 =>
+      hidden ? { ...units, [hidden.unit]: (units[hidden.unit] ?? 0) - hidden.count } : units;
     let plan: BattlePlanId | null = null;
     let game: Phaser.Game | undefined;
     let stopped = false;
@@ -378,14 +460,34 @@ function TrialBoard(props: {
           kit: () => {
             const { my } = live.current;
             const buff = BUFF_ICON[setup.role === 'attacker' ? my.attack : my.defence];
-            return { buff, prep: my.prep && PREP_ICON[my.prep], trap };
+            return {
+              buff,
+              prep: my.prep && my.prep !== 'side_ambush' ? PREP_ICON[my.prep] : my.prep && 'ambush',
+              trap,
+            };
           },
           onKitTrapMove: (next) => {
             trap = next;
             live.current.onTrap(next);
           },
           terrain: () => terrain,
-          roster: () => units,
+          roster: inLine,
+          lab: {
+            ...(setup.view === 'scout'
+              ? { report: scoutLines(foe), saw: (t) => scoutSaw(scoutMix(foe), t) }
+              : {}),
+            ...(live.current.my.prep === 'side_ambush'
+              ? {
+                  ambush: {
+                    get: () => hidden,
+                    set: (next) => {
+                      hidden = next;
+                      live.current.onAmbush(next);
+                    },
+                  },
+                }
+              : {}),
+          },
           levels: () => ({}),
           fortLevel: () => 0,
           templateLabel: () => '',
@@ -394,7 +496,7 @@ function TrialBoard(props: {
           busy: () => false,
           note: () => (trap ? `اسحب ${BATTLE_KIT.traps[trap.id].nameAr} للمكان اللي تحبه` : ''),
           startLabel: 'ابدأ المعركة',
-          enemyPreview: () => enemy,
+          enemyPreview: () => (setup.view === 'open' ? enemy : null),
           onChange: (d) => {
             draft = d;
             plan = null;
@@ -404,7 +506,13 @@ function TrialBoard(props: {
             active: () => plan,
             onPlan: (id) => {
               plan = id as BattlePlanId;
-              draft = { squads: lineUp(setup, setup.mine, plan) };
+              draft = { squads: planFormation(inLine(), terrain, plan) };
+              if (hidden && draft.squads.length > 7) {
+                hidden = null;
+                live.current.onAmbush(null);
+                draft = { squads: planFormation(units, terrain, plan) };
+                scene.toast('الخطة دي محتاجة كل الفرق، فالكمين رجع للصف', 'info');
+              }
               scene.refresh();
             },
           },
@@ -412,7 +520,7 @@ function TrialBoard(props: {
           onSaveAndClose: start,
           onTemplates: () => undefined,
           onPreview: start,
-          onClose: () => live.current.onClose(),
+          onClose: () => live.current.onClose(draft),
         },
         dpr,
       );

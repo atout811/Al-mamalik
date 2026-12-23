@@ -20,6 +20,7 @@ import type {
   CombatRanksSquadInput,
   CombatRanksTrapPlacement,
   RanksCue,
+  RanksTarget,
   RanksOrder,
 } from '../battle/ranks/types.ts';
 import {
@@ -68,6 +69,8 @@ export interface RanksFormationSquad {
   readonly cue?: RanksCue | undefined;
   /** The squad divides in two and goes round both sides; stands instead of an order. */
   readonly pincer?: true | undefined;
+  /** Prototype: which enemies it goes for first. Not stored yet. */
+  readonly target?: RanksTarget | undefined;
 }
 
 export interface RanksTemplateSquad {
@@ -83,10 +86,22 @@ export interface RanksTemplateSquad {
   readonly pincer?: true | undefined;
 }
 
-export const RANKS_CUES = ['contact', 'late', 'near', 'shaken'] as const satisfies readonly RanksCue[];
+export const RANKS_CUES = [
+  'contact',
+  'late',
+  'near',
+  'shaken',
+  'broken',
+  'horse',
+] as const satisfies readonly RanksCue[];
 
 /** The timing part of a squad's plan, without empty fields. */
-const timingOf = (s: { readonly cue?: RanksCue | undefined; readonly pincer?: true | undefined }) => ({
+const timingOf = (s: {
+  readonly cue?: RanksCue | undefined;
+  readonly pincer?: true | undefined;
+  readonly target?: RanksTarget | undefined;
+}) => ({
+  ...(s.target ? { target: s.target } : {}),
   ...(s.cue !== undefined ? { cue: s.cue } : {}),
   ...(s.pincer ? { pincer: true as const } : {}),
 });

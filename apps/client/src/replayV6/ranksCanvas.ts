@@ -14,10 +14,11 @@ import {
   type CombatRanksTrapPlacement,
   type RanksCue,
   type RanksOrder,
+  type RanksTarget,
   type V6xTerrain,
   type V6xType,
 } from '@mamalik/shared';
-import { cueLabel } from '../formation/planText.ts';
+import { cueLabel, targetLabel } from '../formation/planText.ts';
 import { arDigits } from '../digits.ts';
 import {
   preloadSoldiers,
@@ -314,6 +315,7 @@ export interface DrawSquadOpts {
   readonly order?: RanksOrder;
   readonly cue?: RanksCue;
   readonly pincer?: true;
+  readonly target?: RanksTarget;
   readonly clip: 'idle' | 'walk' | 'attack' | 'hit';
   readonly timeMs: number;
   readonly phase: number;
@@ -460,7 +462,7 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
     c.fillText(`م${arDigits(o.level as number)}`, pillW / 2 - 9, by + 0.5);
   }
 
-  if (planning && !showOrders && mine && !focus && (o.order || o.cue || o.pincer)) {
+  if (planning && !showOrders && mine && !focus && (o.order || o.cue || o.pincer || o.target)) {
     const doing = !o.order
       ? o.pincer
         ? 'كماشة'
@@ -474,7 +476,9 @@ export function drawRanksSquad(o: DrawSquadOpts): void {
             : o.order === 'left'
               ? 'لف ◀'
               : 'لف ▶';
-    const tag = o.cue ? `${cueLabel(o.cue)}${doing ? ` · ${doing}` : ''}` : doing;
+    const tag = [o.cue && cueLabel(o.cue), doing, o.target && targetLabel(o.target)]
+      .filter(Boolean)
+      .join(' · ');
     c.font = 'bold 10px Cairo, sans-serif';
     const half = Math.max(22, c.measureText(tag).width / 2 + 5);
     const ty = by + 17;
