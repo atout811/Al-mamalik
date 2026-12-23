@@ -6,7 +6,7 @@
 
 ### Checkout and state
 
-- **2026-12-23 · Crown branding** 04ed707 integrated into `codex/deploy-playtest` over 3d065d3 with owner approval. Merged client typecheck, 1,210 tests and build passed. See Design review. Next verify live Pages and installed launch.
+- **2026-12-23 · Crown branding** 04ed707 integrated into `codex/deploy-playtest` over 3d065d3 with owner approval. Merged client typecheck, 1,210 tests and build passed. See Design review. Published 1c98646 and verified Pages. Physical installed launch untested.
 
 - **2026-12-23 · Battle planning is live for every season, running and new (`sim_version: 15`), branch `feat/battle-brain`, for `codex/deploy-playtest` on the owner's word; patch note `2026-12-23-battle-plans`; decision in `docs/decisions.md`. Supersedes "no rule here is approved for seasons" in the trial entry below:**
   - **Rules:** `BATTLE_SIM_RANKS` is now the `sim_version: 14` table plus `BATTLE_BRAIN`; players, bandits, ruins, previews and the training battle all use it. `BATTLE_SIM_RANKS_V14` stays for comparison. Stored battles play from their logs. No migration: `cue` and `pincer` are optional keys of the stored squads, templates and march command (`formation/formationRanks.ts`).
@@ -1031,6 +1031,8 @@ Codex reviewer until the mirror can be added. No game code or rules changed.
 ## Design review (2026-12-04): open findings, nothing approved or built yet
 
 ### 2026-12-23 · Mobile icon and splash proposal
+
+- Cloudflare Pages succeeded on 1c98646. The public root served index-C_CJun4v.js with both crown and battle-plan patch IDs. Five PNGs, the splash WebP, manifest and service worker matched the release. Follow-up only wraps the patch note for Prettier.
 
 - Final Edge mobile check via Playwright at `http://localhost:5359/?loading` (360×640, 390×844, 430×932) recorded one splash request per load after switching Phaser to image preload reuse. Short-screen preview showed full width and the long Arabic status below the compass. Added padded maskable export. Checked built manifest dimensions from PNG headers with Node. Client typecheck, 1,206 tests, build and targeted ESLint passed again.
 
